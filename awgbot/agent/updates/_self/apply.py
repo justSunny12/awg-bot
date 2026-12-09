@@ -41,6 +41,12 @@ def failed(why: str, **data: object) -> ApiError:
     return ApiError("failed", {"why": why, **data})
 
 
+def busy(why: str) -> ApiError:
+    """Занятость, которая пройдёт сама: диспетчер не хранит её под ключом идемпотентности, и тот же ключ после её
+    конца исполняется заново. Без `retry` — тем словом диспетчер говорит «этот ключ ещё исполняется»."""
+    return ApiError("busy", {"why": why})
+
+
 def older(tag: str) -> ApiError | None:
     inst, want = cache.installed(), parse_version(tag)
     if inst is not None and want is not None and want < inst:
@@ -212,5 +218,5 @@ def prev_sweep(c: Ctx) -> None:
     c.events.emit(ev.evt_softwareUpdate_prev_data_dropped, "", {"version": version} if version else {})
 
 
-__all__ = ["ARCHIVE_CHECKS", "aborted", "alive", "apply", "confirm", "failed", "guard_minutes", "judged", "older",
+__all__ = ["ARCHIVE_CHECKS", "aborted", "alive", "apply", "busy", "confirm", "failed", "guard_minutes", "judged", "older",
            "prev_sweep", "restart", "revert", "rolled_of", "rolled_take"]

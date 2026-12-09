@@ -73,13 +73,15 @@ def pick(c: Ctx, inst: tuple[int, ...], got: list[Release], ceiling: Optional[in
     return best
 
 
-def target(c: Ctx) -> Release | None:
-    """Цель кнопки без сети — по сохранённому списку; `None` — обновлять не на что."""
+def target(c: Ctx, top: Optional[int]) -> Release | None:
+    """Цель кнопки без сети — по сохранённому списку; `None` — обновлять не на что. `top` — потолок поколения,
+    прочитанный вызывающим (`ceiling`): поколение — чтение службы хоста, и вызывающий читает его один раз до
+    первой своей записи."""
     inst = cache.installed()
     got = releases(c)
     if inst is None or got is None or not pk.is_release_build(inst, got):
         return None
-    return pick(c, inst, got, ceiling(c))
+    return pick(c, inst, got, top)
 
 
 __all__ = ["ceiling", "pick", "release", "release_of", "releases", "target"]

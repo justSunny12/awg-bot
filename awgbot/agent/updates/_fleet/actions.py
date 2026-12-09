@@ -2,8 +2,10 @@
 
 Ход начинается со свежего списка выпусков (кнопка ведёт к выпуску, который администратор видел, — список
 сверяется перед ходом), затем ход записан, и такт будится сразу. Пока идёт установка, фиксация или откат (в том
-числе ход переходного пакета, который держит замок установки), ход не начинается — постоянный отказ, а не
-ожидание; не узнать занятость — отказ службы хоста, а не «свободна». Повтор того же нажатия под тем же ключом
+числе ход переходного пакета, который держит замок установки), идёт ход или меняются ключи линка, ход не
+начинается — отказ `busy`: он не хранится под ключом идемпотентности, и то же нажатие после конца занятости
+исполняется. Занятость проверяется раньше сети и раньше первой записи: после отказа запись хода и строки догонов
+прежние. Не узнать занятость — отказ службы хоста, а не «свободна». Повтор того же нажатия под тем же ключом
 идемпотентности отдаёт тот же номер хода (ключ ведёт диспетчер), второе нажатие с другим ключом — «ход уже идёт».
 """
 from __future__ import annotations
@@ -12,49 +14,63 @@ from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import order, plan, rollback
-from awgbot.agent.updates._fleet.state import run, run_set
+from awgbot.agent.updates._fleet.state import run
 from awgbot.agent.updates._fleet.tick import kick, progress
 from awgbot.agent.updates._self import apply as own
 from awgbot.agent.updates._self import target as tg
-from awgbot.agent.updates.github.release import parse_version
+from awgbot.agent.updates.github.release import Release, parse_version
 from awgbot.agent.updates.model import CHANGED, CHECK, INSTALLING, LINE, LINKS, NOTHING, RUNNING, RunId
 from awgbot.agent.updates.store import ACTIVE_RUN, ROLLBACK_FAILED, ROLLED_BACK
 from awgbot.proto import release as own_release
+from awgbot.proto.errors import ApiError
 
 
 def _installing(c: Ctx) -> None:
     if c.host.state().busy:
-        raise own.failed(INSTALLING)
+        raise own.busy(INSTALLING)
+
+
+def _links(c: Ctx) -> None:
+    if plan.links_busy(c):
+        raise own.busy(LINKS)
+
+
+def _running(c: Ctx) -> None:
+    if run(c).get("state") in ACTIVE_RUN:
+        raise own.busy(RUNNING)
 
 
 def _same(a: str, b: str) -> bool:
     return parse_version(a) is not None and parse_version(a) == parse_version(b)
 
 
-def _begin(c: Ctx, tag: str) -> RunId:
-    """Ход к цели кнопки (замок — у вызывающего): событие `started`, такт будится."""
-    tgt = aim.target(c)
+def _begin(c: Ctx, tgt: Release | None, tag: str) -> RunId:
+    """Ход к цели, выбранной вызывающим под тем же замком (потолок поколения прочитан один раз — до первой
+    записи): событие `started`, такт будится. Слово старта считается по черновику до записи хода: всё, что
+    спрашивает службу хоста или соседей, идёт раньше записи, и отказ такого чтения не оставляет хода без слова."""
     if tgt is None:
         raise own.failed(NOTHING)
     if not _same(tgt.tag, tag):
         raise own.failed(CHANGED)
-    if plan.links_busy(c):
-        raise own.failed(LINKS)
-    rid = order.begin(c, tgt)
-    e = progress(c, run(c), "started", plan.once(c))
+    r = order.draft(c, tgt)
+    e = progress(c, r, "started", plan.once(c))
+    rid = order.begin(c, r)
     c.events.emit(e.kind, e.variant, e.fields)
     return rid
 
 
 def fleet_start(c: Ctx, tag: str) -> RunId:
     _installing(c)
+    _running(c)
+    _links(c)
     cache.check_note(c)                                  # поход на GitHub — в счёт «не чаще интервала», как у кнопки
-    _found, failed = tg.scan(c)
+    # цель выбрана по свежему списку под потолком поколения — единственное чтение поколения за нажатие
+    found, failed = tg.scan(c)
     if failed:
-        raise own.failed(CHECK)
+        raise ApiError("unavailable", {"why": CHECK})
     with c.mem.lock:
-        if run(c).get("state") in ACTIVE_RUN:
-            raise own.failed(RUNNING)
+        _running(c)                                      # пока ходили на GitHub, ход мог начать другое нажатие,
+        _links(c)                                        # а ключи линка — начать меняться
         refused = own.older(tag)
         if refused is not None:
             raise refused
@@ -63,7 +79,7 @@ def fleet_start(c: Ctx, tag: str) -> RunId:
         # ниже линии) выпуск не другой линии, а не цель — это скажет выбор цели (`nothing`)
         if rel is not None and rel.usable() and rel.line() != own_release.LINE:
             raise own.failed(LINE, line=rel.line(), own=own_release.LINE)
-        rid = _begin(c, tag)
+        rid = _begin(c, found, tag)
     kick(c)
     return rid
 
@@ -71,20 +87,21 @@ def fleet_start(c: Ctx, tag: str) -> RunId:
 def fleet_retry(c: Ctx) -> RunId | None:
     _installing(c)
     with c.mem.lock:
+        rolled = run(c).get("state") in (ROLLED_BACK, ROLLBACK_FAILED)
+        tgt = None
+        if rolled:
+            _links(c)                                    # до сброса догонов: отказ ничего не трогает
+            # поколение — до первой записи: его отказ не закрывает откатившийся ход и не сбрасывает догоны
+            tgt = aim.target(c, aim.ceiling(c))
         r = rollback.retry_reset(c)
-        if r.get("state") not in (ROLLED_BACK, ROLLBACK_FAILED):
+        if not rolled:
             kick(c)                                      # хода нет: сброшенные догоны ведёт такт, не их срок
             return None
-        tgt = aim.target(c)
         if tgt is None:
             raise own.failed(NOTHING)
         if r.get("state") == ROLLED_BACK and not _same(tgt.tag, str(r.get("tag") or "")):
             raise own.failed(CHANGED)                    # повтор пошёл бы на другую цель — пусть её и выберут
-        if plan.links_busy(c):
-            raise own.failed(LINKS)
-        r["state"] = ""                                  # ход закрыт — новый с того, что стоит
-        run_set(c, r)
-        rid = _begin(c, tgt.tag)
+        rid = _begin(c, tgt, tgt.tag)                    # запись нового хода закрывает откатившийся
     kick(c)
     return rid
 
@@ -92,6 +109,8 @@ def fleet_retry(c: Ctx) -> RunId | None:
 def fleet_gw_retry(c: Ctx, slot: int) -> None:
     _installing(c)
     why = rollback.gw_retry(c, slot)
+    if why == RUNNING:
+        raise own.busy(RUNNING)
     if why:
         raise own.failed(why)
     kick(c)

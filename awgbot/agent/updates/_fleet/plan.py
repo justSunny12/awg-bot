@@ -14,7 +14,7 @@ from typing import Callable, TypeVar
 from awgbot.agent.slots.model import NO_SLOT, Channel, Slot, SlotId
 from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates import store as st
-from awgbot.agent.updates._aim import ceiling, release, release_of, releases
+from awgbot.agent.updates._aim import release, release_of, releases
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet.common import IN_FLIGHT, Rec
 from awgbot.agent.updates.github import pick as pk
@@ -116,9 +116,9 @@ def row(c: Ctx, slot: int) -> Rec | None:
     return None if ch is None else _row(s, ch, releases(c) or [], _active(c))
 
 
-def server_step(c: Ctx, tgt: Release | None) -> Release | None:
-    """Ступень сервера к его версии в выпуске `tgt` (тем же выбором цели роли под потолком «≤ tgt»); `None` —
-    сервер уже на своей версии в выпуске или ступени нет."""
+def server_step(c: Ctx, tgt: Release | None, top: int | None) -> Release | None:
+    """Ступень сервера к его версии в выпуске `tgt` (тем же выбором цели роли среди выпусков «≤ tgt» под потолком
+    поколения `top`, прочитанным вызывающим); `None` — сервер уже на своей версии в выпуске или ступени нет."""
     inst = cache.installed()
     got = releases(c) or []
     if inst is None or tgt is None:
@@ -127,7 +127,7 @@ def server_step(c: Ctx, tgt: Release | None) -> Release | None:
     if want is None or want.version <= inst:
         return None
     capped = [r for r in got if r.version <= tgt.version]
-    return pk.pick_target(inst, capped, "main", own_release.LINE, ceiling(c))
+    return pk.pick_target(inst, capped, "main", own_release.LINE, top)
 
 
 def main_target(c: Ctx, tgt: Release | None) -> Release | None:
@@ -145,7 +145,10 @@ def behind(version: str, want: tuple[int, ...]) -> bool:
 
 
 def progress(c: Ctx, run: Rec, rows: Rows) -> tuple[int, int]:
-    """(шаг, всего) хода — строке главной и слову хода; строки — сборщика такта."""
+    """(шаг, всего) хода — строке главной и слову хода; строки — сборщика такта. Счёт — из знания агента: запись
+    хода (цель, выбранная при старте) и сохранённый список, без потолка поколения — он чтение службы хоста, а
+    главная и слово хода от её молчания при идущем переезде не падают. Ступень сервера, которую держит потолок,
+    в счёте остаётся: «шаг N из M» — оценка, ступень под потолком выбирает такт."""
     tgt = release_of(c, str(run.get("tag") or ""))
     steps = run.get("steps") or []
     gw_done = {int(s[1]) for s in steps if s[0] == "gw"}
@@ -155,7 +158,7 @@ def progress(c: Ctx, run: Rec, rows: Rows) -> tuple[int, int]:
     if want is not None:
         left = sum(1 for g in rows() if g["participant"] and g["slot"] not in gw_done
                    and behind(g["version"], want.version))
-    server_left = 1 if not main and server_step(c, tgt) is not None else 0
+    server_left = 1 if not main and server_step(c, tgt, None) is not None else 0
     done = len(gw_done) + (1 if main else 0)
     total = max(1, done + left + server_left)
     return min(done + 1, total), total

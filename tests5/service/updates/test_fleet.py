@@ -72,7 +72,7 @@ def test_github_down_at_the_start_is_check_and_no_run(make):
     u = _fleet(make, Gw(1))
     u.p.gh.down = True
     e = refused(u.api.fleet_start, "v" + NEWER)
-    assert (e.name, e.data["why"]) == ("failed", "check")
+    assert (e.name, e.data["why"]) == ("unavailable", "check")
     assert u.api.run() is None and u.st.events.of("evt_softwareUpdate_fleet_progress") == []
 
 
@@ -80,7 +80,7 @@ def test_a_second_press_is_running(make):
     u = _fleet(make, Gw(1))
     _start(u)
     e = refused(u.api.fleet_start, "v" + NEWER)
-    assert (e.name, e.data["why"]) == ("failed", "running"), "второе нажатие начало второй ход"
+    assert (e.name, e.data["why"]) == ("busy", "running"), "второе нажатие начало второй ход"
 
 
 @pytest.mark.parametrize("tag, why", [(OLDER, "older"), (OTHER_LINE, "line"), (VERSION, "nothing")])
@@ -119,17 +119,17 @@ def test_a_joining_gateway_or_a_rekey_holds_the_start(make, what):
     else:
         u.p.fleet.rekeying.add(1)
     e = refused(u.api.fleet_start, "v" + NEWER)
-    assert (e.name, e.data["why"]) == ("failed", "links")
+    assert (e.name, e.data["why"]) == ("busy", "links")
 
 
 @pytest.mark.parametrize("op", ["fleet_start", "fleet_retry", "fleet_gw_retry"])
 def test_an_installation_in_progress_refuses_installing(make, op):
-    """Замок установки держит и ход переходного пакета: кнопка «⬆️ Обновить» — постоянный отказ."""
+    """Замок установки держит и ход переходного пакета: кнопка «⬆️ Обновить» — отказ «занято»."""
     u = _fleet(make, Gw(1))
     host_state(u.p, busy=True)
     args = {"fleet_start": ("v" + NEWER,), "fleet_retry": (), "fleet_gw_retry": (1,)}[op]
     e = refused(getattr(u.api, op), *args)
-    assert (e.name, e.data["why"]) == ("failed", "installing")
+    assert (e.name, e.data["why"]) == ("busy", "installing")
     assert u.p.fleet.said == []
 
 

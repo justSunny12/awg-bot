@@ -92,30 +92,23 @@ def available(c: Ctx) -> str:
     return tag
 
 
-def target(c: Ctx) -> Release | None:
-    """Цель кнопки (набор) или ступень роли по сохранённому списку, без сети."""
-    if c.fleet:
-        return aim.target(c)
-    inst = cache.installed()
-    got = cache.cached(c)
-    if inst is None or got is None or not pick.is_release_build(inst, got):
-        return None
-    return pick.pick_target(inst, got, role(c), own_release.LINE, ceiling(c))
-
-
-def blocked_by(c: Ctx, tag: str, generation: int) -> Blocked | None:
-    """Идёт переезд, а выпуск несёт поколение дальше его цели — обновляться нельзя до конца переезда."""
-    top = ceiling(c)
+def _over(top: int | None, tag: str, generation: int) -> Blocked | None:
     if top is None or not generation or generation <= top:
         return None
     return Blocked(why=GENERATION, tag=tag, generation=top, release_generation=generation)
 
 
-def blocked(c: Ctx, rel: Release | None) -> Blocked | None:
+def blocked_by(c: Ctx, tag: str, generation: int) -> Blocked | None:
+    """Идёт переезд, а выпуск несёт поколение дальше его цели — обновляться нельзя до конца переезда."""
+    return _over(ceiling(c), tag, generation)
+
+
+def blocked(c: Ctx, rel: Release | None, top: int | None) -> Blocked | None:
     """Почему на цель сейчас не обновиться (`None` — можно или цели нет). Цели под потолком нет — причина,
-    почему до выпуска выше потолка не дотянуться."""
+    почему до выпуска выше потолка не дотянуться. `top` — потолок, уже прочитанный вызывающим: поколение — чтение
+    службы хоста, на один ответ — одно."""
     if rel is None:
-        if c.migration is None or ceiling(c) is None:
+        if top is None:
             return None
         inst = cache.installed()
         got = cache.cached(c)
@@ -124,7 +117,7 @@ def blocked(c: Ctx, rel: Release | None) -> Blocked | None:
         rel = pick.pick_target(inst, got, role(c), own_release.LINE, None)
         if rel is None:
             return None
-    return blocked_by(c, rel.tag, rel.awg_generation())
+    return _over(top, rel.tag, rel.awg_generation())
 
 
 def gate(c: Ctx, tag: str) -> Gate | None:
@@ -150,8 +143,10 @@ def gate(c: Ctx, tag: str) -> Gate | None:
         have = version.supply(c.lock).generation
         if gen and have and gen != have:
             return Gate(why="generation", need=str(have))
-    elif blocked_by(c, rel.tag, gen) is not None:
-        return Gate(why="generation", need=str(ceiling(c)))
+    else:
+        top = ceiling(c)
+        if _over(top, rel.tag, gen) is not None:
+            return Gate(why="generation", need=str(top))
     return None
 
 
@@ -165,12 +160,12 @@ def skipped(c: Ctx) -> list[Skipped]:
 
 
 def state(c: Ctx) -> UpdatesState:
-    tgt = target(c)
+    """Только знание модуля: цель и потолок поколения сюда не входят — при идущем переезде им нужна служба хоста,
+    а главная, которая читает это состояние, не должна падать от её молчания."""
     at = cache.checked_at(c)
     checked = None if at is None else c.clock.moment(datetime.fromtimestamp(at, timezone.utc))
-    return UpdatesState(available=available(c), target=tgt.tag if tgt is not None else "",
-                        muted=c.store.get(st.MUTED) == "1", checked=checked,
-                        blocked=blocked(c, tgt), skipped=skipped(c))
+    return UpdatesState(available=available(c), muted=c.store.get(st.MUTED) == "1", checked=checked,
+                        skipped=skipped(c))
 
 
 def notify(c: Ctx, found: Release | None) -> bool:
@@ -184,7 +179,7 @@ def notify(c: Ctx, found: Release | None) -> bool:
         want = parse_version(found.tag)
         if done is not None and (want is None or want <= done):
             return False
-        if blocked(c, found) is not None:
+        if blocked(c, found, ceiling(c)) is not None:
             return False
         run = c.store.get_dict(st.RUN) if c.fleet else {}
         with c.store.tx():
@@ -208,4 +203,4 @@ def tick_check(c: Ctx) -> None:
 
 
 __all__ = ["available", "blocked", "blocked_by", "check", "choose", "gate", "names", "notify", "role", "scan",
-           "skipped", "state", "target", "tick_check"]
+           "skipped", "state", "tick_check"]

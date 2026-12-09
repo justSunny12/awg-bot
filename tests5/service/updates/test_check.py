@@ -34,7 +34,7 @@ def test_a_found_release_is_told_once_per_version(u):
     told = u.st.events.of("evt_softwareUpdate_available")
     assert [(e.fields["version"], e.fields["installed"]) for e in told] == [(NEWER, VERSION)], \
         "о выпуске сказано не один раз (или не сказано)"
-    assert bare(u.api.available()) == NEWER
+    assert bare(u.api.state().available) == NEWER
 
 
 def test_a_newer_version_is_told_again_once(u):
@@ -59,7 +59,7 @@ def test_muted_updates_are_not_told_but_checked(u):
     u.st.tick("updates.check")
     assert u.st.events.of("evt_softwareUpdate_available") == [], "заглушённое — сказано"
     assert u.p.gh.asked, "проверка по расписанию при заглушённых уведомлениях не пошла"
-    assert u.api.state().muted is True and bare(u.api.state().target) == NEWER
+    assert u.api.state().muted is True and bare(u.api.plan().tag) == NEWER
 
 
 def test_drafts_and_prereleases_are_never_targets(u):
@@ -159,7 +159,7 @@ def test_a_failed_check_keeps_the_previous_target(u):
     u.p.gh.down = True
     again = u.api.check()
     assert again.failed is True, "отказ GitHub не назван в ответе"
-    assert u.api.state().target == first.target.tag, "GitHub не ответил — прежняя цель стёрта"
+    assert u.api.plan().tag == first.target.tag, "GitHub не ответил — прежняя цель стёрта"
 
 
 def test_a_failed_check_is_not_a_refusal(u):
@@ -187,7 +187,7 @@ def test_reads_after_the_check_go_without_network(u):
     _own(u, NEWER)
     u.api.check()
     n = len(u.p.gh.asked)
-    u.api.state(), u.api.available(), u.api.releases(), u.api.pick(), u.api.plan()
+    u.api.state(), u.api.releases(), u.api.pick(), u.api.plan()
     assert len(u.p.gh.asked) == n, "чтение без сети ходило на GitHub"
 
 

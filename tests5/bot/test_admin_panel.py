@@ -81,7 +81,7 @@ class Stand:
         self.agent.module("subscription", subscription_api.Api).answer("expiring", [])
         self.agent.module("devices", devices_api.Api).answer("unassigned_count", 0)
         self.agent.module("updates", updates_api.Api).answer("state", UpdatesState(
-            available="", target="", muted=False, checked=None, blocked=None, skipped=[])).answer("run", None)
+            available="", muted=False, checked=None, skipped=[])).answer("run", None)
         self.migration = self.agent.module("migration", migration_api.Api) \
             .answer("state", MigrationState(stage="off")) \
             .answer("progress", Progress(profiles_done=0, profiles_total=0, devices_done=0, devices_total=0,

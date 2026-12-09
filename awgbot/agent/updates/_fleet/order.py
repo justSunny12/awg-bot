@@ -43,14 +43,19 @@ log = logging.getLogger("awgbot.agent.updates")
 _JUDGED = ("reverted", "revert_failed")               # откат команды рассужен
 
 
-def begin(c: Ctx, tgt: Release) -> str:
-    """Новый ход к `tgt` (замок — у вызывающего); ответ — номер хода."""
-    rid = new_id()
-    run_set(c, {"id": rid, "tag": tgt.tag, "prev": aim.release(c), "main_prev": v_(own_release.VERSION),
-                "digest": f"sha256:{tgt.sha256}" if tgt.sha256 else "", "why": "button", "at": now_iso(c),
-                "state": RUNNING, "steps": [], "undo": 0, "failed_on": "", "reason": "", "revert_failed": []})
-    log.info("набор: ход до %s начат", tgt.tag)
-    return rid
+def draft(c: Ctx, tgt: Release) -> Rec:
+    """Запись нового хода к `tgt`, ещё не записанная: по ней слово старта считается до записи."""
+    return {"id": new_id(), "tag": tgt.tag, "prev": aim.release(c), "main_prev": v_(own_release.VERSION),
+            "digest": f"sha256:{tgt.sha256}" if tgt.sha256 else "", "why": "button", "at": now_iso(c),
+            "state": RUNNING, "steps": [], "undo": 0, "failed_on": "", "reason": "", "revert_failed": []}
+
+
+def begin(c: Ctx, r: Rec) -> str:
+    """Записать ход `r` из `draft` (замок — у вызывающего); ответ — номер хода. Запись заменяет прежнюю целиком:
+    откатившийся ход закрывается этой же записью."""
+    run_set(c, r)
+    log.info("набор: ход до %s начат", r["tag"])
+    return str(r["id"])
 
 
 def tick(c: Ctx, busy: bool, why: str | None, rows: plan.Rows) -> Out:
@@ -123,7 +128,7 @@ def _forward(c: Ctx, r: Rec, out: Out, busy: bool, why: str | None, each: plan.R
             out.send.append(command(c, r, g, gw_tgt, why="fleet", hold=True))
             out.live = True
             return out
-    step = plan.server_step(c, tgt)
+    step = plan.server_step(c, tgt, aim.ceiling(c))
     if step is not None:
         if server.held(c, r, out, why):
             return out                                    # занято — ступень не начата, ждём свободы

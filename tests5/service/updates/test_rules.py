@@ -28,16 +28,16 @@ def rules() -> dict[str, Rule]:
     return {k.split(".", 1)[1]: v for k, v in table({"updates": updates_api.Api}).items()}
 
 
-OPS = {"state", "available", "installed", "install", "releases", "pick", "gate", "asset_url", "check", "mute", "restart",
+OPS = {"state", "installed", "install", "releases", "pick", "gate", "asset_url", "check", "mute", "restart",
        "apply", "alive", "commit", "revert", "revert_ready", "rolled_take", "plan", "run", "gateways", "gateway",
        "running", "release", "gw_target", "fleet_start", "fleet_retry", "fleet_gw_retry"}
-READS = {"state", "available", "installed", "install", "releases", "pick", "gate", "asset_url", "revert_ready", "plan",
+READS = {"state", "installed", "install", "releases", "pick", "gate", "asset_url", "revert_ready", "plan",
          "run", "gateways", "gateway", "running", "release", "gw_target"}
-SELF = {"state", "available", "installed", "install", "releases", "pick", "gate", "check", "mute", "restart", "apply",
+SELF = {"state", "installed", "install", "releases", "pick", "gate", "check", "mute", "restart", "apply",
         "alive", "commit", "revert", "revert_ready", "rolled_take"}
 
 
-def test_the_contract_has_exactly_the_twenty_seven_operations():
+def test_the_contract_has_exactly_the_twenty_six_operations():
     ops = ops_of(updates_api.Api, "updates")
     assert set(ops) == OPS
     assert {n for n in ops if kind_of(ops[n]) == "read"} == READS

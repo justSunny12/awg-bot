@@ -9,6 +9,7 @@ from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import order, plan, server
 from awgbot.agent.updates._fleet.common import Rec, rec_reason
 from awgbot.agent.updates._fleet.state import gw, run
+from awgbot.agent.updates._self import target as tg
 from awgbot.agent.updates.github.release import tag_of
 from awgbot.agent.updates.model import (CommandWhy, Expect, FleetGw, GwState, GwStep, Plan, RunState, RunStep, Wait,
                                         Run)
@@ -97,9 +98,12 @@ def _wait(rec: Rec | None) -> Wait | None:
 
 
 def plan_of(c: Ctx, target: str = "") -> Plan:
+    # потолок — чтение службы хоста при идущем переезде: одно на план и только когда есть из чего выбирать (без
+    # списка выпусков цели и причины нет, и план отвечает, даже когда служба хоста молчит)
+    top = aim.ceiling(c) if aim.releases(c) else None
     tgt = aim.release_of(c, target) if target else None
     if tgt is None:
-        tgt = aim.target(c)
+        tgt = aim.target(c, top)
     rel = aim.release(c)
     gw_now = plan.gw_target(c, rel)
     gw_want = plan.gw_target(c, tgt.tag) if tgt is not None else None
@@ -121,7 +125,8 @@ def plan_of(c: Ctx, target: str = "") -> Plan:
                 server=tag_of(own_release.VERSION), server_want=mt.tag if mt is not None else "",
                 gw_changes=gw_want is not None and (gw_now is None or gw_want.tag != gw_now.tag),
                 settled=settled, wait=wait,
-                expect=Expect(slots=expect[0], until=expect[1]) if expect is not None else None)
+                expect=Expect(slots=expect[0], until=expect[1]) if expect is not None else None,
+                blocked=tg.blocked(c, tgt, top))
 
 
 __all__ = ["current", "gateways", "one", "plan_of", "run_of", "step"]

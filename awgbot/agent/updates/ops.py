@@ -46,9 +46,6 @@ class Updates:
     def state(self) -> UpdatesState:
         return tg.state(self._c)
 
-    def available(self) -> Tag:
-        return tg.available(self._c)
-
     def installed(self) -> Installed:
         from awgbot.agent.updates.github.pick import is_release_build
         inst = cache.installed()
