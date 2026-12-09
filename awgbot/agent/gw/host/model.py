@@ -14,7 +14,7 @@ from typing import Annotated, Final, Literal
 from awgbot.agent.firewall.model import NetAny
 from awgbot.agent.gw.mon.model import Check, Token
 from awgbot.agent.settings.model import Limits, Setting
-from awgbot.agent.wire.gwchan.doc import EnvKey, Print
+from awgbot.agent.wire.gwchan.vocab import EnvKey, Print
 from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Max, Moment, Net4, Port, SysText, WgKey
 
 Handshake = Literal["fresh", "stale", "never", "absent", "unknown"]   # absent — интерфейса нет; unknown — хост не ответил
@@ -40,6 +40,7 @@ class Link:
     month_tx: Bytes
     at: Moment
     handshake_at: Moment | None = None           # умолчание — запись фактов прежней формы читается без него
+    addr_unread: bool = False                    # чтение адреса отказано: `addr=None` — «не узнать», а не «адреса нет»
 
 
 @dataclass(frozen=True)

@@ -43,7 +43,7 @@ class Services:
     def observe(self, probe: Probe) -> tuple[Smb | None, tuple[Check, ...]]:
         c = self._ctx
         if self._online():
-            got = peers.retry(c)
+            got = peers.retry(c, probe.env)
             if got is not None:
                 peers.answer(c, got)
             else:

@@ -14,6 +14,9 @@ from typing import Annotated, Final, Literal, Mapping, cast
 
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import Reason, pack_reason, parse_reason
+# имена отдаются дальше: читатели документа берут их отсюда (`doc.EnvKey`, `doc.Print`)
+from awgbot.agent.wire.gwchan.vocab import EnvKey as EnvKey
+from awgbot.agent.wire.gwchan.vocab import Print as Print
 from awgbot.agent.wire.ident import Entry
 from awgbot.proto.types import Max, Min
 
@@ -22,8 +25,6 @@ SECTIONS: Final[tuple[SectionName, ...]] = ("server", "env", "link", "mail", "ad
                                             "uplink")    # порядок применения: администратор раньше бота
 QuestionSection = Literal["uplink", "admin", "mail", "keep"]
 QUESTION_SECTIONS: Final[tuple[QuestionSection, ...]] = ("uplink", "admin", "mail", "keep")   # очередь вопросов на шлюзе
-EnvKey = Literal["CLIENT_SUBNET", "ADMIN_IPS", "LAN_MODE", "LAN_SUBNETS", "RESOLVER", "PEER_LAN_NETS",
-                 "LINK_CHANNEL_PORT"]
 ENV_KEYS: Final[tuple[EnvKey, ...]] = ("CLIENT_SUBNET", "ADMIN_IPS", "LAN_MODE", "LAN_SUBNETS", "RESOLVER",
                                        "PEER_LAN_NETS", "LINK_CHANNEL_PORT")   # все обязательны
 MAIL_KEYS: Final = ("login", "password", "imap_host", "imap_port", "smtp_host", "smtp_port")
@@ -34,7 +35,6 @@ CONF_MAX: Final = 16 * 1024
 
 _HEX: Final = re.compile(r"[0-9a-f]{1,64}")
 
-Print = Annotated[str, Max(16)]                  # отпечаток раздела: 16 hex; пусто — заглушка (раздела нет, ящик не задан)
 EnvPut = Mapping[EnvKey, str]                    # раздел env: ключ → значение строкой
 ConfText = Annotated[str, Max(CONF_MAX)]
 

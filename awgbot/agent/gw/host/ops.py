@@ -90,7 +90,7 @@ class GwHost:
                 return None                                # интерфейса линка в ядре нет
             raise                                          # не узнать — отказ общей формы, а не «интерфейса нет»
         # «жив» — тем же порогом, что `Link.alive` такта: рукопожатие было и не старше настройки модуля
-        return reads.peer_of(peers, self._clock, self._prober.max_age())
+        return reads.peer_of(peers, self._clock, self._prober.max_age(), self._clock.now().timestamp())
 
     # ── такт монитора ───────────────────────────────────────────────────────
     def observed(self, probe: Probe) -> Link:

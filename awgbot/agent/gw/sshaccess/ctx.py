@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
 from awgbot.agent.gw.host import api as gwhost_api
-from awgbot.agent.gw.host.model import LinkPeer, Plumbing, Probe, Reasserted, ReassertWhy, Table
+from awgbot.agent.gw.host.model import Link, LinkPeer, Plumbing, Probe, Reasserted, ReassertWhy, Table
 from awgbot.agent.gw.sshaccess import nets
 from awgbot.agent.gw.sshaccess._host import Host
 from awgbot.agent.gw.sshaccess.model import OWNER_CACHE_S
@@ -165,11 +165,11 @@ class Ctx:
         (туннельные записи тогда не пересчитываются)."""
         try:
             env = self.gwhost.env()
-            addr = self.gwhost.link().addr
+            link = self.gwhost.link()
         except (HostRefused, ApiError) as e:
             log.warning("шлюз: строки юнита обвязки не прочитаны: %s", e)
             return None
-        return tunnel_of(env.client_subnet, addr)
+        return tunnel_known(env.client_subnet, link)
 
     def server_host(self) -> str:
         """Хост сервера снаружи живьём: адрес второй стороны линка в ядре, запас — хост `Endpoint` стоящего конфига
@@ -236,6 +236,15 @@ def tunnel_of(client_subnet: Net4 | None, addr: IfAddr4 | None) -> list[str] | N
     return out or None
 
 
+def tunnel_known(client_subnet: Net4 | None, link: Link) -> list[str] | None:
+    """`tunnel_of` по линку обхода: линк (`handshake == "unknown"`) или его адрес (`addr_unread`) не прочитан —
+    `None`, «не узнать», а не «/30 линка нет»: иначе набор туннеля потерял бы адреса /30 до следующего обхода."""
+    if link.handshake == "unknown" or link.addr_unread:
+        log.warning("шлюз: адрес линка обходом не прочитан")
+        return None
+    return tunnel_of(client_subnet, link.addr)
+
+
 def server_of(peer: LinkPeer | None, link_host: str | None) -> str:
     """Адрес второй стороны линка, запас — хост `Endpoint` конфига линка; конфиг обход не прочитал — пусто."""
     if peer is not None and peer.addr:
@@ -248,13 +257,14 @@ def server_of(peer: LinkPeer | None, link_host: str | None) -> str:
 
 def around_of(probe: Probe) -> Around:
     """Факты вокруг модуля для наборов — из обхода такта: строки юнита, линк, его пир и обвязка того же обхода, без
-    своих чтений. Строки юнита обход не прочитал — подсети туннеля «не узнать» (набор не трогается), а не «нет»."""
+    своих чтений. Строки юнита или адрес линка обход не прочитал — подсети туннеля «не узнать» (набор не трогается),
+    а не «нет»: без /30 линка набор потерял бы его адреса до следующего такта."""
     env = probe.env
     if env is None:
         log.warning("шлюз: строки юнита обвязки обходом такта не прочитаны")
         tunnel = None
     else:
-        tunnel = tunnel_of(env.client_subnet, probe.link.addr)
+        tunnel = tunnel_known(env.client_subnet, probe.link)
     return Around(tunnel=tunnel, server=server_of(probe.peer, probe.plumbing.link_host), plumbing=probe.plumbing)
 
 
@@ -266,4 +276,4 @@ def reassert_refusal(got: Reasserted) -> ApiError:
 
 
 __all__ = ["Around", "Ctx", "DEFAULT_PORT", "Resolution", "allow_of", "around_of", "held_port", "owner_kind",
-           "reassert_refusal", "server_of", "table_port", "tunnel_of"]
+           "reassert_refusal", "server_of", "table_port", "tunnel_known", "tunnel_of"]

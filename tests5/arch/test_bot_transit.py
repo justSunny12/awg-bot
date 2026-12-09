@@ -29,7 +29,7 @@ from tests5.kit.arch import PKG, ROOT, STDLIB, closed_list_problems, module_name
 from tests5.kit.arch.parts import is_bot_agent_contract
 
 LIST = ROOT / "tests5" / "arch" / "bot_transit.txt"
-CEILING = 67                                            # строк перечня
+CEILING = 56                                            # строк перечня
 
 _PROBE = textwrap.dedent("""
     import importlib, json, sys

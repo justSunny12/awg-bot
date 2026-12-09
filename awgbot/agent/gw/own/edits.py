@@ -89,14 +89,9 @@ def mode_of(env: Env | None) -> bool | None:
     return bool(env.lan_mode)
 
 
-def local(ctx: Ctx, files: OwnFiles | None = None) -> dict[str, str] | None:
-    """Свои списки на хосте `{домен: вид}`; `None` — нет хотя бы одного из двух файлов, VPN-транзит выключен или
-    помощник не ответил."""
-    return local_on(ctx, lan_on(ctx), files)
-
-
 def local_on(ctx: Ctx, on: bool | None, files: OwnFiles | None = None) -> dict[str, str] | None:
-    """`local` при известном режиме VPN-транзита (`None` — не узнать: как выключен, файлов не читаем)."""
+    """Свои списки на хосте `{домен: вид}` при известном режиме VPN-транзита; `None` — нет хотя бы одного из двух
+    файлов, VPN-транзит выключен или не узнать (файлов не читаем), помощник не ответил."""
     if not on:
         return None
     try:
@@ -188,5 +183,5 @@ def ask(ctx: Ctx) -> bool:
         return False
 
 
-__all__ = ["add_events", "ask", "events_of", "lan_on", "local", "local_on", "mode_of", "outgoing", "pending",
+__all__ = ["add_events", "ask", "events_of", "lan_on", "local_on", "mode_of", "outgoing", "pending",
            "pending_set", "push", "reconcile", "reconcile_on", "unsent"]

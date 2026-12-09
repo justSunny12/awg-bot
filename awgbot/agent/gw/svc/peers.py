@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Literal, Sequence
 
 from awgbot.agent.gw.channel.model import Broken
+from awgbot.agent.gw.host.model import Env
 from awgbot.agent.gw.svc.ctx import Ctx, rows, service_rec
 from awgbot.agent.gw.svc.store import ERROR, PEER, PENDING
 from awgbot.agent.kernel.host import HostRefused
@@ -89,17 +90,20 @@ def _put(ctx: Ctx, items: list[Service], nets: list[str]) -> Failure | None:
     return None
 
 
-def apply(ctx: Ctx, digest: str, raw: object) -> Outcome:
+def apply(ctx: Ctx, digest: str, raw: object, env: Env | None = None) -> Outcome:
+    """Записи соседей от сервера. `env` — строки юнита обхода такта (отложенное в такте: своего чтения нет); не
+    даны — живое чтение (слово сервера вне такта)."""
     items_in: list[Json] = []
     for r in raw if isinstance(raw, list) else []:
         if isinstance(r, dict) and len(items_in) < MAX_PEER * 4:
             items_in.append({str(k): v for k, v in r.items() if isinstance(v, (str, int))})
     with ctx.lock:
-        try:
-            env = ctx.gwhost.env()
-        except (HostRefused, ApiError) as e:
-            log.warning("шлюз: строки юнита обвязки не прочитаны — записи соседей не тронуты: %s", e)
-            return _store(ctx, digest, [], Failure("unread"))
+        if env is None:
+            try:
+                env = ctx.gwhost.env()
+            except (HostRefused, ApiError) as e:
+                log.warning("шлюз: строки юнита обвязки не прочитаны — записи соседей не тронуты: %s", e)
+                return _store(ctx, digest, [], Failure("unread"))
         if not env.lan_mode:
             return _store(ctx, digest, [], Failure("off"))
         peers = [str(n) for n in env.peer_lan_nets]
@@ -126,22 +130,20 @@ def apply(ctx: Ctx, digest: str, raw: object) -> Outcome:
         return _store(ctx, digest, recs, failure)
 
 
-def retry(ctx: Ctx) -> Outcome | None:
+def retry(ctx: Ctx, env: Env | None) -> Outcome | None:
     """Отложенное применение (помощника не было): помощник появился — применить то, что прислал сервер; итог —
     серверу тем же отпечатком (он его ждёт). VPN-транзит выключили — отложенное теряет смысл. Тот же отказ не про
-    помощника — второй раз не пробуем."""
+    помощника — второй раз не пробуем. `env` — строки юнита обхода такта: режим и подсети — из них."""
     pending = ctx.store.obj(PENDING)
     if not pending:
         return None
-    try:
-        on = bool(ctx.gwhost.env().lan_mode)
-    except (HostRefused, ApiError):
+    if env is None:
         return None                                 # не узнать — отложенное не трогаем, следующим тактом
-    if not on:
+    if not env.lan_mode:
         with ctx.store.tx():
             ctx.store.put(PENDING, None)
         return None
-    got = apply(ctx, str(pending.get("hash") or ""), pending.get("items"))
+    got = apply(ctx, str(pending.get("hash") or ""), pending.get("items"), env)
     if got.failure is not None and got.failure.why == "no_helper":
         return None                                 # помощника всё ещё нет — ждём, серверу сказано при доставке
     if got.failure is not None:
