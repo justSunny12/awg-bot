@@ -35,8 +35,7 @@ class Core:
 
     def put(self, services: Sequence[SmbService], nets: Sequence[str]) -> Ran[JobHow]:
         started = self._lan.services_put(tuple(services), tuple(Net4(n) for n in nets))
-        job = wait(self._client, started, DOMAIN_S, monotonic=self._monotonic)
-        return job.ran if job.ran is not None else Ran[JobHow](end="timeout")
+        return wait(self._client, started, DOMAIN_S, monotonic=self._monotonic)
 
     def query(self, name: str, qtype: Qtype) -> Sequence[str]:
         return tuple(str(x) for x in self._dns.query_local(name, qtype, "IN"))

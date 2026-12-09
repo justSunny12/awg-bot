@@ -4,12 +4,11 @@ from __future__ import annotations
 import time
 from typing import Callable, Final, Sequence
 
-from awgbot.agent.kernel.host import HostClient, HostRefused, wait
+from awgbot.agent.kernel.host import HostClient, wait
 from awgbot.core.dns import api as dns_api
 from awgbot.core.dns.model import USERS_DNS_S, AdminDns, AdminHow, SmbService, UsersDns
 from awgbot.core.job.model import JobHow, Started
 from awgbot.core.model import Ran
-from awgbot.proto.errors import HostRefusal
 from awgbot.proto.types import Addr4, Net4
 
 
@@ -20,10 +19,7 @@ class Core:
         self._monotonic: Final = monotonic
 
     def _done(self, started: Started) -> Ran[JobHow]:
-        job = wait(self._client, started, USERS_DNS_S, monotonic=self._monotonic)
-        if job.ran is None:                       # `wait` отдаёт только законченное задание
-            raise HostRefused(HostRefusal(op="job.wait", code="timeout", why="job"))
-        return job.ran
+        return wait(self._client, started, USERS_DNS_S, monotonic=self._monotonic)
 
     def users_state(self) -> UsersDns:
         return self._dns.users_state()

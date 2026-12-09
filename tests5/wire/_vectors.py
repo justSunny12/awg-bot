@@ -63,12 +63,8 @@ DELTA_BODY = {"rev": 8, "x": None, "l": [1, "a"]}
 SAS_JOIN = "NQX0TY"
 # util/joinsas.code(JOIN_ID, None, SAS_GW_EPH, SAS_SRV_EPH, SAS_K)
 SAS_JOIN_NO_SLOT = "D7H9HF"
-# util/joinsas.code(JOIN_ID, None, SAS_GW_EPH, SAS_SRV_EPH, SAS_K, PAIR_SAS_TAG)
-SAS_PAIR = "5RGB7Y"
 # util/joinsas.pair_key(JOIN_ID, SAS_K)
 KP_JOIN = "2c901563e1b33960979773abeb991f2ca5378c2db474934288f05c3552037001"
-# util/joinsas.pair_key(JOIN_ID, SAS_K, PAIR_KEY_TAG)
-KP_PAIR = "5352aa1cc9ac9c748af62c93ff903884992a9ba211ce4a79b1aa56bba4f6d81a"
 # X25519: открытые ключи X_PRIV_A, X_PRIV_B и util/joinsas.shared(X_PRIV_A, pub_b) = shared(X_PRIV_B, pub_a)
 X_PUB_A = "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13"
 X_PUB_B = "0faa684ed28867b97f4a6a2dee5df8ce974e76b7018e3f22a1c4cf2678570f20"

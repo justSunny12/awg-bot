@@ -101,7 +101,7 @@ def test_a_hand_switch_while_the_selfcheck_fails_arms_the_take_again(make):
     core = w.rt._core
     w.slot_list = [slot(2, device=902, created_at=w.clock.now().isoformat())]
     found = act_mod.cands(core)
-    act_mod.switch(core, found[0], found, manual=True)
+    act_mod.switch(core, found[0], found)
     assert w.route.route == "awg-gw2"
     _gone(w, 2)
     _tick(w)

@@ -137,7 +137,7 @@ def test_a_manual_switch_during_the_standby_probe_keeps_the_tick(make):
         if a["mark"] == 1 << 2 and not fired:
             fired.append(1)
             found = act_mod.cands(core)
-            act_mod.switch(core, next(g for g in found if g.slot == 2), found, manual=True)
+            act_mod.switch(core, next(g for g in found if g.slot == 2), found)
         return probe(**a)
     w.route.host._script.reset("route.probe")
     w.route.host.answer_with("route.probe", switching)

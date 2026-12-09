@@ -22,8 +22,7 @@ class Core:
 
     def edit(self, cmd: DomainCmd, domains: Sequence[str]) -> tuple[Ran[JobHow], DomainEdit | None]:
         started = self._lan.domain_edit(cmd, tuple(Domain(d) for d in domains))
-        job = wait(self._client, started, DOMAIN_S, monotonic=self._monotonic)
-        ran = job.ran if job.ran is not None else Ran[JobHow](end="timeout")
+        ran = wait(self._client, started, DOMAIN_S, monotonic=self._monotonic)
         if ran.end != "ok":
             return ran, None
         try:
@@ -38,13 +37,11 @@ class Core:
 
     def sync(self, vpn: Sequence[str], ru: Sequence[str]) -> Ran[JobHow]:
         started = self._lan.domain_sync(tuple(Domain(d) for d in vpn), tuple(Domain(d) for d in ru))
-        job = wait(self._client, started, DOMAIN_S, monotonic=self._monotonic)
-        return job.ran if job.ran is not None else Ran[JobHow](end="timeout")
+        return wait(self._client, started, DOMAIN_S, monotonic=self._monotonic)
 
     def fill(self, domains: Sequence[str]) -> Ran[JobHow]:
         started = self._lan.domain_fill(tuple(Domain(d) for d in domains))
-        job = wait(self._client, started, FILL_S, monotonic=self._monotonic)
-        return job.ran if job.ran is not None else Ran[JobHow](end="timeout")
+        return wait(self._client, started, FILL_S, monotonic=self._monotonic)
 
     def files(self) -> OwnFiles:
         return self._lan.domain_print()

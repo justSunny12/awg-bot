@@ -92,22 +92,6 @@ def encode(obj: Mapping[str, object]) -> str:
     return "vpn://" + base64.urlsafe_b64encode(blob).decode().rstrip("=")
 
 
-def decode(link: str) -> dict[str, object]:
-    """Строка vpn:// → словарь. Не по форме — `ValueError` (текст — код, слова — у показа)."""
-    link = link.strip()
-    if not link.startswith("vpn://"):
-        raise ValueError("vpn_prefix")
-    s = link[len("vpn://"):]
-    try:
-        raw = base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
-        out = json.loads(zlib.decompress(raw[4:]))
-    except (ValueError, zlib.error) as e:
-        raise ValueError("vpn_shape") from e
-    if not isinstance(out, dict):
-        raise ValueError("vpn_shape")
-    return out
-
-
 def generate(site: Site, private_key: str, public_key: str, address: str, params: Iface, admin_dns: str = "",
              extra_nets: Iterable[str] = ()) -> tuple[str, str]:
     """Конфиг устройства обоими видами: (.conf с MTU, строка vpn://). `address` — IP без маски;
@@ -119,4 +103,4 @@ def generate(site: Site, private_key: str, public_key: str, address: str, params
     return conf, encode(vpn_json(site, private_key, public_key, address, params, admin_dns, extra_nets))
 
 
-__all__ = ["decode", "encode", "generate", "last_config", "obf_fields", "subnet_of", "vpn_json"]
+__all__ = ["encode", "generate", "last_config", "obf_fields", "subnet_of", "vpn_json"]

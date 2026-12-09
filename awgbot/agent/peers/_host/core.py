@@ -11,7 +11,7 @@ from awgbot.core.job.model import JobHow
 from awgbot.core.model import Ran
 from awgbot.core.unit import api as unit_api
 from awgbot.core.unit.model import UnitState
-from awgbot.proto.types import IfAddr4, IfName, Port, WgKey
+from awgbot.proto.types import IfName, Port, WgKey
 
 
 class Core:
@@ -63,10 +63,7 @@ class Core:
 
     def define(self, iface: str, subnet_prefix: str, port: int | None) -> tuple[Ran[JobHow], Defined | None]:
         started = self._iface.define(IfName(iface), subnet_prefix, None if port is None else Port(port))
-        job = wait(self._client, started, DEFINE_S, monotonic=self._monotonic)
-        ran = job.ran
-        if ran is None:                           # `wait` отдаёт только законченное задание
-            return Ran[JobHow](end="timeout"), None
+        ran = wait(self._client, started, DEFINE_S, monotonic=self._monotonic)
         if ran.end != "ok":
             return ran, None
         return ran, self._iface.define_result(started.job)

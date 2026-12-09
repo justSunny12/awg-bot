@@ -73,8 +73,7 @@ class Core:
 
     def gw_join_finish(self, channel_port: Port | None, extra: GwEnv, limit_s: int) -> Ran[JobHow]:
         started = self._link.gw_join_finish(channel_port, extra)
-        job = wait(self._client, started, limit_s, monotonic=self._monotonic)
-        return job.ran if job.ran is not None else Ran[JobHow](end="timeout")   # `wait` отдаёт только законченное
+        return wait(self._client, started, limit_s, monotonic=self._monotonic)
 
     # ── таблица, маршруты ───────────────────────────────────────────────────
     def gw_table(self) -> GwTable:

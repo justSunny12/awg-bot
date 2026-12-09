@@ -36,8 +36,7 @@ class Core:
         return str(self._host.sshd_port_put(Port(int(port))).job)
 
     def port_wait(self, job: str) -> tuple[Ran[JobHow], PortPut | None]:
-        got = wait(self._client, Started(job=job), PORT_PUT_S, monotonic=self._monotonic)
-        ran = got.ran if got.ran is not None else Ran[JobHow](end="timeout")
+        ran = wait(self._client, Started(job=job), PORT_PUT_S, monotonic=self._monotonic)
         if ran.end == "ok":
             return ran, None
         try:

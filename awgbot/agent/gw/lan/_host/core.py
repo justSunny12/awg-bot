@@ -35,8 +35,7 @@ class Core:
 
     def lists_refresh(self, from_feed: bool) -> Ran[JobHow]:
         started = self._lan.lists_refresh(bool(from_feed))
-        job = wait(self._client, started, LISTS_S, monotonic=self._monotonic)
-        return job.ran if job.ran is not None else Ran[JobHow](end="timeout")
+        return wait(self._client, started, LISTS_S, monotonic=self._monotonic)
 
     def lists_state(self) -> ListsState:
         return self._lan.lists_state()

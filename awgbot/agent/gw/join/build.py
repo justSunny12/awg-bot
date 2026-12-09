@@ -120,7 +120,7 @@ def build(base: Base, *, host: gwhost_api.Api, rekey: rekey_api.Api, channel: ch
             if is_fresh():
                 finish.note_first_start(ctx)
 
-        starts.insert(0, Start(FIRST_START, first))
+        starts.insert(0, Start(FIRST_START, first, fresh=True))
     jobs = (Job(FINISH_JOB, OnDemand(), run_finish, wake=("gw.rekey",), acts="host", network=True,
                 jitter=INSTALL_JITTER_S),)
     return Built[Api](NAME, Api, GwJoin(ctx), jobs=jobs, starts=tuple(starts))

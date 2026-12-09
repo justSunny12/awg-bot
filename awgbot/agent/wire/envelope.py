@@ -12,7 +12,7 @@
 его нет. Часов конверт не читает: `ts` — момент, который назвал отправитель (`pack(now=…)`).
 
 Решений здесь нет: что слать, кому и когда — модули каналов. Перечень видов и полей — словари каналов
-(`wire/gwchan/kinds.py`, словари `wire/pair`); конверт тело не читает, кроме `t`, `seq`, `ts`, «_».
+(`wire/gwchan/kinds.py`); конверт тело не читает, кроме `t`, `seq`, `ts`, «_».
 """
 from __future__ import annotations
 
@@ -86,7 +86,7 @@ def nonce_from(text: object) -> bytes:
 
 
 def b64u(data: bytes) -> str:
-    """base64url без «=» (общий вид двоичного в полях всех трёх каналов)."""
+    """base64url без «=» (общий вид двоичного в полях каналов)."""
     return base64.urlsafe_b64encode(data).decode().rstrip("=")
 
 

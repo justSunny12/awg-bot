@@ -86,7 +86,7 @@ def test_waiting_for_a_job_ends_with_its_outcome():
     host = FakeHost()
     host.answer("job.wait", running()).answer("job.wait", done())
     got = wait(host, Started(JOB), 60)                          # type: ignore[arg-type]
-    assert got == done()
+    assert got == done().ran
     asked = host.calls_of("job.wait")
     assert len(asked) == 2 and all(a["id"] == JOB for a in asked)
     assert all(0 <= a["seconds"] <= WAIT_MAX for a in asked), "одно чтение ждёт дольше предела службы хоста"

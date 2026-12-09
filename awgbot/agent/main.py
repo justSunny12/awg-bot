@@ -48,7 +48,6 @@ from pathlib import Path
 from typing import Callable, Final, Mapping
 
 from awgbot.agent import acks, roles, serve as agent_serve
-from awgbot.agent.gw.join.build import FIRST_START
 from awgbot.agent.engine import Engine as _Engine
 from awgbot.agent.kernel import migrate, schema, starts
 from awgbot.agent.kernel.actlog import ActionLog
@@ -63,7 +62,6 @@ from awgbot.agent.kernel.idem import DbIdem
 from awgbot.agent.kernel.sched import TASK_STOP_S, own_jobs
 from awgbot.agent.kernel.schedrun import Scheduler
 from awgbot.agent.kernel.wiring import Base, Halt, ModuleDef, Role
-from awgbot.agent.roles import gateway as gateway_role, server as server_role
 from awgbot.agent.settings import model as settings_model
 from awgbot.common import log as reqlog, timeouts
 from awgbot.common.clock import show_zone
@@ -217,13 +215,22 @@ def _open(conf: Settings) -> _Core:
     return _Core(found, files, kernel, created, clock, queue, sched, base, flight)
 
 
+def _builder(role: Role) -> Callable[[Base, HostClient, roles.Site], roles.Assembled]:
+    """Сборка роли — импортом по роли: вход шлюза не грузит модулей сервера, и наоборот (договоры обеих
+    ролей `roles` берёт и так — это лёгкая часть)."""
+    if role == "server":
+        from awgbot.agent.roles.server import server
+        return server
+    from awgbot.agent.roles.gateway import gateway
+    return gateway
+
+
 def _assemble(conf: Settings, core: _Core, host: HostClient) -> roles.Assembled:
     marker = conf.data / FRESH
     site = roles.Site(queue=core.queue, files=core.files, setting_changed=core.sched.setting_changed,
                       data_dir=conf.data, conf_dir=conf.etc, fresh=lambda: core.created or marker.exists())
-    build = server_role.server if conf.role == "server" else gateway_role.gateway
     try:
-        return build(core.base, host, site)
+        return _builder(conf.role)(core.base, host, site)
     except Exception as e:                           # noqa: BLE001 — роль не собрана: причина строкой, не трассой
         raise NotUp(f"роль {conf.role} не собрана: {e}") from None
 
@@ -351,9 +358,9 @@ async def serve(conf: Settings, stop: asyncio.Event, *, signalled: _Signal | Non
         later.callback(halt.set)                         # и при отказе ниже: ждущие вызовы отвечают до закрытия
         log.info("агент слушает %s", conf.sock)
         failed |= await _steps(built, after_listen=True)
-        # метку читает шаг первого старта шлюза; не прошёл — метка ждёт следующего старта, иначе отметки
+        # метку читают шаги с `fresh`; не прошёл хоть один — метка ждёт следующего старта, иначе отметки
         # первого запуска не будет вовсе: «база создана этим стартом» живёт только в памяти процесса
-        if FIRST_START not in failed:
+        if not failed & {s.name for m in built.modules for s in m.starts if s.fresh}:
             _unmark(conf.data / FRESH)
         if stop.is_set():
             return

@@ -30,12 +30,10 @@ AREAS: Final[tuple[str, ...]] = (
     "firewall",
     "gateway",
     "regionalRouting",
-    "lan",
     "dns",
     "softwareUpdate",
     "backup",
     "migration",
-    "channel",
     "health",
     "service",
 )

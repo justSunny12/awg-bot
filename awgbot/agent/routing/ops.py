@@ -133,7 +133,7 @@ class Routing:
         if prev is not None and prev.slot == cand.slot:
             return
         # о своём действии администратору не говорится: события у ручного переключения нет
-        act_mod.switch(c, cand, found, manual=True)
+        act_mod.switch(c, cand, found)
 
     def release(self, slot: SlotId) -> None:
         act_mod.release(self._core, int(slot))

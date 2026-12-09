@@ -1,10 +1,10 @@
 """Код подтверждения сопряжения и ящик сопряжения (`agent/wire/sas.py`): домены 4.2.0, код у обеих сторон один,
 ввод прощает руки, ящик открывается только своим ключом.
 
-Цена ошибки: другой код у сервера и у шлюза (или у двух серверов пары) — администратор вводит верный код и
-получает отказ, сопряжение невозможно; код, не зависящий от слота или от домена, — код подключения шлюза
-годится для пары; ввод, не прощающий «О» вместо «0», — лишняя попытка из трёх в час; ящик, открывшийся чужим
-ключом, — секреты линка чужой стороне.
+Цена ошибки: другой код у сервера и у шлюза — администратор вводит верный код и получает отказ, сопряжение
+невозможно; код, не зависящий от слота или от домена, — код подключения шлюза годится под чужим тегом; ввод,
+не прощающий «О» вместо «0», — лишняя попытка из трёх в час; ящик, открывшийся чужим ключом, — секреты линка
+чужой стороне.
 """
 from __future__ import annotations
 
@@ -13,10 +13,11 @@ import pytest
 from awgbot.agent.wire import sas
 from tests5.wire import _vectors as V
 
+OTHER_TAG = b"awgbot-other-v1"                  # любой тег, кроме своего: разделение доменов
+
 
 def test_tags_and_alphabet_are_the_42_ones():
     assert sas.JOIN_SAS_TAG == b"awgbot-join-sas-v1" and sas.JOIN_KEY_TAG == b"awgbot-join-key-v1"
-    assert sas.PAIR_SAS_TAG == b"awgbot-pair-sas-v1" and sas.PAIR_KEY_TAG == b"awgbot-pair-key-v1"
     assert sas.ALPHABET == "0123456789ABCDEFGHJKMNPQRSTVWXYZ" and sas.LENGTH == 6
 
 
@@ -29,14 +30,14 @@ def test_join_code_without_slot_is_the_42_code():
     assert sas.code(V.JOIN_ID, None, V.SAS_GW_EPH, V.SAS_SRV_EPH, V.SAS_K) == V.SAS_JOIN_NO_SLOT
 
 
-def test_pair_code_is_the_42_code_under_its_own_tag():
-    got = sas.code(V.JOIN_ID, None, V.SAS_GW_EPH, V.SAS_SRV_EPH, V.SAS_K, sas.PAIR_SAS_TAG)
-    assert got == V.SAS_PAIR, "код сопряжения пары разошёлся с 4.2.0"
+def test_another_tag_gives_another_code_and_key():
+    """Домены разделены тегом: вход тот же, тег другой — и код, и ключ ящика другие."""
+    assert sas.code(V.JOIN_ID, None, V.SAS_GW_EPH, V.SAS_SRV_EPH, V.SAS_K, OTHER_TAG) != V.SAS_JOIN_NO_SLOT
+    assert sas.pair_key(V.JOIN_ID, V.SAS_K, OTHER_TAG).hex() != V.KP_JOIN
 
 
 def test_box_keys_are_the_42_keys():
     assert sas.pair_key(V.JOIN_ID, V.SAS_K).hex() == V.KP_JOIN
-    assert sas.pair_key(V.JOIN_ID, V.SAS_K, sas.PAIR_KEY_TAG).hex() == V.KP_PAIR
 
 
 def test_shared_secret_is_x25519_and_the_same_on_both_sides():
@@ -69,7 +70,7 @@ def test_every_input_changes_the_code(change):
     other = dict(base)
     other[{"id": "join_id"}.get(change, change)] = {
         "id": "fedcba9876543210", "slot": 4, "gw_eph": b"\x09" * 32, "srv_eph": b"\x08" * 32, "k": b"\x07" * 32,
-        "tag": sas.PAIR_SAS_TAG}[change]
+        "tag": OTHER_TAG}[change]
     assert sas.code(**base) != sas.code(**other), f"код не зависит от {change}"
 
 
@@ -102,7 +103,7 @@ def test_same_compares_codes():
 
 
 def test_seal_round_trip_and_randomized():
-    key = bytes.fromhex(V.KP_PAIR)
+    key = sas.pair_key(V.JOIN_ID, V.SAS_K, OTHER_TAG)
     data = {"conf": "[Interface]\n", "n": 3, "l": [1, None, True], "u": "ё"}
     a, b = sas.seal(key, data), sas.seal(key, data)
     assert a != b, "ящик без случайного нонса"
@@ -113,7 +114,7 @@ def test_seal_round_trip_and_randomized():
 def test_a_box_under_another_key_or_damaged_is_key_refusal():
     blob = sas.seal(bytes.fromhex(V.KP_JOIN), {"a": 1})
     with pytest.raises(sas.SealError) as e:
-        sas.unseal(bytes.fromhex(V.KP_PAIR), blob)
+        sas.unseal(sas.pair_key(V.JOIN_ID, V.SAS_K, OTHER_TAG), blob)
     assert e.value.why == "key"
     damaged = blob[:-2] + ("00" if blob[-2:] != "00" else "11")
     with pytest.raises(sas.SealError) as e:

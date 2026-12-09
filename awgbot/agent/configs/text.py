@@ -102,13 +102,6 @@ def _base_v4(allowed: str) -> tuple[list[str], list[ipaddress.IPv4Network]]:
     return toks, nets
 
 
-def split_tunnel(allowed: str) -> bool:
-    """Раздельный туннель: `allowed_ips` не покрывает весь IPv4 одной строкой (0.0.0.0/0). Полный туннель
-    адреса в туннеле и резолвер администратора покрывает и так."""
-    _toks, nets = _base_v4(allowed)
-    return not any(n.prefixlen == 0 for n in nets)
-
-
 def extra_needed(allowed: str, extra_nets: Iterable[str] | None) -> list[str]:
     """Какие из `extra_nets` база `allowed_ips` не покрывает — их `allowed_ips_for` и допишет. Пусто —
     конфиг устройства администратора от них не меняется (полный туннель)."""
@@ -149,4 +142,4 @@ def allowed_ips_for(allowed: str, admin_dns: str = "", extra_nets: Iterable[str]
     return ", ".join(toks)
 
 
-__all__ = ["Iface", "Site", "allowed_ips_for", "conf_text", "extra_needed", "split_tunnel"]
+__all__ = ["Iface", "Site", "allowed_ips_for", "conf_text", "extra_needed"]

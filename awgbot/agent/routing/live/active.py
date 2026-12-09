@@ -21,7 +21,7 @@ from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.live import window
 from awgbot.agent.routing.live.window import Cand
 from awgbot.agent.routing.model import SWITCHING, ENABLED, UP_STREAK
-from awgbot.agent.routing.store import ACTIVE, HOLD, SWITCHED
+from awgbot.agent.routing.store import ACTIVE, HOLD
 from awgbot.agent.slots.model import Slot
 from awgbot.core.route.model import PolicyResult
 from awgbot.proto.errors import ApiError
@@ -108,7 +108,7 @@ def forget(c: Core, slot: int) -> None:
         m.standby_next, m.standby_last, m.evidence = 0.0, None, None
 
 
-def switch_now(c: Core, cand: Cand, found: list[Cand], *, manual: bool) -> None:
+def switch_now(c: Core, cand: Cand, found: list[Cand]) -> None:
     cur = active(c, found)
     if cur is not None and cur.slot == cand.slot:
         return
@@ -125,21 +125,17 @@ def switch_now(c: Core, cand: Cand, found: list[Cand], *, manual: bool) -> None:
         forget(c, cur.slot)
     with c.store.tx():
         c.store.put(ACTIVE, str(cand.slot))
-        if manual:
-            c.store.put(HOLD, str(cand.slot) if dead else "")
-        else:
-            c.store.put(SWITCHED, c.clock.moment())
-    log.info("routing: %s переключение на слот %s (%s)", "ручное" if manual else "автоматическое", cand.slot,
-             cand.link)
+        c.store.put(HOLD, str(cand.slot) if dead else "")
+    log.info("routing: ручное переключение на слот %s (%s)", cand.slot, cand.link)
 
 
-def switch(c: Core, cand: Cand, found: list[Cand], *, manual: bool) -> None:
+def switch(c: Core, cand: Cand, found: list[Cand]) -> None:
     """Под замком переключения: ждёт его `SWITCH_WAIT_S`, дальше `busy{why: switching}` — ничего не тронуто,
     пройдёт само."""
     if not c.switch.acquire(timeout=SWITCH_WAIT_S):
         raise ApiError("busy", {"why": SWITCHING})
     try:
-        switch_now(c, cand, found, manual=manual)
+        switch_now(c, cand, found)
     finally:
         c.switch.release()
 
@@ -169,7 +165,7 @@ def release(c: Core, slot: int) -> None:
             if others:
                 order = ranked(others)
                 target = next((g for g in order if not window.unavailable(c, g)), order[0])
-                switch_now(c, target, found, manual=True)
+                switch_now(c, target, found)
             else:
                 with c.mutation:
                     c.host.hooks_put(())

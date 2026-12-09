@@ -189,6 +189,23 @@ async def test_a_failed_first_start_step_leaves_the_install_mark_for_the_next_st
     assert (conf.data / main.FRESH).exists(), "метка снята, хотя шаг первого старта не прошёл"
 
 
+async def test_a_failed_step_that_does_not_read_the_mark_does_not_hold_it(tmp_path, sockdir, monkeypatch):
+    """Метку держит только отказ шага с `fresh`: упал другой шаг старта — метка снята, первый старт отмечен."""
+    journal = Journal(monkeypatch)
+    host_reached(monkeypatch, journal)
+    seen = _first_starts(monkeypatch)
+
+    def resume(ctx, wake):
+        raise RuntimeError("DUMMY")
+    monkeypatch.setattr(join_finish, "resume", resume)
+    conf = conf_of(tmp_path, sockdir, "gateway", bot_uid=OTHER)
+    (conf.data / main.FRESH).write_text("")
+    stop, task = await _up(conf, journal)
+    await _down(stop, task)
+    assert seen == [1]
+    assert not (conf.data / main.FRESH).exists(), "метку удержал отказ шага, который её не читает"
+
+
 async def test_an_install_mark_over_an_existing_base_is_taken_by_the_first_start_step(tmp_path, sockdir, monkeypatch):
     journal = Journal(monkeypatch)
     host_reached(monkeypatch, journal)

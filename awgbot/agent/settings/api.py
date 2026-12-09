@@ -28,8 +28,7 @@ class Api(Protocol):
     @read
     @rule(HANDS)
     def rules(self, keys: Annotated[list[Key], Max(64)]) -> list[RuleInfo]:
-        """Что допустимо под каждым ключом и его умолчание — по объявлениям владельцев (вместо
-        `BOUNDS`, `DEFAULTS`, `SCALE` в девяти файлах `bot/sections/*`). Мгновенная."""
+        """Что допустимо под каждым ключом и его умолчание — по объявлениям владельцев. Мгновенная."""
 
     @read
     @rule(anyone=True)

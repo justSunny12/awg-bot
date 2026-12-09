@@ -11,7 +11,8 @@ import time
 from typing import Callable, Final
 
 from awgbot.core.job import api as job_api
-from awgbot.core.job.model import WAIT_MAX, Job, Started
+from awgbot.core.job.model import WAIT_MAX, JobHow, Started
+from awgbot.core.model import Ran
 from awgbot.proto.errors import HostRefusal
 
 from .client import HostClient
@@ -21,9 +22,9 @@ SLACK_S: Final = 60                   # запас к сроку програм�
 
 
 def wait(client: HostClient, started: Started, limit_s: int, *,
-         monotonic: Callable[[], float] = time.monotonic) -> Job:
+         monotonic: Callable[[], float] = time.monotonic) -> Ran[JobHow]:
     """Опрос `job.wait` до срока `limit_s` (с запасом на снятие по сроку у службы хоста).
-    Задание кончилось — его `Job` (`Job.ran` — `Ran[JobHow]`). Срок вышел —
+    Задание кончилось — его исход. Срок вышел —
     `HostRefused(timeout)`: исход неизвестен, задание опросом не снимается. Отказ провода —
     `HostRefused` как есть. `monotonic` — часы срока (тестам — свои: ждать срок по настоящим часам
     незачем)."""
@@ -33,7 +34,7 @@ def wait(client: HostClient, started: Started, limit_s: int, *,
         left = deadline - monotonic()
         got = jobs.wait(started.job, max(0, min(WAIT_MAX, int(left))))
         if got.ran is not None:
-            return got
+            return got.ran
         if monotonic() >= deadline:
             raise HostRefused(HostRefusal(op="job.wait", code="timeout", why="job"))
 
