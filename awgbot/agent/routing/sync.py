@@ -32,7 +32,7 @@ from awgbot.agent.routing.domains.parse import plain
 from awgbot.agent.routing.store import INFRA_BAD, INFRA_TOLD
 from awgbot.core.route.model import DomainList, Rule
 from awgbot.proto import events as ev
-from awgbot.proto.types import sys_text
+from awgbot.proto.types import OS_TEXT_MAX, sys_text
 
 log = logging.getLogger("awgbot.agent.routing")
 
@@ -161,7 +161,7 @@ def told(c: Core) -> None:
     fields: dict[str, object] = {"op": op, "reason": code}
     detail = str(got.get("os") or "") if isinstance(got, dict) else ""
     if detail:
-        fields["os"] = sys_text(" ".join(detail.split()), 500)
+        fields["os"] = sys_text(" ".join(detail.split()), OS_TEXT_MAX)
     with c.store.tx():
         c.store.put(INFRA_TOLD, "1")
         c.events.emit(ev.evt_regionalRouting_apply_failed, "", fields)

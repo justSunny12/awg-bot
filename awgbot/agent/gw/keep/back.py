@@ -30,7 +30,7 @@ from awgbot.agent.wire.gwchan.link import clean_hex
 from awgbot.agent.gw.ask.model import CloseHow, Section
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Bytes, Port, sys_text
+from awgbot.proto.types import Bytes, OS_TEXT_MAX, Port, sys_text
 
 log = logging.getLogger("awgbot.agent.gw.keep")
 
@@ -201,7 +201,7 @@ def back_in(ctx: Ctx, body: Body) -> Action:
         except NotApplied as e:
             fields: dict[str, object] = {"reason": e.why}
             if e.detail:
-                fields["os"] = e.detail
+                fields["os"] = sys_text(e.detail, OS_TEXT_MAX)
             ctx.events.emit(ev.evt_backup_gateway_settings_not_returned, "", fields)
             return "wait"                                 # единственная копия блока — на сервере; повтор — новой сессией
         ctx.events.emit(ev.evt_backup_gateway_settings_returned, "", {"groups": list(groups), **_at(ctx, body.get("at"))})

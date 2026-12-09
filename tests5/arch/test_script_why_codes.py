@@ -13,6 +13,12 @@
 - выход с отказом без единой строки вывода перед ним (`awk справка; exit 2`, голый `exit 1`) — тоже дыра:
   причину назвать нечем. `шаг || exit 1` не судится — причину печатает сам шаг;
 - каждый код — из своего перечня.
+Помощники локальной сети шлюза (`awg-lan-*.sh`) лежат в `routing-gw-setup.sh` heredoc-ами и судятся как
+его строки.
+
+Обратная сторона: у каждого слова `Why`/`Warn` есть источник — его печатает один из скриптов `SCRIPTS` или
+называет литералом служба хоста (`awgbot/core/**`: первый аргумент `refused(…)`/`_Stop(…)`, значение `why=`,
+выражение с типом `Why`/`Warn`). Слово без источника обещает агенту и боту исход, которого не бывает.
 
 Цена ошибки: новая ветка отказа без кода молча превращает «линк не поднялся, прежнее возвращено» или
 «dnsmasq отверг конфиг» у бота в «скрипт обвязки отказал», а агент, решающий по коду (что осталось на
@@ -20,31 +26,45 @@
 """
 from __future__ import annotations
 
+import ast
 import re
 from typing import get_args
 
 import pytest
 
 from awgbot.core.model import Warn, Why
-from tests5.kit.arch import ROOT
+from tests5.kit.arch import PKG, ROOT
 
 # Скрипт сюда — одной строкой: дальше сторож судит его теми же правилами.
 SCRIPTS = (
     "routing-link-setup.sh", "routing-host-setup.sh", "awg-server-init.sh", "awg-resolver-setup.sh",
-    "awg-admin-dns-setup.sh", "awg-kernel-install.sh",
+    "awg-admin-dns-setup.sh", "awg-kernel-install.sh", "routing-gw-setup.sh",
 )
-# Вывод перед ненулевым выходом, который не отказ: `status` ядра отвечает «расходится с манифестом» кодом 3 —
-# это ответ на вопрос, а не причина.
-NOT_REFUSAL = {"awg-kernel-install.sh": ("итог              :",)}
+# Вывод перед ненулевым выходом, который не отказ (начало строки; запись — с доводом):
+NOT_REFUSAL = {
+    # `status` ядра отвечает «расходится с манифестом» кодом 3 — это ответ на вопрос, а не причина.
+    "awg-kernel-install.sh": ("итог              :",),
+    # Слово итога аплинка внутри `if ! uplink_install …; then`: причину с кодом уже напечатала сама
+    # установка, `uplink: refused` — итог для службы хоста («на диске ничего не менялось»), не причина.
+    "routing-gw-setup.sh": ('[ "$UPLINK_STATE" = "refused" ] && say "uplink: refused"',),
+}
+# Слова перечня, которые называет не скрипт и не служба хоста: файл и строка, где источник живёт.
+# Агент сам отдаёт исход транзакции аплинка кодом `write`, когда её журнал не лёг в его базу до вызова
+# службы хоста.
+ELSEWHERE = {"write": ("agent/gw/host/txn/uplink.py", 'JOURNAL_WRITE: Final = "write"')}
+# Вызовы службы хоста, чей первый аргумент — код исхода: `scriptout.refused(код, …)`, остановка задания
+# порта sshd `_Stop(код, …)`.
+HOST_NAMERS = ("refused", "_Stop")
 
 WHYS = frozenset(get_args(Why))
 WARNS = frozenset(get_args(Warn))
-HELPERS = {"die": WHYS, "reload_fail": WHYS, "warn": WARNS}
+# `lan_fail` шлюза печатает `ОШИБКА[$1]` и запоминает код для файла итога — тот же помощник с кодом.
+HELPERS = {"die": WHYS, "reload_fail": WHYS, "warn": WARNS, "lan_fail": WHYS}
 
 _CODED = re.compile(r"(ОШИБКА|ВНИМАНИЕ|!)\[([^\]]*)\]")
 _BARE = re.compile(r"ОШИБКА(?!\[)|ВНИМАНИЕ(?!\[)|СТОП:")
-_CALL = re.compile(r"(?:^|[\s;&|{(])(die|warn|reload_fail)(?=[\s;)}]|$)\s*([^\s;)}]*)")
-_DEF = re.compile(r"^\s*(die|warn|reload_fail)\s*\(\)")
+_CALL = re.compile(r"(?:^|[\s;&|{(])(die|warn|reload_fail|lan_fail)(?=[\s;)}]|$)\s*([^\s;)}]*)")
+_DEF = re.compile(r"^\s*(die|warn|reload_fail|lan_fail)\s*\(\)")
 _OUT = re.compile(r"(?:^\s*|[|&{;)]\s*|\b(?:then|else|do)\s+)(?:echo|say|printf|log)\b")
 _BRANCH = re.compile(r"^\s*(?:[^#]*;\s*)?(?:then|else)\s+(?:echo|say|printf|log)\b")
 _FAIL = re.compile(r"\b(?:exit|return)\s+(?:[1-9]|\"?\$)|(?:^|[\s;{])[a-z_]*rc=[1-9]")
@@ -124,6 +144,7 @@ def scan(name: str, src: str) -> tuple[list[tuple[int, str]], int]:
     skip = NOT_REFUSAL.get(name, ())
     quote: tuple[str, ...] = ()
     guard_if = False                  # внутри `if ! шаг; then`: причину напечатал шаг
+    cont: list[tuple[int, str]] = []  # строки команды, продолженной `\` в конце: одна команда с текущей
     for n, line in enumerate(src.splitlines(), 1):
         text = line.strip()
         if screen is not None:
@@ -163,13 +184,15 @@ def scan(name: str, src: str) -> tuple[list[tuple[int, str]], int]:
             elif arg not in HELPERS[helper]:
                 out.append((n, f"{helper} с кодом {arg!r} вне перечня"))
         is_out = _shown(code)
+        joined = cont + [(n, line)]
+        cont = joined if code.rstrip().endswith("\\") else []
         if _SCREEN_CAT.search(code) and (h := _HEREDOC.search(line)):
             screen = h.group(1)
             block.append((n, line))
             continue
         if _FAIL.search(code) and not _CALL.search(code):
             if is_out:
-                said = [(n, line)]
+                said = joined
             elif not _EXIT_OR_RC.search(code):
                 said = None                   # `return 1` без вывода — ответ функции-проверки, не отказ
             elif _BARE_FAIL.search(code):
@@ -318,3 +341,120 @@ def test_forwarding_inside_a_helper_a_status_verdict_and_a_guarded_exit_pass():
            "rc=0\nstep || { echo \"ОШИБКА[usage]: x\"; rc=1; }\nexit $rc\n")
     bad, seen = gaps("awg-kernel-install.sh", src)
     assert not bad and seen, bad
+
+
+@pytest.mark.parametrize("src, gap", [
+    ('lan_fail "без кода"\n', "без кода первым аргументом"),
+    ('lan_fail lan_nowhere "занято"\n', "вне перечня"),
+])
+def test_planted_gateway_shapes_are_caught(src, gap):
+    bad, _ = gaps("x.sh", src)
+    assert any(gap in b for b in bad), bad
+
+
+_HEREDOCS = ("LISTSEOF", "DOMEOF", "SVCEOF")
+
+
+def _heredoc(src: str, marker: str) -> tuple[int, int]:
+    """Номера строк (с 1) тела heredoc-помощника — между `<<'МЕТКА'` и строкой `МЕТКА`."""
+    lines = src.splitlines()
+    start = next(n for n, s in enumerate(lines, 1) if f"<<'{marker}'" in s)
+    end = next(n for n, s in enumerate(lines, 1) if n > start and s == marker)
+    return start + 1, end - 1
+
+
+@pytest.mark.parametrize("marker", _HEREDOCS)
+def test_a_heredoc_helper_line_without_its_code_is_caught_at_its_line(marker):
+    src = _src("routing-gw-setup.sh")
+    lo, hi = _heredoc(src, marker)
+    lines = src.splitlines()
+    n = next(i for i in range(lo, hi + 1) if re.search(r"ОШИБКА\[[a-z_]+\]", lines[i - 1]))
+    lines[n - 1] = re.sub(r"ОШИБКА\[[a-z_]+\]", "ОШИБКА", lines[n - 1], count=1)
+    bad, _ = gaps("routing-gw-setup.sh", "\n".join(lines))
+    assert any(b.startswith(f"routing-gw-setup.sh:{n}:") and "без кода" in b for b in bad), bad
+
+
+@pytest.mark.parametrize("marker", _HEREDOCS)
+def test_a_new_uncoded_refusal_in_a_heredoc_helper_is_caught(marker):
+    src = _src("routing-gw-setup.sh")
+    lo, _ = _heredoc(src, marker)
+    lines = src.splitlines()
+    lines.insert(lo, '[ -w "$DUMP" ] || { echo "каталог не пишется" >&2; exit 1; }')
+    bad, _ = gaps("routing-gw-setup.sh", "\n".join(lines))
+    assert any(b.startswith(f"routing-gw-setup.sh:{lo + 1}:") for b in bad), bad
+
+
+# ── обратная сторона: у каждого слова перечня есть источник ──────────────────
+
+
+def _strings(node: ast.AST) -> set[str]:
+    return {n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+
+
+def script_said(src: str) -> set[str]:
+    """Коды, которые скрипт печатает: в скобках после слова причины и первым аргументом помощника."""
+    out: set[str] = set()
+    for line in src.splitlines():
+        if line.strip().startswith("#"):
+            continue
+        out |= {c for _, c in _CODED.findall(line) if _WORD.fullmatch(c)}
+        out |= {a for _, a in _CALL.findall(line) if _WORD.fullmatch(a)}
+    return out
+
+
+def host_named(src: str) -> set[str]:
+    """Коды исхода, которые служба хоста называет литералом: первый аргумент `HOST_NAMERS`, значение
+    `why=` любого вызова, правая часть присваивания с типом `Why`/`Warn`. Прочие строки — не источник."""
+    out: set[str] = set()
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, ast.Call):
+            f = node.func
+            name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ""
+            if name in HOST_NAMERS and node.args:
+                out |= _strings(node.args[0])
+            for k in node.keywords:
+                if k.arg == "why":
+                    out |= _strings(k.value)
+        elif (isinstance(node, ast.AnnAssign) and node.value is not None
+              and isinstance(node.annotation, ast.Name) and node.annotation.id in ("Why", "Warn")):
+            out |= _strings(node.value)
+    return out
+
+
+def _sources() -> tuple[set[str], set[str]]:
+    said = set().union(*(script_said(_src(n)) for n in SCRIPTS))
+    model = PKG / "core" / "model.py"
+    host = set().union(*(host_named(p.read_text(encoding="utf-8")) for p in sorted((PKG / "core").rglob("*.py"))
+                         if p != model and "__pycache__" not in p.parts))
+    return said, host
+
+
+def sourceless(listed: frozenset[str], said: set[str], host: set[str]) -> list[str]:
+    return sorted(listed - said - host - set(ELSEWHERE))
+
+
+def test_every_listed_code_has_a_source():
+    said, host = _sources()
+    dead = sourceless(WHYS | WARNS, said, host)
+    assert not dead, f"слова перечней без источника (не печатает скрипт, не называет служба хоста): {dead}"
+
+
+def test_a_listed_code_without_a_source_is_caught():
+    said, host = _sources()
+    assert sourceless(WHYS | {"zz_nosource"}, said, host) == ["zz_nosource"]
+    # код, который печатает только скрипт, пропал из скрипта — слово мёртвое
+    assert sourceless(WHYS, said - {"lists_busy"}, host) == ["lists_busy"]
+    assert sourceless(WARNS, said - {"fill_skipped"}, host) == ["fill_skipped"]
+
+
+def test_sources_elsewhere_still_hold_and_are_needed():
+    said, host = _sources()
+    for word, (rel, line) in ELSEWHERE.items():
+        assert line in (PKG / rel).read_text(encoding="utf-8"), f"{word}: источник ушёл из {rel}"
+        assert word in WHYS | WARNS and word not in said | host, f"{word}: исключение лишнее"
+
+
+def test_host_names_are_raise_sites_not_any_string():
+    src = ('refused("a", text=x)\nscriptout.refused("b")\nRan("refused", why="c")\n'
+           'code: Why = ("d" if x else "e")\n_Stop("f", "")\nx = "g"\nlog.warning("h")\nApiError("failed", {"why": "i"})\n')
+    assert host_named(src) == {"a", "b", "c", "d", "e", "f"}

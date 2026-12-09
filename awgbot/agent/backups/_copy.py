@@ -37,7 +37,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.host.errors import host_part
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Moment, sys_text
+from awgbot.proto.types import Moment, OS_TEXT_MAX, sys_text
 
 log = logging.getLogger("awgbot.agent.backups")
 
@@ -106,7 +106,7 @@ def _host_refused(ctx: Ctx, e: HostRefused, *, once: bool) -> None:
         ctx.live.host_told = os_text or "-"
     fields_: dict[str, Any] = {"reason": HOST}
     if os_text:
-        fields_["os"] = os_text
+        fields_["os"] = sys_text(os_text, OS_TEXT_MAX)
     ctx.events.emit(ev.evt_backup_refused, "", fields_)
 
 

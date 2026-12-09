@@ -31,7 +31,7 @@ from awgbot.agent.wire.gwchan.doc import UplinkConf
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import pack_reason
 from awgbot.proto import events as ev
-from awgbot.proto.types import sys_text
+from awgbot.proto.types import OS_TEXT_MAX, sys_text
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -139,7 +139,7 @@ def _token(ctx: Ctx, slot: int, rec: Mapping[str, Json], ref: Mapping[str, objec
         return
     ctx.store.state.put("gwcfg_token_failed_told", digest, slot)
     fields: dict[str, object] = {"slot": dict(ref), "reason": str(why.get("c") or "unknown")}
-    os_text = sys_text(str(why.get("d") or ""))
+    os_text = sys_text(str(why.get("d") or ""), OS_TEXT_MAX)
     if os_text:
         fields["os"] = os_text
     ctx.events.emit(ev.evt_gateway_token_apply_failed, "", fields)
@@ -152,7 +152,8 @@ def _uplink_back(ctx: Ctx, old: Mapping[str, Json], rec: Mapping[str, Json], ref
     fields: dict[str, object] = {"slot": dict(ref)}
     failed = rec.get("failed")
     why = failed.get("uplink") if isinstance(failed, dict) else None
-    os_text = sys_text(str(why.get("d") or "")) if isinstance(why, dict) else ""
+    said = str(why.get("d") or "") if isinstance(why, dict) else ""
+    os_text = sys_text(said, OS_TEXT_MAX)
     if os_text:
         fields["os"] = os_text
     ctx.events.emit(ev.evt_gateway_uplink_unreverted, "", fields)

@@ -13,7 +13,7 @@
   "  локальные сети     : будут ЗАКРЫТЫ для пользователей (все приватные диапазоны)",
   "",
   "── Линк по команде подключения → <R>/etc/amnezia/amneziawg/awglink.conf",
-  "ОШИБКА: nft отклонил карантинную таблицу — <R>/etc/awg-gw/join.nft.tmp",
+  "ОШИБКА[quarantine_rejected]: nft отклонил карантинную таблицу — <R>/etc/awg-gw/join.nft.tmp",
   ""
  ],
  "stderr": [

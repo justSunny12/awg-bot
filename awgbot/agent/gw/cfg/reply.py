@@ -19,7 +19,7 @@ from awgbot.agent.wire.gwchan import doc
 from awgbot.agent.wire.gwchan.doc import Print, SectionName
 from awgbot.agent.wire.gwchan.reasons import CfgWhy, Reason
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import sys_text
+from awgbot.proto.types import OS_TEXT_MAX, sys_text
 
 log = logging.getLogger("awgbot.agent.gw.cfg")
 
@@ -90,7 +90,7 @@ def note(code: DocNote, detail: str = "", names: tuple[str, ...] = (), why: Reas
 def note_fields(n: Note) -> dict[str, object]:
     """Пояснение строкой события `evt_gateway_cfg_applied.notes`: пустые части не называются."""
     out: dict[str, object] = {"code": n.code}
-    for name, val in (("os", n.detail), ("names", ", ".join(n.names)), ("reason", n.reason), ("key", n.key)):
+    for name, val in (("os", sys_text(n.detail, OS_TEXT_MAX) if n.detail else ""), ("names", ", ".join(n.names)), ("reason", n.reason), ("key", n.key)):
         if val:
             out[name] = val
     if n.n > 0:

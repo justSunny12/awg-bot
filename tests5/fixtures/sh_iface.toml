@@ -357,6 +357,7 @@ DKMS_SRC_ROOT = "корень исходников DKMS"
 "3" = "status: расходится с манифестом"
 
 [scripts."awg-kernel-install.sh".results]
+prune = ["pruned", "nothing"]
 
 [scripts."awg-kernel-install.sh".reached_by]
 status = "человек: скрипт напрямую; команды терминала нет"
@@ -427,7 +428,6 @@ AWG_UPLINK_DIR = "каталог конфигов аплинка"
 "75" = "замок списков занят"
 
 [scripts."awg-lan-domain.sh".results]
-usage = ["…"]
 
 [scripts."awg-lan-domain.sh".reached_by]
 

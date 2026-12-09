@@ -18,7 +18,7 @@ from awgbot.agent.gw.lan.model import FAILS_TO_TELL, Lists, ListsWhy
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import sys_text
+from awgbot.proto.types import OS_TEXT_MAX, sys_text
 
 log = logging.getLogger("awgbot.agent.gw.lan")
 
@@ -56,7 +56,7 @@ def refresh(ctx: Ctx, *, tell: bool = False) -> Lists:
         if tell and why and fails == FAILS_TO_TELL:
             fields: dict[str, object] = {"reason": why}
             if detail:
-                fields["os"] = detail
+                fields["os"] = sys_text(detail, OS_TEXT_MAX)
             ctx.events.emit(ev.evt_gateway_transit_lists_failed, "", fields)
     if why:
         log.warning("шлюз: списки локальной сети не обновились: %s %s", why, detail)

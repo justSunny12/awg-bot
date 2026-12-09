@@ -28,7 +28,7 @@ from awgbot.agent.wire.gwchan.doc import Print, UplinkConf
 from awgbot.agent.wire.gwchan.reasons import Reason
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import sys_text
+from awgbot.proto.types import OS_TEXT_MAX, sys_text
 
 log = logging.getLogger("awgbot.agent.gw.cfg")
 
@@ -286,13 +286,13 @@ def _say_failed(ctx: Ctx, put: UplinkPut) -> None:
     if put.state == "reverted":
         ctx.events.emit(ev.evt_gateway_uplink_apply_failed, "reverted")
         return
-    for name, val in (("reason", _code(put.why)), ("os", sys_text(put.detail))):
+    for name, val in (("reason", _code(put.why)), ("os", sys_text(put.detail, OS_TEXT_MAX))):
         if val:
             fields[name] = val
     if put.state == "refused":
         ctx.events.emit(ev.evt_gateway_uplink_apply_failed, "refused", fields)
         return
-    for name, val in (("back_why", _code(put.back_why)), ("back_os", sys_text(put.back_detail))):
+    for name, val in (("back_why", _code(put.back_why)), ("back_os", sys_text(put.back_detail, OS_TEXT_MAX))):
         if val:
             fields[name] = val
     ctx.events.emit(ev.evt_gateway_uplink_apply_failed, "revert_failed", fields)

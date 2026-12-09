@@ -27,7 +27,7 @@ from awgbot.agent.routing.model import Lists, Source, SourceBad
 from awgbot.agent.routing.store import LISTS_AT, LISTS_CACHE, LISTS_NEXT, SourceRow
 from awgbot.agent.kernel.clock import STORE_TZ
 from awgbot.proto import events as ev
-from awgbot.proto.types import Moment, sys_text
+from awgbot.proto.types import Moment, OS_TEXT_MAX, sys_text
 
 log = logging.getLogger("awgbot.agent.routing")
 
@@ -102,7 +102,7 @@ def told(c: Core) -> None:
             counted["count"] = int(row.count)
         tried: dict[str, Any] = {"url": url, "tries": TRIES}
         if row.err:
-            tried["os"] = sys_text(" ".join(row.err.split()), 500)
+            tried["os"] = sys_text(" ".join(row.err.split()), OS_TEXT_MAX)
         with c.store.tx():
             c.store.source_put(SourceRow(url, row.count, row.bad, row.err, row.fails, row.bad))
             if not row.bad:

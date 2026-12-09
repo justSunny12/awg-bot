@@ -20,7 +20,7 @@
   "",
   "── Конфиг линка из канала конфигурации → <R>/etc/amnezia/amneziawg/awglink.conf",
   "  $ install -m 600 <R>/etc/awg-gw/.conf-in.000001 <R>/etc/amnezia/amneziawg/awglink.conf",
-  "ОШИБКА: awg syncconf отказал",
+  "ОШИБКА[syncconf]: awg syncconf отказал",
   "  прежний конфиг линка возвращён",
   ""
  ],

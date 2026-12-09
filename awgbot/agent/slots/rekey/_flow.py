@@ -32,6 +32,7 @@ from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.core.link.model import Conf, SlotRekeyStep
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
+from awgbot.proto.types import OS_TEXT_MAX, sys_text
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -279,7 +280,7 @@ def _declined(ctx: Ctx, slot: int, rec: dict[str, Json], why_raw: Json) -> None:
         out["why"] = why.c
     with ctx.store.tx():
         _rec.put(ctx, slot, out)
-        extra = {"reason": why.c, "os": why.d} if why is not None else {}
+        extra = {"reason": why.c, "os": sys_text(why.d or "", OS_TEXT_MAX)} if why is not None else {}
         if switched:
             # шлюз не поднял линк на новых ключах после `link_go`
             _rec.emit(ctx, ev.evt_gateway_rekey_failed, "not_raised", rec, slot, extra=extra)
@@ -350,7 +351,7 @@ def commit(ctx: Ctx, slot: int, rid: str) -> bool:
                 _rec.put(ctx, slot, None)
                 _rec.cancel_queue(ctx, slot, rid)
                 _rec.emit(ctx, ev.evt_gateway_rekey_failed, "commit_failed", rec, slot,
-                          extra={"reason": got[2], "os": got[3]} if got else {})
+                          extra={"reason": got[2], "os": sys_text(got[3] or "", OS_TEXT_MAX)} if got else {})
             _rec.restarted(ctx, slot, row.link_if)
             return False
         rec["committed"] = True

@@ -7,7 +7,7 @@
   ""
  ],
  "stderr": [
-  "dnsmasq --test отверг записи SMB — откатываю",
+  "ОШИБКА[dnsmasq_test]: dnsmasq --test отверг записи SMB — откатываю",
   ""
  ],
  "calls": [

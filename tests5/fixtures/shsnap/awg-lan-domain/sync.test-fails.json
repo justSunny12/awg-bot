@@ -8,7 +8,7 @@
   ""
  ],
  "stderr": [
-  "dnsmasq --test отверг списки — откатываю",
+  "ОШИБКА[dnsmasq_test]: dnsmasq --test отверг списки — откатываю",
   ""
  ],
  "calls": [

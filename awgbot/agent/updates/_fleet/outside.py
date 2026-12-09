@@ -34,6 +34,7 @@ from awgbot.agent.updates.model import Reason
 from awgbot.agent.updates.store import ACTIVE_RUN, DONE, ROLLBACK_FAILED, ROLLED_BACK
 from awgbot.common.backoff import jitter
 from awgbot.proto import events as ev
+from awgbot.proto.types import OS_TEXT_MAX, sys_text
 
 log = logging.getLogger("awgbot.agent.updates")
 
@@ -221,7 +222,7 @@ def outside_ack(c: Ctx, slot: int, st: Rec, state: str, reason: Reason | None = 
         if why.code:
             fields["code"] = why.code
         if why.detail:
-            fields["os"] = why.detail
+            fields["os"] = sys_text(why.detail, OS_TEXT_MAX)
         if tries > RETRY_MAX:
             st["final"], st["next_at"] = True, ""
             out.emits.append(Emit(ev.evt_gateway_catchup_failed, "final", fields))
@@ -250,7 +251,7 @@ def _not_back(slot: int, place: dict[str, object], st: Rec, r: Rec) -> Emit:
     if why.code:
         fields["code"] = why.code
     if why.detail:
-        fields["os"] = why.detail
+        fields["os"] = sys_text(why.detail, OS_TEXT_MAX)
     log.warning("набор: шлюз слота %s не вернулся на v%s после отмены хода до v%s — %s", slot, prev or "?",
                 fields["version"], why.why + (f":{why.code}" if why.code else ""))
     return Emit(ev.evt_gateway_revert_failed, "", fields)

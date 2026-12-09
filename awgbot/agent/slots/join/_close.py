@@ -23,7 +23,7 @@ from awgbot.agent.slots.model import Revert, SlotId
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.core.model import Ran
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import SysText
+from awgbot.proto.types import OS_TEXT_MAX, SysText, sys_text
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -231,7 +231,7 @@ def told(ctx: Ctx, slot: int, join: str, back: Back | None, event: bool) -> None
             _rec.put(ctx, slot, rec)
             if event:
                 _rec.failed(ctx, "revert_failed", rec, op=back.op or "link.slot_join", code=back.code,
-                            reason=back.why, os=back.text or None)
+                            reason=back.why, os=sys_text(back.text or "", OS_TEXT_MAX) or None)
 
 
 def closing(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:

@@ -43,7 +43,7 @@ from awgbot.agent.kernel.host import HostRefused, unsettled
 from awgbot.agent.kernel.wiring import Start
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Addr4, Fd, sys_text
+from awgbot.proto.types import Addr4, Fd, OS_TEXT_MAX, sys_text
 
 log = logging.getLogger("awgbot.agent.backups")
 
@@ -157,7 +157,7 @@ def _say_failed(ctx: Ctx, failed: Mapping[str, Any] | None) -> None:
         return
     code = str(failed.get("code") or "")
     fields: dict[str, Any] = {"reason": code if code in _CODES and code else ABORTED}
-    detail = sys_text(str(failed.get("detail") or ""))
+    detail = sys_text(str(failed.get("detail") or ""), OS_TEXT_MAX)
     if detail:
         fields["os"] = detail
     ctx.events.emit(ev.evt_backup_restore_failed, "", fields)

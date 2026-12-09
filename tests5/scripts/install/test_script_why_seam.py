@@ -57,8 +57,6 @@ def test_prune_under_a_module_of_the_previous_sources_reaches_the_host_service_a
     assert (ran.end, ran.why) == ("refused", "awg_old_loaded"), ran
 
 
-@pytest.mark.xfail(strict=True, reason="скрипт ядра не печатает итог `prune: pruned|nothing`, которого ждёт "
-                   "core/host/facts.awg_prune: удачный prune доходит как refused{unknown}")
 def test_a_failed_dkms_remove_in_prune_reaches_the_host_service_as_a_dkms_remove_warning(tmp_path, monkeypatch):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -69,3 +67,19 @@ def test_a_failed_dkms_remove_in_prune_reaches_the_host_service_as_a_dkms_remove
     monkeypatch.setenv("DKMS_SRC_ROOT", str(tmp_path / "usr_src"))
     ran = _prune(tmp_path)
     assert (ran.end, ran.warns) == ("ok", ("dkms_remove",)), ran
+
+
+
+@pytest.mark.parametrize("dkms_status, how", [
+    ("amneziawg/1.0.0, 5.15.0, x86_64: installed", "pruned"),
+    ("", "nothing"),
+])
+def test_a_clean_prune_reaches_the_host_service_as_ok_with_its_outcome(tmp_path, monkeypatch, dkms_status, how):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_cmd(bin_dir / "dkms", f'#!/bin/sh\nif [ "$1" = status ]; then echo "{dkms_status}"; fi\nexit 0\n')
+    fake_cmd(bin_dir / "depmod", "#!/bin/sh\nexit 0\n")
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("DKMS_SRC_ROOT", str(tmp_path / "usr_src"))
+    ran = _prune(tmp_path)
+    assert (ran.end, ran.how, ran.warns) == ("ok", how, ()), ran

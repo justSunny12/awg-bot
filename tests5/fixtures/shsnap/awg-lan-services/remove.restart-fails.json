@@ -7,7 +7,7 @@
   ""
  ],
  "stderr": [
-  "dnsmasq не поднялся после снятия записей SMB — откатываю: journalctl -u dnsmasq -o short-iso -e",
+  "ОШИБКА[dnsmasq_down]: dnsmasq не поднялся после снятия записей SMB — откатываю: journalctl -u dnsmasq -o short-iso -e",
   ""
  ],
  "calls": [

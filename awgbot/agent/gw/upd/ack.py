@@ -18,7 +18,7 @@ from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import Reason, UpdWhy, pack_reason
 from awgbot.proto import release as own_release
 from awgbot.proto.events_types import fits
-from awgbot.proto.types import sys_text
+from awgbot.proto.types import OS_TEXT_MAX, sys_text
 
 ACK_STATES: Final[tuple[AckState, ...]] = ("accepted", "done", "refused", "failed", "rolled_back", "reverted",
                                            "revert_failed")
@@ -132,7 +132,7 @@ def _say_failed(ctx: Ctx, cmd: Rec) -> None:
         if gens is not None:
             fields["release_generation"], fields["generation"] = gens
     if cmd.get("detail"):
-        fields["os"] = str(cmd["detail"])
+        fields["os"] = sys_text(str(cmd["detail"]), OS_TEXT_MAX)
     ctx.events.emit(ev.FAILED, cause_of(cmd), fields)
 
 

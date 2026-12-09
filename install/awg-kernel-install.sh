@@ -226,6 +226,7 @@ if [[ "$MODE" == "prune" ]]; then
     fi
     keep="${AWG_MODULE_TAG#v}"
     removed=0
+    cached=0
     # Версии DKMS: все, кроме текущего тега. Сюда попадает и апстримное
     # «1.0.0» с хостов, которые собирали руками.
     for v in $(dkms status -m "$MODULE" 2>/dev/null | sed -nE "s/^$MODULE[/, ]+([^,: ]+).*/\1/p" | sort -u); do
@@ -244,9 +245,12 @@ if [[ "$MODE" == "prune" ]]; then
         [[ -f "$f" ]] || continue
         [[ "$f" == *"-$keep.tar.gz" ]] && continue
         run rm -f "$f"
+        cached=$((cached + 1))
     done
     [[ "$removed" -gt 0 ]] && run depmod -a
     ok "прежних сборок убрано: $removed; остаётся $AWG_MODULE_TAG"
+    # итог для службы хоста — последней строкой stdout: без него удачная уборка читается как отказ
+    if [[ $((removed + cached)) -gt 0 ]]; then echo "prune: pruned"; else echo "prune: nothing"; fi
     exit 0
 fi
 

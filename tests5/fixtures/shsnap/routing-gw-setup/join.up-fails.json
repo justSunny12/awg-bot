@@ -18,7 +18,7 @@
   "  $ nft -f <R>/etc/awg-gw/join.nft",
   "  $ install -m 600 <R>/etc/awg-gw/.conf-in.000001 <R>/etc/amnezia/amneziawg/awglink.conf",
   "  $ <T>/fake/awg-quick down awglink 2>/dev/null || true",
-  "ОШИБКА: линк по команде подключения не поднялся",
+  "ОШИБКА[link_down]: линк по команде подключения не поднялся",
   ""
  ],
  "stderr": [

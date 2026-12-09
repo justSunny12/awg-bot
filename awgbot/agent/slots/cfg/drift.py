@@ -34,7 +34,7 @@ from awgbot.agent.wire.gwchan.doc import EnvKey
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Addr4, sys_text
+from awgbot.proto.types import Addr4, OS_TEXT_MAX, sys_text
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -124,7 +124,7 @@ def _why(failed: Mapping[str, object]) -> dict[str, object]:
     if not isinstance(got, dict) or not isinstance(got.get("c"), str) or not got["c"]:
         return {}
     out: dict[str, object] = {"reason": got["c"]}
-    k, n, d = got.get("k"), got.get("n"), sys_text(str(got.get("d") or ""))
+    k, n, d = got.get("k"), got.get("n"), sys_text(str(got.get("d") or ""), OS_TEXT_MAX)
     if isinstance(k, str) and k:
         out["key"] = k
     if isinstance(n, int) and not isinstance(n, bool) and n > 0:

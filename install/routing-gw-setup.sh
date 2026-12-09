@@ -352,7 +352,7 @@ LINK_IF="$(printf '%s' "${LINK_IF:-awglink}" | tr -cd 'A-Za-z0-9_.-' | cut -c1-1
 CLIENT_SUBNET="$(printf '%s' "${CLIENT_SUBNET:-10.8.1.0/24}" | tr -cd '0-9./')"
 case "$CLIENT_SUBNET" in
     [0-9]*.[0-9]*.[0-9]*.[0-9]*/[0-9]*) ;;
-    *) printf '%s\n' "ОШИБКА: CLIENT_SUBNET не подсеть: $CLIENT_SUBNET"; exit 1 ;;
+    *) printf '%s\n' "ОШИБКА[arg_shape]: CLIENT_SUBNET не подсеть: $CLIENT_SUBNET"; exit 1 ;;
 esac
 UNIT="/etc/systemd/system/awg-link-gw.service"
 SYSCTL_CONF="/etc/sysctl.d/99-awgbot-gw.conf"
@@ -424,10 +424,10 @@ UPLINK_TABLE="${UPLINK_TABLE:-100}"          # таблица политики �
 case "${UPLINK_IF:-}" in
     "") ;;
     *[!A-Za-z0-9_.-]*|[!A-Za-z0-9]*|????????????????*)
-        printf '%s\n' "ОШИБКА: UPLINK_IF не имя интерфейса"; exit 2 ;;
+        printf '%s\n' "ОШИБКА[arg_shape]: UPLINK_IF не имя интерфейса"; exit 2 ;;
 esac
-case "$UPLINK_TABLE" in ''|*[!0-9]*|??????????*) printf '%s\n' "ОШИБКА: UPLINK_TABLE не номер таблицы"; exit 2 ;; esac
-case "$TG_MARK" in ''|*[!0-9A-Fa-fx]*|???????????*) printf '%s\n' "ОШИБКА: TG_MARK не метка"; exit 2 ;; esac
+case "$UPLINK_TABLE" in ''|*[!0-9]*|??????????*) printf '%s\n' "ОШИБКА[arg_shape]: UPLINK_TABLE не номер таблицы"; exit 2 ;; esac
+case "$TG_MARK" in ''|*[!0-9A-Fa-fx]*|???????????*) printf '%s\n' "ОШИБКА[arg_shape]: TG_MARK не метка"; exit 2 ;; esac
 UPLINK_IF_DEFAULT="${UPLINK_IF:-awg0}"        # имя аплинка на чистой машине
 GW_FOREIGN=0                                  # 1 = слот помечен другому устройству, линк не поднимаем
 GW_UNCONFIRMED=0                              # 1 = аплинка не видно, шлюз не подтверждён — линк не трогаем
@@ -635,11 +635,11 @@ mkdir -p "$DUMP"
 # параллельных — двойная запись фида и двойной рестарт dnsmasq
 # command: у dash отказ перенаправления особой встроенной exec (каталог только
 # для чтения, не создался) завершал скрипт кодом 2 — «файл не прошёл проверку»
-command exec 9>"$DUMP/lists.lock" || { echo "рабочий шаг сборки списков не прошёл — списки не тронуты" >&2; exit 1; }
+command exec 9>"$DUMP/lists.lock" || { echo "ОШИБКА[untouched]: рабочий шаг сборки списков не прошёл — списки не тронуты" >&2; exit 1; }
 # Ждём до двух минут, а не выходим сразу: фиды из канала, пришедшие во время
 # прогона по расписанию, иначе молча не применились бы, а агент считал бы их
 # применёнными. Не дождались — код 75 («занято»), не успех.
-if command -v flock >/dev/null 2>&1 && ! flock -w 120 9; then echo "обновление уже идёт" >&2; exit 75; fi
+if command -v flock >/dev/null 2>&1 && ! flock -w 120 9; then echo "ОШИБКА[lists_busy]: обновление уже идёт" >&2; exit 75; fi
 ITDOG="https://raw.githubusercontent.com/itdoginfo/allow-domains/main"
 DOMAINS_URL="${AWG_LAN_DOMAINS_URL:-$ITDOG/Russia/inside-dnsmasq-ipset.lst}"
 SUBNET_SERVICES="${AWG_LAN_SUBNET_SERVICES:-telegram meta twitter cloudflare discord}"
@@ -652,7 +652,7 @@ GOOG_URL="https://www.gstatic.com/ipranges/goog.json"
 TMP=""; TMP2=""; NETS=""; NETS2=""
 trap 'rm -f "$TMP" "$TMP2" "$NETS" "$NETS2"' EXIT
 TMP="$(mktemp)" && TMP2="$(mktemp)" && NETS="$(mktemp)" && NETS2="$(mktemp)" \
-    || { echo "рабочий шаг сборки списков не прошёл — списки не тронуты" >&2; exit 1; }
+    || { echo "ОШИБКА[untouched]: рабочий шаг сборки списков не прошёл — списки не тронуты" >&2; exit 1; }
 rc=0
 
 FROM="${AWG_LAN_FROM:-}"
@@ -691,18 +691,18 @@ restore_feed() { if [ -f "$prev_feed" ]; then mv -f "$prev_feed" "$FEED"; else r
 feed_ok=0
 if get_domains && [ -s "$TMP" ]; then
     if ! build_feed; then
-        echo "домены: рабочий шаг сборки фида не прошёл — фид не тронут" >&2; rc=1
+        echo "ОШИБКА[feed_untouched]: домены: рабочий шаг сборки фида не прошёл — фид не тронут" >&2; rc=1
     elif [ "$_n" -lt 10 ]; then
-        echo "домены: фид подозрительно короткий — не применяю" >&2; rc=1
+        echo "ОШИБКА[feed_short]: домены: фид подозрительно короткий — не применяю" >&2; rc=1
     # дифф-скип: рестарт роняет кэш всей сети, а список меняется не каждые 6 ч
     elif ! cmp -s "$TMP" "$FEED"; then
         # копия для отката — вне conf-dir: оттуда dnsmasq читает всё, кроме .dpkg-*;
         # не легла — фид не трогаем: откатывать было бы нечем (прежде — удаление фида)
         if ! { mkdir -p "$RB" && rm -f "$prev_feed" && { [ ! -f "$FEED" ] || cp -p "$FEED" "$prev_feed"; }; }; then
             rm -f "$prev_feed"
-            echo "домены: копия фида для отката не легла — фид не тронут" >&2; rc=1
+            echo "ОШИБКА[feed_backup]: домены: копия фида для отката не легла — фид не тронут" >&2; rc=1
         elif ! install -m 644 "$TMP" "$FEED"; then
-            echo "домены: запись фида не прошла — откатываю" >&2; rc=1; restore_feed
+            echo "ОШИБКА[write_reverted]: домены: запись фида не прошла — откатываю" >&2; rc=1; restore_feed
         # conf-dir Debian подключает ключом из init-скрипта (CONFIG_DIR в
         # /etc/default/dnsmasq), и голый --test наш фид не видел вовсе
         elif dnsmasq --test "--conf-dir=$D,.dpkg-dist,.dpkg-old,.dpkg-new" >/dev/null 2>&1; then
@@ -710,12 +710,12 @@ if get_domains && [ -s "$TMP" ]; then
             if systemctl restart dnsmasq; then
                 rm -f "$prev_feed"; feed_ok=1
             else
-                echo "домены: dnsmasq не поднялся с новым фидом — откатываю" >&2; rc=1
+                echo "ОШИБКА[dnsmasq_down]: домены: dnsmasq не поднялся с новым фидом — откатываю" >&2; rc=1
                 restore_feed
                 systemctl restart dnsmasq || true
             fi
         else
-            echo "домены: dnsmasq --test отверг новый фид — откатываю" >&2; rc=1
+            echo "ОШИБКА[dnsmasq_test]: домены: dnsmasq --test отверг новый фид — откатываю" >&2; rc=1
             restore_feed
         fi
     else
@@ -725,29 +725,29 @@ if get_domains && [ -s "$TMP" ]; then
     # исходником не становится, иначе каждая правка «напрямую» падала бы на нём;
     # не лёг — rc=1: следующий запуск (тот же фид, без рестарта) положит его снова
     if [ "$feed_ok" = 1 ]; then
-        mv -f "$DUMP/vpn-feed.src.tmp" "$DUMP/vpn-feed.src" || { echo "домены: исходник фида не сохранён" >&2; rc=1; }
+        mv -f "$DUMP/vpn-feed.src.tmp" "$DUMP/vpn-feed.src" || { echo "ОШИБКА[feed_src]: домены: исходник фида не сохранён" >&2; rc=1; }
     fi
     rm -f "$DUMP/vpn-feed.src.tmp"
 else
-    if [ -n "$FROM" ]; then echo "домены: фида нет в $FROM (привозит канал)" >&2
-    else echo "домены: фид не скачался ($DOMAINS_URL)" >&2; fi
+    if [ -n "$FROM" ]; then echo "ОШИБКА[feed_absent]: домены: фида нет в $FROM (привозит канал)" >&2
+    else echo "ОШИБКА[feed_fetch]: домены: фид не скачался ($DOMAINS_URL)" >&2; fi
     rc=1
 fi
 
 # ── подсети: itdoginfo по сервисам + официальный фид Google
 if [ -n "$FROM" ]; then
-    cat "$FROM/nets.lst" >> "$NETS" 2>/dev/null || { echo "подсети: нет $FROM/nets.lst" >&2; rc=1; }
+    cat "$FROM/nets.lst" >> "$NETS" 2>/dev/null || { echo "ОШИБКА[nets_absent]: подсети: нет $FROM/nets.lst" >&2; rc=1; }
 else
     nets_rc=0
     for svc in $SUBNET_SERVICES; do
         curl -4 -sf --connect-timeout 5 --speed-time 10 --speed-limit 1024 "$ITDOG/Subnets/IPv4/${svc}.lst" >> "$NETS" 2>/dev/null \
-            || { echo "подсети: $svc не скачался" >&2; rc=1; nets_rc=1; }
+            || { echo "ОШИБКА[nets_fetch]: подсети: $svc не скачался" >&2; rc=1; nets_rc=1; }
         echo >> "$NETS"
     done
     curl -4 -sf --connect-timeout 5 --speed-time 10 --speed-limit 1024 "$GOOG_URL" 2>/dev/null \
         | grep -oE '"ipv4Prefix":[[:space:]]*"[0-9./]+"' \
         | grep -oE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+' >> "$NETS" \
-        || { echo "подсети: goog.json не скачался" >&2; rc=1; nets_rc=1; }
+        || { echo "ОШИБКА[nets_fetch]: подсети: goog.json не скачался" >&2; rc=1; nets_rc=1; }
 fi
 # префикс не короче /8: «0.0.0.0/1» из битого фида увёл бы в туннель полсети;
 # отбор, сортировка и склейка — порознь: в конвейере упавший шаг дал бы пустой
@@ -758,18 +758,18 @@ grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/([89]|[12][0-9]|3[0-2])$' "$NETS" > "$N
 if [ $? -le 1 ] && sort -u -o "$NETS2" "$NETS2" && elems="$(paste -sd, - < "$NETS2")"; then
     :
 else
-    elems=""; echo "подсети: рабочий шаг сборки набора не прошёл — набор не тронут" >&2; rc=1
+    elems=""; echo "ОШИБКА[nets_untouched]: подсети: рабочий шаг сборки набора не прошёл — набор не тронут" >&2; rc=1
 fi
 if [ -n "$elems" ]; then
     if [ "${nets_rc:-0}" = "0" ]; then
         # одной транзакцией: между flush и add окна нет
         printf 'flush set %s lan_vpn_nets4\nadd element %s lan_vpn_nets4 { %s }\n' "$TABLE" "$TABLE" "$elems" \
-            | nft -f - && nets_set=full || { echo "подсети: nft отклонил набор" >&2; rc=1; }
+            | nft -f - && nets_set=full || { echo "ОШИБКА[nft_rejected]: подсети: nft отклонил набор" >&2; rc=1; }
     else
         # один из фидов не скачался: только ДОБАВИТЬ — flush стёр бы подсети
         # сервиса, чей фид не пришёл, до следующего похода
         printf 'add element %s lan_vpn_nets4 { %s }\n' "$TABLE" "$elems" \
-            | nft -f - && nets_set=add || { echo "подсети: nft отклонил набор" >&2; rc=1; }
+            | nft -f - && nets_set=add || { echo "ОШИБКА[nft_rejected]: подсети: nft отклонил набор" >&2; rc=1; }
     fi
 fi
 count_nets() {                 # число элементов lan_vpn_nets4 по самому набору → _nets
@@ -799,7 +799,7 @@ _nets="${_nets:-0}"
 printf 'updated_at=%s\ndomains=%s\nnets=%s\nrc=%s\nsource=%s\n' "$(date -Iseconds)" "$_dom" "$_nets" "$rc" \
     "$([ -n "$FROM" ] && echo channel || echo net)" > "$DUMP/lists.status.tmp" \
     && mv -f "$DUMP/lists.status.tmp" "$DUMP/lists.status" \
-    || { rm -f "$DUMP/lists.status.tmp"; echo "итог списков не записан" >&2; rc=1; }
+    || { rm -f "$DUMP/lists.status.tmp"; echo "ОШИБКА[state_write]: итог списков не записан" >&2; rc=1; }
 exit $rc
 LISTSEOF
 chmod 0755 "$LAN_LISTS.new" && mv -f "$LAN_LISTS.new" "$LAN_LISTS"
@@ -868,7 +868,7 @@ if [ -z "${AWG_UPLINK_CONF:-}" ] && [ -e "$GW_STATUS" ]; then
 fi
 UPLINK_CONF="${AWG_UPLINK_CONF:-${AWG_UPLINK_DIR:-/etc/amnezia/amneziawg}/${_up:-awg0}.conf}"
 cmd="${1:-}"; [ $# -gt 0 ] && shift
-[ "$(id -u)" = "0" ] || { echo "нужен root"; exit 1; }
+[ "$(id -u)" = "0" ] || { echo "ОШИБКА[not_root]: нужен root"; exit 1; }
 mkdir -p "$DUMP"
 touch "$VPN" "$RU"
 list_of() {                    # $1 = файл → домены по одному на строку, по алфавиту
@@ -880,9 +880,9 @@ case "$cmd" in
         list_of "$VPN" | sed 's|^|vpn |'
         list_of "$RU" | sed 's|^|ru |'
         exit 0 ;;
-    add|ru|del) [ $# -gt 0 ] || { echo "usage: $0 $cmd <домен…>"; exit 1; } ;;
-    sync|fill) [ $# -eq 1 ] && [ -f "${1:-}" ] || { echo "usage: $0 $cmd <файл>"; exit 1; } ;;
-    *) echo "usage: $0 add|ru|del <домен…> | list | sync <файл> | fill <файл>"; exit 1 ;;
+    add|ru|del) [ $# -gt 0 ] || { echo "ОШИБКА[usage]: usage: $0 $cmd <домен…>"; exit 1; } ;;
+    sync|fill) [ $# -eq 1 ] && [ -f "${1:-}" ] || { echo "ОШИБКА[usage]: usage: $0 $cmd <файл>"; exit 1; } ;;
+    *) echo "ОШИБКА[usage]: usage: $0 add|ru|del <домен…> | list | sync <файл> | fill <файл>"; exit 1 ;;
 esac
 # 0 — домен, 1 — нет, 2 — проверка не прошла (grep не запустился, упал):
 # упавший grep не должен сходить за «не похоже на домен»
@@ -931,7 +931,7 @@ if [ "$cmd" = "fill" ]; then
     # Сбой рабочего шага (временный каталог, чтение файла, отбор и счёт доменов,
     # сбор адресов) — код 1 и строка об этом, а не «взяты в обработку» с пустым
     # или нулевым числом при нетронутом наборе
-    unfilled() { echo "рабочий шаг наполнения набора не прошёл — набор lan_vpn4 не тронут" >&2; exit 1; }
+    unfilled() { echo "ОШИБКА[untouched]: рабочий шаг наполнения набора не прошёл — набор lan_vpn4 не тронут" >&2; exit 1; }
     TMPD="$(mktemp -d)" || unfilled
     trap 'rm -rf "$TMPD"' EXIT
     # тело кончается case с кодом 0 (упавший printf выходит сам): ненулевой код
@@ -948,13 +948,13 @@ fi
 # одна блокировка со скриптом фидов: он читает ru-user.conf и тоже перезапускает dnsmasq
 # command: у dash отказ перенаправления особой встроенной exec (каталог только
 # для чтения, не создался) завершал скрипт кодом 2 — «файл не прошёл проверку»
-command exec 9>"$DUMP/lists.lock" || { echo "рабочий шаг правки не прошёл — списки не тронуты" >&2; exit 1; }
-if command -v flock >/dev/null 2>&1 && ! flock -w 60 9; then echo "обновление списков ещё идёт" >&2; exit 75; fi
+command exec 9>"$DUMP/lists.lock" || { echo "ОШИБКА[untouched]: рабочий шаг правки не прошёл — списки не тронуты" >&2; exit 1; }
+if command -v flock >/dev/null 2>&1 && ! flock -w 60 9; then echo "ОШИБКА[lists_busy]: обновление списков ещё идёт" >&2; exit 75; fi
 # Сбой рабочего шага (временный каталог, чтение и сборка списков, запись файлов и
 # фида — нет места, только чтение, процесс не запустился) — код 1 и строка об этом,
 # а не «без изменений» или «убран» при нетронутых файлах; без TMPD рабочие файлы
 # легли бы в корень. До записи — списки не тронуты, после — откат
-untouched() { echo "рабочий шаг правки не прошёл — списки не тронуты" >&2; exit 1; }
+untouched() { echo "ОШИБКА[untouched]: рабочий шаг правки не прошёл — списки не тронуты" >&2; exit 1; }
 TMPD="$(mktemp -d)" || untouched
 trap 'rm -rf "$TMPD"' EXIT
 # Хост сервера AWG — шагами порознь: в конвейере упавший sed, head или tr давал
@@ -991,7 +991,7 @@ if [ "$cmd" = "sync" ]; then
     awk 'length($2) > 253 { bad=1 } END { if (bad) exit 3 }' "$1"; _long=$?
     [ "$_long" = 0 ] || [ "$_long" = 3 ] || untouched
     if [ -s "$TMPD/bad" ] || [ "$_long" = 3 ]; then
-        echo "в файле есть строка не вида «vpn <домен>» / «ru <домен>» — не применяю" >&2; exit 2
+        echo "ОШИБКА[sync_shape]: в файле есть строка не вида «vpn <домен>» / «ru <домен>» — не применяю" >&2; exit 2
     fi
     sed -n 's/^ru //p' "$1" > "$TMPD/ru.in" && sort -u "$TMPD/ru.in" > "$TMPD/want_ru" || untouched
     # домен в обоих видах — «напрямую», как решает nft; адрес сервера AWG — пропущен с пометкой
@@ -1046,7 +1046,7 @@ for f in "$VPN" "$RU"; do take_prev "$f" || { rm -f "$(prev "$VPN")" "$(prev "$R
 restore() { for f in $changed; do if [ -f "$(prev "$f")" ]; then mv -f "$(prev "$f")" "$f"; else rm -f "$f"; fi; done; }
 rollback() { restore; systemctl restart dnsmasq || true; }
 # dnsmasq с новыми списками ещё не перезапускался — откат без рестарта
-unwritten() { echo "запись списков не прошла — откатываю" >&2; restore; exit 1; }
+unwritten() { echo "ОШИБКА[write_reverted]: запись списков не прошла — откатываю" >&2; restore; exit 1; }
 install -m 644 "$TMPD/vpn.conf" "$VPN" && install -m 644 "$TMPD/ru.conf" "$RU" || unwritten
 # ── фид доменов: исключения «напрямую» вычитаются заново по исходнику (тот же
 # awk, что в awg-lan-lists.sh); исходника нет — фид выправит ближайшая сборка
@@ -1072,10 +1072,10 @@ fi
 # conf-dir Debian подключает ключом из init-скрипта — голый --test файлы не видит
 if command -v dnsmasq >/dev/null 2>&1 && ! dnsmasq --test "--conf-dir=$D,.dpkg-dist,.dpkg-old,.dpkg-new" >/dev/null 2>&1; then
     # демон с новыми файлами ещё не перезапускался — откат без рестарта: кэш DNS сети цел
-    echo "dnsmasq --test отверг списки — откатываю" >&2; restore; exit 1
+    echo "ОШИБКА[dnsmasq_test]: dnsmasq --test отверг списки — откатываю" >&2; restore; exit 1
 fi
 if ! systemctl restart dnsmasq; then
-    echo "dnsmasq не поднялся со своими списками — откатываю" >&2; rollback; exit 1
+    echo "ОШИБКА[dnsmasq_down]: dnsmasq не поднялся со своими списками — откатываю" >&2; rollback; exit 1
 fi
 for f in $changed; do rm -f "$(prev "$f")"; done
 cat "$TMPD/said"
@@ -1088,7 +1088,7 @@ sleep 1
 # рестарта (сброс кэша DNS всей сети) и упёрся бы в те же упавшие шаги
 set_rc=0
 set_failed() {
-    echo "рабочий шаг наполнения набора не прошёл — набор $1 не тронут; списки применены, адреса наберёт dnsmasq по запросам" >&2
+    echo "ВНИМАНИЕ[fill_skipped]: рабочий шаг наполнения набора не прошёл — набор $1 не тронут; списки применены, адреса наберёт dnsmasq по запросам" >&2
     set_rc=1
 }
 # ушедшие из «в туннель» — вынуть адреса (ошибки глушатся: интервал auto-merge, домен фида)
@@ -1196,36 +1196,36 @@ D="${AWG_DNSMASQ_D:-/etc/dnsmasq.d}"
 CONF="$D/awg-gw-peer-services.conf"
 DUMP="${AWG_LAN_DUMP:-/var/lib/awg-gw}"; RB="$DUMP/rollback"; PREV="$RB/peer-services.conf.prev"
 DOMAIN='awg\.internal'
-[ "$(id -u)" = "0" ] || { echo "нужен root" >&2; exit 1; }
+[ "$(id -u)" = "0" ] || { echo "ОШИБКА[not_root]: нужен root" >&2; exit 1; }
 mkdir -p "$DUMP" "$RB"
 # command: у dash отказ перенаправления особой встроенной exec (каталог только
 # для чтения, не создался) завершал скрипт кодом 2 — «файл не прошёл проверку»
-command exec 9>"$DUMP/lists.lock" || { echo "рабочий шаг записей SMB не прошёл — записи не тронуты" >&2; exit 1; }
-if command -v flock >/dev/null 2>&1 && ! flock -w 60 9; then echo "обновление списков или записей SMB ещё идёт" >&2; exit 75; fi
+command exec 9>"$DUMP/lists.lock" || { echo "ОШИБКА[untouched]: рабочий шаг записей SMB не прошёл — записи не тронуты" >&2; exit 1; }
+if command -v flock >/dev/null 2>&1 && ! flock -w 60 9; then echo "ОШИБКА[lists_busy]: обновление списков или записей SMB ещё идёт" >&2; exit 75; fi
 # conf-dir Debian подключает ключом из init-скрипта — голый --test файл не видит
 test_conf() { dnsmasq --test "--conf-dir=$D,.dpkg-dist,.dpkg-old,.dpkg-new" >/dev/null 2>&1; }
 rollback() { if [ -f "$PREV" ]; then mv -f "$PREV" "$CONF"; else rm -f "$CONF"; fi; }
-untouched() { echo "рабочий шаг записей SMB не прошёл — записи не тронуты" >&2; exit 1; }
+untouched() { echo "ОШИБКА[untouched]: рабочий шаг записей SMB не прошёл — записи не тронуты" >&2; exit 1; }
 if [ $# -eq 0 ]; then
     [ -f "$CONF" ] || exit 0
     # снятие — переносом в копию для отката: не прошло — файл на месте
     { mkdir -p "$RB" && mv -f "$CONF" "$PREV"; } || { rm -f "$PREV"; untouched; }
     if ! test_conf; then
         # демон не перезапускался и держит прежние записи — файл обратно, без рестарта
-        echo "dnsmasq --test отверг conf-dir после снятия записей SMB — откатываю" >&2; rollback; exit 1
+        echo "ОШИБКА[dnsmasq_test]: dnsmasq --test отверг conf-dir после снятия записей SMB — откатываю" >&2; rollback; exit 1
     fi
     if systemctl restart dnsmasq; then
         rm -f "$PREV"
         echo "записи SMB подсетей других шлюзов сняты"
         exit 0
     fi
-    echo "dnsmasq не поднялся после снятия записей SMB — откатываю: journalctl -u dnsmasq -o short-iso -e" >&2
+    echo "ОШИБКА[dnsmasq_down]: dnsmasq не поднялся после снятия записей SMB — откатываю: journalctl -u dnsmasq -o short-iso -e" >&2
     rollback
     systemctl restart dnsmasq || true
     exit 1
 fi
 SRC="$1"
-[ -s "$SRC" ] || { echo "файл записей пуст или не найден: $SRC" >&2; exit 2; }
+[ -s "$SRC" ] || { echo "ОШИБКА[svc_empty]: файл записей пуст или не найден: $SRC" >&2; exit 2; }
 # Файл берётся ОДИН раз — копией: проверяется и ставится она. Файл по названному
 # пути после проверки могли бы подменить — встали бы не те записи, что проверены.
 TAKEN="$(umask 077; mktemp)" || untouched
@@ -1246,7 +1246,7 @@ grep -Ev -e '^#.*$' -e '^$' \
     -e "^host-record=[A-Za-z0-9-]{1,63}\\.$DOMAIN,[0-9]{1,3}(\\.[0-9]{1,3}){3}\$" \
     "$SRC" >/dev/null
 case $? in
-    0) echo "в файле записей есть строка вне белого списка — не применяю" >&2; exit 2 ;;
+    0) echo "ОШИБКА[svc_whitelist]: в файле записей есть строка вне белого списка — не применяю" >&2; exit 2 ;;
     1) ;;
     *) untouched ;;
 esac
@@ -1257,17 +1257,17 @@ if cmp -s "$SRC" "$CONF" 2>/dev/null; then echo "записи SMB подсете
 # бы нечем (прежде откат при отказе dnsmasq удалял записи совсем)
 { rm -f "$PREV" && { [ ! -f "$CONF" ] || cp -p "$CONF" "$PREV"; }; } || { rm -f "$PREV"; untouched; }
 # демон с новым файлом ещё не перезапускался — откат без рестарта
-install -m 0644 "$SRC" "$CONF" || { echo "установка записей SMB не прошла — откатываю" >&2; rollback; exit 1; }
+install -m 0644 "$SRC" "$CONF" || { echo "ОШИБКА[write_reverted]: установка записей SMB не прошла — откатываю" >&2; rollback; exit 1; }
 if ! test_conf; then
     # демон с плохим файлом не перезапускался — откат без рестарта, кэш сети цел
-    echo "dnsmasq --test отверг записи SMB — откатываю" >&2; rollback; exit 1
+    echo "ОШИБКА[dnsmasq_test]: dnsmasq --test отверг записи SMB — откатываю" >&2; rollback; exit 1
 fi
 if systemctl restart dnsmasq; then
     rm -f "$PREV"
     echo "записи SMB подсетей других шлюзов применены: $(grep -c '^srv-host=' "$CONF")"
     exit 0
 fi
-echo "dnsmasq не поднялся с записями SMB — откатываю" >&2
+echo "ОШИБКА[dnsmasq_down]: dnsmasq не поднялся с записями SMB — откатываю" >&2
 rollback
 systemctl restart dnsmasq || true
 exit 1
@@ -1391,10 +1391,10 @@ case "${1:-}" in
     --join)     MODE="join"; SRC_CONF="${2:-}" ;;
     ""|--plan)  MODE="plan" ;;
     -h|--help)  awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0 ;;
-    *) echo "неизвестный аргумент: $1" >&2; exit 2 ;;
+    *) echo "ОШИБКА[usage]: неизвестный аргумент: $1" >&2; exit 2 ;;
 esac
 
-[ "$(id -u)" = "0" ] || { echo "нужен root"; exit 1; }
+[ "$(id -u)" = "0" ] || { echo "ОШИБКА[not_root]: нужен root"; exit 1; }
 
 # Снятие по сроку приходит SIGTERM (затем, через секунды, SIGKILL): выйти через exit, чтобы
 # ловушки EXIT убрали временные копии конфигов с ключами, — без этого sh на сигнал их не исполняет.
@@ -1415,7 +1415,7 @@ if [ "$MODE" != "plan" ] && command -v flock >/dev/null 2>&1 && [ "${AWG_GW_LOCK
     _um="$(umask)"; umask 077
     exec 7>/run/awg-gw-apply.lock
     umask "$_um"; chmod 600 /run/awg-gw-apply.lock 2>/dev/null || true
-    flock -w 300 7 || { echo "обвязка уже применяется другим процессом — не дождался за 5 минут" >&2; exit 75; }
+    flock -w 300 7 || { echo "ОШИБКА[apply_wait]: обвязка уже применяется другим процессом — не дождался за 5 минут" >&2; exit 75; }
     # Прогон юнита стартовал со строками, прочитанными ДО замка. Пока он ждал,
     # core по просьбе агента мог переписать юнит (новые ключи признания, подсети) — тогда в
     # конце этот прогон записал бы юнит со старыми значениями поверх новых.
@@ -1492,14 +1492,14 @@ HOST_CONF_DIR="${HOST_CONF_DIR:-/etc/amnezia/amneziawg}"
 # Каталог конфигов и интерфейс выхода идут в строки команд: по форме, до первого шага
 case "$HOST_CONF_DIR" in
     /*) ;;
-    *) printf '%s\n' "ОШИБКА: HOST_CONF_DIR не полный путь"; exit 2 ;;
+    *) printf '%s\n' "ОШИБКА[arg_shape]: HOST_CONF_DIR не полный путь"; exit 2 ;;
 esac
 case "$HOST_CONF_DIR" in
-    *[!A-Za-z0-9/._+@-]*|*/../*|*/..) printf '%s\n' "ОШИБКА: HOST_CONF_DIR не по форме"; exit 2 ;;
+    *[!A-Za-z0-9/._+@-]*|*/../*|*/..) printf '%s\n' "ОШИБКА[arg_shape]: HOST_CONF_DIR не по форме"; exit 2 ;;
 esac
 case "${WAN_IF:-}" in
     "") ;;
-    *[!A-Za-z0-9_.-]*|[!A-Za-z0-9]*|????????????????*) printf '%s\n' "ОШИБКА: WAN_IF не имя интерфейса"; exit 2 ;;
+    *[!A-Za-z0-9_.-]*|[!A-Za-z0-9]*|????????????????*) printf '%s\n' "ОШИБКА[arg_shape]: WAN_IF не имя интерфейса"; exit 2 ;;
 esac
 
 # Конфиг из аргумента берётся ОДИН раз — копией в каталоге root: проверяется и
@@ -1518,7 +1518,7 @@ fi
 # Итог пробы аплинка — до определения выхода: откату WAN не нужен, а без
 # маршрута по умолчанию (аренда DHCP потеряна) он не должен отказывать.
 if [ "$MODE" = "uplink-revert" ] || [ "$MODE" = "uplink-commit" ]; then
-    [ -n "${UPLINK_IF:-}" ] || { say "ОШИБКА: не назван аплинк (UPLINK_IF)"; exit 2; }
+    [ -n "${UPLINK_IF:-}" ] || { say "ОШИБКА[uplink_unnamed]: не назван аплинк (UPLINK_IF)"; exit 2; }
     _dst="$HOST_CONF_DIR/$UPLINK_IF.conf"
     _before="$_dst.before"
     if [ "$MODE" = "uplink-commit" ]; then
@@ -1532,11 +1532,11 @@ if [ "$MODE" = "uplink-revert" ] || [ "$MODE" = "uplink-commit" ]; then
         say "uplink: unchanged"
         exit 0
     fi
-    run install -m 600 "$_before" "$_dst" || { say "ОШИБКА: прежний конфиг аплинка не вернулся (запись)"; exit 1; }
+    run install -m 600 "$_before" "$_dst" || { say "ОШИБКА[uplink_prev_write]: прежний конфиг аплинка не вернулся (запись)"; exit 1; }
     run rm -f "$_before"
     run_t '2>/dev/null || true' systemctl stop "awg-quick@$UPLINK_IF" 2>/dev/null || true
     run_t '2>/dev/null || true' "$AWG_QUICK" down "$UPLINK_IF" 2>/dev/null || true
-    systemctl start "awg-quick@$UPLINK_IF" || { say "ОШИБКА: аплинк на прежнем конфиге не поднялся"; exit 1; }
+    systemctl start "awg-quick@$UPLINK_IF" || { say "ОШИБКА[uplink_down_prev]: аплинк на прежнем конфиге не поднялся"; exit 1; }
     say "uplink: reverted"
     exit 0
 fi
@@ -1544,9 +1544,9 @@ fi
 WAN_IF="$(detect_wan)"
 # имя из таблицы маршрутов ядра — тоже по форме: ядро допускает в имени интерфейса почти любые знаки
 case "$WAN_IF" in
-    *[!A-Za-z0-9_.-]*|[!A-Za-z0-9]*|????????????????*) say "ОШИБКА: интерфейс выхода не по форме имени"; exit 2 ;;
+    *[!A-Za-z0-9_.-]*|[!A-Za-z0-9]*|????????????????*) say "ОШИБКА[arg_shape]: интерфейс выхода не по форме имени"; exit 2 ;;
 esac
-[ -n "$WAN_IF" ] || { say "ОШИБКА: не определил интерфейс выхода. Укажи: WAN_IF=eth0 $0 ..."; exit 1; }
+[ -n "$WAN_IF" ] || { say "ОШИБКА[wan_unknown]: не определил интерфейс выхода. Укажи: WAN_IF=eth0 $0 ..."; exit 1; }
 VIA4="$(detect_via)"
 ROUTER4="$(detect_router "$VIA4")"
 
@@ -1597,13 +1597,13 @@ uplink_install() {    # $1 = готовый конфиг (uplink_render), $2 = �
     if [ -f "$_dst" ]; then
         _bak="${2:-$_dst.bak-$(date +%Y%m%d%H%M%S)}"
         if ! run cp -p "$_dst" "$_bak"; then
-            say "ОШИБКА: копия прежнего конфига аплинка не снята — не установлен"
+            say "ОШИБКА[uplink_backup]: копия прежнего конфига аплинка не снята — не установлен"
             UPLINK_STATE="refused"
             return 1
         fi
     fi
     if ! run install -m 600 "$1" "$_dst"; then
-        say "ОШИБКА: конфиг аплинка не записан — не установлен"
+        say "ОШИБКА[uplink_write]: конфиг аплинка не записан — не установлен"
         [ -n "$_bak" ] && { run cp -p "$_bak" "$_dst" || true; [ -n "${2:-}" ] && run rm -f "$_bak"; }
         UPLINK_STATE="refused"
         return 1
@@ -1619,14 +1619,14 @@ uplink_install() {    # $1 = готовый конфиг (uplink_render), $2 = �
     # немедленно назад на прежний конфиг, иначе шлюз режет себе
     # связь и чинить его придётся руками.
     if ! systemctl start "awg-quick@$UPLINK_IF"; then
-        say "  ОШИБКА: аплинк с новым конфигом не поднялся — откатываю на прежний"
+        say "  ОШИБКА[uplink_down_reverted]: аплинк с новым конфигом не поднялся — откатываю на прежний"
         if [ -n "$_bak" ]; then
             if run cp -p "$_bak" "$_dst"; then
                 run_t '|| true' systemctl start "awg-quick@$UPLINK_IF" || true
                 [ -n "${2:-}" ] && run rm -f "$_bak"
             else
                 # копию не трогаем: --uplink-revert вернёт её позже
-                say "  ОШИБКА: прежний конфиг аплинка не вернулся — копия: $_bak"
+                say "  ОШИБКА[uplink_prev_lost]: прежний конфиг аплинка не вернулся — копия: $_bak"
             fi
         fi
         UPLINK_STATE="failed"
@@ -1645,7 +1645,7 @@ allow_list_path() {
 wg_conf_check() {     # $1 = файл конфига, $2 = link|uplink|join; 0 — принят, 1 — отказ (причина в stderr)
     # join — конфиг линка по команде подключения: ключи линка, а AllowedIPs —
     # только /30 линка (подсеть пользователей шлюз узнает из документа после кода)
-    _allow="$(allow_list_path)" || { echo "нет gw-wg-allow.list в поставке — конфиги каналом не принимаются" >&2; return 1; }
+    _allow="$(allow_list_path)" || { echo "ОШИБКА[conf_rejected]: нет gw-wg-allow.list в поставке — конфиги каналом не принимаются" >&2; return 1; }
     awk -v kind="$2" -v client="${CLIENT_SUBNET:-}" -v peers="${PEER_LAN_NETS:-}" -v resolver="${RESOLVER:-}" \
         -v lan="${LAN_SUBNETS:-} ${IFACE_NETS:-}" '
     function lc(s) { return tolower(s) }
@@ -1722,7 +1722,7 @@ conf_core() {         # конфиг без AllowedIPs, PersistentKeepalive, к�
 }
 if [ "$MODE" = "link-apply" ]; then
     step "Конфиг линка из канала конфигурации → $HOST_CONF_DIR/$LINK_IF.conf"
-    [ -n "$SRC_CONF" ] && [ -f "$SRC_CONF" ] || { say "ОШИБКА: нужен файл: $0 --link-apply <конфиг>"; exit 2; }
+    [ -n "$SRC_CONF" ] && [ -f "$SRC_CONF" ] || { say "ОШИБКА[usage]: нужен файл: $0 --link-apply <конфиг>"; exit 2; }
     # подсети интерфейсов шлюза: с ними AllowedIPs пересекаться не вправе. Агент
     # передаёт тот же список, по которому судил сам (IFACE_NETS, пусть и пустой), —
     # оба рубежа решают по одному; вручную без него — маршруты scope link кроме туннелей
@@ -1733,7 +1733,7 @@ if [ "$MODE" = "link-apply" ]; then
     # (AllowedIPs — только /30): проверка вида join, как у --join
     _lk=link; [ "${LINK_CHECK_KIND:-}" = "join" ] && _lk=join
     if ! wg_conf_check "$SRC_CONF" "$_lk"; then
-        say "ОШИБКА: конфиг линка не прошёл проверку — не установлен"
+        say "ОШИБКА[conf_rejected]: конфиг линка не прошёл проверку — не установлен"
         exit 1
     fi
     _dst="$HOST_CONF_DIR/$LINK_IF.conf"
@@ -1774,7 +1774,7 @@ if [ "$MODE" = "link-apply" ]; then
             rm -f "$_strip"
         else
             rm -f "$_strip"
-            say "ОШИБКА: awg syncconf отказал"
+            say "ОШИБКА[syncconf]: awg syncconf отказал"
             link_restore 0          # интерфейс жив на прежних значениях — вернуть только файл
             exit 1
         fi
@@ -1796,7 +1796,7 @@ if [ "$MODE" = "link-apply" ]; then
             run_t "|| echo '  прежняя таблица защиты не загрузилась'" nft -f "$GUARD_FILE" || echo '  прежняя таблица защиты не загрузилась'
         fi
         if ! "$AWG_QUICK" up "${LINK_IF}"; then
-            say "ОШИБКА: линк на новом конфиге не поднялся"
+            say "ОШИБКА[link_down]: линк на новом конфиге не поднялся"
             link_restore 1
             exit 1
         fi
@@ -1808,12 +1808,12 @@ fi
 
 if [ "$MODE" = "join" ]; then
     step "Линк по команде подключения → $HOST_CONF_DIR/$LINK_IF.conf"
-    [ -n "$SRC_CONF" ] && [ -f "$SRC_CONF" ] || { say "ОШИБКА: нужен файл: $0 --join <конфиг>"; exit 2; }
+    [ -n "$SRC_CONF" ] && [ -f "$SRC_CONF" ] || { say "ОШИБКА[usage]: нужен файл: $0 --join <конфиг>"; exit 2; }
     if [ -z "${IFACE_NETS+x}" ]; then
         IFACE_NETS="$(ip -4 route show scope link 2>/dev/null | awk -v l="$LINK_IF" '$1 ~ /\// && $3 != l && $3 !~ /^awg/ { print $1 }' | paste -sd' ' - 2>/dev/null || true)"
     fi
-    wg_conf_check "$SRC_CONF" join || { say "ОШИБКА: конфиг линка не прошёл проверку — не установлен"; exit 1; }
-    [ -n "$AWG_QUICK" ] || { say "ОШИБКА: awg-quick не найден на ХОСТЕ."; exit 1; }
+    wg_conf_check "$SRC_CONF" join || { say "ОШИБКА[conf_rejected]: конфиг линка не прошёл проверку — не установлен"; exit 1; }
+    [ -n "$AWG_QUICK" ] || { say "ОШИБКА[tool_missing]: awg-quick не найден на ХОСТЕ."; exit 1; }
     mkdir -p "$HOST_CONF_DIR" "$GW_ETC"
     _jt="$GW_ETC/join.nft"
     cat > "$_jt.tmp" <<JOINEOF
@@ -1835,7 +1835,7 @@ table $JOIN_TABLE {
     }
 }
 JOINEOF
-    nft -c -f "$_jt.tmp" || { say "ОШИБКА: nft отклонил карантинную таблицу — $_jt.tmp"; exit 1; }
+    nft -c -f "$_jt.tmp" || { say "ОШИБКА[quarantine_rejected]: nft отклонил карантинную таблицу — $_jt.tmp"; exit 1; }
     mv "$_jt.tmp" "$_jt"
     run nft -f "$_jt"
     install_self >/dev/null || true             # копия в /usr/local/sbin — её зовёт юнит обвязки
@@ -1843,7 +1843,7 @@ JOINEOF
     if ip link show "$LINK_IF" >/dev/null 2>&1; then
         run_t '2>/dev/null || true' "$AWG_QUICK" down "$LINK_IF" 2>/dev/null || true
     fi
-    "$AWG_QUICK" up "$LINK_IF" || { say "ОШИБКА: линк по команде подключения не поднялся"; exit 1; }
+    "$AWG_QUICK" up "$LINK_IF" || { say "ОШИБКА[link_down]: линк по команде подключения не поднялся"; exit 1; }
     say "join: linked"
     exit 0
 fi
@@ -1851,14 +1851,14 @@ fi
 if [ "$MODE" = "uplink" ]; then
     step "Конфиг аплинка из канала конфигурации"
     # отказ до установки — итог «uplink: refused»: на диске ничего не менялось
-    [ -n "$SRC_CONF" ] && [ -f "$SRC_CONF" ] || { say "ОШИБКА: нужен файл: $0 --uplink <конфиг>"; say "uplink: refused"; exit 2; }
-    [ -n "${UPLINK_IF:-}" ] || { say "ОШИБКА: не назван аплинк (UPLINK_IF)"; say "uplink: refused"; exit 2; }
+    [ -n "$SRC_CONF" ] && [ -f "$SRC_CONF" ] || { say "ОШИБКА[usage]: нужен файл: $0 --uplink <конфиг>"; say "uplink: refused"; exit 2; }
+    [ -n "${UPLINK_IF:-}" ] || { say "ОШИБКА[uplink_unnamed]: не назван аплинк (UPLINK_IF)"; say "uplink: refused"; exit 2; }
     if ! wg_conf_check "$SRC_CONF" uplink; then
-        say "ОШИБКА: конфиг аплинка не прошёл проверку — не установлен"
+        say "ОШИБКА[conf_rejected]: конфиг аплинка не прошёл проверку — не установлен"
         say "uplink: refused"
         exit 1
     fi
-    grep -q '^Table = off$' "$SRC_CONF" || { say "ОШИБКА: в конфиге аплинка нет Table = off — не установлен"; say "uplink: refused"; exit 1; }
+    grep -q '^Table = off$' "$SRC_CONF" || { say "ОШИБКА[uplink_no_table_off]: в конфиге аплинка нет Table = off — не установлен"; say "uplink: refused"; exit 1; }
     _um="$(umask)"; umask 077
     _tmp="$GW_ETC/uplink.render"
     mkdir -p "$GW_ETC"
@@ -1996,7 +1996,7 @@ else
             trap 'rm -f ${SRC_TAKEN:+"$SRC_TAKEN"}' EXIT; umask "$_um"
         fi
     elif [ -n "$_others" ]; then
-        say "  ВНИМАНИЕ: конфигурация слота ($LINK_IF) выпущена ДРУГОМУ устройству"
+        say "  ВНИМАНИЕ[slot_foreign]: конфигурация слота ($LINK_IF) выпущена ДРУГОМУ устройству"
         say "  (ключ ${GATEWAY_PUBKEY%%????????????????????????????????}…), у этого устройства аплинк: $(printf '%s' "$_others" | tr '\n' ' ')."
         say "  Линк слота НЕ поднимаю: трафик пошёл бы мимо помеченного шлюза."
         say "  Прими аплинк слота из документа сервера AWG (вопрос в боте шлюза или awg-bot ask)"
@@ -2007,7 +2007,7 @@ else
         # Аплинка нет ни живого, ни в конфигах — сказать «шлюз чужой» не по чему.
         # Раньше эта ветка сливалась с «чужим»: линк опускался, юнит выключал
         # сам себя, и машина не вставала обратно даже когда аплинк поднимался.
-        say "  ВНИМАНИЕ: аплинка этого устройства не видно — ни интерфейса, ни конфига в $HOST_CONF_DIR."
+        say "  ВНИМАНИЕ[uplink_unseen]: аплинка этого устройства не видно — ни интерфейса, ни конфига в $HOST_CONF_DIR."
         say "  Подтвердить, что шлюз слота ($LINK_IF) — это устройство, нечем: линк не трогаю."
         say "  Подними аплинк (awg-quick up <имя>) и примени конфигурацию слота ещё раз."
         GW_UNCONFIRMED=1
@@ -2026,7 +2026,7 @@ write_status "pending"
 # ── 1. конфиг и подъём ───────────────────────────────────────────────────────
 [ -n "$SRC_CONF" ] && [ -f "$SRC_CONF" ] || {
     say ""
-    say "ОШИБКА: укажи файл конфига, полученный с сервера AWG:"
+    say "ОШИБКА[usage]: укажи файл конфига, полученный с сервера AWG:"
     say "  $0 --apply gw-awglink.conf"
     exit 1; }
 
@@ -2049,7 +2049,7 @@ elif [ "$LINK_SAME" = "1" ]; then
 else
     run install -m 600 "$SRC_CONF" "$HOST_CONF_DIR/$LINK_IF.conf"
 fi
-[ -n "$AWG_QUICK" ] || { say "ОШИБКА: awg-quick не найден на ХОСТЕ."; \
+[ -n "$AWG_QUICK" ] || { say "ОШИБКА[tool_missing]: awg-quick не найден на ХОСТЕ."; \
     say "  Собери amneziawg-tools той же версии, что и модуль ядра."; exit 1; }
 if [ "$GW_FOREIGN" = "1" ]; then
     # Юнит обвязки НЕ выключаем: он идемпотентен и при следующем старте
@@ -2091,7 +2091,7 @@ fi
 # завершаясь успешно. Снаружи это выглядит как «скрипт отработал», а линка нет.
 if ! ip link show "$LINK_IF" >/dev/null 2>&1; then
     say ""
-    say "ОШИБКА: интерфейс $LINK_IF не поднялся."
+    say "ОШИБКА[iface_down]: интерфейс $LINK_IF не поднялся."
     say "  Почти всегда это РАСХОЖДЕНИЕ ВЕРСИЙ: модуль ядра и amneziawg-tools"
     say "  из разных поколений. Начиная с v3 параметры H1..H4 передаются как"
     say "  64-битные диапазоны, утилиты v1 шлют 32 бита — netlink отвергает."
@@ -2104,7 +2104,7 @@ say "  Интерфейс поднят: $($AWG_BIN show "$LINK_IF" 2>/dev/null |
 # нам нужно то, что реально назначено. /30 ⇒ сеть считается из адреса.
 LINK_CIDR="$(link_cidr_of "$LINK_IF")"
 LINK_PEER="$(link_peer_of "$LINK_IF")"
-[ -n "$LINK_CIDR" ] && [ -n "$LINK_PEER" ] || { say "ОШИБКА: не удалось определить подсеть $LINK_IF"; exit 1; }
+[ -n "$LINK_CIDR" ] && [ -n "$LINK_PEER" ] || { say "ОШИБКА[subnet_unknown]: не удалось определить подсеть $LINK_IF"; exit 1; }
 say "  Подсеть линка: $LINK_CIDR, сервер AWG на линке: $LINK_PEER"
 
 # ── 1a. форвардинг в ядре ────────────────────────────────────────────────────
@@ -2183,7 +2183,7 @@ say "  Защита шлюза: с адресов туннеля на само �
 say "  линку ($LINK_PEER: SSH, ICMP); устройствам админа открыто всё, включая"
 say "  локальную сеть; прочее дропается."
 say "  Метки Telegram ($TG_MARK): агенту нужен Telegram через сервер AWG."
-command -v nft >/dev/null 2>&1 || { say "ОШИБКА: нет nft — apt install nftables"; exit 1; }
+command -v nft >/dev/null 2>&1 || { say "ОШИБКА[tool_missing]: нет nft — apt install nftables"; exit 1; }
 ADMIN_ELEMS="$(ipv4_list $ADMIN_IPS $ADMIN_IPS_EXTRA)"
 PEER_ELEMS="$(ipv4_list $PEER_LAN_NETS)"
 say "  Устройства админа: ${ADMIN_ELEMS:-— (никому, кроме сервера AWG по линку)}"
@@ -2347,7 +2347,7 @@ $ROUTER_MASQ
 GUARDEOF
 } > "$GUARD_FILE.tmp"
 chmod 0644 "$GUARD_FILE.tmp"
-nft -c -f "$GUARD_FILE.tmp" || { say "ОШИБКА: nft отклонил таблицу — $GUARD_FILE.tmp"; exit 1; }
+nft -c -f "$GUARD_FILE.tmp" || { say "ОШИБКА[nft_rejected]: nft отклонил таблицу — $GUARD_FILE.tmp"; exit 1; }
 mv "$GUARD_FILE.tmp" "$GUARD_FILE"
 run nft -f "$GUARD_FILE"
 # карантин подключения командой (--join) снимает только конец сопряжения
@@ -2458,7 +2458,7 @@ systemctl is-enabled -q awg-link-gw.service 2>/dev/null || run systemctl enable 
 step "5. VPN-транзит"
 LAN_ERROR=""; LAN_ERROR_TEXT=""
 # $1 — код причины для файла итога (его читает агент: перечень LanFail), $2 — фраза человеку в вывод скрипта
-lan_fail() { LAN_ERROR="$1"; LAN_ERROR_TEXT="$2"; say "  ОШИБКА: $2"; return 1; }
+lan_fail() { LAN_ERROR="$1"; LAN_ERROR_TEXT="$2"; say "  ОШИБКА[$1]: $2"; return 1; }
 lan_apply() {                  # отказ — return 1 с LAN_ERROR: юнит уже включён, ронять скрипт нельзя
     # Под lists.lock: скрипт фидов и свои списки пишут те же файлы и
     # перезапускают dnsmasq — выключение режима посреди скачивания иначе

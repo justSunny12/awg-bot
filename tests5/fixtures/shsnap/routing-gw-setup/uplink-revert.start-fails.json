@@ -10,7 +10,7 @@
   "  $ rm -f <R>/etc/amnezia/amneziawg/awg0.conf.before",
   "  $ systemctl stop awg-quick@awg0 2>/dev/null || true",
   "  $ <T>/fake/awg-quick down awg0 2>/dev/null || true",
-  "ОШИБКА: аплинк на прежнем конфиге не поднялся",
+  "ОШИБКА[uplink_down_prev]: аплинк на прежнем конфиге не поднялся",
   ""
  ],
  "stderr": [

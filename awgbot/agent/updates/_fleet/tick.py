@@ -24,7 +24,7 @@ from awgbot.agent.updates.store import ROLLING_BACK, RUNNING
 from awgbot.agent.updates.github.release import plain
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Moment
+from awgbot.proto.types import Moment, OS_TEXT_MAX, sys_text
 
 log = logging.getLogger("awgbot.agent.updates")
 
@@ -54,7 +54,7 @@ def progress(c: Ctx, r: Rec, variant: str, rows: plan.Rows) -> Emit:
         if why.code:
             fields["code"] = why.code
         if why.detail:
-            fields["os"] = why.detail
+            fields["os"] = sys_text(why.detail, OS_TEXT_MAX)
     return Emit(ev.evt_softwareUpdate_fleet_progress, variant, fields)
 
 

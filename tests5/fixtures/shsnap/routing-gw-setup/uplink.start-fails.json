@@ -25,7 +25,7 @@
   "  конфиг аплинка обновлён (Table = off, политика по метке 0x1 → таблица 100)",
   "  $ systemctl stop awg-quick@awg0 2>/dev/null || true",
   "  $ <T>/fake/awg-quick down awg0 2>/dev/null || true",
-  "  ОШИБКА: аплинк с новым конфигом не поднялся — откатываю на прежний",
+  "  ОШИБКА[uplink_down_reverted]: аплинк с новым конфигом не поднялся — откатываю на прежний",
   "  $ cp -p <R>/etc/amnezia/amneziawg/awg0.conf.before <R>/etc/amnezia/amneziawg/awg0.conf",
   "  $ systemctl start awg-quick@awg0 || true",
   "  $ rm -f <R>/etc/amnezia/amneziawg/awg0.conf.before",
