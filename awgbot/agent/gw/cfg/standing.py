@@ -3,7 +3,8 @@
 Отпечатки — те же функции, что у сервера (`wire.gwchan.prints`): сервер сравнивает их со своим желаемым и шлёт
 только расходящееся. Всё из локального, и у снимка ни одного чтения службы хоста: строки юнита даёт вызывающий (снимок
 читает их один раз на сборку); отпечатки конфигов линка и аплинка — несекретные поля обхода `gw.host`
-(`plumbing().link_print`, `.uplink_print`; транзакция, сменившая конфиг, правит их сама): снимок собирается часто, и
+(`Plumbing.link_print`, `.uplink_print`; транзакция, сменившая конфиг, правит их сама), их тоже даёт вызывающий —
+факты, прочитанные им для того же снимка: снимок собирается часто, и
 секретные конфиги ради него по проводу агент ↔ служба хоста не ходят. Стоящий аплинк для вопроса раздела и решения
 «молча или вопрос» — живьём (`uplink`); ящик — у
 `notify.mail`, администратор — у `identity`, бот — у `channels.telegram` и своей памятки. Токена бота агент не держит:
@@ -132,19 +133,13 @@ def mine(ctx: Ctx, section: str) -> Print:
     return ""
 
 
-def snapshot(ctx: Ctx, env: Env | None) -> CfgPrints:
+def snapshot(ctx: Ctx, env: Env | None, plumbing: Plumbing) -> CfgPrints:
     """Поле `cfg` снимка: поколение последнего документа, применённого без отказов, и отпечатки разделов по
     стоящему. Раздел, который не прочитался (строки юнита `env` — `None`, обход не прочитал конфиг), не называется —
     «не знаю», а не «нет»."""
     doc = ctx.store.doc()
     gen = doc.get("gen")
     out: dict[SectionName, Print] = {}
-    seen: list[Plumbing] = []
-
-    def plumbing() -> Plumbing:
-        if not seen:
-            seen.append(ctx.host.plumbing())
-        return seen[0]
 
     def put(section: SectionName, read: Callable[[], Print | None]) -> None:
         try:
@@ -157,11 +152,11 @@ def snapshot(ctx: Ctx, env: Env | None) -> CfgPrints:
 
     put("server", lambda: prints.server_print(str(doc.get("server") or "")))
     put("env", lambda: None if env is None else prints.env_print(env_put(env)))
-    put("link", lambda: plumbing().link_print)
+    put("link", lambda: plumbing.link_print)
     put("mail", lambda: mine(ctx, "mail"))
     put("admin", lambda: mine(ctx, "admin"))
     put("bot", lambda: bot_print(ctx))
-    put("uplink", lambda: plumbing().uplink_print)
+    put("uplink", lambda: plumbing.uplink_print)
     return CfgPrints(gen=gen if isinstance(gen, int) and not isinstance(gen, bool) and gen >= 0 else 0,
                      prints={str(k): v for k, v in out.items()})
 

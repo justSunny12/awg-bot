@@ -108,7 +108,7 @@ def test_an_adapter_turned_off_has_an_empty_bot_print(rig, refused):
     """Адаптер выключен (шлюз ждёт токен; Telegram первый токен не принял) — отпечаток раздела `bot` пуст, «не
     знаю»: сервер пришлёт свой раздел, если он у него есть."""
     rig.scene.adapter = Adapter(on=False, refused=refused)
-    assert rig.api.prints(env_fact(rig.scene.env)).prints.get("bot") == ""
+    assert rig.api.prints(env_fact(rig.scene.env), rig.scene.gwhost.plumbing()).prints.get("bot") == ""
 
 
 def test_a_token_telegram_refuses_fails_the_section_and_keeps_the_running_bot(rig):
@@ -183,7 +183,7 @@ def test_a_late_refusal_is_answered_from_the_mark_without_a_new_lay(rig):
     d = document(bot=_bot())
     rig.send(d)
     rig.scene.late_refusal()
-    assert rig.api.prints(env_fact(rig.scene.env)).prints.get("bot") == "", "стоящий отпечаток — об отвергнутом токене"
+    assert rig.api.prints(env_fact(rig.scene.env), rig.scene.gwhost.plumbing()).prints.get("bot") == "", "стоящий отпечаток — об отвергнутом токене"
     before = len(rig.events.of(APPLIED))
     ack = rig.send(d)
     assert ack is not None and ack.failed["bot"].c == "bot_refused" and not ack.retry, ack
@@ -224,7 +224,7 @@ def test_the_delivered_switch_event_reannounces_hanging_questions_for_the_new_bo
 
 def test_the_bot_print_follows_the_token_of_the_applied_section(rig):
     rig.send(document(bot=_bot(TOKEN2)))
-    assert rig.api.prints(env_fact(rig.scene.env)).prints.get("bot") == prints.bot_print(_bot(TOKEN2))
+    assert rig.api.prints(env_fact(rig.scene.env), rig.scene.gwhost.plumbing()).prints.get("bot") == prints.bot_print(_bot(TOKEN2))
 
 
 def test_the_token_never_reaches_events_or_the_answer(rig):

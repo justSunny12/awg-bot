@@ -233,8 +233,15 @@ def uplink_of(conf: Conf, pubkey: str, prev_pubkey: str) -> UplinkConf:
 
 def uplink_print_of(conf: Conf | None, pubkey: str, prev_pubkey: str) -> str:
     """Отпечаток раздела `uplink` тем же правилом, что у снимка: конфига нет — пусто. Одна функция и для обхода, и
-    для транзакций, правящих факты: разойдись они в правиле — отпечаток дребезжал бы между транзакцией и тактом."""
-    return "" if conf is None else prints.uplink_print(uplink_of(conf, pubkey, prev_pubkey))
+    для транзакций, правящих факты: разойдись они в правиле — отпечаток дребезжал бы между транзакцией и тактом.
+    Не разбирается (служба хоста отдала текст, который разбор документа не берёт, — длиннее его предела) — пусто, как
+    у `prints.link_print`: иначе исключение уронило бы весь обход такта, а не один отпечаток."""
+    if conf is None:
+        return ""
+    try:
+        return prints.uplink_print(uplink_of(conf, pubkey, prev_pubkey))
+    except wgconf.WgConfError:
+        return ""
 
 
 def uplink_print_seen(read: tuple[Conf | None, bool], env: GwEnv | None) -> str | None:

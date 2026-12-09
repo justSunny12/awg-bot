@@ -11,7 +11,7 @@ from typing import Final, get_args
 from awgbot.agent.gw.cfg import decide, sections, standing, uplink
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.cfg.model import SERVER_NAME, Asked, Document, SectionDone, SectionState
-from awgbot.agent.gw.host.model import Env
+from awgbot.agent.gw.host.model import Env, Plumbing
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan.doc import SECTIONS, Print
 from awgbot.agent.wire.gwchan.snapshot import CfgPrints
@@ -40,8 +40,8 @@ class Cfg:
                         digest=digest if isinstance(digest, str) else "", server_name=name[:64],
                         sections=tuple(done), at=Moment(at) if isinstance(at, str) and at else None)
 
-    def prints(self, env: Env | None) -> CfgPrints:
-        return standing.snapshot(self._ctx, env)
+    def prints(self, env: Env | None, plumbing: Plumbing) -> CfgPrints:
+        return standing.snapshot(self._ctx, env, plumbing)
 
     def declined(self, section: Asked) -> Print:
         return self._ctx.store.declined().get(section, "")

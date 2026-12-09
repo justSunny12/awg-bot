@@ -3,9 +3,14 @@
 Тела — по частям: обход и самолечение (`probe`), замок применения и перевыставление (`lock`), транзакции
 постановки (`txn`), перерезолв аплинка (`follow`), месячный счёт (`month`), метка выпуска (`issued`), факты такта
 (`facts`). Методов вне `Api` у исполнителя нет.
+
+Обход такта (`probe`) и запись его фактов (`observed`) монитор зовёт подряд в одном потоке; между ними и во время
+обхода может пройти транзакция применения. Отметку замка применения на начало обхода помнит поток, а не модуль:
+живой обход «🩺 Здоровье» из другого потока не сдвигает отметку обхода такта.
 """
 from __future__ import annotations
 
+import threading
 from typing import Annotated, Final
 
 from awgbot.agent.gw.host._host import Ifaces, Rig
@@ -44,6 +49,7 @@ class GwHost:
         self._follower: Final = follower
         self._issued: Final = issued
         self._month: Final = month
+        self._walk: Final = threading.local()        # отметка замка применения на начало обхода этого потока
 
     # ── чтения последнего такта ─────────────────────────────────────────────
     def link(self) -> Link:
@@ -60,6 +66,7 @@ class GwHost:
 
     # ── чтения живьём ───────────────────────────────────────────────────────
     def probe(self) -> Probe:
+        self._walk.mark = self._rs.lock.mark()
         return self._prober.probe()
 
     def unit(self) -> UnitState:
@@ -92,7 +99,9 @@ class GwHost:
 
     # ── такт монитора ───────────────────────────────────────────────────────
     def observed(self, probe: Probe) -> Link:
-        return self._facts.observed(probe)
+        mark: int | None = getattr(self._walk, "mark", None)
+        self._walk.mark = None
+        return self._facts.observed(probe, calm=lambda: self._rs.lock.calm(mark))
 
     def heal(self, stale: Stale) -> Healed:
         return self._prober.heal(stale)

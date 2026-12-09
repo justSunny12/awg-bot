@@ -33,6 +33,7 @@ from awgbot.agent.gw.host.txn.envlink import EnvLink, conf_print, known, ran_tex
 from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.wire.gwchan.doc import EnvPut, LinkConf
+from awgbot.core.link.model import Conf, GwEnv
 from awgbot.proto.types import Port, sys_text
 
 log = logging.getLogger("awgbot.gateway")
@@ -47,20 +48,26 @@ class Switch:
         self._envlink: Final = envlink
 
     def link_switch(self, conf: LinkConf, joining: bool = False) -> Applied:
-        got = self._switch(conf, joining)
-        if got.state == "retry":                        # только `unknown`: конфиг мог встать
-            self._facts.link_printed(None)
-        elif got.state == "ok" and got.changed:
-            self._facts.link_printed(conf_print(conf.conf))
-        return got
-
-    def _switch(self, conf: LinkConf, joining: bool) -> Applied:
         try:
             lines = stamped(wgconf.to_lines(conf.conf, "link"))
         except wgconf.WgConfError as e:
             return Applied("failed", (), None, "link_write", sys_text(f"{e.why} {e.where}"))
         extra = envmap.join_env(conf.conf) if joining else None
         self._rs.lock.acquire()                         # идёт применение — смена конфига линка ждёт его конца
+        try:
+            got = self._switch(lines, extra)
+            # под замком, как у прочих транзакций: ждавшая замок транзакция иначе успела бы записать свой отпечаток
+            # раньше, и этот лёг бы поверх
+            if got.state == "retry":                    # только `unknown`: конфиг мог встать
+                self._facts.link_printed(None)
+            elif got.state == "ok" and got.changed:
+                self._facts.link_printed(conf_print(conf.conf))
+            return got
+        finally:
+            self._rs.lock.release()
+
+    def _switch(self, lines: Conf, extra: GwEnv | None) -> Applied:
+        """Постановка под замком применения вызывающего."""
         try:
             ran = self._rig.gw_link_apply(lines, self._envlink.iface_nets(), extra)
         except HostRefused as e:
@@ -72,8 +79,6 @@ class Switch:
                 return Applied("failed", (), None, "link_not_run", why_of(e.refusal))
             log.warning("gateway: исход постановки конфига линка неизвестен: %s", e)
             return Applied("retry", (), None, "unknown", why_of(e.refusal))
-        finally:
-            self._rs.lock.release()
         if ran.end == "timeout":
             log.warning("gateway: скрипт снят по сроку посреди постановки конфига линка, что успел — осталось: %s",
                         ran.text[-200:])

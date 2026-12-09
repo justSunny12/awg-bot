@@ -270,7 +270,7 @@ def test_the_snapshot_reads_the_unit_lines_once_and_hands_them_to_the_prints(tmp
     reads = [c for c in scene.journal if c[:2] == ("gw.host", "env")]
     asked = [c[2] for c in scene.journal if c[:2] == ("gw.cfg", "prints")]
     assert len(reads) == 1, f"снимок читает строки юнита {len(reads)} раз"
-    assert asked == [{"env": scene.env()}], asked
+    assert [a["env"] for a in asked] == [scene.env()], asked
 
 
 def test_unread_unit_lines_reach_the_prints_as_unknown(tmp_path):
@@ -282,4 +282,15 @@ def test_unread_unit_lines_reach_the_prints_as_unknown(tmp_path):
     scene.listeners[("gw.host", "env")] = refuse
     _push(st, scene)
     asked = [c[2] for c in scene.journal if c[:2] == ("gw.cfg", "prints")]
-    assert asked == [{"env": None}], asked
+    assert [a["env"] for a in asked] == [None], asked
+
+
+def test_the_snapshot_reads_the_tick_facts_once_and_hands_them_to_the_prints(tmp_path):
+    """Факты такта — одно чтение базы на сборку: из него и пометка со штампом, и отпечатки линка и аплинка."""
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    _push(st, scene)
+    reads = [c for c in scene.journal if c[:2] == ("gw.host", "plumbing")]
+    asked = [c[2] for c in scene.journal if c[:2] == ("gw.cfg", "prints")]
+    assert len(reads) == 1, f"снимок читает факты такта {len(reads)} раз"
+    assert [a["plumbing"] for a in asked] == [scene.plumbing()], asked

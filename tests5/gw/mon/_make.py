@@ -10,7 +10,7 @@
   в нём и штамп контракта линка `contract`; секретный `link_conf` сцена отдаёт с другим штампом — чтобы чтение было
   видно),
   `gw.channel` (`snapshot_put`, `state`, `server`, `traffic`), `gw.sshaccess.follow(probe)` / `forget_static()`,
-  `gw.lan.observe(probe)`, `gw.own.observe(probe)` / `tick(lan_mode)`, `gw.svc.observe(probe)` / `scan()`, `gw.cfg.tick()` / `prints()`, `gw.keep.tick()`, `health` (`hardware`, `awg_module`, `alert_streak`, `boot`), `updates.installed()`,
+  `gw.lan.observe(probe)`, `gw.own.observe(probe)` / `tick(lan_mode)`, `gw.svc.observe(probe)` / `scan()`, `gw.cfg.tick()` / `prints(env, plumbing)`, `gw.keep.tick()`, `health` (`hardware`, `awg_module`, `alert_streak`, `boot`), `updates.installed()`,
   `identity.admin()`, `notify.eventq.waiting_count()`, `channels.telegram.adapter()`; сторона хоста —
   `host.awg_gen` (`module_built` — тег модуля); юнит обвязки для первого такта — `gw.host.unit()` (`Scene.link_unit`;
   монотонные часы сборки — `Scene.monotonic`, по умолчанию `FakeClock.monotonic`);
@@ -338,7 +338,7 @@ class Scene:
         self._on("gw.svc", v, "state", lambda: None)
         f = self.cfg = fake(cfg_api.Api)
         self._on("gw.cfg", f, "tick", lambda: None)
-        self._on("gw.cfg", f, "prints", lambda env: self.prints)
+        self._on("gw.cfg", f, "prints", lambda env, plumbing: self.prints)
         k = self.keep = fake(keep_api.Api)
         self._on("gw.keep", k, "tick", lambda: None)
         self.upd = fake(upd_api.Api)

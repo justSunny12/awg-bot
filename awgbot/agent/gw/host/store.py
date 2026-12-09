@@ -96,8 +96,8 @@ class Store:
         self._kernel: Final = kernel
         self._state: Final = State(kernel, table_of(OWNER), owner=MODULE, strict=strict, clock=clock)
 
-    def tx(self) -> ContextManager[object]:
-        return self._kernel.tx(owner=MODULE)
+    def tx(self, *, immediate: bool = False) -> ContextManager[object]:
+        return self._kernel.tx(owner=MODULE, immediate=immediate)
 
     def snapshot(self) -> ContextManager[None]:
         return self._kernel.snapshot()
@@ -122,7 +122,9 @@ class Store:
         """Поправить факты последнего такта одной транзакцией (чтение и запись — без такта между ними); такта не
         было — ничего. Не прошло в базу — `WriteFailed`."""
         try:
-            with self.tx():
+            # замок записи с первой строки: иначе чтение идёт вне транзакции базы, и такт другого потока успел бы
+            # записать свежие факты между чтением и записью — их затёр бы прошлый замер с поправленным отпечатком
+            with self.tx(immediate=True):
                 got = self.seen()
                 if got is not None:
                     self.seen_put(change(got))

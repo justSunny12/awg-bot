@@ -25,8 +25,11 @@
 Отпечаток стоящего аплинка в фактах такта транзакция правит сама (снимок берёт его оттуда): встал новый конфиг или
 новые ключи признания — новый; исход не узнан (откат не исполнен или не вернул прежнее, ключи могли записаться) или
 исполнен откат прерванной транзакции (прежний конфиг агенту не известен) — «не узнать» до следующего обхода; ничего
-не тронуто или прежнее вернулось — прежний. Откат, который такт снова отложил, отпечатка не трогает: служба хоста его
-не исполнила, а «не узнать» на каждом такте дёргало бы снимок.
+не тронуто или прежнее вернулось — прежний. Отложенный откат прерванной транзакции (`recover`) отпечаток не трогает
+при отказе «позже» (вызов, как правило, не дошёл до службы хоста); срок, обрыв или исполненный откат с неубранным
+журналом — «не узнать»: откат мог пройти, и прежний конфиг встал бы при отпечатке нового. `busy` служба хоста даёт и
+после отработавшего скрипта отката (замок правки юнита не дождались) тем же кодом, что до него: тогда прежний
+отпечаток держится до такта — гасить на каждом `busy` значило бы гасить его на каждом прогоне обвязки.
 """
 from __future__ import annotations
 
@@ -107,6 +110,7 @@ class UplinkTxn:
         self._sleep: Final = sleep
         self._back_why = ""
         self._back_detail = ""
+        self._back_unsure = False               # `later` отката: вызов дошёл — откат мог исполниться
         self._kept: str | None = None          # `at` журнала зафиксированной транзакции, который не убрался
 
     # ── журнал ──────────────────────────────────────────────────────────────
@@ -128,12 +132,15 @@ class UplinkTxn:
         (отказ записи в базу) — тоже `later`: он цел, повтор отката безвреден (прежнее на место ещё раз). Отметка
         «откат отложен» не записалась — журнал остаётся без неё, откат всё равно отложен."""
         self._back_why = self._back_detail = ""
+        self._back_unsure = False
         restore = UplinkKeys(_key(j.pub or "") if j else None, _key(j.prev_pub or "") if j else None)
         try:
             got = self._rig.gw_uplink_end(iface, False, restore)
         except HostRefused as e:
             if _undone(e.refusal):
                 self._back_why, self._back_detail = _code(e.refusal), e.refusal.detail
+                # «позже» — вызов не дошёл; `busy` бывает и после исполненного отката (не различить): до такта
+                self._back_unsure = not later(e.refusal)
                 if j is not None and not j.pending:
                     try:
                         self._store.journal_put(Journal(j.iface, j.pub, j.prev_pub, j.at, pending=True))
@@ -147,6 +154,7 @@ class UplinkTxn:
         if not self._drop():
             if got.end != "ok":
                 self._back_why, self._back_detail = str(got.why or got.end)[:32], sys_text(got.text)
+            self._back_unsure = True                       # откат исполнен, журнал остался
             return "later"
         if got.end != "ok":
             self._back_why, self._back_detail = str(got.why or got.end)[:32], sys_text(got.text)
@@ -166,6 +174,8 @@ class UplinkTxn:
             return None
         got = self.back(j.iface or self._prober.uplink_if(), j)
         if got == "later":
+            if self._back_unsure:                          # откат мог пройти: стоит, может быть, прежний
+                self._facts.uplink_printed(None)
             raise Busy()                                   # журнал цел — следующим тактом
         self._facts.uplink_printed(None)
         ok = got == "ok"
