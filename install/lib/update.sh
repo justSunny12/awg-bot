@@ -204,6 +204,11 @@ cmd_update() {
     local floor newver back=""
     floor="$(compat_floor)"; newver="$(tree_version "$src")"
     UPDATE_NEWVER="$newver"                     # отметке отказа первой половины — для строки журнала агента
+    # без версии поставки ни граница совместимости, ни шаг схемы, ни сторож (он сверяет версии) не решаются
+    if [[ -z "$newver" ]]; then
+        rm -rf "$tmp"
+        die "в архиве нет версии поставки (awgbot/__version__.py) — код НЕ подменён, сервис не трогали"
+    fi
     if [[ -n "$floor" && -n "$newver" ]] && version_lt "$newver" "$floor"; then
         back="откат ниже $floor невозможен"
     elif declare -F schema_back_why >/dev/null 2>&1; then
@@ -331,10 +336,12 @@ note_installed_digest() {  # note_installed_digest TGZ VER — архив сов
 }
 
 compat_floor() {  # compat_floor [DIR] — версия совместимости кода в DIR (по умолчанию — установленного); пусто — не прочитана
-    local v rc=0                           # код — как у sed (файла нет — не ноль), строка — первая
-    v="$(sed -n 's/^COMPAT_FLOOR *= *"\([0-9][0-9.]*\)".*/\1/p' "${1:-$INSTALL_DIR}/awgbot/core/compat.py" 2>/dev/null)" || rc=$?
+    # код — всегда 0: «не прочитана» — пустой вывод, а не отказ; вызывающие читают его простым
+    # присваиванием под set -e, и код sed (файла нет) обрывал бы их на месте, мимо их собственной ветки
+    local v                                # строка — первая
+    v="$(sed -n 's/^COMPAT_FLOOR *= *"\([0-9][0-9.]*\)".*/\1/p' "${1:-$INSTALL_DIR}/awgbot/core/compat.py" 2>/dev/null)" || v=""
     [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"
-    return "$rc"
+    return 0
 }
 
 schema_step() {  # schema_step [DIR] — номер схемы базы, к которому приводит код в DIR (SCHEMA_STEP); строки нет или она не число — код 1, вывода нет
@@ -423,10 +430,11 @@ schema_back_why() {  # schema_back_why DIR ВЕРСИЯ — поставка в 
 }
 
 tree_version() {  # tree_version DIR — версия поставки в каталоге (awgbot/__version__.py); пусто — не прочитана
-    local v rc=0                           # код — как у sed (файла нет — не ноль), строка — первая
-    v="$(sed -n 's/^__version__ *= *"\([0-9][0-9.]*\)".*/\1/p' "$1/awgbot/__version__.py" 2>/dev/null)" || rc=$?
+    # код — всегда 0, как у compat_floor: пустой вывод решает вызывающий своей веткой
+    local v                                # строка — первая
+    v="$(sed -n 's/^__version__ *= *"\([0-9][0-9.]*\)".*/\1/p' "$1/awgbot/__version__.py" 2>/dev/null)" || v=""
     [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"
-    return "$rc"
+    return 0
 }
 
 version_lt() {  # version_lt A B — A строго старше B (X.Y.Z или X.Y.Z.P)
@@ -751,11 +759,36 @@ update_work_drop() {  # подпись рядом с архивом из /tmp �
     # окружением, а архив человека и чужие каталоги не трогаются
     local tgz="${AWG_UPDATE_CLEANUP:-}" dir
     case "$tgz" in
+        */../*|*/..) ;;                    # «..» уводит из /tmp куда угодно, а шаблон ниже его пропустил бы
         /tmp/*) [[ ! -f "$tgz" ]] || rm -f "$tgz.sig" ;;
     esac
     dir="${tgz%/*}"
     if [[ "$tgz" == */* && "$dir" =~ ^/tmp/awg-core-update-[A-Za-z0-9_]+$ && -d "$dir" && ! -L "$dir" && -O "$dir" ]]; then
         rm -rf "$dir"
+    fi
+    return 0
+}
+
+# Отметка своего временного каталога: установщик кладёт её сразу после `mktemp -d`, в который
+# собирает или переносит архив. После обновления убирается только каталог с ней — каталог, где
+# лежал архив человека (с его же файлами рядом), её не несёт и остаётся целиком, архив в нём
+# убирает сам человек. Признак — содержимое, положенное создателем, а не имя пути из окружения.
+UPDATE_OWN_MARK=".awg-bot-installer-tmp"
+
+update_cleanup_drop() {  # свой временный каталог установщика с архивом (AWG_UPDATE_CLEANUP) — прочь после обновления
+    # Архив службы хоста (путь файла) здесь не трогается: он уходит вместе с её каталогом
+    # (update_work_drop). Проверка «..» — та же, что у cleanup_delivery: путь пришёл окружением, а rm -rf
+    local what="${AWG_UPDATE_CLEANUP:-}"
+    case "$what" in
+        */../*|*/..) log "каталог поставки оставлен (путь с «..»): $what"; return 0 ;;
+        /tmp/?*) ;;
+        *) return 0 ;;
+    esac
+    [[ -d "$what" ]] || return 0
+    if [[ ! -L "$what" && -O "$what" && -f "$what/$UPDATE_OWN_MARK" && ! -L "$what/$UPDATE_OWN_MARK" ]]; then
+        rm -rf "$what"
+    else
+        log "каталог с архивом оставлен (его завёл не установщик): $what"
     fi
     return 0
 }
@@ -1376,12 +1409,7 @@ cmd_post_update() {
     # сохранить пару — не повод откатывать состоявшееся обновление
     release_keep || true
     ok "Обновление завершено."
-    # временный каталог с архивом от установщика — только из /tmp, чужое не трогаем;
-    # архив файлом (самообновление из чата) — вместе с принятой подписью рядом
-    case "${AWG_UPDATE_CLEANUP:-}" in
-        /tmp/*) if [[ -f "$AWG_UPDATE_CLEANUP" ]]; then rm -f "$AWG_UPDATE_CLEANUP.sig"; fi
-                rm -rf "$AWG_UPDATE_CLEANUP" ;;
-    esac
+    update_cleanup_drop
     update_work_drop                       # каталог службы хоста, где лежал архив, — тоже
     # Отметку работающего установщика ставил этот процесс (замок взят первой
     # половиной, exec сохранил pid): без сторожа её уже сняло update_done, под
