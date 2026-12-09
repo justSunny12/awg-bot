@@ -23,7 +23,7 @@ from tests5.scripts._parts import GATE_OFF, STUBS, _func
 pytestmark = pytest.mark.unit
 
 SERVER_STEPS = ("configure_topology", "configure_topology_auto", "ensure_awg_server", "ensure_resolver", "ensure_ping",
-                "bot_step", "admin_first_code", "print_map")
+                "bot_step", "admin_first_code", "print_map", "server_tail")
 QUIET = ("warn", "log", "sleep", "systemctl", "require_root")
 TOKEN = "AWGJ1.DUMMY"
 
@@ -52,6 +52,7 @@ class _Install:
         stubs = "".join(f"{n}() {{ :; }}\n" for n in QUIET)
         steps = "".join(f'{n}() {{ echo "{n}" >> "{self.log}"; }}\n' for n in dict.fromkeys(logged))
         steps += f'core_env_seed() {{ echo "core_env_seed $1" >> "{self.log}"; }}\n'
+        steps += f'core_first_up() {{ echo core_first_up >> "{self.log}"; CORE_UP=active; }}\n'
         steps += f'cli_tool() {{ echo "cli_tool $*" >> "{self.log}"; }}\n'
         prog = ("set -euo pipefail\n"
                 f'INSTALL_DIR="{self.inst}"; {etc_globals(self.tmp, etc=self.tmp / "etc")}\n'

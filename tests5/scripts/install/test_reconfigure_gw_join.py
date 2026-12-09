@@ -28,7 +28,8 @@ SRC = flat()
 STUBS = ("require_root", "require_installed", "ensure_resolver_sets", "ensure_awg_kernel", "ensure_python",
          "ensure_venv_ready", "ensure_ping", "build_venv", "parts_users", "parts_dirs", "install_unit",
          "cleanup_delivery", "agent_mark_put", "configure_topology", "configure_topology_auto", "ensure_awg_server",
-         "ensure_resolver", "tty_here", "bot_step", "print_map", "admin_first_code", "release_first_keep")
+         "ensure_resolver", "tty_here", "bot_step", "print_map", "admin_first_code", "release_first_keep",
+         "server_tail")
 # шаги, которые спрашивают окружение дочерним процессом: токена там быть не должно
 PEEKING = ("seed_conf", "agent_up")
 MARKS = ("OK", "WARN", "DIE", "ENV", "LOG", "require_root")
@@ -62,6 +63,7 @@ def run(tmp_path: Path, *args: str, role: str | None = "gateway", token: str = "
     steps += f"_peek() {{ {peek}; }}\n"
     steps += "".join(f'{n}() {{ echo "{n} $*" >> "{log}"; _peek {n}; }}\n' for n in PEEKING)
     steps += f'core_env_seed() {{ echo "core_env_seed $1" >> "{log}"; }}\n'
+    steps += f'core_first_up() {{ echo core_first_up >> "{log}"; CORE_UP=active; }}\n'
     steps += f'agent_ready() {{ echo "agent_ready" >> "{log}"; return {ready_rc}; }}\n'
     steps += (f'cli_tool() {{ echo "cli_tool $*" >> "{log}"; _peek "cli_tool_$1"; '
               f'case "$*" in "status --joined") return {joined_rc} ;; join) return {join_rc} ;; '

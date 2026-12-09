@@ -466,7 +466,7 @@ BOT_DATA_DIR="/var/lib/awg-bot-ui"      # данные бота (StateDirectory 
 # привести в соответствие с возвращёнными базой и настройками (install/lib/prevhost.sh)
 AWG_CONF_DEFAULT="/etc/amnezia/amneziawg"   # каталог конфигов AWG, когда настройки его не называют
 GW_SIDES_DIR="/root"                    # выданные стороны линков шлюзов на сервере: gw-<линк>.conf*
-GW_ETC_DIR="/etc/awg-gw"                # шлюз: журнал транзакции аплинка, временные копии конфигов
+GW_ETC_DIR="/etc/awg-gw"                # шлюз: каталог обвязки (итог прогона, метка выпуска, firewall.env) — в снимке целиком
 PROC_DIR="/proc"                        # чей сокет: исполняемый файл процесса-держателя
 # каталоги файлов настроек хоста, которыми владеет продукт на сервере (перечень снимка —
 # prev_host_files в install/lib/prevetc.sh)
@@ -988,10 +988,17 @@ configure_topology() {
     ask srv_name "Имя сервера в ссылках (видно пользователю в приложении)" "$cur_name"
     yaml_set "$app" server_name "\"$srv_name\""
 
-    # Порт awg и VPN-подсеть: приоритет — текущее значение из конфига (так
-    # reconfigure с Enter сохраняет уже настроенное), затем вопрос. Спрашиваем
-    # ТОЛЬКО то, чего конфиг не дал: первичная установка до сервера.
-    local cur_port cur_prefix d_port="" d_prefix="" d_cidr=""
+    # Порт awg и VPN-подсеть: приоритет — текущее значение из настроек (так
+    # reconfigure с Enter сохраняет уже настроенное), затем живой конфиг
+    # интерфейса, затем вопрос. Спрашиваем ТОЛЬКО то, чего ни настройки, ни
+    # конфиг не дали: после обновления с удалением данных настройки — шаблон с
+    # пустым портом, а сервер стоит, и вопрос о порте живого сервера позволил бы
+    # записать в новые ссылки не тот. Чтение не удалось — как без конфига
+    local cur_port cur_prefix d_port="" d_prefix="" d_cidr="" live=""
+    live="$(awg_server_read)" || live=""
+    d_port="$(sed -nE 's/^LISTEN_PORT=([0-9]+)$/\1/p' <<<"$live")"
+    d_prefix="$(sed -nE 's/^SUBNET_PREFIX=([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' <<<"$live")"
+    d_cidr="$(sed -nE 's/^SUBNET_CIDR=(.*)$/\1/p' <<<"$live")"
     cur_port="$(yaml_get "$app" server_port)"
     cur_prefix="$(yaml_get "$app" subnet_prefix)"
     if [[ -z "$d_port$cur_port" || -z "$d_prefix$cur_prefix" ]]; then
@@ -1062,6 +1069,43 @@ admin_first_code() {  # admin_first_code — код первого админи�
     # Код не выпущен (администратор уже назначен — установка поверх сохранённых данных; агент не ответил) —
     # команда говорит причину сама, здесь — как выпустить его позже; установку это не останавливает
     cli_tool admin code || warn "код администратора не выпущен: sudo awg-bot admin code"
+}
+
+core_first_up() {  # core_first_up — запуск службы хоста установкой, у которой бота ещё нет; состояние для карты — в CORE_UP (active|failed)
+    # Без службы хоста на хосте не работает ничего (по ней судит итоговая карта); restart — повтор поверх
+    # стоящей берёт новое окружение. Зовётся под замком установки: это изменение на хосте
+    log "запускаю службу хоста и агента…"
+    systemctl restart "$CORE_SERVICE" 2>/dev/null || true
+    sleep 1
+    CORE_UP="failed"
+    systemctl is-active --quiet "$CORE_SERVICE" && { CORE_UP="active"; ok "служба хоста ($CORE_SERVICE) запущена."; } \
+        || warn "служба хоста ($CORE_SERVICE) не активна — journalctl -u $CORE_SERVICE -e -o short-iso"
+}
+
+server_tail() {  # server_tail СОСТОЯНИЕ КАТАЛОГ АРХИВ [keep] — хвост установки сервера после отпуска замка: агент, токен бота, карта, код администратора
+    # Один хвост у первой установки и у перенастройки установки без токена бота (обновление с удалением
+    # данных, первая установка, оборванная на шаге токена): без принятого токена сервером не управлять,
+    # и перенастройка доводит установку теми же шагами, а не перезапуском только работающего агента —
+    # токен принимает агент, он запускается. keep — пара выпуска для набора шлюза из архива поставки:
+    # она только у первой установки; у перенастройки архива нет, и вызов без него снял бы пару,
+    # сохранённую обновлением
+    local state="$1" inst="$2" tgz="$3"
+    agent_up
+    # пара выпуска — до шага токена: установка, оборванная на нём, код уже поставила, а архив поставки
+    # уберёт cleanup_delivery
+    if [[ "${4:-}" == "keep" ]]; then release_first_keep "$tgz" || true; fi
+    # Фильтр входа по SSH установка не ставит: его включает администратор в боте
+    local brc=0
+    bot_step || brc=$?
+    if [[ "$brc" -ne 0 ]]; then
+        cleanup_delivery "$inst" "$tgz"
+        die "установка не закончена: $(bot_step_why "$brc" "без токена бота сервером не управлять. Задать токен — sudo awg-bot reconfigure --bot, затем код администратора — sudo awg-bot admin code")"
+    fi
+    print_map "$state"
+    admin_first_code
+    # подчистить временное: каталог распаковки (или файл установщика) и
+    # архив. Мы — уже exec'нутый процесс, эти файлы никем не держатся.
+    cleanup_delivery "$inst" "$tgz"
 }
 
 print_map() {  # print_map "active"|"failed" — по службе хоста: без неё на хосте не работает ничего
@@ -1341,44 +1385,35 @@ cmd_reconfigure() {
         # Служба хоста и агент на автозагрузке (install_unit) и запущены — до шагов ниже: без
         # службы хоста на хосте не работает ничего (по ней судит итоговая карта), а токен бота
         # принимает агент. Бота поднимает служба хоста, когда кладёт файл его окружения
-        log "запускаю службу хоста и агента…"
-        systemctl restart "$CORE_SERVICE" 2>/dev/null || true
-        sleep 1
-        local svc_state="failed"
-        systemctl is-active --quiet "$CORE_SERVICE" && { svc_state="active"; ok "служба хоста ($CORE_SERVICE) запущена."; } \
-            || warn "служба хоста ($CORE_SERVICE) не активна — journalctl -u $CORE_SERVICE -e -o short-iso"
+        core_first_up
         update_unlock
-        agent_up
-        # пара выпуска для набора шлюза — до шага токена: установка, оборванная на нём, код уже поставила,
-        # а архив поставки уберёт cleanup_delivery
-        release_first_keep "$cleanup_tgz" || true
-        # Фильтр входа по SSH установка не ставит: его включает администратор в боте
-        local brc=0
-        bot_step || brc=$?
-        if [[ "$brc" -ne 0 ]]; then
-            cleanup_delivery "$cleanup_inst" "$cleanup_tgz"
-            die "установка не закончена: $(bot_step_why "$brc" "без токена бота сервером не управлять. Задать токен — sudo awg-bot reconfigure --bot, затем код администратора — sudo awg-bot admin code")"
-        fi
-        print_map "$svc_state"
-        admin_first_code
-        # подчистить временное: каталог распаковки (или файл установщика) и
-        # архив. Мы — уже exec'нутый процесс, эти файлы никем не держатся.
-        cleanup_delivery "$cleanup_inst" "$cleanup_tgz"
+        server_tail "$CORE_UP" "$cleanup_inst" "$cleanup_tgz" keep
     else
         require_installed
         parts_users                        # пользователи и каталоги частей — как при установке
         parts_dirs
         seed_conf server                   # доложить недостающие шаблоны, существующие не трогать
         core_env_seed server               # роли или пути в core.env нет — дописать; записанное остаётся
+        # Файла токена бота нет — установка не доведена (обновление с удалением данных, первая установка,
+        # оборванная на шаге токена): перенастройка кончается хвостом установки. Решается до мастера: службу
+        # хоста хвост запускает под замком, а мастер спрашивает человека уже без него
+        local finish=0
+        [[ -f "$BOT_ENV" ]] || finish=1
+        if [[ "$finish" -eq 1 ]]; then
+            core_first_up
         # core.env сменился или заведён пользователь агента — работающая служба хоста живёт с прежними
         # окружением и группой сокета, пока её не перезапустят. Мастер core.env не трогает — перезапуск до него
-        if [[ "$CORE_ENV_CHANGED" == "1" || "${PARTS_AGENT_MADE:-0}" == "1" ]]; then
+        elif [[ "$CORE_ENV_CHANGED" == "1" || "${PARTS_AGENT_MADE:-0}" == "1" ]]; then
             systemctl try-restart "$CORE_SERVICE" 2>/dev/null || true
         fi
         # Мастер спрашивает человека и пишет только настройки агента — вне замка. Настройки читает агент —
         # работающий перезапускается; бот настроек топологии не читает
         update_unlock
         configure_topology                 # перенастройка поверх существующего
+        if [[ "$finish" -eq 1 ]]; then
+            server_tail "$CORE_UP" "$cleanup_inst" "$cleanup_tgz"
+            return
+        fi
         agent_up try
         ok "Переконфигурация завершена."
     fi
@@ -1957,18 +1992,31 @@ ensure_awg_kernel() {  # первичная установка обеих рол
         || die "AmneziaWG не установлен — без ядра бот бесполезен; исправь причину выше и повтори установку"
 }
 
-ensure_awg_server() {  # роль основного бота: сервер с нуля или топология уже живого
-    local app="$AGENT_CONF/network.yaml" out
-    # Интерфейс сервера — из действующих настроек, если его конфиг на месте. Установка с
+awg_server_conf() {  # awg_server_conf → «КАТАЛОГ ИНТЕРФЕЙС» сервера по настройкам, если конфиг этого интерфейса на месте; нет — код 1
+    # Интерфейс сервера — из действующих настроек (awg.interface), каталог конфигов — из core.env. Установка с
     # сохранёнными настройками на хост, где сервер стоит не на awg0 (переезд профилей на новый
     # интерфейс уже был), иначе завела бы второй сервер на awg0 и переписала топологию —
     # пользователи остались бы на интерфейсе, о котором бот больше не знает.
     local cur_if cur_dir
-    cur_if="$(yaml_get_in "$app" awg interface)"
+    cur_if="$(yaml_get_in "$AGENT_CONF/network.yaml" awg interface)"
     cur_dir="$(core_get AWG_CORE_AWG_DIR)" || cur_dir=""; cur_dir="${cur_dir:-$AWG_CONF_DEFAULT}"
-    if [[ "$cur_if" =~ ^[A-Za-z0-9_.-]{1,15}$ && -f "$cur_dir/$cur_if.conf" ]]; then
-        out="$(AWG_IF="$cur_if" AWG_QUICK_DIR="$cur_dir" bash "$INSTALL_DIR/install/awg-server-init.sh")" \
-            || die "сервер AmneziaWG не создан"
+    [[ "$cur_if" =~ ^[A-Za-z0-9_.-]{1,15}$ && -f "$cur_dir/$cur_if.conf" ]] || return 1
+    printf '%s %s' "$cur_dir" "$cur_if"
+}
+
+awg_server_read() {  # awg_server_read → KEY=VALUE живого сервера (вывод awg-server-init.sh); конфига нет — пусто; отказ скрипта — код 1
+    # Без конфига скрипт не зовётся вовсе: на этой ветке он создаёт сервер, а чтению создавать нечего.
+    # С конфигом его ветка «сервер уже есть» только печатает топологию и ничего не трогает
+    local at
+    at="$(awg_server_conf)" || return 0
+    AWG_IF="${at##* }" AWG_QUICK_DIR="${at% *}" bash "$INSTALL_DIR/install/awg-server-init.sh"
+}
+
+ensure_awg_server() {  # роль основного бота: сервер с нуля или топология уже живого
+    local app="$AGENT_CONF/network.yaml" out at cur_dir
+    if at="$(awg_server_conf)"; then
+        cur_dir="${at% *}"
+        out="$(awg_server_read)" || die "сервер AmneziaWG не создан"
     else
         cur_dir="$AWG_CONF_DEFAULT"
         out="$(bash "$INSTALL_DIR/install/awg-server-init.sh")" || die "сервер AmneziaWG не создан"

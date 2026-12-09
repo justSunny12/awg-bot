@@ -33,7 +33,8 @@ LOGGED = ("require_root", "require_installed", "ensure_resolver_sets", "ensure_a
           "ensure_awg_server", "ensure_resolver", "configure_topology", "configure_topology_auto", "print_map",
           "cleanup_delivery", "release_first_keep")
 REAL = ("install_role", "is_gateway_role", "part_owner", "part_run", "bot_tool", "agent_env", "agent_sandbox", "install_unit",
-        "agent_up", "bot_step", "bot_step_why", "admin_first_code", "cmd_reconfigure")
+        "agent_up", "bot_step", "bot_step_why", "admin_first_code", "core_first_up", "server_tail",
+        "cmd_reconfigure")
 
 
 def _run(tmp_path: Path, role: str, *args: str, put_rc: int = 0, ready_rc: int = 0, rc: int = 0, tty_rc: int = 0,
@@ -179,7 +180,7 @@ def test_the_gateway_lays_out_the_parts_and_starts_the_agent(tmp_path):
 
 
 def test_a_reconfigure_lays_out_the_parts_and_restarts_only_a_running_agent(tmp_path):
-    steps = _run(tmp_path, "server")
+    steps = _run(tmp_path, "server", token_file=True)
     _order(steps, ["require_installed", "parts_users", "parts_dirs", "seed_conf", "core_env_seed",
                    "configure_topology", f"systemctl try-restart {AGENT}"])
     assert f"systemctl restart {AGENT}" not in steps, steps

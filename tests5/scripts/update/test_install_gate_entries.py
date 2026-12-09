@@ -52,6 +52,7 @@ def _reconf(tmp: Path, *args: str, jobs_rc: int = 0, lock_rc: int = 0, guard: bo
     (inst / ".venvs" / "venv-5.0.0").mkdir(parents=True)
     (inst / ".venvs" / ".prev").write_text("venv-5.0.0\n", encoding="utf-8")
     put_core_env(tmp / "etc", "server")
+    (tmp / "etc" / "core" / "bot.env").write_text("BOT_TOKEN=DUMMY\n", encoding="utf-8")   # установка доведена
     if guard:
         _guard(lk)
     log = tmp / "steps.log"
@@ -128,12 +129,22 @@ def test_every_agent_step_of_a_reconfigure_follows_the_unlock():
     gates = [i for i, line in enumerate(lines) if "install_gate" in line and not line.startswith("#")]
     assert [lines[i] for i in gates] == ['[[ "$bot_only" -eq 1 ]] || install_gate'], gates
     calls = [i for i, line in enumerate(lines)
-             if line.startswith(("agent_up", "bot_step ||")) and not bot_at < i < bot_end]
+             if line.startswith(("agent_up", "bot_step ||", "server_tail")) and not bot_at < i < bot_end]
     assert len(calls) == 5, calls
+    lock_steps = ("update_unlock", "update_lock", "install_gate", '[[ "$bot_only" -eq 1 ]] || install_gate')
     for i in calls:
-        # первый шаг ветки, зовущий агента, — сразу после отпуска замка; шаг токена после запуска агента — уже без него
-        after_agent = any(line.startswith("agent_up") for line in lines[i - 10:i])
-        assert after_agent or "update_unlock" in lines[i - 2:i], lines[i]
+        # шаг, зовущий агента (и хвост установки: агент, токен), идёт после отпуска замка своей ветки
+        last = max(j for j in range(i) if lines[j].startswith(lock_steps))
+        assert lines[last] == "update_unlock", lines[i]
+    tail = [line.strip() for line in _func(CLI, "server_tail").splitlines()]
+    assert not any(line.startswith(("update_lock", "install_gate")) for line in tail), tail
+    # запуск службы хоста установкой — под замком: раньше отпуска в своей ветке
+    ups = [i for i, line in enumerate(lines) if line == "core_first_up"]
+    assert len(ups) == 2, ups
+    for i in ups:
+        unlock = next(j for j in range(i + 1, len(lines)) if lines[j] == "update_unlock")
+        assert not any(line.startswith(("agent_up", "server_tail", "configure_topology")) for line in lines[i:unlock]), \
+            lines[i:unlock + 1]
     assert gates[0] < bot_at < min(calls)
     # мастер повторной ветки сервера — сразу после отпуска; перезапуск службы хоста — раньше отпуска
     master = max(i for i, line in enumerate(lines) if line.split()[:1] == ["configure_topology"])

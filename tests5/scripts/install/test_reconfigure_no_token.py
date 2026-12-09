@@ -1,0 +1,125 @@
+"""Перенастройка сервера AWG без файла токена бота (awg-bot.sh `cmd_reconfigure`, `server_tail`): установка
+не доведена — после обновления с удалением данных или оборванная на шаге токена, и перенастройка кончается
+хвостом установки: запуск агента, шаг токена, код администратора — в этом порядке. С файлом токена — как
+прежде: работающий агент перезапускается, остановленный человеком не поднимается.
+
+Шаги исполняются настоящими функциями скрипта; мастер, части, карта и инструменты агента — журналом;
+инструмент токена — подставной: принятый токен кладёт файл окружения бота, как служба хоста.
+
+Цена ошибки: после `update` с удалением данных названная им команда `reconfigure` перезапускала только
+работающего агента и токена не спрашивала — бот не запускался, а сервером без бота не управлять.
+"""
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tests5.kit.shell import core_funcs, core_globals, core_value, etc_globals, flat, put_core_env, sh_func
+from tests5.scripts._parts import GATE_OFF
+
+pytestmark = pytest.mark.unit
+
+SRC = flat()
+CORE = core_value("CORE_SERVICE")
+AGENT = core_value("AGENT_SERVICE")
+LOGGED = ("require_root", "require_installed", "parts_users", "parts_dirs", "seed_conf", "core_env_seed",
+          "configure_topology", "print_map", "cleanup_delivery", "release_first_keep")
+REAL = ("install_role", "is_gateway_role", "agent_up", "bot_step", "bot_step_why", "admin_first_code",
+        "core_first_up", "server_tail", "cmd_reconfigure")
+
+
+class _Host:
+    """Установленный сервер AWG во временном каталоге; `token` — лежит ли файл токена бота."""
+
+    def __init__(self, tmp_path: Path, *, token: bool) -> None:
+        self.tmp = tmp_path
+        self.inst = tmp_path / "opt"
+        (self.inst / "awgbot").mkdir(parents=True)
+        (self.inst / "awgbot" / "__main__.py").write_text("# main\n", encoding="utf-8")
+        self.etc = tmp_path / "etc"
+        put_core_env(self.etc, "server")
+        self.bot_env = self.etc / "core" / "bot.env"
+        if token:
+            self.bot_env.write_text("BOT_TOKEN=DUMMY\n", encoding="utf-8")
+        self.log = tmp_path / "steps.log"
+
+    def _head(self) -> list[str]:
+        return ["set -euo pipefail", core_globals(self.tmp), etc_globals(self.tmp, etc=self.etc),
+                f'INSTALL_DIR="{self.inst}"; DATA_DIR="{self.tmp / "data"}"; UPDATE_POST="{self.tmp / "post"}"',
+                'GW_JOIN=""; CORE_ENV_CHANGED=0; ADVANCED=0',
+                f'die() {{ echo "DIE $*" >> "{self.log}"; exit 1; }}; ok() {{ :; }}; log() {{ :; }}; sleep() {{ :; }}',
+                f'warn() {{ echo "WARN $*" >> "{self.log}"; }}']
+
+    def reconfigure(self, *, put_rc: int = 0, agent_rc: int = 0, rc: int = 0) -> list[str]:
+        """`put_rc` — исход инструмента токена (0 — принят: файл окружения бота лёг), `agent_rc` — работает ли
+        агент (`systemctl is-active`), `rc` — ожидаемый код прогона."""
+        log = self.log
+        steps = "".join(f'{n}() {{ echo "{n}" >> "{log}"; }}\n' for n in LOGGED)
+        steps += f'agent_ready() {{ echo agent_ready >> "{log}"; }}\n'
+        steps += (f'systemctl() {{ echo "systemctl $*" >> "{log}"; '
+                  f'[[ "$1 ${{3-}}" != "is-active {AGENT}" ]] || return {agent_rc}; }}\n')
+        steps += (f'cli_tool() {{ echo "cli_tool $*" >> "{log}"; [[ "$1 ${{2-}}" == "adapter put" ]] || return 0; '
+                  f'[[ {put_rc} -ne 0 ]] || echo BOT_TOKEN=DUMMY > "{self.bot_env}"; return {put_rc}; }}\n')
+        prog = "\n".join([*self._head(), core_funcs(SRC), steps, *(sh_func(SRC, n) for n in REAL), GATE_OFF,
+                          "cmd_reconfigure"])
+        r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
+        assert r.returncode == rc, r.stdout + r.stderr
+        return [ln for ln in log.read_text(encoding="utf-8").splitlines()
+                if not ln.startswith(f"systemctl is-active --quiet {CORE}")]
+
+    def post_update_wipe(self) -> subprocess.CompletedProcess:
+        """Вторая половина обновления с удалением данных — настоящая ветка удаления `cmd_post_update`; шаги до
+        неё (снимок, окружение, удержание) — пустые."""
+        quiet = ("require_root", "post_update_rescue", "update_post_mark", "prev_units_save", "prev_data_begin",
+                 "ui_store_drop", "update_env_steps", "update_hold_drop", "update_done")
+        prog = "\n".join([*self._head(), *(f'{n}() {{ :; }}' for n in quiet),
+                          'hold_id() { echo 1; }; update_crosses_floor() { return 1; }',
+                          sh_func(SRC, "cmd_post_update"), "cmd_post_update 1"])
+        return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
+                              env={"PATH": "/usr/bin:/bin"})
+
+
+def _order(steps: list[str], want: list[str]) -> None:
+    at = [steps.index(w) for w in want]
+    assert at == sorted(at), f"порядок не тот: {steps}"
+
+
+def test_a_server_reconfigure_without_the_token_file_starts_the_agent_then_asks_the_token_then_gives_the_code(tmp_path):
+    host = _Host(tmp_path, token=False)
+    steps = host.reconfigure()
+    _order(steps, ["core_env_seed", f"systemctl restart {CORE}", "configure_topology", f"systemctl restart {AGENT}",
+                   "agent_ready", "cli_tool adapter put", "print_map", "cli_tool admin code"])
+    assert f"systemctl try-restart {AGENT}" not in steps, "агент перезапущен только работающим"
+    assert "release_first_keep" not in steps, "перенастройка сняла бы пару выпуска, сохранённую обновлением"
+    assert host.bot_env.exists()
+
+
+def test_a_token_not_accepted_on_a_reconfigure_stops_before_the_map_and_the_code(tmp_path):
+    host = _Host(tmp_path, token=False)
+    steps = host.reconfigure(put_rc=1, rc=1)
+    assert steps[-1].startswith("DIE") and "reconfigure --bot" in steps[-1], steps
+    assert "print_map" not in steps and "cli_tool admin code" not in steps, steps
+
+
+@pytest.mark.parametrize("agent_rc", [0, 3], ids=["agent-running", "agent-stopped"])
+def test_with_the_token_file_a_reconfigure_restarts_only_a_running_agent_as_before(tmp_path, agent_rc):
+    host = _Host(tmp_path, token=True)
+    steps = host.reconfigure(agent_rc=agent_rc)
+    assert f"systemctl restart {AGENT}" not in steps and f"systemctl restart {CORE}" not in steps, steps
+    assert not [s for s in steps if s.startswith("cli_tool")], "перенастройка с токеном токен не спрашивает"
+    assert (f"systemctl try-restart {AGENT}" in steps) is (agent_rc == 0), steps
+    if agent_rc:
+        assert [s for s in steps if s.startswith("WARN")], "об остановленном агенте не сказано"
+
+
+def test_an_update_with_the_data_wiped_then_the_named_reconfigure_ends_with_an_accepted_token(tmp_path):
+    host = _Host(tmp_path, token=True)
+    r = host.post_update_wipe()
+    assert r.returncode == 1 and not host.bot_env.exists(), r.stdout + r.stderr
+    host.log.unlink(missing_ok=True)
+    steps = host.reconfigure()
+    assert host.bot_env.exists(), "токен не принят"
+    _order(steps, ["configure_topology", f"systemctl restart {AGENT}", "cli_tool adapter put", "cli_tool admin code"])
+    assert not [s for s in steps if s.startswith("DIE")], steps
