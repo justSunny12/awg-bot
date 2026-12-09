@@ -36,7 +36,7 @@ from awgbot.core.iface import store
 from awgbot.core.route import hostenv, lanmap, lists, ops, policy, rules, table
 from awgbot.core.route.model import DomainList, HostParams, LanEntry
 from awgbot.proto import codec
-from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Moment, Net4, Port, Seconds
+from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Moment, Net4, Port
 
 HERE: Final = Path(__file__).resolve().parent
 SEEN_FILE: Final = "gw_host_seen.json"
@@ -135,10 +135,10 @@ def model_text() -> str:
 def seen() -> Seen:
     at = Moment("2026-11-05T14:05:00+03:00")
     return Seen(
-        link=Link(up=True, alive=True, handshake="fresh", age=Seconds(30), rx=Bytes(1000), tx=Bytes(2000),
+        link=Link(up=True, alive=True, handshake="fresh", rx=Bytes(1000), tx=Bytes(2000),
                   addr=IfAddr4("203.0.113.9/30"), peer=Addr4("203.0.113.10"), month="2026-11",
-                  month_rx=Bytes(10), month_tx=Bytes(20), at=at),
-        uplink=Uplink(iface=IfName("awgup"), handshake="fresh", age=Seconds(30), endpoint="vpn.example.org",
+                  month_rx=Bytes(10), month_tx=Bytes(20), at=at, handshake_at=Moment("2026-11-05T14:04:30+03:00")),
+        uplink=Uplink(iface=IfName("awgup"), handshake="fresh", endpoint="vpn.example.org",
                       endpoint_is_ip=False, device="ab12cd34", rule=True, route=True),
         plumbing=Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr=Addr4("192.0.2.2"),
                           router=Addr4("192.0.2.1"), installed=True, lan_if=IfName("end0"), lan_fail="",

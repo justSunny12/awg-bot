@@ -1,7 +1,10 @@
 """store.py — хранилище модуля gw.mon (ключи `st_gw_mon`).
 
-- `health` — проверки последнего такта или «обновить сейчас» (`model.Health` записью JSON);
-- `hardware` — железо и модуль AWG того же замера (`model.Hardware` записью JSON);
+- `health` — проверки последнего такта или «обновить сейчас» (`model.Health` записью JSON). Запись переписывается,
+  только когда замер отличается чем-то кроме момента `at`: в покое шлюз не пишет на карту памяти каждый такт. Поэтому
+  `at` записи — момент последней записи, а не последнего замера; замер целиком (с моментом и пояснением проверки
+  `egress` — чем доказан выход наружу, мс пробы) помнит процесс (`ctx.Mem.last`). Пояснение `egress` в запись не
+  идёт: способ доказательства и мс меняются от такта к такту при том же вердикте;
 - `series:<серия>` — счётчики серии тревоги и «взведено»: `{"hi", "lo", "armed"}`. Счётчики двигает такт,
   «взведено» ставит только действие после доставки (`events.acks`): такт пишет счётчики до выпуска события, а
   исполнение после доставки при выпуске (`Ack.eager`) перечитывает запись и ставит своё поверх.
@@ -12,10 +15,10 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import ContextManager, Final, Mapping, cast, get_args
 
-from awgbot.agent.gw.mon.model import (Check, CheckCode, EgressBy, Group, Hardware, Health, Module, Note, NoteCode,
-                                       Power, Series, ThrottleCode, Token)
+from awgbot.agent.gw.mon.model import Check, CheckCode, Group, Health, Note, NoteCode, Series, Token
 from awgbot.agent.health.model import Streak
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
@@ -26,14 +29,11 @@ from awgbot.proto.types import Moment
 OWNER: Final = "agent.gw.mon"
 MODULE: Final = "gw.mon"
 HEALTH: Final = "health"
-HARDWARE: Final = "hardware"
 SERIES: Final = "series:"
 
 _CHECKS: Final = frozenset(get_args(CheckCode))
 _NOTES: Final = frozenset(get_args(NoteCode))
 _GROUPS: Final = frozenset(get_args(Group))
-_BY: Final = frozenset(get_args(EgressBy))
-_THROTTLE: Final = frozenset(get_args(ThrottleCode))
 
 Rec = dict[str, object]
 
@@ -89,9 +89,18 @@ def check_of(raw: object) -> Check | None:
                  off=raw.get("off") is True, heal=raw.get("heal") is True, note=note_of(raw.get("note")))
 
 
+def _kept(c: Check) -> Check:
+    return replace(c, note=None) if c.code == "egress" else c
+
+
 def health_rec(h: Health) -> Rec:
-    return {"checks": [check_rec(c) for c in h.checks], "egress_ok": h.egress_ok, "egress_ms": h.egress_ms,
-            "egress_by": h.egress_by, "problems": h.problems, "at": h.at}
+    return {"checks": [check_rec(_kept(c)) for c in h.checks], "egress_ok": h.egress_ok, "problems": h.problems,
+            "at": h.at}
+
+
+def _same(a: Mapping[str, object], b: Mapping[str, object]) -> bool:
+    """Записи замера равны во всём, кроме момента."""
+    return {k: v for k, v in a.items() if k != "at"} == {k: v for k, v in b.items() if k != "at"}
 
 
 def health_of(raw: Mapping[str, object]) -> Health | None:
@@ -100,51 +109,10 @@ def health_of(raw: Mapping[str, object]) -> Health | None:
     checks = raw.get("checks")
     if not isinstance(at, str) or not at or not isinstance(checks, list):
         return None
-    ok, by = raw.get("egress_ok"), _str(raw.get("egress_by"))
+    ok = raw.get("egress_ok")
     return Health(fresh=False, checks=tuple(c for c in (check_of(x) for x in checks) if c is not None),
-                  egress_ok=ok if isinstance(ok, bool) else None, egress_ms=_nat(raw.get("egress_ms")),
-                  egress_by=cast(EgressBy, by) if by in _BY else None, problems=_nat(raw.get("problems")) or 0,
+                  egress_ok=ok if isinstance(ok, bool) else None, problems=_nat(raw.get("problems")) or 0,
                   at=Moment(at))
-
-
-# ── железо ───────────────────────────────────────────────────────────────────
-def hardware_rec(h: Hardware) -> Rec:
-    power = None if h.power is None else {"now": list(h.power.now), "ever": list(h.power.ever)}
-    return {"hostname": h.hostname, "temp_mc": h.temp_mc, "power": power, "smart": h.smart,
-            "kernels_total": h.kernels_total,
-            "kernels_missing": list(h.kernels_missing),
-            "module": {"version": h.module.version, "srcversion": h.module.srcversion, "tag": h.module.tag},
-            "at": h.at}
-
-
-def _throttle(v: object) -> tuple[ThrottleCode, ...]:
-    if not isinstance(v, list):
-        return ()
-    return tuple(cast(ThrottleCode, x) for x in v if isinstance(x, str) and x in _THROTTLE)
-
-
-def _power(v: object) -> Power | None:
-    # не словарь (и ключа нет) — «слова нет»: запись иной формы не превращается в «питание в порядке»
-    if not isinstance(v, dict):
-        return None
-    return Power(now=_throttle(v.get("now")), ever=_throttle(v.get("ever")))
-
-
-def hardware_of(raw: Mapping[str, object]) -> Hardware | None:
-    at = raw.get("at")
-    if not isinstance(at, str) or not at:
-        return None
-    mod = raw.get("module")
-    m = mod if isinstance(mod, dict) else {}
-    smart = raw.get("smart")
-    return Hardware(hostname=_str(raw.get("hostname"))[:64], temp_mc=_int(raw.get("temp_mc")),
-                    power=_power(raw.get("power")),
-                    smart="ok" if smart == "ok" else "fail" if smart == "fail" else None,
-                    kernels_total=_nat(raw.get("kernels_total")),
-                    kernels_missing=_tokens(raw.get("kernels_missing"))[:16],
-                    module=Module(version=_str(m.get("version"))[:64], srcversion=_str(m.get("srcversion"))[:64],
-                                  tag=_str(m.get("tag"))[:64]),
-                    at=Moment(at))
 
 
 class Store:
@@ -171,14 +139,14 @@ class Store:
     def health(self) -> Health | None:
         return health_of(self._obj(HEALTH))
 
-    def health_put(self, h: Health) -> None:
-        self._put(HEALTH, health_rec(h))
-
-    def hardware(self) -> Hardware | None:
-        return hardware_of(self._obj(HARDWARE))
-
-    def hardware_put(self, h: Hardware) -> None:
-        self._put(HARDWARE, hardware_rec(h))
+    def health_put(self, h: Health) -> bool:
+        """Записать замер, если он отличается от лежащего чем-то кроме момента; ответ — записан ли. Читается и
+        пишется в транзакции вызывающего."""
+        rec = health_rec(h)
+        if _same(self._obj(HEALTH), json.loads(json.dumps(rec))):
+            return False
+        self._put(HEALTH, rec)
+        return True
 
     # ── серии ────────────────────────────────────────────────────────────────
     def series(self, s: Series) -> tuple[Streak, bool]:
@@ -196,5 +164,5 @@ class Store:
         self._put(SERIES + s, {"hi": streak.hi, "lo": streak.lo, "armed": armed})
 
 
-__all__ = ["HARDWARE", "HEALTH", "MODULE", "OWNER", "SERIES", "Store", "check_of", "check_rec", "hardware_of",
-           "hardware_rec", "health_of", "health_rec", "note_of", "note_rec", "table_of"]
+__all__ = ["HEALTH", "MODULE", "OWNER", "SERIES", "Store", "check_of", "check_rec", "health_of", "health_rec",
+           "note_of", "note_rec", "table_of"]

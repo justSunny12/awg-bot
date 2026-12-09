@@ -11,9 +11,11 @@
 время: записи других потоков (слова канала, действия бота, журнал транзакций обвязки) через `BUSY_TIMEOUT_MS`
 получали бы «база занята».
 
-Запись самого монитора — проверки, железо, серии тревог и их события — одной транзакцией в конце; железо и проба
-выхода наружу сняты до неё: внутри неё нет обращений к службе хоста и сети. Сбой посреди замера (кроме отказа шага
-соседа) — запись монитора не делается вовсе: серии не засчитывают полтакта.
+Запись самого монитора — проверки (только при изменении чем-то кроме момента), серии тревог и их события — одной
+транзакцией в конце; железо и проба выхода наружу сняты до неё: внутри неё нет обращений к службе хоста и сети.
+Замер целиком (с моментом, пояснением выхода наружу и железом) процесс помнит после того, как транзакция прошла.
+Сбой посреди замера (кроме отказа шага соседа) — запись монитора не делается вовсе: серии не засчитывают полтакта,
+память процесса — прежняя.
 
 Шаг соседа, которому не ответила служба хоста или который отказал, — строка журнала: замер идёт дальше без его
 проверок, а серия, которую он кормит (VPN-транзит), стоит — «не узнать» не значит «в порядке».
@@ -23,7 +25,7 @@
 
 Живой замер без сохранения (`state(live)` по устаревшему замеру) обходит обвязку и пробует выход наружу заново, а
 проверки групп, которые снимают шаги соседей с записью (SSH, VPN-транзит, сервисы, свои списки), берёт из
-последнего сохранённого замера: чтение ничего не пишет.
+последнего замера процесса, а процесс ещё не мерил — из записи: чтение ничего не пишет.
 """
 from __future__ import annotations
 
@@ -91,8 +93,8 @@ def _ordered(host: tuple[Check, ...], ssh: tuple[Check, ...]) -> list[Check]:
 
 def _health(ctx: Ctx, checks: list[Check], ok: bool, ms: float | None, by: EgressBy) -> Health:
     checks.append(_egress_check(ok, ms, by))
-    return Health(fresh=True, checks=tuple(checks), egress_ok=ok, egress_ms=None if ms is None else max(0, int(ms)),
-                  egress_by=by, problems=rule.problems(checks), at=ctx.clock.moment())
+    return Health(fresh=True, checks=tuple(checks), egress_ok=ok, problems=rule.problems(checks),
+                  at=ctx.clock.moment())
 
 
 def _step(what: str, e: Exception) -> None:
@@ -140,10 +142,11 @@ def take(ctx: Ctx, *, alerts: bool, walk: Walk | None = None) -> Taken:
             # запись монитора — последней и одной транзакцией: все чтения службы хоста и сети уже позади
             with ctx.store.tx():
                 ctx.store.health_put(health)
-                ctx.store.hardware_put(got.shown)
                 if alerts:
                     series.run(ctx, series.Seen(link=link, checks=health.checks, egress_ok=ok, hw=got, transit=transit,
                                                 lan_read=lan_read))
+            # память — после фиксации: откаченный замер не отдаётся `state()` свежим
+            ctx.mem.last, ctx.mem.hw = health, got.shown
     finally:
         ctx.timer.wake(PUSH_JOB)         # снимок — после замера (`health` уже в базе) и при любом его исходе
     return Taken(health=health, stale=probe.stale)
@@ -154,7 +157,7 @@ def live(ctx: Ctx) -> Health:
     near = ctx.near
     with ctx.mem.lock:
         probe = near.gwhost.probe()
-        stored = ctx.store.health()
+        stored = ctx.mem.last if ctx.mem.last is not None else ctx.store.health()
         # проверки, которые даёт сам обход (маскарад к роутеру — группы `svc`), — живые, сохранённые не повторяются
         mine = {c.code for c in probe.checks}
         kept = tuple(c for c in (stored.checks if stored is not None else ())

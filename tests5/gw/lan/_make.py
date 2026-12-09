@@ -222,10 +222,10 @@ class Scene:
 def probe(*, lan_if: str | None = LAN_IF, lan_fail: str | None = "") -> Probe:
     """Живой обход обвязки одного такта (для `observe`): поля, которые `gw.lan` читает, — согласованы со `Scene`;
     итог прогона обвязки о локальной сети — `lan_if`, `lan_fail` (оба `None` — итог не прочитан)."""
-    link = Link(up=True, alive=True, handshake="fresh", age=10, rx=0, tx=0, addr="10.99.0.2/30",       # type: ignore[arg-type]
+    link = Link(up=True, alive=True, handshake="fresh", rx=0, tx=0, addr="10.99.0.2/30",       # type: ignore[arg-type]
                 peer="203.0.113.10", month="2026-01", month_rx=0, month_tx=0,                          # type: ignore[arg-type]
-                at="2026-01-15T12:00:00+03:00")                                                        # type: ignore[arg-type]
-    uplink = Uplink(iface="awg0", handshake="fresh", age=5, endpoint="vpn.example.org",                 # type: ignore[arg-type]
+                at="2026-01-15T12:00:00+03:00", handshake_at="2026-01-15T12:00:00+03:00")                                                  # type: ignore[arg-type]
+    uplink = Uplink(iface="awg0", handshake="fresh", endpoint="vpn.example.org",                 # type: ignore[arg-type]
                     endpoint_is_ip=False, device="ab12cd34", rule=True, route=True)
     plumbing = Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr=LAN_ADDR,              # type: ignore[arg-type]
                         router="192.168.50.1", installed=True, lan_if=lan_if,          # type: ignore[arg-type]

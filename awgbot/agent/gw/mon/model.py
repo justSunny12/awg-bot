@@ -55,14 +55,14 @@ NoteCode = Literal[
     "other_iface",       # маскарад пользователей не на интерфейсе маршрута по умолчанию (names — интерфейс)
     "unconfirmed", "no_default_route", "no_gateway", "rule_extra", "outside_lan", "moved", "no_rule",
                          # маскарад к роутеру (names — адрес; moved — было, стало)
-    "handshake",         # рукопожатие старше порога (number — возраст, с)
     "down", "never",     # линк опущен / рукопожатия не было
     "silent",            # молчит (names — кто, since — с какого момента)
     "all",               # модуль есть во всех ядрах (number — сколько)
     "by_traffic", "by_probe",                    # выход наружу доказан трафиком / пробой (number — мс)
     "first_tick",        # ждёт первого такта (счётчики локальной сети): не проверено ещё
     "old_script", "failed", "no_link", "stale_server", "pending", "rejected", "synced", "first",
-                         # свои списки (number, names — домен; failed — код поломки в names)
+                         # свои списки (number, names — домен; failed — код поломки в names; stale_server —
+                         # since: когда правки ушли серверу)
     "count",             # SMB: сколько серверов (number)
     "sshd_down",         # sshd не запущен (порт sshd узнан: слушателей нет)
     "not_on_port",       # таблица обвязки не на порту sshd (number — порт sshd)
@@ -102,12 +102,12 @@ Series = Literal["link", "egress", "plumbing", "lan", "kernels", "power", "temp"
 class Health:
     """Проверки шлюза: все строки монитора, выход наружу, сколько проблем (правило «что считается проблемой» —
     здесь, не у бота: проверка с `off` или `heal` не считается вовсе; из прочих — `ok is False`, либо `ok is None`
-    вне `QUIET_UNKNOWN` и без `first_tick`), когда снято и свежо ли (`fresh` — не старше двух тактов)."""
+    вне `QUIET_UNKNOWN` и без `first_tick`), когда снято и свежо ли (`fresh` — не старше двух тактов). Чем доказан
+    выход наружу и мс пробы — пояснением проверки `egress`: оно есть только у замера этого процесса, в записи на
+    диске его нет."""
     fresh: bool
     checks: tuple[Check, ...]
     egress_ok: bool | None
-    egress_ms: Annotated[int, Min(0)] | None
-    egress_by: EgressBy | None
     problems: Annotated[int, Min(0)]
     at: Moment
 
@@ -131,7 +131,8 @@ class Power:
 
 @dataclass(frozen=True)
 class Hardware:
-    """Железо шлюза по последнему такту (из `health.hardware()`); величины нет — `None`. Температура — тысячные
+    """Железо шлюза по последнему замеру этого процесса (из `health.hardware()`; на диск не пишется — до первого
+    замера после перезапуска величин нет); величины нет — `None`. Температура — тысячные
     градуса. `power` — слово питания платы; `None` — слова нет: хост не одноплатник со словом питания, прочитать
     его нечем, служба хоста не ответила или такта ещё не было. «Слова нет» — не «питание в порядке»: по `None`
     о питании не говорят ничего. Ядра без модуля AWG — имена (`health.Hardware.missing_names`, не больше 16)."""

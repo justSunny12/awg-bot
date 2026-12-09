@@ -150,13 +150,14 @@ class Scene:
         g.answer_with("env", lambda: self.env)
         g.answer_with("plumbing", self._plumbing)
         g.answer_with("reassert", self._reassert)
-        g.answer_with("link", lambda: Link(up=True, alive=True, handshake="fresh", age=10, rx=0, tx=0,    # type: ignore[arg-type]
+        g.answer_with("link", lambda: Link(up=True, alive=True, handshake="fresh", rx=0, tx=0,    # type: ignore[arg-type]
                                            addr=LINK_ADDR, peer=SERVER, month="2026-01", month_rx=0,      # type: ignore[arg-type]
-                                           month_tx=0, at="2026-01-15T12:00:00+03:00"))                  # type: ignore[arg-type]
+                                           month_tx=0, at="2026-01-15T12:00:00+03:00",
+                                           handshake_at="2026-01-15T12:00:00+03:00"))                  # type: ignore[arg-type]
         g.answer_with("link_conf", lambda: LinkConf(conf=link_conf_text()))
         g.answer_with("link_peer", lambda: LinkPeer(pub=WG_PUB, addr=SERVER, port=51820, handshake=None,  # type: ignore[arg-type]
                                                     alive=False))
-        g.answer_with("uplink", lambda: Uplink(iface=None, handshake="absent", age=None, endpoint="",
+        g.answer_with("uplink", lambda: Uplink(iface=None, handshake="absent", endpoint="",
                                                endpoint_is_ip=False, device="", rule=None, route=None))
 
     # ── обстановка ───────────────────────────────────────────────────────────

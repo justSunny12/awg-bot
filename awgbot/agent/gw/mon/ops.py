@@ -34,21 +34,23 @@ class Mon:
 
     def state(self, live: bool = False) -> Health:
         c = self._ctx
-        stored = c.store.health()
-        if not live and stored is not None and self._age_ok(stored):
-            return collect.fresh(stored, True)
+        # замер этого процесса — с моментом замера; запись на диске переписывается только при изменении, её момент
+        # — момент записи: по нему свежесть считается, только пока процесс ещё не мерил (после перезапуска)
+        kept = c.mem.last if c.mem.last is not None else c.store.health()
+        if not live and kept is not None and self._age_ok(kept):
+            return collect.fresh(kept, True)
         try:
             return collect.live(c)
         except (HostRefused, ApiError):
             # живьём не вышло — последнее сохранённое, честно помеченное несвежим
-            if stored is None:
+            if kept is None:
                 raise
             log.warning("шлюз: живой замер не прошёл — отдан последний сохранённый")
-            return collect.fresh(stored, self._age_ok(stored))
+            return collect.fresh(kept, self._age_ok(kept))
 
     def hardware(self) -> Hardware:
         c = self._ctx
-        got = c.store.hardware()
+        got = c.mem.hw
         if got is not None:
             return got
         return Hardware(hostname=c.hostname()[:64], temp_mc=None, power=None, smart=None,

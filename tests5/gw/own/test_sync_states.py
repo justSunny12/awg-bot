@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+from datetime import datetime
+
 from ._make import Scene, own_stand, refusal, restart, server_now, synced
 
 
@@ -41,6 +43,23 @@ def test_edits_sent_and_unanswered_for_long_are_stale_server(tmp_path):
     assert own.sync == "stale_server", f"час без ответа сервера — а положение {own.sync}"
     c = _own_check(checks)
     assert c.ok is None and c.note is not None and c.note.code == "stale_server", c
+
+
+def test_waiting_for_the_server_gives_the_same_check_tick_after_tick(tmp_path):
+    """Пояснение «сервер не отвечает» несёт момент отправки, а не минуты ожидания: замер монитора с ним не
+    переписывается каждый такт, пока ждём."""
+    st, scene, part = own_stand(tmp_path)
+    synced(st, scene, part, {})
+    sent = st.clock.moment()
+    st.api.edit("add", ("a.example.org",))
+    st.clock.shift(hours=1)
+    first = _own_check(st.api.observe()[1])
+    st.clock.shift(minutes=3)
+    again = _own_check(st.api.observe()[1])
+    assert first.note is not None and first.note.code == "stale_server", first
+    assert again == first, f"ожидание сервера меняет проверку каждый такт: {first} → {again}"
+    assert first.note.number is None and first.note.since is not None
+    assert datetime.fromisoformat(first.note.since) == datetime.fromisoformat(sent)
 
 
 def test_an_unread_unit_in_the_tick_step_keeps_the_last_state_and_says_unread(tmp_path):

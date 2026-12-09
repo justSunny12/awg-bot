@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+from datetime import timezone
 from typing import Any, Awaitable
 
 from aiogram.fsm.context import FSMContext
@@ -38,6 +39,7 @@ from awgbot.bot.agent import Link
 from awgbot.bot.keyboards import gateway as kb
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
+from awgbot.render import moment as _moment
 from awgbot.render.clock import Clock
 from awgbot.render.panel import gateway as words
 
@@ -84,6 +86,18 @@ def _failed(upd: Upd, srv: Server) -> words.UpdFailed | None:
                            generation=upd.generation, release_generation=upd.release_generation)
 
 
+def _age(lk: GwLink) -> int | None:
+    """Возраст рукопожатия на момент замера линка — разница двух моментов агента. От «сейчас» считать нельзя: к концу
+    периода монитора живой линк выглядел бы старше порога."""
+    if lk.handshake_at is None:
+        return None
+    try:
+        return max(0, int((_moment.parse_iso(lk.at, timezone.utc) - _moment.parse_iso(lk.handshake_at, timezone.utc))
+                          .total_seconds()))
+    except ValueError:
+        return None
+
+
 def _panel(got: list[Any]) -> words.Panel:
     hw: Hardware = got[0]
     res: Resources | None = got[1]
@@ -98,7 +112,7 @@ def _panel(got: list[Any]) -> words.Panel:
         else int(res.ram_total) - int(res.ram_available)
     return words.Panel(
         host=hw.hostname, role=str(srv.role or ""), uptime=None if res is None or res.uptime is None else int(res.uptime),
-        link_up=lk.up, link_alive=lk.alive, age=None if lk.age is None else int(lk.age), server=doc.server_name,
+        link_up=lk.up, link_alive=lk.alive, age=_age(lk), server=doc.server_name,
         channel=st.online, mark=pl.mark, updating=upd.target if upd.state in _UPDATING else "",
         failed=_failed(upd, srv),
         ssh=_ssh(got[10], got[13], got[14], got[11]),

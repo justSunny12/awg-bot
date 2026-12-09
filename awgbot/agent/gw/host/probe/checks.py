@@ -118,9 +118,10 @@ def link_check(link: Link) -> Check:
         return Check("link", None, note=Note("unread"))
     if not link.up:
         return Check("link", False, note=Note("down"))
-    if link.age is None:
+    if link.handshake_at is None:
         return Check("link", False, note=Note("never"))
-    return Check("link", True, note=Note("handshake", number=int(link.age)))
+    # без возраста рукопожатия: он другой на каждом замере и переписывал бы запись монитора там, где линк тот же
+    return Check("link", True)
 
 
 __all__ = ["UNIT_NAME", "autostart", "chains", "client_masq", "forward_policy", "guard", "ip_forward", "isolation",

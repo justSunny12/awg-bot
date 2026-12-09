@@ -162,7 +162,7 @@ def test_the_state_record_of_the_registry_is_local_and_out_of_backups():
     reg = tomllib.loads((ROOT / "awgbot/proto/owners.toml").read_text(encoding="utf-8"))
     rec = reg["state"]["st_gw_mon"]
     assert rec["owner"] == OWNER
-    assert set(rec["keys"]) == {"health", "hardware", "series:*"}
+    assert set(rec["keys"]) == {"health", "series:*"}
     assert rec["backup"] == "out"
 
 

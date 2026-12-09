@@ -211,9 +211,10 @@ class Scene:
             raise self.probe_error
         hs = "absent" if self.link_absent else "fresh"
         link = Link(up=not self.link_absent, alive=not self.link_absent, handshake=hs,  # type: ignore[arg-type]
-                    age=None if self.link_absent else 20, rx=0, tx=0, addr=None, peer=None,  # type: ignore[arg-type]
-                    month="2026-01", month_rx=0, month_tx=0, at=self.clock.moment())  # type: ignore[arg-type]
-        up = Uplink(iface=None, handshake="absent", age=None, endpoint="", endpoint_is_ip=False, device="",
+                    rx=0, tx=0, addr=None, peer=None,  # type: ignore[arg-type]
+                    month="2026-01", month_rx=0, month_tx=0, at=self.clock.moment(),  # type: ignore[arg-type]
+                    handshake_at=None if self.link_absent else self.clock.moment())
+        up = Uplink(iface=None, handshake="absent", endpoint="", endpoint_is_ip=False, device="",
                     rule=None, route=None)
         plumb = Plumbing(unit="unknown", enabled=None, mark="unknown", lan_addr=None, router=None,
                          installed=False)
