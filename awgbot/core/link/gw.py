@@ -40,7 +40,7 @@ from awgbot.core.link.model import (JOIN_FINISH_S, UPLINK_WAIT_MAX, Conf, ConfKi
 from awgbot.core.model import Ran, Why
 from awgbot.core.os import scriptout
 from awgbot.core.os.applylock import ApplyLock
-from awgbot.core.os.host import Done, Host, tail
+from awgbot.core.os.host import Done, Host, tail, write_failed
 from awgbot.core.os.jobs import Jobs, Outcome
 from awgbot.core.route.model import KERNEL_TABLES
 from awgbot.proto.errors import ApiError, invalid
@@ -387,11 +387,19 @@ class GwLink:
 
     def _with_text(self, kind: str, text: str, mode: list[str], env: Mapping[str, str], timeout: float) -> Done | None:
         """Конфиг — во временный файл (имя на вызов: два вызова одного вида не подменят и не
-        удалят файл друг друга), путь — скрипту."""
-        self._host.mkdir(self._tmp, mode=0o700)
+        удалят файл друг друга), путь — скрипту. Файл не записан (места нет) — `failed{write}`:
+        по договору это «скрипт не запускался», а голая ошибка ОС ушла бы внутренним отказом —
+        для агента исходом неизвестным."""
+        try:
+            self._host.mkdir(self._tmp, mode=0o700)
+        except OSError as e:
+            raise write_failed(self._tmp, e) from None
         path = f"{self._tmp}/{kind}-{os.getpid()}-{next(self._seq)}.conf"
         try:
-            self._host.write(path, text.encode("utf-8"), mode=0o600)
+            try:
+                self._host.write(path, text.encode("utf-8"), mode=0o600)
+            except OSError as e:
+                raise write_failed(path, e) from None
             return self._run([*mode, path], {**env, "AWG_GW_LOCK_HELD": "1"}, timeout)
         finally:
             try:

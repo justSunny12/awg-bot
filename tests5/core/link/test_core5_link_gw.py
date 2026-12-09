@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import errno
 import os
 import threading
 from datetime import datetime
@@ -20,11 +21,12 @@ import pytest
 from awgbot.core.job.model import WAIT_MAX
 from awgbot.core.link.model import JOIN_FINISH_S, GwEnv, UplinkKeys
 from awgbot.core.os.applylock import ApplyLock
+from awgbot.core.os.host import LinuxHost
 
 from tests5.core.link import _make as mk
 from tests5.kit.core import outcome
 from tests5.kit.core.client import CoreCaller
-from tests5.kit.core.system import alive
+from tests5.kit.core.system import CORE_STATE, alive
 
 
 @pytest.fixture()
@@ -183,6 +185,43 @@ def test_a_line_outside_the_allow_list_is_invalid_before_any_file_or_run(scripts
     assert err.name == "invalid", err
     assert scripts.calls(mk.GW) == [] and scripts.tree("/") == before
     mk.secrets_absent(err.data)
+
+
+@pytest.mark.parametrize("op", ["link.gw_link_apply", "link.gw_uplink_begin"])
+def test_a_temporary_conf_file_not_written_is_failed_write_and_runs_nothing(scripts, core_as, op):
+    """Временный файл конфига не лёг (места нет) — по договору «скрипт не запускался», а не внутренний отказ."""
+    core_as("agent").call("link.gw_state")              # старт службы хоста: каталог временных файлов уже есть
+    scripts.remove(f"{CORE_STATE}/link")
+    scripts.file(f"{CORE_STATE}/link", b"DUMMY\n")
+    if op == "link.gw_link_apply":
+        err = core_as("agent").refused(op, conf=mk.conf(), iface_nets=())
+    else:
+        scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
+        err = core_as("agent").refused(op, conf=mk.conf("uplink"), uplink_if="awg0", keys=KEYS, wait=0)
+    assert (err.name, err.data.get("why")) == ("failed", "write"), err
+    assert scripts.calls(mk.GW) == []
+
+
+@pytest.mark.parametrize("op", ["link.gw_link_apply", "link.gw_uplink_begin"])
+def test_a_temporary_conf_file_that_did_not_fit_is_failed_write_and_runs_nothing(scripts, core_as, monkeypatch, op):
+    """Каталог на месте, а сам файл конфига не лёг (места нет) — тот же `failed{write}`: голая ошибка ОС ушла бы
+    внутренним отказом, для агента исходом неизвестным."""
+    real = LinuxHost.write
+
+    def write(self: LinuxHost, path: str, data: bytes, *, mode: int = 0o600) -> None:
+        if path.startswith(f"{CORE_STATE}/link/") and path.endswith(".conf"):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        real(self, path, data, mode=mode)
+
+    monkeypatch.setattr(LinuxHost, "write", write)
+    if op == "link.gw_link_apply":
+        err = core_as("agent").refused(op, conf=mk.conf(), iface_nets=())
+    else:
+        scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
+        err = core_as("agent").refused(op, conf=mk.conf("uplink"), uplink_if="awg0", keys=KEYS, wait=0)
+    assert (err.name, err.data.get("why")) == ("failed", "write"), err
+    assert str(err.data.get("path", "")).startswith(f"{CORE_STATE}/link/"), err.data
+    assert scripts.calls(mk.GW) == []
 
 
 def test_a_conf_of_another_kind_is_invalid_for_the_link(scripts, core_as):

@@ -28,10 +28,11 @@ def _get_refused(scene: Scene, code: str, why: str) -> None:
 
 
 STEPS = {"apply": _apply_refused, "get": _get_refused}
+# занятая обвязка на постановке линка — своя ветка транзакции (`busy` до прогона); на чтении прежнего — «не дошёл»
+NOT_REACHED = [(step, code, why) for step in STEPS for code, why in LATER] + [("get", "busy", "script")]
 
 
-@pytest.mark.parametrize("step", list(STEPS))
-@pytest.mark.parametrize("code, why", LATER)
+@pytest.mark.parametrize("step, code, why", NOT_REACHED)
 def test_a_link_call_that_did_not_reach_the_host_is_retry_and_only_the_unit_comes_back(tmp_path, step, code, why):
     scene = Scene()
     STEPS[step](scene, code, why)
@@ -53,6 +54,18 @@ def test_a_link_call_that_did_not_reach_the_host_with_the_unit_untouched_is_a_re
     assert e.name == "unavailable", (e.name, e.data)
     assert "link.gw_reassert" not in scene.writes() and "link.gw_env_put" not in scene.writes()
     assert scene.link_text == LINK_TEXT
+
+
+@pytest.mark.parametrize("code, why", [("failed", "read"), ("timeout", "")])
+def test_an_old_link_not_read_by_substance_is_failed_and_rolled_back(tmp_path, code, why):
+    """Чтение прежнего конфига линка дошло и отказало (или исход не узнан) — не «не дошёл»: откат целиком."""
+    scene = Scene()
+    _get_refused(scene, code, why)
+    st, _ = host_stand(tmp_path, scene)
+    got = st.api.apply(env_put(ADMIN_IPS=NEW_ADMIN), link_conf(LINK_KA))
+    assert (got.state, got.why) == ("failed", "link_write"), got
+    assert scene.env.admin_ips == (ADMIN,), "строки юнита не возвращены"
+    assert scene.writes()[-1] == "link.gw_reassert", "откат без перевыставления"
 
 
 def test_the_unit_lines_are_put_back_through_a_temporary_refusal(tmp_path):

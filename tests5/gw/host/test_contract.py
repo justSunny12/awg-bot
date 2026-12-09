@@ -98,7 +98,7 @@ def test_the_state_record_names_the_secret_keys_and_nothing_goes_to_backup():
     """Журнал транзакции аплинка и прежний конфиг линка несут ключи: без пометки секрета они попали бы в журнал."""
     rec = tomllib.loads((ROOT / "awgbot" / "proto" / "owners.toml").read_text(encoding="utf-8"))["state"]["st_gw_host"]
     assert rec["owner"] == "agent.gw.host"
-    assert set(rec["keys"]) == {"seen", "alive", "month", "month_got", "issued_at", "uplink_txn"}
+    assert set(rec["keys"]) == {"seen", "alive", "month", "month_got", "issued_at", "uplink_txn", "owed"}
     assert set(rec["secret"]) == {"uplink_txn"}
     assert rec["backup"] == "out"
 

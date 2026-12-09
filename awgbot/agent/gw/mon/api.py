@@ -83,7 +83,7 @@ class Api(Protocol):
     @rule(ADMINS, via=ON_HOST)
     def repair(self) -> Reasserted:
         """«🚑 Восстановить»: перевыставить обвязку (`gw.host.reassert("repair")`; под замком применения —
-        параллельно с документом не идёт, занято — `busy{why: applying | activating}`), внеочередной обзор сервисов
+        параллельно с документом не идёт, занято — `busy{why: applying | activating | unit_unread}`), внеочередной обзор сервисов
         своей сети (`gw.svc.scan`); снимок серверу — тактом `push` и при неудаче. Хост."""
 
 

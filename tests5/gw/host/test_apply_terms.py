@@ -55,17 +55,21 @@ def _restarting(after: str = "fresh") -> Scene:
 
 
 # ── отказ записи в базу ──────────────────────────────────────────────────────
+def _db_full_from_the_first_host_write(scene: Scene, monkeypatch: pytest.MonkeyPatch) -> None:
+    """База кончается сразу после записи долга перевыставления (он пишется до первой записи на хосте)."""
+    scene.on("link.gw_env_put", lambda **_: _db_full(monkeypatch))
+
+
 def test_a_full_database_does_not_break_an_apply_that_restarts_the_link(tmp_path, monkeypatch):
     st, scene = host_stand(tmp_path, _restarting("fresh"))
-    tried = _db_full(monkeypatch)
+    _db_full_from_the_first_host_write(scene, monkeypatch)
     got = st.api.apply(env_put(ADMIN_IPS=NEW_ADMIN), link_conf(LINK_MOVED))
     assert (got.state, got.how) == ("ok", "restarted")
-    assert tried == [], f"транзакция env + link пишет в базу посреди изменений на хосте: {tried}"
 
 
 def test_a_full_database_does_not_stop_the_rollback_of_a_link_without_a_handshake(tmp_path, monkeypatch):
     st, scene = host_stand(tmp_path, _restarting("none"))
-    _db_full(monkeypatch)
+    _db_full_from_the_first_host_write(scene, monkeypatch)
     got = st.api.apply(env_put(ADMIN_IPS=NEW_ADMIN), link_conf(LINK_MOVED))
     assert (got.state, got.why) == ("failed", "no_handshake")
     assert scene.link_text == LINK_TEXT and scene.env.admin_ips == (ADMIN,), "откат не дошёл до конца"

@@ -8,7 +8,12 @@
 - `issued_at` — метка выпуска применённого (момент);
 - `uplink_txn` (секрет) — журнал транзакции аплинка: интерфейс, прежние ключи признания, отметка «откат отложен»;
   пишется до первого изменения на хосте и стирается, только когда откат исполнен или отказал по существу; запись и
-  уборка журнала, не прошедшие в базу, — `WriteFailed` (вызывающий решает, что делать с хостом).
+  уборка журнала, не прошедшие в базу, — `WriteFailed` (вызывающий решает, что делать с хостом);
+- `owed` — долг перевыставления (момент постановки): транзакция env + link начала менять хост, а прогон обвязки по
+  новым строкам не подтверждён. Ставится до первой записи на хосте (не прошло в базу — `WriteFailed`, транзакция не
+  начинается), снимается перевыставлением с исходом «перевыставлено»; живёт в базе, а не в памяти: перезапуск агента
+  посреди ожидания apt (обновление) — обычный случай, и после него повтор того же документа ответил бы «без
+  изменений» при обвязке, стоящей по прежним строкам.
 
 Все ключи — счётчики установки: в резервную копию не едут. Прежний конфиг линка на время транзакции
 env + link в базу не пишется: после перезапуска агента его никто не читает, откат берёт его из памяти.
@@ -37,10 +42,12 @@ MONTH: Final = "month"
 MONTH_GOT: Final = "month_got"
 ISSUED_AT: Final = "issued_at"
 UPLINK_TXN: Final = "uplink_txn"
+OWED: Final = "owed"
 
 
 class WriteFailed(Exception):
-    """Запись журнала транзакции аплинка не прошла в базу (места на карте нет, база занята дольше срока ожидания)."""
+    """Запись журнала транзакции аплинка или долга перевыставления не прошла в базу (места на карте нет, база занята
+    дольше срока ожидания)."""
 
 
 @dataclass(frozen=True)
@@ -178,6 +185,24 @@ class Store:
         except (sqlite3.Error, WriteBusy) as e:     # текст — базы, а не слова ядра: `detail` доходит до человека
             raise WriteFailed(str(e.__cause__ or e)) from e
 
+    # ── долг перевыставления ────────────────────────────────────────────────
+    def owed(self) -> bool:
+        return self._state.has(OWED)
 
-__all__ = ["ALIVE", "Alive", "ISSUED_AT", "Journal", "MODULE", "MONTH", "MONTH_GOT", "OWNER", "SEEN", "Seen", "Store",
+    def owed_put(self, at: Moment) -> None:
+        """Поставить долг; не прошло в базу — `WriteFailed`."""
+        try:
+            self._state.put(OWED, str(at))
+        except (sqlite3.Error, WriteBusy) as e:     # текст — базы, а не слова ядра: `detail` доходит до человека
+            raise WriteFailed(str(e.__cause__ or e)) from e
+
+    def owed_drop(self) -> None:
+        """Снять долг; не прошло в базу — `WriteFailed`."""
+        try:
+            self._state.delete(OWED)
+        except (sqlite3.Error, WriteBusy) as e:
+            raise WriteFailed(str(e.__cause__ or e)) from e
+
+
+__all__ = ["ALIVE", "Alive", "ISSUED_AT", "Journal", "MODULE", "MONTH", "MONTH_GOT", "OWED", "OWNER", "SEEN", "Seen", "Store",
            "UPLINK_TXN", "WriteFailed", "table_of"]

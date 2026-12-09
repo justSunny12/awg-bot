@@ -21,6 +21,15 @@ systemd. После загрузки запуск обвязки стоит в �
 «не узнать» после срока — как «запускается» (своё не откатывать), перевыставление при непрочитанном юните — «занято»
 (`HOLD`) своим кодом `unit_unread`, не «запускается». Иначе один отказ опроса посреди apt — перезапуск юнита поверх
 идущего прогона.
+
+Перезапуск, исход которого не узнан (вызов ушёл, ответа нет: `unsure`), — не «юнит закончил неудачей»: задание
+systemd переживает гибель клиента `systemctl`, и откат с новым перезапуском встал бы поверх идущего прогона. Поэтому
+сначала ждём юнит: запускается или не узнать — как «срок» (своё не откатывать); `failed` / `inactive` — отказ (юнит
+закончил, откат безопасен); `active` — неизвестно, был ли перезапуск: один повтор (перезапуск неработающего oneshot
+безопасен).
+
+Долг перевыставления (`store.owed`) живёт здесь же: его снимает любой перевыставивший прогон (транзакция, откат,
+такт, «🚑»); снять не удалось (база занята) — одно лишнее перевыставление тактом.
 """
 from __future__ import annotations
 
@@ -31,16 +40,18 @@ from typing import Callable, Final, TypeVar
 from awgbot.agent.gw.host._host import Rig
 from awgbot.agent.gw.host.model import (ACTIVATING, APPLYING, REASSERT_GAP_S, UNIT_UNREAD, ReassertWhy, Reasserted,
                                         UnitState)
-from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.gw.host.store import Store, WriteFailed
+from awgbot.agent.kernel.host import HostRefused, unsure
 from awgbot.core.model import Ran
 from awgbot.core.unit.model import UnitState as CoreUnit
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import sys_text
+from awgbot.proto.types import Moment, sys_text
 
 log = logging.getLogger("awgbot.gateway")
 H = TypeVar("H")
 
 POLL_S: Final = 5                      # опрос юнита обвязки, пока обвязка запускается (`activating`)
+UNSURE_WAIT_S: Final = 120             # перевыставление вне транзакции, исход не узнан: юнит ждём столько
 _ACTIVE: Final[dict[str, UnitState]] = {"active": "active", "reloading": "active", "activating": "activating",
                                         "inactive": "inactive", "deactivating": "inactive", "failed": "failed"}
 # юнит запускается или его не узнать — перезапуск не идёт, ожидание не кончается
@@ -70,8 +81,10 @@ def held(state: UnitState) -> ApiError:
 class Reasserter:
     """Замок применения, отметка перевыставления и сам перезапуск юнита обвязки."""
 
-    def __init__(self, *, rig: Rig, monotonic: Callable[[], float], sleep: Callable[[float], None]) -> None:
+    def __init__(self, *, rig: Rig, store: Store, monotonic: Callable[[], float],
+                 sleep: Callable[[float], None]) -> None:
         self._rig: Final = rig
+        self._store: Final = store
         self._monotonic: Final = monotonic
         self._sleep: Final = sleep
         self.lock: Final = threading.Lock()       # замок применения процесса
@@ -85,6 +98,22 @@ class Reasserter:
     def due(self) -> bool:
         """Прошло ли окно с последнего перевыставления."""
         return self._last is None or self._monotonic() - self._last >= REASSERT_GAP_S
+
+    # ── долг перевыставления ────────────────────────────────────────────────
+    def owed(self) -> bool:
+        return self._store.owed()
+
+    def owe(self, at: Moment) -> None:
+        """Поставить долг; не прошло в базу — `WriteFailed` (вызывающий хоста ещё не трогал)."""
+        self._store.owed_put(at)
+
+    def paid(self) -> None:
+        """Обвязка перевыставлена — долг снят; не снялся — одно лишнее перевыставление тактом."""
+        try:
+            if self._store.owed():
+                self._store.owed_drop()
+        except WriteFailed as e:
+            log.warning("gateway: долг перевыставления обвязки не снят: %s", e)
 
     # ── юнит обвязки ────────────────────────────────────────────────────────
     def unit(self) -> CoreUnit | None:
@@ -111,17 +140,30 @@ class Reasserter:
         return state
 
     # ── перевыставление ─────────────────────────────────────────────────────
-    def run(self) -> Reasserted:
+    def run(self, limit: float, *, again: bool = True) -> Reasserted:
         """Перезапуск юнита обвязки без замка (его держит вызывающий). Юнит не уложился в срок вызова и ещё
-        работает — `timeout`: своё поверх не откатывать."""
+        работает — `timeout`: своё поверх не откатывать. Исход вызова не узнан — см. шапку: юнит ждём до `limit`
+        секунд, `active` — один повтор (`again`). Перевыставлено — долг снят."""
+        deadline = self._monotonic() + limit
         try:
-            got = self._rig.gw_reassert()
+            got = outcome(self._rig.gw_reassert())
         except HostRefused as e:
             r = e.refusal
             if r.code == "timeout":
                 return Reasserted("timeout", detail=r.detail)
-            return Reasserted("failed", why=(r.why or r.code)[:32], detail=r.detail)
-        return outcome(got)
+            failed = Reasserted("failed", why=(r.why or r.code)[:32], detail=r.detail)
+            if not unsure(r):
+                return failed
+            state = self.settled(max(0.0, deadline - self._monotonic()))
+            if state in HOLD:
+                return Reasserted("timeout", detail=r.detail)
+            if state != "active" or not again:
+                return failed
+            log.warning("gateway: исход перезапуска обвязки не узнан (%s), юнит стоит — перезапускаю ещё раз", r.why)
+            return self.run(max(0.0, deadline - self._monotonic()), again=False)
+        if got.state == "done":
+            self.paid()
+        return got
 
     def reassert(self, why: ReassertWhy, throttled: bool = False) -> Reasserted:
         if throttled and not self.due():
@@ -133,7 +175,7 @@ class Reasserter:
             if state in HOLD:                          # не прочитан — тоже не перезапускать: поверх идущего прогона
                 raise held(state)
             self.mark()
-            got = self.run()
+            got = self.run(UNSURE_WAIT_S)
         finally:
             self.lock.release()
         if got.state in ("failed", "timeout"):
@@ -152,4 +194,4 @@ def outcome(got: Ran[H]) -> Reasserted:
     return Reasserted("failed", why=str(got.why or "unknown")[:32], detail=sys_text(got.text) if got.text else "")
 
 
-__all__ = ["HOLD", "POLL_S", "Reasserter", "busy", "held", "outcome", "unit_state"]
+__all__ = ["HOLD", "POLL_S", "Reasserter", "UNSURE_WAIT_S", "busy", "held", "outcome", "unit_state"]

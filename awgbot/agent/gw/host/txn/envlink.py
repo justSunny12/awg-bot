@@ -26,6 +26,21 @@
 Прежний конфиг линка на время транзакции живёт в памяти: после перезапуска агента посреди транзакции его никто не
 читает, а запись в базу посреди изменений на хосте (место на карте кончилось) оставила бы юнит с новыми строками
 при прежнем линке без отката.
+
+«Применено» — это ещё и «обвязка прошла по новым строкам», а судить «изменилось ли» можно только по файлам: после
+неизвестного исхода, `still_applying` или перезапуска агента посреди транзакции повтор того же документа увидел бы
+всё стоящим и ответил «без изменений» при обвязке, стоящей по прежним строкам. Поэтому до первой записи на хосте
+ставится долг перевыставления (`store.owed`, в базе — переживает перезапуск агента); запись до первого изменения —
+не «посреди изменений на хосте», довод абзаца выше её не касается. Не записался — `failed{unit_write}`, ничего не
+тронуто. Снимает его прогон обвязки с исходом «перевыставлено» (транзакция, откат, такт, «🚑») и выход «ничего не
+тронуто» (вызов до службы хоста не дошёл до первой записи), если долг поставлен этой транзакцией. Повтор без
+изменений при стоящем долге — не «без изменений»: обвязка запускается — `retry{still_applying}`; иначе
+перевыставление — `ok` либо `failed{reassert}` с `back = unit_restore` (строки стоят новые, обвязка по ним не
+прошла, прежнее не возвращалось). Откат, чьё перевыставление не вышло, долг оставляет — довыставит такт.
+
+Перевыставление (`reassert_for`) сначала ждёт юнит: запускается или не узнать — не перезапускает, ответ как у срока.
+Окно между проверкой юнита в начале транзакции и перевыставлением — минуты (запись, линк, проба), и запуск обвязки,
+вставший за это время, перезапуск убил бы посреди apt.
 """
 from __future__ import annotations
 
@@ -39,6 +54,7 @@ from awgbot.agent.gw.host.lock import Reasserter
 from awgbot.agent.gw.host.model import (APPLYING, LINK_PROBE_S, REASSERT_WAIT_S, UNIT_WAIT_S, Applied,
                                         ApplyBack, ApplyHow, ApplyWhy, Reasserted)
 from awgbot.agent.gw.host.probe import Prober, reads
+from awgbot.agent.gw.host.store import WriteFailed
 from awgbot.agent.gw.host.txn import envmap
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.host import HostRefused, later, unsure
@@ -124,19 +140,24 @@ class EnvLink:
 
     def reassert_for(self, limit: float) -> tuple[Reasserted, str]:
         """Перезапуск юнита обвязки (замок применения у вызывающего) и, если служба хоста отрезала его по сроку
-        вызова, ожидание, пока обвязка запускается (`activating`), до `limit` секунд от начала. Ответ — исход
-        перезапуска и слово `gw.host` о юните после ожидания (`lock.unit_state`; `""` — не ждали: служба хоста дала
-        итог сама)."""
+        вызова, ожидание, пока обвязка запускается (`activating`), до `limit` секунд от начала. Перед перезапуском —
+        то же ожидание: юнит запускается или не узнать и после него — перезапуска нет, ответ `timeout` (поверх
+        идущего прогона). Ответ — исход перезапуска и слово `gw.host` о юните после ожидания (`lock.unit_state`;
+        `""` — не ждали: служба хоста дала итог сама)."""
         start = self._monotonic()
-        got = self._rs.run()
+        state = self._rs.settled(limit)
+        if state in lk.HOLD:
+            return Reasserted("timeout"), state
+        got = self._rs.run(max(0.0, limit - (self._monotonic() - start)))
         if got.state != "timeout":
             return got, ""
         return got, self._rs.settled(max(0.0, limit - (self._monotonic() - start)))
 
     def _unit_back(self, before: GwEnvPut) -> bool:
         """Строки юнита прежними: обвязка у службы хоста занята (чужой прогон скрипта держит её замок) или вызов до
-        неё не дошёл (временный отказ) — повтор до `UNIT_BACK_S`; второй рубеж сверяет прежний конфиг линка с окружением юнита, и юнит с новыми строками
-        при прежнем линке — то самое расхождение, от которого транзакция защищает. Ответ — вернулись ли."""
+        неё не дошёл (временный отказ) — повтор до `UNIT_BACK_S`; второй рубеж сверяет прежний конфиг линка с
+        окружением юнита, и юнит с новыми строками при прежнем линке — то самое расхождение, от которого транзакция
+        защищает. Ответ — вернулись ли."""
         deadline = self._monotonic() + UNIT_BACK_S
         while True:
             try:
@@ -170,7 +191,8 @@ class EnvLink:
             again, state = self.reassert_for(REASSERT_WAIT_S)
             if again.state == "timeout" and state == "active":
                 again = Reasserted("done")
-            if again.state != "done":
+                self._rs.paid()
+            if again.state != "done":                   # долг остаётся: довыставит такт
                 log.warning("gateway: откат конфигурации: обвязка не перевыставлена: %s %s %s", again.state,
                             again.why, state)
         return _back_of(unit_lost, link_lost)
@@ -188,7 +210,7 @@ class EnvLink:
             tail: tuple[Literal["link"], ...] = ("link",) if link_new else ()
             changed: Changed = keys + tail
             if not changed:
-                return Applied("ok", (), "unchanged")
+                return self._settle_owed() if self._rs.owed() else Applied("ok", (), "unchanged")
             return self._apply_locked(put, link, keys, link_new, changed)
         finally:
             self._rs.lock.release()
@@ -213,16 +235,25 @@ class EnvLink:
         if unit in lk.HOLD:
             raise lk.held(unit)
         before: GwEnvPut | None = None
+        fresh = False                                       # долг поставлен этой транзакцией
         if keys:
             try:
                 patch, drop = envmap.patch_of(put, keys)
+            except ValueError as e:
+                return _failed(changed, None, "unit_write", str(e))
+            fresh, unowed = self._owe(changed)
+            if unowed is not None:
+                return unowed
+            try:
                 before = host.gw_env_put(patch, drop)
             except ValueError as e:
                 return _failed(changed, None, "unit_write", str(e))
             except HostRefused as e:
                 if e.refusal.code == "busy":
+                    self._untouched(fresh)
                     raise lk.busy(APPLYING) from None       # замок обвязки занят — документ придёт снова
                 if later(e.refusal):
+                    self._untouched(fresh)
                     raise
                 if _put_unsure(e.refusal):                  # строки могли записаться — без отката, сервер повторит
                     log.warning("gateway: исход записи строк юнита обвязки неизвестен: %s", e)
@@ -239,18 +270,22 @@ class EnvLink:
                 conf = stamped(wgconf.to_lines(link.conf, "link"))
             except HostRefused as e:
                 if later(e.refusal):
-                    return self._not_reached(e, before, nets, changed)
+                    return self._not_reached(e, before, nets, changed, fresh)
                 back = self.rollback(before, None, nets)
                 return _failed(changed, None, "link_write", _text(e), back)
             except wgconf.WgConfError as e:
                 back = self.rollback(before, None, nets)
                 return _failed(changed, None, "link_write", _text(e), back)
+            if not keys:
+                fresh, unowed = self._owe(changed)
+                if unowed is not None:
+                    return unowed
             since = self._clock.now().timestamp()
             try:
                 ran = host.gw_link_apply(conf, nets, None)
             except HostRefused as e:
                 if later(e.refusal):
-                    return self._not_reached(e, before, nets, changed)
+                    return self._not_reached(e, before, nets, changed, fresh)
                 if not known(e.refusal):
                     # скрипт мог встать и ещё идти: откат поверх него — второй прогон посреди первого
                     log.warning("gateway: исход постановки конфига линка с сервера неизвестен: %s", e)
@@ -270,33 +305,76 @@ class EnvLink:
                 log.warning("gateway: линк на новом конфиге не поднялся за %s с — откатываю", LINK_PROBE_S)
                 back = self.rollback(before, prev, nets)
                 return _failed(changed, how, "no_handshake", "", back)
-        self._rs.mark()
-        got, state = self.reassert_for(REASSERT_WAIT_S)
-        if got.state == "timeout":
-            if state in lk.HOLD:
-                log.warning("gateway: конфигурация с сервера применяется дольше обычного: %s", got.detail)
-                state = self._rs.settled(UNIT_WAIT_S)
-                if state in lk.HOLD:                        # и «не узнать» — своё поверх идущего не откатывать
-                    return Applied("retry", changed, how, "still_applying")
-            got = Reasserted("done") if state == "active" else got
+        got = self._reasserted()
+        if got is None:                                     # и «не узнать» — своё поверх идущего не откатывать
+            return Applied("retry", changed, how, "still_applying")
         if got.state == "done":
-            self._prober.forget()
             return Applied("ok", changed, how)
         log.warning("gateway: конфигурация с сервера не применилась (%s %s) — откатываю", got.why, got.detail)
         back = self.rollback(before, prev, nets)
         return _failed(changed, how, "reassert", got.detail or got.why, back)
 
     def _not_reached(self, e: HostRefused, before: GwEnvPut | None, nets: tuple[Net4, ...],
-                     changed: Changed) -> Applied:
+                     changed: Changed, fresh: bool) -> Applied:
         """Вызов линка не дошёл до службы хоста (обвязку держит чужой прогон или транзакция аплинка, служба хоста
         недоступна): линк не тронут — возвращать его и перевыставлять незачем, только строки юнита, если они уже
-        записаны (прежний текст байт в байт — обвязка стоит по нему же); документ придёт снова."""
+        записаны (прежний текст байт в байт — обвязка стоит по нему же); документ придёт снова. Строки вернулись
+        или не писались — хост как до транзакции: долг этой транзакции снят."""
         back = self.rollback(before, None, nets, reassert=False)
+        if not back:
+            self._untouched(fresh)
         if before is not None and before.changed:
             return Applied("retry", changed, None, "busy", why_of(e.refusal), back)
         if e.refusal.code == "busy":
             raise lk.busy(APPLYING) from None               # юнит не трогали — ничего не тронуто
         raise e
+
+    # ── долг перевыставления ────────────────────────────────────────────────
+    def _owe(self, changed: Changed) -> tuple[bool, Applied | None]:
+        """Долг — до первой записи на хосте. Ответ — поставлен ли он этой транзакцией (прежний не снимается её
+        выходом «ничего не тронуто») и отказ, если в базу не записался: хост не тронут."""
+        fresh = not self._rs.owed()
+        try:
+            self._rs.owe(self._clock.moment())
+        except WriteFailed as e:
+            log.warning("gateway: долг перевыставления не записан — конфигурация с сервера не применена: %s", e)
+            return fresh, _failed(changed, None, "unit_write", str(e))
+        return fresh, None
+
+    def _untouched(self, fresh: bool) -> None:
+        """Выход «ничего не тронуто»: долг этой транзакции снят."""
+        if fresh:
+            self._rs.paid()
+
+    def _reasserted(self) -> Reasserted | None:
+        """Перевыставление транзакции: перезапуск и ожидание юнита до `REASSERT_WAIT_S`, затем ещё до `UNIT_WAIT_S`,
+        если он всё ещё запускается. `None` — не дождались (запускается или не узнать). Перевыставлено — долг снят,
+        автозапуск перечитается живьём."""
+        self._rs.mark()
+        got, state = self.reassert_for(REASSERT_WAIT_S)
+        if got.state == "timeout":
+            if state in lk.HOLD:
+                log.warning("gateway: конфигурация с сервера применяется дольше обычного: %s", got.detail)
+                state = self._rs.settled(UNIT_WAIT_S)
+                if state in lk.HOLD:
+                    return None
+            got = Reasserted("done") if state == "active" else got
+        if got.state == "done":
+            self._rs.paid()
+            self._prober.forget()
+        return got
+
+    def _settle_owed(self) -> Applied:
+        """Повтор без изменений при стоящем долге (см. шапку)."""
+        if self._rs.settled(SETTLE_BEFORE_S) in lk.HOLD:
+            return Applied("retry", (), None, "still_applying")
+        got = self._reasserted()
+        if got is None:
+            return Applied("retry", (), None, "still_applying")
+        if got.state == "done":
+            return Applied("ok", (), "unchanged")
+        log.warning("gateway: обвязка по строкам документа не перевыставлена (%s %s)", got.why, got.detail)
+        return _failed((), None, "reassert", got.detail or got.why, "unit_restore")
 
     def _link_differs(self, text: str) -> bool:
         try:

@@ -76,7 +76,7 @@ def build(base: Base, *, host: Core, net: Names, monotonic: Callable[[], float] 
     store = Store(base.kernel, strict=base.strict, clock=base.clock)
     month = Month(store=store, clock=base.clock, conf=base.conf)
     facts = Facts(store=store, month=month, clock=base.clock)
-    rs = Reasserter(rig=host, monotonic=monotonic, sleep=sleep)
+    rs = Reasserter(rig=host, store=store, monotonic=monotonic, sleep=sleep)
     prober = Prober(rig=host, routes=host, ifaces=host, store=store, month=month, conf=base.conf, clock=base.clock,
                     reasserter=rs, monotonic=monotonic)
     envlink = EnvLink(rig=host, routes=host, ifaces=host, reasserter=rs, prober=prober, clock=base.clock,
