@@ -8,7 +8,8 @@
 отпечатками нет — документ не уходит: сверять не с чем.
 
 Ключи слота: `gwcfg_gen_N`, `gwcfg_hash_N` — поколение и отпечаток; `gwcfg_ack_N` — ответ шлюза `{gen, hash,
-applied, wait, declined, failed, retry, at}` (`failed` — раздел → причина провода `{c, k, n, d}`);
+applied, wait, declined, failed, retry, unreverted, at}` (`failed` — раздел → причина провода `{c, k, n, d}`;
+`unreverted` — разделы из `failed`, чьё прежнее значение шлюз не вернул);
 `gwcfg_{env,link,uplink}_err_N` — код `Unbuilt`. Чтение ничего не пишет.
 """
 from __future__ import annotations
@@ -109,6 +110,7 @@ def followed(was: dict[str, Json], digest: str, gen_now: int) -> dict[str, Json]
     out["hash"] = digest
     out["gen"] = max(old_gen if isinstance(old_gen, int) else 0, int(gen_now))
     out["failed"] = {}
+    out["unreverted"] = []
     return out
 
 
@@ -171,7 +173,9 @@ def read(ctx: Ctx, row: SlotRow) -> Cfg:
         up = got if isinstance(got, UplinkConf) else None
     current = bool(was) and was.get("hash") == digest and not was.get("retry")
     failed_raw = was.get("failed") if current else None
-    failed = [CfgFailed(section=cast(SectionName, s), why=reason(r))
+    back_raw = was.get("unreverted")
+    back = {str(x) for x in back_raw} if isinstance(back_raw, list) else set()
+    failed = [CfgFailed(section=cast(SectionName, s), why=reason(r), unreverted=s in back)
               for s, r in (failed_raw.items() if isinstance(failed_raw, dict) else ())
               if s in doc.SECTIONS or s == "*"]
     wait_raw, declined_raw = _prints_of(was.get("wait")), _prints_of(was.get("declined"))

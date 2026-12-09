@@ -49,7 +49,8 @@ def full_doc() -> doc.Doc:
 
 def full_ack() -> doc.Ack:
     return doc.Ack(gen=5, hash=HEX16, applied=("server", "env"), wait={"uplink": HEX16}, declined={"mail": HEX16},
-                   failed={"bot": reasons.Reason("bot_refused"), "*": reasons.Reason("busy", n=5)}, retry=True)
+                   failed={"bot": reasons.Reason("bot_refused"), "*": reasons.Reason("busy", n=5)}, retry=True,
+                   unreverted=("bot",))
 
 
 def snap_body() -> dict[str, Any]:

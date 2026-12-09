@@ -13,7 +13,7 @@ from typing import Final, Literal, Mapping
 
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.cfg.model import DocNote, Note
-from awgbot.agent.gw.host.model import UPLINK_PROBE_S, Applied, UplinkPut
+from awgbot.agent.gw.host.model import UPLINK_PROBE_S, ApplyBack, Applied, UplinkPut
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import doc
 from awgbot.agent.wire.gwchan.doc import Print, SectionName
@@ -28,6 +28,9 @@ log = logging.getLogger("awgbot.agent.gw.cfg")
 _APPLY_WHY: Final[Mapping[str, CfgWhy]] = {
     "still_applying": "busy", "busy": "busy", "unit_write": "unit", "reassert": "unit", "link_write": "write",
     "link_refused": "link_down", "no_handshake": "link_down", "unknown": "unknown"}
+# шаги отката, которые не удались, → разделы, чьё прежнее значение не вернулось (`cfg_ack.unreverted`)
+_BACK: Final[Mapping[ApplyBack, tuple[SectionName, ...]]] = {
+    "": (), "unit_restore": ("env",), "link_restore": ("link",), "unit_link_restore": ("env", "link")}
 
 
 @dataclass
@@ -36,7 +39,8 @@ class Outcome:
     строчными именами ключей), `notes` — пояснения;
     `switched` — бот сменён (итог документа слал бы ещё прежний бот); `bot_memo` — памятка раздела `bot` после
     применения, `None` — не трогать (`tell` в ней — новый бот скажет о себе событием после итога);
-    `finished` — документ довёл сопряжение."""
+    `finished` — документ довёл сопряжение; `unreverted` — разделы из `failed`, чьё прежнее значение не вернулось
+    (серверу — только с окончательным отказом: при `retry` состояние переходное, документ придёт снова)."""
     gen: int
     digest: Print
     applied: list[SectionName] = field(default_factory=list)
@@ -49,6 +53,7 @@ class Outcome:
     switched: bool = False
     bot_memo: dict[str, object] | None = None
     finished: bool = False
+    unreverted: list[SectionName] = field(default_factory=list)
 
     def ok(self, section: SectionName, changed: bool = False) -> None:
         if section not in self.applied:
@@ -66,7 +71,8 @@ class Outcome:
 
     def ack(self) -> doc.Ack:
         return doc.Ack(gen=self.gen, hash=self.digest, applied=tuple(self.applied), wait=dict(self.wait),
-                       declined=dict(self.declined), failed=dict(self.failed), retry=self.retry)
+                       declined=dict(self.declined), failed=dict(self.failed), retry=self.retry,
+                       unreverted=() if self.retry else tuple(self.unreverted))
 
 
 def reason(code: CfgWhy, *, k: str = "", n: int = 0, d: str = "") -> Reason:
@@ -82,6 +88,11 @@ def refused(e: HostRefused | ApiError) -> Reason:
 
 def applied_why(got: Applied) -> Reason:
     return reason(_APPLY_WHY.get(got.why, "unknown"), k=got.why, d=got.detail)
+
+
+def unreverted(got: Applied) -> tuple[SectionName, ...]:
+    """Разделы, чьё прежнее значение откат транзакции env + link не вернул."""
+    return _BACK.get(got.back, ())
 
 
 def uplink_why(put: UplinkPut) -> Reason:
@@ -108,4 +119,4 @@ def one(ctx: Ctx, gen: int, digest: str, section: SectionName, *, applied: bool 
                        failed={section: failed} if failed is not None else {}))
 
 
-__all__ = ["Outcome", "applied_why", "one", "queue", "reason", "refused", "uplink_why"]
+__all__ = ["Outcome", "applied_why", "one", "queue", "reason", "refused", "unreverted", "uplink_why"]

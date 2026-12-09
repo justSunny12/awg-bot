@@ -45,6 +45,10 @@ def _prints(raw: Json) -> dict[str, str]:
     return {str(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
 
 
+def _names(raw: Json | None) -> set[str]:
+    return {str(x) for x in raw} if isinstance(raw, list) else set()
+
+
 def _merge(old: Mapping[str, Json], got: dict[str, Json]) -> dict[str, Json]:
     """Ответ по разделу дополняет сохранённый: тот же документ и не временный отказ — ни новый, ни сохранённый
     (временный отказ ответом не считается: его «документ целиком» не держит следующий ответ)."""
@@ -65,7 +69,13 @@ def _merge(old: Mapping[str, Json], got: dict[str, Json]) -> dict[str, Json]:
     failed_old = old.get("failed") if isinstance(old.get("failed"), dict) else {}
     assert isinstance(failed_old, dict)
     failed = {s: w for s, w in {**failed_old, **failed_new}.items() if s not in set(applied) | set(declined)}
-    return {**got, "applied": list(applied), "wait": dict(wait), "declined": dict(declined), "failed": failed}
+    # «не вернулось» держится, пока раздел в отказе; раздел, названный новым ответом, судит новый ответ — ответ
+    # человека по другому разделу признак не стирает
+    named = done | set(wait_new)
+    back_new, back_old = _names(got.get("unreverted")), _names(old.get("unreverted"))
+    unreverted: list[Json] = [s for s in doc.SECTIONS if s in failed and s in (back_new if s in named else back_old)]
+    return {**got, "applied": list(applied), "wait": dict(wait), "declined": dict(declined), "failed": failed,
+            "unreverted": unreverted}
 
 
 def take(ctx: Ctx, row: SlotRow, body: Mapping[str, Json]) -> Taken:
@@ -75,7 +85,8 @@ def take(ctx: Ctx, row: SlotRow, body: Mapping[str, Json]) -> Taken:
     got: dict[str, Json] = {
         "gen": int(a.gen), "hash": str(a.hash), "applied": [str(s) for s in a.applied],
         "wait": {str(s): str(p) for s, p in a.wait.items()}, "declined": {str(s): str(p) for s, p in a.declined.items()},
-        "failed": {str(s): pack_reason("cfg", r) for s, r in a.failed.items()}, "retry": bool(a.retry)}
+        "failed": {str(s): pack_reason("cfg", r) for s, r in a.failed.items()}, "retry": bool(a.retry),
+        "unreverted": [str(s) for s in a.unreverted]}
     ref = _slot.ref(slot, _slot.device_name(ctx, row.device))
     snap = ctx.store.state.snap(slot)
     speak = awaited.no_bot(snap)

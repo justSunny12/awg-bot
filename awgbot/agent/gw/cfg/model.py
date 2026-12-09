@@ -23,7 +23,9 @@ SectionState = Literal["applied", "waiting", "declined", "failed"]
 # пояснение итога документа — строкой события `evt_gateway_cfg_applied.notes` (слова ставит бот шлюза). Аплинк, который
 # документ ставил молча (первый аплинк, аварийно), и не встал — исходом транзакции: скрипт не принял / не поднялся,
 # прежний на месте / прежний не вернулся / откат отложен (доведёт такт) / обвязка занята, ничего не тронуто.
-DocNote = Literal["env_failed", "mail_ok", "mail_check_failed", "bot_failed", "uplink_recovered",
+# Транзакция env + link не встала, и откат не вернул прежнее (`env_unreverted` вместо `env_failed`): на шлюзе стоит
+# не то, что было, — человеку нельзя говорить «вернул прежнюю».
+DocNote = Literal["env_failed", "env_unreverted", "mail_ok", "mail_check_failed", "bot_failed", "uplink_recovered",
                   "uplink_recover_failed", "uplink_emergency", "uplink_emergency_same", "uplink_refused",
                   "uplink_reverted", "uplink_revert_failed", "uplink_revert_pending", "uplink_busy"]
 
@@ -31,7 +33,8 @@ DocNote = Literal["env_failed", "mail_ok", "mail_check_failed", "bot_failed", "u
 @dataclass(frozen=True)
 class Note:
     """Пояснение итога документа: код, текст системы (пусто — нет) и о чём оно — имена строчными (`env_failed`:
-    строки настроек обвязки, которые прислал сервер и которые не применились)."""
+    строки настроек обвязки, которые прислал сервер и которые не применились; `env_unreverted`: разделы `env`,
+    `link`, чьё прежнее значение не вернулось)."""
     code: DocNote
     detail: SysText = ""
     names: tuple[str, ...] = ()
