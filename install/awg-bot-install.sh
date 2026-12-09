@@ -333,6 +333,7 @@ fi
 TGZ=""
 SRC_ROOT=""
 UNPACK_ROOT=""
+OWN_TMP_WHY="не завести временный каталог (mktemp -d): нет места или прав в /tmp — ничего не изменено"
 [[ -n "$SELF_DIR" ]] && UNPACK_ROOT="$(cd "$SELF_DIR/.." && pwd)"
 if [[ "$PIPED" -eq 1 && -z "${1:-}" ]]; then
     # Скрипт пришёл из трубы — качаем поставку сами, во временный каталог,
@@ -341,6 +342,9 @@ if [[ "$PIPED" -eq 1 && -z "${1:-}" ]]; then
     command -v curl >/dev/null 2>&1 || die "нужен curl"
     command -v tar  >/dev/null 2>&1 || die "нужен tar"
     SRC_ROOT="$(mktemp -d /tmp/awg-bot-install.XXXXXX)"
+    # отметка своего каталога: после установки убирается только каталог с ней (cleanup_delivery), а не
+    # любой во временном — поставку, распакованную человеком в свой каталог в /tmp, трогать нельзя
+    : > "$SRC_ROOT/.awg-bot-installer-tmp" || { rm -rf "$SRC_ROOT"; die "$OWN_TMP_WHY"; }
     log "качаю поставку: $TGZ_URL"
     if ! curl -4 -fsSL --retry 3 --connect-timeout 5 --speed-time 10 --speed-limit 1024 -o "$SRC_ROOT/awg-bot.tgz" "$TGZ_URL"; then
         rm -rf "$SRC_ROOT"
@@ -447,14 +451,20 @@ compat_floor_why() {   # compat_floor_why HAVE NEW — причина отказ
 own_tmp_dir() {   # own_tmp_dir — временный каталог под архив с отметкой установщика; путь — на stdout
     # Уборка после обновления удаляет каталог архива, только если в нём отметка: каталог, где человек
     # сам положил архив (в /tmp тоже), остаётся со всем, что в нём лежит
+    # Внутри $(…) set -e не действует: без проверок отказ mktemp (/tmp полон или только для чтения) дал бы
+    # пустой путь, и отметка с архивом легли бы в корень
     local d
-    d="$(mktemp -d)"
-    : > "$d/.awg-bot-installer-tmp"
+    # прямо в /tmp, мимо TMPDIR: уборка после обновления берёт только прямого потомка /tmp, и каталог в
+    # ином месте остался бы навсегда
+    d="$(mktemp -d /tmp/awg-bot-own.XXXXXX)" || return 1
+    [[ -n "$d" ]] || return 1
+    : > "$d/.awg-bot-installer-tmp" || { rm -rf "$d"; return 1; }
     printf '%s\n' "$d"
 }
 tgz_out_of_src() {   # архив из временного каталога поставки — в свой каталог (тот сейчас уберут); подпись выпуска, если есть, — рядом
-    local sig="$TGZ.sig"
-    cp "$TGZ" "$(own_tmp_dir)/awg-bot.tgz"; TGZ="$_"
+    local sig="$TGZ.sig" d
+    d="$(own_tmp_dir)" || die "$OWN_TMP_WHY"
+    cp "$TGZ" "$d/awg-bot.tgz"; TGZ="$d/awg-bot.tgz"
     if [[ -f "$sig" ]]; then cp "$sig" "$TGZ.sig"; fi
 }
 wipe_previous() {
@@ -519,6 +529,17 @@ wipe_previous() {
             host_rolled=1
         fi
         rm -f /usr/local/sbin/routing-link-setup.sh /usr/local/sbin/routing-host-setup.sh
+        # юниты обвязки — и мимо её скриптов (копии нет или она отказала), как awg-bot uninstall: иначе файл
+        # юнита и ссылка автозагрузки остаются, и на загрузке юнит зовёт пустоту; у шаблона линков — каждый
+        # включённый экземпляр
+        for f in /etc/systemd/system/*.wants/awg-link@*.service; do
+            if [[ -e "$f" || -L "$f" ]]; then systemctl disable --now "$(basename "$f")" 2>/dev/null || true; fi
+        done
+        for name in awg-bot-routing.service awg-link@.service; do
+            [[ -f "/etc/systemd/system/$name" ]] || continue
+            systemctl disable --now "$name" 2>/dev/null || true
+            rm -f "/etc/systemd/system/$name"
+        done
         rm -f /etc/dnsmasq.d/awgbot-resolver.conf /etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf
         # резолвер админа («SMB в туннеле») — второй dnsmasq со своим юнитом
         systemctl disable --now awgbot-admin-dns 2>/dev/null || true
@@ -666,7 +687,8 @@ if [[ -n "${JOIN_TOKEN:-}" && "$INSTALLED" -eq 1 ]]; then
     why="$(compat_floor_why "$have_ver" "$JOIN_VER")"
     [[ -z "$why" ]] || die "$why"
     if [[ -z "$TGZ" ]]; then
-        TGZ="$(own_tmp_dir)/awg-bot.tgz"
+        tmp_own="$(own_tmp_dir)" || die "$OWN_TMP_WHY"
+        TGZ="$tmp_own/awg-bot.tgz"
         tar czf "$TGZ" -C "$SRC_ROOT" .
     fi
     case "${SRC_ROOT:-}" in
@@ -735,7 +757,8 @@ if [[ "$INSTALLED" -eq 1 ]]; then
             [[ -z "$floor_why" ]] || die "$floor_why"
             if [[ -z "$TGZ" ]]; then
                 # поставка распакована, архива рядом нет — awg-bot update ждёт архив
-                TGZ="$(own_tmp_dir)/awg-bot.tgz"
+                tmp_own="$(own_tmp_dir)" || die "$OWN_TMP_WHY"
+                TGZ="$tmp_own/awg-bot.tgz"
                 tar czf "$TGZ" -C "$SRC_ROOT" .
             fi
             # временное — прочь: каталог распаковки из трубы и собранный архив
@@ -828,6 +851,10 @@ if [[ -n "$SRC_ROOT" ]]; then
     ( umask 022; shopt -s dotglob; cp -a "$SRC_ROOT"/. "$INSTALL_DIR"/ )
     chown -R root:root "$INSTALL_DIR"      # архив несёт uid машины, где собран
     chmod 0755 "$INSTALL_DIR"              # cp -a несёт и режим корня архива: код читают агент и бот (не root)
+    rm -f "$INSTALL_DIR/.awg-bot-installer-tmp"    # отметка своего каталога распаковки — не часть поставки
+    # архив и подпись, скачанные трубой в каталог распаковки, — тоже: `awg-bot update` без пути нашёл бы
+    # этот архив рядом со скриптом и взял бы прежнюю поставку
+    rm -f "$INSTALL_DIR/awg-bot.tgz" "$INSTALL_DIR/awg-bot.tgz.sig"
     # Установщик остаётся в /opt вместе с остальной поставкой: основной бот
     # собирает из своей установки поставку для шлюза (файл первого применения
     # везёт её с собой — с шлюза в России GitHub без туннеля не достать), и
@@ -854,11 +881,13 @@ ln -sf "$INSTALL_DIR/awg-bot.sh" "$SELF_LINK"
 log "запускаю мастер настройки…"
 # Убрать за собой: архив и каталог распаковки. Каталог сносим ТОЛЬКО если он
 # временный (/tmp, /var/tmp) — человек мог распаковать поставку и к себе в
-# свой каталог, и удалять её там мы не вправе.
+# свой каталог, и удалять её там мы не вправе. Во временном — только свой (с
+# отметкой установщика): это решает cleanup_delivery. Сам установщик, запущенный
+# из поставки человека, — его файл: каталога нет — пусто, не путь установщика.
 CLEANUP_DIR=""
 case "${SRC_ROOT:-}" in
     /tmp/*|/var/tmp/*|/private/tmp/*) CLEANUP_DIR="$SRC_ROOT" ;;
 esac
 trap - EXIT
 exec "$INSTALL_DIR/awg-bot.sh" reconfigure --first-run --role "$ROLE" ${EXTRA[@]+"${EXTRA[@]}"} \
-     --cleanup "${CLEANUP_DIR:-$SELF_PATH}" "$TGZ"
+     --cleanup "$CLEANUP_DIR" "$TGZ"

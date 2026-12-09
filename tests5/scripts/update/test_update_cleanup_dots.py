@@ -36,7 +36,8 @@ def _drop(tmp_path, path: str, *, fake_rm: bool) -> tuple[list[str], str]:
         'log() { echo "LOG $*"; }',
         *([f'rm() {{ echo "rm $*" >> "{calls}"; }}'] if fake_rm else []),
         f'UPDATE_OWN_MARK="{_mark()}"',
-        _extract_func(script, "update_cleanup_drop"), _extract_func(script, "update_work_drop"),
+        _extract_func(script, "own_tmp_marked"), _extract_func(script, "update_cleanup_drop"),
+        _extract_func(script, "update_work_drop"),
         f'AWG_UPDATE_CLEANUP="{path}"',
         "update_cleanup_drop; update_work_drop",
     ])
@@ -90,4 +91,23 @@ def test_a_link_to_an_own_folder_is_not_followed(tmp_path, folder):
 
 def test_a_path_outside_tmp_is_not_touched(tmp_path):
     calls, out = _drop(tmp_path, "/var/lib/awg-bot", fake_rm=True)
+    assert calls == [] and "LOG" not in out, (calls, out)
+
+
+def test_an_own_folder_outside_tmp_is_not_touched(tmp_path):
+    """Каталог с отметкой вне /tmp (например, `mktemp -d` при `TMPDIR=/var/tmp`) — не под `rm -rf`."""
+    base = Path(tempfile.mkdtemp(dir="/var/tmp", prefix="awgt-clean-"))
+    try:
+        (base / _mark()).write_bytes(b"")
+        calls, out = _drop(tmp_path, str(base), fake_rm=True)
+        assert calls == [] and "LOG" not in out, (calls, out)
+        assert (base / _mark()).exists()
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+
+
+@pytest.mark.parametrize("path", ["/tmp//", "/tmp/a/b", "/tmp/"])
+def test_only_a_direct_child_of_tmp_is_taken(tmp_path, path):
+    """`/tmp//` прошёл бы проверку владельца (/tmp — root), а отметку прямо в /tmp может положить любой."""
+    calls, out = _drop(tmp_path, path, fake_rm=True)
     assert calls == [] and "LOG" not in out, (calls, out)

@@ -10,7 +10,7 @@
 раз по всем адресам), соединение целиком, с разрешением имени, — не дольше `TIMEOUT_S` по
 монотонным часам, запрос целиком — не дольше `TIMEOUT_S`. У резолвера системы своего срока нет
 (по 5 с на каждую попытку к каждому серверу `resolv.conf`), поэтому разрешение имени идёт в
-потоке-демоне со сроком (`bounded`, `resolve4`): не уложилось — `TimeoutError`, поток отвиснет
+потоке-демоне со сроком (`deadline.bounded`, `resolve4`): не уложилось — `TimeoutError`, поток отвиснет
 сам и выход процесса не держит. Наследники классов стандартной
 библиотеки живут здесь, а не у потребителей: частям агента наследование чужих классов закрыто.
 """
@@ -21,12 +21,11 @@ import imaplib
 import smtplib
 import socket
 import ssl
-import threading
 import time
 import urllib.request
-from typing import Any, Callable, TypeVar
+from typing import Any
 
-T = TypeVar("T")
+from awgbot.common.deadline import Late, bounded
 
 TIMEOUT_S = 10.0                # запрос наружу — не дольше
 CONNECT_S = 5.0                 # соединение — короче, и его неудача повторяется
@@ -36,33 +35,6 @@ CONNECT_TRIES = 2
 def getaddrinfo4(host: str, port: int) -> list[Any]:
     """Только IPv4-адреса хоста (TCP); пусто — у хоста нет A-записи (`connect4` даст `OSError`)."""
     return socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
-
-
-class Late(TimeoutError):
-    """Вызов в потоке не уложился в срок (`bounded`)."""
-
-
-def bounded(fn: Callable[..., T], *args: Any, timeout: float, name: str) -> T:
-    """`fn(*args)` в потоке-демоне `name`; не кончился за `timeout` — `Late` (`TimeoutError`; поток
-    отвиснет сам, выход процесса его не ждёт). Отказ `fn` — как есть."""
-    box: dict[str, Any] = {}
-    done = threading.Event()
-
-    def run() -> None:
-        try:
-            box["out"] = fn(*args)
-        except BaseException as e:                       # noqa: BLE001 — отказ отдаётся спросившему как есть
-            box["error"] = e
-        finally:
-            done.set()
-
-    threading.Thread(target=run, name=name, daemon=True).start()
-    if not done.wait(max(0.0, timeout)):
-        raise Late(name)
-    if "error" in box:
-        raise box["error"]
-    out: T = box["out"]
-    return out
 
 
 def resolve4(host: str, port: int, timeout: float) -> list[Any]:
@@ -222,5 +194,5 @@ class SMTP_SSL4(smtplib.SMTP_SSL):
         return self.context.wrap_socket(sock, server_hostname=str(getattr(self, "_host", host)))
 
 
-__all__ = ["CONNECT_S", "IMAP44", "IMAP4_SSL4", "Late", "SMTP4", "SMTP_SSL4", "TIMEOUT_S", "bounded", "connect4",
-           "getaddrinfo4", "resolve4", "urlopen"]
+__all__ = ["CONNECT_S", "IMAP44", "IMAP4_SSL4", "SMTP4", "SMTP_SSL4", "TIMEOUT_S", "connect4", "getaddrinfo4", "resolve4",
+           "urlopen"]

@@ -252,7 +252,7 @@ def test_update_hands_off_to_the_new_script(script):
             f"{step} вызывается в cmd_update — то есть СТАРОЙ версией. "
             f"Перенеси после передачи управления новому скрипту.")
 
-    assert re.search(r'^\s*exec "\$INSTALL_DIR/awg-bot\.sh" __post_update', upd, re.M), \
+    assert re.search(r'^\s*(?:AWG_UPDATE_THEN_JOIN="[^"]*" )?exec "\$INSTALL_DIR/awg-bot\.sh" __post_update', upd, re.M), \
         "cmd_update обязан передать управление новому скрипту через exec"
 
 

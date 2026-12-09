@@ -13,11 +13,12 @@ from __future__ import annotations
 import ipaddress
 import random
 import socket
-import threading
 import struct
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Final, Literal, Protocol
+
+from awgbot.common.deadline import Late, bounded
 
 TIMEOUT: Final = 3.0                     # с на один запрос и одно разрешение имени
 BUDGET_S: Final = 10.0                   # с на весь поход к авторитетному серверу
@@ -76,9 +77,18 @@ class Net(Protocol):
         ...
 
 
+def _lookup4(name: str) -> list[Any]:
+    """Адреса IPv4 имени системным резолвером; не разрешилось или имя не по форме кодека — пусто, иной сбой —
+    как есть."""
+    try:
+        return socket.getaddrinfo(name, None, socket.AF_INET, socket.SOCK_DGRAM)
+    except (OSError, UnicodeError):
+        return []
+
+
 class SystemNet:
     """Настоящая сеть: сокет UDP, `getaddrinfo` с потолком ожидания (своего срока у него нет — запрос идёт в
-    отдельном потоке-демоне, просроченный бросается: простаивающий поток пула держал бы выход процесса), `/etc/resolv.conf`."""
+    отдельном потоке-демоне (`deadline.bounded`), просроченный бросается: простаивающий поток пула держал бы выход процесса), `/etc/resolv.conf`."""
 
     def ask(self, server: str, packet: bytes, timeout: float) -> bytes:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -91,25 +101,10 @@ class SystemNet:
             s.close()
 
     def lookup(self, name: str, timeout: float) -> list[str]:
-        box: dict[str, Any] = {}
-        done = threading.Event()
-
-        def ask() -> None:
-            try:
-                box["out"] = socket.getaddrinfo(name, None, socket.AF_INET, socket.SOCK_DGRAM)
-            except (OSError, UnicodeError):
-                box["out"] = []
-            except BaseException as e:                   # noqa: BLE001 — иной сбой отдаётся вызывающему как есть
-                box["fault"] = e
-            finally:
-                done.set()
-
-        threading.Thread(target=ask, name="awg-dnsauth", daemon=True).start()
-        if not done.wait(timeout):
+        try:
+            infos = bounded(_lookup4, name, timeout=timeout, name="awg-dnsauth")
+        except Late:
             return []
-        if "fault" in box:
-            raise box["fault"]
-        infos = box["out"]
         if not infos:
             return []
         return sorted({str(i[4][0]) for i in infos})

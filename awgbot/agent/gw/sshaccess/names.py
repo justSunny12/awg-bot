@@ -21,6 +21,7 @@ import threading
 from typing import Any, Callable, Final, Protocol, Sequence
 
 from awgbot.agent.gw.sshaccess.model import RESOLVE_S
+from awgbot.common.deadline import Late, bounded
 
 TTL: Final = 15 * 60                     # с — сколько ответ годен без нового запроса
 
@@ -45,26 +46,13 @@ class Dns:
         self._lookup: Final = lookup
 
     def resolve(self, name: str) -> list[str]:
-        box: dict[str, Any] = {}
-        done = threading.Event()
-
-        def ask() -> None:
-            try:
-                box["out"] = self._lookup(name)
-            except BaseException as e:            # noqa: BLE001 — отказ резолвера отдаётся спросившему как есть
-                box["error"] = e
-            finally:
-                done.set()
-
-        threading.Thread(target=ask, name="awg-gw-names", daemon=True).start()
-        if not done.wait(self._timeout):
-            raise TimeoutError(name)
-        error = box.get("error")
-        if isinstance(error, UnicodeError):
+        try:
+            out = bounded(self._lookup, name, timeout=self._timeout, name="awg-gw-names")
+        except Late:
+            raise TimeoutError(name) from None
+        except UnicodeError as error:
             raise OSError(f"имя не принято резолвером: {type(error).__name__}") from error
-        if error is not None:
-            raise error
-        return sorted({str(i[4][0]).split("%")[0] for i in box["out"]})
+        return sorted({str(i[4][0]).split("%")[0] for i in out})
 
 
 class Remembered:

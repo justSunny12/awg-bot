@@ -18,12 +18,12 @@ import json
 import logging
 import re
 import socket
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Final, Sequence
 
 from awgbot.common import timeouts
+from awgbot.common.deadline import bounded
 from awgbot.core.os.host import Host
 from awgbot.core.route.model import FACT_LINE, Facts, Probe, ProbeTarget, SubnetRoute
 from awgbot.proto.errors import ApiError
@@ -39,34 +39,32 @@ _PING_TIME: Final = re.compile(r"time=([\d.]+) ms")
 
 # ── зонд: общие функции ──────────────────────────────────────────────────────
 
+def _first4(host: str, port: int) -> tuple[str, int] | None:
+    """Первый IPv4-адрес имени; не разрешилось или имя не по форме кодека — `None`."""
+    try:
+        infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+    except (OSError, UnicodeError):
+        return None
+    if not infos:
+        return None
+    addr = infos[0][4]
+    return str(addr[0]), int(addr[1])
+
+
 def resolve4(host: str, port: int, timeout: float) -> tuple[str, int] | None:
     """Адрес цели в IPv4: адрес — как есть, имя — разрешением не дольше `timeout`. Резолвер
     системы своего срока не знает (он может ждать недоступный сервер имён минуты), поэтому
-    разрешение идёт в своём потоке, а зонд его не ждёт сверх срока: не успело — `None`, поток
-    дорабатывает сам и ничего не держит."""
+    разрешение идёт в своём потоке (`common/deadline.bounded`), а зонд его не ждёт сверх срока: не успело —
+    `None`, поток дорабатывает сам и ничего не держит."""
     try:
         ipaddress.IPv4Address(host)
         return host, port
     except ValueError:
         pass
-    got: list[tuple[str, int]] = []
-    done = threading.Event()
-
-    def ask() -> None:
-        try:
-            infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
-            if infos:
-                addr = infos[0][4]
-                got.append((str(addr[0]), int(addr[1])))
-        except (OSError, UnicodeError):
-            pass
-        finally:
-            done.set()
-
-    threading.Thread(target=ask, name="core-probe-resolve", daemon=True).start()
-    if not done.wait(max(0.0, timeout)):
+    try:
+        return bounded(_first4, host, port, timeout=timeout, name="core-probe-resolve")
+    except Exception:                                   # noqa: BLE001 — срок вышел или резолвер сбоил иначе: «не разрешилось»
         return None
-    return got[0] if got else None
 
 
 def tcp_probe(host: str, port: int, timeout: float, mark: int) -> int | None:

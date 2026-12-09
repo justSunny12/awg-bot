@@ -90,7 +90,9 @@ def _existing(tmp_path, have: str, want: str, answer: str, role: str = "gateway"
         "c_info=''; c_off=''\n"
         "log() { printf '[install] %s\\n' \"$*\"; }\n"
         "die() { printf '[install:ОШИБКА] %s\\n' \"$*\" >&2; exit 1; }\n"
-        + "".join(_func(src, f) for f in ("ver_of", "ver_lt", "src_compat_floor", "compat_floor_why", "own_tmp_dir")) +
+        + "".join(_func(src, f) for f in ("ver_of", "ver_lt", "src_compat_floor", "compat_floor_why"))
+        # свой каталог под архив установщик заводит прямо в /tmp — здесь в каталоге теста, чтобы не оставлять его
+        + _func(src, "own_tmp_dir").replace("/tmp/awg-bot-own.", f"{tmp_path}/awg-bot-own.") +
         f'JOIN_TOKEN="AWGJ1.DUMMY"; export AWG_JOIN_TOKEN="$JOIN_TOKEN"; JOIN_VER="{want}"; {where}\n'
         f'JOIN_ID="{JOIN_ID}"; ASSUME_YES={int(yes)}; INSTALLED=1\n'     # рабочая установка 5.x: окружение и core.env
         + (f'exec 3<"{ans}"\n' if tty else "") + frag + "echo CONTINUE_INSTALL\n")

@@ -675,7 +675,7 @@ def _run_update(tmp_path: Path, keep: str | None, answers: str = "y") -> subproc
         # распаковка и проверка версии поставки идут ДО вопросов об удалении
         # данных (отказ «откат невозможен» — раньше вопросов): поставка подставная
         'tar() { mkdir -p "$4/x/awgbot"; : > "$4/x/awgbot/__main__.py"; }\n'   # tar xzf <tgz> -C <dir> …
-        "chown() { :; }; compat_floor() { :; }; tree_version() { echo 3.4.0; }; note_installed_digest() { :; }\n"
+        "chown() { :; }; compat_floor() { echo 3.4.0; }; tree_version() { echo 3.4.0; }; note_installed_digest() { :; }\n"
         "update_signature_gate() { :; }\n"         # ворота подписи зовутся всегда — их случаи в test_update_signature.py
         f'confirm() {{ echo "ASKED $1"; [[ "{answers}" == y ]]; }}\n'
         'ensure_python() { echo "WIPE=$wipe"; exit 0; }\n'

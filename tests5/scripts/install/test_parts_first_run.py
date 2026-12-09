@@ -274,11 +274,14 @@ def test_the_delivery_cleanup_takes_the_signature_beside_the_archive_too(tmp_pat
     tgz = tmp_path / "dl" / "awg-bot.tgz"; tgz.parent.mkdir()
     tgz.write_bytes(b"DUMMY archive"); (tgz.parent / "awg-bot.tgz.sig").write_bytes(b"DUMMY signature")
     (tgz.parent / "other").write_bytes(b"DUMMY")
-    prog = "\n".join(["set -euo pipefail", "log() { :; }", sh_func(flat(), "cleanup_delivery"),
+    (tgz.parent / ".awg-bot-installer-tmp").write_bytes(b"")     # свой каталог установщика: архив в нём — свой
+    prog = "\n".join(["set -euo pipefail", "log() { :; }", 'UPDATE_OWN_MARK=".awg-bot-installer-tmp"',
+                      sh_func(flat(), "own_tmp_marked"), sh_func(flat(), "cleanup_delivery"),
                       f'cleanup_delivery "{unpacked}" "{tgz}"'])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
     assert r.returncode == 0, r.stderr
-    assert [p.name for p in tgz.parent.iterdir()] == ["other"], "подпись выпуска осталась рядом с убранным архивом"
+    assert sorted(p.name for p in tgz.parent.iterdir()) == [".awg-bot-installer-tmp", "other"], \
+        "подпись выпуска осталась рядом с убранным архивом"
 
 
 # ── агент на связи ───────────────────────────────────────────────────────────
