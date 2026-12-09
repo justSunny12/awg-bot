@@ -166,7 +166,7 @@ is_ifname() {   # имя интерфейса: с буквы или цифры, 
 is_unit() {     # имя службы systemd без суффикса
     printf '%s\n' "$1" | awk 'NR > 1 || length($0) < 1 || length($0) > 64 || $0 !~ /^[A-Za-z0-9][A-Za-z0-9_.@-]*$/ { bad = 1 } END { exit (bad || NR != 1) }'
 }
-bad_value() { echo "routing-host-setup.sh: $1 не по форме — ничего не меняю" >&2; exit 3; }
+bad_value() { echo "routing-host-setup.sh: ОШИБКА[arg_shape]: $1 не по форме — ничего не меняю" >&2; exit 3; }
 is_ip4 "$DNS_ADDR"            || bad_value "адрес перехвата DNS (DNS_ADDR / адрес резолвера)"
 is_ip4 "$UPSTREAM1"           || bad_value "вышестоящий DNS (UPSTREAM1)"
 is_ip4 "$UPSTREAM2"           || bad_value "вышестоящий DNS (UPSTREAM2)"
@@ -180,7 +180,7 @@ case "${1:-}" in
     --dns-table)    MODE="dns" ;;
     ""|--plan)      MODE="plan" ;;
     -h|--help)      awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0 ;;
-    *) echo "неизвестный аргумент: $1" >&2; exit 2 ;;
+    *) echo "ОШИБКА[usage]: неизвестный аргумент: $1" >&2; exit 2 ;;
 esac
 # Значения обвязки — после разбора режима: откат, показ плана и справка идут и
 # без них (откат снимает то, что найдёт), а режимы, которые пишут правила и
@@ -193,7 +193,7 @@ esac
 # адрес, IPv6) скрипт лишь сравнивает со своими — их форму он не судит.
 [ -z "$CLIENT_DNS_FACADE" ] || is_ip4 "$CLIENT_DNS_ADDR" || bad_value "адрес DNS из конфигов устройств (CLIENT_DNS_ADDR)"
 no_value() {
-    echo "routing-host-setup.sh: нет значения: $1 — ничего не меняю (значения даёт служба хоста; руками — из $ROUTING_ENV)" >&2
+    echo "routing-host-setup.sh: ОШИБКА[arg_missing]: нет значения: $1 — ничего не меняю (значения даёт служба хоста; руками — из $ROUTING_ENV)" >&2
     exit 3
 }
 case "$MODE" in apply|unit|dns)
@@ -203,7 +203,7 @@ case "$MODE" in apply|unit|dns)
     [ -n "$AWG_IF" ]          || no_value "имя интерфейса AWG (AWG_IF)" ;;
 esac
 
-[ "$(id -u)" = "0" ] || { echo "нужен root"; exit 1; }
+[ "$(id -u)" = "0" ] || { echo "ОШИБКА[not_root]: нужен root"; exit 1; }
 
 say()  { printf '%s\n' "$*"; }
 step() { printf '\n── %s\n' "$*"; }
@@ -310,7 +310,7 @@ dns_table_apply() {
         return 0
     fi
     printf '  $ nft -f - (таблица %s)\n' "$DNS_TABLE"
-    dns_table_text | nft -f - || { echo "nft отверг таблицу $DNS_TABLE — перехват DNS не поставлен" >&2; return 1; }
+    dns_table_text | nft -f - || { echo "ОШИБКА[nft_rejected]: nft отверг таблицу $DNS_TABLE — перехват DNS не поставлен" >&2; return 1; }
 }
 
 say "Параметры:"
@@ -367,7 +367,7 @@ if [ "$MODE" = "dns" ] || [ "$MODE" = "rollback" ]; then
         exec 9>"$ROUTING_LOCK"
         # AWG_ROUTING_LOCK_WAIT — срок ожидания от вызывающего (core даёт генератору меньше двух минут)
         case "${AWG_ROUTING_LOCK_WAIT:-}" in ''|*[!0-9]*) _lock_wait=120 ;; *) _lock_wait="${AWG_ROUTING_LOCK_WAIT:-120}" ;; esac
-        flock -w "$_lock_wait" 9 || { echo "routing-host-setup.sh: замок обвязки занят" >&2; exit 1; }
+        flock -w "$_lock_wait" 9 || { echo "routing-host-setup.sh: ОШИБКА[locked]: замок обвязки занят" >&2; exit 1; }
     fi
 fi
 
@@ -563,7 +563,7 @@ fi
 # (bind-interfaces + listen-address) он поднимется только на нашем адресе.
 if ! systemctl list-unit-files 2>/dev/null | grep -q "^${DNSMASQ_SERVICE}\.service"; then
     say ""
-    say "СТОП: юнита ${DNSMASQ_SERVICE}.service нет — установлен только dnsmasq-base."
+    say "ОШИБКА[no_dnsmasq]: юнита ${DNSMASQ_SERVICE}.service нет — установлен только dnsmasq-base."
     say ""
     say "Конфиг и интерфейс уже на месте, поэтому ставить пакет теперь безопасно:"
     say "    apt install -y dnsmasq"

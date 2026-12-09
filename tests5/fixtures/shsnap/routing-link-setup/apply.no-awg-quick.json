@@ -8,7 +8,7 @@
  },
  "rc": 1,
  "stdout": [
-  "ОШИБКА: awg-quick не найден. Собери amneziawg-tools из исходников.",
+  "ОШИБКА[tool_missing]: awg-quick не найден. Собери amneziawg-tools из исходников.",
   ""
  ],
  "stderr": [

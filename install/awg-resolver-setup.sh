@@ -77,7 +77,7 @@ DNSMASQ_MARK="${DNSMASQ_MARK:-/etc/awg-bot/dnsmasq.installed}"
 
 MODE="${1:-}"; ADDR="${2:-}"
 log()  { printf '[resolver] %s\n' "$*"; }
-die()  { printf '[resolver:ОШИБКА] %s\n' "$*" >&2; exit 1; }
+die()  { local code="$1"; shift; printf '[resolver:ОШИБКА[%s]] %s\n' "$code" "$*" >&2; exit 1; }
 PLAN=0
 # Строка плана — команда так, как её прочтёт человек (с кавычками и перенаправлениями).
 would() { printf '  would: %s\n' "$*"; }
@@ -113,7 +113,7 @@ has_addr() {  # has_addr ADDR LIST…
 
 write_conf() {  # write_conf ADDR… — переписать конфиг с этим списком адресов
     local a tmp
-    [[ $# -gt 0 ]] || die "нечего слушать: список адресов пуст"
+    [[ $# -gt 0 ]] || die no_addrs "нечего слушать: список адресов пуст"
     tmp="$(mktemp)"
     {
         echo "# Сгенерировано awg-resolver-setup.sh — резолвер пользователей awg-bot."
@@ -225,7 +225,7 @@ ensure_package() {
         would "DEBIAN_FRONTEND=noninteractive apt-get install -y -q dnsmasq >/dev/null"
     else
         DEBIAN_FRONTEND=noninteractive apt-get install -y -q dnsmasq >/dev/null \
-            || die "пакет dnsmasq не установился — apt-get install -y dnsmasq и повтори"
+            || die pkg_install "пакет dnsmasq не установился — apt-get install -y dnsmasq и повтори"
     fi
     # отметка не легла — не повод ронять резолвер: снятие тогда спросит человека
     if [[ "$PLAN" -eq 1 ]]; then
@@ -271,7 +271,7 @@ restart_service() {
             && ! out="$(dnsmasq --test --conf-dir="$DNSMASQ_CONF_DIR",.dpkg-dist,.dpkg-old,.dpkg-new 2>&1)"; then
         log "конфиг dnsmasq не прошёл проверку: $out"
         rollback_conf
-        die "конфиг резолвера отклонён dnsmasq — см. выше; прежний возвращён"
+        die dnsmasq_test "конфиг резолвера отклонён dnsmasq — см. выше; прежний возвращён"
     fi
     run systemctl daemon-reload
     if [[ "$PLAN" -eq 1 ]]; then
@@ -281,11 +281,11 @@ restart_service() {
     fi
     if ! run systemctl restart "$DNSMASQ_SERVICE"; then
         rollback_conf
-        die "dnsmasq не перезапустился — journalctl -u ${DNSMASQ_SERVICE} -o short-iso -e; прежний конфиг возвращён"
+        die dnsmasq_down "dnsmasq не перезапустился — journalctl -u ${DNSMASQ_SERVICE} -o short-iso -e; прежний конфиг возвращён"
     fi
     if [[ "$PLAN" -eq 0 ]] && ! systemctl is-active --quiet "$DNSMASQ_SERVICE"; then
         rollback_conf
-        die "dnsmasq не активен после запуска — journalctl -u ${DNSMASQ_SERVICE} -o short-iso -e; прежний конфиг возвращён"
+        die dnsmasq_down "dnsmasq не активен после запуска — journalctl -u ${DNSMASQ_SERVICE} -o short-iso -e; прежний конфиг возвращён"
     fi
     [[ -n "${PREV_CONF:-}" ]] && rm -f "$PREV_CONF"
     [[ -n "${PREV_BASE:-}" ]] && rm -f "$PREV_BASE"
@@ -303,8 +303,8 @@ verify() {  # verify ADDR — отвечает ли адрес (если ест�
 case "$MODE" in
     install|plan)
         [[ "$MODE" == "plan" ]] && PLAN=1
-        valid_addr "$ADDR" || { echo "нужен адрес: $0 $MODE 10.8.1.1" >&2; exit 2; }
-        [[ "$PLAN" -eq 1 || "${EUID:-$(id -u)}" -eq 0 ]] || die "нужен root"
+        valid_addr "$ADDR" || { echo "[resolver:ОШИБКА[arg_shape]] нужен адрес: $0 $MODE 10.8.1.1" >&2; exit 2; }
+        [[ "$PLAN" -eq 1 || "${EUID:-$(id -u)}" -eq 0 ]] || die not_root "нужен root"
         have="$(listen_addrs)"
         # shellcheck disable=SC2086 — список адресов через пробел намеренно
         has_addr "$ADDR" $have || have="$have $ADDR"
@@ -317,8 +317,8 @@ case "$MODE" in
         log "резолвер слушает: ${have# }"
         ;;
     add)
-        valid_addr "$ADDR" || { echo "нужен адрес: $0 add 10.9.1.1" >&2; exit 2; }
-        [[ "${EUID:-$(id -u)}" -eq 0 ]] || die "нужен root"
+        valid_addr "$ADDR" || { echo "[resolver:ОШИБКА[arg_shape]] нужен адрес: $0 add 10.9.1.1" >&2; exit 2; }
+        [[ "${EUID:-$(id -u)}" -eq 0 ]] || die not_root "нужен root"
         [[ -f "$RESOLVER_CONF" ]] || exec "$0" install "$ADDR"
         have="$(listen_addrs)"
         has_addr "$ADDR" $have && { log "уже слушаем $ADDR"; exit 0; }
@@ -332,14 +332,14 @@ case "$MODE" in
         log "добавлен $ADDR; слушаем: $all"
         ;;
     remove)
-        valid_addr "$ADDR" || { echo "нужен адрес: $0 remove 10.8.1.1" >&2; exit 2; }
-        [[ "${EUID:-$(id -u)}" -eq 0 ]] || die "нужен root"
+        valid_addr "$ADDR" || { echo "[resolver:ОШИБКА[arg_shape]] нужен адрес: $0 remove 10.8.1.1" >&2; exit 2; }
+        [[ "${EUID:-$(id -u)}" -eq 0 ]] || die not_root "нужен root"
         [[ -f "$RESOLVER_CONF" ]] || { log "конфига нет — снимать нечего"; exit 0; }
         have="$(listen_addrs)"
         has_addr "$ADDR" $have || { log "$ADDR и так не слушали"; exit 0; }
         keep=""
         for a in $have; do [[ "$a" == "$ADDR" ]] || keep="$keep $a"; done
-        [[ -n "${keep// /}" ]] || die "$ADDR — последний адрес; снять его значит оставить пользователей без DNS"
+        [[ -n "${keep// /}" ]] || die last_addr "$ADDR — последний адрес; снять его значит оставить пользователей без DNS"
         write_conf $keep
         restart_service
         log "снят $ADDR; слушаем:$keep"
@@ -349,7 +349,7 @@ case "$MODE" in
         # поставленных прежними версиями (install их не переустанавливает).
         # Демон не трогаем: override действует со следующего его запуска, а
         # рестарт резолвера ради этого — обрыв DNS у всех на ровном месте.
-        [[ "${EUID:-$(id -u)}" -eq 0 ]] || die "нужен root"
+        [[ "${EUID:-$(id -u)}" -eq 0 ]] || die not_root "нужен root"
         [[ -f "$RESOLVER_CONF" ]] || { log "резолвера нет — drop-in не нужен"; exit 0; }
         write_dropin || { run systemctl daemon-reload; }
         ;;
@@ -359,6 +359,12 @@ case "$MODE" in
         printf 'ADDRS=%s\nACTIVE=%s\n' "${have% }" "$active"
         [[ -f "$RESOLVER_CONF" && "$active" -eq 1 ]]
         ;;
+    -h|--help)
+        awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0 ;;
+    "")
+        awk 'NR>1 && !/^#/{exit} NR>1' "$0"
+        printf '[resolver:ОШИБКА[usage]] режим не назван\n' >&2; exit 2 ;;
     *)
-        awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 2 ;;
+        awk 'NR>1 && !/^#/{exit} NR>1' "$0"
+        printf '[resolver:ОШИБКА[usage]] неизвестный режим «%s»\n' "$MODE" >&2; exit 2 ;;
 esac

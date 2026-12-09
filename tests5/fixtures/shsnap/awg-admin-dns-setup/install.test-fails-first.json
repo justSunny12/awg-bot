@@ -7,7 +7,7 @@
   ""
  ],
  "stderr": [
-  "[admin-dns:ОШИБКА] конфиг резолвера админа отклонён dnsmasq — dnsmasq --test --conf-file=<R>/etc/awgbot-admin-dns/dnsmasq.conf",
+  "[admin-dns:ОШИБКА[dnsmasq_test]] конфиг резолвера админа отклонён dnsmasq — dnsmasq --test --conf-file=<R>/etc/awgbot-admin-dns/dnsmasq.conf",
   ""
  ],
  "calls": [

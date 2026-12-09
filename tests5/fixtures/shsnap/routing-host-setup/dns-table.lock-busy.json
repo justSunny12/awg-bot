@@ -19,7 +19,7 @@
   ""
  ],
  "stderr": [
-  "routing-host-setup.sh: замок обвязки занят",
+  "routing-host-setup.sh: ОШИБКА[locked]: замок обвязки занят",
   ""
  ],
  "calls": [

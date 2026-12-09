@@ -51,17 +51,17 @@ End = Literal["ok", "refused", "timeout"]
 # в `Ran.text`.
 Why = Literal[
     # общее
-    "unknown", "usage", "not_root", "arg_missing", "arg_shape", "tool_missing", "self_install", "no_space",
+    "unknown", "usage", "not_root", "arg_missing", "arg_shape", "tool_missing", "self_install",
     "read", "write", "state_write", "locked", "nft_rejected", "pkg_install",
     # линки (слот, шлюз)
-    "no_conf", "conf_incomplete", "conf_rejected", "no_next", "rekey_running", "link_down",
+    "no_conf", "conf_incomplete", "conf_rejected", "no_next", "link_down",
     "link_down_reverted", "link_down_prev", "port_taken", "no_endpoint", "awg_gen1", "syncconf",
-    "quarantine_rejected", "no_sources",
+    "quarantine_rejected",
     # аплинк шлюза
     "uplink_unnamed", "uplink_no_table_off", "uplink_backup", "uplink_write", "uplink_down_reverted",
     "uplink_prev_lost", "uplink_prev_write", "uplink_down_prev", "wan_unknown",
     # полная обвязка шлюза (`--apply`: задание после сопряжения, перезапуск юнита обвязки)
-    "apply_wait", "no_bundle", "iface_down", "subnet_unknown", "pairing",
+    "apply_wait", "iface_down", "subnet_unknown", "pairing",
     "lan_busy", "lan_no_subnet", "lan_no_addr", "lan_no_uplink", "lan_port53", "lan_table",
     # резолверы (пользователей, администратора, локальной сети шлюза)
     "no_addrs", "no_dnsmasq", "dnsmasq_test", "dnsmasq_down", "last_addr",
@@ -72,6 +72,8 @@ Why = Literal[
     "nets_absent", "nets_fetch", "nets_untouched",
     # интерфейс сервера и модуль ядра
     "module", "iface_down_removed", "no_manifest", "awg_untagged", "awg_tag_mismatch", "awg_old_loaded",
+    "no_apt", "no_headers", "src_cache", "src_fetch", "sha_mismatch", "tools_version", "module_build",
+    "module_busy",
     # порт sshd (задание `sshdport`; данные причины — `host.port_put_result`)
     "sshd_read", "sshd_listen", "sshd_write", "sshd_check", "sshd_effective", "sshd_restart", "sshd_silent",
     "sshd_slow", "sshd_program",
@@ -84,7 +86,7 @@ Warn = Literal[
     # обвязка шлюза
     "slot_foreign", "uplink_unseen",
     # модуль ядра
-    "dkms_remove",
+    "dkms_remove", "iface_not_down", "iface_not_up", "src_not_cached", "reboot_needed",
     # помощник своих списков
     "fill_skipped",
 ]

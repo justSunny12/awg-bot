@@ -7,7 +7,7 @@
   ""
  ],
  "stderr": [
-  "[admin-dns:ОШИБКА] нет dnsmasq — сначала свой резолвер пользователей (awg-resolver-setup.sh install)",
+  "[admin-dns:ОШИБКА[no_dnsmasq]] нет dnsmasq — сначала свой резолвер пользователей (awg-resolver-setup.sh install)",
   ""
  ],
  "calls": [

@@ -75,7 +75,7 @@ def test_adopt_is_idempotent(tmp_path):
 def test_adopt_without_a_link_config_refuses(tmp_path):
     vps = Vps(tmp_path)
     r = vps.run()
-    assert r.returncode == 1 and "ОШИБКА: конфига линка" in r.stdout
+    assert r.returncode == 1 and "ОШИБКА[no_conf]: конфига линка" in r.stdout
     assert not vps.unit.exists()
 
 

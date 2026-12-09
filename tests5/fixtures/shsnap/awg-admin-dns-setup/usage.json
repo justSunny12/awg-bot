@@ -60,6 +60,7 @@
   ""
  ],
  "stderr": [
+  "[admin-dns:ОШИБКА[usage]] неизвестный режим «bogus»",
   ""
  ],
  "calls": [],

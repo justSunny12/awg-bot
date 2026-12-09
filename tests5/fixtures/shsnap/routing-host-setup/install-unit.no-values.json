@@ -7,7 +7,7 @@
   ""
  ],
  "stderr": [
-  "routing-host-setup.sh: нет значения: подсеть пользователей (CLIENT_SUBNET) — ничего не меняю (значения даёт служба хоста; руками — из <R>/etc/awg-bot/core/routing.env)",
+  "routing-host-setup.sh: ОШИБКА[arg_missing]: нет значения: подсеть пользователей (CLIENT_SUBNET) — ничего не меняю (значения даёт служба хоста; руками — из <R>/etc/awg-bot/core/routing.env)",
   ""
  ],
  "calls": [],

@@ -8,7 +8,7 @@
  },
  "rc": 1,
  "stdout": [
-  "ОШИБКА: порт 443 занят кем-то другим (конфига <R>/etc/amnezia/amneziawg/awglink.conf нет).",
+  "ОШИБКА[port_taken]: порт 443 занят кем-то другим (конфига <R>/etc/amnezia/amneziawg/awglink.conf нет).",
   "Кто держит:  ss -lnup | grep :443",
   "Взять другой:  LINK_PORT=51834 <R>/opt/awg-bot/install/routing-link-setup.sh --apply",
   ""

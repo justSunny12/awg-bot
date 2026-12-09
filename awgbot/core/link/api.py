@@ -194,7 +194,7 @@ class Api(Protocol):
         """Полная обвязка заново по параметрам юнита (перезапуск юнита обвязки). Срок
         вызова вышел, а юнит ещё работает — отказ `timeout{why: unit, program, seconds}`:
         перезапуск начат, откатывать поверх нельзя, состояние читает `unit.state`. Отказы
-        исполнителя — причины обвязки (`apply_wait`, `no_bundle`, `iface_down`, `subnet_unknown`, `lan_*`,
+        исполнителя — причины обвязки (`apply_wait`, `iface_down`, `subnet_unknown`, `lan_*`,
         `pkg_install`, `nft_rejected`, `dnsmasq_down`); предупреждения — `slot_foreign`, `uplink_unseen`."""
 
 

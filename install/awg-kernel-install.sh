@@ -68,14 +68,14 @@ MODULE="amneziawg"
 c_info=$'\033[0;36m'; c_ok=$'\033[0;32m'; c_warn=$'\033[0;33m'; c_err=$'\033[0;31m'; c_off=$'\033[0m'
 log()  { printf '%s[awg]%s %s\n' "$c_info" "$c_off" "$*"; }
 ok()   { printf '%s[awg]%s %s\n' "$c_ok" "$c_off" "$*"; }
-warn() { printf '%s[awg:!]%s %s\n' "$c_warn" "$c_off" "$*" >&2; }
-die()  { printf '%s[awg:ОШИБКА]%s %s\n' "$c_err" "$c_off" "$*" >&2; exit 1; }
+warn() { local code="$1"; shift; printf '%s[awg:![%s]]%s %s\n' "$c_warn" "$code" "$c_off" "$*" >&2; }
+die()  { local code="$1"; shift; printf '%s[awg:ОШИБКА[%s]]%s %s\n' "$c_err" "$code" "$c_off" "$*" >&2; exit 1; }
 
 MODE="${1:-status}"
 case "$MODE" in
     status|install|reload|plan|prune) ;;
     -h|--help|help) awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0 ;;
-    *) die "неизвестная команда: $MODE (status | install | reload | prune | plan)" ;;
+    *) die usage "неизвестная команда: $MODE (status | install | reload | prune | plan)" ;;
 esac
 PLAN=0; [[ "$MODE" == "plan" ]] && PLAN=1
 run() {  # run CMD… — в plan только печатает
@@ -90,13 +90,13 @@ run() {  # run CMD… — в plan только печатает
 AWG_GENERATION=""; AWG_PROTOCOL_ID=""
 AWG_MODULE_TAG=""; AWG_MODULE_VERSION=""; AWG_MODULE_URL=""; AWG_MODULE_SHA256=""
 AWG_TOOLS_TAG=""; AWG_TOOLS_VERSION=""; AWG_TOOLS_URL=""; AWG_TOOLS_SHA256=""
-[[ -f "$AWG_LOCK" ]] || die "нет манифеста $AWG_LOCK"
+[[ -f "$AWG_LOCK" ]] || die no_manifest "нет манифеста $AWG_LOCK"
 # shellcheck disable=SC1090
 . "$AWG_LOCK"
 for v in AWG_GENERATION AWG_MODULE_TAG AWG_MODULE_VERSION AWG_MODULE_URL \
          AWG_MODULE_SHA256 AWG_TOOLS_TAG AWG_TOOLS_VERSION AWG_TOOLS_URL \
          AWG_TOOLS_SHA256; do
-    [[ -n "${!v:-}" ]] || die "в манифесте нет $v"
+    [[ -n "${!v:-}" ]] || die no_manifest "в манифесте нет $v"
 done
 
 # ── что стоит ────────────────────────────────────────────────────────────────
@@ -187,28 +187,28 @@ fi
 
 # plan только печатает — root ему не нужен: посмотреть, что будет сделано,
 # полезно и до того, как решаешься это делать.
-[[ "$PLAN" -eq 1 || "${EUID:-$(id -u)}" -eq 0 ]] || die "нужен root"
+[[ "$PLAN" -eq 1 || "${EUID:-$(id -u)}" -eq 0 ]] || die not_root "нужен root"
 
 # ── reload: подменить работающий модуль установленным ────────────────────────
 if [[ "$MODE" == "reload" ]]; then
-    [[ "$need_mod" -eq 0 ]] || die "на диске не тег манифеста (собран из ${cur_tag:-неизвестного}) — сначала install"
+    [[ "$need_mod" -eq 0 ]] || die awg_tag_mismatch "на диске не тег манифеста (собран из ${cur_tag:-неизвестного}) — сначала install"
     if [[ -n "$(loaded_src)" && "$(loaded_src)" == "$(installed_src)" ]]; then
         ok "работают те же исходники (srcversion $(loaded_src)) — reload не нужен"; exit 0
     fi
     ifaces="$(awg show interfaces 2>/dev/null | tr ' ' '\n' | grep -v '^$' || true)"
     # Все интерфейсы вниз — иначе rmmod откажет. Порядок подъёма — тот же, что
     # был: у интерфейса AWG сервера и линка свои PostUp, и они друг от друга не зависят.
-    for i in $ifaces; do run awg-quick down "$i" || warn "$i: не опущен"; done
+    for i in $ifaces; do run awg-quick down "$i" || warn iface_not_down "$i: не опущен"; done
     # Отказ на подмене модуля — интерфейсы обратно и только потом ошибка:
     # иначе они лежат, а юниты awg-quick@ показывают active (exited).
     reload_fail() {
         local i
-        for i in $ifaces; do run awg-quick up "$i" || warn "$i: не поднят — awg-quick up $i"; done
-        die "$1"
+        for i in $ifaces; do run awg-quick up "$i" || warn iface_not_up "$i: не поднят — awg-quick up $i"; done
+        die "$1" "$2"
     }
-    if [[ -n "$cur_loaded" ]]; then run rmmod "$MODULE" || reload_fail "rmmod: модуль занят — что-то держит интерфейс; интерфейсы подняты обратно"; fi
-    run modprobe "$MODULE" || reload_fail "modprobe $MODULE не прошёл; интерфейсы подняты обратно на прежнем модуле"
-    for i in $ifaces; do run awg-quick up "$i" || warn "$i: не поднят — awg-quick up $i"; done
+    if [[ -n "$cur_loaded" ]]; then run rmmod "$MODULE" || reload_fail module_busy "rmmod: модуль занят — что-то держит интерфейс; интерфейсы подняты обратно"; fi
+    run modprobe "$MODULE" || reload_fail module "modprobe $MODULE не прошёл; интерфейсы подняты обратно на прежнем модуле"
+    for i in $ifaces; do run awg-quick up "$i" || warn iface_not_up "$i: не поднят — awg-quick up $i"; done
     ok "работает $(loaded_module); интерфейсы: ${ifaces:-нет}"
     exit 0
 fi
@@ -219,10 +219,10 @@ fi
 # профилей (смена поколения). Дальше это мусор в /usr/src и в DKMS, который
 # ещё и пересобирается при каждом обновлении ядра системы.
 if [[ "$MODE" == "prune" ]]; then
-    [[ -n "$cur_tag" ]] || die "неизвестно, что собрано (нет записи о теге) — сначала install"
-    [[ "$need_mod" -eq 0 ]] || die "на диске не тег манифеста — сначала install"
+    [[ -n "$cur_tag" ]] || die awg_untagged "неизвестно, что собрано (нет записи о теге) — сначала install"
+    [[ "$need_mod" -eq 0 ]] || die awg_tag_mismatch "на диске не тег манифеста — сначала install"
     if [[ -n "$(loaded_src)" && "$(loaded_src)" != "$(installed_src)" ]]; then
-        die "работает модуль прежних исходников — сначала reload (или перезагрузка), потом prune"
+        die awg_old_loaded "работает модуль прежних исходников — сначала reload (или перезагрузка), потом prune"
     fi
     keep="${AWG_MODULE_TAG#v}"
     removed=0
@@ -230,7 +230,7 @@ if [[ "$MODE" == "prune" ]]; then
     # «1.0.0» с хостов, которые собирали руками.
     for v in $(dkms status -m "$MODULE" 2>/dev/null | sed -nE "s/^$MODULE[/, ]+([^,: ]+).*/\1/p" | sort -u); do
         [[ "$v" == "$keep" ]] && continue
-        run dkms remove -m "$MODULE" -v "$v" --all || warn "dkms remove $v не прошёл"
+        run dkms remove -m "$MODULE" -v "$v" --all || warn dkms_remove "dkms remove $v не прошёл"
         removed=$((removed + 1))
     done
     for d in "$DKMS_SRC_ROOT/$MODULE"-*; do
@@ -265,7 +265,7 @@ step_deps() {
         # plan обязан показывать план, а не отказ: «что будет сделано» спрашивают
         # в том числе там, где делать не собираются.
         [[ "$PLAN" -eq 1 ]] && { printf '  would: поставить dkms, build-essential, заголовки ядра, curl, tar\n' >&2; return 0; }
-        die "не apt-дистрибутив: поставь вручную dkms, build-essential, заголовки ядра, curl, tar и повтори"
+        die no_apt "не apt-дистрибутив: поставь вручную dkms, build-essential, заголовки ядра, curl, tar и повтори"
     fi
     local pkgs=(dkms build-essential curl ca-certificates tar make gcc pkg-config)
     local krel; krel="$(uname -r)"
@@ -295,14 +295,14 @@ step_deps() {
     run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         -o DPkg::Lock::Timeout=120 "${pkgs[@]}"
     [[ "$PLAN" -eq 1 ]] || [[ -e "/lib/modules/$krel/build/Makefile" ]] \
-        || die "нет заголовков для ядра $krel (/lib/modules/$krel/build) — модуль не собрать; поставь их и повтори"
+        || die no_headers "нет заголовков для ядра $krel (/lib/modules/$krel/build) — модуль не собрать; поставь их и повтори"
 }
 
 # 2) тарбол по манифесту, sha256 обязателен
 cache_dir() {  # кэш исходников: свой каталог без ссылки на его месте, только владельцу; иначе отказ
-    ( umask 077; mkdir -p "$SRC_CACHE" ) || die "кэш исходников $SRC_CACHE не создан"
+    ( umask 077; mkdir -p "$SRC_CACHE" ) || die src_cache "кэш исходников $SRC_CACHE не создан"
     [[ -d "$SRC_CACHE" && ! -L "$SRC_CACHE" && -O "$SRC_CACHE" ]] \
-        || die "кэш исходников $SRC_CACHE — ссылка или чужой каталог: собирать из него не буду"
+        || die src_cache "кэш исходников $SRC_CACHE — ссылка или чужой каталог: собирать из него не буду"
     chmod 700 "$SRC_CACHE"
 }
 cache_entry_clear() {  # cache_entry_clear ПУТЬ — на месте файла кэша не обычный файл (ссылка, каталог) — убрать
@@ -319,10 +319,11 @@ fetch() {   # fetch NAME URL SHA → путь к файлу
     if [[ ! -f "$f" ]] || ! printf '%s  %s\n' "$sha" "$f" | sha256sum -c --quiet - >/dev/null 2>&1; then
         # недокачанное прошлого раза — не продолжается: файл заводит эта загрузка
         [[ "$PLAN" -eq 1 ]] || rm -rf -- "$f.part"
-        run curl -4 -fsSL --retry 3 --connect-timeout 5 --speed-time 10 --speed-limit 1024 -o "$f.part" "$url"
+        run curl -4 -fsSL --retry 3 --connect-timeout 5 --speed-time 10 --speed-limit 1024 -o "$f.part" "$url" \
+            || die src_fetch "$name: не скачан с $url — сеть или адрес манифеста"
         [[ "$PLAN" -eq 1 ]] && { printf '%s' "$f"; return 0; }
         printf '%s  %s\n' "$sha" "$f.part" | sha256sum -c --quiet - \
-            || { rm -f "$f.part"; die "$name: sha256 не совпал с манифестом — файл не тот, ставить не буду"; }
+            || { rm -f "$f.part"; die sha_mismatch "$name: sha256 не совпал с манифестом — файл не тот, ставить не буду"; }
         mv -f "$f.part" "$f"
     fi
     printf '%s' "$f"
@@ -340,14 +341,14 @@ cache_one() {   # cache_one NAME URL SHA — тарбол манифеста в 
         ok "исходники $name докачаны в кэш (их берёт набор шлюза)"
         return 0
     fi
-    warn "исходники $name в кэш не докачаны — набор шлюза их потребует"
+    warn src_not_cached "исходники $name в кэш не докачаны — набор шлюза их потребует"
     return 0
 }
 
 if [[ "$already" -eq 1 ]]; then
     ok "AmneziaWG $AWG_MODULE_TAG уже собран — ничего не делаю"
     if [[ -n "$(loaded_src)" && "$(loaded_src)" != "$(installed_src)" ]]; then
-        warn "работает модуль других исходников: применить — перезагрузка"
+        warn reboot_needed "работает модуль других исходников: применить — перезагрузка"
     fi
     cache_one "amneziawg-tools-${AWG_TOOLS_TAG#v}" "$AWG_TOOLS_URL" "$AWG_TOOLS_SHA256"
     cache_one "amneziawg-linux-kernel-module-${AWG_MODULE_TAG#v}" "$AWG_MODULE_URL" "$AWG_MODULE_SHA256"
@@ -365,7 +366,7 @@ step_tools() {
     run make -C "$d/src" install
     [[ "$PLAN" -eq 1 ]] || hash -r
     [[ "$PLAN" -eq 1 ]] || [[ "$(installed_tools)" == "$AWG_TOOLS_VERSION" ]] \
-        || die "после установки awg --version даёт '$(installed_tools)', ждали $AWG_TOOLS_VERSION"
+        || die tools_version "после установки awg --version даёт '$(installed_tools)', ждали $AWG_TOOLS_VERSION"
     [[ "$PLAN" -eq 1 ]] || state_set "$_KEY_TOOLS_TAG" "$AWG_TOOLS_TAG"
     run systemctl daemon-reload
 }
@@ -386,7 +387,7 @@ step_module() {
     run make -C "$tmp/src" dkms-install DKMSDIR="$tree"
     if [[ "$PLAN" -eq 0 ]]; then
         sed -i -E "s|^PACKAGE_VERSION=.*|PACKAGE_VERSION=\"$mtag\"|" "$tree/dkms.conf"
-        grep -q "^PACKAGE_VERSION=\"$mtag\"" "$tree/dkms.conf" || die "dkms.conf: версия не выставлена"
+        grep -q "^PACKAGE_VERSION=\"$mtag\"" "$tree/dkms.conf" || die module_build "dkms.conf: версия не выставлена"
     fi
     run rm -rf "$tmp"
     if [[ -z "$(dkms status -m "$MODULE" -v "$mtag" 2>/dev/null || true)" ]]; then
@@ -397,21 +398,21 @@ step_module() {
         # Сначала СБОРКА, потом снятие прежней версии: отказ сборки (нет
         # заголовков, апстрим сломал цель) оставлял ядро без модуля вовсе —
         # ни старого, ни нового, и после ребута modprobe не находил ничего.
-        run dkms build -m "$MODULE" -v "$mtag" -k "$k" || die "сборка модуля под ядро $k не прошла — смотри /var/lib/dkms/$MODULE/$mtag/build/make.log; прежний модуль на месте"
+        run dkms build -m "$MODULE" -v "$mtag" -k "$k" || die module_build "сборка модуля под ядро $k не прошла — смотри /var/lib/dkms/$MODULE/$mtag/build/make.log; прежний модуль на месте"
         # Прежняя версия под этим ядром снимается (uninstall, не remove: её
         # дерево остаётся для отката), иначе два .ko претендуют на одно место.
         local old
         for old in $(dkms status -m "$MODULE" -k "$k" 2>/dev/null | sed -nE "s/^$MODULE[/, ]+([^,: ]+).*installed.*/\1/p"); do
             [[ "$old" == "$mtag" ]] && continue
-            run dkms uninstall -m "$MODULE" -v "$old" -k "$k" || warn "$old под $k не снят"
+            run dkms uninstall -m "$MODULE" -v "$old" -k "$k" || warn dkms_remove "$old под $k не снят"
         done
-        run dkms install -m "$MODULE" -v "$mtag" -k "$k" --force || die "установка модуля под ядро $k не прошла"
+        run dkms install -m "$MODULE" -v "$mtag" -k "$k" --force || die module_build "установка модуля под ядро $k не прошла"
         built=$((built + 1))
     done
-    [[ "$built" -gt 0 || "$PLAN" -eq 1 ]] || die "ни одного ядра с заголовками — собирать не под что"
+    [[ "$built" -gt 0 || "$PLAN" -eq 1 ]] || die no_headers "ни одного ядра с заголовками — собирать не под что"
     run depmod -a
     [[ "$PLAN" -eq 1 ]] || [[ -n "$(installed_module)" ]] \
-        || die "после установки modinfo не видит модуль вовсе"
+        || die module_build "после установки modinfo не видит модуль вовсе"
     # Тег собранного — наш единственный честный след: version.h у тегов общий.
     [[ "$PLAN" -eq 1 ]] || state_set "$_KEY_MODULE_TAG" "$AWG_MODULE_TAG"
 }
@@ -427,11 +428,11 @@ step_deps
 cur_loaded="$(loaded_module)"
 if [[ -z "$cur_loaded" ]]; then
     # ничего не работает (чистый хост) — проверяем, что модуль вообще грузится
-    modprobe "$MODULE" || die "modprobe $MODULE не прошёл после сборки"
+    modprobe "$MODULE" || die module "modprobe $MODULE не прошёл после сборки"
     ok "AmneziaWG $AWG_MODULE_TAG установлен и загружен; тулзы $AWG_TOOLS_TAG"
 elif [[ "$(loaded_src)" != "$(installed_src)" ]]; then
     ok "AmneziaWG $AWG_MODULE_TAG установлен; работает пока модуль прежних исходников"
-    warn "применить: перезагрузка"
+    warn reboot_needed "применить: перезагрузка"
 else
     ok "AmneziaWG $AWG_MODULE_TAG установлен; он же и работает"
 fi

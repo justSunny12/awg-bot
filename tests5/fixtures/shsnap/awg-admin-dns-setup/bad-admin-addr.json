@@ -9,7 +9,7 @@
   ""
  ],
  "stderr": [
-  "ADMIN_ADDR не адрес: 10.255.53",
+  "[admin-dns:ОШИБКА[arg_shape]] ADMIN_ADDR не адрес: 10.255.53",
   ""
  ],
  "calls": [],

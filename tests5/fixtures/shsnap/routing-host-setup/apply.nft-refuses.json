@@ -43,7 +43,7 @@
  ],
  "stderr": [
   "Error: syntax error",
-  "nft отверг таблицу inet awg_bot_dns — перехват DNS не поставлен",
+  "ОШИБКА[nft_rejected]: nft отверг таблицу inet awg_bot_dns — перехват DNS не поставлен",
   ""
  ],
  "calls": [

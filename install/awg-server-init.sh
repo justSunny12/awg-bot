@@ -48,10 +48,10 @@ SYSCTL_FILE="/etc/sysctl.d/99-awg-bot.conf"
 PLAN=0; READ=0
 case "${1:-}" in --plan) PLAN=1 ;; --read) READ=1 ;; esac
 [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]] && { awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0; }
-die() { printf '[awg-server:ОШИБКА] %s\n' "$*" >&2; exit 1; }
+die() { local code="$1"; shift; printf '[awg-server:ОШИБКА[%s]] %s\n' "$code" "$*" >&2; exit 1; }
 say() { printf '[awg-server] %s\n' "$*" >&2; }
-[[ "$PLAN" -eq 1 || "$READ" -eq 1 || "${EUID:-$(id -u)}" -eq 0 ]] || die "нужен root"
-[[ "$SUBNET_PREFIX" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "SUBNET_PREFIX вида X.Y.Z, получено '$SUBNET_PREFIX'"
+[[ "$PLAN" -eq 1 || "$READ" -eq 1 || "${EUID:-$(id -u)}" -eq 0 ]] || die not_root "нужен root"
+[[ "$SUBNET_PREFIX" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die arg_shape "SUBNET_PREFIX вида X.Y.Z, получено '$SUBNET_PREFIX'"
 
 SERVER_HOST_OCTET="1"      # адрес сервера в подсети; у прежней раскладки .0
 
@@ -85,15 +85,15 @@ if [[ -f "$CONF" ]]; then
     emit "${port:-}" 0
     exit 0
 fi
-[[ "$READ" -eq 0 ]] || die "конфига $CONF нет — читать нечего, сервер не создаю"
+[[ "$READ" -eq 0 ]] || die no_conf "конфига $CONF нет — читать нечего, сервер не создаю"
 
 for t in awg awg-quick; do
     command -v "$t" >/dev/null 2>&1 && continue
     [[ "$PLAN" -eq 1 ]] && { say "would: $t ещё нет — его ставит установка"; continue; }
-    die "$t не найден"
+    die tool_missing "$t не найден"
 done
 if ! modprobe amneziawg 2>/dev/null; then
-    [[ "$PLAN" -eq 1 ]] || die "модуль amneziawg не грузится"
+    [[ "$PLAN" -eq 1 ]] || die module "модуль amneziawg не грузится"
 fi
 
 rnd() {  # rnd MIN MAX — из /dev/urandom: shuf есть не везде, а $RANDOM даёт
@@ -103,7 +103,7 @@ rnd() {  # rnd MIN MAX — из /dev/urandom: shuf есть не везде, а 
     printf '%s' "$(( $1 + n % span ))"
 }
 [[ -n "$LISTEN_PORT" ]] || LISTEN_PORT="$(rnd 20000 60000)"
-[[ "$LISTEN_PORT" =~ ^[0-9]+$ ]] || die "LISTEN_PORT — число"
+[[ "$LISTEN_PORT" =~ ^[0-9]+$ ]] || die arg_shape "LISTEN_PORT — число"
 
 # ── обфускация: диапазоны приложения Amnezia ─────────────────────────────────
 JC="$(rnd 3 10)"; JMIN=50; JMAX=1000
@@ -160,6 +160,6 @@ sysctl -q -w net.ipv4.ip_forward=1
 
 # автозагрузка: в host-режиме интерфейс поднимает awg-quick@, и его надо включить
 systemctl enable --now "awg-quick@$AWG_IF" >/dev/null 2>&1 \
-    || { awg-quick down "$AWG_IF" >/dev/null 2>&1 || true; rm -f "$CONF"; die "awg-quick@$AWG_IF не поднялся — конфиг убран, смотри journalctl -u awg-quick@$AWG_IF -o short-iso"; }
+    || { awg-quick down "$AWG_IF" >/dev/null 2>&1 || true; rm -f "$CONF"; die iface_down_removed "awg-quick@$AWG_IF не поднялся — конфиг убран, смотри journalctl -u awg-quick@$AWG_IF -o short-iso"; }
 say "awg-quick@$AWG_IF включён и поднят"
 emit "$LISTEN_PORT" 1

@@ -46,4 +46,6 @@ CASES = [
          rules=(rule("systemctl is-active --quiet dnsmasq", rc=3),)),
     Case(S, "bad-addr", ("install", "10.8.1"),),
     Case(S, "usage", ()),
+    Case(S, "usage.unknown", ("bogus",)),
+    Case(S, "help", ("--help",)),
 ]

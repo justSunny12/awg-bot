@@ -9,7 +9,7 @@
   ""
  ],
  "stderr": [
-  "[resolver:ОШИБКА] dnsmasq не активен после запуска — journalctl -u dnsmasq -o short-iso -e; прежний конфиг возвращён",
+  "[resolver:ОШИБКА[dnsmasq_down]] dnsmasq не активен после запуска — journalctl -u dnsmasq -o short-iso -e; прежний конфиг возвращён",
   ""
  ],
  "calls": [

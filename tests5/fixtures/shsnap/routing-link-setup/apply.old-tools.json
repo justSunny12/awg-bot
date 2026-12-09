@@ -8,7 +8,7 @@
  },
  "rc": 1,
  "stdout": [
-  "ОШИБКА: amneziawg-tools первого поколения (amneziawg-tools v1.0.20231215).",
+  "ОШИБКА[awg_gen1]: amneziawg-tools первого поколения (amneziawg-tools v1.0.20231215).",
   "  Нужны v3+: диапазонные H1..H4 и совместимость с модулем ядра.",
   "  Собери из github.com/amnezia-vpn/amneziawg-tools и повтори.",
   ""

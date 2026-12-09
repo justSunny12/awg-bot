@@ -218,7 +218,7 @@ def _run_kernel(tmp_path, mode, *, module="", loaded="", tools="", lock=None,
            .replace('"/sys/module/$MODULE/srcversion"', f'"{syssrc}"'))
     if as_root:
         # prune/reload требуют root; в тесте подменяем проверку, а не права
-        src = src.replace('[[ "$PLAN" -eq 1 || "${EUID:-$(id -u)}" -eq 0 ]] || die "нужен root"',
+        src = src.replace('[[ "$PLAN" -eq 1 || "${EUID:-$(id -u)}" -eq 0 ]] || die not_root "нужен root"',
                           ': # root check disabled in test')
     run_me = tmp_path / "kernel.sh"
     run_me.write_text(src, encoding="utf-8")

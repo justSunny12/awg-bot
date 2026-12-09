@@ -4,7 +4,7 @@
  "env": {},
  "rc": 1,
  "stdout": [
-  "ОШИБКА: новых ключей (<R>/etc/amnezia/amneziawg/awglink.conf.next) нет — сначала --rekey-stage",
+  "ОШИБКА[no_next]: новых ключей (<R>/etc/amnezia/amneziawg/awglink.conf.next) нет — сначала --rekey-stage",
   ""
  ],
  "stderr": [

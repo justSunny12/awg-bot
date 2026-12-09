@@ -138,7 +138,7 @@ is_host() {     # имя или адрес IPv4 сервера: буквы, ци
 is_path() {     # абсолютный путь без «..» и без знаков, значимых для оболочки
     printf '%s\n' "$1" | awk 'NR > 1 || $0 !~ /^\/[A-Za-z0-9\/._+@-]*$/ || $0 ~ /(^|\/)\.\.(\/|$)/ { bad = 1 } END { exit (bad || NR != 1) }'
 }
-bad_value() { echo "routing-link-setup.sh: $1 не по форме — ничего не меняю" >&2; exit 3; }
+bad_value() { echo "routing-link-setup.sh: ОШИБКА[arg_shape]: $1 не по форме — ничего не меняю" >&2; exit 3; }
 
 LINK_IF="$(printf '%s' "${LINK_IF:-awglink}" | tr -cd 'A-Za-z0-9_.-' | cut -c1-15)"
 case "$LINK_IF" in ""|[!A-Za-z0-9]*) bad_value "имя интерфейса линка (LINK_IF)" ;; esac
@@ -239,19 +239,19 @@ case "${1:-}" in
     --join-drop)    MODE="join-drop" ;;
     ""|--plan)  MODE="plan" ;;
     -h|--help)  awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0 ;;
-    *) echo "неизвестный аргумент: $1" >&2; exit 2 ;;
+    *) echo "ОШИБКА[usage]: неизвестный аргумент: $1" >&2; exit 2 ;;
 esac
 # Подсеть пользователей нужна только режимам, которые пишут шлюзовую сторону
 # (AllowedIPs): юнит (--reassert, --down), откат и приём конфига зовут скрипт без неё.
 [ -z "$CLIENT_SUBNET" ] || is_net4 "$CLIENT_SUBNET" || bad_value "подсеть пользователей (CLIENT_SUBNET)"
 case "$MODE" in apply|rekey-stage)
     [ -n "$CLIENT_SUBNET" ] || {
-        echo "routing-link-setup.sh: нет значения: подсеть пользователей (CLIENT_SUBNET) — ничего не меняю" \
+        echo "routing-link-setup.sh: ОШИБКА[arg_missing]: нет значения: подсеть пользователей (CLIENT_SUBNET) — ничего не меняю" \
              "(значение даёт служба хоста; руками — из /etc/awg-bot/core/routing.env)" >&2
         exit 3; } ;;
 esac
 
-[ "$(id -u)" = "0" ] || { echo "нужен root"; exit 1; }
+[ "$(id -u)" = "0" ] || { echo "ОШИБКА[not_root]: нужен root"; exit 1; }
 
 say()  { printf '%s\n' "$*"; }
 step() { printf '\n── %s\n' "$*"; }
@@ -451,7 +451,7 @@ link_restart() {   # переподнять линк ВПС на том, что 
 # Порт, адреса /30 и Endpoint — те же: меняются ключи обеих сторон, PSK и
 # обфускация. Строка «rekey: …» последней — итог для бота.
 if [ "$MODE" = "rekey-stage" ]; then
-    [ -f "$CONF" ] && [ -f "$GW_CONF_OUT" ] || { say "ОШИБКА: линк $LINK_IF не настроен — менять нечего"; exit 1; }
+    [ -f "$CONF" ] && [ -f "$GW_CONF_OUT" ] || { say "ОШИБКА[no_conf]: линк $LINK_IF не настроен — менять нечего"; exit 1; }
     umask 077
     _port="$(awk '/^ListenPort/{print $3; exit}' "$CONF")"
     # хост — из настроек бота (ENDPOINT_HOST), как у --apply и документа:
@@ -461,7 +461,7 @@ if [ "$MODE" = "rekey-stage" ]; then
     else
         _ep="$(awk '/^Endpoint/{print $3; exit}' "$GW_CONF_OUT")"
     fi
-    [ -n "$_ep" ] && [ -n "$_port" ] || { say "ОШИБКА: в конфигах линка нет Endpoint или ListenPort"; exit 1; }
+    [ -n "$_ep" ] && [ -n "$_port" ] || { say "ОШИБКА[conf_incomplete]: в конфигах линка нет Endpoint или ListenPort"; exit 1; }
     LINK_PORT="$_port"
     gen_keys
     write_vps_conf "$CONF.next"
@@ -470,7 +470,7 @@ if [ "$MODE" = "rekey-stage" ]; then
     exit 0
 fi
 if [ "$MODE" = "rekey-commit" ]; then
-    [ -f "$CONF.next" ] && [ -f "$GW_CONF_OUT.next" ] || { say "ОШИБКА: новых ключей ($CONF.next) нет — сначала --rekey-stage"; exit 1; }
+    [ -f "$CONF.next" ] && [ -f "$GW_CONF_OUT.next" ] || { say "ОШИБКА[no_next]: новых ключей ($CONF.next) нет — сначала --rekey-stage"; exit 1; }
     umask 077
     cp -p "$CONF" "$CONF.prev"
     cp -p "$GW_CONF_OUT" "$GW_CONF_OUT.prev"
@@ -482,7 +482,7 @@ if [ "$MODE" = "rekey-commit" ]; then
         install -m 600 "$CONF.prev" "$CONF"; install -m 600 "$GW_CONF_OUT.prev" "$GW_CONF_OUT"
         rm -f "$CONF.prev" "$GW_CONF_OUT.prev"
         link_restart || true
-        say "ОШИБКА: линк на новых ключах не поднялся — прежние ключи на месте"
+        say "ОШИБКА[link_down_reverted]: линк на новых ключах не поднялся — прежние ключи на месте"
         exit 1
     fi
     say "rekey: committed"
@@ -495,7 +495,7 @@ if [ "$MODE" = "rekey-revert" ]; then
         install -m 600 "$CONF.prev" "$CONF"
         [ -f "$GW_CONF_OUT.prev" ] && install -m 600 "$GW_CONF_OUT.prev" "$GW_CONF_OUT"
         rm -f "$CONF.prev" "$GW_CONF_OUT.prev"
-        link_restart || { say "ОШИБКА: линк на прежних ключах не поднялся"; exit 1; }
+        link_restart || { say "ОШИБКА[link_down_prev]: линк на прежних ключах не поднялся"; exit 1; }
     fi
     say "rekey: reverted"
     exit 0
@@ -513,7 +513,7 @@ if [ "$MODE" = "join-revert" ]; then
     install -m 600 "$CONF.join-prev" "$CONF"
     [ -f "$GW_CONF_OUT.join-prev" ] && install -m 600 "$GW_CONF_OUT.join-prev" "$GW_CONF_OUT"
     rm -f "$CONF.join-prev" "$GW_CONF_OUT.join-prev"
-    link_restart || { say "ОШИБКА: линк на прежних ключах не поднялся"; exit 1; }
+    link_restart || { say "ОШИБКА[link_down_prev]: линк на прежних ключах не поднялся"; exit 1; }
     say "join: reverted"
     exit 0
 fi
@@ -529,8 +529,8 @@ if [ "$MODE" = "down" ]; then
 fi
 
 if [ "$MODE" = "adopt" ]; then
-    [ -f "$CONF" ] || { say "ОШИБКА: конфига линка $CONF нет — принимать нечего"; exit 1; }
-    SELF="$(install_self)" || { say "ОШИБКА: скрипт линка не встал в /usr/local/sbin"; exit 1; }
+    [ -f "$CONF" ] || { say "ОШИБКА[no_conf]: конфига линка $CONF нет — принимать нечего"; exit 1; }
+    SELF="$(install_self)" || { say "ОШИБКА[self_install]: скрипт линка не встал в /usr/local/sbin"; exit 1; }
     if [ ! -f "$UNIT_TEMPLATE" ] || ! grep -q -- '--down' "$UNIT_TEMPLATE"; then
         write_unit_template
         run systemctl daemon-reload
@@ -583,21 +583,21 @@ fi
 # Диапазонные H1..H4 понимают только утилиты v3+. Со старыми конфиг не
 # разберётся, и линк не поднимется — проверяем ДО генерации, а не после.
 if awg --version 2>/dev/null | grep -q 'v1\.'; then
-    say "ОШИБКА: amneziawg-tools первого поколения ($(awg --version 2>/dev/null))."
+    say "ОШИБКА[awg_gen1]: amneziawg-tools первого поколения ($(awg --version 2>/dev/null))."
     say "  Нужны v3+: диапазонные H1..H4 и совместимость с модулем ядра."
     say "  Собери из github.com/amnezia-vpn/amneziawg-tools и повтори."
     exit 1
 fi
 for t in awg awg-quick; do
     command -v "$t" >/dev/null 2>&1 || {
-        say "ОШИБКА: $t не найден. Собери amneziawg-tools из исходников."
+        say "ОШИБКА[tool_missing]: $t не найден. Собери amneziawg-tools из исходников."
         exit 1; }
 done
 # Порядок проверок важен: свой же поднятый линк держит порт, и проверка порта
 # первой сообщала бы «порт занят» вместо «уже настроено» — диагноз, уводящий в
 # сторону ровно после успешного запуска.
 if [ "$JOIN" = "1" ]; then
-    [ -n "$JOIN_ID" ] || { say "ОШИБКА: нет JOIN_ID — сопряжение без id не ставлю"; exit 1; }
+    [ -n "$JOIN_ID" ] || { say "ОШИБКА[arg_missing]: нет JOIN_ID — сопряжение без id не ставлю"; exit 1; }
     step "0. Линк слота на ключах токена"
     umask 077
     if [ "${JOIN_PREV:-0}" = "1" ] && [ -f "$CONF" ] && [ ! -f "$CONF.join-prev" ]; then
@@ -637,7 +637,7 @@ if [ -f "$CONF" ] && [ "$MODE" = "apply" ]; then
     exit 0
 fi
 if ss -lnup 2>/dev/null | grep -q ":$LINK_PORT "; then
-    say "ОШИБКА: порт $LINK_PORT занят кем-то другим (конфига $CONF нет)."
+    say "ОШИБКА[port_taken]: порт $LINK_PORT занят кем-то другим (конфига $CONF нет)."
     say "Кто держит:  ss -lnup | grep :$LINK_PORT"
     say "Взять другой:  LINK_PORT=51834 $0 --apply"
     exit 1
@@ -645,7 +645,7 @@ fi
 
 ENDPOINT_HOST="${ENDPOINT_HOST:-$(ip -4 addr show scope global 2>/dev/null \
     | awk '/inet /{print $2}' | cut -d/ -f1 | head -1)}"
-[ -n "$ENDPOINT_HOST" ] || { say "ОШИБКА: не определён внешний адрес. Задай ENDPOINT_HOST=..."; exit 1; }
+[ -n "$ENDPOINT_HOST" ] || { say "ОШИБКА[no_endpoint]: не определён внешний адрес. Задай ENDPOINT_HOST=..."; exit 1; }
 
 say "Параметры:"
 say "  интерфейс         : $LINK_IF ($LINK_VPS_ADDR ↔ $LINK_GW_ADDR)"
@@ -690,7 +690,7 @@ if ! run awg-quick up "$LINK_IF"; then
     else
         run rm -f "$CONF"
     fi
-    say "ОШИБКА: линк $LINK_IF не поднялся — конфиг стороны сервера AWG возвращён к прежнему"
+    say "ОШИБКА[link_down_reverted]: линк $LINK_IF не поднялся — конфиг стороны сервера AWG возвращён к прежнему"
     exit 1
 fi
 

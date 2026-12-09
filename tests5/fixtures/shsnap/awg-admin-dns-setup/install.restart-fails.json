@@ -7,7 +7,7 @@
   ""
  ],
  "stderr": [
-  "[admin-dns:ОШИБКА] резолвер админа не поднялся — journalctl -u awgbot-admin-dns -o short-iso -e",
+  "[admin-dns:ОШИБКА[dnsmasq_down]] резолвер админа не поднялся — journalctl -u awgbot-admin-dns -o short-iso -e",
   ""
  ],
  "calls": [

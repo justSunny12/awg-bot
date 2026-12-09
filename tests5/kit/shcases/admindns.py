@@ -33,4 +33,6 @@ CASES = [
     Case(S, "remove", ("remove",), seed={CONF: conf("10.8.1.1"), UNIT: "[Unit]\n"}, links=("awgadmdns",)),
     Case(S, "bad-admin-addr", ("install", "10.8.1.1"), env={"ADMIN_ADDR": "10.255.53"}),
     Case(S, "usage", ("bogus",)),
+    Case(S, "usage.empty", ()),
+    Case(S, "help", ("--help",)),
 ]

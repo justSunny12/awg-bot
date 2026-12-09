@@ -67,7 +67,7 @@ UNIT_FILE="${UNIT_FILE:-/etc/systemd/system/$ADMIN_UNIT.service}"
 MODE="${1:-}"; ARG="${2:-}"
 LOCK="${LOCK:-/run/$ADMIN_UNIT.lock}"
 log()  { printf '[admin-dns] %s\n' "$*"; }
-die()  { printf '[admin-dns:ОШИБКА] %s\n' "$*" >&2; exit 1; }
+die()  { local code="$1"; shift; printf '[admin-dns:ОШИБКА[%s]] %s\n' "$code" "$*" >&2; exit 1; }
 PLAN=0
 valid_addr() { [[ "$1" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; }
 render_conf() {  # render_conf UPSTREAM — конфиг экземпляра в stdout
@@ -140,7 +140,7 @@ restart_unit() {
 take_lock() {  # install — по одному: бот зовёт его с тика и с канала
     command -v flock >/dev/null 2>&1 || return 0
     exec 9>"$LOCK"
-    flock -w 60 9 || die "резолвер админа уже настраивается другим прогоном"
+    flock -w 60 9 || die locked "резолвер админа уже настраивается другим прогоном"
 }
 
 purge() {  # снять всё своё: юнит, интерфейс, конфиг
@@ -154,11 +154,11 @@ purge() {  # снять всё своё: юнит, интерфейс, конф�
 case "$MODE" in
     install|plan)
         [[ "$MODE" == "plan" ]] && PLAN=1
-        valid_addr "$ARG" || { echo "нужен адрес резолвера пользователей: $0 $MODE 10.8.1.1" >&2; exit 2; }
-        valid_addr "$ADMIN_ADDR" || { echo "ADMIN_ADDR не адрес: $ADMIN_ADDR" >&2; exit 2; }
-        [[ "$PLAN" -eq 1 || "${EUID:-$(id -u)}" -eq 0 ]] || die "нужен root"
+        valid_addr "$ARG" || { echo "[admin-dns:ОШИБКА[arg_shape]] нужен адрес резолвера пользователей: $0 $MODE 10.8.1.1" >&2; exit 2; }
+        valid_addr "$ADMIN_ADDR" || { echo "[admin-dns:ОШИБКА[arg_shape]] ADMIN_ADDR не адрес: $ADMIN_ADDR" >&2; exit 2; }
+        [[ "$PLAN" -eq 1 || "${EUID:-$(id -u)}" -eq 0 ]] || die not_root "нужен root"
         if [[ "$PLAN" -eq 0 ]] && ! command -v dnsmasq >/dev/null 2>&1; then
-            die "нет dnsmasq — сначала свой резолвер пользователей (awg-resolver-setup.sh install)"
+            die no_dnsmasq "нет dnsmasq — сначала свой резолвер пользователей (awg-resolver-setup.sh install)"
         fi
         [[ "$PLAN" -eq 1 ]] || take_lock
         first=0; [[ -f "$CONF" ]] || first=1
@@ -183,7 +183,7 @@ case "$MODE" in
             # конфиг не принят — работающий демон не трогаем
             if [[ -n "$prev" ]]; then cp "$prev" "$CONF"; rm -f "$prev"; fi
             [[ "$first" -eq 1 ]] && purge
-            die "конфиг резолвера админа отклонён dnsmasq — dnsmasq --test --conf-file=$CONF"
+            die dnsmasq_test "конфиг резолвера админа отклонён dnsmasq — dnsmasq --test --conf-file=$CONF"
         fi
         if ! restart_unit; then
             if [[ "$first" -eq 1 ]]; then
@@ -193,7 +193,7 @@ case "$MODE" in
             elif [[ -n "$prev" ]]; then
                 cp "$prev" "$CONF"; rm -f "$prev"; restart_unit || true
             fi
-            die "резолвер админа не поднялся — journalctl -u $ADMIN_UNIT -o short-iso -e"
+            die dnsmasq_down "резолвер админа не поднялся — journalctl -u $ADMIN_UNIT -o short-iso -e"
         fi
         [[ -n "$prev" ]] && rm -f "$prev"
         log "резолвер админа слушает $ADMIN_ADDR, остальное — к $ARG"
@@ -207,10 +207,16 @@ case "$MODE" in
         [[ -f "$CONF" && "$active" -eq 1 ]]
         ;;
     remove)
-        [[ "${EUID:-$(id -u)}" -eq 0 ]] || die "нужен root"
+        [[ "${EUID:-$(id -u)}" -eq 0 ]] || die not_root "нужен root"
         purge
         log "резолвер админа снят"
         ;;
+    -h|--help)
+        awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0 ;;
+    "")
+        awk 'NR>1 && !/^#/{exit} NR>1' "$0"
+        printf '[admin-dns:ОШИБКА[usage]] режим не назван\n' >&2; exit 2 ;;
     *)
-        awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 2 ;;
+        awk 'NR>1 && !/^#/{exit} NR>1' "$0"
+        printf '[admin-dns:ОШИБКА[usage]] неизвестный режим «%s»\n' "$MODE" >&2; exit 2 ;;
 esac

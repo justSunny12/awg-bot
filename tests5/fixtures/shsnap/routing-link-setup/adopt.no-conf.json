@@ -4,7 +4,7 @@
  "env": {},
  "rc": 1,
  "stdout": [
-  "ОШИБКА: конфига линка <R>/etc/amnezia/amneziawg/awglink.conf нет — принимать нечего",
+  "ОШИБКА[no_conf]: конфига линка <R>/etc/amnezia/amneziawg/awglink.conf нет — принимать нечего",
   ""
  ],
  "stderr": [

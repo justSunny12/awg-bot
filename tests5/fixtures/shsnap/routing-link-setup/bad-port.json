@@ -9,7 +9,7 @@
   ""
  ],
  "stderr": [
-  "routing-link-setup.sh: порт линка (LINK_PORT) не по форме — ничего не меняю",
+  "routing-link-setup.sh: ОШИБКА[arg_shape]: порт линка (LINK_PORT) не по форме — ничего не меняю",
   ""
  ],
  "calls": [],
