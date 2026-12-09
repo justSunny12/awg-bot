@@ -101,7 +101,9 @@ WORDS: Final[Mapping[Kind, Word]] = {
         "admin": F("sec_admin", need=False), "bot": F("sec_bot", need=False), "uplink": F("sec_uplink", need=False)}),
     "cfg_ack": Word("gateway", "cfg", fields={
         "gen": F("int"), "hash": F("hex16"), "applied": F("sections"), "wait": F("section_prints"),
-        "declined": F("section_prints"), "failed": F("section_reasons"), "retry": F("bool", need=False)}),
+        "declined": F("section_prints"), "failed": F("section_reasons"), "retry": F("bool", need=False),
+        # как и у `retry`, отсутствие значит «нет»: признак, которого обычно нет, едет только непустым
+        "unreverted": F("sections", need=False)}),
     # ── фиды локальной сети ──────────────────────────────────────────────────
     "lists": Word("server", "lists", fields={"hash": F("hex64"), "z": F("zblob")}),
     "lists_part": Word("server", "lists", fields={"hash": F("hex64"), "i": F("int"), "n": F("int"), "z": F("zblob")}),

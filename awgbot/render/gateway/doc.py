@@ -71,6 +71,28 @@ def env_failed(sections: Iterable[str], error: str) -> str:
             f"но она не применилась: {esc(error)}. Вернул прежнюю")
 
 
+def unreverted_left(sections: Iterable[str]) -> str:
+    """Что осталось новым после неудачного отката (`env`, `link`); пусто — не названо."""
+    got = set(sections)
+    if {"env", "link"} <= got:
+        return "остались новые настройки обвязки и конфиг линка"
+    if "env" in got:
+        return "остались новые настройки обвязки"
+    if "link" in got:
+        return "остался новый конфиг линка"
+    return ""
+
+
+def env_unreverted(sections: Iterable[str], error: str) -> str:
+    """Окружение и линк не применились, и прежнее не вернулось: «вернул прежнюю» было бы неправдой. Хвост про
+    связь — только когда не вернулся линк: по нему идёт канал к серверу."""
+    got = list(sections)
+    left = unreverted_left(got)
+    tail = "Загляни в «🩺 Здоровье»" + ("; связь с сервером AWG может пропасть" if "link" in got else "")
+    return (f"🔴 Сервер AWG прислал конфигурацию шлюза, но она не применилась: {esc(error)}. "
+            f"Вернуть прежнюю не удалось" + (f" — на шлюзе {left}" if left else "") + f". {tail}")
+
+
 def mail_why(why: str) -> str:
     """Причина отказа почты для человека: «IMAP imap.example.org:993: вход
     отклонён» → «IMAP <code>imap.example.org:993</code> — вход отклонён»,
@@ -144,6 +166,7 @@ def _keys(listed: str) -> list[str]:
 # отказа аплинка и почты.
 _NOTES: Final[dict[str, Callable[[str, list[str]], str]]] = {
     "env_failed": lambda why, keys: env_failed(keys, why or "ошибка"),
+    "env_unreverted": lambda why, keys: env_unreverted(keys, why or "ошибка"),
     "mail_ok": lambda why, keys: MAIL_OK,
     "mail_check_failed": lambda why, keys: mail_failed(mail_why(why), MAIL_FIX_TAIL),
     "bot_failed": lambda why, keys: token_failed(why or "ошибка"),

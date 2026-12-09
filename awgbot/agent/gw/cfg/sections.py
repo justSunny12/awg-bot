@@ -38,7 +38,8 @@ def server(ctx: Ctx, out: Outcome, name: str | None) -> str | None:
 def env_link(ctx: Ctx, out: Outcome, env: EnvPut, link: LinkConf | None) -> bool:
     """Строки юнита и конфиг линка — одной транзакцией `gw.host`. Ответ — идти ли дальше: временный отказ (юнит ещё
     применяет, обвязка занята, служба хоста не ответила — ничего не тронуто или строки возвращены) — ответ с
-    `retry` без остальных разделов и без события: сервер повторит документ."""
+    `retry` без остальных разделов и без события: сервер повторит документ. Отказ по существу, после которого откат
+    не вернул прежнее, — `Outcome.unreverted` и пояснение `env_unreverted` вместо `env_failed`."""
     try:
         got = ctx.host.apply(env, link)
     except ApiError as e:
@@ -71,6 +72,11 @@ def env_link(ctx: Ctx, out: Outcome, env: EnvPut, link: LinkConf | None) -> bool
     out.failed["env"] = why
     if link is not None:
         out.failed["link"] = why
+    out.unreverted = [s for s in reply.unreverted(got) if s in out.failed]
+    if out.unreverted:
+        # откат не вернул прежнее: «вернул прежнюю» было бы неправдой — человеку и серверу названо, что осталось новым
+        out.note("env_unreverted", got.detail, tuple(out.unreverted))
+        return True
     # человеку — что именно сервер прислал и что не применилось (как прежде), а не «окружение»
     out.note("env_failed", got.detail, tuple(str(k).lower() for k in (*ENV_KEYS, "link") if k in got.changed))
     return True

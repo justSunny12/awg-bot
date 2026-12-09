@@ -96,7 +96,8 @@ class Doc:
 class Ack:
     """Ответ шлюза `cfg_ack`: применённое, ждущее человека и отклонённое (раздел → отпечаток серверного
     значения), не применившееся (раздел или «*» — документ целиком → причина семейства `cfg`), `retry` —
-    временный отказ: сервер повторит."""
+    временный отказ: сервер повторит; `unreverted` — разделы из `failed`, чьё прежнее значение не вернулось (на
+    шлюзе стоит не прежнее: откат не удался)."""
     gen: int
     hash: Print
     applied: tuple[SectionName, ...]
@@ -104,6 +105,7 @@ class Ack:
     declined: Mapping[SectionName, Print]
     failed: Mapping[SectionName | Literal["*"], Reason]
     retry: bool = False
+    unreverted: tuple[SectionName, ...] = ()
 
 
 def build(doc: Doc) -> dict[str, Json]:
@@ -143,11 +145,16 @@ def ack_build(ack: Ack) -> dict[str, Json]:
         "failed": {s: pack_reason("cfg", r) for s, r in ack.failed.items()}}
     if ack.retry:
         body["retry"] = True
+    unreverted = set(ack.unreverted)
+    if unreverted:
+        body["unreverted"] = [s for s in SECTIONS if s in unreverted]
     return body
 
 
 def ack_parse(body: Mapping[str, Json]) -> Ack:
-    """Только известные разделы, отпечатки — hex, причины — `reasons.parse_reason("cfg", …)`."""
+    """Только известные разделы, отпечатки — hex, причины — `reasons.parse_reason("cfg", …)`; в `unreverted` —
+    только разделы, которые есть в разобранном `failed` (не применилось и не вернулось — о том, чего нет в отказе,
+    признак ничего не говорит)."""
     src = body if isinstance(body, Mapping) else {}
     applied = src.get("applied")
     prints: dict[str, dict[SectionName, Print]] = {"wait": {}, "declined": {}}
@@ -161,10 +168,13 @@ def ack_parse(body: Mapping[str, Json]) -> Ack:
         for s in (*SECTIONS, "*"):
             if s in raw_failed:
                 failed[cast(SectionName, s)] = parse_reason("cfg", raw_failed[s])
+    raw_back = src.get("unreverted")
+    back = raw_back if isinstance(raw_back, list) else []
     gen = src.get("gen")
     return Ack(gen=gen if isinstance(gen, int) and not isinstance(gen, bool) else 0, hash=_hex(src.get("hash"), 16),
                applied=tuple(s for s in SECTIONS if isinstance(applied, list) and s in applied),
-               wait=prints["wait"], declined=prints["declined"], failed=failed, retry=src.get("retry") is True)
+               wait=prints["wait"], declined=prints["declined"], failed=failed, retry=src.get("retry") is True,
+               unreverted=tuple(s for s in SECTIONS if s in back and s in failed))
 
 
 # ── форма разделов: только известные ключи, строки с потолком (значения проверяет check) ──

@@ -13,6 +13,7 @@ from typing import Any, Callable, Final, Sequence
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, ref, template
+from awgbot.render.gateway.doc import unreverted_left
 from awgbot.render.words import entity, esc_blank as esc, items
 
 DRIFT_MAX_LINES: Final = 20                  # строк на группу устройств в уведомлении; дальше «…и ещё N»
@@ -26,6 +27,9 @@ ENV_KEYS: Final = {
     "peer_lan_nets": ("PEER_LAN_NETS", "локальные подсети других шлюзов"),
 }
 LINK_ROW: Final = ("link", "конфиг линка", "", "")
+ENV_ROW: Final = ("env", "настройки обвязки", "", "")
+# элементы «не применил и не вернул прежнее» → строка заголовка и раздел документа
+UNREVERTED: Final = {"env_unreverted": (ENV_ROW, "env"), "link_unreverted": (LINK_ROW, "link")}
 
 # группы устройств администратора: (одно, несколько)
 ADMIN_MISSING: Final = ("На шлюзе не помечено как устройство администратора:",
@@ -73,38 +77,50 @@ def admin_group(addrs: Sequence[str], names: dict[str, str], words: tuple[str, s
     return out
 
 
-def drift_text(link: str, rows: Sequence[Any], why: str, admin: Sequence[str], whole: str) -> str:
+def drift_text(link: str, rows: Sequence[Any], why: str, admin: Sequence[str], whole: str,
+               unreverted: Sequence[str] = ()) -> str:
     """Конфигурация неактуальна: `rows` — (ключ, имя, у сервера, на шлюзе); `why` — отказ
     шлюза; `admin` — строки устройств администратора (на месте их ключа); `whole` —
-    ссылка «весь список», когда значения в строках обрезаны (пусто — не обрезаны)."""
+    ссылка «весь список», когда значения в строках обрезаны (пусто — не обрезаны);
+    `unreverted` — разделы (`env`, `link`), которые шлюз не применил и не вернул прежними."""
     names = ", ".join(_html.escape(human, quote=False) for _k, human, _m, _t in rows)
     lines = [f"🛰 {link}: конфигурация неактуальна — {names}"]
     if why:
         lines.append(f"Шлюз не применил: {_html.escape(why, quote=False)}")
+    back = len(lines)
     for key, human, mine, theirs in rows:
         if key == "ADMIN_IPS":
             lines += list(admin)
-        elif key == "link":
-            continue                                  # конфиг линка назван в заголовке, значений у него нет
+        elif key in ("link", "env"):
+            continue                                  # назван в заголовке, значений у него нет
         else:
             lines.append(drift_lines([(key, human, mine, theirs)], html=True)[0])
     if whole:
         # значения обрезаны до 160 знаков — молча не режем: целиком на экране расхождения
         lines.append("Значения целиком — " + whole)
+    left = unreverted_left(unreverted)
+    if left:
+        # середина многострочного уведомления — с точкой, последняя строка — без
+        tail = "." if len(lines) > back else ""
+        lines.insert(back, f"Шлюз не применил конфигурацию и не вернул прежнюю: на нём {left}{tail}")
     return "\n".join(lines)
 
 
 # ── шаблон ───────────────────────────────────────────────────────────────────
 
 def _rows(found: Sequence[dict[str, Any]]) -> list[tuple[str, str, str, str]]:
-    """Строки расхождения (ключ, имя, у сервера, на шлюзе) из элементов `env` и `contract` по порядку."""
+    """Строки расхождения (ключ, имя, у сервера, на шлюзе) из элементов `env`, `contract` и `*_unreverted` по
+    порядку."""
     rows = []
     for item in found:
-        if item.get("kind") == "env" and str(item.get("key") or "") in ENV_KEYS:
+        kind = item.get("kind")
+        if kind == "env" and str(item.get("key") or "") in ENV_KEYS:
             key, human = ENV_KEYS[str(item["key"])]
             rows.append((key, human, str(item.get("mine") or ""), str(item.get("theirs") or "")))
-        elif item.get("kind") == "contract":
+        elif kind == "contract":
             rows.append(LINK_ROW)
+        elif kind in UNREVERTED:
+            rows.append(UNREVERTED[str(kind)][0])
     return rows
 
 
@@ -121,5 +137,6 @@ def _drift(s: Shown) -> str:
         # устройств в событии нет — строка называет адрес
         addrs = [str(i.get("mine") or i.get("theirs") or "") for i in found if i.get("kind") == group]
         admin += admin_group(addrs, {}, words, DRIFT_MAX_LINES, more)
+    back = [UNREVERTED[str(i["kind"])][1] for i in found if i.get("kind") in UNREVERTED]
     return drift_text(ref("slot", slot, esc(name)), _rows(found), "", admin,
-                      ref("drift", slot, "весь список") if s.get("cut") else "")
+                      ref("drift", slot, "весь список") if s.get("cut") else "", back)

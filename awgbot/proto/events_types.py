@@ -64,7 +64,8 @@ RECORDS: Final[Mapping[str, Mapping[str, str]]] = {
     # принято (`settings.model.FlawWhy`), что записано в файле (как лежит, обрезано до 64 знаков; пусто у `file`)
     "setting_flaw": {"file": "str", "key": "str", "why": "reason_code", "value": "str"},
     # элемент расхождения конфигурации слота: kind — `slots.model.DriftKind`; key — `slots.model.DriftKey` (пусто —
-    # нет); mine — что выдал сервер; theirs — что стоит на шлюзе (значения настроек обвязки и номера аккаунтов)
+    # нет); mine — что выдал сервер; theirs — что стоит на шлюзе (значения настроек обвязки и номера аккаунтов);
+    # у `contract`, `link_unreverted`, `env_unreverted` (шлюз не применил и не вернул прежнее) значений нет
     "drift_item": {"kind": "reason_code", "key": "reason_code?", "mine": "str", "theirs": "str"},
     # адрес, с которого шлюз приходил в сессию сопряжения, и имя хоста из его приветствия (пусто — не назвал)
     "join_host": {"addr": "address", "host": "str"},

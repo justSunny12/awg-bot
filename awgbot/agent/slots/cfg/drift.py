@@ -4,7 +4,10 @@
 раздела `env`). Снимка нет — расхождений не выдумываем. Элементы: `env` — ключ обвязки (что у сервера, что на
 шлюзе); устройства администратора, если разошлись их адреса, — каждое отдельно: у сервера, но не на шлюзе
 (`admin_missing`), на шлюзе — адрес живого устройства другого профиля (`admin_alien`) или удалённого устройства
-(`admin_gone`); `contract` — шлюз отверг конфиг линка текущего документа. Имена устройств по адресам называет показ.
+(`admin_gone`); `contract` — шлюз отверг конфиг линка текущего документа (`link_unreverted` — и не вернул прежний);
+`env_unreverted` — шлюз не применил настройки обвязки и не вернул прежние: стоящее тогда может совпасть с выданным,
+и элементов `env` нет, а на шлюзе всё равно не то, что было, — элемент идёт сам по себе, и отбоя, пока признак стоит,
+нет. Имена устройств по адресам называет показ.
 
 Событие — только о том, что канал сам не закроет: документ уходит шлюзу при каждом подключении, поэтому пока
 шлюз не на связи — молчим (расхождение видно в карточке), а на связи ждём итога доставки; остаётся то, что шлюз
@@ -92,14 +95,22 @@ def _admin(ctx: Ctx, mine: str, theirs: str) -> list[DriftItem]:
     return out
 
 
-def _failed(ctx: Ctx, slot: int) -> Collection[str]:
-    """Разделы, которые шлюз отверг в ответе на текущий документ (не временный отказ); иначе пусто."""
+def _failed(ctx: Ctx, slot: int) -> tuple[Collection[str], Collection[str]]:
+    """Разделы, которые шлюз отверг в ответе на текущий документ (не временный отказ), и те из них, чьё прежнее
+    значение он не вернул; иначе пусто."""
     was = cfg_doc.ack(ctx, slot)
     _gen, digest = cfg_doc.gen(ctx, slot)
-    failed = was.get("failed")
+    failed, back = was.get("failed"), was.get("unreverted")
     if not was or was.get("retry") or was.get("hash") != digest or not isinstance(failed, dict):
-        return ()
-    return set(failed)
+        return (), ()
+    return set(failed), {str(s) for s in back if s in failed} if isinstance(back, list) else set()
+
+
+def _link(back: Collection[str]) -> DriftItem:
+    return DriftItem(kind="link_unreverted" if "link" in back else "contract", key="", mine="", theirs="")
+
+
+_ENV_BACK: Final = DriftItem(kind="env_unreverted", key="", mine="", theirs="")
 
 
 def items(ctx: Ctx, row: SlotRow, snap: Snapshot | None,
@@ -120,8 +131,11 @@ def items(ctx: Ctx, row: SlotRow, snap: Snapshot | None,
 
 def read(ctx: Ctx, row: SlotRow) -> Drift:
     got, cut, _full = items(ctx, row, ctx.store.state.snap(row.id), VALUE_MAX)
-    if "link" in _failed(ctx, row.id):
-        got.append(DriftItem(kind="contract", key="", mine="", theirs=""))
+    failed, back = _failed(ctx, row.id)
+    if "env" in back:
+        got.insert(0, _ENV_BACK)
+    if "link" in failed:
+        got.append(_link(back))
     return Drift(slot=SlotId(row.id), items=got, cut=cut, told=bool(ctx.store.state.text("gw_drift_notified", row.id)))
 
 
@@ -139,12 +153,15 @@ def note(ctx: Ctx, row: SlotRow, live: bool) -> None:
     if snap is None or snap.bundle is None:
         return                                            # снимка нет — судить не по чему
     got, cut, full = items(ctx, row, snap, EVENT_CUT)
-    failed = _failed(ctx, slot) if live else ()
+    failed, back = _failed(ctx, slot) if live else ((), ())
     left = list(got) if "env" in failed or "*" in failed else []
     sig_src = [f"{k}={m}|{t}" for k, m, t in full] if left else []
+    if "env" in back:
+        left.insert(0, _ENV_BACK)
+        sig_src.append("env=unreverted")
     if "link" in failed:
-        left.append(DriftItem(kind="contract", key="", mine="", theirs=""))
-        sig_src.append("link=|")
+        left.append(_link(back))
+        sig_src.append("link=|unreverted" if "link" in back else "link=|")
     told = ctx.store.state.text("gw_drift_notified", slot) or ""
     ref = _slot.ref(slot, _slot.device_name(ctx, row.device))
     if not left:

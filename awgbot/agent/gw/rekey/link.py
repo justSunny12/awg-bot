@@ -19,7 +19,7 @@
 """
 from __future__ import annotations
 
-from typing import Literal, cast, get_args
+from typing import Final, Literal, cast, get_args
 
 from awgbot.agent.gw.host.model import Applied
 from awgbot.agent.gw.rekey.conf import priv_of
@@ -71,13 +71,20 @@ def put(ctx: Ctx, conf_text: str, joining: bool) -> tuple[Put, Applied | None, s
     return "ok", applied, ""
 
 
+# `link_refused` от службы хоста, когда скрипт не запускался (`failed{read | write | spawn}`): текст отказа —
+# `gw.host` пишет его как «операция: код причина …»; «линк не поднялся» тут было бы неправдой
+_NOT_RUN: Final = "link.gw_link_apply: failed"
+
+
 def why_of(applied: Applied | None) -> RekeyWhy:
     """Почему конфиг не встал — кодом провода: не записан — `conf`, линк не поднялся — `link_down`, служба хоста
-    отказала — `host`."""
+    отказала (в том числе скрипт не запускался) — `host`."""
     if applied is None:
         return "host"
     if applied.why == "link_write":
         return "conf"
+    if applied.why == "link_refused" and applied.detail.startswith(_NOT_RUN):
+        return "host"
     return "link_down"
 
 

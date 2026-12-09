@@ -280,6 +280,7 @@ class Channel:
 class CfgFailed:
     section: Literal[SectionName, "*"]                   # «*» — шлюз отверг документ целиком
     why: GwReason
+    unreverted: bool = False                             # шлюз не применил раздел и не вернул прежнее
 
 
 @dataclass(frozen=True)
@@ -306,7 +307,8 @@ class Cfg:
     uplink_print: KeyPrint
 
 
-DriftKind = Literal["env", "contract", "admin_missing", "admin_alien", "admin_gone"]
+DriftKind = Literal["env", "contract", "admin_missing", "admin_alien", "admin_gone", "link_unreverted",
+                    "env_unreverted"]
 DriftKey = Literal["", "admin_ips", "lan_subnets", "lan_mode", "resolver", "peer_lan_nets"]
 
 
@@ -316,8 +318,10 @@ class DriftItem:
     `contract` — шлюз отверг конфиг линка текущего документа (значений нет); `admin_*` — по адресам устройств
     администратора (`ADMIN_IPS` обвязки шлюза против адресов устройств профиля администратора): адрес у сервера, но
     не на шлюзе (`admin_missing`, адрес — `mine`), на шлюзе — адрес живого устройства другого профиля
-    (`admin_alien`) или удалённого устройства (`admin_gone`; адрес — `theirs`). У `contract` и `admin_*` ключа нет
-    (`key` пусто — в событии поле не называется)."""
+    (`admin_alien`) или удалённого устройства (`admin_gone`; адрес — `theirs`); `link_unreverted` — вместо
+    `contract`, когда шлюз отверг конфиг линка и не вернул прежний; `env_unreverted` — шлюз не применил настройки
+    обвязки и не вернул прежние (значений нет: стоящее видно элементами `env`, если снимок с ними расходится). У
+    `contract`, `*_unreverted` и `admin_*` ключа нет (`key` пусто — в событии поле не называется)."""
     kind: DriftKind
     key: DriftKey
     mine: Value
