@@ -729,7 +729,7 @@ ensure_ping() {
     # минимальных образах может отсутствовать
     command -v ping >/dev/null 2>&1 && return 0
     log "ставлю iputils-ping (пинг до шлюза по линку)…"
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -q iputils-ping >/dev/null 2>&1 \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 iputils-ping >/dev/null 2>&1 \
         || warn "iputils-ping не установился — «📡 Пинг» в карточке шлюза ответит «шлюз не отвечает»"
 }
 # Резолвер пользователей кладёт адреса ответов в наборы nftables (строки
@@ -765,13 +765,13 @@ ensure_python() {
     if detect_python; then log "Python: $PYBIN ($("$PYBIN" -V 2>&1))"; return; fi
     warn "не найден Python 3.12+ (нужен для StrEnum)."
     if command -v apt-get >/dev/null 2>&1 && confirm "Установить python3.12 через apt?" y; then
-        apt-get update -q || true
+        apt-get update -q -o DPkg::Lock::Timeout=120 || true
         if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -o DPkg::Lock::Timeout=120 python3.12 python3.12-venv 2>/dev/null; then
             # deadsnakes — PPA Ubuntu: на Debian он писал битый источник в apt
             if [[ "$(. /etc/os-release 2>/dev/null; printf '%s' "${ID:-}")" == "ubuntu" ]]; then
                 log "нет в штатных репозиториях — подключаю deadsnakes PPA…"
                 apt-get install -y -o DPkg::Lock::Timeout=120 software-properties-common
-                add-apt-repository -y ppa:deadsnakes/ppa; apt-get update -q || true
+                add-apt-repository -y ppa:deadsnakes/ppa; apt-get update -q -o DPkg::Lock::Timeout=120 || true
                 apt-get install -y -o DPkg::Lock::Timeout=120 python3.12 python3.12-venv
             else
                 die "в репозиториях этой системы нет Python 3.12: нужен Debian 13 (trixie) или Ubuntu 24.04+"

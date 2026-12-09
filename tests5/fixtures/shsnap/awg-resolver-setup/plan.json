@@ -8,7 +8,7 @@
   "  would: sed -i '/^bind-interfaces$/d' '<R>/etc/dnsmasq.d/awgbot-base.conf'",
   "[resolver] конфиг обвязки <R>/etc/dnsmasq.d/awgbot-base.conf приведён под резолвер бота",
   "[resolver] ставлю пакет dnsmasq…",
-  "  would: DEBIAN_FRONTEND=noninteractive apt-get install -y -q dnsmasq >/dev/null",
+  "  would: DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 dnsmasq >/dev/null",
   "  would: mkdir -p '<R>/etc/awg-bot' && touch '<R>/etc/awg-bot/dnsmasq.installed'",
   "  would: записать <R>/etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf",
   "  would: systemctl daemon-reload",

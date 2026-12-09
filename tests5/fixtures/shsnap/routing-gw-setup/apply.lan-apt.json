@@ -79,7 +79,7 @@
   "  $ install -m 0644 <R>/tmp/tmp.0000000004 <R>/etc/systemd/system/dnsmasq.service.d/awg-gw.conf",
   "  $ systemctl daemon-reload",
   "  ставлю dnsmasq и dnsutils",
-  "  $ apt-get update -q >/dev/null 2>&1 || true",
+  "  $ apt-get update -q -o DPkg::Lock::Timeout=120 >/dev/null 2>&1 || true",
   "  $ DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dnsmasq dnsutils",
   "  $ touch <R>/etc/awg-gw/dnsmasq.installed",
   "  $ printf 'net.ipv4.conf.eth0.rp_filter = 2\\n' > <R>/etc/sysctl.d/98-awg-gw-lan.conf",
@@ -89,7 +89,7 @@
   "  $ systemctl restart dnsmasq",
   "  списки — обновляет агент (первый раз через несколько минут); руками: <R>/usr/local/sbin/awg-lan-lists.sh",
   "  ставлю avahi-utils (обзор SMB-серверов этой подсети: для подсетей других шлюзов и устройств админа в туннеле)",
-  "  $ apt-get update -q >/dev/null 2>&1 || true",
+  "  $ apt-get update -q -o DPkg::Lock::Timeout=120 >/dev/null 2>&1 || true",
   "  $ DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold avahi-utils",
   "",
   "── Проверка",
@@ -481,7 +481,7 @@
    "rc": 0
   },
   {
-   "cmd": "apt-get update -q",
+   "cmd": "apt-get update -q -o DPkg::Lock::Timeout=120",
    "rc": 0
   },
   {
@@ -585,7 +585,7 @@
    "rc": 0
   },
   {
-   "cmd": "apt-get update -q",
+   "cmd": "apt-get update -q -o DPkg::Lock::Timeout=120",
    "rc": 0
   },
   {

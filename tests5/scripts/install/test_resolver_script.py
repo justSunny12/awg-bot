@@ -75,7 +75,7 @@ def test_install_writes_the_config_installs_the_package_and_restarts(host):
     assert "stop-dns-rebind" in text
     assert "address=/cloudflare-dns.com/" in text and "address=/use-application-dns.net/" in text
     log = host.log()
-    assert "apt-get install -y -q dnsmasq" in log, "юнита не было — пакет ставится"
+    assert "apt-get install -y -q -o DPkg::Lock::Timeout=120 dnsmasq" in log, "юнита не было — пакет ставится"
     assert log.index("apt-get") > 0
     assert "systemctl restart dnsmasq" in log and "systemctl daemon-reload" in log
     dropin = (host.dir / "dropin" / "awgbot-resolver.conf").read_text(encoding="utf-8")

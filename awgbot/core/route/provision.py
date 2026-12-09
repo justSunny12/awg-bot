@@ -5,8 +5,13 @@
     unit   есть ли у systemd юнит резолвера (`systemctl list-unit-files dnsmasq.service`);
            есть — в каком состоянии пакет резолвера у dpkg (`dpkg-query`, вторая буква
            статуса: `n` — пакета нет, юнит чужой; `i` без флага переустановки — на месте)
-    apt    юнита нет либо пакет не доустановлен — пакет резолвера (`apt-get install`):
-           пакет dnsmasq-base даёт только программу, а обвязке нужен юнит
+    apt    юнита нет либо пакет не доустановлен — пакет резолвера (`apt-get update`, затем
+           `apt-get install`): пакет dnsmasq-base даёт только программу, а обвязке нужен юнит;
+           оба вызова ждут замка dpkg — на свежем хосте его первые минуты держат плановые
+           обновления системы, и без ожидания установка отказывала сразу; списки — затем, чтобы
+           кандидат нашёлся на свежем образе; оба вызова вместе — в сроке шага. Отказ или срез
+           обновления по сроку — не отказ шага (как в скриптах поставки): со старыми списками
+           пакет обычно ставится, исход шага — по установке
     host   обвязка хоста (`routing-host-setup.sh --apply`)
     pin    её закрепление от перезагрузки (`--install-unit`)
     link   линк до шлюза (`routing-link-setup.sh --apply`)
@@ -46,6 +51,9 @@ _KEEPALIVE: Final = re.compile(r"[0-9]{1,5}(-[0-9]{1,5})?")
 # только желание (`hi` — придержан, но стоит), судит вторая
 _STATUS: Final = re.compile(r"[uihrp][ncHUFWti][ R]?")
 APT_ENV: Final = {"DEBIAN_FRONTEND": "noninteractive"}   # без терминала вопрос пакета повесил бы шаг до срока
+# доля срока шага `apt` у обновления списков: ожидание замка и загрузка списков; остальное —
+# установке, вместе — не дольше `STEP_S`, и срок развёртывания не растёт
+UPDATE_S: Final = 180.0
 
 Step = Ran[Literal["done"]]                # исход шага: `how` у удачи один — `done`
 
@@ -94,19 +102,24 @@ class Provision:
         listed = self._step(["systemctl", "list-unit-files", RESOLVER_UNIT], UNIT_S)
         if isinstance(listed, Ran):
             return _end("unit", listed)
-        steps: list[tuple[ProvStep, list[str], Mapping[str, str]]] = []
+        steps: list[tuple[ProvStep, list[str], Mapping[str, str], float]] = []
         # код 0 и имя в выводе — юнит есть; иной код — systemd такого не знает
         need = listed.code != 0 or RESOLVER_UNIT not in listed.out or self._unfinished()
         if isinstance(need, Ran):
             return _end("unit", need)
         if need:
-            steps.append(("apt", ["apt-get", "install", "-y", "--no-install-recommends", RESOLVER_PACKAGE], APT_ENV))
-        steps += [("host", [folder + HOST_SCRIPT, "--apply"], host_env),
-                  ("pin", [folder + HOST_SCRIPT, "--install-unit"], host_env)]
-        steps.append(self._link_step(folder, host_env["CLIENT_SUBNET"], keepalive))
+            # ожидание замка — как у скриптов поставки; литералом: его видит сторож вызовов apt.
+            # Исход обновления не судится: один сломанный сторонний источник роняет `update`
+            # кодом 100, а установка со старыми списками прошла бы — шаг судит она
+            self._step(["apt-get", "update", "-q", "-o", "DPkg::Lock::Timeout=120"], UPDATE_S, APT_ENV)
+            steps.append(("apt", ["apt-get", "install", "-y", "--no-install-recommends",
+                                  "-o", "DPkg::Lock::Timeout=120", RESOLVER_PACKAGE], APT_ENV, STEP_S - UPDATE_S))
+        steps += [("host", [folder + HOST_SCRIPT, "--apply"], host_env, STEP_S),
+                  ("pin", [folder + HOST_SCRIPT, "--install-unit"], host_env, STEP_S)]
+        steps.append((*self._link_step(folder, host_env["CLIENT_SUBNET"], keepalive), STEP_S))
         last: Step = scriptout.ok("done")
-        for name, argv, env in steps:
-            done = self._step(argv, STEP_S, env)
+        for name, argv, env, limit in steps:
+            done = self._step(argv, limit, env)
             if isinstance(done, Ran):
                 return _end(name, done)
             text = (done.out + done.err).strip()

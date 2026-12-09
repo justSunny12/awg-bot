@@ -635,7 +635,7 @@ def test_headers_come_from_the_flavour_package_on_raspberry_pi(kernel):
     assert 'if [[ "$krel" == *+rpt-* ]]; then' in body
     rpi = body.split('if [[ "$krel" == *+rpt-* ]]; then', 1)[1].split("else", 1)[0]
     assert rpi.index('"linux-headers-$flavour"') < rpi.index('"linux-headers-$krel"')
-    assert "DPkg::Lock::Timeout=120" in body and "apt-get update -q || true" in body
+    assert "DPkg::Lock::Timeout=120" in body and "apt-get update -q -o DPkg::Lock::Timeout=120 || true" in body
 
 
 def test_kernel_updater_hands_the_archive_path_to_post_update_for_cleanup():

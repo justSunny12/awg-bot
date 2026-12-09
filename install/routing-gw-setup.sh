@@ -2591,8 +2591,8 @@ DOHEOF
     if ! command -v dnsmasq >/dev/null 2>&1 || ! command -v dig >/dev/null 2>&1; then
         say "  ставлю dnsmasq и dnsutils"
         _had_dnsmasq=0; command -v dnsmasq >/dev/null 2>&1 && _had_dnsmasq=1
-        show "apt-get update -q >/dev/null 2>&1 || true"
-        [ "$MODE" = "plan" ] || apt-get update -q >/dev/null 2>&1 || true
+        show "apt-get update -q -o DPkg::Lock::Timeout=120 >/dev/null 2>&1 || true"
+        [ "$MODE" = "plan" ] || apt-get update -q -o DPkg::Lock::Timeout=120 >/dev/null 2>&1 || true
         # confdef/confold — на вопрос о конфигах отвечать самим, без терминала
         # (юнит его не даёт); Lock::Timeout — OMV мог держать dpkg своим apt
         show "DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dnsmasq dnsutils"
@@ -2696,8 +2696,8 @@ fi
 if [ -n "${LAN_SUBNETS:-}" ] && systemctl is-active --quiet avahi-daemon 2>/dev/null \
         && ! command -v avahi-browse >/dev/null 2>&1; then
     say "  ставлю avahi-utils (обзор SMB-серверов этой подсети: для подсетей других шлюзов и устройств админа в туннеле)"
-    show "apt-get update -q >/dev/null 2>&1 || true"
-    [ "$MODE" = "plan" ] || apt-get update -q >/dev/null 2>&1 || true
+    show "apt-get update -q -o DPkg::Lock::Timeout=120 >/dev/null 2>&1 || true"
+    [ "$MODE" = "plan" ] || apt-get update -q -o DPkg::Lock::Timeout=120 >/dev/null 2>&1 || true
     show "DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold avahi-utils"
     [ "$MODE" = "plan" ] || DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold avahi-utils \
         || say "  avahi-utils не установился — SMB-серверы этой подсети по именам не видны, остальное работает"

@@ -15,6 +15,7 @@ import pytest
 
 from awgbot.core.job.model import JOB_ID
 from awgbot.core.route.model import PROVISION_S, STEP_S, UNIT_S, HostParams
+from awgbot.core.route.provision import UPDATE_S
 
 from tests5.core.route import _make
 from tests5.core.route._make import HOST_SCRIPT, LINK_SCRIPT
@@ -82,7 +83,7 @@ def test_without_the_resolver_unit_the_package_goes_first(core_system, core_as, 
 
 def test_a_failed_package_stops_everything_and_is_named(core_system, core_as, scripts):
     core_system.program("systemctl", out=UNITS_WITHOUT, has=["list-unit-files"])
-    core_system.program("apt-get", code=100, err="E: Unable to locate package dnsmasq\n")
+    core_system.program("apt-get", code=100, err="E: Unable to locate package dnsmasq\n", args=["install"])
     agent, job, ran = _run(core_as)
     got = agent.call("route.provision_result", job=job)
     assert got.step == "apt", got
@@ -352,3 +353,48 @@ def test_the_provision_deadline_covers_every_step_at_its_own_limit():
 def test_a_silent_package_read_is_a_timeout_of_the_unit_step(core_system, core_fast, core_as, scripts):
     core_system.program("dpkg-query", hang=True)
     _unit_refused(core_system, core_as, "timeout")
+
+
+def test_the_package_step_updates_the_lists_first_and_both_calls_wait_for_the_dpkg_lock(core_system, core_as,
+                                                                                         scripts):
+    """На свежем хосте замок dpkg первые минуты держат плановые обновления системы: без ожидания
+    установка отказывала сразу. Списки обновляются до установки — кандидат на свежем образе."""
+    core_system.program("systemctl", out=UNITS_WITHOUT, has=["list-unit-files"])
+    _, _, ran = _run(core_as)
+    outcome.assert_ran(ran, "ok", how="done")
+    calls = [c.args for c in core_system.calls("apt-get")]
+    assert [a[0] for a in calls] == ["update", "install"], calls
+    for args in calls:
+        i = args.index("-o")
+        assert args[i + 1] == "DPkg::Lock::Timeout=120", args
+
+
+@pytest.mark.parametrize("answer", [
+    {"code": 100, "err": "E: Some index files failed to download\n"},
+    {"hang": True},
+])
+def test_a_failed_or_cut_list_update_does_not_stop_the_install(core_system, core_faster, core_as, scripts, answer):
+    """Сломанный сторонний источник роняет обновление списков, а установка со старыми списками
+    проходит: шаг судит установка, как в скриптах поставки и до обновления списков вовсе."""
+    core_system.program("systemctl", out=UNITS_WITHOUT, has=["list-unit-files"])
+    core_system.program("apt-get", args=["update"], **answer)
+    _, _, ran = _run(core_as)
+    outcome.assert_ran(ran, "ok", how="done")
+    assert [c.args[0] for c in core_system.calls("apt-get")] == ["update", "install"]
+    assert _steps(core_system)[0] == "apt", _steps(core_system)
+
+
+def test_after_a_failed_list_update_the_install_still_judges_the_step(core_system, core_as, scripts):
+    core_system.program("systemctl", out=UNITS_WITHOUT, has=["list-unit-files"])
+    core_system.program("apt-get", code=100, args=["update"])
+    core_system.program("apt-get", code=100, err="E: Unable to locate package dnsmasq\n", args=["install"])
+    agent, job, _ = _run(core_as)
+    got = agent.call("route.provision_result", job=job)
+    assert got.step == "apt", got
+    outcome.assert_ran(got.ran, "refused", why="pkg_install")
+    assert _steps(core_system) == ["apt"], _steps(core_system)
+
+
+def test_the_list_update_and_the_install_fit_the_package_step_limit():
+    """Обновление списков — доля срока шага `apt`: срок развёртывания не растёт."""
+    assert 0 < UPDATE_S < STEP_S

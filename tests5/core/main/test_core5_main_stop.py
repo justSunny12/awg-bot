@@ -183,7 +183,7 @@ def test_a_stop_in_the_middle_of_the_package_step_waits_for_it_and_the_next_star
         assert first.proc.poll() is None, "процесс вышел, не дождавшись задания"
         go.touch()
         assert first.proc.wait(WAIT_S) == 0
-        assert marks.read_text().split() == ["start", "end"], "шаг пакета оборван остановкой"
+        assert marks.read_text().split() == ["start", "end"] * 2, "шаг пакета оборван остановкой"
         assert _jobs_lock_free(system), "замок заданий держится после выхода процесса"
     finally:
         go.touch()
@@ -200,7 +200,7 @@ def test_a_stop_in_the_middle_of_the_package_step_waits_for_it_and_the_next_star
         assert ran.end == "ok", ran
         [ask] = system.calls("dpkg-query")
         assert "dnsmasq" in ask.args, ask.argv
-        assert marks.read_text().split() == ["start", "end"], "пакет ставился второй раз"
+        assert marks.read_text().split() == ["start", "end"] * 2, "пакет ставился второй раз"
         assert second.stop() == 0
     finally:
         second.close()
@@ -298,7 +298,7 @@ def test_c_stop_answers_a_job_wait_at_once_but_still_waits_for_the_job(system):
         assert core.proc.poll() is None, "процесс вышел, не дождавшись задания"
         go_file.touch()
         assert core.proc.wait(WAIT_S) == 0
-        assert marks.read_text().split() == ["start", "end"], "шаг пакета оборван остановкой"
+        assert marks.read_text().split() == ["start", "end"] * 2, "шаг пакета оборван остановкой"
     finally:
         go_file.touch()
         core.close()

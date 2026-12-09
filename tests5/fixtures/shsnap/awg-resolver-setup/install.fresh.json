@@ -31,7 +31,7 @@
    "rc": 0
   },
   {
-   "cmd": "apt-get install -y -q dnsmasq",
+   "cmd": "apt-get install -y -q -o DPkg::Lock::Timeout=120 dnsmasq",
    "rc": 0
   },
   {

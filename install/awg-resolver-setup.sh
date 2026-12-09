@@ -219,12 +219,13 @@ ensure_package() {
     fi
     # Конфиг уже лежит — полный пакет при установке стартует сервис, и с нашим
     # listen-address он поднимется только на наших адресах, не перебив
-    # systemd-resolved на 127.0.0.53.
+    # systemd-resolved на 127.0.0.53. Замок dpkg ждём: на свежем хосте его первые
+    # минуты держат плановые обновления системы, и без ожидания установка падала сразу.
     log "ставлю пакет dnsmasq…"
     if [[ "$PLAN" -eq 1 ]]; then
-        would "DEBIAN_FRONTEND=noninteractive apt-get install -y -q dnsmasq >/dev/null"
+        would "DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 dnsmasq >/dev/null"
     else
-        DEBIAN_FRONTEND=noninteractive apt-get install -y -q dnsmasq >/dev/null \
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 dnsmasq >/dev/null \
             || die pkg_install "пакет dnsmasq не установился — apt-get install -y dnsmasq и повтори"
     fi
     # отметка не легла — не повод ронять резолвер: снятие тогда спросит человека

@@ -55,7 +55,7 @@ def test_the_plan_prints_every_command_as_before_and_runs_nothing(tmp_path):
         f"sed -i '/^bind-interfaces$/d' '{b}'",
         f"sed -i '/^cache-size=/d' '{b}'",
         f"sed -i '/^listen-address=10\\.8\\.1\\.1$/d' '{b}'",
-        "DEBIAN_FRONTEND=noninteractive apt-get install -y -q dnsmasq >/dev/null",
+        "DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 dnsmasq >/dev/null",
         "mkdir -p '<R>/etc/awg-bot' && touch '<R>/etc/awg-bot/dnsmasq.installed'",
         "systemctl daemon-reload",
         "systemctl enable --now dnsmasq >/dev/null 2>&1 || true",

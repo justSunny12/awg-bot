@@ -299,7 +299,7 @@ step_deps() {
     log "зависимости: ${pkgs[*]}"
     # update — чтобы кандидат нашёлся на свежем образе; Lock::Timeout — OMV
     # мог держать dpkg своим apt, и самообновление падало «ядро не собралось»
-    run env DEBIAN_FRONTEND=noninteractive apt-get update -q || true
+    run env DEBIAN_FRONTEND=noninteractive apt-get update -q -o DPkg::Lock::Timeout=120 || true
     run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         -o DPkg::Lock::Timeout=120 "${pkgs[@]}"
     [[ "$PLAN" -eq 1 ]] || [[ -e "/lib/modules/$krel/build/Makefile" ]] \
