@@ -22,12 +22,13 @@ from typing import Final
 from awgbot.agent.slots import _awaited as awaited
 from awgbot.agent.slots import _bare
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.channel import line, record
+from awgbot.agent.slots.channel import record
 from awgbot.agent.slots.channel.session import Sess
 from awgbot.agent.slots.model import Bot, BotIdent, Channel, SlotId, Version
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan.snapshot import Heard, Snapshot
+from awgbot.common.version import numbers
 from awgbot.proto import release as own_release
 from awgbot.proto.types import Addr4, IfName, Moment, Seconds
 
@@ -129,7 +130,7 @@ def channel(ctx: Ctx, sess: Sess | None, row: SlotRow) -> Channel:
     version = (sess.agent if sess is not None and sess.agent else "") or \
         (snap.agent_version if snap is not None and snap.agent_version else "")
     other = _bare.other(ctx, slot)
-    outdated = bool(other is None and line.ver(version) and line.ver(version) < line.ver(own_release.VERSION))
+    outdated = bool(other is None and numbers(version) and numbers(version) < numbers(own_release.VERSION))
     bot, no_bot = bots(ctx, slot, snap)
     attn = snap.attn if snap is not None and not no_bot and snap.attn else None
     since = rec.get("since") if rec is not None else None

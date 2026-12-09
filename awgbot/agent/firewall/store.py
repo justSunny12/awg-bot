@@ -8,17 +8,11 @@ from __future__ import annotations
 from typing import ContextManager, Final
 
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
-from awgbot.proto import owners
+from awgbot.agent.kernel.state import State, table_of
 
 OWNER: Final = "agent.firewall"
 MODULE: Final = "firewall"
 OPEN_SEEN: Final = "ssh_open_unresolved_seen"
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
-
 
 class Store:
     def __init__(self, kernel: Kernel, *, strict: bool = False) -> None:
@@ -42,4 +36,4 @@ class Store:
             self._state.put(OPEN_SEEN, "", skip_same=True)
 
 
-__all__ = ["MODULE", "OPEN_SEEN", "OWNER", "Store", "table_of"]
+__all__ = ["MODULE", "OPEN_SEEN", "OWNER", "Store"]

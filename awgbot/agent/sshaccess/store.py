@@ -11,18 +11,12 @@ from __future__ import annotations
 from typing import ContextManager, Final
 
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
-from awgbot.proto import owners
+from awgbot.agent.kernel.state import State, table_of
 
 OWNER: Final = "agent.sshaccess"
 MODULE: Final = "sshaccess"
 DRIFT_SEEN: Final = "ssh_port_drift_seen"
 CHANGE: Final = "port_change"
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 class Store:
@@ -58,4 +52,4 @@ class Store:
             self._state.put(CHANGE, value, skip_same=True)
 
 
-__all__ = ["CHANGE", "DRIFT_SEEN", "MODULE", "OWNER", "Store", "table_of"]
+__all__ = ["CHANGE", "DRIFT_SEEN", "MODULE", "OWNER", "Store"]

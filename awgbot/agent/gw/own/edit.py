@@ -13,8 +13,8 @@ from __future__ import annotations
 import logging
 from typing import Final
 
+from awgbot.agent.gw.channel.model import broken_of
 from awgbot.agent.gw.own import canon, edits
-from awgbot.agent.gw.own.apply import broken_of
 from awgbot.agent.gw.own.ctx import Ctx
 from awgbot.agent.gw.own.model import NO_HELPER, NOT_WRITTEN, Cmd, Domains, Edited, Result, Tail
 from awgbot.agent.kernel.host import HostRefused

@@ -19,8 +19,7 @@ from typing import ContextManager, Final
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
-from awgbot.proto import owners
+from awgbot.agent.kernel.state import State, table_of
 
 OWNER: Final = "agent.gw.rekey"
 MODULE: Final = "gw.rekey"
@@ -29,11 +28,6 @@ NEXT: Final = "next"
 PREV: Final = "prev"
 
 Rec = dict[str, object]
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 class Store:
@@ -72,4 +66,4 @@ class Store:
             self.put_text(PREV, "")
 
 
-__all__ = ["MODULE", "NEXT", "OWNER", "PREV", "Rec", "STATE", "Store", "table_of"]
+__all__ = ["MODULE", "NEXT", "OWNER", "PREV", "Rec", "STATE", "Store"]

@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import reasons
 from awgbot.core.dns.model import SmbService
+from awgbot.proto.errors import HostRefusal
 
 from ._make import LAN4, Scene, handler, peer_svc, record, svc_stand
 
@@ -79,6 +81,17 @@ def test_a_write_failure_says_write_and_marks_the_delivery_broken(tmp_path):
     ack = scene.said("peer_svc_ack")[-1]
     assert ack["ok"] is False and _why(ack) == "write"
     assert scene.notes() and scene.notes()[-1] != "", "поломка на шлюзе не отмечена"
+
+
+def test_no_space_on_the_gateway_is_marked_as_no_space(tmp_path):
+    """Служба хоста не записала — нет места: отметка поломки — `no_space` (слово системы, не «ввод-вывод»)."""
+    scene = Scene()
+    scene.fail["lan.services_put"] = HostRefused(HostRefusal(op="lan.services_put", code="failed", why="write",
+                                                             detail="ENOSPC"))
+    st, scene, part = svc_stand(tmp_path, scene)
+    handler(part, "peer_svc")(peer_svc(record("192.168.60.10")))
+    assert _why(scene.said("peer_svc_ack")[-1]) == "write"
+    assert scene.notes()[-1] == "no_space"
 
 
 def test_a_content_refusal_is_not_a_breakage_on_the_gateway(tmp_path):

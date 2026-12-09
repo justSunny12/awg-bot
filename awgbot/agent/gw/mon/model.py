@@ -1,9 +1,9 @@
-"""model.py — типы договора gw.mon: монитор шлюза; здесь же — листовые типы проверок шлюза.
+"""model.py — типы договора gw.mon: монитор шлюза.
 
-Листовая часть (`CheckCode`, `NoteCode`, `Note`, `Check`, `Group`) не импортирует ни одного модуля `gw.*`: её
-берут модули шлюза ниже монитора (`gw.host`, `gw.sshaccess`, `gw.lan`, `gw.own`, `gw.svc`) — они
-отдают проверки своих групп шагом такта монитора. Импортировать отсюда модулям ниже можно только эти типы, не `Api`.
-Проверки по каналу серверу не едут: слова по кодам — `render/gateway/checks.py`.
+Листовые типы проверок (`Check`, `CheckCode`, `Note`, `NoteCode`, `Group`, `Token`) — договор области
+`gw/model.py`: их берут и модули шлюза ниже монитора, а договор нижнего модуля не импортирует договор верхнего.
+Тип поля `Health.checks` — `Check` оттуда же. Здесь — правила монитора над группами проверок
+(`SOFT_GROUPS`, `QUIET_UNKNOWN`).
 
 Ресурсы хоста (процессор, память, диск), их серии и тревоги на шлюзе ведёт `health` в сборке шлюза
 монитор ведёт серии линка, выхода наружу, обвязки, VPN-транзита, ядер, питания и
@@ -14,82 +14,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
+from awgbot.agent.gw.model import Check, Group, Token
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.proto.types import Max, Min, Moment
 
 PUSH_JOB: Final = "gw.mon.push"                  # такт снимка: его будит и сам замер, в конце
 
-# ── листовые типы проверок ───────────────────────────────────────────────────
-Token = Annotated[str, Max(64)]                  # имя цепочки, набора, интерфейса, адрес, ядро — как пришло с хоста
-Group = Literal["", "lan", "svc", "own", "ssh"]       # группа проверки; пусто — обвязка
+# ── правила монитора над группами проверок ───────────────────────────────────
 SOFT_GROUPS: Final[tuple[Group, ...]] = ("lan", "svc", "own")     # не авария обвязки: своя серия либо без серии
 QUIET_UNKNOWN: Final[tuple[Group, ...]] = ("svc", "own", "ssh")          # «не проверено» этих групп — не проблема
-
-CheckCode = Literal[
-    # обвязка
-    "guard", "ip_forward", "masq_isolation", "chains", "forward_policy", "unit", "uplink_policy", "uplink_masq",
-    "client_masq", "router_masq",
-    # маршруты и подсети
-    "tg_route", "gh_route", "peer_nets",
-    # линк, ядро, выход наружу
-    "link", "module", "egress",
-    # VPN-транзит
-    "lists_script", "transit", "resolver", "upstream", "lan_table", "lists", "lan_traffic", "lan_dns", "own_lists",
-    # SMB
-    "smb_own", "smb_peers",
-    # SSH
-    "ssh_port", "ssh_filter",
-]
-
-# Код пояснения проверки. Данные — полями `Note`: `names` (что названо: цепочки, интерфейсы, подсети, ядра,
-# домены, адреса), `number` (сколько, мс, с, из скольких), `since` (с какого момента).
-NoteCode = Literal[
-    "unread",            # хост не ответил на чтение (проверка `ok=None` либо `False` по правилу проверки)
-    "off",               # функция выключена в обвязке (пересылка ядра выключена)
-    "absent",            # таблицы, интерфейса, юнита или файла итога обвязки нет
-    "subnet_missing", "subnet_unknown",          # маскарад и изоляция: подсеть пользователей (names) / не узнать
-    "missing",           # чего-то нет: цепочек, правил, наборов, маршрутов, ядер (names / number)
-    "foreign_drop",      # чужая политика пересылки DROP (names — политика)
-    "disabled",          # автозапуск юнита выключен (names — юнит)
-    "no_uplink",         # аплинка нет
-    "other_iface",       # маскарад пользователей не на интерфейсе маршрута по умолчанию (names — интерфейс)
-    "unconfirmed", "no_default_route", "no_gateway", "rule_extra", "outside_lan", "moved", "no_rule",
-                         # маскарад к роутеру (names — адрес; moved — было, стало)
-    "down", "never",     # линк опущен / рукопожатия не было
-    "silent",            # молчит (names — кто, since — с какого момента)
-    "all",               # модуль есть во всех ядрах (number — сколько)
-    "by_traffic", "by_probe",                    # выход наружу доказан трафиком / пробой (number — мс)
-    "first_tick",        # ждёт первого такта (счётчики локальной сети): не проверено ещё
-    "old_script", "failed", "no_link", "stale_server", "pending", "rejected", "synced", "first",
-                         # свои списки (number, names — домен; failed — код поломки в names; stale_server —
-                         # since: когда правки ушли серверу)
-    "count",             # SMB: сколько серверов (number)
-    "sshd_down",         # sshd не запущен (порт sshd узнан: слушателей нет)
-    "not_on_port",       # таблица обвязки не на порту sshd (number — порт sshd)
-    "no_filter_chain",   # фильтр включён, а цепочки `ssh_in` нет
-    "unknown",           # пояснение, которого этот выпуск не знает (страховка показа)
-]
-
-
-@dataclass(frozen=True)
-class Note:
-    """Пояснение проверки: код и его данные."""
-    code: NoteCode
-    names: tuple[Token, ...] = ()
-    number: int | None = None
-    since: Moment | None = None
-
-
-@dataclass(frozen=True)
-class Check:
-    """Проверка шлюза. `ok=None` — проверить нечем (не успех и не отказ); `off` — функция выключена (строка на
-    экран не идёт); `heal` — обвязка перевыставится сама в ближайшие минуты (жёлтая, в счёт проблем не идёт)."""
-    code: CheckCode
-    ok: bool | None
-    group: Group = ""
-    off: bool = False
-    heal: bool = False
-    note: Note | None = None
 
 
 # ── монитор ──────────────────────────────────────────────────────────────────
@@ -167,7 +100,7 @@ EGRESS_PROBE_S: Final = 3                        # с — соединение �
 EGRESS_RETURN_BYTES: Final = 4096                # улика «ответы из интернета ушли пользователям» сильнее пробы
 PUSH_GAP_S: Final = 2                            # снимок серверу — не чаще (механизм ядра `MIN_WAKE_GAP_S`)
 
-__all__ = ["PUSH_JOB", "Check", "CheckCode", "EGRESS_ALERT_STREAK", "EGRESS_IDLE_MULTIPLIER", "EGRESS_PORT", "EGRESS_PROBE_S",
-           "EGRESS_RETURN_BYTES", "EGRESS_TARGETS", "EgressBy", "Group", "Hardware", "Health", "LINK_ALERT_LOUD",
-           "LINK_ALERT_STREAK", "MONITOR_MINUTES", "Module", "Note", "NoteCode", "POWER_STREAK", "PUSH_GAP_S", "Power",
-           "QUIET_UNKNOWN", "SETTINGS", "SOFT_GROUPS", "Series", "TEMP_ALERT_C", "ThrottleCode", "Token"]
+__all__ = ["PUSH_JOB", "EGRESS_ALERT_STREAK", "EGRESS_IDLE_MULTIPLIER", "EGRESS_PORT", "EGRESS_PROBE_S",
+           "EGRESS_RETURN_BYTES", "EGRESS_TARGETS", "EgressBy", "Hardware", "Health", "LINK_ALERT_LOUD",
+           "LINK_ALERT_STREAK", "MONITOR_MINUTES", "Module", "POWER_STREAK", "PUSH_GAP_S", "Power",
+           "QUIET_UNKNOWN", "SETTINGS", "SOFT_GROUPS", "Series", "TEMP_ALERT_C", "ThrottleCode"]

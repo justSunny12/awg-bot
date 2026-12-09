@@ -13,7 +13,8 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.gw.host.model import Healed, Stale
-from awgbot.agent.gw.mon.model import Health, Hardware, Note, Power
+from awgbot.agent.gw.model import Note
+from awgbot.agent.gw.mon.model import Health, Hardware, Power
 
 from ._db import neighbour_write, other_write, scratch
 from ._make import MODULE_TAG, PERIOD_MIN, STATIC_MIN, chk, codes, in_tx, mon_stand, refusal, tick, warm

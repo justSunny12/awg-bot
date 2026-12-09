@@ -24,7 +24,8 @@ from dataclasses import dataclass
 from typing import Callable, Final, Literal
 
 from awgbot.agent.gw.mon._host import Host
-from awgbot.agent.gw.mon.model import Check, Hardware, Module, Note, Power, ThrottleCode, Token
+from awgbot.agent.gw.model import Check, Note, Token
+from awgbot.agent.gw.mon.model import Hardware, Module, Power, ThrottleCode
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Hardware as HostHardware
 from awgbot.agent.kernel.host import HostRefused

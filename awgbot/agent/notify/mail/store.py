@@ -12,19 +12,13 @@ from __future__ import annotations
 from typing import ContextManager, Final
 
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
-from awgbot.proto import owners
+from awgbot.agent.kernel.state import State, table_of
 
 OWNER: Final = "agent.notify.mail"
 MODULE: Final = "notify.mail"
 LOGIN: Final = "email_login"
 PASSWORD: Final = "email_password"
 CHECK: Final = "email_check"
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 class Store:
@@ -81,4 +75,4 @@ class Store:
         self._put(CHECK, "")
 
 
-__all__ = ["Store", "table_of"]
+__all__ = ["Store"]

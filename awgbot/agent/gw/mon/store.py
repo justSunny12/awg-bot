@@ -18,12 +18,12 @@ import json
 from dataclasses import replace
 from typing import ContextManager, Final, Mapping, cast, get_args
 
-from awgbot.agent.gw.mon.model import Check, CheckCode, Group, Health, Note, NoteCode, Series, Token
+from awgbot.agent.gw.model import Check, CheckCode, Group, Note, NoteCode, Token
+from awgbot.agent.gw.mon.model import Health, Series
 from awgbot.agent.health.model import Streak
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
-from awgbot.proto import owners
+from awgbot.agent.kernel.state import State, table_of
 from awgbot.proto.types import Moment
 
 OWNER: Final = "agent.gw.mon"
@@ -36,11 +36,6 @@ _NOTES: Final = frozenset(get_args(NoteCode))
 _GROUPS: Final = frozenset(get_args(Group))
 
 Rec = dict[str, object]
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 def _int(v: object) -> int | None:
@@ -165,4 +160,4 @@ class Store:
 
 
 __all__ = ["HEALTH", "MODULE", "OWNER", "SERIES", "Store", "check_of", "check_rec", "health_of", "health_rec",
-           "note_of", "note_rec", "table_of"]
+           "note_of", "note_rec"]

@@ -24,8 +24,9 @@ from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gwhost_api
 from awgbot.agent.gw.host.model import Link as GwLink, Plumbing
 from awgbot.agent.gw.lan import api as lan_api
+from awgbot.agent.gw.model import Check
 from awgbot.agent.gw.mon import api as mon_api
-from awgbot.agent.gw.mon.model import QUIET_UNKNOWN, Check, Hardware, Health
+from awgbot.agent.gw.mon.model import QUIET_UNKNOWN, Hardware, Health
 from awgbot.agent.gw.sshaccess import api as gwssh_api
 from awgbot.agent.gw.sshaccess.model import Always
 from awgbot.agent.gw.upd import api as upd_api

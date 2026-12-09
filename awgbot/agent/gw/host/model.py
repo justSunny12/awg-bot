@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.agent.firewall.model import NetAny
-from awgbot.agent.gw.mon.model import Check, Token
+from awgbot.agent.gw.model import Check, Token
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.wire.gwchan.vocab import EnvKey, Print
 from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Max, Moment, Net4, Port, SysText, WgKey
@@ -296,9 +296,6 @@ ACTIVATING: Final = "activating"                 # юнит обвязки ещ�
 UNIT_UNREAD: Final = "unit_unread"               # состояние юнита обвязки не прочитано (служба хоста не ответила)
 # `Reasserted("timeout", why=UNSURE)` — исход перезапуска юнита обвязки не узнан, и начат ли он — тоже
 UNSURE: Final = "unsure"
-# `failed{why}`
-NOT_INSTALLED: Final = "not_installed"           # обвязки на хосте нет (юнит не стоит)
-NO_PEER: Final = "no_peer"                       # пира линка в ядре нет или их не один
 
 # ── сроки ────────────────────────────────────────────────────────────────────
 REASSERT_GAP_S: Final = 600                      # перевыставление поводом такта — не чаще
@@ -321,7 +318,7 @@ SETTINGS: Final = (HANDSHAKE_MAX_AGE, UPLINK_INTERFACE)
 
 __all__ = ["ACTIVATING", "APPLYING", "Applied", "ApplyBack", "ApplyHow", "ApplyWhy", "Env", "FollowState",
            "Followed", "HANDSHAKE_MAX_AGE", "Handshake", "Healed", "INSTALL_WAIT_S", "LINK_PROBE_S", "Link", "LinkPeer",
-           "Mark", "NOT_INSTALLED", "NamedSet", "Plumbing", "Probe", "REASSERT_GAP_S", "REASSERT_WAIT_S",
+           "Mark", "NamedSet", "Plumbing", "Probe", "REASSERT_GAP_S", "REASSERT_WAIT_S",
            "ReassertState", "ReassertWhy", "Reasserted", "Recovered", "SETTINGS", "SkipWhy", "SshPort", "Stale",
            "Table", "UNIT_UNREAD", "UNIT_WAIT_S", "UNSURE", "UPLINK_INTERFACE", "UPLINK_PROBE_S", "UPLINK_STALE_S",
            "UnitState", "Uplink", "UplinkPut", "UplinkState"]

@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import json
 
-from awgbot.agent.gw.host.store import MODULE, OWNER, SEEN, Seen, Store, table_of
-from awgbot.agent.kernel.state import State
+from awgbot.agent.gw.host.store import MODULE, OWNER, SEEN, Seen, Store
+from awgbot.agent.kernel.state import State, table_of
 from tests5.kit import FakeClock
 from tests5.kit.db import kernel_db, module_def
 

@@ -17,8 +17,7 @@ from typing import ContextManager, Final, Mapping
 from awgbot.agent.gw.lan.model import Transit
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
-from awgbot.proto import owners
+from awgbot.agent.kernel.state import State, table_of
 from awgbot.proto.types import Addr4, IfName, Moment, Net4
 
 OWNER: Final = "agent.gw.lan"
@@ -29,11 +28,6 @@ LISTS_FAILS: Final = "lists_fails"
 FEEDS: Final = "feeds"
 
 Rec = dict[str, object]
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 def _opt(v: object) -> str | None:
@@ -114,5 +108,5 @@ class Store:
         self._put(FEEDS, rec)
 
 
-__all__ = ["COUNTERS", "FEEDS", "LISTS_FAILS", "MODULE", "OWNER", "SEEN", "Store", "table_of", "transit_of",
+__all__ = ["COUNTERS", "FEEDS", "LISTS_FAILS", "MODULE", "OWNER", "SEEN", "Store", "transit_of",
            "transit_rec"]

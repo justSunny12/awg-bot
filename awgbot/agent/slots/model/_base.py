@@ -53,7 +53,7 @@ DeviceBad = Literal["foreign", "busy", "twin", "no_key", "no_seat", "pool_full",
 ChannelFault = Literal["too_long", "not_message", "damaged", "signature", "no_kind", "replay", "nonce",
                        "hello_timeout", "wrong_slot", "displaced", "io"]
 DeliveryState = Literal["none", "sent", "ok", "failed"]
-Unbuilt = Literal["no_device", "conf", "wide_net", "admin", "host"]   # почему сервер не собрал раздел
+Unbuilt = Literal["conf", "wide_net", "admin", "host"]   # почему сервер не собрал раздел
 
 # ── настройки модуля ─────────────────────────────────────────────────────────
 GW_INTERFACE: Final = Setting("app.routing.gw_interface", "", Limits("str", max=15), file="agent/routing.yaml",

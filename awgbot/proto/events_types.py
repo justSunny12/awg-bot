@@ -69,7 +69,7 @@ RECORDS: Final[Mapping[str, Mapping[str, str]]] = {
     "drift_item": {"kind": "reason_code", "key": "reason_code?", "mine": "str", "theirs": "str"},
     # адрес, с которого шлюз приходил в сессию сопряжения, и имя хоста из его приветствия (пусто — не назвал)
     "join_host": {"addr": "address", "host": "str"},
-    # пояснение проверки шлюза: код проверки (`gw.mon.model.CheckCode`), код пояснения (`NoteCode`), данные — имена
+    # пояснение проверки шлюза: код проверки (`gw.model.CheckCode`), код пояснения (`NoteCode`), данные — имена
     # через запятую (цепочки, интерфейсы, подсети, адреса: данные хоста, не слова) и число
     "gw_check": {"code": "reason_code", "note": "reason_code?", "names": "str?", "number": "int?"},
     # пояснение итога документа конфигурации (`gw.cfg.model.DocNote`), текст системы и о чём пояснение — имена

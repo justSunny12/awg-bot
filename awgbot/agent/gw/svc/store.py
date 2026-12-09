@@ -13,8 +13,7 @@ from typing import ContextManager, Final, Mapping
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
-from awgbot.proto import owners
+from awgbot.agent.kernel.state import State, table_of
 
 OWNER: Final = "agent.gw.svc"
 MODULE: Final = "gw.svc"
@@ -25,11 +24,6 @@ PENDING: Final = "pending"
 SEEN: Final = "seen"
 
 Rec = dict[str, object]
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 class Store:
@@ -65,4 +59,4 @@ class Store:
         self._state.put(key, text, skip_same=True)
 
 
-__all__ = ["ERROR", "LOCAL", "MODULE", "OWNER", "PEER", "PENDING", "SEEN", "Store", "table_of"]
+__all__ = ["ERROR", "LOCAL", "MODULE", "OWNER", "PEER", "PENDING", "SEEN", "Store"]

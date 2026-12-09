@@ -18,8 +18,7 @@ import json
 from typing import Any, Final
 
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
-from awgbot.proto import owners
+from awgbot.agent.kernel.state import State, table_of
 
 OWNER: Final = "agent.updates"
 MODULE: Final = "updates"
@@ -42,11 +41,6 @@ GW_PREFIX: Final = "gwupd_"
 RUNNING, ROLLING_BACK, DONE, ROLLED_BACK, ROLLBACK_FAILED = (
     "running", "rolling_back", "done", "rolled_back", "rollback_failed")
 ACTIVE_RUN: Final = (RUNNING, ROLLING_BACK)             # ход идёт: команды шлёт только он
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 class Store:

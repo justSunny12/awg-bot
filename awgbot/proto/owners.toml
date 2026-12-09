@@ -614,7 +614,7 @@ data = ["gw_removed", "gw_chport_cur", "gw_chport_prev", "gwcfg_gen_N", "gwcfg_h
 backup = "current"
 
 # шлюз слота на другой линии выпусков («голая карточка», `{version, line, need, gateway, since, told}`; `line` пусто —
-# приветствие чужой формы; `told` — вход давал событие `evt_gateway_line_other`): пишет слушатель, каждому слоту
+# положено переносом; `told` — вход давал событие `evt_gateway_line_other`): пишет слушатель, каждому слоту
 # кладёт программа переноса (`told = false`); правду скажет первое приветствие — восстановление копии значение не
 # трогает
 [stateprefix."gwlink_line_"]

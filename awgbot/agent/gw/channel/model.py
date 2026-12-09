@@ -84,6 +84,15 @@ Delivery = Literal["own", "peer_svc"]
 # выставлена не целиком / нет помощника. На провод — кодами `wire.gwchan.reasons` (`write`, `no_helper`, `host`)
 Broken = Literal["", "no_space", "read_only", "io", "old_plumbing", "no_helper"]
 
+
+def broken_of(detail: str) -> Broken:
+    """Поломка записи по тексту системы из отказа службы хоста или исхода скрипта: первое слово — имя ошибки
+    системы (`ENOSPC` — нет места, `EROFS` — диск только для чтения), иное и пустое — ввод-вывод: запись не
+    удалась, а другого слова система не дала."""
+    word = detail.split(" ", 1)[0] if detail else ""
+    return "no_space" if word == "ENOSPC" else "read_only" if word == "EROFS" else "io"
+
+
 RELAY_WAIT_S: Final = 180                        # ответ сервера на переданную копию — от ухода последней части
 RETRY_AFTER_S: Final = 600                       # просить повтор доставки — отказ стоит дольше и с прошлой просьбы прошло
 QUEUE_PER_KIND: Final = 8                        # слов, которые обязаны дойти, — не больше на вид
@@ -93,4 +102,4 @@ SETTINGS: Final = ()
 
 __all__ = ["Broken", "Delivery", "LINK_GONE_S", "MSG_OVERHEAD", "OFFLINE", "QUEUE_PER_KIND", "RELAY",
            "RELAY_WAIT_S", "RETRY_AFTER_S", "Relay", "RelayEnd", "RelayWhy", "Role", "SESSION_PAUSES_S", "SETTINGS", "Server", "State", "Traffic",
-           "Version"]
+           "Version", "broken_of"]

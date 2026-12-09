@@ -73,7 +73,7 @@ def test_nonce_field_form_is_the_42_form():
 
 
 def test_constants_of_the_envelope_are_the_42_constants():
-    """Константы конверта — те, что в эталоне `kinds.json` 4.2.0, блок `envelope`."""
+    """Константы конверта — те же, что у конверта 4.2.0."""
     assert (env.PREFIX, env.PROTO, env.NONCE_BYTES, env.MAX_LINE, env.PAD_SNAP, env.PAD_DELTA, env.CHUNK,
             env.MAX_CHUNKS) == ("GL1:", 2, 16, 262144, 512, 256, 131072, 64)
     assert env.MAC_BYTES == 20

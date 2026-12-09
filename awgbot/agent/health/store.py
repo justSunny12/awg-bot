@@ -14,18 +14,12 @@ from typing import ContextManager, Final
 
 from awgbot.agent.health.model import Resource
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
-from awgbot.proto import owners
+from awgbot.agent.kernel.state import State, table_of
 
 OWNER: Final = "agent.health"
 MODULE: Final = "health"
 BOOT: Final = "host_boot_id"
 METRICS: Final = "host_metrics"
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 class Store:
@@ -83,4 +77,4 @@ def _count(raw: str | None) -> int:
         return 0
 
 
-__all__ = ["Store", "table_of"]
+__all__ = ["Store"]

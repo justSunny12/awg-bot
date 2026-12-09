@@ -16,7 +16,8 @@ from __future__ import annotations
 
 from typing import Final, Iterable, Sequence
 
-from awgbot.agent.gw.mon.model import QUIET_UNKNOWN, SOFT_GROUPS, Check
+from awgbot.agent.gw.model import Check
+from awgbot.agent.gw.mon.model import QUIET_UNKNOWN, SOFT_GROUPS
 
 ALERT_CHECKS: Final = 3                          # проверок в тревоге серии — не больше
 STATIC_CODES: Final[frozenset[str]] = frozenset({"module"})   # из кэша статики — не замер этого такта

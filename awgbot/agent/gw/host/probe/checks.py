@@ -17,7 +17,7 @@ from typing import Final
 
 from awgbot.agent.gw.host.model import Link, Table, Uplink
 from awgbot.agent.gw.host.probe.reads import CHAINS, set_items, token
-from awgbot.agent.gw.mon.model import Check, Note
+from awgbot.agent.gw.model import Check, Note
 from awgbot.core.fw.model import Forward
 from awgbot.core.link.model import GwEnv
 from awgbot.core.route.model import DefaultRoute

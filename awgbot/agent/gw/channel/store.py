@@ -22,9 +22,8 @@ from typing import ContextManager, Final, Mapping
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
+from awgbot.agent.kernel.state import State, table_of
 from awgbot.agent.wire.gwchan.kinds import Json
-from awgbot.proto import owners
 
 OWNER: Final = "agent.gw.channel"
 MODULE: Final = "gw.channel"
@@ -32,11 +31,6 @@ SERVER: Final = "server"
 QUEUE: Final = "queue"
 RETRY: Final = "retry"
 RELAY: Final = "relay"
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 @dataclass(frozen=True)
@@ -163,4 +157,4 @@ class Store:
         return True
 
 
-__all__ = ["MODULE", "OWNER", "QUEUE", "Queued", "RELAY", "RETRY", "SERVER", "Store", "table_of"]
+__all__ = ["MODULE", "OWNER", "QUEUE", "Queued", "RELAY", "RETRY", "SERVER", "Store"]

@@ -11,7 +11,7 @@
 - подпись сборки — докстрока `slots/build.py`: `build(base, *, host, secrets, identity, mail, telegram, health,
   users, devices, peers, resolver, configs, traffic, policy, filter, releases, riders,
   monotonic, feeds_path, transport, names)`; сторона хоста — `_host/core.py::Core(client)`; места портов
-  — `Bind`, поставщики чужой формы без пакета — не поставлены;
+  — `Bind`;
 - исполнения портов нижних — `slots/serves.py` над `Api` этой сборки: `Lifecycle`, `Reserved`, `Lan`;
 - состав строки `gateways` и ключ «чужая линия» `gwlink_line_N` — вход программы переноса 4.2.x (`transfer_slot`
   кладёт их так же, как программа переноса);

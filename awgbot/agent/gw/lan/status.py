@@ -22,7 +22,7 @@ from awgbot.agent.gw.host.model import Probe
 from awgbot.agent.gw.lan import feeds
 from awgbot.agent.gw.lan.ctx import Ctx
 from awgbot.agent.gw.lan.model import ROUTER_SILENT_S, Transit
-from awgbot.agent.gw.mon.model import Check, CheckCode, Note
+from awgbot.agent.gw.model import Check, CheckCode, Note
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.core.dns.model import Upstream
 from awgbot.core.fw.model import GwLanTable

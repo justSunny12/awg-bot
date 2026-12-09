@@ -13,8 +13,7 @@ import json
 from typing import Any, ContextManager, Final
 
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
-from awgbot.proto import owners
+from awgbot.agent.kernel.state import State, table_of
 
 OWNER: Final = "agent.backups"
 MODULE: Final = "backups"
@@ -35,11 +34,6 @@ PROVISION: Final = "restore_provision"
 # {имя маркера итога восстановления: его отпечаток} — маркер сказан, а убрать его ещё не удалось (обрыв между фиксацией
 # и снятием): следующее чтение не скажет его второй раз
 TOLD: Final = "restore_told"
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 class Store:
@@ -82,5 +76,4 @@ class Store:
             self.put(key, json.dumps(value, ensure_ascii=False, sort_keys=True))
 
 
-__all__ = ["EVENT", "MODULE", "MONTH", "NOKEY", "OWNER", "PHRASE", "PRINTS", "PROVISION", "Store", "WAIT", "WAITING",
-           "table_of"]
+__all__ = ["EVENT", "MODULE", "MONTH", "NOKEY", "OWNER", "PHRASE", "PRINTS", "PROVISION", "Store", "WAIT", "WAITING"]

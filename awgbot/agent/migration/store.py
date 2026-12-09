@@ -26,8 +26,7 @@ from typing import ContextManager, Final, Iterable
 
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.schema import Table
-from awgbot.agent.kernel.state import State
-from awgbot.proto import owners
+from awgbot.agent.kernel.state import State, table_of
 
 OWNER: Final = "agent.migration"
 MODULE: Final = "migration"
@@ -50,11 +49,6 @@ CREATE TABLE migration_cohort (
 )""",))
 
 TABLES: Final[tuple[Table, ...]] = (COHORT,)
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 class Store:

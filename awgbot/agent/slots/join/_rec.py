@@ -4,7 +4,7 @@
 Запись: `{id (16 hex), kind (new | replace | same), slot, link_if, port, cidr, device (номер | "new"),
 prev_device, name, version, kit, repo, issued, expires, sessions, attempts, endpoints, hosts {адрес: имя хоста},
 state (waiting | connected | accepted | linked | closing), made, eph, accepted_at, linked_at, why, err_told,
-foreign_told, bot_at, bot_me}`; `bot_at` — момент, когда токен бота записали к заявке номера (`join_bot_put`,
+bot_at, bot_me}`; `bot_at` — момент, когда токен бота записали к заявке номера (`join_bot_put`,
 секрет заявки `GW_JOIN_BOT_TOKEN_<N>`), `bot_me` — память о боте этого токена по ответу мессенджера (вид
 `gw_bot_me_N`, не секрет; верный код делает её памятью слота). Без заявки на месте записи может лежать только
 отметка `{slot, bot_at, bot_me}` (заявки нет: `id` пуст). `closing` — возврат линка начат (срок, отмена, код)

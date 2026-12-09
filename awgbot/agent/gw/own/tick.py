@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 
 from awgbot.agent.gw.host.model import Env
-from awgbot.agent.gw.mon.model import Check
+from awgbot.agent.gw.model import Check
 from awgbot.agent.gw.own import apply, edits, status
 from awgbot.agent.gw.own.ctx import Ctx
 from awgbot.agent.gw.own.model import Own

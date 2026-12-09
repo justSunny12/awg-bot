@@ -34,10 +34,11 @@ from awgbot.agent.gw.upd import ack
 from awgbot.agent.gw.upd.ack import Why
 from awgbot.agent.gw.upd.ctx import Ctx, log
 from awgbot.agent.gw.upd.model import BUSY_POLL_S, START_DELAY_S
-from awgbot.agent.gw.upd.plan import plan, refused_code, said, ver
+from awgbot.agent.gw.upd.plan import plan, refused_code, said
 from awgbot.agent.gw.upd.store import Rec
 from awgbot.agent.kernel.host import HostRefused, later, unsure
 from awgbot.agent.updates.model import BUSY_WAIT_S, ReleaseRef
+from awgbot.common.version import numbers
 from awgbot.proto.errors import ApiError
 
 SETTLE_POLL_S: Final = 5
@@ -299,7 +300,7 @@ def resume(ctx: Ctx, stop: threading.Event) -> None:
             cur = ctx.store.cmd()
             if cur.get("id") != cmd.get("id") or cur.get("state") != "reverting":
                 return
-            if ver(ack.installed(ctx)) == ver(cur.get("revert_to")):
+            if numbers(ack.installed(ctx)) == numbers(cur.get("revert_to")):
                 ack.record(ctx, cur, "reverted")
             else:
                 ack.record(ctx, cur, "revert_failed", Why("revert"))
@@ -338,13 +339,13 @@ def _applied(ctx: Ctx, cmd: Rec) -> None:
     except (HostRefused, ApiError) as e:
         log.info("набор: метка отката сторожем не прочитана: %s", e)
         rolled = False
-    inst, step = ver(ack.installed(ctx)), ver(cmd.get("step"))
+    inst, step = numbers(ack.installed(ctx)), numbers(cmd.get("step"))
     with ctx.lock:
         cur = ctx.store.cmd()
         if cur.get("id") != cmd.get("id") or cur.get("state") != "applying":
             return
         if inst and inst == step and not rolled:
-            if step == ver(cur.get("target")):
+            if step == numbers(cur.get("target")):
                 ack.record(ctx, cur, "done")
                 return
             log.info("набор: ступень %s стоит — следующая ступень к %s", cur.get("step"), cur.get("target"))

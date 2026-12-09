@@ -98,6 +98,18 @@ def test_a_feed_that_could_not_be_written_says_write_and_the_own_task_takes_over
     assert scene.lists_runs == [False], "фиды не легли — а такт молчит, будто их возит канал"
 
 
+def test_no_space_for_the_feeds_is_said_as_no_space(tmp_path):
+    """Фиды не легли — нет места: серверу `write` с поломкой `no_space` (слово системы, не «ввод-вывод»)."""
+    scene = Scene(FakeClock())
+    scene.fail["lan.feed_put"] = HostRefused(HostRefusal(op="lan.feed_put", code="failed", why="write",
+                                                         detail="ENOSPC"))
+    st, scene, part = lan_stand(tmp_path, scene)
+    handler(part, "lists")(lists_word())
+    (ack,) = scene.said("lists_ack")
+    why = reasons.parse_reason("lists", dict(ack).get("why"))
+    assert (why.c, why.k) == ("write", "no_space")
+
+
 def test_an_applied_delivery_after_a_broken_one_silences_the_own_task(tmp_path):
     clock = FakeClock()
     scene = Scene(clock)

@@ -16,7 +16,7 @@ from typing import Final
 
 from awgbot.agent.gw.host.model import Table
 from awgbot.agent.gw.host.probe.reads import set_items, token
-from awgbot.agent.gw.mon.model import Check, Note
+from awgbot.agent.gw.model import Check, Note
 from awgbot.core.link.model import GwEnv, GwState
 from awgbot.core.route.model import DefaultRoute
 from awgbot.proto.types import Net4

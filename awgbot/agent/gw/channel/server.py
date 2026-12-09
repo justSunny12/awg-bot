@@ -19,6 +19,7 @@ from awgbot.agent.gw.channel.model import Role, Server, Version
 from awgbot.agent.wire.gwchan.kinds import First, Json
 from awgbot.agent.wire.gwchan.link import link_hosts
 from awgbot.agent.wire.gwchan.wgconf import split_list
+from awgbot.common.version import numbers
 from awgbot.proto import release as own_release
 from awgbot.proto.types import Net4
 
@@ -28,11 +29,6 @@ SLOT_NAME_MAX: Final = 64
 BOT_MAX: Final = 32
 BOT_NAME_MAX: Final = 64
 _VER: Final = re.compile(r"[0-9]{1,4}(\.[0-9]{1,4}){2,3}")
-
-
-def ver(text: str) -> tuple[int, ...]:
-    """Выпуск или линия числами для сравнения; не по форме — пусто (меньше любого)."""
-    return tuple(int(x) for x in text.split(".")) if _VER.fullmatch(text) else ()
 
 
 def version_of(raw: Json) -> str | None:
@@ -97,7 +93,7 @@ def need_of(first: First, need_field: str) -> tuple[str, bool]:
     """Какой выпуск нужен и кому обновляться. `need_field` — выпуск сервера из его слова (`need` у `need_release`,
     `server` у прочих первых слов). Линия сервера новее своей — этому шлюзу до выпуска сервера; иначе серверу — до
     линии шлюза."""
-    if ver(first.line) > ver(own_release.LINE):
+    if numbers(first.line) > numbers(own_release.LINE):
         return need_field[:VERSION_MAX], True
     return own_release.LINE, False
 
@@ -127,4 +123,4 @@ def conf_server_addr(address: str) -> str:
     return ""
 
 
-__all__ = ["conf_server_addr", "facts", "need_of", "nets_of", "of", "server_addr", "ver", "version_of"]
+__all__ = ["conf_server_addr", "facts", "need_of", "nets_of", "of", "server_addr", "version_of"]

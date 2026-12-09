@@ -13,7 +13,7 @@ from typing import Final
 
 from awgbot.agent.firewall.model import NetAny
 from awgbot.agent.gw.host.model import Probe
-from awgbot.agent.gw.mon.model import Check, Note
+from awgbot.agent.gw.model import Check, Note
 from awgbot.agent.gw.sshaccess import follow as follow_step
 from awgbot.agent.gw.sshaccess import nets
 from awgbot.agent.gw.sshaccess.ctx import Ctx, allow_of

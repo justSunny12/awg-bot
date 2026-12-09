@@ -28,7 +28,7 @@ from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
 from awgbot.agent.gw.host.model import Probe
-from awgbot.agent.gw.mon.model import Check
+from awgbot.agent.gw.model import Check
 from awgbot.agent.gw.sshaccess.model import Always, Followed, Saved
 from awgbot.proto.ops import act, read
 

@@ -32,7 +32,7 @@ from awgbot.agent.gw.host.month import Month
 from awgbot.agent.gw.host.probe import checks, marks, reads
 from awgbot.agent.gw.host.store import Store
 from awgbot.agent.gw.host.txn import envmap
-from awgbot.agent.gw.mon.model import Check
+from awgbot.agent.gw.model import Check
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.host import HostRefused

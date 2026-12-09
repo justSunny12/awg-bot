@@ -78,7 +78,7 @@ def key(name: SlotKey, slot: int) -> str:
 
 @dataclass(frozen=True)
 class Line:
-    """Слот чужой линии (`gwlink_line_N`): выпуск и линия шлюза (`None` — не известен / чужая форма), нужный
+    """Слот чужой линии (`gwlink_line_N`): выпуск и линия шлюза (`None` — не известен: положено переносом), нужный
     выпуск, обновляться ли шлюзу, с какого момента, давал ли вход событие."""
     version: str | None
     line: str | None

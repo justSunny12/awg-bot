@@ -14,8 +14,7 @@ import logging
 from typing import Final
 
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
-from awgbot.proto import owners
+from awgbot.agent.kernel.state import State, table_of
 
 log = logging.getLogger("awgbot.agent.telegram")
 
@@ -24,11 +23,6 @@ MODULE: Final = "channels.telegram"
 BOT: Final = "bot_identity"
 LINK: Final = "bot_link"
 UI: Final = "tg_ui"
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 class Store:
@@ -51,4 +45,4 @@ class Store:
         return self._state.put(key, json.dumps(value, ensure_ascii=False, sort_keys=True), skip_same=True)
 
 
-__all__ = ["BOT", "LINK", "MODULE", "OWNER", "Store", "UI", "table_of"]
+__all__ = ["BOT", "LINK", "MODULE", "OWNER", "Store", "UI"]

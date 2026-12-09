@@ -12,7 +12,7 @@ from datetime import timedelta
 from typing import Final, get_args
 
 from awgbot.agent.gw.channel.model import Broken
-from awgbot.agent.gw.mon.model import Check, Note
+from awgbot.agent.gw.model import Check, Note
 from awgbot.agent.gw.own import edits
 from awgbot.agent.gw.own.ctx import Ctx
 from awgbot.agent.gw.own.model import Own, Rejected, Sync

@@ -13,9 +13,8 @@ from typing import ContextManager, Final
 
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
+from awgbot.agent.kernel.state import State, table_of
 from awgbot.agent.kernel.wholedb import Ro
-from awgbot.proto import owners
 
 OWNER: Final = "agent.routing"
 MODULE: Final = "routing"
@@ -33,11 +32,6 @@ INFRA_TOLD: Final = "rt_infra_announced"
 FEEDS_AT: Final = "gwlink_lan_feeds_at"
 FEEDS_MISS: Final = "gwlink_lan_feeds_miss"
 DEPLOY: Final = "routing_deploy"                       # развёртывание обвязки: идёт (номер задания) / последний отказ
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 @dataclass(frozen=True)
@@ -203,4 +197,4 @@ class Store:
 
 
 __all__ = ["ACTIVE", "BOOT", "DEPLOY", "FEEDS_AT", "FEEDS_MISS", "HOLD", "INFRA_BAD", "INFRA_TOLD", "LINK_OK", "LISTS_AT",
-           "LISTS_NEXT", "MODULE", "OWNER", "SlotRow", "SourceRow", "Store", "SWITCHED", "table_of"]
+           "LISTS_NEXT", "MODULE", "OWNER", "SlotRow", "SourceRow", "Store", "SWITCHED"]

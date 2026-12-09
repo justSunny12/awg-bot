@@ -11,9 +11,8 @@ from typing import ContextManager, Final
 
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
+from awgbot.agent.kernel.state import State, table_of
 from awgbot.agent.peers.model import IfaceRole
-from awgbot.proto import owners
 
 OWNER: Final = "agent.peers"
 MODULE: Final = "peers"
@@ -21,11 +20,6 @@ SERVER_OK: Final = "last_server_ok"
 ALIVE_AT: Final = "alive_at"
 DOWN_SINCE: Final = "service_down_since"
 DOWN_TOLD: Final = "service_alert_sent"
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 def _role(raw: object) -> IfaceRole:
@@ -107,4 +101,4 @@ class Store:
             self._put(DOWN_TOLD, "")
 
 
-__all__ = ["Row", "Store", "table_of"]
+__all__ = ["Row", "Store"]

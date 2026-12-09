@@ -12,7 +12,7 @@ import logging
 from dataclasses import dataclass
 from typing import Literal, Sequence
 
-from awgbot.agent.gw.channel.model import Broken
+from awgbot.agent.gw.channel.model import Broken, broken_of
 from awgbot.agent.gw.host.model import Env
 from awgbot.agent.gw.svc.ctx import Ctx, rows, service_rec
 from awgbot.agent.gw.svc.store import ERROR, PEER, PENDING
@@ -46,11 +46,6 @@ class Outcome:
     failure: Failure | None = None
 
 
-def _broken(detail: str) -> Broken:
-    word = detail.split(" ", 1)[0] if detail else ""
-    return "no_space" if word == "ENOSPC" else "read_only" if word == "EROFS" else "io"
-
-
 def _smb(items: Sequence[Service]) -> list[SmbService]:
     return [SmbService(name=s.n, host=s.h, addr=Addr4(s.a), port=Port(int(s.p))) for s in items]
 
@@ -81,11 +76,11 @@ def _put(ctx: Ctx, items: list[Service], nets: list[str]) -> Failure | None:
         if r.code == "invalid":
             return Failure("form", "", r.why)
         if r.code == "failed" and r.why == "write":
-            return Failure("write", _broken(r.detail), r.detail)
+            return Failure("write", broken_of(r.detail), r.detail)
         return Failure("host", "", r.detail or r.why)
     if ran.end != "ok":
         if ran.why == "input_write":
-            return Failure("write", _broken(ran.text), ran.text)
+            return Failure("write", broken_of(ran.text), ran.text)
         return Failure("host", "", ran.text or str(ran.why or ran.end))
     return None
 

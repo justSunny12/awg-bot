@@ -17,7 +17,7 @@ from typing import Callable
 
 import pytest
 
-from awgbot.agent.gw.mon.model import Note
+from awgbot.agent.gw.model import Note
 
 from ._make import ARMED, DISARMED, PERIOD_MIN, STATIC_MIN, ack, chk, mon_stand, refusal, restart, tick, ticks, warm
 

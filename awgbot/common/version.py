@@ -81,3 +81,16 @@ def parse(tag: str) -> tuple[int, ...] | None:
         return None
     head = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
     return head + (int(m.group(4)),) if m.group(4) else head
+
+
+def numbers(text: object) -> tuple[int, ...]:
+    """Выпуск или линия числами для сравнения — по `parse`; не по форме (не строка, не `[v]X.Y.Z[.P]`, цифры не
+    ASCII, число длиннее предела `int`) — пусто: меньше любого выпуска, равно только другому «не по форме».
+    Через неё сравнивают выпуски и линии обе стороны канала шлюза, вход шлюза и его обновление: разбор,
+    расходящийся на краях, дал бы двум концам канала разные ответы «кто новее»."""
+    if not isinstance(text, str) or not text.isascii():
+        return ()
+    try:
+        return parse(text) or ()
+    except ValueError:
+        return ()

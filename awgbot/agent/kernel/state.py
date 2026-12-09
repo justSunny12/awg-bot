@@ -404,6 +404,13 @@ def strip_out(con: Con) -> None:
             con.execute(f"DELETE FROM {table}")
 
 
+def table_of(owner: str) -> str:
+    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва). Одно тело на
+    все хранилища модулей: правило «чья таблица» — ядра, а не модуля; владельца без таблицы в реестре нет —
+    `StopIteration` (сборка с таким модулем не поднимется)."""
+    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
+
+
 __all__ = ["Con", "FALLBACK", "ForeignKeyError", "State", "StateTable", "UnownedKeyError", "add", "change", "check",
            "delete", "delete_prefix", "get", "has", "may_start", "present", "probe", "put", "select", "strip_out",
-           "table_names", "tables"]
+           "table_names", "table_of", "tables"]

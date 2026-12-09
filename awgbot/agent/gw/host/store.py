@@ -29,8 +29,8 @@ from awgbot.agent.gw.host.model import Link, Plumbing, Uplink
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.errors import WriteBusy
-from awgbot.agent.kernel.state import State
-from awgbot.proto import codec, owners
+from awgbot.agent.kernel.state import State, table_of
+from awgbot.proto import codec
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
 
@@ -77,11 +77,6 @@ class Journal:
     at: str
     pending: bool = False
 
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 def _json(raw: str | None) -> object:
@@ -218,4 +213,4 @@ class Store:
 
 
 __all__ = ["ALIVE", "Alive", "ISSUED_AT", "Journal", "MODULE", "MONTH", "MONTH_GOT", "OWED", "OWNER", "SEEN", "Seen",
-           "Store", "UPLINK_TXN", "WriteFailed", "table_of"]
+           "Store", "UPLINK_TXN", "WriteFailed"]

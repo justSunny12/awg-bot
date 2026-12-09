@@ -11,7 +11,7 @@ import logging
 from typing import Final
 
 from awgbot.agent.gw.host.model import Probe
-from awgbot.agent.gw.mon.model import Check
+from awgbot.agent.gw.model import Check
 from awgbot.agent.gw.svc import peers, scan, status
 from awgbot.agent.gw.svc.ctx import Ctx
 from awgbot.agent.gw.svc.model import Smb

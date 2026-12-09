@@ -13,6 +13,7 @@ from typing import get_args
 
 from awgbot.agent.access.model import ADMINS, ON_HOST
 from awgbot.agent.gw.mon import api as mon_api
+from awgbot.agent.gw import model as leaf
 from awgbot.agent.gw.mon import model as m
 from awgbot.agent.roles import GATEWAY_ORDER
 from awgbot.proto.ops import ops_of
@@ -97,21 +98,21 @@ def test_soft_groups_and_quiet_unknown_groups():
     """Мягкие группы — не авария обвязки; «не проверено» тихих групп — не проблема."""
     assert set(m.SOFT_GROUPS) == {"lan", "svc", "own"}
     assert set(m.QUIET_UNKNOWN) == {"svc", "own", "ssh"}
-    assert set(get_args(m.Group)) == {"", "lan", "svc", "own", "ssh"}
+    assert set(get_args(leaf.Group)) == {"", "lan", "svc", "own", "ssh"}
 
 
 def test_check_codes_name_ip_forward_and_egress_and_series_are_seven():
-    codes = set(get_args(m.CheckCode))
+    codes = set(get_args(leaf.CheckCode))
     assert {"ip_forward", "egress", "link", "module", "transit", "ssh_port", "smb_own",
             "own_lists"} <= codes
     assert set(get_args(m.Series)) == {"link", "egress", "plumbing", "lan", "kernels", "power", "temp"}
     assert set(get_args(m.EgressBy)) == {"traffic", "probe", "cache"}
     assert set(get_args(m.ThrottleCode)) == {"under_voltage", "freq_capped", "throttled", "soft_temp_limit"}
-    assert {"first_tick", "by_traffic", "by_probe", "unread", "off"} <= set(get_args(m.NoteCode))
+    assert {"first_tick", "by_traffic", "by_probe", "unread", "off"} <= set(get_args(leaf.NoteCode))
 
 
 def test_a_check_by_default_is_plumbing_switched_on_and_not_self_healing():
-    c = m.Check(code="chains", ok=False)
+    c = leaf.Check(code="chains", ok=False)
     assert (c.group, c.off, c.heal, c.note) == ("", False, False, None)
 
 

@@ -15,12 +15,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from awgbot.agent.gw.upd.ack import Why, installed, plain
+from awgbot.agent.gw.upd.ack import Why, installed
 from awgbot.agent.gw.upd.ctx import Ctx, log
 from awgbot.agent.gw.upd.store import Rec
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.updates.model import Gate, ReleaseRef
 from awgbot.agent.wire.gwchan.reasons import UpdWhy
+from awgbot.common.version import numbers
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import sys_text
 
@@ -48,15 +49,6 @@ def refused_code(e: HostRefused | ApiError) -> str:
     return str(e.data.get("why") or "") or e.name
 
 
-def ver(text: object) -> tuple[int, ...]:
-    raw = plain(text)
-    try:
-        got = tuple(int(x) for x in raw.split(".")) if raw else ()
-    except ValueError:
-        return ()
-    return got if 3 <= len(got) <= 4 else ()
-
-
 def _refused(code: UpdWhy, k: str = "", n: int = 0, detail: str = "", generation: int = 0) -> Plan:
     return Plan("refused", why=Why(code, k=k, n=n, detail=detail, generation=generation))
 
@@ -70,7 +62,7 @@ def plan(ctx: Ctx, cmd: Rec) -> Plan:
     u = ctx.updates
     target = str(cmd.get("target") or "")
     inst_text = installed(ctx)
-    inst, want = ver(inst_text), ver(target)
+    inst, want = numbers(inst_text), numbers(target)
     if not inst or not want:
         return _refused("version")
     if want < inst:
@@ -87,14 +79,14 @@ def plan(ctx: Ctx, cmd: Rec) -> Plan:
     if g is not None and g.why == "not_release":
         return _refused("not_release", k=inst_text)
     rels = u.releases() or []
-    ref = next((r for r in rels if ver(r.tag) == want), None)
+    ref = next((r for r in rels if numbers(r.tag) == want), None)
     if ref is None:
         return _refused("no_release", k=target)
     if _no_meta(g):
         return _refused("meta", k=ref.tag)
     if g is not None and g.why == "line":
         return _refused("line", k=g.need)
-    barrier = next((r for r in rels if inst < ver(r.tag) < want and _no_meta(u.gate(r.tag))), None)
+    barrier = next((r for r in rels if inst < numbers(r.tag) < want and _no_meta(u.gate(r.tag))), None)
     if barrier is not None:
         return _refused("barrier", k=barrier.tag)
     sent = str(cmd.get("digest") or "")
@@ -121,13 +113,13 @@ def _ladder(ctx: Ctx, rels: list[ReleaseRef], inst: tuple[int, ...], want: tuple
     минимумов), если она не выше цели; иначе — сам минимум, если на него встать можно."""
     u = ctx.updates
     picked = u.pick()
-    if picked is not None and inst < ver(picked.tag) < want and u.gate(picked.tag) is None:
+    if picked is not None and inst < numbers(picked.tag) < want and u.gate(picked.tag) is None:
         return picked
-    floor = ver(need)
-    direct = next((r for r in rels if floor and ver(r.tag) == floor), None)
+    floor = numbers(need)
+    direct = next((r for r in rels if floor and numbers(r.tag) == floor), None)
     if direct is not None and inst < floor < want and u.gate(direct.tag) is None:
         return direct
     return None
 
 
-__all__ = ["Outcome", "Plan", "plan", "ver"]
+__all__ = ["Outcome", "Plan", "plan"]

@@ -38,7 +38,8 @@ from awgbot.agent.gw.host.model import Link, Probe, Stale
 from awgbot.agent.gw.lan.model import Transit
 from awgbot.agent.gw.mon import hw, rule, series
 from awgbot.agent.gw.mon.ctx import Ctx
-from awgbot.agent.gw.mon.model import PUSH_JOB, Check, EgressBy, Group, Health, Note
+from awgbot.agent.gw.model import Check, Group, Note
+from awgbot.agent.gw.mon.model import PUSH_JOB, EgressBy, Health
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import ApiError
 

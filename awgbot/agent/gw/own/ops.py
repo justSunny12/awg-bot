@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 from awgbot.agent.gw.host.model import Probe
-from awgbot.agent.gw.mon.model import Check
+from awgbot.agent.gw.model import Check
 from awgbot.agent.gw.own import canon, edits, status, tick
 from awgbot.agent.gw.own import edit as edit_step
 from awgbot.agent.gw.own.ctx import Ctx

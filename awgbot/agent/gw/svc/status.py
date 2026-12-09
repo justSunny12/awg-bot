@@ -13,7 +13,7 @@ from typing import Final, get_args
 
 from awgbot.agent.gw.channel.model import Broken
 from awgbot.agent.gw.host.model import Env
-from awgbot.agent.gw.mon.model import Check, CheckCode, Note
+from awgbot.agent.gw.model import Check, CheckCode, Note
 from awgbot.agent.gw.svc.ctx import Ctx, rows
 from awgbot.agent.gw.svc.model import Smb
 from awgbot.agent.gw.svc.store import ERROR, LOCAL, PEER, SEEN

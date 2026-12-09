@@ -8,7 +8,7 @@ from awgbot.agent.gw.host.model import Probe
 from awgbot.agent.gw.lan import lists, status
 from awgbot.agent.gw.lan.ctx import Ctx
 from awgbot.agent.gw.lan.model import Lists, Router, Transit
-from awgbot.agent.gw.mon.model import Check
+from awgbot.agent.gw.model import Check
 from awgbot.proto.types import Addr4, Net4
 
 

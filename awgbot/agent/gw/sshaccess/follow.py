@@ -32,7 +32,7 @@ import logging
 from typing import Final
 
 from awgbot.agent.gw.host.model import Probe, Table
-from awgbot.agent.gw.mon.model import Check, Note
+from awgbot.agent.gw.model import Check, Note
 from awgbot.agent.gw.sshaccess import sets
 from awgbot.agent.gw.sshaccess.ctx import Ctx, around_of, held_port, owner_kind
 from awgbot.agent.gw.sshaccess.model import Followed

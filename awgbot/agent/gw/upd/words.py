@@ -11,11 +11,12 @@ from __future__ import annotations
 from awgbot.agent.gw.upd import ack
 from awgbot.agent.gw.upd.ack import Why
 from awgbot.agent.gw.upd.ctx import Ctx, log
-from awgbot.agent.gw.upd.plan import refused_code, said, ver
+from awgbot.agent.gw.upd.plan import refused_code, said
 from awgbot.agent.gw.upd.store import Rec
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan.kinds import Body
 from awgbot.agent.wire.gwchan.reasons import Reason, pack_reason
+from awgbot.common.version import numbers
 from awgbot.proto.errors import ApiError
 
 TRIES_MAX = 9
@@ -23,7 +24,7 @@ TRIES_MAX = 9
 
 def upd_in(ctx: Ctx, body: Body) -> None:
     rid, target = str(body.get("id") or ""), str(body.get("target") or "")
-    if not rid or not ver(target):
+    if not rid or not numbers(target):
         log.info("набор: команда обновления не разобрана — пропускаю")
         return
     with ctx.lock:
@@ -76,12 +77,12 @@ def revert_in(ctx: Ctx, body: Body) -> None:
     to = ack.tag(body.get("to"))
     with ctx.lock:
         cmd = ctx.store.cmd()
-        if not cmd.get("id") or str(body.get("id") or "") != cmd.get("id") or not ver(to):
+        if not cmd.get("id") or str(body.get("id") or "") != cmd.get("id") or not numbers(to):
             return
         if cmd.get("state") in ("reverting", "reverted", "revert_failed") and cmd.get("revert_to") == to:
             ack.current(ctx, cmd)                         # повтор той же команды отката — второго не запускать
             return
-        if ver(to) == ver(ack.installed(ctx)):
+        if numbers(to) == numbers(ack.installed(ctx)):
             ack.record(ctx, cmd, "reverted", say=False, revert_to=to)     # откатывать нечего — сказать нечего
             return
         try:

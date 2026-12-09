@@ -5,8 +5,9 @@
 (`wire/sas`), он живёт, пока жива сессия. Сессий на заявку — не больше `MAX_SESSIONS`, живая — одна (новая
 вытесняет прежнюю, код меняется). Ключ заявки канал пробует, пока обычная сессия слота невозможна: до кода и после
 кода, пока сторона сервера не переключилась на постоянные ключи (`hello` новым ключом — уже обычная сессия, она и
-фиксирует переход). Шлюз другой линии и чужой формы сюда не доходит: канал отвечает ему сам, заявке — вариант
-`refused_release` хода (у чужой формы — раз на заявку); заявка ждёт до срока.
+фиксирует переход). Шлюз другой линии сюда не доходит: канал отвечает ему сам, заявке — вариант
+`refused_release` хода на каждое такое приветствие; заявка ждёт до срока. Приветствие не формы 5.x канал рвёт как
+порчу формы — заявке ничего.
 """
 from __future__ import annotations
 
@@ -169,19 +170,14 @@ class Pairing:
         self._mem.live.pop(int(slot), None)
         _close.closing(self._ctx, self._mem, slot)
 
-    def refused(self, slot: SlotId, version: str | None, need: str) -> None:
+    def refused(self, slot: SlotId, version: str, need: str) -> None:
         c = self._ctx
         with c.live.lock:
             rec = _rec.get(c, slot)
             if not rec.get("id"):
                 return
             with c.store.tx():
-                if version is None:
-                    if rec.get("foreign_told") == rec.get("id"):
-                        return                            # чужая форма — раз на заявку
-                    rec["foreign_told"] = rec["id"]
-                    _rec.put(c, slot, rec)
-                _rec.progress(c, "refused_release", rec, version=version[:24] if version else None,
+                _rec.progress(c, "refused_release", rec, version=version[:24],
                               need=need[:24])
 
 

@@ -24,8 +24,8 @@ from typing import Any, Callable, Iterable
 
 import pytest
 
-from awgbot.agent.gw.host.store import ALIVE, MODULE, OWNER, SEEN, Alive, Store, table_of
-from awgbot.agent.kernel.state import State
+from awgbot.agent.gw.host.store import ALIVE, MODULE, OWNER, SEEN, Alive, Store
+from awgbot.agent.kernel.state import State, table_of
 from awgbot.core.desired import Desired
 from awgbot.core.dns import records
 from awgbot.core.fw import drop

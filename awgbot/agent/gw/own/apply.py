@@ -15,7 +15,7 @@ import logging
 from dataclasses import dataclass
 from typing import Literal, cast
 
-from awgbot.agent.gw.channel.model import Broken
+from awgbot.agent.gw.channel.model import Broken, broken_of
 from awgbot.agent.gw.own import canon, edits
 from awgbot.agent.gw.own.ctx import Ctx
 from awgbot.agent.gw.own.store import BASE, DEFERRED, ERROR, FILES_PRINT, REJECTED, Rec
@@ -54,11 +54,6 @@ class Outcome:
     failure: Failure | None = None
     skipped: str = ""
     fill: tuple[str, ...] = ()
-
-
-def broken_of(detail: str) -> Broken:
-    word = detail.split(" ", 1)[0] if detail else ""
-    return "no_space" if word == "ENOSPC" else "read_only" if word == "EROFS" else "io"
 
 
 def refused(e: HostRefused) -> Failure:
@@ -266,4 +261,4 @@ def answer(ctx: Ctx, got: Outcome) -> None:
     ctx.fill_later(got.fill)
 
 
-__all__ = ["Failure", "Outcome", "answer", "apply", "broken_of", "refused", "retry_deferred"]
+__all__ = ["Failure", "Outcome", "answer", "apply", "refused", "retry_deferred"]

@@ -12,31 +12,25 @@
 from __future__ import annotations
 
 import logging
-import re
 from typing import Final
 
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.store.state import Line
 from awgbot.agent.wire.gwchan.kinds import First
+from awgbot.common.version import numbers
 from awgbot.proto import release as own_release
 
 log = logging.getLogger("awgbot.agent.slots")
 
 OTHER: Final = "evt_gateway_line_other"
 BACK: Final = "evt_gateway_line_back"
-_VER: Final = re.compile(r"[0-9]{1,4}(\.[0-9]{1,4}){2,3}")
-
-
-def ver(text: str) -> tuple[int, ...]:
-    """Выпуск или линия числами для сравнения; не по форме — пусто (меньше любого)."""
-    return tuple(int(x) for x in text.split(".")) if _VER.fullmatch(text) else ()
 
 
 def need_of(first: First) -> tuple[str, bool]:
     """Какой выпуск нужен и кому обновляться: линия шлюза новее — серверу до неё (`gateway = False`), иначе —
     шлюзу до выпуска этого сервера."""
-    if ver(first.line) > ver(own_release.LINE):
+    if numbers(first.line) > numbers(own_release.LINE):
         return first.line, False
     return own_release.VERSION, True
 
@@ -84,4 +78,4 @@ def back(ctx: Ctx, slot: int, version: str) -> None:
     log.info("slots: шлюз слота %s снова на линии сервера (выпуск %s)", slot, version)
 
 
-__all__ = ["BACK", "OTHER", "back", "need_of", "other", "ver"]
+__all__ = ["BACK", "OTHER", "back", "need_of", "other"]

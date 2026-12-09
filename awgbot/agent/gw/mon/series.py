@@ -22,10 +22,11 @@ from dataclasses import dataclass
 
 from awgbot.agent.gw.host.model import Link
 from awgbot.agent.gw.lan.model import Transit
+from awgbot.agent.gw.model import Check
 from awgbot.agent.gw.mon import hw, rule
 from awgbot.agent.gw.mon.ctx import Ctx
 from awgbot.agent.gw.mon.model import (EGRESS_ALERT_STREAK, LINK_ALERT_LOUD, LINK_ALERT_STREAK, POWER_STREAK,
-                                       TEMP_ALERT_C, Check, Series)
+                                       TEMP_ALERT_C, Series)
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto import events_load
 from awgbot.proto.errors import ApiError

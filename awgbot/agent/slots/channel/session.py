@@ -80,23 +80,6 @@ class Sess:
                 self._sn_sent = True
             return self._write(kind, built, now, word.pad)
 
-    def send_raw(self, kind: str, body: Mapping[str, Json], now: float) -> bool:
-        """Слово мимо словаря (соединение чужой формы): нонс сервера — полем `nonce` первого слова. Строка длиннее
-        предела — `ValueError`."""
-        with self._wlock:
-            if not self.alive:
-                return False
-            out = dict(body)
-            first = not self._sn_sent
-            if first:
-                out["nonce"] = envelope.nonce_b64(self.sn)
-            line = envelope.pack(self.key, kind, out, now=now, seq=self._seq + 1, nonce=self.cn)
-            if len(line) - 1 > envelope.MAX_LINE:
-                raise ValueError("too_long")
-            self._sn_sent = True
-            self._seq += 1
-            return self._put(line)
-
     def _write(self, kind: str, body: Mapping[str, Json], now: float, pad: int) -> bool:
         self._seq += 1
         return self._put(envelope.pack(self.key, kind, body, now=now, seq=self._seq, pad=pad, nonce=self.cn))

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.gw.mon.model import Note
+from awgbot.agent.gw.model import Note
 
 from ._make import chk, mon_stand, tick
 

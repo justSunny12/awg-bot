@@ -65,7 +65,7 @@ from awgbot.agent.gw.host.model import (Env, Healed, Link, NamedSet, Plumbing, P
                                         Uplink)
 from awgbot.agent.gw.keep import api as keep_api
 from awgbot.agent.gw.lan import api as lan_api
-from awgbot.agent.gw.mon.model import Check, Group, Note
+from awgbot.agent.gw.model import Check, Group, Note
 from awgbot.agent.gw.own import api as own_api
 from awgbot.agent.gw.own.model import Own
 from awgbot.agent.gw.sshaccess import api as gwssh_api

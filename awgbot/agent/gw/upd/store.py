@@ -14,19 +14,13 @@ from typing import ContextManager, Final
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
-from awgbot.proto import owners
+from awgbot.agent.kernel.state import State, table_of
 
 OWNER: Final = "agent.gw.upd"
 MODULE: Final = "gw.upd"
 CMD: Final = "cmd"
 
 Rec = dict[str, object]
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 class Store:
@@ -51,4 +45,4 @@ class Store:
         self._state.put(CMD, json.dumps(cmd, ensure_ascii=False, sort_keys=True) if cmd else "", skip_same=True)
 
 
-__all__ = ["CMD", "MODULE", "OWNER", "Rec", "Store", "table_of"]
+__all__ = ["CMD", "MODULE", "OWNER", "Rec", "Store"]

@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import ownlists, reasons
+from awgbot.proto.errors import HostRefusal
 
 from ._make import GEN, Scene, handler, own_set, own_stand, synced
 
@@ -114,6 +116,17 @@ def test_a_canon_broken_on_the_gateway_is_acked_as_such_and_marked_for_a_retry(t
     assert scene.notes() and scene.notes()[-1] != "", "поломка на шлюзе не отмечена — повтор не попросят"
     own, _ = st.api.observe(scene.probe())
     assert own.sync == "failed"
+
+
+def test_no_space_and_a_read_only_disk_are_marked_by_their_own_words(tmp_path):
+    """Служба хоста не записала канон: `ENOSPC` — `no_space`, `EROFS` — `read_only` (слово системы, не «ввод-вывод»)."""
+    st, scene, part = own_stand(tmp_path)
+    for detail, want in (("ENOSPC", "no_space"), ("EROFS", "read_only")):
+        scene.fail["lan.domain_sync"] = HostRefused(HostRefusal(op="lan.domain_sync", code="failed", why="write",
+                                                                detail=detail))
+        handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0)))
+        assert reasons.parse_reason("own", scene.said("own_ack")[-1].get("why")).c == "write"
+        assert scene.notes()[-1] == want
 
 
 def test_a_helper_refusal_by_content_is_not_marked_for_a_retry(tmp_path):

@@ -66,8 +66,8 @@ def test_terms_and_reason_codes_are_the_contract_ones():
     m = host_model
     assert (m.REASSERT_GAP_S, m.LINK_PROBE_S, m.UNIT_WAIT_S, m.UPLINK_PROBE_S, m.UPLINK_STALE_S,
             m.INSTALL_WAIT_S, m.REASSERT_WAIT_S) == (600, 90, 300, 60, 180, 900, 600)
-    assert (m.APPLYING, m.ACTIVATING, m.NOT_INSTALLED, m.NO_PEER) == ("applying", "activating", "not_installed",
-                                                                      "no_peer")
+    assert (m.APPLYING, m.ACTIVATING) == ("applying", "activating")
+    assert not hasattr(m, "NOT_INSTALLED") and not hasattr(m, "NO_PEER"), "коды отказа, которых никто не ставит"
     assert set(get_args(m.ReassertState)) == {"done", "throttled", "timeout", "failed"}
     assert set(get_args(m.UplinkState)) == {"applied", "refused", "reverted", "revert_failed", "revert_pending"}
     assert set(get_args(m.ApplyWhy)) == {"", "still_applying", "unit_write", "store_write", "link_write",

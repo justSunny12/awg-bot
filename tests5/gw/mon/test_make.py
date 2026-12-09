@@ -10,7 +10,7 @@ import pytest
 
 from awgbot.agent.gw.channel.model import Traffic
 from awgbot.agent.gw.host.model import Link, Probe
-from awgbot.agent.gw.mon.model import Check
+from awgbot.agent.gw.model import Check
 from tests5.kit import FakeClock
 
 from ._make import ADMIN_TG, BOT, LINK_PEER, Net, Scene, Spread, chk, row

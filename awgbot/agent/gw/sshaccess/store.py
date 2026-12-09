@@ -13,18 +13,12 @@ from typing import ContextManager, Final
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
-from awgbot.proto import owners
+from awgbot.agent.kernel.state import State, table_of
 
 OWNER: Final = "agent.gw.sshaccess"
 MODULE: Final = "gw.sshaccess"
 PORT_SEEN: Final = "port_seen"
 CHANGE: Final = "port_change"
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 class Store:
@@ -53,4 +47,4 @@ class Store:
             self._state.put(CHANGE, value, skip_same=True)
 
 
-__all__ = ["CHANGE", "MODULE", "OWNER", "PORT_SEEN", "Store", "table_of"]
+__all__ = ["CHANGE", "MODULE", "OWNER", "PORT_SEEN", "Store"]

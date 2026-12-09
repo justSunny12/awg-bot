@@ -1,4 +1,4 @@
-"""peers.py — службы соседних сетей: что шлюз назвал в своей сети, что раздать его соседям, ответы, чтение слотом.
+"""svc.py — службы соседних сетей: что шлюз назвал в своей сети, что раздать его соседям, ответы, чтение слотом.
 
 Шлюз присылает службы своей локальной сети (`svc`) — сервер берёт только записи, целиком совпавшие с набором
 провода, с адресом из подсетей слота по базе (не по снимку), и пишет при изменении (`gwlink_svc_N`). Соседу
@@ -14,7 +14,6 @@ import logging
 from datetime import timedelta
 from typing import Final, Sequence
 
-from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out
 from awgbot.agent.slots.model import Delivery, SlotId, Twin
@@ -156,9 +155,5 @@ def ack(ctx: Ctx, mem: Memory, slot: int, body: dict[str, Json]) -> None:
     ack_put(ctx, "gwlink_peer_svc", "svc", slot, body)
 
 
-def usable_rows(ctx: Ctx) -> list[SlotRow]:
-    return [r for r in ctx.store.rows.all() if _slot.usable(ctx, r.id)]
-
-
 __all__ = ["STALE_S", "ack", "counts", "deliver", "issued", "neighbours", "own", "seen_recent", "take", "twinned",
-           "twins", "usable_rows"]
+           "twins"]

@@ -14,20 +14,14 @@ from typing import ContextManager, Final, Iterable, Mapping, Sequence
 
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
+from awgbot.agent.kernel.state import State, table_of
 from awgbot.agent.kernel.wholedb import Ro, Row
-from awgbot.proto import owners
 
 OWNER: Final = "agent.traffic"
 MODULE: Final = "traffic"
 
 _COLS: Final = ("traffic_limit, traffic_rx_month, traffic_tx_month, traffic_rx_period, traffic_tx_period, "
                 "rf_rx_month, rf_tx_month, last_handshake")
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 @dataclass(frozen=True)
@@ -360,4 +354,4 @@ class Store:
                     (profile, *row))
 
 
-__all__ = ["Counters", "MODULE", "NONE", "NO_QUOTA", "OWNER", "Quota", "Sample", "Store", "table_of"]
+__all__ = ["Counters", "MODULE", "NONE", "NO_QUOTA", "OWNER", "Quota", "Sample", "Store"]

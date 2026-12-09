@@ -22,7 +22,7 @@ import zlib
 from datetime import timedelta
 from typing import Final
 
-from awgbot.agent.gw.channel.model import Broken
+from awgbot.agent.gw.channel.model import broken_of
 from awgbot.agent.gw.lan.ctx import Ctx, Parts
 from awgbot.agent.gw.lan.model import FEEDS_FRESH_S
 from awgbot.agent.kernel.host import HostRefused
@@ -114,11 +114,6 @@ def _no_helper(ctx: Ctx) -> bool:
         return False
 
 
-def _broken(e: HostRefused) -> Broken:
-    word = e.refusal.detail.split(" ", 1)[0] if e.refusal.detail else ""
-    return "no_space" if word == "ENOSPC" else "read_only" if word == "EROFS" else "io"
-
-
 def apply(ctx: Ctx, digest: str, z: str) -> Reason | None:
     """Применить фиды из канала; `None` — применены (или уже стояли), иначе причина ответа серверу."""
     try:
@@ -159,7 +154,7 @@ def apply(ctx: Ctx, digest: str, z: str) -> Reason | None:
             ctx.host.feed_put("nets.lst", nets.encode())
         except HostRefused as e:
             if e.refusal.code == "failed" and e.refusal.why == "write":
-                return Reason("write", k=_broken(e), d=e.refusal.detail)
+                return Reason("write", k=broken_of(e.refusal.detail), d=e.refusal.detail)
             return Reason("host", k=e.refusal.code, d=e.refusal.detail)
         try:
             ran = ctx.host.lists_refresh(True)

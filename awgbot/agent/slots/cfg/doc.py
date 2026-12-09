@@ -37,7 +37,7 @@ log = logging.getLogger("awgbot.agent.slots")
 
 _ERR_KEYS: Final[Mapping[str, SlotKey]] = {"env": "gwcfg_env_err", "link": "gwcfg_link_err",
                                            "uplink": "gwcfg_uplink_err"}
-_UNBUILT: Final = frozenset({"no_device", "conf", "wide_net", "admin", "host"})
+_UNBUILT: Final = frozenset({"conf", "wide_net", "admin", "host"})
 
 
 # ── хранимое ─────────────────────────────────────────────────────────────────
