@@ -209,6 +209,9 @@ def test_the_liveness_tick_catches_up_the_deliveries(w):
     применил — фиды уезжают тактом, не дожидаясь его ответа."""
     w.slots.feeds_put(DOMAINS, NETS, _checked(w))
     s = _gw(w, lan_mode=False)
+    # первое слово сервера уходит раньше, чем части канала узнают о сессии: VPN-транзит включаем после открытия
+    # сессии частями (ответ на точку сверки идёт только из цикла слов, а он начинается после открытия)
+    s.settle()
     w.live(1)
     with w.admin_acts():
         w.slots.lan_mode(1, True)
