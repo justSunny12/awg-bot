@@ -182,8 +182,9 @@ def test_a_snapshot_without_the_kernel_list_restarts_only_an_enabled_unit(tmp_pa
 # ── интерфейс в ядре, а по снимку его быть не должно ─────────────────────────
 
 def _second_iface_outside_its_unit(host: _Kernel) -> None:
-    """После обновления завели awg2 и подняли его мимо юнита: юнит числится остановленным."""
+    """После обновления продукт завёл awg2 и поднял его мимо юнита: юнит числится остановленным."""
     host.conf_put("awg2", AWG0.replace("192.0.2", "198.51.100"))
+    host.model_put("awg2")
     (host.sd / "links" / "awg2").write_text("", encoding="utf-8")
 
 

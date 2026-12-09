@@ -31,13 +31,15 @@
 #   etc/    $ETC_DIR целиком (core, agent, bot, awg.state)
 #   units/  юниты, которые новая версия перепишет (prev_data_units)
 #   awg/    каталог конфигов AWG целиком (prev_data_awg_dir: интерфейсы с
-#           пользователями, линки шлюзов и пары, на шлюзе — аплинк и линк)
+#           пользователями, линки шлюзов и пары, на шлюзе — аплинк и линк);
+#           возвращаются из него только конфиги продукта (prevhost.sh, prev_own_load)
 #   gw/     сервер: выданные стороны линков шлюзов ($GW_SIDES_DIR/gw-*.conf*)
 #   host/   файлы настроек хоста, которыми владеет продукт (prev_host_files в
 #           prevetc.sh: на сервере — резолверы, пересылка пакетов, таблица
 #           файервола; на шлюзе — каталог обвязки и файл её юнита)
 #   meta    PREV= (прежняя версия), VERSION= (новая), AT= (секунды эпохи),
-#           AWGDIR= (каталог конфигов AWG), GWSIDES=1 (стороны шлюзов сняты),
+#           AWGDIR= (каталог конфигов AWG), OWNS=1 и «OWN=<имя>» на каждый конфиг
+#           продукта в нём, GWSIDES=1 (стороны шлюзов сняты),
 #           по строке «UNIT=<юнит> <включён> <активен>» на каждый включённый
 #           или активный юнит интерфейса, IFUPS=1 и «IFUP=<имя>» на интерфейсы
 #           каталога в ядре, «HOST=<раздел> <1|0>» на разделы host/,
@@ -58,7 +60,7 @@
 # всего возврата, новая версия остаётся над своей базой, снимок и прежний код
 # целы. Затем (prev_data_put, прежний код уже на месте) юниты интерфейсов, которых на момент снимка не было,
 # останавливаются и снимаются с автозагрузки (интерфейсы сервера, стоящие в ядре
-# мимо юнита, — вниз), файлы заменяются (лишние конфиги AWG, стороны шлюзов и
+# мимо юнита, — вниз), файлы заменяются (лишние конфиги AWG продукта, стороны шлюзов и
 # файлы настроек хоста по шаблонам перечня — прочь), бывшие включёнными и
 # активными юниты включаются и запускаются (работавший без интерфейса —
 # перезапускается), интерфейсы с изменившимся конфигом приводятся к нему
@@ -190,6 +192,7 @@ prev_data_copy() {  # prev_data_copy PREV NEW — сам снимок; 1 — н�
         fi
         ifaces="$(iface_unit_candidates "$awg" | iface_units_state)" || exit 1
         kernel="$(iface_kernel_state "$awg")" || exit 1
+        own="$(prev_own_list "$awg")" || exit 1
         hostm="$(prev_host_copy)" || exit 1
         snapf="$(cd "$PREV_DATA" && find db ui etc units awg gw host -type f | LC_ALL=C sort)" || exit 1
         sums="$(cd "$PREV_DATA" && while IFS= read -r f; do
@@ -199,7 +202,8 @@ prev_data_copy() {  # prev_data_copy PREV NEW — сам снимок; 1 — н�
                     printf 'SHA=%s %s\n' "$s" "$f"
                 done <<< "$snapf")" || exit 1
         # meta — последней и переименованием: снимок без неё снимком не считается
-        { printf 'PREV=%s\nVERSION=%s\nAT=%s\nAWGDIR=%s\n' "$1" "$2" "$(prev_data_now)" "$awg"
+        { printf 'PREV=%s\nVERSION=%s\nAT=%s\nAWGDIR=%s\nOWNS=1\n' "$1" "$2" "$(prev_data_now)" "$awg"
+          while IFS= read -r f; do if [[ -n "$f" ]]; then printf 'OWN=%s\n' "$f"; fi; done <<< "$own"
           if [[ "$sides" -eq 1 ]]; then printf 'GWSIDES=1\n'; fi
           if [[ -n "$ifaces" ]]; then printf '%s\n' "$ifaces"; fi
           if [[ -n "$kernel" ]]; then printf '%s\n' "$kernel"; fi
@@ -363,6 +367,10 @@ prev_data_stage() {  # всё из снимка — РЯДОМ с местом, 
     if ! prev_data_dir_ok "$awg"; then
         warn "каталог конфигов AWG в снимке данных не по форме ($awg) — конфиги AWG не возвращены"
         awg=""; PD_STAGE_RC=1
+    elif ! grep -qx 'OWNS=1' "$PREV_DATA/meta" 2>/dev/null; then
+        # без перечня не отличить конфиги продукта от чужих: каталог AWG не трогаем вовсе
+        warn "снимок данных не помнит, какие конфиги AWG ведёт awg-bot, — конфиги AWG не возвращены"
+        awg=""; PD_STAGE_RC=1
     fi
     # Сначала всё прежнее ложится РЯДОМ, и только потом нынешнее уходит: отказ копирования
     # (кончилось место) не должен оставить хост без базы и настроек — ни прежних, ни нынешних.
@@ -454,17 +462,22 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
     # carry — ход набора нынешней базы (откат набора: итог — причина набора)
     local how="${1:-}"
     local f rc="$PD_STAGE_RC" awg="$PD_AWG" stage_db="$PD_STAGE_DB" stage_ui="$PD_STAGE_UI" stage_etc="$PD_STAGE_ETC" stage_awg="$PD_STAGE_AWG"
-    local stage_gw="$PD_STAGE_GW" changed="" name dst list e
+    local stage_gw="$PD_STAGE_GW" changed="" name dst list e kept=" "
     PD_STAGED=0
     # Юниты интерфейсов, которых на момент снимка не было, — стоп до замены файлов
     # (остановке нужен нынешний конфиг); какие конфиги вернутся другими — тоже до неё.
     # Оба знания — и в журнал возврата: после замены файлов «что вернулось другим» уже не
     # вычислить, а остановленное первым проходом доводка должна запустить сама
     ph_gw_fw_note                                    # список SSH-доступа шлюза — пока его не тронул скрипт обвязки
+    IFACE_OWN_ONLY=0
+    # свои конфиги — до снятия обвязки шлюза: она уносит юнит и итог прогона, по которым узнаётся аплинк
+    if [[ -n "$stage_awg" ]]; then prev_own_load "$awg"; fi
     iface_gw_unsnapped_drop                          # обвязка шлюза, подключённого после снимка, — при любом каталоге конфигов AWG
     if [[ -n "$stage_awg" ]]; then
+        # чужие конфиги каталога, их юниты и интерфейсы возврат не трогает: дальше — только конфиги продукта
+        IFACE_OWN_ONLY=1
         changed="$(iface_conf_changed "$awg" "$stage_awg")" || changed=""
-        changed="$(prev_data_changed_join "$changed")"
+        changed="$(prev_own_changed "$(prev_data_changed_join "$(prev_own_changed "$changed")")")"
         iface_units_drop_extra "$awg" "$stage_awg"
         iface_kernel_drop_extra "$awg"
         iface_fixed_halt "$awg" "$changed"           # обвязка шлюза: вернувшийся конфиг сама не возьмёт
@@ -513,24 +526,29 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
         prev_data_etc_over "$stage_etc" || rc=1
         rm -rf "$stage_etc"
     fi
-    # конфиги AWG — целиком: интерфейс, заведённый после обновления, возвращённой базе незнаком. Сначала
+    # конфиги AWG продукта — все: интерфейс, заведённый после обновления, возвращённой базе незнаком. Сначала
     # файлы снимка поверх, затем лишнее прочь: конфиг, который есть и в снимке, и на месте, не исчезает ни на
-    # миг — юнит, который в этот момент запускается сам (у шлюза — обвязка при загрузке), читает его когда угодно
+    # миг — юнит, который в этот момент запускается сам (у шлюза — обвязка при загрузке), читает его когда угодно.
+    # Чужой файл каталога — ни поверх, ни прочь: его ведёт не продукт, и снимок о нём не судит
     if [[ -n "$stage_awg" ]]; then
         for f in "$stage_awg"/* "$stage_awg"/.[!.]*; do
             [[ -e "$f" || -L "$f" ]] || continue
+            prev_own_file "$f" || continue
             name="${f##*/}"; dst="$awg/$name"
             # каталог на месте принял бы файл внутрь себя: не снялся — файл не кладём
             if { [[ ! -d "$dst" ]] || rm -rf "$dst"; } && mv -f "$f" "$dst"; then continue; fi
-            rc=1
+            rc=1; kept="$kept${name%.conf} "
             # на месте остался нынешний конфиг: вернувшимся другим он не считается
             changed="$(printf '%s\n' "$changed" | awk -v n="${name%.conf}" '$1 != n')" || changed=""
         done
         rm -rf "$stage_awg"                  # не лёгший файл — копия из снимка, а снимок при rc=1 остаётся
         while IFS= read -r -d '' f; do
             dst="$PREV_DATA/awg/${f##*/}"
+            prev_own_file "$f" || continue
             if [[ ! -e "$dst" && ! -L "$dst" ]]; then rm -rf "$f"; fi
         done < <(find "$awg" -mindepth 1 -maxdepth 1 -print0 2>/dev/null || true)
+        prev_own_models_drop "$kept" || rc=1
+        prev_own_foreign "$awg"
     fi
     # выданные стороны шлюзов: ключи линка в них — пара к конфигам линков из снимка
     # поверх, затем лишнее прочь: сторона, которая есть и в снимке, и на месте, не исчезает ни на миг
@@ -552,6 +570,7 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
     # хост — к возвращённому: юниты интерфейсов и ядро, службы настроек хоста (после интерфейсов:
     # резолвер слушает их адреса), порт sshd в настройках
     if [[ -n "$awg" ]]; then iface_units_settle "$awg" "$changed"; fi
+    IFACE_OWN_ONLY=0
     prev_host_apply
     prev_data_sshd_port
     prev_data_updates_settle "$how"

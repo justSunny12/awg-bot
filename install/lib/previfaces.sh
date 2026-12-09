@@ -52,6 +52,9 @@
 #                   юнит линка перевыставляет и маршруты, и правила.
 #                   Прежняя версия на старте конфиги с ядром не сверяет
 #                   (сверка пиров читает файлы), поэтому это делается здесь.
+#   чужие конфиги   возврат по снимку (IFACE_OWN_ONLY=1) юниты awg-quick@/awg-link@ и
+#                   интерфейсы чужих конфигов каталога не останавливает, не включает,
+#                   не запускает и не снимает (prevhost.sh, prev_own_load).
 
 # Юнит обвязки шлюза: имя интерфейса — в его строках. Его запуск — полный прогон скрипта обвязки (срок юнита —
 # 15 минут); остановка интерфейс не снимает (ExecStop нет); запуск поднятый интерфейс не трогает и конфиг на
@@ -64,8 +67,19 @@ IFACE_HALTED=" "          # «юнит:исход» остановленных �
 IFACE_IDLE=" "            # юниты обвязки, которые iface_fixed_halt не тронул: не работают и не работали
 IFACE_STARTED=" "         # юниты, которые iface_units_settle запускал (с любым исходом): второй раз их не трогают
 IFACE_GW_GONE=" "         # юниты обвязки шлюза, которую iface_gw_unsnapped_drop снимал скриптом
+IFACE_OWN_ONLY=0          # 1 — возврат по снимку: юниты awg-quick@/awg-link@ — только конфигов продукта (prev_own_load)
 
 # ── юниты интерфейсов ────────────────────────────────────────────────────────
+iface_own_unit() {  # iface_own_unit ЮНИТ — 0: возврату можно его трогать (юнит чужого конфига — нет)
+    # Восстановление зовёт те же функции без перечня — для него все юниты каталога свои, как прежде
+    [[ "${IFACE_OWN_ONLY:-0}" == "1" ]] || return 0
+    local n
+    case "$1" in
+        awg-quick@*.service|awg-link@*.service) n="${1#*@}"; prev_own_has "${n%.service}" ;;
+        *) return 0 ;;
+    esac
+}
+
 iface_conf_names() {  # iface_conf_names КАТАЛОГ… — имена интерфейсов по файлам *.conf, по строке
     local d f n
     for d in "$@"; do
@@ -302,6 +316,7 @@ iface_units_drop_extra() {  # iface_units_drop_extra НЫНЕШНИЙ_КАТАЛ
     iface_unit_candidates "$1" "$2" | LC_ALL=C sort -u | while IFS= read -r u; do
         if grep -qF "UNIT=$u " "$PREV_DATA/meta" 2>/dev/null; then continue; fi
         case "${IFACE_GW_GONE:- }" in *" $u "*) continue ;; esac
+        iface_own_unit "$u" || continue
         iface_unit_drop "$u"
     done
     return 0
@@ -328,6 +343,7 @@ iface_kernel_drop_extra() {  # iface_kernel_drop_extra НЫНЕШНИЙ_КАТА
     local cur="$1" n
     iface_conf_names "$cur" | while IFS= read -r n; do
         if [[ "$n" =~ ^awg(link|pair|rsv|q) ]]; then continue; fi
+        iface_own_unit "awg-quick@$n.service" || continue
         if grep -qx "IFUP=$n" "$PREV_DATA/meta" 2>/dev/null; then continue; fi
         ip link show "$n" >/dev/null 2>&1 || continue
         if systemctl is-active --quiet "awg-quick@$n.service" 2>/dev/null; then continue; fi
@@ -385,6 +401,7 @@ iface_units_settle() {  # iface_units_settle КАТАЛОГ «ИЗМЕНЁННЫ
         line="${line#UNIT=}"; u="${line%% *}"; line="${line#* }"; en="${line%% *}"; ac="${line#* }"
         # перечень — из meta снимка, sha256 его не покрывает: в systemctl идёт только имя юнита интерфейса
         if [[ ! "$u" =~ ^awg-[A-Za-z0-9@_.-]+\.service$ ]]; then continue; fi
+        iface_own_unit "$u" || continue
         if [[ "$en" == "1" ]] && ! systemctl is-enabled --quiet "$u" 2>/dev/null; then
             systemctl enable "$u" >/dev/null 2>&1 || warn "юнит $u не включён в автозагрузку: systemctl enable $u"
         fi

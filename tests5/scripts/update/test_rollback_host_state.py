@@ -129,6 +129,7 @@ class _Net(_Cross):
         for d in ("enabled", "active", "links", "kernel"):
             (self.sd / d).mkdir(parents=True)
         self.conf_put("awg0", AWG0); self.conf_put("awglink", LINK)
+        self.model_put("awg0")                         # интерфейс с пользователями — продукта: модель у службы хоста
         (self.root / "gw-awglink.conf").write_text(SIDE, encoding="utf-8")
         (self.root / "notes.txt").write_text("DUMMY own file of the administrator\n", encoding="utf-8")
         # база — настоящая (её откроет Python прежнего окружения)
@@ -151,6 +152,12 @@ class _Net(_Cross):
     def conf_put(self, iface: str, text: str) -> None:
         path = self.awg / f"{iface}.conf"
         path.write_text(text, encoding="utf-8"); path.chmod(0o600)
+
+    def model_put(self, iface: str) -> None:
+        """Модель интерфейса у службы хоста: по ней возврат считает конфиг конфигом продукта."""
+        models = self.rootdir / "iface"
+        models.mkdir(parents=True, exist_ok=True)
+        (models / f"{iface}.json").write_text("{}", encoding="utf-8")
 
     def unit_set(self, unit: str, *, enabled: bool, active: bool) -> None:
         for kind, on in (("enabled", enabled), ("active", active)):
