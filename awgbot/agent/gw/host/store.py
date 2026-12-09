@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import dataclass
-from typing import ContextManager, Final, Mapping
+from typing import Callable, ContextManager, Final, Mapping
 
 from awgbot.agent.gw.host.model import Link, Plumbing, Uplink
 from awgbot.agent.kernel.clock import Clock
@@ -96,8 +96,8 @@ class Store:
         self._kernel: Final = kernel
         self._state: Final = State(kernel, table_of(OWNER), owner=MODULE, strict=strict, clock=clock)
 
-    def tx(self) -> ContextManager[object]:
-        return self._kernel.tx(owner=MODULE)
+    def tx(self, *, immediate: bool = False) -> ContextManager[object]:
+        return self._kernel.tx(owner=MODULE, immediate=immediate)
 
     def snapshot(self) -> ContextManager[None]:
         return self._kernel.snapshot()
@@ -117,6 +117,19 @@ class Store:
     def seen_put(self, seen: Seen) -> None:
         self._state.put(SEEN, json.dumps(codec.encode(Seen, seen), ensure_ascii=False, sort_keys=True),
                         skip_same=True)
+
+    def seen_change(self, change: Callable[[Seen], Seen]) -> None:
+        """Поправить факты последнего такта одной транзакцией (чтение и запись — без такта между ними); такта не
+        было — ничего. Не прошло в базу — `WriteFailed`."""
+        try:
+            # замок записи с первой строки: иначе чтение идёт вне транзакции базы, и такт другого потока успел бы
+            # записать свежие факты между чтением и записью — их затёр бы прошлый замер с поправленным отпечатком
+            with self.tx(immediate=True):
+                got = self.seen()
+                if got is not None:
+                    self.seen_put(change(got))
+        except (sqlite3.Error, WriteBusy) as e:     # текст — базы, а не слова ядра
+            raise WriteFailed(str(e.__cause__ or e)) from e
 
     # ── живость линка ───────────────────────────────────────────────────────
     def alive(self) -> Alive:

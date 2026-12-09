@@ -42,10 +42,11 @@ def test_only_the_gateway_serves_the_module_and_it_serves_everything():
     assert api.SERVED == {"gateway": frozenset(WANT)}
 
 
-def test_prints_and_tick_go_to_the_host_and_the_rest_is_instant():
+def test_tick_goes_to_the_host_and_the_rest_is_instant():
+    """Отпечатки снимка — только из локального: строки юнита даёт вызывающий, отпечатки конфигов — факты обхода."""
     ops = ops_of(api.Api, "gw.cfg")
     got = {name for name, fn in ops.items() if getattr(fn, "__op_time__", "") == "script"}
-    assert got == {"prints", "tick"}, got
+    assert got == {"tick"}, got
 
 
 def test_the_questions_and_memos_are_kept_for_uplink_admin_and_mail_only():

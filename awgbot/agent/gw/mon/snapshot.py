@@ -10,15 +10,19 @@
 сервер пишет свой новый адрес в документ слота, сам он его не знает); выпуск и поколение AWG — `updates.installed()`;
 адаптеры — бот, как назвал себя после `getMe` (не назвал — пусто, а не выдуманное), и его последнее слово о связи с
 мессенджером (`heard`; не узнать — поля нет); отпечатки документа —
-`gw.cfg.prints()`; подсети соседей и выход наружу — проверки последнего замера этого процесса (процесс ещё не мерил
+`gw.cfg.prints(env, plumbing)`; подсети соседей и выход наружу — проверки последнего замера этого процесса (процесс ещё не мерил
 — записи на диске; «старше суток — не знаю» считается от момента того, что взято: момент записи — это момент
 последнего изменения замера, так что на тихом шлюзе после перезапуска до первого такта вердикт — «не знаю»);
 загрузка хоста — `health.boot()` (сервер отличает «агент перезапустился» от «шлюз перезагрузился»).
 
-Штамп контракта линка и отпечаток раздела `link` берутся из секретного конфига линка; его читает обход `gw.host` и
-отдаёт несекретными полями `gw.host.plumbing().contract` и `.link_print` (второе — у `gw.cfg.prints()`) — секретного
-чтения конфига линка у сборки снимка нет ни здесь, ни в отпечатках документа. Отпечаток раздела `uplink`
-`gw.cfg.prints()` по-прежнему считает по стоящему конфигу аплинка (`gw.host.uplink_conf`).
+Штамп контракта линка и отпечатки разделов `link` и `uplink` берутся из секретных конфигов; их читает обход
+`gw.host` и отдаёт несекретными полями `gw.host.plumbing().contract`, `.link_print`, `.uplink_print` (отпечатки — у
+`gw.cfg.prints(env, plumbing)`) — секретного чтения конфигов у сборки снимка нет ни здесь, ни в отпечатках документа.
+Факты такта сборка читает из базы один раз и отдаёт те же отпечаткам: снимок будят коммиты соседей, и второе чтение
+ради отпечатков — лишнее чтение на каждой сборке. Строки
+юнита сборка читает живьём ровно один раз (`gw.host.env()`) — и для `bundle`, и для отпечатка раздела `env`: снимок
+будят и коммиты соседей вне обхода, и после применения документа он обязан сразу везти новые строки, а факты такта
+обновятся только следующим тактом. Не прочитались — раздел `env` в отпечатках не называется.
 
 Чтение, которому не ответила служба хоста, — поле прежнее, удачно прочитанное этим процессом (до первого удачного —
 поля нет): «не узнать» не превращается на сервере в «поле исчезло». Число ждущих событий (`attn`) — только у шлюза с ботом, чей администратор ещё не открыл диалог; отказ его
@@ -30,7 +34,7 @@ from __future__ import annotations
 import logging
 from typing import Final
 
-from awgbot.agent.gw.host.model import Plumbing
+from awgbot.agent.gw.host.model import Env, Plumbing
 from awgbot.agent.gw.mon import presence
 from awgbot.agent.gw.mon.ctx import Ctx
 from awgbot.agent.gw.mon.model import Health
@@ -46,17 +50,18 @@ MARKS: Final = ("unmarked", "confirmed", "foreign", "unconfirmed")
 UNKNOWN_MARK: Final = "?"                        # пометку не узнать — прежнее слово снимка
 
 
-def _bundle(ctx: Ctx) -> None:
+def _bundle(ctx: Ctx) -> Env | None:
     mem = ctx.mem
     try:
         env = ctx.near.gwhost.env()
     except (HostRefused, ApiError) as e:
         log.warning("шлюз: строки юнита для снимка не прочитаны: %s", e)
-        return
+        return None
     mem.bundle = {"admin_ips": " ".join(env.admin_ips), "lan_subnets": " ".join(env.lan_subnets),
                   "lan_mode": "1" if env.lan_mode else "0", "resolver": str(env.resolver or ""),
                   "peer_lan_nets": " ".join(env.peer_lan_nets)}
     mem.lan_mode = env.lan_mode
+    return env
 
 
 def _contract(ctx: Ctx, plumbing: Plumbing) -> None:
@@ -66,9 +71,9 @@ def _contract(ctx: Ctx, plumbing: Plumbing) -> None:
         ctx.mem.contract = str(plumbing.contract)
 
 
-def _cfg(ctx: Ctx) -> None:
+def _cfg(ctx: Ctx, env: Env | None, plumbing: Plumbing) -> None:
     try:
-        ctx.mem.cfg = ctx.near.cfg.prints()
+        ctx.mem.cfg = ctx.near.cfg.prints(env, plumbing)
     except (HostRefused, ApiError) as e:
         log.warning("шлюз: отпечатки документа для снимка не прочитаны: %s", e)
 
@@ -108,10 +113,9 @@ def _attn(ctx: Ctx, adapters_on: bool) -> int | None:
 
 def build(ctx: Ctx) -> Snapshot:
     near, mem = ctx.near, ctx.mem
-    _bundle(ctx)
-    _cfg(ctx)
-    _boot(ctx)
     plumbing = near.gwhost.plumbing()
+    _cfg(ctx, _bundle(ctx), plumbing)
+    _boot(ctx)
     _contract(ctx, plumbing)
     link = near.gwhost.link()
     installed = near.updates.installed()

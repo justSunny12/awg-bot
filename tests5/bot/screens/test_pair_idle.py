@@ -19,17 +19,20 @@ from tests5.bot.screens.kit.pair import Pair, pair
 from tests5.bot.screens.kit.world_updates import Releases
 
 TICKS = 10
-# (вызовов службы хоста, пишущих коммитов) за `TICKS` шагов при закрытых сессиях, по ролям: замер (24, 0) у
-# сервера; у шлюза — (300, 10) ровно (срок пробы выхода наружу в простое стенд считает по часам мира без случайного
-# сдвига), порог — с запасом не больше 15 %. На каждом такте шлюза один коммит — факты обхода обвязки (в них момент
+# (вызовов службы хоста, пишущих коммитов) за `TICKS` шагов при закрытых сессиях, по ролям: замер (27, 0) у
+# сервера; у шлюза — (200, 10) ровно (срок пробы выхода наружу в простое стенд считает по часам мира без случайного
+# сдвига; на шаг — 19 вызовов такта и одно чтение строк юнита снимком), порог — с запасом не больше 15 %. На каждом такте шлюза один коммит — факты обхода обвязки (в них момент
 # замера); замер монитора в покое не переписывается: в его записи нет изменчивого (возраста рукопожатия, мс пробы)
-LIMIT: dict[str, tuple[int, int]] = {"server": (40, 2), "gateway1": (345, 11)}
+LIMIT: dict[str, tuple[int, int]] = {"server": (40, 2), "gateway1": (230, 11)}
 # первые такты после сессий — ещё не покой: серии тревог шлюза (длина — `app.monitoring.alert_streak`) после смены
 # итога на последнем такте сессий добирают счёт до своей длины, и каждый их шаг — запись; тот такт — уже первый шаг
 WARM = ALERT_STREAK.default - 1
 # чтения службы хоста за один такт монитора шлюза в покое со всеми соседями роли: строки юнита и пир линка — один раз
 # (обход отдаёт их соседям), конфиги линка и аплинка — по разу (оба читает обход), прочее — не больше раза
 TICK_READS: dict[str, int] = {"link.gw_env": 1, "iface.show": 1, "link.gw_link_get": 2}
+# чтения службы хоста сборкой снимка: строки юнита — один раз (и `bundle`, и отпечаток раздела `env`), конфиги линка
+# и аплинка — ни разу (их отпечатки — факты обхода), прочего нет
+PUSH_READS: dict[str, int] = {"link.gw_env": 1}
 
 
 async def _quiet(p: Pair, ticks: int) -> None:
@@ -71,8 +74,8 @@ async def test_an_idle_pair_calls_the_host_and_writes_its_base_no_more_than_the_
 
 
 async def test_an_idle_gateway_tick_reads_each_host_fact_once_with_all_its_neighbours(tmp_path, monkeypatch, sockdir):
-    """Сторож повторов: за такт монитора каждый вид чтения службы хоста — не больше `TICK_READS` (прочее — раз),
-    долг перевыставления из базы не читается вовсе (его нет)."""
+    """Сторож повторов: за такт монитора каждый вид чтения службы хоста — не больше `TICK_READS` (прочее — раз), за
+    сборку снимка — не больше `PUSH_READS` (прочего нет), долг перевыставления из базы не читается вовсе (его нет)."""
     owed = Store.owed
     debt: list[int] = []
 
@@ -101,6 +104,11 @@ async def test_an_idle_gateway_tick_reads_each_host_fact_once_with_all_its_neigh
             extra = {op: n for op, n in got.items() if n > TICK_READS.get(op, 1)}
             if extra:
                 over.append(extra)
+            before = len(host.calls)
             await asyncio.to_thread(p.gateway.agent.tick, "gw.mon.push")
-    assert not over, f"такт монитора шлюза в покое перечитывает факты хоста: {over}"
+            pushed = Counter(c.op for c in host.calls[before:])
+            extra = {op: n for op, n in pushed.items() if n > PUSH_READS.get(op, 0)}
+            if extra:
+                over.append(extra)
+    assert not over, f"такт монитора шлюза или сборка снимка в покое перечитывают факты хоста: {over}"
     assert debt == [], f"такт без долга читал долг перевыставления из базы {len(debt)} раз"

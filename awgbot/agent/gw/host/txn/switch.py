@@ -13,6 +13,9 @@
 прежний на месте» (`failed`) — только когда это известно: скрипт отказал и вернул прежний (`link_refused`) либо служба
 хоста отказала до прогона скрипта (`link_not_run`: отвергла конфиг или скрипт не запускался) — вызывающему это
 разные причины: линк на новом конфиге не поднялся против «служба хоста не взялась».
+
+Отпечаток стоящего конфига линка в фактах такта постановка правит сама: встал отличающийся — новый, исход не узнан —
+«не узнать» до следующего обхода; «не встало» — прежний.
 """
 from __future__ import annotations
 
@@ -21,22 +24,25 @@ from typing import Final
 
 from awgbot.agent.gw.host import lock as lk
 from awgbot.agent.gw.host._host import Rig
+from awgbot.agent.gw.host.facts import Facts
 from awgbot.agent.gw.host.lock import Reasserter
 from awgbot.agent.gw.host.model import APPLYING, INSTALL_WAIT_S, Applied
 from awgbot.agent.gw.host.probe import Prober
 from awgbot.agent.gw.host.txn import envmap
-from awgbot.agent.gw.host.txn.envlink import EnvLink, known, ran_text, stamped, why_of
+from awgbot.agent.gw.host.txn.envlink import EnvLink, conf_print, known, ran_text, stamped, why_of
 from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.wire.gwchan.doc import EnvPut, LinkConf
+from awgbot.core.link.model import Conf, GwEnv
 from awgbot.proto.types import Port, sys_text
 
 log = logging.getLogger("awgbot.gateway")
 
 
 class Switch:
-    def __init__(self, *, rig: Rig, reasserter: Reasserter, prober: Prober, envlink: EnvLink) -> None:
+    def __init__(self, *, rig: Rig, reasserter: Reasserter, prober: Prober, envlink: EnvLink, facts: Facts) -> None:
         self._rig: Final = rig
+        self._facts: Final = facts
         self._rs: Final = reasserter
         self._prober: Final = prober
         self._envlink: Final = envlink
@@ -49,6 +55,20 @@ class Switch:
         extra = envmap.join_env(conf.conf) if joining else None
         self._rs.lock.acquire()                         # идёт применение — смена конфига линка ждёт его конца
         try:
+            got = self._switch(lines, extra)
+            # под замком, как у прочих транзакций: ждавшая замок транзакция иначе успела бы записать свой отпечаток
+            # раньше, и этот лёг бы поверх
+            if got.state == "retry":                    # только `unknown`: конфиг мог встать
+                self._facts.link_printed(None)
+            elif got.state == "ok" and got.changed:
+                self._facts.link_printed(conf_print(conf.conf))
+            return got
+        finally:
+            self._rs.lock.release()
+
+    def _switch(self, lines: Conf, extra: GwEnv | None) -> Applied:
+        """Постановка под замком применения вызывающего."""
+        try:
             ran = self._rig.gw_link_apply(lines, self._envlink.iface_nets(), extra)
         except HostRefused as e:
             if e.refusal.code == "busy":
@@ -59,8 +79,6 @@ class Switch:
                 return Applied("failed", (), None, "link_not_run", why_of(e.refusal))
             log.warning("gateway: исход постановки конфига линка неизвестен: %s", e)
             return Applied("retry", (), None, "unknown", why_of(e.refusal))
-        finally:
-            self._rs.lock.release()
         if ran.end == "timeout":
             log.warning("gateway: скрипт снят по сроку посреди постановки конфига линка, что успел — осталось: %s",
                         ran.text[-200:])

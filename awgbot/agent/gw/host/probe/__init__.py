@@ -1,12 +1,14 @@
 """probe — живой обход обвязки шлюза и самолечение после такта.
 
 Обход читает хост по одному разу на факт (юнит, итог прогона, строки юнита, таблица, пересылка — ядро и цепочка
-FORWARD одним ответом, маршрут по умолчанию и подсети его интерфейса, линк, аплинк, шапка конфига линка) и ничего
+FORWARD одним ответом, маршрут по умолчанию и подсети его интерфейса, линк, конфиги линка и аплинка) и ничего
 не сохраняет: факты такта запоминает `observed` по просьбе монитора. Таблицу, строки юнита и пир линка (из того же
 `iface.show`, что и линк) обход отдаёт в `Probe` дальше (SSH-доступ, VPN-транзит, сервисы, свои списки) — второго
 чтения нет; так же — несекретные факты `Plumbing` (интерфейс локальной сети и причина неприменённого раздела, подсети
-интерфейса маршрута по умолчанию, штамп договора, отпечаток раздела `link` и хост `Endpoint` стоящего конфига линка):
-у соседей своих чтений этих операций службы хоста в такте нет.
+интерфейса маршрута по умолчанию, штамп договора, отпечаток раздела `link` и хост `Endpoint` стоящего конфига линка,
+отпечаток раздела `uplink` стоящего конфига аплинка): у соседей своих чтений этих операций службы хоста в такте нет.
+Конфиг аплинка обход читает и тогда, когда интерфейса аплинка не нашёл: отпечаток раздела называет то, что стоит в
+файле, — так же, как раньше его считал снимок.
 
 Интерфейс аплинка, заданный настройкой `app.gateway.uplink_interface`, сильнее всех правил определения (итог
 прогона скрипта, хост второй стороны линка, единственный не-линк).
@@ -100,7 +102,9 @@ class Prober:
         tab, unread = reads.table(routes)
         route = self._route()
         link, link_peer = reads.link(ifaces, link_if, self._clock, self.max_age(), self._month.current())
-        up = reads.uplink(rig, routes, ifaces, reads.uplink_if(ifaces, st, link_if, self.uplink_named()), self._clock)
+        up_read = reads.uplink_read(rig)            # одно чтение: и аплинку такта, и отпечатку раздела `uplink`
+        up = reads.uplink(up_read[0] if up_read[1] else None, routes, ifaces,
+                          reads.uplink_if(ifaces, st, link_if, self.uplink_named()), self._clock)
         fwd = self._forward()                       # одно чтение: пересылка ядра и чужая цепочка FORWARD
         out: list[Check] = [checks.ip_forward(fwd)]
         g = checks.guard(tab, unread)
@@ -125,7 +129,7 @@ class Prober:
         stale = Stale() if bare else Stale(tg_missing=marks.tg_missing(tab),
                                            client_masq=client_stale, router_masq=router_stale)
         plumbing = reads.plumbing(st, unit_state(unit), self._enabled, lan=reads.lan_nets(routes, route),
-                                  link=reads.link_facts(rig))
+                                  link=reads.link_facts(rig), uplink_print=reads.uplink_print_seen(up_read, env))
         return Probe(link=link, uplink=up, table=tab, plumbing=plumbing, checks=tuple(out), stale=stale,
                      env=None if env is None else envmap.model_env(env), peer=link_peer)
 

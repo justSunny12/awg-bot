@@ -1,9 +1,12 @@
 """standing.py — что стоит на шлюзе: значения и отпечатки разделов документа по стоящему.
 
 Отпечатки — те же функции, что у сервера (`wire.gwchan.prints`): сервер сравнивает их со своим желаемым и шлёт
-только расходящееся. Всё из локального: строки юнита, конфиг аплинка — у `gw.host`; отпечаток конфига линка — тоже
-у `gw.host`, но несекретным полем обхода (`plumbing().link_print`): снимок собирается часто, и секретный конфиг линка
-ради него по проводу агент ↔ служба хоста не ходит; ящик — у
+только расходящееся. Всё из локального, и у снимка ни одного чтения службы хоста: строки юнита даёт вызывающий (снимок
+читает их один раз на сборку); отпечатки конфигов линка и аплинка — несекретные поля обхода `gw.host`
+(`Plumbing.link_print`, `.uplink_print`; транзакция, сменившая конфиг, правит их сама), их тоже даёт вызывающий —
+факты, прочитанные им для того же снимка: снимок собирается часто, и
+секретные конфиги ради него по проводу агент ↔ служба хоста не ходят. Стоящий аплинк для вопроса раздела и решения
+«молча или вопрос» — живьём (`uplink`); ящик — у
 `notify.mail`, администратор — у `identity`, бот — у `channels.telegram` и своей памятки. Токена бота агент не держит:
 отпечаток раздела `bot` — памятка применённого раздела, пока адаптер включён и бот тот же; бот включили мимо документа
 (установщик), мессенджер не принял положенный токен или адаптер выключен — отпечаток пуст («не знаю»): сервер
@@ -15,7 +18,7 @@ import logging
 from typing import Callable, Final
 
 from awgbot.agent.gw.cfg.ctx import Ctx
-from awgbot.agent.gw.host.model import Env
+from awgbot.agent.gw.host.model import Env, Plumbing
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.notify.mail.model import Draft
 from awgbot.agent.wire import ident
@@ -130,9 +133,10 @@ def mine(ctx: Ctx, section: str) -> Print:
     return ""
 
 
-def snapshot(ctx: Ctx) -> CfgPrints:
+def snapshot(ctx: Ctx, env: Env | None, plumbing: Plumbing) -> CfgPrints:
     """Поле `cfg` снимка: поколение последнего документа, применённого без отказов, и отпечатки разделов по
-    стоящему. Раздел, который не прочитался (служба хоста не ответила), не называется — «не знаю», а не «нет»."""
+    стоящему. Раздел, который не прочитался (строки юнита `env` — `None`, обход не прочитал конфиг), не называется —
+    «не знаю», а не «нет»."""
     doc = ctx.store.doc()
     gen = doc.get("gen")
     out: dict[SectionName, Print] = {}
@@ -147,20 +151,14 @@ def snapshot(ctx: Ctx) -> CfgPrints:
             out[section] = got
 
     put("server", lambda: prints.server_print(str(doc.get("server") or "")))
-    put("env", lambda: prints.env_print(env_put(ctx.host.env())))
-    put("link", lambda: _link_print(ctx))
+    put("env", lambda: None if env is None else prints.env_print(env_put(env)))
+    put("link", lambda: plumbing.link_print)
     put("mail", lambda: mine(ctx, "mail"))
     put("admin", lambda: mine(ctx, "admin"))
     put("bot", lambda: bot_print(ctx))
-    put("uplink", lambda: mine(ctx, "uplink"))
+    put("uplink", lambda: plumbing.uplink_print)
     return CfgPrints(gen=gen if isinstance(gen, int) and not isinstance(gen, bool) and gen >= 0 else 0,
                      prints={str(k): v for k, v in out.items()})
-
-
-def _link_print(ctx: Ctx) -> Print | None:
-    """Отпечаток стоящего конфига линка по последнему обходу `gw.host` (то же правило `prints.link_print`); конфига
-    нет — пусто; обход его не прочитал (или обхода ещё не было) — `None`."""
-    return ctx.host.plumbing().link_print
 
 
 __all__ = ["POLICY_KEYS", "admin_entries", "bot_memo", "bot_print", "canon_uplink", "device_pub", "env_put", "mail_sec",

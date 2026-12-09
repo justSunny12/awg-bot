@@ -37,6 +37,10 @@ systemd идёт) либо юнит после вызова прочитан `ac
 следующий такт (повод или долг стоят) либо человек; ожидание и повтор внутри вызова держали бы замок применения
 дольше срока вызывающего.
 
+Замок применения считает свои взятия: обход такта идёт без него, и отпечатки стоящих конфигов, прочитанные
+посреди транзакции или до неё, а записанные после, назвали бы то, что транзакция уже сменила или откатила. По
+счётчику и занятости замка факты такта решают, чьему отпечатку верить (`facts.py`).
+
 Долг перевыставления (`store.owed`) живёт здесь же и держится в памяти поверх базы: пишет его только этот объект, а
 такт спрашивает о нём каждые несколько минут — база читается один раз за жизнь процесса. Снимает его любой
 перевыставивший прогон (транзакция, откат, такт, «🚑»); снять не удалось (база занята) — одно лишнее
@@ -88,6 +92,37 @@ def held(state: UnitState) -> ApiError:
     return busy(UNIT_UNREAD if state == "unknown" else ACTIVATING)
 
 
+class ApplyLock:
+    """Замок применения со счётчиком взятий. Счётчик растёт под самим замком, до его отпускания: читающий сначала
+    счётчик, потом занятость не пропустит взятия между двумя своими взглядами."""
+
+    def __init__(self) -> None:
+        self._lock: Final = threading.Lock()
+        self._taken = 0
+
+    def acquire(self, blocking: bool = True) -> bool:
+        got = self._lock.acquire(blocking)
+        if got:
+            self._taken += 1
+        return got
+
+    def release(self) -> None:
+        self._lock.release()
+
+    def locked(self) -> bool:
+        return self._lock.locked()
+
+    def mark(self) -> int | None:
+        """Отметка начала обхода: число взятий; замок занят — `None` (обход идёт посреди транзакции)."""
+        taken = self._taken
+        return None if self._lock.locked() else taken
+
+    def calm(self, mark: int | None) -> bool:
+        """С отметки `mark` замок ни разу не брался и сейчас свободен."""
+        taken = self._taken
+        return mark is not None and taken == mark and not self._lock.locked()
+
+
 class Reasserter:
     """Замок применения, отметка перевыставления и сам перезапуск юнита обвязки."""
 
@@ -97,7 +132,7 @@ class Reasserter:
         self._store: Final = store
         self._monotonic: Final = monotonic
         self._sleep: Final = sleep
-        self.lock: Final = threading.Lock()       # замок применения процесса
+        self.lock: Final = ApplyLock()            # замок применения процесса
         self._last: float | None = None
         self._owed: bool | None = None            # долг в памяти поверх базы; `None` — базу ещё не читали
 
@@ -216,4 +251,4 @@ def outcome(got: Ran[H]) -> Reasserted:
     return Reasserted("failed", why=str(got.why or "unknown")[:32], detail=sys_text(got.text) if got.text else "")
 
 
-__all__ = ["HOLD", "POLL_S", "Reasserter", "busy", "held", "outcome", "unit_state"]
+__all__ = ["HOLD", "ApplyLock", "POLL_S", "Reasserter", "busy", "held", "outcome", "unit_state"]

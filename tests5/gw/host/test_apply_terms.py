@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from awgbot.agent.gw.host.model import REASSERT_WAIT_S, UNIT_WAIT_S
-from awgbot.agent.gw.host.store import OWED
+from awgbot.agent.gw.host.store import OWED, SEEN
 from awgbot.agent.kernel.state import State
 
 from ._make import (ADMIN, LINK_KA, LINK_MOVED, LINK_TEXT, Scene, behind, env_put, host_stand, link_conf, overtaken, ran,
@@ -63,6 +63,18 @@ def _restarting(after: str = "fresh") -> Scene:
 
 
 # ── отказ записи в базу ──────────────────────────────────────────────────────
+def test_a_full_database_after_a_tick_tries_the_facts_only_after_the_last_host_write(tmp_path, monkeypatch):
+    """Такт был — транзакция правит отпечаток в фактах: и эту запись пробуют только после последней записи на хосте."""
+    st, scene = host_stand(tmp_path, _restarting("fresh"))
+    st.api.observed(st.api.probe())
+    tried = _db_full_from_the_first_host_write(scene, monkeypatch)
+    got = st.api.apply(env_put(ADMIN_IPS=NEW_ADMIN), link_conf(LINK_MOVED))
+    assert (got.state, got.how) == ("ok", "restarted")
+    last = len(scene.writes())
+    assert {k for k, _ in tried} == {OWED, SEEN}, tried
+    assert all(n >= last for k, n in tried if k == SEEN), (tried, scene.writes())
+
+
 def _db_full_from_the_first_host_write(scene: Scene, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int]]:
     """База кончается сразу после записи долга перевыставления (он пишется до первой записи на хосте)."""
     tried: list[tuple[str, int]] = []

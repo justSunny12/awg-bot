@@ -39,6 +39,7 @@ from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
 from awgbot.agent.gw.cfg.model import Asked, Document
+from awgbot.agent.gw.host.model import Env, Plumbing
 from awgbot.agent.wire.gwchan.doc import Print
 from awgbot.agent.wire.gwchan.snapshot import CfgPrints
 from awgbot.proto.ops import act, read
@@ -50,11 +51,14 @@ class Api(Protocol):
     def document(self) -> Document:
         """Последний применённый документ и состояние его разделов. Мгновенная."""
 
-    @read(time="script")
+    @read
     @internal
-    def prints(self) -> CfgPrints:
-        """Поле `cfg` снимка: поколение и отпечатки разделов по стоящему, только из локального. Раздел, который не
-        прочитался (служба хоста не ответила), не называется — «не знаю», а не «нет». Зовёт `gw.mon`. Хост."""
+    def prints(self, env: Env | None, plumbing: Plumbing) -> CfgPrints:
+        """Поле `cfg` снимка: поколение и отпечатки разделов по стоящему, только из локального, без чтений службы
+        хоста: строки юнита (раздел `env`) даёт вызывающий — `None`, если они не прочитаны; отпечатки конфигов линка и
+        аплинка — из фактов последнего такта `gw.host`, прочитанных вызывающим для того же снимка (`plumbing`:
+        `.link_print`, `.uplink_print`; одно чтение базы на сборку). Раздел, который не прочитался, не называется —
+        «не знаю», а не «нет». Зовёт `gw.mon`. Мгновенная."""
 
     @read
     @internal
