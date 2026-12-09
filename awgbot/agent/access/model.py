@@ -193,7 +193,8 @@ class Who:
     state: Standing                      # `active` — свой профиль; `invited` — только держатель; `none` — ни того ни другого
 
 
-# причины отказа `denied{why}` — в этом порядке их и проверяют
+# причины отказа `denied{why}` правил модуля — в этом порядке их и проверяют; отказы самого провода
+# (актор, класс клиента) — слова `proto/errors.WIRE_WHY`, сюда не входят
 Denied = Literal["no_rule", "role", "via", "owner"]
 NO_RULE: Final = "no_rule"               # операции нет в таблице правил
 ROLE: Final = "role"                     # нет нужной роли

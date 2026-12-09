@@ -17,6 +17,12 @@
 запускался — `Ran` (и отказ скрипта, и снятие по сроку). Чтение, которому программа
 отказала, — отказ `failed` («не узнать» — не «нет»), а не пустой ответ.
 
+Общие коды — любой операции, которая запускает программу или читает и пишет файл хоста; докстроки операций
+их не повторяют: программы нет — `unavailable{why: program}`; не запустилась — `failed{why: spawn}`;
+ответила кодом, которого вызывающий не принял, — `failed{why: exit}`; не ответила в срок —
+`failed{why: timeout}`; вывод программы не разобран — `failed{why: output}`; файл не прочитан или не записан —
+`failed{why: read | write}` (`data.path`).
+
 Код причины исполнителя называет сам исполнитель: строка скрипта поставки несёт код в
 скобках (`ОШИБКА[link_down]: слова`, `ВНИМАНИЕ[dns_down]: слова`), служба хоста читает
 только код и сверяет его с перечнем; слова после кода — человеку у терминала. Шаги самой
@@ -127,7 +133,6 @@ UnavailableWhy = Literal[
     "scripts",        # каталога скриптов поставки нет
     "script",         # помощника локальной сети нет на диске
     "program",        # программы нет на хосте (`data.program`)
-    "apt",            # нет apt-get
     "admin_dns",      # экземпляра резолвера администратора нет
     "not_deployed",   # обвязка маршрутизации не развёрнута
     "params",         # значений обвязки маршрутизации хоста служба хоста не принимала (`route.host_put`)
@@ -138,28 +143,25 @@ UnavailableWhy = Literal[
 # операция его называет (`files.export`, `iface.heads`, операции над конфигом интерфейса);
 # у клиента — `HostRefusal.path`
 FailedWhy = Literal[
-    "read", "write", "check", "test", "list", "show", "load", "reload", "output", "absent", "inactive",
+    "read", "write", "check", "test", "list", "load", "reload", "output", "absent", "inactive",
     # программа не ответила в срок и задания systemd над юнитом не ставила (чтение, проверка, ссылки юнита,
     # `daemon-reload`, `awg-quick down`), в том числе срок операции чтения вышел между программами
     "timeout",
     "exit",           # программа чтения отказала ненулевым кодом (`data.program`, `data.code`)
-    "start", "stop", "restart", "enable", "disable", "down", "spawn", "link_del",
-    "lock", "prev", "store", "dir", "user", "no_private_key",
-    "no_iface", "no_ns", "ns", "device", "bind",
+    "stop", "restart", "enable", "disable", "down", "spawn",
+    "lock", "prev", "store", "no_private_key",
+    "no_iface", "device", "bind",
 ]
 # invalid — вход не прошёл проверку службы хоста (`data.path` — место, `data.why` — что не так)
 InvalidWhy = Literal[
     "shape", "unknown", "twice", "duplicate", "empty", "enum", "extra", "missing", "required", "range",
-    "absent", "in_use", "ips", "link", "mismatch", "name", "names", "set", "domain", "whitelist",
-    "no_accepted", "no_exec", "readonly",
+    "absent", "in_use", "ips", "link", "mismatch", "name", "set", "domain", "whitelist",
+    "no_exec",
     "fd_kind",        # дескриптор не обычного файла (канал, сокет, устройство: чтение могло бы не кончиться)
 ]
-# denied — класс клиента или состояние не дают права
+# denied — состояние не даёт права; отказы самого провода (класс клиента, актор, привет) — слова
+# `proto/errors.WIRE_WHY["denied"]`, не этого перечня
 DeniedWhy = Literal[
-    "class",                              # операция закрыта классу клиента
-    "actor",                              # в запросе назван актор: служба хоста акторов не принимает
-    "part",                               # привет назвал часть, которой классу клиента называться нельзя
-    "hello",                              # вызов до привета или второй привет в том же соединении
     "copy",                               # файл восстановления из резервной копии не тот (`update.restore`)
     "older",                              # выпуск старше установленного (`update.apply`; `data.installed`,
                                           # `data.version`): назад — только `awg-bot rollback` по снимку
@@ -168,7 +170,7 @@ DeniedWhy = Literal[
     "no_version", "archive", "version_mismatch",
 ]
 # limit — ответ или вход больше предела договора (`data.why` — что, `data.max` — предел)
-LimitWhy = Literal["confs", "counters", "domains", "file", "opt_value", "out", "sets", "text", "peers"]
+LimitWhy = Literal["confs", "counters", "domains", "file", "opt_value", "sets"]
 # stale — поколение не новее принятого при другом образе (`data.gen` — принятое); причины нет
 # timeout — `systemctl` над юнитом снят по сроку: задание systemd поставлено или идёт, исход не узнан — судить по
 # состоянию юнита; причина названа всегда (`data.program`, `data.seconds`). Срок чтения — не `timeout`, а

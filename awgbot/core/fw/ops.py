@@ -46,9 +46,6 @@ class Fw:
     def host_accepted(self) -> HostSpec | None:
         return self.host.accepted()
 
-    def host_render(self, spec: HostSpec) -> str:
-        return self.host.render(spec)
-
     def acct_get(self) -> AcctImage | None:
         return self._acct.get()
 

@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from typing import Final
 
-from awgbot.agent.access._core import ROLE_ORDER, Core, denied
-from awgbot.agent.access.model import ROLE, Standing, Who
+from awgbot.agent.access._core import ROLE_ORDER, Core
+from awgbot.agent.access.model import Standing, Who
 from awgbot.proto.types import Actor
 
 SIGNAL: Final = "sig_access_changed"
@@ -27,8 +27,9 @@ class Access:
 
     def whoami(self) -> Who:
         actor = self._core.actor()
-        if actor is None:
-            raise denied(ROLE)
+        # без актора `whoami` не зовут: с провода отказ `denied{actor}` приходит раньше тела, свои вызывающие
+        # (`blocks`, `devices`, `subscription`) при пустом акторе его не спрашивают
+        assert actor is not None
         with self._core.snapshot():
             seen = self._core.look(actor)
         state: Standing = "active" if seen.profile is not None else ("invited" if seen.holder is not None else "none")

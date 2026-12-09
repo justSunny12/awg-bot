@@ -94,10 +94,10 @@ def test_the_transit_state_has_no_fields_of_the_old_binding():
     assert not {f for f in fields if any(w in f for w in ("ipset", "legacy", "iptables", "mangle"))}, fields
 
 
-def test_the_fw_contract_has_its_sixteen_operations():
+def test_the_fw_contract_has_its_fifteen_operations():
     assert sorted(contract.ops("fw")) == sorted([
         "drop_put", "drop_get", "drop_live", "host_put", "host_state", "host_set",
-        "host_accepted", "host_render", "acct_get", "acct_put", "gw_table",
+        "host_accepted", "acct_get", "acct_put", "gw_table",
         "gw_lan_table", "gw_forward", "gw_set_put", "gw_local", "gw_local_put"])
 
 

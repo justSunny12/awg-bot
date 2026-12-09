@@ -48,6 +48,8 @@
 модели нет: операции над интерфейсом отвечают `failed{why: read, path}`, файл не трогается, приём повторяется на
 следующей операции.
 
+Интерфейса с таким именем нет — `invalid{why: unknown}` у любой операции над интерфейсом.
+
 Классы: все операции — `agent`.
 """
 from __future__ import annotations
@@ -87,7 +89,10 @@ class Api(Protocol):
     def params(self, iface: IfName, stage: ConfStage = "live") -> Params:
         """Открытый ключ, порт и параметры протокола интерфейса — у интерфейса сервера из
         модели, у прочих из конфига (`live`) или из новых ключей до смены (`next`,
-        `<имя>.conf.next` рядом). Конфига нет — `invalid{why: unknown}`."""
+        `<имя>.conf.next` рядом). Конфига нет — `invalid{why: unknown}`.
+        Закрытого ключа в конфиге нет — `failed{why: no_private_key}`; `awg pubkey` ответил не ключом —
+        `failed{why: output, program: awg}`; значение параметра обфускации длиннее предела — `limit{why:
+        opt_value}`."""
 
     @read
     def conf_peers(self, iface: IfName) -> tuple[ConfPeer, ...]:
@@ -161,7 +166,8 @@ class Api(Protocol):
         меняется (`false`; файл, разошедшийся с моделью, пересобирается). Ядро не
         приняло новый конфиг — прежние модель и файл возвращены, отказ `failed`.
         Адрес пира — ровно один (`/32`) и из сетей адресов самого интерфейса, иначе
-        `invalid`. Имя линка — `invalid{why: link}`: пиры линка правят его скрипты."""
+        `invalid`. Имя линка — `invalid{why: link}`: пиры линка правят его скрипты.
+        Адреса пира не годятся — `invalid{path: peer, why: ips}`."""
 
     @act
     def rebuild(self, iface: IfName, back: Annotated[tuple[Peer, ...], Max(IMAGE_PEERS)]) -> bool:
@@ -172,7 +178,8 @@ class Api(Protocol):
         пир `back` (его не было в модели, в файле или в ядре). Интерфейса нет — `invalid{why:
         unknown}`; адрес пира — не ровно один `/32` из сетей адресов интерфейса — `invalid`,
         ничего не меняется; ядро не приняло — модель и файл прежние, `failed`. Имя линка —
-        `invalid{why: link}`: пиры линка правят его скрипты."""
+        `invalid{why: link}`: пиры линка правят его скрипты.
+        Адрес пира не ровно один `/32` из сетей интерфейса — `invalid{why: ips}`."""
 
     @act
     def peer_endpoint_live(self, iface: IfName, pub: WgKey, endpoint: Endpoint) -> None:
@@ -204,7 +211,8 @@ class Api(Protocol):
         `Ran[DefineHow]` (`exists` — конфиг уже был, не тронут), порт — `define_result`.
         Отказы исполнителя: `arg_shape`, `tool_missing`, `module`, `iface_down_removed`
         (не поднялся — конфиг убран). Имя линка или слово программы, префикс не по форме
-        — `invalid`; идёт такое же задание — `busy{why: job}`; отказы входа заданий — по правилу `job.model`."""
+        — `invalid`; идёт такое же задание — `busy{why: job}`; отказы входа заданий — по правилу `job.model`.
+        Имя линка — `invalid{why: link}`."""
 
     @read
     def define_result(self, job: JobId) -> Defined:
@@ -222,7 +230,9 @@ class Api(Protocol):
         seconds}` (systemd ещё останавливает: исход не узнан, судить по состоянию юнита).
         Интерфейса без конфига в каталоге AWG — `invalid`; имя линка (слота или прежних
         выпусков) — `invalid`: их снимают свои операции. Основной ли это интерфейс
-        сервера, служба хоста не знает — это решает агент."""
+        сервера, служба хоста не знает — это решает агент.
+        `awg-quick down` отказал — `failed{why: down}`.
+        Имя линка — `invalid{why: link}`; `systemctl disable` отказал — `failed{why: disable}`."""
 
 
 # Роли хоста, которым открыта каждая операция: операция есть у роли, чей агент её зовёт, а чтения

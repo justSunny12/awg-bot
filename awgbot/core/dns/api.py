@@ -49,7 +49,11 @@ class Api(Protocol):
         systemctl, seconds}` (исход не узнан). Те же записи —
         резолвер не трогается (`false`); записей нет — файл снимается. Запись не по форме
         (`shaped`) или два сервиса на один адрес и порт — `invalid`; экземпляра резолвера
-        администратора на хосте нет — `unavailable{why: admin_dns}`."""
+        администратора на хосте нет — `unavailable{why: admin_dns}`.
+        `dnsmasq --test` отверг конфиг — `failed{why: test}`; резолвер после перезапуска не активен —
+        `failed{why: inactive}`.
+        Замок резолвера не дождались — `busy{why: lock}`; два сервиса на один адрес и порт —
+        `invalid{why: duplicate}`; резолвер не перезапустился — `failed{why: restart}`."""
 
     @read
     def query_local(self, name: Annotated[str, Max(QNAME)], qtype: Qtype,
@@ -63,7 +67,8 @@ class Api(Protocol):
     def upstreams(self) -> Annotated[tuple[Upstream, ...], Max(UPSTREAMS)]:
         """Апстримы своего резолвера и их счётчики (служебная запись резолвера `servers.bind`
         класса CH; запрос наружу не уходит). Программы нет — `unavailable{why: program}`;
-        не ответил или ответ не по форме — `failed`."""
+        не ответил или ответ не по форме — `failed`.
+        Вывод `dig` не по форме — `failed{why: output}`."""
 
     @read
     def mdns_ready(self) -> bool:
@@ -93,7 +98,8 @@ class Api(Protocol):
     @act
     def users_listen_add(self, addr: Addr4) -> Started:
         """Резолвер пользователей слушает ещё и `addr` — тем же заданием (`how="added"`);
-        отказы — как у `users_install`."""
+        отказы — как у `users_install`.
+        Идёт такое же задание — `busy{why: job}`."""
 
     @act
     def users_listen_drop(self, addr: Addr4) -> Started:

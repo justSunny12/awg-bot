@@ -109,7 +109,8 @@ def test_the_installation_lock_is_busy_update_and_the_downgrade_older():
     """Занятость установки — `busy{why: update}` (у восстановления тоже), отказ понижения —
     `older`; прежних слов в договоре нет ни в одном файле."""
     denied = set(get_args(M.DeniedWhy))
-    assert {"older", "class"} <= denied and "update" in get_args(M.BusyWhy)
+    assert "older" in denied and "update" in get_args(M.BusyWhy)
+    assert not {"class", "actor", "part", "hello"} & denied, "слова провода — в proto/errors.WIRE_WHY"
     assert not {"install_busy", "downgrade", "installing"} & denied
     for path in CONTRACT_FILES:
         text = path.read_text(encoding="utf-8")
@@ -123,8 +124,8 @@ def test_the_busy_reasons_name_job_and_update():
     assert {"job", "update", "lock"} <= set(get_args(M.BusyWhy))
 
 
-def test_the_limit_reasons_name_peers_and_stale_has_no_list():
-    assert "peers" in get_args(M.LimitWhy)
+def test_the_limit_reasons_name_their_ceilings_and_stale_has_no_list():
+    assert {"confs", "file", "opt_value", "sets"} <= set(get_args(M.LimitWhy))
     assert not hasattr(M, "StaleWhy")
 
 

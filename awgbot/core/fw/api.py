@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Annotated, Final, Protocol
 
-from awgbot.core.fw.model import (DROP_MAX, GW_ELEMS, TABLE_TEXT, AcctDevices, AcctImage, AcctLinks,
+from awgbot.core.fw.model import (DROP_MAX, GW_ELEMS, AcctDevices, AcctImage, AcctLinks,
                                   AcctSubnets, DropImage, Forward, GwDynSet, GwLanTable, GwLocal, GwTable, HostPut,
                                   HostSet, HostSpec, HostState, NetAny, SetLive)
 from awgbot.proto.ops import act, read
@@ -54,7 +54,8 @@ class Api(Protocol):
         Каждая постановка закрепляет
         загрузку при старте системы. Ядро не приняло — прежний файл возвращён,
         `failed`. Правило входа из туннеля стоит в обеих формах (`HostSpec`); запись
-        `tunnel_ssh4` не IPv4 или не целиком внутри `tunnel_nets4` — `invalid`."""
+        `tunnel_ssh4` не IPv4 или не целиком внутри `tunnel_nets4` — `invalid`.
+        Запись `tunnel_ssh4` не целиком внутри `tunnel_nets4` — `invalid{path: tunnel_ssh4, why: range}`."""
 
     @read
     def host_state(self) -> HostState:
@@ -73,19 +74,14 @@ class Api(Protocol):
         Принятой ещё нет — `None`; образ есть, а не прочитан — `failed{why: read}`. Классы
         `agent`, `cli`."""
 
-    @read
-    def host_render(self, spec: HostSpec) -> Annotated[str, Max(TABLE_TEXT)]:
-        """Текст таблицы, которую служба хоста поставила бы по `spec` (с правилом входа из
-        туннеля в обеих формах), — для показа человеку (предпросмотр). Хост не трогается. Спецификация не по форме — `invalid`;
-        текст длиннее предела — `limit{why: text}`."""
-
     # ── учёт РФ-трафика ──────────────────────────────────────────────────────
     @read
     def acct_get(self) -> AcctImage | None:
         """Таблица учёта `inet awg_bot_acct` со слов ядра: её handle, показания
         счётчиков, состав карт «адрес → счётчик», число правил. Таблицы нет —
         `None`; не прочиталась (отказ nft, вывод не по форме) — `failed`: «не
-        узнать» — не «нет»."""
+        узнать» — не «нет».
+        nft отказал — `failed{why: list}`; счётчиков больше предела — `limit{why: counters}`."""
 
     @act
     def acct_put(self, links: AcctLinks, subnets: AcctSubnets, devices: AcctDevices) -> bool:
@@ -94,7 +90,8 @@ class Api(Protocol):
         счётчики и карты — по разнице с ядром; показания не сбрасываются.
         `false` — писать было нечего (и когда линков нет: учёта нет, ядро не
         трогается). Проверка `nft -c` отвергла текст — `failed{why: check}`,
-        таблица прежняя (`detail` — вывод nft)."""
+        таблица прежняя (`detail` — вывод nft).
+        nft не загрузил проверенный текст — `failed{why: load}`."""
 
     # ── сторона шлюза ────────────────────────────────────────────────────────
     @read
@@ -112,7 +109,8 @@ class Api(Protocol):
     def gw_forward(self) -> Forward:
         """Чужая цепочка `ip filter FORWARD`: политика и наши разрешения в ней —
         направлением и интерфейсом; там же — включена ли пересылка IPv4 в ядре
-        (`/proc/sys/net/ipv4/ip_forward`: не прочитался или не «0»/«1» — `None`)."""
+        (`/proc/sys/net/ipv4/ip_forward`: не прочитался или не «0»/«1» — `None`).
+        Замок xtables занят — `busy{why: xtables}`: не прочиталось — не «разрешений нет»."""
 
     @act
     def gw_set_put(self, name: GwDynSet, elems: Annotated[tuple[NetAny, ...], Max(GW_ELEMS)]) -> bool:
@@ -121,7 +119,9 @@ class Api(Protocol):
         `lan6` кладёт тоже вызывающий). Тот же состав — ядро не трогается. Элемент не сеть или адрес
         семейства набора (`*4` — IPv4, `*6` — IPv6) или запись `tunnel_ssh4` не целиком внутри
         `tunnel_nets4` таблицы — `invalid`; таблицы или набора нет (обвязка выставлена не целиком) —
-        `invalid{why: absent}`."""
+        `invalid{why: absent}`.
+        nft не загрузил состав — `failed{why: load}`.
+        Значение вне допустимых — `invalid{why: range}`."""
 
     @read
     def gw_local(self) -> GwLocal:
@@ -141,6 +141,6 @@ class Api(Protocol):
 # не регистрирует (`unknown_op`): агент шлюза не поставит таблицу файервола сервера и не заведёт
 # интерфейс сервера, даже если его код или разводка ошиблись.
 SERVED: Final = {"server": frozenset({"acct_get", "acct_put", "drop_get", "drop_live", "drop_put", "host_accepted",
-                                      "host_put", "host_render", "host_set", "host_state"}),
+                                      "host_put", "host_set", "host_state"}),
                  "gateway": frozenset({"gw_forward", "gw_lan_table", "gw_local", "gw_local_put", "gw_set_put",
                                        "gw_table"})}

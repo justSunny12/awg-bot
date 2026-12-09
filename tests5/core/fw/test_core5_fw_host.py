@@ -1,5 +1,5 @@
 """Таблица файервола хоста `inet awg_bot_guard`: принятая постановка (`host_put`), чтения
-(`host_state`, `host_set`, `host_accepted`) и предпросмотр (`host_render`).
+(`host_state`, `host_set`, `host_accepted`); текст таблицы — чистой функцией `render`, без операции.
 
 Цена ошибки — запертый сервер или фильтр, который тихо не стоит: текст, ушедший в ядро без
 проверки, — ядро отвергает его посреди транзакции и сервер остаётся без таблицы; отказ ядра, после которого файл загрузки уже новый, — после перезагрузки встаёт таблица,
@@ -14,6 +14,7 @@ from dataclasses import replace
 
 import pytest
 
+from awgbot.core.fw.host import render as table
 from awgbot.core.fw.model import HostNote, HostPut, HostState, SetLive
 
 from tests5.core.fw import _make
@@ -146,7 +147,7 @@ def test_a_spec_out_of_shape_is_invalid_before_the_host(core_system, core_as, nf
     err = core_as("agent").refused("fw.host_put", spec=spec)
     assert err.name == "invalid", err
     assert nft.loads() == [] and nft.commands() == [], "спецификация не по форме дошла до nft"
-    outcome.check_refusal(core_as("agent").refused("fw.host_render", spec=spec))
+    outcome.check_refusal(err)
 
 
 def test_without_nft_the_put_is_unavailable(core_system, core_as):
@@ -213,7 +214,7 @@ def test_the_table_has_no_prerouting_and_only_its_own_chains(core_system, core_a
     assert sorted(nft.table(GUARD)["chains"]) == ["forward", "input", "postrouting"]
 
 
-# ── host_accepted / host_render ──────────────────────────────────────────────
+# ── host_accepted, текст таблицы ──────────────────────────────────────────────
 def test_the_accepted_spec_comes_back_as_put_with_names_and_their_addresses(core_system, core_as, nft):
     spec = replace(SPEC, ssh_notes=(HostNote("dyn.example.org", ("203.0.113.9/32",)),),
                    ssh_allow4=("203.0.113.7/32", "203.0.113.9/32"), tunnel_ssh4=("10.8.1.7",),
@@ -247,26 +248,13 @@ def test_an_image_that_cannot_be_read_is_failed_read_not_none(core_system, core_
         lazy.close()
 
 
-def test_render_is_the_table_put_would_place_and_touches_nothing(core_system, core_as, nft):
-    files = core_system.tree("/")
-    text = core_as("agent").call("fw.host_render", spec=SPEC)
-    assert core_system.tree("/") == files and nft.loads() == [] and nft.commands() == []
+def test_the_rendered_text_is_the_table_put_places(core_system, core_as, nft):
+    text = table.render(SPEC)
     core_as("agent").call("fw.host_put", spec=SPEC)
     shown = S.run({"tables": {}, "handle": 1}, text)["tables"][GUARD]
     placed = nft.table(GUARD)
     for kind in ("sets", "chains"):
         assert shown[kind] == placed[kind], f"предпросмотр разошёлся с поставленной таблицей ({kind})"
-
-
-def test_render_of_a_text_above_the_limit_is_limit_text(core_system, core_as, nft):
-    many4 = tuple(f"10.{i // 256}.{i % 256}.1/32" for i in range(4096))
-    nets = tuple(f"10.{100 + i // 256}.{i % 256}.0/24" for i in range(4096))
-    notes = tuple(HostNote(f"n{i}.example.org", tuple(f"10.{200 + i // 64}.{i % 64}.{j}/32" for j in range(64)))
-                  for i in range(256))
-    admins = tuple(f"10.{100 + i // 256}.{i % 256}.2" for i in range(4096))
-    spec = replace(SPEC, ssh_allow4=many4, tunnel_nets4=nets, ssh_notes=notes, tunnel_admin4=admins)
-    err = core_as("agent").refused("fw.host_render", spec=spec)
-    outcome.assert_refusal(err, "limit", "text")
 
 
 def test_an_image_with_a_field_this_code_does_not_know_is_read(core_system, core_env, core_as, accepted):
@@ -295,7 +283,7 @@ def test_ipv6_to_the_ssh_port_is_closed_even_when_open_to_all(core_system, core_
     кончается правилом `drop` без семейства (IPv6 туда и падает)."""
     import dataclasses
     assert "ssh_allow6" not in {f.name for f in dataclasses.fields(SPEC)}, "поле IPv6 списка входа живо"
-    text = core_as("agent").call("fw.host_render", spec=replace(SPEC, ssh_open=open_))
+    text = table.render(replace(SPEC, ssh_open=open_))
     lines = [ln.strip() for ln in text.splitlines()]
     p = SPEC.ssh_port
     assert f"tcp dport {p} drop" in lines, "порт SSH снаружи не закрыт для прочих (и IPv6)"

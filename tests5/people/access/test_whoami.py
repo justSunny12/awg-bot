@@ -6,11 +6,14 @@
 """
 from __future__ import annotations
 
+import ast
+import inspect
+
 import pytest
 
+from awgbot.agent.access import ops as access_ops
 from awgbot.agent.access.needs import Seen
 from awgbot.agent.access.model import HeldRef, Who
-from awgbot.proto.errors import ApiError
 
 from ._make import Ports, access_stand, no_owners
 
@@ -35,12 +38,13 @@ def test_a_stranger_is_named_without_roles_not_refused(tmp_path):
         "участника искали не по привязке актора"
 
 
-def test_no_actor_is_refused_by_role(tmp_path):
-    st, _ = _stand(tmp_path, None)
-    st.act_as(None)
-    with pytest.raises(ApiError) as e:
-        st.api.whoami()
-    assert (e.value.name, e.value.data.get("why")) == ("denied", "role")
+def test_whoami_has_no_refusal_of_its_own():
+    """Без актора `whoami` не зовут (провод отказывает `denied{actor}` раньше тела, свои вызывающие актора
+    проверяют сами): отказа, которого договор не называет, у тела нет."""
+    tree = ast.parse(inspect.getsource(access_ops))
+    body = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "whoami")
+    raises = [ast.unparse(n) for n in ast.walk(body) if isinstance(n, ast.Raise)]
+    assert raises == [], raises
 
 
 def test_the_adapter_actor_is_the_adapter_role_without_a_participant(tmp_path):

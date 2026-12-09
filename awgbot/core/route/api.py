@@ -26,20 +26,24 @@ class Api(Protocol):
     @act
     def dst_ensure(self, name: SetName) -> bool:
         """Набор адресов назначений есть. Состав не трогается: его наполняет
-        резолвер по мере ответов, и запись стёрла бы накопленное."""
+        резолвер по мере ответов, и запись стёрла бы накопленное.
+        Наборов больше предела — `limit{why: sets}`; имя набора устройств, на который как на набор
+        устройств ссылается правило, — `invalid{why: set}`, ничего не меняется."""
 
     @act
     def src_put(self, name: SetName, addrs: Annotated[tuple[Addr4, ...], Max(MEMBERS)]) -> bool:
-        """Набор адресов устройств — состав целиком (пустой — набор есть и пуст)."""
+        """Набор адресов устройств — состав целиком (пустой — набор есть и пуст). Нового набора
+        сверх предела — `limit{why: sets}`; имя набора назначений, на который как на набор назначений
+        ссылается правило, — `invalid{why: set}`, ничего не меняется."""
 
     @act
     def set_del(self, name: SetName) -> bool:
-        """Набора больше нет. На него ссылается правило — `invalid`."""
+        """Набора больше нет. На него ссылается правило — `invalid{why: in_use}`."""
 
     @act
     def rules_put(self, rules: Annotated[tuple[Rule, ...], Max(RULES)], mark: Mark) -> bool:
         """Правила маркировки — целиком, по порядку; `mark` — бит метки. Правило
-        на набор, которого нет или не того вида, — `invalid`."""
+        на набор, которого нет или не того вида, — `invalid{why: set}`."""
 
     @act
     def hooks_put(self, subnets: Annotated[tuple[Net4, ...], Max(SUBNETS)]) -> bool:
@@ -58,7 +62,10 @@ class Api(Protocol):
         резолвером или тот не поднялся — прежний конфиг возвращён, `failed`; перезапуск не
         уложился в срок — прежний конфиг возвращён и перезапуск повторён, `timeout{why: unit,
         program: systemctl, seconds}` (исход не узнан). Списки те же — резолвер не трогается
-        (`false`)."""
+        (`false`).
+        Имя списка не по форме или повтор — `invalid{why: name}`; домен не по форме — `invalid{why: domain}`;
+        `dnsmasq --test` отверг конфиг — `failed{why: test}`.
+        Резолвер не перезапустился — `failed{why: restart}`."""
 
     @act
     def rule_put(self, table: Table, mark: Mark) -> PolicyResult:
@@ -80,18 +87,23 @@ class Api(Protocol):
         стоявший в ядре маршрут по умолчанию таблицы снят, такт о таблице фичи
         ядро больше не спрашивает. Образа нет или маршрута в нём нет — образ не
         меняется и не заводится (`changed` — false), ядро всё равно проверяется:
-        повтор доводит снятие, не дошедшее до ядра."""
+        повтор доводит снятие, не дошедшее до ядра.
+        Таблица фичи не та — `invalid{why: mismatch}`; номер таблицы вне допустимых —
+        `invalid{why: range}`."""
 
     @act
     def slot_put(self, table: Table, slot: Slot, link: IfName, via: Addr4 | None) -> PolicyResult:
         """Слот шлюза: его таблица (`table + slot`) с маршрутом по умолчанию в
         `link` (через `via` для не-p2p линка) и правило «бит слота → его таблица»
-        (путь зонда резервного слота). Линка нет — маршрут в `missed` (`no_link`), такт поставит."""
+        (путь зонда резервного слота). Линка нет — маршрут в `missed` (`no_link`), такт поставит.
+        Номер таблицы вне допустимых — `invalid{why: range}`."""
 
     @act
     def slot_drop(self, table: Table, slot: Slot) -> PolicyResult:
         """Слот убран: его правило снято, таблица очищена. В образе его не
-        было — ядро всё равно проверяется, образ не меняется."""
+        было — ядро всё равно проверяется, образ не меняется.
+        Таблица слота не та — `invalid{why: mismatch}`.
+        Номер таблицы вне допустимых — `invalid{why: range}`."""
 
     @act
     def lanmap_put(self, entries: Annotated[tuple[LanEntry, ...], Max(LAN_ENTRIES)], space: Net4,
@@ -127,9 +139,8 @@ class Api(Protocol):
 
     @read
     def policy_state(self) -> PolicyState:
-        """Политика со слов ядра: правило фичи, маршрут её таблицы, слоты, правило
-        линка пары. Образа нет — всё пусто. Ядро не ответило или срок чтения вышел между
-        командами — `failed{why: timeout, program: ip}`."""
+        """Политика со слов ядра: правило фичи, маршрут её таблицы, слоты. Образа нет — всё пусто. Ядро не
+        ответило или срок чтения вышел между командами — `failed{why: timeout, program: ip}`."""
 
     @read
     def default_route(self) -> DefaultRoute:
@@ -207,7 +218,8 @@ class Api(Protocol):
         `host_put`; `keepalive` — период поддержания связи линка (как у пиров устройств). Окружение
         вызывающего скриптам не достаётся. Каталога скриптов поставки нет — `unavailable{why:
         scripts}`; значений обвязки не принимали — `unavailable{why: params}`; `keepalive` не по
-        форме — `invalid`; развёртывание уже идёт — `busy{why: job}`; отказы входа заданий — по правилу `job.model`."""
+        форме — `invalid`; развёртывание уже идёт — `busy{why: job}`; отказы входа заданий — по правилу `job.model`.
+        Идёт установка, фиксация, откат или восстановление выпуска — `busy{why: update}`."""
 
     @read
     def provision_result(self, job: JobId) -> Provisioned:

@@ -29,9 +29,6 @@ class Core:
     def accepted(self) -> HostSpec | None:
         return self._fw.host_accepted()
 
-    def render(self, spec: HostSpec) -> str:
-        return str(self._fw.host_render(spec))
-
     def default_devs(self) -> Sequence[str]:
         return tuple(str(d) for d in self._route.default_devs())
 

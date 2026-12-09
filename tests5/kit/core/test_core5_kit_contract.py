@@ -15,7 +15,7 @@ import pytest
 from awgbot.core.host.model import KERNELS, Kernels, PortHolder
 from awgbot.core.model import Ran
 from awgbot.proto import codec
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import WIRE_WHY, ApiError
 
 from tests5.kit.core import contract, outcome
 
@@ -148,4 +148,22 @@ def test_assert_refusal_compares_name_why_and_named_data():
 
 def test_the_cut_of_a_unit_is_the_only_cause_of_timeout():
     """`timeout` службы хоста значит одно — срез `systemctl` над юнитом; срок чтения — `failed{why: timeout}`."""
-    assert outcome.REASONS["timeout"] == frozenset({"unit"})
+    # сверх слов провода (срез чтения строки транспортом) — только срез юнита
+    assert outcome.REASONS["timeout"] - WIRE_WHY["timeout"] == frozenset({"unit"})
+
+
+@pytest.mark.parametrize("op, name, why, gap", [
+    ("route.src_put", "limit", "sets", False),           # названо докстрокой операции
+    ("route.set_del", "limit", "sets", True),            # код перечня, договор операции его не называет
+    ("iface.show", "invalid", "unknown", False),         # названо шапкой модуля
+    ("route.set_del", "failed", "exit", False),          # общий код шапки core/model.py
+    ("route.set_del", "denied", "class", False),         # слово провода: называет провод
+    ("route.set_del", "invalid", "zz", False),           # вне перечней — дело check_refusal
+])
+def test_a_refusal_the_contract_of_its_operation_does_not_name_is_a_gap(op, name, why, gap):
+    found = outcome.unnamed(op, ApiError(name, {"why": why}))
+    assert (found is not None) is gap, found
+
+
+def test_the_common_codes_are_read_from_the_model_header():
+    assert {("failed", "exit"), ("failed", "spawn"), ("unavailable", "program"), ("failed", "read")} <= outcome.COMMON

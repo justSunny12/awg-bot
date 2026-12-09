@@ -1,5 +1,6 @@
 """Сверка ответа службы хоста с типами договора: значение операции, исход исполнения
-`Ran[H]` и отказы `ApiError` с причиной из перечней `core/model.py`.
+`Ran[H]` и отказы `ApiError` с причиной из перечней `core/model.py` либо слов провода
+(`proto/errors.WIRE_WHY`: разбор кодека, класс клиента, актор, привет).
 
     ran = caller.call("host.awg_prune")
     assert_ran(ran, "refused", why="awg_old_loaded")
@@ -9,18 +10,21 @@
 from __future__ import annotations
 
 import dataclasses
+import sys
 import typing
 from typing import Any, Final, get_args
 
 from awgbot.core import model as core_model
 from awgbot.proto import codec
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import WIRE_WHY, ApiError
 from awgbot.proto.types import SYS_TEXT_MAX
 
+from tests5.kit.arch.whylists import doc_named
 from tests5.kit.core import contract
 
-# причины отказа операции по имени отказа — перечни договора
-REASONS: Final[dict[str, frozenset[str]]] = {
+# причины отказа операции по имени отказа — перечни договора службы хоста и слова провода того же
+# вида (их называет сам провод до исполнителя: разбор кодека, класс клиента, актор, привет)
+_HOST: Final[dict[str, frozenset[str]]] = {
     "busy": frozenset(get_args(core_model.BusyWhy)),
     "unavailable": frozenset(get_args(core_model.UnavailableWhy)),
     "failed": frozenset(get_args(core_model.FailedWhy)),
@@ -29,9 +33,7 @@ REASONS: Final[dict[str, frozenset[str]]] = {
     "limit": frozenset(get_args(core_model.LimitWhy)),
     "timeout": frozenset(get_args(core_model.TimeoutWhy)),
 }
-# причины `invalid`, которые называет сам разбор провода (кодек), до исполнителя
-CODEC_INVALID: Final = frozenset({"above_max", "below_min", "extra_arg", "extra_field", "fd", "key", "missing_arg",
-                                  "missing_field", "model", "not_listed", "shape", "type"})
+REASONS: Final[dict[str, frozenset[str]]] = {k: v | WIRE_WHY.get(k, frozenset()) for k, v in _HOST.items()}
 WHY: Final = frozenset(get_args(core_model.Why))
 WARN: Final = frozenset(get_args(core_model.Warn))
 END: Final = frozenset(get_args(core_model.End))
@@ -109,10 +111,8 @@ def check_refusal(err: ApiError) -> None:
     assert isinstance(err, ApiError), f"ждали отказ ApiError, пришло {err!r}"
     data = err.data
     why = data.get("why")
-    if err.name in REASONS and err.name != "invalid":
+    if err.name in REASONS:
         assert why in REASONS[err.name], f"причина {why!r} отказа {err.name} вне перечня договора: {err!r}"
-    if err.name == "invalid":
-        assert why in REASONS["invalid"] | CODEC_INVALID, f"причина invalid вне перечня: {err!r}"
     if err.name == "limit":
         assert isinstance(data.get("max"), int), f"у limit нет предела max: {err!r}"
     if err.name == "stale":
@@ -122,11 +122,29 @@ def check_refusal(err: ApiError) -> None:
         f"detail — текст системы не длиннее {SYS_TEXT_MAX}: {err!r}"
 
 
+# коды, общие для всех операций (шапка `core/model.py`): операции их не повторяют
+COMMON: Final = frozenset(doc_named(core_model.__doc__ or ""))
+
+
+def unnamed(op: str, err: ApiError) -> str | None:
+    """Отказ службы хоста с кодом перечня, которого договор операции не называет формой `вид{why: слово}` —
+    ни докстрокой самой операции, ни шапкой её модуля, ни общими кодами шапки `core/model.py`; иначе `None`.
+    Слова провода не судятся: их называет провод, а не операция."""
+    why = err.data.get("why")
+    if not isinstance(why, str) or why not in _HOST.get(err.name, frozenset()) \
+            or why in WIRE_WHY.get(err.name, frozenset()) or (err.name, why) in COMMON:
+        return None
+    fn = contract.op_fn(op)
+    said = doc_named(fn.__doc__ or "") | doc_named(sys.modules[fn.__module__].__doc__ or "")
+    if (err.name, why) in said:
+        return None
+    return f"{op}: отказ `{err.name}{{why: {why}}}` договор операции не называет: {err!r}"
+
+
 def assert_refusal(err: ApiError, name: str, why: str | None = None, **data: Any) -> None:
     """Отказ `name` с причиной `why` и данными `data` (названные поля сверяются точно)."""
     if why is not None:
-        allowed = REASONS.get(name, frozenset()) | (CODEC_INVALID if name == "invalid" else frozenset())
-        assert why in allowed, f"тест ждёт причину {why!r} вне перечня отказа {name}"
+        assert why in REASONS.get(name, frozenset()), f"тест ждёт причину {why!r} вне перечня отказа {name}"
     assert err.name == name, f"ждали отказ {name}{{why: {why}}}, пришёл {err!r}"
     check_refusal(err)
     if why is not None:
@@ -135,5 +153,5 @@ def assert_refusal(err: ApiError, name: str, why: str | None = None, **data: Any
         assert err.data.get(key) == want, f"ждали {key}={want!r} в данных отказа: {err!r}"
 
 
-__all__ = ["REASONS", "CODEC_INVALID", "WHY", "WARN", "END", "problems", "check_value", "check_answer",
-           "check_ran", "assert_ran", "check_refusal", "assert_refusal"]
+__all__ = ["REASONS", "WHY", "WARN", "END", "problems", "check_value", "check_answer",
+           "check_ran", "assert_ran", "check_refusal", "assert_refusal", "COMMON", "unnamed"]

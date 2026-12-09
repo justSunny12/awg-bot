@@ -241,9 +241,6 @@ class LinkHost:
     def sshd_owner(self) -> SshdOwner:
         return SshdOwner(kind="", port=Port(SSH_PORT), detail="", files=())
 
-    def host_render(self, spec: HostSpec) -> str:
-        return "table inet awg_bot_guard {}"
-
     def unit_state(self, name: str) -> UnitState:
         """`unit.state`: юниты сервера запущены с автозапуском; юнит снятого линка — не найден."""
         return UnitState(active="active", file_state="enabled", result="success")
@@ -256,7 +253,6 @@ LINK_ANSWERS: dict[str, str] = {
     "iface.heads": "heads", "fw.host_put": "host_put", "fw.host_state": "host_state", "fw.host_set": "host_set",
     "route.default_devs": "default_devs", "host.fw_rivals": "fw_rivals", "dns.admin_state": "admin_dns",
     "host.sshd_listening": "sshd_ports", "host.sshd_effective": "sshd_ports", "host.sshd_owner": "sshd_owner",
-    "fw.host_render": "host_render",
 }
 
 __all__ = ["ENDPOINT", "Keys", "LINK_ANSWERS", "LinkHost", "SlotState", "wg_key"]

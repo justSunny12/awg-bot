@@ -4,7 +4,7 @@
 `Sshd` (`sshaccess`); нужды —
 `devices.admin_addresses()`, `peers.ifaces()`, `peers.heads()`, `resolver.admin_state()`, `slots.fw_links()`,
 `channel_ports()`, `lan_space()`, `channel_touch()`, `smb_sync()`; сторона хоста — `fw.host_put`,
-`host_state`, `host_set`, `host_accepted`, `host_render`, `route.default_devs`, `host.fw_rivals`; такт
+`host_state`, `host_set`, `host_accepted`, `route.default_devs`, `host.fw_rivals`; такт
 `firewall.sync` (период `monitor`); исполнения
 портов нижних `routing.Nat`, `slots.Filter`; имена списка входа разрешаются из процесса агента (≤ 3 с на имя,
 память ответа 15 мин, DNS молчит — прежний ответ).
@@ -73,7 +73,6 @@ class Scene:
             "fw.host_state": self._state,
             "fw.host_set": self._set,
             "fw.host_accepted": lambda: self.accepted,
-            "fw.host_render": lambda spec: "table inet awg_bot_guard { DUMMY }",
             "route.default_devs": lambda: ("eth0",),
             "host.fw_rivals": lambda: self.rivals,
         }.items():

@@ -35,7 +35,9 @@ class Api(Protocol):
         переподнять его (юнит линка — на текущий шаблон); `adopt` — линк с конфигом и без
         юнита (копия восстановлена на пустом сервере): шаблон, экземпляр, подъём. Оба шага
         идемпотентны. Отказы исполнителя: `no_conf` (принимать нечего), `self_install`.
-        Идёт прогон по тому же линку дольше 5 с — `busy{why: lock}`."""
+        Идёт прогон по тому же линку дольше 5 с — `busy{why: lock}`.
+        Шаг вне перечня — `invalid{why: enum}`.
+        Имя не по форме линка слота — `invalid{why: link}`."""
 
     @act(time="script")
     def slot_join(self, link: SlotLink, step: SlotJoinStep, join: JoinId | None = None,
@@ -47,7 +49,9 @@ class Api(Protocol):
         возвращать нечего — `how="nothing"`. `drop` — отложенное прочь. У `revert` и `drop`
         `join` и `replace` не называют — иначе `invalid{why: extra}`. Отказы исполнителя:
         `arg_missing`, `port_taken`, `no_endpoint`, `awg_gen1`, `tool_missing`,
-        `link_down_prev` (линк на прежних ключах не поднялся)."""
+        `link_down_prev` (линк на прежних ключах не поднялся).
+        `stage` без `join` — `invalid{why: required}`; шаг вне перечня — `invalid{why: enum}`.
+        Имя не по форме линка слота — `invalid{why: link}`."""
 
     @act(time="script")
     def slot_rekey(self, link: SlotLink, step: SlotRekeyStep, i1: I1 | None = None) -> Ran[SlotRekeyHow]:
@@ -58,17 +62,21 @@ class Api(Protocol):
         (`why="link_down_reverted"`). `revert` — новые прочь, а если уже подменялись —
         прежние на место (`link_down_prev` — линк на прежних не поднялся). `drop` — новые и
         отложенные прочь. Отказы исполнителя: `no_conf`, `conf_incomplete` (в конфигах нет
-        Endpoint или ListenPort), `no_next` (`commit` без `stage`)."""
+        Endpoint или ListenPort), `no_next` (`commit` без `stage`).
+        Имя не по форме линка слота — `invalid{why: link}`; идёт прогон по тому же линку дольше
+        5 с — `busy{why: lock}`."""
 
     @act(time="script")
     def slot_reset(self, link: SlotLink) -> Ran[SlotResetHow]:
         """Новые случайные ключи обеим сторонам сразу: прежнее устройство от линка отрезано,
         линк остаётся стоять (снятие шлюза из первого слота, отказ выдачи команды, вышедший
-        срок кода). Отказы исполнителя — как у `slot_join(stage)` без `arg_missing`."""
+        срок кода). Отказы исполнителя — как у `slot_join(stage)` без `arg_missing`.
+        Имя не по форме линка слота — `invalid{why: link}`."""
 
     @act(time="script")
     def slot_rollback(self, link: SlotLink) -> Ran[SlotRollbackHow]:
-        """Линк снят: интерфейс, юнит, конфиги обеих сторон. Идемпотентно."""
+        """Линк снят: интерфейс, юнит, конфиги обеих сторон. Идемпотентно.
+        Имя не по форме линка слота — `invalid{why: link}`."""
 
     @read(secret=True)
     def slot_side(self, iface: IfName, stage: ConfStage = "live") -> Conf:
@@ -83,7 +91,8 @@ class Api(Protocol):
         (линк — /30, свой адрес — со слов ядра, второй выводится однозначно), `count`
         запросов по `PING_WAIT_S` с на ответ; ответ — медиана. Линка нет, адрес не /30 или
         шлюз не ответил — `ms=None`. Имя не по форме линка слота — `invalid`. Наружу с адреса
-        шлюза ничего не уходит."""
+        шлюза ничего не уходит.
+        Имя не по форме линка слота — `invalid{why: link}`."""
 
     # ── сторона шлюза: линк, аплинк, полная обвязка ──────────────────────────
     @read
@@ -103,13 +112,16 @@ class Api(Protocol):
         снять; юниты перечитываются. Не перечитались — прежний текст возвращён, `failed`.
         Замок обвязки занят дольше 5 с — `busy{why: script}`. В ответе — прежние значения
         тех же полей. Таблица аплинка — служебная таблица ядра (253–255) — `invalid{path:
-        uplink_table, why: range}`, юнит не тронут."""
+        uplink_table, why: range}`, юнит не тронут.
+        Поле и в правке, и в снятии — `invalid{why: twice}`; юнит без `ExecStart` — `invalid{why: no_exec}` (не
+        обвязка: не трогается); `systemctl` не перечитал юнит — `failed{why: reload}`."""
 
     @read(secret=True)
     def gw_link_get(self, kind: ConfKind) -> Conf | None:
         """Стоящий конфиг вида `kind` строками по белому списку — с ключами (секрет: по нему
         агент шлюза собирает прежний конфиг для отката и ключ канала). Конфига нет — `None`;
-        не прочитан или строка вне белого списка — `failed{why: read}`."""
+        не прочитан или строка вне белого списка — `failed{why: read}`.
+        Вид не `link` и не `uplink` — `invalid{why: enum}`."""
 
     @read
     def gw_issued(self) -> Moment | None:
@@ -129,7 +141,9 @@ class Api(Protocol):
         скрипт не запускается. Отказы исполнителя: `conf_rejected`,
         `syncconf`, `link_down`. Идёт транзакция аплинка — прогон ждёт её итога и идёт после
         него; замок обвязки (транзакцией или чужим прогоном) занят дольше срока ожидания —
-        `busy{why: script}`."""
+        `busy{why: script}`.
+        Конфиг не по белому списку — `invalid{why: whitelist}`; замок обвязки не взялся (отказ `flock`) —
+        `failed{why: lock}`."""
 
     @act(time="script")
     def gw_uplink_begin(self, conf: Conf, uplink_if: IfName, keys: UplinkKeys,
@@ -141,7 +155,9 @@ class Api(Protocol):
         `invalid{path: uplink_if, why: link}` до замка; юнит не прочитан — `failed{why: read}`
         под замком. Отказы исполнителя: `conf_rejected`, `uplink_no_table_off`,
         `uplink_backup`, `uplink_write`, `uplink_down_reverted` (аплинк на новом конфиге не
-        поднялся — возвращён прежний), `uplink_prev_lost` (и прежний не вернулся)."""
+        поднялся — возвращён прежний), `uplink_prev_lost` (и прежний не вернулся).
+        Замок обвязки не дождались — `busy{why: script}`; юнита аплинка нет —
+        `invalid{why: absent}`; поле конфига вне белого списка — `invalid{why: whitelist}`."""
 
     @act(time="script")
     def gw_uplink_end(self, uplink_if: IfName, commit: bool, restore: UplinkKeys | None = None) -> Ran[GwUplinkEndHow]:

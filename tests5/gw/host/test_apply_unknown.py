@@ -59,7 +59,7 @@ def test_a_link_script_cut_by_its_term_is_failed_and_rolled_back(tmp_path):
     assert scene.writes()[-1] == "link.gw_reassert"
 
 
-@pytest.mark.parametrize("code, why", [("invalid", "whitelist"), ("denied", "class"), ("limit", "text"),
+@pytest.mark.parametrize("code, why", [("invalid", "whitelist"), ("denied", "class"), ("limit", "file"),
                                        ("stale", ""), ("unavailable", "scripts"), ("failed", "read"),
                                        ("failed", "write"), ("failed", "spawn")])
 def test_a_link_refused_before_the_script_ran_brings_back_only_the_unit(tmp_path, code, why):

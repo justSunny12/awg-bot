@@ -83,8 +83,11 @@ WAIT_S: Final = 25
 MENU: Final = "open:menu"            # окно итогов со своей «⬅️ В меню»
 UPDATE: Final = "do:update"          # объявление обновления: прежние окна итогов гаснут
 _PAUSING: Final = frozenset({"network", "later"})
-# агент не ответил или соединение с ним оборвалось: у адреса исхода нет, строка ждёт следующего круга
-_TEMPORARY: Final = frozenset({"unavailable", "closing", "timeout", "busy"})
+# агент не ответил или соединение с ним оборвалось: у адреса исхода нет, строка ждёт следующего круга. Виды
+# отказа и слова причины — врозь: слова сверяет с перечнями сторож причин. `timeout` причиной — срок
+# программы хоста, пересланный модулем агента: прежде он попадал сюда вместе с видом и остаётся временным
+_TEMPORARY: Final = frozenset({"unavailable", "timeout", "busy"})
+_TEMPORARY_WHY: Final = frozenset({"closing", "timeout"})
 _TAGS: Final = re.compile(r"<[^>]*>")
 SETTLE_S: Final = 2.5                # с — столько остановка ждёт начатую отправку и её запись в журнал
 
@@ -125,7 +128,7 @@ def _why(e: BaseException) -> str:
 
 def _temporary(e: BaseException) -> bool:
     if isinstance(e, RemoteError):
-        return e.name in _TEMPORARY or str(e.data.get("why", "")) in _TEMPORARY
+        return e.name in _TEMPORARY or str(e.data.get("why", "")) in _TEMPORARY_WHY
     return isinstance(e, (ConnectionError, TimeoutError))
 
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.core.route import ops as route_ops
 from awgbot.core.route.model import Members, Rule, SetSize
 
 from tests5.core.route import _make
@@ -185,3 +186,32 @@ def test_the_transit_never_touches_ipset_or_iptables(core_system, core_as, k):
     assert core_system.calls("ipset") == [] and core_system.calls("iptables") == [], \
         [c.argv for c in core_system.calls() if c.prog in ("ipset", "iptables")]
     outcome.check_answer("route.state", agent.call("route.state"))
+
+
+@pytest.mark.parametrize("op, kwargs", [("route.dst_ensure", {"name": "vpn_c"}),
+                                        ("route.src_put", {"name": "u_9", "addrs": (DEV1,)})])
+def test_a_new_set_over_the_limit_is_refused_by_either_writer(core_system, core_as, k, monkeypatch, op, kwargs):
+    """Предел наборов — общий у наборов назначений и устройств: новый набор сверх него — отказ `limit{sets}`
+    у обеих операций (стенд вызова сверяет, что договор операции этот код называет)."""
+    monkeypatch.setattr(route_ops, "SETS", 2)
+    agent = core_as("agent")
+    agent.call("route.dst_ensure", name="vpn_a")
+    agent.call("route.src_put", name="u_1", addrs=(DEV2,))
+    err = agent.refused(op, **kwargs)
+    outcome.assert_refusal(err, "limit", "sets")
+    assert set(_sets(core_as)) == {"vpn_a", "u_1"}
+
+
+@pytest.mark.parametrize("op, kwargs", [("route.dst_ensure", {"name": "u_7"}),
+                                        ("route.src_put", {"name": "vpn_base", "addrs": (DEV1,)})])
+def test_turning_a_set_a_rule_needs_into_the_other_kind_is_refused(core_system, core_as, k, op, kwargs):
+    """Набор, на который ссылается правило, сменой вида оставил бы правило без набора своего вида — отказ
+    `invalid{set}` у обеих операций, наборы и правило прежние."""
+    agent = core_as("agent")
+    agent.call("route.dst_ensure", name="vpn_base")
+    agent.call("route.src_put", name="u_7", addrs=(DEV2,))
+    agent.call("route.rules_put", rules=(Rule("u_7", "vpn_base"),), mark=MARK)
+    err = agent.refused(op, **kwargs)
+    outcome.assert_refusal(err, "invalid", "set")
+    got = _sets(core_as)
+    assert set(got) == {"vpn_base", "u_7"} and got["vpn_base"].learned is True and got["u_7"].learned is False

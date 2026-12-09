@@ -150,15 +150,14 @@ def test_a_listed_tunnel_subnet_inside_the_tunnel_is_accepted(core_system, core_
 BAD_TUNNEL = [("2001:db8::1",), ("10.9.0.5",), ("10.8.0.0/16",), ("0.0.0.0/0",), ("10.8.1.7/33",), ("x",)]
 
 
-@pytest.mark.parametrize("op", ["fw.host_put", "fw.host_render"])
 @pytest.mark.parametrize("bad", BAD_TUNNEL, ids=[b[0] for b in BAD_TUNNEL])
-def test_a_tunnel_entry_not_ipv4_or_not_wholly_inside_the_tunnel_is_invalid(core_system, core_as, nft, op, bad):
+def test_a_tunnel_entry_not_ipv4_or_not_wholly_inside_the_tunnel_is_invalid(core_system, core_as, nft, bad):
     agent = core_as("agent")
     before = nft.changes()
     spec = replace(_make.SPEC, tunnel_ssh4=bad)
-    err = agent.refused(op, spec=spec)
+    err = agent.refused("fw.host_put", spec=spec)
     assert err.name == "invalid", err
-    assert nft.changes() == before, f"{op} с записью {bad} тронул ядро"
+    assert nft.changes() == before, f"запись {bad} тронула ядро"
 
 
 def test_the_accepted_spec_names_the_rule_fields_for_the_terminal(core_system, core_as, nft):
@@ -171,9 +170,10 @@ def test_the_accepted_spec_names_the_rule_fields_for_the_terminal(core_system, c
 
 
 def test_render_shows_the_rule_in_both_forms(core_system, core_as, nft):
+    from awgbot.core.fw.host import render
     from tests5.core.fw import _nftscript as S
     for spec in FORMS.values():
-        text = core_as("agent").call("fw.host_render", spec=spec)
+        text = render.render(spec)
         table = S.run({"tables": {}, "handle": 1}, text)["tables"][GUARD]
         assert _v(table, OTHER_USER) == "drop" and _v(table, LISTED) == "accept", spec.filter
 

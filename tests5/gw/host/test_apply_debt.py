@@ -103,7 +103,7 @@ def test_a_link_that_never_ran_with_the_unit_not_back_names_it_and_keeps_the_deb
 
 
 # ── строки юнита отвергнуты ──────────────────────────────────────────────────
-@pytest.mark.parametrize("code, why", [("invalid", "shape"), ("denied", "class"), ("limit", "text"),
+@pytest.mark.parametrize("code, why", [("invalid", "shape"), ("denied", "class"), ("limit", "file"),
                                        ("failed", "read")])
 def test_unit_lines_refused_before_the_write_leave_no_debt(tmp_path, code, why):
     scene = Scene()

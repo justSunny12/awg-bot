@@ -14,7 +14,6 @@ HOST_PORTS: Final = 64                      # портов в одном пер�
 HOST_NOTES: Final = 256                      # имён вайтлиста со своими адресами
 
 DROP_MAX: Final = 4096                   # адресов в списке блокировок
-TABLE_TEXT: Final = 1 << 18              # знаков текста таблицы хоста в `host_render`
 SET_ELEMS: Final = 65536                 # элементов набора в ответе чтения
 NetAny = Annotated[str, Max(49)]         # сеть или адрес IPv4 записью CIDR (списки входа — тоже); форму и вид проверяет служба хоста
 PortOrNone = Annotated[int, Min(0), Max(65535)]   # порт; 0 — нет
@@ -243,7 +242,7 @@ AcctLinks = Annotated[tuple[IfName, ...], Max(HOST_IFS)]
 AcctSubnets = Annotated[tuple[Net4, ...], Max(ACCT_SUBNETS)]
 AcctDevices = Annotated[tuple[AcctDevice, ...], Max(ACCT_DEVICES)]
 
-__all__ = ["HOST_NETS", "HOST_IFS", "HOST_PORTS", "HOST_NOTES", "DROP_MAX", "TABLE_TEXT",
+__all__ = ["HOST_NETS", "HOST_IFS", "HOST_PORTS", "HOST_NOTES", "DROP_MAX",
            "SET_ELEMS", "NetAny", "PortOrNone", "HostSet", "Nets", "Addrs", "Ifs", "Ports", "DropImage",
            "HostNote", "Quarantine", "HostSpec", "HostState", "HostPut", "SetLive", "GW_SETS",
            "GW_ELEMS", "GwElem", "GwDynSet", "GwChain", "ForwardPolicy", "GwSet", "GwPort", "GwTable", "GwCount",

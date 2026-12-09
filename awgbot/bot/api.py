@@ -25,7 +25,7 @@ import asyncio
 import concurrent.futures
 import logging
 import os
-from typing import Callable, Final
+from typing import Callable, Final, Mapping
 
 from aiogram import Bot
 from aiogram.client.session.base import BaseSession
@@ -45,6 +45,13 @@ log = logging.getLogger("awgbot.bot.api")
 GETME_S: Final = 4.0                     # проба чужого токена: ниже 5 с класса чтения у заглушки агента
 SPARE_S: Final = 0.5                     # перескок между потоком исполнителя и циклом событий
 UNNAMED: Final = "unnamed"               # номера своего бота нет (токен не по форме): части не снять и не принять
+# Причины отказов, которые бот поднимает сам как исполнитель порта интерфейса, — по виду отказа (слова
+# соединения с агентом — `proto/errors.WIRE_WHY`, `failed{why: token}` — перечень модуля канала агента).
+# Закрыт в обе стороны сторожем `tests5/arch/test_why_lists.py`.
+WHY: Final[Mapping[str, frozenset[str]]] = {
+    "unavailable": frozenset({"unnamed"}),
+    "limit": frozenset({"size"}),
+}
 
 Sessions = Callable[[], BaseSession]
 

@@ -4,7 +4,8 @@
 кадр провода, привет, класс клиента в сессии, права по реестру, разбор аргументов по
 сигнатуре, исполнитель, кодирование ответа. Аргументы — значения Python, ответ — значение
 Python по типу договора (разобран кодеком и сверен с инвариантами: `outcome.check_answer`).
-Отказ — `RemoteError` (подкласс `ApiError`: `name`, `data`).
+Отказ — `RemoteError` (подкласс `ApiError`: `name`, `data`); отказ с кодом службы хоста, которого договор
+операции не называет (`outcome.unnamed`), — провал теста.
 
     agent = CoreCaller(dispatcher, "agent")
     ports = agent.call("host.sshd_listening")
@@ -90,7 +91,14 @@ class CoreCaller:
             else:
                 plain[name] = value
         wire = mc.encode_params(plain)
-        result, out_fds = self.raw(op, wire, fds=tuple(fds), actor=actor, within=within)
+        try:
+            result, out_fds = self.raw(op, wire, fds=tuple(fds), actor=actor, within=within)
+        except ApiError as e:
+            # отказ, которого договор операции не обещает, клиент по договору не разберёт — провал теста
+            gap = outcome.unnamed(op, e)
+            if gap is not None:
+                raise AssertionError(gap) from e
+            raise
         if mc.fd_result:
             assert isinstance(result, int) and 0 <= result < len(out_fds), \
                 f"{op}: ответ-дескриптор {result!r} без приложенного дескриптора ({out_fds})"

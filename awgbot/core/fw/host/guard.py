@@ -23,7 +23,7 @@ from awgbot.core.desired import Desired
 from awgbot.core.fw.host import render as table
 from awgbot.core.fw.host.kernel import HostTable
 from awgbot.core.fw.host.parts import SpecError
-from awgbot.core.fw.model import TABLE_TEXT, HostPut, HostSpec, HostState, SetLive
+from awgbot.core.fw.model import HostPut, HostSpec, HostState, SetLive
 from awgbot.core.os import gate
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
@@ -97,12 +97,6 @@ class Guard:
         if not isinstance(spec, HostSpec):
             raise ApiError("failed", {"why": "read", "path": self._image_path})
         return spec
-
-    def render(self, spec: HostSpec) -> str:
-        text, _body = image_of(spec)
-        if len(text) > TABLE_TEXT:
-            raise ApiError("limit", {"why": "text", "max": TABLE_TEXT})
-        return text
 
     def live(self, name: str) -> SetLive:
         if name not in table.SETS:

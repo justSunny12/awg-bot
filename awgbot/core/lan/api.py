@@ -43,7 +43,9 @@ class Api(Protocol):
     def feed_put(self, name: FeedName, data: Fd) -> None:
         """Положить фид `name` в каталог фидов шлюза — содержимое дескриптором (обычный
         файл, с начала); ложится закладкой. Больше `FEED_MAX` — `limit{why: file}`; не
-        записан — `failed{why: write}`."""
+        записан — `failed{why: write}`.
+        Имя вне перечня — `invalid{why: enum}`.
+        Дескриптор не обычного файла — `invalid{why: fd_kind}`."""
 
     @act
     def domain_edit(self, cmd: DomainCmd, domains: Annotated[tuple[Domain, ...], Min(1), Max(DOMAINS)]) -> Started:
@@ -52,7 +54,9 @@ class Api(Protocol):
         `domain_result`. Отказы исполнителя: `lists_busy` (обновление списков ещё идёт),
         `untouched` (рабочий шаг не прошёл — списки не тронуты), `write_reverted`,
         `dnsmasq_test`, `dnsmasq_down` (списки возвращены). Предупреждение `fill_skipped` —
-        списки применены, набор сразу не наполнен. Домен не по форме — `invalid`."""
+        списки применены, набор сразу не наполнен. Домен не по форме — `invalid`.
+        Команда вне перечня — `invalid{why: enum}`; без доменов — `invalid{why: empty}`; помощника нет на диске
+        — `unavailable{why: script}`."""
 
     @read(time="apply")
     def domain_result(self, job: JobId) -> DomainEdit:
@@ -81,7 +85,8 @@ class Api(Protocol):
     @act
     def domain_fill(self, domains: Annotated[tuple[Domain, ...], Min(1), Max(DOMAINS)]) -> Started:
         """Адреса доменов «в туннель» — в набор — заданием `lanfill` (вопрос резолверу по
-        каждому, до `FILL_S`); исход — `Ran[ListsHow]`, отказ исполнителя `untouched`."""
+        каждому, до `FILL_S`); исход — `Ran[ListsHow]`, отказ исполнителя `untouched`.
+        Без доменов — `invalid{why: empty}`."""
 
     @act
     def services_put(self, services: Services, nets: ServiceNets) -> Started:
@@ -90,7 +95,8 @@ class Api(Protocol):
         записи снимаются. Запись не по форме (`dns.model.shaped`) или две на один адрес и
         порт — `invalid`. Исход — `Ran[DomainHow]`; отказы исполнителя: `lists_busy`,
         `untouched`, `svc_empty`, `svc_whitelist`, `write_reverted`, `dnsmasq_test`,
-        `dnsmasq_down`."""
+        `dnsmasq_down`.
+        Две записи на один адрес и порт — `invalid{why: duplicate}`."""
 
 
 # Роли хоста, которым открыта каждая операция: операция есть у роли, чей агент её зовёт, а чтения

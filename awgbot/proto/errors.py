@@ -2,6 +2,10 @@
 
 Отказ — код словом и аргументы причины, не фраза: текст для человека рисует
 клиент. Стандартные коды JSON-RPC 2.0 и свои −32010…−32029.
+
+Причины (`data.why`) — закрытые перечни у своего владельца: провода, ядра агента и клиента
+соединения бота с агентом — таблица `WIRE_WHY` этого файла; службы хоста — `core/model.py`;
+модуля агента — его `model.py`; бота как исполнителя порта интерфейса — `bot/api.py` `WHY`.
 """
 from __future__ import annotations
 
@@ -29,6 +33,36 @@ CODES: Final[dict[str, int]] = {
     "limit": -32018,          # потолок размера или числа
 }
 NAMES: Final[dict[int, str]] = {num: name for name, num in CODES.items()}
+
+# Причины отказов, которые поднимают сам провод (`proto/**`: кадр, кодек, диспетчер, привет,
+# исполнители, транспорт), ядро агента (`agent/kernel/**`) и клиент соединения бота с агентом
+# (`bot/agent.py`), — по виду отказа. Типом слова не
+# служат нигде (данные отказа — словарь), поэтому перечень — данные: его сверяют в обе стороны с
+# местами подъёма и с читателями, решающими по слову (повтор, «исход не узнан»), — опечатка в
+# одном месте иначе молча меняет поведение другого.
+WIRE_WHY: Final[Mapping[str, frozenset[str]]] = {
+    "frame": frozenset({
+        "meta", "meta_extra", "actor", "idem", "dl", "rid", "fds", "message", "jsonrpc", "id", "request_extra",
+        "method", "params", "result_xor_error", "response_extra", "error", "response_id", "batch_size", "batch",
+        "fd_in_batch", "hello_in_batch", "hello_not_request", "fds_short", "fds_unclaimed", "fd_in_notice",
+        "result_fd",
+    }),
+    "invalid": frozenset({
+        # кодек
+        "type", "shape", "model", "key", "not_listed", "extra_field", "missing_field", "extra_arg", "missing_arg",
+        "above_max", "below_min", "fd",
+        # диспетчер и привет
+        "fd_signature", "no_such_fd", "fd_in_batch", "word",
+    }),
+    "internal": frozenset({"not_json", "result_signature", "idem_outcome"}),
+    "denied": frozenset({"class", "actor", "part", "hello"}),
+    "busy": frozenset({"read_scope", "executor", "running", "in_flight", "db", "pool"}),
+    "conflict": frozenset({"idem"}),
+    "failed": frozenset({"interrupted", "shown_once"}),
+    "unavailable": frozenset({"closed", "closing", "connect", "unsent", "io", "absent", "fds", "write"}),
+    "timeout": frozenset({"line"}),
+    "limit": frozenset({"line", "containers", "batch_size", "fds"}),
+}
 
 
 class ApiError(Exception):
@@ -96,7 +130,9 @@ HostCode = Literal["unavailable", "busy", "invalid", "failed", "timeout", "denie
 class HostRefusal:
     """Отказ службы хоста. `op` — операция службы хоста («update.apply»); `code` — вид отказа;
     `why` — её код причины из закрытых перечней `core/model.py` (`BusyWhy`, `UnavailableWhy`,
-    `FailedWhy`, `InvalidWhy`, `DeniedWhy`, `LimitWhat`; пусто — не назван); `detail` — текст
+    `FailedWhy`, `InvalidWhy`, `DeniedWhy`, `LimitWhy`, `TimeoutWhy`), либо слово провода
+    (`WIRE_WHY`), либо имя отказа вне видов службы хоста (`internal`, `version`, `frame`, …) —
+    тогда `code = unavailable`; пусто — не назван; `detail` — текст
     ошибки системы (слово errno, хвост вывода программы): показывается отдельной обрезанной
     строкой, решений по нему нет; `path` — файл хоста, который служба хоста назвала в данных
     отказа (`failed{why: read | write, path}`: какой конфиг не прочитан при выгрузке копии, какой
