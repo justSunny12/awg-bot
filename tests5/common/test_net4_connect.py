@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import socket
+import threading
 
 import pytest
 
@@ -102,3 +103,31 @@ def test_without_an_a_record_the_connect_fails_without_attempts(monkeypatch):
     with pytest.raises(OSError) as e:
         net4.connect4("vpn.example.org", 443)
     assert not isinstance(e.value, TimeoutError) and net.tries == []
+
+
+def test_a_longer_timeout_of_the_caller_does_not_stretch_the_connect_past_the_rule(monkeypatch):
+    net = _Net(monkeypatch)
+    with pytest.raises(OSError):
+        net4.connect4("vpn.example.org", 443, timeout=30.0)
+    assert net.spent() <= net4.TIMEOUT_S, net.tries
+
+
+def test_a_resolver_that_hangs_fails_the_connect_in_time_without_attempts(monkeypatch):
+    """Резолвер системы молчит (недоступные серверы `resolv.conf`): соединение отказывает в свой срок,
+    не дождавшись резолвера, и ни одной попытки соединения не делает."""
+    net = _Net(monkeypatch)
+    release, asked = threading.Event(), threading.Event()
+
+    def hang(host, port):
+        asked.set()
+        release.wait(5)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", sa) for sa in ADDRS]
+
+    monkeypatch.setattr(net4, "getaddrinfo4", hang)
+    try:
+        with pytest.raises(TimeoutError):
+            net4.connect4("vpn.example.org", 443, timeout=0.2)
+        assert asked.is_set() and not release.is_set(), "резолвер не спрошен или дождались его ответа"
+        assert net.tries == []
+    finally:
+        release.set()
