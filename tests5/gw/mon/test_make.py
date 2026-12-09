@@ -39,11 +39,11 @@ def test_a_dead_link_has_no_peer_and_an_unknown_one_no_handshake():
 def test_the_journal_keeps_the_order_of_calls_across_neighbours():
     scene = Scene(FakeClock())
     p = scene.gwhost.probe()
-    scene.sshaccess.follow(table=p.table)
+    scene.sshaccess.follow(probe=p)
     scene.lan.observe(probe=p)
     scene.cfg.tick()
     assert scene.ops() == ["gw.host.probe", "gw.sshaccess.follow", "gw.lan.observe", "gw.cfg.tick"]
-    assert scene.args_of("gw.sshaccess", "follow") == [{"table": p.table}]
+    assert scene.args_of("gw.sshaccess", "follow") == [{"probe": p}]
 
 
 def test_listeners_see_the_call_before_its_answer():

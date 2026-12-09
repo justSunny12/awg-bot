@@ -39,13 +39,13 @@ from typing import Any, Callable, Mapping
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gw_host_api
-from awgbot.agent.gw.host.model import Env, Plumbing, Reasserted
+from awgbot.agent.gw.host.model import Env, Link, Plumbing, Probe, Reasserted, Stale, Uplink
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import kinds, ownlists
 from awgbot.core.job.model import Job, Started
 from awgbot.core.lan.model import DomainEdit, DomainItem, ListsState, OwnFiles, OwnLists
 from awgbot.core.model import Ran
-from awgbot.proto.errors import HostRefusal
+from awgbot.proto.errors import ApiError, HostRefusal
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
 
 JOB_EDIT = "00000000000000e1"
@@ -131,6 +131,21 @@ class Scene:
         return Env(client_subnet="10.8.0.0/24", link_if="awg-gw", admin_ips=(),     # type: ignore[arg-type]
                    lan_mode=self.lan_mode, lan_subnets=("192.168.50.0/24",),        # type: ignore[arg-type]
                    peer_lan_nets=(), resolver="10.8.0.1", channel_port=8787)      # type: ignore[arg-type]
+
+    def probe(self) -> Probe:
+        """Обход такта для шага монитора: строки юнита — то, что сейчас отвечает подставной `gw.host.env` (отказ —
+        обход их не прочитал, `None`); прочее модулю не нужно."""
+        try:
+            env: Env | None = self.gw_host.env()
+        except (HostRefused, ApiError):
+            env = None
+        link = Link(up=True, alive=True, handshake="fresh", rx=0, tx=0, addr="10.99.0.2/30",       # type: ignore[arg-type]
+                    peer=None, month="2026-01", month_rx=0, month_tx=0,                                # type: ignore[arg-type]
+                    at="2026-01-15T12:00:00+03:00", handshake_at="2026-01-15T12:00:00+03:00")          # type: ignore[arg-type]
+        uplink = Uplink(iface=None, handshake="absent", endpoint="", endpoint_is_ip=False, device="",
+                        rule=None, route=None)
+        return Probe(link=link, uplink=uplink, table=None, plumbing=self.gw_host.plumbing(), checks=(),
+                     stale=Stale(), env=env, peer=None)
 
     def _logged(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
         def run(**args: Any) -> Any:

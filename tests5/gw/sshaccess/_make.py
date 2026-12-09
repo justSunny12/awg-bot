@@ -9,7 +9,8 @@
   `host.sshd_listening`,
   `sshd_effective`, `sshd_owner`, `port_busy`, `omv_firewall_rules`, `fw_rivals`, `sshd_port_put`,
   `port_put_result`, `job.wait` и `job.running` (задание `sshdport`);
-- `follow(table)` — шаг такта монитора; событие `evt_gateway_ssh_port_followed` (раз на значение, логическое имя
+- `follow(probe)` — шаг такта монитора по обходу `gw.host` (`Scene.probe(table)`: таблица такта, строки юнита, линк, его
+  пир и обвязка — из ответов подставного `gw.host`, отказ его чтения — «не прочитано»); событие `evt_gateway_ssh_port_followed` (раз на значение, логическое имя
   `gw.sshaccess.port_told`); свой такт — `gw.sshaccess.change` (доведение принятой смены порта, событие
   `evt_gateway_ssh_port_change`).
 
@@ -19,9 +20,10 @@
 - сторона хоста — `gw.sshaccess._host.core.Core(host_client, monotonic=…)`;
 - разрешение имён списка входа — порт `names.Names`: `resolve(name) -> list[str]` (адреса IPv4 и IPv6 без длины;
   имени нет — пусто; DNS молчит — `OSError`);
-- подсети туннеля шлюза (`tunnel_nets4`) — `Env.client_subnet` и /30 линка (`gw.host.link().addr`); сервер
-  (`server4`) — адрес второй стороны линка в ядре (`gw.host.link_peer()`), запас — хост `Endpoint` стоящего конфига
-  линка по последнему обходу (`gw.host.plumbing().link_host`; сцена: `link_host`, `None` — не прочитан);
+- подсети туннеля шлюза (`tunnel_nets4`) — `Env.client_subnet` и /30 линка; сервер (`server4`) — адрес второй
+  стороны линка в ядре, запас — хост `Endpoint` стоящего конфига линка (сцена: `link_host`, `None` — не прочитан):
+  в такте — из обхода (`Probe.env`, `link.addr`, `peer`, `plumbing.link_host`), вне такта — живьём
+  (`gw.host.env()`, `link()`, `link_peer()`, `plumbing()`);
 - подсети локальной сети — `gw.host.plumbing().lan_nets` / `lan_nets6` (сцена: `lan4`, `lan6`; `None` — не узнать);
   своих чтений маршрутов у модуля нет — подставная служба хоста `route.*` не знает;
 - таблица обвязки (`table()`) — как её снял такт монитора: у обвязки нового образца все шесть наборов с динамикой;
@@ -40,7 +42,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 from awgbot.agent.gw.host import api as gw_host_api
-from awgbot.agent.gw.host.model import Env, Link, LinkPeer, NamedSet, Plumbing, Reasserted, SshPort, Table, Uplink
+from awgbot.agent.gw.host.model import (Env, Link, LinkPeer, NamedSet, Plumbing, Probe, Reasserted, SshPort, Stale,
+                                        Table, Uplink)
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.core.fw.model import GwLocal
@@ -251,6 +254,13 @@ class Scene:
             return Reasserted(state="done")
         return self.reasserts.pop(0) if len(self.reasserts) > 1 else self.reasserts[0]
 
+    def probe(self, tab: Table | None) -> Probe:
+        """Обход такта глазами модуля: таблица `tab`; строки юнита, линк, его пир и обвязка — то, что сейчас отвечает
+        подставной `gw.host` (отказ его чтения строк юнита или пира — обход их не прочитал, `None`)."""
+        g = self.gw_host
+        return Probe(link=g.link(), uplink=g.uplink(), table=tab, plumbing=self._plumbing(), checks=(), stale=Stale(),
+                     env=_unread_none(g.env), peer=_unread_none(g.link_peer))
+
     # ── журнал ───────────────────────────────────────────────────────────────
     def ops(self, prefix: str = "") -> list[str]:
         return [op for op, _ in self.journal if op.startswith(prefix)]
@@ -276,6 +286,13 @@ class Scene:
             elif op == "host.sshd_port_put":
                 out.append(("sshd", int(a["port"])))
         return out
+
+
+def _unread_none(read: Callable[[], Any]) -> Any:
+    try:
+        return read()
+    except (HostRefused, ApiError):
+        return None
 
 
 DYN_SETS = ("ssh_allow4", "tunnel_ssh4", "server4", "lan4", "lan6")
@@ -331,7 +348,7 @@ def walk(st: Stand, scene: Scene, chains: tuple[str, ...] | None = NEW_CHAINS) -
     """Такт монитора отдал модулю таблицу своего обхода (`follow`) — с этими цепочками; `None` — таблица не
     прочиталась. Журнал после шага — пуст (тест смотрит то, что идёт после)."""
     port = tuple(scene.listening or (22,))[:1]
-    st.api.follow(None if chains is None else table(ports=port, chains=chains))
+    st.api.follow(scene.probe(None if chains is None else table(ports=port, chains=chains)))
     scene.journal.clear()
 
 

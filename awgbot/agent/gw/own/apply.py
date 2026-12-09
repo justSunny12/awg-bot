@@ -216,13 +216,13 @@ def _defer(ctx: Ctx, body: Body) -> Failure | None:
     return Failure("host", "old_plumbing")
 
 
-def retry_deferred(ctx: Ctx) -> Outcome | None:
+def retry_deferred(ctx: Ctx, on: bool | None) -> Outcome | None:
     """Отложенный канон: помощник обновился — применить; VPN-транзит выключили — отложенное теряет смысл (иначе
-    перевыставление без конца); повторять нечего — `None`."""
+    перевыставление без конца); повторять нечего — `None`. `on` — режим VPN-транзита шага после такта (`None` — не
+    узнать: ничего не трогаем)."""
     raw = ctx.store.obj(DEFERRED)
     if not raw:
         return None
-    on = edits.lan_on(ctx)
     if on is None:
         return None
     if not on:

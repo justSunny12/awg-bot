@@ -37,7 +37,10 @@ def test_an_idle_tick_reads_each_fact_once_and_hands_the_probe_on(tmp_path):
     assert "gw.host.env" not in got, "такт перечитал строки юнита, которые обход уже прочёл"
     (probe,) = [a["probe"] for a in scene.args_of("gw.host", "observed")]
     assert [a["probe"] for a in scene.args_of("gw.lan", "observe")] == [probe]
-    assert scene.args_of("gw.sshaccess", "follow") == [{"table": probe.table}]
+    for who in ("gw.sshaccess", "gw.svc", "gw.own"):
+        step = "follow" if who == "gw.sshaccess" else "observe"
+        assert [a["probe"] for a in scene.args_of(who, step)] == [probe], f"{who} получил не обход этого такта"
+    assert scene.args_of("gw.own", "tick") == [{"lan_mode": True}], "режим VPN-транзита обхода не дошёл до шага списков"
     assert len(scene.host.calls) == host, "статика железа перечитана в пределах срока кэша"
 
 

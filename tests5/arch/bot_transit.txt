@@ -37,12 +37,17 @@ awgbot/agent/gw/mon/api.py → nacl
 awgbot/agent/gw/own/api.py → awgbot.agent.wire.*
 awgbot/agent/gw/own/api.py → awgbot.core.dns.model
 awgbot/agent/gw/own/api.py → awgbot.core.lan.model
+# gw.own и gw.svc: шаг такта монитора принимает обход `gw.host` (`Probe`) — строки юнита без своего чтения, как у gw.lan
+awgbot/agent/gw/own/api.py → nacl
 awgbot/agent/gw/own/model.py → awgbot.agent.wire.*
 awgbot/agent/gw/own/model.py → awgbot.core.dns.model
 awgbot/agent/gw/own/model.py → awgbot.core.lan.model
 awgbot/agent/gw/sshaccess/api.py → awgbot.agent.wire.*
 awgbot/agent/gw/sshaccess/api.py → awgbot.core.dns.model
 awgbot/agent/gw/sshaccess/api.py → nacl
+awgbot/agent/gw/svc/api.py → awgbot.agent.wire.*
+awgbot/agent/gw/svc/api.py → awgbot.core.dns.model
+awgbot/agent/gw/svc/api.py → nacl
 awgbot/agent/gw/upd/api.py → awgbot.agent.wire.*
 awgbot/agent/gw/upd/api.py → awgbot.core.dns.model
 awgbot/agent/gw/upd/api.py → nacl

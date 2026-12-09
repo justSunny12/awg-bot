@@ -3,8 +3,9 @@ IPv6 к SSH не пускается никто), туннельные запис
 (`lan4`, `lan6`; DHCP, RA и DHCPv6 меняют подсеть и префикс).
 
 Набор, чей состав не узнать (подсеть не определилась, хост сервера не прочитан, подсети туннеля не узнать), не
-трогается: его держит скрипт обвязки или прошлая сверка. Подсети локальной сети — `gw.host.plumbing()`
-(`lan_nets`, `lan_nets6` обхода этого же такта); своих чтений маршрутов у модуля нет. Разрешились все имена — их
+трогается: его держит скрипт обвязки или прошлая сверка. Подсети туннеля, хост сервера и подсети локальной сети
+(`lan_nets`, `lan_nets6`) такт берёт из обхода `gw.host` этого же такта (`ctx.around_of`), вне такта — живьём
+(`Ctx.around`); своих чтений маршрутов у модуля нет. Разрешились все имена — их
 адреса запоминаются в `firewall.env` (`SSH_ALLOW_RESOLVED`): скрипт кладёт их в набор до первого такта после
 перезагрузки; DNS молчит — файл не трогается, в наборе — прежний адрес. Наборов в таблице нет (обвязка выставлена не целиком) — правило встаёт
 перевыставлением обвязки, не чаще раза в `gw.host.model.REASSERT_GAP_S`.
@@ -16,7 +17,7 @@ from typing import Final, Sequence
 
 from awgbot.agent.gw.host.model import Table
 from awgbot.agent.gw.sshaccess import nets
-from awgbot.agent.gw.sshaccess.ctx import Ctx, allow_of
+from awgbot.agent.gw.sshaccess.ctx import Around, Ctx, allow_of
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.core.fw.model import GwDynSet, GwLocal, NetAny
 from awgbot.proto.errors import ApiError
@@ -26,7 +27,7 @@ log = logging.getLogger("awgbot.agent.gw.sshaccess")
 _ORDER: Final[tuple[GwDynSet, ...]] = ("ssh_allow4", "tunnel_ssh4", "server4", "lan4", "lan6")
 
 
-def desired(ctx: Ctx, local: GwLocal) -> dict[GwDynSet, list[str]]:
+def desired(ctx: Ctx, local: GwLocal, around: Around) -> dict[GwDynSet, list[str]]:
     """Желаемый состав наборов, которые удалось узнать; запоминает адреса имён в файле, если разрешились все."""
     res = ctx.resolve(allow_of(local), local)
     if res.fresh is not None:
@@ -37,18 +38,13 @@ def desired(ctx: Ctx, local: GwLocal) -> dict[GwDynSet, list[str]]:
             except HostRefused as e:
                 log.warning("шлюз: адреса имён списка входа не запомнены: %s", e)
     out: dict[GwDynSet, list[str]] = {"ssh_allow4": nets.collapse(res.v4)}
-    tunnel = ctx.tunnel_nets()
-    if tunnel is not None:
-        out["tunnel_ssh4"] = nets.collapse([a for a in res.v4 if nets.inside(a, tunnel)])
-    server = ctx.server4()
+    if around.tunnel is not None:
+        out["tunnel_ssh4"] = nets.collapse([a for a in res.v4 if nets.inside(a, around.tunnel)])
+    server = ctx.server4(around.server)
     if server is not None:
         out["server4"] = nets.collapse(server)
-    try:
-        # подсети интерфейса маршрута по умолчанию — из обхода `gw.host` этого же такта: монитор зовёт `follow` сразу
-        # после `observed`
-        plumbing = ctx.gwhost.plumbing()
-    except (HostRefused, ApiError) as e:
-        log.warning("шлюз: обвязка не прочитана: %s", e)
+    plumbing = around.plumbing
+    if plumbing is None:
         return out
     if plumbing.lan_nets:                     # маршрута нет, подсетей нет или не узнать — набор не трогается
         out["lan4"] = nets.collapse([str(n) for n in plumbing.lan_nets])
@@ -61,10 +57,11 @@ def _same(live: Sequence[str], want: Sequence[str]) -> bool:
     return {nets.bare(e) for e in live} == {nets.bare(e) for e in want}
 
 
-def sync(ctx: Ctx, local: GwLocal, table: Table | None = None) -> bool:
-    """Привести наборы к желаемому. `table` — уже снятая таблица такта: совпавший набор не ставится, отсутствие
-    набора видно без обращения к хосту. Ответ — все узнанные наборы стоят по желаемому."""
-    want = desired(ctx, local)
+def sync(ctx: Ctx, local: GwLocal, around: Around, table: Table | None = None) -> bool:
+    """Привести наборы к желаемому. `around` — факты вокруг модуля (в такте — из обхода, вне такта — живьём);
+    `table` — уже снятая таблица такта: совпавший набор не ставится, отсутствие набора видно без обращения к хосту.
+    Ответ — все узнанные наборы стоят по желаемому."""
+    want = desired(ctx, local, around)
     live = {s.name: s.items for s in table.sets} if table is not None and table.present else None
     applied = True
     absent = False

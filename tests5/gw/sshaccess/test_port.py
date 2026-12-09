@@ -66,7 +66,7 @@ def test_the_table_opens_the_new_port_before_sshd_moves(tmp_path):
 def test_an_own_port_change_is_not_told_as_following_sshd(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}, listening=(22,)))
     ssh(st).port_change(2222)
-    followed, _ = st.api.follow(table(ports=(2222,)))
+    followed, _ = st.api.follow(scene.probe(table(ports=(2222,))))
     assert followed is None and st.events.kinds() == [], "своя смена порта сказана как «таблица последовала за sshd»"
 
 

@@ -88,8 +88,8 @@ def test_numbers_of_edits_grow_within_the_run_and_sent_edits_are_not_repeated(tm
     n2 = {ev[1]: ev[0] for ev in second["ev"]}                                      # type: ignore[union-attr,index]
     assert n2.get("a.example.org") == n1["a.example.org"], "неподтверждённая правка ушла под другим номером"
     assert n2["b.example.org"] > n1["a.example.org"], "номера правок в запуске не растут"
-    st.api.tick()
-    st.api.tick()
+    st.api.tick(None)
+    st.api.tick(None)
     assert len(scene.said("own_ev")) == 2, "отправленная правка уходит снова на каждом такте"
 
 

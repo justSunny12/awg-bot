@@ -218,7 +218,7 @@ class Scene:
                     rule=None, route=None)
         plumb = Plumbing(unit="unknown", enabled=None, mark="unknown", lan_addr=None, router=None,
                          installed=False)
-        return Probe(link=link, uplink=up, table=None, plumbing=plumb, checks=(), stale=Stale())
+        return Probe(link=link, uplink=up, table=None, plumbing=plumb, checks=(), stale=Stale(), env=None, peer=None)
 
     def _quarantine(self, conf: LinkConf, channel_port: int | None) -> Applied:
         self.quarantine.append((conf.conf, channel_port))

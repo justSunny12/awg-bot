@@ -64,7 +64,7 @@ def test_records_wait_for_a_missing_helper_and_land_when_it_appears(tmp_path):
     assert (why.c, why.k) == ("host", "no_helper"), "помощника нет — не тем кодом"
     scene.allow("lan.services_put")
     puts = len(scene.puts())
-    st.api.observe()
+    st.api.observe(scene.probe())
     assert len(scene.puts()) == puts + 1, "помощник появился — отложенные записи так и не легли"
     assert {r.addr for r in scene.puts()[-1][0]} == {"192.168.60.10"}
     assert scene.said("peer_svc_ack")[-1]["ok"] is True, "серверу не ответили после отложенного применения"
@@ -104,7 +104,7 @@ def test_svc_checks_never_notify(tmp_path):
     st, scene, part = svc_stand(tmp_path, scene)
     st.api.scan()
     handler(part, "peer_svc")(peer_svc(record("192.168.60.10")))
-    smb, checks = st.api.observe()
+    smb, checks = st.api.observe(scene.probe())
     assert all(c.group == "svc" for c in checks), "проверки не своей группы"
     assert st.events.kinds() == [], "SMB выпустил событие — проверки группы svc уведомлений не шлют"
     assert smb is not None and smb.broken != ""
@@ -131,10 +131,10 @@ def test_when_the_channel_says_it_is_time_the_gateway_sends_its_own_list_again(t
     scene.svc_end = ("refused", "input_write")
     st, scene, part = svc_stand(tmp_path, scene)
     handler(part, "peer_svc")(peer_svc(record("192.168.60.10")))
-    st.api.observe()
+    st.api.observe(scene.probe())
     assert scene.said("svc") == [], "просьба ушла раньше, чем канал сказал «пора»"
     scene.channel.reset("retry_due").answer_with("retry_due", lambda delivery: delivery == "peer_svc")
-    st.api.observe()
+    st.api.observe(scene.probe())
     assert len(scene.said("svc")) == 1, "шлюз не попросил записи снова своим списком"
 
 
@@ -146,7 +146,7 @@ def test_the_peer_records_check_asks_the_resolver_itself(tmp_path, served, ok, n
     st, scene, part = svc_stand(tmp_path)
     handler(part, "peer_svc")(peer_svc(record("192.168.60.10")))
     scene.peers_served = served
-    _, checks = st.api.observe()
+    _, checks = st.api.observe(scene.probe())
     (c,) = [c for c in checks if c.code == "smb_peers"]
     assert (c.ok, c.note.code if c.note else None) == (ok, note)
     asked = [a for op, a in scene.journal if op == "dns.query_local"]

@@ -54,9 +54,10 @@ PUSH_WAKE: Final = ("gw.cfg", "gw.keep", "gw.join", "gw.channel", "notify.eventq
                     "channels.telegram")
 
 
-def after(ctx: Ctx, stale: Stale | None) -> None:
+def after(ctx: Ctx, stale: Stale | None, lan_mode: bool | None) -> None:
     """Шаги после замера такта: каждый сам по себе — отказ одного не отменяет следующих; `stale` — что разошлось по
-    обходу (`None` — обхода не было: лечения нет)."""
+    обходу (`None` — обхода не было: лечения нет); `lan_mode` — режим VPN-транзита по обходу (`None` — обхода не
+    было или строки юнита не прочитаны: свои списки читают его сами)."""
     near = ctx.near
     bot = near.telegram
     try:
@@ -72,8 +73,10 @@ def after(ctx: Ctx, stale: Stale | None) -> None:
         else:
             if healed.policy:
                 ctx.events.emit(evt_gateway_tg_route_healed, "", {"rules": list(healed.policy)})
-    for name, step in (("свои списки", near.own.tick), ("документ", near.cfg.tick),
-                       ("копия настроек", near.keep.tick)):
+    def own() -> None:
+        near.own.tick(lan_mode)
+
+    for name, step in (("свои списки", own), ("документ", near.cfg.tick), ("копия настроек", near.keep.tick)):
         try:
             step()
         except (HostRefused, ApiError) as e:
@@ -102,7 +105,7 @@ def jobs(ctx: Ctx, *, monotonic: Callable[[], float]) -> tuple[Job, Job]:
         try:
             collect.take(ctx, alerts=True, walk=walk)
         finally:
-            after(ctx, walk.stale)                   # и при сорвавшемся замере: срыв уйдёт планировщику после них
+            after(ctx, walk.stale, walk.lan_mode)    # и при сорвавшемся замере: срыв уйдёт планировщику после них
         return None
 
     def push() -> Moment | None:

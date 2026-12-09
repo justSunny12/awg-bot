@@ -19,7 +19,6 @@ from awgbot.agent.gw.svc.model import Smb
 from awgbot.agent.gw.svc.store import ERROR, LOCAL, PEER, SEEN
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.core.dns.model import BROWSE_DOMAIN, SERVICE_TYPES
-from awgbot.proto.errors import ApiError
 from awgbot.proto.types import sys_text
 
 _BROKEN: Final[dict[str, Broken]] = {b: b for b in get_args(Broken)}
@@ -73,10 +72,10 @@ def _peers_served(ctx: Ctx) -> bool | None:
         return None
 
 
-def status(ctx: Ctx) -> tuple[Smb | None, tuple[Check, ...]]:
-    try:
-        env = ctx.gwhost.env()
-    except (HostRefused, ApiError):
+def status(ctx: Ctx, env: Env | None) -> tuple[Smb | None, tuple[Check, ...]]:
+    """Состояние и проверки по строкам юнита `env` (обход такта); не прочитаны — прежнее состояние и «не узнать», а
+    не «выключено»."""
+    if env is None:
         return smb_of(ctx.store.obj(SEEN)), (_check("smb_own", None, Note("unread")),)
     smb = smb_now(ctx, env)
     if not smb.active:

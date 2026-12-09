@@ -22,7 +22,7 @@ def test_edits_waiting_without_a_link_are_no_link(tmp_path):
     st, scene, part = own_stand(tmp_path, Scene(online=False))
     synced(st, scene, part, {})
     st.api.edit("add", ("a.example.org", "b.example.org"))
-    own, checks = st.api.observe()
+    own, checks = st.api.observe(scene.probe())
     assert (own.sync, own.pending) == ("no_link", 2), own
     c = _own_check(checks)
     assert c.ok is None and c.note is not None and (c.note.code, c.note.number) == ("no_link", 2), c
@@ -36,10 +36,10 @@ def test_edits_sent_and_unanswered_for_long_are_stale_server(tmp_path):
     st.api.edit("add", ("a.example.org",))
     assert scene.events(), "опора: правка ушла серверу"
     st.clock.shift(minutes=1)
-    own, checks = st.api.observe()
+    own, checks = st.api.observe(scene.probe())
     assert own.sync == "pending", f"минута без ответа — уже не «ждём ответа»: {own.sync}"
     st.clock.shift(hours=1)
-    own, checks = st.api.observe()
+    own, checks = st.api.observe(scene.probe())
     assert own.sync == "stale_server", f"час без ответа сервера — а положение {own.sync}"
     c = _own_check(checks)
     assert c.ok is None and c.note is not None and c.note.code == "stale_server", c
@@ -53,9 +53,9 @@ def test_waiting_for_the_server_gives_the_same_check_tick_after_tick(tmp_path):
     sent = st.clock.moment()
     st.api.edit("add", ("a.example.org",))
     st.clock.shift(hours=1)
-    first = _own_check(st.api.observe()[1])
+    first = _own_check(st.api.observe(scene.probe())[1])
     st.clock.shift(minutes=3)
-    again = _own_check(st.api.observe()[1])
+    again = _own_check(st.api.observe(scene.probe())[1])
     assert first.note is not None and first.note.code == "stale_server", first
     assert again == first, f"ожидание сервера меняет проверку каждый такт: {first} → {again}"
     assert first.note.number is None and first.note.since is not None
@@ -65,10 +65,10 @@ def test_waiting_for_the_server_gives_the_same_check_tick_after_tick(tmp_path):
 def test_an_unread_unit_in_the_tick_step_keeps_the_last_state_and_says_unread(tmp_path):
     st, scene, part = own_stand(tmp_path)
     synced(st, scene, part, {"a.example.org": "vpn"})
-    before, _ = st.api.observe()
+    before, _ = st.api.observe(scene.probe())
     assert before.active is True and before.sync != "off"
     scene.gw_host.reset("env").raises("env", refusal("link.gw_env", "unavailable", "connect"))
-    own, checks = st.api.observe()
+    own, checks = st.api.observe(scene.probe())
     assert own == before, f"строки юнита не прочитаны — а состояние {own.sync}, а не прежнее"
     assert st.api.state() == before
     (c,) = checks

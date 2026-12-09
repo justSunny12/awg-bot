@@ -8,8 +8,7 @@
 from __future__ import annotations
 
 import ipaddress
-
-from awgbot.proto.errors import ApiError
+from dataclasses import replace
 
 from ._make import LAN4, LAN6, LOCAL6, SERVER, Names, Scene, fw, gw_ssh_stand, nets, table
 
@@ -25,7 +24,7 @@ def test_silent_dns_keeps_the_held_address_in_the_set_and_in_the_file(tmp_path):
     names = Names()
     names.silent = True
     st, scene, names = gw_ssh_stand(tmp_path, scene, names=names)
-    st.api.follow(table(ports=(22,), ssh_filter=True, chains=("input", "tunnel_in", "ssh_in")))
+    st.api.follow(scene.probe(table(ports=(22,), ssh_filter=True, chains=("input", "tunnel_in", "ssh_in"))))
     for put in scene.set_puts("ssh_allow4"):
         assert ipaddress.ip_network("198.51.100.9/32") in nets(put), "DNS промолчал — и прежний адрес выброшен"
     assert "198.51.100.9" in (scene.file.get("ssh_allow_resolved") or ()), "прежний адрес стёрт из файла"
@@ -41,7 +40,7 @@ def test_a_dns_that_answers_again_replaces_the_held_address(tmp_path):
     names = Names()
     names.answers["home.example.org"] = ["198.51.100.10"]
     st, scene, _ = gw_ssh_stand(tmp_path, scene, names=names)
-    st.api.follow(table(ports=(22,), ssh_filter=True, chains=("input", "tunnel_in", "ssh_in")))
+    st.api.follow(scene.probe(table(ports=(22,), ssh_filter=True, chains=("input", "tunnel_in", "ssh_in"))))
     assert _last(scene.set_puts("ssh_allow4")) == nets(["198.51.100.10"]), "новый адрес имени не встал"
     assert tuple(scene.file.get("ssh_allow_resolved") or ()) == ("198.51.100.10",)
 
@@ -54,7 +53,7 @@ def test_tunnel_addresses_of_the_list_open_sshd_from_the_tunnel_even_with_the_fi
     names = Names()
     names.answers["phone.example.org"] = ["10.8.0.9"]
     st, scene, _ = gw_ssh_stand(tmp_path, scene, names=names)
-    st.api.follow(table(ports=(22,)))
+    st.api.follow(scene.probe(table(ports=(22,))))
     assert _last(scene.set_puts("tunnel_ssh4")) == nets(["10.8.0.7", "10.8.0.9"])
     got = fw(st).resolved()
     assert nets(got.tunnel4) == nets(["10.8.0.7", "10.8.0.9"])
@@ -69,7 +68,7 @@ def test_ipv6_entries_and_aaaa_answers_go_nowhere(tmp_path, caplog):
     names.answers["v6.example.org"] = ["2001:db8:9::5", "198.51.100.20"]
     st, scene, _ = gw_ssh_stand(tmp_path, scene, names=names)
     with caplog.at_level("WARNING", logger="awgbot.agent.gw.sshaccess"):
-        st.api.follow(table(ports=(22,), ssh_filter=True, chains=("input", "tunnel_in", "ssh_in")))
+        st.api.follow(scene.probe(table(ports=(22,), ssh_filter=True, chains=("input", "tunnel_in", "ssh_in"))))
         assert fw(st).filter().allow == ["v6.example.org"], "запись IPv6 видна в списке"
     assert sum("2001:db8:7::/48" in r.getMessage() for r in caplog.records) == 1
     assert scene.set_puts("ssh_allow6") == [], "набор IPv6 списка входа ставится"
@@ -80,66 +79,69 @@ def test_ipv6_entries_and_aaaa_answers_go_nowhere(tmp_path, caplog):
 
 def test_lan6_follows_the_segment_and_always_carries_the_local_ranges(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}))
-    st.api.follow(table(ports=(22,)))
+    st.api.follow(scene.probe(table(ports=(22,))))
     assert _last(scene.set_puts("lan6")) == nets([LAN6, *LOCAL6])
     scene.lan6 = ("2001:db8:51::/64",)
-    st.api.follow(table(ports=(22,)))
+    st.api.follow(scene.probe(table(ports=(22,))))
     assert _last(scene.set_puts("lan6")) == nets(["2001:db8:51::/64", *LOCAL6]), "новый префикс сегмента не встал"
 
 
 def test_an_unread_ipv6_segment_leaves_lan6_alone(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}, lan6=None))
-    st.api.follow(table(ports=(22,)))
+    st.api.follow(scene.probe(table(ports=(22,))))
     assert scene.set_puts("lan6") == [], "ядро не ответило — набор `lan6` переписан по догадке"
 
 
 def test_lan4_follows_the_subnet_and_an_undetermined_one_is_left_alone(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}))
-    st.api.follow(table(ports=(22,)))
+    st.api.follow(scene.probe(table(ports=(22,))))
     assert _last(scene.set_puts("lan4")) == nets([LAN4])
     scene.lan4 = ("192.168.51.0/24",)
-    st.api.follow(table(ports=(22,)))
+    st.api.follow(scene.probe(table(ports=(22,))))
     assert _last(scene.set_puts("lan4")) == nets(["192.168.51.0/24"]), "подсеть сменилась по DHCP — набор старый"
     n = len(scene.set_puts("lan4"))
     scene.lan4 = ()
-    st.api.follow(table(ports=(22,)))
+    st.api.follow(scene.probe(table(ports=(22,))))
     scene.lan4 = None
-    st.api.follow(table(ports=(22,)))
+    st.api.follow(scene.probe(table(ports=(22,))))
     assert len(scene.set_puts("lan4")) == n, "подсеть не определилась — набор скрипта переписан"
 
 
 def test_the_lan_sets_follow_the_plumbing_of_the_tick_without_own_route_reads(tmp_path):
-    """Шаг идёт в такте монитора сразу после обхода: подсети — `gw.host.plumbing()` того же такта, маршрутов модуль
-    не читает."""
+    """Шаг идёт в такте монитора по обходу: подсети — `probe.plumbing` того же такта, ни маршрутов, ни фактов
+    `gw.host` модуль не читает."""
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}))
-    st.api.follow(table(ports=(22,)))
+    probe = scene.probe(table(ports=(22,)))
+    st.api.follow(probe)
     assert _last(scene.set_puts("lan4")) == nets([LAN4]) and _last(scene.set_puts("lan6")) == nets([LAN6, *LOCAL6])
-    assert "plumbing" in scene.gw_host.ops()
+    assert "plumbing" not in scene.gw_host.ops()
     assert not scene.ops("route."), f"модуль читает маршруты сам: {scene.ops('route.')}"
 
 
 def test_no_default_route_leaves_both_lan_sets_alone(tmp_path):
     """Маршрута по умолчанию нет: подсетей IPv4 нет (`()`), сегмента IPv6 нет (`None`) — наборы держит скрипт."""
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}, lan4=(), lan6=None))
-    st.api.follow(table(ports=(22,)))
+    st.api.follow(scene.probe(table(ports=(22,))))
     assert scene.set_puts("lan4") == [] and scene.set_puts("lan6") == []
 
 
 def test_an_unread_plumbing_writes_no_set(tmp_path):
-    """Обвязка не прочитана — шаг ничего не решает: «не узнать», а не «подсетей нет»."""
+    """Итог прогона обвязки обход не прочитал (установлена ли — не узнать, подсетей нет) — шаг ничего не решает:
+    «не узнать», а не «подсетей нет»."""
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}))
-    scene.gw_host.reset("plumbing").raises("plumbing", ApiError("unavailable", {"via": "core"}))
-    got, _ = st.api.follow(table(ports=(22,)))
+    probe = scene.probe(table(ports=(22,)))
+    unread = replace(probe.plumbing, installed=False, lan_nets=None, lan_nets6=None, link_host=None)
+    got, _ = st.api.follow(replace(probe, plumbing=unread))
     assert got is None and scene.ops("fw.gw_set_put") == [], scene.ops("fw.")
 
 
 def test_the_server_set_holds_the_link_endpoint(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}))
-    st.api.follow(table(ports=(22,)))
+    st.api.follow(scene.probe(table(ports=(22,))))
     assert _last(scene.set_puts("server4")) == nets([SERVER])
 
 
 def test_plumbing_without_sets_is_reasserted_for_the_filter(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}, sets_absent=True))
-    st.api.follow(table(ports=(22,)))
+    st.api.follow(scene.probe(table(ports=(22,))))
     assert "ssh_filter" in scene.reasserted(), "обвязка прежнего вида — а правило так и не встало"

@@ -12,7 +12,7 @@ import logging
 from typing import Final
 
 from awgbot.agent.firewall.model import NetAny
-from awgbot.agent.gw.host.model import Table
+from awgbot.agent.gw.host.model import Probe
 from awgbot.agent.gw.mon.model import Check, Note
 from awgbot.agent.gw.sshaccess import follow as follow_step
 from awgbot.agent.gw.sshaccess import nets
@@ -75,10 +75,10 @@ class GwSsh:
             return c.host.local_put(GwLocal(admin_ips_extra=tuple(NetAny(e) for e in extra),
                                             ssh_filter=bool(saved.filter), ssh_allow=tuple(allow)))
 
-    def follow(self, table: Table | None) -> tuple[Followed | None, tuple[Check, ...]]:
-        self._ctx.seen_table(table)
+    def follow(self, probe: Probe) -> tuple[Followed | None, tuple[Check, ...]]:
+        self._ctx.seen_table(probe.table)
         try:
-            return follow_step.follow(self._ctx, table)
+            return follow_step.follow(self._ctx, probe)
         except (HostRefused, ApiError) as e:
             # `firewall.env` не прочитан — шаг такта ничего не решает и не пишет: «не узнать», а не «не запущен»
             log.warning("шлюз: SSH-доступ на такте не сверен: %s", e)

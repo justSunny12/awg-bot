@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 
+from awgbot.agent.gw.host.model import Env
 from awgbot.agent.gw.own import canon
 from awgbot.agent.gw.own.ctx import Ctx
 from awgbot.agent.gw.own.store import BASE, FILES_PRINT, PENDING, Rec
@@ -72,6 +73,7 @@ def unsent(ctx: Ctx) -> bool:
 
 
 def lan_on(ctx: Ctx) -> bool | None:
+    """VPN-транзит включён — живым чтением строк юнита; не прочитаны — `None`."""
     try:
         return bool(ctx.gwhost.env().lan_mode)
     except (HostRefused, ApiError) as e:
@@ -79,10 +81,23 @@ def lan_on(ctx: Ctx) -> bool | None:
         return None
 
 
+def mode_of(env: Env | None) -> bool | None:
+    """VPN-транзит включён — по строкам юнита обхода такта; не прочитаны — `None` («не узнать», а не «выключен»)."""
+    if env is None:
+        log.warning("свои списки: строки юнита обвязки обходом такта не прочитаны")
+        return None
+    return bool(env.lan_mode)
+
+
 def local(ctx: Ctx, files: OwnFiles | None = None) -> dict[str, str] | None:
     """Свои списки на хосте `{домен: вид}`; `None` — нет хотя бы одного из двух файлов, VPN-транзит выключен или
     помощник не ответил."""
-    if not lan_on(ctx):
+    return local_on(ctx, lan_on(ctx), files)
+
+
+def local_on(ctx: Ctx, on: bool | None, files: OwnFiles | None = None) -> dict[str, str] | None:
+    """`local` при известном режиме VPN-транзита (`None` — не узнать: как выключен, файлов не читаем)."""
+    if not on:
         return None
     try:
         got = files if files is not None else ctx.host.files()
@@ -97,7 +112,12 @@ def local(ctx: Ctx, files: OwnFiles | None = None) -> dict[str, str] | None:
 def reconcile(ctx: Ctx) -> bool:
     """Сверка файлов с базой ⊕ очередью; нашлась правка мимо канона — правкой в очередь. Ответ — нашлись ли новые
     правки (решает сверка файлов, а не слова помощника)."""
-    if not lan_on(ctx):
+    return reconcile_on(ctx, lan_on(ctx))
+
+
+def reconcile_on(ctx: Ctx, on: bool | None) -> bool:
+    """`reconcile` при известном режиме VPN-транзита (`None` — не узнать: не сверяем)."""
+    if not on:
         return False
     try:
         got = ctx.host.files()
@@ -107,7 +127,7 @@ def reconcile(ctx: Ctx) -> bool:
     fp = str(got.digest)
     if fp == ctx.store.text(FILES_PRINT):
         return False
-    files = local(ctx, got)
+    files = local_on(ctx, on, got)
     if files is None:
         return False
     with ctx.store.tx():
@@ -168,5 +188,5 @@ def ask(ctx: Ctx) -> bool:
         return False
 
 
-__all__ = ["add_events", "ask", "events_of", "lan_on", "local", "outgoing", "pending",
-           "pending_set", "push", "reconcile", "unsent"]
+__all__ = ["add_events", "ask", "events_of", "lan_on", "local", "local_on", "mode_of", "outgoing", "pending",
+           "pending_set", "push", "reconcile", "reconcile_on", "unsent"]

@@ -80,7 +80,7 @@ def test_the_wait_for_the_job_does_not_hold_the_module_lock(tmp_path):
     """Такт ждёт задание до 460 с — шаг монитора `follow` в это время не стоит."""
     st, scene, _ = _accepted(tmp_path)
     seen: list[tuple[bool, list[Any]]] = []
-    _hook(scene, "job.wait", lambda: seen.append(_aside(lambda: st.api.follow(table(ports=(2222,))))))
+    _hook(scene, "job.wait", lambda: seen.append(_aside(lambda: st.api.follow(scene.probe(table(ports=(2222,)))))))
     st.tick(TICK)
     assert seen and seen[0][0], "шаг монитора ждал, пока такт ждёт задание"
     followed, checks = seen[0][1][0]
@@ -120,7 +120,7 @@ def test_a_busy_lock_puts_the_judgement_off(tmp_path):
         return real()
     scene.host.reset("host.sshd_listening").answer_with("host.sshd_listening",
                                                         scene._logged("host.sshd_listening", slow))
-    t = threading.Thread(target=lambda: st.api.follow(table(ports=(2222,))), daemon=True)
+    t = threading.Thread(target=lambda: st.api.follow(scene.probe(table(ports=(2222,)))), daemon=True)
     t.start()
     assert entered.wait(10)
     try:
@@ -143,7 +143,7 @@ def test_a_job_that_ended_ok_says_done_once_and_drops_the_change(tmp_path):
     assert dict(st.events.of(EVT)[0].fields) == {"before": 22, "after": 2222, "lan_addr": LAN_ADDR}
     got = ssh(st).port()
     assert (got.table, got.sshd, got.listening, got.drift, got.change) == (2222, "listening", [2222], False, None)
-    followed, checks = st.api.follow(table(ports=(2222,)))
+    followed, checks = st.api.follow(scene.probe(table(ports=(2222,))))
     assert followed is None and st.events.of(FOLLOWED) == [], "своя смена сказана как «таблица последовала за sshd»"
     assert check(checks, "ssh_port").ok is True
 
@@ -153,7 +153,7 @@ def test_after_done_the_own_port_is_marked_as_told(tmp_path):
     st, scene, _ = _accepted(tmp_path)
     st.tick(TICK)
     scene.file["ssh_port"] = 22
-    followed, _ = st.api.follow(table(ports=(22,)))
+    followed, _ = st.api.follow(scene.probe(table(ports=(22,))))
     assert scene.file.get("ssh_port") == 2222
     assert followed is None and st.events.of(FOLLOWED) == [], "о своей смене порта сказано вторым словом"
 
@@ -362,5 +362,5 @@ def test_a_return_to_the_sshd_port_that_did_not_take_is_retried_by_the_next_moni
     assert scene.file.get("ssh_port") == 22
     before = len(scene.reasserted())
     st.clock.shift(minutes=1)
-    st.api.follow(table(ports=(2222,)))
+    st.api.follow(scene.probe(table(ports=(2222,))))
     assert len(scene.reasserted()) == before + 1, "таблица мимо sshd ждёт срока повтора"

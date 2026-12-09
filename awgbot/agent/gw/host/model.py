@@ -164,13 +164,21 @@ class Stale:
 @dataclass(frozen=True)
 class Probe:
     """Живой обход обвязки одного такта: линк, аплинк, таблица (нет или не прочиталась — `None`), юнит, проверки
-    обвязки и что разошлось. Таблицу такт отдаёт дальше (`gw.sshaccess`, `gw.lan`) — второго чтения нет."""
+    обвязки и что разошлось. Такт отдаёт обход соседям (`gw.sshaccess`, `gw.lan`, `gw.svc`, `gw.own`) — второго
+    чтения тех же фактов у них нет:
+    - `env` — строки юнита обвязки того же обхода; `None` — не прочитаны («не узнать», а не «режима нет»);
+    - `peer` — пир линка из того же `iface.show`, что и `link` (правило `alive` и адреса — как у `link_peer()`);
+      `None` — интерфейса линка нет, пиров не один или чтение отказало (отказ отличает `link.handshake ==
+      "unknown"`).
+    `env` и `peer` в факты такта (`observed`) не идут: вне такта правду о юните и пире знает только живое чтение."""
     link: Link
     uplink: Uplink
     table: Table | None
     plumbing: Plumbing
     checks: tuple[Check, ...]
     stale: Stale
+    env: Env | None
+    peer: LinkPeer | None
 
 
 ReassertWhy = Literal["repair", "tg_ranges", "client_masq", "router_masq", "ssh_port", "ssh_filter", "keep_fw",

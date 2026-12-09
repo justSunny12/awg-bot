@@ -58,7 +58,7 @@ def test_old_chains_of_the_last_walk_are_old_plumbing(tmp_path):
 def test_a_table_read_and_absent_is_old_plumbing_not_unknown(tmp_path):
     """Таблицу прочитали, а её нет (обвязку сняли) — цепочки фильтра нет: это знание, а не «не узнать»."""
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_filter": False}))
-    st.api.follow(table(present=False, chains=()))
+    st.api.follow(scene.probe(table(present=False, chains=())))
     with pytest.raises(ApiError) as e:
         fw(st).enable()
     assert _why(e) == ("failed", "old_plumbing")
@@ -109,8 +109,8 @@ def test_the_tick_step_calls_the_host_and_reasserts_outside_any_transaction(tmp_
     scene = Scene(file={"ssh_port": 22}, listening=(22,))
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
     watch_tx(st, scene)
-    st.api.follow(table(ports=(22,), chains=NEW_CHAINS))
+    st.api.follow(scene.probe(table(ports=(22,), chains=NEW_CHAINS)))
     scene.listening = (2222,)
-    st.api.follow(table(ports=(22,), chains=NEW_CHAINS))
+    st.api.follow(scene.probe(table(ports=(22,), chains=NEW_CHAINS)))
     assert "gw.host.reassert" in scene.ops() and st.events.kinds(), "сценарий смены порта не прошёл"
     assert scene.under_tx == [], f"служба хоста позвана внутри транзакции: {scene.under_tx}"

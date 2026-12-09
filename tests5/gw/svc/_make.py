@@ -34,14 +34,14 @@ from typing import Any, Callable, Mapping
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gw_host_api
-from awgbot.agent.gw.host.model import Env, Plumbing, Reasserted
+from awgbot.agent.gw.host.model import Env, Link, Plumbing, Probe, Reasserted, Stale, Uplink
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import kinds, services
 from awgbot.core.dns.model import MdnsFound
 from awgbot.core.job.model import Job, Started
 from awgbot.core.model import Ran
 from awgbot.core.unit.model import UnitState
-from awgbot.proto.errors import HostRefusal
+from awgbot.proto.errors import ApiError, HostRefusal
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
 
 JOB = "00000000000000f1"
@@ -102,6 +102,21 @@ class Scene:
         c.answer_with("queue", lambda kind, body: None)
         c.answer_with("retry_note", lambda delivery, broken: None)
         c.answer_with("retry_due", lambda delivery: False)
+
+    def probe(self) -> Probe:
+        """Обход такта для шага монитора: строки юнита — то, что сейчас отвечает подставной `gw.host.env` (отказ —
+        обход их не прочитал, `None`); прочее модулю не нужно."""
+        try:
+            env: Env | None = self.gw_host.env()
+        except (HostRefused, ApiError):
+            env = None
+        link = Link(up=True, alive=True, handshake="fresh", rx=0, tx=0, addr="10.99.0.2/30",       # type: ignore[arg-type]
+                    peer=None, month="2026-01", month_rx=0, month_tx=0,                                # type: ignore[arg-type]
+                    at="2026-01-15T12:00:00+03:00", handshake_at="2026-01-15T12:00:00+03:00")          # type: ignore[arg-type]
+        uplink = Uplink(iface=None, handshake="absent", endpoint="", endpoint_is_ip=False, device="",
+                        rule=None, route=None)
+        return Probe(link=link, uplink=uplink, table=None, plumbing=self.gw_host.plumbing(), checks=(),
+                     stale=Stale(), env=env, peer=None)
 
     def _logged(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
         def run(**args: Any) -> Any:

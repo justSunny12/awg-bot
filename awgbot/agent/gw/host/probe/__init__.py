@@ -2,10 +2,11 @@
 
 Обход читает хост по одному разу на факт (юнит, итог прогона, строки юнита, таблица, пересылка — ядро и цепочка
 FORWARD одним ответом, маршрут по умолчанию и подсети его интерфейса, линк, аплинк, шапка конфига линка) и ничего
-не сохраняет: факты такта запоминает `observed` по просьбе монитора. Таблицу обход отдаёт в `Probe` дальше
-(SSH-доступ, VPN-транзит) — второго чтения нет; так же — несекретные факты `Plumbing` (интерфейс локальной сети и
-причина неприменённого раздела, подсети интерфейса маршрута по умолчанию, штамп договора, отпечаток раздела `link` и
-хост `Endpoint` стоящего конфига линка): у соседей своих чтений этих операций службы хоста нет.
+не сохраняет: факты такта запоминает `observed` по просьбе монитора. Таблицу, строки юнита и пир линка (из того же
+`iface.show`, что и линк) обход отдаёт в `Probe` дальше (SSH-доступ, VPN-транзит, сервисы, свои списки) — второго
+чтения нет; так же — несекретные факты `Plumbing` (интерфейс локальной сети и причина неприменённого раздела, подсети
+интерфейса маршрута по умолчанию, штамп договора, отпечаток раздела `link` и хост `Endpoint` стоящего конфига линка):
+у соседей своих чтений этих операций службы хоста в такте нет.
 
 Интерфейс аплинка, заданный настройкой `app.gateway.uplink_interface`, сильнее всех правил определения (итог
 прогона скрипта, хост второй стороны линка, единственный не-линк).
@@ -28,6 +29,7 @@ from awgbot.agent.gw.host.model import HANDSHAKE_MAX_AGE, UPLINK_INTERFACE, Heal
 from awgbot.agent.gw.host.month import Month
 from awgbot.agent.gw.host.probe import checks, marks, reads
 from awgbot.agent.gw.host.store import Store
+from awgbot.agent.gw.host.txn import envmap
 from awgbot.agent.gw.mon.model import Check
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
@@ -97,7 +99,7 @@ class Prober:
             self._enabled = reads.enabled_of(unit)
         tab, unread = reads.table(routes)
         route = self._route()
-        link = reads.link(ifaces, link_if, self._clock, self.max_age(), self._month.current())
+        link, link_peer = reads.link(ifaces, link_if, self._clock, self.max_age(), self._month.current())
         up = reads.uplink(rig, routes, ifaces, reads.uplink_if(ifaces, st, link_if, self.uplink_named()), self._clock)
         fwd = self._forward()                       # одно чтение: пересылка ядра и чужая цепочка FORWARD
         out: list[Check] = [checks.ip_forward(fwd)]
@@ -124,7 +126,8 @@ class Prober:
                                            client_masq=client_stale, router_masq=router_stale)
         plumbing = reads.plumbing(st, unit_state(unit), self._enabled, lan=reads.lan_nets(routes, route),
                                   link=reads.link_facts(rig))
-        return Probe(link=link, uplink=up, table=tab, plumbing=plumbing, checks=tuple(out), stale=stale)
+        return Probe(link=link, uplink=up, table=tab, plumbing=plumbing, checks=tuple(out), stale=stale,
+                     env=None if env is None else envmap.model_env(env), peer=link_peer)
 
     # ── самолечение ─────────────────────────────────────────────────────────
     def heal(self, stale: Stale) -> Healed:

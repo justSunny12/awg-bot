@@ -42,7 +42,7 @@ def test_ssh_and_transit_get_the_table_and_the_probe_of_this_tick(tmp_path):
     st, scene = mon_stand(tmp_path)
     tick(st, scene)
     (probe,) = [a for a in scene.args_of("gw.lan", "observe")]
-    assert scene.args_of("gw.sshaccess", "follow") == [{"table": scene.table}]
+    assert [a["probe"].table for a in scene.args_of("gw.sshaccess", "follow")] == [scene.table]
     assert probe["probe"].table == scene.table and probe["probe"].checks == scene.checks
     assert [a["probe"] for a in scene.args_of("gw.host", "observed")] == [probe["probe"]], \
         "в базу записан не тот обход, что видели соседи"
@@ -61,7 +61,7 @@ def test_the_table_not_read_goes_to_ssh_as_none(tmp_path):
     st, scene = mon_stand(tmp_path)
     scene.table = None
     tick(st, scene)
-    assert scene.args_of("gw.sshaccess", "follow") == [{"table": None}]
+    assert [a["probe"].table for a in scene.args_of("gw.sshaccess", "follow")] == [None]
 
 
 STEPS = (("gw.host", "probe"), ("gw.host", "observed"), ("gw.sshaccess", "follow"), ("gw.lan", "observe"),
@@ -472,3 +472,13 @@ def test_refresh_forgets_the_static_of_ssh_access_too(tmp_path):
     ops = scene.ops()
     assert "gw.sshaccess.forget_static" in ops, "«Статус» не сбросил память SSH-доступа"
     assert ops.index("gw.sshaccess.forget_static") < ops.index("gw.sshaccess.follow")
+
+
+@pytest.mark.parametrize("read, mode", [(True, False), (False, None)])
+def test_the_lists_step_after_the_tick_gets_the_mode_of_the_walk(tmp_path, read, mode):
+    """Режим VPN-транзита шагу своих списков — из строк юнита обхода; обход их не прочитал — `None` (шаг читает
+    сам), а не «выключен»."""
+    st, scene = mon_stand(tmp_path)
+    scene.lan_mode, scene.env_read = False, read
+    tick(st, scene)
+    assert scene.args_of("gw.own", "tick") == [{"lan_mode": mode}]

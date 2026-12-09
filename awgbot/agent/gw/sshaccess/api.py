@@ -27,7 +27,7 @@ from __future__ import annotations
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
-from awgbot.agent.gw.host.model import Table
+from awgbot.agent.gw.host.model import Probe
 from awgbot.agent.gw.mon.model import Check
 from awgbot.agent.gw.sshaccess.model import Always, Followed, Saved
 from awgbot.proto.ops import act, read
@@ -55,21 +55,24 @@ class Api(Protocol):
 
     @act(time="script")
     @internal
-    def follow(self, table: Table | None) -> tuple[Followed | None, tuple[Check, ...]]:
-        """Шаг такта монитора: sshd слушает не тот порт, что в файле, — записать, перевыставить таблицу сразу
+    def follow(self, probe: Probe) -> tuple[Followed | None, tuple[Check, ...]]:
+        """Шаг такта монитора по обходу `gw.host` того же такта (`probe`): своих чтений строк юнита и пира линка нет.
+        sshd слушает не тот порт, что в файле, — записать, перевыставить таблицу сразу
         (`gw.host.reassert("ssh_port")`), событие один раз на значение; наборы с динамикой — к желаемому: адреса
-        имён (`ssh_allow4`, только IPv4), туннельные адреса списка (`tunnel_ssh4`), сервер (`server4`), локальная
-        сеть (`lan4` — `gw.host.plumbing().lan_nets`, `lan6` — `lan_nets6` и `fe80::/10`, `fc00::/7`: обход того же
-        такта; не определилась — набор не трогается); наборов в обвязке нет (выставлена не целиком) —
-        `gw.host.reassert("ssh_filter")`; фильтр по настройке выключен, а переход на `ssh_in` в таблице стоит, или
-        включён, цепочка `ssh_in` есть, а перехода нет, — `gw.host.reassert("ssh_filter", throttled=True)`. Порт sshd
-        не удалось узнать — ничего не пишется и не перевыставляется, ответ
-        `(None, …)` с проверкой `ssh_port` `ok=None` (`unread`); sshd не запущен — проверка `ssh_port` выключена
-        (`off`, `sshd_down`). Идёт смена порта — порт не пишется и не перевыставляется, проверка `ssh_port` —
-        `ok=None` с `heal`, наборы — как обычно. Цепочки `table` модуль помнит до следующего такта: по ним `always().current` и
-        включение фильтра (`table` нет — «не узнать»). Обращения к службе хоста и перевыставление — до своих записей
-        (`port_seen` и событие — короткой транзакцией после). Ответ — что последовало и проверки группы `ssh`.
-        Хост."""
+        имён (`ssh_allow4`, только IPv4), туннельные адреса списка (`tunnel_ssh4`: подсети туннеля —
+        `probe.env.client_subnet` и /30 `probe.link.addr`; строки юнита не прочитаны — набор не трогается), сервер
+        (`server4`: адрес `probe.peer`, запас — `probe.plumbing.link_host`), локальная сеть (`lan4` —
+        `probe.plumbing.lan_nets`, `lan6` — `lan_nets6` и `fe80::/10`, `fc00::/7`; не определилась — набор не
+        трогается); обвязка не установлена (`probe.plumbing.installed`) — ничего не пишется; наборов в обвязке нет
+        (выставлена не целиком) — `gw.host.reassert("ssh_filter")`; фильтр по настройке выключен, а переход на
+        `ssh_in` в таблице стоит, или включён, цепочка `ssh_in` есть, а перехода нет, —
+        `gw.host.reassert("ssh_filter", throttled=True)`. Порт sshd не удалось узнать — ничего не пишется и не
+        перевыставляется, ответ `(None, …)` с проверкой `ssh_port` `ok=None` (`unread`); sshd не запущен — проверка
+        `ssh_port` выключена (`off`, `sshd_down`). Идёт смена порта — порт не пишется и не перевыставляется, проверка
+        `ssh_port` — `ok=None` с `heal`, наборы — как обычно. Цепочки `probe.table` модуль помнит до следующего
+        такта: по ним `always().current` и включение фильтра (таблицы нет — «не узнать»). Обращения к службе хоста и
+        перевыставление — до своих записей (`port_seen` и событие — короткой транзакцией после). Ответ — что
+        последовало и проверки группы `ssh`. Хост."""
 
     @act
     @internal

@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
+from awgbot.agent.gw.host.model import Probe
 from awgbot.agent.gw.mon.model import Check
 from awgbot.agent.gw.svc.model import Smb
 from awgbot.proto.ops import act, read
@@ -35,9 +36,10 @@ class Api(Protocol):
 
     @act(time="script")
     @internal
-    def observe(self) -> tuple[Smb | None, tuple[Check, ...]]:
+    def observe(self, probe: Probe) -> tuple[Smb | None, tuple[Check, ...]]:
         """Шаг такта монитора: отложенные записи соседей (помощник появился) — применить и ответить серверу;
-        состояние и проверки группы `svc`. Хост."""
+        состояние и проверки группы `svc` по строкам юнита из обхода `gw.host` того же такта (`probe.env`; своего
+        чтения в такте нет). Не прочитаны — прежнее состояние и проверка `smb_own` `ok=None` (`unread`). Хост."""
 
 
 _ALL: Final = frozenset({"state", "scan", "observe"})

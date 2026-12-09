@@ -14,7 +14,8 @@ sshd слушает не тот порт, что в `firewall.env`, — порт
 Порт sshd не удалось узнать — ничего не пишется и не перевыставляется (ни файл, ни отметка, ни наборы), события
 нет, проверка `ssh_port` — `ok=None` с пояснением `unread`; «не узнать» — не «sshd не запущен».
 
-Проверки судят по таблице, которую снял такт монитора (второго чтения нет). Если шаг сам перевыставил обвязку и
+Проверки судят по таблице, которую снял такт монитора (второго чтения нет); установлена ли обвязка, строки юнита,
+пир линка и подсети локальной сети — из того же обхода (`Probe`): своих чтений юнита и пира в такте у шага нет. Если шаг сам перевыставил обвязку и
 скрипт доработал, снимок старше таблицы: о порту и фильтре он уже ничего не говорит — проверка `ok=None` с
 пометкой «перевыставится сама» (`heal`), а не «не на порту» по снимку до перевыставления; правду покажет следующий
 такт. Перевыставление не прошло — таблица прежняя, и снимок судит как обычно. Наборы после любой попытки
@@ -30,10 +31,10 @@ from __future__ import annotations
 import logging
 from typing import Final
 
-from awgbot.agent.gw.host.model import Table
+from awgbot.agent.gw.host.model import Probe, Table
 from awgbot.agent.gw.mon.model import Check, Note
 from awgbot.agent.gw.sshaccess import sets
-from awgbot.agent.gw.sshaccess.ctx import Ctx, held_port, owner_kind
+from awgbot.agent.gw.sshaccess.ctx import Ctx, around_of, held_port, owner_kind
 from awgbot.agent.gw.sshaccess.model import Followed
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.sshaccess.model import OwnerKind
@@ -48,7 +49,8 @@ RETRY_S: Final = 10 * 60                         # повтор перевыст
 FIRST_PORT: Final = 22
 
 
-def follow(ctx: Ctx, table: Table | None) -> tuple[Followed | None, tuple[Check, ...]]:
+def follow(ctx: Ctx, probe: Probe) -> tuple[Followed | None, tuple[Check, ...]]:
+    table = probe.table
     with ctx.lock:
         local = ctx.host.local()
         try:
@@ -57,10 +59,10 @@ def follow(ctx: Ctx, table: Table | None) -> tuple[Followed | None, tuple[Check,
             log.warning("шлюз: порт sshd не прочитан: %s", e)
             return None, (Check("ssh_port", None, "ssh", note=Note("unread")),) + _filter_check(local, table, None)
         port = held_port(listening, local) if listening else None
-        if not ctx.gwhost.plumbing().installed:
+        if not probe.plumbing.installed:
             return None, _checks(local, table, port)
         if ctx.store.change():
-            sets.sync(ctx, local, table)
+            sets.sync(ctx, local, around_of(probe), table)
             # таблица впереди sshd по построению: фильтр судится по таблице, без порта sshd
             return None, (Check("ssh_port", None, "ssh", heal=True),) + _filter_check(local, table, None)
         followed: Followed | None = None
@@ -75,7 +77,7 @@ def follow(ctx: Ctx, table: Table | None) -> tuple[Followed | None, tuple[Check,
                 tried = _retry(ctx, table, port)
         if tried is None and _filter_drift(local, table):
             tried = _refilter(ctx)
-        sets.sync(ctx, local, table if tried is None else None)
+        sets.sync(ctx, local, around_of(probe), table if tried is None else None)
         return followed, _checks(local, table, port, reasserted=tried is True)
 
 

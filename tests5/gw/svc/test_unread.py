@@ -54,10 +54,10 @@ def test_the_tick_step_over_an_unread_unit_keeps_the_last_state_and_says_unread(
     st, scene, _ = svc_stand(tmp_path)
     scene.found = (NAS,)
     st.api.scan()
-    before, _ = st.api.observe()
+    before, _ = st.api.observe(scene.probe())
     assert before is not None and before.active is True
     _env_unread(scene)
-    smb, checks = st.api.observe()
+    smb, checks = st.api.observe(scene.probe())
     assert smb == before, f"юнит не прочитан — а состояние {smb}, а не прежнее"
     (c,) = checks
     assert (c.code, c.ok, c.group) == ("smb_own", None, "svc"), c
@@ -72,6 +72,6 @@ def test_peer_records_refused_for_an_unread_unit_do_not_become_a_breakage(tmp_pa
     _env_unread(scene)
     handler(part, "peer_svc")(peer_svc(record("192.168.60.11", name="Other", host="other")))
     _env_back(scene)
-    _, checks = st.api.observe()
+    _, checks = st.api.observe(scene.probe())
     peers = [c for c in checks if c.code == "smb_peers"]
     assert all(c.ok is not False for c in peers), f"«не узнать» записано поломкой записей соседей: {peers}"

@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
+from awgbot.agent.gw.host.model import Probe
 from awgbot.agent.gw.mon.model import Check
 from awgbot.agent.gw.own.model import Cmd, Domains, Edited, Item, Own
 from awgbot.proto.ops import act, read
@@ -49,14 +50,17 @@ class Api(Protocol):
 
     @act(time="script")
     @internal
-    def observe(self) -> tuple[Own, tuple[Check, ...]]:
+    def observe(self, probe: Probe) -> tuple[Own, tuple[Check, ...]]:
         """Шаг такта монитора: состояние и проверка группы `own` (счётчики со слов хоста, не прочитаны — `None`),
-        запомнить для `state`. Файлов не сверяет и серверу ничего не шлёт — это `tick`. Хост."""
+        запомнить для `state`. Режим VPN-транзита — по строкам юнита обхода `gw.host` того же такта (`probe.env`;
+        своего чтения в такте нет); не прочитаны — прежнее состояние и проверка `ok=None` (`unread`), а не
+        «выключено». Файлов не сверяет и серверу ничего не шлёт — это `tick`. Хост."""
 
     @act(time="script")
     @internal
-    def tick(self) -> None:
-        """После такта монитора: сверка файлов с базой и очередью (правка мимо агента — правкой в очередь; и без
+    def tick(self, lan_mode: bool | None) -> None:
+        """После такта монитора (`lan_mode` — режим VPN-транзита по обходу такта; `None` — обхода не было или строки
+        юнита не прочитаны: шаг читает их сам, один раз): сверка файлов с базой и очередью (правка мимо агента — правкой в очередь; и без
         канала), при открытой сессии — неотправленные правки серверу, отложенный канон (обвязка обновилась) —
         применить и ответить, просьба прислать канон снова, когда канал говорит, что пора. Обращения к службе хоста
         (сверка, полный список — до `DOMAIN_S`, перевыставление обвязки) идут вне транзакции базы. Хост."""
