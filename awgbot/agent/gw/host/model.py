@@ -15,7 +15,7 @@ from awgbot.agent.firewall.model import NetAny
 from awgbot.agent.gw.mon.model import Check, Token
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.wire.gwchan.doc import EnvKey, Print
-from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Max, Moment, Net4, Port, Seconds, SysText, WgKey
+from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Max, Moment, Net4, Port, SysText, WgKey
 
 Handshake = Literal["fresh", "stale", "never", "absent", "unknown"]   # absent — интерфейса нет; unknown — хост не ответил
 
@@ -25,11 +25,12 @@ class Link:
     """Линк до сервера по последнему такту: поднят ли, жив ли (рукопожатие не старше `app.gateway.handshake_max_age`
     — одно правило для монитора, поиска ключей и «несёт трафик»), рукопожатие, счётчики, свой адрес линка в ядре
     (по нему канал находит адрес сервера в /30 — `wire.gwchan.link.link_hosts`), адрес второй стороны в ядре при
-    свежем рукопожатии (не старше `common.srvaddr.FRESH_S` — поле `srv_ep` снимка), счёт месяца."""
+    свежем рукопожатии (не старше `common.srvaddr.FRESH_S` — поле `srv_ep` снимка), счёт месяца, момент последнего
+    рукопожатия (не было — `None`). Хранится момент, а не возраст: возраст меняется с каждым замером и делал бы
+    запись фактов другой там, где линк тот же; возраст на момент замера показ считает сам — `at − handshake_at`."""
     up: bool
     alive: bool
     handshake: Handshake
-    age: Seconds | None
     rx: Bytes
     tx: Bytes
     addr: IfAddr4 | None
@@ -38,6 +39,7 @@ class Link:
     month_rx: Bytes
     month_tx: Bytes
     at: Moment
+    handshake_at: Moment | None = None           # умолчание — запись фактов прежней формы читается без него
 
 
 @dataclass(frozen=True)
@@ -58,7 +60,6 @@ class Uplink:
     устройства, стоят ли политика «Telegram → аплинк» и маскарад (`None` — не узнать)."""
     iface: IfName | None
     handshake: Handshake
-    age: Seconds | None
     endpoint: Token
     endpoint_is_ip: bool
     device: Annotated[str, Max(8)]

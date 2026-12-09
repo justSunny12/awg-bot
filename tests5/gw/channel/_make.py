@@ -103,8 +103,9 @@ class Scene:
     def _link(self) -> Link:
         up = self.conf is not None if self.up is None else self.up
         return Link(up=up, alive=up and self.alive, handshake="fresh" if up and self.alive else "absent",
-                    age=5 if up else None, rx=0, tx=0, addr=self.addr if up else None, peer=None,
-                    month="2026-01", month_rx=0, month_tx=0, at=self.clock.moment())
+                    rx=0, tx=0, addr=self.addr if up else None, peer=None,
+                    month="2026-01", month_rx=0, month_tx=0, at=self.clock.moment(),
+                    handshake_at=self.clock.moment() if up else None)
 
     def _plumbing(self) -> Plumbing:
         if not self.conf_read:

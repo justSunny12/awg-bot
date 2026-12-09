@@ -224,11 +224,11 @@ class Scene:
     # ── обвязка ──────────────────────────────────────────────────────────────
     def _link(self) -> Link:
         if self.unknown:
-            return Link(up=False, alive=False, handshake="unknown", age=None, rx=0, tx=0, addr=None, peer=None,
+            return Link(up=False, alive=False, handshake="unknown", rx=0, tx=0, addr=None, peer=None,
                         month="2026-01", month_rx=0, month_tx=0, at=self.clock.moment())
         return Link(up=True, alive=self.alive, handshake="fresh" if self.alive else "stale",
-                    age=10 if self.alive else 900, rx=0, tx=0, addr=ADDR, peer=None, month="2026-01", month_rx=0,
-                    month_tx=0, at=self.clock.moment())
+                    rx=0, tx=0, addr=ADDR, peer=None, month="2026-01", month_rx=0,
+                    month_tx=0, at=self.clock.moment(), handshake_at=self.clock.moment())
 
     def _peer(self) -> LinkPeer | None:
         """Пир линка у ядра сейчас: рукопожатие 10 с назад (жив) или 900 с назад (мёртв) — суждение `alive` даёт

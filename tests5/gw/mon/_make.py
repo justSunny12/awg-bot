@@ -244,16 +244,16 @@ class Scene:
     def link(self) -> Link:
         at = self.clock.moment()
         if self.link_state == "unknown":
-            return Link(up=False, alive=False, handshake="unknown", age=None, rx=self.rx, tx=self.tx,  # type: ignore[arg-type]
+            return Link(up=False, alive=False, handshake="unknown", rx=self.rx, tx=self.tx,  # type: ignore[arg-type]
                         addr=None, peer=None, month="2026-01", month_rx=0, month_tx=0, at=at)       # type: ignore[arg-type]
         alive = self.link_state == "alive"
         fresh = alive and self.peer_fresh
-        return Link(up=True, alive=alive, handshake="fresh" if fresh else "stale", age=10 if fresh else 9999,  # type: ignore[arg-type]
+        return Link(up=True, alive=alive, handshake="fresh" if fresh else "stale",  # type: ignore[arg-type]
                     rx=self.rx, tx=self.tx, addr=LINK_ADDR, peer=LINK_PEER if fresh else None,              # type: ignore[arg-type]
-                    month="2026-01", month_rx=self.rx, month_tx=self.tx, at=at)                             # type: ignore[arg-type]
+                    month="2026-01", month_rx=self.rx, month_tx=self.tx, at=at, handshake_at=at)            # type: ignore[arg-type]
 
     def uplink(self) -> Uplink:
-        return Uplink(iface="awg0", handshake="fresh", age=5, endpoint="vpn.example.org",              # type: ignore[arg-type]
+        return Uplink(iface="awg0", handshake="fresh", endpoint="vpn.example.org",              # type: ignore[arg-type]
                       endpoint_is_ip=False, device="ab12cd34", rule=True, route=True)
 
     def plumbing(self) -> Plumbing:

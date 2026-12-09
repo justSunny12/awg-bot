@@ -20,7 +20,7 @@ from awgbot.agent.gw.own.store import BASE, ERROR, REJECTED, SEEN
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan.ownlists import RejectWhy
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import sys_text
+from awgbot.proto.types import Moment, sys_text
 
 log = logging.getLogger("awgbot.agent.gw.own")
 
@@ -106,8 +106,9 @@ def status(ctx: Ctx) -> tuple[Own, tuple[Check, ...]]:
     elif n and not online:
         sync, check = "no_link", Check("own_lists", None, "own", note=Note("no_link", number=n))
     elif n and waited > timedelta(seconds=STALE_SERVER_S):
-        sync, check = "stale_server", Check("own_lists", None, "own",
-                                            note=Note("stale_server", number=int(waited.total_seconds() // 60)))
+        # момент отправки, а не минуты ожидания: минуты другие каждый такт и переписывали бы запись замера монитора;
+        # сколько ждём, считает показ от момента и своих часов
+        sync, check = "stale_server", Check("own_lists", None, "own", note=Note("stale_server", since=Moment(str(sent_at))))
     elif n:
         sync, check = "pending", Check("own_lists", None, "own", note=Note("pending", number=n))
     elif rej:

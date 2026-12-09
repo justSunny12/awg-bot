@@ -26,9 +26,9 @@ REQUIRED: dict[str, set[str]] = {
     "awgbot.core.fw.model.Quarantine": {"gw", "link", "vps"},
     "awgbot.agent.gw.host.store.Seen": {"link", "plumbing", "uplink"},
     "awgbot.agent.gw.host.store.Alive": set(),
-    "awgbot.agent.gw.host.model.Link": {"addr", "age", "alive", "at", "handshake", "month", "month_rx", "month_tx",
+    "awgbot.agent.gw.host.model.Link": {"addr", "alive", "at", "handshake", "month", "month_rx", "month_tx",
                                         "peer", "rx", "tx", "up"},
-    "awgbot.agent.gw.host.model.Uplink": {"age", "device", "endpoint", "endpoint_is_ip", "handshake", "iface",
+    "awgbot.agent.gw.host.model.Uplink": {"device", "endpoint", "endpoint_is_ip", "handshake", "iface",
                                           "route", "rule"},
     "awgbot.agent.gw.host.model.Plumbing": {"enabled", "installed", "lan_addr", "mark", "router", "unit"},
 }

@@ -222,7 +222,7 @@ def link(host: Ifaces, name: str, clock: Clock, max_age: int, month: tuple[str, 
         peers = host.show(name)
     except HostRefused as e:
         hs: Handshake = "absent" if e.refusal.code == "failed" else "unknown"
-        return Link(up=False, alive=False, handshake=hs, age=None, rx=Bytes(0), tx=Bytes(0), addr=None, peer=None,
+        return Link(up=False, alive=False, handshake=hs, rx=Bytes(0), tx=Bytes(0), addr=None, peer=None,
                     month=mon, month_rx=Bytes(mrx), month_tx=Bytes(mtx), at=at)
     ts = max((int(p.handshake or 0) for p in peers), default=0)
     age = Seconds(max(0, int(now - ts))) if ts else None
@@ -235,10 +235,10 @@ def link(host: Ifaces, name: str, clock: Clock, max_age: int, month: tuple[str, 
     if len(peers) == 1:
         got = srvaddr.fresh_host(peers[0].endpoint, peers[0].handshake, now)
         peer = Addr4(got) if got else None
-    return Link(up=True, alive=age is not None and age <= max_age, handshake=hs, age=age,
+    return Link(up=True, alive=age is not None and age <= max_age, handshake=hs,
                 rx=Bytes(sum(int(p.rx) for p in peers)), tx=Bytes(sum(int(p.tx) for p in peers)),
                 addr=IfAddr4(addrs[0]) if addrs else None, peer=peer, month=mon, month_rx=Bytes(mrx),
-                month_tx=Bytes(mtx), at=at)
+                month_tx=Bytes(mtx), at=at, handshake_at=moment_of(clock, ts) if ts else None)
 
 
 def handshake(host: Ifaces, iface: str, clock: Clock, fresh_s: int) -> tuple[Handshake, Seconds | None]:
@@ -258,9 +258,9 @@ def uplink(rig: Rig, routes: Routes, ifaces: Ifaces, iface: str, clock: Clock) -
     """Аплинк: рукопожатие (свежее — не старше `UPLINK_STALE_S`), хост Endpoint из его конфига, отпечаток
     открытого ключа устройства, политика «Telegram → аплинк» (`None` — не узнать)."""
     if not iface:
-        return Uplink(iface=None, handshake="absent", age=None, endpoint="", endpoint_is_ip=False, device="",
+        return Uplink(iface=None, handshake="absent", endpoint="", endpoint_is_ip=False, device="",
                       rule=None, route=None)
-    hs, age = handshake(ifaces, iface, clock, UPLINK_STALE_S)
+    hs, _age = handshake(ifaces, iface, clock, UPLINK_STALE_S)
     ep, _port = conf_endpoint(uplink_conf(rig))
     try:
         device = str(ifaces.params(iface).pub)[:8]
@@ -273,7 +273,7 @@ def uplink(rig: Rig, routes: Routes, ifaces: Ifaces, iface: str, clock: Clock) -
         rule, route = bool(pol.rule), bool(pol.route)
     except HostRefused:
         rule = route = None
-    return Uplink(iface=IfName(iface), handshake=hs, age=age, endpoint=token(ep), endpoint_is_ip=nets.is_ip(ep),
+    return Uplink(iface=IfName(iface), handshake=hs, endpoint=token(ep), endpoint_is_ip=nets.is_ip(ep),
                   device=device, rule=rule, route=route)
 
 

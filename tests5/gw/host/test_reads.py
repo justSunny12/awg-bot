@@ -148,7 +148,7 @@ def test_raising_the_issued_mark_writes_it_on_the_host(tmp_path):
 def test_before_the_first_tick_everything_is_unknown_as_of_now(tmp_path):
     st, scene = host_stand(tmp_path)
     link, up, plumb = st.api.link(), st.api.uplink(), st.api.plumbing()
-    assert (link.up, link.alive, link.handshake, link.age, link.addr, link.peer) == (False, False, "unknown", None,
+    assert (link.up, link.alive, link.handshake, link.handshake_at, link.addr, link.peer) == (False, False, "unknown", None,
                                                                                      None, None)
     assert link.at == st.clock.moment()
     assert (up.iface, up.handshake, up.rule, up.route) == (None, "unknown", None, None)

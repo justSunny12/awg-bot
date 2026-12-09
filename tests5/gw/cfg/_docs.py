@@ -142,17 +142,18 @@ def note_codes(fields: Mapping[str, object]) -> list[str]:
 
 
 def link_fact(clock: FakeClock) -> Link:
-    return Link(up=True, alive=True, handshake="fresh", age=20, rx=10_000, tx=5_000, addr=LINK_ADDR,   # type: ignore[arg-type]
-                peer="203.0.113.10", month="2026-01", month_rx=10_000, month_tx=5_000, at=clock.moment())  # type: ignore[arg-type]
+    return Link(up=True, alive=True, handshake="fresh", rx=10_000, tx=5_000, addr=LINK_ADDR,   # type: ignore[arg-type]
+                peer="203.0.113.10", month="2026-01", month_rx=10_000, month_tx=5_000, at=clock.moment(),  # type: ignore[arg-type]
+                handshake_at=clock.moment())
 
 
-def uplink_fact(handshake: str = "fresh", age: int | None = 20) -> Uplink:
-    return Uplink(iface="awg0", handshake=handshake, age=age, endpoint="wg.example.org",   # type: ignore[arg-type]
+def uplink_fact(handshake: str = "fresh") -> Uplink:
+    return Uplink(iface="awg0", handshake=handshake, endpoint="wg.example.org",   # type: ignore[arg-type]
                   endpoint_is_ip=False, device=DEV_PUB[:8], rule=True, route=True)      # type: ignore[arg-type]
 
 
-DEAD = uplink_fact("stale", 900)
-UNKNOWN = uplink_fact("unknown", None)
+DEAD = uplink_fact("stale")
+UNKNOWN = uplink_fact("unknown")
 
 
 def env_fact(env: Mapping[str, str]) -> Env:

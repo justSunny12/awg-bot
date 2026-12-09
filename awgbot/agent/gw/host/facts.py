@@ -27,9 +27,9 @@ class Facts:
 
     def blank(self) -> Seen:
         mon, rx, tx = self._month.current()
-        link = Link(up=False, alive=False, handshake="unknown", age=None, rx=Bytes(0), tx=Bytes(0), addr=None,
+        link = Link(up=False, alive=False, handshake="unknown", rx=Bytes(0), tx=Bytes(0), addr=None,
                     peer=None, month=mon, month_rx=Bytes(rx), month_tx=Bytes(tx), at=self._clock.moment())
-        up = Uplink(iface=None, handshake="unknown", age=None, endpoint="", endpoint_is_ip=False, device="",
+        up = Uplink(iface=None, handshake="unknown", endpoint="", endpoint_is_ip=False, device="",
                     rule=None, route=None)
         plumb = Plumbing(unit="unknown", enabled=None, mark="unknown", lan_addr=None, router=None,
                          installed=False)

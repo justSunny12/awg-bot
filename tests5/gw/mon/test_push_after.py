@@ -11,7 +11,7 @@ import pytest
 from awgbot.agent.kernel.state import State
 from tests5.kit import sched as sched_kit
 
-from ._make import PUSH, mon_stand, tick, warm
+from ._make import PUSH, chk, mon_stand, tick, warm
 
 
 def _health(st) -> str | None:
@@ -36,6 +36,7 @@ def test_the_tick_wakes_the_snapshot_after_its_health_is_stored(tmp_path, monkey
     warm(st, scene)
     before = _health(st)
     seen = _watch_push(st, monkeypatch)
+    scene.checks = (chk("chains", False),)                        # тот же замер не переписывается
     tick(st, scene)
     assert PUSH in st.sched.woken(), "такт монитора не разбудил снимок"
     assert seen and seen[-1] == _health(st) != before, "снимок разбужен до записи замера этого такта"
@@ -48,6 +49,7 @@ def test_the_refresh_wakes_the_snapshot_after_its_health_is_stored(tmp_path, mon
     before = _health(st)
     seen = _watch_push(st, monkeypatch)
     scene.clock.shift(minutes=1)
+    scene.checks = (chk("chains", False),)
     st.api.refresh()
     assert PUSH in st.sched.woken(), "«обновить сейчас» не разбудило снимок"
     assert seen and seen[-1] == _health(st) != before, "снимок разбужен до записи замера"

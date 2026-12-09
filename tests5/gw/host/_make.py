@@ -45,9 +45,9 @@ from ._scene import (ADMIN, CHANNEL_PORT, CLIENT, ENV, FakeDns, GH_NETS, GW_PUB,
 
 # ── значения для операций такта ──────────────────────────────────────────────
 def make_link(clock: FakeClock, *, up: bool = True, alive: bool = True, rx: int = 0, tx: int = 0) -> Link:
-    return Link(up=up, alive=alive, handshake="fresh" if alive else "stale", age=30 if alive else 900,  # type: ignore[arg-type]
+    return Link(up=up, alive=alive, handshake="fresh" if alive else "stale",  # type: ignore[arg-type]
                 rx=rx, tx=tx, addr=LINK_ADDR, peer=SRV_IP if alive else None, month=clock.now().strftime("%Y-%m"),  # type: ignore[arg-type]
-                month_rx=0, month_tx=0, at=clock.moment())  # type: ignore[arg-type]
+                month_rx=0, month_tx=0, at=clock.moment(), handshake_at=clock.moment() if up else None)  # type: ignore[arg-type]
 
 
 def make_probe(clock: FakeClock, *, up: bool = True, alive: bool = True, rx: int = 0, tx: int = 0,
@@ -56,7 +56,7 @@ def make_probe(clock: FakeClock, *, up: bool = True, alive: bool = True, rx: int
     """Обход такта, собранный тестом (для `observed` и чтений последнего такта)."""
     return Probe(
         link=make_link(clock, up=up, alive=alive, rx=rx, tx=tx),
-        uplink=Uplink(iface=UPLINK_IF, handshake="fresh", age=30, endpoint=NAME, endpoint_is_ip=False,  # type: ignore[arg-type]
+        uplink=Uplink(iface=UPLINK_IF, handshake="fresh", endpoint=NAME, endpoint_is_ip=False,  # type: ignore[arg-type]
                       device="ab12cd34", rule=rule, route=route),
         table=None,
         plumbing=Plumbing(unit=unit, enabled=True, mark="confirmed", lan_addr=LAN_ADDR, router=ROUTER,  # type: ignore[arg-type]

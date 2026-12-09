@@ -19,27 +19,32 @@ def _state(st):
     return st.api.state()
 
 
+def _by(h) -> str:
+    """Чем доказан выход наружу — по пояснению проверки `egress` замера процесса: трафиком, пробой (с мс; вердикт
+    из кэша — мс последней пробы) либо ничем (проба не прошла)."""
+    note = check(h.checks, "egress").note
+    return {"by_traffic": "traffic", "by_probe": "probe"}.get(note.code, note.code) if note is not None else "none"
+
+
 def test_the_first_tick_takes_the_base_by_a_probe(tmp_path):
     st, scene = mon_stand(tmp_path)
     tick(st, scene)
     got = _state(st)
     assert scene.net.rounds() > 0, "базу без улик не сняла проба"
-    assert (got.egress_ok, got.egress_by) == (True, "probe") and got.egress_ms is not None and got.egress_ms >= 0
     line = check(got.checks, "egress")
-    assert line.ok is True and line.note is not None and line.note.code == "by_probe"
+    assert got.egress_ok is True and line.ok is True and line.note is not None and line.note.code == "by_probe"
+    assert line.note.number is not None and line.note.number >= 0
 
 
 def test_return_traffic_proves_the_path_and_costs_no_probe(tmp_path):
     st, scene = mon_stand(tmp_path)
     tick(st, scene)
-    probed = _state(st).egress_ms
     before = scene.net.rounds()
     scene.tx += STEP
     tick(st, scene)
     got = _state(st)
     assert scene.net.rounds() == before, "проба пошла там, где путь доказан трафиком"
-    assert (got.egress_ok, got.egress_by) == (True, "traffic")
-    assert got.egress_ms == probed, "мс последней пробы потеряны или выдуманы"
+    assert (got.egress_ok, _by(got)) == (True, "traffic")
     line = check(got.checks, "egress")
     assert line.ok is True and line.note is not None and line.note.code == "by_traffic"
     assert line.note.number is None, "у улики трафика нет миллисекунд"
@@ -55,7 +60,7 @@ def test_return_traffic_outweighs_a_failed_probe(tmp_path):
     tick(st, scene)
     got = _state(st)
     assert scene.net.rounds() == before
-    assert (got.egress_ok, got.egress_by, got.egress_ms) == (True, "traffic", None), "улика не подняла вердикт"
+    assert (got.egress_ok, _by(got)) == (True, "traffic"), "улика не подняла вердикт"
 
 
 def test_demand_without_answers_is_probed_every_tick(tmp_path):
@@ -71,7 +76,7 @@ def test_demand_without_answers_is_probed_every_tick(tmp_path):
         seen.append(scene.net.rounds() > before)
     assert seen == [True, True, True], "спрос без ответа проверен не каждым тактом"
     got = _state(st)
-    assert (got.egress_ok, got.egress_by) == (False, "probe")
+    assert (got.egress_ok, _by(got)) == (False, "none")
 
 
 def test_an_idle_link_lives_by_the_cached_verdict_and_is_probed_rarely(tmp_path):
@@ -82,7 +87,7 @@ def test_an_idle_link_lives_by_the_cached_verdict_and_is_probed_rarely(tmp_path)
     ticks(st, scene, 2)                                     # шесть минут простоя — меньше половины окна 3 мин × 4
     got = _state(st)
     assert scene.net.rounds() == base, "в простое проба пошла раньше окна"
-    assert (got.egress_ok, got.egress_by) == (True, "cache"), "между пробами вердикт перевернулся сам"
+    assert (got.egress_ok, _by(got)) == (True, "probe"), "между пробами вердикт перевернулся сам"
     tick(st, scene, minutes=30)                             # окно вышло при любом сдвиге
     assert scene.net.rounds() > base, "по истечении окна проба так и не пошла"
     assert _state(st).egress_ok is False, "отказ пробы не виден"
@@ -107,7 +112,7 @@ def test_a_zero_idle_multiplier_brings_the_probe_back_to_every_tick(tmp_path):
         before = scene.net.rounds()
         tick(st, scene)
         seen.append(scene.net.rounds() > before)
-    assert seen == [True] * 4 and _state(st).egress_by == "probe"
+    assert seen == [True] * 4 and _by(_state(st)) == "probe"
 
 
 def test_counters_going_backwards_are_a_link_restart_not_evidence(tmp_path):
@@ -121,7 +126,7 @@ def test_counters_going_backwards_are_a_link_restart_not_evidence(tmp_path):
     tick(st, scene)
     got = _state(st)
     assert scene.net.rounds() > before, "после сброса счётчиков базу не сняла проба"
-    assert got.egress_by == "probe"
+    assert _by(got) == "probe"
 
 
 def test_channel_answers_do_not_paint_a_dead_path_green(tmp_path):
@@ -137,7 +142,7 @@ def test_channel_answers_do_not_paint_a_dead_path_green(tmp_path):
         scene.rx += OVERHEAD
         tick(st, scene)
         got = _state(st)
-        assert got.egress_ok is False and got.egress_by != "traffic", "байты канала приняты за ответы пользователям"
+        assert got.egress_ok is False and _by(got) != "traffic", "байты канала приняты за ответы пользователям"
 
 
 def test_feeds_over_the_channel_are_not_client_demand(tmp_path):
@@ -164,7 +169,7 @@ def test_client_traffic_on_top_of_the_channel_still_counts(tmp_path):
     scene.tx += 2 * STEP
     tick(st, scene)
     got = _state(st)
-    assert scene.net.rounds() == before and (got.egress_ok, got.egress_by) == (True, "traffic")
+    assert scene.net.rounds() == before and (got.egress_ok, _by(got)) == (True, "traffic")
 
 
 def test_the_probe_goes_to_the_configured_targets_and_port_within_three_seconds(tmp_path):
@@ -263,8 +268,8 @@ def test_unread_link_counters_are_no_evidence_for_the_next_tick(tmp_path):
     _read_link(scene)
     tick(st, scene)
     got = _state(st)
-    assert got.egress_by != "traffic" and got.egress_ok is False, \
-        f"нули непрочитанного такта стали уликой: {got.egress_ok}, {got.egress_by}"
+    assert _by(got) != "traffic" and got.egress_ok is False, \
+        f"нули непрочитанного такта стали уликой: {got.egress_ok}, {_by(got)}"
 
 
 def test_an_unread_tick_keeps_the_last_verdict_and_costs_no_probe(tmp_path):
@@ -276,7 +281,7 @@ def test_an_unread_tick_keeps_the_last_verdict_and_costs_no_probe(tmp_path):
     tick(st, scene)
     got = _state(st)
     assert scene.net.rounds() == base, "такт без счётчиков ушёл пробой"
-    assert (got.egress_ok, got.egress_by) == (True, "cache")
+    assert (got.egress_ok, _by(got)) == (True, "probe")
 
 
 def test_an_unread_first_tick_is_measured_by_a_probe(tmp_path):
@@ -285,4 +290,4 @@ def test_an_unread_first_tick_is_measured_by_a_probe(tmp_path):
     scene.net.ok = False
     tick(st, scene)
     got = _state(st)
-    assert scene.net.rounds() == 1 and (got.egress_ok, got.egress_by) == (False, "probe")
+    assert scene.net.rounds() == 1 and (got.egress_ok, _by(got)) == (False, "none")

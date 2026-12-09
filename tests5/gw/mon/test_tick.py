@@ -166,9 +166,10 @@ def test_the_alarm_of_the_tick_is_already_committed_when_healing_starts(tmp_path
 
 
 def test_the_monitor_writes_its_measure_with_one_commit(tmp_path):
-    """Запись самого монитора — проверки, железо, серии и их события — одна транзакция (соседи стенда не пишут)."""
+    """Запись самого монитора — проверки, серии и их события — одна транзакция (соседи стенда не пишут)."""
     st, scene = mon_stand(tmp_path)
     warm(st, scene)
+    scene.checks = (chk("chains", False),)                       # тот же замер не пишется вовсе
     before = st.kernel.commits
     tick(st, scene)
     assert st.kernel.commits - before == 1, "запись монитора — не одна транзакция"

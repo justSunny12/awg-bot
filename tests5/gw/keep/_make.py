@@ -199,9 +199,9 @@ class Scene:
         return True
 
     def _link(self) -> Link:
-        return Link(up=True, alive=True, handshake="fresh", age=20, rx=self.rx, tx=self.tx, addr="10.99.0.2/30",  # type: ignore[arg-type]
+        return Link(up=True, alive=True, handshake="fresh", rx=self.rx, tx=self.tx, addr="10.99.0.2/30",  # type: ignore[arg-type]
                     peer="203.0.113.10", month=self.month, month_rx=self.rx, month_tx=self.tx,                   # type: ignore[arg-type]
-                    at=self.clock.moment())                                                                       # type: ignore[arg-type]
+                    at=self.clock.moment(), handshake_at=self.clock.moment())                                                                # type: ignore[arg-type]
 
     # ── выборки ──────────────────────────────────────────────────────────────
     def blocks(self) -> list[Mapping[str, Any]]:
