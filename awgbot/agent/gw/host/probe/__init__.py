@@ -23,7 +23,7 @@ import logging
 from typing import Callable, Final, Literal
 
 from awgbot.agent.gw.host._host import Ifaces, Rig, Routes
-from awgbot.agent.gw.host.lock import Reasserter, unit_state
+from awgbot.agent.gw.host.lock import HOLD, Reasserter, unit_state
 from awgbot.agent.gw.host.model import HANDSHAKE_MAX_AGE, UPLINK_INTERFACE, Healed, Probe, ReassertWhy, Stale
 from awgbot.agent.gw.host.month import Month
 from awgbot.agent.gw.host.probe import checks, marks, reads
@@ -187,9 +187,9 @@ class Prober:
     def _router_stale_now(self) -> bool:
         """Перепроверка маскарада к роутеру перед перевыставлением — на свежем состоянии: флаг ставился по обходу
         начала такта, а прогон обвязки (после обновления, применения документа) мог закончиться посреди такта и
-        уже всё поправить. Прогон идёт сейчас или ждёт очереди (`activating`), или хост не ответил (таблица
-        или маршрут не прочитаны) — не перевыставляем: итог увидит следующий такт."""
-        if self._rs.unit_active() == "activating":
+        уже всё поправить. Прогон идёт сейчас или ждёт очереди (`activating`), юнит не прочитан или хост не
+        ответил (таблица или маршрут не прочитаны) — не перевыставляем: итог увидит следующий такт."""
+        if self._rs.unit_active() in HOLD:
             return False
         tab, unread = reads.table(self._routes)
         route = self._route()

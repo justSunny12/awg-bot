@@ -22,24 +22,13 @@ from awgbot.agent.gw.host.lock import Reasserter
 from awgbot.agent.gw.host.model import APPLYING, INSTALL_WAIT_S, Applied
 from awgbot.agent.gw.host.probe import Prober
 from awgbot.agent.gw.host.txn import envmap
-from awgbot.agent.gw.host.txn.envlink import EnvLink, ran_text, stamped, why_of
+from awgbot.agent.gw.host.txn.envlink import EnvLink, known, ran_text, stamped, why_of
 from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.wire.gwchan.doc import EnvPut, LinkConf
-from awgbot.proto.errors import HostRefusal
 from awgbot.proto.types import Port, sys_text
 
 log = logging.getLogger("awgbot.gateway")
-
-# отказы службы хоста, при которых скрипт не запускался: конфиг не встал, прежний на месте
-_NOT_RUN: Final = frozenset({"invalid", "denied", "limit", "stale"})
-
-
-def _known(r: HostRefusal) -> bool:
-    """Исход постановки известен — конфиг не встал: служба хоста отвергла его до прогона скрипта (форма, белый
-    список, права, предел) или каталога скриптов нет. Прочее (срок, обрыв, внутренний отказ, `failed`) — исход
-    неизвестен."""
-    return r.code in _NOT_RUN or (r.code == "unavailable" and r.why == "scripts")
 
 
 class Switch:
@@ -63,7 +52,7 @@ class Switch:
                 raise lk.busy(APPLYING) from None
             if later(e.refusal):
                 raise
-            if _known(e.refusal):
+            if known(e.refusal):
                 return Applied("failed", (), None, "link_refused", why_of(e.refusal))
             log.warning("gateway: исход постановки конфига линка неизвестен: %s", e)
             return Applied("retry", (), None, "unknown", why_of(e.refusal))

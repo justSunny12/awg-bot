@@ -15,6 +15,11 @@
 транзакций, обхода и первого такта монитора: «запускается» — и `activating`, и `inactive` / `failed` с заданием
 systemd. После загрузки запуск обвязки стоит в очереди за подъёмом аплинка, юнит при этом `inactive`; перевыставление
 поверх такого запуска или замер до него судили бы о шлюзе, которого ещё нет.
+
+Состояние юнита читается вызовом службы хоста — отдельного процесса с отказами «занято», сроком вызова и своим
+перезапуском. «Не узнать» (`unknown`) — не «юнит закончил»: ожидание транзакции опрашивает дальше до срока, итог
+«не узнать» после срока — как «запускается» (своё не откатывать), перевыставление при непрочитанном юните — «занято»
+(`HOLD`). Иначе один отказ опроса посреди apt — перезапуск юнита поверх идущего прогона.
 """
 from __future__ import annotations
 
@@ -36,6 +41,8 @@ H = TypeVar("H")
 POLL_S: Final = 5                      # опрос юнита обвязки, пока обвязка запускается (`activating`)
 _ACTIVE: Final[dict[str, UnitState]] = {"active": "active", "reloading": "active", "activating": "activating",
                                         "inactive": "inactive", "deactivating": "inactive", "failed": "failed"}
+# юнит запускается или его не узнать — перезапуск не идёт, ожидание не кончается
+HOLD: Final[frozenset[UnitState]] = frozenset({"activating", "unknown"})
 
 
 def unit_state(got: CoreUnit | None) -> UnitState:
@@ -85,11 +92,12 @@ class Reasserter:
         return unit_state(self.unit())
 
     def settled(self, limit: float) -> UnitState:
-        """Подождать, пока обвязка запускается (до `limit` секунд, опрос раз в `POLL_S`); ответ — итоговое
-        состояние юнита (`activating` — не дождались)."""
+        """Подождать, пока обвязка запускается (до `limit` секунд, опрос раз в `POLL_S`); «не узнать» ожидание не
+        кончает — опрос идёт до срока. Ответ — итоговое состояние юнита (`activating` или `unknown` — не дождались;
+        вызывающий судит о них одинаково, `HOLD`)."""
         deadline = self._monotonic() + limit
         state = self.unit_active()
-        while state == "activating" and self._monotonic() < deadline:
+        while state in HOLD and self._monotonic() < deadline:
             self._sleep(POLL_S)
             state = self.unit_active()
         return state
@@ -113,7 +121,7 @@ class Reasserter:
         if not self.lock.acquire(blocking=False):
             raise busy(APPLYING)
         try:
-            if self.unit_active() == "activating":
+            if self.unit_active() in HOLD:             # не прочитан — тоже «запускается»: поверх не перезапускать
                 raise busy(ACTIVATING)
             self.mark()
             got = self.run()
@@ -135,4 +143,4 @@ def outcome(got: Ran[H]) -> Reasserted:
     return Reasserted("failed", why=str(got.why or "unknown")[:32], detail=sys_text(got.text) if got.text else "")
 
 
-__all__ = ["POLL_S", "Reasserter", "busy", "outcome", "unit_state"]
+__all__ = ["HOLD", "POLL_S", "Reasserter", "busy", "outcome", "unit_state"]

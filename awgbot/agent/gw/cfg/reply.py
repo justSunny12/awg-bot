@@ -23,10 +23,11 @@ from awgbot.proto.types import sys_text
 
 log = logging.getLogger("awgbot.agent.gw.cfg")
 
-# внутренние коды транзакции env + link → коды провода
+# внутренние коды транзакции env + link → коды провода; `unknown` (исход записи неизвестен, с `retry`) — тем же
+# словом провода
 _APPLY_WHY: Final[Mapping[str, CfgWhy]] = {
     "still_applying": "busy", "busy": "busy", "unit_write": "unit", "reassert": "unit", "link_write": "write",
-    "link_refused": "link_down", "no_handshake": "link_down"}
+    "link_refused": "link_down", "no_handshake": "link_down", "unknown": "unknown"}
 
 
 @dataclass

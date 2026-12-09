@@ -8,7 +8,16 @@
 Перезапуск юнита обвязки служба хоста отрезает по сроку своего вызова, а юнит идёт дальше (на свежем VPN-транзите
 он ставит пакеты — минуты): итог ждём опросом юнита до `REASSERT_WAIT_S` от начала перезапуска и, если он всё ещё
 запускается, ещё до `UNIT_WAIT_S`. Иначе ответ «ещё применяю» ушёл бы раньше итога, а повтор того же документа
-увидел бы новые строки уже стоящими и ответил «без изменений» без итога и без отката.
+увидел бы новые строки уже стоящими и ответил «без изменений» без итога и без отката. Состояние юнита читается у
+службы хоста — отдельного процесса: «не узнать» ожидание не кончает, а после срока судится как «запускается» —
+`retry{still_applying}` без отката (откат перезапустил бы юнит посреди apt).
+
+Исход записи строк юнита или постановки конфига линка, которого агенту не узнать (срок вызова вышел, вызов
+оборвался, служба хоста не ответила по существу, скрипт снят по сроку), — `retry{unknown}` без отката, как у
+постановки конфига линка смены ключей: служба хоста — отдельный процесс, запись могла пройти, скрипт — ещё идти, и
+откат поверх него — тот же второй прогон посреди первого. «Не встало» (`failed` с откатом) — только когда это
+известно. Прежний конфиг линка, не вернувшийся в откате, ответ называет (`back`), а не только строка журнала: иначе
+отвечали бы как при исполненном откате, когда линк стоит на новом, не поднявшемся конфиге.
 
 Прежний конфиг линка на время транзакции живёт в памяти: после перезапуска агента посреди транзакции его никто не
 читает, а запись в базу посреди изменений на хосте (место на карте кончилось) оставила бы юнит с новыми строками
@@ -28,7 +37,7 @@ from awgbot.agent.gw.host.model import (ACTIVATING, APPLYING, LINK_PROBE_S, REAS
 from awgbot.agent.gw.host.probe import Prober, reads
 from awgbot.agent.gw.host.txn import envmap
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.host import HostRefused, later
+from awgbot.agent.kernel.host import HostRefused, later, unsure
 from awgbot.agent.wire.gwchan import prints, wgconf
 from awgbot.agent.wire.gwchan.doc import LINK_CONTRACT, EnvKey, EnvPut, LinkConf
 from awgbot.core.link.model import Conf, GwEnv, GwEnvPut
@@ -43,6 +52,8 @@ FRESH_S: Final = 60                    # рукопожатие моложе —
 PROBE_POLL_S: Final = 3                # опрос рукопожатия в пробе
 SETTLE_BEFORE_S: Final = 120           # обвязка запускается до начала транзакции — ждём столько, дальше — «занято»
 UNIT_BACK_S: Final = 120               # строки юнита в откате: обвязка у службы хоста занята — повторяем столько
+# отказы службы хоста, при которых скрипт не запускался: конфиг не встал, прежний на месте
+_NOT_RUN: Final = frozenset({"invalid", "denied", "limit", "stale"})
 
 Changed = tuple[EnvKey | Literal["link"], ...]
 
@@ -54,6 +65,19 @@ def stamped(conf: Conf) -> Conf:
 
 def why_of(r: HostRefusal) -> str:
     return sys_text(f"{r.op}: {r.code} {r.why} {r.detail}".strip())
+
+
+def known(r: HostRefusal) -> bool:
+    """Исход постановки конфига линка известен — конфиг не встал: служба хоста отвергла его до прогона скрипта
+    (форма, белый список, права, предел) или каталога скриптов нет. Прочее (срок, обрыв, внутренний отказ,
+    `failed`) — исход неизвестен."""
+    return r.code in _NOT_RUN or (r.code == "unavailable" and r.why == "scripts")
+
+
+def _put_unsure(r: HostRefusal) -> bool:
+    """Исход записи строк юнита неизвестен: вызов ушёл и ответа нет (`unsure`) или служба хоста не ответила по
+    существу (`unavailable` иной причины). `failed` — ответ по существу: строки не записаны."""
+    return unsure(r) or r.code == "unavailable"
 
 
 class EnvLink:
@@ -120,17 +144,19 @@ class EnvLink:
                  reassert: bool = True) -> ApplyBack:
         """Откат: сначала юнит прежними строками (второй рубеж сверяет прежний конфиг линка с окружением юнита —
         оно обязано быть прежним), затем прежний конфиг линка, затем перевыставление. Каждый шаг — сам по себе:
-        отказ первого не должен оставить линк на новом, не поднявшемся конфиге. Ответ — шаг, который не удался
-        (`unit_restore` — строки юнита не вернулись), пусто — откат целиком."""
-        back: ApplyBack = ""
-        if before is not None and before.changed and not self._unit_back(before):
-            back = "unit_restore"
+        отказ первого не должен оставить линк на новом, не поднявшемся конфиге. Ответ — шаги, которые не удались
+        (`unit_restore` — строки юнита, `link_restore` — прежний конфиг линка, `unit_link_restore` — оба), пусто —
+        откат целиком."""
+        unit_lost = before is not None and before.changed and not self._unit_back(before)
+        link_lost = False
         if prev is not None:
             try:
                 got = self._rig.gw_link_apply(prev, nets, None)
                 if got.end != "ok":
+                    link_lost = True
                     log.warning("gateway: прежний конфиг линка не вернулся: %s %s", got.why, got.text[-200:])
             except HostRefused as e:
+                link_lost = True
                 log.warning("gateway: откат конфигурации: прежний конфиг линка не возвращён: %s", e)
         if reassert and ((before is not None and before.changed) or prev is not None):
             again, state = self.reassert_for(REASSERT_WAIT_S)
@@ -139,7 +165,7 @@ class EnvLink:
             if again.state != "done":
                 log.warning("gateway: откат конфигурации: обвязка не перевыставлена: %s %s %s", again.state,
                             again.why, state)
-        return back
+        return _back_of(unit_lost, link_lost)
 
     # ── транзакция ──────────────────────────────────────────────────────────
     def apply(self, put: EnvPut, link: LinkConf | None) -> Applied:
@@ -175,7 +201,7 @@ class EnvLink:
     def _apply_locked(self, put: EnvPut, link: LinkConf | None, keys: tuple[EnvKey, ...], link_new: bool,
                       changed: Changed) -> Applied:
         host = self._rig
-        if self._rs.settled(SETTLE_BEFORE_S) == "activating":
+        if self._rs.settled(SETTLE_BEFORE_S) in lk.HOLD:
             raise lk.busy(ACTIVATING)
         before: GwEnvPut | None = None
         if keys:
@@ -189,6 +215,9 @@ class EnvLink:
                     raise lk.busy(APPLYING) from None       # замок обвязки занят — документ придёт снова
                 if later(e.refusal):
                     raise
+                if _put_unsure(e.refusal):                  # строки могли записаться — без отката, сервер повторит
+                    log.warning("gateway: исход записи строк юнита обвязки неизвестен: %s", e)
+                    return Applied("retry", changed, None, "unknown", why_of(e.refusal))
                 return _failed(changed, None, "unit_write", why_of(e.refusal))
         how: ApplyHow = "unchanged"
         nets = self.iface_nets()
@@ -214,8 +243,16 @@ class EnvLink:
                     if before is not None and before.changed:
                         return Applied("retry", changed, None, "busy", why_of(e.refusal), back)
                     raise lk.busy(APPLYING) from None       # юнит не трогали — ничего не тронуто
+                if not later(e.refusal) and not known(e.refusal):
+                    # скрипт мог встать и ещё идти: откат поверх него — второй прогон посреди первого
+                    log.warning("gateway: исход постановки конфига линка с сервера неизвестен: %s", e)
+                    return Applied("retry", changed, None, "unknown", why_of(e.refusal))
                 back = self.rollback(before, prev, nets)
                 return _failed(changed, None, "link_refused", why_of(e.refusal), back)
+            if ran.end == "timeout":
+                log.warning("gateway: скрипт снят по сроку посреди постановки конфига линка с сервера: %s",
+                            ran.text[-200:])
+                return Applied("retry", changed, None, "unknown", ran_text(ran))
             if ran.end != "ok" or ran.how is None:
                 log.warning("gateway: конфиг линка с сервера не применился: %s %s", ran.why, ran.text[-300:])
                 back = self.rollback(before, prev, nets)
@@ -230,10 +267,10 @@ class EnvLink:
         self._rs.mark()
         got, state = self.reassert_for(REASSERT_WAIT_S)
         if got.state == "timeout":
-            if state == "activating":
+            if state in lk.HOLD:
                 log.warning("gateway: конфигурация с сервера применяется дольше обычного: %s", got.detail)
                 state = self._rs.settled(UNIT_WAIT_S)
-                if state == "activating":
+                if state in lk.HOLD:                        # и «не узнать» — своё поверх идущего не откатывать
                     return Applied("retry", changed, how, "still_applying")
             got = Reasserted("done") if state == "active" else got
         if got.state == "done":
@@ -262,8 +299,14 @@ def ran_text(ran: Ran[H]) -> str:
     return sys_text(f"{ran.why or ran.end} {ran.text}".strip())
 
 
+def _back_of(unit_lost: bool, link_lost: bool) -> ApplyBack:
+    if unit_lost and link_lost:
+        return "unit_link_restore"
+    return "unit_restore" if unit_lost else "link_restore" if link_lost else ""
+
+
 def _failed(changed: Changed, how: ApplyHow | None, why: ApplyWhy, detail: str, back: ApplyBack = "") -> Applied:
     return Applied("failed", changed, how, why, sys_text(detail), back)
 
 
-__all__ = ["EnvLink", "FRESH_S", "SETTLE_BEFORE_S", "UNIT_BACK_S", "ran_text", "stamped", "why_of"]
+__all__ = ["EnvLink", "FRESH_S", "SETTLE_BEFORE_S", "UNIT_BACK_S", "known", "ran_text", "stamped", "why_of"]
