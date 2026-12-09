@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Literal, cast
 
 from awgbot.agent.gw.channel.model import Broken, broken_of
-from awgbot.agent.gw.own import canon, edits
+from awgbot.agent.gw.own import canon, edits, status
 from awgbot.agent.gw.own.ctx import Ctx
 from awgbot.agent.gw.own.store import BASE, DEFERRED, ERROR, FILES_PRINT, REJECTED, Rec
 from awgbot.agent.kernel.host import HostRefused
@@ -85,7 +85,8 @@ def _own_sync(ctx: Ctx) -> bool | None:
         return None
 
 
-def _store(ctx: Ctx, digest: str, base: Rec | None, failure: Failure | None) -> Outcome:
+def _store(ctx: Ctx, digest: str, base: Rec | None, failure: Failure | None, unfilled: bool | None = None) -> Outcome:
+    """`unfilled` — итог полного списка помощником (`None` — помощник не звался: отметку не трогать)."""
     fp = ""
     if base is not None:
         try:
@@ -93,6 +94,8 @@ def _store(ctx: Ctx, digest: str, base: Rec | None, failure: Failure | None) -> 
         except HostRefused as e:
             log.warning("свои списки: отпечаток файлов после применения не прочитан: %s", e)
     with ctx.store.tx():
+        if unfilled is not None:
+            status.mark_unfilled(ctx, unfilled)
         if base is not None:
             ctx.store.put(BASE, base)
             p = edits.pending(ctx)
@@ -189,7 +192,9 @@ def apply(ctx: Ctx, body: Body, mode: bool | None = None) -> Outcome:
             return _store(ctx, digest, None, Failure("host", "", ran.text or str(ran.why or ran.end)))
         written = edits.local_on(ctx, on)          # режим — тот же, что у сверки выше: одно чтение на применение
         rec["items"] = items if written is None else written
-        got = _store(ctx, digest, rec, None)
+        # набор не перестроен — канон всё равно применён (списки записаны, серверу `ok`: прислать его снова — тот же
+        # итог); видно отметкой в проверке своих списков
+        got = _store(ctx, digest, rec, None, unfilled="fill_skipped" in ran.warns)
     log.info("свои списки: применён канон сервера (%s)", got.n)
     stored = rec["items"] if isinstance(rec["items"], dict) else {}
     new_vpn = tuple(sorted(d for d, k in stored.items() if k == "vpn" and files.get(d) != "vpn"))

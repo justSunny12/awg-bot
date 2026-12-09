@@ -15,7 +15,7 @@ import logging
 from typing import Final
 
 from awgbot.agent.gw.channel.model import broken_of
-from awgbot.agent.gw.own import canon, edits
+from awgbot.agent.gw.own import canon, edits, status
 from awgbot.agent.gw.own.ctx import Ctx
 from awgbot.agent.gw.own.model import NO_HELPER, NOT_WRITTEN, Cmd, Domains, Edited, Result, Tail
 from awgbot.agent.kernel.host import HostRefused
@@ -61,6 +61,8 @@ def edit(ctx: Ctx, cmd: Cmd, domains: Domains) -> Edited:
             # списки записаны, а набор остался прежним: домен, перенесённый в туннель, ещё в наборе «напрямую», и его
             # правило стоит раньше — без признака администратор видит обычное «добавлен» при трафике мимо VPN
             unfilled = "fill_skipped" in ran.warns
+            with ctx.store.tx():
+                status.mark_unfilled(ctx, unfilled)      # тот же факт, что у канона: виден на панели после итога правки
             if result is not None:
                 got = {str(i.domain): i.outcome for i in result.items}
             else:

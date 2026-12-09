@@ -9,7 +9,10 @@
   `no_files`);
 - `rejected` — что сервер не принял из последнего пакета: `[[домен, причина]]`;
 - `deferred` — канон, отложенный до перевыставления обвязки (помощник старого образца);
-- `seen` — свои списки по последней сверке (`Own` записью).
+- `seen` — свои списки по последней сверке (`Own` записью);
+- `unfilled` — последний вызов помощника (канон или правка) записал списки, а набор адресов не перестроил
+  (`fill_skipped`): `1`; нет записи — нет отметки. Пишут только канон и правка под замком модуля; сверка такта её
+  не пишет (такт идёт без замка модуля и переписывал бы её прочитанным раньше значением).
 """
 from __future__ import annotations
 
@@ -29,6 +32,7 @@ ERROR: Final = "error"
 REJECTED: Final = "rejected"
 DEFERRED: Final = "deferred"
 SEEN: Final = "seen"
+UNFILLED: Final = "unfilled"
 
 Rec = dict[str, object]
 
@@ -71,4 +75,5 @@ class Store:
         self._state.put(key, value, skip_same=True)
 
 
-__all__ = ["BASE", "DEFERRED", "ERROR", "FILES_PRINT", "MODULE", "OWNER", "PENDING", "REJECTED", "SEEN", "Store"]
+__all__ = ["BASE", "DEFERRED", "ERROR", "FILES_PRINT", "MODULE", "OWNER", "PENDING", "REJECTED", "SEEN", "Store",
+           "UNFILLED"]

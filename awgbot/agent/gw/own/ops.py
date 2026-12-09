@@ -10,7 +10,6 @@ from awgbot.agent.gw.own import canon, edits, status, tick
 from awgbot.agent.gw.own import edit as edit_step
 from awgbot.agent.gw.own.ctx import Ctx
 from awgbot.agent.gw.own.model import Cmd, Domains, Edited, Item, Own
-from awgbot.agent.gw.own.store import SEEN
 
 
 class OwnLists:
@@ -18,7 +17,7 @@ class OwnLists:
         self._ctx: Final = ctx
 
     def state(self) -> Own:
-        return status.own_of(self._ctx.store.obj(SEEN))
+        return status.seen(self._ctx)
 
     def items(self) -> list[Item]:
         """Со слов помощника: не ответил — отказ службы хоста как есть, а не пустой список."""

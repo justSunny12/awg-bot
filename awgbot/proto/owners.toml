@@ -670,7 +670,7 @@ data = []
 # ── gw.own ──────────────────────────────────────────────────────────────────
 [state.st_gw_own]
 owner = "agent.gw.own"
-keys = ["base", "pending", "files_print", "error", "rejected", "deferred", "seen"]
+keys = ["base", "pending", "files_print", "error", "rejected", "deferred", "seen", "unfilled"]
 backup = "out"
 data = []
 

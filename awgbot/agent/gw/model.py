@@ -54,6 +54,8 @@ NoteCode = Literal[
     "old_script", "failed", "no_link", "stale_server", "pending", "rejected", "synced", "first",
                          # свои списки (number, names — домен; failed — код поломки в names; stale_server —
                          # since: когда правки ушли серверу)
+    "unfilled",          # свои списки записаны, а набор адресов помощник не перестроил (последний полный список
+                         # или правка — с предупреждением `fill_skipped`)
     "count",             # SMB: сколько серверов (number)
     "sshd_down",         # sshd не запущен (порт sshd узнан: слушателей нет)
     "not_on_port",       # таблица обвязки не на порту sshd (number — порт sshd)

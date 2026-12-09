@@ -132,9 +132,11 @@ def same_rules(a: tzinfo, b: tzinfo, at: Optional[datetime] = None) -> bool:
     return all(m.astimezone(a).utcoffset() == m.astimezone(b).utcoffset() for m in moments)
 
 
-def resolve(conf_value: str, **host_kw) -> Zone:
-    """Пояс бота: ключ timezone (пустая строка — ключа нет), иначе пояс хоста."""
-    host_tz, host_name = host_zone(**host_kw)
+def resolve(conf_value: str, env: Optional[Mapping[str, str]] = None, localtime: str = LOCALTIME,
+            timezone_file: str = TIMEZONE_FILE) -> Zone:
+    """Пояс бота: ключ timezone (пустая строка — ключа нет), иначе пояс хоста (`env`, пути — как у `host_zone`)."""
+    # именами: подмена `host_zone` в тестах принимает только именованные
+    host_tz, host_name = host_zone(env=env, localtime=localtime, timezone_file=timezone_file)
     known = host_tz is not timezone.utc            # запасной UTC — единственный timezone.utc
     conf_value = (conf_value or "").strip()
     if not conf_value:
