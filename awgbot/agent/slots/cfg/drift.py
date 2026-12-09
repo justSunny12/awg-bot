@@ -95,15 +95,15 @@ def _admin(ctx: Ctx, mine: str, theirs: str) -> list[DriftItem]:
     return out
 
 
-def _failed(ctx: Ctx, slot: int) -> tuple[Collection[str], Collection[str]]:
-    """Разделы, которые шлюз отверг в ответе на текущий документ (не временный отказ), и те из них, чьё прежнее
-    значение он не вернул; иначе пусто."""
+def _failed(ctx: Ctx, slot: int) -> tuple[Collection[str], Collection[str], bool]:
+    """Разделы, которые шлюз отверг в ответе на текущий документ (не временный отказ), те из них, чьё прежнее
+    значение он не вернул, и окончательный ли это ответ на текущий документ; иначе пусто и `False`."""
     was = cfg_doc.ack(ctx, slot)
     _gen, digest = cfg_doc.gen(ctx, slot)
     failed, back = was.get("failed"), was.get("unreverted")
     if not was or was.get("retry") or was.get("hash") != digest or not isinstance(failed, dict):
-        return (), ()
-    return set(failed), {str(s) for s in back if s in failed} if isinstance(back, list) else set()
+        return (), (), False
+    return set(failed), {str(s) for s in back if s in failed} if isinstance(back, list) else set(), True
 
 
 def _link(back: Collection[str]) -> DriftItem:
@@ -131,7 +131,7 @@ def items(ctx: Ctx, row: SlotRow, snap: Snapshot | None,
 
 def read(ctx: Ctx, row: SlotRow) -> Drift:
     got, cut, _full = items(ctx, row, ctx.store.state.snap(row.id), VALUE_MAX)
-    failed, back = _failed(ctx, row.id)
+    failed, back, _final = _failed(ctx, row.id)
     if "env" in back:
         got.insert(0, _ENV_BACK)
     if "link" in failed:
@@ -147,13 +147,15 @@ def _wire(item: DriftItem) -> dict[str, object]:
 
 
 def note(ctx: Ctx, row: SlotRow, live: bool) -> None:
-    """Событие о расхождении, которое канал сам не закроет, — один раз на набор; сошлось после него — отбой."""
+    """Событие о расхождении, которое канал сам не закроет, — один раз на набор; сошлось после него — отбой. Отбой —
+    только о шлюзе на связи с окончательным ответом на текущий документ без невернувшегося: ушёл со связи (в том
+    числе из-за невернувшегося конфига линка) или ответил временным отказом — о том, что сошлось, ещё не знаем."""
     slot = row.id
     snap = ctx.store.state.snap(slot)
     if snap is None or snap.bundle is None:
         return                                            # снимка нет — судить не по чему
     got, cut, full = items(ctx, row, snap, EVENT_CUT)
-    failed, back = _failed(ctx, slot) if live else ((), ())
+    failed, back, final = _failed(ctx, slot) if live else ((), (), False)
     left = list(got) if "env" in failed or "*" in failed else []
     sig_src = [f"{k}={m}|{t}" for k, m, t in full] if left else []
     if "env" in back:
@@ -165,7 +167,8 @@ def note(ctx: Ctx, row: SlotRow, live: bool) -> None:
     told = ctx.store.state.text("gw_drift_notified", slot) or ""
     ref = _slot.ref(slot, _slot.device_name(ctx, row.device))
     if not left:
-        if not got and told:
+        # документ, отвергнутый целиком, не принят — «актуализирована» было бы неправдой
+        if not got and told and final and not back and "*" not in failed:
             with ctx.store.tx(immediate=True):
                 if ctx.store.rows.get(slot) is not None:
                     ctx.store.state.drop("gw_drift_notified", slot)

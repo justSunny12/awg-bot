@@ -51,7 +51,11 @@ def _names(raw: Json | None) -> set[str]:
 
 def _merge(old: Mapping[str, Json], got: dict[str, Json]) -> dict[str, Json]:
     """Ответ по разделу дополняет сохранённый: тот же документ и не временный отказ — ни новый, ни сохранённый
-    (временный отказ ответом не считается: его «документ целиком» не держит следующий ответ)."""
+    (временный отказ ответом не считается: его «документ целиком» не держит следующий ответ). Временный отказ на
+    тот же документ поверх окончательного ответа запись не трогает: иначе применённое, отказы и признак «не
+    вернулось» пропали бы из чтения, а документ повторно может и не уйти — окончательного ответа не будет."""
+    if got.get("retry") and old and old.get("hash") == got["hash"] and not old.get("retry"):
+        return dict(old)
     if not old or old.get("hash") != got["hash"] or got.get("retry") or old.get("retry"):
         return got
     applied_raw = got["applied"]
@@ -97,18 +101,19 @@ def take(ctx: Ctx, row: SlotRow, body: Mapping[str, Json]) -> Taken:
         if ctx.store.rows.get(slot) is None:
             return Taken(hash=str(a.hash), retry=bool(a.retry), env=False)
         rec = _merge(cfg_doc.ack(ctx, slot), got)
-        rec["at"] = str(ctx.clock.moment())
-        ctx.store.state.put_json("gwcfg_ack", rec, slot)
-        _declined(ctx, slot, rec, ref)
-        _token(ctx, slot, rec, ref)
-        if not rec.get("retry"):
-            _awaited(ctx, slot, rec, ref, speak, up_fp)
+        if not a.retry or rec.get("retry"):               # иначе окончательная запись осталась как была
+            rec["at"] = str(ctx.clock.moment())
+            ctx.store.state.put_json("gwcfg_ack", rec, slot)
+            _declined(ctx, slot, rec, ref)
+            _token(ctx, slot, rec, ref)
+            if not rec.get("retry"):
+                _awaited(ctx, slot, rec, ref, speak, up_fp)
     failed = rec.get("failed")
     if isinstance(failed, dict) and failed:
         log.warning("slots: документ слота %s не применён: %s", slot,
                     ", ".join(f"{s}={(w or {}).get('c') if isinstance(w, dict) else w}" for s, w in failed.items()))
     applied = rec.get("applied")
-    return Taken(hash=str(rec.get("hash") or ""), retry=bool(rec.get("retry")),
+    return Taken(hash=str(rec.get("hash") or ""), retry=bool(a.retry),
                  env=isinstance(applied, list) and "env" in applied)
 
 

@@ -70,7 +70,9 @@ def env_link(ctx: Ctx, out: Outcome, env: EnvPut, link: LinkConf | None) -> bool
         return True
     why = reply.applied_why(got)
     out.failed["env"] = why
-    if link is not None:
+    if link is not None and not got.changed:
+        out.ok("link")                                   # менять было нечего: линк стоит как в документе
+    elif link is not None:
         out.failed["link"] = why
     out.unreverted = [s for s in reply.unreverted(got) if s in out.failed]
     if out.unreverted:

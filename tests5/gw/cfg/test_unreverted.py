@@ -74,3 +74,16 @@ def test_a_mark_set_before_a_later_temporary_refusal_does_not_go_out():
 def test_every_failed_rollback_step_is_translated_in_one_table():
     got = {b: reply.unreverted(Applied(state="failed", changed=(), how=None, back=b)) for b in get_args(ApplyBack)}
     assert got == {"": (), "unit_restore": ("env",), "link_restore": ("link",), "unit_link_restore": ("env", "link")}
+
+
+def test_a_failed_reassert_with_nothing_to_change_leaves_the_link_applied(rig):
+    """Менять было нечего (`changed` пуст): файлы стоят как в документе, не прошла обвязка, и строки юнита не
+    вернулись — отказ и признак только у `env`; линк транзакция не трогала, он применён."""
+    rig.scene.applied = Applied(state="failed", changed=(), how=None, why="reassert", detail="DUMMY",
+                                back="unit_restore")
+    ack = rig.send(document(link=NEW_LINK))
+    assert ack is not None and set(ack.failed) == {"env"} and "link" in ack.applied, ack
+    assert ack.unreverted == ("env",), "признак потерян при пустом changed"
+    [ev] = rig.events.of(APPLIED)
+    [note] = ev.fields["notes"]
+    assert (note["code"], note["names"]) == ("env_unreverted", "env")

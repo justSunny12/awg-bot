@@ -8,11 +8,14 @@
 """
 from __future__ import annotations
 
+import pytest
+
 from awgbot.agent.slots.cfg import doc as cfg_doc
 from awgbot.agent.wire.gwchan import doc
 from awgbot.agent.wire.gwchan.reasons import Reason
 
-from ._make import Sess, bundle_of, first_doc, section_prints, settled
+from .. import _pipe
+from ._make import Sess, bundle_of, doc_of, first_doc, section_prints, settled
 
 WHY = Reason("link_down", d="DUMMY")
 DRIFT, CLEARED = "evt_gateway_config_drift", "evt_gateway_config_drift_cleared"
@@ -37,6 +40,20 @@ def _marks(w):
 
 def _kinds(w):
     return [i.kind for i in w.slots.drift(1).items]
+
+
+def _closes(w, family, slot):
+    return sum(1 for a in w.trail.of(f"rider.{family}.closed") if a["slot"] == slot)
+
+
+def _gone(w, s, slot=1):
+    """Сессия слота закрыта и части канала её закрытие отработали: закрытие верхних модулей идёт после частей —
+    ждём очередного (не любого) закрытия у каждого верхнего модуля этого слота."""
+    fams = {n.split(".")[1] for n in w.trail.names() if n.startswith("rider.") and n.endswith(".opened")}
+    before = {f: _closes(w, f, slot) for f in fams}
+    s.close()
+    assert fams and _pipe.wait(lambda: all(_closes(w, f, slot) > before[f] for f in fams)), \
+        "закрытие сессии не отработано"
 
 
 def _said(w):
@@ -112,10 +129,117 @@ def test_a_told_drift_is_not_cleared_while_the_unit_stays_unreverted(w):
     assert _said(w) == [(DRIFT, ["env"]), (DRIFT, ["env_unreverted"])], "при отказе шлюза ушёл отбой"
 
 
-def test_the_mark_makes_a_new_set(w):
+@pytest.mark.parametrize("refused,mark,first,then", [
+    ({"link"}, ["link"], ["contract"], ["link_unreverted"]),
+    ({"env", "link"}, ["env"], ["contract"], ["env_unreverted", "contract"]),
+])
+def test_the_mark_makes_a_new_set(w, refused, mark, first, then):
     s, d = _settled(w)
-    _ack(s, d, failed={"link": WHY})
+    _ack(s, d, failed={x: WHY for x in refused})
     w.tick("slots.drift")
+    _ack(s, d, failed={x: WHY for x in refused}, unreverted=mark)
+    w.tick("slots.drift")
+    assert _said(w) == [(DRIFT, first), (DRIFT, then)], "признак не дал нового набора"
+
+
+def test_a_gateway_gone_after_an_unreverted_link_gets_no_all_clear(w):
+    """Невернувшийся конфиг линка и уводит шлюз со связи: без связи о том, что сошлось, не знаем — отбоя нет."""
+    s, d = _settled(w)
     _ack(s, d, failed={"link": WHY}, unreverted=["link"])
     w.tick("slots.drift")
-    assert _said(w) == [(DRIFT, ["contract"]), (DRIFT, ["link_unreverted"])]
+    _gone(w, s)
+    w.tick("slots.drift")
+    assert _said(w) == [(DRIFT, ["link_unreverted"])], "отбой о шлюзе не на связи"
+    assert w.slots.drift(1).told is True
+
+
+def test_a_temporary_answer_after_an_unreverted_unit_gets_no_all_clear(w):
+    s, d = _settled(w)
+    _ack(s, d, failed={"env": WHY}, unreverted=["env"])
+    w.tick("slots.drift")
+    _ack(s, d, failed={"env": Reason("busy")}, retry=True)
+    w.tick("slots.drift")
+    assert _said(w) == [(DRIFT, ["env_unreverted"])], "отбой по временному ответу"
+
+
+def test_a_gateway_back_online_after_a_final_answer_gets_one_all_clear(w):
+    """Сошлось, пока шлюз отвечал, а такт пришёлся на время без связи: отбоя нет, пока шлюз не вернётся; вернулся —
+    ровно один."""
+    s, d = _settled(w)
+    s.delta(bundle={**bundle_of(d), "lan_mode": "1"})
+    _ack(s, d, failed={"env": WHY})
+    w.tick("slots.drift")
+    s.delta(bundle=bundle_of(d))
+    _ack(s, d, applied=["env"])
+    _gone(w, s)
+    w.tick("slots.drift")
+    assert _said(w) == [(DRIFT, ["env"])], "отбой о шлюзе не на связи"
+    Sess(w, 1)
+    w.tick("slots.drift")
+    w.tick("slots.drift")
+    assert _said(w) == [(DRIFT, ["env"]), (CLEARED, [])]
+
+
+def test_a_temporary_answer_keeps_the_final_refusal_and_its_mark(w):
+    s, d = _settled(w)
+    _ack(s, d, failed={"env": WHY}, unreverted=["env"])
+    _ack(s, d, failed={"env": Reason("busy")}, retry=True)
+    assert _marks(w) == {"env": True}, "временный ответ стёр окончательный отказ"
+    assert _kinds(w) == ["env_unreverted"]
+
+
+def test_a_document_refused_whole_gets_no_all_clear(w):
+    s, d = _settled(w)
+    s.delta(bundle={**bundle_of(d), "lan_mode": "1"})
+    _ack(s, d, failed={"env": WHY})
+    w.tick("slots.drift")
+    s.delta(bundle=bundle_of(d))
+    _ack(s, d, failed={"*": Reason("missing_key")})
+    w.tick("slots.drift")
+    assert _said(w) == [(DRIFT, ["env"])], "отбой при документе, отвергнутом целиком"
+
+
+def test_a_temporary_answer_over_a_final_one_keeps_the_all_clear(w):
+    """Окончательный ответ без отказов, затем временный на тот же документ: окончательный остаётся — сошлось, отбой
+    приходит, отметка «сказано» снята."""
+    s, d = _settled(w)
+    s.delta(bundle={**bundle_of(d), "lan_mode": "1"})
+    _ack(s, d, failed={"env": WHY})
+    w.tick("slots.drift")
+    s.delta(bundle=bundle_of(d))
+    _ack(s, d, applied=["env"])
+    _ack(s, d, failed={"env": Reason("busy")}, retry=True)
+    w.tick("slots.drift")
+    assert _said(w) == [(DRIFT, ["env"]), (CLEARED, [])], "временный ответ стёр окончательный"
+    assert w.slots.drift(1).told is False
+
+
+def test_a_temporary_answer_over_a_final_refusal_still_brings_the_document_again(w):
+    """Окончательный отказ раздела, документ ушёл из-за других расходящихся разделов, затем временный ответ: запись
+    остаётся окончательной, а повтор обещан — такт доставки шлёт тот же документ снова."""
+    w.usable_slot(1)
+    s = Sess(w, 1)
+    s.snap(cfg={"gen": 0}, adapters=[])               # отпечатков нет — прочие разделы расходятся
+    d = doc_of(s.until("cfg"))
+    _ack(s, d, failed={"link": WHY})
+    s.ack(d, failed={"*": Reason("busy", n=5)}, retry=True)
+    s.settle()
+    assert _marks(w) == {"link": False}
+    start = len(s.got)
+    w.tick("slots.deliver")
+    again = [m for m in s.got[start:] + s.settle() if m.kind == "cfg"]
+    assert again and doc_of(again[-1]).hash == d.hash, "после временного ответа документ не повторён"
+
+
+def test_a_last_answer_that_is_not_final_on_this_document_gets_no_all_clear(w):
+    """Последним пришёл временный ответ на другой документ: окончательного ответа на нынешний нет — отбоя нет."""
+    s, d = _settled(w)
+    s.delta(bundle={**bundle_of(d), "lan_mode": "1"})
+    _ack(s, d, failed={"env": WHY})
+    w.tick("slots.drift")
+    s.delta(bundle=bundle_of(d))
+    s.raw("cfg_ack", {"gen": d.gen, "hash": "0" * 16, "applied": [], "wait": {}, "declined": {},
+                      "failed": {"*": {"c": "busy"}}, "retry": True})
+    s.settle()
+    w.tick("slots.drift")
+    assert _said(w) == [(DRIFT, ["env"])], "отбой без окончательного ответа на нынешний документ"
