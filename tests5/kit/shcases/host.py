@@ -77,9 +77,7 @@ CASES = [
                "/etc/systemd/system/dnsmasq.service.d/ipset.conf": "[Service]\n"},
          links=("awgdns0",),
          rules=(*OLD_RULES,
-                rule(f"iptables -t filter -C INPUT -s {NET} -d 10.255.53.1 -p udp --dport 53 -j ACCEPT", times=1),
-                rule(f"iptables -t filter -C FORWARD -s {NET} -m comment --comment awg-bot -j ACCEPT", times=1),
-                rule(f"iptables -t filter -C FORWARD -d {NET} -m comment --comment awg-bot -j ACCEPT", times=1))),
+                rule(f"iptables -t filter -C INPUT -s {NET} -d 10.255.53.1 -p udp --dport 53 -j ACCEPT", times=1))),
     # адрес dummy вшит в конфиги пользователей: dummy и конфиг dnsmasq остаются
     Case(S, "rollback.dummy-referenced", ("--rollback",),
          env=DUMMY, seed={UNIT: "[Unit]\n", "/etc/dnsmasq.d/awgbot-base.conf": "bind-interfaces\n"},

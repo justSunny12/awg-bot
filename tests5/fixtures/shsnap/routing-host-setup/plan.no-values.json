@@ -40,10 +40,8 @@
   "  would: iptables -t filter -I INPUT -s  -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
   "  would: iptables -t filter -I INPUT -s  -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
   "",
-  "── 4. MASQUERADE и FORWARD для ",
+  "── 4. MASQUERADE для ",
   "  MASQUERADE поставит бот таблицей awg_bot_guard при запуске службы — свои правила не ставлю",
-  "  would: iptables -t filter -I FORWARD -s  -m comment --comment awg-bot -j ACCEPT",
-  "  would: iptables -t filter -I FORWARD -d  -m comment --comment awg-bot -j ACCEPT",
   "",
   "── 5. Маршрут  — снимаем чужой",
   "   поднят на этом же хосте: подсеть connected через интерфейс.",
@@ -110,14 +108,6 @@
   },
   {
    "cmd": "nft -j list table inet awg_bot_guard",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t filter -C FORWARD -s '' -m comment --comment awg-bot -j ACCEPT",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t filter -C FORWARD -d '' -m comment --comment awg-bot -j ACCEPT",
    "rc": 1
   },
   {

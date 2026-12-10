@@ -11,7 +11,7 @@
   "  апстримы DNS         : 1.1.1.1, 9.9.9.9",
   "",
   "── Откат",
-  "  подсеть пользователей не задана — её разрешения iptables (INPUT :53, FORWARD) не сняты",
+  "  подсеть пользователей не задана — её разрешения iptables (INPUT :53) не сняты",
   "  $ rm -rf <R>/etc/systemd/system/dnsmasq.service.d/ipset.conf",
   "  адреса DNS конфигов устройств не заданы — awgdns0 и конфиг dnsmasq оставлены",
   "  $ systemctl daemon-reload",

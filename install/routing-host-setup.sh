@@ -23,12 +23,11 @@
 #      нет (первый старт после обновления — без перезагрузки), и тактом сверки,
 #      если её снесли, — только пока обвязка закреплена юнитом
 #      awg-bot-routing.service;
-#   4) разрешения INPUT (:53) и FORWARD для подсети пользователей — правилами
-#      iptables: это уживание с чужой политикой DROP (ufw, Docker), а отменить
-#      чужой отказ можно только разрешением в ЕГО цепочке; FORWARD — с меткой
-#      -m comment awg-bot, откат снимает только свои; MASQUERADE подсети и
-#      исключения из него скрипт не ставит — их ведёт бот nft-таблицей
-#      awg_bot_guard (см. README §6b);
+#   4) MASQUERADE подсети и исключения из него скрипт не ставит — их ведёт
+#      бот nft-таблицей awg_bot_guard (см. README §6b). Разрешения пересылки
+#      подсети пользователей в чужой цепочке FORWARD (уживание с чужим запретом:
+#      ufw, Docker) скрипт тоже не ставит и не снимает — их хозяин служба хоста,
+#      с транзитом и без; снимает их удаление установки;
 #   5) снимает чужой via-маршрут до подсети пользователей: она connected через
 #      awg-интерфейс, и любой маршрут поверх уводил бы ответы в никуда.
 #
@@ -411,12 +410,9 @@ if [ "$MODE" = "rollback" ]; then
             drop_rule filter INPUT -s "$CLIENT_SUBNET" -d "$CLIENT_DNS_ADDR" -p udp --dport 53 -j ACCEPT
             drop_rule filter INPUT -s "$CLIENT_SUBNET" -d "$CLIENT_DNS_ADDR" -p tcp --dport 53 -j ACCEPT
         fi
-        # только свои, с меткой: те же разрешения без неё ставит и AmneziaWG
-        drop_rule filter FORWARD -s "$CLIENT_SUBNET" -m comment --comment awg-bot -j ACCEPT
-        drop_rule filter FORWARD -d "$CLIENT_SUBNET" -m comment --comment awg-bot -j ACCEPT
     else
         # без подсети правил по ней не найти: `-s ''` ничего не снимает
-        say "  подсеть пользователей не задана — её разрешения iptables (INPUT :53, FORWARD) не сняты"
+        say "  подсеть пользователей не задана — её разрешения iptables (INPUT :53) не сняты"
         _left=1
     fi
     run rm -rf "/etc/systemd/system/${DNSMASQ_SERVICE}.service.d/ipset.conf"
@@ -569,7 +565,7 @@ if ! systemctl list-unit-files 2>/dev/null | grep -q "^${DNSMASQ_SERVICE}\.servi
     say "    apt install -y dnsmasq"
     say "и запустить этот скрипт ещё раз — он доделает шаги 3-6 (идемпотентен)."
     say ""
-    # Код 1, а не 0: дальше идут DNAT, FORWARD, DoT и sysctl, без которых
+    # Код 1, а не 0: дальше идут DNAT, DoT и sysctl, без которых
     # обвязка нерабочая. Нулём вызывающий (бот, юнит) читал это как успех и
     # рапортовал «✅ обвязка развёрнута» при неразвёрнутой обвязке.
     say "Выхожу с ошибкой: без юнита dnsmasq обвязка неполная."
@@ -622,7 +618,7 @@ if [ -n "$CLIENT_DNS_FACADE" ]; then
 fi
 
 # 4) выход наружу для немаскараженного трафика включённых устройств
-step "4. MASQUERADE и FORWARD для $CLIENT_SUBNET"
+step "4. MASQUERADE для $CLIENT_SUBNET"
 # NAT пользователей ведёт БОТ — одной nft-таблицей awg_bot_guard (ставит core),
 # которая существует и при выключенном файерволе (форма NAT-only); исключения
 # из маскарада для интерфейсов AWG и линков — в ней же. Своих правил скрипт не
@@ -636,11 +632,9 @@ if guard_masquerades; then
 else
     say "  MASQUERADE поставит бот таблицей awg_bot_guard при запуске службы — свои правила не ставлю"
 fi
-# Разрешения FORWARD — с меткой: такие же правила часто ставит сам AmneziaWG
-# (PostUp конфига интерфейса), и откат снимает только свои. Правила прежних
-# версий без метки остаются как есть — отличить их от чужих нечем
-ensure_rule filter FORWARD -s "$CLIENT_SUBNET" -m comment --comment awg-bot -j ACCEPT
-ensure_rule filter FORWARD -d "$CLIENT_SUBNET" -m comment --comment awg-bot -j ACCEPT
+# Разрешения пересылки подсети в чужой цепочке FORWARD ставит служба хоста вместе с таблицей
+# защиты (при чужом запрете — первыми в цепочке) и снимает удаление установки: у строки один
+# хозяин, и откат транзита не оставляет пользователей без интернета под чужим запретом
 
 # 5) чужой маршрут до подсети пользователей — прочь
 step "5. Маршрут $CLIENT_SUBNET — снимаем чужой"

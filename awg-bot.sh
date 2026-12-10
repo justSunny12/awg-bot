@@ -1961,6 +1961,7 @@ cmd_post_uninstall() {
     nft delete table inet awg_lan_map 2>/dev/null && ok "таблица адресов в туннеле (awg_lan_map) снята" || true
     local fw_rules="/etc/nftables.d/awg-bot-guard.nft"
     local fw_table="inet awg_bot_guard"
+    local fw_forward=1          # разрешения пересылки уходят вместе с таблицей защиты
     if [[ -f "$fw_rules" ]] || nft list table $fw_table >/dev/null 2>&1; then
         warn "Найдены firewall-правила awg-bot (таблица awg_bot_guard, SSH-вайтлист)."
         if confirm "Снять их? (SSH снова станет открыт для всех адресов)" n; then
@@ -1979,8 +1980,22 @@ cmd_post_uninstall() {
                 log "в /etc/nftables.d остались другие правила — include не трогаю."
             fi
         else
+            fw_forward=""
             log "firewall-правила оставлены. Снять вручную: nft delete table $fw_table"
         fi
+    fi
+    # Разрешения пересылки подсетей пользователей в чужой цепочке FORWARD ставит служба хоста вместе с
+    # таблицей защиты; она уже остановлена, и вернуть их некому. Таблицу сняли (или её не было) —
+    # снимаются все помеченные строки этой формы, с транзитом и без, спецификацией, не номером;
+    # таблицу оставили — остаются и они: интерфейсы с пользователями и маскарад продолжают работать
+    # под чужим запретом. Ту же строку без метки ставит AmneziaWG — она не наша
+    if [[ -n "$fw_forward" ]] && command -v iptables >/dev/null 2>&1; then
+        local fwd_d fwd_net
+        iptables -w 5 -t filter -S FORWARD 2>/dev/null \
+            | sed -n 's#^-A FORWARD \(-[sd]\) \([0-9./]*\) -m comment --comment "\{0,1\}awg-bot"\{0,1\} -j ACCEPT$#\1 \2#p' \
+            | while read -r fwd_d fwd_net; do
+                iptables -w 5 -t filter -D FORWARD "$fwd_d" "$fwd_net" -m comment --comment awg-bot -j ACCEPT 2>/dev/null || true
+            done || true
     fi
     # Аплинк шлюза — последним: после него связь через VPN с этим шлюзом пропадает, и оборванная
     # сессия уже ничего не оставит недоделанным. Остановка юнита исполняет PostDown конфига — он

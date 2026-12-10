@@ -38,10 +38,8 @@
   "  уже есть: iptables -t filter INPUT -s 10.8.1.0/24 -d 10.8.1.1 -p udp --dport 53 -j ACCEPT",
   "  $ iptables -t filter -I INPUT -s 10.8.1.0/24 -d 10.8.1.1 -p tcp --dport 53 -j ACCEPT",
   "",
-  "── 4. MASQUERADE и FORWARD для 10.8.1.0/24",
+  "── 4. MASQUERADE для 10.8.1.0/24",
   "  MASQUERADE ведёт бот (таблица awg_bot_guard)",
-  "  $ iptables -t filter -I FORWARD -s 10.8.1.0/24 -m comment --comment awg-bot -j ACCEPT",
-  "  $ iptables -t filter -I FORWARD -d 10.8.1.0/24 -m comment --comment awg-bot -j ACCEPT",
   "",
   "── 5. Маршрут 10.8.1.0/24 — снимаем чужой",
   "  awg0 поднят на этом же хосте: подсеть connected через интерфейс.",
@@ -136,22 +134,6 @@
   },
   {
    "cmd": "nft -j list table inet awg_bot_guard",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t filter -C FORWARD -s 10.8.1.0/24 -m comment --comment awg-bot -j ACCEPT",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t filter -I FORWARD -s 10.8.1.0/24 -m comment --comment awg-bot -j ACCEPT",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t filter -C FORWARD -d 10.8.1.0/24 -m comment --comment awg-bot -j ACCEPT",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t filter -I FORWARD -d 10.8.1.0/24 -m comment --comment awg-bot -j ACCEPT",
    "rc": 0
   },
   {

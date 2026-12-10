@@ -12,15 +12,21 @@
 загрузку при старте системы: строку `include` в общем конфиге nftables могли
 снять, службу — выключить; возврат принятой сверкой (старт, такт) закрепляет её
 только при первой постановке, когда файла загрузки ещё не было. Образ принятой хранит и саму спецификацию: её отдаёт
-чтение принятой (`host_accepted`).
+чтение принятой (`host_accepted`). Вместе с таблицей — на команде, на старте и тактом — сверяются
+разрешения пересылки подсетей туннеля в чужой цепочке FORWARD (`forward.py`): при чужом запрете
+пересылки без них у пользователей нет интернета, с транзитом и без. Команде они достаются в
+пределах остатка её класса времени по часам, остальное делает такт.
 """
 from __future__ import annotations
 
 import logging
-from typing import Any, Final
+import time
+from typing import Any, Callable, Final
 
+from awgbot.common import timeouts
 from awgbot.core.desired import Desired
 from awgbot.core.fw.host import render as table
+from awgbot.core.fw.host.forward import ForwardPermits
 from awgbot.core.fw.host.kernel import HostTable
 from awgbot.core.fw.host.parts import SpecError
 from awgbot.core.fw.model import HostPut, HostSpec, HostState, SetLive
@@ -33,6 +39,15 @@ from awgbot.proto.errors import ApiError, invalid
 log = logging.getLogger("awgbot.core")
 
 RESOURCE: Final = "fw.host"
+# Класс «применение» команды постановки: ожидание замка, сверка и постановка таблицы, затем
+# разрешения пересылки — в пределах остатка по часам от входа в команду, без запаса на ответ;
+# программа, чей потолок в остаток не укладывается, не запускается — её работу доделает такт.
+LOCK_S: Final = 8.0
+ANSWER_S: Final = 2.0
+
+
+def _now() -> float:
+    return time.monotonic()
 
 
 def image_of(spec: HostSpec) -> tuple[str, dict[str, Any]]:
@@ -47,17 +62,21 @@ def image_of(spec: HostSpec) -> tuple[str, dict[str, Any]]:
 
 
 class Guard:
-    def __init__(self, host: Host, desired: Desired, *, image_path: str, kernel: HostTable | None = None) -> None:
-        """`image_path` — путь образа принятой (для отказа чтения)."""
+    def __init__(self, host: Host, desired: Desired, *, image_path: str, kernel: HostTable | None = None,
+                 clock: Callable[[], float] | None = None) -> None:
+        """`image_path` — путь образа принятой (для отказа чтения); `clock` — монотонные часы срока команды."""
         self._desired: Final = desired
         self._image_path: Final = image_path
         self._k: Final = kernel if kernel is not None else HostTable(host)
-        # постановка — до 50 с: ожиданию остаётся 8 с класса «применение»; такт замок не ждёт
-        self._lock: Final = Gate("fw", 8.0, again=True)
+        self._clock: Final[Callable[[], float]] = clock if clock is not None else (lambda: _now())
+        self._fwd: Final = ForwardPermits(host, self._clock)
+        # такт замок не ждёт; команда ждёт LOCK_S — он в сумме потолков её класса
+        self._lock: Final = Gate("fw", LOCK_S, again=True)
 
     # ── команды ──────────────────────────────────────────────────────────────
     def put(self, spec: HostSpec) -> HostPut:
         text, body = image_of(spec)
+        until = self._clock() + timeouts.LOCAL_APPLY - ANSWER_S       # срок — от входа, до ожидания замка
         with self._lock:
             held = self._desired.get(RESOURCE)
             if held is not None and _text(held.body) == text:
@@ -66,9 +85,11 @@ class Guard:
                     # таблица та же, спецификация названа иначе (порядок, имена без адресов): хост не
                     # трогается, а чтение принятой отвечает тем, что поставил этот вызов
                     self._desired.put(RESOURCE, body, held.gen + 1, lambda _held: None)
+                self._fwd.ensure(spec.tunnel_nets4, until=until)
                 return done
             self._desired.put(RESOURCE, body, (held.gen if held is not None else 0) + 1,
                               lambda _held: self._k.accept(text))
+            self._fwd.ensure(spec.tunnel_nets4, until=until)
             return HostPut(True)
 
     # ── чтения ───────────────────────────────────────────────────────────────
@@ -110,9 +131,12 @@ class Guard:
         команды, а не через период такта."""
         with self._lock:
             held = self._desired.get(RESOURCE)
-            if held is not None and self._drifted(held.body):
+            if held is None:
+                return
+            if self._drifted(held.body):
                 log.warning("файервол хоста при старте разошёлся с принятым — возвращаю")
                 self._k.accept(_text(held.body), pin=False)
+            self._fwd.ensure(_nets(held.body))
 
     def check(self) -> None:
         """Такт: расхождение ядра или файла с принятой таблицей. Замок занят командой — такт
@@ -126,6 +150,7 @@ class Guard:
             if self._drifted(held.body):
                 log.warning("файервол хоста разошёлся с принятым — возвращаю")
                 self._k.accept(_text(held.body), pin=False)
+            self._fwd.ensure(_nets(held.body))
 
     # ── принятая ─────────────────────────────────────────────────────────────
     def _again(self, text: str, body: object) -> HostPut:
@@ -151,6 +176,13 @@ class Guard:
 
 def _text(body: object) -> str:
     return str(body.get("text", "")) if isinstance(body, dict) else ""
+
+
+def _nets(body: object) -> list[str]:
+    """Подсети туннеля принятой спецификации; образ не той формы — пусто (разрешений не ставить)."""
+    spec = body.get("spec") if isinstance(body, dict) else None
+    got = spec.get("tunnel_nets4") if isinstance(spec, dict) else None
+    return [str(n) for n in got] if isinstance(got, list) else []
 
 
 def _admin(body: object) -> list[str]:
