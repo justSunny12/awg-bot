@@ -272,7 +272,15 @@ def test_the_sshd_world_under_socket_activation_listens_by_systemd(core_system):
     assert b'"systemd",pid=1' in _run(core_system, "ss", "-Hltnp").stdout
     core_system.file(f"{models.SSHD_SOCKET_DROPIN}/port.conf", "[Socket]\nListenStream=\nListenStream=2222\n")
     _run(core_system, "systemctl", "restart", "ssh.socket")
-    assert b"0.0.0.0:2222 " in _run(core_system, "ss", "-Hltnp").stdout
+    out = _run(core_system, "ss", "-Hltnp").stdout
+    assert b"[::]:2222 " in out and b"0.0.0.0:2222 " not in out, "голый порт у сокета ipv6-only — только IPv6"
+    core_system.file(f"{models.SSHD_SOCKET_DROPIN}/port.conf",
+                     "[Socket]\nListenStream=\nListenStream=0.0.0.0:2222\nListenStream=[::]:2222\n")
+    _run(core_system, "systemctl", "restart", "ssh.socket")
+    out = _run(core_system, "ss", "-Hltnp").stdout
+    assert b"0.0.0.0:2222 " in out and b"[::]:2222 " in out, out
+    listen = _run(core_system, "systemctl", "show", "-p", "Listen", "ssh.socket").stdout
+    assert listen == b"Listen=0.0.0.0:2222 (Stream)\nListen=[::]:2222 (Stream)\n", listen
 
 
 def test_the_sshd_world_shows_busy_ports_of_other_processes(core_system):

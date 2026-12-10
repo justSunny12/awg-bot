@@ -68,7 +68,10 @@ def test_sshd_down_is_an_empty_answer(core_system, core_as):
     assert core_as("agent").call("host.sshd_listening") == ()
 
 
-def test_under_socket_activation_the_ports_come_from_the_config_dump(core_system, core_as):
+def test_under_socket_activation_with_nothing_held_on_its_listen_ports_the_ports_come_from_the_dump(core_system,
+                                                                                                     core_as):
+    """Порт 2222 держит systemd, но в `Listen` ssh.socket его нет (drop-in перечитан, сокет не
+    перезапущен, или это другой юнит) — факта о ssh.socket нет, порты из `sshd -T`."""
     world = SshdWorld(core_system, socket=True, main="Include /etc/ssh/sshd_config.d/*.conf\n")
     world.put("10-port.conf", "Port 2222\n")
     world.set(listening=[2222])
@@ -77,7 +80,9 @@ def test_under_socket_activation_the_ports_come_from_the_config_dump(core_system
 
 @pytest.mark.parametrize("program", ["ss", "sshd"])
 def test_a_missing_program_is_unavailable_with_its_name_never_an_empty_answer(core_system, core_as, program):
-    SshdWorld(core_system, socket=(program == "sshd"))
+    world = SshdWorld(core_system, socket=(program == "sshd"))
+    if program == "sshd":
+        world.set(listening=[])                       # ssh.socket ничего не держит — порты спрашиваются у sshd
     core_system.uninstall(program)
     err = core_as("agent").refused("host.sshd_listening")
     outcome.assert_refusal(err, "unavailable", "program", program=program)
@@ -99,7 +104,7 @@ def test_a_program_that_refuses_is_failed_exit_with_its_code_and_text(core_syste
 
 
 def test_a_refusal_on_the_socket_activation_path_is_a_refusal_not_no_ports(core_system, core_as):
-    SshdWorld(core_system, socket=True)
+    SshdWorld(core_system, socket=True).set(listening=[])   # ssh.socket ничего не держит — спрашивается sshd
     core_system.program("sshd", code=255, err="sshd: no hostkeys available\n", args=["-T"])
     err = core_as("agent").refused("host.sshd_listening")
     outcome.assert_refusal(err, "failed", "exit", program="sshd", code=255)
@@ -177,3 +182,62 @@ def test_omv_firewall_rules_off_omv_are_zero(core_gateway, core_system, core_as)
 def test_omv_firewall_rules_whose_database_does_not_answer_are_zero(core_gateway, core_system, core_as):
     core_system.program("omv-confdbadm", code=1, err="No such data model\n")
     assert core_as("agent").call("host.omv_firewall_rules") == 0
+
+
+# ── socket-активация без сеанса: порт из сокетов ssh.socket ──────────────────
+def _dumps(core_system):
+    return [c for c in core_system.calls("sshd") if "-T" in c.argv]
+
+
+def test_under_socket_activation_the_ports_are_the_sockets_of_ssh_socket_without_the_dump(core_system, core_as):
+    world = SshdWorld(core_system, socket=True)
+    core_system.file(f"{models.SSHD_SOCKET_DROPIN}/port.conf",
+                     "[Socket]\nListenStream=\nListenStream=0.0.0.0:2222\nListenStream=[::]:2222\n")
+    world.set(listening=[2222], addrs=[["0.0.0.0", 2222], ["[::]", 2222]])
+    core_system.program("sshd", code=255, err="Missing privilege separation directory: /run/sshd\n", args=["-T"])
+    assert core_as("agent").call("host.sshd_listening") == (2222,)
+    assert _dumps(core_system) == [], "`sshd -T` спрошен, хотя порт держит сокет"
+
+
+def test_a_socket_of_another_unit_or_of_a_fake_systemd_is_not_the_port_of_ssh_socket(core_system, core_as):
+    """Сокеты systemd держит процесс 1 по всем socket-юнитам: в счёт идут только адреса ssh.socket,
+    а держатель с именем systemd, но не процесс 1, — не systemd. Факта нет — порты из `sshd -T`."""
+    SshdWorld(core_system, socket=True, effective=[2200])
+    core_system.program("ss", handler=models.SS,
+                        state=[models.sock(631, "systemd", pid=1), models.sock(22, "systemd", pid=4242)])
+    assert core_as("agent").call("host.sshd_listening") == (2200,)
+    assert len(_dumps(core_system)) == 1
+
+
+def test_without_socket_activation_the_ports_come_from_sshd_alone(core_system, core_as):
+    SshdWorld(core_system).set(listening=[2222])
+    assert core_as("agent").call("host.sshd_listening") == (2222,)
+    assert not [c for c in core_system.calls("systemctl") if "show" in c.argv], "сокет спрошен без socket-активации"
+
+
+def test_a_refusal_of_the_socket_listen_read_is_a_refusal_not_the_dump(core_system, core_as):
+    SshdWorld(core_system, socket=True)
+    core_system.program("systemctl", code=1, err="Failed to connect to bus\n", args=["show"])
+    err = core_as("agent").refused("host.sshd_listening")
+    outcome.assert_refusal(err, "failed", "exit", program="systemctl", code=1)
+    assert _dumps(core_system) == [], "отказ чтения сокета ушёл в `sshd -T`"
+
+
+def _socket_on(core_system, world, pairs):
+    lines = "".join(f"ListenStream={a}:{p}\n" for a, p in pairs)
+    core_system.file(f"{models.SSHD_SOCKET_DROPIN}/port.conf", "[Socket]\nListenStream=\n" + lines)
+    world.set(listening=sorted({p for _, p in pairs}), addrs=[list(x) for x in pairs])
+
+
+def test_a_socket_on_several_ports_names_them_all_in_ascending_order(core_system, core_as):
+    world = SshdWorld(core_system, socket=True, effective=[22])
+    _socket_on(core_system, world, [("0.0.0.0", 2222), ("[::]", 2222), ("0.0.0.0", 2200)])
+    assert core_as("agent").call("host.sshd_listening") == (2200, 2222)
+    assert _dumps(core_system) == []
+
+
+def test_a_socket_only_on_ipv6_still_names_its_port(core_system, core_as):
+    world = SshdWorld(core_system, socket=True, effective=[22])
+    _socket_on(core_system, world, [("[::]", 2222)])
+    assert core_as("agent").call("host.sshd_listening") == (2222,)
+    assert _dumps(core_system) == []

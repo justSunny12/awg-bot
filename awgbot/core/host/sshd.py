@@ -4,10 +4,17 @@
   • классика (Debian, Ubuntu ≤ 22.04): `Port` в /etc/ssh/sshd_config, иногда
     в /etc/ssh/sshd_config.d/*.conf — директива накопительная, второй `Port`
     добавляет порт, а не заменяет, поэтому лишние строки гасятся;
-  • socket-активация (Ubuntu ≥ 22.10: ssh.socket): порт в конфиге sshd
-    игнорируется, слушает systemd — нужен drop-in к ssh.socket.
+  • socket-активация (Ubuntu ≥ 22.10: ssh.socket): слушает systemd, порт
+    сокета задаёт drop-in к ssh.socket. Адреса в нём явные, `0.0.0.0:N` и
+    `[::]:N`, с `BindIPv6Only=ipv6-only`: голый `ListenStream=N` у сокета Ubuntu
+    (ipv6-only) слушает только IPv6, и вход по IPv4 закрывается; генератор
+    Ubuntu, выводящий адреса из конфига sshd, есть не на всех выпусках, поэтому
+    на него не полагаемся — drop-in кладётся всегда.
 Итог в обоих случаях проверяется по факту: `sshd -T` называет ровно новый
-порт, а после перезапуска на нём есть слушающий сокет.
+порт, а после перезапуска на нём есть слушающий сокет IPv4 (только IPv6 —
+провал с откатом). Порт, который слушают сейчас, при socket-активации — из
+сокетов ssh.socket, а не из `sshd -T`: при остановленной службе sshd нет
+/run/sshd, и `sshd -T` отказывает.
 
 Смена — задание `sshdport`: любой провал после первой записи возвращает файлы байт в
 байт (нового файла — убирает), а если перезапуск уже шёл — перезапускает обратно. Исход —
@@ -27,7 +34,9 @@ from typing import Callable, Final
 from awgbot.common import timeouts
 from awgbot.core.host._res import (OMV_CONFIG, SERVICE_UNITS, SOCKET_DROPIN, SOCKET_UNIT, SSHD_CONFIG,
                                    SSHD_DROPIN_DIR)
-from awgbot.core.host.model import DETAIL, FILES, PATH, PORTS, PROC, PortHolder, PortPut, SshdOwner, SshdProgram
+from awgbot.core.host.model import DETAIL, FILES, PATH, PORTS, PortHolder, PortPut, SshdOwner, SshdProgram
+from awgbot.core.host.sshdtext import (HEAD_LINES, busy_of, dropin_of, effective_of, ipv4_of, listening_of,
+                                       rewrite_port, socket_ports_of)
 from awgbot.core.job.model import JobId, Started
 from awgbot.core.model import Ran, Why
 from awgbot.core.os.host import Done, Host, errno_word, tail
@@ -40,103 +49,19 @@ log = logging.getLogger("awgbot.core")
 JOB_PORT: Final = "sshdport"
 READ_S: Final = timeouts.LOCAL_READ - 1.0            # программа чтения — в классе «чтение»
 SLOW_S: Final = 20.0                                 # `sshd -T` и база OMV: чтения класса «применение», срок прежний
-LISTEN_S: Final = (timeouts.LOCAL_APPLY - 6.0) / 3   # до трёх программ подряд в классе «применение»
+LISTEN_S: Final = (timeouts.LOCAL_APPLY - 6.0) / 4   # до четырёх программ подряд в классе «применение»
 RUN_S: Final = 20.0                                  # программа смены порта: проверки, перечитка юнитов
 RESTART_S: Final = 60.0                              # остановка и перезапуск
 LISTEN_WAIT_S: Final = 5.0                           # сколько ждём слушателя после перезапуска
 LISTEN_STEP_S: Final = 0.5
 NEW_MODE: Final = 0o644                              # права нового файла; прежний сохраняет свои
-# шапка, которую служба хоста пишет в главный файл sshd один раз: порт правят в боте
-OUR_HEAD: Final = ("# Port managed by awg-bot (Telegram bot: «🛡 SSH-доступ» → «🅿️ Порт»).\n"
-                   "# Change the SSH port in the bot, not here: it keeps the host firewall on this port.\n"
-                   "# Other settings in this file are not touched by awg-bot.\n")
-
-_PORT_RE: Final = re.compile(r"^(\s*)Port\s+\S+", re.IGNORECASE)
 # ListenAddress с портом: «адрес:порт» (IPv4, имя) или «[IPv6]:порт»; IPv6 без
 # скобок (`ListenAddress 2001:db8::1`, `::`) порта не несёт — не наш случай
 _ADDR_PORT_RE: Final = re.compile(r"^\s*ListenAddress\s+(\[[^\]\s]+\]|[^\s:\[\]]+):\d+(\s|$)", re.IGNORECASE)
-_PROC_RE: Final = re.compile(r'users:\(\("([^"]+)"')
-_PID_RE: Final = re.compile(r'\(\("([^"]+)",pid=(\d+)')
 _OMV_HEAD_RE: Final = re.compile(r"openmediavault", re.IGNORECASE)
 _GEN_HEAD_RE: Final = re.compile(r"auto-?generated|managed by|do not edit", re.IGNORECASE)
 _OUR_HEAD_RE: Final = re.compile(r"awg-bot", re.IGNORECASE)
-_HEAD_LINES: Final = 5
 _STATUS_MAX: Final = 1 << 16                         # `/proc/<pid>/status` — пара килобайт
-
-
-# ── разбор вывода и текст конфига ────────────────────────────────────────────
-
-def busy_of(out: str) -> PortHolder | None:
-    """Кто держит порт по первой строке `ss`: имя из `users:(("nginx",pid=…))`; сокет
-    есть, а имени не видно (сокет ядра) — `PortHolder(None)`; строк нет — `None`."""
-    lines = out.strip().splitlines()
-    if not lines:
-        return None
-    m = _PROC_RE.search(lines[0])
-    return PortHolder(m.group(1)[:PROC] if m else None)
-
-
-def effective_of(out: str) -> list[int]:
-    """Порты из вывода `sshd -T` (строки `port N`), в его порядке."""
-    ports = []
-    for ln in out.splitlines():
-        parts = ln.split()
-        if len(parts) == 2 and parts[0] == "port" and parts[1].isdigit() and 1 <= int(parts[1]) <= 65535:
-            ports.append(int(parts[1]))
-    return ports
-
-
-def listening_of(out: str, real: Callable[[int], bool]) -> list[int]:
-    """Порты сокетов из `ss -Hltnp`, среди держателей которых есть процесс
-    `sshd`, признанный настоящим (`real(pid)`): сокеты socket-юнитов держит
-    systemd, а имя процесса выставляет кто угодно."""
-    ports: list[int] = []
-    for ln in out.splitlines():
-        parts = ln.split()
-        if len(parts) < 4:
-            continue
-        holders = [(name, int(pid)) for name, pid in _PID_RE.findall(ln)]
-        if not any(name == "sshd" and real(pid) for name, pid in holders):
-            continue
-        port = parts[3].rsplit(":", 1)[-1]
-        if port.isdigit() and 1 <= int(port) <= 65535 and int(port) not in ports:
-            ports.append(int(port))
-    return sorted(ports)
-
-
-def rewrite_port(text: str, port: int, primary: bool) -> str:
-    """Текст конфига с одним `Port`. primary — главный файл: первая строка
-    `Port` (или закомментированная `#Port`) становится `Port N`, остальные
-    гасятся; ни одной нет — `Port N` встаёт после блока `Include` в начале
-    (Include в Debian стоит первым, и drop-in'ы с портом иначе перекрыли бы
-    нас). В drop-in'ах все `Port` только гасятся."""
-    out: list[str] = []
-    done = False
-    for ln in text.splitlines():
-        m = _PORT_RE.match(ln)
-        if m and primary and not done:
-            out.append(f"{m.group(1)}Port {port}")
-            done = True
-            continue
-        if m:
-            out.append(f"{m.group(1)}# {ln.strip()}  # выключено awg-bot: порт задаётся кнопкой")
-            continue
-        if primary and not done and re.match(r"^\s*#\s*Port\s+\d+\s*$", ln, re.IGNORECASE):
-            out.append(f"Port {port}")
-            done = True
-            continue
-        out.append(ln)
-    if primary and not done:
-        at = 0
-        for i, ln in enumerate(out):
-            if re.match(r"^\s*Include\b", ln, re.IGNORECASE):
-                at = i + 1
-        out.insert(at, f"Port {port}")
-    res = "\n".join(out)
-    res = res + "\n" if text.endswith("\n") or not text else res
-    if primary and not any("managed by awg-bot" in ln for ln in res.splitlines()[:_HEAD_LINES]):
-        res = OUR_HEAD + res                              # один раз, в первых строках
-    return res
 
 
 class _Stop(Exception):
@@ -188,12 +113,19 @@ class Sshd:
     def listening(self) -> tuple[Port, ...]:
         """Конфиг может быть не применён (OMV записал, sshd не перезапущен; правили
         руками) — фильтр должен совпадать с тем, куда придёт пакет, поэтому
-        первичен факт. Отказ любой из программ — отказ вызова, не «пусто»: пустой
+        первичен факт. При socket-активации, пока служба ssh не запущена, процесса sshd
+        на сокете нет — порты из сокетов ssh.socket; `sshd -T` — только когда и их не видно: после
+        смены порта службу sshd останавливают, /run/sshd уходит с ней, и `sshd -T`
+        отказывает. Отказ любой из программ — отказ вызова, не «пусто»: пустой
         ответ значит только «sshd не запущен»."""
-        ports = listening_of(self._host.run(["ss", "-Hltnp"], timeout=LISTEN_S).out, self._is_sshd)
+        out = self._host.run(["ss", "-Hltnp"], timeout=LISTEN_S).out
+        ports = listening_of(out, self._is_sshd)
         if not ports and self._host.run(["systemctl", "is-enabled", "--quiet", SOCKET_UNIT],
                                         timeout=LISTEN_S, ok=range(256)).code == 0:
-            return self.effective(LISTEN_S)
+            listen = self._host.run(["systemctl", "show", "-p", "Listen", SOCKET_UNIT], timeout=LISTEN_S).out
+            ports = socket_ports_of(listen, out)
+            if not ports:
+                return self.effective(LISTEN_S)
         return tuple(Port(p) for p in ports[:PORTS])
 
     def owner(self) -> SshdOwner:
@@ -297,7 +229,7 @@ class Sshd:
             except ApiError:
                 raise _Stop("sshd_read", "", path=SOCKET_DROPIN) from None
             undo.reload = True
-            self._put(SOCKET_DROPIN, prev, f"[Socket]\nListenStream=\nListenStream={port}\n", undo, folder=True)
+            self._put(SOCKET_DROPIN, prev, dropin_of(port), undo, folder=True)
             self._prog(["systemctl", "daemon-reload"])
             # иначе прежний sshd держит прежний порт
             cmds = [["systemctl", "stop", "ssh.service"], ["systemctl", "restart", SOCKET_UNIT]]
@@ -337,16 +269,20 @@ class Sshd:
                 log.error("sshd: не вернул %s: %s", path, e)
         for cmd in ([["systemctl", "daemon-reload"]] if undo.reload else []) + undo.after:
             try:
-                self._host.run(cmd, timeout=RESTART_S if cmd in undo.after else RUN_S, ok=range(256))
+                done = self._host.run(cmd, timeout=RESTART_S if cmd in undo.after else RUN_S, ok=range(256))
             except ApiError as e:
                 log.error("sshd: откат — %s не отработала: %s %s", " ".join(cmd), e.name, e.data.get("why") or "")
+                continue
+            if done.code != 0:                            # молча отказавший откат оставил бы sshd неизвестно где
+                log.error("sshd: откат — %s вернула код %d: %s", " ".join(cmd), done.code,
+                          tail(done.err or done.out))
         undo.written.clear()                              # откат вернул прежние файлы: переписанных нет
 
     def _listens(self, port: int) -> bool:
         end = self._clock() + self._wait_s
         while True:
             proc = self._prog(["ss", "-Hltn", f"sport = :{port}"])
-            if proc.code == 0 and proc.out.strip():
+            if proc.code == 0 and ipv4_of(proc.out):         # только IPv6 — вход по IPv4 закрыт
                 return True
             if self._clock() >= end:
                 return False
@@ -382,7 +318,7 @@ class Sshd:
 
     def _head(self, path: str) -> list[str]:
         try:
-            return self._host.read(path).decode("utf-8", "replace").splitlines()[:_HEAD_LINES]
+            return self._host.read(path).decode("utf-8", "replace").splitlines()[:HEAD_LINES]
         except (OSError, ApiError):
             return []
 

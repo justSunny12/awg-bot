@@ -39,8 +39,9 @@ class SshdWorld:
     """sshd хоста одной картиной: главный конфиг и drop-in'ы — файлы корня; `sshd -T` называет
     порты из строк `Port` (ни одной — 22) либо `effective`; `sshd -t` отказывает при
     `check_ok=False`; слушает то, что прочитал при последнем `systemctl restart` (при
-    `socket=True` слушает systemd — порт drop-in'а сокета); `silent` — после перезапуска никто
-    не слушает; `fail_restart` — столько ближайших перезапусков отказывают; `busy` — порт →
+    `socket=True` слушает systemd — адреса drop-in'а сокета, `systemctl show -p Listen` называет
+    их же); `silent` — после перезапуска никто не слушает; `only6` — после перезапуска слушатели
+    только на `[::]`; `fail_restart` — столько ближайших перезапусков отказывают; `busy` — порт →
     имя чужого процесса (пусто — сокет без имени). Сокеты sshd держит настоящий sshd."""
 
     def __init__(self, system: FakeSystem, *, main: str | None = "Include /etc/ssh/sshd_config.d/*.conf\nPort 22\n",
@@ -54,7 +55,7 @@ class SshdWorld:
         self.state ={"state": str(system.state), "root": str(system.root)}
         world = {"listening": [], "socket": socket, "check_ok": check_ok, "silent": silent,
                  "effective": list(effective) if effective is not None else None, "fail_restart": 0,
-                 "units": list(units), "busy": {}, "restarts": []}
+                 "units": list(units), "busy": {}, "restarts": [], "addrs": None, "only6": False}
         _save(self.state, world)
         world["listening"] = [_socket_port(str(system.root))] if socket else _config_ports(str(system.root))
         _save(self.state, world)
@@ -68,6 +69,8 @@ class SshdWorld:
 
     def set(self, **changes: Any) -> None:
         world = _load(self.state)
+        if "listening" in changes:
+            world["addrs"] = None                     # слушатели заданы портами — на 0.0.0.0
         world.update(changes)
         _save(self.state, world)
 

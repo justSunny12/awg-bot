@@ -80,19 +80,33 @@ def _config_ports(root: str) -> list[int]:
     return list(dict.fromkeys(found)) or [22]
 
 
-def _socket_port(root: str) -> int:
+def _socket_listen(root: str) -> list[list[Any]]:
+    """Адреса ssh.socket, как у Ubuntu 24.04: без drop-in'а — `0.0.0.0:22` и `[::]:22` (вывод
+    генератора); drop-in'ы по имени, пустой `ListenStream=` сбрасывает перечень; голый
+    `ListenStream=N` у сокета с `BindIPv6Only=ipv6-only` слушает только `[::]:N`."""
     import glob
-    for path in sorted(glob.glob(root + SSHD_SOCKET_DROPIN + "/*.conf"), reverse=True):
+    found: list[list[Any]] = [["0.0.0.0", 22], ["[::]", 22]]
+    for path in sorted(glob.glob(root + SSHD_SOCKET_DROPIN + "/*.conf")):
         with open(path, encoding="utf-8") as f:
-            ports = re.findall(r"(?m)^ListenStream=(?:\S*:)?(\d+)", f.read())
-        if ports:
-            return int(ports[-1])
-    return 22
+            for value in re.findall(r"(?m)^ListenStream=(\S*)", f.read()):
+                if not value:
+                    found = []
+                elif value.isdigit():
+                    found.append(["[::]", int(value)])
+                else:
+                    addr, _, port = value.rpartition(":")
+                    found.append([addr, int(port)])
+    return found
+
+
+def _socket_port(root: str) -> int:
+    return min(p for _, p in _socket_listen(root)) if _socket_listen(root) else 22
 
 
 def world_ss(args: Sequence[str], stdin: bytes, state: Any) -> tuple[str, str, int]:
     world = _load(state)
-    table = [sock(p, "systemd", pid=1) if world["socket"] else sock(p) for p in world["listening"]]
+    pairs = world["addrs"] if world.get("addrs") is not None else [["0.0.0.0", p] for p in world["listening"]]
+    table = [sock(p, "systemd", pid=1, addr=a) if world["socket"] else sock(p, addr=a) for a, p in pairs]
     table += [sock(int(p), name or None, pid=4242) for p, name in world["busy"].items()]
     return ss(args, stdin, table)
 
@@ -118,12 +132,16 @@ def world_systemctl(args: Sequence[str], stdin: bytes, state: Any) -> tuple[str,
             world["fail_restart"] -= 1
             _save(state, world)
             return "", f"Job for {names[-1] if names else '?'} failed.\n", 1
+        world["addrs"] = None
         if world["silent"]:
             world["listening"] = []
         elif names and names[-1] == "ssh.socket":
-            world["listening"] = [_socket_port(state["root"])]
+            world["addrs"] = _socket_listen(state["root"])
+            world["listening"] = sorted({p for _, p in world["addrs"]})
         else:
             world["listening"] = _config_ports(state["root"])
+        if world.get("only6"):
+            world["addrs"] = [["[::]", p] for p in world["listening"]]
         _save(state, world)
         return "", "", 0
     if verb in ("is-enabled", "is-active") and "ssh.socket" in names:
@@ -131,6 +149,8 @@ def world_systemctl(args: Sequence[str], stdin: bytes, state: Any) -> tuple[str,
             else ("disabled\n" if verb == "is-enabled" else "inactive\n", "", 1)
     if verb == "list-unit-files":
         return "".join(f"{u} enabled enabled\n" for u in names if u in world["units"]), "", 0
+    if verb == "show" and "Listen" in args and "ssh.socket" in names:
+        return "".join(f"Listen={a}:{p} (Stream)\n" for a, p in _socket_listen(state["root"])), "", 0
     if verb == "show":
         return "ActiveState=active\nUnitFileState=enabled\nResult=success\n", "", 0
     return "", "", 0
