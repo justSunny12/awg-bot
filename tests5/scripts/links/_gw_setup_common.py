@@ -32,3 +32,14 @@ def _helpers(script: str) -> str:
     """say, step, show, run_t и run — как в скрипте: run печатает и исполняет команду по аргументам."""
     start = script.index("\nsay()  {") + 1
     return script[start:script.index("\n}\n", script.index("\nrun()  {", start)) + 3]
+
+
+def render_uplink(conf: str, *, table: str = "100", mark: str = "0x1") -> str:
+    """Конфиг аплинка, как его кладёт обвязка: строки политики дописывает настоящий uplink_render скрипта."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    start = text.index("\nuplink_render() {") + 1
+    fn = text[start:text.index("\n}\n", start) + 3]
+    prog = fn + f'TG_MARK="{mark}"; UPLINK_TABLE="{table}"\nuplink_render /dev/stdin /dev/stdout\n'
+    r = subprocess.run([SH, "-c", prog], input=conf, capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
+    assert r.returncode == 0 and r.stdout != conf, r.stderr
+    return r.stdout
