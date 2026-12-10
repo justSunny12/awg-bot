@@ -8,7 +8,7 @@
 не доходит. Окружение скрипта — из строк юнита обвязки, которые служба хоста читает сама
 (скрипт обычно получает его от юнита; к этому моменту строки уже переписаны под документ, и
 проверки скрипта сверяют ровно то, с чем стартует обвязка), сверх них — что назвал агент
-(`extra`: при сопряжении юнита ещё нет).
+(`extra`: у свежего шлюза юнита ещё нет).
 
 Замок обвязки (`os/applylock.py`) — тот же flock, что берёт скрипт на свой прогон: служба
 хоста держит его сама и зовёт скрипт с `AWG_GW_LOCK_HELD=1`. Ожидание замка и скрипт делят
@@ -265,20 +265,31 @@ class GwLink:
 
     def join_finish(self, channel_port: Port | None, extra: GwEnv) -> Started:
         """Полный прогон обвязки после сопряжения — заданием: на свежем хосте он ставит пакеты
-        и идёт минуты, в класс операции не укладывается. Итог — чтением `job.wait`."""
+        и идёт минуты, в класс операции не укладывается. Итог — чтением `job.wait`.
+
+        Из юнита — только строки о самом шлюзе (ключи признания аплинка, метка и таблица аплинка),
+        поверх — имя линка и порт канала сопряжения и что назвал агент. Повторно сопрягаемый шлюз уже
+        помечен: без ключей признания скрипт счёл бы его непомеченным и записал таблицу защиты и сам
+        юнит без аплинка — ни маскарада, ни MSS, а первый аплинк документом, который вернул бы их
+        свежему шлюзу, тут не меняется. Строки, которые доставляет сервер (доступы, VPN-транзит,
+        подсети), из юнита не берутся: сопряжение может быть уже с другим сервером, и до его
+        документа действовали бы доступы и транзит прежнего. Строки читаются под замком: идущая
+        транзакция аплинка пишет ключи признания в юнит (откат — прежние), и прогон, ждавший её
+        итога, берёт то, что она оставила. Юнит не прочитан — исход задания, скрипт не запускается."""
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})
         _table_clear(extra)
-        env = self._join_env(channel_port)
-        env.update(env_for_script(extra))
-        env["JOIN_FINISH"] = "1"                      # карантин снимает только этот прогон
-        env["AWG_GW_LOCK_HELD"] = "1"
-        args = ["--apply", f"{self._conf_dir}/{env.get('LINK_IF') or LINK_IF}.conf"]
+        over = self._join_env(channel_port)
+        over.update(env_for_script(extra))
+        over["JOIN_FINISH"] = "1"                     # карантин снимает только этот прогон
+        over["AWG_GW_LOCK_HELD"] = "1"
+        args = ["--apply", f"{self._conf_dir}/{over.get('LINK_IF') or LINK_IF}.conf"]
 
         def work() -> Outcome[None]:
             with self._lock.alone(JOIN_LOCK_WAIT_S * self._scale):     # идёт транзакция аплинка — ждём итога
                 if self._on_token(args[1]):
                     return Outcome(scriptout.refused("pairing"))
+                env = {**self._script_env(None, _own(self._env.get())), **over}
                 how: GwApplyHow = "done"
                 return Outcome(S.plain(self._run(args, env, float(JOIN_FINISH_S - JOIN_LOCK_WAIT_S)), how,
                                        where=GW_SCRIPT))
@@ -414,6 +425,15 @@ def _table_clear(extra: GwEnv) -> None:
     берёт — там проверки нет; правка строк юнита сверяет её сама (`gw_env.py`)."""
     if extra.uplink_table in KERNEL_TABLES:
         raise invalid("uplink_table", "range")
+
+
+def _own(unit: GwEnv) -> GwEnv:
+    """Строки юнита о самом шлюзе — для полной обвязки сопряжения: ключи признания аплинка (по ним
+    скрипт находит свой аплинк) и метка с таблицей аплинка (их ставят на хосте, сервер их не
+    доставляет). Прочее — от сервера: подсети, доступы, транзит, порт канала; имя линка сопряжение
+    ставит своё."""
+    return GwEnv(gateway_pubkey=unit.gateway_pubkey, gateway_prev_pubkey=unit.gateway_prev_pubkey,
+                 tg_mark=unit.tg_mark, uplink_table=unit.uplink_table)
 
 
 def _not_link(uplink_if: str, unit_link: str | None) -> None:
