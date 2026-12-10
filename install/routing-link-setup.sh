@@ -70,7 +70,10 @@
 #   --down       опустить линк (ExecStop; через скрипт, а не путём к awg-quick)
 # Один режим зовут восстановление бэкапа и старт бота:
 #   --adopt      линк с конфигом и без юнита (бэкап на пустом сервере): шаблон
-#                юнита, enable --now экземпляра
+#                юнита, enable --now экземпляра; шаблон прежнего вида — переписать
+# Один режим зовёт вторая половина обновления сервера (install/lib/update.sh):
+#   --unit       шаблон юнита, отличный от поставки, переписать и перечитать юниты; линки
+#                не перезапускаются. Итог — «unit: rewritten|current|none»
 # Четыре режима зовёт основной бот при смене ключей линка тем же устройством
 # по каналу конфигурации («🔑 Ключи линка», agent/slots/rekey/),
 # руками они не нужны. Меняются ключи обеих сторон, PSK и обфускация; порт
@@ -192,6 +195,8 @@ gw_allowed_ips() {             # подсеть пользователей, /30 
 # может быть несколько, по одному на слот шлюза.
 UNIT_TEMPLATE="${UNIT_TEMPLATE:-/etc/systemd/system/awg-link@.service}"
 UNIT_INSTANCE="awg-link@$LINK_IF.service"
+# Юнит агента сервера — то же имя, что AGENT_UNIT_PATH в awg-bot.sh.
+AGENT_UNIT="awg-agent.service"
 for _p in "$AWG_CONF_DIR" "$GW_CONF_OUT" "$UNIT_TEMPLATE"; do
     is_path "$_p" || bad_value "путь ($_p)"
 done
@@ -224,6 +229,9 @@ case "${1:-}" in
     # awg-quick — тулзы ставятся туда, куда собрал make, и захардкоженный
     # /usr/bin однажды не сошёлся: ExecStop падал, интерфейс оставался жить.
     --down)     MODE="down" ;;
+    # Обновление сервера: шаблон юнита, поставленный прежней версией, сам не
+    # меняется — порядок остановки с агентом доходит до стоящих серверов только так.
+    --unit)     MODE="unit" ;;
     --rollback) MODE="rollback" ;;
     # Смена ключей линка каналом (бот на ВПС ведёт переход, шлюз подтверждает):
     # stage — новые ключи и обфускация в .next обеих сторон, живые не тронуты;
@@ -279,9 +287,12 @@ run_quiet() {
 # дней. Автозапуск умирал молча: интерфейс уже стоял, RemainAfterExit держал
 # юнит «активным», и обнаруживалось это только при первой перезагрузке — уже в
 # виде отказа без связи с каким-либо действием.
+self_path() {    # постоянный путь скрипта — тот, что ставит install_self и называет юнит
+    printf '/usr/local/sbin/%s' "$(basename "$(readlink -f "$0")")"
+}
 install_self() {
     _src="$(readlink -f "$0")"
-    _dst="/usr/local/sbin/$(basename "$_src")"
+    _dst="$(self_path)"
     if [ "$_src" != "$_dst" ]; then
         mkdir -p /usr/local/sbin
         install -m 0755 "$_src" "$_dst" || return 1
@@ -293,12 +304,17 @@ install_self() {
 # Шаблон юнита: один файл на все линки, экземпляр — по имени интерфейса.
 # Реассерт зовёт этот же скрипт с LINK_IF из имени экземпляра. $SELF —
 # постоянный путь скрипта (install_self), выставляется до вызова.
-write_unit_template() {
-    cat > "$UNIT_TEMPLATE" <<UNITEOF
+unit_text() {
+    cat <<UNITEOF
 [Unit]
 Description=awg-bot: линк-туннель до шлюза условной маршрутизации (%i)
 After=network-online.target
 Wants=network-online.target
+# Остановка идёт в порядке, обратном запуску: агент сервера гасится раньше линков
+# и закрывает сессии каналов со шлюзами, пока линки стоят. Без порядка при
+# перезагрузке сервера линк снимался первым, конец сессии уходил в снятый
+# интерфейс, и шлюз держал мёртвую сессию до keepalive ядра — десятки минут.
+Before=$AGENT_UNIT
 
 [Service]
 Type=oneshot
@@ -308,10 +324,26 @@ Environment=LINK_IF=%i
 # (порт) и переподнимается, если ядро с ним разошлось.
 ExecStart=$SELF --reassert
 ExecStop=$SELF --down
+# Предел запуска обязателен: агент ждёт конца запуска линков (Before= выше), и
+# oneshot без предела, зависший на awg-quick, держал бы агента и бота вечно.
+# Обычный --reassert — awg-quick up или down/up и чтение таблицы nft, секунды;
+# две минуты покрывают и загрузку модуля ядра на медленном диске.
+TimeoutStartSec=2min
 
 [Install]
 WantedBy=multi-user.target
 UNITEOF
+}
+write_unit_template() {
+    unit_text > "$UNIT_TEMPLATE"
+}
+# Шаблон — наш файл целиком: нынешний только тот, что отрисовала бы unit_text,
+# любая другая строка (прежний выпуск, правка руками) — переписывается. Иначе
+# следующая правка шаблона до стоящих серверов не дошла бы. Свои строки
+# администратор кладёт в drop-in (awg-link@.service.d/), их файл не трогается.
+unit_current() {
+    SELF="$(self_path)"
+    unit_text | cmp -s - "$UNIT_TEMPLATE"
 }
 
 # Исключение линка из маскарада держит таблица nftables awg_bot_guard: бот
@@ -531,12 +563,24 @@ fi
 if [ "$MODE" = "adopt" ]; then
     [ -f "$CONF" ] || { say "ОШИБКА[no_conf]: конфига линка $CONF нет — принимать нечего"; exit 1; }
     SELF="$(install_self)" || { say "ОШИБКА[self_install]: скрипт линка не встал в /usr/local/sbin"; exit 1; }
-    if [ ! -f "$UNIT_TEMPLATE" ] || ! grep -q -- '--down' "$UNIT_TEMPLATE"; then
+    if [ ! -f "$UNIT_TEMPLATE" ] || ! unit_current; then
         write_unit_template
         run systemctl daemon-reload
     fi
     run systemctl enable --now "$UNIT_INSTANCE"
     nat_exempt_check
+    exit 0
+fi
+
+if [ "$MODE" = "unit" ]; then
+    [ -f "$UNIT_TEMPLATE" ] || { say "unit: none"; exit 0; }
+    unit_current && { say "unit: current"; exit 0; }
+    SELF="$(install_self)" || { say "ОШИБКА[self_install]: скрипт линка не встал в /usr/local/sbin"; exit 1; }
+    write_unit_template
+    # Экземпляры не перезапускаются: порядок остановки действует с перечитывания,
+    # а перезапуск линка рвал бы трафик шлюзов ради строки, которой ещё не время.
+    run systemctl daemon-reload
+    say "unit: rewritten"
     exit 0
 fi
 

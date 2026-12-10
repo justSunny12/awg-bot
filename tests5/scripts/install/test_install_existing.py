@@ -730,6 +730,7 @@ class _PostUpdate:
             "update_work_drop",                            # каталог службы хоста с архивом — test_jobs_lock_probe.py
             "update_cleanup_drop",                         # свой временный каталог установщика — test_update_cleanup_dots.py
             "prev_units_save",                             # юниты рядом с прежним кодом — test_update_units_back.py
+            "link_unit_refresh",                           # шаблон юнита линков — test_update_link_unit.py
             "update_post_mark"))                           # отметка второй половины — test_update_post_reboot.py
         prog = (
             "set -euo pipefail\n"

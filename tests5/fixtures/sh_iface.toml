@@ -115,7 +115,7 @@ plan = "человек: скрипт напрямую; команды терми
 status = "человек: скрипт напрямую; команды терминала нет"
 remove = "человек: скрипт напрямую; снятие установки убирает резолвер без скрипта"
 
-# ── сервер: линк пары серверов ───────────────────────────────────────────────
+# ── сервер: линк до шлюза ────────────────────────────────────────────────────
 
 [scripts."routing-link-setup.sh"]
 source = "install/routing-link-setup.sh"
@@ -142,6 +142,7 @@ self = []
 "--join-stage" = "конфиги сопряжения шлюза, подключаемого командой"
 "--join-revert" = "сопряжение назад"
 "--join-drop" = "следы сопряжения прочь"
+"--unit" = "шаблон юнита, отличный от поставки, переписан, юниты перечитаны; линки не тронуты"
 
 [scripts."routing-link-setup.sh".env]
 LINK_IF = "имя интерфейса линка"
@@ -170,6 +171,7 @@ LINK_I1 = "строка I1 шлюзовой стороне (--rekey-stage)"
 [scripts."routing-link-setup.sh".results]
 rekey = ["committed", "dropped", "reverted", "staged"]
 join = ["dropped", "nothing", "reverted", "staged"]
+unit = ["current", "none", "rewritten"]
 
 [scripts."routing-link-setup.sh".reached_by]
 "" = "человек: показ плана"
@@ -610,6 +612,12 @@ who = "установщик curl'ом: снятие прежней устано�
 modes = ["--rollback"]
 dynamic = []
 env = ["LINK_IF"]
+
+[shell."install/lib/update.sh"."routing-link-setup.sh"]
+who = "вторая половина обновления сервера: шаблон юнита линков"
+modes = ["--unit"]
+dynamic = []
+env = ["UNIT_TEMPLATE"]
 
 [shell."install/lib/update.sh"."awg-kernel-install.sh"]
 who = "обновление"
