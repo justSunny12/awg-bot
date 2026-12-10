@@ -120,6 +120,8 @@ def _bodies() -> dict[str, Callable[[], dict[str, Any]]]:
         "join_done": lambda: {"id": V.JOIN_ID},
         "join_done_ok": lambda: {"id": V.JOIN_ID},
         "installed": lambda: {},
+        "ping": lambda: {},
+        "pong": lambda: {},
         "upd": lambda: {"id": UPD_ID, "target": "v5.0.1", "digest": HEX64, "hold": False, "tries": 1, "why": "fleet"},
         "upd_commit": lambda: {"id": UPD_ID},
         "upd_revert": lambda: {"id": UPD_ID, "to": "v5.0.0"},

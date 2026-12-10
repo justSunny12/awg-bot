@@ -8,8 +8,8 @@
 документ, линк, сопряжение, смена ключей (её слова, собранные первым шагом), затем верхние (`Rider.opened`:
 набор обновлений, резервная копия, переход). Порядок тот же, что у 4.2.0.
 
-Слова шлюза — по виду: часть, назвавшая вид (`Words.kinds`; тело — с `ts` конверта), иначе верхний модуль семейства
-вида (`Rider.family`).
+Слова шлюза — по виду: проба `ping` — ответ `pong` самим каналом; часть, назвавшая вид (`Words.kinds`; тело — с `ts`
+конверта), иначе верхний модуль семейства вида (`Rider.family`).
 Ответные слова уходят той же сессии сразу и по порядку. Незнакомый вид (и вид без исполнителя) — строка журнала раз на вид за сессию; обязательное поле не по форме — слово отброшено строкой
 журнала, сессия цела. Сбой части на слове — отказ сессии (строка журнала), а не падение слушателя: шлюз придёт
 снова. Строка не принята конвертом (подпись, повтор, порча) — отказ сессии с кодом.
@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 from typing import Callable, Mapping, Sequence
 
+from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out, Words
 from awgbot.agent.slots.needs import Rider
@@ -37,6 +38,8 @@ log = logging.getLogger("awgbot.agent.slots")
 
 # части, чьи слова возит канал, в порядке «что шлюзу сразу» после `role`; смена ключей — первым шагом и последней
 PARTS = ("gw", "cfg", "join", "rekey")
+# слова шлюза — самому каналу (проба жизни сервера): часть, назвавшая такое, — ошибка сборки, а не выбор «кто первый»
+OWN = frozenset({"ping"})
 
 
 def providers(ctx: Ctx) -> list[tuple[str, Words]]:
@@ -56,10 +59,13 @@ def providers(ctx: Ctx) -> list[tuple[str, Words]]:
 
 
 def table(ctx: Ctx, parts: Sequence[tuple[str, Words]]) -> dict[str, Words]:
-    """Вид слова шлюза → часть; два исполнителя одного вида — первый по порядку (строка журнала)."""
+    """Вид слова шлюза → часть; два исполнителя одного вида — первый по порядку (строка журнала); слово самого
+    канала (`OWN`) в перечне части — `AssemblyError`."""
     out: dict[str, Words] = {}
     for name, words in parts:
         for kind in words.kinds():
+            if kind in OWN:
+                raise AssemblyError(f"часть {name} назвала слово канала {kind}")
             if kind in out:
                 if ctx.live.tell_once(f"words_twice:{kind}"):
                     log.warning("slots: вид %s назвали две части — берёт первая, не %s", kind, name)
@@ -182,6 +188,11 @@ def _loop(ctx: Ctx, sess: Sess, by_kind: Mapping[str, Words], ups: Sequence[Ride
         msg = _parse(sess, raw)
         if msg is None:
             continue
+        if msg.kind == "ping":
+            # проба шлюза: молчание на неё шлюз сочтёт отказом сервера и порвёт сессию
+            if not emit(ctx, sess, (("pong", {}),)):
+                return
+            continue
         words = by_kind.get(msg.kind)
         if words is not None:
             outs: Sequence[Out] = words.word(slot, stamped(msg, raw))
@@ -230,4 +241,4 @@ def _closed(ctx: Ctx, slot: SlotId, parts: Sequence[tuple[str, Words]], ups: Seq
             log.warning("slots: верхний модуль %s на закрытии сессии слота %s: %s", up.family, slot, e)
 
 
-__all__ = ["PARTS", "emit", "providers", "riders", "run", "stamped", "table", "unknown"]
+__all__ = ["OWN", "PARTS", "emit", "providers", "riders", "run", "stamped", "table", "unknown"]

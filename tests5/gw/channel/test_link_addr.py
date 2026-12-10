@@ -88,6 +88,7 @@ def test_an_unread_conf_in_the_last_walk_never_retires_the_client(ch):
     for _ in range(4):
         ch.st.tick("gw.channel.watch")
         ch.advance(400)
+        _talk(srv)
     ch.st.tick("gw.channel.watch")
     ch.mark()
     assert not srv.peer.closed and ch.api.state().online
@@ -98,10 +99,12 @@ def test_an_unread_walk_does_not_reset_the_gone_count(ch):
     ch.scene.conf = None
     ch.st.tick("gw.channel.watch")                       # «нет» — счёт пошёл
     ch.advance(300)
+    _talk(srv)                                           # сессию закрывает счёт «конфига нет», а не проба
     ch.scene.conf_read = False
     ch.st.tick("gw.channel.watch")                       # не прочитан — счёт стоит, но не сброшен
     ch.scene.conf_read = True
     ch.advance(301)
+    _talk(srv)
     ch.st.tick("gw.channel.watch")
     assert srv.peer.wait_closed(), "непрочитанный обход сбросил счёт «конфига нет»"
 
@@ -113,5 +116,12 @@ def test_a_plumbing_refusal_leaves_the_session(ch):
     for _ in range(3):
         ch.st.tick("gw.channel.watch")
         ch.advance(700)
+        _talk(srv)
     ch.mark()
     assert not srv.peer.closed and wait(lambda: ch.api.state().online)
+
+
+def _talk(srv) -> None:
+    """Сервер сказал слово (и шлюз его разобрал): тишина не копится, проба жизни сервера сессию не трогает."""
+    srv.role_again()
+    assert srv.peer.wait_idle()

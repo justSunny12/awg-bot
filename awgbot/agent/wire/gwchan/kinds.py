@@ -36,7 +36,7 @@ Family = Literal["session", "snapshot", "cfg", "lists", "own", "svc", "keep", "r
                  "restore"]
 Phase = Literal["first", "live", "join"]         # first — первое слово стороны; join — и в сессии сопряжения
 Kind = Literal[
-    "hello", "role", "need_release", "ask", "snap", "delta", "cfg", "cfg_ack",
+    "hello", "role", "need_release", "ask", "ping", "pong", "snap", "delta", "cfg", "cfg_ack",
     "lists", "lists_part", "lists_ok", "lists_ack", "own_ev", "own_set", "own_ack",
     "svc", "peer_svc", "peer_svc_ack", "keep", "keep_ok", "keep_none", "keep_back",
     "link_next", "link_go", "link_cancel", "link_ack", "link_done",
@@ -91,6 +91,10 @@ WORDS: Final[Mapping[Kind, Word]] = {
     "need_release": Word("server", "session", phase=("first", "join"), fields={
         "nonce": F("nonce"), "need": F("ver"), "line": F("ver")}),
     "ask": Word("server", "session", fields={"what": F("ask_what")}),
+    # проба жизни сервера: жёсткий отказ сервера не шлёт FIN, а канал в простое молчит — шлюз после долгой тишины
+    # сервера шлёт `ping`, сервер отвечает `pong`; ответом шлюз считает любое слово сервера
+    "ping": Word("gateway", "session"),
+    "pong": Word("server", "session"),
     # ── снимок шлюза ─────────────────────────────────────────────────────────
     "snap": Word("gateway", "snapshot", pad=512, fields={"*": F("snapshot")}),   # поля — snapshot.FIELDS
     "delta": Word("gateway", "snapshot", pad=256, fields={"*": F("snapshot_delta"), "rev": F("int")}),

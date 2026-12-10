@@ -288,3 +288,9 @@ def test_first_of_a_server_word_without_line_is_foreign():
     assert kinds.first("server", _raw("role", body)) is None
 
 
+@pytest.mark.parametrize("kind,side", [("ping", "gateway"), ("pong", "server")])
+def test_the_probe_words_are_bare_session_words(kind, side):
+    """Проба жизни сервера: без полей и добивки, в обычной сессии; ответ на пробу шлёт сервер."""
+    w = kinds.WORDS[kind]
+    assert (w.side, w.family, dict(w.fields), w.pad, w.phase) == (side, "session", {}, 0, ("live",))
+    assert kinds.parse(side, {"t": kind, "seq": 2, "ts": 0}).body == {}

@@ -22,7 +22,7 @@ import re
 from typing import TYPE_CHECKING, Final, Mapping
 
 from awgbot.agent.gw.channel import filekind
-from awgbot.agent.gw.channel._ctx import Ctx, Relayed
+from awgbot.agent.gw.channel._ctx import WATCH_JOB, Ctx, Relayed
 from awgbot.agent.gw.channel.model import OFFLINE, RELAY, RELAY_WAIT_S, RelayEnd, RelayWhy
 from awgbot.agent.gw.channel.model import Relay as RelayState
 from awgbot.agent.wire.gwchan import reasons
@@ -171,8 +171,11 @@ class Relay:
             self._settle(raw, verdict)
         finally:
             with live.lock:
-                if live.relay is w:
+                ended = live.relay is w
+                if ended:
                     live.relay = None
+            if ended:
+                self._ctx.timer.wake(WATCH_JOB)           # проба, снятая на передачу, — снова в счёт
 
     def _follow(self, w: Relayed) -> Verdict | None:
         ctx, live = self._ctx, self._ctx.live

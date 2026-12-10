@@ -96,10 +96,18 @@ def broken_of(detail: str) -> Broken:
 RELAY_WAIT_S: Final = 180                        # ответ сервера на переданную копию — от ухода последней части
 RETRY_AFTER_S: Final = 600                       # просить повтор доставки — отказ стоит дольше и с прошлой просьбы прошло
 QUEUE_PER_KIND: Final = 8                        # слов, которые обязаны дойти, — не больше на вид
-SESSION_PAUSES_S: Final = (5, 15, 45, 135, 300)  # паузы переподключения (со сдвигом ±40 %)
+# паузы переподключения (со сдвигом ±40 %): короткие — сервер, вернувшийся после остановки, застаёт шлюз в паузе
+# не дольше минуты; ровный ритм сдвиг и так ломает
+SESSION_PAUSES_S: Final = (5, 15, 45)
 LINK_GONE_S: Final = 600                         # конфиг линка пропал дольше — клиент гасится, пока конфиг не вернётся
+# проба жизни сервера (`ping`): тишина сервера в открытой обычной сессии дольше порога (со сдвигом ±40 %, заново на
+# каждую пробу и на каждую сессию) — проба; ни одного слова сервера за `PONG_S` — сессия закрыта. Роль аварийная:
+# жёсткий отказ сервера без FIN; порог вдвое короче срока «сессии не быть» у сервера — шлюз узнаёт раньше, чем сервер
+# снял бы сессию сам. `PONG_S` с запасом: сервер разбирает слова сессии по одному, занятый обработчик задержит ответ
+PROBE_QUIET_S: Final = 300
+PONG_S: Final = 60
 SETTINGS: Final = ()
 
-__all__ = ["Broken", "Delivery", "LINK_GONE_S", "MSG_OVERHEAD", "OFFLINE", "QUEUE_PER_KIND", "RELAY",
-           "RELAY_WAIT_S", "RETRY_AFTER_S", "Relay", "RelayEnd", "RelayWhy", "Role", "SESSION_PAUSES_S", "SETTINGS", "Server", "State", "Traffic",
-           "broken_of"]
+__all__ = ["Broken", "Delivery", "LINK_GONE_S", "MSG_OVERHEAD", "OFFLINE", "PONG_S", "PROBE_QUIET_S",
+           "QUEUE_PER_KIND", "RELAY", "RELAY_WAIT_S", "RETRY_AFTER_S", "Relay", "RelayEnd", "RelayWhy", "Role",
+           "SESSION_PAUSES_S", "SETTINGS", "Server", "State", "Traffic", "broken_of"]

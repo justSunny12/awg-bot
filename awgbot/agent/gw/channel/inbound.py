@@ -1,8 +1,9 @@
 """inbound.py — от принятого первого слова сервера до конца сессии: линия, открытие, раздача слов, закрытие.
 
 Слова сервера — по виду: слова самого канала (`role` — что сервер сказал о себе, `ask` — просьба о снимке целиком,
-`rst_done` — ответ на переданную копию) разбирает канал; прочие — часть, назвавшая вид (`Part.words`), очередью
-обработки по порядку прихода.
+`pong` — ответ на пробу, `rst_done` — ответ на переданную копию) разбирает канал; прочие — часть, назвавшая вид
+(`Part.words`), очередью обработки по порядку прихода. Любая строка, принятая конвертом, — отметка «сервер жив» для
+пробы такта `watch` (ответом на пробу считается любое слово сервера, `pong` сверх отметки ничего не делает).
 Незнакомый вид (и вид без части, слово стороны шлюза) — строка журнала раз на вид
 за сессию; обязательное поле не по форме — слово отброшено строкой журнала, сессия цела. Строка не принята конвертом
 (подпись, повтор, порча) или длиннее предела — разрыв.
@@ -15,7 +16,7 @@ from typing import Final, Mapping
 from awgbot.agent.gw.channel import parts as parts_mod
 from awgbot.agent.gw.channel import push
 from awgbot.agent.gw.channel import server as server_mod
-from awgbot.agent.gw.channel._ctx import Ctx
+from awgbot.agent.gw.channel._ctx import WATCH_JOB, Ctx
 from awgbot.agent.gw.channel.model import Server
 from awgbot.agent.gw.channel.relay import Relay
 from awgbot.agent.gw.channel.session import LINE_LIMIT, Sess, handle
@@ -140,12 +141,17 @@ class Inbound:
                     sess.put_flush()                      # ответ на документ — раньше снимка с прежними отпечатками
                     push.guarded(ctx, sess, full=True)    # не собран — сессия живёт, следующий уйдёт целиком
                 live.sess, live.since = sess, ctx.clock.moment()
+                # счёт тишины для пробы — с открытия, порог тянется заново: проба прежней сессии сюда не переходит
+                live.heard, live.quiet, live.pinged = ctx.monotonic(), None, None
         if held:
             log.info("канал линка: подключения остановлены — сессия не начата")
             sess.close()
             return
         sess.start()
         log.info("канал линка: на связи с сервером%s", " (сопряжение)" if sess.joining else "")
+        if not sess.joining:
+            # первый шаг пробы — сразу, а не с ближайшим коммитом `gw.host`: такт монитора бывает раз в сутки
+            ctx.timer.wake(WATCH_JOB)
         server_closed = False
         try:
             if sess.joining:
@@ -191,6 +197,7 @@ class Inbound:
                 log.warning("канал линка: слово с сервера отвергнуто — %s", e.code)
                 return False
             sess.last_in = seq_of(raw)
+            ctx.live.heard = ctx.monotonic()              # только после конверта: чужая строка жизнь не доказывает
             self._take(sess, table, raw)
         return False
 
@@ -208,6 +215,8 @@ class Inbound:
             if not sess.joining:
                 self._role(msg.body)
             return
+        if kind == "pong":
+            return                                        # отметку «сервер жив» уже поставил цикл чтения
         if kind == "ask":
             if msg.body.get("what") == "snap":
                 self._ctx.store.turn()                    # коммит будит такт снимка `gw.mon`: он положит свежий

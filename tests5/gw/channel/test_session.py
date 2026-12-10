@@ -1,5 +1,5 @@
 """Жизнь сессии канала со стороны шлюза: куда и с чем подключается, приветствие и нонсы, порядок вызовов частей,
-закрытие, переподключение с паузами, «линк ожил — сразу», конфиг линка пропал — клиент гасится, пока он не
+закрытие, переподключение с паузами, конфиг линка пропал — клиент гасится, пока он не
 вернётся; подключения остановлены и снова разрешены; открытие сессии будит такт снимка модуля выше.
 
 Цена ошибки: шлюз стучится не туда или не с тем ключом — сервер его не слышит, документ и ответы не ходят; части
@@ -161,7 +161,7 @@ def test_a_silent_server_is_given_up_and_redialled(ch):
 
 # ── переподключение ──────────────────────────────────────────────────────────
 
-def test_reconnect_pauses_grow_and_stay_at_five_minutes_with_a_shift_of_forty_percent(ch):
+def test_reconnect_pauses_grow_and_stay_at_forty_five_seconds_with_a_shift_of_forty_percent(ch):
     """Пауза — ступень, умноженная на сдвиг из 0,6–1,4; после верхней ступени — она же. Сдвиг у каждой паузы свой
     (ровный ритм попыток — маячок в туннеле)."""
     plan = (0.6, 1.4, 1.0, 0.6, 1.4, 0.9, 1.1)
@@ -169,7 +169,7 @@ def test_reconnect_pauses_grow_and_stay_at_five_minutes_with_a_shift_of_forty_pe
     ch.jitter.value = lambda lo, hi: next(shifts)
     ch.net.refuse(100)
     ch.run()
-    for step, (pause, shift) in enumerate(zip(SESSION_PAUSES_S + (300, 300), plan)):
+    for step, (pause, shift) in enumerate(zip(SESSION_PAUSES_S + (45,) * 4, plan)):
         assert ch.waiter.wait_asked(step + 1), f"ступень {step}: шлюз не встал в паузу"
         assert ch.waiter.asked[step] == pause * shift, (step, ch.waiter.asked)
         n = ch.net.count()
@@ -180,24 +180,9 @@ def test_reconnect_pauses_grow_and_stay_at_five_minutes_with_a_shift_of_forty_pe
     assert set(ch.jitter.calls) == {(0.6, 1.4)}, ch.jitter.calls
 
 
-def test_a_link_that_came_back_redials_at_once_without_waiting_for_the_pause(ch):
-    """Линк лёг и ожил (коммит `gw.host`), а сессии нет — такт `watch` переподключает сразу."""
-    ch.net.refuse(1)
-    ch.scene.alive = False
-    ch.run()
-    assert ch.net.wait_dials(1)
-    assert ch.waiter.wait_asked(1), "шлюз не встал в паузу после отказа"
-    st = ch.st
-    st.tick("gw.channel.watch")                  # такт видит мёртвый линк
-    ch.scene.alive = True
-    st.commit_of("gw.host")
-    assert "gw.channel.watch" in st.sched.woken(), st.sched.woken()
-    st.sched.run_woken()
-    assert ch.net.wait_dials(2), "оживший линк ждёт паузы переподключения"
-
-
-def test_a_link_alive_all_along_does_not_cut_the_pause(ch):
-    """Побудка — только когда линк был мёртв на прошлом такте: живой линк паузы не сокращает."""
+def test_a_commit_of_the_plumbing_does_not_cut_the_pause(ch):
+    """Коммит `gw.host` будит такт `watch`, но паузу переподключения не сокращает: паузу будят только возврат
+    конфига линка и разрешение подключений."""
     ch.net.refuse(1)
     ch.run()
     assert ch.waiter.wait_asked(1)

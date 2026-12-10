@@ -51,9 +51,14 @@ def test_the_part_port_has_six_methods():
     assert part == {"name", "hello", "words", "opened", "closed", "port"}, part
 
 
-def test_the_reconnect_pauses_grow_to_five_minutes():
-    assert model.SESSION_PAUSES_S == (5, 15, 45, 135, 300)
+def test_the_reconnect_pauses_grow_to_forty_five_seconds():
+    assert model.SESSION_PAUSES_S == (5, 15, 45)
     assert list(model.SESSION_PAUSES_S) == sorted(set(model.SESSION_PAUSES_S)), "паузы обязаны расти"
+
+
+def test_the_probe_terms():
+    assert model.PROBE_QUIET_S == 300
+    assert model.PONG_S == 60
 
 
 def test_the_limits_and_terms():

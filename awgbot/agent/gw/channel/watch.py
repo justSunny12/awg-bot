@@ -1,10 +1,14 @@
-"""watch.py — такт `gw.channel.watch` (будится коммитом `gw.host`): линк ожил — переподключиться, порт канала в юните
-сменился — переподключиться на новый, конфига линка нет — погасить клиента.
+"""watch.py — такт `gw.channel.watch` (будится коммитом `gw.host` и своим моментом): сервер долго молчит — проба,
+порт канала в юните сменился — переподключиться на новый, конфига линка нет — погасить клиента.
 
-Линк лёг и поднялся. Жёсткая перезагрузка сервера не шлёт FIN, а канал в простое сам ничего не отправляет и RST не
-получит: сессия висела бы «открытой» днями. Линк, который лёг и поднялся, значит, что прежней сессии на той стороне
-нет наверняка: открытая сессия рвётся (переподключение — обычной паузой), а пауза без сессии будится сразу и счёт
-пауз — с начала. Ноль пакетов сверх того, что и так идёт.
+Проба жизни сервера. Жёсткий отказ сервера (питание, сброс ВМ) не шлёт FIN, а канал в простое сам ничего не
+отправляет и RST не получит: сессия висела бы «открытой», а сервер, поднявшись, ждал бы шлюз, который считает себя на
+связи. Сервер молчит в открытой обычной сессии дольше порога (`PROBE_QUIET_S` со сдвигом ±40 %) — шлюз шлёт `ping`;
+ответом считается любое слово сервера (отметку ставит цикл чтения после проверки конверта). Слово было — проба снята,
+порог тянется заново; за `PONG_S` ни слова — сессия закрыта, переподключение — первой паузой лестницы. Сессию
+сопряжения проба не меряет (сервер разбирает в ней только слова сопряжения), передачу копии — тоже: сервер молчит,
+пока собирает части, и проба порвала бы передачу. Такт возвращает момент следующего шага пробы — от такта монитора,
+который его будит, проба не зависит. Чаще не пробуем: роль пробы аварийная, а ровный частый ритм — маячок на линке.
 
 Конфиг линка пропал. Есть ли он, такт узнаёт из несекретных фактов последнего обхода `gw.host`
 (`plumbing().contract` и `link_print`: оба пусты — конфига нет, оба `None` — не прочитан); секретный конфиг ради
@@ -20,10 +24,13 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import Final
 
 from awgbot.agent.gw.channel._ctx import Ctx
-from awgbot.agent.gw.channel.model import LINK_GONE_S
+from awgbot.agent.gw.channel.client import SHIFT
+from awgbot.agent.gw.channel.model import LINK_GONE_S, PONG_S, PROBE_QUIET_S
+from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.link import DEFAULT_PORT
 from awgbot.proto.types import Moment
 
@@ -35,12 +42,13 @@ class Watch:
         self._ctx: Final = ctx
 
     def tick(self) -> Moment | None:
-        later = self._conf()
-        self._link()
+        conf = self._conf()
         self._port()
-        return later
+        probe = self._probe()
+        due = [s for s in (conf, probe) if s is not None]
+        return self._ctx.clock.after(min(due)) if due else None
 
-    def _conf(self) -> Moment | None:
+    def _conf(self) -> int | None:
         ctx = self._ctx
         live = ctx.live
         try:
@@ -65,33 +73,16 @@ class Watch:
         now = ctx.monotonic()
         if live.gone_since is None:
             live.gone_since = now
-            return ctx.clock.after(LINK_GONE_S + 1)
+            return LINK_GONE_S + 1
         gone = now - live.gone_since
         if gone < LINK_GONE_S:
-            return ctx.clock.after(int(LINK_GONE_S - gone) + 1)
+            return int(LINK_GONE_S - gone) + 1
         live.retired = True
         log.info("канал линка: конфига линка нет %d мин — обвязку сняли, клиент канала гашу", int(gone // 60))
         sess = live.sess
         if sess is not None:
             sess.close()
         return None
-
-    def _link(self) -> None:
-        ctx = self._ctx
-        live = ctx.live
-        try:
-            alive = bool(ctx.host.link().alive)
-        except Exception as e:                            # noqa: BLE001 — не узнать: прежнее «был ли жив» остаётся
-            log.debug("канал линка: линк не прочитан: %s", e)
-            return
-        was, live.link_ok = live.link_ok, alive
-        if was is False and alive:
-            sess = live.sess
-            if sess is not None:
-                log.info("канал линка: линк восстановился — переподключаюсь")
-                sess.close()
-            else:
-                live.kick.set()
 
     def _port(self) -> None:
         ctx = self._ctx
@@ -108,6 +99,44 @@ class Watch:
         if want != live.port and live.sess is sess:
             log.info("канал линка: порт канала сменился (%s → %s) — переподключаюсь", live.port, want)
             live.redial()
+
+    def _probe(self) -> int | None:
+        """Шаг пробы жизни сервера (см. шапку); ответ — через сколько секунд следующий шаг (`None` — пробы нет)."""
+        ctx = self._ctx
+        live = ctx.live
+        with live.lock:
+            sess = live.sess
+            if sess is None or not sess.alive or sess.joining or live.relay is not None or live.heard is None:
+                live.pinged = None                        # проба не ждёт ответа там, где её не шлют
+                return None
+            now = ctx.monotonic()
+            if live.pinged is not None and live.heard >= live.pinged:
+                live.pinged, live.quiet = None, None      # сервер сказал слово — проба снята, порог тянется заново
+            expired = False
+            if live.pinged is not None:
+                left = live.pinged + PONG_S - now
+                if left > 0:
+                    return _secs(left)
+                live.pinged, expired = None, True
+            else:
+                if live.quiet is None:
+                    live.quiet = PROBE_QUIET_S * ctx.jitter(1 - SHIFT, 1 + SHIFT)
+                silent = now - live.heard
+                if silent < live.quiet:
+                    return _secs(live.quiet - silent)
+                live.pinged = now
+        if expired:
+            log.info("канал линка: сервер не ответил на пробу — переподключаюсь")
+            sess.close()
+            return None
+        if not sess.put("ping", kinds.build("ping", {})):
+            return None                                   # сессия кончилась между проверкой и постановкой
+        return PONG_S
+
+
+def _secs(left: float) -> int:
+    """Секунды до следующего шага: не раньше срока (такт, пришедший раньше, только посчитает остаток заново)."""
+    return max(1, math.ceil(left))
 
 
 __all__ = ["Watch"]

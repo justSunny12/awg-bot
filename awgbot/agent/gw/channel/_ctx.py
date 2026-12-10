@@ -2,15 +2,16 @@
 
 Память процесса (`Live`) — то, что живёт до конца процесса и в базу не идёт: открытая сессия, с какого момента,
 линия второй стороны (`need`), отправленный снимок и его номер, последний снимок от монитора, счёт собственных байт
-(с накладными на слово), идущая передача копии (она же — занятость «одна передача за раз»), побудка цикла подключения, «линк был жив на прошлом
-такте», с какого момента нет конфига линка и погашен ли клиент, остановлены ли подключения (`hold`), просьба
+(с накладными на слово), идущая передача копии (она же — занятость «одна передача за раз»), побудка цикла подключения,
+проба жизни сервера (когда сервер говорил последним, порог тишины этой пробы, когда ушла проба — по монотонным
+часам), с какого момента нет конфига линка и погашен ли клиент, остановлены ли подключения (`hold`), просьба
 переподключиться без паузы (`reconnect`), порт нынешней попытки и откуда он, моменты просьб о повторе доставок.
 """
 from __future__ import annotations
 
 import threading
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Callable, Final
 
 from awgbot.agent.gw.channel.needs import Part
 from awgbot.agent.gw.channel.model import MSG_OVERHEAD, Delivery
@@ -29,6 +30,9 @@ if TYPE_CHECKING:
     from awgbot.agent.gw.channel.session import Sess
 
 Wait = Callable[[threading.Event, float], bool]
+
+# такт `watch`: его будят сборка (коммит `gw.host`) и части, после которых проба должна пересчитать свой шаг
+WATCH_JOB: Final = "gw.channel.watch"
 
 
 @dataclass
@@ -77,7 +81,9 @@ class Live:
     relay: Relayed | None = None                 # идущая передача копии: есть — вторая получает busy{why: relay}
     kick: threading.Event = field(default_factory=threading.Event)       # будит паузу цикла подключения
     stopping: bool = False
-    link_ok: bool | None = None
+    heard: float | None = None                   # последнее принятое слово сервера в сессии (и её открытие)
+    quiet: float | None = None                   # порог тишины нынешней пробы со сдвигом; `None` — ещё не вытянут
+    pinged: float | None = None                  # проба ушла и ждёт слова сервера
     gone_since: float | None = None
     retired: bool = False
     held: bool = False                           # подключения остановлены (`hold`)
@@ -136,4 +142,4 @@ class Ctx:
         return self.clock.now().timestamp()
 
 
-__all__ = ["Ctx", "Live", "Relayed", "Wait"]
+__all__ = ["Ctx", "Live", "Relayed", "WATCH_JOB", "Wait"]

@@ -10,12 +10,12 @@
 Аргументы (договор сборки сверх общего вида):
 - `host` — `gw.host.api.Api`: `link_conf()` (на каждую попытку: ключ подписи — из `PrivateKey` секции
   `[Interface]`, свой адрес линка — из её `Address`, первая запись IPv4 /30 → адрес сервера в /30; `None` — конфига
-  линка нет), `link()` (свой адрес линка — только когда в конфиге его нет; «линк жив» — такт `watch`), `env()` (порт
+  линка нет), `link()` (свой адрес линка — только когда в конфиге его нет; «линк жив» — `Server.carries`), `env()` (порт
   канала `channel_port`; не прочитан или `None` — порт по умолчанию `wire.gwchan.link.DEFAULT_PORT`), `plumbing()`
   (такт `watch`: есть ли конфиг линка — по штампу `contract`: `""` — нет, `None` — не узнать);
 - `updates` — `updates.api.Api`: `alive(reason="channel")` на первое подписанное слово сервера в каждой новой сессии;
 - `parts` — место порта `needs.Part`: части кортежем в порядке слоёв; берётся при каждой новой сессии и при чтении порта (не при сборке). Слово, названное двумя частями, слово самого канала
-  (`role`, `need_release`, `ask`, `rst_done`) или слово стороны шлюза в `Part.words()` — `AssemblyError` в долгой
+  (`role`, `need_release`, `ask`, `pong`, `rst_done`) или слово стороны шлюза в `Part.words()` — `AssemblyError` в долгой
   задаче (попытка подключения не идёт);
 - `transport` — шов соединения (`transport.Transport`: `connect(addr, port, timeout_s) -> Conn`, отказ — `OSError`;
   `Conn` — `readline(limit, timeout_s)` (`b""` — конец, `None` — за срок строки нет, длиннее `limit` —
@@ -74,7 +74,7 @@ import threading
 import time
 from typing import Callable, Final
 
-from awgbot.agent.gw.channel._ctx import Ctx, Live, Wait
+from awgbot.agent.gw.channel._ctx import WATCH_JOB, Ctx, Live, Wait
 from awgbot.agent.gw.channel.api import Api
 from awgbot.agent.gw.channel.needs import Part
 from awgbot.agent.gw.channel.client import Client
@@ -92,7 +92,6 @@ from awgbot.agent.updates import api as updates_api
 
 NAME: Final = MODULE
 SESSION_TASK: Final = "gw.channel.session"
-WATCH_JOB: Final = "gw.channel.watch"
 
 
 def _event_wait(event: threading.Event, timeout_s: float) -> bool:

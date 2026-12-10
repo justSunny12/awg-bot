@@ -177,8 +177,8 @@ def split(blob: str, size: int = CHUNK) -> list[str]:
 
 def tcp_keepalive(sock: object, *, idle: int = KEEPALIVE_IDLE, interval: int = KEEPALIVE_INTERVAL,
                   count: int = KEEPALIVE_COUNT) -> bool:
-    """Включить TCP keepalive на сокете сессии (поток ядра, не прикладной байт: в простое канал сам не
-    шлёт ничего); `False` — не вышло (не Linux), сессия работает и так."""
+    """Включить TCP keepalive на сокете сессии (поток ядра, не прикладной байт: в простое канал шлёт только
+    редкую пробу шлюза `ping`/`pong` — `gw/channel/watch.py`); `False` — не вышло (не Linux), сессия работает и так."""
     extra = getattr(sock, "get_extra_info", None)
     raw = extra("socket") if extra is not None else sock
     setsockopt = getattr(raw, "setsockopt", None)
