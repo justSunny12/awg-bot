@@ -1,5 +1,5 @@
 """schedtask.py — долгие задачи модулей (`sched.Task`): поток на задачу от старта до остановки процесса,
-перезапуск с растущей паузой, побудка на остановку.
+перезапуск с растущей паузой, побудка на остановку; и затвор такта (`Slot`) — состояние одного такта у планировщика.
 
 Правила — шапка `sched.py` (`Task`). Задачи регистрирует и запускает планировщик (`schedrun.Scheduler`); задача
 идёт работой процесса (`Flight.work`), и остановка её ждёт.
@@ -12,10 +12,27 @@ import threading
 from typing import Callable, Final, Iterable, Sequence
 
 from .host.client import Flight
-from .sched import TASK_PAUSE_S, JobError, Task, task_problem
+from .sched import TASK_PAUSE_S, Every, Job, JobError, Task, When, task_problem
 from .schedlog import task_failed
 
 log = logging.getLogger("awgbot.kernel.sched")
+
+
+class Slot:
+    """Такт в планировщике: один запуск за раз, разбуженный во время хода — ещё раз после него."""
+
+    def __init__(self, job: Job, when: When) -> None:
+        self.job: Final = job
+        self.lock: Final = threading.Lock()
+        self.running = False
+        self.again = False
+        self.started = float("-inf")             # момент последнего запуска (монотонный); не было — давно
+        self.fails = 0                           # сбоев подряд: от него пауза повтора такта без расписания
+        self.away = False                        # повтор после сбоя ждёт из-за пропажи службы хоста
+        self.woken = False                       # ход поднят возвратом службы хоста: на этой ступени — уже был
+        self.when: When = when                   # расписание, которое сейчас стоит
+        # период при регистрации: пересчёт по настройке держит сдвиг той же доли периода
+        self.every: Final = when.seconds if isinstance(when, Every) else 0
 
 
 def wake_tasks(tasks: Iterable[Task]) -> None:
@@ -87,4 +104,4 @@ class Tasks:
         return float(TASK_PAUSE_S[0]) if self._mono() - began > TASK_PAUSE_S[1] else pause
 
 
-__all__ = ["Tasks", "wake_tasks"]
+__all__ = ["Slot", "Tasks", "wake_tasks"]

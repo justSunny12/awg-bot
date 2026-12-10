@@ -79,6 +79,12 @@ def _calm(e: BaseException) -> str:
     return ""
 
 
+def host_gone(e: BaseException) -> bool:
+    """Ход упал оттого, что служба хоста пропала (отказ транспорта), а не отказала живой: её возврат — повод
+    повторить ход, не дожидаясь шага (`Scheduler.host_back`)."""
+    return isinstance(e, HostRefused) and gone(e.refusal)
+
+
 def job_failed(name: str, when: object, fails: int, e: BaseException) -> float | None:
     """Строка журнала об упавшем ходе такта (зовётся из обработчика исключения `e`); ответ — через сколько секунд
     повторить ход, `None` — не повторять: такт с расписанием ждёт его. Такт без расписания (и такт старта: его
@@ -117,4 +123,4 @@ def task_failed(name: str, e: BaseException, pause: float, away: bool) -> bool:
     return True
 
 
-__all__ = ["SKIP_EVERY_S", "SKIP_FMT", "SkipLog", "job_failed", "task_failed"]
+__all__ = ["SKIP_EVERY_S", "SKIP_FMT", "SkipLog", "host_gone", "job_failed", "task_failed"]

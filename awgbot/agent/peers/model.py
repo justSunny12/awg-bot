@@ -170,7 +170,7 @@ DOWN: Final = "down"                                     # конфиг уже �
 SCRIPT: Final = "script"                               # заведение интерфейса не удалось: `data.end`, `data.ran_why`
                                                          # (`core.model.Why`), `data.detail` (SysText)
 # отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`; «занято тем же заданием» —
-# её `busy{why: job}` как есть
+# её `busy{why: job, kind}` как есть
 
 # ── настройки ────────────────────────────────────────────────────────────────
 # имя интерфейса,

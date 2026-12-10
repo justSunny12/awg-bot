@@ -16,10 +16,12 @@ from __future__ import annotations
 import re
 from typing import Final, cast, get_args
 
+from awgbot.core.job.model import JobKind
 from awgbot.proto.errors import ApiError, HostCode, HostRefusal, RemoteError, clip
 from awgbot.proto.types import sys_text
 
 _CODES: Final = frozenset(get_args(HostCode))
+_KINDS: Final = frozenset(get_args(JobKind))
 _ERRNO: Final = re.compile(r"E[A-Z0-9]{2,15}")
 _LATER: Final = frozenset({"absent", "connect", "unsent"})       # `unavailable`, повтор которого имеет смысл
 _UNSURE: Final = frozenset({"io", "closed"})                    # `unavailable` после того, как вызов ушёл
@@ -46,9 +48,10 @@ def os_word(e: ApiError) -> str:
 
 def refusal(op: str, e: RemoteError) -> HostRefusal:
     """Перевод отказа провода службы хоста один в один: `code` — имя отказа, `why`, `detail` и
-    `path` — из данных отказа (прочие данные не вливаются). Имя отказа вне видов службы хоста
-    (`internal`, `version`, `frame`, …) — `unavailable` с этим именем в `why`: служба хоста операцию
-    не исполнила, а что с ней, агенту не узнать."""
+    `path` — из данных отказа (прочие данные не вливаются); у `busy{why: job}` — и `kind`, вид идущего
+    задания, если он из перечня видов (`JobKind`; чужое слово — пусто: «вид не назван», не текст). Имя
+    отказа вне видов службы хоста (`internal`, `version`, `frame`, …) — `unavailable` с этим именем в
+    `why`: служба хоста операцию не исполнила, а что с ней, агенту не узнать."""
     why = e.data.get("why")
     code = e.name if e.name in _CODES else "unavailable"
     reason = (str(why) if isinstance(why, str) else "") if e.name in _CODES else e.name
@@ -56,22 +59,32 @@ def refusal(op: str, e: RemoteError) -> HostRefusal:
     path = e.data.get("path")
     return HostRefusal(op=clip(op), code=cast(HostCode, code), why=clip(reason),
                        detail=sys_text(detail) if detail else "",
-                       path=str(path)[:4096] if isinstance(path, str) and code == "failed" else "")
+                       path=str(path)[:4096] if isinstance(path, str) and code == "failed" else "",
+                       kind=job_kind(code, reason, e.data.get("kind")))
+
+
+def job_kind(code: str, why: str, kind: object) -> str:
+    """Вид идущего задания из данных отказа: только у `busy{why: job}` и только слово перечня `JobKind`; иное
+    (чужое слово, не строка) — пусто. Одно сужение у перевода с провода службы хоста и у разбора вложенной формы
+    `unavailable{via: core}`."""
+    return kind if code == "busy" and why == "job" and isinstance(kind, str) and kind in _KINDS else ""
 
 
 def host_part(refusal: HostRefusal) -> dict[str, object]:
-    """Отказ службы хоста частью отказа модуля: `{op, code, why, detail}` (и `path`, когда служба хоста его
-    назвала). Одна форма у всех модулей — вложенным объектом `failed{why: …, host: host_part(r)}` и телом
+    """Отказ службы хоста частью отказа модуля: `{op, code, why, detail}` (и `path`, `kind`, когда служба хоста
+    их назвала). Одна форма у всех модулей — вложенным объектом `failed{why: …, host: host_part(r)}` и телом
     `unavailable{via: "core"}` (`api_error`): клиент разбирает отказ хоста одним разбором, где бы он ни лежал."""
     data: dict[str, object] = {"op": refusal.op, "code": refusal.code, "why": refusal.why, "detail": refusal.detail}
     if refusal.path:
         data["path"] = refusal.path
+    if refusal.kind:
+        data["kind"] = refusal.kind
     return data
 
 
 def api_error(refusal: HostRefusal) -> ApiError:
-    """Отказ операции модуля агента: `unavailable{via: "core", op, code, why, detail}` (и `path`,
-    когда служба хоста его назвала)."""
+    """Отказ операции модуля агента: `unavailable{via: "core", op, code, why, detail}` (и `path`, `kind`,
+    когда служба хоста их назвала: `busy{why: job, kind}` доходит до клиента с видом задания)."""
     return ApiError("unavailable", {"via": "core", **host_part(refusal)})
 
 
@@ -109,4 +122,4 @@ def gone(r: HostRefusal) -> bool:
     return r.code == "unavailable" and r.why in GONE
 
 
-__all__ = ["GONE", "gone", "HostRefused", "api_error", "host_part", "later", "os_word", "refusal", "unsettled", "unsure"]
+__all__ = ["GONE", "gone", "HostRefused", "api_error", "host_part", "job_kind", "later", "os_word", "refusal", "unsettled", "unsure"]

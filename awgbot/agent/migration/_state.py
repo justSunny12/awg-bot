@@ -23,7 +23,7 @@ from datetime import timedelta
 from typing import Final, cast
 
 from awgbot.agent.kernel.host import HostRefused, later
-from awgbot.agent.kernel.host.errors import host_part
+from awgbot.agent.kernel.host.errors import host_part, job_kind
 from awgbot.agent.migration import _gen
 from awgbot.agent.migration._ctx import PREPARING, RESTART, Ctx, busy
 from awgbot.agent.migration._view import IF_CANDIDATES, failed, main, prefix_of, window_name
@@ -220,8 +220,9 @@ def _aim(c: Ctx, g: AwgGen) -> None:
 # ── отказы подъёма ───────────────────────────────────────────────────────────
 
 def _refusal(d: dict[str, object]) -> HostRefusal:
-    return HostRefusal(op=str(d.get("op") or ""), code=cast(HostCode, str(d.get("code") or "unavailable")),
-                       why=str(d.get("why") or ""))
+    code, why = str(d.get("code") or "unavailable"), str(d.get("why") or "")
+    return HostRefusal(op=str(d.get("op") or ""), code=cast(HostCode, code), why=why,
+                       kind=job_kind(code, why, d.get("kind")))
 
 
 def host_of(e: Exception) -> HostRefusal | None:

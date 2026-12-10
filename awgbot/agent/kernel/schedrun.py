@@ -25,8 +25,8 @@ from .host.client import Flight
 from .sched import (GRACE_DAILY_S, GRACE_EVERY_S, MIN_WAKE_GAP_S, TASK_STOP_S, Daily, Engine, Every, Job, JobError,
                     Monthly, OnDemand, OnStart, Period, Task, Timer, Weekly, When, module_of, problem, wake_problem,
                     when_problem)
-from .schedlog import job_failed
-from .schedtask import Tasks
+from .schedlog import host_gone, job_failed
+from .schedtask import Slot as _Slot, Tasks
 from .wiring import AssemblyError
 
 log = logging.getLogger("awgbot.kernel.sched")
@@ -34,21 +34,6 @@ log = logging.getLogger("awgbot.kernel.sched")
 MONITOR_JITTER: Final = 0.2                 # сдвиг периода `monitor` — доля периода
 MONITOR_ID: Final = "kernel.monitor"        # одно задание исполнителя на все такты периода `monitor`
 _ENGINE_KINDS: Final = (Every, Daily, Weekly, Monthly)     # расписания, которые стоят заданием исполнителя
-
-
-class _Slot:
-    """Такт в планировщике: один запуск за раз, разбуженный во время хода — ещё раз после него."""
-
-    def __init__(self, job: Job, when: When) -> None:
-        self.job: Final = job
-        self.lock: Final = threading.Lock()
-        self.running = False
-        self.again = False
-        self.started = float("-inf")             # момент последнего запуска (монотонный); не было — давно
-        self.fails = 0                           # сбоев подряд: от него пауза повтора такта без расписания
-        self.when: When = when                   # расписание, которое сейчас стоит
-        # период при регистрации: пересчёт по настройке держит сдвиг той же доли периода
-        self.every: Final = when.seconds if isinstance(when, Every) else 0
 
 
 class Scheduler:
@@ -267,10 +252,14 @@ class Scheduler:
                 self._failed[job.name] = self._failed.get(job.name, 0) + 1
             slot.fails += 1                              # ходы такта не идут вместе (`_run`): замок не нужен
             pause = job_failed(job.name, slot.when, slot.fails, e)
+            # побудка возвратом — одна на ступень лестницы: поднятый ею ход, снова упавший на пропаже, ждёт свою
+            # ступень, иначе мигающая служба хоста (цикл перезапусков) поднимала бы такт каждый цикл
+            slot.away = pause is not None and host_gone(e) and not slot.woken
+            slot.woken = False
             if pause is not None and not self._stop.is_set():     # останавливающемуся повтор некому исполнить
                 self._defer(job.name, pause, job.jitter if job.network else 0, replace=False)
             return
-        slot.fails = 0
+        slot.fails, slot.away, slot.woken = 0, False, False
         if delay is None:
             return
         # Срок в прошлом (ход не справился с тем, что увидел) — не раньше промежутка от начала хода: иначе
@@ -358,6 +347,15 @@ class Scheduler:
         self._schedule(job, when, monitor=not start)
         if not start:
             log.info("расписание такта %s пересчитано по настройке", job.name)
+
+    def host_back(self) -> None:
+        """Подписчик `HostClient.on_back`: служба хоста вернулась — такт, чей повтор после сбоя ждёт из-за её
+        пропажи, будится сразу, а не по шагу повтора (её задание могло кончиться, пока её не было); `MIN_WAKE_GAP_S`
+        и сдвиг сетевого — как у любой побудки. Пока службы хоста нет, повтор идёт своим шагом; поднятый возвратом
+        ход, снова упавший на пропаже, следующим возвратом не будится — ждёт ступень лестницы."""
+        for slot in [s for s in self._listed() if s.away and not s.running]:   # идущий ход сам скажет свой исход
+            slot.away, slot.woken = False, True
+            self._poke(slot)
 
     def _poke(self, slot: _Slot) -> None:
         """Разбудить такт: не чаще раза в `MIN_WAKE_GAP_S`; поводы за это время схлопываются."""

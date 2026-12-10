@@ -149,7 +149,7 @@ class Ifaces(Protocol):
         поднимается; включённость не проверяется), systemd о юните молчит — отказ службы хоста `unit.iface_state`.
         Порт приёма в ответе — итог задания. Имя основного — `failed{why: main}`; исполнитель
         отказал или снят по сроку — `failed{why: script, end, ran_why, detail}`; идёт такое же задание —
-        `unavailable{via: core, code: busy, why: job}`."""
+        `unavailable{via: core, code: busy, why: job, kind: ifdefine}`."""
 
     @act
     @internal

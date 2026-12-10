@@ -336,6 +336,7 @@ async def serve(conf: Settings, stop: asyncio.Event, *, signalled: _Signal | Non
         if not await _reach(conf.core_sock, stop):
             return
         host = HostClient.connect(conf.core_sock, flight=core.flight)
+        host.on_back(core.sched.host_back)          # повтор такта после пропажи службы хоста — сразу по её возврату
         later.callback(host.close)
         halt = core.base.halt
         built = await asyncio.to_thread(_assemble, conf, core, host)

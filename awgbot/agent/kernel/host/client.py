@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import logging
 import threading
 from dataclasses import dataclass
 from typing import Any, Callable, Final, Iterator, Mapping, Sequence, TypeVar, cast
@@ -20,9 +21,10 @@ from awgbot.proto.transport.patient import Patient
 from awgbot.proto.transport.pool import Pool
 from awgbot.proto.transport.sync import SyncClient
 
-from .errors import HostRefused, refusal
+from .errors import HostRefused, gone, refusal
 
 T = TypeVar("T")
+log = logging.getLogger("awgbot.kernel.host")
 
 CONNECTIONS = 4                       # соединений обычных вызовов
 JOB_CONNECTIONS: Final = 2            # соединений ожиданий заданий (`job.wait`, до 50 с каждое)
@@ -86,15 +88,58 @@ class Flight:
             return self._cond.wait_for(lambda: not self._open, timeout=max(0.0, limit))
 
 
+def _met(e: RemoteError) -> bool:
+    """Отказ — ответ службы хоста, а не свой: правило транспорта (`proto/transport/patient.py`). По `unavailable` и
+    `timeout` не видно, есть ли она (свой таймаут сокета, отказ до отправки), `busy{why: pool}` — заняты свои
+    соединения; такой отказ её возвратом не считается."""
+    return e.name not in ("unavailable", "timeout") and not (e.name == "busy" and e.data.get("why") == "pool")
+
+
+class _Presence:
+    """Пропала ли служба хоста и когда вернулась. Пропажа — отказ транспорта (`errors.gone`); возврат — первый ответ
+    после неё: удача или отказ, который транспорт считает ответом соседа (`_met`). Возврат зовёт подписчиков (`HostClient.on_back`) в потоке
+    ответившего вызова: такт, чей повтор после сбоя ждёт шага, узнаёт об этом сразу, а не по шагу — задание могло
+    кончиться, пока службы хоста не было."""
+
+    def __init__(self) -> None:
+        self._lock: Final = threading.Lock()
+        self._away = False
+        self._back: list[Callable[[], None]] = []
+
+    def subscribe(self, fn: Callable[[], None]) -> None:
+        with self._lock:
+            self._back.append(fn)
+
+    def gone(self) -> None:
+        with self._lock:
+            self._away = True
+
+    def answered(self) -> None:
+        if not self._away:                               # обычный путь — без замка: флаг читается одним словом
+            return
+        with self._lock:
+            if not self._away:
+                return
+            self._away = False
+            back = list(self._back)
+        for fn in back:
+            try:
+                fn()
+            except Exception:                            # noqa: BLE001 — подписчик не роняет вызов, который ответил
+                log.exception("служба хоста вернулась: подписчик упал")
+
+
 class _Refusing:
     """Договор модуля службы хоста, чей любой отказ — `HostRefused` (одна форма у всех модулей). Вызов — работа
-    (`Flight.work`), у длинного чтения (`long`) — ожидание вне счёта (`Flight.park`)."""
+    (`Flight.work`), у длинного чтения (`long`) — ожидание вне счёта (`Flight.park`); исход каждого вызова —
+    отметка пропажи или ответа (`_Presence`)."""
 
-    def __init__(self, target: object, module: str, flight: Flight, long: bool) -> None:
+    def __init__(self, target: object, module: str, flight: Flight, long: bool, presence: _Presence) -> None:
         self._target: Final = target
         self._module: Final = module
         self._flight: Final = flight
         self._long: Final = long
+        self._presence: Final = presence
 
     def __getattr__(self, name: str) -> Any:
         attr = getattr(self._target, name)
@@ -106,9 +151,16 @@ class _Refusing:
         def call(*args: Any, **kwargs: Any) -> Any:
             try:
                 with self._flight.park() if self._long else self._flight.work():
-                    return attr(*args, **kwargs)
+                    got = attr(*args, **kwargs)
             except RemoteError as e:
-                raise HostRefused(refusal(op, e)) from None
+                r = refusal(op, e)
+                if gone(r):
+                    self._presence.gone()
+                elif _met(e):
+                    self._presence.answered()
+                raise HostRefused(r) from None
+            self._presence.answered()
+            return got
         return call
 
 
@@ -176,6 +228,7 @@ class HostClient:
         self._close: Final = close
         self._lock: Final = threading.Lock()
         self._stubs: dict[tuple[str, bool], object] = {}
+        self._presence: Final = _Presence()
         self.flight: Final = flight if flight is not None else Flight()
 
     def _stub(self, module: str, api: Callable[..., T], waiting: bool) -> T:
@@ -185,7 +238,7 @@ class HostClient:
                 # `api` — класс-протокол договора (см. `of`): заглушке провода он и нужен классом
                 contract = cast("type[Any]", api)
                 got = self._stubs[(module, waiting)] = _Refusing(self._make(module, contract, waiting), module,
-                                                               self.flight, waiting)
+                                                               self.flight, waiting, self._presence)
         return cast(T, got)
 
     @classmethod
@@ -223,6 +276,12 @@ class HostClient:
         """То же по отдельным соединениям длинного чтения (у процесса — до `LONG_CONNECTIONS` таких
         вызовов разом: их держит долгая задача стороны хоста `peers`, по одному на интерфейс)."""
         return self._stub(module, api, True)
+
+    def on_back(self, fn: Callable[[], None]) -> None:
+        """Звать `fn` (без аргументов, в потоке ответившего вызова; лёгкая) на первый ответ службы хоста после её
+        пропажи (отказ транспорта: перезапуск, падение) — на любом вызове любого модуля. Отказ `fn` — строка
+        журнала, вызов отвечает как ответил."""
+        self._presence.subscribe(fn)
 
     def close(self) -> None:
         self._close()

@@ -136,12 +136,14 @@ class HostRefusal:
     ошибки системы (слово errno, хвост вывода программы): показывается отдельной обрезанной
     строкой, решений по нему нет; `path` — файл хоста, который служба хоста назвала в данных
     отказа (`failed{why: read | write, path}`: какой конфиг не прочитан при выгрузке копии, какой
-    файл не записан); пусто — не назван."""
+    файл не записан); пусто — не назван; `kind` — вид идущего задания у `busy{why: job, kind}` (перечень
+    видов `core/job/model.py`, `JobKind`); пусто — не назван или вид не из перечня."""
     op: Annotated[str, Max(64)]
     code: HostCode
     why: Annotated[str, Max(64)] = ""
     detail: SysText = ""
     path: Annotated[str, Max(4096)] = ""
+    kind: Annotated[str, Max(64)] = ""
 
 
 def clip(text: object, limit: int = 64) -> str:

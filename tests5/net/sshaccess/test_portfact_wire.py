@@ -13,7 +13,9 @@ _REFUSED = PortFact(table=22, sshd="unknown", listening=[],
                     why=HostRefusal(op="host.listeners", code="failed", why="exit", detail="DUMMY", path=""),
                     drift=False)
 _REFUSED_WIRE = ('{"change": null, "drift": false, "listening": [], "sshd": "unknown", "table": 22, "why": {"code": "failed", '
-                 '"detail": "DUMMY", "op": "host.listeners", "path": "", "why": "exit"}}')
+                 '"detail": "DUMMY", "kind": "", "op": "host.listeners", "path": "", "why": "exit"}}')
+# до поля `kind` (вид задания у `busy{why: job, kind}`) отказ на проводе был без него — такие байты читаются тем же фактом
+_REFUSED_WIRE_NO_KIND = _REFUSED_WIRE.replace('"kind": "", ', "")
 _SILENT = PortFact(table=22, sshd="unknown", listening=[], why=None, drift=False)
 _SILENT_WIRE = '{"change": null, "drift": false, "listening": [], "sshd": "unknown", "table": 22, "why": null}'
 
@@ -24,3 +26,7 @@ def test_port_fact_keeps_its_wire_bytes(fact, wire):
     codec = codec_of(PortFact)
     assert json.dumps(codec.enc(fact, ""), sort_keys=True) == wire
     assert codec.dec(json.loads(wire), "") == fact
+
+
+def test_a_refusal_without_the_kind_field_reads_as_before():
+    assert codec_of(PortFact).dec(json.loads(_REFUSED_WIRE_NO_KIND), "") == _REFUSED

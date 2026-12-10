@@ -9,7 +9,7 @@
 - аргументы проходят подпись и кодек провода операции (не по договору — `AssertionError`);
 - исход задаёт тест: `answer` — ответ операции (у операций с исходом исполнения — `Ran[...]`,
   его инварианты проверит кодек), `answer_with` — функцией аргументов, `refuse` — отказ службы
-  хоста: `HostRefused(HostRefusal(op, code, why, detail, path))`, ровно как отдаёт клиент ядра;
+  хоста: `HostRefused(HostRefusal(op, code, why, detail, path, kind))`, ровно как отдаёт клиент ядра;
 - незаданный исход — `Unprogrammed` с именем операции;
 - журнал вызовов — `calls` (`Call(op, args)`, `op` — «модуль.операция»), `ops()`, `calls_of(op)`.
 
@@ -120,10 +120,11 @@ class FakeHost:
         self._script.add(op, Outcome(fn=fn))
         return self
 
-    def refuse(self, op: str, code: HostCode, *, why: str = "", detail: str = "", path: str = "") -> "FakeHost":
+    def refuse(self, op: str, code: HostCode, *, why: str = "", detail: str = "", path: str = "",
+               kind: str = "") -> "FakeHost":
         """Отказ службы хоста — так, как его отдаёт клиент ядра модулю."""
         self._fn(op)
-        refusal = HostRefusal(op=op, code=code, why=why, detail=detail, path=path)
+        refusal = HostRefusal(op=op, code=code, why=why, detail=detail, path=path, kind=kind)
         self._script.add(op, Outcome(error=HostRefused(refusal)))
         return self
 
