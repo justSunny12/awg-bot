@@ -4,8 +4,7 @@
  "env": {},
  "rc": 1,
  "stdout": [
-  "[resolver] обновлён <R>/etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf",
-  "[resolver] конфиг dnsmasq не прошёл проверку: dnsmasq: bad option at line 3",
+  "[resolver] конфиг резолвера не прошёл проверку: dnsmasq: bad option at line 3",
   "[resolver] конфиг резолвера возвращён к прежнему",
   ""
  ],
@@ -27,7 +26,7 @@
    "rc": 0
   },
   {
-   "cmd": "systemctl list-unit-files",
+   "cmd": "mktemp",
    "rc": 0
   },
   {
@@ -35,38 +34,22 @@
    "rc": 0
   },
   {
-   "cmd": "dnsmasq --test '--conf-dir=<R>/etc/dnsmasq.d,.dpkg-dist,.dpkg-old,.dpkg-new'",
+   "cmd": "dnsmasq --test '--conf-file=<R>/etc/awgbot-dns/dnsmasq.conf'",
    "rc": 1
   },
   {
-   "cmd": "systemctl restart dnsmasq",
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl restart awgbot-dns",
    "rc": 0
   }
  ],
  "tree": {
-  "<R>/etc/dnsmasq.d/awgbot-resolver.conf": {
+  "<R>/etc/awgbot-dns/conf.d/awgbot-resolver.conf": {
    "mode": "0644",
    "text": "seed"
-  },
-  "<R>/etc/systemd/system/dnsmasq.service.d/": {
-   "mode": "0755"
-  },
-  "<R>/etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf": {
-   "mode": "0644",
-   "sha256": "b0946b72c40b81974d1b0eabdae82536e1dbde2e3f88d79008004d55e93f658c",
-   "text": [
-    "# Поставлено awg-resolver-setup.sh. Резолвер пользователей — единственный DNS у",
-    "# всех, кто получил конфиг с приватным адресом: упал — люди без DNS. Поэтому",
-    "# поднимаем сам и не ждём ручного вмешательства. Без лимита попыток: адрес",
-    "# интерфейса awg появляется позже старта dnsmasq, и с bind-interfaces первые",
-    "# запуски после ребута честно падают, пока awg-quick не поднял интерфейс.",
-    "[Unit]",
-    "StartLimitIntervalSec=0",
-    "[Service]",
-    "Restart=on-failure",
-    "RestartSec=5",
-    ""
-   ]
   }
  },
  "gone": []

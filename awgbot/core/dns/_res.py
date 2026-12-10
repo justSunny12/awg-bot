@@ -10,9 +10,10 @@ DNS_TABLE: Final = "awg_bot_dns"
 HOST_SCRIPT: Final = "routing-host-setup.sh"
 ROUTING_PINNED: Final = "/etc/systemd/system/awg-bot-routing.service"   # обвязка закреплена на хосте (юнит — `route`)
 
-# резолвер пользователей
+# резолвер пользователей: свой экземпляр dnsmasq (юнит `awgbot-dns`), как в awg-resolver-setup.sh
 USERS_SCRIPT: Final = "awg-resolver-setup.sh"
-USERS_CONF: Final = "/etc/dnsmasq.d/awgbot-resolver.conf"   # как в awg-resolver-setup.sh
+USERS_DIR: Final = "/etc/awgbot-dns"
+USERS_CONF: Final = USERS_DIR + "/conf.d/awgbot-resolver.conf"   # адреса, апстримы, защиты
 
 # резолвер администратора: свой экземпляр dnsmasq
 ADMIN_SCRIPT: Final = "awg-admin-dns-setup.sh"

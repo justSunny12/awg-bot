@@ -26,7 +26,7 @@ def k(core_system):
 
 
 def _restarts(system):
-    return [c for c in system.calls("systemctl") if "restart" in c.args and any("dnsmasq" in a for a in c.args)]
+    return [c for c in system.calls("systemctl") if "restart" in c.args and _make.RESOLVER_UNIT in c.args]
 
 
 def _prepare(core_as):

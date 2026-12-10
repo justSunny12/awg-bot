@@ -211,18 +211,8 @@ class UsersDns:
                     self._events.emit(ev.evt_dns_resolver_down, "no_answer", fields)
 
     def dropin(self) -> None:
-        """Дополнение юнита резолвера — к версии поставки: режим установки при обновлении не повторяется,
-        и правка дополнения иначе не доезжала бы до хостов, поставленных прежними выпусками. Затем —
-        предложение перейти на свой резолвер, пока решения нет."""
-        try:
-            if self._host.users_state().installed:
-                ran = self._host.users_dropin()
-                if ran.end != "ok":
-                    log.warning("резолвер: дополнение юнита не обновлено: %s %s", ran.end, ran.why or "")
-                elif ran.text.strip():
-                    log.info("резолвер: %s", ran.text.strip().splitlines()[-1])
-        except HostRefused as e:
-            log.warning("резолвер: дополнение юнита не обновлено: %s", e)
+        """Шаг старта: предложение перейти на свой резолвер, пока решения нет. Юнит резолвера —
+        свой и целиком из поставки (его пишет установка резолвера), дополнять его на старте нечем."""
         if self.offer_due():
             own = self.own()
             if own:

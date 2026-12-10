@@ -176,7 +176,7 @@ class MdnsFound:
     port: Port
 
 
-UsersHow = Literal["installed", "added", "removed", "unit"]
+UsersHow = Literal["installed", "added", "removed"]
 AdminHow = Literal["done"]
 
 __all__ = ["SERVICES", "NETS", "DIGEST", "QNAME", "ANSWERS", "ANSWER", "USERS_DNS_S", "LISTEN", "UPSTREAMS", "MDNS_FOUND",

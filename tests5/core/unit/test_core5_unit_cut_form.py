@@ -63,7 +63,7 @@ def test_lists_whose_restart_outlives_its_term_are_a_unit_cut_and_the_previous_c
     agent = core_as("agent")
     agent.call("route.dst_ensure", name="vpn_base")
     files = core_system.tree("/etc")
-    core_system.program("systemctl", hang=True, has=["restart", "dnsmasq"])
+    core_system.program("systemctl", hang=True, has=["restart", "awgbot-dns"])
     _unit_cut(agent.refused("route.domains_put", lists=(DomainList("vpn_base", ("ozon.ru",)),)))
     assert core_system.tree("/etc") == files
 

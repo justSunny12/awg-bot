@@ -13,12 +13,12 @@
  ],
  "calls": [
   {
-   "cmd": "systemctl is-active --quiet dnsmasq",
+   "cmd": "systemctl is-active --quiet awgbot-dns",
    "rc": 3
   }
  ],
  "tree": {
-  "<R>/etc/dnsmasq.d/awgbot-resolver.conf": {
+  "<R>/etc/awgbot-dns/conf.d/awgbot-resolver.conf": {
    "mode": "0644",
    "text": "seed"
   }

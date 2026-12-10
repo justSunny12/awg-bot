@@ -138,9 +138,6 @@ class Dns:
     def users_listen_drop(self, addr: Addr4) -> Started:
         return self._setup.users_remove(addr)
 
-    def users_dropin(self) -> Started:
-        return self._setup.users_dropin()
-
     # ── резолвер администратора ──────────────────────────────────────────────
     def admin_state(self) -> AdminDns:
         return self._resolvers.admin()

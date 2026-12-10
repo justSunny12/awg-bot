@@ -32,7 +32,7 @@
 # модулем; служба хоста целиком — `core`, бот — `bot`),
 # `installer` (скрипты поставки), `tool.<имя>`, `upgrade42` (программа переноса — часть целиком, без модуля),
 # `external` — только у юнита системы, которым продукт не владеет: его ставит и настраивает система, продукт его
-# читает или перезапускает (`dnsmasq`, `nftables`, `sshd`).
+# читает или перезапускает (`dnsmasq` шлюза, `nftables`, `sshd`).
 # В имени ресурса `*` заменяет любой хвост.
 #
 # Переезд ключа состояния между таблицами выпуском 5.x — раздел `[_move]` части реестра области, в собранном реестре
@@ -768,12 +768,17 @@ owner = "core.fw"
 [file."/etc/nftables.conf"]
 owner = "core.fw"
 
-# конфиг списков доменов в резолвере пользователей
-[file."/etc/dnsmasq.d/awgbot-routing.conf"]
+# конфиг списков доменов в каталоге дополнений своего экземпляра резолвера пользователей
+[file."/etc/awgbot-dns/conf.d/awgbot-routing.conf"]
 owner = "core.route"
 
-# конфиг резолвера пользователей и каталог экземпляра резолвера администратора
-[file."/etc/dnsmasq.d/awgbot-resolver.conf"]
+# свой экземпляр резолвера пользователей (ведёт скрипт резолвера по слову dns): главный файл — им
+# проверяется и файл списков; адреса, апстримы и защиты; затем каталог экземпляра резолвера администратора
+[file."/etc/awgbot-dns/dnsmasq.conf"]
+owner = "core.dns"
+reads = ["core.route"]
+
+[file."/etc/awgbot-dns/conf.d/awgbot-resolver.conf"]
 owner = "core.dns"
 
 [file."/etc/awgbot-admin-dns/*"]
@@ -938,10 +943,15 @@ reads = ["core.unit", "core.dns"]
 owner = "core.dns"
 reads = ["core.unit"]
 
+# свой экземпляр резолвера пользователей: route перезапускает его, применяя списки доменов
+[unit."awgbot-dns.service"]
+owner = "core.dns"
+reads = ["core.route"]
+
 # чужие службы: служба хоста только отвечает о состоянии (sshd — перезапуск при смене порта)
 [unit."dnsmasq.service"]
 owner = "external"
-reads = ["core.unit", "core.route", "core.dns"]
+reads = ["core.unit"]
 
 [unit."nftables.service"]
 owner = "external"

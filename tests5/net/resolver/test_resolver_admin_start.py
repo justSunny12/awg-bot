@@ -27,8 +27,6 @@ CUSTOM = "10.255.60.60"                                     # частный, в
 def _host(*, users=None) -> FakeHost:
     host = FakeHost().answer("dns.users_state", users or _make.users_dns())
     host.answer("dns.admin_state", _make.admin_dns())
-    _make.started(host, "dns.users_dropin")
-    _make.job_done(host, "unit")
     return host
 
 
@@ -88,7 +86,6 @@ def test_a_refusal_is_a_failed_step_and_the_start_goes_on(tmp_path, refuse):
     failed = starts.run(_with_next(st, ran), after_listen=True)
     assert failed == frozenset({STEP})
     assert ran == ["next"], "после отказа резолвера администратора следующий шаг старта не выполнен"
-    assert len(host.calls_of("dns.users_dropin")) == 1
 
 
 def test_a_refused_script_fails_the_step_with_the_script_code(tmp_path, caplog):
@@ -101,12 +98,3 @@ def test_a_refused_script_fails_the_step_with_the_script_code(tmp_path, caplog):
     assert isinstance(err, ApiError) and (err.name, err.data.get("why")) == ("failed", resolver_model.SCRIPT), \
         "отказ исполнителя назван не кодом script"
 
-
-def test_a_refused_dropin_does_not_hold_back_the_admin_step(tmp_path):
-    host = FakeHost().answer("dns.users_state", _make.users_dns())
-    host.answer("dns.admin_state", _make.admin_dns())
-    host.refuse("dns.users_dropin", "unavailable", why="connect")
-    host.answer("dns.admin_ensure", Ran(end="ok", how="done"))
-    st = _make.resolver_stand(tmp_path, host=host, settings=_make.private())
-    assert starts.run([st.built], after_listen=True) == frozenset()
-    assert host.calls_of("dns.admin_ensure") == [{"upstream": OWN, "addr": resolver_model.ADMIN_DEFAULT}]

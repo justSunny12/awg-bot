@@ -99,23 +99,15 @@ def test_the_admin_alarm_actions_are_declared(tmp_path):
 
 # ── шаг старта ───────────────────────────────────────────────────────────────
 
-def test_the_dropin_is_brought_to_the_shipped_version_when_the_resolver_is_installed(tmp_path):
+def test_the_start_step_runs_no_job_of_the_users_resolver(tmp_path):
+    """Юнит резолвера пользователей — свой и целиком из поставки: шаг старта его не дополняет
+    и резолвер не трогает (задания `usersdns` не запрограммированы — вызов был бы провалом)."""
     host = FakeHost().answer("dns.users_state", _make.users_dns())
     host.answer("dns.admin_state", _make.admin_dns(installed=False, upstream=None))
-    _make.started(host, "dns.users_dropin")
-    _make.job_done(host, "unit")
     host.answer("dns.admin_ensure", Ran(end="ok", how="done"))         # следующий шаг старта — резолвер администратора
     st = _make.resolver_stand(tmp_path, host=host, settings=_make.private())
     assert "resolver.dropin" in st.start()
-    assert len(host.calls_of("dns.users_dropin")) == 1
-
-
-def test_no_dropin_without_the_resolver(tmp_path):
-    host = FakeHost().answer("dns.users_state", _make.users_dns(installed=False, listen=()))
-    host.answer("dns.admin_state", _make.admin_dns(installed=False, upstream=None))
-    st = _make.resolver_stand(tmp_path, host=host, settings=_make.private())
-    st.start()
-    assert host.calls_of("dns.users_dropin") == [], "дополнение юнита ставится без резолвера"
+    assert [host.calls_of(f"dns.users_{op}") for op in ("install", "listen_add", "listen_drop")] == [[], [], []]
 
 
 def test_the_offer_is_said_at_start_while_due_and_names_the_own_address(tmp_path):

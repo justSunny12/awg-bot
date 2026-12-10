@@ -61,8 +61,8 @@ class Paths:
     state: Path | None = Path("/var/lib/awg-core")   # каталог состояния службы хоста; `None` — в памяти процесса
     scripts: str | None = "/opt/awg-bot/install/"     # скрипты поставки, с косой чертой; нет — их операции `unavailable`
     awg_dir: str = "/etc/amnezia/amneziawg"           # конфиги AWG
-    dnsmasq_conf: str = "/etc/dnsmasq.d/awgbot-routing.conf"   # файл списков доменов резолвера пользователей
-    dnsmasq_unit: str = "dnsmasq"                     # служба резолвера пользователей
+    dnsmasq_conf: str = "/etc/awgbot-dns/conf.d/awgbot-routing.conf"   # файл списков доменов резолвера пользователей
+    dnsmasq_unit: str = "awgbot-dns"                  # служба резолвера пользователей (свой экземпляр dnsmasq)
     awg_bot: str = AWG_BOT                            # установщик поставки (помощник хоста)
     # настройки службы хоста (root, 0700): файл окружения юнита части бота — его читает systemd от
     # root, поэтому он не в каталоге части бота, где пользователь бота подложил бы на его место ссылку

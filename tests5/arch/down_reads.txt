@@ -14,6 +14,8 @@ conf core/core.env ← tool.agentcli
 # значения обвязки маршрутизации пишет служба хоста; установщик при удалении и сносе отдаёт их скрипту
 # отката обвязки, когда службы хоста уже нет (операцию не позвать)
 conf core/routing.env ← installer
+# то же: проверка файла списков — главным файлом экземпляра (`dnsmasq --test --conf-file=…`)
+file /etc/awgbot-dns/dnsmasq.conf ← core.route
 file /etc/amnezia/amneziawg/* ← core.files
 file /etc/amnezia/amneziawg/* ← core.link
 file /etc/awg-bot/awg.state ← installer
@@ -40,9 +42,10 @@ unit awg-bot.service ← core.unit
 unit awg-link-gw.service ← core.unit
 unit awg-link@* ← core.unit
 unit awg-quick@* ← core.unit
+# списки доменов — дополнение своего экземпляра резолвера пользователей (его ведёт dns): проверить и
+# применить файл списков можно только самим экземпляром — его главным файлом и его юнитом
+unit awgbot-dns.service ← core.route
 unit awgbot-admin-dns.service ← core.unit
-unit dnsmasq.service ← core.dns
-unit dnsmasq.service ← core.route
 unit dnsmasq.service ← core.unit
 unit firewalld.service ← core.host
 unit firewalld.service ← core.unit

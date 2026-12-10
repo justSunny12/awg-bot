@@ -33,9 +33,6 @@ class Core:
     def users_listen_drop(self, addr: str) -> Ran[JobHow]:
         return self._done(self._dns.users_listen_drop(Addr4(addr)))
 
-    def users_dropin(self) -> Ran[JobHow]:
-        return self._done(self._dns.users_dropin())
-
     def admin_state(self) -> AdminDns:
         return self._dns.admin_state()
 

@@ -9,11 +9,12 @@ FAMILY: Final = "inet"
 TABLE: Final = "awg_bot_route"                           # маркировка транзита
 LANMAP: Final = "awg_lan_map"                            # адреса в туннеле локальных сетей шлюзов
 
-# резолвер пользователей: файл списков доменов называет окружение юнита (`Paths.dnsmasq_conf`)
-CONF_DIR: Final = "/etc/dnsmasq.d"                       # каталог, который резолвер читает целиком
+# резолвер пользователей — свой экземпляр dnsmasq (как в awg-resolver-setup.sh): файл списков доменов
+# называет окружение юнита (`Paths.dnsmasq_conf`), служба — `Paths.dnsmasq_unit`
+MAIN_CONF: Final = "/etc/awgbot-dns/dnsmasq.conf"        # главный файл экземпляра: юнит запускает его
+CONF_DIR: Final = "/etc/awgbot-dns/conf.d"               # каталог дополнений, который главный файл читает целиком
 PINNED: Final = "/etc/systemd/system/awg-bot-routing.service"   # обвязка транзита закреплена на хосте
-RESOLVER_UNIT: Final = "dnsmasq.service"
-RESOLVER_PACKAGE: Final = "dnsmasq"
+RESOLVER_PACKAGE: Final = "dnsmasq-base"                 # только программа: системной службы dnsmasq этот пакет не ставит
 
 # снимок наученных адресов транзита в каталоге состояния службы хоста
 LEARNED: Final = "route-learned.json"

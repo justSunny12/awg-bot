@@ -4,7 +4,7 @@
 называет — и тесты берут отсюда (пути и имена — по скриптам поставки `install/`):
 - таблица перехвата — `inet awg_bot_dns`; ставит её генератор обвязки `routing-host-setup.sh`
   (`INTERCEPT_SCRIPT`); «обвязка закреплена» — юнит `DEPLOYED_UNIT` в каталоге systemd;
-- резолвер пользователей: конфиг `USERS_CONF` (строки `listen-address=…`), служба `dnsmasq`,
+- резолвер пользователей: конфиг `USERS_CONF` (строки `listen-address=…`), служба `awgbot-dns`,
   скрипт `awg-resolver-setup.sh`;
 - резолвер администратора: каталог `ADMIN_DIR`, конфиг `ADMIN_CONF` (`listen-address=…`,
   `server=…`), служба `ADMIN_UNIT`, скрипт `awg-admin-dns-setup.sh`; файл записей —
@@ -20,7 +20,7 @@ from typing import Any
 INTERCEPT = "inet awg_bot_dns"
 INTERCEPT_SCRIPT = "routing-host-setup.sh"
 DEPLOYED_UNIT = "/etc/systemd/system/awg-bot-routing.service"
-USERS_CONF = "/etc/dnsmasq.d/awgbot-resolver.conf"
+USERS_CONF = "/etc/awgbot-dns/conf.d/awgbot-resolver.conf"
 USERS_SCRIPT = "awg-resolver-setup.sh"
 ADMIN_DIR = "/etc/awgbot-admin-dns"
 ADMIN_CONF = ADMIN_DIR + "/dnsmasq.conf"

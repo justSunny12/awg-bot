@@ -2,12 +2,12 @@
 
 Шаги идут подряд, и каждый — со своим сроком:
 
-    unit   есть ли у systemd юнит резолвера (`systemctl list-unit-files dnsmasq.service`);
-           есть — в каком состоянии пакет резолвера у dpkg (`dpkg-query`, вторая буква
-           статуса: `n` — пакета нет, юнит чужой; `i` без флага переустановки — на месте)
-    apt    юнита нет либо пакет не доустановлен — пакет резолвера (`apt-get update`, затем
-           `apt-get install`): пакет dnsmasq-base даёт только программу, а обвязке нужен юнит;
-           оба вызова ждут замка dpkg — на свежем хосте его первые минуты держат плановые
+    unit   в каком состоянии у dpkg пакет программы резолвера (`dpkg-query`, вторая буква
+           статуса: `i` без флага переустановки — на месте; код 1, `n` — пакета нет)
+    apt    пакета нет либо он не доустановлен — пакет программы резолвера (`apt-get update`,
+           затем `apt-get install`): нужна только программа (`dnsmasq-base`) — резолвер
+           пользователей идёт своим экземпляром, системную службу dnsmasq (пакет `dnsmasq`)
+           развёртывание не ставит; оба вызова ждут замка dpkg — на свежем хосте его первые минуты держат плановые
            обновления системы, и без ожидания установка отказывала сразу; списки — затем, чтобы
            кандидат нашёлся на свежем образе; оба вызова вместе — в сроке шага. Отказ или срез
            обновления по сроку — не отказ шага (как в скриптах поставки): со старыми списками
@@ -41,7 +41,7 @@ from awgbot.core.model import Ran, Why
 from awgbot.core.os import scriptout
 from awgbot.core.os.host import Done, Host
 from awgbot.core.os.jobs import Jobs, Outcome
-from awgbot.core.route._res import HOST_SCRIPT, LINK_SCRIPT, RESOLVER_PACKAGE, RESOLVER_UNIT
+from awgbot.core.route._res import HOST_SCRIPT, LINK_SCRIPT, RESOLVER_PACKAGE
 from awgbot.core.route.model import LINK, STEP_S, UNIT_S, ProvStep, Provisioned
 from awgbot.proto.errors import ApiError, invalid
 
@@ -99,12 +99,8 @@ class Provision:
                  "AWG_CONF_DIR": self._awg_dir})
 
     def _work(self, folder: str, host_env: Mapping[str, str], keepalive: str) -> Outcome[Provisioned]:
-        listed = self._step(["systemctl", "list-unit-files", RESOLVER_UNIT], UNIT_S)
-        if isinstance(listed, Ran):
-            return _end("unit", listed)
         steps: list[tuple[ProvStep, list[str], Mapping[str, str], float]] = []
-        # код 0 и имя в выводе — юнит есть; иной код — systemd такого не знает
-        need = listed.code != 0 or RESOLVER_UNIT not in listed.out or self._unfinished()
+        need = self._needs_package()
         if isinstance(need, Ran):
             return _end("unit", need)
         if need:
@@ -129,25 +125,22 @@ class Provision:
             last = scriptout.ok("done", warns=scriptout.warns_of(text, where=argv[0].rsplit("/", 1)[-1]), text=text)
         return Outcome(_job(last), Provisioned(None, last))
 
-    def _unfinished(self) -> bool | Step:
-        """Юнит резолвера есть — судит пакет, а не след на диске: юнит ложится раньше, чем
-        пакет настроен, и `apt`, оборванный посреди, оставил бы обвязку без резолвера. Судит
-        вторая буква статуса (состояние), не первая (желание): `n` — пакета на хосте нет (как и
-        код 1 — dpkg его не знает), юнит чужой, пакет не нужен; `i` без флага `R` — пакет на
-        месте (`hi` — придержан, но стоит); любое другое (`iF`, `iU`, `rc`, `iiR`, …) — шаг
-        пакета нужен (`rc`: юнит — остаток пакета через init.d). Ответ не по форме или код не
-        0 и не 1 — исход `read`: шаг `unit` не решён, а не «apt на каждом развёртывании».
-        Недоделанные чужие пакеты (`dpkg --configure`) — не дело задания."""
+    def _needs_package(self) -> bool | Step:
+        """Нужен ли шаг пакета программы резолвера — судит dpkg, а не след на диске: программа
+        ложится раньше, чем пакет настроен, и `apt`, оборванный посреди, оставил бы обвязку без
+        резолвера. Судит вторая буква статуса (состояние), не первая (желание): `i` без флага
+        `R` — пакет на месте (`hi` — придержан, но стоит); `n` и код 1 (dpkg пакета не знает) —
+        пакета на хосте нет; любое другое (`iF`, `iU`, `rc`, `iiR`, …) — не доустановлен. Ответ не
+        по форме или код не 0 и не 1 — исход `read`: шаг `unit` не решён, а не «apt на каждом
+        развёртывании». Недоделанные чужие пакеты (`dpkg --configure`) — не дело задания."""
         done = self._step(["dpkg-query", "-W", "--showformat=${db:Status-Abbrev}", RESOLVER_PACKAGE], UNIT_S)
         if isinstance(done, Ran):
             return done
         if done.code == 1:
-            return False
+            return True
         status = done.out.rstrip("\n")          # не `strip()`: пробел — флаг «ошибки нет»
         if done.code != 0 or _STATUS.fullmatch(status) is None:
             return scriptout.refused("read", text=(done.out + done.err).strip())
-        if status[1] == "n":
-            return False
         return status[1] != "i" or status[2:] == "R"
 
     def _step(self, argv: Sequence[str], timeout: float, env: Mapping[str, str] | None = None) -> Done | Step:

@@ -107,10 +107,6 @@ class Api(Protocol):
         (`how="removed"`). Адрес последний — отказ исполнителя `last_addr`: пользователи
         остались бы без DNS."""
 
-    @act
-    def users_dropin(self) -> Started:
-        """Override юнита резолвера — к версии из поставки; демон не трогается (`how="unit"`)."""
-
     # ── резолвер администратора ──────────────────────────────────────────────
     @read
     def admin_state(self) -> AdminDns:
@@ -132,6 +128,6 @@ class Api(Protocol):
 # не регистрирует (`unknown_op`): агент шлюза не поставит таблицу файервола сервера и не заведёт
 # интерфейс сервера, даже если его код или разводка ошиблись.
 SERVED: Final = {"server": frozenset({"admin_ensure", "admin_state", "intercept_apply", "intercept_present",
-                                      "records_put", "users_dropin", "users_install", "users_listen_add",
+                                      "records_put", "users_install", "users_listen_add",
                                       "users_listen_drop", "users_state"}),
                  "gateway": frozenset({"mdns_browse", "mdns_ready", "query_local", "upstreams"})}

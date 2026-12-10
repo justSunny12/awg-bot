@@ -33,14 +33,13 @@ from awgbot.core.desired import Desired
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host, exit_failed, read_failed, run_unit, write_failed
 from awgbot.core.route import table
-from awgbot.core.route._res import CONF_DIR, FAMILY, PINNED, TABLE
+from awgbot.core.route._res import CONF_DIR, FAMILY, MAIN_CONF, PINNED, TABLE
 from awgbot.core.route.model import DOMAINS, DomainList
 from awgbot.proto.errors import ApiError, invalid
 
 log = logging.getLogger("awgbot.core")
 
 RESOURCE: Final = "route.domains"
-CONF_DIR_ARG: Final = "--conf-dir=" + CONF_DIR + ",.dpkg-dist,.dpkg-old,.dpkg-new"
 READ_MAX: Final = 16 << 20
 TEST_S: Final = timeouts.LOCAL_SCRIPT / 4               # проверка конфига резолвером
 RESTART_S: Final = timeouts.LOCAL_SCRIPT / 4            # рестарт резолвера
@@ -183,8 +182,9 @@ class Lists:
             raise write_failed(self._conf, e) from None
         try:
             in_dir = os.path.dirname(self._conf) == CONF_DIR
-            # файл в каталоге резолвера проверяется вместе с каталогом: голая проверка каталог не читает
-            done = self._host.run(["dnsmasq", "--test", CONF_DIR_ARG if in_dir else "--conf-file=" + self._conf],
+            # файл в каталоге дополнений экземпляра проверяется его главным файлом — тем, что даёт
+            # экземпляру юнит: повтор ключа между файлами виден только так
+            done = self._host.run(["dnsmasq", "--test", "--conf-file=" + (MAIN_CONF if in_dir else self._conf)],
                                   timeout=TEST_S, ok=range(256))
             if done.code != 0:
                 raise exit_failed("dnsmasq", done, "test")

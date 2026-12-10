@@ -40,25 +40,20 @@ units = []
 self = ["install"]
 
 [scripts."awg-resolver-setup.sh".modes]
-install = "поставить dnsmasq при нужде, добавить адрес, включить"
+install = "поставить программу при нужде, свои файлы и юнит, добавить адрес, включить"
 add = "добавить адрес к слушаемым (второй интерфейс переезда профилей)"
 remove = "снять адрес"
-status = "ADDRS=… ACTIVE=0|1; код 0 — конфиг есть и демон жив"
+status = "ADDRS=… ACTIVE=0|1; код 0 — конфиг есть и экземпляр жив"
 plan = "что сделал бы install, ничего не меняя"
-dropin = "только override юнита dnsmasq, демон не трогается"
 "" = "режим не назван: справка и отказ usage"
 "-h" = "справка"
 "--help" = "справка"
 
 [scripts."awg-resolver-setup.sh".env]
-RESOLVER_CONF = "файл конфига резолвера в /etc/dnsmasq.d"
-DNSMASQ_SERVICE = "юнит dnsmasq"
+RESOLVER_DIR = "каталог своего экземпляра (главный файл, conf.d)"
+RESOLVER_UNIT = "имя своего юнита"
+UNIT_FILE = "файл своего юнита"
 UPSTREAMS = "вышестоящие DNS через пробел"
-DROPIN_DIR = "каталог override юнита"
-ROUTING_BASE_CONF = "конфиг обвязки маршрутизации (awgbot-base.conf)"
-DNSMASQ_MAIN_CONF = "главный конфиг dnsmasq"
-DNSMASQ_CONF_DIR = "каталог конфигов dnsmasq"
-DNSMASQ_MARK = "отметка «пакет поставил awg-bot»"
 
 [scripts."awg-resolver-setup.sh".exits]
 "0" = "сделано"
@@ -474,8 +469,8 @@ modes = ["install"]
 env = ["ADMIN_ADDR", "ADMIN_DIR"]
 
 [core."awgbot/core/dns/setup.py".calls."awg-resolver-setup.sh"]
-modes = ["add", "dropin", "install", "remove"]
-env = ["RESOLVER_CONF"]
+modes = ["add", "install", "remove"]
+env = ["RESOLVER_DIR"]
 
 [core."awgbot/core/host/_res.py"]
 registry = "имя скрипта чистки модулей ядра; зовёт facts.py"

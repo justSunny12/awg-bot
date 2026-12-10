@@ -4,16 +4,13 @@
  "env": {},
  "rc": 0,
  "stdout": [
-  "  would: записать <R>/etc/dnsmasq.d/awgbot-resolver.conf (listen: 10.8.1.1)",
-  "  would: sed -i '/^bind-interfaces$/d' '<R>/etc/dnsmasq.d/awgbot-base.conf'",
-  "[resolver] конфиг обвязки <R>/etc/dnsmasq.d/awgbot-base.conf приведён под резолвер бота",
-  "[resolver] ставлю пакет dnsmasq…",
-  "  would: DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 dnsmasq >/dev/null",
-  "  would: mkdir -p '<R>/etc/awg-bot' && touch '<R>/etc/awg-bot/dnsmasq.installed'",
-  "  would: записать <R>/etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf",
+  "  would: слушать 10.8.1.1",
+  "  would: записать <R>/etc/awgbot-dns/dnsmasq.conf",
+  "  would: записать <R>/etc/awgbot-dns/conf.d/awgbot-resolver.conf",
+  "  would: записать <R>/etc/systemd/system/awgbot-dns.service",
   "  would: systemctl daemon-reload",
-  "  would: systemctl enable --now dnsmasq >/dev/null 2>&1 || true",
-  "  would: systemctl restart dnsmasq",
+  "  would: systemctl enable awgbot-dns >/dev/null 2>&1 || true",
+  "  would: systemctl restart awgbot-dns",
   "[resolver] резолвер слушает: 10.8.1.1",
   ""
  ],
@@ -26,12 +23,20 @@
    "rc": 0
   },
   {
-   "cmd": "systemctl list-unit-files",
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
    "rc": 0
   }
  ],
  "tree": {
-  "<R>/etc/dnsmasq.d/awgbot-base.conf": {
+  "<R>/etc/dnsmasq.conf": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/etc/dnsmasq.d/ubuntu-fan": {
    "mode": "0644",
    "text": "seed"
   }

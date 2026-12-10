@@ -22,8 +22,7 @@ from tests5.core.route._make import HOST_SCRIPT, LINK_SCRIPT
 from tests5.kit.core import outcome
 from tests5.kit.core.system import SCRIPTS
 
-UNITS_WITH = "UNIT FILE STATE PRESET\ndnsmasq.service enabled enabled\n\n1 unit files listed.\n"
-UNITS_WITHOUT = "UNIT FILE STATE PRESET\n\n0 unit files listed.\n"
+NO_PACKAGE = {"code": 1, "err": "dpkg-query: no packages found matching dnsmasq-base\n"}
 PARAMS = HostParams(subnet="10.8.1.0/24", dns1="10.8.1.1", dns2=None, admin_dns="10.255.53.53", iface="awg0")
 VALUES = {"CLIENT_SUBNET": "10.8.1.0/24", "CLIENT_DNS_ADDR": "10.8.1.1", "ADMIN_DNS": "10.255.53.53", "AWG_IF": "awg0"}
 ENV_FILE = "/etc/awg-bot/core/routing.env"
@@ -36,7 +35,6 @@ def scripts(core_system):
     core_system.script(LINK_SCRIPT)
     core_system.program(HOST_SCRIPT, out="обвязка хоста: готово\n", install=False)
     core_system.program(LINK_SCRIPT, out="link: awglink up\n", install=False)
-    core_system.program("systemctl", out=UNITS_WITH, has=["list-unit-files"])
     core_system.program("dpkg-query", out="ii ")
     core_system.program("apt-get", out="Setting up dnsmasq (2.90-4) ...\n")
     return core_system
@@ -73,16 +71,17 @@ def test_all_steps_run_in_order_and_the_result_names_none(core_system, core_as, 
     assert _steps(core_system) == ["host:--apply", "host:--install-unit", "link:--apply"], _steps(core_system)
 
 
-def test_without_the_resolver_unit_the_package_goes_first(core_system, core_as, scripts):
-    core_system.program("systemctl", out=UNITS_WITHOUT, has=["list-unit-files"])
+def test_without_the_program_package_the_package_goes_first(core_system, core_as, scripts):
+    core_system.program("dpkg-query", **NO_PACKAGE)
     _agent, _job, ran = _run(core_as)
     outcome.assert_ran(ran, "ok")
     assert _steps(core_system)[0] == "apt", _steps(core_system)
-    assert any("dnsmasq" in c.args for c in core_system.calls("apt-get"))
+    [install] = [c.args for c in core_system.calls("apt-get") if "install" in c.args]
+    assert "dnsmasq-base" in install and "dnsmasq" not in install, "ставится системная служба, а нужна программа"
 
 
 def test_a_failed_package_stops_everything_and_is_named(core_system, core_as, scripts):
-    core_system.program("systemctl", out=UNITS_WITHOUT, has=["list-unit-files"])
+    core_system.program("dpkg-query", **NO_PACKAGE)
     core_system.program("apt-get", code=100, err="E: Unable to locate package dnsmasq\n", args=["install"])
     agent, job, ran = _run(core_as)
     got = agent.call("route.provision_result", job=job)
@@ -302,20 +301,29 @@ def test_a_present_unit_with_an_unfinished_package_still_installs_the_package(co
     outcome.assert_ran(ran, "ok")
     assert _steps(core_system)[0] == "apt", _steps(core_system)
     [ask] = core_system.calls("dpkg-query")
-    assert "dnsmasq" in ask.args, ask.argv
+    assert "dnsmasq-base" in ask.args, ask.argv
     assert "--showformat=${db:Status-Abbrev}" in ask.args, ask.argv
 
 
-@pytest.mark.parametrize("answer", [{"out": "ii "}, {"out": "hi "}, {"out": "ri "}, {"out": "ii \n"},
-                                    {"out": "un "}, {"out": "pn "},
-                                    {"code": 1, "err": "dpkg-query: no packages found matching dnsmasq\n"}])
-def test_an_installed_or_unknown_package_needs_no_package_step(core_system, core_as, scripts, answer):
-    """Судит вторая буква статуса, не первая: `ii`, `hi` (придержан), `ri` — пакет на месте;
-    `un`, `pn` и код 1 — пакета на хосте нет, юнит чужой (как и прежде, пакет не ставится)."""
+@pytest.mark.parametrize("answer", [{"out": "ii "}, {"out": "hi "}, {"out": "ri "}, {"out": "ii \n"}])
+def test_an_installed_package_needs_no_package_step(core_system, core_as, scripts, answer):
+    """Судит вторая буква статуса, не первая: `ii`, `hi` (придержан), `ri` — пакет на месте."""
     core_system.program("dpkg-query", **answer)
     _agent, _job, ran = _run(core_as)
     outcome.assert_ran(ran, "ok")
     assert "apt" not in _steps(core_system), _steps(core_system)
+
+
+@pytest.mark.parametrize("answer", [{"out": "un "}, {"out": "pn "}, NO_PACKAGE])
+def test_an_absent_package_is_installed_even_with_a_foreign_dnsmasq_unit(core_system, core_as, scripts, answer):
+    """`un`, `pn` и код 1 — программы резолвера на хосте нет: пакет ставится. Чужой юнит
+    dnsmasq на хосте ничего не решает — развёртывание о нём не спрашивает."""
+    core_system.program("systemctl", out="UNIT FILE STATE PRESET\ndnsmasq.service enabled enabled\n")
+    core_system.program("dpkg-query", **answer)
+    _agent, _job, ran = _run(core_as)
+    outcome.assert_ran(ran, "ok")
+    assert _steps(core_system)[0] == "apt", _steps(core_system)
+    assert not [c for c in core_system.calls("systemctl") if "dnsmasq" in " ".join(c.args)], "спрашивал о чужом юните"
 
 
 def _unit_refused(core_system, core_as, end, why=None):
@@ -359,7 +367,7 @@ def test_the_package_step_updates_the_lists_first_and_both_calls_wait_for_the_dp
                                                                                          scripts):
     """На свежем хосте замок dpkg первые минуты держат плановые обновления системы: без ожидания
     установка отказывала сразу. Списки обновляются до установки — кандидат на свежем образе."""
-    core_system.program("systemctl", out=UNITS_WITHOUT, has=["list-unit-files"])
+    core_system.program("dpkg-query", **NO_PACKAGE)
     _, _, ran = _run(core_as)
     outcome.assert_ran(ran, "ok", how="done")
     calls = [c.args for c in core_system.calls("apt-get")]
@@ -376,7 +384,7 @@ def test_the_package_step_updates_the_lists_first_and_both_calls_wait_for_the_dp
 def test_a_failed_or_cut_list_update_does_not_stop_the_install(core_system, core_faster, core_as, scripts, answer):
     """Сломанный сторонний источник роняет обновление списков, а установка со старыми списками
     проходит: шаг судит установка, как в скриптах поставки и до обновления списков вовсе."""
-    core_system.program("systemctl", out=UNITS_WITHOUT, has=["list-unit-files"])
+    core_system.program("dpkg-query", **NO_PACKAGE)
     core_system.program("apt-get", args=["update"], **answer)
     _, _, ran = _run(core_as)
     outcome.assert_ran(ran, "ok", how="done")
@@ -385,7 +393,7 @@ def test_a_failed_or_cut_list_update_does_not_stop_the_install(core_system, core
 
 
 def test_after_a_failed_list_update_the_install_still_judges_the_step(core_system, core_as, scripts):
-    core_system.program("systemctl", out=UNITS_WITHOUT, has=["list-unit-files"])
+    core_system.program("dpkg-query", **NO_PACKAGE)
     core_system.program("apt-get", code=100, args=["update"])
     core_system.program("apt-get", code=100, err="E: Unable to locate package dnsmasq\n", args=["install"])
     agent, job, _ = _run(core_as)

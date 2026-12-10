@@ -4,7 +4,6 @@
  "env": {},
  "rc": 0,
  "stdout": [
-  "[resolver] обновлён <R>/etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf",
   "[resolver] добавлен 10.9.1.1; слушаем: 10.8.1.1 10.9.1.1",
   ""
  ],
@@ -29,7 +28,19 @@
    "rc": 0
   },
   {
-   "cmd": "dnsmasq --test '--conf-dir=<R>/etc/dnsmasq.d,.dpkg-dist,.dpkg-old,.dpkg-new'",
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "dnsmasq --test '--conf-file=<R>/etc/awgbot-dns/dnsmasq.conf'",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl show -p MainPID --value awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "ss -Hlnup 'sport = :53'",
    "rc": 0
   },
   {
@@ -37,15 +48,15 @@
    "rc": 0
   },
   {
-   "cmd": "systemctl enable --now dnsmasq",
+   "cmd": "systemctl enable awgbot-dns",
    "rc": 0
   },
   {
-   "cmd": "systemctl restart dnsmasq",
+   "cmd": "systemctl restart awgbot-dns",
    "rc": 0
   },
   {
-   "cmd": "systemctl is-active --quiet dnsmasq",
+   "cmd": "systemctl is-active --quiet awgbot-dns",
    "rc": 0
   },
   {
@@ -54,13 +65,28 @@
   }
  ],
  "tree": {
-  "<R>/etc/dnsmasq.d/awgbot-resolver.conf": {
+  "<R>/etc/awgbot-dns/dnsmasq.conf": {
    "mode": "0644",
-   "sha256": "7b1f11e586ddc18457355718cff03d9feac1ee8c8d7eaf0a1d282d4c8b4c7f24",
+   "sha256": "ecb82b6f298867a678548cdc095d9495664d57c84b3347046cfe3fe0a25ba9fc",
+   "text": [
+    "# Сгенерировано awg-resolver-setup.sh — резолвер пользователей awg-bot (свой экземпляр).",
+    "# Руками не править: файл переписывается при установке и переезде профилей.",
+    "# Однократные ключи — только здесь: экземпляр читает этот файл и свой каталог",
+    "# дополнений, чужие файлы dnsmasq в него не попадают.",
+    "# Без bind-interfaces экземпляр сел бы на 0.0.0.0 и перекрыл 127.0.0.53 systemd-resolved.",
+    "bind-interfaces",
+    "cache-size=10000",
+    "pid-file=<R>/run/awgbot-dns.pid",
+    "conf-dir=<R>/etc/awgbot-dns/conf.d,*.conf",
+    ""
+   ]
+  },
+  "<R>/etc/awgbot-dns/conf.d/awgbot-resolver.conf": {
+   "mode": "0644",
+   "sha256": "e35aaf7c9036ab0b19249a6eda3ee953660e6852c91c5449f1e9ada6a1df3e3e",
    "text": [
     "# Сгенерировано awg-resolver-setup.sh — резолвер пользователей awg-bot.",
     "# Руками не править: файл переписывается при переезде профилей.",
-    "bind-interfaces",
     "listen-address=10.8.1.1",
     "listen-address=10.9.1.1",
     "no-resolv",
@@ -85,27 +111,35 @@
     "address=/firefox.dns.nextdns.io/",
     "address=/dns.adguard-dns.com/",
     "address=/doh.opendns.com/",
-    "cache-size=10000",
     ""
    ]
   },
-  "<R>/etc/systemd/system/dnsmasq.service.d/": {
-   "mode": "0755"
-  },
-  "<R>/etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf": {
+  "<R>/etc/systemd/system/awgbot-dns.service": {
    "mode": "0644",
-   "sha256": "b0946b72c40b81974d1b0eabdae82536e1dbde2e3f88d79008004d55e93f658c",
+   "sha256": "d3eef5dae92c1809b72d6a1cff60b07560a4958aa54ac1871546e0a92c723e4c",
    "text": [
     "# Поставлено awg-resolver-setup.sh. Резолвер пользователей — единственный DNS у",
     "# всех, кто получил конфиг с приватным адресом: упал — люди без DNS. Поэтому",
-    "# поднимаем сам и не ждём ручного вмешательства. Без лимита попыток: адрес",
-    "# интерфейса awg появляется позже старта dnsmasq, и с bind-interfaces первые",
-    "# запуски после ребута честно падают, пока awg-quick не поднял интерфейс.",
+    "# поднимаем сам и без лимита попыток: адрес интерфейса awg появляется позже",
+    "# старта, и с bind-interfaces первые запуски после загрузки честно падают, пока",
+    "# awg-quick не поднял интерфейс.",
     "[Unit]",
+    "Description=awg-bot: резолвер пользователей (DNS в туннеле)",
+    "After=network-online.target",
+    "Wants=network-online.target",
     "StartLimitIntervalSec=0",
+    "",
     "[Service]",
+    "Type=simple",
+    "ExecStart=<T>/fake/dnsmasq -k --conf-file=<R>/etc/awgbot-dns/dnsmasq.conf",
+    "# Без CAP_NET_ADMIN директивы nftset= выполняются вхолостую: экземпляр сбрасывает",
+    "# привилегии, резолвит исправно, а наборы транзита остаются пустыми — без единой ошибки.",
+    "AmbientCapabilities=CAP_NET_ADMIN",
     "Restart=on-failure",
     "RestartSec=5",
+    "",
+    "[Install]",
+    "WantedBy=multi-user.target",
     ""
    ]
   }

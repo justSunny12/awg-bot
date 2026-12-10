@@ -11,7 +11,7 @@ from typing import Any
 
 from awgbot.core.os.host import Done
 from awgbot.core.os.jobs import Outcome
-from awgbot.core.route._res import RESOLVER_UNIT
+from awgbot.core.route._res import RESOLVER_PACKAGE
 from awgbot.core.route.model import STEP_S
 from awgbot.core.route.provision import UPDATE_S, Provision
 
@@ -27,8 +27,8 @@ class _Host:
 
     def run(self, argv: Any, *, timeout: float, env: Any = None, ok: Any = (0,), stdin: Any = None) -> Done:
         self.runs.append((list(argv), timeout))
-        if argv[0] == "systemctl":
-            return Done(0, "0 unit files listed.\n", "")    # юнита нет — шаг пакета нужен
+        if argv[0] == "dpkg-query":
+            return Done(1, "", "")                          # пакета нет — шаг пакета нужен
         return Done(0, "", "")
 
 
@@ -52,7 +52,7 @@ def test_the_list_update_and_the_install_share_the_limit_of_the_package_step():
     prov = Provision(fake_host, fake_jobs, "/opt/scripts/", values=lambda: VALUES, awg_dir="/etc/amnezia/amneziawg")
     got = prov.result(prov.start("20-40").job)
     assert got.step is None and got.ran.end == "ok", got
-    assert host.runs[0][0][:2] == ["systemctl", "list-unit-files"] and RESOLVER_UNIT in host.runs[0][0]
+    assert host.runs[0][0][:2] == ["dpkg-query", "-W"] and RESOLVER_PACKAGE in host.runs[0][0]
     apt = [(argv[1], limit) for argv, limit in host.runs if argv[0] == "apt-get"]
     assert apt == [("update", UPDATE_S), ("install", STEP_S - UPDATE_S)], apt
     assert sum(limit for _, limit in apt) <= STEP_S

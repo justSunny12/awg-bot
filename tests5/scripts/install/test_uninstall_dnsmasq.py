@@ -1,6 +1,6 @@
 """dnsmasq при снятии установки (awg-bot.sh `cmd_post_uninstall`, установщик
-`wipe_previous`) и отметка «пакет dnsmasq поставил awg-bot» там, где продукт
-его ставит (install/awg-resolver-setup.sh).
+`wipe_previous`) и отметка «пакет dnsmasq поставил awg-bot» (её клали прежние
+выпуски, ставя системную службу dnsmasq).
 
 Правило: поставил продукт (отметка) и чужих настроек в dnsmasq нет — служба
 выключается и снимается с автозагрузки; чужие настройки есть — служба не
@@ -29,9 +29,6 @@ import pytest
 
 from tests5.kit.shell import SCRIPT, core_globals
 from tests5.scripts._parts import CLI, INSTALLER, _func, _Host, _rooted
-from tests5.scripts.install import test_resolver_script as _resolver
-
-host = _resolver.host                      # фикстура скрипта резолвера — под своим именем в этом модуле
 
 pytestmark = pytest.mark.unit
 
@@ -262,27 +259,15 @@ def test_the_wiping_install_leaves_a_foreign_or_unmarked_dnsmasq_running(tmp_pat
     assert _dns(h2) == [RESTART] and not (tmp_path / "b" / "etc" / "dnsmasq.installed").exists()
 
 
-# ── отметка там, где продукт ставит пакет ────────────────────────────────────
-
-def test_the_resolver_marks_the_package_it_installed(host):
-    r = host.run("install", "10.8.1.1")
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert (host.dir / "etc-awg-bot" / "dnsmasq.installed").is_file()
-
-
-def test_the_resolver_does_not_mark_a_package_that_was_there(host):
-    (host.dir / "units").write_text("dnsmasq.service enabled\n", encoding="utf-8")
-    assert host.run("install", "10.8.1.1").returncode == 0
-    assert host.run("plan", "10.8.1.1").returncode == 0
-    assert not (host.dir / "etc-awg-bot").exists(), "чужой dnsmasq получил отметку продукта"
-
+# ── отметка: где её ищут снятие и установщик ─────────────────────────────────
 
 def test_the_mark_paths_agree():
-    """Скрипт резолвера пишет туда, где снятие и установщик её ищут."""
+    """Снятие и установщик ищут отметку в одном месте; скрипт резолвера пользователей её больше
+    не кладёт (системную службу dnsmasq продукт не ставит)."""
     resolver = (ROOT / "install" / "awg-resolver-setup.sh").read_text(encoding="utf-8")
-    m = re.search(r'^DNSMASQ_MARK="\$\{DNSMASQ_MARK:-([^}]+)\}"', resolver, re.M)
+    assert "dnsmasq.installed" not in resolver
     etc = re.search(r'^ETC_DIR="([^"]+)"', SCRIPT.read_text(encoding="utf-8"), re.M)
-    assert m and etc and m.group(1) == etc.group(1) + "/dnsmasq.installed"
+    assert etc
     assert re.search(r'^ETC_DIR="' + re.escape(etc.group(1)) + '"', INSTALLER, re.M)
     gw = (ROOT / "install" / "routing-gw-setup.sh").read_text(encoding="utf-8")
     assert 'DNSMASQ_MARK="$GW_ETC/dnsmasq.installed"' in gw and re.search(r'^GW_ETC="/etc/awg-gw"', gw, re.M)

@@ -1,5 +1,5 @@
 """Резолвер пользователей (`users_state`, `users_install`, `users_listen_add`,
-`users_listen_drop`, `users_dropin` — заданием `usersdns`) и резолвер администратора
+`users_listen_drop` — заданием `usersdns`) и резолвер администратора
 (`admin_state`, `admin_ensure` — скриптом поставки) на сервере.
 
 Цена ошибки: «конфиг не прочитать», отданное как «не установлен», — агент ставит резолвер
@@ -62,7 +62,7 @@ def users(core_system):
 
 @pytest.mark.parametrize("op, args, how", [
     ("dns.users_install", {"addr": ADDR}, "installed"), ("dns.users_listen_add", {"addr": ADDR2}, "added"),
-    ("dns.users_listen_drop", {"addr": ADDR2}, "removed"), ("dns.users_dropin", {}, "unit"),
+    ("dns.users_listen_drop", {"addr": ADDR2}, "removed"),
 ])
 def test_each_users_action_is_a_job_with_its_variant(core_system, core_as, users, op, args, how):
     agent = core_as("agent")
@@ -73,7 +73,8 @@ def test_each_users_action_is_a_job_with_its_variant(core_system, core_as, users
         assert args["addr"] in call.args, call.args
 
 
-@pytest.mark.parametrize("why", ["pkg_install", "dnsmasq_test", "dnsmasq_down", "no_addrs", "last_addr"])
+@pytest.mark.parametrize("why", ["pkg_install", "dnsmasq_test", "port_taken", "dnsmasq_down", "no_addrs",
+                                 "last_addr"])
 def test_a_refusal_of_the_users_script_is_the_job_outcome_with_its_code(core_system, core_as, users, why):
     core_system.program(USERS_SCRIPT, err=f"ОШИБКА[{why}]: слова для человека\n", code=1, install=False)
     agent = core_as("agent")

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# awg-resolver-setup.sh — резолвер пользователей на самом сервере: dnsmasq слушает
-# собственный адрес интерфейса в туннеле (<подсеть>.1), пользователи получают его в
-# поле DNS обоими номерами.
+# awg-resolver-setup.sh — резолвер пользователей на самом сервере: свой экземпляр
+# dnsmasq слушает собственный адрес интерфейса в туннеле (<подсеть>.1), пользователи
+# получают его в поле DNS обоими номерами.
 #
 # ЗАЧЕМ. Публичный адрес в поле DNS (1.1.1.1) — это Chrome/Edge, которые молча
 # уходят на DoH мимо любого перехвата :53, и условная маршрутизация у такого
@@ -11,74 +11,69 @@
 # не уходят третьей стороне открытым текстом, есть кэш и защита от DNS
 # rebinding и DoH-эндпоинтов — с первого дня, а не только со шлюзом.
 #
-# ОДИН ВЛАДЕЛЕЦ. Файл /etc/dnsmasq.d/awgbot-resolver.conf ведёт этот скрипт:
-# адреса, апстримы, защиты. Обвязка условной маршрутизации (routing-host-setup)
-# при наличии этого файла пишет в свой awgbot-base.conf только собственный
-# адрес перехвата; списки доменов бот пишет отдельным файлом.
+# УСТРОЙСТВО. Свой юнит awgbot-dns.service — `dnsmasq -k --conf-file=<главный
+# файл>` — и свой каталог /etc/awgbot-dns: главный файл dnsmasq.conf (однократные
+# ключи bind-interfaces и cache-size, свой pid-файл, conf-dir своего каталога
+# дополнений) и каталог дополнений conf.d/ (*.conf). Системные /etc/dnsmasq.conf и
+# /etc/dnsmasq.d этот экземпляр не читает, а системную службу dnsmasq скрипт не
+# ставит, не настраивает и не перезапускает: чужие файлы (ubuntu-fan, docker) и чужой
+# cache-size или bind-dynamic нашему экземпляру не мешают, а наши адреса, кэш и
+# запреты DoH не перенастраивают чужую службу. Нужна только программа (пакет
+# dnsmasq-base, без системного юнита): пакет dnsmasq ставит системную службу, которая
+# на хосте с systemd-resolved сразу падает.
 #
-# ОДНОКРАТНЫЕ КЛЮЧИ. dnsmasq принимает bind-interfaces и cache-size один раз
-# на ВСЕ файлы конфигурации (/etc/dnsmasq.conf + conf-dir), иначе «illegal
-# repeated keyword» и демон не стартует. Ubuntu кладёт bind-interfaces в
-# /etc/dnsmasq.d/ubuntu-fan (файл дистрибутива, без .conf — но он читается),
-# а bind-dynamic с ним несовместим вовсе. Поэтому: bind-interfaces и cache-size
-# пишем только если их нет в других файлах. Конфиг обвязки (awgbot-base.conf)
-# при этой сверке не в счёт: однократные ключи и наши адреса из него уходят при
-# усыновлении (adopt_routing_conf) — маршрутизация могла быть включена при
-# публичном DNS, и routing-host-setup писал их туда; после переезда на свой
-# резолвер два владельца одного ключа роняли бы dnsmasq у всех пользователей.
-# Отказ проверки или рестарта возвращает и наш файл, и конфиг обвязки (копия
-# до первой правки усыновления).
-# Адрес интерфейса awg появляется позже старта dnsmasq — юнит перезапускается
-# сам без лимита попыток, пока не поднимется. Проверка перед рестартом —
-# dnsmasq --test с тем же --conf-dir, что даёт демону юнит Debian: голый --test
-# /etc/dnsmasq.d не читает и повтора однократного ключа между файлами не видит.
+# ОДИН ВЛАДЕЛЕЦ. Главный файл, юнит и conf.d/awgbot-resolver.conf (адреса, апстримы,
+# защиты) ведёт этот скрипт. В conf.d рядом лежат файл списков доменов (его пишет
+# служба хоста) и адрес перехвата обвязки условной маршрутизации (routing-host-setup).
+# Без bind-interfaces экземпляр сел бы на 0.0.0.0 и перекрыл 127.0.0.53
+# systemd-resolved, поэтому ключ — в главном файле всегда.
+# Порт 53 на нашем адресе (или на всех адресах) уже держит чужой процесс — отказ с
+# его именем: чужое не трогаем, прежние свои файлы возвращаются. Проверка перед
+# рестартом — `dnsmasq --test --conf-file=<главный файл>`: тот же разбор, что у юнита,
+# вместе с каталогом дополнений. Отказ проверки или рестарта возвращает прежние свои
+# файлы; первая установка, которая не поднялась, снимает свои файлы и юнит.
+# Адрес интерфейса awg появляется позже старта экземпляра — юнит перезапускается
+# сам без лимита попыток, пока не поднимется. Права на наборы nftables
+# (CAP_NET_ADMIN) даёт свой юнит.
 # Список DoH-эндпоинтов (NXDOMAIN) — один у этого скрипта, у
 # routing-host-setup.sh и у обвязки шлюза: правится во всех трёх разом.
 #
-# СОСЕД. Резолвер админа (awg-admin-dns-setup.sh) — отдельный экземпляр dnsmasq
-# со своим юнитом и конфигом на 10.255.53.53: имена SMB локальных сетей шлюзов
-# для устройств админа, остальное он отдаёт сюда (server=<адрес этого
+# СОСЕД. Резолвер администратора (awg-admin-dns-setup.sh) — отдельный экземпляр
+# dnsmasq со своим юнитом и конфигом на 10.255.53.53: имена SMB локальных сетей шлюзов
+# для устройств администратора, остальное он отдаёт сюда (server=<адрес этого
 # резолвера>). Этот скрипт его не трогает: server= к новому адресу подтягивает
 # бот — в финале переезда (сразу после remove старого адреса) и на старте.
 #
 # РЕЖИМЫ:
-#   install ADDR   поставить dnsmasq (если нет юнита), добавить ADDR, включить
+#   install ADDR   поставить программу (если её нет), свои файлы и юнит, добавить
+#                  ADDR, запустить
 #   add ADDR       добавить адрес к слушаемым (второй интерфейс переезда)
 #   remove ADDR    снять адрес (старый интерфейс после финала переезда)
-#   status         ADDRS=… ACTIVE=0|1 в stdout; код 0 — конфиг есть и демон жив
+#   status         ADDRS=… ACTIVE=0|1 в stdout; код 0 — конфиг есть и экземпляр жив
 #   plan ADDR      что сделал бы install, ничего не меняя (без root)
-#   dropin         только override юнита (Restart=on-failure): на старте бота
-#                  его запускает core, чтобы правка доехала до хостов прежних версий.
-#                  Демон НЕ трогается — override действует со следующего его
-#                  запуска, а рестарт ради этого обрывает DNS у всех
 #
-# ОКРУЖЕНИЕ: RESOLVER_CONF, DNSMASQ_SERVICE, UPSTREAMS ("1.1.1.1 1.0.0.1"),
-# DROPIN_DIR (каталог override юнита), ROUTING_BASE_CONF, DNSMASQ_MARK (отметка
-# «пакет поставил awg-bot», /etc/awg-bot/dnsmasq.installed: install кладёт её,
-# когда ставит пакет сам).
+# ОКРУЖЕНИЕ: RESOLVER_DIR (/etc/awgbot-dns), RESOLVER_UNIT (awgbot-dns), UNIT_FILE
+# (/etc/systemd/system/<RESOLVER_UNIT>.service), UPSTREAMS ("1.1.1.1 1.0.0.1").
 # Идемпотентно. Коды: 0 — сделано, 1 — ошибка, 2 — неверный вызов.
 
 set -euo pipefail
 
-RESOLVER_CONF="${RESOLVER_CONF:-/etc/dnsmasq.d/awgbot-resolver.conf}"
-DNSMASQ_SERVICE="${DNSMASQ_SERVICE:-dnsmasq}"
+RESOLVER_DIR="${RESOLVER_DIR:-/etc/awgbot-dns}"
+RESOLVER_UNIT="${RESOLVER_UNIT:-awgbot-dns}"
+UNIT_FILE="${UNIT_FILE:-/etc/systemd/system/$RESOLVER_UNIT.service}"
 UPSTREAMS="${UPSTREAMS:-1.1.1.1 1.0.0.1}"
-DROPIN_DIR="${DROPIN_DIR:-/etc/systemd/system/${DNSMASQ_SERVICE}.service.d}"
-DROPIN="$DROPIN_DIR/awgbot-resolver.conf"
-# Прежний конфиг обвязки: однократные ключи и наши адреса из него уходят при
-# усыновлении, остальное (адрес перехвата) не трогаем.
-ROUTING_BASE_CONF="${ROUTING_BASE_CONF:-/etc/dnsmasq.d/awgbot-base.conf}"
-DNSMASQ_MAIN_CONF="${DNSMASQ_MAIN_CONF:-/etc/dnsmasq.conf}"
-DNSMASQ_CONF_DIR="${DNSMASQ_CONF_DIR:-/etc/dnsmasq.d}"
-# Отметка «пакет dnsmasq поставил awg-bot»: по ней `awg-bot uninstall` выключает
-# службу, у которой без наших настроек остаются умолчания (порт 53 на всех
-# адресах или падение на каждой загрузке). Чужой dnsmasq отметки не получает.
-DNSMASQ_MARK="${DNSMASQ_MARK:-/etc/awg-bot/dnsmasq.installed}"
+MAIN_CONF="$RESOLVER_DIR/dnsmasq.conf"
+CONF_D="$RESOLVER_DIR/conf.d"
+RESOLVER_CONF="$CONF_D/awgbot-resolver.conf"
 
 MODE="${1:-}"; ADDR="${2:-}"
 log()  { printf '[resolver] %s\n' "$*"; }
 die()  { local code="$1"; shift; printf '[resolver:ОШИБКА[%s]] %s\n' "$code" "$*" >&2; exit 1; }
 PLAN=0
+FIRST=0
+# Свои файлы, заменённые этим прогоном, и копии прежних (пусто — файла не было): отказ
+# проверки, чужой порт или упавший рестарт возвращают их, а не оставляют пользователей без DNS.
+STAGED_DST=(); STAGED_PREV=()
 # Строка плана — команда так, как её прочтёт человек (с кавычками и перенаправлениями).
 would() { printf '  would: %s\n' "$*"; }
 # run ПРОГРАММА АРГУМЕНТ… — в плане печатает команду, иначе исполняет её по
@@ -94,38 +89,34 @@ listen_addrs() {  # адреса из конфига, через пробел (b
     sed -nE 's/^listen-address=([0-9.]+)$/\1/p' "$RESOLVER_CONF" | tr '\n' ' '
 }
 
-set_elsewhere() {  # set_elsewhere REGEX — ключ уже задан в ДРУГОМ файле dnsmasq?
-    # Наш файл и конфиг обвязки не в счёт: их мы переписываем сами.
-    local f
-    for f in "$DNSMASQ_MAIN_CONF" "$DNSMASQ_CONF_DIR"/*; do
-        [[ -f "$f" ]] || continue
-        [[ "$f" == "$RESOLVER_CONF" || "$f" == "$ROUTING_BASE_CONF" ]] && continue
-        grep -qE "$1" "$f" && return 0
-    done
-    return 1
-}
-
 has_addr() {  # has_addr ADDR LIST…
     local want="$1"; shift
     local a; for a in "$@"; do [[ "$a" == "$want" ]] && return 0; done
     return 1
 }
 
-write_conf() {  # write_conf ADDR… — переписать конфиг с этим списком адресов
-    local a tmp
-    [[ $# -gt 0 ]] || die no_addrs "нечего слушать: список адресов пуст"
-    tmp="$(mktemp)"
-    {
-        echo "# Сгенерировано awg-resolver-setup.sh — резолвер пользователей awg-bot."
-        echo "# Руками не править: файл переписывается при переезде профилей."
-        # без bind-interfaces dnsmasq сел бы на 0.0.0.0 и перекрыл 127.0.0.53
-        # systemd-resolved; ключ однократный — пишем, только если его нет в
-        # других файлах (Ubuntu: /etc/dnsmasq.d/ubuntu-fan)
-        set_elsewhere '^bind-interfaces$' || echo "bind-interfaces"
-        for a in "$@"; do echo "listen-address=$a"; done
-        echo "no-resolv"
-        for a in $UPSTREAMS; do echo "server=$a"; done
-        cat <<'EOF'
+render_main() {  # главный файл экземпляра в stdout
+    cat <<EOF
+# Сгенерировано awg-resolver-setup.sh — резолвер пользователей awg-bot (свой экземпляр).
+# Руками не править: файл переписывается при установке и переезде профилей.
+# Однократные ключи — только здесь: экземпляр читает этот файл и свой каталог
+# дополнений, чужие файлы dnsmasq в него не попадают.
+# Без bind-interfaces экземпляр сел бы на 0.0.0.0 и перекрыл 127.0.0.53 systemd-resolved.
+bind-interfaces
+cache-size=10000
+pid-file=/run/$RESOLVER_UNIT.pid
+conf-dir=$CONF_D,*.conf
+EOF
+}
+
+render_conf() {  # render_conf ADDR… — адреса, апстримы и защиты в stdout
+    local a
+    echo "# Сгенерировано awg-resolver-setup.sh — резолвер пользователей awg-bot."
+    echo "# Руками не править: файл переписывается при переезде профилей."
+    for a in "$@"; do echo "listen-address=$a"; done
+    echo "no-resolv"
+    for a in $UPSTREAMS; do echo "server=$a"; done
+    cat <<'EOF'
 # Ответ с приватным адресом отбрасывается: личные списки маршрутизации позволяют
 # пользователю добавить свой домен, и без этого он увёл бы чужую сеть в туннель.
 stop-dns-rebind
@@ -146,150 +137,156 @@ address=/firefox.dns.nextdns.io/
 address=/dns.adguard-dns.com/
 address=/doh.opendns.com/
 EOF
-        set_elsewhere '^cache-size=' || echo "cache-size=10000"
-    } > "$tmp"
-    if [[ "$PLAN" -eq 1 ]]; then
-        printf '  would: записать %s (listen: %s)\n' "$RESOLVER_CONF" "$*"; rm -f "$tmp"
-    else
-        mkdir -p "$(dirname "$RESOLVER_CONF")"
-        # прежний файл — в сторону: не поднялся демон — вернём его, а не оставим
-        # пользователей без DNS с нашим же битым конфигом
-        PREV_CONF=""
-        if [[ -f "$RESOLVER_CONF" ]]; then
-            PREV_CONF="$(mktemp)"; cp "$RESOLVER_CONF" "$PREV_CONF"
-        fi
-        install -m 0644 "$tmp" "$RESOLVER_CONF"; rm -f "$tmp"
-    fi
 }
 
-rollback_conf() {  # вернуть прежний конфиг (или снять новый) и поднять демон
-    if [[ -n "${PREV_CONF:-}" && -f "$PREV_CONF" ]]; then
-        cp "$PREV_CONF" "$RESOLVER_CONF"; rm -f "$PREV_CONF"
-        log "конфиг резолвера возвращён к прежнему"
-    else
-        rm -f "$RESOLVER_CONF"
-        log "новый конфиг резолвера снят"
-    fi
-    # конфиг обвязки — тоже: усыновление сняло из него bind-interfaces и наши
-    # адреса, и прежняя схема без них поднимала dnsmasq на 0.0.0.0
-    if [[ -n "${PREV_BASE:-}" && -f "$PREV_BASE" ]]; then
-        cp "$PREV_BASE" "$ROUTING_BASE_CONF"; rm -f "$PREV_BASE"
-        log "конфиг обвязки $ROUTING_BASE_CONF возвращён к прежнему"
-    fi
-    systemctl restart "$DNSMASQ_SERVICE" 2>/dev/null || true
-}
-
-base_backup() {   # копия конфига обвязки до первой правки усыновления (для отката)
-    [[ "$PLAN" -eq 0 && -z "${PREV_BASE:-}" ]] || return 0
-    PREV_BASE="$(mktemp)"; cp "$ROUTING_BASE_CONF" "$PREV_BASE"
-}
-
-base_drop() {  # base_drop ВЫРАЖЕНИЕ — строки конфига обвязки прочь (sed -i ВЫРАЖЕНИЕ)
-    if [[ "$PLAN" -eq 1 ]]; then would "sed -i '$1' '$ROUTING_BASE_CONF'"; else sed -i "$1" "$ROUTING_BASE_CONF"; fi
-}
-
-adopt_routing_conf() {  # adopt_routing_conf ADDR… — конфиг обвязки под наш режим
-    # Однократные ключи (bind-interfaces, cache-size) из файла обвязки уходят:
-    # их место решает set_elsewhere при записи нашего; адреса, которые слушаем
-    # мы, из её файла тоже уходят — один адрес в одном файле. Путь живой и
-    # сейчас: маршрутизация, включённая при публичном DNS, кладёт эти ключи в
-    # awgbot-base.conf, а переезд на свой резолвер зовёт install/add.
-    [[ -f "$ROUTING_BASE_CONF" ]] || return 0
-    local a changed=""
-    if grep -q '^bind-interfaces$' "$ROUTING_BASE_CONF"; then
-        base_backup; base_drop '/^bind-interfaces$/d'; changed=1
-    fi
-    if grep -q '^cache-size=' "$ROUTING_BASE_CONF"; then
-        base_backup; base_drop '/^cache-size=/d'; changed=1
-    fi
-    for a in "$@"; do
-        if grep -qx "listen-address=$a" "$ROUTING_BASE_CONF"; then
-            base_backup; base_drop "/^listen-address=${a//./\\.}$/d"; changed=1
-        fi
-    done
-    [[ -n "$changed" ]] && log "конфиг обвязки $ROUTING_BASE_CONF приведён под резолвер бота"
-    return 0
-}
-
-ensure_package() {
-    # без конвейера в grep -q: под pipefail grep, вышедший на первом совпадении, роняет systemctl
-    # SIGPIPE (список юнитов длинный) — и «пакет стоит» читалось бы как «нет»
-    if grep -q "^${DNSMASQ_SERVICE}\.service" <<<"$(systemctl list-unit-files 2>/dev/null || true)"; then
-        return 0
-    fi
-    # Конфиг уже лежит — полный пакет при установке стартует сервис, и с нашим
-    # listen-address он поднимется только на наших адресах, не перебив
-    # systemd-resolved на 127.0.0.53. Замок dpkg ждём: на свежем хосте его первые
-    # минуты держат плановые обновления системы, и без ожидания установка падала сразу.
-    log "ставлю пакет dnsmasq…"
-    if [[ "$PLAN" -eq 1 ]]; then
-        would "DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 dnsmasq >/dev/null"
-    else
-        DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 dnsmasq >/dev/null \
-            || die pkg_install "пакет dnsmasq не установился — apt-get install -y dnsmasq и повтори"
-    fi
-    # отметка не легла — не повод ронять резолвер: снятие тогда спросит человека
-    if [[ "$PLAN" -eq 1 ]]; then
-        would "mkdir -p '$(dirname "$DNSMASQ_MARK")' && touch '$DNSMASQ_MARK'"
-    else
-        { mkdir -p "$(dirname "$DNSMASQ_MARK")" && touch "$DNSMASQ_MARK"; } || true
-    fi
-}
-
-# Drop-in пишется при КАЖДОМ запуске с правами root, а не только при install:
-# правка самого drop-in'а (например, снятие лимита попыток) иначе не доезжает
-# до хостов, поставленных раньше, — обновление бота его не трогает.
-# Переписываем только при расхождении: лишняя запись на флеш ни к чему.
-write_dropin() {
-    if [[ "$PLAN" -eq 1 ]]; then printf '  would: записать %s\n' "$DROPIN"; return 0; fi
-    mkdir -p "$DROPIN_DIR"
-    local tmp; tmp="$(mktemp)"
-    cat > "$tmp" <<'EOF'
+render_unit() {
+    local dnsmasq
+    dnsmasq="$(command -v dnsmasq || echo /usr/sbin/dnsmasq)"
+    cat <<EOF
 # Поставлено awg-resolver-setup.sh. Резолвер пользователей — единственный DNS у
 # всех, кто получил конфиг с приватным адресом: упал — люди без DNS. Поэтому
-# поднимаем сам и не ждём ручного вмешательства. Без лимита попыток: адрес
-# интерфейса awg появляется позже старта dnsmasq, и с bind-interfaces первые
-# запуски после ребута честно падают, пока awg-quick не поднял интерфейс.
+# поднимаем сам и без лимита попыток: адрес интерфейса awg появляется позже
+# старта, и с bind-interfaces первые запуски после загрузки честно падают, пока
+# awg-quick не поднял интерфейс.
 [Unit]
+Description=awg-bot: резолвер пользователей (DNS в туннеле)
+After=network-online.target
+Wants=network-online.target
 StartLimitIntervalSec=0
+
 [Service]
+Type=simple
+ExecStart=$dnsmasq -k --conf-file=$MAIN_CONF
+# Без CAP_NET_ADMIN директивы nftset= выполняются вхолостую: экземпляр сбрасывает
+# привилегии, резолвит исправно, а наборы транзита остаются пустыми — без единой ошибки.
+AmbientCapabilities=CAP_NET_ADMIN
 Restart=on-failure
 RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
 EOF
-    if cmp -s "$tmp" "$DROPIN"; then rm -f "$tmp"; return 0; fi
-    mv "$tmp" "$DROPIN"; chmod 0644 "$DROPIN"
-    log "обновлён $DROPIN"
-    return 10                     # «изменился» — вызывающий решает, нужен ли daemon-reload
 }
 
-restart_service() {
-    # Синтаксис — ДО рестарта: dnsmasq падает на любом повторе однократного
-    # ключа между файлами, а упавший демон = все пользователи без DNS.
-    # с conf-dir, как запускает юнит Debian: голый --test не читает
-    # /etc/dnsmasq.d, и повтор однократного ключа между файлами проходил
-    # проверку, а рестарт падал — DNS у пользователей лежал до отката
+put_file() {  # put_file SRC DST — свой файл из SRC; тот же — не трогаем, прежний — в сторону
+    local prev=""
+    if [[ -f "$2" ]] && cmp -s "$1" "$2"; then rm -f "$1"; return 0; fi
+    if [[ "$PLAN" -eq 1 ]]; then printf '  would: записать %s\n' "$2"; rm -f "$1"; return 0; fi
+    if [[ -f "$2" ]]; then prev="$(mktemp)"; cp "$2" "$prev"; fi
+    mkdir -p "$(dirname "$2")"
+    install -m 0644 "$1" "$2"; rm -f "$1"
+    STAGED_DST[${#STAGED_DST[@]}]="$2"; STAGED_PREV[${#STAGED_PREV[@]}]="$prev"
+}
+
+stage() {  # stage ADDR… — свои файлы под этот список адресов
+    local tmp
+    [[ $# -gt 0 ]] || die no_addrs "нечего слушать: список адресов пуст"
+    [[ "$PLAN" -eq 1 ]] && printf '  would: слушать %s\n' "$*"
+    tmp="$(mktemp)"; render_main > "$tmp"; put_file "$tmp" "$MAIN_CONF"
+    tmp="$(mktemp)"; render_conf "$@" > "$tmp"; put_file "$tmp" "$RESOLVER_CONF"
+    tmp="$(mktemp)"; render_unit > "$tmp"; put_file "$tmp" "$UNIT_FILE"
+    [[ "$PLAN" -eq 1 ]] || mkdir -p "$CONF_D"
+}
+
+drop_backups() {
+    local i
+    for ((i = 0; i < ${#STAGED_DST[@]}; i++)); do
+        [[ -z "${STAGED_PREV[$i]}" ]] || rm -f "${STAGED_PREV[$i]}"
+    done
+    STAGED_DST=(); STAGED_PREV=()
+}
+
+undo() {  # undo RESTART — прежние свои файлы назад; RESTART=1 — экземпляр поднять на них
+    local i
+    for ((i = 0; i < ${#STAGED_DST[@]}; i++)); do
+        if [[ -n "${STAGED_PREV[$i]}" ]]; then
+            cp "${STAGED_PREV[$i]}" "${STAGED_DST[$i]}"; rm -f "${STAGED_PREV[$i]}"
+        else
+            rm -f "${STAGED_DST[$i]}"
+        fi
+    done
+    STAGED_DST=(); STAGED_PREV=()
+    if [[ "$FIRST" -eq 1 ]]; then
+        # первая установка не поднялась — юнит без конфига падал бы на каждой загрузке
+        systemctl disable --now "$RESOLVER_UNIT" >/dev/null 2>&1 || true
+        systemctl daemon-reload 2>/dev/null || true
+        # каталоги — только пустые: в conf.d могут лежать списки доменов службы хоста
+        rmdir "$CONF_D" "$RESOLVER_DIR" 2>/dev/null || true
+        log "новые файлы резолвера сняты"
+        return 0
+    fi
+    log "конфиг резолвера возвращён к прежнему"
+    if [[ "$1" -eq 1 ]]; then
+        systemctl daemon-reload 2>/dev/null || true
+        systemctl restart "$RESOLVER_UNIT" 2>/dev/null || true
+    fi
+}
+
+# port_holder ADDR… — «имя адрес» чужого слушателя :53 на одном из наших адресов или на
+# всех адресах сразу (с ним экземпляр не привязался бы); свой экземпляр не в счёт. Пусто — свободно.
+port_holder() {
+    local mine listing
+    mine="$(systemctl show -p MainPID --value "$RESOLVER_UNIT" 2>/dev/null || true)"
+    # вывод — в переменную, не конвейером: awk, вышедший на первой строке, ронял бы ss по SIGPIPE
+    listing="$(ss -Hlnup 'sport = :53' 2>/dev/null || true)"
+    [[ -n "$listing" ]] || return 0
+    awk -v addrs="$*" -v mine="$mine" '
+        BEGIN { n = split(addrs, a, " "); for (i = 1; i <= n; i++) want[a[i]] = 1
+                want["0.0.0.0"] = 1; want["*"] = 1; want["[::]"] = 1 }
+        { loc = $4; sub(/:53$/, "", loc); sub(/%.*/, "", loc)
+          if (!(loc in want)) next
+          if (mine ~ /^[1-9][0-9]*$/ && index($0, "pid=" mine ",")) next
+          name = "?"; if (match($0, /\(\("[^"]*"/)) name = substr($0, RSTART + 3, RLENGTH - 4)
+          print name, loc; exit }' <<<"$listing"
+}
+
+ensure_program() {
+    # Нужна только программа: пакет dnsmasq-base системной службы не ставит. Замок dpkg
+    # ждём: на свежем хосте его первые минуты держат плановые обновления системы.
+    command -v dnsmasq >/dev/null 2>&1 && return 0
+    log "ставлю пакет dnsmasq-base…"
+    if [[ "$PLAN" -eq 1 ]]; then
+        would "DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 dnsmasq-base >/dev/null"
+    else
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 dnsmasq-base >/dev/null \
+            || die pkg_install "пакет dnsmasq-base не установился — apt-get install -y dnsmasq-base и повтори"
+    fi
+}
+
+restart_service() {  # restart_service ADDR… — проверка, порт, перезапуск своего юнита
+    local out who
+    # Синтаксис — ДО рестарта: упавший экземпляр = все пользователи без DNS. Проверка —
+    # тем же главным файлом, что даёт экземпляру юнит, вместе с каталогом дополнений.
     if [[ "$PLAN" -eq 0 ]] && command -v dnsmasq >/dev/null 2>&1 \
-            && ! out="$(dnsmasq --test --conf-dir="$DNSMASQ_CONF_DIR",.dpkg-dist,.dpkg-old,.dpkg-new 2>&1)"; then
-        log "конфиг dnsmasq не прошёл проверку: $out"
-        rollback_conf
+            && ! out="$(dnsmasq --test --conf-file="$MAIN_CONF" 2>&1)"; then
+        log "конфиг резолвера не прошёл проверку: $out"
+        undo 1
         die dnsmasq_test "конфиг резолвера отклонён dnsmasq — см. выше; прежний возвращён"
+    fi
+    # Чужой слушатель :53 на нашем адресе — не наш: не останавливаем и не перенастраиваем,
+    # а называем. Экземпляр с ним не поднялся бы, а рестарт уронил бы и работающий.
+    if [[ "$PLAN" -eq 0 ]]; then
+        who="$(port_holder "$@")"
+        if [[ -n "$who" ]]; then
+            undo 0
+            die port_taken "порт 53 на ${who#* } держит чужой процесс «${who%% *}» — его не трогаю; освободи порт и повтори, прежний конфиг возвращён"
+        fi
     fi
     run systemctl daemon-reload
     if [[ "$PLAN" -eq 1 ]]; then
-        would "systemctl enable --now ${DNSMASQ_SERVICE} >/dev/null 2>&1 || true"
+        would "systemctl enable ${RESOLVER_UNIT} >/dev/null 2>&1 || true"
     else
-        systemctl enable --now "$DNSMASQ_SERVICE" >/dev/null 2>&1 || true
+        systemctl enable "$RESOLVER_UNIT" >/dev/null 2>&1 || true
     fi
-    if ! run systemctl restart "$DNSMASQ_SERVICE"; then
-        rollback_conf
-        die dnsmasq_down "dnsmasq не перезапустился — journalctl -u ${DNSMASQ_SERVICE} -o short-iso -e; прежний конфиг возвращён"
+    if ! run systemctl restart "$RESOLVER_UNIT"; then
+        undo 1
+        die dnsmasq_down "резолвер не перезапустился — journalctl -u ${RESOLVER_UNIT} -o short-iso -e; прежний конфиг возвращён"
     fi
-    if [[ "$PLAN" -eq 0 ]] && ! systemctl is-active --quiet "$DNSMASQ_SERVICE"; then
-        rollback_conf
-        die dnsmasq_down "dnsmasq не активен после запуска — journalctl -u ${DNSMASQ_SERVICE} -o short-iso -e; прежний конфиг возвращён"
+    if [[ "$PLAN" -eq 0 ]] && ! systemctl is-active --quiet "$RESOLVER_UNIT"; then
+        undo 1
+        die dnsmasq_down "резолвер не активен после запуска — journalctl -u ${RESOLVER_UNIT} -o short-iso -e; прежний конфиг возвращён"
     fi
-    [[ -n "${PREV_CONF:-}" ]] && rm -f "$PREV_CONF"
-    [[ -n "${PREV_BASE:-}" ]] && rm -f "$PREV_BASE"
+    drop_backups
     return 0
 }
 
@@ -309,11 +306,11 @@ case "$MODE" in
         have="$(listen_addrs)"
         # shellcheck disable=SC2086 — список адресов через пробел намеренно
         has_addr "$ADDR" $have || have="$have $ADDR"
-        write_conf $have
-        adopt_routing_conf $have
-        ensure_package
-        write_dropin || true          # daemon-reload сделает restart_service
-        restart_service
+        [[ -f "$RESOLVER_CONF" ]] || FIRST=1
+        # программа — до юнита: его ExecStart называет её путь
+        ensure_program
+        stage $have
+        restart_service $have
         verify "$ADDR"
         log "резолвер слушает: ${have# }"
         ;;
@@ -323,10 +320,8 @@ case "$MODE" in
         [[ -f "$RESOLVER_CONF" ]] || exec "$0" install "$ADDR"
         have="$(listen_addrs)"
         has_addr "$ADDR" $have && { log "уже слушаем $ADDR"; exit 0; }
-        write_conf $have "$ADDR"
-        adopt_routing_conf "$ADDR"
-        write_dropin || true          # daemon-reload сделает restart_service
-        restart_service
+        stage $have "$ADDR"
+        restart_service $have "$ADDR"
         verify "$ADDR"
         # shellcheck disable=SC2086 — список адресов через пробел намеренно (listen_addrs кончает его пробелом)
         all="$(echo $have "$ADDR")"
@@ -341,22 +336,13 @@ case "$MODE" in
         keep=""
         for a in $have; do [[ "$a" == "$ADDR" ]] || keep="$keep $a"; done
         [[ -n "${keep// /}" ]] || die last_addr "$ADDR — последний адрес; снять его значит оставить пользователей без DNS"
-        write_conf $keep
-        restart_service
+        stage $keep
+        restart_service $keep
         log "снят $ADDR; слушаем:$keep"
-        ;;
-    dropin)
-        # Только drop-in: зовёт бот на старте, чтобы правка доехала до хостов,
-        # поставленных прежними версиями (install их не переустанавливает).
-        # Демон не трогаем: override действует со следующего его запуска, а
-        # рестарт резолвера ради этого — обрыв DNS у всех на ровном месте.
-        [[ "${EUID:-$(id -u)}" -eq 0 ]] || die not_root "нужен root"
-        [[ -f "$RESOLVER_CONF" ]] || { log "резолвера нет — drop-in не нужен"; exit 0; }
-        write_dropin || { run systemctl daemon-reload; }
         ;;
     status)
         have="$(listen_addrs)"
-        active=0; systemctl is-active --quiet "$DNSMASQ_SERVICE" 2>/dev/null && active=1
+        active=0; systemctl is-active --quiet "$RESOLVER_UNIT" 2>/dev/null && active=1
         printf 'ADDRS=%s\nACTIVE=%s\n' "${have% }" "$active"
         [[ -f "$RESOLVER_CONF" && "$active" -eq 1 ]]
         ;;

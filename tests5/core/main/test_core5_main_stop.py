@@ -31,7 +31,7 @@ from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.local import connect_unix
 
 from tests5.core.route._make import HOST_SCRIPT, LINK_SCRIPT
-from tests5.core.route.test_core5_route_provision import PARAMS, UNITS_WITH, UNITS_WITHOUT
+from tests5.core.route.test_core5_route_provision import NO_PACKAGE, PARAMS
 from tests5.core.update import _make as mk
 from tests5.kit.core import contract
 from tests5.kit.core.system import CORE_STATE, FakeSystem
@@ -151,7 +151,7 @@ def test_a_stop_in_the_middle_of_the_package_step_waits_for_it_and_the_next_star
     system.dir("/run/awg-core", 0o750)                     # каталог сокета заводит systemd (RuntimeDirectory=)
     system.script(HOST_SCRIPT)
     system.script(LINK_SCRIPT)
-    system.program("systemctl", out=UNITS_WITHOUT, has=["list-unit-files"])
+    system.program("dpkg-query", **NO_PACKAGE)
     apt = system.path("/usr/sbin/apt-get")
     apt.write_text(APT.format(marks=marks, go=go), encoding="utf-8")
     apt.chmod(0o755)
@@ -189,8 +189,7 @@ def test_a_stop_in_the_middle_of_the_package_step_waits_for_it_and_the_next_star
         go.touch()
         first.close()
 
-    # пакет поставлен — юнит на диске; dpkg говорит «ii»: шаг пакета второй раз не нужен
-    system.program("systemctl", out=UNITS_WITH, has=["list-unit-files"])
+    # пакет поставлен; dpkg говорит «ii»: шаг пакета второй раз не нужен
     system.program("dpkg-query", out="ii ")
     second = _Core(system, "2")
     try:
@@ -198,8 +197,8 @@ def test_a_stop_in_the_middle_of_the_package_step_waits_for_it_and_the_next_star
         job = second.call("route.provision", keepalive="20-40").job
         ran = _wait_job(second, job)
         assert ran.end == "ok", ran
-        [ask] = system.calls("dpkg-query")
-        assert "dnsmasq" in ask.args, ask.argv
+        asks = system.calls("dpkg-query")
+        assert asks and all("dnsmasq-base" in a.args for a in asks), [a.argv for a in asks]
         assert marks.read_text().split() == ["start", "end"] * 2, "пакет ставился второй раз"
         assert second.stop() == 0
     finally:
@@ -271,7 +270,7 @@ def test_c_stop_answers_a_job_wait_at_once_but_still_waits_for_the_job(system):
     _base_dirs(system)
     system.script(HOST_SCRIPT)
     system.script(LINK_SCRIPT)
-    system.program("systemctl", out=UNITS_WITHOUT, has=["list-unit-files"])
+    system.program("dpkg-query", **NO_PACKAGE)
     apt = system.path("/usr/sbin/apt-get")
     apt.write_text(APT.format(marks=marks, go=go_file), encoding="utf-8")
     apt.chmod(0o755)

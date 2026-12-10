@@ -30,7 +30,7 @@ def host(core_system):
 
 
 def _restarts(system):
-    return [c for c in system.calls("systemctl") if "restart" in c.args and any("dnsmasq" in a for a in c.args)]
+    return [c for c in system.calls("systemctl") if "restart" in c.args and _make.RESOLVER_UNIT in c.args]
 
 
 def test_the_tick_puts_back_a_transit_table_lost_from_the_kernel(core_system, core_as, core_tick, host):
@@ -82,7 +82,7 @@ def test_where_the_binding_is_not_pinned_the_tick_leaves_the_lists_file_alone(co
 
 
 def test_a_lists_file_that_cannot_be_written_is_failed_write_with_a_host_path(core_system, core_as, host):
-    shutil.rmtree(core_system.path("/etc/dnsmasq.d"))
+    shutil.rmtree(core_system.path(_make.CONF_D))
     err = core_as("agent").refused("route.domains_put", lists=LISTS)
     outcome.assert_refusal(err, "failed", "write")
     assert str(err.data.get("path", "")).startswith("/etc/"), err.data

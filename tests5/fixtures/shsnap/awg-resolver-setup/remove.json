@@ -24,7 +24,23 @@
    "rc": 0
   },
   {
-   "cmd": "dnsmasq --test '--conf-dir=<R>/etc/dnsmasq.d,.dpkg-dist,.dpkg-old,.dpkg-new'",
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "dnsmasq --test '--conf-file=<R>/etc/awgbot-dns/dnsmasq.conf'",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl show -p MainPID --value awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "ss -Hlnup 'sport = :53'",
    "rc": 0
   },
   {
@@ -32,26 +48,41 @@
    "rc": 0
   },
   {
-   "cmd": "systemctl enable --now dnsmasq",
+   "cmd": "systemctl enable awgbot-dns",
    "rc": 0
   },
   {
-   "cmd": "systemctl restart dnsmasq",
+   "cmd": "systemctl restart awgbot-dns",
    "rc": 0
   },
   {
-   "cmd": "systemctl is-active --quiet dnsmasq",
+   "cmd": "systemctl is-active --quiet awgbot-dns",
    "rc": 0
   }
  ],
  "tree": {
-  "<R>/etc/dnsmasq.d/awgbot-resolver.conf": {
+  "<R>/etc/awgbot-dns/dnsmasq.conf": {
    "mode": "0644",
-   "sha256": "a040b03abe521b4b6d5cb5a06088cec60efc0f70d2b1508dc2de12849db7f140",
+   "sha256": "ecb82b6f298867a678548cdc095d9495664d57c84b3347046cfe3fe0a25ba9fc",
+   "text": [
+    "# Сгенерировано awg-resolver-setup.sh — резолвер пользователей awg-bot (свой экземпляр).",
+    "# Руками не править: файл переписывается при установке и переезде профилей.",
+    "# Однократные ключи — только здесь: экземпляр читает этот файл и свой каталог",
+    "# дополнений, чужие файлы dnsmasq в него не попадают.",
+    "# Без bind-interfaces экземпляр сел бы на 0.0.0.0 и перекрыл 127.0.0.53 systemd-resolved.",
+    "bind-interfaces",
+    "cache-size=10000",
+    "pid-file=<R>/run/awgbot-dns.pid",
+    "conf-dir=<R>/etc/awgbot-dns/conf.d,*.conf",
+    ""
+   ]
+  },
+  "<R>/etc/awgbot-dns/conf.d/awgbot-resolver.conf": {
+   "mode": "0644",
+   "sha256": "7fda9fca54f0064bd06e16c13e2a14f9a19ff5b123bfffda87a4fd5226106d71",
    "text": [
     "# Сгенерировано awg-resolver-setup.sh — резолвер пользователей awg-bot.",
     "# Руками не править: файл переписывается при переезде профилей.",
-    "bind-interfaces",
     "listen-address=10.9.1.1",
     "no-resolv",
     "server=1.1.1.1",
@@ -75,7 +106,35 @@
     "address=/firefox.dns.nextdns.io/",
     "address=/dns.adguard-dns.com/",
     "address=/doh.opendns.com/",
-    "cache-size=10000",
+    ""
+   ]
+  },
+  "<R>/etc/systemd/system/awgbot-dns.service": {
+   "mode": "0644",
+   "sha256": "d3eef5dae92c1809b72d6a1cff60b07560a4958aa54ac1871546e0a92c723e4c",
+   "text": [
+    "# Поставлено awg-resolver-setup.sh. Резолвер пользователей — единственный DNS у",
+    "# всех, кто получил конфиг с приватным адресом: упал — люди без DNS. Поэтому",
+    "# поднимаем сам и без лимита попыток: адрес интерфейса awg появляется позже",
+    "# старта, и с bind-interfaces первые запуски после загрузки честно падают, пока",
+    "# awg-quick не поднял интерфейс.",
+    "[Unit]",
+    "Description=awg-bot: резолвер пользователей (DNS в туннеле)",
+    "After=network-online.target",
+    "Wants=network-online.target",
+    "StartLimitIntervalSec=0",
+    "",
+    "[Service]",
+    "Type=simple",
+    "ExecStart=<T>/fake/dnsmasq -k --conf-file=<R>/etc/awgbot-dns/dnsmasq.conf",
+    "# Без CAP_NET_ADMIN директивы nftset= выполняются вхолостую: экземпляр сбрасывает",
+    "# привилегии, резолвит исправно, а наборы транзита остаются пустыми — без единой ошибки.",
+    "AmbientCapabilities=CAP_NET_ADMIN",
+    "Restart=on-failure",
+    "RestartSec=5",
+    "",
+    "[Install]",
+    "WantedBy=multi-user.target",
     ""
    ]
   }

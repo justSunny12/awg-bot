@@ -15,8 +15,8 @@
 
 Исход прогона — `Ran`: код 0 — `ok` с вариантом режима, иначе — `refused` с кодом
 причины строки скрипта `ОШИБКА[…]` (кода нет — `unknown`), снятие по сроку —
-`timeout`. Пути (каталог экземпляра администратора, конфиг резолвера
-пользователей) — константы службы хоста: вызывающий называет только адреса.
+`timeout`. Пути (каталоги экземпляров администратора и пользователей) — константы
+службы хоста: вызывающий называет только адреса.
 Окружение скриптов — хоста и названное здесь.
 """
 from __future__ import annotations
@@ -24,7 +24,7 @@ from __future__ import annotations
 from typing import Final, Mapping, Sequence, TypeVar
 
 from awgbot.common import timeouts
-from awgbot.core.dns._res import ADMIN_DIR, ADMIN_SCRIPT, USERS_CONF, USERS_SCRIPT
+from awgbot.core.dns._res import ADMIN_DIR, ADMIN_SCRIPT, USERS_DIR, USERS_SCRIPT
 from awgbot.core.dns.model import USERS_DNS_S, AdminHow, UsersHow
 from awgbot.core.job.model import JobHow, Started
 from awgbot.core.model import Ran
@@ -84,9 +84,6 @@ class Setup:
     def users_remove(self, addr: Addr4) -> Started:
         return self._users(["remove", str(addr)], "removed")
 
-    def users_dropin(self) -> Started:
-        return self._users(["dropin"], "unit")
-
     def _users(self, args: list[str], how: UsersHow) -> Started:
         """Прогон скрипта резолвера пользователей с режимом и адресом `args` заданием
         `usersdns`; исход удачи — `how`."""
@@ -94,7 +91,7 @@ class Setup:
         job_how: JobHow = how
 
         def work() -> Outcome[None]:
-            return Outcome(run_script(self._host, argv, job_how, env={"RESOLVER_CONF": USERS_CONF},
+            return Outcome(run_script(self._host, argv, job_how, env={"RESOLVER_DIR": USERS_DIR},
                                       timeout=float(USERS_DNS_S)))
         return Started(self._jobs.start(JOB_USERS, work))
 

@@ -6,8 +6,8 @@
     AWG_CORE_STATE         каталог состояния службы хоста         /var/lib/awg-core
     AWG_CORE_SCRIPTS       каталог скриптов поставки              /opt/awg-bot/install/
     AWG_CORE_AWG_DIR       каталог конфигов AWG                   /etc/amnezia/amneziawg
-    AWG_CORE_DNSMASQ_CONF  файл списков доменов резолвера пользователей  /etc/dnsmasq.d/awgbot-routing.conf
-    AWG_CORE_DNSMASQ_UNIT  служба резолвера пользователей         dnsmasq
+    AWG_CORE_DNSMASQ_CONF  файл списков доменов резолвера пользователей  /etc/awgbot-dns/conf.d/awgbot-routing.conf
+    AWG_CORE_DNSMASQ_UNIT  служба резолвера пользователей         awgbot-dns
     AWG_CORE_AWG_BOT       установщик поставки                    /usr/local/bin/awg-bot
     AWG_CORE_AGENT_CONF    каталог настроек части агента          /etc/awg-bot/agent
     AWG_CORE_AGENT_DATA    каталог данных части агента            /var/lib/awg-bot

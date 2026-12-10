@@ -1,0 +1,54 @@
+{
+ "script": "install/awg-resolver-setup.sh",
+ "argv": "install 10.8.1.1",
+ "env": {},
+ "rc": 1,
+ "stdout": [
+  "[resolver] новые файлы резолвера сняты",
+  ""
+ ],
+ "stderr": [
+  "[resolver:ОШИБКА[port_taken]] порт 53 на 0.0.0.0 держит чужой процесс «dnsmasq» — его не трогаю; освободи порт и повтори, прежний конфиг возвращён",
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "dnsmasq --test '--conf-file=<R>/etc/awgbot-dns/dnsmasq.conf'",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl show -p MainPID --value awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "ss -Hlnup 'sport = :53'",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl disable --now awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  }
+ ],
+ "tree": {},
+ "gone": []
+}

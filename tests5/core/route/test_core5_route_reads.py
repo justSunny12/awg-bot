@@ -184,7 +184,7 @@ def test_a_probe_to_a_name_the_resolver_never_answers_ends_within_its_term(core_
 
 def test_facts_name_the_binding_as_the_host_sees_it(core_system, core_as, ip):
     core_system.program("dnsmasq", out=DNSMASQ_NFTSET, has=["--version"])
-    core_system.program("systemctl", out="UNIT FILE STATE PRESET\ndnsmasq.service enabled enabled\n\n"
+    core_system.program("systemctl", out="UNIT FILE STATE PRESET\nawgbot-dns.service enabled enabled\n\n"
                                          "1 unit files listed.\n", has=["list-unit-files"])
     ip.route("10.8.1.0/24", "awg0", scope="link", protocol="kernel")
     got = core_as("agent").call("route.facts", link="awggw1", subnets=("10.8.1.0/24", "10.8.2.0/24"))

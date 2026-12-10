@@ -657,8 +657,8 @@ core_form() {  # core_form KEY VALUE → 0: ключ файла окружени
 core_default() {  # core_default KEY → путь хоста, когда core.env его не называет: тот же, что у службы хоста без ключа
     case "$1" in
         AWG_CORE_AWG_DIR)      printf '%s' "$AWG_CONF_DEFAULT" ;;
-        AWG_CORE_DNSMASQ_CONF) printf '%s' "/etc/dnsmasq.d/awgbot-routing.conf" ;;
-        AWG_CORE_DNSMASQ_UNIT) printf '%s' "dnsmasq" ;;
+        AWG_CORE_DNSMASQ_CONF) printf '%s' "/etc/awgbot-dns/conf.d/awgbot-routing.conf" ;;
+        AWG_CORE_DNSMASQ_UNIT) printf '%s' "awgbot-dns" ;;
     esac
 }
 core_get() {  # core_get KEY → значение из $CORE_ENV (первая строка KEY=…, пробелы и кавычки по краям сняты); ключа нет — пусто; файла нет или он не читается — код 1
