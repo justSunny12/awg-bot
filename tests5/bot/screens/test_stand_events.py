@@ -26,7 +26,9 @@ async def test_a_notification_of_the_step_lands_in_its_tape_exactly_once(tmp_pat
         before = len(s.bot.tg.calls)
         assert await s.bot.deliver() == 0
         assert len(s.bot.tg.calls) == before
-        assert len([m for m in s.bot.tg.chats[ADMIN].values() if m["mine"]]) == 1
+        # в чате администратора бывают и уведомления шагов старта роли (предложение своего резолвера):
+        # считается копия уведомления шага
+        assert len([m for m in s.bot.tg.chats[ADMIN].values() if m["mine"] and m["text"] == to_admin[0].body]) == 1
 
 
 async def test_a_step_without_events_adds_no_lines(tmp_path, monkeypatch, sockdir):

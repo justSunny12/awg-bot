@@ -46,6 +46,14 @@
   {
    "cmd": "systemctl is-active --quiet awgbot-admin-dns",
    "rc": 0
+  },
+  {
+   "cmd": "systemctl show -p MainPID --value awgbot-admin-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "ss -Hlnup 'sport = :53'",
+   "rc": 0
   }
  ],
  "tree": {

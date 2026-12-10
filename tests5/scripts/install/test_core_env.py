@@ -127,9 +127,10 @@ def test_core_set_of_the_same_value_changes_nothing(tmp_path):
 
 @pytest.mark.parametrize("key, value", [
     ("AWG_CORE_ROLE", "client"), ("AWG_CORE_ROLE", ""), ("AWG_CORE_AWG_DIR", "relative"),
-    ("AWG_CORE_AWG_DIR", "/srv/a b"), ("AWG_CORE_AWG_DIR", "/srv/../etc"), ("AWG_CORE_DNSMASQ_CONF", "/srv/$(id)"),
-    ("AWG_CORE_DNSMASQ_UNIT", "-x"), ("AWG_CORE_SCRIPTS", "/tmp/x/"), ("AWG_CORE_ROLE", "server\nAWG_CORE_SOCK=/tmp/s"),
-], ids=["role-old-word", "role-empty", "dir-relative", "dir-space", "dir-dotdot", "conf-subshell", "unit-dash",
+    ("AWG_CORE_AWG_DIR", "/srv/a b"), ("AWG_CORE_AWG_DIR", "/srv/../etc"),
+    ("AWG_CORE_DNSMASQ_CONF", "/etc/awgbot-dns/conf.d/awgbot-routing.conf"), ("AWG_CORE_DNSMASQ_UNIT", "awgbot-dns"),
+    ("AWG_CORE_SCRIPTS", "/tmp/x/"), ("AWG_CORE_ROLE", "server\nAWG_CORE_SOCK=/tmp/s"),
+], ids=["role-old-word", "role-empty", "dir-relative", "dir-space", "dir-dotdot", "no-key-conf", "no-key-unit",
         "foreign-key", "newline"])
 def test_core_set_refuses_a_value_out_of_shape_before_writing(tmp_path, key, value):
     path = _put(tmp_path, HEADER + "AWG_CORE_ROLE=server\n")
@@ -139,15 +140,14 @@ def test_core_set_refuses_a_value_out_of_shape_before_writing(tmp_path, key, val
     assert [p.name for p in path.parent.iterdir()] == ["core.env"]
 
 
-def test_core_env_seed_writes_all_four_keys_and_keeps_what_is_there(tmp_path):
-    from awgbot.core.os.base import Paths
+def test_core_env_seed_writes_the_role_and_the_awg_directory_and_keeps_what_is_there(tmp_path):
+    """Файлы и служба своего резолвера пользователей — константы службы хоста: ключей у них нет."""
     _put(tmp_path, HEADER + "AWG_CORE_AWG_DIR=/srv/awg\n")
     r = _sh(tmp_path, "core_env_seed server")
     assert r.returncode == 0, r.stderr
     got = dict(ln.split("=", 1) for ln in _env(tmp_path).read_text(encoding="utf-8").splitlines()
                if ln and not ln.startswith("#"))
-    assert got == {"AWG_CORE_ROLE": "server", "AWG_CORE_AWG_DIR": "/srv/awg",
-                   "AWG_CORE_DNSMASQ_CONF": Paths().dnsmasq_conf, "AWG_CORE_DNSMASQ_UNIT": Paths().dnsmasq_unit}, got
+    assert got == {"AWG_CORE_ROLE": "server", "AWG_CORE_AWG_DIR": "/srv/awg"}, got
 
 
 # ── seed_conf ────────────────────────────────────────────────────────────────

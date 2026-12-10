@@ -6,7 +6,8 @@
 - конфиг резолвера со списками доменов: тесты его не называют, а находят как новый или
   изменённый файл под `/etc` (`changed_files`; каталог дополнений своего экземпляра резолвера
   `CONF_D` у хоста с резолвером есть — его ставит скрипт резолвера); перезапуск резолвера — `systemctl restart`
-  его юнита `RESOLVER_UNIT`, проверка — `dnsmasq --test` главным файлом экземпляра `MAIN_CONF`;
+  его юнита `RESOLVER_UNIT`, проверка — `dnsmasq --test` главным файлом экземпляра `MAIN_CONF`, факт после
+  рестарта — главный процесс юнита (`systemctl show -p MainPID`) слушает :53 (`ss -Hlnup`);
 - шаги развёртывания (`STEP_PROGRAMS`): вопрос о пакете программы резолвера — `dpkg-query`,
   пакет — `apt-get install … dnsmasq-base`, обвязка хоста —
   `routing-host-setup.sh --apply`, закрепление — `routing-host-setup.sh --install-unit`, линк
@@ -36,6 +37,14 @@ PINNED = "/etc/systemd/system/awg-bot-routing.service"
 RESOLVER_UNIT = "awgbot-dns"
 MAIN_CONF = "/etc/awgbot-dns/dnsmasq.conf"
 CONF_D = "/etc/awgbot-dns/conf.d"
+RESOLVER_PID = 4242
+
+
+def listener(pid: int, addr: str = "10.8.1.1") -> str:
+    """Строка `ss -Hlnup` слушателя :53 процесса `pid`."""
+    return f'UNCONN 0 0 {addr}:53 0.0.0.0:* users:(("dnsmasq",pid={pid},fd=5))\n'
+
+
 DNSMASQ_NFTSET = ("Dnsmasq version 2.90  Copyright (c) 2000-2024 Simon Kelley\n"
                   "Compile time options: IPv6 GNU-getopt DBus no-UBus i18n IDN2 DHCP DHCPv6 no-Lua TFTP "
                   "conntrack ipset nftset auth cryptohash DNSSEC loop-detect inotify dumpfile\n")
@@ -48,6 +57,8 @@ def host(system: Any, *, links: tuple[str, ...] = LINKS) -> tuple[Nft, Ip]:
     ip = Ip(system, links=links)
     system.program("systemctl", out="")
     system.program("dnsmasq", out="dnsmasq: syntax check OK.\n")
+    system.program("systemctl", out=f"{RESOLVER_PID}\n", args=["show", "-p", "MainPID"])
+    system.program("ss", out=listener(RESOLVER_PID))      # экземпляр занял свой адрес
     system.dir(CONF_D)                          # каталог дополнений экземпляра ставит скрипт резолвера
     return nft, ip
 

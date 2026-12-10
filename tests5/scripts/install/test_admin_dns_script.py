@@ -35,7 +35,12 @@ def host(tmp_path):
     journal = tmp_path / "journal"
     fake_cmd(bin_dir / "systemctl",
              '#!/bin/sh\necho "systemctl $*" >> "$JOURNAL"\n'
-             'case "$1" in is-active) [ -f "$ACTIVE" ] ;; restart) exit "${RESTART_RC:-0}" ;; esac\n')
+             'case "$1" in is-active) [ -f "$ACTIVE" ] ;; restart) exit "${RESTART_RC:-0}" ;;\n'
+             '  show) echo 4242 ;; esac\n')
+    # адрес экземпляра занят главным процессом юнита, пока лежит файл BOUND (ожидание факта после рестарта)
+    fake_cmd(bin_dir / "ss", '#!/bin/sh\n[ -f "$BOUND" ] || exit 0\n'
+                             f'echo \'UNCONN 0 0 {ADDR}:53 0.0.0.0:* users:(("dnsmasq",pid=4242,fd=5))\'\n')
+    fake_cmd(bin_dir / "sleep", "#!/bin/sh\nexit 0\n")
     fake_cmd(bin_dir / "dnsmasq", '#!/bin/sh\necho "dnsmasq $*" >> "$JOURNAL"\n'
                                   '[ "${DNSMASQ_RC:-0}" = 0 ] || echo "bad option at line 3" >&2\n'
                                   'exit "${DNSMASQ_RC:-0}"\n')
@@ -44,8 +49,10 @@ def host(tmp_path):
     unit = tmp_path / "systemd" / "awgbot-admin-dns.service"
     env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "JOURNAL": str(journal),
            "ACTIVE": str(tmp_path / "active"), "ADMIN_DIR": str(admin_dir),
-           "UNIT_FILE": str(unit), "LOCK": str(tmp_path / "admin-dns.lock"), "EUID": "0"}
+           "UNIT_FILE": str(unit), "LOCK": str(tmp_path / "admin-dns.lock"), "EUID": "0",
+           "BOUND": str(tmp_path / "bound")}
     (tmp_path / "active").write_text("")            # демон «жив»
+    (tmp_path / "bound").write_text("")             # и занял свой адрес
 
     def run(*args, **over):
         return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True,
@@ -153,6 +160,29 @@ def test_a_restart_failure_on_update_puts_the_previous_config_back(host):
     r = host.run("install", "10.10.1.1", RESTART_RC="1")
     assert r.returncode == 1 and "не поднялся" in r.stderr, r.stdout + r.stderr
     assert host.conf() == before
+
+
+def test_an_active_unit_that_did_not_take_its_address_is_a_failed_install(host):
+    """Юнит Type=simple «активен» сразу, отказ привязки адреса приходит позже: без ожидания факта скрипт ответил бы
+    «готово» с резолвером, который не слушает. Первая установка — снята целиком; обновление — прежний конфиг назад."""
+    (host.dir / "bound").unlink()
+    r = host.run("install", UPSTREAM)
+    assert r.returncode == 1 and "ОШИБКА[dnsmasq_down]" in r.stderr, r.stdout + r.stderr
+    assert not (host.admin_dir / "dnsmasq.conf").exists() and not host.unit_path.exists()
+    (host.dir / "bound").write_text("")
+    assert host.run("install", UPSTREAM).returncode == 0
+    before = host.conf()
+    (host.dir / "bound").unlink()
+    r = host.run("install", "10.10.1.1")
+    assert r.returncode == 1 and "ОШИБКА[dnsmasq_down]" in r.stderr, r.stdout + r.stderr
+    assert host.conf() == before, "прежний рабочий конфиг не возвращён"
+    assert host.log().count("systemctl restart awgbot-admin-dns") >= 3, "прежний экземпляр не поднят снова"
+
+
+def test_the_address_taken_by_the_own_main_process_is_ok(host):
+    r = host.run("install", UPSTREAM)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "systemctl show -p MainPID --value awgbot-admin-dns" in host.log(), "готово без проверки факта"
 
 
 def test_a_refused_config_on_first_install_leaves_nothing(host):

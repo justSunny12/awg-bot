@@ -58,18 +58,26 @@
   {
    "cmd": "systemctl is-active --quiet awgbot-dns",
    "rc": 0
+  },
+  {
+   "cmd": "systemctl show -p MainPID --value awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "ss -Hlnup 'sport = :53'",
+   "rc": 0
   }
  ],
  "tree": {
   "<R>/etc/awgbot-dns/dnsmasq.conf": {
    "mode": "0644",
-   "sha256": "ecb82b6f298867a678548cdc095d9495664d57c84b3347046cfe3fe0a25ba9fc",
+   "sha256": "536b3964fcd3bde6bd501057528699dcf777225fd32de8518722120e9d9e3a4f",
    "text": [
     "# Сгенерировано awg-resolver-setup.sh — резолвер пользователей awg-bot (свой экземпляр).",
     "# Руками не править: файл переписывается при установке и переезде профилей.",
     "# Однократные ключи — только здесь: экземпляр читает этот файл и свой каталог",
     "# дополнений, чужие файлы dnsmasq в него не попадают.",
-    "# Без bind-interfaces экземпляр сел бы на 0.0.0.0 и перекрыл 127.0.0.53 systemd-resolved.",
+    "# Без bind-interfaces экземпляр привязался бы к 0.0.0.0:53 и не поднялся бы рядом с systemd-resolved.",
     "bind-interfaces",
     "cache-size=10000",
     "pid-file=<R>/run/awgbot-dns.pid",

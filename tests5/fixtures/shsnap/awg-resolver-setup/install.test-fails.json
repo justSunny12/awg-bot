@@ -18,6 +18,10 @@
    "rc": 0
   },
   {
+   "cmd": "apt-mark manual -o DPkg::Lock::Timeout=120 dnsmasq-base",
+   "rc": 0
+  },
+  {
    "cmd": "mktemp",
    "rc": 0
   },

@@ -16,7 +16,8 @@
 # ключи bind-interfaces и cache-size, свой pid-файл, conf-dir своего каталога
 # дополнений) и каталог дополнений conf.d/ (*.conf). Системные /etc/dnsmasq.conf и
 # /etc/dnsmasq.d этот экземпляр не читает, а системную службу dnsmasq скрипт не
-# ставит, не настраивает и не перезапускает: чужие файлы (ubuntu-fan, docker) и чужой
+# ставит, не настраивает и не перезапускает (выключает — только в исключении ниже, «ОДИН
+# ВЛАДЕЛЕЦ»): чужие файлы (ubuntu-fan, docker) и чужой
 # cache-size или bind-dynamic нашему экземпляру не мешают, а наши адреса, кэш и
 # запреты DoH не перенастраивают чужую службу. Нужна только программа (пакет
 # dnsmasq-base, без системного юнита): пакет dnsmasq ставит системную службу, которая
@@ -25,10 +26,19 @@
 # ОДИН ВЛАДЕЛЕЦ. Главный файл, юнит и conf.d/awgbot-resolver.conf (адреса, апстримы,
 # защиты) ведёт этот скрипт. В conf.d рядом лежат файл списков доменов (его пишет
 # служба хоста) и адрес перехвата обвязки условной маршрутизации (routing-host-setup).
-# Без bind-interfaces экземпляр сел бы на 0.0.0.0 и перекрыл 127.0.0.53
-# systemd-resolved, поэтому ключ — в главном файле всегда.
-# Порт 53 на нашем адресе (или на всех адресах) уже держит чужой процесс — отказ с
-# его именем: чужое не трогаем, прежние свои файлы возвращаются. Проверка перед
+# Без bind-interfaces экземпляр привязался бы к 0.0.0.0:53 — рядом с systemd-resolved
+# (он держит 127.0.0.53:53) не поднялся бы вовсе, а без него занял бы порт на всех
+# адресах хоста; поэтому ключ — в главном файле всегда.
+# Порт 53 на нашем адресе (или на всех адресах IPv4) уже держит чужой процесс — отказ
+# с его именем: чужое не трогаем, прежние свои файлы возвращаются. Единственное
+# исключение — системная служба dnsmasq (пакет dnsmasq прежних установок): если все
+# процессы-держатели — её, она выключается и убирается из автозагрузки, а скрипт
+# предупреждает об этом строкой ВНИМАНИЕ; если же она — DNS самого сервера
+# (/etc/resolv.conf спрашивает её, в том числе через заглушку systemd-resolved), выключить её
+# значит оставить хост без DNS — отказ. Снос — только вместе с удачей своего экземпляра: любой
+# отказ после выключения возвращает службу, как она была (включена ли, запущена ли).
+# После рестарта скрипт ждёт факта: каждый наш адрес занят главным процессом своего
+# юнита (юнит Type=simple «активен» сразу, а отказ привязки адреса приходит позже). Проверка перед
 # рестартом — `dnsmasq --test --conf-file=<главный файл>`: тот же разбор, что у юнита,
 # вместе с каталогом дополнений. Отказ проверки или рестарта возвращает прежние свои
 # файлы; первая установка, которая не поднялась, снимает свои файлы и юнит.
@@ -69,8 +79,13 @@ RESOLVER_CONF="$CONF_D/awgbot-resolver.conf"
 MODE="${1:-}"; ADDR="${2:-}"
 log()  { printf '[resolver] %s\n' "$*"; }
 die()  { local code="$1"; shift; printf '[resolver:ОШИБКА[%s]] %s\n' "$code" "$*" >&2; exit 1; }
+warn() { local code="$1"; shift; printf '[resolver:ВНИМАНИЕ[%s]] %s\n' "$code" "$*" >&2; }
+SYS_UNIT="dnsmasq.service"      # системная служба пакета dnsmasq — чужая, кроме случая сноса
 PLAN=0
 FIRST=0
+# Снос системной службы этим прогоном: выключена ли (SYS_OFF), какой была до того (SYS_EN, SYS_ACT), на каком
+# адресе держала порт; SYS_BACK — хвост строки отказа, когда служба возвращена.
+SYS_OFF=0; SYS_EN=0; SYS_ACT=0; SYS_ADDR=""; SYS_BACK=""
 # Свои файлы, заменённые этим прогоном, и копии прежних (пусто — файла не было): отказ
 # проверки, чужой порт или упавший рестарт возвращают их, а не оставляют пользователей без DNS.
 STAGED_DST=(); STAGED_PREV=()
@@ -101,7 +116,7 @@ render_main() {  # главный файл экземпляра в stdout
 # Руками не править: файл переписывается при установке и переезде профилей.
 # Однократные ключи — только здесь: экземпляр читает этот файл и свой каталог
 # дополнений, чужие файлы dnsmasq в него не попадают.
-# Без bind-interfaces экземпляр сел бы на 0.0.0.0 и перекрыл 127.0.0.53 systemd-resolved.
+# Без bind-interfaces экземпляр привязался бы к 0.0.0.0:53 и не поднялся бы рядом с systemd-resolved.
 bind-interfaces
 cache-size=10000
 pid-file=/run/$RESOLVER_UNIT.pid
@@ -196,6 +211,20 @@ drop_backups() {
     STAGED_DST=(); STAGED_PREV=()
 }
 
+# sys_back RESTARTED — снесённую этим прогоном системную службу вернуть, какой была до сноса: снос — только
+# вместе с удачей своего экземпляра. RESTARTED=1 — свой уже поднимался на новых файлах: он останавливается, чтобы
+# служба заняла порт, как до прогона, а на прежних файлах его поднимает undo уже после неё. RESTARTED=0 — свой
+# не перезапускался и работает на прежних файлах, его не трогаем.
+sys_back() {
+    [[ "$SYS_OFF" -eq 1 ]] || return 0
+    SYS_OFF=0
+    [[ "$1" -eq 0 ]] || systemctl stop "$RESOLVER_UNIT" >/dev/null 2>&1 || true
+    [[ "$SYS_EN" -eq 0 ]] || systemctl enable "$SYS_UNIT" >/dev/null 2>&1 || true
+    [[ "$SYS_ACT" -eq 0 ]] || systemctl start "$SYS_UNIT" >/dev/null 2>&1 || true
+    SYS_BACK="; системная служба dnsmasq возвращена, как была до выключения"
+    log "системная служба dnsmasq возвращена, как была до выключения"
+}
+
 undo() {  # undo RESTART — прежние свои файлы назад; RESTART=1 — экземпляр поднять на них
     local i
     for ((i = 0; i < ${#STAGED_DST[@]}; i++)); do
@@ -206,6 +235,7 @@ undo() {  # undo RESTART — прежние свои файлы назад; REST
         fi
     done
     STAGED_DST=(); STAGED_PREV=()
+    sys_back "$1"
     if [[ "$FIRST" -eq 1 ]]; then
         # первая установка не поднялась — юнит без конфига падал бы на каждой загрузке
         systemctl disable --now "$RESOLVER_UNIT" >/dev/null 2>&1 || true
@@ -222,28 +252,171 @@ undo() {  # undo RESTART — прежние свои файлы назад; REST
     fi
 }
 
-# port_holder ADDR… — «имя адрес» чужого слушателя :53 на одном из наших адресов или на
-# всех адресах сразу (с ним экземпляр не привязался бы); свой экземпляр не в счёт. Пусто — свободно.
+# port_holder ADDR… — чужие слушатели :53 на наших адресах или на всех адресах IPv4 (с ними экземпляр
+# не привязался бы) строками «имя адрес pid…»; свой экземпляр не в счёт. Пусто — свободно. [::] —
+# сокет только IPv6, привязке IPv4 не мешает; сокет на оба семейства ss показывает как «*».
 port_holder() {
     local mine listing
     mine="$(systemctl show -p MainPID --value "$RESOLVER_UNIT" 2>/dev/null || true)"
-    # вывод — в переменную, не конвейером: awk, вышедший на первой строке, ронял бы ss по SIGPIPE
+    # вывод — в переменную, не конвейером: awk, вышедший раньше, ронял бы ss по SIGPIPE
     listing="$(ss -Hlnup 'sport = :53' 2>/dev/null || true)"
     [[ -n "$listing" ]] || return 0
     awk -v addrs="$*" -v mine="$mine" '
         BEGIN { n = split(addrs, a, " "); for (i = 1; i <= n; i++) want[a[i]] = 1
-                want["0.0.0.0"] = 1; want["*"] = 1; want["[::]"] = 1 }
+                want["0.0.0.0"] = 1; want["*"] = 1 }
         { loc = $4; sub(/:53$/, "", loc); sub(/%.*/, "", loc)
           if (!(loc in want)) next
           if (mine ~ /^[1-9][0-9]*$/ && index($0, "pid=" mine ",")) next
           name = "?"; if (match($0, /\(\("[^"]*"/)) name = substr($0, RSTART + 3, RLENGTH - 4)
-          print name, loc; exit }' <<<"$listing"
+          pids = ""; rest = $0
+          while (match(rest, /pid=[0-9]+/)) {
+              pids = pids " " substr(rest, RSTART + 4, RLENGTH - 4); rest = substr(rest, RSTART + RLENGTH) }
+          print name, loc pids }' <<<"$listing"
+}
+
+pid_addrs() {  # pid_addrs PID… — адреса :53, которые слушают эти процессы
+    local listing
+    listing="$(ss -Hlnup 'sport = :53' 2>/dev/null || true)"
+    [[ -n "$listing" ]] || return 0
+    awk -v pids="$*" '
+        BEGIN { n = split(pids, p, " "); for (i = 1; i <= n; i++) want["pid=" p[i] ","] = 1 }
+        { for (k in want) if (index($0, k)) {
+              loc = $4; sub(/:53$/, "", loc); sub(/%.*/, "", loc); print loc; next } }' <<<"$listing"
+}
+
+# system_dnsmasq PID… — 0: каждый процесс — в группе системной службы dnsmasq. По имени процесса не
+# судим: dnsmasq бывает чужим (libvirt, контейнеры, сеть другой программы), его снос — не наш случай.
+# Путь группы — от корня (cgroup v2 и v1): служба dnsmasq внутри контейнера (/lxc.payload.c1/system.slice/…) не наша.
+system_dnsmasq() {
+    local pid
+    [[ $# -gt 0 ]] || return 1
+    for pid in "$@"; do
+        grep -qE '^[0-9]+:[^:]*:/system\.slice/dnsmasq\.service$' "/proc/$pid/cgroup" 2>/dev/null || return 1
+    done
+}
+
+# ns_of ФАЙЛ — адреса строк nameserver файла (нет файла — пусто)
+ns_of() { sed -nE 's/^[[:space:]]*nameserver[[:space:]]+([^[:space:]]+).*$/\1/p' "$1" 2>/dev/null || true; }
+
+HD_ANY=0; HD_OWN=""
+# dns_is NS ADDR… — 0: сервер имён NS — системная служба: петля, адрес, который она слушает, а слушает она все
+# адреса (0.0.0.0, *) — и любой собственный IPv4-адрес хоста.
+dns_is() {
+    local n="$1" a; shift
+    [[ "$n" == 127.* || "$n" == "::1" ]] && return 0
+    for a in "$@"; do [[ "$n" == "$a" ]] && return 0; done
+    [[ "$HD_ANY" -eq 1 ]] || return 1
+    # адреса хоста — только когда они нужны: вывод в переменную, отказ ip — как «своих адресов нет»
+    [[ -n "$HD_OWN" ]] || HD_OWN=" $( { ip -4 -o addr show 2>/dev/null || true; } | awk '{ sub(/\/.*/, "", $4); print $4 }' | tr '\n' ' ')"
+    [[ "$HD_OWN" == *" $n "* ]]
+}
+
+# host_dns ADDR… — 0: сам хост спрашивает DNS у системного dnsmasq (ADDR… — адреса, которые тот слушает).
+# Без resolv.conf или без строк nameserver библиотека спрашивает 127.0.0.1. Заглушки systemd-resolved (127.0.0.53,
+# 127.0.0.54) — не он сами, но спрашивают серверы из /run/systemd/resolve/resolv.conf: те судятся теми же правилами.
+host_dns() {
+    local ns n m a
+    ns="$(ns_of /etc/resolv.conf)"
+    [[ -n "$ns" ]] || return 0
+    HD_ANY=0
+    for a in "$@"; do [[ "$a" == "0.0.0.0" || "$a" == "*" ]] && HD_ANY=1; done
+    for n in $ns; do
+        if [[ "$n" == "127.0.0.53" || "$n" == "127.0.0.54" ]]; then
+            for m in $(ns_of /run/systemd/resolve/resolv.conf); do
+                [[ "$m" == "127.0.0.53" || "$m" == "127.0.0.54" ]] && continue
+                dns_is "$m" "$@" && return 0
+            done
+            continue
+        fi
+        dns_is "$n" "$@" && return 0
+    done
+    return 1
+}
+
+taken() {  # taken ИМЯ АДРЕС — отказ «порт занят чужим»: своё прежнее назад, без рестарта
+    undo 0
+    die port_taken "порт 53 на $2 держит чужой процесс «$1» — его не трогаю; освободи порт и повтори, прежний конфиг возвращён$SYS_BACK"
+}
+
+# free_port ADDR… — порт 53 наших адресов свободен. Чужой слушатель — не наш: не останавливаем и не
+# перенастраиваем, а называем (экземпляр с ним не поднялся бы, а рестарт уронил бы и работающий).
+# Единственный снос — системная служба dnsmasq, когда держит порт только она и она не DNS самого
+# хоста: выключается и убирается из автозагрузки, строка ВНИМАНИЕ говорит об этом администратору.
+free_port() {
+    local held name addr pids ln lp
+    held="$(port_holder "$@")"
+    [[ -n "$held" ]] || return 0
+    read -r name addr _ <<<"${held%%$'\n'*}"
+    pids="$(awk '{ for (i = 3; i <= NF; i++) print $i }' <<<"$held" | sort -u | tr '\n' ' ')"
+    # shellcheck disable=SC2086 — перечень pid через пробел намеренно
+    if ! system_dnsmasq $pids; then
+        [[ "$PLAN" -eq 1 ]] && return 0
+        # назван держатель вне группы службы: служба рядом с ним порт не освобождает
+        while read -r ln; do
+            lp="$(awk '{ for (i = 3; i <= NF; i++) print $i }' <<<"$ln" | tr '\n' ' ')"
+            # shellcheck disable=SC2086 — перечень pid через пробел намеренно
+            system_dnsmasq $lp || { read -r name addr _ <<<"$ln"; break; }
+        done <<<"$held"
+        taken "$name" "$addr"
+    fi
+    # shellcheck disable=SC2046,SC2086 — адреса и pid через пробел намеренно
+    if host_dns $(pid_addrs $pids); then
+        [[ "$PLAN" -eq 1 ]] && return 0
+        undo 0
+        die dnsmasq_host_dns "порт 53 на $addr держит системная служба dnsmasq, и это DNS самого сервера (/etc/resolv.conf) — её не выключаю, иначе сервер останется без DNS; переведи DNS сервера на другой резолвер или освободи порт и повтори, прежний конфиг возвращён"
+    fi
+    if [[ "$PLAN" -eq 1 ]]; then
+        would "systemctl disable --now $SYS_UNIT >/dev/null 2>&1 || true"
+        return 0
+    fi
+    # какой служба была до сноса — по этому она возвращается при любом отказе после него
+    if systemctl is-enabled --quiet "$SYS_UNIT" 2>/dev/null; then SYS_EN=1; fi
+    if systemctl is-active --quiet "$SYS_UNIT" 2>/dev/null; then SYS_ACT=1; fi
+    systemctl disable --now "$SYS_UNIT" >/dev/null 2>&1 || true
+    SYS_OFF=1; SYS_ADDR="$addr"
+    held="$(port_holder "$@")"
+    if [[ -n "$held" ]]; then
+        read -r name addr _ <<<"${held%%$'\n'*}"
+        taken "$name" "$addr"
+    fi
+}
+
+# bound ADDR… — 0: каждый адрес слушает главный процесс своего юнита. Юнит Type=simple «активен» сразу
+# после запуска, а отказ привязки адреса приходит позже: судим по факту, опросом до ~3 с.
+bound() {
+    local i a mine listing miss
+    for ((i = 0; i < 15; i++)); do
+        mine="$(systemctl show -p MainPID --value "$RESOLVER_UNIT" 2>/dev/null || true)"
+        if [[ "$mine" =~ ^[1-9][0-9]*$ ]]; then
+            listing="$(ss -Hlnup 'sport = :53' 2>/dev/null || true)"
+            miss=0
+            for a in "$@"; do
+                awk -v a="$a" -v pid="pid=$mine," '{ loc = $4; sub(/:53$/, "", loc); sub(/%.*/, "", loc) }
+                    loc == a && index($0, pid) { found = 1 } END { exit !found }' <<<"$listing" \
+                    || { miss=1; break; }
+            done
+            [[ "$miss" -eq 0 ]] && return 0
+        fi
+        sleep 0.2
+    done
+    return 1
 }
 
 ensure_program() {
     # Нужна только программа: пакет dnsmasq-base системной службы не ставит. Замок dpkg
     # ждём: на свежем хосте его первые минуты держат плановые обновления системы.
-    command -v dnsmasq >/dev/null 2>&1 && return 0
+    # Пакет — установленным вручную: на хостах прежних установок dnsmasq-base стоит
+    # зависимостью пакета dnsmasq, и `apt purge dnsmasq && apt autoremove` унёс бы
+    # программу — экземпляр падал бы на первом же перезапуске. Отказ пометки не останавливает:
+    # программа на месте (бывает и не из пакета).
+    if command -v dnsmasq >/dev/null 2>&1; then
+        if [[ "$PLAN" -eq 1 ]]; then
+            would "apt-mark manual -o DPkg::Lock::Timeout=120 dnsmasq-base >/dev/null 2>&1 || true"
+        else
+            apt-mark manual -o DPkg::Lock::Timeout=120 dnsmasq-base >/dev/null 2>&1 || true
+        fi
+        return 0
+    fi
     log "ставлю пакет dnsmasq-base…"
     if [[ "$PLAN" -eq 1 ]]; then
         would "DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 dnsmasq-base >/dev/null"
@@ -253,8 +426,8 @@ ensure_program() {
     fi
 }
 
-restart_service() {  # restart_service ADDR… — проверка, порт, перезапуск своего юнита
-    local out who
+restart_service() {  # restart_service ADDR… — проверка, порт, перезапуск своего юнита, адреса заняты им
+    local out
     # Синтаксис — ДО рестарта: упавший экземпляр = все пользователи без DNS. Проверка —
     # тем же главным файлом, что даёт экземпляру юнит, вместе с каталогом дополнений.
     if [[ "$PLAN" -eq 0 ]] && command -v dnsmasq >/dev/null 2>&1 \
@@ -263,15 +436,7 @@ restart_service() {  # restart_service ADDR… — проверка, порт, �
         undo 1
         die dnsmasq_test "конфиг резолвера отклонён dnsmasq — см. выше; прежний возвращён"
     fi
-    # Чужой слушатель :53 на нашем адресе — не наш: не останавливаем и не перенастраиваем,
-    # а называем. Экземпляр с ним не поднялся бы, а рестарт уронил бы и работающий.
-    if [[ "$PLAN" -eq 0 ]]; then
-        who="$(port_holder "$@")"
-        if [[ -n "$who" ]]; then
-            undo 0
-            die port_taken "порт 53 на ${who#* } держит чужой процесс «${who%% *}» — его не трогаю; освободи порт и повтори, прежний конфиг возвращён"
-        fi
-    fi
+    free_port "$@"
     run systemctl daemon-reload
     if [[ "$PLAN" -eq 1 ]]; then
         would "systemctl enable ${RESOLVER_UNIT} >/dev/null 2>&1 || true"
@@ -280,11 +445,19 @@ restart_service() {  # restart_service ADDR… — проверка, порт, �
     fi
     if ! run systemctl restart "$RESOLVER_UNIT"; then
         undo 1
-        die dnsmasq_down "резолвер не перезапустился — journalctl -u ${RESOLVER_UNIT} -o short-iso -e; прежний конфиг возвращён"
+        die dnsmasq_down "резолвер не перезапустился — journalctl -u ${RESOLVER_UNIT} -o short-iso -e; прежний конфиг возвращён$SYS_BACK"
     fi
     if [[ "$PLAN" -eq 0 ]] && ! systemctl is-active --quiet "$RESOLVER_UNIT"; then
         undo 1
-        die dnsmasq_down "резолвер не активен после запуска — journalctl -u ${RESOLVER_UNIT} -o short-iso -e; прежний конфиг возвращён"
+        die dnsmasq_down "резолвер не активен после запуска — journalctl -u ${RESOLVER_UNIT} -o short-iso -e; прежний конфиг возвращён$SYS_BACK"
+    fi
+    if [[ "$PLAN" -eq 0 ]] && ! bound "$@"; then
+        undo 1
+        die dnsmasq_down "резолвер не занял адреса $* — journalctl -u ${RESOLVER_UNIT} -o short-iso -e; прежний конфиг возвращён$SYS_BACK"
+    fi
+    # о сносе — только при удаче своего: при отказе служба уже возвращена
+    if [[ "$SYS_OFF" -eq 1 ]]; then
+        warn dnsmasq_disabled "системная служба dnsmasq держала порт 53 на $SYS_ADDR — выключена и убрана из автозагрузки (systemctl disable --now $SYS_UNIT); DNS пользователям отвечает свой экземпляр $RESOLVER_UNIT"
     fi
     drop_backups
     return 0

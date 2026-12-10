@@ -259,18 +259,13 @@ install_unit() {  # юниты трёх частей и цель; автозаг
     if [[ "$role" == "gateway" ]]; then
         link_want=" awg-link-gw.service"
     fi
-    # Пути хоста юнит службы хоста читает из core.env сам (EnvironmentFile=); здесь — проверка формы до
-    # записи юнита. Ключа нет — у службы хоста умолчание, то же, что у core_default
-    local k v
-    for k in AWG_CORE_AWG_DIR AWG_CORE_DNSMASQ_CONF AWG_CORE_DNSMASQ_UNIT; do
-        v="$(core_get "$k")" || v=""
-        v="${v:-$(core_default "$k")}"
-        core_form "$k" "$v" && continue
-        case "$k" in
-            AWG_CORE_DNSMASQ_UNIT) die "$k в $CORE_ENV не по форме — ожидается имя службы systemd" ;;
-            *) die "$k в $CORE_ENV не по форме — ожидается полный путь из букв, цифр и знаков / _ . -" ;;
-        esac
-    done
+    # Каталог конфигов AWG юнит службы хоста читает из core.env сам (EnvironmentFile=); здесь — проверка
+    # формы до записи юнита. Ключа нет — у службы хоста умолчание, то же, что у core_default
+    local v
+    v="$(core_get AWG_CORE_AWG_DIR)" || v=""
+    v="${v:-$(core_default AWG_CORE_AWG_DIR)}"
+    core_form AWG_CORE_AWG_DIR "$v" \
+        || die "AWG_CORE_AWG_DIR в $CORE_ENV не по форме — ожидается полный путь из букв, цифр и знаков / _ . -"
     local core_was="" agent_was="" bot_was="" core_sock="/run/$CORE_SERVICE/core.sock"
     [[ -f "$CORE_UNIT_PATH" ]] && core_was="$(cat "$CORE_UNIT_PATH" 2>/dev/null || true)"
     [[ -f "$AGENT_UNIT_PATH" ]] && agent_was="$(cat "$AGENT_UNIT_PATH" 2>/dev/null || true)"

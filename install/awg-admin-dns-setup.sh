@@ -19,7 +19,8 @@
 # УСТРОЙСТВО. Юнит awgbot-admin-dns.service: dummy-интерфейс с адресом /32,
 # затем `dnsmasq -k --conf-file=<свой конфиг>` — свой конфиг целиком, без
 # /etc/dnsmasq.conf и /etc/dnsmasq.d: однократные ключи основного экземпляра
-# ему не мешают. Перезапуск без лимита попыток — как у основного резолвера.
+# ему не мешают. Перезапуск без лимита попыток — как у основного резолвера; после
+# рестарта скрипт, как и он, ждёт факта — адрес занят главным процессом своего юнита.
 # Интерфейс с адресом при остановке юнита НЕ снимается: пока демон лежит,
 # запрос устройства админа получает отказ, а не уходит маршрутом по умолчанию к
 # провайдеру (в forward файервол бота тоже режет этот адрес); снимает его
@@ -131,10 +132,27 @@ conf_test() {  # 0 — конфиг экземпляра принят dnsmasq (�
     dnsmasq --test --conf-file="$CONF" >/dev/null 2>&1
 }
 
+# bound — 0: адрес экземпляра слушает главный процесс своего юнита. Юнит Type=simple «активен» сразу
+# после запуска, а отказ привязки адреса приходит позже: судим по факту, опросом до ~3 с.
+bound() {
+    local i mine listing
+    for ((i = 0; i < 15; i++)); do
+        mine="$(systemctl show -p MainPID --value "$ADMIN_UNIT" 2>/dev/null || true)"
+        if [[ "$mine" =~ ^[1-9][0-9]*$ ]]; then
+            # вывод — в переменную, не конвейером: awk, вышедший раньше, ронял бы ss по SIGPIPE
+            listing="$(ss -Hlnup 'sport = :53' 2>/dev/null || true)"
+            awk -v a="$ADMIN_ADDR" -v pid="pid=$mine," '{ loc = $4; sub(/:53$/, "", loc); sub(/%.*/, "", loc) }
+                loc == a && index($0, pid) { found = 1 } END { exit !found }' <<<"$listing" && return 0
+        fi
+        sleep 0.2
+    done
+    return 1
+}
+
 restart_unit() {
     systemctl daemon-reload
     systemctl enable "$ADMIN_UNIT" >/dev/null 2>&1 || true
-    systemctl restart "$ADMIN_UNIT" && systemctl is-active --quiet "$ADMIN_UNIT"
+    systemctl restart "$ADMIN_UNIT" && systemctl is-active --quiet "$ADMIN_UNIT" && bound
 }
 
 take_lock() {  # install — по одному: бот зовёт его с тика и с канала

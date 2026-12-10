@@ -14,17 +14,24 @@ def conf(up: str) -> str:
             "pid-file=<R>/run/awgbot-admin-dns.pid\ncache-size=1000\nconf-dir=<R>/etc/awgbot-admin-dns/records.d,*.conf\n")
 
 
+# адрес экземпляра занят главным процессом своего юнита — ожидание факта после рестарта сходится
+UP = (rule("systemctl show -p MainPID --value awgbot-admin-dns", out="4343\n"),
+      rule("ss -Hlnup *", out='UNCONN 0 0 10.255.53.53:53 0.0.0.0:* users:(("dnsmasq",pid=4343,fd=5))\n'))
+
 CASES = [
-    Case(S, "install.fresh", ("install", "10.8.1.1")),
+    Case(S, "install.fresh", ("install", "10.8.1.1"), rules=UP),
     # тот же конфиг и юнит, служба жива — без рестарта
-    Case(S, "install.unchanged", ("install", "10.8.1.1"), pre=(("install", "10.8.1.1"),)),
-    Case(S, "install.upstream-changed", ("install", "10.9.1.1"), seed={CONF: conf("10.8.1.1"), UNIT: "[Unit]\n"}),
+    Case(S, "install.unchanged", ("install", "10.8.1.1"), pre=(("install", "10.8.1.1"),), rules=UP),
+    Case(S, "install.upstream-changed", ("install", "10.9.1.1"), seed={CONF: conf("10.8.1.1"), UNIT: "[Unit]\n"},
+         rules=UP),
+    # юнит активен, а адрес не занят — первая установка снята целиком
+    Case(S, "install.not-bound", ("install", "10.8.1.1")),
     # первый раз, dnsmasq отверг конфиг — всё своё прочь
     Case(S, "install.test-fails-first", ("install", "10.8.1.1"),
          rules=(rule("dnsmasq --test *", rc=1),)),
     # не поднялся при прежнем конфиге — прежний назад и рестарт на нём
     Case(S, "install.restart-fails", ("install", "10.9.1.1"), seed={CONF: conf("10.8.1.1")},
-         rules=(rule("systemctl restart awgbot-admin-dns", rc=1, times=1),)),
+         rules=(rule("systemctl restart awgbot-admin-dns", rc=1, times=1), *UP)),
     Case(S, "install.lock-busy", ("install", "10.8.1.1"), rules=(rule("flock -w 60 9", rc=1),)),
     Case(S, "install.no-dnsmasq", ("install", "10.8.1.1"), absent=("dnsmasq",)),
     Case(S, "plan", ("plan", "10.8.1.1")),

@@ -1,0 +1,75 @@
+{
+ "script": "install/awg-resolver-setup.sh",
+ "argv": "install 10.8.1.1",
+ "env": {},
+ "rc": 1,
+ "stdout": [
+  "[resolver] новые файлы резолвера сняты",
+  ""
+ ],
+ "stderr": [
+  "[resolver:ОШИБКА[dnsmasq_host_dns]] порт 53 на 0.0.0.0 держит системная служба dnsmasq, и это DNS самого сервера (<R>/etc/resolv.conf) — её не выключаю, иначе сервер останется без DNS; переведи DNS сервера на другой резолвер или освободи порт и повтори, прежний конфиг возвращён",
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "apt-mark manual -o DPkg::Lock::Timeout=120 dnsmasq-base",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "dnsmasq --test '--conf-file=<R>/etc/awgbot-dns/dnsmasq.conf'",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl show -p MainPID --value awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "ss -Hlnup 'sport = :53'",
+   "rc": 0
+  },
+  {
+   "cmd": "ss -Hlnup 'sport = :53'",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl disable --now awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/resolv.conf": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/proc/812/cgroup": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/proc/813/cgroup": {
+   "mode": "0644",
+   "text": "seed"
+  }
+ },
+ "gone": []
+}

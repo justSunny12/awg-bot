@@ -13,8 +13,8 @@
 всем пользователям, и по рестарту на список было бы по провалу на профиль.
 Именно рестарт, а не перечитывание: по сигналу резолвер перечитывает файл
 имён, но не конфиг. Порядок: новый файл, проверка резолвером (`--test`),
-рестарт. Не прошло — прежний файл возвращён (или новый убран), отказ
-`failed`; образ не принят, и следующая команда с теми же списками пробует
+рестарт, факт: главный процесс юнита слушает порт 53 (до ~3 с). Не прошло —
+прежний файл возвращён (или новый убран), отказ `failed`; образ не принят, и следующая команда с теми же списками пробует
 заново.
 
 Такт возвращает файл, если его правили руками или сняли, — но только на
@@ -26,7 +26,8 @@ from __future__ import annotations
 import logging
 import os
 import re
-from typing import Final, Sequence
+import time
+from typing import Callable, Final, Sequence
 
 from awgbot.common import timeouts
 from awgbot.core.desired import Desired
@@ -43,6 +44,9 @@ RESOURCE: Final = "route.domains"
 READ_MAX: Final = 16 << 20
 TEST_S: Final = timeouts.LOCAL_SCRIPT / 4               # проверка конфига резолвером
 RESTART_S: Final = timeouts.LOCAL_SCRIPT / 4            # рестарт резолвера
+BIND_WAIT_S: Final = 3.0                                 # сколько ждём, что экземпляр занял свой адрес
+BIND_STEP_S: Final = 0.2
+PEEK_S: Final = 2.0                                      # главный процесс юнита, слушатели :53 — каждое
 DOMAIN_MAX: Final = 253
 _LABEL: Final = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 _UNIT: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}")
@@ -112,15 +116,22 @@ def render(body: Sequence[Sequence[object]]) -> str:
 
 
 class Lists:
-    def __init__(self, host: Host, desired: Desired, *, conf: str, unit: str) -> None:
-        """`conf` — файл списков в конфиге резолвера, `unit` — его служба."""
+    def __init__(self, host: Host, desired: Desired, *, conf: str, unit: str, scale: float = 1.0,
+                 clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> None:
+        """`conf` — файл списков в конфиге резолвера, `unit` — его служба. `scale` — множитель сроков
+        процесса: ожидание привязки адреса после рестарта (сроки программ умножает сам хост)."""
         if _UNIT.fullmatch(unit) is None:
             raise ValueError("имя службы резолвера не по форме")
         self._host: Final = host
         self._desired: Final = desired
         self._conf: Final = conf
         self._unit: Final = unit
-        # постановка — до 90 с (проверка, рестарт, рестарт при откате): ожиданию остаётся 20 с класса «скрипт»
+        self._wait_s: Final = BIND_WAIT_S * scale
+        self._step_s: Final = BIND_STEP_S * scale
+        self._clock: Final = clock
+        self._sleep: Final = sleep
+        # постановка — до 97 с (проверка, рестарт, ожидание привязки, рестарт при откате): ожиданию замка
+        # остаётся 20 с класса «скрипт»
         self._lock: Final = Gate("lists", 20.0)
 
     @property
@@ -196,6 +207,9 @@ class Lists:
             done = run_unit(self._host, ["systemctl", "restart", self._unit], timeout=RESTART_S)
             if done.code != 0:
                 raise exit_failed("systemctl", done, "restart")
+            if not self._bound():
+                # «активен», а адреса не занял — для пользователей то же, что упавший рестарт
+                raise exit_failed("systemctl", done, "restart")
         except ApiError:
             # резолвер с новым файлом не поднялся и сейчас, скорее всего, лежит: прежний файл —
             # и ещё один рестарт уже на нём (без этого DNS не было бы у всех до следующей команды)
@@ -205,6 +219,35 @@ class Lists:
             except ApiError as e:
                 log.error("резолвер на прежнем конфиге списков не перезапущен: %s %r", e.name, e.data)
             raise
+
+    def _bound(self) -> bool:
+        """Юнит Type=simple «активен» сразу после рестарта, а отказ привязки адреса приходит позже: судим по
+        факту, опросом. Один занятый адрес значит все: с bind-interfaces экземпляр, не привязавший любой из
+        своих адресов, выходит, — но выход приходит не сразу, поэтому факт — два опроса подряд тем же
+        главным процессом."""
+        end = self._clock() + self._wait_s
+        seen: str | None = None
+        while True:
+            pid = self._listener()
+            if pid is not None and pid == seen:
+                return True
+            seen = pid
+            if self._clock() >= end:
+                return False
+            self._sleep(self._step_s)
+
+    def _listener(self) -> str | None:
+        """Главный процесс юнита, если он слушает порт 53; нет его, не слушает или не узнать (программа
+        отказала) — `None`: опрос идёт дальше."""
+        try:
+            pid = self._host.run(["systemctl", "show", "-p", "MainPID", "--value", self._unit],
+                                 timeout=PEEK_S).out.strip()
+            if not pid.isdigit() or int(pid) == 0:
+                return None
+            out = self._host.run(["ss", "-Hlnup", "sport = :53"], timeout=PEEK_S).out
+        except ApiError:
+            return None
+        return pid if f"pid={pid}," in out else None
 
     def _back(self, old: str | None) -> None:
         try:

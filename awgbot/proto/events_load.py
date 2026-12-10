@@ -274,6 +274,9 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
         if (one.after_ack or one.after_fail) and one.ttl.kind != "none":
             raise _bad(kind, f"{at}ttl", "у записи с действием владельца срок только none: обязательство доставить "
                                          "не истекает")
+        if one.clears and one.thread is None:
+            # вариант вправе сменить нить, но не снять её: «снять пустую нить» сняло бы все события без нити
+            raise _bad(kind, f"{at}thread", "отбой без нити")
         if one.urgency == "critical" and one.thread is not None and not one.clears and one.dedup is None \
                 and not one.once:
             raise _bad(kind, f"{at}urgency", "срочное событие с нитью — с dedup или once: иначе повтор копится")

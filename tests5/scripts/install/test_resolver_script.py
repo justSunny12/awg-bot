@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shcases.resolver import CONF, DIG, DIR, FOREIGN, MAIN, S, UNIT, conf, taken
+from tests5.kit.shcases.resolver import (CONF, DIR, FOREIGN, MAIN, MAINPID, OWN_PID, S, UNIT, UP, bound, conf, line,
+                                         sys_seed, system_dnsmasq, taken)
 from tests5.kit.shkit import Case, rule, run_case
 
 pytestmark = pytest.mark.unit
@@ -50,8 +51,15 @@ def _foreign_service_calls(snap):
     return [c for c in _cmds(snap) if c.startswith("systemctl") and ("dnsmasq" in c.split() or "dnsmasq.service" in c)]
 
 
+def _err(snap):
+    return "\n".join(snap["stderr"])
+
+
+DISABLE = "systemctl disable --now dnsmasq.service"
+
+
 def test_install_writes_only_its_own_directory_and_unit_next_to_foreign_dnsmasq_files(tmp_path):
-    snap = _run(tmp_path, "fresh", ("install", "10.8.1.1"), seed=dict(FOREIGN), rules=(DIG,))
+    snap = _run(tmp_path, "fresh", ("install", "10.8.1.1"), seed=dict(FOREIGN), rules=UP)
     assert snap["rc"] == 0, snap
     assert all(k.startswith(OWN) for k in _written(snap)), _written(snap)
     assert all(_text(snap, p) == "seed" for p in FOREIGN), "чужой файл системного dnsmasq тронут"
@@ -70,7 +78,7 @@ def test_install_writes_only_its_own_directory_and_unit_next_to_foreign_dnsmasq_
 def test_one_time_keys_are_always_in_the_main_file_whatever_foreign_files_hold(tmp_path, foreign):
     """Экземпляр чужих файлов не читает: однократные ключи — всегда свои, в главном файле, и
     больше нигде в своих файлах (повтор между своими файлами отверг бы `--test`)."""
-    snap = _run(tmp_path, "keys", ("install", "10.8.1.1"), seed=dict(foreign), rules=(DIG,))
+    snap = _run(tmp_path, "keys", ("install", "10.8.1.1"), seed=dict(foreign), rules=UP)
     assert snap["rc"] == 0, snap
     main = _text(snap, MAIN)
     assert "bind-interfaces" in main and "cache-size=10000" in main, main
@@ -82,7 +90,7 @@ def test_one_time_keys_are_always_in_the_main_file_whatever_foreign_files_hold(t
 
 
 def test_the_unit_runs_the_own_main_file_with_the_right_to_fill_sets_and_restarts_without_limit(tmp_path):
-    snap = _run(tmp_path, "unit", ("install", "10.8.1.1"), rules=(DIG,))
+    snap = _run(tmp_path, "unit", ("install", "10.8.1.1"), rules=UP)
     unit = _text(snap, UNIT)
     [start] = [ln for ln in unit if ln.startswith("ExecStart=")]
     assert start.endswith(f"dnsmasq -k --conf-file=<R>{MAIN}"), start
@@ -92,18 +100,28 @@ def test_the_unit_runs_the_own_main_file_with_the_right_to_fill_sets_and_restart
 
 
 def test_the_check_reads_the_own_main_file(tmp_path):
-    snap = _run(tmp_path, "test", ("install", "10.8.1.1"), rules=(DIG,))
+    snap = _run(tmp_path, "test", ("install", "10.8.1.1"), rules=UP)
     tests = [c.replace("'", "") for c in _cmds(snap) if c.startswith("dnsmasq --test")]
     assert tests == [f"dnsmasq --test --conf-file=<R>{MAIN}"], tests
 
 
 def test_without_the_program_only_the_program_package_is_installed(tmp_path):
-    snap = _run(tmp_path, "pkg", ("install", "10.8.1.1"), absent=("dnsmasq",), rules=(DIG,))
+    snap = _run(tmp_path, "pkg", ("install", "10.8.1.1"), absent=("dnsmasq",), rules=UP)
     assert snap["rc"] == 0, snap
-    apt = [c for c in _cmds(snap) if c.startswith("apt-get")]
+    apt = [c for c in _cmds(snap) if c.startswith("apt")]
     assert apt == ["apt-get install -y -q -o DPkg::Lock::Timeout=120 dnsmasq-base"], apt
-    with_program = _run(tmp_path, "nopkg", ("install", "10.8.1.1"), rules=(DIG,))
+    with_program = _run(tmp_path, "nopkg", ("install", "10.8.1.1"), rules=UP)
     assert not [c for c in _cmds(with_program) if c.startswith("apt-get")]
+
+
+def test_the_program_on_the_host_is_marked_as_installed_by_hand(tmp_path):
+    """На хостах прежних установок dnsmasq-base стоит зависимостью пакета dnsmasq: без пометки `apt purge dnsmasq`
+    и `apt autoremove` унесли бы программу, и экземпляр упал бы на первом перезапуске."""
+    snap = _run(tmp_path, "mark", ("install", "10.8.1.1"), rules=UP)
+    assert snap["rc"] == 0, snap
+    assert "apt-mark manual -o DPkg::Lock::Timeout=120 dnsmasq-base" in _cmds(snap), _cmds(snap)
+    failed = _run(tmp_path, "markfail", ("install", "10.8.1.1"), rules=(rule("apt-mark *", rc=100), *UP))
+    assert failed["rc"] == 0, "отказ пометки остановил установку при программе на месте"
 
 
 @pytest.mark.parametrize("addr", ["10.8.1.1", "0.0.0.0", "*"])
@@ -124,28 +142,192 @@ def test_a_foreign_listener_on_a_first_install_leaves_no_own_files(tmp_path):
     assert _foreign_service_calls(snap) == [], "чужой dnsmasq на всех адресах тронут"
 
 
-@pytest.mark.parametrize("held", [
-    ("10.8.1.1", "dnsmasq", 4242),          # свой экземпляр
-    ("127.0.0.53", "systemd-resolved", 9),  # чужой, но на чужом адресе
-], ids=["own", "elsewhere"])
-def test_a_listener_that_does_not_block_us_is_not_a_refusal(tmp_path, held):
-    addr, name, pid = held
-    snap = _run(tmp_path, "free", ("install", "10.8.1.1"),
-                rules=(taken(addr, name, pid), rule("systemctl show -p MainPID --value awgbot-dns", out="4242\n"),
-                       DIG))
+@pytest.mark.parametrize("other", [
+    "",                                                     # только свой экземпляр
+    line("127.0.0.53", ("systemd-resolved", 9)),            # чужой, но на чужом адресе
+    line("[::]", ("named", 77)),                            # сокет только IPv6 привязке IPv4 не мешает
+], ids=["own", "elsewhere", "v6-only"])
+def test_a_listener_that_does_not_block_us_is_not_a_refusal(tmp_path, other):
+    ss = rule("ss -Hlnup *", out=other + line("10.8.1.1", ("dnsmasq", OWN_PID)))
+    snap = _run(tmp_path, "free", ("install", "10.8.1.1"), rules=(MAINPID, ss, *UP))
     assert snap["rc"] == 0, snap
+    assert "ОШИБКА" not in _err(snap), _err(snap)
+
+
+# ── снос системной службы dnsmasq ────────────────────────────────────────────
+
+def test_the_system_dnsmasq_holding_our_port_is_disabled_and_said_and_the_install_goes_on(tmp_path):
+    snap = _run(tmp_path, "sys", ("install", "10.8.1.1"), seed=sys_seed(), rules=system_dnsmasq())
+    assert snap["rc"] == 0, snap
+    cmds = _cmds(snap)
+    assert DISABLE in cmds, cmds
+    assert cmds.index(DISABLE) < cmds.index("systemctl restart awgbot-dns"), "свой экземпляр поднят до выключения"
+    assert "ВНИМАНИЕ[dnsmasq_disabled]" in _err(snap), _err(snap)
+    assert _listen(snap) == ["10.8.1.1"]
+
+
+@pytest.mark.parametrize("cgroup", ["0::/user.slice/user-1000.slice/session-3.scope\n",
+                                    "0::/machine.slice/libvirtd.service\n", None,
+                                    "0::/lxc.payload.c1/system.slice/dnsmasq.service\n",
+                                    "0::/machine.slice/systemd-nspawn@c1.service/payload/system.slice/dnsmasq.service\n"],
+                         ids=["user", "libvirt", "gone", "lxc", "nspawn"])
+def test_one_holder_outside_the_system_service_is_refused_and_nothing_is_disabled(tmp_path, cgroup):
+    """Каждый процесс-держатель — в группе системной службы, иначе это чужой dnsmasq (по имени не судим)."""
+    seed = {**sys_seed(812), **({"/proc/900/cgroup": cgroup} if cgroup else {}), CONF: conf("10.9.1.1")}
+    snap = _run(tmp_path, "mixed", ("install", "10.8.1.1"), seed=seed, rules=system_dnsmasq("0.0.0.0", 812, 900))
+    assert snap["rc"] == 1 and "ОШИБКА[port_taken]" in _err(snap) and "dnsmasq" in _err(snap), snap
+    assert _foreign_service_calls(snap) == [], "чужой процесс — а служба тронута"
+    assert _text(snap, CONF) == "seed", "свой прежний конфиг не возвращён"
+
+
+@pytest.mark.parametrize("resolv", [
+    "nameserver 127.0.0.1\n",
+    "nameserver 10.8.1.1\n",
+    "# без nameserver библиотека спрашивает 127.0.0.1\n",
+    None,
+], ids=["loopback", "its-address", "no-nameserver", "no-file"])
+def test_the_system_dnsmasq_that_is_the_host_dns_is_not_disabled_but_refused(tmp_path, resolv):
+    seed = {**sys_seed(resolv=resolv), CONF: conf("10.9.1.1")}
+    snap = _run(tmp_path, "hostdns", ("install", "10.8.1.1"), seed=seed, rules=system_dnsmasq("10.8.1.1"))
+    assert snap["rc"] == 1 and "ОШИБКА[dnsmasq_host_dns]" in _err(snap), snap
+    assert _foreign_service_calls(snap) == [], "DNS самого сервера выключен"
+    assert _text(snap, CONF) == "seed", "свой прежний конфиг не возвращён"
+    assert "systemctl restart awgbot-dns" not in _cmds(snap)
+
+
+HOST_ADDRS = ("1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever\n"
+              "2: eth0    inet 192.0.2.10/24 brd 192.0.2.255 scope global eth0\\       valid_lft forever\n")
+
+
+@pytest.mark.parametrize("ns, refused", [("192.0.2.10", True), ("198.51.100.7", False)], ids=["own", "foreign"])
+def test_the_system_dnsmasq_on_all_addresses_is_the_host_dns_by_any_own_address_of_the_host(tmp_path, ns, refused):
+    """Слушает все адреса — DNS хоста и тогда, когда resolv.conf называет его не петлёй, а собственным адресом."""
+    seed = {**sys_seed(resolv=f"nameserver {ns}\n"), CONF: conf("10.9.1.1")}
+    rules = (rule("ip -4 -o addr show*", out=HOST_ADDRS), *system_dnsmasq("0.0.0.0"))
+    snap = _run(tmp_path, "hostaddr", ("install", "10.8.1.1"), seed=seed, rules=rules)
+    if refused:
+        assert snap["rc"] == 1 and "ОШИБКА[dnsmasq_host_dns]" in _err(snap), snap
+        assert _foreign_service_calls(snap) == [] and _text(snap, CONF) == "seed", "DNS самого сервера выключен"
+    else:
+        assert snap["rc"] == 0 and DISABLE in _cmds(snap), snap
+
+
+def test_a_cgroup_v1_line_of_the_system_service_counts(tmp_path):
+    seed = {**sys_seed(), "/proc/812/cgroup": "12:pids:/system.slice/dnsmasq.service\n1:name=systemd:/system.slice/dnsmasq.service\n"}
+    snap = _run(tmp_path, "v1", ("install", "10.8.1.1"), seed=seed, rules=system_dnsmasq())
+    assert snap["rc"] == 0 and DISABLE in _cmds(snap), snap
+
+
+def test_the_refusal_names_the_holder_outside_the_system_service(tmp_path):
+    """Первая строка ss — системная служба, вторая — чужой процесс: назван тот, из-за кого отказ."""
+    out = line("0.0.0.0", ("dnsmasq", 812)) + line("10.8.1.1", ("named", 77))
+    snap = _run(tmp_path, "which", ("install", "10.8.1.1"), seed={**sys_seed(812), CONF: conf("10.9.1.1")},
+                rules=(MAINPID, rule("ss -Hlnup *", out=out)))
+    assert snap["rc"] == 1 and "ОШИБКА[port_taken]" in _err(snap) and "named" in _err(snap), _err(snap)
+    assert _foreign_service_calls(snap) == []
+
+
+@pytest.mark.parametrize("resolv, upstream, refused", [
+    ("nameserver 127.0.0.53\n", "nameserver 127.0.0.1\n", True),
+    ("nameserver 127.0.0.53\n", "nameserver 192.0.2.10\n", True),
+    ("nameserver 127.0.0.53\n", "nameserver 198.51.100.7\n", False),
+    ("nameserver 127.0.0.53\n", None, False),
+    ("nameserver 127.0.0.54\n", None, False),
+    ("nameserver 127.0.0.54\n", "nameserver 127.0.0.1\n", True),
+], ids=["stub-loopback", "stub-own-address", "stub-foreign", "stub-no-file", "stub54", "stub54-loopback"])
+def test_behind_the_resolved_stub_its_servers_are_judged_by_the_same_rules(tmp_path, resolv, upstream, refused):
+    """Заглушка systemd-resolved спрашивает свои серверы: тот, что ведёт на системный dnsmasq, — DNS самого сервера."""
+    seed = {**sys_seed(resolv=resolv), CONF: conf("10.9.1.1"),
+            **({"/run/systemd/resolve/resolv.conf": upstream} if upstream else {})}
+    rules = (rule("ip -4 -o addr show*", out=HOST_ADDRS), *system_dnsmasq("0.0.0.0"))
+    snap = _run(tmp_path, "stub", ("install", "10.8.1.1"), seed=seed, rules=rules)
+    if refused:
+        assert snap["rc"] == 1 and "ОШИБКА[dnsmasq_host_dns]" in _err(snap), snap
+        assert _foreign_service_calls(snap) == [], "DNS самого сервера выключен"
+    else:
+        assert snap["rc"] == 0 and DISABLE in _cmds(snap), snap
+
+
+SYS_HELD = rule("ss -Hlnup *", out=line("0.0.0.0", ("dnsmasq", 812), ("dnsmasq", 813)), times=2)
+BACK = ("systemctl enable dnsmasq.service", "systemctl start dnsmasq.service")
+
+
+@pytest.mark.parametrize("fail", [
+    (rule("ss -Hlnup *", out=line("0.0.0.0", ("named", 77))),),
+    (rule("systemctl restart awgbot-dns", rc=1, times=1), bound("10.8.1.1")),
+    (rule("systemctl is-active --quiet awgbot-dns", rc=3), bound("10.8.1.1")),
+    (),
+], ids=["still-held", "restart", "not-active", "not-bound"])
+def test_any_refusal_after_disabling_brings_the_system_dnsmasq_back_and_says_no_warning(tmp_path, fail):
+    """Снос — только вместе с удачей своего экземпляра: иначе пользователи без DNS, а служба не поднимется и после
+    перезагрузки."""
+    seed = {**sys_seed(), CONF: conf("10.9.1.1"), MAIN: "# прежний\n", UNIT: "# прежний\n"}
+    snap = _run(tmp_path, "back", ("install", "10.8.1.1"), seed=seed, rules=(MAINPID, SYS_HELD, *fail))
+    cmds = _cmds(snap)
+    assert snap["rc"] == 1 and "ВНИМАНИЕ" not in _err(snap), snap
+    assert DISABLE in cmds and all(c in cmds for c in BACK), cmds
+    assert cmds.index(DISABLE) < cmds.index(BACK[0]) < cmds.index(BACK[1])
+    restarts = [i for i, c in enumerate(cmds) if c == "systemctl restart awgbot-dns"]
+    if restarts:                                  # свой поднимался на новых файлах — на прежних уже после службы
+        assert cmds.index("systemctl stop awgbot-dns") < cmds.index(BACK[1]) < restarts[-1], cmds
+    assert all(_text(snap, p) == "seed" for p in seed if p != "/proc/812/cgroup" and p != "/proc/813/cgroup"
+               and p != "/etc/resolv.conf"), "свои прежние файлы не возвращены"
+
+
+def test_the_system_dnsmasq_comes_back_as_it_was(tmp_path):
+    """Была запущена, но не включена в автозагрузку — возвращается запущенной и не включённой."""
+    was = (rule("systemctl is-enabled --quiet dnsmasq.service", rc=1),)
+    snap = _run(tmp_path, "was", ("install", "10.8.1.1"), seed={**sys_seed(), CONF: conf("10.9.1.1")},
+                rules=(*was, MAINPID, SYS_HELD))
+    assert snap["rc"] == 1 and BACK[1] in _cmds(snap) and BACK[0] not in _cmds(snap), _cmds(snap)
+
+
+def test_a_port_still_held_after_disabling_the_system_dnsmasq_is_refused(tmp_path):
+    rules = system_dnsmasq(after=line("0.0.0.0", ("named", 77)))
+    snap = _run(tmp_path, "still", ("install", "10.8.1.1"), seed={**sys_seed(), CONF: conf("10.9.1.1")}, rules=rules)
+    assert snap["rc"] == 1 and "ОШИБКА[port_taken]" in _err(snap) and "named" in _err(snap), snap
+    assert DISABLE in _cmds(snap) and "systemctl restart awgbot-dns" not in _cmds(snap)
+    assert _text(snap, CONF) == "seed"
+
+
+def test_the_plan_names_the_disabling_and_does_nothing(tmp_path):
+    snap = _run(tmp_path, "plansys", ("plan", "10.8.1.1"), seed=sys_seed(), rules=system_dnsmasq())
+    assert snap["rc"] == 0, snap
+    assert any("would:" in ln and DISABLE in ln for ln in snap["stdout"]), snap["stdout"]
+    assert DISABLE not in _cmds(snap) and _written(snap) == [], (_cmds(snap), _written(snap))
+
+
+# ── ожидание факта ───────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("ss", [None, bound("10.9.1.1"), rule("ss -Hlnup *", out=line("10.8.1.1", ("dnsmasq", 5150)))],
+                         ids=["nothing", "other-address", "other-process"])
+def test_an_active_unit_that_did_not_take_the_address_is_rolled_back(tmp_path, ss):
+    """Юнит Type=simple «активен» сразу, отказ привязки приходит позже: без ожидания факта скрипт ответил бы
+    «готово» и стёр копии прежних файлов — DNS нет у всех."""
+    seed = {CONF: conf("10.9.1.1"), MAIN: "# прежний\n", UNIT: "# прежний\n"}
+    snap = _run(tmp_path, "unbound", ("install", "10.8.1.1"), seed=seed,
+                rules=(MAINPID, rule("ss -Hlnup *", times=1), *((ss,) if ss else ())))   # до рестарта порт свободен
+    assert snap["rc"] == 1 and "ОШИБКА[dnsmasq_down]" in _err(snap), snap
+    assert all(_text(snap, p) == "seed" for p in seed), {p: _text(snap, p) for p in seed}
+    assert _cmds(snap).count("systemctl restart awgbot-dns") == 2, "прежний экземпляр не поднят на прежних файлах"
+
+
+def test_the_address_taken_by_the_own_main_process_is_ok(tmp_path):
+    snap = _run(tmp_path, "boundok", ("add", "10.9.1.1"), seed={CONF: conf("10.8.1.1")},
+                rules=(MAINPID, bound("10.8.1.1", "10.9.1.1"), *UP))
+    assert snap["rc"] == 0 and _listen(snap) == ["10.8.1.1", "10.9.1.1"], snap
 
 
 def test_install_is_idempotent(tmp_path):
-    snap = _run(tmp_path, "again", ("install", "10.8.1.1"), pre=(("install", "10.8.1.1"),), rules=(DIG,))
+    snap = _run(tmp_path, "again", ("install", "10.8.1.1"), pre=(("install", "10.8.1.1"),), rules=UP)
     assert snap["rc"] == 0 and _listen(snap) == ["10.8.1.1"], "повтор не дублирует адрес"
 
 
 def test_add_and_remove_keep_the_list_and_refuse_to_empty_it(tmp_path):
-    two = _run(tmp_path, "add", ("add", "10.9.1.1"), seed={CONF: conf("10.8.1.1")}, rules=(DIG,))
+    two = _run(tmp_path, "add", ("add", "10.9.1.1"), seed={CONF: conf("10.8.1.1")}, rules=UP)
     assert two["rc"] == 0 and _listen(two) == ["10.8.1.1", "10.9.1.1"]
     assert "10.8.1.1 10.9.1.1" in "\n".join(two["stdout"]), two["stdout"]
-    one = _run(tmp_path, "remove", ("remove", "10.8.1.1"), seed={CONF: conf("10.8.1.1", "10.9.1.1")})
+    one = _run(tmp_path, "remove", ("remove", "10.8.1.1"), seed={CONF: conf("10.8.1.1", "10.9.1.1")}, rules=UP)
     assert one["rc"] == 0 and _listen(one) == ["10.9.1.1"]
     last = _run(tmp_path, "last", ("remove", "10.8.1.1"), seed={CONF: conf("10.8.1.1")})
     assert last["rc"] == 1 and "ОШИБКА[last_addr]" in "\n".join(last["stderr"])
@@ -153,7 +335,7 @@ def test_add_and_remove_keep_the_list_and_refuse_to_empty_it(tmp_path):
 
 
 def test_add_without_a_config_installs(tmp_path):
-    snap = _run(tmp_path, "addnew", ("add", "10.8.1.1"), rules=(DIG,))
+    snap = _run(tmp_path, "addnew", ("add", "10.8.1.1"), rules=UP)
     assert snap["rc"] == 0 and _listen(snap) == ["10.8.1.1"] and _text(snap, MAIN) is not None
 
 

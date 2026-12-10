@@ -26,10 +26,10 @@ def _e(s: Any) -> str:
 
 INFRA_BAD: Final = (
     "🚨 РФ-доступ не работает:\n<code>{err}</code>\n\n"
-    "Если речь о <code>dnsmasq</code> — у пользователей сейчас нет DNS вообще, и выглядит это как "
+    "Если речь о резолвере (<code>awgbot-dns</code>) — у пользователей сейчас нет DNS вообще, и выглядит это как "
     "«интернет работает через раз»: уже отрезолвленное ходит, новое — нет. "
-    "Проверь <code>systemctl status dnsmasq</code> и "
-    "<code>/etc/dnsmasq.d/awgbot-routing.conf</code>")
+    "Проверь <code>systemctl status awgbot-dns</code> и "
+    "<code>/etc/awgbot-dns/conf.d/awgbot-routing.conf</code>")
 INFRA_OK: Final = "🟢 РФ-доступ снова работает"
 SRC_STALE: Final = (
     "⚠️ Источник списков маршрутизации замолчал:\n<code>{url}</code>\n\n"
@@ -232,7 +232,7 @@ def _err(s: Shown) -> str:
 PROVISIONED: Final = "✅ РФ-доступ развёрнут на сервере, линк поднят"
 PROVISION_FAILED: Final = "⚠️ РФ-доступ не развёрнут"
 PROVISION_TAIL: Final = "Ничего наполовину не осталось: следующий запуск начнёт с того же места"
-PROVISION_APT: Final = "Частая причина — нет пакета dnsmasq в репозиториях образа"
+PROVISION_APT: Final = "Частая причина — нет пакета dnsmasq-base в репозиториях образа"
 
 
 @template(ev.evt_regionalRouting_provision, variants=["done"])

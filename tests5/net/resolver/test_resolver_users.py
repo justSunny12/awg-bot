@@ -130,6 +130,49 @@ def test_moving_start_without_need_listens_on_the_window_address_and_writes_no_s
     assert st.conf.get(resolver_model.MOVING_DNS) == "", "адрес окна записан двойникам без нужды"
 
 
+OFF = "evt_dns_system_dnsmasq_disabled"
+
+
+@pytest.mark.parametrize("warns, said", [(("dnsmasq_disabled",), 1), ((), 0)], ids=["disabled", "plain"])
+def test_the_system_dnsmasq_disabled_by_the_script_is_said_to_the_administrator_once(tmp_path, warns, said):
+    host = FakeHost().answer("dns.users_state", _make.users_dns())
+    _make.started(host, "dns.users_listen_add")
+    _make.job_done(host, "added", warns=warns)
+    st = _make.resolver_stand(tmp_path, host=host, moving=True, settings=_make.private())
+    assert st.api.moving_start(MOVING) == TWIN
+    assert [e.kind for e in st.events.of(OFF)] == [OFF] * said, st.events.kinds()
+
+
+def test_the_warning_of_an_install_and_of_a_drop_is_said_too(tmp_path):
+    host = FakeHost().answer("dns.users_state", _make.users_dns(installed=False, listen=()))
+    _make.started(host, "dns.users_install")
+    _make.job_done(host, "installed", warns=("dnsmasq_disabled",))
+    st = _make.resolver_stand(tmp_path, host=host, moving=True)
+    st.api.decision_put("pending")
+    st.api.moving_start(MOVING)
+    assert len(st.events.of(OFF)) == 1, st.events.kinds()
+
+
+def test_the_warning_of_dropping_the_old_address_is_said_once(tmp_path):
+    host = FakeHost().answer("dns.users_state", _make.users_dns(listen=(OWN, TWIN)))
+    host.answer("dns.admin_state", _make.admin_dns())
+    host.answer("dns.admin_ensure", Ran(end="ok", how="done"))
+    _make.started(host, "dns.users_listen_drop")
+    _make.job_done(host, "removed", warns=("dnsmasq_disabled",))
+    st = _make.resolver_stand(tmp_path, host=host, moving=True, settings={"app.awg.migration_dns": TWIN})
+    assert st.api.moving_promote(MAIN) == TWIN
+    assert len(st.events.of(OFF)) == 1, st.events.kinds()
+
+
+def test_the_warning_of_listening_on_the_window_address_is_said_once(tmp_path):
+    host = FakeHost().answer("dns.users_state", _make.users_dns())
+    _make.started(host, "dns.users_listen_add")
+    _make.job_done(host, "added", warns=("dnsmasq_disabled",))
+    st = _make.resolver_stand(tmp_path, host=host, moving=True)
+    assert st.api.moving_start(MOVING) is None
+    assert len(st.events.of(OFF)) == 1, st.events.kinds()
+
+
 def test_a_refused_moving_start_stops_the_twins_and_writes_no_address(tmp_path):
     host = FakeHost().answer("dns.users_state", _make.users_dns())
     _make.started(host, "dns.users_listen_add")

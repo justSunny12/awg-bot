@@ -11,8 +11,9 @@
            обновления системы, и без ожидания установка отказывала сразу; списки — затем, чтобы
            кандидат нашёлся на свежем образе; оба вызова вместе — в сроке шага. Отказ или срез
            обновления по сроку — не отказ шага (как в скриптах поставки): со старыми списками
-           пакет обычно ставится, исход шага — по установке
-    host   обвязка хоста (`routing-host-setup.sh --apply`)
+           пакет обычно ставится, исход шага — по установке. Пакет на месте — он только
+           помечается установленным вручную (`apt-mark manual`; отказ — строка журнала)
+    host  обвязка хоста (`routing-host-setup.sh --apply`)
     pin    её закрепление от перезагрузки (`--install-unit`)
     link   линк до шлюза (`routing-link-setup.sh --apply`)
 
@@ -33,6 +34,7 @@
 """
 from __future__ import annotations
 
+import logging
 import re
 from typing import Callable, Final, Literal, Mapping, Sequence
 
@@ -54,6 +56,8 @@ APT_ENV: Final = {"DEBIAN_FRONTEND": "noninteractive"}   # без термина
 # доля срока шага `apt` у обновления списков: ожидание замка и загрузка списков; остальное —
 # установке, вместе — не дольше `STEP_S`, и срок развёртывания не растёт
 UPDATE_S: Final = 180.0
+
+log = logging.getLogger("awgbot.core")
 
 Step = Ran[Literal["done"]]                # исход шага: `how` у удачи один — `done`
 
@@ -103,7 +107,9 @@ class Provision:
         need = self._needs_package()
         if isinstance(need, Ran):
             return _end("unit", need)
-        if need:
+        if not need:
+            self._mark_manual()
+        else:
             # ожидание замка — как у скриптов поставки; литералом: его видит сторож вызовов apt.
             # Исход обновления не судится: один сломанный сторонний источник роняет `update`
             # кодом 100, а установка со старыми списками прошла бы — шаг судит она
@@ -142,6 +148,18 @@ class Provision:
         if done.code != 0 or _STATUS.fullmatch(status) is None:
             return scriptout.refused("read", text=(done.out + done.err).strip())
         return status[1] != "i" or status[2:] == "R"
+
+    def _mark_manual(self) -> None:
+        """Пакет на месте — пометить его установленным вручную: на хостах прежних установок он стоит
+        зависимостью пакета `dnsmasq`, и `apt purge dnsmasq && apt autoremove` унёс бы программу —
+        свой экземпляр резолвера падал бы на первом перезапуске. Отказ пометки — строка журнала:
+        программа на месте, развёртывание идёт дальше."""
+        done = self._step(["apt-mark", "manual", "-o", "DPkg::Lock::Timeout=120", RESOLVER_PACKAGE], UNIT_S, APT_ENV)
+        if isinstance(done, Ran):
+            log.warning("развёртывание: %s не помечен установленным вручную (%s)", RESOLVER_PACKAGE, done.why or done.end)
+        elif done.code != 0:
+            log.warning("развёртывание: %s не помечен установленным вручную: %s", RESOLVER_PACKAGE,
+                        (done.out + done.err).strip()[:200])
 
     def _step(self, argv: Sequence[str], timeout: float, env: Mapping[str, str] | None = None) -> Done | Step:
         """Запуск шага: итог программы (код — любой, судит вызывающий) либо готовый исход

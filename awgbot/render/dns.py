@@ -1,5 +1,6 @@
 """dns.py — тексты событий резолверов: резолвер пользователей и резолвер
-администратора не отвечают и снова отвечают, предложение своего резолвера.
+администратора не отвечают и снова отвечают, предложение своего резолвера, выключенная
+системная служба dnsmasq.
 
 Слова те же, что у строк на месте выпуска (`domain/privatedns`,
 `agent/slots/snapshot/smb.py`) и у экрана решения (`bot/texts/settings/server`):
@@ -52,10 +53,15 @@ def resolver_restored(addrs: Iterable[object]) -> str:
 
 def resolver_down(addrs: Iterable[object], hint: str) -> str:
     """hint — что сломано: юнит не активен (`unit_inactive`) или жив, но молчит."""
-    words = ("юнит dnsmasq не активен — <code>journalctl -u dnsmasq -o short-iso -e</code>"
+    words = ("служба awgbot-dns не активна — <code>journalctl -u awgbot-dns -o short-iso -e</code>"
              if hint == UNIT_INACTIVE else
-             "юнит жив, но на адресе не отвечает — <code>awg-bot resolver status</code>")
+             "служба awgbot-dns жива, но на адресе не отвечает — <code>journalctl -u awgbot-dns -o short-iso -e</code>")
     return f"🔴 <b>Резолвер пользователей не отвечает</b> ({_shown(addrs)}): у людей нет DNS. {words}"
+
+
+SYSTEM_DNSMASQ_OFF = ("⚠️ Системная служба <code>dnsmasq</code> занимала порт 53 на адресе резолвера пользователей — "
+                      "выключена и убрана из автозагрузки, DNS пользователям отвечает служба <code>awgbot-dns</code>. "
+                      "Если системная служба нужна для другого, перенастрой её на другие адреса и включи снова")
 
 
 def admin_resolver_down(addr: object) -> str:
@@ -88,6 +94,11 @@ def _admin_down(s: Shown) -> str:
 @template(ev.evt_dns_admin_resolver_restored)
 def _admin_back(s: Shown) -> str:
     return ADMIN_RESOLVER_BACK
+
+
+@template(ev.evt_dns_system_dnsmasq_disabled)
+def _system_off(s: Shown) -> str:
+    return SYSTEM_DNSMASQ_OFF
 
 
 @template(ev.evt_dns_private_offered)

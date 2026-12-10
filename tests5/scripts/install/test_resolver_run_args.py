@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shcases.resolver import DIG
+from tests5.kit.shcases.resolver import UP
 from tests5.kit.shkit import Case, run_case
 
 pytestmark = pytest.mark.unit
@@ -53,7 +53,9 @@ def test_the_plan_prints_every_command_and_runs_nothing(tmp_path):
         "systemctl enable awgbot-dns >/dev/null 2>&1 || true",
         "systemctl restart awgbot-dns",
     ]
-    assert [c["cmd"] for c in snap["calls"]] == ["mktemp"] * 3, snap["calls"]
+    # порт план читает (держатель и его снос — строкой плана), но ничего не меняет
+    assert [c["cmd"] for c in snap["calls"]] == ["mktemp"] * 3 + [
+        "systemctl show -p MainPID --value awgbot-dns", "ss -Hlnup 'sport = :53'"], snap["calls"]
 
 
 def test_paths_from_the_environment_reach_the_programs_as_is(tmp_path):
@@ -62,7 +64,7 @@ def test_paths_from_the_environment_reach_the_programs_as_is(tmp_path):
     folder = "<R>/etc/it's $(touch pwn)"
     unit = "<R>/etc/systemd/system/x;touch pwn2.service"
     snap = run_case(Case(S, "odd-paths", ("install", "10.8.1.1"),
-                         env={"RESOLVER_DIR": folder, "UNIT_FILE": unit}, rules=(DIG,)), tmp_path)
+                         env={"RESOLVER_DIR": folder, "UNIT_FILE": unit}, rules=UP), tmp_path)
     assert snap["rc"] == 0, snap
     tree = snap["tree"]
     assert not [k for k in tree if k.endswith(("/pwn", "/pwn2"))], sorted(tree)

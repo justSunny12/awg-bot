@@ -4,6 +4,7 @@
  "env": {},
  "rc": 0,
  "stdout": [
+  "  would: apt-mark manual -o DPkg::Lock::Timeout=120 dnsmasq-base >/dev/null 2>&1 || true",
   "  would: слушать 10.8.1.1",
   "  would: записать <R>/etc/awgbot-dns/dnsmasq.conf",
   "  would: записать <R>/etc/awgbot-dns/conf.d/awgbot-resolver.conf",
@@ -28,6 +29,14 @@
   },
   {
    "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl show -p MainPID --value awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "ss -Hlnup 'sport = :53'",
    "rc": 0
   }
  ],

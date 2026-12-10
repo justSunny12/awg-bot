@@ -4,7 +4,7 @@
 Что сборка берёт из `Base`: хост, хранилище принятых образов (`dns.records`), реестр
 заданий (резолвер пользователей — заданием `usersdns`), пути (`paths.scripts` — скрипты
 резолверов и генератор обвязки; `paths.state` — каталог состояния: отметка хода
-постановки записей; `paths.dnsmasq_unit` — служба резолвера пользователей). Шаги жизни:
+постановки записей; служба резолвера пользователей — константа `_res.USERS_UNIT`). Шаги жизни:
 `settle` — таблица перехвата, если ей положено стоять, а её нет (генератор идёт до
 минуты — после открытия сокета); `check` — то же тактом и возврат файла записей.
 Установка резолвера администратора и постановка его записей идут под одним замком;
@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 from awgbot.core.dns import api
-from awgbot.core.dns._res import RECORDS_DIR, RECORDS_MARK
+from awgbot.core.dns._res import RECORDS_DIR, RECORDS_MARK, USERS_UNIT
 from awgbot.core.dns.ops import Dns, Values
 from awgbot.core.dns.records import Records
 from awgbot.core.dns.setup import Setup
@@ -29,6 +29,6 @@ def build(base: Base, *, values: Values | None = None) -> Built:
     admin = Gate("dns.admin")                    # ожидание называет каждый ход сам (`within`)
     dns = Dns(base.host, setup=Setup(base.host, base.jobs, p.scripts, admin_lock=admin, scale=base.scale),
               records=Records(base.host, base.desired, mark=mark, lock=admin, scale=base.scale),
-              resolvers=Resolvers(base.host, users_unit=p.dnsmasq_unit), values=values)
+              resolvers=Resolvers(base.host, users_unit=USERS_UNIT), values=values)
     return Built("dns", api.Api, dns, settle=dns.settle, check=dns.check, staged=base.dirs(RECORDS_DIR, p.state),
                  served=api.SERVED)

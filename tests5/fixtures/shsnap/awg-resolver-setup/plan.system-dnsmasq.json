@@ -1,0 +1,63 @@
+{
+ "script": "install/awg-resolver-setup.sh",
+ "argv": "plan 10.8.1.1",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "  would: apt-mark manual -o DPkg::Lock::Timeout=120 dnsmasq-base >/dev/null 2>&1 || true",
+  "  would: слушать 10.8.1.1",
+  "  would: записать <R>/etc/awgbot-dns/dnsmasq.conf",
+  "  would: записать <R>/etc/awgbot-dns/conf.d/awgbot-resolver.conf",
+  "  would: записать <R>/etc/systemd/system/awgbot-dns.service",
+  "  would: systemctl disable --now dnsmasq.service >/dev/null 2>&1 || true",
+  "  would: systemctl daemon-reload",
+  "  would: systemctl enable awgbot-dns >/dev/null 2>&1 || true",
+  "  would: systemctl restart awgbot-dns",
+  "[resolver] резолвер слушает: 10.8.1.1",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl show -p MainPID --value awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "ss -Hlnup 'sport = :53'",
+   "rc": 0
+  },
+  {
+   "cmd": "ss -Hlnup 'sport = :53'",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/resolv.conf": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/proc/812/cgroup": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/proc/813/cgroup": {
+   "mode": "0644",
+   "text": "seed"
+  }
+ },
+ "gone": []
+}

@@ -46,6 +46,8 @@ unit awg-quick@* ← core.unit
 # применить файл списков можно только самим экземпляром — его главным файлом и его юнитом
 unit awgbot-dns.service ← core.route
 unit awgbot-admin-dns.service ← core.unit
+# П-228, случай сноса (1): системная служба на адресе резолвера выключается скриптом резолвера по вызову core.dns
+unit dnsmasq.service ← core.dns
 unit dnsmasq.service ← core.unit
 unit firewalld.service ← core.host
 unit firewalld.service ← core.unit

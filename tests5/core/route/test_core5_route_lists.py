@@ -73,6 +73,34 @@ def test_a_config_the_resolver_refuses_is_failed_and_the_previous_comes_back(cor
     assert core_system.tree("/etc") == files, "непринятый конфиг остался на месте"
 
 
+@pytest.mark.parametrize("pid, ss", [("4242", ""), ("4242", _make.listener(5150)), ("0", _make.listener(4242))],
+                         ids=["nothing", "other-process", "no-main-process"])
+def test_a_resolver_that_did_not_take_its_address_after_the_restart_is_failed_and_the_previous_comes_back(
+        core_system, core_fast, core_as, k, pid, ss):
+    """Юнит Type=simple «активен» сразу, отказ привязки приходит позже: без ожидания факта команда ответила бы
+    «принято», а пользователи остались бы без DNS до следующей команды."""
+    agent = _prepare(core_as)
+    agent.call("route.domains_put", lists=LISTS[:1])
+    files = core_system.tree("/etc")
+    before = len(_restarts(core_system))
+    core_system.program("systemctl", out=pid + "\n", args=["show", "-p", "MainPID"])
+    core_system.program("ss", out=ss)
+    assert agent.refused("route.domains_put", lists=LISTS).name == "failed"
+    assert core_system.tree("/etc") == files, "непринятый конфиг остался на месте"
+    assert len(_restarts(core_system)) == before + 2, "прежний экземпляр не поднят на прежнем файле"
+
+
+def test_a_resolver_that_lets_its_address_go_right_after_the_first_look_is_failed(core_system, core_fast, core_as, k):
+    """Выход экземпляра после неудачной привязки приходит не сразу: один удачный взгляд — ещё не факт."""
+    agent = _prepare(core_as)
+    agent.call("route.domains_put", lists=LISTS[:1])
+    files = core_system.tree("/etc")
+    core_system.answers("ss", {"out": _make.listener(_make.RESOLVER_PID), "err": "", "code": 0},
+                        {"out": "", "err": "", "code": 0})
+    assert agent.refused("route.domains_put", lists=LISTS).name == "failed"
+    assert core_system.tree("/etc") == files
+
+
 @pytest.mark.parametrize("bad", ["a b.ru", "x.ru/#", "-x.ru", "a" * 64 + ".ru", "*.ru", "x.ru\nserver=1.1.1.1"])
 def test_a_domain_out_of_shape_is_invalid_and_nothing_is_written(core_system, core_as, k, bad):
     agent = _prepare(core_as)

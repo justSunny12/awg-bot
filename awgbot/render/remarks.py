@@ -68,8 +68,7 @@ def ssh_unresolved(names: Iterable[str]) -> str:
 
 def resolver_dead(addresses: Iterable[str]) -> str:
     return (f"резолвер пользователей не отвечает на {', '.join(sorted(addresses))} — у людей "
-            "с приватным DNS в конфиге нет резолва; awg-bot resolver status, "
-            "journalctl -u dnsmasq -o short-iso -e")
+            "с приватным DNS в конфиге нет резолва; journalctl -u awgbot-dns -o short-iso -e")
 
 
 def disk_low(free_mb: int, threshold_mb: int) -> str:

@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import logging
 import threading
 
 import pytest
@@ -73,13 +74,28 @@ def test_each_users_action_is_a_job_with_its_variant(core_system, core_as, users
         assert args["addr"] in call.args, call.args
 
 
-@pytest.mark.parametrize("why", ["pkg_install", "dnsmasq_test", "port_taken", "dnsmasq_down", "no_addrs",
-                                 "last_addr"])
+@pytest.mark.parametrize("why", ["pkg_install", "dnsmasq_test", "port_taken", "dnsmasq_host_dns", "dnsmasq_down",
+                                 "no_addrs", "last_addr"])
 def test_a_refusal_of_the_users_script_is_the_job_outcome_with_its_code(core_system, core_as, users, why):
     core_system.program(USERS_SCRIPT, err=f"ОШИБКА[{why}]: слова для человека\n", code=1, install=False)
     agent = core_as("agent")
     job = agent.call("dns.users_listen_drop" if why == "last_addr" else "dns.users_install", addr=ADDR).job
     outcome.assert_ran(finish(agent, job, "usersdns", USERS_DNS_S), "refused", why=why)
+
+
+@pytest.mark.parametrize("op, args", [("dns.users_install", {"addr": ADDR}), ("dns.users_listen_drop", {"addr": ADDR2})])
+def test_the_system_dnsmasq_disabled_by_the_script_is_a_warning_of_the_job_and_a_journal_line(
+        core_system, core_as, users, caplog, op, args):
+    """Скрипт выключил чужую службу на хосте: агент узнаёт об этом предупреждением исхода (уведомление
+    администратору — его дело), журнал службы хоста — своей строкой."""
+    core_system.program(USERS_SCRIPT, out="готово\n", install=False,
+                        err="[resolver:ВНИМАНИЕ[dnsmasq_disabled]] слова для человека\n")
+    agent = core_as("agent")
+    with caplog.at_level(logging.WARNING, logger="awgbot.core"):
+        job = agent.call(op, **args).job
+        outcome.assert_ran(finish(agent, job, "usersdns", USERS_DNS_S), "ok", warns=("dnsmasq_disabled",))
+    assert [r for r in caplog.records if "dnsmasq" in r.getMessage() and r.levelno == logging.WARNING], \
+        "выключение чужой службы без строки журнала службы хоста"
 
 
 def test_a_second_users_job_while_one_runs_is_busy_job(core_system, core_as, users):

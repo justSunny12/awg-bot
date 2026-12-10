@@ -56,9 +56,10 @@ def admin_dns(*, installed: bool = True, upstream: str | None = OWN, active: boo
     return AdminDns(installed=installed, upstream=upstream, active=active)              # type: ignore[arg-type]
 
 
-def job_done(host: FakeHost, how: str = "added", *, end: str = "ok", why: str | None = None) -> None:
-    """Задание `usersdns` закончилось исходом `end`."""
-    ran = Ran(end=end, how=how if end == "ok" else None, why=why)                       # type: ignore[arg-type]
+def job_done(host: FakeHost, how: str = "added", *, end: str = "ok", why: str | None = None,
+             warns: tuple[str, ...] = ()) -> None:
+    """Задание `usersdns` закончилось исходом `end` (удача — с предупреждениями `warns`)."""
+    ran = Ran(end=end, how=how if end == "ok" else None, why=why, warns=warns)          # type: ignore[arg-type]
     host.answer("job.wait", Job(id=JOB, kind="usersdns", ran=ran))
 
 

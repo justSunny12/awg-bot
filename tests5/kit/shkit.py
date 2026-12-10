@@ -64,7 +64,7 @@ SHFAKE = Path(__file__).resolve().parent / "shfake.py"
 TEXT_MAX = 400
 
 FAKES = ("ip", "awg", "awg-quick", "nft", "iptables", "ip6tables", "iptables-restore", "systemctl",
-         "sysctl", "modprobe", "dnsmasq", "apt-get", "dpkg", "id", "flock", "od", "date", "sleep",
+         "sysctl", "modprobe", "dnsmasq", "apt-get", "apt-mark", "dpkg", "id", "flock", "od", "date", "sleep",
          "mktemp", "ss", "journalctl", "networkctl", "getent", "timeout", "logger", "chown",
          "avahi-browse", "systemd-run", "systemd-cat",
          # сетевые: без правила случая — отказ и провал теста

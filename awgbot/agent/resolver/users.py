@@ -29,6 +29,8 @@ from awgbot.agent.resolver._host import Host
 from awgbot.agent.resolver._net import Net
 from awgbot.agent.resolver.model import DNS1, DNS2, MOVING_DNS, Decision, Dns, Hint, Mode, Users
 from awgbot.agent.resolver.store import Store
+from awgbot.core.job.model import JobHow
+from awgbot.core.model import Ran, Warn
 from awgbot.proto import events as ev
 from awgbot.proto.errors import invalid
 from awgbot.proto.types import Addr4, IfName
@@ -36,6 +38,7 @@ from awgbot.proto.types import Addr4, IfName
 log = logging.getLogger("awgbot.agent.resolver")
 
 DECISIONS: Final[frozenset[str]] = frozenset({"none", "pending", "dismissed"})
+DNSMASQ_OFF: Final[Warn] = "dnsmasq_disabled"     # предупреждение скрипта: системный dnsmasq выключен
 
 
 class UsersDns:
@@ -104,6 +107,14 @@ class UsersDns:
 
     # ── окно переезда ────────────────────────────────────────────────────────
 
+    def _done(self, ran: Ran[JobHow]) -> None:
+        """Исход задания резолвера: отказ — наверх; удача с предупреждением «системная служба dnsmasq выключена» —
+        уведомление администратору (чужая служба на хосте выключена, он должен это знать). Предупреждение приходит
+        с тем прогоном, который службу выключил, — одно уведомление на одно выключение."""
+        _common.ran_ok(ran)
+        if DNSMASQ_OFF in ran.warns:
+            self._events.emit(ev.evt_dns_system_dnsmasq_disabled)
+
     def _listen(self) -> list[str] | None:
         try:
             return [str(a) for a in self._host.users_state().listen]
@@ -117,7 +128,7 @@ class UsersDns:
         if listen is None or addr not in listen:
             return
         try:
-            _common.ran_ok(self._host.users_listen_drop(addr))
+            self._done(self._host.users_listen_drop(addr))
         except Exception as e:                              # noqa: BLE001 — шаг идёт дальше
             log.warning("%s: адрес резолвера %s не снят: %s", why, addr, e)
 
@@ -135,9 +146,9 @@ class UsersDns:
         addr = _common.first_addr(found)
         state = self._host.users_state()
         if state.installed:
-            _common.ran_ok(self._host.users_listen_add(addr))
+            self._done(self._host.users_listen_add(addr))
         else:
-            _common.ran_ok(self._host.users_install(addr))
+            self._done(self._host.users_install(addr))
         self._conf.put(MOVING_DNS, str(addr))
         log.info("переезд: резолвер пользователей слушает %s", addr)
         return addr
@@ -151,7 +162,7 @@ class UsersDns:
             return
         try:
             if self._host.users_state().installed:
-                _common.ran_ok(self._host.users_listen_add(_common.first_addr(found)))
+                self._done(self._host.users_listen_add(_common.first_addr(found)))
         except Exception as e:                              # noqa: BLE001 — включение идёт дальше
             log.warning("переезд: резолвер не слушает адрес окна %s: %s", iface, e)
 

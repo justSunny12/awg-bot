@@ -314,6 +314,18 @@ def test_an_installed_package_needs_no_package_step(core_system, core_as, script
     assert "apt" not in _steps(core_system), _steps(core_system)
 
 
+@pytest.mark.parametrize("code", [0, 100])
+def test_an_installed_package_is_marked_as_installed_by_hand(core_system, core_as, scripts, code):
+    """На хостах прежних установок программа стоит зависимостью пакета dnsmasq: без пометки `apt purge dnsmasq`
+    и `apt autoremove` унесли бы её. Отказ пометки развёртывание не останавливает: программа на месте."""
+    core_system.program("apt-mark", code=code, err="E: DUMMY\n" if code else "")
+    _agent, _job, ran = _run(core_as)
+    outcome.assert_ran(ran, "ok")
+    [mark] = core_system.calls("apt-mark")
+    assert mark.args[0] == "manual" and mark.args[-1] == "dnsmasq-base", mark.argv
+    assert "DPkg::Lock::Timeout=120" in mark.args, mark.argv
+
+
 @pytest.mark.parametrize("answer", [{"out": "un "}, {"out": "pn "}, NO_PACKAGE])
 def test_an_absent_package_is_installed_even_with_a_foreign_dnsmasq_unit(core_system, core_as, scripts, answer):
     """`un`, `pn` и код 1 — программы резолвера на хосте нет: пакет ставится. Чужой юнит

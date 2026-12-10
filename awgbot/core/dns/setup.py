@@ -21,13 +21,14 @@
 """
 from __future__ import annotations
 
+import logging
 from typing import Final, Mapping, Sequence, TypeVar
 
 from awgbot.common import timeouts
 from awgbot.core.dns._res import ADMIN_DIR, ADMIN_SCRIPT, USERS_DIR, USERS_SCRIPT
 from awgbot.core.dns.model import USERS_DNS_S, AdminHow, UsersHow
 from awgbot.core.job.model import JobHow, Started
-from awgbot.core.model import Ran
+from awgbot.core.model import Ran, Warn
 from awgbot.core.os import scriptout
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
@@ -37,6 +38,9 @@ from awgbot.proto.types import Addr4
 
 H = TypeVar("H")
 
+log = logging.getLogger("awgbot.core")
+
+DNSMASQ_OFF: Final[Warn] = "dnsmasq_disabled"         # скрипт резолвера пользователей выключил системный dnsmasq
 ADMIN_S: Final = timeouts.LOCAL_SCRIPT - 10.0         # программе — меньше класса операции: исход успевает уйти ответом
 ADMIN_WAIT_S: Final = 5.0                             # замок службы хоста перед ней: вместе со сроком программы — в классе
 JOB_USERS: Final = "usersdns"
@@ -91,8 +95,12 @@ class Setup:
         job_how: JobHow = how
 
         def work() -> Outcome[None]:
-            return Outcome(run_script(self._host, argv, job_how, env={"RESOLVER_DIR": USERS_DIR},
-                                      timeout=float(USERS_DNS_S)))
+            ran = run_script(self._host, argv, job_how, env={"RESOLVER_DIR": USERS_DIR}, timeout=float(USERS_DNS_S))
+            if DNSMASQ_OFF in ran.warns:
+                # чужая служба выключена на этом хосте — след в журнале службы хоста, а не только у агента
+                log.warning("резолвер пользователей: системная служба dnsmasq держала порт 53 его адреса — "
+                            "скрипт выключил её и убрал из автозагрузки")
+            return Outcome(ran)
         return Started(self._jobs.start(JOB_USERS, work))
 
     def path(self, script: str) -> str:

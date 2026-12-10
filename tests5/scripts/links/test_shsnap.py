@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from tests5.kit.shcases import all_cases
+from tests5.kit.shcases.resolver import MAINPID, bound
 from tests5.kit.shkit import SNAP, Case, ShkitError, dumps, rule, run_case
 
 pytestmark = pytest.mark.unit
@@ -71,7 +72,8 @@ def test_a_network_tool_without_its_own_rule_fails_the_run(tmp_path):
     """Сетевая утилита, которую случай не подменил правилом, — провал прогона, а не
     молчаливый код 1: иначе эталон закрепил бы ветку «сети нет» как норму."""
     case = Case("awg-resolver-setup.sh", "probe", ("install", "10.8.1.1"),
-                rules=(rule("systemctl list-unit-files*", out="dnsmasq.service enabled\n"),))
+                rules=(rule("systemctl list-unit-files*", out="dnsmasq.service enabled\n"), MAINPID,
+                       bound("10.8.1.1")))   # экземпляр поднялся и занял адрес — дальше проверка ответа
     with pytest.raises(ShkitError, match="сетевая утилита без подмены"):
         run_case(case, tmp_path)
 

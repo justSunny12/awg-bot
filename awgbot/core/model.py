@@ -65,6 +65,8 @@ Why = Literal[
     "lan_busy", "lan_no_subnet", "lan_no_addr", "lan_no_uplink", "lan_port53", "lan_table",
     # резолверы (пользователей, администратора, локальной сети шлюза)
     "no_addrs", "no_dnsmasq", "dnsmasq_test", "dnsmasq_down", "last_addr",
+    # резолвер пользователей сервера: порт держит системная служба dnsmasq, и она — DNS самого хоста
+    "dnsmasq_host_dns",
     # помощники локальной сети шлюза: свои списки, записи сервисов
     "lists_busy", "untouched", "sync_shape", "write_reverted", "svc_empty", "svc_whitelist",
     # помощник списков VPN-транзита (`lanlists`): фид доменов и подсети
@@ -89,6 +91,8 @@ Warn = Literal[
     "dkms_remove", "iface_not_down", "iface_not_up", "src_not_cached", "reboot_needed",
     # помощник своих списков
     "fill_skipped",
+    # резолвер пользователей сервера: системная служба dnsmasq держала порт его адреса — выключена
+    "dnsmasq_disabled",
 ]
 
 H = TypeVar("H")

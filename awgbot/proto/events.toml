@@ -1376,6 +1376,8 @@ owner = "agent.resolver"
 audience = ["admin"]
 ttl = "none"
 once = "resolver.decision"
+# на каждом старте, как прежде; пока прежнее ждёт доставки, новое не выпускается — старты при лежащем канале не множат его
+dedup = "offer"
 actions = ["do:private_dns"]
 [evt_dns_private_offered.fields]
 address = "address"
@@ -1402,6 +1404,13 @@ clears = true
 once = "resolver.users_told"
 [evt_dns_resolver_restored.fields]
 addresses = "list<address>"
+
+# скрипт резолвера пользователей выключил системную службу dnsmasq, державшую порт его адреса
+# (предупреждение задания `usersdns`): чужая служба на хосте выключена — администратору одной строкой
+[evt_dns_system_dnsmasq_disabled]
+owner = "agent.resolver"
+audience = ["admin"]
+ttl = "none"
 
 [evt_softwareUpdate_applied]
 owner = "agent.updates"

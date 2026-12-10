@@ -5,9 +5,9 @@
 Что сборка берёт из `Base`: хост, хранилище принятых образов (`route.table`, `route.policy`,
 `route.domains`, `route.lanmap`, `route.host`), реестр заданий (развёртывание — заданием
 `routeprov`), пути (`paths.state` — снимок наученных адресов транзита; нет каталога — снимок в
-памяти процесса; `paths.dnsmasq_conf`, `paths.dnsmasq_unit` — файл списков и служба резолвера
-пользователей; `paths.scripts` — скрипты развёртывания; `paths.core_conf` — каталог файла
-окружения юнита закрепления обвязки; `paths.awg_dir` — каталог конфигов AWG скрипту линка).
+памяти процесса; файл списков и служба резолвера пользователей — константы `_res`;
+`paths.scripts` — скрипты развёртывания; `paths.core_conf` — каталог файла окружения юнита
+закрепления обвязки; `paths.awg_dir` — каталог конфигов AWG скрипту линка).
 Значения обвязки (`hostenv`) сборка службы хоста заводит одни на `route` и `dns`: таблицу
 перехвата DNS ставит `dns` по ним же. Шаги жизни: `restore` — принятые таблица, политика и адреса
 в туннеле в ядро, наученное — в наборы; `check` — сверка ядра, файла списков и файла окружения
@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from awgbot.core.os.base import Base, Built
 from awgbot.core.route import api
-from awgbot.core.route._res import LEARNED
+from awgbot.core.route._res import LEARNED, LISTS_CONF, RESOLVER_UNIT
 from awgbot.core.route.hostenv import ENV_FILE, HostEnv
 from awgbot.core.route.lists import Lists
 from awgbot.core.route.ops import Route
@@ -33,10 +33,10 @@ def build(base: Base, *, values: HostEnv | None = None) -> Built:
     """`values` — значения обвязки, общие с `dns` (нет — свои над `base`)."""
     p = base.paths
     env = values if values is not None else hostenv(base)
-    lists = Lists(base.host, base.desired, conf=p.dnsmasq_conf, unit=p.dnsmasq_unit)
+    lists = Lists(base.host, base.desired, conf=LISTS_CONF, unit=RESOLVER_UNIT, scale=base.scale)
     learned = None if p.state is None else f"{str(p.state).rstrip('/')}/{LEARNED}"
     route = Route(base.host, base.desired, learned=learned, lists=lists, hostenv=env,
                   provision=Provision(base.host, base.jobs, p.scripts, values=env.env, awg_dir=p.awg_dir))
     # каталог настроек резолвера — общий (там же файлы других программ): уборке — только свой файл списков
     return Built("route", api.Api, route, restore=route.restore, check=route.check, stop=route.stop,
-                 staged=base.dirs(p.core_conf, p.state), owned=base.own(p.dnsmasq_conf), served=api.SERVED)
+                 staged=base.dirs(p.core_conf, p.state), owned=base.own(LISTS_CONF), served=api.SERVED)

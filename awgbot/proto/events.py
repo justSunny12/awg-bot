@@ -153,6 +153,7 @@ evt_dns_admin_resolver_restored: Final = "evt_dns_admin_resolver_restored"
 evt_dns_private_offered: Final = "evt_dns_private_offered"
 evt_dns_resolver_down: Final = "evt_dns_resolver_down"
 evt_dns_resolver_restored: Final = "evt_dns_resolver_restored"
+evt_dns_system_dnsmasq_disabled: Final = "evt_dns_system_dnsmasq_disabled"
 
 # ── softwareUpdate ────────────────────────────────────────────────────────────
 evt_softwareUpdate_applied: Final = "evt_softwareUpdate_applied"
@@ -306,6 +307,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_dns_private_offered: (),
     evt_dns_resolver_down: ("unit_inactive", "no_answer"),
     evt_dns_resolver_restored: (),
+    evt_dns_system_dnsmasq_disabled: (),
     evt_softwareUpdate_applied: (),
     evt_softwareUpdate_available: (),
     evt_softwareUpdate_fleet_progress: ("started", "step", "rolling_back", "done", "rolled_back", "rollback_failed"),

@@ -13,6 +13,7 @@ ROUTING_PINNED: Final = "/etc/systemd/system/awg-bot-routing.service"   # обв
 # резолвер пользователей: свой экземпляр dnsmasq (юнит `awgbot-dns`), как в awg-resolver-setup.sh
 USERS_SCRIPT: Final = "awg-resolver-setup.sh"
 USERS_DIR: Final = "/etc/awgbot-dns"
+USERS_UNIT: Final = "awgbot-dns"                           # как в awg-resolver-setup.sh; окружением не переопределяется
 USERS_CONF: Final = USERS_DIR + "/conf.d/awgbot-resolver.conf"   # адреса, апстримы, защиты
 
 # резолвер администратора: свой экземпляр dnsmasq

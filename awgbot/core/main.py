@@ -6,8 +6,6 @@
     AWG_CORE_STATE         каталог состояния службы хоста         /var/lib/awg-core
     AWG_CORE_SCRIPTS       каталог скриптов поставки              /opt/awg-bot/install/
     AWG_CORE_AWG_DIR       каталог конфигов AWG                   /etc/amnezia/amneziawg
-    AWG_CORE_DNSMASQ_CONF  файл списков доменов резолвера пользователей  /etc/awgbot-dns/conf.d/awgbot-routing.conf
-    AWG_CORE_DNSMASQ_UNIT  служба резолвера пользователей         awgbot-dns
     AWG_CORE_AWG_BOT       установщик поставки                    /usr/local/bin/awg-bot
     AWG_CORE_AGENT_CONF    каталог настроек части агента          /etc/awg-bot/agent
     AWG_CORE_AGENT_DATA    каталог данных части агента            /var/lib/awg-bot
@@ -64,7 +62,6 @@ import logging
 import math
 import os
 import pwd
-import re
 import signal
 import stat
 import sys
@@ -87,7 +84,6 @@ from awgbot.proto.errors import ApiError
 from awgbot.proto.transport.local import UnixServer
 
 log = logging.getLogger("awgbot.core")
-_UNIT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}")       # имя службы systemd
 AGENT_USER = "awg-agent"
 SCALE_MIN = 0.01                                                  # множитель сроков: не меньше, иначе сроки — доли мс
 # с сверх самого длинного вызова: начатое исполнение доходит до конца (ответа не будет — канал уже закрыт)
@@ -126,12 +122,6 @@ def settings(env: Mapping[str, str]) -> Settings:
             raise ValueError(f"{key}: нужно число, а не {raw!r}")
         return int(raw)
 
-    def name(key: str, default: str, form: re.Pattern[str], what: str) -> str:
-        value = env.get(key, default)
-        if form.fullmatch(value) is None:
-            raise ValueError(f"{key}: нужно имя {what}, а не {value!r}")
-        return value
-
     root = _root(env.get("AWG_CORE_ROOT", "/"))
     scripts = path("AWG_CORE_SCRIPTS", d.scripts or "/opt/awg-bot/install/")
     uid, agent_gid = _agent(number("AWG_CORE_AGENT_UID"))
@@ -140,8 +130,6 @@ def settings(env: Mapping[str, str]) -> Settings:
     paths = Paths(state=Path(path("AWG_CORE_STATE", str(d.state))),
                   scripts=scripts if scripts.endswith("/") else scripts + "/",
                   awg_dir=path("AWG_CORE_AWG_DIR", d.awg_dir),
-                  dnsmasq_conf=path("AWG_CORE_DNSMASQ_CONF", d.dnsmasq_conf),
-                  dnsmasq_unit=name("AWG_CORE_DNSMASQ_UNIT", d.dnsmasq_unit, _UNIT_NAME, "службы"),
                   awg_bot=path("AWG_CORE_AWG_BOT", d.awg_bot).rstrip("/"),
                   agent_conf=path("AWG_CORE_AGENT_CONF", d.agent_conf).rstrip("/"),
                   agent_data=path("AWG_CORE_AGENT_DATA", d.agent_data).rstrip("/"),

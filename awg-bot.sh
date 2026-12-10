@@ -21,8 +21,8 @@
 # раздельны: служба хоста и агент — со своей автозагрузкой и Restart=always, агент службу
 # хоста только хочет (Wants/After), бот — агента; бота включает служба хоста по файлу его
 # окружения. Служба хоста останавливается только там, где под ней меняется код (update,
-# откаты, uninstall), и поднимается запуском агента. Роль хоста и его пути (AWG_CORE_ROLE, AWG_CORE_AWG_DIR,
-# AWG_CORE_DNSMASQ_CONF, AWG_CORE_DNSMASQ_UNIT) — в файле окружения службы хоста
+# откаты, uninstall), и поднимается запуском агента. Роль хоста и каталог конфигов AWG (AWG_CORE_ROLE,
+# AWG_CORE_AWG_DIR) — в файле окружения службы хоста
 # /etc/awg-bot/core/core.env: пишет его этот скрипт, читает юнит core
 # (EnvironmentFile=); значения проверяются по форме — не по форме: отказ.
 # Терминал — установка, снятие, обновление с возвратом версии и единицы аварийных
@@ -648,17 +648,13 @@ CORE_ENV_CHANGED=0                      # core_set сменил файл в эт
 core_form() {  # core_form KEY VALUE → 0: ключ файла окружения службы хоста и значение по форме
     case "$1" in
         AWG_CORE_ROLE)         [[ "$2" == "server" || "$2" == "gateway" ]] ;;
-        AWG_CORE_AWG_DIR|AWG_CORE_DNSMASQ_CONF)
-                               [[ "$2" =~ ^/[A-Za-z0-9/_.-]+$ && "$2" != *..* ]] ;;
-        AWG_CORE_DNSMASQ_UNIT) [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$ ]] ;;
+        AWG_CORE_AWG_DIR)      [[ "$2" =~ ^/[A-Za-z0-9/_.-]+$ && "$2" != *..* ]] ;;
         *) return 1 ;;
     esac
 }
 core_default() {  # core_default KEY → путь хоста, когда core.env его не называет: тот же, что у службы хоста без ключа
     case "$1" in
         AWG_CORE_AWG_DIR)      printf '%s' "$AWG_CONF_DEFAULT" ;;
-        AWG_CORE_DNSMASQ_CONF) printf '%s' "/etc/awgbot-dns/conf.d/awgbot-routing.conf" ;;
-        AWG_CORE_DNSMASQ_UNIT) printf '%s' "awgbot-dns" ;;
     esac
 }
 core_get() {  # core_get KEY → значение из $CORE_ENV (первая строка KEY=…, пробелы и кавычки по краям сняты); ключа нет — пусто; файла нет или он не читается — код 1
@@ -707,15 +703,14 @@ core_set() {  # core_set KEY VALUE — строка KEY=VALUE в $CORE_ENV: за
     mv -f "$tmp" "$CORE_ENV" || { rm -f "$tmp"; die "не записать $CORE_ENV"; }
     CORE_ENV_CHANGED=1
 }
-core_env_seed() {  # core_env_seed ROLE — роль в $CORE_ENV и пути хоста, которых в нём ещё нет (умолчания)
-    # Все четыре ключа — строками файла: без роли служба хоста не поднимается, а пути, записанные
-    # явно, видны там, где их правят. Записанное раньше (другой каталог конфигов) остаётся
-    local k v
+core_env_seed() {  # core_env_seed ROLE — роль в $CORE_ENV и каталог конфигов AWG, если его в нём ещё нет (умолчание)
+    # Оба ключа — строками файла: без роли служба хоста не поднимается, а путь, записанный
+    # явно, виден там, где его правят. Записанное раньше (другой каталог конфигов) остаётся.
+    # Файлы и служба своего резолвера пользователей — константы службы хоста, ключей у них нет
+    local v
     core_set AWG_CORE_ROLE "$1"
-    for k in AWG_CORE_AWG_DIR AWG_CORE_DNSMASQ_CONF AWG_CORE_DNSMASQ_UNIT; do
-        v="$(core_get "$k")" || v=""
-        [[ -n "$v" ]] || core_set "$k" "$(core_default "$k")"
-    done
+    v="$(core_get AWG_CORE_AWG_DIR)" || v=""
+    [[ -n "$v" ]] || core_set AWG_CORE_AWG_DIR "$(core_default AWG_CORE_AWG_DIR)"
 }
 
 # ── Python (нужен 3.12+: StrEnum) ────────────────────────────────────────────

@@ -178,7 +178,7 @@ def test_the_core_unit_reads_the_role_and_the_host_paths_from_core_env(units):
     одном месте, и юнит с файлом не расходятся."""
     assert units.values("core", "EnvironmentFile") == [str(units.core_env)], units.text("core")
     names = [name for name, _ in units.env()]
-    for key in ("AWG_CORE_ROLE", "AWG_CORE_AWG_DIR", "AWG_CORE_DNSMASQ_CONF", "AWG_CORE_DNSMASQ_UNIT"):
+    for key in ("AWG_CORE_ROLE", "AWG_CORE_AWG_DIR"):
         assert key not in names, f"{key} — строкой юнита, мимо core.env"
 
 
@@ -196,7 +196,7 @@ def test_the_core_unit_names_the_paths_of_the_install(units):
 def test_the_paths_of_the_script_are_those_the_host_service_takes_by_default():
     """Пути установщика и умолчания путей хоста — те же, что у службы хоста без окружения
     (`Paths()`): каталог её файлов (`CORE_CONF`), каталоги частей, данные, скрипты, состояние
-    и три ключа core.env, которые юнит может не назвать."""
+    и каталог конфигов AWG — ключ core.env, который юнит может не назвать."""
     from awgbot.core.os.base import Paths
     d = Paths()
     etc = core_value("ETC_DIR")
@@ -208,10 +208,22 @@ def test_the_paths_of_the_script_are_those_the_host_service_takes_by_default():
     prog = "\n".join([f'AWG_CONF_DEFAULT="{core_value("AWG_CONF_DEFAULT")}"', _func(flat(), "core_default"),
                       *(f"core_default {k}; echo" for k in KEYS)])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30)
-    assert r.stdout.splitlines() == [d.awg_dir, d.dnsmasq_conf, d.dnsmasq_unit], r.stdout
+    assert r.stdout.splitlines() == [d.awg_dir], r.stdout
 
 
-KEYS = ("AWG_CORE_AWG_DIR", "AWG_CORE_DNSMASQ_CONF", "AWG_CORE_DNSMASQ_UNIT")
+KEYS = ("AWG_CORE_AWG_DIR",)
+
+
+def test_the_own_resolver_paths_are_no_keys_of_core_env_anywhere():
+    """Файл списков и служба своего резолвера пользователей — константы (как у резолвера администратора): ключ,
+    который служба хоста читала бы, а скрипт резолвера нет, направил бы списки в чужой каталог и перезапуск — в чужую
+    службу. Ключей нет ни в посеве и проверке установщика, ни в чтении службы хоста."""
+    from awgbot.core import main
+    from awgbot.core.os.base import Paths
+    assert "AWG_CORE_DNSMASQ" not in flat(), "ключ резолвера в установщике"
+    assert "AWG_CORE_DNSMASQ" not in Path(main.__file__).read_text(encoding="utf-8"), "служба хоста читает ключ"
+    assert not [f for f in vars(Paths()) if f.startswith("dnsmasq")], "путь резолвера настраиваемый"
+
 
 
 @pytest.mark.parametrize("core", [None, "# DUMMY\n", "AWG_CORE_ROLE=client\n", "AWG_CORE_ROLE=\n"],
@@ -230,13 +242,8 @@ def test_without_a_role_no_unit_is_written(tmp_path, script, core):
     ("AWG_CORE_AWG_DIR", "/srv/awg AWG_CORE_AGENT_UID=1000"),
     ("AWG_CORE_AWG_DIR", "relative/awg"), ("AWG_CORE_AWG_DIR", "/srv/../etc/awg"),
     ("AWG_CORE_AWG_DIR", "/srv/awg;id"), ("AWG_CORE_AWG_DIR", "/srv/$(id)"), ("AWG_CORE_AWG_DIR", '/srv/a"b'),
-    ("AWG_CORE_DNSMASQ_CONF", "relative/lists.conf"), ("AWG_CORE_DNSMASQ_CONF", "/etc/dnsmasq.d/../lists.conf"),
-    ("AWG_CORE_DNSMASQ_CONF", "/srv/lists.conf AWG_CORE_SCRIPTS=/tmp/x/"),
-    ("AWG_CORE_DNSMASQ_UNIT", "--no-block"), ("AWG_CORE_DNSMASQ_UNIT", "dnsmasq AWG_CORE_AGENT_UID=1000"),
-    ("AWG_CORE_DNSMASQ_UNIT", "dnsmasq;reboot"), ("AWG_CORE_DNSMASQ_UNIT", "dns/masq"),
 ], ids=["dir-extra-scripts", "dir-extra-uid", "dir-relative", "dir-dotdot", "dir-semicolon", "dir-subshell",
-        "dir-quote", "conf-relative", "conf-dotdot", "conf-extra", "unit-dash", "unit-extra", "unit-semicolon",
-        "unit-slash"])
+        "dir-quote"])
 def test_a_host_path_out_of_shape_is_refused_and_no_unit_is_written(tmp_path, script, key, value):
     """Пути хоста идут в службу хоста от root: с пробелом systemd прочёл бы в той же строке
     ещё одно присваивание (свой каталог скриптов, свой uid агента), имя службы с дефиса стало
@@ -255,7 +262,7 @@ def test_a_host_path_out_of_shape_keeps_the_previous_unit_as_it_was(tmp_path, sc
     first = _Units(tmp_path, script, core="AWG_CORE_ROLE=server\nAWG_CORE_AWG_DIR=/srv/awg\n")
     assert first.run.returncode == 0, first.run.stderr
     before, calls = first.text("core"), first.calls()
-    bad = _Units(tmp_path, script, core="AWG_CORE_ROLE=server\nAWG_CORE_DNSMASQ_UNIT=-x\n")
+    bad = _Units(tmp_path, script, core="AWG_CORE_ROLE=server\nAWG_CORE_AWG_DIR=relative/awg\n")
     assert bad.run.returncode != 0
     assert bad.text("core") == before, "негодное значение переписало юнит"
     assert bad.calls() == calls, f"systemd тронут при отказе: {bad.calls()[len(calls):]}"
