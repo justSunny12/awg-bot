@@ -27,6 +27,8 @@ _REASON: Final = re.compile(r"[a-z0-9_]+")
 _OP_NAME: Final = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
 _VERSION: Final = re.compile(r"[0-9]+(\.[0-9]+){1,3}")
 _BREAKS: Final = re.compile(r"[\r\n\x00-\x1f\x7f]")
+_CONF_KEY: Final = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
+_HOST_PATH: Final = re.compile(r"/[^\x00-\x1f\x7f]{0,511}")
 
 # ── скаляры ──────────────────────────────────────────────────────────────────
 #   int, str, bool   как есть (`str` — имя, которое дал человек, либо значение настройки; не причина и
@@ -41,12 +43,16 @@ _BREAKS: Final = re.compile(r"[\r\n\x00-\x1f\x7f]")
 #   reason_code      код причины: `[a-z0-9_]+`, перечень — в договоре модуля-владельца
 #   op_name          имя операции провода «<модуль>.<операция>» (на какой операции встало действие): код,
 #                    а не слова; точка в нём есть, поэтому не `reason_code`
+#   conf_key         имя ключа конфига как записано (`PostUp`, `DNS`) — без значения: `[A-Za-z][A-Za-z0-9_]{0,31}`;
+#                    кусок ключа WireGuard (43 знака) или строка с пробелом именем не пройдут
+#   host_path        путь файла на хосте: абсолютный, одной строкой, до 512 знаков
 #   os_text          текст ошибки системы (см. шапку)
 #   version          версия «5.0.0» или «5.0.0.1»
 #   server           имя сервера
 #   actor            актор провода (`proto.types.Actor`) — только в сигналах
 SCALARS: Final = ("int", "str", "bool", "bytes_count", "moment", "duration", "address", "net",
-                  "ifname", "reason_code", "op_name", "os_text", "version", "server", "actor")
+                  "ifname", "reason_code", "op_name", "conf_key", "host_path", "os_text", "version", "server",
+                  "actor")
 
 # ── ссылки на сущности: номер и имя на момент события ────────────────────────
 REFS: Final = ("participant", "profile", "device", "slot")
@@ -97,6 +103,8 @@ SAMPLES: Final[Mapping[str, object]] = {
     "ifname": "awg0",
     "reason_code": "unknown",
     "op_name": "route.domains_put",
+    "conf_key": "PostUp",
+    "host_path": "/var/lib/awg-core/iface-prev/awg0.conf",
     "os_text": "connect: Connection refused",
     "version": "5.0.0",
     "server": "Сервер 2",
@@ -155,7 +163,8 @@ def sample_of(kind: str) -> object:
 def fits(kind: str, value: object) -> bool:
     """Значение по виду: скаляр — своей проверкой (`os_text` — строка без переводов строк не
     длиннее `proto.types.OS_TEXT_MAX`; `reason_code` — `[a-z0-9_]+`; `address` — IPv4-адрес;
-    `net` — IPv4-сеть; `ifname` — имя интерфейса (`proto.types.IfName`); `op_name` — «модуль.операция»; `actor` —
+    `net` — IPv4-сеть; `ifname` — имя интерфейса (`proto.types.IfName`); `op_name` — «модуль.операция»;
+    `conf_key` — имя ключа конфига; `host_path` — абсолютный путь одной строкой; `actor` —
     актор провода), ссылка — `{id: int ≥ 1, name: str}`,
     составной — все обязательные части по своим видам и ни одной лишней, перечень — каждый
     элемент."""
@@ -192,6 +201,10 @@ def fits(kind: str, value: object) -> bool:
         return _REASON.fullmatch(value) is not None
     if kind == "op_name":
         return _OP_NAME.fullmatch(value) is not None
+    if kind == "conf_key":
+        return _CONF_KEY.fullmatch(value) is not None
+    if kind == "host_path":
+        return _HOST_PATH.fullmatch(value) is not None
     if kind == "os_text":
         return len(value) <= OS_TEXT_MAX and _BREAKS.search(value) is None
     if kind == "version":

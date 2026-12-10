@@ -6,7 +6,8 @@
 
 Корпус — то, что код тега оставляет на диске и что код следующих выпусков (и откат между 5.x) обязан прочитать:
 образ каждого ресурса службы хоста в форме файла каталога принятых образов (`Desired.put` — `{"gen", "body"}`),
-модель интерфейса сервера — файл `<state>/iface/<имя>.json` (`iface.store.Store.save`), факты такта шлюза и живость
+модель интерфейса сервера — файл `<state>/iface/<имя>.json` (`iface.store.Store.save`), запись приёма модели из
+файла — `<state>/iface-prev/<имя>.json` (`iface.prev.Prev.keep`), факты такта шлюза и живость
 его линка — значения ключей `seen` и `alive` таблицы `st_gw_host` (`Store.seen_put`, `Store.alive_put`). Тела собирают настоящие сборщики кода (`image_of`, `body_of`,
 `Image.body()`, `canonical`, `codec.encode`, `store._encode`) из образцовых входов ниже: снимок руками
 разошёлся бы с тем, что пишет код. Входы заполняют и необязательные поля — тогда корпус ловит и смену их формы.
@@ -32,7 +33,7 @@ from awgbot.core.dns.model import SmbService
 from awgbot.core.fw import drop
 from awgbot.core.fw.host import guard
 from awgbot.core.fw.model import HostNote, HostSpec, Quarantine
-from awgbot.core.iface import store
+from awgbot.core.iface import prev, store
 from awgbot.core.route import hostenv, lanmap, lists, ops, policy, rules, table
 from awgbot.core.route.model import DomainList, HostParams, LanEntry
 from awgbot.proto import codec
@@ -42,6 +43,7 @@ HERE: Final = Path(__file__).resolve().parent
 SEEN_FILE: Final = "gw_host_seen.json"
 ALIVE_FILE: Final = "gw_host_alive.json"
 MODEL_FILE: Final = "iface_model.json"                   # модель интерфейса сервера, как её пишет `Store.save`
+LEFT_FILE: Final = "iface_left.json"                     # запись приёма модели из файла, как её пишет `Prev.keep`
 # хранимый тип кодека → файл корпуса, который его несёт (тест читает файл и ждёт разбора именно этого типа)
 STORED: Final[dict[type, str]] = {HostSpec: f"{guard.RESOURCE}.json", Seen: SEEN_FILE, Alive: ALIVE_FILE}
 GEN: Final = 1
@@ -132,6 +134,12 @@ def model_text() -> str:
     return json.dumps(store._encode(iface_model()), separators=(",", ":"))
 
 
+def left_text() -> str:
+    """Запись приёма модели интерфейса из файла так, как её пишет `Prev.keep`."""
+    lost = prev.Lost(keys=("PostUp", "Table", "DNS"), comments=2, peer_keys=("Endpoint",), peers=1)
+    return json.dumps(prev._encode("0123456789abcdef", lost), separators=(",", ":"))
+
+
 def seen() -> Seen:
     at = Moment("2026-11-05T14:05:00+03:00")
     return Seen(
@@ -163,7 +171,7 @@ def alive_text() -> str:
 
 def names() -> tuple[str, ...]:
     """Файлы корпуса одного тега."""
-    return tuple(sorted([*(f"{r}.json" for r in IMAGES), SEEN_FILE, ALIVE_FILE, MODEL_FILE]))
+    return tuple(sorted([*(f"{r}.json" for r in IMAGES), SEEN_FILE, ALIVE_FILE, MODEL_FILE, LEFT_FILE]))
 
 
 def write(dest: Path) -> tuple[Path, ...]:
@@ -175,6 +183,7 @@ def write(dest: Path) -> tuple[Path, ...]:
     (dest / SEEN_FILE).write_text(seen_text(), encoding="utf-8")
     (dest / ALIVE_FILE).write_text(alive_text(), encoding="utf-8")
     (dest / MODEL_FILE).write_text(model_text(), encoding="utf-8")
+    (dest / LEFT_FILE).write_text(left_text(), encoding="utf-8")
     return tuple(dest / name for name in names())
 
 

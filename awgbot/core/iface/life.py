@@ -166,6 +166,11 @@ class Life:
                 except OSError as e:
                     # повтор `retire` доберёт: шаги выше повторяемы, а модель снимается только после них
                     raise write_failed(self._models.path(iface), e) from None
+                try:
+                    # в прежнем файле — закрытый ключ снятого интерфейса: хранить его больше не для чего
+                    self._models.prev.drop(iface)
+                except OSError as e:
+                    raise write_failed(self._models.prev.path(iface), e) from None
             log.info("интерфейс %s: %s, снят с автозагрузки", iface, "опущен" if was_up else "в ядре его не было")
             return was_up
 

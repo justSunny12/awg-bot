@@ -49,19 +49,19 @@ class Host:
         self.calls += 1
         if not self._script:
             self._stop.set()
-            return SimpleNamespace(rev=seen or "DUMMY-r0", foreign=False, known=True)
+            return SimpleNamespace(rev=seen or "DUMMY-r0", foreign=False, known=True, left=None)
         got = self._script.pop(0)
         if callable(got):
             got = got()
         if isinstance(got, BaseException):
             raise got
-        return SimpleNamespace(rev=got, foreign=False, known=True)
+        return SimpleNamespace(rev=got, foreign=False, known=True, left=None)
 
 
 def _watcher(host: object) -> Watcher:
     lanes = SimpleNamespace(lanes=lambda: [SimpleNamespace(name=MAIN)], forget=lambda name: None)
     sweeper = SimpleNamespace(pending=lambda: False, sweep=lambda noted=None: None)
-    return Watcher(lanes=lanes, host=host, sweeper=sweeper)  # type: ignore[arg-type]
+    return Watcher(lanes=lanes, host=host, sweeper=sweeper, store=None, events=None)  # type: ignore[arg-type]
 
 
 @pytest.fixture(autouse=True)

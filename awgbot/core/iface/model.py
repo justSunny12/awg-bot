@@ -25,6 +25,9 @@ SubnetPrefix = Annotated[str, Max(11)]   # первые три октета по
 ConfStage = Literal["live", "next"]      # конфиг интерфейса или его новые ключи до смены (`<имя>.conf.next`)
 ConfRev = Annotated[str, Min(1), Max(64)]   # отметка состояния конфига: непрозрачна, сравнивается на равенство
 Mtu = Annotated[int, Min(576), Max(9000)]
+LEFT_KEYS: Final = 32                    # имён ключей вне модели в записи приёма: больше — первые по файлу
+KEY_NAME: Final = 32                     # знаков в имени ключа; длиннее — не имя ключа (в перечень не идёт)
+PATH: Final = 512                        # знаков в пути файла на хосте
 
 
 @dataclass(frozen=True)
@@ -97,11 +100,26 @@ class Params:
 
 
 @dataclass(frozen=True)
+class Left:
+    """Последний приём модели интерфейса сервера из файла не взял строки конфига: их нет в собранном файле. Только
+    имена и число — значений нет (в строках бывают ключи и команды); прежний файл служба хоста сохранила целиком."""
+    stamp: Annotated[str, Min(1), Max(64)]         # отметка приёма: своя у каждого приёма, сравнивается на равенство
+    # ключи `[Interface]` вне модели — по порядку файла
+    keys: Annotated[tuple[Annotated[str, Max(KEY_NAME)], ...], Max(LEFT_KEYS)]
+    comments: Annotated[int, Min(0)]               # строк-комментариев, которых модель не держит
+    path: Annotated[str, Max(PATH)]                # где лежит прежний файл (каталог состояния службы хоста)
+    # ключи блоков `[Peer]` вне модели (`Endpoint`, `PersistentKeepalive`) — по порядку файла
+    peer_keys: Annotated[tuple[Annotated[str, Max(KEY_NAME)], ...], Max(LEFT_KEYS)] = ()
+    peers: Annotated[int, Min(0)] = 0              # пиров не по правилу `peer_put`: в модель не взяты
+
+
+@dataclass(frozen=True)
 class ConfChange:
     """Состояние конфига интерфейса для слежения за правкой мимо службы хоста."""
     rev: ConfRev
     foreign: bool                                  # с отметки `seen` конфиг мог измениться мимо службы хоста
     known: bool                                    # служба хоста знает свои записи с `seen`: `foreign` — ручная правка
+    left: Left | None = None                       # что не взял последний приём модели из файла; нечего — нет
 
 
 @dataclass(frozen=True)
@@ -115,5 +133,6 @@ DefineHow = Literal["created", "exists"]
 
 __all__ = ["PEER_NETS", "OPT_VALUE", "LINE_VALUE", "LINKS", "ENDPOINT", "IMAGE_PEERS", "CONFS",
            "WATCH_MAX", "QUIET_S", "DEFINE_S", "Endpoint", "SubnetPrefix", "ConfStage", "ConfRev",
-           "Mtu", "ConfHead", "Handshake", "LinkAddrs", "PeerState", "Peer", "ConfPeer", "Opt", "Params",
+           "Mtu", "LEFT_KEYS", "KEY_NAME", "PATH", "Left", "ConfHead", "Handshake", "LinkAddrs", "PeerState",
+           "Peer", "ConfPeer", "Opt", "Params",
            "ConfChange", "Defined", "DefineHow", "Started"]

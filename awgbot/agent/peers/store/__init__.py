@@ -2,12 +2,14 @@
 
 Живость — «1» / «0» последнего замера (по ней виден скачок «упала — поднялась»), момент замера,
 начало простоя и «1», если за этот простой тревога уже ушла; конец простоя — пустые строки, а не
-удаление: так было всегда. Всё это — счётчики: коммит с ними отмечается счётчиком.
+удаление: так было всегда. Отметки приёмов модели интерфейса из файла, о которых событие уже ушло, — `{имя
+интерфейса: отметка}` одним ключом (`left_told`). Всё это — счётчики: коммит с ними отмечается счётчиком.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
-from typing import ContextManager, Final
+from typing import ContextManager, Final, Iterable
 
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import Kernel
@@ -20,6 +22,7 @@ SERVER_OK: Final = "last_server_ok"
 ALIVE_AT: Final = "alive_at"
 DOWN_SINCE: Final = "service_down_since"
 DOWN_TOLD: Final = "service_alert_sent"
+LEFT_TOLD: Final = "iface_left_told"
 
 
 def _role(raw: object) -> IfaceRole:
@@ -99,6 +102,27 @@ class Store:
             self._put(DOWN_SINCE, "")
         if self._state.get(DOWN_TOLD):
             self._put(DOWN_TOLD, "")
+
+    # ── приём модели интерфейса из файла ────────────────────────────────────
+
+    def _told(self) -> dict[str, str]:
+        raw = self._state.get(LEFT_TOLD) or ""
+        try:
+            got = json.loads(raw) if raw else {}
+        except ValueError:
+            return {}                            # не прочитать — как не сказано: лишнее слово лучше молчания
+        return {k: v for k, v in got.items() if isinstance(v, str)} if isinstance(got, dict) else {}
+
+    def left_told(self, iface: str) -> str | None:
+        """Отметка приёма, о котором событие уже ушло; не уходило — `None`."""
+        return self._told().get(iface)
+
+    def left_told_put(self, iface: str, stamp: str, keep: Iterable[str]) -> None:
+        """Отметка сказанного приёма; отметки интерфейсов не из `keep` (их больше нет) — прочь."""
+        names = set(keep) | {iface}
+        told = {k: v for k, v in self._told().items() if k in names}
+        told[iface] = stamp
+        self._put(LEFT_TOLD, json.dumps(told, sort_keys=True, separators=(",", ":")))
 
 
 __all__ = ["Row", "Store"]

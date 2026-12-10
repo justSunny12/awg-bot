@@ -48,8 +48,8 @@ RECORD_FIELDS: Final = frozenset({
     "owner", "side", "variants", "audience", "urgency", "ttl", "thread", "clears", "dedup", "once", "escalate",
     "mail_now", "mail_always", "live", "live_end", "actions", "after_ack", "after_fail", "digest", "fields",
     "variant", "sample"})
-VARIANT_FIELDS: Final = frozenset({"audience", "urgency", "ttl", "escalate", "mail_now", "mail_always", "actions",
-                                   "live_end", "fields"})
+VARIANT_FIELDS: Final = frozenset({"audience", "urgency", "ttl", "thread", "escalate", "mail_now", "mail_always",
+                                   "actions", "live_end", "fields"})
 SIGNAL_FIELDS: Final = frozenset({"owner", "fields"})
 
 _KIND: Final = re.compile(r"evt_[a-z][A-Za-z0-9]*(_[a-z0-9]+)+")
@@ -313,7 +313,8 @@ def _variant(kind: str, raw: Mapping[str, Any], base: Resolved, variant: str, ov
         kind=kind, variant=variant, area=base.area, owner=base.owner, side=base.side,
         audience=_audience(kind, over["audience"], f"{where}.audience") if "audience" in over else base.audience,
         urgency=urgency, ttl=ttl,
-        thread=_template(kind, base.thread.text if base.thread else "", own, "thread", may_miss=True),
+        thread=_template(kind, _typed(kind, over, "thread", str, base.thread.text if base.thread else "", f"{where}."),
+                         own, f"{where}.thread" if "thread" in over else "thread", may_miss=True),
         clears=base.clears, dedup=_template(kind, base.dedup.text if base.dedup else "", own, "dedup"),
         once=base.once,
         escalate=_escalate(kind, over["escalate"], f"{where}.escalate") if "escalate" in over else base.escalate,

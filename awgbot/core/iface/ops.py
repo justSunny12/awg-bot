@@ -7,10 +7,12 @@
 `<имя>.conf.next` и модели не заводит, `heads` — тоже: имён он не называет, и конфиг без
 модели отдаёт по файлу.
 `conf_peers` и `allowed` читают файл — по ним вызывающий видит ручную правку пиров. Состояние ядра (`names`, `show`,
-`handshake`, `live_addrs`) конфига на диске не требует.
+`handshake`, `live_addrs`) конфига на диске не требует. `conf_wait` несёт запись последнего приёма модели из
+файла (`left`): что модель не взяла и где прежний файл.
 """
 from __future__ import annotations
 
+import dataclasses
 import ipaddress
 import json
 import re
@@ -163,7 +165,8 @@ class Iface:
     def conf_wait(self, iface: IfName, seen: ConfRev | None, seconds: int) -> ConfChange:
         if iface in WORDS or not self._c.known(iface):
             raise invalid("iface", "unknown")
-        return self._c.revs.wait(iface, seen, float(seconds))
+        # запись приёма — в каждом ответе: агент узнаёт о приёме, когда бы ни спросил, и говорит о нём по отметке
+        return dataclasses.replace(self._c.revs.wait(iface, seen, float(seconds)), left=self._c.left(iface))
 
     # ── правка ──────────────────────────────────────────────────────────────
     def peer_put(self, iface: IfName, peer: Peer) -> bool:

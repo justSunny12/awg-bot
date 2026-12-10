@@ -3,14 +3,14 @@
 Модель — закрытый ключ, строки `Address` по порядку, порт приёма, MTU, параметры протокола
 как записаны (значение и закомментирован ли: `I1`…`I5` у сервера бывают закомментированы,
 а конфигам устройств нужны) и пиры — ключ, общий ключ, один адрес `/32`. Файл конфига —
-производное: `render` собирает его целиком, строк вне модели (хуки awg-quick, `Table`,
-`DNS`, комментарии, незнакомые ключи) в нём нет.
+производное: `render` собирает его целиком, под шапкой «собран службой хоста» (`conf.HEAD_NOTE`); строк вне
+модели (хуки awg-quick, `Table`, `DNS`, комментарии, незнакомые ключи) в нём нет.
 
 Модель лежит файлом на интерфейс в каталоге состояния службы хоста (`<state>/iface/`,
 каталог 0700, файл 0600: в нём те же секреты, что в самом конфиге). Нет модели, а конфиг
 есть — она принимается из файла (`of_text`) целиком, с пирами, при первой операции агента,
 назвавшей имя: первая установка, восстановление копии и возврат по снимку кладут конфиг мимо
-службы хоста и снимают модель.
+службы хоста и снимают модель. Принятый файл служба хоста сохраняет рядом (`prev.Prev`, поле `prev`).
 Файл модели есть, а не по форме этого выпуска (откат между выпусками, оборванная запись) —
 для приёма это то же, что модели нет (`Unformed`; решает `access.Confs.model`).
 Модель есть — секция `[Interface]` файла всё равно истина: разошедшиеся с ней значения
@@ -27,6 +27,7 @@ from typing import Any, Final
 
 from awgbot.core.iface import conf
 from awgbot.core.iface._res import MODELS
+from awgbot.core.iface.prev import Prev
 from awgbot.core.os.host import Host, read_failed, write_failed
 from awgbot.proto.types import SHAPES, IfName, WgKey, WgPriv
 
@@ -150,7 +151,7 @@ def _first_ok(value: str) -> bool:
 
 def render(model: Model) -> str:
     """Конфиг интерфейса сервера целиком из модели."""
-    lines = ["[Interface]", *(f"Address = {a}" for a in model.addrs)]
+    lines = [*conf.HEAD_NOTE, "[Interface]", *(f"Address = {a}" for a in model.addrs)]
     if model.port is not None:
         lines.append(f"ListenPort = {model.port}")
     lines.append(f"PrivateKey = {model.priv}")
@@ -175,6 +176,7 @@ class Store:
     def __init__(self, host: Host, state: str) -> None:
         self._host: Final = host
         self._dir: Final = f"{state.rstrip('/')}/{MODELS}"
+        self.prev: Final = Prev(host, state)
 
     def path(self, iface: str) -> str:
         return f"{self._dir}/{iface}.json"

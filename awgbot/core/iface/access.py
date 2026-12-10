@@ -21,6 +21,11 @@
 чужой правкой — чтение отвечает моделью как есть, перенос сделает следующее. Секция без
 ключа или первой `Address` по форме в модель не переносится (модель держит последнюю
 годную; файл пересоберёт ближайшая запись).
+
+Приём модели из файла, которому есть что выбросить, кладёт принятый файл рядом с моделями (`prev.Prev`) — раз на
+приём, до записи модели: не сохранился — модели нет, приём повторится. Что модель из него не взяла (имена ключей
+`[Interface]` и `[Peer]`, число строк-комментариев и пиров не по правилу, `left.left_of`), называет строка журнала
+без значений и запись приёма, которую отдаёт `conf_wait`. Не выброшено ничего — прежние файл и запись не трогаются.
 """
 from __future__ import annotations
 
@@ -33,6 +38,8 @@ from typing import Callable, Final
 from awgbot.common import timeouts
 from awgbot.core.iface import store
 from awgbot.core.iface._res import LINK_NAME
+from awgbot.core.iface.left import left_of
+from awgbot.core.iface.model import Left
 from awgbot.core.iface.revs import Revs
 from awgbot.core.iface.strip import strip_quick
 from awgbot.core.os.gate import Gate
@@ -148,15 +155,31 @@ class Confs:
             raw = self.raw(iface)
             if raw is None:
                 return None
-            got, rejected = store.of_text(raw.decode("utf-8", "surrogateescape"))
+            text = raw.decode("utf-8", "surrogateescape")
+            got, rejected = store.of_text(text)
             if got is None:
                 raise read_failed(self.path(iface), OSError(22, "conf"))
+            lost = left_of(text, got, rejected)
+            # прежний файл — до модели: модель без него означала бы, что строки, которые уйдут из файла первой
+            # же записью, нигде не сохранены. Не выброшено ничего (принят собранный файл) — прежний файл и запись
+            # приёма остаются от того приёма, которому было что выбросить
+            kept = self.models.prev.keep(iface, raw, lost) if lost else None
             if rejected:
                 log.warning("интерфейс %s: пиров не по правилу при приёме модели из файла — %d, в модель не взяты",
                             iface, rejected)
             self.models.save(iface, got)
             log.info("интерфейс %s: модель принята из конфига (пиров %d)", iface, len(got.peers))
+            if kept is not None:
+                self.models.prev.hold(iface, kept)
+                log.warning("интерфейс %s: строки конфига вне модели в неё не взяты и уйдут из файла при его сборке "
+                            "— ключи [Interface]: %s, ключи [Peer]: %s, строк-комментариев: %d, пиров не по правилу: "
+                            "%d; прежний файл — %s", iface, ", ".join(kept.keys) or "нет",
+                            ", ".join(kept.peer_keys) or "нет", kept.comments, kept.peers, kept.path)
             return got
+
+    def left(self, iface: str) -> Left | None:
+        """Что не взял последний приём модели интерфейса сервера из файла (`prev.Prev.left`); у шлюза — `None`."""
+        return None if self.models is None or not self.modelled(iface) else self.models.prev.left(iface)
 
     def _stored(self, iface: str) -> store.Model | None:
         """Модель с диска; не по форме этого выпуска — как её нет. Держаться её было бы некуда:

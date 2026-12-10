@@ -55,7 +55,7 @@
 #   os     = "os_text?"             # текст системы — рядом, отдельным полем
 #   slot   = "slot?"
 #
-#   [evt_softwareUpdate_fleet_progress.variant.done]   # уточнения варианта: audience, urgency, ttl, escalate,
+#   [evt_softwareUpdate_fleet_progress.variant.done]   # уточнения варианта: audience, urgency, ttl, thread, escalate,
 #   urgency  = "normal"                                 # mail_now, mail_always, actions, live_end, fields (сверх общих)
 #   live_end = true
 #
@@ -381,10 +381,16 @@ fields = { owner = "profile" }
 # пересборки и не сохранится; выпускает `peers.watch` (`foreign` и `known`) после сверки, своей транзакцией. `restored` —
 # сверка нашла стёртые пиры устройств и вернула их (файл пересобран из модели — правка снята целиком); выпускает любая
 # сверка, вернувшая пиры (в том числе шаг старта и сверка после перезапуска службы хоста). Нить одна: повторная правка
-# заменяет прежнее сообщение. `devices` — до 16 возвращённых, `count` — сколько всего
+# заменяет прежнее сообщение. `devices` — до 16 возвращённых, `count` — сколько всего. `left` — служба хоста приняла
+# модель интерфейса из файла (первая установка, восстановление копии, возврат по снимку), и строк файла вне модели
+# в собранном конфиге не будет: `keys` и `peer_keys` — имена ключей `[Interface]` и `[Peer]` вне модели (без
+# значений), `comments` — число строк-комментариев, `peers` — пиров не по правилу, `path` — где служба хоста
+# сохранила прежний файл; выпускает `peers.watch` по записи приёма в ответе `iface.conf_wait`, раз на приём (отметка
+# `iface_left_told` — той же транзакцией). Своя нить и без срока: правка руками (`noted`, `restored`) его не
+# вытесняет — что и где сохранено, администратор прочтёт, когда доберётся
 [evt_interface_config_edited]
 owner = "agent.peers"
-variants = ["noted", "restored"]
+variants = ["noted", "restored", "left"]
 audience = ["admin"]
 ttl = "24h"
 thread = "interface_config:{iface}"
@@ -392,10 +398,19 @@ thread = "interface_config:{iface}"
 iface = "ifname"                        # имя интерфейса — значение настройки `app.awg.interface` либо окна переезда
 [evt_interface_config_edited.variant.restored]
 fields = { devices = "list<device>", count = "int" }
+[evt_interface_config_edited.variant.left]
+thread = "interface_left:{iface}"
+ttl = "none"
+fields = { keys = "list<conf_key>", comments = "int", path = "host_path", peer_keys = "list<conf_key>", peers = "int" }
 [evt_interface_config_edited.sample]
 iface = "awg0"
 devices = [{ id = 40, name = "Ноутбук" }]
 count = 1
+keys = ["PostUp", "PostDown", "DNS"]
+comments = 2
+path = "/var/lib/awg-core/iface-prev/awg0.conf"
+peer_keys = ["Endpoint"]
+peers = 1
 
 # `quarantined` — пир записан на профиль «Устройства без
 # пользователя» (карантин; из карточки — передать в профиль или удалить); `taken` — его адрес занят

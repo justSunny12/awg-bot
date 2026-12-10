@@ -27,7 +27,8 @@ from tests5.kit.core.system import AWG_DIR, CORE_STATE
 PID = os.getpid()
 RECORDS = "/etc/awgbot-admin-dns/records.d"
 # свои каталоги службы хоста — общий шаблон временной записи
-DIRS = (AWG_DIR, CORE_STATE, f"{CORE_STATE}/iface", f"{CORE_STATE}/desired", "/var/lib/awg-gw", "/var/lib/awg-gw/feed",
+SERVER_ONLY = (f"{CORE_STATE}/iface", f"{CORE_STATE}/iface-prev")   # модели интерфейсов сервера и принятые в них конфиги
+DIRS = (AWG_DIR, CORE_STATE, *SERVER_ONLY, f"{CORE_STATE}/desired", "/var/lib/awg-gw", "/var/lib/awg-gw/feed",
         "/etc/awg-gw", "/etc/awg-bot", "/etc/awg-bot/core", RECORDS)
 # общие каталоги системы → имена, которые там пишет служба хоста
 SHARED = {"/etc": ("nftables.conf",), "/etc/nftables.d": ("awg-bot-guard.nft",), "/etc/ssh": ("sshd_config",),
@@ -113,7 +114,7 @@ def test_every_module_names_the_folders_it_writes_to(core_system, role):
     built = [make(base) for make in server.ORDER]
     general = {d for b in built for d in b.staged}
     owned = {(d, n) for b in built for d, names in b.owned for n in names}
-    mine = set(DIRS) - {f"{CORE_STATE}/desired"} - ({f"{CORE_STATE}/iface"} if role == "gateway" else set())
+    mine = set(DIRS) - {f"{CORE_STATE}/desired"} - (set(SERVER_ONLY) if role == "gateway" else set())
     assert general == {base.real(d) for d in mine}
     assert {d for b in built for d in b.scratch} == {base.real(f"{CORE_STATE}/link")}
     assert owned == {(base.real(d), n) for d, names in SHARED.items() for n in names}

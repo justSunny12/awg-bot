@@ -269,7 +269,7 @@ def test_every_shipped_record_names_its_term():
     (record('actions = ["go:menu"]'), "кнопка не open/do"),
     (record('escalate = "sms:15m"'), "эскалация не письмом"),
     (record('variants = ["a"]\n[evt_health_probe_failed.variant.b]\nurgency = "silent"'), "вариант не из перечня"),
-    (record('variants = ["a"]\n[evt_health_probe_failed.variant.a]\nthread = "x"'), "поле варианта не из перечня"),
+    (record('variants = ["a"]\n[evt_health_probe_failed.variant.a]\nclears = true'), "поле варианта не из перечня"),
     (record('side = "server"'), "side вне области gateway"),
     (record().replace("evt_health_probe_failed", "evt_gateway_probe_failed"), "область gateway без side"),
     (record().replace("evt_health_probe_failed", "evt_Health_probe_failed"), "имя не по форме"),

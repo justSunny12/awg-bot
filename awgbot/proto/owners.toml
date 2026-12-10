@@ -521,9 +521,10 @@ data = []
 # живость службы AWG; `alive_at` — момент последнего замера; замеры — о службе этого хоста
 [state.st_peers]
 owner = "agent.peers"
-keys = ["last_server_ok", "alive_at", "service_down_since", "service_alert_sent"]
-# `service_alert_sent` — пара `service_down_since`: тревога о простое этого хоста сказана или нет
-backup = { last_server_ok = "current", alive_at = "current", service_down_since = "current", service_alert_sent = "current" }
+keys = ["last_server_ok", "alive_at", "service_down_since", "service_alert_sent", "iface_left_told"]
+# `service_alert_sent` — пара `service_down_since`: тревога о простое этого хоста сказана или нет; `iface_left_told` —
+# отметки приёмов модели интерфейса из файла, о которых сказано (приём — факт службы хоста этого хоста)
+backup = "current"
 data = []
 
 [state.st_resolver]

@@ -18,6 +18,10 @@
 задачи агента: задача не падает, о пропаже — одна строка, о первом ответе после неё — строка «на связи».
 Иной отказ — и отказ живой службы хоста тоже — уходит планировщику (строка с трассой и перезапуск задачи).
 Отказ, пришедший после `stop`, — след остановки, не сбой: задача его не отдаёт.
+
+Ответ несёт и запись последнего приёма модели интерфейса из файла (`left`): строки, которых модель не взяла, —
+событие `left` администратору, одно на приём. Отметку сказанного приёма задача держит в состоянии той же
+транзакцией, что событие: ни следующий ответ, ни перезапуск агента его не повторяют.
 """
 from __future__ import annotations
 
@@ -26,12 +30,15 @@ import random
 import threading
 from typing import Final
 
+from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.host.errors import HostRefused, gone
 from awgbot.agent.kernel.sched import TASK_PAUSE_S
 from awgbot.agent.peers._host import Host
 from awgbot.agent.peers.lanes import Lanes
+from awgbot.agent.peers.store import Store
 from awgbot.agent.peers.sweep import Sweeper
-from awgbot.core.iface.model import WATCH_MAX
+from awgbot.core.iface.model import WATCH_MAX, Left
+from awgbot.proto import events as ev
 from awgbot.proto.types import IfName
 
 log = logging.getLogger("awgbot.peers")
@@ -41,11 +48,16 @@ RETRY_ANSWERS_MAX: Final = 64            # наибольшая пауза по�
 
 
 class Watcher:
-    def __init__(self, *, lanes: Lanes, host: Host, sweeper: Sweeper) -> None:
+    def __init__(self, *, lanes: Lanes, host: Host, sweeper: Sweeper, store: Store, events: Emitter) -> None:
         self._lanes: Final = lanes
         self._host: Final = host
         self._sweeper: Final = sweeper
+        self._store: Final = store
+        self._events: Final = events
         self._seen: dict[str, str] = {}
+        # отметка сказанного приёма по интерфейсу — в памяти: запись приёма приходит в каждом ответе (раз в
+        # `WATCH_S`), и база читается, только когда отметка ответа с этой разошлась (новый приём, старт агента)
+        self._told: dict[str, str] = {}
         self._lock: Final = threading.Lock()              # разбор ответа и сверка — по одному
         self._cond: Final = threading.Condition()          # поток интерфейса кончился — повод задаче
         self._threads: dict[str, threading.Thread] = {}
@@ -126,6 +138,8 @@ class Watcher:
             if self._away:
                 self._away = False
                 log.info("служба хоста на связи")
+        if got.left is not None:
+            self._left(name, got.left)
         with self._lock:
             self._seen[name] = got.rev
             if got.foreign:
@@ -138,6 +152,20 @@ class Watcher:
                     return
                 self._sweeper.sweep()
                 self._after_sweep()
+
+    def _left(self, name: IfName, left: Left) -> None:
+        """Приём модели из файла не взял строки — событие с именами ключей, числом комментариев и путём прежнего
+        файла, если об этом приёме (его отметке) ещё не сказано; событие и отметка — одной транзакцией. Отметка
+        сказанного — сначала из памяти: база не читается на каждом ответе."""
+        if self._told.get(name) == left.stamp or not (left.keys or left.comments or left.peer_keys or left.peers):
+            return
+        if self._store.left_told(name) != left.stamp:
+            with self._store.tx():
+                self._events.emit(ev.evt_interface_config_edited, "left", {
+                    "iface": str(name), "keys": list(left.keys), "comments": left.comments, "path": left.path,
+                    "peer_keys": list(left.peer_keys), "peers": left.peers})
+                self._store.left_told_put(name, left.stamp, self._names())
+        self._told[name] = left.stamp
 
     def _after_sweep(self) -> None:
         """Пауза повтора недоведённой сверки — в ответах длинного чтения (тишина — ответ раз в `WATCH_S`):

@@ -30,7 +30,7 @@ from awgbot.core.desired import Desired
 from awgbot.core.dns import records
 from awgbot.core.fw import drop
 from awgbot.core.fw.host import guard
-from awgbot.core.iface import store
+from awgbot.core.iface import prev, store
 from awgbot.core.route import hostenv, lanmap, lists, ops, policy, rules, table
 from awgbot.proto import codec
 from awgbot.proto.errors import ApiError
@@ -101,6 +101,7 @@ def _awgbot_sources() -> list[tuple[str, str]]:
 IN_CORPUS: dict[str, tuple[str, ...]] = {
     "desired": tuple(f"{r}.json" for r in build.IMAGES),
     "iface": (build.MODEL_FILE,),
+    "iface-prev": (build.LEFT_FILE,),
 }
 # имя на диске → почему его формы в корпусе нет
 NOT_STORED: dict[str, str] = {
@@ -330,6 +331,12 @@ def _model(path: Path) -> None:
         raise Unread(f"{path.name}: модели нет")
 
 
+def _left(path: Path) -> None:
+    # нечитаемую запись читатель отдаёт «выброшенного нет»; образ корпуса заполнен, так что пустой ответ — непрочтение
+    if prev.Prev(_Disk(path), "/state").left("awg0") is None:  # type: ignore[arg-type]
+        raise Unread(f"{path.name}: запись приёма — «выброшенного нет»")
+
+
 def read(path: Path, scratch: Path) -> None:
     """Прочитать файл корпуса нынешним читателем; не прочитан — `Unread`."""
     if path.name == build.SEEN_FILE:
@@ -340,6 +347,9 @@ def read(path: Path, scratch: Path) -> None:
         return
     if path.name == build.MODEL_FILE:
         _model(path)
+        return
+    if path.name == build.LEFT_FILE:
+        _left(path)
         return
     resource = path.name.removesuffix(".json")
     if resource not in READERS:
@@ -416,7 +426,7 @@ def test_a_corpus_of_the_current_code_is_read(fresh, tmp_path):
 
 
 def _edit(path: Path, change: Callable[[Any], None]) -> None:
-    if path.name in (build.SEEN_FILE, build.ALIVE_FILE, build.MODEL_FILE):  # весь файл — само значение, без `{gen, body}`
+    if path.name in (build.SEEN_FILE, build.ALIVE_FILE, build.MODEL_FILE, build.LEFT_FILE):  # весь файл — значение
         doc = json.loads(path.read_text(encoding="utf-8"))
         change(doc)
         path.write_text(json.dumps(doc), encoding="utf-8")
@@ -465,6 +475,10 @@ MISSING = [
     (build.MODEL_FILE, lambda b: b.pop("priv")),
     (build.MODEL_FILE, lambda b: b.pop("port")),
     (build.MODEL_FILE, lambda b: b.pop("peers")),
+    (build.LEFT_FILE, lambda b: b.pop("stamp")),
+    (build.LEFT_FILE, lambda b: b.pop("keys")),
+    (build.LEFT_FILE, lambda b: b.pop("peer_keys")),
+    (build.LEFT_FILE, lambda b: b.pop("peers")),
 ]
 
 

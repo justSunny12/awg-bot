@@ -16,7 +16,7 @@
 Модуль объявляет ядру:
 - долгую задачу `peers.watch` (`Task`: длинное чтение `iface.conf_wait` по `watch.WATCH_S` подряд по
   каждому интерфейсу сервера, интерфейсы — разом, поток на интерфейс; `stop` проверяется перед каждым
-  чтением) — ручная правка конфига;
+  чтением) — ручная правка конфига и строки, которых приём модели из файла не взял (событие на приём);
 - такт `peers.alive` (период `monitor`): замер живости, скачок, простой;
 - шаг старта `peers.sweep`: строка `main` прежнего процесса — снять, если настройки её догнали, иначе
   дописать настройки (`window.Window.settle`), сверка
@@ -65,7 +65,7 @@ def build(base: Base, *, host: Host, devices: devices_api.Api, window: Bind[Wind
     merging = _merge.Steps(devices=devices, settings=base.conf, store=store)
     ops = Peers(liveness=liveness, lanes=lanes, facts=Facts(lanes=lanes, host=host, clock=base.clock), window=frame,
                 sweeper=sweeper)
-    watcher = Watcher(lanes=lanes, host=host, sweeper=sweeper)
+    watcher = Watcher(lanes=lanes, host=host, sweeper=sweeper, store=store, events=base.events)
 
     def start_sweep() -> None:
         frame.settle()

@@ -107,7 +107,8 @@ def test_the_watcher_ends_on_the_stop_wake_not_on_its_wait():
     class _NoLanes:
         def lanes(self) -> list[Any]:
             return []
-    watcher = Watcher(lanes=_NoLanes(), host=object(), sweeper=object())  # type: ignore[arg-type]
+    watcher = Watcher(lanes=_NoLanes(), host=object(), sweeper=object(),  # type: ignore[arg-type]
+                      store=object(), events=object())
     task, stop = Task("peers.watch", watcher.run, wake=watcher.poke), threading.Event()
     runner = threading.Thread(target=task.run, args=(stop,), daemon=True)
     runner.start()
