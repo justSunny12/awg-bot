@@ -483,6 +483,7 @@ GW_SIDES_DIR="/root"                    # выданные стороны лин
 LINK_UNIT_TEMPLATE="/etc/systemd/system/awg-link@.service"   # шаблон юнита линков сервера (пишет скрипт линка)
 GW_ETC_DIR="/etc/awg-gw"                # шлюз: каталог обвязки (итог прогона, метка выпуска, firewall.env) — в снимке целиком
 PROC_DIR="/proc"                        # чей сокет: исполняемый файл процесса-держателя
+SSHD_RUN_DIR="/run/sshd"                # каталог разделения привилегий sshd: без него `sshd -T` падает
 # каталоги файлов настроек хоста, которыми владеет продукт на сервере (перечень снимка —
 # prev_host_files в install/lib/prevetc.sh)
 DNSMASQ_D_DIR="/etc/dnsmasq.d"                          # конфиги резолвера пользователей и обвязки

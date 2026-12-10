@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core.host.sshdtext import ipv4_of, socket_ports_of
+from awgbot.core.host.sshdtext import ipv4_of, listening_of, socket_ports_of, socket_up_of
 
 
 def _ss(local: str) -> str:
@@ -35,3 +35,21 @@ def test_one_ipv4_listener_among_ipv6_ones_is_enough():
 def test_socket_ports_take_the_interface_suffix_off_the_port():
     held = 'LISTEN 0 4096 0.0.0.0:2222 0.0.0.0:* users:(("systemd",pid=1,fd=50))\n'
     assert socket_ports_of("Listen=0.0.0.0:2222%eth0 (Stream)\n", held) == [2222]
+
+
+def test_a_real_sshd_among_several_holders_counts_even_when_the_first_is_not_real():
+    line = 'LISTEN 0 128 0.0.0.0:2222 0.0.0.0:* users:(("sshd",pid=999,fd=3),("sshd",pid=812,fd=3))\n'
+    assert listening_of(line, lambda pid: pid == 812) == [2222]
+    assert listening_of(line, lambda pid: False) == []
+
+
+@pytest.mark.parametrize("show, up", [
+    ("ActiveState=active\nUnitFileState=disabled\n", True),
+    ("ActiveState=inactive\nUnitFileState=enabled\n", True),
+    ("ActiveState=inactive\nUnitFileState=static\n", True),
+    ("ActiveState=inactive\nUnitFileState=disabled\n", False),
+    ("ActiveState=failed\nUnitFileState=masked\n", False),
+    ("", False),
+])
+def test_the_socket_is_up_when_running_or_enabled(show, up):
+    assert socket_up_of(show) is up

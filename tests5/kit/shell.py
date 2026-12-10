@@ -43,7 +43,7 @@ CORE_PATHS = ("CORE_UNIT_PATH", "CORE_STATE_DIR", "AGENT_UNIT_PATH", "TARGET_PAT
 # обвязки шлюза, /proc, каталоги файлов настроек хоста продукта): под base/host —
 # отдельно от каталога настроек теста (он уходит в снимок целиком) и заведомо не
 # настоящие /etc/amnezia, /root, /etc/awg-gw, /etc/dnsmasq.d и прочие.
-HOST_PATHS = ("AWG_CONF_DEFAULT", "GW_SIDES_DIR", "GW_ETC_DIR", "PROC_DIR",
+HOST_PATHS = ("AWG_CONF_DEFAULT", "GW_SIDES_DIR", "GW_ETC_DIR", "PROC_DIR", "SSHD_RUN_DIR",
               "DNSMASQ_D_DIR", "DNSMASQ_DROPIN_DIR", "ADMIN_DNS_DIR", "SYSCTL_D_DIR", "NFT_D_DIR",
               "LINK_UNIT_TEMPLATE")
 

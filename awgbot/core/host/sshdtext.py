@@ -14,11 +14,13 @@ OUR_HEAD: Final = ("# Port managed by awg-bot (Telegram bot: «🛡 SSH-дост
 
 _PORT_RE: Final = re.compile(r"^(\s*)Port\s+\S+", re.IGNORECASE)
 _PROC_RE: Final = re.compile(r'users:\(\("([^"]+)"')
-_PID_RE: Final = re.compile(r'\(\("([^"]+)",pid=(\d+)')
 # все держатели сокета в `users:(("sshd",pid=…),("systemd",pid=1,…))`
 _HOLDER_RE: Final = re.compile(r'\("([^"]+)",pid=(\d+)')
 # `systemctl show -p Listen`: строка на адрес, `Listen=[::]:22 (Stream)`
 _LISTEN_RE: Final = re.compile(r"^Listen=(\S+) \(Stream\)$")
+# состояния, при которых `systemctl is-active` / `is-enabled` отвечают нулём
+_ACTIVE: Final = frozenset({"active", "reloading"})
+_ENABLED: Final = frozenset({"enabled", "enabled-runtime", "alias", "static", "indirect", "generated", "transient"})
 INIT_PID: Final = 1                                  # сокеты socket-юнитов держит systemd — процесс 1
 HEAD_LINES: Final = 5
 
@@ -46,19 +48,30 @@ def effective_of(out: str) -> list[int]:
 def listening_of(out: str, real: Callable[[int], bool]) -> list[int]:
     """Порты сокетов из `ss -Hltnp`, среди держателей которых есть процесс
     `sshd`, признанный настоящим (`real(pid)`): сокеты socket-юнитов держит
-    systemd, а имя процесса выставляет кто угодно."""
+    systemd, а имя процесса выставляет кто угодно. Держателей у сокета бывает
+    несколько (унаследованный дескриптор) — в счёт идёт любой из них."""
     ports: list[int] = []
     for ln in out.splitlines():
         parts = ln.split()
         if len(parts) < 4:
             continue
-        holders = [(name, int(pid)) for name, pid in _PID_RE.findall(ln)]
+        holders = [(name, int(pid)) for name, pid in _HOLDER_RE.findall(ln)]
         if not any(name == "sshd" and real(pid) for name, pid in holders):
             continue
         port = parts[3].rsplit(":", 1)[-1]
         if port.isdigit() and 1 <= int(port) <= 65535 and int(port) not in ports:
             ports.append(int(port))
     return sorted(ports)
+
+
+def socket_up_of(show: str) -> bool:
+    """ssh.socket запущен или включён — по строкам `ActiveState=` и `UnitFileState=` вывода
+    `systemctl show`, теми же состояниями, что у `is-active` и `is-enabled`."""
+    for ln in show.splitlines():
+        key, _, value = ln.strip().partition("=")
+        if (key == "ActiveState" and value in _ACTIVE) or (key == "UnitFileState" and value in _ENABLED):
+            return True
+    return False
 
 
 def socket_ports_of(listen: str, ss_out: str) -> list[int]:

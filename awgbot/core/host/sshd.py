@@ -16,6 +16,12 @@
 сокетов ssh.socket, а не из `sshd -T`: при остановленной службе sshd нет
 /run/sshd, и `sshd -T` отказывает.
 
+Каталог /run/sshd заводит юнит службы (`RuntimeDirectory=sshd`) и убирает при её
+остановке; без него `sshd -t` и `sshd -T` отказывают («Missing privilege separation
+directory»). Смена порта при socket-активации службу останавливает, и следующая смена без
+входа по SSH между ними отказала бы на проверке. Поэтому перед `sshd -t` и `sshd -T`
+каталог заводится так же, как его завёл бы юнит (0755, root); уже есть — не трогается.
+
 Смена — задание `sshdport`: любой провал после первой записи возвращает файлы байт в
 байт (нового файла — убирает), а если перезапуск уже шёл — перезапускает обратно. Исход —
 код причины (`sshd_*`), данные причины — `PortPut` (чтение `port_put_result`), текст
@@ -36,7 +42,7 @@ from awgbot.core.host._res import (OMV_CONFIG, SERVICE_UNITS, SOCKET_DROPIN, SOC
                                    SSHD_DROPIN_DIR)
 from awgbot.core.host.model import DETAIL, FILES, PATH, PORTS, PortHolder, PortPut, SshdOwner, SshdProgram
 from awgbot.core.host.sshdtext import (HEAD_LINES, busy_of, dropin_of, effective_of, ipv4_of, listening_of,
-                                       rewrite_port, socket_ports_of)
+                                       rewrite_port, socket_ports_of, socket_up_of)
 from awgbot.core.job.model import JobId, Started
 from awgbot.core.model import Ran, Why
 from awgbot.core.os.host import Done, Host, errno_word, tail
@@ -49,7 +55,7 @@ log = logging.getLogger("awgbot.core")
 JOB_PORT: Final = "sshdport"
 READ_S: Final = timeouts.LOCAL_READ - 1.0            # программа чтения — в классе «чтение»
 SLOW_S: Final = 20.0                                 # `sshd -T` и база OMV: чтения класса «применение», срок прежний
-LISTEN_S: Final = (timeouts.LOCAL_APPLY - 6.0) / 4   # до четырёх программ подряд в классе «применение»
+LISTEN_S: Final = (timeouts.LOCAL_APPLY - 6.0) / 3   # до трёх программ подряд (ss, systemctl, sshd) в классе «применение»
 RUN_S: Final = 20.0                                  # программа смены порта: проверки, перечитка юнитов
 RESTART_S: Final = 60.0                              # остановка и перезапуск
 LISTEN_WAIT_S: Final = 5.0                           # сколько ждём слушателя после перезапуска
@@ -62,6 +68,10 @@ _OMV_HEAD_RE: Final = re.compile(r"openmediavault", re.IGNORECASE)
 _GEN_HEAD_RE: Final = re.compile(r"auto-?generated|managed by|do not edit", re.IGNORECASE)
 _OUR_HEAD_RE: Final = re.compile(r"awg-bot", re.IGNORECASE)
 _STATUS_MAX: Final = 1 << 16                         # `/proc/<pid>/status` — пара килобайт
+RUN_DIR: Final = "/run/sshd"                         # каталог разделения привилегий sshd
+# состояние ssh.socket одной программой: запущен, включён и его адреса
+SOCKET_SHOW: Final = ("systemctl", "show", "-p", "ActiveState", "-p", "UnitFileState", "-p", "Listen", SOCKET_UNIT)
+RUN_MODE: Final = 0o755                              # как у юнита: RuntimeDirectoryMode по умолчанию
 
 
 class _Stop(Exception):
@@ -107,6 +117,7 @@ class Sshd:
     def effective(self, timeout: float = SLOW_S) -> tuple[Port, ...]:
         """Не узнать — отказ программы (`unavailable{why: program}`, `failed{why: spawn |
         timeout | exit}` с `program`), а не пусто."""
+        self._run_dir()
         ports = effective_of(self._host.run(["sshd", "-T"], timeout=timeout).out)
         return tuple(Port(p) for p in ports[:PORTS])
 
@@ -117,15 +128,19 @@ class Sshd:
         на сокете нет — порты из сокетов ssh.socket; `sshd -T` — только когда и их не видно: после
         смены порта службу sshd останавливают, /run/sshd уходит с ней, и `sshd -T`
         отказывает. Отказ любой из программ — отказ вызова, не «пусто»: пустой
-        ответ значит только «sshd не запущен»."""
+        ответ значит только «sshd не запущен».
+
+        Сокет в счёт, когда ssh.socket запущен или включён: запущенный руками без включения
+        держит порты так же, а включённый, но не поднятый, отсеют сокеты процесса 1
+        (`socket_ports_of`)."""
         out = self._host.run(["ss", "-Hltnp"], timeout=LISTEN_S).out
         ports = listening_of(out, self._is_sshd)
-        if not ports and self._host.run(["systemctl", "is-enabled", "--quiet", SOCKET_UNIT],
-                                        timeout=LISTEN_S, ok=range(256)).code == 0:
-            listen = self._host.run(["systemctl", "show", "-p", "Listen", SOCKET_UNIT], timeout=LISTEN_S).out
-            ports = socket_ports_of(listen, out)
-            if not ports:
-                return self.effective(LISTEN_S)
+        if not ports:
+            show = self._host.run(list(SOCKET_SHOW), timeout=LISTEN_S).out
+            if socket_up_of(show):
+                ports = socket_ports_of(show, out)
+                if not ports:
+                    return self.effective(LISTEN_S)
         return tuple(Port(p) for p in ports[:PORTS])
 
     def owner(self) -> SshdOwner:
@@ -209,6 +224,7 @@ class Sshd:
                 plan.append((path, raw, new))
         for path, raw, new in plan:
             self._put(path, raw, new, undo)
+        self._run_dir()
         chk = self._prog(["sshd", "-t"])
         if chk.code != 0:
             raise _Stop("sshd_check", chk.err.strip() or chk.out.strip())
@@ -219,7 +235,11 @@ class Sshd:
         if eff != [port]:
             raise _Stop("sshd_effective", "", ports=tuple(eff))
 
-        if self._prog(["systemctl", "is-enabled", "--quiet", SOCKET_UNIT]).code == 0:
+        # путь смены — по тому же правилу, что чтение: сокет запущен или включён — его drop-in
+        show = self._prog(list(SOCKET_SHOW))
+        if show.code != 0:
+            raise _Stop("sshd_program", show.err.strip() or show.out.strip(), program="systemctl")
+        if socket_up_of(show.out):
             try:
                 prev: bytes | None = self._host.read(SOCKET_DROPIN)
             except FileNotFoundError:
@@ -287,6 +307,17 @@ class Sshd:
             if self._clock() >= end:
                 return False
             self._sleep(self._step_s)
+
+    def _run_dir(self) -> None:
+        """Каталог /run/sshd — до проверок sshd. Есть (каталог, ссылка, что угодно) — не трогается:
+        права и владельца ему задали служба или администратор. Не завёлся — проверка откажет, как
+        и без этой попытки."""
+        if self._host.exists(RUN_DIR):
+            return
+        try:
+            self._host.mkdir(RUN_DIR, mode=RUN_MODE)
+        except OSError as e:
+            log.warning("sshd: каталог %s не создан: %s", RUN_DIR, errno_word(e))
 
     def _service_unit(self) -> str:
         """ssh.service (Debian/Ubuntu) или sshd.service (остальные)."""

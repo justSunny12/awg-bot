@@ -42,20 +42,28 @@ class SshdWorld:
     `socket=True` слушает systemd — адреса drop-in'а сокета, `systemctl show -p Listen` называет
     их же); `silent` — после перезапуска никто не слушает; `only6` — после перезапуска слушатели
     только на `[::]`; `fail_restart` — столько ближайших перезапусков отказывают; `busy` — порт →
-    имя чужого процесса (пусто — сокет без имени). Сокеты sshd держит настоящий sshd."""
+    имя чужого процесса (пусто — сокет без имени); `privsep` — `sshd -t`/`-T` без /run/sshd отказывают,
+    остановка службы его убирает, перезапуск заводит (каталог /run под корнем есть, /run/sshd — нет);
+    `socket_active` / `socket_enabled` (через `set`) — ssh.socket только запущен или только включён;
+    `socket_show_fail` — `systemctl show` о сокете отказывает.
+    Сокеты sshd держит настоящий sshd."""
 
     def __init__(self, system: FakeSystem, *, main: str | None = "Include /etc/ssh/sshd_config.d/*.conf\nPort 22\n",
                  socket: bool = False, check_ok: bool = True, silent: bool = False,
-                 effective: Sequence[int] | None = None, units: Sequence[str] = ("ssh.service",)) -> None:
+                 effective: Sequence[int] | None = None, units: Sequence[str] = ("ssh.service",),
+                 privsep: bool = False) -> None:
         self.system = system
         if main is not None:
             system.file(SSHD_MAIN, main)
         system.dir(SSHD_DROPINS)
         system.dir("/etc/systemd/system")             # есть на любом хосте с systemd: drop-in сокета ложится в него
+        if privsep:
+            system.dir("/run")
         self.state ={"state": str(system.state), "root": str(system.root)}
         world = {"listening": [], "socket": socket, "check_ok": check_ok, "silent": silent,
                  "effective": list(effective) if effective is not None else None, "fail_restart": 0,
-                 "units": list(units), "busy": {}, "restarts": [], "addrs": None, "only6": False}
+                 "units": list(units), "busy": {}, "restarts": [], "addrs": None, "only6": False,
+                 "privsep": privsep}
         _save(self.state, world)
         world["listening"] = [_socket_port(str(system.root))] if socket else _config_ports(str(system.root))
         _save(self.state, world)

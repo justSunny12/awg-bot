@@ -252,37 +252,76 @@ prev_units_restore() {  # prev_units_restore КАТАЛОГ_КОДА [nounits] �
 }
 
 # ── порт sshd на сервере ─────────────────────────────────────────────────────
+# Каталог разделения привилегий sshd ($SSHD_RUN_DIR, глобальная awg-bot.sh) заводит юнит службы
+# (RuntimeDirectory=sshd), с остановкой службы он уходит, и без него `sshd -T` падает. Читается с умолчанием:
+# стенды собирают функции без верхнего уровня
+
+sshd_is_real() {  # sshd_is_real PID — 0: процесс — настоящий sshd: его бинарь и действующий uid 0
+    # Имя процесса выставляет кто угодно, исполняемый файл и uid root — нет: как у службы хоста
+    local exe uid
+    exe="$(readlink "$PROC_DIR/$1/exe" 2>/dev/null || true)"; exe="${exe% (deleted)}"
+    [[ "${exe##*/}" == "sshd" ]] || return 1
+    # строка `Uid:` — реальный, действующий, сохранённый, файловый; нужен второй
+    uid="$(awk '$1 == "Uid:" { print $3; exit }' "$PROC_DIR/$1/status" 2>/dev/null || true)"
+    [[ "$uid" == "0" ]]
+}
+
 sshd_socket_ports() {  # вывод `ss -Hltnp` со stdin → порты сокетов, которые держит настоящий sshd, по строке
-    # Имя процесса выставляет кто угодно, исполняемый файл — нет: сокет считается
-    # сокетом sshd по /proc/<pid>/exe, как у службы хоста
-    local line pid exe
+    local line pid rest held re='\("sshd",pid=([0-9]+)[,)]'
     while IFS= read -r line; do
-        if [[ "$line" != *'"sshd",pid='* ]]; then continue; fi
-        pid="$(printf '%s' "$line" | sed -nE 's/.*\("sshd",pid=([0-9]+).*/\1/p')"
-        exe="$(readlink "$PROC_DIR/$pid/exe" 2>/dev/null || true)"; exe="${exe% (deleted)}"
-        if [[ "${exe##*/}" != "sshd" ]]; then continue; fi
-        printf '%s\n' "$line" | awk '{ n = split($4, a, ":"); print a[n] }'
+        held=1; rest="$line"
+        # держателей у сокета бывает несколько: в счёт идёт любой настоящий sshd среди них
+        while [[ "$rest" =~ $re ]]; do
+            pid="${BASH_REMATCH[1]}"; rest="${rest#*\(\"sshd\",pid=$pid}"
+            if sshd_is_real "$pid"; then held=0; break; fi
+        done
+        if [[ "$held" -eq 0 ]]; then printf '%s\n' "$line" | awk '{ n = split($4, a, ":"); print a[n] }'; fi
     done
 }
 
+sshd_unit_up() {  # sshd_unit_up «ВЫВОД systemctl show» — 0: ssh.socket запущен или включён
+    # те же состояния, при которых `systemctl is-active` / `is-enabled` отвечают нулём
+    printf '%s\n' "$1" | awk -F= '($1 == "ActiveState" && $2 ~ /^(active|reloading)$/) ||
+        ($1 == "UnitFileState" && $2 ~ /^(enabled|enabled-runtime|alias|static|indirect|generated|transient)$/) { up = 1 }
+        END { exit !up }'
+}
+
+sshd_unit_ports() {  # sshd_unit_ports «ВЫВОД systemctl show» «ВЫВОД ss» → порты ssh.socket, которые держит systemd, по строке
+    # Адреса `Listen` юнита — его конфиг (после daemon-reload он мог ещё не встать): в счёт идёт только порт,
+    # который в `ss` держит процесс 1 (имя `systemd` выставляет кто угодно, номер 1 — нет)
+    local want line p re='\("[^"]*",pid=1[,)]'
+    want="$(printf '%s\n' "$1" \
+        | awk '$1 ~ /^Listen=/ && $2 == "(Stream)" { n = split($1, a, ":"); p = a[n]; sub(/%.*/, "", p); print p }' \
+        | { grep -E '^[0-9]{1,5}$' || true; } | sort -un)" || want=""
+    [[ -n "$want" ]] || return 0
+    while IFS= read -r line; do
+        [[ "$line" =~ $re ]] || continue
+        p="$(printf '%s\n' "$line" | awk '{ n = split($4, a, ":"); print a[n] }')"
+        if grep -qx -- "$p" <<< "$want"; then printf '%s\n' "$p"; fi
+    done <<< "$2"
+}
+
 sshd_ports_fact() {  # порты, которые sshd слушает по факту, по строке; 1 — не узнать
-    # Порты — объединением: сокеты настоящего sshd (ss) и, если ssh.socket запущен или включён, порты
-    # самого юнита сокета (строки `[::]:22 (Stream)`, `0.0.0.0:2222 (Stream)`) — их держит systemd, а
-    # не sshd. `sshd -T` — только запасным, когда юнит сокета портов не назвал: пока ssh.service не
-    # запущен, каталога /run/sshd нет, и на Ubuntu 24.04 `sshd -T` падает
-    local out ports sock=""
+    # Правило службы хоста: сокеты настоящего sshd; их нет, а ssh.socket запущен или включён — порты юнита
+    # сокета, которые держит процесс 1 (сокет держит systemd, не sshd); и их нет — `sshd -T`. Пока ssh.service
+    # не запущен, каталога /run/sshd нет, и на Ubuntu 24.04 `sshd -T` падает: перед ним каталог заводится, как
+    # его завёл бы юнит службы (0755, root); уже есть — не трогается. Отказ `ss` или `systemctl show` — «не
+    # узнать», как у службы хоста. Пусто — тоже «не узнать»: порт для настроек нужен, «sshd не запущен» его не даёт
+    local out show ports="" run="${SSHD_RUN_DIR:-/run/sshd}"
     command -v ss >/dev/null 2>&1 || return 1
     out="$(ss -Hltnp 2>/dev/null)" || return 1
     ports="$(printf '%s\n' "$out" | sshd_socket_ports | { grep -E '^[0-9]{1,5}$' || true; } | sort -un)" || ports=""
-    if systemctl is-active --quiet ssh.socket 2>/dev/null || systemctl is-enabled --quiet ssh.socket 2>/dev/null; then
-        sock="$( { systemctl show -p Listen --value ssh.socket 2>/dev/null || true; } \
-            | awk '$2 == "(Stream)" { n = split($1, a, ":"); print a[n] }' \
-            | { grep -E '^[0-9]{1,5}$' || true; } | sort -un)" || sock=""
-        if [[ -z "$sock" ]]; then
-            sock="$( { sshd -T 2>/dev/null || true; } | awk '$1 == "port" && $2 ~ /^[0-9]+$/ { print $2 }' | sort -un)" || sock=""
+    if [[ -z "$ports" ]]; then
+        show="$(systemctl show -p ActiveState -p UnitFileState -p Listen ssh.socket 2>/dev/null)" || return 1
+        if sshd_unit_up "$show"; then
+            ports="$(sshd_unit_ports "$show" "$out" | { grep -E '^[0-9]{1,5}$' || true; } | sort -un)" || ports=""
+            if [[ -z "$ports" ]]; then
+                if [[ ! -e "$run" && ! -L "$run" ]]; then mkdir -m 0755 "$run" 2>/dev/null || true; fi
+                ports="$( { sshd -T 2>/dev/null || true; } | awk '$1 == "port" && $2 ~ /^[0-9]+$/ { print $2 }' \
+                    | { grep -E '^[0-9]{1,5}$' || true; } | sort -un)" || ports=""
+            fi
         fi
     fi
-    ports="$(printf '%s\n%s\n' "$ports" "$sock" | { grep -E '^[0-9]{1,5}$' || true; } | sort -un)" || ports=""
     [[ -n "$ports" ]] || return 1
     printf '%s\n' "$ports"
 }

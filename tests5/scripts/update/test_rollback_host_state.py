@@ -64,6 +64,12 @@ case "$1" in
         fi ;;
     start|restart) [ -n "$u" ] && : > "$SD/active/$u" ;;
     stop) [ -n "$u" ] && rm -f "$SD/active/$u" ;;
+    show)
+        # ssh.socket: включён при SOCKET_RC=0, адресов нет
+        case "$*" in *ssh.socket*)
+            echo "ActiveState=inactive"
+            if [ "${SOCKET_RC:-1}" = 0 ]; then echo "UnitFileState=enabled"; else echo "UnitFileState=disabled"; fi ;;
+        esac ;;
 esac
 exit 0
 '''
@@ -180,6 +186,8 @@ class _Net(_Cross):
             link = self.proc / str(pid) / "exe"
             if not link.is_symlink():
                 link.symlink_to(exe)
+            # все от root: настоящий sshd отличает бинарь, не uid
+            (self.proc / str(pid) / "status").write_text("Uid:\t0\t0\t0\t0\n", encoding="utf-8")
 
     def run(self, *args: str, env: dict | None = None, **kw) -> subprocess.CompletedProcess:
         return super().run(*args, env={"SD": str(self.sd), "AWGD": str(self.awg), "PYTHONDONTWRITEBYTECODE": "1",
@@ -501,6 +509,7 @@ def test_an_unknown_port_only_warns_and_the_rollback_goes_on(tmp_path, how):
     host = _Net(tmp_path, port=22).updated()
     host.live()
     host.sshd_listens(fake=4444)                         # настоящего sshd среди держателей сокетов нет
+    _exe(host.bin / "sshd", '#!/bin/sh\necho "sshd: no hostkeys available" >&2\nexit 255\n')   # не настоящий sshd хоста
     r = host.rollback(env={"SS_RC": "1"} if how == "no-answer" else {})
     assert r.returncode == 0 and host.state() == host.before, r.stdout + r.stderr
     assert ("порт sshd по факту не узнан — в возвращённых настройках остался порт 22: сверь его с sshd, прежде чем "

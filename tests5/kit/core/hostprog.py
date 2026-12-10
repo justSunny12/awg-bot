@@ -111,8 +111,31 @@ def world_ss(args: Sequence[str], stdin: bytes, state: Any) -> tuple[str, str, i
     return ss(args, stdin, table)
 
 
+RUN_DIR = "/run/sshd"
+
+
+def _no_run_dir(world: dict[str, Any], state: Any) -> bool:
+    """`privsep`: как настоящий sshd, без каталога разделения привилегий проверки отказывают."""
+    import os
+    return bool(world.get("privsep")) and not os.path.isdir(state["root"] + RUN_DIR)
+
+
+def _run_dir(world: dict[str, Any], state: Any, up: bool) -> None:
+    """Каталог юнита службы sshd (`RuntimeDirectory=sshd`): заводится её запуском, уходит с остановкой."""
+    import os
+    path = state["root"] + RUN_DIR
+    if not world.get("privsep"):
+        return
+    if up and not os.path.isdir(path):
+        os.mkdir(path, 0o755)
+    elif not up and os.path.isdir(path):
+        os.rmdir(path)
+
+
 def world_sshd(args: Sequence[str], stdin: bytes, state: Any) -> tuple[str, str, int]:
     world = _load(state)
+    if ("-t" in args or "-T" in args) and _no_run_dir(world, state):
+        return "", f"Missing privilege separation directory: {RUN_DIR}\n", 255
     if "-t" in args:
         return ("", "", 0) if world["check_ok"] else ("", "/etc/ssh/sshd_config line 3: Bad configuration option\n", 255)
     if "-T" in args:
@@ -126,6 +149,9 @@ def world_systemctl(args: Sequence[str], stdin: bytes, state: Any) -> tuple[str,
     words = [a for a in args if not a.startswith("-")]
     verb = words[0] if words else ""
     names = words[1:]
+    if verb == "stop" and names and names[-1] in ("ssh.service", "sshd.service"):
+        _run_dir(world, state, False)
+        return "", "", 0
     if verb == "restart":
         world["restarts"].append(names[-1] if names else "")
         if world["fail_restart"] > 0:
@@ -140,17 +166,29 @@ def world_systemctl(args: Sequence[str], stdin: bytes, state: Any) -> tuple[str,
             world["listening"] = sorted({p for _, p in world["addrs"]})
         else:
             world["listening"] = _config_ports(state["root"])
+            _run_dir(world, state, True)
         if world.get("only6"):
             world["addrs"] = [["[::]", p] for p in world["listening"]]
         _save(state, world)
         return "", "", 0
     if verb in ("is-enabled", "is-active") and "ssh.socket" in names:
-        return ("enabled\n" if verb == "is-enabled" else "active\n", "", 0) if world["socket"] \
+        # `socket_enabled` / `socket_active` — сокет только включён или только запущен; нет — как `socket`
+        on = world.get("socket_enabled" if verb == "is-enabled" else "socket_active", world["socket"])
+        return ("enabled\n" if verb == "is-enabled" else "active\n", "", 0) if on \
             else ("disabled\n" if verb == "is-enabled" else "inactive\n", "", 1)
     if verb == "list-unit-files":
         return "".join(f"{u} enabled enabled\n" for u in names if u in world["units"]), "", 0
-    if verb == "show" and "Listen" in args and "ssh.socket" in names:
-        return "".join(f"Listen={a}:{p} (Stream)\n" for a, p in _socket_listen(state["root"])), "", 0
+    if verb == "show" and "ssh.socket" in names:
+        if world.get("socket_show_fail"):
+            return "", "Failed to connect to bus\n", 1
+        lines = []
+        if "ActiveState" in args:
+            lines.append("ActiveState=" + ("active" if world.get("socket_active", world["socket"]) else "inactive"))
+        if "UnitFileState" in args:
+            lines.append("UnitFileState=" + ("enabled" if world.get("socket_enabled", world["socket"]) else "disabled"))
+        if "Listen" in args:
+            lines += [f"Listen={a}:{p} (Stream)" for a, p in _socket_listen(state["root"])]
+        return "".join(ln + "\n" for ln in lines), "", 0
     if verb == "show":
         return "ActiveState=active\nUnitFileState=enabled\nResult=success\n", "", 0
     return "", "", 0
