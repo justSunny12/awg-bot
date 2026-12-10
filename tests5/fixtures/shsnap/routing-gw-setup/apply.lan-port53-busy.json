@@ -23,7 +23,7 @@
   "── 0. Шлюзовое устройство",
   "  это помеченный шлюз: аплинк awg0",
   "  $ mkdir -p <R>/etc/systemd/system/awg-quick@awg0.service.d",
-  "  $ printf '[Unit]\\nStartLimitIntervalSec=0\\n\\n[Service]\\nRestart=on-failure\\nRestartSec=10\\nExecStartPost=-/bin/systemctl --no-block try-restart dnsmasq.service\\n' > <R>/etc/systemd/system/awg-quick@awg0.service.d/awg-gw.conf",
+  "  $ printf '[Unit]\\nStartLimitIntervalSec=0\\n\\n[Service]\\nRestart=on-failure\\nRestartSec=10\\nExecStartPost=-/bin/systemctl --no-block try-restart awg-gw-dns.service\\n' > <R>/etc/systemd/system/awg-quick@awg0.service.d/awg-gw.conf",
   "  $ systemctl daemon-reload",
   "",
   "── 1. Конфиг и подъём awglink",
@@ -69,8 +69,8 @@
   "",
   "── 5. VPN-транзит",
   "  локальная сеть 192.168.1.0/24: интерфейс eth0, адрес шлюза 192.168.1.10",
-  "  ОШИБКА[lan_port53]: порт 53 занят: UNCONN 0 0 0.0.0.0:53 0.0.0.0:* users:((\"resolved\",pid=9,fd=7)) — освободи его (systemd-resolved на 0.0.0.0, Pi-hole?) и примени ещё раз",
-  "  VPN-транзит НЕ применён: порт 53 занят: UNCONN 0 0 0.0.0.0:53 0.0.0.0:* users:((\"resolved\",pid=9,fd=7)) — освободи его (systemd-resolved на 0.0.0.0, Pi-hole?) и примени ещё раз",
+  "  ОШИБКА[lan_port53]: порт 53 на 0.0.0.0 держит чужой процесс «resolved» — его не трогаю; освободи порт и примени ещё раз",
+  "  VPN-транзит НЕ применён: порт 53 на 0.0.0.0 держит чужой процесс «resolved» — его не трогаю; освободи порт и примени ещё раз",
   "",
   "── Проверка",
   "  awg show awglink                            # есть ли хендшейк",
@@ -437,6 +437,10 @@
    "rc": 0
   },
   {
+   "cmd": "systemctl show -p MainPID --value awg-gw-dns.service",
+   "rc": 0
+  },
+  {
    "cmd": "ss -Hlnup 'sport = :53'",
    "rc": 0
   },
@@ -700,7 +704,7 @@
   },
   "<R>/etc/systemd/system/awg-quick@awg0.service.d/awg-gw.conf": {
    "mode": "0644",
-   "sha256": "14f22696793c5d7efcc93d5b848bebf6277913eb1408bfd3450705f49193e88a",
+   "sha256": "bb7ab55b0e1ad032d0127fcaef6973f11f39f4091ecf98df10b43543d68f573f",
    "text": [
     "[Unit]",
     "StartLimitIntervalSec=0",
@@ -708,7 +712,7 @@
     "[Service]",
     "Restart=on-failure",
     "RestartSec=10",
-    "ExecStartPost=-/bin/systemctl --no-block try-restart dnsmasq.service",
+    "ExecStartPost=-/bin/systemctl --no-block try-restart awg-gw-dns.service",
     ""
    ]
   },

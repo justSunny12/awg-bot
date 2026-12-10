@@ -7,7 +7,7 @@
   ""
  ],
  "stderr": [
-  "ОШИБКА[dnsmasq_down]: dnsmasq не поднялся после снятия записей SMB — откатываю: journalctl -u dnsmasq -o short-iso -e",
+  "ОШИБКА[dnsmasq_down]: dnsmasq не поднялся после снятия записей SMB — откатываю: journalctl -u awg-gw-dns.service -o short-iso -e",
   ""
  ],
  "calls": [
@@ -20,20 +20,24 @@
    "rc": 0
   },
   {
-   "cmd": "dnsmasq --test '--conf-dir=<R>/etc/dnsmasq.d,.dpkg-dist,.dpkg-old,.dpkg-new'",
+   "cmd": "dnsmasq --test '--conf-file=<R>/etc/awg-gw/dns/dnsmasq.conf'",
    "rc": 0
   },
   {
-   "cmd": "systemctl restart dnsmasq",
+   "cmd": "systemctl restart awg-gw-dns.service",
    "rc": 1
   },
   {
-   "cmd": "systemctl restart dnsmasq",
+   "cmd": "systemctl restart awg-gw-dns.service",
    "rc": 0
   }
  ],
  "tree": {
-  "<R>/etc/dnsmasq.d/awg-gw-peer-services.conf": {
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-base.conf": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-peer-services.conf": {
    "mode": "0644",
    "text": "seed"
   },

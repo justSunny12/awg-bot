@@ -99,7 +99,7 @@ GwMark = Literal["unmarked", "confirmed", "foreign", "unconfirmed"]   # что �
 GwUplinkState = Literal["", "unchanged", "installed", "refused"]
 # причина, по которой обвязка не поставила локальную сеть (строка `LAN_ERROR` файла итога — кодом)
 LanFail = Literal["", "lan_busy", "lan_no_subnet", "lan_no_addr", "lan_no_uplink", "lan_port53", "pkg_install",
-                  "nft_rejected", "lan_table", "dnsmasq_down"]
+                  "nft_rejected", "lan_table", "dnsmasq_test", "dnsmasq_down"]
 GwEnvKey = Literal["client_subnet", "link_if", "admin_ips", "lan_mode", "lan_subnets", "resolver", "peer_lan_nets",
                    "link_channel_port", "gateway_pubkey", "gateway_prev_pubkey", "tg_mark", "uplink_table"]
 

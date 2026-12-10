@@ -25,7 +25,11 @@
   }
  ],
  "tree": {
-  "<R>/etc/dnsmasq.d/awg-gw-peer-services.conf": {
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-base.conf": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-peer-services.conf": {
    "mode": "0644",
    "text": "seed"
   },

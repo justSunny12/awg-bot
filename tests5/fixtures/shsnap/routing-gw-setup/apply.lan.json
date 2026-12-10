@@ -25,7 +25,7 @@
   "── 0. Шлюзовое устройство",
   "  это помеченный шлюз: аплинк awg0",
   "  $ mkdir -p <R>/etc/systemd/system/awg-quick@awg0.service.d",
-  "  $ printf '[Unit]\\nStartLimitIntervalSec=0\\n\\n[Service]\\nRestart=on-failure\\nRestartSec=10\\nExecStartPost=-/bin/systemctl --no-block try-restart dnsmasq.service\\n' > <R>/etc/systemd/system/awg-quick@awg0.service.d/awg-gw.conf",
+  "  $ printf '[Unit]\\nStartLimitIntervalSec=0\\n\\n[Service]\\nRestart=on-failure\\nRestartSec=10\\nExecStartPost=-/bin/systemctl --no-block try-restart awg-gw-dns.service\\n' > <R>/etc/systemd/system/awg-quick@awg0.service.d/awg-gw.conf",
   "  $ systemctl daemon-reload",
   "",
   "── 1. Конфиг и подъём awglink",
@@ -72,21 +72,23 @@
   "",
   "── 5. VPN-транзит",
   "  локальная сеть 192.168.1.0/24: интерфейс eth0, адрес шлюза 192.168.1.10",
-  "  $ mkdir -p <R>/etc/dnsmasq.d <R>/var/lib/awg-gw",
-  "  $ install -m 0644 <R>/var/lib/awg-gw/dnsmasq.000002 <R>/etc/dnsmasq.d/awg-gw-base.conf",
-  "  $ install -m 0644 <R>/var/lib/awg-gw/dnsmasq.000003 <R>/etc/dnsmasq.d/awg-gw-doh.conf",
-  "  $ mv -f <R>/var/lib/awg-gw/restore/awg-gw-vpn-user.conf <R>/etc/dnsmasq.d/awg-gw-vpn-user.conf",
-  "  $ printf '# awg-bot (шлюз): личный список\\n' > <R>/etc/dnsmasq.d/awg-gw-ru-user.conf",
-  "  $ mkdir -p <R>/etc/systemd/system/dnsmasq.service.d",
-  "  $ install -m 0644 <R>/tmp/tmp.0000000004 <R>/etc/systemd/system/dnsmasq.service.d/awg-gw.conf",
-  "  $ systemctl daemon-reload",
-  "  $ printf 'net.ipv4.conf.eth0.rp_filter = 2\\n' > <R>/etc/sysctl.d/98-awg-gw-lan.conf",
-  "  $ sysctl -qw net.ipv4.conf.eth0.rp_filter=2 || true",
+  "  $ mkdir -p <R>/etc/awg-gw/dns/conf.d <R>/var/lib/awg-gw",
   "  $ nft -f <R>/etc/awg-gw/lan.nft",
   "  $ nft -f <R>/var/lib/awg-gw/lan_vpn4.nft 2>/dev/null || true",
   "  слепок набора lan_vpn_nets4 не по форме — не загружен (наполнят списки)",
-  "  $ systemctl enable dnsmasq 2>/dev/null || true",
-  "  $ systemctl restart dnsmasq",
+  "  $ mkdir -p <R>/etc/awg-gw/dns",
+  "  $ install -m 0644 <R>/var/lib/awg-gw/dnsmasq.000002 <R>/etc/awg-gw/dns/dnsmasq.conf",
+  "  $ mkdir -p <R>/etc/awg-gw/dns/conf.d",
+  "  $ install -m 0644 <R>/var/lib/awg-gw/dnsmasq.000003 <R>/etc/awg-gw/dns/conf.d/awg-gw-base.conf",
+  "  $ mkdir -p <R>/etc/awg-gw/dns/conf.d",
+  "  $ install -m 0644 <R>/var/lib/awg-gw/dnsmasq.000004 <R>/etc/awg-gw/dns/conf.d/awg-gw-doh.conf",
+  "  $ mv -f <R>/var/lib/awg-gw/restore/awg-gw-vpn-user.conf <R>/etc/awg-gw/dns/conf.d/awg-gw-vpn-user.conf",
+  "  $ printf '# awg-bot (шлюз): личный список\\n' > <R>/etc/awg-gw/dns/conf.d/awg-gw-ru-user.conf",
+  "  $ mkdir -p <R>/etc/systemd/system",
+  "  $ install -m 0644 <R>/var/lib/awg-gw/dnsmasq.000005 <R>/etc/systemd/system/awg-gw-dns.service",
+  "  $ systemctl daemon-reload",
+  "  $ systemctl enable awg-gw-dns.service 2>/dev/null || true",
+  "  $ systemctl restart awg-gw-dns.service",
   "  списки — обновляет агент (первый раз через несколько минут); руками: <R>/usr/local/sbin/awg-lan-lists.sh",
   "",
   "── Проверка",
@@ -456,35 +458,19 @@
    "rc": 0
   },
   {
+   "cmd": "systemctl show -p MainPID --value awg-gw-dns.service",
+   "rc": 0
+  },
+  {
    "cmd": "ss -Hlnup 'sport = :53'",
    "rc": 0
   },
   {
-   "cmd": "mktemp '<R>/var/lib/awg-gw/dnsmasq.XXXXXX'",
+   "cmd": "dpkg-query -S '<T>/fake/dnsmasq'",
    "rc": 0
   },
   {
-   "cmd": "dnsmasq --help",
-   "rc": 0
-  },
-  {
-   "cmd": "mktemp '<R>/var/lib/awg-gw/dnsmasq.XXXXXX'",
-   "rc": 0
-  },
-  {
-   "cmd": "mktemp",
-   "rc": 0
-  },
-  {
-   "cmd": "systemctl cat dnsmasq.service",
-   "rc": 0
-  },
-  {
-   "cmd": "systemctl daemon-reload",
-   "rc": 0
-  },
-  {
-   "cmd": "sysctl -qw net.ipv4.conf.eth0.rp_filter=2",
+   "cmd": "apt-mark manual dnsmasq-base",
    "rc": 0
   },
   {
@@ -580,11 +566,47 @@
    "rc": 0
   },
   {
-   "cmd": "systemctl enable dnsmasq",
+   "cmd": "mktemp '<R>/var/lib/awg-gw/dnsmasq.XXXXXX'",
    "rc": 0
   },
   {
-   "cmd": "systemctl restart dnsmasq",
+   "cmd": "mktemp '<R>/var/lib/awg-gw/dnsmasq.XXXXXX'",
+   "rc": 0
+  },
+  {
+   "cmd": "dnsmasq --help",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp '<R>/var/lib/awg-gw/dnsmasq.XXXXXX'",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp '<R>/var/lib/awg-gw/dnsmasq.XXXXXX'",
+   "rc": 0
+  },
+  {
+   "cmd": "dnsmasq --test '--conf-file=<R>/etc/awg-gw/dns/dnsmasq.conf'",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl enable awg-gw-dns.service",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl restart awg-gw-dns.service",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl show -p MainPID --value awg-gw-dns.service",
+   "rc": 0
+  },
+  {
+   "cmd": "ss -Hlnup 'sport = :53'",
    "rc": 0
   },
   {
@@ -796,24 +818,40 @@
     ""
    ]
   },
-  "<R>/etc/dnsmasq.d/awg-gw-base.conf": {
+  "<R>/etc/awg-gw/dns/": {
+   "mode": "0755"
+  },
+  "<R>/etc/awg-gw/dns/dnsmasq.conf": {
    "mode": "0644",
-   "sha256": "0aa45497ea657195fa480b34f67db115f174d79c83fb77a6bd30df5f221956f8",
+   "sha256": "98e2b429c6f725d53550adf6f6400870ac63d5ec1b132ea15eb9ec5a5aa9a1cb",
+   "text": [
+    "# awg-bot (шлюз): резолвер локальной сети без VPN — свой экземпляр dnsmasq. Владелец — routing-gw-setup.sh.",
+    "bind-dynamic",
+    "cache-size=10000",
+    "pid-file=<R>/run/awg-gw-dns.pid",
+    "conf-dir=<R>/etc/awg-gw/dns/conf.d,*.conf",
+    ""
+   ]
+  },
+  "<R>/etc/awg-gw/dns/conf.d/": {
+   "mode": "0755"
+  },
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-base.conf": {
+   "mode": "0644",
+   "sha256": "5bb40c76c7bb65c46674dd922a09589a0bfb9dcd42232e5f7da27928245dd74e",
    "text": [
     "# awg-bot (шлюз): резолвер локальной сети без VPN. Владелец — routing-gw-setup.sh.",
-    "bind-dynamic",
     "listen-address=127.0.0.1,192.168.1.10",
     "no-resolv",
     "no-hosts",
     "server=10.8.1.1@awg0",
-    "cache-size=10000",
     "stop-dns-rebind",
     "rebind-localhost-ok",
     "filter-AAAA",
     ""
    ]
   },
-  "<R>/etc/dnsmasq.d/awg-gw-doh.conf": {
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-doh.conf": {
    "mode": "0644",
    "sha256": "cd535591b6b61507e5bae430b79931e43a060a0eeb50c8cca37fddbe92962288",
    "text": [
@@ -834,7 +872,7 @@
     ""
    ]
   },
-  "<R>/etc/dnsmasq.d/awg-gw-ru-user.conf": {
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-ru-user.conf": {
    "mode": "0644",
    "sha256": "a6de035e2402b34cce9ae04b4e95b9ab847f3ff335e8e316221a87f0070d35ae",
    "text": [
@@ -842,19 +880,11 @@
     ""
    ]
   },
-  "<R>/etc/dnsmasq.d/awg-gw-vpn-user.conf": {
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-vpn-user.conf": {
    "mode": "0644",
    "sha256": "8e3752773a3495db4947d2a042a68ac8e89f02f39cf8969ba46d9e8401602417",
    "text": [
     "nftset=/example.org/inet#awg_lan#lan_vpn4",
-    ""
-   ]
-  },
-  "<R>/etc/sysctl.d/98-awg-gw-lan.conf": {
-   "mode": "0644",
-   "sha256": "b6eb327429f40fad5e7ff8967abe6867c04509b40e8eada9575ccf6f318ad33b",
-   "text": [
-    "net.ipv4.conf.eth0.rp_filter = 2",
     ""
    ]
   },
@@ -893,6 +923,29 @@
     "[Network]",
     "ManageForeignRoutes=no",
     "ManageForeignRoutingPolicyRules=no",
+    ""
+   ]
+  },
+  "<R>/etc/systemd/system/awg-gw-dns.service": {
+   "mode": "0644",
+   "sha256": "69ad0299d22e6098ed7c66e4a0c045b5a43f517f952371dcf2090b5adcf386b9",
+   "text": [
+    "# awg-bot (шлюз): резолвер локальной сети без VPN. Владелец — routing-gw-setup.sh.",
+    "[Unit]",
+    "Description=awg-bot: резолвер локальной сети (шлюз)",
+    "After=network-online.target awg-quick@awg0.service",
+    "Wants=network-online.target awg-quick@awg0.service",
+    "StartLimitIntervalSec=0",
+    "",
+    "[Service]",
+    "Type=simple",
+    "ExecStart=<T>/fake/dnsmasq -k --conf-file=<R>/etc/awg-gw/dns/dnsmasq.conf",
+    "AmbientCapabilities=CAP_NET_ADMIN",
+    "Restart=on-failure",
+    "RestartSec=5",
+    "",
+    "[Install]",
+    "WantedBy=multi-user.target",
     ""
    ]
   },
@@ -946,7 +999,7 @@
   },
   "<R>/etc/systemd/system/awg-quick@awg0.service.d/awg-gw.conf": {
    "mode": "0644",
-   "sha256": "14f22696793c5d7efcc93d5b848bebf6277913eb1408bfd3450705f49193e88a",
+   "sha256": "bb7ab55b0e1ad032d0127fcaef6973f11f39f4091ecf98df10b43543d68f573f",
    "text": [
     "[Unit]",
     "StartLimitIntervalSec=0",
@@ -954,21 +1007,7 @@
     "[Service]",
     "Restart=on-failure",
     "RestartSec=10",
-    "ExecStartPost=-/bin/systemctl --no-block try-restart dnsmasq.service",
-    ""
-   ]
-  },
-  "<R>/etc/systemd/system/dnsmasq.service.d/": {
-   "mode": "0755"
-  },
-  "<R>/etc/systemd/system/dnsmasq.service.d/awg-gw.conf": {
-   "mode": "0644",
-   "sha256": "0d677b13394bd526129128348b4d450b8cae7581e2312ef3a097ae760eddbe6c",
-   "text": [
-    "# awg-bot (шлюз): оверрайд dnsmasq под локальную сеть без VPN.",
-    "[Service]",
-    "Restart=on-failure",
-    "RestartSec=5",
+    "ExecStartPost=-/bin/systemctl --no-block try-restart awg-gw-dns.service",
     ""
    ]
   },
@@ -998,6 +1037,10 @@
   "<R>/usr/local/sbin/routing-gw-setup.sh": {
    "mode": "0755",
    "text": "= script"
+  },
+  "<R>/var/lib/apt/extended_states": {
+   "mode": "0644",
+   "text": "seed"
   },
   "<R>/var/lib/awg-gw/lan_vpn4.nft": {
    "mode": "0644",

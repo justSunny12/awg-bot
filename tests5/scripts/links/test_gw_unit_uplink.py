@@ -36,10 +36,10 @@ def script() -> str:
 
 
 def _unit_block(script: str) -> str:
-    """Раздел «Автозапуск»: от записи юнита до выставления прав."""
-    start = script.index('cat > "$UNIT" <<UNITEOF')
-    end = script.index('chmod 0600 "$UNIT"', start)
-    return script[start:script.index("\n", end) + 1]
+    """Раздел «Автозапуск»: от сборки текста юнита до записи и перечитывания."""
+    start = script.index('_unit_old="$(cat "$UNIT"')
+    end = script.index("run systemctl daemon-reload\nfi\n", start)
+    return script[start:end + len("run systemctl daemon-reload\nfi\n")]
 
 
 def _step0(script: str) -> str:
@@ -72,7 +72,7 @@ class _Unit:
         }
 
     def write(self, script: str) -> subprocess.CompletedProcess:
-        return _sh("set -e\n" + _unit_block(script), self.env)
+        return _sh("set -e\nsay() { :; }\nrun() { :; }\n" + _unit_block(script), self.env)
 
     def text(self) -> str:
         return self.path.read_text(encoding="utf-8")

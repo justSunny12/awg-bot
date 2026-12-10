@@ -20,6 +20,10 @@
   }
  ],
  "tree": {
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-base.conf": {
+   "mode": "0644",
+   "text": "seed"
+  },
   "<R>/var/lib/awg-gw/": {
    "mode": "0755"
   },

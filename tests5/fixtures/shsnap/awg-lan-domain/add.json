@@ -30,11 +30,11 @@
    "rc": 0
   },
   {
-   "cmd": "dnsmasq --test '--conf-dir=<R>/etc/dnsmasq.d,.dpkg-dist,.dpkg-old,.dpkg-new'",
+   "cmd": "dnsmasq --test '--conf-file=<R>/etc/awg-gw/dns/dnsmasq.conf'",
    "rc": 0
   },
   {
-   "cmd": "systemctl restart dnsmasq",
+   "cmd": "systemctl restart awg-gw-dns.service",
    "rc": 0
   },
   {
@@ -81,14 +81,14 @@
    "mode": "0644",
    "text": "seed"
   },
-  "<R>/etc/dnsmasq.d/awg-gw-ru-user.conf": {
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-ru-user.conf": {
    "mode": "0644",
    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
    "text": [
     ""
    ]
   },
-  "<R>/etc/dnsmasq.d/awg-gw-vpn-feed.conf": {
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-vpn-feed.conf": {
    "mode": "0644",
    "sha256": "c2092971b3388f60441e5b0a36cc61b457444c7907a07c1080df8aae7c75ad7e",
    "text": [
@@ -97,7 +97,7 @@
     ""
    ]
   },
-  "<R>/etc/dnsmasq.d/awg-gw-vpn-user.conf": {
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-vpn-user.conf": {
    "mode": "0644",
    "sha256": "4939d5c0ed0cb6afdf69510214105a8229ec95293dde8bce8d56e6fcd9970e09",
    "text": [

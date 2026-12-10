@@ -7,7 +7,7 @@ from tests5.kit.shkit import Case, rule
 
 DOM = ("awg-lan-domain.sh", "LAN_DOMAIN:DOMEOF")
 SVC = ("awg-lan-services.sh", "LAN_SERVICES:SVCEOF")
-D = "/etc/dnsmasq.d"
+D = "/etc/awg-gw/dns/conf.d"
 VPN, RU = f"{D}/awg-gw-vpn-user.conf", f"{D}/awg-gw-ru-user.conf"
 PEER = f"{D}/awg-gw-peer-services.conf"
 GWST = "/etc/awg-gw/gateway.status"
@@ -71,6 +71,8 @@ def _dom(name: str, argv: tuple[str, ...], **kw) -> Case:
 
 
 def _svc_case(name: str, argv: tuple[str, ...], **kw) -> Case:
+    # каталог дополнений на хосте с транзитом уже есть (его кладёт обвязка)
+    kw["seed"] = {f"{D}/awg-gw-base.conf": "listen-address=127.0.0.1\n", **kw.get("seed", {})}
     return Case(SVC[0], name, argv, helper=SVC[1], **kw)
 
 
@@ -81,7 +83,7 @@ CASES = [
     _dom("sync.unchanged", ("sync", IN), seed={IN: "vpn example.com\nvpn old.example.net\nru example.ru\n", **LISTS}),
     _dom("sync.bad-line", ("sync", IN), seed={IN: "vpn example.org\nvia example.com\n", **LISTS}),
     _dom("sync.restart-fails", ("sync", IN), seed={IN: SYNC_IN, **LISTS},
-         rules=(rule("systemctl restart dnsmasq", rc=1, times=1), *DIGS)),
+         rules=(rule("systemctl restart awg-gw-dns.service", rc=1, times=1), *DIGS)),
     _dom("sync.test-fails", ("sync", IN), seed={IN: SYNC_IN, **LISTS},
          rules=(rule("dnsmasq --test *", rc=1), *DIGS)),
     _dom("sync.lock-busy", ("sync", IN), seed={IN: SYNC_IN, **LISTS}, rules=(rule("flock -w 60 9", rc=1),)),
@@ -98,8 +100,9 @@ CASES = [
     _svc_case("put.test-fails", ("<T>/in/peer.conf",), seed={"<T>/in/peer.conf": _svc(), PEER: "local=/awg.internal/\n"},
               rules=(rule("dnsmasq --test *", rc=1),)),
     _svc_case("put.restart-fails", ("<T>/in/peer.conf",), seed={"<T>/in/peer.conf": _svc(), PEER: "local=/awg.internal/\n"},
-              rules=(rule("systemctl restart dnsmasq", rc=1, times=1),)),
+              rules=(rule("systemctl restart awg-gw-dns.service", rc=1, times=1),)),
     _svc_case("remove", (), seed={PEER: _svc()}),
-    _svc_case("remove.restart-fails", (), seed={PEER: _svc()}, rules=(rule("systemctl restart dnsmasq", rc=1, times=1),)),
+    _svc_case("remove.restart-fails", (), seed={PEER: _svc()},
+              rules=(rule("systemctl restart awg-gw-dns.service", rc=1, times=1),)),
     _svc_case("remove.nothing", ()),
 ]

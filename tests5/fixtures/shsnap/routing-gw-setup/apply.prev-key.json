@@ -22,7 +22,7 @@
   "── 0. Шлюзовое устройство",
   "  это помеченный шлюз: аплинк awg0",
   "  $ mkdir -p <R>/etc/systemd/system/awg-quick@awg0.service.d",
-  "  $ printf '[Unit]\\nStartLimitIntervalSec=0\\n\\n[Service]\\nRestart=on-failure\\nRestartSec=10\\nExecStartPost=-/bin/systemctl --no-block try-restart dnsmasq.service\\n' > <R>/etc/systemd/system/awg-quick@awg0.service.d/awg-gw.conf",
+  "  $ printf '[Unit]\\nStartLimitIntervalSec=0\\n\\n[Service]\\nRestart=on-failure\\nRestartSec=10\\nExecStartPost=-/bin/systemctl --no-block try-restart awg-gw-dns.service\\n' > <R>/etc/systemd/system/awg-quick@awg0.service.d/awg-gw.conf",
   "  $ systemctl daemon-reload",
   "",
   "── 1. Конфиг и подъём awglink",
@@ -688,7 +688,7 @@
   },
   "<R>/etc/systemd/system/awg-quick@awg0.service.d/awg-gw.conf": {
    "mode": "0644",
-   "sha256": "14f22696793c5d7efcc93d5b848bebf6277913eb1408bfd3450705f49193e88a",
+   "sha256": "bb7ab55b0e1ad032d0127fcaef6973f11f39f4091ecf98df10b43543d68f573f",
    "text": [
     "[Unit]",
     "StartLimitIntervalSec=0",
@@ -696,7 +696,7 @@
     "[Service]",
     "Restart=on-failure",
     "RestartSec=10",
-    "ExecStartPost=-/bin/systemctl --no-block try-restart dnsmasq.service",
+    "ExecStartPost=-/bin/systemctl --no-block try-restart awg-gw-dns.service",
     ""
    ]
   },

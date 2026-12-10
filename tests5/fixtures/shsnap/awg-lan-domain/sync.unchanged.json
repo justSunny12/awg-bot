@@ -33,11 +33,11 @@
    "mode": "0644",
    "text": "seed"
   },
-  "<R>/etc/dnsmasq.d/awg-gw-ru-user.conf": {
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-ru-user.conf": {
    "mode": "0644",
    "text": "seed"
   },
-  "<R>/etc/dnsmasq.d/awg-gw-vpn-user.conf": {
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-vpn-user.conf": {
    "mode": "0644",
    "text": "seed"
   },

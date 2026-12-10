@@ -21,7 +21,7 @@
   "── 0. Шлюзовое устройство",
   "  это помеченный шлюз: аплинк awg0",
   "  $ mkdir -p <R>/etc/systemd/system/awg-quick@awg0.service.d",
-  "  $ printf '[Unit]\\nStartLimitIntervalSec=0\\n\\n[Service]\\nRestart=on-failure\\nRestartSec=10\\nExecStartPost=-/bin/systemctl --no-block try-restart dnsmasq.service\\n' > <R>/etc/systemd/system/awg-quick@awg0.service.d/awg-gw.conf",
+  "  $ printf '[Unit]\\nStartLimitIntervalSec=0\\n\\n[Service]\\nRestart=on-failure\\nRestartSec=10\\nExecStartPost=-/bin/systemctl --no-block try-restart awg-gw-dns.service\\n' > <R>/etc/systemd/system/awg-quick@awg0.service.d/awg-gw.conf",
   "  $ systemctl daemon-reload",
   "",
   "── 1. Конфиг и подъём awglink",
@@ -69,13 +69,18 @@
   "",
   "── 5. VPN-транзит",
   "  выключено — снимаю своё",
-  "  $ rm -f <R>/etc/dnsmasq.d/awg-gw-base.conf",
+  "  $ rm -f <R>/etc/systemd/system/awg-gw-dns.service",
+  "  $ systemctl daemon-reload 2>/dev/null || true",
+  "  $ rm -f <R>/etc/awg-gw/dns/conf.d/awg-gw-base.conf",
+  "  $ rm -f <R>/etc/awg-gw/dns/dnsmasq.conf",
   "  $ mkdir -p <R>/var/lib/awg-gw/restore",
-  "  $ mv -f <R>/etc/dnsmasq.d/awg-gw-ru-user.conf <R>/var/lib/awg-gw/restore/awg-gw-ru-user.conf",
-  "  $ systemctl disable --now dnsmasq 2>/dev/null || true",
-  "  $ rm -f <R>/etc/awg-gw/dnsmasq.installed",
+  "  $ mv -f <R>/etc/awg-gw/dns/conf.d/awg-gw-ru-user.conf <R>/var/lib/awg-gw/restore/awg-gw-ru-user.conf",
+  "  $ rmdir <R>/etc/awg-gw/dns/conf.d 2>/dev/null || true",
+  "  $ rmdir <R>/etc/awg-gw/dns 2>/dev/null",
+  "  снято: юнит awg-gw-dns.service, каталог <R>/etc/awg-gw/dns",
   "  $ nft delete table inet awg_lan",
   "  $ rm -f <R>/etc/awg-gw/lan.nft",
+  "  $ rm -f <R>/etc/sysctl.d/98-awg-gw-lan.conf",
   "  $ rm -f <R>/usr/local/sbin/awg-lan-lists.sh",
   "",
   "── Проверка",
@@ -436,7 +441,11 @@
    "rc": 0
   },
   {
-   "cmd": "systemctl disable --now dnsmasq",
+   "cmd": "systemctl disable --now awg-gw-dns.service",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
    "rc": 0
   },
   {
@@ -608,6 +617,10 @@
     ""
    ]
   },
+  "<R>/etc/dnsmasq.d/omv.conf": {
+   "mode": "0644",
+   "text": "seed"
+  },
   "<R>/etc/sysctl.d/99-awgbot-gw.conf": {
    "mode": "0644",
    "sha256": "34d270ef3a8940282d389bf0fa69b3652407c7348279969ab8b68a7df9e2f86f",
@@ -696,7 +709,7 @@
   },
   "<R>/etc/systemd/system/awg-quick@awg0.service.d/awg-gw.conf": {
    "mode": "0644",
-   "sha256": "14f22696793c5d7efcc93d5b848bebf6277913eb1408bfd3450705f49193e88a",
+   "sha256": "bb7ab55b0e1ad032d0127fcaef6973f11f39f4091ecf98df10b43543d68f573f",
    "text": [
     "[Unit]",
     "StartLimitIntervalSec=0",
@@ -704,7 +717,7 @@
     "[Service]",
     "Restart=on-failure",
     "RestartSec=10",
-    "ExecStartPost=-/bin/systemctl --no-block try-restart dnsmasq.service",
+    "ExecStartPost=-/bin/systemctl --no-block try-restart awg-gw-dns.service",
     ""
    ]
   },
@@ -739,10 +752,12 @@
   }
  },
  "gone": [
-  "<R>/etc/awg-gw/dnsmasq.installed",
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-base.conf",
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-ru-user.conf",
+  "<R>/etc/awg-gw/dns/dnsmasq.conf",
   "<R>/etc/awg-gw/lan.nft",
-  "<R>/etc/dnsmasq.d/awg-gw-base.conf",
-  "<R>/etc/dnsmasq.d/awg-gw-ru-user.conf",
+  "<R>/etc/sysctl.d/98-awg-gw-lan.conf",
+  "<R>/etc/systemd/system/awg-gw-dns.service",
   "<R>/usr/local/sbin/awg-lan-lists.sh"
  ]
 }

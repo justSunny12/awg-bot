@@ -179,7 +179,8 @@ def test_the_mark_paths_agree():
     assert etc
     assert re.search(r'^ETC_DIR="' + re.escape(etc.group(1)) + '"', INSTALLER, re.M)
     gw = (ROOT / "install" / "routing-gw-setup.sh").read_text(encoding="utf-8")
-    assert 'DNSMASQ_MARK="$GW_ETC/dnsmasq.installed"' in gw and re.search(r'^GW_ETC="/etc/awg-gw"', gw, re.M)
+    # обвязка шлюза метку больше не кладёт (свой экземпляр резолвера); снятие ищет прежнюю
+    assert "dnsmasq.installed" not in gw and re.search(r'^GW_ETC="/etc/awg-gw"', gw, re.M)
     tail = _func(CLI, "cmd_post_uninstall")
     assert '"$ETC_DIR/dnsmasq.installed"' not in tail and "/etc/awg-gw/dnsmasq.installed" in tail
     assert "dnsmasq.installed" not in _func(INSTALLER, "wipe_previous")

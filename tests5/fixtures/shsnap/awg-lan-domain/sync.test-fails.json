@@ -25,7 +25,7 @@
    "rc": 0
   },
   {
-   "cmd": "dnsmasq --test '--conf-dir=<R>/etc/dnsmasq.d,.dpkg-dist,.dpkg-old,.dpkg-new'",
+   "cmd": "dnsmasq --test '--conf-file=<R>/etc/awg-gw/dns/dnsmasq.conf'",
    "rc": 1
   }
  ],
@@ -38,11 +38,11 @@
    "mode": "0644",
    "text": "seed"
   },
-  "<R>/etc/dnsmasq.d/awg-gw-ru-user.conf": {
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-ru-user.conf": {
    "mode": "0644",
    "text": "seed"
   },
-  "<R>/etc/dnsmasq.d/awg-gw-vpn-user.conf": {
+  "<R>/etc/awg-gw/dns/conf.d/awg-gw-vpn-user.conf": {
    "mode": "0644",
    "text": "seed"
   },

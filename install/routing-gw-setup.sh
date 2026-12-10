@@ -73,16 +73,18 @@
 #      прежние без метки — на линке, аплинке и линке к резерву (не на
 #      интерфейсе локальной сети: там такое мог поставить чужой файервол);
 #   4) автозапуск: юнит зовёт этот же скрипт, таблица ставится ДО подъёма линка;
-#      юнит переписывается целиком на каждом запуске и ставится с правами 0600
+#      текст юнита собирается целиком на каждом запуске, файл пишется (права 0600)
+#      только при изменённом тексте — иначе systemd считает его изменённым на диске
 #      (TimeoutStartSec=15min — полный прогон с apt на загрузке идёт минуты;
 #      RestartSec=60 — постоянный отказ не крутит apt/nft каждые 10 с);
-#      daemon-reload — только если текст юнита изменился, enable — только если
+#      daemon-reload — тоже только тогда, enable — только если
 #      юнит ещё не включён. Аплинку — оверрайд awg-quick@<аплинк>.service.d/
 #      awg-gw.conf (сверяется по содержимому): StartLimitIntervalSec=0,
-#      Restart=on-failure и ExecStartPost=try-restart dnsmasq — перечитать
-#      апстрим @<аплинк> после его подъёма;
+#      Restart=on-failure и ExecStartPost=try-restart awg-gw-dns.service —
+#      перечитать апстрим @<аплинк> после его подъёма;
 #   5) при LAN_MODE=1 — VPN-транзит (локальная сеть за шлюзом без VPN на
-#      устройствах): dnsmasq на адресе шлюза в локальной сети (bind-dynamic, апстрим
+#      устройствах): свой экземпляр dnsmasq (юнит awg-gw-dns.service, каталог
+#      /etc/awg-gw/dns) на адресе шлюза в локальной сети (апстрим
 #      через АПЛИНК, NXDOMAIN на DoH-эндпоинты), ВТОРАЯ таблица inet awg_lan
 #      (наборы lan_vpn4/lan_vpn_nets4/lan_ru4, метка в туннель, маскарад в
 #      локальную сеть) и скрипты списков в /usr/local/sbin — awg-lan-lists.sh
@@ -119,26 +121,37 @@
 #      /var/lib/awg-gw/feed; в lists.status тогда source=channel, иначе net.
 #      Скрипты awg-lan-*.sh пишутся во временный файл и подменяются mv:
 #      запущенный экземпляр дочитывает свой прежний inode. Копии для отката
-#      конфигов dnsmasq все три держат в /var/lib/awg-gw/rollback, НЕ в
-#      conf-dir: Debian читает оттуда всё, кроме .dpkg-*, и копия грузилась бы
-#      вместе с новым файлом.
+#      конфигов резолвера все три держат в /var/lib/awg-gw/rollback, НЕ в
+#      каталоге дополнений экземпляра: оттуда он читает каждый *.conf.
 #      Таблица пишется БЕЗ delete table: наборы наполняет dnsmasq на лету, и
 #      реассерт обязан их сохранить — пересобираются только цепочки. Личные
 #      списки при снятии уходят в /var/lib/awg-gw/restore, и следующее
-#      включение берёт их оттуда; нет — пустые заготовки. Занят :53
-#      не-dnsmasq — честный отказ ДО
-#      apt, код причины в статусе (LAN_ERROR=<код> из перечня LanFail
-#      агента), фраза человеку — только в выводе; остальная обвязка при
-#      этом стоит. Юниту
-#      dnsmasq — оверрайд dnsmasq.service.d/awg-gw.conf: Restart=on-failure и
-#      выключенный хук resolvconf Debian (если он в юните); БЕЗ After/Wants
-#      awg-quick@<аплинк> — у dnsmasq Before=nss-lookup.target, у awg-quick@
-#      After=nss-lookup.target, цикл упорядочивания; dnsmasq после аплинка
-#      перечитывает оверрайд аплинка (п.4). Имена Endpoint аплинка и линка
+#      включение берёт их оттуда; нет — пустые заготовки.
+#      Резолвер — свой экземпляр, не системная служба: юнит awg-gw-dns.service
+#      (`dnsmasq -k --conf-file=/etc/awg-gw/dns/dnsmasq.conf`), главный файл с
+#      однократными ключами (bind-dynamic, cache-size, свой pid-файл,
+#      conf-dir своего conf.d/), в conf.d — свои файлы и списки помощников.
+#      Системные dnsmasq.service, /etc/dnsmasq.d, /etc/default/dnsmasq и
+#      дополнения чужого юнита скрипт не пишет, не перезапускает и не
+#      выключает: на шлюзе их может вести OMV или его плагин. Нужна только
+#      программа — пакет dnsmasq-base, всегда помеченный установленным вручную.
+#      Порт 53 на нашем адресе (или на всех адресах IPv4) держит не свой
+#      экземпляр — честный отказ ДО apt с именем процесса, чужое не тронуто;
+#      код причины в статусе (LAN_ERROR=<код> из перечня LanFail агента),
+#      фраза человеку — только в выводе; остальная обвязка при этом стоит.
+#      Перед рестартом — dnsmasq --test главным файлом; после рестарта — до
+#      ~3 с ожидание факта: каждый наш адрес держит MainPID своего юнита. Отказ
+#      проверки, рестарта или привязки возвращает прежние свои файлы; порт
+#      после ожидания держит чужой — отказ «порт занят» с его именем. Юнит —
+#      после аплинка (апстрим @<аплинк>), перезапуск без лимита; адрес
+#      локальной сети после загрузки или «Применить» OMV может появиться позже —
+#      bind-dynamic займёт его, когда появится, экземпляр не падает;
+#      после подъёма аплинка экземпляр перечитывает оверрайд аплинка (п.4).
+#      Имена Endpoint аплинка и линка
 #      резолвятся через DNS роутера (VIA4, шлюз маршрута по умолчанию) строками
 #      server=/<имя>/<адрес> в awg-gw-base.conf — мимо ещё не поднятого
-#      туннеля. Метка «dnsmasq ставили мы» (при снятии режима гасит демон) —
-#      только если dnsmasq до этого не было. Включение и снятие режима идут
+#      туннеля. Снятие режима выключает свой юнит и снимает свои файлы и
+#      называет, что сняло и что нет. Включение и снятие режима идут
 #      под lists.lock (ждут до 120 с): скрипт фидов пишет те же файлы. Фид
 #      подсетей скачался не весь — набор lan_vpn_nets4 только дополняется, без
 #      flush. apt — с
@@ -210,9 +223,10 @@
 # остаётся accept. avahi-daemon не ставит (он начал бы объявлять шлюз) —
 # только avahi-utils рядом с уже запущенным демоном и только при заданных своих
 # подсетях (LAN_SUBNETS).
-# /etc/default/dnsmasq не трогает: DNSMASQ_EXCEPT init-скрипт Debian превращает
-# в except-interface, а тот перекрывает listen-address; файл, созданный до
-# пакета, ронял бы dpkg.
+# Системный dnsmasq (служба, /etc/dnsmasq.d, /etc/default/dnsmasq) не трогает:
+# у резолвера транзита свой экземпляр. Файл sysctl с ключом конкретного
+# интерфейса не пишет: хватает all.rp_filter, а ключ интерфейса, которого при
+# загрузке ещё нет, может уронить «Применить» OMV.
 #
 # ОКРУЖЕНИЕ. Первую группу закрепляет юнит awg-link-gw строками Environment= —
 # значения приезжают с ВПС. Первый полный прогон (конец подключения командой,
@@ -453,12 +467,16 @@ GW_STATUS_FILE="$GW_ETC/gateway.status"       # что решил скрипт �
 # локальная сеть без VPN: вторая таблица nft, dnsmasq, списки
 LAN_TABLE="inet awg_lan"
 LAN_FILE="$GW_ETC/lan.nft"            # после GW_ETC — иначе уедет в корень ФС
-LAN_SYSCTL="/etc/sysctl.d/98-awg-gw-lan.conf"
-DNSMASQ_D="/etc/dnsmasq.d"
-DNSMASQ_OVR="/etc/systemd/system/dnsmasq.service.d/awg-gw.conf"
+LAN_SYSCTL="/etc/sysctl.d/98-awg-gw-lan.conf"   # прежних выпусков: ключ интерфейса — снимается
 LAN_DUMP="/var/lib/awg-gw"                # слепки наборов: грузятся при старте до фидов
-DNSMASQ_DEFAULT="/etc/default/dnsmasq"
-DNSMASQ_MARK="$GW_ETC/dnsmasq.installed"  # dnsmasq ставили мы — при снятии выключаем
+# Свой экземпляр резолвера локальной сети: юнит, главный файл, каталог дополнений.
+DNS_UNIT="awg-gw-dns.service"
+DNS_UNIT_FILE="/etc/systemd/system/$DNS_UNIT"
+GW_DNS="$GW_ETC/dns"
+DNS_MAIN="$GW_DNS/dnsmasq.conf"
+DNSMASQ_D="$GW_DNS/conf.d"
+DNS_PID="/run/awg-gw-dns.pid"
+DNS_LEFT=""                               # что снятие своего резолвера снять не смогло
 # Локальные подсети и резолвер — те же фильтры, что у чужих подсетей ниже.
 LAN_SUBNETS="$(printf '%s' "${LAN_SUBNETS:-}" | tr -cd '0-9./ ' | tr ' ' '\n' \
     | grep -E '^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$' | paste -sd' ' - 2>/dev/null || true)"
@@ -557,19 +575,208 @@ fwd_rollback() {               # $@ = свои интерфейсы (прави�
 
 # ── локальная сеть без VPN: помощники ────────
 LAN_IF=""; LAN_ADDR=""; LAN_ERROR=""
-dn_set_elsewhere() {           # $1 = regex: ключ dnsmasq уже задан в ДРУГОМ файле?
-    # Debian запускает демон с conf-dir=/etc/dnsmasq.d,.dpkg-dist,.dpkg-old,
-    # .dpkg-new: читается ВСЁ, кроме этих суффиксов — и .bak, и .tmp тоже.
-    for _f in /etc/dnsmasq.conf "$DNSMASQ_D"/*; do
-        [ -f "$_f" ] || continue
-        case "$_f" in */awg-gw-base.conf|*.dpkg-dist|*.dpkg-old|*.dpkg-new) continue ;; esac
-        grep -qsE "$1" "$_f" && return 0
+# Свои файлы резолвера, заменённые или снятые этим прогоном: «путь|копия прежнего»
+# через пробел, «-» — файла не было. Отказ проверки, рестарта или привязки
+# возвращает их, а не оставляет локальную сеть без DNS на нашем же битом конфиге.
+DNS_STAGED=""; DNS_UNIT_CHANGED=0
+dns_main_pid() {               # MainPID своего юнита или пусто (не запущен, не узнать)
+    _p="$(systemctl show -p MainPID --value "$DNS_UNIT" 2>/dev/null || true)"
+    case "$_p" in ''|0|*[!0-9]*) ;; *) printf '%s' "$_p" ;; esac
+}
+port53_list() {                # слушатели :53 строками «адрес ,pid,…, имя», адрес без %интерфейса
+    # вывод — в переменную, не конвейером: awk, вышедший раньше, ронял бы ss по SIGPIPE
+    _l="$(ss -Hlnup 'sport = :53' 2>/dev/null || true)"
+    [ -n "$_l" ] || return 0
+    # У сокета бывает несколько владельцев (дети dnsmasq наследуют сокеты TCP), и
+    # первым в строке может стоять не главный процесс — берём все pid строки.
+    printf '%s\n' "$_l" | awk '{
+        loc = $4; sub(/:53$/, "", loc); sub(/%.*/, "", loc)
+        pids = ","; rest = $0
+        while (match(rest, /pid=[0-9]+/)) { pids = pids substr(rest, RSTART + 4, RLENGTH - 4) ","; rest = substr(rest, RSTART + RLENGTH) }
+        if (pids == ",") pids = ",?,"
+        name = "?"; if (match($0, /\(\("[^"]*"/)) name = substr($0, RSTART + 3, RLENGTH - 4)
+        print loc, pids, name }'
+}
+# Чужой слушатель :53 на нашем адресе или на всех адресах IPv4 → «имя адрес», иначе
+# пусто. Свой экземпляр (MainPID своего юнита) не в счёт; [::] без IPv4 и системный
+# резолвер на 127.0.0.53/54 нашим адресам не мешают.
+port53_busy() {
+    _mine="$(dns_main_pid)"
+    port53_list | while read -r _a _p _n; do
+        case "$_a" in 0.0.0.0|\*|127.0.0.1|"$LAN_ADDR") ;; *) continue ;; esac
+        if [ -n "$_mine" ]; then case "$_p" in *",$_mine,"*) continue ;; esac; fi
+        printf '%s %s\n' "$_n" "$_a"; break
     done
+    return 0
+}
+APT_STATES="/var/lib/apt/extended_states"
+dns_pkg_manual() {             # пакет-владелец программы dnsmasq с флагом «авто» → вручную
+    _own="$(dpkg-query -S "$(command -v dnsmasq)" 2>/dev/null | sed -n 's/^\([^ :,]*\)[^ ]*: \/.*/\1/p' | head -n 1)"
+    # программа не из пакета или пакет не узнать — autoremove её не снимет, метить нечего
+    [ -n "$_own" ] || return 0
+    awk -v p="$_own" '/^Package:/ { cur = $2 } /^$/ { cur = "" }
+        cur == p && /^Auto-Installed: *1[[:space:]]*$/ { auto = 1 } END { exit !auto }' "$APT_STATES" 2>/dev/null || return 0
+    run_t '>/dev/null 2>&1' apt-mark manual "$_own" >/dev/null 2>&1 \
+        || say "  $_own не помечен установленным вручную — autoremove может снять его вместе с пакетом, который его привёл"
+}
+port53_refuse() {              # $1 = «имя адрес» чужого слушателя
+    lan_fail lan_port53 "порт 53 на ${1#* } держит чужой процесс «${1%% *}» — его не трогаю; освободи порт и примени ещё раз"
+}
+dns_bound() {                  # каждый наш адрес держит MainPID своего юнита?
+    _mine="$(dns_main_pid)"
+    [ -n "$_mine" ] || return 1
+    _held="$(port53_list | awk -v p="$_mine" 'index($2, "," p ",") { print $1 }')"
+    for _a in 127.0.0.1 "$LAN_ADDR"; do
+        printf '%s\n' "$_held" | grep -qxF -- "$_a" || return 1
+    done
+    return 0
+}
+dns_put() {                    # $1 = временный файл, $2 = свой путь; тот же текст — не трогаем (код 1)
+    if [ -f "$2" ] && cmp -s "$1" "$2"; then rm -f "$1"; return 1; fi
+    _prev=-
+    if [ -f "$2" ] && [ "$MODE" != "plan" ]; then _prev="$(mktemp "$LAN_DUMP/dns-prev.XXXXXX")"; cp -p "$2" "$_prev"; fi
+    run mkdir -p "$(dirname "$2")"
+    run install -m 0644 "$1" "$2"; rm -f "$1"
+    DNS_STAGED="$DNS_STAGED $2|$_prev"
+    return 0
+}
+dns_drop() {                   # $1 = свой файл: снять, прежний — в копию для отката; нет файла — код 1
+    [ -f "$1" ] || return 1
+    _prev=-
+    if [ "$MODE" != "plan" ]; then _prev="$(mktemp "$LAN_DUMP/dns-prev.XXXXXX")"; cp -p "$1" "$_prev"; fi
+    run rm -f "$1"
+    DNS_STAGED="$DNS_STAGED $1|$_prev"
+    return 0
+}
+dns_commit() {                 # правка удалась — копии прежних прочь
+    for _e in $DNS_STAGED; do _p="${_e#*|}"; [ "$_p" = "-" ] || rm -f "$_p"; done
+    DNS_STAGED=""
+}
+DNS_UNDONE=0                   # отказ вернул прежние свои файлы (было что возвращать)
+dns_undo() {                   # прежние свои файлы назад; $1 = 1 — экземпляр поднять на них
+    DNS_UNDONE=0; _unit_new=0
+    for _e in $DNS_STAGED; do
+        DNS_UNDONE=1
+        _d="${_e%%|*}"; _p="${_e#*|}"
+        if [ "$_p" != "-" ]; then
+            cp -p "$_p" "$_d" && rm -f "$_p"
+        else
+            case "$_d" in
+                # файл нового юнита — только после его остановки (ниже): без файла
+                # работающий экземпляр было бы уже не остановить
+                "$DNS_UNIT_FILE") _unit_new=1 ;;
+                # личные списки — данные человека: в restore/, откуда их возьмёт следующее включение
+                */awg-gw-vpn-user.conf|*/awg-gw-ru-user.conf)
+                    mkdir -p "$LAN_DUMP/restore" && mv -f "$_d" "$LAN_DUMP/restore/" ;;
+                *) rm -f "$_d" ;;
+            esac
+        fi
+    done
+    DNS_STAGED=""
+    if [ "$_unit_new" = "1" ] || [ ! -f "$DNS_MAIN" ]; then
+        # юнита до прогона не было или первое включение не поднялось: юнит без
+        # конфига падал бы на каждой загрузке. Файл — только после удачного
+        # выключения, как при снятии: иначе остались бы ссылка автозагрузки на
+        # несуществующий юнит и процесс, которого уже не остановить; файл на
+        # месте — следующее снятие повторит выключение.
+        if systemctl disable --now "$DNS_UNIT" >/dev/null 2>&1; then
+            [ "$_unit_new" = "0" ] || rm -f "$DNS_UNIT_FILE"
+        else
+            say "  НЕ снято: юнит $DNS_UNIT (не выключился) — сними руками"
+        fi
+        systemctl daemon-reload 2>/dev/null || true
+    fi
+    if [ ! -f "$DNS_MAIN" ]; then
+        rmdir "$DNSMASQ_D" "$GW_DNS" 2>/dev/null || true
+        say "  новые файлы резолвера сняты"
+        return 0
+    fi
+    [ "$DNS_UNDONE" = "0" ] || say "  файлы резолвера возвращены к прежним"
+    [ "$_unit_new" = "0" ] || return 0
+    if [ "$DNS_UNIT_CHANGED" = "1" ]; then systemctl daemon-reload 2>/dev/null || true; fi
+    if [ "$1" = "1" ]; then systemctl restart "$DNS_UNIT" 2>/dev/null || true; fi
+    return 0
+}
+dns_restart() {                # проверка, перезапуск своего юнита, ожидание привязки; отказ — прежнее своё назад
+    _why=""; _busy=""
+    # Синтаксис — ДО рестарта, тем же главным файлом, что даёт экземпляру юнит. Его
+    # отказ в журнал юнита не попадает — первая строка вывода идёт во фразу.
+    if [ "$MODE" != "plan" ] && command -v dnsmasq >/dev/null 2>&1 \
+            && ! _err="$(dnsmasq --test "--conf-file=$DNS_MAIN" 2>&1 >/dev/null)"; then
+        dns_undo 0
+        _err="$(printf '%s\n' "$_err" | sed -n '/./{p;q;}')"
+        _ret=""; [ "$DNS_UNDONE" = "0" ] || _ret="; прежние файлы резолвера возвращены"
+        lan_fail dnsmasq_test "dnsmasq --test отверг конфиг резолвера: ${_err:-без вывода}$_ret"
+        return 1
+    else
+        if [ "$DNS_UNIT_CHANGED" = "1" ]; then run systemctl daemon-reload; fi
+        run_t '2>/dev/null || true' systemctl enable "$DNS_UNIT" 2>/dev/null || true
+        if ! run systemctl restart "$DNS_UNIT"; then
+            dns_undo 1
+            _why="резолвер не запустился"
+        elif [ "$MODE" != "plan" ]; then
+            # restart отвечает, когда процесс запущен, а не когда он занял порт: адреса
+            # локальной сети ещё нет, или порт успел занять другой — экземпляр жив, а
+            # DNS нет. Ждём факта: каждый наш адрес держит MainPID своего юнита.
+            _i=0
+            until dns_bound; do
+                _i=$((_i + 1))
+                if [ "$_i" -ge 15 ]; then
+                    # порт за это время занял другой — тот же отказ, что и до правок
+                    _busy="$(port53_busy)"
+                    dns_undo 1
+                    _why="резолвер запущен, но за 3 с не занял порт 53 на 127.0.0.1 и $LAN_ADDR"
+                    break
+                fi
+                sleep 0.2
+            done
+        fi
+    fi
+    [ -n "$_why" ] || return 0
+    if [ -n "$_busy" ]; then port53_refuse "$_busy"; return 1; fi
+    _ret=""; [ "$DNS_UNDONE" = "0" ] || _ret="; прежние файлы резолвера возвращены"
+    lan_fail dnsmasq_down "$_why: journalctl -u $DNS_UNIT -o short-iso -e$_ret"
     return 1
 }
-port53_busy() {                # слушатель :53, который не dnsmasq и мешает нам → строка или пусто
-    ss -Hlnup 'sport = :53' 2>/dev/null | grep -v '"dnsmasq"' \
-        | grep -E "(^|[[:space:]])(0\.0\.0\.0|\*|\[::\]|127\.0\.0\.1|${LAN_ADDR:-NOADDR}):53([[:space:]]|$)" | head -n1
+# Свой экземпляр резолвера и его файлы — прочь. Системный dnsmasq, его каталог и
+# дополнения чужого юнита не наши — не трогаются. Итог честно: что снято и что нет.
+dns_off() {
+    _gone=""; _left=""
+    if [ -f "$DNS_UNIT_FILE" ]; then
+        if run_t '>/dev/null 2>&1' systemctl disable --now "$DNS_UNIT" >/dev/null 2>&1; then
+            run rm -f "$DNS_UNIT_FILE"
+            run_t '2>/dev/null || true' systemctl daemon-reload 2>/dev/null || true
+            _gone="юнит $DNS_UNIT"
+        else
+            # без файла юнита работающий экземпляр было бы уже не остановить
+            _left="юнит $DNS_UNIT (не выключился)"
+        fi
+    fi
+    for _f in "$DNSMASQ_D/awg-gw-base.conf" "$DNSMASQ_D/awg-gw-doh.conf" "$DNSMASQ_D/awg-gw-vpn-feed.conf" \
+              "$PEER_SVC_CONF" "$DNS_MAIN"; do
+        [ -f "$_f" ] && run rm -f "$_f"
+    done
+    # личные списки — данные человека: не в архив с датой, а в restore/, откуда
+    # следующее включение режима вернёт их на место
+    for _f in awg-gw-vpn-user.conf awg-gw-ru-user.conf; do
+        [ -f "$DNSMASQ_D/$_f" ] || continue
+        run mkdir -p "$LAN_DUMP/restore"
+        run mv -f "$DNSMASQ_D/$_f" "$LAN_DUMP/restore/$_f"
+    done
+    if [ -d "$GW_DNS" ]; then
+        [ ! -d "$DNSMASQ_D" ] || run_t '2>/dev/null || true' rmdir "$DNSMASQ_D" 2>/dev/null || true
+        if run_t '2>/dev/null' rmdir "$GW_DNS" 2>/dev/null; then
+            _gone="${_gone:+$_gone, }каталог $GW_DNS"
+        else
+            # чужое в своём каталоге не удаляем: его положил человек — назвать
+            _rest="$(find "$GW_DNS" -mindepth 1 -type f 2>/dev/null | sed "s|^$GW_DNS/||" | tr '\n' ' ' | sed 's/ $//')"
+            _left="${_left:+$_left, }каталог $GW_DNS (остались: ${_rest:-не узнать})"
+        fi
+    fi
+    [ -z "$_gone" ] || say "  снято: $_gone"
+    [ -z "$_left" ] || say "  НЕ снято: $_left — сними руками"
+    DNS_LEFT="$_left"
+    return 0
 }
 lan_iface_for() {              # $1 = подсеть a.b.c.d/n → «iface addr» или ничего
     ip -4 -o addr show 2>/dev/null | awk -v net="$1" '
@@ -591,25 +798,7 @@ lan_remove() {                 # снять всё своё; личные спи
     return $_rc
 }
 _lan_remove_locked() {
-    _changed=0
-    for _f in "$DNSMASQ_D/awg-gw-base.conf" "$DNSMASQ_D/awg-gw-doh.conf" "$DNSMASQ_D/awg-gw-vpn-feed.conf" "$PEER_SVC_CONF"; do
-        [ -f "$_f" ] && { run rm -f "$_f"; _changed=1; }
-    done
-    # личные списки — данные человека: не в архив с датой, а в restore/, откуда
-    # следующее включение режима вернёт их на место
-    for _f in awg-gw-vpn-user.conf awg-gw-ru-user.conf; do
-        [ -f "$DNSMASQ_D/$_f" ] || continue
-        run mkdir -p "$LAN_DUMP/restore"
-        run mv -f "$DNSMASQ_D/$_f" "$LAN_DUMP/restore/$_f"; _changed=1
-    done
-    [ -f "$DNSMASQ_OVR" ] && { run rm -f "$DNSMASQ_OVR"; run systemctl daemon-reload; _changed=1; }
-    if [ -f "$DNSMASQ_MARK" ]; then
-        # ставили мы — снимаем: иначе на всех интерфейсах остаётся резолвер с дефолтами Debian
-        run_t '2>/dev/null || true' systemctl disable --now dnsmasq 2>/dev/null || true
-        run rm -f "$DNSMASQ_MARK"
-    elif [ "$_changed" = "1" ] && systemctl is-active --quiet dnsmasq 2>/dev/null; then
-        run systemctl restart dnsmasq
-    fi
+    dns_off
     nft list table $LAN_TABLE >/dev/null 2>&1 && run nft delete table $LAN_TABLE
     [ -f "$LAN_FILE" ] && run rm -f "$LAN_FILE"
     [ -f "$LAN_SYSCTL" ] && run rm -f "$LAN_SYSCTL"
@@ -630,13 +819,13 @@ cat > "$LAN_LISTS.new" <<'LISTSEOF'
 # AWG_LAN_FROM=<каталог> — фиды не качать, а взять готовыми из domains.lst и
 # nets.lst в этом каталоге: их привозит сервер по каналу линка, и локальный адрес тогда не ходит за ними ни на GitHub, ни в
 # Google. Проверки те же, что для скачанного: формат, длина, dnsmasq --test
-# (с conf-dir, как у init-скрипта Debian); отказ --test или рестарта dnsmasq —
+# (главным файлом своего экземпляра, как его запускает юнит); отказ --test или рестарта резолвера —
 # откат прежнего фида и rc=1. Копия для отката — $DUMP/rollback/vpn-feed.conf.prev.
 # Сбой рабочего шага (временные файлы, сборка фида и набора, копия, запись) —
 # rc=1 и строка об этом: до записи фид и набор не тронуты, после — откат.
 # Один запуск за раз: ждём блокировку lists.lock до 120 с, не дождались —
 # выход 75 («занято»), не успех: иначе фиды из канала пропали бы молча.
-#   фид доменов  → /etc/dnsmasq.d/awg-gw-vpn-feed.conf (nftset= в lan_vpn4), минус исключения
+#   фид доменов  → /etc/awg-gw/dns/conf.d/awg-gw-vpn-feed.conf (nftset= в lan_vpn4), минус исключения
 #   фиды подсетей → набор lan_vpn_nets4 (атомарно: flush + add)
 #   слепки наборов → /var/lib/awg-gw/*.nft (грузятся при старте до фидов)
 #   итог → /var/lib/awg-gw/lists.status: updated_at, domains, nets, rc,
@@ -645,7 +834,7 @@ cat > "$LAN_LISTS.new" <<'LISTSEOF'
 #          счёт по самому набору
 set -u
 TABLE="inet awg_lan"
-D="${AWG_DNSMASQ_D:-/etc/dnsmasq.d}"
+D="${AWG_DNSMASQ_D:-/etc/awg-gw/dns/conf.d}"; MAIN="${D%/*}/dnsmasq.conf"   # главный файл экземпляра — рядом с его каталогом дополнений
 FEED="$D/awg-gw-vpn-feed.conf"; RU="$D/awg-gw-ru-user.conf"
 DUMP="${AWG_LAN_DUMP:-/var/lib/awg-gw}"; RB="$DUMP/rollback"
 mkdir -p "$DUMP"
@@ -714,23 +903,23 @@ if get_domains && [ -s "$TMP" ]; then
         echo "ОШИБКА[feed_short]: домены: фид подозрительно короткий — не применяю" >&2; rc=1
     # дифф-скип: рестарт роняет кэш всей сети, а список меняется не каждые 6 ч
     elif ! cmp -s "$TMP" "$FEED"; then
-        # копия для отката — вне conf-dir: оттуда dnsmasq читает всё, кроме .dpkg-*;
+        # копия для отката — вне каталога дополнений: оттуда экземпляр читает каждый *.conf;
         # не легла — фид не трогаем: откатывать было бы нечем (прежде — удаление фида)
         if ! { mkdir -p "$RB" && rm -f "$prev_feed" && { [ ! -f "$FEED" ] || cp -p "$FEED" "$prev_feed"; }; }; then
             rm -f "$prev_feed"
             echo "ОШИБКА[feed_backup]: домены: копия фида для отката не легла — фид не тронут" >&2; rc=1
         elif ! install -m 644 "$TMP" "$FEED"; then
             echo "ОШИБКА[write_reverted]: домены: запись фида не прошла — откатываю" >&2; rc=1; restore_feed
-        # conf-dir Debian подключает ключом из init-скрипта (CONFIG_DIR в
-        # /etc/default/dnsmasq), и голый --test наш фид не видел вовсе
-        elif dnsmasq --test "--conf-dir=$D,.dpkg-dist,.dpkg-old,.dpkg-new" >/dev/null 2>&1; then
+        # проверка — главным файлом, как запускает экземпляр его юнит: голый --test
+        # каталог дополнений не читает и наш фид не видел бы вовсе
+        elif dnsmasq --test "--conf-file=$MAIN" >/dev/null 2>&1; then
             # именно restart: SIGHUP конфиги не перечитывает; отказ — откат фида
-            if systemctl restart dnsmasq; then
+            if systemctl restart awg-gw-dns.service; then
                 rm -f "$prev_feed"; feed_ok=1
             else
                 echo "ОШИБКА[dnsmasq_down]: домены: dnsmasq не поднялся с новым фидом — откатываю" >&2; rc=1
                 restore_feed
-                systemctl restart dnsmasq || true
+                systemctl restart awg-gw-dns.service || true
             fi
         else
             echo "ОШИБКА[dnsmasq_test]: домены: dnsmasq --test отверг новый фид — откатываю" >&2; rc=1
@@ -868,7 +1057,7 @@ cat > "$LAN_DOMAIN.new" <<'DOMEOF'
 # <code>; без него — голым текстом, для терминала и агентов прежних выпусков.
 # awg-lan-domain: sync
 set -u
-D="${AWG_DNSMASQ_D:-/etc/dnsmasq.d}"
+D="${AWG_DNSMASQ_D:-/etc/awg-gw/dns/conf.d}"; MAIN="${D%/*}/dnsmasq.conf"   # главный файл экземпляра — рядом с его каталогом дополнений
 VPN="$D/awg-gw-vpn-user.conf"; RU="$D/awg-gw-ru-user.conf"; FEED="$D/awg-gw-vpn-feed.conf"
 DUMP="${AWG_LAN_DUMP:-/var/lib/awg-gw}"; SRC="$DUMP/vpn-feed.src"; RB="$DUMP/rollback"
 TABLE="inet awg_lan"
@@ -1053,7 +1242,7 @@ fi
 sed 's|.*|nftset=/&/inet#awg_lan#lan_vpn4|' "$TMPD/want_vpn" > "$TMPD/vpn.conf" \
   && sed 's|.*|nftset=/&/inet#awg_lan#lan_ru4|' "$TMPD/want_ru" > "$TMPD/ru.conf" || untouched
 changed="$VPN $RU"
-# копии для отката — вне conf-dir: оттуда dnsmasq читает всё, кроме .dpkg-*
+# копии для отката — вне каталога дополнений: оттуда экземпляр читает каждый *.conf
 mkdir -p "$RB" || untouched
 prev() { printf '%s/%s.prev' "$RB" "$(basename "$1")"; }
 # Копия не легла (нет места, ошибка ввода-вывода) — файл не трогаем: прежде на
@@ -1063,7 +1252,7 @@ prev() { printf '%s/%s.prev' "$RB" "$(basename "$1")"; }
 take_prev() { rm -f "$(prev "$1")" && { [ ! -f "$1" ] || cp -p "$1" "$(prev "$1")"; }; }
 for f in "$VPN" "$RU"; do take_prev "$f" || { rm -f "$(prev "$VPN")" "$(prev "$RU")"; untouched; }; done
 restore() { for f in $changed; do if [ -f "$(prev "$f")" ]; then mv -f "$(prev "$f")" "$f"; else rm -f "$f"; fi; done; }
-rollback() { restore; systemctl restart dnsmasq || true; }
+rollback() { restore; systemctl restart awg-gw-dns.service || true; }
 # dnsmasq с новыми списками ещё не перезапускался — откат без рестарта
 unwritten() { echo "ОШИБКА[write_reverted]: запись списков не прошла — откатываю" >&2; restore; exit 1; }
 install -m 644 "$TMPD/vpn.conf" "$VPN" && install -m 644 "$TMPD/ru.conf" "$RU" || unwritten
@@ -1088,12 +1277,12 @@ if [ -s "$SRC" ] && ! cmp -s "$TMPD/want_ru" "$TMPD/before_ru"; then
         install -m 644 "$TMPD/feed.conf" "$FEED" || unwritten
     fi
 fi
-# conf-dir Debian подключает ключом из init-скрипта — голый --test файлы не видит
-if command -v dnsmasq >/dev/null 2>&1 && ! dnsmasq --test "--conf-dir=$D,.dpkg-dist,.dpkg-old,.dpkg-new" >/dev/null 2>&1; then
+# проверка — тем же главным файлом, что даёт экземпляру его юнит, вместе с каталогом дополнений
+if command -v dnsmasq >/dev/null 2>&1 && ! dnsmasq --test "--conf-file=$MAIN" >/dev/null 2>&1; then
     # демон с новыми файлами ещё не перезапускался — откат без рестарта: кэш DNS сети цел
     echo "ОШИБКА[dnsmasq_test]: dnsmasq --test отверг списки — откатываю" >&2; restore; exit 1
 fi
-if ! systemctl restart dnsmasq; then
+if ! systemctl restart awg-gw-dns.service; then
     echo "ОШИБКА[dnsmasq_down]: dnsmasq не поднялся со своими списками — откатываю" >&2; rollback; exit 1
 fi
 for f in $changed; do rm -f "$(prev "$f")"; done
@@ -1197,7 +1386,7 @@ cat > "$LAN_SERVICES.new" <<'SVCEOF'
 # линка с сервера AWG, поэтому файл проверяется построчно по белому списку
 # шаблонов (тот же список — LINE_RES в awgbot/domain/gwservices.py): ни
 # server=, ни address=, ни conf-file= сюда не пролезут. Дальше как у списков:
-# тот же файл — выход без рестарта; dnsmasq --test с conf-dir; рестарт; отказ —
+# тот же файл — выход без рестарта; dnsmasq --test главным файлом своего экземпляра; рестарт; отказ —
 # откат прежнего файла (копия — $DUMP/rollback/peer-services.conf.prev) и
 # rc=1. Блокировка общая с awg-lan-lists.sh: двух
 # рестартов dnsmasq разом не бывает; занято дольше 60 с — код 75 (служба хоста
@@ -1210,7 +1399,7 @@ cat > "$LAN_SERVICES.new" <<'SVCEOF'
 # отказ --test или рестарта возвращает файл, иначе следующий заход агента
 # увидел бы «снимать нечего» и объявил успех, пока демон держит прежние записи.
 set -u
-D="${AWG_DNSMASQ_D:-/etc/dnsmasq.d}"
+D="${AWG_DNSMASQ_D:-/etc/awg-gw/dns/conf.d}"; MAIN="${D%/*}/dnsmasq.conf"   # главный файл экземпляра — рядом с его каталогом дополнений
 CONF="$D/awg-gw-peer-services.conf"
 DUMP="${AWG_LAN_DUMP:-/var/lib/awg-gw}"; RB="$DUMP/rollback"; PREV="$RB/peer-services.conf.prev"
 DOMAIN='awg\.internal'
@@ -1220,8 +1409,8 @@ mkdir -p "$DUMP" "$RB"
 # для чтения, не создался) завершал скрипт кодом 2 — «файл не прошёл проверку»
 command exec 9>"$DUMP/lists.lock" || { echo "ОШИБКА[untouched]: рабочий шаг записей SMB не прошёл — записи не тронуты" >&2; exit 1; }
 if command -v flock >/dev/null 2>&1 && ! flock -w 60 9; then echo "ОШИБКА[lists_busy]: обновление списков или записей SMB ещё идёт" >&2; exit 75; fi
-# conf-dir Debian подключает ключом из init-скрипта — голый --test файл не видит
-test_conf() { dnsmasq --test "--conf-dir=$D,.dpkg-dist,.dpkg-old,.dpkg-new" >/dev/null 2>&1; }
+# проверка — тем же главным файлом, что даёт экземпляру его юнит, вместе с каталогом дополнений
+test_conf() { dnsmasq --test "--conf-file=$MAIN" >/dev/null 2>&1; }
 rollback() { if [ -f "$PREV" ]; then mv -f "$PREV" "$CONF"; else rm -f "$CONF"; fi; }
 untouched() { echo "ОШИБКА[untouched]: рабочий шаг записей SMB не прошёл — записи не тронуты" >&2; exit 1; }
 if [ $# -eq 0 ]; then
@@ -1232,14 +1421,14 @@ if [ $# -eq 0 ]; then
         # демон не перезапускался и держит прежние записи — файл обратно, без рестарта
         echo "ОШИБКА[dnsmasq_test]: dnsmasq --test отверг conf-dir после снятия записей SMB — откатываю" >&2; rollback; exit 1
     fi
-    if systemctl restart dnsmasq; then
+    if systemctl restart awg-gw-dns.service; then
         rm -f "$PREV"
         echo "записи SMB подсетей других шлюзов сняты"
         exit 0
     fi
-    echo "ОШИБКА[dnsmasq_down]: dnsmasq не поднялся после снятия записей SMB — откатываю: journalctl -u dnsmasq -o short-iso -e" >&2
+    echo "ОШИБКА[dnsmasq_down]: dnsmasq не поднялся после снятия записей SMB — откатываю: journalctl -u awg-gw-dns.service -o short-iso -e" >&2
     rollback
-    systemctl restart dnsmasq || true
+    systemctl restart awg-gw-dns.service || true
     exit 1
 fi
 SRC="$1"
@@ -1269,7 +1458,7 @@ case $? in
     *) untouched ;;
 esac
 if cmp -s "$SRC" "$CONF" 2>/dev/null; then echo "записи SMB подсетей других шлюзов без изменений"; exit 0; fi
-# копия для отката — вне conf-dir: оттуда dnsmasq читает всё, кроме .dpkg-*.
+# копия для отката — вне каталога дополнений: оттуда экземпляр читает каждый *.conf.
 # Прежняя копия (от оборванного запуска) — долой: файла нет — откат его снимет,
 # а не вернёт старые записи. Копия не легла — файл не трогаем: откатывать было
 # бы нечем (прежде откат при отказе dnsmasq удалял записи совсем)
@@ -1280,14 +1469,14 @@ if ! test_conf; then
     # демон с плохим файлом не перезапускался — откат без рестарта, кэш сети цел
     echo "ОШИБКА[dnsmasq_test]: dnsmasq --test отверг записи SMB — откатываю" >&2; rollback; exit 1
 fi
-if systemctl restart dnsmasq; then
+if systemctl restart awg-gw-dns.service; then
     rm -f "$PREV"
     echo "записи SMB подсетей других шлюзов применены: $(grep -c '^srv-host=' "$CONF")"
     exit 0
 fi
 echo "ОШИБКА[dnsmasq_down]: dnsmasq не поднялся с записями SMB — откатываю" >&2
 rollback
-systemctl restart dnsmasq || true
+systemctl restart awg-gw-dns.service || true
 exit 1
 SVCEOF
 chmod 0755 "$LAN_SERVICES.new" && mv -f "$LAN_SERVICES.new" "$LAN_SERVICES"
@@ -1937,6 +2126,7 @@ if [ "$MODE" = "rollback" ]; then
     [ "$MODE" = "plan" ] || rm -f /etc/systemd/system/awg-quick@*.service.d/awg-gw.conf
     run systemctl daemon-reload
     say ""
+    [ -z "$DNS_LEFT" ] || say "Снято не всё: $DNS_LEFT — см. выше."
     say "Готово. Существующие интерфейсы и маршрутизация шлюза не тронуты."
     exit 0
 fi
@@ -1994,16 +2184,15 @@ else
         # отказов за десять секунд (DNS ещё не резолвит Endpoint) — и юнит
         # сдаётся навсегда, шлюз остаётся без Telegram и без списков.
         # Снимаем лимит и перезапускаем до победы.
-        # ExecStartPost: dnsmasq (апстрим server=…@аплинк) перечитывается после
-        # подъёма аплинка отсюда, а не через After=/Wants= в drop-in dnsmasq —
-        # то давало цикл упорядочивания с nss-lookup.target, и systemd выкидывал
-        # из него произвольную единицу (в худшем случае — сам аплинк).
+        # ExecStartPost: свой резолвер (апстрим server=…@аплинк) перечитывается
+        # после каждого подъёма аплинка, не только первого на загрузке;
+        # try-restart — только если он запущен (транзит включён).
         _ovr="/etc/systemd/system/awg-quick@$UPLINK_IF.service.d"
-        _ovr_txt="$(printf '[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=on-failure\nRestartSec=10\nExecStartPost=-/bin/systemctl --no-block try-restart dnsmasq.service\n')"
+        _ovr_txt="$(printf '[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=on-failure\nRestartSec=10\nExecStartPost=-/bin/systemctl --no-block try-restart awg-gw-dns.service\n')"
         if [ "$(cat "$_ovr/awg-gw.conf" 2>/dev/null)" != "$_ovr_txt" ]; then
             run mkdir -p "$_ovr"
-            show "printf '[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=on-failure\nRestartSec=10\nExecStartPost=-/bin/systemctl --no-block try-restart dnsmasq.service\n' > $_ovr/awg-gw.conf"
-            [ "$MODE" = "plan" ] || printf '[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=on-failure\nRestartSec=10\nExecStartPost=-/bin/systemctl --no-block try-restart dnsmasq.service\n' > "$_ovr/awg-gw.conf"
+            show "printf '[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=on-failure\nRestartSec=10\nExecStartPost=-/bin/systemctl --no-block try-restart awg-gw-dns.service\n' > $_ovr/awg-gw.conf"
+            [ "$MODE" = "plan" ] || printf '[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=on-failure\nRestartSec=10\nExecStartPost=-/bin/systemctl --no-block try-restart awg-gw-dns.service\n' > "$_ovr/awg-gw.conf"
             run systemctl daemon-reload
         else
             say "  оверрайд awg-quick@$UPLINK_IF (перезапуск до победы, dnsmasq после подъёма) уже есть"
@@ -2462,7 +2651,10 @@ fi
 step "4. Автозапуск"
 SELF="$(install_self)"
 _unit_old="$(cat "$UNIT" 2>/dev/null || true)"
-cat > "$UNIT" <<UNITEOF
+# текст — функцией, не heredoc внутри $(…): скобки в его строках sh старых версий
+# внутри подстановки разбирает неверно
+unit_text() {
+cat <<UNITEOF
 [Unit]
 Description=awg-bot: линк до сервера AWG и изоляция пользователей (шлюз)
 After=network-online.target${UPLINK_IF:+ awg-quick@$UPLINK_IF.service}
@@ -2502,16 +2694,22 @@ RestartSec=60
 [Install]
 WantedBy=multi-user.target
 UNITEOF
-# 0600: прежние выпуски закрепляли в юните UPLINK_B64 с приватным ключом
-# аплинка и оставляли 0644 — любой локальный пользователь шлюза (OMV, шары)
-# мог его прочитать. Секрета в юните больше нет, права держим строгими:
-# юнит читает только systemd.
-chmod 0600 "$UNIT"
-if [ "$_unit_old" = "$(cat "$UNIT")" ]; then
+}
+_unit_new="$(unit_text)"
+# Тот же текст не пишется: запись файла сама по себе даёт systemd «changed on
+# disk» (NeedDaemonReload) на каждом прогоне.
+if [ "$_unit_old" = "$_unit_new" ]; then
     say "  юнит без изменений — daemon-reload не нужен"
 else
+    # 0600: прежние выпуски закрепляли в юните UPLINK_B64 с приватным ключом
+    # аплинка и оставляли 0644 — любой локальный пользователь шлюза (OMV, шары)
+    # мог его прочитать. Секрета в юните больше нет, права держим строгими:
+    # юнит читает только systemd.
+    printf '%s\n' "$_unit_new" > "$UNIT"
     run systemctl daemon-reload
 fi
+# и у того же текста: файл прежнего выпуска мог остаться 0644 (права mtime не меняют)
+chmod 0600 "$UNIT"
 systemctl is-enabled -q awg-link-gw.service 2>/dev/null || run systemctl enable awg-link-gw.service
 # ── 5. локальная сеть: «за шлюзом — без VPN» ─
 # Роутер заворачивает весь трафик локальной сети на шлюз, шлюз делит его
@@ -2553,11 +2751,12 @@ _lan_apply_locked() {
     [ -n "$LAN_IF" ] || { lan_fail lan_no_addr "на этом устройстве нет адреса из подсети $_net — не та подсеть или не то устройство"; return 1; }
     say "  локальная сеть $_net: интерфейс $LAN_IF, адрес шлюза $LAN_ADDR"
     [ -n "$UPLINK_IF" ] || { lan_fail lan_no_uplink "аплинк не известен — VPN-транзит без него не работает"; return 1; }
-    # :53 занят кем-то, кроме dnsmasq (systemd-resolved на 0.0.0.0, Pi-hole,
-    # второй dnsmasq)? Честный отказ ДО установки пакета: postinst dnsmasq
-    # стартует демон, тот не сможет забиндить порт, и apt-get упадёт посреди дела.
+    # :53 на нашем адресе (или на всех адресах IPv4) держит не свой экземпляр —
+    # честный отказ ДО любых правок и apt, с именем процесса: чужое не трогаем (на
+    # шлюзе это может быть служба OMV или его плагина), а свой экземпляр рядом с ним
+    # не привязался бы.
     _busy="$(port53_busy)"
-    [ -z "$_busy" ] || { lan_fail lan_port53 "порт 53 занят: $_busy — освободи его (systemd-resolved на 0.0.0.0, Pi-hole?) и примени ещё раз"; return 1; }
+    [ -z "$_busy" ] || { port53_refuse "$_busy"; return 1; }
     _upstream="${RESOLVER:-1.1.1.1}"
     [ -n "$RESOLVER" ] || say "  резолвера сервера AWG нет — апстрим 1.1.1.1 через аплинк (без защиты от DoH и общего кэша)"
     # Имена Endpoint аплинка и линка — через DNS роутера, мимо туннеля: DNS
@@ -2567,116 +2766,37 @@ _lan_apply_locked() {
     _ep_dns="$VIA4"
     _ep_names="$(for _c in "$HOST_CONF_DIR/$UPLINK_IF.conf" "$HOST_CONF_DIR/$LINK_IF.conf"; do
         sed -n 's/^Endpoint *= *\(.*\):[0-9][0-9]*$/\1/p' "$_c" 2>/dev/null; done | grep -Ev '^[0-9.]+$|^\[' | sort -u)"
-    _dn_changed=0
-    run mkdir -p "$DNSMASQ_D" "$LAN_DUMP"
-    # ── конфиги dnsmasq ДО установки пакета: первый старт демона сразу с нашим
-    # listen-address, а не wildcard на :53. Временные файлы — вне conf-dir.
-    _tmp="$(mktemp "$LAN_DUMP/dnsmasq.XXXXXX")"
-    {
-        printf '# awg-bot (шлюз): резолвер локальной сети без VPN. Владелец — routing-gw-setup.sh.\n'
-        # bind-dynamic: с bind-interfaces демон падает, пока аплинк не поднялся.
-        # Однократные ключи (bind-*, cache-size) — только если их нет в других файлах.
-        dn_set_elsewhere '^(bind-interfaces|bind-dynamic)$' || printf 'bind-dynamic\n'
-        printf 'listen-address=127.0.0.1,%s\n' "$LAN_ADDR"
-        printf 'no-resolv\nno-hosts\n'
-        # апстрим ЧЕРЕЗ АПЛИНК: без @iface запрос ушёл бы линком с адресом линка
-        printf 'server=%s@%s\n' "$_upstream" "$UPLINK_IF"
-        if [ -n "$_ep_dns" ]; then
-            for _n in $_ep_names; do printf 'server=/%s/%s\n' "$_n" "$_ep_dns"; done
-        fi
-        dn_set_elsewhere '^cache-size=' || printf 'cache-size=10000\n'
-        printf 'stop-dns-rebind\nrebind-localhost-ok\n'
-        # IPv6 в локальной сети выключить со шлюза нельзя (RA раздаёт роутер, networkd
-        # OMV включает v6 на интерфейсе при каждом Apply) — зато AAAA можно не
-        # отдавать: без адреса v6 трафик мимо туннеля не уйдёт. Пакета ещё нет
-        # (первое применение: конфиг пишется ДО apt) — ключ кладём: apt ставит
-        # dnsmasq ≥ 2.89 (Debian 12+), а без него первый же старт раздавал бы
-        # AAAA до следующего реассерта — днями
-        if ! command -v dnsmasq >/dev/null 2>&1 || dnsmasq --help 2>&1 | grep -q 'filter-AAAA'; then
-            printf 'filter-AAAA\n'
-        fi
-    } > "$_tmp"
-    if cmp -s "$_tmp" "$DNSMASQ_D/awg-gw-base.conf"; then rm -f "$_tmp"; else
-        run install -m 0644 "$_tmp" "$DNSMASQ_D/awg-gw-base.conf"; rm -f "$_tmp"; _dn_changed=1; fi
-    _tmp="$(mktemp "$LAN_DUMP/dnsmasq.XXXXXX")"
-    cat > "$_tmp" <<'DOHEOF'
-# awg-bot (шлюз): DoH мимо резолвера — иначе адрес не попадает в набор и
-# заблокированное идёт напрямую («часть сайтов через раз»). Тот же список,
-# что у резолвера ВПС. Канареечный домен Firefox: NXDOMAIN выключает DoH.
-address=/use-application-dns.net/
-address=/cloudflare-dns.com/
-address=/chrome.cloudflare-dns.com/
-address=/mozilla.cloudflare-dns.com/
-address=/one.one.one.one/
-address=/dns.google/
-address=/dns.quad9.net/
-address=/dns.adguard-dns.com/
-address=/doh.opendns.com/
-address=/dns.nextdns.io/
-address=/firefox.dns.nextdns.io/
-DOHEOF
-    if cmp -s "$_tmp" "$DNSMASQ_D/awg-gw-doh.conf"; then rm -f "$_tmp"; else
-        run install -m 0644 "$_tmp" "$DNSMASQ_D/awg-gw-doh.conf"; rm -f "$_tmp"; _dn_changed=1; fi
-    for _f in awg-gw-vpn-user.conf awg-gw-ru-user.conf; do
-        [ -f "$DNSMASQ_D/$_f" ] && continue
-        # снятие режима откладывает личные списки сюда: подхватываем их при
-        # следующем включении
-        if [ -f "$LAN_DUMP/restore/$_f" ]; then
-            run mv -f "$LAN_DUMP/restore/$_f" "$DNSMASQ_D/$_f"
-        else
-            show "printf '# awg-bot (шлюз): личный список\\n' > $DNSMASQ_D/$_f"
-            [ "$MODE" = "plan" ] || printf '# awg-bot (шлюз): личный список\n' > "$DNSMASQ_D/$_f"
-        fi
-        _dn_changed=1
-    done
-    # /etc/default/dnsmasq НЕ трогаем: DNSMASQ_EXCEPT init-скрипт Debian
-    # превращает в except-interface, а тот по man перекрывает listen-address;
-    # на чистом шлюзе файл, созданный до установки пакета, — его conffile:
-    # dpkg без терминала падает на вопросе о нём.
-    # Оверрайд юнита: перезапуск при отказе; старт ПОСЛЕ аплинка — апстрим
-    # server=…@<аплинк> привязывается к интерфейсу, и dnsmasq, стартовавший
-    # раньше awg0 (так и было на живых шлюзах), оставался без апстрима до
-    # ручного рестарта; хук resolvconf Debian выключен — он вписал бы 127.0.0.1
-    # системным резолвером шлюза, и его собственный DNS (агент, awg-quick, apt)
-    # зависел бы от аплинка. Хук снимаем, только если он в юните и есть.
-    _ovr_want="$(mktemp)"
-    {
-        printf '# awg-bot (шлюз): оверрайд dnsmasq под локальную сеть без VPN.\n'
-        # без After=/Wants=awg-quick@аплинк: у dnsmasq штатно Before=nss-lookup.target,
-        # у awg-quick@ After=nss-lookup.target — цикл; перечитывание после
-        # подъёма аплинка делает ExecStartPost в оверрайде самого аплинка
-        printf '[Service]\nRestart=on-failure\nRestartSec=5\n'
-        if systemctl cat dnsmasq.service 2>/dev/null | grep -q 'start-resolvconf'; then
-            printf 'ExecStartPost=\nExecStop=\n'
-        fi
-    } > "$_ovr_want"
-    if ! cmp -s "$_ovr_want" "$DNSMASQ_OVR"; then
-        run mkdir -p "$(dirname "$DNSMASQ_OVR")"
-        run install -m 0644 "$_ovr_want" "$DNSMASQ_OVR"
-        run systemctl daemon-reload; _dn_changed=1
-    fi
-    rm -f "$_ovr_want"
-    # dnsmasq и dig (наполнение набора после ручного добавления домена)
-    if ! command -v dnsmasq >/dev/null 2>&1 || ! command -v dig >/dev/null 2>&1; then
-        say "  ставлю dnsmasq и dnsutils"
-        _had_dnsmasq=0; command -v dnsmasq >/dev/null 2>&1 && _had_dnsmasq=1
+    _dn_changed=0; DNS_STAGED=""; DNS_UNIT_CHANGED=0
+    # ── программа резолвера и dig (наполнение набора после ручного добавления
+    # домена). Ставится только недостающее: программа dnsmasq из любого пакета
+    # годится (у нас свой юнит, системная служба не нужна; на шлюзе с плагином OMV
+    # kvm её нет вовсе), а пакет по имени поверх стоящей программы из другого
+    # пакета apt мог бы снести чужой пакет конфликтом.
+    _pkgs=""
+    command -v dnsmasq >/dev/null 2>&1 || _pkgs="dnsmasq-base"
+    command -v dig >/dev/null 2>&1 || _pkgs="${_pkgs:+$_pkgs }dnsutils"
+    if [ -n "$_pkgs" ]; then
+        say "  ставлю $_pkgs"
         show "apt-get update -q -o DPkg::Lock::Timeout=120 >/dev/null 2>&1 || true"
         [ "$MODE" = "plan" ] || apt-get update -q -o DPkg::Lock::Timeout=120 >/dev/null 2>&1 || true
         # confdef/confold — на вопрос о конфигах отвечать самим, без терминала
-        # (юнит его не даёт); Lock::Timeout — OMV мог держать dpkg своим apt
-        show "DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dnsmasq dnsutils"
-        [ "$MODE" = "plan" ] || DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dnsmasq dnsutils \
-            || { lan_fail pkg_install "dnsmasq не установился — смотри вывод apt выше"; return 1; }
-        # метка «dnsmasq ставили мы» — только если его не было: ставили один
-        # dnsutils ради dig — выключение режима иначе гасило бы чужой dnsmasq
-        [ "$_had_dnsmasq" = "1" ] || run touch "$DNSMASQ_MARK"
+        # (юнит его не даёт); Lock::Timeout — OMV мог держать dpkg своим apt.
+        # Названный пакет apt-get сам помечает установленным вручную.
+        show "DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold $_pkgs"
+        [ "$MODE" = "plan" ] || DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold $_pkgs \
+            || { lan_fail pkg_install "apt не поставил $_pkgs — смотри его вывод выше"; return 1; }
         _dn_changed=1
     fi
-    # ── sysctl: rp_filter loose на LAN
-    _lan_key="$(printf '%s' "$LAN_IF" | tr . /)"      # ключ sysctl: точка в имени интерфейса — «/»
-    show "printf 'net.ipv4.conf.$_lan_key.rp_filter = 2\\n' > $LAN_SYSCTL"
-    [ "$MODE" = "plan" ] || printf 'net.ipv4.conf.%s.rp_filter = 2\n' "$_lan_key" > "$LAN_SYSCTL"
-    run_t '|| true' sysctl -qw "net.ipv4.conf.$_lan_key.rp_filter=2" || true
+    # Программа стояла — пакет-владелец помечается установленным вручную: пришедший
+    # зависимостью чужого пакета (плагина OMV) иначе ушёл бы с ним при autoremove, и
+    # транзит остался бы без резолвера. Только при флаге «авто»: флаг читается из
+    # файла состояния apt, без загрузки его кэша на каждом применении.
+    case " $_pkgs " in *" dnsmasq-base "*) ;; *) dns_pkg_manual ;; esac
+    run mkdir -p "$DNSMASQ_D" "$LAN_DUMP"
+    # ── sysctl: файл с ключом интерфейса локальной сети не пишем — rp_filter loose
+    # уже даёт all.rp_filter=2 (шаг 1a), а ключ интерфейса в файле может уронить
+    # «Применить» OMV; прежний такой файл — снять
+    [ ! -f "$LAN_SYSCTL" ] || run rm -f "$LAN_SYSCTL"
     # ── таблица awg_lan: наборы без delete (переживают реассерт), цепочки заново
     {
         cat <<LANEOF
@@ -2725,19 +2845,110 @@ LANEOF
         fi
     done
     write_lan_scripts
+    # ── свой экземпляр резолвера: главный файл, дополнения, юнит. Временные файлы —
+    # вне каталога дополнений: оттуда экземпляр читает каждый *.conf
+    _tmp="$(mktemp "$LAN_DUMP/dnsmasq.XXXXXX")"
+    {
+        printf '# awg-bot (шлюз): резолвер локальной сети без VPN — свой экземпляр dnsmasq. Владелец — routing-gw-setup.sh.\n'
+        # Однократные ключи — только здесь: экземпляр читает этот файл и свой каталог
+        # дополнений, чужие файлы dnsmasq в него не попадают. Без bind-dynamic он сел
+        # бы на 0.0.0.0 и перекрыл системный резолвер на 127.0.0.53; bind-dynamic, а
+        # не bind-interfaces: адрес локальной сети, появившийся позже (DHCP после
+        # загрузки, мигание сети), экземпляр занимает сам, не падая.
+        printf 'bind-dynamic\ncache-size=10000\npid-file=%s\nconf-dir=%s,*.conf\n' "$DNS_PID" "$DNSMASQ_D"
+    } > "$_tmp"
+    if dns_put "$_tmp" "$DNS_MAIN"; then _dn_changed=1; fi
+    _tmp="$(mktemp "$LAN_DUMP/dnsmasq.XXXXXX")"
+    {
+        printf '# awg-bot (шлюз): резолвер локальной сети без VPN. Владелец — routing-gw-setup.sh.\n'
+        printf 'listen-address=127.0.0.1,%s\n' "$LAN_ADDR"
+        printf 'no-resolv\nno-hosts\n'
+        # апстрим ЧЕРЕЗ АПЛИНК: без @iface запрос ушёл бы линком с адресом линка
+        printf 'server=%s@%s\n' "$_upstream" "$UPLINK_IF"
+        if [ -n "$_ep_dns" ]; then
+            for _n in $_ep_names; do printf 'server=/%s/%s\n' "$_n" "$_ep_dns"; done
+        fi
+        printf 'stop-dns-rebind\nrebind-localhost-ok\n'
+        # IPv6 в локальной сети выключить со шлюза нельзя (RA раздаёт роутер, networkd
+        # OMV включает v6 на интерфейсе при каждом Apply) — зато AAAA можно не
+        # отдавать: без адреса v6 трафик мимо туннеля не уйдёт. Программы ещё нет
+        # (только показ) — ключ кладём: apt ставит dnsmasq ≥ 2.89 (Debian 12+)
+        if ! command -v dnsmasq >/dev/null 2>&1 || dnsmasq --help 2>&1 | grep -q 'filter-AAAA'; then
+            printf 'filter-AAAA\n'
+        fi
+    } > "$_tmp"
+    if dns_put "$_tmp" "$DNSMASQ_D/awg-gw-base.conf"; then _dn_changed=1; fi
+    _tmp="$(mktemp "$LAN_DUMP/dnsmasq.XXXXXX")"
+    cat > "$_tmp" <<'DOHEOF'
+# awg-bot (шлюз): DoH мимо резолвера — иначе адрес не попадает в набор и
+# заблокированное идёт напрямую («часть сайтов через раз»). Тот же список,
+# что у резолвера ВПС. Канареечный домен Firefox: NXDOMAIN выключает DoH.
+address=/use-application-dns.net/
+address=/cloudflare-dns.com/
+address=/chrome.cloudflare-dns.com/
+address=/mozilla.cloudflare-dns.com/
+address=/one.one.one.one/
+address=/dns.google/
+address=/dns.quad9.net/
+address=/dns.adguard-dns.com/
+address=/doh.opendns.com/
+address=/dns.nextdns.io/
+address=/firefox.dns.nextdns.io/
+DOHEOF
+    if dns_put "$_tmp" "$DNSMASQ_D/awg-gw-doh.conf"; then _dn_changed=1; fi
+    for _f in awg-gw-vpn-user.conf awg-gw-ru-user.conf; do
+        [ -f "$DNSMASQ_D/$_f" ] && continue
+        # снятие режима откладывает личные списки сюда: подхватываем их при
+        # следующем включении
+        if [ -f "$LAN_DUMP/restore/$_f" ]; then
+            run mv -f "$LAN_DUMP/restore/$_f" "$DNSMASQ_D/$_f"
+        else
+            show "printf '# awg-bot (шлюз): личный список\\n' > $DNSMASQ_D/$_f"
+            [ "$MODE" = "plan" ] || printf '# awg-bot (шлюз): личный список\n' > "$DNSMASQ_D/$_f"
+        fi
+        # отказ ниже вернёт список в restore/, а не сотрёт
+        DNS_STAGED="$DNS_STAGED $DNSMASQ_D/$_f|-"
+        _dn_changed=1
+    done
     # ── сервисы соседних сетей: обзор своей
     # сети — avahi-browse при живом avahi-daemon (сам демон не ставим: он начал
     # бы объявлять шлюз); соседей нет — записи соседей снять
     # (обзор своей сети ставится ниже, вне режима: условие — свои подсети)
-    if [ -z "${PEER_LAN_NETS:-}" ] && [ -f "$PEER_SVC_CONF" ]; then
-        run rm -f "$PEER_SVC_CONF"; _dn_changed=1
-    fi
-    if [ "$_dn_changed" = "1" ] || ! systemctl is-active --quiet dnsmasq; then
-        run_t '2>/dev/null || true' systemctl enable dnsmasq 2>/dev/null || true
-        run systemctl restart dnsmasq || { lan_fail dnsmasq_down "dnsmasq не запустился: journalctl -u dnsmasq -o short-iso -e"; return 1; }
+    if [ -z "${PEER_LAN_NETS:-}" ] && dns_drop "$PEER_SVC_CONF"; then _dn_changed=1; fi
+    # Юнит: старт после аплинка — апстрим server=…@<аплинк> привязан к интерфейсу,
+    # и экземпляр, стартовавший раньше, оставался без апстрима (перечитывание после
+    # каждого подъёма аплинка — ExecStartPost в оверрайде самого аплинка). Адрес
+    # локальной сети после загрузки или «Применить» OMV может появиться позже старта —
+    # его займёт bind-dynamic; перезапуск без лимита — на любой иной отказ.
+    # Без CAP_NET_ADMIN директивы nftset= выполнялись бы вхолостую: экземпляр
+    # сбрасывает привилегии, резолвит исправно, а наборы транзита пусты.
+    _bin="$(command -v dnsmasq 2>/dev/null || echo /usr/sbin/dnsmasq)"
+    _tmp="$(mktemp "$LAN_DUMP/dnsmasq.XXXXXX")"
+    cat > "$_tmp" <<DNSUNITEOF
+# awg-bot (шлюз): резолвер локальной сети без VPN. Владелец — routing-gw-setup.sh.
+[Unit]
+Description=awg-bot: резолвер локальной сети (шлюз)
+After=network-online.target awg-quick@$UPLINK_IF.service
+Wants=network-online.target awg-quick@$UPLINK_IF.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=$_bin -k --conf-file=$DNS_MAIN
+AmbientCapabilities=CAP_NET_ADMIN
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+DNSUNITEOF
+    if dns_put "$_tmp" "$DNS_UNIT_FILE"; then _dn_changed=1; DNS_UNIT_CHANGED=1; fi
+    if [ "$_dn_changed" = "1" ] || ! systemctl is-active --quiet "$DNS_UNIT"; then
+        dns_restart || return 1
     else
-        say "  dnsmasq: конфиги не изменились"
+        say "  резолвер: конфиги не изменились"
     fi
+    dns_commit
     say "  списки — обновляет агент (первый раз через несколько минут); руками: $LAN_LISTS"
     return 0
 }
@@ -2749,7 +2960,7 @@ if [ "$LAN_MODE" = "1" ]; then
         say "  VPN-транзит НЕ применён: ${LAN_ERROR_TEXT:-см. выше}"
     fi
 else
-    if [ -f "$LAN_FILE" ] || [ -f "$DNSMASQ_D/awg-gw-base.conf" ]; then
+    if [ -f "$LAN_FILE" ] || [ -f "$DNS_MAIN" ] || [ -f "$DNS_UNIT_FILE" ] || [ -f "$LAN_SYSCTL" ]; then
         say "  выключено — снимаю своё"
         lan_remove
     else

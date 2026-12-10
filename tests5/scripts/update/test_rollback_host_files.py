@@ -319,8 +319,6 @@ UNIT_DIR = "/etc/systemd/system"
 EXCEPTIONS: dict[str, str] = {
     "/etc/sysctl.d/99-awgbot-gw.conf": "шлюз: каталоги и файлы шлюза — отдельный проход",
     "/etc/sysctl.d/98-awg-gw-lan.conf": "шлюз: каталоги и файлы шлюза — отдельный проход",
-    "/etc/systemd/system/dnsmasq.service.d/awg-gw.conf": "шлюз: каталоги и файлы шлюза — отдельный проход",
-    "/etc/dnsmasq.d/awg-gw-*": "шлюз: фиды, свои списки и записи соседей — отдельный проход",
     "/etc/dnsmasq.d": "шлюз: каталог фидов обвязки шлюза (core/lan, routing-gw-setup.sh) — отдельный проход",
     "/etc/dnsmasq.d/*": "снятие шлюза перебирает файлы системной службы в поисках чужих настроек — чтение, не запись",
 }

@@ -47,6 +47,11 @@ UNIT_ENV = {"CLIENT_SUBNET": "10.8.1.0/24", "LINK_IF": "awglink", "ADMIN_IPS": "
 JOIN_NFT = "table inet awg_gw_join\ndelete table inet awg_gw_join\ntable inet awg_gw_join {\n}\n"
 FW_ENV = "ADMIN_IPS_EXTRA=\"192.168.1.20\"\nSSH_PORT=2222\nSSH_FILTER=1\nSSH_ALLOW='203.0.113.0/24 junk;x'\n"
 LIVE = {LINK: (link_conf(), 0o600), UP: (uplink_conf(), 0o600)}
+# свой экземпляр резолвера после рестарта держит оба наших адреса; системный резолвер — на 127.0.0.53
+DNS_PID = rule("systemctl show -p MainPID --value awg-gw-dns.service", out="4242\n")
+DNS_BOUND = rule("ss -Hlnup *", out='UNCONN 0 0 127.0.0.1:53 0.0.0.0:* users:(("dnsmasq",pid=4242,fd=4))\n'
+                                   'UNCONN 0 0 192.168.1.10:53 0.0.0.0:* users:(("dnsmasq",pid=4242,fd=6))\n'
+                                   'UNCONN 0 0 127.0.0.53%lo:53 0.0.0.0:* users:(("systemd-resolve",pid=300,fd=13))\n')
 DROP = rule("iptables -w -S FORWARD",
             out="-P FORWARD DROP\n-A FORWARD -i awgold -m comment --comment awg-bot -j ACCEPT\n")
 
@@ -122,7 +127,7 @@ CASES = [
     Case(S, "apply.uplink-b64", ("--apply", IN),
          env={**UNIT_ENV, "UPLINK_B64": base64.b64encode(uplink_conf("c").encode()).decode()},
          seed={IN: link_conf()}, links=("eth0",), rules=HOST),
-    # VPN-транзит: dnsmasq локальной сети, таблица awg_lan, помощники, слепки наборов
+    # VPN-транзит: свой экземпляр резолвера локальной сети, таблица awg_lan, помощники, слепки наборов
     Case(S, "apply.lan", ("--apply", IN),
          env={**UNIT_ENV, "LAN_MODE": "1", "LAN_SUBNETS": "192.168.1.0/24", "RESOLVER": "10.8.1.1",
               "PEER_LAN_NETS": "192.168.50.0/24"},
@@ -131,22 +136,25 @@ CASES = [
                "/var/lib/awg-gw/lan_vpn4.nft": "table inet awg_lan {\n  set lan_vpn4 {\n    type ipv4_addr\n"
                                                "    flags interval\n    elements = { 198.51.100.0/24 }\n  }\n}\n",
                "/var/lib/awg-gw/lan_vpn_nets4.nft": "add rule inet awg_lan prerouting drop\n",
-               "/var/lib/awg-gw/restore/awg-gw-vpn-user.conf": "nftset=/example.org/inet#awg_lan#lan_vpn4\n"},
+               "/var/lib/awg-gw/restore/awg-gw-vpn-user.conf": "nftset=/example.org/inet#awg_lan#lan_vpn4\n",
+               # программа пришла зависимостью: пакет-владелец помечен «авто»
+               "/var/lib/apt/extended_states": "Package: dnsmasq-base\nArchitecture: amd64\nAuto-Installed: 1\n"},
          links=("awg0", "eth0"),
-         rules=(rule("systemctl is-active --quiet dnsmasq", rc=3, times=1),
-                rule("dnsmasq --help", out="  -A, --filter-AAAA   Filter all AAAA requests.\n"), *HOST)),
-    # :53 занят не dnsmasq — честный отказ транзита до apt, остальная обвязка стоит
+         rules=(rule("systemctl is-active --quiet awg-gw-dns.service", rc=3, times=1),
+                rule("dpkg-query -S *", out="dnsmasq-base: /usr/sbin/dnsmasq\n"),
+                rule("dnsmasq --help", out="  -A, --filter-AAAA   Filter all AAAA requests.\n"),
+                DNS_PID, DNS_BOUND, *HOST)),
+    # :53 на всех адресах держит чужой процесс — честный отказ транзита до apt, остальная обвязка стоит
     Case(S, "apply.lan-port53-busy", ("--apply", IN),
          env={**UNIT_ENV, "LAN_MODE": "1", "LAN_SUBNETS": "192.168.1.0/24"},
          seed={IN: link_conf(), UP: (uplink_conf(), 0o600)}, links=("awg0", "eth0"),
          rules=(rule("ss -Hlnup *", out='UNCONN 0 0 0.0.0.0:53 0.0.0.0:* users:(("resolved",pid=9,fd=7))\n'), *HOST)),
-    # dnsmasq и dig не стоят — apt с метками «ставили мы»; avahi жив без avahi-utils — ставится
+    # программы dnsmasq и dig нет — apt ставит dnsmasq-base и dnsutils; avahi жив без avahi-utils — ставится
     Case(S, "apply.lan-apt", ("--apply", IN),
          env={**UNIT_ENV, "LAN_MODE": "1", "LAN_SUBNETS": "192.168.1.0/24"},
          seed={IN: link_conf(), UP: (uplink_conf(), 0o600)}, links=("awg0", "eth0"),
          absent=("dnsmasq", "dig", "avahi-browse"),
-         rules=(rule("systemctl cat dnsmasq.service", out="ExecStartPost=/etc/init.d/dnsmasq systemd-start-resolvconf\n"),
-                *HOST)),
+         rules=(DNS_PID, DNS_BOUND, *HOST)),
     # юнит переписан, пока прогон юнита ждал замка: перезапуск себя со строками юнита
     Case(S, "apply.unit-stale", ("--apply", IN), env={**UNIT_ENV, "AWG_GW_UNIT_RUN": "1"},
          seed={IN: link_conf(), UP: (uplink_conf(), 0o600),
@@ -154,12 +162,17 @@ CASES = [
                                                           "Environment=LINK_IF=awglink\n"
                                                           'Environment="ADMIN_IPS=10.8.2.2"\n'},
          links=("awg0", "awglink", "eth0"), rules=HOST),
-    # транзит выключен — своё снимается, личные списки уходят в restore
+    # транзит выключен — свой юнит и свои файлы снимаются, личные списки уходят в restore,
+    # чужой файл системного dnsmasq и его каталог не тронуты, прежний файл sysctl с ключом интерфейса снят
     Case(S, "apply.lan-off", ("--apply", IN), env=UNIT_ENV,
          seed={IN: link_conf(), UP: (uplink_conf(), 0o600), f"{GWE}/lan.nft": "table inet awg_lan {\n}\n",
-               "/etc/dnsmasq.d/awg-gw-base.conf": "bind-dynamic\n",
-               "/etc/dnsmasq.d/awg-gw-ru-user.conf": "nftset=/example.ru/inet#awg_lan#lan_ru4\n",
-               f"{GWE}/dnsmasq.installed": "", "/usr/local/sbin/awg-lan-lists.sh": ("#!/bin/sh\n", 0o755)},
+               f"{GWE}/dns/dnsmasq.conf": "bind-interfaces\n",
+               f"{GWE}/dns/conf.d/awg-gw-base.conf": "listen-address=127.0.0.1,192.168.1.10\n",
+               f"{GWE}/dns/conf.d/awg-gw-ru-user.conf": "nftset=/example.ru/inet#awg_lan#lan_ru4\n",
+               "/etc/systemd/system/awg-gw-dns.service": "[Service]\n",
+               "/etc/sysctl.d/98-awg-gw-lan.conf": "net.ipv4.conf.eth0.rp_filter = 2\n",
+               "/etc/dnsmasq.d/omv.conf": "interface=eth0\n",
+               "/usr/local/sbin/awg-lan-lists.sh": ("#!/bin/sh\n", 0o755)},
          links=("awg0", "awglink", "eth0"),
          rules=(rule("nft list table inet awg_lan"), *HOST)),
     Case(S, "apply.lock-busy", ("--apply", IN), env=UNIT_ENV, seed={IN: link_conf()},

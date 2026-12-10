@@ -25,7 +25,8 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = re.compile(r"-o\s*DPkg::Lock::Timeout=[0-9]+")
-WORD = re.compile(r"(?<!\w)(?<!\w-)apt(?:-get)?(?![\w-])")
+# «apt/» — каталог пути (/var/lib/apt/…), не команда: состояние apt читается без замка
+WORD = re.compile(r"(?<!\w)(?<!\w-)apt(?:-get)?(?![\w/-])")
 # строка для человека: вхождение внутри кавычек, открытых после функции вывода
 HUMAN = re.compile(r"\b(?:die|warn|say|log|lan_fail|ok|confirm)\b[^\"\n]*\"[^\"]*$")
 END = re.compile(r"\|\||&&|;|\"|'|$")
@@ -144,6 +145,10 @@ def test_every_exception_is_still_there():
     "apt-get install foo # -o DPkg::Lock::Timeout=120",
     "/usr/bin/apt-get install -y foo",
     "env DEBIAN_FRONTEND=noninteractive apt-get --fix-broken install",
+    # каталог apt в пути не прячет команду рядом
+    'awk 1 /var/lib/apt/extended_states && apt-get install -y foo',
+    "apt install /tmp/foo.deb",
+    "apt-get install ./apt/foo.deb",
 ])
 def test_the_guard_catches_apt_without_the_wait(text):
     assert shell_misses(text), text
@@ -160,6 +165,8 @@ def test_the_guard_catches_apt_without_the_wait(text):
     "# apt-get install без замка в комментарии",
     "apt-cache show dnsmasq",
     "add-apt-repository -y ppa:deadsnakes/ppa",
+    'APT_STATES="/var/lib/apt/extended_states"',
+    "awk 1 /var/lib/apt/extended_states",
 ])
 def test_the_guard_passes_apt_with_the_wait_and_text_for_people(text):
     assert not shell_misses(text), text
