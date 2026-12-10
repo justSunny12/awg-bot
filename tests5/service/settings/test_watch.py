@@ -161,3 +161,31 @@ def test_a_hand_edit_during_an_own_write_is_swept_after_it(monkeypatch):
         assert swept.wait(5), "правка руками во время своей записи потеряна"
     finally:
         w.stop()
+
+
+def test_a_hand_edit_made_before_the_watcher_is_up_is_picked_up_once_it_is(tmp_path):
+    """Наблюдатель встаёт позже первой сверки (долгая задача — после шагов старта); правка в этом окне события не
+    даст уже никогда — её подхватывает сверка при постановке наблюдателя, а не следующая правка или перезапуск."""
+    st = _make.stand(tmp_path, values={MON: 5, _make.STEP: 30})
+    _make.write(st.root, {MON: 9, _make.STEP: 30})
+    st.watch()
+    assert st.wait_changed(MON.key), "правка между первой сверкой и постановкой наблюдателя потеряна"
+    assert st.files.get(MON) == 9
+    assert MON.key in st.planned and _make.STEP.key not in st.changed
+
+
+def test_the_files_are_stale_only_when_they_differ_from_what_the_last_sweep_read(tmp_path):
+    """Сверка при постановке наблюдателя идёт, только если файлы сменились: иначе непринятое при старте было бы
+    названо администратору второй раз без всякой правки."""
+    from awgbot.agent.settings import _sweep
+    st = _make.stand(tmp_path, values={MON: 5000}, load=False)
+    sweeper = _sweep.Sweeper({d.key: d for d in _make.declared()}, st.files, lambda: st.owners)
+    assert sweeper.stale() is False, "до первой сверки файлы названы сменившимися"
+    sweeper.sweep()
+    assert sweeper.stale() is False, "файлы, которые сверка только что прочла, названы сменившимися"
+    _make.write(st.root, {MON: 6})
+    assert sweeper.stale() is True, "правка после сверки не замечена"
+    sweeper.sweep()
+    assert sweeper.stale() is False
+    _make.path_of(st.root, MON).write_text("scheduler: [monitor_minutes: 6\n", encoding="utf-8")
+    assert sweeper.stale() is True, "файл, сломанный после сверки, не замечен"

@@ -30,8 +30,9 @@ def test_undo_of_a_value_refused_at_start_returns_the_working_value(tmp_path):
     _fail_on_end(st)
     assert st.files.get(START) == before, "откат положил в действующее отвергнутое значение файла"
     assert _lying(st) == 25, "файл не вернулся"
-    keys = [i["key"] for i in _make.items(st, "edit")]
+    keys = [i["key"] for i in _make.items(st)]
     assert START.key in keys, "о непринятом после отката не сказано событием"
+    assert [e.variant for e in st.events.of(_make.REFUSED)] == ["start"], "откат повторил тот же перечень непринятого"
 
 
 def test_undo_of_a_key_lying_empty_never_reads_none_and_tells_the_planner(tmp_path):

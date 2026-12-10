@@ -78,6 +78,19 @@ def test_refused_settings_list_every_value_with_its_reason():
         f"• <code>agent/mail.yaml</code>: {service.FLAW['file']}"]
 
 
+def test_a_broken_settings_file_shows_where_the_parse_failed():
+    """Сообщение о смещённой ошибке разбора отличается от прежнего местом; места не узнать — строка без него."""
+    def line(value: str) -> str:
+        got = _shown(ev.evt_service_settings_refused, "edit",
+                     {"items": [{"file": "agent/mail.yaml", "key": "", "why": "file", "value": value}]})
+        return got.split("\n")[1]
+
+    bare, here, there = line(""), line("2:9,3:1"), line("5:17")
+    assert here != bare and there != here, "место ошибки разбора не видно"
+    assert all(n in here for n in ("2", "9", "3")) and "17" in there and "5" in there
+    assert here.startswith(bare) and there.startswith(bare), "строка о файле изменилась не только местом"
+
+
 def test_every_settings_flaw_has_words():
     assert set(get_args(FlawWhy)) == set(service.FLAW)
 

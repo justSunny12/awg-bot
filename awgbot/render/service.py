@@ -69,12 +69,20 @@ SETTINGS_EDIT: Final = "⚠️ Файл настроек: правка не пр
 
 
 def flaw_line(file: str, key: str, why: str, value: str) -> str:
-    """Строка непринятого значения; у неразобранного файла ключа нет — строка о файле."""
+    """Строка непринятого значения; у неразобранного файла ключа нет — строка о файле с местом ошибки разбора
+    (`value` — «строка:столбец» через запятую): сообщение о смещённой ошибке иначе повторяло бы прежнее слово в слово."""
     words = FLAW.get(why) or f"<code>{esc_q(why)}</code>"
     if not key:
-        return f"• <code>{esc_q(file)}</code>: {words}"
+        return f"• <code>{esc_q(file)}</code>: {words}{place_words(value)}"
     shown = f" = <code>{esc_q(value)}</code>" if value else ""
     return f"• <code>{esc_q(key)}</code>{shown} в <code>{esc_q(file)}</code>: {words}"
+
+
+def place_words(value: str) -> str:
+    """Место ошибки разбора словами; не узнать — ничего."""
+    places = [p.split(":") for p in value.split(",") if p.count(":") == 1]
+    shown = [f"строка {line}, столбец {col}" for line, col in places if line.isdecimal() and col.isdecimal()]
+    return f" ({'; '.join(shown)})" if shown else ""
 
 
 def settings_refused(head: str, flaws: list[dict[str, object]]) -> str:

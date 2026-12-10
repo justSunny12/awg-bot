@@ -29,6 +29,7 @@ class Watch:
         self._busy: Final = busy
         self._lock: Final = threading.Lock()
         self._timer: threading.Timer | None = None
+        self._stopped = False                            # после `stop` сверок нет: ни по событию, ни отложенных
         self._observer: Any = None
 
     def poke(self, path: str) -> None:
@@ -37,8 +38,14 @@ class Watch:
             return
         self._later()
 
+    def nudge(self) -> None:
+        """Сверка без события — тем же путём, что после события: пауза, своя запись, одна сверка за раз."""
+        self._later()
+
     def _later(self) -> None:
         with self._lock:
+            if self._stopped:
+                return                                   # идущая сверка или опоздавшее событие не ставят новую
             if self._timer is not None:
                 self._timer.cancel()
             self._timer = threading.Timer(DEBOUNCE_S, self._run)
@@ -81,6 +88,7 @@ class Watch:
             observer.stop()
             observer.join(timeout=3)
         with self._lock:
+            self._stopped = True
             if self._timer is not None:
                 self._timer.cancel()
                 self._timer = None

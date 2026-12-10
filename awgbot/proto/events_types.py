@@ -67,7 +67,8 @@ RECORDS: Final[Mapping[str, Mapping[str, str]]] = {
     # привязка участника: поставщик, номер аккаунта у поставщика, имя и короткое имя, как назвал поставщик
     "binding": {"provider": "reason_code", "subject": "str", "name": "str", "handle": "str?"},
     # строка события `evt_service_settings_refused`: файл части, ключ (пусто — файл не разобран целиком), почему не
-    # принято (`settings.model.FlawWhy`), что записано в файле (как лежит, обрезано до 64 знаков; пусто у `file`)
+    # принято (`settings.model.FlawWhy`), что записано в файле (как лежит, обрезано до 64 знаков; у `file` — место
+    # ошибки разбора «строка:столбец» через запятую, пусто — не узнать)
     "setting_flaw": {"file": "str", "key": "str", "why": "reason_code", "value": "str"},
     # элемент расхождения конфигурации слота: kind — `slots.model.DriftKind`; key — `slots.model.DriftKey` (пусто —
     # нет); mine — что выдал сервер; theirs — что стоит на шлюзе (значения настроек обвязки и номера аккаунтов);

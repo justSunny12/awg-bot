@@ -21,7 +21,7 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence, cast
 
 from awgbot.agent.kernel.conf import Files, place
 from awgbot.agent.kernel.db import Kernel
@@ -58,8 +58,8 @@ def declared() -> tuple[Setting[Any], ...]:
     from awgbot.agent.notify.eventq import model as eventq_model
     from awgbot.agent.notify.mail import model as mail_model
     from awgbot.agent.settings import model as settings_model
-    return (tuple(settings_model.KERNEL_SETTINGS) + tuple(eventq_model.SETTINGS) + tuple(mail_model.SETTINGS)
-            + TOYS)
+    return cast("tuple[Setting[Any], ...]", tuple(settings_model.KERNEL_SETTINGS) + tuple(eventq_model.SETTINGS)
+                + tuple(mail_model.SETTINGS) + TOYS)
 
 
 # ── файлы каталога части ──────────────────────────────────────────────────────────────────────────
@@ -175,8 +175,9 @@ class SettingsStand:
         ожидания остановки (наблюдатель уже поднят)."""
         from tests5.roles._make import LIMIT_S, Stop
         stop = Stop()
-        _WATCHING.append(stop)
-        threading.Thread(target=self.task(WATCH).run, args=(stop,), daemon=True).start()
+        thread = threading.Thread(target=self.task(WATCH).run, args=(stop,), daemon=True)
+        _WATCHING.append((stop, thread))
+        thread.start()
         assert stop.looked.wait(LIMIT_S), "наблюдатель настроек не дошёл до ожидания остановки"
 
     def wait_changed(self, key: str, timeout: float = 10.0) -> bool:
@@ -190,13 +191,18 @@ class SettingsStand:
                                        timeout=timeout)
 
 
-_WATCHING: list[threading.Event] = []
+_WATCHING: list[tuple[threading.Event, threading.Thread]] = []
 
 
 def stop_watches() -> None:
-    """Остановить наблюдатели, поднятые тестом (`SettingsStand.watch`)."""
+    """Остановить наблюдатели, поднятые тестом (`SettingsStand.watch`), и дождаться конца их задач: каталог теста
+    удаляется следом, и наблюдатель, ещё стоящий над ним, падал бы в своём потоке на пропавшем каталоге."""
+    from tests5.roles._make import LIMIT_S
     while _WATCHING:
-        _WATCHING.pop().set()
+        stop, thread = _WATCHING.pop()
+        stop.set()
+        thread.join(LIMIT_S)
+        assert not thread.is_alive(), "наблюдатель настроек не остановился"
 
 
 REFUSED = "evt_service_settings_refused"

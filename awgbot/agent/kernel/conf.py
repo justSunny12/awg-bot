@@ -104,6 +104,12 @@ class Table(Protocol):
         ошибки разбора (`SysText` — строка журнала и поле события)."""
         ...
 
+    def marks(self) -> Mapping[str, tuple[tuple[int, int], ...]]:
+        """Места ошибок разбора файлов из `broken()` — по отметкам самой ошибки разборщика, не по её тексту (в тексте
+        кусок файла, и «line N, column M», написанное в файле, дало бы ложное место): имя → (строка, столбец) с
+        единицы, отметка контекста раньше отметки ошибки. У ошибки отметок нет (кодек, не словарь) — пусто."""
+        ...
+
     def accept(self, values: Mapping[str, object], *, absent: Collection[str] = ()) -> None:
         """Принять значения ключей (ключ → значение вида объявления); ключ, которого нет в
         `values`, держит прежнее принятое (не было — умолчание). `absent` — ключи без `hot`, которых в
@@ -175,6 +181,7 @@ class Files:
         # программы — операция, развёртывание — до перезапуска не ждёт
         self._frozen: dict[str, object] = {}
         self._broken: dict[str, str] = {}
+        self._marks: dict[str, tuple[tuple[int, int], ...]] = {}
         self._zone: Callable[[], str] = lambda: ""
         self._puts: list[Callable[[str], None]] = []
         self.self_writing: Final = threading.Event()   # своя запись идёт — наблюдатель каталога её пропускает
@@ -360,6 +367,7 @@ class Files:
     def files(self) -> Mapping[str, Mapping[str, object]]:
         out: dict[str, Mapping[str, object]] = {}
         broken: dict[str, str] = {}
+        marks: dict[str, tuple[tuple[int, int], ...]] = {}
         for name in self._layout():
             path = self._root / name
             if not path.exists():
@@ -368,14 +376,14 @@ class Files:
             try:
                 content = _load(path.read_text(encoding="utf-8"))
             except Exception as e:                       # noqa: BLE001 — файл, правленный руками, бывает любым
-                broken[name] = sys_text(e)
+                broken[name], marks[name] = sys_text(e), _marks_of(e)
                 continue
             if not isinstance(content, dict):
-                broken[name] = "не словарь"
+                broken[name], marks[name] = "не словарь", ()
                 continue
             out[name] = self._keys_of(name, content)
         with self._lock:
-            self._broken = broken
+            self._broken, self._marks = broken, marks
         return out
 
     def _keys_of(self, name: str, content: dict[str, object]) -> dict[str, object]:
@@ -406,6 +414,10 @@ class Files:
         with self._lock:
             return dict(self._broken)
 
+    def marks(self) -> Mapping[str, tuple[tuple[int, int], ...]]:
+        with self._lock:
+            return dict(self._marks)
+
     def accept(self, values: Mapping[str, object], *, absent: Collection[str] = ()) -> None:
         with self._lock:
             for key in absent:
@@ -435,6 +447,16 @@ def _load(text: str) -> object:
     from ruamel.yaml import YAML                         # ленивый импорт: на старте нужен один раз
     got = YAML(typ="safe", pure=True).load(text)
     return {} if got is None else _plain(got)
+
+
+def _marks_of(error: BaseException) -> tuple[tuple[int, int], ...]:
+    """Отметки ошибки разбора ruamel (`context_mark`, `problem_mark`: строка и столбец с нуля) — с единицы."""
+    out: list[tuple[int, int]] = []
+    for mark in (getattr(error, "context_mark", None), getattr(error, "problem_mark", None)):
+        line, col = getattr(mark, "line", None), getattr(mark, "column", None)
+        if isinstance(line, int) and isinstance(col, int):
+            out.append((line + 1, col + 1))
+    return tuple(out)
 
 
 def _plain(obj: object) -> object:

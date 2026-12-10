@@ -4,7 +4,8 @@
 пределы объявления и проверку владельца ключа (`Owners.checked`); не прошло — ключ работает на
 прежнем принятом значении процесса (при первой сверке прежнего нет — на умолчании объявления).
 Незнакомый ключ (под ним нет объявления) не действует. Файл, не разобранный целиком, не меняет ни
-одного своего ключа. Что не принято, названо администратору одним событием на сверку; файл не
+одного своего ключа. Что не принято, названо администратору событием, когда перечень непринятого изменился
+(у неразобранного файла — с местом ошибки разбора: другая неудачная починка — другой перечень); файл не
 переписывается — что написал человек, остаётся видно и правится руками.
 
 Ключ, который человек убрал из разобранного файла, возвращается к умолчанию объявления — как
@@ -61,6 +62,7 @@ class Sweeper:
         self._from: dict[str, str] = {}                # ключ → файл, где принятое лежало
         self._refused: dict[str, set[str]] = {}     # файл → ключи, чьё значение в нём не принято
         self._swept = False                            # первая сверка процесса прошла
+        self._seen: dict[str, dict[str, object]] | None = None   # содержимое файлов, прочитанное последней сверкой
 
     # ── что помнит процесс ───────────────────────────────────────────────────
 
@@ -125,11 +127,18 @@ class Sweeper:
 
     # ── сверка ───────────────────────────────────────────────────────────────
 
+    def stale(self) -> bool:
+        """Файлы уже не те, что прочла последняя сверка. Сверки ещё не было — нет: её сделает шаг старта."""
+        now = _snapshot(self._table.files())
+        with self._lock:
+            return self._seen is not None and self._seen != now
+
     def sweep(self) -> Swept:
         """Проверка владельца читает действующие значения соседних ключей (ящик почты — его
         серверы): ключи без проверки принимаются раньше, чем идут проверки владельцев."""
         contents = self._table.files()
         broken = self._table.broken()
+        marks = self._table.marks()
         parsed: dict[str, tuple[str, object]] = {}
         flaws: list[Flaw] = []
         refused: dict[str, set[str]] = {}
@@ -161,7 +170,7 @@ class Sweeper:
                 continue
             accepted[key], origin[key] = final, name
         for name in sorted(broken):
-            flaws.append(Flaw(name, "", "file", ""))
+            flaws.append(Flaw(name, "", "file", _where(marks.get(name, ()))))
         with self._lock:
             prev = dict(self._accepted)
             for key, file in list(self._from.items()):
@@ -173,6 +182,7 @@ class Sweeper:
             for name in contents:
                 self._refused[name] = refused[name]                  # сломанный файл — прежние отметки
             first, self._swept = not self._swept, True
+            self._seen = _snapshot(contents)
         changed = tuple(k for k, v in accepted.items() if prev.get(k, self._decls[k].default) != v)
         absent: tuple[str, ...] = ()
         if first:
@@ -183,6 +193,17 @@ class Sweeper:
             absent = tuple(k for k, d in self._decls.items() if not d.hot and not d.secret and k not in accepted)
         self._table.accept(accepted, absent=absent)
         return Swept(changed, tuple(flaws))
+
+
+def _snapshot(contents: Mapping[str, Mapping[str, object]]) -> dict[str, dict[str, object]]:
+    """Неразобранного файла в содержимом нет: сломанный после сверки файл уже отличие."""
+    return {name: dict(keys) for name, keys in contents.items()}
+
+
+def _where(marks: Sequence[tuple[int, int]]) -> str:
+    """Место ошибки разбора — «строка:столбец» каждой отметки разборщика (`Table.marks`). Самого текста ошибки в событии
+    нет: в нём кусок файла, а файл бывает и с секретами. Отметок нет — пусто, как у события прежнего вида."""
+    return ",".join(f"{line}:{col}" for line, col in marks)
 
 
 def _clip(held: object) -> str:
