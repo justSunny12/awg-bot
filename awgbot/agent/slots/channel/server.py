@@ -206,6 +206,12 @@ class Server:
                 return                                    # следующая сверка состава поднимет его заново
             if conn is None:
                 continue
+            with self._lock:
+                ours = self._listeners.get(key) is lis
+            if not ours:
+                # принято в окне снятия слушателя: сессии через него сверка уже закрыла, эта жила бы мимо неё
+                conn.close()
+                return
             if not self._admit(conn):
                 conn.close()
                 continue

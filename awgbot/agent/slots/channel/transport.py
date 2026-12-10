@@ -9,7 +9,8 @@
 
 Все ожидания — сроками ввода-вывода (`select`): слушатель не спит; срок чтения строки сверяется с монотонными
 часами соединения (`clock`, по умолчанию `time.monotonic`) на каждом шаге — и при данных, и без них. Закрытие соединения из другого
-потока (`close`) будит читающий поток сразу: сокет сначала `shutdown`, потом `close`; читающий видит конец.
+потока (`close`) будит читающий поток сразу: сокет сначала `shutdown`, потом `close`; читающий видит конец. Так же
+закрывается слушатель: адрес свободен для нового слушателя сразу после `close`, даже пока поток приёма ещё в `select`.
 """
 from __future__ import annotations
 
@@ -182,7 +183,20 @@ class _TcpListener:
         return SockConn(sock, local=str(local[0]), peer=str(peer[0]))
 
     def close(self) -> None:
+        # Сначала `shutdown`: поток приёма сидит в `select` по этому сокету, а ядро Linux держит файл сокета,
+        # пока `select` не вернётся (до шага приёма), — один `close` оставлял сокет в LISTEN, и новый слушатель на
+        # тот же адрес (слот сняли и сразу выдали снова) получал `EADDRINUSE` до следующей сверки состава.
+        # `shutdown` снимает LISTEN сразу, кто бы ни держал файл, и будит `select`; на macOS у слушающего сокета он
+        # отказывает (не соединён) — там адрес освобождает сам `close`.
+        # Повторный вызов — ничего: `shutdown` берёт номер дескриптора, и второй вызов из другого потока мог бы
+        # попасть в тот же номер, уже отданный новому слушателю на этом адресе.
+        if self._closed.is_set():
+            return
         self._closed.set()
+        try:
+            self._sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
         try:
             self._sock.close()
         except OSError:
@@ -196,6 +210,8 @@ class Tcp:
     def listen(self, addr: str, port: int) -> Listener:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
+            # принятые прежним слушателем соединения (живые и в TIME_WAIT после закрытия сессий) держат адрес:порт;
+            # без опции новый слушатель на тот же адрес не встал бы, пока они не уйдут (как asyncio-сервер 4.2.0)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind((addr, int(port)))
             sock.listen(BACKLOG)
