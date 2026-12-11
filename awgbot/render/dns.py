@@ -52,10 +52,11 @@ def resolver_restored(addrs: Iterable[object]) -> str:
 
 
 def resolver_down(addrs: Iterable[object], hint: str) -> str:
-    """hint — что сломано: юнит не активен (`unit_inactive`) или жив, но молчит."""
+    """hint — что сломано: юнит не активен (`unit_inactive`) или жив, но молчит либо отвечает отказом."""
     words = ("служба awgbot-dns не активна — <code>journalctl -u awgbot-dns -o short-iso -e</code>"
              if hint == UNIT_INACTIVE else
-             "служба awgbot-dns жива, но на адресе не отвечает — <code>journalctl -u awgbot-dns -o short-iso -e</code>")
+             "служба awgbot-dns жива, но на адресе не отвечает или отвечает отказом — "
+             "<code>journalctl -u awgbot-dns -o short-iso -e</code>")
     return f"🔴 <b>Резолвер пользователей не отвечает</b> ({_shown(addrs)}): у людей нет DNS. {words}"
 
 

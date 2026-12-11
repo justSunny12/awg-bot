@@ -83,7 +83,7 @@ class AdminDns:
         st = self.state()
         serving: bool | None = None
         if st.installed is not None:
-            serving = st.installed and self._net.answers(st.addr)
+            serving = st.installed and self._net.answers(st.addr, refusal_is_answer=True)
         return Admin(addr=st.addr, installed=st.installed, serving=serving)
 
     def ensure(self) -> bool:
@@ -126,7 +126,8 @@ class AdminDns:
             self._store.admin_failed_put(False)      # снят и поставлен заново — счёт молчания с нуля
             return
         addr = self.addr()
-        alive = self._net.answers(addr)
+        # пересыльщик к резолверу пользователей: его отказ — отказ апстримов, о котором тревожит резолвер пользователей
+        alive = self._net.answers(addr, refusal_is_answer=True)
         # отметка края, снятие и слово — одной транзакцией: снятие на краю разовое, и если оно отказало (замок
         # записи занят), отметка не должна остаться записанной — иначе края больше нет и ждущее слово дойдёт
         with self._store.tx():

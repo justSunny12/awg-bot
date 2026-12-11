@@ -8,8 +8,10 @@
 - `resolver.build.build(base, *, host, peers, net)`; сторона хоста — `resolver._host.core.Core(host_client)`;
 - привязка экземпляра — `dns.resolver_bind`; стенд, которому тест её не задал, отвечает «свой держит свой адрес»
   (`bind_of()`): такт и замечания без беды привязки, как до неё;
-- проба наружу — порт сети модуля `resolver._net.Net` (аргумент сборки `net`): `answers(addr) -> bool` — ответил
-  ли резолвер на `addr:53`; срок и попытки (`PROBE_S` × `PROBE_TRIES`) — внутри исполнения порта (`_net.Udp53`).
+- проба наружу — порт сети модуля `resolver._net.Net` (аргумент сборки `net`):
+  `answers(addr, *, refusal_is_answer=False) -> bool` — ответил ли резолвер на `addr:53`; отказ (SERVFAIL, REFUSED)
+  — ответ, только когда вызывающий так попросил; срок и попытки (`PROBE_S` × `PROBE_TRIES`) — внутри исполнения
+  порта (`_net.Udp53`); у подставной сети отказывающие адреса — отдельный список `refusing`.
 """
 from __future__ import annotations
 
@@ -30,15 +32,17 @@ JOB = "fedcba9876543210"
 
 
 class FakeDns:
-    """Сеть пробы по протоколу `resolver._net.Net`: `up` — адреса, которые отвечают; `asked` — вопросы по порядку."""
+    """Сеть пробы по протоколу `resolver._net.Net`: `up` — адреса, которые отвечают; `refusing` — отвечают отказом
+    (ответ — только тому, кто считает отказ ответом); `asked` — вопросы по порядку."""
 
-    def __init__(self, *up: str) -> None:
+    def __init__(self, *up: str, refusing: tuple[str, ...] = ()) -> None:
         self.up = set(up)
+        self.refusing = set(refusing)
         self.asked: list[str] = []
 
-    def answers(self, addr: str) -> bool:
+    def answers(self, addr: str, *, refusal_is_answer: bool = False) -> bool:
         self.asked.append(addr)
-        return addr in self.up
+        return addr in self.up or (refusal_is_answer and addr in self.refusing)
 
     def addrs(self) -> list[str]:
         return list(self.asked)
