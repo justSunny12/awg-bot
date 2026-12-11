@@ -20,6 +20,7 @@ systemd перечитывает до юнитов интерфейсов.
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 
 import pytest
 
@@ -32,10 +33,21 @@ pytestmark = pytest.mark.unit
 DNS = "awg-gw-dns.service"
 DNS_UNIT = "[Unit]\nAfter=awg-quick@awgup.service\n[Service]\nExecStart=/usr/sbin/dnsmasq -k\n"
 LISTEN = "listen-address=127.0.0.1,192.0.2.10\nserver=198.51.100.53@awgup\n"
+OWN = ('127.0.0.1:53 0.0.0.0:* users:(("dnsmasq",pid=4242,fd=4))',
+       '192.0.2.10:53 0.0.0.0:* users:(("dnsmasq",pid=4242,fd=6))')
 
 
 class _Res(_GwFiles):
     """Шлюз со своим резолвером: юнит рядом с юнитом обвязки, conf.d внутри каталога обвязки."""
+
+    def __init__(self, tmp: Path):
+        super().__init__(tmp)
+        # Свой экземпляр держит адреса своего conf.d (LISTEN), как живой после рестарта: без этого
+        # каждый подъём ждал факта привязки до срока и кончался предупреждением. Строки ss про sshd
+        # остаются; чужого слушателя и незанятый адрес тест задаёт сам (`listeners`).
+        ss = self.sd / "ss.out"
+        ss.write_text(ss.read_text(encoding="utf-8") + "".join(f"UNCONN 0 0 {ln}\n" for ln in OWN), encoding="utf-8")
+        (self.sd / "mainpid").write_text("4242", encoding="utf-8")
 
     def res_put(self, conf: str | None = LISTEN, unit: str | None = DNS_UNIT) -> None:
         f = self.unit_file.parent / DNS
@@ -85,6 +97,7 @@ def test_a_resolver_with_addresses_comes_back_enabled_and_restarted_before_the_p
     assert did.index("systemctl daemon-reload") < did.index(f"systemctl restart {DNS}") \
         < did.index(f"systemctl restart {GW}"), did
     assert host.system_dnsmasq() == [], host.log()
+    assert "journalctl -u awg-gw-dns" not in r.stdout + r.stderr, "занятые адреса не узнаны привязкой"
 
 
 def test_a_resolver_absent_at_the_snapshot_is_stopped_disabled_and_its_unit_dropped(tmp_path):
@@ -127,10 +140,6 @@ def test_a_plumbing_dir_back_without_any_resolver_does_not_touch_the_resolver(tm
     r = host.rollback()
     assert r.returncode == 0, r.stdout + r.stderr
     assert host.res_calls() == [] and host.system_dnsmasq() == [], host.did()
-
-
-OWN = ('127.0.0.1:53 0.0.0.0:* users:(("dnsmasq",pid=4242,fd=4))',
-       '192.0.2.10:53 0.0.0.0:* users:(("dnsmasq",pid=4242,fd=6))')
 
 
 def _changed(tmp_path) -> _Res:
@@ -181,3 +190,4 @@ def test_a_returned_resolver_unit_is_reloaded_before_the_link_return_starts_the_
     assert r.returncode == 0, r.stdout + r.stderr
     did = host.did()
     assert did.index("systemctl daemon-reload") < did.index(f"systemctl start {GW}"), did
+    assert "journalctl -u awg-gw-dns" not in r.stdout + r.stderr, "занятые адреса не узнаны привязкой"

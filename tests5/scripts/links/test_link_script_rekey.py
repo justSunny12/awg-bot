@@ -121,6 +121,14 @@ class _Vps:
         self.log.write_text("", encoding="utf-8")
         return subprocess.run([SH, str(SCRIPT), mode], capture_output=True, text=True, env=base)
 
+    def step(self, mode: str) -> None:
+        """Шаг-подготовка перехода: дальше тест смотрит файлы и журнал, поэтому сначала — итог
+        самого шага. Без него сорвавшаяся стадия всплывала чужой ошибкой — нет `.next`, пустой
+        журнал отката, — и по ней не узнать, что сказал скрипт."""
+        r = self.run(mode)
+        done = {"--rekey-stage": "staged", "--rekey-commit": "committed", "--rekey-revert": "reverted"}[mode]
+        assert r.returncode == 0 and _last(r) == f"rekey: {done}", f"{mode}: код {r.returncode}\n{r.stdout}{r.stderr}"
+
     def calls(self) -> list[str]:
         return self.log.read_text(encoding="utf-8").splitlines()
 
@@ -158,7 +166,7 @@ def test_stage_writes_new_keys_for_both_sides_and_leaves_the_live_link_alone(vps
 
 def test_staged_files_are_private(vps):
     """В `.next` — приватные ключи и PSK линка: читает их только root."""
-    vps.run("--rekey-stage")
+    vps.step("--rekey-stage")
     for path in (vps.p(vps.conf, ".next"), vps.p(vps.gw, ".next")):
         assert path.stat().st_mode & 0o777 == 0o600, f"{path.name}: права {oct(path.stat().st_mode & 0o777)}"
 
@@ -167,7 +175,7 @@ def test_staged_keys_are_new_and_pair_up_across_the_sides(vps):
     """Новые ключи обеих сторон и PSK — не прежние; публичный ключ каждой
     стороны в `[Peer]` другой — от её нового приватного; PSK у сторон общий.
     Разойдись пара — линк на новых ключах не встанет ни при каком подтверждении."""
-    vps.run("--rekey-stage")
+    vps.step("--rekey-stage")
     v = _kv(vps.p(vps.conf, ".next").read_text(encoding="utf-8"))
     g = _kv(vps.p(vps.gw, ".next").read_text(encoding="utf-8"))
     assert v["PrivateKey"] != "DUMMY-VPS-OLD-PRIVATE-KEY=" and g["PrivateKey"] != "DUMMY-GW-OLD-PRIVATE-KEY="
@@ -220,7 +228,7 @@ def test_stage_without_the_link_refuses(vps):
 def test_commit_swaps_live_and_next_and_restarts_the_link(vps):
     """Переключение ВПС: живые → `.prev` (для возврата), `.next` → живые,
     `.next` больше нет; линк переподнят. Правил NAT скрипт не ставит."""
-    vps.run("--rekey-stage")
+    vps.step("--rekey-stage")
     new_v = vps.p(vps.conf, ".next").read_text(encoding="utf-8")
     new_g = vps.p(vps.gw, ".next").read_text(encoding="utf-8")
     r = vps.run("--rekey-commit")
@@ -243,7 +251,7 @@ def test_commit_does_not_wait_for_a_nat_exemption(vps):
     скрипт: коммит из-за него больше не отказывает (прежде отказ «исключение
     не поставлено» оставлял переход висеть, хотя ставить было уже некому),
     ключи переключаются, правил iptables для NAT не ставится."""
-    vps.run("--rekey-stage")
+    vps.step("--rekey-stage")
     new_v = vps.p(vps.conf, ".next").read_text(encoding="utf-8")
     vps.nat_fail()
     r = vps.run("--rekey-commit")
@@ -256,7 +264,7 @@ def test_commit_does_not_wait_for_a_nat_exemption(vps):
 def test_commit_that_does_not_come_up_puts_the_old_keys_back(vps):
     """Новые ключи не подняли интерфейс: прежние на место и подняты, `.prev`
     не остаётся, код 1 и без строки итога — бот снимает переход."""
-    vps.run("--rekey-stage")
+    vps.step("--rekey-stage")
     vps.up_fail(1)
     r = vps.run("--rekey-commit")
     assert r.returncode == 1, r.stdout
@@ -279,8 +287,8 @@ def test_a_second_commit_does_not_overwrite_the_old_keys(vps):
     """Повтор коммита (бот перезапустился, такт сработал дважды): `.next`
     уже нет — отказ, и `.prev` с прежними ключами цел. Перепиши его повтор
     новыми — возвращаться стало бы не на что."""
-    vps.run("--rekey-stage")
-    vps.run("--rekey-commit")
+    vps.step("--rekey-stage")
+    vps.step("--rekey-commit")
     r = vps.run("--rekey-commit")
     assert r.returncode == 1, r.stdout
     assert vps.p(vps.conf, ".prev").read_text(encoding="utf-8") == VPS_LIVE, "прежние ключи ВПС потеряны"
@@ -293,8 +301,8 @@ def test_a_second_commit_does_not_overwrite_the_old_keys(vps):
 def test_revert_after_commit_brings_the_old_keys_back_up(vps):
     """Срок вышел без hello новым ключом: прежние на место, линк переподнят на
     них, `.prev` убран; правил NAT скрипт не ставит."""
-    vps.run("--rekey-stage")
-    vps.run("--rekey-commit")
+    vps.step("--rekey-stage")
+    vps.step("--rekey-commit")
     r = vps.run("--rekey-revert")
     assert r.returncode == 0 and _last(r) == "rekey: reverted", r.stdout
     assert vps.conf.read_text(encoding="utf-8") == VPS_LIVE and vps.gw.read_text(encoding="utf-8") == GW_LIVE
@@ -308,8 +316,8 @@ def test_revert_without_the_nat_exemption_still_brings_the_old_keys_back(vps):
     """Возврат — последний рубеж: от исключения из маскарада он не зависит
     (его держит таблица бота) и не предупреждает о нём — прежние ключи на
     месте и подняты, итог «reverted»."""
-    vps.run("--rekey-stage")
-    vps.run("--rekey-commit")
+    vps.step("--rekey-stage")
+    vps.step("--rekey-commit")
     vps.nat_fail()
     r = vps.run("--rekey-revert")
     assert r.returncode == 0 and _last(r) == "rekey: reverted", r.stdout + r.stderr
@@ -330,7 +338,7 @@ def test_staged_endpoint_takes_the_live_port_with_the_server_host(vps):
 def test_revert_before_commit_only_drops_the_staged_keys(vps):
     """Отказ человека или сутки без решения — коммита не было: снимаются
     только `.next`, живой линк не перезапускается."""
-    vps.run("--rekey-stage")
+    vps.step("--rekey-stage")
     r = vps.run("--rekey-revert")
     assert r.returncode == 0 and _last(r) == "rekey: reverted", r.stdout
     assert vps.conf.read_text(encoding="utf-8") == VPS_LIVE
@@ -341,9 +349,9 @@ def test_revert_before_commit_only_drops_the_staged_keys(vps):
 def test_revert_twice_is_harmless(vps):
     """Возврат на старте бота может прийти после возврата по сроку: второй
     раз — ничего не трогает и не роняет линк."""
-    vps.run("--rekey-stage")
-    vps.run("--rekey-commit")
-    vps.run("--rekey-revert")
+    vps.step("--rekey-stage")
+    vps.step("--rekey-commit")
+    vps.step("--rekey-revert")
     r = vps.run("--rekey-revert")
     assert r.returncode == 0 and _last(r) == "rekey: reverted"
     assert vps.conf.read_text(encoding="utf-8") == VPS_LIVE and not vps.calls()
@@ -352,8 +360,8 @@ def test_revert_twice_is_harmless(vps):
 def test_revert_that_cannot_bring_the_old_link_up_says_so(vps):
     """Прежние ключи не поднялись — код 1 и причина: бот не вправе писать
     «вернул прежние», когда линк лежит."""
-    vps.run("--rekey-stage")
-    vps.run("--rekey-commit")
+    vps.step("--rekey-stage")
+    vps.step("--rekey-commit")
     vps.up_fail(1)
     r = vps.run("--rekey-revert")
     assert r.returncode == 1 and "на прежних ключах не поднялся" in r.stdout, r.stdout
@@ -366,8 +374,8 @@ def test_revert_that_cannot_bring_the_old_link_up_says_so(vps):
 def test_drop_after_commit_removes_the_old_keys_and_keeps_the_new(vps):
     """Переход зафиксирован hello новым ключом: `.prev` (второй экземпляр
     ключей) убирается, живые — новые, линк не трогается."""
-    vps.run("--rekey-stage")
-    vps.run("--rekey-commit")
+    vps.step("--rekey-stage")
+    vps.step("--rekey-commit")
     live_v, live_g = vps.conf.read_text(encoding="utf-8"), vps.gw.read_text(encoding="utf-8")
     r = vps.run("--rekey-drop")
     assert r.returncode == 0 and _last(r) == "rekey: dropped", r.stdout
@@ -378,7 +386,7 @@ def test_drop_after_commit_removes_the_old_keys_and_keeps_the_new(vps):
 
 
 def test_drop_after_stage_removes_the_staged_keys(vps):
-    vps.run("--rekey-stage")
+    vps.step("--rekey-stage")
     r = vps.run("--rekey-drop")
     assert r.returncode == 0 and _last(r) == "rekey: dropped"
     assert vps.files() == {"awglink.conf", "gw-awglink.conf"}
