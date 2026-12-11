@@ -189,6 +189,14 @@ class Lists:
             return                                   # рестарт без смены содержимого только уронил бы кэш имён
         try:
             self._host.write(self._conf, text.encode("utf-8"), mode=0o644)
+        except FileNotFoundError as e:
+            # каталог дополнений своего экземпляра заводит скрипт резолвера (развёртывание транзита зовёт
+            # его входом ensure); снесли руками — файл списков не теряется: каталог заводится здесь
+            try:
+                self._make_dirs()
+                self._host.write(self._conf, text.encode("utf-8"), mode=0o644)
+            except OSError:
+                raise write_failed(self._conf, e) from None
         except OSError as e:
             raise write_failed(self._conf, e) from None
         try:
@@ -248,6 +256,16 @@ class Lists:
         except ApiError:
             return None
         return pid if f"pid={pid}," in out else None
+
+    def _make_dirs(self) -> None:
+        """Каталоги над файлом списков, каждый уровень (mkdir хоста заводит один)."""
+        folder = os.path.dirname(self._conf)
+        chain: list[str] = []
+        while folder not in ("", "/") and not self._host.exists(folder):
+            chain.append(folder)
+            folder = os.path.dirname(folder)
+        for one in reversed(chain):
+            self._host.mkdir(one, mode=0o755)
 
     def _back(self, old: str | None) -> None:
         try:

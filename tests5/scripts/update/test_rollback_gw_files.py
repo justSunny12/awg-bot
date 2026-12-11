@@ -92,8 +92,8 @@ def _list(tmp_path: Path, gateway: bool) -> list[str]:
     start = src.index("prev_host_files() {")
     func = src[start:src.index("\n}\n", start) + 3]
     prog = "\n".join(["set -euo pipefail", 'GW_ETC_DIR=/G; UNIT_PATH=/U/awg-bot.service',
-                      *(f"{n}=/{n}" for n in ("DNSMASQ_D_DIR", "DNSMASQ_DROPIN_DIR", "ADMIN_DNS_DIR",
-                                              "SYSCTL_D_DIR", "NFT_D_DIR")),
+                      *(f"{n}=/{n}" for n in ("USERS_DNS_DIR", "ADMIN_DNS_DIR", "SYSCTL_D_DIR", "NFT_D_DIR")),
+                      "USERS_DNS_UNIT=/S/awgbot-dns.service",
                       f"is_gateway_role() {{ return {0 if gateway else 1}; }}", func, "prev_host_files"])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30, cwd=str(tmp_path))
     assert r.returncode == 0, r.stderr
@@ -102,8 +102,8 @@ def _list(tmp_path: Path, gateway: bool) -> list[str]:
 
 def test_the_gateway_lists_its_plumbing_and_the_server_list_is_as_before(tmp_path):
     assert _list(tmp_path, True) == ["awg-gw /G -", f"gw-unit /U {GW}"]
-    assert _list(tmp_path, False) == ["dnsmasq /DNSMASQ_D_DIR awgbot-*.conf",
-                                      "dnsmasq-unit /DNSMASQ_DROPIN_DIR awgbot-resolver.conf ipset.conf",
+    assert _list(tmp_path, False) == ["users-dns /USERS_DNS_DIR -",
+                                      "users-dns-unit /S awgbot-dns.service",
                                       "admin-dns /ADMIN_DNS_DIR -", "sysctl /SYSCTL_D_DIR *awg*",
                                       "nft /NFT_D_DIR awg-bot-guard.nft"]
 
@@ -293,11 +293,11 @@ def test_a_cut_after_the_plumbing_files_still_reloads_and_reapplies_in_the_settl
     assert did.index("systemctl daemon-reload") < did.index(f"systemctl restart {GW}"), did
 
 
-def test_a_cut_after_the_resolver_dropin_still_restarts_the_resolver_in_the_settle(tmp_path):
-    from tests5.scripts.update.test_rollback_host_files import DNSMASQ, DROPIN, _Host
+def test_a_cut_after_the_resolver_unit_still_restarts_the_resolver_in_the_settle(tmp_path):
+    from tests5.scripts.update.test_rollback_host_files import DNSMASQ, UNIT, _Host
     host = _Host(tmp_path).updated()
     host.live()
-    host.put(host.d["DNSMASQ_DROPIN_DIR"] / "awgbot-resolver.conf", DROPIN + "RestartSec=1\n")
+    host.put(host.dns_unit, UNIT + "RestartSec=1\n")
     _cut_then_settle(host)
     did = host.did()
     assert did.index("systemctl daemon-reload") < did.index(f"systemctl restart {DNSMASQ}"), did

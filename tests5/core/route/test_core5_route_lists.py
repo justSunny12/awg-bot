@@ -108,3 +108,17 @@ def test_a_domain_out_of_shape_is_invalid_and_nothing_is_written(core_system, co
     err = agent.refused("route.domains_put", lists=(DomainList("vpn_base", ("ok.ru", bad)),))
     assert err.name == "invalid", err
     assert core_system.tree("/etc") == files and _restarts(core_system) == []
+
+
+def test_the_lists_land_even_when_the_instance_directory_is_gone(core_system, core_as, k):
+    """Каталог дополнений своего экземпляра заводит скрипт резолвера; снесли его руками — списки не пропадают
+    отказом записи: каталог заводится, файл ложится, экземпляр перезапускается. Снесён только каталог дополнений:
+    без главного файла проверка конфига на хосте отказала бы, и успех теста держался бы на подставной программе."""
+    import shutil
+    core_system.file(_make.MAIN_CONF, "bind-interfaces\n")
+    shutil.rmtree(core_system.path(_make.CONF_D))
+    assert core_system.path("/etc/awgbot-dns/dnsmasq.conf").is_file()
+    agent = _prepare(core_as)
+    assert agent.call("route.domains_put", lists=LISTS) is True
+    assert core_system.path(_make.CONF_D + "/awgbot-routing.conf").is_file()
+    assert len(_restarts(core_system)) == 1

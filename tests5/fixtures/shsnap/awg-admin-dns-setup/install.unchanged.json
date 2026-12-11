@@ -63,7 +63,7 @@
   },
   "<R>/etc/systemd/system/awgbot-admin-dns.service": {
    "mode": "0644",
-   "sha256": "aed2c47d4b18e825172669a0a650e364cd8e9257b9d4142454a6045dc0c4dca2",
+   "sha256": "6ee723a1ffd831eda8306530c5f8cc930678e92a8640c287e2fd4580546e4f2a",
    "text": [
     "# Поставлено awg-admin-dns-setup.sh. Резолвер админа: имена SMB локальных сетей",
     "# шлюзов для устройств админа в туннеле. Упал — у устройств админа нет DNS,",
@@ -71,7 +71,7 @@
     "# он отдаёт остальное, появляется позже).",
     "[Unit]",
     "Description=awg-bot: резолвер админа (имена SMB локальных сетей шлюзов)",
-    "After=network-online.target dnsmasq.service",
+    "After=network-online.target awgbot-dns.service",
     "Wants=network-online.target",
     "StartLimitIntervalSec=0",
     "",

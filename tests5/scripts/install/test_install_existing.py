@@ -84,7 +84,7 @@ def test_version_order_is_numeric_and_four_digit(a, b, lt):
 
 _HOST_PATHS = (
     "/etc/systemd/system/", "/usr/local/sbin/", "/etc/awg-gw", "/var/lib/awg-gw",
-    "/etc/nftables.d/", "/etc/amnezia/amneziawg", "/etc/dnsmasq.d/",
+    "/etc/nftables.d/", "/etc/amnezia/amneziawg", "/etc/awgbot-dns",
     "/root/", "/etc/awg-bot/core/routing.env",
     # взаимный резерв: зона, журнал и хранилище гостя — тоже под временный корень
     "/etc/systemd/journald@awg-guest.conf", "/run/awg-bot-guest", "/var/lib/awg-bot-guest", "/run/awg-bot/rsv",
@@ -113,9 +113,9 @@ class _Host:
         self.gw_var = self.root / "var" / "lib" / "awg-gw"
         self.guard = self.root / "etc" / "nftables.d" / "awg-bot-guard.nft"
         self.amnezia = self.root / "etc" / "amnezia" / "amneziawg"
-        self.dnsmasq_d = self.root / "etc" / "dnsmasq.d"
-        self.resolver_dropin = (self.root / "etc" / "systemd" / "system" / "dnsmasq.service.d"
-                                / "awgbot-resolver.conf")
+        self.dnsmasq_d = self.root / "etc" / "dnsmasq.d"        # каталог системной службы: снос его не трогает
+        self.own_dns = self.root / "etc" / "awgbot-dns"         # свой экземпляр резолвера пользователей
+        self.resolver_dropin = self.root / "etc" / "systemd" / "system" / "awgbot-dns.service"
         self.root_home = self.root / "root"
         self.tar_version = ""          # что «лежит» в архиве поставки
         self.tar_from = ""             # её линия совместимости (COMPAT_FLOOR); пусто — поставка без неё
@@ -188,9 +188,10 @@ class _Host:
             for i in ("awg0", "awglink1", "awglink2"):
                 (self.amnezia / f"{i}.conf").write_text("[Interface]\nPrivateKey = DUMMY\n")
             self.dnsmasq_d.mkdir(parents=True)
-            (self.dnsmasq_d / "awgbot-resolver.conf").write_text("listen-address=10.8.1.1\n")
+            (self.own_dns / "conf.d").mkdir(parents=True)
+            (self.own_dns / "conf.d" / "awgbot-resolver.conf").write_text("listen-address=10.8.1.1\n")
             (self.dnsmasq_d / "local.conf").write_text("# чужой файл\n")
-            self.resolver_dropin.parent.mkdir(parents=True)
+            self.resolver_dropin.parent.mkdir(parents=True, exist_ok=True)
             self.resolver_dropin.write_text("[Unit]\n")
             self.root_home.mkdir(parents=True)
             (self.root_home / "gw-awglink1.conf").write_text("[Interface]\n")
@@ -439,14 +440,14 @@ def test_wipe_on_vps_removes_everything_the_bot_put_there(host):
     for i in ("awg0", "awglink1", "awglink2"):
         assert f"systemctl disable --now awg-quick@{i}" in calls, calls
         assert f"awg-quick down {i}" in calls, calls
-    assert "systemctl try-restart dnsmasq" in calls
+    assert "systemctl disable --now awgbot-dns" in calls and not [c for c in calls if c.split()[-1:] == ["dnsmasq"]], calls
     assert "nft delete table inet awg_bot_guard" in calls, calls
     # маркировка транзита core: оставшись, метила бы трафик устройств новой установки по чужим наборам
     assert "nft delete table inet awg_bot_route" in calls, calls
     assert not any(c.startswith("routing-gw-setup.sh") for c in calls)
     for p in (host.guard, host.install, host.etc, host.data, host.unit, host.amnezia,
               host.sbin / "routing-link-setup.sh", host.sbin / "routing-host-setup.sh",
-              host.dnsmasq_d / "awgbot-resolver.conf", host.resolver_dropin,
+              host.own_dns, host.resolver_dropin,
               host.root_home / "gw-awglink1.conf"):
         assert not p.exists(), f"после сноса осталось: {p}"
     assert (host.dnsmasq_d / "local.conf").exists(), "снесён чужой файл dnsmasq"

@@ -68,9 +68,9 @@ async def test_the_first_runs_of_the_start_ticks_come_after_every_start_step(tmp
         first = journal.index("job", name)
         assert first > max(steps), f"такт {name} пошёл раньше шага старта: {journal.lines}"
     assert journal.index("job", "routing.sync") > journal.index("step", "routing.cold_start")
-    assert journal.index("job", "slots.smb") > journal.index("step", "resolver.dropin")
+    assert journal.index("job", "slots.smb") > journal.index("step", "resolver.offer")
     # резолвер администратора — за дополнением юнита и до первого такта записей сервисов, как в выпуске 4.2
-    assert journal.index("step", "resolver.dropin") < journal.index("step", "resolver.admin") \
+    assert journal.index("step", "resolver.offer") < journal.index("step", "resolver.admin") \
         < journal.index("job", "slots.smb")
 
 

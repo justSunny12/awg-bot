@@ -55,7 +55,8 @@ def test_the_module_owns_exactly_its_events():
         "evt_regionalRouting_gateway_switched", "evt_regionalRouting_lists_source_restored",
         "evt_regionalRouting_lists_update_failed", "evt_regionalRouting_provision",
             "evt_regionalRouting_restored",
-        "evt_regionalRouting_standby_down", "evt_regionalRouting_standby_up", "evt_regionalRouting_unavailable"])
+        "evt_regionalRouting_standby_down", "evt_regionalRouting_standby_up",
+        "evt_regionalRouting_system_dnsmasq_disabled", "evt_regionalRouting_unavailable"])
 
 
 def test_the_line_word_is_a_reason_of_the_switch_and_a_variant_of_unavailable():

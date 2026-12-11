@@ -14,6 +14,11 @@
 
 Последний отказ стоит в записи до следующего принятого развёртывания: обвязка не развёрнута, причина должна
 читаться и тому, кто открыл экран позже.
+
+Шаг обвязки вправе выключить системную службу dnsmasq, державшую адрес перехвата: предупреждение
+`dnsmasq_disabled` в исходе (и при отказе позднего шага — служба остаётся выключенной) — событие
+`evt_regionalRouting_system_dnsmasq_disabled` в той же транзакции, что исход: одно на одно выключение. Запись
+развёртывания за время задания сменилась (её рассудил факт) — событие о выключении всё равно звучит по итогу задания.
 """
 from __future__ import annotations
 
@@ -30,6 +35,7 @@ from awgbot.agent.routing import engine, sync
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.model import Deploy, DeployEnd, DeployStep, DeployWhy, Engine, SelfcheckCode
 from awgbot.agent.routing.store import DEPLOY
+from awgbot.core.model import Warn
 from awgbot.core.route.model import LINK, Provisioned
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
@@ -45,6 +51,7 @@ START_GRACE_S: Final = int(JOB_START_GRACE)   # запись без номера
 KEEPALIVE_DEFAULT: Final = "25-35"
 _KEEPALIVE: Final = re.compile(r"[0-9]{1,5}(-[0-9]{1,5})?")
 _CODE: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")
+DNSMASQ_OFF: Final[Warn] = "dnsmasq_disabled"     # предупреждение скрипта резолвера: системный dnsmasq выключен
 
 
 @dataclass(frozen=True)
@@ -150,18 +157,24 @@ def _later(c: Core, seconds: int) -> Moment:
     return Moment((c.clock.now() + timedelta(seconds=seconds)).isoformat(timespec="seconds"))
 
 
-def _settle(c: Core, rec: _Rec, value: str, variant: str, fields: dict[str, object]) -> bool:
-    """Запись — в новое значение и событие исхода одной транзакцией; запись уже не та — ни того, ни другого."""
+def _settle(c: Core, rec: _Rec, value: str, variant: str, fields: dict[str, object],
+            warns: tuple[Warn, ...] = ()) -> bool:
+    """Запись — в новое значение и событие исхода одной транзакцией; запись уже не та — ни того, ни другого.
+    Выключенная шагом обвязки системная служба dnsmasq — своим событием в той же транзакции и тогда, когда запись
+    уже не та: выключение — факт хоста, а не исход записи. Запись, рассуженную за время задания фактом, судил ход
+    без итога задания — предупреждений он не видел, и о выключенной службе не сказал бы никто."""
     with c.store.tx(immediate=True):
-        if c.store.get(DEPLOY) != rec.raw:
-            return False
-        c.store.put(DEPLOY, value)
-        c.events.emit(ev.evt_regionalRouting_provision, variant, fields)
-    return True
+        same = c.store.get(DEPLOY) == rec.raw
+        if same:
+            c.store.put(DEPLOY, value)
+            c.events.emit(ev.evt_regionalRouting_provision, variant, fields)
+        if DNSMASQ_OFF in warns:
+            c.events.emit(ev.evt_regionalRouting_system_dnsmasq_disabled)
+    return same
 
 
 def _fail(c: Core, rec: _Rec, why: DeployWhy, *, step: str | None = None, end: str | None = None,
-          ran_why: str | None = None, layer: str | None = None, detail: str = "") -> None:
+          ran_why: str | None = None, layer: str | None = None, detail: str = "", warns: tuple[Warn, ...] = ()) -> None:
     detail = sys_text(" ".join(detail.split())) if detail else ""
     value = json.dumps({"state": "failed", "since": rec.data.get("at") or c.clock.moment(), "at": c.clock.moment(),
                         "why": why, "step": step, "end": end, "ran_why": ran_why, "layer": layer, "detail": detail},
@@ -175,20 +188,20 @@ def _fail(c: Core, rec: _Rec, why: DeployWhy, *, step: str | None = None, end: s
         fields["cause"] = cause
     if detail:
         fields["os"] = sys_text(detail, OS_TEXT_MAX)  # в записи — до SysText, в событии — до вида `os_text`
-    if _settle(c, rec, value, "failed", fields):
+    if _settle(c, rec, value, "failed", fields, warns):
         log.warning("routing: обвязка не развёрнута: %s %s %s", why, step or "", cause or "")
 
 
-def _done(c: Core, rec: _Rec) -> None:
+def _done(c: Core, rec: _Rec, warns: tuple[Warn, ...] = ()) -> None:
     engine.invalidate(c)                             # окружение уже изменено шагами, что бы ни вышло дальше
     try:
         c.slots.base_link_put(IfName(LINK))
     except ApiError as e:
         log.warning("routing: обвязка развёрнута, но линк обвязки не записан: %s %s", e.name, e.data.get("why"))
-        _fail(c, rec, "base_link", detail=str(e.data.get("os") or e.name)[:64])
+        _fail(c, rec, "base_link", detail=str(e.data.get("os") or e.name)[:64], warns=warns)
         return
     c.mem.provisioned = True
-    if not _settle(c, rec, "", "done", {}):
+    if not _settle(c, rec, "", "done", {}, warns):
         return
     log.info("routing: обвязка развёрнута")
     # обвязка встала: включённый доступ работает с этого хода, а не со следующего такта сверки; первое
@@ -203,9 +216,9 @@ def _done(c: Core, rec: _Rec) -> None:
 def _judge(c: Core, rec: _Rec, got: Provisioned) -> None:
     if got.ran.end != "ok":
         _fail(c, rec, "script", step=got.step, end=got.ran.end, ran_why=got.ran.why,
-              detail=got.ran.text or "")
+              detail=got.ran.text or "", warns=got.warns)
         return
-    _done(c, rec)
+    _done(c, rec, got.warns)
 
 
 def _by_fact(c: Core, rec: _Rec) -> Moment | None:

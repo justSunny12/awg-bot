@@ -23,6 +23,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "install" / S
 OWN = (f"<R>{DIR}/", f"<R>{UNIT}")
+LOCK = "<R>/run/awgbot-dns.lock"      # замок меняющих входов — свой файл в /run, не настройка хоста
 
 
 def _run(tmp_path, name, argv, **kw):
@@ -61,7 +62,7 @@ DISABLE = "systemctl disable --now dnsmasq.service"
 def test_install_writes_only_its_own_directory_and_unit_next_to_foreign_dnsmasq_files(tmp_path):
     snap = _run(tmp_path, "fresh", ("install", "10.8.1.1"), seed=dict(FOREIGN), rules=UP)
     assert snap["rc"] == 0, snap
-    assert all(k.startswith(OWN) for k in _written(snap)), _written(snap)
+    assert all(k.startswith(OWN) or k == LOCK for k in _written(snap)), _written(snap)
     assert all(_text(snap, p) == "seed" for p in FOREIGN), "чужой файл системного dnsmasq тронут"
     assert snap["gone"] == [], snap["gone"]
     assert _foreign_service_calls(snap) == [], "системная служба dnsmasq тронута"
@@ -376,7 +377,8 @@ def test_plan_changes_nothing(tmp_path):
     assert _written(snap) == [], _written(snap)
 
 
-@pytest.mark.parametrize("argv", [("install",), ("install", "nope"), ("add", "10.8.1"), ("bogus",), ("dropin",)])
+@pytest.mark.parametrize("argv", [("install",), ("install", "nope"), ("add", "10.8.1"), ("bogus",), ("dropin",),
+                                  ("ensure", "10.255.53")])
 def test_bad_calls_are_refused(tmp_path, argv):
     assert _run(tmp_path, "bad", argv)["rc"] == 2
 
@@ -387,12 +389,14 @@ def test_script_is_executable_in_the_index():
     assert out.startswith("100755"), out
 
 
-def test_doh_lists_are_the_same_in_all_three_scripts():
-    """Три копии списка DoH расходились (nextdns только у шлюза): домен, не
-    попавший в список резолвера сервера, уходил бы мимо наборов."""
+def test_doh_lists_are_the_same_in_the_resolver_and_the_gateway():
+    """Копии списка DoH расходились (nextdns только у шлюза): домен, не попавший в список резолвера
+    сервера, уходил бы мимо наборов. Обвязка сервера своего списка больше не держит — адрес перехвата
+    слушает тот же экземпляр с защитами резолвера."""
     import re as _re
     lists = {}
     for name in ("awg-resolver-setup.sh", "routing-host-setup.sh", "routing-gw-setup.sh"):
         text = (ROOT / "install" / name).read_text(encoding="utf-8")
         lists[name] = sorted(set(_re.findall(r"^address=/([^/]+)/$", text, _re.M)))
-    assert lists["awg-resolver-setup.sh"] == lists["routing-host-setup.sh"] == lists["routing-gw-setup.sh"], lists
+    assert lists["awg-resolver-setup.sh"] == lists["routing-gw-setup.sh"] and lists["awg-resolver-setup.sh"], lists
+    assert lists["routing-host-setup.sh"] == [], "у обвязки сервера снова свой список DoH — второй владелец защит"

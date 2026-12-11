@@ -59,7 +59,7 @@ def resolver_down(addrs: Iterable[object], hint: str) -> str:
     return f"🔴 <b>Резолвер пользователей не отвечает</b> ({_shown(addrs)}): у людей нет DNS. {words}"
 
 
-SYSTEM_DNSMASQ_OFF = ("⚠️ Системная служба <code>dnsmasq</code> занимала порт 53 на адресе резолвера пользователей — "
+SYSTEM_DNSMASQ_OFF = ("⚠️ Системная служба <code>dnsmasq</code> занимала порт 53 на адресе своего резолвера — "
                       "выключена и убрана из автозагрузки, DNS пользователям отвечает служба <code>awgbot-dns</code>. "
                       "Если системная служба нужна для другого, перенастрой её на другие адреса и включи снова")
 
@@ -98,6 +98,12 @@ def _admin_back(s: Shown) -> str:
 
 @template(ev.evt_dns_system_dnsmasq_disabled)
 def _system_off(s: Shown) -> str:
+    return SYSTEM_DNSMASQ_OFF
+
+
+# та же служба, выключенная развёртыванием обвязки на адресе перехвата, — теми же словами
+@template(ev.evt_regionalRouting_system_dnsmasq_disabled)
+def _system_off_routing(s: Shown) -> str:
     return SYSTEM_DNSMASQ_OFF
 
 

@@ -513,7 +513,7 @@ def test_without_the_config_of_the_saved_interface_the_installer_starts_from_scr
 # ── свой DNS-резолвер в установщике ──────────────────────────────────────────
 
 def _run_resolver_func(tmp_path, name, *, app_yaml, script_rc=0, resolver_conf_exists=False,
-                       dnsmasq_active=True):
+                       dnsmasq_active=True, rconf_text="bind-interfaces\nlisten-address=10.8.1.1\n"):
     """ensure_resolver / adopt_resolver с настоящими yaml_* и подставным
     install/awg-resolver-setup.sh (пишет вызов в журнал, код — script_rc)."""
     import os
@@ -528,14 +528,16 @@ def _run_resolver_func(tmp_path, name, *, app_yaml, script_rc=0, resolver_conf_e
     app = conf / "network.yaml"; app.write_text(app_yaml, encoding="utf-8")
     rconf = tmp_path / "resolver.conf"
     if resolver_conf_exists:
-        rconf.write_text("bind-interfaces\nlisten-address=10.8.1.1\n", encoding="utf-8")
+        rconf.write_text(rconf_text, encoding="utf-8")
     bin_dir = tmp_path / "bin"; bin_dir.mkdir(exist_ok=True)
     fake_cmd(bin_dir / "sed",
         '#!/bin/sh\nif /usr/bin/sed --version >/dev/null 2>&1; then exec /usr/bin/sed "$@"; fi\n'
         'if [ "$1" = "-i" ] && [ "$2" = "-E" ]; then shift 2; exec /usr/bin/sed -i "" -E "$@"; fi\n'
         'exec /usr/bin/sed "$@"\n')
-    fake_cmd(bin_dir / "systemctl", f'#!/bin/sh\nexit {0 if dnsmasq_active else 3}\n')
-    body = _bot_func(script, name).replace("/etc/dnsmasq.d/awgbot-resolver.conf", str(rconf))
+    # активен только свой экземпляр, и только если так задано: проверка чужой службы (системного dnsmasq) видна
+    fake_cmd(bin_dir / "systemctl", f'#!/bin/sh\necho "systemctl $*" >> "{journal}"\n'
+             f'[ "$*" = "is-active --quiet awgbot-dns" ] && exit {0 if dnsmasq_active else 3}\nexit 3\n')
+    body = _bot_func(script, name).replace("/etc/awgbot-dns/conf.d/awgbot-resolver.conf", str(rconf))
     prog = "\n".join([
         "set -e",
         'log(){ printf "[log] %s\\n" "$*"; }', 'warn(){ printf "[warn] %s\\n" "$*"; }',
@@ -581,7 +583,13 @@ def test_update_adopts_the_resolver_only_when_dns1_already_is_the_address(tmp_pa
     опеку бота. Публичный dns1 обновление не трогает — это решение админа."""
     proc, app, journal = _run_resolver_func(
         tmp_path / "priv", "adopt_resolver", app_yaml=_RES_YAML.replace('"1.1.1.1"', '"10.8.1.1"'))
-    assert proc.returncode == 0 and journal.strip() == "RESOLVER install 10.8.1.1"
+    assert proc.returncode == 0 and journal.strip() == "RESOLVER install --no-takeover 10.8.1.1"
+
+    # файл резолвера без адресов пользователей ставит экземпляр под перехват транзита — не опека
+    proc, app, journal = _run_resolver_func(
+        tmp_path / "icpt", "adopt_resolver", app_yaml=_RES_YAML.replace('"1.1.1.1"', '"10.8.1.1"'),
+        resolver_conf_exists=True, rconf_text="no-resolv\n")
+    assert proc.returncode == 0 and journal.strip().endswith("RESOLVER install --no-takeover 10.8.1.1"), journal
 
     proc, app, journal = _run_resolver_func(tmp_path / "pub", "adopt_resolver", app_yaml=_RES_YAML)
     assert proc.returncode == 0 and journal == ""
@@ -589,7 +597,8 @@ def test_update_adopts_the_resolver_only_when_dns1_already_is_the_address(tmp_pa
     proc, app, journal = _run_resolver_func(
         tmp_path / "done", "adopt_resolver",
         app_yaml=_RES_YAML.replace('"1.1.1.1"', '"10.8.1.1"'), resolver_conf_exists=True)
-    assert proc.returncode == 0 and journal == "", "уже под опекой и жив — повторно не ставим"
+    assert proc.returncode == 0 and "RESOLVER" not in journal, "уже под опекой и жив — повторно не ставим"
+    assert journal.strip() == "systemctl is-active --quiet awgbot-dns", "жив ли — спрашивается свой экземпляр"
 
 
 def test_update_rewrites_a_resolver_config_whose_daemon_is_down(tmp_path):
@@ -599,7 +608,7 @@ def test_update_rewrites_a_resolver_config_whose_daemon_is_down(tmp_path):
     proc, app, journal = _run_resolver_func(
         tmp_path, "adopt_resolver", app_yaml=_RES_YAML, resolver_conf_exists=True,
         dnsmasq_active=False)
-    assert proc.returncode == 0 and journal.strip() == "RESOLVER install 10.8.1.1"
+    assert proc.returncode == 0 and journal.strip().endswith("RESOLVER install --no-takeover 10.8.1.1")
     assert "переписываю" in proc.stdout
 
 

@@ -73,11 +73,11 @@ def test_the_dns_table_of_the_same_subnet_drops_nothing(tmp_path):
 
 def test_a_rollback_without_values_leaves_what_it_cannot_name(tmp_path):
     """Без подсети правил по ней не найти, без адресов DNS конфигов не узнать, нужен ли dummy: откат их не
-    трогает (dummy и конфиг dnsmasq остаются), а юнит и таблицу перехвата снимает."""
+    трогает (dummy и адрес перехвата резолвера остаются), а юнит и таблицу перехвата снимает."""
     snap = run_case(CASES["rollback.no-values"], tmp_path)
     assert snap["rc"] == 0, snap
     calls = _calls(snap)
     assert not any(c.startswith("iptables") or c.startswith("ip link del") for c in calls), calls
-    assert "<R>/etc/dnsmasq.d/awgbot-base.conf" in snap["tree"], snap["tree"].keys()
+    assert snap["tree"]["<R>" + H.INTERCEPT]["text"] == "seed", snap["tree"].keys()
     assert f"<R>{H.UNIT}" not in snap["tree"], "юнит закрепления не снят"
     assert any(c.startswith("nft delete table") for c in calls), calls

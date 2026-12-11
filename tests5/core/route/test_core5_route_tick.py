@@ -11,7 +11,6 @@
 """
 from __future__ import annotations
 
-import shutil
 
 import pytest
 
@@ -81,8 +80,11 @@ def test_where_the_binding_is_not_pinned_the_tick_leaves_the_lists_file_alone(co
     assert core_system.read(path) == edited and len(_restarts(core_system)) == restarts
 
 
-def test_a_lists_file_that_cannot_be_written_is_failed_write_with_a_host_path(core_system, core_as, host):
-    shutil.rmtree(core_system.path(_make.CONF_D))
+def test_a_lists_file_that_cannot_be_written_is_failed_write_with_a_host_path(core_system, core_as, host, monkeypatch):
+    # каталог дополнений, которого нет, служба хоста заводит сама (test_core5_route_lists); запись не удаётся и
+    # от root — на месте промежуточного файла записи лежит каталог
+    from tests5.core.iface._make import stop_writes
+    stop_writes(core_system, _make.CONF_D + "/awgbot-routing.conf", monkeypatch)
     err = core_as("agent").refused("route.domains_put", lists=LISTS)
     outcome.assert_refusal(err, "failed", "write")
     assert str(err.data.get("path", "")).startswith("/etc/"), err.data

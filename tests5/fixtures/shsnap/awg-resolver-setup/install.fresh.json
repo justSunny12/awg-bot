@@ -16,6 +16,10 @@
    "rc": 0
   },
   {
+   "cmd": "flock -w 120 9",
+   "rc": 0
+  },
+  {
    "cmd": "apt-mark manual -o DPkg::Lock::Timeout=120 dnsmasq-base",
    "rc": 0
   },
@@ -161,6 +165,13 @@
     "",
     "[Install]",
     "WantedBy=multi-user.target",
+    ""
+   ]
+  },
+  "<R>/run/awgbot-dns.lock": {
+   "mode": "0644",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
     ""
    ]
   }

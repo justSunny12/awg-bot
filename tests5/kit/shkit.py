@@ -74,6 +74,10 @@ UTILS = ("cat", "cp", "mv", "rm", "mkdir", "rmdir", "chmod", "ln", "ls", "grep",
          "install", "readlink", "expr", "xargs", "paste", "printf", "test", "[", "true", "false",
          "base64", "find", "diff", "comm", "fold", "seq", "stat", "realpath", "bash")
 HELPERS = (("LAN_LISTS", "LISTSEOF"), ("LAN_DOMAIN", "DOMEOF"), ("LAN_SERVICES", "SVCEOF"))
+# Файлы поставки, которые скрипт читает или зовёт рядом с собой (каталог поставки): кладутся с ним той же
+# правкой путей, в дерево снимка не попадают, пока прогон их не тронул.
+COMPANIONS = {"awg-resolver-setup.sh": ("lib/dnsport.sh",),
+              "routing-host-setup.sh": ("awg-resolver-setup.sh", "lib/dnsport.sh")}
 SYS_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 # пути хоста, зашитые в текст скрипта: начало абсолютного пути, не часть слова
 _HOST_PATH = re.compile(r"(?<![A-Za-z0-9_.$}/])/(etc|var|run|root|opt|proc|sys|usr/local|usr/sbin)(?=[/\s\"'}:;)|]|$)")
@@ -208,10 +212,10 @@ def _dirs(root: Path) -> dict[Path, int]:
 
 
 def _tree(run: Run, seeds: dict[Path, tuple[str, int]], script_text: str, target: Path,
-          pre: dict[Path, int], known: dict[str, str]) -> dict:
+          pre: dict[Path, int], known: dict[str, str], beside: dict[Path, str] | None = None) -> dict:
     """Дерево под корнем после прогона: каталоги — новые или со сменённым режимом
     (заготовку и каталоги исходных файлов кладёт обвязка), файлы — все, кроме самой
-    копии скрипта, пока она не тронута."""
+    копии скрипта и файлов поставки рядом с ней (`beside`), пока они не тронуты."""
     out: dict = {}
     for dirpath, dirnames, filenames in os.walk(run.r):
         dirnames.sort()
@@ -223,6 +227,8 @@ def _tree(run: Run, seeds: dict[Path, tuple[str, int]], script_text: str, target
             p = d / fn
             if p == target and p.read_text(encoding="utf-8", errors="replace") == script_text \
                     and p.stat().st_mode & 0o7777 == 0o755:
+                continue
+            if beside and p in beside and p.read_text(encoding="utf-8", errors="replace") == beside[p]:
                 continue
             st = p.lstat()
             key = run.norm(str(p))
@@ -281,6 +287,10 @@ def run_case(case: Case, tmp: Path) -> dict:
         target = run.r / "opt/awg-bot/install" / case.script
     allow = INSTALL / "gw-wg-allow.list"
     _put(target, (text, 0o755))
+    beside: dict[Path, str] = {}
+    for rel in COMPANIONS.get(case.script, ()) if not case.helper else ():
+        beside[target.parent / rel] = rewrite((INSTALL / rel).read_text(encoding="utf-8"), run.r)
+        _put(target.parent / rel, (beside[target.parent / rel], 0o755 if rel.endswith("setup.sh") else 0o644))
     seeds: dict[Path, tuple[str, int]] = {}
     if case.script == "routing-gw-setup.sh":
         # белый список ключей конфигов — рядом с копией, как в каталоге поставки
@@ -350,7 +360,7 @@ def run_case(case: Case, tmp: Path) -> dict:
     snap = {"script": f"install/{case.script}" if not case.helper else f"routing-gw-setup.sh:{case.helper}",
             "argv": shlex.join(case.argv), "env": dict(sorted(case.env.items())),
             "rc": p.returncode, "stdout": _lines(stdout), "stderr": _lines(stderr),
-            "calls": calls, "tree": _tree(run, seeds, text, target, pre, known),
+            "calls": calls, "tree": _tree(run, seeds, text, target, pre, known, beside),
             "gone": sorted(run.norm(str(p)) for p in seeds if not p.exists() and p.is_relative_to(run.r))}
     return snap
 

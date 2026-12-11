@@ -23,9 +23,23 @@
 # dnsmasq-base, без системного юнита): пакет dnsmasq ставит системную службу, которая
 # на хосте с systemd-resolved сразу падает.
 #
-# ОДИН ВЛАДЕЛЕЦ. Главный файл, юнит и conf.d/awgbot-resolver.conf (адреса, апстримы,
-# защиты) ведёт этот скрипт. В conf.d рядом лежат файл списков доменов (его пишет
-# служба хоста) и адрес перехвата обвязки условной маршрутизации (routing-host-setup).
+# ОДИН ВЛАДЕЛЕЦ. Главный файл, юнит, conf.d/awgbot-resolver.conf (адреса пользователей) и
+# conf.d/awgbot-intercept.conf (адреса перехвата обвязки условной маршрутизации — их называет
+# routing-host-setup.sh входом intercept) ведёт этот скрипт, оба файла — одной функцией по двум
+# спискам адресов. Каждый файл есть, только пока есть его адреса: файл резолвера без адресов
+# пользователей читался бы как «резолвер пользователей есть». Общие строки (апстримы, защиты) —
+# в файле резолвера, без него — в файле перехвата. Апстримы — как в прежних выпусках: с
+# резолвером пользователей 1.1.1.1 и 1.0.0.1, под одним перехватом 1.1.1.1 и 9.9.9.9 (второй
+# провайдер — запасной на случай отказа первого). В conf.d рядом лежит файл списков доменов (его
+# пишет служба хоста). Экземпляр живёт, пока ему есть что слушать: без единого адреса он сел бы
+# на все адреса хоста — тогда он остановлен, его файлы и юнит сняты.
+# СНОС И ЗАМОК. Системную службу dnsmasq (исключение ниже) выключают только прогоны по действию
+# администратора, чей исход доходит до него строкой: install/add/remove и intercept со словом
+# --takeover (его даёт только развёртывание обвязки из бота). Загрузка, откат, обновление и
+# снятие перехвата её не выключают — отказ dnsmasq_system: о лежащем адресе скажет монитор.
+# Меняющие входы идут по одному (flock): иначе перехват, читающий файл резолвера, и переезд,
+# переписывающий его, теряли бы адрес друг друга, а возврат системной службы одного прогона
+# перемешался бы со сносом другого.
 # Без bind-interfaces экземпляр привязался бы к 0.0.0.0:53 — рядом с systemd-resolved
 # (он держит 127.0.0.53:53) не поднялся бы вовсе, а без него занял бы порт на всех
 # адресах хоста; поэтому ключ — в главном файле всегда.
@@ -45,8 +59,8 @@
 # Адрес интерфейса awg появляется позже старта экземпляра — юнит перезапускается
 # сам без лимита попыток, пока не поднимется. Права на наборы nftables
 # (CAP_NET_ADMIN) даёт свой юнит.
-# Список DoH-эндпоинтов (NXDOMAIN) — один у этого скрипта, у
-# routing-host-setup.sh и у обвязки шлюза: правится во всех трёх разом.
+# Список DoH-эндпоинтов (NXDOMAIN) — один у этого скрипта и у обвязки шлюза: правится в
+# обоих разом.
 #
 # СОСЕД. Резолвер администратора (awg-admin-dns-setup.sh) — отдельный экземпляр
 # dnsmasq со своим юнитом и конфигом на 10.255.53.53: имена SMB локальных сетей шлюзов
@@ -55,15 +69,26 @@
 # бот — в финале переезда (сразу после remove старого адреса) и на старте.
 #
 # РЕЖИМЫ:
-#   install ADDR   поставить программу (если её нет), свои файлы и юнит, добавить
-#                  ADDR, запустить
+#   install [--no-takeover] ADDR  поставить программу (если её нет), свои файлы и юнит,
+#                  добавить ADDR, запустить; --no-takeover — системную службу не
+#                  выключать (обновление: его строку администратор может не увидеть)
 #   add ADDR       добавить адрес к слушаемым (второй интерфейс переезда)
 #   remove ADDR    снять адрес (старый интерфейс после финала переезда)
-#   status         ADDRS=… ACTIVE=0|1 в stdout; код 0 — конфиг есть и экземпляр жив
+#   status         ADDRS=… ACTIVE=0|1 в stdout; код 0 — адреса пользователей есть и экземпляр жив
 #   plan ADDR      что сделал бы install, ничего не меняя (без root)
+#   intercept [--takeover] ADDR…  адреса перехвата обвязки условной маршрутизации (резолвер
+#                  пользователей не обязателен): программа — если её нет, свои файлы,
+#                  перезапуск — только если что-то сменилось или экземпляр не держит
+#                  свои адреса
+#   unintercept    снять адреса перехвата: программу не ставит, файл назад не
+#                  возвращает; есть адреса пользователей — перезапуск, только если файл
+#                  перехвата был; нет — экземпляр остановлен, свои файлы и юнит сняты
+#
+# Разбор порта 53, снос системной службы и ожидание привязки — часть install/lib/dnsport.sh.
 #
 # ОКРУЖЕНИЕ: RESOLVER_DIR (/etc/awgbot-dns), RESOLVER_UNIT (awgbot-dns), UNIT_FILE
-# (/etc/systemd/system/<RESOLVER_UNIT>.service), UPSTREAMS ("1.1.1.1 1.0.0.1").
+# (/etc/systemd/system/<RESOLVER_UNIT>.service), UPSTREAMS ("1.1.1.1 1.0.0.1"),
+# UPSTREAMS_ICPT ("1.1.1.1 9.9.9.9"), RESOLVER_LOCK (/run/awgbot-dns.lock).
 # Идемпотентно. Коды: 0 — сделано, 1 — ошибка, 2 — неверный вызов.
 
 set -euo pipefail
@@ -72,9 +97,12 @@ RESOLVER_DIR="${RESOLVER_DIR:-/etc/awgbot-dns}"
 RESOLVER_UNIT="${RESOLVER_UNIT:-awgbot-dns}"
 UNIT_FILE="${UNIT_FILE:-/etc/systemd/system/$RESOLVER_UNIT.service}"
 UPSTREAMS="${UPSTREAMS:-1.1.1.1 1.0.0.1}"
+UPSTREAMS_ICPT="${UPSTREAMS_ICPT:-1.1.1.1 9.9.9.9}"
+LOCK="${RESOLVER_LOCK:-/run/awgbot-dns.lock}"
 MAIN_CONF="$RESOLVER_DIR/dnsmasq.conf"
 CONF_D="$RESOLVER_DIR/conf.d"
 RESOLVER_CONF="$CONF_D/awgbot-resolver.conf"
+INTERCEPT_CONF="$CONF_D/awgbot-intercept.conf"
 
 MODE="${1:-}"; ADDR="${2:-}"
 log()  { printf '[resolver] %s\n' "$*"; }
@@ -82,7 +110,8 @@ die()  { local code="$1"; shift; printf '[resolver:ОШИБКА[%s]] %s\n' "$cod
 warn() { local code="$1"; shift; printf '[resolver:ВНИМАНИЕ[%s]] %s\n' "$code" "$*" >&2; }
 SYS_UNIT="dnsmasq.service"      # системная служба пакета dnsmasq — чужая, кроме случая сноса
 PLAN=0
-FIRST=0
+TAKEOVER=1                      # 0 — системную службу не выключать: отказ dnsmasq_system (dnsport.sh)
+FIRST=0                        # файла резолвера до вызова не было (первая установка)
 # Снос системной службы этим прогоном: выключена ли (SYS_OFF), какой была до того (SYS_EN, SYS_ACT), на каком
 # адресе держала порт; SYS_BACK — хвост строки отказа, когда служба возвращена.
 SYS_OFF=0; SYS_EN=0; SYS_ACT=0; SYS_ADDR=""; SYS_BACK=""
@@ -96,8 +125,28 @@ would() { printf '  would: %s\n' "$*"; }
 # (скрипт работает от root). Перенаправления и проглоченный отказ — явным кодом на
 # месте вызова, строку плана там пишет would.
 run()  { if [[ "$PLAN" -eq 1 ]]; then would "$@"; else "$@"; fi; }
+# shellcheck source=install/lib/dnsport.sh
+. "${0%/*}/lib/dnsport.sh"
+# Снос системной службы — только вместе с удачей своего экземпляра: выход после сноса мимо undo (отказ программы
+# под set -e, срез по сроку) возвращает и службу, и свои прежние файлы.
+on_exit() { [[ "$SYS_OFF" -eq 1 ]] || return 0; undo 1; }
+trap on_exit EXIT
+# код выхода по сигналу — 128 + его номер, как у оболочки без ловушки
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 valid_addr() { [[ "$1" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; }
+
+take_lock() {  # меняющие входы — по одному (шапка, «СНОС И ЗАМОК»)
+    exec 9>"$LOCK"
+    flock -w 120 9 || die locked "резолвер уже настраивается другим прогоном — повтори позже"
+}
+
+icpt_addrs() {  # адреса перехвата из своего файла, через пробел
+    [[ -f "$INTERCEPT_CONF" ]] || return 0
+    sed -nE 's/^listen-address=([0-9.]+)$/\1/p' "$INTERCEPT_CONF" | tr '\n' ' '
+}
 
 listen_addrs() {  # адреса из конфига, через пробел (bash 3.2: без mapfile)
     [[ -f "$RESOLVER_CONF" ]] || return 0
@@ -124,13 +173,10 @@ conf-dir=$CONF_D,*.conf
 EOF
 }
 
-render_conf() {  # render_conf ADDR… — адреса, апстримы и защиты в stdout
+render_common() {  # render_common АПСТРИМ… — апстримы и защиты в stdout
     local a
-    echo "# Сгенерировано awg-resolver-setup.sh — резолвер пользователей awg-bot."
-    echo "# Руками не править: файл переписывается при переезде профилей."
-    for a in "$@"; do echo "listen-address=$a"; done
     echo "no-resolv"
-    for a in $UPSTREAMS; do echo "server=$a"; done
+    for a in "$@"; do echo "server=$a"; done
     cat <<'EOF'
 # Ответ с приватным адресом отбрасывается: личные списки маршрутизации позволяют
 # пользователю добавить свой домен, и без этого он увёл бы чужую сеть в туннель.
@@ -193,13 +239,60 @@ put_file() {  # put_file SRC DST — свой файл из SRC; тот же —
     STAGED_DST[${#STAGED_DST[@]}]="$2"; STAGED_PREV[${#STAGED_PREV[@]}]="$prev"
 }
 
-stage() {  # stage ADDR… — свои файлы под этот список адресов
-    local tmp
-    [[ $# -gt 0 ]] || die no_addrs "нечего слушать: список адресов пуст"
-    [[ "$PLAN" -eq 1 ]] && printf '  would: слушать %s\n' "$*"
+drop_file() {  # drop_file DST — свой файл снять; прежний — в сторону (undo вернёт)
+    local prev
+    [[ -f "$1" ]] || return 0
+    if [[ "$PLAN" -eq 1 ]]; then printf '  would: снять %s\n' "$1"; return 0; fi
+    prev="$(mktemp)"; cp "$1" "$prev"; rm -f "$1"
+    STAGED_DST[${#STAGED_DST[@]}]="$1"; STAGED_PREV[${#STAGED_PREV[@]}]="$prev"
+}
+
+conf_addrs() {  # все адреса, которые слушает экземпляр по своему каталогу дополнений, через пробел
+    local f
+    for f in "$CONF_D"/*.conf; do
+        [[ -f "$f" ]] || continue
+        sed -nE 's/^listen-address=([0-9.]+)$/\1/p' "$f"
+    done | awk '!seen[$0]++' | tr '\n' ' '
+}
+
+uniq_words() { printf '%s\n' "$@" | awk 'NF && !seen[$0]++' | tr '\n' ' '; }
+
+# stage_files "АДРЕСА ПОЛЬЗОВАТЕЛЕЙ" "АДРЕСА ПЕРЕХВАТА" — свои файлы под два списка (через пробел): файл резолвера
+# есть ⇔ есть адреса пользователей, файл перехвата есть ⇔ есть адреса перехвата; общие строки — в файле резолвера,
+# без него — в файле перехвата со своими апстримами (шапка, «ОДИН ВЛАДЕЛЕЦ»). Оба списка пусты — слушать нечего.
+stage_files() {
+    local users="$1" icpt="$2" tmp a
+    [[ -n "${users// /}${icpt// /}" ]] || die no_addrs "нечего слушать: список адресов пуст"
+    # shellcheck disable=SC2086 — список адресов через пробел намеренно
+    [[ "$PLAN" -eq 1 && -n "${users// /}" ]] && printf '  would: слушать %s\n' "$(echo $users)"
     tmp="$(mktemp)"; render_main > "$tmp"; put_file "$tmp" "$MAIN_CONF"
-    tmp="$(mktemp)"; render_conf "$@" > "$tmp"; put_file "$tmp" "$RESOLVER_CONF"
+    if [[ -n "${users// /}" ]]; then
+        tmp="$(mktemp)"
+        {
+            echo "# Сгенерировано awg-resolver-setup.sh — резолвер пользователей awg-bot."
+            echo "# Руками не править: файл переписывается при переезде профилей."
+            for a in $users; do echo "listen-address=$a"; done
+            # shellcheck disable=SC2086 — апстримы через пробел намеренно
+            render_common $UPSTREAMS
+        } > "$tmp"
+        put_file "$tmp" "$RESOLVER_CONF"
+    else
+        drop_file "$RESOLVER_CONF"
+    fi
     tmp="$(mktemp)"; render_unit > "$tmp"; put_file "$tmp" "$UNIT_FILE"
+    if [[ -n "${icpt// /}" ]]; then
+        tmp="$(mktemp)"
+        {
+            echo "# Сгенерировано awg-resolver-setup.sh — адреса перехвата DNS обвязки условной"
+            echo "# маршрутизации (routing-host-setup.sh). Руками не править."
+            for a in $icpt; do echo "listen-address=$a"; done
+            # shellcheck disable=SC2086 — апстримы через пробел намеренно
+            [[ -n "${users// /}" ]] || render_common $UPSTREAMS_ICPT
+        } > "$tmp"
+        put_file "$tmp" "$INTERCEPT_CONF"
+    else
+        drop_file "$INTERCEPT_CONF"
+    fi
     [[ "$PLAN" -eq 1 ]] || mkdir -p "$CONF_D"
 }
 
@@ -211,19 +304,6 @@ drop_backups() {
     STAGED_DST=(); STAGED_PREV=()
 }
 
-# sys_back RESTARTED — снесённую этим прогоном системную службу вернуть, какой была до сноса: снос — только
-# вместе с удачей своего экземпляра. RESTARTED=1 — свой уже поднимался на новых файлах: он останавливается, чтобы
-# служба заняла порт, как до прогона, а на прежних файлах его поднимает undo уже после неё. RESTARTED=0 — свой
-# не перезапускался и работает на прежних файлах, его не трогаем.
-sys_back() {
-    [[ "$SYS_OFF" -eq 1 ]] || return 0
-    SYS_OFF=0
-    [[ "$1" -eq 0 ]] || systemctl stop "$RESOLVER_UNIT" >/dev/null 2>&1 || true
-    [[ "$SYS_EN" -eq 0 ]] || systemctl enable "$SYS_UNIT" >/dev/null 2>&1 || true
-    [[ "$SYS_ACT" -eq 0 ]] || systemctl start "$SYS_UNIT" >/dev/null 2>&1 || true
-    SYS_BACK="; системная служба dnsmasq возвращена, как была до выключения"
-    log "системная служба dnsmasq возвращена, как была до выключения"
-}
 
 undo() {  # undo RESTART — прежние свои файлы назад; RESTART=1 — экземпляр поднять на них
     local i
@@ -236,8 +316,10 @@ undo() {  # undo RESTART — прежние свои файлы назад; REST
     done
     STAGED_DST=(); STAGED_PREV=()
     sys_back "$1"
-    if [[ "$FIRST" -eq 1 ]]; then
-        # первая установка не поднялась — юнит без конфига падал бы на каждой загрузке
+    # Первая установка гасит экземпляр, только если его главный файл или юнит заведены ею же (юнит без конфига
+    # падал бы на каждой загрузке): экземпляр, который уже слушал файл, чужой для этого вызова (адрес перехвата),
+    # поднимается на прежних файлах. Адресов не осталось вовсе — экземпляр сел бы на все адреса хоста: тоже гаснет.
+    if [[ -z "$(conf_addrs)" ]] || { [[ "$FIRST" -eq 1 ]] && [[ ! -f "$MAIN_CONF" || ! -f "$UNIT_FILE" ]]; }; then
         systemctl disable --now "$RESOLVER_UNIT" >/dev/null 2>&1 || true
         systemctl daemon-reload 2>/dev/null || true
         # каталоги — только пустые: в conf.d могут лежать списки доменов службы хоста
@@ -252,155 +334,6 @@ undo() {  # undo RESTART — прежние свои файлы назад; REST
     fi
 }
 
-# port_holder ADDR… — чужие слушатели :53 на наших адресах или на всех адресах IPv4 (с ними экземпляр
-# не привязался бы) строками «имя адрес pid…»; свой экземпляр не в счёт. Пусто — свободно. [::] —
-# сокет только IPv6, привязке IPv4 не мешает; сокет на оба семейства ss показывает как «*».
-port_holder() {
-    local mine listing
-    mine="$(systemctl show -p MainPID --value "$RESOLVER_UNIT" 2>/dev/null || true)"
-    # вывод — в переменную, не конвейером: awk, вышедший раньше, ронял бы ss по SIGPIPE
-    listing="$(ss -Hlnup 'sport = :53' 2>/dev/null || true)"
-    [[ -n "$listing" ]] || return 0
-    awk -v addrs="$*" -v mine="$mine" '
-        BEGIN { n = split(addrs, a, " "); for (i = 1; i <= n; i++) want[a[i]] = 1
-                want["0.0.0.0"] = 1; want["*"] = 1 }
-        { loc = $4; sub(/:53$/, "", loc); sub(/%.*/, "", loc)
-          if (!(loc in want)) next
-          if (mine ~ /^[1-9][0-9]*$/ && index($0, "pid=" mine ",")) next
-          name = "?"; if (match($0, /\(\("[^"]*"/)) name = substr($0, RSTART + 3, RLENGTH - 4)
-          pids = ""; rest = $0
-          while (match(rest, /pid=[0-9]+/)) {
-              pids = pids " " substr(rest, RSTART + 4, RLENGTH - 4); rest = substr(rest, RSTART + RLENGTH) }
-          print name, loc pids }' <<<"$listing"
-}
-
-pid_addrs() {  # pid_addrs PID… — адреса :53, которые слушают эти процессы
-    local listing
-    listing="$(ss -Hlnup 'sport = :53' 2>/dev/null || true)"
-    [[ -n "$listing" ]] || return 0
-    awk -v pids="$*" '
-        BEGIN { n = split(pids, p, " "); for (i = 1; i <= n; i++) want["pid=" p[i] ","] = 1 }
-        { for (k in want) if (index($0, k)) {
-              loc = $4; sub(/:53$/, "", loc); sub(/%.*/, "", loc); print loc; next } }' <<<"$listing"
-}
-
-# system_dnsmasq PID… — 0: каждый процесс — в группе системной службы dnsmasq. По имени процесса не
-# судим: dnsmasq бывает чужим (libvirt, контейнеры, сеть другой программы), его снос — не наш случай.
-# Путь группы — от корня (cgroup v2 и v1): служба dnsmasq внутри контейнера (/lxc.payload.c1/system.slice/…) не наша.
-system_dnsmasq() {
-    local pid
-    [[ $# -gt 0 ]] || return 1
-    for pid in "$@"; do
-        grep -qE '^[0-9]+:[^:]*:/system\.slice/dnsmasq\.service$' "/proc/$pid/cgroup" 2>/dev/null || return 1
-    done
-}
-
-# ns_of ФАЙЛ — адреса строк nameserver файла (нет файла — пусто)
-ns_of() { sed -nE 's/^[[:space:]]*nameserver[[:space:]]+([^[:space:]]+).*$/\1/p' "$1" 2>/dev/null || true; }
-
-HD_ANY=0; HD_OWN=""
-# dns_is NS ADDR… — 0: сервер имён NS — системная служба: петля, адрес, который она слушает, а слушает она все
-# адреса (0.0.0.0, *) — и любой собственный IPv4-адрес хоста.
-dns_is() {
-    local n="$1" a; shift
-    [[ "$n" == 127.* || "$n" == "::1" ]] && return 0
-    for a in "$@"; do [[ "$n" == "$a" ]] && return 0; done
-    [[ "$HD_ANY" -eq 1 ]] || return 1
-    # адреса хоста — только когда они нужны: вывод в переменную, отказ ip — как «своих адресов нет»
-    [[ -n "$HD_OWN" ]] || HD_OWN=" $( { ip -4 -o addr show 2>/dev/null || true; } | awk '{ sub(/\/.*/, "", $4); print $4 }' | tr '\n' ' ')"
-    [[ "$HD_OWN" == *" $n "* ]]
-}
-
-# host_dns ADDR… — 0: сам хост спрашивает DNS у системного dnsmasq (ADDR… — адреса, которые тот слушает).
-# Без resolv.conf или без строк nameserver библиотека спрашивает 127.0.0.1. Заглушки systemd-resolved (127.0.0.53,
-# 127.0.0.54) — не он сами, но спрашивают серверы из /run/systemd/resolve/resolv.conf: те судятся теми же правилами.
-host_dns() {
-    local ns n m a
-    ns="$(ns_of /etc/resolv.conf)"
-    [[ -n "$ns" ]] || return 0
-    HD_ANY=0
-    for a in "$@"; do [[ "$a" == "0.0.0.0" || "$a" == "*" ]] && HD_ANY=1; done
-    for n in $ns; do
-        if [[ "$n" == "127.0.0.53" || "$n" == "127.0.0.54" ]]; then
-            for m in $(ns_of /run/systemd/resolve/resolv.conf); do
-                [[ "$m" == "127.0.0.53" || "$m" == "127.0.0.54" ]] && continue
-                dns_is "$m" "$@" && return 0
-            done
-            continue
-        fi
-        dns_is "$n" "$@" && return 0
-    done
-    return 1
-}
-
-taken() {  # taken ИМЯ АДРЕС — отказ «порт занят чужим»: своё прежнее назад, без рестарта
-    undo 0
-    die port_taken "порт 53 на $2 держит чужой процесс «$1» — его не трогаю; освободи порт и повтори, прежний конфиг возвращён$SYS_BACK"
-}
-
-# free_port ADDR… — порт 53 наших адресов свободен. Чужой слушатель — не наш: не останавливаем и не
-# перенастраиваем, а называем (экземпляр с ним не поднялся бы, а рестарт уронил бы и работающий).
-# Единственный снос — системная служба dnsmasq, когда держит порт только она и она не DNS самого
-# хоста: выключается и убирается из автозагрузки, строка ВНИМАНИЕ говорит об этом администратору.
-free_port() {
-    local held name addr pids ln lp
-    held="$(port_holder "$@")"
-    [[ -n "$held" ]] || return 0
-    read -r name addr _ <<<"${held%%$'\n'*}"
-    pids="$(awk '{ for (i = 3; i <= NF; i++) print $i }' <<<"$held" | sort -u | tr '\n' ' ')"
-    # shellcheck disable=SC2086 — перечень pid через пробел намеренно
-    if ! system_dnsmasq $pids; then
-        [[ "$PLAN" -eq 1 ]] && return 0
-        # назван держатель вне группы службы: служба рядом с ним порт не освобождает
-        while read -r ln; do
-            lp="$(awk '{ for (i = 3; i <= NF; i++) print $i }' <<<"$ln" | tr '\n' ' ')"
-            # shellcheck disable=SC2086 — перечень pid через пробел намеренно
-            system_dnsmasq $lp || { read -r name addr _ <<<"$ln"; break; }
-        done <<<"$held"
-        taken "$name" "$addr"
-    fi
-    # shellcheck disable=SC2046,SC2086 — адреса и pid через пробел намеренно
-    if host_dns $(pid_addrs $pids); then
-        [[ "$PLAN" -eq 1 ]] && return 0
-        undo 0
-        die dnsmasq_host_dns "порт 53 на $addr держит системная служба dnsmasq, и это DNS самого сервера (/etc/resolv.conf) — её не выключаю, иначе сервер останется без DNS; переведи DNS сервера на другой резолвер или освободи порт и повтори, прежний конфиг возвращён"
-    fi
-    if [[ "$PLAN" -eq 1 ]]; then
-        would "systemctl disable --now $SYS_UNIT >/dev/null 2>&1 || true"
-        return 0
-    fi
-    # какой служба была до сноса — по этому она возвращается при любом отказе после него
-    if systemctl is-enabled --quiet "$SYS_UNIT" 2>/dev/null; then SYS_EN=1; fi
-    if systemctl is-active --quiet "$SYS_UNIT" 2>/dev/null; then SYS_ACT=1; fi
-    systemctl disable --now "$SYS_UNIT" >/dev/null 2>&1 || true
-    SYS_OFF=1; SYS_ADDR="$addr"
-    held="$(port_holder "$@")"
-    if [[ -n "$held" ]]; then
-        read -r name addr _ <<<"${held%%$'\n'*}"
-        taken "$name" "$addr"
-    fi
-}
-
-# bound ADDR… — 0: каждый адрес слушает главный процесс своего юнита. Юнит Type=simple «активен» сразу
-# после запуска, а отказ привязки адреса приходит позже: судим по факту, опросом до ~3 с.
-bound() {
-    local i a mine listing miss
-    for ((i = 0; i < 15; i++)); do
-        mine="$(systemctl show -p MainPID --value "$RESOLVER_UNIT" 2>/dev/null || true)"
-        if [[ "$mine" =~ ^[1-9][0-9]*$ ]]; then
-            listing="$(ss -Hlnup 'sport = :53' 2>/dev/null || true)"
-            miss=0
-            for a in "$@"; do
-                awk -v a="$a" -v pid="pid=$mine," '{ loc = $4; sub(/:53$/, "", loc); sub(/%.*/, "", loc) }
-                    loc == a && index($0, pid) { found = 1 } END { exit !found }' <<<"$listing" \
-                    || { miss=1; break; }
-            done
-            [[ "$miss" -eq 0 ]] && return 0
-        fi
-        sleep 0.2
-    done
-    return 1
-}
 
 ensure_program() {
     # Нужна только программа: пакет dnsmasq-base системной службы не ставит. Замок dpkg
@@ -426,43 +359,6 @@ ensure_program() {
     fi
 }
 
-restart_service() {  # restart_service ADDR… — проверка, порт, перезапуск своего юнита, адреса заняты им
-    local out
-    # Синтаксис — ДО рестарта: упавший экземпляр = все пользователи без DNS. Проверка —
-    # тем же главным файлом, что даёт экземпляру юнит, вместе с каталогом дополнений.
-    if [[ "$PLAN" -eq 0 ]] && command -v dnsmasq >/dev/null 2>&1 \
-            && ! out="$(dnsmasq --test --conf-file="$MAIN_CONF" 2>&1)"; then
-        log "конфиг резолвера не прошёл проверку: $out"
-        undo 1
-        die dnsmasq_test "конфиг резолвера отклонён dnsmasq — см. выше; прежний возвращён"
-    fi
-    free_port "$@"
-    run systemctl daemon-reload
-    if [[ "$PLAN" -eq 1 ]]; then
-        would "systemctl enable ${RESOLVER_UNIT} >/dev/null 2>&1 || true"
-    else
-        systemctl enable "$RESOLVER_UNIT" >/dev/null 2>&1 || true
-    fi
-    if ! run systemctl restart "$RESOLVER_UNIT"; then
-        undo 1
-        die dnsmasq_down "резолвер не перезапустился — journalctl -u ${RESOLVER_UNIT} -o short-iso -e; прежний конфиг возвращён$SYS_BACK"
-    fi
-    if [[ "$PLAN" -eq 0 ]] && ! systemctl is-active --quiet "$RESOLVER_UNIT"; then
-        undo 1
-        die dnsmasq_down "резолвер не активен после запуска — journalctl -u ${RESOLVER_UNIT} -o short-iso -e; прежний конфиг возвращён$SYS_BACK"
-    fi
-    if [[ "$PLAN" -eq 0 ]] && ! bound "$@"; then
-        undo 1
-        die dnsmasq_down "резолвер не занял адреса $* — journalctl -u ${RESOLVER_UNIT} -o short-iso -e; прежний конфиг возвращён$SYS_BACK"
-    fi
-    # о сносе — только при удаче своего: при отказе служба уже возвращена
-    if [[ "$SYS_OFF" -eq 1 ]]; then
-        warn dnsmasq_disabled "системная служба dnsmasq держала порт 53 на $SYS_ADDR — выключена и убрана из автозагрузки (systemctl disable --now $SYS_UNIT); DNS пользователям отвечает свой экземпляр $RESOLVER_UNIT"
-    fi
-    drop_backups
-    return 0
-}
-
 verify() {  # verify ADDR — отвечает ли адрес (если есть чем спросить)
     [[ "$PLAN" -eq 1 ]] && return 0
     if command -v dig >/dev/null 2>&1; then
@@ -471,30 +367,44 @@ verify() {  # verify ADDR — отвечает ли адрес (если ест�
     fi
 }
 
+# Без лишнего: программа и привязка всех адресов экземпляра — перехват обвязки он слушает вместе с адресами
+# пользователей.
+do_install() {
+    local have
+    have="$(listen_addrs)"
+    # shellcheck disable=SC2086 — список адресов через пробел намеренно
+    has_addr "$ADDR" $have || have="$have $ADDR"
+    [[ -f "$RESOLVER_CONF" ]] || FIRST=1
+    # программа — до юнита: его ExecStart называет её путь
+    ensure_program
+    stage_files "$have" "$(icpt_addrs)"
+    # shellcheck disable=SC2046,SC2086 — список адресов через пробел намеренно
+    restart_service $(uniq_words $have $(conf_addrs))
+    verify "$ADDR"
+    log "резолвер слушает: ${have# }"
+}
+
+need_root() { [[ "${EUID:-$(id -u)}" -eq 0 ]] || die not_root "нужен root"; }
+
 case "$MODE" in
     install|plan)
         [[ "$MODE" == "plan" ]] && PLAN=1
+        if [[ "$MODE" == "install" && "$ADDR" == "--no-takeover" ]]; then TAKEOVER=0; ADDR="${3:-}"; fi
         valid_addr "$ADDR" || { echo "[resolver:ОШИБКА[arg_shape]] нужен адрес: $0 $MODE 10.8.1.1" >&2; exit 2; }
-        [[ "$PLAN" -eq 1 || "${EUID:-$(id -u)}" -eq 0 ]] || die not_root "нужен root"
-        have="$(listen_addrs)"
-        # shellcheck disable=SC2086 — список адресов через пробел намеренно
-        has_addr "$ADDR" $have || have="$have $ADDR"
-        [[ -f "$RESOLVER_CONF" ]] || FIRST=1
-        # программа — до юнита: его ExecStart называет её путь
-        ensure_program
-        stage $have
-        restart_service $have
-        verify "$ADDR"
-        log "резолвер слушает: ${have# }"
+        [[ "$PLAN" -eq 1 ]] || { need_root; take_lock; }
+        do_install
         ;;
     add)
         valid_addr "$ADDR" || { echo "[resolver:ОШИБКА[arg_shape]] нужен адрес: $0 add 10.9.1.1" >&2; exit 2; }
-        [[ "${EUID:-$(id -u)}" -eq 0 ]] || die not_root "нужен root"
-        [[ -f "$RESOLVER_CONF" ]] || exec "$0" install "$ADDR"
+        need_root; take_lock
+        # конфига ещё нет — это первая установка (под тем же замком)
+        [[ -f "$RESOLVER_CONF" ]] || { do_install; exit 0; }
         have="$(listen_addrs)"
+        # shellcheck disable=SC2086 — список адресов через пробел намеренно
         has_addr "$ADDR" $have && { log "уже слушаем $ADDR"; exit 0; }
-        stage $have "$ADDR"
-        restart_service $have "$ADDR"
+        stage_files "$have $ADDR" "$(icpt_addrs)"
+        # shellcheck disable=SC2046,SC2086 — список адресов через пробел намеренно
+        restart_service $(uniq_words $have "$ADDR" $(conf_addrs))
         verify "$ADDR"
         # shellcheck disable=SC2086 — список адресов через пробел намеренно (listen_addrs кончает его пробелом)
         all="$(echo $have "$ADDR")"
@@ -502,22 +412,74 @@ case "$MODE" in
         ;;
     remove)
         valid_addr "$ADDR" || { echo "[resolver:ОШИБКА[arg_shape]] нужен адрес: $0 remove 10.8.1.1" >&2; exit 2; }
-        [[ "${EUID:-$(id -u)}" -eq 0 ]] || die not_root "нужен root"
+        need_root; take_lock
         [[ -f "$RESOLVER_CONF" ]] || { log "конфига нет — снимать нечего"; exit 0; }
         have="$(listen_addrs)"
+        # shellcheck disable=SC2086 — список адресов через пробел намеренно
         has_addr "$ADDR" $have || { log "$ADDR и так не слушали"; exit 0; }
         keep=""
         for a in $have; do [[ "$a" == "$ADDR" ]] || keep="$keep $a"; done
         [[ -n "${keep// /}" ]] || die last_addr "$ADDR — последний адрес; снять его значит оставить пользователей без DNS"
-        stage $keep
-        restart_service $keep
+        stage_files "$keep" "$(icpt_addrs)"
+        # shellcheck disable=SC2046,SC2086 — список адресов через пробел намеренно
+        restart_service $(uniq_words $keep $(conf_addrs))
         log "снят $ADDR; слушаем:$keep"
         ;;
     status)
         have="$(listen_addrs)"
         active=0; systemctl is-active --quiet "$RESOLVER_UNIT" 2>/dev/null && active=1
         printf 'ADDRS=%s\nACTIVE=%s\n' "${have% }" "$active"
-        [[ -f "$RESOLVER_CONF" && "$active" -eq 1 ]]
+        [[ -n "${have// /}" && "$active" -eq 1 ]]
+        ;;
+    intercept)
+        shift
+        TAKEOVER=0
+        if [[ "${1:-}" == "--takeover" ]]; then TAKEOVER=1; shift; fi
+        [[ $# -gt 0 ]] || { echo "[resolver:ОШИБКА[arg_shape]] нужен адрес перехвата: $0 intercept 10.255.53.1" >&2; exit 2; }
+        for a in "$@"; do
+            valid_addr "$a" || { echo "[resolver:ОШИБКА[arg_shape]] адрес перехвата не по форме: $0 intercept 10.255.53.1" >&2; exit 2; }
+        done
+        need_root; take_lock
+        [[ -f "$RESOLVER_CONF" ]] || FIRST=1
+        # программа — только когда её нет: пометка пакета на каждом прогоне (и на каждой загрузке) ждала бы
+        # замка dpkg; установленным вручную пакет помечает развёртывание
+        command -v dnsmasq >/dev/null 2>&1 || ensure_program
+        have="$(listen_addrs)"
+        stage_files "$have" "$*"
+        all="$(conf_addrs)"
+        # ничего не сменилось и экземпляр держит свои адреса — без перезапуска: он сбросил бы кэш имён
+        # shellcheck disable=SC2086 — список адресов через пробел намеренно
+        if [[ ${#STAGED_DST[@]} -eq 0 ]] && systemctl is-active --quiet "$RESOLVER_UNIT" 2>/dev/null && bound 1 $all; then
+            log "резолвер уже слушает: ${all% }"
+            exit 0
+        fi
+        # shellcheck disable=SC2086 — список адресов через пробел намеренно
+        restart_service $all
+        log "резолвер слушает: ${all% }"
+        ;;
+    unintercept)
+        need_root; take_lock
+        TAKEOVER=0
+        have="$(listen_addrs)"
+        if [[ -n "${have// /}" ]]; then
+            [[ -f "$INTERCEPT_CONF" ]] || { log "адресов перехвата нет — менять нечего"; exit 0; }
+            drop_file "$INTERCEPT_CONF"
+            # shellcheck disable=SC2046 — список адресов через пробел намеренно
+            restart_service $(conf_addrs)
+            log "адреса перехвата сняты; резолвер слушает: ${have% }"
+            exit 0
+        fi
+        # адресов пользователей нет — без перехвата экземпляру нечего слушать (без адреса он сел бы на все адреса
+        # хоста): он остановлен, свои файлы и юнит сняты; файл списков службы хоста остаётся
+        if [[ ! -f "$INTERCEPT_CONF" && ! -f "$RESOLVER_CONF" && ! -f "$MAIN_CONF" && ! -f "$UNIT_FILE" ]]; then
+            log "резолвер не заведён — снимать нечего"; exit 0
+        fi
+        systemctl disable --now "$RESOLVER_UNIT" >/dev/null 2>&1 || true
+        rm -f "$INTERCEPT_CONF" "$RESOLVER_CONF" "$MAIN_CONF" "$UNIT_FILE"
+        systemctl daemon-reload 2>/dev/null || true
+        # каталоги — только пустые: в conf.d могут лежать списки доменов службы хоста
+        rmdir "$CONF_D" "$RESOLVER_DIR" 2>/dev/null || true
+        log "резолверу нечего слушать — экземпляр остановлен, его файлы и юнит сняты"
         ;;
     -h|--help)
         awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0 ;;

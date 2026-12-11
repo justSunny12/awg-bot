@@ -1,12 +1,10 @@
 """dnsmasq при снятии установки (awg-bot.sh `cmd_post_uninstall`, установщик
-`wipe_previous`) и отметка «пакет dnsmasq поставил awg-bot» (её клали прежние
-выпуски, ставя системную службу dnsmasq).
-
-Правило: поставил продукт (отметка) и чужих настроек в dnsmasq нет — служба
-выключается и снимается с автозагрузки; чужие настройки есть — служба не
-трогается, строка называет файл; отметки нет (сервер поставлен прежними
-версиями) — вопрос человеку, по умолчанию «оставить»; обвязку роли оставили —
-dnsmasq ей нужен, не трогается вовсе. Шлюз: отметка была всегда, без неё
+`wipe_previous`). Сервер: свой экземпляр резолвера (`awgbot-dns`, каталог
+/etc/awgbot-dns) снимается целиком вместе с обвязкой; системная служба dnsmasq
+не трогается и не возвращается. Шлюз: поставил продукт (отметка) и чужих настроек
+в dnsmasq нет — служба выключается и снимается с автозагрузки; чужие настройки
+есть — служба не трогается, строка называет файл; обвязку оставили — dnsmasq ей
+нужен, не трогается вовсе. Шлюз: отметка была всегда, без неё
 dnsmasq чужой — без вопроса; скрипт обвязки по отметке выключил бы dnsmasq и
 при чужих настройках, поэтому отметка уходит до него, а решает общий шаг.
 
@@ -67,123 +65,44 @@ def _said(r: subprocess.CompletedProcess) -> list[str]:
     return [ln for ln in r.stdout.splitlines() if re.match(r"(OK|LOG|WARN) dnsmasq ", ln)]
 
 
-def _server(tmp: Path, *, mark: bool) -> _Host:
-    """Сервер с резолвером пользователей; в /etc/dnsmasq.d — только своё, файлы
-    дистрибутива без настроек и копия пакета."""
+OWN = ("systemctl disable --now awgbot-dns", "rm -f /etc/systemd/system/awgbot-dns.service", "rm -rf /etc/awgbot-dns")
+
+
+def _server(tmp: Path) -> _Host:
+    """Сервер со своим экземпляром резолвера и чужими настройками системного dnsmasq рядом."""
     h = _Host(tmp)
-    h.put("/etc/dnsmasq.d/awgbot-resolver.conf", "listen-address=192.0.2.1\n")
-    h.put("/etc/dnsmasq.d/awgbot-routing.conf", "nftset=/example.org/4#inet#awg_bot_route#ru4\n")
-    h.put("/etc/dnsmasq.d/README", "# files in this directory are read by dnsmasq\n\n")
-    h.put("/etc/dnsmasq.d/local.conf.dpkg-dist", "server=203.0.113.53\n")
-    h.put("/etc/dnsmasq.conf", "# Configuration file for dnsmasq.\n#port=5353\n")
-    if mark:
-        (tmp / "etc-awg-bot").mkdir(exist_ok=True)
-        (tmp / "etc-awg-bot" / "dnsmasq.installed").write_text("", encoding="utf-8")
+    h.put("/etc/awgbot-dns/dnsmasq.conf", "bind-interfaces\n")
+    h.put("/etc/awgbot-dns/conf.d/awgbot-resolver.conf", "listen-address=192.0.2.1\n")
+    h.put("/etc/awgbot-dns/conf.d/awgbot-routing.conf", "nftset=/example.org/4#inet#awg_bot_route#ru4\n")
+    h.put("/etc/systemd/system/awgbot-dns.service", "[Service]\n")
+    h.put("/etc/dnsmasq.d/local.conf", "server=203.0.113.53\n")
     return h
 
 
 # ── сервер ───────────────────────────────────────────────────────────────────
 
-def test_a_dnsmasq_the_product_installed_is_turned_off_when_nothing_else_configures_it(tmp_path):
-    h = _server(tmp_path, mark=True)
+def test_the_server_removes_its_own_resolver_whole_and_leaves_the_system_dnsmasq_alone(tmp_path):
+    h = _server(tmp_path)
     r = _post(h, "server")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert _dns(h) == [DISABLE], f"перезапуск с умолчаниями перед выключением оставил бы службу упавшей: {_dns(h)}"
-    assert OFF in r.stdout, r.stdout
+    calls = h.calls()
+    assert all(c in calls for c in OWN), calls
+    assert _dns(h) == [] and not [c for c in calls if "dnsmasq.service" in c] and not _said(r), calls
+    assert not [c for c in calls if "/etc/dnsmasq.d" in c], "чужие настройки системного dnsmasq тронуты"
 
 
-def test_the_mark_is_read_before_the_settings_dir_is_removed(tmp_path):
-    mark = tmp_path / "etc-awg-bot" / "dnsmasq.installed"
-    h = _server(tmp_path, mark=True)
-    _post(h, "server", wipe_mark=mark)
-    assert not mark.exists(), "предусловие: отметку снял вопрос об удалении /etc/awg-bot"
-    assert _dns(h) == [DISABLE], _dns(h)
-
-
-@pytest.mark.parametrize("where", ["/etc/dnsmasq.d/local.conf", "/etc/dnsmasq.conf"], ids=["conf-dir", "main"])
-def test_foreign_settings_keep_dnsmasq_running_and_say_so(tmp_path, where):
-    h = _server(tmp_path, mark=True)
-    h.put(where, "# admin\nserver=/corp.example.org/192.0.2.53\n")
-    r = _post(h, "server")
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert _dns(h) == [RESTART], "чужая служба выключена или не перечитала настройки без наших файлов"
-    assert f"LOG dnsmasq оставлен включённым: в нём есть настройки не от awg-bot ({h.root}{where})" in r.stdout, r.stdout
-
-
-def test_without_a_mark_the_human_is_asked_and_no_keeps_it(tmp_path):
-    h = _server(tmp_path, mark=False)
-    r = _post(h, "server", stop=False)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert ("WARN dnsmasq остаётся включённым с настройками по умолчанию: на загрузке он займёт порт 53 на всех "
-            "адресах хоста или упадёт, если порт занят системным резолвером. Ставил ли его awg-bot, неизвестно: "
-            "прежние версии этого не записывали") in r.stdout, r.stdout
-    assert DISABLE not in _dns(h) and RESTART in _dns(h), _dns(h)
-    assert "LOG dnsmasq оставлен включённым. Выключить вручную: systemctl disable --now dnsmasq" in r.stdout
-
-
-def test_without_a_mark_yes_turns_it_off(tmp_path):
-    h = _server(tmp_path, mark=False)
-    r = _post(h, "server", stop=True)
-    assert DISABLE in _dns(h) and RESTART not in _dns(h), _dns(h)
-    assert "OK dnsmasq выключен и снят с автозагрузки" in r.stdout
-
-
-def test_without_a_mark_a_stopped_disabled_dnsmasq_is_not_asked_about(tmp_path):
-    h = _server(tmp_path, mark=False)
-    quiet = 'systemctl() { _j "systemctl $*"; case "$1" in is-enabled|is-active) return 1 ;; esac; return 0; }'
-    r = _post(h, "server", stop=True, extra=quiet)
-    assert "Ставил ли его awg-bot" not in r.stdout and DISABLE not in _dns(h), r.stdout
-
-
-def test_a_kept_binding_leaves_dnsmasq_alone(tmp_path):
-    """Обвязку РФ-доступа оставили — резолвер пользователей на dnsmasq работает дальше."""
-    h = _server(tmp_path, mark=True)
+def test_a_kept_binding_keeps_the_own_resolver(tmp_path):
+    h = _server(tmp_path)
     r = _post(h, "server", binding=False)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert _dns(h) == [] and not _said(r), r.stdout
+    assert r.returncode == 0 and not [c for c in h.calls() if "awgbot-dns" in c], h.calls()
 
 
-def test_without_a_binding_the_mark_alone_turns_it_off(tmp_path):
-    """Обвязки уже нет (сняли раньше), а пакет продукта остался включённым."""
+def test_the_own_resolver_alone_is_found_as_a_binding(tmp_path):
+    """Обвязки транзита нет, свой экземпляр есть — снятие его находит и убирает."""
     h = _Host(tmp_path)
-    (tmp_path / "etc-awg-bot").mkdir()
-    (tmp_path / "etc-awg-bot" / "dnsmasq.installed").write_text("", encoding="utf-8")
-    r = _post(h, "server")
-    assert _dns(h) == [DISABLE] and OFF in r.stdout, r.stdout
-
-
-def test_without_a_binding_and_a_mark_dnsmasq_is_not_ours_to_touch(tmp_path):
-    h = _Host(tmp_path)
-    r = _post(h, "server", stop=True)
-    assert _dns(h) == [] and not _said(r), r.stdout
-
-
-DROPIN = "/etc/systemd/system/dnsmasq.service.d"
-
-
-def test_the_emptied_unit_drop_in_dir_is_removed(tmp_path):
-    h = _server(tmp_path, mark=True)
-    (h.root / DROPIN.lstrip("/")).mkdir(parents=True)        # своё дополнение уже снято
-    r = _post(h, "server")
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert not (h.root / DROPIN.lstrip("/")).exists(), "пустой каталог дополнений остался"
-    assert (h.root / "etc" / "systemd" / "system").is_dir(), "снят больше, чем каталог дополнений"
-
-
-def test_a_drop_in_dir_with_foreign_files_stays(tmp_path):
-    h = _server(tmp_path, mark=True)
-    foreign = h.put(f"{DROPIN}/override.conf", "[Service]\nNice=5\n")
-    r = _post(h, "server")
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert foreign.read_text(encoding="utf-8") == "[Service]\nNice=5\n"
-    assert f"rm -f /etc/dnsmasq.d/awgbot-resolver.conf {DROPIN}/awgbot-resolver.conf" in h.calls(), h.calls()
-
-
-def test_a_kept_binding_keeps_the_drop_in_dir(tmp_path):
-    h = _server(tmp_path, mark=True)
-    (h.root / DROPIN.lstrip("/")).mkdir(parents=True)
-    _post(h, "server", binding=False)
-    assert (h.root / DROPIN.lstrip("/")).is_dir()
+    h.put("/etc/systemd/system/awgbot-dns.service", "[Service]\n")
+    _post(h, "server")
+    assert all(c in h.calls() for c in OWN), h.calls()
 
 
 # ── шлюз ─────────────────────────────────────────────────────────────────────
@@ -239,31 +158,21 @@ def _wipe(h: _Host, *, mark: bool) -> subprocess.CompletedProcess:
                           env={"PATH": "/usr/bin:/bin"})
 
 
-def test_the_wiping_install_turns_off_its_dnsmasq_and_carries_the_mark_over(tmp_path):
-    h = _Host(tmp_path)
+def test_the_wiping_install_removes_its_own_resolver_and_leaves_the_system_dnsmasq_alone(tmp_path):
+    h = _server(tmp_path)
     r = _wipe(h, mark=True)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert DISABLE in _dns(h) and RESTART not in _dns(h), _dns(h)
-    assert (tmp_path / "etc" / "dnsmasq.installed").is_file(), "новая установка забыла, что пакет ставил продукт"
-    assert not (tmp_path / "etc" / "conf").exists(), "предусловие: каталог настроек снесён"
-
-
-def test_the_wiping_install_leaves_a_foreign_or_unmarked_dnsmasq_running(tmp_path):
-    h = _Host(tmp_path)
-    h.put("/etc/dnsmasq.d/local.conf", "server=192.0.2.53\n")
-    _wipe(h, mark=True)
-    assert _dns(h) == [RESTART], _dns(h)
-    (tmp_path / "b").mkdir()
-    h2 = _Host(tmp_path / "b")
-    _wipe(h2, mark=False)
-    assert _dns(h2) == [RESTART] and not (tmp_path / "b" / "etc" / "dnsmasq.installed").exists()
+    calls = h.calls()
+    assert all(c in calls for c in OWN), calls
+    assert _dns(h) == [] and not [c for c in calls if "dnsmasq.service" in c], calls
+    assert not (tmp_path / "etc" / "dnsmasq.installed").exists(), "отметку сервера больше никто не читает"
 
 
 # ── отметка: где её ищут снятие и установщик ─────────────────────────────────
 
 def test_the_mark_paths_agree():
-    """Снятие и установщик ищут отметку в одном месте; скрипт резолвера пользователей её больше
-    не кладёт (системную службу dnsmasq продукт не ставит)."""
+    """Отметку «dnsmasq ставил продукт» ведёт только шлюз; сервер системную службу не ставит и не трогает — ни
+    скрипт резолвера, ни снятие, ни установщик её отметки не ищут."""
     resolver = (ROOT / "install" / "awg-resolver-setup.sh").read_text(encoding="utf-8")
     assert "dnsmasq.installed" not in resolver
     etc = re.search(r'^ETC_DIR="([^"]+)"', SCRIPT.read_text(encoding="utf-8"), re.M)
@@ -272,5 +181,5 @@ def test_the_mark_paths_agree():
     gw = (ROOT / "install" / "routing-gw-setup.sh").read_text(encoding="utf-8")
     assert 'DNSMASQ_MARK="$GW_ETC/dnsmasq.installed"' in gw and re.search(r'^GW_ETC="/etc/awg-gw"', gw, re.M)
     tail = _func(CLI, "cmd_post_uninstall")
-    assert '"$ETC_DIR/dnsmasq.installed"' in tail and "/etc/awg-gw/dnsmasq.installed" in tail
-    assert '"$ETC_DIR/dnsmasq.installed"' in _func(INSTALLER, "wipe_previous")
+    assert '"$ETC_DIR/dnsmasq.installed"' not in tail and "/etc/awg-gw/dnsmasq.installed" in tail
+    assert "dnsmasq.installed" not in _func(INSTALLER, "wipe_previous")

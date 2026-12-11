@@ -475,7 +475,7 @@ wipe_previous() {
     # следом, и связь шлюза с сервером AWG держит он), у ВПС — линки, обвязка
     # маршрутизации, резолвер, интерфейсы awg с пирами, таблица файервола.
     # Чистое поле для установки ниже.
-    local role dns_ours=""; role="$(installed_role)"
+    local role; role="$(installed_role)"
     log "снимаю сервис, удаляю код, настройки и данные прошлой установки…"
     systemctl disable --now awg-bot 2>/dev/null || true
     systemctl disable --now awg-agent 2>/dev/null || true
@@ -551,7 +551,11 @@ wipe_previous() {
             systemctl disable --now "$name" 2>/dev/null || true
             rm -f "/etc/systemd/system/$name"
         done
-        rm -f /etc/dnsmasq.d/awgbot-resolver.conf /etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf
+        # резолвер пользователей — свой экземпляр целиком: юнит и каталог (адреса пользователей и перехвата,
+        # списки доменов); системная служба dnsmasq не трогается и не возвращается
+        systemctl disable --now awgbot-dns 2>/dev/null || true
+        rm -f /etc/systemd/system/awgbot-dns.service
+        rm -rf /etc/awgbot-dns
         # резолвер админа («SMB в туннеле») — второй dnsmasq со своим юнитом
         systemctl disable --now awgbot-admin-dns 2>/dev/null || true
         rm -f /etc/systemd/system/awgbot-admin-dns.service
@@ -562,28 +566,11 @@ wipe_previous() {
         if [[ -z "$host_rolled" ]]; then
             nft delete table inet awg_bot_dns 2>/dev/null || true
         fi
-        # dummy и конфиг dnsmasq при нём (слушает адрес dummy) — без условия: отработавший скрипт оставляет их,
-        # когда не узнать, вшит ли адрес в конфиги пользователей, а конфиги пользователей этот снос стирает
-        # следом; новая установка с резолвером бота dummy не поднимает, и он остался бы насовсем
+        # dummy — без условия: отработавший скрипт оставляет его, когда не узнать, вшит ли адрес в конфиги
+        # пользователей, а конфиги пользователей этот снос стирает следом; новая установка с резолвером
+        # пользователей dummy не поднимает, и он остался бы насовсем
         ip link del awgdns0 2>/dev/null || true
-        rm -f /etc/dnsmasq.d/awgbot-base.conf
         systemctl daemon-reload 2>/dev/null || true
-        # dnsmasq — как awg-bot uninstall: поставил его продукт (отметка) и чужих настроек
-        # в нём нет — выключить (с умолчаниями он занял бы порт 53 на всех адресах или
-        # падал бы на каждой загрузке, если новая установка не дойдёт до резолвера);
-        # иначе — перечитать без наших файлов
-        local dns_cf="" df
-        if [[ -f "$ETC_DIR/dnsmasq.installed" ]]; then dns_ours=1; fi
-        for df in /etc/dnsmasq.conf /etc/dnsmasq.d/*; do
-            [[ -f "$df" ]] || continue
-            case "${df##*/}" in awgbot-*|awg-gw-*|*.dpkg-dist|*.dpkg-old|*.dpkg-new|*~) continue ;; esac
-            if grep -qvE '^[[:space:]]*(#|$)' "$df" 2>/dev/null; then dns_cf="$df"; break; fi
-        done
-        if [[ -n "$dns_ours" && -z "$dns_cf" ]]; then
-            systemctl disable --now dnsmasq 2>/dev/null || true
-        else
-            systemctl try-restart dnsmasq 2>/dev/null || true
-        fi
         # взаимный резерв серверов: зона (клоны, CAKE, ip rule, юниты и журнал гостя,
         # хранилище с данными второй стороны), линк пары и его юнит — как awg-bot uninstall
         if [[ -f "$INSTALL_DIR/install/reserve-zone-setup.sh" ]]; then
@@ -620,9 +607,6 @@ wipe_previous() {
         rm -f /etc/nftables.d/awg-bot-guard.nft
     fi
     rm -rf "$INSTALL_DIR" "$ETC_DIR" "$DATA_DIR" /var/lib/awg-bot-ui     # данные бота — вместе с данными агента
-    # отметка «dnsmasq поставил awg-bot» переходит в новую установку: пакет по-прежнему
-    # поставлен продуктом, а её резолвер найдёт его на месте и второй раз не поставит
-    if [[ -n "$dns_ours" ]]; then mkdir -p "$ETC_DIR" && touch "$ETC_DIR/dnsmasq.installed" || true; fi
 }
 if [[ -n "${JOIN_TOKEN:-}" ]]; then
     # поставка рядом (кит сервера, свой архив), а не скачанный выпуск токена:

@@ -42,6 +42,8 @@ from tests5.kit.arch import PKG, ROOT
 SCRIPTS = (
     "routing-link-setup.sh", "routing-host-setup.sh", "awg-server-init.sh", "awg-resolver-setup.sh",
     "awg-admin-dns-setup.sh", "awg-kernel-install.sh", "routing-gw-setup.sh",
+    # часть скрипта резолвера пользователей (порт 53, снос системной службы): его отказы печатает она
+    "lib/dnsport.sh",
 )
 # Вывод перед ненулевым выходом, который не отказ (начало строки; запись — с доводом):
 NOT_REFUSAL = {

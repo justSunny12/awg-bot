@@ -19,13 +19,15 @@ LIB_DIR = ROOT / "install" / "lib"
 
 SH = shutil.which("dash") or "sh"                   # на шлюзе sh — dash: проверяем им, где он есть
 
+# части других скриптов поставки в том же каталоге: их читает свой скрипт, не awg-bot.sh
+OTHER_LIBS = frozenset({"dnsport.sh"})       # awg-resolver-setup.sh: порт 53 и снос системной службы
 _SOURCE = re.compile(r'^\. "\$SELF_DIR/install/lib/([a-z_]+\.sh)"\n', re.M)
 
 
 def flat() -> str:
     text = SCRIPT.read_text(encoding="utf-8")
     out, n = _SOURCE.subn(lambda m: (LIB_DIR / m.group(1)).read_text(encoding="utf-8"), text)
-    libs = sorted(p.name for p in LIB_DIR.glob("*.sh"))
+    libs = sorted(p.name for p in LIB_DIR.glob("*.sh") if p.name not in OTHER_LIBS)
     assert n == len(libs), f"awg-bot.sh читает не все части install/lib: {libs}"
     return out
 
@@ -42,9 +44,9 @@ CORE_PATHS = ("CORE_UNIT_PATH", "CORE_STATE_DIR", "AGENT_UNIT_PATH", "TARGET_PAT
 # прежнюю версию (каталог конфигов AWG по умолчанию, стороны шлюзов, каталог
 # обвязки шлюза, /proc, каталоги файлов настроек хоста продукта): под base/host —
 # отдельно от каталога настроек теста (он уходит в снимок целиком) и заведомо не
-# настоящие /etc/amnezia, /root, /etc/awg-gw, /etc/dnsmasq.d и прочие.
+# настоящие /etc/amnezia, /root, /etc/awg-gw, /etc/awgbot-dns и прочие.
 HOST_PATHS = ("AWG_CONF_DEFAULT", "GW_SIDES_DIR", "GW_ETC_DIR", "PROC_DIR", "SSHD_RUN_DIR",
-              "DNSMASQ_D_DIR", "DNSMASQ_DROPIN_DIR", "ADMIN_DNS_DIR", "SYSCTL_D_DIR", "NFT_D_DIR",
+              "USERS_DNS_DIR", "USERS_DNS_UNIT", "ADMIN_DNS_DIR", "SYSCTL_D_DIR", "NFT_D_DIR",
               "LINK_UNIT_TEMPLATE")
 
 

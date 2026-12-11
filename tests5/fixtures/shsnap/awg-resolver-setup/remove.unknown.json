@@ -14,12 +14,23 @@
   {
    "cmd": "id -u",
    "rc": 0
+  },
+  {
+   "cmd": "flock -w 120 9",
+   "rc": 0
   }
  ],
  "tree": {
   "<R>/etc/awgbot-dns/conf.d/awgbot-resolver.conf": {
    "mode": "0644",
    "text": "seed"
+  },
+  "<R>/run/awgbot-dns.lock": {
+   "mode": "0644",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
   }
  },
  "gone": []

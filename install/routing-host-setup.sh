@@ -8,14 +8,21 @@
 # дальше только проверяет его наличие (routing.self_check).
 #
 # ЧТО ДЕЛАЕТ:
-#   1) адрес для перехвата DNS. Есть резолвер бота (awg-resolver-setup.sh,
-#      dnsmasq на <подсеть>.1) — перехват ведёт на него, dummy не нужен.
-#      Прежняя схема (резолвера нет или его адрес ещё вшит в конфиги
-#      пользователей) — dummy-интерфейс со своим адресом;
-#   2) конфиг dnsmasq: при резолвере бота — только адрес перехвата, остальное
-#      (апстримы, защиты) ведёт резолвер; иначе полный, слушать ТОЛЬКО на
-#      своём адресе (0.0.0.0 перекрыл бы 127.0.0.53 systemd-resolved);
-#   3) перехват :53 подсети пользователей на dnsmasq — чтобы выданные конфиги
+#   1) адрес для перехвата DNS. Есть резолвер пользователей (awg-resolver-setup.sh,
+#      свой экземпляр dnsmasq awgbot-dns на <подсеть>.1) — перехват ведёт на него,
+#      dummy не нужен. Резолвера пользователей нет или адрес dummy ещё вшит в
+#      конфиги пользователей — dummy-интерфейс со своим адресом;
+#   2) свой экземпляр dnsmasq (awgbot-dns) слушает адрес перехвата: его заводит
+#      и перезапускает скрипт резолвера входом `intercept <адреса перехвата>` (свой
+#      файл адресов в /etc/awgbot-dns/conf.d, апстримы и защиты — его же, права на
+#      наборы — его юнит); перехват ведёт на резолвер пользователей — вход
+#      `unintercept`. Системную службу dnsmasq обвязка не включает, не
+#      перезапускает и не требует: снесённая по случаю сноса, на загрузке она
+#      встала бы за тот же адрес. Выключить её, когда она держит адрес перехвата,
+#      скрипт резолвера вправе только по слову DNS_TAKEOVER=1 — его даёт одно
+#      развёртывание из бота (исход доходит до администратора); на загрузке, в
+#      откате и руками без слова — отказ;
+#   3) перехват :53 подсети пользователей на свой резолвер — чтобы выданные конфиги
 #      с DNS=1.1.1.1 продолжали работать без перевыпуска ссылок; адрес резолвера
 #      администратора (ADMIN_DNS) — мимо перехвата; отказ DoT (tcp/853). Всё это — своя
 #      таблица nftables `inet awg_bot_dns`, целиком одной операцией ядра. На
@@ -49,11 +56,11 @@
 #   sudo sh routing-host-setup.sh --rollback      # откатить всё, что поставил
 #   sudo env $(grep -v '^#' /etc/awg-bot/core/routing.env) sh routing-host-setup.sh --rollback
 #                    # откат руками — со значениями обвязки из файла службы хоста: без них
-#                    # разрешения по подсети, dummy и конфиг dnsmasq остаются (скрипт их назовёт)
+#                    # разрешения по подсети, dummy и адрес перехвата резолвера остаются (скрипт их назовёт)
 #
 # --dns-table — только таблица п.3 и разрешение входа :53 для её подсети (перехват
 # и его разрешение — одной парой; разрешение прежней подсети снимается):
-# dnsmasq, dummy, прочие правила и маршруты не трогаются. Нет юнита /etc/systemd/system/awg-bot-routing.service (обвязку не
+# резолвер, dummy, прочие правила и маршруты не трогаются. Нет юнита /etc/systemd/system/awg-bot-routing.service (обвязку не
 # разворачивали или откатили) — таблица не ставится, выход 0 со строкой об этом.
 # --dns-table и --rollback идут под замком /run/awg-bot-routing.lock (ждут до
 # 120 с, не дождались — код 1): откат снимает юнит и только потом таблицу, и
@@ -69,11 +76,17 @@
 # --install-unit и --dns-table отказывают: код 3, ничего не меняется; откат,
 # показ плана и справка идут и без них.
 #
-# ФОРМА ЗНАЧЕНИЙ. Значения обвязки и прочее окружение (DNS_IF, DNS_ADDR,
-# UPSTREAM1/2, DNSMASQ_SERVICE) проверяются до любых действий; значение не по
+# ФОРМА ЗНАЧЕНИЙ. Значения обвязки и прочее окружение (DNS_IF, DNS_ADDR)
+# проверяются до любых действий; значение не по
 # форме не исправляется: отказ, код 3, ничего не меняется. Неизвестный
 # аргумент — код 2. Код 3 свой: под set -e упавшая программа (ip, nft) выходит
 # своим кодом, и юнит закрепления не должен принять её отказ за «нет значений».
+#
+# СКРИПТ РЕЗОЛВЕРА. awg-resolver-setup.sh ищется рядом с этим скриптом (каталог
+# поставки), затем в /opt/awg-bot/install (копию в /usr/local/sbin зовёт юнит на
+# загрузке); RESOLVER_SETUP — путь явно. DNS_TAKEOVER=1 (окружением, только
+# --apply) — слово сноса системной службы dnsmasq для него (п. 2); в файле
+# окружения юнита его нет.
 #
 # Идемпотентно: повторный --apply ничего не дублирует.
 # ─────────────────────────────────────────────────────────────────────────────
@@ -91,28 +104,30 @@ case "${1:-}" in -h|--help) awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0 ;; esac
 CLIENT_SUBNET="${CLIENT_SUBNET:-}"
 AWG_IF="${AWG_IF:-}"                 # отличить connected-маршрут подсети от чужого (шаг 5)
 ROUTING_ENV="/etc/awg-bot/core/routing.env"   # значения юниту: пишет и сверяет core
-DNS_IF="${DNS_IF:-awgdns0}"          # dummy-интерфейс под dnsmasq
+DNS_IF="${DNS_IF:-awgdns0}"          # dummy-интерфейс под адрес перехвата
 DNS_ADDR="${DNS_ADDR:-10.255.53.1}"  # адрес на нём; DNAT ведёт сюда
 # Фасадный резолвер — адрес, который конфиги устройств называют в поле DNS
 # НАПРЯМУЮ (CLIENT_DNS_ADDR). Публичный (1.1.1.1) обслуживается перехватом
 # DNAT и фасада не требует; приватный обязан существовать на этом хосте и
-# слушаться dnsmasq — иначе конфиги указывают на адрес, где никто не отвечает.
+# слушаться резолвером — иначе конфиги указывают на адрес, где никто не отвечает.
 CLIENT_DNS_ADDR="${CLIENT_DNS_ADDR:-}"
 _cfg_dns1="$CLIENT_DNS_ADDR"
 CLIENT_DNS_FACADE=""
 case "${CLIENT_DNS_ADDR:-}" in
     10.*) [ "$CLIENT_DNS_ADDR" != "$DNS_ADDR" ] && CLIENT_DNS_FACADE=1 ;;
 esac
-DNSMASQ_CONF="/etc/dnsmasq.d/awgbot-base.conf"
-# Резолвер бота (awg-resolver-setup.sh): dnsmasq уже слушает <подсеть>.1 и
-# ведёт апстримы/защиты. Тогда перехват :53 ведём на его адрес, dummy не
-# поднимаем, а свой конфиг пишем минимальным — один владелец у каждой строки.
-RESOLVER_CONF="${RESOLVER_CONF:-/etc/dnsmasq.d/awgbot-resolver.conf}"
+# Резолвер пользователей (awg-resolver-setup.sh): свой экземпляр уже слушает <подсеть>.1.
+# Тогда перехват :53 ведём на его адрес и dummy не поднимаем. Файл резолвера есть, только пока
+# есть адреса пользователей (его ведёт скрипт резолвера).
+RESOLVER_CONF="${RESOLVER_CONF:-/etc/awgbot-dns/conf.d/awgbot-resolver.conf}"
+# файл адресов перехвата в каталоге дополнений своего экземпляра (пишет скрипт резолвера, вход intercept)
+INTERCEPT_CONF="/etc/awgbot-dns/conf.d/awgbot-intercept.conf"
+RESOLVER_UNIT="awgbot-dns"
 RESOLVER_ADDR=""
 if [ -f "$RESOLVER_CONF" ]; then
     RESOLVER_ADDR="$(sed -nE 's/^listen-address=([0-9.]+)$/\1/p' "$RESOLVER_CONF" | head -n1)"
 fi
-# Адреса dnsmasq, вшитые в конфиги пользователей (CLIENT_DNS_ADDR, CLIENT_DNS2_ADDR). Пока хоть
+# Адреса резолвера, вшитые в конфиги пользователей (CLIENT_DNS_ADDR, CLIENT_DNS2_ADDR). Пока хоть
 # один из них — адрес dummy или фасад на нём, dummy обязан жить: снять его
 # значит оставить людей с мёртвым DNS до перевыпуска конфигов. Их перепишет
 # только переезд профилей — он же и уронит dummy.
@@ -136,13 +151,14 @@ USE_DUMMY=1
 if [ -n "$RESOLVER_ADDR" ] && [ -z "$DUMMY_REFERENCED" ]; then
     USE_DUMMY=""; DNS_ADDR="$RESOLVER_ADDR"; CLIENT_DNS_FACADE=""
 fi
-DNSMASQ_SERVICE="${DNSMASQ_SERVICE:-dnsmasq}"
-UPSTREAM1="${UPSTREAM1:-1.1.1.1}"
-UPSTREAM2="${UPSTREAM2:-9.9.9.9}"
+if [ -z "${RESOLVER_SETUP:-}" ]; then
+    RESOLVER_SETUP="$(dirname "$(readlink -f "$0")")/awg-resolver-setup.sh"
+    [ -f "$RESOLVER_SETUP" ] || RESOLVER_SETUP="/opt/awg-bot/install/awg-resolver-setup.sh"
+fi
 
 # Форма значений — до любых действий. Они читаются из настроек установки и из
 # окружения, а идут в текст правил nftables, в аргументы iptables и ip, в
-# конфиг dnsmasq и в шаблоны sed: строка с пробелом, «;», «}», «|» или кавычкой
+# файл адресов резолвера и в шаблоны sed: строка с пробелом, «;», «}», «|» или кавычкой
 # стала бы там командой, и исполнилась бы она с правами этого скрипта. Скрипт
 # запускает привилегированная часть, а настройки пишет бот — значит, значение
 # не по форме не исправляется и не экранируется, а отвергается.
@@ -162,15 +178,9 @@ is_net4() {     # подсеть IPv4: адрес/длина 0–32
 is_ifname() {   # имя интерфейса: с буквы или цифры, до 15 знаков
     printf '%s\n' "$1" | awk 'NR > 1 || length($0) < 1 || length($0) > 15 || $0 !~ /^[A-Za-z0-9][A-Za-z0-9_.-]*$/ { bad = 1 } END { exit (bad || NR != 1) }'
 }
-is_unit() {     # имя службы systemd без суффикса
-    printf '%s\n' "$1" | awk 'NR > 1 || length($0) < 1 || length($0) > 64 || $0 !~ /^[A-Za-z0-9][A-Za-z0-9_.@-]*$/ { bad = 1 } END { exit (bad || NR != 1) }'
-}
 bad_value() { echo "routing-host-setup.sh: ОШИБКА[arg_shape]: $1 не по форме — ничего не меняю" >&2; exit 3; }
 is_ip4 "$DNS_ADDR"            || bad_value "адрес перехвата DNS (DNS_ADDR / адрес резолвера)"
-is_ip4 "$UPSTREAM1"           || bad_value "вышестоящий DNS (UPSTREAM1)"
-is_ip4 "$UPSTREAM2"           || bad_value "вышестоящий DNS (UPSTREAM2)"
 is_ifname "$DNS_IF"           || bad_value "имя интерфейса перехвата (DNS_IF)"
-is_unit "$DNSMASQ_SERVICE"    || bad_value "имя службы резолвера (DNSMASQ_SERVICE)"
 MODE="plan"
 case "${1:-}" in
     --apply)        MODE="apply" ;;
@@ -315,8 +325,7 @@ dns_table_apply() {
 say "Параметры:"
 say "  подсеть пользователей: $CLIENT_SUBNET"
 say "  awg-интерфейс        : $AWG_IF"
-say "  dnsmasq              : $DNS_ADDR на $DNS_IF"
-say "  апстримы DNS         : $UPSTREAM1, $UPSTREAM2"
+say "  резолвер (awgbot-dns): $DNS_ADDR$( [ -n "$USE_DUMMY" ] && printf ' на %s' "$DNS_IF" )"
 [ "$MODE" = "plan" ] && { say ""; say "(режим показа: ничего не меняется, добавь --apply)"; }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -372,7 +381,7 @@ fi
 
 if [ "$MODE" = "dns" ]; then
     # только таблица перехвата: зовёт core на живом хосте (после обновления или
-    # если таблицу снесли) — dnsmasq и прочая обвязка не трогаются. Таблице
+    # если таблицу снесли) — резолвер и прочая обвязка не трогаются. Таблице
     # положено стоять только там, где обвязка закреплена своим юнитом: его
     # ставит развёртывание и снимает откат (проверка — уже под замком)
     if [ ! -f "$ROUTING_UNIT" ]; then
@@ -403,6 +412,7 @@ fi
 if [ "$MODE" = "rollback" ]; then
     step "Откат"
     _left=""                     # снято не всё: значений не хватило — «Готово» скажет об этом
+    _failed=""                   # снятие адреса перехвата отказало — код 1
     if [ -n "$CLIENT_SUBNET" ]; then
         drop_rule filter INPUT -s "$CLIENT_SUBNET" -d "$DNS_ADDR" -p udp --dport 53 -j ACCEPT
         drop_rule filter INPUT -s "$CLIENT_SUBNET" -d "$DNS_ADDR" -p tcp --dport 53 -j ACCEPT
@@ -415,23 +425,35 @@ if [ "$MODE" = "rollback" ]; then
         say "  подсеть пользователей не задана — её разрешения iptables (INPUT :53) не сняты"
         _left=1
     fi
-    run rm -rf "/etc/systemd/system/${DNSMASQ_SERVICE}.service.d/ipset.conf"
     if [ -z "$_cfg_dns1" ] && [ -z "$_cfg_dns2" ]; then
         # адресов DNS конфигов нет — не узнать, вшит ли в них адрес dummy: снять его
         # значило бы рискнуть DNS пользователей, а оставить — безопасно
-        say "  адреса DNS конфигов устройств не заданы — $DNS_IF и конфиг dnsmasq оставлены"
+        say "  адреса DNS конфигов устройств не заданы — $DNS_IF и адрес перехвата резолвера оставлены"
         DUMMY_REFERENCED=1; _left=1
     elif [ -n "$DUMMY_REFERENCED" ]; then
-        # Адрес dummy вшит в конфиги пользователей: dnsmasq на нём и сам интерфейс
+        # Адрес dummy вшит в конфиги пользователей: резолвер на нём и сам интерфейс
         # остаются — иначе у людей мёртвый DNS до перевыпуска. Уронит их
         # переезд профилей, когда сменит адреса DNS конфигов.
-        say "  $DNS_ADDR указан в адресах DNS конфигов устройств — $DNS_IF и конфиг dnsmasq"
+        say "  $DNS_ADDR указан в адресах DNS конфигов устройств — $DNS_IF и адрес перехвата резолвера"
         say "  оставлены: снять их значит оставить пользователей без DNS. Снимет переезд."
-    else
-        run rm -f "$DNSMASQ_CONF"
+    elif [ -f "$RESOLVER_SETUP" ]; then
+        # файл перехвата снимает его хозяин: экземпляр перезапустится на адресах пользователей,
+        # а без них остановится (без единого адреса он сел бы на все адреса хоста). Отказ не
+        # глушится: файл перехвата возвращён им и называет адрес dummy — dummy остаётся (иначе
+        # экземпляр упал бы на мёртвом адресе), прочее снимается, откат кончается кодом 1
+        if ! run bash "$RESOLVER_SETUP" unintercept; then
+            say "  адрес перехвата резолвера не снят (причина — выше) — $DNS_IF оставлен"
+            DUMMY_REFERENCED=1; _failed=1
+        fi
+    elif [ -f "$INTERCEPT_CONF" ]; then
+        # скрипта резолвера нет (установку уже сняли) — то же руками
+        run rm -f "$INTERCEPT_CONF"
+        if grep -qs '^listen-address=' /etc/awgbot-dns/conf.d/*.conf; then
+            run_quiet systemctl try-restart "$RESOLVER_UNIT"
+        else
+            run_quiet systemctl disable --now "$RESOLVER_UNIT"
+        fi
     fi
-    run systemctl daemon-reload
-    run_quiet systemctl restart "$DNSMASQ_SERVICE"
     if [ -z "$DUMMY_REFERENCED" ]; then
         run_quiet ip link del "$DNS_IF"
     fi
@@ -444,7 +466,10 @@ if [ "$MODE" = "rollback" ]; then
     # shellcheck disable=SC2086
     run_quiet nft delete table $DNS_TABLE
     say ""
-    if [ -n "$_left" ]; then
+    if [ -n "$_failed" ]; then
+        say "ОШИБКА[dnsmasq_down]: откат сделан, кроме названного выше: адрес перехвата резолвера не снят — устрани причину и повтори откат"
+        exit 1
+    elif [ -n "$_left" ]; then
         say "Готово, кроме названного выше (линк-туннель не трогался). Значения обвязки — в $ROUTING_ENV, откат с ними:"
         say "  sudo env \$(grep -v '^#' $ROUTING_ENV) /usr/local/sbin/routing-host-setup.sh --rollback"
     else
@@ -480,123 +505,37 @@ fi
 run ip link set "$DNS_IF" up
 fi
 
-# 2) конфиг dnsmasq
-step "2. Конфиг dnsmasq → $DNSMASQ_CONF"
-if [ -n "$RESOLVER_ADDR" ]; then
-    # Апстримы, защиты и однократные ключи (bind-interfaces, cache-size) ведёт
-    # резолвер бота. Наше — только адрес перехвата, и то лишь если он не
-    # совпадает с адресом резолвера.
-    say "  резолвер бота ведёт апстримы и защиты; здесь — только адрес перехвата"
-    if [ "$MODE" = "apply" ]; then
-        {
-            echo "# Сгенерировано routing-host-setup.sh. Апстримы и защиты — в"
-            echo "# awgbot-resolver.conf (резолвер бота); списки доменов бот пишет"
-            echo "# отдельным файлом (его ведёт core)."
-            [ -n "$USE_DUMMY" ] && echo "listen-address=$DNS_ADDR"
-            # фасад — только если его не слушает сам резолвер: один адрес в одном файле
-            if [ -n "$CLIENT_DNS_FACADE" ] && ! grep -qx "listen-address=$CLIENT_DNS_ADDR" "$RESOLVER_CONF"; then
-                echo "listen-address=$CLIENT_DNS_ADDR"
-            fi
-            true    # статус группы — не последнего теста (set -e)
-        } > "$DNSMASQ_CONF"
-        printf '  записан\n'
-    else
-        printf '  would: записать %s (только адрес перехвата)\n' "$DNSMASQ_CONF"
+# 2) свой резолвер слушает адрес перехвата. Апстримы, защиты, однократные ключи и права на
+# наборы (CAP_NET_ADMIN в юните — без него nftset= выполняются вхолостую, наборы пусты без
+# единой ошибки) — у экземпляра, его ведёт скрипт резолвера; отсюда — только адреса перехвата.
+# Резолвер пользователей слушает адрес перехвата сам — своих адресов нет: прежние адреса
+# перехвата (dummy до переезда) снимаются входом unintercept.
+_icpt=""
+if [ -n "$USE_DUMMY" ]; then
+    _icpt="$DNS_ADDR"
+    # фасад — только если его не слушает сам резолвер: один адрес в одном файле
+    if [ -n "$CLIENT_DNS_FACADE" ] && ! grep -qx "listen-address=$CLIENT_DNS_ADDR" "$RESOLVER_CONF" 2>/dev/null; then
+        _icpt="$_icpt $CLIENT_DNS_ADDR"
     fi
-else
-say "  listen-address только на $DNS_ADDR: 0.0.0.0 перекрыл бы 127.0.0.53"
-say "  systemd-resolved и сломал бы резолвинг самого сервера"
-say "  stop-dns-rebind ОБЯЗАТЕЛЕН: без него пользователь добавит домен,"
-say "  указывающий на приватный адрес, и уедет в чужую сеть через туннель"
-if [ "$MODE" = "apply" ]; then
-    cat > "$DNSMASQ_CONF" <<CONF
-# Сгенерировано routing-host-setup.sh. Базовая часть; списки доменов бот пишет
-# отдельным файлом (его ведёт core).
-bind-interfaces
-listen-address=$DNS_ADDR$( [ -n "$CLIENT_DNS_FACADE" ] && printf '\nlisten-address=%s' "$CLIENT_DNS_ADDR" )
-no-resolv
-server=$UPSTREAM1
-server=$UPSTREAM2
-# защита от DNS rebinding: ответ с приватным адресом отбрасывается. Личные
-# списки позволяют пользователю добавить свой домен, поэтому это не паранойя.
-stop-dns-rebind
-# канареечный домен Firefox: NXDOMAIN отключает у него DoH, иначе он резолвит
-# мимо нас и наборы не наполняются
-address=/use-application-dns.net/
-# То же для остальных. Chrome и Edge делают auto-upgrade: увидев в настройках
-# известный публичный резолвер (а мы выдаём пользователям ровно такой, 1.1.1.1),
-# молча уходят на его DoH-эндпоинт мимо перехвата :53. Ловить это по адресам
-# бесполезно — эндпоинт живёт на CDN, а не на анкасте резолвера. Зато имя
-# эндпоинта клиент обязан отрезолвить обычным DNS, то есть у нас: NXDOMAIN здесь
-# и обрывает попытку в самом начале.
-#
-# Без этого перехвата фича просто не работает у ушедшего в DoH: набор наполняет
-# ТОЛЬКО наш резолвер, и клиент, спрашивающий мимо нас, не добавит в него ничего.
-# Отказ при этом заметен (российские сервисы ругаются на адрес), но объясним он
-# лишь отсюда — со стороны это «у всех работает, а у меня нет».
-address=/cloudflare-dns.com/
-address=/chrome.cloudflare-dns.com/
-address=/mozilla.cloudflare-dns.com/
-address=/one.one.one.one/
-address=/dns.google/
-address=/dns.quad9.net/
-address=/dns.nextdns.io/
-address=/firefox.dns.nextdns.io/
-address=/dns.adguard-dns.com/
-address=/doh.opendns.com/
-cache-size=10000
-CONF
-    printf '  записан\n'
-else
-    printf '  would: записать %s\n' "$DNSMASQ_CONF"
 fi
-fi
-
-# Пакет dnsmasq-base даёт только бинарь (его тянут libvirt/lxd/NetworkManager),
-# systemd-юнита в нём нет. Проверяем ПОСЛЕ записи конфига намеренно: полный
-# пакет при установке сразу стартует сервис, и если конфига ещё нет — займёт
-# :53 на всех адресах и перебьёт systemd-resolved. С уже лежащим конфигом
-# (bind-interfaces + listen-address) он поднимется только на нашем адресе.
-if ! systemctl list-unit-files 2>/dev/null | grep -q "^${DNSMASQ_SERVICE}\.service"; then
-    say ""
-    say "ОШИБКА[no_dnsmasq]: юнита ${DNSMASQ_SERVICE}.service нет — установлен только dnsmasq-base."
-    say ""
-    say "Конфиг и интерфейс уже на месте, поэтому ставить пакет теперь безопасно:"
-    say "    apt install -y dnsmasq"
-    say "и запустить этот скрипт ещё раз — он доделает шаги 3-6 (идемпотентен)."
-    say ""
-    # Код 1, а не 0: дальше идут DNAT, DoT и sysctl, без которых
-    # обвязка нерабочая. Нулём вызывающий (бот, юнит) читал это как успех и
-    # рапортовал «✅ обвязка развёрнута» при неразвёрнутой обвязке.
-    say "Выхожу с ошибкой: без юнита dnsmasq обвязка неполная."
+step "2. Свой резолвер (awgbot-dns) слушает адрес перехвата"
+if [ ! -f "$RESOLVER_SETUP" ]; then
+    say "ОШИБКА[no_dnsmasq]: нет скрипта резолвера $RESOLVER_SETUP — адрес перехвата слушать некому"
     exit 1
 fi
-# CAP_NET_ADMIN: без него директивы ipset= выполняются ВХОЛОСТУЮ. Демон
-# стартует от root и сбрасывает привилегии до пользователя dnsmasq; capability
-# для записи в наборы при этом теряется. Ошибки нет ни одной — dnsmasq исправно
-# резолвит, наборы просто остаются пустыми, маркировать нечего, и трафик молча
-# идёт мимо шлюза. Диагностируется только сравнением «резолв есть, набор пуст».
-step "2a. CAP_NET_ADMIN для dnsmasq"
-say "  Возвращаем ровно одну привилегию, а не запускаем демон от root."
-if [ "$MODE" = "apply" ]; then
-    mkdir -p /etc/systemd/system/${DNSMASQ_SERVICE}.service.d
-    cat > /etc/systemd/system/${DNSMASQ_SERVICE}.service.d/ipset.conf <<'CAPEOF'
-# Поставлено routing-host-setup.sh. Без CAP_NET_ADMIN dnsmasq не может писать в
-# ipset, и условная маршрутизация не работает БЕЗ сообщений об ошибке.
-[Service]
-AmbientCapabilities=CAP_NET_ADMIN
-CAPEOF
-    printf '  записан override\n'
+if [ -z "$_icpt" ]; then
+    run bash "$RESOLVER_SETUP" unintercept
+elif [ "${DNS_TAKEOVER:-}" = "1" ]; then
+    # shellcheck disable=SC2086 # адреса перехвата — отдельными словами
+    run bash "$RESOLVER_SETUP" intercept --takeover $_icpt
 else
-    printf '  would: записать override с AmbientCapabilities=CAP_NET_ADMIN\n'
+    # shellcheck disable=SC2086 # адреса перехвата — отдельными словами
+    run bash "$RESOLVER_SETUP" intercept $_icpt
 fi
-run systemctl daemon-reload
-run systemctl enable --now "$DNSMASQ_SERVICE"
-run systemctl restart "$DNSMASQ_SERVICE"
 
 # 3) перехват :53 — чтобы выданные конфиги с DNS=1.1.1.1 работали без перевыпуска —
 # и отказ DoT: таблица nftables (dns_table_apply выше)
-step "3. Перехват DNS пользователей на dnsmasq и отказ DoT (tcp/853)"
+step "3. Перехват DNS пользователей на свой резолвер и отказ DoT (tcp/853)"
 say "  NXDOMAIN'ом DoT не закрыть: Android Private DNS ходит на явно заданный"
 say "  адрес, имя резолвит заранее и нашего отказа не увидит."
 dns_table_apply || exit 1
@@ -701,7 +640,7 @@ say "    nft list set inet awg_bot_route vpn_base | grep -c '[0-9]\\.'"
 say "  Домен обязан быть ИЗ РОССИЙСКОГО списка: набор перечисляет то, чему нужен"
 say "  российский адрес, и gosuslugi.ru после резолва там БУДЕТ. Проверять по"
 say "  заграничному домену бессмысленно — его в наборе нет и быть не должно."
-say "  Ноль при живом резолве = dnsmasq не пишет в набор (см. шаг 2a)."
+say "  Ноль при живом резолве = резолвер не пишет в набор (CAP_NET_ADMIN юнита awgbot-dns)."
 say ""
 say "Разрешения iptables и адрес на $DNS_IF эфемерны — их возвращает после"
 say "перезагрузки юнит awg-bot-routing.service (--install-unit). NAT пользователей"

@@ -252,3 +252,12 @@ def test_moving_start_without_need_clears_the_address_of_a_cancelled_window(tmp_
     assert st.api.moving_start(MOVING) is None
     assert st.conf.get(resolver_model.MOVING_DNS) == "", "устаревший адрес двойников остался"
     assert st.api.moving_promote(MAIN) is None and st.conf.get(resolver_model.DNS1) == "1.1.1.1"
+
+
+def test_moving_start_on_a_host_with_only_the_intercept_installs_nothing(tmp_path):
+    """Транзит без своего резолвера: экземпляр слушает только адрес перехвата, файла резолвера пользователей нет —
+    служба хоста отвечает «не установлен», и переезд при публичном DNS не ставит резолвер на адрес окна."""
+    st = _make.resolver_stand(tmp_path, moving=True)
+    st.fakehost.reset("dns.users_state").answer("dns.users_state", _make.users_dns(installed=False, listen=()))
+    assert st.api.moving_start(MOVING) is None
+    assert st.fakehost.calls_of("dns.users_listen_add") == [] and st.fakehost.calls_of("dns.users_install") == []

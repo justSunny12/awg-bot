@@ -19,8 +19,8 @@ from tests5.scripts.install.test_uninstall_units import UNIT_DIR, _post
 pytestmark = pytest.mark.unit
 
 SCRIPT = "/usr/local/sbin/routing-host-setup.sh"
-BASE_RM = "rm -f /etc/dnsmasq.d/awgbot-base.conf"
-FALLBACK = ("nft delete table inet awg_bot_dns", "ip link del awgdns0", BASE_RM)
+# адрес перехвата лежит в каталоге своего экземпляра — он уходит с экземпляром целиком
+FALLBACK = ("nft delete table inet awg_bot_dns", "ip link del awgdns0")
 
 
 @pytest.mark.parametrize("script", [None, "exit 1\n"], ids=["no-script", "script-fails"])
@@ -70,5 +70,5 @@ def test_the_wiping_installer_takes_the_dummy_down_even_after_the_script_did_its
     r = _wipe(h)
     assert r.returncode == 0, r.stdout + r.stderr
     calls = h.calls()
-    assert "ip link del awgdns0" in calls and BASE_RM in calls, calls
+    assert "ip link del awgdns0" in calls, calls
     assert "nft delete table inet awg_bot_dns" not in calls, calls

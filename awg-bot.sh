@@ -486,8 +486,8 @@ PROC_DIR="/proc"                        # чей сокет: исполняем�
 SSHD_RUN_DIR="/run/sshd"                # каталог разделения привилегий sshd: без него `sshd -T` падает
 # каталоги файлов настроек хоста, которыми владеет продукт на сервере (перечень снимка —
 # prev_host_files в install/lib/prevetc.sh)
-DNSMASQ_D_DIR="/etc/dnsmasq.d"                          # конфиги резолвера пользователей и обвязки
-DNSMASQ_DROPIN_DIR="/etc/systemd/system/dnsmasq.service.d"   # дополнения продукта к юниту dnsmasq
+USERS_DNS_DIR="/etc/awgbot-dns"                         # свой экземпляр резолвера пользователей (и адрес перехвата, списки)
+USERS_DNS_UNIT="/etc/systemd/system/awgbot-dns.service"  # его юнит
 ADMIN_DNS_DIR="/etc/awgbot-admin-dns"                  # резолвер администратора
 SYSCTL_D_DIR="/etc/sysctl.d"                            # параметры ядра
 NFT_D_DIR="/etc/nftables.d"                             # таблица файервола хоста
@@ -1690,14 +1690,11 @@ cmd_uninstall() {
 # он уходит вместе с данными (вопрос его называет) и последним шагом — связь
 # через VPN, по которой могли зайти на шлюз, рвётся уже после всего остального.
 cmd_post_uninstall() {
-    # Отметка «dnsmasq ставил awg-bot» — до вопроса о каталоге настроек: у сервера она в нём.
-    # dns_step — что стало с обвязкой роли, которой нужен dnsmasq: none (её нет), removed, kept
-    local dns_ours="" dns_step="none" dns_reload=""
-    if [[ "${AWG_ROLE:-}" == "gateway" ]]; then
-        if [[ -f /etc/awg-gw/dnsmasq.installed ]]; then dns_ours=1; fi
-    elif [[ -f "$ETC_DIR/dnsmasq.installed" ]]; then
-        dns_ours=1
-    fi
+    # Шлюз: отметка «dnsmasq ставила обвязка» — до снятия обвязки (её каталог уходит с ней).
+    # dns_step — что стало с обвязкой шлюза, которой нужен dnsmasq: none (её нет), removed, kept.
+    # Сервер системную службу dnsmasq не ставит и не трогает: у него свой экземпляр, снимается с обвязкой.
+    local dns_ours="" dns_step="none"
+    if [[ "${AWG_ROLE:-}" == "gateway" && -f /etc/awg-gw/dnsmasq.installed ]]; then dns_ours=1; fi
     # Аплинк шлюза — имя из статуса обвязки, пока она на месте; конфиг — там, где его читает awg-quick.
     # Имени в статусе нет (шлюз не отмечен: после повторного подключения аплинк ещё на прежнем
     # устройстве), а аплинк поднят — его выдаёт след обвязки: оверрайд юнита, который она ставит
@@ -1815,11 +1812,11 @@ cmd_post_uninstall() {
         # остаются: VPN как таковой бот не ставил, только управлял им.
         local f name had=""
         for f in /etc/amnezia/amneziawg/awglink*.conf; do [[ -f "$f" ]] && had=1; done
-        if [[ -n "$had" || -x /usr/local/sbin/routing-host-setup.sh || -f /etc/dnsmasq.d/awgbot-resolver.conf \
+        if [[ -n "$had" || -x /usr/local/sbin/routing-host-setup.sh || -d /etc/awgbot-dns || -f /etc/systemd/system/awgbot-dns.service \
               || -f /etc/systemd/system/awgbot-admin-dns.service || -f /etc/systemd/system/awg-bot-routing.service ]]; then
             warn "Найдена обвязка РФ-доступа (линки до шлюзов, таблицы маршрутизации, резолвер пользователей и резолвер админа)."
             if confirm "Снять её? (РФ-доступ у пользователей перестанет работать; интерфейсы awg с пользователями остаются)" y; then
-                dns_step="removed"; dns_reload=1
+                dns_step="removed"
                 for f in /etc/amnezia/amneziawg/awglink*.conf; do
                     [[ -f "$f" ]] || continue
                     name="$(basename "$f" .conf)"
@@ -1844,9 +1841,11 @@ cmd_post_uninstall() {
                     systemctl disable --now "$name" 2>/dev/null || true
                     rm -f "/etc/systemd/system/$name"
                 done
-                rm -f /etc/dnsmasq.d/awgbot-resolver.conf /etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf
-                # каталог дополнений юнита — только опустевший: чужие дополнения в нём остаются
-                rmdir /etc/systemd/system/dnsmasq.service.d 2>/dev/null || true
+                # резолвер пользователей — свой экземпляр целиком: юнит, каталог (адреса пользователей и
+                # перехвата, списки доменов); системная служба dnsmasq не трогается и не возвращается
+                systemctl disable --now awgbot-dns 2>/dev/null || true
+                rm -f /etc/systemd/system/awgbot-dns.service
+                rm -rf /etc/awgbot-dns
                 # резолвер админа — здесь же, без скрипта поставки: каталог
                 # приложения к этому моменту может быть уже снят
                 systemctl disable --now awgbot-admin-dns 2>/dev/null || true
@@ -1856,12 +1855,9 @@ cmd_post_uninstall() {
                 # перехват :53 и dummy резолвера снимает скрипт обвязки (dummy, чей адрес вшит в конфиги
                 # пользователей, он оставляет); без скрипта или после его отказа — здесь: иначе перехват
                 # вёл бы пользователей на адрес, где резолвера уже нет
-                # Конфиг dnsmasq обвязки слушает адрес dummy (bind-interfaces): без dummy с ним dnsmasq не встал
-                # бы на перезапуске ниже — уходит вместе с dummy
                 if [[ -z "$host_rolled" ]]; then
                     nft delete table inet awg_bot_dns 2>/dev/null || true
                     ip link del awgdns0 2>/dev/null || true
-                    rm -f /etc/dnsmasq.d/awgbot-base.conf
                 fi
                 systemctl daemon-reload 2>/dev/null || true
                 ok "обвязка РФ-доступа снята"
@@ -1871,13 +1867,11 @@ cmd_post_uninstall() {
             fi
         fi
     fi
-    # dnsmasq — после обвязки роли. Пакет, поставленный продуктом, без наших
-    # настроек остаётся с умолчаниями: слушает порт 53 на всех адресах хоста или,
-    # когда порт занят системным резолвером, падает на каждой загрузке. Выключается
-    # без вопроса, только если ставил его продукт (отметка) и чужих настроек в нём
-    # нет; чужие есть — служба не трогается. Отметки нет (установка прежних версий
-    # их не вела) — вопросом. Обвязку оставили — dnsmasq ей нужен, не трогаем.
-    if [[ "$dns_step" != "kept" ]]; then
+    # dnsmasq шлюза — после обвязки. Пакет, поставленный продуктом, без наших настроек остаётся с
+    # умолчаниями: слушает порт 53 на всех адресах хоста или, когда порт занят системным резолвером,
+    # падает на каждой загрузке. Выключается без вопроса, только если ставил его продукт (отметка) и
+    # чужих настроек в нём нет; чужие есть — служба не трогается. Обвязку оставили — dnsmasq ей нужен.
+    if [[ "${AWG_ROLE:-}" == "gateway" && "$dns_step" != "kept" ]]; then
         local dns_cf="" df
         for df in /etc/dnsmasq.conf /etc/dnsmasq.d/*; do
             [[ -f "$df" ]] || continue
@@ -1885,25 +1879,12 @@ cmd_post_uninstall() {
             if grep -qvE '^[[:space:]]*(#|$)' "$df" 2>/dev/null; then dns_cf="$df"; break; fi
         done
         if [[ -n "$dns_cf" ]]; then
-            if [[ -n "$dns_reload" ]]; then systemctl try-restart dnsmasq 2>/dev/null || true; fi
             if [[ -n "$dns_ours" || "$dns_step" == "removed" ]]; then
                 log "dnsmasq оставлен включённым: в нём есть настройки не от awg-bot ($dns_cf)"
             fi
         elif [[ -n "$dns_ours" ]]; then
             systemctl disable --now dnsmasq 2>/dev/null || true
             ok "dnsmasq выключен и снят с автозагрузки: его ставил awg-bot, других настроек в нём нет"
-        elif [[ "$dns_step" == "removed" && "${AWG_ROLE:-}" != "gateway" ]] \
-              && { systemctl is-enabled --quiet dnsmasq 2>/dev/null || systemctl is-active --quiet dnsmasq 2>/dev/null; }; then
-            warn "dnsmasq остаётся включённым с настройками по умолчанию: на загрузке он займёт порт 53 на всех адресах хоста или упадёт, если порт занят системным резолвером. Ставил ли его awg-bot, неизвестно: прежние версии этого не записывали"
-            if confirm "Остановить dnsmasq и снять его с автозагрузки? (если им пользуется что-то, кроме awg-bot, — нет)" n; then
-                systemctl disable --now dnsmasq 2>/dev/null || true
-                ok "dnsmasq выключен и снят с автозагрузки"
-            else
-                systemctl try-restart dnsmasq 2>/dev/null || true
-                log "dnsmasq оставлен включённым. Выключить вручную: systemctl disable --now dnsmasq"
-            fi
-        elif [[ -n "$dns_reload" ]]; then
-            systemctl try-restart dnsmasq 2>/dev/null || true
         fi
     fi
     # Взаимный резерв серверов: линк пары, гостевая зона с хранилищем в памяти
@@ -2201,26 +2182,26 @@ ensure_resolver() {  # первая установка основного бот
 }
 
 adopt_resolver() {  # обновление: dns1 уже <подсеть>.1 — резолвер ведёт бот, не обвязка
-    # Хост, где приватный адрес прописали руками и слушала его обвязка
-    # маршрутизации. Файл резолвера появляется у бота, обвязка при следующем
-    # реассерте ужимает свой до адреса перехвата. Публичный dns1 не трогаем:
-    # переход на свой резолвер — решение админа в боте (переезд профилей).
+    # Хост, где приватный адрес прописали руками. Публичный dns1 не трогаем: переход на свой
+    # резолвер — решение администратора в боте (переезд профилей).
     local app="$AGENT_CONF/network.yaml" addr dns1
     addr="$(resolver_addr)" || return 0
-    if [[ -f /etc/dnsmasq.d/awgbot-resolver.conf ]]; then
-        # Уже под опекой. Но демон лежит — конфиг переписываем: v2.19.0 писала
-        # ключи, которые dnsmasq принимает один раз на все файлы, и хост,
-        # прошедший через неё, остался с резолвером в рестарт-цикле.
-        systemctl is-active --quiet dnsmasq && return 0
-        warn "dnsmasq не активен при живом конфиге резолвера — переписываю конфиг"
-        bash "$INSTALL_DIR/install/awg-resolver-setup.sh" install "$addr" \
-            || warn "резолвер не поднят — journalctl -u dnsmasq -o short-iso -e"
+    # Под опекой — в файле резолвера есть адреса пользователей. Свой экземпляр жив — не трогаем:
+    # перезапуск на каждом обновлении сбросил бы кэш имён и на миг оставил бы пользователей без DNS.
+    # Лежит — файлы переписываются заново. Системную службу dnsmasq обновление не выключает
+    # (--no-takeover): обновление из чата пишет вывод только в журнал, строку о сносе администратор
+    # не увидел бы; держит она адрес — отказ, о лежащем резолвере скажет монитор.
+    if grep -qs '^listen-address=' /etc/awgbot-dns/conf.d/awgbot-resolver.conf; then
+        systemctl is-active --quiet awgbot-dns && return 0
+        warn "резолвер пользователей awgbot-dns не активен при живом конфиге — переписываю конфиг"
+        bash "$INSTALL_DIR/install/awg-resolver-setup.sh" install --no-takeover "$addr" \
+            || warn "резолвер не поднят — journalctl -u awgbot-dns -o short-iso -e"
         return 0
     fi
     dns1="$(yaml_get "$app" dns1)"
     [[ "$dns1" == "$addr" ]] || return 0
     log "dns1 = $addr — беру резолвер под опеку бота"
-    bash "$INSTALL_DIR/install/awg-resolver-setup.sh" install "$addr" \
+    bash "$INSTALL_DIR/install/awg-resolver-setup.sh" install --no-takeover "$addr" \
         || warn "резолвер не взят под опеку"
 }
 

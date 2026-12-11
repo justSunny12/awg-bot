@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
-from awgbot.core.model import Ran
+from awgbot.core.model import WARNS, Ran, Warn
 from awgbot.proto.types import Addr4, IfName, Max, Min, Net4, Port, SysText
 
 SETS: Final = 4096                              # наборов в таблице транзита
@@ -216,6 +216,9 @@ class HostParams:
 @dataclass(frozen=True)
 class Provisioned:
     """Исход развёртывания: на каком шаге остановилось (нет — прошли все) и исход этого
-    шага (прошли все — исход последнего)."""
+    шага (прошли все — исход последнего). `warns` — предупреждения всех прошедших шагов по
+    порядку, без повторов, и при отказе позднего шага: выключенная шагом обвязки чужая служба
+    остаётся выключенной, что бы ни вышло дальше (у удачи те же коды — в `ran.warns`)."""
     step: ProvStep | None
     ran: Ran[Literal["done"]]
+    warns: Annotated[tuple[Warn, ...], Max(WARNS)] = ()

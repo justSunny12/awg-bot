@@ -51,10 +51,11 @@ prev_host_files() {
         printf '%s\n' "gw-unit ${UNIT_PATH%/*} awg-link-gw.service"
         return 0
     fi
-    # резолвер пользователей (awg-resolver-setup.sh), база перехвата (routing-host-setup.sh, awg-resolver-setup.sh), списки доменов (core: route/lists)
-    printf '%s\n' "dnsmasq $DNSMASQ_D_DIR awgbot-*.conf"
-    # перезапуск резолвера без лимита попыток (awg-resolver-setup.sh), CAP_NET_ADMIN для наборов (routing-host-setup.sh)
-    printf '%s\n' "dnsmasq-unit $DNSMASQ_DROPIN_DIR awgbot-resolver.conf ipset.conf"
+    # свой экземпляр резолвера пользователей целиком: главный файл, адреса пользователей и перехвата
+    # (awg-resolver-setup.sh), списки доменов (core: route/lists)
+    printf '%s\n' "users-dns $USERS_DNS_DIR -"
+    # его юнит (awg-resolver-setup.sh)
+    printf '%s\n' "users-dns-unit ${USERS_DNS_UNIT%/*} ${USERS_DNS_UNIT##*/}"
     # резолвер администратора: конфиг и записи (awg-admin-dns-setup.sh, core: dns/records)
     printf '%s\n' "admin-dns $ADMIN_DNS_DIR -"
     # пересылка пакетов (awg-server-init.sh)
@@ -63,7 +64,7 @@ prev_host_files() {
     printf '%s\n' "nft $NFT_D_DIR awg-bot-guard.nft"
 }
 
-PH_SERVICE_DNSMASQ="dnsmasq.service"               # резолвер пользователей (его drop-in — в DNSMASQ_DROPIN_DIR)
+PH_SERVICE_USERS="${USERS_DNS_UNIT##*/}"            # резолвер пользователей — свой экземпляр
 PH_SERVICE_ADMIN="awgbot-admin-dns.service"         # резолвер администратора
 PH_STAGES=""                                         # каталоги «рядом» этого возврата, по строке
 PH_CHANGED=" "                                       # ключи, чьи файлы вернулись другими
@@ -407,13 +408,28 @@ prev_host_apply() {  # после возврата файлов и интерф�
     fi
     [[ "$PH_CHANGED" != " " ]] || return 0
     local f
-    if ph_changed dnsmasq-unit; then systemctl daemon-reload 2>/dev/null || true; fi
     # Резолвер пользователей — после интерфейсов: он слушает их адреса
-    if ph_changed dnsmasq || ph_changed dnsmasq-unit; then
-        if systemctl restart "$PH_SERVICE_DNSMASQ" >/dev/null 2>&1; then
-            log "резолвер пользователей перезапущен: его настройки вернулись из снимка"
+    if ph_changed users-dns || ph_changed users-dns-unit; then
+        # экземпляр с bind-interfaces без единого адреса сел бы на все адреса хоста: поднимается, только когда
+        # вернувшийся каталог дополнений называет ему адреса
+        if [[ -f "$USERS_DNS_UNIT" ]] && grep -qs '^listen-address=' "$USERS_DNS_DIR"/conf.d/*.conf; then
+            if ph_changed users-dns-unit; then systemctl daemon-reload 2>/dev/null || true; fi
+            # снятый с автозагрузки новой версией (ей нечего было слушать) экземпляр иначе не встал бы после перезагрузки
+            systemctl enable "$PH_SERVICE_USERS" >/dev/null 2>&1 \
+                || warn "резолвер пользователей не включён в автозагрузку после возврата его настроек — systemctl enable ${PH_SERVICE_USERS}"
+            if systemctl restart "$PH_SERVICE_USERS" >/dev/null 2>&1; then
+                log "резолвер пользователей перезапущен: его настройки вернулись из снимка"
+            else
+                warn "резолвер пользователей не перезапустился после возврата его настроек — journalctl -u ${PH_SERVICE_USERS%.service} -e -o short-iso"
+            fi
         else
-            warn "резолвер пользователей не перезапустился после возврата его настроек — journalctl -u ${PH_SERVICE_DNSMASQ%.service} -e -o short-iso"
+            # на момент снимка своего экземпляра не было или ему нечего слушать: без юнита, каталога или адресов
+            # ему нечем жить; ссылка автозагрузки снимается и тогда, когда файла юнита уже нет
+            systemctl stop "$PH_SERVICE_USERS" >/dev/null 2>&1 || true
+            systemctl disable "$PH_SERVICE_USERS" >/dev/null 2>&1 \
+                || rm -f "${USERS_DNS_UNIT%/*}/multi-user.target.wants/$PH_SERVICE_USERS"
+            systemctl daemon-reload 2>/dev/null || true
+            log "резолвер пользователей остановлен и снят с автозагрузки: на момент снимка его не было или ему нечего было слушать"
         fi
     fi
     if ph_changed admin-dns; then

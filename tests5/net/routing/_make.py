@@ -91,6 +91,7 @@ class RouteHost:
         self.links: dict[str, int] = {}                 # линк → слот (для метки доступа)
         self.fail: dict[str, HostRefusal] = {}
         self.provision_end: tuple[str, str | None, str | None] = ("ok", None, None)   # end, why, step
+        self.provision_warns: tuple[str, ...] = ()        # предупреждения прошедших шагов (`Provisioned.warns`)
         self.acct: AcctImage | None = None              # таблица учёта трафика через шлюзы (`fw.acct_get`)
         self.rule = False                               # правило «метка → таблица» стоит (ставит `rule_put`)
         self.active_missed: tuple[Any, ...] = ()        # части `active_put`, которые не встали (ответ `missed`)
@@ -231,7 +232,9 @@ class RouteHost:
 
     def _provisioned(self, job: str) -> Provisioned:
         end, why, step = self.provision_end
-        return Provisioned(step=step, ran=Ran(end=end, how="done" if end == "ok" else None, why=why))  # type: ignore[arg-type]
+        warns = self.provision_warns
+        return Provisioned(step=step, ran=Ran(end=end, how="done" if end == "ok" else None, why=why,  # type: ignore[arg-type]
+                                              warns=warns if end == "ok" else ()), warns=warns)  # type: ignore[arg-type]
 
     # ── глазами теста ────────────────────────────────────────────────────────
     def ops(self, prefix: str = "") -> list[str]:

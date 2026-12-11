@@ -7,15 +7,11 @@
   "Параметры:",
   "  подсеть пользователей: ",
   "  awg-интерфейс        : ",
-  "  dnsmasq              : 10.255.53.1 на awgdns0",
-  "  апстримы DNS         : 1.1.1.1, 9.9.9.9",
+  "  резолвер (awgbot-dns): 10.255.53.1 на awgdns0",
   "",
   "── Откат",
   "  подсеть пользователей не задана — её разрешения iptables (INPUT :53) не сняты",
-  "  $ rm -rf <R>/etc/systemd/system/dnsmasq.service.d/ipset.conf",
-  "  адреса DNS конфигов устройств не заданы — awgdns0 и конфиг dnsmasq оставлены",
-  "  $ systemctl daemon-reload",
-  "  $ systemctl restart dnsmasq 2>/dev/null || true",
+  "  адреса DNS конфигов устройств не заданы — awgdns0 и адрес перехвата резолвера оставлены",
   "  $ systemctl disable --now awg-bot-routing.service 2>/dev/null || true",
   "  $ rm -f <R>/etc/systemd/system/awg-bot-routing.service",
   "  $ systemctl daemon-reload",
@@ -38,14 +34,6 @@
    "rc": 0
   },
   {
-   "cmd": "systemctl daemon-reload",
-   "rc": 0
-  },
-  {
-   "cmd": "systemctl restart dnsmasq",
-   "rc": 0
-  },
-  {
    "cmd": "systemctl disable --now awg-bot-routing.service",
    "rc": 0
   },
@@ -59,7 +47,15 @@
   }
  ],
  "tree": {
-  "<R>/etc/dnsmasq.d/awgbot-base.conf": {
+  "<R>/etc/awgbot-dns/dnsmasq.conf": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/etc/awgbot-dns/conf.d/awgbot-intercept.conf": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/etc/systemd/system/awgbot-dns.service": {
    "mode": "0644",
    "text": "seed"
   },

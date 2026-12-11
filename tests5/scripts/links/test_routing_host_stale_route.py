@@ -23,7 +23,7 @@ ROUTES = (f"{NET} dev awg0 proto kernel scope link src 10.8.1.1\n"
 
 def _dels(tmp_path, routes: str) -> list[str]:
     case = Case(H.S, "apply.stale-routes", ("--apply",), env=H.VALUES, seed=H.SYSCTL,
-                rules=(H.UNITS, rule(f"ip route show {NET}", out=routes), *H.OLD_RULES))
+                rules=(*H.UNITS, rule(f"ip route show {NET}", out=routes), *H.OLD_RULES))
     snap = run_case(case, tmp_path)
     assert snap["rc"] == 0, snap
     return [c["cmd"] for c in snap["calls"] if c["cmd"].startswith("ip route del")]

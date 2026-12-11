@@ -1331,6 +1331,14 @@ active = "slot?"
 [evt_regionalRouting_standby_up.sample]
 active = { id = 2, name = "Активный" }
 
+# развёртывание обвязки (шаг host — скрипт резолвера по слову сноса) выключило системную службу dnsmasq,
+# державшую порт адреса перехвата; исход задания несёт предупреждение и при отказе позднего шага — администратору
+# одной строкой, теми же словами, что у резолвера пользователей
+[evt_regionalRouting_system_dnsmasq_disabled]
+owner = "agent.routing"
+audience = ["admin"]
+ttl = "none"
+
 # вариант `line` — несущий трафик слот стал чужой линии выпуска, а живого пригодного нет: маркировка погашена,
 # российский трафик идёт с адреса сервера (`slot` — слот, нёсший трафик; `also` — прочие слоты чужой линии)
 [evt_regionalRouting_unavailable]
@@ -1370,7 +1378,7 @@ clears = true
 once = "resolver.admin_told"
 after_ack = "resolver.admin_alert_disarmed"
 
-# выпускает шаг старта `resolver.dropin` при `offer_due()`
+# выпускает шаг старта `resolver.offer` при `offer_due()`
 [evt_dns_private_offered]
 owner = "agent.resolver"
 audience = ["admin"]

@@ -32,7 +32,7 @@ JobKind = Literal[
 ]
 # Варианты «как применено» всех видов заданий (у каждого вида — свои из этого перечня,
 # их называет докстрока операции, ставящей задание)
-JobHow = Literal["done", "same", "created", "exists", "installed", "added", "removed", "unit"]
+JobHow = Literal["done", "same", "created", "exists", "installed", "added", "removed"]
 
 
 @dataclass(frozen=True)

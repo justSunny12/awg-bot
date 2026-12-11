@@ -149,7 +149,8 @@ def test_a_data_step_line_that_does_not_land_does_not_fail_the_rollback(tmp_path
 def test_uninstall_settles_a_return_cut_between_two_renames_and_leaves_nothing_aside(tmp_path):
     host = _Host(tmp_path).updated()
     _migrated(host)
-    adm = host.d["ADMIN_DNS_DIR"]
+    # первый каталог целиком, который уходит в сторону, — свой экземпляр резолвера пользователей
+    adm = host.d["USERS_DNS_DIR"]
     (tmp_path / "kill-once").write_text("", encoding="utf-8")
     _hook(host, f'mv() {{ if [[ "${{@: -1}}" == *.prev-data-out && -e "{tmp_path}/kill-once" ]]; then '
                 f'rm -f "{tmp_path}/kill-once"; command mv "$@"; kill -KILL $$; fi; command mv "$@"; }}')

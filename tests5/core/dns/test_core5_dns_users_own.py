@@ -39,3 +39,13 @@ def test_there_is_no_operation_that_patches_the_unit():
     from awgbot.core.dns.api import SERVED, Api
     assert not hasattr(Api, "users_dropin")
     assert all("users_dropin" not in ops for ops in SERVED.values())
+
+
+def test_an_instance_kept_only_for_the_intercept_is_not_the_resolver_of_users(core_system, core_as):
+    """Скрипт резолвера под одним перехватом транзита заводит главный файл, юнит и файл перехвата, а файла резолвера
+    пользователей — нет: резолвер пользователей «не установлен», и переезд не ставит его на адрес окна."""
+    core_system.file("/etc/awgbot-dns/dnsmasq.conf", "bind-interfaces\n")
+    core_system.file("/etc/awgbot-dns/conf.d/awgbot-intercept.conf", "listen-address=10.255.53.1\nno-resolv\n")
+    service(core_system, "active")
+    got = core_as("agent").call("dns.users_state")
+    assert got.installed is False and got.listen == (), got

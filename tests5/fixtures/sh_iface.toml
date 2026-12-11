@@ -37,14 +37,16 @@ source = "install/awg-resolver-setup.sh"
 dispatch = '"$MODE"'
 style = "word"
 units = []
-self = ["install"]
+self = []
 
 [scripts."awg-resolver-setup.sh".modes]
 install = "поставить программу при нужде, свои файлы и юнит, добавить адрес, включить"
 add = "добавить адрес к слушаемым (второй интерфейс переезда профилей)"
 remove = "снять адрес"
-status = "ADDRS=… ACTIVE=0|1; код 0 — конфиг есть и экземпляр жив"
+status = "ADDRS=… ACTIVE=0|1; код 0 — адреса пользователей есть и экземпляр жив"
 plan = "что сделал бы install, ничего не меняя"
+intercept = "адреса перехвата обвязки транзита, резолвер пользователей не обязателен; снос системной службы — только со словом --takeover"
+unintercept = "снять адреса перехвата: программу не ставит, не сносит; без адресов пользователей экземпляр снят"
 "" = "режим не назван: справка и отказ usage"
 "-h" = "справка"
 "--help" = "справка"
@@ -53,12 +55,17 @@ plan = "что сделал бы install, ничего не меняя"
 RESOLVER_DIR = "каталог своего экземпляра (главный файл, conf.d)"
 RESOLVER_UNIT = "имя своего юнита"
 UNIT_FILE = "файл своего юнита"
-UPSTREAMS = "вышестоящие DNS через пробел"
+UPSTREAMS = "вышестоящие DNS резолвера пользователей через пробел"
+UPSTREAMS_ICPT = "вышестоящие DNS под одним перехватом через пробел"
+RESOLVER_LOCK = "файл замка меняющих входов"
 
 [scripts."awg-resolver-setup.sh".exits]
 "0" = "сделано"
 "1" = "ошибка"
 "2" = "неверный вызов"
+"129" = "снят сигналом HUP: ловушка выхода вернула снесённую системную службу и свои файлы"
+"130" = "снят сигналом INT: то же"
+"143" = "срез по сроку (TERM): то же"
 
 [scripts."awg-resolver-setup.sh".results]
 
@@ -201,11 +208,10 @@ CLIENT_DNS_ADDR = "DNS из конфигов устройств; от служб
 CLIENT_DNS2_ADDR = "второй DNS из конфигов устройств; от службы хоста, без значения — его нет"
 RESOLVER_CONF = "конфиг резолвера пользователей"
 ADMIN_DNS = "адрес резолвера администратора; от службы хоста, без значения --apply, --install-unit, --dns-table отказывают (код 3)"
-DNSMASQ_SERVICE = "юнит dnsmasq"
-UPSTREAM1 = "вышестоящий DNS; из окружения"
-UPSTREAM2 = "вышестоящий DNS; из окружения"
+RESOLVER_SETUP = "путь скрипта резолвера (по умолчанию — рядом, затем каталог поставки)"
 AWG_IF = "интерфейс AWG; от службы хоста, без значения --apply, --install-unit, --dns-table отказывают (код 3)"
 AWG_ROUTING_LOCK_WAIT = "срок ожидания замка обвязки, с"
+DNS_TAKEOVER = "1 — слово сноса системной службы dnsmasq скрипту резолвера (только от развёртывания, только --apply)"
 
 [scripts."routing-host-setup.sh".exits]
 "0" = "сделано"
@@ -551,6 +557,12 @@ who = "установщик"
 modes = ["install", "reload"]
 dynamic = []
 env = ["AWG_LOCK", "SRC_CACHE"]
+
+[shell."install/routing-host-setup.sh"."awg-resolver-setup.sh"]
+who = "обвязка транзита сервера: адрес перехвата слушает свой экземпляр"
+modes = ["intercept", "unintercept"]
+dynamic = []
+env = []
 
 [shell."awg-bot.sh"."awg-resolver-setup.sh"]
 who = "установщик (ensure_resolver, adopt_resolver)"

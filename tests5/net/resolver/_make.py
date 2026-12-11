@@ -2,7 +2,7 @@
 
 Что взято из договора: `resolver/build.py::build(base, …) -> Built[Api]`; нужда — `peers.Api` (`ifaces`: подсети
 пользователей); служба хоста — операции `dns.*` и `job.wait`; такт `resolver.watch`, шаг старта
-`resolver.dropin`; проба — запрос `UDP :53` из процесса агента (`PROBE_S` × `PROBE_TRIES`), не служба хоста.
+`resolver.offer`; проба — запрос `UDP :53` из процесса агента (`PROBE_S` × `PROBE_TRIES`), не служба хоста.
 
 Догадки (на стыке правится только этот файл):
 - `resolver.build.build(base, *, host, peers, net)`; сторона хоста — `resolver._host.core.Core(host_client)`;

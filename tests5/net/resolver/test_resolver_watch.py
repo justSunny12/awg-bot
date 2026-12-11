@@ -1,4 +1,4 @@
-"""Такт `resolver.watch` и шаг старта `resolver.dropin`: проба своих резолверов, тревога «со второго такта»,
+"""Такт `resolver.watch` и шаг старта `resolver.offer`: проба своих резолверов, тревога «со второго такта»,
 восстановление одним словом, предложение перейти на свой резолвер.
 
 Цена ошибки: одна потерянная проба поднимает срочную тревогу «у пользователей нет DNS» со звуком и письмом;
@@ -106,7 +106,7 @@ def test_the_start_step_runs_no_job_of_the_users_resolver(tmp_path):
     host.answer("dns.admin_state", _make.admin_dns(installed=False, upstream=None))
     host.answer("dns.admin_ensure", Ran(end="ok", how="done"))         # следующий шаг старта — резолвер администратора
     st = _make.resolver_stand(tmp_path, host=host, settings=_make.private())
-    assert "resolver.dropin" in st.start()
+    assert "resolver.offer" in st.start()
     assert [host.calls_of(f"dns.users_{op}") for op in ("install", "listen_add", "listen_drop")] == [[], [], []]
 
 

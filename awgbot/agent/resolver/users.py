@@ -221,9 +221,8 @@ class UsersDns:
                 else:
                     self._events.emit(ev.evt_dns_resolver_down, "no_answer", fields)
 
-    def dropin(self) -> None:
-        """Шаг старта: предложение перейти на свой резолвер, пока решения нет. Юнит резолвера —
-        свой и целиком из поставки (его пишет установка резолвера), дополнять его на старте нечем."""
+    def offer(self) -> None:
+        """Шаг старта: предложение перейти на свой резолвер, пока решения нет."""
         if self.offer_due():
             own = self.own()
             if own:

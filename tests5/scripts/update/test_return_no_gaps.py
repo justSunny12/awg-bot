@@ -64,7 +64,7 @@ def _stale(host: _Host) -> dict[str, Path]:
         "etc": _plant(host.etc.parent / f".{host.etc.name}.prev-data-in" / "evil.yaml"),
         "awg": _plant(host.awg.parent / f".{host.awg.name}.prev-data-in" / "awg9.conf"),
         "gw": _plant(host.root / ".gw-prev-data-in" / "gw-evil.conf"),
-        "dnsmasq": _plant(host.d["DNSMASQ_D_DIR"] / ".awg-bot-prev-data-in" / "awgbot-evil.conf"),
+        "users-dns": _plant(host.d["USERS_DNS_DIR"].parent / f".{host.d['USERS_DNS_DIR'].name}.prev-data-in" / "evil.conf"),
         "admin-dns": _plant(adm.parent / f".{adm.name}.prev-data-in" / "evil.conf"),
     }
 
@@ -140,7 +140,7 @@ def test_leftovers_of_an_earlier_pass_are_dropped_by_the_next_staging_and_never_
     assert _left(host) == [], _left(host)
     adm = host.d["ADMIN_DNS_DIR"]
     for landed in (host.data / "evil.db", host.etc / "evil.yaml", host.awg / "awg9.conf", host.root / "gw-evil.conf",
-                   host.d["DNSMASQ_D_DIR"] / "awgbot-evil.conf", adm / "evil.conf"):
+                   host.d["USERS_DNS_DIR"] / "evil.conf", adm / "evil.conf"):
         assert not landed.exists(), landed
     assert host.host_files() == host.host_before
 
@@ -201,7 +201,8 @@ def test_a_directory_cut_off_between_two_renames_comes_back_with_the_snapshot_go
     Журнал возврата лежит — `--forget` сначала доводит возврат: каталог — по снимку."""
     host = _Host(tmp_path).updated()
     _migrated(host)
-    adm = host.d["ADMIN_DNS_DIR"]
+    # первый каталог целиком, который уходит в сторону, — свой экземпляр резолвера пользователей
+    adm = host.d["USERS_DNS_DIR"]
     now = _files(adm)
     (tmp_path / "kill-once").write_text("", encoding="utf-8")
     _hook(host, f'mv() {{ if [[ "${{@: -1}}" == *.prev-data-out && -e "{tmp_path}/kill-once" ]]; then '

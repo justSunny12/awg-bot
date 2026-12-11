@@ -145,6 +145,7 @@ evt_regionalRouting_provision: Final = "evt_regionalRouting_provision"
 evt_regionalRouting_restored: Final = "evt_regionalRouting_restored"
 evt_regionalRouting_standby_down: Final = "evt_regionalRouting_standby_down"
 evt_regionalRouting_standby_up: Final = "evt_regionalRouting_standby_up"
+evt_regionalRouting_system_dnsmasq_disabled: Final = "evt_regionalRouting_system_dnsmasq_disabled"
 evt_regionalRouting_unavailable: Final = "evt_regionalRouting_unavailable"
 
 # ── dns ───────────────────────────────────────────────────────────────────────
@@ -301,6 +302,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_regionalRouting_restored: ("gateway_up",),
     evt_regionalRouting_standby_down: (),
     evt_regionalRouting_standby_up: (),
+    evt_regionalRouting_system_dnsmasq_disabled: (),
     evt_regionalRouting_unavailable: ("switch_refused", "no_path", "gateway_down", "line"),
     evt_dns_admin_resolver_down: (),
     evt_dns_admin_resolver_restored: (),

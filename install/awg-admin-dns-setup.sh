@@ -98,7 +98,7 @@ render_unit() {
 # он отдаёт остальное, появляется позже).
 [Unit]
 Description=awg-bot: резолвер админа (имена SMB локальных сетей шлюзов)
-After=network-online.target dnsmasq.service
+After=network-online.target awgbot-dns.service
 Wants=network-online.target
 StartLimitIntervalSec=0
 

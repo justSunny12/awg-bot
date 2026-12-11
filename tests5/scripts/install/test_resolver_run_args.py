@@ -34,7 +34,9 @@ def test_run_hands_no_string_to_eval_and_every_call_names_a_program(script):
     assert body and '"$@"' in body.group(0) and "eval" not in body.group(0), body
     assert "eval" not in re.sub(r"#.*", "", script), "eval в коде скрипта"
     assert not re.search(r"""(?<![\w-])run +["']""", script), "команда строкой"
-    calls = re.findall(r"(?<![\w-])run +(\S+)", re.sub(r"#.*", "", script))
+    # перезапуск своего юнита (оба вызова run) живёт в части скрипта install/lib/dnsport.sh
+    part = (SCRIPT.parent / "lib" / "dnsport.sh").read_text(encoding="utf-8")
+    calls = re.findall(r"(?<![\w-])run +(\S+)", re.sub(r"#.*", "", script + "\n" + part))
     assert calls == ["systemctl"] * 2, calls
 
 

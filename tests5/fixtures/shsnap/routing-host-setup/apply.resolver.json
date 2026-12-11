@@ -13,23 +13,15 @@
   "Параметры:",
   "  подсеть пользователей: 10.8.1.0/24",
   "  awg-интерфейс        : awg0",
-  "  dnsmasq              : 10.8.1.1 на awgdns0",
-  "  апстримы DNS         : 1.1.1.1, 9.9.9.9",
+  "  резолвер (awgbot-dns): 10.8.1.1",
   "",
   "── 1. Перехват DNS ведёт на резолвер бота (10.8.1.1), dummy не нужен",
   "",
-  "── 2. Конфиг dnsmasq → <R>/etc/dnsmasq.d/awgbot-base.conf",
-  "  резолвер бота ведёт апстримы и защиты; здесь — только адрес перехвата",
-  "  записан",
+  "── 2. Свой резолвер (awgbot-dns) слушает адрес перехвата",
+  "  $ bash <R>/opt/awg-bot/install/awg-resolver-setup.sh unintercept",
+  "[resolver] адресов перехвата нет — менять нечего",
   "",
-  "── 2a. CAP_NET_ADMIN для dnsmasq",
-  "  Возвращаем ровно одну привилегию, а не запускаем демон от root.",
-  "  записан override",
-  "  $ systemctl daemon-reload",
-  "  $ systemctl enable --now dnsmasq",
-  "  $ systemctl restart dnsmasq",
-  "",
-  "── 3. Перехват DNS пользователей на dnsmasq и отказ DoT (tcp/853)",
+  "── 3. Перехват DNS пользователей на свой резолвер и отказ DoT (tcp/853)",
   "  NXDOMAIN'ом DoT не закрыть: Android Private DNS ходит на явно заданный",
   "  адрес, имя резолвит заранее и нашего отказа не увидит.",
   "  $ nft -f - (таблица inet awg_bot_dns)",
@@ -66,7 +58,7 @@
   "  Домен обязан быть ИЗ РОССИЙСКОГО списка: набор перечисляет то, чему нужен",
   "  российский адрес, и gosuslugi.ru после резолва там БУДЕТ. Проверять по",
   "  заграничному домену бессмысленно — его в наборе нет и быть не должно.",
-  "  Ноль при живом резолве = dnsmasq не пишет в набор (см. шаг 2a).",
+  "  Ноль при живом резолве = резолвер не пишет в набор (CAP_NET_ADMIN юнита awgbot-dns).",
   "",
   "Разрешения iptables и адрес на awgdns0 эфемерны — их возвращает после",
   "перезагрузки юнит awg-bot-routing.service (--install-unit). NAT пользователей",
@@ -85,19 +77,11 @@
    "rc": 0
   },
   {
-   "cmd": "systemctl list-unit-files",
+   "cmd": "id -u",
    "rc": 0
   },
   {
-   "cmd": "systemctl daemon-reload",
-   "rc": 0
-  },
-  {
-   "cmd": "systemctl enable --now dnsmasq",
-   "rc": 0
-  },
-  {
-   "cmd": "systemctl restart dnsmasq",
+   "cmd": "flock -w 120 9",
    "rc": 0
   },
   {
@@ -142,37 +126,20 @@
   }
  ],
  "tree": {
-  "<R>/etc/dnsmasq.d/awgbot-base.conf": {
-   "mode": "0644",
-   "sha256": "64e9ad10e57f54bd12572e42a3e004b8e4cdc8eefee1a0ccfa33eff003f9b494",
-   "text": [
-    "# Сгенерировано routing-host-setup.sh. Апстримы и защиты — в",
-    "# awgbot-resolver.conf (резолвер бота); списки доменов бот пишет",
-    "# отдельным файлом (его ведёт core).",
-    ""
-   ]
-  },
-  "<R>/etc/dnsmasq.d/awgbot-resolver.conf": {
+  "<R>/etc/awgbot-dns/conf.d/awgbot-resolver.conf": {
    "mode": "0644",
    "text": "seed"
-  },
-  "<R>/etc/systemd/system/dnsmasq.service.d/": {
-   "mode": "0755"
-  },
-  "<R>/etc/systemd/system/dnsmasq.service.d/ipset.conf": {
-   "mode": "0644",
-   "sha256": "eb4c83e0f39246ef98a769ef8f142425e1cebbcfd52cfe74f54bac4763e8cbad",
-   "text": [
-    "# Поставлено routing-host-setup.sh. Без CAP_NET_ADMIN dnsmasq не может писать в",
-    "# ipset, и условная маршрутизация не работает БЕЗ сообщений об ошибке.",
-    "[Service]",
-    "AmbientCapabilities=CAP_NET_ADMIN",
-    ""
-   ]
   },
   "<R>/proc/sys/net/ipv4/ip_forward": {
    "mode": "0644",
    "text": "seed"
+  },
+  "<R>/run/awgbot-dns.lock": {
+   "mode": "0644",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
   }
  },
  "gone": []

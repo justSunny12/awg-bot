@@ -225,7 +225,9 @@ def test_the_wiping_installer_takes_down_everything_the_uninstall_tail_does():
     tail = _teardown_steps(_func(CLI, "cmd_post_uninstall"))
     wipe = _teardown_steps(_func(INSTALLER, "wipe_previous"))
     assert {"ip netns del awg-quo", "ip rule del pref 151", "reserve-gw-setup.sh --remove"} <= tail, tail
-    assert not tail - wipe, f"снос установщиком не делает: {sorted(tail - wipe)}"
+    # dnsmasq шлюза при сносе выключает скрипт его обвязки по своей отметке (routing-gw-setup.sh --rollback):
+    # хвост прячет от скрипта отметку и решает сам, снос отметку не прячет
+    assert not tail - wipe - {"systemctl disable --now dnsmasq"}, f"снос установщиком не делает: {sorted(tail - wipe)}"
 
 
 def test_the_installer_reads_a_missing_core_env_as_an_empty_role(tmp_path):

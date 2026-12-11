@@ -13,15 +13,12 @@
   "Параметры:",
   "  подсеть пользователей: 10.8.1.0/24",
   "  awg-интерфейс        : awg0",
-  "  dnsmasq              : 10.255.53.1 на awgdns0",
-  "  апстримы DNS         : 1.1.1.1, 9.9.9.9",
+  "  резолвер (awgbot-dns): 10.255.53.1 на awgdns0",
   "",
   "── Откат",
   "  $ iptables -t filter -D INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
-  "  $ rm -rf <R>/etc/systemd/system/dnsmasq.service.d/ipset.conf",
-  "  $ rm -f <R>/etc/dnsmasq.d/awgbot-base.conf",
-  "  $ systemctl daemon-reload",
-  "  $ systemctl restart dnsmasq 2>/dev/null || true",
+  "  $ bash <R>/opt/awg-bot/install/awg-resolver-setup.sh unintercept",
+  "[resolver] резолверу нечего слушать — экземпляр остановлен, его файлы и юнит сняты",
   "  $ ip link del awgdns0 2>/dev/null || true",
   "  $ systemctl disable --now awg-bot-routing.service 2>/dev/null || true",
   "  $ rm -f <R>/etc/systemd/system/awg-bot-routing.service",
@@ -60,11 +57,19 @@
    "rc": 1
   },
   {
-   "cmd": "systemctl daemon-reload",
+   "cmd": "id -u",
    "rc": 0
   },
   {
-   "cmd": "systemctl restart dnsmasq",
+   "cmd": "flock -w 120 9",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl disable --now awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
    "rc": 0
   },
   {
@@ -91,11 +96,19 @@
    "text": [
     ""
    ]
+  },
+  "<R>/run/awgbot-dns.lock": {
+   "mode": "0644",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
   }
  },
  "gone": [
-  "<R>/etc/dnsmasq.d/awgbot-base.conf",
+  "<R>/etc/awgbot-dns/conf.d/awgbot-intercept.conf",
+  "<R>/etc/awgbot-dns/dnsmasq.conf",
   "<R>/etc/systemd/system/awg-bot-routing.service",
-  "<R>/etc/systemd/system/dnsmasq.service.d/ipset.conf"
+  "<R>/etc/systemd/system/awgbot-dns.service"
  ]
 }

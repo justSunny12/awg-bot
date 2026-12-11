@@ -13,7 +13,9 @@
            обновления по сроку — не отказ шага (как в скриптах поставки): со старыми списками
            пакет обычно ставится, исход шага — по установке. Пакет на месте — он только
            помечается установленным вручную (`apt-mark manual`; отказ — строка журнала)
-    host  обвязка хоста (`routing-host-setup.sh --apply`)
+    host  обвязка хоста (`routing-host-setup.sh --apply`); ей одной — слово сноса `DNS_TAKEOVER=1`:
+           развёртывание — действие администратора, и строка о выключенной системной службе dnsmasq
+           доходит до него исходом; закрепление (`--install-unit`) и юнит на загрузке слова не получают
     pin    её закрепление от перезагрузки (`--install-unit`)
     link   линк до шлюза (`routing-link-setup.sh --apply`)
 
@@ -24,7 +26,8 @@
 пакета — `pkg_install`, ответ dpkg не прочитан (код не 0 и не 1, статус не по форме) —
 `read` шага `unit`, снятие по сроку — `timeout`; текст — хвост вывода шага без
 ключей (скрипт линка печатает строки конфига, когда программа их не приняла).
-Прошли все — исход последнего шага.
+Прошли все — исход последнего шага. Предупреждения копятся по всем прошедшим шагам
+(`Provisioned.warns`, у удачи — и в `ran.warns`): поздний шаг не стирает строку раннего.
 
 Значения скриптам — окружением из принятого `route.host` (подсеть, адреса DNS, резолвер
 администратора, интерфейс AWG) и, линку, его имя (`model.LINK`), период поддержания связи и каталог
@@ -39,7 +42,7 @@ import re
 from typing import Callable, Final, Literal, Mapping, Sequence
 
 from awgbot.core.job.model import JobHow, JobId, Started
-from awgbot.core.model import Ran, Why
+from awgbot.core.model import WARNS, Ran, Warn, Why
 from awgbot.core.os import scriptout
 from awgbot.core.os.host import Done, Host
 from awgbot.core.os.jobs import Jobs, Outcome
@@ -52,6 +55,7 @@ _KEEPALIVE: Final = re.compile(r"[0-9]{1,5}(-[0-9]{1,5})?")
 # статус `${db:Status-Abbrev}`: желание, состояние, флаг ошибки (пробел — нет); первая буква —
 # только желание (`hi` — придержан, но стоит), судит вторая
 _STATUS: Final = re.compile(r"[uihrp][ncHUFWti][ R]?")
+TAKEOVER_ENV: Final = {"DNS_TAKEOVER": "1"}   # слово сноса системной службы dnsmasq — шагу host (шапка)
 APT_ENV: Final = {"DEBIAN_FRONTEND": "noninteractive"}   # без терминала вопрос пакета повесил бы шаг до срока
 # доля срока шага `apt` у обновления списков: ожидание замка и загрузка списков; остальное —
 # установке, вместе — не дольше `STEP_S`, и срок развёртывания не растёт
@@ -116,20 +120,24 @@ class Provision:
             self._step(["apt-get", "update", "-q", "-o", "DPkg::Lock::Timeout=120"], UPDATE_S, APT_ENV)
             steps.append(("apt", ["apt-get", "install", "-y", "--no-install-recommends",
                                   "-o", "DPkg::Lock::Timeout=120", RESOLVER_PACKAGE], APT_ENV, STEP_S - UPDATE_S))
-        steps += [("host", [folder + HOST_SCRIPT, "--apply"], host_env, STEP_S),
+        steps += [("host", [folder + HOST_SCRIPT, "--apply"], {**host_env, **TAKEOVER_ENV}, STEP_S),
                   ("pin", [folder + HOST_SCRIPT, "--install-unit"], host_env, STEP_S)]
         steps.append((*self._link_step(folder, host_env["CLIENT_SUBNET"], keepalive), STEP_S))
         last: Step = scriptout.ok("done")
+        warns: list[Warn] = []
         for name, argv, env, limit in steps:
             done = self._step(argv, limit, env)
             if isinstance(done, Ran):
-                return _end(name, done)
+                return _end(name, done, warns)
             text = (done.out + done.err).strip()
             if done.code != 0:
                 why: Why = "pkg_install" if name == "apt" else scriptout.why_of(text, where=argv[0].rsplit("/", 1)[-1])
-                return _end(name, scriptout.refused(why, text=text))
-            last = scriptout.ok("done", warns=scriptout.warns_of(text, where=argv[0].rsplit("/", 1)[-1]), text=text)
-        return Outcome(_job(last), Provisioned(None, last))
+                return _end(name, scriptout.refused(why, text=text), warns)
+            for w in scriptout.warns_of(text, where=argv[0].rsplit("/", 1)[-1]):
+                if w not in warns and len(warns) < WARNS:
+                    warns.append(w)
+            last = scriptout.ok("done", warns=tuple(warns), text=text)
+        return Outcome(_job(last), Provisioned(None, last, tuple(warns)))
 
     def _needs_package(self) -> bool | Step:
         """Нужен ли шаг пакета программы резолвера — судит dpkg, а не след на диске: программа
@@ -176,9 +184,9 @@ class Provision:
             return scriptout.refused(code, text=detail)
 
 
-def _end(step: ProvStep, ran: Step) -> Outcome[Provisioned]:
-    """Остановилось на шаге `step` с исходом `ran`."""
-    return Outcome(_job(ran), Provisioned(step, ran))
+def _end(step: ProvStep, ran: Step, warns: Sequence[Warn] = ()) -> Outcome[Provisioned]:
+    """Остановилось на шаге `step` с исходом `ran`; `warns` — предупреждения прошедших до него шагов."""
+    return Outcome(_job(ran), Provisioned(step, ran, tuple(warns)))
 
 
 def _job(ran: Step) -> Ran[JobHow]:

@@ -38,12 +38,12 @@ def _with_next(st, ran: list[str]) -> list[Built[object]]:
     return [st.built, other]
 
 
-def test_the_admin_step_follows_the_dropin_after_the_listener(tmp_path):
+def test_the_admin_step_follows_the_offer_after_the_listener(tmp_path):
     host = _host()
     host.answer("dns.admin_ensure", Ran(end="ok", how="done"))
     st = _make.resolver_stand(tmp_path, host=host, settings=_make.private())
     assert st.start(after_listen=False) == ()
-    assert st.start(after_listen=True) == ("resolver.dropin", STEP)
+    assert st.start(after_listen=True) == ("resolver.offer", STEP)
     assert not next(s for s in st.built.starts if s.name == STEP).fatal, "отказ шага останавливал бы процесс"
 
 

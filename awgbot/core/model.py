@@ -67,6 +67,8 @@ Why = Literal[
     "no_addrs", "no_dnsmasq", "dnsmasq_test", "dnsmasq_down", "last_addr",
     # резолвер пользователей сервера: порт держит системная служба dnsmasq, и она — DNS самого хоста
     "dnsmasq_host_dns",
+    # то же, а прогону снос не разрешён (загрузка, откат, обновление — их строку администратор не увидит)
+    "dnsmasq_system",
     # помощники локальной сети шлюза: свои списки, записи сервисов
     "lists_busy", "untouched", "sync_shape", "write_reverted", "svc_empty", "svc_whitelist",
     # помощник списков VPN-транзита (`lanlists`): фид доменов и подсети

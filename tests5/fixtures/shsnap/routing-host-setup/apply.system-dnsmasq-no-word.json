@@ -1,0 +1,120 @@
+{
+ "script": "install/routing-host-setup.sh",
+ "argv": "--apply",
+ "env": {
+  "ADMIN_DNS": "10.255.53.53",
+  "AWG_IF": "awg0",
+  "CLIENT_DNS2_ADDR": "9.9.9.9",
+  "CLIENT_DNS_ADDR": "1.1.1.1",
+  "CLIENT_SUBNET": "10.8.1.0/24"
+ },
+ "rc": 1,
+ "stdout": [
+  "Параметры:",
+  "  подсеть пользователей: 10.8.1.0/24",
+  "  awg-интерфейс        : awg0",
+  "  резолвер (awgbot-dns): 10.255.53.1 на awgdns0",
+  "",
+  "── 1. Интерфейс awgdns0 (10.255.53.1)",
+  "  $ ip link add awgdns0 type dummy",
+  "  $ ip addr add 10.255.53.1/32 dev awgdns0",
+  "  $ ip link set awgdns0 up",
+  "",
+  "── 2. Свой резолвер (awgbot-dns) слушает адрес перехвата",
+  "  $ bash <R>/opt/awg-bot/install/awg-resolver-setup.sh intercept 10.255.53.1",
+  "[resolver] новые файлы резолвера сняты",
+  ""
+ ],
+ "stderr": [
+  "[resolver:ОШИБКА[dnsmasq_system]] порт 53 на 10.255.53.1 держит системная служба dnsmasq — этот прогон её не выключает (выключит развёртывание обвязки или установка резолвера из бота); прежний конфиг возвращён",
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link show awgdns0",
+   "rc": 1
+  },
+  {
+   "cmd": "ip link add awgdns0 type dummy",
+   "rc": 0
+  },
+  {
+   "cmd": "ip addr show awgdns0",
+   "rc": 0
+  },
+  {
+   "cmd": "ip addr add 10.255.53.1/32 dev awgdns0",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link set awgdns0 up",
+   "rc": 0
+  },
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "flock -w 120 9",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "dnsmasq --test '--conf-file=<R>/etc/awgbot-dns/dnsmasq.conf'",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl show -p MainPID --value awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "ss -Hlnup 'sport = :53'",
+   "rc": 0
+  },
+  {
+   "cmd": "ss -Hlnup 'sport = :53'",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl disable --now awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/resolv.conf": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/proc/812/cgroup": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/run/awgbot-dns.lock": {
+   "mode": "0644",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
+  }
+ },
+ "gone": []
+}
