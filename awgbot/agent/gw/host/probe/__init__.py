@@ -127,8 +127,14 @@ class Prober:
             out.append(peer)
         out.append(checks.link_check(link))
         bare = st is not None and not st.installed
+        # пересылку ядра выключает и чужое: сторонний файл sysctl, сортирующийся после нашего, при любом
+        # `sysctl --system` — тогда транзит стоял бы до следующего прогона обвязки. «Не узнать» — не повод:
+        # перевыставление вслепую на каждый отказ чтения только гоняло бы юнит. Слот помечен другому устройству или
+        # шлюз не подтверждён — прогон обвязки выходит раньше, чем включает пересылку: перезапуск был бы впустую
+        held = st is not None and st.mark in ("foreign", "unconfirmed")
         stale = Stale() if bare else Stale(tg_missing=marks.tg_missing(tab),
-                                           client_masq=client_stale, router_masq=router_stale)
+                                           client_masq=client_stale, router_masq=router_stale,
+                                           ip_forward=fwd is not None and fwd.ip_forward is False and not held)
         plumbing = reads.plumbing(st, unit_state(unit), self._enabled, lan=reads.lan_nets(routes, route),
                                   link=reads.link_facts(rig), uplink_print=reads.uplink_print_seen(up_read, env))
         return Probe(link=link, uplink=up, table=tab, plumbing=plumbing, checks=tuple(out), stale=stale,
@@ -139,22 +145,40 @@ class Prober:
         """Политика аплинка — каждый такт, но только недостающие части по факту такта; остальное —
         перевыставлением не чаще `REASSERT_GAP_S`, общим окном. Один прогон обвязки закрывает все поводы такта:
         повод после прогона этого же вызова не перевыставляет второй раз, а называется в ответе вместе с первым
-        (скрипт заново берёт и диапазоны, и интерфейс маршрута, и адрес роутера). Долг перевыставления (транзакция
-        документа не подтвердила прогон по новым строкам) — тем же окном, поводом `repair`; юнит запускается или не
-        прочитан — не перевыставляем (`reassert` отвечает «занято»), долг ждёт следующего такта."""
+        (скрипт заново включает пересылку ядра в своём файле sysctl и берёт и диапазоны, и интерфейс маршрута, и
+        адрес роутера). Долг перевыставления (транзакция документа не подтвердила прогон по новым строкам) — тем же
+        окном, поводом `repair`; юнит запускается или не прочитан — не перевыставляем (`reassert` отвечает «занято»),
+        долг ждёт следующего такта. Пересылку, которую чужое выключает снова и снова, тоже возвращаем не чаще окна:
+        чужие файлы sysctl не правим и не ищем. Отказ «занято» (идёт применение, юнит запускается или не прочитан)
+        помнится до конца вызова: следующий повод того же такта получил бы тот же ответ, а каждая попытка — лишнее
+        чтение юнита у службы хоста."""
         done: list[ReassertWhy] = []
-        if self._rs.owed() and self._throttled("repair"):
+        busy = False
+
+        def throttled(why: ReassertWhy) -> bool:
+            nonlocal busy
+            if busy:
+                return False
+            try:
+                return self._rs.reassert(why, throttled=True).state == "done"
+            except ApiError:                          # идёт применение или юнит запускается — следующим тактом
+                busy = True
+                return False
+
+        if self._rs.owed() and throttled("repair"):
             done.append("repair")
-        if stale.tg_missing and (done or self._throttled("tg_ranges")):
+        if stale.ip_forward and (done or throttled("ip_forward")):
+            done.append("ip_forward")
+        if stale.tg_missing and (done or throttled("tg_ranges")):
             done.append("tg_ranges")
         policy = self._policy()
-        if stale.client_masq and (done or self._throttled("client_masq")):
+        if stale.client_masq and (done or throttled("client_masq")):
             done.append("client_masq")
         if stale.router_masq:
             if done:
                 done.append("router_masq")
-            # перепроверка — чтения nft и ip: только когда перевыставление вообще не под троттлингом
-            elif self._rs.due() and self._router_stale_now() and self._throttled("router_masq"):
+            # перепроверка — чтения nft и ip: только когда перевыставление вообще не под троттлингом и не занято
+            elif not busy and self._rs.due() and self._router_stale_now() and throttled("router_masq"):
                 done.append("router_masq")
         return Healed(policy=policy, reasserted=tuple(done))
 
@@ -189,12 +213,6 @@ class Prober:
         if fixed:
             log.warning("gateway: политика аплинка перевыставлена: %s", ", ".join(fixed))
         return fixed
-
-    def _throttled(self, why: ReassertWhy) -> bool:
-        try:
-            return self._rs.reassert(why, throttled=True).state == "done"
-        except ApiError:                              # идёт применение или юнит запускается — следующим тактом
-            return False
 
     def _router_stale_now(self) -> bool:
         """Перепроверка маскарада к роутеру перед перевыставлением — на свежем состоянии: флаг ставился по обходу

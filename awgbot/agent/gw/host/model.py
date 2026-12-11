@@ -166,10 +166,12 @@ class Table:
 
 @dataclass(frozen=True)
 class Stale:
-    """Что такт увидел разошедшимся и что лечит `heal`."""
+    """Что такт увидел разошедшимся и что лечит `heal`. `ip_forward` — пересылка ядра прочитана выключенной (не
+    прочиталась — не повод)."""
     tg_missing: tuple[Net4, ...] = ()
     client_masq: bool = False
     router_masq: bool = False
+    ip_forward: bool = False
 
 
 @dataclass(frozen=True)
@@ -192,8 +194,8 @@ class Probe:
     peer: LinkPeer | None
 
 
-ReassertWhy = Literal["repair", "tg_ranges", "client_masq", "router_masq", "ssh_port", "ssh_filter", "keep_fw",
-                      "first_uplink", "own_lists", "peer_services"]
+ReassertWhy = Literal["repair", "ip_forward", "tg_ranges", "client_masq", "router_masq", "ssh_port", "ssh_filter",
+                      "keep_fw", "first_uplink", "own_lists", "peer_services"]
 ReassertState = Literal["done", "throttled", "timeout", "failed"]
 
 
