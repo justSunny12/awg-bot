@@ -72,7 +72,10 @@ def test_gw_env_put_writes_the_named_fields_drops_the_listed_and_answers_the_pre
     assert (got.prev.link_if, got.prev.admin_ips) == ("awglink1", ("192.0.2.10", "192.0.2.11")), got.prev
     assert got.dropped == ("resolver",), "незаданное до правки поле — в dropped"
     text = scripts.read(mk.UNIT).decode()
-    assert "LINK_IF=awglink2" in text and "ADMIN_IPS" not in text and "CLIENT_SUBNET=192.0.2.0/24" in text, text
+    assert "LINK_IF=awglink2" in text and "CLIENT_SUBNET=192.0.2.0/24" in text, text
+    # пустая строка на месте, а не снятая: без строки ADMIN_IPS скрипт подставил бы список SSH-доступа
+    # снаружи (`${ADMIN_IPS-${SSH_ALLOW:-}}`) как устройства администратора с полным доступом из туннеля
+    assert "Environment=ADMIN_IPS=\n" in text and "RESOLVER" not in text, "снятое значение пустеет на месте"
     assert any("daemon-reload" in c.args for c in scripts.calls("systemctl")), "юниты не перечитаны"
     after = core_as("agent").call("link.gw_env")
     assert (after.link_if, after.admin_ips) == ("awglink2", None)

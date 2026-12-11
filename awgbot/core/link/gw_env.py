@@ -10,6 +10,12 @@
 (скрипт пишет часть строк без них): откат прежними значениями возвращает текст байт в байт,
 а правка теми же значениями текст не меняет. Новая строка — в кавычках, перед
 `EnvironmentFile=` или `ExecStart=`.
+
+Снятое значение стоящей строки пустеет на месте, строка остаётся: скрипт сам пишет незаданные
+ключи пустыми строками (`Environment=GATEWAY_PREV_PUBKEY=`), и откат, удаливший бы такую
+строку, вернул бы значения, но не текст юнита. Пустое значение читается как «не задано» —
+и здесь, и скриптом. Строка, которой до правки не было и которую правка поставила, после
+отката остаётся пустой: значение то же.
 """
 from __future__ import annotations
 
@@ -89,17 +95,17 @@ def env_of(text: str) -> GwEnv:
 
 
 def rewrite(text: str, put: dict[str, str | None]) -> str:
-    """Текст юнита с переписанными строками (`None` — снять строку)."""
+    """Текст юнита с переписанными строками. `None` — снять значение: у стоящей строки оно
+    пустеет на месте, строки нет — её и нет."""
     new = text
     for key, value in put.items():
         pat = re.compile(rf'^Environment=("?){re.escape(key)}=[^\n]*\n?', re.M)
-        if value is None:
-            new = pat.sub("", new, count=1)
-            continue
         m = pat.search(new)
         if m:
-            q = m.group(1)
-            new = pat.sub(lambda _m: f'Environment={q}{key}={value}{q}\n', new, count=1)
+            q, val = m.group(1), value or ""
+            new = pat.sub(lambda _m: f'Environment={q}{key}={val}{q}\n', new, count=1)
+        elif value is None:
+            continue
         else:
             anchor = re.search(r"^(EnvironmentFile=|ExecStart=)", new, re.M)
             if anchor is None:
