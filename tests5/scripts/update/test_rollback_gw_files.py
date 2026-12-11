@@ -66,9 +66,10 @@ class _GwFiles(_Gw):
         return [c for c in self.did() if c.endswith(f"start {GW}") or c.endswith(f"restart {GW}")]
 
 
-def _connected_later(tmp_path: Path) -> _GwFiles:
+def _connected_later(tmp_path: Path, *, sealed: bool = False) -> _GwFiles:
     """Шлюз подключили после снимка: на момент снимка ни юнита обвязки, ни её каталога, ни конфига
-    линка, ни одного работающего юнита интерфейса; после — всё на месте и работает."""
+    линка, ни одного работающего юнита интерфейса; после — всё на месте и работает. Возврат с таким
+    шлюзом — только под сторожем (зафиксированный снимок источником не берётся: sealed — зафиксировать)."""
     host = _GwFiles(tmp_path)
     host.unit_file.unlink()
     shutil.rmtree(host.gwetc)
@@ -76,7 +77,7 @@ def _connected_later(tmp_path: Path) -> _GwFiles:
     (host.sd / "links" / "awglink").unlink()
     host.unit_set(GW, enabled=False, active=False)
     host.unit_set("awg-quick@awg0.service", enabled=False, active=False)
-    host.updated()
+    host.updated() if sealed else host.post_update()
     host.unit_file.write_text(UNIT_TEXT, encoding="utf-8")
     host.etc_put()
     host.conf_put("awglink", NEWLINK)
@@ -225,7 +226,7 @@ def test_the_firewall_list_is_compared_before_the_plumbing_script_takes_it_away(
     host.unit_set(GW, enabled=False, active=False)
     if not snapped:
         shutil.rmtree(host.gwetc)
-    host.updated()
+    host.post_update()                                     # шлюз после снимка: возврат — только под сторожем
     host.unit_file.write_text(UNIT_TEXT, encoding="utf-8")
     host.etc_put()
     host.unit_set(GW, enabled=True, active=True)
@@ -276,7 +277,7 @@ def _cut_then_settle(host) -> subprocess.CompletedProcess:
     assert r.returncode == -9, r.stdout + r.stderr
     hook.write_text(was, encoding="utf-8")
     host.calls.write_text("", encoding="utf-8")
-    r = host.run("rollback")
+    r = host.settle()
     assert r.returncode == 0 and not (host.rootdir / "prev-return").exists(), r.stdout + r.stderr
     return r
 
@@ -289,8 +290,9 @@ def test_a_cut_after_the_plumbing_files_still_reloads_and_reapplies_in_the_settl
     _cut_then_settle(host)
     did = host.did()
     assert host.gw_files() == was
-    assert host.gw_runs() == [f"systemctl restart {GW}"], did
-    assert did.index("systemctl daemon-reload") < did.index(f"systemctl restart {GW}"), did
+    # доводит запуск службы хоста: прогон обвязки — в очередь, не дожидаясь
+    assert host.gw_runs() == [f"systemctl --no-block restart {GW}"], did
+    assert did.index("systemctl daemon-reload") < did.index(f"systemctl --no-block restart {GW}"), did
 
 
 def test_a_cut_after_the_resolver_unit_still_restarts_the_resolver_in_the_settle(tmp_path):

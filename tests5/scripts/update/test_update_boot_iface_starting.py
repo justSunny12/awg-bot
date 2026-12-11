@@ -24,6 +24,7 @@
 """
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -97,6 +98,16 @@ class _Gw(_Net):
         self.unit_set(GW, enabled=True, active=gw_was_running)
         (self.sd / "kernel" / "awglink").write_text(LINK, encoding="utf-8")
         self.before = self.state(self.inst / ".prev-code", self.env_old)
+
+    def rollback(self, **kw) -> subprocess.CompletedProcess:
+        """У шлюза человеческого `rollback` нет: возврат со снимком данных — по слову сервера, вслед за ним
+        (`__update_revert --to <прежняя>`)."""
+        self.calls.write_text("", encoding="utf-8")
+        return self.run("__update_revert", "--to", self.prev, **kw)
+
+    def settle(self, **kw) -> subprocess.CompletedProcess:
+        """Оборванный возврат шлюза доводит запуск службы хоста."""
+        return self.run("__update_guard", "--start", **kw)
 
     def plumbing(self, *, activating: bool = False, queued: bool = False, link_up: bool = True) -> None:
         """Обвязка после загрузки: не работает, её запуск идёт или ждёт очереди."""

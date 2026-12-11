@@ -102,7 +102,8 @@ class Stage:
         monkeypatch.setenv(release_sign.SEED_ENV, base64.b64encode(bytes(key)).decode())
         self.sig.write_bytes(release_sign.sign(archive or self.tgz, role, folder))
 
-    def run(self, *args: str, env: dict | None = None, typed: str | None = None) -> subprocess.CompletedProcess:
+    def run(self, *args: str, env: dict | None = None, typed: str | None = None,
+            gateway: bool = False) -> subprocess.CompletedProcess:
         """cmd_update с аргументами `args` + архив. `typed` — строка, набранная в терминале
         (stdin — псевдотерминал); None — терминала нет (stdin — /dev/null)."""
         script = flat()
@@ -114,6 +115,7 @@ class Stage:
             "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",
             "update_lock() { :; }; update_mark_clear() { :; }; jobs_probe() { :; }; note_installed_digest() { :; }; ensure_resolver_sets() { :; }; ensure_fw_tools() { :; }",
             "update_guard_disarm() { :; }",
+            f"is_gateway_role() {{ return {0 if gateway else 1}; }}",
             f'systemctl() {{ [[ "$1" == is-active ]] && return 1; echo "systemctl $*" >> "{self.calls}"; '
             f'[[ "$1" == stop ]] && exit 0; }}',
             *(_extract_func(script, f) for f in FUNCS),
@@ -225,6 +227,14 @@ def test_no_signature_is_refused_before_the_service_stops_with_a_hint(tmp_path):
     st.untouched(r)
     assert (f"DIE у архива нет подписи — код НЕ подменён, сервис не трогали. Положи рядом {st.tgz}.sig из выпуска "
             f"или запусти с --unsigned: awg-bot update --unsigned {st.tgz}") in r.stderr, r.stderr
+
+
+def test_no_signature_on_a_gateway_names_the_set_and_not_its_refused_command(tmp_path):
+    """У шлюза `update` человека отказывает по роли: отказ без подписи не советует его."""
+    st = Stage(tmp_path)
+    r = st.run(gateway=True)
+    st.untouched(r)
+    assert "awg-bot update" not in r.stderr and "сервер" in r.stderr and str(st.tgz) + ".sig" in r.stderr, r.stderr
 
 
 def test_unsigned_without_a_terminal_is_refused(tmp_path):
@@ -437,7 +447,10 @@ def test_a_relative_archive_path_is_checked_all_the_same(tmp_path, monkeypatch):
 
 def test_the_verb_passes_all_arguments_and_the_help_names_the_flag():
     sh = flat()
-    assert '    update)      then_join_hold; cmd_update "$@" ;;' in sh
+    assert '    __update)    then_join_hold; cmd_update "$@" ;;' in sh
+    assert '    update)      cmd_update_human "$@" ;;' in sh
+    human = _extract_func(sh, "cmd_update_human")
+    assert "then_join_hold" in human and 'cmd_update "$@"' in human
     usage = _extract_func(sh, "usage")
     assert "update --unsigned <tgz>" in usage and "<tgz>.sig рядом с архивом" in usage
     assert "#   update [--unsigned] [<tgz>]" in sh

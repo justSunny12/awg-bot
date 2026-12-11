@@ -68,6 +68,13 @@ def test_nothing_to_return_to_is_revert_failed_with_the_number_of_the_server(w):
     assert w.scene.updates.calls_of("revert") == []
 
 
+def test_a_revert_to_a_version_above_the_installed_is_revert_failed_without_the_installer(w):
+    """Установлена версия ниже названной: возвращаться не на что — итог «не вернулся», установщик не спрошен."""
+    _back(w, to=TARGET_V)
+    assert w.scene.acks(UPD_ID2) == [(UPD_ID2, "revert_failed", "revert")]
+    assert w.scene.updates.calls_of("revert_ready") == [] and w.scene.updates.calls_of("revert") == []
+
+
 # ── порт уборки снимка ───────────────────────────────────────────────────────
 
 def _gate(w, *, online: bool = True, server: str | None = STAND, fail: bool = False) -> str:

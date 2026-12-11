@@ -220,3 +220,11 @@ def test_terminal_tools_refuse_a_base_not_at_the_last_number(tmp_path):
     with pytest.raises(errors.SchemaAheadError):
         migrate.require_current(con)
     con.close()
+
+
+@pytest.mark.parametrize("err", [errors.SchemaAheadError(BASE + 3, BASE), errors.SchemaRevError(BASE, 1, 2)],
+                         ids=["ahead", "rev"])
+def test_the_advice_of_a_schema_refusal_names_the_way_of_each_role(err):
+    """Агент не стартует — совет и серверу (возврат парка), и шлюзу (у него своего возврата нет: снять и поставить
+    набором)."""
+    assert "awg-bot rollback" in str(err) and "awg-bot uninstall" in str(err), str(err)

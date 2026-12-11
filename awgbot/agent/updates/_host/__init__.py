@@ -57,7 +57,8 @@ class Host(Protocol):
         """Есть ли на что откатиться (`update.revert_ready`, `to` — как у `revert`); не узнать — отказ."""
         ...
 
-    def prev_sweep(self) -> PrevData:
+    def prev_sweep(self, far: bool = False) -> PrevData:
+        """Уборка снимка по сроку (`update.prev_sweep`); `far` — по дальнему пределу установщика."""
         ...
 
     def restart(self) -> None:

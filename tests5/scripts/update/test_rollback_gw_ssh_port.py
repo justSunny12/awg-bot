@@ -290,7 +290,8 @@ def test_a_cut_before_the_port_is_written_writes_it_in_the_settle_and_restarts_w
     assert (host.gwetc / "firewall.env").read_text(encoding="utf-8") == _fw('"22"')
     hook.write_text(was, encoding="utf-8")
     host.calls.write_text("", encoding="utf-8")
-    r = host.run("rollback")
+    r = host.settle()
     assert r.returncode == 0 and not (host.rootdir / "prev-return").exists(), r.stdout + r.stderr
     assert (host.gwetc / "firewall.env").read_text(encoding="utf-8") == _fw('"2222"')
-    assert _runs(host) == [f'port at restart {GW}: SSH_PORT="2222"'], host.log()
+    # доводит запуск службы хоста: прогон обвязки — в очередь, не дожидаясь
+    assert _runs(host) == [f'port at --no-block restart {GW}: SSH_PORT="2222"'], host.log()

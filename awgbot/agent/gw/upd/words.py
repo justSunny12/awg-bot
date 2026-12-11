@@ -97,8 +97,14 @@ def revert_in(ctx: Ctx, body: Body) -> None:
         if cmd.get("state") in ("reverting", "reverted", "revert_failed") and cmd.get("revert_to") == to:
             ack.current(ctx, cmd)                         # повтор той же команды отката — второго не запускать
             return
-        if numbers(to) == numbers(ack.installed(ctx)):
+        own = numbers(ack.installed(ctx))
+        if numbers(to) == own:
             ack.record(ctx, cmd, "reverted", say=False, revert_to=to)     # откатывать нечего — сказать нечего
+            return
+        if own and numbers(to) > own:
+            # «назад» вверх — не возврат: источника выше установленного нет, установщика не зовём
+            log.warning("набор: откат на %s не начат — установлена версия ниже", to)
+            ack.record(ctx, cmd, "revert_failed", Why("revert"), revert_to=to)
             return
         try:
             ready = ctx.updates.revert_ready(ack.plain(to))

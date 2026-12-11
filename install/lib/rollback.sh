@@ -1,7 +1,7 @@
 # install/lib/rollback.sh — часть awg-bot.sh: снимок данных перед переходом
 # через версию совместимости или шагом схемы базы, возврат на прежнюю версию
 # (`rollback`, `rollback --forget`), уборка снимка по сроку
-# (`__prev_data_sweep`). Архив последнего выпуска для набора шлюза — в
+# (`__prev_data_sweep [--far]`). Архив последнего выпуска для набора шлюза — в
 # соседней части release.sh.
 #
 # Не запускается сам: awg-bot.sh читает его при разборе вслед за update.sh —
@@ -84,6 +84,10 @@
 
 PREV_DATA="$INSTALL_DIR/.prev-data"
 PREV_DATA_DAYS=7                                 # срок после фиксации обновления
+# Дальний предел (`__prev_data_sweep --far`): так агент шлюза убирает снимок, пока обычный срок отложен —
+# сессии с сервером AWG нет или сервер ниже. Без предела отрезанный шлюз держал бы копию базы и секретов
+# бессрочно; шлюз, пролежавший дольше, вслед за сервером не вернётся — его переставляют набором
+PREV_DATA_FAR_DAYS=30
 PREV_DATA_SPARE_KB=16384                         # сколько должно остаться свободным сверх снимка
 PREV_DATA_NEW=0                                  # снимок снят этим прогоном второй половины (ловушке)
 PD_CODE=""; PD_ENV=""; PD_BAD=""
@@ -96,6 +100,16 @@ prev_data_get() {  # prev_data_get КЛЮЧ → первое значение к
     [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"
 }
 prev_data_now() { date +%s; }
+prev_gw_sides_any() {  # 0 — сервер выдал сторону линка хотя бы одному шлюзу: словам о шлюзах есть кому относиться
+    local f
+    for f in "$GW_SIDES_DIR"/gw-awglink*.conf*; do
+        if [[ -f "$f" ]]; then return 0; fi
+    done
+    return 1
+}
+prev_back_words() {  # prev_back_words СЛОВА_СЕРВЕРУ — путь назад словами роли: у шлюза своей команды возврата нет
+    if is_gateway_role; then printf 'шлюз вернётся вместе с сервером AWG'; else printf '%s' "$1"; fi
+}
 prev_data_when() {  # prev_data_when СЕКУНДЫ → «дд.мм чч:мм», год («дд.мм.гг чч:мм») — только не текущий
     local year now fmt='+%d.%m %H:%M'
     year="$(date -d "@$1" '+%Y' 2>/dev/null || date -r "$1" '+%Y' 2>/dev/null)" || year=""
@@ -116,12 +130,12 @@ prev_data_db_files() {  # prev_data_db_files [КАТАЛОГ] — файлы б�
         if [[ -f "$f" ]]; then printf '%s\n' "$f"; fi
     done
 }
-prev_data_expired() {  # 0 — зафиксированный снимок старше срока
+prev_data_expired() {  # prev_data_expired [ДНЕЙ] — 0: зафиксированный снимок старше срока (по умолч. PREV_DATA_DAYS)
     prev_data_sealed || return 1
-    local done_at; done_at="$(prev_data_get DONE)"
+    local done_at days="${1:-$PREV_DATA_DAYS}"; done_at="$(prev_data_get DONE)"
     # не число — не срок: по испорченной отметке путь назад не убираем (уберёт следующее обновление)
     [[ "$done_at" =~ ^[0-9]{1,12}$ ]] || return 1
-    (( $(prev_data_now) - done_at >= PREV_DATA_DAYS * 86400 ))
+    (( $(prev_data_now) - done_at >= days * 86400 ))
 }
 prev_data_stages_gone() {  # всё «рядом» оборванного прохода — прочь: база, настройки, конфиги AWG (каталог — из meta), стороны шлюзов, разделы хоста
     local awg
@@ -267,16 +281,17 @@ prev_data_ui_why() {  # вид хранилища бота нового кода
 }
 
 prev_data_take() {  # снимок перед переходом через версию совместимости, шагом схемы базы или сменой вида хранилища бота; отказ — die (ловушка вернёт прежнюю версию)
-    local prev new need avail awg f
+    local prev new need avail awg f back
     prev="$(tree_version "$AWG_UPDATE_PREV")"; new="$(tree_version "$INSTALL_DIR")"
+    back="$(prev_back_words "откат только командой awg-bot rollback")"
     if [[ "$UPDATE_DATA_WHY" == "schema" && "$UPDATE_DATA_NODB" == "1" ]]; then
-        warn "базы данных ещё нет, а v$new создаст её такой, что v$prev её не прочтёт: сохраняю снимок данных в $PREV_DATA — откат только командой awg-bot rollback, база, созданная после обновления, при откате убирается"
+        warn "базы данных ещё нет, а v$new создаст её такой, что v$prev её не прочтёт: сохраняю снимок данных в $PREV_DATA — $back, база, созданная после обновления, при откате убирается"
     elif [[ "$UPDATE_DATA_WHY" == "schema" ]]; then
-        warn "v$new переделает базу данных так, что v$prev её больше не прочтёт: сохраняю снимок данных в $PREV_DATA — откат только командой awg-bot rollback, изменения после обновления при откате теряются"
+        warn "v$new переделает базу данных так, что v$prev её больше не прочтёт: сохраняю снимок данных в $PREV_DATA — $back, изменения после обновления при откате теряются"
     elif [[ "$UPDATE_DATA_WHY" == "ui" ]]; then
-        warn "v$new хранит данные бота в другом виде, чем v$prev: сохраняю снимок данных в $PREV_DATA — откат только командой awg-bot rollback, изменения после обновления при откате теряются"
+        warn "v$new хранит данные бота в другом виде, чем v$prev: сохраняю снимок данных в $PREV_DATA — $back, изменения после обновления при откате теряются"
     else
-        warn "v$new несовместима назад с v$prev: сохраняю снимок данных в $PREV_DATA — откат только командой awg-bot rollback, изменения после обновления при откате теряются"
+        warn "v$new несовместима назад с v$prev: сохраняю снимок данных в $PREV_DATA — $back, изменения после обновления при откате теряются"
     fi
     command -v sha256sum >/dev/null 2>&1 \
         || die "снимок данных не снять: нет sha256sum — обновление отменено, возвращаю прежнюю версию"
@@ -623,7 +638,7 @@ prev_data_seal() {  # prev_data_seal КАТАЛОГ_КОДА [ОКРУЖЕНИЕ
         return 0
     fi
     ( umask 077; printf 'ENV=%s\nDONE=%s\n' "$env" "$(prev_data_now)" >> "$PREV_DATA/meta" )
-    log "снимок данных v$(prev_data_get PREV) хранится $PREV_DATA_DAYS дней или до следующего обновления: вернуться — awg-bot rollback, убрать раньше — awg-bot rollback --forget"
+    log "снимок данных v$(prev_data_get PREV) хранится $PREV_DATA_DAYS дней или до следующего обновления: $(prev_back_words "вернуться — awg-bot rollback, убрать раньше — awg-bot rollback --forget")"
 }
 
 prev_data_source() {  # прежний код и окружение под снимок → PD_CODE, PD_ENV; 1 — кода нет
@@ -675,6 +690,7 @@ cmd_rollback() {  # rollback | rollback --forget
     # труба, сценарий от root) означал бы потерю данных без чьего-либо решения.
     update_stdin_tty || die "откат — только из терминала: подтвердить некому (stdin не терминал). Ничего не менялось"
     warn "возвращаю v$prev и данные на момент обновления ($(prev_data_when "$at")) — всё, что изменилось после (новые профили, сроки, трафик, настройки), пропадёт"
+    if prev_gw_sides_any; then log "шлюзы вернутся следом по мере выхода на связь, итог по каждому скажет бот"; fi
     read -r -p "Для подтверждения набери rollback: " typed || typed=""
     [[ "$typed" == "rollback" ]] || die "слово не совпало — откат отменён, ничего не менялось"
     update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"
@@ -754,6 +770,7 @@ cmd_rollback_forget() {  # rollback --forget — снимок прочь: пут
     # словом: сценарий от root или Enter по привычке не должны снимать путь назад
     update_stdin_tty || die "убрать снимок данных — только из терминала: подтвердить некому (stdin не терминал). Ничего не менялось"
     warn "убираю снимок данных v${prev:-?} — вернуться на v${prev:-?} после этого будет нельзя"
+    if prev_gw_sides_any; then log "шлюзы уберут свои снимки по сроку сами"; fi
     local typed=""
     read -r -p "Для подтверждения набери forget: " typed || typed=""
     [[ "$typed" == "forget" ]] || die "слово не совпало — снимок не убран, ничего не менялось"
@@ -770,17 +787,27 @@ cmd_rollback_forget() {  # rollback --forget — снимок прочь: пут
     ok "снимок данных v${prev:-?} убран — вернуться на v${prev:-?} больше нельзя"
 }
 
-cmd_prev_data_sweep() {  # __prev_data_sweep — уборка по сроку; итог одной строкой в stdout, код 0
+sweep_days() {  # sweep_days АРГУМЕНТЫ… → SWEEP_DAYS; не по форме — строка, 1 (ничего не тронуто)
+    SWEEP_DAYS="$PREV_DATA_DAYS"
+    case "$#:${1:-}" in
+        0:) ;;
+        1:--far) SWEEP_DAYS="$PREV_DATA_FAR_DAYS" ;;
+        *) warn "usage: awg-bot __prev_data_sweep [--far]"; return 1 ;;
+    esac
+}
+
+cmd_prev_data_sweep() {  # __prev_data_sweep [--far] — уборка по сроку (--far — по дальнему пределу); итог одной строкой в stdout, код 0
     # Зовёт такт: none — снимка нет; pending ВЕРСИЯ — обновление не зафиксировано;
     # kept ВЕРСИЯ ДО — хранится до секунды эпохи ДО; dropped ВЕРСИЯ — убран по
     # сроку; busy — идёт обновление, фиксация или откат (в следующий раз).
     require_root
+    sweep_days "$@" || return 1
     if [[ ! -d "$PREV_DATA" ]]; then echo "none"; return 0; fi
     local prev done_at; prev="$(prev_data_get PREV)"; done_at="$(prev_data_get DONE)"
     if ! prev_data_sealed; then echo "pending ${prev:-?}"; return 0; fi
-    if ! prev_data_expired; then
+    if ! prev_data_expired "$SWEEP_DAYS"; then
         [[ "$done_at" =~ ^[0-9]{1,12}$ ]] || done_at=0
-        echo "kept ${prev:-?} $(( done_at + PREV_DATA_DAYS * 86400 ))"
+        echo "kept ${prev:-?} $(( done_at + SWEEP_DAYS * 86400 ))"
         return 0
     fi
     if ! update_lock -n; then echo "busy"; return 0; fi

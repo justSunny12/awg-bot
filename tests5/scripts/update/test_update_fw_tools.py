@@ -38,7 +38,8 @@ def _calls(box: _Box) -> list[str]:
 @pytest.mark.parametrize("role, word", [("server", "server"), ("gateway", "gateway"), (None, "")])
 def test_the_role_comes_from_the_installation_and_unread_is_not_server(tmp_path, role, word):
     box = _box(tmp_path, role)
-    box.run("update", str(box.tgz("3.4.1", "new")))
+    # у шлюза update человека отказывает по роли: обновляет его служебный вход (служба хоста, установщик)
+    box.run("__update" if role == "gateway" else "update", str(box.tgz("3.4.1", "new")))
     assert f"fw [{word}] [{TAIL}]" in _calls(box), _calls(box)
 
 

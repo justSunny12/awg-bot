@@ -108,7 +108,10 @@ def test_the_first_half_keeps_the_join_token_from_its_children_and_hands_it_to_t
 
 
 def test_the_update_verb_takes_the_token_out_of_the_environment_first():
-    from tests5.scripts._parts import CLI
+    from tests5.scripts._parts import CLI, _func
     verbs = CLI.split('case "$VERB" in', 1)[1]
-    line = next(ln for ln in verbs.splitlines() if ln.strip().startswith("update)"))
+    # служебный вход — сразу; update человека — после отказа шлюзу по роли, до тела обновления
+    line = next(ln for ln in verbs.splitlines() if ln.strip().startswith("__update)"))
     assert line.split(")", 1)[1].split(";")[0].strip() == "then_join_hold", line
+    human = _func(CLI, "cmd_update_human")
+    assert human.index("gw_refuse") < human.index("then_join_hold") < human.index("cmd_update \"$@\""), human

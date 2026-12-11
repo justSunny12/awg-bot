@@ -212,6 +212,10 @@ class _Net(_Cross):
         self.calls.write_text("", encoding="utf-8")
         return self.run("rollback", typed="rollback", **kw)
 
+    def settle(self, **kw) -> subprocess.CompletedProcess:
+        """Оборванный возврат сервера доводит первым делом следующий `rollback`."""
+        return self.run("rollback", **kw)
+
     def did(self) -> list[str]:
         """Журнал без вопросов systemctl о состоянии: только то, что меняет хост."""
         return [c for c in self.log() if not c.startswith(("systemctl is-active", "systemctl is-enabled"))]
@@ -544,7 +548,8 @@ def test_a_gateway_is_not_asked_about_the_port(tmp_path):
     host.before = host.state(host.inst / ".prev-code", host.env_old)
     host.updated()
     host.sshd_listens(2222)
-    r = host.rollback()
+    host.calls.write_text("", encoding="utf-8")
+    r = host.run("__update_revert", "--to", host.prev)        # у шлюза возврат со снимком — только по слову сервера
     assert r.returncode == 0 and host.state() == host.before and "sshd" not in r.stderr, r.stdout + r.stderr
 
 

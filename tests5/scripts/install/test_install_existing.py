@@ -221,11 +221,14 @@ class _Host:
     # ── прогон ──
 
     def run(self, answers: list[str], *, role: str = "server", extra: tuple[str, ...] = (),
-            tgz: Path | None = None, src_root: Path | None = None) -> subprocess.CompletedProcess:
+            tgz: Path | None = None, src_root: Path | None = None, tty: bool = True) -> subprocess.CompletedProcess:
         frag = _existing_install_fragment()
         for p in _HOST_PATHS:
             assert p in frag, f"в фрагменте нет {p} — тест устарел"
         frag = _HOST_RE.sub(lambda m: f"{self.root}{m.group(0)}", frag)
+        if not tty:                                         # проба терминала перед меню — мимо
+            assert "{ : < /dev/tty; } 2>/dev/null" in frag
+            frag = frag.replace("{ : < /dev/tty; } 2>/dev/null", f"{{ : < {self.tmp}/нет/tty; }} 2>/dev/null")
         assert "< /dev/tty" in frag
         frag = _lower_compat(frag.replace("< /dev/tty", "<&3"), "__a")
         ans = self.tmp / "answers"
@@ -279,7 +282,10 @@ def test_both_roles_get_the_same_three_item_menu(host, role):
     host.installed("2.25.2", role)
     r = host.run(["3"], role=role, tgz=host.archive("3.0.0"))
     assert "версия 2.25.2, в поставке 3.0.0" in r.stderr, r.stderr
-    assert "1) Обновить до 3.0.0, сохранив данные и настройки" in r.stderr
+    if role == "server":
+        assert "1) Обновить до 3.0.0, сохранив данные и настройки" in r.stderr
+    else:                                                   # шлюз обновляется только с сервера AWG
+        assert "1) Обновление — только с сервера AWG" in r.stderr and "1) Обновить" not in r.stderr, r.stderr
     assert "2) Удалить прошлую установку вместе с данными и настройками" in r.stderr
     assert "3) Отмена" in r.stderr
     assert "4)" not in r.stderr and "restore" not in r.stderr.split("Что делаем?")[1].split("[install:")[0], \
@@ -351,16 +357,31 @@ def test_an_install_at_the_line_is_offered_the_update_as_before(host):
     assert host.updates() == [f"awg-bot update {tgz} KEEP=1 JOIN=<unset>"]
 
 
-def test_refused_update_on_gateway_says_where_the_configuration_comes_from(host):
-    """Отказ «обновлять нечего» на шлюзе говорит, откуда берётся конфигурация
-    (канал сервера AWG), — файлов первого применения больше нет."""
-    host.installed("3.0.0", "gateway")
+@pytest.mark.parametrize("have", ["3.0.0", "2.25.2"], ids=["same", "older"])
+def test_the_update_item_on_a_gateway_refuses_with_its_own_words(host, have):
+    """Шлюз обновляется только вместе с сервером AWG: выбор пункта 1 — отказ словами пункта, какой бы ни
+    была поставка; ничего не запущено и не тронуто."""
+    host.installed(have, "gateway")
     before = host.snapshot()
     r = host.run(["1"], role="gateway", tgz=host.archive("3.0.0"))
-    assert r.returncode != 0 and host.updates() == []
-    assert "обновление не требуется" in r.stderr
-    assert "по каналу конфигурации" in r.stderr and "sudo sh <файл>" not in r.stderr, r.stderr
-    assert host.snapshot() == before
+    assert r.returncode != 0 and host.updates() == [], host.calls()
+    item = next(ln for ln in r.stderr.splitlines() if ln.startswith("  1) "))[len("  1) "):]
+    assert r.stderr.rstrip().endswith(item), r.stderr
+    assert host.snapshot() == before and host.changes() == [], host.calls()
+
+
+def test_a_gateway_below_the_line_of_the_delivery_hears_the_line_not_the_server(host):
+    """Шлюз ниже линии поставки: сервер новой линии его тоже не ведёт — пункт 1 и отказ называют линию, как у
+    сервера, а не путь «с сервера AWG»."""
+    host.installed("3.4.1", "gateway")
+    before = host.snapshot()
+    r = host.run(["1"], role="gateway", tgz=host.archive("4.1.0", "4.0.0"))
+    assert r.returncode != 0 and host.updates() == [], host.calls()
+    item = next(ln for ln in r.stderr.splitlines() if ln.startswith("  1) "))
+    why = item.split(": ", 1)[1]
+    assert "4.0.0" in why and "сервера AWG" not in item, item
+    assert r.stderr.rstrip().endswith(why), r.stderr
+    assert host.snapshot() == before and host.changes() == [], host.calls()
 
 
 def test_refused_update_on_vps_has_no_gateway_hint(host):
@@ -596,12 +617,12 @@ def test_cancel_on_gateway_says_how_to_reconnect(host):
     assert host.snapshot() == before and host.changes() == [], host.calls()
 
 
-def test_gateway_update_by_the_menu_joins_nothing_after(host):
+def test_a_gateway_without_a_terminal_is_not_told_to_update_by_hand(host):
+    """Без терминала отказ называет путь роли: у шлюза — сервер AWG, не `awg-bot update`."""
     host.installed("2.25.2", "gateway")
-    tgz = host.archive("3.0.0")
-    r = host.run(["1"], role="gateway", tgz=tgz)
-    assert r.returncode == 0, r.stderr
-    assert host.updates() == [f"awg-bot update {tgz} KEEP=1 JOIN=<unset>"], host.calls()
+    r = host.run([], role="gateway", tgz=host.archive("3.0.0"), tty=False)
+    assert r.returncode != 0 and host.updates() == [], r.stderr
+    assert "awg-bot update" not in r.stderr and "сервера AWG" in r.stderr, r.stderr
 
 
 def test_unpacked_delivery_without_an_archive_is_packed_for_update(host):

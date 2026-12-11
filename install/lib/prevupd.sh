@@ -30,8 +30,15 @@
 # предупреждения, возврат идёт дальше. Ход, взятый до подмены кода, лежит и в журнале
 # возврата (строка carry, prevreturn.sh): возврат, оборванный посреди, доводка кладёт
 # в базу с ним же — нынешней базы к тому времени уже нет.
+#
+# Шлюз тем же приёмом переносит команду сервера (ключ cmd модуля обновлений шлюза):
+# откат по слову сервера (__update_revert) с возвратом данных кладёт базу, снятую во
+# второй половине обновления, — в ней команда ещё «ставится». Возвращённый процесс
+# ответил бы серверу «не обновился»; с нынешней записью («возвращаю на …») он отвечает
+# «возвращён» с номером сервера. Строка журнала — gwcmd.
 
 PD_CARRY=""                                      # ход набора нынешней базы — для возвращённой (prev_data_carry_take)
+PD_GWCMD=""                                      # шлюз: команда сервера нынешней базы — для возвращённой (prev_data_gwcmd_take)
 
 prev_data_carry_take() {  # откат набора, до подмены кода: ход набора нынешней базы → PD_CARRY (JSON, как хранится); нет — пусто
     PD_CARRY=""
@@ -89,5 +96,44 @@ finally:
     if [[ "$rc" -ne 0 ]]; then
         warn "отметки обновления в возвращённой базе не сняты — после запуска прежняя версия может назвать итогом этого обновления «не обновился»"
     fi
+    if [[ "$how" == "carry" ]]; then prev_data_gwcmd_put; fi
+    return 0
+}
+
+prev_data_gwcmd_take() {  # шлюз, откат по слову сервера, до подмены кода: команда сервера нынешней базы → PD_GWCMD (JSON, как хранится); нет — пусто
+    PD_GWCMD=""
+    is_gateway_role && [[ -f "$DATA_DIR/bot.db" ]] || return 0
+    local out rc=0
+    out="$(prev_code_py_agent -c 'import json, os, pathlib, sqlite3, sys
+from awgbot.agent.kernel import state
+uri = pathlib.Path(os.path.abspath(sys.argv[1])).as_uri() + "?mode=ro"
+con = sqlite3.connect(uri, uri=True, timeout=5)
+try:
+    raw = state.get(con, "cmd") or ""
+finally:
+    con.close()
+cmd = json.loads(raw) if raw else None
+if not isinstance(cmd, dict) or not cmd:
+    sys.exit(3)
+print(json.dumps(cmd, ensure_ascii=False, sort_keys=True))' "$DATA_DIR/bot.db" 2>/dev/null)" || rc=$?
+    if [[ "$rc" -eq 0 && "$out" == "{"* ]]; then
+        PD_GWCMD="$out"
+    elif [[ "$rc" -ne 3 ]]; then
+        warn "команда сервера не прочитана из нынешней базы — после возврата шлюз ответит серверу по возвращённой базе"
+    fi
+    return 0
+}
+
+prev_data_gwcmd_put() {  # после возврата базы: команда сервера (PD_GWCMD) — в возвращённую базу её кодом; нет — ничего
+    [[ -n "$PD_GWCMD" && -f "$DATA_DIR/bot.db" ]] || return 0
+    prev_code_py_agent -c 'import sqlite3, sys
+from awgbot.agent.kernel import state
+con = sqlite3.connect(sys.argv[1], timeout=5)
+try:
+    state.put(con, "cmd", sys.argv[2])
+    con.commit()
+finally:
+    con.close()' "$DATA_DIR/bot.db" "$PD_GWCMD" >/dev/null 2>&1 \
+        || warn "команда сервера не перенесена в возвращённую базу — после возврата шлюз ответит серверу по возвращённой базе"
     return 0
 }

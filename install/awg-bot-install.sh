@@ -795,7 +795,8 @@ if [[ -n "${JOIN_TOKEN:-}" && "$INSTALLED" -eq 1 ]]; then
     # обновлению токен нужен только в конце (AWG_UPDATE_THEN_JOIN): вторая его копия в окружении
     # досталась бы pip, apt, сборке ядра и процессам частей — так же, как его снимает reconfigure
     unset AWG_JOIN_TOKEN
-    AWG_UPDATE_KEEP=1 AWG_UPDATE_THEN_JOIN="$JOIN_TOKEN" AWG_UPDATE_CLEANUP="$cleanup" exec "$INSTALL_DIR/awg-bot.sh" update "$TGZ"
+    # служебный вход обновления: человеческий update у шлюза отказывает по роли — обновляется он только с сервера
+    AWG_UPDATE_KEEP=1 AWG_UPDATE_THEN_JOIN="$JOIN_TOKEN" AWG_UPDATE_CLEANUP="$cleanup" exec "$INSTALL_DIR/awg-bot.sh" __update "$TGZ"
 fi
 if [[ "$INSTALLED" -eq 1 ]]; then
     # Рабочая установка уже есть — обеим ролям одно и то же меню из трёх
@@ -824,10 +825,15 @@ if [[ "$INSTALLED" -eq 1 ]]; then
     [[ "$inst_role" != "server" || -e "$ETC_DIR/core/bot.env" ]] \
         || unfinished="установка не закончена: токен бота — sudo awg-bot reconfigure --bot, затем sudo awg-bot admin code"
     [[ -z "$unfinished" ]] || printf '%s[install:!]%s %s\n' "$c_err" "$c_off" "$unfinished" >&2
+    # шлюз обновляется только вместе с сервером AWG: пункт 1 у него — куда идти, выбор — отказ этими же словами
+    gw_upd="Обновление — только с сервера AWG („⬆️ Обновления“ в его боте)"
     printf '\n%s[install]%s awg-bot уже установлен в %s: версия %s, в поставке %s. Что делаем?\n' \
         "$c_info" "$c_off" "$INSTALL_DIR" "${have_ver:-?}" "${new_ver:-?}" >&2
+    # ниже линии поставки — причина у обеих ролей: сервер новой линии такой шлюз тоже не ведёт
     if [[ -n "$floor_why" ]]; then
         printf '  1) Обновление невозможно: %s\n' "$floor_why" >&2
+    elif [[ "$inst_role" == "gateway" ]]; then
+        printf '  1) %s\n' "$gw_upd" >&2
     elif [[ "$newer" -eq 1 ]]; then
         printf '  1) Обновить до %s, сохранив данные и настройки\n' "$new_ver" >&2
     else
@@ -836,17 +842,16 @@ if [[ "$INSTALLED" -eq 1 ]]; then
     printf '  2) Удалить прошлую установку вместе с данными и настройками, затем чистая установка\n' >&2
     printf '  3) Отмена\n' >&2
     # без терминала (труба кита, ssh без -t) выбрать некому: отказ словами, а не «/dev/tty: No such device»
+    upd_how="обновить: sudo awg-bot update"
+    [[ "$inst_role" != "gateway" ]] || upd_how="обновить — только с сервера AWG („⬆️ Обновления“ в его боте)"
     { : < /dev/tty; } 2>/dev/null \
-        || die "спросить негде (нет терминала): awg-bot уже установлен в $INSTALL_DIR — обновить: sudo awg-bot update; снести и поставить заново — этот же установщик в терминале"
+        || die "спросить негде (нет терминала): awg-bot уже установлен в $INSTALL_DIR — $upd_how; снести и поставить заново — этот же установщик в терминале"
     read -r -p "Выбор [1-3]: " __ch < /dev/tty
     case "${__ch:-3}" in
         1)
-            if [[ "$newer" -ne 1 ]]; then
-                hint=""
-                [[ "$inst_role" == "gateway" ]] && hint=". Настройки установленному агенту присылает сервер AWG по каналу конфигурации"
-                die "обновление не требуется: установлена ${have_ver:-?}, в поставке ${new_ver:-?}$hint"
-            fi
             [[ -z "$floor_why" ]] || die "$floor_why"
+            [[ "$inst_role" != "gateway" ]] || die "$gw_upd"
+            [[ "$newer" -eq 1 ]] || die "обновление не требуется: установлена ${have_ver:-?}, в поставке ${new_ver:-?}"
             if [[ -z "$TGZ" ]]; then
                 # поставка распакована, архива рядом нет — awg-bot update ждёт архив
                 tmp_own="$(own_tmp_dir)" || die "$OWN_TMP_WHY"

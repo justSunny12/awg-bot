@@ -127,7 +127,10 @@ update_signature_gate() {  # update_signature_gate TGZ UNSIGNED(0|1) — при�
         die "подпись не проверить: модуль проверки установленной поставки не запустился — код НЕ подменён, сервис не трогали"
     fi
     if [[ "$unsigned" != "1" ]]; then
-        die "у архива нет подписи — код НЕ подменён, сервис не трогали. Положи рядом $tgz.sig из выпуска или запусти с --unsigned: awg-bot update --unsigned $tgz"
+        # у шлюза update человека отказывает по роли: путь без подписи — набор с сервера
+        local how="запусти с --unsigned: awg-bot update --unsigned $tgz"
+        if is_gateway_role; then how="поставь набором с сервера AWG"; fi
+        die "у архива нет подписи — код НЕ подменён, сервис не трогали. Положи рядом $tgz.sig из выпуска или $how"
     fi
     # Без подписи — только человеку за терминалом и только набрав номер версии:
     # согласие по умолчанию (Enter, --yes, труба) означало бы, что подпись
@@ -227,6 +230,10 @@ cmd_update() {
     fi
     if [[ -n "$back" ]]; then
         rm -rf "$tmp"
+        # у шлюза своего пути назад нет: он возвращается только вместе с сервером AWG, а поверх понижение не встанет
+        if is_gateway_role; then
+            die "$back — шлюз новее поставки: сними установку (sudo awg-bot uninstall) и поставь набором с сервера AWG"
+        fi
         if [[ -f "${PREV_DATA:-}/meta" ]]; then
             die "$back: путь назад — awg-bot rollback (снимок данных v$(prev_data_get PREV) от $(prev_data_when "$(prev_data_get AT)"))"
         fi
@@ -629,7 +636,7 @@ post_update_rescue() {  # ловушка второй половины обно�
             data_back=1
         else
             keep=1
-            warn "обновление прервалось (код $rc), но $(prev_data_stage_refused) — прежняя версия не возвращена, сервис поднят на новой; вернуть прежнюю, освободив место, — awg-bot rollback"
+            warn "обновление прервалось (код $rc), но $(prev_data_stage_refused) — прежняя версия не возвращена, сервис поднят на новой; $(prev_back_words "вернуть прежнюю, освободив место, — awg-bot rollback")"
         fi
     fi
     if [[ "$keep" -eq 0 ]]; then
@@ -751,7 +758,7 @@ update_post_return() {  # старт службы с отметкой второ
             return 0
         fi
         if ! prev_data_stage; then
-            warn "$(prev_data_stage_refused) — откат невозможен, новая версия оставлена; вернуть прежнюю, освободив место, — awg-bot rollback"
+            warn "$(prev_data_stage_refused) — откат невозможен, новая версия оставлена; $(prev_back_words "вернуть прежнюю, освободив место, — awg-bot rollback")"
             rm -f "$UPDATE_POST" "$UPDATE_RUNNING"
             return 0
         fi
@@ -1046,7 +1053,7 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
         fi
         # данные — рядом с нынешними до остановки и подмены кода: не легли — новая версия остаётся над своей базой
         if ! prev_data_stage; then
-            warn "$silent, но $(prev_data_stage_refused) — откат невозможен, новая версия оставлена; вернуть прежнюю, освободив место, — awg-bot rollback"
+            warn "$silent, но $(prev_data_stage_refused) — откат невозможен, новая версия оставлена; $(prev_back_words "вернуть прежнюю, освободив место, — awg-bot rollback")"
             rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN"
             return 1
         fi
@@ -1240,16 +1247,64 @@ cmd_update_commit() {  # __update_commit — набор зафиксирован
 }
 
 REV_SRC=""; REV_ENV=""; REV_PREV=""; REV_DATA=0
+REV_TO=""; REV_CHECK=0                     # __update_revert: --to <версия> и --check (revert_args)
+revert_args() {  # revert_args АРГУМЕНТЫ… → REV_TO, REV_CHECK; не по форме — строка, 1 (ничего не тронуто)
+    REV_TO=""; REV_CHECK=0
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --check) REV_CHECK=1 ;;
+            --to)
+                [[ $# -ge 2 && "$2" =~ ^[0-9]+(\.[0-9]+){2,3}$ ]] \
+                    || { warn "usage: awg-bot __update_revert [--to X.Y.Z[.P]] [--check]"; return 1; }
+                REV_TO="$2"; shift ;;
+            *) warn "usage: awg-bot __update_revert [--to X.Y.Z[.P]] [--check]"; return 1 ;;
+        esac
+        shift
+    done
+    return 0
+}
+
+gw_joined_after_snapshot() {  # 0 — шлюз подключён после снимка: файл юнита обвязки есть, в снимке (раздел gw-unit) его нет
+    # Признак тот же, что у снятия такой обвязки при возврате (iface_gw_unsnapped_drop): возвращённая база о
+    # шлюзе не знает, и возврат снял бы обвязку целиком — шлюз остался бы неподключённым
+    local u
+    grep -qx 'HOST=gw-unit 1' "$PREV_DATA/meta" 2>/dev/null || return 1
+    for u in $IFACE_FIXED_UNITS; do
+        if [[ -f "${UNIT_PATH%/*}/$u" && ! -e "$PREV_DATA/host/gw-unit/$u" ]]; then return 0; fi
+    done
+    return 1
+}
+
+revert_sealed() {  # шлюз, --to: зафиксированный снимок данных как источник → REV_*; нет — 1
+    # Сервер возвращает парк, шлюз — следом, по слову сервера в канале (полномочие — его сессия, терминала и
+    # слова нет). У сервера такого источника нет: свой зафиксированный снимок он отдаёт только человеку
+    # (`awg-bot rollback`). Срок снимка здесь не судится: снимок, который ещё лежит, — путь назад вместе с
+    # сервером, а уборку ведёт агент шлюза: по сроку, пока сервер не ниже него, иначе — по дальнему пределу
+    local prev
+    is_gateway_role && prev_data_sealed || return 1
+    prev="$(prev_data_get PREV)"
+    [[ -n "$prev" ]] || return 1
+    ! version_lt "$REV_TO" "$prev" || return 1         # снимок новее названной версии — не туда
+    ! gw_joined_after_snapshot || return 1
+    prev_data_source || return 1
+    REV_SRC="$PD_CODE"; REV_ENV="$PD_ENV"; REV_PREV="$prev"; REV_DATA=1
+    return 0
+}
+
 revert_source() {  # источник отката набора → REV_*; нет (или он ниже версии совместимости без снимка данных) — 1
     # Удержанное шагом набора (.hold-code) или прежнее ещё не подтверждённого
     # шага (.prev-code под сторожем). Ниже COMPAT_FLOOR назад — только со
     # снимком данных этой версии (REV_DATA=1: откат вернёт и данные с юнитами).
+    # Ни того, ни другого, а названа версия (--to), — у шлюза зафиксированный снимок (revert_sealed).
     REV_SRC=""; REV_ENV=""; REV_PREV=""; REV_DATA=0
     if [[ -f "$UPDATE_HOLD_FILE" && -d "$UPDATE_HOLD_CODE" ]]; then
         REV_SRC="$UPDATE_HOLD_CODE"; REV_ENV="$(hold_get ENV)"; REV_PREV="$(hold_get PREV)"
     elif [[ -f "$UPDATE_GUARD" && -d "$INSTALL_DIR/.prev-code" ]]; then
         REV_SRC="$INSTALL_DIR/.prev-code"; REV_ENV="$(cat "$INSTALL_DIR/.venvs/.prev" 2>/dev/null || true)"
         REV_PREV="$(guard_get PREV)"
+    elif [[ -n "$REV_TO" ]]; then
+        revert_sealed
+        return
     fi
     [[ -n "$REV_SRC" ]] || return 1
     local ver floor
@@ -1263,23 +1318,24 @@ revert_source() {  # источник отката набора → REV_*; не�
     return 0
 }
 
-cmd_update_revert() {  # __update_revert [--check] — откат набора: прежние код и окружение на место
+cmd_update_revert() {  # __update_revert [--to ВЕРСИЯ] [--check] — откат набора: прежние код и окружение на место
     # Источника нет — код 2: откатываться не на что, понижение — с GitHub.
     # --check — только ответ. Сам откат — под замком установки, источник
     # выбирается заново после остановки сервиса (сторож или --alive могли
-    # решить, пока ждали замок).
+    # решить, пока ждали замок). Аргументы не по форме — код 1 до всего.
     require_root
+    revert_args "$@" || return 1
     # Прерванный возврат — сначала довести, под замком и до выбора источника: прерванный откат набора уже
     # убрал удержанное, и без доводки команда ответила бы «откатывать некуда» над смесью версий
-    if [[ "${1:-}" != "--check" && -f "$PREV_RETURN" ]]; then
+    if [[ "$REV_CHECK" != "1" && -f "$PREV_RETURN" ]]; then
         update_lock -w 120 || { warn "замок установки занят — откат набора не выполнен"; return 1; }
         prev_return_settle
     fi
     if ! revert_source; then
-        [[ "${1:-}" == "--check" ]] || warn "прежней версии нет — откатывать некуда"
+        [[ "$REV_CHECK" == "1" ]] || warn "прежней версии нет — откатывать некуда"
         return 2
     fi
-    [[ "${1:-}" == "--check" ]] && return 0
+    [[ "$REV_CHECK" == "1" ]] && return 0
     update_lock -w 120 || { warn "замок установки занят — откат набора не выполнен"; return 1; }
     local timed=0                          # таймер сторожа стоял: отказ ниже взводит его снова
     if update_guard_timer_active; then timed=1; fi
@@ -1315,8 +1371,9 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
         parts_start || true
         return 1
     fi
-    # ход набора нынешней базы — нынешним кодом, пока он на месте: возвращённая база доведёт его до итога
-    if [[ "$data" -eq 1 ]]; then prev_data_carry_take; fi
+    # ход набора и команда сервера шлюзу из нынешней базы — нынешним кодом, пока он на месте: возвращённая база
+    # доведёт ход до итога, а шлюз ответит серверу «возвращён», а не «не обновился»
+    if [[ "$data" -eq 1 ]]; then prev_data_carry_take; prev_data_gwcmd_take; fi
     warn "откат набора — возвращаю v${prev:-?}"
     if ! prev_code_whole "$src"; then
         prev_data_unstage

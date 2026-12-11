@@ -80,7 +80,7 @@ log = logging.getLogger("awgbot.core")
 RESTORE_STOP_S: Final = 900              # останов юнита восстановления: ловушка и возврат по журналу — до десятка
                                          # остановов и запусков частей и интерфейсов, у каждого свой срок до 90 с
 CHECK_S: Final = 30.0                    # `__update_revert --check`
-SWEEP_S: Final = 30.0                    # `__prev_data_sweep`: снимок и прежнее окружение убираются на месте
+SWEEP_S: Final = 30.0                    # `__prev_data_sweep [--far]`: снимок и прежнее окружение убираются на месте
 RUNNING_MAX: Final = 64                  # байт отметки установщика: pid и время
 COPY_MAX: Final = 4 << 30                # байт файла восстановления: копия несёт базу агента
 PLAN_MAX: Final = 1 << 20                # байт плана из вопроса рядом с копией из чата
@@ -366,10 +366,10 @@ class Update:
             raise
         return done.code == 0
 
-    def prev_sweep(self) -> PrevData:
+    def prev_sweep(self, far: bool = False) -> PrevData:
         self._present()
         try:
-            done = self._host.run([self._bin, "__prev_data_sweep"], timeout=SWEEP_S)
+            done = self._host.run([self._bin, "__prev_data_sweep", *(["--far"] if far else [])], timeout=SWEEP_S)
         except ApiError as e:
             log.warning("обновление: уборка снимка данных не ответила (%s %r)", e.name, e.data)
             raise

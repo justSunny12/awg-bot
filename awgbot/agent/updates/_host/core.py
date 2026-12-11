@@ -60,8 +60,8 @@ class Core:
     def revert_ready(self, to: str = "") -> bool:
         return bool(self._update.revert_ready(to))
 
-    def prev_sweep(self) -> PrevData:
-        return self._update.prev_sweep()
+    def prev_sweep(self, far: bool = False) -> PrevData:
+        return self._update.prev_sweep(far)
 
     def restart(self) -> None:
         self._unit.restart(AGENT_UNIT)

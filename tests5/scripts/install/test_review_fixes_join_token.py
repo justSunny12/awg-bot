@@ -99,7 +99,7 @@ def test_the_installer_hands_the_token_to_the_verb_and_the_update_only_in_the_en
     for c in calls:
         argv = c.split(" JOIN=", 1)[0]
         assert "AWGJ1.DUMMY" not in argv, c
-        if c.startswith("awg-bot update "):
+        if c.startswith("awg-bot __update "):
             assert c.endswith(" JOIN=AWGJ1.DUMMY TOK="), c
         else:
             assert c.endswith(" TOK=AWGJ1.DUMMY"), c

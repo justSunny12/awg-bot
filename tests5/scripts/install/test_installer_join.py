@@ -126,13 +126,13 @@ def test_an_installed_agent_of_another_release_is_updated_and_then_joins(tmp_pat
     assert r.returncode == 0, r.stderr
     assert calls[0] == GOING, "номер идущего сопряжения спрошен после обновления"
     main = _main(calls)
-    assert len(main) == 1 and main[0].startswith("awg-bot update ") and "JOIN=AWGJ1.DUMMY" in main[0], calls
+    assert len(main) == 1 and main[0].startswith("awg-bot __update ") and "JOIN=AWGJ1.DUMMY" in main[0], calls
 
 
 def test_the_same_command_on_another_release_is_not_asked_and_still_updated_first(tmp_path):
     r, calls = _existing(tmp_path, "3.3.1", "3.4.0", "n", going=JOIN_ID)
     assert r.returncode == 0 and "Продолжить?" not in r.stdout + r.stderr, r.stderr
-    assert calls[0] == GOING and _main(calls)[0].startswith("awg-bot update "), calls
+    assert calls[0] == GOING and _main(calls)[0].startswith("awg-bot __update "), calls
 
 
 def test_an_installed_agent_below_the_line_of_the_release_is_refused_before_the_update(tmp_path):
@@ -144,7 +144,7 @@ def test_an_installed_agent_below_the_line_of_the_release_is_refused_before_the_
     assert "установлена v3.4.1, а поставка v4.1.0 обновляет установки не ниже v4.0.0" in r.stderr, r.stderr
     r, calls = _existing(tmp_path / "ok", "4.0.2", "4.1.0", "y", floor="4.0.0")
     main = _main(calls)
-    assert r.returncode == 0 and len(main) == 1 and main[0].startswith("awg-bot update "), (r.stderr, calls)
+    assert r.returncode == 0 and len(main) == 1 and main[0].startswith("awg-bot __update "), (r.stderr, calls)
 
 
 # tar с поведением GNU tar для `-xzOf АРХИВ --wildcards ШАБЛОН` (на стенде и
@@ -200,7 +200,7 @@ def test_with_an_archive_the_join_path_reads_the_line_from_inside_the_archive(tm
         assert "установлена v3.4.1, а поставка v4.1.0 обновляет установки не ниже v4.0.0" in r.stderr, r.stderr
     else:
         assert r.returncode == 0, r.stderr
-        assert len(calls) == 1 and calls[0].startswith(f"awg-bot update {tgz} "), calls
+        assert len(calls) == 1 and calls[0].startswith(f"awg-bot __update {tgz} "), calls
 
 
 def test_an_archive_without_the_line_is_not_refused_on_the_join_path(tmp_path):
@@ -210,7 +210,7 @@ def test_an_archive_without_the_line_is_not_refused_on_the_join_path(tmp_path):
     tgz = _kit(tmp_path, "")
     r, calls = _existing(tmp_path, "3.4.1", "4.1.0", "y", tgz=tgz, path=path)
     calls = _main(calls)
-    assert r.returncode == 0 and len(calls) == 1 and calls[0].startswith(f"awg-bot update {tgz} "), (r.stderr, calls)
+    assert r.returncode == 0 and len(calls) == 1 and calls[0].startswith(f"awg-bot __update {tgz} "), (r.stderr, calls)
 
 
 def test_no_means_nothing_changes(tmp_path):

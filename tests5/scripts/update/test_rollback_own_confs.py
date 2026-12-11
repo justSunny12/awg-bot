@@ -213,7 +213,7 @@ def _uplink_after_connect(tmp_path: Path):
     (host.awg / "awglink.conf").unlink()
     (host.sd / "links" / "awglink").unlink()
     host.unit_set(GW, enabled=False, active=False)
-    host.updated()
+    host.post_update()                                     # шлюз после снимка: возврат — только под сторожем
     assert "OWN=awg0" not in (host.snap / "meta").read_text(encoding="utf-8").splitlines()
     host.unit_file.write_text("[Unit]\nAfter=network-online.target awg-quick@awg0.service\n" + UNIT_TEXT,
                               encoding="utf-8")
@@ -244,7 +244,7 @@ def test_the_uplink_comes_back_after_a_cut_right_after_the_plumbing_is_removed(t
     assert not host.unit_file.exists() and (host.awg / "awg0.conf").read_text(encoding="utf-8") == AWG0_MORE
     hook.write_text(was, encoding="utf-8")
     host.calls.write_text("", encoding="utf-8")
-    r = host.run("rollback")
+    r = host.settle()
     assert r.returncode == 0 and not (host.rootdir / "prev-return").exists(), r.stdout + r.stderr
     assert (host.awg / "awg0.conf").read_text(encoding="utf-8") == AWG0 and "awg syncconf awg0" in host.did()
     assert _named(r.stdout, "awg0") == [], r.stdout
