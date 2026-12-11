@@ -226,7 +226,8 @@
 #                          awgbot-dns, /etc/awgbot-admin-dns, /etc/sysctl.d/99-awg-bot.conf,
 #                          /etc/nftables.d/awg-bot-guard.nft (юнит awg-bot-guard —
 #                          с юнитами частей в units/); на шлюзе /etc/awg-gw
-#                          и юниты awg-link-gw и awg-gw-dns,
+#                          и юниты awg-link-gw и awg-gw-dns (юнит awg-gw-guard —
+#                          с юнитами частей в units/),
 #                          meta — PREV, VERSION, AT,
 #                          AWGDIR, OWNS=1 и OWN=<имя> — конфиги продукта в
 #                          каталоге AWG, GWSIDES, «UNIT=<юнит> <включён> <активен>» на
@@ -488,6 +489,8 @@ AGENT_SERVICE="awg-agent"
 TARGET_PATH="/etc/systemd/system/awg-bot.target"
 TARGET_UNIT="awg-bot.target"
 GUARD_UNIT_PATH="/etc/systemd/system/awg-bot-guard.service"   # сервер: таблица защиты при старте системы (install/lib/guardboot.sh)
+GW_GUARD_UNIT_PATH="/etc/systemd/system/awg-gw-guard.service" # шлюз: таблица защиты при старте системы (install/lib/guardboot.sh)
+NFT_SBIN="/usr/sbin/nft"                # nft, которым таблицу защиты грузят юниты при старте системы (guardboot.sh)
 AGENT_USER="awg-agent"                  # пользователь агента: каталог данных и настройки агента — его
 BOT_USER="awg-bot"                      # пользователь бота; его группа — группа сокета агента
 BOT_DATA_DIR="/var/lib/awg-bot-ui"      # данные бота (StateDirectory юнита бота)
@@ -1219,6 +1222,8 @@ server_tail() {  # server_tail СОСТОЯНИЕ КАТАЛОГ АРХИВ [kee
         cleanup_delivery "$inst" "$tgz"
         die "установка не закончена: $(bot_step_why "$brc" "без токена бота сервером не управлять. Задать токен — sudo awg-bot reconfigure --bot, затем код администратора — sudo awg-bot admin code")"
     fi
+    # таблица защиты — до карты: установка кончается с ней в ядре (или строкой, что её нет)
+    guard_wait
     print_map "$state"
     admin_first_code
     # подчистить временное: каталог распаковки (или файл установщика) и
@@ -1900,7 +1905,7 @@ cmd_post_uninstall() {
         # вместе с данными (выше и в конце).
         if [[ -x /usr/local/sbin/routing-gw-setup.sh || -d /etc/awg-gw || -d /var/lib/awg-gw \
               || -f /etc/systemd/system/awg-link-gw.service || -f /etc/systemd/system/awg-rsv-gw.service \
-              || -f /etc/systemd/system/awg-gw-dns.service ]]; then
+              || -f /etc/systemd/system/awg-gw-dns.service || -f /etc/systemd/system/awg-gw-guard.service ]]; then
             warn "Найдена обвязка шлюза (линк до сервера AWG, юниты и таблицы, /etc/awg-gw, /var/lib/awg-gw)."
             if [[ -n "$up_conf" && -z "$drop_uplink" ]]; then
                 warn "Аплинк $up_if остаётся включённым, его конфиг с ключом устройства — на диске ($up_conf): он снимается только вместе с данными."
@@ -1918,9 +1923,10 @@ cmd_post_uninstall() {
                       /usr/local/sbin/awg-lan-domain.sh /usr/local/sbin/awg-lan-services.sh
                 # юниты обвязки — и мимо её скриптов (копии нет или она отказала): иначе
                 # файл юнита и ссылка автозагрузки остаются, и на загрузке юнит зовёт пустоту;
-                # свой резолвер VPN-транзита (каталог /etc/awg-gw/dns ушёл с /etc/awg-gw) — тоже
+                # свой резолвер VPN-транзита (каталог /etc/awg-gw/dns ушёл с /etc/awg-gw) — тоже; юнит загрузки
+                # таблицы при старте системы уходит с таблицей, оставленная обвязка остаётся с ним
                 local name
-                for name in awg-link-gw.service awg-rsv-gw.service awg-gw-dns.service; do
+                for name in awg-link-gw.service awg-rsv-gw.service awg-gw-dns.service awg-gw-guard.service; do
                     [[ -f "/etc/systemd/system/$name" ]] || continue
                     systemctl disable --now "$name" 2>/dev/null || true
                     rm -f "/etc/systemd/system/$name"
@@ -1928,7 +1934,7 @@ cmd_post_uninstall() {
                 systemctl daemon-reload 2>/dev/null || true
                 ok "обвязка шлюза снята"
             else
-                log "обвязка шлюза оставлена. Снять вручную: sh /usr/local/sbin/routing-gw-setup.sh --rollback"
+                log "обвязка шлюза оставлена. Снять вручную: sh /usr/local/sbin/routing-gw-setup.sh --rollback; systemctl disable awg-gw-guard.service; rm /etc/systemd/system/awg-gw-guard.service"
             fi
         fi
     else

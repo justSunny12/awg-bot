@@ -58,6 +58,7 @@ class _Host:
         log = self.log
         steps = "".join(f'{n}() {{ echo "{n}" >> "{log}"; }}\n' for n in LOGGED)
         steps += f'agent_ready() {{ echo agent_ready >> "{log}"; }}\n'
+        steps += "guard_wait() { :; }\n"                 # ожидание таблицы в ядре — test_gw_guard_unit
         steps += (f'systemctl() {{ echo "systemctl $*" >> "{log}"; '
                   f'[[ "$1 ${{3-}}" != "is-active {AGENT}" ]] || return {agent_rc}; }}\n')
         steps += (f'cli_tool() {{ echo "cli_tool $*" >> "{log}"; [[ "$1 ${{2-}}" == "adapter put" ]] || return 0; '

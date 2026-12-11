@@ -174,7 +174,7 @@ def _render_unit(tmp_path, script: str, role: str = "server", which: str = "UNIT
         f'UNIT_PATH="{unit}"', core_globals(tmp_path), etc_globals(tmp_path, etc=tmp_path / "etc"),
         'INSTALL_DIR="/opt/awg-bot"', 'SELF_LINK="/usr/local/bin/awg-bot"',
         'DATA_DIR="/var/lib/awg-bot"',
-        "log() { :; }", "systemctl() { :; }",
+        "log() { :; }", "warn() { :; }", "systemctl() { :; }",
         core_funcs(script),
         _extract_func(script, "install_role"),
         _extract_func(script, "is_gateway_role"),
@@ -183,6 +183,7 @@ def _render_unit(tmp_path, script: str, role: str = "server", which: str = "UNIT
         _extract_func(script, "install_unit"),
         _extract_func(script, "guard_unit"),
         _extract_func(script, "guard_include_drop"),
+        _extract_func(script, "gw_guard_unit"),
         "install_unit",
     ])
     r = subprocess.run(["bash", "-c", harness], capture_output=True,

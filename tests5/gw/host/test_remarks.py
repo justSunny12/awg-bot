@@ -92,8 +92,10 @@ def test_an_unknown_client_subnet_is_a_remark_and_unread_lines_are_not(tmp_path)
 
 @pytest.mark.parametrize("state", [UnitState("failed", "enabled", "exit-code"),
                                    UnitState("inactive", "enabled", "exit-code"),
-                                   UnitState("active", "enabled", "timeout")])
+                                   UnitState("active", "enabled", "timeout"),
+                                   UnitState("activating", "enabled", "exit-code")])
 def test_no_table_after_a_failed_run_is_guard_failed(tmp_path, state):
+    """`activating` без задания с итогом отказа — упавший прогон ждёт своего перезапуска (`Restart=on-failure`)."""
     assert _codes(tmp_path, _unit(_no_table(Scene()), state)) == ["guard_failed"]
 
 
@@ -108,6 +110,7 @@ def test_no_table_with_the_unit_not_running_is_guard_not_started(tmp_path, state
                                    UnitState("reloading", "enabled", "success"),
                                    UnitState("deactivating", "enabled", "exit-code"),
                                    UnitState("inactive", "enabled", "success", job=True),
+                                   UnitState("activating", "enabled", "exit-code", job=True),
                                    UnitState("failed", "enabled", "exit-code", job=True)])
 def test_no_table_while_the_unit_is_starting_is_silent(tmp_path, state):
     """После перезагрузки юнит ждёт аплинк и только потом ставит таблицу — жалоба была бы на каждой загрузке."""
@@ -132,3 +135,21 @@ def test_all_remarks_go_in_the_order_of_the_release_before(tmp_path):
     assert [r.code for r in got] == ["no_link_conf", "guard_unit_off", "no_client_subnet", "guard_not_started"]
     assert [r.rank for r in got] == sorted(r.rank for r in got) and len({r.rank for r in got}) == 4
     assert RANKS["guard_failed"] == RANKS["guard_not_started"]
+
+
+@pytest.mark.parametrize("state", [UnitState("failed", "enabled", "exit-code"),
+                                   UnitState("inactive", "enabled", "exit-code"),
+                                   UnitState("active", "enabled", "timeout"),
+                                   UnitState("activating", "enabled", "exit-code")])
+def test_a_standing_table_after_a_failed_run_is_a_script_remark_without_a_missing_table(tmp_path, state):
+    """Таблица при старте системы стоит из файла прошлого прогона — упавшая обвязка всё равно названа."""
+    got = _codes(tmp_path, _unit(Scene(), state))
+    assert got == ["guard_script_failed"], got
+    assert RANKS["guard_script_failed"] == RANKS["guard_failed"]
+
+
+@pytest.mark.parametrize("state", [UnitState("activating", "enabled", "success"),
+                                   UnitState("activating", "enabled", "exit-code", job=True),
+                                   UnitState("failed", "enabled", "exit-code", job=True)])
+def test_a_standing_table_while_the_unit_starts_again_is_silent(tmp_path, state):
+    assert _codes(tmp_path, _unit(Scene(), state)) == []

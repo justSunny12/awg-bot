@@ -108,7 +108,7 @@ class Prober:
                           reads.uplink_if(ifaces, st, link_if, self.uplink_named()), self._clock)
         fwd = self._forward()                       # одно чтение: пересылка ядра и чужая цепочка FORWARD
         out: list[Check] = [checks.ip_forward(fwd)]
-        g = checks.guard(tab, unread)
+        g = checks.guard(tab, unread, unit)
         if g is not None:
             out.append(g)
         if tab is not None:

@@ -53,7 +53,8 @@ NoteCode = Literal[
     "first_tick",        # ждёт первого такта (счётчики локальной сети): не проверено ещё
     "old_script", "failed", "no_link", "stale_server", "pending", "rejected", "synced", "first",
                          # свои списки (number, names — домен; failed — код поломки в names; stale_server —
-                         # since: когда правки ушли серверу)
+                         # since: когда правки ушли серверу); у `guard` `failed` — прогон юнита обвязки не
+                         # удался (names — юнит)
     "unfilled",          # свои списки записаны, а набор адресов помощник не перестроил (последний полный список
                          # или правка — с предупреждением `fill_skipped`)
     "count",             # SMB: сколько серверов (number)

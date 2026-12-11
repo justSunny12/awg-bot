@@ -86,7 +86,7 @@ class Api(Protocol):
     @internal
     def unit(self) -> UnitState:
         """Юнит обвязки сейчас (одно `unit.state`): `activating` — прогон идёт или его запуск стоит в очереди
-        systemd; `unknown` — служба хоста или systemd не ответили. Зовёт первый такт монитора. Хост."""
+        systemd; упавший прогон, ждущий своего перезапуска, — `failed`; `unknown` — служба хоста или systemd не ответили. Зовёт первый такт монитора. Хост."""
 
     @read(time="script")
     @internal

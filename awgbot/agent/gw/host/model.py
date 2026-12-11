@@ -69,7 +69,8 @@ class Uplink:
 
 
 Mark = Literal["unmarked", "confirmed", "foreign", "unconfirmed", "unknown"]   # помечен ли шлюз у сервера
-# `activating` — обвязка запускается: прогон идёт или запуск ждёт очереди systemd
+# `activating` — обвязка запускается: прогон идёт или запуск ждёт очереди systemd (упавший прогон в паузе перед
+# перезапуском — `failed`)
 UnitState = Literal["active", "activating", "inactive", "failed", "unknown"]
 
 

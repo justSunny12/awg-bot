@@ -215,7 +215,7 @@ def test_the_first_run_writes_the_role_and_the_awg_dir_before_the_units(tmp_path
     prog = "\n".join([
         f'INSTALL_DIR="{inst}"; DATA_DIR="{tmp_path / "data"}"; SERVICE=awg-bot; CORE_SERVICE=awg-core; ADVANCED=0',
         f'AWG_STATE="{tmp_path / "etc" / "awg.state"}"; AWG_LOCK_FILE="{tmp_path / "none.lock"}"; GW_JOIN=""',
-        stubs, 'ok() { :; }; warn() { :; }; sleep() { :; }',
+        stubs, 'ok() { :; }; warn() { :; }; sleep() { :; }; guard_wait() { :; }',
         f'systemctl() {{ echo "systemctl $*" >> "{log}"; }}',
         f'install_unit() {{ cat "$CORE_ENV" >> "{log}"; echo install_unit >> "{log}"; }}',
         "AGENT_USER=awg-agent; BOT_USER=awg-bot",

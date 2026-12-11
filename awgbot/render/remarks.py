@@ -36,6 +36,8 @@ GW_NO_CLIENT_SUBNET: Final = ("подсеть пользователей неи�
                               "проверка MASQUERADE выключена")
 GW_GUARD_SCRIPT_FAILED: Final = ("скрипт обвязки (awg-link-gw) не отработал, таблицы awg_gw_guard нет: "
                                  "шлюз открыт пользователям туннеля; смотри journalctl -u awg-link-gw -o short-iso -b")
+GW_GUARD_SCRIPT_STALE: Final = ("скрипт обвязки (awg-link-gw) не отработал — таблица awg_gw_guard стоит с прошлого "
+                                "прогона и может быть устаревшей; смотри journalctl -u awg-link-gw -o short-iso -b")
 GW_GUARD_NOT_STARTED: Final = ("обвязка не выставлена — автозапуск обвязки (awg-link-gw) не запущен, таблицы "
                                "awg_gw_guard нет: шлюз открыт пользователям туннеля; включи его "
                                "(systemctl enable --now awg-link-gw)")
@@ -270,6 +272,7 @@ WORDS: Final[Mapping[str, Callable[[Data], str]]] = {
     "no_client_subnet": _plain(lambda d: GW_NO_CLIENT_SUBNET),
     "guard_failed": _plain(lambda d: GW_GUARD_SCRIPT_FAILED),
     "guard_not_started": _plain(lambda d: GW_GUARD_NOT_STARTED),
+    "guard_script_failed": _plain(lambda d: GW_GUARD_SCRIPT_STALE),
     # configs
     "no_server_host": _plain(lambda d: NO_SERVER_HOST),
     # peers

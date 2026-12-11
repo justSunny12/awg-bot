@@ -14,7 +14,9 @@
 Состояние юнита обвязки переводится в слово модуля здесь одним правилом (`unit_state`) — для замка, ожидания
 транзакций, обхода и первого такта монитора: «запускается» — и `activating`, и `inactive` / `failed` с заданием
 systemd. После загрузки запуск обвязки стоит в очереди за подъёмом аплинка, юнит при этом `inactive`; перевыставление
-поверх такого запуска или замер до него судили бы о шлюзе, которого ещё нет.
+поверх такого запуска или замер до него судили бы о шлюзе, которого ещё нет. Упавший прогон, ждущий своего
+перезапуска (`awaits_restart`), — `failed`, хотя systemd зовёт его `activating`: прогона нет, и перевыставление
+(«🚑 Восстановить», документ с сервера) должно идти, а первый такт — замерять.
 
 Состояние юнита читается вызовом службы хоста — отдельного процесса с отказами «занято», сроком вызова и своим
 перезапуском. «Не узнать» (`unknown`) — не «юнит закончил»: ожидание транзакции опрашивает дальше до срока, итог
@@ -68,15 +70,28 @@ H = TypeVar("H")
 POLL_S: Final = 5                      # опрос юнита обвязки, пока обвязка запускается (`activating`)
 _ACTIVE: Final[dict[str, UnitState]] = {"active": "active", "reloading": "active", "activating": "activating",
                                         "inactive": "inactive", "deactivating": "inactive", "failed": "failed"}
-# юнит запускается или его не узнать — перезапуск не идёт, ожидание не кончается
+# юнит запускается или его не узнать — перезапуск не идёт, ожидание не кончается (упавший прогон в паузе перед
+# перезапуском сюда не входит: `unit_state` зовёт его `failed`)
 HOLD: Final[frozenset[UnitState]] = frozenset({"activating", "unknown"})
+
+
+def awaits_restart(got: CoreUnit) -> bool:
+    """Упавший прогон ждёт своего перезапуска. Юнит обвязки после отказа перезапускается сам (`Restart=on-failure`,
+    пауза `RestartSec`), и в паузе systemd показывает не `failed`, а `activating` с итогом отказа. От идущего
+    прогона его отличают задание и итог: прогон всегда идёт под заданием systemd (запуск, перезапуск по паузе — тоже
+    задание), а новый запуск сбрасывает итог в `success`. При обвязке, падающей на каждом прогоне, юнит почти всё
+    время именно здесь."""
+    return got.active == "activating" and not got.job and got.result not in ("success", "")
 
 
 def unit_state(got: CoreUnit | None) -> UnitState:
     """Слово модуля о юните обвязки: `None` — не узнать; остановленный юнит с заданием systemd — «запускается»
-    (задание у работающего юнита — перезапуск или остановка — ничего не меняет)."""
+    (задание у работающего юнита — перезапуск или остановка — ничего не меняет); упавший прогон, ждущий
+    перезапуска, — `failed`."""
     if got is None:
         return "unknown"
+    if awaits_restart(got):
+        return "failed"
     word = _ACTIVE.get(str(got.active), "unknown")
     return "activating" if word in ("inactive", "failed") and got.job else word
 
@@ -250,4 +265,4 @@ def outcome(got: Ran[H]) -> Reasserted:
     return Reasserted("failed", why=str(got.why or "unknown")[:32], detail=sys_text(got.text) if got.text else "")
 
 
-__all__ = ["HOLD", "ApplyLock", "POLL_S", "Reasserter", "busy", "held", "outcome", "unit_state"]
+__all__ = ["HOLD", "ApplyLock", "POLL_S", "Reasserter", "awaits_restart", "busy", "held", "outcome", "unit_state"]

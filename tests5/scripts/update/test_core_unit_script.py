@@ -101,7 +101,8 @@ class _Units:
             f'systemctl() {{ echo "systemctl $*" >> "{self.log}"; {fail}return 0; }}',
             core_funcs(script), _func(script, "install_role"),
             _func(script, "is_gateway_role"), _func(script, "agent_env"), _func(script, "agent_sandbox"), _func(script, "install_unit"),
-            _func(script, "guard_unit"), _func(script, "guard_include_drop"), pre, "install_unit",
+            _func(script, "guard_unit"), _func(script, "guard_include_drop"), _func(script, "gw_guard_unit"), pre,
+            "install_unit",
         ])
         self.run = subprocess.run(["bash", "-c", harness], capture_output=True, text=True, errors="replace",
                                   timeout=30)

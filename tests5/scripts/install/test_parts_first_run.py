@@ -33,7 +33,7 @@ LOGGED = ("require_root", "require_installed", "ensure_resolver_sets", "ensure_f
           "ensure_awg_server", "ensure_resolver", "configure_topology", "configure_topology_auto", "print_map",
           "cleanup_delivery", "release_first_keep")
 REAL = ("install_role", "is_gateway_role", "part_owner", "part_run", "bot_tool", "agent_env", "agent_sandbox", "install_unit",
-        "guard_unit", "guard_include_drop",
+        "guard_unit", "guard_include_drop", "gw_guard_unit",
         "agent_up", "bot_step", "bot_step_why", "admin_first_code", "core_first_up", "server_tail",
         "cmd_reconfigure")
 
@@ -57,6 +57,7 @@ def _run(tmp_path: Path, role: str, *args: str, put_rc: int = 0, ready_rc: int =
     steps = "".join(f'{n}() {{ echo "{n}" >> "{log}"; }}\n' for n in LOGGED)
     steps += f'agent_ready() {{ echo agent_ready >> "{log}"; return {ready_rc}; }}\n'
     steps += f'tty_here() {{ echo tty_here >> "{log}"; return {tty_rc}; }}\n'
+    steps += "guard_wait() { :; }\n"                 # ожидание таблицы в ядре — test_gw_guard_unit
     steps += f'release_first_keep() {{ echo release_first_keep >> "{log}"; return {keep_rc}; }}\n'
     steps += (f'cli_tool() {{ echo "cli_tool $*" >> "{log}"; [[ "$1 ${{2-}}" != "adapter put" ]] || return {put_rc}; '
               f'[[ "$1 ${{2-}}" != "admin code" ]] || return {code_rc}; }}\n')

@@ -13,6 +13,7 @@ import pytest
 
 from awgbot.agent.gw.mon import rule
 from awgbot.core.fw.model import GwSet, GwTable
+from awgbot.core.unit.model import UnitState
 
 from ._make import CLIENT, GH_NETS, PEER_LAN, TG_NETS, UPLINK_IF, Scene, host_stand
 
@@ -135,3 +136,32 @@ def test_an_unread_guard_table_is_healed_as_a_lost_one_and_not_counted_for_teleg
         assert rule.problem(_one(p, code)), f"{code} при непрочитанной таблице выпал из счёта проблем"
     assert "tg_ranges" in st.api.heal(p.stale).reasserted, "непрочитанная таблица не перевыставлена"
     assert scene.ops().count("link.gw_reassert") == 1
+
+
+@pytest.mark.parametrize("state", [UnitState("failed", "enabled", "exit-code"),
+                                   UnitState("active", "enabled", "timeout"),
+                                   UnitState("activating", "enabled", "exit-code"),
+                                   UnitState("activating", "enabled", "timeout")])
+def test_a_standing_table_after_a_failed_plumbing_run_is_a_red_guard_naming_the_unit(tmp_path, state):
+    """При старте системы таблицу до сети грузит файл прошлого прогона: она стоит и тогда, когда скрипт обвязки
+    упал, — диагноз «прогон не удался» прежний, без «таблицы нет». Юнит обвязки после отказа перезапускается сам:
+    упавший прогон ждёт паузу `activating` без задания с итогом отказа — это не «запускается», а тот же отказ."""
+    scene = Scene()
+    scene.host.reset("unit.state").answer_with("unit.state", lambda name: state)
+    st, _ = host_stand(tmp_path, scene)
+    g = _one(st.api.probe(), "guard")
+    assert g.ok is False and g.note is not None and g.note.code == "failed", g
+    assert tuple(str(n) for n in g.note.names) == ("awg-link-gw.service",), g.note
+    assert rule.problem(g)
+
+
+@pytest.mark.parametrize("state", [UnitState("active", "enabled", "success"),
+                                   UnitState("activating", "enabled", "success"),
+                                   UnitState("activating", "enabled", "exit-code", job=True),
+                                   UnitState("failed", "enabled", "exit-code", job=True),
+                                   UnitState("deactivating", "enabled", "exit-code")])
+def test_a_standing_table_with_the_plumbing_done_or_starting_has_no_guard_line(tmp_path, state):
+    scene = Scene()
+    scene.host.reset("unit.state").answer_with("unit.state", lambda name: state)
+    st, _ = host_stand(tmp_path, scene)
+    assert not [c for c in st.api.probe().checks if c.code == "guard"]

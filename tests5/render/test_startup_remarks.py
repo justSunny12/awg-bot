@@ -28,6 +28,7 @@ SAMPLES: dict[str, dict[str, object]] = {
     "guard_unit_off": {},
     "no_client_subnet": {},
     "guard_failed": {},
+    "guard_script_failed": {},
     "guard_not_started": {},
     "nftables_on": {},
     "no_server_host": {},
@@ -276,8 +277,9 @@ def test_link_conf_names_the_file_of_the_link_interface_monospaced():
 
 
 def test_gateway_guard_lines_differ_by_cause():
-    lines = {c: _lines(_render(_remark(c, 60, {})))[0] for c in ("guard_failed", "guard_not_started")}
-    assert len(set(lines.values())) == 2
+    codes = ("guard_failed", "guard_not_started", "guard_script_failed")
+    lines = {c: _lines(_render(_remark(c, 60, {})))[0] for c in codes}
+    assert len(set(lines.values())) == 3
 
 
 def test_nftables_command_is_monospace_and_the_line_has_no_final_period():

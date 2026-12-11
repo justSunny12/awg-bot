@@ -108,8 +108,8 @@ prev_data_for() {  # prev_data_for ВЕРСИЯ — 0: целый снимок (
     [[ -n "${1:-}" && -f "${PREV_DATA:-}/meta" && "$(prev_data_get PREV)" == "$1" ]]
 }
 prev_data_sealed() { [[ -f "${PREV_DATA:-}/meta" && -d "$PREV_DATA/code" ]]; }   # обновление зафиксировано
-# юниты, которые пишет install_unit (юнит таблицы защиты — только на сервере: у версии без него откат его снимает)
-prev_data_units() { printf '%s\n' "$UNIT_PATH" "$CORE_UNIT_PATH" "$AGENT_UNIT_PATH" "$TARGET_PATH" "$GUARD_UNIT_PATH"; }
+# юниты, которые пишет install_unit (юниты загрузки таблицы защиты — каждый своей роли: у версии без него откат его снимает)
+prev_data_units() { printf '%s\n' "$UNIT_PATH" "$CORE_UNIT_PATH" "$AGENT_UNIT_PATH" "$TARGET_PATH" "$GUARD_UNIT_PATH" "$GW_GUARD_UNIT_PATH"; }
 prev_data_db_files() {  # prev_data_db_files [КАТАЛОГ] — файлы базы в каталоге ($DATA_DIR), по строке (тот же набор, что снимает wipe)
     local f d="${1:-$DATA_DIR}"
     for f in "$d"/*.db "$d"/*.db-*; do

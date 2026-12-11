@@ -5,10 +5,13 @@
   но не прочитан, — не «нет конфига»;
 - `guard_unit_off` — юнит обвязки не включён на автозагрузку: после перезагрузки обвязка не восстановится;
 - `no_client_subnet` — подсети пользователей нет в строках юнита обвязки: проверка маскарада выключена;
-- `guard_failed` / `guard_not_started` — таблицы `awg_gw_guard` нет: прогон юнита обвязки не удался / юнит не
-  запущен. Юнит запускается (прогон идёт или запуск ждёт очереди systemd: после перезагрузки обвязка ждёт
-  аплинк) — молчим: жалоба на то, что вот-вот появится, приходила бы после каждой перезагрузки. Таблицы нет, а
-  юнит отработал и включён, — замечания нет: другой причины у нынешней обвязки нет, слов под неё тоже.
+- `guard_failed` / `guard_not_started` — таблицы `awg_gw_guard` нет: прогон юнита обвязки не удался (в том числе
+  упавший прогон ждёт перезапуска — `checks.script_failed`) / юнит не запущен. Юнит запускается (прогон идёт или
+  запуск ждёт очереди systemd: после перезагрузки обвязка ждёт аплинк) — молчим: жалоба на то, что вот-вот
+  появится, приходила бы после каждой перезагрузки. Таблицы нет, а юнит отработал и включён, — замечания нет:
+  другой причины у нынешней обвязки нет, слов под неё тоже;
+- `guard_script_failed` — таблица стоит, а прогон юнита обвязки не удался: при старте системы таблицу до сети
+  грузит файл прошлого прогона, и одно её наличие обвязку не доказывает (запускается юнит — молчим, как выше).
 
 Служба хоста или systemd не ответили — замечания о том, чего не узнать, нет. Факты — те же чтения, что делает
 обход обвязки; новых программ на хосте замечания не зовут. Места строк — одна таблица `RANKS` по порядку
@@ -20,7 +23,7 @@ import logging
 from typing import Final
 
 from awgbot.agent.gw.host._host import Rig, Routes
-from awgbot.agent.gw.host.probe import reads
+from awgbot.agent.gw.host.probe import checks, reads
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.wiring import Remark
 from awgbot.core.link.model import GwEnv
@@ -29,7 +32,7 @@ from awgbot.core.unit.model import UnitState
 log = logging.getLogger("awgbot.agent.gw")
 
 RANKS: Final = {"no_link_conf": 30, "guard_unit_off": 40, "no_client_subnet": 50, "guard_failed": 60,
-                "guard_not_started": 60}
+                "guard_not_started": 60, "guard_script_failed": 60}
 _STARTING: Final = frozenset({"activating", "reloading", "deactivating"})
 
 
@@ -39,15 +42,18 @@ def _r(code: str, **data: int | str) -> Remark:
 
 def _guard(routes: Routes, unit: UnitState | None) -> Remark | None:
     try:
-        if routes.gw_table().present:
-            return None
+        present = routes.gw_table().present
     except HostRefused as e:
         log.warning("замечания при запуске: таблица обвязки не прочитана: %s", e)
         return None
+    if present:
+        # таблица при старте системы грузится из файла прошлого прогона и стоит и при упавшей обвязке
+        return _r("guard_script_failed") if checks.script_failed(unit) else None
+    # упавший прогон, ждущий перезапуска, systemd показывает `activating` — разбор отказа раньше молчания запуска
+    if checks.script_failed(unit):
+        return _r("guard_failed")
     if unit is None or not unit.active or unit.active in _STARTING or unit.job:
         return None
-    if unit.active == "failed" or unit.result not in ("success", ""):
-        return _r("guard_failed")
     if unit.active == "inactive" or unit.file_state in ("disabled", "masked"):
         return _r("guard_not_started")
     return None

@@ -396,7 +396,9 @@ UNIT="/etc/systemd/system/awg-link-gw.service"
 SYSCTL_CONF="/etc/sysctl.d/99-awgbot-gw.conf"
 NETWORKD_UNMANAGED="/etc/systemd/network/99-awg-gw-unmanaged.network"   # networkd не трогает awg*
 GW_ETC="/etc/awg-gw"
-GUARD_FILE="$GW_ETC/guard.nft"           # таблица — источник для nft -f при каждом старте
+# таблица — источник для nft -f при каждом старте; при старте системы его до сети грузит юнит
+# awg-gw-guard.service установщика (путь в нём — тот же), затем этот скрипт ставит таблицу заново
+GUARD_FILE="$GW_ETC/guard.nft"
 FW_ENV="$GW_ETC/firewall.env"            # ADMIN_IPS_EXTRA, правится на шлюзе («🛡 SSH-доступ» в боте)
 GUARD_TABLE="inet awg_gw_guard"
 JOIN_TABLE="inet awg_gw_join"             # карантин линка до кода подключения (--join)
@@ -499,6 +501,15 @@ case "$LINK_CHANNEL_PORT" in ''|0) LINK_CHANNEL_PORT=8787 ;; esac
 PEER_LAN_NETS="$(printf '%s' "${PEER_LAN_NETS:-}" | tr -cd '0-9./ ' | tr ' ' '\n' \
     | grep -E '^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$' | paste -sd' ' - 2>/dev/null || true)"
 
+# Юнит загрузки таблицы при старте системы (его ставит и включает установщик) до первой перезагрузки не
+# поднят — а только поднятый он возвращает таблицу, когда служба nftables перезапускается. Поднимаем сразу
+# после своей загрузки таблицы: файл сейчас равен таблице в ядре, и его загрузка ничего не откатывает. Без
+# ожидания: этот прогон сам бывает юнитом, а очередь systemd его не ждёт
+guard_boot_up() {
+    systemctl is-enabled -q awg-gw-guard.service 2>/dev/null || return 0
+    ! systemctl is-active -q awg-gw-guard.service 2>/dev/null || return 0
+    run_t '2>/dev/null || true' systemctl start --no-block awg-gw-guard.service 2>/dev/null || true
+}
 # Публичный ключ интерфейса: `awg show <if> public-key`.
 iface_pubkey() { "$AWG_BIN" show "$1" public-key 2>/dev/null || true; }
 conf_pubkey() {                # $1 = конфиг; публичный ключ из PrivateKey или ничего
@@ -2728,6 +2739,7 @@ chmod 0644 "$GUARD_FILE.tmp"
 nft -c -f "$GUARD_FILE.tmp" || { say "ОШИБКА[nft_rejected]: nft отклонил таблицу — $GUARD_FILE.tmp"; exit 1; }
 mv "$GUARD_FILE.tmp" "$GUARD_FILE"
 run nft -f "$GUARD_FILE"
+guard_boot_up
 # карантин подключения командой (--join) снимает только конец сопряжения
 # (JOIN_FINISH=1 от агента после смены ключей по коду): прежний юнит
 # установленного шлюза, перезапущенный посреди сопряжения, его не трогает

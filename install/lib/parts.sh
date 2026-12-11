@@ -238,15 +238,16 @@ agent_sandbox() {  # песочница агента строками КЛЮЧ=�
         "LockPersonality=yes" "RestrictNamespaces=yes" "UMask=0077" "LimitNOFILE=4096"
 }
 
-install_unit() {  # юниты трёх частей и цель (на сервере — и юнит таблицы защиты); автозагрузка — служба хоста и агент
+install_unit() {  # юниты трёх частей, цель и юнит загрузки таблицы защиты роли; автозагрузка — служба хоста, агент и он
     log "ставлю systemd-юниты частей (${CORE_SERVICE}, ${AGENT_SERVICE}, ${SERVICE}) и цель ${TARGET_UNIT}…"
     # Роль у службы хоста и агента умолчания не имеет (без неё обе выходят кодом 2 и перезапускаются
     # каждые 5 с), а юниты берут её из core.env: нет роли — ни одного юнита, отказ установки здесь
     local role
     role="$(install_role 2>/dev/null)" \
         || die "роль установки не прочитана: AWG_CORE_ROLE в $CORE_ENV нет или не по форме (server или gateway) — юниты частей не записаны"
-    # На шлюзе таблицу awg_gw_guard ставит юнит обвязки, и живёт она только в
-    # ядре — после ребута её восстанавливает он же. Служба хоста обвязку хочет
+    # На шлюзе таблицу awg_gw_guard ставит юнит обвязки; при старте системы её файл
+    # до сети грузит свой юнит (guardboot.sh), а юнит обвязки после сети ставит
+    # таблицу заново. Служба хоста обвязку хочет
     # (Wants — её запуск поднимает и обвязку), но порядка за ней нет: попытка
     # обвязки идёт до срока запуска (15 минут) и паузы между попытками, и всё это
     # время служба хоста, а за ней агент и бот стояли бы в очереди — а через них
@@ -403,13 +404,13 @@ EOF
 Description=AmneziaWG bot: all parts
 Wants=$CORE_SERVICE.service $AGENT_SERVICE.service $SERVICE.service
 EOF
-    # сервер: таблицу защиты при старте системы грузит свой юнит (install/lib/guardboot.sh) — на каждой
+    # таблицу защиты при старте системы грузит свой юнит роли (install/lib/guardboot.sh) — на каждой
     # установке и обновлении, как юниты частей; его текст — до общего перечитывания systemd
-    [[ "$role" != "server" ]] || guard_unit text
+    if [[ "$role" == "server" ]]; then guard_unit text; else gw_guard_unit text; fi
     chmod 0644 "$CORE_UNIT_PATH" "$AGENT_UNIT_PATH" "$UNIT_PATH" "$TARGET_PATH"; systemctl daemon-reload
     systemctl enable "$CORE_SERVICE" >/dev/null 2>&1 || warn "не удалось включить $CORE_SERVICE на автозагрузку"
     systemctl enable "$AGENT_SERVICE" >/dev/null 2>&1 || warn "не удалось включить $AGENT_SERVICE на автозагрузку"
-    [[ "$role" != "server" ]] || guard_unit
+    if [[ "$role" == "server" ]]; then guard_unit; else gw_guard_unit; fi
     # Юнит работающей части или файл окружения службы хоста сменился (перенастройка: другой каталог
     # конфигов AWG, другая роль) — работающая часть живёт с прежним окружением, пока её не
     # перезапустят. Смену core.env отмечает core_set. try-restart: остановленная (обновление — код под

@@ -66,9 +66,11 @@ def test_the_first_tick_measures_once_the_plumbing_is_not_starting(tmp_path, lef
     assert scene.ops()[-2:] == ["gw.cfg.tick", "gw.keep.tick"], "шаги после замера не прошли"
 
 
-def test_a_stopped_or_absent_plumbing_is_measured_by_the_very_first_tick(tmp_path):
+@pytest.mark.parametrize("unit", ["inactive", "failed"])
+def test_a_stopped_or_absent_plumbing_is_measured_by_the_very_first_tick(tmp_path, unit):
+    """`failed` — и упавший прогон, ждущий перезапуска (`gw.host.unit`): прогона нет, ждать нечего."""
     st, scene = mon_stand(tmp_path)
-    scene.link_unit = "inactive"
+    scene.link_unit = unit
     assert tick(st, scene) is None
     assert _measured(scene), "юнита нет или он остановлен, а первый такт ждёт"
 

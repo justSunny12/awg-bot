@@ -63,11 +63,13 @@ def test_the_return_to_a_version_without_the_unit_takes_it_off(tmp_path):
     assert all(p.exists() for p in _parts(tmp_path))
 
 
-def test_from_the_host_service_start_the_unit_only_leaves_autostart(tmp_path):
+def test_from_the_host_service_start_the_unit_goes_too(tmp_path):
+    """Файл оставляется только юниту самой службы хоста: оставленный файл таблицы следующее обновление взяло бы
+    за юнит прежней версии."""
     copy = _host(tmp_path)
     _, calls = _run(tmp_path, f'prev_units_put "{copy}"', start=1)
     assert f"systemctl disable {UNIT}" in calls, calls
-    assert _guard(tmp_path).exists()
+    assert not _guard(tmp_path).exists()
 
 
 def test_the_return_to_a_version_with_the_unit_puts_its_text_back(tmp_path):

@@ -403,6 +403,14 @@
    "rc": 0
   },
   {
+   "cmd": "systemctl is-enabled -q awg-gw-guard.service",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl is-active -q awg-gw-guard.service",
+   "rc": 0
+  },
+  {
    "cmd": "nft list table inet awg_gw_join",
    "rc": 1
   },

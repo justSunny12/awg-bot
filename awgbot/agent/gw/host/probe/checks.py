@@ -8,30 +8,47 @@
 Пояснения (`Note`): `off` — пересылка ядра выключена; `absent` — таблицы нет; `subnet_missing` (`names` — подсеть
 пользователей) / `subnet_unknown`; `missing` (`names` — чего нет: цепочки; у политики аплинка — части `rule`,
 `route`, затем аплинк; у маскарада аплинка — аплинк); `foreign_drop` (`names` — политика); `disabled` (`names` —
-юнит); `no_uplink`; `other_iface` (`names` — интерфейс маршрута по умолчанию); у линка — `handshake` (`number` —
+юнит); у `guard` — `failed` (`names` — юнит обвязки: её прогон не удался); `no_uplink`; `other_iface` (`names` — интерфейс маршрута по умолчанию); у линка — `handshake` (`number` —
 возраст рукопожатия, с), `down`, `never`.
 """
 from __future__ import annotations
 
 from typing import Final
 
+from awgbot.agent.gw.host.lock import unit_state
 from awgbot.agent.gw.host.model import Link, Table, Uplink
 from awgbot.agent.gw.host.probe.reads import CHAINS, set_items, token
 from awgbot.agent.gw.model import Check, Note
 from awgbot.core.fw.model import Forward
 from awgbot.core.link.model import GwEnv
 from awgbot.core.route.model import DefaultRoute
+from awgbot.core.unit.model import UnitState as CoreUnit
 
 UNIT_NAME: Final = "awg-link-gw.service"
+_SWITCHING: Final = frozenset({"reloading", "deactivating"})
 
 
-def guard(tab: Table | None, unread: bool) -> Check | None:
+def script_failed(unit: CoreUnit | None) -> bool:
+    """Последний прогон юнита обвязки не удался (`failed` или неуспешный итог), и нового не идёт: в том числе
+    упавший прогон, ждущий перезапуска, — словом `failed` того же правила, что у замка (`lock.unit_state`). Прогон
+    идёт или ждёт очереди (за юнитом стоит задание systemd), юнит перечитывается или останавливается, systemd не
+    ответил — не «не удался»."""
+    if unit is None or unit.job or unit.active in _SWITCHING:
+        return False
+    word = unit_state(unit)
+    return word == "failed" or (word in ("active", "inactive") and unit.result not in ("success", ""))
+
+
+def guard(tab: Table | None, unread: bool, unit: CoreUnit | None) -> Check | None:
     """Вся обвязка — одна таблица nft: маскарад, изоляция, метки Telegram, защита самого устройства от туннеля.
-    Стоит — отдельной строки нет."""
+    Стоит, и прогон обвязки не падал, — отдельной строки нет. Стоит, а прогон упал (`failed`, `names` — юнит):
+    при старте системы таблицу до сети грузит файл прошлого прогона, и одно её наличие обвязку не доказывает."""
     if unread:
         return Check("guard", None, note=Note("unread"))
     if tab is None:
         return Check("guard", False, note=Note("absent"))
+    if script_failed(unit):
+        return Check("guard", False, note=Note("failed", names=(token(UNIT_NAME),)))
     return None
 
 

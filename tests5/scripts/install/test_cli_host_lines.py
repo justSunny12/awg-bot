@@ -37,7 +37,7 @@ def _units(tmp_path: Path) -> tuple[str, str, str]:
         'INSTALL_DIR="/opt/awg-bot"; SELF_LINK="/usr/local/bin/awg-bot"; DATA_DIR="/var/lib/awg-bot"',
         "log() { :; }; warn() { :; }; systemctl() { :; }", core_funcs(SRC),
         *(_func(SRC, n) for n in ("install_role", "is_gateway_role", "agent_env", "agent_sandbox", "install_unit",
-                                     "guard_unit", "guard_include_drop")),
+                                     "guard_unit", "guard_include_drop", "gw_guard_unit")),
         "install_unit", 'printf "%s\\n%s\\n" "$CORE_UNIT_PATH" "$BOT_ENV"'])
     r = _bash(prog)
     assert r.returncode == 0, r.stderr

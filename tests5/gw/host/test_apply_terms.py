@@ -136,6 +136,26 @@ def test_a_unit_that_failed_after_the_long_wait_is_rolled_back(tmp_path):
     assert scene.env.admin_ips == (ADMIN,) and scene.link_text == LINK_TEXT
 
 
+def test_a_cut_run_that_fails_into_the_pause_before_its_restart_is_rolled_back_without_waiting(tmp_path):
+    """Прогон, снятый службой хоста по сроку, упал, и юнит ждёт своего перезапуска (`activating` без задания с итогом
+    отказа): прогона нет — откат сразу, а не ожидание до срока и «ещё применяю»."""
+    scene = Scene()
+    scene.reasserts.append(refusal("link.gw_reassert", "timeout", "unit"))
+
+    def cut(**_: Any) -> None:
+        scene.unit, scene.unit_result = "activating", "exit-code"
+        scene.on("link.gw_reassert", lambda **_: setattr(scene, "unit_result", "success") or setattr(scene, "unit",
+                                                                                                         "active"))
+    scene.on("link.gw_reassert", cut)
+    st, _ = host_stand(tmp_path, scene)
+    start = scene.epoch()
+    got = st.api.apply(env_put(ADMIN_IPS=NEW_ADMIN), link_conf(LINK_KA))
+    assert (got.state, got.why) == ("failed", "reassert"), got
+    assert scene.env.admin_ips == (ADMIN,) and scene.link_text == LINK_TEXT, "без отката"
+    assert scene.epoch() - start < POLL_S, "упавший прогон в паузе ждали как идущий"
+    assert scene.ops().count("link.gw_reassert") == 2, "откат не перезапустил юнит"
+
+
 def test_the_rollback_waits_for_a_unit_restart_cut_by_its_term(tmp_path):
     """Откат перезапускает юнит; служба хоста отрезала перезапуск по сроку — откат ждёт юнит, а не отвечает сразу."""
     scene = Scene()

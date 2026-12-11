@@ -571,7 +571,7 @@ wipe_previous() {
         # пустоту; каталог резолвера /etc/awg-gw/dns ушёл с /etc/awg-gw. Системная служба dnsmasq и её
         # настройки не трогаются: на шлюзе ими может владеть OMV или его плагин
         local name
-        for name in awg-link-gw.service awg-rsv-gw.service awg-gw-dns.service; do
+        for name in awg-link-gw.service awg-rsv-gw.service awg-gw-dns.service awg-gw-guard.service; do
             [[ -f "/etc/systemd/system/$name" ]] || continue
             systemctl disable --now "$name" 2>/dev/null || true
             rm -f "/etc/systemd/system/$name"
