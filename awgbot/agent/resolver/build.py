@@ -9,8 +9,9 @@
 - `net` — проба `UDP :53` (`_net.Udp53()`; тестам — по протоколу `_net.Net`).
 
 Модуль объявляет ядру: такт `resolver.watch` (период `monitor`, только сервер: резолвер пользователей,
-затем администратора), шаги старта `resolver.offer`, затем `resolver.admin` (сервер), замечание `users_silent` (данные
-`addrs` — адреса через запятую, `hint` — `model.Hint`; место строки — `USERS_SILENT_RANK`),
+затем администратора, затем привязка своего экземпляра), шаги старта `resolver.offer`, затем `resolver.admin` (сервер),
+замечания `users_silent` (данные `addrs` — адреса через запятую, `hint` — `model.Hint`; место строки —
+`USERS_SILENT_RANK`) и `bind_failed` (данные `why` — `model.BindWhy`, `addrs`, `proc`; место — `BIND_FAILED_RANK`),
 действия «после доставки» `resolver.admin_alert_armed` / `_disarmed`, проверки настроек
 `app.client_config.dns1` / `dns2` (`Built.setting_checks`).
 """
@@ -27,6 +28,7 @@ from awgbot.agent.resolver._host import Host
 from awgbot.agent.resolver._net import Net
 from awgbot.agent.resolver.admin import AdminDns
 from awgbot.agent.resolver.api import Api
+from awgbot.agent.resolver.bind import BindWatch, covered
 from awgbot.agent.resolver.model import DNS1, DNS2
 from awgbot.agent.resolver.ops import Resolver
 from awgbot.agent.resolver.store import Store
@@ -37,6 +39,8 @@ WATCH_JOB: Final = "resolver.watch"
 USERS_SILENT: Final = "users_silent"
 # место строки в перечне замечаний при запуске — по порядку замечаний сервера выпуска 4.2
 USERS_SILENT_RANK: Final = 100
+BIND_FAILED: Final = "bind_failed"
+BIND_FAILED_RANK: Final = 101                   # беды привязки в 4.2 не было: сразу за молчанием резолвера
 SERVER: Final = frozenset({"server"})
 
 
@@ -44,14 +48,19 @@ def build(base: Base, *, host: Host, peers: peers_api.Ifaces, net: Net) -> Built
     store = Store(base.kernel, strict=base.strict)
     users = UsersDns(store=store, host=host, conf=base.conf, events=base.events, peers=peers, net=net)
     admin = AdminDns(store=store, host=host, conf=base.conf, events=base.events, peers=peers, net=net)
+    bind = BindWatch(store=store, host=host, events=base.events, told_down=users.told_down)
     ops = Resolver(users=users, admin=admin)
 
     def watch() -> None:
-        # порядок прежний: сначала свой резолвер пользователей, затем резолвер администратора
+        # порядок прежний: сначала свой резолвер пользователей, затем резолвер администратора; привязка — после
+        # резолвера пользователей: его тревога этого же такта о незапущенном юните гасит второе слово о тех же адресах
         try:
             users.tick()
         finally:
-            admin.tick()
+            try:
+                admin.tick()
+            finally:
+                bind.tick()
 
     def offer() -> None:
         users.offer()
@@ -62,11 +71,18 @@ def build(base: Base, *, host: Host, peers: peers_api.Ifaces, net: Net) -> Built
         admin.ensure()
 
     def remarks() -> tuple[Remark, ...]:
+        out: list[Remark] = []
         found = users.silent()
-        if found is None:
-            return ()
-        addrs, hint = found
-        return (Remark(USERS_SILENT, USERS_SILENT_RANK, {"addrs": ", ".join(addrs), "hint": hint}),)
+        if found is not None:
+            addrs, hint = found
+            out.append(Remark(USERS_SILENT, USERS_SILENT_RANK, {"addrs": ", ".join(addrs), "hint": hint}))
+        problem = bind.problem()
+        # незапущенный юнит на адресах пользователей уже назван подсказкой их молчания (`silent` — только в private)
+        down = tuple(found[0]) if found is not None and found[1] == "unit_inactive" else ()
+        if problem is not None and not covered(problem, down):
+            out.append(Remark(BIND_FAILED, BIND_FAILED_RANK, {"why": problem.why, "addrs": ", ".join(problem.addrs),
+                                                              "proc": problem.proc or ""}))
+        return tuple(out)
 
     return Built[Api](NAME, Api, ops,
                       jobs=(Job(WATCH_JOB, Period("monitor"), watch, roles=SERVER),),
@@ -76,4 +92,4 @@ def build(base: Base, *, host: Host, peers: peers_api.Ifaces, net: Net) -> Built
                       setting_checks={DNS1.key: checks.dns_first, DNS2.key: checks.dns_second})
 
 
-__all__ = ["NAME", "USERS_SILENT", "USERS_SILENT_RANK", "WATCH_JOB", "build"]
+__all__ = ["BIND_FAILED", "BIND_FAILED_RANK", "NAME", "USERS_SILENT", "USERS_SILENT_RANK", "WATCH_JOB", "build"]

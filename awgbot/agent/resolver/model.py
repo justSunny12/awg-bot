@@ -15,6 +15,9 @@ from awgbot.proto.types import Addr4, Max, Port
 Mode = Literal["private", "public"]                      # оба выдаваемых адреса свои / хотя бы один публичный
 Decision = Literal["none", "pending", "dismissed"]       # решение администратора: нет / перейти / не предлагать
 Hint = Literal["unit_inactive", "no_answer"]             # почему свой резолвер молчит
+# беда привязки своего экземпляра: порт адреса держит чужой процесс / системная служба dnsmasq / она же, и она — DNS
+# самого сервера / юнит не запущен / юнит запущен, а адрес не держит никто
+BindWhy = Literal["taken", "system_dnsmasq", "host_dns", "unit_inactive", "not_bound"]
 Digest = Annotated[str, Max(16)]                         # отпечаток записей резолвера администратора
 
 
@@ -81,7 +84,9 @@ MOVING_S: Final = 240                                    # с — потолок
 
 # ── замечания при запуске (`Built.remarks`, форма — `kernel.wiring.Remark`) ──
 # users_silent: свой резолвер пользователей не отвечает (данные: `addrs` через запятую, `hint` — `Hint`)
-RemarkCode = Literal["users_silent"]
+# bind_failed: порт 53 адреса своего экземпляра держит не он или юнит не запущен (данные: `why` — `BindWhy`, `addrs`
+# через запятую, `proc` — имя держателя, пусто — не узнать)
+RemarkCode = Literal["users_silent", "bind_failed"]
 
 # ── причины отказов `failed{why}` ───────────────────────────────────────────
 NOT_INSTALLED: Final = "not_installed"                   # резолвера администратора на хосте нет

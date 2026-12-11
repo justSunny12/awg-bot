@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Annotated, Final, Protocol
 
 from awgbot.core.dns.model import (ANSWER, MDNS_FOUND, NETS, QNAME, SERVICES, UPSTREAMS, AdminDns, AdminHow, Digest,
-                                   MdnsFound, MdnsService, Qclass, Qtype, SmbService, Upstream, UsersDns)
+                                   DnsBind, MdnsFound, MdnsService, Qclass, Qtype, SmbService, Upstream, UsersDns)
 from awgbot.core.job.model import Started
 from awgbot.core.model import Ran
 from awgbot.proto.ops import act, read
@@ -86,6 +86,14 @@ class Api(Protocol):
         """Резолвер пользователей: стоит ли его конфиг, какие адреса он слушает, активна ли
         служба. Конфиг есть, а не прочитан — `failed{why: read}`."""
 
+    @read
+    def resolver_bind(self) -> DnsBind:
+        """Привязка своего экземпляра резолвера по факту: адреса экземпляра по его файлам (резолвер пользователей и
+        перехват), состояние и главный процесс юнита (`systemctl show`), слушатели UDP :53 (`ss`) — где порт держит
+        свой экземпляр, где чужие (с признаком системной службы dnsmasq по группе процесса); вердикта нет. Файл
+        экземпляра есть, а не прочитан — `failed{why: read}`; отказ любой из двух программ — отказ вызова
+        (`unavailable{why: program}`, `failed{why: spawn | timeout | exit}` с `program`), а не «никто не слушает»."""
+
     @act
     def users_install(self, addr: Addr4) -> Started:
         """Поставить резолвер пользователей и слушать `addr` — заданием `usersdns` (до
@@ -130,6 +138,6 @@ class Api(Protocol):
 # не регистрирует (`unknown_op`): агент шлюза не поставит таблицу файервола сервера и не заведёт
 # интерфейс сервера, даже если его код или разводка ошиблись.
 SERVED: Final = {"server": frozenset({"admin_ensure", "admin_state", "intercept_apply", "intercept_present",
-                                      "records_put", "users_install", "users_listen_add",
+                                      "records_put", "resolver_bind", "users_install", "users_listen_add",
                                       "users_listen_drop", "users_state"}),
                  "gateway": frozenset({"mdns_browse", "mdns_ready", "query_local", "upstreams"})}

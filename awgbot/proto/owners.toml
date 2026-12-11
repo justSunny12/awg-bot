@@ -530,7 +530,8 @@ data = []
 
 [state.st_resolver]
 owner = "agent.resolver"
-keys = ["private_dns_decision", "resolver_alerted", "resolver_failed_once", "admin_dns_alert", "admin_dns_failed_once"]
+keys = ["private_dns_decision", "resolver_alerted", "resolver_failed_once", "admin_dns_alert", "admin_dns_failed_once",
+        "bind_told", "bind_seen_once"]
 backup = { private_dns_decision = "copy" }
 data = ["private_dns_decision"]
 

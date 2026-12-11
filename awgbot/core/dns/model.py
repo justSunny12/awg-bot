@@ -26,6 +26,8 @@ USERS_DNS_S: Final = 240                 # с — срок задания `users
 LISTEN: Final = 16                       # адресов, которые слушает резолвер пользователей
 UPSTREAMS: Final = 16                    # апстримов своего резолвера в ответе
 MDNS_FOUND: Final = 256                  # записей обзора mDNS в ответе
+LISTENERS: Final = 32                    # слушателей порта 53 в ответе привязки — своих и чужих, каждых
+PROC: Final = 32                         # знаков в имени процесса-слушателя
 BROWSE_DOMAIN: Final = "awg.internal"    # домен обзора сервисов соседних сетей
 SERVICE_TYPES: Final = ("_smb._tcp",)    # пока только SMB: шаблоны файла и помощника завязаны на него
 MAX_PEER: Final = 64                     # записей сервисов соседних сетей у получателя в сумме
@@ -176,10 +178,49 @@ class MdnsFound:
     port: Port
 
 
+# группа процессов сокета (cgroup, путь от корня): все — системная служба dnsmasq / все — свой юнит `awgbot-dns` /
+# хоть один иначе (смесь тоже)
+HolderGroup = Literal["system_dnsmasq", "own_unit", "other"]
+
+
+@dataclass(frozen=True)
+class PortHolder:
+    """Слушатель порта 53 (UDP) на сервере, кроме главного процесса своего юнита: адрес (на всех адресах — `0.0.0.0`),
+    имя процесса (не видно или не по форме — `None`) и группа его процессов (`HolderGroup`; процессов не видно или
+    группа хоть одного не прочитана — `None`). По имени не судят: dnsmasq бывает чужим (libvirt, контейнеры, сеть
+    другой программы), а служба внутри контейнера (`/lxc.payload.c1/system.slice/…`) — не служба этого хоста. Свой
+    юнит в группе `own_unit` бывает здесь, когда главный процесс не узнан (MainPID=0 на перезапуске)."""
+    addr: Addr4
+    proc: Annotated[str, Min(1), Max(PROC)] | None
+    group: HolderGroup | None
+
+
+@dataclass(frozen=True)
+class DnsBind:
+    """Привязка своего экземпляра резолвера (юнит `awgbot-dns.service`) со слов хоста, без вердикта.
+
+    `active` — юнит запущен (`ActiveState` `active` или `reloading`; systemd промолчал — `None`); `users`, `intercept` —
+    адреса экземпляра по его файлам: резолвер пользователей и перехват обвязки (файла нет — пусто); `own` — адреса
+    IPv4, на которых порт 53 держит главный процесс юнита (среди всех держателей сокета); `holders` — прочие
+    слушатели порта 53 на адресах IPv4. Слушатель на `*` — все адреса обоих семейств, он назван `0.0.0.0`; адреса
+    IPv6 (в том числе `[::]`) и системный резолвер на 127.0.0.53/54 адресам экземпляра не мешают — их в ответе нет.
+    `host_dns` — системная служба dnsmasq среди держателей и она — DNS самого сервера (правило `host_dns` части
+    скрипта резолвера `install/lib/dnsport.sh`: серверы имён `/etc/resolv.conf`, за заглушкой systemd-resolved —
+    `/run/systemd/resolve/resolv.conf`; файла или строк нет — библиотека спрашивает 127.0.0.1, это она); её среди
+    держателей нет — `False`. У экземпляра нет адресов — судить нечего: программы не зовутся, `active` — `None`,
+    держателей нет."""
+    active: bool | None
+    users: Annotated[tuple[Addr4, ...], Max(LISTEN)]
+    intercept: Annotated[tuple[Addr4, ...], Max(LISTEN)]
+    own: Annotated[tuple[Addr4, ...], Max(LISTENERS)]
+    holders: Annotated[tuple[PortHolder, ...], Max(LISTENERS)]
+    host_dns: bool
+
+
 UsersHow = Literal["installed", "added", "removed"]
 AdminHow = Literal["done"]
 
-__all__ = ["SERVICES", "NETS", "DIGEST", "QNAME", "ANSWERS", "ANSWER", "USERS_DNS_S", "LISTEN", "UPSTREAMS", "MDNS_FOUND",
+__all__ = ["SERVICES", "NETS", "DIGEST", "QNAME", "ANSWERS", "ANSWER", "USERS_DNS_S", "LISTEN", "UPSTREAMS", "MDNS_FOUND", "LISTENERS", "PROC",
            "BROWSE_DOMAIN", "SERVICE_TYPES", "MAX_PEER", "Qtype", "Qclass", "MdnsService", "Digest", "SmbService",
-           "shaped", "reverse_zone", "zones_of", "LINE_RES", "lines_ok", "render_records", "UsersDns", "AdminDns", "Upstream", "MdnsFound", "UsersHow",
+           "shaped", "reverse_zone", "zones_of", "LINE_RES", "lines_ok", "render_records", "UsersDns", "AdminDns", "Upstream", "MdnsFound", "HolderGroup", "PortHolder", "DnsBind", "UsersHow",
            "AdminHow", "Net4"]

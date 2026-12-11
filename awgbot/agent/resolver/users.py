@@ -13,7 +13,9 @@
 
 Тревога — по факту, не по одной пробе: первый такт молчания только запоминается, второй подряд —
 тревога (одна неудачная проба людей без DNS не оставляет, а критичная тревога будит
-администратора); восстановление — одно слово. В режиме `public` резолвер не проверяется.
+администратора); восстановление — одно слово. В режиме `public` резолвер не проверяется, а тревога, сказанная в
+`private`, снимается без слов. Отметка «сказано» помнит подсказку: по ней привязка экземпляра решает, назван ли уже
+незапущенный юнит.
 """
 from __future__ import annotations
 
@@ -39,6 +41,7 @@ log = logging.getLogger("awgbot.agent.resolver")
 
 DECISIONS: Final[frozenset[str]] = frozenset({"none", "pending", "dismissed"})
 DNSMASQ_OFF: Final[Warn] = "dnsmasq_disabled"     # предупреждение скрипта: системный dnsmasq выключен
+THREAD: Final = "dns_resolver"                    # нить тревоги резолвера пользователей (`events.toml`)
 
 
 class UsersDns:
@@ -196,6 +199,14 @@ class UsersDns:
         dns1, dns2 = self.dns()
         if self.mode(dns1, dns2) != "private":
             self._store.failed_put(False)                # иначе первый отказ после возврата в private — сразу тревога
+            with self._store.snapshot():
+                said = self._store.alerted()
+            if said:
+                # людям резолвер больше не нужен: сказанное в private снимается без слов, иначе залежавшееся
+                # «сказано» гасило бы тревоги привязки и молчало бы при возврате в private
+                with self._store.tx():
+                    self._store.alerted_put(None)
+                    self._events.withdraw(THREAD)
             return
         addrs = [a for a in dict.fromkeys((dns1, dns2)) if a]
         alive = all(self._net.answers(a) for a in addrs)
@@ -210,16 +221,25 @@ class UsersDns:
         fields = {"addresses": [str(a) for a in addrs]}
         if alive and said:
             with self._store.tx():
-                self._store.alerted_put(False)
+                self._store.alerted_put(None)
                 self._events.emit(ev.evt_dns_resolver_restored, "", fields)
         elif not alive and not said:
             hint = self._hint()
             with self._store.tx():
-                self._store.alerted_put(True)
+                self._store.alerted_put(hint)
                 if hint == "unit_inactive":
                     self._events.emit(ev.evt_dns_resolver_down, "unit_inactive", fields)
                 else:
                     self._events.emit(ev.evt_dns_resolver_down, "no_answer", fields)
+
+    def told_down(self) -> tuple[str, ...]:
+        """Адреса, о которых сказана тревога «служба не активна» (режим `private`); иначе пусто."""
+        dns1, dns2 = self.dns()
+        if self.mode(dns1, dns2) != "private":
+            return ()
+        with self._store.snapshot():
+            hint = self._store.alerted_hint()
+        return tuple(a for a in dict.fromkeys((dns1, dns2)) if a) if hint == "unit_inactive" else ()
 
     def offer(self) -> None:
         """Шаг старта: предложение перейти на свой резолвер, пока решения нет."""

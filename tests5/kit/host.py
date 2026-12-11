@@ -135,6 +135,11 @@ class FakeHost:
         self._script.reset(op)
         return self
 
+    def programmed(self, op: str) -> bool:
+        """Задан ли тестом исход операции: стенд модуля подставляет нейтральный ответ только туда, где тест молчит."""
+        self._fn(op)
+        return self._script.programmed(op)
+
     # ── журнал ───────────────────────────────────────────────────────────────
     @property
     def calls(self) -> list[Call]:

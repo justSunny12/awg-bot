@@ -6,6 +6,8 @@
 
 Догадки (на стыке правится только этот файл):
 - `resolver.build.build(base, *, host, peers, net)`; сторона хоста — `resolver._host.core.Core(host_client)`;
+- привязка экземпляра — `dns.resolver_bind`; стенд, которому тест её не задал, отвечает «свой держит свой адрес»
+  (`bind_of()`): такт и замечания без беды привязки, как до неё;
 - проба наружу — порт сети модуля `resolver._net.Net` (аргумент сборки `net`): `answers(addr) -> bool` — ответил
   ли резолвер на `addr:53`; срок и попытки (`PROBE_S` × `PROBE_TRIES`) — внутри исполнения порта (`_net.Udp53`).
 """
@@ -15,7 +17,8 @@ from pathlib import Path
 
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Iface
-from awgbot.core.dns.model import AdminDns, UsersDns
+from awgbot.agent.resolver import model as resolver_model
+from awgbot.core.dns.model import AdminDns, DnsBind, PortHolder, UsersDns
 from awgbot.core.job.model import Job, Started
 from awgbot.core.model import Ran
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
@@ -56,6 +59,17 @@ def admin_dns(*, installed: bool = True, upstream: str | None = OWN, active: boo
     return AdminDns(installed=installed, upstream=upstream, active=active)              # type: ignore[arg-type]
 
 
+def bind_of(*, active: bool | None = True, users: tuple[str, ...] = (OWN,), intercept: tuple[str, ...] = (),
+            own: tuple[str, ...] | None = None, holders: tuple[tuple[str, str | None, str | None], ...] = (),
+            host_dns: bool = False) -> DnsBind:
+    """Привязка экземпляра; `own` по умолчанию — все его адреса при запущенном юните; `holders` — (адрес, имя,
+    группа процессов)."""
+    if own is None:
+        own = (*users, *intercept) if active else ()
+    return DnsBind(active=active, users=users, intercept=intercept, own=own, host_dns=host_dns,  # type: ignore[arg-type]
+                   holders=tuple(PortHolder(addr=a, proc=p, group=g) for a, p, g in holders))  # type: ignore[arg-type]
+
+
 def job_done(host: FakeHost, how: str = "added", *, end: str = "ok", why: str | None = None,
              warns: tuple[str, ...] = ()) -> None:
     """Задание `usersdns` закончилось исходом `end` (удача — с предупреждениями `warns`)."""
@@ -79,6 +93,8 @@ def resolver_stand(tmp_path: str | Path, *, host: FakeHost | None = None, net: F
         host = FakeHost()
         host.answer("dns.users_state", users_dns())
         host.answer("dns.admin_state", admin_dns(installed=False, upstream=None, active=None))
+    if not host.programmed("dns.resolver_bind"):
+        host.answer("dns.resolver_bind", bind_of())
     net = net or FakeDns()
     Path(tmp_path).mkdir(parents=True, exist_ok=True)          # стенды одного теста — в своих подкаталогах
     peers = fake(peers_api.Api)
@@ -99,5 +115,5 @@ def private(**more: object) -> dict[str, object]:
     return {**PRIVATE, **more}
 
 
-__all__ = ["FakeDns", "JOB", "MAIN", "MOVING", "OWN", "PRIVATE", "TWIN", "admin_dns", "ifaces", "job_done",
+__all__ = ["resolver_model", "FakeDns", "JOB", "MAIN", "MOVING", "OWN", "PRIVATE", "TWIN", "admin_dns", "bind_of", "ifaces", "job_done",
            "private", "resolver_stand", "started", "users_dns"]

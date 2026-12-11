@@ -15,6 +15,7 @@ USERS_SCRIPT: Final = "awg-resolver-setup.sh"
 USERS_DIR: Final = "/etc/awgbot-dns"
 USERS_UNIT: Final = "awgbot-dns"                           # как в awg-resolver-setup.sh; окружением не переопределяется
 USERS_CONF: Final = USERS_DIR + "/conf.d/awgbot-resolver.conf"   # адреса, апстримы, защиты
+INTERCEPT_CONF: Final = USERS_DIR + "/conf.d/awgbot-intercept.conf"   # адреса перехвата обвязки (нет адресов — нет файла)
 
 # резолвер администратора: свой экземпляр dnsmasq
 ADMIN_SCRIPT: Final = "awg-admin-dns-setup.sh"

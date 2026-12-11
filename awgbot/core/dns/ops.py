@@ -28,7 +28,7 @@ from typing import Callable, Final, Mapping, Protocol
 from awgbot.common import timeouts
 from awgbot.core.dns._res import DNS_TABLE, FAMILY, HOST_SCRIPT, ROUTING_PINNED
 from awgbot.core.dns.local import Local
-from awgbot.core.dns.model import AdminDns, AdminHow, MdnsFound, MdnsService, Qclass, Qtype, SmbService, Upstream, UsersDns
+from awgbot.core.dns.model import AdminDns, AdminHow, DnsBind, MdnsFound, MdnsService, Qclass, Qtype, SmbService, Upstream, UsersDns
 from awgbot.core.dns.records import Records
 from awgbot.core.dns.setup import Setup, run_script
 from awgbot.core.dns.state import Resolvers
@@ -128,6 +128,9 @@ class Dns:
     # ── резолвер пользователей ───────────────────────────────────────────────
     def users_state(self) -> UsersDns:
         return self._resolvers.users()
+
+    def resolver_bind(self) -> DnsBind:
+        return self._resolvers.bind()
 
     def users_install(self, addr: Addr4) -> Started:
         return self._setup.users_install(addr)

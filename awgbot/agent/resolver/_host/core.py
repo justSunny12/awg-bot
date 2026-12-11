@@ -6,7 +6,7 @@ from typing import Callable, Final, Sequence
 
 from awgbot.agent.kernel.host import HostClient, wait
 from awgbot.core.dns import api as dns_api
-from awgbot.core.dns.model import USERS_DNS_S, AdminDns, AdminHow, SmbService, UsersDns
+from awgbot.core.dns.model import USERS_DNS_S, AdminDns, AdminHow, DnsBind, SmbService, UsersDns
 from awgbot.core.job.model import JobHow, Started
 from awgbot.core.model import Ran
 from awgbot.proto.types import Addr4, Net4
@@ -23,6 +23,9 @@ class Core:
 
     def users_state(self) -> UsersDns:
         return self._dns.users_state()
+
+    def resolver_bind(self) -> DnsBind:
+        return self._dns.resolver_bind()
 
     def users_install(self, addr: str) -> Ran[JobHow]:
         return self._done(self._dns.users_install(Addr4(addr)))

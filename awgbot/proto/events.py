@@ -151,6 +151,8 @@ evt_regionalRouting_unavailable: Final = "evt_regionalRouting_unavailable"
 # ── dns ───────────────────────────────────────────────────────────────────────
 evt_dns_admin_resolver_down: Final = "evt_dns_admin_resolver_down"
 evt_dns_admin_resolver_restored: Final = "evt_dns_admin_resolver_restored"
+evt_dns_bind_failed: Final = "evt_dns_bind_failed"
+evt_dns_bind_restored: Final = "evt_dns_bind_restored"
 evt_dns_private_offered: Final = "evt_dns_private_offered"
 evt_dns_resolver_down: Final = "evt_dns_resolver_down"
 evt_dns_resolver_restored: Final = "evt_dns_resolver_restored"
@@ -306,6 +308,8 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_regionalRouting_unavailable: ("switch_refused", "no_path", "gateway_down", "line"),
     evt_dns_admin_resolver_down: (),
     evt_dns_admin_resolver_restored: (),
+    evt_dns_bind_failed: ("taken", "system_dnsmasq", "host_dns", "unit_inactive", "not_bound"),
+    evt_dns_bind_restored: (),
     evt_dns_private_offered: (),
     evt_dns_resolver_down: ("unit_inactive", "no_answer"),
     evt_dns_resolver_restored: (),

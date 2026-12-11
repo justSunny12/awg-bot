@@ -10,13 +10,15 @@ from __future__ import annotations
 
 from typing import Protocol, Sequence
 
-from awgbot.core.dns.model import AdminDns, AdminHow, SmbService, UsersDns
+from awgbot.core.dns.model import AdminDns, AdminHow, DnsBind, SmbService, UsersDns
 from awgbot.core.job.model import JobHow
 from awgbot.core.model import Ran
 
 
 class Host(Protocol):
     def users_state(self) -> UsersDns: ...
+
+    def resolver_bind(self) -> DnsBind: ...
 
     def users_install(self, addr: str) -> Ran[JobHow]: ...
 

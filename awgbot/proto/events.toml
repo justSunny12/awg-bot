@@ -1378,6 +1378,39 @@ clears = true
 once = "resolver.admin_told"
 after_ack = "resolver.admin_alert_disarmed"
 
+# порт 53 адреса своего экземпляра резолвера (резолвер пользователей или перехват) держит не он: чужой процесс,
+# системная служба dnsmasq (слова — с командой её выключения; сама она не выключается), она же — DNS самого сервера
+# (без команды выключения), юнит не запущен или запущен, а адрес не держит никто (свой юнит не перезапускается); со
+# второго такта той же беды, одно слово на беду (`once` — отпечаток сказанной). Мёртвый экземпляр — у пользователей
+# нет DNS: письмо, как у молчания резолвера пользователей
+[evt_dns_bind_failed]
+owner = "agent.resolver"
+variants = ["taken", "system_dnsmasq", "host_dns", "unit_inactive", "not_bound"]
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+thread = "dns_bind"
+once = "resolver.bind_told"
+[evt_dns_bind_failed.fields]
+addresses = "list<address>"
+proc = "os_text?"
+[evt_dns_bind_failed.variant.unit_inactive]
+escalate = "mail:15m"
+mail_now = true
+[evt_dns_bind_failed.variant.not_bound]
+escalate = "mail:15m"
+mail_now = true
+
+[evt_dns_bind_restored]
+owner = "agent.resolver"
+audience = ["admin"]
+ttl = "24h"
+thread = "dns_bind"
+clears = true
+once = "resolver.bind_told"
+[evt_dns_bind_restored.fields]
+addresses = "list<address>"
+
 # выпускает шаг старта `resolver.offer` при `offer_due()`
 [evt_dns_private_offered]
 owner = "agent.resolver"
