@@ -64,7 +64,7 @@ def test_the_answer_waits_for_the_installer_lock_and_busy_never_drops(routed, co
     assert got, f"{op} не ответил, когда замок взят"
     assert core_as("agent").call("update.state").busy is True
     outcome.assert_refusal(_provision(core_as), "busy", "update")
-    assert routed.calls("systemctl") == [], "задание началось посреди установки"
+    assert routed.calls("dpkg-query") == [], "задание началось посреди установки"
 
 
 @pytest.mark.parametrize("op", OPS)

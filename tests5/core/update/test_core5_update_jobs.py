@@ -19,7 +19,7 @@ from awgbot.core.route.model import PROVISION_S
 
 from tests5.core.route import _make as route
 from tests5.core.route._make import HOST_SCRIPT, LINK_SCRIPT
-from tests5.core.route.test_core5_route_provision import PARAMS, UNITS_WITH
+from tests5.core.route.test_core5_route_provision import PARAMS
 from tests5.core.update import _make as mk
 from tests5.kit.core import outcome
 
@@ -32,7 +32,6 @@ def routed(core_system, core_env):
     core_system.dir("/etc/awg-bot/core")
     core_system.script(HOST_SCRIPT)
     core_system.script(LINK_SCRIPT)
-    core_system.program("systemctl", out=UNITS_WITH, has=["list-unit-files"])
     core_system.program("dpkg-query", out="ii ")
     return core_system
 
@@ -125,7 +124,7 @@ def _provision(core_as):
 def test_a_live_installer_holds_off_a_new_job(routed, core_as):
     mk.live_installer(routed)
     outcome.assert_refusal(_provision(core_as), "busy", "update")
-    assert routed.calls(HOST_SCRIPT) == [] and routed.calls("systemctl") == [], "задание началось посреди установки"
+    assert routed.calls(HOST_SCRIPT) == [] and routed.calls("dpkg-query") == [], "задание началось посреди установки"
 
 
 def test_an_archive_being_handed_over_holds_off_a_new_job(routed, core_as):
