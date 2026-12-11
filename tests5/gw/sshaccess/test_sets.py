@@ -10,6 +10,13 @@ from __future__ import annotations
 import ipaddress
 from dataclasses import replace
 
+import pytest
+
+from awgbot.agent.gw.host.probe.reads import table_of
+from awgbot.core.fw.gw.tables import parse_table
+from tests5.core.fw._nftjson import table_items
+from tests5.scripts.links._gw_setup_common import GUARD, guard_model, guard_render
+
 from ._make import LAN4, LAN6, LOCAL6, SERVER, Names, Scene, fw, gw_ssh_stand, nets, table
 
 
@@ -139,6 +146,29 @@ def test_the_server_set_holds_the_link_endpoint(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}))
     st.api.follow(scene.probe(table(ports=(22,))))
     assert _last(scene.set_puts("server4")) == nets([SERVER])
+
+
+@pytest.mark.parametrize("ssh_filter", [False, True], ids=["filter_off", "filter_on"])
+def test_the_table_the_script_renders_raises_no_reassert(tmp_path, ssh_filter):
+    """Таблица полного прогона скрипта обвязки, принятая подставным ядром и прочитанная, как её читает служба хоста:
+    сверка ставит наборы и обвязку по фильтру не перевыставляет — иначе шлюз в покое перезапускал бы линк и весь
+    скрипт каждые несколько минут."""
+    model = guard_model(guard_render(tmp_path / "gw", "1" if ssh_filter else "0"))
+    tab = table_of(parse_table(table_items(GUARD, model)))
+    assert tab.ssh_filter is ssh_filter, "чтение таблицы не видит положения фильтра"
+    st, scene, _ = gw_ssh_stand(tmp_path / "st", Scene(file={"ssh_port": 2222, "ssh_filter": ssh_filter},
+                                                       listening=(2222,)))
+    st.api.follow(scene.probe(tab))
+    assert "ssh_filter" not in scene.reasserted(), "таблица скрипта — а сверка не нашла своих наборов"
+    assert scene.set_puts("lan6") and scene.set_puts("lan4"), scene.ops("fw.")
+
+
+def test_an_empty_ipv6_segment_leaves_lan6_alone(tmp_path):
+    """Префиксов IPv6 нет (`()`) — набор не сужается до локальных диапазонов, как и `lan4` без подсетей: пустой ответ
+    бывает окном перенастройки сети, и локальная сеть потеряла бы SSH по IPv6 на такт."""
+    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}, lan6=()))
+    st.api.follow(scene.probe(table(ports=(22,))))
+    assert scene.set_puts("lan6") == [], "пустой сегмент сузил `lan6`"
 
 
 def test_plumbing_without_sets_is_reasserted_for_the_filter(tmp_path):

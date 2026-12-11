@@ -314,9 +314,13 @@
 # sshd; 22), SSH_FILTER (1 — фильтр снаружи включён), SSH_ALLOW (адреса
 # снаружи: IP/CIDR/имена), SSH_ALLOW_RESOLVED (последний резолв имён — агент).
 # Фильтр снаружи (цепочка ssh_in) касается только порта SSH и только
-# не-туннельных источников: локальная сеть, сервер и подсети других шлюзов
+# не-туннельных источников, обоих семейств: локальная сеть (lan4; lan6 —
+# префиксы IPv6 сегмента и fe80::/10, fc00::/7), сервер и подсети других шлюзов
 # (peer_nets4 — они приходят линком, но адрес у них не из tunnel_nets4)
-# открыты всегда.
+# открыты всегда, дальше — адреса списка (ssh_allow4, только IPv4); прочий
+# IPv6 снаружи на порт sshd закрыт. Из туннеля (tunnel_in) на порт sshd —
+# сервер по линку и записи списка, лежащие в туннеле (tunnel_ssh4), при любом
+# положении фильтра.
 #
 # ЗАПУСК:
 #   sudo sh routing-gw-setup.sh                    # показать план
@@ -1564,6 +1568,63 @@ server_ipv4() {
     esac
 }
 
+# Записи IPv4 со stdin (адрес или a.b.c.d/n, по одной на строку), лежащие
+# целиком внутри одной из подсетей $1 (через пробел): сеть, лишь содержащая
+# подсеть туннеля, туннельной не считается — иначе «открыть всем снаружи» тихо
+# открыло бы и туннель.
+ipv4_inside() {
+    awk -F'[./]' -v nets="$1" '
+        function num(a, b, c, d) { return ((a * 256 + b) * 256 + c) * 256 + d }
+        BEGIN {
+            k = 0; n = split(nets, N, " ")
+            for (i = 1; i <= n; i++) {
+                if (split(N[i], q, "[./]") != 5 || q[5] < 0 || q[5] > 32) continue
+                k++; P[k] = q[5]; S[k] = 2 ^ (32 - q[5]); B[k] = int(num(q[1], q[2], q[3], q[4]) / S[k])
+            } }
+        NF == 4 || (NF == 5 && $5 >= 0 && $5 <= 32) {
+            m = (NF == 5) ? $5 + 0 : 32; a = num($1, $2, $3, $4)
+            for (i = 1; i <= k; i++) if (m >= P[i] + 0 && int(a / S[i]) == B[i]) { print; next } }'
+}
+
+# Локальная сеть IPv6 — префиксы сегмента интерфейса (маршруты без via, кроме
+# маршрута по умолчанию и мультикаста ff00::/8) и локальные диапазоны
+# fe80::/10, fc00::/7 всегда. Префикс внутри другого (fe80::/64 в fe80::/10,
+# ULA в fc00::/7) уходит: nft не примет набор с пересекающимися интервалами,
+# и таблицы не было бы вовсе. Строка не по форме (адрес с IPv4 внутри, мусор)
+# в набор не попадает. Маршрут строкой (-o): у многопутевого следующие узлы
+# (nexthop via) идут на той же строке, а не отдельными, и он не сойдёт за сегмент.
+lan_ipv6() {
+    { ip -o -6 route show dev "$1" 2>/dev/null \
+        | awk '$1 ~ /^[0-9A-Fa-f:]+\/[0-9]+$/ && tolower($1) !~ /^ff/ && !/ via / {print tolower($1)}'
+      printf '%s\n' fe80::/10 fc00::/7; } | awk -F/ '
+        function pad(g) { if (length(g) > 4) bad = 1; return substr("0000" g, length(g) + 1) }
+        function hex32(a,   k, h, t, nh, nt, i, out) {
+            bad = 0; k = index(a, "::")
+            if (k) { h = substr(a, 1, k - 1); t = substr(a, k + 2) } else { h = a; t = "" }
+            nh = (h == "") ? 0 : split(h, H, ":"); nt = (t == "") ? 0 : split(t, T, ":")
+            if ((!k && nh != 8) || (k && nh + nt > 7) || index(t, "::")) return ""
+            out = ""
+            for (i = 1; i <= nh; i++) out = out pad(H[i])
+            for (i = nh + nt; i < 8; i++) out = out "0000"
+            for (i = 1; i <= nt; i++) out = out pad(T[i])
+            return bad ? "" : out
+        }
+        BEGIN { split("0000 0001 0010 0011 0100 0101 0110 0111 1000 1001 1010 1011 1100 1101 1110 1111", Q, " ")
+                for (i = 0; i < 16; i++) X[substr("0123456789abcdef", i + 1, 1)] = Q[i + 1] }
+        NF == 2 && $2 + 0 <= 128 {
+            h = hex32($1); if (h == "") next
+            b = ""; for (i = 1; i <= 32; i++) b = b X[substr(h, i, 1)]
+            n++; K[n] = substr(b, 1, $2 + 0); L[n] = $0 }
+        END {
+            for (i = 1; i <= n; i++) {
+                keep = 1
+                for (j = 1; j <= n && keep; j++)
+                    if (j != i && length(K[j]) <= length(K[i]) && substr(K[i], 1, length(K[j])) == K[j] &&
+                        (length(K[j]) < length(K[i]) || j < i)) keep = 0
+                if (keep) print L[i]
+            } }' | paste -sd, - | sed 's/,/, /g'
+}
+
 # Локальная сеть — подсети локального интерфейса (маршруты scope link): именно
 # они, а не RFC1918 целиком — за CGNAT провайдера (100.64/10) соседи по пулу
 # приходили бы через проброс как «свои». Пусто — RFC1918 (запас).
@@ -2515,13 +2576,21 @@ SSH_ALLOW_ELEMS="$(ipv4_list $SSH_ALLOW $SSH_ALLOW_RESOLVED)"
 SERVER_ELEMS="$(server_ipv4 "$SRC_CONF")"
 say "  SSH снаружи (порт $SSH_PORT): фильтр $([ "$SSH_FILTER" = 1 ] && echo включён || echo выключен);"
 say "  адреса: ${SSH_ALLOW_ELEMS:-—}; сервер снаружи: ${SERVER_ELEMS:-— (адрес не определён)}"
+# Записи списка, лежащие в туннеле, открывают sshd из туннеля (tunnel_in) при
+# любом положении фильтра — тот же состав, что держит агент; до его первого
+# такта после перезагрузки набор не пуст.
+TUNNEL_SSH_ELEMS="$(printf '%s\n' $SSH_ALLOW_ELEMS | tr -d , | ipv4_inside "$CLIENT_SUBNET $LINK_CIDR" \
+    | paste -sd, - | sed 's/,/, /g')"
 SSH_JUMP=""
-# Только IPv4: таблица inet, а accept'ы в ssh_in — по ip saddr; без nfproto
-# v6-пакет доходил бы до drop, и «из локальной сети всегда» ломалось бы.
-[ "$SSH_FILTER" = 1 ] && SSH_JUMP="        meta nfproto ipv4 tcp dport $SSH_PORT jump ssh_in"
+# Оба семейства: таблица inet, IPv6 снаружи пускают только префиксы своего
+# сегмента и локальные диапазоны (lan6), прочий IPv6 на порт sshd — drop.
+# Список входа — только IPv4: IPv6 к SSH снаружи не пускается никто.
+[ "$SSH_FILTER" = 1 ] && SSH_JUMP="        tcp dport $SSH_PORT jump ssh_in"
 LAN_ELEMS="$(lan_ipv4 "$WAN_IF")"
 say "  локальная сеть (SSH снаружи не фильтруется): ${LAN_ELEMS:-RFC1918 целиком — подсеть $WAN_IF не определена}"
 [ -n "$LAN_ELEMS" ] || LAN_ELEMS="10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16"
+LAN6_ELEMS="$(lan_ipv6 "$WAN_IF")"
+say "  локальная сеть IPv6 (SSH снаружи не фильтруется): $LAN6_ELEMS"
 if [ "$MODE" = "plan" ]; then
     say "  would: записать $GUARD_FILE и применить: nft -f $GUARD_FILE"
 else
@@ -2579,14 +2648,27 @@ cat <<GUARDEOF
     }
     set server4 {
         type ipv4_addr
+        flags interval
 GUARDEOF
 [ -n "$SERVER_ELEMS" ] && printf '        elements = { %s }\n' "$SERVER_ELEMS"
+cat <<GUARDEOF
+    }
+    set tunnel_ssh4 {
+        type ipv4_addr
+        flags interval
+GUARDEOF
+[ -n "$TUNNEL_SSH_ELEMS" ] && printf '        elements = { %s }\n' "$TUNNEL_SSH_ELEMS"
 cat <<GUARDEOF
     }
     set lan4 {
         type ipv4_addr
         flags interval
         elements = { $LAN_ELEMS }
+    }
+    set lan6 {
+        type ipv6_addr
+        flags interval
+        elements = { $LAN6_ELEMS }
     }
 
     chain input {
@@ -2600,11 +2682,13 @@ $SSH_JUMP
         ip protocol icmp accept
         ip saddr @admin4 accept
         ip saddr $LINK_PEER tcp dport $SSH_PORT accept
+        ip saddr @tunnel_ssh4 tcp dport $SSH_PORT accept
         drop
     }
     chain ssh_in {
         ct state established,related accept
         ip saddr @lan4 accept
+        ip6 saddr @lan6 accept
         ip saddr @peer_nets4 accept
         ip saddr @server4 accept
         ip saddr @ssh_allow4 accept

@@ -48,7 +48,9 @@ def desired(ctx: Ctx, local: GwLocal, around: Around) -> dict[GwDynSet, list[str
         return out
     if plumbing.lan_nets:                     # маршрута нет, подсетей нет или не узнать — набор не трогается
         out["lan4"] = nets.collapse([str(n) for n in plumbing.lan_nets])
-    if plumbing.lan_nets6 is not None:        # не узнать или сегмента нет — набор не трогается
+    # не узнать или префиксов нет — набор не трогается, как `lan4`: пустой ответ бывает и окном перенастройки
+    # сети (netplan apply, ожидание RA), и сужение до локальных диапазонов отрезало бы локальную сеть на такт
+    if plumbing.lan_nets6:
         out["lan6"] = nets.collapse([str(n) for n in plumbing.lan_nets6] + list(nets.LOCAL6))
     return out
 
