@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[3]
 
 WANT = {
     "link": Want("read", ADMINS, ON_HOST), "uplink": Want("read", ADMINS, ON_HOST),
-    "plumbing": Want("read", ADMINS, ON_HOST), "issued": Want("read"), "owed": Want("read"), "uplink_pending": Want("read"), "probe": Want("read"), "unit": Want("read"),
+    "plumbing": Want("read", ADMINS, ON_HOST), "conf_seen": Want("read"), "issued": Want("read"), "owed": Want("read"), "uplink_pending": Want("read"), "probe": Want("read"), "unit": Want("read"),
     "env": Want("read"),
     "link_conf": Want("read", secret=True), "uplink_conf": Want("read", secret=True), "link_peer": Want("read"),
     "observed": Want("act"), "heal": Want("act"),
@@ -38,8 +38,8 @@ SCRIPT = {"probe", "env", "link_conf", "uplink_conf", "link_peer", "heal", "reas
           "quarantine_put", "install"}
 
 
-def test_there_are_25_operations_with_the_rules_named_by_the_contract():
-    assert len(WANT) == 25
+def test_there_are_26_operations_with_the_rules_named_by_the_contract():
+    assert len(WANT) == 26
     # общий помощник области «сеть» делит «модуль.операция» по первой точке — имя без точки даёт то же сравнение
     assert problems("gwhost", host_api.Api, WANT) == []
 

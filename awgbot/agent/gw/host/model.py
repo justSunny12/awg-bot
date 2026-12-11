@@ -125,6 +125,18 @@ class Plumbing:
 
 
 @dataclass(frozen=True)
+class ConfSeen:
+    """Выжимка последнего обхода, которую читает сторож канала: штамп и отпечаток стоящего конфига линка — те же, что
+    `Plumbing.contract` и `.link_print` (с правкой отпечатка транзакцией); порт канала из строк юнита последнего
+    обхода, который их прочитал (`channel_port`: `None` — порт не назван), и были ли строки юнита прочитаны хоть
+    раз (`port_read`: ложь — порта не узнать, `channel_port` тогда `None`). До первого такта — всё «не узнать»."""
+    contract: Annotated[str, Max(32)] | None
+    link_print: Print | None
+    channel_port: Port | None
+    port_read: bool
+
+
+@dataclass(frozen=True)
 class Env:
     """Строки юнита обвязки, которые читают соседи (всё — по юниту, не по памяти агента)."""
     client_subnet: Net4 | None
@@ -322,7 +334,7 @@ HANDSHAKE_MAX_AGE: Final = Setting("app.gateway.handshake_max_age", 300, Limits(
 UPLINK_INTERFACE: Final = Setting("app.gateway.uplink_interface", "", Limits("str", max=15), "agent/gateways.yaml")
 SETTINGS: Final = (HANDSHAKE_MAX_AGE, UPLINK_INTERFACE)
 
-__all__ = ["ACTIVATING", "APPLYING", "Applied", "ApplyBack", "ApplyHow", "ApplyWhy", "Env", "FollowState",
+__all__ = ["ACTIVATING", "APPLYING", "Applied", "ApplyBack", "ApplyHow", "ApplyWhy", "ConfSeen", "Env", "FollowState",
            "Followed", "HANDSHAKE_MAX_AGE", "Handshake", "Healed", "INSTALL_WAIT_S", "LINK_PROBE_S", "Link", "LinkPeer",
            "Mark", "NamedSet", "Plumbing", "Probe", "REASSERT_GAP_S", "REASSERT_WAIT_S",
            "ReassertState", "ReassertWhy", "Reasserted", "Recovered", "SETTINGS", "SkipWhy", "SshPort", "Stale",

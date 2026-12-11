@@ -18,7 +18,7 @@ from awgbot.agent.gw.host.facts import Facts
 from awgbot.agent.gw.host.follow import Follower
 from awgbot.agent.gw.host.issued import Issued
 from awgbot.agent.gw.host.lock import Reasserter
-from awgbot.agent.gw.host.model import (Applied, Env, Followed, Healed, Link, LinkPeer, Plumbing, Probe, ReassertWhy,
+from awgbot.agent.gw.host.model import (Applied, ConfSeen, Env, Followed, Healed, Link, LinkPeer, Plumbing, Probe, ReassertWhy,
                                         Reasserted, Recovered, Stale, UnitState, Uplink, UplinkPut)
 from awgbot.agent.gw.host.month import Month
 from awgbot.agent.gw.host.probe import Prober, reads
@@ -60,6 +60,9 @@ class GwHost:
 
     def plumbing(self) -> Plumbing:
         return self._facts.seen().plumbing
+
+    def conf_seen(self) -> ConfSeen:
+        return self._facts.conf_seen()
 
     def issued(self) -> Moment | None:
         return self._issued.issued()

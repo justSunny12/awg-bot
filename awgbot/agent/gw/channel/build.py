@@ -11,8 +11,9 @@
 - `host` — `gw.host.api.Api`: `link_conf()` (на каждую попытку: ключ подписи — из `PrivateKey` секции
   `[Interface]`, свой адрес линка — из её `Address`, первая запись IPv4 /30 → адрес сервера в /30; `None` — конфига
   линка нет), `link()` (свой адрес линка — только когда в конфиге его нет; «линк жив» — `Server.carries`), `env()` (порт
-  канала `channel_port`; не прочитан или `None` — порт по умолчанию `wire.gwchan.link.DEFAULT_PORT`), `plumbing()`
-  (такт `watch`: есть ли конфиг линка — по штампу `contract`: `""` — нет, `None` — не узнать);
+  канала `channel_port`; не прочитан или `None` — порт по умолчанию `wire.gwchan.link.DEFAULT_PORT`; такт `watch`
+  перечитывает его, только когда сменился порт в выжимке обхода), `conf_seen()` (такт `watch`: есть ли конфиг
+  линка — по штампу `contract` и отпечатку `link_print`: `""` — нет, `None` — не узнать; порт канала последнего обхода);
 - `updates` — `updates.api.Api`: `alive(reason="channel")` на первое подписанное слово сервера в каждой новой сессии;
 - `parts` — место порта `needs.Part`: части кортежем в порядке слоёв; берётся при каждой новой сессии и при чтении порта (не при сборке). Слово, названное двумя частями, слово самого канала
   (`role`, `need_release`, `ask`, `pong`, `rst_done`) или слово стороны шлюза в `Part.words()` — `AssemblyError` в долгой
@@ -39,7 +40,8 @@
 
 Модуль объявляет ядру: долгую задачу `gw.channel.session` (`Task.run(stop)` — цикл подключения в своём потоке;
 остановка — `stop.set()`: пауза будится, открытая сессия закрывается без дообработки прочитанного), такт
-`gw.channel.watch` (`OnDemand`, `wake=("gw.host",)`; может вернуть момент — досчитать «конфига линка нет») и такт
+`gw.channel.watch` (`OnStart`, `wake=("gw.host",)`: первый запуск — на старте процесса, дальше — коммитом `gw.host`
+и своим моментом: досчитать «конфига линка нет», шаг пробы жизни сервера) и такт
 `gw.channel.relay` (`OnStart` и побудка приёмом передачи копии: ждёт её исхода синхронно, через шов `wait`; агент
 останавливается — ход выходит, не решая, запись доведёт следующий старт).
 
@@ -86,7 +88,7 @@ from awgbot.agent.gw.channel.store import MODULE, Store
 from awgbot.agent.gw.channel.transport import Tcp, Transport
 from awgbot.agent.gw.channel.watch import Watch
 from awgbot.agent.gw.host import api as host_api
-from awgbot.agent.kernel.sched import Job, OnDemand, OnStart, Task
+from awgbot.agent.kernel.sched import Job, OnStart, Task
 from awgbot.agent.kernel.wiring import Base, Bind, Built
 from awgbot.agent.updates import api as updates_api
 
@@ -109,7 +111,7 @@ def build(base: Base, *, host: host_api.Api, updates: updates_api.Api, parts: Bi
     client = Client(ctx, Inbound(ctx, relay))
     watch = Watch(ctx)
     return Built[Api](NAME, Api, Channel(ctx, relay),
-                      jobs=(Job(WATCH_JOB, OnDemand(), watch.tick, wake=("gw.host",)),
+                      jobs=(Job(WATCH_JOB, OnStart(), watch.tick, wake=("gw.host",)),
                             Job(RELAY_JOB, OnStart(), relay.tick)),
                       tasks=(Task(SESSION_TASK, client.run),))
 

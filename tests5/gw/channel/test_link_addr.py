@@ -78,7 +78,7 @@ def test_the_watch_tick_does_not_read_the_secret_link_conf(ch):
         ch.st.sched.run_woken()
         ch.st.tick("gw.channel.watch")
     assert len(ch.scene.host.calls_of("link_conf")) == before, "такт наблюдения читает секретный конфиг линка"
-    assert ch.scene.host.calls_of("plumbing"), "такт наблюдения не смотрел факты обхода"
+    assert ch.scene.host.calls_of("conf_seen"), "такт наблюдения не смотрел факты обхода"
 
 
 def test_an_unread_conf_in_the_last_walk_never_retires_the_client(ch):
@@ -109,9 +109,9 @@ def test_an_unread_walk_does_not_reset_the_gone_count(ch):
     assert srv.peer.wait_closed(), "непрочитанный обход сбросил счёт «конфига нет»"
 
 
-def test_a_plumbing_refusal_leaves_the_session(ch):
+def test_an_unread_walk_summary_leaves_the_session(ch):
     srv = ch.open()
-    ch.scene.host.reset("plumbing").raises("plumbing", ApiError("unavailable", {"via": "core", "why": "connect"}))
+    ch.scene.host.reset("conf_seen").raises("conf_seen", ApiError("unavailable", {"via": "core", "why": "connect"}))
     ch.scene.conf = None
     for _ in range(3):
         ch.st.tick("gw.channel.watch")

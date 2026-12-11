@@ -28,7 +28,7 @@ import dataclasses
 import logging
 from typing import Callable, Final
 
-from awgbot.agent.gw.host.model import Link, Plumbing, Probe, Uplink
+from awgbot.agent.gw.host.model import ConfSeen, Link, Plumbing, Probe, Uplink
 from awgbot.agent.gw.host.month import Month
 from awgbot.agent.gw.host.store import Alive, Seen, Store, WriteFailed
 from awgbot.agent.kernel.clock import Clock
@@ -58,6 +58,10 @@ class Facts:
         with self._store.snapshot():
             got = self._store.seen()
         return got if got is not None else self.blank()
+
+    def conf_seen(self) -> ConfSeen:
+        with self._store.snapshot():
+            return self._store.conf_seen()
 
     def observed(self, probe: Probe, calm: Callable[[], bool] = lambda: True) -> Link:
         """Запомнить факты такта, досчитать месячный счёт линка по его счётчикам, живость и «лежит с». Пишет в

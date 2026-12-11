@@ -3,10 +3,11 @@
 Что из договора (`gw/channel/{api,model}.py`): двенадцать операций; порты `Part` (части со словами, перечень сборки в
 порядке слоёв); долгая задача
 `gw.channel.session` (цикл подключения с паузами `SESSION_PAUSES_S` и сдвигом ±40 %); такт `gw.channel.watch`
-(`OnDemand`, `wake=("gw.host",)`); нужды — `gw.host.env()` (порт канала), `gw.host.link_conf()` (ключ подписи из
+(`OnStart`, `wake=("gw.host",)`: стенд исполняет его сам — `st.tick`, планировщик стенда старта не знает); нужды — `gw.host.env()` (порт канала), `gw.host.link_conf()` (ключ подписи из
 закрытого ключа линка и свой адрес линка из `Address` → адрес сервера `wire.gwchan.link.link_hosts`), `gw.host.link()`
-(свой адрес линка, когда в конфиге его нет; линк жив), `gw.host.plumbing()` (есть ли конфиг линка — штамп
-`contract` и отпечаток `link_print` последнего обхода), `updates.alive(reason="channel")`; хранилище
+(свой адрес линка, когда в конфиге его нет; линк жив), `gw.host.conf_seen()` (есть ли конфиг линка — штамп
+`contract` и отпечаток `link_print` последнего обхода; порт канала того же обхода — `Scene.walk_port`, по умолчанию
+тот же, что в юните), `updates.alive(reason="channel")`; хранилище
 `st_gw_channel` (`server`, `queue`, `retry`, `relay`); событие одно — `evt_gateway_copy_relay` (исход передачи
 копии), его доводит такт `gw.channel.relay` (`OnStart` и побудка приёмом): стенд запускает такт сам (`Ch.relay_tick`)
 в своём потоке — такт ждёт исхода синхронно.
@@ -47,7 +48,7 @@ from typing import Any, Callable, Iterable, Mapping
 from awgbot.agent.gw.channel import needs as channel_needs
 from awgbot.agent.gw.channel.model import SESSION_PAUSES_S, Server, State
 from awgbot.agent.gw.host import api as gw_host_api
-from awgbot.agent.gw.host.model import Env, Link, Plumbing
+from awgbot.agent.gw.host.model import ConfSeen, Env, Link, Plumbing
 from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.wire.gwchan import link as wlink
@@ -62,6 +63,7 @@ NAME = "gw.channel"
 TASK = "gw.channel.session"
 WATCH = "gw.channel.watch"
 RELAY = "gw.channel.relay"
+UNIT = object()                                      # `Scene.walk_port`: выжимка обхода следует за юнитом
 MARK = "installed"                                   # слово-метка «всё, что ушло раньше, уже пришло»
 
 # закрытый ключ линка — заглушка, собранная в коде (base64 от 32 байт)
@@ -92,6 +94,9 @@ class Scene:
         self.host.answer_with("link_conf", lambda: None if self.conf is None else LinkConf(conf=self.conf))
         self.host.answer_with("link", self._link)
         self.host.answer_with("plumbing", self._plumbing)
+        self.walk_port: Any = UNIT                   # порт канала в выжимке обхода; `UNIT` — тот же, что в юните
+        self.port_read = True                        # выжимка знает строки юнита (`ConfSeen.port_read`)
+        self.host.answer_with("conf_seen", self._conf_seen)
         self.updates = fake(updates_api.Api, "updates.Api")
         self.updates.answer("alive", True)
         self.parts: list[Any] = []
@@ -116,6 +121,12 @@ class Scene:
             contract, print_ = "1", prints.link_print(self.conf)
         return Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr=None, router=None,
                         installed=True, contract=contract, link_print=print_)
+
+    def _conf_seen(self) -> ConfSeen:
+        p = self._plumbing()
+        port = self.port if self.walk_port is UNIT else self.walk_port
+        return ConfSeen(contract=p.contract, link_print=p.link_print, channel_port=port if self.port_read else None,
+                        port_read=self.port_read)
 
     def log(self, *entry: Any) -> None:
         with self.lock:

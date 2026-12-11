@@ -5,7 +5,8 @@
 - `conf_seen` — выжимка того, что читают такты, будимые коммитом модуля (`gw.channel.watch`): штамп и отпечаток
   стоящего конфига линка (`Plumbing.contract`, `.link_print`) и порт канала из строк юнита того же обхода
   (`Env.channel_port`; строки ещё ни разу не прочитаны — поля нет). Ключ-данные: пишется вместе с `seen` и только
-  при смене выжимки, так что коммит «данные» бывает лишь тогда, когда сторожу канала есть что увидеть;
+  при смене выжимки, так что коммит «данные» бывает лишь тогда, когда сторожу канала есть что увидеть; сторож
+  её и читает (`conf_seen()` договора), чтобы не ходить к службе хоста за строками юнита каждым тактом;
 - `alive` — живость линка для `peers.alive` (`Alive`): итог и момент последнего замера, «линк лежит с»;
 - `month`, `month_got` — месячный счёт линка (накопитель `month.py`) и месяц, цифры которого уже продолжены
   блоком копии с сервера;
@@ -29,14 +30,14 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Callable, ContextManager, Final, Mapping
 
-from awgbot.agent.gw.host.model import Env, Link, Plumbing, Uplink
+from awgbot.agent.gw.host.model import ConfSeen, Env, Link, Plumbing, Uplink
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.errors import WriteBusy
 from awgbot.agent.kernel.state import State, table_of
 from awgbot.proto import codec
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Moment
+from awgbot.proto.types import Moment, Port
 
 OWNER: Final = "agent.gw.host"
 MODULE: Final = "gw.host"
@@ -127,6 +128,21 @@ class Store:
             doc["channel_port"] = was["channel_port"]
         if doc != was:                                  # уже прочитано: второго чтения у `skip_same` не нужно
             self._state.put(CONF_SEEN, json.dumps(doc, sort_keys=True))
+
+    def conf_seen(self) -> ConfSeen:
+        """Выжимка `conf_seen` (см. шапку); записи нет — всё «не узнать». Поле не по форме — «не узнать» у него:
+        порт, который не разобрать, — не «порт не назван» (тот повёл бы сессию на порт по умолчанию)."""
+        raw = _json(self._state.get(CONF_SEEN))
+        doc = raw if isinstance(raw, dict) else {}
+
+        def text(name: str) -> str | None:
+            v = doc.get(name)
+            return v if isinstance(v, str) else None
+        port = doc.get("channel_port")
+        known = port if isinstance(port, int) and not isinstance(port, bool) else None
+        read = "channel_port" in doc and (port is None or known is not None)
+        return ConfSeen(contract=text("contract"), link_print=text("link_print"),
+                        channel_port=None if known is None else Port(known), port_read=read)
 
     def seen_change(self, change: Callable[[Seen], Seen]) -> None:
         """Поправить факты последнего такта одной транзакцией (чтение и запись — без такта между ними); такта не

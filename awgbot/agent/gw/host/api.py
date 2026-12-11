@@ -19,7 +19,7 @@ from __future__ import annotations
 from typing import Annotated, Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
-from awgbot.agent.gw.host.model import (Applied, Env, Followed, Healed, Link, LinkPeer, Plumbing, Probe, ReassertWhy,
+from awgbot.agent.gw.host.model import (Applied, ConfSeen, Env, Followed, Healed, Link, LinkPeer, Plumbing, Probe, ReassertWhy,
                                         Reasserted, Recovered, Stale, UnitState, Uplink, UplinkPut)
 from awgbot.agent.wire.gwchan.doc import EnvPut, LinkConf, UplinkConf
 from awgbot.proto.ops import act, read
@@ -49,6 +49,15 @@ class Api(Protocol):
         транзакция, сменившая конфиг, — `model.Plumbing`). До первого такта — «не узнать»
         (юнит и пометка `unknown`, автозапуск и факты обхода `None`).
         Монитор зовёт соседей после `observed` в том же такте — они видят поля этого такта. Мгновенная."""
+
+    @read
+    @internal
+    def conf_seen(self) -> ConfSeen:
+        """Выжимка последнего обхода — то, запись чего будит сторожа канала (`model.ConfSeen`): штамп и отпечаток
+        стоящего конфига линка и порт канала из строк юнита. Порт здесь — по последнему обходу, а не по юниту
+        сейчас: документ сервера меняет юнит, не трогая выжимку, поэтому сменившийся порт выжимки — повод
+        перечитать юнит живьём (`env`), а не сам порт. До первого такта — «не узнать». Только база, хост не
+        читается. Зовёт `gw.channel`. Мгновенная."""
 
     @read
     @internal
@@ -260,7 +269,7 @@ class Api(Protocol):
         перенесено ли. Зовёт `gw.keep`. Мгновенная."""
 
 
-_ALL: Final = frozenset({"link", "uplink", "plumbing", "issued", "owed", "uplink_pending", "probe", "unit", "env", "link_conf",
+_ALL: Final = frozenset({"link", "uplink", "plumbing", "conf_seen", "issued", "owed", "uplink_pending", "probe", "unit", "env", "link_conf",
                          "uplink_conf", "link_peer", "observed", "heal", "reassert", "apply", "uplink_put",
                          "uplink_keys_put", "uplink_recover", "link_switch", "uplink_follow",
                          "quarantine_put", "install", "issued_raise", "month_merge"})

@@ -2,8 +2,8 @@
 порт канала в юните сменился — переподключиться на новый, конфига линка нет — погасить клиента. Коммит «данные»
 `gw.host` даёт, только когда сменились штамп или отпечаток конфига линка либо порт канала в юните — ровно то, что
 такт читает; такт монитора без таких перемен его не будит, а проба жизни сервера тянется своим моментом. Первый
-запуск — побудкой с начала долгой задачи сессии: память такта у нового процесса пуста, а выжимка `gw.host` в базе
-пережила перезапуск, и коммита о ней не будет.
+запуск — на старте процесса (расписание `OnStart`): память такта у нового процесса пуста, а выжимка `gw.host` в
+базе пережила перезапуск, и коммита о ней не будет.
 
 Проба жизни сервера. Жёсткий отказ сервера (питание, сброс ВМ) не шлёт FIN, а канал в простое сам ничего не
 отправляет и RST не получит: сессия висела бы «открытой», а сервер, поднявшись, ждал бы шлюз, который считает себя на
@@ -14,8 +14,8 @@
 пока собирает части, и проба порвала бы передачу. Такт возвращает момент следующего шага пробы — от такта монитора,
 который его будит, проба не зависит. Чаще не пробуем: роль пробы аварийная, а ровный частый ритм — маячок на линке.
 
-Конфиг линка пропал. Есть ли он, такт узнаёт из несекретных фактов последнего обхода `gw.host`
-(`plumbing().contract` и `link_print`: оба пусты — конфига нет, оба `None` — не прочитан); секретный конфиг ради
+Конфиг линка пропал. Есть ли он, такт узнаёт из выжимки последнего обхода `gw.host` (`conf_seen()`: штамп
+`contract` и отпечаток `link_print`; оба пусты — конфига нет, оба `None` — не прочитан); секретный конфиг ради
 «есть ли он» не читается. Мгновение — это перезапись (документ с сервера, смена ключей): сессию не трогаем. Дольше
 `LINK_GONE_S` — обвязку сняли: сессия закрыта, клиент не стучится в несуществующий линк. Конфиг вернулся (шлюз
 подключили снова командой — без перезапуска агента) — клиент поднимается и подключается сразу, как только обход это
@@ -24,6 +24,16 @@
 Порт канала сменился. Документ сервера поменял порт канала в юните обвязки (сервер какое-то время слушает оба):
 открытая сессия на прежнем порту закрывается, новая попытка — сразу на новый (`reconnect`). Сверяется только сессия,
 чей порт взят из юнита; сессия сопряжения идёт на порт из токена и юнитом не меряется. Юнит не прочитан — ничего.
+Юнит живьём такт читает не каждым запуском, а только когда порт канала в выжимке обхода не тот, что при прошлом
+живом чтении, или сессия стоит не на порту, который то чтение дало (и на первом взгляде процесса): проба будит такт
+своим моментом, и чтение службы хоста на каждом её шаге было бы впустую. Порт сессии сверяется потому, что клиент
+выбирает его сам при каждой попытке: юнит не прочитался — сессия на порту по умолчанию, и ближайший такт её
+возвращает. Ограничение: юнит сменился и вернулся между обходами (выжимка всё время та же), а такт успел прочитать
+юнит, пока сессия стояла на новом порту, — память совпадает с сессией, и такт её больше не читает: сессия остаётся
+на том порту, пока сервер его слушает (срок прежнего порта у сервера). Самой выжимке как порту не верим: документ
+сервера меняет юнит, не трогая её, и клиент,
+переподключившийся сам на новый порт, по старой выжимке получил бы лишний обрыв. Юнит не прочитался — память
+взгляда не обновляется: следующий такт прочитает снова.
 """
 from __future__ import annotations
 
@@ -34,6 +44,7 @@ from typing import Final
 from awgbot.agent.gw.channel._ctx import Ctx
 from awgbot.agent.gw.channel.client import SHIFT
 from awgbot.agent.gw.channel.model import LINK_GONE_S, PONG_S, PROBE_QUIET_S
+from awgbot.agent.gw.host.model import ConfSeen
 from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.link import DEFAULT_PORT
 from awgbot.proto.types import Moment
@@ -46,25 +57,29 @@ class Watch:
         self._ctx: Final = ctx
 
     def tick(self) -> Moment | None:
-        conf = self._conf()
-        self._port()
+        seen = self._seen()
+        conf = self._conf(seen)
+        self._port(seen)
         probe = self._probe()
         due = [s for s in (conf, probe) if s is not None]
         return self._ctx.clock.after(min(due)) if due else None
 
-    def _conf(self) -> int | None:
+    def _seen(self) -> ConfSeen | None:
+        """Выжимка последнего обхода `gw.host`; не прочиталась — `None` (не узнать ≠ нет)."""
+        try:
+            return self._ctx.host.conf_seen()
+        except Exception as e:                            # noqa: BLE001 — не узнать ≠ нет
+            log.debug("канал линка: выжимка обхода не прочитана: %s", e)
+            return None
+
+    def _conf(self, seen: ConfSeen | None) -> int | None:
         ctx = self._ctx
         live = ctx.live
-        try:
-            plumbing = ctx.host.plumbing()
-        except Exception as e:                            # noqa: BLE001 — не узнать ≠ нет
-            log.debug("канал линка: обвязка не прочитана: %s", e)
-            return None
-        if plumbing.contract is None and plumbing.link_print is None:
+        if seen is None or (seen.contract is None and seen.link_print is None):
             return None                                   # конфиг линка последний обход не прочитал — не узнать ≠ нет
         # несекретные факты того же чтения конфига: штамп или отпечаток есть — конфиг стоит (без штампа, но
         # разбирается — тоже стоит; со штампом, но не разбирается — тоже)
-        present = bool(plumbing.contract) or bool(plumbing.link_print)
+        present = bool(seen.contract) or bool(seen.link_print)
         if present:
             live.gone_since = None
             if live.retired:
@@ -88,18 +103,24 @@ class Watch:
             sess.close()
         return None
 
-    def _port(self) -> None:
+    def _port(self, seen: ConfSeen | None) -> None:
         ctx = self._ctx
         live = ctx.live
         sess = live.sess
         if sess is None or not live.port_env or live.port is None:
             return
+        # выжимка не прочиталась — юнит читается, как при смене: «не узнать» не значит «то же»
+        look = None if seen is None else (seen.port_read, seen.channel_port)
+        if look is not None and live.seen_port == (look, live.port):
+            return                                        # выжимка та же и сессия на порту того чтения
         try:
             port = ctx.host.env().channel_port
         except Exception as e:                            # noqa: BLE001 — не узнать: сессию не трогаем
             log.debug("канал линка: порт канала из юнита не прочитан: %s", e)
             return
         want = int(port) if port else DEFAULT_PORT
+        if look is not None:
+            live.seen_port = (look, want)
         if want != live.port and live.sess is sess:
             log.info("канал линка: порт канала сменился (%s → %s) — переподключаюсь", live.port, want)
             live.redial()
