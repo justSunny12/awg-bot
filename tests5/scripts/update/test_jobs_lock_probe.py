@@ -260,6 +260,15 @@ def test_a_finished_update_takes_the_work_folder_away(tmp_path, work):
     assert not base.exists()
 
 
+def test_an_update_that_wipes_the_data_takes_the_work_folder_away_too(tmp_path, work):
+    base, tgz = work
+    tgz.write_bytes(b"DUMMY archive"); Path(f"{tgz}.sig").write_bytes(b"DUMMY")
+    host = _Cross(tmp_path, new="5.0.1", prev="5.0.0", floor="5.0.0")
+    r = host.run("__post_update", "1", env={"AWG_UPDATE_CLEANUP": str(tgz)})
+    assert r.returncode == 1, r.stdout + r.stderr       # итог удаления данных — отказ «запусти reconfigure»
+    assert not base.exists()
+
+
 def test_a_folder_not_of_the_host_service_or_a_link_is_left(tmp_path):
     other = Path(tempfile.mkdtemp(dir="/tmp", prefix="awgt-work-"))
     target = Path(tempfile.mkdtemp(dir="/tmp", prefix="awgt-target-"))

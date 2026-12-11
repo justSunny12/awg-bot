@@ -181,7 +181,7 @@ def test_a_pair_without_a_signature_gives_a_kit_without_one_and_says_so(capsys, 
 @pytest.mark.parametrize("kw", [{"seed": STRANGER}, {"version": "5.0.0"}], ids=["foreign-signature", "other-version"])
 def test_a_refused_pair_names_the_way_out_and_not_a_missing_pair(capsys, tmp_path, kw):
     rc, _out, err = _run(capsys, _root(tmp_path, **kw), _cache(tmp_path))
-    assert rc == agentcli.RC_REFUSED and cli.HINT in err and cli.NO_PAIR not in err
+    assert rc == agentcli.RC_REFUSED and cli.HINT.format(ver=VER) in err and cli.NO_PAIR not in err
 
 
 @pytest.mark.parametrize("kw", [{"seed": STRANGER}, {"version": "5.0.0"}, {"pair": False}],

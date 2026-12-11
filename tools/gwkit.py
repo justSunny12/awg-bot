@@ -5,9 +5,9 @@ tools/gwkit.py — `awg-bot gw-kit --stdout` на сервере AWG: поста
         'cat > /root/awg-gw-kit.sh && sh /root/awg-gw-kit.sh --join <токен AWGJ1…>'
 
 Кит — один sh-файл: архив выпуска, которым ставилась эта версия сервера, с его подписью (пара в
-`<каталог установки>/.release`, её кладут первая установка и обновление), и исходники AmneziaWG ровно
-по `install/awg.lock` поставки. Ни ключей, ни токенов, ни адресов внутри нет: трубу можно гнать через
-любой компьютер.
+`<каталог установки>/.release`, её кладут первая установка и обновление, возвращает откат кода), и
+исходники AmneziaWG ровно по `install/awg.lock` поставки. Ни ключей, ни токенов, ни адресов внутри нет:
+трубу можно гнать через любой компьютер.
 
 Код — только из пары: архив, собранный из установки, — не архив выпуска, подпись к нему не подходит, и
 шлюз с ключами подписи потом не обновился бы. Пары нет или она не от этой установки (версия архива не та,
@@ -60,8 +60,10 @@ END: Final = "#__AWG_KIT_END__"
 EOF_MARK: Final = "#__AWG_KIT_EOF__"                     # последняя строка кита: файл дошёл целиком
 USAGE: Final = ("usage: awg-bot gw-kit --stdout | ssh root@ШЛЮЗ "
                 "'cat > /root/awg-gw-kit.sh && sh /root/awg-gw-kit.sh --join <токен AWGJ1…>'")
-HINT: Final = "обнови сервер AWG до выпуска или поставь заново"
-NO_PAIR: Final = f"пары выпуска нет — {HINT}"
+HINT: Final = "пару v{ver} положат обновление сервера AWG или установка заново"        # .format(ver=версия сервера)
+# пары нет и после отката, который снял пару снятой версии, а прежней не нашёл: не «обнови до выпуска» —
+# сервер уже на выпуске; то же в подсказке HINT для пары не той версии или с отвергнутой подписью
+NO_PAIR: Final = "пары выпуска на сервере AWG нет — её положат обновление сервера AWG или установка заново"
 UNSIGNED: Final = ("[awg-bot] подписи выпуска в наборе нет — шлюз с установленным агентом его не примет, годится "
                    "только для новой установки")
 ABSENT: Final = ("[awg-bot] выпуск команды подключения не узнать у агента — версию поставки сверит установщик "
@@ -165,9 +167,9 @@ def release_pair(root: Path, ver: str) -> tuple[bytes, bytes]:
     try:
         got = verify.archive_version(io.BytesIO(code))
     except verify.Refused as e:
-        raise KitError(f"архив выпуска {path}: {e.words()} — {HINT}") from None
+        raise KitError(f"архив выпуска {path}: {e.words()} — {HINT.format(ver=ver)}") from None
     if got != ver:
-        raise KitError(f"архив выпуска — v{got}, а сервер AWG — v{ver}: {HINT}")
+        raise KitError(f"архив выпуска — v{got}, а сервер AWG — v{ver}: {HINT.format(ver=ver)}")
     try:
         sig = path.with_name(path.name + ".sig").read_bytes()
     except FileNotFoundError:
@@ -180,7 +182,7 @@ def release_pair(root: Path, ver: str) -> tuple[bytes, bytes]:
             verify.verify(io.BytesIO(code), sig, verify.trusted(keys))
         except verify.Refused as e:
             raise KitError(f"подпись выпуска не принята: {e.words()} — шлюз такой архив не поставит; "
-                           f"{HINT}") from None
+                           f"{HINT.format(ver=ver)}") from None
     return code, sig
 
 

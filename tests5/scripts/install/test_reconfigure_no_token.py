@@ -73,7 +73,8 @@ class _Host:
         """Вторая половина обновления с удалением данных — настоящая ветка удаления `cmd_post_update`; шаги до
         неё (снимок, окружение, удержание) — пустые."""
         quiet = ("require_root", "post_update_rescue", "update_post_mark", "prev_units_save", "prev_data_begin",
-                 "ui_store_drop", "update_env_steps", "link_unit_refresh", "update_hold_drop", "update_done")
+                 "prev_release_save", "ui_store_drop", "update_env_steps", "link_unit_refresh", "update_hold_drop", "update_done",
+                 "release_keep", "update_cleanup_drop", "update_work_drop")
         prog = "\n".join([*self._head(), *(f'{n}() {{ :; }}' for n in quiet),
                           'hold_id() { echo 1; }; update_crosses_floor() { return 1; }',
                           sh_func(SRC, "cmd_post_update"), "cmd_post_update 1"])
