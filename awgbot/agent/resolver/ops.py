@@ -39,14 +39,22 @@ class Resolver:
         return self._users.moving_start(iface)
 
     def moving_promote(self, old: IfName) -> Addr4 | None:
-        addr = self._users.moving_promote(old)
         # резолвер администратора отдаёт остальное резолверу пользователей — на новый адрес сразу, а не при
-        # следующем старте (у устройств администратора иначе нет DNS); его отказ финал не отменяет
+        # следующем старте (у устройств администратора иначе нет DNS); его отказ финал не отменяет. Подтяжка — и при
+        # отказе снятия прежнего адреса: выдаваемые адреса к этому мигу уже переписаны
+        try:
+            addr = self._users.moving_promote(old)
+        except Exception:
+            self._ensure()
+            raise
+        self._ensure()
+        return addr
+
+    def _ensure(self) -> None:
         try:
             self._admin.ensure()
         except Exception as e:                              # noqa: BLE001
             log.warning("финал переезда: резолвер администратора не подтянут: %s", e)
-        return addr
 
     # ── резолвер администратора ──────────────────────────────────────────────
 

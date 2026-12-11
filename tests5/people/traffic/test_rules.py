@@ -28,12 +28,12 @@ def rules() -> dict[str, Rule]:
 
 OPS = {"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online", "handshakes",
        "rf_by_profile", "rf_state", "bonus", "limit_device_put", "limit_profile_put",
-       "limit_device_check", "period_reset", "recheck"}
+       "limit_device_check", "poll_now", "period_reset", "recheck"}
 READS = {"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online", "handshakes",
          "rf_by_profile", "rf_state", "bonus", "limit_device_check"}
 
 
-def test_the_contract_has_exactly_the_seventeen_operations():
+def test_the_contract_has_exactly_the_eighteen_operations():
     ops = ops_of(traffic_api.Api, "traffic")
     assert set(ops) == OPS
     assert {n for n in ops if kind_of(ops[n]) == "read"} == READS
@@ -80,6 +80,12 @@ def test_a_profile_limit_is_set_by_the_admin_from_the_chat(rules):
 def test_operations_for_modules_are_internal(rules, op):
     """Сверка, обнуление периода, пересчёт причин с провода — счётчики и причины правит чужая команда."""
     assert rules[op] == Rule(), f"traffic.{op} открыта с провода"
+
+
+def test_the_extra_poll_is_for_the_admin_from_the_chat(rules):
+    """Внеочередной опрос зовёт бот перед чтением плана завершения переезда — только администратор и только из чата
+    (с терминала опрос идёт тактом)."""
+    assert rules["poll_now"] == Rule(roles=ADMINS, via=CHAT)
 
 
 def test_the_profile_limit_tells_by_default():

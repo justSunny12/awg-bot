@@ -15,7 +15,7 @@
   (`host.awg_gen`, `host.awg_gen_put`, `host.awg_prune`, `unit.restart`, `job.running` — идёт ли задание подъёма
   интерфейса, по умолчанию нет; `HostGen` — файл поколения: читается то, что записано);
 - `peers` — `ifaces`, `heads` (конфиги каталога AWG: занятые порты и подсети), `params`, `iface_define`,
-  `iface_promote`, `iface_retire`; `traffic` — `handshakes`; `resolver` — `moving_start`, `moving_promote`,
+  `iface_promote`, `iface_retire`; `traffic` — `handshakes`, `poll_now`; `resolver` — `moving_start`, `moving_promote`,
   `users`;
 - исполнения портов нижних (`migration/serves.py`): `Relocation(migration_api)` — порт `devices.Relocation`,
   `Window(migration_api)` — порт `peers.Window`, `Generation(migration_api)` — порт `configs.Generation`;
@@ -166,16 +166,27 @@ class Peers:
 
 
 class Traffic:
-    """Рукопожатия записей (`traffic.handshakes`)."""
+    """Рукопожатия записей (`traffic.handshakes`) и внеочередной опрос (`traffic.poll_now`): `seen` — отметки,
+    которые опрос уже записал в базу, `kernel` — рукопожатия в ядре, которые запишет только следующий опрос."""
 
     def __init__(self) -> None:
         self.seen: dict[int, Moment] = {}
+        self.kernel: dict[int, Moment] = {}
         self.api = fake(traffic_api.Api, "traffic.Api")
         self.api.answer_with("handshakes", lambda devices: [Handshake(device=d, at=self.seen.get(int(d)))
                                                             for d in devices])
+        self.api.answer_with("poll_now", self._poll)
+
+    def _poll(self) -> None:
+        self.seen.update(self.kernel)
+        self.kernel.clear()
 
     def online(self, device: Any, at: Any = None) -> None:
         self.seen[int(device)] = moment(at)
+
+    def fresh(self, device: Any, at: Any = None) -> None:
+        """Запись вышла на связь после последнего опроса: рукопожатие есть в ядре, в базе отметки ещё нет."""
+        self.kernel[int(device)] = moment(at)
 
 
 def resolver_fake() -> Any:

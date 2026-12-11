@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.resolver import model as resolver_model
 from awgbot.agent.resolver.model import Dns
 from awgbot.core.model import Ran
@@ -213,6 +214,59 @@ def test_a_repeated_moving_promote_drops_the_old_address_and_pulls_the_admin_wit
     assert host.calls_of("dns.admin_ensure"), "повтор не подтянул резолвер администратора"
 
 
+def _promote_host(*, state_refused: bool = False) -> FakeHost:
+    host = FakeHost()
+    if state_refused:
+        host.refuse("dns.users_state", "failed", why="read")
+    else:
+        host.answer("dns.users_state", _make.users_dns(listen=(OWN, TWIN)))
+    host.answer("dns.admin_state", _make.admin_dns())
+    host.answer("dns.admin_ensure", Ran(end="ok", how="done"))
+    _make.started(host, "dns.users_listen_drop")
+    return host
+
+
+def test_an_unread_listen_list_on_moving_promote_refuses_after_switching_and_pulling_the_admin(tmp_path):
+    """«Не узнать», слушается ли прежний адрес, — не «снят»: отказ наверх, переезд держит прежний интерфейс до
+    повтора. Выдаваемые адреса к этому мигу переписаны — резолвер администратора подтягивается и при отказе."""
+    host = _promote_host(state_refused=True)
+    st = _make.resolver_stand(tmp_path, host=host, moving=True, settings={"app.awg.migration_dns": TWIN})
+    with pytest.raises(HostRefused):
+        st.api.moving_promote(MAIN)
+    assert st.conf.get(resolver_model.DNS1) == TWIN, "отказ чтения слушателей откатил выдаваемые адреса"
+    # второе чтение слушателей — подтяжка резолвера администратора (она сама откажет на том же чтении)
+    assert host.ops().count("dns.users_state") == 2, "при отказе снятия резолвер администратора не подтягивался"
+
+
+def test_a_refused_drop_on_moving_promote_refuses_after_pulling_the_admin(tmp_path):
+    host = _promote_host()
+    _make.job_done(host, end="refused", why="dnsmasq_test")
+    st = _make.resolver_stand(tmp_path, host=host, moving=True)
+    with pytest.raises(ApiError) as e:
+        st.api.moving_promote(MAIN)
+    assert _why(e) == ("failed", resolver_model.SCRIPT), "отказ снятия прежнего адреса проглочен"
+    assert host.calls_of("dns.admin_ensure"), "при отказе снятия резолвер администратора не подтянут"
+
+
+def test_a_drop_not_started_on_moving_promote_refuses(tmp_path):
+    host = _promote_host()
+    host.reset("dns.users_listen_drop").refuse("dns.users_listen_drop", "busy", why="job")
+    st = _make.resolver_stand(tmp_path, host=host, moving=True)
+    with pytest.raises(HostRefused):
+        st.api.moving_promote(MAIN)
+    assert host.calls_of("dns.admin_ensure")
+
+
+def test_the_last_address_on_moving_promote_is_an_answer_not_a_refusal(tmp_path):
+    """Последний адрес служба хоста не снимает никогда: повтор шёл бы вечно, а прежний интерфейс не снимался бы."""
+    host = _promote_host()
+    _make.job_done(host, end="refused", why="last_addr")
+    st = _make.resolver_stand(tmp_path, host=host, moving=True, settings={"app.awg.migration_dns": TWIN})
+    assert st.api.moving_promote(MAIN) == TWIN, "отказ «последний адрес» стал отказом шага"
+    assert host.calls_of("dns.users_listen_drop") == [{"addr": OWN}]
+    assert host.calls_of("dns.admin_ensure")
+
+
 def test_the_admin_upstream_is_the_main_address_when_it_is_listened(tmp_path):
     """Апстрим резолвера администратора — адрес в подсети основного, а не первый слушаемый: первый мог
     умереть с прежним интерфейсом."""
@@ -251,6 +305,8 @@ def test_moving_start_without_need_clears_the_address_of_a_cancelled_window(tmp_
     st = _make.resolver_stand(tmp_path, moving=True, settings={"app.awg.migration_dns": TWIN})
     assert st.api.moving_start(MOVING) is None
     assert st.conf.get(resolver_model.MOVING_DNS) == "", "устаревший адрес двойников остался"
+    _make.started(st.fakehost, "dns.users_listen_drop")       # адрес основного — единственный слушаемый
+    _make.job_done(st.fakehost, end="refused", why="last_addr")
     assert st.api.moving_promote(MAIN) is None and st.conf.get(resolver_model.DNS1) == "1.1.1.1"
 
 

@@ -7,8 +7,10 @@
 
 Окно переезда: перед рождением двойников резолвер слушает адрес подсети нового интерфейса — адрес
 в настройку `app.awg.migration_dns` пишется только после того, как на нём слушают (конфиг двойника
-рождается с ним); не вышло — отказ наверх (рождать двойников с мёртвым DNS нельзя). На финале отказ снятия
-прежнего адреса — строка журнала, шаг идёт дальше (повтор — перед гашением прежнего). Отмены у резолвера нет:
+рождается с ним); не вышло — отказ наверх (рождать двойников с мёртвым DNS нельзя). На финале адреса не
+прочитаны или прежний не снят — отказ наверх: «не узнать» — не «снято», и переезд держит прежний интерфейс до
+повтора. Отказ исполнителя `last_addr` — ответ, а не незнание: адрес последний, снимать его нельзя никогда, и повтор
+шёл бы вечно, — строка журнала, шаг пройден. Отмены у резолвера нет:
 двойники с людьми живут дальше, и адрес их DNS остаётся слушаться.
 
 Тревога — по факту, не по одной пробе: первый такт молчания только запоминается, второй подряд —
@@ -35,7 +37,7 @@ from awgbot.agent.resolver.store import Store
 from awgbot.core.job.model import JobHow
 from awgbot.core.model import Ran, Warn
 from awgbot.proto import events as ev
-from awgbot.proto.errors import invalid
+from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Addr4, IfName
 
 log = logging.getLogger("awgbot.agent.resolver")
@@ -43,6 +45,7 @@ log = logging.getLogger("awgbot.agent.resolver")
 DECISIONS: Final[frozenset[str]] = frozenset({"none", "pending", "dismissed"})
 DNSMASQ_OFF: Final[Warn] = "dnsmasq_disabled"     # предупреждение скрипта: системный dnsmasq выключен
 THREAD: Final = "dns_resolver"                    # нить тревоги резолвера пользователей (`events.toml`)
+LAST_ADDR: Final = "last_addr"                    # отказ исполнителя: адрес последний, снять — оставить без DNS
 
 
 class UsersDns:
@@ -119,22 +122,17 @@ class UsersDns:
         if DNSMASQ_OFF in ran.warns:
             self._events.emit(ev.evt_dns_system_dnsmasq_disabled)
 
-    def _listen(self) -> list[str] | None:
-        try:
-            return [str(a) for a in self._host.users_state().listen]
-        except HostRefused as e:
-            log.warning("резолвер пользователей: адреса не прочитаны: %s", e)
-            return None
-
     def _drop(self, addr: str, why: str) -> None:
-        """Снять адрес, если его слушают (последний адрес служба хоста снять откажется)."""
-        listen = self._listen()
-        if listen is None or addr not in listen:
+        """Снять адрес, если его слушают. Адреса не прочитаны или снятие отказало — отказ наверх; последний адрес
+        служба хоста снять откажется (`last_addr`) — строка журнала: это ответ, и повтор его не изменит."""
+        if addr not in [str(a) for a in self._host.users_state().listen]:
             return
         try:
             self._done(self._host.users_listen_drop(addr))
-        except Exception as e:                              # noqa: BLE001 — шаг идёт дальше
-            log.warning("%s: адрес резолвера %s не снят: %s", why, addr, e)
+        except ApiError as e:
+            if e.data.get("ran_why") != LAST_ADDR:
+                raise
+            log.warning("%s: адрес резолвера %s последний — не снимается: %s", why, addr, e)
 
     def moving_start(self, iface: IfName) -> Addr4 | None:
         if not self.for_moving():
@@ -173,7 +171,8 @@ class UsersDns:
     def moving_promote(self, old: IfName) -> Addr4 | None:
         """Повторяемая: настройки пишутся, пока есть адрес двойников; адрес подсети `old` снимается и при повторе.
         `old` ищется среди интерфейсов `peers`: финал зовёт её до гашения, `migration.retire_old` — после удачного
-        гашения, пока строка `old` стоит."""
+        гашения, пока строка `old` стоит. Адреса не прочитаны или прежний не снят — отказ наверх, настройки к этому
+        мигу уже записаны."""
         addr = str(self._conf.get(MOVING_DNS) or "").strip()
         prev = _common.iface_of(self._peers, old)
         if addr:

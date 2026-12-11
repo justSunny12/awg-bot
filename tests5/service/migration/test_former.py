@@ -87,7 +87,9 @@ def test_cancel_does_not_call_the_resolver(w):
     assert w.migration.state().stage == "prepared"
 
 
-def test_the_plans_take_the_window_by_name_without_reading_interfaces(w):
+def test_the_plans_take_the_window_by_name_from_the_peers_table(w):
+    """Окно — по имени из таблицы `peers`: сам переезд интерфейсы у службы хоста для планов не читает (связь
+    плана завершения читает модуль трафика, не переезд)."""
     _moving(w)
     n = len(w.peers.api.calls_of("ifaces"))
     w.migration.start_plan()

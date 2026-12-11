@@ -121,6 +121,15 @@ class Api(Protocol):
         записи: выше предела профиля — `failed{over_profile}` с `Over`; 0 — можно всегда, как и любой
         предел у профиля без предела. Заводящему устройство с пределом — отказать до заведения пира."""
 
+    @act(time="apply")
+    @rule(ADMINS, via=CHAT)
+    def poll_now(self) -> None:
+        """Внеочередной опрос — перед чтением, которому нужна связь на сейчас (план завершения переезда: бот зовёт
+        его, затем читает план; завершение зовёт само): то же тело, что у такта `traffic.poll` (опрос, затем
+        пределы), под тем же замком — одновременный с тактом вызов ждёт его конца, и прирост не засчитывается
+        дважды. Последний опрос моложе `FRESH_S` (10 с) — ничего не делает и отвечает успехом: листание страниц
+        не гоняет опрос. Отказ — как у такта."""
+
     @act
     @internal
     def period_reset(self, profile: ProfileId) -> None:
@@ -138,7 +147,7 @@ class Api(Protocol):
 
 _ALL: Final = frozenset({"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online",
                          "handshakes", "rf_by_profile", "rf_state", "bonus", "limit_device_put",
-                         "limit_profile_put", "limit_device_check", "period_reset", "recheck"})
+                         "limit_profile_put", "limit_device_check", "poll_now", "period_reset", "recheck"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
 __all__ = ["Api", "SERVED"]

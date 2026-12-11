@@ -72,6 +72,10 @@ class Traffic:
     def limit_device_check(self, profile: ProfileId, limit: Bytes) -> None:
         _limits.ceiling_check(self._ctx, int(profile), int(limit))
 
+    def poll_now(self) -> None:
+        if _poll.poll_fresh(self._ctx):
+            _limits.tick(self._ctx, False)
+
     def period_reset(self, profile: ProfileId) -> None:
         self._period_zero(profile)
 

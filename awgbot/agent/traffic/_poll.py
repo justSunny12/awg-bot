@@ -34,6 +34,9 @@ _POLL_LOCK: Final = threading.Lock()
 # базу, дал бы «новое − база», и объём терялся бы на её величину.
 BOOT: Final = "traffic_boot_id"
 POLLED_AT: Final = "online_polled_at"
+# Опрос моложе этого — внеочередной не опрашивает: экран, который зовёт его перед каждым чтением (листание
+# страниц плана), не гоняет опрос по кругу
+FRESH_S: Final = 10
 
 
 def on_air(handshake: int | None, at: float, limit: int) -> bool:
@@ -82,6 +85,17 @@ def poll(ctx: Ctx) -> None:
     """Второй вызывающий ждёт конца первого и снимает свои показания уже после его записи."""
     with _POLL_LOCK:
         _locked(ctx)
+
+
+def poll_fresh(ctx: Ctx) -> bool:
+    """Внеочередной опрос: последний опрос моложе `FRESH_S` — ничего (`False`), иначе опрос. Порог сверяется под
+    замком: вызов, ждавший конца такта, видит уже его отметку и второй раз не опрашивает."""
+    with _POLL_LOCK:
+        raw = ctx.store.state(POLLED_AT) or ""
+        if raw.isdigit() and 0 <= ctx.clock.now().timestamp() - int(raw) < FRESH_S:
+            return False
+        _locked(ctx)
+        return True
 
 
 def _locked(ctx: Ctx) -> None:
@@ -186,4 +200,4 @@ def _apply(ctx: Ctx, subnets: list[Net4], links: list[IfName], wire: Sequence[Wi
     return None
 
 
-__all__ = ["BOOT", "POLLED_AT", "on_air", "poll", "reference"]
+__all__ = ["BOOT", "FRESH_S", "POLLED_AT", "on_air", "poll", "poll_fresh", "reference"]
