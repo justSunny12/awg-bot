@@ -101,7 +101,7 @@ def _list(tmp_path: Path, gateway: bool) -> list[str]:
 
 
 def test_the_gateway_lists_its_plumbing_and_the_server_list_is_as_before(tmp_path):
-    assert _list(tmp_path, True) == ["awg-gw /G -", f"gw-unit /U {GW}"]
+    assert _list(tmp_path, True) == ["awg-gw /G -", f"gw-unit /U {GW}", "gw-dns-unit /U awg-gw-dns.service"]
     assert _list(tmp_path, False) == ["users-dns /USERS_DNS_DIR -",
                                       "users-dns-unit /S awgbot-dns.service",
                                       "admin-dns /ADMIN_DNS_DIR -", "sysctl /SYSCTL_D_DIR *awg*",
@@ -119,7 +119,7 @@ def test_the_snapshot_of_a_gateway_takes_the_plumbing_dir_and_its_unit(tmp_path)
     assert meta["SHA"]["host/awg-gw/firewall.env"] == hashlib.sha256(FW.encode()).hexdigest()
     assert meta["SHA"][f"host/gw-unit/{GW}"] == hashlib.sha256(UNIT_TEXT.encode()).hexdigest()
     lines = (host.snap / "meta").read_text(encoding="utf-8").splitlines()
-    assert [ln for ln in lines if ln.startswith("HOST=")] == ["HOST=awg-gw 1", "HOST=gw-unit 1"]
+    assert [ln for ln in lines if ln.startswith("HOST=")] == ["HOST=awg-gw 1", "HOST=gw-unit 1", "HOST=gw-dns-unit 1"]
 
 
 # ── возврат ──────────────────────────────────────────────────────────────────

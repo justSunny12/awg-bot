@@ -151,7 +151,7 @@ def test_a_host_section_with_nothing_to_put_drops_a_leftover_stage_instead_of_la
     (sysd / "99-awg-bot.conf").unlink()
     host.updated()
     host.live()
-    _plant(sysd / ".awg-bot-prev-data-in" / "99-awg-bot.conf", "DUMMY net.ipv4.ip_forward=0\n")
+    _plant(sysd / ".awg-bot-prev-data-in.sysctl" / "99-awg-bot.conf", "DUMMY net.ipv4.ip_forward=0\n")
     _plant(adm.parent / f".{adm.name}.prev-data-in" / "dnsmasq.conf")
     r = host.rollback()
     assert r.returncode == 0, r.stdout + r.stderr

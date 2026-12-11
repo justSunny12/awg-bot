@@ -221,10 +221,11 @@
 #                          $DATA_DIR/*.db и *.db-*, etc/ — /etc/awg-bot целиком,
 #                          units/ — юниты бота и core, awg/ — каталог конфигов
 #                          AWG целиком, gw/ — на сервере выданные стороны линков
-#                          шлюзов (/root/gw-*.conf*), host/ — на сервере файлы
-#                          настроек хоста продукта (/etc/dnsmasq.d/awgbot-*.conf,
-#                          его дополнения к юниту dnsmasq, /etc/awgbot-admin-dns,
-#                          /etc/sysctl.d/*awg*, /etc/nftables.d/awg-bot-guard.nft),
+#                          шлюзов (/root/gw-*.conf*), host/ — файлы настроек
+#                          хоста продукта: на сервере /etc/awgbot-dns и юнит
+#                          awgbot-dns, /etc/awgbot-admin-dns, /etc/sysctl.d/*awg*,
+#                          /etc/nftables.d/awg-bot-guard.nft; на шлюзе /etc/awg-gw
+#                          и юниты awg-link-gw и awg-gw-dns,
 #                          meta — PREV, VERSION, AT,
 #                          AWGDIR, OWNS=1 и OWN=<имя> — конфиги продукта в
 #                          каталоге AWG, GWSIDES, «UNIT=<юнит> <включён> <активен>» на
@@ -1508,6 +1509,7 @@ cmd_reconfigure() {
 . "$SELF_DIR/install/lib/restore.sh"
 . "$SELF_DIR/install/lib/restoreswap.sh"
 . "$SELF_DIR/install/lib/prevetc.sh"
+. "$SELF_DIR/install/lib/prevgw.sh"
 . "$SELF_DIR/install/lib/prevupd.sh"
 . "$SELF_DIR/install/lib/prevreturn.sh"
 
@@ -1690,11 +1692,9 @@ cmd_uninstall() {
 # он уходит вместе с данными (вопрос его называет) и последним шагом — связь
 # через VPN, по которой могли зайти на шлюз, рвётся уже после всего остального.
 cmd_post_uninstall() {
-    # Шлюз: отметка «dnsmasq ставила обвязка» — до снятия обвязки (её каталог уходит с ней).
-    # dns_step — что стало с обвязкой шлюза, которой нужен dnsmasq: none (её нет), removed, kept.
-    # Сервер системную службу dnsmasq не ставит и не трогает: у него свой экземпляр, снимается с обвязкой.
-    local dns_ours="" dns_step="none"
-    if [[ "${AWG_ROLE:-}" == "gateway" && -f /etc/awg-gw/dnsmasq.installed ]]; then dns_ours=1; fi
+    # Системную службу dnsmasq снятие не трогает ни на одной роли: резолверы продукта — свои экземпляры
+    # (awgbot-dns на сервере, awg-gw-dns на шлюзе) и уходят с обвязкой, а системная служба и её каталог
+    # настроек могут принадлежать другому хозяину хоста (на шлюзе — OMV или его плагин)
     # Аплинк шлюза — имя из статуса обвязки, пока она на месте; конфиг — там, где его читает awg-quick.
     # Имени в статусе нет (шлюз не отмечен: после повторного подключения аплинк ещё на прежнем
     # устройстве), а аплинк поднят — его выдаёт след обвязки: оверрайд юнита, который она ставит
@@ -1771,16 +1771,13 @@ cmd_post_uninstall() {
         # /var/lib/awg-gw, скрипты списков. Аплинк здесь не трогается: он уходит
         # вместе с данными (выше и в конце).
         if [[ -x /usr/local/sbin/routing-gw-setup.sh || -d /etc/awg-gw || -d /var/lib/awg-gw \
-              || -f /etc/systemd/system/awg-link-gw.service || -f /etc/systemd/system/awg-rsv-gw.service ]]; then
+              || -f /etc/systemd/system/awg-link-gw.service || -f /etc/systemd/system/awg-rsv-gw.service \
+              || -f /etc/systemd/system/awg-gw-dns.service ]]; then
             warn "Найдена обвязка шлюза (линк до сервера AWG, юниты и таблицы, /etc/awg-gw, /var/lib/awg-gw)."
             if [[ -n "$up_conf" && -z "$drop_uplink" ]]; then
                 warn "Аплинк $up_if остаётся включённым, его конфиг с ключом устройства — на диске ($up_conf): он снимается только вместе с данными."
             fi
             if confirm "Снять её? (SSH-фильтр шлюза уйдёт вместе с таблицами — SSH снова станет открыт для всех адресов)" y; then
-                dns_step="removed"
-                # отметку dnsmasq — прочь до скрипта обвязки: он по ней выключил бы dnsmasq и при
-                # чужих настройках; решает общий шаг ниже (отметка прочитана в начале)
-                rm -f /etc/awg-gw/dnsmasq.installed
                 # линк к резерву (awgrsv, своя таблица и юнит) — остаток установок 4.2.x, снимается молча и
                 # раньше обвязки; каталог установки к этому моменту снят — копия скрипта в /usr/local/sbin
                 [[ -x /usr/local/sbin/reserve-gw-setup.sh ]] \
@@ -1792,9 +1789,10 @@ cmd_post_uninstall() {
                 rm -f /usr/local/sbin/routing-gw-setup.sh /usr/local/sbin/awg-lan-lists.sh \
                       /usr/local/sbin/awg-lan-domain.sh /usr/local/sbin/awg-lan-services.sh
                 # юниты обвязки — и мимо её скриптов (копии нет или она отказала): иначе
-                # файл юнита и ссылка автозагрузки остаются, и на загрузке юнит зовёт пустоту
+                # файл юнита и ссылка автозагрузки остаются, и на загрузке юнит зовёт пустоту;
+                # свой резолвер VPN-транзита (каталог /etc/awg-gw/dns ушёл с /etc/awg-gw) — тоже
                 local name
-                for name in awg-link-gw.service awg-rsv-gw.service; do
+                for name in awg-link-gw.service awg-rsv-gw.service awg-gw-dns.service; do
                     [[ -f "/etc/systemd/system/$name" ]] || continue
                     systemctl disable --now "$name" 2>/dev/null || true
                     rm -f "/etc/systemd/system/$name"
@@ -1802,7 +1800,6 @@ cmd_post_uninstall() {
                 systemctl daemon-reload 2>/dev/null || true
                 ok "обвязка шлюза снята"
             else
-                dns_step="kept"
                 log "обвязка шлюза оставлена. Снять вручную: sh /usr/local/sbin/routing-gw-setup.sh --rollback"
             fi
         fi
@@ -1816,7 +1813,6 @@ cmd_post_uninstall() {
               || -f /etc/systemd/system/awgbot-admin-dns.service || -f /etc/systemd/system/awg-bot-routing.service ]]; then
             warn "Найдена обвязка РФ-доступа (линки до шлюзов, таблицы маршрутизации, резолвер пользователей и резолвер админа)."
             if confirm "Снять её? (РФ-доступ у пользователей перестанет работать; интерфейсы awg с пользователями остаются)" y; then
-                dns_step="removed"
                 for f in /etc/amnezia/amneziawg/awglink*.conf; do
                     [[ -f "$f" ]] || continue
                     name="$(basename "$f" .conf)"
@@ -1862,29 +1858,8 @@ cmd_post_uninstall() {
                 systemctl daemon-reload 2>/dev/null || true
                 ok "обвязка РФ-доступа снята"
             else
-                dns_step="kept"
                 log "обвязка РФ-доступа оставлена. Снять вручную: sh /usr/local/sbin/routing-host-setup.sh --rollback"
             fi
-        fi
-    fi
-    # dnsmasq шлюза — после обвязки. Пакет, поставленный продуктом, без наших настроек остаётся с
-    # умолчаниями: слушает порт 53 на всех адресах хоста или, когда порт занят системным резолвером,
-    # падает на каждой загрузке. Выключается без вопроса, только если ставил его продукт (отметка) и
-    # чужих настроек в нём нет; чужие есть — служба не трогается. Обвязку оставили — dnsmasq ей нужен.
-    if [[ "${AWG_ROLE:-}" == "gateway" && "$dns_step" != "kept" ]]; then
-        local dns_cf="" df
-        for df in /etc/dnsmasq.conf /etc/dnsmasq.d/*; do
-            [[ -f "$df" ]] || continue
-            case "${df##*/}" in awgbot-*|awg-gw-*|*.dpkg-dist|*.dpkg-old|*.dpkg-new|*~) continue ;; esac
-            if grep -qvE '^[[:space:]]*(#|$)' "$df" 2>/dev/null; then dns_cf="$df"; break; fi
-        done
-        if [[ -n "$dns_cf" ]]; then
-            if [[ -n "$dns_ours" || "$dns_step" == "removed" ]]; then
-                log "dnsmasq оставлен включённым: в нём есть настройки не от awg-bot ($dns_cf)"
-            fi
-        elif [[ -n "$dns_ours" ]]; then
-            systemctl disable --now dnsmasq 2>/dev/null || true
-            ok "dnsmasq выключен и снят с автозагрузки: его ставил awg-bot, других настроек в нём нет"
         fi
     fi
     # Взаимный резерв серверов: линк пары, гостевая зона с хранилищем в памяти

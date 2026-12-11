@@ -1,5 +1,5 @@
 """awg-bot.sh: порт SSH в вернувшемся из снимка `firewall.env` шлюза — по факту (ph_gw_ssh_port в
-install/lib/prevetc.sh, зовёт prev_host_put; порты — sshd_ports_fact в install/lib/prevhost.sh).
+install/lib/prevgw.sh, зовёт prev_host_put в install/lib/prevetc.sh; порты — sshd_ports_fact в install/lib/prevhost.sh).
 
 Порт на шлюзе задаёт тот, кто ведёт sshd, а не продукт. Сменили его после обновления — файл на момент
 снимка несёт прежний: строка порта заменяется тем, что sshd слушает сейчас (несколько — наименьший),
@@ -223,7 +223,7 @@ def test_only_a_changed_port_does_not_tell_of_lost_addresses(tmp_path, port, all
 
 def _src_line(kind: str, start: str) -> str:
     """Начало строки для человека из скрипта (не цитируем): `kind "start…` до первого «$» или конца."""
-    src = (ROOT / "install/lib/prevetc.sh").read_text(encoding="utf-8")
+    src = (ROOT / "install/lib/prevgw.sh").read_text(encoding="utf-8")
     m = re.search(rf'{kind} "({re.escape(start)}[^"$]*)', src)
     assert m, start
     return m.group(1)

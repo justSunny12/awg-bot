@@ -506,6 +506,17 @@ wipe_previous() {
         rm -rf /etc/awg-gw /var/lib/awg-gw
         rm -f /usr/local/sbin/routing-gw-setup.sh /usr/local/sbin/awg-lan-lists.sh \
               /usr/local/sbin/awg-lan-domain.sh /usr/local/sbin/awg-lan-services.sh
+        # юниты обвязки и своего резолвера VPN-транзита — и мимо скрипта обвязки (копии нет или она отказала),
+        # как awg-bot uninstall: иначе файл юнита и ссылка автозагрузки остаются, и на загрузке юнит зовёт
+        # пустоту; каталог резолвера /etc/awg-gw/dns ушёл с /etc/awg-gw. Системная служба dnsmasq и её
+        # настройки не трогаются: на шлюзе ими может владеть OMV или его плагин
+        local name
+        for name in awg-link-gw.service awg-rsv-gw.service awg-gw-dns.service; do
+            [[ -f "/etc/systemd/system/$name" ]] || continue
+            systemctl disable --now "$name" 2>/dev/null || true
+            rm -f "/etc/systemd/system/$name"
+        done
+        systemctl daemon-reload 2>/dev/null || true
     else
         # ВПС — всё, что поставил бот: линки до шлюзов и обвязка условной
         # маршрутизации (своими скриптами), резолвер пользователей, интерфейсы awg

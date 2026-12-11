@@ -136,13 +136,14 @@ def test_the_host_files_count_towards_the_space_the_snapshot_needs(tmp_path):
 
 
 def test_a_gateway_takes_only_its_plumbing_and_none_of_the_server_files(tmp_path):
-    """Шлюз: каталог обвязки и юнит обвязки (test_rollback_gw_files.py), файлов настроек хоста сервера — нет."""
+    """Шлюз: каталог обвязки, юнит обвязки и юнит своего резолвера (test_rollback_gw_files.py,
+    test_rollback_gw_resolver.py), файлов настроек хоста сервера — нет."""
     host = _Host(tmp_path)
     put_core_env(host.etc, "gateway", AWG_CORE_AWG_DIR=str(host.awg))
     host.post_update()
-    assert [ln for ln in host.meta_lines() if ln.startswith("HOST=")] == ["HOST=awg-gw 0", "HOST=gw-unit 1"]
-    assert sorted(p.name for p in (host.snap / "host").iterdir()) == ["gw-unit"]
-    assert not any((host.snap / "host" / "gw-unit").iterdir())
+    assert [ln for ln in host.meta_lines() if ln.startswith("HOST=")] == ["HOST=awg-gw 0", "HOST=gw-unit 1", "HOST=gw-dns-unit 1"]
+    assert sorted(p.name for p in (host.snap / "host").iterdir()) == ["gw-dns-unit", "gw-unit"]
+    assert not any((host.snap / "host" / "gw-unit").iterdir()) and not any((host.snap / "host" / "gw-dns-unit").iterdir())
 
 
 # ── возврат ──────────────────────────────────────────────────────────────────
@@ -319,8 +320,6 @@ UNIT_DIR = "/etc/systemd/system"
 EXCEPTIONS: dict[str, str] = {
     "/etc/sysctl.d/99-awgbot-gw.conf": "шлюз: каталоги и файлы шлюза — отдельный проход",
     "/etc/sysctl.d/98-awg-gw-lan.conf": "шлюз: каталоги и файлы шлюза — отдельный проход",
-    "/etc/dnsmasq.d": "шлюз: каталог фидов обвязки шлюза (core/lan, routing-gw-setup.sh) — отдельный проход",
-    "/etc/dnsmasq.d/*": "снятие шлюза перебирает файлы системной службы в поисках чужих настроек — чтение, не запись",
 }
 def _excepted(entry: str, path: str) -> bool:
     """Исключение покрывает путь: «каталог/*» — перебор каталога целиком, сверяется буквально (как шаблон он

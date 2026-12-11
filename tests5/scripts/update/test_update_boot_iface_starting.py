@@ -41,6 +41,8 @@ NEWLINK = LINK.replace("51821", "51900")
 # `show -p ActiveState -p Job`: запуск идёт — $SD/activating/<юнит>, задание в очереди — $SD/job/<юнит>;
 # прочие вопросы `show` (состояние частей) — без ответа, как у обвязки соседнего файла
 SHOW = r'''    show)
+        # MainPID — из файла стенда (резолвер шлюза: факт привязки)
+        case "$*" in *MainPID*) cat "$SD/mainpid" 2>/dev/null ;; esac
         if [ -n "$u" ] && [ "$5" = Job ]; then
             st=inactive; [ -e "$SD/active/$u" ] && st=active; [ -e "$SD/activating/$u" ] && st=activating
             j=""; [ -e "$SD/job/$u" ] && j=4711
