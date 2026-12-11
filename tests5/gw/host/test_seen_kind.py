@@ -1,14 +1,15 @@
-"""Вид коммитов `gw.host`: факты такта (`seen`) — данные, живость линка и месячный счёт — счётчики.
+"""Вид коммитов `gw.host`: факты такта (`seen`), живость линка и месячный счёт — счётчики; данные — только выжимка
+того, что читает сторож канала (`conf_seen`), и только при её смене.
 
-Цена ошибки: такт, где счётчики линка не сдвинулись (линк лежит, служба хоста молчит), даёт коммит «счётчики» —
-`gw.channel.watch` не видит, что линк лёг, а после подъёма не видит перехода «лежал → жив»: сессия канала висит
-на мёртвом соединении; кнопка «обновить» или перенос счёта с сервера будят такты, которым нечего делать.
+Цена ошибки: такт, где сменились лишь момент и счётчики линка, давал бы коммит «данные» — `gw.channel.watch`
+поднимался бы каждым тактом монитора и ходил к службе хоста за строками юнита впустую; кнопка «обновить» или
+перенос счёта с сервера будили бы такты, которым нечего делать.
 """
 from __future__ import annotations
 
 from dataclasses import replace
 
-from awgbot.agent.kernel.db import COUNTERS, DATA, Commit
+from awgbot.agent.kernel.db import COUNTERS, Commit
 from awgbot.agent.kernel.sched import Job, OnDemand
 from tests5.kit.sched import ManualSched
 from tests5.kit.stand import _order
@@ -28,23 +29,23 @@ def _host(got: list[Commit]) -> list[str]:
     return [c.kind for c in got if "gw.host" in c.owners]
 
 
-def test_a_tick_with_still_counters_is_a_data_commit_of_gw_host(tmp_path):
+def test_a_tick_with_still_counters_is_a_counters_commit_of_gw_host(tmp_path):
     st, _ = host_stand(tmp_path)
     st.api.observed(make_probe(st.clock, rx=100, tx=200))
     st.clock.shift(minutes=3)
     got = _commits(st)
     st.api.observed(make_probe(st.clock, up=False, alive=False, rx=100, tx=200))
-    assert _host(got) == [DATA], [(c.kind, sorted(c.owners)) for c in got]
+    assert _host(got) == [COUNTERS], [(c.kind, sorted(c.owners)) for c in got]
 
 
-def test_a_tick_with_unread_counters_is_a_data_commit_of_gw_host(tmp_path):
+def test_a_tick_with_unread_counters_is_a_counters_commit_of_gw_host(tmp_path):
     st, _ = host_stand(tmp_path)
     st.api.observed(make_probe(st.clock, rx=100, tx=200))
     st.clock.shift(minutes=3)
     got = _commits(st)
     p = make_probe(st.clock)
     st.api.observed(replace(p, link=replace(p.link, handshake="unknown", up=False, alive=False)))
-    assert _host(got) == [DATA], [(c.kind, sorted(c.owners)) for c in got]
+    assert _host(got) == [COUNTERS], [(c.kind, sorted(c.owners)) for c in got]
 
 
 def test_the_refresh_button_is_a_counters_commit(tmp_path):
@@ -64,8 +65,8 @@ def test_the_month_merge_is_a_counters_commit(tmp_path):
     assert _host(got) and set(_host(got)) == {COUNTERS}, [(c.kind, sorted(c.owners)) for c in got]
 
 
-def test_the_watch_is_woken_when_the_link_falls_and_rises_without_traffic(tmp_path):
-    """Линк лёг и поднялся, а счётчики стоят: каждый такт будит сторожа канала — иначе он не увидит перехода."""
+def test_the_watch_is_not_woken_when_the_link_falls_and_rises_with_the_same_config(tmp_path):
+    """Линк лёг и поднялся, конфиг линка и порт канала те же: сторож канала этого не читает — будить нечем."""
     st, _ = host_stand(tmp_path)
     sched = ManualSched("gw.channel", role="gateway", order=_order("gateway"))
     sched.add_all([Job(WATCH, OnDemand(), lambda: None, wake=("gw.host",))])
@@ -75,5 +76,4 @@ def test_the_watch_is_woken_when_the_link_falls_and_rises_without_traffic(tmp_pa
     for up in (False, True):
         st.clock.shift(minutes=3)
         st.api.observed(make_probe(st.clock, up=up, alive=up, rx=100, tx=200))
-        assert sched.woken() == (WATCH,), f"такт с линком up={up} не разбудил {WATCH}"
-        sched.run_woken()
+        assert sched.woken() == (), f"такт с линком up={up} разбудил {WATCH}"

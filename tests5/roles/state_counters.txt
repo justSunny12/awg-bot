@@ -31,7 +31,8 @@ st_resolver bind_seen_once — отметка «видел раз» для дв�
 st_identity admin_code_misses — счёт промахов читает только предъявление кода
 st_firewall ssh_open_unresolved_seen — отметка «сказано»; сверка SSH-доступа ключ не читает
 st_channel_telegram tg_ui — слово роли и снимок шлюза его не несут
-st_gw_host alive — живость линка для `peers.alive`; факты такта несёт `seen`
+st_gw_host seen — факты такта: момент и счётчики меняются каждым тактом; то, что читает сторож канала, несёт `conf_seen`
+st_gw_host alive — живость линка для `peers.alive`; сторож канала её не читает
 st_gw_host month — накопитель месячного счёта; снимок счёт месяца не несёт
 st_gw_host month_got — месяц, продолженный копией с сервера; читает только сам модуль
 st_gw_host issued_at — метка выпуска применённого; читает только сам модуль

@@ -337,5 +337,5 @@ def test_the_data_keys_of_the_state_are_exactly_these():
         "gwlink_snap_N", "gwlink_error_N", "gwlink_line_N", "gwlink_lists_N", "gwlink_svc_N", "gwlink_peer_svc_N",
         "gwlink_own_upto_N", "gwlink_own_ack_N", "gwlink_own_rej_N", "gwlink_rekey_N", "gw_token_push_N",
         "gwkeep_N", "gwlink_own_lists", "gwlink_lan_feeds_checked", "smb_tunnel_applied", "gw_join_N",
-        "bot_identity", "bot_link", "seen", "server", "queue", "retry", "next", "prev", "doc", "declined", "pending", "wait",
+        "bot_identity", "bot_link", "conf_seen", "server", "queue", "retry", "next", "prev", "doc", "declined", "pending", "wait",
         "token_note", "base", "synced", "acked", "ask", "answered", "sent", "fw_pending", "join"}

@@ -1,7 +1,11 @@
 """store.py — хранилище модуля gw.host: ключи состояния `st_gw_host`.
 
-- `seen` — факты последнего такта (`Seen`: линк, аплинк, юнит); ключ-данные: его запись в каждом такте будит
-  сторожа канала (`gw.channel.watch`), даже если счётчики линка стоят;
+- `seen` — факты последнего такта (`Seen`: линк, аплинк, юнит); ключ-счётчик: момент снятия и счётчики линка
+  меняются каждым тактом, и такты, будимые коммитом модуля, крутились бы с монитором вхолостую;
+- `conf_seen` — выжимка того, что читают такты, будимые коммитом модуля (`gw.channel.watch`): штамп и отпечаток
+  стоящего конфига линка (`Plumbing.contract`, `.link_print`) и порт канала из строк юнита того же обхода
+  (`Env.channel_port`; строки ещё ни разу не прочитаны — поля нет). Ключ-данные: пишется вместе с `seen` и только
+  при смене выжимки, так что коммит «данные» бывает лишь тогда, когда сторожу канала есть что увидеть;
 - `alive` — живость линка для `peers.alive` (`Alive`): итог и момент последнего замера, «линк лежит с»;
 - `month`, `month_got` — месячный счёт линка (накопитель `month.py`) и месяц, цифры которого уже продолжены
   блоком копии с сервера;
@@ -25,7 +29,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Callable, ContextManager, Final, Mapping
 
-from awgbot.agent.gw.host.model import Link, Plumbing, Uplink
+from awgbot.agent.gw.host.model import Env, Link, Plumbing, Uplink
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.errors import WriteBusy
@@ -37,6 +41,7 @@ from awgbot.proto.types import Moment
 OWNER: Final = "agent.gw.host"
 MODULE: Final = "gw.host"
 SEEN: Final = "seen"
+CONF_SEEN: Final = "conf_seen"
 ALIVE: Final = "alive"
 MONTH: Final = "month"
 MONTH_GOT: Final = "month_got"
@@ -109,9 +114,19 @@ class Store:
             return None
         return got if isinstance(got, Seen) else None
 
-    def seen_put(self, seen: Seen) -> None:
+    def seen_put(self, seen: Seen, *, env: Env | None = None) -> None:
+        """Факты такта и их выжимку `conf_seen` (см. шапку); `env` — строки юнита того же обхода, `None` — не
+        прочитаны: порт канала в выжимке остаётся прежним (не узнать — не «порт сменился»)."""
         self._state.put(SEEN, json.dumps(codec.encode(Seen, seen), ensure_ascii=False, sort_keys=True),
                         skip_same=True)
+        was = _json(self._state.get(CONF_SEEN))
+        doc: dict[str, object] = {"contract": seen.plumbing.contract, "link_print": seen.plumbing.link_print}
+        if env is not None:
+            doc["channel_port"] = None if env.channel_port is None else int(env.channel_port)
+        elif isinstance(was, dict) and "channel_port" in was:
+            doc["channel_port"] = was["channel_port"]
+        if doc != was:                                  # уже прочитано: второго чтения у `skip_same` не нужно
+            self._state.put(CONF_SEEN, json.dumps(doc, sort_keys=True))
 
     def seen_change(self, change: Callable[[Seen], Seen]) -> None:
         """Поправить факты последнего такта одной транзакцией (чтение и запись — без такта между ними); такта не
@@ -212,5 +227,5 @@ class Store:
             raise WriteFailed(str(e.__cause__ or e)) from e
 
 
-__all__ = ["ALIVE", "Alive", "ISSUED_AT", "Journal", "MODULE", "MONTH", "MONTH_GOT", "OWED", "OWNER", "SEEN", "Seen",
+__all__ = ["ALIVE", "Alive", "CONF_SEEN", "ISSUED_AT", "Journal", "MODULE", "MONTH", "MONTH_GOT", "OWED", "OWNER", "SEEN", "Seen",
            "Store", "UPLINK_TXN", "WriteFailed"]

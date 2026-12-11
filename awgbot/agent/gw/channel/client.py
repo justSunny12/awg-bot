@@ -47,7 +47,7 @@ from typing import Final
 
 from awgbot.agent.gw.channel import parts as parts_mod
 from awgbot.agent.gw.channel import server as server_mod
-from awgbot.agent.gw.channel._ctx import Ctx
+from awgbot.agent.gw.channel._ctx import WATCH_JOB, Ctx
 from awgbot.agent.gw.channel.inbound import Inbound
 from awgbot.agent.gw.channel.model import SESSION_PAUSES_S
 from awgbot.agent.gw.channel.session import LINE_LIMIT, SEND_S
@@ -78,6 +78,9 @@ class Client:
     # ── долгая задача ────────────────────────────────────────────────────────
     def run(self, stop: threading.Event) -> None:
         self._arm(stop)
+        # память сторожа («конфига линка нет с», «клиент погашен») у нового процесса пуста, а коммит `gw.host`, который
+        # его будит, бывает только при смене прочитанного: конфиг, пропавший до перезапуска, иначе не заметили бы
+        self._ctx.timer.wake(WATCH_JOB)
         live = self._ctx.live
         attempt = 0
         while not stop.is_set():
