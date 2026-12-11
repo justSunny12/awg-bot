@@ -78,7 +78,9 @@ def test_reads_and_acts_that_do_not_take_a_model(core_system, core_as, op, args)
     _k, text = _server(core_system)
     core_as("agent").call(op, iface="awg0", **args)
     assert not core_system.exists(MODEL), f"{op} завёл модель"
-    assert mk.conf(core_system) == text, f"{op} переписал файл"
+    # гашение уносит конфиг следом `.conf.old` — текст тот же
+    got = core_system.read(CONF + ".old").decode() if op == "iface.retire" else mk.conf(core_system)
+    assert got == text, f"{op} переписал файл"
 
 
 def test_heads_follows_a_hand_edit_of_the_interface_section_of_a_model(core_system, core_as):

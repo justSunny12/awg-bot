@@ -59,13 +59,14 @@ def reference(ctx: Ctx) -> float:
 
 def _read(ctx: Ctx) -> dict[str, Peer]:
     """Пиры всех интерфейсов устройств по открытому ключу. Интерфейс, который не прочитался, пропущен:
-    его пиры ждут следующего такта."""
+    его пиры ждут следующего такта. Прежний основной после финала переезда не опрашивается: не интерфейс
+    сервера, а хвост к уборке (служба хоста о нём не спрашивается); перечень имён и подсеть не читает."""
     peers: dict[str, Peer] = {}
-    for iface in ctx.peers.ifaces():
+    for name in ctx.peers.iface_names():
         try:
-            shown = ctx.peers.show(IfName(iface.name))
+            shown = ctx.peers.show(IfName(name))
         except (HostRefused, ApiError) as e:
-            log.warning("опрос трафика: интерфейс %s не прочитан: %s", iface.name, e)
+            log.warning("опрос трафика: интерфейс %s не прочитан: %s", name, e)
             continue
         for p in shown:
             peers[str(p.pub)] = p

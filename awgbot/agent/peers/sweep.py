@@ -225,7 +225,8 @@ class Sweeper:
         known = {w.public_key for w in wires}
         plans: list[_Plan] = []
         unread: list[IfName] = []
-        for lane in self._lanes.lanes():
+        # прежний основной — не интерфейс сервера: возвращать пиры в его конфиг некому и незачем
+        for lane in self._lanes.served():
             try:
                 peers = self._host.conf_peers(lane.name)
             except HostRefused as e:

@@ -34,6 +34,8 @@ def first_addr(iface: Iface) -> Addr4:
 
 
 def iface_of(peers: peers_api.Ifaces, name: IfName) -> Iface | None:
+    """Интерфейс сервера по имени среди `peers.ifaces()`. Прежний основной здесь, пока его строка стоит, и до
+    гашения, и после: подсеть — по префиксу строки, служба хоста о нём не спрашивается."""
     return next((i for i in peers.ifaces() if i.name == name), None)
 
 

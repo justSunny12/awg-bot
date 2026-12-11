@@ -80,7 +80,7 @@ def test_the_watch_says_the_host_service_is_back_once_after_it_answers_again(cap
                 stop.set()
             return SimpleNamespace(rev=got or "r2", foreign=False, known=False, left=None)
 
-    lanes = SimpleNamespace(lanes=lambda: [SimpleNamespace(name="awg0")], forget=lambda name: None)
+    lanes = SimpleNamespace(served=lambda: [SimpleNamespace(name="awg0")], forget=lambda name: None)
     sweeper = SimpleNamespace(pending=lambda: False, sweep=lambda noted=None: None)
     w = Watcher(lanes=lanes, host=Host(), sweeper=sweeper, store=None, events=None)  # type: ignore[arg-type]
     with caplog.at_level(logging.INFO, logger="awgbot.peers"):

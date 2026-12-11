@@ -59,7 +59,7 @@ class Host:
 
 
 def _watcher(host: object) -> Watcher:
-    lanes = SimpleNamespace(lanes=lambda: [SimpleNamespace(name=MAIN)], forget=lambda name: None)
+    lanes = SimpleNamespace(served=lambda: [SimpleNamespace(name=MAIN)], forget=lambda name: None)
     sweeper = SimpleNamespace(pending=lambda: False, sweep=lambda noted=None: None)
     return Watcher(lanes=lanes, host=host, sweeper=sweeper, store=None, events=None)  # type: ignore[arg-type]
 

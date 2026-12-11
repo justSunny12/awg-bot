@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, Final
 
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.migration import _gen, _state
@@ -32,6 +32,12 @@ from awgbot.proto.errors import ApiError
 from awgbot.proto.types import IfName, Moment
 
 log = logging.getLogger("awgbot.agent.migration")
+
+# Стойкий отказ гашения прежнего основного или снятия адреса резолвера его подсети (до починки руками) иначе
+# повторял бы весь шаг каждым тактом наблюдения: гашение, чтения и правку резолвера, строки журнала. Первые повторы —
+# тактом (сбой бывает мимолётным), дальше — не раньше срока, нарастающего до последнего; удача сбрасывает серию
+OLD_RETRY_FREE: Final = 3                               # отказов подряд, после которых повтор — не каждым тактом
+OLD_RETRY_GAP_S: Final = (60, 300, 900, 1800)
 
 
 @dataclass(frozen=True)
@@ -127,7 +133,8 @@ def _tail(c: Ctx, old: str, g: AwgGen, target: int | None) -> None:
     """Хвост повышения — каждый шаг сам по себе, отказ любого рода — строка журнала: переезд к этому шагу уже
     состоялся, и завершение отвечает успехом."""
     # DNS пользователей: адрес двойников становится адресом всех, адрес подсети прежнего — с резолвера прочь
-    alone("DNS пользователей не переписан", lambda: c.resolver.moving_promote(IfName(old)))
+    # отказ бывает и после записи настроек (адрес подсети прежнего не снят) — «не переписан» было бы неправдой
+    alone("перевод DNS пользователей не доведён", lambda: c.resolver.moving_promote(IfName(old)))
     if target is not None:
         # поколение основного — до цели, идентификатор протокола установки — до поколения поставки (он вморожен в
         # ссылки: такими рождаются все следующие устройства); не вышло — доведут старт, такт и подготовка
@@ -214,27 +221,35 @@ def retire_old(c: Ctx) -> None:
     (`peers.iface_drop`). Гашение отказало — повтор тактом, резолвер не трогается; снятие адреса резолвера отказало —
     переезд не доведён: строка и записи стоят, повтор тактом снимет адрес и доснимет их; обрыв или отказ на записях —
     строка стоит, повтор доснимет записи. До перезапуска (отметка ожидания стоит) не трогается — процесс ещё
-    считает его основным. Осталось ли что доводить, помнит процесс (`Tail.old`): такт в покое сюда не заходит."""
+    считает его основным. Осталось ли что доводить, помнит процесс (`Tail.old`): такт в покое сюда не заходит.
+    Отказы подряд — серия: после `OLD_RETRY_FREE` повтор ждёт срока из `OLD_RETRY_GAP_S`, строка журнала — раз на
+    серию для каждого шага (повторы — отладочной), удача сбрасывает серию. Погашенный этим процессом повтор не
+    гасит заново (`Tail.old_gone`)."""
     if c.store.restart():
+        return
+    if c.tail.old_at and not c.clock.passed(c.tail.old_at):
         return
     left = False
     for one in c.peers.ifaces():
         if one.role != "old":
             continue
         name = one.name
-        try:
-            # повторяемая: опущенный, но не снятый с автозагрузки интерфейс поднялся бы после перезагрузки
-            c.peers.iface_retire(name)
-        except (ApiError, HostRefused) as e:
-            log.warning("переезд: прежний интерфейс %s не погашен (повтор — тактом): %s", name, e)
-            left = True
-            continue
+        if str(name) not in c.tail.old_gone:
+            try:
+                # повторяемая: опущенный, но не снятый с автозагрузки интерфейс поднялся бы после перезагрузки
+                c.peers.iface_retire(name)
+            except (ApiError, HostRefused) as e:
+                _missed(c, f"retire {name}", "переезд: прежний интерфейс %s не погашен (повтор позже): %s", name, e)
+                left = True
+                continue
+            c.tail.old_gone.add(str(name))
         try:
             c.resolver.moving_promote(name)
         except (ApiError, HostRefused) as e:
             # DNS пользователей не переведён — переезд не доведён: строка прежнего стоит (резолвер ищет его среди
             # интерфейсов `peers`, и без строки повтор было бы не позвать), записи на нём не снимаются
-            log.warning("переезд: адрес резолвера прежнего интерфейса %s не снят (повтор — тактом): %s", name, e)
+            _missed(c, f"dns {name}", "переезд: адрес резолвера прежнего интерфейса %s не снят (повтор позже): %s",
+                    name, e)
             left = True
             continue
         try:
@@ -243,10 +258,30 @@ def retire_old(c: Ctx) -> None:
                     c.devices.forget(d.id)
                     log.info("переезд: запись устройства %s ушла с прежним интерфейсом %s", d.id, name)
             c.peers.iface_drop(name)
+            # имя свободно: следующий переезд может вернуть его прежним основным, и того гасить заново
+            c.tail.old_gone.discard(str(name))
         except Exception as e:                              # noqa: BLE001 — такт наблюдения идёт дальше
-            log.warning("переезд: записи прежнего интерфейса %s сняты не все (повтор — тактом): %s", name, e)
+            _missed(c, f"records {name}", "переезд: записи прежнего интерфейса %s сняты не все (повтор позже): %s",
+                    name, e)
             left = True
     c.tail.old = left
+    if not left:
+        c.tail.old_fails, c.tail.old_at = 0, ""
+        c.tail.old_said.clear()
+        return
+    c.tail.old_fails += 1
+    if c.tail.old_fails >= OLD_RETRY_FREE:
+        gaps = OLD_RETRY_GAP_S
+        c.tail.old_at = str(c.clock.after(gaps[min(c.tail.old_fails - OLD_RETRY_FREE, len(gaps) - 1)]))
+
+
+def _missed(c: Ctx, key: str, what: str, name: object, e: Exception) -> None:
+    """Отказ шага доводки прежнего основного: предупреждение — первый раз в серии, повторы — отладочной строкой."""
+    if key in c.tail.old_said:
+        log.debug(what, name, e)
+        return
+    c.tail.old_said.add(key)
+    log.warning(what, name, e)
 
 
 def needed(c: Ctx) -> None:
@@ -260,4 +295,4 @@ def needed(c: Ctx) -> None:
         c.events.emit(ev.evt_migration_needed, "ready", {"generation": g.target, "applied": g.applied})
 
 
-__all__ = ["Promoted", "after_restart", "alone", "decide", "tell", "needed", "promote", "restart_tick"]
+__all__ = ["OLD_RETRY_FREE", "OLD_RETRY_GAP_S", "Promoted", "after_restart", "alone", "decide", "tell", "needed", "promote", "restart_tick"]

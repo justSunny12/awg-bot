@@ -7,7 +7,7 @@
 
 Что взято из договора: `traffic/api.py` — порт `Links` (состав учёта через шлюзы), исполнения портов нижних `devices.Lifecycle` и
 `users.Dependents` — `traffic/serves.py`; нужды от нижних: `users`, `devices`,
-`peers.ifaces`, `peers.show`, `health.boot`, `blocks.device_put`, `blocks.profile_put`, `identity.admin`;
+`peers.ifaces`, `peers.iface_names`, `peers.show`, `health.boot`, `blocks.device_put`, `blocks.profile_put`, `identity.admin`;
 сторона хоста — `fw.acct_get`, `fw.acct_put`; такты `traffic.poll`, `traffic.month`,
 `traffic.month_catchup`.
 
@@ -55,7 +55,8 @@ from ..users._make import STACK, People, dependents_journal
 GB = 1024 ** 3
 AREA = STACK + ("traffic", "subscription", "people")
 ZONE = "Asia/Yekaterinburg"                               # пояс показа стенда: UTC+5, пояс хранения — UTC+3
-SUBNET = {MAIN: Net4("192.0.2.0/24"), NEXT: Net4("198.51.100.0/24")}
+FORMER = "awg7"                                     # прежний основной после финала переезда
+SUBNET = {MAIN: Net4("192.0.2.0/24"), NEXT: Net4("198.51.100.0/24"), FORMER: Net4("203.0.113.0/24")}
 
 
 def calendar(tz: str) -> Any:
@@ -79,16 +80,20 @@ class Wg:
     """Пиры интерфейсов со слов ядра: `iface → {ключ: Live}`. `use(...)` — показания счётчиков пира."""
 
     def __init__(self) -> None:
-        self.peers: dict[str, dict[str, Live]] = {MAIN: {}, NEXT: {}}
+        self.peers: dict[str, dict[str, Live]] = {MAIN: {}, NEXT: {}, FORMER: {}}
         self.moving = False
+        self.former = False                             # строка прежнего основного стоит (роль `old`)
         self.api = fake(peers_api.Api, "peers.Api")
         self.api.answer_with("ifaces", self._ifaces)
+        self.api.answer_with("iface_names", lambda: [i.name for i in self._ifaces() if i.role != "old"])
         self.api.answer_with("show", self._show)
 
     def _ifaces(self) -> list[Iface]:
         out = [Iface(name=MAIN, role="main", subnet=SUBNET[MAIN], port=None, declared=None)]
         if self.moving:
             out.append(Iface(name=NEXT, role="moving", subnet=SUBNET[NEXT], port=None, declared=None))
+        if self.former:
+            out.append(Iface(name=IfName(FORMER), role="old", subnet=SUBNET[FORMER], port=None, declared=None))
         return out
 
     def _show(self, iface: str) -> list[Live]:
@@ -342,5 +347,5 @@ def traffic_dependents(api: Any) -> Any:
 
 _ = (AcctImage, Sequence)
 
-__all__ = ["AREA", "Area", "GB", "Links", "SUBNET", "Wg", "ZONE", "acct_host", "build_traffic", "calendar", "moment",
+__all__ = ["AREA", "Area", "FORMER", "GB", "Links", "SUBNET", "Wg", "ZONE", "acct_host", "build_traffic", "calendar", "moment",
            "traffic_dependents", "traffic_lifecycle"]

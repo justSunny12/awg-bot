@@ -2,7 +2,14 @@
 
 Основной интерфейс — настройка `app.awg.interface` (с финала переезда, пока настройки не догнали, —
 строка `peer_iface` с ролью `main`), интерфейс окна переезда — строка с ролью `moving`, прежний основной
-после финала до его гашения — строка с ролью `old`.
+после финала до снятия записей на нём — строка с ролью `old`.
+
+Прежний основной с финала — не интерфейс сервера, а хвост к уборке: служба хоста о нём не спрашивается ни до
+гашения, ни после (подсеть — по префиксу строки, порта нет). Нужного от неё нет никому: адрес резолвера его
+подсети снимается уже на финале, записи на нём — карантин, служебный профиль и записи без ключа; а чтение по имени
+после гашения заново завело бы у неё модель погашенного интерфейса из оставшегося конфига. Сверка, наблюдение
+конфигов и перечень имён (`served`) его не называют; `params`, `occupied` и запись пира — отказ «не интерфейс
+сервера», снятие пира — «не было».
 
 Параметры интерфейса (открытый ключ, порт, параметры протокола), общий ключ и строки `Address`
 помнятся на `MEMO_S` по интерфейсу: на время переезда интерфейсов два, и общая память отдала бы
@@ -117,6 +124,10 @@ class Lanes:
         return ([first] + [Lane(IfName(r.name), "moving", r.prefix) for r in rest if r.role == "moving"]
                 + [Lane(IfName(r.name), "old", r.prefix) for r in rest if r.role == "old"])
 
+    def served(self) -> list[Lane]:
+        """Интерфейсы, которые модуль обслуживает: основной и окно переезда, без прежнего основного."""
+        return [x for x in self.lanes() if x.role != "old"]
+
     def main(self) -> Lane:
         return self.lanes()[0]
 
@@ -170,7 +181,8 @@ class Lanes:
         return fresh
 
     def params(self, iface: str) -> Params:
-        self.lane(iface)
+        if self.lane(iface).role == "old":
+            raise no_iface(iface)
         m = self._remembered(iface)
         port = m.params.port or self.declared()
         return Params(iface=IfName(iface), pub=WgKey(m.params.pub), psk=WgPriv(m.psk), port=port,
@@ -194,6 +206,8 @@ class Lanes:
         подсети пользователей среди адресов нет — отказ `iface.addrs` вида `invalid`; ничего не подставляется.
         Строка собирается здесь же, а не общим с `iface` помощником: сторож данных отказов разбирает поток по
         именам файла, и общий помощник сводил бы в один поток имя полосы и имя из отказа `no_iface`."""
+        if lane.role == "old":
+            return self._former(lane)
         m = self._remembered(lane.name)
         subnet = user_subnet(m.addrs)
         if subnet is None:
@@ -201,7 +215,12 @@ class Lanes:
         return Iface(name=lane.name, role=lane.role, subnet=subnet, port=m.params.port,
                      declared=self.declared() if lane.role == "main" else None)
 
+    def _former(self, lane: Lane) -> Iface:
+        return Iface(name=lane.name, role=lane.role, subnet=self._fallback_subnet(lane), port=None, declared=None)
+
     def iface(self, lane: Lane) -> Iface:
+        if lane.role == "old":
+            return self._former(lane)
         port: Port | None = None
         subnet: Net4 | None = None
         try:

@@ -138,13 +138,13 @@ def _second(core_system, *, unit=True, up=True):
     return k
 
 
-def test_retire_stops_the_unit_takes_it_off_autostart_and_keeps_the_config(core_system, core_as):
+def test_retire_stops_the_unit_takes_it_off_autostart_and_keeps_the_config_as_old(core_system, core_as):
     k = _second(core_system)
     assert core_as("agent").call("iface.retire", iface="awg1") is True
     unit = k.units()["awg-quick@awg1.service"]
     assert (unit["active"], unit["enabled"]) == (False, False), unit
     assert "awg1" not in k.get()["ifaces"]
-    assert core_system.exists(f"{mk.AWG_DIR}/awg1.conf")
+    assert core_system.exists(f"{mk.AWG_DIR}/awg1.conf.old") and not core_system.exists(f"{mk.AWG_DIR}/awg1.conf")
 
 
 def test_an_interface_held_outside_its_unit_is_taken_down_by_awg_quick(core_system, core_as):

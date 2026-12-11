@@ -75,8 +75,8 @@ class Watcher:
         while not stop.is_set():
             names = self._names()
             with self._lock:
-                for gone in set(self._seen) - set(names):
-                    self._seen.pop(gone, None)
+                for left in set(self._seen) - set(names):
+                    self._seen.pop(left, None)
             with self._cond:
                 for name in names:
                     thread = self._threads.get(name)
@@ -92,7 +92,7 @@ class Watcher:
                 raise failed[0]
 
     def _names(self) -> list[IfName]:
-        return [lane.name for lane in self._lanes.lanes()]
+        return [lane.name for lane in self._lanes.served()]
 
     def _lane(self, name: IfName, stop: threading.Event) -> None:
         """Поток интерфейса: длинные чтения подряд, пока интерфейс есть и задача идёт. Пропажа службы хоста —

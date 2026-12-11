@@ -14,7 +14,7 @@ from typing import Final
 
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.peers._host import Host
-from awgbot.agent.peers.lanes import Lanes, values
+from awgbot.agent.peers.lanes import Lane, Lanes, no_iface, values
 from awgbot.agent.peers.model import ADDRESS, Head, LinkLive, Live
 
 from awgbot.core.iface.model import Peer, PeerState
@@ -49,8 +49,16 @@ class Facts:
 
     # ── пиры устройств ───────────────────────────────────────────────────────
 
+    def _served(self, iface: IfName) -> Lane:
+        """Полоса, на которую кладут пиры; прежний основной — не интерфейс сервера: новые записи на нём не
+        рождаются, а служба хоста о нём не спрашивается."""
+        lane = self._lanes.lane(iface)
+        if lane.role == "old":
+            raise no_iface(iface)
+        return lane
+
     def occupied(self, iface: IfName) -> list[Addr4]:
-        self._lanes.lane(iface)
+        self._served(iface)
         out: list[Addr4] = []
         # строки — всех пиров, и с ключом не по форме: его адрес в конфиге тоже занят
         for line in self._host.allowed(iface):
@@ -60,7 +68,7 @@ class Facts:
         return out
 
     def put(self, iface: IfName, pub: WgKey, psk: WgPriv, address: Addr4) -> bool:
-        lane = self._lanes.lane(iface)
+        lane = self._served(iface)
         subnet = self._lanes.iface(lane).subnet
         try:
             inside = ipaddress.IPv4Address(str(address)) in ipaddress.IPv4Network(str(subnet), strict=False)
@@ -71,8 +79,11 @@ class Facts:
         return self._host.peer_put(iface, Peer(pub=pub, psk=psk, ips=(Net4(f"{address}/32"),)))
 
     def drop(self, iface: IfName, pub: WgKey) -> bool:
-        # имя не полосы службе хоста не называется: операция над ним сделала бы его интерфейсом сервера
-        self._lanes.lane(iface)
+        # имя не полосы службе хоста не называется: операция над ним сделала бы его интерфейсом сервера; прежний
+        # основной — тоже (пира в ядре на нём уже не ищут — его гасят целиком, а после гашения правка конфига по
+        # имени заново завела бы у службы хоста модель погашенного): снимать с него нечего
+        if self._lanes.lane(iface).role == "old":
+            return False
         return self._host.peer_del(iface, pub)
 
     # ── факты конфигов и ядра ────────────────────────────────────────────────

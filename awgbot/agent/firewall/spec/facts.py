@@ -21,6 +21,7 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.firewall._host import Host
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.peers import api as peers_api
+from awgbot.agent.peers.model import Iface
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.slots import api as slots_api
 from awgbot.core.fw.model import HostSpec
@@ -66,10 +67,16 @@ class Gather:
 
     def tunnel_nets(self) -> tuple[str, ...]:
         """Подсети пользователей: основная и окна переезда."""
-        return tuple(dict.fromkeys(str(i.subnet) for i in self._peers.ifaces()))
+        return tuple(dict.fromkeys(str(i.subnet) for i in self._served()))
+
+    def _served(self) -> list[Iface]:
+        # прежний основной с финала переезда — не интерфейс сервера, а хвост к уборке: ни его подсети, ни имени
+        # таблице не нужно (устройства на нём перестают пересылаться с первой пересборки после финала — её будит
+        # коммит финала у `peers`). Порт его конфига приходит перечнем конфигов (`heads`), пока конфиг лежит
+        return [i for i in self._peers.ifaces() if i.role != "old"]
 
     def facts(self, accepted: HostSpec | None) -> Facts:
-        ifaces = self._peers.ifaces()
+        ifaces = self._served()
         ports: list[int] = []
         for i in ifaces:
             for p in (i.port, i.declared):

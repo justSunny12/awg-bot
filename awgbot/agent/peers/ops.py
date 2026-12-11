@@ -45,7 +45,7 @@ class Peers:
         return [self._lanes.iface_strict(x) for x in self._lanes.lanes()]
 
     def iface_names(self) -> list[IfName]:
-        return [x.name for x in self._lanes.lanes() if x.role != "old"]
+        return [x.name for x in self._lanes.served()]
 
     def iface(self, iface: IfName) -> Iface:
         return self._lanes.iface(self._lanes.lane(iface))

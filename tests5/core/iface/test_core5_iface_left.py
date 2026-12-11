@@ -195,7 +195,7 @@ def test_retire_takes_the_saved_file_with_its_private_key_away(core_system, core
     assert _left(agent) is not None
     agent.call("iface.retire", iface="awg0")
     assert not core_system.exists(PREV) and not core_system.exists(RECORD), "прежний файл снятого интерфейса остался"
-    assert core_system.exists(CONF)
+    assert core_system.exists(CONF + ".old")
 
 
 def test_the_header_is_part_of_the_built_file_not_a_hand_edit(core_system, core_as):
