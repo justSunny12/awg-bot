@@ -54,7 +54,9 @@ class AdminDns:
             ip = ipaddress.IPv4Address(raw)
         except ValueError:
             return self._fallback(f"«{raw}» — не адрес")
-        if not any(ip in n for n in _common.RFC1918) or any(ip in n for n in _common.nets_of(self._peers.ifaces())):
+        # подсеть прежнего основного занята, пока его строка стоит: адрес в ней резолверу администратора не годится
+        users = _common.nets_of([*self._peers.ifaces(), *self._peers.former()])
+        if not any(ip in n for n in _common.RFC1918) or any(ip in n for n in users):
             return self._fallback(f"{ip} — нужен частный адрес вне подсетей пользователей")
         self._warned = None
         return Addr4(str(ip))

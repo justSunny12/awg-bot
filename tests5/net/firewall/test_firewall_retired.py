@@ -1,6 +1,6 @@
-"""Прежний основной с финала переезда (роль `old`) в таблицу не идёт — ни имени, ни подсети: не интерфейс сервера, а
-хвост к уборке; окно переезда — идёт, как основной. Порт прежнего держит перечень конфигов, пока его конфиг лежит под
-своим именем; гашение уносит конфиг (`.conf.old`), и порт уходит из таблицы сам.
+"""Прежний основной с финала переезда (роль `old`, чтение `peers.former`) в таблицу не идёт — ни имени, ни подсети: не
+интерфейс сервера, а хвост к уборке; окно переезда — идёт, как основной. Порт прежнего держит перечень конфигов,
+пока его конфиг лежит под своим именем; гашение уносит конфиг (`.conf.old`), и порт уходит из таблицы сам.
 
 Цена ошибки: таблица держит правила для интерфейса, которого уже нет (или гасят), а подсеть прежнего остаётся
 «своей туннельной» до снятия его строки.
@@ -21,7 +21,10 @@ def test_the_former_main_is_not_in_the_table_and_the_window_is(tmp_path, role):
     st, w = fw_stand(tmp_path, settings=off())
     other = Iface(name=OTHER, role=role, subnet=OTHER_SUBNET, port=None, declared=None)
     main = Iface(name=MAIN, role="main", subnet=SUBNET, port=51820, declared=None)
-    w.peers.reset("ifaces").answer_with("ifaces", lambda: [main, other])
+    if role == "old":
+        w.former = [other]
+    else:
+        w.peers.reset("ifaces").answer_with("ifaces", lambda: [main, other])
     st.api.sync()
     spec = last_put(w)
     inside = role != "old"
@@ -35,8 +38,8 @@ def test_the_port_of_the_former_main_follows_its_config(tmp_path, listed):
     st, w = fw_stand(tmp_path, settings=off())
     old = Iface(name=OTHER, role="old", subnet=OTHER_SUBNET, port=None, declared=None)
     head = Head(name=OTHER, port=51807, table_off=False, joining=False, addrs=("10.8.7.1/24",))
-    stand_ifaces, stand_heads = w._ifaces, w._heads
-    w.peers.reset("ifaces").answer_with("ifaces", lambda: stand_ifaces() + [old])
+    stand_heads = w._heads
+    w.former = [old]
     w.peers.reset("heads").answer_with("heads", lambda: stand_heads() + ([head] if listed else []))
     st.api.sync()
     udp = {int(p) for p in last_put(w).udp_ports}

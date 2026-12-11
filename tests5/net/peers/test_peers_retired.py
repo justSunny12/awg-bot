@@ -1,6 +1,6 @@
 """Прежний основной с финала переезда — не интерфейс сервера, а хвост к уборке: служба хоста о нём по имени не
 спрашивается ни до гашения, ни после — ни перечнями, ни параметрами, ни сверкой, ни наблюдением конфигов, ни правкой
-пиров. Перечни называют его, пока строка стоит, — подсетью по префиксу строки, без порта; запись пира и занятые
+пиров. Его называет чтение `former`, пока строка стоит, — подсетью по префиксу строки, без порта; запись пира и занятые
 адреса — отказ «не интерфейс сервера», снятие пира — «не было». Коммит финала — запись `peers`: по нему таблица
 файервола пересобирается без прежнего.
 
@@ -44,11 +44,11 @@ def _asked(ports) -> list[str]:
 @STAGES
 def test_the_lists_name_the_former_main_without_asking_the_host(tmp_path, retired):
     st, ports = _promoted(tmp_path, retired)
-    got = {str(i.name): i for i in st.api.ifaces()}
+    got = {str(i.name): i for i in st.api.former()}
     old = got[MAIN]
     assert (old.role, old.port, old.declared, str(old.subnet)) == ("old", None, None, "10.8.1.0/24"), old
     assert st.api.iface(MAIN) == old
-    assert {str(i.name): i for i in st.api.ifaces_strict()}[MAIN] == old
+    assert [str(i.name) for i in st.api.ifaces()] == [str(i.name) for i in st.api.ifaces_strict()] == [MOVING]
     assert ports.scene.calls("iface.params"), "стенд: основной не читался"
     assert _asked(ports) == [], f"служба хоста спрошена по имени прежнего: {_asked(ports)}"
 
@@ -91,9 +91,9 @@ def test_a_repeated_retire_without_the_config_passes_and_nothing_asks_the_host_b
     api = _make.rebuild(st, ports).api
     ports.scene.host.reset("iface.retire").refuse("iface.retire", "invalid", why="unknown")
     assert api.iface_retire(MAIN) is False
-    assert {str(i.name): i.role for i in api.ifaces()}[MAIN] == "old"
+    assert {str(i.name): i.role for i in api.former()}[MAIN] == "old"
     assert api.iface_drop(MAIN) is True
-    assert [str(i.name) for i in api.ifaces()] == [MOVING]
+    assert api.former() == [] and [str(i.name) for i in api.ifaces()] == [MOVING]
     assert _asked(ports) == [], f"служба хоста спрошена по имени прежнего: {_asked(ports)}"
 
 

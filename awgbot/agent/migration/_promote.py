@@ -230,9 +230,7 @@ def retire_old(c: Ctx) -> None:
     if c.tail.old_at and not c.clock.passed(c.tail.old_at):
         return
     left = False
-    for one in c.peers.ifaces():
-        if one.role != "old":
-            continue
+    for one in c.peers.former():
         name = one.name
         if str(name) not in c.tail.old_gone:
             try:

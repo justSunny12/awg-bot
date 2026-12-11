@@ -99,7 +99,8 @@ class Peers:
         self.confs: dict[str, Head] = {}              # конфиги каталога AWG без строки интерфейса (остаются и погашенными)
         self.api = fake(peers_api.Api, "peers.Api")
         self.api.answer_with("ifaces", self._ifaces)
-        self.api.answer_with("iface_names", lambda: [i.name for i in self._ifaces() if i.role != "old"])
+        self.api.answer_with("former", self._former)
+        self.api.answer_with("iface_names", lambda: [i.name for i in self._ifaces()])
         self.api.answer_with("iface_define", self._define)
         self.api.answer_with("iface_promote", self._promote)
         self.api.answer_with("iface_retire", self._retire)
@@ -119,11 +120,14 @@ class Peers:
         out = [self._iface(self.main, "main")]
         if self.window is not None:
             out.append(self._iface(self.window, "moving"))
-        return out + [self._iface(n, "old") for n in self.old]
+        return out
+
+    def _former(self) -> list[Iface]:
+        return [self._iface(n, "old") for n in self.old]
 
     def _heads(self) -> list[Head]:
         """Конфиги каталога AWG — интерфейсы сервера (линков слотов и пары на стенде нет)."""
-        rows = self._ifaces()
+        rows = self._ifaces() + self._former()
         names = {str(i.name) for i in rows}
         out = [Head(name=i.name, port=i.port, table_off=False, joining=False,  # type: ignore[arg-type]
                     addrs=(f"{PREFIX.get(i.name, '203.0.113')}.1/24",)) for i in rows]

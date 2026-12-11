@@ -34,7 +34,7 @@ def _window(tmp_path, **kw):
 
 
 def _roles(api) -> list[tuple[str, str]]:
-    return [(str(i.name), i.role) for i in api.ifaces()]
+    return [(str(i.name), i.role) for i in api.ifaces() + api.former()]
 
 
 def _rows(st) -> list[tuple[str, str]]:
@@ -148,7 +148,7 @@ def test_the_main_named_by_its_row_does_not_take_the_subnet_of_the_former(tmp_pa
     monkeypatch.setattr(st.conf, "put", put)
     st.api.iface_promote(MOVING)
     ports.scene.refuse("iface.addrs", "failed", "read")
-    got = {str(i.name): str(i.subnet) for i in st.api.ifaces()}
+    got = {str(i.name): str(i.subnet) for i in st.api.ifaces() + st.api.former()}
     assert got == {MOVING: "10.8.2.0/24", MAIN: "10.8.1.0/24"}, got
 
 

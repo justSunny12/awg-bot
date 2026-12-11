@@ -100,6 +100,7 @@ def resolver_stand(tmp_path: str | Path, *, host: FakeHost | None = None, net: F
     Path(tmp_path).mkdir(parents=True, exist_ok=True)          # стенды одного теста — в своих подкаталогах
     peers = fake(peers_api.Api)
     peers.answer("ifaces", ifaces(moving=moving))
+    peers.answer("former", [])
     st = stand(resolver_build.build, "resolver", tmp_path, role=role, settings=settings,   # type: ignore[arg-type]
                clock=clock, host=resolver_host.Core(host), peers=peers, net=net)
     st.fakehost = host                                       # type: ignore[attr-defined]

@@ -363,6 +363,8 @@ class World(People):
         self.peers = fake(peers_api.Api)
         self.ifaces = [Iface(name=MAIN, role="main", subnet=SUBNET, port=51820, declared=None)]
         self.peers.answer_with("ifaces", lambda: list(self.ifaces))
+        self.former: list[Iface] = []                   # прежний основной после финала переезда (`peers.former`)
+        self.peers.answer_with("former", lambda: list(self.former))
         self.peers.answer("live_addrs", [])
         self.peers.answer_with("link_live", self._link_live)
         self.configs = fake(configs_api.Api)

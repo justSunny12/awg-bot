@@ -41,8 +41,11 @@ class Peers:
     def ifaces(self) -> list[Iface]:
         return self._lanes.ifaces()
 
+    def former(self) -> list[Iface]:
+        return self._lanes.former()
+
     def ifaces_strict(self) -> list[Iface]:
-        return [self._lanes.iface_strict(x) for x in self._lanes.lanes()]
+        return [self._lanes.iface_strict(x) for x in self._lanes.served()]
 
     def iface_names(self) -> list[IfName]:
         return [x.name for x in self._lanes.served()]

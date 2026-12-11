@@ -222,6 +222,7 @@ class World:
         self.peers = fake(peers_api.Api)
         self.peers.answer_with("ifaces", lambda: [Iface(name=MAIN, role="main", subnet=Net4("192.0.2.0/24"),
                                                         port=None, declared=None)])
+        self.peers.answer("former", [])
         self.updates = fake(updates_api.Api)
         self.updates.answer_with("installed", lambda: Installed(version=self.installed, digest="",
                                                                 release_build=True,

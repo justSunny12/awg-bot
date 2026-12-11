@@ -161,6 +161,8 @@ class World:
         self.devices.answer_with("admin_addresses", lambda: list(self.admins))
         self.peers = fake(peers_api.Api)
         self.peers.answer_with("ifaces", self._ifaces)
+        self.former: list[Iface] = []                   # прежний основной после финала переезда (`peers.former`)
+        self.peers.answer_with("former", lambda: list(self.former))
         self.peers.answer_with("heads", self._heads)
         self.resolver = fake(resolver_api.Api)
         self.resolver.answer("admin_state", AdminState(addr="10.8.0.53", installed=False))

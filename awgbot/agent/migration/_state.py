@@ -126,9 +126,10 @@ def _free_name(c: Ctx, heads: list[Head]) -> str:
 
 
 def _used(c: Ctx, heads: list[Head]) -> set[str]:
-    """Префиксы подсетей, занятых конфигами каталога AWG и интерфейсами сервера."""
+    """Префиксы подсетей, занятых конфигами каталога AWG и интерфейсами сервера — с прежним основным: его подсеть
+    занята, пока его строка стоит, и после гашения (конфиг ушёл из каталога, а записи на нём ещё не сняты)."""
     out = {prefix_of(str(a)) for h in heads for a in h.addrs}
-    return out | {prefix_of(str(i.subnet)) for i in c.peers.ifaces()}
+    return out | {prefix_of(str(i.subnet)) for i in [*c.peers.ifaces(), *c.peers.former()]}
 
 
 def free_subnet(c: Ctx, heads: list[Head]) -> str:
@@ -376,7 +377,7 @@ def settle(c: Ctx) -> Prepared | bool | None:
     name, retire = c.store.prep()
     if not name:
         return None
-    if any(str(i.name) == name for i in c.peers.ifaces()):
+    if any(str(i.name) == name for i in [*c.peers.ifaces(), *c.peers.former()]):
         _drop(c)
         return False
     if c.host.defining():

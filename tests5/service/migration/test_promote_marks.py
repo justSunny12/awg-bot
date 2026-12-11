@@ -331,7 +331,7 @@ def test_a_start_step_failing_midway_leaves_the_tick_to_complete_the_generation(
     _admin(w, w.migration.finish)
     w.rebuild()
     w.peers.api.reset("iface_names").raises("iface_names", RuntimeError("DUMMY")).answer_with(
-        "iface_names", lambda: [i.name for i in w.peers._ifaces() if i.role != "old"])
+        "iface_names", lambda: [i.name for i in w.peers._ifaces()])
     w.start("migration")
     _put_back(w)
     w.tick("migration.watch")
@@ -398,7 +398,7 @@ def test_a_failed_names_read_on_the_start_is_decided_by_the_first_tick(make):
     _admin(w, w.migration.finish)
     w.rebuild()
     w.peers.api.reset("iface_names").raises("iface_names", RuntimeError("DUMMY")).answer_with(
-        "iface_names", lambda: [i.name for i in w.peers._ifaces() if i.role != "old"])
+        "iface_names", lambda: [i.name for i in w.peers._ifaces()])
     w.start("migration")
     assert w.mig_events.of("evt_migration_promoted") == [] and w.migration.state().restart == NEXT
     w.tick("migration.watch")

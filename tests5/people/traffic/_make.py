@@ -85,16 +85,20 @@ class Wg:
         self.former = False                             # строка прежнего основного стоит (роль `old`)
         self.api = fake(peers_api.Api, "peers.Api")
         self.api.answer_with("ifaces", self._ifaces)
-        self.api.answer_with("iface_names", lambda: [i.name for i in self._ifaces() if i.role != "old"])
+        self.api.answer_with("former", self._former)
+        self.api.answer_with("iface_names", lambda: [i.name for i in self._ifaces()])
         self.api.answer_with("show", self._show)
 
     def _ifaces(self) -> list[Iface]:
         out = [Iface(name=MAIN, role="main", subnet=SUBNET[MAIN], port=None, declared=None)]
         if self.moving:
             out.append(Iface(name=NEXT, role="moving", subnet=SUBNET[NEXT], port=None, declared=None))
-        if self.former:
-            out.append(Iface(name=IfName(FORMER), role="old", subnet=SUBNET[FORMER], port=None, declared=None))
         return out
+
+    def _former(self) -> list[Iface]:
+        if not self.former:
+            return []
+        return [Iface(name=IfName(FORMER), role="old", subnet=SUBNET[FORMER], port=None, declared=None)]
 
     def _show(self, iface: str) -> list[Live]:
         return list(self.peers[iface].values())

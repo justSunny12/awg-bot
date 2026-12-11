@@ -172,6 +172,7 @@ class Lower:
         self.peers = fake(peers_api.Api, "peers.Api")
         self.peers.answer_with("ifaces", lambda: [Iface(name=IfName("awg0"), role="main", subnet=Net4("10.8.0.0/24"),
                                                         port=Port(51820), declared=None)])
+        self.peers.answer("former", [])
         self.peers.answer_with("heads", lambda: list(self.heads))
         self.peers.answer_with("show", lambda iface: list(self.live.get(iface, [])))
         self.peers.answer_with("live_addrs", lambda iface: [a for h in self.heads if h.name == iface for a in h.addrs])

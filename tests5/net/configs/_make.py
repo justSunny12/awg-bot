@@ -71,6 +71,7 @@ class Ports:
         self.peers.answer("ifaces", [Iface(name=MAIN, role="main", subnet="10.8.1.0/24", port=51820, declared=None),
                                      Iface(name=MOVING, role="moving", subnet="10.8.2.0/24", port=51821,
                                            declared=None)])
+        self.peers.answer("former", [])
         self.resolver = fake(resolver_api.Api)
         self.resolver.answer_with("dns_for", lambda iface: Dns(dns1="1.1.1.1", dns2="1.0.0.1"))
         self.resolver.answer("admin", Admin(addr=ADMIN_DNS, installed=True, serving=True))

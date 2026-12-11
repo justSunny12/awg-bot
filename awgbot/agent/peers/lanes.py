@@ -8,8 +8,8 @@
 гашения, ни после (подсеть — по префиксу строки, порта нет). Нужного от неё нет никому: адрес резолвера его
 подсети снимается уже на финале, записи на нём — карантин, служебный профиль и записи без ключа; а чтение по имени
 после гашения заново завело бы у неё модель погашенного интерфейса из оставшегося конфига. Сверка, наблюдение
-конфигов и перечень имён (`served`) его не называют; `params`, `occupied` и запись пира — отказ «не интерфейс
-сервера», снятие пира — «не было».
+конфигов, перечни интерфейсов и имён (`served`) его не называют — его называет только `former`; `params`,
+`occupied` и запись пира — отказ «не интерфейс сервера», снятие пира — «не было».
 
 Параметры интерфейса (открытый ключ, порт, параметры протокола), общий ключ и строки `Address`
 помнятся на `MEMO_S` по интерфейсу: на время переезда интерфейсов два, и общая память отдала бы
@@ -114,7 +114,8 @@ class Lanes:
     # ── какие интерфейсы ─────────────────────────────────────────────────────
 
     def lanes(self) -> list[Lane]:
-        """Основной первым, затем интерфейс окна, пока он заведён, затем прежний основной до его гашения."""
+        """Основной первым, затем интерфейс окна, пока он заведён, затем прежний основной, пока его строка стоит
+        (и после гашения — до `iface_drop`)."""
         with self._store.snapshot():
             rows = self._store.rows()
         main = next((r for r in rows if r.role == "main"), None)
@@ -207,7 +208,7 @@ class Lanes:
         Строка собирается здесь же, а не общим с `iface` помощником: сторож данных отказов разбирает поток по
         именам файла, и общий помощник сводил бы в один поток имя полосы и имя из отказа `no_iface`."""
         if lane.role == "old":
-            return self._former(lane)
+            return self._old_row(lane)
         m = self._remembered(lane.name)
         subnet = user_subnet(m.addrs)
         if subnet is None:
@@ -215,12 +216,12 @@ class Lanes:
         return Iface(name=lane.name, role=lane.role, subnet=subnet, port=m.params.port,
                      declared=self.declared() if lane.role == "main" else None)
 
-    def _former(self, lane: Lane) -> Iface:
+    def _old_row(self, lane: Lane) -> Iface:
         return Iface(name=lane.name, role=lane.role, subnet=self._fallback_subnet(lane), port=None, declared=None)
 
     def iface(self, lane: Lane) -> Iface:
         if lane.role == "old":
-            return self._former(lane)
+            return self._old_row(lane)
         port: Port | None = None
         subnet: Net4 | None = None
         try:
@@ -239,7 +240,10 @@ class Lanes:
                      declared=self.declared() if lane.role == "main" else None)
 
     def ifaces(self) -> list[Iface]:
-        return [self.iface(x) for x in self.lanes()]
+        return [self.iface(x) for x in self.served()]
+
+    def former(self) -> list[Iface]:
+        return [self._old_row(x) for x in self.lanes() if x.role == "old"]
 
 
 __all__ = ["Lane", "Lanes", "MEMO_S", "if_addrs", "no_iface", "values"]
