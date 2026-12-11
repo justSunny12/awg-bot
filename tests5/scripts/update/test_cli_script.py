@@ -181,6 +181,8 @@ def _render_unit(tmp_path, script: str, role: str = "server", which: str = "UNIT
         _extract_func(script, "agent_env"),
         _extract_func(script, "agent_sandbox"),
         _extract_func(script, "install_unit"),
+        _extract_func(script, "guard_unit"),
+        _extract_func(script, "guard_include_drop"),
         "install_unit",
     ])
     r = subprocess.run(["bash", "-c", harness], capture_output=True,

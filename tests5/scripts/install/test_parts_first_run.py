@@ -33,6 +33,7 @@ LOGGED = ("require_root", "require_installed", "ensure_resolver_sets", "ensure_a
           "ensure_awg_server", "ensure_resolver", "configure_topology", "configure_topology_auto", "print_map",
           "cleanup_delivery", "release_first_keep")
 REAL = ("install_role", "is_gateway_role", "part_owner", "part_run", "bot_tool", "agent_env", "agent_sandbox", "install_unit",
+        "guard_unit", "guard_include_drop",
         "agent_up", "bot_step", "bot_step_why", "admin_first_code", "core_first_up", "server_tail",
         "cmd_reconfigure")
 

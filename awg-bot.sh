@@ -224,7 +224,8 @@
 #                          шлюзов (/root/gw-*.conf*), host/ — файлы настроек
 #                          хоста продукта: на сервере /etc/awgbot-dns и юнит
 #                          awgbot-dns, /etc/awgbot-admin-dns, /etc/sysctl.d/*awg*,
-#                          /etc/nftables.d/awg-bot-guard.nft; на шлюзе /etc/awg-gw
+#                          /etc/nftables.d/awg-bot-guard.nft (юнит awg-bot-guard —
+#                          с юнитами частей в units/); на шлюзе /etc/awg-gw
 #                          и юниты awg-link-gw и awg-gw-dns,
 #                          meta — PREV, VERSION, AT,
 #                          AWGDIR, OWNS=1 и OWN=<имя> — конфиги продукта в
@@ -474,6 +475,7 @@ AGENT_UNIT_PATH="/etc/systemd/system/awg-agent.service"
 AGENT_SERVICE="awg-agent"
 TARGET_PATH="/etc/systemd/system/awg-bot.target"
 TARGET_UNIT="awg-bot.target"
+GUARD_UNIT_PATH="/etc/systemd/system/awg-bot-guard.service"   # сервер: таблица защиты при старте системы (install/lib/guardboot.sh)
 AGENT_USER="awg-agent"                  # пользователь агента: каталог данных и настройки агента — его
 BOT_USER="awg-bot"                      # пользователь бота; его группа — группа сокета агента
 BOT_DATA_DIR="/var/lib/awg-bot-ui"      # данные бота (StateDirectory юнита бота)
@@ -492,6 +494,7 @@ USERS_DNS_UNIT="/etc/systemd/system/awgbot-dns.service"  # его юнит
 ADMIN_DNS_DIR="/etc/awgbot-admin-dns"                  # резолвер администратора
 SYSCTL_D_DIR="/etc/sysctl.d"                            # параметры ядра
 NFT_D_DIR="/etc/nftables.d"                             # таблица файервола хоста
+NFT_MAIN_CONF="/etc/nftables.conf"                      # общий конфиг пакета nftables: из него — только прежняя строка include
 SELF_LINK="/usr/local/bin/awg-bot"
 
 ADVANCED="${AWG_BOT_ADVANCED:-0}"       # 1 — спрашивать всё, как раньше
@@ -1458,6 +1461,7 @@ cmd_reconfigure() {
         else
             configure_topology_auto        # обычный путь: ни одного вопроса
         fi
+        GUARD_NFT_OFF=1                    # установка из терминала: службу nftables — с автозагрузки (guardboot.sh)
         install_unit
         # Служба хоста и агент на автозагрузке (install_unit) и запущены — до шагов ниже: без
         # службы хоста на хосте не работает ничего (по ней судит итоговая карта), а токен бота
@@ -1501,6 +1505,7 @@ cmd_reconfigure() {
 # файла: после подмены кода новый awg-bot.sh берёт и новые части (exec в
 # cmd_update). Сами по себе не запускаются.
 . "$SELF_DIR/install/lib/parts.sh"
+. "$SELF_DIR/install/lib/guardboot.sh"
 . "$SELF_DIR/install/lib/update.sh"
 . "$SELF_DIR/install/lib/rollback.sh"
 . "$SELF_DIR/install/lib/release.sh"
@@ -1932,8 +1937,15 @@ cmd_post_uninstall() {
             fi
         else
             fw_forward=""
-            log "firewall-правила оставлены. Снять вручную: nft delete table $fw_table"
+            log "firewall-правила оставлены, при загрузке их грузит ${GUARD_UNIT_PATH##*/}. Снять вручную: nft delete table $fw_table; systemctl disable ${GUARD_UNIT_PATH##*/}; rm $GUARD_UNIT_PATH $fw_rules"
         fi
+    fi
+    # Юнит загрузки таблицы при старте системы уходит вместе с ней (как и разрешения пересылки): таблицу
+    # оставили — остаётся и он, иначе оставленная таблица не пережила бы перезагрузку
+    if [[ -n "$fw_forward" && -f "$GUARD_UNIT_PATH" ]]; then
+        systemctl disable --now awg-bot-guard.service 2>/dev/null || true
+        rm -f "$GUARD_UNIT_PATH"; systemctl daemon-reload 2>/dev/null || true
+        ok "юнит загрузки таблицы защиты (awg-bot-guard.service) снят"
     fi
     # Разрешения пересылки подсетей пользователей в чужой цепочке FORWARD ставит служба хоста вместе с
     # таблицей защиты; она уже остановлена, и вернуть их некому. Таблицу сняли (или её не было) —

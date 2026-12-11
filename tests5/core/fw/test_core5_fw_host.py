@@ -23,6 +23,8 @@ from tests5.core.fw._make import GUARD, NFT_CONF, OTHER, SPEC
 from tests5.kit.core import outcome
 from tests5.kit.core.system import CORE_STATE
 
+START = ("--no-block", "start", "awg-bot-guard.service")   # подъём юнита загрузки таблицы
+
 
 @pytest.fixture()
 def nft(core_system):
@@ -59,22 +61,61 @@ def test_the_first_put_checks_then_places_the_table_in_the_kernel_and_the_load_f
     assert core_system.mode(load) == 0o644, "файл загрузки читает служба nftables"
 
 
-def test_every_placement_pins_the_load_at_boot(core_system, core_as, nft):
-    """Загрузка при старте системы: служба nftables включена, а её главный конфиг подключает
-    файл таблицы — один раз, при каждой постановке, не трогая чужих строк конфига."""
-    core_system.file(NFT_CONF, "#!/usr/sbin/nft -f\nflush ruleset\ntable inet mine {\n}\n")
+@pytest.mark.parametrize("conf", [None, "#!/usr/sbin/nft -f\nflush ruleset\ntable inet mine {\n}\n"])
+def test_a_placement_leaves_the_shared_nftables_config_and_its_service_alone(core_system, core_as, nft, conf):
+    """Загрузку при старте системы держит юнит поставки: общий конфиг пакета nftables служба хоста
+    не пишет (его нет — не заводит), службу nftables не включает — ни первой постановкой, ни
+    следующей, ни возвратом сверкой; systemctl зовётся только поднять свой юнит после первого файла."""
+    if conf is not None:
+        core_system.file(NFT_CONF, conf)
     agent = core_as("agent")
     agent.call("fw.host_put", spec=SPEC)
     agent.call("fw.host_put", spec=OTHER)
-    enables = [c.args for c in core_system.calls("systemctl") if "enable" in c.args]
-    assert len(enables) >= 2 and all("nftables" in " ".join(a) for a in enables), enables
-    conf = core_system.read(NFT_CONF).decode()
-    assert "table inet mine {" in conf, "чужие строки главного конфига потеряны"
-    load = _make.load_file(core_system, _make.placed(nft)[-1])
-    included = [ln for ln in conf.splitlines() if ln.startswith("include")]
-    assert len(included) == 1, f"подключение файла не ровно одно: {included}"
-    folder = load.rsplit("/", 1)[0]
-    assert folder in included[0] or load in included[0], (included, load)
+    nft.reboot()
+    agent.call("fw.host_put", spec=OTHER)
+    assert [c.args for c in core_system.calls("systemctl")] == [START]
+    if conf is None:
+        assert not core_system.exists(NFT_CONF), "служба хоста завела общий конфиг nftables"
+    else:
+        assert core_system.read(NFT_CONF).decode() == conf
+
+
+def _starts(system):
+    return [c.args for c in system.calls("systemctl") if c.args == START]
+
+
+def test_the_first_load_file_starts_the_boot_unit_once(core_system, core_as, nft):
+    """Установщик на первой установке юнит поднять не мог (файла не было): поднимает служба хоста —
+    один раз, когда файл появился; следующие постановки юнит не трогают."""
+    agent = core_as("agent")
+    agent.call("fw.host_put", spec=SPEC)
+    assert _starts(core_system) == [START]
+    calls = core_system.calls()
+    assert [c.prog for c in calls].index("systemctl") > max(i for i, c in enumerate(calls) if c.prog == "nft"), \
+        "юнит поднят до загрузки таблицы в ядро"
+    agent.call("fw.host_put", spec=OTHER)
+    agent.call("fw.host_put", spec=SPEC)
+    assert _starts(core_system) == [START]
+
+
+def test_a_load_file_lost_and_placed_again_starts_the_boot_unit_again(core_system, core_as, accepted):
+    core_system.remove(_make.load_file(core_system, _make.placed(accepted)[-1]))
+    assert core_as("agent").call("fw.host_put", spec=SPEC) == HostPut(True)
+    assert _starts(core_system) == [START, START]
+
+
+def test_a_refused_start_of_the_boot_unit_leaves_the_placement_done(core_system, core_as, nft):
+    core_system.program("systemctl", code=1, err="Unit awg-bot-guard.service not found.\n")
+    assert core_as("agent").call("fw.host_put", spec=SPEC) == HostPut(True)
+    assert _allow4(nft) == ["203.0.113.7/32"]
+    assert _starts(core_system) == [START]
+    assert core_as("agent").call("fw.host_state") == HostState(True, True, True, True)
+
+
+def test_a_rejected_first_table_does_not_start_the_boot_unit(core_system, core_as, nft):
+    nft.fail("load")
+    core_as("agent").refused("fw.host_put", spec=SPEC)
+    assert _starts(core_system) == []
 
 
 def test_the_same_table_touches_nothing(core_system, core_as, accepted):

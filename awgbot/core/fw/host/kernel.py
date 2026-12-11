@@ -1,5 +1,11 @@
 """kernel.py — таблица файервола хоста на хосте: чтения ядра, проверка и постановка текста,
-файл загрузки и его закрепление при старте системы.
+файл загрузки.
+
+При старте системы файл грузит юнит поставки (его ставит и включает установщик); служба хоста
+в общий конфиг nftables не пишет и службу nftables не включает: та при старте и при обновлении
+своего пакета стирает все правила хоста, и включать её — подставлять под стирание чужие правила.
+Файл появился впервые — служба хоста поднимает юнит: установщик на первой установке поднять его
+не мог (файла ещё не было), а перезапуск службы nftables возвращает таблицу только работающему юниту.
 
 Решений здесь нет: что ставить и когда — у `guard.py`; здесь — как это делается
 программами и файлами хоста.
@@ -11,28 +17,28 @@ import logging
 from typing import Any, Final
 
 from awgbot.common import timeouts
-from awgbot.core.fw._res import MAIN_CONF, NFT_UNIT, RULES_FILE
+from awgbot.core.fw._res import BOOT_UNIT, RULES_FILE
 from awgbot.core.fw.host import render as table
 from awgbot.core.fw.model import SetLive
 from awgbot.core.fw.nftjson import elem_str, listing, sets_of
-from awgbot.core.os.host import Host, tail
+from awgbot.core.os.host import Host
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.core")
 
-# Потолки шагов: самая длинная команда (первая постановка — проверка, загрузка,
-# включение службы) укладывается в свой класс времени с запасом на ответ об отказе.
+# Потолки шагов: самая длинная команда (постановка — проверка и загрузка) укладывается в свой
+# класс времени с запасом на ожидание замка, чтения сверки и ответ об отказе.
 APPLY_S: Final = timeouts.LOCAL_APPLY / 3
-ENABLE_S: Final = 10.0                                     # `systemctl enable` — короткий потолок, как у всех вызовов systemctl
 READ_S: Final = timeouts.LOCAL_READ - 1.0
 READ_MAX: Final = 8 << 20
+# подъём юнита загрузки — без ожидания задания systemd (`--no-block`): срок только на постановку в очередь
+START_S: Final = 2.0
 
 class HostTable:
-    def __init__(self, host: Host, *, rules_file: str = RULES_FILE, main_conf: str = MAIN_CONF) -> None:
+    def __init__(self, host: Host, *, rules_file: str = RULES_FILE) -> None:
         self._host: Final = host
         self._file: Final = rules_file
-        self._dir: Final = rules_file.rsplit("/", 1)[0]    # его и подключает общий конфиг: include "<каталог>/*.nft"
-        self._conf: Final = main_conf
+        self._dir: Final = rules_file.rsplit("/", 1)[0]
 
     # ── чтения ядра ──────────────────────────────────────────────────────────
     def doc(self, *args: str) -> list[Any] | None:
@@ -68,11 +74,9 @@ class HostTable:
         except OSError:
             return None
 
-    def accept(self, text: str, *, pin: bool = True) -> None:
+    def accept(self, text: str) -> None:
         """Проверить, записать файл загрузки, поставить в ядро. Порядок важен:
-        файл не опережает проверку; ядро не приняло — прежний файл возвращён. Встала —
-        закрепить загрузку при старте системы: на команде всегда (`pin`), при возврате
-        принятой сверкой — только когда файла загрузки до неё не было (первая постановка)."""
+        файл не опережает проверку; ядро не приняло — прежний файл возвращён."""
         self.check(text)
         prev = self.file_text()
         self._host.mkdir(self._dir)
@@ -88,32 +92,17 @@ class HostTable:
             except (ApiError, OSError) as e:
                 log.error("файервол хоста: прежний файл таблицы не возвращён: %s", e)
             raise
-        if pin or prev is None:
-            self._persist()
+        if prev is None:
+            self._boot_start()
 
-    def _persist(self) -> None:
-        """Таблица встала в ядро: закрепить её загрузку при старте — строка
-        `include` в общем конфиге nftables и включённая служба. На каждой команде
-        постановки (конфиг могли переписать, службу — выключить, и тогда таблица не
-        переживёт перезагрузку) и при первой постановке сверкой; возврат принятой
-        тактом и на старте службы хоста службу nftables не включает. Строка `include`
-        уже есть — конфиг не трогается. Не вышло — строка в журнал: таблица
-        стоит, но перезагрузку может не пережить."""
+    def _boot_start(self) -> None:
+        """Поднять юнит загрузки: работающий, он возвращает таблицу сразу после перезапуска и перечитывания
+        службы nftables. Уже работает — systemd ничего не делает. Отказ — строка журнала: таблица уже стоит,
+        при старте системы её грузит включённый юнит."""
         try:
-            try:
-                cur = self._host.read(self._conf, limit=READ_MAX).decode("utf-8", "replace")
-            except FileNotFoundError:
-                cur = ""
-            if self._dir not in cur:
-                head = "" if cur else "#!/usr/sbin/nft -f\n"
-                self._host.write(self._conf, (cur + head + f'\ninclude "{self._dir}/*.nft"\n').encode("utf-8"), mode=0o644)
-                log.info("файервол хоста: include в %s", self._conf)
-            done = self._host.run(["systemctl", "enable", NFT_UNIT], timeout=ENABLE_S, ok=range(256))
-            if done.code != 0:
-                log.warning("файервол хоста: служба nftables не включена (%s) — таблица может не пережить перезагрузку",
-                            tail(done.err or done.out))
+            self._host.run(["systemctl", "--no-block", "start", BOOT_UNIT], timeout=START_S)
         except (ApiError, OSError) as e:
-            log.warning("файервол хоста: загрузка таблицы при старте не закреплена: %s", e)
+            log.warning("файервол хоста: юнит загрузки таблицы %s не поднят: %s", BOOT_UNIT, e)
 
 
-__all__ = ["APPLY_S", "READ_S", "HostTable"]
+__all__ = ["APPLY_S", "READ_S", "START_S", "HostTable"]

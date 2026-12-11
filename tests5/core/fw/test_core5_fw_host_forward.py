@@ -139,8 +139,8 @@ def clock(monkeypatch):
 def _slow_accept(monkeypatch, clock, seconds):
     real = kernel.HostTable.accept
 
-    def slow(self, text, *, pin=True):
-        real(self, text, pin=pin)
+    def slow(self, text):
+        real(self, text)
         clock[0] += seconds
     monkeypatch.setattr(kernel.HostTable, "accept", slow)
 

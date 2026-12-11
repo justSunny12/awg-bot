@@ -238,7 +238,7 @@ agent_sandbox() {  # песочница агента строками КЛЮЧ=�
         "LockPersonality=yes" "RestrictNamespaces=yes" "UMask=0077" "LimitNOFILE=4096"
 }
 
-install_unit() {  # юниты трёх частей и цель; автозагрузка — служба хоста и агент
+install_unit() {  # юниты трёх частей и цель (на сервере — и юнит таблицы защиты); автозагрузка — служба хоста и агент
     log "ставлю systemd-юниты частей (${CORE_SERVICE}, ${AGENT_SERVICE}, ${SERVICE}) и цель ${TARGET_UNIT}…"
     # Роль у службы хоста и агента умолчания не имеет (без неё обе выходят кодом 2 и перезапускаются
     # каждые 5 с), а юниты берут её из core.env: нет роли — ни одного юнита, отказ установки здесь
@@ -403,9 +403,13 @@ EOF
 Description=AmneziaWG bot: all parts
 Wants=$CORE_SERVICE.service $AGENT_SERVICE.service $SERVICE.service
 EOF
+    # сервер: таблицу защиты при старте системы грузит свой юнит (install/lib/guardboot.sh) — на каждой
+    # установке и обновлении, как юниты частей; его текст — до общего перечитывания systemd
+    [[ "$role" != "server" ]] || guard_unit text
     chmod 0644 "$CORE_UNIT_PATH" "$AGENT_UNIT_PATH" "$UNIT_PATH" "$TARGET_PATH"; systemctl daemon-reload
     systemctl enable "$CORE_SERVICE" >/dev/null 2>&1 || warn "не удалось включить $CORE_SERVICE на автозагрузку"
     systemctl enable "$AGENT_SERVICE" >/dev/null 2>&1 || warn "не удалось включить $AGENT_SERVICE на автозагрузку"
+    [[ "$role" != "server" ]] || guard_unit
     # Юнит работающей части или файл окружения службы хоста сменился (перенастройка: другой каталог
     # конфигов AWG, другая роль) — работающая часть живёт с прежним окружением, пока её не
     # перезапустят. Смену core.env отмечает core_set. try-restart: остановленная (обновление — код под

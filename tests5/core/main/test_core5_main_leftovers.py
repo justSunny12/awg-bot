@@ -31,7 +31,7 @@ SERVER_ONLY = (f"{CORE_STATE}/iface", f"{CORE_STATE}/iface-prev")   # модел
 DIRS = (AWG_DIR, CORE_STATE, *SERVER_ONLY, f"{CORE_STATE}/desired", "/var/lib/awg-gw", "/var/lib/awg-gw/feed",
         "/etc/awg-gw", "/etc/awg-bot", "/etc/awg-bot/core", RECORDS)
 # общие каталоги системы → имена, которые там пишет служба хоста
-SHARED = {"/etc": ("nftables.conf",), "/etc/nftables.d": ("awg-bot-guard.nft",), "/etc/ssh": ("sshd_config",),
+SHARED = {"/etc/nftables.d": ("awg-bot-guard.nft",), "/etc/ssh": ("sshd_config",),
           "/etc/ssh/sshd_config.d": ("*.conf",), "/etc/systemd/system": ("awg-link-gw.service",),
           "/etc/systemd/system/ssh.socket.d": ("awg-bot.conf",), "/etc/awgbot-dns/conf.d": ("awgbot-routing.conf",)}
 

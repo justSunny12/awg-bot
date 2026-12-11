@@ -39,14 +39,14 @@ def flat() -> str:
 # /etc/systemd/system, /var/lib/awg-core и /var/lib/awg-bot-ui.
 CORE_NAMES = ("CORE_SERVICE", "CORE_DROP_TABLE", "CORE_ROUTE_TABLE", "SERVICE", "AGENT_SERVICE", "TARGET_UNIT",
               "AGENT_USER", "BOT_USER")
-CORE_PATHS = ("CORE_UNIT_PATH", "CORE_STATE_DIR", "AGENT_UNIT_PATH", "TARGET_PATH", "BOT_DATA_DIR")
+CORE_PATHS = ("CORE_UNIT_PATH", "CORE_STATE_DIR", "AGENT_UNIT_PATH", "TARGET_PATH", "BOT_DATA_DIR", "GUARD_UNIT_PATH")
 # Пути хоста вне каталогов установки, которые трогают снимок данных и возврат на
 # прежнюю версию (каталог конфигов AWG по умолчанию, стороны шлюзов, каталог
 # обвязки шлюза, /proc, каталоги файлов настроек хоста продукта): под base/host —
 # отдельно от каталога настроек теста (он уходит в снимок целиком) и заведомо не
 # настоящие /etc/amnezia, /root, /etc/awg-gw, /etc/awgbot-dns и прочие.
 HOST_PATHS = ("AWG_CONF_DEFAULT", "GW_SIDES_DIR", "GW_ETC_DIR", "PROC_DIR", "SSHD_RUN_DIR",
-              "USERS_DNS_DIR", "USERS_DNS_UNIT", "ADMIN_DNS_DIR", "SYSCTL_D_DIR", "NFT_D_DIR",
+              "USERS_DNS_DIR", "USERS_DNS_UNIT", "ADMIN_DNS_DIR", "SYSCTL_D_DIR", "NFT_D_DIR", "NFT_MAIN_CONF",
               "LINK_UNIT_TEMPLATE")
 
 

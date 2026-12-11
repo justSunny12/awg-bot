@@ -763,12 +763,14 @@ reads = ["core.link", "core.files"]
 owner = "core.link"
 reads = ["core.files"]
 
-# файл загрузки таблицы файервола хоста и общий конфиг nftables, куда он подключается
+# файл загрузки таблицы файервола хоста; при старте системы его грузит юнит `awg-bot-guard.service`
 [file."/etc/nftables.d/awg-bot-guard.nft"]
 owner = "core.fw"
 
+# общий конфиг пакета nftables — не наш: установщик только убирает из него строку include каталога выше,
+# которую дописывали прежние выпуски; служба хоста его не пишет и не читает
 [file."/etc/nftables.conf"]
-owner = "core.fw"
+owner = "installer"
 
 # конфиг списков доменов в каталоге дополнений своего экземпляра резолвера пользователей
 [file."/etc/awgbot-dns/conf.d/awgbot-routing.conf"]
@@ -928,6 +930,13 @@ reads = ["core.unit", "core.link"]
 [unit."awg-bot.target"]
 owner = "installer"
 
+# загрузка таблицы файервола хоста сервера при старте системы (файл `/etc/nftables.d/awg-bot-guard.nft`) — ставит
+# и включает установщик; служба хоста поднимает юнит (`start`), когда впервые положила файл, — на первой
+# установке файла у установщика ещё нет
+[unit."awg-bot-guard.service"]
+owner = "installer"
+reads = ["core.fw"]
+
 # пользователи агента и бота — заводит и снимает установщик; под ними работают юниты частей
 [user."awg-agent"]
 owner = "installer"
@@ -974,9 +983,11 @@ owner = "core.lan"
 owner = "external"
 reads = ["core.dns", "core.route"]
 
+# nftables — снос по перечню: установка из терминала снимает службу с автозагрузки, не останавливая (остановка
+# стирает все правила хоста); служба хоста её не включает
 [unit."nftables.service"]
 owner = "external"
-reads = ["core.unit", "core.fw"]
+reads = ["core.unit"]
 
 [unit."firewalld.service"]
 owner = "external"

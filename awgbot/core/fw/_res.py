@@ -3,11 +3,10 @@ from __future__ import annotations
 
 from typing import Final
 
-# таблица файервола хоста: принятая — в файле, который система грузит при старте
+# таблица файервола хоста: принятая — в файле, который при старте системы грузит юнит поставки
 RULES_DIR: Final = "/etc/nftables.d"
 RULES_FILE: Final = RULES_DIR + "/awg-bot-guard.nft"
-MAIN_CONF: Final = "/etc/nftables.conf"                  # общий конфиг nftables: строка `include` каталога выше
-NFT_UNIT: Final = "nftables"                             # служба, которая грузит общий конфиг при старте системы
+BOOT_UNIT: Final = "awg-bot-guard.service"              # юнит поставки, который грузит этот файл при старте системы
 
 # таблицы сервера
 FAMILY: Final = "inet"

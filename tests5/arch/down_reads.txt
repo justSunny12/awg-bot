@@ -35,6 +35,9 @@ nft inet awg_gw_guard ← core.fw
 nft inet awg_lan ← core.fw
 unit avahi-daemon.service ← core.unit
 unit awg-agent.service ← core.unit
+# юнит загрузки таблицы ставит установщик, а файл таблицы впервые кладёт служба хоста уже после него:
+# поднять юнит в этот момент некому, кроме неё (процесса установщика нет)
+unit awg-bot-guard.service ← core.fw
 unit awg-bot-routing.service ← core.dns
 unit awg-bot-routing.service ← core.unit
 unit awg-bot.service ← core.link
@@ -52,6 +55,5 @@ unit dnsmasq.service ← core.dns
 unit dnsmasq.service ← core.route
 unit firewalld.service ← core.host
 unit firewalld.service ← core.unit
-unit nftables.service ← core.fw
 unit nftables.service ← core.unit
 unit ssh* ← core.host

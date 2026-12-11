@@ -483,8 +483,11 @@ wipe_previous() {
     # устройств и принятое состояние. Оставь их — снесённый core поднялся бы при
     # загрузке, а новая установка получила бы блокировки прошлой
     systemctl disable --now awg-core 2>/dev/null || true
+    # юнит загрузки таблицы защиты сервера (на шлюзе его нет) — с таблицей ниже; новая установка поставит заново
+    systemctl disable --now awg-bot-guard.service 2>/dev/null || true
     rm -f /etc/systemd/system/awg-bot.service /etc/systemd/system/awg-agent.service \
-          /etc/systemd/system/awg-core.service /etc/systemd/system/awg-bot.target
+          /etc/systemd/system/awg-core.service /etc/systemd/system/awg-bot.target \
+          /etc/systemd/system/awg-bot-guard.service
     systemctl daemon-reload 2>/dev/null || true
     # пользователи частей — после их юнитов (userdel не снимает пользователя с идущими процессами)
     userdel awg-bot 2>/dev/null || true

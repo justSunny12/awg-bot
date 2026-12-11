@@ -87,7 +87,11 @@ def test_the_entry_environment_is_the_environment_of_the_agent_unit(st):
     install = "\n".join([
         f'CORE_UNIT_PATH="{units}/core.service"; AGENT_UNIT_PATH="{units}/agent.service"',
         f'TARGET_PATH="{units}/awg-bot.target"; TARGET_UNIT="awg-bot.target"; SELF_LINK="/usr/local/bin/awg-bot"',
+        # юнит таблицы защиты сервера install_unit пишет тем же прогоном — тоже под каталогом теста
+        f'GUARD_UNIT_PATH="{units}/awg-bot-guard.service"; NFT_D_DIR="{units}/nftables.d"',
+        f'NFT_MAIN_CONF="{units}/nftables.conf"',
         core_funcs(text), sh_func(text, "is_gateway_role"), sh_func(text, "install_unit"),
+        sh_func(text, "guard_unit"), sh_func(text, "guard_include_drop"),
     ])
     units.mkdir()
     r = st.run(extra=install, call=f'install_unit; cmd_restore_yes "{st.work}/restore-pending.tgz.enc"')

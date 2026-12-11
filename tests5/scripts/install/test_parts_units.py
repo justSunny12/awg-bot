@@ -161,8 +161,11 @@ def test_the_agent_orders_after_the_host_service_and_the_host_service_not_after_
 def test_autostart_is_for_the_host_service_and_the_agent_only(units):
     calls = units.calls()
     enabled = [c for c in calls if c.startswith("systemctl enable")]
-    assert enabled == [f"systemctl enable {CORE}", f"systemctl enable {AGENT}"], calls
-    assert calls.count("systemctl daemon-reload") == 1 and calls.index("systemctl daemon-reload") < calls.index(enabled[0])
+    # на сервере — и юнит загрузки таблицы защиты (его текст пишется до общего перечитывания systemd)
+    guard = ["systemctl enable awg-bot-guard.service"] if units.role == "server" else []
+    assert enabled == [f"systemctl enable {CORE}", f"systemctl enable {AGENT}", *guard], calls
+    assert calls.count("systemctl daemon-reload") == 1
+    assert calls.index("systemctl daemon-reload") < calls.index(enabled[0])
 
 
 def test_a_changed_agent_unit_restarts_a_running_agent_and_only_it(tmp_path):
