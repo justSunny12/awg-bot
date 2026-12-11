@@ -20,8 +20,9 @@ class Api(Protocol):
     @read
     def state(self, name: UnitName) -> UnitState:
         """Юнит со слов systemd: активен ли, включён ли, итог последнего прогона, стоит ли за ним
-        задание systemd (`job`: запуск, остановка, перезапуск — ждёт очереди или исполняется).
-        systemd не ответил — поля пусты, `job` ложно."""
+        задание systemd (`job`: запуск, остановка, перезапуск — ждёт очереди или исполняется),
+        сколько раз systemd перезапустил его сам (`restarts`, `NRestarts`; не число — `None`).
+        systemd не ответил — поля пусты, `job` ложно, `restarts` — `None`."""
 
     @read
     def iface_state(self, iface: IfName) -> UnitState:

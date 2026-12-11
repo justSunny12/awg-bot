@@ -111,18 +111,28 @@ def test_env_and_link_go_to_the_host_in_one_transaction(rig):
     assert ack is not None and {"env", "link"} <= set(ack.applied) and not ack.failed, ack
 
 
-@pytest.mark.parametrize("how", ["refusal", "busy", "still_applying"])
+@pytest.mark.parametrize("how", ["refusal", "retrying", "busy", "still_applying"])
 def test_a_temporary_refusal_of_the_transaction_asks_the_server_to_repeat_and_tells_nobody(rig, how):
     """Обвязка занята (отказ `busy` либо `Applied.why` `busy`/`still_applying`) — ответ с `retry`, код `busy`; ни
     события итога, ни отказа документа: сервер повторит."""
-    if how == "refusal":
-        rig.scene.fail["gwhost.apply"] = ApiError("busy", {"why": "applying"})
+    if how in ("refusal", "retrying"):
+        rig.scene.fail["gwhost.apply"] = ApiError("busy", {"why": "applying" if how == "refusal" else how})
     else:
         rig.scene.applied = Applied(state="retry", changed=(), how=None, why=how)     # type: ignore[arg-type]
     ack = rig.send(document(link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821"))))
     assert ack is not None and ack.retry is True, ack
     assert [r.c for r in ack.failed.values()] and all(r.c == "busy" for r in ack.failed.values()), ack.failed
     assert rig.events.kinds() == [], f"временный отказ рассказан человеку: {rig.events.kinds()}"
+
+
+@pytest.mark.parametrize("busy", ["activating", "retrying", "unit_unread"])
+def test_the_busy_word_of_the_plumbing_reaches_the_server_as_the_refinement(rig, busy):
+    """Слово занятости обвязки уходит серверу уточнением `k` под кодом `busy`: прогон после отказа показ называет
+    своими словами, а повтор сервера — тот же, что у первого прогона."""
+    rig.scene.fail["gwhost.apply"] = ApiError("busy", {"why": busy})
+    ack = rig.send(document(link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821"))))
+    assert ack is not None and ack.retry is True, ack
+    assert {(r.c, r.k) for r in ack.failed.values()} == {("busy", busy)}, ack.failed
 
 
 def test_after_a_temporary_refusal_the_same_document_is_applied_again(rig):

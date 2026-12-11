@@ -88,6 +88,15 @@ def test_the_inner_code_counts_only_under_its_own_wire_code():
     assert why.cfg_why("host", "busy") == why.cfg_why("host")
 
 
+def test_a_retrying_unit_is_said_apart_from_a_first_run():
+    """Обвязка повторяет прогон после отказа — свои слова, не «ещё запускается»: рядом с тревогой о неудавшемся
+    прогоне это читалось бы противоречием; код провода тот же `busy`, что у первого прогона."""
+    said = why.cfg_why("busy", "retrying")
+    assert why.APPLY["retrying"][0] == why.APPLY["activating"][0] == "busy"
+    assert said and "retrying" not in said
+    assert said not in (why.cfg_why("busy", "activating"), why.cfg_why("busy"), why.cfg_why("busy", "still_applying"))
+
+
 def test_data_of_the_key_is_escaped_inside_the_words():
     for code in ("peer_net_overlap", "missing_key", "port", "uplink_key"):
         got = why.cfg_why(code, "<b>x</b>")

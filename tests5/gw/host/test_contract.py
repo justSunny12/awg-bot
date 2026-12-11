@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[3]
 WANT = {
     "link": Want("read", ADMINS, ON_HOST), "uplink": Want("read", ADMINS, ON_HOST),
     "plumbing": Want("read", ADMINS, ON_HOST), "conf_seen": Want("read"), "issued": Want("read"), "owed": Want("read"), "uplink_pending": Want("read"), "probe": Want("read"), "unit": Want("read"),
+    "table": Want("read"),
     "env": Want("read"),
     "link_conf": Want("read", secret=True), "uplink_conf": Want("read", secret=True), "link_peer": Want("read"),
     "observed": Want("act"), "heal": Want("act"),
@@ -38,8 +39,8 @@ SCRIPT = {"probe", "env", "link_conf", "uplink_conf", "link_peer", "heal", "reas
           "quarantine_put", "install"}
 
 
-def test_there_are_26_operations_with_the_rules_named_by_the_contract():
-    assert len(WANT) == 26
+def test_there_are_27_operations_with_the_rules_named_by_the_contract():
+    assert len(WANT) == 27
     # общий помощник области «сеть» делит «модуль.операция» по первой точке — имя без точки даёт то же сравнение
     assert problems("gwhost", host_api.Api, WANT) == []
 
@@ -66,7 +67,7 @@ def test_terms_and_reason_codes_are_the_contract_ones():
     m = host_model
     assert (m.REASSERT_GAP_S, m.LINK_PROBE_S, m.UNIT_WAIT_S, m.UPLINK_PROBE_S, m.UPLINK_STALE_S,
             m.INSTALL_WAIT_S, m.REASSERT_WAIT_S) == (600, 90, 300, 60, 180, 900, 600)
-    assert (m.APPLYING, m.ACTIVATING) == ("applying", "activating")
+    assert (m.APPLYING, m.ACTIVATING, m.RETRYING) == ("applying", "activating", "retrying")
     assert not hasattr(m, "NOT_INSTALLED") and not hasattr(m, "NO_PEER"), "коды отказа, которых никто не ставит"
     assert set(get_args(m.ReassertState)) == {"done", "throttled", "timeout", "failed"}
     assert set(get_args(m.UplinkState)) == {"applied", "refused", "reverted", "revert_failed", "revert_pending"}

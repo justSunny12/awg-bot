@@ -125,12 +125,25 @@ class Ctx:
 
     def filter_chain(self) -> bool:
         """Есть ли цепочка `ssh_in` в таблице последнего обхода (обвязка нового образца). Таблицу последний такт не
-        прочитал (или такта ещё не было) — отказ общей формы службы хоста с операцией `fw.gw_table`: «не узнать» не
-        становится «старого образца»."""
+        прочитал (или такта ещё не было: первый такт после загрузки ждёт обвязку, а включение фильтра приходит и
+        раньше) — одно живое чтение таблицы (`gw.host.table()`, без обхода); прочитана — запоминается до следующего
+        такта, в том числе «таблицы нет» (цепочек нет: следующий показ к хосту не идёт). Не прочиталась и живьём —
+        отказ общей формы службы хоста с операцией `fw.gw_table`: «не узнать» не становится «старого образца»."""
         chains = self.chains
+        if chains is None:
+            chains = self._chains_live()
         if chains is None:
             raise api_error(HostRefusal(op="fw.gw_table", code="unavailable"))
         return "ssh_in" in chains
+
+    def _chains_live(self) -> tuple[str, ...] | None:
+        try:
+            table = self.gwhost.table()
+        except (HostRefused, ApiError) as e:
+            log.warning("шлюз: таблица обвязки живьём не прочитана: %s", e)
+            return None
+        self.seen_table(table)
+        return self.chains
 
     # ── имена списка ─────────────────────────────────────────────────────────
     def resolve(self, allow: Sequence[str], local: GwLocal) -> Resolution:

@@ -75,10 +75,11 @@ class Units:
     def _show(self, unit: str) -> UnitState:
         """Состояние со слов systemd; не ответил — поля пусты (так говорит договор). Слово вне
         перечня договора — тоже пусто: systemd новее перечня. `Job` — номер задания юнита; нет
-        задания — пусто (у старых systemd — `0`)."""
+        задания — пусто (у старых systemd — `0`). `NRestarts` — тем же вызовом; не число — «не узнать»."""
         try:
             done = self._host.run(["systemctl", "show", unit, "--property=ActiveState",
-                                   "--property=UnitFileState", "--property=Result", "--property=Job"],
+                                   "--property=UnitFileState", "--property=Result", "--property=Job",
+                                   "--property=NRestarts"],
                                   timeout=SHOW_S, ok=range(256))
         except ApiError as e:
             log.debug("юнит %s: состояние не прочитано (%s %s)", unit, e.name, e.data.get("why") or "")
@@ -88,7 +89,8 @@ class Units:
         job = got.get("Job", "").strip()
         return UnitState(cast(ActiveState, active if active in _ACTIVE else ""),
                          cast(FileState, state if state in _FILE else ""),
-                         cast(UnitResult, result if result in _RESULT else ""), job=job not in ("", "0"))
+                         cast(UnitResult, result if result in _RESULT else ""), job=job not in ("", "0"),
+                         restarts=_count(got.get("NRestarts", "")))
 
     def _restart(self, unit: str) -> None:
         queued = unit in NO_WAIT
@@ -100,3 +102,9 @@ class Units:
             raise exit_failed("systemctl", done, "restart")
         if queued:
             log.info("юнит %s: перезапуск поставлен в очередь", unit)
+
+
+def _count(raw: str) -> int | None:
+    """Счётчик systemd словом договора: десятичное неотрицательное число; иное — «не узнать»."""
+    raw = raw.strip()
+    return int(raw) if raw.isdigit() and raw.isascii() else None

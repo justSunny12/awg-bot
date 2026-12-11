@@ -122,6 +122,7 @@ class Scene:
         self.in_tx: Callable[[], bool] | None = None          # «идёт ли транзакция базы» — тест ставит над стендом
         self.under_tx: list[str] = []                         # вызовы службы хоста и обвязки внутри транзакции
         self.reasserts: list[Reasserted] = []                 # исходы `gw.host.reassert` по порядку (последний — дальше)
+        self.live_table: Table | None = None                  # ответ `gw.host.table()`: None — служба хоста не ответила
         self.reassert_refusal: tuple[str, dict[str, object]] | None = None
         self.env = Env(client_subnet=CLIENT_SUBNET, link_if="awg-gw", admin_ips=(ADMIN,), lan_mode=True,   # type: ignore[arg-type]
                        lan_subnets=(LAN4,), peer_lan_nets=(PEER_NET,), resolver="10.8.0.1",                # type: ignore[arg-type]
@@ -153,6 +154,7 @@ class Scene:
         g.answer_with("env", lambda: self.env)
         g.answer_with("plumbing", self._plumbing)
         g.answer_with("reassert", self._reassert)
+        g.answer_with("table", self._live_table)
         g.answer_with("link", lambda: Link(up=True, alive=True, handshake="fresh", rx=0, tx=0,    # type: ignore[arg-type]
                                            addr=LINK_ADDR, peer=SERVER, month="2026-01", month_rx=0,      # type: ignore[arg-type]
                                            month_tx=0, at="2026-01-15T12:00:00+03:00",
@@ -253,6 +255,12 @@ class Scene:
         if not self.reasserts:
             return Reasserted(state="done")
         return self.reasserts.pop(0) if len(self.reasserts) > 1 else self.reasserts[0]
+
+    def _live_table(self) -> Table:
+        self.journal.append(("gw.host.table", {}))
+        if self.live_table is None:
+            raise HostRefused(HostRefusal(op="fw.gw_table", code="unavailable"))
+        return self.live_table
 
     def probe(self, tab: Table | None) -> Probe:
         """Обход такта глазами модуля: таблица `tab`; строки юнита, линк, его пир и обвязка — то, что сейчас отвечает

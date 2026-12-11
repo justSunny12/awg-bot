@@ -237,6 +237,7 @@ class Scene:
         self.host.answer_with("host.awg_gen", lambda: AwgGen(applied=1, target=None,             # type: ignore[arg-type]
                                                              module_built=MODULE_TAG))
         self.link_unit = "active"                        # ответ `gw.host.unit()`
+        self.plumb_unit = "active"                       # юнит обвязки в обходе такта (`Plumbing.unit`)
         self.lan_mode = True                             # строки юнита: VPN-транзит включён
         self.env_read = True                             # обход прочитал строки юнита
         self.monotonic: Callable[[], float] = clock.monotonic     # монотонные часы сборки
@@ -259,7 +260,7 @@ class Scene:
                       endpoint_is_ip=False, device="ab12cd34", rule=True, route=True)
 
     def plumbing(self) -> Plumbing:
-        return Plumbing(unit="active", enabled=True, mark=self.mark, lan_addr=self.lan_addr,             # type: ignore[arg-type]
+        return Plumbing(unit=self.plumb_unit, enabled=True, mark=self.mark, lan_addr=self.lan_addr,             # type: ignore[arg-type]
                         router="192.168.50.1", installed=True, contract=self.contract)  # type: ignore[arg-type]
 
     def env(self) -> Env:

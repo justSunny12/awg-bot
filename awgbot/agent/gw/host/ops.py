@@ -18,7 +18,8 @@ from awgbot.agent.gw.host.facts import Facts
 from awgbot.agent.gw.host.follow import Follower
 from awgbot.agent.gw.host.issued import Issued
 from awgbot.agent.gw.host.lock import Reasserter
-from awgbot.agent.gw.host.model import (Applied, ConfSeen, Env, Followed, Healed, Link, LinkPeer, Plumbing, Probe, ReassertWhy,
+from awgbot.agent.gw.host.model import (Applied, ConfSeen, Env, Followed, Healed, Link, LinkPeer, Plumbing, Probe,
+                                        ReassertWhy, Table,
                                         Reasserted, Recovered, Stale, UnitState, Uplink, UplinkPut)
 from awgbot.agent.gw.host.month import Month
 from awgbot.agent.gw.host.probe import Prober, reads
@@ -80,6 +81,9 @@ class GwHost:
 
     def unit(self) -> UnitState:
         return self._rs.unit_active()
+
+    def table(self) -> Table:
+        return self._prober.table()
 
     def env(self) -> Env:
         return envmap.model_env(self._rig.gw_env())

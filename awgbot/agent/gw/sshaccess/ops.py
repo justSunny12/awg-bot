@@ -39,7 +39,8 @@ class GwSsh:
         if plumbing.lan_nets is None:
             # подсети локальной сети последний такт не узнал (или такта ещё не было): «не узнать», а не «закрыто»
             raise api_error(HostRefusal(op="route.link_routes", code="unavailable"))
-        current = c.filter_chain()                 # по цепочкам таблицы последнего обхода, не по итогу прогона
+        # по цепочкам таблицы последнего обхода (не прочитана — живьём), не по итогу прогона
+        current = c.filter_chain()
         lan6 = list(nets.LOCAL6)
         if plumbing.lan_nets6 is not None:
             lan6 = nets.collapse([str(n) for n in plumbing.lan_nets6] + list(nets.LOCAL6))

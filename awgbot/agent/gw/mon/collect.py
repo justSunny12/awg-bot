@@ -148,7 +148,7 @@ def take(ctx: Ctx, *, alerts: bool, walk: Walk | None = None) -> Taken:
                 ctx.store.health_put(health)
                 if alerts:
                     series.run(ctx, series.Seen(link=link, checks=health.checks, egress_ok=ok, hw=got, transit=transit,
-                                                lan_read=lan_read))
+                                                lan_read=lan_read, unit=probe.plumbing.unit))
             # память — после фиксации: откаченный замер не отдаётся `state()` свежим
             ctx.mem.last, ctx.mem.hw = health, got.shown
     finally:

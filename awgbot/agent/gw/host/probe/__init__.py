@@ -28,7 +28,7 @@ from typing import Callable, Final, Literal
 
 from awgbot.agent.gw.host._host import Ifaces, Rig, Routes
 from awgbot.agent.gw.host.lock import HOLD, Reasserter, unit_state
-from awgbot.agent.gw.host.model import HANDSHAKE_MAX_AGE, UPLINK_INTERFACE, Healed, Probe, ReassertWhy, Stale
+from awgbot.agent.gw.host.model import HANDSHAKE_MAX_AGE, UPLINK_INTERFACE, Healed, Probe, ReassertWhy, Stale, Table
 from awgbot.agent.gw.host.month import Month
 from awgbot.agent.gw.host.probe import checks, marks, reads
 from awgbot.agent.gw.host.store import Store
@@ -139,6 +139,12 @@ class Prober:
                                   link=reads.link_facts(rig), uplink_print=reads.uplink_print_seen(up_read, env))
         return Probe(link=link, uplink=up, table=tab, plumbing=plumbing, checks=tuple(out), stale=stale,
                      env=None if env is None else envmap.model_env(env), peer=link_peer)
+
+    def table(self) -> Table:
+        """Одна таблица обвязки живьём (`gw.host.table`); отказ службы хоста — дальше вызывающему: «не прочиталась»
+        не становится «нет»."""
+        got = self._routes.gw_table()
+        return reads.table_of(got) if got.present else reads.NO_TABLE
 
     # ── самолечение ─────────────────────────────────────────────────────────
     def heal(self, stale: Stale) -> Healed:

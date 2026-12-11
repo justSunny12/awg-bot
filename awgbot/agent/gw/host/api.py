@@ -20,7 +20,7 @@ from typing import Annotated, Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
 from awgbot.agent.gw.host.model import (Applied, ConfSeen, Env, Followed, Healed, Link, LinkPeer, Plumbing, Probe, ReassertWhy,
-                                        Reasserted, Recovered, Stale, UnitState, Uplink, UplinkPut)
+                                        Reasserted, Recovered, Stale, Table, UnitState, Uplink, UplinkPut)
 from awgbot.agent.wire.gwchan.doc import EnvPut, LinkConf, UplinkConf
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Bytes, Max, Min, Moment, Port
@@ -89,13 +89,23 @@ class Api(Protocol):
         фильтр, маскарад и изоляция, цепочки, политика пересылки, автозапуск, политика и маскарад аплинка, маскарад
         пользователей и к роутеру, маршруты к Telegram и GitHub, подсети других шлюзов, линк). Ничего не
         сохраняет. Отказ службы хоста — `ok=None` у своей проверки или «не узнать» у своего факта, операция не
-        отказывает. Зовёт монитор. Хост."""
+        отказывает. Зовёт монитор (SSH-доступу таблицу даёт узкое `table()`). Хост."""
 
     @read
     @internal
     def unit(self) -> UnitState:
-        """Юнит обвязки сейчас (одно `unit.state`): `activating` — прогон идёт или его запуск стоит в очереди
-        systemd; упавший прогон, ждущий своего перезапуска, — `failed`; `unknown` — служба хоста или systemd не ответили. Зовёт первый такт монитора. Хост."""
+        """Юнит обвязки сейчас (одно `unit.state`): `activating` — первый прогон идёт или его запуск стоит в очереди
+        systemd; `retrying` — идёт или стоит в очереди прогон после отказа (systemd уже перезапускал юнит сам,
+        `restarts` > 0): прогон идёт, но обвязка уже падала; упавший прогон, ждущий своего перезапуска, — `failed`;
+        `unknown` — служба хоста или systemd не ответили. Зовёт первый такт монитора (ждёт только `activating` и
+        `unknown`). Хост."""
+
+    @read
+    @internal
+    def table(self) -> Table:
+        """Таблица обвязки сейчас (одно `fw.gw_table`, без обхода): нет её — `present` ложно, прочие поля пусты.
+        Служба хоста не ответила — отказ общей формы: «не прочиталась» — не «нет». Зовёт SSH-доступ, когда таблицы
+        нет в памяти такта. Хост."""
 
     @read(time="script")
     @internal
@@ -144,12 +154,13 @@ class Api(Protocol):
     def reassert(self, why: ReassertWhy, throttled: bool = False) -> Reasserted:
         """Перевыставить обвязку (`link.gw_reassert`). Единственный путь к рестарту юнита. Под замком применения без
         ожидания: идёт применение — `busy{why: applying}`; обвязка запускается (`activating`: прогон идёт или запуск
-        ждёт очереди systemd) — `busy{why: activating}`; её состояние не прочитано — `busy{why: unit_unread}`.
-        Служба хоста сняла перезапуск по сроку своего вызова (`timeout{why: unit}`) — `timeout`. Исход перезапуска не
-        узнан (иной `timeout`, в том числе срок вызова агента; обрыв) — одно чтение юнита, без ожидания и повтора:
-        запускается — `timeout`, закончил не `active` — `failed`, иначе — `timeout` с `why = UNSURE` (начат ли, не
-        узнано; довыставит такт или человек). Перевыставлено — долг перевыставления транзакции документа снят.
-        `throttled` — не чаще `REASSERT_GAP_S` (общая отметка с тактом): рано — ответ `throttled`. Хост."""
+        ждёт очереди systemd) — `busy{why: activating}`; прогон после отказа (`retrying`) — `busy{why: retrying}`; её состояние не
+        прочитано — `busy{why: unit_unread}`. Служба хоста сняла перезапуск по сроку своего вызова
+        (`timeout{why: unit}`) — `timeout`. Исход перезапуска не узнан (иной `timeout`, в том числе срок вызова
+        агента; обрыв) — одно чтение юнита, без ожидания и повтора: запускается — `timeout`, закончил не `active` —
+        `failed`, иначе — `timeout` с `why = UNSURE` (начат ли, не узнано; довыставит такт или человек); запускается — и `retrying` после
+        своего перезапуска. Перевыставлено — долг перевыставления транзакции документа снят. `throttled` — не чаще
+        `REASSERT_GAP_S` (общая отметка с тактом): рано — ответ `throttled`. Хост."""
 
     @act(time="script")
     @internal
@@ -173,7 +184,8 @@ class Api(Protocol):
         `unit_link_restore`; перезапуск юнита в откате ждём до `REASSERT_WAIT_S`. Перед каждым перезапуском юнита
         (и в транзакции, и в откате) ждём, пока обвязка запускается, до того же срока: не дождались — перезапуска
         нет. Перезапуск, исход которого не узнан, — юнит ждём до `REASSERT_WAIT_S`: запускается — как срез по сроку,
-        закончил не `active` — откат, стоит `active` — один повтор; не узнать или после повтора снова не узнан —
+        закончил не `active` — откат, стоит `active` — один повтор («запускается» здесь и ниже — `activating` или
+        `retrying`); не узнать или после повтора снова не узнан —
         `retry{still_applying}` без отката. Поздний `active` — «перевыставлено» только после среза службой хоста или
         прочитанного запуска юнита.
         Долг перевыставления — запись в базу до первой записи на хосте: не записался — `failed{store_write}`, ничего
@@ -185,10 +197,10 @@ class Api(Protocol):
         Идёт другое применение в этом процессе (документ, транзакция аплинка, перевыставление) — ждём его конца
         (замок применения с ожиданием, как прежде); что изменилось, считается уже под замком — после чужого отката
         сравнивается с тем, что стоит после него. Обвязка запускается (`activating`: прогон идёт или запуск ждёт
-        очереди systemd) до начала — `busy{why: activating}`, её состояние не узнать и после ожидания —
-        `busy{why: unit_unread}`; обвязка у службы хоста занята до записи строк юнита — `busy`; во всех трёх ничего
-        не тронуто; занята на постановке линка уже после записи строк — строки возвращены, `retry{busy}`. Строки
-        юнита сравниваются с прочитанными: служба хоста не ответила — отказ общей формы; юнит не прочитан по
+        очереди systemd) до начала — `busy{why: activating}`, прогон после отказа (`retrying`) — `busy{why: retrying}`, её состояние не узнать и
+        после ожидания — `busy{why: unit_unread}`; обвязка у службы хоста занята до записи строк юнита — `busy`; во всех
+        трёх ничего не тронуто; занята на постановке линка уже после записи строк — строки возвращены, `retry{busy}`.
+        Строки юнита сравниваются с прочитанными: служба хоста не ответила — отказ общей формы; юнит не прочитан по
         существу (`failed`) — изменились все ключи, пишутся все. Зовёт
         `gw.cfg`. Долгая (до 15 минут на перевыставление и ещё до 10 на откат)."""
 
@@ -269,7 +281,8 @@ class Api(Protocol):
         перенесено ли. Зовёт `gw.keep`. Мгновенная."""
 
 
-_ALL: Final = frozenset({"link", "uplink", "plumbing", "conf_seen", "issued", "owed", "uplink_pending", "probe", "unit", "env", "link_conf",
+_ALL: Final = frozenset({"link", "uplink", "plumbing", "conf_seen", "issued", "owed", "uplink_pending", "probe", "unit",
+                         "table", "env", "link_conf",
                          "uplink_conf", "link_peer", "observed", "heal", "reassert", "apply", "uplink_put",
                          "uplink_keys_put", "uplink_recover", "link_switch", "uplink_follow",
                          "quarantine_put", "install", "issued_raise", "month_merge"})

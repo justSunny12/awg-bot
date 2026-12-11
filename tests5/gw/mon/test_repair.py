@@ -32,7 +32,7 @@ def test_the_outcome_is_the_reassert_codes_as_they_are(tmp_path, outcome):
     assert st.api.repair() == outcome
 
 
-@pytest.mark.parametrize("why", ["applying", "activating"])
+@pytest.mark.parametrize("why", ["applying", "activating", "retrying"])
 def test_busy_plumbing_is_a_busy_refusal(tmp_path, why):
     st, scene = mon_stand(tmp_path)
     scene.gwhost.reset("reassert").refuse("reassert", "busy", {"why": why})

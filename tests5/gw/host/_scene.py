@@ -166,6 +166,7 @@ class Scene:
     unit_seq: list[str] = field(default_factory=list)          # следующие ответы `unit.state` (потом — `unit`)
     unit_job: bool = False                                      # за юнитом стоит задание systemd
     unit_result: str = "success"                                # итог последнего прогона юнита
+    unit_restarts: int | None = 0                               # `NRestarts` юнита (`None` — systemd не назвал)
     state: GwState = field(default_factory=lambda: GwState(
         installed=True, applied=True, mark="confirmed", gateway_pubkey=UPLINK_PUB,  # type: ignore[arg-type]
         uplink="unchanged", uplink_if=UPLINK_IF, link_up=True, lan_mode=True, lan_if=LAN_IF,
@@ -325,7 +326,7 @@ class Scene:
         if active == "":
             return UnitState(active="", file_state="", result="")
         return UnitState(active=active, file_state=self.unit_file, result=self.unit_result,  # type: ignore[arg-type]
-                         job=self.unit_job)
+                         job=self.unit_job, restarts=self.unit_restarts)
 
     def _env_put(self, patch: GwEnv, drop: tuple[str, ...] = ()) -> GwEnvPut:
         named = [k for k, v in vars(patch).items() if v is not None] + list(drop)

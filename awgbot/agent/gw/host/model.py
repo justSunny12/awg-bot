@@ -70,8 +70,9 @@ class Uplink:
 
 Mark = Literal["unmarked", "confirmed", "foreign", "unconfirmed", "unknown"]   # помечен ли шлюз у сервера
 # `activating` — обвязка запускается: прогон идёт или запуск ждёт очереди systemd (упавший прогон в паузе перед
-# перезапуском — `failed`)
-UnitState = Literal["active", "activating", "inactive", "failed", "unknown"]
+# перезапуском — `failed`); `retrying` — прогон после отказа: systemd уже перезапускал юнит сам (`NRestarts` > 0), и
+# идёт или стоит в очереди следующая попытка — прогон идёт, но обвязка уже падала
+UnitState = Literal["active", "activating", "retrying", "inactive", "failed", "unknown"]
 
 
 @dataclass(frozen=True)
@@ -311,6 +312,9 @@ class Followed:
 # `busy{why}` — ничего не тронуто
 APPLYING: Final = "applying"                     # идёт применение (документ, транзакция аплинка, перевыставление)
 ACTIVATING: Final = "activating"                 # юнит обвязки ещё запускается
+RETRYING: Final = "retrying"                     # юнит обвязки повторяет прогон после отказа (`UnitState` `retrying`):
+                                                 # рядом с тревогой о неудавшемся прогоне «ещё запускается» читалось бы
+                                                 # противоречием; для вызывающего значит то же, что `activating`
 UNIT_UNREAD: Final = "unit_unread"               # состояние юнита обвязки не прочитано (служба хоста не ответила)
 # `Reasserted("timeout", why=UNSURE)` — исход перезапуска юнита обвязки не узнан, и начат ли он — тоже
 UNSURE: Final = "unsure"
@@ -338,5 +342,5 @@ __all__ = ["ACTIVATING", "APPLYING", "Applied", "ApplyBack", "ApplyHow", "ApplyW
            "Followed", "HANDSHAKE_MAX_AGE", "Handshake", "Healed", "INSTALL_WAIT_S", "LINK_PROBE_S", "Link", "LinkPeer",
            "Mark", "NamedSet", "Plumbing", "Probe", "REASSERT_GAP_S", "REASSERT_WAIT_S",
            "ReassertState", "ReassertWhy", "Reasserted", "Recovered", "SETTINGS", "SkipWhy", "SshPort", "Stale",
-           "Table", "UNIT_UNREAD", "UNIT_WAIT_S", "UNSURE", "UPLINK_INTERFACE", "UPLINK_PROBE_S", "UPLINK_STALE_S",
+           "RETRYING", "Table", "UNIT_UNREAD", "UNIT_WAIT_S", "UNSURE", "UPLINK_INTERFACE", "UPLINK_PROBE_S", "UPLINK_STALE_S",
            "UnitState", "Uplink", "UplinkPut", "UplinkState"]

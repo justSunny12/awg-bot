@@ -135,6 +135,11 @@ def table(host: Routes) -> tuple[Table | None, bool]:
     return (table_of(got) if got.present else None), False
 
 
+# таблицы нет: прочитано, и её нет (не «не прочиталась»)
+NO_TABLE: Final = Table(present=False, chains=(), sets=(), masq_ifaces=(), router_masq=(), ssh_ports=(),
+                        ssh_filter=False)
+
+
 def table_of(t: GwTable) -> Table:
     chains = tuple(token(c) for c in t.chains)
     # цепочка правила — часть факта: вход из туннеля (`tunnel_in`) и переход снаружи (`input`) — разные правила

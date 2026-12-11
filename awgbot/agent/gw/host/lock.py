@@ -18,6 +18,14 @@ systemd. После загрузки запуск обвязки стоит в �
 перезапуска (`awaits_restart`), — `failed`, хотя systemd зовёт его `activating`: прогона нет, и перевыставление
 («🚑 Восстановить», документ с сервера) должно идти, а первый такт — замерять.
 
+Прогон после отказа (`retrying`: `activating` с заданием, systemd уже перезапускал юнит сам — `NRestarts` > 0; сюда же
+короткое `auto-restart-queued`, где задание уже стоит) — прогон идёт: замок и ожидание транзакций держат его так же, как
+`activating` (`RUNNING`), перевыставление поверх него не идёт. Но обвязка уже падала: проверка и замечания зовут его
+«не удался», а первый такт его не ждёт. В прогоне `Result` уже `success`, поэтому отличить его можно только по
+счётчику. Ручной перезапуск посреди прогона счётчик обнуляет (`activating`); в паузе — по версии systemd: до 256
+счётчик держится (`retrying`), с 257 обнуляется (`activating`). Оба слова — `RUNNING`, исход для замка один. Счётчик не
+узнан — прежнее правило: `activating`.
+
 Состояние юнита читается вызовом службы хоста — отдельного процесса с отказами «занято», сроком вызова и своим
 перезапуском. «Не узнать» (`unknown`) — не «юнит закончил»: ожидание транзакции опрашивает дальше до срока, итог
 «не узнать» после срока — как «запускается» (своё не откатывать), перевыставление при непрочитанном юните — «занято»
@@ -26,14 +34,14 @@ systemd. После загрузки запуск обвязки стоит в �
 
 Поздний `active` после перезапуска значит «прошёл по новым строкам», только если есть свидетельство, что перезапуск
 начат: служба хоста сама назвала срез своего вызова (`timeout{why: unit}` — она сняла `systemctl` по сроку, задание
-systemd идёт) либо юнит после вызова прочитан `activating` (прогон под замком обвязки идёт по строкам, стоящим в
-юните). Такой исход — `Reasserted("timeout")` без отметки: вызывающий может ждать юнит и судить по нему. Прочий
-`timeout` (срок вызова у агента, иной источник) и обрыв — исход не узнан (`unsure`): задание systemd переживает гибель
-клиента `systemctl`, и откат с новым перезапуском встал бы поверх идущего прогона. Поэтому сначала ждём юнит:
-запускается — `timeout`; не узнать до срока — `timeout` с отметкой `UNSURE` («начат ли — не узнано», поздний `active`
-по нему не повышается); `failed` / `inactive` — отказ (юнит закончил, откат безопасен); `active` — неизвестно, был ли
-перезапуск: один повтор (перезапуск неработающего oneshot безопасен), а после повтора — снова `UNSURE`: неузнанное
-отказом не называем.
+systemd идёт) либо юнит после вызова прочитан запускающимся — `activating` или `retrying` (прогон под замком обвязки
+идёт по строкам, стоящим в юните). Такой исход — `Reasserted("timeout")` без отметки: вызывающий может ждать юнит и
+судить по нему. Прочий `timeout` (срок вызова у агента, иной источник) и обрыв — исход не узнан (`unsure`): задание
+systemd переживает гибель клиента `systemctl`, и откат с новым перезапуском встал бы поверх идущего прогона. Поэтому
+сначала ждём юнит: запускается — `timeout`; не узнать до срока — `timeout` с отметкой `UNSURE` («начат ли — не узнано»,
+поздний `active` по нему не повышается); `failed` / `inactive` — отказ (юнит закончил, откат безопасен); `active` —
+неизвестно, был ли перезапуск: один повтор (перезапуск неработающего oneshot безопасен), а после повтора — снова
+`UNSURE`: неузнанное отказом не называем.
 
 Вне транзакции («🚑», такт, соседи) юнит не ждём и не повторяем: одно чтение после неузнанного исхода. Повтор там —
 следующий такт (повод или долг стоят) либо человек; ожидание и повтор внутри вызова держали бы замок применения
@@ -55,7 +63,7 @@ import threading
 from typing import Callable, Final, TypeVar
 
 from awgbot.agent.gw.host._host import Rig
-from awgbot.agent.gw.host.model import (ACTIVATING, APPLYING, REASSERT_GAP_S, UNIT_UNREAD, UNSURE, ReassertWhy,
+from awgbot.agent.gw.host.model import (ACTIVATING, APPLYING, REASSERT_GAP_S, RETRYING, UNIT_UNREAD, UNSURE, ReassertWhy,
                                         Reasserted, UnitState)
 from awgbot.agent.gw.host.store import Store, WriteFailed
 from awgbot.agent.kernel.host import HostRefused, unsure
@@ -70,9 +78,12 @@ H = TypeVar("H")
 POLL_S: Final = 5                      # опрос юнита обвязки, пока обвязка запускается (`activating`)
 _ACTIVE: Final[dict[str, UnitState]] = {"active": "active", "reloading": "active", "activating": "activating",
                                         "inactive": "inactive", "deactivating": "inactive", "failed": "failed"}
-# юнит запускается или его не узнать — перезапуск не идёт, ожидание не кончается (упавший прогон в паузе перед
+# прогон идёт: первый (`activating`) или после отказа (`retrying`) — поверх него не перезапускают, а поздний `active`
+# после своего перезапуска — свидетельство, что прогон начат
+RUNNING: Final[frozenset[UnitState]] = frozenset({"activating", "retrying"})
+# прогон идёт или юнит не узнать — перезапуск не идёт, ожидание не кончается (упавший прогон в паузе перед
 # перезапуском сюда не входит: `unit_state` зовёт его `failed`)
-HOLD: Final[frozenset[UnitState]] = frozenset({"activating", "unknown"})
+HOLD: Final[frozenset[UnitState]] = RUNNING | {"unknown"}
 
 
 def awaits_restart(got: CoreUnit) -> bool:
@@ -87,11 +98,13 @@ def awaits_restart(got: CoreUnit) -> bool:
 def unit_state(got: CoreUnit | None) -> UnitState:
     """Слово модуля о юните обвязки: `None` — не узнать; остановленный юнит с заданием systemd — «запускается»
     (задание у работающего юнита — перезапуск или остановка — ничего не меняет); упавший прогон, ждущий
-    перезапуска, — `failed`."""
+    перезапуска, — `failed`; прогон после отказа (с заданием, `restarts` > 0) — `retrying`."""
     if got is None:
         return "unknown"
     if awaits_restart(got):
         return "failed"
+    if got.active == "activating" and got.job and got.restarts:
+        return "retrying"
     word = _ACTIVE.get(str(got.active), "unknown")
     return "activating" if word in ("inactive", "failed") and got.job else word
 
@@ -103,8 +116,10 @@ def busy(why: str) -> ApiError:
 
 def held(state: UnitState) -> ApiError:
     """«Ничего не тронуто» при юните в `HOLD` — своим кодом на каждое слово: непрочитанный юнит — не «запускается»
-    (не узнать ≠ запущено)."""
-    return busy(UNIT_UNREAD if state == "unknown" else ACTIVATING)
+    (не узнать ≠ запущено); прогон после отказа — свой код `retrying`: для вызывающего он значит то же, что
+    `activating` («прогон идёт, подожди»), но человеку после тревоги о неудавшемся прогоне «ещё запускается»
+    противоречило бы ей."""
+    return busy(UNIT_UNREAD if state == "unknown" else RETRYING if state == "retrying" else ACTIVATING)
 
 
 class ApplyLock:
@@ -198,7 +213,8 @@ class Reasserter:
     def settled(self, limit: float) -> UnitState:
         """Подождать, пока обвязка запускается (до `limit` секунд, опрос раз в `POLL_S`); «не узнать» ожидание не
         кончает — опрос идёт до срока. Ответ — итоговое состояние юнита (`activating` или `unknown` — не дождались;
-        вызывающий судит о них одинаково, `HOLD`)."""
+        `retrying` — тоже). `HOLD` — не дождались; внутри него `RUNNING` — прогон идёт, `unknown` — не узнать:
+        перезапуск и транзакции делят их по-разному."""
         deadline = self._monotonic() + limit
         state = self.unit_active()
         while state in HOLD and self._monotonic() < deadline:
@@ -224,7 +240,8 @@ class Reasserter:
             if not unsure(r):
                 return failed
             state = self.settled(max(0.0, deadline - self._monotonic()))
-            if state == "activating":
+            # прогон идёт: и `retrying` — systemd до 256 держит счётчик через «🚑» в паузе
+            if state in RUNNING:
                 return Reasserted("timeout", detail=r.detail)
             if state == "unknown" or (state == "active" and not again):
                 return Reasserted("timeout", why=UNSURE, detail=r.detail)
@@ -265,4 +282,5 @@ def outcome(got: Ran[H]) -> Reasserted:
     return Reasserted("failed", why=str(got.why or "unknown")[:32], detail=sys_text(got.text) if got.text else "")
 
 
-__all__ = ["HOLD", "ApplyLock", "POLL_S", "Reasserter", "awaits_restart", "busy", "held", "outcome", "unit_state"]
+__all__ = ["HOLD", "RUNNING", "ApplyLock", "POLL_S", "Reasserter",
+           "awaits_restart", "busy", "held", "outcome", "unit_state"]
