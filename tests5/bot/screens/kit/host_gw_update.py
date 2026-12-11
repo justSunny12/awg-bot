@@ -117,12 +117,13 @@ class Installer:
         """`update.commit`: набор зафиксирован — удержанное прежнее прочь."""
         self.held = ""
 
-    def revert_ready(self) -> bool:
-        """`update.revert_ready`: прежнее держится — откатиться есть на что."""
+    def revert_ready(self, to: str = "") -> bool:
+        """`update.revert_ready`: прежнее держится — откатиться есть на что. `to` источник при живом удержании не
+        сужает (как установщик: удержание — первым), поэтому мир его не судит."""
         return bool(self.held)
 
-    def revert(self) -> None:
-        """`update.revert`: откат на месте пошёл — установка занята, пока прежнее не вернулось на хост. Прежнее не
+    def revert(self, to: str = "") -> None:
+        """`update.revert` (`to` — как у `revert_ready`): откат на месте пошёл — установка занята, пока прежнее не вернулось на хост. Прежнее не
         держится — юнит отката запущен и кончился сразу: установка не занята, выпуск на хосте тот же."""
         if not self.spawn:
             raise HostRefused(HostRefusal(op="update.revert", code="failed", why="spawn", detail="", path=""))
