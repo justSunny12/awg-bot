@@ -5,8 +5,12 @@
   `state` — слово systemd; файла юнита нет — `not-found`). systemd не ответил службе хоста или она
   сама не ответила — замечания нет: без факта его не пишут.
 - `silent` — основной интерфейс не поднят в ядре (`iface`); служба хоста молчит — замечания нет.
-- `conf_unreadable` — конфиг основного интерфейса не читается (`iface`, `why` — код причины службы
-  хоста); её молчание на старте (не на связи, занята, не уложилась, не тот класс) — не «не читается».
+- `conf_unreadable` — конфиг основного интерфейса не читается (`iface`; `why` — `absent`, когда файла нет:
+  служба хоста отвечает на это `invalid{why: unknown}`, иначе код причины службы хоста — `read` и прочие;
+  `path` — файл, который служба хоста назвала в отказе: каталог конфигов — её настройка, агенту он иначе не
+  известен; `detail` — текст системы из отказа (у `read` — слово errno), не длиннее `DETAIL_MAX`; не названы —
+  ключей нет); её молчание на старте (не на связи, занята, не уложилась, не тот класс)
+  — не «не читается».
 
 Места строк — по порядку замечаний сервера выпуска 4.2.
 """
@@ -30,6 +34,8 @@ AUTOSTART_OFF_RANK: Final = 10
 SILENT_RANK: Final = 120
 CONF_UNREADABLE_RANK: Final = 130
 _QUIET: Final = frozenset({"unavailable", "timeout", "busy", "denied"})
+ABSENT: Final = "absent"
+DETAIL_MAX: Final = 64                   # как у кода причины: слово errno помещается, хвост вывода — обрезан
 
 
 def remarks(*, lanes: Lanes, host: Host, liveness: Liveness) -> tuple[Remark, ...]:
@@ -50,8 +56,13 @@ def remarks(*, lanes: Lanes, host: Host, liveness: Liveness) -> tuple[Remark, ..
         if e.refusal.code in _QUIET:
             log.warning("замечания при запуске: конфиг интерфейса %s не проверен: %s", name, e)
         else:
-            out.append(Remark(CONF_UNREADABLE, CONF_UNREADABLE_RANK,
-                              {"iface": name, "why": e.refusal.why or e.refusal.code}))
+            r = e.refusal
+            data = {"iface": name, "why": ABSENT if (r.code, r.why) == ("invalid", "unknown") else r.why or r.code}
+            if r.path:
+                data["path"] = r.path
+            if r.detail and data["why"] != ABSENT:
+                data["detail"] = r.detail[:DETAIL_MAX]
+            out.append(Remark(CONF_UNREADABLE, CONF_UNREADABLE_RANK, data))
     return tuple(out)
 
 

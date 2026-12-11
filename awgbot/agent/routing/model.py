@@ -308,9 +308,11 @@ class Doctor:
 
 
 # ── замечания при запуске (`Built.remarks`, форма — `kernel.wiring.Remark`) ──
-# routing_down: обвязка не работает (данные: `layer`, `net`); active_down: слот, несущий трафик, не отвечает
-# (`slot`) — замером, не памятью прошлого процесса; standby_down: запасной не отвечает (`slot`)
-RemarkCode = Literal["routing_down", "active_down", "standby_down"]
+# routing_down: обвязка не работает (данные: `layer`, `net`); active_down: слот, несущий трафик, не проходит
+# (`slot`, `name`, `verdict` — `Verdict` без `ok`) — замером, не памятью прошлого процесса; standby_down: запасной не
+# отвечает (`slot`, `name`, `active` — имя несущего, пусто — нет); all_down: не проходит ни один из двух и более
+# слотов (`names` — имена через перевод строки)
+RemarkCode = Literal["routing_down", "all_down", "active_down", "standby_down"]
 
 # ── причины отказов `failed{why}` ───────────────────────────────────────────
 NO_SLOT: Final = "no_slot"

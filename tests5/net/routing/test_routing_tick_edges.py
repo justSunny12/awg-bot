@@ -34,9 +34,10 @@ def _probes(w: World, mark: int) -> int:
 
 # ── замечания при запуске ────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("n,mark,want", [(1, FWMARK, [("active_down", 1)]), (2, 1 << 2, [])])
+@pytest.mark.parametrize("n,mark,want", [(1, FWMARK, [("active_down", 1)]), (2, 1 << 2, [("standby_down", 2)])])
 def test_a_slot_in_replacement_is_not_probed_for_the_start_remarks(make, n, mark, want):
-    """Несущий в замене — недоступен без зонда; резервный в замене — без замечания, как у такта."""
+    """Слот в замене — недоступен без зонда: карантин наружу не пускает, и прежний выпуск, мерявший все слоты,
+    давал строку и несущему, и резервному."""
     w = two(make)
     w.slot_list = [slot(s.id, preferred=s.preferred, replacing=s.id == n) for s in w.slot_list]
     w.route.journal.clear()

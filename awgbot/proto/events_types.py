@@ -114,7 +114,7 @@ SAMPLES: Final[Mapping[str, object]] = {
     "profile": {"id": 12, "name": "Проба"},
     "device": {"id": 40, "name": "Ноутбук"},
     "slot": {"id": 1, "name": "Шлюз"},
-    "remark": {"code": "disk_low", "rank": 40, "data": "{\"free_mb\": 512}"},
+    "remark": {"code": "disk_low", "rank": 110, "data": "{\"free_mb\": 512, \"need_mb\": 1024}"},
     "binding": {"provider": "telegram", "subject": "100200300", "name": "Проба", "handle": "proba"},
     "setting_flaw": {"file": "agent/updates.yaml", "key": "updates.poll_hour", "why": "range", "value": "25"},
     "drift_item": {"kind": "env", "key": "lan_subnets", "mine": "192.0.2.0/24", "theirs": "198.51.100.0/24"},

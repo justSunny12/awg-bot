@@ -6,16 +6,27 @@
 экранируется; команды в обратных кавычках — моноширинным) или уже готовая
 разметка (строка со ссылкой на карточку шлюза): в событии каждое лежит готовой
 разметкой, сообщение собирается из них.
+
+Замечание в событии — код, место строки и данные JSON-объектом: слова по коду
+выбирает таблица `WORDS`. Незнакомый код или данные не той формы — строка-заглушка
+с кодом и строка журнала: остальные замечания при этом доходят.
 """
 from __future__ import annotations
 
 import html
+import json
+import logging
 import re
-from typing import Final, Iterable
+from typing import Callable, Final, Iterable, Mapping
 
 from awgbot.proto import events as ev
-from awgbot.render.events import Shown, template
-from awgbot.render.words import items
+from awgbot.render import dns
+from awgbot.render.events import Shown, ref, template
+from awgbot.render.regional import effect_line
+from awgbot.render.routing import gateway_warning
+from awgbot.render.words import esc, items
+
+log = logging.getLogger("awgbot.render")
 
 _TICKS: Final = re.compile(r"`([^`\n]+)`")
 
@@ -66,9 +77,13 @@ def ssh_unresolved(names: Iterable[str]) -> str:
     return "firewall.ssh_allow: не резолвятся " + ", ".join(names)
 
 
-def resolver_dead(addresses: Iterable[str]) -> str:
+def resolver_dead(addresses: Iterable[str], hint: str = "") -> str:
+    """hint — почему молчит (`unit_inactive` — юнит не запущен, `no_answer` — жив, но не отвечает): привязка
+    порта при незапущенном юните отдельной строкой не идёт, и про юнит говорит только эта строка."""
+    why = _RESOLVER_HINT.get(hint)
     return (f"резолвер пользователей не отвечает на {', '.join(sorted(addresses))} — у людей "
-            "с приватным DNS в конфиге нет резолва; journalctl -u awgbot-dns -o short-iso -e")
+            f"с приватным DNS в конфиге нет резолва; {why + '; ' if why else ''}"
+            "journalctl -u awgbot-dns -o short-iso -e")
 
 
 def disk_low(free_mb: int, threshold_mb: int) -> str:
@@ -108,6 +123,179 @@ def iface_autostart(iface: str, unit: str, state: str) -> str:
             f"Исправить: systemctl enable {unit}")
 
 
+def resolver_bind_failed(addrs: Iterable[str], why: str, proc: str = "") -> str:
+    """Порт 53 своего экземпляра: why — как у события привязки (`taken`, `system_dnsmasq`, `host_dns`,
+    `unit_inactive`, `not_bound`); команды те же, что в его словах."""
+    shown = ", ".join(addrs)
+    if why == dns.UNIT_INACTIVE:
+        return (f"служба awgbot-dns не запущена ({shown}) — у пользователей на этих адресах нет DNS; "
+                f"`{dns.JOURNAL_CMD}`")
+    if why == "not_bound":
+        return (f"служба awgbot-dns запущена, но не слушает {shown} — у пользователей на этих адресах нет DNS; "
+                f"перезапусти её: `{dns.RESTART_CMD}`")
+    head = f"порт 53 на {shown} держит {f'«{proc}»' if proc else 'чужой процесс'} — служба awgbot-dns там не отвечает"
+    if why == "system_dnsmasq":
+        return f"{head}; это системная служба dnsmasq — выключи её или перенастрой: `{dns.SYSTEM_DNSMASQ_OFF_CMD}`"
+    if why == "host_dns":
+        return (f"{head}; это системная служба dnsmasq, через неё ищет имена сам сервер — не выключай её, "
+                "переведи DNS сервера на другой резолвер")
+    return f"{head}; кто держит порт: `{dns.PORT_CMD}`"
+
+
+def standby_down_at_start(gw: str, active: str) -> str:
+    """Резервный шлюз РФ-доступа не ответил замеру на старте; имена — готовой разметкой, несущего нет — пусто."""
+    return (f"Резервный шлюз {gw} не отвечает на старте — резерва сейчас нет, трафик идёт через "
+            f"{active or 'основной'}")
+
+
+def all_down_at_start(names: Iterable[str]) -> str:
+    """Ни один из шлюзов РФ-доступа не ответил замеру на старте; имена — готовой разметкой."""
+    return f"Шлюзы РФ-доступа {' и '.join(names)} не отвечают.\n" + effect_line()
+
+
+# слой самопроверки обвязки РФ-доступа (`routing.model.SelfcheckCode`) — причиной в скобках; `{net}` — подсеть
+_LAYER: Final = {
+    "no_ip": "ip не установлен на хосте",
+    "no_table": "ядро не даёт таблицу транзита nftables — на виртуализации уровня ОС доступ неработоспособен",
+    "no_dnsmasq": "dnsmasq не установлен на хосте",
+    "no_nftset": "dnsmasq без поддержки наборов nftables — наполнять наборы нечем",
+    "no_link": "интерфейс линка не найден на хосте",
+    "subnets": "служба хоста ответила не о тех подсетях пользователей",
+    "no_route": "на хосте нет маршрута до {net} — обратный трафик не дойдёт до пользователей",
+    "route_astray": "маршрут до {net} ведёт мимо интерфейса подсети — ответы пользователям уйдут не туда",
+    "no_nat": "на хосте нет MASQUERADE для {net} — трафик включённых устройств не выйдет наружу",
+    "no_resolver_unit": "нет юнита резолвера — применить списки доменов будет нечем",
+    "unknown": "проверка не удалась",
+}
+# вход в ящик не прошёл (`notify.mail.model.CheckWhy`), когда сервер ничего не сказал
+_MAIL_WHY: Final = {
+    "login": "вход в ящик не прошёл",
+    "unreachable": "почтовый сервер не отвечает",
+    "tls": "защищённое соединение с почтовым сервером не установлено",
+    "refused": "почтовый сервер отказал",
+}
+# почему молчит свой резолвер пользователей (`resolver.model.Hint`) — как в уведомлении о нём
+_RESOLVER_HINT: Final = {
+    dns.UNIT_INACTIVE: "служба awgbot-dns не активна",
+    "no_answer": "служба awgbot-dns жива, но на адресе не отвечает",
+}
+# почему не читается конфиг основного интерфейса (`why` данных): текста ошибки системы в данных нет — слова по коду
+_CONF_WHY: Final = {
+    "absent": CONF_MISSING,
+    "read": "ошибка чтения",
+}
+
+
+# ── слова по коду ────────────────────────────────────────────────────────────
+
+Data = Mapping[str, object]
+
+
+def _s(d: Data, key: str) -> str:
+    value = d[key]
+    if not isinstance(value, str):
+        raise TypeError(f"{key}: не строка")
+    return value
+
+
+def _i(d: Data, key: str) -> int:
+    value = d[key]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"{key}: не число")
+    return value
+
+
+def _list(d: Data, key: str) -> list[str]:
+    """Перечень, переданный строкой через запятую."""
+    return [v for v in _s(d, key).split(", ") if v]
+
+
+def _plain(fn: Callable[[Data], str]) -> Callable[[Data], str]:
+    return lambda d: remark_line(fn(d))
+
+
+def _routing_down(d: Data) -> str:
+    layer = _s(d, "layer")
+    words = _LAYER.get(layer)
+    if words is None:
+        # незнакомый слой — данные, а не строка формата: фигурные скобки в нём не разворачиваются
+        return f"`{layer}`"
+    net = d.get("net")
+    return words.format(net=net if isinstance(net, str) and net else "подсети пользователей")
+
+
+def _gw_name(d: Data) -> str:
+    """Имя шлюза разметкой; имени нет — «шлюз N», как у прежнего выпуска."""
+    return esc(_s(d, "name") or f"шлюз {_i(d, 'slot')}")
+
+
+def _active_down(d: Data) -> str:
+    verdict = _s(d, "verdict")
+    if verdict == "ok":
+        raise ValueError("вердикт ok — не замечание")
+    gw = ref("slot", _i(d, "slot"), _gw_name(d))
+    return gateway_warning(verdict, at_start=True, gw=gw, ok="ok", no_path="path")
+
+
+def _conf_unreadable(d: Data) -> str:
+    """Путь — тот, что назвала служба хоста (каталог конфигов — её настройка); не назван (файла нет) —
+    имя интерфейса. `detail` — текст системы из отказа (слово errno) после слов причины."""
+    path = d.get("path")
+    shown = path if isinstance(path, str) and path else f"конфиг интерфейса {_s(d, 'iface')}"
+    why = _s(d, "why")
+    detail = d.get("detail")
+    words = _CONF_WHY.get(why, why)
+    return conf_unreadable(shown, f"{words}: {detail}" if isinstance(detail, str) and detail else words)
+
+
+WORDS: Final[Mapping[str, Callable[[Data], str]]] = {
+    # configs
+    "no_server_host": _plain(lambda d: NO_SERVER_HOST),
+    # peers
+    "autostart_off": _plain(lambda d: iface_autostart(_s(d, "iface"), f"awg-quick@{_s(d, 'iface')}",
+                                                      _s(d, "state"))),
+    "silent": _plain(lambda d: awg_silent(_s(d, "iface"))),
+    "conf_unreadable": _plain(_conf_unreadable),
+    # firewall
+    "filter_off": _plain(lambda d: FIREWALL_UNMANAGED),
+    "open_unresolved": _plain(lambda d: SSH_OPEN_UNRESOLVED),
+    "open_empty": _plain(lambda d: SSH_OPEN_EMPTY),
+    "unresolved": _plain(lambda d: ssh_unresolved(_list(d, "names"))),
+    "no_listen_port": _plain(lambda d: NO_LISTEN_PORT),
+    "rival_ufw": _plain(lambda d: UFW_BESIDE),
+    "rival_firewalld": _plain(lambda d: FIREWALLD_BESIDE),
+    # resolver
+    "users_silent": _plain(lambda d: resolver_dead(_list(d, "addrs"), _s(d, "hint"))),
+    "bind_failed": _plain(lambda d: resolver_bind_failed(_list(d, "addrs"), _s(d, "why"), _s(d, "proc"))),
+    # health
+    "disk_low": _plain(lambda d: disk_low(_i(d, "free_mb"), _i(d, "need_mb"))),
+    # routing: строки шлюзов — уже разметка (имена экранированы; несущий — ссылкой на карточку слота)
+    "routing_down": _plain(lambda d: routing_down(_routing_down(d))),
+    "all_down": lambda d: all_down_at_start(esc(n) for n in _s(d, "names").split("\n") if n),
+    "active_down": _active_down,
+    "standby_down": lambda d: standby_down_at_start(_gw_name(d), esc(_s(d, "active"))),
+    # notify.mail
+    "mail_resume_broken": _plain(lambda d: mail_resume_broken(
+        _s(d, "said") or _MAIL_WHY.get(_s(d, "check"), "проверка не прошла"))),
+}
+
+
+def remark_words(remark: object) -> str:
+    """Замечание события словами (разметкой). Незнакомый код или данные не той формы — заглушка с кодом
+    и строка журнала: шаблон не падает, остальные строки сообщения доходят."""
+    code = remark.get("code") if isinstance(remark, Mapping) else None
+    shown = code if isinstance(code, str) and code else "?"
+    try:
+        words = WORDS[shown]
+        data = json.loads(_s(remark, "data")) if isinstance(remark, Mapping) else None
+        if not isinstance(data, dict):
+            raise TypeError("данные — не объект")
+        return words(data)
+    except Exception as e:                               # noqa: BLE001 — одно замечание не роняет сообщение
+        log.warning("замечание при запуске %s не нарисовано: %s", shown, e)
+        return f"замечание <code>{html.escape(shown, quote=False)}</code>"
+
+
 # ── сообщение ────────────────────────────────────────────────────────────────
 
 def remark_line(remark: str) -> str:
@@ -125,4 +313,4 @@ def startup_remarks(lines: Iterable[str]) -> str:
 
 @template(ev.evt_health_startup_remarks)
 def _startup_remarks(s: Shown) -> str:
-    return startup_remarks(str(r) for r in items(s, "remarks"))
+    return startup_remarks(remark_words(r) for r in items(s, "remarks"))
