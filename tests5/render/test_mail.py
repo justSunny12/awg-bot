@@ -55,14 +55,10 @@ def test_probe_letter_is_the_old_letter_without_the_clock():
     assert body == V420_PROBE_BODY_HEAD
 
 
-@pytest.mark.parametrize("nobot", [False, True])
-def test_alert_subject_is_short_and_says_telegram_only_with_a_bot(nobot):
-    subject = WORDS.alert_subject(nobot)
+def test_alert_subject_is_short_and_as_in_4_2_0():
+    subject = WORDS.alert_subject()
     assert subject and len(subject) <= SUBJECT_MAX
-    if nobot:
-        assert "Telegram" not in subject and subject != V420_ALERT_SUBJECT
-    else:
-        assert subject == V420_ALERT_SUBJECT
+    assert subject == V420_ALERT_SUBJECT
 
 
 def test_alert_body_sent_at_once_is_the_event_text_as_is():

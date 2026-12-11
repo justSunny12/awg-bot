@@ -28,7 +28,7 @@ def test_a_waiting_alarm_is_gone_from_the_queue_after_the_norm_edge(tmp_path):
     clock = FakeClock()
     kernel = kernel_db(tmp_path / "agent.db", (module_def("notify.eventq"), module_def("health")))
     queue = Queue(kernel, clock=clock.clock, strict=True, owner="notify.eventq")
-    queue.own_channel_by(lambda: True, absent=lambda: False)     # канал есть: взводит только доставка
+    queue.own_channel_by(lambda: True)     # канал есть: взводит только доставка
     sched = ManualSched("health", role="server", order=SERVER_ORDER)
     base = Base(role="server", kernel=kernel, clock=clock.clock, events=queue.emitter_of("health"),
                 conf=DictConf(tuple(health_model.SETTINGS), SETTINGS), timer=sched.timer(), actor=lambda: None,

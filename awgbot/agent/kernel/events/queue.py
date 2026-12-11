@@ -22,9 +22,8 @@
 
 Письмо. Событие с эскалацией, не подтверждённое за её срок, отдаётся почтальону (`escalate`); событие
 с письмом «всегда» — при выпуске; занятие письма и его отметка — `letters.py`. Письмо по сроку
-несёт момент события, письмо «сразу» — нет (`LATE`). Установка без интерфейса (`absent`): события
-людям не ждут подписчика — запись с письмом «сразу» уходит письмом при выпуске (не ушло — следующим
-тактом писем), прочее — строкой журнала.
+несёт момент события. Выключенный адаптер (бот шлюза не работает) особого положения не даёт: события
+ждут подписчика, как у шлюза до «Запустить», письмо — по общим правилам.
 """
 from __future__ import annotations
 
@@ -44,7 +43,7 @@ from ..errors import KernelError
 from . import PAGE, Ack, EmitError, Mailer, Owned, Row, Signal
 from .items import (ADMIN, CRITICAL, FAILED, FAILED_NETWORK, FAILED_OTHER, FLAW_ACTIONS, FLAW_FIELDS, FLAW_KIND,
                     FLAW_TO, FLAW_VARIANT, KEY_MAX, OUTCOMES, Channel, Outcome, To, Urgency, fold_key)
-from .letters import LATE, Letters, event_name as _name
+from .letters import Letters, event_name as _name
 from .debts import ActionFailed, Debts, run
 from .outbox import Outbox
 from .signals import Ring
@@ -92,7 +91,6 @@ class Queue:
         self._acks: dict[str, Ack] = {}
         self._debts: Final = Debts()
         self._own: Callable[[], bool] = lambda: True
-        self._absent: Callable[[], bool] = lambda: False
         self._wake_on: frozenset[str] = frozenset()
         self._letters: Final = Letters(self._outbox, self._clock)
         kernel.on_commit(self._committed)
@@ -139,9 +137,8 @@ class Queue:
         if text is not None:
             self._letters.text = text
 
-    def own_channel_by(self, own: Callable[[], bool], *, absent: Callable[[], bool]) -> None:
+    def own_channel_by(self, own: Callable[[], bool]) -> None:
         self._own = own
-        self._absent = absent
 
     def wake_on(self, owners: Sequence[str]) -> None:
         """Коммит транзакции этих модулей — повод ожидания (`wait`): отметка «диалог открыт» могла
@@ -197,10 +194,6 @@ class Queue:
             with self._kernel.tx(immediate=True):
                 seqs = self._outbox.put(at=self._clock.moment(), kind=kind, variant=variant, urgency="normal",
                                         fields="{}", thread="", dedup="", until="", flaw=flaw, to=(To(ADMIN),))
-                if self._absent():
-                    # интерфейса нет — ждать некому, как любое событие без письма «сразу»: строка журнала выше
-                    for seq in seqs:
-                        self._outbox.fail(seq, "", str(self._clock.moment()))
             self._kernel.after_commit(self._ring.poke)
             return seqs
         rcpt = tuple(to) if to is not None else (To(ADMIN),)
@@ -209,7 +202,6 @@ class Queue:
         dedup = resolved.dedup.key(data, variant) if resolved.dedup is not None else ""
         live = fold_key(resolved.live.key(data, variant)) if resolved.live is not None else ""
         urgency = "silent" if quiet and resolved.urgency != "silent" else resolved.urgency
-        absent = self._absent()
         # своя транзакция — с замком записи с первой строки: «уже говорилось» и замещение нити двух потоков
         # не читают одно и то же до записи друг друга; в транзакции модуля замок — его решение
         with self._kernel.tx(immediate=True):
@@ -235,14 +227,8 @@ class Queue:
                     row = self._outbox.get(seq)
                     if row is not None:
                         ack.run(row)                      # подтверждать некому — действие при выпуске
-            now_text = str(self._clock.moment(now))
-            if absent and not resolved.mail_now:
-                for seq in seqs:                          # интерфейса нет — строка не ждёт подписчика
-                    self._outbox.fail(seq, "", now_text)
-                log.info("событие %s: интерфейса нет — строкой журнала", resolved.name)
-        mail_at_once = resolved.mail_always or (absent and resolved.mail_now)
         for one, seq in zip(rcpt, seqs):
-            if mail_at_once and one.role == ADMIN:
+            if resolved.mail_always and one.role == ADMIN:
                 self._kernel.after_commit(functools.partial(self._mail_after, seq))
         self._kernel.after_commit(self._ring.poke)
         log.info("событие %s → %s (поля: %s)", resolved.name, ", ".join(sorted({o.role for o in rcpt})),
@@ -294,10 +280,6 @@ class Queue:
     def waiting(self, channel: Channel, *, limit: int = PAGE, kinds: Sequence[str] = (),
                 digest: bool = True, held: Callable[[To], bool] | None = None,
                 ) -> tuple[tuple[Row, ...], tuple[Digest, ...]]:
-        if self._absent():
-            # интерфейса нет — ждущей очереди нет: строка с письмом «сразу», чьё письмо ещё не ушло,
-            # ждёт только такта писем, подписчику её не отдают
-            return (), ()
         now = self._clock.now()
         rows = [self._mark(r) for r in self._outbox.waiting(str(self._clock.moment(now)), kinds=kinds)]
         if held is not None:
@@ -358,8 +340,6 @@ class Queue:
         return tuple(self._mark(r) for r in self._outbox.waiting(now, roles))
 
     def waiting_count(self, role: str = ADMIN) -> int:
-        if self._absent():
-            return 0
         return len(self._outbox.waiting(str(self._clock.moment()), (role,)))
 
     # ── исход доставки ───────────────────────────────────────────────────────
@@ -374,8 +354,8 @@ class Queue:
         return sum(1 for seq in seqs if self._settle_one(channel, seq, outcome))
 
     def _settle_one(self, channel: str, seq: int, outcome: str) -> bool:
-        """Приём исхода от канала не смотрит на положение интерфейса (`absent` решает выдачу, а не приём): строку,
-        выданную до выключения, канал уже отправил — отказ в приёме отдал бы её второй раз после включения.
+        """Приём исхода от канала не смотрит на положение интерфейса: строку, выданную до выключения адаптера,
+        канал уже отправил — отказ в приёме отдал бы её второй раз после включения.
         Строка, чей срок вышел, не ждёт, даже если такт ядра её ещё не снял: исход ей не назначается."""
         now = str(self._clock.moment())
         row = self._outbox.get(seq)
@@ -430,23 +410,18 @@ class Queue:
 
     def escalate(self) -> int:
         """Снять вышедшие по сроку строки; письма по ждущим событиям администратору, чей срок без подтверждения
-        вышел (у установки без интерфейса — по записям с письмом «сразу», не ушедшим при выпуске); затем долги
-        действий. Ответ — сколько писем ушло."""
+        вышел; затем долги действий. Ответ — сколько писем ушло."""
         now = self._clock.now()
         self._letters.unclaim_once()
         self._letters.flush()
         self._outbox.expire(str(self._clock.moment(now)))
-        absent = self._absent()
         sent = 0
         for row in self._outbox.waiting(str(self._clock.moment(now)), (ADMIN,)):
             resolved = self._known(row)
             if row.mailed or resolved is None:
                 continue
-            if absent:
-                due = resolved.mail_now
-            else:
-                due = resolved.escalate is not None and now - self._clock.parse(row.at) >= resolved.escalate
-            if due and self._mail(row.seq, escalated=not absent):
+            due = resolved.escalate is not None and now - self._clock.parse(row.at) >= resolved.escalate
+            if due and self._mail(row.seq, escalated=True):
                 sent += 1
         # долги — последними: действие долга ждёт службу хоста под замком записи, письма и снятие его не ждут
         self._pay(now)
@@ -484,7 +459,7 @@ class Queue:
         log.info("строка %d: долг действия закрыт", row.seq)
 
     def _mail(self, seq: int, *, escalated: bool = False) -> bool:
-        return self._letters.send(seq, escalated=escalated, nobot=self._absent)
+        return self._letters.send(seq, escalated=escalated)
 
     def purge(self) -> int:
         """Суточная уборка: события, которые уже не ждут, — по сроку хранения и потолку; строка с долгом
@@ -493,5 +468,5 @@ class Queue:
         return self._outbox.purge(before, KEEP_ROWS, PURGE_BATCH)
 
 
-__all__ = ["DIGEST_AFTER", "DIGEST_IDLE", "DIGEST_OVER", "KEEP_DAYS", "KEY_MAX", "LATE", "Queue",
+__all__ = ["DIGEST_AFTER", "DIGEST_IDLE", "DIGEST_OVER", "KEEP_DAYS", "KEY_MAX", "Queue",
            "fold_key"]

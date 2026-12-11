@@ -16,7 +16,6 @@ from __future__ import annotations
 import logging
 import secrets
 import threading
-from datetime import timedelta
 from typing import Callable, Final
 
 from ..clock import Clock
@@ -25,10 +24,8 @@ from .outbox import CLAIM, Outbox
 
 log = logging.getLogger("awgbot.kernel.events")
 
-# Письмо «сразу» (`mail_now`, `mail_always`) уходит при выпуске или сбое канала — без момента события. У
-# установки без интерфейса оно, не ушедшее при выпуске, повторяется тактом писем: позже этого порога от
-# события оно уже не «сразу» и несёт момент события. Письмо по сроку эскалации — всегда с моментом.
-LATE: Final = timedelta(seconds=90)
+# Письмо «сразу» (`mail_now`, `mail_always`) уходит при выпуске или сбое канала — без момента события; письмо
+# по сроку эскалации — всегда с моментом.
 
 
 def event_name(kind: str, variant: str) -> str:
@@ -75,10 +72,9 @@ class Letters:
         with self._lock:
             self._owed.discard(seq)
 
-    def send(self, seq: int, *, escalated: bool, nobot: Callable[[], bool]) -> bool:
+    def send(self, seq: int, *, escalated: bool) -> bool:
         """Письмо по ждущему событию; `escalated` — по сроку эскалации: событие не подтверждено за срок,
-        письмо уходит не сразу и несёт момент события (см. `LATE`); `nobot()` — у установки нет
-        интерфейса. Ответ — ушло ли."""
+        письмо уходит не сразу и несёт момент события. Ответ — ушло ли."""
         mailer = self.mailer
         if mailer is None:
             return False
@@ -87,23 +83,20 @@ class Letters:
                 return False                              # это письмо уже шлёт другой поток процесса
             self._mailing.add(seq)
         try:
-            return self._send(mailer, seq, escalated, nobot)
+            return self._send(mailer, seq, escalated)
         finally:
             with self._lock:
                 self._mailing.discard(seq)
 
-    def _send(self, mailer: Mailer, seq: int, escalated: bool, nobot: Callable[[], bool]) -> bool:
+    def _send(self, mailer: Mailer, seq: int, escalated: bool) -> bool:
         if seq in self._owed:
             self._mark(seq)                               # письмо уже ушло — только его отметка
             return False
         row = self._outbox.mail_claim(seq, self._claim)
         if row is None:
             return False
-        absent = nobot()
         try:
-            late = absent and self._clock.now() - self._clock.parse(row.at) > LATE
-            queued = row.at if escalated or late else ""
-            ok = bool(mailer.alert(self.text(row), queued, absent))
+            ok = bool(mailer.alert(self.text(row), row.at if escalated else ""))
         except Exception as e:                            # noqa: BLE001 — почта не роняет доставку
             log.warning("письмо по событию %s не ушло: %s", event_name(row.kind, row.variant), e)
             ok = False
@@ -116,4 +109,4 @@ class Letters:
         return True
 
 
-__all__ = ["LATE", "Letters", "event_name"]
+__all__ = ["Letters", "event_name"]

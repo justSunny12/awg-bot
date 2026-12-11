@@ -99,13 +99,15 @@ def test_before_the_first_tick_the_egress_is_unknown(tmp_path):
     assert scene.net.rounds() == 0
 
 
-def test_a_gateway_without_a_bot_sends_no_adapters_and_no_attn(tmp_path):
+def test_a_gateway_whose_bot_does_not_work_sends_no_adapters_and_the_waiting_count(tmp_path):
+    """Адаптер выключен (бот шлюза не работает) — как до /start: события ждут, серверу едет их число."""
     st, scene = mon_stand(tmp_path)
     scene.bot_on = False
+    scene.waiting = 3
     tick(st, scene)
     snap = _push(st, scene)
-    assert snap.adapters == (), "бота нет, а серверу едет адаптер"
-    assert snap.attn is None, "у шлюза без бота ждущей очереди нет"
+    assert snap.adapters == (), "адаптер выключен, а серверу едет адаптер"
+    assert snap.attn == 3, "у шлюза с неработающим ботом число ждущих не едет серверу"
 
 
 @pytest.mark.parametrize("seen_by", [None, f"telegram:{OTHER_BOT}"])

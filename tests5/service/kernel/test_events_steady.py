@@ -85,7 +85,7 @@ class World:
         return _make.queue(self.kernel, self.clock.clock, catalog=events_load.parse_all(CATALOG),
                            owner="notify.eventq")
 
-    def alert(self, text: str, queued_at: str, nobot: bool) -> bool:
+    def alert(self, text: str, queued_at: str) -> bool:
         self.letters.append(1)
         return self.ok
 
@@ -301,7 +301,7 @@ def test_two_threads_of_the_process_do_not_send_one_letter_twice(w):
     entered, go = threading.Event(), threading.Event()
 
     class Slow:
-        def alert(self, text: str, queued_at: str, nobot: bool) -> bool:
+        def alert(self, text: str, queued_at: str) -> bool:
             w.letters.append(1)
             entered.set()
             go.wait(5)

@@ -25,7 +25,8 @@
 обновятся только следующим тактом. Не прочитались — раздел `env` в отпечатках не называется.
 
 Чтение, которому не ответила служба хоста, — поле прежнее, удачно прочитанное этим процессом (до первого удачного —
-поля нет): «не узнать» не превращается на сервере в «поле исчезло». Число ждущих событий (`attn`) — только у шлюза с ботом, чей администратор ещё не открыл диалог; отказ его
+поля нет): «не узнать» не превращается на сервере в «поле исчезло». Число ждущих событий (`attn`) — у шлюза без своего канала (администратор ещё не открыл диалог с нынешним ботом
+или бот не работает — адаптер выключен); отказ его
 чтения не глотается: снимок без поля сервер прочёл бы как «ждущих нет» — снимок не собирается, его соберёт
 следующий повод.
 """
@@ -103,9 +104,9 @@ def _egress(ctx: Ctx, h: Health | None) -> bool | None:
     return h.egress_ok if age <= EGRESS_KEPT_S else None
 
 
-def _attn(ctx: Ctx, adapters_on: bool) -> int | None:
+def _attn(ctx: Ctx) -> int | None:
     near = ctx.near
-    if not adapters_on or presence.own(near.telegram, near.identity):
+    if presence.own(near.telegram, near.identity):
         return None
     return min(int(near.eventq.waiting_count()), ATTN_MAX)
 
@@ -134,7 +135,7 @@ def build(ctx: Ctx) -> Snapshot:
                     agent_version=str(installed.version), awg_generation=int(installed.generation),
                     adapters=adapters, cfg=mem.cfg, peer_nets=_peer_nets(health), egress_ok=_egress(ctx, health),
                     lan_addr=lan_addr, boot_id=mem.boot, ts="", rev=None,
-                    attn=_attn(ctx, adapter.on), srv_ep=None if link.peer is None else str(link.peer))
+                    attn=_attn(ctx), srv_ep=None if link.peer is None else str(link.peer))
 
 
 def push(ctx: Ctx) -> bool:

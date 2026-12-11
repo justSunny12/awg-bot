@@ -216,8 +216,7 @@ def test_an_urgent_event_unconfirmed_for_15_minutes_goes_by_mail_once(st):
     st.escalate()
     st.escalate()
     assert len(st.letters.sent) == 1, "срочное без подтверждения не ушло письмом (или ушло дважды)"
-    text, queued_at, nobot = st.letters.sent[0]
-    assert nobot is False, "письмо по сроку у сервера — с «нет бота»"
+    text, queued_at = st.letters.sent[0]
     assert queued_at == at, "письмо по сроку — без момента события (уходит не сразу)"
 
 

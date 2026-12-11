@@ -264,63 +264,35 @@ def on(tmp_path, net, egress):
 
 def test_with_the_mail_fallback_off_a_letter_by_event_does_not_go(st, net, egress):
     st.api.put(draft())
-    assert _make.mailer_of(st).alert("DUMMY", "", False) is False, "письмо по событию при выключенных авариях"
+    assert _make.mailer_of(st).alert("DUMMY", "") is False, "письмо по событию при выключенных авариях"
     assert net.calls == [] and egress.asked == 0
-
-
-def test_a_gateway_without_a_bot_mails_without_the_toggle(st, net):
-    """У шлюза без бота письмо — основной канал: переключатель «аварии на e-mail» не спрашивается."""
-    st.api.put(draft())
-    assert _make.mailer_of(st).alert("DUMMY", "", True) is True
-    (sent,) = net.sent()
-    assert sent["subject"] == st.words.alert_subject(True)
-
-
-def test_a_gateway_without_a_bot_and_without_a_box_says_so_once_per_event(st, net, caplog):
-    """«Ящик не настроен» — строкой журнала раз на событие, а не на каждую попытку почтальона."""
-    import logging
-    caplog.set_level(logging.WARNING, logger="awgbot.agent.mail")
-    mailer = _make.mailer_of(st)
-    for _ in range(3):
-        assert mailer.alert("DUMMY", "2026-01-15T12:00:00+03:00", True) is False
-    assert len([r for r in caplog.records if r.name == "awgbot.agent.mail"]) == 1
-    assert net.calls == []
 
 
 def test_a_letter_by_event_carries_the_words_given_by_the_queue(on, net):
     on.api.put(draft())
     mailer = _make.mailer_of(on)
-    assert mailer.alert("DUMMY-событие", "", False) is True
+    assert mailer.alert("DUMMY-событие", "") is True
     (sent,) = net.sent()
     assert "DUMMY-событие" in sent["body"], "письмо по событию не несёт слов события"
     assert sent["subject"].strip()
 
 
-def test_the_subject_of_a_gateway_without_a_bot_is_its_own(on, net):
-    on.api.put(draft())
-    mailer = _make.mailer_of(on)
-    mailer.alert("DUMMY", "", False)
-    mailer.alert("DUMMY", "", True)
-    with_bot, without_bot = (s["subject"] for s in net.sent())
-    assert with_bot != without_bot, "тема письма шлюза без бота та же, что у установки с ботом"
-
-
 def test_without_a_way_out_the_letter_is_not_tried(on, net, egress):
     on.api.put(draft())
     egress.is_ready = False
-    assert _make.mailer_of(on).alert("DUMMY", "", False) is False
+    assert _make.mailer_of(on).alert("DUMMY", "") is False
     assert egress.asked >= 1 and net.calls == [], "письмо пробовали без выхода наружу"
 
 
 def test_a_letter_that_did_not_go_answers_no_so_the_queue_retries(on, net):
     on.api.put(draft())
     net.fail = _make.NetFail("unreachable", "DUMMY")
-    assert _make.mailer_of(on).alert("DUMMY", "", False) is False, \
+    assert _make.mailer_of(on).alert("DUMMY", "") is False, \
         "неушедшее письмо отвечено «ушло» — очередь не повторит"
 
 
 def test_a_letter_by_event_without_a_box_does_not_go(on, net):
-    assert _make.mailer_of(on).alert("DUMMY", "", False) is False
+    assert _make.mailer_of(on).alert("DUMMY", "") is False
     assert net.calls == []
 
 
@@ -330,8 +302,8 @@ def test_the_server_way_out_is_always_open():
 
 def test_a_letter_late_by_its_term_says_when_the_event_was(on, net):
     on.api.put(draft())
-    _make.mailer_of(on).alert("DUMMY", "2026-01-15T12:00:00+03:00", False)
-    _make.mailer_of(on).alert("DUMMY", "", False)
+    _make.mailer_of(on).alert("DUMMY", "2026-01-15T12:00:00+03:00")
+    _make.mailer_of(on).alert("DUMMY", "")
     late, now = net.sent()
     assert late["body"] != now["body"], "письмо по сроку не говорит, когда было событие"
     assert "2026-01-15T12:00:00+03:00" in late["body"], "поставщику слов не передан момент события"

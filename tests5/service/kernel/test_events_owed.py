@@ -187,7 +187,7 @@ def test_a_debt_whose_action_finds_the_lock_busy_does_not_cut_the_tick_and_goes_
     letters: list[str] = []
 
     class Mailer:
-        def alert(self, text: str, queued_at: str, nobot: bool) -> bool:
+        def alert(self, text: str, queued_at: str) -> bool:
             letters.append(queued_at)
             return True
     o.q.mail_by(Mailer())

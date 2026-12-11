@@ -63,7 +63,7 @@ def test_a_letter_is_claimed_before_it_goes_and_marked_after(w):
     during: list[tuple[str, str]] = []
 
     class Mailer:
-        def alert(self, text: str, queued_at: str, nobot: bool) -> bool:
+        def alert(self, text: str, queued_at: str) -> bool:
             row, = w.q.pending()
             during.append((_raw_mailed(w, row.seq), row.mailed))
             return True
@@ -85,7 +85,7 @@ def test_a_claim_left_by_the_previous_life_of_the_process_is_dropped_and_the_let
         pass
 
     class Dying:
-        def alert(self, text: str, queued_at: str, nobot: bool) -> bool:
+        def alert(self, text: str, queued_at: str) -> bool:
             raise Died()
 
     w.q.mail_by(Dying())
@@ -105,7 +105,7 @@ def test_a_repeat_of_the_alarm_while_its_letter_goes_is_not_issued(w):
     repeats: list[tuple[int, ...]] = []
 
     class Mailer:
-        def alert(self, text: str, queued_at: str, nobot: bool) -> bool:
+        def alert(self, text: str, queued_at: str) -> bool:
             repeats.append(w.ev.emit("evt_health_alarm", "", {"n": 1}))
             return True
 

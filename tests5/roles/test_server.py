@@ -157,11 +157,12 @@ def test_server_letters_reach_the_words(rig, monkeypatch):
     mailer = _place(rig, "notify.eventq.mailer").get()
     mail = rig.assembled.of("notify.mail").api                  # договор, над которым почтальон собран
     sent: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(mail, "fallback_on", lambda: True)
     monkeypatch.setattr(mail, "box", lambda: object())
     monkeypatch.setattr(mail, "send", lambda *a: sent.append(a) or True)
-    assert mailer.alert("событие сервера", "2026-01-15T12:00:00+03:00", True) is True
+    assert mailer.alert("событие сервера", "2026-01-15T12:00:00+03:00") is True
     kind, subject, body, files = sent[0]
-    assert (kind, subject, files) == ("alert", WORDS.alert_subject(True), [])
+    assert (kind, subject, files) == ("alert", WORDS.alert_subject(), [])
     assert body == WORDS.alert_body("событие сервера", "2026-01-15T12:00:00+03:00")
     assert rig.calls["notify.mail"]["words"] is WORDS and rig.calls["backups"]["words"] is WORDS
 

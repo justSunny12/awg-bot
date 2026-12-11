@@ -86,7 +86,7 @@ class Stand:
         self.ev = self.q.emitter
         self.letters: list[str] = []
 
-    def alert(self, text: str, queued_at: str, nobot: bool) -> bool:
+    def alert(self, text: str, queued_at: str) -> bool:
         self.letters.append(queued_at)
         return True
 
@@ -162,12 +162,13 @@ def test_an_urgent_row_still_goes_only_by_the_all_clear(s):
     assert s.state(alarm) == "replaced", "отбой нити другому адресату не снял срочное"
 
 
-def test_a_flawed_event_without_an_interface_does_not_wait(tmp_path):
+def test_a_flawed_event_waits_without_an_own_channel_too(tmp_path):
     stand = Stand(tmp_path, strict=False)
     try:
-        stand.q.own_channel_by(lambda: False, absent=lambda: True)
+        stand.q.own_channel_by(lambda: False)
         seq, = stand.ev.emit("evt_health_nosuch", "", {})
-        assert stand.state(seq) == "failed" and stand.q.pending() == (), "событие с изъяном ждёт подписчика, которого нет"
+        assert stand.state(seq) == "new" and [r.seq for r in stand.q.pending()] == [seq], \
+            "событие с изъяном не ждёт подписчика без своего канала"
     finally:
         stand.kernel.close()
 

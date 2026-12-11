@@ -21,7 +21,7 @@
 `base.conf.tz()`.
 
 Шаг старта `notify.eventq.channel` (до подъёма сокета): передаёт очереди положение интерфейса
-установки — `own_channel_by(presence.own, absent=presence.absent)`; почтальона — `mail_by(mailer,
+установки — `own_channel_by(presence.own)`; почтальона — `mail_by(mailer,
 text=…)` с простой формой события в поясе показа (`base.conf.tz()`); повод ожидания — коммит
 `identity` (`wake_on`). Порт `mailer` не привязан — почтальона нет (письма не уходят). Тактов нет:
 срок жизни, письма по сроку и уборку ведут такты ядра.
@@ -59,7 +59,7 @@ def build(base: Base, *, queue: Queue, mailer: Bind[Mailer], presence: Bind[Pres
 
     def channel() -> None:
         place = presence.get()
-        queue.own_channel_by(place.own, absent=place.absent)
+        queue.own_channel_by(place.own)
         if mailer.bound:
             queue.mail_by(mailer.get(), text=text)
         queue.wake_on((IDENTITY,))

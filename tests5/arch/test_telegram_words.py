@@ -63,8 +63,8 @@ ADMIN_ID = re.compile(r"\badmin_id\b", re.I)
 # им локальные имена не в счёт; остальное — имя модуля строкой (`"channels.telegram"`), имя адаптера и слово в описании.
 # У провода (`serve.py`) не в счёт импорт договора модуля канала и привязанные им имена.
 WORD_CEILINGS = {
-    "access": 7, "backups": 26, "devices": 2, "gw": 68, "kernel": 4, "migration": 1,
-    "notify": 21, "people": 1, "roles": 5, "routing": 1, "serve.py": 5, "slots": 22,
+    "access": 7, "backups": 26, "devices": 2, "gw": 63, "kernel": 4, "migration": 1,
+    "notify": 19, "people": 1, "roles": 5, "routing": 1, "serve.py": 5, "slots": 22,
     "updates": 19, "users": 1, "wire": 4,
 }
 

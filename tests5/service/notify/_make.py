@@ -89,15 +89,11 @@ class People:
 class Presence:
     """Положение интерфейса установки (порт `notify.eventq.Presence`) — по слову теста."""
 
-    def __init__(self, own: bool = True, absent: bool = False) -> None:
+    def __init__(self, own: bool = True) -> None:
         self.is_own = own
-        self.is_absent = absent
 
     def own(self) -> bool:
         return self.is_own
-
-    def absent(self) -> bool:
-        return self.is_absent
 
 
 class Dialog:
@@ -114,10 +110,10 @@ class Dialog:
 class Letters:
     """Почтальон очереди (порт `notify.eventq.Mailer`): записывает письма, отвечает «ушло» по слову теста."""
     ok: bool = True
-    sent: list[tuple[str, str, bool]] = field(default_factory=list)
+    sent: list[tuple[str, str]] = field(default_factory=list)
 
-    def alert(self, text: str, queued_at: str, nobot: bool) -> bool:
-        self.sent.append((text, queued_at, nobot))
+    def alert(self, text: str, queued_at: str) -> bool:
+        self.sent.append((text, queued_at))
         return self.ok
 
 
@@ -255,8 +251,8 @@ class FakeWords:
     def probe_letter(self) -> tuple[str, str]:
         return "DUMMY-probe-subject", "DUMMY-probe-body"
 
-    def alert_subject(self, nobot: bool) -> str:
-        return "DUMMY-subject-nobot" if nobot else "DUMMY-subject"
+    def alert_subject(self) -> str:
+        return "DUMMY-subject"
 
     def alert_body(self, text: str, queued_at: str) -> str:
         return f"{text}\n[queued_at={queued_at}]"

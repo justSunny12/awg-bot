@@ -1,5 +1,5 @@
 """mail.py — слова писем установки: пробное письмо ящика, письмо по событию (запасным каналом, когда
-Telegram не подтвердил срочное, и основным — у шлюза без бота), ответ на письмо с кодом выхода из
+Telegram не подтвердил срочное), ответ на письмо с кодом выхода из
 паузы и письмо с резервной копией.
 
 Один поставщик на три договора слов агента (`notify.mail`, `subscription`, `backups`): сборка роли
@@ -28,8 +28,6 @@ SUBJECT_MAX: Final = 200                 # тема письма — не дли
 PROBE_SUBJECT: Final = "awg-bot: тестовое письмо"
 PROBE_BODY: Final = "Почтовый канал бота работает."
 ALERT_SUBJECT: Final = "awg-bot: критичный алерт (Telegram недоступен)"
-# у шлюза без бота письмо — основной канал, а не запасной: о Telegram тема молчит
-ALERT_SUBJECT_NOBOT: Final = "awg-bot: уведомление шлюза"
 RESUMED_SUBJECT: Final = "Доступ восстановлен"
 RESUMED_BODY: Final = "Код принят, доступ восстановлен."
 COPY_BODY: Final = ("Резервная копия сервера AWG во вложении — вместе с шлюзами. Восстановить: пришли файл боту сервера AWG "
@@ -106,8 +104,8 @@ class Letters:
     def probe_letter(self) -> tuple[str, str]:
         return PROBE_SUBJECT, PROBE_BODY
 
-    def alert_subject(self, nobot: bool) -> str:
-        return ALERT_SUBJECT_NOBOT if nobot else ALERT_SUBJECT
+    def alert_subject(self) -> str:
+        return ALERT_SUBJECT
 
     def alert_body(self, text: str, queued_at: str) -> str:
         stamp = _event_stamp(queued_at)

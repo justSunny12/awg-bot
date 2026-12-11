@@ -50,12 +50,5 @@ class Presence:
             log.warning("шлюз: диалог администратора с ботом шлюза не проверен: %s", e)
             return False
 
-    def absent(self) -> bool:
-        try:
-            return presence.absent(self._ctx.near.telegram)
-        except (HostRefused, ApiError) as e:
-            log.warning("шлюз: адаптер Telegram не прочитан: %s", e)
-            return False
-
 
 __all__ = ["Egress", "Presence"]
