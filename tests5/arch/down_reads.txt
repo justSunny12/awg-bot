@@ -42,6 +42,9 @@ unit awg-bot-routing.service ← core.dns
 unit awg-bot-routing.service ← core.unit
 unit awg-bot.service ← core.link
 unit awg-bot.service ← core.unit
+# автозагрузку юнита службы хоста включает установщик, а во время работы его процесса нет: включён ли юнит,
+# скажет только systemd — служба хоста читает состояние своего юнита для замечания при запуске
+unit awg-core.service ← core.unit
 unit awg-link-gw.service ← core.unit
 unit awg-link@* ← core.unit
 unit awg-quick@* ← core.unit

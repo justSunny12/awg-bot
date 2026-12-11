@@ -7,6 +7,14 @@
 
 `disk_low` — мало места под каталогом данных агента. Служба хоста не ответила — замечания нет: без
 факта его не пишут.
+
+`parts_autostart` — юнит части не включён на автозагрузку: после перезагрузки хоста часть не поднимется, а
+узнать об этом можно было бы только перезагрузкой (обе роли). Данные: `units` — имена юнитов без `.service`
+через запятую, `states` — их слова systemd в том же порядке. Служба хоста и агент работают всегда (иначе
+некому сказать) — о них говорит любое слово, при котором юнит не поднимется при загрузке. Юнит бота включается
+и выключается вместе с адаптером: бота может не быть вовсе (шлюз без своего бота), поэтому о нём говорит только
+работающий и не включённый юнит. systemd не ответил (поля пусты) или служба хоста не ответила — о юните
+замечания нет.
 """
 from __future__ import annotations
 
@@ -21,6 +29,7 @@ from awgbot.agent.health.store import Store
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.wiring import Remark, Role
+from awgbot.core.unit.model import ENABLED, UnitName
 from awgbot.proto import events as ev
 
 log = logging.getLogger("awgbot.agent.health")
@@ -28,6 +37,12 @@ log = logging.getLogger("awgbot.agent.health")
 DISK_LOW: Final = "disk_low"
 # место строки в перечне замечаний при запуске — по порядку замечаний сервера выпуска 4.2
 DISK_LOW_RANK: Final = 110
+PARTS_AUTOSTART: Final = "parts_autostart"
+# в 4.2 автозагрузка самого бота шла первой у обеих ролей
+PARTS_AUTOSTART_RANK: Final = 2
+# юниты частей; (имя, работает всегда): служба хоста и агент — да, бот — только при включённом адаптере
+PARTS: Final[tuple[tuple[UnitName, bool], ...]] = (("awg-core.service", True), ("awg-agent.service", True),
+                                                   ("awg-bot.service", False))
 
 
 def boot_seen(boot: Boot, store: Store, events: Emitter, role: Role) -> None:
@@ -59,4 +74,23 @@ def disk_low(host: Host) -> tuple[Remark, ...]:
     return (Remark(DISK_LOW, DISK_LOW_RANK, {"free_mb": free, "need_mb": DISK_LOW_MB}),)
 
 
-__all__ = ["DISK_LOW", "DISK_LOW_RANK", "boot_seen", "disk_low"]
+def parts_autostart(host: Host) -> tuple[Remark, ...]:
+    off: list[tuple[str, str]] = []
+    for unit, always in PARTS:
+        try:
+            got = host.unit_state(unit)
+        except HostRefused as e:
+            log.warning("замечания при запуске: автозагрузка %s не прочитана: %s", unit, e)
+            continue
+        if not got.file_state or got.file_state in ENABLED:
+            continue
+        if always or got.active == "active":
+            off.append((unit.removesuffix(".service"), got.file_state))
+    if not off:
+        return ()
+    return (Remark(PARTS_AUTOSTART, PARTS_AUTOSTART_RANK,
+                   {"units": ", ".join(u for u, _ in off), "states": ", ".join(s for _, s in off)}),)
+
+
+__all__ = ["DISK_LOW", "DISK_LOW_RANK", "PARTS", "PARTS_AUTOSTART", "PARTS_AUTOSTART_RANK", "boot_seen", "disk_low",
+           "parts_autostart"]

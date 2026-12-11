@@ -913,10 +913,11 @@ owner = "core.update"
 [unit."awg-bot-update-revert-*"]
 owner = "core.update"
 
-# юниты трёх частей — ставит установщик; служба хоста отвечает о состоянии агента и бота и
-# перезапускает их по слову агента (unit.state, unit.restart)
+# юниты трёх частей — ставит установщик; служба хоста отвечает о состоянии всех трёх (unit.state: включены ли
+# на автозагрузку) и перезапускает агента и бота по слову агента (unit.restart)
 [unit."awg-core.service"]
 owner = "installer"
+reads = ["core.unit"]
 
 [unit."awg-agent.service"]
 owner = "installer"

@@ -9,6 +9,8 @@ from awgbot.core.fw.model import HostPut, HostSet, HostSpec, HostState, SetLive
 from awgbot.core.host import api as host_api
 from awgbot.core.host.model import Rivals
 from awgbot.core.route import api as route_api
+from awgbot.core.unit import api as unit_api
+from awgbot.core.unit.model import UnitState
 
 
 class Core:
@@ -16,6 +18,7 @@ class Core:
         self._fw: Final = host.of("fw", fw_api.Api)
         self._route: Final = host.of("route", route_api.Api)
         self._host: Final = host.of("host", host_api.Api)
+        self._unit: Final = host.of("unit", unit_api.Api)
 
     def put(self, spec: HostSpec) -> HostPut:
         return self._fw.host_put(spec)
@@ -34,6 +37,9 @@ class Core:
 
     def rivals(self) -> Rivals:
         return self._host.fw_rivals()
+
+    def nftables(self) -> UnitState:
+        return self._unit.state("nftables.service")
 
 
 __all__ = ["Core"]

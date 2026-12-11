@@ -22,6 +22,7 @@ from awgbot.core.fw.model import GwTable
 from awgbot.core.iface.model import PeerState
 from awgbot.core.link.model import Conf, GwEnv, GwState
 from awgbot.core.route.model import DefaultRoute
+from awgbot.core.unit.model import ENABLED
 from awgbot.core.unit.model import UnitState as CoreUnit
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import SHAPES, Addr4, Bytes, IfAddr4, IfName, Moment, Net4, Port, Seconds, WgKey
@@ -32,7 +33,6 @@ UPLINK_TABLE: Final = 100              # политика «Telegram → апл�
 TG_MARK: Final = 1
 TOKEN_MAX: Final = 64
 CHAINS: Final = ("input", "tunnel_in", "forward", "postrouting", "output")   # цепочки таблицы `awg_gw_guard`
-_ENABLED: Final = ("enabled", "enabled-runtime", "static", "indirect", "generated", "transient", "alias")
 
 
 def token(value: object) -> str:
@@ -64,7 +64,7 @@ def link_if(gw_env: GwEnv | None) -> str:
 
 def enabled_of(got: CoreUnit) -> bool:
     """Как код 0 у `systemctl is-enabled`: включён, в том числе статически или через другой юнит."""
-    return str(got.file_state) in _ENABLED
+    return got.file_state in ENABLED
 
 
 LinkFacts = tuple[str | None, str | None, str | None]     # (штамп договора, отпечаток раздела `link`, хост Endpoint)

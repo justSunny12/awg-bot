@@ -6,9 +6,10 @@ from typing import Final, Literal
 
 SECRET_MAX: Final = 256                  # байт токена адаптера в дескрипторе (у Telegram — около 46)
 # Юниты, о которых служба хоста отвечает (`state`); юнит подъёма интерфейса AWG
-# (`awg-quick@<интерфейс>`) — `iface_state`. Юниты частей — агент и бот; юнит самой службы хоста здесь не
-# назван: о себе она не отвечает.
-UnitName = Literal["awg-agent.service", "awg-bot.service", "awg-link-gw.service", "awg-bot-routing.service",
+# (`awg-quick@<интерфейс>`) — `iface_state`. Юниты частей — служба хоста, агент и бот: включены ли они на
+# автозагрузку, кроме systemd сказать некому (установщик, который их включает, во время работы не запущен).
+UnitName = Literal["awg-core.service", "awg-agent.service", "awg-bot.service", "awg-link-gw.service",
+                   "awg-bot-routing.service",
                    "awgbot-admin-dns.service", "nftables.service",
                    "avahi-daemon.service", "firewalld.service"]
 # юниты частей: только их перезапускают по слову агента (`restart`)
@@ -18,6 +19,10 @@ FileState = Literal["", "enabled", "enabled-runtime", "linked", "linked-runtime"
                     "masked-runtime", "static", "indirect", "disabled", "generated", "transient", "bad", "not-found"]
 UnitResult = Literal["", "success", "protocol", "timeout", "exit-code", "signal", "core-dump", "watchdog",
                      "start-limit-hit", "resources", "oom-kill"]   # итог последнего прогона юнита
+# слова `UnitFileState`, при которых юнит поднимается при загрузке, как код 0 у `systemctl is-enabled`:
+# включён, в том числе статически, через другой юнит или ссылкой
+ENABLED: Final[frozenset[FileState]] = frozenset({"enabled", "enabled-runtime", "static", "indirect", "generated",
+                                                  "transient", "alias"})
 Adapter = Literal["telegram"]            # адаптер части бота: сегодня один — Telegram
 # итог включения адаптера: `kept` — новый файл принят, прежний убран; `restored` — прежний файл
 # вернулся, юнит перезапущен; `off` — прежнего не было: адаптер выключен; `idle` — итога никто не
@@ -47,5 +52,5 @@ class AdapterPut:
     prev: bool
 
 
-__all__ = ["SECRET_MAX", "UnitName", "Restartable", "ActiveState", "FileState", "UnitResult", "Adapter",
+__all__ = ["ENABLED", "SECRET_MAX", "UnitName", "Restartable", "ActiveState", "FileState", "UnitResult", "Adapter",
            "Settle", "UnitState", "AdapterPut"]

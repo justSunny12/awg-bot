@@ -32,8 +32,8 @@
 Модуль объявляет ядру такт `gw.host.follow` — перерезолв аплинка: `Every(60)`, сдвиг до 24 с, сетевой
 (`network=True`), действует над хостом (`acts="host"`); первый запуск — через период со сдвигом (у такта нет
 отдельной задержки первого запуска). Обход, запись фактов и лечение — шаги такта монитора (`gw.mon` зовёт
-`probe`, `observed`, `heal`), своего расписания не имеют. Событий нет; шагов старта, долгих задач, замечаний
-нет.
+`probe`, `observed`, `heal`), своего расписания не имеют. Замечания при запуске о линке и обвязке — `remarks.py`
+(места строк — `remarks.RANKS`). Событий, шагов старта и долгих задач нет.
 
 Состояние процесса (не переживает перезапуск): замок применения, момент последнего перевыставления (до первого —
 окно открыто), последний прочитанный автозапуск юнита обвязки, «уже сказано» о `Endpoint`-адресе аплинка и о
@@ -55,13 +55,14 @@ from awgbot.agent.gw.host.model import UPLINK_INTERFACE
 from awgbot.agent.gw.host.month import Month
 from awgbot.agent.gw.host.ops import GwHost
 from awgbot.agent.gw.host.probe import Prober, reads
+from awgbot.agent.gw.host.remarks import remarks
 from awgbot.agent.gw.host.serves import Service
 from awgbot.agent.gw.host.store import Store
 from awgbot.agent.gw.host.txn.envlink import EnvLink
 from awgbot.agent.gw.host.txn.switch import Switch
 from awgbot.agent.gw.host.txn.uplink import UplinkTxn
 from awgbot.agent.kernel.sched import Every, Job
-from awgbot.agent.kernel.wiring import Base, Built
+from awgbot.agent.kernel.wiring import Base, Built, Remark
 from awgbot.agent.peers import api as peers_api
 
 NAME = "gw.host"
@@ -92,9 +93,12 @@ def build(base: Base, *, host: Core, net: Names, monotonic: Callable[[], float] 
     def follow() -> None:
         follower.tick()
 
+    def said() -> tuple[Remark, ...]:
+        return remarks(host, host)
+
     own = Built[Api](NAME, Api, ops, jobs=(Job(FOLLOW_JOB, Every(FOLLOW_EVERY_S), follow, network=True,
                                                jitter=FOLLOW_JITTER_S, acts="host"),),
-                     setting_checks={UPLINK_INTERFACE.key: reads.uplink_named})
+                     remarks=said, setting_checks={UPLINK_INTERFACE.key: reads.uplink_named})
     service = Built[peers_api.Service](PEERS, peers_api.Service,
                                        Service(ifaces=host, facts=facts, prober=prober, clock=base.clock))
     return own, service

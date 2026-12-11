@@ -1,6 +1,7 @@
 """_host — сторона хоста модуля health: что модулю нужно от службы хоста.
 
-Замеры, загрузка, модуль ядра AWG, железо платы — чтения `host.*`; агент файлов ядра не читает. Отказ
+Замеры, загрузка, модуль ядра AWG, железо платы — чтения `host.*`; агент файлов ядра не читает. Юниты частей
+(включены ли на автозагрузку) — `unit.state`. Отказ
 службы хоста — `kernel.host.HostRefused` как есть: тело решает, что это значит («не узнать» — поле
 `None` или отказ операции). Исполнение — `core.Core` над клиентом службы хоста (одно на все роли).
 """
@@ -9,6 +10,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from awgbot.core.host.model import AwgModule, Boot, Kernels, Metrics, Smart
+from awgbot.core.unit.model import UnitName, UnitState
 
 
 class Host(Protocol):
@@ -34,6 +36,10 @@ class Host(Protocol):
 
     def kernels(self) -> Kernels:
         """Покрытие установленных ядер модулем AWG (`host.kernels`)."""
+        ...
+
+    def unit_state(self, name: UnitName) -> UnitState:
+        """Юнит со слов systemd (`unit.state`); systemd не ответил — поля пусты."""
         ...
 
 

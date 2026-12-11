@@ -49,7 +49,7 @@ def test_every_unit_of_the_list_can_be_asked(core_system, core_as, name):
     assert any(name in c.args for c in core_system.calls("systemctl")), core_system.calls("systemctl")
 
 
-@pytest.mark.parametrize("name", ["awg-core.service", "ssh.service", "sshd.service", "awg-quick@awg0.service",
+@pytest.mark.parametrize("name", ["ssh.service","sshd.service", "awg-quick@awg0.service",
                                   "awg-bot-guest.service"])
 def test_a_unit_outside_the_list_is_refused_and_systemd_is_not_asked(core_system, core_as, name):
     core_system.install("systemctl")

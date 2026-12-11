@@ -10,6 +10,8 @@
 - сторона хоста — `health._host.core.Core(host_client)`;
 - `hostname` — имя машины для замера ресурсов (докстрока `build.py`); стенд даёт своё (`HOSTNAME`), чтобы замер
   не зависел от машины, где идут тесты;
+- юниты частей (`unit.state`), где тест молчит, — работают и включены на автозагрузку: замечание о них
+  проверяют свои тесты, остальным оно не мешает;
 - «перезапуск процесса» — повторная сборка над той же базой (новый исполнитель, то же ядро);
 - действие после доставки получает строку очереди (`kernel.events.Row`) выпущенного события: вариант —
   ресурс, поля — как у выпуска.
@@ -21,6 +23,7 @@ from typing import Any, Callable
 
 from awgbot.agent.kernel.events import Row
 from awgbot.core.host.model import CpuTicks, DiskUse, Kernels, Metrics
+from awgbot.core.unit.model import UnitState
 from awgbot.proto.eventq import To
 from tests5.kit import FakeClock, FakeHost, Stand, stand
 from tests5.kit.clock import T0
@@ -37,6 +40,8 @@ def health_stand(tmp_path: str | Path, *, host: FakeHost | None = None, role: st
     from awgbot.agent.health import build as health_build
     from awgbot.agent.health._host import core as health_host
     host = host or FakeHost()
+    if not host.programmed("unit.state"):
+        host.answer_with("unit.state", lambda name: UnitState("active", "enabled", "success"))
     slept: list[float] = []
     st = stand(health_build.build, "health", tmp_path, role=role, settings=settings,   # type: ignore[arg-type]
                clock=clock, host=health_host.Core(host), sleep=slept.append, hostname=hostname)

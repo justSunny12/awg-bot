@@ -23,6 +23,13 @@ AGENT = Path(__file__).resolve().parents[2] / "awgbot" / "agent"
 
 # данные каждого кода — по форме, которую выпускает его модуль
 SAMPLES: dict[str, dict[str, object]] = {
+    "parts_autostart": {"units": "awg-core, awg-agent", "states": "disabled, masked"},
+    "no_link_conf": {"iface": "awglink"},
+    "guard_unit_off": {},
+    "no_client_subnet": {},
+    "guard_failed": {},
+    "guard_not_started": {},
+    "nftables_on": {},
     "no_server_host": {},
     "autostart_off": {"iface": "awg0", "state": "disabled"},
     "silent": {"iface": "awg0"},
@@ -159,7 +166,8 @@ def test_every_code_is_drawn_in_words_with_its_data(code):
     assert "{" not in line and "'code'" not in line and "rank" not in line
     assert _stub(code) not in line
     for value in SAMPLES[code].values():
-        if isinstance(value, int) or code in ("unresolved", "all_down") or str(value).startswith(("gw", "/")):
+        if (isinstance(value, int) or code in ("unresolved", "all_down", "parts_autostart", "no_link_conf")
+                or str(value).startswith(("gw", "/"))):
             for part in str(value).replace("\n", ", ").split(", "):
                 assert part in line, f"{code}: данные {part!r} не в словах"
 
@@ -245,6 +253,36 @@ def test_conf_reason_is_in_words_and_the_path_is_the_one_named():
     assert "EACCES" in read
     (marked,) = _lines(_render(_remark("conf_unreadable", 130, {"iface": "awg0", "why": "read", "detail": "<i>E"})))
     assert "&lt;i&gt;E" in marked and "<i>" not in marked
+
+
+def test_parts_name_every_unit_with_its_state_and_one_command():
+    (two,) = _lines(_render(_remark("parts_autostart", 2, SAMPLES["parts_autostart"])))
+    assert "<code>awg-core</code> (disabled)" in two and "<code>awg-agent</code> (masked)" in two
+    assert "<code>systemctl enable awg-core awg-agent</code>" in two
+    (one,) = _lines(_render(_remark("parts_autostart", 2, {"units": "awg-bot", "states": "disabled"})))
+    assert "<code>systemctl enable awg-bot</code>" in one and one != two
+
+
+@pytest.mark.parametrize("data", [{"units": "awg-core, awg-agent", "states": "disabled"},
+                                  {"units": "", "states": ""}], ids=["unpaired", "empty"])
+def test_parts_out_of_pair_are_a_stub(data):
+    (line,) = _lines(_render(_remark("parts_autostart", 2, data)))
+    assert line == "замечание " + _stub("parts_autostart")
+
+
+def test_link_conf_names_the_file_of_the_link_interface_monospaced():
+    (line,) = _lines(_render(_remark("no_link_conf", 30, {"iface": "awglnk7"})))
+    assert "<code>awglnk7.conf</code>" in line
+
+
+def test_gateway_guard_lines_differ_by_cause():
+    lines = {c: _lines(_render(_remark(c, 60, {})))[0] for c in ("guard_failed", "guard_not_started")}
+    assert len(set(lines.values())) == 2
+
+
+def test_nftables_command_is_monospace_and_the_line_has_no_final_period():
+    (line,) = _lines(_render(_remark("nftables_on", 90, {})))
+    assert "<code>systemctl disable nftables</code>" in line and not line.endswith(".")
 
 
 # ── порядок и сбои ───────────────────────────────────────────────────────────

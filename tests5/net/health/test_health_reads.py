@@ -288,7 +288,7 @@ def test_little_room_is_a_remark_of_the_server_only(tmp_path, role):
     host = FakeHost().answer("host.metrics", _make.metrics(data=(1000 * _make.MB, 950 * _make.MB)))
     st = _make.health_stand(tmp_path, host=host, role=role)
     assert [r for r in st.remarks() if r.code == "disk_low"] == [], "замечание о месте — не у сервера"
-    assert host.ops() == [], "место под данными проверялось не у сервера"
+    assert "host.metrics" not in host.ops(), "место под данными проверялось не у сервера"
 
 
 def test_the_room_is_what_is_available_without_the_superuser_reserve(tmp_path):

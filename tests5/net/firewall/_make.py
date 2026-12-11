@@ -4,7 +4,8 @@
 `Sshd` (`sshaccess`); нужды —
 `devices.admin_addresses()`, `peers.ifaces()`, `peers.heads()`, `resolver.admin_state()`, `slots.fw_links()`,
 `channel_ports()`, `lan_space()`, `channel_touch()`, `smb_sync()`; сторона хоста — `fw.host_put`,
-`host_state`, `host_set`, `host_accepted`, `route.default_devs`, `host.fw_rivals`; такт
+`host_state`, `host_set`, `host_accepted`, `route.default_devs`, `host.fw_rivals`, `unit.state` (служба
+nftables); такт
 `firewall.sync` (период `monitor`); исполнения
 портов нижних `routing.Nat`, `slots.Filter`; имена списка входа разрешаются из процесса агента (≤ 3 с на имя,
 память ответа 15 мин, DNS молчит — прежний ответ).
@@ -38,6 +39,7 @@ from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import ChannelPorts, LinkFact
 from awgbot.core.fw.model import HostPut, HostSpec, HostState, SetLive
 from awgbot.core.host.model import Rivals
+from awgbot.core.unit.model import UnitState
 from awgbot.proto.errors import HostRefusal
 from tests5.kit import FakeClock, FakeHost, Stand, bound, fake, stand
 
@@ -65,6 +67,7 @@ class Scene:
         self.host = FakeHost()
         self.accepted: HostSpec | None = None
         self.rivals = Rivals(ufw=False, firewalld=False)
+        self.nftables = UnitState("inactive", "disabled", "success")   # служба nftables, как после установки
         self.fail: dict[str, HostRefusal] = {}
         self.journal: list[tuple[str, dict[str, Any]]] = []
         h = self.host
@@ -75,6 +78,7 @@ class Scene:
             "fw.host_accepted": lambda: self.accepted,
             "route.default_devs": lambda: ("eth0",),
             "host.fw_rivals": lambda: self.rivals,
+            "unit.state": lambda name: self.nftables,
         }.items():
             h.answer_with(op, self._logged(op, fn))
 

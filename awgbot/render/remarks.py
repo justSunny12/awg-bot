@@ -17,7 +17,7 @@ import html
 import json
 import logging
 import re
-from typing import Callable, Final, Iterable, Mapping
+from typing import Callable, Final, Iterable, Mapping, Sequence
 
 from awgbot.proto import events as ev
 from awgbot.render import dns
@@ -68,6 +68,9 @@ UFW_BESIDE: Final = ("ufw активен рядом с таблицей awg_bot_
                      "правил; выключи его: `sudo ufw disable`")
 FIREWALLD_BESIDE: Final = ("firewalld активен рядом с таблицей awg_bot_guard — два владельца "
                            "правил; порт SSH и порты awg открывай и в нём или выключи его")
+NFTABLES_ON: Final = ("служба nftables включена: при старте и обновлении пакета она стирает все правила хоста — "
+                      "таблицу awg_bot_guard вернёт юнит awg-bot-guard, правила других программ не вернёт никто; "
+                      "выключи её: `systemctl disable nftables`")
 CONF_MISSING: Final = "файла нет"
 NO_SERVER_HOST: Final = ("адрес сервера для конфигов устройств не задан — устройства с новым конфигом не "
                          "подключатся; укажи его в `server_host` файла `agent/network.yaml`")
@@ -112,9 +115,12 @@ def mail_resume_broken(detail: str) -> str:
             f"работает. Проверь ящик в «⚙️ Настройки → ✉️ E-mail»")
 
 
-def service_autostart(state: str) -> str:
-    return (f"awg-bot не включён на автозагрузку ({state}) — после ребута бот "
-            f"не поднимется. Исправить: systemctl enable awg-bot")
+def service_autostart(units: Sequence[tuple[str, str]]) -> str:
+    """Юниты частей, не включённые на автозагрузку: (имя, слово systemd)."""
+    shown = ", ".join(f"`{unit}` ({state})" for unit, state in units)
+    verb = "не включён" if len(units) == 1 else "не включены"
+    return (f"{shown} {verb} на автозагрузку — после ребута бот не поднимется. "
+            f"Исправить: `systemctl enable {' '.join(unit for unit, _ in units)}`")
 
 
 def iface_autostart(iface: str, unit: str, state: str) -> str:
@@ -237,6 +243,13 @@ def _active_down(d: Data) -> str:
     return gateway_warning(verdict, at_start=True, gw=gw, ok="ok", no_path="path")
 
 
+def _parts(d: Data) -> str:
+    units, states = _list(d, "units"), _list(d, "states")
+    if not units or len(units) != len(states):
+        raise ValueError("юниты и их слова не в пару")
+    return service_autostart(list(zip(units, states)))
+
+
 def _conf_unreadable(d: Data) -> str:
     """Путь — тот, что назвала служба хоста (каталог конфигов — её настройка); не назван (файла нет) —
     имя интерфейса. `detail` — текст системы из отказа (слово errno) после слов причины."""
@@ -249,6 +262,14 @@ def _conf_unreadable(d: Data) -> str:
 
 
 WORDS: Final[Mapping[str, Callable[[Data], str]]] = {
+    # health
+    "parts_autostart": _plain(_parts),
+    # gw.host
+    "no_link_conf": _plain(lambda d: gw_no_link_conf(f"`{_s(d, 'iface')}.conf`")),
+    "guard_unit_off": _plain(lambda d: gw_unit_disabled("awg-link-gw.service")),
+    "no_client_subnet": _plain(lambda d: GW_NO_CLIENT_SUBNET),
+    "guard_failed": _plain(lambda d: GW_GUARD_SCRIPT_FAILED),
+    "guard_not_started": _plain(lambda d: GW_GUARD_NOT_STARTED),
     # configs
     "no_server_host": _plain(lambda d: NO_SERVER_HOST),
     # peers
@@ -264,6 +285,7 @@ WORDS: Final[Mapping[str, Callable[[Data], str]]] = {
     "no_listen_port": _plain(lambda d: NO_LISTEN_PORT),
     "rival_ufw": _plain(lambda d: UFW_BESIDE),
     "rival_firewalld": _plain(lambda d: FIREWALLD_BESIDE),
+    "nftables_on": _plain(lambda d: NFTABLES_ON),
     # resolver
     "users_silent": _plain(lambda d: resolver_dead(_list(d, "addrs"), _s(d, "hint"))),
     "bind_failed": _plain(lambda d: resolver_bind_failed(_list(d, "addrs"), _s(d, "why"), _s(d, "proc"))),

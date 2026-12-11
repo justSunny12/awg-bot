@@ -11,8 +11,8 @@
   тестам — своё.
 
 Модуль объявляет ядру: такт `health.measure` (период `monitor`, роли сервера и шлюза), шаг старта
-`health.boot_seen` (после подъёма сокета), замечание при запуске `disk_low` (место строки —
-`starts.DISK_LOW_RANK`), действия «после доставки» `health.resource_armed` / `_disarmed` (оба
+`health.boot_seen` (после подъёма сокета), замечания при запуске `parts_autostart` (обе роли, место строки —
+`starts.PARTS_AUTOSTART_RANK`) и `disk_low` (сервер, `starts.DISK_LOW_RANK`), действия «после доставки» `health.resource_armed` / `_disarmed` (оба
 `Ack.eager`). Портов не объявляет и не исполняет.
 
 Загрузка процессора в такте — разница тиков с прошлым тактом этого же объекта: база живёт в памяти
@@ -50,7 +50,7 @@ def build(base: Base, *, host: Host, sleep: Callable[[float], None] = time.sleep
 
     def remarks() -> tuple[Remark, ...]:
         # место под данными — забота сервера (база, копии); шлюз о нём не говорит
-        return starts.disk_low(host) if base.role == "server" else ()
+        return starts.parts_autostart(host) + (starts.disk_low(host) if base.role == "server" else ())
 
     return Built[Api](NAME, Api, ops, jobs=jobs(meter),
                       starts=(Start("health.boot_seen", boot_seen, after_listen=True),),
