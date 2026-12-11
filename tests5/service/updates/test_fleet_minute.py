@@ -174,8 +174,7 @@ def test_a_hold_of_a_replaced_run_is_committed_before_its_revert_is_judged(make)
 
 # ── срок повтора, которому нечего повторять ──────────────────────────────────
 
-@pytest.mark.parametrize("version", [VERSION, NEWER], ids=["at_release", "newer"])
-def test_a_due_retry_of_a_gateway_already_there_is_dropped(make, version):
+def _due_retry(make, version: str):
     u = _fleet(make, Gw(1, version=version, since=LONG_AGO))
     u.api.check()
     store = Store(u.st.kernel)
@@ -183,6 +182,22 @@ def test_a_due_retry_of_a_gateway_already_there_is_dropped(make, version):
                      "state": "failed", "tries": 1, "final": False, "at": moment(T0 - timedelta(hours=1)),
                      "next_at": moment(T0 - timedelta(minutes=1))})
     u.st.tick(JOB)
+    return u, store
+
+
+def test_a_due_retry_of_a_gateway_newer_than_the_release_turns_into_a_revert(make):
+    """Шлюз новее выпуска набора с наставшим сроком прежнего догона: догон не повторяется, шлюз ведётся вниз, срок
+    догона не переживает запись возврата."""
+    u, store = _due_retry(make, NEWER)
+    assert u.p.fleet.words("upd") == [], "шлюзу новее выпуска ушёл догон"
+    [(slot, body)] = u.p.fleet.words("upd_revert")
+    assert slot == 1 and body["to"] == "v" + VERSION
+    st = store.gw(1)
+    assert (st["state"], st["why"], st["next_at"]) == ("reverting", "back", ""), "срок догона пережил возврат"
+
+
+def test_a_due_retry_of_a_gateway_already_there_is_dropped(make):
+    u, store = _due_retry(make, VERSION)
     assert u.p.fleet.said == [], "шлюзу на месте ушла команда"
     assert store.gw(1)["next_at"] == "", "наставший срок повтора не снят"
     reads = len(u.p.host.calls_of("update.state"))

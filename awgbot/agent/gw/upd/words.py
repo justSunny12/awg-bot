@@ -2,9 +2,12 @@
 
 `upd`: та же команда (сервер повторил после переподключения) — текущий ответ; идёт другая — `refused{busy, k: её
 цель}`, своя идёт дальше; новая — запись `checking` и побудка долгой задачи. `upd_commit`: набор зафиксирован —
-удержанное прежнее прочь. `upd_revert{to}`: уже на `to` — `reverted`; прежнее в удержании — откат на месте
-(`updates.revert`, итог скажет новый процесс), повтор той же команды отката второго не запускает; удержания нет —
-`revert_failed{revert}` (понижения командой нет: назад — только снимок 5.x).
+удержанное прежнее прочь. `upd_revert{id, to}`: номер не своей команды (или команды нет) — новая запись возврата
+вслед за сервером (`why=back`, `prev` — установленная); идёт своя команда с другим номером — `revert_failed{busy,
+k: её цель}` этим номером, своя идёт дальше; уже на `to` — `reverted`; есть на что вернуться — возврат на месте
+(`updates.revert(to)`: источник — удержание, прежнее или снимок не новее `to`, выбирает установщик; итог скажет
+новый процесс), повтор той же команды второго не запускает; не на что — `revert_failed{revert}`. Ответ всегда несёт
+номер из слова сервера. Версию шлюз сам не меняет: обновление и возврат — только по слову сервера.
 """
 from __future__ import annotations
 
@@ -75,10 +78,22 @@ def commit_in(ctx: Ctx, body: Body) -> None:
 
 def revert_in(ctx: Ctx, body: Body) -> None:
     to = ack.tag(body.get("to"))
+    rid = str(body.get("id") or "")
+    if not rid or not numbers(to):
+        log.info("набор: команда возврата не разобрана — пропускаю")
+        return
     with ctx.lock:
         cmd = ctx.store.cmd()
-        if not cmd.get("id") or str(body.get("id") or "") != cmd.get("id") or not numbers(to):
-            return
+        if cmd.get("id") != rid:
+            if cmd.get("state") in ack.ACTIVE:
+                # своя команда идёт дальше; серверу — «занят» его номером, иначе он ждал бы ответа до срока
+                busy = ack.body(ctx, {}, "revert_failed", rid=rid)
+                busy["why"] = pack_reason("upd", Reason("busy", k=ack.tag(cmd.get("target"))))
+                ack.send(ctx, busy)
+                return
+            have = ack.tag(ack.installed(ctx))
+            cmd = {"id": rid, "target": have, "digest": "", "why": "back", "hold": False, "tries": 0, "prev": have,
+                   "step": "", "state": "idle", "at": str(ctx.clock.moment())}
         if cmd.get("state") in ("reverting", "reverted", "revert_failed") and cmd.get("revert_to") == to:
             ack.current(ctx, cmd)                         # повтор той же команды отката — второго не запускать
             return
@@ -86,12 +101,12 @@ def revert_in(ctx: Ctx, body: Body) -> None:
             ack.record(ctx, cmd, "reverted", say=False, revert_to=to)     # откатывать нечего — сказать нечего
             return
         try:
-            ready = ctx.updates.revert_ready()
+            ready = ctx.updates.revert_ready(ack.plain(to))
         except (HostRefused, ApiError) as e:
-            ack.record(ctx, cmd, "revert_failed", Why("host", k=refused_code(e), detail=said(e)), revert_to=to)
+            ack.record(ctx, cmd, "revert_failed", _host_why(e), revert_to=to)
             return
         if not ready:
-            log.warning("набор: откат на %s не начат — прежнее не держится", to)
+            log.warning("набор: откат на %s не начат — вернуться не на что", to)
             ack.record(ctx, cmd, "revert_failed", Why("revert"), revert_to=to)
             return
         cmd = {**cmd, "state": "reverting", "revert_to": to, "step": "", "proc": ctx.proc, "applied_at": ctx.now(),
@@ -100,14 +115,23 @@ def revert_in(ctx: Ctx, body: Body) -> None:
             ctx.store.put(cmd)
     log.info("набор: откат на %s — возвращаю прежнюю версию", to)
     try:
-        ctx.updates.revert()
+        ctx.updates.revert(ack.plain(to))
     except (HostRefused, ApiError) as e:
         no_prev = isinstance(e, ApiError) and e.data.get("why") == "no_prev"
-        why = Why("revert") if no_prev else Why("host", k=refused_code(e), detail=said(e))
+        why = Why("revert") if no_prev else _host_why(e)
         with ctx.lock:
             cur = ctx.store.cmd()
             if cur.get("id") == cmd.get("id") and cur.get("state") == "reverting":
                 ack.record(ctx, cur, "revert_failed", why)
+
+
+def _host_why(e: HostRefused | ApiError) -> Why:
+    """Отказ службы хоста возврату: занята установкой или заданием — «занят» (сервер повторит по своему сроку, это не
+    итог), иное — `host` с кодом."""
+    busy = e.refusal.code == "busy" if isinstance(e, HostRefused) else e.name == "busy"
+    if busy:
+        return Why("busy", k=refused_code(e))
+    return Why("host", k=refused_code(e), detail=said(e))
 
 
 __all__ = ["commit_in", "revert_in", "upd_in"]

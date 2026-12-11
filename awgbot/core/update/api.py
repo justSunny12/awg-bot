@@ -1,7 +1,7 @@
 """api.py — договор модуля update: установка выпуска, её служебные команды и
 запуск восстановления из резервной копии.
 
-Установщик (`awg-bot update`, `__update_commit`, `__update_revert`,
+Установщик (`awg-bot __update`, `__update_commit`, `__update_revert`,
 `__update_guard --alive`, `awg-bot restore`) идёт временным юнитом systemd вне
 частей: установка и откат набора останавливают бота, агента и саму службу хоста
 (восстановление — тоже), фиксация набора и отметка жизни ждут замка установки,
@@ -42,7 +42,7 @@ from typing import Final, Protocol
 
 from awgbot.core.update.model import Accepted, Hold, HostPath, PrevData, Sha256, SigText, UnitId, UpdateState
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Fd
+from awgbot.proto.types import Fd, Version
 
 
 class Api(Protocol):
@@ -99,18 +99,19 @@ class Api(Protocol):
         временным юнитом. Не запустился — `failed`."""
 
     @act
-    def revert(self) -> None:
-        """Откат набора: прежние код и окружение на место (`__update_revert`)
-        временным юнитом. Не запустился — `failed`. Идёт установка или архив принимается —
+    def revert(self, to: Version = "") -> None:
+        """Откат набора: прежние код и окружение на место (`__update_revert`, с `to` —
+        `__update_revert --to <to>`: версия без «v», X.Y.Z[.P]; источник выбирает установщик)
+        временным юнитом. `to` не по форме — `invalid{why: shape}`. Не запустился — `failed`. Идёт установка или архив принимается —
         `busy{why: update}`; идёт задание — `busy{why: job, kind}`. Ответ — как у `apply`: после того,
         как установщик взял замок установки (не дольше `LOCK_SEEN_S`). Принятый откат служба хоста
         доводит своим потоком, срок вызова его не отменяет; не дошедший ответ — исход не узнан
         (судит факт: `state().busy`, затем установленная версия)."""
 
     @read(time="apply")
-    def revert_ready(self) -> bool:
-        """Есть ли на что откатиться (`__update_revert --check`: код 0 — да,
-        2 — нет). Иной код, срок, установщика нет — отказ (`failed`), а не «нет»."""
+    def revert_ready(self, to: Version = "") -> bool:
+        """Есть ли на что откатиться (`__update_revert [--to <to>] --check`: код 0 — да,
+        2 — нет; `to` — как у `revert`). Иной код, срок, установщика нет — отказ (`failed`), а не «нет»."""
 
     @act
     def prev_sweep(self) -> PrevData:

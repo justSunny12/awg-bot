@@ -14,6 +14,9 @@
   `migration` — `state`, `generation` (потолок поколения цели при идущем переезде); `telegram` — `adapter` (шаг старта
   `updates.alive_self`); у договоров соседей умолчания нет: забытый в сборке сервера договор молча снял бы набор
   шлюзов, потолок поколения или отметку жизни — пусть это ловит проверка типов;
+- `sweep` — порт `needs.SweepGate` (поздняя привязка `Bind`: канал шлюза собирается позже `updates`; исполнение —
+  `gw/upd/serves.py::SweepGate`); у шлюза обязателен (нет — `AssemblyError`), у сервера не называется — уборка
+  снимка по сроку всегда можно;
 - `lock` — манифест поставки (`install/awg.lock` рядом с кодом); `None` — у сборки манифеста нет.
 
 Из `base`: роль, ядро (состояние `st_updates`), часы, настройки `model.SETTINGS`, выпуск событий `events.EMITS`,
@@ -30,12 +33,12 @@ from __future__ import annotations
 
 from pathlib import Path
 from awgbot.agent.channels.telegram import api as telegram_api
-from awgbot.agent.kernel.wiring import Base, Built, Start
+from awgbot.agent.kernel.wiring import AssemblyError, Base, Bind, Built, Start
 from awgbot.agent.migration import api as migration_api
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.settings.model import FORMAT
 from awgbot.agent.slots import api as slots_api
-from awgbot.agent.updates import events as updates_events
+from awgbot.agent.updates import events as updates_events, needs
 from awgbot.agent.updates._ctx import Ctx, Memory
 from awgbot.agent.updates._host import Host
 from awgbot.agent.updates._net import GitHub, Net
@@ -62,11 +65,14 @@ def poll_schedule(word: str) -> str:
 def build(base: Base, *, host: Host, net: Net | None = None,
           slots: slots_api.Api | None, routing: routing_api.Api | None,
           migration: migration_api.Api | None, telegram: telegram_api.Api,
+          sweep: Bind[needs.SweepGate] | None = None,
           lock: str | Path | None = version.AWG_LOCK) -> Built[Api]:
+    if base.role == "gateway" and sweep is None:
+        raise AssemblyError("сборке шлюза нужен порт updates.sweep: без него снимок убирался бы при сервере ниже")
     store = Store(base.kernel, strict=base.strict)
     ctx = Ctx(role=base.role, store=store, clock=base.clock, conf=base.conf,
               events=base.events, timer=base.timer, host=host, net=net if net is not None else GitHub(),
-              slots=slots, routing=routing, migration=migration, telegram=telegram,
+              slots=slots, routing=routing, migration=migration, telegram=telegram, sweep=sweep,
               lock=Path(lock) if lock is not None else None, mem=Memory(started=base.clock.now()))
     ops = Updates(ctx)
     starts: tuple[Start, ...] = ()

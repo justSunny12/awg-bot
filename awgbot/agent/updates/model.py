@@ -190,9 +190,9 @@ class Reason:
 RunState = Literal["", "running", "rolling_back", "done", "rolled_back", "rollback_failed"]
 GwState = Literal["", "queued", "sent", "accepted", "done", "failed", "rolled_back", "refused", "lost",
                   "reverting", "reverted", "revert_failed"]
-# шаг хода / догон пропущенного хода / следование за сервером, ставшим новее выпуска набора (только вверх:
-# сервер, вернувшийся на прежнюю версию, шлюзы за собой вниз не ведёт)
-CommandWhy = Literal["fleet", "catchup", "follow"]
+# шаг хода / догон пропущенного хода / следование за сервером, ставшим новее выпуска набора / возврат вслед за
+# сервером, вернувшимся ниже шлюза откатом по снимку
+CommandWhy = Literal["fleet", "catchup", "follow", "back"]
 
 
 @dataclass(frozen=True)

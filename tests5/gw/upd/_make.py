@@ -107,6 +107,7 @@ class Scene:
         self.gate: Gate | None = None
         self.apply_error: BaseException | None = None   # отказ установщика (`ApiError`) или сбой сверх его отказов
         self.revert_error: ApiError | None = None
+        self.ready = True                              # ответ `revert_ready(to)`
         self.rolled: Rolled | None = None
         self.rk_busy = False
         self.releases = [release_ref(v) for v in (STAND, TARGET_V, OTHER_LINE)]
@@ -124,7 +125,7 @@ class Scene:
         u.answer_with("apply", self._apply)
         u.answer_with("commit", lambda: self._seen(None))
         u.answer_with("revert", self._revert)
-        u.answer_with("revert_ready", lambda: self._seen(True))
+        u.answer_with("revert_ready", lambda to="": self._seen(self.ready))
         u.answer_with("rolled_take", self._rolled)
         self.rekey = fake(rekey_api.Api, "gw.rekey.Api")
         self.rekey.answer_with("busy", lambda: self.rk_busy)
@@ -165,7 +166,7 @@ class Scene:
             raise self.apply_error
         self._seen(None)
 
-    def _revert(self) -> None:
+    def _revert(self, to: str = "") -> None:
         if self.revert_error is not None:
             self._seen(None)
             raise self.revert_error

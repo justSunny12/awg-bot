@@ -1,6 +1,7 @@
 """_ctx.py — что частям модуля updates отдаёт сборка: роль, хранилище, часы, настройки, выпуск событий, просьбы
 планировщику, сторона хоста, сеть наружу, места своих портов (берутся при вызове), договоры нижних (у шлюза слотов,
-маршрутизации и переезда нет — `None`), манифест поставки и память процесса.
+маршрутизации и переезда нет — `None`), порт «можно ли убирать снимок» (у сервера нет — всегда можно), манифест
+поставки и память процесса.
 
 Память процесса: замок выбора цели и хода набора (плановая проверка, кнопка, слово шлюза и такт решают в разных
 потоках — выбор и запись его итога идут под одним замком, иначе поздний поток перетёр бы свежий вывод
@@ -23,10 +24,11 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.sched import Timer
-from awgbot.agent.kernel.wiring import Role
+from awgbot.agent.kernel.wiring import Bind, Role
 from awgbot.agent.migration import api as migration_api
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.slots import api as slots_api
+from awgbot.agent.updates import needs
 from awgbot.agent.updates._host import Host
 from awgbot.agent.updates._net import Net
 from awgbot.agent.updates.store import Store
@@ -42,6 +44,7 @@ class Memory:
     waits: dict[str, dict[str, Any]] = field(default_factory=dict)
     live: bool = False                                   # слово хода изменилось решением вне такта — дополнит такт
     kick: bool = True                                    # такт набора разбужен делом: первый после старта — тоже
+    sweep_gate: str = "yes"                              # последнее «можно ли убирать снимок» — строка журнала раз на состояние
 
 
 @dataclass(frozen=True)
@@ -58,6 +61,7 @@ class Ctx:
     routing: routing_api.Api | None
     migration: migration_api.Api | None
     telegram: telegram_api.Api | None
+    sweep: Bind[needs.SweepGate] | None
     lock: Path | None
     mem: Memory
 

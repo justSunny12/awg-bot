@@ -300,8 +300,12 @@ def resume(ctx: Ctx, stop: threading.Event) -> None:
             cur = ctx.store.cmd()
             if cur.get("id") != cmd.get("id") or cur.get("state") != "reverting":
                 return
-            if numbers(ack.installed(ctx)) == numbers(cur.get("revert_to")):
+            have, want = numbers(ack.installed(ctx)), numbers(cur.get("revert_to"))
+            if have == want:
                 ack.record(ctx, cur, "reverted")
+            elif cur.get("why") == "back" and have and want and have < want:
+                # источник — снимок старше цели: шлюз вернулся ниже сервера, до цели его доведёт догон сервера
+                ack.record(ctx, cur, "reverted", landed=ack.installed(ctx))
             else:
                 ack.record(ctx, cur, "revert_failed", Why("revert"))
     elif state == "accepted":

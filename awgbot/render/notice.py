@@ -32,6 +32,7 @@ DNS_NOW: Final = "🚚 Переехать сейчас"
 DNS_LATER: Final = "📥 При переезде"
 DNS_NEVER: Final = "☑️ Не нужно"
 UPDATE: Final = "⬆️ Обновить"
+UPDATE_ALL: Final = "⬆️ Обновить все хосты"
 MUTE: Final = "🔕 Не уведомлять"
 RESTORE: Final = "♻️ Восстановить"
 MIGRATION_PREPARE: Final = "🚚 Подготовить переезд"
@@ -44,4 +45,5 @@ def grace(days: int) -> str:
 
 
 __all__ = ["ANSWER", "DNS_LATER", "DNS_NEVER", "DNS_NOW", "EXTEND", "MIGRATION_PREPARE",
-           "MIGRATION_START", "MUTE", "RESTORE", "RETRY", "SUBSCRIPTION", "UNASSIGNED", "UPDATE", "grace"]
+           "MIGRATION_START", "MUTE", "RESTORE", "RETRY", "SUBSCRIPTION", "UNASSIGNED", "UPDATE", "UPDATE_ALL",
+           "grace"]

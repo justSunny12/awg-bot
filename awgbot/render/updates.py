@@ -81,11 +81,16 @@ def applied(tag: str, body: str, repo: str = "") -> str:
     return header + changelog_block(body, header, tag, repo)
 
 
-def prev_data_dropped(version: str) -> str:
+def prev_data_dropped(version: str, gateway: bool = False) -> str:
     """Снимок данных прежней версии убран по сроку (суточный такт уборки):
     возврата командой больше нет. `version` — чьи данные были в снимке;
-    пусто — в снимке она не записана, строка идёт без неё."""
+    пусто — в снимке она не записана, строка идёт без неё. У шлюза команды
+    возврата нет — он возвращается только вместе с сервером AWG."""
     v = f" {esc_q(ver(version))}" if str(version or "").strip() else ""
+    if gateway:
+        back = f"на{v}" if v else "на прежнюю версию"
+        return (f"Снимок данных{v} убран: прошло 7 дней после обновления — вернуться вместе с сервером AWG {back} "
+                "больше нельзя")
     return (f"Снимок данных{v} убран: прошло 7 дней после обновления — "
             f"<code>awg-bot rollback</code> больше недоступен")
 
@@ -115,10 +120,12 @@ ABORTED_WHAT: Final = {
 }
 
 
-def install_aborted(what: str) -> str:
+def install_aborted(what: str, gateway: bool = False) -> str:
+    """У шлюза команды обновления нет: повторит сервер AWG."""
+    again = ("обновление повторит сервер AWG." if gateway
+             else "повторить: <code>sudo awg-bot update &lt;архив&gt;</code>.")
     return ("⚠️ <b>Обновление прервалось.</b>\n\n" + what + "\n\n"
-            "Посмотреть причину: <code>journalctl -u awg-bot -e -o short-iso</code>, "
-            "повторить: <code>sudo awg-bot update &lt;архив&gt;</code>.")
+            "Посмотреть причину: <code>journalctl -u awg-bot -e -o short-iso</code>, " + again)
 
 
 # ── шаблоны ──────────────────────────────────────────────────────────────────
@@ -145,7 +152,7 @@ def _not_applied(s: Shown) -> str:
 
 @template(ev.evt_softwareUpdate_prev_data_dropped)
 def _prev_data_dropped(s: Shown) -> str:
-    return prev_data_dropped(text(s, "version"))
+    return prev_data_dropped(text(s, "version"), s.get("gateway") is True)
 
 
 @template(ev.evt_softwareUpdate_rolled_back)
@@ -156,14 +163,14 @@ def _rolled_back(s: Shown) -> str:
 
 @template(ev.evt_softwareUpdate_install_aborted, variants=["partial"])
 def _aborted_partial(s: Shown) -> str:
-    return install_aborted(ABORTED_WHAT["partial"])
+    return install_aborted(ABORTED_WHAT["partial"], s.get("gateway") is True)
 
 
 @template(ev.evt_softwareUpdate_install_aborted, variants=["reverted"])
 def _aborted_reverted(s: Shown) -> str:
-    return install_aborted(ABORTED_WHAT["reverted"])
+    return install_aborted(ABORTED_WHAT["reverted"], s.get("gateway") is True)
 
 
 @template(ev.evt_softwareUpdate_install_aborted, variants=["reverted_with_data"])
 def _aborted_with_data(s: Shown) -> str:
-    return install_aborted(ABORTED_WHAT["reverted_with_data"])
+    return install_aborted(ABORTED_WHAT["reverted_with_data"], s.get("gateway") is True)

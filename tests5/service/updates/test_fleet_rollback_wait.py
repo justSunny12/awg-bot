@@ -168,6 +168,8 @@ def test_a_refused_step_with_a_gateway_gone_meanwhile_rolls_back_without_waiting
     assert not _record(u).get("expect"), "отказ ступени оставил ожидание переподключений"
     assert _reverts(u) == [1], "откат ждёт шлюз, ушедший за время ступени без перезапуска"
     (_s, rev), = u.p.fleet.words("upd_revert")
+    fleet.gws[1].version = VERSION                        # вернулся новым процессом — его сессия несёт новую версию
+    rider(u.st).opened(1, VERSION)
     upd_ack(u.st, 1, rev, "reverted", version=VERSION)
     u.st.tick(JOB)
     assert u.api.run().state == "rolled_back"

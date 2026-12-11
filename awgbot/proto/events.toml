@@ -652,12 +652,13 @@ reason = "refused"
 code = "rate"
 n = 60
 
-# следования вниз нет: обновление только вперёд; сервер, вернувшийся на прежнюю версию откатом по снимку, шлюзы
-# за собой не ведёт
+# шлюз последовал за сервером вне хода: `up` — сервер обновили мимо кнопки, шлюз обновлён за ним; `down` — сервер
+# вернулся на прежнюю версию откатом по снимку, шлюз возвращён вслед за ним (итог — ответ шлюза или его приветствие
+# версией цели, что раньше)
 [evt_gateway_followed]
 owner = "agent.updates"
 side = "server"
-variants = ["up"]
+variants = ["up", "down"]
 audience = ["admin"]
 urgency = "silent"
 ttl = "24h"
@@ -954,20 +955,27 @@ slot = "slot"
 reason = "reason_code?"
 os = "os_text?"
 
-# шлюз после хода не вернулся на прежнюю версию: откат удержания, сданный вне хода, — без ответа за срок
-# (`gw_revert_no_answer`) или с ответом «откат не удался» (`gateway`, `code` — код шлюза); причины —
-# `updates.model.FleetWhy`. Одно слово на команду отката: выпуск — на переходе записи шлюза в `revert_failed`.
-# «🔁 Повторить» — новый ход к выпуску поля `version` (`updates.fleet_start`): цель уже другая — отказ `changed`
+# шлюз не вернулся на прежнюю версию: `run` — после хода (откат удержания, сданный вне хода), `back` — вслед за
+# сервером, вернувшимся ниже шлюза откатом по снимку (самоповтора нет: повтор — кнопкой `do:gateway_retry`).
+# Без ответа за срок (`gw_revert_no_answer`) или с ответом «откат не удался» (`gateway`, `code` — код шлюза); причины —
+# `updates.model.FleetWhy`; отказ «занят своей командой» словом не считается. Одно слово на команду: выпуск — на
+# переходе записи шлюза в `revert_failed`. Кнопка — новый ход к выпуску поля `version` (`updates.fleet_start`): у `run`
+# цель уже другая — отказ `changed`; у `back` — «обновить все хосты» до версии, на которой шлюз остался, и перед ней
+# повтор возврата этого шлюза (`updates.fleet_gw_retry`: временная причина — обрыв, занятая служба хоста — не тупик)
 [evt_gateway_revert_failed]
 owner = "agent.updates"
 side = "server"
+variants = ["run", "back"]
 audience = ["admin"]
 ttl = "none"
 actions = ["do:fleet_start"]
+[evt_gateway_revert_failed.variant.back]
+actions = ["do:gateway_retry", "do:fleet_start"]
 [evt_gateway_revert_failed.fields]
 slot = "slot"
-version = "version"                     # тег отменённого хода — цель набора: его называет текст и несёт кнопка
-                                        # (шлюз в ходе мог идти к своему выпуску — `FleetGw.step`)
+version = "version"                     # `run` — тег отменённого хода, `back` — версия, на которой шлюз остался:
+                                        # её называет текст и несёт кнопка (шлюз в ходе мог идти к своему выпуску —
+                                        # `FleetGw.step`)
 prev = "version?"                       # на что не вернулся
 reason = "reason_code"                  # updates.model.FleetWhy
 code = "reason_code?"
@@ -1524,6 +1532,8 @@ audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 escalate = "mail:15m"
+[evt_softwareUpdate_install_aborted.fields]
+gateway = "bool?"                       # на шлюзе: обновление повторит сервер AWG, команды у шлюза нет
 
 [evt_softwareUpdate_not_applied]
 owner = "agent.updates"
@@ -1543,6 +1553,7 @@ urgency = "silent"
 ttl = "24h"
 [evt_softwareUpdate_prev_data_dropped.fields]
 version = "version?"
+gateway = "bool?"                       # убран на шлюзе: назад он возвращается только вместе с сервером AWG
 
 [evt_softwareUpdate_rolled_back]
 owner = "agent.updates"

@@ -113,7 +113,7 @@ def _rollback_failed(s: Shown) -> str:
     return "\n".join(lines)
 
 
-@template(ev.evt_gateway_revert_failed)
+@template(ev.evt_gateway_revert_failed, variants=["run"])
 def _not_back(s: Shown) -> str:
     """«Не вернулся на vA: <причина>» — оборот 4.2.0; «остался на vB» не говорим: при молчании шлюза сервер этого
     не знает."""
@@ -122,5 +122,19 @@ def _not_back(s: Shown) -> str:
             f"{why_words(text(s, 'reason'), text(s, 'code'))}")
     tag = esc_q(ver(text(s, 'version')))
     return "\n".join([head, *[x for x in (os_line(s),) if x],
-                      f"Сам шлюз назад не вернётся. «🔁 Повторить» — обновить все хосты до {tag} заново; то же — в "
+                      f"Сам шлюз назад не вернётся. «⬆️ Обновить все хосты» — до {tag} заново; то же — в "
                       "«⚙️ Настройки» → «⬆️ Обновления»"])
+
+
+@template(ev.evt_gateway_revert_failed, variants=["back"])
+def _not_followed_down(s: Shown) -> str:
+    """Шлюз остался новее сервера AWG, вернувшегося откатом по снимку: на чём остался, куда не вернулся, причина и
+    пути — повтор возврата, парк вперёд кнопкой или установка шлюза заново (поверх более старая версия не встанет)."""
+    now = esc_q(ver(text(s, "version")))
+    to = f"на {esc_q(ver(text(s, 'prev')))}" if text(s, "prev") else "на версию сервера AWG"
+    head = (f"⚠️ {_gw(s) or 'Шлюз'} остался на {now} и не вернулся {to} вслед за сервером AWG: "
+            f"{why_words(text(s, 'reason'), text(s, 'code'))}")
+    return "\n".join([head, *[x for x in (os_line(s),) if x],
+                      f"Сам шлюз назад не вернётся. «🔁 Повторить» — вернуть его снова; «⬆️ Обновить все хосты» — до "
+                      f"{now}; либо сними установку на шлюзе и поставь набором с сервера AWG (поверх более старая "
+                      "версия не встанет)"])

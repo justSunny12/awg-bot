@@ -67,11 +67,11 @@ def _nothing_left(system, data: bytes, sig: str) -> None:
 
 
 def _accepted_pair(system, data: bytes, sig: str) -> str:
-    """Один временный юнит `update <архив>`; архив — копией в файле службы хоста, подпись —
+    """Один временный юнит `__update <архив>`; архив — копией в файле службы хоста, подпись —
     рядом (`<архив>.sig`)."""
     [unit] = mk.spawns(system)
     words = mk.command(system, unit)
-    assert words[:1] == ("update",), words
+    assert words[:1] == ("__update",), words
     paths = [system.logical(a) for a in words[1:] if system.logical(a).startswith("/")]
     [path] = [p for p in paths if system.exists(p) and system.read(p) == data]
     if sig:

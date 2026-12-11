@@ -41,6 +41,11 @@ def followed_up(gw: str, tag: str) -> str:
     return f"✅ {gw} обновлён до {esc_q(ver(tag))} вслед за сервером AWG"
 
 
+def followed_down(gw: str, tag: str) -> str:
+    """Следование вниз: сервер AWG вернулся на прежнюю версию откатом по снимку — шлюз вслед за ним."""
+    return f"↩️ {gw} возвращён на {esc_q(ver(tag))} вслед за сервером AWG"
+
+
 def catchup_given_up(gw: str, tag: str, reason: str) -> str:
     """Догон не удался в последний раз: повторов больше нет."""
     return (f"⚠️ {gw} не обновился до {esc_q(ver(tag))}: {esc_q(reason)} — повторов больше не будет, «🔁 Повторить» — в "
@@ -232,6 +237,11 @@ def _caught_up(s: Shown) -> str:
 @template(ev.evt_gateway_followed, variants=["up"])
 def _followed_up(s: Shown) -> str:
     return followed_up(_gw(s), text(s, "version"))
+
+
+@template(ev.evt_gateway_followed, variants=["down"])
+def _followed_down(s: Shown) -> str:
+    return followed_down(_gw(s), text(s, "version"))
 
 
 @template(ev.evt_gateway_catchup_failed, variants=["retry"])

@@ -26,6 +26,7 @@ from awgbot.agent.slots.model import SlotId
 from awgbot.agent.updates.model import (AliveBy, Checked, FleetGw, Gate, Install, Installed, Plan, ReleaseRef,
                                         Rolled, Run, RunId, Tag, UpdatesState, Url)
 from awgbot.proto.ops import act, read
+from awgbot.proto.types import Version
 
 
 class Api(Protocol):
@@ -135,14 +136,16 @@ class Api(Protocol):
 
     @act
     @internal
-    def revert(self) -> None:
-        """Вернуть прежние код и окружение (команда сервера `upd_revert`). Не на что —
-        `failed{why: no_prev}`."""
+    def revert(self, to: Version = "") -> None:
+        """Вернуть прежние код и окружение (команда сервера `upd_revert`). `to` — версия, на которую
+        возвращаться (без «v»; пусто — как без неё: удержание, затем прежнее под сторожем); с `to`, если
+        их нет, у шлюза источник — запечатанный снимок не новее `to`, снятый не раньше подключения шлюза
+        (выбирает установщик). Не на что — `failed{why: no_prev}`."""
 
     @read(time="apply")
     @internal
-    def revert_ready(self) -> bool:
-        """Есть ли на что откатиться. Не узнать — отказ службы хоста, а не «нет»."""
+    def revert_ready(self, to: Version = "") -> bool:
+        """Есть ли на что откатиться (`to` — как у `revert`). Не узнать — отказ службы хоста, а не «нет»."""
 
     @act
     @internal

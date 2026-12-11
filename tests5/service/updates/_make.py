@@ -243,6 +243,18 @@ class Fleet:
 
 # ── стенд ────────────────────────────────────────────────────────────────────
 
+class Sweep:
+    """Порт `updates.SweepGate` сборки шлюза: ответ `gate` задаёт тест (`answer`), `asked` — сколько раз спросили."""
+
+    def __init__(self) -> None:
+        self.answer = "yes"
+        self.asked = 0
+
+    def gate(self) -> str:
+        self.asked += 1
+        return self.answer
+
+
 @dataclass
 class Ports:
     host: FakeHost
@@ -251,6 +263,7 @@ class Ports:
     fleet: Fleet
     migration: Any
     telegram: Any
+    sweep: Sweep = field(default_factory=Sweep)
 
 
 def ports(tmp_path: Path) -> Ports:
@@ -283,6 +296,11 @@ def _deps(p: Ports, role: str) -> dict[str, Any]:
                             "slots": None, "routing": None, "migration": None}
     if role == "server":
         deps.update(slots=p.fleet.slots, routing=p.fleet.routing, migration=p.migration)
+    else:                                                # у шлюза порт уборки снимка обязателен (поздняя привязка)
+        from awgbot.agent.kernel.wiring import Bind as Place
+        place: Place[Any] = Place("updates.sweep")
+        place.put(p.sweep)
+        deps["sweep"] = place
     return deps
 
 

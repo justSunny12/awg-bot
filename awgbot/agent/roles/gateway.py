@@ -36,7 +36,7 @@ from awgbot.agent.notify.mail._net import Smtp
 from awgbot.agent.roles import Assembled, Site, _apis, _based, _models, _served, defs
 from awgbot.agent.settings import build as settings_build, model as settings_model
 from awgbot.agent.settings import needs as settings_needs, serves as settings_serves
-from awgbot.agent.updates import build as updates_build
+from awgbot.agent.updates import build as updates_build, needs as updates_needs
 from awgbot.agent.updates._host import core as updates_core
 from awgbot.agent.updates._net import GitHub
 from awgbot.common import dnsauth
@@ -75,9 +75,11 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     # восстановления копии у шлюза нет — частям интерфейса ждать бота неоткуда: каталога ожидания нет
     telegram = telegram_build.build(of(telegram_build.NAME), host=telegram_core.Core(host), ui=ui, ui_dir=None)
     health = health_build.build(of("health"), host=health_core.Core(host))
-    # слотов, маршрутизации и переезда у шлюза нет — «нет» по месту, не умолчанием сборки
+    # слотов, маршрутизации и переезда у шлюза нет — «нет» по месту, не умолчанием сборки; сессию с сервером для
+    # уборки снимка знает канал, который собирается позже, — порт поздней привязкой
+    sweep: Bind[updates_needs.SweepGate] = Bind("updates.sweep")
     updates = updates_build.build(of("updates"), host=updates_core.Core(host, site.data_dir), net=GitHub(), slots=None,
-                                  routing=None, migration=None, telegram=telegram.api)
+                                  routing=None, migration=None, telegram=telegram.api, sweep=sweep)
     gw_host, peers = gwhost_build.build(of("gw.host"), host=gwhost_core.Core(host), net=dnsauth.Names())
     askers: Bind[tuple[ask_needs.Asker, ...]] = Bind("gw.ask.askers")
     ask = ask_build.build(of("gw.ask"), askers=askers, queue=site.queue)
@@ -119,6 +121,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     parts.put((lan_serves.Part(lan.api), own_serves.Part(own.api), svc_serves.Part(svc.api),
                rekey_serves.Part(rekey.api), join_serves.Part(join.api), cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api)))
     rekey_join.put(join_serves.JoinSide(join.api))
+    sweep.put(upd_serves.SweepGate(upd.api))
     join_past.put((cfg_serves.Past(cfg.api), keep_serves.Past(keep.api)))
     built: tuple[Built[object], ...] = (
         access, identity, settings, eventq, mail, telegram, health, updates,

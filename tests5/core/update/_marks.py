@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 
 INSTALLER = "/usr/local/bin/awg-bot"
-LOCKING = ("update", "__update_revert", "restore")     # команды установщика, что берут замок установки
+LOCKING = ("__update", "__update_revert", "restore")     # команды установщика, что берут замок установки
 
 
 def takes_lock(args: list[str], stdin: bytes, state: dict[str, str]) -> tuple[str, str, int]:

@@ -130,9 +130,9 @@ def test_the_fleet_gateway_carries_no_slot_facts_and_no_capability_flag():
     assert "participant" in updates_model.FleetGw.__dataclass_fields__
 
 
-def test_the_follow_command_goes_only_up():
-    assert set(get_args(updates_model.CommandWhy)) == {"fleet", "catchup", "follow"}
-    assert shipped().variants("evt_gateway_followed") == ("up",), "шлюз идёт за сервером вниз"
+def test_the_follow_command_goes_both_ways():
+    assert set(get_args(updates_model.CommandWhy)) == {"fleet", "catchup", "follow", "back"}
+    assert shipped().variants("evt_gateway_followed") == ("up", "down")
 
 
 def test_a_tag_is_at_most_32_signs_on_the_wire():
@@ -237,9 +237,9 @@ def test_the_install_abort_has_three_variants_and_no_reason_text():
     assert "reason" not in cat.fields("evt_softwareUpdate_install_aborted", "partial")
 
 
-def test_the_install_abort_carries_no_fields_in_any_variant():
-    """Выпуск — шаг старта поднявшейся службы с пустыми полями: поле, которое никто не выпускает, — обещание
-    шаблону без пути."""
+def test_the_install_abort_carries_only_the_gateway_mark_in_any_variant():
+    """Выпуск — шаг старта поднявшейся службы; единственное поле — пометка шлюза (слова повтора по роли): поле,
+    которое никто не выпускает, — обещание шаблону без пути."""
     cat = shipped()
     for v in cat.variants("evt_softwareUpdate_install_aborted"):
-        assert cat.fields("evt_softwareUpdate_install_aborted", v) == {}, v
+        assert set(cat.fields("evt_softwareUpdate_install_aborted", v)) == {"gateway"}, v

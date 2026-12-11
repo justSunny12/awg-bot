@@ -54,11 +54,11 @@ class Core:
     def commit(self) -> None:
         self._update.commit()
 
-    def revert(self) -> None:
-        self._update.revert()
+    def revert(self, to: str = "") -> None:
+        self._update.revert(to)
 
-    def revert_ready(self) -> bool:
-        return bool(self._update.revert_ready())
+    def revert_ready(self, to: str = "") -> bool:
+        return bool(self._update.revert_ready(to))
 
     def prev_sweep(self) -> PrevData:
         return self._update.prev_sweep()

@@ -303,7 +303,7 @@ def ack(c: Ctx, slot: int, body: Rec) -> Out:
             if state in ("reverted", "revert_failed"):
                 rollback.revert_answered(c, r, int(slot), state)
         elif not st.get("run") or state in ("reverted", "revert_failed"):
-            out.merge(outside.outside_ack(c, slot, st, state, was=was))
+            out.merge(outside.outside_ack(c, slot, st, state, was=was, version=str(body.get("version") or "")))
         return out
 
 

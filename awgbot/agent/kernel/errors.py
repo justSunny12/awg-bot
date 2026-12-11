@@ -64,7 +64,8 @@ class SchemaAheadError(MigrateError):
     why = "schema_ahead"
 
     def __init__(self, have: int, latest: int) -> None:
-        super().__init__("база новее кода — `awg-bot rollback` или обновление "
+        super().__init__("база новее кода — верни прежний выпуск целиком (на сервере AWG — `awg-bot rollback`) "
+                         "или обнови до выпуска этой базы "
                          f"(схема базы {have}, код знает {latest})")
         self.have = have
         self.latest = latest
@@ -91,8 +92,8 @@ class SchemaRevError(MigrateError):
 
     def __init__(self, number: int, have: int, want: int) -> None:
         super().__init__(f"база переделана другой сборкой шага схемы {number} (редакция базы {have}, код ждёт {want}) — "
-                         "верни установку к прежнему выпуску: `awg-bot rollback` (снимок данных) или восстановление "
-                         "из резервной копии")
+                         "верни установку к прежнему выпуску: на сервере AWG — `awg-bot rollback` (снимок данных, шлюзы "
+                         "вернутся следом) или восстановление из резервной копии")
         self.number = number
         self.have = have
         self.want = want

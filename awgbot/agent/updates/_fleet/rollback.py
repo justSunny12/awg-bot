@@ -121,11 +121,17 @@ def revert_answered(c: Ctx, r: Rec, slot: int, state: str) -> None:
 
 
 def gw_retry(c: Ctx, slot: int) -> str:
-    """Догон одного шлюза — ближайшим тактом. Пусто — сброшено; «running» — идёт ход; «nothing» — нечего."""
+    """Догон одного шлюза — ближайшим тактом; шлюз, не вернувшийся вслед за сервером, — возврат снова (запись без
+    итога такт возьмёт, если шлюз всё ещё новее выпуска набора). Пусто — сброшено; «running» — идёт ход; «nothing» —
+    нечего."""
     with c.mem.lock:
         if run(c).get("state") in ACTIVE_RUN:
             return "running"
         st = gw(c, slot)
+        if st.get("why") == "back" and st.get("state") == "revert_failed" and not st.get("run"):
+            st.update(state="", tries=0, next_at="", final=False)
+            gw_set(c, slot, st)
+            return ""
         if st.get("run") or st.get("state") not in FAILURES:
             return "nothing"
         st["tries"], st["next_at"], st["final"] = 0, "", False

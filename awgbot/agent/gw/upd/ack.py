@@ -109,7 +109,7 @@ def record(ctx: Ctx, cmd: Rec, state: AckState, why: Why | None = None, *, say: 
             _say_failed(ctx, out)
         elif say and state == "reverted":
             ctx.events.emit(ev.REVERTED, "", {"version": plain(out.get("target")),
-                                              "prev": plain(out.get("revert_to") or out.get("prev"))})
+                                              "prev": plain(out.get("landed") or out.get("revert_to") or out.get("prev"))})
     send(ctx, body(ctx, out, state))
     return out
 

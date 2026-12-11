@@ -105,7 +105,7 @@ def test_once_the_job_is_over_the_install_is_taken(core_system, core_as, held):
     held()
     got = _apply(core_as("agent"), refused=False)
     assert got.signed is True
-    assert [mk.command(core_system, c)[0] for c in mk.spawns(core_system)] == ["update"]
+    assert [mk.command(core_system, c)[0] for c in mk.spawns(core_system)] == ["__update"]
 
 
 def test_revert_while_an_installer_holds_the_lock_is_busy_update(routed, core_as):

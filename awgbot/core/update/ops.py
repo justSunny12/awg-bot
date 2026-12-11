@@ -148,6 +148,16 @@ def _keyed(fd: int) -> bool:
     return isinstance(key, str) and bool(key)
 
 
+
+def _to(to: str) -> list[str]:
+    """Слова версии возврата для установщика: пусто — никаких; не X.Y.Z[.P] — `invalid{why: shape}` (значение
+    уходит словом командной строки: «--check» вместо версии изменил бы смысл вызова)."""
+    if not to:
+        return []
+    if _VERSION.fullmatch(to) is None:
+        raise invalid("to", "shape")
+    return ["--to", to]
+
 class Update:
     def __init__(self, host: Host, jobs: Jobs, *, awg_bot: str, agent_data: str, state: str | None,
                  installed: str, keys_dir: Path = verify.KEYS_DIR, tmp_dir: str = TMP_DIR, scale: float = 1.0) -> None:
@@ -216,7 +226,7 @@ class Update:
                 env["AWG_BOT_VERIFIED_SHA256"] = got.sha256
             if role:
                 env["AWG_BOT_SIGNED"] = role
-            unit = detach(self._host, UNIT_APPLY, [self._bin, "update", path], env)
+            unit = detach(self._host, UNIT_APPLY, [self._bin, "__update", path], env)    # служебный вход, не глагол человека
         except BaseException:
             self._drop(work)
             raise
@@ -334,21 +344,23 @@ class Update:
         self._present()
         detach(self._host, UNIT_COMMIT, [self._bin, "__update_commit"], {})
 
-    def revert(self) -> None:
+    def revert(self, to: str = "") -> None:
+        _to(to)                                          # форма — до замка и до юнита
         self._present()
         if not self._busy.acquire(blocking=False):
             raise ApiError("busy", {"why": "update"})
         try:
             self._idle()
-            detach(self._host, UNIT_REVERT, [self._bin, "__update_revert"], {})
+            detach(self._host, UNIT_REVERT, [self._bin, "__update_revert", *_to(to)], {})
             self._lock_seen()
         finally:
             self._busy.release()
 
-    def revert_ready(self) -> bool:
+    def revert_ready(self, to: str = "") -> bool:
+        words = [*_to(to), "--check"]
         self._present()
         try:
-            done = self._host.run([self._bin, "__update_revert", "--check"], timeout=CHECK_S, ok=(0, 2))
+            done = self._host.run([self._bin, "__update_revert", *words], timeout=CHECK_S, ok=(0, 2))
         except ApiError as e:
             log.warning("обновление: проверка отката не ответила (%s %r)", e.name, e.data)
             raise

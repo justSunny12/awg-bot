@@ -49,11 +49,12 @@ class Host(Protocol):
     def commit(self) -> None:
         ...
 
-    def revert(self) -> None:
+    def revert(self, to: str = "") -> None:
+        """Откат набора (`update.revert`); `to` — версия, на которую возвращаться (пусто — без неё)."""
         ...
 
-    def revert_ready(self) -> bool:
-        """Есть ли на что откатиться (`update.revert_ready`); не узнать — отказ."""
+    def revert_ready(self, to: str = "") -> bool:
+        """Есть ли на что откатиться (`update.revert_ready`, `to` — как у `revert`); не узнать — отказ."""
         ...
 
     def prev_sweep(self) -> PrevData:

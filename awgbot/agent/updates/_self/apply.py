@@ -35,6 +35,8 @@ log = logging.getLogger("awgbot.agent.updates")
 ARCHIVE_CHECKS: Final = frozenset({"no_sig", "no_keys", "keys", "sig_shape", "unknown_key", "bad_signature",
                                    "sha_mismatch", "no_version", "archive", "version_mismatch"})
 ABORTED_VARIANTS: Final = frozenset({"partial", "reverted", "reverted_with_data"})
+_GATE_WORDS: Final = {"offline": "сессии с сервером AWG нет", "behind": "сервер AWG ниже этой версии",
+                      "unknown": "связь с сервером AWG не узнать"}
 
 
 def failed(why: str, **data: object) -> ApiError:
@@ -115,10 +117,10 @@ def alive(c: Ctx, reason: str) -> bool:
     return True
 
 
-def revert(c: Ctx) -> None:
-    if not c.host.revert_ready():
+def revert(c: Ctx, to: str = "") -> None:
+    if not c.host.revert_ready(to):
         raise failed(NO_PREV)
-    c.host.revert()
+    c.host.revert(to)
 
 
 def restart(c: Ctx) -> None:
@@ -199,11 +201,21 @@ def aborted(c: Ctx) -> None:
     if variant not in ABORTED_VARIANTS:
         log.warning("метка обрыва установки не по форме — снята: %s", mark)
         return
-    c.events.emit(ev.evt_softwareUpdate_install_aborted, variant, {})
+    c.events.emit(ev.evt_softwareUpdate_install_aborted, variant, {"gateway": True} if c.role == "gateway" else {})
 
 
 def prev_sweep(c: Ctx) -> None:
-    """Такт уборки снимка данных прежней версии: убран этим вызовом — событие; не узнать — следующий такт."""
+    """Такт уборки снимка данных прежней версии: убран этим вызовом — событие; не узнать — следующий такт. Шлюз
+    убирает свой снимок, только пока в открытой сессии сервер не ниже установленного: иначе шлюз, вернувшийся на связь
+    после отката парка, пришёл бы без пути назад; «не узнать» — не убирать. Пропуск — строкой журнала раз на
+    состояние."""
+    gate = c.sweep.get().gate() if c.sweep is not None else "yes"
+    if gate != c.mem.sweep_gate:
+        c.mem.sweep_gate = gate
+        if gate != "yes":
+            log.info("снимок данных прежней версии: уборка по сроку отложена (%s)", _GATE_WORDS[gate])
+    if gate != "yes":
+        return
     try:
         got = c.host.prev_sweep()
     except HostRefused as e:
@@ -215,7 +227,10 @@ def prev_sweep(c: Ctx) -> None:
     if parse_version(version) is None:
         version = ""
     log.info("снимок данных прежней версии %s убран по сроку", version or "(версия не записана)")
-    c.events.emit(ev.evt_softwareUpdate_prev_data_dropped, "", {"version": version} if version else {})
+    fields: dict[str, object] = {"version": version} if version else {}
+    if c.role == "gateway":
+        fields["gateway"] = True
+    c.events.emit(ev.evt_softwareUpdate_prev_data_dropped, "", fields)
 
 
 __all__ = ["ARCHIVE_CHECKS", "aborted", "alive", "apply", "busy", "confirm", "failed", "guard_minutes", "judged", "older",

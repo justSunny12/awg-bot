@@ -9,7 +9,7 @@
   свободы установщика; не узнать — занят), `check()` (свежий
   список выпусков; `failed` — отказ `fetch`), `gate(tag)`, `releases()`, `pick()` (ступень к цели при `requires`),
   `apply(target, hold, goal)` (`goal` — тег цели команды всегда; `hold` — номер команды, если сервер просил держать
-  прежнее), `rolled_take()`, `commit()`, `revert()`, `revert_ready()`;
+  прежнее), `rolled_take()`, `commit()`, `revert(to)`, `revert_ready(to)` (`to` — версия из слова сервера);
 - `rekey` — договор `gw.rekey`: `busy()` — переход готов к переключению, в переключении или поиске: ждать, затем
   отказ `busy`;
 - `channel` — договор `gw.channel`: `queue("upd_ack", …)` — каждый ответ; `server().version` — только строка журнала;

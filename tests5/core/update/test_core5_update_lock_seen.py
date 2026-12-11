@@ -73,7 +73,7 @@ def test_no_lock_for_the_whole_wait_is_accepted_and_frees_the_host(routed, core_
     got = _ops(routed)[op](core_as("agent"))
     if op == "apply":
         assert got.signed is True
-    assert [mk.command(routed, c)[0] for c in mk.spawns(routed)] == [{"apply": "update", "revert": "__update_revert",
+    assert [mk.command(routed, c)[0] for c in mk.spawns(routed)] == [{"apply": "__update", "revert": "__update_revert",
                                                                       "restore": "restore"}[op]]
     assert core_as("agent").call("update.state").busy is False
     core_as("agent").call("route.host_put", params=PARAMS)

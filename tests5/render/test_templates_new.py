@@ -125,7 +125,7 @@ def test_the_activation_notice_names_who_claimed_as_the_previous_release_did():
 # ── шлюз не вернулся на прежнюю версию после хода ────────────────────────────
 
 def _not_back(**extra) -> str:
-    return _shown(ev.evt_gateway_revert_failed, "", {"slot": SLOT, "version": "5.0.2", **extra})
+    return _shown(ev.evt_gateway_revert_failed, "run", {"slot": SLOT, "version": "5.0.2", **extra})
 
 
 def test_the_gateway_not_back_names_both_versions_and_the_reason():
@@ -140,7 +140,7 @@ def test_the_gateway_not_back_names_both_versions_and_the_reason():
 def test_the_gateway_not_back_last_line_names_the_button_and_the_release():
     # кнопка ведёт ход одним нажатием — строка обязана сказать, к какому выпуску
     last = _not_back(prev="5.0.1", reason="gw_revert_no_answer").split("\n")[-1]
-    assert notice.RETRY in last and "v5.0.2" in last
+    assert notice.UPDATE_ALL in last and "v5.0.2" in last
 
 
 def test_the_gateway_not_back_with_the_system_text_has_it_on_its_own_line():
@@ -157,7 +157,7 @@ def test_the_gateway_not_back_without_prev_has_no_bare_v():
 
 
 def test_the_gateway_not_back_plain_form_has_no_tags():
-    tmpl = events.find(ev.evt_gateway_revert_failed, "", "admin")
+    tmpl = events.find(ev.evt_gateway_revert_failed, "run", "admin")
     assert tmpl is not None
     got = tmpl.plain({"slot": SLOT, "version": "5.0.2", "prev": "5.0.1", "reason": "gateway", "code": "host",
                       "os": "DUMMY"}, TZ)
