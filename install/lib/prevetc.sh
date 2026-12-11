@@ -66,8 +66,9 @@ prev_host_files() {
     printf '%s\n' "users-dns-unit ${USERS_DNS_UNIT%/*} ${USERS_DNS_UNIT##*/}"
     # резолвер администратора: конфиг и записи (awg-admin-dns-setup.sh, core: dns/records)
     printf '%s\n' "admin-dns $ADMIN_DNS_DIR -"
-    # пересылка пакетов (awg-server-init.sh)
-    printf '%s\n' "sysctl $SYSCTL_D_DIR *awg*"
+    # пересылка пакетов (awg-server-init.sh, SYSCTL_FILE) — точным именем: шаблон по «awg» захватил бы файл другого
+    # установщика AmneziaWG (99-amneziawg.conf), и возврат удалил бы его или откатил к виду на момент снимка
+    printf '%s\n' "sysctl $SYSCTL_D_DIR 99-awg-bot.conf"
     # таблица файервола хоста (core: fw/host/guard)
     printf '%s\n' "nft $NFT_D_DIR awg-bot-guard.nft"
 }

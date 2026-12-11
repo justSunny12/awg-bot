@@ -221,9 +221,9 @@
 #                          $DATA_DIR/*.db и *.db-*, etc/ — /etc/awg-bot целиком,
 #                          units/ — юниты бота и core, awg/ — каталог конфигов
 #                          AWG целиком, gw/ — на сервере выданные стороны линков
-#                          шлюзов (/root/gw-*.conf*), host/ — файлы настроек
+#                          шлюзов (/root/gw-awglink*.conf*), host/ — файлы настроек
 #                          хоста продукта: на сервере /etc/awgbot-dns и юнит
-#                          awgbot-dns, /etc/awgbot-admin-dns, /etc/sysctl.d/*awg*,
+#                          awgbot-dns, /etc/awgbot-admin-dns, /etc/sysctl.d/99-awg-bot.conf,
 #                          /etc/nftables.d/awg-bot-guard.nft (юнит awg-bot-guard —
 #                          с юнитами частей в units/); на шлюзе /etc/awg-gw
 #                          и юниты awg-link-gw и awg-gw-dns,
@@ -277,7 +277,12 @@
 #                          uninstall при взведённом стороже отказывают.
 #                          __install_gate — тот же вход для сноса внешним
 #                          установщиком: 0 — свободно (замок отпущен), 75 —
-#                          занято, причина на экране.
+#                          занято, причина на экране. __awg_own — ему же каталог
+#                          конфигов AWG из настроек и имена конфигов продукта в
+#                          нём (правило возврата, prev_own_list); 65 — каталог не
+#                          по форме. __iface_prev_out — ему же вынос прежних
+#                          конфигов интерфейсов, как у uninstall; 3 — вынеслись
+#                          не все.
 #                          Архив, которым ставилась версия, и принятая подпись
 #                          остаются в $INSTALL_DIR/.release (0700: awg-bot.tgz,
 #                          awg-bot.tgz.sig, version) — для gw-kit; прежняя пара
@@ -327,7 +332,12 @@
 #   uninstall              снять сервис (код, юнит core, таблица учёта РФ-трафика,
 #                          таблица адресов в туннеле awg_lan_map, таблицы core —
 #                          блокировок awg_bot_drop и VPN-транзита awg_bot_route —
-#                          и его состояние /var/lib/awg-core — всегда; данные,
+#                          и его состояние /var/lib/awg-core — всегда, прежние
+#                          конфиги интерфейсов, принятых под управление
+#                          (iface-prev), прежде выносятся в
+#                          /root/awg-bot-iface-prev.XXXXXX, 0600, со строкой; пиры-
+#                          зонды 169.254.88.* и линки до шлюзов — только в
+#                          конфигах продукта каталога AWG из настроек; данные,
 #                          секреты, файервол и обвязка роли — по согласию: у шлюза
 #                          линк до сервера AWG, юнит и таблицы, /etc/awg-gw,
 #                          /var/lib/awg-gw, скрипты списков; у ВПС линки до
@@ -1273,6 +1283,47 @@ cmd_install_gate() {  # __install_gate — вход сноса внешним у
     ( install_gate; update_unlock ) || exit 75
 }
 
+cmd_awg_own() {  # __awg_own — внешнему установщику перед сносом: каталог конфигов AWG первой строкой, за ним имена конфигов продукта в нём; 65 — каталог в настройках не по форме
+    # Снос с данными гасит и удаляет только конфиги продукта: каталог и признак — те же, по которым возврат на
+    # прежнюю версию отличает их от чужих (prev_data_awg_dir, prev_own_list). Знает их установка, которую
+    # сносят, — её раскладка состояния, а не раскладка поставки
+    local d
+    d="$(prev_data_awg_dir)" || exit 65
+    printf '%s\n' "$d"
+    prev_own_list "$d"
+}
+
+cmd_iface_prev_out() {  # __iface_prev_out — внешнему установщику перед сносом: вынос iface-prev тем же правилом, что у uninstall; 3 — вынеслись не все
+    # свой код отказа: установщик отличает его от кода сборки без глагола (справка и 1) и показывает только свой вывод
+    require_root
+    iface_prev_out || exit 3
+}
+
+iface_prev_out() {  # прежние конфиги интерфейсов (iface-prev/*.conf) → /root/awg-bot-iface-prev.XXXXXX со строкой; 1 — вынеслись не все, они на месте
+    # Прежние файлы конфигов интерфейсов, которые служба хоста приняла под управление (iface-prev): интерфейс
+    # остаётся с собранным ею файлом, а файл администратора (свои хуки и строки) ушёл бы вместе с её
+    # состоянием молча. Выносятся в /root, а не в каталог AWG — там любой *.conf awg-quick принял бы за
+    # интерфейс; в них закрытые ключи — 0600 в 0700. Пустой каталог выноса (не легла ни одна копия) не остаётся
+    local f d="" names="" keep=0
+    for f in "$CORE_STATE_DIR/iface-prev"/*.conf; do
+        [[ -f "$f" ]] || continue
+        if [[ -z "$d" ]] && ! d="$(mktemp -d /root/awg-bot-iface-prev.XXXXXX 2>/dev/null)"; then
+            return 1
+        fi
+        if ( umask 077; cp "$f" "$d/" ) && chmod 600 "$d/${f##*/}"; then
+            names="${names:+$names }${f##*/}"
+        else
+            keep=1
+        fi
+    done
+    if [[ -n "$names" ]]; then
+        warn "прежние конфиги интерфейсов (до того, как их взял под управление бот) сохранены в $d: $names — в них закрытые ключи; интерфейсы остаются с конфигами, которые собрал бот"
+    elif [[ -n "$d" ]]; then
+        rmdir "$d" 2>/dev/null || true
+    fi
+    return "$keep"
+}
+
 cmd_reconfigure() {
     local first_run=0 bot_only=0 cleanup_inst="" cleanup_tgz="" role="" join_named=0
     while [[ $# -gt 0 ]]; do
@@ -1706,6 +1757,18 @@ cmd_post_uninstall() {
     # аплинку (awg-quick@<имя>.service.d/awg-gw.conf). Ровно один и имя по форме — это он; несколько
     # или имя не по форме — аплинк не трогается, человеку — что убрать руками
     local up_if="" up_conf="" drop_uplink="" up_unknown=""
+    # Сервер: каталог конфигов AWG из настроек и конфиги продукта в нём — до того, как настройки уйдут (вопрос
+    # ниже), тем же правилом, что у возврата и сноса установщиком: пиры-зонды и линки снимаются только в
+    # своих конфигах, чужой конфиг каталога не переписывается. Каталог в настройках не по форме — не трогаются
+    local own_dir="" own_names=""
+    if [[ "${AWG_ROLE:-}" != "gateway" ]]; then
+        if own_dir="$(prev_data_awg_dir)"; then
+            own_names="$(prev_own_list "$own_dir")" || own_names=""
+        else
+            own_dir=""
+            warn "каталог конфигов AWG в настройках не по форме — пиры-зонды и линки до шлюзов в нём не сняты"
+        fi
+    fi
     if [[ "${AWG_ROLE:-}" == "gateway" ]]; then
         if [[ -f /etc/awg-gw/gateway.status ]]; then
             up_if="$(sed -n '/^UPLINK_IF=/{s///p;q;}' /etc/awg-gw/gateway.status 2>/dev/null | tr -cd 'A-Za-z0-9_.-')"
@@ -1756,9 +1819,10 @@ cmd_post_uninstall() {
         # ВПС: пиры-зонды и второй адрес ответчика (169.254.88.0/24) на интерфейсах AWG — тоже работа бота;
         # интерфейсы с пользователями остаются
         local qf qi pub
-        for qf in /etc/amnezia/amneziawg/*.conf; do
+        while IFS= read -r qi; do
+            [[ "$qi" =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || continue
+            qf="$own_dir/$qi.conf"
             [[ -f "$qf" ]] && grep -q '169\.254\.88\.' "$qf" || continue
-            qi="$(basename "$qf" .conf)"
             while read -r pub _; do
                 [[ -n "$pub" ]] && awg set "$qi" peer "$pub" remove 2>/dev/null || true
             done < <(awg show "$qi" allowed-ips 2>/dev/null | grep '169\.254\.88\.' || true)
@@ -1768,7 +1832,7 @@ cmd_post_uninstall() {
             # umask 077: в конфиге приватный ключ интерфейса — копия не 0644 даже на миг
             ( umask 077; awk -v RS= -v ORS='\n\n' '!/AllowedIPs *= *169\.254\.88\./' "$qf" \
                 | sed '/^Address *= *169\.254\.88\./d' > "$qf.tmp" ) && mv "$qf.tmp" "$qf"
-        done
+        done <<< "$own_names"
     fi
     if [[ "${AWG_ROLE:-}" == "gateway" ]]; then
         # Обвязка шлюза — целиком работа бота: линк до сервера AWG, юнит
@@ -1813,17 +1877,22 @@ cmd_post_uninstall() {
         # резолвер пользователей) — тоже работа бота. Интерфейсы awg с пользователями
         # остаются: VPN как таковой бот не ставил, только управлял им.
         local f name had=""
-        for f in /etc/amnezia/amneziawg/awglink*.conf; do [[ -f "$f" ]] && had=1; done
+        # линки — в каталоге AWG из настроек (own_dir выше); не по форме — линки не трогаются
+        if [[ -n "$own_dir" ]]; then
+            for f in "$own_dir"/awglink*.conf; do [[ -f "$f" ]] && had=1; done
+        fi
         if [[ -n "$had" || -x /usr/local/sbin/routing-host-setup.sh || -d /etc/awgbot-dns || -f /etc/systemd/system/awgbot-dns.service \
               || -f /etc/systemd/system/awgbot-admin-dns.service || -f /etc/systemd/system/awg-bot-routing.service ]]; then
             warn "Найдена обвязка РФ-доступа (линки до шлюзов, таблицы маршрутизации, резолвер пользователей и резолвер админа)."
             if confirm "Снять её? (РФ-доступ у пользователей перестанет работать; интерфейсы awg с пользователями остаются)" y; then
-                for f in /etc/amnezia/amneziawg/awglink*.conf; do
-                    [[ -f "$f" ]] || continue
-                    name="$(basename "$f" .conf)"
-                    [[ -x /usr/local/sbin/routing-link-setup.sh ]] \
-                        && LINK_IF="$name" sh /usr/local/sbin/routing-link-setup.sh --rollback >/dev/null 2>&1 || true
-                done
+                if [[ -n "$own_dir" ]]; then
+                    for f in "$own_dir"/awglink*.conf; do
+                        [[ -f "$f" ]] || continue
+                        name="$(basename "$f" .conf)"
+                        [[ -x /usr/local/sbin/routing-link-setup.sh ]] \
+                            && LINK_IF="$name" sh /usr/local/sbin/routing-link-setup.sh --rollback >/dev/null 2>&1 || true
+                    done
+                fi
                 local host_rolled=""
                 # shellcheck disable=SC2086 # строки KEY=значение без пробелов (отобраны выше) — по слову на строку
                 if [[ -x /usr/local/sbin/routing-host-setup.sh ]] \
@@ -1909,7 +1978,17 @@ cmd_post_uninstall() {
     # некого, а список в следующей установке был бы чужим; снимаем без вопроса
     nft delete table $CORE_DROP_TABLE 2>/dev/null && ok "таблица блокировок устройств (awg_bot_drop) снята" || true
     nft delete table $CORE_ROUTE_TABLE 2>/dev/null && ok "таблица VPN-транзита (awg_bot_route) снята" || true
-    rm -rf "$CORE_STATE_DIR"
+    # прежние файлы конфигов интерфейсов администратора — прочь из состояния до его удаления (iface_prev_out);
+    # вынести не вышло — остаются на месте, остальное уходит
+    local ipv_e
+    if iface_prev_out; then
+        rm -rf "$CORE_STATE_DIR"
+    else
+        warn "прежние конфиги интерфейсов вынести не вышло — оставлены в $CORE_STATE_DIR/iface-prev (в них закрытые ключи)"
+        for ipv_e in "$CORE_STATE_DIR"/* "$CORE_STATE_DIR"/.[!.]*; do
+            if [[ ( -e "$ipv_e" || -L "$ipv_e" ) && "${ipv_e##*/}" != "iface-prev" ]]; then rm -rf "$ipv_e"; fi
+        done
+    fi
     # учёт РФ-трафика — таблица без вердиктов, снимаем без вопроса
     nft delete table inet awg_bot_acct 2>/dev/null && ok "таблица учёта РФ-трафика (awg_bot_acct) снята" || true
     # адреса в туннеле локальных сетей шлюзов — без бота половина механизма
@@ -2304,6 +2383,8 @@ case "$VERB" in
     __prev_data_sweep) cmd_prev_data_sweep ;;
     __post_uninstall) cmd_post_uninstall ;;
     __install_gate)   cmd_install_gate ;;
+    __awg_own)        cmd_awg_own ;;
+    __iface_prev_out) cmd_iface_prev_out ;;
     status)      cmd_status ;;
     first-device) cmd_first_device "$@" ;;
     gw-kit)      cmd_gw_kit "$@" ;;

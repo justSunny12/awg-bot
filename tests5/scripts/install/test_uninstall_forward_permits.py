@@ -16,7 +16,7 @@ import pytest
 
 from tests5.kit.shell import core_globals
 from tests5.scripts import _parts
-from tests5.scripts._parts import CLI, _func, _Host, _rooted, _wipe
+from tests5.scripts._parts import CLI, _func, _Host, _rooted, _wipe, tail_part
 
 pytestmark = pytest.mark.unit
 
@@ -89,7 +89,7 @@ def test_a_failing_read_does_not_stop_the_uninstall(tmp_path):
     prog = "\n".join(["set -euo pipefail", h.stubs(), core_globals("$R"),
                       f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"', f'SELF_PATH="{h.tmp}/self"',
                       "AWG_ROLE=server", "unset AWG_ZONE_SCRIPT",
-                      _rooted(_func(CLI, "cmd_post_uninstall")), "cmd_post_uninstall", 'echo "TAIL-DONE"'])
+                      tail_part(), _rooted(_func(CLI, "cmd_post_uninstall")), "cmd_post_uninstall", 'echo "TAIL-DONE"'])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
     assert "TAIL-DONE" in r.stdout, r.stdout + r.stderr
     assert _deletes(h) == [] and any("-S FORWARD" in c for c in h.calls()), h.calls()

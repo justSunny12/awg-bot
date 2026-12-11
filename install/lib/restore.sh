@@ -236,7 +236,7 @@ restore_stage() {  # restore_stage КАТАЛОГ_AWG — всё заменяе�
         # модель интерфейса у службы хоста — прочь, пока она стоит: на старте она примет новый файл целиком
         restore_add "$CORE_STATE_DIR/iface/$n.json"
     done
-    for f in "$host"/root/gw-*.conf; do
+    for f in "$host"/root/gw-awglink*.conf; do
         [[ -f "$f" ]] || continue
         restore_stage_root "$f" "$GW_SIDES_DIR/$(basename "$f")" || prep=1
     done

@@ -104,7 +104,7 @@ def test_the_gateway_lists_its_plumbing_and_the_server_list_is_as_before(tmp_pat
     assert _list(tmp_path, True) == ["awg-gw /G -", f"gw-unit /U {GW}", "gw-dns-unit /U awg-gw-dns.service"]
     assert _list(tmp_path, False) == ["users-dns /USERS_DNS_DIR -",
                                       "users-dns-unit /S awgbot-dns.service",
-                                      "admin-dns /ADMIN_DNS_DIR -", "sysctl /SYSCTL_D_DIR *awg*",
+                                      "admin-dns /ADMIN_DNS_DIR -", "sysctl /SYSCTL_D_DIR 99-awg-bot.conf",
                                       "nft /NFT_D_DIR awg-bot-guard.nft"]
 
 

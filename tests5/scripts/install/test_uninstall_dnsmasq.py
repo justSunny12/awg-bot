@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from tests5.kit.shell import core_globals
-from tests5.scripts._parts import CLI, INSTALLER, _func, _Host, _rooted
+from tests5.scripts._parts import CLI, INSTALLER, _func, _Host, _rooted, tail_part
 
 pytestmark = pytest.mark.unit
 
@@ -40,7 +40,7 @@ def _post(h: _Host, role: str, *, extra: str = "", **answers) -> subprocess.Comp
     prog = "\n".join(["set -uo pipefail", h.stubs(), core_globals("$R"),
                       f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"',
                       f'SELF_PATH="{h.tmp}/self"', f"AWG_ROLE={role}", "unset AWG_ZONE_SCRIPT",
-                      _rooted(_func(CLI, "cmd_post_uninstall")), _confirm(**answers), extra, "cmd_post_uninstall"])
+                      tail_part(), _rooted(_func(CLI, "cmd_post_uninstall")), _confirm(**answers), extra, "cmd_post_uninstall"])
     return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                           env={"PATH": "/usr/bin:/bin"})
 

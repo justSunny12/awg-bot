@@ -38,7 +38,16 @@
 #      хоста awggv-h/awggr-h/awggx-h — явно, юниты и журнал
 #      гостя, хранилище с данными второй стороны; линк пары и awg-pair.service,
 #      rep.bin, пространство awg-guest, системный пользователь гостевого
-#      экземпляра awg-guest), интерфейсы awg со всеми пирами,
+#      экземпляра awg-guest), интерфейсы awg продукта со всеми пирами (их
+#      юниты awg-quick@ и конфиги — перечень и каталог из настроек отдаёт
+#      команда установки `awg-bot.sh __awg_own`, правилом возврата на прежнюю
+#      версию; общий ключ сервера wireguard_psk.key — свой и уходит с ними;
+#      чужие конфиги каталога остаются и называются строкой «оставлены»,
+#      каталог удаляется, только если опустел; линки откатываются по конфигам
+#      того же каталога; каталог в ответе — по тому же правилу формы, что у
+#      возврата; перечень не узнать — конфиги AWG и откат линков не трогаются),
+#      прежние конфиги интерфейсов, принятых под управление (iface-prev), —
+#      выносит та же команда (`__iface_prev_out`), как при awg-bot uninstall,
 #      таблицы inet awg_bot_guard, inet awg_bot_acct (учёт РФ-трафика) и
 #      inet awg_lan_map (адреса в туннеле локальных сетей шлюзов) — пользователи
 #      остаются без доступа, поэтому ВПС
@@ -467,6 +476,18 @@ tgz_out_of_src() {   # архив из временного каталога п�
     cp "$TGZ" "$d/awg-bot.tgz"; TGZ="$d/awg-bot.tgz"
     if [[ -f "$sig" ]]; then cp "$sig" "$TGZ.sig"; fi
 }
+awg_dir_ok() {  # awg_dir_ok КАТАЛОГ — 0: каталог конфигов AWG по форме и не каталог самой системы
+    # Правило — то же, что у возврата на прежнюю версию (prev_data_dir_ok в install/lib/prevhost.sh; частей
+    # поставки у установщика из архива нет, поэтому оно повторено здесь). Ответ сносимой установки уже
+    # проверен ею, но из каталога ниже удаляются файлы от root: ответ /etc или /root не должен до этого дойти
+    [[ "$1" =~ ^(/[A-Za-z0-9._+@-]+)+$ && ! "$1" =~ (^|/)\.\.?(/|$) ]] || return 1
+    case "$1" in
+        /etc/amnezia/*|/etc/wireguard|/etc/wireguard/*) ;;
+        /etc/*|/usr/*|/bin/*|/sbin/*|/lib*|/boot/*|/proc/*|/sys/*|/dev/*|/root|/root/*|/etc|/usr|/bin|/sbin|/boot|/proc|/sys|/dev)
+            return 1 ;;
+    esac
+    return 0
+}
 wipe_previous() {
     # Снять прошлую установку целиком, вместе с данными и настройками — то же,
     # что awg-bot uninstall с ответами «да» на все вопросы, плюс всё, что бот
@@ -476,6 +497,21 @@ wipe_previous() {
     # маршрутизации, резолвер, интерфейсы awg с пирами, таблица файервола.
     # Чистое поле для установки ниже.
     local role; role="$(installed_role)"
+    # Конфиги AWG продукта узнаются до сноса состояния службы хоста и кода: признак своего конфига (модель
+    # интерфейса у службы хоста, имя линка) и каталог из настроек знает команда самой установки — тем же
+    # правилом, каким их бережёт возврат на прежнюю версию. Рядом могут лежать чужие конфиги (туннель
+    # администратора с ключом, другой VPN) — их снос не трогает. Перечень не узнать (каталог в настройках
+    # не по форме, команда не ответила) — каталог AWG не трогается вовсе
+    local awg_dir="" awg_own="" awg_rc=0 awg_out=""
+    if [[ "$role" != "gateway" ]]; then
+        awg_out="$("$INSTALL_DIR/awg-bot.sh" __awg_own 2>/dev/null)" || awg_rc=$?
+        awg_dir="${awg_out%%$'\n'*}"
+        if [[ "$awg_rc" -eq 0 ]] && awg_dir_ok "$awg_dir"; then
+            if [[ "$awg_out" == *$'\n'* ]]; then awg_own="${awg_out#*$'\n'}"; fi
+        else
+            awg_dir=""
+        fi
+    fi
     log "снимаю сервис, удаляю код, настройки и данные прошлой установки…"
     systemctl disable --now awg-bot 2>/dev/null || true
     systemctl disable --now awg-agent 2>/dev/null || true
@@ -494,7 +530,28 @@ wipe_previous() {
     userdel awg-agent 2>/dev/null || true
     nft delete table inet awg_bot_drop 2>/dev/null || true
     nft delete table inet awg_bot_route 2>/dev/null || true
-    rm -rf /var/lib/awg-core
+    # Прежние файлы конфигов интерфейсов, принятых службой хоста под управление (iface-prev), — файлы
+    # администратора: их выносит команда сносимой установки тем же правилом, что снятие (в /root, 0600,
+    # строкой). Не вынеслись или команда не ответила — остаются на месте, остальное состояние уходит. Вывод —
+    # только свой (0 и 3): у сборки без глагола это справка посреди сноса, её отказ — как «не узнать»
+    local ipv_rc=0 ipv_f ipv_has="" ipv_out=""
+    ipv_out="$("$INSTALL_DIR/awg-bot.sh" __iface_prev_out 2>&1)" || ipv_rc=$?
+    if [[ ( "$ipv_rc" -eq 0 || "$ipv_rc" -eq 3 ) && -n "$ipv_out" ]]; then printf '%s\n' "$ipv_out"; fi
+    if [[ "$ipv_rc" -ne 0 ]]; then
+        for ipv_f in /var/lib/awg-core/iface-prev/*.conf; do
+            if [[ -f "$ipv_f" ]]; then ipv_has=1; fi
+        done
+    fi
+    if [[ -z "$ipv_has" ]]; then
+        rm -rf /var/lib/awg-core
+    else
+        log "прежние конфиги интерфейсов вынести не вышло — оставлены в /var/lib/awg-core/iface-prev (в них закрытые ключи)"
+        # записи приёма — прочь: новая установка по ним сочла бы интерфейс принятым и прислала бы ложное событие
+        rm -f /var/lib/awg-core/iface-prev/*.json
+        for ipv_f in /var/lib/awg-core/* /var/lib/awg-core/.[!.]*; do
+            if [[ ( -e "$ipv_f" || -L "$ipv_f" ) && "${ipv_f##*/}" != "iface-prev" ]]; then rm -rf "$ipv_f"; fi
+        done
+    fi
     rm -f "$SELF_LINK"
     # пространство зондов кворума резерва (обе роли) — как awg-bot uninstall
     ip netns del awg-quo 2>/dev/null || true
@@ -523,16 +580,21 @@ wipe_previous() {
     else
         # ВПС — всё, что поставил бот: линки до шлюзов и обвязка условной
         # маршрутизации (своими скриптами), резолвер пользователей, интерфейсы awg
-        # с пирами пользователей (awg-quick@*, конфиги в /etc/amnezia/amneziawg),
+        # продукта с пирами пользователей (их awg-quick@ и конфиги; чужие остаются),
         # таблица файервола.
         # Пользователи после этого без доступа — об этом спрошено выше, отдельно.
         local f name
-        for f in /etc/amnezia/amneziawg/awglink*.conf; do
-            [[ -f "$f" ]] || continue
-            name="$(basename "$f" .conf)"
-            [[ -x /usr/local/sbin/routing-link-setup.sh ]] \
-                && LINK_IF="$name" sh /usr/local/sbin/routing-link-setup.sh --rollback >/dev/null 2>&1 || true
-        done
+        # линки — в каталоге AWG сносимой установки (её ответ __awg_own выше), а не по пути по умолчанию: в
+        # нестандартном каталоге их обвязка иначе осталась бы. Каталог не узнан — линки не трогаются, как и
+        # весь каталог AWG (строка об этом — ниже)
+        if [[ -n "$awg_dir" ]]; then
+            for f in "$awg_dir"/awglink*.conf; do
+                [[ -f "$f" ]] || continue
+                name="$(basename "$f" .conf)"
+                [[ -x /usr/local/sbin/routing-link-setup.sh ]] \
+                    && LINK_IF="$name" sh /usr/local/sbin/routing-link-setup.sh --rollback >/dev/null 2>&1 || true
+            done
+        fi
         # значения обвязки (файл пишет core) — скрипту отката: своих умолчаний у него нет
         local routing_env
         routing_env="$(grep -E '^[A-Z0-9_]+=[A-Za-z0-9./:_-]*$' /etc/awg-bot/core/routing.env 2>/dev/null || true)"
@@ -608,13 +670,34 @@ wipe_previous() {
         # концы veth зоны у хоста — явно: пара уходит целиком, даже если пространство зоны ещё кто-то держит
         local zv; for zv in awggv-h awggr-h awggx-h; do ip link del "$zv" 2>/dev/null || true; done
         ip netns del awg-guest 2>/dev/null || true
-        for f in /etc/amnezia/amneziawg/*.conf; do
-            [[ -f "$f" ]] || continue
-            name="$(basename "$f" .conf)"
-            systemctl disable --now "awg-quick@$name" 2>/dev/null || true
-            awg-quick down "$name" >/dev/null 2>&1 || true
-        done
-        rm -rf /etc/amnezia/amneziawg /root/gw-awglink*.conf
+        if [[ -n "$awg_dir" ]]; then
+            local left=""
+            while IFS= read -r name; do
+                [[ "$name" =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || continue
+                systemctl disable --now "awg-quick@$name" 2>/dev/null || true
+                awg-quick down "$name" >/dev/null 2>&1 || true
+                # с хвостами: заготовки смены (.next, .prev, .join-prev) и недописанный файл службы хоста
+                rm -f "$awg_dir/$name.conf" "$awg_dir/$name.conf".* "$awg_dir/.$name.conf".*
+            done <<< "$awg_own"
+            rm -f "$awg_dir"/.strip.*             # срез конфига продукта, оставленный оборванным возвратом
+            # общий ключ сервера (кладёт awg-server-init.sh, этим именем) — свой: остался бы — каталог не опустел
+            # бы никогда, а следующая чистая установка взяла бы прежний секрет вместо нового
+            rm -f "$awg_dir/wireguard_psk.key"
+            for f in "$awg_dir"/*.conf; do
+                if [[ -f "$f" ]]; then left="${left:+$left }$(basename "$f" .conf)"; fi
+            done
+            if [[ -n "$left" ]]; then
+                log "конфиги AWG, которые ведёт не awg-bot, оставлены: $left ($awg_dir)"
+            else
+                # каталог — только пустой: rmdir чужой файл не удалит
+                rmdir "$awg_dir" 2>/dev/null || true
+            fi
+        elif [[ "$awg_rc" -eq 65 ]]; then
+            log "каталог конфигов AWG в настройках прошлой установки не по форме — интерфейсы AWG и их конфиги не тронуты; свои сними руками: systemctl disable --now awg-quick@<имя>, удали <имя>.conf"
+        else
+            log "конфиги AWG прошлой установки не узнать: её команда не ответила — интерфейсы AWG и их конфиги не тронуты; свои сними руками: systemctl disable --now awg-quick@<имя>, удали <имя>.conf"
+        fi
+        rm -f /root/gw-awglink*.conf
         nft delete table inet awg_bot_guard 2>/dev/null || true
         nft delete table inet awg_bot_acct 2>/dev/null || true
         nft delete table inet awg_lan_map 2>/dev/null || true
@@ -791,7 +874,8 @@ if [[ "$INSTALLED" -eq 1 ]]; then
             if [[ "$inst_role" == "gateway" ]]; then
                 printf ', линк до сервера AWG, юнит и таблицы обвязки, /etc/awg-gw, /var/lib/awg-gw. Аплинк остаётся.\n' >&2
             else
-                printf ',\n  ЛИНКИ ДО ШЛЮЗОВ, обвязка условной маршрутизации, резолвер пользователей, ИНТЕРФЕЙСЫ AWG СО ВСЕМИ ПИРАМИ.\n' >&2
+                printf ',\n  ЛИНКИ ДО ШЛЮЗОВ, обвязка условной маршрутизации, резолвер пользователей, ИНТЕРФЕЙСЫ AWG БОТА СО ВСЕМИ ПИРАМИ\n' >&2
+                printf '  (чужие конфиги AWG в том же каталоге остаются).\n' >&2
                 printf '  Пользователи останутся БЕЗ ДОСТУПА. Чтобы вернуть его, придётся заново добавить всех в бота\n' >&2
                 printf '  и перевыпустить каждому конфигурацию; шлюзы — подключить заново командой из бота.\n' >&2
             fi

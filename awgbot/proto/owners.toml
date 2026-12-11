@@ -759,7 +759,7 @@ owner = "core.iface"
 reads = ["core.link", "core.files"]
 
 # выданные шлюзовые стороны линков слотов (пишет скрипт линка)
-[file."/root/gw-*"]
+[file."/root/gw-awglink*"]
 owner = "core.link"
 reads = ["core.files"]
 

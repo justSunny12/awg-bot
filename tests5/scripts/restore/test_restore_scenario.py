@@ -64,6 +64,16 @@ def test_success_replaces_data_and_files_and_reports_in_the_contract_form(st):
     _parts_up(st)
 
 
+def test_only_the_product_link_sides_from_the_copy_are_laid_in_root(st):
+    """Из /root копии ложатся только выданные стороны линков продукта; файл администратора с похожим именем — нет."""
+    st.entry_ok({"awg/awg0.conf": CONF_NEW.encode(), "bot/display.yaml": b"DUMMY: copy\n",
+                 "root/gw-awglink.conf": CONF_NEW.encode(), "root/gw-office.conf": CONF_NEW.encode()})
+    r = st.run()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (st.sides / "gw-awglink.conf").read_text() == CONF_NEW
+    assert not (st.sides / "gw-office.conf").exists()
+
+
 def test_the_entry_runs_as_the_agent_user_with_the_copy_and_plan_on_descriptors(st):
     st.run()
     i = st.index("systemd-run --pipe --wait")

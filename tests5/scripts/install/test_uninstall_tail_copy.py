@@ -26,7 +26,7 @@ from pathlib import Path
 import pytest
 
 from tests5.kit.shell import core_funcs, core_globals, etc_globals, put_core_env
-from tests5.scripts._parts import CLI, GATE_OFF, _Host, _func, _rooted
+from tests5.scripts._parts import CLI, GATE_OFF, _Host, _func, _rooted, tail_part
 
 pytestmark = pytest.mark.unit
 
@@ -121,7 +121,7 @@ def _tail(h: _Host, uninstall_dir: Path, *, ip_addr_fails: bool, extra: str = ""
         f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"',
         f'SELF_DIR="{uninstall_dir}"; SELF_PATH="{uninstall_dir}/awg-bot.sh"',
         f'AWG_UNINSTALL_DIR="{uninstall_dir}"', "AWG_ROLE=server", "unset AWG_ZONE_SCRIPT",
-        _rooted(_func(CLI, "cmd_post_uninstall")), "cmd_post_uninstall", "wait"])
+        tail_part(), _rooted(_func(CLI, "cmd_post_uninstall")), "cmd_post_uninstall", "wait"])
     return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                           env={"PATH": "/usr/bin:/bin"})
 
@@ -129,9 +129,11 @@ def _tail(h: _Host, uninstall_dir: Path, *, ip_addr_fails: bool, extra: str = ""
 @pytest.fixture()
 def probe_host(tmp_path):
     h = _Host(tmp_path)
-    h.put("/etc/amnezia/amneziawg/awg0.conf",
+    # каталог AWG по умолчанию (настройки его не называют) под корнем теста; интерфейс — свой: модель у службы хоста
+    h.put("/host/etc/amnezia/amneziawg/awg0.conf",
           "[Interface]\nAddress = 10.8.1.1/24\nAddress = 169.254.88.1/24\n\n"
           "[Peer]\nPublicKey = DUMMY\nAllowedIPs = 169.254.88.2/32\n").chmod(0o600)
+    h.put("/var/lib/awg-core/iface/awg0.json", "{}")
     d = tmp_path / "awg-bot-uninstall.X"
     d.mkdir()
     return h, Path(str(d.resolve()))
@@ -144,7 +146,7 @@ def test_the_tail_survives_a_vanished_probe_interface_under_errexit(probe_host):
     r = _tail(h, d, ip_addr_fails=True)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "OK Готово." in r.stdout, r.stdout
-    path = h.root / "etc/amnezia/amneziawg/awg0.conf"
+    path = h.root / "host/etc/amnezia/amneziawg/awg0.conf"
     assert "169.254.88." not in path.read_text(encoding="utf-8"), "пиры зондов и адрес ответчика остались в конфиге"
     assert (path.stat().st_mode & 0o077) == 0, f"конфиг с приватным ключом стал {oct(path.stat().st_mode)}"
 
@@ -195,7 +197,7 @@ def test_a_tail_not_run_from_its_temp_dir_removes_only_itself(probe_host, tmp_pa
         f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"',
         f'SELF_DIR="{prog_dir}"; SELF_PATH="{prog_dir}/awg-bot.sh"', f'AWG_UNINSTALL_DIR="{other}"',
         "AWG_ROLE=server", "unset AWG_ZONE_SCRIPT",
-        _rooted(_func(CLI, "cmd_post_uninstall")), "cmd_post_uninstall", "wait"])],
+        tail_part(), _rooted(_func(CLI, "cmd_post_uninstall")), "cmd_post_uninstall", "wait"])],
         capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
     assert r.returncode == 0, r.stdout + r.stderr
     last = [c for c in h.calls() if c.startswith("setsid ")]

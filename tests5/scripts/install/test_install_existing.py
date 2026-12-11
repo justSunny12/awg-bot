@@ -84,7 +84,7 @@ def test_version_order_is_numeric_and_four_digit(a, b, lt):
 
 _HOST_PATHS = (
     "/etc/systemd/system/", "/usr/local/sbin/", "/etc/awg-gw", "/var/lib/awg-gw",
-    "/etc/nftables.d/", "/etc/amnezia/amneziawg", "/etc/awgbot-dns",
+    "/etc/nftables.d/", "/etc/awgbot-dns",       # каталог AWG снос берёт из ответа установки (__awg_own)
     "/root/", "/etc/awg-bot/core/routing.env",
     # взаимный резерв: зона, журнал и хранилище гостя — тоже под временный корень
     "/etc/systemd/journald@awg-guest.conf", "/run/awg-bot-guest", "/var/lib/awg-bot-guest", "/run/awg-bot/rsv",
@@ -150,8 +150,11 @@ class _Host:
         (self.install / "awgbot").mkdir()
         (self.install / "awgbot" / "__version__.py").write_text(f'__version__ = "{version}"\n')
         bot = self.install / "awg-bot.sh"
+        # перечень конфигов AWG продукта перед сносом (__awg_own) — каталог и все его конфиги: чужих здесь нет
         bot.write_text(
             '#!/bin/sh\n'
+            f'if [ "$1" = __awg_own ]; then echo "{self.amnezia}"; for f in "{self.amnezia}"/*.conf; do '
+            '[ -f "$f" ] && basename "$f" .conf; done; exit 0; fi\n'
             'echo "awg-bot $* KEEP=${AWG_UPDATE_KEEP-<unset>} '
             'JOIN=${AWG_UPDATE_THEN_JOIN-<unset>}" >> "$CALLS"\n', encoding="utf-8")
         bot.chmod(0o755)
@@ -255,8 +258,10 @@ class _Host:
         return [c for c in self.calls() if not c.startswith("tar -xzOf")]
 
     def updates(self) -> list[str]:
-        # вход сноса (__install_gate) — проба, не запуск: его случаи в test_install_wipe_gate.py
-        return [c for c in self.calls() if c.startswith("awg-bot ") and not c.startswith("awg-bot __install_gate")]
+        # вход сноса (__install_gate) — проба, не запуск: его случаи в test_install_wipe_gate.py; вынос прежних
+        # конфигов интерфейсов перед сносом (__iface_prev_out) — шаг сноса, его случаи в test_wipe_own_confs.py
+        return [c for c in self.calls() if c.startswith("awg-bot ")
+                and not c.startswith(("awg-bot __install_gate", "awg-bot __iface_prev_out"))]
 
 
 @pytest.fixture

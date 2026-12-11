@@ -33,7 +33,7 @@
 #   awg/    каталог конфигов AWG целиком (prev_data_awg_dir: интерфейсы с
 #           пользователями, линки шлюзов и пары, на шлюзе — аплинк и линк);
 #           возвращаются из него только конфиги продукта (prevhost.sh, prev_own_load)
-#   gw/     сервер: выданные стороны линков шлюзов ($GW_SIDES_DIR/gw-*.conf*)
+#   gw/     сервер: выданные стороны линков шлюзов ($GW_SIDES_DIR/gw-awglink*.conf*)
 #   host/   файлы настроек хоста, которыми владеет продукт (prev_host_files в
 #           prevetc.sh: на сервере — резолверы, пересылка пакетов, таблица
 #           файервола; на шлюзе — каталог обвязки с каталогом своего резолвера
@@ -188,7 +188,7 @@ prev_data_copy() {  # prev_data_copy PREV NEW — сам снимок; 1 — н�
         sides=0
         if ! is_gateway_role; then
             sides=1
-            for f in "$GW_SIDES_DIR"/gw-*.conf*; do
+            for f in "$GW_SIDES_DIR"/gw-awglink*.conf*; do
                 if [[ -f "$f" ]]; then cp -a "$f" "$PREV_DATA/gw/" || exit 1; fi
             done
         fi
@@ -288,7 +288,7 @@ prev_data_take() {  # снимок перед переходом через ве
     need="$( { du -sk "$ETC_DIR" 2>/dev/null || true
                du -sk "$awg" 2>/dev/null || true
                if ! is_gateway_role; then
-                   for f in "$GW_SIDES_DIR"/gw-*.conf*; do
+                   for f in "$GW_SIDES_DIR"/gw-awglink*.conf*; do
                        if [[ -f "$f" ]]; then du -sk "$f" 2>/dev/null || true; fi
                    done
                fi
@@ -555,11 +555,11 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
     # выданные стороны шлюзов: ключи линка в них — пара к конфигам линков из снимка
     # поверх, затем лишнее прочь: сторона, которая есть и в снимке, и на месте, не исчезает ни на миг
     if [[ -n "$stage_gw" ]]; then
-        for f in "$stage_gw"/gw-*.conf*; do
+        for f in "$stage_gw"/gw-awglink*.conf*; do
             if [[ -e "$f" ]]; then mv -f "$f" "$GW_SIDES_DIR/" || rc=1; fi
         done
         rm -rf "$stage_gw"
-        for f in "$GW_SIDES_DIR"/gw-*.conf*; do
+        for f in "$GW_SIDES_DIR"/gw-awglink*.conf*; do
             if [[ -f "$f" || -L "$f" ]] && [[ ! -e "$PREV_DATA/gw/${f##*/}" && ! -L "$PREV_DATA/gw/${f##*/}" ]]; then rm -f "$f"; fi
         done
     fi

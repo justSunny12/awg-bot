@@ -19,7 +19,7 @@ file /etc/awgbot-dns/dnsmasq.conf ← core.route
 file /etc/amnezia/amneziawg/* ← core.files
 file /etc/amnezia/amneziawg/* ← core.link
 file /etc/awg-bot/awg.state ← installer
-file /root/gw-* ← core.files
+file /root/gw-awglink* ← core.files
 file /usr/local/bin/awg-bot ← core.update
 file /var/lib/awg-bot/backups/* ← core.update
 file /var/lib/awg-bot/backups/* ← installer

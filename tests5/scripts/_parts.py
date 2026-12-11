@@ -12,7 +12,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from tests5.kit.shell import core_globals, put_core_env
+from tests5.kit.shell import core_funcs, core_globals, flat, put_core_env, sh_func
 
 ROOT = Path(__file__).resolve().parents[2]
 CLI = (ROOT / "awg-bot.sh").read_text(encoding="utf-8")
@@ -91,10 +91,30 @@ class _Host:
 
 # ── awg-bot uninstall: хвост ────────────────────────────────────────────────
 
+# каталог конфигов AWG из настроек и конфиги продукта в нём — тем же правилом, что у возврата (хвост снятия
+# снимает пиры-зонды и линки только в своих конфигах)
+OWN_FUNCS = ("prev_data_dir_ok", "prev_data_awg_dir", "iface_conf_names", "prev_own_is", "prev_own_list",
+             "install_role", "yaml_get_in")
+
+
+def own_part() -> str:
+    """Функции «свои конфиги AWG» и их глобальные; настройки — под $ETC_DIR, файл читается как есть."""
+    src = flat()
+    return "\n".join(['CORE_ENV="$ETC_DIR/core/core.env"; AGENT_CONF="$ETC_DIR/agent"',
+                      'UNIT_PATH="$R/etc/systemd/system/awg-bot.service"; IFACE_FIXED_UNITS="awg-link-gw.service"',
+                      'part_read() { [[ -f "$1" ]] && cat -- "$1"; }', core_funcs(src),
+                      *(sh_func(src, n) for n in OWN_FUNCS)])
+
+
+def tail_part() -> str:
+    """Что хвосту снятия нужно сверх его функции: свои конфиги AWG и вынос прежних конфигов интерфейсов."""
+    return own_part() + "\n" + _rooted(_func(CLI, "iface_prev_out"))
+
+
 def _post(h: _Host, *, zone: str | None, role: str = "server") -> subprocess.CompletedProcess:
     env_zone = f'AWG_ZONE_SCRIPT="{zone}"' if zone is not None else "unset AWG_ZONE_SCRIPT"
     prog = "\n".join(["set -uo pipefail", h.stubs(), core_globals("$R"),
-                      f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"',
+                      f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"', tail_part(),
                       f'SELF_PATH="{h.tmp}/self"', f"AWG_ROLE={role}", env_zone,
                       _rooted(_func(CLI, "cmd_post_uninstall")), "cmd_post_uninstall"])
     return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
@@ -110,7 +130,7 @@ def _wipe(h: _Host, *, role: str = "main") -> subprocess.CompletedProcess:
     prog = "\n".join(["set -uo pipefail", h.stubs(),
                       f'INSTALL_DIR="{inst}"; ETC_DIR="{h.tmp / "etc"}"; DATA_DIR="{h.tmp / "data"}"',
                       f'SELF_LINK="{h.tmp / "link"}"',
-                      _func(INSTALLER, "installed_role"),
+                      _func(INSTALLER, "installed_role"), _func(INSTALLER, "awg_dir_ok"),
                       _rooted(_func(INSTALLER, "wipe_previous")), "wipe_previous"])
     return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                           env={"PATH": "/usr/bin:/bin"})
