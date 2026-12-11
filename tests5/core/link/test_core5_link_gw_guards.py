@@ -1,5 +1,5 @@
-"""`link`, сторона шлюза: уборка на старте, юнит обвязки, который не прочитан, таблица аплинка и
-имя аплинка.
+"""`link`, сторона шлюза: уборка на старте, юнит обвязки, который не прочитан, строки метки и таблицы
+аплинка в юните и имя аплинка.
 
 Цена ошибки: уборка после открытия сокета, снёсшая конфиг идущего вызова, — скрипт получает
 путь без файла и отказывает постановке линка; уборка, пропустившая файл прежнего процесса с тем
@@ -9,8 +9,8 @@
 предельного срока, откат не возвращает прежний конфиг; тот же отказ в начале транзакции до уборки
 давней копии аплинка — агент идёт в откат, и давняя копия встаёт поверх стоящего конфига; итог с
 именем линка при начатой транзакции, не отпустивший замок, — прочие прогоны обвязки получают `busy`
-до предельного срока; таблица аплинка 254 в юните — маршрут по
-умолчанию основной таблицы шлюза уходит в аплинк, шлюз без сети; аплинк с именем линка —
+до предельного срока; строка метки или таблицы, поставленная в юнит руками, роняющая чтение юнита
+или стёртая правкой других строк, — обвязка теряет то, с чем её запускали; аплинк с именем линка —
 транзакция переписывает конфиг линка.
 """
 from __future__ import annotations
@@ -189,47 +189,48 @@ def test_link_apply_without_a_unit_still_runs(scripts, core_as):
     outcome.assert_ran(ran, "ok", how="unchanged")
 
 
-# ── таблица аплинка ──────────────────────────────────────────────────────────
-@pytest.mark.parametrize("table", [253, 254, 255])
-def test_gw_env_put_of_a_kernel_uplink_table_is_invalid_before_the_lock_and_leaves_the_unit(
-        scripts, core_as, core_dispatcher, core_fast, table):
+# ── строки метки и таблицы аплинка ───────────────────────────────────────────
+# Метка и таблица политики «метка → аплинк» — постоянные скрипта обвязки; юнит их строк не держит.
+# Строка, поставленная руками, не роняет чтение юнита и правкой других строк не трогается.
+HAND = {**UNIT_ENV, "TG_MARK": "0x2", "UPLINK_TABLE": "254"}
+
+
+def test_a_unit_with_hand_mark_and_table_lines_reads_without_a_refusal(scripts, core_as):
+    scripts.file(mk.UNIT, mk.unit_text(HAND))
+    env = core_as("agent").call("link.gw_env")
+    assert (env.client_subnet, env.link_if) == ("192.0.2.0/24", "awglink1"), env
+
+
+def test_an_edit_next_to_hand_mark_and_table_lines_leaves_them_byte_for_byte(scripts, core_as):
+    scripts.file(mk.UNIT, mk.unit_text(HAND))
+    put = core_as("agent").call("link.gw_env_put", patch=GwEnv(link_if="awglink2"))
+    assert put.changed is True and put.prev == GwEnv(link_if="awglink1"), put
+    assert scripts.read(mk.UNIT) == mk.unit_text({**HAND, "LINK_IF": "awglink2"}).encode("utf-8")
+
+
+def test_link_apply_and_uplink_runs_get_no_mark_or_table_from_hand_lines(scripts, core_as):
+    """Метку и таблицу политики скрипт берёт своими постоянными: строки руками не доходят ни до постановки
+    линка, ни до транзакции аплинка."""
+    scripts.file(mk.UNIT, mk.unit_text(HAND))
+    agent = core_as("agent")
+    mk.answer(scripts, mk.GW, out="link: unchanged\n", has=["--link-apply"])
+    mk.answer(scripts, mk.GW, out="uplink: installed\n", has=["--uplink"])
+    outcome.assert_ran(agent.call("link.gw_link_apply", conf=mk.conf(), iface_nets=()), "ok", how="unchanged")
+    outcome.assert_ran(agent.call("link.gw_uplink_begin", conf=mk.conf("uplink"), uplink_if="awg0", keys=KEYS,
+                                  wait=5), "ok", how="installed")
+    calls = scripts.calls(mk.GW)
+    assert {c.args[0] for c in calls} == {"--link-apply", "--uplink"}, [c.args for c in calls]
+    for c in calls:
+        assert "TG_MARK" not in c.env and "UPLINK_TABLE" not in c.env, (c.args, c.env)
+        assert c.env.get("CLIENT_SUBNET") == "192.0.2.0/24", c.env
+
+
+def test_a_written_unit_gets_no_mark_or_table_lines(scripts, core_as):
     scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
-    before = scripts.read(mk.UNIT)
-    t = _holding(scripts, core_as, "table")
-    try:
-        err = CoreCaller(core_dispatcher, "agent").refused("link.gw_env_put", patch=GwEnv(uplink_table=table))
-        outcome.assert_refusal(err, "invalid", "range")
-        assert err.data.get("path") == "uplink_table", err
-    finally:
-        scripts.open_gate("table")
-        t.join(60)
-    assert scripts.read(mk.UNIT) == before
-    assert not any("daemon-reload" in c.args for c in scripts.calls("systemctl"))
-
-
-@pytest.mark.parametrize("table", [252, 256])
-def test_gw_env_put_of_an_uplink_table_next_to_the_kernel_tables_is_written(scripts, core_as, table):
-    scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
-    assert core_as("agent").call("link.gw_env_put", patch=GwEnv(uplink_table=table)).changed is True
-    assert core_as("agent").call("link.gw_env").uplink_table == table
-
-
-@pytest.mark.parametrize("table", [253, 254, 255])
-def test_join_finish_with_a_kernel_uplink_table_is_invalid_and_starts_no_job(scripts, core_as, table):
-    err = core_as("agent").refused("link.gw_join_finish", channel_port=None, extra=GwEnv(uplink_table=table))
-    outcome.assert_refusal(err, "invalid", "range")
-    assert err.data.get("path") == "uplink_table", err
-    assert scripts.calls(mk.GW) == []
-
-
-@pytest.mark.parametrize("table", [252, 256])
-def test_an_uplink_table_next_to_the_kernel_tables_reaches_the_script(scripts, core_as, table):
-    mk.answer(scripts, mk.GW, out="link: unchanged\n")
-    ran = core_as("agent").call("link.gw_link_apply", conf=mk.conf(), iface_nets=(),
-                                extra=GwEnv(uplink_table=table))
-    outcome.assert_ran(ran, "ok", how="unchanged")
-    [call] = scripts.calls(mk.GW)
-    assert str(table) in mk.env_values(call)
+    patch = GwEnv(client_subnet="192.0.2.0/25", link_channel_port=8443, gateway_pubkey=mk.PUB)
+    assert core_as("agent").call("link.gw_env_put", patch=patch).changed is True
+    text = scripts.read(mk.UNIT).decode("utf-8")
+    assert "GATEWAY_PUBKEY" in text and "TG_MARK" not in text and "UPLINK_TABLE" not in text, text
 
 
 # ── аплинк — не линк ─────────────────────────────────────────────────────────

@@ -107,13 +107,12 @@ class Api(Protocol):
         ответили — `failed`: «не узнать» — не «пусто»."""
 
     @act
-    def gw_env_put(self, patch: GwEnv, drop: Annotated[tuple[GwEnvKey, ...], Max(12)] = ()) -> GwEnvPut:
+    def gw_env_put(self, patch: GwEnv, drop: Annotated[tuple[GwEnvKey, ...], Max(10)] = ()) -> GwEnvPut:
         """Переписать параметры обвязки: названные поля `patch` — записать, поля из `drop` —
         снять (стоящая строка юнита пустеет на месте, вид строки прежний; строки нет — её и
         нет); юниты перечитываются. Не перечитались — прежний текст возвращён, `failed`.
         Замок обвязки занят дольше 5 с — `busy{why: script}`. В ответе — прежние значения
-        тех же полей. Таблица аплинка — служебная таблица ядра (253–255) — `invalid{path:
-        uplink_table, why: range}`, юнит не тронут.
+        тех же полей.
         Поле и в правке, и в снятии — `invalid{why: twice}`; юнит без `ExecStart` — `invalid{why: no_exec}` (не
         обвязка: не трогается); `systemctl` не перечитал юнит — `failed{why: reload}`."""
 
@@ -189,9 +188,7 @@ class Api(Protocol):
         исполнителя — как у `gw_reassert`. Идёт такое же — `busy{why: job}`; отказы входа
         заданий — по правилу `job.model`. Идущую
         транзакцию аплинка задание ждёт до её итога. Линк под замком обвязки снова на ключах токена
-        (новая команда подключения) — исход `refused{why: pairing}`, скрипт не запускается.
-        Таблица аплинка в `extra` — служебная таблица ядра — `invalid{path: uplink_table,
-        why: range}`, задание не начинается."""
+        (новая команда подключения) — исход `refused{why: pairing}`, скрипт не запускается."""
 
     @act(time="script")
     def gw_reassert(self) -> Ran[GwApplyHow]:

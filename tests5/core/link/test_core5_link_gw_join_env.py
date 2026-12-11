@@ -35,7 +35,7 @@ REPEAT = {"CLIENT_SUBNET": "192.0.2.0/24", "LINK_IF": "awglink", "ADMIN_IPS": "1
           "LAN_MODE": "1", "LAN_SUBNETS": "198.51.100.0/24", "RESOLVER": "192.0.2.1",
           "PEER_LAN_NETS": "203.0.113.0/24", "LINK_CHANNEL_PORT": "8787",
           "GATEWAY_PUBKEY": mk.PUB, "GATEWAY_PREV_PUBKEY": mk.PEER_PUB, "TG_MARK": "2", "UPLINK_TABLE": "120"}
-OWN = ("GATEWAY_PUBKEY", "GATEWAY_PREV_PUBKEY", "TG_MARK", "UPLINK_TABLE")
+OWN = ("GATEWAY_PUBKEY", "GATEWAY_PREV_PUBKEY")
 FROM_SERVER = ("CLIENT_SUBNET", "ADMIN_IPS", "LAN_MODE", "LAN_SUBNETS", "RESOLVER", "PEER_LAN_NETS",
                "LINK_CHANNEL_PORT")
 
@@ -82,6 +82,14 @@ def test_a_repeat_pairing_runs_with_the_gateway_own_unit_lines_and_what_the_pair
                    "CLIENT_SUBNET": "192.0.2.0/25", "JOIN_FINISH": "1"}, got
     assert call.env.get("AWG_GW_LOCK_HELD") == "1"
     assert call.args[0] == "--apply" and call.args[1].endswith("/awglink.conf"), call.args
+
+
+def test_mark_and_table_lines_of_the_unit_stay_out_of_the_run(scripts, core_as):
+    """Метку и таблицу политики скрипт берёт своими постоянными: строка в юните, поставленная руками, прогоном
+    сопряжения не переносится."""
+    scripts.file(mk.UNIT, mk.unit_text(REPEAT))
+    call = _run(scripts, core_as)
+    assert "TG_MARK" not in call.env and "UPLINK_TABLE" not in call.env, call.env
 
 
 def test_the_previous_server_lines_of_the_unit_stay_out_of_the_run(scripts, core_as):

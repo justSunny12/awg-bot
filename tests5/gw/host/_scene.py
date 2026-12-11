@@ -63,8 +63,6 @@ SRV_IP = "203.0.113.10"           # публичный адрес сервера
 MOVED_IP = "203.0.113.20"         # куда имя переехало
 NAME = "vpn.example.org"
 CHANNEL_PORT = 8787
-TG_MARK = 4096
-UPLINK_TABLE = 200
 JOB = "0123456789abcdef"
 
 
@@ -175,7 +173,7 @@ class Scene:
     env: GwEnv = field(default_factory=lambda: GwEnv(
         client_subnet=CLIENT, link_if=LINK_IF, admin_ips=(ADMIN,), lan_mode=True,  # type: ignore[arg-type]
         lan_subnets=(LAN,), resolver=ROUTER, peer_lan_nets=(PEER_LAN,), link_channel_port=CHANNEL_PORT,
-        gateway_pubkey=UPLINK_PUB, gateway_prev_pubkey=None, tg_mark=TG_MARK, uplink_table=UPLINK_TABLE))
+        gateway_pubkey=UPLINK_PUB, gateway_prev_pubkey=None))
     link_text: str | None = LINK_TEXT
     uplink: str | None = UPLINK_TEXT
     link_hs: int | None = None                 # эпоха рукопожатия линка (`None` — не было); ставит `__post_init__`
@@ -484,7 +482,7 @@ class Scene:
 __all__ = [
     "ADMIN", "CHANNEL_PORT", "CLIENT", "ENV", "FakeDns", "GH_NETS", "GW_PUB", "JOB", "Killed", "LAN", "LAN6", "LAN_ADDR",
     "LAN_IF", "LINK_ADDR", "LINK_IF", "LINK_KA", "LINK_MOVED", "LINK_NET", "LINK_PRIV", "LINK_PSK", "LINK_TEXT",
-    "MOVED_IP", "NAME", "NEW_PUB", "PEER_LAN", "ROUTER", "SECRETS", "SRV_IP", "SRV_PUB", "Scene", "TG_MARK",
+    "MOVED_IP", "NAME", "NEW_PUB", "PEER_LAN", "ROUTER", "SECRETS", "SRV_IP", "SRV_PUB", "Scene",
     "TG_NETS", "UNIT", "UPLINK_IF", "UPLINK_NEW", "UPLINK_NEW_PRIV", "UPLINK_PREV", "UPLINK_PRIV", "UPLINK_PUB",
-    "UPLINK_SRV", "UPLINK_TABLE", "UPLINK_TEXT", "env_put", "key", "link_conf", "ran", "refusal", "uplink_conf",
+    "UPLINK_SRV", "UPLINK_TEXT", "env_put", "key", "link_conf", "ran", "refusal", "uplink_conf",
     "uplink_text"]

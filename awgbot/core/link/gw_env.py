@@ -29,7 +29,6 @@ from awgbot.core.link._res import GW_UNIT, UNIT_DIR
 from awgbot.core.link.model import GwEnv, GwEnvKey, GwEnvPut
 from awgbot.core.os.applylock import ApplyLock
 from awgbot.core.os.host import Host, exit_failed, read_failed, write_failed
-from awgbot.core.route.model import KERNEL_TABLES
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import SHAPES, Addr4, IfName, Net4, Port, WgKey
 
@@ -58,12 +57,11 @@ def value_of(name: str, raw: str) -> object:
         return items
     if name == "lan_mode":
         return raw == "1"
-    if name in ("link_channel_port", "tg_mark", "uplink_table"):
+    if name == "link_channel_port":
         number = int(raw, 0)
-        top = {"link_channel_port": 65535, "tg_mark": 0x7FFFFFFF, "uplink_table": 0xFFFF}[name]
-        if not 1 <= number <= top:
+        if not 1 <= number <= 65535:
             raise ValueError(name)
-        return Port(number) if name == "link_channel_port" else number
+        return Port(number)
     form_of = {"client_subnet": Net4, "link_if": IfName, "resolver": Addr4, "gateway_pubkey": WgKey,
                "gateway_prev_pubkey": WgKey}[name]
     if not SHAPES[form_of](raw):
@@ -142,10 +140,6 @@ class GwEnvFile:
         for name in drop:
             if name in named:
                 raise invalid(f"drop.{name}", "twice")
-        if named.get("uplink_table") in KERNEL_TABLES:
-            # таблицу аплинка из юнита берут начало транзакции аплинка и полная обвязка (на загрузке,
-            # при перезапуске юнита): маршрут по умолчанию в аплинк в таблице 254 — весь трафик хоста
-            raise invalid("uplink_table", "range")
         with self._lock.brief(self._wait):
             if not self._edit.acquire(timeout=self._wait):
                 raise ApiError("busy", {"why": "script", "seconds": int(self._wait)})

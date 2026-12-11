@@ -38,8 +38,8 @@ from tests5.kit import FakeClock, Stand, stand
 from ._scene import (ADMIN, CHANNEL_PORT, CLIENT, ENV, FakeDns, GH_NETS, GW_PUB, JOB, Killed, LAN, LAN6, LAN_ADDR,
                      LAN_IF, LINK_ADDR, LINK_IF, LINK_KA, LINK_MOVED, LINK_NET, LINK_PRIV, LINK_PSK,
                      LINK_TEXT, MOVED_IP, NAME, NEW_PUB, PEER_LAN, ROUTER, SECRETS, SRV_IP, SRV_PUB, Scene,
-                     TG_MARK, TG_NETS, UNIT, UPLINK_IF, UPLINK_NEW, UPLINK_NEW_PRIV, UPLINK_PREV, UPLINK_PRIV,
-                     UPLINK_PUB, UPLINK_SRV, UPLINK_TABLE, UPLINK_TEXT, env_put, key, link_conf, ran, refusal,
+                     TG_NETS, UNIT, UPLINK_IF, UPLINK_NEW, UPLINK_NEW_PRIV, UPLINK_PREV, UPLINK_PRIV,
+                     UPLINK_PUB, UPLINK_SRV, UPLINK_TEXT, env_put, key, link_conf, ran, refusal,
                      uplink_conf, uplink_text)
 
 
@@ -180,7 +180,7 @@ def peers_of(st: Stand) -> Any:
 __all__ = ["ADMIN", "CHANNEL_PORT", "CLIENT", "ENV", "FakeDns", "GH_NETS", "GW_PUB", "JOB", "Killed", "LAN", "LAN6",
            "LAN_ADDR", "LAN_IF", "LINK_ADDR", "LINK_IF", "LINK_KA", "LINK_MOVED", "LINK_NET", "LINK_PRIV",
            "LINK_PSK", "LINK_TEXT", "MOVED_IP", "NAME", "NEW_PUB", "PEER_LAN", "ROUTER", "SECRETS", "SRV_IP",
-           "SRV_PUB", "Scene", "TG_MARK", "TG_NETS", "UNIT", "UPLINK_IF", "UPLINK_NEW", "UPLINK_NEW_PRIV",
-           "UPLINK_PREV", "UPLINK_PRIV", "UPLINK_PUB", "UPLINK_SRV", "UPLINK_TABLE", "UPLINK_TEXT", "behind", "during",
+           "SRV_PUB", "Scene", "TG_NETS", "UNIT", "UPLINK_IF", "UPLINK_NEW", "UPLINK_NEW_PRIV",
+           "UPLINK_PREV", "UPLINK_PRIV", "UPLINK_PUB", "UPLINK_SRV", "UPLINK_TEXT", "behind", "during",
            "env_put", "host_stand", "key", "link_conf", "make_link", "make_probe", "moment_epoch", "overtaken",
            "peers_of", "ran", "refusal", "restart", "uplink_conf", "uplink_text"]

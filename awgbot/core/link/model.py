@@ -101,7 +101,7 @@ GwUplinkState = Literal["", "unchanged", "installed", "refused"]
 LanFail = Literal["", "lan_busy", "lan_no_subnet", "lan_no_addr", "lan_no_uplink", "lan_port53", "pkg_install",
                   "nft_rejected", "lan_table", "dnsmasq_test", "dnsmasq_down"]
 GwEnvKey = Literal["client_subnet", "link_if", "admin_ips", "lan_mode", "lan_subnets", "resolver", "peer_lan_nets",
-                   "link_channel_port", "gateway_pubkey", "gateway_prev_pubkey", "tg_mark", "uplink_table"]
+                   "link_channel_port", "gateway_pubkey", "gateway_prev_pubkey"]
 
 
 @dataclass(frozen=True)
@@ -118,10 +118,6 @@ class GwEnv:
     link_channel_port: Port | None = None
     gateway_pubkey: WgKey | None = None           # ключ признания аплинка
     gateway_prev_pubkey: WgKey | None = None      #   и прежний
-    tg_mark: Annotated[int, Min(1), Max(0x7FFFFFFF)] | None = None
-    uplink_table: Annotated[int, Min(1), Max(0xFFFF)] | None = None   # служебные таблицы ядра 253–255 в юнит
-                                                                       # и полную обвязку не идут: `invalid{path:
-                                                                       # uplink_table, why: range}`
 
 
 @dataclass(frozen=True)
@@ -129,7 +125,7 @@ class GwEnvPut:
     """Итог правки: менялся ли юнит и прежние значения названных полей — для отката той же правкой."""
     changed: bool
     prev: GwEnv
-    dropped: Annotated[tuple[GwEnvKey, ...], Max(12)]     # какие из названных полей до правки не были заданы
+    dropped: Annotated[tuple[GwEnvKey, ...], Max(10)]     # какие из названных полей до правки не были заданы
 
 
 @dataclass(frozen=True)

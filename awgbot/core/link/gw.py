@@ -42,7 +42,6 @@ from awgbot.core.os import scriptout
 from awgbot.core.os.applylock import ApplyLock
 from awgbot.core.os.host import Done, Host, run_unit, tail, write_failed
 from awgbot.core.os.jobs import Jobs, Outcome
-from awgbot.core.route.model import KERNEL_TABLES
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Net4, Port
 
@@ -267,7 +266,7 @@ class GwLink:
         """Полный прогон обвязки после сопряжения — заданием: на свежем хосте он ставит пакеты
         и идёт минуты, в класс операции не укладывается. Итог — чтением `job.wait`.
 
-        Из юнита — только строки о самом шлюзе (ключи признания аплинка, метка и таблица аплинка),
+        Из юнита — только строки о самом шлюзе (ключи признания аплинка),
         поверх — имя линка и порт канала сопряжения и что назвал агент. Повторно сопрягаемый шлюз уже
         помечен: без ключей признания скрипт счёл бы его непомеченным — ни статуса признанного, ни
         политики «метка → аплинк» шагом обвязки, ни VPN-транзита, и юнит переписался бы без строк
@@ -279,7 +278,6 @@ class GwLink:
         итога, берёт то, что она оставила. Юнит не прочитан — исход задания, скрипт не запускается."""
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})
-        _table_clear(extra)
         over = self._join_env(channel_port)
         over.update(env_for_script(extra))
         over["JOIN_FINISH"] = "1"                     # карантин снимает только этот прогон
@@ -419,22 +417,12 @@ class GwLink:
         return S.run(self._host, self._scripts, GW_SCRIPT, args, env, timeout=timeout)
 
 
-def _table_clear(extra: GwEnv) -> None:
-    """Таблица аплинка, которую агент называет полной обвязке сопряжения, — не служебная таблица
-    ядра: обвязка запишет её в юнит и поставит в неё маршрут по умолчанию в аплинк и правило по
-    метке, а в таблице 254 это весь трафик хоста. Конфиг линка (`--link-apply`) таблицы не
-    берёт — там проверки нет; правка строк юнита сверяет её сама (`gw_env.py`)."""
-    if extra.uplink_table in KERNEL_TABLES:
-        raise invalid("uplink_table", "range")
-
-
 def _own(unit: GwEnv) -> GwEnv:
     """Строки юнита о самом шлюзе — для полной обвязки сопряжения: ключи признания аплинка (по ним
-    скрипт находит свой аплинк) и метка с таблицей аплинка (их ставят на хосте, сервер их не
-    доставляет). Прочее — от сервера: подсети, доступы, транзит, порт канала; имя линка сопряжение
-    ставит своё."""
-    return GwEnv(gateway_pubkey=unit.gateway_pubkey, gateway_prev_pubkey=unit.gateway_prev_pubkey,
-                 tg_mark=unit.tg_mark, uplink_table=unit.uplink_table)
+    скрипт находит свой аплинк). Метку и таблицу политики «метка → аплинк» скрипт берёт своими
+    постоянными. Прочее — от сервера: подсети, доступы, транзит, порт канала; имя линка
+    сопряжение ставит своё."""
+    return GwEnv(gateway_pubkey=unit.gateway_pubkey, gateway_prev_pubkey=unit.gateway_prev_pubkey)
 
 
 def _not_link(uplink_if: str, unit_link: str | None) -> None:
