@@ -6,8 +6,12 @@
 и на нашем. Поэтому судим по факту привязки (`dns.resolver_bind`), и сначала — чужих держателей при любом состоянии
 юнита: свой при занятом адресе не поднимается и крутится в перезапуске, и «юнит не запущен» спрятало бы держателя.
 Своим считается и держатель в группе своего юнита (главный процесс на перезапуске не узнан). Дальше: юнит не
-запущен — беда; запущен, а адрес не держит никто — тоже беда (на сервере ожидания нет: без адреса экземпляр с
-bind-interfaces не стартует, значит не прошёл перезапуск после смены файлов); все адреса держит свой — работает.
+запущен — беда; запущен, а адрес не держит никто — тоже беда (экземпляр с bind-interfaces без адреса не стартует,
+значит не прошёл перезапуск после смены файлов), кроме первых `RESOLVER_GRACE_S` секунд после запуска юнита: systemd
+считает его запущенным раньше, чем dnsmasq займёт адреса, и после перезагрузки или обновления агент и резолвер
+стартуют вместе. Это окно — «ждём»: тревога не копит такт, замечание при старте не пишется — ни о привязке, ни о молчании
+резолвера пользователей (проба молчит по той же причине, и её такт тоже не в счёт); сколько юнит запущен, не
+узнать — льготы нет. Все адреса держит свой — работает.
 Системную службу dnsmasq монитор не выключает и свой юнит не перезапускает — только называет, что сделать; если
 системная служба — DNS самого сервера, совета выключить её нет.
 
@@ -27,7 +31,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.resolver._host import Host
 from awgbot.agent.resolver.model import BindWhy
 from awgbot.agent.resolver.store import Store
-from awgbot.core.dns.model import DnsBind
+from awgbot.core.dns.model import RESOLVER_GRACE_S, DnsBind
 from awgbot.proto import events as ev
 
 log = logging.getLogger("awgbot.agent.resolver")
@@ -47,8 +51,9 @@ class Problem:
         return f"{self.why}:{','.join(self.addrs)}:{self.proc or ''}"
 
 
-# «ok» — все адреса держит свой; «idle» — у экземпляра нет адресов; None — не узнать (systemd промолчал)
-Verdict = Problem | Literal["ok", "idle"] | None
+# «ok» — все адреса держит свой; «idle» — у экземпляра нет адресов; «wait» — юнит только что запущен, адреса ещё
+# занимаются; None — не узнать (systemd промолчал)
+Verdict = Problem | Literal["ok", "idle", "wait"] | None
 
 
 def addrs_of(b: DnsBind) -> tuple[str, ...]:
@@ -71,7 +76,11 @@ def judge(b: DnsBind) -> Verdict:
         return None
     if b.active is False:
         return Problem("unit_inactive", addrs, None)
-    return Problem("not_bound", free, None) if free else "ok"
+    if not free:
+        return "ok"
+    if b.up_s is not None and b.up_s < RESOLVER_GRACE_S:
+        return "wait"
+    return Problem("not_bound", free, None)
 
 
 def covered(problem: Problem, down: tuple[str, ...]) -> bool:
@@ -88,25 +97,20 @@ class BindWatch:
         self._events: Final = events
         self._told_down: Final = told_down
 
-    def _fact(self) -> DnsBind | None:
+    def fact(self) -> DnsBind | None:
+        """Привязка со слов хоста — одно чтение на такт и на замечания; отказ — `None`."""
         try:
             return self._host.resolver_bind()
         except HostRefused as e:
             log.info("резолвер: привязка экземпляра не прочитана: %s", e)
             return None
 
-    def problem(self) -> Problem | None:
-        """Беда привязки по факту сейчас (замечание при старте); нет или не узнать — `None`."""
-        fact = self._fact()
-        verdict = None if fact is None else judge(fact)
-        return verdict if isinstance(verdict, Problem) else None
-
-    def tick(self) -> None:
-        fact = self._fact()
+    def tick(self, fact: DnsBind | None) -> None:
+        """`fact` — привязка, прочитанная в начале такта (`fact()`)."""
         if fact is None:
             return
         verdict = judge(fact)
-        if verdict is None:
+        if verdict is None or verdict == "wait":      # ни такта беды, ни восстановления: судить рано
             return
         with self._store.snapshot():
             told, seen = self._store.bind_told(), self._store.bind_seen()

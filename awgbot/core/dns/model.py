@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass
 from typing import Annotated, Final, Iterable, Literal, Mapping, Sequence
 
-from awgbot.proto.types import Addr4, Max, Min, Net4, Port
+from awgbot.proto.types import Addr4, Max, Min, Net4, Port, Seconds
 
 SERVICES: Final = 64                     # записей сервисов в файле резолвера администратора
 NETS: Final = 64                         # подсетей, по обратным зонам которых ищут домены обзора
@@ -28,6 +28,9 @@ UPSTREAMS: Final = 16                    # апстримов своего ре�
 MDNS_FOUND: Final = 256                  # записей обзора mDNS в ответе
 LISTENERS: Final = 32                    # слушателей порта 53 в ответе привязки — своих и чужих, каждых
 PROC: Final = 32                         # знаков в имени процесса-слушателя
+# с — юнит своего резолвера (сервера и шлюза) запущен меньше этого: «адрес не держит никто» ещё не беда. Юнит
+# простого типа systemd считает запущенным раньше, чем dnsmasq займёт адреса; вердикт в это окно ждёт
+RESOLVER_GRACE_S: Final = 30
 BROWSE_DOMAIN: Final = "awg.internal"    # домен обзора сервисов соседних сетей
 SERVICE_TYPES: Final = ("_smb._tcp",)    # пока только SMB: шаблоны файла и помощника завязаны на него
 MAX_PEER: Final = 64                     # записей сервисов соседних сетей у получателя в сумме
@@ -207,20 +210,22 @@ class DnsBind:
     `host_dns` — системная служба dnsmasq среди держателей и она — DNS самого сервера (правило `host_dns` части
     скрипта резолвера `install/lib/dnsport.sh`: серверы имён `/etc/resolv.conf`, за заглушкой systemd-resolved —
     `/run/systemd/resolve/resolv.conf`; файла или строк нет — библиотека спрашивает 127.0.0.1, это она); её среди
-    держателей нет — `False`. У экземпляра нет адресов — судить нечего: программы не зовутся, `active` — `None`,
-    держателей нет."""
+    держателей нет — `False`. `up_s` — сколько целых секунд юнит запущен (`ActiveEnterTimestampMonotonic` против
+    монотонных часов хоста); юнит не запущен, отметки нет, 0 или она позже «сейчас» — `None`. У экземпляра нет
+    адресов — судить нечего: программы не зовутся, `active` и `up_s` — `None`, держателей нет."""
     active: bool | None
     users: Annotated[tuple[Addr4, ...], Max(LISTEN)]
     intercept: Annotated[tuple[Addr4, ...], Max(LISTEN)]
     own: Annotated[tuple[Addr4, ...], Max(LISTENERS)]
     holders: Annotated[tuple[PortHolder, ...], Max(LISTENERS)]
     host_dns: bool
+    up_s: Seconds | None
 
 
 UsersHow = Literal["installed", "added", "removed"]
 AdminHow = Literal["done"]
 
 __all__ = ["SERVICES", "NETS", "DIGEST", "QNAME", "ANSWERS", "ANSWER", "USERS_DNS_S", "LISTEN", "UPSTREAMS", "MDNS_FOUND", "LISTENERS", "PROC",
-           "BROWSE_DOMAIN", "SERVICE_TYPES", "MAX_PEER", "Qtype", "Qclass", "MdnsService", "Digest", "SmbService",
+           "BROWSE_DOMAIN", "SERVICE_TYPES", "MAX_PEER", "RESOLVER_GRACE_S", "Qtype", "Qclass", "MdnsService", "Digest", "SmbService",
            "shaped", "reverse_zone", "zones_of", "LINE_RES", "lines_ok", "render_records", "UsersDns", "AdminDns", "Upstream", "MdnsFound", "HolderGroup", "PortHolder", "DnsBind", "UsersHow",
            "AdminHow", "Net4"]

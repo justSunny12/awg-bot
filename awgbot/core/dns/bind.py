@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from typing import Final
+import time
+from typing import Callable, Final
 
 from awgbot.common import timeouts
 from awgbot.core.dns.model import LISTENERS, PROC, DnsBind, HolderGroup, PortHolder
+from awgbot.core.os import unitup
 from awgbot.core.os.host import Host
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4
@@ -38,20 +40,24 @@ _GROUP: Final = re.compile(r"^[0-9]+:[^:\n]*:(/[^\n]*)$", re.M)
 _NS: Final = re.compile(r"^[ \t]*nameserver[ \t]+(\S+)", re.M)
 
 
-def resolver_bind(host: Host, unit: str, *, users: tuple[Addr4, ...], intercept: tuple[Addr4, ...]) -> DnsBind:
+def resolver_bind(host: Host, unit: str, *, users: tuple[Addr4, ...], intercept: tuple[Addr4, ...],
+                  clock: Callable[[], float] = time.monotonic) -> DnsBind:
+    """`clock` — монотонные часы хоста, против которых считается, сколько юнит запущен."""
     name = unit if unit.endswith(".service") else f"{unit}.service"
-    shown = host.run(["systemctl", "show", name, "--property=ActiveState", "--property=MainPID"], timeout=PROG_S).out
+    shown = host.run(["systemctl", "show", name, "--property=ActiveState", "--property=MainPID",
+                      f"--property={unitup.PROP}"], timeout=PROG_S).out
     got = dict(line.split("=", 1) for line in shown.splitlines() if "=" in line)
     state = got.get("ActiveState", "").strip()
     raw = got.get("MainPID", "").strip()
     pid = int(raw) if raw.isascii() and raw.isdigit() and 0 < int(raw) < 1 << 31 else None
+    up = unitup.up_s(got.get(unitup.PROP, ""), clock()) if state in _ALIVE else None
     out = host.run(["ss", "-Hlnup", "sport = :53"], timeout=PROG_S).out
     own, others = bind_of(out, pid)
     groups = {"/system.slice/dnsmasq.service": "system_dnsmasq", f"/system.slice/{name}": "own_unit"}
     held = tuple(PortHolder(addr=addr, proc=proc, group=group_of(host, pids, groups)) for addr, proc, pids in others)
     system = [str(h.addr) for h in held if h.group == "system_dnsmasq"]
     return DnsBind(active=(state in _ALIVE) if state else None, users=users, intercept=intercept, own=own,
-                   holders=held, host_dns=bool(system) and host_dns(host, system))
+                   holders=held, host_dns=bool(system) and host_dns(host, system), up_s=up)
 
 
 def bind_of(out: str, main_pid: int | None

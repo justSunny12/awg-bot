@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.core.dns.model import MAX_PEER, NETS, SmbService
-from awgbot.proto.types import Addr4, Max, Min, Moment, Net4
+from awgbot.proto.types import Addr4, Max, Min, Moment, Net4, Seconds
 
 DOMAINS: Final = 500                     # доменов в одном вызове — как в каноне своих списков у агента
 DOMAIN: Final = 253                      # знаков в домене
@@ -105,11 +105,13 @@ class ResolverBind:
     `active` — юнит запущен (`ActiveState=active`; слово systemd, которого выпуск не знает, — `None`); `own` — адреса IPv4, на которых порт 53 держит главный
     процесс юнита (среди всех держателей сокета); `foreign` — прочие слушатели порта 53 на адресах IPv4. Слушатель
     на `*` — все адреса обоих семейств, он назван `0.0.0.0`; адреса IPv6 (в том числе `[::]`) и системный резолвер
-    на 127.0.0.53/54 адресам шлюза не мешают — их в ответе нет. Юнит не запущен или его состояние не узнать —
-    слушатели не читаются, оба перечня пусты."""
+    на 127.0.0.53/54 адресам шлюза не мешают — их в ответе нет. `up_s` — сколько целых секунд юнит запущен
+    (`ActiveEnterTimestampMonotonic` против монотонных часов хоста); отметки нет, 0 или она позже «сейчас» — `None`.
+    Юнит не запущен или его состояние не узнать — слушатели не читаются, оба перечня пусты, `up_s` — `None`."""
     active: bool | None
     own: Annotated[tuple[Addr4, ...], Max(LISTENERS)]
     foreign: Annotated[tuple[Listener, ...], Max(LISTENERS)]
+    up_s: Seconds | None
 
 
 Services = Annotated[tuple[SmbService, ...], Max(MAX_PEER)]

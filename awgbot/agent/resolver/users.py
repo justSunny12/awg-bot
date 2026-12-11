@@ -13,7 +13,8 @@
 
 Тревога — по факту, не по одной пробе: первый такт молчания только запоминается, второй подряд —
 тревога (одна неудачная проба людей без DNS не оставляет, а критичная тревога будит
-администратора); восстановление — одно слово. В режиме `public` резолвер не проверяется, а тревога, сказанная в
+администратора); восстановление — одно слово. Пока свой экземпляр в льготе после запуска (вердикт привязки «ждём»),
+проба не судится вовсе. В режиме `public` резолвер не проверяется, а тревога, сказанная в
 `private`, снимается без слов. Отметка «сказано» помнит подсказку: по ней привязка экземпляра решает, назван ли уже
 незапущенный юнит.
 """
@@ -195,7 +196,9 @@ class UsersDns:
             active = None
         return "unit_inactive" if active is False else "no_answer"
 
-    def tick(self) -> None:
+    def tick(self, *, settling: bool) -> None:
+        """`settling` — свой экземпляр только что запущен и ещё занимает адреса (вердикт привязки «ждём»): проба
+        молчит не от беды, такт не в счёт — ни первым тактом молчания, ни восстановлением."""
         dns1, dns2 = self.dns()
         if self.mode(dns1, dns2) != "private":
             self._store.failed_put(False)                # иначе первый отказ после возврата в private — сразу тревога
@@ -207,6 +210,8 @@ class UsersDns:
                 with self._store.tx():
                     self._store.alerted_put(None)
                     self._events.withdraw(THREAD)
+            return
+        if settling:
             return
         addrs = [a for a in dict.fromkeys((dns1, dns2)) if a]
         alive = all(self._net.answers(a) for a in addrs)

@@ -7,7 +7,8 @@
 from __future__ import annotations
 
 import logging
-from typing import Final
+import time
+from typing import Callable, Final
 
 from awgbot.common import timeouts
 from awgbot.core.dns import bind
@@ -38,10 +39,12 @@ def listen_of(text: str | None) -> tuple[Addr4, ...]:
 
 
 class Resolvers:
-    def __init__(self, host: Host, *, users_unit: str) -> None:
-        """`users_unit` — служба резолвера пользователей (окружение юнита службы хоста)."""
+    def __init__(self, host: Host, *, users_unit: str, clock: Callable[[], float] = time.monotonic) -> None:
+        """`users_unit` — служба резолвера пользователей (окружение юнита службы хоста); `clock` — монотонные часы
+        хоста для срока, сколько юнит запущен."""
         self._host: Final = host
         self._users_unit: Final = users_unit
+        self._clock: Final = clock
 
     def users(self) -> UsersDns:
         text = self._conf(USERS_CONF)
@@ -53,8 +56,8 @@ class Resolvers:
         users = listen_of(self._conf(USERS_CONF))
         intercept = listen_of(self._conf(INTERCEPT_CONF))
         if not users and not intercept:                     # судить нечего — и программы звать незачем
-            return DnsBind(active=None, users=(), intercept=(), own=(), holders=(), host_dns=False)
-        return bind.resolver_bind(self._host, self._users_unit, users=users, intercept=intercept)
+            return DnsBind(active=None, users=(), intercept=(), own=(), holders=(), host_dns=False, up_s=None)
+        return bind.resolver_bind(self._host, self._users_unit, users=users, intercept=intercept, clock=self._clock)
 
     def admin(self) -> AdminDns:
         text = self._conf(ADMIN_CONF)

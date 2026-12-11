@@ -257,8 +257,8 @@ class GatewayHost:
     def resolver_bind(self) -> ResolverBind:
         """`lan.resolver_bind`: свой резолвер VPN-транзита держит 127.0.0.1 и адрес шлюза; лежит — не запущен."""
         if not self.resolver_up:
-            return ResolverBind(active=False, own=(), foreign=())
-        return ResolverBind(active=True, own=(Addr4("127.0.0.1"), Addr4(LAN_ADDR)), foreign=())
+            return ResolverBind(active=False, own=(), foreign=(), up_s=None)
+        return ResolverBind(active=True, own=(Addr4("127.0.0.1"), Addr4(LAN_ADDR)), foreign=(), up_s=None)
 
     def gw_table(self) -> GwTable:
         """`fw.gw_table`: таблица `awg_gw_guard` со всеми цепочками и наборами скрипта обвязки."""

@@ -14,7 +14,8 @@ from awgbot.core.lan.model import Listener
 from tests5.kit.core import outcome
 
 MINE = 4242
-SHOW = ["show", "awg-gw-dns.service", "--property=ActiveState", "--property=MainPID"]
+SHOW = ["show", "awg-gw-dns.service", "--property=ActiveState", "--property=MainPID",
+        "--property=ActiveEnterTimestampMonotonic"]
 
 
 def _line(loc: str, *owners: tuple[str, int]) -> str:

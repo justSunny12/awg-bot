@@ -28,7 +28,7 @@ from awgbot.agent.resolver._host import Host
 from awgbot.agent.resolver._net import Net
 from awgbot.agent.resolver.admin import AdminDns
 from awgbot.agent.resolver.api import Api
-from awgbot.agent.resolver.bind import BindWatch, covered
+from awgbot.agent.resolver.bind import BindWatch, Problem, covered, judge
 from awgbot.agent.resolver.model import DNS1, DNS2
 from awgbot.agent.resolver.ops import Resolver
 from awgbot.agent.resolver.store import Store
@@ -54,13 +54,16 @@ def build(base: Base, *, host: Host, peers: peers_api.Ifaces, net: Net) -> Built
     def watch() -> None:
         # порядок прежний: сначала свой резолвер пользователей, затем резолвер администратора; привязка — после
         # резолвера пользователей: его тревога этого же такта о незапущенном юните гасит второе слово о тех же адресах
+        # привязка читается один раз в начале такта: её «ждём» (экземпляр только что запущен) снимает и пробу резолвера
+        # пользователей — молчит он по той же причине
+        fact = bind.fact()
         try:
-            users.tick()
+            users.tick(settling=fact is not None and judge(fact) == "wait")
         finally:
             try:
                 admin.tick()
             finally:
-                bind.tick()
+                bind.tick(fact)
 
     def offer() -> None:
         users.offer()
@@ -72,11 +75,14 @@ def build(base: Base, *, host: Host, peers: peers_api.Ifaces, net: Net) -> Built
 
     def remarks() -> tuple[Remark, ...]:
         out: list[Remark] = []
-        found = users.silent()
+        fact = bind.fact()
+        verdict = None if fact is None else judge(fact)
+        # экземпляр только что запущен и ещё занимает адреса: молчание пробы — не беда, замечания нет
+        found = None if verdict == "wait" else users.silent()
         if found is not None:
             addrs, hint = found
             out.append(Remark(USERS_SILENT, USERS_SILENT_RANK, {"addrs": ", ".join(addrs), "hint": hint}))
-        problem = bind.problem()
+        problem = verdict if isinstance(verdict, Problem) else None
         # незапущенный юнит на адресах пользователей уже назван подсказкой их молчания (`silent` — только в private)
         down = tuple(found[0]) if found is not None and found[1] == "unit_inactive" else ()
         if problem is not None and not covered(problem, down):

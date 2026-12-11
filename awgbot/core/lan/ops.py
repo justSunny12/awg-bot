@@ -11,7 +11,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from typing import Any, Final, Mapping, cast
+import time
+from typing import Any, Callable, Final, Mapping, cast
 
 from awgbot.core.dns import model as dns
 from awgbot.core.job.model import JobHow, JobId, Started
@@ -48,9 +49,11 @@ def _domains(path: str, domains: tuple[str, ...]) -> list[str]:
 
 
 class Lan:
-    def __init__(self, host: Host, jobs: Jobs) -> None:
+    def __init__(self, host: Host, jobs: Jobs, *, clock: Callable[[], float] = time.monotonic) -> None:
+        """`clock` — монотонные часы хоста для срока, сколько юнит своего резолвера запущен."""
         self._host: Final = host
         self._jobs: Final = jobs
+        self._clock: Final = clock
         self._state: Final = LanState(host)
 
     # ── списки VPN-транзита ─────────────────────────────────────────────────
@@ -58,7 +61,7 @@ class Lan:
         return self._state.lists()
 
     def resolver_bind(self) -> ResolverBind:
-        return bind.resolver_bind(self._host)
+        return bind.resolver_bind(self._host, clock=self._clock)
 
     def lists_refresh(self, from_feed: bool) -> Started:
         self._present(LAN_LISTS)

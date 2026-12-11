@@ -14,8 +14,9 @@
 одному «юнит запущен»: адрес мог занять чужой процесс между применениями, и тогда запущенный экземпляр наборы не
 наполняет. Юнит не запущен — отказ; адрес шлюза держит свой экземпляр — работает; адрес шлюза или все адреса держит
 чужой — отказ с его именем и адресом (тем же пояснением, что у отказа применения `lan_port53`); адрес стоит, а
-своего на нём нет — отказ; адреса шлюза на хосте нет — ожидание (`ok=None`, в счёт проблем не идёт). 127.0.0.1
-судится так же, как адрес шлюза (правило `dns_bound` скрипта). Адрес шлюза — из итога обвязки, если он стоит на хосте, иначе адрес той же
+своего на нём нет — отказ, кроме первых `RESOLVER_GRACE_S` секунд после запуска юнита: systemd считает его
+запущенным раньше, чем dnsmasq займёт адреса, и это окно — ожидание; адреса шлюза на хосте нет — тоже ожидание (`ok=None`,
+в счёт проблем не идёт). 127.0.0.1 судится так же, как адрес шлюза (правило `dns_bound` скрипта). Адрес шлюза — из итога обвязки, если он стоит на хосте, иначе адрес той же
 подсети, который стоит (его займёт экземпляр, а обвязка перевыставится).
 
 Сначала читай, потом пиши: все обращения к службе хоста и перевыставление — до своей короткой транзакции записи
@@ -34,7 +35,7 @@ from awgbot.agent.gw.lan.ctx import Ctx
 from awgbot.agent.gw.lan.model import ROUTER_SILENT_S, Transit
 from awgbot.agent.gw.model import Check, CheckCode, Note
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.core.dns.model import Upstream
+from awgbot.core.dns.model import RESOLVER_GRACE_S, Upstream
 from awgbot.core.fw.model import GwLanTable
 from awgbot.core.iface.model import LinkAddrs
 from awgbot.core.lan.model import ListsState
@@ -125,7 +126,9 @@ def _resolver(ctx: Ctx, links: Sequence[LinkAddrs] | None, gw: str | None, named
     """(вердикт, пояснение, запущен ли юнит) по привязке, тем же правилом, что `dns_bound` скрипта: 127.0.0.1 и адрес
     шлюза держит свой экземпляр. `gw` — адрес шлюза в локальной сети, который стоит на хосте (нет — `None`: ждём,
     экземпляр займёт его сам); `named` — что о локальной сети названо (адрес из итога или подсеть; ничего — держать
-    нечего, кроме 127.0.0.1); `moving` — обвязка перевыставляется в этом такте (адрес только что сменился)."""
+    нечего, кроме 127.0.0.1); `moving` — обвязка перевыставляется в этом такте (адрес только что сменился). Адрес,
+    который не держит никто, пока юнит запущен меньше `RESOLVER_GRACE_S` секунд, — ожидание, а не отказ: dnsmasq ещё
+    занимает адреса. Чужой держатель — отказ сразу; сколько юнит запущен, не узнать — льготы нет."""
     try:
         bind = ctx.host.resolver()
     except HostRefused:
@@ -135,6 +138,7 @@ def _resolver(ctx: Ctx, links: Sequence[LinkAddrs] | None, gw: str | None, named
     if not bind.active:
         return False, Note("down", names=(RESOLVER,)), False
     own = {str(a) for a in bind.own}
+    fresh = bind.up_s is not None and bind.up_s < RESOLVER_GRACE_S
 
     def gap(addr: str) -> Note | None:
         """Чего не хватает на адресе: держит свой — ничего; чужой (на нём или на всех) — он; никто — адреса."""
@@ -146,10 +150,12 @@ def _resolver(ctx: Ctx, links: Sequence[LinkAddrs] | None, gw: str | None, named
         return Note("missing", names=(addr,))
 
     why = gap(LOOPBACK)
-    if why is not None:
+    if why is not None and not (fresh and why.code == "missing"):
         return False, why, True
+    # 127.0.0.1 в льготе ещё свободен — ждём, но чужого на адресе шлюза это не прячет
+    wait = None if why is None else Note("pending", names=(LOOPBACK,))
     if not named:
-        return True, None, True
+        return (True, None, True) if wait is None else (None, wait, True)
     if links is None:
         return None, Note("unread"), True
     if gw is None:
@@ -159,8 +165,8 @@ def _resolver(ctx: Ctx, links: Sequence[LinkAddrs] | None, gw: str | None, named
         return None, Note("pending", names=(named,)), True
     why = gap(gw)
     if why is None:
-        return True, None, True
-    if why.code == "missing" and moving:
+        return (True, None, True) if wait is None else (None, wait, True)
+    if why.code == "missing" and (moving or fresh):
         return None, Note("pending", names=(gw,)), True
     return False, why, True
 

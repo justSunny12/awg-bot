@@ -115,6 +115,7 @@ class Scene:
         self.resolver = "active"                            # юнит своего резолвера (`lan.resolver_bind`)
         self.resolver_own: tuple[str, ...] | None = None    # адреса, которые он держит; None — 127.0.0.1 и `lan_addrs`
         self.foreign: tuple[Listener, ...] = ()             # чужие слушатели порта 53
+        self.resolver_up_s: int | None = None               # сколько секунд юнит запущен; None — не узнать
         self.lan_chains: tuple[str, ...] = ("prerouting", "forward")    # цепочки таблицы `awg_lan`, когда она есть
         self.addr_on = LAN_IF                                # интерфейс, на котором сейчас адрес шлюза в локальной сети
         self.lan_addrs: tuple[str, ...] = (LAN_ADDR + "/24",)  # адреса на нём (пусто — адрес ещё не пришёл)
@@ -184,7 +185,8 @@ class Scene:
         own = self.resolver_own if self.resolver_own is not None else \
             ("127.0.0.1", *(a.split("/", 1)[0] for a in self.lan_addrs))
         return ResolverBind(active=self.resolver == "active" if self.resolver else None,
-                            own=tuple(own) if self.resolver == "active" else (), foreign=self.foreign)  # type: ignore[arg-type]
+                            own=tuple(own) if self.resolver == "active" else (), foreign=self.foreign,  # type: ignore[arg-type]
+                            up_s=self.resolver_up_s if self.resolver == "active" else None)
 
     def _refresh(self, from_feed: bool) -> Started:
         self.lists_runs.append(from_feed)

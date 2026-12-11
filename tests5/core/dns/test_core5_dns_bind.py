@@ -19,7 +19,8 @@ from tests5.core.dns._make import USERS_CONF
 from tests5.kit.core import outcome
 
 MINE = 4242
-SHOW = ["show", "awgbot-dns.service", "--property=ActiveState", "--property=MainPID"]
+SHOW = ["show", "awgbot-dns.service", "--property=ActiveState", "--property=MainPID",
+        "--property=ActiveEnterTimestampMonotonic"]
 SS = ["-Hlnup", "sport = :53"]
 INTERCEPT_CONF = "/etc/awgbot-dns/conf.d/awgbot-intercept.conf"
 USERS, CATCH = "10.8.1.1", "10.255.53.1"
