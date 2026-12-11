@@ -153,8 +153,10 @@ def test_a_relayed_copy_names_the_gateway():
 
 def test_the_promoted_interface_does_not_promise_a_restart_already_done():
     base = ("🚚 <b>Основным интерфейсом назначен <code>awg1</code></b>\n"
-            "Новые устройства будут создаваться на нём. Прежний интерфейс остановлен и исключён из автозагрузки "
-            "(его конфигурация сохранена в резервную копию)")
+            "Новые устройства будут создаваться на нём. Прежний интерфейс будет остановлен и исключён из автозагрузки "
+            "(конфиг будет сохранён с расширением <code>.conf.old</code>)")
     assert _shown(ev.evt_migration_promoted, "", {"interface": "awg1"}) == base
+    named = _shown(ev.evt_migration_promoted, "", {"interface": "awg1", "former": "awg0"})
+    assert "<code>awg0</code>" in named and "<code>awg0.conf.old</code>" in named, named
     assert _shown(ev.evt_migration_promoted, "", {"interface": "awg1", "dns": "192.0.2.53"}) == (
         base + "\n🔒 DNS пользователей — локальный резолвер <code>192.0.2.53</code>")

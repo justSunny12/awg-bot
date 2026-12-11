@@ -158,7 +158,9 @@ class Ifaces(Protocol):
         хоста. Запись строки `peer_iface` — в этой же операции и только поднятому интерфейсу: конфиг уже был
         (`created` ложно) — юнит не активен — `failed{why: down, active}` (`active` — слово systemd, `activating` — ещё
         поднимается; включённость не проверяется), systemd о юните молчит — отказ службы хоста `unit.iface_state`.
-        Порт приёма в ответе — итог задания. Имя основного — `failed{why: main}`; исполнитель
+        Порт приёма в ответе — итог задания. Имя основного, а также прежнего основного, пока стоит его строка (и
+        после гашения: конфиг ушёл из каталога, а строка — нет), — `failed{why: main}`, служба хоста не спрашивается;
+        исполнитель
         отказал или снят по сроку — `failed{why: script, end, ran_why, detail}`; идёт такое же задание —
         `unavailable{via: core, code: busy, why: job, kind: ifdefine}`."""
 
@@ -174,6 +176,15 @@ class Ifaces(Protocol):
         снимается, только когда настройка имени её догнала). «Действует после перезапуска» — только о холодных
         настройках; перезапуск службы назначает `migration`. Не интерфейс окна — `failed{why: no_iface}`; порт
         не прочитан — отказ службы хоста, ничего не записано."""
+
+    @act
+    @internal
+    def main_settle(self) -> bool:
+        """Дописать настройки основного интерфейса, если они не догнали строку `main` после финала (как шаг старта,
+        но строка `main` не снимается: её снимает только старт). `True` — настройка имени равна строке `main` или
+        строки нет (служба хоста не спрашивается); `False` — запись настроек не удалась. Порт не прочитан — отказ
+        службы хоста, ничего не записано. Зовёт уборка прежнего основного первой: скрипты хоста читают настройки из
+        файла, и гасить прежний, пока они называют его основным, нельзя."""
 
     @act
     @internal
@@ -257,8 +268,9 @@ class Api(Service, Ifaces, Protocol):
 
 
 # операции, которые исполняет каждая роль (`kernel.wiring.ModuleDef.api`); у шлюза договор — `Service`
-_IFACES: Final = frozenset({"ifaces", "former", "ifaces_strict", "iface_names", "iface", "params", "occupied", "iface_define",
-                            "iface_promote", "iface_retire", "iface_drop", "put", "drop", "sweep",
+_IFACES: Final = frozenset({"ifaces", "former", "ifaces_strict", "iface_names", "iface", "params", "occupied",
+                            "iface_define", "iface_promote", "main_settle", "iface_retire", "iface_drop", "put", "drop",
+                            "sweep",
                             "heads", "show", "live_addrs", "link_live"})
 _SERVICE: Final = frozenset({"alive", "alive_refresh", "restart"})
 SERVED: Final = {"server": _IFACES | _SERVICE, "gateway": _SERVICE}

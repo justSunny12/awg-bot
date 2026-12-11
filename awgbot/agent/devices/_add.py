@@ -86,6 +86,10 @@ def birth(core: Core, *, profile: ProfileId, name: str, lane: Lane, prefix: str,
             if main_only and stored:
                 # до перезапуска настройки — от уходящего интерфейса: устройство на нём не работало бы
                 raise busy(RESTART)
+            if not stored and core.relocation.get().state().restart_pending:
+                # повышение закоммитило отметку после проверки до замка: запись на основном легла бы без двойника
+                # на интерфейс, который погаснет, — его сверка записей уже прошла и этой записи не видела
+                raise busy(RESTART)
             device = core.store.insert(profile=profile, name=name, private_key=private, public_key=public,
                                        preshared_key=psk, address=address, iface=stored,
                                        at=core.clock.moment(),
@@ -196,7 +200,9 @@ def admin_device(core: Core, again: bool) -> Device:
                 raise failed(ISSUED)
             lane = peering.lanes()[0]
             if asked is not None and asked[0] == lane.name:
-                device = birth(core, profile=prof.id, name="", lane=lane, prefix=asked[1], bootstrap=True)
+                # полоса взята как основная: повышение, вставшее до транзакции рождения, — ожидание перезапуска
+                device = birth(core, profile=prof.id, name="", lane=lane, prefix=asked[1], bootstrap=True,
+                               main_only=True)
                 break
         # выдавать нужно, а подсети нет: спросить её вне замка и пройти проверки заново
         asked = (lane.name, peering.prefix(lane.name))

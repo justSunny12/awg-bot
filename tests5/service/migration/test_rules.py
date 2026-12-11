@@ -151,7 +151,7 @@ def test_the_moved_device_is_told_to_whoever_holds_its_config():
 def test_the_promoted_interface_is_told_to_the_admin_with_its_resolver():
     cat = shipped()
     assert cat.audience("evt_migration_promoted") == ("admin",)
-    assert cat.fields("evt_migration_promoted") == {"interface": "str", "dns": "address?"}
+    assert cat.fields("evt_migration_promoted") == {"interface": "str", "dns": "address?", "former": "ifname?"}
 
 
 def test_the_kernel_waits_variants():

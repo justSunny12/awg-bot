@@ -121,7 +121,8 @@ def refuse_blocked(c: Ctx) -> None:
 # ── выбор имени, подсети и порта ─────────────────────────────────────────────
 
 def _free_name(c: Ctx, heads: list[Head]) -> str:
-    busy = {str(main(c).name)} | {str(h.name) for h in heads}
+    # прежний основной занимает имя, пока стоит его строка, — и после гашения, когда каталог его уже не называет
+    busy = {str(main(c).name)} | {str(h.name) for h in heads} | {str(i.name) for i in c.peers.former()}
     return next((n for n in IF_CANDIDATES if n not in busy), "")
 
 

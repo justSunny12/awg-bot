@@ -1763,6 +1763,7 @@ ttl = "24h"
 [evt_migration_promoted.fields]
 interface = "str"
 dns = "address?"
+former = "ifname?"                       # прежний основной: гаснет после слова, конфиг — `<имя>.conf.old`
 [evt_migration_promoted.sample]
 interface = "awg1"
 

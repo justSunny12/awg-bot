@@ -123,15 +123,19 @@ def test_a_refused_forget_keeps_the_row_and_the_next_tick_finishes_without_a_sec
     assert q not in {int(d.id) for d in w.devices.all()} and w.peers.old == []
 
 
-def test_a_refused_retire_does_not_repeat_the_resolver(w):
+def test_a_refused_retire_does_not_repeat_the_resolver_once_its_address_is_off(w):
+    """Адрес резолвера снимается до гашения; снятый этим процессом не снимается заново, пока повтор ждёт гашения;
+    строка и записи стоят, пока прежний не погашен."""
     _moving(w)
     _admin(w, w.migration.finish)
     _refuse_retire(w)
     w.rebuild()
     w.start("migration")
     w.tick("migration.watch")
-    assert w.resolver.calls_of("moving_promote") == [{"old": MAIN}] or \
-        len(w.resolver.calls_of("moving_promote")) == 1, "резолвер повторяется, пока гашение отказывает"
+    w.tick("migration.watch")
+    assert w.resolver.calls_of("moving_promote") == [{"old": MAIN}] * 2, \
+        "финал и старт — и только: резолвер повторяется, пока гашение отказывает"
+    assert len(w.peers.api.calls_of("iface_retire")) == 3 and MAIN in w.peers.old
 
 
 def test_a_refusal_in_the_middle_of_cancel_leaves_nothing(w, monkeypatch):
@@ -153,6 +157,8 @@ def test_a_refusal_in_the_middle_of_cancel_leaves_nothing(w, monkeypatch):
 
 
 def test_a_device_born_in_the_window_past_the_plan_stays_one_record_on_main(w, monkeypatch):
+    """Пара родилась, пока закрывались прежние: первое завершение её не закрыло и не повышает (сверка по базе в
+    транзакции повышения), второе закрывает — на новом основном одна запись."""
     p, _ = _moving(w)
     from awgbot.agent.migration import _exits
     real = _exits._close
@@ -163,11 +169,46 @@ def test_a_device_born_in_the_window_past_the_plan_stays_one_record_on_main(w, m
             born.append(int(w.dev(p, "Late")))
         return real(c, old, twin, keys)
     monkeypatch.setattr(_exits, "_close", close)
-    _admin(w, w.migration.finish)
+    first = _admin(w, w.migration.finish)
+    assert first.promoted is None and first.failed == [born[0]], first
+    assert w.migration.state().stage == "running", "повышение при паре, родившейся после плана"
+    assert w.peers.api.calls_of("iface_promote") == []
+    monkeypatch.setattr(_exits, "_close", real)
+    second = _admin(w, w.migration.finish)
+    assert second.promoted == NEXT and second.failed == [], second
     w.rebuild()
     w.start("migration")
     late = [d for d in w.devices.all() if d.name == "Late"]
     assert [(d.iface, d.twin_of) for d in late] == [(NEXT, None)], late
+
+
+def test_a_device_born_on_main_past_the_plan_without_a_twin_holds_the_promotion(w, monkeypatch):
+    """Устройство родилось на основном, пока закрывались пары, а его двойник не встал: первое завершение не
+    повышает и называет запись, второе рождает двойника и повышает."""
+    p, _ = _moving(w)
+    from awgbot.agent.kernel.host import HostRefused
+    from awgbot.agent.migration import _exits, _start
+    from awgbot.proto.errors import HostRefusal
+    real = _exits._close
+    born: list[int] = []
+
+    def refused(*a, **kw):
+        raise HostRefused(HostRefusal(op="peer.put", code="unavailable"))
+
+    def close(c, old, twin, keys):
+        if not born:
+            with monkeypatch.context() as m:
+                m.setattr(_start, "birth", refused)
+                born.append(int(w.dev(p, "Late")))
+        return real(c, old, twin, keys)
+    monkeypatch.setattr(_exits, "_close", close)
+    first = _admin(w, w.migration.finish)
+    assert first.promoted is None and first.failed == [born[0]], first
+    late = [d for d in w.devices.all() if d.name == "Late"]
+    assert [(int(d.id), d.iface, d.twin_of) for d in late] == [(born[0], MAIN, None)], late
+    monkeypatch.setattr(_exits, "_close", real)
+    second = _admin(w, w.migration.finish)
+    assert second.promoted == NEXT and second.failed == [], second
 
 
 def test_a_retire_that_put_the_interface_down_but_failed_on_autostart_is_repeated(w):

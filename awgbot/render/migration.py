@@ -81,18 +81,21 @@ def migration_needed(generation: int, applied: int) -> str:
             "следующей сменой ядра не встанут: переезд держит только два интерфейса сразу")
 
 
-def migration_promoted(iface: str, dns: str = "") -> str:
+def migration_promoted(iface: str, dns: str = "", former: str = "") -> str:
     """Новый интерфейс стал основным. Событие выпускается уже после перезапуска службы — обещания
-    перезапуститься в словах нет."""
+    перезапуститься в словах нет; прежний гасится после слова — о нём будущим временем."""
+    old = (f"Прежний интерфейс <code>{esc_q(former)}</code> будет остановлен и исключён из автозагрузки "
+           f"(конфиг будет сохранён как <code>{esc_q(former)}.conf.old</code>)" if former else
+           "Прежний интерфейс будет остановлен и исключён из автозагрузки "
+           "(конфиг будет сохранён с расширением <code>.conf.old</code>)")
     return (f"🚚 <b>Основным интерфейсом назначен <code>{esc_q(iface)}</code></b>\n"
-            "Новые устройства будут создаваться на нём. Прежний интерфейс остановлен и исключён из автозагрузки "
-            "(его конфигурация сохранена в резервную копию)"
+            f"Новые устройства будут создаваться на нём. {old}"
             + (f"\n🔒 DNS пользователей — локальный резолвер <code>{esc_q(dns)}</code>" if dns else ""))
 
 
 @template(ev.evt_migration_promoted)
 def _promoted(s: Shown) -> str:
-    return migration_promoted(text(s, "interface"), text(s, "dns"))
+    return migration_promoted(text(s, "interface"), text(s, "dns"), text(s, "former"))
 
 
 @template(ev.evt_migration_device_moved)

@@ -14,7 +14,6 @@
 from __future__ import annotations
 
 import copy
-import dataclasses
 
 import pytest
 
@@ -119,12 +118,9 @@ def test_a_move_that_rekeys_a_pair_half_on_the_former_main_refuses_no_iface_and_
     _refused_untouched(w, seen, lambda: w.devices.move(target, c))
 
 
-def test_a_move_without_rekey_of_a_record_on_the_former_main_goes_without_the_host(w):
+def test_a_move_without_rekey_of_a_record_on_the_former_main_refuses_no_iface_and_changes_nothing(w):
+    """Запись погаснет вместе с прежним основным: отдавать её человеку нельзя и без перевыпуска."""
     c = w.user(702, "C")
     d = _former(w)
-    seen = _Seen(w, [d])
-    moved = w.devices.move(d, c)
-    assert (moved.rekeyed, moved.device.profile, moved.device.iface) == (False, c, MAIN)
-    assert w.devices.secret(d) == dataclasses.replace(seen.secrets[d], profile=c), "ключи сменились без перевыпуска"
-    assert w.wires.peers == seen.peers
-    assert seen.new_calls(w, "put") == [] and seen.new_calls(w, "drop") == []
+    _refused_untouched(w, _Seen(w, [d]), lambda: w.devices.move(d, c))
+    assert w.devices.get(d).profile != c

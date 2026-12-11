@@ -12,8 +12,8 @@
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста; тестам — по протоколу `_host.Host`:
   `awg_gen`, `awg_gen_put`, `restart`, `awg_prune`, `defining` — над `host.*`, `unit.restart`, `job.running`);
-- `peers` — `ifaces` (основной первым; окно переезда — роль `moving`, прежний основной — `old`), `iface_names`,
-  `heads`, `params`, `iface_define`, `iface_promote`, `iface_retire`, `iface_drop`; `devices` — `all`, `wire`,
+- `peers` — `ifaces` (основной первым, затем окно переезда — роль `moving`), `former` (прежний основной — `old`),
+  `iface_names`, `heads`, `params`, `iface_define`, `iface_promote`, `main_settle`, `iface_retire`, `iface_drop`; `devices` — `all`, `wire`,
   `of_profile`, `twin_add`, `twin_drop`, `twin_keep`, `forget`; `users` — `service`, `person`; `traffic` — `handshakes`, `poll_now`; `resolver` — `moving_start`,
   `moving_promote`, `users`; `configs` — `protocol_put` (финал переезда сменой ядра); `slots` —
   `by_device`, `device_put`, `keep_device_moved`; `identity` — `code_retarget`;

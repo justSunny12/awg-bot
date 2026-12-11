@@ -147,8 +147,8 @@ WANT = {
                                    "link_live")},
     "params": Want("read", secret=True),
     "ifaces_strict": Want("read", ADMINS),
-    **{op: Want("act") for op in ("iface_define", "iface_promote", "iface_retire", "iface_drop", "put", "drop",
-                                  "sweep")},
+    **{op: Want("act") for op in ("iface_define", "iface_promote", "main_settle", "iface_retire", "iface_drop", "put",
+                                  "drop", "sweep")},
 }
 
 

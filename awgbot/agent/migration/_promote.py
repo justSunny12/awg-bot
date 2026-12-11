@@ -12,6 +12,12 @@
 старт после перезапуска снимает отметку, гасит прежний основной (его роль у `peers` — `old`: сменой ролей он стал
 таким при повышении; окном переезда он не считается) и говорит администратору, какой интерфейс стал основным. Любой старт процесса после
 завершения — и есть перезапуск: настройки перечитаны.
+
+Уборка прежнего основного идёт по порядку: настройки основного догнали строку `main` → адрес резолвера его подсети
+снят → интерфейс погашен → записи на нём сняты → строка прочь. Настройки первыми: скрипты хоста читают их из файла, и
+погашенный прежний при настройках, всё ещё называющих его основным, оставил бы хост без основного. Резолвер — до
+гашения: погашенный интерфейс с адресом, который резолвер ещё слушает, может не дать ему подняться. Отказ снятия
+адреса гашение не держит (как в выпуске 4.2.0): держит только записи и строку — по строке повтор найдёт прежний.
 """
 from __future__ import annotations
 
@@ -22,7 +28,7 @@ from typing import Callable, Final
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.migration import _gen, _state
 from awgbot.agent.migration._ctx import Ctx
-from awgbot.agent.migration._view import main, window
+from awgbot.agent.migration._view import main, migratable, pairs, window
 from awgbot.agent.migration.jobs import RESTART_JOB
 from awgbot.agent.migration.model import RESTART_AFTER_S
 from awgbot.agent.peers.model import Iface
@@ -47,10 +53,35 @@ class Promoted:
     generation_next: bool
 
 
-def promote(c: Ctx, win: Iface) -> Promoted | None:
+@dataclass(frozen=True)
+class Left:
+    """Повышения нет: после закрытия пар на прежнем основном есть записи, которым двойник положен, — номера в
+    форме `Finished.failed` (двойник незакрытой пары, запись без двойника)."""
+    ids: list[int]
+
+
+class _Unsettled(Exception):
+    def __init__(self, ids: list[int]) -> None:
+        super().__init__(ids)
+        self.ids = ids
+
+
+def _unsettled(c: Ctx, new: str) -> list[int]:
+    """Записи без двойника на новом основном — по базе, в транзакции повышения: незакрытые пары (номер двойника) и
+    записи, которым двойник положен, а его нет (номер записи). Рождение на основном в своей транзакции сверяет
+    отметку ожидания перезапуска (`devices`), так что запись либо уже видна здесь, либо родиться не сможет."""
+    p = pairs(c)
+    twinless = [int(d.id) for d in migratable(c, p, new) if int(d.id) not in p.twins]
+    return sorted(twinless) + [t for _, t in sorted(p.twins.items())]
+
+
+def promote(c: Ctx, win: Iface) -> Promoted | Left | None:
     """Все пары закрыты: переезд выключается, окно — основным. Намерение — первым, одной транзакцией с выключением:
     отметка ожидания перезапуска (с этого коммита выдача устройств держится — окна, в которое устройство рождалось
-    бы на уходящем интерфейсе без двойника, нет) и, при переезде сменой ядра, отметка недописанного поколения; затем
+    бы на уходящем интерфейсе без двойника, нет) и, при переезде сменой ядра, отметка недописанного поколения. В той
+    же транзакции, после записи отметок (замок записи уже взят — рождение не встанет между сверкой и коммитом), —
+    сверка по базе: запись, родившаяся на прежнем основном после плана завершения, без двойника на новом погасла бы
+    вместе с ним; есть такие — транзакция откатывается, повышения нет, ответ — `Left` с их номерами. Затем
     `iface_promote`, перезапуск, хвост. Файл поколения не прочитан — повышения нет: «не узнать» — не «переезд
     кнопкой», а повышение без поколения оставило бы основным интерфейс, о котором файл хоста врёт. Отказ
     `iface_promote` снимает обе отметки. Интерфейс окна в обоих случаях остаётся поднятым. `None` — не повышен.
@@ -68,11 +99,20 @@ def promote(c: Ctx, win: Iface) -> Promoted | None:
         return None
     target = _state.driven_target(g)
     at = c.clock.after(RESTART_AFTER_S)
-    with c.store.tx():
-        _off(c)
-        c.store.restart_put(new, str(at))
-        if target is not None:
-            c.store.gen_due_put(target, s.protocol_id or "")
+    try:
+        # замок записи — с первой строки: сверка ниже не должна зависеть от того, что первым в транзакции стоит запись
+        with c.store.tx(immediate=True):
+            _off(c)
+            c.store.restart_put(new, str(at))
+            if target is not None:
+                c.store.gen_due_put(target, s.protocol_id or "")
+            left = _unsettled(c, new)
+            if left:
+                raise _Unsettled(left)
+    except _Unsettled as e:
+        log.warning("переезд: на прежнем основном есть записи без двойника на %s — повышения нет, их доберёт "
+                    "повтор завершения: %s", new, e.ids)
+        return Left(e.ids)
     try:
         c.peers.iface_promote(IfName(new))
     except Exception as e:
@@ -188,7 +228,13 @@ def decide(c: Ctx) -> None:
                     got.append(str(users.dns1))          # DNS пользователей — свой резолвер
             # адрес DNS — украшение слова: его отказ не должен держать отметку (выдача устройств ждёт её снятия)
             alone("резолвер пользователей не прочитан", dns)
-            c.tail.tell = (iface, got[0] if got else "")
+            gone: list[str] = []
+
+            def former() -> None:
+                gone.extend(str(i.name) for i in c.peers.former() if str(i.name) != iface)
+            # имя прежнего — тоже украшение слова: без него слово уходит без имени
+            alone("прежний основной не прочитан", former)
+            c.tail.tell = (iface, got[0] if got else "", gone[0] if gone else "")
         else:
             with c.store.tx():
                 c.store.restart_put("", "")
@@ -204,10 +250,12 @@ def tell(c: Ctx) -> None:
     петлю перезапусков."""
     if c.tail.tell is None:
         return
-    iface, dns = c.tail.tell
+    iface, dns, former = c.tail.tell
     fields: dict[str, object] = {"interface": iface}
     if dns:
         fields["dns"] = dns
+    if former:
+        fields["former"] = former
     with c.store.tx():
         c.store.restart_put("", "")
         c.events.emit(ev.evt_migration_promoted, "", fields)
@@ -215,53 +263,25 @@ def tell(c: Ctx) -> None:
 
 
 def retire_old(c: Ctx) -> None:
-    """Прежний основной после повышения (строка `old` у `peers`): погасить (гашение повторяемо — и после обрыва
-    дальше, и после отказа снятия с автозагрузки), затем снять адрес резолвера его подсети ещё раз (отказ снятия на финале иначе остался бы
-    навсегда), записи, оставшиеся на нём, — `devices.forget` (пира нет — интерфейса нет), и последней — строку
-    (`peers.iface_drop`). Гашение отказало — повтор тактом, резолвер не трогается; снятие адреса резолвера отказало —
-    переезд не доведён: строка и записи стоят, повтор тактом снимет адрес и доснимет их; обрыв или отказ на записях —
-    строка стоит, повтор доснимет записи. До перезапуска (отметка ожидания стоит) не трогается — процесс ещё
-    считает его основным. Осталось ли что доводить, помнит процесс (`Tail.old`): такт в покое сюда не заходит.
-    Отказы подряд — серия: после `OLD_RETRY_FREE` повтор ждёт срока из `OLD_RETRY_GAP_S`, строка журнала — раз на
-    серию для каждого шага (повторы — отладочной), удача сбрасывает серию. Погашенный этим процессом повтор не
-    гасит заново (`Tail.old_gone`)."""
+    """Прежний основной после повышения (строка `old` у `peers`), по порядку: настройки основного дописаны
+    (`peers.main_settle`; не дописаны — прежний не трогается: скрипты хоста читают их из файла), адрес резолвера его
+    подсети снят ещё раз (отказ снятия на финале иначе остался бы навсегда), интерфейс погашен (гашение повторяемо —
+    и после обрыва дальше, и после отказа снятия с автозагрузки), записи, оставшиеся на нём, — `devices.forget` (пира
+    нет — интерфейса нет), и последней — строка (`peers.iface_drop`). Снятие адреса отказало — гашение всё равно
+    идёт, а записи и строка стоят: переезд не доведён, повтор тактом снимет адрес и доснимет их; гашение отказало —
+    повтор тактом; обрыв или отказ на записях — строка стоит, повтор доснимет записи. До перезапуска (отметка
+    ожидания стоит) не трогается — процесс ещё считает его основным. Осталось ли что доводить, помнит процесс
+    (`Tail.old`): такт в покое сюда не заходит. Отказы подряд — серия: после `OLD_RETRY_FREE` повтор ждёт срока из
+    `OLD_RETRY_GAP_S`, строка журнала — раз на серию для каждого шага (повторы — отладочной), удача сбрасывает
+    серию. Погашенный этим процессом повтор не гасит заново (`Tail.old_gone`)."""
     if c.store.restart():
         return
     if c.tail.old_at and not c.clock.passed(c.tail.old_at):
         return
-    left = False
-    for one in c.peers.former():
-        name = one.name
-        if str(name) not in c.tail.old_gone:
-            try:
-                # повторяемая: опущенный, но не снятый с автозагрузки интерфейс поднялся бы после перезагрузки
-                c.peers.iface_retire(name)
-            except (ApiError, HostRefused) as e:
-                _missed(c, f"retire {name}", "переезд: прежний интерфейс %s не погашен (повтор позже): %s", name, e)
-                left = True
-                continue
-            c.tail.old_gone.add(str(name))
-        try:
-            c.resolver.moving_promote(name)
-        except (ApiError, HostRefused) as e:
-            # DNS пользователей не переведён — переезд не доведён: строка прежнего стоит (резолвер ищет его среди
-            # интерфейсов `peers`, и без строки повтор было бы не позвать), записи на нём не снимаются
-            _missed(c, f"dns {name}", "переезд: адрес резолвера прежнего интерфейса %s не снят (повтор позже): %s",
-                    name, e)
-            left = True
-            continue
-        try:
-            for d in c.devices.all():
-                if str(d.iface) == str(name):
-                    c.devices.forget(d.id)
-                    log.info("переезд: запись устройства %s ушла с прежним интерфейсом %s", d.id, name)
-            c.peers.iface_drop(name)
-            # имя свободно: следующий переезд может вернуть его прежним основным, и того гасить заново
-            c.tail.old_gone.discard(str(name))
-        except Exception as e:                              # noqa: BLE001 — такт наблюдения идёт дальше
-            _missed(c, f"records {name}", "переезд: записи прежнего интерфейса %s сняты не все (повтор позже): %s",
-                    name, e)
-            left = True
+    former = c.peers.former()
+    left = bool(former) and not _settled(c, former)
+    for one in [] if left else former:
+        left = _retire_one(c, one.name) or left
     c.tail.old = left
     if not left:
         c.tail.old_fails, c.tail.old_at = 0, ""
@@ -273,13 +293,67 @@ def retire_old(c: Ctx) -> None:
         c.tail.old_at = str(c.clock.after(gaps[min(c.tail.old_fails - OLD_RETRY_FREE, len(gaps) - 1)]))
 
 
-def _missed(c: Ctx, key: str, what: str, name: object, e: Exception) -> None:
+def _settled(c: Ctx, former: list[Iface]) -> bool:
+    """Настройки основного догнали строку `main`: без них погашенный прежний остался бы основным в файле настроек."""
+    try:
+        if c.peers.main_settle():
+            return True
+        why: object = "запись настроек не удалась"
+    except (ApiError, HostRefused) as e:
+        why = e
+    _missed(c, "settings", "переезд: настройки основного интерфейса не дописаны — прежний %s не гасится (повтор "
+                           "позже): %s", ", ".join(str(i.name) for i in former), why)
+    return False
+
+
+def _retire_one(c: Ctx, name: IfName) -> bool:
+    """Шаги уборки одного прежнего основного после настроек; `True` — что-то осталось на повтор."""
+    left = False
+    try:
+        # снятый этим процессом адрес не снимается заново, пока повтор ждёт гашения: каждое снятие читает состояние
+        # резолвера у службы хоста, а вернуть адрес прежнего некому — он вышел из интерфейсов сервера
+        if str(name) not in c.tail.old_dns:
+            c.resolver.moving_promote(name)
+            c.tail.old_dns.add(str(name))
+    except (ApiError, HostRefused, OSError) as e:
+        # DNS пользователей не переведён — переезд не доведён: строка прежнего стоит (резолвер находит его через
+        # `peers.former`, и без строки повтор было бы не позвать), записи на нём не снимаются; гашение идёт
+        _missed(c, f"dns {name}", "переезд: адрес резолвера прежнего интерфейса %s не снят (повтор позже): %s",
+                name, e)
+        left = True
+    if str(name) not in c.tail.old_gone:
+        try:
+            # повторяемая: опущенный, но не снятый с автозагрузки интерфейс поднялся бы после перезагрузки
+            c.peers.iface_retire(name)
+        except (ApiError, HostRefused) as e:
+            _missed(c, f"retire {name}", "переезд: прежний интерфейс %s не погашен (повтор позже): %s", name, e)
+            return True
+        c.tail.old_gone.add(str(name))
+    if left:
+        return True
+    try:
+        for d in c.devices.all():
+            if str(d.iface) == str(name):
+                c.devices.forget(d.id)
+                log.info("переезд: запись устройства %s ушла с прежним интерфейсом %s", d.id, name)
+        c.peers.iface_drop(name)
+        # имя свободно: следующий переезд может вернуть его прежним основным, и того гасить заново
+        c.tail.old_gone.discard(str(name))
+        c.tail.old_dns.discard(str(name))
+    except Exception as e:                                  # noqa: BLE001 — такт наблюдения идёт дальше
+        _missed(c, f"records {name}", "переезд: записи прежнего интерфейса %s сняты не все (повтор позже): %s",
+                name, e)
+        return True
+    return False
+
+
+def _missed(c: Ctx, key: str, what: str, *args: object) -> None:
     """Отказ шага доводки прежнего основного: предупреждение — первый раз в серии, повторы — отладочной строкой."""
     if key in c.tail.old_said:
-        log.debug(what, name, e)
+        log.debug(what, *args)
         return
     c.tail.old_said.add(key)
-    log.warning(what, name, e)
+    log.warning(what, *args)
 
 
 def needed(c: Ctx) -> None:
@@ -293,4 +367,4 @@ def needed(c: Ctx) -> None:
         c.events.emit(ev.evt_migration_needed, "ready", {"generation": g.target, "applied": g.applied})
 
 
-__all__ = ["OLD_RETRY_FREE", "OLD_RETRY_GAP_S", "Promoted", "after_restart", "alone", "decide", "tell", "needed", "promote", "restart_tick"]
+__all__ = ["OLD_RETRY_FREE", "OLD_RETRY_GAP_S", "Left", "Promoted", "after_restart", "alone", "decide", "tell", "needed", "promote", "restart_tick"]

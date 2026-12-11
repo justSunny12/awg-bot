@@ -19,6 +19,7 @@ from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.devices._core import Core, failed
 from awgbot.agent.devices._rekey import Keys, rekey_pair, restore
 from awgbot.agent.devices._say import ref
+from awgbot.agent.devices._twin import NO_IFACE
 from awgbot.agent.devices.model import GATEWAY, HOLDER, NO_KEY, NO_SEAT, OWN_DEVICE, Moved
 from awgbot.agent.devices.store import Row
 from awgbot.agent.users.model import Profile
@@ -45,6 +46,18 @@ def _same(now: Row, was: Row, profile: ProfileId) -> None:
         raise failed(OWN_DEVICE)
     if _sides(now) != _sides(was):
         raise ApiError("stale")                          # код предъявлен или держатель стал владельцем
+
+
+def _served(core: Core, rows: list[Row]) -> None:
+    """Запись пары не на интерфейсе, где живут записи устройств (прежний основной после переезда), — `no_iface`:
+    она погаснет вместе с интерфейсом, и человеку её не отдают. В транзакции перевода: повышение, вставшее после
+    первого чтения строки, переименовывает записи своей транзакцией — здесь видно уже итоговое имя."""
+    lanes = tuple(core.peering.get().lanes())
+    served = {x.name for x in lanes}
+    for rec in rows:
+        iface = core.iface(rec["iface"], lanes)
+        if iface not in served:
+            raise failed(NO_IFACE, iface=iface)
 
 
 def move(core: Core, device: DeviceId, profile: ProfileId, add_slot: bool) -> Moved:
@@ -87,6 +100,7 @@ def _move(core: Core, device: DeviceId, profile: ProfileId, add_slot: bool) -> M
         with core.store.tx(immediate=True):
             rows = core.pair(core.must(device))
             _same(rows[0], row, profile)
+            _served(core, rows)
             # предел — под замком: правка предела между показом кнопки и переводом иначе затиралась
             # бы прочитанным раньше значением
             fresh = _profile(core, profile)

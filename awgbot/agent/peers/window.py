@@ -53,6 +53,11 @@ class Window:
     def define(self, iface: IfName, subnet_prefix: SubnetPrefix, port: Port | None) -> Defined:
         if iface == self._lanes.main().name:
             raise _main_refused(iface)
+        # строка прежнего основного стоит и после гашения (конфиг ушёл в `.conf.old`, каталог имени не называет):
+        # заведение окна с тем же именем перезаписало бы её ролью окна, и уборка прежнего потеряла бы его навсегда
+        with self._store.snapshot():
+            if any(r.name == iface and r.role == "old" for r in self._store.rows()):
+                raise _main_refused(iface)
         ran, made = self._host.define(iface, subnet_prefix, port)
         if ran.end != "ok" or made is None:
             raise ApiError("failed", {"why": SCRIPT, "end": ran.end, "ran_why": ran.why or "", "detail": ran.text})
@@ -105,12 +110,30 @@ class Window:
         """Настройки основного: подсеть, порт, затем имя. Отказ записи — строка журнала (её зовущий говорит, кто
         допишет), а не отказ операции: правда уже в базе."""
         try:
-            self._conf.put(SUBNET_PREFIX, prefix)
-            self._conf.put(SUBNET_CIDR, f"{prefix}.0/24")
-            self._conf.put(SERVER_PORT, port)
-            self._conf.put(AWG_INTERFACE, str(iface))
+            self._put_settings(iface, prefix, port)
         except OSError as e:
             log.warning("настройки основного интерфейса %s: запись не удалась: %s", iface, e)
+            return False
+        return True
+
+    def _put_settings(self, iface: IfName, prefix: str, port: int) -> None:
+        self._conf.put(SUBNET_PREFIX, prefix)
+        self._conf.put(SUBNET_CIDR, f"{prefix}.0/24")
+        self._conf.put(SERVER_PORT, port)
+        self._conf.put(AWG_INTERFACE, str(iface))
+
+    def main_settle(self) -> bool:
+        """Настройки основного догнали строку `main`; не догнали — дописать, строку не снимая. Отказ записи —
+        `False` и отладочная строка: о серии отказов говорит зовущий, один раз."""
+        with self._store.snapshot():
+            row = next((r for r in self._store.rows() if r.role == "main"), None)
+        if row is None or str(self._conf.get(AWG_INTERFACE)) == row.name:
+            return True
+        got = self._host.params(IfName(row.name))
+        try:
+            self._put_settings(IfName(row.name), row.prefix, int(got.port or self._lanes.declared() or 0))
+        except OSError as e:
+            log.debug("настройки основного интерфейса %s: запись не удалась: %s", row.name, e)
             return False
         return True
 

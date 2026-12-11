@@ -56,8 +56,9 @@ class Store:
         self._kernel: Final = kernel
         self._state: Final = State(kernel, table_of(OWNER), owner=MODULE, strict=strict)
 
-    def tx(self) -> ContextManager[sqlite3.Cursor]:
-        return self._kernel.tx(owner=MODULE)
+    def tx(self, *, immediate: bool = False) -> ContextManager[sqlite3.Cursor]:
+        """`immediate` — замок записи с первой строки: сверка внутри транзакции не делит мига с чужой записью."""
+        return self._kernel.tx(immediate=immediate, owner=MODULE)
 
     # ── ключи состояния ──────────────────────────────────────────────────────
 

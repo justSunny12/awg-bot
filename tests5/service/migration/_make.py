@@ -105,6 +105,7 @@ class Peers:
         self.api.answer_with("iface_promote", self._promote)
         self.api.answer_with("iface_retire", self._retire)
         self.api.answer_with("iface_drop", self._drop)
+        self.api.answer("main_settle", True)               # настройки основного догнали строку `main`
         self.api.answer_with("live_addrs", lambda iface: [] if iface in self.retired else
                              [f"{PREFIX.get(iface, '203.0.113')}.1/24"])
         self.api.answer_with("heads", self._heads)
@@ -126,8 +127,9 @@ class Peers:
         return [self._iface(n, "old") for n in self.old]
 
     def _heads(self) -> list[Head]:
-        """Конфиги каталога AWG — интерфейсы сервера (линков слотов и пары на стенде нет)."""
-        rows = self._ifaces() + self._former()
+        """Конфиги каталога AWG — интерфейсы сервера (линков слотов и пары на стенде нет). Погашенный прежний
+        основной каталог не называет (как у настоящего: конфиг ушёл в `.conf.old`), хотя его строка ещё стоит."""
+        rows = self._ifaces() + [i for i in self._former() if str(i.name) not in self.retired]
         names = {str(i.name) for i in rows}
         out = [Head(name=i.name, port=i.port, table_off=False, joining=False,  # type: ignore[arg-type]
                     addrs=(f"{PREFIX.get(i.name, '203.0.113')}.1/24",)) for i in rows]
