@@ -60,7 +60,7 @@ def test_an_archive_without_a_version_is_refused_by_word_before_the_service_stop
         'log() { echo "LOG $*"; }; die() { echo "DIE $*" >&2; exit 1; }; warn() { echo "WARN $*" >&2; }',
         "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",
         "update_lock() { :; }; update_mark_clear() { :; }; jobs_probe() { :; }; prev_return_settle() { :; }",
-        "update_signature_gate() { :; }; note_installed_digest() { :; }; ensure_resolver_sets() { :; }",
+        "update_signature_gate() { :; }; note_installed_digest() { :; }; ensure_resolver_sets() { :; }; ensure_fw_tools() { :; }",
         "confirm() { return 1; }",
         f'systemctl() {{ echo "systemctl $*" >> "{calls}"; [[ "$1" == stop ]] && exit 0; }}',
         *(_extract_func(script, f) for f in FUNCS),

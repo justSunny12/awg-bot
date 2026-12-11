@@ -28,7 +28,7 @@ pytestmark = pytest.mark.unit
 CORE = core_value("CORE_SERVICE")
 AGENT = core_value("AGENT_SERVICE")
 BOT = core_value("SERVICE")
-LOGGED = ("require_root", "require_installed", "ensure_resolver_sets", "ensure_awg_kernel", "ensure_python",
+LOGGED = ("require_root", "require_installed", "ensure_resolver_sets", "ensure_fw_tools", "ensure_awg_kernel", "ensure_python",
           "ensure_venv_ready", "ensure_ping", "build_venv", "parts_users", "parts_dirs", "seed_conf", "core_env_seed",
           "ensure_awg_server", "ensure_resolver", "configure_topology", "configure_topology_auto", "print_map",
           "cleanup_delivery", "release_first_keep")

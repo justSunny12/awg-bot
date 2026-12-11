@@ -25,7 +25,7 @@ pytestmark = pytest.mark.unit
 AGENT = core_value("AGENT_SERVICE")
 TOKEN = "AWGJ1.DUMMYTOKENDUMMYTOKEN"
 SRC = flat()
-STUBS = ("require_root", "require_installed", "ensure_resolver_sets", "ensure_awg_kernel", "ensure_python",
+STUBS = ("require_root", "require_installed", "ensure_resolver_sets", "ensure_fw_tools", "ensure_awg_kernel", "ensure_python",
          "ensure_venv_ready", "ensure_ping", "build_venv", "parts_users", "parts_dirs", "install_unit",
          "cleanup_delivery", "agent_mark_put", "configure_topology", "configure_topology_auto", "ensure_awg_server",
          "ensure_resolver", "tty_here", "bot_step", "print_map", "admin_first_code", "release_first_keep",

@@ -23,12 +23,12 @@ pytestmark = pytest.mark.unit
 
 AGENT = core_value("AGENT_SERVICE")
 TOKEN = "AWGJ1.DUMMYTOKENDUMMYTOKEN"
-LOGGED = ("require_root", "require_installed", "ensure_resolver_sets", "ensure_awg_kernel", "ensure_python",
+LOGGED = ("require_root", "require_installed", "ensure_resolver_sets", "ensure_fw_tools", "ensure_awg_kernel", "ensure_python",
           "ensure_venv_ready", "ensure_ping", "build_venv", "parts_users", "parts_dirs", "seed_conf", "core_env_seed",
           "install_unit", "agent_up", "cleanup_delivery", "release_first_keep", "bot_step", "admin_first_code",
           "print_map", "ensure_awg_server", "ensure_resolver", "configure_topology", "configure_topology_auto",
           "tty_here", "ask", "confirm")
-ORDER = ["ensure_resolver_sets", "ensure_awg_kernel", "ensure_python", "ensure_venv_ready", "build_venv",
+ORDER = ["ensure_resolver_sets", "ensure_fw_tools", "ensure_awg_kernel", "ensure_python", "ensure_venv_ready", "build_venv",
          "parts_users", "parts_dirs", "seed_conf", "core_env_seed", "agent_mark_put", "install_unit", "agent_up",
          "agent_ready", "cleanup_delivery", "cli_tool"]
 SERVER_ONLY = ("tty_here", "ask", "confirm", "bot_step", "release_first_keep", "admin_first_code", "print_map",

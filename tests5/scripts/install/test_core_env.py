@@ -197,7 +197,7 @@ def test_seed_conf_leaves_the_files_that_are_there(tmp_path):
 # ── первый прогон сервера ────────────────────────────────────────────────────
 
 _INIT = "#!/bin/sh\necho CREATED=1\necho LISTEN_PORT=51820\necho SUBNET_PREFIX=192.0.2\necho SERVER_ADDR=192.0.2.1\necho AWG_IF=awg0\n"
-_STEPS = ("require_root", "tty_here", "ensure_resolver_sets", "ensure_awg_kernel", "ensure_python", "ensure_venv_ready", "ensure_ping",
+_STEPS = ("require_root", "tty_here", "ensure_resolver_sets", "ensure_fw_tools", "ensure_awg_kernel", "ensure_python", "ensure_venv_ready", "ensure_ping",
           "build_venv", "ensure_resolver", "configure_topology_auto", "bot_step", "admin_first_code", "print_map", "cleanup_delivery", "release_first_keep",
           "parts_users", "parts_dirs", "agent_up")
 

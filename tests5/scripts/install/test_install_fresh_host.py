@@ -25,7 +25,7 @@ pytestmark = pytest.mark.unit
 
 # ── первый прогон сервера без модуля venv ───────────────────────────────────
 
-_LOGGED = ("require_root", "tty_here", "ensure_resolver_sets", "ensure_awg_kernel", "ensure_ping", "seed_conf", "core_env_seed",
+_LOGGED = ("require_root", "tty_here", "ensure_resolver_sets", "ensure_fw_tools", "ensure_awg_kernel", "ensure_ping", "seed_conf", "core_env_seed",
            "ensure_awg_server", "ensure_resolver", "configure_topology", "configure_topology_auto", "install_unit",
            "bot_step", "admin_first_code", "print_map", "cleanup_delivery", "release_first_keep", "venv_prune", "parts_users", "parts_dirs", "agent_up")
 

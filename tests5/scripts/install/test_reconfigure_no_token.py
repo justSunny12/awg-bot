@@ -24,7 +24,7 @@ pytestmark = pytest.mark.unit
 SRC = flat()
 CORE = core_value("CORE_SERVICE")
 AGENT = core_value("AGENT_SERVICE")
-LOGGED = ("require_root", "require_installed", "parts_users", "parts_dirs", "seed_conf", "core_env_seed",
+LOGGED = ("require_root", "require_installed", "ensure_fw_tools", "parts_users", "parts_dirs", "seed_conf", "core_env_seed",
           "configure_topology", "print_map", "cleanup_delivery", "release_first_keep")
 REAL = ("install_role", "is_gateway_role", "agent_up", "bot_step", "bot_step_why", "admin_first_code",
         "core_first_up", "server_tail", "tree_version", "cmd_reconfigure")

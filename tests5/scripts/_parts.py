@@ -23,7 +23,7 @@ INSTALLER = (ROOT / "install" / "awg-bot-install.sh").read_text(encoding="utf-8"
 GATE_OFF = "install_gate() { :; }; update_unlock() { :; }; update_mark_clear() { :; }"
 
 # шаги установщика, которые перенастройка роли шлюза заменяет журналом
-STUBS = ("require_root", "ensure_awg_kernel", "ensure_python", "ensure_resolver_sets", "ensure_venv_ready", "seed_conf",
+STUBS = ("require_root", "ensure_awg_kernel", "ensure_python", "ensure_resolver_sets", "ensure_fw_tools", "ensure_venv_ready", "seed_conf",
          "core_env_seed", "install_unit", "core_start", "systemctl", "cleanup_delivery", "warn", "log", "sleep",
          "parts_users", "parts_dirs", "agent_up")
 

@@ -35,7 +35,8 @@ class Api(Protocol):
         не ставится; значений обвязки не принимали — `unavailable{why: params}`; генератора
         обвязки на хосте нет — `unavailable{why: scripts}`. Исход скрипта обвязки — `Ran`: отказы исполнителя
         `nft_rejected` (таблица не поставлена), `locked` (замок обвязки занят чужим
-        прогоном), `arg_shape` (настройка установки не по форме — ничего не менялось)."""
+        прогоном), `arg_shape` (настройка установки не по форме — ничего не менялось),
+        `tool_missing` (на хосте нет nft или iptables — ничего не менялось)."""
 
     @act(time="script")
     def records_put(self, services: Annotated[tuple[SmbService, ...], Max(SERVICES)],

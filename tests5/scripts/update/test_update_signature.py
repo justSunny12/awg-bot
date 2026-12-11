@@ -112,7 +112,7 @@ class Stage:
             f'SELF_DIR="{self.tmp}"',
             'log() { echo "LOG $*"; }; die() { echo "DIE $*" >&2; exit 1; }; warn() { echo "WARN $*" >&2; }',
             "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",
-            "update_lock() { :; }; update_mark_clear() { :; }; jobs_probe() { :; }; note_installed_digest() { :; }; ensure_resolver_sets() { :; }",
+            "update_lock() { :; }; update_mark_clear() { :; }; jobs_probe() { :; }; note_installed_digest() { :; }; ensure_resolver_sets() { :; }; ensure_fw_tools() { :; }",
             "update_guard_disarm() { :; }",
             f'systemctl() {{ [[ "$1" == is-active ]] && return 1; echo "systemctl $*" >> "{self.calls}"; '
             f'[[ "$1" == stop ]] && exit 0; }}',

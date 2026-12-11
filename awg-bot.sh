@@ -749,6 +749,59 @@ ensure_ping() {
     DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 iputils-ping >/dev/null 2>&1 \
         || warn "iputils-ping не установился — «📡 Пинг» в карточке шлюза ответит «шлюз не отвечает»"
 }
+# Правила файервола и маршрутизации хоста ставятся программами nft (таблицы защиты, перехвата DNS, транзита —
+# обе роли) и iptables (разрешения в чужих цепочках — только сервер: шлюз зовёт его, только если он есть). На
+# минимальных образах их может не быть — тогда обвязка отказала бы уже после установки, посреди развёртывания.
+# Проверка — на шаге пола ОС, до любых изменений. Ставит недостающее только сервер, и только с терминалом и
+# названной ролью: без терминала (обновление из бота) некому увидеть, что на хост пришли пакеты; роль не
+# прочитана — не узнать, не шлюз ли это. Шлюз — только проверка: пакеты там — хозяйство его владельца. Службу
+# nftables установка не включает и в общий /etc/nftables.conf не пишет (guardboot.sh) — пакет нужен ради программы
+fw_tool_here() {  # fw_tool_here ПРОГРАММА РОЛЬ — есть ли программа там, где её возьмут
+    # nft сервера — только /usr/sbin/nft: этим путём таблицу защиты грузит юнит при старте системы
+    # (guardboot.sh). Прочее — в /usr/sbin или по PATH: под su без «-» в PATH нет /usr/sbin, а скрипты
+    # обвязки зовёт служба хоста с полным PATH
+    [[ -x "/usr/sbin/$1" ]] && return 0
+    [[ "$1" == "nft" && "${2:-}" == "server" ]] && return 1
+    command -v "$1" >/dev/null 2>&1
+}
+ensure_fw_tools() {  # ensure_fw_tools server|gateway|"" [ХВОСТ] — "" — роль не прочитана; ХВОСТ дописывается к строке отказа
+    local role="${1:-}" tail="${2:-}" prog name pkg progs="" pkgs="" n=0 noun pkn pron sfx why
+    local -a want=(nft)
+    [[ "$role" != "server" ]] || want+=(iptables)
+    for prog in "${want[@]}"; do
+        fw_tool_here "$prog" "$role" && continue
+        n=$((n + 1))
+        # nft сервера, лежащий вне /usr/sbin, юниту защиты не годится — строка называет нужный путь
+        name="$prog"; if [[ "$prog" == "nft" && "$role" == "server" ]]; then name="/usr/sbin/nft"; fi
+        progs="${progs:+$progs и }$name"
+        case "$prog" in nft) pkg=nftables ;; *) pkg="$prog" ;; esac
+        pkgs="${pkgs:+$pkgs }$pkg"
+    done
+    [[ "$n" -gt 0 ]] || return 0
+    if [[ "$n" -eq 1 ]]; then noun="программы"; pkn="пакет"; pron="неё"; sfx="ся"
+    else noun="программ"; pkn="пакеты"; pron="них"; sfx="ись"; fi
+    why="без $pron не поставить правила файервола и маршрутизации хоста"
+    if [[ "$role" != "server" ]] || ! tty_here; then
+        die "на хосте нет $noun $progs ($pkn ${pkgs// /, }) — $why. Поставь: sudo apt-get update && sudo apt-get install $pkgs — и повтори$tail"
+    fi
+    log "ставлю $pkn ${pkgs// /, } (правила файервола и маршрутизации хоста)…"
+    # Списки пакетов на свежем образе бывают пусты. Замок списков (lists/lock) DPkg::Lock::Timeout не ждёт:
+    # занят — обновление откажет. Его исход не судится и поэтому, и потому что один сломанный сторонний
+    # источник роняет его, а установка со старыми списками прошла бы. Судят установка и наличие программ
+    apt-get update -q -o DPkg::Lock::Timeout=120 >/dev/null || true
+    # confdef/confold — на вопрос о конфигах отвечать без человека, оставляя чужие правки; needrestart в
+    # режиме «только список» — не перезапускать чужие службы после установки
+    # shellcheck disable=SC2086 # пакеты — отдельными словами
+    NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+        -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold $pkgs >/dev/null \
+        || die "не установил$sfx $pkn ${pkgs// /, } — $why. Поставь: sudo apt-get update && sudo apt-get install $pkgs — и повтори$tail"
+    for prog in "${want[@]}"; do
+        case "$prog" in nft) pkg=nftables ;; *) pkg="$prog" ;; esac
+        name="$prog"; if [[ "$prog" == "nft" && "$role" == "server" ]]; then name="/usr/sbin/nft"; fi
+        fw_tool_here "$prog" "$role" \
+            || die "после установки пакета $pkg нет программы $name — без неё не поставить правила файервола и маршрутизации хоста. Проверь: sudo apt-get install $pkg — и повтори$tail"
+    done
+}
 # Резолвер пользователей кладёт адреса ответов в наборы nftables (строки
 # `nftset=` его конфига): это умеет только сборка dnsmasq с nftset — в Debian с
 # 12 (bookworm), в Ubuntu с 24.04; Ubuntu 22.04 собирает его без (`no-nftset`).
@@ -1416,6 +1469,7 @@ cmd_reconfigure() {
             [[ -n "$GW_JOIN" ]] || die "нет команды подключения. Выпусти её в боте сервера AWG
   («🛰 Шлюзы» → «🛰 Подключить шлюз») и выполни здесь — одной строкой"
             ensure_resolver_sets           # пол ОС — до того, как на хост что-то поставлено
+            ensure_fw_tools gateway
             ensure_awg_kernel
             ensure_python
             ensure_venv_ready
@@ -1457,6 +1511,7 @@ cmd_reconfigure() {
         # подключён ли он, скажет чтение в конце — части заново безвредны и неподключённому
         require_installed
         ensure_resolver_sets
+        ensure_fw_tools gateway
         ensure_awg_kernel
         ensure_python
         ensure_venv_ready
@@ -1498,6 +1553,7 @@ cmd_reconfigure() {
         # после ядра, окружения и сервера AWG
         tty_here || die "токен бота вводится только в терминале — запусти в SSH-сессии: sudo awg-bot reconfigure --bot"
         ensure_resolver_sets               # пол ОС — до того, как на хост что-то поставлено
+        ensure_fw_tools server
         ensure_awg_kernel
         ensure_python
         ensure_venv_ready                  # Debian 13 без python3-venv: без модуля окружение не собрать
@@ -1524,6 +1580,7 @@ cmd_reconfigure() {
         server_tail "$CORE_UP" "$cleanup_inst" "$cleanup_tgz" keep
     else
         require_installed
+        ensure_fw_tools server             # пол ОС — до первого изменения хоста
         parts_users                        # пользователи и каталоги частей — как при установке
         parts_dirs
         seed_conf server                   # доложить недостающие шаблоны, существующие не трогать

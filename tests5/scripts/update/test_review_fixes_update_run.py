@@ -82,6 +82,7 @@ class _Box:
         hook.write_text(
             "".join(f"{n}() {{ :; }}\n" for n in heavy)
             + "note_installed_digest() { :; }\n"
+            + "ensure_fw_tools() { :; }\n"
             + 'confirm() { echo "ASKED $1" >> "$CALLS"; return 1; }\n'
             # pip — каталогом окружения; переключение ссылки venv — настоящее
             + 'venv_build_next() { VENV_NEXT="$INSTALL_DIR/.venvs/v$RANDOM$$"; mkdir -p "$VENV_NEXT/bin"; '
