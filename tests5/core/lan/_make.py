@@ -10,7 +10,7 @@
   `LAN_SERVICES`); помощник отвечает по правилам подставной системы (`prog` — имя файла);
 - итог помощника списков — `/var/lib/awg-gw/lists.status` строками `updated_at=`, `domains=`,
   `nets=`, `rc=`, `source=`; каталог фидов — `/var/lib/awg-gw/feed`;
-- свои списки — файлы резолвера `/etc/dnsmasq.d/awg-gw-vpn-user.conf` и `awg-gw-ru-user.conf`
+- свои списки — файлы своего резолвера `/etc/awg-gw/dns/conf.d/awg-gw-vpn-user.conf` и `awg-gw-ru-user.conf`
   (отпечаток `domain_print` — sha256 обоих по порядку, разделитель `\0`, «-» на месте нет/не прочитан);
 - строки помощника своих списков о доменах — нынешние: `<домен>: добавлен`,
   `убран`, `уже в списке`, `в списках нет`, `не похоже на домен, пропущен`, `это адрес самого
@@ -29,7 +29,7 @@ SERVICES = "awg-lan-services.sh"
 HELPERS = (LISTS, DOMAIN, SERVICES)
 STATUS = "/var/lib/awg-gw/lists.status"
 FEEDS = "/var/lib/awg-gw/feed"
-DNSMASQ_D = "/etc/dnsmasq.d"
+DNSMASQ_D = "/etc/awg-gw/dns/conf.d"
 OWN_VPN = "awg-gw-vpn-user.conf"          # свои списки резолвера: «в туннель» и «напрямую»
 OWN_RU = "awg-gw-ru-user.conf"
 

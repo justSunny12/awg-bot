@@ -158,6 +158,10 @@ class GwState:
     ssh_filter: bool
     ssh_allow_count: Annotated[int, Min(0)]
     router: Addr4 | None
+    # при `lan_fail == "lan_port53"` — кто держит порт 53: имя процесса (не узнать — пусто) и адрес, на котором он
+    # слушает (на всех адресах — `0.0.0.0`; не назван — `None`); при иной причине оба пусты
+    lan_holder: Annotated[str, Max(32)] = ""
+    lan_holder_addr: Addr4 | None = None
 
 
 GwLinkHow = Literal["unchanged", "syncconf", "restarted"]

@@ -82,7 +82,8 @@ class Plumbing:
     Несекретные факты того же обхода, которые читают соседи (своих чтений службы хоста у них нет):
     - `lan_if` — интерфейс локальной сети, на котором скрипт поставил VPN-транзит (не назван — `None`), и
       `lan_fail` — код причины, по которой раздел VPN-транзита не применился (`""` — применился или не включён);
-      итог прогона не прочитан — оба `None`;
+      итог прогона не прочитан — оба `None`; `lan_holder`, `lan_holder_addr` — при `lan_port53` имя чужого
+      слушателя порта 53 и его адрес (`link.gw_state`; не узнать или иная причина — пусто / `None`);
     - `lan_nets` — подсети IPv4 маршрутов `scope link` интерфейса маршрута по умолчанию (то, что скрипт кладёт в набор
       `lan4`); `()` — маршрута по умолчанию нет или подсетей у интерфейса нет; `None` — не узнать (маршрут или
       маршруты интерфейса не прочитаны);
@@ -118,6 +119,8 @@ class Plumbing:
     link_print: Print | None = None
     link_host: Annotated[str, Max(253)] | None = None
     uplink_print: Print | None = None
+    lan_holder: Annotated[str, Max(32)] | None = None
+    lan_holder_addr: Addr4 | None = None
 
 
 @dataclass(frozen=True)

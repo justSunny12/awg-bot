@@ -25,6 +25,7 @@ from pathlib import Path
 
 import pytest
 
+from awgbot.core.link.gw_state import status_of
 from tests5.kit.shcases import gw
 from tests5.kit.shell import SH
 from tests5.kit.shkit import Case, rule, run_case
@@ -99,6 +100,7 @@ def test_enabling_writes_only_its_own_dir_and_unit(tmp_path):
     assert {"Restart=on-failure", "StartLimitIntervalSec=0"} <= set(unit), unit
     assert any(ln.startswith("After=") and "awg-quick@awg0.service" in ln for ln in unit), unit
     assert _status(snap)["LAN_ERROR"] == ""
+    assert "LAN_HOLDER" not in _status(snap), "строки чужого слушателя без отказа «порт занят»"
 
 
 def test_the_uplink_hook_rereads_its_own_unit(tmp_path):
@@ -133,6 +135,7 @@ def test_an_already_manual_package_is_not_marked_again(tmp_path, states):
         case = dataclasses.replace(case, seed={k: v for k, v in case.seed.items() if k != STATES})
     snap = run_case(case, tmp_path)
     assert not [c for c in _cmds(snap) if c.startswith("apt-mark")], _cmds(snap)
+    assert not [c for c in _cmds(snap) if c.startswith("dpkg-query")], "база dpkg читается без флага «авто»"
     assert _status(snap)["LAN_ERROR"] == ""
 
 
@@ -181,6 +184,10 @@ def test_a_foreign_listener_on_our_address_is_named_and_left_alone(tmp_path):
     assert _status(snap)["LAN_ERROR"] == "lan_port53"
     said = [ln for ln in snap["stdout"] if "ОШИБКА[lan_port53]" in ln]
     assert said and "pihole-FTL" in said[0] and "192.168.1.10" in said[0], snap["stdout"]
+    st = _status(snap)
+    assert (st["LAN_HOLDER"], st["LAN_HOLDER_ADDR"]) == ("pihole-FTL", "192.168.1.10"), st
+    got = status_of("\n".join(_lines(snap, "/etc/awg-gw/gateway.status")), True)
+    assert (got.lan_holder, got.lan_holder_addr) == ("pihole-FTL", "192.168.1.10"), got
     cmds = _cmds(snap)
     assert RESTART not in cmds and not [c for c in cmds if re.search(r"\b(stop|kill|disable|mask)\b", c)], cmds
     assert not [c for c in cmds if c.startswith(("kill", "pkill", "fuser"))], cmds

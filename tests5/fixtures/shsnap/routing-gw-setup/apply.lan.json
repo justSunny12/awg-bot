@@ -466,7 +466,7 @@
    "rc": 0
   },
   {
-   "cmd": "dpkg-query -S '<T>/fake/dnsmasq'",
+   "cmd": "dpkg-query -S '<FAKE-RUN>'",
    "rc": 0
   },
   {

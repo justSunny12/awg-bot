@@ -21,7 +21,7 @@ from awgbot.core.fw.model import Forward, GwLanTable, GwLocal, GwPort, GwSet, Gw
 from awgbot.core.host.model import AwgGen, AwgModule, Boot, BootId, CpuTicks, DiskUse, HostPath, Kernels, Metrics
 from awgbot.core.host.model import SshdOwner
 from awgbot.core.iface.model import Handshake, LinkAddrs, Params, PeerState
-from awgbot.core.lan.model import ListsState, OwnFiles, OwnLists
+from awgbot.core.lan.model import ListsState, OwnFiles, OwnLists, ResolverBind
 from awgbot.core.link.model import Conf, ConfLine, GwEnv, GwState
 from awgbot.core.route.model import DefaultRoute, GwPolicy
 from awgbot.core.unit.model import UnitState
@@ -43,7 +43,6 @@ CLIENTS = "10.8.1.0/24"                        # подсеть пользова
 LAN = "192.0.2.0/24"                           # локальная сеть шлюза
 ROUTER = "192.0.2.1"
 LAN_ADDR = "192.0.2.20"                        # адрес шлюза в локальной сети
-RESOLVER_UNIT = "dnsmasq.service"
 GIB, MIB = 1024 ** 3, 1024 ** 2
 TIB = 1024 ** 4
 
@@ -54,7 +53,7 @@ ANSWERS: dict[str, str] = {
     "host.sshd_listening": "sshd_ports", "host.sshd_effective": "sshd_ports",
     "host.omv_firewall_rules": "omv_rules", "host.smart": "smart",
     "link.gw_state": "gw_state", "link.gw_env": "gw_env", "link.gw_link_get": "gw_link_get",
-    "unit.state": "unit_state",
+    "unit.state": "unit_state", "lan.resolver_bind": "resolver_bind",
     "fw.gw_table": "gw_table", "fw.gw_forward": "gw_forward", "fw.gw_local": "gw_local",
     "fw.gw_set_put": "gw_set_put", "fw.gw_local_put": "gw_local_put",
     "route.default_route": "default_route", "route.link_routes": "link_routes", "route.link_routes6": "link_routes6",
@@ -252,10 +251,14 @@ class GatewayHost:
             ConfLine(section="Peer", index=0, key="AllowedIPs", value="10.9.0.1/32")), stamp="1")
 
     def unit_state(self, name: str) -> UnitState:
-        """`unit.state`: юнит обвязки запущен с автозапуском; резолвер VPN-транзита — как задан."""
-        if name == RESOLVER_UNIT and not self.resolver_up:
-            return UnitState(active="failed", file_state="enabled", result="exit-code")
+        """`unit.state`: юнит обвязки запущен с автозапуском."""
         return UnitState(active="active", file_state="enabled", result="success")
+
+    def resolver_bind(self) -> ResolverBind:
+        """`lan.resolver_bind`: свой резолвер VPN-транзита держит 127.0.0.1 и адрес шлюза; лежит — не запущен."""
+        if not self.resolver_up:
+            return ResolverBind(active=False, own=(), foreign=())
+        return ResolverBind(active=True, own=(Addr4("127.0.0.1"), Addr4(LAN_ADDR)), foreign=())
 
     def gw_table(self) -> GwTable:
         """`fw.gw_table`: таблица `awg_gw_guard` со всеми цепочками и наборами скрипта обвязки."""

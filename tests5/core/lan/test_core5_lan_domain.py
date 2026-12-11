@@ -18,8 +18,8 @@ from awgbot.core.lan.model import DOMAIN_S
 from tests5.core.lan import _make as mk
 from tests5.kit.core import outcome
 
-VPN_FILE = "/etc/dnsmasq.d/awg-gw-vpn-user.conf"
-RU_FILE = "/etc/dnsmasq.d/awg-gw-ru-user.conf"
+VPN_FILE = "/etc/awg-gw/dns/conf.d/awg-gw-vpn-user.conf"
+RU_FILE = "/etc/awg-gw/dns/conf.d/awg-gw-ru-user.conf"
 
 
 @pytest.fixture()

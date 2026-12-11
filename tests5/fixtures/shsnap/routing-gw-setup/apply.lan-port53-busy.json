@@ -491,7 +491,7 @@
   },
   "<R>/etc/awg-gw/gateway.status": {
    "mode": "0644",
-   "sha256": "33de8d121a09d556e1bb0ac335bf5ca2dd885199aea9975288d80b95978bfd1d",
+   "sha256": "1d1dcb7a5b3a70a1c85f506b3545f5f9f6aab620c2c9d5d35347ae23cac13338",
    "text": [
     "GW_STATUS=confirmed",
     "GATEWAY_PUBKEY=<DUMMY-devpub>",
@@ -502,6 +502,8 @@
     "LAN_IF=eth0",
     "LAN_ADDR=192.168.1.10",
     "LAN_ERROR=lan_port53",
+    "LAN_HOLDER=resolved",
+    "LAN_HOLDER_ADDR=0.0.0.0",
     "SSH_PORT=22",
     "SSH_FILTER=0",
     "SSH_ALLOW_COUNT=0",

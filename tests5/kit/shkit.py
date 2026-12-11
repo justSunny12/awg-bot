@@ -183,13 +183,16 @@ class Run:
             s = s.replace(real, alias)
         if self.alias != str(self.t):
             s = s.replace(self.alias + "/fs", "<R>").replace(self.alias, "<T>")
-        return s
+        # подмены — ссылки на один общий файл вне прогона: `readlink -f` подмены даёт его путь, разный на машинах
+        runner = getattr(self, "runner", "")
+        return s.replace(runner, "<FAKE-RUN>") if runner else s
 
     def tools(self, absent: tuple[str, ...]) -> None:
         body = f'exec "{sys.executable}" -I -S "{SHFAKE}" "$0" "$@"\n'
         for name in FAKES:
             if name not in absent:
                 fake_cmd(self.fake / name, body)
+                self.runner = os.path.realpath(self.fake / name)
         for name in UTILS:
             real = shutil.which(name, path=SYS_PATH)
             if real:

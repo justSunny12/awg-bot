@@ -6,12 +6,13 @@
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста: `lan.lists_refresh` с ожиданием задания до
   `core.lan.model.LISTS_S`, `lan.lists_state`, `lan.feed_put` (содержимое — временным файлом, дескриптором),
-  `fw.gw_lan_table`, `iface.addrs_all`, `dns.upstreams`, `unit.state("dnsmasq.service")`; у `Core` есть
+  `fw.gw_lan_table`, `iface.addrs_all`, `dns.upstreams`, `lan.resolver_bind`; у `Core` есть
   `monotonic` — часы срока ожидания задания; тестам — по протоколу `_host.Host`);
 - `gwhost` — договор `gw.host`: `env()` (режим VPN-транзита, подсети, резолвер), `plumbing()` (адрес шлюза в
   локальной сети — рецепт роутера), `reassert("repair", throttled=True)` — интерфейс переехал или таблицы
   `awg_lan` нет. Интерфейс локальной сети, причину неприменённого раздела и адрес шлюза такт `observe(probe)` берёт
-  из `probe.plumbing` — обхода `gw.host` того же такта (`Plumbing.lan_if`, `lan_fail`, `lan_addr`);
+  из `probe.plumbing` — обхода `gw.host` того же такта (`Plumbing.lan_if`, `lan_fail`, `lan_addr`; при отказе
+  `lan_port53` — имя и адрес чужого слушателя порта 53, `lan_holder`, `lan_holder_addr`);
 - `channel` — договор `gw.channel`: `state().online` (фиды возит канал — своя задача молчит), `send("lists_ack",
   …)` — ответ на доставку фидов.
 

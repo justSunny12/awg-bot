@@ -138,7 +138,9 @@
 #      Порт 53 на нашем адресе (или на всех адресах IPv4) держит не свой
 #      экземпляр — честный отказ ДО apt с именем процесса, чужое не тронуто;
 #      код причины в статусе (LAN_ERROR=<код> из перечня LanFail агента),
-#      фраза человеку — только в выводе; остальная обвязка при этом стоит.
+#      при занятом порте там же имя и адрес чужого (LAN_HOLDER, LAN_HOLDER_ADDR) —
+#      их показывает администратору бот; фраза человеку — только в выводе;
+#      остальная обвязка при этом стоит.
 #      Перед рестартом — dnsmasq --test главным файлом; после рестарта — до
 #      ~3 с ожидание факта: каждый наш адрес держит MainPID своего юнита. Отказ
 #      проверки, рестарта или привязки возвращает прежние свои файлы; порт
@@ -575,6 +577,9 @@ fwd_rollback() {               # $@ = свои интерфейсы (прави�
 
 # ── локальная сеть без VPN: помощники ────────
 LAN_IF=""; LAN_ADDR=""; LAN_ERROR=""
+# чужой слушатель :53 при отказе lan_port53 — в файл итога
+LAN_HOLDER=""
+LAN_HOLDER_ADDR=""
 # Свои файлы резолвера, заменённые или снятые этим прогоном: «путь|копия прежнего»
 # через пробел, «-» — файла не было. Отказ проверки, рестарта или привязки
 # возвращает их, а не оставляет локальную сеть без DNS на нашем же битом конфиге.
@@ -597,21 +602,43 @@ port53_list() {                # слушатели :53 строками «ад�
         name = "?"; if (match($0, /\(\("[^"]*"/)) name = substr($0, RSTART + 3, RLENGTH - 4)
         print loc, pids, name }'
 }
-# Чужой слушатель :53 на нашем адресе или на всех адресах IPv4 → «имя адрес», иначе
+# Чужой слушатель :53 на нашем адресе или на всех адресах IPv4 → «адрес имя», иначе
 # пусто. Свой экземпляр (MainPID своего юнита) не в счёт; [::] без IPv4 и системный
-# резолвер на 127.0.0.53/54 нашим адресам не мешают.
-port53_busy() {
+# резолвер на 127.0.0.53/54 нашим адресам не мешают. Порядок строк ss непостоянен —
+# называем самый близкий к локальной сети: наш адрес, все адреса, затем 127.0.0.1.
+# Адрес первым полем: имя процесса может быть с пробелом.
+port53_foreign() {             # все чужие слушатели :53 на наших адресах строками «адрес имя»
     _mine="$(dns_main_pid)"
     port53_list | while read -r _a _p _n; do
         case "$_a" in 0.0.0.0|\*|127.0.0.1|"$LAN_ADDR") ;; *) continue ;; esac
         if [ -n "$_mine" ]; then case "$_p" in *",$_mine,"*) continue ;; esac; fi
-        printf '%s %s\n' "$_n" "$_a"; break
+        printf '%s %s\n' "$_a" "$_n"
+    done
+    return 0
+}
+port53_busy() {
+    # case внутри $(…) старый bash разбирает неверно — список собирает отдельная функция
+    _found="$(port53_foreign)"
+    [ -n "$_found" ] || return 0
+    for _want in "$LAN_ADDR" 0.0.0.0 '*' 127.0.0.1; do
+        [ -n "$_want" ] || continue
+        _hit="$(printf '%s\n' "$_found" | awk -v a="$_want" '$1 == a && !n { print; n = 1 }')"
+        if [ -n "$_hit" ]; then printf '%s\n' "$_hit"; return 0; fi
     done
     return 0
 }
 APT_STATES="/var/lib/apt/extended_states"
 dns_pkg_manual() {             # пакет-владелец программы dnsmasq с флагом «авто» → вручную
-    _own="$(dpkg-query -S "$(command -v dnsmasq)" 2>/dev/null | sed -n 's/^\([^ :,]*\)[^ ]*: \/.*/\1/p' | head -n 1)"
+    # dpkg-query читает базу dpkg целиком — не на каждом применении: сначала по файлу
+    # состояния apt, стоит ли с флагом «авто» пакет программы dnsmasq-base; нет —
+    # метить нечего (пакет dnsmasq — только обёртка системной службы, программы в нём нет)
+    awk '/^Package:/ { cur = $2 } /^$/ { cur = "" }
+        cur ~ /^dnsmasq-base/ && /^Auto-Installed: *1[[:space:]]*$/ { auto = 1 } END { exit !auto }' "$APT_STATES" 2>/dev/null || return 0
+    # dpkg знает программу по её настоящему пути: при merged-/usr /sbin/dnsmasq — ссылка
+    # на /usr/sbin/dnsmasq, и по ссылке владельца не найти
+    _bin="$(command -v dnsmasq 2>/dev/null || true)"
+    [ -z "$_bin" ] || _bin="$(readlink -f "$_bin" 2>/dev/null || printf '%s' "$_bin")"
+    _own="$(dpkg-query -S "$_bin" 2>/dev/null | sed -n 's/^\([^ :,]*\)[^ ]*: \/.*/\1/p' | head -n 1)"
     # программа не из пакета или пакет не узнать — autoremove её не снимет, метить нечего
     [ -n "$_own" ] || return 0
     awk -v p="$_own" '/^Package:/ { cur = $2 } /^$/ { cur = "" }
@@ -619,8 +646,11 @@ dns_pkg_manual() {             # пакет-владелец программы 
     run_t '>/dev/null 2>&1' apt-mark manual "$_own" >/dev/null 2>&1 \
         || say "  $_own не помечен установленным вручную — autoremove может снять его вместе с пакетом, который его привёл"
 }
-port53_refuse() {              # $1 = «имя адрес» чужого слушателя
-    lan_fail lan_port53 "порт 53 на ${1#* } держит чужой процесс «${1%% *}» — его не трогаю; освободи порт и примени ещё раз"
+port53_refuse() {              # $1 = «адрес имя» чужого слушателя
+    LAN_HOLDER_ADDR="${1%% *}"; LAN_HOLDER="${1#* }"
+    # ss называет все адреса «*» — в итоге и в тексте это 0.0.0.0
+    [ "$LAN_HOLDER_ADDR" != '*' ] || LAN_HOLDER_ADDR=0.0.0.0
+    lan_fail lan_port53 "порт 53 на $LAN_HOLDER_ADDR держит чужой процесс «$LAN_HOLDER» — его не трогаю; освободи порт и примени ещё раз"
 }
 dns_bound() {                  # каждый наш адрес держит MainPID своего юнита?
     _mine="$(dns_main_pid)"
@@ -2251,10 +2281,15 @@ else
 fi
 write_status() {   # $1 = состояние линка
     [ "$MODE" = "plan" ] && return 0
-    printf 'GW_STATUS=%s\nGATEWAY_PUBKEY=%s\nUPLINK=%s\nUPLINK_IF=%s\nLINK=%s\nLAN=%s\nLAN_IF=%s\nLAN_ADDR=%s\nLAN_ERROR=%s\nSSH_PORT=%s\nSSH_FILTER=%s\nSSH_ALLOW_COUNT=%s\nROUTER=%s\n' \
-        "$GW_STATUS" "$GATEWAY_PUBKEY" "$UPLINK_STATE" "${UPLINK_IF:-}" "$1" \
-        "${LAN_MODE:-0}" "${LAN_IF:-}" "${LAN_ADDR:-}" "${LAN_ERROR:-}" \
-        "$SSH_PORT" "$SSH_FILTER" "$(set -- $SSH_ALLOW; echo $#)" "${ROUTER4:-}" > "$GW_STATUS_FILE" \
+    {
+        printf 'GW_STATUS=%s\nGATEWAY_PUBKEY=%s\nUPLINK=%s\nUPLINK_IF=%s\nLINK=%s\nLAN=%s\nLAN_IF=%s\nLAN_ADDR=%s\nLAN_ERROR=%s\n' \
+            "$GW_STATUS" "$GATEWAY_PUBKEY" "$UPLINK_STATE" "${UPLINK_IF:-}" "$1" \
+            "${LAN_MODE:-0}" "${LAN_IF:-}" "${LAN_ADDR:-}" "${LAN_ERROR:-}"
+        # чужой слушатель :53 — строками только при отказе «порт занят»: без него итог прежний
+        [ "${LAN_ERROR:-}" != "lan_port53" ] || printf 'LAN_HOLDER=%s\nLAN_HOLDER_ADDR=%s\n' "$LAN_HOLDER" "$LAN_HOLDER_ADDR"
+        printf 'SSH_PORT=%s\nSSH_FILTER=%s\nSSH_ALLOW_COUNT=%s\nROUTER=%s\n' \
+            "$SSH_PORT" "$SSH_FILTER" "$(set -- $SSH_ALLOW; echo $#)" "${ROUTER4:-}"
+    } > "$GW_STATUS_FILE" \
         || { say "ОШИБКА[state_write]: файл итога не записан — $GW_STATUS_FILE"; exit 1; }
 }
 write_status "pending"
@@ -2724,7 +2759,7 @@ systemctl is-enabled -q awg-link-gw.service 2>/dev/null || run systemctl enable 
 # цепочки. Метка — та же, что у агента: смысл один («в аплинк»), правило и
 # маршрут уже ставит PostUp аплинка, а чинит агент.
 step "5. VPN-транзит"
-LAN_ERROR=""; LAN_ERROR_TEXT=""
+LAN_ERROR=""; LAN_ERROR_TEXT=""; LAN_HOLDER=""; LAN_HOLDER_ADDR=""
 # $1 — код причины для файла итога (его читает агент: перечень LanFail), $2 — фраза человеку в вывод скрипта
 lan_fail() { LAN_ERROR="$1"; LAN_ERROR_TEXT="$2"; say "  ОШИБКА[$1]: $2"; return 1; }
 lan_apply() {                  # отказ — return 1 с LAN_ERROR: юнит уже включён, ронять скрипт нельзя

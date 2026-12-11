@@ -1,6 +1,6 @@
 """_host — сторона хоста модуля gw.lan: помощник списков VPN-транзита (`lan.lists_refresh` → ожидание задания,
 `lan.lists_state`, `lan.feed_put`), таблица `awg_lan` (`fw.gw_lan_table`), адреса интерфейсов (`iface.addrs_all`),
-апстримы своего резолвера (`dns.upstreams`), юнит резолвера (`unit.state` dnsmasq). Что обвязка записала о
+апстримы своего резолвера (`dns.upstreams`), привязка своего резолвера (`lan.resolver_bind`: юнит и слушатели :53). Что обвязка записала о
 локальной сети при последнем применении (интерфейс, отказ раздела), модуль берёт из обхода `gw.host` того же такта.
 
 Отказ службы хоста — `kernel.host.HostRefused` как есть: «не узнать» — не «таблицы нет» и не «списки пусты».
@@ -14,9 +14,8 @@ from awgbot.core.dns.model import Upstream
 from awgbot.core.fw.model import GwLanTable
 from awgbot.core.iface.model import LinkAddrs
 from awgbot.core.job.model import JobHow
-from awgbot.core.lan.model import FeedName, ListsState
+from awgbot.core.lan.model import FeedName, ListsState, ResolverBind
 from awgbot.core.model import Ran
-from awgbot.core.unit.model import UnitState
 
 
 class Host(Protocol):
@@ -44,8 +43,9 @@ class Host(Protocol):
         """Апстримы своего резолвера и их счётчики (запрос наружу не уходит)."""
         ...
 
-    def resolver(self) -> UnitState:
-        """Юнит резолвера локальной сети (dnsmasq)."""
+    def resolver(self) -> ResolverBind:
+        """Привязка своего резолвера локальной сети (awg-gw-dns.service): состояние юнита, свои и чужие слушатели
+        порта 53."""
         ...
 
 

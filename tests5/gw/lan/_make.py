@@ -9,7 +9,7 @@
   отпечатка (`wire.gwchan.link.feeds_hash`) и потолков размера;
 - нужды: `gw.host.reassert(throttled)`, `env()`, `plumbing()`; `gw.channel` (`state`, `send`, `retry_*`); сторона
   хоста — `lan.lists_*`, `lan.feed_put`, `fw.gw_lan_table`, `iface.addrs_all`, `dns.upstreams`,
-  `dns.query_local`, `unit.state` (dnsmasq), `job.wait`.
+  `dns.query_local`, `lan.resolver_bind` (привязка своего резолвера), `job.wait`.
 
 Сборка — по докстроке `gw/lan/build.py`:
 - `build(base, *, host, gwhost, channel) -> Built`; `gwhost` — `gw.host.api.Api`, `channel` — `gw.channel.api.Api`;
@@ -26,7 +26,9 @@
 - `Transit.updated_at` — позднее из `lists_state().updated_at` и момента, когда сервер подтвердил фиды.
 
 Ручки сцены: счётчики пакетов с роутера растут `packets(lan, dns)` и стоят, пока их не трогают (время — часы стенда);
-состояние резолвера — `resolver` (ответ `unit.state`); цепочки таблицы `awg_lan` — `lan_chains`; списки по умолчанию не
+состояние юнита своего резолвера — `resolver`, адреса, которые он держит, — `resolver_own` (по умолчанию 127.0.0.1 и
+все `lan_addrs`, как у `bind-dynamic`), чужие слушатели порта 53 — `foreign` (ответ `lan.resolver_bind`), адреса
+интерфейса — `lan_addrs`; цепочки таблицы `awg_lan` — `lan_chains`; списки по умолчанию не
 пусты (`lists_state`).
 """
 from __future__ import annotations
@@ -51,9 +53,8 @@ from awgbot.core.dns.model import Upstream
 from awgbot.core.fw.model import GwCount, GwLanTable
 from awgbot.core.iface.model import LinkAddrs
 from awgbot.core.job.model import Job, Started
-from awgbot.core.lan.model import ListsState
+from awgbot.core.lan.model import Listener, ListsState, ResolverBind
 from awgbot.core.model import Ran
-from awgbot.core.unit.model import UnitState
 from awgbot.proto.errors import ApiError, HostRefusal
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
 
@@ -111,9 +112,12 @@ class Scene:
         self.upstreams: tuple[Upstream, ...] = (Upstream(addr="10.9.1.1", port=53, sent=0, failed=0),)  # type: ignore[arg-type]
         self.lan_pkts = 0                                   # счётчик заворота с роутера (`GwLanTable.lan_pkts`)
         self.dns_pkts = 0                                   # счётчик DNS с роутера (`GwLanTable.dns_pkts`)
-        self.resolver = "active"                            # резолвер локальной сети (`unit.state` dnsmasq)
+        self.resolver = "active"                            # юнит своего резолвера (`lan.resolver_bind`)
+        self.resolver_own: tuple[str, ...] | None = None    # адреса, которые он держит; None — 127.0.0.1 и `lan_addrs`
+        self.foreign: tuple[Listener, ...] = ()             # чужие слушатели порта 53
         self.lan_chains: tuple[str, ...] = ("prerouting", "forward")    # цепочки таблицы `awg_lan`, когда она есть
         self.addr_on = LAN_IF                                # интерфейс, на котором сейчас адрес шлюза в локальной сети
+        self.lan_addrs: tuple[str, ...] = (LAN_ADDR + "/24",)  # адреса на нём (пусто — адрес ещё не пришёл)
         self.lan_table = True                               # таблица `awg_lan` на месте
         self.fail: dict[str, HostRefused] = {}
         self.journal: list[tuple[str, dict[str, Any]]] = []
@@ -128,11 +132,10 @@ class Scene:
             "fw.gw_lan_table": lambda: GwLanTable(present=self.lan_table, sets=(GwCount(name="lan_dst4", count=2),),
                                                   chains=self.lan_chains if self.lan_table else (),
                                                   lan_pkts=self.lan_pkts, dns_pkts=self.dns_pkts),
-            "iface.addrs_all": lambda: (LinkAddrs(name=self.addr_on, addrs=(LAN_ADDR + "/24",)),),   # type: ignore[arg-type]
+            "iface.addrs_all": lambda: (LinkAddrs(name=self.addr_on, addrs=self.lan_addrs),),   # type: ignore[arg-type]
             "dns.upstreams": lambda: self.upstreams,
             "dns.query_local": lambda name, qtype, qclass: ("198.51.100.7",),
-            "unit.state": lambda name: UnitState(active=self.resolver, file_state="enabled",        # type: ignore[arg-type]
-                                                 result="success"),
+            "lan.resolver_bind": lambda: self._bind(),
         }.items():
             h.answer_with(op, self._logged(op, fn))
         self.gw_host = fake(gw_host_api.Api)
@@ -177,6 +180,12 @@ class Scene:
                    peer_lan_nets=(), resolver=RESOLVER if self.lan_mode else None,                   # type: ignore[arg-type]
                    channel_port=8787)                                                                # type: ignore[arg-type]
 
+    def _bind(self) -> ResolverBind:
+        own = self.resolver_own if self.resolver_own is not None else \
+            ("127.0.0.1", *(a.split("/", 1)[0] for a in self.lan_addrs))
+        return ResolverBind(active=self.resolver == "active" if self.resolver else None,
+                            own=tuple(own) if self.resolver == "active" else (), foreign=self.foreign)  # type: ignore[arg-type]
+
     def _refresh(self, from_feed: bool) -> Started:
         self.lists_runs.append(from_feed)
         return Started(job=JOB)                                                     # type: ignore[arg-type]
@@ -219,7 +228,8 @@ class Scene:
         return out
 
 
-def probe(scene: Scene | None = None, *, lan_if: str | None = LAN_IF, lan_fail: str | None = "") -> Probe:
+def probe(scene: Scene | None = None, *, lan_if: str | None = LAN_IF, lan_fail: str | None = "",
+          holder: tuple[str, str | None] | None = None) -> Probe:
     """Живой обход обвязки одного такта (для `observe`): поля, которые `gw.lan` читает, — согласованы со `Scene`;
     итог прогона обвязки о локальной сети — `lan_if`, `lan_fail` (оба `None` — итог не прочитан); строки юнита — то,
     что сейчас отвечает подставной `gw.host.env` сцены (отказ — обход их не прочитал, `None`), без сцены — сцены по
@@ -239,7 +249,8 @@ def probe(scene: Scene | None = None, *, lan_if: str | None = LAN_IF, lan_fail: 
                     endpoint_is_ip=False, device="ab12cd34", rule=True, route=True)
     plumbing = Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr=LAN_ADDR,              # type: ignore[arg-type]
                         router="192.168.50.1", installed=True, lan_if=lan_if,          # type: ignore[arg-type]
-                        lan_fail=lan_fail)
+                        lan_fail=lan_fail, lan_holder=None if holder is None else holder[0],
+                        lan_holder_addr=None if holder is None else holder[1])                  # type: ignore[arg-type]
     return Probe(link=link, uplink=uplink, table=None, plumbing=plumbing, checks=(), stale=Stale(), env=env, peer=None)
 
 

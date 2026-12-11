@@ -3,7 +3,8 @@
 Проблема — проверка, по которой человеку есть что делать: не прошла (`ok is False`) и не перевыставится сама
 (`heal` — жёлтая: «🚑 Восстановить» по ней человек нажал бы зря), либо проверить нечем (`ok is None`) вне тихих
 групп (`QUIET_UNKNOWN`: SMB, свои списки и SSH ждут синхронизации — это ожидание, а не поломка) и не в ожидании
-первого такта. Выключенная функция (`off`) строкой на экран не идёт и в счёт не входит.
+первого такта или адреса (`pending` группы `lan`: резолвер запущен, а адреса шлюза в локальной сети на хосте нет —
+займёт его сам, как только адрес появится). Выключенная функция (`off`) строкой на экран не идёт и в счёт не входит.
 
 Серии тревог берут только непрошедшие (`ok is False`): «не проверено» — не отказ. Обвязка — без мягких групп
 (своя серия либо без серии) и без выхода наружу: у него своя серия, иначе одна беда приходила бы двумя
@@ -29,8 +30,15 @@ def problem(c: Check) -> bool:
     if c.ok is False:
         return True
     if c.ok is None:
-        return c.group not in QUIET_UNKNOWN and not (c.note is not None and c.note.code == "first_tick")
+        return c.group not in QUIET_UNKNOWN and not waiting(c)
     return False
+
+
+def waiting(c: Check) -> bool:
+    """Проверка ждёт, а не сломана: первого такта счётчиков или адреса для резолвера (`pending` группы `lan`)."""
+    if c.note is None:
+        return False
+    return c.note.code == "first_tick" or (c.group == "lan" and c.note.code == "pending")
 
 
 def problems(checks: Iterable[Check]) -> int:
@@ -77,4 +85,4 @@ def check_field(c: Check) -> dict[str, object]:
 
 
 __all__ = ["ALERT_CHECKS", "STATIC_CODES", "check_field", "lan_broken", "lan_group", "measured", "plumbing_broken",
-           "plumbing_group", "problem", "problems"]
+           "plumbing_group", "problem", "problems", "waiting"]

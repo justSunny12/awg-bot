@@ -14,13 +14,9 @@ from awgbot.core.iface import api as iface_api
 from awgbot.core.iface.model import LinkAddrs
 from awgbot.core.job.model import JobHow
 from awgbot.core.lan import api as lan_api
-from awgbot.core.lan.model import LISTS_S, FeedName, ListsState
+from awgbot.core.lan.model import LISTS_S, FeedName, ListsState, ResolverBind
 from awgbot.core.model import Ran
-from awgbot.core.unit import api as unit_api
-from awgbot.core.unit.model import UnitState
 from awgbot.proto.types import Fd
-
-RESOLVER_UNIT: Final = "dnsmasq.service"
 
 
 class Core:
@@ -30,7 +26,6 @@ class Core:
         self._fw: Final = host.of("fw", fw_api.Api)
         self._iface: Final = host.of("iface", iface_api.Api)
         self._dns: Final = host.of("dns", dns_api.Api)
-        self._unit: Final = host.of("unit", unit_api.Api)
         self._monotonic: Final = monotonic
 
     def lists_refresh(self, from_feed: bool) -> Ran[JobHow]:
@@ -56,8 +51,8 @@ class Core:
     def upstreams(self) -> Sequence[Upstream]:
         return tuple(self._dns.upstreams())
 
-    def resolver(self) -> UnitState:
-        return self._unit.state(RESOLVER_UNIT)
+    def resolver(self) -> ResolverBind:
+        return self._lan.resolver_bind()
 
 
-__all__ = ["Core", "RESOLVER_UNIT"]
+__all__ = ["Core"]

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime
 from typing import Final, cast, get_args
 
@@ -28,6 +29,8 @@ GUESS_S: Final = 1.0                     # `awg show …` для догадки 
 MARKS: Final = frozenset(get_args(GwMark))
 UPLINKS: Final = frozenset(get_args(GwUplinkState))
 LAN_FAILS: Final = frozenset(get_args(LanFail))
+# имя процесса со слов `ss` (comm — до 15 знаков); иное — «не узнать», в текст администратору не идёт
+_PROC: Final = re.compile(r"[A-Za-z0-9._@:+-]{1,32}")
 
 
 def status_of(text: str, installed: bool) -> GwState:
@@ -44,6 +47,15 @@ def status_of(text: str, installed: bool) -> GwState:
         lan_fail = ""
     pub, up_if, lan_if = got.get("GATEWAY_PUBKEY", ""), got.get("UPLINK_IF", ""), got.get("LAN_IF", "")
     lan_addr, router = got.get("LAN_ADDR", ""), got.get("ROUTER", "")
+    holder, holder_addr = got.get("LAN_HOLDER", ""), got.get("LAN_HOLDER_ADDR", "")
+    if holder_addr == "*":                       # `ss` так называет все адреса — договор называет их 0.0.0.0
+        holder_addr = "0.0.0.0"
+    if lan_fail != "lan_port53":
+        holder, holder_addr = "", ""
+    elif holder and not _PROC.fullmatch(holder):
+        if holder != "?":                        # «?» — скрипт имени не увидел
+            log.warning("итог обвязки: имя чужого слушателя порта 53 не по форме")
+        holder = ""
     port = got.get("SSH_PORT", "")
     allowed = got.get("SSH_ALLOW_COUNT", "")
     return GwState(
@@ -59,7 +71,8 @@ def status_of(text: str, installed: bool) -> GwState:
         ssh_port=Port(int(port)) if port.isascii() and port.isdigit() and 0 < int(port) < 65536 else None,
         ssh_filter=got.get("SSH_FILTER") == "1",
         ssh_allow_count=int(allowed) if allowed.isascii() and allowed.isdigit() else 0,
-        router=Addr4(router) if SHAPES[Addr4](router) else None)
+        router=Addr4(router) if SHAPES[Addr4](router) else None,
+        lan_holder=holder, lan_holder_addr=Addr4(holder_addr) if SHAPES[Addr4](holder_addr) else None)
 
 
 class GwStateFiles:

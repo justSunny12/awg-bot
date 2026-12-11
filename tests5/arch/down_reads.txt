@@ -50,7 +50,6 @@ unit awgbot-admin-dns.service ← core.unit
 unit dnsmasq.service ← core.dns
 # обвязка транзита зовёт скрипт резолвера, который читает и сносит службу
 unit dnsmasq.service ← core.route
-unit dnsmasq.service ← core.unit
 unit firewalld.service ← core.host
 unit firewalld.service ← core.unit
 unit nftables.service ← core.fw

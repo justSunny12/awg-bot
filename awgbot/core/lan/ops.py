@@ -15,11 +15,11 @@ from typing import Any, Final, Mapping, cast
 
 from awgbot.core.dns import model as dns
 from awgbot.core.job.model import JobHow, JobId, Started
-from awgbot.core.lan import result
+from awgbot.core.lan import bind, result
 from awgbot.core.lan._res import (FEED_DIR, LAN_DOMAIN, LAN_LISTS, LAN_SERVICES, OWN_FILL_NEW, OWN_LISTS_NEW,
                                   SERVICES_NEW, SERVICES_OWNER, VAR_DIR)
 from awgbot.core.lan.model import (DOMAIN_S, DOMAINS, FEED_MAX, FILL_S, LISTS_S, DomainCmd, DomainEdit, FeedName,
-                                   ListsState, OwnFiles, OwnLists, ServiceNets, Services)
+                                   ListsState, OwnFiles, OwnLists, ResolverBind, ServiceNets, Services)
 from awgbot.core.lan.state import LanState, own_of
 from awgbot.core.model import Ran
 from awgbot.core.os import scriptout
@@ -56,6 +56,9 @@ class Lan:
     # ── списки VPN-транзита ─────────────────────────────────────────────────
     def lists_state(self) -> ListsState:
         return self._state.lists()
+
+    def resolver_bind(self) -> ResolverBind:
+        return bind.resolver_bind(self._host)
 
     def lists_refresh(self, from_feed: bool) -> Started:
         self._present(LAN_LISTS)

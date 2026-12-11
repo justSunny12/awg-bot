@@ -93,7 +93,7 @@ def test_a_resolver_that_is_down_is_red_and_the_upstream_is_not_judged(tmp_path)
 
 def test_an_unread_resolver_is_unknown_not_down(tmp_path):
     st, scene, _ = lan_stand(tmp_path)
-    scene.refuse("unit.state", "unavailable", "connect")
+    scene.refuse("lan.resolver_bind", "unavailable", "connect")
     c = _verdicts(st, "resolver")["resolver"]
     assert c.ok is None and c.note is not None and c.note.code == "unread", f"резолвер не прочитан — а проверка {c}"
 

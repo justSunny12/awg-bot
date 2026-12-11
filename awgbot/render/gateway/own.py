@@ -15,7 +15,7 @@ Telegram, списки локальной сети, вопрос ждёт отв
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final, Iterable
+from typing import Final, Iterable, Mapping
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
@@ -47,8 +47,9 @@ def uplink_up(host: str) -> str:
 
 
 def _checks(checks: Iterable[str]) -> str:
-    """Неисправности — «имя — подробность» через точку с запятой."""
-    return "; ".join(esc(c) for c in checks)
+    """Неисправности — «имя — подробность» через точку с запятой; одна беда, названная двумя проверками (порт 53
+    занят — и обвязкой при применении, и резолвером по факту), — один раз."""
+    return "; ".join(esc(c) for c in dict.fromkeys(checks))
 
 
 def plumbing_broken(checks: Iterable[str]) -> str:
@@ -57,6 +58,19 @@ def plumbing_broken(checks: Iterable[str]) -> str:
 
 def transit_broken(checks: Iterable[str]) -> str:
     return "⚠️ VPN-транзит: " + _checks(checks)
+
+
+def transit_check(c: object) -> str:
+    """Проверка VPN-транзита из поля события (вид `gw_check`). Порт 53 занят чужим процессом — его имя и адрес
+    словами (что из них узнано): без них администратору нечего освобождать; иное — как прежде."""
+    if isinstance(c, Mapping) and c.get("note") == "failed":
+        names = [n.strip() for n in str(c.get("names") or "").split(",")]
+        if names[0] == "lan_port53":
+            # экранирует `transit_broken`, здесь — сырой текст
+            where = f" на {names[2]}" if len(names) > 2 and names[2] else ""
+            who = f" «{names[1]}»" if len(names) > 1 and names[1] else ""
+            return f"порт 53{where} занят чужим процессом{who} — освободи порт, затем «🚑 Восстановить»"
+    return str(c)
 
 
 def transit_restored(host: str, subnet: str = "") -> str:
@@ -218,7 +232,7 @@ def _plumbing_restored(s: Shown) -> str:
 
 @template(ev.evt_gateway_transit_broken)
 def _transit_broken(s: Shown) -> str:
-    return transit_broken(str(c) for c in items(s, "checks"))
+    return transit_broken(transit_check(c) for c in items(s, "checks"))
 
 
 @template(ev.evt_gateway_transit_restored)

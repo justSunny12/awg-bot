@@ -10,7 +10,7 @@ SECRET_MAX: Final = 256                  # байт токена адаптер�
 # назван: о себе она не отвечает.
 UnitName = Literal["awg-agent.service", "awg-bot.service", "awg-link-gw.service", "awg-bot-routing.service",
                    "awgbot-admin-dns.service", "nftables.service",
-                   "dnsmasq.service", "avahi-daemon.service", "firewalld.service"]
+                   "avahi-daemon.service", "firewalld.service"]
 # юниты частей: только их перезапускают по слову агента (`restart`)
 Restartable = Literal["awg-agent.service", "awg-bot.service"]
 ActiveState = Literal["", "active", "reloading", "inactive", "failed", "activating", "deactivating", "maintenance"]

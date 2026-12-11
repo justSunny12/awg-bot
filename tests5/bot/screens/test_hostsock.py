@@ -107,7 +107,7 @@ GATEWAY: list[Case] = [*GW_OPS,
                        ("route.gw_policy", (TABLE, ACCESS, IfName(host_gw.UPLINK)), ()),
                        ("iface.names", (), ()), ("iface.live_addrs", (IfName(host_gw.LINK),), ()),
                        ("iface.addrs_all", (), ()),
-                       ("lan.lists_state", (), ()), ("lan.domain_print", (), ()), ("lan.domain_list", (), ()),
+                       ("lan.lists_state", (), ()), ("lan.resolver_bind", (), ()), ("lan.domain_print", (), ()), ("lan.domain_list", (), ()),
                        ("fw.gw_lan_table", (), ()), ("dns.upstreams", (), ()), ("dns.mdns_ready", (), ()),
                        ("dns.mdns_browse", ("_smb._tcp",), ()), *UPDATE]
 

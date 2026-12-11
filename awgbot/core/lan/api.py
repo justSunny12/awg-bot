@@ -18,7 +18,7 @@ from typing import Annotated, Final, Protocol
 
 from awgbot.core.job.model import JobId, Started
 from awgbot.core.lan.model import (DOMAINS, Domain, DomainCmd, DomainEdit, FeedName, ListsState, OwnFiles, OwnLists,
-                                   ServiceNets, Services)
+                                   ResolverBind, ServiceNets, Services)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Fd, Max, Min
 
@@ -29,6 +29,13 @@ class Api(Protocol):
         """Списки со слов хоста: итог последнего прогона помощника списков, размер своих
         списков и есть ли помощник списков на диске (`lists_helper`). Итога ещё не было —
         `updated_at=None`, счётчики 0; файл итога есть, а не прочитан — `failed{why: read}`."""
+
+    @read
+    def resolver_bind(self) -> ResolverBind:
+        """Привязка своего резолвера шлюза по факту: состояние и главный процесс юнита (`systemctl show`) и
+        слушатели UDP :53 (`ss`, только при запущенном юните) — где порт держит свой экземпляр, где чужие; вердикта нет. Отказ любой из двух
+        программ — отказ вызова (`unavailable{why: program}`, `failed{why: spawn | timeout | exit}` с `program`),
+        а не «никто не слушает»."""
 
     @act
     def lists_refresh(self, from_feed: bool) -> Started:
@@ -106,4 +113,4 @@ class Api(Protocol):
 SERVED: Final = {"server": frozenset(),
                  "gateway": frozenset({"domain_edit", "domain_fill", "domain_list", "domain_print",
                                         "domain_result", "domain_sync", "feed_put", "lists_refresh", "lists_state",
-                                        "services_put"})}
+                                        "resolver_bind", "services_put"})}

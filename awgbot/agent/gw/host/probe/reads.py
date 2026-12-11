@@ -82,6 +82,8 @@ def plumbing(st: GwState | None, unit_now: UnitState, enabled: bool | None, *,
                     router=st.router if st else None, installed=bool(st and st.installed),
                     lan_if=IfName(str(st.lan_if)) if st is not None and st.lan_if else None,
                     lan_fail=str(st.lan_fail) if st is not None else None,
+                    lan_holder=str(st.lan_holder) if st is not None else None,
+                    lan_holder_addr=st.lan_holder_addr if st is not None else None,
                     lan_nets=lan4, lan_nets6=lan6, contract=contract_, link_print=print_, link_host=host_,
                     uplink_print=uplink_print)
 

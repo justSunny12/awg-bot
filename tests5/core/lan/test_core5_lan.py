@@ -27,7 +27,7 @@ OPS = sorted(contract.ops("lan"))
 TABLE = {"domain_edit": ("act", "apply"), "domain_fill": ("act", "apply"), "domain_list": ("read", "apply"),
          "domain_print": ("read", "read"), "domain_result": ("read", "apply"), "domain_sync": ("act", "apply"),
          "feed_put": ("act", "apply"), "lists_refresh": ("act", "apply"), "lists_state": ("read", "read"),
-         "services_put": ("act", "apply")}
+         "resolver_bind": ("read", "read"), "services_put": ("act", "apply")}
 
 
 @pytest.fixture()

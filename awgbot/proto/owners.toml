@@ -795,8 +795,9 @@ owner = "core.route"
 [file."/etc/awgbot-admin-dns/*"]
 owner = "core.dns"
 
-# свои списки и записи сервисов соседних сетей в резолвере шлюза (пишут помощники локальной сети)
-[file."/etc/dnsmasq.d/awg-gw-*"]
+# свой экземпляр резолвера шлюза: главный файл и дополнения — свои списки и записи сервисов соседних сетей
+# (пишут скрипт обвязки и помощники локальной сети)
+[file."/etc/awg-gw/dns/*"]
 owner = "core.lan"
 
 # каталог обвязки шлюза: итог скрипта обвязки, конфиги линка и аплинка, метка выпуска
@@ -959,6 +960,11 @@ reads = ["core.unit"]
 owner = "core.dns"
 reads = ["core.route"]
 
+# свой экземпляр резолвера шлюза (ставит скрипт обвязки, перезапускают он и помощники локальной сети; состояние
+# и привязку отдаёт `lan.resolver_bind`)
+[unit."awg-gw-dns.service"]
+owner = "core.lan"
+
 # чужие службы: служба хоста только отвечает о состоянии (sshd — перезапуск при смене порта).
 # dns — снос по перечню: системную службу выключает и убирает из автозагрузки скрипт резолвера пользователей
 # (его зовёт core.dns, а по слову сноса развёртывания — и обвязка, которую зовёт core.route: тот же скрипт, та же
@@ -966,7 +972,7 @@ reads = ["core.route"]
 # служит DNS самому хосту
 [unit."dnsmasq.service"]
 owner = "external"
-reads = ["core.unit", "core.dns", "core.route"]
+reads = ["core.dns", "core.route"]
 
 [unit."nftables.service"]
 owner = "external"
@@ -1085,6 +1091,11 @@ clients = ["agent", "cli"]
 [op."unit.state"]
 owner = "core.unit"
 clients = ["agent", "cli"]
+
+# привязка своего резолвера шлюза: монитор агента судит по ней резолвер VPN-транзита
+[op."lan.resolver_bind"]
+owner = "core.lan"
+clients = ["agent"]
 
 [op."unit.iface_state"]
 owner = "core.unit"

@@ -57,7 +57,10 @@ def _problem(c: Check) -> bool:
         return False
     if c.ok is False:
         return True
-    return c.ok is None and c.group not in QUIET_UNKNOWN and (c.note is None or c.note.code != "first_tick")
+    if c.ok is not None or c.group in QUIET_UNKNOWN:
+        return False
+    # ждёт, а не сломана: первый такт счётчиков; резолвер ждёт адреса шлюза в локальной сети
+    return c.note is None or not (c.note.code == "first_tick" or (c.group == "lan" and c.note.code == "pending"))
 
 
 def _ssh(port: PortFact | RemoteError, owner: SshdOwner | RemoteError, always: Always | RemoteError,

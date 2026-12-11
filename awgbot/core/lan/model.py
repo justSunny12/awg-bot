@@ -2,7 +2,8 @@
 
 Помощников три, их кладёт скрипт обвязки шлюза: списки VPN-транзита, свои списки
 доменов, записи сервисов соседних сетей для резолвера шлюза. Пути помощников, каталог
-фидов и файлы, которые помощник читает, — закрытое службы хоста.
+фидов и файлы, которые помощник читает, — закрытое службы хоста. Привязка своего
+резолвера шлюза к адресам — фактами (`ResolverBind`), без вердикта.
 """
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.core.dns.model import MAX_PEER, NETS, SmbService
-from awgbot.proto.types import Max, Min, Moment, Net4
+from awgbot.proto.types import Addr4, Max, Min, Moment, Net4
 
 DOMAINS: Final = 500                     # доменов в одном вызове — как в каноне своих списков у агента
 DOMAIN: Final = 253                      # знаков в домене
@@ -18,6 +19,8 @@ FEED_MAX: Final = 64 << 20               # байт одного фида
 LISTS_S: Final = 600                     # с — задание `lanlists`
 DOMAIN_S: Final = 150                    # с — задания `landomain`, `lansvc`
 FILL_S: Final = 1800                     # с — задание `lanfill`
+LISTENERS: Final = 64                    # слушателей порта 53 в ответе (своих и чужих — каждых)
+PROC: Final = 32                         # знаков в имени процесса-слушателя
 Domain = Annotated[str, Min(1), Max(DOMAIN)]     # форму (знаки домена, не с дефиса) проверяет служба хоста
 DomainCmd = Literal["add", "ru", "del"]          # в туннель, напрямую, убрать
 FeedName = Literal["domains.lst", "nets.lst"]    # фиды, которые привозит канал линка
@@ -87,9 +90,32 @@ class ListsState:
     lists_helper: bool                             # помощник списков VPN-транзита есть на диске (нет — обновлять нечем)
 
 
+@dataclass(frozen=True)
+class Listener:
+    """Чужой слушатель порта 53 (UDP): адрес (на всех адресах — `0.0.0.0`) и имя процесса (не видно или не по
+    форме — `None`)."""
+    addr: Addr4
+    proc: Annotated[str, Min(1), Max(PROC)] | None
+
+
+@dataclass(frozen=True)
+class ResolverBind:
+    """Привязка своего резолвера шлюза (юнит `awg-gw-dns.service`) со слов хоста, без вердикта.
+
+    `active` — юнит запущен (`ActiveState=active`; слово systemd, которого выпуск не знает, — `None`); `own` — адреса IPv4, на которых порт 53 держит главный
+    процесс юнита (среди всех держателей сокета); `foreign` — прочие слушатели порта 53 на адресах IPv4. Слушатель
+    на `*` — все адреса обоих семейств, он назван `0.0.0.0`; адреса IPv6 (в том числе `[::]`) и системный резолвер
+    на 127.0.0.53/54 адресам шлюза не мешают — их в ответе нет. Юнит не запущен или его состояние не узнать —
+    слушатели не читаются, оба перечня пусты."""
+    active: bool | None
+    own: Annotated[tuple[Addr4, ...], Max(LISTENERS)]
+    foreign: Annotated[tuple[Listener, ...], Max(LISTENERS)]
+
+
 Services = Annotated[tuple[SmbService, ...], Max(MAX_PEER)]
 ServiceNets = Annotated[tuple[Net4, ...], Max(NETS)]
 
-__all__ = ["DOMAINS", "DOMAIN", "FEED_MAX", "LISTS_S", "DOMAIN_S", "FILL_S", "Domain", "DomainCmd", "FeedName",
+__all__ = ["DOMAINS", "DOMAIN", "FEED_MAX", "LISTS_S", "DOMAIN_S", "FILL_S", "LISTENERS", "PROC", "Listener",
+           "ResolverBind", "Domain", "DomainCmd", "FeedName",
            "ListsSource", "OwnSet", "DomainOutcome", "OwnPrint", "ListsHow", "DomainHow", "DomainItem", "DomainFill",
            "DomainEdit", "OwnLists", "OwnFiles", "ListsState", "Services", "ServiceNets", "SmbService"]
