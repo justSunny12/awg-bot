@@ -11,6 +11,12 @@
 (`why: connect`) и запрос, не ушедший в оборванное соединение
 (`why: unsent`). Простоявшее соединение после перезапуска соседа — частый
 случай, поэтому первый `unsent` повторяется сразу, без ожидания.
+
+К одному соседу бывает несколько вызывающих сторон (свои пулы соединений), и
+у каждой своя отметка отсутствия и свой отступ проб: сторона, которая пропажи
+сама не видела, идёт к соседу сразу, а не ждёт чужого отступа. Возврат же общий
+(`Answers`): ответ соседа любой стороне снимает отметку у всех — иначе другая
+сторона отказывает `absent` без пробы, пока не выйдет её отступ.
 """
 from __future__ import annotations
 
@@ -26,15 +32,37 @@ _NOT_RUN: Final = frozenset({"connect", "unsent"})              # сосед з�
 _UNKNOWN: Final = frozenset({"unavailable", "timeout"})          # по такому отказу не видно, есть ли сосед
 
 
+class Answers:
+    """Счёт ответов одного соседа — общий для всех `Patient` к нему. Сторона запоминает счёт, когда отметила
+    пропажу; вырос — сосед с тех пор кому-то ответил, и её отметка устарела. Ответ другой стороне, пришедший по
+    соединению с уже уходящим соседом, снимет свежую отметку зря — цена этого одна лишняя проба. Замков сторон
+    счёт не берёт: порядок всегда «сторона → счёт»."""
+
+    def __init__(self) -> None:
+        self._lock: Final = threading.Lock()
+        self._count = 0
+
+    def add(self) -> None:
+        with self._lock:
+            self._count += 1
+
+    @property
+    def count(self) -> int:
+        return self._count                                       # чтение одного слова — без замка
+
+
 class Patient:
     def __init__(self, inner: Caller, *, clock: Callable[[], float] = time.monotonic,
-                 sleep: Callable[[float], None] = time.sleep) -> None:
+                 sleep: Callable[[float], None] = time.sleep, answers: Answers | None = None) -> None:
+        """`answers` — счёт ответов, общий с другими сторонами к тому же соседу; не назван — свой."""
         self._inner: Final = inner
         self._clock: Final = clock
         self._sleep: Final = sleep
+        self._answers: Final = answers if answers is not None else Answers()
         self._lock: Final = threading.Lock()
         self._down: float | None = None                          # с какого момента соседа нет
         self._next = 0.0                                         # раньше этого следующую пробу не делают
+        self._seen = 0                                           # счёт ответов соседа, когда отмечена пропажа
 
     @property
     def via(self) -> str:
@@ -68,6 +96,8 @@ class Patient:
         """Дождаться своей очереди на пробу — или отказать, если ждать незачем."""
         while True:
             with self._lock:
+                if self._down is not None and self._answers.count != self._seen:
+                    self._down, self._next = None, 0.0           # сосед с тех пор ответил другой стороне
                 if self._down is None:
                     return
                 now = self._clock()
@@ -89,9 +119,13 @@ class Patient:
             now = self._clock()
             if self._down is None:
                 self._down = now
+                self._seen = self._answers.count
             self._next = max(self._next, now + self._step(now))
 
     def _met(self) -> None:
         with self._lock:
             self._down = None
             self._next = 0.0
+            # под замком стороны: её же поток, только что отметивший пропажу, не запомнит счёт до этого ответа;
+            # до возврата вызова — его побудки уже видят снятое
+            self._answers.add()

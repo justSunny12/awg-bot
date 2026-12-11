@@ -17,7 +17,7 @@ from typing import Any, Callable, Final, Iterator, Mapping, Sequence, TypeVar, c
 from awgbot.proto.client import remote
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.base import Caller, Result
-from awgbot.proto.transport.patient import Patient
+from awgbot.proto.transport.patient import Answers, Patient
 from awgbot.proto.transport.pool import Pool
 from awgbot.proto.transport.sync import SyncClient
 
@@ -208,11 +208,18 @@ def lanes(one: Callable[[], Caller], *, connections: int = CONNECTIONS, jobs: in
           long: int = LONG_CONNECTIONS) -> Lanes:
     """Пулы соединений клиента: `connections` — обычных вызовов, `jobs` — ожиданий заданий, `long` —
     длинных чтений; `one()` — новое соединение (у сокета — `SyncClient`: один вызов за раз). Сумма — не
-    больше доли потоков класса `agent` у службы хоста: ждущий вызов держит её поток."""
+    больше доли потоков класса `agent` у службы хоста: ждущий вызов держит её поток.
+
+    Возврат службы хоста у обеих сторон общий (`Answers`): обычно первым его замечает длинное чтение (оно
+    висит всё время), и без общего счёта обычный вызов после возврата ещё отказывал бы `absent` без пробы,
+    пока не выйдет его отступ, — такт, разбуженный возвратом (`HostClient.on_back`), уходил бы на свой долгий
+    повтор. Счёт растёт в самом ответившем вызове, до побудки подписчиков (она — после его возврата)."""
     common = Pool(one, connections, via=VIA)
     waits = Pool(one, jobs, via=VIA)
     reads = Pool(one, long, via=VIA)
-    return Lanes(calls=Patient(_ByOp(common, waits)), long=Patient(reads), parts=(common, waits, reads))
+    host = Answers()
+    return Lanes(calls=Patient(_ByOp(common, waits), answers=host), long=Patient(reads, answers=host),
+                 parts=(common, waits, reads))
 
 
 class HostClient:
