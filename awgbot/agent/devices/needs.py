@@ -31,10 +31,12 @@ class Peering(Protocol):
         """Адреса, занятые пирами конфига (в том числе теми, кого в базе нет)."""
 
     def put(self, iface: IfName, pub: WgKey, psk: WgPriv, address: Addr4) -> bool:
-        """Поставить пир; `False` — такой уже стоит."""
+        """Поставить пир; `False` — такой уже стоит. Прежний основной после переезда (новые пиры на нём не
+        рождаются) — `failed{why: no_iface}`."""
 
     def drop(self, iface: IfName, pub: WgKey) -> bool:
-        """Снять пир; `False` — не было."""
+        """Снять пир; `False` — не было, а также на прежнем основном (служба хоста о нём не спрашивается: его
+        гасят целиком)."""
 
 
 class Lifecycle(Protocol):

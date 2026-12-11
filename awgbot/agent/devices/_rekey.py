@@ -12,7 +12,8 @@ from dataclasses import dataclass
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.devices._core import Core, failed
-from awgbot.agent.devices.model import GATEWAY, NO_KEY, Device
+from awgbot.agent.devices._twin import NO_IFACE
+from awgbot.agent.devices.model import GATEWAY, NO_KEY, Device, Lane
 from awgbot.agent.devices.store import Row
 from awgbot.agent.kernel import wgkeys
 from awgbot.agent.kernel.host import HostRefused
@@ -32,8 +33,7 @@ class Keys:
     iface: IfName
 
 
-def _snapshot(core: Core, rows: list[Row]) -> list[Keys]:
-    lanes = tuple(core.peering.get().lanes())
+def _snapshot(core: Core, rows: list[Row], lanes: tuple[Lane, ...]) -> list[Keys]:
     return [Keys(device=int(r["id"]), public_key=WgKey(str(r["public_key"])), private_key=r["private_key"],
                  preshared_key=WgPriv(str(r["preshared_key"])), address=Addr4(str(r["address"])),
                  iface=core.iface(r["iface"], lanes)) for r in rows]
@@ -58,10 +58,19 @@ def restore(core: Core, keys: list[Keys]) -> None:
 
 def rekey_pair(core: Core, row: Row) -> list[Keys]:
     """Новые ключи каждой записи пары; ответ — снимок прежних. Хост не принял новый пир — прежний
-    возвращается (и уже перевыпущенные записи пары тоже), отказ службы хоста — как есть."""
+    возвращается (и уже перевыпущенные записи пары тоже), отказ службы хоста — как есть. Запись пары не на
+    интерфейсе, где живут записи устройств (прежний основной после переезда), — `failed{no_iface}` до первого
+    вызова порта."""
     peering = core.peering.get()
     pair = core.pair(row)
-    backup = _snapshot(core, pair)
+    lanes = tuple(peering.lanes())
+    backup = _snapshot(core, pair, lanes)
+    served = {x.name for x in lanes}
+    for old in backup:
+        if old.iface not in served:
+            # новый пир на прежнем основном не родится (отказ `peers` — не отказ хоста, возврат его не ловит):
+            # проверка до первого пира, иначе запись пары на новом основном осталась бы с новыми ключами
+            raise failed(NO_IFACE, iface=old.iface)
     done: list[int] = []
     for rec, old in zip(pair, backup):
         private, public = wgkeys.keypair()
