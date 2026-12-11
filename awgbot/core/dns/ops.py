@@ -74,6 +74,7 @@ class Dns:
         self._lock: Final = Gate("dns", gate.SCRIPT)   # ожидание 40 с + генератор до 64 с — в классе «скрипт»
         self._stale = False                            # новые значения приняты, а таблица по ним не встала
         self._unvalued = False                         # «значений не принимала» уже сказано — до их появления
+        self._no_nft = False                           # «программы nft нет» уже сказано — до её появления
         if values is not None:
             values.listen(self._changed)
 
@@ -165,7 +166,8 @@ class Dns:
         with self._lock.idle() as free:              # занят командой — она и ставит таблицу
             if not free or not self._host.exists(ROUTING_PINNED):
                 return
-            if not self._stale and self.intercept_present():
+            present = self._present()
+            if present is None or (not self._stale and present):
                 return
             env = self._env()
             if env is None:
@@ -180,6 +182,25 @@ class Dns:
             self._stale = ran.end != "ok"
             if self._stale:
                 log.warning("таблица перехвата DNS не поставлена: %s %s", ran.end, ran.why or "")
+
+    def _present(self) -> bool | None:
+        """Стоит ли таблица — для такта. Программы nft нет — `None`: ни проверить, ни поставить (генератор ставит её
+        той же программой), строка в журнал — раз до появления программы, а не отказ на каждом такте. Иной отказ
+        чтения при таблице, которая по новым значениям не встала, — ставить всё равно: стоящая таблица не в счёт."""
+        try:
+            present = self.intercept_present()
+        except ApiError as e:
+            if e.name == "unavailable" and e.data.get("why") == "program" and e.data.get("program") == "nft":
+                if not self._no_nft:
+                    log.warning("программы nft на хосте нет — таблицу перехвата DNS не проверяю и не ставлю")
+                self._no_nft = True
+                return None
+            self._no_nft = False
+            if not self._stale:
+                raise
+            return False
+        self._no_nft = False
+        return present
 
     # ── хост ─────────────────────────────────────────────────────────────────
     def _env(self) -> Mapping[str, str] | None:

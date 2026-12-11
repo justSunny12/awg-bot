@@ -132,18 +132,33 @@ def test_a_stopped_unit_owns_nothing_and_a_silent_systemd_is_unknown(core_system
     assert (got.active, tuple(got.own), tuple(got.holders)) == (False, (), ()), got
 
 
+@pytest.mark.parametrize("state, active, starting", [
+    ("active", True, False), ("reloading", True, False), ("activating", False, True),
+    ("inactive", False, False), ("failed", False, False), ("deactivating", False, False),
+])
+def test_a_unit_that_is_coming_up_is_starting_not_active(core_system, core_as, state, active, starting):
+    """Пауза перед перезапуском по `Restart=` systemd тоже показывает `activating` — тот же факт."""
+    core_system.file(USERS_CONF, f"listen-address={USERS}\n")
+    _unit(core_system, state, 0)
+    core_system.program("ss", out="", args=SS)
+    got = core_as("agent").call("dns.resolver_bind")
+    assert (got.active, got.starting) == (active, starting), got
+
+
 def test_a_systemd_without_the_state_is_unknown(core_system, core_as):
     core_system.file(USERS_CONF, f"listen-address={USERS}\n")
     core_system.program("systemctl", out="", args=SHOW)
     core_system.program("ss", out="", args=SS)
-    assert core_as("agent").call("dns.resolver_bind").active is None
+    got = core_as("agent").call("dns.resolver_bind")
+    assert (got.active, got.starting) == (None, False), got
 
 
 def test_without_addresses_no_program_runs(core_system, core_as):
-    core_system.program("systemctl", out=f"ActiveState=active\nMainPID={MINE}\n", args=SHOW)
+    core_system.program("systemctl", out=f"ActiveState=activating\nMainPID={MINE}\n", args=SHOW)
     core_system.program("ss", out="", args=SS)
     got = core_as("agent").call("dns.resolver_bind")
     assert (got.active, tuple(got.users), tuple(got.intercept), tuple(got.holders)) == (None, (), (), ()), got
+    assert got.starting is False
     assert core_system.calls("systemctl") == [] and core_system.calls("ss") == []
 
 

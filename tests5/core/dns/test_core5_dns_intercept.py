@@ -156,6 +156,62 @@ def test_a_restarted_host_service_sets_the_table_once_although_one_stands(core_s
     assert len(core_system.calls(INTERCEPT_SCRIPT)) == before + 1
 
 
+def test_without_nft_the_tick_says_it_once_until_the_program_is_back(core_system, core_as, core_tick, caplog):
+    """Без программы nft такт ни проверить, ни поставить таблицу не может: одна строка до появления программы, такт
+    не падает; программа вернулась — такт ставит таблицу как прежде; пропала снова — снова одна строка."""
+    import logging
+
+    def said():
+        return [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+    with caplog.at_level(logging.WARNING):
+        _deployed(core_system, core_as)
+        core_system.program(INTERCEPT_SCRIPT, out="готово\n", install=False)
+        before = len(core_system.calls(INTERCEPT_SCRIPT))
+        for _ in range(3):
+            core_tick()
+        first = said()
+        assert len(first) == 1 and first[0].name == "awgbot.core" and first[0].exc_info is None, first
+        assert len(core_system.calls(INTERCEPT_SCRIPT)) == before, "генератор запущен без программы nft"
+        Nft(core_system)
+        core_tick()
+        assert len(core_system.calls(INTERCEPT_SCRIPT)) == before + 1, "программа вернулась — таблица не поставлена"
+        assert len(said()) == 1
+        core_system.uninstall("nft")
+        core_tick()
+        core_tick()
+        assert len(said()) == 2, said()
+
+
+LIST_REFUSED = "Error: Could not process rule: Operation not permitted\n"
+
+
+def test_an_unreadable_kernel_does_not_stop_the_table_that_did_not_stand_for_new_values(core_system, core_as,
+                                                                                       core_tick, nft):
+    """Таблица по новым значениям не встала: стоит ли прежняя — не в счёт, отказ её чтения такт не останавливает."""
+    _deployed(core_system, core_as)
+    core_system.program(INTERCEPT_SCRIPT, code=1, install=False)
+    core_as("agent").call("route.host_put", params=HostParams(subnet="10.9.1.0/24", dns1="10.9.1.1", dns2=None,
+                                                               admin_dns="10.255.53.53", iface="awg0"))
+    core_system.program(INTERCEPT_SCRIPT, out="готово\n", install=False)
+    nft.fail("list", code=2, err=LIST_REFUSED)
+    before = len(core_system.calls(INTERCEPT_SCRIPT))
+    core_tick()
+    assert len(core_system.calls(INTERCEPT_SCRIPT)) == before + 1, "отказ чтения остановил постановку по новым значениям"
+
+
+def test_an_unreadable_kernel_is_not_taken_for_a_missing_table(core_system, core_as, core_tick, nft):
+    """Таблица стоит по принятым значениям: отказ её чтения — не «таблицы нет», генератор не идёт."""
+    _deployed(core_system, core_as)
+    core_system.program(INTERCEPT_SCRIPT, out="готово\n", install=False)
+    nft.load(TABLE)
+    core_tick()
+    nft.fail("list", code=2, err=LIST_REFUSED)
+    before = len(core_system.calls(INTERCEPT_SCRIPT))
+    core_tick()
+    assert len(core_system.calls(INTERCEPT_SCRIPT)) == before
+
+
 def test_missing_values_are_said_once_not_every_tick(core_system, core_as, core_tick, nft, caplog):
     import logging
     core_system.file(DEPLOYED_UNIT, "[Unit]\n")

@@ -61,12 +61,13 @@ def admin_dns(*, installed: bool = True, upstream: str | None = OWN, active: boo
 
 def bind_of(*, active: bool | None = True, users: tuple[str, ...] = (OWN,), intercept: tuple[str, ...] = (),
             own: tuple[str, ...] | None = None, holders: tuple[tuple[str, str | None, str | None], ...] = (),
-            host_dns: bool = False, up_s: int | None = None) -> DnsBind:
+            host_dns: bool = False, up_s: int | None = None, starting: bool = False) -> DnsBind:
     """Привязка экземпляра; `own` по умолчанию — все его адреса при запущенном юните; `holders` — (адрес, имя,
-    группа процессов); `up_s` — сколько секунд юнит запущен (не узнать — `None`)."""
+    группа процессов); `up_s` — сколько секунд юнит запущен (не узнать — `None`); `starting` — юнит поднимается."""
     if own is None:
         own = (*users, *intercept) if active else ()
     return DnsBind(active=active, users=users, intercept=intercept, own=own, host_dns=host_dns, up_s=up_s,  # type: ignore[arg-type]
+                   starting=starting,
                    holders=tuple(PortHolder(addr=a, proc=p, group=g) for a, p, g in holders))  # type: ignore[arg-type]
 
 

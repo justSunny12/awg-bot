@@ -211,8 +211,11 @@ class DnsBind:
     скрипта резолвера `install/lib/dnsport.sh`: серверы имён `/etc/resolv.conf`, за заглушкой systemd-resolved —
     `/run/systemd/resolve/resolv.conf`; файла или строк нет — библиотека спрашивает 127.0.0.1, это она); её среди
     держателей нет — `False`. `up_s` — сколько целых секунд юнит запущен (`ActiveEnterTimestampMonotonic` против
-    монотонных часов хоста); юнит не запущен, отметки нет, 0 или она позже «сейчас» — `None`. У экземпляра нет
-    адресов — судить нечего: программы не зовутся, `active` и `up_s` — `None`, держателей нет."""
+    монотонных часов хоста); юнит не запущен, отметки нет, 0 или она позже «сейчас» — `None`. `starting` — юнит
+    поднимается (`ActiveState` `activating`; `active` при этом `False`): запуск идёт или юнит ждёт перезапуска по
+    `Restart=` — пауза между попытками у systemd тоже `activating` (подсостояние `auto-restart`). После загрузки
+    экземпляр так крутится, пока адреса интерфейсов не встали. У экземпляра нет адресов — судить нечего: программы
+    не зовутся, `active` и `up_s` — `None`, держателей нет, `starting` ложно."""
     active: bool | None
     users: Annotated[tuple[Addr4, ...], Max(LISTEN)]
     intercept: Annotated[tuple[Addr4, ...], Max(LISTEN)]
@@ -220,6 +223,7 @@ class DnsBind:
     holders: Annotated[tuple[PortHolder, ...], Max(LISTENERS)]
     host_dns: bool
     up_s: Seconds | None
+    starting: bool = False
 
 
 UsersHow = Literal["installed", "added", "removed"]

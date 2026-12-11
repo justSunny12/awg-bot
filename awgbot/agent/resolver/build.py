@@ -76,8 +76,8 @@ def build(base: Base, *, host: Host, peers: peers_api.Ifaces, net: Net) -> Built
     def remarks() -> tuple[Remark, ...]:
         out: list[Remark] = []
         fact = bind.fact()
-        verdict = None if fact is None else judge(fact)
-        # экземпляр только что запущен и ещё занимает адреса: молчание пробы — не беда, замечания нет
+        verdict = None if fact is None else judge(fact, start=True)
+        # экземпляр только что запущен и ещё занимает адреса или ещё поднимается: молчание пробы — не беда, замечания нет
         found = None if verdict == "wait" else users.silent()
         if found is not None:
             addrs, hint = found

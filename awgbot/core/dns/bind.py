@@ -32,6 +32,8 @@ RESOLVED: Final = "/run/systemd/resolve/resolv.conf"     # серверы, ко�
 # системный резолвер (systemd-resolved) на своих адресах петли адресам экземпляра не мешает
 _SYSTEM: Final = frozenset({"127.0.0.53", "127.0.0.54"})
 _ALIVE: Final = frozenset({"active", "reloading"})
+# запуск идёт или пауза перед перезапуском по `Restart=`: systemd переводит подсостояние `auto-restart` в `activating`
+_STARTING: Final = "activating"
 _PID: Final = re.compile(r"pid=(\d+)")
 _NAME: Final = re.compile(r'\(\("([^"]*)"')
 _PROC: Final = re.compile(r"[A-Za-z0-9._@:+-]{1,%d}" % PROC)
@@ -57,7 +59,8 @@ def resolver_bind(host: Host, unit: str, *, users: tuple[Addr4, ...], intercept:
     held = tuple(PortHolder(addr=addr, proc=proc, group=group_of(host, pids, groups)) for addr, proc, pids in others)
     system = [str(h.addr) for h in held if h.group == "system_dnsmasq"]
     return DnsBind(active=(state in _ALIVE) if state else None, users=users, intercept=intercept, own=own,
-                   holders=held, host_dns=bool(system) and host_dns(host, system), up_s=up)
+                   holders=held, host_dns=bool(system) and host_dns(host, system), up_s=up,
+                   starting=state == _STARTING)
 
 
 def bind_of(out: str, main_pid: int | None
