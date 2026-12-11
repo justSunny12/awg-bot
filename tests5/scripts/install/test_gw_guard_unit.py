@@ -87,8 +87,24 @@ def test_the_unit_loads_the_table_file_before_the_network(tmp_path):
     exe, *args = r.values("ExecStart")[0].split()
     assert exe == str(r.nft) and args == ["-f", r.file]
     assert core_value("NFT_SBIN") == "/usr/sbin/nft"
-    assert r.values("WantedBy") == ["sysinit.target"]
+    assert r.values("WantedBy")[0].split() == ["sysinit.target", "nftables.service"]
     assert r.unit.stat().st_mode & 0o777 == 0o644
+
+
+def test_a_start_of_the_nftables_service_pulls_the_unit_without_touching_it(tmp_path):
+    """Запуск службы nftables её хозяином (после `stop` PartOf снял и юнит) поднимает и юнит; сама служба
+    установкой не включается и не запускается — ссылка лишь в её .wants."""
+    r = _Run(tmp_path)
+    [wanted] = r.values("WantedBy")
+    assert "nftables.service" in wanted.split() and "sysinit.target" in wanted.split(), wanted
+    assert r.calls() == [f"systemctl enable {UNIT}"], r.calls()
+
+
+def test_every_update_enables_the_unit_again():
+    """Включение у включённого юнита доставляет ссылки переписанного текста — без проверки «уже включён»."""
+    body = sh_func(SRC, "gw_guard_unit")
+    assert 'systemctl enable "$name"' in body and "is-enabled" not in body
+    assert "install_unit" in [ln.strip() for ln in sh_func(SRC, "update_env_steps").splitlines()]
 
 
 def test_the_unit_follows_the_nftables_service_without_owning_it(tmp_path):

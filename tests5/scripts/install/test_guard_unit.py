@@ -107,8 +107,20 @@ def test_the_unit_loads_the_table_file_before_the_network_and_after_the_nftables
     assert exe.endswith("/nft") and args == ["-f", file]
     assert r.values("ReloadPropagatedFrom") == ["nftables.service"], "reload службы nftables таблицу не вернёт"
     assert r.values("ExecReload") == r.values("ExecStart")
-    assert r.values("WantedBy") == ["sysinit.target"]
+    # после `stop` службы nftables PartOf снял и юнит: без ссылки в её .wants её `start` оставлял бы хост
+    # без таблицы до такта службы хоста
+    assert r.values("WantedBy")[0].split() == ["sysinit.target", "nftables.service"]
     assert r.unit.stat().st_mode & 0o777 == 0o644
+
+
+def test_an_enabled_unit_is_enabled_again_by_every_run(tmp_path):
+    """Включение у включённого юнита доставляет ссылки переписанного текста: обновление, пропустившее его,
+    оставило бы юнит без ссылки в .wants службы nftables. Заглушка отвечает «enabled» на любой `is-enabled`
+    (и службы nftables тоже), так что проверяется именно отсутствие вопроса о нашем юните."""
+    calls = _Run(tmp_path, enabled="enabled").calls()
+    assert f"systemctl enable {UNIT}" in calls, calls
+    assert not [c for c in calls if c.startswith("systemctl is-enabled") and UNIT in c], calls
+    assert "install_unit" in [ln.strip() for ln in sh_func(SRC, "update_env_steps").splitlines()]
 
 
 def test_the_unit_is_enabled_and_started(tmp_path):
