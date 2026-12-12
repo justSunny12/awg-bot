@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
+import shutil
 import re
 import sqlite3
 import tomllib
@@ -318,3 +319,20 @@ def test_a_renamed_link_stays_the_snapshot_row_while_the_other_slot_is_carried(p
     got = linkkeep.rows(snap)
     assert got["1"] == snap_rows["1"], "слот с другим именем линка перенесён"
     assert (got["2"]["link_if"], got["2"]["link_port"]) == ("awglink2", 51900)
+
+
+def test_an_unset_setting_leaves_the_returned_file_byte_for_byte(tmp_path):
+    """Ни нынче, ни в возвращённом файле настройка связи не задана (пустой ключ с комментарием шаблона): перенос файл
+    не трогает — прежде снимал строки ключа вместе с подсказкой при каждом откате на сервере без `self_host`."""
+    template = Path(__file__).resolve().parents[3] / "conf" / "agent"
+    now_etc, snap_etc = tmp_path / "now-etc", tmp_path / "snap-etc"
+    for etc in (now_etc, snap_etc):
+        shutil.copytree(template, etc / "agent")
+    db = _base(tmp_path / "now.db", NOW_ROWS, {})
+    snapdb = _base(tmp_path / "snap.db", NOW_ROWS, {})
+    before = {p.name: p.read_bytes() for p in (snap_etc / "agent").iterdir()}
+    rec = linkkeep.take(db, now_etc, linkkeep.rows(snapdb))
+    assert all(v is None for v in rec["conf"].values()), rec["conf"]
+    assert linkkeep.put(snapdb, snap_etc, rec) == []
+    after = {p.name: p.read_bytes() for p in (snap_etc / "agent").iterdir()}
+    assert after == before, "перенос переписал возвращённый файл настроек без нужды"

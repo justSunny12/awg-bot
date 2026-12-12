@@ -154,7 +154,10 @@ def put(db: str | Path, etc: str | Path, rec: Mapping[str, object]) -> list[str]
             continue
         try:
             if value is None:
-                files.drop(decl)
+                # нынче не задано: снимать только заданное — пустой ключ с комментарием в возвращённом файле
+                # (или его отсутствие) уже значит то же, и правка сняла бы строку с подсказкой зря
+                if _raw(files, decl) not in (_MISS, None, ""):
+                    files.drop(decl)
             elif _raw(files, decl) != value:
                 files.put(decl, value)
         except (OSError, ValueError, TypeError) as e:
