@@ -86,13 +86,17 @@ def test_an_edit_during_the_wait_wakes_it_before_the_term(core_system, core_as):
     box = {}
 
     def wait():
-        box["got"] = agent.call("iface.conf_wait", iface="awg0", seen=rev, seconds=WATCH_MAX)
+        try:
+            box["got"] = agent.call("iface.conf_wait", iface="awg0", seen=rev, seconds=WATCH_MAX)
+        except BaseException as e:                        # причина — в сообщение падения, а не молча мимо потока
+            box["error"] = repr(e)
         box["at"] = time.monotonic()
     t = threading.Thread(target=wait)
     t.start()
     edited_at = time.monotonic()
     core_system.file(CONF, mk.conf(core_system) + "\n# правка во время ожидания\n", 0o600)
     t.join(WATCH_MAX + 30)
+    assert "got" in box, f"ожидание не ответило: {box.get('error') or 'поток жив дольше срока'}"
     got = box["got"]
     assert got.rev != rev and (got.foreign, got.known) == (True, True), got
     assert box["at"] - edited_at < WATCH_MAX - 1, "правка не разбудила ожидание — ответ пришёл по сроку"
