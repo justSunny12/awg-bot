@@ -119,7 +119,7 @@ def _window(w):
 
 def test_a_slot_whose_gateway_has_not_raised_the_twin_uplink_is_named(w):
     _window(w)
-    assert w.slots.old_uplink() == [m.OldUplink(slot=m.SlotId(1), no_bot=False)]
+    assert w.slots.old_uplink() == [m.OldUplink(slot=m.SlotId(1))]
 
 
 def test_a_twin_uplink_with_a_handshake_is_not_named(w):

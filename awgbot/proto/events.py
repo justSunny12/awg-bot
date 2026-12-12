@@ -81,7 +81,6 @@ evt_firewall_ssh_port_followed: Final = "evt_firewall_ssh_port_followed"
 evt_firewall_ssh_port_locked: Final = "evt_firewall_ssh_port_locked"
 
 # ── gateway ───────────────────────────────────────────────────────────────────
-evt_gateway_answer_awaited: Final = "evt_gateway_answer_awaited"
 evt_gateway_bot_token_switched: Final = "evt_gateway_bot_token_switched"
 evt_gateway_catchup_failed: Final = "evt_gateway_catchup_failed"
 evt_gateway_caught_up: Final = "evt_gateway_caught_up"
@@ -242,7 +241,6 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_firewall_ssh_port_change: ("done", "failed"),
     evt_firewall_ssh_port_followed: ("server",),
     evt_firewall_ssh_port_locked: (),
-    evt_gateway_answer_awaited: ("uplink", "mail", "admin", "link", "keep"),
     evt_gateway_bot_token_switched: (),
     evt_gateway_catchup_failed: ("retry", "final"),
     evt_gateway_caught_up: (),

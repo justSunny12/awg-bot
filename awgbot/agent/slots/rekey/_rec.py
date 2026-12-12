@@ -18,8 +18,6 @@ from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.model import Rekey, RekeyAuto, RekeyStage, SlotId, SlotRoute
 from awgbot.agent.wire.gwchan.kinds import Json
-from awgbot.proto import events as ev
-from awgbot.proto import events_load
 from awgbot.proto.types import KEY_PRINT_MAX, IfName, KeyPrint, Moment
 
 ASK_HOURS: Final = 24          # без решения человека дольше — смена снимается (`link_cancel`), как в 4.2.0
@@ -40,15 +38,9 @@ def get(ctx: Ctx, slot: int) -> dict[str, Json]:
 
 
 def put(ctx: Ctx, slot: int, rec: Mapping[str, Json] | None) -> None:
-    """Записать переход (`None` — стереть). Выход из «шлюз спросил человека» снимает ждущее событие о ключах у
-    шлюза без бота той же транзакцией."""
+    """Записать переход (`None` — стереть)."""
     with ctx.store.tx():
-        was = get(ctx, slot).get("state")
         ctx.store.state.put_json("gwlink_rekey", dict(rec) if rec else None, int(slot))
-        if was == "asked" and (rec or {}).get("state") != "asked":
-            thread = answer_thread(slot)
-            if thread:
-                ctx.events.withdraw(thread)
 
 
 def active(ctx: Ctx, slot: int) -> bool:
@@ -90,12 +82,6 @@ def cancel_done(ctx: Ctx, slot: int, rid: str) -> None:
         ctx.store.state.drop("gwlink_rekey_cancel", int(slot))
 
 
-# ── шлюз без бота и ожидание на шлюзе ────────────────────────────────────────
-def answer_thread(slot: int) -> str | None:
-    tpl = events_load.catalog()[ev.evt_gateway_answer_awaited].resolved("link").thread
-    return None if tpl is None else tpl.key({"slot": {"id": int(slot)}}, "link")
-
-
 # ── события ──────────────────────────────────────────────────────────────────
 def said(ctx: Ctx, rec: Mapping[str, Json], slot: int, *, done: bool = False,
          extra: Mapping[str, object] | None = None) -> tuple[dict[str, object], bool] | None:
@@ -123,5 +109,5 @@ def restarted(ctx: Ctx, slot: int, link_if: str) -> None:
 
 
 __all__ = ["ASK_HOURS", "BUSY", "COMMIT_DELAY_S", "DECLINED_HOURS", "LOCK_WAIT_S", "SWITCH_S", "active",
-           "answer_thread", "auto_of", "cancel_done", "cancel_peek", "cancel_queue", "emit", "get", "put",
+           "auto_of", "cancel_done", "cancel_peek", "cancel_queue", "emit", "get", "put",
            "restarted", "said", "view"]

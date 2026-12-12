@@ -210,11 +210,11 @@ def test_a_block_from_the_server_copy_is_confirmed_and_the_own_block_of_the_gate
     assert b is not None and b.hash == keep.print_(own), "своё шлюза не легло поверх блока из копии"
 
 
-# ── вопрос о копии шлюзу без бота ────────────────────────────────────────────
+# ── вопрос о копии задаёт бот шлюза ──────────────────────────────────────────
 
 def _saved_without_bot(w, *, adapters=()):
-    """Шлюз со своим блоком и снимком без адаптеров Telegram (своего бота нет — спросить в чате шлюза некому);
-    `adapters` — адаптеры снимка (бот у шлюза есть)."""
+    """Шлюз со своим блоком и снимком без адаптера Telegram (бот шлюза не работает); `adapters` — адаптеры снимка
+    (бот работает)."""
     s = _saved(w)
     s.snap(adapters=list(adapters))
     s.settle()
@@ -223,7 +223,7 @@ def _saved_without_bot(w, *, adapters=()):
 
 
 def _awaited(w):
-    return [e for e in w.events("slots").of("evt_gateway_answer_awaited")]
+    return [k for k, _ in w.events("slots").kinds() if "answer" in k]
 
 
 def _asked_by_another_device(w, *, moved=True):
@@ -236,44 +236,16 @@ def _asked_by_another_device(w, *, moved=True):
     return s
 
 
-def test_a_gateway_without_a_bot_asked_about_the_copy_is_said_once(w):
-    """Правило 28: у шлюза без бота вопрос о копии настроек ждёт человека на самом шлюзе — сервер говорит одним
-    событием `answer_awaited{keep}` со ссылкой на слот; без него администратор не узнает, что шлюз ждёт ответа."""
-    _saved_without_bot(w)
-    _asked_by_another_device(w)
-    got = _awaited(w)
-    assert [(e.variant, e.fields["slot"]) for e in got] == [("keep", {"id": 1, "name": w.slots.get(1).name})], got
-
-
-def test_the_same_question_again_is_silent(w):
-    """Шлюз переподключился с тем же вопросом (та же чистая установка, тот же блок) — второго события нет."""
-    _saved_without_bot(w)
-    _asked_by_another_device(w).close()
-    _asked_by_another_device(w, moved=False)
-    assert [e.variant for e in _awaited(w)] == ["keep"], "один и тот же вопрос сказан дважды"
-
-
-def test_the_answer_of_the_gateway_withdraws_the_waiting_question(w):
-    """Человек ответил на шлюзе — шлюз шлёт серверу свой блок (`keep`), сервер отвечает `keep_ok`: вопрос снят,
-    ждущее событие отозвано своей нитью, копия — «сохранена»."""
-    _saved_without_bot(w)
-    s = _asked_by_another_device(w)
-    assert w.slots.keep(1).state == "asked"
-    w.events("slots").withdrawn.clear()
-    s.send("keep", _block())
-    got = _keep_words(s.settle())
-    assert [m.kind for m in got] == ["keep_ok"]
-    threads = [t for t, _ in w.events("slots").withdrawn]
-    assert "gateway_answer:1:keep" in threads, f"ответ шлюза не снял ждущий вопрос: {threads}"
-    assert w.slots.keep(1).state == "saved"
-    assert [e.variant for e in _awaited(w)] == ["keep"], "ответ шлюза породил новое событие ожидания"
-
-
-def test_a_gateway_with_its_bot_is_not_said_about_the_copy(w):
-    """У шлюза со своим ботом вопрос задаёт его бот — сервер молчит, карточка всё равно «спрошено»."""
+@pytest.mark.parametrize("bot", [True, False])
+def test_the_server_says_nothing_about_the_copy_question(w, bot):
+    """Вопрос о копии задаёт бот шлюза — работает он или нет (адаптера в снимке нет): сервер молчит, карточка
+    «спрошено»; ответ шлюза — блоком, копия «сохранена»."""
     from ..cfg._make import ADAPTERS
-    _saved_without_bot(w, adapters=ADAPTERS)
-    _asked_by_another_device(w)
-    assert _awaited(w) == [], "сервер продублировал вопрос бота шлюза"
+    _saved_without_bot(w, **({"adapters": ADAPTERS} if bot else {}))
+    s = _asked_by_another_device(w)
+    assert _awaited(w) == [], "сервер сказал за шлюз"
     assert w.slots.keep(1).state == "asked"
-
+    s.send("keep", _block())
+    assert [m.kind for m in _keep_words(s.settle())] == ["keep_ok"]
+    assert w.slots.keep(1).state == "saved"
+    assert _awaited(w) == []

@@ -220,8 +220,17 @@ class Stand(Slots):
         self._settled(n)
         self.issued_n += 1
         self.prepare(n, byte=0x60 + n + 0x10 * self.issued_n)      # у каждой команды — свои ключи токена
+        sec = self.secrets()
+        if not sec.get(m.BOT_TOKENS[n - 1].key) and not sec.get(m.JOIN_BOT_TOKENS[n - 1].key):
+            self.bot_ready(n)                                       # шлюз без бота не подключается
         with self.admin_acts():
             return self.slots.join_issue(kind, slot, device)
+
+    def bot_ready(self, n: int, token: str | None = None) -> None:
+        """Токен бота шлюза к заявке номера `n` до команды (порядок 4.2.0: токен, команда, код); по умолчанию — свой
+        бот у каждого номера (`auto_token`)."""
+        with self.admin_acts():
+            self.slots.join_bot_put(m.SlotId(n), token or auto_token(n))
 
     def _settled(self, n: int) -> None:
         """Номер `n` свободен (ни слота, ни заявки) — слушатель прежнего владельца номера уже снят.
@@ -276,6 +285,11 @@ class Stand(Slots):
 
 
 # ── чтения теста ─────────────────────────────────────────────────────────────
+
+def auto_token(n: int) -> str:
+    """Токен бота шлюза номера `n`, который стенд ставит к заявке сам (боты разных номеров разные; не `TOKEN`)."""
+    return f"{1234500000 + n}:DUMMYdummyDUMMYdummyDUMMYdummyDUM"
+
 
 def token_of(issued: m.Issued) -> jointoken.JoinToken:
     """Токен из команды подключения (как его найдёт `awg-bot join`)."""

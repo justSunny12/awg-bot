@@ -98,10 +98,6 @@ def _not_back(ctx: Ctx, slot: int, rec: Mapping[str, Any], empty: bool) -> None:
     if empty:
         ctx.events.emit(ev.evt_backup_gateway_not_back, "empty_server", fields)
         return
-    try:
-        fields["no_bot"] = bool(ctx.slots.channel(slot).no_bot)
-    except ApiError:
-        fields["no_bot"] = False
     ctx.events.emit(ev.evt_backup_gateway_not_back, "same_link", fields)
 
 

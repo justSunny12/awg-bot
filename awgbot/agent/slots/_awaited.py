@@ -1,35 +1,18 @@
-"""_awaited.py — что ждёт человека на самом шлюзе: вопросы шлюза без бота и уведомления шлюза с ботом до /start.
-
-Шлюз без бота (снимок назвал адаптеры, и адаптера бота среди них нет) чата не имеет: о разделе документа,
-копии настроек, ключах линка, которые он держит до ответа человека на нём, сервер говорит одним событием на
-ожидание (`evt_gateway_answer_awaited`, вариант — раздел) и снимает ждущее, когда ожидание кончилось само. У шлюза
-с ботом вопрос задаёт его бот — сервер молчит. «Нет данных» не превращается в «бота нет»: снимка с адаптерами
-ещё не было — бот есть.
-
-Уведомления, ждущие в очереди шлюза (`attn` снимка), — наоборот, только у шлюза с ботом, администратор которого
-ещё не открыл диалог: у шлюза без бота очереди нет, и поле его снимка сервер не берёт. Нить события на слот и
-раздел считает очередь по записи каталога; здесь она нужна только для снятия ждущего.
+"""_awaited.py — уведомления, ждущие на самом шлюзе (`attn` снимка): шлюз шлёт поле, пока своего канала у него нет
+(администратор ещё не открыл диалог с ботом шлюза или бот не работает). Стало больше нуля — одно событие с числом,
+вернулось к нулю или поля нет — ждущее снято. Нить события на слот считает очередь по записи каталога; здесь она
+нужна только для снятия ждущего. Вопросы шлюза человеку задаёт бот шлюза — сервер о них событием не говорит.
 """
 from __future__ import annotations
 
-from typing import Final, Iterable, Mapping
+from typing import Final, Mapping
 
 from awgbot.agent.kernel.events import Emitter
-from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.proto import events as ev
 from awgbot.proto import events_load
 
-# разделы документа, решения по которым ждут на шлюзе (те же, что у строки ожидания карточки)
-SECTIONS: Final = ("uplink", "mail", "admin")
 ATTN_MAX: Final = 999
-
-
-def no_bot(snap: Snapshot | None) -> bool:
-    """Своего бота у шлюза нет: снимок назвал адаптеры, и адаптера бота среди них нет. Снимка нет или он
-    адаптеров не назвал — «нет данных», а не «бота нет»."""
-    adapters = snap.adapters if snap is not None else None
-    return adapters is not None and not any(a.p == ident.PROVIDER for a in adapters)
 
 
 def attn(snap: Snapshot | None) -> int:
@@ -44,41 +27,14 @@ def thread(kind: str, variant: str, slot: int) -> str | None:
     return None if tpl is None else tpl.key({"slot": {"id": int(slot)}}, variant)
 
 
-def withdraw_answers(events: Emitter, slot: int, variants: Iterable[str]) -> None:
-    for variant in variants:
-        t = thread(ev.evt_gateway_answer_awaited, variant, slot)
-        if t:
-            events.withdraw(t)
-
-
 def withdraw_unread(events: Emitter, slot: int) -> None:
     t = thread(ev.evt_gateway_notices_unread, "", slot)
     if t:
         events.withdraw(t)
 
 
-def say_answer(events: Emitter, variant: str, slot: Mapping[str, object], fp: str = "") -> None:
-    """Раздел `variant` ждёт решения человека на шлюзе; `fp` — отпечаток ключей, как в карточке (пусто — не
-    называется)."""
-    fields: dict[str, object] = {"slot": dict(slot)}
-    if fp:
-        fields["fp"] = fp
-    # вариант — литералом на каждый раздел: место выпуска называет его из перечня записи каталога
-    if variant == "uplink":
-        events.emit(ev.evt_gateway_answer_awaited, "uplink", fields)
-    elif variant == "mail":
-        events.emit(ev.evt_gateway_answer_awaited, "mail", fields)
-    elif variant == "admin":
-        events.emit(ev.evt_gateway_answer_awaited, "admin", fields)
-    elif variant == "keep":
-        events.emit(ev.evt_gateway_answer_awaited, "keep", fields)
-    else:
-        raise ValueError(f"раздела {variant!r} у ожидания на шлюзе здесь нет")
-
-
 def say_unread(events: Emitter, slot: Mapping[str, object], count: int) -> None:
     events.emit(ev.evt_gateway_notices_unread, "", {"slot": dict(slot), "count": int(count)})
 
 
-__all__ = ["ATTN_MAX", "SECTIONS", "attn", "no_bot", "say_answer", "say_unread", "thread", "withdraw_answers",
-           "withdraw_unread"]
+__all__ = ["ATTN_MAX", "attn", "say_unread", "thread", "withdraw_unread"]

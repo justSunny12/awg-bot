@@ -28,11 +28,11 @@ def test_the_mailed_line_only_when_something_went_by_mail():
     assert "2" in (set(with_mail.splitlines()) - set(without.splitlines())).pop()
 
 
-@pytest.mark.parametrize("role,shown", [("admin", True), ("user", False), ("holder", False)])
-def test_the_terminal_command_line_only_for_the_administrator(role, shown):
-    text = compose.digest(_d(role)).text
-    assert (words.LIST_COMMAND.format(n=6) in text) is shown
-    assert words.LIST_COMMAND.format(n=6) in words.plain({"traffic": 6})
+@pytest.mark.parametrize("role", ["admin", "user", "holder", ""])
+def test_the_digest_names_no_terminal_command(role):
+    """Глагола списка событий в терминале нет — сводка его не зовёт никому, ни в чате, ни письмом."""
+    assert "awg-bot" not in compose.digest(_d(role)).text
+    assert "awg-bot" not in words.plain({"traffic": 6})
 
 
 def test_the_digest_has_only_hide():
@@ -40,6 +40,3 @@ def test_the_digest_has_only_hide():
     assert [[b.callback_data for b in row] for row in markup.inline_keyboard] == [[HideCB().pack()]]
 
 
-def test_the_role_is_the_addressee_of_the_digest_and_no_role_means_no_terminal_line():
-    assert words.LIST_COMMAND.format(n=6) not in compose.digest(_d("")).text
-    assert words.LIST_COMMAND.format(n=6) not in words.marked({"traffic": 6})

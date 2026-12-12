@@ -118,7 +118,7 @@ def test_the_join_steps_are_the_variants_of_the_join_progress_event():
     ("JoinClose", {"cancel", "code", "expired"}),
     ("RekeyStage", {"", "staged", "asked", "going", "switched", "declined"}),
     ("RekeyAuto", {"", "i1", "join"}),
-    ("BotBad", {"form", "server", "taken", "refused"}),
+    ("BotBad", {"form", "server", "taken", "refused", "absent"}),
     ("DeviceBad", {"foreign", "busy", "twin", "no_key", "no_seat", "pool_full"}),
     ("DeliveryState", {"none", "sent", "ok", "failed"}),
     ("Unbuilt", {"conf", "wide_net", "admin", "host"}),
@@ -187,10 +187,10 @@ def test_the_channel_has_no_capabilities_or_prior_form(gone):
 
 def test_the_channel_names_other_line_bot_attn_and_fault_by_code():
     f = _fields(m.Channel)
-    assert {"other", "bot", "no_bot", "attn", "srv_ep", "fault", "seen_at", "online"} <= f
+    assert {"other", "bot", "attn", "srv_ep", "fault", "seen_at", "online"} <= f
     # перечень закрыт: поля «убрать бота можно» у канала нет — бот шлюза меняется только новым токеном
     assert f == {"slot", "online", "link_fresh", "since", "seen_at", "ever", "has_snap", "snapshot_at", "version",
-                 "awg_generation", "outdated", "other", "clock_skew", "egress_ok", "lan_addr", "bot", "no_bot", "attn",
+                 "awg_generation", "outdated", "other", "clock_skew", "egress_ok", "lan_addr", "bot", "attn",
                  "srv_ep", "fault", "bot_heard"}
     hints = typing.get_type_hints(m.Fault, include_extras=True)
     assert hints["code"] is m.ChannelFault or _values(hints["code"]) == _values(m.ChannelFault)
@@ -202,11 +202,11 @@ def test_removed_names_device_name_and_a_token_left_but_no_host_paths():
 
 def test_the_bot_read_and_the_old_uplink_are_by_slot_number():
     assert _fields(m.Bot) == {"slot", "token", "identity", "token_print"}
-    # у заявки и у бота шлюза выбора «без бота» нет: без токена шлюз подключается и ждёт токен
+    # у заявки и у бота шлюза выбора «без бота» нет: без токена нет ни команды, ни кода
     assert _fields(m.Join) == {"slot", "id", "kind", "state", "name", "row", "version", "kit", "expires_at", "hosts",
                                "left", "bot_token", "bot_me"}
     assert {n for n in m.__all__ if n.startswith("Bot")} == {"Bot", "BotBad", "BotIdent", "BotPut"}
-    assert _fields(m.OldUplink) == {"slot", "no_bot"}
+    assert _fields(m.OldUplink) == {"slot"}
 
 
 def test_the_gateway_reason_is_a_code_not_a_wire_type():

@@ -19,7 +19,6 @@ from typing import Final, Mapping, cast
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.slots import _awaited as awaited
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.cfg import desired
@@ -209,7 +208,7 @@ def old_uplink(ctx: Ctx) -> list[OldUplink]:
             continue
         if any(str(p.pub) == pub and p.handshake for p in live):
             continue
-        out.append(OldUplink(slot=SlotId(row.id), no_bot=awaited.no_bot(ctx.store.state.snap(row.id))))
+        out.append(OldUplink(slot=SlotId(row.id)))
     return out
 
 

@@ -148,7 +148,7 @@ def digest(d: Digest) -> Note:
     groups: dict[str, int] = {}
     for g in d.groups:
         groups[g.name] = groups.get(g.name, 0) + int(g.count)
-    return Note(digest_words.marked(groups, int(d.mailed), d.to.role), actions.hide_only(), d.quiet)
+    return Note(digest_words.marked(groups, int(d.mailed)), actions.hide_only(), d.quiet)
 
 
 __all__ = ["Href", "Lost", "Note", "SCREENS", "digest", "fallback", "fields_of", "keyboard", "note", "resolve",

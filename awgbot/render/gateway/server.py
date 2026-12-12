@@ -18,7 +18,7 @@ from typing import Any, Final
 from awgbot.proto import events as ev
 from awgbot.render import moment as _moment
 from awgbot.render.restore import inspect_why
-from awgbot.render.events import Shown, TemplateFn, ref, template
+from awgbot.render.events import Shown, ref, template
 from awgbot.render.gateway.why import cfg_why, rekey_why
 from awgbot.render.units import plural_ru
 from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_ref, lines, now, os_line, text, ver
@@ -180,25 +180,9 @@ def join_revert_failed(name: str, err: str) -> str:
             "через минуту")
 
 
-# ── шлюз без своего канала: что ждёт человека на шлюзе ───────────────────────
+# ── шлюз без своего канала: уведомления ждут прочтения ───────────────────────
 
-ASK_ON_GW: Final = "<code>sudo awg-bot ask</code>"
-PENDING_ON_GW: Final = "<code>sudo awg-bot events --pending</code>"
-
-# раздел документа → что ждёт на шлюзе (после «имя шлюза: »)
-AWAITED: Final = {
-    "uplink": f"конфиг аплинка ждёт подтверждения на шлюзе: {ASK_ON_GW}",
-    "mail": f"почта ждёт решения на шлюзе: там свой ящик — {ASK_ON_GW}",
-    "admin": f"новые аккаунты администратора ждут решения на шлюзе: {ASK_ON_GW}",
-    "link": f"ключи линка ждут подтверждения на шлюзе: {ASK_ON_GW}",
-    "keep": f"сохранённые настройки шлюза ждут решения на шлюзе: {ASK_ON_GW}",
-}
-
-
-def answer_awaited(link: str, section: str, fp: str = "") -> str:
-    """Раздел документа ждёт решения человека на шлюзе без бота; `fp` — отпечаток, как в карточке."""
-    tail = f" · отпечаток <code>{esc_q(fp)}</code>" if fp else ""
-    return f"⏳ {link}: {AWAITED[section]}{tail}"
+PENDING_ON_GW: Final = "открой бота шлюза и нажми «Запустить»"
 
 
 def notices_unread(link: str, count: int) -> str:
@@ -357,16 +341,6 @@ def _join_stale(s: Shown) -> str:
 @template(ev.evt_gateway_join_failed, variants=["revert_failed"])
 def _join_revert_failed(s: Shown) -> str:
     return join_revert_failed(_join_name(s), text(s, "reason"))
-
-
-def _awaited(section: str) -> TemplateFn:
-    def shown(s: Shown) -> str:
-        return answer_awaited(_link(s), section, text(s, "fp"))
-    return shown
-
-
-for _section in AWAITED:
-    template(ev.evt_gateway_answer_awaited, variants=[_section])(_awaited(_section))
 
 
 @template(ev.evt_gateway_notices_unread)

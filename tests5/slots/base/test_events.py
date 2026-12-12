@@ -13,7 +13,7 @@ import pytest
 from tests5.kit import Catalog
 from tests5.kit.events import CATALOG_PATH
 
-OWNED = {"evt_gateway_answer_awaited", "evt_gateway_config_drift", "evt_gateway_config_drift_cleared",
+OWNED = {"evt_gateway_config_drift", "evt_gateway_config_drift_cleared",
          "evt_gateway_installed", "evt_gateway_join_failed", "evt_gateway_join_progress", "evt_gateway_line_back",
          "evt_gateway_line_other", "evt_gateway_link_i1_missing", "evt_gateway_link_port_changed_outside",
          "evt_gateway_notices_unread", "evt_gateway_rekey_declined", "evt_gateway_rekey_done",

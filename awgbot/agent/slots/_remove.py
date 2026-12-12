@@ -39,7 +39,6 @@ from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.slots")
 
-_AWAITED = "evt_gateway_answer_awaited"
 _UNREAD = "evt_gateway_notices_unread"
 
 
@@ -49,12 +48,10 @@ def _thread(kind: str, variant: str, slot: int) -> str | None:
 
 
 def _withdraw(ctx: Ctx, slot: int) -> None:
-    """О снятом слоте человеку на шлюзе ждать нечего: ни вопросов, ни непрочитанного."""
-    threads = [_thread(_AWAITED, v, slot) for v in events_load.catalog()[_AWAITED].variants]
-    threads.append(_thread(_UNREAD, "", slot))
-    for t in threads:
-        if t:
-            ctx.events.withdraw(t)
+    """О снятом слоте человеку на шлюзе ждать нечего: непрочитанное снимается."""
+    t = _thread(_UNREAD, "", slot)
+    if t:
+        ctx.events.withdraw(t)
 
 
 def _device_pub(ctx: Ctx, device: int) -> str:

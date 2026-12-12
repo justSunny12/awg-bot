@@ -27,7 +27,7 @@ from tests5.kit.arch.evcatalog import (CODE_TYPE, SYSTEM_TEXT_TYPE, Catalog, bas
 # значения `AllowedIPs` как записаны (бывают IPv6, их несколько): вида по смыслу для них в каталоге нет; `key` у
 # `evt_gateway_config_drift` — о чём код причины шлюза (`Reason.k`: ключ проверки, подсеть, адрес или внутренний
 # код применения), как `key` у `evt_gateway_cfg_rejected`: одного вида по смыслу у этих данных нет
-FREE_STRING_FIELDS = 37
+FREE_STRING_FIELDS = 36
 
 
 def reason_text_fields(catalog: Catalog) -> list[str]:

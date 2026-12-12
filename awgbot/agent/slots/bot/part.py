@@ -147,6 +147,11 @@ class Bot:
             return None
         return token if tok.pushed(c, slot, token) else None
 
+    def join_ready(self, slot: SlotId, held: bool) -> None:
+        tokens = tok.loaded(self._ctx)
+        if not (held and tok.join_of(tokens, slot)) and not tok.of(tokens, slot):
+            raise tok.bad("absent")
+
     def code_token(self, slot: SlotId) -> tuple[str, bool]:
         return code_token(self._ctx, slot)
 
@@ -178,8 +183,9 @@ def _restore(ctx: Ctx, slot: int, old: str) -> None:
 
 def code_token(ctx: Ctx, slot: int) -> tuple[str, bool]:
     """Токен, который поедет шлюзу после верного кода, и токен ли это заявки: введённый к заявке (секрет заявки при её
-    отметке ввода — без отметки он хвост), нет — стоящий у слота, нет — пусто (шлюз ждёт токен). Одно чтение файла;
-    не читается — `failed{bot: refused}`: код ещё не принят, ничего не заведено."""
+    отметке ввода — без отметки он хвост), нет — стоящий у слота, нет — пусто. Одно чтение файла;
+    не читается — `failed{bot: refused}`: код ещё не принят, ничего не заведено. Пусто — принятие отказывает
+    (`failed{bot: absent}`, шлюз без бота не подключается)."""
     tokens = tok.loaded(ctx)
     view = ctx.parts.join.join(SlotId(int(slot)))
     join = tok.join_of(tokens, slot) if view is not None and view.bot_token else ""

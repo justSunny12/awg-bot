@@ -113,16 +113,13 @@ def test_the_snapshot_survives_the_session(w):
     assert w.slots.channel(1).has_snap is True
 
 
-def test_no_bot_is_an_adapter_list_without_telegram_not_missing_data(w):
-    """Правило 27: снимок без адаптеров — «бота нет»; снимок без поля — «не знаю», а не «нет»."""
+def test_a_snapshot_without_the_bot_adapter_is_a_bot_not_working_not_a_gateway_without_bot(w):
+    """Бот у шлюза есть всегда: адаптера бота в снимке нет — бот не работает; кто он — по токену, слова о связи нет."""
     s = _session(w)
-    s.snap(egress_ok=True)
-    s.settle()
-    assert w.slots.channel(1).no_bot is False, "«нет данных» превратилось в «бота нет»"
     s.snap(adapters=[])
     s.settle()
     ch = w.slots.channel(1)
-    assert (ch.no_bot, ch.bot) == (True, None)
+    assert (ch.bot, ch.bot_heard) == (None, None), "без токена и адаптера бот назван"
 
 
 def test_the_last_snapshot_of_a_slot_that_went_to_another_line_stays(w):

@@ -249,6 +249,8 @@ def test_peek_and_issue_refuse_at_the_ceiling(make):
 
 def _issue_refused(w, **kw):
     w.prepare(1)
+    if w.users.admin() is not None:
+        w.bot_ready(kw.get("slot") or 1)                 # отказ — не о боте: токен к заявке номера стоит
     with w.acts():
         e = refused(w.slots.join_issue, kw.get("kind", "new"), kw.get("slot"), kw.get("device"))
     return e
@@ -304,6 +306,7 @@ def test_a_device_of_another_slot_is_refused(w):
     d1 = w.admin_device("Pi1")
     w.slot(1, d1)
     w.prepare(2)
+    w.bot_ready(2)
     with w.acts(), pytest.raises(ApiError) as e:
         w.slots.join_issue("new", None, d1)
     assert why(e) == ("failed", m.DEVICE) and e.value.data.get("device") == "busy"
@@ -315,6 +318,7 @@ def test_a_device_of_a_user_is_refused(w):
     with w.acts():
         dev = w.devices.add(user, "phone").id
     w.prepare(1)
+    w.bot_ready(1)
     with w.acts(), pytest.raises(ApiError) as e:
         w.slots.join_issue("new", None, dev)
     assert why(e) == ("failed", m.DEVICE) and e.value.data.get("device") == "foreign"
@@ -369,6 +373,7 @@ def test_a_refused_filter_takes_a_second_link_away(w):
     переводится на новые ключи."""
     w.slot(1)
     w.prepare(2)
+    w.bot_ready(2)
     w.up.fail("filter.refresh", ApiError("failed", {"why": "DUMMY_table"}))
     with w.acts():
         e = refused(w.slots.join_issue, "new", None, None)

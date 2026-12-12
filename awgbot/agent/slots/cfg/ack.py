@@ -7,12 +7,11 @@
 - аплинк отклонён на шлюзе — один раз на отпечаток отклонённого (`gwcfg_uplink_declined_told_N`);
 - токен бота не применился (не временный отказ) — один раз на отпечаток документа (`gwcfg_token_failed_told_N`):
   новый токен — новый документ, и отказ говорится снова;
-- раздел ждёт решения человека на шлюзе без бота — одно событие на раздел и отпечаток ожидания, ушёл из ожидания —
-  ждущее снято (`gwcfg_wait_told_N` — раздел → отпечаток); у шлюза с ботом вопрос задаёт его бот, событий нет;
 - аплинк после «Применить» на шлюзе не поднялся, и прежний не вернулся (`uplink` в `unreverted`) — один раз на
   появление признака в записи ответа на документ: до слияния его не было, после — есть (памятью служит сама запись;
   бот шлюза без аплинка до человека не дотянется). Расхождения аплинк не касается.
-Временный отказ («повтори») об ожидании ничего не говорит — его ответ не трогает ни отметку, ни нити.
+Раздел, ждущий решения человека на шлюзе, сервер событием не называет: вопрос задаёт бот шлюза, карточка показывает
+ожидание по `cfg_ack.wait`.
 """
 from __future__ import annotations
 
@@ -20,14 +19,11 @@ import logging
 from dataclasses import dataclass
 from typing import Mapping
 
-from awgbot.agent.slots import _awaited as awaited
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.cfg import desired
 from awgbot.agent.slots.cfg import doc as cfg_doc
 from awgbot.agent.slots.store import SlotRow
-from awgbot.agent.wire.gwchan import doc, prints
-from awgbot.agent.wire.gwchan.doc import UplinkConf
+from awgbot.agent.wire.gwchan import doc
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import pack_reason
 from awgbot.proto import events as ev
@@ -95,11 +91,6 @@ def take(ctx: Ctx, row: SlotRow, body: Mapping[str, Json]) -> Taken:
         "failed": {str(s): pack_reason("cfg", r) for s, r in a.failed.items()}, "retry": bool(a.retry),
         "unreverted": [str(s) for s in a.unreverted]}
     ref = _slot.ref(slot, _slot.device_name(ctx, row.device))
-    snap = ctx.store.state.snap(slot)
-    speak = awaited.no_bot(snap)
-    up_wait = _prints(got["wait"]).get("uplink", "")
-    # отпечаток ключей — до записи: желаемое собирается чтениями службы хоста, их не держат под замком базы
-    up_fp = (up_wait, _uplink_fp(ctx, row, up_wait)) if speak and up_wait and not a.retry else ("", "")
     with ctx.store.tx(immediate=True):
         if ctx.store.rows.get(slot) is None:
             return Taken(hash=str(a.hash), retry=bool(a.retry), env=False)
@@ -111,8 +102,6 @@ def take(ctx: Ctx, row: SlotRow, body: Mapping[str, Json]) -> Taken:
             _declined(ctx, slot, rec, ref)
             _token(ctx, slot, rec, ref)
             _uplink_back(ctx, old, rec, ref)
-            if not rec.get("retry"):
-                _awaited(ctx, slot, rec, ref, speak, up_fp)
     failed = rec.get("failed")
     if isinstance(failed, dict) and failed:
         log.warning("slots: документ слота %s не применён: %s", slot,
@@ -157,37 +146,6 @@ def _uplink_back(ctx: Ctx, old: Mapping[str, Json], rec: Mapping[str, Json], ref
     if os_text:
         fields["os"] = os_text
     ctx.events.emit(ev.evt_gateway_uplink_unreverted, "", fields)
-
-
-def _awaited(ctx: Ctx, slot: int, rec: Mapping[str, Json], ref: Mapping[str, object], speak: bool,
-             up_fp: tuple[str, str]) -> None:
-    told_raw = ctx.store.state.obj("gwcfg_wait_told", slot)
-    told = {s: str(p) for s, p in told_raw.items() if s in awaited.SECTIONS}
-    wait = {s: p for s, p in _prints(rec.get("wait")).items() if s in awaited.SECTIONS and p}
-    gone = [s for s in awaited.SECTIONS if s in told and wait.get(s) != told[s]]
-    new = [s for s in awaited.SECTIONS if s in wait and told.get(s) != wait[s]]
-    if not gone and not new:
-        return
-    keep = {s: p for s, p in told.items() if s not in gone}
-    awaited.withdraw_answers(ctx.events, slot, gone)
-    if speak:
-        for s in new:
-            keep[s] = wait[s]
-            awaited.say_answer(ctx.events, s, ref, up_fp[1] if s == "uplink" and up_fp[0] == wait[s] else "")
-    ctx.store.state.put_json("gwcfg_wait_told", dict(sorted(keep.items())), slot)
-
-
-def _uplink_fp(ctx: Ctx, row: SlotRow, want: str) -> str:
-    """Отпечаток ключей аплинка, как в карточке, — только когда раздел у сервера сейчас тот, что ждёт на шлюзе
-    (иначе назвали бы ключи другого конфига)."""
-    try:
-        got = desired.want(ctx, row).sections.get("uplink")
-    except Exception as e:                                # noqa: BLE001 — отпечаток не назвать: событие без него
-        log.warning("slots: отпечаток аплинка слота %s не собран: %s", row.id, e)
-        return ""
-    if not isinstance(got, UplinkConf) or prints.uplink_print(got) != want:
-        return ""
-    return desired.uplink_fp(got)
 
 
 __all__ = ["Taken", "take"]

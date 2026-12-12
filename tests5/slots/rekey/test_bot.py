@@ -27,11 +27,10 @@ def test_a_number_without_a_row_has_an_empty_bot(w):
     assert w.slots.bot(3) == m.Bot(slot=3, token=False, identity=None)
 
 
-def test_a_slot_without_a_token_has_no_bot_but_is_not_botless(w):
-    """«Нет данных» не превращается в «бота нет»."""
+def test_a_slot_without_a_token_has_an_empty_bot(w):
     w.slot(1)
     assert w.slots.bot(1) == m.Bot(slot=1, token=False, identity=None)
-    assert w.slots.channel(1).no_bot is False
+    assert w.slots.channel(1).bot is None
 
 
 # ── новый токен ──────────────────────────────────────────────────────────────

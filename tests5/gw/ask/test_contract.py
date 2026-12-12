@@ -31,7 +31,8 @@ def test_the_queue_order_is_link_uplink_admin_mail_then_the_settings_copy():
 
 @pytest.mark.parametrize("op", ["questions", "answer"])
 def test_the_human_operations_are_for_the_admin_from_the_chat_and_the_terminal_of_the_gateway(op):
-    """Шлюз без бота отвечает на вопросы только терминалом: вход `cli` обязан быть в правиле."""
+    """Правило договора — администратор из чата и с хоста (`ON_HOST`): договор агента от экранов не растёт, хотя
+    глагола терминала для ответа нет."""
     r = rule_of(getattr(api.Api, op))
     assert r is not None and r.roles == ADMINS and r.via == ON_HOST, r
     assert "cli" in r.via and "telegram" in r.via

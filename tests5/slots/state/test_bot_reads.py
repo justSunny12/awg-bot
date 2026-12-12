@@ -45,17 +45,17 @@ def test_the_channel_read_by_a_snapshot_with_adapters_does_not_read_the_token(w,
     s.settle()
     got = _counted(monkeypatch)
     ch = w.slots.channel(1)
-    assert ch.no_bot is (not adapters)
+    assert (ch.bot is None) is (not adapters)
     assert got == [], f"чтение канала взяло секрет токена {len(got)} раз"
 
 
 def test_without_a_snapshot_the_bot_is_the_one_named_at_the_token(w):
-    """Снимка с адаптерами ещё не было — кто бот, по токену: «нет данных» не «бота нет»."""
+    """Снимка с адаптерами ещё не было — кто бот, по токену."""
     w.usable_slot(1)
     with w.admin_acts():
         w.slots.bot_put(1, TOKEN, GW_ME)
     ch = w.slots.channel(1)
-    assert (ch.no_bot, ch.bot) == (False, m.BotIdent(provider="telegram", handle=GW_ME.username, name=GW_ME.name))
+    assert ch.bot == (m.BotIdent(provider="telegram", handle=GW_ME.username, name=GW_ME.name))
 
 
 def test_the_document_reads_the_token_once(w, monkeypatch):

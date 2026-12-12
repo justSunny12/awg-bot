@@ -1,12 +1,13 @@
-"""Срывы смены ключей линка (`evt_gateway_rekey_failed`: `not_raised`, `refused`, `timeout`, `restart`) и ожидание
-ответа человека на шлюзе без бота (`evt_gateway_answer_awaited` варианта `link`).
+"""Срывы смены ключей линка (`evt_gateway_rekey_failed`: `not_raised`, `refused`, `timeout`, `restart`); вопрос о
+ключах задаёт бот шлюза — сервер о нём не говорит.
 
 Цена ошибки: шлюз не поднял линк на новых ключах, а сервер остался на них — линк без связи до приезда человека;
 срыв сказан не тем словом (отказ шлюза как решение человека) или не один раз; посреди переключения сервер
-перезапустился и молча остался на ключах, которых у шлюза может не быть; у шлюза без бота человек не узнаёт, что
-шлюз ждёт его ответа, а ответ уже дан — уведомление висит.
+перезапустился и молча остался на ключах, которых у шлюза может не быть; сервер дублирует вопрос бота шлюза.
 """
 from __future__ import annotations
+
+import pytest
 
 from awgbot.agent.wire.gwchan import reasons
 
@@ -14,7 +15,6 @@ from .._make import link_name
 from ..join._make import Session, fields, first_of, link_steps
 
 FAILED, DECLINED = "evt_gateway_rekey_failed", "evt_gateway_rekey_declined"
-AWAITED = "evt_gateway_answer_awaited"
 SWITCH_S = 180                                  # после `link_go` — столько ждём `hello` новым ключом (как в 4.2.0)
 
 
@@ -123,42 +123,18 @@ def test_a_change_without_asking_fails_silently(make):
     assert _failed(w) == [] and w.events("slots").of(DECLINED) == []
 
 
-# ── ожидание ответа на шлюзе без бота ────────────────────────────────────────
+# ── шлюз спросил человека ────────────────────────────────────────────────────
 
-def _no_bot_asked(w):
+@pytest.mark.parametrize("adapters", [[{"p": "telegram", "handle": "gw_snap_bot", "name": "Gw snap"}], []])
+def test_a_gateway_asks_in_its_own_chat_and_the_server_says_nothing(w, adapters):
+    """Вопрос о ключах задаёт бот шлюза — работает он или нет (адаптера в снимке нет): сервер за шлюз не говорит."""
     gw = w.slot(1)
     s = Session(w, gw, 1)
     s.send(gw.hello())
-    s.send(gw.snap(adapters=[]))                    # снимок назвал адаптеры, Telegram среди них нет
-    with w.acts():
-        started = w.slots.rekey(1)
-    nxt = first_of(s.read(), "link_next")
-    s.send(_ack(gw, nxt, "asked"))
-    return gw, s, nxt, started
-
-
-def test_a_gateway_without_bot_asking_a_person_is_told_once_with_the_print(w):
-    gw, s, nxt, started = _no_bot_asked(w)
-    s.send(_ack(gw, nxt, "asked"))
-    got = w.events("slots").of(AWAITED)
-    assert [(e.variant, fields(e)["slot"]) for e in got] == [("link", 1)], "ожидание на шлюзе — не один раз"
-    assert str(got[0].fields["fp"]).startswith(started.rekey.print), "отпечаток ключей не тот, что в карточке"
-
-
-def test_the_answer_takes_the_awaited_event_down(w):
-    gw, s, nxt, started = _no_bot_asked(w)
-    w.events("slots").withdrawn.clear()
-    s.send(_ack(gw, nxt, "declined", "declined"))
-    assert [t for t, _ in w.events("slots").withdrawn] == ["gateway_answer:1:link"], "ответ дан, а ожидание висит"
-
-
-def test_a_gateway_with_a_bot_asks_in_its_own_chat(w):
-    gw = w.slot(1)
-    s = Session(w, gw, 1)
-    s.send(gw.hello())
-    s.send(gw.snap(adapters=[{"p": "telegram", "handle": "gw_snap_bot", "name": "Gw snap"}]))
+    s.send(gw.snap(adapters=adapters))
     with w.acts():
         w.slots.rekey(1)
     nxt = first_of(s.read(), "link_next")
     s.send(_ack(gw, nxt, "asked"))
-    assert w.events("slots").of(AWAITED) == [], "о шлюзе с ботом сервер сказал сам"
+    assert [k for k, _ in w.events("slots").kinds() if "answer" in k] == [], "сервер сказал за шлюз"
+    assert w.events("slots").withdrawn == []

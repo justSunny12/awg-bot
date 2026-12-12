@@ -255,6 +255,7 @@ def test_a_token_after_the_code_is_refused_as_joined(w):
 @pytest.mark.parametrize("before", [None, OTHER_BOT_TOKEN])
 def test_a_refused_mark_leaves_the_join_secret_as_it_was(w, monkeypatch, before):
     w.slot(1)
+    w.token_put(1)                                       # бот у слота: секрета заявки до ввода нет
     w.issue(kind="replace", slot=1)
     if before is not None:
         with w.acts():
@@ -268,6 +269,7 @@ def test_a_refused_mark_leaves_the_join_secret_as_it_was(w, monkeypatch, before)
 
 def test_a_busy_base_refuses_before_the_secret_file(w, monkeypatch):
     w.slot(1)
+    w.token_put(1)                                       # бот у слота: секрета заявки до ввода нет
     w.issue(kind="replace", slot=1)
     store = _ctx(w).store
     real = store.tx
@@ -311,6 +313,7 @@ def test_a_server_token_during_the_join_wins_after_the_code(w):
 
 def test_the_join_tells_a_token_was_put_and_its_bot(w):
     w.slot(1)
+    w.token_put(1)                                       # бот у слота: секрета заявки до ввода нет
     w.issue(kind="replace", slot=1)
     got = w.slots.join(1)
     assert got is not None and (got.bot_token, got.bot_me) == (False, None)

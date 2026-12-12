@@ -26,7 +26,7 @@ from awgbot.agent.slots import _keylink, _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out
 from awgbot.agent.slots.join import _close, _rec
-from awgbot.agent.slots.model import DEVICE, NO_ADMIN, SlotId
+from awgbot.agent.slots.model import BOT, DEVICE, NO_ADMIN, SlotId
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire import ident, sas
 from awgbot.agent.wire.gwchan import check
@@ -49,6 +49,8 @@ def accept(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
     made = 0
     # секреты — до устройства: файл не читается — отказ, а заведённого устройства и потраченной попытки нет
     token, joined = ctx.parts.bot.code_token(SlotId(int(slot)))
+    if not token:                                    # шлюз без бота не подключается: код не принят, попытка цела
+        raise ApiError("failed", {"why": BOT, "bot": "absent"})
     if kind in ("new", "replace") and dev_id in ("new", None):
         name = str(rec.get("name") or "") if kind == "new" else ""
         made = _add(ctx, admin.id, name or _rec.new_name(slot))

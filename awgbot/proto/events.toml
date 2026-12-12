@@ -525,17 +525,6 @@ conf = "int"
 listening = 2222
 conf = 22
 
-[evt_gateway_answer_awaited]
-owner = "agent.slots"
-side = "server"
-variants = ["uplink", "mail", "admin", "link", "keep"]
-audience = ["admin"]
-ttl = "none"
-thread = "gateway_answer:{slot}:{variant}"
-[evt_gateway_answer_awaited.fields]
-slot = "slot"
-fp = "str?"                             # отпечаток ключей аплинка или линка для сверки глазами
-
 [evt_gateway_bot_token_switched]
 owner = "agent.gw.cfg"
 side = "gateway"
@@ -852,8 +841,8 @@ dedup = "episode"
 clears = true
 after_ack = "gw.mon.streak_disarmed"
 
-# выпускается только по полю `attn` снимка шлюза с ботом, администратор которого ещё не открыл
-# диалог с ботом (у шлюза без бота очереди «ждут прочтения» нет — поля он не шлёт, а пришедшее сервер не берёт)
+# выпускается по полю `attn` снимка шлюза без своего канала (администратор ещё не открыл диалог с ботом или
+# бот шлюза не работает)
 [evt_gateway_notices_unread]
 owner = "agent.slots"
 side = "server"
@@ -1639,11 +1628,8 @@ slot = "slot"
 iface = "ifname?"
 label = "str?"
 removed = "bool?"
-[evt_backup_gateway_not_back.variant.same_link]
-fields = { no_bot = "bool?" }
 [evt_backup_gateway_not_back.sample]
 removed = false
-no_bot = false
 
 [evt_backup_gateway_settings_not_returned]
 owner = "agent.gw.keep"
@@ -1901,7 +1887,7 @@ clears = true
 after_ack = "gw.mon.streak_disarmed"
 
 # Действия после доставки `health.resource_armed` / `_disarmed` — `Ack.eager` (`ACKS` модуля): у
-# установки без своего канала к администратору (шлюз без бота) — при выпуске, иначе тревога выпускалась бы каждым
+# установки без своего канала к администратору (шлюз до «Запустить» или с неработающим ботом) — при выпуске, иначе тревога выпускалась бы каждым
 # тактом; повтор безвреден (отметка серии ставится и снимается)
 [evt_health_resource_high]
 owner = "agent.health"

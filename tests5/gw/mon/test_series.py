@@ -113,7 +113,7 @@ def test_one_good_measurement_breaks_the_bad_streak(tmp_path, series):
 
 
 def test_the_series_actions_are_declared_and_eager(tmp_path):
-    """У шлюза без бота и до /start подтверждать некому: действия исполняются при выпуске (`Ack.eager`)."""
+    """У шлюза с неработающим ботом и до /start подтверждать некому: действия исполняются при выпуске (`Ack.eager`)."""
     st, _ = mon_stand(tmp_path)
     for name in (ARMED, DISARMED):
         assert name in st.built.acks, f"действие {name} не объявлено ядру"

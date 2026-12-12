@@ -210,7 +210,7 @@ class Fleet:
         return Channel(slot=g.id, online=g.online, link_fresh=g.online, since=since,  # type: ignore[arg-type]
                        seen_at=moment(g.seen_at), ever=True, has_snap=True, snapshot_at=moment(),
                        version=g.version, awg_generation=1, outdated=False, other=other, clock_skew=None,
-                       egress_ok=True, lan_addr=None, bot=None, no_bot=True, attn=None,
+                       egress_ok=True, lan_addr=None, bot=None, attn=None,
                        srv_ep=None, fault=None)
 
     def _link(self, slot: int) -> Link:

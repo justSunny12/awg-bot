@@ -9,8 +9,7 @@
 
 Блок: `{v, hash, at, got, agent, dev, items, traffic?, asked?}` — `at` — момент снятия по часам шлюза, `got` —
 момент приёма по часам сервера, `dev` — открытый ключ устройства слота, от которого блок принят; `asked` — какой
-вопрос шлюзу задан (`same` — та же машина не с чистого листа, `device`). Вопрос шлюзу без бота — событием
-(`answer_awaited{keep}`) одной записью с блоком.
+вопрос шлюзу задан (`same` — та же машина не с чистого листа, `device`); вопрос задаёт бот шлюза.
 """
 from __future__ import annotations
 
@@ -18,8 +17,6 @@ import logging
 from typing import Mapping
 
 from awgbot.agent.access.model import DeviceId
-from awgbot.agent.slots import _awaited as awaited
-from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out
 from awgbot.agent.slots.model import Keep, KeepBlock, SlotId
@@ -63,24 +60,13 @@ def _at(ctx: Ctx, b: Mapping[str, Json]) -> Moment:
 
 
 def save(ctx: Ctx, slot: int, block: Mapping[str, Json]) -> None:
-    """Блок слота — и вопрос о нём шлюзу без бота: вопрос поставлен или сменился — одно событие, снят — ждущее
-    прочь; той же записью, что блок. Отметка «сказано» — сам вопрос в блоке: повтор приветствия с тем же вопросом
-    молчит."""
-    row = ctx.store.rows.get(int(slot))
-    if row is None:
+    """Блок слота — своей записью (вопрос о нём задаёт бот шлюза, сервер его событием не называет)."""
+    if ctx.store.rows.get(int(slot)) is None:
         return
-    was = str(get(ctx, slot).get("asked") or "")
-    now = str(block.get("asked") or "")
-    speak = bool(now) and now != was and awaited.no_bot(ctx.store.state.snap(int(slot)))
-    ref = _slot.ref(slot, _slot.device_name(ctx, row.device)) if speak else {}
     with ctx.store.tx(immediate=True):
         if ctx.store.rows.get(int(slot)) is None:
             return
         ctx.store.state.put_json("gwkeep", dict(block), int(slot))
-        if now != was:
-            awaited.withdraw_answers(ctx.events, int(slot), ("keep",))
-            if speak:
-                awaited.say_answer(ctx.events, "keep", ref)
 
 
 def _pubs(ctx: Ctx, device: int) -> set[str]:

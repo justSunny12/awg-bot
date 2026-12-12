@@ -330,11 +330,11 @@ def test_without_questions_the_start_says_nothing(tmp_path):
     assert events(st) == []
 
 
-# ── шлюз без бота ────────────────────────────────────────────────────────────
+# ── модуль и бот ─────────────────────────────────────────────────────────────
 
 def test_the_module_does_not_depend_on_the_bot(tmp_path):
-    """Шлюз без бота: тот же модуль, те же события (куда их деть — правило очереди), та же операция ответа
-    с терминала; сборке модуля адаптер Telegram не нужен."""
+    """Модуль от бота не зависит: те же события (куда их деть — правило очереди), тот же договор ответа; сборке
+    модуля адаптер Telegram не нужен."""
     import inspect
     from awgbot.agent.gw.ask import build as ask_build
     params = set(inspect.signature(ask_build.build).parameters) - {"base"}

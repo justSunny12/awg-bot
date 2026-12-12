@@ -289,7 +289,7 @@ def test_the_server_name_comes_from_the_setting_then_from_the_document(make_rig)
     assert empty.api.document().server_name == "", "имя для показа выдумано модулем — слово ставит показ"
 
 
-# ── сопряжение и шлюз без бота ───────────────────────────────────────────────
+# ── сопряжение и неработающий бот ────────────────────────────────────────────
 
 def test_the_first_document_during_pairing_finishes_the_pairing(rig):
     rig.scene.phase = "linked"
@@ -297,8 +297,9 @@ def test_the_first_document_during_pairing_finishes_the_pairing(rig):
     assert rig.scene.calls("join.doc_applied"), "сопряжение не доведено первым документом"
 
 
-def test_a_gateway_without_a_bot_answers_a_hanging_question_as_wait(rig):
-    """Шлюз без бота: вопрос всё равно задаётся (ответ — `sudo awg-bot ask`), серверу — «ждёт решения на шлюзе»."""
+def test_a_gateway_whose_bot_does_not_work_answers_a_hanging_question_as_wait(rig):
+    """Бот шлюза не работает: вопрос всё равно ставится (бот задаст его, когда заработает), серверу — «ждёт решения
+    на шлюзе»."""
     from awgbot.agent.channels.telegram.model import Adapter
     rig.scene.adapter = Adapter(on=False)
     ack = rig.send(document(uplink=MOVED_UPLINK))

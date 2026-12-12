@@ -32,6 +32,13 @@ log = logging.getLogger("awgbot.agent.slots")
 KINDS: Final = frozenset({"join_done", "installed"})
 
 
+def _need_bot(c: Ctx, n: int, rec: _rec.Rec) -> None:
+    """Токен бота шлюза к номеру есть (`BotPart.join_ready`): введённый к заявке номера при отметке ввода в сроке
+    или стоящий у слота; нет — `failed{why: bot, bot: absent}`. Ничего не меняет."""
+    at = rec.get("bot_at")
+    c.parts.bot.join_ready(SlotId(n), bool(at) and not _rec.older(c, at, _rec.JOIN_TTL))
+
+
 def _failed(why: str, **data: object) -> ApiError:
     return ApiError("failed", {"why": why, **data})
 
@@ -105,6 +112,7 @@ class Join:
             else:
                 n, iface, port, cidr, real = row.id, row.link_if, row.link_port, row.link_cidr, kind
             old = _rec.get(c, n)
+            _need_bot(c, n, old)                          # шлюз без бота не подключается: до линка и записи
             replaced = str(old["id"]) if old.get("id") else None
             jid = _issue.new_id()
             if real != "new":

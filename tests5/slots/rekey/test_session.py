@@ -107,10 +107,11 @@ def test_the_bot_of_the_gateway_comes_from_the_snapshot(w):
     assert w.slots.bot(1).identity == want
 
 
-def test_a_snapshot_without_adapters_is_a_gateway_without_bot(w):
+def test_a_snapshot_without_the_bot_adapter_names_no_bot(w):
+    """Бот шлюза не работает (адаптера в снимке нет) — бот не назван, но и «шлюза без бота» нет."""
     gw, s = _online(w)
     s.send(gw.snap(adapters=[]))
-    assert w.slots.channel(1).no_bot is True and w.slots.channel(1).bot is None
+    assert w.slots.channel(1).bot is None
 
 
 def test_a_bot_put_to_a_gateway_on_line_goes_now(w):

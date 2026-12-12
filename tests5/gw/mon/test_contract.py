@@ -2,7 +2,7 @@
 каталога событий и реестра.
 
 Цена ошибки: «🚑 Восстановить», открытое с провода, — чужой ключ API перезапускает обвязку шлюза; тревога линка без
-письма «сразу» — шлюз без бота молчит о мёртвом линке; отбой с письмом — у администратора без бота ящик забит
+письма «сразу» — шлюз с неработающим ботом молчит о мёртвом линке; отбой с письмом — ящик администратора забит
 отбоями; ключ монитора вне копии настроек — после переустановки шлюза пороги тихо возвращаются к умолчаниям.
 """
 from __future__ import annotations
@@ -34,8 +34,8 @@ ALARMS = {"evt_gateway_link_down", "evt_gateway_uplink_down", "evt_gateway_plumb
 CLEARS = {"evt_gateway_link_up", "evt_gateway_uplink_up", "evt_gateway_plumbing_restored",
           "evt_gateway_transit_restored", "evt_health_kernel_module_restored", "evt_health_power_restored",
           "evt_health_overheat_cleared"}
-# письмо «сразу» (у шлюза без бота — единственное, что уходит письмом): перечень событий, которые шлюз
-# без бота шлёт письмом сразу
+# письмо «сразу» (пока бот шлюза не работает — единственное, что уходит письмом): перечень срочных событий,
+# которые шлюз шлёт письмом
 MAIL_NOW = {"evt_gateway_link_down", "evt_gateway_uplink_down", "evt_gateway_plumbing_broken",
             "evt_health_power_low", "evt_health_overheat"}
 
@@ -145,7 +145,7 @@ def test_alarms_arm_and_clears_disarm_their_series_after_delivery():
 
 
 def test_only_the_access_breaking_alarms_mail_at_once_and_no_clear_mails():
-    """Шлюз без бота: письмом — только критичные тревоги 4.2.0; отбои, транзит и ядра — строкой журнала."""
+    """Письмо «сразу» — только у критичных тревог 4.2.0; у отбоев, транзита и ядер его нет."""
     owned = _owned()
     mailed = {k for k, v in owned.items() if v.get("mail_now")}
     assert mailed == MAIL_NOW

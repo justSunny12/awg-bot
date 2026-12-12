@@ -3,7 +3,6 @@
 st_slots gw_i1_none_told — отметка «сказано»: читает только карточка
 st_slots gwcfg_uplink_declined_told_N — отметка «сказано»: пишется рядом с ответом шлюза `gwcfg_ack_N`
 st_slots gwcfg_token_failed_told_N — отметка «сказано»: пишется рядом с ответом шлюза `gwcfg_ack_N`
-st_slots gwcfg_wait_told_N — отметка «сказано»: пишется и снимается рядом с ответом шлюза `gwcfg_ack_N`
 st_slots gwlink_snap_at_N — момент приёма снимка: новое в снимке несёт `gwlink_snap_N`, возраст читают по запросу
 st_slots gwlink_snap_ts_N — время отправки по часам шлюза: справочно, рядом с `gwlink_snap_N`
 st_slots gwlink_snap_rev_N — нумерация дельт сессии: читает только приём снимка

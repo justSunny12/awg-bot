@@ -23,7 +23,6 @@ GROUPS: Final[Mapping[str, str]] = {
 }
 OTHER: Final = "Прочее"
 EVENTS: Final = ("событие", "события", "событий")
-LIST_COMMAND: Final = "sudo awg-bot events --last {n}"
 
 
 def lines(groups: Mapping[str, int]) -> list[tuple[str, int]]:
@@ -35,24 +34,17 @@ def lines(groups: Mapping[str, int]) -> list[tuple[str, int]]:
     return sorted(named.items(), key=lambda row: (-row[1], row[0]))
 
 
-ADMIN: Final = "admin"
-
-
-def marked(groups: Mapping[str, int], mailed: int = 0, role: str = "") -> str:
-    """Сводка размеченным текстом. Строка с командой терминала — только администратору: у остальных
-    доступа к терминалу хоста нет; роль не названа — строки нет (команду не показываем тому, чья роль
-    неизвестна)."""
+def marked(groups: Mapping[str, int], mailed: int = 0) -> str:
+    """Сводка размеченным текстом (команды списка событий в терминале нет — строки о ней тоже)."""
     total = sum(int(n) for n in groups.values())
     out = [f"📬 Пока бот не был на связи, накопилось {total} {plural_ru(total, *EVENTS)}"]
     out += [f"• {esc(name)} — {n}" for name, n in lines(groups)]
     if mailed:
         out.append(f"Письмом уже ушло: {mailed}")
-    if role == ADMIN:
-        out.append("Список: <code>" + esc(LIST_COMMAND.format(n=total)) + "</code>")
     return "\n".join(out)
 
 
 def plain(groups: Mapping[str, int], mailed: int = 0) -> str:
-    """Та же сводка простым текстом (письмо, терминал) — для администратора, со строкой команды."""
+    """Та же сводка простым текстом (письмо, терминал)."""
     from awgbot.render.events import plain as to_plain
-    return to_plain(marked(groups, mailed, ADMIN))
+    return to_plain(marked(groups, mailed))

@@ -1,7 +1,7 @@
 """Связь бота шлюза с Telegram у сервера (`Channel.bot_heard`) — из адаптера последнего снимка.
 
 Цена ошибки: снимок без поля прочитан как «Telegram не отвечает» — карточка зовёт чинить аплинк, о котором шлюз
-ничего не сказал; у шлюза без бота висит слово прежнего бота; мусор в поле доходит до экрана.
+ничего не сказал; у шлюза, чей бот перестал работать, висит слово прежнего снимка; мусор в поле доходит до экрана.
 """
 from __future__ import annotations
 
@@ -44,14 +44,14 @@ def test_a_word_out_of_the_list_is_unknown(w, junk):
     assert w.slots.channel(1).bot_heard is None
 
 
-def test_a_gateway_without_a_bot_has_no_word(w):
+def test_a_bot_that_stopped_working_has_no_word(w):
     s = _session(w)
     s.snap(adapters=[{**ADAPTERS[0], "heard": "unreachable"}])
     s.settle()
     s.snap(adapters=[])
     s.settle()
     ch = w.slots.channel(1)
-    assert (ch.no_bot, ch.bot_heard) == (True, None)
+    assert (ch.bot, ch.bot_heard) == (None, None), "слово прежнего снимка пережило выключенный адаптер"
 
 
 def test_a_delta_of_the_adapters_changes_the_word(w):

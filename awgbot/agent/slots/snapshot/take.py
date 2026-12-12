@@ -11,7 +11,7 @@
 
 Вместе со снимком (одной записью): подстановка адреса сервера по полю `srv_ep` и непрочитанное на шлюзе (`attn`):
 стало больше нуля — одно событие с числом, вернулось к нулю или поля нет — ждущее снято, рост числа второго
-события не даёт; только у шлюза с ботом (у шлюза без бота очереди нет — поле не берётся).
+события не даёт (шлюз шлёт поле, пока своего канала нет: до «Запустить» или пока бот не работает).
 """
 from __future__ import annotations
 
@@ -68,8 +68,7 @@ def take(ctx: Ctx, resolver: srvep.Resolver, row: SlotRow, body: Mapping[str, Js
     ts = body.get("ts")
     sent_at = _sent_at(ctx, ts)
     n = awaited.attn(snap)
-    speak = bool(n) and not awaited.no_bot(snap)
-    ref = _slot.ref(slot, _slot.device_name(ctx, row.device)) if speak else {}
+    ref = _slot.ref(slot, _slot.device_name(ctx, row.device)) if n else {}
     now = ctx.clock.moment()
     # момент приёма, время отправки и номер дельты — счётчики (реестр владения): снимок без новостей верхних не
     # будит; новое в нём несёт сам снимок (`gwlink_snap_N` — данные, тот же не пишется)
@@ -81,7 +80,7 @@ def take(ctx: Ctx, resolver: srvep.Resolver, row: SlotRow, body: Mapping[str, Js
         ctx.store.state.put("gwlink_snap_rev", str(rev) if rev else "", slot)
         ctx.store.state.put("gwlink_snap_at", str(now), slot)
         ctx.store.state.put("gwlink_snap_ts", sent_at, slot)
-        _unread(ctx, slot, n if speak else 0, ref)
+        _unread(ctx, slot, n, ref)
         if seen is not None:
             srvep.put(ctx, slot, seen, str(now))
     return True

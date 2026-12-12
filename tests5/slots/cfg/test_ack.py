@@ -1,12 +1,13 @@
 """Ответ шлюза на документ (`cfg_ack` в ответ на `cfg`):
 применено, отвергнут раздел кодом причины, ждёт решения человека на шлюзе, отклонено человеком, временный отказ;
-события `answer_awaited`, `uplink_declined`, `token_apply_failed` — один раз на ожидание или отказ.
+события `uplink_declined`, `token_apply_failed` — один раз на отказ; ожидание решения — только строкой карточки.
 
-Цена ошибки: причина отказа шлюза теряется или превращается в «применено»; администратор получает «шлюз ждёт
-ответа» на каждом снимке — или не получает вовсе у шлюза без бота, где спросить больше некому; у шлюза со своим
-ботом сервер дублирует вопрос, который задаёт бот шлюза; ответ на прошлый документ выдаётся за ответ на нынешний.
+Цена ошибки: причина отказа шлюза теряется или превращается в «применено»; сервер дублирует вопрос, который
+задаёт бот шлюза; ответ на прошлый документ выдаётся за ответ на нынешний.
 """
 from __future__ import annotations
+
+import pytest
 
 from awgbot.agent.slots import model as m
 from awgbot.agent.wire.gwchan.reasons import Reason
@@ -18,8 +19,8 @@ SLOT1 = {"id": 1, "name": "Pi1"}                 # поле `slot` событи�
 
 
 def _open(w, *, bot=False, mail=False, n=1):
-    """Слот на связи с полученным документом; `bot` — у шлюза свой бот (адаптер в снимке), иначе снимок без
-    адаптеров — «шлюз без бота»."""
+    """Слот на связи с полученным документом; `bot` — адаптер бота в снимке, иначе снимок без адаптеров (бот шлюза
+    не работает)."""
     if mail:
         mail_on(w)
     w.usable_slot(n)
@@ -114,51 +115,16 @@ def test_a_temporary_refusal_does_not_stick_under_the_next_answer(w):
 
 # ── ждёт решения человека ────────────────────────────────────────────────────
 
-def test_a_gateway_without_a_bot_waiting_on_a_section_is_said_once(w):
-    """Правило 28: у шлюза без бота спросить больше некому — одно событие на ожидание; тот же ответ снова —
-    молча."""
-    s, d = _open(w)
-    up = section_prints(d)["uplink"]                 # ждёт значение этого документа (отпечаток его раздела)
-    s.ack(d, applied=["env"], wait={"uplink": up})
-    s.settle()
-    s.ack(d, applied=["env"], wait={"uplink": up})
-    s.settle()
-    got = _ev(w, "evt_gateway_answer_awaited")
-    assert [(e.variant, e.fields["slot"]) for e in got] == [("uplink", SLOT1)], got
-    assert w.slots.cfg(1).wait == ["uplink"]
-
-
-def test_the_uplink_wait_carries_the_key_print(w):
-    """Вопрос об аплинке называет отпечаток ключей — администратор сверяет его глазами с экраном шлюза."""
-    s, d = _open(w)
-    s.ack(d, wait={"uplink": section_prints(d)["uplink"]})
-    s.settle()
-    fp = w.slots.cfg(1).uplink_print
-    assert fp and len(fp) <= 9
-    assert [e.fields.get("fp") for e in _ev(w, "evt_gateway_answer_awaited")] == [fp]
-
-
-def test_a_gateway_with_its_bot_is_not_said_but_cfg_names_the_wait(w):
-    """Правило 28 (новое к тесту): у шлюза со своим ботом вопрос задаёт его бот — события нет; строка карточки
-    «ждёт решения на шлюзе» — есть, в том числе для раздела `admin`."""
-    s, d = _open(w, bot=True)
-    s.ack(d, applied=["env"], wait={"admin": section_prints(d)["admin"]})
-    s.settle()
-    assert "admin" in w.slots.cfg(1).wait
-    assert _ev(w, "evt_gateway_answer_awaited") == [], "сервер продублировал вопрос бота шлюза"
-
-
-def test_an_answer_on_one_section_withdraws_only_its_event(w):
-    s, d = _open(w, mail=True)
+@pytest.mark.parametrize("bot", [True, False])
+def test_the_server_does_not_speak_for_the_gateway_but_cfg_names_the_wait(w, bot):
+    """Вопрос задаёт бот шлюза — работает он или нет (адаптера в снимке нет): событий об ожидании нет; строка
+    карточки «ждёт решения на шлюзе» — есть, в том числе для разделов `uplink` и `admin`."""
+    s, d = _open(w, bot=bot)
     p = section_prints(d)
-    s.ack(d, wait={"uplink": p["uplink"], "mail": p["mail"]})
+    s.ack(d, applied=["env"], wait={"uplink": p["uplink"], "admin": p["admin"]})
     s.settle()
-    assert sorted(e.variant for e in _ev(w, "evt_gateway_answer_awaited")) == ["mail", "uplink"]
-    s.ack(d, applied=["uplink"], wait={"mail": p["mail"]})
-    s.settle()
-    threads = [t for t, _ in w.events("slots").withdrawn]
-    assert "gateway_answer:1:uplink" in threads and "gateway_answer:1:mail" not in threads, threads
-    assert w.slots.cfg(1).wait == ["mail"]
+    assert sorted(w.slots.cfg(1).wait) == ["admin", "uplink"]
+    assert [k for k, _ in w.events("slots").kinds() if "answer" in k] == [], "сервер говорит за шлюз"
 
 
 def test_a_human_answer_on_one_section_adds_to_the_kept_answer(w):

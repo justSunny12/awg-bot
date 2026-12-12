@@ -146,7 +146,7 @@ def gateway_back(ref: str) -> str:
     return f"🟢 {ref} на связи после восстановления"
 
 
-def gateway_not_back(ref: str, *, empty: bool, chat: str = "бота шлюза", no_bot: bool = False) -> str:
+def gateway_not_back(ref: str, *, empty: bool, chat: str = "бота шлюза") -> str:
     """Шлюз не вышел на связь за срок; `chat` — «бота шлюза» (меткой ссылки на
     его чат или словами)."""
     if empty:
@@ -154,9 +154,6 @@ def gateway_not_back(ref: str, *, empty: bool, chat: str = "бота шлюза"
         return (f"⚠️ {ref} не вышел на связь за {RESTORE_WAIT_MIN} минут после восстановления. Если на шлюзе "
                 "ключи линка новее резервной копии — подключи его заново: карточка шлюза → «✏️ Изменить» → "
                 "«🔁 Заменить» → «🔁 Настроить заново»")
-    if no_bot:                                           # у шлюза нет своего бота — здоровье командой на нём
-        return (f"⚠️ {ref} не вышел на связь за {RESTORE_WAIT_MIN} минут после восстановления — связь с ним не "
-                "менялась, загляни на шлюзе: <code>sudo awg-bot status</code>")
     return (f"⚠️ {ref} не вышел на связь за {RESTORE_WAIT_MIN} минут после восстановления — связь с ним не "
             f"менялась, загляни в «🩺 Здоровье» в чате {chat}")
 
@@ -219,8 +216,7 @@ def _not_back_empty(s: Shown) -> str:
 @template(ev.evt_backup_gateway_not_back, variants=["same_link"])
 def _not_back_same(s: Shown) -> str:
     slot, _name = entity(s.get("slot"))
-    return gateway_not_back(_wait_ref(s), empty=False, chat=chat_ref("gateway_bot", slot, "бота шлюза"),
-                            no_bot=bool(s.get("no_bot", False)))
+    return gateway_not_back(_wait_ref(s), empty=False, chat=chat_ref("gateway_bot", slot, "бота шлюза"))
 
 
 def relay_source(gw: str) -> str:
