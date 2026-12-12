@@ -17,6 +17,11 @@
 нынешним кодом до подмены кода (строка `link` журнала возврата), кладёт `put` возвращённым — после возврата базы
 и настроек. Секретов в записи сервера нет: ключи — только в файлах.
 
+Базу снимка читает root (`rows`): каталог снимка закрыт для пользователя агента, от которого идут `take` и `after`
+(база и настройки — агента); они получают строки слотов снимка готовыми. Снимок не прочитан — отказ, а не «слотов в
+снимке нет»: иначе `after` назвал бы подключёнными после обновления все шлюзы, а `take` — оставил бы пустым `keep`
+при нынешней записи, и связь легла бы смесью.
+
 `FORM` — номер формы связи: вид записи, конфига линка и выведения ключа канала. Выпуск, меняющий что-то из этого,
 поднимает номер и несёт перевод вниз (сторож — отпечаток `fingerprint` в тестах); номер снимка и скрипта разошлись
 — `awg-bot rollback` отказывает до подмены кода.
@@ -68,23 +73,21 @@ def _map(raw: object) -> Mapping[str, object]:
     return raw if isinstance(raw, dict) else {}
 
 
-def _snap_rows(snap: str | Path) -> dict[str, dict[str, object]]:
-    try:
-        with wholedb.open_ro(snap) as ro:
-            return _rows(ro)
-    except DbFileError:
-        return {}
+def rows(snap: str | Path) -> dict[str, dict[str, object]]:
+    """Строки слотов базы снимка (зовёт root: каталог снимка закрыт для агента). Не прочитана — `DbFileError`."""
+    with wholedb.open_ro(snap) as ro:
+        return _rows(ro)
 
 
-def take(db: str | Path, etc: str | Path, snap: str | Path) -> dict[str, object]:
-    """Запись связи нынешней базы и настроек (до подмены кода); `snap` — база снимка: `keep` — линки слотов, которые
-    есть в обеих базах (их конфиги и стороны возврат оставляет нынешними)."""
+def take(db: str | Path, etc: str | Path, snap_rows: Mapping[str, object]) -> dict[str, object]:
+    """Запись связи нынешней базы и настроек (до подмены кода); `snap_rows` — строки слотов снимка (`rows`): `keep` —
+    линки слотов, которые есть в обеих базах (их конфиги и стороны возврат оставляет нынешними)."""
     with wholedb.open_ro(db) as ro:
-        rows, keys = _rows(ro), ro.kept()
-    keep = sorted(str(rows[n]["link_if"]) for n in _same(rows, _snap_rows(snap)))
+        rows_, keys = _rows(ro), ro.kept()
+    keep = sorted(str(rows_[n]["link_if"]) for n in _same(rows_, snap_rows))
     files = _files(etc, read_only=True)
     settings = {d.key: (None if (v := _raw(files, d)) is _MISS else v) for d in SETTINGS}
-    return {"form": FORM, "rows": rows, "state": keys, "conf": settings, "keep": keep}
+    return {"form": FORM, "rows": rows_, "state": keys, "conf": settings, "keep": keep}
 
 
 def put(db: str | Path, etc: str | Path, rec: Mapping[str, object]) -> list[str]:
@@ -125,36 +128,45 @@ def put(db: str | Path, etc: str | Path, rec: Mapping[str, object]) -> list[str]
     return missed
 
 
-def after(db: str | Path, snap: str | Path) -> list[str]:
+def after(db: str | Path, snap_rows: Mapping[str, object]) -> list[str]:
     """Шлюзы, подключённые после обновления, — «слот N»: слоты нынешней базы, которых в снимке нет или там на этом
-    номере другое устройство (номер снятого слота занял другой шлюз)."""
+    номере другое устройство (номер снятого слота занял другой шлюз); `snap_rows` — строки слотов снимка (`rows`)."""
     try:
         with wholedb.open_ro(db) as ro:
-            rows = _rows(ro)
+            here = _rows(ro)
     except DbFileError:
         return []
-    same = set(_same(rows, _snap_rows(snap)))
-    return [f"слот {n}" for n in sorted(rows, key=int) if n not in same]
+    same = set(_same(here, snap_rows))
+    return [f"слот {n}" for n in sorted(here, key=int) if n not in same]
 
 
 def main(argv: list[str]) -> int:
-    """`python -m awgbot.agent.slots.store.linkkeep take|put|after|form …` — вход скрипта возврата (prevlink.sh)."""
+    """`python -m awgbot.agent.slots.store.linkkeep rows|take|put|after|form …` — вход скрипта возврата (prevlink.sh).
+    `rows` зовёт root; снимок не прочитан — код 4 и причина в stderr."""
     import sys
     verb = argv[0] if argv else ""
     if verb == "form":
         print(FORM)
         return 0
+    if verb == "rows" and len(argv) == 2:
+        try:
+            print(json.dumps(rows(argv[1]), ensure_ascii=False, sort_keys=True))
+        except DbFileError as e:
+            print(f"база снимка не прочитана: {e}", file=sys.stderr)
+            return 4
+        return 0
     if verb == "take" and len(argv) == 4:
-        print(json.dumps(take(argv[1], argv[2], argv[3]), ensure_ascii=False, sort_keys=True))
+        print(json.dumps(take(argv[1], argv[2], _map(json.loads(argv[3]))), ensure_ascii=False, sort_keys=True))
         return 0
     if verb == "put" and len(argv) == 4:
         missed = put(argv[1], argv[2], json.loads(argv[3]))
         print("; ".join(missed))
         return 3 if any(m.startswith(LINKS_MISSED) for m in missed) else 0
     if verb == "after" and len(argv) == 3:
-        print("\n".join(after(argv[1], argv[2])))
+        print("\n".join(after(argv[1], _map(json.loads(argv[2])))))
         return 0
-    print("usage: linkkeep take DB ETC SNAP_DB | put DB ETC JSON | after DB SNAP_DB | form", file=sys.stderr)
+    print("usage: linkkeep rows SNAP_DB | take DB ETC SNAP_ROWS | put DB ETC JSON | after DB SNAP_ROWS | form",
+          file=sys.stderr)
     return 2
 
 

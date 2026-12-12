@@ -101,8 +101,13 @@ print(json.dumps({"form": int(sys.argv[4]), "state": kept, "unit": unit}, ensure
             "$DATA_DIR/bot.db" "$(pl_unit_line "$unit" LINK_IF)" "$(pl_unit_line "$unit" LINK_CHANNEL_PORT)" \
             "$PREV_LINK_FORM" 2>/dev/null)" || rc=$?
     else
+        local snaprows
+        if ! snaprows="$(pl_snap_rows)"; then
+            warn "база снимка не прочитана — ключи, порты линков, порт канала и адрес сервера вернутся из снимка"
+            return 0
+        fi
         out="$(prev_code_py_agent -m awgbot.agent.slots.store.linkkeep take "$DATA_DIR/bot.db" "$ETC_DIR" \
-            "$PREV_DATA/db/bot.db" 2>/dev/null)" || rc=$?
+            "$snaprows" 2>/dev/null)" || rc=$?
     fi
     if [[ "$rc" -eq 0 && "$out" == "{"* && "$out" != *$'\n'* ]]; then
         PD_LINK="$out"
@@ -110,6 +115,15 @@ print(json.dumps({"form": int(sys.argv[4]), "state": kept, "unit": unit}, ensure
         warn "связь со шлюзами не прочитана из нынешней базы — ключи, порты линков, порт канала и адрес сервера вернутся из снимка"
     fi
     return 0
+}
+
+pl_snap_rows() {  # строки слотов базы снимка (JSON) — от root: каталог снимка закрыт для пользователя агента; не прочитаны — rc 1
+    # Агентская часть входа (take, after) получает их готовыми: от агента база снимка не открывается (root 0700), и
+    # отказ чтения выглядел бы как «в снимке слотов нет»
+    local out
+    out="$(prev_code_py -m awgbot.agent.slots.store.linkkeep rows "$PREV_DATA/db/bot.db" 2>/dev/null)" || return 1
+    [[ "$out" == "{"* && "$out" != *$'\n'* ]] || return 1
+    printf '%s' "$out"
 }
 
 pl_link_of() {  # pl_link_of ИМЯ_ФАЙЛА → линк, к которому он относится (awglink2.conf.next → awglink2; gw-awglink2.conf → awglink2); не линк — пусто
@@ -233,8 +247,17 @@ prev_link_after_words() {  # сервер, перед словом rollback: ш�
     # слоты нынешней базы, которых в снимке нет или там на этом номере другое устройство
     is_gateway_role && return 0
     [[ -f "$DATA_DIR/bot.db" ]] || return 0
-    local names
-    names="$(prev_code_py_agent -m awgbot.agent.slots.store.linkkeep after "$DATA_DIR/bot.db" "$PREV_DATA/db/bot.db" \
+    local names snaprows
+    if ! snaprows="$(pl_snap_rows)"; then
+        # слоты нынешней базы (снимок пуст — все): шлюзов нет — и сказать нечего
+        names="$(prev_code_py_agent -m awgbot.agent.slots.store.linkkeep after "$DATA_DIR/bot.db" '{}' \
+            2>/dev/null)" || names=""
+        names="$(printf '%s' "$names" | paste -sd, - | sed 's/,/, /g')"
+        [[ -n "$names" ]] || return 0
+        warn "база снимка не прочитана — не узнать, какие из шлюзов ($names) подключены после обновления: таких возвращённая версия знать не будет, их придётся подключить заново"
+        return 0
+    fi
+    names="$(prev_code_py_agent -m awgbot.agent.slots.store.linkkeep after "$DATA_DIR/bot.db" "$snaprows" \
         2>/dev/null)" || names=""
     names="$(printf '%s' "$names" | paste -sd, - | sed 's/,/, /g')"
     [[ -n "$names" ]] || return 0

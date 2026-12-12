@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import json
 import re
 import sqlite3
 import tomllib
@@ -20,6 +21,7 @@ import pytest
 
 from awgbot.agent.configs.model import SELF_HOST, SERVER_HOST
 from awgbot.agent.kernel import conf, state
+from awgbot.agent.kernel.errors import DbFileError
 from awgbot.agent.slots.model import CHANNEL_PORT
 from awgbot.agent.slots.store import linkkeep
 from awgbot.agent.wire import keys as wire_keys
@@ -101,7 +103,7 @@ def pair(tmp_path):
 
 def test_the_link_of_slots_in_both_bases_is_carried_and_the_rest_stays_as_the_snapshot(pair):
     now, snap, now_etc, snap_etc = pair
-    rec = linkkeep.take(now, now_etc, snap)
+    rec = linkkeep.take(now, now_etc, linkkeep.rows(snap))
     assert linkkeep.put(snap, snap_etc, rec) == []
     assert _rows(snap) == {1: NOW_ROWS[1], 2: NOW_ROWS[2], 3: SNAP_ROWS[3]}, "линки слотов обеих баз не нынешние"
     assert _keys(snap) == {
@@ -123,14 +125,14 @@ def test_a_taken_link_value_carries_nothing(pair, tmp_path):
     con.commit()
     con.close()
     rows, keys = _rows(snap), _keys(snap)
-    missed = linkkeep.put(snap, snap_etc, linkkeep.take(now, now_etc, snap))
+    missed = linkkeep.put(snap, snap_etc, linkkeep.take(now, now_etc, linkkeep.rows(snap)))
     assert missed and "линки и записи слотов" in missed[0], missed
     assert (_rows(snap), _keys(snap)) == (rows, keys), "отказ переноса оставил его половину"
 
 
 def test_the_record_carries_no_secret_of_the_link(pair):
     now, snap, now_etc, _ = pair
-    rec = linkkeep.take(now, now_etc, snap)
+    rec = linkkeep.take(now, now_etc, linkkeep.rows(snap))
     assert set(rec) == {"form", "rows", "state", "conf", "keep"} and rec["form"] == linkkeep.FORM
     assert rec["keep"] == ["awglink", "awglink2"], "линки слотов обеих баз названы не все или лишние"
     assert "PrivateKey" not in repr(rec)
@@ -138,7 +140,7 @@ def test_the_record_carries_no_secret_of_the_link(pair):
 
 def test_after_names_the_slots_connected_after_the_snapshot(pair):
     now, snap, *_ = pair
-    assert linkkeep.after(now, snap) == ["слот 4"]
+    assert linkkeep.after(now, linkkeep.rows(snap)) == ["слот 4"]
 
 
 def test_a_number_taken_by_another_gateway_is_not_the_same_slot(pair):
@@ -150,9 +152,9 @@ def test_a_number_taken_by_another_gateway_is_not_the_same_slot(pair):
     con.execute("UPDATE gateways SET link_port = 51950 WHERE id = 1")     # порт слота 1 — без столкновения со снимком
     con.commit()
     con.close()
-    rec = linkkeep.take(now, now_etc, snap)
+    rec = linkkeep.take(now, now_etc, linkkeep.rows(snap))
     assert rec["keep"] == ["awglink"]
-    assert linkkeep.after(now, snap) == ["слот 2", "слот 4"]
+    assert linkkeep.after(now, linkkeep.rows(snap)) == ["слот 2", "слот 4"]
     assert linkkeep.put(snap, snap_etc, rec) == []
     assert _rows(snap)[2] == SNAP_ROWS[2], "линк другого шлюза лёг в строку прежнего"
 
@@ -215,3 +217,24 @@ def test_kept_reads_only_the_current_forms(pair):
         con.close()
     assert got == {"st_slots": {"gwlink_rekey_1": "DUMMY-rekey-now", "gw_join_4": "DUMMY-join-of-a-new-slot",
                                 "gw_chport_prev": "8787|DUMMY", "gw_chport_cur": "8800"}}
+
+
+def test_an_unread_snapshot_is_a_refusal_not_a_snapshot_without_slots(tmp_path, capsys):
+    """База снимка не прочитана (на хосте — каталог закрыт для агента, читает root): отказ с причиной, а не «в снимке
+    слотов нет» — иначе `after` назвал бы подключёнными после обновления все шлюзы, а `take` дал бы пустой `keep`."""
+    with pytest.raises(DbFileError):
+        linkkeep.rows(tmp_path / "none" / "bot.db")
+    assert linkkeep.main(["rows", str(tmp_path / "none" / "bot.db")]) == 4
+    out, err = capsys.readouterr()
+    assert out == "" and "база снимка не прочитана" in err
+
+
+def test_the_entry_takes_the_rows_of_the_snapshot_as_json(pair, capsys):
+    """Агентская часть входа получает строки снимка готовыми (JSON от `rows`), пути к базе снимка у неё нет."""
+    now, snap, now_etc, _ = pair
+    assert linkkeep.main(["rows", str(snap)]) == 0
+    got = capsys.readouterr().out.strip()
+    assert linkkeep.main(["after", str(now), got]) == 0
+    assert capsys.readouterr().out.strip() == "слот 4"
+    assert linkkeep.main(["take", str(now), str(now_etc), got]) == 0
+    assert json.loads(capsys.readouterr().out) == linkkeep.take(now, now_etc, linkkeep.rows(snap))

@@ -28,10 +28,15 @@ pytestmark = pytest.mark.unit
 SRC = flat()
 TAKEN = '{"conf": {}, "form": 1, "keep": ["awglink"], "rows": {"1": {"link_cidr": "198.51.100.0/30", "link_if": "awglink", "link_port": 51900}}, "state": {}}'
 # Python окружений: вход переноса — подставной (журнал вызовов, заготовка), прочее — как у стенда
+SNAP_ROWS = '{"1": {"device_id": 7, "link_cidr": "198.51.100.0/30", "link_if": "awglink", "link_port": 51900}}'
 PY = r'''#!/bin/sh
 case "$*" in
+    *"awgbot.agent.slots.store.linkkeep rows"*)
+        for a; do last="$a"; done; echo "linkkeep rows $last" >> "$CALLS"
+        [ "${LK_ROWS_RC:-0}" = 0 ] || exit 4; printf '%s\n' "$LK_ROWS"; exit 0 ;;
     *"awgbot.agent.slots.store.linkkeep take"*)
-        echo "linkkeep take" >> "$CALLS"; [ "${LK_TAKE_RC:-0}" = 0 ] || exit 1; printf '%s\n' "$LK_TAKE"; exit 0 ;;
+        for a; do last="$a"; done; echo "linkkeep take" >> "$CALLS"; echo "linkkeep take-snap $last" >> "$CALLS"
+        [ "${LK_TAKE_RC:-0}" = 0 ] || exit 1; printf '%s\n' "$LK_TAKE"; exit 0 ;;
     *"awgbot.agent.slots.store.linkkeep put"*)
         for a; do last="$a"; done; echo "linkkeep put $last" >> "$CALLS"
         [ "${LK_PUT_RC:-0}" = 0 ] || { echo "линки и записи слотов (DbFileError)"; exit "$LK_PUT_RC"; }; exit 0 ;;
@@ -54,7 +59,7 @@ def _host(tmp: Path, *, form: str | None = "1") -> _Net:
 
 
 def _rollback(host: _Net, **env: str) -> subprocess.CompletedProcess:
-    return host.rollback(env={"LK_TAKE": TAKEN, **env})
+    return host.rollback(env={"LK_TAKE": TAKEN, "LK_ROWS": SNAP_ROWS, **env})
 
 
 def test_the_snapshot_names_the_link_form_of_the_previous_code(tmp_path):
@@ -101,6 +106,36 @@ def test_a_record_that_was_not_taken_returns_the_whole_link_from_the_snapshot(tm
     assert f"systemctl restart {LINK_UNIT}" in host.did()
     assert "связь со шлюзами не прочитана из нынешней базы" in r.stderr
     assert not [c for c in host.log() if c.startswith("linkkeep put")]
+
+
+def test_the_snapshot_base_is_read_by_root_and_the_agent_side_gets_its_rows(tmp_path):
+    """На хосте каталог снимка — root 0700, а take и after идут от пользователя агента: путь к базе снимка им не
+    даётся, строки слотов снимка читает root (`rows`) и передаёт готовыми."""
+    host = _host(tmp_path).updated()
+    _after_update(host)
+    r = _rollback(host)
+    assert r.returncode == 0, r.stdout + r.stderr
+    calls = host.log()
+    assert [c for c in calls if c.startswith("linkkeep rows ") and c.endswith("/db/bot.db")], calls
+    assert f"linkkeep take-snap {SNAP_ROWS}" in calls, calls
+    assert not [c for c in calls if c.startswith(("linkkeep take-snap", "linkkeep after")) and "bot.db " in c + " "
+                and ".prev-data" in c], "агентской части дан путь к базе снимка"
+
+
+def test_an_unread_snapshot_base_returns_the_whole_link_from_the_snapshot_and_names_no_gateways(tmp_path):
+    """База снимка не прочиталась и от root — вся связь из снимка (как при незаписанной связи), а не нынешняя запись
+    с пустым `keep`; перед словом — «не узнать», а не все шлюзы «подключены после обновления»."""
+    host = _host(tmp_path).updated()
+    _after_update(host)
+    r = _rollback(host, LK_ROWS_RC="1")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (host.awg / "awglink.conf").read_text(encoding="utf-8") == LINK, "файлы линка нынешние, а запись — снимка"
+    calls = host.log()
+    assert not [c for c in calls if c.startswith(("linkkeep take", "linkkeep put"))], calls
+    assert [c for c in calls if c.startswith("linkkeep after")] == ["linkkeep after {}"], "after — не по пустому снимку"
+    assert "база снимка не прочитана — ключи, порты линков" in r.stderr
+    assert "база снимка не прочитана — не узнать, какие из шлюзов (слот 2) подключены после обновления" in r.stderr
+    assert "шлюзы, подключённые после обновления (" not in r.stdout + r.stderr
 
 
 def test_a_record_that_did_not_lie_down_returns_the_whole_link_from_the_snapshot(tmp_path):
@@ -202,3 +237,14 @@ def test_the_key_of_the_link_stays_out_of_the_words(tmp_path):
     _after_update(host)
     r = _rollback(host)
     assert KEY not in r.stdout + r.stderr
+
+
+def test_no_call_as_the_agent_is_given_the_snapshot_directory():
+    """Сторож по тексту: на хосте каталог снимка — root 0700, стенд тестов этого не воспроизводит (один пользователь).
+    Ни одна строка, идущая от пользователя агента, не называет `$PREV_DATA`; базу снимка читает root (`rows`)."""
+    text = (Path(__file__).resolve().parents[3] / "install" / "lib" / "prevlink.sh").read_text(encoding="utf-8")
+    joined = text.replace("\\\n", " ")
+    agent = [ln for ln in joined.splitlines() if "prev_code_py_agent" in ln and not ln.lstrip().startswith("#")]
+    assert agent and not [ln for ln in agent if "PREV_DATA" in ln], agent
+    rows = [ln for ln in joined.splitlines() if "linkkeep rows" in ln and not ln.lstrip().startswith("#")]
+    assert rows and all("prev_code_py -m" in ln for ln in rows), rows
