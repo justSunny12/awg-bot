@@ -80,7 +80,7 @@ def take(ctx: Ctx, resolver: srvep.Resolver, row: SlotRow, body: Mapping[str, Js
         ctx.store.state.put("gwlink_snap_rev", str(rev) if rev else "", slot)
         ctx.store.state.put("gwlink_snap_at", str(now), slot)
         ctx.store.state.put("gwlink_snap_ts", sent_at, slot)
-        _unread(ctx, slot, n, ref)
+        _unread(ctx, slot, n, ref, awaited.down(snap))
         if seen is not None:
             srvep.put(ctx, slot, seen, str(now))
     return True
@@ -102,7 +102,7 @@ def _sent_at(ctx: Ctx, ts: Json) -> str:
         return ""
 
 
-def _unread(ctx: Ctx, slot: int, n: int, ref: Mapping[str, object]) -> None:
+def _unread(ctx: Ctx, slot: int, n: int, ref: Mapping[str, object], bot_down: bool) -> None:
     told = ctx.store.state.text("gwlink_unread_told", slot) or ""
     if not n:
         if told:
@@ -112,7 +112,7 @@ def _unread(ctx: Ctx, slot: int, n: int, ref: Mapping[str, object]) -> None:
     if told:
         return
     ctx.store.state.put("gwlink_unread_told", str(n), slot)
-    awaited.say_unread(ctx.events, ref, n)
+    awaited.say_unread(ctx.events, ref, n, bot_down=bot_down)
 
 
 def riders(ctx: Ctx, slot: int, snap: Snapshot) -> None:

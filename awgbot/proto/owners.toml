@@ -618,6 +618,7 @@ rollback.gwlink_rekey_N = "current"
 rollback.gwlink_rekey_cancel_N = "current"
 rollback.gw_join_N = "current"
 rollback.gw_link_port_hand_N = "current"
+rollback.gwlink_srv_ep_N = "current"     # адрес сервера, по которому шлюз доказанно достучался (Endpoint документа)
 data = ["gw_removed", "gw_chport_cur", "gw_chport_prev", "gwcfg_gen_N", "gwcfg_hash_N", "gwcfg_ack_N",
         "gwcfg_link_err_N", "gwcfg_uplink_err_N", "gwcfg_env_err_N", "gwlink_srv_ep_N", "gwlink_session_N",
         "gwlink_snap_N", "gwlink_error_N", "gwlink_line_N", "gwlink_lists_N", "gwlink_svc_N", "gwlink_peer_svc_N",

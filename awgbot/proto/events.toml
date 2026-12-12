@@ -853,6 +853,7 @@ thread = "gateway_unread:{slot}"
 [evt_gateway_notices_unread.fields]
 slot = "slot"
 count = "int"
+down = "bool?"                          # бот шлюза не работает (снимок назвал адаптеры без бота): чинит новый токен
 
 [evt_gateway_plumbing_broken]
 owner = "agent.gw.mon"

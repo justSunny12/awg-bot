@@ -144,8 +144,9 @@ class Join:
                     "issued": str(c.clock.moment(now)),
                     "expires": str(c.clock.after(_rec.JOIN_TTL)), "sessions": 0, "attempts": 0, "endpoints": [],
                     "hosts": {}, "state": "waiting"}
-                if not old.get("id") and old.get("bot_at"):
-                    # токен, введённый до команды: отметка и память о его боте живут с заявкой
+                if old.get("bot_at"):
+                    # токен, введённый до команды или к прежней заявке номера (команда выдана заново): отметка и
+                    # память о его боте живут с заявкой — иначе код взял бы токен слота или отказал «нет токена»
                     rec.update({k: old[k] for k in ("bot_at", "bot_me") if k in old})
                 token = _issue.token(c, rec)              # выпуск в токене — тот же, что в записи
                 _rec.put(c, n, rec)

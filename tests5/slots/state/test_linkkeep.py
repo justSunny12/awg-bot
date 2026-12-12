@@ -101,7 +101,7 @@ def pair(tmp_path):
 
 def test_the_link_of_slots_in_both_bases_is_carried_and_the_rest_stays_as_the_snapshot(pair):
     now, snap, now_etc, snap_etc = pair
-    rec = linkkeep.take(now, now_etc)
+    rec = linkkeep.take(now, now_etc, snap)
     assert linkkeep.put(snap, snap_etc, rec) == []
     assert _rows(snap) == {1: NOW_ROWS[1], 2: NOW_ROWS[2], 3: SNAP_ROWS[3]}, "линки слотов обеих баз не нынешние"
     assert _keys(snap) == {
@@ -123,21 +123,38 @@ def test_a_taken_link_value_carries_nothing(pair, tmp_path):
     con.commit()
     con.close()
     rows, keys = _rows(snap), _keys(snap)
-    missed = linkkeep.put(snap, snap_etc, linkkeep.take(now, now_etc))
+    missed = linkkeep.put(snap, snap_etc, linkkeep.take(now, now_etc, snap))
     assert missed and "линки и записи слотов" in missed[0], missed
     assert (_rows(snap), _keys(snap)) == (rows, keys), "отказ переноса оставил его половину"
 
 
 def test_the_record_carries_no_secret_of_the_link(pair):
-    now, _snap, now_etc, _ = pair
-    rec = linkkeep.take(now, now_etc)
-    assert set(rec) == {"form", "rows", "state", "conf"} and rec["form"] == linkkeep.FORM
+    now, snap, now_etc, _ = pair
+    rec = linkkeep.take(now, now_etc, snap)
+    assert set(rec) == {"form", "rows", "state", "conf", "keep"} and rec["form"] == linkkeep.FORM
+    assert rec["keep"] == ["awglink", "awglink2"], "линки слотов обеих баз названы не все или лишние"
     assert "PrivateKey" not in repr(rec)
 
 
-def test_after_names_the_slots_whose_links_have_no_twin(pair):
-    now, *_ = pair
-    assert linkkeep.after(now, ["awglink4", "awglink9"]) == ["слот 4"]
+def test_after_names_the_slots_connected_after_the_snapshot(pair):
+    now, snap, *_ = pair
+    assert linkkeep.after(now, snap) == ["слот 4"]
+
+
+def test_a_number_taken_by_another_gateway_is_not_the_same_slot(pair):
+    """Слот 2 сняли после обновления, номер занял другой шлюз (другое устройство аплинка): это не тот же слот —
+    его линк не переносится в строку прежнего шлюза, его конфиг не остаётся нынешним, а перед словом он назван."""
+    now, snap, now_etc, snap_etc = pair
+    con = sqlite3.connect(now)
+    con.execute("UPDATE gateways SET device_id = 777 WHERE id = 2")
+    con.execute("UPDATE gateways SET link_port = 51950 WHERE id = 1")     # порт слота 1 — без столкновения со снимком
+    con.commit()
+    con.close()
+    rec = linkkeep.take(now, now_etc, snap)
+    assert rec["keep"] == ["awglink"]
+    assert linkkeep.after(now, snap) == ["слот 2", "слот 4"]
+    assert linkkeep.put(snap, snap_etc, rec) == []
+    assert _rows(snap)[2] == SNAP_ROWS[2], "линк другого шлюза лёг в строку прежнего"
 
 
 # ── реестр ───────────────────────────────────────────────────────────────────
@@ -154,7 +171,8 @@ def test_the_records_where_the_link_lives_state_their_choice():
 def test_only_the_link_stays_current_on_the_return():
     got = {(k.table, k.form) for k in owners.load().state if k.rollback == "current"}
     assert got == {("st_slots", f) for f in ("gw_chport_cur", "gw_chport_prev", "gwlink_rekey_N",
-                                             "gwlink_rekey_cancel_N", "gw_join_N", "gw_link_port_hand_N")} \
+                                             "gwlink_rekey_cancel_N", "gw_join_N", "gw_link_port_hand_N",
+                                             "gwlink_srv_ep_N")} \
         | {("st_gw_rekey", f) for f in ("state", "next", "prev")} | {("st_gw_join", "join")}
 
 
@@ -165,12 +183,12 @@ def test_the_return_choice_is_one_of_two():
 
 # ── форма связи ──────────────────────────────────────────────────────────────
 
-KNOWN = {1: "0296389e"}           # номер формы → отпечаток; отпечаток сменился — подними FORM и неси перевод вниз
+KNOWN = {1: "5348ec8a"}           # номер формы → отпечаток; отпечаток сменился — подними FORM и неси перевод вниз
 
 
 def _fingerprint() -> str:
     parts = sorted(f"{k.table}.{k.form}" for k in owners.load().state if k.rollback == "current")
-    parts += list(linkkeep.ROW) + [d.key for d in linkkeep.SETTINGS]
+    parts += list(linkkeep.ROW) + [linkkeep.SAME] + [d.key for d in linkkeep.SETTINGS]
     parts += [inspect.getsource(wire_keys.derive_key), inspect.getsource(wire_keys.read_privkey)]
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:8]
 

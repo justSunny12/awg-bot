@@ -91,7 +91,7 @@ def test_reasons_are_codes_with_the_system_text_apart(cat):
 
 
 def test_the_notices_unread_counts():
-    assert _raw("evt_gateway_notices_unread")["fields"] == {"slot": "slot", "count": "int"}
+    assert _raw("evt_gateway_notices_unread")["fields"] == {"slot": "slot", "count": "int", "down": "bool?"}
 
 
 def test_the_module_emits_exactly_its_records_and_tells_the_i1_once():

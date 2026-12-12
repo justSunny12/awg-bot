@@ -183,20 +183,23 @@ def join_revert_failed(name: str, err: str) -> str:
 # ── шлюз без своего канала: уведомления ждут прочтения ───────────────────────
 
 PENDING_ON_GW: Final = "открой бота шлюза и нажми «Запустить»"
+BOT_DOWN: Final = "бот шлюза не работает — задай ему новый токен"
 
 
-def notices_unread(link: str, count: int) -> str:
-    """На шлюзе без своего канала лежат непрочитанные уведомления."""
-    n = int(count)
-    return (f"📬 {link}: на шлюзе {n} {plural_ru(n, 'уведомление ждёт', 'уведомления ждут', 'уведомлений ждут')} "
-            f"прочтения: {PENDING_ON_GW}")
+def _waiting(n: int, down: bool) -> str:
+    return (f"{n} {plural_ru(n, 'уведомление ждёт', 'уведомления ждут', 'уведомлений ждут')} "
+            + (f"бота: {BOT_DOWN}" if down else f"прочтения: {PENDING_ON_GW}"))
 
 
-def notices_unread_line(count: int) -> str:
+def notices_unread(link: str, count: int, down: bool = False) -> str:
+    """На шлюзе без своего канала лежат непрочитанные уведомления; `down` — бот шлюза не работает (нажать
+    «Запустить» не в чем — чинит новый токен)."""
+    return f"📬 {link}: на шлюзе {_waiting(int(count), down)}"
+
+
+def notices_unread_line(count: int, down: bool = False) -> str:
     """Строка карточки слота: те же слова, что у события, — без имени шлюза (карточка о нём)."""
-    n = int(count)
-    return (f"📬 На шлюзе {n} {plural_ru(n, 'уведомление ждёт', 'уведомления ждут', 'уведомлений ждут')} "
-            f"прочтения: {PENDING_ON_GW}")
+    return f"📬 На шлюзе {_waiting(int(count), down)}"
 
 
 # ── шаблоны ──────────────────────────────────────────────────────────────────
@@ -346,7 +349,7 @@ def _join_revert_failed(s: Shown) -> str:
 @template(ev.evt_gateway_notices_unread)
 def _notices_unread(s: Shown) -> str:
     count = s.get("count")
-    return notices_unread(_link(s), int(count) if isinstance(count, int) else 0)
+    return notices_unread(_link(s), int(count) if isinstance(count, int) else 0, s.get("down") is True)
 
 
 # ── резервная копия сервера из чата бота шлюза ───────────────────────────────

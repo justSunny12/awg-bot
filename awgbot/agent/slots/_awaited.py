@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Final, Mapping
 
 from awgbot.agent.kernel.events import Emitter
+from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.proto import events as ev
 from awgbot.proto import events_load
@@ -33,8 +34,17 @@ def withdraw_unread(events: Emitter, slot: int) -> None:
         events.withdraw(t)
 
 
-def say_unread(events: Emitter, slot: Mapping[str, object], count: int) -> None:
-    events.emit(ev.evt_gateway_notices_unread, "", {"slot": dict(slot), "count": int(count)})
+def down(snap: Snapshot | None) -> bool:
+    """Бот шлюза не работает: снимок назвал адаптеры, бота среди них нет (снимка с адаптерами не было — не узнать)."""
+    adapters = snap.adapters if snap is not None else None
+    return adapters is not None and not any(a.p == ident.PROVIDER for a in adapters)
 
 
-__all__ = ["ATTN_MAX", "attn", "say_unread", "thread", "withdraw_unread"]
+def say_unread(events: Emitter, slot: Mapping[str, object], count: int, *, bot_down: bool = False) -> None:
+    fields: dict[str, object] = {"slot": dict(slot), "count": int(count)}
+    if bot_down:
+        fields["down"] = True
+    events.emit(ev.evt_gateway_notices_unread, "", fields)
+
+
+__all__ = ["ATTN_MAX", "attn", "down", "say_unread", "thread", "withdraw_unread"]

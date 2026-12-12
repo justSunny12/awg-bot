@@ -67,7 +67,15 @@ def test_a_gateway_whose_bot_does_not_work_has_its_count_too(w):
     s.snap(adapters=[], attn=3)
     s.settle()
     assert w.slots.channel(1).attn == 3, "ждущие уведомления шлюза с неработающим ботом не показаны"
-    assert len(_notices(w)) == 1
+    got = _notices(w)
+    assert len(got) == 1 and got[0].fields.get("down") is True, "совет «нажми Запустить» там, где бот не работает"
+
+
+def test_the_words_of_a_bot_that_does_not_work_ask_for_a_new_token():
+    from awgbot.render.gateway.server import notices_unread, notices_unread_line
+    assert "Запустить" in notices_unread("gw1", 3) and "токен" not in notices_unread("gw1", 3)
+    assert "новый токен" in notices_unread("gw1", 3, True) and "Запустить" not in notices_unread("gw1", 3, True)
+    assert "новый токен" in notices_unread_line(1, True)
 
 
 def test_a_count_out_of_range_is_dropped(w):

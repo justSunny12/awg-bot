@@ -223,3 +223,30 @@ def test_the_token_is_hidden_on_the_way_in(op):
     hints = typing.get_type_hints(getattr(slots_api.Api, op), include_extras=True)
     assert any(isinstance(x, Hidden) for x in getattr(hints["token"], "__metadata__", ())), \
         f"slots.{op}: токен не помечен секретом на входе"
+
+
+# ── команда заново ───────────────────────────────────────────────────────────
+
+def test_a_command_given_again_keeps_the_token_put_to_its_join(w):
+    """Токен введён к заявке, команду выдали ещё раз (шлюз не выполнил первую): верный код везёт введённый токен,
+    а не прежний токен слота — последний ввод побеждает."""
+    w.slot(1)
+    with w.acts():
+        w.slots.bot_put(1, TOKEN, GW_ME)
+    w.issue(kind="replace", slot=1)
+    with w.acts():
+        w.slots.join_bot_put(1, OTHER_BOT_TOKEN, NEW_ME)
+    j = w.issue(kind="replace", slot=1).join
+    assert j.bot_token is True, "отметка ввода не перешла к новой заявке"
+    assert _code(w, j).result == "ok"
+    assert w.secrets().get(SLOT_1) == OTHER_BOT_TOKEN, "после повторной команды уехал прежний токен слота"
+
+
+def test_a_command_given_again_without_a_slot_token_is_still_accepted_by_the_code(w):
+    """Слот без токена (перенос без него): токен к заявке, команда дважды — код принимается (выдача не обещала
+    того, в чём код отказал бы)."""
+    w.slot(1)
+    assert w.secrets().get(SLOT_1) is None
+    w.issue(kind="replace", slot=1)
+    j = w.issue(kind="replace", slot=1).join
+    assert _code(w, j).result == "ok"

@@ -44,6 +44,7 @@ PREV_LINK_FORM=1                                 # форма связи это�
 PD_LINK=""                                       # запись связи нынешней базы и настроек — для возвращённой (prev_link_take)
 PL_KEEP=" "                                      # линки, которые возврат оставляет нынешними (prev_link_keep_set)
 PL_GW_UNIT_KEYS="LINK_IF LINK_CHANNEL_PORT"      # строки юнита обвязки шлюза, которые возврат оставляет нынешними
+PL_BACK=""                                       # линки, вернувшиеся из снимка после отказа записи (prev_link_back)
 
 prev_link_form_of() {  # prev_link_form_of КАТАЛОГ_КОДА → форма связи этого кода (по его файлу, без запуска); не названа — пусто
     local f="$1/awgbot/agent/slots/store/linkkeep.py"
@@ -72,6 +73,10 @@ pl_json_unit() {  # pl_json_unit КЛЮЧ → значение строки юн
     sed -n "s/.*\"$1\": \"\([A-Za-z0-9_.-]\{1,15\}\)\".*/\1/p" <<< "$PD_LINK" | sed -n 1p
 }
 
+pl_json_keep() {  # линки слотов обеих баз из PD_LINK (сервер, поле keep), через пробел; поля нет — пусто
+    sed -n 's/.*"keep": \[\([^]]*\)\].*/\1/p' <<< "$PD_LINK" | tr -d '"' | tr ',' ' ' | tr -cd 'A-Za-z0-9_. -'
+}
+
 prev_link_take() {  # до подмены кода (prev_return_begin, возврат с данными): запись связи → PD_LINK; не вышло — пусто, строка
     PD_LINK=""
     if prev_link_other; then
@@ -96,7 +101,8 @@ print(json.dumps({"form": int(sys.argv[4]), "state": kept, "unit": unit}, ensure
             "$DATA_DIR/bot.db" "$(pl_unit_line "$unit" LINK_IF)" "$(pl_unit_line "$unit" LINK_CHANNEL_PORT)" \
             "$PREV_LINK_FORM" 2>/dev/null)" || rc=$?
     else
-        out="$(prev_code_py_agent -m awgbot.agent.slots.store.linkkeep take "$DATA_DIR/bot.db" "$ETC_DIR" 2>/dev/null)" || rc=$?
+        out="$(prev_code_py_agent -m awgbot.agent.slots.store.linkkeep take "$DATA_DIR/bot.db" "$ETC_DIR" \
+            "$PREV_DATA/db/bot.db" 2>/dev/null)" || rc=$?
     fi
     if [[ "$rc" -eq 0 && "$out" == "{"* && "$out" != *$'\n'* ]]; then
         PD_LINK="$out"
@@ -116,14 +122,19 @@ pl_link_of() {  # pl_link_of ИМЯ_ФАЙЛА → линк, к которому
 pl_kept() { [[ -n "$(pl_link_of "$1")" ]]; }   # pl_kept ИМЯ_ФАЙЛА — 0: файл линка, который возврат оставляет нынешним
 
 prev_link_keep_set() {  # prev_link_keep_set КАТАЛОГ_AWG — до замены файлов: линки с нынешним конфигом и двойником в снимке → PL_KEEP
+    # сервер — и только линки слотов, которые есть в обеих базах с тем же устройством (поле keep записи): номер
+    # снятого слота, занятый после обновления другим шлюзом, возвращается из снимка вместе со своей строкой
     PL_KEEP=" "
+    if [[ -n "$(prev_return_lines linkback)" ]]; then PD_LINK=""; fi   # первый проход уже вернул связь из снимка
     [[ -n "$PD_LINK" && -n "$1" ]] || return 0
-    local f n gwif
+    local f n gwif keep=""
     gwif="$(pl_json_unit LINK_IF)"
+    is_gateway_role || keep=" $(pl_json_keep) "
     for f in "$1"/*.conf; do
         [[ -f "$f" && ! -L "$f" ]] || continue
         n="${f##*/}"; n="${n%.conf}"
         [[ "$n" == awglink* || ( -n "$gwif" && "$n" == "$gwif" ) ]] || continue
+        if [[ -n "$keep" && "$keep" != *" $n "* ]]; then continue; fi
         if [[ -f "$PREV_DATA/awg/$n.conf" ]]; then PL_KEEP="$PL_KEEP$n "; fi
     done
     return 0
@@ -146,6 +157,8 @@ prev_link_unit_put() {  # шлюз, после возврата файлов н�
     for k in $PL_GW_UNIT_KEYS; do
         v="$(pl_json_unit "$k")"
         [[ -n "$v" ]] || continue
+        # линк — только оставшийся нынешним: конфиг линка, подключённого после снимка, возврат убрал
+        if [[ "$k" == LINK_IF ]] && ! pl_kept "$v.conf"; then continue; fi
         grep -q "^Environment=\"\{0,1\}$k=" "$unit" || continue
         sedx="$sedx;s|^Environment=\"\{0,1\}$k=.*|Environment=$k=$v|"
     done
@@ -160,7 +173,7 @@ prev_link_unit_put() {  # шлюз, после возврата файлов н�
     return 0
 }
 
-prev_link_put() {  # после возврата базы и настроек: запись связи (PD_LINK) — возвращённым кодом; нет — ничего
+prev_link_put() {  # после возврата базы и настроек: запись связи (PD_LINK) — возвращённым кодом; не легла — 1 (prev_link_back)
     [[ -n "$PD_LINK" && -f "$DATA_DIR/bot.db" ]] || return 0
     local out="" rc=0
     if is_gateway_role; then
@@ -177,27 +190,52 @@ finally:
         out="$(prev_code_py_agent -m awgbot.agent.slots.store.linkkeep put "$DATA_DIR/bot.db" "$ETC_DIR" "$PD_LINK" 2>/dev/null)" || rc=$?
     fi
     if [[ "$rc" -ne 0 ]]; then
-        warn "связь со шлюзами не перенесена в возвращённую базу — прежняя версия знает порты линков, порт канала и идущие смены ключей на момент снимка: шлюзы, где их меняли после обновления, придётся подключить заново"
-    elif [[ -n "$out" ]]; then
-        warn "связь со шлюзами перенесена в возвращённую базу не целиком: $out"
+        warn "связь со шлюзами не перенесена в возвращённую базу${out:+ ($out)} — она вернётся из снимка целиком, вместе с конфигами линков: шлюзы, где ключи, порты или адрес сервера меняли после обновления, придётся подключить заново"
+        return 1
     fi
+    if [[ -n "$out" ]]; then warn "связь со шлюзами перенесена в возвращённую базу не целиком: $out"; fi
+    return 0
+}
+
+prev_link_back() {  # prev_link_back КАТАЛОГ_AWG — запись связи не легла: линки PL_KEEP — из снимка, как вернувшиеся другими → PL_BACK («имя full»)
+    PL_BACK=""
+    local awg="$1" n f h="$IFACE_HALTED" idle="$IFACE_IDLE" e
+    # отметка — первой: доводка оборванного прохода не оставит файлы нынешними над базой снимка
+    prev_return_note linkback 1 || true
+    for n in $PL_KEEP; do PL_BACK="$PL_BACK$n full"$'\n'; done
+    PL_BACK="${PL_BACK%$'\n'}"
+    PD_LINK=""
+    [[ -n "$PL_BACK" ]] || { PL_KEEP=" "; return 0; }
+    iface_fixed_halt "$awg" "$PL_BACK"               # обвязка шлюза — стоп, пока конфиг её линка нынешний
+    for e in $IFACE_HALTED; do prev_return_note halted "$e"; done
+    IFACE_HALTED="$h$IFACE_HALTED"; IFACE_IDLE="$idle$IFACE_IDLE"
+    for n in $PL_KEEP; do
+        prev_return_step changed "$n" full || true
+        for f in "$awg/$n".conf*; do
+            if [[ -f "$f" && ! -e "$PREV_DATA/awg/${f##*/}" ]]; then rm -f "$f"; fi
+        done
+        for f in "$PREV_DATA/awg/$n".conf*; do
+            if [[ -f "$f" ]]; then cp -p "$f" "$awg/" || warn "конфиг ${f##*/} из снимка не лёг в $awg"; fi
+        done
+        is_gateway_role && continue
+        for f in "$GW_SIDES_DIR/gw-$n".conf*; do
+            if [[ -f "$f" && ! -e "$PREV_DATA/gw/${f##*/}" ]]; then rm -f "$f"; fi
+        done
+        for f in "$PREV_DATA/gw/gw-$n".conf*; do
+            if [[ -f "$f" ]]; then cp -p "$f" "$GW_SIDES_DIR/" || warn "сторона ${f##*/} из снимка не легла в $GW_SIDES_DIR"; fi
+        done
+    done
+    PL_KEEP=" "
     return 0
 }
 
 prev_link_after_words() {  # сервер, перед словом rollback: шлюзы, подключённые после обновления, — строка предупреждения
+    # слоты нынешней базы, которых в снимке нет или там на этом номере другое устройство
     is_gateway_role && return 0
-    local awg f n links=""
-    awg="$(prev_data_get AWGDIR)"
-    [[ -n "$awg" && -d "$awg" ]] || return 0
-    for f in "$awg"/awglink*.conf; do
-        [[ -f "$f" ]] || continue
-        n="${f##*/}"; n="${n%.conf}"
-        if [[ ! -e "$PREV_DATA/awg/$n.conf" ]]; then links="$links $n"; fi
-    done
-    [[ -n "$links" ]] || return 0
+    [[ -f "$DATA_DIR/bot.db" ]] || return 0
     local names
-    # shellcheck disable=SC2086  # имена линков — по форме awglink*, без пробелов
-    names="$(prev_code_py_agent -m awgbot.agent.slots.store.linkkeep after "$DATA_DIR/bot.db" $links 2>/dev/null)" || names=""
+    names="$(prev_code_py_agent -m awgbot.agent.slots.store.linkkeep after "$DATA_DIR/bot.db" "$PREV_DATA/db/bot.db" \
+        2>/dev/null)" || names=""
     names="$(printf '%s' "$names" | paste -sd, - | sed 's/,/, /g')"
     [[ -n "$names" ]] || return 0
     warn "шлюзы, подключённые после обновления ($names), возвращённая версия знать не будет — их придётся подключить заново: на шлюзе снять установку и поставить набором с сервера"

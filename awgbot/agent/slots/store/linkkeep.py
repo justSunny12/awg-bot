@@ -34,13 +34,23 @@ from awgbot.agent.slots.model import CHANNEL_PORT
 
 FORM: Final = 1
 ROW: Final = ("link_if", "link_port", "link_cidr")
+SAME: Final = "device_id"         # слот тот же в обеих базах — тот же номер и то же устройство аплинка
 SETTINGS: Final = (CHANNEL_PORT, SERVER_HOST, SELF_HOST)
 _T: Final = ("gateways",)
+LINKS_MISSED: Final = "линки и записи слотов"     # не легли строки и ключи: скрипт вернёт связь из снимка целиком
 _MISS: Final = object()
 
 
 def _rows(db: wholedb.Ro) -> dict[str, dict[str, object]]:
-    return {str(r[0]): dict(zip(ROW, tuple(r)[1:])) for r in db.rows(_T, f"SELECT id, {', '.join(ROW)} FROM gateways")}
+    return {str(r[0]): dict(zip((*ROW, SAME), tuple(r)[1:]))
+            for r in db.rows(_T, f"SELECT id, {', '.join(ROW)}, {SAME} FROM gateways")}
+
+
+def _same(here: Mapping[str, Mapping[str, object]], there: Mapping[str, object]) -> list[str]:
+    """Номера слотов, которые есть в обеих базах с тем же устройством аплинка (номер снятого слота, занятый другим
+    шлюзом, — не тот же слот)."""
+    return sorted((n for n, row in here.items()
+                   if isinstance(got := there.get(n), dict) and str(got.get(SAME)) == str(row.get(SAME))), key=int)
 
 
 def _raw(files: conf.Files, decl: conf.Declared[object]) -> object:
@@ -58,13 +68,23 @@ def _map(raw: object) -> Mapping[str, object]:
     return raw if isinstance(raw, dict) else {}
 
 
-def take(db: str | Path, etc: str | Path) -> dict[str, object]:
-    """Запись связи нынешней базы и настроек (до подмены кода)."""
+def _snap_rows(snap: str | Path) -> dict[str, dict[str, object]]:
+    try:
+        with wholedb.open_ro(snap) as ro:
+            return _rows(ro)
+    except DbFileError:
+        return {}
+
+
+def take(db: str | Path, etc: str | Path, snap: str | Path) -> dict[str, object]:
+    """Запись связи нынешней базы и настроек (до подмены кода); `snap` — база снимка: `keep` — линки слотов, которые
+    есть в обеих базах (их конфиги и стороны возврат оставляет нынешними)."""
     with wholedb.open_ro(db) as ro:
         rows, keys = _rows(ro), ro.kept()
+    keep = sorted(str(rows[n]["link_if"]) for n in _same(rows, _snap_rows(snap)))
     files = _files(etc, read_only=True)
     settings = {d.key: (None if (v := _raw(files, d)) is _MISS else v) for d in SETTINGS}
-    return {"form": FORM, "rows": rows, "state": keys, "conf": settings}
+    return {"form": FORM, "rows": rows, "state": keys, "conf": settings, "keep": keep}
 
 
 def put(db: str | Path, etc: str | Path, rec: Mapping[str, object]) -> list[str]:
@@ -76,7 +96,7 @@ def put(db: str | Path, etc: str | Path, rec: Mapping[str, object]) -> list[str]
     got_state = {str(t): {str(k): str(v) for k, v in _map(vals).items()} for t, vals in _map(rec.get("state")).items()}
     try:
         with wholedb.open_rw(db) as rw:
-            both = sorted(int(n) for n in _rows(rw.read) if n in got_rows)
+            both = [int(n) for n in _same(_rows(rw.read), got_rows)]
             # уникальность link_if/port/cidr: сначала временные значения, затем нынешние — обмен между слотами
             for n in both:
                 rw.run(_T, "UPDATE gateways SET link_if = ?, link_port = ?, link_cidr = ? WHERE id = ?",
@@ -88,7 +108,7 @@ def put(db: str | Path, etc: str | Path, rec: Mapping[str, object]) -> list[str]
             rw.keep_put(got_state, numbers=both)
             rw.commit()
     except (DbFileError, KeyError, ValueError) as e:
-        missed.append(f"линки и записи слотов ({type(e).__name__})")
+        missed.append(f"{LINKS_MISSED} ({type(e).__name__})")
     files = _files(etc, read_only=False)
     want = _map(rec.get("conf"))
     for decl in SETTINGS:
@@ -105,15 +125,16 @@ def put(db: str | Path, etc: str | Path, rec: Mapping[str, object]) -> list[str]
     return missed
 
 
-def after(db: str | Path, links: list[str]) -> list[str]:
-    """Слоты нынешней базы по именам их линков (`links` — линки без двойника в снимке: шлюзы, подключённые после
-    обновления) — «слот N»; слота нет (линк заявки до кода) — пропуск."""
+def after(db: str | Path, snap: str | Path) -> list[str]:
+    """Шлюзы, подключённые после обновления, — «слот N»: слоты нынешней базы, которых в снимке нет или там на этом
+    номере другое устройство (номер снятого слота занял другой шлюз)."""
     try:
         with wholedb.open_ro(db) as ro:
-            nums = {str(r[0]): int(r[1]) for r in ro.rows(_T, "SELECT link_if, id FROM gateways")}
+            rows = _rows(ro)
     except DbFileError:
-        nums = {}
-    return [f"слот {nums[link]}" for link in links if link in nums]
+        return []
+    same = set(_same(rows, _snap_rows(snap)))
+    return [f"слот {n}" for n in sorted(rows, key=int) if n not in same]
 
 
 def main(argv: list[str]) -> int:
@@ -123,17 +144,17 @@ def main(argv: list[str]) -> int:
     if verb == "form":
         print(FORM)
         return 0
-    if verb == "take" and len(argv) == 3:
-        print(json.dumps(take(argv[1], argv[2]), ensure_ascii=False, sort_keys=True))
+    if verb == "take" and len(argv) == 4:
+        print(json.dumps(take(argv[1], argv[2], argv[3]), ensure_ascii=False, sort_keys=True))
         return 0
     if verb == "put" and len(argv) == 4:
         missed = put(argv[1], argv[2], json.loads(argv[3]))
         print("; ".join(missed))
+        return 3 if any(m.startswith(LINKS_MISSED) for m in missed) else 0
+    if verb == "after" and len(argv) == 3:
+        print("\n".join(after(argv[1], argv[2])))
         return 0
-    if verb == "after" and len(argv) >= 2:
-        print("\n".join(after(argv[1], argv[2:])))
-        return 0
-    print("usage: linkkeep take DB ETC | put DB ETC JSON | after DB LINK… | form", file=sys.stderr)
+    print("usage: linkkeep take DB ETC SNAP_DB | put DB ETC JSON | after DB SNAP_DB | form", file=sys.stderr)
     return 2
 
 

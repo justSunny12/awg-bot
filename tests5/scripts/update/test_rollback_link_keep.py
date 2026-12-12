@@ -26,14 +26,15 @@ from tests5.scripts.update.test_update_guard import _exe
 pytestmark = pytest.mark.unit
 
 SRC = flat()
-TAKEN = '{"conf": {}, "form": 1, "rows": {"1": {"link_cidr": "198.51.100.0/30", "link_if": "awglink", "link_port": 51900}}, "state": {}}'
+TAKEN = '{"conf": {}, "form": 1, "keep": ["awglink"], "rows": {"1": {"link_cidr": "198.51.100.0/30", "link_if": "awglink", "link_port": 51900}}, "state": {}}'
 # Python окружений: вход переноса — подставной (журнал вызовов, заготовка), прочее — как у стенда
 PY = r'''#!/bin/sh
 case "$*" in
     *"awgbot.agent.slots.store.linkkeep take"*)
         echo "linkkeep take" >> "$CALLS"; [ "${LK_TAKE_RC:-0}" = 0 ] || exit 1; printf '%s\n' "$LK_TAKE"; exit 0 ;;
     *"awgbot.agent.slots.store.linkkeep put"*)
-        for a; do last="$a"; done; echo "linkkeep put $last" >> "$CALLS"; exit 0 ;;
+        for a; do last="$a"; done; echo "linkkeep put $last" >> "$CALLS"
+        [ "${LK_PUT_RC:-0}" = 0 ] || { echo "линки и записи слотов (DbFileError)"; exit "$LK_PUT_RC"; }; exit 0 ;;
     *"awgbot.agent.slots.store.linkkeep after"*)
         shift 4; echo "linkkeep after $*" >> "$CALLS"; echo "слот 2"; exit 0 ;;
 esac
@@ -87,7 +88,7 @@ def test_rollback_keeps_the_links_and_their_sides_and_carries_the_record(tmp_pat
     assert calls.index("linkkeep take") < calls.index(f"linkkeep put {TAKEN}")
     words = "шлюзы, подключённые после обновления (слот 2), возвращённая версия знать не будет"
     assert words in r.stderr and r.stderr.index(words) < r.stderr.index("Для подтверждения"), r.stderr
-    assert "linkkeep after awglink2" in calls, calls
+    assert [c for c in calls if c.startswith("linkkeep after")], calls
 
 
 def test_a_record_that_was_not_taken_returns_the_whole_link_from_the_snapshot(tmp_path):
@@ -100,6 +101,21 @@ def test_a_record_that_was_not_taken_returns_the_whole_link_from_the_snapshot(tm
     assert f"systemctl restart {LINK_UNIT}" in host.did()
     assert "связь со шлюзами не прочитана из нынешней базы" in r.stderr
     assert not [c for c in host.log() if c.startswith("linkkeep put")]
+
+
+def test_a_record_that_did_not_lie_down_returns_the_whole_link_from_the_snapshot(tmp_path):
+    """Запись не легла в возвращённую базу (занятый порт линка, упавший код) — файлы линков не остаются нынешними
+    над базой снимка: из снимка, как вернувшиеся другими (юнит перезапущен), отметка в журнале — для доводки."""
+    host = _host(tmp_path).updated()
+    _after_update(host)
+    r = _rollback(host, LK_PUT_RC="3")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (host.awg / "awglink.conf").read_text(encoding="utf-8") == LINK, "файлы линка нынешние, а база — снимка"
+    assert not (host.awg / "awglink.conf.next").exists(), "хвост нынешней смены ключей остался над снимком"
+    assert (host.root / "gw-awglink.conf").read_text(encoding="utf-8") == SIDE
+    assert not (host.root / "gw-awglink.conf.next").exists()
+    assert f"systemctl restart {LINK_UNIT}" in host.did()
+    assert "связь со шлюзами не перенесена в возвращённую базу (линки и записи слотов (DbFileError))" in r.stderr
 
 
 def test_a_previous_code_without_the_entry_returns_the_link_from_the_snapshot_quietly(tmp_path):
@@ -158,19 +174,24 @@ Environment=AWG_GW_UNIT_RUN=1
 """
 
 
-@pytest.mark.parametrize("gateway", [True, False])
-def test_the_gateway_unit_keeps_its_link_and_its_channel_port(tmp_path, gateway):
+@pytest.mark.parametrize("gateway, kept", [(True, True), (False, True), (True, False)])
+def test_the_gateway_unit_keeps_its_link_and_its_channel_port(tmp_path, gateway, kept):
+    """Строки юнита обвязки — нынешние; линк — только если его конфиг остался нынешним (иначе юнит назвал бы линк,
+    чей конфиг возврат убрал)."""
     units = tmp_path / "units"; units.mkdir()
     unit = units / "awg-link-gw.service"
     unit.write_text(UNIT, encoding="utf-8"); unit.chmod(0o640)
     rec = '{"form": 1, "state": {}, "unit": {"LINK_CHANNEL_PORT": "8800", "LINK_IF": "awglink"}}'
     r = subprocess.run(["bash", "-c", _prog(
         f'UNIT_PATH="{units}/awg-bot.service"; PD_LINK=\'{rec}\'; PL_GW_UNIT_KEYS="LINK_IF LINK_CHANNEL_PORT"',
-        f"is_gateway_role() {{ return {0 if gateway else 1}; }}",
-        *(sh_func(SRC, n) for n in ("pl_gw_unit", "pl_json_unit", "prev_link_unit_put")), "prev_link_unit_put")],
+        f'PL_KEEP="{" awglink " if kept else " "}"', f"is_gateway_role() {{ return {0 if gateway else 1}; }}",
+        *(sh_func(SRC, n) for n in ("pl_gw_unit", "pl_json_unit", "pl_link_of", "pl_kept", "prev_link_unit_put")),
+        "prev_link_unit_put")],
         capture_output=True, text=True, timeout=30)
     assert r.returncode == 0 and r.stderr == "", r.stderr
-    want = UNIT.replace("LINK_IF=awglinkold", "LINK_IF=awglink").replace("PORT=8787", "PORT=8800") if gateway else UNIT
+    want = UNIT.replace("PORT=8787", "PORT=8800") if gateway else UNIT
+    if gateway and kept:
+        want = want.replace("LINK_IF=awglinkold", "LINK_IF=awglink")
     assert unit.read_text(encoding="utf-8") == want
     assert unit.stat().st_mode & 0o777 == 0o640 and not list(units.glob(".*"))
 
