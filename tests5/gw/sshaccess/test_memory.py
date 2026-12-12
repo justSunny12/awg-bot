@@ -55,21 +55,24 @@ def test_old_chains_of_the_last_walk_are_old_plumbing(tmp_path):
     assert _why(e) == ("failed", "old_plumbing")
 
 
-def test_a_table_read_and_absent_is_old_plumbing_not_unknown(tmp_path):
-    """Таблицу прочитали, а её нет (обвязку сняли) — цепочки фильтра нет: это знание, а не «не узнать»."""
+def test_a_table_read_and_absent_is_no_plumbing_not_unknown_nor_old(tmp_path):
+    """Таблицу прочитали, а её нет (обвязку сняли) — это знание, а не «не узнать», и не «старого образца»: включение
+    фильтра отказывает своим кодом, экран называет «обвязки нет», файл не тронут."""
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_filter": False}))
     st.api.follow(scene.probe(table(present=False, chains=())))
     with pytest.raises(ApiError) as e:
         fw(st).enable()
-    assert _why(e) == ("failed", "old_plumbing")
+    assert _why(e) == ("failed", "no_plumbing")
+    assert scene.file.get("ssh_filter") is False
+    assert st.api.always().plumbing == "none"
 
 
 def test_always_names_the_new_plumbing_by_the_chains_of_the_last_walk(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}))
     walk(st, scene, NEW_CHAINS)
-    assert st.api.always().current is True
+    assert st.api.always().plumbing == "new"
     walk(st, scene, OLD_CHAINS)
-    assert st.api.always().current is False
+    assert st.api.always().plumbing == "old"
 
 
 def test_always_with_the_table_unknown_is_a_refusal_not_old_plumbing(tmp_path):

@@ -3,7 +3,8 @@
 Отличия от сервера (на экран не выходят): проб нет — сужение списка сразу; пересекающиеся записи схлопываются в
 покрывающую сеть внутри семейства (nft не примет набор с пересечениями); фильтр включается и выключается
 перевыставлением обвязки (переход на цепочку `ssh_in` рендерит скрипт): цепочки нет в таблице последнего обхода —
-`failed{why: old_plumbing}`, таблицу последний такт не прочитал — живое чтение `gw.host.table()` (`Ctx.filter_chain`),
+`failed{why: old_plumbing}`, таблицы обвязки нет вовсе — `failed{why: no_plumbing}`, таблицу последний такт не прочитал —
+живое чтение `gw.host.table()` (`Ctx.plumbing_kind`),
 не прочиталась и им — отказ общей формы службы хоста (`fw.gw_table`); перевыставление не уложилось в срок —
 `failed{why: timeout, on}`, файл оставлен: юнит доработает с ним, и откат файла показал бы «выключен» при фильтре в
 таблице; прочий отказ перевыставления — файл возвращён, отказ общей формы службы хоста (`link.gw_reassert`) либо
@@ -15,8 +16,8 @@ from __future__ import annotations
 import logging
 from typing import Final
 
-from awgbot.agent.firewall.model import (ABSENT, ENTRY, OLD_PLUMBING, TIMEOUT, Added, Entries, Filter, Off, Removed,
-                                         Resolved, Rivals)
+from awgbot.agent.firewall.model import (ABSENT, ENTRY, NO_PLUMBING, OLD_PLUMBING, TIMEOUT, Added, Entries, Filter,
+                                         Off, Removed, Resolved, Rivals)
 from awgbot.agent.gw.sshaccess import nets, sets
 from awgbot.agent.gw.sshaccess.ctx import Ctx, allow_of, reassert_refusal, table_port
 from awgbot.agent.kernel.host import HostRefused
@@ -88,8 +89,9 @@ class Entry:
     def enable(self) -> None:
         c = self._ctx
         with c.lock:
-            if not c.filter_chain():
-                raise ApiError("failed", {"why": OLD_PLUMBING})   # цепочки `ssh_in` нет — включать нечего
+            kind = c.plumbing_kind()
+            if kind != "new":                        # цепочки `ssh_in` нет — включать нечего
+                raise ApiError("failed", {"why": OLD_PLUMBING if kind == "old" else NO_PLUMBING})
             c.host.local_put(GwLocal(ssh_filter=True))
             try:
                 got = c.reassert("ssh_filter")

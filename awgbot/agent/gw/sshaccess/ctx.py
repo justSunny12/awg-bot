@@ -18,7 +18,7 @@ from awgbot.agent.gw.host import api as gwhost_api
 from awgbot.agent.gw.host.model import Link, LinkPeer, Plumbing, Probe, Reasserted, ReassertWhy, Table
 from awgbot.agent.gw.sshaccess import nets
 from awgbot.agent.gw.sshaccess._host import Host
-from awgbot.agent.gw.sshaccess.model import OWNER_CACHE_S
+from awgbot.agent.gw.sshaccess.model import OWNER_CACHE_S, PlumbingKind
 from awgbot.agent.gw.sshaccess.names import Remembered
 from awgbot.agent.gw.sshaccess.store import Store
 from awgbot.agent.kernel.events import Emitter
@@ -92,7 +92,7 @@ class Ctx:
     lock: threading.RLock = field(default_factory=threading.RLock)
     owner_memo: tuple[float, SshdOwner, int] | None = None
     last_reassert: float = float("-inf")
-    chains: tuple[str, ...] | None = None          # цепочки таблицы обвязки последнего обхода; `None` — не узнать
+    plumbing: PlumbingKind | None = None               # вид обвязки по таблице последнего обхода; `None` — не узнать
 
     # ── владелец конфига sshd ────────────────────────────────────────────────
     def owner_static(self) -> tuple[SshdOwner | None, int]:
@@ -116,34 +116,34 @@ class Ctx:
 
     # ── таблица последнего обхода ────────────────────────────────────────────
     def seen_table(self, table: Table | None) -> None:
-        """Таблица, которую снял такт монитора: её цепочки — «обвязка нового образца» для экрана и включения
-        фильтра. Не прочиталась — «не узнать», а не «старого образца»; прочиталась и её нет — цепочек нет."""
+        """Таблица, которую снял такт монитора, — вид обвязки для экрана и включения фильтра. Не прочиталась —
+        «не узнать», а не «старого образца»; прочиталась и её нет — «обвязки нет», а не «старого образца»."""
         if table is None:
-            self.chains = None
+            self.plumbing = None
+        elif not table.present:
+            self.plumbing = "none"
         else:
-            self.chains = tuple(str(c) for c in table.chains) if table.present else ()
+            self.plumbing = "new" if "ssh_in" in table.chains else "old"
 
-    def filter_chain(self) -> bool:
-        """Есть ли цепочка `ssh_in` в таблице последнего обхода (обвязка нового образца). Таблицу последний такт не
-        прочитал (или такта ещё не было: первый такт после загрузки ждёт обвязку, а включение фильтра приходит и
-        раньше) — одно живое чтение таблицы (`gw.host.table()`, без обхода); прочитана — запоминается до следующего
-        такта, в том числе «таблицы нет» (цепочек нет: следующий показ к хосту не идёт). Не прочиталась и живьём —
-        отказ общей формы службы хоста с операцией `fw.gw_table`: «не узнать» не становится «старого образца»."""
-        chains = self.chains
-        if chains is None:
-            chains = self._chains_live()
-        if chains is None:
+    def plumbing_kind(self) -> PlumbingKind:
+        """Вид обвязки по таблице последнего обхода (`PlumbingKind`). Таблицу последний такт не прочитал (или такта ещё
+        не было: первый такт после загрузки ждёт обвязку, а включение фильтра приходит и раньше) — одно живое чтение
+        таблицы (`gw.host.table()`, без обхода); прочитана — запоминается до следующего такта, в том числе «таблицы
+        нет» (следующий показ к хосту не идёт). Не прочиталась и живьём — отказ общей формы службы хоста с операцией
+        `fw.gw_table`: «не узнать» не становится ни «старого образца», ни «обвязки нет»."""
+        if self.plumbing is None:
+            self._table_live()
+        if self.plumbing is None:
             raise api_error(HostRefusal(op="fw.gw_table", code="unavailable"))
-        return "ssh_in" in chains
+        return self.plumbing
 
-    def _chains_live(self) -> tuple[str, ...] | None:
+    def _table_live(self) -> None:
         try:
             table = self.gwhost.table()
         except (HostRefused, ApiError) as e:
             log.warning("шлюз: таблица обвязки живьём не прочитана: %s", e)
-            return None
+            return
         self.seen_table(table)
-        return self.chains
 
     # ── имена списка ─────────────────────────────────────────────────────────
     def resolve(self, allow: Sequence[str], local: GwLocal) -> Resolution:

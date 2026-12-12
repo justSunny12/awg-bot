@@ -76,11 +76,12 @@ def answer_label(n: int) -> str:
 @dataclass(frozen=True)
 class Ssh:
     """SSH-доступ для строки панели: порт таблицы, владелец конфига sshd (`none` — агент), запущен ли sshd,
-    обвязка нового образца (есть цепочка `ssh_in`), фильтр снаружи и сколько в нём адресов."""
+    вид обвязки (`new` — есть цепочка `ssh_in`, `old` — старого образца, `none` — таблицы обвязки нет), фильтр
+    снаружи и сколько в нём адресов."""
     port: int
     owner: str
     sshd_down: bool
-    current: bool
+    plumbing: str
     filter: bool
     allow: int
 
@@ -166,8 +167,10 @@ def ssh_line(s: Ssh | None) -> str:
     if s.sshd_down:
         return "🛡 SSH: sshd не запущен"
     who = f" ({_OWNERS[s.owner]})" if s.owner in _OWNERS else ""
-    if not s.current:
+    if s.plumbing == "old":
         outside = "без фильтра (обвязка старого образца)"
+    elif s.plumbing != "new":
+        outside = "без фильтра (обвязки нет)"
     elif s.filter:
         outside = f"фильтр: {s.allow} " + plural_ru(s.allow, "адрес", "адреса", "адресов") if s.allow \
             else "фильтр: только сервер AWG"

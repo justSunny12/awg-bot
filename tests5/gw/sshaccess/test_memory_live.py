@@ -41,8 +41,8 @@ def test_an_absent_table_is_remembered_until_the_next_walk(tmp_path):
     scene = Scene(file={"ssh_port": 22})
     scene.live_table = table(present=False, chains=())
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
-    assert st.api.always().current is False
-    assert st.api.always().current is False
+    assert st.api.always().plumbing == "none"
+    assert st.api.always().plumbing == "none"
     assert _reads(scene) == 1, "таблицы нет — а читается на каждом показе"
 
 
@@ -50,8 +50,8 @@ def test_the_live_table_is_remembered_until_the_next_walk(tmp_path):
     scene = Scene(file={"ssh_port": 22})
     scene.live_table = table(chains=NEW_CHAINS)
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
-    assert st.api.always().current is True
-    assert st.api.always().current is True
+    assert st.api.always().plumbing == "new"
+    assert st.api.always().plumbing == "new"
     assert _reads(scene) == 1, "живое чтение при таблице в памяти"
 
 
@@ -69,7 +69,7 @@ def test_the_screen_reaches_the_live_read_after_a_walk_that_missed_the_table(tmp
     scene.live_table = table(chains=NEW_CHAINS)
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
     walk(st, scene, None)
-    assert st.api.always().current is True and _reads(scene) == 1
+    assert st.api.always().plumbing == "new" and _reads(scene) == 1
 
 
 def test_the_screen_before_the_first_walk_is_refused_by_the_lan_without_a_table_read(tmp_path):
@@ -84,4 +84,4 @@ def test_the_screen_before_the_first_walk_is_refused_by_the_lan_without_a_table_
 def test_a_walked_table_needs_no_live_read(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}))
     walk(st, scene, OLD_CHAINS)
-    assert st.api.always().current is False and _reads(scene) == 0
+    assert st.api.always().plumbing == "old" and _reads(scene) == 0

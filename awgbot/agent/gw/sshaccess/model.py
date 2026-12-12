@@ -5,9 +5,10 @@
 Различия стороны шлюза (на экран не выходят): порт — факт sshd (конфигом может владеть OMV), таблица обвязки
 следует за портом sshd всегда, и при выключенном фильтре;
 пересекающиеся записи схлопываются в покрывающую сеть внутри семейства (IPv4, IPv6); фильтр включается
-перевыставлением обвязки (`failed{why: old_plumbing}` — цепочки `ssh_in` нет в таблице последнего обхода;
-`failed{why: timeout, on}` — файл записан, фильтр сменится, когда обвязка доработает); `sshd_down` — sshd не
-запущен, менять порт нечему. Коды — в договорах сервера (`sshaccess.model.SSHD_DOWN`, `firewall.model.OLD_PLUMBING`, `TIMEOUT`, `APPLYING`).
+перевыставлением обвязки (`failed{why: old_plumbing}` — таблица последнего обхода без цепочки `ssh_in`;
+`failed{why: no_plumbing}` — таблицы обвязки нет вовсе; `failed{why: timeout, on}` — файл записан, фильтр сменится, когда обвязка доработает); `sshd_down` — sshd не
+запущен, менять порт нечему. Коды — в договорах сервера (`sshaccess.model.SSHD_DOWN`, `firewall.model.OLD_PLUMBING`, `NO_PLUMBING`, `TIMEOUT`,
+`APPLYING`).
 
 Вход на sshd шлюза (правила таблицы — шапка раздела шлюза `core/fw/model.py`): из туннеля — при любом
 положении фильтра устройства администратора (присланные и `admin_extra`) на все порты, сервер по линку и туннельные
@@ -28,19 +29,23 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Final
+from typing import Annotated, Final, Literal
 
 from awgbot.agent.firewall.model import Entry, NetAny
 from awgbot.agent.sshaccess.model import OwnerKind
 from awgbot.proto.types import Addr4, Max, Min, Net4, Port
 
 
+# вид обвязки по таблице последнего обхода: `new` — есть цепочка `ssh_in`; `old` — таблица есть, цепочки нет
+# (старого образца); `none` — таблицы нет (обвязку сняли)
+PlumbingKind = Literal["new", "old", "none"]
+
+
 @dataclass(frozen=True)
 class Always:
     """Откуда SSH на шлюз открыт всегда, мимо фильтра: устройства администратора (из документа сервера и сверх
     них), сервер (хост из конфига линка), локальная сеть (подсети IPv4 — `lan`; префиксы IPv6 сегмента и локальные
-    диапазоны `fe80::/10`, `fc00::/7` — `lan6`) и подсети других шлюзов; обвязка нового образца (есть цепочка
-    `ssh_in`); число правил файервола OMV. Туннельные адреса своего списка (к sshd из туннеля — всегда) —
+    диапазоны `fe80::/10`, `fc00::/7` — `lan6`) и подсети других шлюзов; вид обвязки (`PlumbingKind`); число правил файервола OMV. Туннельные адреса своего списка (к sshd из туннеля — всегда) —
     `firewall.resolved().tunnel4`."""
     admin_ips: tuple[Addr4, ...]
     admin_extra: tuple[NetAny, ...]
@@ -48,7 +53,7 @@ class Always:
     lan: tuple[Net4, ...]
     lan6: tuple[NetAny, ...]
     peer_nets: tuple[Net4, ...]
-    current: bool
+    plumbing: PlumbingKind
     omv_rules: Annotated[int, Min(0)]
 
 

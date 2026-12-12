@@ -27,7 +27,7 @@ def test_always_names_everyone_who_passes_by_the_filter(tmp_path):
     assert nets(got.lan) == nets([LAN4])
     assert nets(got.lan6) == nets([LAN6, *LOCAL6]), "локальные диапазоны IPv6 не названы среди «открыт всегда»"
     assert got.peer_nets == (PEER_NET,)
-    assert got.current is True and got.omv_rules == 3
+    assert got.plumbing == "new" and got.omv_rules == 3
 
 
 def test_omv_rules_are_counted_only_when_omv_owns_the_config(tmp_path):

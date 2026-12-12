@@ -146,7 +146,7 @@ async def test_refresh_link_measures_the_gateway_now(tmp_path, monkeypatch, sock
 BASE = words.Panel(
     host="pi", role="", uptime=12 * 86400 + 3 * 3600, link_up=True, link_alive=True, age=40, server="awg-srv",
     channel=False, mark="confirmed", updating="",
-    ssh=words.Ssh(port=22, owner="none", sshd_down=False, current=True, filter=False, allow=0),
+    ssh=words.Ssh(port=22, owner="none", sshd_down=False, plumbing="new", filter=False, allow=0),
     cpu=12.0, temp_c=48.0, ram_used=1630 * M, ram_total=3975 * M,
     disks=[(26 * G, 114 * G), (int(1.08 * T), int(1.68 * T)), (0, 932 * G)], throttled=(), at=TICK.isoformat())
 

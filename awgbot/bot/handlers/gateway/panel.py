@@ -69,10 +69,10 @@ def _ssh(port: PortFact | RemoteError, owner: SshdOwner | RemoteError, always: A
     if isinstance(port, RemoteError) or port.sshd == "unknown":
         return None
     if port.sshd == "stopped":
-        return words.Ssh(port=int(port.table), owner="", sshd_down=True, current=True, filter=False, allow=0)
+        return words.Ssh(port=int(port.table), owner="", sshd_down=True, plumbing="new", filter=False, allow=0)
     if isinstance(owner, RemoteError) or isinstance(always, RemoteError) or isinstance(flt, RemoteError):
         return None
-    return words.Ssh(port=int(port.table), owner=str(owner.kind), sshd_down=False, current=always.current,
+    return words.Ssh(port=int(port.table), owner=str(owner.kind), sshd_down=False, plumbing=always.plumbing,
                      filter=flt.enabled, allow=len(flt.allow))
 
 

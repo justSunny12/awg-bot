@@ -116,9 +116,11 @@ LAST_ADDRESS: Final = "last_address"                     # убрать нель
 ABSENT: Final = "absent"                                 # убирать нечего
 ENTRY: Final = "entry"                                   # запись не адрес, не сеть и не имя (`data.entry`, `data.shape`)
 PORT: Final = "port"                                     # не порт (`data.port`)
-# сторона шлюза (`gw.sshaccess`): цепочки входа в обвязке нет; перевыставление обвязки не уложилось в
-# срок — файл оставлен, фильтр сменится, когда она доработает (`data.on`)
+# сторона шлюза (`gw.sshaccess`): таблица обвязки есть, а цепочки входа в ней нет (старого образца); таблицы
+# обвязки нет вовсе (обвязку сняли); перевыставление обвязки не уложилось в срок — файл оставлен, фильтр сменится,
+# когда она доработает (`data.on`)
 OLD_PLUMBING: Final = "old_plumbing"
+NO_PLUMBING: Final = "no_plumbing"
 TIMEOUT: Final = "timeout"
 # отказ `busy{why}`: идёт применение обвязки шлюза (замок применения агента)
 APPLYING: Final = "applying"
