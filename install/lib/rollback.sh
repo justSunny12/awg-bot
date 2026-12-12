@@ -218,7 +218,9 @@ prev_data_copy() {  # prev_data_copy PREV NEW — сам снимок; 1 — н�
                     printf 'SHA=%s %s\n' "$s" "$f"
                 done <<< "$snapf")" || exit 1
         # meta — последней и переименованием: снимок без неё снимком не считается
+        linkform="$(prev_link_form_of "${AWG_UPDATE_PREV:-}")" || linkform=""
         { printf 'PREV=%s\nVERSION=%s\nAT=%s\nAWGDIR=%s\nOWNS=1\n' "$1" "$2" "$(prev_data_now)" "$awg"
+          if [[ -n "$linkform" ]]; then printf 'LINKFORM=%s\n' "$linkform"; fi   # форма связи прежнего кода (prevlink.sh)
           while IFS= read -r f; do if [[ -n "$f" ]]; then printf 'OWN=%s\n' "$f"; fi; done <<< "$own"
           if [[ "$sides" -eq 1 ]]; then printf 'GWSIDES=1\n'; fi
           if [[ -n "$ifaces" ]]; then printf '%s\n' "$ifaces"; fi
@@ -490,11 +492,14 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
     # свои конфиги — до снятия обвязки шлюза: она уносит юнит и итог прогона, по которым узнаётся аплинк
     if [[ -n "$stage_awg" ]]; then prev_own_load "$awg"; fi
     iface_gw_unsnapped_drop                          # обвязка шлюза, подключённого после снимка, — при любом каталоге конфигов AWG
+    # линки, у которых есть и нынешний конфиг, и двойник в снимке, — нынешние (связь со шлюзами, prevlink.sh)
+    prev_link_keep_set "$awg"
     if [[ -n "$stage_awg" ]]; then
         # чужие конфиги каталога, их юниты и интерфейсы возврат не трогает: дальше — только конфиги продукта
         IFACE_OWN_ONLY=1
         changed="$(iface_conf_changed "$awg" "$stage_awg")" || changed=""
-        changed="$(prev_own_changed "$(prev_data_changed_join "$(prev_own_changed "$changed")")")"
+        changed="$(prev_link_unchanged "$changed")"
+        changed="$(prev_link_unchanged "$(prev_own_changed "$(prev_data_changed_join "$(prev_own_changed "$changed")")")")"
         iface_units_drop_extra "$awg" "$stage_awg"
         iface_kernel_drop_extra "$awg"
         iface_fixed_halt "$awg" "$changed"           # обвязка шлюза: вернувшийся конфиг сама не возьмёт
@@ -552,6 +557,7 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
             [[ -e "$f" || -L "$f" ]] || continue
             prev_own_file "$f" || continue
             name="${f##*/}"; dst="$awg/$name"
+            if pl_kept "$name"; then continue; fi       # линк остаётся нынешним — с хвостами (копия уйдёт со стадией)
             # каталог на месте принял бы файл внутрь себя: не снялся — файл не кладём
             if { [[ ! -d "$dst" ]] || rm -rf "$dst"; } && mv -f "$f" "$dst"; then continue; fi
             rc=1; kept="$kept${name%.conf} "
@@ -562,6 +568,7 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
         while IFS= read -r -d '' f; do
             dst="$PREV_DATA/awg/${f##*/}"
             prev_own_file "$f" || continue
+            if pl_kept "${f##*/}"; then continue; fi    # хвост нынешнего линка (.next/.prev) остаётся с ним
             if [[ ! -e "$dst" && ! -L "$dst" ]]; then rm -rf "$f"; fi
         done < <(find "$awg" -mindepth 1 -maxdepth 1 -print0 2>/dev/null || true)
         prev_own_models_drop "$kept" || rc=1
@@ -571,10 +578,12 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
     # поверх, затем лишнее прочь: сторона, которая есть и в снимке, и на месте, не исчезает ни на миг
     if [[ -n "$stage_gw" ]]; then
         for f in "$stage_gw"/gw-awglink*.conf*; do
+            if pl_kept "${f##*/}"; then continue; fi    # сторона нынешнего линка — нынешняя: ключ канала выводится из неё
             if [[ -e "$f" ]]; then mv -f "$f" "$GW_SIDES_DIR/" || rc=1; fi
         done
         rm -rf "$stage_gw"
         for f in "$GW_SIDES_DIR"/gw-awglink*.conf*; do
+            if pl_kept "${f##*/}"; then continue; fi
             if [[ -f "$f" || -L "$f" ]] && [[ ! -e "$PREV_DATA/gw/${f##*/}" && ! -L "$PREV_DATA/gw/${f##*/}" ]]; then rm -f "$f"; fi
         done
     fi
@@ -582,6 +591,7 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
     # шагов ниже: порт sshd и отметки обновления в них читает и пишет пользователь агента
     parts_owners || warn "владельцы в каталогах агента и бота не приведены (chown) — часть может не прочесть файлы, которые туда положила установка"
     prev_host_put || rc=1                               # файлы настроек хоста: резолверы, sysctl, файервол, обвязка шлюза
+    prev_link_unit_put                                  # шлюз: линк и порт канала в юните обвязки — нынешние, до её запуска
     # вернувшиеся юниты обвязки шлюза и его резолвера — systemd до юнитов интерфейсов: запуск ниже идёт уже с
     # их строками (обвязка, поднятая возвратом конфига линка, перечитывает резолвер по его юниту)
     if ph_changed gw-unit || ph_changed gw-dns-unit; then systemctl daemon-reload 2>/dev/null || true; fi
@@ -591,6 +601,7 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
     IFACE_OWN_ONLY=0
     prev_host_apply
     prev_data_sshd_port
+    prev_link_put                                       # связь со шлюзами — в возвращённую базу и настройки
     prev_data_updates_settle "$how"
     # Юниты приложения и daemon-reload — последним шагом: подменённый юнит бота
     # прежней версии (без порядка «после службы хоста») ждавшее задание запуска
@@ -689,8 +700,11 @@ cmd_rollback() {  # rollback | rollback --forget
     # стирает всё, что случилось после обновления, и ответ по умолчанию (Enter,
     # труба, сценарий от root) означал бы потерю данных без чьего-либо решения.
     update_stdin_tty || die "откат — только из терминала: подтвердить некому (stdin не терминал). Ничего не менялось"
+    ! prev_link_other \
+        || die "связь со шлюзами у v$prev записана в другой форме, а перевода у этой версии нет — откат отрезал бы шлюзы от управления; откат отменён, ничего не менялось"
     warn "возвращаю v$prev и данные на момент обновления ($(prev_data_when "$at")) — всё, что изменилось после (новые профили, сроки, трафик, настройки), пропадёт"
     if prev_gw_sides_any; then log "шлюзы вернутся следом по мере выхода на связь, итог по каждому скажет бот"; fi
+    prev_link_after_words
     read -r -p "Для подтверждения набери rollback: " typed || typed=""
     [[ "$typed" == "rollback" ]] || die "слово не совпало — откат отменён, ничего не менялось"
     update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"

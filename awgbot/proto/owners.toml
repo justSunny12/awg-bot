@@ -59,6 +59,11 @@
 #              Поле обязательно: у записи без ключей-данных — `data = []` (выбор сделан, а не забыт).
 #   secret     ключи-секреты: `["email_password"]` — значение не идёт в журнал действий, данные отказа
 #              и строки журнала процесса; в копии — шифрованным, как всё.
+#   rollback   что делает возврат на прежнюю версию со снимком данных: "snap" (из снимка, как вся база; умолчание)
+#              или "current" (нынешнее — связь сервера со шлюзами: ключ переносится в возвращённую базу, а нет его
+#              сейчас — снимается и там; ключ с `N` — только у слотов, которые есть в обеих базах). Уточнение — и
+#              у формы с маской. У записей, где лежит связь (слоты, смена ключей и сопряжение шлюза), поле
+#              записано явно — выбор сделан, а не забыт (сторож).
 #
 # `[stateprefix."начало"]` — правило копии на всё семейство ключей с таким началом: `backup = "current"` или
 # `backup = "out"`.
@@ -605,6 +610,14 @@ backup.gwlink_lan_feeds_checked = "line"
 backup.lanmap_text = "line"
 backup.lanmap_error = "line"
 backup.smb_tunnel_applied = "current"
+# связь со шлюзами откат не трогает: порт канала, идущие смена ключей линка и сопряжение, порт линка, заданный руками
+rollback."*" = "snap"
+rollback.gw_chport_cur = "current"
+rollback.gw_chport_prev = "current"
+rollback.gwlink_rekey_N = "current"
+rollback.gwlink_rekey_cancel_N = "current"
+rollback.gw_join_N = "current"
+rollback.gw_link_port_hand_N = "current"
 data = ["gw_removed", "gw_chport_cur", "gw_chport_prev", "gwcfg_gen_N", "gwcfg_hash_N", "gwcfg_ack_N",
         "gwcfg_link_err_N", "gwcfg_uplink_err_N", "gwcfg_env_err_N", "gwlink_srv_ep_N", "gwlink_session_N",
         "gwlink_snap_N", "gwlink_error_N", "gwlink_line_N", "gwlink_lists_N", "gwlink_svc_N", "gwlink_peer_svc_N",
@@ -692,6 +705,7 @@ keys = ["state", "next", "prev"]
 backup = "out"
 data = ["next", "prev"]
 secret = ["next", "prev"]
+rollback = "current"            # идущая смена ключей линка — к нынешним конфигам линка, которые откат не трогает
 
 # ── gw.join ─────────────────────────────────────────────────────────────────
 # join — запись сопряжения (id, слот, выпуск, срок, порт канала, фаза, закрытый эфемерный ключ, отметка `doc`)
@@ -699,6 +713,8 @@ secret = ["next", "prev"]
 owner = "agent.gw.join"
 keys = ["join", "first_start", "installed_sent"]
 backup = "out"
+rollback."*" = "snap"
+rollback.join = "current"       # идущее сопряжение — к нынешним ключам линка
 data = ["join"]                 # вид коммита — данные: коммит фиксации будит полную обвязку, `linked` — снимок
 secret = ["join"]
 

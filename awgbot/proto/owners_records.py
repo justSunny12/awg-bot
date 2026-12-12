@@ -17,7 +17,7 @@ EXTERNAL: Final = "external"
 # вид ресурса → допустимые поля записи
 KINDS: Final[dict[str, frozenset[str]]] = {
     "db": frozenset({"owner", "reads", "backup"}),
-    "state": frozenset({"owner", "keys", "backup", "data", "secret"}),
+    "state": frozenset({"owner", "keys", "backup", "data", "secret", "rollback"}),
     "conf": frozenset({"owner", "reads"}),
     "file": frozenset({"owner", "reads", "writes"}),
     "sock": frozenset({"owner", "reads"}),
@@ -40,6 +40,9 @@ STATE_FIELDS: Final[dict[str, tuple[str, ...]]] = {
     # out — в копию ключ не идёт вовсе: снимок базы для копии его вырезает; slot — по судьбе слота N в
     # плане восстановления (только у форм с `N`)
     "backup": ("line", "copy", "reset", "current", "phrase", "out", "slot"),
+    # возврат на прежнюю версию со снимком данных: snap — значение из снимка (как вся база); current — нынешнее
+    # (связь сервера со шлюзами: ключ переносится в возвращённую базу, нет его сейчас — снимается и там)
+    "rollback": ("snap", "current"),
 }
 PREFIX_FIELDS: Final[dict[str, tuple[str, ...]]] = {"backup": ("current", "out")}
 # класса «сервер по каналу» нет: сервер для шлюза не клиент API, канал конфигурации — не транспорт
@@ -84,6 +87,7 @@ class StateKey:
     data: bool = False                                      # запись — вид транзакции «данные», а не «счётчики»
     retired: bool = False                                   # писателя нет: ключ лежит только в старых базах
     secret: bool = False                                    # значение не идёт в журнал, отказы и отчёты
+    rollback: str = "snap"                                  # при возврате на прежнюю версию: из снимка | нынешнее
 
     @property
     def exact(self) -> bool:

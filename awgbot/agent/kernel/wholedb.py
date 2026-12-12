@@ -1,4 +1,6 @@
-"""wholedb.py — операторам всей базы: снимок рабочей базы в файл с вычисткой и чтение файла базы только на чтение.
+"""wholedb.py — операторам всей базы: снимок рабочей базы в файл с вычисткой, чтение файла базы только на чтение и
+запись в файл базы при остановленных службах (возврат на прежнюю версию переносит в возвращённую базу связь со
+шлюзами — `slots/store/linkkeep.py`).
 
 Модулю, которому база нужна целиком (копия сервера, план восстановления), своё соединение не нужно: снимок
 снимает ядро (`Kernel.copy_to`), а что в копию не идёт, вычищает по реестру владения (`state.strip_out`);
@@ -12,7 +14,7 @@ import os
 import sqlite3
 from pathlib import Path
 from types import TracebackType
-from typing import NoReturn
+from typing import Final, NoReturn
 
 from . import state as seam
 from .db import Kernel
@@ -149,6 +151,56 @@ class Ro:
         except sqlite3.Error:
             return ""
 
+    def kept(self) -> dict[str, dict[str, str]]:
+        """Ключи, которые возврат на прежнюю версию оставляет нынешними (`state.kept`); отказ базы — `DbFileError`."""
+        try:
+            return seam.kept(self._con)
+        except sqlite3.Error as e:
+            raise DbFileError(str(e)) from e
+
+
+class Rw:
+    """Файл базы на запись — только когда процессов над ней нет (возврат на прежнюю версию, службы стоят). Правки
+    вызывающего — одной транзакцией: `commit()`; выход из `with` без него — отказ всего. Чтения — читателем
+    `read` над тем же соединением (видит свои правки до коммита)."""
+
+    def __init__(self, con: sqlite3.Connection) -> None:
+        self._con = con
+        self.read: Final = Ro(con)
+
+    def __enter__(self) -> Rw:
+        return self
+
+    def __exit__(self, kind: type[BaseException] | None, value: BaseException | None,
+                 tb: TracebackType | None) -> None:
+        self.close()
+
+    def run(self, tables: tuple[str, ...], sql: str, args: tuple[object, ...] = ()) -> int:
+        """Исполнить правку по таблицам `tables` (их в базе нет — ничего и 0); ответ — сколько строк задето."""
+        if not self.read.has(tables):
+            return 0
+        try:
+            return int(self._con.execute(sql, args).rowcount)
+        except sqlite3.Error as e:
+            raise DbFileError(str(e)) from e
+
+    def keep_put(self, got: dict[str, dict[str, str]], *, numbers: list[int] | None = None) -> None:
+        """Ключи «нынешние при возврате» — в эту базу (`state.keep_put`); отказ — `DbFileError`."""
+        try:
+            seam.keep_put(self._con, got, numbers=numbers)
+        except sqlite3.Error as e:
+            raise DbFileError(str(e)) from e
+
+    def commit(self) -> None:
+        try:
+            self._con.commit()
+        except sqlite3.Error as e:
+            raise DbFileError(str(e)) from e
+
+    def close(self) -> None:
+        self._con.rollback()
+        self._con.close()
+
 
 def open_ro(path: str | Path, *, probe: bool = True) -> Ro:
     """Файл базы только на чтение (`mode=ro`), читатель — контекстом (`with open_ro(…) as db`); `probe` —
@@ -171,3 +223,22 @@ def open_ro(path: str | Path, *, probe: bool = True) -> Ro:
 
 
 __all__ = ["DbFileError", "Ro", "Row", "copy_file", "copy_out", "open_ro"]
+
+
+def open_rw(path: str | Path) -> Rw:
+    """Файл базы на запись (возврат на прежнюю версию: службы стоят, других соединений нет), писатель — контекстом;
+    таблицы состояния читаются (не база — `DbFileError`). Нет файла — `DbFileError`."""
+    target = str(path)
+    if not os.path.exists(target):
+        raise DbFileError("нет файла базы")
+    try:
+        con = sqlite3.connect(target, timeout=5)
+    except sqlite3.Error as e:
+        raise DbFileError(str(e)) from e
+    con.row_factory = sqlite3.Row
+    try:
+        seam.probe(con)
+    except sqlite3.Error as e:
+        con.close()
+        raise DbFileError(str(e)) from e
+    return Rw(con)

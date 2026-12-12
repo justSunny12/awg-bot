@@ -11,7 +11,7 @@
 короткие имена ключей могут совпадать (`seen` у нескольких модулей шлюза) — ключ ищется в своей
 таблице (`find_state(key, table=…)`); без таблицы ключ, записанный у нескольких, — `OwnersError`.
 Поле `backup` — строкой на все ключи записи или таблицей «форма = значение» с умолчанием `"*"`;
-уточнение стоит только у точного имени. Поля `data` и `secret` — перечни точных форм ключей записи; `data` у
+уточнение стоит только у точного имени (у `rollback` — и у формы с маской: SQL по нему не строится). Поля `data` и `secret` — перечни точных форм ключей записи; `data` у
 записи `state` обязательно (`[]` — ключей-данных нет): без него ключ-данные молча записывался бы «счётчиками».
 """
 from __future__ import annotations
@@ -86,7 +86,8 @@ def _by_form(body: Mapping[str, object], fld: str, forms: tuple[str, ...], where
     # значение на всю запись (строкой или «*») действует и на формы с маской: таблица записи — своя;
     # уточнение одной формы — только у точного имени (по нему пишутся условия SQL)
     for form in spec:
-        if form != "*" and isinstance(form, str) and ("N" in form or form.endswith("*")):
+        # `rollback` условий SQL не строит (ключ судится формой): уточнение и у формы с маской
+        if fld != "rollback" and form != "*" and isinstance(form, str) and ("N" in form or form.endswith("*")):
             raise OwnersError(f"{where}.{fld}: уточнение стоит у точного имени, {form!r} — форма с маской")
     return out
 
@@ -110,7 +111,7 @@ def _state_keys(where: str, body: Mapping[str, object], table: str, owner: str) 
         if stray:
             raise OwnersError(f"{where}.{fld}: ключа {stray[0]!r} нет в keys")
     return [StateKey(f, table, owner, cols["backup"][f], data=f in marked["data"], retired=not owner,
-                     secret=f in marked["secret"]) for f in forms]
+                     secret=f in marked["secret"], rollback=cols["rollback"][f]) for f in forms]
 
 
 def _rules(kind: str, items: Mapping[str, object]) -> tuple[list[StateKey], list[Prefix]]:

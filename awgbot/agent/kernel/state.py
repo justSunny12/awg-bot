@@ -404,6 +404,60 @@ def strip_out(con: Con) -> None:
             con.execute(f"DELETE FROM {table}")
 
 
+def _kept_rec(key: str, table: str, nums: set[int] | None) -> bool:
+    """Ключ таблицы `table` возврат оставляет нынешним (`rollback = "current"`); с номером — только из `nums`."""
+    rec = owners.load().find_state(key, table=table)
+    if rec is None or rec.rollback != "current" or not rec.pattern().fullmatch(key):
+        return False
+    if nums is None or "N" not in rec.form:
+        return True
+    head, tail = rec.form.split("N", 1)
+    digits = key[len(head):len(key) - len(tail)] if tail else key[len(head):]
+    return digits.isdigit() and int(digits) in nums
+
+
+def _kept_keys(con: Con, nums: set[int] | None) -> dict[str, list[str]]:
+    have = {str(r[0]) for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    out: dict[str, list[str]] = {}
+    for t in tables():
+        if t.name not in have or not any(k.table == t.name and k.rollback == "current" for k in owners.load().state):
+            continue
+        keys = [str(r[0]) for r in con.execute(f"SELECT key FROM {t.ref()}")]
+        if mine := [k for k in keys if _kept_rec(k, t.name, nums)]:
+            out[t.name] = mine
+    return out
+
+
+def kept(con: Con) -> dict[str, dict[str, str]]:
+    """Возврат на прежнюю версию, до подмены кода: ключи нынешней базы, которые возврат оставляет нынешними
+    (`rollback = "current"` реестра), — «таблица → ключ → значение»."""
+    out: dict[str, dict[str, str]] = {}
+    for table, keys in _kept_keys(con, None).items():
+        marks = ",".join("?" * len(keys))
+        out[table] = {str(k): str(v) for k, v in con.execute(
+            f"SELECT key, value FROM {table} WHERE key IN ({marks})", keys)}
+    return out
+
+
+def keep_put(con: Con, got: dict[str, dict[str, str]], *, numbers: Iterable[int] | None = None) -> None:
+    """После возврата базы: такие ключи возвращённой базы прочь, затем нынешние из `got` (`kept`) — ключа, которого
+    сейчас нет, нет и в возвращённой. Ключ с номером — только номеров `numbers` (`None` — всех): слот, которого
+    в одной из баз нет, остаётся, каким его знает возвращённая. Таблица, которой в базе нет, ключ не своей таблицы
+    или не той формы — мимо. Транзакцию коммитит вызывающий."""
+    nums = None if numbers is None else {int(n) for n in numbers}
+    for table, keys in _kept_keys(con, nums).items():
+        con.executemany(f"DELETE FROM {table} WHERE key = ?", [(k,) for k in keys])
+    have = {str(r[0]) for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    for table, values in got.items():
+        if table not in table_names() or table not in have:
+            continue
+        for key, value in values.items():
+            if _kept_rec(str(key), table, nums):
+                con.execute(f"INSERT INTO {table} (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) "
+                            "DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                            (str(key), str(value), _now()))
+
+
 def table_of(owner: str) -> str:
     """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва). Одно тело на
     все хранилища модулей: правило «чья таблица» — ядра, а не модуля; владельца без таблицы в реестре нет —

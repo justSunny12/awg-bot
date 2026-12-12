@@ -1,7 +1,7 @@
 # install/lib/prevreturn.sh — часть awg-bot.sh: журнал возврата на прежнюю
 # версию и его исполнитель.
 #
-# Не запускается сам: awg-bot.sh читает его при разборе вслед за prevupd.sh.
+# Не запускается сам: awg-bot.sh читает его при разборе вслед за prevlink.sh.
 #
 # Возврат (сторож, отметка второй половины, откат набора, ловушка второй половины,
 # `awg-bot rollback`) после подмены кода необратим: прежний код уже на месте, данные
@@ -20,6 +20,7 @@
 #   ENV= (прежнее окружение по venv_path_ok | пусто)   DATA=0|1   HOW=|none|pending|carry
 #   MIN= (только guard — окно для метки отката)   carry <JSON> (только revert)
 #   gwcmd <JSON> (только revert на шлюзе — команда сервера для возвращённой базы, prevupd.sh)
+#   link <JSON> (DATA=1 — связь со шлюзами для возвращённой базы, prevlink.sh)
 #   step out | step code | step told | step data ok|partial
 #   changed <имя> peers|full     halted <юнит>:<down|none|kept>
 #   host <ключ> (раздел файлов настроек хоста вернётся другим — prevetc.sh, до замены файлов)
@@ -64,6 +65,8 @@ prev_return_begin() {  # prev_return_begin WHO VERSION PREV CODE ENV DATA HOW [M
     PR_WHO="$1"; PR_VERSION="$2"; PR_PREV="$3"; PR_CODE="$4"; PR_ENV="$5"; PR_DATA="$6"; PR_HOW="$7"; PR_MIN="${8:-}"
     PR_FIRST=1
     local env="$PR_ENV" tmp="$PREV_RETURN.part"
+    # связь со шлюзами — нынешним кодом, пока он на месте (возврат без данных её не трогает)
+    if [[ "$PR_DATA" == "1" ]]; then prev_link_take; else PD_LINK=""; fi
     if [[ -n "$env" ]] && ! venv_path_ok "$env"; then env=""; fi     # путь не по форме доводке не нужен: ссылку venv он не тронет
     # точка невозврата: прервать возврат дальше нечем, кроме kill -9 — его доведёт журнал
     trap '' INT TERM HUP PIPE
@@ -75,6 +78,7 @@ prev_return_begin() {  # prev_return_begin WHO VERSION PREV CODE ENV DATA HOW [M
            if [[ -n "$PR_MIN" ]]; then printf 'MIN=%s\n' "$PR_MIN"; fi
            if [[ "$PR_WHO" == "revert" && -n "${PD_CARRY:-}" ]]; then printf 'carry %s\n' "$PD_CARRY"; fi
            if [[ "$PR_WHO" == "revert" && -n "${PD_GWCMD:-}" ]]; then printf 'gwcmd %s\n' "$PD_GWCMD"; fi
+           if [[ -n "$PD_LINK" ]]; then printf 'link %s\n' "$PD_LINK"; fi
          } > "$tmp" ) 2>/dev/null && restore_sync -- "$tmp" && mv -f "$tmp" "$PREV_RETURN" 2>/dev/null; then
         restore_sync
         PR_ON=1; PR_FIRST=1
@@ -87,12 +91,13 @@ prev_return_begin() {  # prev_return_begin WHO VERSION PREV CODE ENV DATA HOW [M
 
 prev_return_load() {  # журнал → PR_*; 1 — шапка не по форме или журнал не этой установки
     local key val seen=" " cur drop code k
-    PR_WHO=""; PR_VERSION=""; PR_PREV=""; PR_CODE=""; PR_ENV=""; PR_DATA=""; PR_HOW=""; PR_MIN=""; PD_CARRY=""; PD_GWCMD=""
+    PR_WHO=""; PR_VERSION=""; PR_PREV=""; PR_CODE=""; PR_ENV=""; PR_DATA=""; PR_HOW=""; PR_MIN=""; PD_CARRY=""; PD_GWCMD=""; PD_LINK=""
     while IFS= read -r val; do
         case "$val" in
             [A-Z]*=*) ;;
             carry\ \{*) PD_CARRY="${val#carry }"; continue ;;
             gwcmd\ \{*) PD_GWCMD="${val#gwcmd }"; continue ;;
+            link\ \{*) PD_LINK="${val#link }"; continue ;;
             *) continue ;;
         esac
         key="${val%%=*}"; val="${val#*=}"
@@ -117,6 +122,7 @@ prev_return_load() {  # журнал → PR_*; 1 — шапка не по фор
     case "$PR_HOW" in ""|none|pending|carry) ;; *) return 1 ;; esac
     if [[ "$PR_WHO" == "guard" ]]; then [[ "$PR_MIN" =~ ^[0-9]{1,6}$ ]] || return 1; else [[ -z "$PR_MIN" ]] || return 1; fi
     [[ "$PR_WHO" == "revert" ]] || { PD_CARRY=""; PD_GWCMD=""; }
+    [[ "$PR_DATA" == "1" ]] || PD_LINK=""
     # этой установки: подмена ещё не начиналась, идёт (нынешний код — в .drop-code) или прошла
     cur="$(tree_version "$INSTALL_DIR")"; drop="$(tree_version "$PREV_RETURN_DROP")"; code="$(tree_version "$PR_CODE")"
     [[ "$cur" == "$PR_VERSION" || "$cur" == "$PR_PREV" || "$drop" == "$PR_VERSION" || "$code" == "$PR_PREV" ]]

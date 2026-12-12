@@ -1,0 +1,199 @@
+"""Связь сервера со шлюзами при возврате на прежнюю версию (`slots/store/linkkeep.py`, `kernel.state.kept/keep_put`,
+поле `rollback` реестра владения): строки линков слотов, ключи `rollback = "current"`, порт канала и адреса сервера
+нынешней базы и настроек переносятся в возвращённые; прочее остаётся из снимка.
+
+Цена ошибки: откат после смены ключей линка, порта канала или адреса сервера оставляет сервер на прежних, а шлюз —
+на нынешних: шлюз без управления; ключ, которого сейчас нет (смена ключей закончилась после снимка), остаётся в
+возвращённой базе — прежняя версия доводит чужую смену; слот, подключённый после снимка, сиротой ложится ключами в
+базу, где его нет; частичный перенос (строки легли, ключи нет) — сервер наполовину на прежнем.
+"""
+from __future__ import annotations
+
+import hashlib
+import inspect
+import re
+import sqlite3
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from awgbot.agent.configs.model import SELF_HOST, SERVER_HOST
+from awgbot.agent.kernel import conf, state
+from awgbot.agent.slots.model import CHANNEL_PORT
+from awgbot.agent.slots.store import linkkeep
+from awgbot.agent.wire import keys as wire_keys
+from awgbot.proto import owners
+from tests5.kit.db import kernel_db, module_def
+
+ROOT = Path(__file__).resolve().parents[3]
+AT = "2026-12-12T00:00:00+00:00"
+
+
+def _base(path: Path, rows: dict[int, tuple[str, int, str]], keys: dict[str, str]) -> Path:
+    kernel_db(path, (module_def("devices"), module_def("slots"))).close()
+    con = sqlite3.connect(path)
+    for n, (lif, port, cidr) in rows.items():
+        con.execute("INSERT INTO gateways (id, device_id, link_if, link_port, link_cidr, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)", (n, 100 + n, lif, port, cidr, AT))
+    for k, v in keys.items():
+        con.execute("INSERT INTO st_slots (key, value, updated_at) VALUES (?, ?, ?)", (k, v, AT))
+    con.commit()
+    con.close()
+    return path
+
+
+def _etc(path: Path, **values: object) -> Path:
+    (path / "agent").mkdir(parents=True, exist_ok=True)
+    files = conf.Files(path)
+    files.declare(linkkeep.SETTINGS)
+    for decl in linkkeep.SETTINGS:
+        if decl.key in values:
+            files.put(decl, values[decl.key])
+    return path
+
+
+def _rows(path: Path) -> dict[int, tuple[str, int, str]]:
+    con = sqlite3.connect(path)
+    try:
+        return {int(r[0]): (str(r[1]), int(r[2]), str(r[3]))
+                for r in con.execute("SELECT id, link_if, link_port, link_cidr FROM gateways")}
+    finally:
+        con.close()
+
+
+def _keys(path: Path) -> dict[str, str]:
+    con = sqlite3.connect(path)
+    try:
+        return {str(k): str(v) for k, v in con.execute("SELECT key, value FROM st_slots")}
+    finally:
+        con.close()
+
+
+def _conf(etc: Path) -> dict[str, object]:
+    files = conf.Files(etc, read_only=True)
+    files.declare(linkkeep.SETTINGS)
+    got = files.files()
+    return {d.key: got.get(d.file, {}).get(d.key, d.default) for d in linkkeep.SETTINGS}
+
+
+NOW_ROWS = {1: ("awglink", 51900, "10.77.0.0/30"), 2: ("awglink2", 51821, "10.77.0.4/30"),
+            4: ("awglink4", 51824, "10.77.0.12/30")}
+SNAP_ROWS = {1: ("awglink", 51821, "10.77.0.0/30"), 2: ("awglink2", 51900, "10.77.0.4/30"),
+             3: ("awglink3", 51823, "10.77.0.8/30")}
+
+
+@pytest.fixture
+def pair(tmp_path):
+    """Нынешняя база и настройки (после обновления) и возвращённые (снимок): слот 4 подключён после снимка, слот 3
+    снят после него, порты линков слотов 1 и 2 поменялись местами."""
+    now = _base(tmp_path / "now.db", NOW_ROWS, {
+        "gwlink_rekey_1": "DUMMY-rekey-now", "gw_join_4": "DUMMY-join-of-a-new-slot", "gw_chport_prev": "8787|DUMMY",
+        "gw_chport_cur": "8800", "gwcfg_gen_1": "now"})
+    snap = _base(tmp_path / "snap.db", SNAP_ROWS, {
+        "gwlink_rekey_2": "DUMMY-rekey-finished-after-the-snapshot", "gwlink_rekey_3": "DUMMY-rekey-of-a-removed-slot",
+        "gw_chport_cur": "8787", "gwcfg_gen_1": "snap"})
+    now_etc = _etc(tmp_path / "now-etc", **{CHANNEL_PORT.key: 8800, SERVER_HOST.key: "vpn.example.org"})
+    snap_etc = _etc(tmp_path / "snap-etc", **{CHANNEL_PORT.key: 8787, SERVER_HOST.key: "old.example.org",
+                                              SELF_HOST.key: "203.0.113.5"})
+    return now, snap, now_etc, snap_etc
+
+
+def test_the_link_of_slots_in_both_bases_is_carried_and_the_rest_stays_as_the_snapshot(pair):
+    now, snap, now_etc, snap_etc = pair
+    rec = linkkeep.take(now, now_etc)
+    assert linkkeep.put(snap, snap_etc, rec) == []
+    assert _rows(snap) == {1: NOW_ROWS[1], 2: NOW_ROWS[2], 3: SNAP_ROWS[3]}, "линки слотов обеих баз не нынешние"
+    assert _keys(snap) == {
+        "gwlink_rekey_1": "DUMMY-rekey-now",               # идущая смена ключей — нынешняя
+        "gwlink_rekey_3": "DUMMY-rekey-of-a-removed-slot",  # слот только из снимка — каким его знает снимок
+        "gw_chport_prev": "8787|DUMMY", "gw_chport_cur": "8800",
+        "gwcfg_gen_1": "snap",                              # ключ «из снимка» не тронут
+    }, "смена ключей, кончившаяся после снимка, осталась, или слот после снимка лёг сиротой"
+    assert _conf(snap_etc) == {CHANNEL_PORT.key: 8800, SERVER_HOST.key: "vpn.example.org", SELF_HOST.key: ""}
+
+
+def test_a_taken_link_value_carries_nothing(pair, tmp_path):
+    """Порт линка нынешнего слота 1 занят в снимке слотом, снятым после него (3), — ни одной строки и ни одного
+    ключа: связь наполовину хуже, чем связь снимка."""
+    now, snap, now_etc, snap_etc = pair
+    con = sqlite3.connect(snap)
+    con.execute("UPDATE gateways SET link_port = 51999 WHERE id = 2")
+    con.execute("UPDATE gateways SET link_port = 51900 WHERE id = 3")
+    con.commit()
+    con.close()
+    rows, keys = _rows(snap), _keys(snap)
+    missed = linkkeep.put(snap, snap_etc, linkkeep.take(now, now_etc))
+    assert missed and "линки и записи слотов" in missed[0], missed
+    assert (_rows(snap), _keys(snap)) == (rows, keys), "отказ переноса оставил его половину"
+
+
+def test_the_record_carries_no_secret_of_the_link(pair):
+    now, _snap, now_etc, _ = pair
+    rec = linkkeep.take(now, now_etc)
+    assert set(rec) == {"form", "rows", "state", "conf"} and rec["form"] == linkkeep.FORM
+    assert "PrivateKey" not in repr(rec)
+
+
+def test_after_names_the_slots_whose_links_have_no_twin(pair):
+    now, *_ = pair
+    assert linkkeep.after(now, ["awglink4", "awglink9"]) == ["слот 4"]
+
+
+# ── реестр ───────────────────────────────────────────────────────────────────
+
+LINK_RECORDS = ("st_slots", "st_gw_rekey", "st_gw_join")
+
+
+def test_the_records_where_the_link_lives_state_their_choice():
+    raw = tomllib.loads((ROOT / "awgbot/proto/owners.toml").read_text(encoding="utf-8"))["state"]
+    missing = [t for t in LINK_RECORDS if "rollback" not in raw[t]]
+    assert missing == [], f"у записей связи выбор при возврате не записан: {missing}"
+
+
+def test_only_the_link_stays_current_on_the_return():
+    got = {(k.table, k.form) for k in owners.load().state if k.rollback == "current"}
+    assert got == {("st_slots", f) for f in ("gw_chport_cur", "gw_chport_prev", "gwlink_rekey_N",
+                                             "gwlink_rekey_cancel_N", "gw_join_N", "gw_link_port_hand_N")} \
+        | {("st_gw_rekey", f) for f in ("state", "next", "prev")} | {("st_gw_join", "join")}
+
+
+def test_the_return_choice_is_one_of_two():
+    with pytest.raises(owners.OwnersError):
+        owners._state_keys("[state.st_x]", {"keys": ["a"], "data": [], "rollback": "both"}, "st_x", "agent.x")
+
+
+# ── форма связи ──────────────────────────────────────────────────────────────
+
+KNOWN = {1: "0296389e"}           # номер формы → отпечаток; отпечаток сменился — подними FORM и неси перевод вниз
+
+
+def _fingerprint() -> str:
+    parts = sorted(f"{k.table}.{k.form}" for k in owners.load().state if k.rollback == "current")
+    parts += list(linkkeep.ROW) + [d.key for d in linkkeep.SETTINGS]
+    parts += [inspect.getsource(wire_keys.derive_key), inspect.getsource(wire_keys.read_privkey)]
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:8]
+
+
+def test_a_new_form_of_the_link_raises_its_number():
+    assert KNOWN.get(linkkeep.FORM) == _fingerprint(), (
+        f"форма связи сменилась ({_fingerprint()}) при номере {linkkeep.FORM}: подними FORM в linkkeep.py и "
+        "PREV_LINK_FORM в prevlink.sh, перевод вниз — в prevlink.sh")
+
+
+def test_the_script_and_the_entry_name_one_form():
+    src = (ROOT / "install/lib/prevlink.sh").read_text(encoding="utf-8")
+    assert re.search(r"^PREV_LINK_FORM=(\d+)", src, re.M).group(1) == str(linkkeep.FORM)  # type: ignore[union-attr]
+    entry = (ROOT / "awgbot/agent/slots/store/linkkeep.py").read_text(encoding="utf-8")
+    assert re.search(r"^FORM: Final = (\d+)$", entry, re.M), "номер формы не прочесть по файлу (prev_link_form_of)"
+
+
+def test_kept_reads_only_the_current_forms(pair):
+    now, *_ = pair
+    con = sqlite3.connect(now)
+    try:
+        got = state.kept(con)
+    finally:
+        con.close()
+    assert got == {"st_slots": {"gwlink_rekey_1": "DUMMY-rekey-now", "gw_join_4": "DUMMY-join-of-a-new-slot",
+                                "gw_chport_prev": "8787|DUMMY", "gw_chport_cur": "8800"}}
