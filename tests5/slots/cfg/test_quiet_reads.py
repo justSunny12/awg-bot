@@ -1,4 +1,5 @@
-"""Покой документа: снимок без новостей — коммит «счётчики» (верхние такты не будятся), сверка доставки читает
+"""Покой документа: снимок — коммит «счётчики» (верхние такты не будятся) и без новостей, и с ними; данные —
+только смена подстановки адреса сервера и событие о ждущих уведомлениях; сверка доставки читает
 шлюзовую сторону линка (секрет у службы хоста) раз на живой слот за ход; так же — действия, сменившие вход документа.
 
 Цена ошибки: каждая дельта снимка будит такты обновлений, копий, маршрутизации и файервола; секрет линка читается
@@ -22,20 +23,57 @@ def _slots(got):
     return [c.kind for c in got if "slots" in c.owners]
 
 
-def test_a_snapshot_without_news_is_a_counters_commit_and_news_are_data(w):
+def _quiet(w):
     w.usable_slot(1)
     s = Sess(w, 1)
     settled(s, first_doc(s))
     got: list = []
     w.kernel.on_commit(got.append)
     w.clock.shift(seconds=30)
+    return s, got
+
+
+def _kinds(got):
+    return [(c.kind, sorted(c.owners)) for c in got]
+
+
+def test_a_snapshot_without_news_is_a_counters_commit(w):
+    s, got = _quiet(w)
     s.delta()
     s.settle()
-    assert _slots(got) and set(_slots(got)) == {COUNTERS}, [(c.kind, sorted(c.owners)) for c in got]
-    got.clear()
-    s.delta(egress_ok=False)
+    assert _slots(got) and set(_slots(got)) == {COUNTERS}, _kinds(got)
+
+
+@pytest.mark.parametrize("fields", [{"egress_ok": False}, {"lan_addr": "192.168.1.77"}, {"boot_id": "DUMMY-boot-2"},
+                                    {"adapters": []}],
+                         ids=["egress", "lan_addr", "boot", "adapters"])
+def test_news_of_the_snapshot_wake_no_upper_tick(w, fields):
+    """Новость в снимке — его поля читает только приём (документ, соседи, верхние модули канала прямым вызовом):
+    коммит «счётчики», без «данных» у `slots` и без коммита без владельцев — такты-подписчики не будятся."""
+    s, got = _quiet(w)
+    s.delta(**fields)
     s.settle()
-    assert DATA in _slots(got), [(c.kind, sorted(c.owners)) for c in got]
+    assert _slots(got) and DATA not in _slots(got), _kinds(got)
+    assert not [c for c in got if not c.owners], _kinds(got)
+
+
+def test_a_grown_count_of_unread_notices_wakes_nothing(w):
+    s, got = _quiet(w)
+    s.delta(attn=3)                                       # 0 → n: событие о ждущих — данные (очередь событий)
+    s.settle()
+    got.clear()
+    s.delta(attn=5)                                       # n → m: ни события, ни данных
+    s.settle()
+    assert _slots(got) and DATA not in _slots(got), _kinds(got)
+
+
+def test_a_new_proved_server_address_is_data(w):
+    """Смена подстановки адреса сервера — новость по делу: документ слота меняет Endpoint (данные дают и ключ подстановки,
+    и пересборка документа; что ключ подстановки — данные, сторожит перечень реестра)."""
+    s, got = _quiet(w)
+    s.delta(srv_ep="198.51.100.20")
+    s.settle()
+    assert DATA in _slots(got), _kinds(got)
 
 
 def test_the_delivery_tick_reads_the_link_side_once_per_live_slot(w):

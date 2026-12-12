@@ -70,8 +70,9 @@ def take(ctx: Ctx, resolver: srvep.Resolver, row: SlotRow, body: Mapping[str, Js
     n = awaited.attn(snap)
     ref = _slot.ref(slot, _slot.device_name(ctx, row.device)) if n else {}
     now = ctx.clock.moment()
-    # момент приёма, время отправки и номер дельты — счётчики (реестр владения): снимок без новостей верхних не
-    # будит; новое в нём несёт сам снимок (`gwlink_snap_N` — данные, тот же не пишется)
+    # снимок, момент приёма, время отправки и номер дельты — счётчики (реестр владения): такты-подписчики снимок не
+    # читают — его получают прямым вызовом приёма документ, записи соседей и верхние модули канала; по делу будят
+    # только смена подстановки адреса сервера и событие о ждущих уведомлениях (данные — в той же транзакции)
     with ctx.store.tx(immediate=True):
         if ctx.store.rows.get(slot) is None:
             return True                                   # слот сняли при живой сессии: снимок прежнего не нужен
@@ -88,7 +89,7 @@ def take(ctx: Ctx, resolver: srvep.Resolver, row: SlotRow, body: Mapping[str, Js
 
 def _news(before: Mapping[str, Json], after: Mapping[str, Json]) -> bool:
     """Есть ли в снимке новое помимо времени отправки: `ts` меняется в каждом слове и лежит ещё и отдельным ключом
-    (`gwlink_snap_ts_N`) — снимок, где сменилось только оно, не переписывается и верхних не будит."""
+    (`gwlink_snap_ts_N`) — снимок, где сменилось только оно, не переписывается."""
     return {k: v for k, v in before.items() if k != "ts"} != {k: v for k, v in after.items() if k != "ts"}
 
 
