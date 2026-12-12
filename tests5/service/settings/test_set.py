@@ -121,16 +121,21 @@ def test_a_key_without_settable_takes_only_a_toggle_over_a_toggle_or_nothing(tmp
     assert st.files.get(_make.COUNT) == 3
 
 
-def test_a_toggle_does_not_go_under_a_key_without_settable_of_another_kind_even_over_nothing(tmp_path):
-    """Ключ без `settable` не вида «тумблер» тумблер не принимает и поверх пустого места: запись кладёт
-    значение в память как есть, и владелец числового ключа прочёл бы `true` числом 1 (порт канала шлюзов — 1)."""
-    st = _make.stand(tmp_path, values={})
+@pytest.mark.parametrize("decl, held", [(_make.COUNT, None), (_make.COUNT, 1), (_make.LIST, None)],
+                         ids=["число-пусто", "число-1", "список-пусто"])
+def test_a_toggle_does_not_go_under_a_key_without_settable_of_another_kind_even_over_nothing(tmp_path, decl, held):
+    """Ключ без `settable` не вида «тумблер» тумблер не принимает — ни поверх пустого места, ни поверх
+    числа, похожего на слово тумблера (1): запись кладёт значение в память как есть, и владелец числового
+    ключа прочёл бы `true` числом 1 (порт канала шлюзов — 1)."""
+    st = _make.stand(tmp_path, values={} if held is None else {decl: held})
     st.act_as(ADMIN)
-    err = _refusal(st, _make.COUNT.key, "true")
-    assert (err.name, err.data.get("why")) == ("invalid", "not_toggle"), "тумблер записан под числовой ключ без settable"
-    f = _make.path_of(st.root, _make.COUNT)
-    assert not f.exists() or "count" not in f.read_text(encoding="utf-8"), "тумблер лёг в файл"
-    assert st.files.get(_make.COUNT) == 3, "в памяти не умолчание объявления"
+    before = st.files.get(decl)
+    err = _refusal(st, decl.key, "true")
+    assert (err.name, err.data.get("why")) == ("invalid", "not_toggle"), "тумблер записан под ключ без settable не вида bool"
+    f = _make.path_of(st.root, decl)
+    assert held is not None or not f.exists() or decl.key.rsplit(".", 1)[1] not in f.read_text(encoding="utf-8"), \
+        "тумблер лёг в файл"
+    assert st.files.get(decl) == before, "значение в памяти сменилось"
 
 
 def test_a_key_without_settable_takes_no_word_but_a_toggle(st):
@@ -168,6 +173,16 @@ def test_the_value_of_the_owner_check_still_keeps_to_the_declaration(tmp_path):
     err = _refusal(st, _make.MODE.key, "slow")
     assert (err.name, err.data.get("why")) == ("invalid", "choice")
     assert st.files.get(_make.MODE) == "fast" and st.changed == []
+
+
+def test_the_owner_check_of_a_key_without_settable_still_keeps_to_the_kind(tmp_path):
+    """И у ключа без `settable` значение проверки владельца не того вида не пишется: в памяти под
+    тумблером оказалось бы слово."""
+    st = _make.stand(tmp_path, checks={_make.FLAG.key: lambda text: "maybe"})
+    st.act_as(ADMIN)
+    err = _refusal(st, _make.FLAG.key, "true")
+    assert (err.name, err.data.get("why")) == ("invalid", "format")
+    assert st.files.get(_make.FLAG) is False and st.changed == []
 
 
 def test_a_word_not_of_the_kind_does_not_reach_the_owner_check(tmp_path):

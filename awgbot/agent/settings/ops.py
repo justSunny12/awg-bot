@@ -146,13 +146,14 @@ class Settings:
         слово владельца, а не ряд объявления); слово до неё проходит вид объявления (тумблер —
         «true»/«false», число — числом: проверка владельца не обязана разбирать вид), а её
         значение — пределы объявления, иначе следующая сверка файла его бы не приняла. Без
-        проверки владельца — по объявлению. Ключ без `settable` — только тумблер поверх тумблера или
-        пустого места, проверка владельца — за ним."""
+        проверки владельца — по объявлению. Ключ без `settable` — только тумблер, только у ключа вида
+        bool и поверх тумблера или пустого места; значение проверки владельца — и здесь через вид и
+        пределы объявления."""
         try:
             if not decl.settable:
                 stored: object = _parse.toggle(decl, text, *self._held(contents, decl.key))
                 checked = self._owners().checked(decl.key, text)
-                return stored if checked is None else checked
+                return stored if checked is None else _parse.from_file(decl, checked)
             _parse.shaped(decl, text)
             checked = self._owners().checked(decl.key, text)
             if checked is None:
