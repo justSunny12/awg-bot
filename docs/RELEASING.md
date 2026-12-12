@@ -150,7 +150,7 @@ GitHub `vX.Y.Z.P — …`.
   | `tools/release_meta.py`, `tools/release_sign.py` | не поставка (сборка их вырезает) |
   | `install/routing-host-setup.sh`, `install/routing-link-setup.sh`, `install/awg-resolver-setup.sh`, `install/awg-admin-dns-setup.sh`, `install/awg-server-init.sh`, `install/lib/restore.sh`, `install/lib/restoreswap.sh` | `main` |
   | `install/routing-gw-setup.sh` | `gw` |
-  | `awg-bot.sh`, `install/awg-bot-install.sh`, `install/awg-kernel-install.sh`, `install/awg.lock`, `install/lib/{parts,update,rollback,release,prevupd,prevhost,prevetc}.sh` | обе |
+  | `awg-bot.sh`, `install/awg-bot-install.sh`, `install/awg-kernel-install.sh`, `install/awg.lock`, `install/lib/{parts,update,updver,updpost,updguard,updhold,rollback,release,prevupd,prevhost,prevetc}.sh` | обе |
 
   Правка общего (строка «обе») адресуется обеим ролям. Скрипт, который
   исполняет копия в `/usr/local/sbin` (`routing-host-setup.sh`,
@@ -206,8 +206,9 @@ GitHub `vX.Y.Z.P — …`.
   Сейчас — **4.2.0** (строка коммита — «минимум обновления → 4.2.0: шаг схемы
   раскладывает состояние, каким его оставил этот выпуск; установка ниже
   сначала обновляется на него»). Метаданные читает цепочка бота («⬆️ Обновления»), константу — `awg-bot
-  update` (`update_from` в `install/lib/update.sh`) и установщик (пункт 1
-  меню и путь `--join`, `src_update_from`): установке ниже они отказывают
+  update` (`cmd_update` в `install/lib/update.sh`, константа — `compat_floor`
+  в `install/lib/updver.sh`) и установщик (пункт 1 меню и путь `--join`,
+  `src_compat_floor`): установке ниже они отказывают
   до остановки сервиса — «обновиться с vA сразу до vB нельзя — сначала
   обнови до vX:» и строкой ниже команда скачать поставку vX из выпусков
   репозитория и `awg-bot update` ею (README §9). Двигается вместе с минимумом: коммит со строками «минимум
@@ -304,7 +305,7 @@ GitHub `vX.Y.Z.P — …`.
   `tests/unit/test_compat_beacon.py`: равен числу шагов кода). Шаг, вошедший в
   сборку, больше не правится — следующая правка схемы новым шагом. Скрипты
   читают номер базы только на чтение Python окружения установки
-  (`db_schema_read` в `install/lib/update.sh`). Вид хранилища бота — строка
+  (`db_schema_read` в `install/lib/updver.sh`). Вид хранилища бота — строка
   `UI_KIND` того же маяка — меняется вместе с `KIND` в
   `awgbot/bot/store/schema.py` (сторож `tests5/guards/test_compat_beacon.py`):
   вид у поставки другой, чем у прежнего кода, — обновление снимает снимок данных

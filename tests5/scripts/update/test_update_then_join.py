@@ -1,4 +1,4 @@
-"""Вторая половина обновления шлюза с подключением (install/lib/update.sh, `AWG_UPDATE_THEN_JOIN` от установщика):
+"""Вторая половина обновления шлюза с подключением (install/lib/updpost.sh, `AWG_UPDATE_THEN_JOIN` от установщика):
 сменой процесса — служебный `__join` новым кодом, токен — окружением AWG_JOIN_TOKEN, в argv его нет. Без
 подключения — ничего.
 
@@ -21,7 +21,7 @@ START = '    if [[ -n "${AWG_UPDATE_THEN_JOIN:-}" ]]; then\n'
 
 
 def _fragment() -> str:
-    src = (LIB_DIR / "update.sh").read_text(encoding="utf-8")
+    src = (LIB_DIR / "updpost.sh").read_text(encoding="utf-8")
     assert src.count(START) == 1, "ветка подключения после обновления сменилась — тест устарел"
     return START + src.split(START, 1)[1].split("\n    fi\n", 1)[0] + "\n    fi\n"
 

@@ -30,8 +30,9 @@
 # сервер — first-device, restore, gw-kit; шлюз — repair); управление — в боте.
 # Восстановление из резервной копии — install/lib/restore.sh (ход в терминале и сам
 # сценарий юнитом службы хоста) и restoreswap.sh (замена файлов и её журнал).
-# Обновление со сторожем и набором (update, __post_update, __update_*) — частью
-# в install/lib (update.sh): скрипт читает её при разборе. Там же
+# Обновление со сторожем и набором (update, __post_update, __update_*) — частями
+# в install/lib (update.sh, updver.sh, updpost.sh, updguard.sh, updhold.sh):
+# скрипт читает их при разборе. Там же
 # rollback.sh — снимок данных перед переходом через версию совместимости или
 # шагом схемы базы, `rollback` и уборка снимка по сроку; release.sh — архив
 # выпуска с подписью для набора шлюза и запуск проверки подписи; и
@@ -1647,6 +1648,10 @@ cmd_reconfigure() {
 . "$SELF_DIR/install/lib/parts.sh"
 . "$SELF_DIR/install/lib/guardboot.sh"
 . "$SELF_DIR/install/lib/update.sh"
+. "$SELF_DIR/install/lib/updver.sh"
+. "$SELF_DIR/install/lib/updpost.sh"
+. "$SELF_DIR/install/lib/updguard.sh"
+. "$SELF_DIR/install/lib/updhold.sh"
 . "$SELF_DIR/install/lib/rollback.sh"
 . "$SELF_DIR/install/lib/release.sh"
 . "$SELF_DIR/install/lib/previfaces.sh"

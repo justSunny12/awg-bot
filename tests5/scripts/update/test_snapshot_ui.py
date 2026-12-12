@@ -1,5 +1,5 @@
 """awg-bot.sh: хранилище бота в снимке данных и вид хранилища как повод для снимка
-(install/lib/rollback.sh, ui_kind и ui_store_drop в install/lib/update.sh).
+(install/lib/rollback.sh, ui_kind и ui_store_drop в install/lib/updver.sh).
 
 Хранилище бота (`ui.db` в каталоге данных бота) едет в каждом снимке разделом `ui/`:
 sha256, расчёт места, проверка, раскладка рядом, замена по правилу базы. Пустой раздел

@@ -19,7 +19,8 @@ pytestmark = pytest.mark.unit
 
 TEXT = SCRIPT.read_text(encoding="utf-8")
 INSTALLER = (ROOT / "install" / "awg-bot-install.sh").read_text(encoding="utf-8")
-UPDATE = (LIB_DIR / "update.sh").read_text(encoding="utf-8")
+UPDATE = "\n".join((LIB_DIR / f).read_text(encoding="utf-8")       # обновление целиком: пять частей
+                   for f in ("update.sh", "updver.sh", "updpost.sh", "updguard.sh", "updhold.sh"))
 
 
 def _code(text: str) -> str:

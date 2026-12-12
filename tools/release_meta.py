@@ -63,7 +63,7 @@ def awg_generation(root: Path = ROOT) -> int:
 
 def compat_floor() -> str:
     """COMPAT_FLOOR из awgbot/core/compat.py — той же строкой, что читает `compat_floor`
-    в install/lib/update.sh (пакет не импортируем: тянет конфиг)."""
+    в install/lib/updver.sh (пакет не импортируем: тянет конфиг)."""
     src = (ROOT / "awgbot" / "core" / "compat.py").read_text(encoding="utf-8")
     mt = re.search(r'^COMPAT_FLOOR\s*=\s*"(\d+\.\d+\.\d+)"', src, re.M)
     if not mt:

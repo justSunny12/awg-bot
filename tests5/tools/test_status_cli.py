@@ -286,7 +286,7 @@ def test_an_argument_out_of_form_is_usage(capsys):
 # ── обёртка awg-bot.sh ──────────────────────────────────────────────────────
 
 SRC = flat()
-UPDATE = (LIB_DIR / "update.sh").read_text(encoding="utf-8")
+UPDVER = (LIB_DIR / "updver.sh").read_text(encoding="utf-8")
 CORE, AGENT, BOT, TARGET = (core_value(n) for n in ("CORE_SERVICE", "AGENT_SERVICE", "SERVICE", "TARGET_UNIT"))
 
 
@@ -310,7 +310,7 @@ def _status(tmp_path: Path, *, inactive: tuple[str, ...] = (), tool_rc: int = 0,
         'echo active; }',
         f'am_root() {{ [[ "{int(root)}" == 1 ]]; }}',
         f'cli_tool() {{ echo "$*" >> "{log}"; echo "строка агента"; return {tool_rc}; }}',
-        sh_func(SRC, "status_part"), sh_func(UPDATE, "tree_version"), sh_func(SRC, "cmd_status"),
+        sh_func(SRC, "status_part"), sh_func(UPDVER, "tree_version"), sh_func(SRC, "cmd_status"),
         "rc=0; cmd_status || rc=$?; echo \"rc=$rc\""])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
     assert r.returncode == 0, r.stderr

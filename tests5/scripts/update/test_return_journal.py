@@ -1,5 +1,5 @@
 """awg-bot.sh: журнал возврата на прежнюю версию — подмена кода шагами, сигналы,
-порядок конца (install/lib/prevreturn.sh, restore_prev_code в install/lib/update.sh).
+порядок конца (install/lib/prevreturn.sh, restore_prev_code в install/lib/updpost.sh).
 
 Подмена кода — переименованиями: нынешнее уходит в `.drop-code` (`awg-bot.sh` и
 `install` — последними, шаг `out`), прежнее приходит на место (они же — первыми, шаг

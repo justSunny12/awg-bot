@@ -67,7 +67,7 @@ def test_a_clean_beacon_passes():
 
 # ── вид хранилища бота ───────────────────────────────────────────────────────
 
-_UI_SED = re.compile(r'^UI_KIND *= *"([A-Za-z0-9._/-]*)" *$')     # выражение sed ui_kind (install/lib/update.sh)
+_UI_SED = re.compile(r'^UI_KIND *= *"([A-Za-z0-9._/-]*)" *$')     # выражение sed ui_kind (install/lib/updver.sh)
 
 
 def test_the_store_kind_line_parses_as_the_update_reads_it_and_equals_the_kind_of_the_bot_store():

@@ -620,14 +620,20 @@ modes = ["--rollback"]
 dynamic = []
 env = ["LINK_IF"]
 
-[shell."install/lib/update.sh"."routing-link-setup.sh"]
+[shell."install/lib/updpost.sh"."routing-link-setup.sh"]
 who = "вторая половина обновления сервера: шаблон юнита линков"
 modes = ["--unit"]
 dynamic = []
 env = ["UNIT_TEMPLATE"]
 
 [shell."install/lib/update.sh"."awg-kernel-install.sh"]
-who = "обновление"
-modes = ["install", "prune"]
+who = "обновление, первая половина: сборка модуля нового тега"
+modes = ["install"]
+dynamic = []
+env = ["AWG_LOCK", "SRC_CACHE"]
+
+[shell."install/lib/updpost.sh"."awg-kernel-install.sh"]
+who = "вторая половина обновления: прежние сборки ядра прочь"
+modes = ["prune"]
 dynamic = []
 env = ["AWG_LOCK", "SRC_CACHE"]

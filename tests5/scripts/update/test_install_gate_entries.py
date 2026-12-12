@@ -29,7 +29,7 @@ from tests5.scripts.update.test_jobs_lock_probe import AT, GATE, SRC, _bash, _Lo
 pytestmark = pytest.mark.unit
 
 GUARD = ("yaml_get", "update_guard_window", "guard_get", "minutes_ru", "update_guard_timer_active", "install_gate")
-# глобальные, которые функции сторожа берут из верха install/lib/update.sh; файл настроек — без пользователя части
+# глобальные, которые функции сторожа берут из верха install/lib/updguard.sh; файл настроек — без пользователя части
 GLOBALS = ("UPDATE_GUARD_UNIT=awg-bot-update-guard; UPDATE_GUARD_UNIT_AGAIN=awg-bot-update-guard-again; "
            "UPDATE_GUARD_MIN_DEF=10; UPDATE_GUARD_BOOT_MIN_DEF=5; part_read() { cat \"$1\"; }")
 BUSY = {"update": {"lock_rc": 1}, "guard": {"guard": True}, "job": {"jobs_rc": 1}}
