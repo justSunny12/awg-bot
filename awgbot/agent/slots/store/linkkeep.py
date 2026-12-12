@@ -29,6 +29,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Final, Mapping
 
@@ -52,10 +54,13 @@ def _rows(db: wholedb.Ro) -> dict[str, dict[str, object]]:
 
 
 def _same(here: Mapping[str, Mapping[str, object]], there: Mapping[str, object]) -> list[str]:
-    """Номера слотов, которые есть в обеих базах с тем же устройством аплинка (номер снятого слота, занятый другим
-    шлюзом, — не тот же слот)."""
+    """Номера слотов, которые есть в обеих базах с тем же устройством аплинка и тем же линком (номер снятого слота,
+    занятый другим шлюзом, — не тот же слот; то же устройство, подключённое заново на номер под другим именем линка
+    (имя — от базового интерфейса, а тот мог смениться переездом), — тоже: скрипт оставляет нынешним только линк, чей
+    конфиг под тем же именем есть в снимке, и запись не должна лечь мимо файлов)."""
     return sorted((n for n, row in here.items()
-                   if isinstance(got := there.get(n), dict) and str(got.get(SAME)) == str(row.get(SAME))), key=int)
+                   if isinstance(got := there.get(n), dict) and str(got.get(SAME)) == str(row.get(SAME))
+                   and str(got.get("link_if")) == str(row.get("link_if"))), key=int)
 
 
 def _raw(files: conf.Files, decl: conf.Declared[object]) -> object:
@@ -74,9 +79,25 @@ def _map(raw: object) -> Mapping[str, object]:
 
 
 def rows(snap: str | Path) -> dict[str, dict[str, object]]:
-    """Строки слотов базы снимка (зовёт root: каталог снимка закрыт для агента). Не прочитана — `DbFileError`."""
-    with wholedb.open_ro(snap) as ro:
-        return _rows(ro)
+    """Строки слотов базы снимка (зовёт root: каталог снимка закрыт для агента). Не прочитана — `DbFileError`.
+
+    База снимка на месте не открывается: чтение базы в режиме WAL заводит и переписывает её `-shm`, а снимок сверяется
+    по sha256 своих файлов — откат счёл бы снимок повреждённым. Читается побайтная копия базы и её `-wal` во
+    временном каталоге; ссылка или не файл на месте базы — отказ (не идти по ссылке и не виснуть на FIFO)."""
+    src = Path(snap)
+    if src.is_symlink() or not src.is_file():
+        raise DbFileError("нет файла базы")
+    with tempfile.TemporaryDirectory(prefix="awg-linkkeep-") as tmp:
+        dst = Path(tmp) / src.name
+        try:
+            shutil.copyfile(src, dst, follow_symlinks=False)
+            wal = src.with_name(src.name + "-wal")
+            if wal.is_file() and not wal.is_symlink():
+                shutil.copyfile(wal, dst.with_name(dst.name + "-wal"), follow_symlinks=False)
+        except OSError as e:
+            raise DbFileError(f"копия базы снимка: {e}") from e
+        with wholedb.open_ro(dst) as ro:
+            return _rows(ro)
 
 
 def take(db: str | Path, etc: str | Path, snap_rows: Mapping[str, object]) -> dict[str, object]:

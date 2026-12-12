@@ -121,7 +121,9 @@ pl_snap_rows() {  # строки слотов базы снимка (JSON) — �
     # Агентская часть входа (take, after) получает их готовыми: от агента база снимка не открывается (root 0700), и
     # отказ чтения выглядел бы как «в снимке слотов нет»
     local out
-    out="$(prev_code_py -m awgbot.agent.slots.store.linkkeep rows "$PREV_DATA/db/bot.db" 2>/dev/null)" || return 1
+    out="$(cd "$INSTALL_DIR" && AWG_BOT_ETC_DIR="$ETC_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
+        timeout 30 ./venv/bin/python -m awgbot.agent.slots.store.linkkeep rows "$PREV_DATA/db/bot.db" 2>/dev/null)" \
+        || return 1
     [[ "$out" == "{"* && "$out" != *$'\n'* ]] || return 1
     printf '%s' "$out"
 }

@@ -247,4 +247,4 @@ def test_no_call_as_the_agent_is_given_the_snapshot_directory():
     agent = [ln for ln in joined.splitlines() if "prev_code_py_agent" in ln and not ln.lstrip().startswith("#")]
     assert agent and not [ln for ln in agent if "PREV_DATA" in ln], agent
     rows = [ln for ln in joined.splitlines() if "linkkeep rows" in ln and not ln.lstrip().startswith("#")]
-    assert rows and all("prev_code_py -m" in ln for ln in rows), rows
+    assert rows and all("prev_code_py_agent" not in ln and "timeout 30 ./venv/bin/python -m" in ln for ln in rows), rows

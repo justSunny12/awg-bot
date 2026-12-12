@@ -238,3 +238,55 @@ def test_the_entry_takes_the_rows_of_the_snapshot_as_json(pair, capsys):
     assert capsys.readouterr().out.strip() == "слот 4"
     assert linkkeep.main(["take", str(now), str(now_etc), got]) == 0
     assert json.loads(capsys.readouterr().out) == linkkeep.take(now, now_etc, linkkeep.rows(snap))
+
+
+def test_reading_the_snapshot_changes_no_byte_of_its_files(pair, tmp_path):
+    """Снимок сверяется по sha256 своих файлов, а чтение базы в режиме WAL на месте заводит и переписывает `-shm`:
+    `rows` читает копию — ни байт, ни время изменения файлов снимка не меняются, новых файлов рядом не появляется."""
+    now, snap, *_ = pair
+    snapdir = tmp_path / "prev-data" / "db"
+    snapdir.mkdir(parents=True)
+    live = sqlite3.connect(snap)
+    live.execute("PRAGMA journal_mode=WAL")
+    live.execute("UPDATE gateways SET link_port = link_port WHERE id = 1")
+    live.commit()                                         # -wal и -shm при живом соединении — как у снимка упавшего агента
+    for suffix in ("", "-wal", "-shm"):
+        src = Path(str(snap) + suffix)
+        if src.exists():
+            (snapdir / ("bot.db" + suffix)).write_bytes(src.read_bytes())
+    live.close()
+
+    def state() -> dict[str, tuple[str, int]]:
+        return {f.name: (hashlib.sha256(f.read_bytes()).hexdigest(), f.stat().st_mtime_ns) for f in snapdir.iterdir()}
+    before = state()
+    assert "bot.db-shm" in before and "bot.db-wal" in before, before
+    got = linkkeep.rows(snapdir / "bot.db")
+    assert state() == before, "чтение снимка изменило его файлы"
+    assert got and set(got) <= {"1", "2", "3"}, got
+
+
+def test_a_link_in_place_of_the_snapshot_base_is_a_refusal(pair, tmp_path):
+    _now, snap, *_ = pair
+    link = tmp_path / "bot.db"
+    link.symlink_to(snap)
+    with pytest.raises(DbFileError):
+        linkkeep.rows(link)
+
+
+def test_a_slot_whose_link_got_another_name_is_not_the_same_slot(pair):
+    """То же устройство на том же номере, но линк под другим именем (снят и подключён заново после переезда базового
+    интерфейса): не «тот же слот» — не в `keep`, запись его строки не переносит, перед словом он назван."""
+    now, snap, now_etc, snap_etc = pair
+    snap_rows = linkkeep.rows(snap)
+    n = next(k for k in sorted(snap_rows, key=int) if k in linkkeep.rows(now)
+             and str(snap_rows[k]["device_id"]) == str(linkkeep.rows(now)[k]["device_id"]))
+    con = sqlite3.connect(now)
+    con.execute("UPDATE gateways SET link_if = ? WHERE id = ?", ("awgother" + n, int(n)))
+    con.commit()
+    con.close()
+    rec = linkkeep.take(now, now_etc, snap_rows)
+    assert "awgother" + n not in rec["keep"] and str(snap_rows[n]["link_if"]) not in rec["keep"], rec["keep"]
+    assert f"слот {n}" in linkkeep.after(now, snap_rows)
+    missed = linkkeep.put(snap, snap_etc, rec)           # в заготовке порты слотов обменяны: без этого слота перенос
+    assert missed in ([], [f"{linkkeep.LINKS_MISSED} (DbFileError)"]), missed   # упирается в занятое — ничего не легло
+    assert linkkeep.rows(snap)[n]["link_if"] == snap_rows[n]["link_if"], "строка слота легла мимо файлов линка"
