@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -82,22 +83,34 @@ def rows(snap: str | Path) -> dict[str, dict[str, object]]:
     """Строки слотов базы снимка (зовёт root: каталог снимка закрыт для агента). Не прочитана — `DbFileError`.
 
     База снимка на месте не открывается: чтение базы в режиме WAL заводит и переписывает её `-shm`, а снимок сверяется
-    по sha256 своих файлов — откат счёл бы снимок повреждённым. Читается побайтная копия базы и её `-wal` во
-    временном каталоге; ссылка или не файл на месте базы — отказ (не идти по ссылке и не виснуть на FIFO)."""
+    по sha256 своих файлов — откат счёл бы снимок повреждённым. Читается база через жёсткую ссылку и копия её `-wal`
+    в скрытом подкаталоге самого снимка (`.rows-*`, root 0700 — каталог снимка): места не берёт (база до гигабайта —
+    не в /tmp, где он бывает в памяти), та же ФС, `-wal`/`-shm` чтения ложатся рядом со ссылкой, а не в `db/`;
+    подкаталог не входит в перечень sha256 снимка, остаток после убийства по сроку уходит вместе со снимком. Ссылка
+    или не файл на месте базы или её `-wal` — отказ (не идти по ссылке, не виснуть на FIFO, не читать без журнала)."""
     src = Path(snap)
-    if src.is_symlink() or not src.is_file():
+    wal = src.with_name(src.name + "-wal")
+    if src.is_symlink() or not src.is_file() or wal.is_symlink() or (wal.exists() and not wal.is_file()):
         raise DbFileError("нет файла базы")
-    with tempfile.TemporaryDirectory(prefix="awg-linkkeep-") as tmp:
-        dst = Path(tmp) / src.name
+    try:
+        work = Path(tempfile.mkdtemp(prefix=".rows-", dir=src.parent.parent))
+    except OSError as e:
+        raise DbFileError(f"каталог чтения снимка: {e}") from e
+    try:
+        dst = work / src.name
         try:
-            shutil.copyfile(src, dst, follow_symlinks=False)
-            wal = src.with_name(src.name + "-wal")
-            if wal.is_file() and not wal.is_symlink():
+            try:
+                os.link(src, dst, follow_symlinks=False)
+            except OSError:
+                shutil.copyfile(src, dst, follow_symlinks=False)     # ФС без жёстких ссылок
+            if wal.exists():
                 shutil.copyfile(wal, dst.with_name(dst.name + "-wal"), follow_symlinks=False)
         except OSError as e:
-            raise DbFileError(f"копия базы снимка: {e}") from e
+            raise DbFileError(f"база снимка: {e}") from e
         with wholedb.open_ro(dst) as ro:
             return _rows(ro)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def take(db: str | Path, etc: str | Path, snap_rows: Mapping[str, object]) -> dict[str, object]:

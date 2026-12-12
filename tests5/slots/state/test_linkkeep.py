@@ -262,15 +262,23 @@ def test_reading_the_snapshot_changes_no_byte_of_its_files(pair, tmp_path):
     assert "bot.db-shm" in before and "bot.db-wal" in before, before
     got = linkkeep.rows(snapdir / "bot.db")
     assert state() == before, "чтение снимка изменило его файлы"
+    assert sorted(p.name for p in snapdir.parent.iterdir()) == ["db"], "каталог чтения снимка остался"
     assert got and set(got) <= {"1", "2", "3"}, got
 
 
-def test_a_link_in_place_of_the_snapshot_base_is_a_refusal(pair, tmp_path):
+def test_a_link_in_place_of_the_snapshot_base_or_its_journal_is_a_refusal(pair, tmp_path):
     _now, snap, *_ = pair
-    link = tmp_path / "bot.db"
-    link.symlink_to(snap)
+    one = tmp_path / "one" / "db"
+    one.mkdir(parents=True)
+    (one / "bot.db").symlink_to(snap)
     with pytest.raises(DbFileError):
-        linkkeep.rows(link)
+        linkkeep.rows(one / "bot.db")
+    two = tmp_path / "two" / "db"
+    two.mkdir(parents=True)
+    (two / "bot.db").write_bytes(Path(snap).read_bytes())
+    (two / "bot.db-wal").symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(DbFileError):
+        linkkeep.rows(two / "bot.db")                    # без журнала база читалась бы без последних записей
 
 
 def test_a_slot_whose_link_got_another_name_is_not_the_same_slot(pair):
@@ -287,6 +295,26 @@ def test_a_slot_whose_link_got_another_name_is_not_the_same_slot(pair):
     rec = linkkeep.take(now, now_etc, snap_rows)
     assert "awgother" + n not in rec["keep"] and str(snap_rows[n]["link_if"]) not in rec["keep"], rec["keep"]
     assert f"слот {n}" in linkkeep.after(now, snap_rows)
-    missed = linkkeep.put(snap, snap_etc, rec)           # в заготовке порты слотов обменяны: без этого слота перенос
-    assert missed in ([], [f"{linkkeep.LINKS_MISSED} (DbFileError)"]), missed   # упирается в занятое — ничего не легло
-    assert linkkeep.rows(snap)[n]["link_if"] == snap_rows[n]["link_if"], "строка слота легла мимо файлов линка"
+    before = linkkeep.rows(snap)
+    # в заготовке порты слотов 1 и 2 обменяны: без этого слота перенос упирается в занятое значение — не ложится
+    # ничего (скрипт уводит всю связь в снимок), строки снимка целы
+    assert linkkeep.put(snap, snap_etc, rec) == [f"{linkkeep.LINKS_MISSED} (DbFileError)"]
+    assert linkkeep.rows(snap) == before
+
+
+def test_a_renamed_link_stays_the_snapshot_row_while_the_other_slot_is_carried(pair):
+    """Без обмена портов: слот с линком под другим именем остаётся строкой снимка, второй слот переносится."""
+    now, snap, now_etc, snap_etc = pair
+    con = sqlite3.connect(now)
+    con.execute("UPDATE gateways SET link_port = -1 WHERE id = 1")
+    con.execute("UPDATE gateways SET link_port = 51900 WHERE id = 2")
+    con.execute("UPDATE gateways SET link_port = 51821, link_if = 'awgother1' WHERE id = 1")
+    con.commit()
+    con.close()
+    snap_rows = linkkeep.rows(snap)
+    rec = linkkeep.take(now, now_etc, snap_rows)
+    assert rec["keep"] == ["awglink2"], rec["keep"]
+    assert linkkeep.put(snap, snap_etc, rec) == []
+    got = linkkeep.rows(snap)
+    assert got["1"] == snap_rows["1"], "слот с другим именем линка перенесён"
+    assert (got["2"]["link_if"], got["2"]["link_port"]) == ("awglink2", 51900)
