@@ -117,7 +117,7 @@ def rolled_back(tag: str, prev: str, minutes: int) -> str:
             f"{guard_window(minutes)} — вернул {esc_q(ver(prev))}. Журнал: {JOURNAL}")
 
 
-# установка прервалась (обвязка обновления, `install/lib/update.sh`): что вернулось
+# установка прервалась (обвязка обновления, `install/lib/updpost.sh`, `prevreturn.sh`): что вернулось
 ABORTED_WHAT: Final = {
     "partial": "Код уже подменён, но довести установку не удалось. Сервис поднят на том, что есть.",
     "reverted": "Довести установку не удалось — вернул прежнюю версию: и код, и окружение. Сервис поднят.",

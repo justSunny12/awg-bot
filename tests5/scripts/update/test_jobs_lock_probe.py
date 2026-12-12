@@ -1,4 +1,4 @@
-"""Замок заданий службы хоста глазами установщика (awg-bot.sh `jobs_probe`, `install_gate`; install/lib/update.sh,
+"""Замок заданий службы хоста глазами установщика (awg-bot.sh `jobs_probe`, `install_gate`; install/lib/update.sh, updguard.sh,
 rollback.sh, restore.sh) и уборка каталога службы хоста с архивом (`update_work_drop`).
 
 Правило пары: служба хоста берёт `flock` на `jobs.lock` и потом читает отметку `update-running`; установщик пишет

@@ -35,7 +35,7 @@
 # (`. "$SELF_DIR/install/lib/update.sh"` и следом остальные четыре), и пути,
 # утилиты (log, warn, die, yaml_*, core_*), сборка окружения и юнита — оттуда. После подмены кода новый
 # awg-bot.sh берёт и новые части (exec в cmd_update). Тесты склеивают части
-# в один текст (tests/botscript.py).
+# в один текст (`flat()` в tests5/kit/shell.py).
 #
 # Шаги окружения новой версии (update_env_steps) — шаг второй половины
 # update (cmd_post_update).

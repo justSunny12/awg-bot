@@ -1,4 +1,4 @@
-"""Части в обновлении, откате и стороже (install/lib/parts.sh, install/lib/update.sh, install/lib/rollback.sh).
+"""Части в обновлении, откате и стороже (install/lib/parts.sh, install/lib/update.sh, updpost.sh, updguard.sh, updhold.sh, install/lib/rollback.sh).
 
 Под агентом и ботом код меняется, только пока они стоят: стоп — бот, затем агент, затем служба хоста
 (core_stop); запуск — агент (он поднимает и службу хоста), затем бот. Перед каждым запуском частей файлы,

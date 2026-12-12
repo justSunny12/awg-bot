@@ -70,10 +70,10 @@ def test_a_hello_with_an_undelivered_revert_leaves_it_to_the_tick_once(make, mon
 
 
 def test_hellos_of_a_flapping_session_do_not_put_off_the_silence(make):
-    """Сессия рвётся чаще срока: приветствие повторяет слово, но срок молчания считается от сдачи, а вернувшемуся
-    остаётся минута от момента сессии."""
+    """Сессия рвётся чаще срока: приветствие повторяет слово каждый раз, но полный срок даёт только первый повтор;
+    дальше вернувшемуся остаётся минута от момента сессии."""
     u, body = _led(make)
-    for _ in range(2):
+    for _ in range(3):
         u.st.clock.shift(minutes=20)
         u.p.fleet.gws[1].since = u.st.clock.now()
         again = rider(u.st).opened(1, NEWER)
@@ -84,6 +84,55 @@ def test_hellos_of_a_flapping_session_do_not_put_off_the_silence(make):
     u.st.tick(JOB)
     told = u.st.events.of(NOT_BACK)
     assert [e.fields["reason"] for e in told] == ["gw_revert_no_answer"], "частые приветствия отложили «не вернулся»"
+
+
+def test_a_lost_word_repeated_near_the_term_gets_a_full_term(make):
+    """Слово сдано, но не дошло; шлюз вышел на связь у самого срока — повтор приветствием для него первое слово:
+    полный срок от повтора, а не минута."""
+    u, body = _led(make)
+    u.st.clock.shift(minutes=29, seconds=30)
+    u.p.fleet.gws[1].since = u.st.clock.now()
+    assert [k for k, _ in rider(u.st).opened(1, NEWER)] == ["upd_revert"]
+    u.st.clock.shift(minutes=5)
+    u.st.tick(JOB)
+    assert u.st.events.of(NOT_BACK) == [], "повторённому у срока слову не дан срок — ложное «не вернулся»"
+    assert _rec(u, 1)["state"] == "reverting"
+
+
+def _undelivered(make, monkeypatch):
+    """Возврат вслед за сервером лёг несданным (сессия оборвалась на отправке); дальше сессия жива."""
+    real, cut = Fleet._say, {"on": True}
+
+    def say(self, slot, kind, body):
+        return False if cut["on"] and kind == "upd_revert" else real(self, slot, kind, body)
+    monkeypatch.setattr(Fleet, "_say", say)
+    u = _fleet(make, Gw(1, version=NEWER, since=LONG_AGO))
+    u.st.tick(JOB)
+    assert _rec(u, 1)["pending"] == "upd_revert"
+    cut["on"] = False
+    return u
+
+
+def test_an_undelivered_revert_no_longer_needed_is_dropped_by_the_tick(make, monkeypatch):
+    """Пока слово лежало несданным, шлюз перестал быть новее выпуска набора: такт слово не шлёт и снимает запись —
+    иначе «возвращается» висит без слова и без итога, а такт будится впустую."""
+    u = _undelivered(make, monkeypatch)
+    u.p.fleet.gws[1].version = VERSION
+    u.st.tick(JOB)
+    st = _rec(u, 1)
+    assert _reverts(u) == [], "ненужный возврат всё же послан"
+    assert (st["state"], st["pending"]) == ("", ""), f"запись залипла: {st}"
+    assert u.st.events.of(NOT_BACK) == []
+
+
+def test_a_hello_at_the_target_settles_an_undelivered_revert_and_its_pending_word(make, monkeypatch):
+    u = _undelivered(make, monkeypatch)
+    u.p.fleet.gws[1].version = VERSION
+    rider(u.st).opened(1, VERSION)
+    u.st.tick(JOB)
+    st = _rec(u, 1)
+    assert _reverts(u) == [] and st["pending"] == "", f"несданное слово пережило итог: {st}"
+    assert u.st.events.of(NOT_BACK) == []
 
 
 def test_a_hello_after_a_lost_revert_sends_it_again_with_its_number(make):

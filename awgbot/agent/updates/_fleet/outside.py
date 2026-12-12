@@ -65,9 +65,13 @@ def hello(c: Ctx, slot: int, version: str) -> Out:
                 out.merge(outside_ack(c, slot, st, "reverted", was="reverting", version=version))
             elif st.get("pending") != "upd_revert":
                 # сданное слово могло не дойти (сессия оборвалась после сдачи) — тот же номер: шлюз повтор второго
-                # возврата не запустит. Срок молчания — прежний, от сдачи: минуту на ответ вернувшемуся даёт
-                # `silent` по моменту сессии; сдвиг срока каждым приветствием откладывал бы «не вернулся» без конца
-                # у сессии, рвущейся чаще срока. Несданное шлёт такт, которого будит это же приветствие, — не дважды
+                # возврата не запустит. Повтор, возможно, первое слово, которое шлюз получит, — полный срок от него,
+                # но один раз на слово (`resent`): у сессии, рвущейся чаще срока, «не вернулся» откладывается не
+                # больше чем на срок, дальше минуту вернувшемуся даёт `silent`. Несданное шлёт такт, которого будит
+                # это же приветствие, — не дважды
+                if st.get("resent") != st["id"]:
+                    st["at"], st["resent"] = now_iso(c), st["id"]
+                    gw_set(c, slot, st)
                 out.send.append((slot, "upd_revert", {"id": st["id"], "to": st["target"]}))
         r = run(c)
         active = r.get("state") in ACTIVE_RUN
@@ -177,6 +181,12 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
             if st.get("state") in IN_FLIGHT + ("reverting", "lost"):
                 continue
             st["hold"] = False                            # откат этого хода сюда не дошёл — держать нечего
+            gw_set(c, slot, st)
+        if (st.get("state") == "reverting" and st.get("why") == "back" and st.get("pending") == "upd_revert"
+                and want is not None and g["online"] and ver is not None):
+            # несданный возврат, который больше не нужен (`_down` выше ложно: шлюз уже не новее выпуска набора —
+            # цель сменилась, пока слово лежало): снять без слова, дальше — как у шлюза без команды
+            st.update(state="", pending="", at=now_iso(c))
             gw_set(c, slot, st)
         if st.get("state") in IN_FLIGHT + ("reverting", "lost"):
             continue
@@ -313,10 +323,11 @@ def _back_ack(c: Ctx, slot: int, st: Rec, state: str, was: str, place: dict[str,
     """Итог возврата вслед за сервером: вернулся — «последовал вниз»; не вернулся — слово администратору; оба —
     одним словом на переходе записи (второй ответ или приветствие после ответа молчат). «Занят своей командой» — не
     итог: повтор по срокам догона, без слова. Вернулся ниже цели (источник — снимок старше её) — без слова: запись
-    свободна, до цели шлюз доведёт обычный догон ближайшего такта."""
+    свободна, до цели шлюз доведёт обычный догон ближайшего такта. Итог снимает и несданное слово (`pending`): слать
+    больше нечего, а отметка держала бы такт впустую."""
     have, aim_ = parse_version(version), parse_version(str(st.get("target") or ""))
     if state == "reverted" and have is not None and aim_ is not None and have < aim_:
-        st.update(state="", hold=False, tries=0, next_at="", final=False)
+        st.update(state="", hold=False, tries=0, next_at="", final=False, pending="")
         gw_set(c, slot, st)
         log.info("набор: шлюз слота %s вернулся на v%s ниже цели %s — доведу догоном", slot, plain(version),
                  st.get("target"))
@@ -324,12 +335,12 @@ def _back_ack(c: Ctx, slot: int, st: Rec, state: str, was: str, place: dict[str,
     why = rec_reason(st.get("error"))
     if state == "revert_failed" and why is not None and why.why == "gateway" and why.code == "busy":
         tries = int(st.get("tries") or 0) + 1
-        st.update(state="", tries=tries, final=False,
+        st.update(state="", tries=tries, final=False, pending="",
                   next_at=after(c, int(jitter(RETRY_S[min(tries, RETRY_MAX) - 1], RETRY_JITTER))))
         gw_set(c, slot, st)
         log.info("набор: шлюз слота %s занят своей командой — возврат повторю по сроку", slot)
         return []
-    st.update(state=state, hold=False, tries=0, next_at="", final=False)
+    st.update(state=state, hold=False, tries=0, next_at="", final=False, pending="")
     gw_set(c, slot, st)
     if was == state:
         return []

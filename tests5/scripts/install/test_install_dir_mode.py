@@ -75,14 +75,16 @@ def test_a_directory_that_can_not_be_opened_is_a_line_and_not_a_refusal(tmp_path
     assert r.returncode == 0 and "rc=0" in r.stdout and str(tmp_path / "none") in r.stdout, r.stdout + r.stderr
 
 
-@pytest.mark.parametrize("lib", ["update.sh"])
-def test_every_copy_of_new_code_into_the_install_directory_opens_it(lib):
-    text = (ROOT / "install" / "lib" / lib).read_text(encoding="utf-8")
-    lines = text.splitlines()
-    copies = [i for i, ln in enumerate(lines) if re.search(r'cp -a "\$\w+"/\. "\$INSTALL_DIR"/', ln)]
-    assert copies, f"{lib}: раскладка кода не найдена — разбор сломался"
-    for i in copies:
-        assert lines[i + 1].strip() == "install_dir_open", f"{lib}:{i + 1}: после раскладки кода каталог не открыт"
+def test_every_copy_of_new_code_into_the_install_directory_opens_it():
+    """Все части обновления: раскладка кода в каталог установки — где бы она ни лежала."""
+    found = 0
+    for lib in ("update.sh", "updver.sh", "updpost.sh", "updguard.sh", "updhold.sh"):
+        lines = (ROOT / "install" / "lib" / lib).read_text(encoding="utf-8").splitlines()
+        copies = [i for i, ln in enumerate(lines) if re.search(r'cp -a "\$\w+"/\. "\$INSTALL_DIR"/', ln)]
+        found += len(copies)
+        for i in copies:
+            assert lines[i + 1].strip() == "install_dir_open", f"{lib}:{i + 1}: после раскладки кода каталог не открыт"
+    assert found, "раскладка кода в частях обновления не найдена — разбор сломался"
 
 
 def test_the_installer_opens_the_directory_on_both_ways_of_laying_the_code():
