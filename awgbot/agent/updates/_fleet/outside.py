@@ -63,11 +63,11 @@ def hello(c: Ctx, slot: int, version: str) -> Out:
             have, aim_ = parse_version(version), parse_version(str(st.get("target") or ""))
             if have is not None and aim_ is not None and have <= aim_:
                 out.merge(outside_ack(c, slot, st, "reverted", was="reverting", version=version))
-            else:
-                # слово могло не дойти (сессия оборвалась после сдачи) — тот же номер: шлюз повтор второго
-                # возврата не запустит, а срок молчания считается от этого слова
-                st["at"] = now_iso(c)
-                gw_set(c, slot, st)
+            elif st.get("pending") != "upd_revert":
+                # сданное слово могло не дойти (сессия оборвалась после сдачи) — тот же номер: шлюз повтор второго
+                # возврата не запустит. Срок молчания — прежний, от сдачи: минуту на ответ вернувшемуся даёт
+                # `silent` по моменту сессии; сдвиг срока каждым приветствием откладывал бы «не вернулся» без конца
+                # у сессии, рвущейся чаще срока. Несданное шлёт такт, которого будит это же приветствие, — не дважды
                 out.send.append((slot, "upd_revert", {"id": st["id"], "to": st["target"]}))
         r = run(c)
         active = r.get("state") in ACTIVE_RUN

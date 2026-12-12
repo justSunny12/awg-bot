@@ -51,6 +51,41 @@ def test_an_undelivered_revert_is_sent_again_with_its_number_and_holds_nobody_af
     assert [s for s, _ in u.p.fleet.words("upd")] == [2], "ведение остальных шлюзов заперто"
 
 
+def test_a_hello_with_an_undelivered_revert_leaves_it_to_the_tick_once(make, monkeypatch):
+    """Несданный возврат шлёт такт, которого будит приветствие; приветствие то же слово вторым не шлёт."""
+    real, cut = Fleet._say, {"on": True}
+
+    def say(self, slot, kind, body):
+        return False if cut["on"] and kind == "upd_revert" else real(self, slot, kind, body)
+    monkeypatch.setattr(Fleet, "_say", say)
+    u = _fleet(make, Gw(1, version=NEWER, since=LONG_AGO))
+    u.st.tick(JOB)
+    first = _rec(u, 1)
+    assert first["pending"] == "upd_revert"
+    cut["on"] = False
+    again = rider(u.st).opened(1, NEWER)
+    assert [k for k, _ in again] == [], "несданный возврат уходит и приветствием, и тактом"
+    u.st.tick(JOB)
+    assert [b["id"] for _, b in _reverts(u)] == [first["id"]], "такт не повторил несданный возврат тем же номером"
+
+
+def test_hellos_of_a_flapping_session_do_not_put_off_the_silence(make):
+    """Сессия рвётся чаще срока: приветствие повторяет слово, но срок молчания считается от сдачи, а вернувшемуся
+    остаётся минута от момента сессии."""
+    u, body = _led(make)
+    for _ in range(2):
+        u.st.clock.shift(minutes=20)
+        u.p.fleet.gws[1].since = u.st.clock.now()
+        again = rider(u.st).opened(1, NEWER)
+        assert [(k, dict(b)) for k, b in again] == [("upd_revert", body)]
+    u.st.tick(JOB)
+    assert u.st.events.of(NOT_BACK) == [], "вернувшемуся не дана минута на ответ"
+    u.st.clock.shift(minutes=2)
+    u.st.tick(JOB)
+    told = u.st.events.of(NOT_BACK)
+    assert [e.fields["reason"] for e in told] == ["gw_revert_no_answer"], "частые приветствия отложили «не вернулся»"
+
+
 def test_a_hello_after_a_lost_revert_sends_it_again_with_its_number(make):
     u, body = _led(make)
     again = rider(u.st).opened(1, NEWER)                  # слово сдано, но не дошло: шлюз вернулся той же версией
