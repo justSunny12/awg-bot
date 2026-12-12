@@ -121,6 +121,18 @@ def test_a_key_without_settable_takes_only_a_toggle_over_a_toggle_or_nothing(tmp
     assert st.files.get(_make.COUNT) == 3
 
 
+def test_a_toggle_does_not_go_under_a_key_without_settable_of_another_kind_even_over_nothing(tmp_path):
+    """Ключ без `settable` не вида «тумблер» тумблер не принимает и поверх пустого места: запись кладёт
+    значение в память как есть, и владелец числового ключа прочёл бы `true` числом 1 (порт канала шлюзов — 1)."""
+    st = _make.stand(tmp_path, values={})
+    st.act_as(ADMIN)
+    err = _refusal(st, _make.COUNT.key, "true")
+    assert (err.name, err.data.get("why")) == ("invalid", "not_toggle"), "тумблер записан под числовой ключ без settable"
+    f = _make.path_of(st.root, _make.COUNT)
+    assert not f.exists() or "count" not in f.read_text(encoding="utf-8"), "тумблер лёг в файл"
+    assert st.files.get(_make.COUNT) == 3, "в памяти не умолчание объявления"
+
+
 def test_a_key_without_settable_takes_no_word_but_a_toggle(st):
     """Ключ без `settable` с экрана пишется только тумблером: слово не того вида — отказ вида (как в 4.2)."""
     err = _refusal(st, _make.COUNT.key, "5")

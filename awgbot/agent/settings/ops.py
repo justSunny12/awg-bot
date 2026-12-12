@@ -150,7 +150,7 @@ class Settings:
         пустого места, проверка владельца — за ним."""
         try:
             if not decl.settable:
-                stored: object = _parse.toggle(decl.key, text, *self._held(contents, decl.key))
+                stored: object = _parse.toggle(decl, text, *self._held(contents, decl.key))
                 checked = self._owners().checked(decl.key, text)
                 return stored if checked is None else checked
             _parse.shaped(decl, text)

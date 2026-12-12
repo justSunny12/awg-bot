@@ -198,11 +198,14 @@ def toggle_over(found: bool, held: object) -> bool:
     return str(held).strip().lower() in _TRUE_WORDS | _FALSE_WORDS
 
 
-def toggle(key: str, text: str, found: bool, held: object) -> bool:
-    """Ключ без `settable`: только тумблер и только поверх тумблера или пустого места."""
+def toggle(decl: Setting[object], text: str, found: bool, held: object) -> bool:
+    """Ключ без `settable`: только тумблер, только у ключа, объявленного тумблером, и только поверх
+    тумблера или пустого места. Число или слово под ключом другого вида тумблером не пишется и
+    поверх пустого места: запись кладёт значение в память как есть, и владелец прочёл бы `true`
+    числом 1."""
     value = parse_bool(text)
-    if not toggle_over(found, held):
-        raise Bad(NOT_TOGGLE, key=key)
+    if decl.limits.kind != "bool" or not toggle_over(found, held):
+        raise Bad(NOT_TOGGLE, key=decl.key)
     return value
 
 
