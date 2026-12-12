@@ -85,11 +85,13 @@ def rows(snap: str | Path) -> dict[str, dict[str, object]]:
     База снимка на месте не открывается: чтение базы в режиме WAL заводит и переписывает её `-shm`, а снимок сверяется
     по sha256 своих файлов — откат счёл бы снимок повреждённым. Читается база через жёсткую ссылку и копия её `-wal`
     в скрытом подкаталоге самого снимка (`.rows-*`, root 0700 — каталог снимка): места не берёт (база до гигабайта —
-    не в /tmp, где он бывает в памяти), та же ФС, `-wal`/`-shm` чтения ложатся рядом со ссылкой, а не в `db/`;
+    не в /tmp, где он бывает в памяти; ссылка не создалась — отказ, полной копии нет), та же ФС, `-wal`/`-shm` чтения ложатся рядом со ссылкой, а не в `db/`;
     подкаталог не входит в перечень sha256 снимка, остаток после убийства по сроку уходит вместе со снимком. Ссылка
     или не файл на месте базы или её `-wal` — отказ (не идти по ссылке, не виснуть на FIFO, не читать без журнала)."""
     src = Path(snap)
     wal = src.with_name(src.name + "-wal")
+    if src.parent.name != "db":
+        raise DbFileError("база снимка — не <снимок>/db/<файл>: каталогу чтения в снимке нет места")
     if src.is_symlink() or not src.is_file() or wal.is_symlink() or (wal.exists() and not wal.is_file()):
         raise DbFileError("нет файла базы")
     try:
@@ -99,10 +101,7 @@ def rows(snap: str | Path) -> dict[str, dict[str, object]]:
     try:
         dst = work / src.name
         try:
-            try:
-                os.link(src, dst, follow_symlinks=False)
-            except OSError:
-                shutil.copyfile(src, dst, follow_symlinks=False)     # ФС без жёстких ссылок
+            os.link(src, dst, follow_symlinks=False)         # копии нет: гигабайт в снимке после убийства не лежит
             if wal.exists():
                 shutil.copyfile(wal, dst.with_name(dst.name + "-wal"), follow_symlinks=False)
         except OSError as e:
@@ -120,7 +119,8 @@ def take(db: str | Path, etc: str | Path, snap_rows: Mapping[str, object]) -> di
         rows_, keys = _rows(ro), ro.kept()
     keep = sorted(str(rows_[n]["link_if"]) for n in _same(rows_, snap_rows))
     files = _files(etc, read_only=True)
-    settings = {d.key: (None if (v := _raw(files, d)) is _MISS else v) for d in SETTINGS}
+    # нет ключа, пустой ключ и пустая строка — одно «не задано»: откат не перепишет возвращённый файл ради `''`
+    settings = {d.key: (None if (v := _raw(files, d)) is _MISS or v == "" else v) for d in SETTINGS}
     return {"form": FORM, "rows": rows_, "state": keys, "conf": settings, "keep": keep}
 
 

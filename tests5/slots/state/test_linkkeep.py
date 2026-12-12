@@ -34,6 +34,7 @@ AT = "2026-12-12T00:00:00+00:00"
 
 
 def _base(path: Path, rows: dict[int, tuple[str, int, str]], keys: dict[str, str]) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
     kernel_db(path, (module_def("devices"), module_def("slots"))).close()
     con = sqlite3.connect(path)
     for n, (lif, port, cidr) in rows.items():
@@ -93,7 +94,7 @@ def pair(tmp_path):
     now = _base(tmp_path / "now.db", NOW_ROWS, {
         "gwlink_rekey_1": "DUMMY-rekey-now", "gw_join_4": "DUMMY-join-of-a-new-slot", "gw_chport_prev": "8787|DUMMY",
         "gw_chport_cur": "8800", "gwcfg_gen_1": "now"})
-    snap = _base(tmp_path / "snap.db", SNAP_ROWS, {
+    snap = _base(tmp_path / "prev-data" / "db" / "bot.db", SNAP_ROWS, {
         "gwlink_rekey_2": "DUMMY-rekey-finished-after-the-snapshot", "gwlink_rekey_3": "DUMMY-rekey-of-a-removed-slot",
         "gw_chport_cur": "8787", "gwcfg_gen_1": "snap"})
     now_etc = _etc(tmp_path / "now-etc", **{CHANNEL_PORT.key: 8800, SERVER_HOST.key: "vpn.example.org"})
@@ -245,7 +246,7 @@ def test_reading_the_snapshot_changes_no_byte_of_its_files(pair, tmp_path):
     """Снимок сверяется по sha256 своих файлов, а чтение базы в режиме WAL на месте заводит и переписывает `-shm`:
     `rows` читает копию — ни байт, ни время изменения файлов снимка не меняются, новых файлов рядом не появляется."""
     now, snap, *_ = pair
-    snapdir = tmp_path / "prev-data" / "db"
+    snapdir = tmp_path / "copy-of-the-snapshot" / "db"
     snapdir.mkdir(parents=True)
     live = sqlite3.connect(snap)
     live.execute("PRAGMA journal_mode=WAL")
@@ -287,8 +288,7 @@ def test_a_slot_whose_link_got_another_name_is_not_the_same_slot(pair):
     интерфейса): не «тот же слот» — не в `keep`, запись его строки не переносит, перед словом он назван."""
     now, snap, now_etc, snap_etc = pair
     snap_rows = linkkeep.rows(snap)
-    n = next(k for k in sorted(snap_rows, key=int) if k in linkkeep.rows(now)
-             and str(snap_rows[k]["device_id"]) == str(linkkeep.rows(now)[k]["device_id"]))
+    n = "1"                                               # в заготовке у слота 1 то же устройство в обеих базах
     con = sqlite3.connect(now)
     con.execute("UPDATE gateways SET link_if = ? WHERE id = ?", ("awgother" + n, int(n)))
     con.commit()
@@ -329,10 +329,28 @@ def test_an_unset_setting_leaves_the_returned_file_byte_for_byte(tmp_path):
     for etc in (now_etc, snap_etc):
         shutil.copytree(template, etc / "agent")
     db = _base(tmp_path / "now.db", NOW_ROWS, {})
-    snapdb = _base(tmp_path / "snap.db", NOW_ROWS, {})
+    snapdb = _base(tmp_path / "prev-data" / "db" / "bot.db", NOW_ROWS, {})
     before = {p.name: p.read_bytes() for p in (snap_etc / "agent").iterdir()}
     rec = linkkeep.take(db, now_etc, linkkeep.rows(snapdb))
     assert all(v is None for v in rec["conf"].values()), rec["conf"]
     assert linkkeep.put(snapdb, snap_etc, rec) == []
     after = {p.name: p.read_bytes() for p in (snap_etc / "agent").iterdir()}
     assert after == before, "перенос переписал возвращённый файл настроек без нужды"
+
+
+def test_a_base_outside_a_db_directory_of_a_snapshot_is_a_refusal(pair, tmp_path):
+    """Каталог чтения ложится в снимок рядом с `db/`: база не там — отказ, а не каталог в чужом месте."""
+    _now, snap, *_ = pair
+    other = tmp_path / "loose.db"
+    other.write_bytes(Path(snap).read_bytes())
+    with pytest.raises(DbFileError):
+        linkkeep.rows(other)
+
+
+def test_an_empty_string_setting_is_unset(pair, tmp_path):
+    """Пустая строка, вписанная руками, — то же «не задано»: запись не несёт `''`."""
+    now, snap, now_etc, _ = pair
+    files = conf.Files(now_etc)
+    files.declare(linkkeep.SETTINGS)
+    files.put(SELF_HOST, "")
+    assert linkkeep.take(now, now_etc, linkkeep.rows(snap))["conf"][SELF_HOST.key] is None
