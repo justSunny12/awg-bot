@@ -33,23 +33,25 @@ def test_the_gateway_sweeps_by_the_far_limit_only_unless_the_server_is_not_below
         u.st.tick(JOB)
         u.st.tick(JOB)
     assert _far(u) == [True, True], "снимок убирается по обычному сроку при сервере ниже или без сессии"
-    assert len([r for r in caplog.records if "уборка по сроку отложена" in r.getMessage()]) == 1
+    assert len([r for r in caplog.records if "уборка по обычному сроку отложена" in r.getMessage()
+                and "уйдёт по дальнему пределу" in r.getMessage()]) == 1
     u.p.sweep.answer = "yes"
     u.p.host.reset("update.prev_sweep").answer("update.prev_sweep", DROPPED)
     u.st.tick(JOB)
     assert _far(u) == [True, True, False]
     told = u.st.events.of("evt_softwareUpdate_prev_data_dropped")
-    assert len(told) == 1 and told[0].fields.get("gateway") is True
+    assert len(told) == 1 and told[0].fields.get("gateway") is True and "far" not in told[0].fields
 
 
-def test_a_snapshot_dropped_by_the_far_limit_is_told_like_any_other(make):
+def test_a_snapshot_dropped_by_the_far_limit_is_told_with_its_term(make):
+    """Убран по дальнему пределу — событие это называет: текст скажет «30 дней», а не обычные 7."""
     u = make(role="gateway")
     u.p.sweep.answer = "offline"
     u.p.host.answer("update.prev_sweep", DROPPED)
     u.st.tick(JOB)
     assert _far(u) == [True]
     told = u.st.events.of("evt_softwareUpdate_prev_data_dropped")
-    assert len(told) == 1 and told[0].fields.get("gateway") is True
+    assert len(told) == 1 and told[0].fields.get("gateway") is True and told[0].fields.get("far") is True
 
 
 def test_the_server_sweeps_by_its_term(make):

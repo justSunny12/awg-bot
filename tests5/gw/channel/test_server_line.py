@@ -200,7 +200,8 @@ def test_a_join_session_is_joining(ch):
     srv, at = _join(ch)
     assert wait(lambda: ch.api.state().joining), ch.api.state()
     assert ch.api.state() == State(online=True, since=at, joining=True, need=None, need_here=False), ch.api.state()
-    assert [k for k, _ in ch.scene.words("gw.join")] == ["join_eph"]
+    # слово доходит до части в потоке шлюза, а признак сессии встаёт раньше — ждём и его
+    assert wait(lambda: [k for k, _ in ch.scene.words("gw.join")] == ["join_eph"]), ch.scene.words("gw.join")
     assert ch.scene.entries("opened") == []
     assert LINE == srv.line
 

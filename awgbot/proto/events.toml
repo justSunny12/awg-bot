@@ -1543,6 +1543,7 @@ ttl = "24h"
 [evt_softwareUpdate_prev_data_dropped.fields]
 version = "version?"
 gateway = "bool?"                       # убран на шлюзе: назад он возвращается только вместе с сервером AWG
+far = "bool?"                           # убран по дальнему пределу (шлюз без сессии с сервером не ниже себя)
 
 [evt_softwareUpdate_rolled_back]
 owner = "agent.updates"

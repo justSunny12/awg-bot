@@ -23,6 +23,7 @@ from awgbot.agent.resolver import model as resolver_model
 from awgbot.core.dns.model import AdminDns, DnsBind, PortHolder, UsersDns
 from awgbot.core.job.model import Job, Started
 from awgbot.core.model import Ran
+from awgbot.proto.types import IfName, Net4, Port
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
 
 MAIN, MOVING = "awg0", "awg1"
@@ -49,9 +50,9 @@ class FakeDns:
 
 
 def ifaces(*, moving: bool = False) -> list[Iface]:
-    out = [Iface(name=MAIN, role="main", subnet="10.8.1.0/24", port=51820, declared=None)]
+    out = [Iface(name=IfName(MAIN), role="main", subnet=Net4("10.8.1.0/24"), port=Port(51820), declared=None)]
     if moving:
-        out.append(Iface(name=MOVING, role="moving", subnet="10.8.2.0/24", port=51821, declared=None))
+        out.append(Iface(name=IfName(MOVING), role="moving", subnet=Net4("10.8.2.0/24"), port=Port(51821), declared=None))
     return out
 
 
@@ -79,7 +80,7 @@ def job_done(host: FakeHost, how: str = "added", *, end: str = "ok", why: str | 
              warns: tuple[str, ...] = ()) -> None:
     """Задание `usersdns` закончилось исходом `end` (удача — с предупреждениями `warns`)."""
     ran = Ran(end=end, how=how if end == "ok" else None, why=why, warns=warns)          # type: ignore[arg-type]
-    host.answer("job.wait", Job(id=JOB, kind="usersdns", ran=ran))
+    host.answer("job.wait", Job(id=JOB, kind="usersdns", ran=ran))                     # type: ignore[arg-type]
 
 
 def started(host: FakeHost, *ops: str) -> None:
@@ -106,7 +107,7 @@ def resolver_stand(tmp_path: str | Path, *, host: FakeHost | None = None, net: F
     peers.answer("ifaces", ifaces(moving=moving))
     peers.answer("former", [])
     st = stand(resolver_build.build, "resolver", tmp_path, role=role, settings=settings,   # type: ignore[arg-type]
-               clock=clock, host=resolver_host.Core(host), peers=peers, net=net)
+               clock=clock, host=resolver_host.Core(host), peers=peers, net=net)   # type: ignore[arg-type]
     st.fakehost = host                                       # type: ignore[attr-defined]
     st.net = net                                             # type: ignore[attr-defined]
     st.peers = peers                                         # type: ignore[attr-defined]

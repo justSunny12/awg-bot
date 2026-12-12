@@ -81,17 +81,23 @@ def applied(tag: str, body: str, repo: str = "") -> str:
     return header + changelog_block(body, header, tag, repo)
 
 
-def prev_data_dropped(version: str, gateway: bool = False) -> str:
+PREV_DAYS: Final = 7          # срок снимка после фиксации (PREV_DATA_DAYS установщика)
+PREV_FAR_DAYS: Final = 30     # дальний предел (PREV_DATA_FAR_DAYS): шлюз без сессии с сервером не ниже себя
+
+
+def prev_data_dropped(version: str, gateway: bool = False, far: bool = False) -> str:
     """Снимок данных прежней версии убран по сроку (суточный такт уборки):
     возврата командой больше нет. `version` — чьи данные были в снимке;
     пусто — в снимке она не записана, строка идёт без неё. У шлюза команды
-    возврата нет — он возвращается только вместе с сервером AWG."""
+    возврата нет — он возвращается только вместе с сервером AWG; `far` — убран
+    по дальнему пределу (обычный срок ждал сессии с сервером)."""
     v = f" {esc_q(ver(version))}" if str(version or "").strip() else ""
+    days = PREV_FAR_DAYS if far else PREV_DAYS
     if gateway:
         back = f"на{v}" if v else "на прежнюю версию"
-        return (f"Снимок данных{v} убран: прошло 7 дней после обновления — вернуться вместе с сервером AWG {back} "
-                "больше нельзя")
-    return (f"Снимок данных{v} убран: прошло 7 дней после обновления — "
+        return (f"Снимок данных{v} убран: прошло {days} дней после обновления — вернуться вместе с сервером AWG "
+                f"{back} больше нельзя")
+    return (f"Снимок данных{v} убран: прошло {days} дней после обновления — "
             f"<code>awg-bot rollback</code> больше недоступен")
 
 
@@ -152,7 +158,7 @@ def _not_applied(s: Shown) -> str:
 
 @template(ev.evt_softwareUpdate_prev_data_dropped)
 def _prev_data_dropped(s: Shown) -> str:
-    return prev_data_dropped(text(s, "version"), s.get("gateway") is True)
+    return prev_data_dropped(text(s, "version"), s.get("gateway") is True, s.get("far") is True)
 
 
 @template(ev.evt_softwareUpdate_rolled_back)

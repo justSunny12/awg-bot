@@ -43,3 +43,16 @@ def test_the_gateway_words_name_no_terminal_command():
     assert "awg-bot rollback" in prev_data_dropped("5.0.0")
     assert "awg-bot update" not in install_aborted("x", gateway=True)
     assert "awg-bot update" in install_aborted("x")
+
+
+def test_the_dropped_snapshot_names_the_term_it_was_dropped_by():
+    """7 дней — обычный срок, 30 — дальний предел шлюза; числа те же, что у установщика."""
+    import re
+    from pathlib import Path
+    from awgbot.render import updates
+    src = (Path(__file__).resolve().parents[2] / "install/lib/rollback.sh").read_text(encoding="utf-8")
+    days = {k: int(re.search(rf"^{k}=(\d+)", src, re.M).group(1))  # type: ignore[union-attr]
+            for k in ("PREV_DATA_DAYS", "PREV_DATA_FAR_DAYS")}
+    assert (updates.PREV_DAYS, updates.PREV_FAR_DAYS) == (days["PREV_DATA_DAYS"], days["PREV_DATA_FAR_DAYS"])
+    assert "прошло 7 дней" in prev_data_dropped("5.0.0", gateway=True)
+    assert "прошло 30 дней" in prev_data_dropped("5.0.0", gateway=True, far=True)

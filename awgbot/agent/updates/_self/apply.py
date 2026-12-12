@@ -214,7 +214,8 @@ def prev_sweep(c: Ctx) -> None:
     if gate != c.mem.sweep_gate:
         c.mem.sweep_gate = gate
         if gate != "yes":
-            log.info("снимок данных прежней версии: уборка по сроку отложена (%s)", _GATE_WORDS[gate])
+            log.info("снимок данных прежней версии: уборка по обычному сроку отложена (%s) — уйдёт по дальнему "
+                     "пределу", _GATE_WORDS[gate])
     try:
         got = c.host.prev_sweep(far=gate != "yes")
     except HostRefused as e:
@@ -229,6 +230,8 @@ def prev_sweep(c: Ctx) -> None:
     fields: dict[str, object] = {"version": version} if version else {}
     if c.role == "gateway":
         fields["gateway"] = True
+    if gate != "yes":
+        fields["far"] = True
     c.events.emit(ev.evt_softwareUpdate_prev_data_dropped, "", fields)
 
 
