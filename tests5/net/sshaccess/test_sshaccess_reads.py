@@ -52,14 +52,15 @@ def test_a_refused_answer_is_unknown_with_the_refusal_not_stopped_and_not_an_err
 def test_the_owner_is_none_when_nobody_owns_the_config(tmp_path):
     st, _ = sshaccess_stand(tmp_path, Scene(owner=""))
     got = st.api.owner()
-    assert isinstance(got, SshdOwner) and got.kind == "none", "пустой владелец службы хоста не стал словом none"
+    assert isinstance(got, SshdOwner) and (got.kind, got.detail) == ("none", "")
 
 
 @pytest.mark.parametrize("kind", ["omv", "generator"])
 def test_a_foreign_owner_is_named_with_its_files(tmp_path, kind):
-    st, _ = sshaccess_stand(tmp_path, Scene(owner=kind))
+    st, scene = sshaccess_stand(tmp_path, Scene(owner=kind))
+    scene.owner_detail = "Managed by configuration generator"
     got = st.api.owner()
-    assert (got.kind, got.files) == (kind, ["/etc/ssh/sshd_config"])
+    assert (got.kind, got.files, got.detail) == (kind, ["/etc/ssh/sshd_config"], scene.owner_detail)
 
 
 def test_an_unknown_owner_is_a_refusal_not_no_owner(tmp_path):

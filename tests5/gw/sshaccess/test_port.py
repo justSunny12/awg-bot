@@ -37,7 +37,9 @@ def test_the_port_fact_has_three_positions(tmp_path):
 
 def test_the_owner_is_read_and_an_unknown_owner_is_a_refusal(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(owner="omv"))
-    assert ssh(st).owner().kind == "omv"
+    scene.owner_detail = "Managed by OpenMediaVault"
+    got = ssh(st).owner()
+    assert (got.kind, got.detail) == ("omv", scene.owner_detail)
     scene.owner = None
     e = refused(ssh(st).owner)
     assert (e.name, e.data.get("via"), e.data.get("op")) == ("unavailable", "core", "host.sshd_owner"), \

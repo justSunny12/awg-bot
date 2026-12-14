@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.proto.errors import HostRefusal
-from awgbot.proto.types import Max, Moment, Port
+from awgbot.proto.types import Max, Moment, Port, SysText
 
 OwnerKind = Literal["none", "omv", "generator"]          # кто владеет конфигом sshd: никто (правит агент) / OMV / иная
 ProcName = Annotated[str, Max(64)]
@@ -54,10 +54,12 @@ class PortFact:
 @dataclass(frozen=True)
 class SshdOwner:
     """Кто владеет конфигом sshd; `port` — порт по мнению владельца (`None` — не узнать); `files` — файлы, по
-    которым владелец узнан. Где человеку менять порт, называет бот по `kind`."""
+    которым владелец узнан; `detail` — найденная строка шапки от службы хоста (пусто, если её нет).
+    Где человеку менять порт, называет бот по `kind`."""
     kind: OwnerKind
     port: Port | None
     files: list[HostPath]
+    detail: Annotated[SysText, Max(240)] = ""
 
 
 @dataclass(frozen=True)

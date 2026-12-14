@@ -28,7 +28,7 @@ def owner_kind(kind: str) -> OwnerKind:
 
 def owner_of(got: HostOwner) -> SshdOwner:
     return SshdOwner(kind=owner_kind(str(got.kind)), port=None if got.port is None else Port(int(got.port)),
-                     files=[str(f) for f in got.files])
+                     files=[str(f) for f in got.files], detail=got.detail)
 
 
 class SshAccess:

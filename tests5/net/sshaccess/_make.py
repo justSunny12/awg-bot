@@ -41,6 +41,7 @@ class Scene:
         self.table = table
         self.listening = listening              # None — служба хоста отказывает (не узнать)
         self.owner: str | None = owner          # None — `sshd_owner` отказывает
+        self.owner_detail = ""
         self.filter_on = filter_on
         self.busy: dict[int, str | None] = {}   # порт → имя процесса, который его слушает
         self.busy_unknown = False               # `port_busy` отказывает
@@ -90,7 +91,7 @@ class Scene:
         if self.owner is None:
             raise self.refusal("host.sshd_owner")
         files = ("/etc/ssh/sshd_config",) if self.owner else ()
-        return SshdOwner(kind=self.owner, port=None, detail="", files=files)        # type: ignore[arg-type]
+        return SshdOwner(kind=self.owner, port=None, detail=self.owner_detail, files=files)  # type: ignore[arg-type]
 
     def _busy(self, port: int) -> PortHolder | None:
         if self.busy_unknown:

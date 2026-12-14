@@ -106,6 +106,7 @@ class Scene:
         self.file: dict[str, Any] = dict(file or {})          # поля GwLocal, которые записаны в файле
         self.listening = listening                            # None — служба хоста отказывает (не узнать)
         self.owner: str | None = owner                        # None — `sshd_owner` отказывает
+        self.owner_detail = ""
         self.lan4 = lan4                                      # `Plumbing.lan_nets`: None — обход не узнал
         self.lan6 = lan6                                      # `Plumbing.lan_nets6`: None — не узнал или сегмента нет
         self.sets: dict[str, tuple[str, ...]] = {}
@@ -213,7 +214,7 @@ class Scene:
         if self.owner is None:
             raise refusal("host.sshd_owner")
         files = ("/etc/ssh/sshd_config",) if self.owner else ()
-        return SshdOwner(kind=self.owner, port=None, detail="", files=files)        # type: ignore[arg-type]
+        return SshdOwner(kind=self.owner, port=None, detail=self.owner_detail, files=files)  # type: ignore[arg-type]
 
     def _busy(self, port: int) -> PortHolder | None:
         if port in self.busy:

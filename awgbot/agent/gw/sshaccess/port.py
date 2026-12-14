@@ -46,7 +46,7 @@ class PortOps:
     def owner(self) -> SshdOwner:
         got = self._ctx.host.owner()
         return SshdOwner(kind=owner_kind(str(got.kind)), port=None if got.port is None else Port(int(got.port)),
-                         files=[str(f) for f in got.files])
+                         files=[str(f) for f in got.files], detail=got.detail)
 
     def port_busy(self, port: Port) -> Busy | None:
         got = self._ctx.host.port_busy(int(port))
