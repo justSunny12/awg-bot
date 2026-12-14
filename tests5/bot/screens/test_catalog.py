@@ -1,4 +1,4 @@
-"""Эталоны экранов: 1 434 экрана 4.2.0 без резерва, разбор и запись байт в байт, сравнение с диффом,
+"""Эталоны экранов: 1 434 экрана 4.2.0 без резерва и добавленные в 5.0, сравнение с диффом,
 перезапись только по `AWG_UPDATE_SCREENS=1` и только блоков со сценарием, потолок «без сценария» только вниз.
 
 Цена ошибки: разбор, который теряет пустую строку тела или порядок, переписывает чужие эталоны при первой
@@ -19,7 +19,8 @@ from tests5.bot.screens import (test_admin_main, test_client_main, test_devices_
 from tests5.bot.screens import test_pair_admin, test_pair_gateway, test_pair_people, test_pair_updates
 from tests5.bot.screens.kit import catalog
 
-TOTAL = 1434
+TOTAL_4_2 = 1434
+ADDED_5_0 = {"cl.list.held"}
 SCENARIOS = (test_start, test_client_main, test_holder_main, test_admin_main, test_gateway_panel,
              test_profiles_list, test_profile_card, test_profile_edit, test_profile_extend, test_profile_expiring,
              test_profile_create,
@@ -37,8 +38,9 @@ def folder(tmp_path: pathlib.Path) -> pathlib.Path:
 
 def test_the_reference_set_is_4_2_without_reserve():
     files = {name: catalog.load(name) for name in catalog.FILES}
-    assert sum(len(b) for b in files.values()) == TOTAL
     covered = {s.id for m in SCENARIOS for s in m.SHOTS}
+    assert ADDED_5_0 <= files["client"].keys() & covered
+    assert sum(len(blocks) for blocks in files.values()) - len(ADDED_5_0) == TOTAL_4_2
     assert [p for name in catalog.FILES for p in catalog.pending_problems(name, covered)] == []
     ids = [sid for b in files.values() for sid in b]
     assert len(ids) == len(set(ids))
