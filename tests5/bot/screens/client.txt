@@ -76,7 +76,7 @@
 
 🟢 Сервер доступен
 <a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27</a> · 📊 0 ГБ (безлимит)
-📱 Устройства: 4 из 5 (+1 от профиля <a href="tg://user?id=3000">Петя</a>)
+📱 Устройства: 4 из 5 <a href="https://t.me/test_bot?start=list-held">(+1 от профиля Петя)</a>
   [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
   [📱 Устройства | m:devices] [➕ Устройство | d:add:0]
   [💳 Подписка | m:info] [❓ Как подключить | h:root]
@@ -227,7 +227,7 @@
 
 🟢 Сервер доступен
 <a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27</a> · 📊 0 ГБ (безлимит)
-📱 Устройства: 0 из 3 (+1 от профиля <a href="tg://user?id=3000">Петя</a>)
+📱 Устройства: 0 из 3 <a href="https://t.me/test_bot?start=list-held">(+1 от профиля Петя)</a>
   [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
   [📱 Устройства | m:devices] [➕ Устройство | d:add:0]
   [💳 Подписка | m:info] [❓ Как подключить | h:root]
@@ -2648,3 +2648,12 @@ bad39..ru»
 <code>bad29..ru</code> — недопустимые символы в имени
   [След. страница ▶️ | pg|ls_snap|0|1|ls:snap:0:snapkey001:1]
   [⬅️ Назад | rt:sites:2:-1:]
+
+### cl.list.held — переданные устройства и их владельцы
+> /start list-held
+- delete #1
++ send #2
+📱 <b>Устройства от друзей</b>
+
+• Телефон Пети — от профиля Петя
+  [⬅️ В меню | m:main]

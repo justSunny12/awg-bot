@@ -25,12 +25,16 @@ from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Sub
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Usage
-from awgbot.bot import reads
+from awgbot.bot import lists, reads
 from awgbot.bot.agent import Link
 from awgbot.bot.keyboards import client as kb
+from awgbot.bot.middleware import CLIENT
+from awgbot.bot.roles import MAIN
 from awgbot.proto.errors import RemoteError
+from awgbot.render import links
 from awgbot.render.clock import Clock
 from awgbot.render.panel import client as words
+from awgbot.render.screen import head
 
 
 def party_owner(party: Party) -> words.Owner:
@@ -42,9 +46,15 @@ def party_owner(party: Party) -> words.Owner:
     return words.Owner(chat.label or party.name, chat.subject, chat.handle)
 
 
-def _owner(held: list[Held]) -> words.Owner | None:
-    """Владелец первого чужого устройства в держании."""
-    return party_owner(held[0].owner) if held else None
+async def _held_list(ref: int, key: str, chat: int, *, who: Who, link: Link, **_: Any) -> lists.View | None:
+    if ref or key:
+        return None
+    held = await link.of(devices_api.Api, "devices").held(who.holder) if who.holder is not None else []
+    return lists.View(words.HELD_DEVICES, [words.held_row(row.device.name, row.owner.name) for row in held],
+                      empty=head(words.HELD_DEVICES) + "\n\n" + words.HELD_EMPTY)
+
+
+lists.register(lists.Kind(links.HELD, MAIN.name, (CLIENT,), _held_list))
 
 
 def rf_state(subject: Subject) -> words.Rf:
@@ -101,7 +111,10 @@ async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> 
                                             pause_until=None if sub.pause is None else sub.pause.until,
                                             expired=sub.status == "expired", end=end, warned=sub.warned)
     traffic = words.traffic_short(usage.month.rx + usage.month.tx, usage.limit, usage.bonus)
-    tail = words.held_tail(len(held), _owner(held))
+    held_n = len(held)
+    held_owners_n = len({row.owner.profile for row in held})
+    held_owner = held[0].owner.name if held_owners_n == 1 else None
+    tail = words.held_tail(held_n, held_owner, username)
     # «не мерили» — ещё не «лежит»: красная строка только по замеру
     text = words.main_text(who.name, words.server_line(alive.ok is not False, rf), access, subscription, traffic,
                            words.devices_short(seat.used, seat.limit, tail))

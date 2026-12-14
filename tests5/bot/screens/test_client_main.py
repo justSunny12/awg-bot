@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from typing import Awaitable, Callable, Sequence
 
@@ -14,6 +15,7 @@ import pytest
 from awgbot.agent.identity.model import BindingRef
 from awgbot.agent.settings import api as settings_api
 from awgbot.bot.callbacks import HelpCB
+from awgbot.render import links
 from awgbot.render.panel import start as start_words
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
@@ -136,6 +138,8 @@ SHOTS = (
     Shot("cl.main.vpn_down", "client", (start(""),), vasya(["Телефон"], down=True), "главная: VPN не отвечает"),
     Shot("cl.main.held_only", "client", (start(""),), vasya(holds=True),
          "главная: своих нет, чужое в держании — ряд выдачи"),
+    Shot("cl.list.held", "client", (start(links.build(links.HELD)),), vasya(holds=True),
+         "переданные устройства и их владельцы"),
     Shot("cl.main.admin_silent", "client", (start(""),), vasya(["Телефон"], after=_admin_silent),
          "главная: тихая пауза администратора не видна"),
 )
@@ -146,6 +150,43 @@ async def test_the_user_main_is_what_he_saw_in_the_previous_version(shot, tmp_pa
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         block = await take(shot, s)
     catalog.check(shot.role, {shot.id: block})
+
+
+@pytest.mark.parametrize("several", [False, True])
+async def test_the_held_tail_counts_owners_by_profile_in_one_read(several, tmp_path, monkeypatch, sockdir):
+    async with stand(tmp_path, monkeypatch, sockdir) as s:
+        await vasya(holds=True)(s.world)
+        batch = s.bot.link.batch
+        held_reads = 0
+
+        async def with_two_devices(*calls):
+            nonlocal held_reads
+            got = list(await batch(*calls))
+            for index, call in enumerate(calls):
+                if call.op == "devices.held":
+                    held_reads += 1
+                    first, = got[index]
+                    owner = replace(first.owner, profile=999) if several else first.owner
+                    got[index] = [first, replace(first, owner=owner)]
+            return got
+
+        monkeypatch.setattr(s.bot.link, "batch", with_two_devices)
+        await s.bot.say(PERSON, "/start")
+        (menu,) = [v for v in s.bot.tg.chats[PERSON].values() if v["mine"]]
+    source = "от друзей" if several else "от профиля Петя"
+    assert f'Устройства: 0 из 3 <a href="https://t.me/test_bot?start=list-held">(+2 {source})</a>' in menu["text"]
+    assert held_reads == 1
+
+
+async def test_a_held_list_uses_the_recipient_of_the_current_chat(tmp_path, monkeypatch, sockdir):
+    async with stand(tmp_path, monkeypatch, sockdir) as s:
+        await vasya(holds=True)(s.world)
+        other = 4050
+        await P.owner(s.world, "Другой", other)
+        await s.bot.say(other, "/start list-held")
+        (menu,) = [v for v in s.bot.tg.chats[other].values() if v["mine"]]
+    assert "Друзья пока не передали тебе устройств" in menu["text"]
+    assert "Телефон Пети" not in menu["text"]
 
 
 @pytest.mark.parametrize("said", ["/start CTEST0000001", "/code CTEST0000001"])

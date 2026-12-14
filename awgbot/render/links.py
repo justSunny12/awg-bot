@@ -72,6 +72,7 @@ def parse_param(payload: str) -> Param | None:
 
 # ── экран «весь список» ─────────────────────────────────────────────────────
 PREFIX: Final = "list-"
+HELD: Final = "held"                     # «📱 Устройства от друзей»
 REF_MAX: Final = 10 ** 6
 # ref — число до семи цифр или ключ снимка ровно в десять знаков: десять цифр подряд — ключ (первая
 # ветка их не берёт). Самый длинный параметр — 28 знаков из 64.
@@ -110,6 +111,6 @@ def is_list(payload: str) -> bool:
     return parse(payload) is not None
 
 
-__all__ = ["CL", "DEV", "EXPIRING", "EXTEND", "GW", "Link", "MIGRATION", "ONLINE", "PREFIX", "Param", "REF_MAX",
+__all__ = ["CL", "DEV", "EXPIRING", "EXTEND", "GW", "HELD", "Link", "MIGRATION", "ONLINE", "PREFIX", "Param", "REF_MAX",
            "REFRESH", "RF", "SUB", "TRAFFIC", "TRAFFIC_LOCAL", "UNASSIGNED", "UPD", "build", "is_list", "param",
            "parse", "parse_param"]

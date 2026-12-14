@@ -10,9 +10,10 @@ from dataclasses import dataclass
 from typing import Final, Literal
 
 from awgbot.proto.types import Moment
+from awgbot.render import links
 from awgbot.render.clock import Clock
 from awgbot.render.screen import head
-from awgbot.render.textfmt.base import _e, deep_link, tg_link
+from awgbot.render.textfmt.base import _e, deep_link
 from awgbot.render.units import amount, unit_for, volume
 
 RF_NAME: Final = "РФ-доступ"
@@ -20,6 +21,8 @@ SUB_PAYLOAD: Final = "sub"               # ссылка строки подпи�
 
 # ── подписи кнопок главной (ряд выдачи — `render/issue`) ─────────────────────
 DEVICES: Final = "📱 Устройства"
+HELD_DEVICES: Final = "📱 Устройства от друзей"
+HELD_EMPTY: Final = "Друзья пока не передали тебе устройств"
 SUBSCRIPTION: Final = "💳 Подписка"
 HELP: Final = "❓ Как подключить"
 RF_BUTTON: Final = f"🇷🇺 {RF_NAME}"
@@ -42,8 +45,7 @@ Rf = Literal["", "off", "down", "up"]    # доступ через шлюзы г
 
 @dataclass(frozen=True)
 class Owner:
-    """Владелец чужого устройства в держании — для хвоста «(+1 от профиля Петя)»: имя, номер в Telegram и
-    короткое имя (у ссылки на человека)."""
+    """Владелец переданного устройства на экране держателя: имя, номер в Telegram и короткое имя."""
     name: str
     tg_id: str
     handle: str
@@ -88,11 +90,16 @@ def traffic_short(used: int, limit: int, bonus: int = 0) -> str:
     return f"📊 {volume(used)} (безлимит)"
 
 
-def held_tail(held: int, owner: Owner | None) -> str:
-    """Хвост «(+1 от профиля Петя)» к счётчику устройств; ничего не держит — пусто."""
-    if not held or owner is None:
+def held_tail(held_n: int, held_owner: str | None, bot_username: str) -> str:
+    """Ссылка на список переданных устройств рядом со счётчиком мест профиля."""
+    if not held_n:
         return ""
-    return f" (+{held} от профиля {tg_link(owner.name, owner.tg_id, owner.handle)})"
+    source = f"от профиля {held_owner}" if held_owner is not None else "от друзей"
+    return " " + deep_link(bot_username, links.build(links.HELD), f"(+{held_n} {source})")
+
+
+def held_row(device: str, owner: str) -> str:
+    return f"• {_e(device)} — от профиля {_e(owner)}"
 
 
 def devices_short(used: int, limit: int, tail: str) -> str:
@@ -114,6 +121,7 @@ def main_text(name: str, server: str, access: str, subscription: str, traffic: s
 
 
 __all__ = ["ADMIN_PAUSE_STATUS", "DEVICES", "EXPIRED", "HELP", "HELP_ANDROID", "HELP_APPLE", "HELP_MAC",
-           "HELP_SKIP", "HELP_WINDOWS", "Owner", "PAUSED", "RF_BUTTON", "RF_NAME", "Rf", "SUBSCRIPTION", "SUB_PAYLOAD",
-           "TRAFFIC_EXHAUSTED", "devices_short", "held_tail", "main_text", "server_line", "subscription_short",
+           "HELP_SKIP", "HELP_WINDOWS", "HELD_DEVICES", "HELD_EMPTY", "Owner", "PAUSED", "RF_BUTTON", "RF_NAME", "Rf",
+           "SUBSCRIPTION", "SUB_PAYLOAD", "TRAFFIC_EXHAUSTED", "devices_short", "held_row", "held_tail",
+           "main_text", "server_line", "subscription_short",
            "traffic_short"]
