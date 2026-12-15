@@ -10,6 +10,8 @@
 - сторона хоста — `health._host.core.Core(host_client)`;
 - `hostname` — имя машины для замера ресурсов (докстрока `build.py`); стенд даёт своё (`HOSTNAME`), чтобы замер
   не зависел от машины, где идут тесты;
+- `period` — период такта `monitor` в секундах (докстрока `build.py`); стенд даёт умолчание настройки
+  планировщика (`PERIOD_S`);
 - юниты частей (`unit.state`), где тест молчит, — работают и включены на автозагрузку: замечание о них
   проверяют свои тесты, остальным оно не мешает;
 - «перезапуск процесса» — повторная сборка над той же базой (новый исполнитель, то же ядро);
@@ -31,6 +33,7 @@ from tests5.kit.clock import T0
 GB = 1024 ** 3
 MB = 1024 ** 2
 HOSTNAME = "awg-node-1"
+PERIOD_S = 180                                   # период такта `monitor` (умолчание `app.scheduler.monitor_minutes`)
 
 
 def health_stand(tmp_path: str | Path, *, host: FakeHost | None = None, role: str = "server",
@@ -44,7 +47,8 @@ def health_stand(tmp_path: str | Path, *, host: FakeHost | None = None, role: st
         host.answer_with("unit.state", lambda name: UnitState("active", "enabled", "success"))
     slept: list[float] = []
     st = stand(health_build.build, "health", tmp_path, role=role, settings=settings,   # type: ignore[arg-type]
-               clock=clock, host=health_host.Core(host), sleep=slept.append, hostname=hostname)
+               clock=clock, host=health_host.Core(host), period=lambda: PERIOD_S, sleep=slept.append,
+               hostname=hostname)
     st.fakehost = host                                         # type: ignore[attr-defined]
     st.hostname = hostname                                     # type: ignore[attr-defined]
     st.slept = slept                                           # type: ignore[attr-defined]
@@ -56,6 +60,7 @@ def rebuild(st: Stand) -> Any:
     from awgbot.agent.health import build as health_build
     from awgbot.agent.health._host import core as health_host
     made = health_build.build(st.base, host=health_host.Core(st.fakehost),          # type: ignore[attr-defined]
+                              period=lambda: PERIOD_S,
                               sleep=st.slept.append,                                 # type: ignore[attr-defined]
                               hostname=st.hostname)                                  # type: ignore[attr-defined]
     return made[0] if isinstance(made, tuple) else made

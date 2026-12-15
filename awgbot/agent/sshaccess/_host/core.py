@@ -29,6 +29,9 @@ class Core:
     def owner(self) -> SshdOwner:
         return self._host.sshd_owner()
 
+    def effective(self) -> Sequence[int]:
+        return tuple(int(p) for p in self._host.sshd_effective())
+
     def port_busy(self, port: int) -> PortHolder | None:
         return self._host.port_busy(Port(int(port)))
 

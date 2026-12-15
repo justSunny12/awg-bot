@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Final
+from typing import Final, Sequence
 
 from awgbot.agent.firewall import api as firewall_api
 from awgbot.agent.kernel.host import HostRefused
@@ -26,9 +26,10 @@ def owner_kind(kind: str) -> OwnerKind:
     return "omv" if kind == "omv" else "generator" if kind == "generator" else "none"
 
 
-def owner_of(got: HostOwner) -> SshdOwner:
+def owner_of(got: HostOwner, effective: Sequence[int] | None) -> SshdOwner:
     return SshdOwner(kind=owner_kind(str(got.kind)), port=None if got.port is None else Port(int(got.port)),
-                     files=[str(f) for f in got.files], detail=got.detail)
+                     files=[str(f) for f in got.files],
+                     effective=None if effective is None else [Port(int(p)) for p in effective], detail=got.detail)
 
 
 class SshAccess:
@@ -53,7 +54,13 @@ class SshAccess:
                         drift=change is None and int(table) not in ports, change=change)
 
     def owner(self) -> SshdOwner:
-        return owner_of(self._host.owner())
+        got = self._host.owner()                   # не узнать владельца — отказ, как прежде
+        try:
+            eff: Sequence[int] | None = self._host.effective()
+        except HostRefused as e:
+            log.info("sshd: порты по конфигу не прочитаны: %s", e)
+            eff = None                             # «не узнать», а не «портов нет»
+        return owner_of(got, eff)
 
     def port_busy(self, port: Port) -> Busy | None:
         got = self._host.port_busy(int(port))

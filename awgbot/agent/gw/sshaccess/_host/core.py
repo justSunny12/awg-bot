@@ -32,6 +32,9 @@ class Core:
     def owner(self) -> SshdOwner:
         return self._host.sshd_owner()
 
+    def effective(self) -> Sequence[int]:
+        return tuple(int(p) for p in self._host.sshd_effective())
+
     def omv_rules(self) -> int:
         return int(self._host.omv_firewall_rules())
 

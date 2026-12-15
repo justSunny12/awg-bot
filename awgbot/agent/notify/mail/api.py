@@ -13,8 +13,8 @@ from __future__ import annotations
 from typing import Annotated, Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, USERS, internal, rule
-from awgbot.agent.notify.mail.model import (Body, Box, CheckMark, Checked, Draft, FilePath, Letter, LetterKind,
-                                            ResumeWhere, Subject)
+from awgbot.agent.notify.mail.model import (Address, Body, Box, CheckMark, Checked, Draft, FilePath, Letter,
+                                            LetterKind, Provider, ResumeWhere, Subject)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Max, Min
 
@@ -56,6 +56,12 @@ class Api(Protocol):
         `failed{why: send, check, detail}`, и это тоже итог проверки. Ходит в сеть."""
 
     @read
+    @rule(ADMINS)
+    def provider(self, address: Address) -> Provider | None:
+        """Известный провайдер по домену адреса — код и его серверы; `None` — домен незнаком или адреса без `@`.
+        Домен сравнивается без учёта регистра. Мгновенная."""
+
+    @read
     @rule(USERS)
     def resume_where(self) -> ResumeWhere:
         """Куда слать код выхода из приостановки и включён ли выход письмом. Мгновенная."""
@@ -95,6 +101,6 @@ class Api(Protocol):
         `failed{why: send, check, detail}`. Ходит в сеть."""
 
 
-_ALL: Final = frozenset({"box", "last_check", "resume_where", "put", "forget", "check", "send_test",
+_ALL: Final = frozenset({"box", "last_check", "provider", "resume_where", "put", "forget", "check", "send_test",
                          "secret", "fallback_on", "send", "unread_take", "reply"})
 SERVED: Final = {"server": _ALL, "gateway": _ALL}

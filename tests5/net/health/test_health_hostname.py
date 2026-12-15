@@ -68,7 +68,7 @@ def test_a_too_long_name_is_cut_to_the_contract(tmp_path):
 def _resources(hostname: str | None) -> Resources:
     return Resources(cpu=Load(shown=12, centi=1234), ram=Load(shown=50, centi=5000), disk=None, disk_avail=700,
                      ram_total=1000, ram_available=500, disks=[Disk(mount="/", total=1000, used=300)], uptime=60,
-                     hostname=hostname, at=AT)
+                     hostname=hostname, at=AT, fresh=False)
 
 
 @pytest.mark.parametrize("hostname", ["awg-node-1", None])

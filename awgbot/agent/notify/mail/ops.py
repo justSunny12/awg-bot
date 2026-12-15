@@ -22,10 +22,10 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.notify.mail._net import Net, NetError
 from awgbot.agent.notify.mail._words import Words
-from awgbot.agent.notify.mail.model import (FALLBACK, IMAP_HOST, IMAP_PORT, NO_BOX, NO_FILE, NO_MAILBOX, READ,
-                                            RESUME_ADDRESS, RESUME_ON, SEND, SMTP_HOST, SMTP_PORT, Body, Box,
-                                            CheckMark, Checked, Draft, FilePath, Letter, LetterKind, ResumeWhere,
-                                            Subject)
+from awgbot.agent.notify.mail.model import (FALLBACK, IMAP_HOST, IMAP_PORT, NO_BOX, NO_FILE, NO_MAILBOX,
+                                            PROVIDERS, READ, RESUME_ADDRESS, RESUME_ON, SEND, SMTP_HOST, SMTP_PORT,
+                                            Body, Box, CheckMark, Checked, Draft, FilePath, Letter, LetterKind,
+                                            Provider, ResumeWhere, Subject)
 from awgbot.agent.notify.mail.store import Store
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Port, SysText, sys_text
@@ -133,6 +133,13 @@ class Mail:
         subject, body = self._words.probe_letter()
         self._deliver(box, box.login, subject, body, (), remember_fail=True)
         return True
+
+    def provider(self, address: str) -> Provider | None:
+        # домен в адресе пишут как угодно (`Box@Gmail.COM`), таблица — строчными
+        local, at, domain = address.strip().rpartition("@")
+        if not at or not local:
+            return None
+        return PROVIDERS.get(domain.lower())
 
     def resume_where(self) -> ResumeWhere:
         enabled = self.secret() is not None and bool(self._conf.get(RESUME_ON))

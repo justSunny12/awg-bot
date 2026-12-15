@@ -44,9 +44,15 @@ class PortOps:
                         drift=change is None and int(table) not in ports, change=change)
 
     def owner(self) -> SshdOwner:
-        got = self._ctx.host.owner()
+        got = self._ctx.host.owner()                 # не узнать владельца — отказ, как прежде
+        # порты по конфигу — только чтение `sshd -T`: конфиг sshd шлюза (и OMV, если он владеет им) не трогается
+        try:
+            eff: list[Port] | None = [Port(int(p)) for p in self._ctx.host.effective()]
+        except HostRefused as e:
+            log.info("шлюз: порты sshd по конфигу не прочитаны: %s", e)
+            eff = None                               # «не узнать», а не «портов нет»
         return SshdOwner(kind=owner_kind(str(got.kind)), port=None if got.port is None else Port(int(got.port)),
-                         files=[str(f) for f in got.files], detail=got.detail)
+                         files=[str(f) for f in got.files], effective=eff, detail=got.detail)
 
     def port_busy(self, port: Port) -> Busy | None:
         got = self._ctx.host.port_busy(int(port))

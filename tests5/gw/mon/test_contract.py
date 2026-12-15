@@ -120,7 +120,8 @@ def test_hardware_has_no_resources_of_its_own():
     """Ресурсы хоста ведёт `health`: у железа монитора нет процессора, памяти и диска (второй источник правды)."""
     fields = set(m.Hardware.__dataclass_fields__)
     assert not fields & {"cpu", "ram", "disk", "disk_pct", "ram_pct"}
-    assert {"hostname", "temp_mc", "power", "smart", "kernels_total", "kernels_missing", "module", "at"} == fields
+    assert {"hostname", "temp_mc", "power", "smart", "kernels_total", "kernels_missing", "module", "at",
+            "fresh"} == fields
 
 
 def test_the_power_word_is_one_optional_field_of_two_slices():

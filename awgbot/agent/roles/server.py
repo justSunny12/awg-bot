@@ -95,7 +95,9 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     mail = mail_build.build(of("notify.mail"), net=Smtp(), egress=egress, words=mail_words, copies=copies)
     ui: Plug[telegram_api.Ui] = Plug(telegram_serves.NoUi())
     telegram = telegram_build.build(of(telegram_build.NAME), host=telegram_core.Core(host), ui=ui, ui_dir=data / telegram_build.UI_WAIT)
-    health = health_build.build(of("health"), host=health_core.Core(host))
+    # период такта `monitor` — настройка планировщика: модулю её читать не своим объявлением
+    health = health_build.build(of("health"), host=health_core.Core(host),
+                                period=lambda: 60 * int(base.conf.get(settings_model.MONITOR_MINUTES)))
     dependents: Bind[tuple[users_needs.Dependents, ...]] = Bind("users.dependents")
     users = users_build.build(of("users"), identity=identity.api, access=access.api, dependents=dependents)
     peering: Bind[devices_needs.Peering] = Bind("devices.peering")

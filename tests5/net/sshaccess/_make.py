@@ -42,6 +42,9 @@ class Scene:
         self.listening = listening              # None — служба хоста отказывает (не узнать)
         self.owner: str | None = owner          # None — `sshd_owner` отказывает
         self.owner_detail = ""
+        # порты по конфигу (`sshd -T`): `None` — как слушает sshd; `effective_refused` — служба хоста отказывает
+        self.effective: tuple[int, ...] | None = None
+        self.effective_refused = False
         self.filter_on = filter_on
         self.busy: dict[int, str | None] = {}   # порт → имя процесса, который его слушает
         self.busy_unknown = False               # `port_busy` отказывает
@@ -58,7 +61,7 @@ class Scene:
         self.journal: list[tuple[str, dict[str, Any]]] = []
         h = self.host
         h.answer_with("host.sshd_listening", self._logged("host.sshd_listening", self._listening))
-        h.answer_with("host.sshd_effective", self._logged("host.sshd_effective", self._listening))
+        h.answer_with("host.sshd_effective", self._logged("host.sshd_effective", self._effective))
         h.answer_with("host.sshd_owner", self._logged("host.sshd_owner", self._owner))
         h.answer_with("host.omv_firewall_rules", self._logged("host.omv_firewall_rules", lambda: 0))
         h.answer_with("host.port_busy", self._logged("host.port_busy", self._busy))
@@ -86,6 +89,11 @@ class Scene:
         if self.listening is None:
             raise self.refusal("host.sshd_listening", "timeout")
         return tuple(self.listening)
+
+    def _effective(self) -> tuple[int, ...]:
+        if self.effective_refused:
+            raise self.refusal("host.sshd_effective")
+        return self.effective if self.effective is not None else self._listening()
 
     def _owner(self) -> SshdOwner:
         if self.owner is None:

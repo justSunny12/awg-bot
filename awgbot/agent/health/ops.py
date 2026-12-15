@@ -9,13 +9,16 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Final
+from dataclasses import replace
+from typing import Callable, Final
 
 from awgbot.agent.health import calc
 from awgbot.agent.health._host import Host
 from awgbot.agent.health.measure import Meter
-from awgbot.agent.health.model import ALERT_STREAK, KERNEL_NAMES, AwgModule, Boot, Hardware, Resources, Smart
+from awgbot.agent.health.model import (ALERT_STREAK, KERNEL_NAMES, AwgModule, Boot, Hardware, Resources, Smart,
+                                       fresh_age)
 from awgbot.agent.health.store import Store
+from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.host import HostRefused
 
@@ -27,11 +30,14 @@ _SMART: Final[dict[str, Smart]] = {"OK": "ok", "FAIL": "fail"}
 
 
 class Health:
-    def __init__(self, *, store: Store, host: Host, conf: Conf, meter: Meter) -> None:
+    def __init__(self, *, store: Store, host: Host, conf: Conf, meter: Meter, clock: Clock,
+                 period: Callable[[], int]) -> None:
         self._store: Final = store
         self._host: Final = host
         self._conf: Final = conf
         self._meter: Final = meter
+        self._clock: Final = clock
+        self._period: Final = period
         self._lock: Final = threading.Lock()
         self._boot: Boot | None = None
 
@@ -48,7 +54,14 @@ class Health:
     def resources(self) -> Resources | None:
         with self._store.snapshot():
             raw = self._store.metrics()
-        return calc.decode(raw)
+        got = calc.decode(raw)
+        if got is None:
+            return None
+        try:
+            age: float | None = (self._clock.now() - self._clock.parse(got.at)).total_seconds()
+        except ValueError:
+            age = None
+        return replace(got, fresh=fresh_age(age, int(self._period())))
 
     def measure(self) -> Resources:
         return self._meter.measure()

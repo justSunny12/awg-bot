@@ -54,11 +54,13 @@ class PortFact:
 @dataclass(frozen=True)
 class SshdOwner:
     """Кто владеет конфигом sshd; `port` — порт по мнению владельца (`None` — не узнать); `files` — файлы, по
-    которым владелец узнан; `detail` — найденная строка шапки от службы хоста (пусто, если её нет).
-    Где человеку менять порт, называет бот по `kind`."""
+    которым владелец узнан; `effective` — порты, которые sshd применил бы по конфигу (`sshd -T`, в его порядке;
+    `None` — не узнать: отказ службы хоста — не «портов нет»); `detail` — найденная строка шапки от службы хоста
+    (пусто, если её нет). Где человеку менять порт, называет бот по `kind`."""
     kind: OwnerKind
     port: Port | None
     files: list[HostPath]
+    effective: list[Port] | None
     detail: Annotated[SysText, Max(240)] = ""
 
 

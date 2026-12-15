@@ -27,6 +27,10 @@ class Host(Protocol):
         """Владелец конфига sshd."""
         ...
 
+    def effective(self) -> Sequence[int]:
+        """Порты, которые sshd применил бы по конфигу (`sshd -T`), в его порядке."""
+        ...
+
     def omv_rules(self) -> int:
         """Сколько правил файервола задано в OMV."""
         ...

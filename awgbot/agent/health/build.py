@@ -8,7 +8,9 @@
 - `sleep` — пауза окна замера процессора (`measure.WINDOW_S`) в `measure` и в первом такте процесса;
   тестам — своя, без настоящего ожидания;
 - `hostname` — имя машины для замера ресурсов (`Resources.hostname`), спрашивается каждым замером;
-  тестам — своё.
+  тестам — своё;
+- `period` — период такта `monitor` в секундах (настройка планировщика, не своя: её называет сборка роли), по нему
+  свежесть замера ресурсов (`Resources.fresh`); без умолчания.
 
 Модуль объявляет ядру: такт `health.measure` (период `monitor`, роли сервера и шлюза), шаг старта
 `health.boot_seen` (после подъёма сокета), замечания при запуске `parts_autostart` (обе роли, место строки —
@@ -38,12 +40,12 @@ from awgbot.agent.kernel.wiring import Base, Built, Remark, Start
 NAME = "health"
 
 
-def build(base: Base, *, host: Host, sleep: Callable[[float], None] = time.sleep,
+def build(base: Base, *, host: Host, period: Callable[[], int], sleep: Callable[[float], None] = time.sleep,
           hostname: Callable[[], str] = socket.gethostname) -> Built[Api]:
     store = Store(base.kernel, strict=base.strict)
     meter = Meter(store=store, host=host, conf=base.conf, clock=base.clock, events=base.events, role=base.role,
                   sleep=sleep, hostname=hostname)
-    ops = Health(store=store, host=host, conf=base.conf, meter=meter)
+    ops = Health(store=store, host=host, conf=base.conf, meter=meter, clock=base.clock, period=period)
 
     def boot_seen() -> None:
         starts.boot_seen(ops.boot(), store, base.events, base.role)

@@ -57,7 +57,7 @@ def resources(m: Metrics, cpu_load: Load | None, at: Moment, hostname: HostName 
     return Resources(cpu=cpu_load, ram=ram(m), disk=disk(m), disk_avail=None if m.data is None else m.data.avail,
                      ram_total=m.ram_total, ram_available=m.ram_available,
                      disks=[Disk(mount=d.mount, total=d.total, used=d.used) for d in m.disks],
-                     uptime=m.uptime, hostname=hostname, at=at)
+                     uptime=m.uptime, hostname=hostname, at=at, fresh=True)
 
 
 # ── запись последнего замера (`st_health.host_metrics`) ──────────────────────
@@ -92,7 +92,8 @@ def _load_in(v: object) -> Load | None:
 
 
 def decode(raw: str | None) -> Resources | None:
-    """Последний замер из записи; записи нет или она не по форме — `None`."""
+    """Последний замер из записи; записи нет или она не по форме — `None`. Свежесть в запись не идёт: её считает
+    читающий по возрасту `at`, здесь — `False`."""
     if not raw:
         return None
     try:
@@ -114,7 +115,7 @@ def decode(raw: str | None) -> Resources | None:
                      ram_total=None if ram_total is None else Bytes(ram_total),
                      ram_available=None if ram_available is None else Bytes(ram_available),
                      disks=disks, uptime=None if uptime is None else Seconds(uptime),
-                     hostname=_name_in(got.get("hostname")), at=Moment(got["at"]))
+                     hostname=_name_in(got.get("hostname")), at=Moment(got["at"]), fresh=False)
 
 
 __all__ = ["cpu", "decode", "disk", "encode", "free_mb", "load", "ram", "resources"]

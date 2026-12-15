@@ -14,7 +14,7 @@ WANT = {
     "boot": Want("read"),
     "resources": Want("read", ADMINS),
     "measure": Want("act", ADMINS, ON_HOST),
-    "awg_module": Want("read"),
+    "awg_module": Want("read", ADMINS),
     "hardware": Want("read"),
     "alert_streak": Want("read"),
 }

@@ -88,11 +88,24 @@ class Letter:
 LetterKind = Literal["probe", "alert", "copy", "code", "resumed"]     # какое письмо — для отметок и журнала
 
 
-# известные провайдеры: домен адреса → (imap, порт, smtp, порт); остальным серверы вводятся руками
-PROVIDERS: Final[Mapping[str, tuple[str, int, str, int]]] = {
-    "gmail.com": ("imap.gmail.com", 993, "smtp.gmail.com", 587),
-    "icloud.com": ("imap.mail.me.com", 993, "smtp.mail.me.com", 587),
-    "yandex.ru": ("imap.yandex.ru", 993, "smtp.yandex.ru", 587),
+ProviderCode = Literal["gmail", "icloud", "yandex"]      # известный почтовый провайдер; слова подсказки — у бота
+
+
+@dataclass(frozen=True)
+class Provider:
+    """Известный провайдер по домену адреса: код и его серверы."""
+    code: ProviderCode
+    imap_host: Host
+    imap_port: Port
+    smtp_host: Host
+    smtp_port: Port
+
+
+# известные провайдеры: домен адреса (строчными) → провайдер; остальным серверы вводятся руками
+PROVIDERS: Final[Mapping[str, Provider]] = {
+    "gmail.com": Provider("gmail", "imap.gmail.com", Port(993), "smtp.gmail.com", Port(587)),
+    "icloud.com": Provider("icloud", "imap.mail.me.com", Port(993), "smtp.mail.me.com", Port(587)),
+    "yandex.ru": Provider("yandex", "imap.yandex.ru", Port(993), "smtp.yandex.ru", Port(587)),
 }
 
 # причины отказа `failed{why}`

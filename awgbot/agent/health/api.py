@@ -40,7 +40,8 @@ class Api(Protocol):
     @read
     @rule(ADMINS)
     def resources(self) -> Resources | None:
-        """Последний замер ресурсов из состояния; `None` — ещё не мерили или запись не читается. Мгновенная."""
+        """Последний замер ресурсов из состояния; `None` — ещё не мерили или запись не читается. `fresh` — замер
+        не старше двух периодов такта (`monitor`). Мгновенная."""
 
     @act
     @rule(ADMINS, via=ON_HOST)
@@ -51,9 +52,10 @@ class Api(Protocol):
         формы, прежний замер остаётся."""
 
     @read(time="apply")
-    @internal
+    @rule(ADMINS)
     def awg_module(self) -> AwgModule:
-        """Модуль ядра AWG хоста (`host.awg_module`) — сверке поколения у переезда и обновлений."""
+        """Модуль ядра AWG хоста (`host.awg_module`) — сверке поколения у переезда и обновлений и администратору
+        (какой модуль загружен)."""
 
     @read(time="apply")
     @internal

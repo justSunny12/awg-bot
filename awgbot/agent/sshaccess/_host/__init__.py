@@ -25,6 +25,10 @@ class Host(Protocol):
         """Владелец конфига sshd."""
         ...
 
+    def effective(self) -> Sequence[int]:
+        """Порты, которые sshd применил бы по конфигу (`sshd -T`), в его порядке."""
+        ...
+
     def port_busy(self, port: int) -> PortHolder | None:
         """Кто слушает порт; `None` — свободен."""
         ...

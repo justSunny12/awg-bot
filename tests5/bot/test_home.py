@@ -224,7 +224,7 @@ def measured(monkeypatch) -> dict[str, Any]:
     async def start(self: Agent) -> None:
         got["health"] = self.module("health", health_api.Api).answer("measure", Resources(
             cpu=None, ram=None, disk=None, disk_avail=None, ram_total=None, ram_available=None, disks=[], uptime=None,
-            hostname=None, at="2026-11-01T15:00:00+03:00"))
+            hostname=None, at="2026-11-01T15:00:00+03:00", fresh=True))
         got["peers"] = self.module("peers", peers_api.Service).answer(
             "alive_refresh", Alive(ok=True, at="2026-11-01T15:00:00+03:00", down_since=None))
         await started(self)

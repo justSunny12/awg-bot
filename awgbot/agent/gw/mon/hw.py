@@ -135,7 +135,8 @@ def read(health: health_api.Api, static: Static, *, hostname: str, at: Moment) -
     temp, word = (None, None) if h is None else (h.temp_mc, h.throttled)
     power = None if word is None else Power(now=throttle_codes(word, NOW_BITS), ever=throttle_codes(word, EVER_BITS))
     shown = Hardware(hostname=hostname[:64], temp_mc=temp, power=power, smart=board.smart,
-                     kernels_total=board.kernels_total, kernels_missing=board.missing_names, module=module, at=at)
+                     kernels_total=board.kernels_total, kernels_missing=board.missing_names, module=module, at=at,
+                     fresh=True)
     return Read(shown=shown, kernels_missing=board.kernels_missing)
 
 
