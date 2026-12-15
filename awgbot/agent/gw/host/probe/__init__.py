@@ -84,13 +84,15 @@ class Prober:
         """Интерфейс аплинка, заданный настройкой; не задан — пусто (читается на каждом обращении)."""
         return reads.forced(self._conf.get(UPLINK_INTERFACE))
 
-    def uplink_if(self) -> str:
-        """Интерфейс аплинка; не нашли или не узнать — пусто."""
+    def uplink_if(self, *, link: str | None = None) -> str:
+        """Интерфейс аплинка; не нашли или не узнать — пусто. `link` — имя линка, уже прочитанное вызывающим
+        (такт перерезолва читает окружение обвязки один раз на оба интерфейса); нет — читается здесь."""
         named = self.uplink_named()
         if named:
             return named
-        env = reads.env(self._rig)
-        return reads.uplink_if(self._ifaces, reads.state(self._rig), reads.link_if(env))
+        if link is None:
+            link = reads.link_if(reads.env(self._rig))
+        return reads.uplink_if(self._ifaces, reads.state(self._rig), link)
 
     # ── обход ───────────────────────────────────────────────────────────────
     def probe(self) -> Probe:

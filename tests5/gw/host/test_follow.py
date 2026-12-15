@@ -220,3 +220,38 @@ def test_a_refused_control_link_write_can_be_retried_on_next_tick(tmp_path):
     assert scene.peer_sets == []
     st.tick("gw.host.follow")
     assert scene.peer_sets == [(LINK_IF, SRV_PUB, f"{MOVED_IP}:51821")]
+
+
+@pytest.mark.parametrize("when", ["before", "during_dns"])
+def test_a_held_apply_lock_keeps_the_control_link_untouched(tmp_path, monkeypatch, when):
+    """Применение документа держит замок — перерезолв линка не сверяет и не пишет: до DNS не спрашивает имя,
+    замок взяли за время DNS — не пишет в ядро."""
+    scene = Scene(uplink=None)
+    scene.link_age(600)
+    scene.dns.cache[NAME] = (MOVED_IP,)
+    st, _ = host_stand(tmp_path, scene)
+    lock = st.api._rs.lock
+    if when == "before":
+        assert lock.acquire(blocking=False)
+    else:
+        resolve = scene.dns.resolve4
+
+        def taken_during_resolution(host, timeout):
+            assert lock.acquire(blocking=False)
+            return resolve(host, timeout)
+        monkeypatch.setattr(scene.dns, "resolve4", taken_during_resolution)
+    try:
+        st.tick("gw.host.follow")
+    finally:
+        lock.release()
+    assert scene.dns.lookups == ([] if when == "before" else [NAME])
+    assert scene.peer_sets == []
+
+
+def test_the_tick_reads_the_plumbing_environment_once(tmp_path):
+    """Такт раз в минуту: окружение обвязки — одно чтение на аплинк и линк вместе."""
+    st, scene = host_stand(tmp_path)
+    before = scene.ops().count("link.gw_env")
+    st.tick("gw.host.follow")
+    assert scene.ops().count("link.gw_env") - before == 1, scene.ops()
+

@@ -228,6 +228,46 @@ def test_a_snapshot_laid_while_the_session_opens_still_carries_the_live_address(
     assert srv.take("snap").body["srv_ep"] == "192.0.2.25"
 
 
+def test_a_session_replaced_while_the_monitor_waits_gets_its_own_address(ch):
+    """Монитор прочёл адрес в прежней сессии, а пока ждал `snap_lock`, открылась новая: дельта новой сессии несёт
+    адрес, прочитанный для неё, а не прежний."""
+    old = ch.open()
+    ch.api.snapshot_put(snap())
+    old.take("snap")
+    live = ch.api._ctx.live
+    real = live.snap_lock
+    reads = iter(["192.0.2.21", "192.0.2.25", "192.0.2.25", "192.0.2.25"])
+    ch.scene.host.reset("link_peer").answer_with("link_peer", lambda: _peer(ch, next(reads)))
+
+    class Gate:
+        armed = False
+
+        def __enter__(self):
+            if Gate.armed and threading.current_thread() is putter:
+                Gate.armed = False
+                srv = ch.reopen()                     # сессия сменилась, пока монитор ждал замок
+                got.append(srv)
+                got.append(srv.take("snap"))
+            return real.__enter__()
+
+        def __exit__(self, *exc):
+            return real.__exit__(*exc)
+
+        def locked(self):
+            return real.locked()
+
+    got: list = []
+    live.snap_lock = Gate()
+    Gate.armed = True
+    putter = threading.Thread(target=ch.api.snapshot_put, args=(snap(lan_addr="192.168.50.7"),))
+    putter.start()
+    putter.join(15)
+    srv, first = got
+    assert first.body.get("srv_ep") == "192.0.2.25"
+    delta = srv.take("delta")
+    assert delta.body.get("srv_ep", "192.0.2.25") == "192.0.2.25", delta.body
+
+
 def test_the_host_is_never_asked_under_the_snapshot_lock(ch):
     """Адрес второй стороны спрашивается у службы хоста вне `snap_lock`: открытие сессии его не ждёт."""
     live = ch.api._ctx.live

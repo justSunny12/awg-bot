@@ -17,6 +17,7 @@ from awgbot.agent.gw.host.probe import Prober, reads
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.common import nets, srvaddr
+from awgbot.core.link.model import GwEnv
 from awgbot.core.iface.model import PeerState
 
 log = logging.getLogger("awgbot.gateway")
@@ -52,8 +53,9 @@ class Follower:
         self._ip_told: set[str] = set()          # аплинк, о котором сказано «Endpoint — адрес»: раз за запуск
 
     def tick(self) -> None:
-        self.follow()
-        self._follow_link()
+        env = reads.env(self._rig)                        # окружение обвязки — одно чтение на такт, на оба интерфейса
+        self._by_cache(link=reads.link_if(env))
+        self._follow_link(env)
 
     def follow(self) -> Followed:
         return self._by_cache()
@@ -86,8 +88,8 @@ class Follower:
         return True
 
     # ── такт ────────────────────────────────────────────────────────────────
-    def _by_cache(self) -> Followed:
-        iface = self._prober.uplink_if()
+    def _by_cache(self, *, link: str | None = None) -> Followed:
+        iface = self._prober.uplink_if(link=link)
         if not iface:
             return Followed("skip", "no_uplink")
         hs, age = reads.handshake(self._ifaces, iface, self._clock, UPLINK_STALE_S, future_stale=True)
@@ -115,8 +117,7 @@ class Follower:
         log.info("аплинк %s: адрес %s переехал — Endpoint %s:%s", iface, host, ip, port)
         return Followed("set")
 
-    def _link_target(self) -> _LinkTarget | None:
-        env = reads.env(self._rig)
+    def _link_target(self, env: GwEnv | None) -> _LinkTarget | None:
         if env is None:
             return None
         iface = reads.link_if(env)
@@ -142,10 +143,10 @@ class Follower:
             return None
         return _LinkTarget(iface, pub, host, port, peer.endpoint)
 
-    def _follow_link(self) -> None:
+    def _follow_link(self, env: GwEnv | None) -> None:
         if self._lock.locked():
             return
-        target = self._link_target()
+        target = self._link_target(env)
         if target is None:
             return
         ip = srvaddr.unicast(self._names.resolve4(target.host, RESOLVE_S))
@@ -155,7 +156,7 @@ class Follower:
         if not self._lock.acquire(blocking=False):
             return
         try:
-            if self._link_target() == target and self._set(target.iface, target.pub, ip, target.port, label="линк"):
+            if self._link_target(env) == target and self._set(target.iface, target.pub, ip, target.port, label="линк"):
                 log.info("линк %s: адрес %s переехал — Endpoint %s:%s", target.iface, target.host, ip, target.port)
         finally:
             self._lock.release()
