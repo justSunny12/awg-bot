@@ -484,9 +484,10 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
     assert {k: sorted(set(v)) for k, v in seen.items()} == allowed, seen
     # post_update_rescue — ловушка второй половины обновления: сбой мог случиться уже после запуска
     # сервиса, а прежний код возвращается и под core; restore_settle — возврат прерванной замены
-    # восстановления: служба хоста могла подняться на новых файлах или ждать перезапуска
-    assert callers == {"cmd_update", "update_guard_rollback", "cmd_update_revert",
-                       "post_update_rescue", "cmd_rollback", "cmd_restore_yes", "restore_settle"}, callers
+    # восстановления: служба хоста могла подняться на новых файлах или ждать перезапуска;
+    # prev_return_settle — доводка прерванного возврата из команды: под ней меняется код
+    assert callers == {"cmd_update", "update_guard_rollback", "cmd_update_revert", "post_update_rescue",
+                       "cmd_rollback", "cmd_restore_yes", "restore_settle", "prev_return_settle"}, callers
 
 
 # ── core_stop в путях смены кода ─────────────────────────────────────────────

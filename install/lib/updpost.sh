@@ -165,7 +165,10 @@ post_update_rescue() {  # ловушка второй половины обно�
         if [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]]; then
             warn "обновление прервалось (код $rc) — возвращаю прежнюю версию и поднимаю сервис"
             if prev_code_whole "$AWG_UPDATE_PREV"; then
-                # снимок этого прогона вернёт юниты сам; итог, отметки и метку для агента — исполнитель
+                # снимок этого прогона вернёт юниты сам; итог, отметки и метку для агента — исполнитель.
+                # Сигналы мимо и после снятия журнала — до запуска частей: иначе прерванный здесь
+                # отказ оставил бы службы стоять
+                PR_KEEP_SIGNALS=1
                 prev_return_begin rescue "$(tree_version "$INSTALL_DIR")" "$(tree_version "$AWG_UPDATE_PREV")" \
                     "$AWG_UPDATE_PREV" "$(prev_return_env)" "$data_back" ""
                 prev_return_run || true
