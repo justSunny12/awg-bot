@@ -129,6 +129,8 @@ def _bodies() -> dict[str, Callable[[], dict[str, Any]]]:
                     "why": reasons.pack_reason("upd", reasons.Reason("older", k="5.0.2"))},
         "rst_part": lambda: rst_part(),
         "rst_done": lambda: {"id": "abc123", "ok": False, "why": reasons.pack_reason("rst", reasons.Reason("rate", n=60))},
+        "call": lambda: {"id": HEX16, "req": '{"jsonrpc":"2.0","id":7,"method":"gw.channel.state","params":{}}'},
+        "ret": lambda: {"id": HEX16, "resp": '{"jsonrpc":"2.0","id":7,"result":{}}'},
     }
 
 

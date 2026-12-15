@@ -20,6 +20,7 @@ import stat
 from typing import Any, Callable, Final, Mapping, Sequence, cast
 
 from awgbot.agent.channels.telegram import api as telegram_api
+from awgbot.agent.gw.calls import model as calls_model
 from awgbot.agent.kernel.actlog import ActionLog
 from awgbot.agent.kernel.errors import WriteHeld
 from awgbot.agent.kernel.host import Flight, HostRefused, api_error
@@ -52,21 +53,26 @@ BOT: Final = "bot"                     # имя модуля бота на пр�
 #   bot   процесс юнита `awg-bot.service` (часть бота): актор человека `telegram:<id>` либо актор
 #         цикла интерфейса `adapter:<имя>` (подписка очереди, части интерфейса,
 #         отметка жизни)
-CLASSES: Final = frozenset({"cli", "bot"})
+#   server  сервер по каналу конфигурации шлюза (только у шлюза, не через сокет: `classify` его не даёт никому):
+#         нажатие во вкладке шлюза в боте сервера, строкой провода в слове `call` (`agent/gw/calls`); актор —
+#         только человек из чата. Вход правила тот же, что у бота: класс открыт там же, где `bot`
+CHANNEL: Final = calls_model.CLASS
+CLASSES: Final = frozenset({"cli", "bot", CHANNEL})
 ACTORS: Final[Mapping[str, tuple[str, ...]]] = {
     "cli": ("cli:root",),
     "bot": ("telegram:", "adapter:"),
+    CHANNEL: (calls_model.PERSON + ":",),
 }
-# Вход правила операции (`Rule.via`) → классы клиентов: `telegram` — `bot`; `cli` — `cli` (актор
-# `cli:root`). Пустой `via` — только у чтений: «через любого». Другой способ входа (место под него —
+# Вход правила операции (`Rule.via`) → классы клиентов: `telegram` — `bot` и сервер по каналу; `cli` — `cli`
+# (актор `cli:root`). Пустой `via` — только у чтений: «через любого». Другой способ входа (место под него —
 # форма актора `<поставщик>:<субъект>`) появится вместе со своим входом и классом; в 5.0.0 его нет.
 VIA_CLASSES: Final[Mapping[str, frozenset[str]]] = {
-    "telegram": frozenset({"bot"}),
+    "telegram": frozenset({"bot", CHANNEL}),
     "cli": frozenset({"cli"}),
 }
 # потоков исполнителя: терминал — человек; бот — чаты всех пользователей разом и одно длинное
-# ожидание очереди
-SHARES: Final[Mapping[str, int]] = {"cli": 2, "bot": 8}
+# ожидание очереди; сервер по каналу — своя доля у части канала (на сокете этого класса не бывает)
+SHARES: Final[Mapping[str, int]] = {"cli": 2, "bot": 8, CHANNEL: calls_model.SHARE}
 DIR_MODE: Final = 0o700
 SOCK_MODE: Final = 0o660                         # группа файла — основная группа бота: в группу агента его не включают
 
@@ -122,7 +128,8 @@ def dispatcher(built: Assembled, *, idem: DbIdem, log: ActionLog, flight: Flight
     и операции `@internal` (правило без ролей и без `anyone`): их зовут модули агента в своём процессе,
     с провода они не открыты никому, и их типы не обязаны проходить провод. Возможности в
     привете — имена модулей роли и слово роли. Авторизация — проверки `built.guard` над таблицей
-    `built.rules`; хук `refuse` — по `Refuse` выше. `idem` и `log` — хранилище ключей идемпотентности и
+    `built.rules`; хук `refuse` — по `Refuse` выше. Собранный диспетчер ставится и в место вызовов сервера по
+    каналу (`built.calls`, у шлюза): те же операции, права, ключи повтора и остановка. `idem` и `log` — хранилище ключей идемпотентности и
     журнал действий процесса: по одному на процесс, их создаёт вход процесса и отдаёт и сюда, и тактам —
     у двух хранилищ над одной базой были бы две метки процесса, и исполняющиеся записи одного второе
     читало бы прерванными. `flight` — признак «у службы хоста» её клиента (остановка процесса ждёт такие
@@ -142,7 +149,10 @@ def dispatcher(built: Assembled, *, idem: DbIdem, log: ActionLog, flight: Flight
         out.add(module.name, module.contract, module.api, only=wired,
                 clients={f"{module.name}.{op}": opened[op] for op in wired})
     # провод зовёт у диспетчера только его методы: обёртка их отдаёт, остановку решает сама
-    return cast(Dispatcher, _Halting(out, built.base.halt, flight if flight is not None else Flight()))
+    wrapped = cast(Dispatcher, _Halting(out, built.base.halt, flight if flight is not None else Flight()))
+    if built.calls is not None:
+        built.calls.plug(wrapped)                    # вызовы сервера по каналу — тем же диспетчером, с остановкой
+    return wrapped
 
 
 def _classes(built: Assembled, op: str, fn: object) -> frozenset[str]:

@@ -53,6 +53,7 @@ from awgbot.agent.identity import api as identity_api, events as identity_events
 from awgbot.agent.identity.store import schema as identity_schema
 from awgbot.agent.kernel.events.queue import Queue
 from awgbot.agent.kernel.wiring import AssemblyError, Base, Bind, Built, ModuleDef, Plug, Role, Writes
+from awgbot.proto.dispatch import Dispatcher
 from awgbot.agent.migration import api as migration_api, events as migration_events, model as migration_model
 from awgbot.agent.migration import store as migration_store
 from awgbot.agent.notify.eventq import api as eventq_api, model as eventq_model
@@ -207,7 +208,8 @@ class Assembled:
     провод агента ставит исполнение, когда бот подключился, и снимает его с соединением, без бота модуль канала
     видит исполнение «бота нет» владельца порта; `guard` — проверки прав и цель журнала действий для диспетчера
     провода (`access_build.guard` над модулем `access` этой же сборки): провод не сборка и исполнения `access`
-    сам не берёт."""
+    сам не берёт. `calls` — место диспетчера провода для вызовов сервера по каналу (у шлюза — `gw.calls`): провод
+    ставит туда собранный им диспетчер; у сервера места нет (`None`)."""
     role: Role
     base: Base
     modules: tuple[Built[object], ...]
@@ -216,6 +218,7 @@ class Assembled:
     writes: Bind[Writes]
     ui: Plug[telegram_api.Ui]
     guard: access_api.Guard
+    calls: Plug[Dispatcher | None] | None = None
 
     def of(self, name: str) -> Built[object]:
         """Собранный модуль по имени на проводе; нет — `AssemblyError`."""

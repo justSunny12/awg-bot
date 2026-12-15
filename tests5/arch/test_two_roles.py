@@ -44,7 +44,7 @@ def test_every_contract_serves_only_the_two_roles():
 
 
 def test_the_agent_wire_knows_the_terminal_and_the_bot_only():
-    assert serve.CLASSES == {"cli", "bot"}
+    assert serve.CLASSES == {"cli", "bot", "server"}
     assert set(serve.ACTORS) == set(serve.SHARES) == set(serve.CLASSES)
     assert set().union(*serve.VIA_CLASSES.values()) <= serve.CLASSES
 

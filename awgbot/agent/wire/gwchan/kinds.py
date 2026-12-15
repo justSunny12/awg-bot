@@ -33,7 +33,7 @@ Body = Mapping[str, Json]                        # тело слова по сл
 
 Side = Literal["gateway", "server"]              # кто шлёт
 Family = Literal["session", "snapshot", "cfg", "lists", "own", "svc", "keep", "rekey", "join", "upd",
-                 "restore"]
+                 "restore", "call"]
 Phase = Literal["first", "live", "join"]         # first — первое слово стороны; join — и в сессии сопряжения
 Kind = Literal[
     "hello", "role", "need_release", "ask", "ping", "pong", "snap", "delta", "cfg", "cfg_ack",
@@ -42,7 +42,7 @@ Kind = Literal[
     "link_next", "link_go", "link_cancel", "link_ack", "link_done",
     "join_eph", "join_ok", "join_wrong", "join_refused", "join_done", "join_done_ok", "installed",
     "upd", "upd_commit", "upd_revert", "upd_ack",
-    "rst_part", "rst_done"]
+    "rst_part", "rst_done", "call", "ret"]
 # поля `hello`, которые кладут части шлюза (отпечатки применённого, копия настроек, сопряжение); значение — Json.
 HelloPart = Literal["lists_hash", "svc_hash", "own_hash", "keep_hash", "keep_new", "keep_fresh", "join", "eph", "host"]
 
@@ -169,6 +169,10 @@ WORDS: Final[Mapping[Kind, Word]] = {
     "rst_part": Word("gateway", "restore", fields={"*": F("part")}),   # поля части — relay.py
     "rst_done": Word("server", "restore", fields={"id": F("str16"), "ok": F("bool"),
                                                  "why": F("reason_rst", need=False)}),
+    # ── вызов агента шлюза через сервер (форма тела — calls.py) ─────────────
+    # тело — строка провода агента как есть; только обычная сессия: в сессии сопряжения шлюз вызовов не исполняет
+    "call": Word("server", "call", pad=256, fields={"id": F("call_id"), "req": F("rpc")}),
+    "ret": Word("gateway", "call", pad=256, fields={"id": F("call_id"), "resp": F("rpc")}),
 }
 
 # перечни значений полей-слов (формы с тем же именем в forms.FORM_NAMES)

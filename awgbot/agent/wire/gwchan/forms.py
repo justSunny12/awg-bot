@@ -55,7 +55,8 @@ class FormError(ValueError):
 # (`reasons.py`), keep_items (объект; ключи не по форме внутри отброшены — `keep.clean`), keep_traffic,
 # own_events, own_items (список пар; негодные пары отброшены — `ownlists.clean`), own_upto, own_rejects,
 # svc_items, part. Составная форма над списком или объектом: значение другого типа — не по форме, а
-# негодные записи внутри — отброшены.
+# негодные записи внутри — отброшены. Вызов агента (`calls.py`): call_id (16 hex строчными), rpc (строка провода
+# агента, непустая, не длиннее `calls.RPC_MAX` байт — длиннее не по форме, без обрезки).
 FORM_NAMES: Final = (
     "int", "bool", "ver", "moment", "nonce", "b64key", "hex16", "hex16_or_empty", "hex64", "hex64_or_empty", "str16",
     "str32", "label", "host63", "join_id", "slot", "tag", "tag_or_empty", "digest_or_empty", "upd_id", "rekey_id",
@@ -64,7 +65,7 @@ FORM_NAMES: Final = (
     "snapshot", "snapshot_delta", "sec_server", "sec_env", "sec_link", "sec_mail", "sec_admin", "sec_bot",
     "sec_uplink", "section_reasons", "reason_lists", "reason_own", "reason_svc",
     "reason_rekey", "reason_upd", "reason_rst", "keep_items", "keep_traffic", "own_events", "own_items", "own_upto",
-    "own_rejects", "svc_items", "part")
+    "own_rejects", "svc_items", "part", "call_id", "rpc")
 # Таблица «имя формы → функция приведения» — тело этого файла и файлов составных форм, в договор не входит;
 # договор — имена `FORM_NAMES` и `take`. Сторож: `take` принимает ровно имена `FORM_NAMES` (прочее — `KeyError`),
 # и они же — ровно формы, названные в `kinds.WORDS`.
@@ -103,7 +104,7 @@ _INT_MAX: Final = 2 ** 63 - 1
 def _table() -> dict[str, Take]:
     """Таблица собирается при первом обращении: формы составных полей живут в файлах, которые сами берут
     словарь (`kinds`), и импорт при загрузке замкнул бы круг."""
-    from awgbot.agent.wire.gwchan import check, doc, keep, kinds, ownlists, reasons, snapshot
+    from awgbot.agent.wire.gwchan import calls, check, doc, keep, kinds, ownlists, reasons, snapshot
 
     def form(name: str, ok: Callable[[Json], bool]) -> Take:
         def take_(v: Json) -> Json:
@@ -302,6 +303,7 @@ def _table() -> dict[str, Take]:
         "reason_rekey": reason("rekey"), "reason_upd": reason("upd"), "reason_rst": reason("rst"),
         "keep_items": keep_items, "keep_traffic": keep_traffic, "own_events": own_events, "own_items": own_items,
         "own_upto": own_upto, "own_rejects": own_rejects, "svc_items": svc_items, "part": part,
+        "call_id": calls.call_id, "rpc": calls.rpc,
     }
     if set(t) != set(FORM_NAMES):                      # таблица и перечень имён — одно и то же (ошибка словаря)
         raise RuntimeError(sorted(set(t) ^ set(FORM_NAMES)))

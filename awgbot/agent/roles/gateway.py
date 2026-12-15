@@ -7,6 +7,7 @@ from awgbot.agent.channels.telegram import api as telegram_api, build as telegra
 from awgbot.agent.channels.telegram import serves as telegram_serves
 from awgbot.agent.channels.telegram._host import core as telegram_core
 from awgbot.agent.gw.ask import build as ask_build, needs as ask_needs
+from awgbot.agent.gw.calls import part as calls_part
 from awgbot.agent.gw.cfg import build as cfg_build, serves as cfg_serves
 from awgbot.agent.gw.channel import build as channel_build, needs as channel_needs
 from awgbot.agent.gw.host import build as gwhost_build
@@ -103,6 +104,9 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     keep = keep_build.build(of("gw.keep"), host=gw_host.api, kept=settings.api, ssh=gw_ssh.api, mail=mail.api, cfg=cfg.api,
                             join=join.api, ask=ask.api, channel=channel.api)
     upd = upd_build.build(of("gw.upd"), updates=updates.api, rekey=rekey.api, channel=channel.api)
+    # вызовы агента от сервера: часть канала, диспетчер ставит провод агента в `calls_seat`
+    calls_seat = calls_part.seat()
+    calls = calls_part.Part(channel=channel.api, identity=identity.api, seat=calls_seat)
     mon = mon_build.build(of("gw.mon"), host=mon_core.Core(host), gwhost=gw_host.api, channel=channel.api,
                           sshaccess=gw_ssh.api, lan=lan.api, own=own.api, svc=svc.api, cfg=cfg.api,
                           keep=keep.api, health=health.api, updates=updates.api, eventq=eventq.api,
@@ -121,7 +125,8 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     egress.put(mon_serves.Egress(mon.api))
     askers.put((rekey_serves.Asker(rekey.api), cfg_serves.Asker(cfg.api), keep_serves.Asker(keep.api)))
     parts.put((lan_serves.Part(lan.api), own_serves.Part(own.api), svc_serves.Part(svc.api),
-               rekey_serves.Part(rekey.api), join_serves.Part(join.api), cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api)))
+               rekey_serves.Part(rekey.api), join_serves.Part(join.api), cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api),
+               calls))
     rekey_join.put(join_serves.JoinSide(join.api))
     sweep.put(upd_serves.SweepGate(upd.api))
     join_past.put((cfg_serves.Past(cfg.api), keep_serves.Past(keep.api)))
@@ -131,7 +136,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
         mon)
     owners.put(settings_serves.Owners.of(built))
     return Assembled("gateway", base, built, rules, _served(found, "gateway"), writes, ui,
-                     access_build.guard(access))
+                     access_build.guard(access), calls=calls_seat)
 
 
 __all__ = ["gateway"]
