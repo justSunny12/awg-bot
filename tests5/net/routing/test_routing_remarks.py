@@ -45,7 +45,7 @@ def test_all_slots_down_is_one_remark_with_every_name(make):
 
 
 def test_a_single_dead_slot_is_not_all_down(make):
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True)])
+    w = make(settings=dict(ON), slots=[slot(1)])
     w.route.alive = {1}
     w.admin(1)
     w.run_start()
@@ -57,10 +57,11 @@ def test_a_single_dead_slot_is_not_all_down(make):
 
 
 def three(make, *, carrier: int = 1) -> World:
-    w = make(settings=dict(ON), slots=[slot(n, preferred=n == carrier) for n in (1, 2, 3)])
-    w.route.alive = {1, 2, 3}
+    w = make(settings=dict(ON), slots=[slot(n) for n in (1, 2, 3)])
+    w.route.alive = {carrier}                          # холодный старт берёт первого отвечающего
     w.admin(1)
     w.run_start()
+    w.route.alive = {1, 2, 3}
     for _ in range(4):
         w.tick("routing.liveness")
         w.clock.shift(seconds=31)
@@ -84,7 +85,7 @@ def test_gateway_lines_go_by_slot_number_with_the_carrier_among_them(make):
 def test_a_standby_in_replacement_counts_as_down_for_all_down(make):
     """Линк в карантине наружу не пускает: несущий лежит — РФ-доступа нет, хоть резервный и не зондировался."""
     w = two(make)
-    w.slot_list = [slot(s.id, preferred=s.preferred, replacing=s.id == 2) for s in w.slot_list]
+    w.slot_list = [slot(s.id, replacing=s.id == 2) for s in w.slot_list]
     w.route.alive = {2}
     assert _gw(w) == [("all_down", {"names": "gw1\ngw2"})]
     w.route.alive = {1, 2}

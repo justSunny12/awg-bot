@@ -109,7 +109,6 @@ def remove(ctx: Ctx, slot: int) -> Removed:
         with ctx.store.tx(immediate=True):
             _forget(ctx, row, rec)
             ctx.devices.gateway_put(DeviceId(row.device), False)
-        last = not ctx.store.rows.all()
         ctx.live.forget(row.id)
     token_left = False
     try:
@@ -120,7 +119,7 @@ def remove(ctx: Ctx, slot: int) -> Removed:
     sid = SlotId(row.id)
     _slot.later("сессия сопряжения", lambda: ctx.parts.join.forget(sid))
     _slot.later("сессии канала", lambda: ctx.parts.channel.drop(sid))
-    _slot.later("записи резолвера администратора", lambda: ctx.parts.gw.removed(sid, last))
+    _slot.later("записи резолвера администратора", lambda: ctx.parts.gw.removed(sid))
     _slot.later("адреса в туннеле", lambda: ctx.parts.lan.ensure())
     return Removed(device=DeviceId(row.device), name=name[:64], token_left=token_left)
 

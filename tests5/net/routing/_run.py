@@ -35,7 +35,7 @@ def after_probes(monkeypatch: Any, fn: Callable[[], None], run_tick: Callable[[]
 
 def one(make: Callable[..., World]) -> World:
     """Один пригодный слот, жив, несёт трафик; три такта позади."""
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True)])
+    w = make(settings=dict(ON), slots=[slot(1)])
     w.route.alive = {1}
     w.admin(1)
     w.run_start()

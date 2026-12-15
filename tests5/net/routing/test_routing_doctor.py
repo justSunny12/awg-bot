@@ -28,7 +28,7 @@ def _acct(up: int, dn: int, rules: int = ACCT_RULES) -> AcctImage:
 
 def _ready(make) -> World:
     """Всё на месте: обвязка, линк, политика (поставил такт живости), рубильник, наборы, учёт."""
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True)], base_link="awg-gw")
+    w = make(settings=dict(ON), slots=[slot(1)], base_link="awg-gw")
     w.route.alive = {1}
     w.admin(1)
     w.run_start()

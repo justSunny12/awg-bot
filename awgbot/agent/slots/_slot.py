@@ -110,7 +110,7 @@ def device_name(ctx: Ctx, device: int) -> str:
 
 def to_slot(ctx: Ctx, row: SlotRow, names: Mapping[int, str]) -> Slot:
     return Slot(id=SlotId(row.id), device=DeviceId(row.device), name=str(names.get(row.device, ""))[:64],
-                label=row.label[:32], link=IfName(row.link_if), preferred=row.preferred, lan_mode=row.lan_mode,
+                label=row.label[:32], link=IfName(row.link_if), lan_mode=row.lan_mode,
                 lan_subnets=[Net4(n) for n in row.lan_subnets], replacing=replacing(ctx, row.id),
                 usable=usable(ctx, row.id), created_at=Moment(row.created_at))
 

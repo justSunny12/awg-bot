@@ -39,7 +39,7 @@ def _after_the_job(w, n0: int) -> list[str]:
 
 def _restored(make, on: bool):
     """Мир «после восстановления»: линк обвязки процессу известен, выключатель — из копии; слот с живым путём."""
-    w = make(settings={ENABLED_KEY: on}, slots=[slot(1, preferred=True)])
+    w = make(settings={ENABLED_KEY: on}, slots=[slot(1)])
     w.route.alive = {1}
     w.nat.reset("covers").answer("covers", True)
     return w

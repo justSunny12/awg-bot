@@ -44,7 +44,7 @@ def test_a_slot_gone_without_release_has_its_table_dropped_once(make, case):
 
 def test_a_residue_from_a_former_life_is_dropped_by_one_image_read(make):
     w = two(make)
-    w.slot_list = [slot(1, preferred=True)]
+    w.slot_list = [slot(1)]
     w.restart()
     w.route.journal.clear()
     _tick(w)
@@ -56,7 +56,7 @@ def test_a_residue_from_a_former_life_is_dropped_by_one_image_read(make):
 
 def test_an_unread_image_drops_nothing_and_is_asked_again(make):
     w = two(make)
-    w.slot_list = [slot(1, preferred=True)]
+    w.slot_list = [slot(1)]
     w.restart()
     w.route.refuse("route.policy_state")
     w.route.journal.clear()
@@ -126,7 +126,7 @@ def test_a_failing_selfcheck_still_drops_the_table_of_a_gone_slot(make):
 
 
 def test_without_the_base_link_the_tick_calls_nothing(make):
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True)], base_link=None)
+    w = make(settings=dict(ON), slots=[slot(1)], base_link=None)
     w.route.alive = {1}
     w.route.slot_routes[2] = "awg-gw2"
     w.route.journal.clear()

@@ -49,15 +49,16 @@ def test_the_liveness_period_follows_its_setting(make):
     assert any(d.key == "app.routing.probe_seconds" for d in job.rethink), "период замера не пересчитывается"
 
 
-def test_the_cold_start_takes_the_preferred_usable_slot(make):
-    w = make(settings=dict(ON), slots=[slot(1), slot(2, preferred=True)])
-    w.route.alive = {1, 2}
+@pytest.mark.parametrize(("alive", "want"), [({1, 2}, 1), ({2}, 2)], ids=["both", "second"])
+def test_the_cold_start_takes_the_first_answering_usable_slot_by_number(make, alive, want):
+    w = make(settings=dict(ON), slots=[slot(1), slot(2)])
+    w.route.alive = alive
     w.run_start()
-    assert w.rt.active().slot == 2
+    assert w.rt.active().slot == want
 
 
 def test_the_cold_start_never_takes_a_slot_of_another_line(make):
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True, usable=False), slot(2)])
+    w = make(settings=dict(ON), slots=[slot(1, usable=False), slot(2)])
     w.route.alive = {1, 2}
     w.run_start()
     assert w.rt.active().slot == 2, "холодный старт выбрал шлюз чужой линии"
@@ -65,7 +66,7 @@ def test_the_cold_start_never_takes_a_slot_of_another_line(make):
 
 def test_a_slot_of_another_line_is_not_measured_and_not_named(make):
     w = _two(make)
-    w.slot_list = [slot(1, preferred=True), slot(2), slot(3, usable=False)]
+    w.slot_list = [slot(1), slot(2), slot(3, usable=False)]
     w.route.alive.add(3)
     w.tick("routing.liveness")
     assert {h.slot for h in w.rt.slots()} == {1, 2}, "слот чужой линии назван в живости"
@@ -146,7 +147,7 @@ def test_a_carrying_slot_whose_gateway_answers_without_a_way_out_is_path(make):
 def test_a_carrying_slot_turned_foreign_hands_the_traffic_over_with_line(make):
     w = _two(make)
     w.events("routing").clear()
-    w.slot_list = [slot(1, preferred=True, usable=False), slot(2)]
+    w.slot_list = [slot(1, usable=False), slot(2)]
     w.tick("routing.liveness")
     assert w.rt.active().slot == 2, "трафик остался на шлюзе чужой линии"
     ev = _seen(w, SWITCHED)
@@ -157,7 +158,7 @@ def test_no_usable_slot_left_dims_the_marking_and_says_line(make):
     """Намеренное изменение №12: живого своего нет — российский трафик с адреса сервера, слово `line`."""
     w = _two(make, alive=(1,))
     w.events("routing").clear()
-    w.slot_list = [slot(1, preferred=True, usable=False), slot(2, usable=False)]
+    w.slot_list = [slot(1, usable=False), slot(2, usable=False)]
     w.tick("routing.liveness")
     assert w.route.hooks == (), "маркировка не погашена: трафик уходит в шлюз чужой линии"
     ev = _seen(w, DOWN)
@@ -169,7 +170,7 @@ def test_no_usable_slot_left_dims_the_marking_and_says_line(make):
 
 def test_a_foreign_line_slot_keeps_its_table_and_policy(make):
     w = _two(make)
-    w.slot_list = [slot(1, preferred=True), slot(2, usable=False)]
+    w.slot_list = [slot(1), slot(2, usable=False)]
     w.tick("routing.liveness")
     assert 2 in w.route.slot_routes, "таблица слота чужой линии снята (линк и зонд слотов без пути)"
     assert w.route.ops("route.slot_drop") == []
@@ -186,7 +187,7 @@ def test_release_moves_the_traffic_away_and_the_tick_drops_the_slot_table_after_
 
 
 def test_release_of_the_last_slot_dims_the_marking(make):
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True)])
+    w = make(settings=dict(ON), slots=[slot(1)])
     w.route.alive = {1}
     w.admin(1)
     w.run_start()
@@ -199,7 +200,7 @@ def test_release_of_the_last_slot_dims_the_marking(make):
 def test_release_of_the_last_slot_turns_the_feature_off(make):
     """Как в 4.2.0: снят последний шлюз — функция выключена; назначенный позже шлюз не понесёт трафик, пока
     администратор не включит её сам. Уход не последнего слота настройку не трогает."""
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True)])
+    w = make(settings=dict(ON), slots=[slot(1)])
     w.route.alive = {1}
     w.admin(1)
     w.run_start()
@@ -412,7 +413,7 @@ def test_both_interfaces_of_the_moving_window_are_in_the_hooks(make):
 def _fresh(make) -> World:
     """Слот есть, самопроверка ещё не шла: положительный вердикт договор помнит, отрицательный — перепроверяет
     по сроку, поэтому маскарад задаётся до первой проверки."""
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True)])
+    w = make(settings=dict(ON), slots=[slot(1)])
     w.route.alive = {1}
     return w
 

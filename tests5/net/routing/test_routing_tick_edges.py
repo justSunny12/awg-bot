@@ -39,7 +39,7 @@ def test_a_slot_in_replacement_is_not_probed_for_the_start_remarks(make, n, mark
     """Слот в замене — недоступен без зонда: карантин наружу не пускает, и прежний выпуск, мерявший все слоты,
     давал строку и несущему, и резервному."""
     w = two(make)
-    w.slot_list = [slot(s.id, preferred=s.preferred, replacing=s.id == n) for s in w.slot_list]
+    w.slot_list = [slot(s.id, replacing=s.id == n) for s in w.slot_list]
     w.route.journal.clear()
     got = [(r.code, r.data.get("slot")) for r in w.built.remarks() if r.code in ("active_down", "standby_down")]
     assert _probes(w, mark) == 0, "линк в карантине зондируется"

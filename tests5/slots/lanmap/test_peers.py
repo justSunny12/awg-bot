@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import ipaddress
+import typing
 
 import pytest
 
@@ -131,3 +132,13 @@ def test_the_peers_of_a_missing_slot_are_refused(w):
     with pytest.raises(ApiError) as e:
         w.slots.peers(8)
     assert why(e) == ("failed", m.NO_SLOT)
+
+
+def test_the_link_of_subnets_has_no_switch_only_transit_on_two_slots(w):
+    """Связь подсетей без выключателя: соседи есть, как только VPN-транзит включён хотя бы у двух пригодных слотов;
+    среди причин, почему её нет, настройки нет, и выключателя среди объявлений модуля тоже нет."""
+    _three(w, t3=False)
+    assert [p.slot for p in w.slots.peers(1).peers] == [2]
+    assert w.slots.peers(3).off == "transit"
+    assert set(typing.get_args(m.PeersOff)) == {"", "off", "transit", "few", "line"}
+    assert not [d.key for d in m.SETTINGS if d.limits.kind == "bool"], "у слотов появился выключатель"

@@ -33,7 +33,7 @@ class Run:
     def __init__(self, make: Callable[..., World], slots: list[Any] | None = None, alive: tuple[int, ...] = (1, 2),
                  settings: dict[str, object] | None = None) -> None:
         self.w = make(settings={**ON, **SPARSE, **(settings or {})},
-                      slots=slots or [slot(1, preferred=True), slot(2)])
+                      slots=slots or [slot(1), slot(2)])
         self.w.route.alive = set(alive)
         self.w.admin(1)
         self.w.run_start()
@@ -53,7 +53,7 @@ class Run:
         return sum(1 for op, a in self.w.route.journal if op == "route.probe" and a["mark"] == mark)
 
     def put(self, n: int, *, replacing: bool) -> None:
-        self.w.slot_list = [slot(s.id, preferred=s.preferred, replacing=replacing) if s.id == n else s
+        self.w.slot_list = [slot(s.id, replacing=replacing) if s.id == n else s
                             for s in self.w.slot_list]
 
     def fresh_ok(self, n: int) -> None:
@@ -167,7 +167,7 @@ def test_a_long_standby_replacement_is_not_said_down(make):
 def test_a_carrier_in_replacement_is_not_probed_dims_and_is_said_gateway_down_once(make, dark, shaking):
     """Первый такт после выдачи команды — рукопожатия нет; рукопожатие свежее (новое устройство на ключах токена) —
     вердикт тот же: замер в карантине — не замер."""
-    r = Run(make, slots=[slot(1, preferred=True)], alive=(1,))
+    r = Run(make, slots=[slot(1)], alive=(1,))
     r.tick(3)
     assert r.w.route.hooks != ()
     r.w.route.journal.clear()
@@ -209,7 +209,7 @@ def test_a_replacement_ended_during_the_probes_is_unknown_for_the_tick(make, mon
 
 
 def test_a_carrier_whose_replacement_ended_during_the_probes_stays_the_carrier(make, monkeypatch):
-    r = Run(make, slots=[slot(1, preferred=True)], alive=(1,))
+    r = Run(make, slots=[slot(1)], alive=(1,))
     r.tick(3)
     r.put(1, replacing=True)
     r.tick()
@@ -233,41 +233,43 @@ def test_a_cancelled_replacement_probes_the_slot_itself_at_once(make):
 
 # ── порядок выбора ───────────────────────────────────────────────────────────
 
-def _c(n: int, *, preferred: bool = False, replacing: bool = False) -> Cand:
-    return Cand(slot=n, link=f"awg-gw{n}", preferred=preferred, replacing=replacing, name=f"gw{n}", born="")
+def _c(n: int, *, replacing: bool = False) -> Cand:
+    return Cand(slot=n, link=f"awg-gw{n}", replacing=replacing, name=f"gw{n}", born="")
 
 
 def test_a_slot_in_replacement_is_last_in_the_order():
-    got = act_mod.ranked([_c(1, preferred=True, replacing=True), _c(3), _c(2)])
+    got = act_mod.ranked([_c(1, replacing=True), _c(3), _c(2)])
     assert [g.slot for g in got] == [2, 3, 1]
-    got = act_mod.ranked([_c(1), _c(2, preferred=True)], keep=_c(1))
+    got = act_mod.ranked([_c(1), _c(2)], keep=_c(2))
     assert [g.slot for g in got] == [2, 1], "без замен порядок сдвинулся"
-    got = act_mod.ranked([_c(2, replacing=True), _c(1, preferred=True, replacing=True)])
+    got = act_mod.ranked([_c(1), _c(2, replacing=True)], keep=_c(2, replacing=True))
+    assert [g.slot for g in got] == [1, 2], "прежний несущий в замене обогнал живой слот"
+    got = act_mod.ranked([_c(2, replacing=True), _c(1, replacing=True)])
     assert [g.slot for g in got] == [1, 2]
 
 
 def test_the_cold_start_neither_probes_nor_falls_back_to_a_slot_in_replacement(make):
-    r = Run(make, slots=[slot(1, preferred=True, replacing=True), slot(2)], alive=())
+    r = Run(make, slots=[slot(1, replacing=True), slot(2)], alive=())
     assert r.probes(1) == 0
     assert r.c.store.get(ACTIVE) == "2"
 
 
 def test_the_tick_choice_with_nobody_answering_skips_a_slot_in_replacement(make):
-    r = Run(make, slots=[slot(1, preferred=True, replacing=True), slot(2)], alive=())
+    r = Run(make, slots=[slot(1, replacing=True), slot(2)], alive=())
     r.c.store.put(ACTIVE, "")
     r.tick()
     assert r.c.store.get(ACTIVE) == "2"
 
 
 def test_the_tick_choice_when_all_are_in_replacement_is_the_first(make):
-    r = Run(make, slots=[slot(1, preferred=True, replacing=True), slot(2, replacing=True)], alive=())
+    r = Run(make, slots=[slot(1, replacing=True), slot(2, replacing=True)], alive=())
     r.c.store.put(ACTIVE, "")
     r.tick()
     assert r.c.store.get(ACTIVE) == "1"
 
 
 def test_release_with_the_rest_unavailable_goes_to_a_slot_not_in_replacement(make):
-    r = Run(make, slots=[slot(1), slot(2, preferred=True), slot(3)], alive=(1,))
+    r = Run(make, slots=[slot(1), slot(2), slot(3)], alive=(1,))
     r.tick(8)
     assert r.c.store.get(ACTIVE) == "1"
     r.put(2, replacing=True)

@@ -142,7 +142,7 @@ def data_root(root: Path) -> Path:
 def slot(n: int, *, device: int | None = None, name: str = "", label: str = "") -> Slot:
     """Строка слота `n`: устройство слота — `100 + n`, линк — `awglink<n>`."""
     return Slot(id=n, device=device if device is not None else 100 + n, name=name or f"Gw{n}",  # type: ignore[arg-type]
-                label=label, link=IfName(f"awglink{n}"), preferred=n == 1, lan_mode=False, lan_subnets=[],
+                label=label, link=IfName(f"awglink{n}"), lan_mode=False, lan_subnets=[],
                 replacing=False, usable=True, created_at=at(T0))
 
 

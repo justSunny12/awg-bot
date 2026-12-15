@@ -1,14 +1,15 @@
 """smb.py — «SMB в туннеле»: имена SMB-серверов локальных сетей шлюзов устройствам администратора через
 резолвер администратора.
 
-Шлюзы присылают службы своих сетей (`svc`); при включённом тумблере сервер отдаёт их резолверу администратора
-записями (`resolver.admin_records_put`) — в адресах в туннеле сети слота: настоящие через туннель не открываются, а
-одинаковые за разными шлюзами так видны оба. Резолвер администратора отвечает только устройствам администратора —
-поэтому нужен фильтр входа (без него имена увидят все пользователи); подсети обзора — подсети пользователей и
-каждый адрес устройства администратора (/32: приложение на macOS ставит туннелю /32). Включить нельзя без своего
-резолвера пользователей, поднятого резолвера администратора и фильтра входа (`failed{why: smb}`); «не узнать» —
-`unavailable`, а не «нельзя». Поставленные записи — отпечатком `smb_tunnel_applied` (`-` — записей нет); тот же
-набор после отказа не пробуется чаще паузы.
+Шлюзы присылают службы своих сетей (`svc`); сервер отдаёт их резолверу администратора записями
+(`resolver.admin_records_put`) — в адресах в туннеле сети слота: настоящие через туннель не открываются, а
+одинаковые за разными шлюзами так видны оба. Выключателя нет: записи стоят, когда ничто не мешает, и снимаются,
+когда мешает. Мешают — нет своего резолвера пользователей, резолвер администратора не поднят, фильтр входа
+выключен: резолвер администратора отвечает только устройствам администратора, пока фильтр входа отсекает прочих,
+без фильтра имена увидели бы все пользователи. Подсети обзора — подсети пользователей и каждый адрес устройства
+администратора (/32: приложение на macOS ставит туннелю /32). Чего-то не узнать при остальном в порядке —
+записи не трогаются; чтение «что мешает» тогда — `unavailable`, а не «мешает». Поставленные записи — отпечатком
+`smb_tunnel_applied` (`-` — записей нет); тот же набор после отказа не пробуется чаще паузы.
 """
 from __future__ import annotations
 
@@ -19,10 +20,9 @@ from dataclasses import dataclass, field
 from typing import Final
 
 from awgbot.agent.kernel.host import HostRefused, api_error
-from awgbot.agent.resolver.model import Record
-from awgbot.agent.settings.model import UNWRITABLE
+from awgbot.agent.resolver.model import Admin, Record
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.model import SMB, SMB_TUNNEL, SmbBlock, SmbTunnel
+from awgbot.agent.slots.model import SmbBlock, SmbTunnel
 from awgbot.agent.slots.snapshot.sess import Memory
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.slots.snapshot import svc as peers
@@ -44,16 +44,12 @@ class Fail:
     at: float = 0.0
 
 
-def on(ctx: Ctx) -> bool:
-    return bool(ctx.conf.get(SMB_TUNNEL))
-
-
 def _unknown(op: str) -> ApiError:
     return api_error(HostRefusal(op=op, code="unavailable"))
 
 
 def blocker(ctx: Ctx) -> SmbBlock:
-    """Что мешает включить; ничего — пусто. Не узнать — `unavailable`."""
+    """Что мешает записям; ничего — пусто. Не узнать — `unavailable`."""
     users = ctx.resolver.users()
     if users.installed is None:
         raise _unknown("dns.users_state")
@@ -68,6 +64,15 @@ def blocker(ctx: Ctx) -> SmbBlock:
     if enabled is None:
         raise _unknown("fw.enabled")
     return "" if enabled else "filter"
+
+
+def _clear(ctx: Ctx, admin: Admin) -> bool | None:
+    """Ничто не мешает записям — `True`; мешает хоть что-то из известного — `False`; прочее не узнать — `None`.
+    Известная помеха решает и при неузнанном остальном: записи снимаются, раз им уже есть что мешает."""
+    got = (ctx.resolver.users().installed, admin.serving, ctx.filter.get().enabled())
+    if False in got:
+        return False
+    return None if None in got else True
 
 
 def items(ctx: Ctx, mem: Memory) -> list[services.Service]:
@@ -88,19 +93,21 @@ def nets(ctx: Ctx) -> list[str]:
 
 
 def sync(ctx: Ctx, mem: Memory, fail: Fail, force: bool = False) -> bool:
-    """Свести записи резолвера администратора со службами слотов и тумблером. Ответ — записи менялись."""
+    """Свести записи резолвера администратора со службами слотов и тем, что им мешает. Ответ — записи
+    менялись."""
     return _sync(ctx, mem, fail, force)[1]
 
 
 def _sync(ctx: Ctx, mem: Memory, fail: Fail, force: bool) -> tuple[bool, bool]:
-    """(записи стоят как надо, менялись ли). Резолвера администратора нет (или не узнать), фильтр входа не
-    узнать — ничего не трогается."""
-    if ctx.resolver.admin().installed is not True:
+    """(записи стоят как надо, менялись ли). Резолвера администратора нет (или не узнать) — записывать некуда;
+    помеху не узнать — ничего не трогается."""
+    admin = ctx.resolver.admin()
+    if admin.installed is not True:
         return False, False
-    enabled = ctx.filter.get().enabled() if on(ctx) else False
-    if enabled is None:
+    clear = _clear(ctx, admin)
+    if clear is None:
         return False, False                               # не узнать — записи не трогаем
-    got = items(ctx, mem) if on(ctx) and enabled else []
+    got = items(ctx, mem) if clear else []
     addrs = nets(ctx) if got else []
     feed = services.feed_hash(got)[:16] if got else ""
     digest = hashlib.sha256(f"{feed}|{','.join(addrs)}".encode()).hexdigest()[:16] if got else NONE
@@ -128,49 +135,15 @@ def _sync(ctx: Ctx, mem: Memory, fail: Fail, force: bool) -> tuple[bool, bool]:
 
 def state(ctx: Ctx) -> SmbTunnel:
     applied = (ctx.store.state.text("smb_tunnel_applied") or NONE) != NONE
-    return SmbTunnel(on=on(ctx), blocked=blocker(ctx), applied=applied)
-
-
-def put(ctx: Ctx, mem: Memory, fail: Fail, turn_on: bool) -> bool:
-    """Тумблер: включить можно только когда ничто не мешает; записи — сразу (выключение их снимает). `False` —
-    тумблер переставлен, а записи не встали."""
-    if turn_on:
-        why = blocker(ctx)
-        if why:
-            raise ApiError("failed", {"why": SMB, "smb": why})
-    try:
-        ctx.conf.put(SMB_TUNNEL, bool(turn_on))
-    except OSError as e:
-        raise ApiError("failed", {"why": UNWRITABLE, "file": SMB_TUNNEL.file, "line": _line(e)}) from None
-    return _sync(ctx, mem, fail, True)[0]
+    return SmbTunnel(blocked=blocker(ctx), applied=applied)
 
 
 def slot_on(ctx: Ctx, mem: Memory, row: SlotRow) -> bool:
-    """Службы слота сейчас у резолвера администратора: тумблер, фильтр входа, резолвер поставлен, слот на связи.
-    Фильтр входа не узнать — порт отвечает `None` (отказов по договору у него нет): служб у резолвера не числим."""
-    enabled = ctx.filter.get().enabled()
-    return (on(ctx) and enabled is True and ctx.resolver.admin().installed is True
-            and peers.seen_recent(ctx, mem, row.id))
+    """Службы слота сейчас у резолвера администратора: резолвер поставлен, ничто не мешает, слот на связи. Чего-то
+    не узнать — порты отвечают `None` (отказов по договору у них нет): служб у резолвера не числим."""
+    admin = ctx.resolver.admin()
+    return admin.installed is True and _clear(ctx, admin) is True and peers.seen_recent(ctx, mem, row.id)
 
 
-def removed(ctx: Ctx, mem: Memory, fail: Fail, last: bool) -> None:
-    """Слот снят: его службы уходят из записей; снят последний — тумблер выключается молча."""
-    if last and on(ctx):
-        try:
-            ctx.conf.put(SMB_TUNNEL, False)
-        except OSError as e:
-            log.warning("slots: «SMB в туннеле» после снятия последнего шлюза не выключен: %s", e)
-    sync(ctx, mem, fail, force=True)
-
-
-def _line(e: OSError) -> int:
-    """Строка файла, на которой запись отказала (файл правили руками); 0 — неизвестна."""
-    mark = getattr(e.__cause__, "problem_mark", None)
-    try:
-        return max(0, int(getattr(mark, "line", -1)) + 1)
-    except (TypeError, ValueError):
-        return 0
-
-
-__all__ = ["FAIL_PAUSE_S", "Fail", "blocker", "items", "nets", "on", "put", "removed", "slot_on", "state", "sync"]
+__all__ = ["FAIL_PAUSE_S", "Fail", "blocker", "items", "nets", "slot_on", "state", "sync"]
 

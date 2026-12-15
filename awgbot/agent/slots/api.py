@@ -92,13 +92,6 @@ class Api(Protocol):
 
     @act
     @rule(ADMINS, via=CHAT)
-    def prefer(self, slot: SlotId | None) -> None:
-        """Предпочтительный слот; `None` — нет. Только признак: трафик не перекладывает ни сразу, ни тактом.
-        Признак читает маршрутизация, когда выбирает несущего: несущего нет (холодный старт, первый слот) либо
-        он недоступен или уходит, — тогда среди равно живых первым идёт предпочтительный."""
-
-    @act
-    @rule(ADMINS, via=CHAT)
     def label(self, slot: SlotId, label: Label) -> None:
         """Подпись места: пробелы схлопываются, длиннее 20 знаков — режется; пустая, «-» или «—» — снять. Слово
         `role` шлюзу уходит заново."""
@@ -282,21 +275,15 @@ class Api(Protocol):
     @read
     @rule(ADMINS)
     def smb_tunnel(self) -> SmbTunnel:
-        """«SMB в туннеле»: тумблер и что мешает его включить (состояние резолвера администратора — у
-        `resolver`; не узнать — `unavailable`)."""
-
-    @act(time="script")
-    @rule(ADMINS, via=CHAT)
-    def smb_tunnel_put(self, on: bool) -> bool:
-        """«SMB в туннеле»: имена SMB-служб за шлюзами — устройствам администратора. Ответ — записи резолвера
-        администратора поставлены (сняты); `False` — тумблер переставлен, а записи не встали. Включить нельзя —
-        `failed{why: smb}` (`data.smb`); тумблер не записан — отказ настроек, тумблер и записи прежние."""
+        """«SMB в туннеле» — имена SMB-служб за шлюзами устройствам администратора: что мешает записям (пусто —
+        ничего, записи ставятся сами), стоят ли они (состояние резолвера администратора — у `resolver`; не
+        узнать — `unavailable`)."""
 
     @act(time="script")
     @internal
     def smb_sync(self) -> bool:
-        """Свести записи резолвера администратора со службами слотов и тумблером — модулю выше, чей факт
-        сменился (фильтр входа). `True` — записи менялись."""
+        """Свести записи резолвера администратора со службами слотов и тем, что мешает им, — модулю выше, чей
+        факт сменился (фильтр входа). `True` — записи менялись."""
 
     @read
     @rule(ADMINS)
@@ -453,8 +440,8 @@ _READS: Final = frozenset({"list", "get", "can_add", "base_link", "by_device", "
                            "smb", "smb_tunnel", "own_lists", "keep", "keep_block", "joins", "join", "join_wait",
                            "join_command", "join_peek", "candidates", "bot", "token_slots", "old_uplink", "fw_links",
                            "channel_ports", "trusted_addresses"})
-_ACTS: Final = frozenset({"base_link_put", "prefer", "label", "remove", "device_put", "ping", "rekey", "rekey_cancel", "channel_touch",
-                          "say", "lan_nets", "lan_mode", "feeds_put", "smb_tunnel_put", "smb_sync",
+_ACTS: Final = frozenset({"base_link_put", "label", "remove", "device_put", "ping", "rekey", "rekey_cancel", "channel_touch",
+                          "say", "lan_nets", "lan_mode", "feeds_put", "smb_sync",
                           "keep_device_moved", "join_issue", "join_code", "join_cancel", "join_bot_put", "bot_put"})
 # модуль есть только в сборке сервера
 SERVED: Final = {"server": _READS | _ACTS}

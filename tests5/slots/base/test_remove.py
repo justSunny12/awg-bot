@@ -140,14 +140,6 @@ def test_removing_twice_is_refused_the_second_time(w):
     assert w.trail.names() == [], "повтор снятия снова звал порт или службу хоста"
 
 
-def test_the_preferred_slot_removed_leaves_no_preferred(w):
-    w.usable_slot(1)
-    w.usable_slot(2, preferred=True)
-    with w.admin_acts():
-        w.slots.remove(2)
-    assert [(s.id, s.preferred) for s in w.slots.list()] == [(1, False)]
-
-
 def test_removing_a_slot_emits_no_event(w):
     """О снятом слоте верхние узнают своими тактами по коммиту; администратор видит итог сам."""
     _two(w)

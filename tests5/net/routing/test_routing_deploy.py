@@ -89,7 +89,7 @@ def test_a_second_provision_while_running_is_busy_and_starts_nothing(make):
 
 
 def test_the_tick_after_success_writes_the_link_settles_and_says_once(make):
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True)])
+    w = make(settings=dict(ON), slots=[slot(1)])
     w.route.alive = {1}
     _accept(w)
     n0 = len(w.route.journal)
@@ -226,7 +226,7 @@ def test_every_accepted_provision_ends_in_exactly_one_event(make, outcome):
 
 
 def test_an_unknown_selfcheck_keeps_the_working_verdict_and_rechecks(make):
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True)])
+    w = make(settings=dict(ON), slots=[slot(1)])
     w.route.alive = {1}
     w.run_start()
     assert _engine(w).working is True
@@ -240,7 +240,7 @@ def test_an_unknown_selfcheck_keeps_the_working_verdict_and_rechecks(make):
 
 
 def test_subject_reads_no_host_without_memory_and_the_start_fills_it(make):
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True)])
+    w = make(settings=dict(ON), slots=[slot(1)])
     w.route.alive = {1}
     assert working(w.rt._core) is False
     assert w.route.ops("route.facts") == []

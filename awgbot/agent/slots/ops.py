@@ -4,7 +4,7 @@
 исполняются здесь; прочие — частью, которой они принадлежат (`_ports.py`), тем же вызовом. Порция каждой
 операции — таблица в докстроке `build.py`.
 
-Основа сама: перечень и строка слота, потолок, линк обвязки, слот устройства, предпочтительный, подпись, снятие,
+Основа сама: перечень и строка слота, потолок, линк обвязки, слот устройства, подпись, снятие,
 переезд слота на другую запись, «обновить» карточки чужой линии, последний снимок, адреса, которым доверяют
 шлюзы, «вход документа изменился» верхнего (`channel_touch`: пересчёт и доставка — частью документа, слово
 `role` — каналом).
@@ -62,13 +62,6 @@ class Slots:
         ids = [int(d.id) for d in c.devices.pair(device)] or [int(device)]
         row = c.store.rows.of_devices(ids)
         return None if row is None else SlotId(row.id)
-
-    def prefer(self, slot: SlotId | None) -> None:
-        c = self._ctx
-        with c.store.tx(immediate=True):
-            if slot is not None:
-                _slot.row_of(c, slot)
-            c.store.rows.preferred_put(None if slot is None else int(slot))
 
     def label(self, slot: SlotId, label: Label) -> None:
         c = self._ctx
@@ -208,9 +201,6 @@ class Slots:
 
     def smb_tunnel(self) -> SmbTunnel:
         return self._ctx.parts.gw.smb_tunnel()
-
-    def smb_tunnel_put(self, on: bool) -> bool:
-        return self._ctx.parts.gw.smb_tunnel_put(on)
 
     def smb_sync(self) -> bool:
         return self._ctx.parts.gw.smb_sync()

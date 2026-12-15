@@ -22,7 +22,6 @@ class Cand:
     момент заведения строки слота (поколение номера)."""
     slot: int
     link: str
-    preferred: bool
     replacing: bool
     name: str
     born: str

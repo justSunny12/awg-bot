@@ -276,15 +276,15 @@ class Slots(LinkFacts, People):
         """Имя, порт и /30 линка слота `n` — по настройкам этого стенда."""
         return link_of(n, self._settings)
 
-    def _row(self, n: int, device: Any, *, preferred: bool, lan: Sequence[str], label: str, lan_mode: bool,
+    def _row(self, n: int, device: Any, *, lan: Sequence[str], label: str, lan_mode: bool,
              line: Mapping[str, object] | None) -> Gw:
         from awgbot.agent.kernel.state import State
         link, port, cidr = self._link_of(n)
         self._links[n] = (link, port, cidr)
         with self.kernel.tx(immediate=True, owner="slots") as cur:
-            cur.execute("INSERT INTO gateways (id, device_id, link_if, link_port, link_cidr, preferred, lan_subnets, "
-                        "label, lan_mode, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (n, int(device), link, port, cidr, 1 if preferred else 0, " ".join(lan), label,
+            cur.execute("INSERT INTO gateways (id, device_id, link_if, link_port, link_cidr, lan_subnets, "
+                        "label, lan_mode, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (n, int(device), link, port, cidr, " ".join(lan), label,
                          1 if lan_mode else 0, self.clock.moment()))
             self.devices.gateway_put(device, True)
             if line is not None:
@@ -302,18 +302,18 @@ class Slots(LinkFacts, People):
         if self._running():
             self.built.api._ctx.parts.channel.relisten()
 
-    def usable_slot(self, n: int, device: Any = None, *, preferred: bool = False, lan: Sequence[str] = (),
+    def usable_slot(self, n: int, device: Any = None, *, lan: Sequence[str] = (),
                     label: str = "", lan_mode: bool = False) -> Gw:
         """Слот, заведённый сопряжением (заменитель): строка, признак шлюза, конфиг линка на хосте."""
         device = self.admin_device(f"Pi{n}") if device is None else device
-        return self._row(n, device, preferred=preferred, lan=lan, label=label, lan_mode=lan_mode, line=None)
+        return self._row(n, device, lan=lan, label=label, lan_mode=lan_mode, line=None)
 
-    def transfer_slot(self, n: int, device: Any = None, *, version: str | None = "4.2.0", preferred: bool = False,
+    def transfer_slot(self, n: int, device: Any = None, *, version: str | None = "4.2.0",
                       lan: Sequence[str] = (), label: str = "", lan_mode: bool = False,
                       line: Mapping[str, object] | None = None) -> Gw:
         """Слот, перенесённый с 4.2.x программой переноса: строка и ключ «чужая линия» (`told = false`)."""
         device = self.admin_device(f"Pi{n}") if device is None else device
-        return self._row(n, device, preferred=preferred, lan=lan, label=label, lan_mode=lan_mode,
+        return self._row(n, device, lan=lan, label=label, lan_mode=lan_mode,
                          line=line if line is not None else transfer_line(version))
 
     def token_put(self, n: int, token: str = TOKEN) -> None:

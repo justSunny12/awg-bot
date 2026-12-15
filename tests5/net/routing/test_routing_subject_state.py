@@ -40,7 +40,7 @@ def _tick_until(w: World, want: bool) -> None:
 def _world(make, *, link_ok: str | None, allowed: bool = True) -> tuple[World, int]:
     """Доступ развёрнут и включён, один пригодный слот; `link_ok` — каким был последний замер такта (`None` — тактов
     не было вовсе). Ответ — стенд и профиль владельца с одним устройством."""
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True)])
+    w = make(settings=dict(ON), slots=[slot(1)])
     w.route.alive = {1} if link_ok == "1" else set()
     w.admin(1)
     p = w.user(700)

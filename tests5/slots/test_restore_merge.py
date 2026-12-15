@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 
 import pytest
 
@@ -98,19 +99,20 @@ def test_a_live_row_that_does_not_fit_fails_the_merge(tmp_path):
         C.merge(tmp_path, S.by_name("clean_same"), before=clash)
 
 
-STARS = "SELECT id FROM gateways WHERE preferred = 1"
-
-
-@pytest.mark.parametrize(("live_star", "want"), [(True, [(1,)]), (False, [(2,)])], ids=["live", "copy"])
-def test_after_the_merge_one_star_and_the_live_one_wins(tmp_path, live_star, want):
-    """Строка текущего слота — живая всеми колонками: её ⭐ снимает ⭐ остающейся строки копии."""
-    def stars(copy, live):
-        C.write(copy, "UPDATE gateways SET preferred = 0")
-        C.write(copy, "INSERT INTO gateways (id, device_id, link_if, link_port, link_cidr, preferred, label, "
-                "created_at) VALUES (2, 2, 'awglink2', 999, '10.99.99.8/30', 1, '', '2026-06-01T10:00:00+03:00')")
-        C.write(live, f"UPDATE gateways SET preferred = {int(live_star)} WHERE id = 1")
-    got = C.merge(tmp_path, S.by_name("clean_same"), before=stars)
-    assert C.rows(got.result, ("gateways",), STARS) == want
+@pytest.mark.parametrize("old", [False, True], ids=["schema", "old-column"])
+def test_the_live_row_goes_without_the_preferred_mark(tmp_path, old):
+    """Признака «предпочтительный» нет: строка текущего слота встаёт колонками этой схемы — и когда столбца признака
+    во второй базе нет, и когда он там остался (прежний вид), — в результат признак не пишется."""
+    def mark(copy, live):
+        if old:
+            C.write(live, "ALTER TABLE gateways ADD COLUMN preferred INTEGER NOT NULL DEFAULT 0")
+            C.write(live, "UPDATE gateways SET preferred = 1")
+    got = C.merge(tmp_path, S.by_name("clean_same"), before=mark)
+    with sqlite3.connect(got.result) as con:
+        cols = [r[1] for r in con.execute("PRAGMA table_info(gateways)")]
+        ids = [r[0] for r in con.execute("SELECT id FROM gateways ORDER BY id")]
+    assert "preferred" not in cols
+    assert ids == [n for n, _ in S.by_name("clean_same").cases], "строка текущего слота не встала"
 
 
 def test_the_tokens_of_current_slots_are_live_the_rest_from_the_copy(tmp_path):

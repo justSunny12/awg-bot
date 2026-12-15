@@ -13,7 +13,7 @@ from awgbot.agent.slots.model._base import (BOT, BOT_TOKENS, FEED_NETS_MAX, CHAN
                                             LAN_REFUSED, LAN_SPACE, LAN_SUBNETS_MAX, LIMIT, LINK_CIDRS, LINK_PORTS,
                                             INSTALLING, LINE, NO_ADMIN, NO_DEVICE, NO_SLOT,
                                             REKEY_ACTIVE, RELEASE,
-                                            SETTINGS, SLOTS_MAX, SMB, SMB_TUNNEL, SWITCH, BotBad, BotIdent,
+                                            SETTINGS, SLOTS_MAX, SWITCH, BotBad, BotIdent,
                                             CanAdd, Cfg, CfgFailed, Channel, ChannelFault, ChannelPorts, Code,
                                             Delivery, DeliveryState, DeviceBad, Drift, DriftItem, DriftKey,
                                             DriftKind, Fault, FeedsHeld, FeedText, GwReason, I1, JoinClose, JoinId,
@@ -39,6 +39,6 @@ __all__ = ["BOT", "BOT_TOKENS", "Bot", "BotBad", "BotIdent", "BotPut", "CHANNEL_
            "LanText", "Link", "LinkFact", "LinkState", "NO_ADMIN", "NO_DEVICE", "NO_SLOT", "Name",
            "OldUplink", "OtherLine", "OwnLists", "OwnRejected", "Peer", "PeerNets", "PeerNetsSeen", "Peers", "PeersOff",
            "Ping", "REKEY_ACTIVE", "RELEASE", "Rekey", "RekeyAuto", "RekeyFail", "RekeyStage", "RekeyStarted",
-           "Removed", "Revert", "SETTINGS", "SLOTS_MAX", "SMB", "SMB_TUNNEL", "SWITCH", "Slot", "SlotId", "SlotRoute",
+           "Removed", "Revert", "SETTINGS", "SLOTS_MAX", "SWITCH", "Slot", "SlotId", "SlotRoute",
            "Smb", "SmbBlock", "SmbTunnel", "Space", "SpaceProblem", "Twin", "Unbuilt", "Value", "WRITE",
            "annotations"]

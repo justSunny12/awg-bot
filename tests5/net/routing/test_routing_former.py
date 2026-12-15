@@ -14,7 +14,7 @@ OLD_SUBNET = "198.51.100.0/24"
 
 
 def test_the_selfcheck_and_the_hooks_do_not_see_the_former_main(make):
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True), slot(2)])
+    w = make(settings=dict(ON), slots=[slot(1), slot(2)])
     w.route.alive = {1, 2}
     w.former = [Iface(name="awg9", role="old", subnet=OLD_SUBNET, port=None, declared=None)]
     w.admin(1)

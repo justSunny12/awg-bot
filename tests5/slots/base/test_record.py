@@ -30,7 +30,7 @@ def test_a_slot_reads_as_its_row_with_device_name_and_link(w):
     w.usable_slot(1, d, label="дача", lan=["192.168.50.0/24", "192.168.60.0/24"], lan_mode=True)
     s = w.slots.get(1)
     assert (s.id, s.device, s.name, s.label, s.link) == (1, d, "Pi", "дача", FIRST_LINK)
-    assert (s.preferred, s.lan_mode, s.replacing, s.usable) == (False, True, False, True)
+    assert (s.lan_mode, s.replacing, s.usable) == (True, False, True)
     assert list(s.lan_subnets) == ["192.168.50.0/24", "192.168.60.0/24"]
     assert s.created_at == w.clock.moment()
 
@@ -42,17 +42,7 @@ def test_a_missing_slot_is_refused_by_code(w):
     assert why(e) == ("failed", m.NO_SLOT)
 
 
-def test_the_list_is_by_number_whatever_the_mark(w):
-    """Порядок слотов везде один — по номеру: признак «предпочтительный» порядок не меняет."""
-    for n in (3, 1, 2):
-        w.usable_slot(n, preferred=(n == 2))
-    assert [s.id for s in w.slots.list()] == [1, 2, 3]
-    with w.admin_acts():
-        w.slots.prefer(3)
-    assert [s.id for s in w.slots.list()] == [1, 2, 3]
-
-
-def test_without_a_preferred_the_list_is_by_number(w):
+def test_the_list_is_by_number(w):
     for n in (2, 1):
         w.usable_slot(n)
     assert [s.id for s in w.slots.list()] == [1, 2]
@@ -136,52 +126,22 @@ def test_the_twin_of_a_slot_device_finds_the_slot(w):
     assert w.slots.by_device(twin) == 1
 
 
-# ── предпочтительный слот и подпись ──────────────────────────────────────────
+# ── подпись ──────────────────────────────────────────────────────────────────
 
-def test_prefer_marks_one_slot_and_moves_no_traffic(w):
-    """Только признак: порт `Traffic` не зовётся."""
+def test_the_preferred_mark_is_gone_from_the_slot_the_contract_and_the_table(w):
+    """Признака «предпочтительный» нет: ни поля слота, ни действия, ни столбца строки."""
     w.usable_slot(1)
-    w.usable_slot(2)
-    with w.admin_acts():
-        w.slots.prefer(2)
-    assert [(s.id, s.preferred) for s in w.slots.list()] == [(1, False), (2, True)]
-    assert not [n for n in w.trail.names() if n.startswith("traffic.")], "prefer сам двигал трафик"
+    assert not hasattr(w.slots.get(1), "preferred") and not hasattr(w.slots, "prefer")
+    cols = [r[1] for r in w.kernel.conn().execute("PRAGMA table_info(gateways)")]
+    assert "preferred" not in cols and "lan_mode" in cols
 
 
-def test_prefer_moves_the_mark_not_adds_one(w):
-    """Предпочтительный — один: новый снимает прежний."""
-    w.usable_slot(1, preferred=True)
-    w.usable_slot(2)
-    with w.admin_acts():
-        w.slots.prefer(2)
-    assert [s.id for s in w.slots.list() if s.preferred] == [2]
-
-
-def test_prefer_none_removes_the_mark(w):
-    w.usable_slot(1, preferred=True)
-    w.usable_slot(2)
-    with w.admin_acts():
-        w.slots.prefer(None)
-    assert not any(s.preferred for s in w.slots.list())
-    assert [s.id for s in w.slots.list()] == [1, 2]
-
-
-def test_prefer_twice_is_the_same(w):
+def test_label_of_a_missing_slot_is_refused(w):
     w.usable_slot(1)
     with w.admin_acts():
-        w.slots.prefer(1)
-        w.slots.prefer(1)
-    assert w.slots.get(1).preferred is True
-
-
-def test_prefer_and_label_of_a_missing_slot_are_refused(w):
-    w.usable_slot(1)
-    with w.admin_acts():
-        for call in (lambda: w.slots.prefer(5), lambda: w.slots.label(5, "x")):
-            with pytest.raises(ApiError) as e:
-                call()
-            assert why(e) == ("failed", m.NO_SLOT)
-    assert w.slots.get(1).preferred is False
+        with pytest.raises(ApiError) as e:
+            w.slots.label(5, "x")
+        assert why(e) == ("failed", m.NO_SLOT)
 
 
 def test_a_label_is_written_and_an_empty_one_removes_it(w):

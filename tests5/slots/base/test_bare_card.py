@@ -103,13 +103,12 @@ def test_the_link_stays_open_without_transit(w):
 
 # ── решения записываются ─────────────────────────────────────────────────────
 
-def test_label_and_prefer_are_written(w):
+def test_the_label_is_written(w):
     _card(w)
     with w.admin_acts():
         w.slots.label(2, "дача")
-        w.slots.prefer(2)
     s = w.slots.get(2)
-    assert (s.label, s.preferred, s.usable) == ("дача", True, False)
+    assert (s.label, s.usable) == ("дача", False)
 
 
 def test_the_slot_can_be_removed(w):

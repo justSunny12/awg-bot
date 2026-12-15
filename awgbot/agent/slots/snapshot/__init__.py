@@ -83,9 +83,6 @@ class Part:
         return srvep.host(self._ctx, int(slot))
 
     # ── действия ─────────────────────────────────────────────────────────────
-    def smb_tunnel_put(self, on: bool) -> bool:
-        return tunnel.put(self._ctx, self._mem, self._fail, on)
-
     def smb_sync(self) -> bool:
         return tunnel.sync(self._ctx, self._mem, self._fail)
 
@@ -104,10 +101,10 @@ class Part:
     def srv_ep_reset(self) -> int:
         return srvep.reset(self._ctx)
 
-    def removed(self, slot: SlotId, last: bool) -> None:
+    def removed(self, slot: SlotId) -> None:
         self._mem.close(int(slot))
         self._step("записи резолвера администратора после снятия слота",
-                   lambda: tunnel.removed(self._ctx, self._mem, self._fail, last))
+                   lambda: tunnel.sync(self._ctx, self._mem, self._fail, force=True))
 
     # ── доставки ─────────────────────────────────────────────────────────────
     def _usable(self, slot: int) -> SlotRow | None:

@@ -65,7 +65,6 @@ LAN_SPACE: Final = Setting("app.routing.lan_space", "10.240.0.0/12", Limits("str
                            file="agent/gateways.yaml", hot=False, restore="line")   # негодное — умолчание и причина (`Space.problem`)
 CHANNEL_PORT: Final = Setting("app.routing.link_channel_port", 8787, Limits("int", 1, 65535),
                               file="agent/gateways.yaml", restore="line")
-SMB_TUNNEL: Final = Setting("app.routing.smb_tunnel", False, Limits("bool"), file="agent/gateways.yaml")
 SLOTS_MAX: Final = 15
 BOT_TOKENS: Final = tuple(Setting(f"GW_BOT_TOKEN_{n}", "", Limits("str", max=128), file="agent/secrets.env",
                                   secret=True) for n in range(1, SLOTS_MAX + 1))   # токены ботов шлюзов (kernel.secretfile)
@@ -73,7 +72,7 @@ BOT_TOKENS: Final = tuple(Setting(f"GW_BOT_TOKEN_{n}", "", Limits("str", max=128
 # срок заявки оставляют слот на прежнем боте
 JOIN_BOT_TOKENS: Final = tuple(Setting(f"GW_JOIN_BOT_TOKEN_{n}", "", Limits("str", max=128), file="agent/secrets.env",
                                        secret=True) for n in range(1, SLOTS_MAX + 1))
-SETTINGS: Final = (GW_INTERFACE, GATEWAYS_MAX, LINK_PORTS, LINK_CIDRS, LAN_SPACE, CHANNEL_PORT, SMB_TUNNEL,
+SETTINGS: Final = (GW_INTERFACE, GATEWAYS_MAX, LINK_PORTS, LINK_CIDRS, LAN_SPACE, CHANNEL_PORT,
                    *BOT_TOKENS, *JOIN_BOT_TOKENS)
 
 
@@ -81,8 +80,7 @@ SETTINGS: Final = (GW_INTERFACE, GATEWAYS_MAX, LINK_PORTS, LINK_CIDRS, LAN_SPACE
 @dataclass(frozen=True)
 class Slot:
     """Строка слота. `device` — устройство администратора на машине-шлюзе; `name` — его имя; `link` — имя
-    интерфейса линка; `preferred` — при выборе несущего среди равно живых идёт первым (не больше одного слота);
-    `lan_mode` — «за шлюзом — без VPN» (VPN-транзит); `replacing` — идёт сопряжение с заменой устройства или повторным
+    интерфейса линка; `lan_mode` — «за шлюзом — без VPN» (VPN-транзит); `replacing` — идёт сопряжение с заменой устройства или повторным
     подключением того же; ключи ещё не зафиксированы (стадии до `linked`); `usable` — шлюз работает
     шлюзом (`False` — шлюз на выпуске, с которым этот сервер не говорит: слот держит только линк, а маршрутизация,
     наборы обновлений и документ его не берут; подробности — `Channel.other`)."""
@@ -91,7 +89,6 @@ class Slot:
     name: Name
     label: Label
     link: IfName
-    preferred: bool
     lan_mode: bool
     lan_subnets: list[Net4]
     replacing: bool
@@ -405,7 +402,6 @@ INSTALLING: Final = "installing"           # `busy`: служба хоста о�
 LAN_NEEDED: Final = "lan_needed"           # «за шлюзом — без VPN» требует локальной подсети
 LAN_REFUSED: Final = "lan_refused"         # ни одной годной подсети: список прежний; data: {refused: list[LanRefused]}
 BOT: Final = "bot"                         # токен не годится; data: {bot: BotBad}
-SMB: Final = "smb"                         # «SMB в туннеле» не включить; data: {smb: _lan.SmbBlock}
 SWITCH: Final = "switch"                   # трафик со слота не уведён (отказ маршрутизации) — слот на месте
 FILTER: Final = "filter"                   # файервол сервера не обновлён — команда без карантина не выдаётся
 RELEASE: Final = "release"                 # выпуск для шлюза не назван (метаданные выпусков не прочитаны)

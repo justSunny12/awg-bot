@@ -33,7 +33,7 @@ def _deploy(w):
     (("refused", "link_down", "link"), (), 0),
 ], ids=["done-disabled", "failed-later-disabled", "done-plain", "failed-plain"])
 def test_the_system_dnsmasq_disabled_by_the_deployment_is_said_once(make, end, warns, said):
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True)])
+    w = make(settings=dict(ON), slots=[slot(1)])
     w.route.alive = {1}
     w.route.provision_end = end
     w.route.provision_warns = warns
@@ -71,7 +71,7 @@ def _cleared(w):
 @pytest.mark.parametrize("during, events", [(_by_fact, 1), (_cleared, 0)], ids=["settled-by-fact", "record-changed"])
 def test_the_disabled_service_is_said_even_when_the_record_was_settled_meanwhile(make, end, during, events):
     """Выключение — факт хоста: запись, рассуженная за время задания фактом или сменённая иначе, его не отменяет."""
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True)])
+    w = make(settings=dict(ON), slots=[slot(1)])
     w.route.alive = {1}
     w.route.provision_end = end
     w.route.provision_warns = ("dnsmasq_disabled",)

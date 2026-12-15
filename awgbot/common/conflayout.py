@@ -16,7 +16,7 @@ conflayout.py — раскладка настроек по каталогам ч
 объявляет и читает агент (решает, выпускать ли событие и слать ли письмо; тихие часы едут в
 копию настроек шлюза), тихие часы исполняет бот.
 Раздел маршрутизации делится по ключам: РФ-доступ и списки — `agent/routing.yaml`,
-пробы шлюзов, переключение, линки, локальные сети и SMB в туннеле — `agent/gateways.yaml`.
+пробы шлюзов, переключение, линки и локальные сети — `agent/gateways.yaml`.
 
 У каждого объявленного ключа (кроме секретных — их файлы окружения таблица не знает)
 строка есть и ведёт в файл его объявления; строки без объявленного ключа нет (сторожа в
@@ -39,7 +39,7 @@ _SCH: Final = "agent/schedule.yaml"
 ROUTING_RF: Final = ("enabled", "gw_interface", "table", "fwmark", "lists_home_urls",
                      "lists_refresh_hours", "user_domains_max", "denylist")
 ROUTING_GW: Final = ("probe_targets", "probe_port", "probe_seconds", "probe_idle_multiplier", "failover",
-                     "link_ports", "link_cidrs", "gateways_max", "lan_space", "link_channel_port", "smb_tunnel")
+                     "link_ports", "link_cidrs", "gateways_max", "lan_space", "link_channel_port")
 
 ROWS: Final[tuple[Row, ...]] = (
     # сеть, интерфейс, конфиги устройств, файервол хоста

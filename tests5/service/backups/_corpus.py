@@ -289,7 +289,7 @@ def project(got: Merged, invites: dict[str, str]) -> dict[str, Any]:
                                                    "rf_tx": t["rf_tx_month"]}}
         slots = {str(g["id"]): {"device": pubs.get(int(g["device_id"])), "link_if": g["link_if"],
                                 "port": g["link_port"], "cidr": g["link_cidr"], "label": g["label"],
-                                "lan_subnets": g["lan_subnets"], "lan_mode": g["lan_mode"], "preferred": g["preferred"]}
+                                "lan_subnets": g["lan_subnets"], "lan_mode": g["lan_mode"]}
                  for g in db.rows(("gateways",), "SELECT * FROM gateways ORDER BY id")}
         admin = _one(db, ("clients", "participant_roles"), "SELECT c.created_at FROM clients c JOIN participant_roles r "
                      "ON r.participant_id = c.participant_id WHERE r.role = 'admin' AND c.is_service = 0", ())

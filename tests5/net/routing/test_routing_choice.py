@@ -1,10 +1,10 @@
-"""Выбор несущего слота: признак «предпочтительный» решает только порядок выбора, когда несущего нет (холодный старт,
-первый такт), он недоступен или уходит; несущий — записанный выбор, а не догадка по порядку.
+"""Выбор несущего слота: несущий — записанный выбор, а не догадка по порядку; когда несущего нет (холодный старт,
+первый такт), он недоступен или уходит, порядок выбора — прежний несущий, затем по номеру слота. Признака
+«предпочтительный» нет.
 
-Цена ошибки: нажатие «⭐» молча переводит трафик людей на другой шлюз через несколько минут, а экран и слово роли
-шлюзам всё это время называют прежний; после общего провала связи, когда оба шлюза ожили одним тактом, трафик
-уходит с несущего без причины; после перезагрузки хоста трафик ложится не на тот шлюз или никуда; уход несущего
-отдаёт трафик не предпочтительному из живых.
+Цена ошибки: после общего провала связи, когда оба шлюза ожили одним тактом, трафик уходит с несущего без причины;
+после перезагрузки хоста трафик ложится не на тот шлюз или никуда, а записанный несущий зондируется и уходит;
+уход несущего отдаёт трафик лежащему, когда рядом живой.
 """
 from __future__ import annotations
 
@@ -41,70 +41,26 @@ def _put_key(w: World, value: str) -> None:
     w.rt._core.store.put(ACTIVE, value)
 
 
-def _mark(w: World, star: int | None, *, ahead: bool = False) -> None:
-    """Признак у слотов (`slots.prefer`): только запись, состав слотов тот же; `ahead` — отмеченный первым в
-    перечне (выбор несущего от порядка перечня зависеть не должен)."""
-    marked = [slot(int(s.id), preferred=int(s.id) == star, usable=s.usable) for s in w.slot_list]
-    w.slot_list = sorted(marked, key=lambda s: not s.preferred) if ahead else marked
-
-
-def _started(make, stars=(), alive=(1, 2), n=2, **kw) -> World:
-    w = make(settings=dict(kw.pop("settings", FAST)), slots=[slot(i, preferred=i in stars) for i in range(1, n + 1)])
+def _started(make, alive=(1, 2), n=2, **kw) -> World:
+    w = make(settings=dict(kw.pop("settings", FAST)), slots=[slot(i) for i in range(1, n + 1)])
     w.route.alive = set(alive)
     w.admin(1)
     w.run_start()
     return w
 
 
-# ── «⭐» трафик не переводит ──────────────────────────────────────────────────
-
-@pytest.mark.parametrize("ahead", [False, True])
-@pytest.mark.parametrize("star", [2, None])
-def test_the_mark_on_a_written_carrier_moves_nothing_for_twenty_ticks(make, star, ahead):
-    w = _started(make, stars=(1,))
-    _ticks(w, 2)
-    assert w.rt.active().slot == 1
-    w.route.journal.clear()
-    _mark(w, star, ahead=ahead)
-    _ticks(w, 20)
-    assert w.rt.active().slot == 1, "признак перевёл трафик"
-    assert set(_links(w)) <= {"awg-gw1"}, "маршрут таблицы доступа ушёл в линк отмеченного"
-    assert seen(w, SWITCHED) == []
-
-
-@pytest.mark.parametrize("star", [2, None])
-def test_the_mark_before_any_choice_moves_nothing_once_chosen(make, star):
-    """Ключ пуст (холодного старта не было): признак сам ничего не пишет; первый такт выбирает, дальше — тишина."""
-    w = make(settings=dict(FAST), slots=[slot(1, preferred=True), slot(2)])
-    w.route.alive = {1, 2}
-    w.admin(1)
-    assert w.rt.active().slot is None
-    _mark(w, star)
-    assert w.rt.active().slot is None, "признак сам назначил несущего"
-    _ticks(w, 1)
-    chosen = w.rt.active().slot
-    assert chosen == (star or 1)
-    _mark(w, 1 if star == 2 else 2)
-    _ticks(w, 20)
-    assert w.rt.active().slot == chosen, "признак перевёл трафик"
-    assert set(_links(w)) == {f"awg-gw{chosen}"}
-    assert seen(w, SWITCHED) == []
-
-
 # ── ключ записан во всех ветках ──────────────────────────────────────────────
 
 # `puts` — вызовов маршрута: политика ставит его в первый по порядку до зондов, выбор — ещё раз, только если
 # выбран другой
-@pytest.mark.parametrize(("stars", "alive", "settings", "want", "puts"), [
-    ((2,), {1, 2}, FAST, 2, 1),            # предпочтительный отвечает
-    ((), {2}, FAST, 2, 2),                 # предпочтительного нет — первый отвечающий по номеру
-    ((2,), set(), FAST, 2, 1),             # никто не отвечает — предпочтительный
-    ((), set(), FAST, 1, 1),               # никто не отвечает, предпочтительного нет — первый по номеру
-    ((2,), {1, 2}, {}, 2, 1),              # функция выключена — первый в порядке без зондов
-    ((), {2}, {}, 1, 1),
-], ids=["preferred", "none", "nobody", "nobody-no-star", "off", "off-no-star"])
-def test_the_cold_start_writes_the_carrier_in_every_branch(make, stars, alive, settings, want, puts):
-    w = _started(make, stars=stars, alive=alive, settings=settings)
+@pytest.mark.parametrize(("alive", "settings", "want", "puts"), [
+    ({1, 2}, FAST, 1, 1),                  # оба отвечают — первый по номеру
+    ({2}, FAST, 2, 2),                     # первый молчит — первый отвечающий по номеру
+    (set(), FAST, 1, 1),                   # никто не отвечает — первый по номеру
+    ({2}, {}, 1, 1),                       # функция выключена — первый по номеру без зондов
+], ids=["both", "second", "nobody", "off"])
+def test_the_cold_start_writes_the_carrier_in_every_branch(make, alive, settings, want, puts):
+    w = _started(make, alive=alive, settings=settings)
     assert _key(w) == str(want)
     assert _links(w)[-1] == f"awg-gw{want}"
     assert len(_links(w)) == puts, "маршрут в цель политики поставлен дважды"
@@ -112,16 +68,14 @@ def test_the_cold_start_writes_the_carrier_in_every_branch(make, stars, alive, s
         assert w.route.ops("route.probe") == [], "выключенная функция зондировала слоты"
 
 
-@pytest.mark.parametrize(("stars", "alive", "settings", "want"), [
-    ((2,), {1, 2}, FAST, 2),
-    ((), {2}, FAST, 2),
-    ((2,), set(), FAST, 2),
-    ((), set(), FAST, 1),
-    ((2,), {1, 2}, {}, 2),
-    ((), {2}, {}, 1),
-], ids=["preferred", "none", "nobody", "nobody-no-star", "off", "off-no-star"])
-def test_the_first_tick_without_a_carrier_writes_one_without_a_word(make, stars, alive, settings, want):
-    w = make(settings=dict(settings), slots=[slot(1, preferred=1 in stars), slot(2, preferred=2 in stars)])
+@pytest.mark.parametrize(("alive", "settings", "want"), [
+    ({1, 2}, FAST, 1),
+    ({2}, FAST, 2),
+    (set(), FAST, 1),
+    ({2}, {}, 1),
+], ids=["both", "second", "nobody", "off"])
+def test_the_first_tick_without_a_carrier_writes_one_without_a_word(make, alive, settings, want):
+    w = make(settings=dict(settings), slots=[slot(1), slot(2)])
     w.route.alive = set(alive)
     w.admin(1)
     _ticks(w, 1)
@@ -147,52 +101,44 @@ def _cold_again(w: World, alive: set[int]) -> None:
     w.run_start()
 
 
-@pytest.mark.parametrize(("alive", "want"), [
-    ({1, 2, 3}, 3),        # предпочтительный жив — он
-    ({1, 2}, 2),           # мёртв, прежний жив — прежний
-    ({1}, 1),              # оба мертвы, третий жив — третий
-    (set(), 3),            # никто — предпочтительный
-], ids=["preferred", "saved", "third", "nobody"])
-def test_the_cold_start_order_is_preferred_saved_then_by_number(make, alive, want):
+@pytest.mark.parametrize("alive", [{1, 3}, {1, 2, 3}, set()], ids=["others", "all", "nobody"])
+def test_the_cold_start_keeps_the_written_carrier_without_probes(make, alive):
+    """Последний использованный остаётся, кто бы ни отвечал, — и без зондов: первый по номеру его не перебивает."""
     w = _started(make, n=3, alive={2})
     assert w.rt.active().slot == 2
-    _mark(w, 3)
+    _cold_again(w, alive)
+    assert w.rt.active().slot == 2
+    assert w.route.ops("route.probe") == [], "записанный несущий зондировался"
+
+
+@pytest.mark.parametrize(("alive", "want"), [({2, 3}, 2), ({3}, 3), (set(), 1)], ids=["second", "third", "nobody"])
+def test_the_cold_start_without_a_record_takes_the_first_answering_by_number(make, alive, want):
+    w = _started(make, n=3, alive={2})
+    _put_key(w, "")
     _cold_again(w, alive)
     assert w.rt.active().slot == want
 
 
-def test_the_cold_start_without_a_preferred_keeps_the_written_carrier_without_probes(make):
-    w = _started(make, n=3, alive={2})
-    assert w.rt.active().slot == 2
-    _cold_again(w, {1, 3})
-    assert w.rt.active().slot == 2
-    assert w.route.ops("route.probe") == [], "записанный несущий без предпочтительного зондировался"
-
-
 # ── автомат ──────────────────────────────────────────────────────────────────
 
-def test_a_dead_carrier_hands_over_to_the_preferred_of_two_live_standbys(make):
+def test_a_dead_carrier_hands_over_to_the_first_by_number_of_two_live_standbys(make):
     w = _started(make, n=3, alive={1, 2, 3})
     _ticks(w, 3)
     assert w.rt.active().slot == 1
-    _mark(w, 3)
     w.route.alive = {2, 3}
     _ticks(w, 12)
-    assert w.rt.active().slot == 3, "замена — не предпочтительный из живых"
-    assert [(e.fields["from"]["id"], e.fields["to"]["id"]) for e in seen(w, SWITCHED)] == [(1, 3)]
+    assert w.rt.active().slot == 2, "замена — не первый по номеру из живых"
+    assert [(e.fields["from"]["id"], e.fields["to"]["id"]) for e in seen(w, SWITCHED)] == [(1, 2)]
 
 
-@pytest.mark.parametrize(("star", "back", "want"), [
-    (1, {1, 2}, 1),            # несущий ⭐ и резервный ожили вместе — остаётся
-    (2, {1, 2}, 2),            # резервный ⭐ — уходит на него
-    (None, {1, 2}, 1),         # без ⭐ — остаётся: без причины адрес не меняем
-    (None, {2}, 2),            # несущий не ожил — уходит на резервный
-], ids=["carrier-star", "standby-star", "no-star", "carrier-dead"])
-def test_both_back_in_one_tick(make, star, back, want):
+@pytest.mark.parametrize(("back", "want"), [
+    ({1, 2}, 1),               # оба ожили вместе — остаётся: без причины адрес не меняем
+    ({2}, 2),                  # несущий не ожил — уходит на резервный
+], ids=["both", "carrier-dead"])
+def test_both_back_in_one_tick(make, back, want):
     w = _started(make)
     _ticks(w, 3)
     assert w.rt.active().slot == 1
-    _mark(w, star)
     w.route.alive = set()
     _ticks(w, 6)                       # окно несущего помнит шесть неудач — он недоступен
     assert w.rt.active().slot == 1, "переключение без живого кандидата"
@@ -205,35 +151,43 @@ def test_both_back_in_one_tick(make, star, back, want):
     assert moves == ([] if want == 1 else [(1, 2)])
 
 
+def test_a_dead_carrier_after_a_switch_stays_ahead_of_the_lower_numbers(make):
+    """Несущий сменился на третий; первый и второй живы — третий остаётся, порядок номеров его не перебивает."""
+    w = _started(make, n=3, alive={3})
+    _ticks(w, 3)
+    assert w.rt.active().slot == 3
+    w.route.alive = {1, 2, 3}
+    _ticks(w, 12)
+    assert w.rt.active().slot == 3 and seen(w, SWITCHED) == []
+
+
 # ── уход несущего ────────────────────────────────────────────────────────────
 
-def test_release_of_the_carrier_goes_to_the_preferred_of_the_available(make):
+def test_release_of_the_carrier_goes_to_the_first_by_number_of_the_available(make):
     w = _started(make, n=3, alive={1, 2, 3})
     _ticks(w, 3)
     assert w.rt.active().slot == 1
-    _mark(w, 3)
     w.rt.release(1)
-    assert w.rt.active().slot == 3
-    assert w.route.route == "awg-gw3"
+    assert w.rt.active().slot == 2
+    assert w.route.route == "awg-gw2"
 
 
-def test_release_of_the_carrier_skips_an_unavailable_preferred(make):
+def test_release_of_the_carrier_skips_an_unavailable_one(make):
     w = _started(make, n=3, alive={1, 2, 3})
     _ticks(w, 3)
-    _mark(w, 3)
-    w.route.alive = {1, 2}
+    w.route.alive = {1, 3}
     _ticks(w, 6)
     w.rt.release(1)
-    assert w.rt.active().slot == 2, "уход отдал трафик недоступному предпочтительному"
+    assert w.rt.active().slot == 3, "уход отдал трафик недоступному"
 
 
 def test_release_of_a_carrier_of_the_other_line_goes_to_the_first_ranked(make):
-    w = make(settings=dict(FAST), slots=[slot(1, usable=False), slot(2), slot(3, preferred=True)])
+    w = make(settings=dict(FAST), slots=[slot(1, usable=False), slot(2), slot(3)])
     w.route.alive = {2, 3}
     w.admin(1)
     _put_key(w, "1")
     w.rt.release(1)
-    assert _key(w) == "3" and w.route.route == "awg-gw3"
+    assert _key(w) == "2" and w.route.route == "awg-gw2"
 
 
 def test_release_of_the_only_carrier_of_the_other_line_empties_the_key(make):
@@ -266,7 +220,7 @@ def _owed_tick(w: World, *, alone: bool = True) -> None:
 @pytest.mark.parametrize("refused", [1, 2])
 def test_a_refused_route_of_the_chosen_carrier_switches_nothing(make, refused):
     """Маршрут выбранного не встал: зонд несущего без маршрута — не замер шлюза."""
-    w = make(settings=dict(FAST), slots=[slot(1, preferred=True), slot(2)])
+    w = make(settings=dict(FAST), slots=[slot(1), slot(2)])
     w.route.alive = {1, 2}
     w.admin(1)
     w.route.refuse("route.active_put")
@@ -278,7 +232,7 @@ def test_a_refused_route_of_the_chosen_carrier_switches_nothing(make, refused):
 
 
 def test_while_the_route_of_the_chosen_is_owed_it_goes_once_per_tick_before_the_probes(make):
-    w = make(settings=dict(FAST), slots=[slot(1, preferred=True), slot(2)])
+    w = make(settings=dict(FAST), slots=[slot(1), slot(2)])
     w.route.alive = {1, 2}
     w.admin(1)
     w.route.refuse("route.active_put")
@@ -320,9 +274,8 @@ def test_a_settled_tick_puts_no_route(make):
 
 # ── ключ не из выбора ────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("star", [2, None])
-def test_the_cold_start_leaves_a_carrier_of_the_other_line_to_the_tick(make, star):
-    w = make(settings=dict(FAST), slots=[slot(1, usable=False), slot(2, preferred=star == 2)])
+def test_the_cold_start_leaves_a_carrier_of_the_other_line_to_the_tick(make):
+    w = make(settings=dict(FAST), slots=[slot(1, usable=False), slot(2)])
     w.route.alive = {2}
     w.admin(1)
     _put_key(w, "1")
@@ -365,9 +318,9 @@ def test_a_key_emptied_during_the_probes_is_not_written_back(make, monkeypatch):
 
 @pytest.mark.parametrize("replacing", [False, True])
 def test_a_key_without_a_row_chooses_without_a_switch(make, replacing):
-    """Ключ называет слот, которого нет (после слияния копии): выбор ⭐ — не переключение, даже если окно ⭐
-    помнит провал резервным."""
-    w = make(settings=dict(FAST), slots=[slot(1, preferred=True, replacing=replacing), slot(2)])
+    """Ключ называет слот, которого нет (после слияния копии): выбор первого по номеру — не переключение, даже если
+    его окно помнит провал резервным."""
+    w = make(settings=dict(FAST), slots=[slot(1, replacing=replacing), slot(2)])
     w.route.alive = {2}
     w.admin(1)
     w.run_start()

@@ -64,7 +64,7 @@ def test_a_new_slot_after_the_take_and_its_departure_take_the_route_again(make):
     w = _one(make)
     _gone(w, 1)
     _tick(w)
-    w.slot_list = [slot(2, device=902, preferred=True, created_at=w.clock.now().isoformat())]
+    w.slot_list = [slot(2, device=902, created_at=w.clock.now().isoformat())]
     w.route.alive = {2}
     _tick(w, 2)
     assert w.route.route == "awg-gw2", "новый шлюз не понёс трафик"
@@ -154,7 +154,7 @@ def test_the_same_refusal_after_the_route_came_back_is_said_again(make, caplog):
         _tick(w)
         said = _warns(caplog)
         w.route.allow("route.active_put")
-        w.slot_list = [slot(2, device=902, preferred=True, created_at=w.clock.now().isoformat())]
+        w.slot_list = [slot(2, device=902, created_at=w.clock.now().isoformat())]
         w.route.alive = {2}
         _tick(w, 2)
         assert w.route.route == "awg-gw2", "новый шлюз не понёс трафик"

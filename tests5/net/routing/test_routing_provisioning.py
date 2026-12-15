@@ -20,7 +20,7 @@ from ._make import ON, slot
 
 
 def _world(make, *, covers: bool, pending: bool):
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True)])
+    w = make(settings=dict(ON), slots=[slot(1)])
     w.route.alive = {1}
     w.nat.reset("covers").answer("covers", covers)
     w.provisioning.reset("pending").answer("pending", pending)

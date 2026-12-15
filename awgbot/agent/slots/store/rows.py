@@ -1,7 +1,6 @@
 """rows.py — запросы к строкам слотов (`gateways`).
 
-Порядок везде один — по номеру слота. Признак «предпочтительный» в порядок не входит: его читает только
-маршрутизация, выбирая несущего, — иначе порядок строк стал бы вторым, неявным носителем признака.
+Порядок везде один — по номеру слота.
 
 Записи идут в транзакции вызывающего (вложенная транзакция ядра — часть внешней); правка — методом на колонку,
 имени колонки строкой у вызывающих нет.
@@ -14,7 +13,7 @@ from typing import Final, Iterable, Mapping
 
 from awgbot.agent.kernel import storebase
 
-_COLS: Final = "id, device_id, link_if, link_port, link_cidr, preferred, lan_subnets, label, lan_mode, created_at"
+_COLS: Final = "id, device_id, link_if, link_port, link_cidr, lan_subnets, label, lan_mode, created_at"
 _ORDER: Final = " ORDER BY id"
 
 
@@ -26,7 +25,6 @@ class SlotRow:
     link_if: str
     link_port: int
     link_cidr: str
-    preferred: bool
     lan_subnets: tuple[str, ...]
     label: str
     lan_mode: bool
@@ -35,7 +33,7 @@ class SlotRow:
 
 def _row(r: sqlite3.Row) -> SlotRow:
     return SlotRow(id=int(r["id"]), device=int(r["device_id"]), link_if=str(r["link_if"]),
-                   link_port=int(r["link_port"]), link_cidr=str(r["link_cidr"]), preferred=bool(r["preferred"]),
+                   link_port=int(r["link_port"]), link_cidr=str(r["link_cidr"]),
                    lan_subnets=tuple(dict.fromkeys(str(r["lan_subnets"] or "").split())), label=str(r["label"] or ""),
                    lan_mode=bool(r["lan_mode"]), created_at=str(r["created_at"]))
 
@@ -65,19 +63,11 @@ class Rows:
         return None if r is None else _row(r)
 
     # ── запись ───────────────────────────────────────────────────────────────
-    def insert(self, *, slot: int, device: int, link_if: str, link_port: int, link_cidr: str, at: str,
-               preferred: bool = False) -> None:
-        """Строка нового слота (верный код сопряжения нового слота); `preferred` — первый слот вовсе; занятый
-        номер, устройство, линк, порт или /30 — `sqlite3.IntegrityError`."""
-        self._q(f"INSERT INTO gateways ({_COLS}) VALUES (?, ?, ?, ?, ?, ?, '', '', 0, ?)",
-                (int(slot), int(device), link_if, int(link_port), link_cidr, 1 if preferred else 0, at))
-
-    def preferred_put(self, slot: int | None) -> None:
-        """Предпочтительный — только этот (`None` — ни одного): снятие и постановка в одной транзакции."""
-        with self._db.tx():
-            self._q("UPDATE gateways SET preferred = 0 WHERE preferred = 1")
-            if slot is not None:
-                self._q("UPDATE gateways SET preferred = 1 WHERE id = ?", (int(slot),))
+    def insert(self, *, slot: int, device: int, link_if: str, link_port: int, link_cidr: str, at: str) -> None:
+        """Строка нового слота (верный код сопряжения нового слота); занятый номер, устройство, линк, порт или
+        /30 — `sqlite3.IntegrityError`."""
+        self._q(f"INSERT INTO gateways ({_COLS}) VALUES (?, ?, ?, ?, ?, '', '', 0, ?)",
+                (int(slot), int(device), link_if, int(link_port), link_cidr, at))
 
     def label_put(self, slot: int, label: str) -> None:
         self._q("UPDATE gateways SET label = ? WHERE id = ?", (label, int(slot)))
@@ -92,8 +82,9 @@ class Rows:
         self._q("UPDATE gateways SET device_id = ? WHERE id = ?", (int(device), int(slot)))
 
     def copy_put(self, row: Mapping[str, object]) -> bool:
-        """Строка слота всеми колонками, как лежит во второй базе (слияние восстанавливаемой копии: устройство —
-        уже номером результата); занятый номер, устройство, линк, порт или /30 — `False`, ничего не записано."""
+        """Строка слота всеми колонками этой схемы, как лежит во второй базе (слияние восстанавливаемой копии:
+        устройство — уже номером результата); колонки, которых в схеме нет, не берутся; занятый номер, устройство,
+        линк, порт или /30 — `False`, ничего не записано."""
         cols = [c.strip() for c in _COLS.split(",")]
         try:
             self._q(f"INSERT INTO gateways ({_COLS}) VALUES ({', '.join('?' for _ in cols)})",

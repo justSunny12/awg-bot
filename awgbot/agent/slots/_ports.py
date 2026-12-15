@@ -173,8 +173,6 @@ class GwPart(Protocol):
 
     def smb_tunnel(self) -> SmbTunnel: ...
 
-    def smb_tunnel_put(self, on: bool) -> bool: ...
-
     def smb_sync(self) -> bool: ...
 
     def own_lists(self, slot: SlotId) -> OwnLists: ...
@@ -207,9 +205,8 @@ class GwPart(Protocol):
         """Доставка фидов локальной сети шлюзу слота и его ответ (части локальных сетей: `Lan.lists`)."""
         ...
 
-    def removed(self, slot: SlotId, last: bool) -> None:
-        """Слот снят (после коммита): его службы — из записей резолвера администратора; снят последний —
-        «SMB в туннеле» выключается молча. Отказы гасит сам."""
+    def removed(self, slot: SlotId) -> None:
+        """Слот снят (после коммита): его службы — из записей резолвера администратора. Отказы гасит сам."""
         ...
 
     def smb_tick(self) -> None:

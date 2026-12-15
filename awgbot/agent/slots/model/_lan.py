@@ -113,7 +113,7 @@ class LanPut:
 @dataclass(frozen=True)
 class Smb:
     """Службы слота: свои, розданные ему от соседей, что с розданным на шлюзе, видны ли свои устройствам
-    администратора («SMB в туннеле» включён и записи этого слота стоят)."""
+    администратора («SMB в туннеле»: ничто не мешает записям, слот на связи)."""
     slot: SlotId
     own: Annotated[int, Min(0)]
     peer: Annotated[int, Min(0)]
@@ -126,8 +126,7 @@ SmbBlock = Literal["", "resolver", "admin_dns", "filter"]
 
 @dataclass(frozen=True)
 class SmbTunnel:
-    """«SMB в туннеле»: тумблер, что мешает его включить (пусто — ничего), стоят ли записи."""
-    on: bool
+    """«SMB в туннеле»: что мешает записям (пусто — ничего: они ставятся сами), стоят ли записи."""
     blocked: SmbBlock
     applied: bool
 

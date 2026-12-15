@@ -4,8 +4,8 @@
 выпуска (`Slot.usable`); слот чужой линии в выбор не входит.
 
 Несущий — записанный выбор (`routing_active_gateway`), а не догадка по порядку: ключа нет — несущего нет, пока
-его не выберет шаг холодного старта или такт. Признак «предпочтительный» решает только порядок выбора, когда
-несущего нет, он недоступен или уходит; сам по себе трафик не двигает.
+его не выберет шаг холодного старта или такт. Порядок выбора, когда несущего нет, он недоступен или уходит, —
+по номеру слота: отличать один шлюз от другого человеку незачем, а «последний использованный» и так держит ключ.
 
 Переключение — одна правка образа политики (маршрут таблицы доступа — в линк слота), маркировка не
 снимается ни на такт; под замком переключения, общим с тактом: кто активный, маршрут и запись активного —
@@ -45,8 +45,7 @@ def slot_ref(slot: Slot) -> dict[str, object]:
 
 
 def cand_of(slot: Slot) -> Cand:
-    return Cand(slot=int(slot.id), link=str(slot.link), preferred=bool(slot.preferred),
-                replacing=bool(slot.replacing), name=label(slot), born=str(slot.created_at))
+    return Cand(slot=int(slot.id), link=str(slot.link), replacing=bool(slot.replacing), name=label(slot), born=str(slot.created_at))
 
 
 def cands_of(rows: list[Slot]) -> list[Cand]:
@@ -64,20 +63,12 @@ def same(found: list[Cand], rows: list[Slot]) -> list[Cand]:
     return [g for g in cands_of(rows) if (g.slot, g.born) in probed]
 
 
-def preferred(found: list[Cand]) -> Cand | None:
-    """Предпочтительный среди слотов выбора; единственное место, где маршрутизация читает признак."""
-    return next((g for g in found if g.preferred), None)
-
-
 def ranked(found: list[Cand], keep: Cand | None = None) -> list[Cand]:
-    """Порядок выбора несущего: предпочтительный, затем `keep` (прежний несущий), затем остальные по номеру; слоты в
-    замене устройства — в конце, в том же порядке между собой: линк такого слота в карантине, и «первый в порядке»
-    без ответов не должен ложиться на него, пока есть другой."""
-    first = preferred(found)
-    head = [g for g in (first, keep) if g is not None]
-    head = [g for i, g in enumerate(head) if all(h.slot != g.slot for h in head[:i])]
-    taken = {g.slot for g in head}
-    order = head + sorted((g for g in found if g.slot not in taken), key=lambda g: g.slot)
+    """Порядок выбора несущего: `keep` (прежний несущий), затем остальные по номеру; слоты в замене устройства — в
+    конце, в том же порядке между собой: линк такого слота в карантине, и «первый в порядке» без ответов не должен
+    ложиться на него, пока есть другой."""
+    head = [keep] if keep is not None else []
+    order = head + sorted((g for g in found if keep is None or g.slot != keep.slot), key=lambda g: g.slot)
     return [g for g in order if not g.replacing] + [g for g in order if g.replacing]
 
 
@@ -178,4 +169,4 @@ def release(c: Core, slot: int) -> None:
 
 
 __all__ = ["SWITCH_WAIT_S", "active", "cand_of", "cands", "cands_of", "foreign", "forget", "label", "missed",
-           "preferred", "ranked", "ref", "release", "same", "slot_ref", "switch", "switch_now"]
+           "ranked", "ref", "release", "same", "slot_ref", "switch", "switch_now"]

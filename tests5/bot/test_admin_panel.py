@@ -53,7 +53,7 @@ GW_OPS = {"routing.active", "routing.slots", "slots.list"}
 
 
 def _slot(n: int, name: str, label: str = "") -> Slot:
-    return Slot(id=n, device=10 + n, name=name, label=label, link=f"awg-gw{n}", preferred=n == 1, lan_mode=False,
+    return Slot(id=n, device=10 + n, name=name, label=label, link=f"awg-gw{n}", lan_mode=False,
                 lan_subnets=[], replacing=False, usable=True, created_at="2026-09-01T12:00:00+05:00")
 
 

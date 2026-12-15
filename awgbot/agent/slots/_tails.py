@@ -219,8 +219,7 @@ def sweep(ctx: Ctx) -> None:
         if _link(ctx, n):
             # уход записи устройства этого не делал (без шагов службы хоста в транзакции устройства): память
             # состояния шлюза и записи резолвера администратора — как при снятии
-            last = not ctx.store.rows.all()
-            _slot.later("записи резолвера администратора", partial(ctx.parts.gw.removed, SlotId(n), last))
+            _slot.later("записи резолвера администратора", partial(ctx.parts.gw.removed, SlotId(n)))
     for n in stamps:
         _unstamp(ctx, n)
 

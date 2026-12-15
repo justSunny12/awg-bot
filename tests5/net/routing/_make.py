@@ -63,9 +63,9 @@ LIST_A = "https://lists.example.org/a.lst"
 LIST_B = "https://lists.example.org/b.lst"
 
 
-def slot(id_: int, *, device: int = 900, usable: bool = True, preferred: bool = False, lan_mode: bool = False,
+def slot(id_: int, *, device: int = 900, usable: bool = True, lan_mode: bool = False,
          replacing: bool = False, link: str | None = None, created_at: str = T0.isoformat()) -> Slot:
-    return Slot(id=id_, device=device, name=f"gw{id_}", label="", link=link or f"awg-gw{id_}", preferred=preferred,
+    return Slot(id=id_, device=device, name=f"gw{id_}", label="", link=link or f"awg-gw{id_}",
                 lan_mode=lan_mode, lan_subnets=[], replacing=replacing, usable=usable, created_at=created_at)
 
 
@@ -485,8 +485,8 @@ class World(People):
 
 
 def two(make, *, alive=(1, 2), **kw) -> World:
-    """Два пригодных слота, оба живы; трафик несёт первый (выбран холодным стартом, он предпочтительный)."""
-    w = make(settings={**ON, **kw.pop("settings", {})}, slots=[slot(1, preferred=True), slot(2)], **kw)
+    """Два пригодных слота, оба живы; трафик несёт первый (выбран холодным стартом, первый по номеру)."""
+    w = make(settings={**ON, **kw.pop("settings", {})}, slots=[slot(1), slot(2)], **kw)
     w.route.alive = set(alive)
     w.admin(1)
     w.run_start()

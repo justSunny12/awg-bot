@@ -144,14 +144,15 @@ def test_keep_has_no_unsupported_state_any_more():
     assert _values(hints["asked"]) == {"", "device"}
 
 
-def test_the_failure_codes_are_the_19_of_the_contract():
+def test_the_failure_codes_are_the_18_of_the_contract():
     codes = {"NO_SLOT": "no_slot", "NO_ADMIN": "no_admin", "LIMIT": "limit", "DEVICE": "device",
              "NO_DEVICE": "no_device", "FLEET": "fleet", "JOINING": "joining", "JOINED": "joined",
              "REKEY_ACTIVE": "rekey_active", "LINE": "line", "INSTALLING": "installing",
-             "LAN_NEEDED": "lan_needed", "LAN_REFUSED": "lan_refused", "BOT": "bot", "SMB": "smb",
+             "LAN_NEEDED": "lan_needed", "LAN_REFUSED": "lan_refused", "BOT": "bot",
              "SWITCH": "switch", "FILTER": "filter", "RELEASE": "release"}
     assert {k: getattr(m, k) for k in codes} == codes
     assert not hasattr(m, "GUEST") and not hasattr(m, "OLD_GATEWAY"), "вернулся код «гость» или «старый шлюз»"
+    assert not hasattr(m, "SMB"), "вернулся отказ включения «SMB в туннеле»: выключателя нет"
 
 
 def test_join_tries_and_subnet_cap():
@@ -161,12 +162,12 @@ def test_join_tries_and_subnet_cap():
 # ── слот, канал, итоги ───────────────────────────────────────────────────────
 
 def test_the_slot_is_the_row_with_name_link_replacing_and_usable():
-    assert _fields(m.Slot) == {"id", "device", "name", "label", "link", "preferred", "lan_mode", "lan_subnets",
+    assert _fields(m.Slot) == {"id", "device", "name", "label", "link", "lan_mode", "lan_subnets",
                                "replacing", "usable", "created_at"}
 
 
 @pytest.mark.parametrize("gone", ["online", "link_ok", "handshake_age", "join", "link_if", "link_port", "link_cidr",
-                                  "virtual", "via"])
+                                  "virtual", "via", "preferred"])
 def test_the_slot_carries_no_live_or_screen_fields(gone):
     assert gone not in _fields(m.Slot), f"Slot.{gone} вернулось"
 
@@ -241,7 +242,6 @@ def test_the_token_identity_is_the_telegram_type():
     (m.LINK_CIDRS, "app.routing.link_cidrs", ["10.99.99.0/30", "10.99.99.4/30"], False, "agent/gateways.yaml"),
     (m.LAN_SPACE, "app.routing.lan_space", "10.240.0.0/12", False, "agent/gateways.yaml"),
     (m.CHANNEL_PORT, "app.routing.link_channel_port", 8787, True, "agent/gateways.yaml"),
-    (m.SMB_TUNNEL, "app.routing.smb_tunnel", False, True, "agent/gateways.yaml"),
 ])
 def test_settings(decl, key, default, hot, file):
     assert (decl.key, decl.default, decl.hot, decl.file, decl.secret) == (key, default, hot, file, False)
@@ -258,4 +258,4 @@ def test_the_bot_tokens_are_15_secrets_of_the_agent():
     assert [d.key for d in m.JOIN_BOT_TOKENS] == [f"GW_JOIN_BOT_TOKEN_{n}" for n in range(1, 16)]
     assert all(d.secret and d.file == "agent/secrets.env" for d in m.JOIN_BOT_TOKENS)
     assert m.SETTINGS == (m.GW_INTERFACE, m.GATEWAYS_MAX, m.LINK_PORTS, m.LINK_CIDRS, m.LAN_SPACE, m.CHANNEL_PORT,
-                          m.SMB_TUNNEL, *m.BOT_TOKENS, *m.JOIN_BOT_TOKENS)
+                          *m.BOT_TOKENS, *m.JOIN_BOT_TOKENS)

@@ -100,9 +100,6 @@ def _rows(ctx: Ctx, m: Merging) -> None:
             raise MergeError(f"слот {n}: перенесённой записи его устройства в результате нет")
         cols = {k: row[k] for k in row.keys()}
         cols["device_id"] = moved
-        if cols["preferred"]:
-            # живая строка — всеми колонками: её ⭐ снимает ⭐ остающейся строки копии, предпочтительный — один
-            ctx.store.rows.preferred_put(None)
         if not ctx.store.rows.copy_put(cols):
             raise MergeError(f"слот {n} не встал: линк, порт или /30 занят строкой копии")
 

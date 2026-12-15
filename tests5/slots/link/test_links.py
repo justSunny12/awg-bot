@@ -48,7 +48,7 @@ def test_the_first_slot_is_on_the_base_link_and_the_others_on_numbered_ones(w):
 def test_the_links_follow_the_order_of_the_list(w):
     """По номеру при любом признаке — тот же порядок, что `list`."""
     w.usable_slot(1)
-    w.usable_slot(2, preferred=True)
+    w.usable_slot(2)
     assert [l.slot for l in w.slots.links()] == [s.id for s in w.slots.list()] == [1, 2]
 
 

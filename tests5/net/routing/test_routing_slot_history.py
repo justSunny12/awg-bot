@@ -60,7 +60,7 @@ def _newcomer(w: World, n: int, *, alive: bool) -> None:
 # ── снятие во время такта ────────────────────────────────────────────────────
 
 def test_a_standby_removed_during_its_probe_leaves_nothing_to_a_newcomer_of_its_number(make):
-    w = make(settings={**ON, **SPARSE}, slots=[slot(1, preferred=True), slot(2)])
+    w = make(settings={**ON, **SPARSE}, slots=[slot(1), slot(2)])
     w.route.alive = {1, 2}
     w.admin(1)
     w.run_start()
@@ -202,7 +202,7 @@ def test_forget_leaves_the_keys_of_other_slots(make):
 
 def test_a_newcomer_under_a_known_number_is_unknown_until_it_is_probed_itself(make):
     w = two(make, settings=SPARSE)
-    w.slot_list = [slot(1, preferred=True)]
+    w.slot_list = [slot(1)]
     _newcomer(w, 2, alive=False)
     assert w.rt.slot(2).standing == "unknown", "новый шлюз показан окном прежнего"
     w.route.journal.clear()
@@ -222,6 +222,6 @@ def test_a_slot_turned_replacing_during_the_probes_is_judged_unavailable(make, m
     w = two(make)
 
     def turned() -> None:
-        w.slot_list = [slot(1, preferred=True), slot(2, replacing=True)]
+        w.slot_list = [slot(1), slot(2, replacing=True)]
     _after_probes(w, monkeypatch, turned)
     assert w.rt.slot(2).down_since is not None, "решение такта — по признакам слота до зондов"

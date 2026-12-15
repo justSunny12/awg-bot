@@ -200,7 +200,7 @@ class Fleet:
 
     def _slot(self, g: Gw) -> Slot:
         return Slot(id=g.id, device=100 + g.id, name=f"gw{g.id}", label="", link=f"awgl{g.id}",  # type: ignore[arg-type]
-                    preferred=False, lan_mode=False, lan_subnets=[], replacing=False, usable=g.usable,
+                    lan_mode=False, lan_subnets=[], replacing=False, usable=g.usable,
                     created_at=moment())
 
     def _channel(self, g: Gw) -> Channel:

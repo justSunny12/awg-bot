@@ -11,7 +11,7 @@ import threading
 
 from awgbot.agent.slots.channel import server as channel_server
 
-from .test_first_preferred import _join
+from .test_first_slot import _join
 
 
 def test_the_channel_reads_its_listeners_under_the_slot_transitions_lock(w, monkeypatch):
