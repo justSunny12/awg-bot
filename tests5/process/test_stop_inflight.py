@@ -105,7 +105,7 @@ def test_after_the_stop_a_new_call_of_any_kind_is_closing_and_the_greeting_is_no
 
 def test_the_watcher_ends_on_the_stop_wake_not_on_its_wait():
     class _NoLanes:
-        def lanes(self) -> list[Any]:
+        def served(self) -> list[Any]:
             return []
     watcher = Watcher(lanes=_NoLanes(), host=object(), sweeper=object(),  # type: ignore[arg-type]
                       store=object(), events=object())
@@ -113,6 +113,7 @@ def test_the_watcher_ends_on_the_stop_wake_not_on_its_wait():
     runner = threading.Thread(target=task.run, args=(stop,), daemon=True)
     runner.start()
     time.sleep(0.05)
+    assert runner.is_alive(), "поток watcher упал до остановки"
     began = time.monotonic()
     stop.set()
     assert task.wake is not None

@@ -1,7 +1,7 @@
 """Стенд части вызовов `gw.calls`: настоящий диспетчер провода над пробным модулем, подставные канал и участники.
 
-Пробный модуль `t` — четыре операции: `look` (чтение), `bump` (действие, считает исполнения), `slow` (действие,
-ждёт, пока тест его отпустит), `big` (чтение с ответом заданной длины). Диспетчер — `proto.dispatch.Dispatcher`
+Пробный модуль `t` — пять операций: `look` (чтение), `bump` (действие, считает исполнения), `slow` (действие,
+ждёт, пока тест его отпустит), `big` (чтение с ответом заданной длины), `take` (действие с дескриптором). Диспетчер — `proto.dispatch.Dispatcher`
 класса «сервер по каналу» с акторами шире, чем у провода агента (`telegram:`, `adapter:`, `cli:root`): так
 сверка актора самой части видна отдельно от правила акторов провода. Канал — запись `send`/`queue` со словами;
 участники — `identity.of_binding`: администратор — подписчик `ADMIN_ID`, прочие — участник без роли или никто.
@@ -20,6 +20,7 @@ from awgbot.agent.kernel.wiring import Plug
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.idem import MemoryIdem
 from awgbot.proto.ops import act, read
+from awgbot.proto.types import Fd
 from tests5.kit import fake
 
 WAIT_S = 10.0
@@ -53,6 +54,11 @@ class T:
     @read
     def big(self) -> str:
         return "x" * self.size
+
+    @act
+    def take(self, fd: Fd) -> int:
+        self.bumps += 1
+        return 1
 
 
 class Spy:

@@ -55,6 +55,14 @@ def test_a_person_who_is_not_the_administrator_here_is_refused():
     assert r.spy.reached == 0
 
 
+def test_an_operation_with_a_descriptor_is_refused_before_the_dispatcher():
+    """Дескриптор по каналу не передать — отказ даёт сама часть, до диспетчера."""
+    r = Rig()
+    r.call(req("t.take", idem="k1"))
+    assert _err(r.answer()[1]) == ("invalid", "fd_signature")
+    assert r.t.bumps == 0 and r.spy.reached == 0
+
+
 def test_an_operation_the_class_does_not_have_is_unknown():
     r = Rig()
     r.call(req("t.nothing"))
