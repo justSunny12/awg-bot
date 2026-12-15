@@ -740,6 +740,7 @@ cmd_rollback() {  # rollback | rollback --forget
     fi
     # намеренный возврат: в возвращённой базе обновления нет (none); юниты вернёт снимок; прочие копии
     # прежнего, окружение и снимок — исполнитель
+    local PR_KEEP_SIGNALS=1                 # команда завершается после запуска служб, журнал снимается раньше
     prev_return_begin rollback "$(tree_version "$INSTALL_DIR")" "$(tree_version "$code")" "$code" "$env" 1 none
     prev_return_run
     if [[ "$PR_RC" -eq 2 ]]; then
@@ -753,23 +754,24 @@ cmd_rollback() {  # rollback | rollback --forget
     parts_start --quiet || true
     parts_check "запущен" || up=$?
     if [[ "$up" -eq 0 ]]; then
-        ok "готово: службы прежней версии v$prev запущены"
+        ok "готово: службы прежней версии v$prev запущены" || true
     else
-        warn "v$prev возвращена, но запущены не все службы"
+        warn "v$prev возвращена, но запущены не все службы" || true
     fi
 }
 
 rollback_rescue() {  # ловушка rollback после останова частей: отказ простой команды — возврат по журналу доводится, части снова вверх
     local rc=$?
+    trap - EXIT                                # доводка сама не должна запускать эту ловушку во вложенной оболочке
     rm -f "$UPDATE_RUNNING"
     [[ "$rc" -eq 0 ]] && return 0
     # журнал лежит — точка невозврата пройдена: «на том, что есть» значило бы запуск на смеси версий
     if [[ -f "$PREV_RETURN" ]]; then
-        warn "откат прервался (код $rc) — довожу возврат по журналу"
+        warn "откат прервался (код $rc) — довожу возврат по журналу" || exec >/dev/null 2>&1
         prev_return_settle || true
         return 0
     fi
-    warn "откат прервался (код $rc) — запускаю службы на том, что есть"
+    warn "откат прервался (код $rc) — запускаю службы на том, что есть" || true
     parts_start || true
 }
 

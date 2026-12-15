@@ -12,7 +12,9 @@ TERM, HUP и PIPE мимо. Конец: сброс на диск, снимок �
 """
 from __future__ import annotations
 
+import fcntl
 import json
+import os
 
 import pytest
 
@@ -91,6 +93,44 @@ def test_signals_after_the_journal_do_not_stop_the_return(tmp_path, sig):
     assert r.returncode == 0, r.stdout + r.stderr
     _code_back(host)
     assert host.whose() == "old"
+
+
+@pytest.mark.parametrize("cut", ["data", "start"])
+def test_rollback_finishes_after_terminal_hangup(tmp_path, cut):
+    host = _Cross(tmp_path, new="5.0.1", prev="5.0.0", floor="5.0.1").sealed()
+    # Как при закрытии PTY: записи в терминал отказывают и оболочка получает HUP.
+    # Проверяем раскладку базы и запуск частей после снятия журнала.
+    _hook(host, r'''
+        hangup() {
+            printf '%s\n' cut >> "$CALLS"
+            exec 1>&"$BROKEN_OUT" 2>&1
+            kill -HUP $$
+        }
+        mv() {
+            if [[ "$CUT" == data && "${2:-}" == */.*.prev-data-in/bot.db && -f "$PREV_RETURN" ]]; then hangup; fi
+            command mv "$@"
+        }
+        systemctl() {
+            if [[ "$CUT" == start && "$*" == "start $AGENT_SERVICE" && ! -f "$PREV_RETURN" ]]; then hangup; fi
+            command systemctl "$@"
+        }
+    ''')
+    host.calls.write_text("", encoding="utf-8")
+    read_fd, write_fd = os.pipe()
+    broken_out = fcntl.fcntl(write_fd, fcntl.F_DUPFD, 32)
+    os.close(read_fd)
+    os.close(write_fd)
+    try:
+        r = host.run("rollback", typed="rollback", env={"CUT": cut, "BROKEN_OUT": str(broken_out)},
+                     pass_fds=(broken_out,))
+    finally:
+        os.close(broken_out)
+    calls = host.log()
+    assert "cut" in calls, calls
+    assert not (host.rootdir / "prev-return").exists(), calls
+    assert not host.snap.exists() and host.state() == host.before
+    assert "systemctl start awg-agent" in calls and "systemctl start awg-bot" in calls
+    assert r.returncode == 0, r.stdout + r.stderr
 
 
 def test_sync_comes_before_the_snapshot_goes_and_the_journal_goes_last(tmp_path):

@@ -166,9 +166,9 @@ prev_return_run() {  # по журналу (PR_*) → PR_RC: 0 — возвра�
         else
             if [[ "${PD_STAGED:-0}" != "1" ]]; then
                 if ! prev_data_verify; then
-                    data=told; warn "возврат данных не доведён: снимок не сошёлся с записанным sha256 ($PD_BAD) — снимок оставлен в $PREV_DATA"
+                    data=told; warn "возврат данных не доведён: снимок не сошёлся с записанным sha256 ($PD_BAD) — снимок оставлен в $PREV_DATA" || true
                 elif ! prev_data_stage; then
-                    data=told; warn "возврат данных не доведён: $(prev_data_stage_refused) — снимок оставлен в $PREV_DATA"
+                    data=told; warn "возврат данных не доведён: $(prev_data_stage_refused) — снимок оставлен в $PREV_DATA" || true
                 fi
             fi
             if [[ -z "$data" ]]; then
@@ -179,9 +179,10 @@ prev_return_run() {  # по журналу (PR_*) → PR_RC: 0 — возвра�
     fi
     # 6. конец: данные на диске раньше, чем уходит их единственная вторая копия; журнал — последним
     restore_sync
+    # Закрытый терминал может отказать на printf даже при игнорируемом SIGPIPE.
     case "$data" in
-        ok) log "данные и юниты v$PR_PREV возвращены из снимка"; prev_data_gone ;;
-        partial) warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR" ;;
+        ok) log "данные и юниты v$PR_PREV возвращены из снимка" || true; prev_data_gone ;;
+        partial) warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR" || true ;;
     esac
     case "$PR_WHO" in
         guard) rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" "$UPDATE_OK" ;;
@@ -224,11 +225,12 @@ prev_return_halt() {  # первый проход: прежний код не в
     prev_return_gone
 }
 
-prev_return_gone() {  # журнал прочь — последним действием возврата; сигналы — снова по умолчанию
+prev_return_gone() {  # журнал прочь — последним действием возврата
     rm -f "$PREV_RETURN" "$PREV_RETURN.part"
     restore_sync
     PR_ON=0
-    trap - INT TERM HUP PIPE
+    # Ручная команда ещё должна запустить остановленные службы.
+    if [[ "${PR_KEEP_SIGNALS:-0}" != "1" ]]; then trap - INT TERM HUP PIPE; fi
 }
 
 prev_return_check() {  # журнал лежит и годен → PR_*, 0; не этой установки или не по форме — строка, журнал прочь, 1
@@ -245,7 +247,7 @@ prev_return_settle() {  # журнал лежит — довести возвр�
     # Зовут под замком установки: запуск службы хоста, ловушка `rollback` и первым делом команды, меняющие
     # код (update, rollback, __update_revert, сторож по таймеру), — иначе они начали бы своё поверх смеси версий
     prev_return_check || return 0
-    warn "возврат на v$PR_PREV прерван — довожу"
+    warn "возврат на v$PR_PREV прерван — довожу" || true
     PD_STAGED=0; PR_FIRST=0
     prev_return_run || true
     if [[ "${IN_CORE_START:-0}" == "1" ]]; then parts_resume; else parts_start || true; fi

@@ -80,7 +80,7 @@ class _Cross(_Host):
         self.snap = self.inst / ".prev-data"
 
     def run(self, *args: str, hold: bool | str = False, typed: str | None = None,
-            env: dict | None = None, **kw) -> subprocess.CompletedProcess:
+            env: dict | None = None, pass_fds: tuple[int, ...] = (), **kw) -> subprocess.CompletedProcess:
         """Как у обвязки сторожа, плюс свои переменные и ввод человека: `typed` —
         строка, набранная в терминале (stdin — псевдотерминал); без неё терминала нет."""
         full = {"PATH": f"{self.bin}:/usr/bin:/bin:/usr/sbin:/sbin", "CALLS": str(self.calls),
@@ -91,11 +91,12 @@ class _Cross(_Host):
             full["AWG_UPDATE_HOLD"] = hold if isinstance(hold, str) else "1"
         cmd = ["bash", str(self.script), *args]
         if typed is None:
-            return subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=full, stdin=subprocess.DEVNULL)
+            return subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=full, stdin=subprocess.DEVNULL,
+                                  pass_fds=pass_fds)
         master, slave = pty.openpty()
         try:
             os.write(master, (typed + "\n").encode())           # ввод ждёт в терминале до запуска
-            return subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=full, stdin=slave)
+            return subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=full, stdin=slave, pass_fds=pass_fds)
         finally:
             os.close(master); os.close(slave)
 
