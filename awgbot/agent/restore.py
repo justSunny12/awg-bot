@@ -78,6 +78,9 @@ class _Idle:
     def cancel(self, name: str) -> None:
         pass
 
+    def monitor_s(self) -> int:              # такта у входа нет; период — по объявлению настройки
+        return int(settings_model.MONITOR_MINUTES.default) * 60
+
 
 def _unchanged(keys: tuple[str, ...]) -> None:     # настроек вход не меняет: пересчитывать расписания некому
     pass

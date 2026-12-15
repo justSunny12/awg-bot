@@ -30,10 +30,11 @@ def test_a_waiting_alarm_is_gone_from_the_queue_after_the_norm_edge(tmp_path):
     queue = Queue(kernel, clock=clock.clock, strict=True, owner="notify.eventq")
     queue.own_channel_by(lambda: True)     # канал есть: взводит только доставка
     sched = ManualSched("health", role="server", order=SERVER_ORDER)
+    sched.monitor_s = _make.PERIOD_S
     base = Base(role="server", kernel=kernel, clock=clock.clock, events=queue.emitter_of("health"),
                 conf=DictConf(tuple(health_model.SETTINGS), SETTINGS), timer=sched.timer(), actor=lambda: None,
                 strict=True)
-    built = health_build.build(base, host=health_host.Core(host), period=lambda: _make.PERIOD_S, sleep=lambda s: None,
+    built = health_build.build(base, host=health_host.Core(host), sleep=lambda s: None,
                                hostname=lambda: _make.HOSTNAME)
     for name, ack in built.acks.items():
         queue.on_ack(name, ack)

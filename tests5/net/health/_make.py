@@ -47,8 +47,9 @@ def health_stand(tmp_path: str | Path, *, host: FakeHost | None = None, role: st
         host.answer_with("unit.state", lambda name: UnitState("active", "enabled", "success"))
     slept: list[float] = []
     st = stand(health_build.build, "health", tmp_path, role=role, settings=settings,   # type: ignore[arg-type]
-               clock=clock, host=health_host.Core(host), period=lambda: PERIOD_S, sleep=slept.append,
+               clock=clock, host=health_host.Core(host), sleep=slept.append,
                hostname=hostname)
+    st.sched.monitor_s = PERIOD_S
     st.fakehost = host                                         # type: ignore[attr-defined]
     st.hostname = hostname                                     # type: ignore[attr-defined]
     st.slept = slept                                           # type: ignore[attr-defined]
@@ -60,7 +61,6 @@ def rebuild(st: Stand) -> Any:
     from awgbot.agent.health import build as health_build
     from awgbot.agent.health._host import core as health_host
     made = health_build.build(st.base, host=health_host.Core(st.fakehost),          # type: ignore[attr-defined]
-                              period=lambda: PERIOD_S,
                               sleep=st.slept.append,                                 # type: ignore[attr-defined]
                               hostname=st.hostname)                                  # type: ignore[attr-defined]
     return made[0] if isinstance(made, tuple) else made

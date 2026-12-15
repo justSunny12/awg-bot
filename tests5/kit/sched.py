@@ -50,11 +50,15 @@ class _Timer:
         self._sched.requests.append(("cancel", name, 0, 0))
         self._sched.pending.pop(name, None)
 
+    def monitor_s(self) -> int:
+        return self._sched.monitor_s
+
 
 class ManualSched:
     """Такты одного модуля под рукой теста."""
 
     def __init__(self, module: str, *, role: str = "server", order: Sequence[str] | None = None) -> None:
+        self.monitor_s = 180                     # период такта `monitor`, с (умолчание настройки — 3 мин); тест меняет
         self.module = module
         self.role = role
         self.order = tuple(order) if order is not None else None

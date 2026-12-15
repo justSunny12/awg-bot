@@ -28,6 +28,7 @@ awgbot/agent/kernel/sched.py
 awgbot/agent/kernel/schedlog.py
 awgbot/agent/kernel/schedrun.py
 awgbot/agent/kernel/schedtask.py
+awgbot/agent/kernel/schedtimer.py
 awgbot/agent/kernel/schema.py
 awgbot/agent/kernel/secretfile.py
 awgbot/agent/kernel/starts.py

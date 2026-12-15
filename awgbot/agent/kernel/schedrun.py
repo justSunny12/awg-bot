@@ -27,6 +27,7 @@ from .sched import (GRACE_DAILY_S, GRACE_EVERY_S, MIN_WAKE_GAP_S, TASK_STOP_S, D
                     when_problem)
 from .schedlog import host_gone, job_failed
 from .schedtask import Slot as _Slot, Tasks
+from .schedtimer import SchedTimer
 from .wiring import AssemblyError
 
 log = logging.getLogger("awgbot.kernel.sched")
@@ -163,9 +164,12 @@ class Scheduler:
         elif isinstance(when, Period) and monitor:
             self._monitor_job()
 
+    def monitor_s(self) -> int:
+        """Период такта `monitor`, с: одно место для расписания и для `Timer.monitor_s`."""
+        return max(1, self._grace(2, 3)) * 60
+
     def _monitor_job(self) -> None:
-        minutes = max(1, self._grace(2, 3))
-        period = minutes * 60
+        period = self.monitor_s()
         self._engine.add_job(self._monitor, "interval", seconds=period, jitter=max(1, int(period * MONITOR_JITTER)),
                              misfire_grace_time=min(period, self._grace(0, GRACE_EVERY_S)), id=MONITOR_ID,
                              name=MONITOR_ID, coalesce=True, max_instances=1, replace_existing=True)
@@ -300,7 +304,7 @@ class Scheduler:
             raise JobError(f"такт {name!r}: такого нет")
 
     def timer(self) -> Timer:
-        return _Timer(self)
+        return SchedTimer(self)
 
     def committed(self, commit: Commit) -> None:
         for slot in self._listed():
@@ -473,26 +477,6 @@ class Scheduler:
         if slot is None:
             raise JobError(f"такт {name!r}: такого нет")
         self._run(slot)
-
-
-class _Timer:
-    """`Timer` модулям: просьбы о своих тактах."""
-
-    def __init__(self, sched: Scheduler) -> None:
-        self._sched: Final = sched
-
-    def wake(self, name: str) -> None:
-        self._sched._check_name(name)
-        self._sched._defer(name, 0.0, replace=False)
-
-    def after(self, name: str, seconds: int, *, jitter: int = 0) -> None:
-        self._sched._check_name(name)
-        self._sched._defer(name, float(max(0, seconds)), max(0, jitter))
-
-    def cancel(self, name: str) -> None:
-        self._sched._check_name(name)
-        with self._sched._cond:
-            self._sched._later.pop(name, None)
 
 
 __all__ = ["MONITOR_ID", "MONITOR_JITTER", "Scheduler"]

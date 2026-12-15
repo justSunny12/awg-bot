@@ -43,7 +43,9 @@ KERNEL_LIST = ROOT / "tests5" / "arch" / "down_kernel_files.txt"
 COMMON_LIST = ROOT / "tests5" / "arch" / "down_common_one_part.txt"
 READS_LIST = ROOT / "tests5" / "arch" / "down_reads.txt"
 
-KERNEL_CEILING = 33                                     # файлов ядра вне шагов схемы — новых не появляется
+KERNEL_CEILING = 34                                     # файлов ядра вне шагов схемы — новых не появляется
+# (34-й — schedtimer.py: `Timer` модулям вынесен из schedrun.py, чтобы тот не перерос 500 строк, когда `Timer`
+# стал отдавать период такта `monitor` — владелец периода планировщик, модули его настройку не читают)
 # (33-й — events/debts.py: долги действий очереди — исполнение действия по исходу и отступ повторов — вынесены,
 # чтобы events/queue.py не перерос 500 строк)
 # (31-й и 32-й — schedlog.py и schedtask.py: планировщик ядра поделён по смыслу — договор тактов, исполнение,

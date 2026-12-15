@@ -54,20 +54,19 @@ def test_a_tick_makes_the_reading_fresh_again(tmp_path):
 
 def test_the_period_is_read_at_every_answer(tmp_path):
     """Период такта меняют настройкой без перезапуска: порог свежести идёт за ним."""
-    period = [_make.PERIOD_S]
     host = FakeHost()
     for m in _make.loads(10, 10):
         host.answer("host.metrics", m)
     st = _make.health_stand(tmp_path, host=host)
     from awgbot.agent.health import build as health_build
     from awgbot.agent.health._host import core as health_host
-    own = health_build.build(st.base, host=health_host.Core(host), period=lambda: period[0],
+    own = health_build.build(st.base, host=health_host.Core(host),
                              sleep=lambda s: None, hostname=lambda: _make.HOSTNAME)
     api = own[0].api if isinstance(own, tuple) else own.api
     api.measure()
     st.clock.shift(seconds=FRESH_TICKS * _make.PERIOD_S + 1)
     assert api.resources().fresh is False
-    period[0] = 10 * _make.PERIOD_S
+    st.sched.monitor_s = 10 * _make.PERIOD_S
     assert api.resources().fresh is True, "порог свежести не пошёл за периодом такта"
 
 
