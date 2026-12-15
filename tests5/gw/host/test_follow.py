@@ -79,9 +79,12 @@ def test_a_moved_name_sets_the_new_endpoint_in_the_kernel_and_leaves_the_conf(tm
     assert len(scene.peer_sets) == 1
 
 
-def test_a_never_answering_peer_is_also_checked(tmp_path):
+@pytest.mark.parametrize("age", [None, -600], ids=["никогда", "из-будущего"])
+def test_a_never_answering_peer_is_also_checked(tmp_path, age):
+    """Рукопожатия не было или его момент позже часов (часы перевели назад) — свежесть не доказана, имя
+    спрашивается заново."""
     scene = Scene()
-    scene.uplink_age(None)
+    scene.uplink_age(age)
     scene.dns.cache[NAME] = (MOVED_IP,)
     st, _ = host_stand(tmp_path, scene)
     assert _state(st.api.uplink_follow()) == ("set", "")

@@ -313,7 +313,10 @@ def link(host: Ifaces, name: str, clock: Clock, max_age: int,
         peer_of(peers, clock, max_age, now)
 
 
-def handshake(host: Ifaces, iface: str, clock: Clock, fresh_s: int) -> tuple[Handshake, Seconds | None]:
+def handshake(host: Ifaces, iface: str, clock: Clock, fresh_s: int, *,
+              future_stale: bool = False) -> tuple[Handshake, Seconds | None]:
+    """Рукопожатие интерфейса и его возраст. Момент позже часов (часы перевели назад) — возраст 0; с `future_stale`
+    — `stale` без возраста: настоящий возраст не узнать, а решению «спросить DNS заново» свежесть не доказана."""
     try:
         got = host.handshake(iface)
     except HostRefused:
@@ -322,6 +325,8 @@ def handshake(host: Ifaces, iface: str, clock: Clock, fresh_s: int) -> tuple[Han
         return "absent", None
     if got.at is None:
         return "never", None
+    if future_stale and int(got.at) > int(clock.now().timestamp()):
+        return "stale", None
     age = Seconds(max(0, int(clock.now().timestamp()) - int(got.at)))
     return ("fresh" if age <= fresh_s else "stale"), age
 

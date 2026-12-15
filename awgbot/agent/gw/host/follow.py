@@ -90,7 +90,7 @@ class Follower:
         iface = self._prober.uplink_if()
         if not iface:
             return Followed("skip", "no_uplink")
-        hs, age = reads.handshake(self._ifaces, iface, self._clock, UPLINK_STALE_S)
+        hs, age = reads.handshake(self._ifaces, iface, self._clock, UPLINK_STALE_S, future_stale=True)
         if hs in ("fresh", "stale") and age is not None and age < UPLINK_STALE_S:
             return Followed("fresh")
         if hs == "absent":
