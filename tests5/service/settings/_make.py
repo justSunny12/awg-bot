@@ -50,7 +50,8 @@ LABEL = Setting("app.health.label", "", Limits("str", max=8), _H, settable=True)
 COLD = Setting("app.health.cold", 4, Limits("int", 0, 23), _H, settable=True, hot=False)
 TOKEN = Setting("app.health.token", "", Limits("str"), "agent/secrets.env", secret=True)
 LIST = Setting("app.health.list", (64496, 64497), Limits("list"), _H)               # список: в файле — JSON
-TOYS: tuple[Setting[Any], ...] = (STEP, RATIO, FLAG, COUNT, MODE, PEER, TARGET, LABEL, COLD, TOKEN, LIST)
+NOTE = Setting("app.health.note", "", Limits("str"), _H)                             # без `settable`, слово
+TOYS: tuple[Setting[Any], ...] = (STEP, RATIO, FLAG, COUNT, MODE, PEER, TARGET, LABEL, COLD, TOKEN, LIST, NOTE)
 
 
 def declared() -> tuple[Setting[Any], ...]:
@@ -301,6 +302,6 @@ def owners_of(built: Sequence[Built[Any]]) -> Any:
     return settings_serves.Owners.of(tuple(built))
 
 
-__all__ = ["CHANGED", "COLD", "COUNT", "FLAG", "LABEL", "LOAD", "MODE", "PEER", "RATIO", "REFUSED", "STEP",
+__all__ = ["CHANGED", "COLD", "COUNT", "FLAG", "LABEL", "LOAD", "MODE", "NOTE", "PEER", "RATIO", "REFUSED", "STEP",
            "SettingsStand", "TARGET", "TOKEN", "TOYS", "LIST", "WATCH", "declared", "items", "owners_fake", "owners_of",
            "path_of", "stand", "tree_of", "write"]

@@ -127,7 +127,8 @@ class Follower:
         if len(peers) != 1:
             return None
         peer = peers[0]
-        if peer.handshake is not None and self._clock.now().timestamp() - peer.handshake <= srvaddr.FRESH_S:
+        # свежесть — как у `srvaddr.fresh_host`: рукопожатие «из будущего» (часы перевели назад) свежим не считается
+        if peer.handshake is not None and 0 <= self._clock.now().timestamp() - peer.handshake <= srvaddr.FRESH_S:
             return None
         try:
             conf = self._rig.gw_link_get("link")

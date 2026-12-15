@@ -92,6 +92,9 @@ class Channel:
     def snapshot_put(self, snapshot: Snapshot) -> bool:
         live = self._ctx.live
         cur = to_wire(snapshot)
+        # адрес второй стороны — до `snap_lock`: открытие сессии ждёт этот замок, а служба хоста может медлить
+        seen = live.sess
+        endpoint = push.server_endpoint(self._ctx) if seen is not None and not seen.joining else ""
         with live.snap_lock:
             # снимок не по словарю не запоминается: иначе его сборка рвала бы каждую следующую сессию; строка
             # журнала — раз на причину подряд, а не каждым тактом монитора
@@ -106,7 +109,9 @@ class Channel:
             sess = live.sess
             if sess is None or sess.joining:
                 return False
-            endpoint = push.server_endpoint(self._ctx)
+            if sess is not seen:
+                # сессия сменилась между чтением и замком: адрес прочитан не для неё — редкое окно, читаем под замком
+                endpoint = push.server_endpoint(self._ctx)
             return push.snapshot(self._ctx, sess, full=False, endpoint=endpoint)
 
     # ── повтор доставок ──────────────────────────────────────────────────────

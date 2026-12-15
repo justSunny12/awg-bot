@@ -29,6 +29,7 @@
 
 PREV_RETURN="$UPDATE_ROOT_DIR/prev-return"
 PREV_RETURN_DROP="$INSTALL_DIR/.drop-code"       # нынешний код на время подмены — до шага «конец»
+PR_KEEP_SIGNALS=0     # 1 — сигналы после снятия журнала остаются мимо: их вернёт ручная команда (rollback)
 PR_ON=0; PR_RC=0; PR_FIRST=0; PR_WHO=""; PR_VERSION=""; PR_PREV=""; PR_CODE=""; PR_ENV=""; PR_DATA=0; PR_HOW=""; PR_MIN=""
 
 prev_code_whole() {  # prev_code_whole КАТАЛОГ — 0: прежний код цел; нет — строка, 1
@@ -229,7 +230,7 @@ prev_return_gone() {  # журнал прочь — последним дейс�
     rm -f "$PREV_RETURN" "$PREV_RETURN.part"
     restore_sync
     PR_ON=0
-    # Ручная команда ещё должна запустить остановленные службы.
+    # ручная команда (rollback) ещё запускает остановленные службы — сигналы ей вернёт она сама
     if [[ "${PR_KEEP_SIGNALS:-0}" != "1" ]]; then trap - INT TERM HUP PIPE; fi
 }
 

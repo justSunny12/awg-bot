@@ -129,7 +129,7 @@ def test_the_tick_runs_the_same_reresolve(tmp_path):
 
 
 
-@pytest.mark.parametrize("age", [181, None])
+@pytest.mark.parametrize("age", [181, None, -600])     # -600 — рукопожатие «из будущего»: часы перевели назад
 def test_tick_follows_a_moved_control_link_without_reconfiguring_it(tmp_path, age):
     scene = Scene(uplink=None, link_text=LINK_TEXT.replace(":51821", ":8443"))
     scene.link_age(age)

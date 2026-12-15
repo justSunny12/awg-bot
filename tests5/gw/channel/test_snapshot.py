@@ -199,6 +199,53 @@ def test_a_snapshot_request_reads_the_current_address_and_leaves_the_delta_consi
     assert srv.take("delta").body["srv_ep"] is None
 
 
+def test_a_snapshot_laid_while_the_session_opens_still_carries_the_live_address(ch):
+    """Монитор положил первый снимок, пока открытие сессии ждало `snap_lock`: целиком он уходит с живым адресом."""
+    ch.run()
+    ch.scene.link_peer = _peer(ch, "192.0.2.25")
+    live = ch.api._ctx.live
+    real = live.snap_lock
+
+    class Gate:
+        armed = True
+
+        def __enter__(self):
+            if Gate.armed:                                # первым замок берёт открытие сессии
+                Gate.armed = False
+                t = threading.Thread(target=ch.api.snapshot_put, args=(snap(),))
+                t.start()
+                t.join(5)
+            return real.__enter__()
+
+        def __exit__(self, *exc):
+            return real.__exit__(*exc)
+
+        def locked(self):
+            return real.locked()
+
+    live.snap_lock = Gate()
+    srv = ch.open()
+    assert srv.take("snap").body["srv_ep"] == "192.0.2.25"
+
+
+def test_the_host_is_never_asked_under_the_snapshot_lock(ch):
+    """Адрес второй стороны спрашивается у службы хоста вне `snap_lock`: открытие сессии его не ждёт."""
+    live = ch.api._ctx.live
+    held: list[bool] = []
+
+    def peer():
+        held.append(live.snap_lock.locked())
+        return _peer(ch, "192.0.2.25")
+
+    ch.scene.host.reset("link_peer").answer_with("link_peer", peer)
+    srv = ch.open()
+    assert ch.api.snapshot_put(snap()) is True
+    assert srv.take("snap").body["srv_ep"] == "192.0.2.25"
+    srv.say("ask", {"what": "snap"})
+    assert srv.take("snap").body["srv_ep"] == "192.0.2.25"
+    assert len(held) >= 3 and not any(held), held
+
+
 def test_the_channel_counts_its_own_bytes(ch):
     """Байты канала растут с каждым словом в обе стороны и не меньше того, что видел второй конец."""
     srv = ch.open()

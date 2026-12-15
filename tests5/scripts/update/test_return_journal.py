@@ -95,42 +95,78 @@ def test_signals_after_the_journal_do_not_stop_the_return(tmp_path, sig):
     assert host.whose() == "old"
 
 
-@pytest.mark.parametrize("cut", ["data", "start"])
-def test_rollback_finishes_after_terminal_hangup(tmp_path, cut):
-    host = _Cross(tmp_path, new="5.0.1", prev="5.0.0", floor="5.0.1").sealed()
-    # Как при закрытии PTY: записи в терминал отказывают и оболочка получает HUP.
-    # Проверяем раскладку базы и запуск частей после снятия журнала.
-    _hook(host, r'''
-        hangup() {
-            printf '%s\n' cut >> "$CALLS"
-            exec 1>&"$BROKEN_OUT" 2>&1
-            kill -HUP $$
-        }
-        mv() {
-            if [[ "$CUT" == data && "${2:-}" == */.*.prev-data-in/bot.db && -f "$PREV_RETURN" ]]; then hangup; fi
-            command mv "$@"
-        }
-        systemctl() {
-            if [[ "$CUT" == start && "$*" == "start $AGENT_SERVICE" && ! -f "$PREV_RETURN" ]]; then hangup; fi
-            command systemctl "$@"
-        }
-    ''')
+_HANGUP = r'''
+    hangup() {
+        printf '%s\n' cut >> "$CALLS"
+        exec 1>&"$BROKEN_OUT" 2>&1
+        kill -HUP $$
+    }
+    mv() {
+        if [[ "$CUT" == data && "${2:-}" == */.*.prev-data-in/bot.db && -f "$PREV_RETURN" ]]; then hangup; fi
+        command mv "$@"
+    }
+    systemctl() {
+        if [[ "$CUT" == start && "$*" == "start $AGENT_SERVICE" && ! -f "$PREV_RETURN" ]]; then hangup; fi
+        if [[ "$CUT" == stop && "$*" == "stop $AGENT_SERVICE" && ! -f "$PREV_RETURN" ]]; then hangup; fi
+        command systemctl "$@"
+    }
+'''
+
+
+def _hung(host, cut: str, *args: str, **kw):
+    """Как при закрытии PTY: записи в терминал отказывают и оболочка получает HUP в точке `cut`."""
+    _hook(host, _HANGUP)
     host.calls.write_text("", encoding="utf-8")
     read_fd, write_fd = os.pipe()
     broken_out = fcntl.fcntl(write_fd, fcntl.F_DUPFD, 32)
     os.close(read_fd)
     os.close(write_fd)
     try:
-        r = host.run("rollback", typed="rollback", env={"CUT": cut, "BROKEN_OUT": str(broken_out)},
-                     pass_fds=(broken_out,))
+        return host.run(*args, env={"CUT": cut, "BROKEN_OUT": str(broken_out)}, pass_fds=(broken_out,), **kw)
     finally:
         os.close(broken_out)
+
+
+@pytest.mark.parametrize("cut", ["stop", "data", "start"])
+def test_rollback_finishes_after_terminal_hangup(tmp_path, cut):
+    host = _Cross(tmp_path, new="5.0.1", prev="5.0.0", floor="5.0.1").sealed()
+    # stop — посреди останова служб, до журнала (бот уже стоит); data — раскладка базы; start — запуск частей
+    # после снятия журнала
+    r = _hung(host, cut, "rollback", typed="rollback")
     calls = host.log()
     assert "cut" in calls, calls
     assert not (host.rootdir / "prev-return").exists(), calls
     assert not host.snap.exists() and host.state() == host.before
     assert "systemctl start awg-agent" in calls and "systemctl start awg-bot" in calls
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("args", [("rollback",), ("rollback", "--forget")])
+def test_a_repeated_rollback_starts_the_parts_after_terminal_hangup(tmp_path, args):
+    host = _Cross(tmp_path)
+    host.post_update()
+    host.live()
+    _cut(host, "prev_host_put", "__update_guard")        # возврат оборван посреди — журнал лежит
+    # человек довершает его командой; терминал закрылся после снятия журнала, до запуска частей
+    r = _hung(host, "start", *args, typed=args[-1].lstrip("-"))
+    calls = host.log()
+    assert "cut" in calls, calls
+    assert not (host.rootdir / "prev-return").exists() and not host.snap.exists(), calls
+    assert "systemctl start awg-agent" in calls and "systemctl start awg-bot" in calls, calls
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_ctrl_c_works_again_at_the_question_after_a_partial_settle(tmp_path):
+    host = _Cross(tmp_path)
+    host.post_update()
+    host.live()
+    _cut(host, "prev_host_put", "__update_guard")
+    # доводка легла не вся — снимок остаётся, --forget идёт дальше к вопросу; Ctrl-C на нём обрывает её
+    _hook(host, 'prev_host_put() { return 1; }\nread() { kill -INT $$; builtin read "$@"; }')
+    host.calls.write_text("", encoding="utf-8")
+    r = host.run("rollback", "--forget", typed="forget")
+    assert host.snap.exists() and not (host.rootdir / "prev-return").exists(), host.log()
+    assert r.returncode == -2, r.stdout + r.stderr
 
 
 def test_sync_comes_before_the_snapshot_goes_and_the_journal_goes_last(tmp_path):

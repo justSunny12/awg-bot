@@ -121,8 +121,8 @@ def test_a_key_without_settable_takes_only_a_toggle_over_a_toggle_or_nothing(tmp
     assert st.files.get(_make.COUNT) == 3
 
 
-@pytest.mark.parametrize("decl, held", [(_make.COUNT, None), (_make.COUNT, 1), (_make.LIST, None)],
-                         ids=["число-пусто", "число-1", "список-пусто"])
+@pytest.mark.parametrize("decl, held", [(_make.COUNT, None), (_make.COUNT, 1), (_make.LIST, None), (_make.NOTE, None)],
+                         ids=["число-пусто", "число-1", "список-пусто", "слово-пусто"])
 def test_a_toggle_does_not_go_under_a_key_without_settable_of_another_kind_even_over_nothing(tmp_path, decl, held):
     """Ключ без `settable` не вида «тумблер» тумблер не принимает — ни поверх пустого места, ни поверх
     числа, похожего на слово тумблера (1): запись кладёт значение в память как есть, и владелец числового

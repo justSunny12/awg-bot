@@ -638,8 +638,9 @@ prev_return_settle_first() {  # rollback и --forget: журнал лежит �
     update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"
     prev_return_settle
     if [[ -f "$PREV_RETURN" ]]; then die "прерванный возврат не доведён — журнал $PREV_RETURN цел, снимок не тронут"; fi
-    # снимок остался (данные легли не все) — дальше обычный путь, а он ждёт слова человека: не под замком
-    if [[ -d "$PREV_DATA" ]]; then update_unlock; return 1; fi
+    # снимок остался (данные легли не все) — дальше обычный путь, а он ждёт слова человека: не под замком;
+    # службы доводка уже запустила — Ctrl-C и закрытый терминал снова обрывают команду
+    if [[ -d "$PREV_DATA" ]]; then update_unlock; trap - INT TERM HUP PIPE; return 1; fi
     rm -f "$UPDATE_RUNNING"
     return 0
 }
@@ -676,6 +677,9 @@ prev_data_source() {  # прежний код и окружение под сн�
 # ── rollback: вернуться на версию до обновления со снимком данных ────────────
 cmd_rollback() {  # rollback | rollback --forget
     require_root
+    # Возврат по журналу в этой команде (и в --forget) кончается запуском служб, а журнал снимается раньше: сигналы, отведённые
+    # журналом, остаются мимо до конца команды. Глобально, а не local — EXIT-ловушка аварийного выхода читает его.
+    PR_KEEP_SIGNALS=1
     case "${1:-}" in
         "") ;;
         --forget) cmd_rollback_forget; return 0 ;;
@@ -684,7 +688,7 @@ cmd_rollback() {  # rollback | rollback --forget
     [[ $# -le 1 ]] || die "usage: awg-bot rollback | awg-bot rollback --forget"
     # прерванный возврат — до любых проверок снимка и прежнего кода: их состояние меняет как раз он
     if prev_return_settle_first; then
-        ok "прерванный возврат на v$PR_PREV доведён — снимка больше нет"
+        ok "прерванный возврат на v$PR_PREV доведён — снимка больше нет" || true
         return 0
     fi
     [[ -f "$PREV_DATA/meta" ]] \
@@ -726,6 +730,10 @@ cmd_rollback() {  # rollback | rollback --forget
     # данные снимка — рядом с нынешними ДО остановки и подмены кода: не легли — новая версия работает дальше
     prev_data_stage || die "$(prev_data_stage_refused) — откат отменён, ничего не менялось"
     local code="$PD_CODE" env="$PD_ENV" rc=0
+    # С останова служб команда либо доводит откат, либо поднимает службы снова: закрытый терминал и Ctrl-C её
+    # больше не обрывают, отказ любой команды (и записи в закрытый терминал) — разложенное прочь, службы вверх
+    trap '' INT TERM HUP PIPE
+    trap rollback_stop_rescue EXIT
     log "откат: v$(tree_version "$INSTALL_DIR") → v$prev"
     update_guard_disarm                    # неподтверждённое обновление решать больше некому
     parts_stop
@@ -740,7 +748,6 @@ cmd_rollback() {  # rollback | rollback --forget
     fi
     # намеренный возврат: в возвращённой базе обновления нет (none); юниты вернёт снимок; прочие копии
     # прежнего, окружение и снимок — исполнитель
-    local PR_KEEP_SIGNALS=1                 # команда завершается после запуска служб, журнал снимается раньше
     prev_return_begin rollback "$(tree_version "$INSTALL_DIR")" "$(tree_version "$code")" "$code" "$env" 1 none
     prev_return_run
     if [[ "$PR_RC" -eq 2 ]]; then
@@ -758,6 +765,16 @@ cmd_rollback() {  # rollback | rollback --forget
     else
         warn "v$prev возвращена, но запущены не все службы" || true
     fi
+}
+
+rollback_stop_rescue() {  # ловушка rollback на останове частей (журнала ещё нет): разложенное прочь, части снова вверх
+    local rc=$?
+    trap - EXIT
+    rm -f "$UPDATE_RUNNING"
+    prev_data_stages_gone || true
+    [[ "$rc" -eq 0 ]] && return 0
+    warn "откат прервался (код $rc) — запускаю службы на том, что есть" || true
+    parts_start || true
 }
 
 rollback_rescue() {  # ловушка rollback после останова частей: отказ простой команды — возврат по журналу доводится, части снова вверх
@@ -778,7 +795,7 @@ rollback_rescue() {  # ловушка rollback после останова ча�
 cmd_rollback_forget() {  # rollback --forget — снимок прочь: пути назад больше нет
     # снимок при живом журнале не убирается: сначала довести возврат, которому он нужен
     if prev_return_settle_first; then
-        ok "прерванный возврат на v$PR_PREV доведён — снимка больше нет"
+        ok "прерванный возврат на v$PR_PREV доведён — снимка больше нет" || true
         return 0
     fi
     [[ -d "$PREV_DATA" ]] || die "снимка данных прежней версии нет — убирать нечего"

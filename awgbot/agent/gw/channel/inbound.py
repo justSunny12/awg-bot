@@ -126,7 +126,8 @@ class Inbound:
         server = None
         if msg.kind == "role":
             server = self._role(msg.body, opened=True)
-        endpoint = push.server_endpoint(ctx) if not sess.joining and live.snap is not None else ""
+        # адрес — до замков и при любом снимке: снимок может лечь, пока сессия ждёт `snap_lock`
+        endpoint = "" if sess.joining else push.server_endpoint(ctx)
         # `snap_lock` — снаружи `live.lock` (во всём канале только так): снимок, положенный, пока сессию открывают
         # (такт `gw.mon`, который будит сам коммит `role`), ждёт, пока её первые слова не встанут в очередь
         with live.snap_lock, live.lock:
@@ -221,10 +222,9 @@ class Inbound:
         if kind == "ask":
             if msg.body.get("what") == "snap":
                 self._ctx.store.turn()                    # коммит будит такт снимка `gw.mon`: он положит свежий
+                endpoint = "" if sess.joining else push.server_endpoint(self._ctx)    # служба хоста — не под `snap_lock`
                 with self._ctx.live.snap_lock:
-                    ctx = self._ctx
-                    endpoint = push.server_endpoint(ctx) if ctx.live.snap is not None else ""
-                    push.guarded(ctx, sess, full=True, endpoint=endpoint)
+                    push.guarded(self._ctx, sess, full=True, endpoint=endpoint)
             return
         if kind == "rst_done":
             self._relay.answered(msg.body)
