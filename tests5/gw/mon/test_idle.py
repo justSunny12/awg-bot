@@ -18,7 +18,7 @@ from ._make import PUSH, chk, mon_stand, restart, tick, ticks, warm
 # чтения такта у соседей, каждое из которых — факт службы хоста или его готовый итог
 TICK_READS = ("gw.host.probe", "gw.host.observed", "gw.sshaccess.follow", "gw.lan.observe", "gw.svc.observe",
               "gw.own.observe", "health.hardware", "gw.channel.traffic")
-PUSH_READS = ("gw.host.env", "gw.host.plumbing", "gw.host.link", "gw.cfg.prints", "health.boot",
+PUSH_READS = ("gw.host.env", "gw.host.plumbing", "gw.cfg.prints", "health.boot",
               "updates.installed")
 BROKEN = (chk("guard", True), chk("chains", False), chk("ip_forward", True))
 
@@ -50,6 +50,7 @@ def test_the_snapshot_reads_each_of_its_fields_once(tmp_path):
     st.tick(PUSH)
     got = Counter(scene.ops())
     assert {op: got[op] for op in PUSH_READS} == {op: 1 for op in PUSH_READS}, f"чтения снимка: {dict(got)}"
+    assert "gw.host.link" not in got, "поля прежнего обхода не доказывают живой адрес сервера"
 
 
 # ── изменчивое не пишется ────────────────────────────────────────────────────

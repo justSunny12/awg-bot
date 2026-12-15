@@ -179,6 +179,7 @@ class Scene:
     uplink: str | None = UPLINK_TEXT
     link_hs: int | None = None                 # эпоха рукопожатия линка (`None` — не было); ставит `__post_init__`
     link_present: bool = True
+    link_live: str = f"{SRV_IP}:51821"
     link_peers: int = 1                        # пиров линка в ядре
     link_rx: int = 1000
     link_tx: int = 2000
@@ -454,7 +455,7 @@ class Scene:
             if self.link_peers != 1:
                 return tuple(PeerState(pub=key(0xA0 + i), endpoint=None, allowed=(), handshake=None, rx=0, tx=0,  # type: ignore[arg-type]
                                        keepalive=None) for i in range(self.link_peers))
-            return (PeerState(pub=SRV_PUB, endpoint=f"{SRV_IP}:51821", allowed=(CLIENT, LINK_NET),  # type: ignore[arg-type]
+            return (PeerState(pub=SRV_PUB, endpoint=self.link_live, allowed=(CLIENT, LINK_NET),  # type: ignore[arg-type]
                               handshake=self._hs(iface), rx=self.link_rx, tx=self.link_tx, keepalive=25),)  # type: ignore[arg-type]
         return (PeerState(pub=UPLINK_SRV, endpoint=f"{self.uplink_live}:51820", allowed=("0.0.0.0/0",),  # type: ignore[arg-type]
                           handshake=self._hs(iface), rx=10, tx=20, keepalive=None),)  # type: ignore[arg-type]
@@ -472,7 +473,9 @@ class Scene:
 
     def _peer_set(self, iface: str, pub: str, endpoint: str) -> None:
         self.peer_sets.append((iface, pub, endpoint))
-        if iface == UPLINK_IF:
+        if iface == LINK_IF:
+            self.link_live = endpoint
+        elif iface == UPLINK_IF:
             self.uplink_live = endpoint.rsplit(":", 1)[0]
 
     def _socket(self, purpose: str, addr: str | None = None, port: int | None = None, iface: str | None = None) -> int:

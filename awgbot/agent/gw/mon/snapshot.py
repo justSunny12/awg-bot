@@ -6,14 +6,14 @@
 
 Откуда поля: обвязка (`bundle` — строки юнита: юнит — то, с чем скрипт обвязки стартует при каждой загрузке, агент
 может не помнить, как применял документ полгода назад; пометка, адрес в локальной сети при включённом VPN-транзите,
-штамп контракта линка из стоящего конфига, адрес второй стороны линка при свежем рукопожатии — `srv_ep`: по нему
-сервер пишет свой новый адрес в документ слота, сам он его не знает); выпуск и поколение AWG — `updates.installed()`;
+штамп контракта линка из стоящего конфига); выпуск и поколение AWG — `updates.installed()`;
 адаптеры — бот, как назвал себя после `getMe` (не назвал — пусто, а не выдуманное), и его последнее слово о связи с
 мессенджером (`heard`; не узнать — поля нет); отпечатки документа —
 `gw.cfg.prints(env, plumbing)`; подсети соседей и выход наружу — проверки последнего замера этого процесса (процесс ещё не мерил
 — записи на диске; «старше суток — не знаю» считается от момента того, что взято: момент записи — это момент
 последнего изменения замера, так что на тихом шлюзе после перезапуска до первого такта вердикт — «не знаю»);
 загрузка хоста — `health.boot()` (сервер отличает «агент перезапустился» от «шлюз перезагрузился»).
+Адрес `srv_ep` добавляет канал при отправке по текущему пиру в ядре.
 
 Штамп контракта линка и отпечатки разделов `link` и `uplink` берутся из секретных конфигов; их читает обход
 `gw.host` и отдаёт несекретными полями `gw.host.plumbing().contract`, `.link_print`, `.uplink_print` (отпечатки — у
@@ -118,7 +118,6 @@ def build(ctx: Ctx) -> Snapshot:
     _cfg(ctx, _bundle(ctx), plumbing)
     _boot(ctx)
     _contract(ctx, plumbing)
-    link = near.gwhost.link()
     installed = near.updates.installed()
     adapter = near.telegram.adapter()
     adapters = (Adapter(p=BOT_PROVIDER, handle=str(adapter.handle)[:32], name=str(adapter.name)[:64],
@@ -135,7 +134,7 @@ def build(ctx: Ctx) -> Snapshot:
                     agent_version=str(installed.version), awg_generation=int(installed.generation),
                     adapters=adapters, cfg=mem.cfg, peer_nets=_peer_nets(health), egress_ok=_egress(ctx, health),
                     lan_addr=lan_addr, boot_id=mem.boot, ts="", rev=None,
-                    attn=_attn(ctx), srv_ep=None if link.peer is None else str(link.peer))
+                    attn=_attn(ctx), srv_ep=None)
 
 
 def push(ctx: Ctx) -> bool:

@@ -84,11 +84,11 @@ def test_a_snapshot_failure_while_the_opening_words_are_queued_keeps_the_session
     real = push.snapshot
     failed: list[bool] = []
 
-    def broken_once(ctx, sess, *, full: bool) -> bool:
+    def broken_once(ctx, sess, *, full: bool, endpoint: str) -> bool:
         if not failed:
             failed.append(full)
             raise _Broken("снимок не собран")
-        return real(ctx, sess, full=full)
+        return real(ctx, sess, full=full, endpoint=endpoint)
     monkeypatch.setattr(push, "snapshot", broken_once)
     ch.run()
     ch.api.snapshot_put(snap(egress_ok=True))

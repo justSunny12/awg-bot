@@ -126,6 +126,7 @@ class Inbound:
         server = None
         if msg.kind == "role":
             server = self._role(msg.body, opened=True)
+        endpoint = push.server_endpoint(ctx) if not sess.joining and live.snap is not None else ""
         # `snap_lock` — снаружи `live.lock` (во всём канале только так): снимок, положенный, пока сессию открывают
         # (такт `gw.mon`, который будит сам коммит `role`), ждёт, пока её первые слова не встанут в очередь
         with live.snap_lock, live.lock:
@@ -139,7 +140,7 @@ class Inbound:
                     # чужой снимок в этом окне ушёл бы раньше них, а за ним — второй снимок целиком (поток отправки
                     # ещё не запущен — слова только встают в очередь)
                     sess.put_flush()                      # ответ на документ — раньше снимка с прежними отпечатками
-                    push.guarded(ctx, sess, full=True)    # не собран — сессия живёт, следующий уйдёт целиком
+                    push.guarded(ctx, sess, full=True, endpoint=endpoint)    # не собран — сессия живёт, следующий уйдёт целиком
                 live.sess, live.since = sess, ctx.clock.moment()
                 # счёт тишины для пробы — с открытия, порог тянется заново: проба прежней сессии сюда не переходит
                 live.heard, live.quiet, live.pinged = ctx.monotonic(), None, None
@@ -221,7 +222,9 @@ class Inbound:
             if msg.body.get("what") == "snap":
                 self._ctx.store.turn()                    # коммит будит такт снимка `gw.mon`: он положит свежий
                 with self._ctx.live.snap_lock:
-                    push.guarded(self._ctx, sess, full=True)
+                    ctx = self._ctx
+                    endpoint = push.server_endpoint(ctx) if ctx.live.snap is not None else ""
+                    push.guarded(ctx, sess, full=True, endpoint=endpoint)
             return
         if kind == "rst_done":
             self._relay.answered(msg.body)

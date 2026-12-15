@@ -3,7 +3,8 @@
 Снимок. Канал помнит последний снимок от монитора и отправленный в этой сессии. Первый в сессии — целиком (`snap`,
 `rev` = 1), дальше — дельтой (`delta`, `rev` растёт на единицу); дельта пуста — не уходит ничего. Снимки ставятся по
 одному под замком `Live.snap_lock` (его берёт вызывающий): два снимка вперемешку завершались бы в обратном порядке, и
-сервер держал бы устаревшее до следующего.
+сервер держал бы устаревшее до следующего. Адрес `srv_ep` читается живьём для отправки: адрес из снимка
+предыдущей сессии мог бы вернуть линк на прежний Endpoint.
 
 Снимок не собран (поле не по словарю) — строка журнала, и только: снимок, положенный монитором, проверяется до того,
 как канал его запомнит (прежний хороший остаётся), а сбой сборки в сессии (открытие, просьба сервера) не рвёт её —
@@ -20,8 +21,11 @@ from typing import Mapping, cast
 from awgbot.agent.gw.channel import snap
 from awgbot.agent.gw.channel._ctx import Ctx
 from awgbot.agent.gw.channel.session import Sess
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.kinds import Json, Kind
+from awgbot.common import srvaddr
+from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.gw.channel")
 
@@ -34,12 +38,26 @@ def gateway_kind(text: str) -> Kind | None:
     return kind if kinds.WORDS[kind].side == "gateway" else None
 
 
-def snapshot(ctx: Ctx, sess: Sess, *, full: bool) -> bool:
+def server_endpoint(ctx: Ctx) -> str:
+    """Адрес пира из ядра при свежем рукопожатии. Службу хоста спрашиваем вне `Live.lock`."""
+    try:
+        peer = ctx.host.link_peer()
+    except (HostRefused, ApiError):
+        return ""
+    if peer is None or not peer.addr or not peer.port or not peer.handshake:
+        return ""
+    epoch = int(ctx.clock.parse(peer.handshake).timestamp())
+    return srvaddr.fresh_host(f"{peer.addr}:{peer.port}", epoch, ctx.now())
+
+
+def snapshot(ctx: Ctx, sess: Sess, *, full: bool, endpoint: str) -> bool:
     """Снимок сессии (вызывающий держит `snap_lock`). Ответ — поставлено ли что-то к отправке."""
     live = ctx.live
     cur = live.snap
     if cur is None or sess.joining:
         return False
+    if endpoint:
+        cur = {**cur, "srv_ep": endpoint}
     if full or live.snap_sent is None:
         if not sess.put("snap", kinds.build("snap", {**cur, "rev": 1})):
             return False
@@ -70,11 +88,11 @@ def unfit(cur: Mapping[str, Json]) -> str | None:
     return None
 
 
-def guarded(ctx: Ctx, sess: Sess, *, full: bool) -> bool:
+def guarded(ctx: Ctx, sess: Sess, *, full: bool, endpoint: str) -> bool:
     """`snapshot` в местах сессии (открытие, просьба сервера): сбой сборки — строка журнала, сессия живёт без
     снимка (как часть, упавшая на открытии)."""
     try:
-        return snapshot(ctx, sess, full=full)
+        return snapshot(ctx, sess, full=full, endpoint=endpoint)
     except Exception as e:                                # noqa: BLE001 — сбой снимка не рвёт сессию
         log.warning("канал линка: снимок не собран: %s", why(e))
         return False
@@ -95,4 +113,4 @@ def flush(ctx: Ctx, sess: Sess) -> None:
         ctx.store.queue_pop(head.n)
 
 
-__all__ = ["flush", "gateway_kind", "guarded", "snapshot", "unfit", "why"]
+__all__ = ["flush", "gateway_kind", "guarded", "server_endpoint", "snapshot", "unfit", "why"]

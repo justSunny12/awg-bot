@@ -29,7 +29,7 @@
 каждом обращении); проверка владельца ключа `app.gateway.uplink_interface` (`Built.setting_checks`) — форма имени
 интерфейса (`probe.reads.uplink_named`: пусто или `IfName`, иначе `invalid{why: uplink_interface}`).
 
-Модуль объявляет ядру такт `gw.host.follow` — перерезолв аплинка: `Every(60)`, сдвиг до 24 с, сетевой
+Модуль объявляет ядру такт `gw.host.follow` — перерезолв аплинка и линка: `Every(60)`, сдвиг до 24 с, сетевой
 (`network=True`), действует над хостом (`acts="host"`); первый запуск — через период со сдвигом (у такта нет
 отдельной задержки первого запуска). Обход, запись фактов и лечение — шаги такта монитора (`gw.mon` зовёт
 `probe`, `observed`, `heal`), своего расписания не имеют. Замечания при запуске о линке и обвязке — `remarks.py`
@@ -82,7 +82,7 @@ def build(base: Base, *, host: Core, net: Names, monotonic: Callable[[], float] 
                     reasserter=rs, monotonic=monotonic)
     envlink = EnvLink(rig=host, routes=host, ifaces=host, reasserter=rs, prober=prober, facts=facts, clock=base.clock,
                       monotonic=monotonic, sleep=sleep)
-    follower = Follower(rig=host, ifaces=host, store=store, names=net, clock=base.clock, prober=prober)
+    follower = Follower(rig=host, ifaces=host, lock=rs.lock, names=net, clock=base.clock, prober=prober)
     ops = GwHost(rig=host, ifaces=host, clock=base.clock, facts=facts, prober=prober, reasserter=rs, envlink=envlink,
                  uplink=UplinkTxn(rig=host, ifaces=host, store=store, reasserter=rs, prober=prober, facts=facts,
                                   clock=base.clock, monotonic=monotonic, sleep=sleep),

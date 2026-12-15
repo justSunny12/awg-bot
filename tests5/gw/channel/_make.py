@@ -48,7 +48,7 @@ from typing import Any, Callable, Iterable, Mapping
 from awgbot.agent.gw.channel import needs as channel_needs
 from awgbot.agent.gw.channel.model import SESSION_PAUSES_S, Server, State
 from awgbot.agent.gw.host import api as gw_host_api
-from awgbot.agent.gw.host.model import ConfSeen, Env, Link, Plumbing
+from awgbot.agent.gw.host.model import ConfSeen, Env, Link, LinkPeer, Plumbing
 from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.wire.gwchan import link as wlink
@@ -93,6 +93,8 @@ class Scene:
         self.conf_read = True                        # обход прочитал конфиг линка (`Plumbing.contract`/`link_print`)
         self.host.answer_with("link_conf", lambda: None if self.conf is None else LinkConf(conf=self.conf))
         self.host.answer_with("link", self._link)
+        self.link_peer: LinkPeer | None = None
+        self.host.answer_with("link_peer", lambda: self.link_peer)
         self.host.answer_with("plumbing", self._plumbing)
         self.walk_port: Any = UNIT                   # порт канала в выжимке обхода; `UNIT` — тот же, что в юните
         self.port_read = True                        # выжимка знает строки юнита (`ConfSeen.port_read`)

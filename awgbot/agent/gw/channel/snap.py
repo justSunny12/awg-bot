@@ -15,13 +15,13 @@ SKIP: Final = ("rev", "ts", "boot_id")
 
 
 def to_wire(s: Snapshot) -> dict[str, Json]:
-    """Тело снимка без `rev` (его ставит канал)."""
+    """Поля монитора: `rev` и живой `srv_ep` ставит канал."""
     out: dict[str, Json] = {}
     if s.bundle is not None:
         out["bundle"] = {str(k): str(v) for k, v in s.bundle.items()}
     for key, val in (("link_contract", s.link_contract), ("mark_status", s.mark_status),
                      ("agent_version", s.agent_version), ("lan_addr", s.lan_addr), ("boot_id", s.boot_id),
-                     ("ts", s.ts), ("srv_ep", s.srv_ep)):
+                     ("ts", s.ts)):
         if val is not None:
             out[key] = val
     if s.awg_generation is not None:

@@ -1,5 +1,5 @@
-"""Перерезолв аплинка (`uplink_follow` и такт `gw.host.follow`): живой аплинк DNS не трогает, адрес Endpoint не
-трогается, новый адрес — в ядро без перезапуска.
+"""Перерезолв аплинка и линка (`uplink_follow` и такт `gw.host.follow`): живой интерфейс DNS не трогает,
+числовой Endpoint не меняется, новый адрес имени — в ядро без перезапуска.
 
 Цена ошибки: запрос DNS каждую минуту при живом аплинке — маячок; `awg set` при том же адресе — потеря пакетов каждую
 минуту; перерезолв, когда Endpoint — адрес, — запись в никуда; аплинк, не переставленный после переезда сервера, —
@@ -7,8 +7,10 @@
 """
 from __future__ import annotations
 
-from ._make import (MOVED_IP, NAME, SRV_IP, UPLINK_IF, UPLINK_SRV, UPLINK_TEXT, Scene, host_stand,
-                    uplink_text)
+import pytest
+
+from ._make import (LINK_IF, LINK_MOVED, LINK_TEXT, MOVED_IP, NAME, NEW_PUB, SRV_IP, SRV_PUB, UPLINK_IF, UPLINK_SRV,
+                    UPLINK_TEXT, Scene, host_stand, uplink_text)
 
 
 def _stale(**kw) -> Scene:
@@ -124,3 +126,94 @@ def test_the_tick_runs_the_same_reresolve(tmp_path):
     st.tick("gw.host.follow")
     assert scene.peer_sets == [(UPLINK_IF, UPLINK_SRV, f"{MOVED_IP}:51820")]
     assert st.events.kinds() == [], "перерезолв выпустил событие"
+
+
+
+@pytest.mark.parametrize("age", [181, None])
+def test_tick_follows_a_moved_control_link_without_reconfiguring_it(tmp_path, age):
+    scene = Scene(uplink=None, link_text=LINK_TEXT.replace(":51821", ":8443"))
+    scene.link_age(age)
+    scene.dns.cache[NAME] = (MOVED_IP,)
+    st, _ = host_stand(tmp_path, scene)
+
+    assert _state(st.api.uplink_follow()) == ("skip", "no_uplink")
+    assert scene.dns.lookups == []
+    st.tick("gw.host.follow")
+    assert scene.peer_sets == [(LINK_IF, SRV_PUB, f"{MOVED_IP}:8443")]
+    assert scene.link_text == LINK_TEXT.replace(":51821", ":8443")
+    assert scene.writes() == ["iface.peer_endpoint_live"]
+    assert st.events.kinds() == []
+    st.tick("gw.host.follow")
+    assert len(scene.peer_sets) == 1
+
+
+@pytest.mark.parametrize("kind", ["fresh", "numeric", "absent", "unread_env", "unread_conf", "many", "other_key"])
+def test_tick_only_resolves_a_stale_link_with_the_configured_peer(tmp_path, kind):
+    scene = Scene(uplink=None)
+    scene.link_age(180 if kind == "fresh" else 600)
+    scene.dns.cache[NAME] = (MOVED_IP,)
+    if kind == "numeric":
+        scene.link_text = LINK_MOVED
+    elif kind == "absent":
+        scene.link_present = False
+    elif kind == "unread_env":
+        scene.fail("link.gw_env", times=2)
+    elif kind == "unread_conf":
+        scene.link_text = None
+    elif kind == "many":
+        scene.link_peers = 2
+    elif kind == "other_key":
+        scene.link_text = LINK_TEXT.replace(SRV_PUB, NEW_PUB)
+    st, _ = host_stand(tmp_path, scene)
+    st.tick("gw.host.follow")
+    assert scene.dns.lookups == []
+    assert scene.peer_sets == []
+
+
+@pytest.mark.parametrize("answer", [(), (SRV_IP,), ("127.0.0.1",)])
+def test_tick_skips_unusable_or_unchanged_control_link_dns_answer(tmp_path, answer):
+    scene = Scene(uplink=None)
+    scene.link_age(600)
+    scene.dns.cache[NAME] = answer
+    st, _ = host_stand(tmp_path, scene)
+    st.tick("gw.host.follow")
+    assert scene.dns.lookups == [NAME]
+    assert scene.peer_sets == []
+
+
+@pytest.mark.parametrize("changed", ["handshake", "port", "peer", "endpoint"])
+def test_tick_rechecks_the_control_link_after_dns(tmp_path, monkeypatch, changed):
+    scene = Scene(uplink=None)
+    scene.link_age(600)
+    scene.dns.cache[NAME] = (MOVED_IP,)
+    resolve = scene.dns.resolve4
+
+    def change_during_resolution(host, timeout):
+        if changed == "handshake":
+            scene.link_age(0)
+        elif changed == "port":
+            scene.link_text = LINK_TEXT.replace(":51821", ":8443")
+        elif changed == "peer":
+            scene.link_text = LINK_TEXT.replace(SRV_PUB, NEW_PUB)
+        else:
+            scene.link_live = "192.0.2.3:51821"
+        return resolve(host, timeout)
+
+    monkeypatch.setattr(scene.dns, "resolve4", change_during_resolution)
+    st, _ = host_stand(tmp_path, scene)
+    st.tick("gw.host.follow")
+    assert scene.dns.lookups == [NAME]
+    assert scene.peer_sets == []
+
+
+
+def test_a_refused_control_link_write_can_be_retried_on_next_tick(tmp_path):
+    scene = Scene(uplink=None)
+    scene.link_age(600)
+    scene.dns.cache[NAME] = (MOVED_IP,)
+    scene.fail("iface.peer_endpoint_live")
+    st, _ = host_stand(tmp_path, scene)
+    st.tick("gw.host.follow")
+    assert scene.peer_sets == []
+    st.tick("gw.host.follow")
+    assert scene.peer_sets == [(LINK_IF, SRV_PUB, f"{MOVED_IP}:51821")]

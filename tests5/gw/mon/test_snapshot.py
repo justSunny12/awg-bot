@@ -1,9 +1,7 @@
-"""Снимок серверу (такт `gw.mon.push`): собран только из локального, по форме провода; `srv_ep` — адрес сервера при
-свежем рукопожатии; `attn` — только у шлюза с ботом до /start; будится коммитами
-нижних.
+"""Снимок серверу (такт `gw.mon.push`): собран только из локального, по форме провода; `attn` — только у шлюза
+с ботом до /start; будится коммитами нижних.
 
-Цена ошибки: снимок, который ходит к хосту или наружу, — такт снимка становится маячком и тормозит канал; `srv_ep`
-без свежего рукопожатия — сервер пишет в документ слота адрес, по которому шлюз уже не достучится; `attn` у шлюза
+Цена ошибки: снимок, который ходит к хосту или наружу, — такт снимка становится маячком и тормозит канал; `attn` у шлюза
 со своим каналом — «📬 уведомления ждут прочтения», которых никто не ждёт; проглоченный отказ чтения
 очереди — сервер читает «ждущих нет», а они есть; снимок не будится коммитом канала — сервер неделю видит старое.
 """
@@ -17,7 +15,7 @@ from awgbot.agent.wire.gwchan import snapshot as wsnap
 from awgbot.proto.errors import ApiError
 from awgbot.agent.wire.gwchan.snapshot import Adapter, CfgPrints, Snapshot
 
-from ._make import BOT, CONTRACT, LAN_ADDR, LINK_PEER, OTHER_BOT, PUSH, WAKE, mon_stand, tick
+from ._make import BOT, CONTRACT, LAN_ADDR, OTHER_BOT, PUSH, WAKE, mon_stand, tick
 
 
 
@@ -50,7 +48,7 @@ def test_the_snapshot_carries_the_last_tick_and_the_local_facts(tmp_path):
     snap = _push(st, scene)
     assert isinstance(snap, Snapshot)
     assert snap.egress_ok is True, "вердикт выхода наружу последнего такта не доехал"
-    assert snap.srv_ep == LINK_PEER, "адрес сервера при свежем рукопожатии не доехал"
+    assert snap.srv_ep is None, "адрес сервера для провода берёт сам канал"
     assert (snap.mark_status, snap.lan_addr) == ("confirmed", LAN_ADDR)
     assert snap.adapters == (Adapter(p="telegram", handle="gw_bot", name="DUMMY gw bot", heard="ok"),)
     assert snap.cfg == scene.prints, "отпечатки документа не те, что назвал gw.cfg"
@@ -64,22 +62,8 @@ def test_the_snapshot_keeps_the_form_of_the_wire(tmp_path):
     tick(st, scene)
     snap = _push(st, scene)
     back = wsnap.of(wsnap.sanitize(_raw(snap)))
-    for name in ("egress_ok", "srv_ep", "attn", "mark_status", "lan_addr", "adapters", "cfg"):
+    for name in ("egress_ok", "attn", "mark_status", "lan_addr", "adapters", "cfg"):
         assert getattr(back, name) == getattr(snap, name), f"поле {name} не пережило приём сервера"
-
-
-def test_no_server_address_without_a_fresh_handshake(tmp_path):
-    st, scene = mon_stand(tmp_path)
-    scene.peer_fresh = False
-    tick(st, scene)
-    assert _push(st, scene).srv_ep is None
-
-
-def test_a_dead_link_gives_no_server_address(tmp_path):
-    st, scene = mon_stand(tmp_path)
-    scene.link_state = "dead"
-    tick(st, scene)
-    assert _push(st, scene).srv_ep is None
 
 
 def test_the_snapshot_is_taken_only_from_local_facts(tmp_path):

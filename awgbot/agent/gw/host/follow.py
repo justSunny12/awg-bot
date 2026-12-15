@@ -1,23 +1,19 @@
-"""follow.py — перерезолв аплинка: адрес сервера за именем переехал — аплинк идёт на новый адрес.
+"""Повторное разрешение имён Endpoint аплинка и линка шлюза.
 
-Аплинк — обычный пир интерфейса AWG сервера: его `Endpoint` в конфиге — имя, а ядро разрешает имя один раз, при
-подъёме. Адрес за именем не меняется — этого хватает; запись имени переехала на другой хост — аплинк со старым
-адресом молчал бы до перезапуска. Поэтому такт: нет рукопожатия дольше `UPLINK_STALE_S` — разрешить имя заново
-(потолок `RESOLVE_S`), адрес другой — адрес второй стороны пира на живом интерфейсе (`iface.peer_endpoint_live`),
-без перезапуска. Работает при любом переезде имени. Строка журнала, событий нет. `Endpoint` — адрес, а не
-имя: переезжать некуда, строка журнала один раз за запуск.
-
-Резолв имени — шов сети `Names` (аргумент сборки).
+Ядро хранит числовой адрес. Если за именем переехал сервер и рукопожатие устарело, такт снова спрашивает
+системный резолвер и меняет адрес живого пира через `iface.peer_endpoint_live`. Конфиг и юнит не трогаются.
+Ручное обращение `follow()` обслуживает только аплинк.
 """
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import Final, Protocol
 
 from awgbot.agent.gw.host._host import Ifaces, Rig
+from awgbot.agent.gw.host.lock import ApplyLock
 from awgbot.agent.gw.host.model import UPLINK_STALE_S, Followed
 from awgbot.agent.gw.host.probe import Prober, reads
-from awgbot.agent.gw.host.store import Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.common import nets, srvaddr
@@ -36,11 +32,20 @@ class Names(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class _LinkTarget:
+    iface: str
+    pub: str
+    host: str
+    port: int
+    endpoint: str | None
+
+
 class Follower:
-    def __init__(self, *, rig: Rig, ifaces: Ifaces, store: Store, names: Names, clock: Clock, prober: Prober) -> None:
+    def __init__(self, *, rig: Rig, ifaces: Ifaces, lock: ApplyLock, names: Names, clock: Clock, prober: Prober) -> None:
         self._rig: Final = rig
         self._ifaces: Final = ifaces
-        self._store: Final = store
+        self._lock: Final = lock
         self._names: Final = names
         self._clock: Final = clock
         self._prober: Final = prober
@@ -48,6 +53,7 @@ class Follower:
 
     def tick(self) -> None:
         self.follow()
+        self._follow_link()
 
     def follow(self) -> Followed:
         return self._by_cache()
@@ -71,11 +77,11 @@ class Follower:
             log.warning("аплинк %s: Endpoint — адрес %s, за переездом пользователей не пойдёт", iface, host)
         return Followed("skip", "ip")
 
-    def _set(self, iface: str, pub: str, ip: str, port: int) -> bool:
+    def _set(self, iface: str, pub: str, ip: str, port: int, *, label: str = "аплинк") -> bool:
         try:
             self._ifaces.peer_endpoint_live(iface, pub, f"{ip}:{port}")
         except HostRefused as e:
-            log.warning("аплинк %s: адрес %s:%s не применился: %s", iface, ip, port, e)
+            log.warning("%s %s: адрес %s:%s не применился: %s", label, iface, ip, port, e)
             return False
         return True
 
@@ -108,6 +114,50 @@ class Follower:
             return Followed("skip", "set_failed")
         log.info("аплинк %s: адрес %s переехал — Endpoint %s:%s", iface, host, ip, port)
         return Followed("set")
+
+    def _link_target(self) -> _LinkTarget | None:
+        env = reads.env(self._rig)
+        if env is None:
+            return None
+        iface = reads.link_if(env)
+        try:
+            peers = self._ifaces.show(iface)
+        except HostRefused:
+            return None
+        if len(peers) != 1:
+            return None
+        peer = peers[0]
+        if peer.handshake is not None and self._clock.now().timestamp() - peer.handshake <= srvaddr.FRESH_S:
+            return None
+        try:
+            conf = self._rig.gw_link_get("link")
+        except HostRefused:
+            return None
+        host, port = reads.conf_endpoint(conf)
+        if conf is None or not host or nets.is_ip(host):
+            return None
+        pub = next((line.value for line in conf.lines if line.section == "Peer" and line.key == "PublicKey"), "")
+        if pub != peer.pub:
+            return None
+        return _LinkTarget(iface, pub, host, port, peer.endpoint)
+
+    def _follow_link(self) -> None:
+        if self._lock.locked():
+            return
+        target = self._link_target()
+        if target is None:
+            return
+        ip = srvaddr.unicast(self._names.resolve4(target.host, RESOLVE_S))
+        if not ip or ip == srvaddr.split(target.endpoint)[0]:
+            return
+        # DNS может идти параллельно с применением документа. Сверяем живой пир и конфиг под замком записи.
+        if not self._lock.acquire(blocking=False):
+            return
+        try:
+            if self._link_target() == target and self._set(target.iface, target.pub, ip, target.port, label="линк"):
+                log.info("линк %s: адрес %s переехал — Endpoint %s:%s", target.iface, target.host, ip, target.port)
+        finally:
+            self._lock.release()
 
 
 def _of(peers: tuple[PeerState, ...]) -> tuple[str, str]:

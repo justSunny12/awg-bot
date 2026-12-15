@@ -104,9 +104,10 @@ class Channel:
             self._told = None
             live.snap = cur
             sess = live.sess
-            if sess is None:
+            if sess is None or sess.joining:
                 return False
-            return push.snapshot(self._ctx, sess, full=False)
+            endpoint = push.server_endpoint(self._ctx)
+            return push.snapshot(self._ctx, sess, full=False, endpoint=endpoint)
 
     # ── повтор доставок ──────────────────────────────────────────────────────
     def retry_note(self, delivery: Delivery, broken: Broken) -> None:

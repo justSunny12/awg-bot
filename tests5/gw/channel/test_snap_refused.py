@@ -88,11 +88,11 @@ def test_a_snapshot_failure_on_the_server_asking_keeps_the_session(ch, monkeypat
     real = push.snapshot
     hit = threading.Event()
 
-    def broken_once(ctx, sess, *, full: bool) -> bool:
+    def broken_once(ctx, sess, *, full: bool, endpoint: str) -> bool:
         if not hit.is_set():
             hit.set()
             raise RuntimeError("DUMMY")
-        return real(ctx, sess, full=full)
+        return real(ctx, sess, full=full, endpoint=endpoint)
     monkeypatch.setattr(push, "snapshot", broken_once)
     before = _warnings(caplog)
     srv.say("ask", {"what": "snap"})

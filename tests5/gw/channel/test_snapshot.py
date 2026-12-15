@@ -8,11 +8,17 @@
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
+from datetime import timedelta
+
+import pytest
 
 from awgbot.agent.gw.channel.model import MSG_OVERHEAD
+from awgbot.agent.gw.host.model import LinkPeer
 from awgbot.agent.wire.gwchan import snapshot
+from awgbot.proto.errors import ApiError
 
-from ._make import snap, wait
+from ._make import PEER_PUB, snap, wait
 
 
 def _apply(base: dict, delta: dict) -> dict:
@@ -146,6 +152,51 @@ def test_a_new_boot_id_alone_sends_no_delta(ch):
     assert ch.api.snapshot_put(snap(boot_id="b2", egress_ok=False)) is True
     (delta,) = ch.mark()
     assert {k: v for k, v in delta.body.items() if k != "rev"} == {"egress_ok": False}, delta.body
+
+
+
+def _peer(ch, addr: str, age: int = 0) -> LinkPeer:
+    at = ch.scene.clock.now() - timedelta(seconds=age)
+    return LinkPeer(pub=PEER_PUB, addr=addr, port=51821, handshake=at.isoformat(), alive=True)
+
+
+def test_the_first_snapshot_reports_the_live_address_after_dns_recovery(ch):
+    ch.run()
+    cached = snap(srv_ep="192.0.2.21")
+    ch.api.snapshot_put(cached)
+
+    ch.scene.link_peer = _peer(ch, "192.0.2.25")
+    srv = ch.open()
+    assert srv.take("snap").body["srv_ep"] == "192.0.2.25"
+    assert ch.api.snapshot_put(cached) is False
+    assert ch.mark() == []
+
+
+@pytest.mark.parametrize("peer_state", ["absent", "stale", "never", "unread"])
+def test_a_full_snapshot_never_reuses_a_cached_address_without_a_fresh_handshake(ch, peer_state):
+    ch.run()
+    ch.api.snapshot_put(snap(srv_ep="192.0.2.21"))
+    if peer_state == "stale":
+        ch.scene.link_peer = _peer(ch, "192.0.2.25", age=181)
+    elif peer_state == "never":
+        ch.scene.link_peer = replace(_peer(ch, "192.0.2.25"), handshake=None)
+    elif peer_state == "unread":
+        ch.scene.host.reset("link_peer").raises("link_peer", ApiError("unavailable", {"via": "core", "why": "connect"}))
+    srv = ch.open()
+    assert "srv_ep" not in srv.take("snap").body
+
+
+def test_a_snapshot_request_reads_the_current_address_and_leaves_the_delta_consistent(ch):
+    srv = ch.open()
+    ch.scene.link_peer = _peer(ch, "192.0.2.25", age=180)
+    assert ch.api.snapshot_put(snap()) is True
+    assert srv.take("snap").body["srv_ep"] == "192.0.2.25"
+    ch.scene.link_peer = _peer(ch, "192.0.2.30")
+    srv.say("ask", {"what": "snap"})
+    assert srv.take("snap").body["srv_ep"] == "192.0.2.30"
+    ch.scene.link_peer = None
+    assert ch.api.snapshot_put(snap()) is True
+    assert srv.take("delta").body["srv_ep"] is None
 
 
 def test_the_channel_counts_its_own_bytes(ch):
