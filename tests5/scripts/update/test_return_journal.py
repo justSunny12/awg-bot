@@ -15,9 +15,12 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import shutil
+import subprocess
 
 import pytest
 
+from tests5.scripts.update.test_return_no_gaps import _left
 from tests5.scripts.update.test_return_settle import _cut, _start
 from tests5.scripts.update.test_update_guard import _exe
 from tests5.scripts.update.test_update_prev_data import _Cross
@@ -98,23 +101,41 @@ def test_signals_after_the_journal_do_not_stop_the_return(tmp_path, sig):
 _HANGUP = r'''
     hangup() {
         printf '%s\n' cut >> "$CALLS"
-        exec 1>&"$BROKEN_OUT" 2>&1
+        exec 1>&"$BROKEN_OUT" 2>&"$BROKEN_OUT"
         kill -HUP $$
+        # самопроверка: после обрыва запись и в поток ошибок отказывает (внешней программой — встроенная
+        # оставила бы текст в буфере bash 3.2, и он ушёл бы в следующую подстановку)
+        if /bin/echo probe >&2; then printf '%s\n' stderr-open >> "$CALLS"; fi
     }
-    mv() {
-        if [[ "$CUT" == data && "${2:-}" == */.*.prev-data-in/bot.db && -f "$PREV_RETURN" ]]; then hangup; fi
-        command mv "$@"
+    eval "_was_parts_stop() $(declare -f parts_stop | tail -n +2)"
+    eval "_was_prev_return_begin() $(declare -f prev_return_begin | tail -n +2)"
+    eval "_was_parts_start() $(declare -f parts_start | tail -n +2)"
+    parts_stop() {
+        _was_parts_stop "$@"
+        if [[ ( "$CUT" == stop || "$CUT" == warn ) && ! -f "$PREV_RETURN" ]]; then CUT=""; hangup; fi
     }
-    systemctl() {
-        if [[ "$CUT" == start && "$*" == "start $AGENT_SERVICE" && ! -f "$PREV_RETURN" ]]; then hangup; fi
-        if [[ "$CUT" == stop && "$*" == "stop $AGENT_SERVICE" && ! -f "$PREV_RETURN" ]]; then hangup; fi
-        command systemctl "$@"
+    prev_return_begin() {
+        _was_prev_return_begin "$@"
+        if [[ "$CUT" == data ]]; then CUT=""; hangup; fi
+    }
+    parts_start() {
+        if [[ "$CUT" == start && ! -f "$PREV_RETURN" ]]; then CUT=""; hangup; fi
+        _was_parts_start "$@"
     }
 '''
 
 
+def _bash_major() -> int:
+    """Старшая цифра того bash, которым обвязка запускает скрипт (первый по PATH после подставных)."""
+    bash = shutil.which("bash", path="/usr/bin:/bin")
+    assert bash
+    out = subprocess.run([bash, "-c", "echo ${BASH_VERSINFO[0]}"], capture_output=True, text=True, check=True)
+    return int(out.stdout)
+
+
 def _hung(host, cut: str, *args: str, **kw):
-    """Как при закрытии PTY: записи в терминал отказывают и оболочка получает HUP в точке `cut`."""
+    """Как при закрытии PTY: в точке `cut` — в вызове без своего перенаправления (останов частей, запись
+    журнала, запуск частей) — записи и в вывод, и в поток ошибок дальше отказывают, оболочка получает HUP."""
     _hook(host, _HANGUP)
     host.calls.write_text("", encoding="utf-8")
     read_fd, write_fd = os.pipe()
@@ -122,23 +143,74 @@ def _hung(host, cut: str, *args: str, **kw):
     os.close(read_fd)
     os.close(write_fd)
     try:
-        return host.run(*args, env={"CUT": cut, "BROKEN_OUT": str(broken_out)}, pass_fds=(broken_out,), **kw)
+        r = host.run(*args, env={"CUT": cut, "BROKEN_OUT": str(broken_out)}, pass_fds=(broken_out,), **kw)
     finally:
         os.close(broken_out)
+    calls = host.log()
+    assert "cut" in calls and "stderr-open" not in calls, calls
+    return r
 
 
 @pytest.mark.parametrize("cut", ["stop", "data", "start"])
 def test_rollback_finishes_after_terminal_hangup(tmp_path, cut):
     host = _Cross(tmp_path, new="5.0.1", prev="5.0.0", floor="5.0.1").sealed()
-    # stop — посреди останова служб, до журнала (бот уже стоит); data — раскладка базы; start — запуск частей
+    # stop — части остановлены, журнала ещё нет; data — журнал только что записан; start — запуск частей
     # после снятия журнала
     r = _hung(host, cut, "rollback", typed="rollback")
     calls = host.log()
-    assert "cut" in calls, calls
     assert not (host.rootdir / "prev-return").exists(), calls
     assert not host.snap.exists() and host.state() == host.before
     assert "systemctl start awg-agent" in calls and "systemctl start awg-bot" in calls
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_a_warning_after_the_hangup_before_the_journal_cancels_the_rollback_and_starts_the_parts(tmp_path):
+    host = _Cross(tmp_path, new="5.0.1", prev="5.0.0", floor="5.0.1").sealed()
+    # строка о связи со шлюзами — первая запись после обрыва, ещё до журнала
+    _hook(host, 'prev_link_take() { PD_LINK=""; warn "DUMMY link"; return 0; }')
+    r = _hung(host, "warn", "rollback", typed="rollback")
+    calls = host.log()
+    assert r.returncode != 0 and host.whose() == "new" and host.snap.exists(), calls
+    assert not (host.rootdir / "prev-return").exists(), calls
+    assert "systemctl start awg-agent" in calls and "systemctl start awg-bot" in calls, calls
+    # bash 3.2 (Mac) после отказавшей записи встроенной команды буфер не сбрасывает: текст строки уходит в
+    # каждую следующую подстановку `$(…)`, и пути копий «рядом» складываются неверно. На хостах bash 5
+    if _bash_major() >= 5:
+        assert _left(host) == [], _left(host)
+
+
+# ── одна ловушка с останова служб; --forget после слова ─────────────────────
+
+def test_a_failure_in_the_stop_window_puts_the_stages_away_and_starts_the_parts(tmp_path):
+    host = _Cross(tmp_path).sealed()
+    _hook(host, "parts_down() { return 3; }")
+    host.calls.write_text("", encoding="utf-8")
+    r = host.run("rollback", typed="rollback")
+    log = host.log()
+    assert r.returncode == 3, r.stdout + r.stderr
+    assert log.index("systemctl stop awg-core") < log.index("systemctl start awg-agent") \
+        < log.index("systemctl start awg-bot"), log
+    assert host.snap.exists() and host.whose() == "new" and _left(host) == [], _left(host)
+
+
+def test_a_failure_before_the_journal_cancels_the_rollback_and_starts_the_parts(tmp_path):
+    host = _Cross(tmp_path).sealed()
+    _hook(host, "prev_link_take() { return 1; }")
+    host.calls.write_text("", encoding="utf-8")
+    r = host.run("rollback", typed="rollback")
+    log = host.log()
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "systemctl start awg-agent" in log and "systemctl start awg-bot" in log, log
+    assert host.snap.exists() and host.whose() == "new" and _left(host) == [], _left(host)
+    assert not (host.rootdir / "prev-return").exists()
+
+
+def test_an_interrupt_while_forget_drops_the_snapshot_does_not_stop_it_halfway(tmp_path):
+    host = _Cross(tmp_path).sealed()
+    _hook(host, "prev_data_stages_gone() { kill -INT $$; }")       # посреди снятия снимка
+    r = host.run("rollback", "--forget", typed="forget")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not host.snap.exists()
 
 
 @pytest.mark.parametrize("args", [("rollback",), ("rollback", "--forget")])
@@ -150,7 +222,6 @@ def test_a_repeated_rollback_starts_the_parts_after_terminal_hangup(tmp_path, ar
     # человек довершает его командой; терминал закрылся после снятия журнала, до запуска частей
     r = _hung(host, "start", *args, typed=args[-1].lstrip("-"))
     calls = host.log()
-    assert "cut" in calls, calls
     assert not (host.rootdir / "prev-return").exists() and not host.snap.exists(), calls
     assert "systemctl start awg-agent" in calls and "systemctl start awg-bot" in calls, calls
     assert r.returncode == 0, r.stdout + r.stderr

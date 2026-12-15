@@ -201,7 +201,8 @@ def _rollback(tmp: Path, *, jobs_rc: int, expired: bool = False) -> tuple[subpro
     prev = tmp / "prev-data"; prev.mkdir()
     (prev / "meta").write_text("PREV=5.0.0\n", encoding="utf-8")
     calls = tmp / "calls"
-    steps = ("prev_data_drop", "venv_prune", "update_guard_disarm", "parts_stop", "core_stop", "parts_down")
+    steps = ("prev_data_drop", "venv_prune", "update_guard_timer_active", "update_guard_timer_stop", "parts_stop",
+             "core_stop", "parts_down")
     prog = "\n".join([
         "set -euo pipefail", f'PREV_DATA="{prev}"; PREV_DATA_DAYS=30',
         'die() { echo "DIE $*" >&2; exit 1; }; warn() { :; }; log() { :; }; require_root() { :; }',

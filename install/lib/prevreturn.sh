@@ -228,6 +228,7 @@ prev_return_run() {  # по журналу (PR_*) → PR_RC: 0 — возвра�
         partial) warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR" || true ;;
     esac
     case "$PR_WHO" in
+        rollback) rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" ;;      # сторож неподтверждённого обновления: решил откат
         guard) rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" "$UPDATE_OK" ;;
         post) rm -f "$UPDATE_POST"; prev_return_running_drop ;;
         revert) rm -f "$UPDATE_HOLD_FILE" "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" "$UPDATE_OK" ;;

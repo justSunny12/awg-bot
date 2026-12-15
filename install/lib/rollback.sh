@@ -732,18 +732,22 @@ cmd_rollback() {  # rollback | rollback --forget
     prev_data_stage || die "$(prev_data_stage_refused) — откат отменён, ничего не менялось"
     local code="$PD_CODE" env="$PD_ENV" rc=0
     # С останова служб команда либо доводит откат, либо поднимает службы снова: закрытый терминал и Ctrl-C её
-    # больше не обрывают, отказ любой команды (и записи в закрытый терминал) — разложенное прочь, службы вверх
+    # больше не обрывают, отказ любой команды (и записи в закрытый терминал) — одна ловушка до конца команды
     trap '' INT TERM HUP PIPE
-    trap rollback_stop_rescue EXIT
+    RB_GUARD_TIMED=0
+    trap rollback_rescue EXIT
     log "откат: v$(tree_version "$INSTALL_DIR") → v$prev"
-    update_guard_disarm                    # неподтверждённое обновление решать больше некому
+    # Неподтверждённое обновление решает откат: таймер сторожа на это время прочь, а его состояние остаётся —
+    # его снимет исполнитель возврата. Откат не состоялся — таймер снова на остаток окна, если он стоял
+    if update_guard_timer_active; then RB_GUARD_TIMED=1; fi
+    update_guard_timer_stop
     parts_stop
     core_stop
     parts_down
-    trap rollback_rescue EXIT              # отказ любой команды ниже — части снова вверх
     if ! prev_code_whole "$code"; then
         prev_data_unstage
         trap 'rm -f "$UPDATE_RUNNING"' EXIT
+        update_guard_rearm "$RB_GUARD_TIMED" || true
         parts_start || true
         die "прежний код неполон — откат отменён, сервис поднят на текущей версии"
     fi
@@ -754,6 +758,7 @@ cmd_rollback() {  # rollback | rollback --forget
     if [[ "$PR_RC" -eq 2 ]]; then
         # прежний код не встал (строка о причине — выше): работает нынешний код, снимок цел
         trap 'rm -f "$UPDATE_RUNNING"' EXIT
+        update_guard_rearm "$RB_GUARD_TIMED" || true
         parts_start || true
         die "откат на v$prev остановлен — прежняя версия не встала, снимок данных цел"
     fi
@@ -768,17 +773,8 @@ cmd_rollback() {  # rollback | rollback --forget
     fi
 }
 
-rollback_stop_rescue() {  # ловушка rollback на останове частей (журнала ещё нет): разложенное прочь, части снова вверх
-    local rc=$?
-    trap - EXIT
-    rm -f "$UPDATE_RUNNING"
-    prev_data_stages_gone || true
-    [[ "$rc" -eq 0 ]] && return 0
-    warn "откат прервался (код $rc) — запускаю службы на том, что есть" || true
-    parts_start || true
-}
-
-rollback_rescue() {  # ловушка rollback после останова частей: отказ простой команды — возврат по журналу доводится, части снова вверх
+RB_GUARD_TIMED=0                        # таймер сторожа стоял, когда rollback его остановил (ловушка взводит его снова)
+rollback_rescue() {  # ловушка rollback с останова служб: журнал лежит — довести; нет — разложенное прочь, сторож назад, части вверх
     local rc=$?
     trap - EXIT                                # доводка сама не должна запускать эту ловушку во вложенной оболочке
     rm -f "$UPDATE_RUNNING"
@@ -789,6 +785,9 @@ rollback_rescue() {  # ловушка rollback после останова ча�
         prev_return_settle || true
         return 0
     fi
+    # журнала нет — откат не начался: копии «рядом» прочь, сторож — как был, службы — на нынешней версии
+    prev_data_stages_gone || true
+    update_guard_rearm "$RB_GUARD_TIMED" || true
     warn "откат прервался (код $rc) — запускаю службы на том, что есть" || true
     parts_start || true
 }
@@ -820,6 +819,8 @@ cmd_rollback_forget() {  # rollback --forget — снимок прочь: пут
        || { ! prev_data_sealed && [[ -f "$UPDATE_GUARD" || -f "$UPDATE_HOLD_FILE" ]]; }; then
         die "снимок данных за это время сменился — ничего не менялось"
     fi
+    # слово набрано и всё перепроверено — снятие снимка Ctrl-C и закрытый терминал не обрывают на середине
+    trap '' INT TERM HUP PIPE
     prev_data_gone
     venv_prune                             # прежнее окружение держал только снимок
     rm -f "$UPDATE_RUNNING"
