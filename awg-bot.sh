@@ -217,6 +217,11 @@
 #                          оборванный посреди (обрыв питания, kill -9) доводит
 #                          запуск службы хоста, ловушка rollback и первым делом
 #                          update, rollback, __update_revert и сторож по таймеру.
+#                          Раньше журнала рядом с ним ложится исполнитель —
+#                          копия скрипта с частями install/lib
+#                          ($CORE_STATE_DIR/prev-return.run); пока журнал
+#                          лежит, любую команду исполняет он: обрыв посреди
+#                          подмены кода доводит версия, начавшая возврат.
 #                          Переход через COMPAT_FLOOR (прежняя версия ниже
 #                          версии совместимости нового кода) или шаг схемы базы
 #                          (SCHEMA_STEP нового кода больше номера базы; базы нет
@@ -501,6 +506,10 @@ SRC_CACHE_DIR="$CORE_STATE_DIR/awg-src"
 # каталог из своего юнита (AWG_CORE_STATE) и читает в нём update-running
 UPDATE_ROOT_DIR="$CORE_STATE_DIR"
 UPDATE_RUNNING="$UPDATE_ROOT_DIR/update-running"   # pid установщика под замком установки
+# Журнал возврата на прежнюю версию (install/lib/prevreturn.sh) и рядом с ним — исполнитель: копия скрипта и
+# install/lib версии, которая журнал записала. Оба пути — договор между версиями (блок передачи ниже)
+PREV_RETURN="$UPDATE_ROOT_DIR/prev-return"
+PREV_RETURN_RUN="$UPDATE_ROOT_DIR/prev-return.run"
 # замок заданий службы хоста (то же имя — JOBS_LOCK в awgbot/core/update/_res.py): установщик только пробует
 # его (jobs_probe), не создаёт и не удаляет
 JOBS_LOCK="$UPDATE_ROOT_DIR/jobs.lock"
@@ -560,6 +569,19 @@ AWG_LOCK_FILE="$INSTALL_DIR/install/awg.lock"   # манифест версии 
 # Реальный путь к этому скрипту (для update-по-умолчанию и uninstall self-removal).
 SELF_PATH="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)/$(basename "$(readlink -f "${BASH_SOURCE[0]}")")"
 SELF_DIR="$(dirname "$SELF_PATH")"
+
+# Пока лежит журнал возврата, любую команду исполняет версия, которая его записала: её копия рядом с
+# журналом. Подмена кода переименованиями оставляет на месте скрипт одной из двух версий, а его части
+# (install/lib) — не всегда; поэтому исполнение отдаётся здесь, до чтения частей. Это договор между
+# версиями: прежняя версия на месте обязана отдать исполнение более новой — два пути и «та же
+# командная строка» в 5.x не меняются. Сравнение — по файлу, а не по строке пути: каталог состояния
+# может лежать за ссылкой. Без root каталог исполнителя не читается — всё как прежде.
+PR_SELF_RUN=0                           # 1 — этот процесс и есть исполнитель из журнала
+if [[ "$SELF_PATH" -ef "$PREV_RETURN_RUN/awg-bot.sh" ]]; then
+    PR_SELF_RUN=1
+elif [[ -f "$PREV_RETURN" && -f "$PREV_RETURN_RUN/awg-bot.sh" ]]; then
+    exec "${BASH:-bash}" "$PREV_RETURN_RUN/awg-bot.sh" "$@"
+fi
 
 # ── лог/утилиты ──────────────────────────────────────────────────────────────
 c_info=$'\033[0;36m'; c_ok=$'\033[0;32m'; c_warn=$'\033[0;33m'; c_err=$'\033[0;31m'; c_off=$'\033[0m'
@@ -1771,6 +1793,13 @@ bot_tool() {  # bot_tool MODULE ARGS… — python -m MODULE кодом уста
         && ./venv/bin/python -m "$@" )
 }
 
+engine_copy() {  # engine_copy КАТАЛОГ — этот скрипт и его части install/lib в КАТАЛОГ (он есть); 1 — не легло
+    # Части нужны рядом: скрипт читает их при разборе (`. "$SELF_DIR/install/lib/…"`), одинокая копия
+    # упала бы на первой строке чтения. Так копирует себя хвост uninstall и исполнитель рядом с журналом
+    # возврата (prev_return_exec_put)
+    mkdir -p "$1/install/lib" && cp "$SELF_PATH" "$1/awg-bot.sh" && cp "$SELF_DIR"/install/lib/*.sh "$1/install/lib/"
+}
+
 # ── uninstall (self-removal через отсоединённый пост-хук) ─────────────────────
 cmd_uninstall() {
     require_root
@@ -1817,9 +1846,7 @@ cmd_uninstall() {
     # и одинокая копия падала на первой же строке чтения, не дойдя до хвоста
     # (данные, обвязка роли, линк пары, зона — оставались на хосте).
     local tmp_dir; tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/awg-bot-uninstall.XXXXXX")"
-    mkdir -p "$tmp_dir/install/lib"
-    cp "$SELF_PATH" "$tmp_dir/awg-bot.sh"
-    cp "$SELF_DIR"/install/lib/*.sh "$tmp_dir/install/lib/"
+    engine_copy "$tmp_dir"
     # скрипт зоны резерва — рядом: хвост снимает зону им (CAKE, ip rule, журнал гостя)
     local tmp_zone=""
     if [[ -f "$INSTALL_DIR/install/reserve-zone-setup.sh" ]]; then
@@ -2494,7 +2521,7 @@ case "$VERB" in
     # и восстановление из копии, оборванное вместе с хостом, — по его журналу, пока служба хоста не поднялась
     __update_guard)   if [[ "${1:-}" == "--start" ]]; then restore_settle_start; prev_return_settle_start || exit 1; fi
                       cmd_update_guard "$@" && _rc=0 || _rc=$?
-                      if [[ "${1:-}" == "--start" ]]; then parts_paused_left; fi
+                      if [[ "${1:-}" == "--start" ]]; then parts_paused_left; prev_return_run_sweep; fi
                       update_mark_clear; exit "$_rc" ;;
     __update_commit)  cmd_update_commit      && _rc=0 || _rc=$?; update_mark_clear; exit "$_rc" ;;
     __update_revert)  cmd_update_revert "$@" && _rc=0 || _rc=$?; update_mark_clear; exit "$_rc" ;;

@@ -695,7 +695,7 @@ def test_uninstall_disables_core_and_removes_both_unit_files(tmp_path):
         f'userdel() {{ echo "userdel $*" >> "{log}"; }}',
         'warn() { :; }; ok() { :; }; log() { :; }',
         f'systemctl() {{ echo "systemctl $*" >> "{log}"; }}',
-        rfunc(CLI, "cmd_uninstall"), GATE_OFF, "cmd_uninstall"])
+        rfunc(CLI, "engine_copy"), rfunc(CLI, "cmd_uninstall"), GATE_OFF, "cmd_uninstall"])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                        env={"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp_path)})
     assert r.returncode == 0, r.stdout + r.stderr

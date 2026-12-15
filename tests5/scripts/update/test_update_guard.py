@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import core_paths_into, flat, put_core_env
+from tests5.kit.shell import core_paths_into, flat, lib_beside, put_core_env
 
 pytestmark = pytest.mark.unit
 
@@ -118,6 +118,7 @@ class _Host:
                           f'source "{hook}"\nVERB="${{1:-}}"; shift || true', 1)
         self.script = tmp / "awg-bot.sh"
         _exe(self.script, src)
+        lib_beside(self.script)
 
     def run(self, *args: str, run_rc: int = 0, timer_rc: int = 3, hold: bool = False,
             core_rc: int = 3, agent_rc: int = 0, env: dict | None = None) -> subprocess.CompletedProcess:

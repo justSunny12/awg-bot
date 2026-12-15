@@ -14,8 +14,11 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
     # вернёт снимок данных, второй раз не нужно.
     # Подмена — переименованиями, двумя шагами журнала возврата (prevreturn.sh): нынешнее —
     # в .drop-code (шаг out), прежнее — на место (шаг code); шаг, уже записанный в журнал,
-    # доводка не повторяет. awg-bot.sh и install уходят последними и приходят первыми:
-    # окно «скрипта доводки нет на диске» — четыре переименования, а не удаление дерева.
+    # доводка не повторяет. install уходит последним и приходит первым; awg-bot.sh не уходит
+    # вовсе — в .drop-code идёт его копия, прежний ложится поверх одним переименованием: по
+    # пути юнита в любой момент лежит целый скрипт одной из двух версий, а его частей в
+    # install/lib — не всегда. Поэтому скрипт отдаёт исполнение копии рядом с журналом до
+    # чтения частей (блок передачи в awg-bot.sh).
     # Без журнала (ловушка первой половины, восстановление) .drop-code уходит здесь же.
     local prev="$1" _rc=0 _kernel=0 drop="$INSTALL_DIR/.drop-code" f n
     if ! prev_return_has step out; then
@@ -32,16 +35,17 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
             case "$n" in venv|.venvs|.prev-code|.hold-code|.prev-data|.release|.drop-code|install|awg-bot.sh) continue ;; esac
             rm -rf "${drop:?}/$n"; mv -f "$f" "$drop/" 2>/dev/null || true
         done < <(find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
-        for n in install awg-bot.sh; do
-            if [[ -e "$INSTALL_DIR/$n" || -L "$INSTALL_DIR/$n" ]]; then
-                rm -rf "${drop:?}/$n"; mv -f "$INSTALL_DIR/$n" "$drop/" 2>/dev/null || true
-            fi
-        done
+        if [[ -e "$INSTALL_DIR/install" || -L "$INSTALL_DIR/install" ]]; then
+            rm -rf "${drop:?}/install"; mv -f "$INSTALL_DIR/install" "$drop/" 2>/dev/null || true
+        fi
+        if [[ -e "$INSTALL_DIR/awg-bot.sh" ]]; then
+            rm -rf "${drop:?}/awg-bot.sh"; cp -p "$INSTALL_DIR/awg-bot.sh" "$drop/" 2>/dev/null || true
+        fi
         if ! prev_return_step step out; then
-            # без строки out доводка не узнала бы, что источник уже можно брать по частям: подмена не идёт
-            for n in awg-bot.sh install; do
-                if [[ -e "$drop/$n" || -L "$drop/$n" ]]; then mv -f "$drop/$n" "$INSTALL_DIR/" 2>/dev/null || true; fi
-            done
+            # без строки out доводка не узнала бы, что источник уже можно брать по частям: подмена не идёт;
+            # скрипт не уходил — его копия прочь
+            rm -f "$drop/awg-bot.sh"
+            if [[ -e "$drop/install" || -L "$drop/install" ]]; then mv -f "$drop/install" "$INSTALL_DIR/" 2>/dev/null || true; fi
             while IFS= read -r -d '' f; do mv -f "$f" "$INSTALL_DIR/" 2>/dev/null || true
             done < <(find "$drop" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
             rmdir "$drop" 2>/dev/null || true

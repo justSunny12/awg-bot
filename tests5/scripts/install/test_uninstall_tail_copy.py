@@ -63,7 +63,7 @@ def _uninstall(tmp: Path, *, role: str | None) -> tuple[subprocess.CompletedProc
         # exec — журнал: настоящий хвост на машине прогона не запускается
         f'exec() {{ {{ echo "role=$AWG_ROLE"; echo "zone=$AWG_ZONE_SCRIPT"; echo "dir=$AWG_UNINSTALL_DIR"; '
         f'echo "argv=$*"; }} > "{seen}"; }}',
-        core_funcs(CLI), _func(CLI, "install_role"), _func(CLI, "cmd_uninstall"), GATE_OFF, "cmd_uninstall"])
+        core_funcs(CLI), _func(CLI, "install_role"), _func(CLI, "engine_copy"), _func(CLI, "cmd_uninstall"), GATE_OFF, "cmd_uninstall"])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                        env={"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp / "t")})
     got = {}

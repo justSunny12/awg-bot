@@ -32,6 +32,28 @@ def flat() -> str:
     return out
 
 
+def unflat(text: str) -> str:
+    """Обратное `flat()`: тексты частей на их местах — снова строками чтения. Обвязки правят в склейке
+    только строки самого awg-bot.sh (глобальные, require_root, чтение подмен), части в ней — как в install/lib."""
+    for part in sorted(LIB_DIR.glob("*.sh")):
+        if part.name in OTHER_LIBS:
+            continue
+        body = part.read_text(encoding="utf-8")
+        assert text.count(body) == 1, f"часть {part.name} в склейке не ровно один раз"
+        text = text.replace(body, f'. "$SELF_DIR/install/lib/{part.name}"\n', 1)
+    return text
+
+
+def lib_beside(script: str | os.PathLike[str]) -> Path:
+    """Части install/lib рядом со склеенным скриптом, как в каталоге установки: склейка их не читает, но
+    скрипт копирует себя с ними (исполнитель рядом с журналом возврата, хвост uninstall)."""
+    lib = Path(script).parent / "install" / "lib"
+    lib.mkdir(parents=True, exist_ok=True)
+    for part in LIB_DIR.glob("*.sh"):
+        shutil.copyfile(part, lib / part.name)
+    return lib
+
+
 # ── глобальные core ──────────────────────────────────────────────────────────
 # Обвязки, которые берут функции по тексту, задают глобальные скрипта сами.
 # Имена core и частей (службы, цель, пользователи, таблицы блокировок и транзита) — дословно из awg-bot.sh; пути

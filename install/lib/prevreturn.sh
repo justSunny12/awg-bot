@@ -14,6 +14,14 @@
 # доводке — заново из снимка (он во время замены не трогается). Журнал снимается
 # последним действием возврата — после сброса на диск и снятия снимка.
 #
+# Исполнитель — копия работающего скрипта с частями install/lib в $PREV_RETURN_RUN,
+# она ложится раньше журнала (prev_return_exec_put). Пока журнал лежит, любую команду
+# исполняет она (блок передачи в awg-bot.sh — до чтения частей): посреди подмены кода
+# по пути юнита лежит скрипт одной из двух версий, а частей рядом может не быть. Так
+# доводит версия, начавшая возврат, — и на сервере, и на шлюзе. Каталог исполнителя
+# убирает снятие журнала, а у самого исполнителя — конец запуска службы хоста
+# (prev_return_run_sweep): он ещё читает свои файлы.
+#
 # Журнал (0600; шапка — целиком временным файлом и переименованием, шаги — дозаписью):
 #   WHO=rollback|guard|post|revert|rescue   VERSION= (с какой)   PREV= (на какую)
 #   CODE= (только $INSTALL_DIR/.prev-code | .hold-code | $PREV_DATA/code)
@@ -27,7 +35,6 @@
 # Файл root, но sha256 снимка его не покрывает: шапка не по форме — строка и журнал
 # прочь, ничего не тронуто; незнакомая или оборванная строка шага пропускается.
 
-PREV_RETURN="$UPDATE_ROOT_DIR/prev-return"
 PREV_RETURN_DROP="$INSTALL_DIR/.drop-code"       # нынешний код на время подмены — до шага «конец»
 PR_KEEP_SIGNALS=0     # 1 — сигналы после снятия журнала остаются мимо: их вернёт ручная команда (rollback)
 PR_ON=0; PR_RC=0; PR_FIRST=0; PR_WHO=""; PR_VERSION=""; PR_PREV=""; PR_CODE=""; PR_ENV=""; PR_DATA=0; PR_HOW=""; PR_MIN=""
@@ -62,15 +69,29 @@ prev_return_env() {  # прежнее окружение из .venvs/.prev — �
     if [[ -n "$e" ]] && venv_path_ok "$e"; then printf '%s' "$e"; fi
 }
 
-prev_return_begin() {  # prev_return_begin WHO VERSION PREV CODE ENV DATA HOW [MIN] — до подмены кода: журнал, сигналы — мимо
+prev_return_exec_put() {  # исполнитель рядом с журналом — раньше журнала; 0 — лежит (или этот процесс он и есть); 1 — не лёг
+    # Временным каталогом, сброс на диск, переименование, сброс: лежит журнал — рядом лежит целый исполнитель
+    [[ "${PR_SELF_RUN:-0}" == "1" ]] && return 0             # свой каталог исполнитель не трогает: он из него читает
+    local part="$PREV_RETURN_RUN.part"
+    rm -rf "$PREV_RETURN_RUN" "$part" 2>/dev/null || true
+    if ( umask 077; mkdir -p "$UPDATE_ROOT_DIR" && mkdir "$part" && engine_copy "$part" \
+           && chmod 0600 "$part/awg-bot.sh" "$part"/install/lib/*.sh ) 2>/dev/null \
+       && restore_sync -- "$part/awg-bot.sh" "$part"/install/lib/*.sh && mv -f "$part" "$PREV_RETURN_RUN" 2>/dev/null; then
+        restore_sync
+        return 0
+    fi
+    rm -rf "$part" 2>/dev/null || true
+    return 1
+}
+
+prev_return_set() {  # prev_return_set WHO VERSION PREV CODE ENV DATA HOW [MIN] → PR_*
     PR_WHO="$1"; PR_VERSION="$2"; PR_PREV="$3"; PR_CODE="$4"; PR_ENV="$5"; PR_DATA="$6"; PR_HOW="$7"; PR_MIN="${8:-}"
-    PR_FIRST=1
+}
+
+prev_return_head_put() {  # prev_return_head_put WHO VERSION PREV CODE ENV DATA HOW [MIN] — шапка журнала; 0 — лежит (PR_ON=1); 1 — нет (PR_ON=0)
+    prev_return_set "$@"
     local env="$PR_ENV" tmp="$PREV_RETURN.part"
-    # связь со шлюзами — нынешним кодом, пока он на месте (возврат без данных её не трогает)
-    if [[ "$PR_DATA" == "1" ]]; then prev_link_take; else PD_LINK=""; fi
     if [[ -n "$env" ]] && ! venv_path_ok "$env"; then env=""; fi     # путь не по форме доводке не нужен: ссылку venv он не тронет
-    # точка невозврата: прервать возврат дальше нечем, кроме kill -9 — его доведёт журнал
-    trap '' INT TERM HUP PIPE
     PR_ON=0
     ( umask 077; mkdir -p "$UPDATE_ROOT_DIR" ) 2>/dev/null || true
     if ( umask 077
@@ -82,11 +103,30 @@ prev_return_begin() {  # prev_return_begin WHO VERSION PREV CODE ENV DATA HOW [M
            if [[ -n "$PD_LINK" ]]; then printf 'link %s\n' "$PD_LINK"; fi
          } > "$tmp" ) 2>/dev/null && restore_sync -- "$tmp" && mv -f "$tmp" "$PREV_RETURN" 2>/dev/null; then
         restore_sync
-        PR_ON=1; PR_FIRST=1
-    else
-        rm -f "$tmp"
-        warn "журнал возврата не записан ($PREV_RETURN) — возврат, оборванный посреди, не доведётся сам"
+        PR_ON=1
+        return 0
     fi
+    rm -f "$tmp"
+    return 1
+}
+
+prev_return_begin() {  # prev_return_begin WHO VERSION PREV CODE ENV DATA HOW [MIN] — до подмены кода: исполнитель, журнал, сигналы — мимо
+    prev_return_set "$@"
+    PR_FIRST=1; PR_ON=0
+    # связь со шлюзами — нынешним кодом, пока он на месте (возврат без данных её не трогает)
+    if [[ "$PR_DATA" == "1" ]]; then prev_link_take; else PD_LINK=""; fi
+    # исполнитель — до отвода сигналов: прерванная на копии команда ничего не начала
+    local exec_ok=0
+    if prev_return_exec_put; then exec_ok=1; fi
+    # точка невозврата: прервать возврат дальше нечем, кроме kill -9 — его доведёт журнал
+    trap '' INT TERM HUP PIPE
+    if [[ "$exec_ok" == "1" ]] && prev_return_head_put "$@"; then
+        PR_FIRST=1
+        return 0
+    fi
+    # исполнитель без журнала ничего не значит — прочь (свой каталог исполнитель не трогает)
+    if [[ "${PR_SELF_RUN:-0}" != "1" ]]; then rm -rf "$PREV_RETURN_RUN" "$PREV_RETURN_RUN.part" 2>/dev/null || true; fi
+    warn "журнал возврата не записан ($PREV_RETURN) — возврат, оборванный посреди, не доведётся сам"
     return 0
 }
 
@@ -107,8 +147,9 @@ prev_return_load() {  # журнал → PR_*; 1 — шапка не по фор
         case "$key" in
             WHO) PR_WHO="$val" ;; VERSION) PR_VERSION="$val" ;; PREV) PR_PREV="$val" ;; CODE) PR_CODE="$val" ;;
             ENV) PR_ENV="$val" ;; DATA) PR_DATA="$val" ;; HOW) PR_HOW="$val" ;; MIN) PR_MIN="$val" ;;
-            # Ключ, которого эта версия не знает, — мимо: доводку после подмены кода исполняет уже
-            # прежняя версия, и журнал более новой она доводит по тому, что знает
+            # Ключ, которого эта версия не знает, — мимо: доводит версия, начавшая возврат (её
+            # исполнитель рядом с журналом), а журнал без исполнителя доводит код на месте —
+            # прежняя версия, по тому, что знает
             *) ;;
         esac
     done < "$PREV_RETURN"
@@ -226,10 +267,13 @@ prev_return_halt() {  # первый проход: прежний код не в
     prev_return_gone
 }
 
-prev_return_gone() {  # журнал прочь — последним действием возврата
+prev_return_gone() {  # журнал прочь — последним действием возврата; за ним — исполнитель рядом
     rm -f "$PREV_RETURN" "$PREV_RETURN.part"
     restore_sync
     PR_ON=0
+    # Исполнитель свой каталог не убирает: он ещё читает из него (хвост uninstall, следующий журнал) —
+    # его уберёт конец запуска службы хоста (prev_return_run_sweep)
+    if [[ "${PR_SELF_RUN:-0}" != "1" ]]; then rm -rf "$PREV_RETURN_RUN" "$PREV_RETURN_RUN.part" 2>/dev/null || true; fi
     # ручная команда (rollback) ещё запускает остановленные службы — сигналы ей вернёт она сама
     if [[ "${PR_KEEP_SIGNALS:-0}" != "1" ]]; then trap - INT TERM HUP PIPE; fi
 }
@@ -269,5 +313,16 @@ prev_return_settle_start() {  # из запуска службы хоста (__u
     # прерванный путь части остановил (parts_stop или parts_pause) — после доводки они снова, не дожидаясь
     PARTS_PAUSED=1
     prev_return_settle
+    return 0
+}
+
+prev_return_run_sweep() {  # конец запуска службы хоста: каталог исполнителя без журнала — прочь, под замком установки
+    # Так уходит и исполнитель, который только что довёл возврат сам (дальше он ничего не читает), и
+    # остаток обрыва между копией и журналом. Замок занят — мимо: уберёт следующий запуск
+    [[ -e "$PREV_RETURN_RUN" || -e "$PREV_RETURN_RUN.part" ]] || return 0
+    [[ -f "$PREV_RETURN" ]] && return 0
+    [[ "${UPDATE_LOCK_MINE:-0}" == "1" ]] || update_lock -n || return 0
+    [[ -f "$PREV_RETURN" ]] && return 0
+    rm -rf "$PREV_RETURN_RUN" "$PREV_RETURN_RUN.part" 2>/dev/null || true
     return 0
 }
