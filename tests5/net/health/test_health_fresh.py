@@ -82,3 +82,4 @@ def test_the_rule_is_two_ticks_and_an_unknown_age_is_stale():
     assert fresh_age(0, 60) and fresh_age(120, 60), "замер в пределах двух тактов не свежий"
     assert not fresh_age(121, 60), "замер старше двух тактов свежий"
     assert not fresh_age(None, 60), "возраст не узнать — а замер назван свежим"
+    assert not fresh_age(-1, 60), "замер позже часов назван свежим"

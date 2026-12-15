@@ -35,6 +35,15 @@ class FakeClock:
         self._now = self._now + step
         return self._now
 
+    def step_back(self, **delta: float) -> datetime:
+        """Перевести часы назад (`timedelta(**delta)` > 0) — только тестам шага часов: прочим «сейчас» назад не
+        идёт; ответ — новое «сейчас»."""
+        step = timedelta(**delta)
+        if step <= timedelta(0):
+            raise ValueError("шаг назад — положительный")
+        self._now = self._now - step
+        return self._now
+
     def set(self, at: datetime) -> None:
         """Поставить «сейчас» на момент не раньше нынешнего."""
         if at.tzinfo is None:

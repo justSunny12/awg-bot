@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from awgbot.agent.routing.live import active as act_mod
@@ -117,6 +119,55 @@ def test_the_cold_start_without_a_record_takes_the_first_answering_by_number(mak
     _put_key(w, "")
     _cold_again(w, alive)
     assert w.rt.active().slot == want
+
+
+# ── холодный старт: записанный несущий в замене устройства ──────────────────
+
+def _replacing(w: World, *ids: int) -> None:
+    w.slot_list = [dataclasses.replace(s, replacing=True) if s.id in ids else s for s in w.slot_list]
+
+
+def _probed(w: World) -> list[int]:
+    return [n for op, a in w.route.journal if op == "route.probe" for n in range(1, 31) if a["mark"] == 1 << n]
+
+
+@pytest.mark.parametrize(("alive", "want"), [({1, 3}, 1), ({3}, 3)], ids=["first", "third"])
+def test_a_written_carrier_in_replacement_yields_to_the_first_answering_by_number(make, alive, want):
+    """Линк слота в замене в карантине — беречь нечего: старт отдаёт трафик первому ответившему по номеру, сам слот
+    в замене не зондирует; это выбор старта, а не переключение."""
+    w = _started(make, n=3, alive={2})
+    assert _key(w) == "2"
+    _replacing(w, 2)
+    _cold_again(w, alive)
+    assert _key(w) == str(want) and w.route.route == f"awg-gw{want}"
+    assert 2 not in _probed(w), "слот в замене зондировался"
+    assert seen(w, SWITCHED) == [], "выбор старта сказан как переключение"
+    assert w.rt.active().switched_at is None, "выбор старта потратил интервал автомата"
+
+
+def test_a_written_carrier_in_replacement_stays_when_nobody_answers(make):
+    w = _started(make, n=3, alive={2})
+    _replacing(w, 2)
+    _cold_again(w, set())
+    assert _key(w) == "2" and w.route.route == "awg-gw2", "при молчании всех трафик ушёл вслепую"
+    assert sorted(set(_probed(w))) == [1, 3]
+
+
+def test_a_written_carrier_in_replacement_stays_with_the_function_off(make):
+    w = _started(make, n=2, alive={1}, settings={})
+    assert _key(w) == "1"
+    _replacing(w, 1)
+    _cold_again(w, {2})
+    assert _key(w) == "1" and w.route.route == "awg-gw1"
+    assert w.route.ops("route.probe") == [], "выключенная функция зондировала слоты"
+
+
+def test_a_written_carrier_stays_when_every_slot_is_in_replacement(make):
+    w = _started(make, n=2, alive={2})
+    _replacing(w, 1, 2)
+    _cold_again(w, {1, 2})
+    assert _key(w) == "2" and w.route.route == "awg-gw2"
+    assert w.route.ops("route.probe") == [], "слоты в замене зондировались"
 
 
 # ── автомат ──────────────────────────────────────────────────────────────────

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.resolver.model import Admin
+from awgbot.agent.resolver.model import AdminState
 from awgbot.agent.slots import model as m
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4
@@ -68,7 +68,7 @@ def test_a_space_not_in_form_turns_the_tunnel_addresses_off(make, space):
 def test_a_space_over_the_users_subnet_turns_everything_off(make):
     """10.0.0.0/12 задевает подсеть пользователей 10.8.0.0/24 — ни одного адреса в туннеле, а не половина."""
     w = make(settings={"app.routing.lan_space": "10.0.0.0/12"})
-    w.low.admin_resolver = Admin(addr=Addr4("10.20.0.1"), installed=True, serving=True)
+    w.low.admin_resolver = AdminState(addr=Addr4("10.20.0.1"), installed=True)
     w.usable_slot(1, lan=["192.168.1.0/24"])
     w.usable_slot(2, lan=["192.168.2.0/24"])
     assert w.slots.lan_space() is None
@@ -88,7 +88,7 @@ def test_a_space_over_a_link_subnet_turns_everything_off(make):
 
 
 def test_the_admin_resolver_inside_the_space_outside_its_service_16_turns_everything_off(w):
-    w.low.admin_resolver = Admin(addr=Addr4("10.240.0.53"), installed=True, serving=True)
+    w.low.admin_resolver = AdminState(addr=Addr4("10.240.0.53"), installed=True)
     w.usable_slot(1, lan=["192.168.1.0/24"])
     assert w.slots.lan_space() is None
     assert w.slots.lan(1).space.problem == "service"
@@ -114,7 +114,7 @@ def test_a_routing_mark_off_the_slot_marks_is_fine(w):
 
 
 def test_the_admin_resolver_in_the_service_16_is_fine(w):
-    w.low.admin_resolver = Admin(addr=Addr4("10.255.53.53"), installed=True, serving=True)
+    w.low.admin_resolver = AdminState(addr=Addr4("10.255.53.53"), installed=True)
     w.usable_slot(1, lan=["192.168.1.0/24"])
     assert w.slots.lan_space() == SPACE
     assert w.slots.lan(1).space.problem is None

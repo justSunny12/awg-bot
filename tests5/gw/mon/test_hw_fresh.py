@@ -47,3 +47,15 @@ def test_the_monitor_period_setting_moves_the_threshold(tmp_path):
     assert st.api.hardware().fresh is True, "порог свежести железа не по периоду монитора"
     scene.clock.shift(minutes=1)
     assert st.api.hardware().fresh is False
+
+
+def test_a_measure_later_than_the_clock_is_stale_and_the_state_is_measured_live(tmp_path):
+    """Часы шагнули назад: момент замера позже часов — возраст не узнать, замер несвежий; `state()` мерит живьём, а
+    не отдаёт сохранённое."""
+    st, scene = mon_stand(tmp_path)
+    scene.temp_mc = 52_000
+    tick(st, scene)
+    kept = st.api.state().at
+    scene.clock.step_back(seconds=5)
+    assert st.api.hardware().fresh is False, "железо с моментом позже часов названо свежим"
+    assert st.api.state().at != kept, "замер с моментом позже часов отдан как свежий, без живого замера"

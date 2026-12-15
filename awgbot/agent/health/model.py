@@ -74,8 +74,8 @@ FRESH_TICKS: Final = 2                                   # замер старш
 def fresh_age(age_s: float | None, period_s: int) -> bool:
     """Свеж ли замер возраста `age_s` секунд при такте раз в `period_s`: не старше `FRESH_TICKS` тактов. Правило одно
     для всего, что мерит такт (ресурсы хоста, проверки и железо шлюза): порог устаревания знает тот, кто мерил, а
-    не показывающий. Возраст не узнать (момент не разобран) — несвежий."""
-    return age_s is not None and age_s <= FRESH_TICKS * period_s
+    не показывающий. Возраст не узнать (момент не разобран или позже часов — часы шагнули назад) — несвежий."""
+    return age_s is not None and 0 <= age_s <= FRESH_TICKS * period_s
 
 
 @dataclass(frozen=True)

@@ -23,7 +23,7 @@ from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Head, Iface, Live, Opt, Params
 from awgbot.agent.resolver import api as resolver_api
-from awgbot.agent.resolver.model import Admin, Users
+from awgbot.agent.resolver.model import AdminState, Users
 from awgbot.agent.slots import needs as slots_needs
 from awgbot.agent.slots import model as m
 from awgbot.agent.wire import keys
@@ -168,7 +168,7 @@ class Lower:
         self.boot = Boot(id="boot-1", at=moment(T0))
         self.own_host = SERVER_HOST
         self.adapter = Adapter(on=True, number=1111111111, handle="srv_one_bot", name="Srv one")
-        self.admin_resolver = Admin(addr=Addr4("10.8.0.1"), installed=True, serving=True)
+        self.admin_resolver = AdminState(addr=Addr4("10.8.0.1"), installed=True)
         self.peers = fake(peers_api.Api, "peers.Api")
         self.peers.answer_with("ifaces", lambda: [Iface(name=IfName("awg0"), role="main", subnet=Net4("10.8.0.0/24"),
                                                         port=Port(51820), declared=None)])
@@ -183,7 +183,7 @@ class Lower:
         self.telegram = fake(telegram_api.Api, "channels.telegram.Api")
         self.telegram.answer_with("adapter", lambda: self.adapter)
         self.resolver = fake(resolver_api.Api, "resolver.Api")
-        self.resolver.answer_with("admin", lambda: self.admin_resolver)
+        self.resolver.answer_with("admin_state", lambda: self.admin_resolver)     # `admin` (с пробой) — не задан
         self.resolver.answer_with("admin_addr", lambda: self.admin_resolver.addr)
         self.resolver.answer("admin_records_put", True)
         self.configs = fake(configs_api.Api, "configs.Api")

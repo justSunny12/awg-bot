@@ -3,13 +3,15 @@
 
 Шлюзы присылают службы своих сетей (`svc`); сервер отдаёт их резолверу администратора записями
 (`resolver.admin_records_put`) — в адресах в туннеле сети слота: настоящие через туннель не открываются, а
-одинаковые за разными шлюзами так видны оба. Выключателя нет: записи стоят, когда ничто не мешает, и снимаются,
-когда мешает. Мешают — нет своего резолвера пользователей, резолвер администратора не поднят, фильтр входа
-выключен: резолвер администратора отвечает только устройствам администратора, пока фильтр входа отсекает прочих,
-без фильтра имена увидели бы все пользователи. Подсети обзора — подсети пользователей и каждый адрес устройства
-администратора (/32: приложение на macOS ставит туннелю /32). Чего-то не узнать при остальном в порядке —
-записи не трогаются; чтение «что мешает» тогда — `unavailable`, а не «мешает». Поставленные записи — отпечатком
-`smb_tunnel_applied` (`-` — записей нет); тот же набор после отказа не пробуется чаще паузы.
+одинаковые за разными шлюзами так видны оба. Выключателя нет. Записи стоят, пока резолвер администратора
+поставлен и фильтр входа включён: резолвер администратора отвечает только устройствам администратора, пока фильтр
+входа отсекает прочих, без фильтра имена увидели бы все пользователи. Фильтр выключен — записи снимаются; резолвер
+администратора не поставлен — писать некуда, ничего не трогается; отвечает ли он — его здоровье (о нём тревожит
+`resolver`), записями оно не управляет. Подсети обзора — подсети пользователей и каждый адрес устройства
+администратора (/32: приложение на macOS ставит туннелю /32). Чего-то не узнать — записи не трогаются; чтение «что
+мешает» тогда — `unavailable`, а не «мешает». Поставленные записи — отпечатком `smb_tunnel_applied` (`-` — записей
+нет); тот же набор после отказа не пробуется чаще паузы. Ни сверка, ни чтения пробой резолвера не ходят
+(`resolver.admin_state`).
 """
 from __future__ import annotations
 
@@ -20,7 +22,7 @@ from dataclasses import dataclass, field
 from typing import Final
 
 from awgbot.agent.kernel.host import HostRefused, api_error
-from awgbot.agent.resolver.model import Admin, Record
+from awgbot.agent.resolver.model import Record
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.model import SmbBlock, SmbTunnel
 from awgbot.agent.slots.snapshot.sess import Memory
@@ -49,30 +51,21 @@ def _unknown(op: str) -> ApiError:
 
 
 def blocker(ctx: Ctx) -> SmbBlock:
-    """Что мешает записям; ничего — пусто. Не узнать — `unavailable`."""
-    users = ctx.resolver.users()
-    if users.installed is None:
-        raise _unknown("dns.users_state")
-    if not users.installed:
-        return "resolver"
-    serving = ctx.resolver.admin().serving
-    if serving is None:
+    """Что мешает записям; ничего — пусто. Резолвер администратора не поставлен — `resolver`, если нет своего
+    резолвера пользователей (без него резолвер администратора не ставится), иначе `admin_dns`. Не узнать —
+    `unavailable`."""
+    installed = ctx.resolver.admin_state().installed
+    if installed is None:
         raise _unknown("dns.admin_state")
-    if not serving:
-        return "admin_dns"
+    if not installed:
+        users = ctx.resolver.users().installed
+        if users is None:
+            raise _unknown("dns.users_state")
+        return "admin_dns" if users else "resolver"
     enabled = ctx.filter.get().enabled()
     if enabled is None:
         raise _unknown("fw.enabled")
     return "" if enabled else "filter"
-
-
-def _clear(ctx: Ctx, admin: Admin) -> bool | None:
-    """Ничто не мешает записям — `True`; мешает хоть что-то из известного — `False`; прочее не узнать — `None`.
-    Известная помеха решает и при неузнанном остальном: записи снимаются, раз им уже есть что мешает."""
-    got = (ctx.resolver.users().installed, admin.serving, ctx.filter.get().enabled())
-    if False in got:
-        return False
-    return None if None in got else True
 
 
 def items(ctx: Ctx, mem: Memory) -> list[services.Service]:
@@ -100,14 +93,13 @@ def sync(ctx: Ctx, mem: Memory, fail: Fail, force: bool = False) -> bool:
 
 def _sync(ctx: Ctx, mem: Memory, fail: Fail, force: bool) -> tuple[bool, bool]:
     """(записи стоят как надо, менялись ли). Резолвера администратора нет (или не узнать) — записывать некуда;
-    помеху не узнать — ничего не трогается."""
-    admin = ctx.resolver.admin()
-    if admin.installed is not True:
+    фильтр входа не узнать — ничего не трогается."""
+    if ctx.resolver.admin_state().installed is not True:
         return False, False
-    clear = _clear(ctx, admin)
-    if clear is None:
+    enabled = ctx.filter.get().enabled()
+    if enabled is None:
         return False, False                               # не узнать — записи не трогаем
-    got = items(ctx, mem) if clear else []
+    got = items(ctx, mem) if enabled else []
     addrs = nets(ctx) if got else []
     feed = services.feed_hash(got)[:16] if got else ""
     digest = hashlib.sha256(f"{feed}|{','.join(addrs)}".encode()).hexdigest()[:16] if got else NONE
@@ -133,16 +125,18 @@ def _sync(ctx: Ctx, mem: Memory, fail: Fail, force: bool) -> tuple[bool, bool]:
     return True, bool(changed)
 
 
+def _applied(ctx: Ctx) -> bool:
+    return (ctx.store.state.text("smb_tunnel_applied") or NONE) != NONE
+
+
 def state(ctx: Ctx) -> SmbTunnel:
-    applied = (ctx.store.state.text("smb_tunnel_applied") or NONE) != NONE
-    return SmbTunnel(blocked=blocker(ctx), applied=applied)
+    return SmbTunnel(blocked=blocker(ctx), applied=_applied(ctx))
 
 
 def slot_on(ctx: Ctx, mem: Memory, row: SlotRow) -> bool:
-    """Службы слота сейчас у резолвера администратора: резолвер поставлен, ничто не мешает, слот на связи. Чего-то
-    не узнать — порты отвечают `None` (отказов по договору у них нет): служб у резолвера не числим."""
-    admin = ctx.resolver.admin()
-    return admin.installed is True and _clear(ctx, admin) is True and peers.seen_recent(ctx, mem, row.id)
+    """Службы слота сейчас у резолвера администратора: записи поставлены (отпечаток не пуст) и слот на связи. По
+    записи о поставленном, без чтений хоста."""
+    return _applied(ctx) and peers.seen_recent(ctx, mem, row.id)
 
 
 __all__ = ["FAIL_PAUSE_S", "Fail", "blocker", "items", "nets", "slot_on", "state", "sync"]

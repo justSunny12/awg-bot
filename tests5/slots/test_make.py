@@ -197,7 +197,7 @@ def test_the_lower_fakes_answer_by_their_contracts():
     assert low.peers.live_addrs(IfName(link_name(2))) == ["10.99.99.5/30"]
     assert low.configs.own_host() == "203.0.113.10" and low.configs.keepalive() == "25"
     assert low.mail.secret() is None and low.telegram.adapter().on is True
-    assert low.health.boot().id == "boot-1" and low.resolver.admin().serving is True
+    assert low.health.boot().id == "boot-1" and low.resolver.admin_state().installed is True
 
 
 def test_the_upper_ports_share_one_ordered_journal():

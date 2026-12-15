@@ -1,13 +1,15 @@
 """Службы за шлюзами и «SMB в туннеле» (`svc`/`peer_svc`, `smb`, `smb_tunnel`, `smb_sync`, такт `slots.smb`):
 записи шлюза недоверенные — берутся только целиком совпавшие с набором `wire/gwchan/services` и с адресом из
 подсетей слота; соседям по связи подсетей раздаются (`peer_svc`, отпечаток пустого списка пуст); «SMB в туннеле» —
-записи резолвера администратора над `resolver.admin_records_put`, без выключателя: стоят, когда есть свой
-резолвер, поднят резолвер администратора и включён фильтр входа (`Filter.enabled`), и снимаются, когда что-то из
-этого мешает.
+записи резолвера администратора над `resolver.admin_records_put`, без выключателя: стоят, пока резолвер
+администратора поставлен (`resolver.admin_state`, без пробы) и фильтр входа включён (`Filter.enabled`), снимаются
+при выключенном фильтре; отвечает ли резолвер — не их забота. Отметка слота «в туннеле» — по записи о поставленном
+и связи слота, без чтений хоста.
 
 Цена ошибки: запись шлюза с директивой или чужим адресом доходит до резолвера администратора (имена ведут
 наружу, адреса чужой сети открываются через туннель); имена SMB видят все пользователи сервера при выключенном
-фильтре; ничто не мешает, а записей нет; служба соседа не доходит до шлюза рядом.
+фильтре; ничто не мешает, а записей нет; одна неудачная проба резолвера снимает имена перезапуском; карточка шлюза
+ждёт пробу молчащего резолвера дольше потолка чтения; служба соседа не доходит до шлюза рядом.
 """
 from __future__ import annotations
 
@@ -22,6 +24,9 @@ from awgbot.agent.wire.gwchan.reasons import Reason, pack_reason
 from awgbot.common import conflayout
 from awgbot.proto.errors import ApiError
 
+from awgbot.agent.slots.snapshot import svc
+
+from ..channel._make import until
 from ..cfg._make import Sess
 
 LAN1, LAN2 = "192.168.50.0/24", "192.168.60.0/24"
@@ -129,13 +134,25 @@ def test_a_slot_of_another_line_is_not_a_neighbour(w):
 # ── «SMB в туннеле» ──────────────────────────────────────────────────────────
 
 def _block(w, block):
-    """Помеха записям: фильтр входа выключен, резолвер администратора не отвечает, своего резолвера нет."""
+    """Помеха записям: фильтр входа выключен; резолвер администратора не поставлен (при своём резолвере
+    пользователей — `admin_dns`, без него — `resolver`)."""
     if block == "filter":
         w.up.set("filter.enabled", False)
-    if block == "admin_dns":
-        w.low.admin_resolver = dataclasses.replace(w.low.admin_resolver, serving=False)
+    if block in ("admin_dns", "resolver"):
+        w.low.admin_resolver = dataclasses.replace(w.low.admin_resolver, installed=False)
     if block == "resolver":
         w.low.users_state = dataclasses.replace(w.low.users_state, installed=False)
+
+
+def _unblock(w):
+    w.up.set("filter.enabled", True)
+    w.low.admin_resolver = dataclasses.replace(w.low.admin_resolver, installed=True)
+    w.low.users_state = dataclasses.replace(w.low.users_state, installed=True)
+
+
+def _no_probe(w):
+    """Ни сверка, ни чтения не звали `resolver.admin` (проба до 6 с): у подставного он и не задан."""
+    assert w.low.resolver.calls_of("admin") == [], "звали резолвер администратора с пробой"
 
 
 def test_there_is_no_switch(w):
@@ -156,12 +173,13 @@ def test_the_services_of_the_slots_stand_by_themselves_under_their_tunnel_addres
     assert services.ip_in_nets(str(recs[0].addr), _twins(w, 1)), "через туннель открыт настоящий адрес сети шлюза"
     assert w.slots.smb_tunnel() == m.SmbTunnel(blocked="", applied=True)
     assert w.slots.smb(1).tunnel is True
+    _no_probe(w)
 
 
 @pytest.mark.parametrize("block", ["filter", "admin_dns", "resolver"])
 def test_nothing_stands_while_something_is_in_the_way(w, block):
-    """Без фильтра входа имена увидят все пользователи; без резолвера администратора или своего резолвера имена не
-    разрешатся — записей нет, причина названа."""
+    """Без фильтра входа имена увидят все пользователи; без поставленного резолвера администратора писать некуда —
+    записей нет, причина названа."""
     s = _gw(w)
     _block(w, block)
     _offer(s, NAS)
@@ -169,22 +187,53 @@ def test_nothing_stands_while_something_is_in_the_way(w, block):
     assert not _records(w), "записи встали, хотя им мешает " + block
     assert w.slots.smb_tunnel() == m.SmbTunnel(blocked=block, applied=False)
     assert w.slots.smb(1).tunnel is False
+    _no_probe(w)
 
 
-@pytest.mark.parametrize("block", ["filter", "admin_dns", "resolver"])
-def test_the_records_go_when_something_gets_in_the_way_and_come_back_after(w, block):
+def test_the_filter_turned_off_takes_the_records_down_and_on_brings_them_back(w):
     s = _gw(w)
     _offer(s, NAS)
     assert _records(w)
-    _block(w, block)
+    _block(w, "filter")
     w.slots.smb_sync()
-    assert _records(w) == [], "помеха появилась — имена остались у резолвера администратора"
-    assert w.slots.smb_tunnel() == m.SmbTunnel(blocked=block, applied=False)
-    w.up.set("filter.enabled", True)
-    w.low.admin_resolver = dataclasses.replace(w.low.admin_resolver, serving=True)
-    w.low.users_state = dataclasses.replace(w.low.users_state, installed=True)
+    assert _records(w) == [], "фильтр выключен — имена остались у резолвера администратора"
+    assert w.slots.smb_tunnel() == m.SmbTunnel(blocked="filter", applied=False)
+    assert w.slots.smb(1).tunnel is False
+    _unblock(w)
     w.tick("slots.smb")
-    assert [r.host for r in _records(w)] == ["naspi5"], "помеха ушла — записи не вернулись"
+    assert [r.host for r in _records(w)] == ["naspi5"], "фильтр включён — записи не вернулись"
+    assert w.slots.smb(1).tunnel is True
+
+
+@pytest.mark.parametrize("block", ["admin_dns", "resolver"])
+def test_an_admin_resolver_not_installed_leaves_the_records_alone(w, block):
+    """Резолвера администратора нет — писать некуда: сверка записей не трогает (и не снимает), чтение называет
+    причину; поставлен снова — записи сводятся."""
+    s = _gw(w)
+    _offer(s, NAS)
+    before = len(w.low.resolver.calls_of("admin_records_put"))
+    _block(w, block)
+    _offer(s, NAS, BACKUP | {"a": "192.168.50.20"})
+    assert w.slots.smb_sync() is False
+    assert len(w.low.resolver.calls_of("admin_records_put")) == before, "записывали в непоставленный резолвер"
+    assert w.slots.smb_tunnel().blocked == block
+    _unblock(w)
+    w.tick("slots.smb")
+    assert sorted(r.host for r in _records(w)) == ["backup", "naspi5"]
+
+
+def test_a_silent_admin_resolver_neither_takes_the_records_down_nor_keeps_them_from_standing(w):
+    """Молчащий поставленный резолвер — его здоровье, не помеха записям: проба не звана, записи не сняты, новые
+    встают, «что мешает» пусто."""
+    s = _gw(w)
+    _offer(s, NAS)
+    w.low.resolver.raises("admin", AssertionError("проба резолвера администратора"))
+    _offer(s, NAS, BACKUP | {"a": "192.168.50.20"})
+    w.tick("slots.smb")
+    assert sorted(r.host for r in _records(w)) == ["backup", "naspi5"]
+    assert w.slots.smb_tunnel() == m.SmbTunnel(blocked="", applied=True)
+    assert w.slots.smb(1).tunnel is True
+    _no_probe(w)
 
 
 def test_records_that_did_not_stand_are_not_applied(w):
@@ -192,6 +241,7 @@ def test_records_that_did_not_stand_are_not_applied(w):
     w.low.resolver.reset("admin_records_put").refuse("admin_records_put", "failed", {"why": "record"})
     _offer(s, NAS)
     assert w.slots.smb_tunnel() == m.SmbTunnel(blocked="", applied=False)
+    assert w.slots.smb(1).tunnel is False, "записи не встали, а карточка числит службы у резолвера"
     assert w.slots.smb_sync() is False
 
 
@@ -206,38 +256,58 @@ def test_sync_reports_a_change_and_the_same_records_are_not_a_change(w):
     assert sorted(r.host for r in _records(w)) == ["media", "naspi5"]
 
 
-def test_the_filter_turned_off_takes_the_records_down_on_sync(w):
-    """Модуль выше (файервол) зовёт `smb_sync`, когда выключили фильтр: записи снимаются сразу."""
-    s = _gw(w)
-    _offer(s, NAS)
-    w.up.set("filter.enabled", False)
-    w.slots.smb_sync()
-    assert _records(w) == [], "фильтр выключен — имена видны всем пользователям"
-    assert w.slots.smb(1).tunnel is False
-
-
 def test_a_filter_not_known_is_neither_on_nor_a_refusal(w):
-    """Фильтр входа не узнать (`Filter.enabled` — `None`): карточка слота читается, службы слота у резолвера не
-    числятся, сверка записей их не трогает, а «что мешает» — «не узнать», а не «фильтра нет»."""
+    """Фильтр входа не узнать (`Filter.enabled` — `None`): сверка записей их не трогает, карточка слота числит
+    службы у резолвера (записи стоят), а «что мешает» — «не узнать», а не «фильтра нет»."""
     s = _gw(w)
     _offer(s, NAS)
     before = _records(w)
     w.up.set("filter.enabled", None)
-    assert w.slots.smb(1).tunnel is False
     assert w.slots.smb_sync() is False and _records(w) == before, "не узнав фильтра, записи тронули"
+    assert w.slots.smb(1).tunnel is True, "отказ чтения фильтра стал «записей нет»"
     with pytest.raises(ApiError) as e:
         w.slots.smb_tunnel()
     assert e.value.name == "unavailable"
 
 
-def test_a_known_obstacle_takes_the_records_down_though_the_filter_is_not_known(w):
-    """Известная помеха решает и при неузнанном фильтре: имена уходят, раз им уже есть что мешает."""
+@pytest.mark.parametrize("op", ["admin_state", "users_state"])
+def test_an_admin_resolver_not_known_is_a_refusal_and_leaves_the_records(w, op):
     s = _gw(w)
     _offer(s, NAS)
-    w.up.set("filter.enabled", None)
-    w.low.users_state = dataclasses.replace(w.low.users_state, installed=False)
-    w.slots.smb_sync()
-    assert _records(w) == []
+    before = _records(w)
+    if op == "admin_state":
+        w.low.admin_resolver = dataclasses.replace(w.low.admin_resolver, installed=None)
+    else:
+        w.low.admin_resolver = dataclasses.replace(w.low.admin_resolver, installed=False)
+        w.low.users_state = dataclasses.replace(w.low.users_state, installed=None)
+    assert w.slots.smb_sync() is False and _records(w) == before
+    with pytest.raises(ApiError) as e:
+        w.slots.smb_tunnel()
+    assert e.value.name == "unavailable"
+
+
+def test_the_slot_card_reads_nothing_of_the_host_for_the_mark(w):
+    """Отметка «в туннеле» — по записи о поставленном и связи слота: ни резолвера администратора, ни службы хоста,
+    ни фильтра."""
+    s = _gw(w)
+    _offer(s, NAS)
+    before = len(w.low.resolver.calls)
+    w.trail.clear()
+    assert w.slots.smb(1).tunnel is True
+    asked = [c.op for c in w.low.resolver.calls[before:]]
+    assert not {"admin", "admin_state"} & set(asked), "карточка слота спросила резолвер администратора: " + str(asked)
+    assert w.trail.names("core") == [], "карточка слота спросила службу хоста"
+    assert not [n for n in w.trail.names("port") if n.startswith("filter.")], "карточка слота спросила фильтр"
+
+
+def test_a_slot_silent_for_a_day_is_not_in_the_tunnel(w):
+    s = _gw(w)
+    _offer(s, NAS)
+    s.close()
+    assert until(lambda: not w.slots.channel_alive(1)), "сессия не закрылась вслед за шлюзом"
+    assert w.slots.smb(1).tunnel is True, "слот молчит меньше суток — а службы уже не числятся"
+    w.clock.shift(seconds=svc.STALE_S + 60)
+    assert w.slots.smb(1).tunnel is False
 
 
 def test_the_last_slot_removed_takes_its_records_down(w):
