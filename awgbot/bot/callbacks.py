@@ -283,14 +283,12 @@ class GwSlotCB(CallbackData, prefix="gws"):
     """Слоты шлюзов. action:
       list — список слотов; card — карточка слота; add — новый слот;
       switch_ask|switch_yes — переложить трафик на слот; ping — замер;
-      pref — тумблер «предпочтительный при холодном старте»;
       lan_nets|label — ввод локальных подсетей / подписи (FSM);
       remove_ask|remove_yes — убрать слот;
       failover — тумблер автопереключения;
       lan_ask|lan_yes — «🔀 VPN-транзит» с подтверждением;
       router — рецепт роутера (val — вкладка: mt|ow);
-      edit — подэкран «✏️ Изменить»;
-      smb_ask|smb_yes (val 1|0) — «SMB в туннеле» с подтверждением."""
+      edit — подэкран «✏️ Изменить»."""
     action: str
     slot: int = 0
     val: str = ""
