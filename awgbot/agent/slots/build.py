@@ -50,7 +50,7 @@
 |---|---|---|---|
 | `list`, `get`, `can_add`, `base_link`, `base_link_put`, `by_device`, `label`, `remove`, `device_put`, `snapshot`, `trusted_addresses`, `channel_touch`; уход записи устройства, хвосты, такт `slots.links`, шаги старта | основа | — | `ops.py`, `_slot.py`, `_numbers.py`, `_tails.py`, `_remove.py`, `_bare.py`, `serves.py`, `starts.py` |
 | `links`, `link`, `link_state`, `ping`, `fw_links`; `drop`, `tidy` | `parts.link` | `LinkPart` | `link/**` |
-| `lan`, `lan_space`, `lan_twins`, `peers`, `peer_nets`, `lan_nets`, `lan_mode`; `ensure`, `tick` | `parts.lan` | `LanPart` | `lanmap/**` |
+| `lan`, `lan_space`, `lan_twins`, `peers`, `peer_nets`, `lan_nets`, `lan_mode`; `ensure`, `tick`, `slot_twins`, `peer_lan_nets`, `transit` | `parts.lan` | `LanPart` | `lanmap/**` |
 | `cfg`, `drift`, `channel_ports`, `old_uplink`; `settle`, `deliver`, `deliver_tick`, `drift_tick`, `words`, `reacts` | `parts.cfg` | `CfgPart`, `Words` | `cfg/**` |
 | `smb`, `smb_tunnel`, `smb_sync`, `own_lists`, `keep`, `keep_block`, `keep_device_moved`, `feeds_put`, `feeds`; `srv_ep`, `removed`, `smb_tick`, `deliver`, `words` | `parts.gw` | `GwPart`, `Words` | `snapshot/**` |
 | `joins`, `join`, `join_wait`, `join_command`, `join_peek`, `candidates`, `join_issue`, `join_code`, `join_cancel`; `forget`, `tick`, `pairing` | `parts.join` | `JoinPart`, `Pairing` | `join/**` |

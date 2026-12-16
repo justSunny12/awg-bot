@@ -26,7 +26,7 @@ from awgbot.agent.slots.model import (Bot, BotPut, Candidate, Cfg, Channel, Chan
                                       Delivery, Drift, FeedsHeld, FeedText, I1, Issued, Join, JoinClosed, JoinId,
                                       JoinKind, JoinVerdict, JoinWait, Keep, KeepBlock, Lan, LanPut, LanText, Link,
                                       LinkFact, LinkState, OldUplink, OwnLists, PeerNets, Peers, Rekey, RekeyStarted,
-                                      SlotId, Smb, SmbTunnel)
+                                      SlotId, Smb, SmbTunnel, Twin)
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
 from awgbot.proto.types import Addr4, BotToken, IfName, Moment, Net4, WgKey
 
@@ -89,6 +89,8 @@ class LanPart(Protocol):
     def lan_space(self) -> Net4 | None: ...
 
     def lan_twins(self) -> list[Net4]: ...
+
+    def slot_twins(self, slot: SlotId) -> list[Twin]: ...
 
     def peers(self, slot: SlotId) -> Peers: ...
 

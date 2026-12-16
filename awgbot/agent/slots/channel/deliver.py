@@ -45,7 +45,7 @@ def body(ctx: Ctx, slot: int) -> dict[str, Json] | None:
 def _virtual(ctx: Ctx, slot: int) -> list[Json]:
     """Адреса в туннеле сети слота; не узнать — пусто: роль важнее показа (строка журнала — раз на причину)."""
     try:
-        return [str(t.twin) for t in ctx.parts.lan.lan(SlotId(int(slot))).twins]
+        return [str(t.twin) for t in ctx.parts.lan.slot_twins(SlotId(int(slot)))]
     except Exception as e:                                # noqa: BLE001 — показ на шлюзе, не решение
         if ctx.live.tell_once(f"{int(slot)}:role_twins:{e}"):
             log.warning("slots: адреса в туннеле слота %s для слова role: %s", slot, e)

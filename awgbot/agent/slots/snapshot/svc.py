@@ -61,7 +61,7 @@ def seen_recent(ctx: Ctx, mem: Memory, slot: int) -> bool:
 def twins(ctx: Ctx, slot: int) -> list[Twin]:
     """Подсети слота и их адреса в туннеле; не узнать — пусто (раздавать некуда)."""
     try:
-        return list(ctx.parts.lan.lan(SlotId(int(slot))).twins)
+        return ctx.parts.lan.slot_twins(SlotId(int(slot)))
     except Exception as e:                                # noqa: BLE001 — адресов в туннеле нет: записей тоже
         if ctx.live.tell_once(f"{int(slot)}:svc_twins:{e}"):
             log.warning("slots: адреса в туннеле слота %s не прочитаны: %s", slot, e)
@@ -88,7 +88,7 @@ def twinned(pairs: Sequence[Twin], items: Sequence[Service]) -> list[Service]:
 def issued(ctx: Ctx, row: SlotRow) -> tuple[list[str], list[str]]:
     """(подсети соседей, которые сервер выдаёт слоту, — что из них применено на шлюзе по снимку)."""
     try:
-        nets = [str(n) for n in ctx.parts.lan.lan(SlotId(row.id)).peer_nets]
+        nets = [str(n) for n in ctx.parts.lan.peer_lan_nets(SlotId(row.id))]
     except Exception:                                     # noqa: BLE001 — выданного не узнать: раздавать некуда
         return [], []
     snap = ctx.store.state.snap(row.id)

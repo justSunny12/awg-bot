@@ -17,7 +17,7 @@ from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.lanmap import acts, view
 from awgbot.agent.slots.lanmap.table import Table
 from awgbot.agent.slots.lanmap.world import peer_prefixes, row, world
-from awgbot.agent.slots.model import Lan, LanPut, LanText, PeerNets, Peers, SlotId
+from awgbot.agent.slots.model import Lan, LanPut, LanText, PeerNets, Peers, SlotId, Twin
 from awgbot.proto.types import Net4
 
 
@@ -38,6 +38,12 @@ class Part:
         без повторной выдачи; выключено — пусто."""
         got = view.lan_space(world(self._ctx))
         return [] if got is None else [got]
+
+    def slot_twins(self, slot: SlotId) -> list[Twin]:
+        """Подсети слота и их адреса в туннеле — то же, что `lan(slot).twins`, без чтений остального `Lan`
+        (резолвер пользователей у службы хоста, доставка фидов, пространство)."""
+        w = world(self._ctx)
+        return view.pairs(w, row(w, slot))
 
     def peers(self, slot: SlotId) -> Peers:
         return view.peers(world(self._ctx), slot)
