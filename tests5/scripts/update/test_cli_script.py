@@ -88,7 +88,7 @@ def test_every_public_verb_is_documented_in_usage(script):
 _SHELL_ENV = {
     # приходят из окружения/оболочки, а не присваиваются в скрипте
     "PATH", "HOME", "PWD", "OLDPWD", "IFS", "LINENO", "SHELL", "USER", "TERM",
-    "EUID", "UID", "HOSTNAME", "BASH_SOURCE", "FUNCNAME", "PIPESTATUS", "RANDOM",
+    "EUID", "UID", "HOSTNAME", "BASH_SOURCE", "BASH_SUBSHELL", "FUNCNAME", "PIPESTATUS", "RANDOM",
     "LANG", "LC_ALL", "SUDO_USER", "TMPDIR", "EDITOR", "COLUMNS", "PS1",
 }
 _SCRIPTS = (sorted((SCRIPT.parent / "install").glob("*.sh"))

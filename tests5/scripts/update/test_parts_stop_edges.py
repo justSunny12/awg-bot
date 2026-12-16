@@ -149,6 +149,18 @@ def _rescue(tmp_path: Path, run_rc: int) -> tuple[subprocess.CompletedProcess, l
     return r, log.read_text(encoding="utf-8").splitlines()
 
 
+@pytest.mark.parametrize("soft", [True, False])
+def test_a_failed_line_inside_a_capture_keeps_the_capture(soft):
+    """Отказ записи строки в ловушке (OUT_SOFT) внутри захвата `$(…)` не уводит захваченное; вне ловушки —
+    отказ, как прежде."""
+    prog = "\n".join(["set -euo pipefail", "c_warn=''; c_off=''", f"OUT_SOFT={int(soft)}",
+                      sh_func(SRC, "out_gone"), sh_func(SRC, "out_failed"), sh_func(SRC, "warn"),
+                      'f() { warn DUMMY || { printf "%s" failed; return 0; }; printf "%s" kept; }',
+                      'v="$(f 2>&-)"', 'printf "%s" "$v"'])
+    r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0 and r.stdout == ("kept" if soft else "failed"), (r.stdout, r.stderr)
+
+
 def test_the_trap_of_the_first_half_does_not_raise_the_parts_over_an_incomplete_tree(tmp_path):
     r, calls = _rescue(tmp_path, 2)
     assert calls == ["prev_return_run", "update_mark_clear", "update_work_drop"], calls
