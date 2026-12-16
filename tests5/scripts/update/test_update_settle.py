@@ -167,6 +167,20 @@ def test_parts_left_down_over_a_torn_code_stay_down(tmp_path):
     assert r.stderr.strip(), "службы оставлены стоять молча"
 
 
+def test_a_cut_right_after_the_plan_goes_is_not_taken_for_a_torn_code(tmp_path):
+    """Выход сразу после снятия плана: новый код цел, лежит отметка второй половины — смесью это не считается,
+    выход юнита перезапускает службу хоста (её запуск возвращает по отметке)."""
+    box, _ = _stacked(tmp_path)
+    box.hook('if [ "${1:-}" = "update" ]; then\n'
+             'eval "$(declare -f prev_return_gone | sed \'1s/prev_return_gone/_gone_real/\')"\n'
+             'prev_return_gone() { _gone_real; exit 5; }\nfi')
+    r = box.run("update", str(box.tgz("3.4.3", "fourth")))
+    assert r.returncode == 5, r.stdout + r.stderr
+    assert not (box.root / "code-torn").exists() and (box.root / "update-post").is_file()
+    _settle(box, down=ALL)
+    assert _acts(box) == ["systemctl restart --no-block awg-core"], box.log()
+
+
 @pytest.mark.parametrize("how", ["update", "return"])
 def test_whole_code_in_place_takes_the_torn_mark_away(tmp_path, how):
     """Отметку снимает целый код на месте: новый, легший первой половиной, или прежний, вернувшийся по журналу."""

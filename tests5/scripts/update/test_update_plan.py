@@ -420,6 +420,7 @@ def test_an_entry_that_does_not_move_back_stays_in_the_old_code(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert (box.inst / ".prev-code" / "install" / "awg.lock").is_file(), "остаток прежнего кода убран"
     assert not box.journal().exists()
+    assert (box.root / "code-torn").is_file(), "смесь версий без отметки — выход юнита установщика её поднимет"
 
 
 def test_an_update_handed_to_the_engine_finds_the_archive_in_the_install_folder(tmp_path):
