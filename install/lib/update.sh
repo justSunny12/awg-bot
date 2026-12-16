@@ -61,6 +61,17 @@
 # пределов — умолчание и одна строка предупреждения. Тексты о сроке называют
 # прочитанное значение.
 #
+# Цепочка ответственных за возврат. От останова частей до их запуска на новой
+# версии на диске (сброшенным) лежит ровно один ответственный за возврат, и
+# следующий ложится раньше, чем снимается предыдущий: план первой половины
+# (журнал prev-return вида update с исполнителем этой версии рядом,
+# install/lib/prevreturn.sh) → отметка второй половины update-post (её
+# исполняет новая версия, updpost.sh) → сторож update-guard (updguard.sh). План
+# не лёг — подмены нет; отметка не легла — возврат по плану. Новый код
+# копируется при прежнем awg-bot.sh на месте, новый скрипт — под временным
+# именем и на место одним переименованием после сброса данных на диск: по пути
+# юнита в любой момент — целый скрипт одной из двух версий.
+#
 # Юнит службы хоста к обвязке маршрутизации порядком (After=) не привязан ни у
 # одной роли (сервер — awg-bot-routing.service, шлюз — awg-link-gw.service):
 # oneshot с Restart=on-failure держит своё задание запуска, пока
@@ -274,36 +285,74 @@ cmd_update() {
         fi
     fi
 
+    # Подмена кода — по плану возврата (install/lib/prevreturn.sh, вид update): он ложится до
+    # останова частей вместе с исполнителем этой версии рядом и снимается, только когда новый код и
+    # отметка второй половины уже на диске. Оборванная в любой точке (питание, kill -9) подмена
+    # кончается прежней версией при запуске службы хоста; отказ и сигнал — той же дорогой в ловушке.
+    # Всё, что может отказать без последствий, — до плана: части ещё работают
+    local have; have="$(tree_version "$INSTALL_DIR")"
+    [[ -n "$have" ]] \
+        || die "версия установленного кода не прочитана ($INSTALL_DIR/awgbot/__version__.py) — код НЕ подменён, сервис не трогали"
+    [[ -s "$src/awg-bot.sh" ]] || die "в архиве нет awg-bot.sh — код НЕ подменён, сервис не трогали"
+    # новый скрипт едет под временным именем: на место — одним переименованием, когда новое на диске
+    local nscript=".awg-bot.sh.new"
+    mv -f "$src/awg-bot.sh" "$src/$nscript" || die "архив не разложился (awg-bot.sh) — код НЕ подменён, сервис не трогали"
     # Сторож прошлого обновления, если ещё стоит, — прочь: его прежний код
     # уходит ниже, откат теперь — на версию, работающую сейчас
     update_guard_disarm
-    # Старый код — в сторону, а не под нож: отказ копирования (кончилось место,
-    # битый архив) возвращает его на место и поднимает сервис. Каталог под него —
-    # до остановки: не завёлся — отказ, а части ещё работают. Ловушка — сразу
-    # после остановки: с этого момента любой выход не по плану = откат.
+    # каталог под прежний код — пустой до плана: возврат переноса вернул бы на место и чужой остаток
     UPDATE_PREV="$INSTALL_DIR/.prev-code"; UPDATE_TMP="$tmp"
-    rm -rf "$UPDATE_PREV"; mkdir -p "$UPDATE_PREV"
+    rm -rf "$UPDATE_PREV" 2>/dev/null || true
+    # запись о прежнем окружении — пара прежнему коду прошлого обновления: без неё возврат второй половины
+    # до смены окружения (её ловушка, отметка update-post) увёл бы ссылку venv на версию раньше прежней
+    rm -f "$INSTALL_DIR/.venvs/.prev"
+    mkdir -p "$UPDATE_PREV" 2>/dev/null || true
+    [[ -d "$UPDATE_PREV" && -z "$(ls -A "$UPDATE_PREV" 2>/dev/null)" ]] \
+        || die "каталог прежнего кода $UPDATE_PREV не очищается — код НЕ подменён, сервис не трогали"
+    # План — до останова частей, сигналы не отводятся (отвод пережил бы exec во вторую половину).
+    # Не лёг — подмены нет: без плана оборванную подмену доводить нечем
+    PD_LINK=""
+    if ! { prev_return_exec_put && prev_return_head_put update "$newver" "$have" "$UPDATE_PREV" "" 0 ""; }; then
+        rm -rf "$PREV_RETURN_RUN" "$PREV_RETURN_RUN.part" 2>/dev/null || true
+        rmdir "$UPDATE_PREV" 2>/dev/null || true
+        die "план возврата не записан ($PREV_RETURN) — код НЕ подменён, сервис не трогали: освободи место и повтори"
+    fi
+    PR_FIRST=1
     log "останавливаю ${SERVICE}, ${AGENT_SERVICE} и ${CORE_SERVICE}…"; parts_stop
     core_stop
     parts_down
+    # с этого момента любой выход не по плану — возврат по плану (update_rescue)
     trap update_rescue EXIT
-    find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name venv ! -name .venvs ! -name .prev-code ! -name .hold-code ! -name .drop-code \
-        ! -name .prev-data ! -name .release \
+    # прежнее — в сторону; awg-bot.sh остаётся на месте (по пути юнита — всегда целый скрипт), в .prev-code — его копия
+    find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name awg-bot.sh ! -name venv ! -name .venvs ! -name .prev-code \
+        ! -name .hold-code ! -name .drop-code ! -name .prev-data ! -name .release \
         -exec mv -t "$UPDATE_PREV" {} + \
         || die "прежний код не отодвинулся — обновление отменено"
+    cp -p "$INSTALL_DIR/awg-bot.sh" "$UPDATE_PREV/" || die "копия прежнего скрипта не легла — обновление отменено"
+    restore_sync -f "$INSTALL_DIR"
+    # строка делит окно: без неё возврат — перенос обратно, с ней — прежний код целиком из .prev-code
+    prev_return_step step moved || die "план возврата не пишется ($PREV_RETURN) — обновление отменено"
     # код читают агент и бот: каталоги, которые копия заводит, — не под унаследованным umask (sudo с 077)
     ( umask 022; cp -a "$src"/. "$INSTALL_DIR"/ ) || die "новый код не лёг целиком — возвращаю прежний"
     install_dir_open
-    chmod +x "$INSTALL_DIR/awg-bot.sh" 2>/dev/null || true
-    [[ -x "$INSTALL_DIR/awg-bot.sh" && -f "$INSTALL_DIR/awgbot/__main__.py" ]] || die "новый код лёг не полностью — возвращаю прежний"
-    trap - EXIT
+    chmod +x "$INSTALL_DIR/$nscript" 2>/dev/null || true
+    [[ -s "$INSTALL_DIR/$nscript" && -x "$INSTALL_DIR/$nscript" && -f "$INSTALL_DIR/awgbot/__main__.py" \
+       && "$(tree_version "$INSTALL_DIR")" == "$newver" ]] || die "новый код лёг не полностью — возвращаю прежний"
+    # данные нового кода — на диске раньше, чем скрипт по пути юнита станет новым
+    restore_sync -f "$INSTALL_DIR"
+    mv -f "$INSTALL_DIR/$nscript" "$INSTALL_DIR/awg-bot.sh" || die "новый скрипт не встал на место — возвращаю прежний"
     # прежний код остаётся в .prev-code до конца второй половины: её отказ
     # вернёт и его, и окружение (post_update_rescue)
-    rm -rf "$tmp"
     export AWG_UPDATE_PREV="$UPDATE_PREV"
+    # Передача: отметка второй половины — на диске раньше, чем уходит план; снимает план эта же версия
+    update_post_mark || die "отметка второй половины не записана ($UPDATE_POST) — возвращаю прежний код"
+    restore_sync -f "$INSTALL_DIR" "$UPDATE_ROOT_DIR"
+    rm -rf "$tmp" || true
     # архив и принятая подпись — второй половине: она сохранит пару для набора шлюза
     case "$tgz" in /*) ;; *) tgz="$PWD/$tgz" ;; esac
     export AWG_UPDATE_TGZ="$tgz" AWG_UPDATE_SIG="${SIG_KEPT:-0}"
+    prev_return_gone
+    trap - EXIT
 
     # Дальше — руками НОВОГО скрипта, а не этого.
     #
@@ -361,24 +410,23 @@ note_installed_digest() {  # note_installed_digest TGZ VER — архив сов
     return 0
 }
 
-update_rescue() {  # ловушка первой половины обновления: прежний код назад, сервис вверх
-    local rc=$? back=1
+update_rescue() {  # ловушка первой половины обновления: возврат по плану тем же исполнителем, сервис вверх
+    # План лежит с останова частей (ловушка ставится после): первый проход исполнителя возвращает и
+    # перенос, оборванный посреди, и новый код, легший половиной. Сигналы — мимо до запуска частей
+    local rc=$?
     [[ "$rc" -eq 0 ]] && return 0
-    warn "обновление прервалось (код $rc) — возвращаю прежний код и поднимаю сервис"
-    if [[ -n "${UPDATE_PREV:-}" && -d "$UPDATE_PREV" ]]; then
-        if [[ -z "$(ls -A "$UPDATE_PREV" 2>/dev/null)" ]]; then
-            rmdir "$UPDATE_PREV" 2>/dev/null || true    # отодвинуть не успели ничего: прежний код на месте целиком
-        else
-            restore_prev_code "$UPDATE_PREV" || back=0
-        fi
-    fi
+    trap '' INT TERM HUP PIPE
+    PR_KEEP_SIGNALS=1
+    warn "обновление прервалось (код $rc) — возвращаю прежний код и поднимаю сервис" || true
     if [[ -n "${UPDATE_TMP:-}" ]]; then rm -rf "$UPDATE_TMP"; fi
+    PR_RC=2
+    if [[ "${PR_ON:-0}" == "1" && -f "$PREV_RETURN" ]]; then prev_return_run || true; fi
     # над деревом, где нет целого кода ни одной версии, части не поднимаются: упали бы на старте
     # или пошли бы на смеси файлов двух версий
-    if [[ "$back" -eq 1 ]]; then
+    if [[ "$PR_RC" -ne 2 ]]; then
         parts_start || true
     else
-        warn "прежний код вернуть не удалось — части не запущены: код в $INSTALL_DIR неполон, остаток прежнего — в $UPDATE_PREV"
+        warn "прежний код вернуть не удалось — части не запущены: код в $INSTALL_DIR неполон, остаток прежнего — в $UPDATE_PREV" || true
     fi
     update_mark_clear                             # установщик кончился здесь: второй половины не будет
     update_work_drop                              # каталог службы хоста — прочь; архив человека остаётся

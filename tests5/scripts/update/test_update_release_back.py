@@ -25,7 +25,7 @@ import pytest
 
 from awgbot.core import verify
 from tests5.kit.shell import core_globals, etc_globals, flat, put_core_env
-from tests5.scripts.update.test_cli_script import _extract_func, return_part
+from tests5.scripts.update.test_cli_script import _extract_func, return_part, update_plan
 from tests5.scripts.update.test_return_journal import _killed
 from tests5.scripts.update.test_return_settle import _cut, _start
 from tests5.scripts.update.test_update_guard import _exe
@@ -343,7 +343,7 @@ def test_the_first_half_trap_leaves_the_pair_of_the_old_code(tmp_path):
         (root / "awgbot" / "__main__.py").write_text("", encoding="utf-8")
         (root / "awg-bot.sh").write_text(ver, encoding="utf-8")
     old = _pair_in(inst, "5.0.0")
-    r = _sh(tmp_path, inst, f'UPDATE_PREV="{prev}"; false; update_rescue')
+    r = _sh(tmp_path, inst, f'UPDATE_PREV="{prev}"; {update_plan()}; false; update_rescue')
     assert (inst / "awg-bot.sh").read_text(encoding="utf-8") == "5.0.0", r.stdout + r.stderr
     assert _pair_of(inst / ".release") == old and not (inst / ".prev-release").exists()
 

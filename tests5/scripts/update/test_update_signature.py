@@ -46,7 +46,7 @@ def _release(path: Path, version: str = VERSION, salt: bytes = b"") -> str:
     """Архив поставки (состав — как у выпуска: корень `./`); ответ — его sha256."""
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        for name, raw in (("./awgbot/__main__.py", salt),
+        for name, raw in (("./awgbot/__main__.py", salt), ("./awg-bot.sh", b"#!/bin/bash\n"),
                           ("./awgbot/__version__.py", f'__version__ = "{version}"\n'.encode())):
             ti = tarfile.TarInfo(name); ti.size = len(raw); tar.addfile(ti, io.BytesIO(raw))
     path.write_bytes(buf.getvalue())
@@ -115,6 +115,7 @@ class Stage:
             "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",
             "update_lock() { :; }; update_mark_clear() { :; }; jobs_probe() { :; }; note_installed_digest() { :; }; ensure_resolver_sets() { :; }; ensure_fw_tools() { :; }",
             "update_guard_disarm() { :; }",
+            "prev_return_exec_put() { :; }; prev_return_head_put() { :; }",   # план возврата — до останова: его проверяют другие тесты
             f"is_gateway_role() {{ return {0 if gateway else 1}; }}",
             f'systemctl() {{ [[ "$1" == is-active ]] && return 1; echo "systemctl $*" >> "{self.calls}"; '
             f'[[ "$1" == stop ]] && exit 0; }}',

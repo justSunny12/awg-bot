@@ -595,7 +595,9 @@ def test_code_swaps_leave_the_snapshot_and_the_pair_alone(name):
 @pytest.mark.parametrize("args, source", [
     (("__update_revert", "--check"), True), (("__update_revert", "--check"), False),
     (("__prev_data_sweep",), True), (("__prev_data_sweep",), False),
-    (("__update_guard",), False), (("__update_guard", "--start"), False), (("__update_guard", "--alive"), False),
+    # запуск службы хоста отметку при свободном замке снимает: её pid — от установщика, оборванного вместе с
+    # хостом (test_update_plan.py)
+    (("__update_guard",), False), (("__update_guard", "--alive"), False),
     (("__update_commit",), False),
 ], ids=lambda v: " ".join(v) if isinstance(v, tuple) else ("with-source" if v else "nothing-to-do"))
 def test_asking_commands_leave_the_mark_of_a_running_updater(tmp_path, args, source):

@@ -225,6 +225,13 @@
 #                          ($CORE_STATE_DIR/prev-return.run); пока журнал
 #                          лежит, любую команду исполняет он: обрыв посреди
 #                          подмены кода доводит версия, начавшая возврат.
+#                          Тем же журналом (вид update) и исполнителем первая
+#                          половина update ведёт подмену кода: план — до
+#                          останова частей, снимается, когда новый код и
+#                          отметка второй половины на диске; awg-bot.sh не
+#                          уходит, новый ложится поверх одним переименованием.
+#                          Оборванную подмену запуск службы хоста возвращает к
+#                          прежней версии (install/lib/update.sh, шапка).
 #                          Переход через COMPAT_FLOOR (прежняя версия ниже
 #                          версии совместимости нового кода) или шаг схемы базы
 #                          (SCHEMA_STEP нового кода больше номера базы; базы нет
@@ -2526,7 +2533,7 @@ case "$VERB" in
     # и восстановление из копии, оборванное вместе с хостом, — по его журналу, пока служба хоста не поднялась
     __update_guard)   if [[ "${1:-}" == "--start" ]]; then restore_settle_start; prev_return_settle_start || exit 1; fi
                       cmd_update_guard "$@" && _rc=0 || _rc=$?
-                      if [[ "${1:-}" == "--start" ]]; then parts_paused_left; prev_return_run_sweep; fi
+                      if [[ "${1:-}" == "--start" ]]; then parts_paused_left; prev_return_run_sweep; update_running_stale_drop; fi
                       update_mark_clear; exit "$_rc" ;;
     __update_commit)  cmd_update_commit      && _rc=0 || _rc=$?; update_mark_clear; exit "$_rc" ;;
     __update_revert)  cmd_update_revert "$@" && _rc=0 || _rc=$?; update_mark_clear; exit "$_rc" ;;

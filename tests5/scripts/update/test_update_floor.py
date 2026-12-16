@@ -31,7 +31,7 @@ FUNCS = ("locate_tgz", "compat_floor", "tree_version", "version_lt", "update_fir
 def _release(path, version: str, floor: str = "") -> None:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        files = [("awg-bot/awgbot/__main__.py", b""),
+        files = [("awg-bot/awgbot/__main__.py", b""), ("awg-bot/awg-bot.sh", b"#!/bin/bash\n"),
                  ("awg-bot/awgbot/__version__.py", f'__version__ = "{version}"\n'.encode())]
         if floor:
             files.append(("awg-bot/awgbot/core/compat.py",
@@ -41,7 +41,7 @@ def _release(path, version: str, floor: str = "") -> None:
     path.write_bytes(buf.getvalue())
 
 
-def _run(tmp_path, version: str, *, installed: str = "", floor: str = "", timer: bool = False) \
+def _run(tmp_path, version: str, *, installed: str = "3.4.0", floor: str = "", timer: bool = False) \
         -> tuple[subprocess.CompletedProcess, list[str]]:
     """`timer` — таймер отката файервола прежней версии активен. Вопросы
     `systemctl is-active` в журнал вызовов не идут (они ничего не меняют) —
@@ -61,6 +61,7 @@ def _run(tmp_path, version: str, *, installed: str = "", floor: str = "", timer:
         'log() { echo "LOG $*"; }; die() { echo "DIE $*" >&2; exit 1; }; warn() { echo "WARN $*" >&2; }',
         "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",
         "update_lock() { :; }; update_mark_clear() { :; }; jobs_probe() { :; }",
+        "prev_return_exec_put() { :; }; prev_return_head_put() { :; }",   # план возврата — до останова: его проверяют другие тесты
         f'systemctl() {{ if [[ "$1" == is-active ]]; then echo "$*" >> "{tmp_path}/asked"; '
         f'[[ {"1" if timer else "0"} == 1 && "$3" == awg-bot-fw-rollback.timer ]]; return; fi; '
         f'echo "systemctl $*" >> "{log}"; [[ "$1" == stop ]] && exit 0; }}',

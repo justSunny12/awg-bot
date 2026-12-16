@@ -12,7 +12,7 @@ import subprocess
 import pytest
 
 from tests5.kit.shell import core_globals, etc_globals, flat, put_core_env
-from tests5.scripts.update.test_cli_script import _extract_func, return_part
+from tests5.scripts.update.test_cli_script import _extract_func, return_part, update_plan
 
 
 @pytest.fixture(scope="module")
@@ -61,6 +61,7 @@ def _run(script, tmp_path, inst, prev, sbin, *, trap: str):
         f'systemctl() {{ echo "systemctl $*" >> "{log}"; }}',
         *(_extract_func(script, f).replace("/usr/local/sbin", str(sbin)) for f in funcs
           if f"\n{f}() {{" in script),
+        update_plan() if trap == "update_rescue" else ":",      # ловушка первой половины возвращает по плану
         f"false; {trap}",
     ])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=10,

@@ -151,6 +151,14 @@ def return_part(script: str, tmp_path: Path) -> str:
                       _extract_func(script, "tree_version"), _extract_func(script, "restore_sync")])
 
 
+def update_plan() -> str:
+    """План первой половины обновления (вид update) к моменту копирования нового кода: прежний код уже в
+    $UPDATE_PREV, строка step moved легла — ловушка первой половины возвращает по нему (с return_part)."""
+    return ('PREV_RETURN="${PREV_RETURN:-$UPDATE_ROOT_DIR/prev-return}"; PD_LINK=""; '
+            'prev_return_head_put update "$(tree_version "$INSTALL_DIR")" "$(tree_version "$UPDATE_PREV")" '
+            '"$UPDATE_PREV" "" 0 "" && prev_return_step step moved; PR_FIRST=1')
+
+
 def _extract_func(text: str, name: str) -> str:
     """Тело bash-функции из скрипта: от `name() {` до `}` в первой колонке."""
     m = re.search(rf"^{re.escape(name)}\(\) \{{.*?^\}}$", text, re.S | re.M)
@@ -498,7 +506,7 @@ def test_update_rescue_puts_the_previous_code_back_and_starts_the_service(script
         + parts_life(script) + "\n" + return_part(script, tmp_path) + "\n"
         + _extract_func(script, "restore_prev_code") + "\n"
         + _extract_func(script, "update_rescue")
-        + "\nfalse; update_rescue; echo RC=$?\n"
+        + "\n" + update_plan() + "\nfalse; update_rescue; echo RC=$?\n"
     )
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=10,
                        env={"PATH": "/usr/bin:/bin"})

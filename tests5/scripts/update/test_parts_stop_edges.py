@@ -135,15 +135,14 @@ def test_the_folder_for_the_old_code_is_made_before_the_parts_stop():
     assert body.index('mkdir -p "$UPDATE_PREV"') < body.index("parts_stop") < body.index("trap update_rescue EXIT")
 
 
-def _rescue(tmp_path: Path, prev: str, restore_rc: int) -> tuple[subprocess.CompletedProcess, list[str]]:
-    """Ловушка первой половины по тексту: прежний код в каталоге (`prev`: empty — пуст, part — что-то есть)."""
+def _rescue(tmp_path: Path, run_rc: int) -> tuple[subprocess.CompletedProcess, list[str]]:
+    """Ловушка первой половины по тексту: план лежит, исполнитель отвечает `run_rc` (2 — прежний код не встал)."""
     log = tmp_path / "calls.log"; log.write_text("", encoding="utf-8")
-    old = tmp_path / ".prev-code"; old.mkdir()
-    if prev == "part":
-        (old / "awg-bot.sh").write_text("DUMMY\n", encoding="utf-8")
+    journal = tmp_path / "prev-return"; journal.write_text("WHO=update\n", encoding="utf-8")
     stubs = {n: f'{n}() {{ echo {n} >> "{log}"; }}' for n in ("parts_start", "update_mark_clear", "update_work_drop")}
-    stubs["restore_prev_code"] = f'restore_prev_code() {{ echo restore_prev_code >> "{log}"; return {restore_rc}; }}'
-    prog = "\n".join(["set -euo pipefail", f'INSTALL_DIR="{tmp_path}/opt"; UPDATE_PREV="{old}"; UPDATE_TMP=""',
+    stubs["prev_return_run"] = f'prev_return_run() {{ echo prev_return_run >> "{log}"; PR_RC={run_rc}; }}'
+    prog = "\n".join(["set -euo pipefail", f'INSTALL_DIR="{tmp_path}/opt"; UPDATE_PREV="{tmp_path}/.prev-code"; UPDATE_TMP=""',
+                      f'PREV_RETURN="{journal}"; PR_ON=1; PR_RC=0; PR_KEEP_SIGNALS=0',
                       'warn() { echo "WARN $*" >&2; }', *stubs.values(), sh_func(SRC, "update_rescue"),
                       "trap update_rescue EXIT", "false"])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30)
@@ -151,18 +150,15 @@ def _rescue(tmp_path: Path, prev: str, restore_rc: int) -> tuple[subprocess.Comp
 
 
 def test_the_trap_of_the_first_half_does_not_raise_the_parts_over_an_incomplete_tree(tmp_path):
-    r, calls = _rescue(tmp_path, "part", 1)
-    assert calls == ["restore_prev_code", "update_mark_clear", "update_work_drop"], calls
+    r, calls = _rescue(tmp_path, 2)
+    assert calls == ["prev_return_run", "update_mark_clear", "update_work_drop"], calls
     assert "части не запущены" in r.stderr, r.stderr
 
 
-def test_the_trap_of_the_first_half_raises_the_parts_over_the_untouched_or_returned_code(tmp_path):
-    r, calls = _rescue(tmp_path, "empty", 1)
-    assert calls == ["parts_start", "update_mark_clear", "update_work_drop"], calls
-    assert not (tmp_path / ".prev-code").exists()
-    again = tmp_path / "again"; again.mkdir()
-    r, calls = _rescue(again, "part", 0)
-    assert calls == ["restore_prev_code", "parts_start", "update_mark_clear", "update_work_drop"], calls
+@pytest.mark.parametrize("run_rc", [0, 1])
+def test_the_trap_of_the_first_half_raises_the_parts_over_the_returned_code(tmp_path, run_rc):
+    r, calls = _rescue(tmp_path, run_rc)
+    assert calls == ["prev_return_run", "parts_start", "update_mark_clear", "update_work_drop"], calls
 
 
 # ── вторая половина ──────────────────────────────────────────────────────────

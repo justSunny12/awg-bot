@@ -23,17 +23,25 @@
 # (prev_return_run_sweep): он ещё читает свои файлы.
 #
 # Журнал (0600; шапка — целиком временным файлом и переименованием, шаги — дозаписью):
-#   WHO=rollback|guard|post|revert|rescue   VERSION= (с какой)   PREV= (на какую)
+#   WHO=rollback|guard|post|revert|rescue|update   VERSION= (с какой)   PREV= (на какую)
 #   CODE= (только $INSTALL_DIR/.prev-code | .hold-code | $PREV_DATA/code)
 #   ENV= (прежнее окружение по venv_path_ok | пусто)   DATA=0|1   HOW=|none|pending|carry
 #   MIN= (только guard — окно для метки отката)   carry <JSON> (только revert)
 #   gwcmd <JSON> (только revert на шлюзе — команда сервера для возвращённой базы, prevupd.sh)
 #   link <JSON> (DATA=1 — связь со шлюзами для возвращённой базы, prevlink.sh)
-#   step out | step code | step told | step data ok|partial
+#   step moved (только update) | step out | step code | step told | step data ok|partial
 #   changed <имя> peers|full     halted <юнит>:<down|none|kept>
 #   host <ключ> (раздел файлов настроек хоста вернётся другим — prevetc.sh, до замены файлов)
 # Файл root, но sha256 снимка его не покрывает: шапка не по форме — строка и журнал
 # прочь, ничего не тронуто; незнакомая или оборванная строка шага пропускается.
+#
+# Вид update — план первой половины обновления (cmd_update): ложится до останова частей,
+# снимается, когда новый код и отметка второй половины на диске. Возврат по нему — только назад:
+# CODE — только .prev-code, ENV пусто, DATA=0, HOW пусто (иное — не по форме). Строка
+# `step moved` делит окно: её нет — перенос прежнего в .prev-code не дошёл до конца, и
+# перенесённое возвращается на место (prev_return_unmove); есть — прежний код в .prev-code цел, и
+# новый, возможно легший половиной, сменяется им (restore_prev_code). Окружение, данные, удержание
+# набора, сторож и снимок вид update не трогает: первая половина их не меняла.
 
 PREV_RETURN_DROP="$INSTALL_DIR/.drop-code"       # нынешний код на время подмены — до шага «конец»
 PR_KEEP_SIGNALS=0     # 1 — сигналы после снятия журнала остаются мимо: их вернёт ручная команда (rollback)
@@ -42,7 +50,7 @@ PR_ON=0; PR_RC=0; PR_FIRST=0; PR_WHO=""; PR_VERSION=""; PR_PREV=""; PR_CODE=""; 
 
 prev_code_whole() {  # prev_code_whole КАТАЛОГ — 0: прежний код цел; нет — строка, 1
     # текущий код снимается только под полный прежний: иначе хост остался бы без кода
-    [[ -f "$1/awg-bot.sh" && -f "$1/awgbot/__main__.py" ]] && return 0
+    [[ -s "$1/awg-bot.sh" && -f "$1/awgbot/__main__.py" ]] && return 0
     warn "прежний код в $1 неполон — текущий оставлен на месте"
     return 1
 }
@@ -157,13 +165,17 @@ prev_return_load() {  # журнал → PR_*; 1 — шапка не по фор
     for k in WHO VERSION PREV CODE ENV DATA HOW; do
         case "$seen" in *" $k "*) ;; *) return 1 ;; esac
     done
-    case "$PR_WHO" in rollback|guard|post|revert|rescue) ;; *) return 1 ;; esac
+    case "$PR_WHO" in rollback|guard|post|revert|rescue|update) ;; *) return 1 ;; esac
     [[ "$PR_VERSION" =~ ^[0-9]+(\.[0-9]+){2,3}$ && "$PR_PREV" =~ ^[0-9]+(\.[0-9]+){2,3}$ ]] || return 1
     case "$PR_CODE" in "$INSTALL_DIR/.prev-code"|"$INSTALL_DIR/.hold-code"|"$PREV_DATA/code") ;; *) return 1 ;; esac
     [[ -z "$PR_ENV" ]] || venv_path_ok "$PR_ENV" || return 1
     [[ "$PR_DATA" == "0" || "$PR_DATA" == "1" ]] || return 1
     case "$PR_HOW" in ""|none|pending|carry) ;; *) return 1 ;; esac
     if [[ "$PR_WHO" == "guard" ]]; then [[ "$PR_MIN" =~ ^[0-9]{1,6}$ ]] || return 1; else [[ -z "$PR_MIN" ]] || return 1; fi
+    # план обновления — только назад к коду в .prev-code: ни окружения, ни данных он не знает
+    if [[ "$PR_WHO" == "update" ]]; then
+        [[ "$PR_CODE" == "$INSTALL_DIR/.prev-code" && -z "$PR_ENV" && "$PR_DATA" == "0" && -z "$PR_HOW" ]] || return 1
+    fi
     [[ "$PR_WHO" == "revert" ]] || { PD_CARRY=""; PD_GWCMD=""; }
     [[ "$PR_DATA" == "1" ]] || PD_LINK=""
     # этой установки: подмена ещё не начиналась, идёт (нынешний код — в .drop-code) или прошла
@@ -174,11 +186,17 @@ prev_return_load() {  # журнал → PR_*; 1 — шапка не по фор
 prev_return_run() {  # по журналу (PR_*) → PR_RC: 0 — возвращено целиком; 1 — данные легли не все; 2 — журнал не этой установки
     # Ответ — в PR_RC, сам вызов кончается нулём: `rollback` зовёт исполнитель без `||`, и отказ простой
     # команды посреди роняет его в ловушку, которая доводит возврат по журналу; исход «легли не все» ронять не должен
-    local data="" units=""
+    local data="" units="" back=0
     PR_RC=0
-    # 1. код — шагами out и code в самой restore_prev_code
+    # 1. код — шагами out и code в самой restore_prev_code; план обновления без строки step moved —
+    # перенос прежнего обратно (нового на месте ещё нет)
     if [[ "$PR_DATA" == "1" ]]; then units="nounits"; fi          # юниты вернёт снимок (prev_data_put ниже)
-    if ! restore_prev_code "$PR_CODE" "$units" || [[ "$(tree_version "$INSTALL_DIR")" != "$PR_PREV" ]]; then
+    if [[ "$PR_WHO" == "update" ]] && ! prev_return_has "step moved"; then
+        prev_return_unmove "$PR_CODE" && back=1
+    elif restore_prev_code "$PR_CODE" "$units"; then
+        back=1
+    fi
+    if [[ "$back" != "1" || "$(tree_version "$INSTALL_DIR")" != "$PR_PREV" ]]; then
         PR_RC=2
         if [[ "$PR_FIRST" == "1" ]]; then prev_return_halt; return 0; fi
         prev_return_gone
@@ -192,9 +210,10 @@ prev_return_run() {  # по журналу (PR_*) → PR_RC: 0 — возвра�
             rm -f "$UPDATE_HOLD_FILE"
             if [[ "$PR_WHO" == "rollback" ]]; then rm -f "$UPDATE_OK"; fi ;;
     esac
-    # 3. окружение
+    # 3. окружение; первая половина обновления ссылку venv не меняла, а .venvs/.prev — запись прошлого
+    # обновления (удержание набора, снимок): откат по ней увёл бы окружение на версию раньше прежней
     if [[ -n "$PR_ENV" ]]; then printf '%s\n' "$PR_ENV" > "$INSTALL_DIR/.venvs/.prev"; fi
-    if [[ -n "$PR_ENV" || "$PR_WHO" != "rollback" ]]; then venv_rollback; fi
+    if [[ "$PR_WHO" != "update" ]] && [[ -n "$PR_ENV" || "$PR_WHO" != "rollback" ]]; then venv_rollback; fi
     # 4. метка отката — сразу за кодом: прежнему процессу она нужна, а до конца дело может не дойти. Окно,
     # за которое новая версия не вышла на связь, — в метке: своё умолчание вернувшийся код назвал бы вместо него
     if [[ "$PR_WHO" == "guard" ]] && ! prev_return_has "step told"; then
@@ -230,7 +249,7 @@ prev_return_run() {  # по журналу (PR_*) → PR_RC: 0 — возвра�
     case "$PR_WHO" in
         rollback) rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" ;;      # сторож неподтверждённого обновления: решил откат
         guard) rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" "$UPDATE_OK" ;;
-        post) rm -f "$UPDATE_POST"; prev_return_running_drop ;;
+        post|update) rm -f "$UPDATE_POST"; prev_return_running_drop ;;    # update: отметка второй половины, если звенья перекрылись
         revert) rm -f "$UPDATE_HOLD_FILE" "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" "$UPDATE_OK" ;;
         rescue)
             update_guard_disarm                    # сторож прогона, если успел встать: откат уже здесь
@@ -247,6 +266,21 @@ prev_return_run() {  # по журналу (PR_*) → PR_RC: 0 — возвра�
     return 0
 }
 
+prev_return_unmove() {  # prev_return_unmove КАТАЛОГ — перенос первой половины обновления, не дошедший до конца, — обратно
+    # Запись КАТАЛОГА, которой нет на месте, — переименованием назад; есть (скрипт не уходит — в
+    # КАТАЛОГЕ его копия, возможно половиной) — запись КАТАЛОГА прочь. Повторяема; сам каталог убирает хвост
+    local f n
+    while IFS= read -r -d '' f; do
+        n="${f##*/}"
+        if [[ -e "$INSTALL_DIR/$n" || -L "$INSTALL_DIR/$n" ]]; then
+            rm -rf "${f:?}" 2>/dev/null || true
+        else
+            mv -f "$f" "$INSTALL_DIR/" 2>/dev/null || true
+        fi
+    done < <(find "$1" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
+    return 0
+}
+
 prev_return_running_drop() {  # отметка работающего установщика — прочь, кроме отметки самой идущей команды, доводящей чужой возврат
     if [[ "$PR_FIRST" == "1" || "$(head -n1 "$UPDATE_RUNNING" 2>/dev/null)" != "$$" ]]; then rm -f "$UPDATE_RUNNING"; fi
 }
@@ -260,6 +294,7 @@ prev_return_halt() {  # первый проход: прежний код не в
     case "$PR_WHO" in
         guard) rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" ;;
         post) rm -f "$UPDATE_POST" "$UPDATE_RUNNING" ;;
+        update) rm -f "$UPDATE_POST" ;;                       # отметку установщика снимает ловушка первой половины
         rescue)
             update_guard_disarm
             rm -f "$UPDATE_RUNNING" "$UPDATE_POST"
@@ -301,7 +336,11 @@ prev_return_settle() {  # журнал лежит — довести возвр�
     # Прежнее значение возвращается после запуска — ручная команда (rollback) держит его сама
     local keep="${PR_KEEP_SIGNALS:-0}"
     PR_KEEP_SIGNALS=1
-    warn "возврат на v$PR_PREV прерван — довожу" || true
+    if [[ "$PR_WHO" == "update" ]]; then
+        warn "обновление до v$PR_VERSION прервано — возвращаю v$PR_PREV" || true
+    else
+        warn "возврат на v$PR_PREV прерван — довожу" || true
+    fi
     PD_STAGED=0; PR_FIRST=0
     # Из команды части могут работать (служба хоста поднялась на том, что было, или её запустил человек) —
     # код и данные меняются не под ними. Из запуска службы хоста их уже остановил prev_return_settle_start

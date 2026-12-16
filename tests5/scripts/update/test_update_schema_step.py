@@ -171,7 +171,8 @@ def test_a_wipe_does_not_read_the_schema(tmp_path):
 # ── понижение на поставку с меньшим номером ──────────────────────────────────
 
 def _archive(path: Path, version: str, step: int | None = None) -> Path:
-    files = [("awg-bot/awgbot/__main__.py", b""), ("awg-bot/awgbot/__version__.py", f'__version__ = "{version}"\n'.encode())]
+    files = [("awg-bot/awgbot/__main__.py", b""), ("awg-bot/awg-bot.sh", b"#!/bin/bash\n"),
+             ("awg-bot/awgbot/__version__.py", f'__version__ = "{version}"\n'.encode())]
     if step is not None:
         files.append(("awg-bot/awgbot/core/compat.py", f'COMPAT_FLOOR = "{FLOOR}"\nSCHEMA_STEP = {step}\n'.encode()))
     buf = io.BytesIO()
@@ -228,6 +229,7 @@ def _first_half(tmp_path: Path, *, archive_step: int | None, db: int | str | Non
         "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",
         # подпись — не предмет этих случаев (test_update_signature.py)
         "update_lock() { :; }; update_mark_clear() { :; }; jobs_probe() { :; }; update_signature_gate() { :; }",
+        "prev_return_exec_put() { :; }; prev_return_head_put() { :; }",   # план возврата — до останова: его проверяют другие тесты
         f'systemctl() {{ [[ "$1" == is-active ]] && return 1; echo "systemctl $*" >> "{log}"; [[ "$1" == stop ]] && exit 0; }}',
         *(_extract_func(script, f) for f in FUNCS),
         f'cmd_update "{tgz}"',

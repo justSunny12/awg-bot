@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import core_paths_into, flat, put_core_env
+from tests5.kit.shell import LIB_DIR, core_paths_into, flat, put_core_env
 
 from tests5.scripts.update.test_update_guard import _HEAVY, _Host
 
@@ -106,6 +106,8 @@ class _Box:
             "awg-bot.sh": (self.script.encode(), 0o755),
             "install/awg.lock": (b"AWG_GENERATION=2\n", 0o644),
             "install/awg-kernel-install.sh": (f'#!/bin/bash\necho "kernel $1 {tag}" >> "$CALLS"\n'.encode(), 0o755),
+            # части скрипта — как в поставке: склейка их не читает, но исполнитель плана возврата копирует их
+            **{f"install/lib/{part.name}": (part.read_bytes(), 0o644) for part in LIB_DIR.glob("*.sh")},
         }
 
     def _tree(self, root: Path, version: str, tag: str) -> None:
