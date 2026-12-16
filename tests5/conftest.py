@@ -32,8 +32,10 @@ def _network_closed():
 def _mac_tools():
     """macOS: bash 5 и flock из brew — как на хостах поставки (`tests5.kit.shell.MacTools`). Нет — прогон
     останавливается с подсказкой: на bash 3.2 и без flock тесты проверяли бы не то, что поедет на хост."""
+    import atexit
     import sys
 
+    from tests5.kit import shell
     from tests5.kit.shell import MacTools, brew_tool
     if sys.platform != "darwin":
         return None
@@ -41,6 +43,8 @@ def _mac_tools():
     if not (bash and flock):
         pytest.exit("на macOS тестам нужны bash 5 и flock из brew: brew install bash flock", returncode=4)
     tools = MacTools(bash, flock)
+    atexit.register(tools.close)
+    shell.MAC = tools
     os.environ["PATH"] = tools.path(os.environ.get("PATH", "/usr/bin:/bin"))
     return tools
 

@@ -152,7 +152,8 @@ def _rescue(tmp_path: Path, run_rc: int) -> tuple[subprocess.CompletedProcess, l
 def test_the_trap_of_the_first_half_does_not_raise_the_parts_over_an_incomplete_tree(tmp_path):
     r, calls = _rescue(tmp_path, 2)
     assert calls == ["prev_return_run", "update_mark_clear", "update_work_drop"], calls
-    assert "части не запущены" in r.stderr, r.stderr
+    # строка называет остаток прежнего кода; о частях не говорит — их запуск решает выход юнита установщика
+    assert ".prev-code" in r.stderr, r.stderr
 
 
 @pytest.mark.parametrize("run_rc", [0, 1])

@@ -276,6 +276,12 @@ def _first_line(path: str) -> bytes:
         return f.readline()
 
 
+def bash_path(path: str) -> str:
+    """PATH для запуска, который зовёт bash не сам, а через посредника (python, sh): правило Popen видит
+    только строку посредника. На macOS — bash 5 и flock из brew, как у bash-запуска; иначе как есть."""
+    return MAC.path(path) if MAC is not None else path
+
+
 class MacTools:
     """bash 5 и flock из brew; каталоги со ссылками на них — перед PATH запуска и после него."""
 
@@ -291,6 +297,11 @@ class MacTools:
         if not _SYSTEM_DIRS & set(path.split(":")):
             return path
         return f"{self.front}:{path}:{self.back}"
+
+    def close(self) -> None:
+        """Каталоги ссылок — прочь (конец процесса тестов)."""
+        shutil.rmtree(self.front, ignore_errors=True)
+        shutil.rmtree(self.back, ignore_errors=True)
 
     def argv(self, argv: object) -> tuple[object, bool]:
         """Строка запуска и признак «это bash». bash по имени или системный — bash 5. Скрипт, извлечённый
@@ -310,3 +321,6 @@ class MacTools:
         if head.endswith(".sh"):
             return ["/bin/sh", *argv], False
         return argv, False
+
+
+MAC: MacTools | None = None             # заводит tests5/conftest.py на macOS

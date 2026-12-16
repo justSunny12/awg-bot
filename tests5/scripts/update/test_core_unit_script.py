@@ -475,8 +475,8 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
                # (её запуск доводит возврат), иначе стоящая служба хоста — запуск, как после загрузки
                "cmd_update_settle": ["is-active", "restart", "start"],
                # план обновления остался (прежний код не встал): запуск службы хоста из её же ExecStartPre снимает
-               # сам себя заданием останова, не дожидаясь
-               "prev_return_hold_start": ["stop"]}
+               # сам себя заданием останова, не дожидаясь, и ждёт, пока юнит в activating (останов снимет процесс)
+               "prev_return_hold_start": ["show", "stop"]}
     funcs = list(re.finditer(r"^([a-z_]+)\(\) \{.*?^\}$", script, re.S | re.M))
     seen: dict[str, list[str]] = {}
     callers: set[str] = set()

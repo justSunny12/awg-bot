@@ -611,6 +611,24 @@ def test_a_plan_left_by_an_update_is_named_before_the_menu_and_nothing_changes(h
     assert host.changes() == [], host.calls()
 
 
+def test_a_journal_of_another_kind_is_not_called_an_interrupted_update(host):
+    """Журнал прерванного возврата другого вида (rollback, сторож) — подсказка своими словами, не словами плана
+    обновления."""
+    host.installed("2.25.2", "server")
+    state = host.root / "var" / "lib" / "awg-core"
+    state.mkdir(parents=True)
+    lines = {}
+    for who in ("update", "rollback"):
+        (state / "prev-return").write_text(f"WHO={who}\n", encoding="utf-8")
+        r = host.run(["3"], tgz=host.archive("3.0.0"))
+        assert r.returncode == 0, r.stdout + r.stderr
+        hint = [ln for ln in r.stderr.splitlines() if "sudo systemctl start awg-core" in ln]
+        assert len(hint) == 1, r.stderr
+        lines[who] = hint[0]
+    assert lines["update"] != lines["rollback"], lines
+    assert host.changes() == [], host.calls()
+
+
 def _layout_fragment() -> str:
     """Раскладка кода новой установки — от каталогов до ссылки на скрипт."""
     src = INSTALLER.read_text(encoding="utf-8")

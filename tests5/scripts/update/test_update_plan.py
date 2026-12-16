@@ -453,6 +453,22 @@ def test_a_trap_that_does_not_bring_the_old_code_back_leaves_the_plan(tmp_path, 
     _left(box, r)
 
 
+def test_a_plan_removed_by_hand_gets_the_parts_up_at_the_next_service_start(tmp_path):
+    """Ловушка из терминала оставила план (части остановил parts_stop, а не запуск службы хоста), человек
+    убрал план руками: запуск службы хоста поднимает агента и бота по признаку parts-paused."""
+    box, _ = _stacked(tmp_path)
+    env, hook = _STUCK["not-moved"]
+    box.hook(hook)
+    box.calls.write_text("", encoding="utf-8")
+    box.run("update", str(box.tgz("3.4.3", "fourth")), env={**env, "CUT_MV_BACK": "install"})
+    shutil.move(box.inst / ".prev-code" / "install", box.inst / "install")     # человек вернул остаток сам
+    box.journal().unlink()
+    box.start()
+    log = box.log()
+    assert "systemctl start --no-block awg-agent" in log and "systemctl start --no-block awg-bot" in log, log
+    assert not (box.root / "parts-paused").exists()
+
+
 @pytest.mark.parametrize("point", ["moving-install-gone", "copying"])
 def test_a_service_start_that_does_not_bring_the_old_code_back_stops_itself_and_the_parts(tmp_path, point):
     """Запуск службы хоста: прежний код не встал — план цел, запуск снимает себя и запуск агента и бота
@@ -460,10 +476,22 @@ def test_a_service_start_that_does_not_bring_the_old_code_back_stops_itself_and_
     box, before = _stacked(tmp_path)
     box.cut("3.4.3", "fourth", **_POINTS[point])
     box.calls.write_text("", encoding="utf-8")
+    # юнит в activating, пока задание останова его не снимет: первый опрос — activating, второй — уже нет
+    real = box.bin / "systemctl.real"
+    (box.bin / "systemctl").rename(real)
+    _exe(box.bin / "systemctl", '#!/bin/sh\n'
+         'if [ "$*" = "show -p ActiveState --value awg-core" ]; then echo "systemctl $*" >> "$CALLS"; '
+         'n=$(cat "$CALLS.act" 2>/dev/null || echo 0); echo $((n + 1)) > "$CALLS.act"; '
+         '[ "$n" -eq 0 ] && echo activating || echo deactivating; exit 0; fi\n'
+         f'exec "{real}" "$@"\n')
     r = box.run("__update_guard", "--start", env={"CUT_MV_BACK": "install"})
     assert r.returncode == 1, r.stdout + r.stderr
     _left(box, r)
-    assert "systemctl stop --no-block awg-core awg-agent awg-bot" in box.log(), box.log()
+    log = box.log()
+    stop = log.index("systemctl stop --no-block awg-core awg-agent awg-bot")
+    # выход раньше задания останова дал бы ExecStart на смеси — процесс ждёт, пока юнит в activating
+    assert log[stop + 1:].count("systemctl show -p ActiveState --value awg-core") == 2, log
+    real.rename(box.bin / "systemctl")
     box.start()
     _back(box, before)
 
@@ -549,6 +577,28 @@ def _back_signalled(box: _Plan, before: dict, r: subprocess.CompletedProcess, co
         assert not (box.inst / name).exists(), name
     for name in ("prev-return", "prev-return.run", "update-post", "update-running"):
         assert not (box.root / name).exists(), name
+
+
+def test_a_terminal_closed_while_the_second_half_trap_runs_still_returns_the_old_version(tmp_path):
+    """Ctrl-C во второй половине, затем вывод закрыт посреди ловушки (на останове частей): отказ записи строки
+    не роняет ловушку — прежняя версия возвращается, части поднимаются."""
+    box, before = _stacked(tmp_path)
+    box.hook('if [ "${1:-}" = "__post_update" ]; then '
+             'ensure_host_autostart() { AGAIN=1; kill -INT $$; }; '
+             'eval "_was_parts_stop() $(declare -f parts_stop | tail -n +2)"; '
+             'parts_stop() { if [ -n "${AGAIN:-}" ]; then AGAIN=""; printf "%s\\n" closed >> "$CALLS"; '
+             'exec 1>&"$BROKEN_OUT" 2>&"$BROKEN_OUT"; fi; _was_parts_stop "$@"; }; fi')
+    box.calls.write_text("", encoding="utf-8")
+    read_fd, write_fd = os.pipe()                     # труба без читателя: запись в неё отказывает (EPIPE)
+    broken = fcntl.fcntl(write_fd, fcntl.F_DUPFD, 32)
+    os.close(read_fd)
+    os.close(write_fd)
+    try:
+        r = box.run("update", str(box.tgz("3.4.3", "fourth")), env={"BROKEN_OUT": str(broken)}, pass_fds=(broken,))
+    finally:
+        os.close(broken)
+    assert "closed" in box.log()
+    _back_signalled(box, before, r, 130, words=False)
 
 
 @pytest.mark.parametrize("sig", list(_SIGS))
@@ -782,6 +832,17 @@ def test_a_missing_part_is_named_after_the_shell_line(tmp_path, journal):
     line = [ln for ln in r.stderr.splitlines() if _UNREAD in ln]
     assert len(line) == 1, r.stderr
     assert ("awg-core" in line[0]) is journal, line
+
+
+@pytest.mark.parametrize("sig, code", [("TERM", 143), ("HUP", 129), ("INT", 130)])
+def test_a_signal_while_reading_the_parts_is_not_called_an_incomplete_code(tmp_path, sig, code):
+    """Сигнал посреди чтения целого кода (останов службы хоста во время её ExecStartPre) — выход 128+N
+    без строки о неполном коде."""
+    box, _ = _stacked(tmp_path)
+    with (box.inst / "install" / "lib" / "prevgw.sh").open("a", encoding="utf-8") as f:
+        f.write(f"kill -{sig} $$\n")
+    r = box.run("__update_guard", "--start")
+    assert r.returncode == code and _UNREAD not in r.stderr + r.stdout, (r.returncode, r.stderr)
 
 
 def test_a_whole_code_says_nothing_about_parts(tmp_path):

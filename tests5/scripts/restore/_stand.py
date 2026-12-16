@@ -24,7 +24,7 @@ import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tests5.kit.shell import LIB_DIR, fake_cmd, flat, parts_life, sh_func
+from tests5.kit.shell import LIB_DIR, bash_path, fake_cmd, flat, parts_life, sh_func
 
 ROOT = Path(__file__).resolve().parents[3]
 LIBS = ("restore.sh", "restoreswap.sh", "previfaces.sh")
@@ -215,7 +215,7 @@ cat <&3 > "{self.t}/seen-copy"; cat <&4 > "{self.t}/seen-plan"
         # получает INT игнорируемым, и тогда `trap … INT` в bash молча не ставится (POSIX: сигнал,
         # игнорируемый при входе, не перехватить) — Ctrl+C показа не проверить. Сброс — до exec bash
         r = subprocess.run([sys.executable, "-c", _BASH_WITH_DEFAULT_INT, "bash", "-c", prog], capture_output=True,
-                           text=True, timeout=60, env={"PATH": "/usr/bin:/bin", "AWG_RESTORE_UNIT": UNIT})
+                           text=True, timeout=60, env={"PATH": bash_path("/usr/bin:/bin"), "AWG_RESTORE_UNIT": UNIT})
         log = t / "log"
         self.calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
         # функция, которой стенд не собрал, отвечает пустым и молча ведёт прогон по чужой ветке

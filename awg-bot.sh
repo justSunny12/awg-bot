@@ -611,10 +611,18 @@ fi
 
 # ── лог/утилиты ──────────────────────────────────────────────────────────────
 c_info=$'\033[0;36m'; c_ok=$'\033[0;32m'; c_warn=$'\033[0;33m'; c_err=$'\033[0;31m'; c_off=$'\033[0m'
-log()  { printf '%s[awg-bot]%s %s\n' "$c_info" "$c_off" "$*"; }
-ok()   { printf '%s[awg-bot]%s %s\n' "$c_ok"   "$c_off" "$*"; }
-warn() { printf '%s[awg-bot:!]%s %s\n' "$c_warn" "$c_off" "$*" >&2; }
-die()  { printf '%s[awg-bot:ОШИБКА]%s %s\n' "$c_err" "$c_off" "$*" >&2; exit 1; }
+log()  { printf '%s[awg-bot]%s %s\n' "$c_info" "$c_off" "$*" || out_failed; }
+ok()   { printf '%s[awg-bot]%s %s\n' "$c_ok"   "$c_off" "$*" || out_failed; }
+warn() { printf '%s[awg-bot:!]%s %s\n' "$c_warn" "$c_off" "$*" >&2 || out_failed; }
+die()  { printf '%s[awg-bot:ОШИБКА]%s %s\n' "$c_err" "$c_off" "$*" >&2 || out_failed; exit 1; }
+OUT_SOFT=0                              # 1 — ловушка возврата обновления: отказ записи строки её не обрывает
+out_failed() {  # строка не записалась (закрыт терминал, оборван сеанс): в ловушке возврата — дальше без вывода, иначе отказ
+    # Вне ловушки отказ записи — отказ строки: под `set -e` он обрывает действие, и до точки невозврата это
+    # отмена (rollback до журнала). Ловушка же обязана довести возврат: упади она на строке после закрытия
+    # терминала — новый код на месте, службы стоят
+    [[ "$OUT_SOFT" == "1" ]] || return 1
+    out_gone
+}
 rescue_arm() {  # rescue_arm ЛОВУШКА — ловушка возврата на EXIT; INT, TERM, HUP, PIPE — обычным выходом 128+N
     # bash, убитый сигналом без обработчика, EXIT-ловушку исполняет, но `$?` в ней — код последней команды
     # (TERM и Ctrl-C — 0), а сигнал одному процессу, пока он ждёт потомка, выбрасывает вовсе. С обработчиком
@@ -1718,7 +1726,14 @@ parts_unread() {  # выход посреди чтения частей: код�
     fi
     exit 1                                  # взведённая — всегда отказ чтения
 }
+# Сигнал посреди чтения (останов службы хоста во время её ExecStartPre, Ctrl-C сразу после команды) — не
+# отказ чтения: bash, убитый сигналом без обработчика, исполнил бы EXIT-ловушку и назвал целый код неполным.
+# Обработчики на время чтения снимают её и выходят кодом 128+N
 trap parts_unread EXIT
+trap 'trap - EXIT; exit 130' INT
+trap 'trap - EXIT; exit 143' TERM
+trap 'trap - EXIT; exit 129' HUP
+trap 'trap - EXIT; exit 141' PIPE
 . "$SELF_DIR/install/lib/parts.sh"
 . "$SELF_DIR/install/lib/guardboot.sh"
 . "$SELF_DIR/install/lib/update.sh"
@@ -1737,7 +1752,7 @@ trap parts_unread EXIT
 . "$SELF_DIR/install/lib/prevupd.sh"
 . "$SELF_DIR/install/lib/prevlink.sh"
 . "$SELF_DIR/install/lib/prevreturn.sh"
-trap - EXIT
+trap - EXIT INT TERM HUP PIPE
 
 # ── host-режим: интерфейс на автозагрузке, мусор прежних версий — долой ───────
 ensure_host_autostart() {

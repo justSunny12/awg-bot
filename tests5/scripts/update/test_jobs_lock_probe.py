@@ -196,7 +196,8 @@ def test_an_update_without_a_job_goes_on_to_the_stop(tmp_path, monkeypatch):
 
 # ── rollback ──────────────────────────────────────────────────────────────────
 
-def _rollback(tmp: Path, *, jobs_rc: int, expired: bool = False) -> tuple[subprocess.CompletedProcess, _Lock, list[str]]:
+def _rollback(tmp: Path, *, jobs_rc: int, expired: bool = False,
+              left: bool = False) -> tuple[subprocess.CompletedProcess, _Lock, list[str]]:
     lk = _Lock(tmp, jobs_rc=jobs_rc)
     prev = tmp / "prev-data"; prev.mkdir()
     (prev / "meta").write_text("PREV=5.0.0\n", encoding="utf-8")
@@ -211,7 +212,11 @@ def _rollback(tmp: Path, *, jobs_rc: int, expired: bool = False) -> tuple[subpro
         "prev_data_get() { echo 5.0.0; }", f"prev_data_expired() {{ return {0 if expired else 1}; }}",
         "prev_data_source() { :; }", "prev_data_when() { echo DUMMY; }", "update_stdin_tty() { :; }",
         "prev_data_verify() { :; }", "tree_version() { echo 5.0.1; }", "prev_data_stages_gone() { :; }",
-        "prev_data_stage() { J prev_data_stage; exit 7; }", "prev_return_settle() { :; }",
+        "prev_data_stage() { J prev_data_stage; exit 7; }",
+        # доводка после слова: план обновления, легший, пока набирали слово, не вернул прежний код
+        ("prev_return_settle() { PR_LEFT=1; PR_VERSION=5.0.1; PR_PREV=5.0.0; }" if left
+         else "prev_return_settle() { :; }"),
+        f'PREV_RETURN="{tmp / "prev-return"}"', sh_func(SRC, "prev_return_left_refuse"),
         "prev_link_other() { return 1; }", "prev_link_after_words() { :; }",
         *(sh_func(SRC, n) for n in GATE), "UPDATE_LOCK_MINE=0",
         sh_func(SRC, "cmd_rollback"), "cmd_rollback"])
@@ -228,6 +233,12 @@ def test_a_rollback_during_a_job_is_refused_before_anything_is_touched(tmp_path)
 def test_a_rollback_without_a_job_goes_on(tmp_path):
     r, lk, calls = _rollback(tmp_path, jobs_rc=0)
     assert r.returncode == 7 and calls == ["prev_data_stage"], r.stdout + r.stderr + str(calls)
+
+
+def test_a_rollback_refuses_after_the_word_over_a_plan_that_did_not_come_back(tmp_path):
+    r, lk, calls = _rollback(tmp_path, jobs_rc=0, left=True)
+    assert r.returncode == 1 and calls == [], r.stdout + r.stderr + str(calls)
+    assert lk.probes() == [], "отказ — до пробы заданий и останова"
 
 
 @pytest.mark.parametrize("jobs_rc", [1, 0])
