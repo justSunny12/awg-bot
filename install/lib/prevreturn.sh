@@ -450,7 +450,7 @@ prev_return_status() {  # строки status: журнал лежит — о н
         echo "журнал возврата не этой установки или не по форме ($PREV_RETURN); строки агента не спрашиваю"
         echo "журнал уберёт запуск службы хоста: $CORE_START_WORDS"
     elif [[ "$PR_WHO" == "update" ]]; then
-        echo "обновление до v$PR_VERSION прервано, прежняя v$PR_PREV не вернулась — $STATUS_PLAN_WORDS ($PREV_RETURN), в $INSTALL_DIR не целая версия; строки агента не спрашиваю"
+        echo "обновление до v$PR_VERSION прервано, прежняя v$PR_PREV не вернулась — $STATUS_PLAN_WORDS ($PREV_RETURN), в $INSTALL_DIR может быть не целая версия; строки агента не спрашиваю"
         echo "$tail"
     else
         echo "возврат на v$PR_PREV прерван — $STATUS_PLAN_WORDS ($PREV_RETURN); строки агента не спрашиваю"

@@ -19,6 +19,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -26,8 +27,6 @@ import time
 from pathlib import Path
 
 import pytest
-
-import re
 
 from tests5.kit.shell import LIB_DIR, unflat
 from tests5.scripts.update.test_review_fixes_update_run import _Box, _exe
@@ -814,6 +813,24 @@ def test_status_over_a_plan_that_did_not_bring_the_old_code_back_names_it_and_sk
     tail = r.stdout.splitlines()[r.stdout.splitlines().index(said[0]) + 1:]
     assert tail and "systemctl start awg-core" in tail[0], r.stdout          # что делать — следующей строкой
     assert "No module named" not in r.stdout + r.stderr
+    _untouched(box, before, log)
+
+
+def test_status_over_a_cut_return_names_the_return_and_skips_the_agent(tmp_path):
+    """Журнал прерванного возврата (вид rollback; ветка общая для guard, post, revert, rescue):
+    строка — о возврате на прежнюю версию, не об обновлении; что делать — следующей строкой."""
+    box, _ = _stacked(tmp_path)
+    box.cut("3.4.3", "fourth", env={"CUT_CP": "mid"})
+    head = box.journal().read_text(encoding="utf-8")
+    assert "WHO=update" in head.splitlines()
+    box.journal().write_text(head.replace("WHO=update\n", "WHO=rollback\n", 1), encoding="utf-8")
+    r, before, log = _status(box)
+    assert r.returncode == 1, r.stdout + r.stderr
+    said = [ln for ln in r.stdout.splitlines() if _PLAN_WORDS in ln]
+    assert len(said) == 1 and "v3.4.2" in said[0] and str(box.journal()) in said[0], r.stdout
+    assert "v3.4.3" not in r.stdout, r.stdout                                  # не строка обновления
+    tail = r.stdout.splitlines()[r.stdout.splitlines().index(said[0]) + 1:]
+    assert tail and "systemctl start awg-core" in tail[0], r.stdout
     _untouched(box, before, log)
 
 
