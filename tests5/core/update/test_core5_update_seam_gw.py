@@ -24,7 +24,8 @@ from tests5.scripts.update.test_gw_terminal_verbs import _dispatch
 pytestmark = pytest.mark.unit
 
 BODIES = {"__update": "cmd_update", "__update_guard": "cmd_update_guard", "__update_commit": "cmd_update_commit",
-          "__update_revert": "cmd_update_revert", "__prev_data_sweep": "cmd_prev_data_sweep"}
+          "__update_revert": "cmd_update_revert", "__prev_data_sweep": "cmd_prev_data_sweep",
+          "__update_settle": "cmd_update_settle"}
 
 
 @pytest.fixture()
@@ -58,6 +59,17 @@ def _spawn(op: str, **kw):
     return go
 
 
+def _after(make):
+    """Команда выхода юнита (`ExecStopPost=`) — та, что юнит зовёт по выходе установщика."""
+    def go(host, agent):
+        make(host, agent)
+        [unit] = mk.spawns(host)
+        [post] = [a.split("=", 2)[2].split() for a in unit.args if a.startswith("--property=ExecStopPost=")]
+        assert host.logical(post[0].lstrip("-")) == mk.INSTALLER, post
+        return tuple(post[1:])
+    return go
+
+
 def _run(op: str, out: str, **kw):
     def go(host, agent):
         host.program("awg-bot", out=out, code=0, install=False)
@@ -76,6 +88,8 @@ CASES = {
     "revert-ready-to": _run("revert_ready", "", to="5.0.1.2"),
     "sweep": _run("prev_sweep", "none\n"),
     "sweep-far": _run("prev_sweep", "none\n", far=True),
+    "apply-exit": _after(_apply_words),
+    "revert-exit": _after(_spawn("revert")),
 }
 
 
@@ -94,7 +108,8 @@ def _gateway(tmp_path: Path, words: tuple[str, ...]) -> tuple[subprocess.Complet
         'die() { echo "DIE $*" >&2; exit 1; }', 'warn() { echo "WARN $*" >&2; }', 'require_root() { :; }',
         *(f"{name}() {{ :; }}" for name in ("update_mark_clear", "then_join_hold", "restore_settle_start",
                                              "prev_return_settle_start", "parts_paused_left")),
-        *(f"{name}() {{ {note}; }}" for name in ("cmd_update", "cmd_update_guard", "cmd_update_commit")),
+        *(f"{name}() {{ {note}; }}" for name in ("cmd_update", "cmd_update_guard", "cmd_update_commit",
+                                                  "cmd_update_settle")),
         f'cmd_update_revert() {{ revert_args "$@" || return 1; {note}; }}',
         f'cmd_prev_data_sweep() {{ sweep_days "$@" || return 1; {note}; }}',
         core_funcs(src), refusal.group(0), *days,

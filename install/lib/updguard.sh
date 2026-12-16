@@ -149,6 +149,7 @@ update_guard_arm() {  # update_guard_arm [МИНУТ] — таймер стор�
         if systemd-run --quiet --collect --unit="$u" --on-active="${1:-$UPDATE_GUARD_MIN}min" \
             --timer-property=AccuracySec=10s --timer-property=RemainAfterElapse=no \
             --description="awg-bot: сторож обновления" \
+            --property="ExecStopPost=-$INSTALL_DIR/awg-bot.sh __update_settle" \
             "$INSTALL_DIR/awg-bot.sh" __update_guard >/dev/null 2>&1; then
             return 0
         fi
@@ -339,5 +340,36 @@ parts_paused_left() {  # конец ExecStartPre службы хоста: аге
     [[ "${UPDATE_LOCK_MINE:-0}" == "1" ]] || update_lock -n || return 0
     log "агент и бот остановлены прерванным откатом — запускаю"
     parts_start --no-block
+    return 0
+}
+
+cmd_update_settle() {  # awg-bot __update_settle — ExecStopPost= юнитов обновления, отката набора и сторожа: хост — как после загрузки
+    # Установщик, убитый посреди дела (нехватка памяти, kill -9, KILL по сроку останова), своей ловушки не
+    # исполнил: план возврата или отметка второй половины лежат, а службы стоят — запустить их до
+    # перезагрузки некому, и шлюз молчал бы, пока к нему не придут. Здесь — то же, что сделала бы загрузка:
+    # лежит план или отметка — служба хоста перезапускается, и её запуск (__update_guard --start) доводит
+    # возврат и поднимает агента и бота; иначе стоящее — запуск (агент поднимает и службу хоста: Wants=).
+    # Исход установщика не разбирается: дошедший до конца ничего не оставляет, и всё уже работает. Замок
+    # установки — на время решения; держит его другой дольше 30 с — установку ведёт он, и службы — его
+    require_root
+    if ! update_lock -w 30; then
+        warn "замок установки занят — службы поднимет тот, кто ведёт установку"
+        return 0
+    fi
+    if [[ -f "$PREV_RETURN" || -f "$UPDATE_POST" ]]; then
+        warn "установщик вышел посреди дела (${SERVICE_RESULT:-?}) — перезапускаю службу хоста: она вернёт прежнюю версию"
+        # запуск службы хоста берёт замок сам: держать его дальше — значит отдать доводку следующему запуску
+        update_unlock
+        systemctl restart --no-block "$CORE_SERVICE" 2>/dev/null \
+            || warn "служба хоста ($CORE_SERVICE) не перезапущена — прежнюю версию вернёт перезагрузка или sudo systemctl start $CORE_SERVICE"
+        return 0
+    fi
+    if ! parts_up; then
+        warn "агент и бот стоят после установщика (${SERVICE_RESULT:-?}) — запускаю"
+        parts_start --no-block
+    elif ! systemctl is-active --quiet "$CORE_SERVICE" 2>/dev/null; then
+        warn "служба хоста стоит после установщика (${SERVICE_RESULT:-?}) — запускаю"
+        systemctl start --no-block "$CORE_SERVICE" 2>/dev/null || true
+    fi
     return 0
 }

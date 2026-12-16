@@ -51,6 +51,15 @@ def detach(host: Host, prefix: str, argv: list[str], env: Mapping[str, str], *, 
     return unit
 
 
+def settled(program: str) -> list[str]:
+    """Команда выхода юнита установки и отката набора (`ExecStopPost=`, при любом исходе; отказ её юниту
+    не в счёт). Установщик, убитый посреди дела (нехватка памяти, kill -9), своей ловушки не исполняет:
+    план возврата или отметка второй половины лежат, службы стоят. `__update_settle` делает то же, что
+    загрузка: лежит план или отметка — перезапуск службы хоста (её запуск доводит возврат), иначе
+    стоящее — запуск."""
+    return ["-" + program, "__update_settle"]
+
+
 def lock_seen(running: Callable[[], bool], limit_s: float, *, clock: Callable[[], float] = time.monotonic,
               sleep: Callable[[float], None] = time.sleep) -> bool:
     """Ждать, пока `running()` не скажет «замок установки взят», не дольше `limit_s`; ответ —

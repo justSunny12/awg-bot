@@ -14,10 +14,10 @@ root. Установщик читает архив уже после того, �
 (`version_lt`): старше — отказ, архив и подпись убраны; та же версия понижением не
 считается. Установщик сверяет ещё раз сам — вторым рубежом.
 
-Команды установщика идут временным юнитом (`spawn.py`). Окружение
-юнита — только названное здесь; значения — по форме (шаг набора — латиница и
-цифры, sha256 — hex, роль ключа — из перечня проверки подписи), путь архива —
-свой. Проверка «есть ли на что откатиться» и уборка снимка данных по сроку
+Команды установщика идут временным юнитом (`spawn.py`); юнит установки и отката набора по выходе
+доводит хост, как загрузка (`spawn.settled`). Окружение юнита — только названное здесь; значения —
+по форме (шаг набора — латиница и цифры, sha256 — hex, роль ключа — из перечня проверки подписи),
+путь архива — свой. Проверка «есть ли на что откатиться» и уборка снимка данных по сроку
 ничего не останавливают и идут обычным запуском с ожиданием итога.
 
 Восстановление из резервной копии (`awg-bot restore`) идёт тем же временным
@@ -70,7 +70,7 @@ from awgbot.core.update._res import (ARCHIVE_PREFIX, BACKUPS, PENDING, PENDING_P
                                      WORK_PREFIX)
 from awgbot.core.update.model import (ARCHIVE_MAX, LOCK_SEEN_S, SIG_MAX, Accepted, PrevData, PrevState, UpdateState,
                                       Version)
-from awgbot.core.update.spawn import detach, lock_seen, spawn_failed
+from awgbot.core.update.spawn import detach, lock_seen, settled, spawn_failed
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.transport.fds import close_all
 from awgbot.proto.types import Fd, Moment
@@ -226,7 +226,8 @@ class Update:
                 env["AWG_BOT_VERIFIED_SHA256"] = got.sha256
             if role:
                 env["AWG_BOT_SIGNED"] = role
-            unit = detach(self._host, UNIT_APPLY, [self._bin, "__update", path], env)    # служебный вход, не глагол человека
+            unit = detach(self._host, UNIT_APPLY, [self._bin, "__update", path], env,    # служебный вход, не глагол человека
+                          after=[settled(self._bin)])
         except BaseException:
             self._drop(work)
             raise
@@ -351,7 +352,7 @@ class Update:
             raise ApiError("busy", {"why": "update"})
         try:
             self._idle()
-            detach(self._host, UNIT_REVERT, [self._bin, "__update_revert", *_to(to)], {})
+            detach(self._host, UNIT_REVERT, [self._bin, "__update_revert", *_to(to)], {}, after=[settled(self._bin)])
             self._lock_seen()
         finally:
             self._busy.release()

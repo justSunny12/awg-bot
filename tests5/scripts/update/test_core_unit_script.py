@@ -470,7 +470,10 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
                # core_stop, и в ловушке — поднята ли перед подъёмом частей
                "cmd_restore_yes": ["is-active"], "restore_settle_up": ["is-active"],
                # и её запуск после замены: отказ — откат из дублей, а не выход, как у core_start
-               "restore_core_start": ["start"]}
+               "restore_core_start": ["start"],
+               # выход юнита установщика (ExecStopPost=): лежит план или отметка второй половины — перезапуск
+               # (её запуск доводит возврат), иначе стоящая служба хоста — запуск, как после загрузки
+               "cmd_update_settle": ["is-active", "restart", "start"]}
     funcs = list(re.finditer(r"^([a-z_]+)\(\) \{.*?^\}$", script, re.S | re.M))
     seen: dict[str, list[str]] = {}
     callers: set[str] = set()

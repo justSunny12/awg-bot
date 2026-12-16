@@ -433,6 +433,12 @@
 #                          по команде сервера — их запускает служба хоста
 #                          временными юнитами awg-bot-update-commit-* и
 #                          awg-bot-update-revert-*, --check — обычным запуском);
+#                          __update_settle — ExecStopPost= юнитов обновления,
+#                          отката набора и сторожа: установщик убит посреди
+#                          дела — то же, что после загрузки (лежит план
+#                          возврата или отметка второй половины — перезапуск
+#                          службы хоста, она доводит; иначе стоящие части и
+#                          служба хоста — запуск);
 #                          __prev_data_sweep [--far] — уборка снимка данных по сроку
 #                          (её раз в сутки зовёт задача бота через службу хоста;
 #                          срок проверяют и rollback, и следующее обновление): одной строкой в stdout, код 0 — none
@@ -2537,6 +2543,7 @@ case "$VERB" in
                       update_mark_clear; exit "$_rc" ;;
     __update_commit)  cmd_update_commit      && _rc=0 || _rc=$?; update_mark_clear; exit "$_rc" ;;
     __update_revert)  cmd_update_revert "$@" && _rc=0 || _rc=$?; update_mark_clear; exit "$_rc" ;;
+    __update_settle)  cmd_update_settle      && _rc=0 || _rc=$?; update_mark_clear; exit "$_rc" ;;
     rollback)         cmd_rollback_human "$@" ;;
     __prev_data_sweep) cmd_prev_data_sweep "$@" ;;
     __post_uninstall) cmd_post_uninstall ;;
