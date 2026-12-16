@@ -1,0 +1,109 @@
+{
+ "script": "install/routing-host-setup.sh",
+ "argv": "--rollback",
+ "env": {
+  "ADMIN_DNS": "10.255.53.53",
+  "AWG_IF": "awg0",
+  "CLIENT_DNS2_ADDR": "9.9.9.9",
+  "CLIENT_DNS_ADDR": "1.1.1.1",
+  "CLIENT_SUBNET": "10.8.1.0/24"
+ },
+ "rc": 0,
+ "stdout": [
+  "Параметры:",
+  "  подсеть пользователей: 10.8.1.0/24",
+  "  awg-интерфейс        : awg0",
+  "  резолвер (awgbot-dns): 10.255.53.1 на awgdns0",
+  "",
+  "── Откат",
+  "  $ iptables -t filter -D INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+  "  $ rm -f <R>/etc/awgbot-dns/conf.d/awgbot-intercept.conf",
+  "  $ systemctl disable --now awgbot-dns 2>/dev/null || true",
+  "  $ ip link del awgdns0 2>/dev/null || true",
+  "  $ systemctl disable --now awg-bot-routing.service 2>/dev/null || true",
+  "  $ rm -f <R>/etc/systemd/system/awg-bot-routing.service",
+  "  $ systemctl daemon-reload",
+  "  $ nft delete table inet awg_bot_dns 2>/dev/null || true",
+  "",
+  "Готово. Обвяз снят (линк-туннель не трогался).",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "flock -w 120 9",
+   "rc": 0
+  },
+  {
+   "cmd": "iptables -t filter -C INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+   "rc": 0
+  },
+  {
+   "cmd": "iptables -t filter -D INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+   "rc": 0
+  },
+  {
+   "cmd": "iptables -t filter -C INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t filter -C INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
+   "rc": 1
+  },
+  {
+   "cmd": "systemctl disable --now awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link del awgdns0",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl disable --now awg-bot-routing.service",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  },
+  {
+   "cmd": "nft delete table inet awg_bot_dns",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/awgbot-dns/dnsmasq.conf": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/etc/systemd/system/awgbot-dns.service": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/opt/awg-bot/install/awg-resolver-setup.sh": {
+   "mode": "0755",
+   "text": "seed"
+  },
+  "<R>/run/awg-bot-routing.lock": {
+   "mode": "0644",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
+  },
+  "<R>/var/lib/awg-core/prev-return": {
+   "mode": "0644",
+   "text": "seed"
+  }
+ },
+ "gone": [
+  "<R>/etc/awgbot-dns/conf.d/awgbot-intercept.conf",
+  "<R>/etc/systemd/system/awg-bot-routing.service"
+ ]
+}

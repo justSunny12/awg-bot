@@ -1,0 +1,322 @@
+{
+ "script": "install/routing-host-setup.sh",
+ "argv": "--apply",
+ "env": {
+  "ADMIN_DNS": "10.255.53.53",
+  "AWG_IF": "awg0",
+  "CLIENT_DNS2_ADDR": "9.9.9.9",
+  "CLIENT_DNS_ADDR": "1.1.1.1",
+  "CLIENT_SUBNET": "10.8.1.0/24"
+ },
+ "rc": 0,
+ "stdout": [
+  "Параметры:",
+  "  подсеть пользователей: 10.8.1.0/24",
+  "  awg-интерфейс        : awg0",
+  "  резолвер (awgbot-dns): 10.255.53.1 на awgdns0",
+  "",
+  "── 1. Интерфейс awgdns0 (10.255.53.1)",
+  "  $ ip link add awgdns0 type dummy",
+  "  $ ip addr add 10.255.53.1/32 dev awgdns0",
+  "  $ ip link set awgdns0 up",
+  "",
+  "── 2. Свой резолвер (awgbot-dns) слушает адрес перехвата",
+  "  $ bash <R>/opt/awg-bot/install/awg-resolver-setup.sh intercept 10.255.53.1",
+  "[resolver] резолвер слушает: 10.255.53.1",
+  "",
+  "── 3. Перехват DNS пользователей на свой резолвер и отказ DoT (tcp/853)",
+  "  NXDOMAIN'ом DoT не закрыть: Android Private DNS ходит на явно заданный",
+  "  адрес, имя резолвит заранее и нашего отказа не увидит.",
+  "  $ nft -f - (таблица inet awg_bot_dns)",
+  "",
+  "── 3a. Пропустить DNS пользователей в INPUT",
+  "  $ iptables -t filter -I INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+  "  $ iptables -t filter -I INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
+  "",
+  "── 4. MASQUERADE для 10.8.1.0/24",
+  "  MASQUERADE поставит бот таблицей awg_bot_guard при запуске службы — свои правила не ставлю",
+  "",
+  "── 5. Маршрут 10.8.1.0/24 — снимаем чужой",
+  "  awg0 поднят на этом же хосте: подсеть connected через интерфейс.",
+  "  Прописать сюда via-маршрут значило бы увести трафик в никуда.",
+  "  НАЙДЕН лишний маршрут мимо awg0:",
+  "    10.8.1.0/24 via 192.0.2.1 dev eth0",
+  "  $ ip route del 10.8.1.0/24 via 192.0.2.1 dev eth0 2>/dev/null || true",
+  "",
+  "── 6. sysctl",
+  "  ip_forward — иначе хост не пропустит трафик пользователей вовсе",
+  "  rp_filter=strict отбросил бы пакеты с 10.8.1.x, пришедшие с awg-интерфейса,",
+  "  если обратный маршрут покажется ядру несимметричным",
+  "  $ sysctl -w net.ipv4.ip_forward=1",
+  "  $ sysctl -w net.ipv4.conf.all.rp_filter=2",
+  "  rp_filter.default: 0 (strict не включён)",
+  "",
+  "── Проверка",
+  "  ip route get 10.8.1.1",
+  "  nft list table inet awg_bot_guard | grep masquerade   # NAT пользователей — таблица бота",
+  "  dig +short @10.255.53.1 example.com",
+  "",
+  "  ГЛАВНАЯ проверка — наполняется ли набор назначений (иначе маркировать нечего):",
+  "    nft list table inet awg_bot_route | grep -c 'set vpn_'   # наборы транзита",
+  "    dig +short @10.255.53.1 gosuslugi.ru >/dev/null",
+  "    nft list set inet awg_bot_route vpn_base | grep -c '[0-9]\\.'",
+  "  Домен обязан быть ИЗ РОССИЙСКОГО списка: набор перечисляет то, чему нужен",
+  "  российский адрес, и gosuslugi.ru после резолва там БУДЕТ. Проверять по",
+  "  заграничному домену бессмысленно — его в наборе нет и быть не должно.",
+  "  Ноль при живом резолве = резолвер не пишет в набор (CAP_NET_ADMIN юнита awgbot-dns).",
+  "",
+  "Разрешения iptables и адрес на awgdns0 эфемерны — их возвращает после",
+  "перезагрузки юнит awg-bot-routing.service (--install-unit). NAT пользователей",
+  "грузится с таблицей awg_bot_guard из <R>/etc/nftables.d, таблицы транзита и",
+  "перехвата DNS возвращает core при старте и тактом.",
+  "",
+  "Дальше: линк-туннель до шлюза — его ставит следующий шаг развёртывания.",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link show awgdns0",
+   "rc": 1
+  },
+  {
+   "cmd": "ip link add awgdns0 type dummy",
+   "rc": 0
+  },
+  {
+   "cmd": "ip addr show awgdns0",
+   "rc": 0
+  },
+  {
+   "cmd": "ip addr add 10.255.53.1/32 dev awgdns0",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link set awgdns0 up",
+   "rc": 0
+  },
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "flock -w 120 9",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "dnsmasq --test '--conf-file=<R>/etc/awgbot-dns/dnsmasq.conf'",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl show -p MainPID --value awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "ss -Hlnup 'sport = :53'",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl enable awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl restart awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl is-active --quiet awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl show -p MainPID --value awgbot-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "ss -Hlnup 'sport = :53'",
+   "rc": 0
+  },
+  {
+   "cmd": "nft -f -",
+   "stdin": [
+    "add table inet awg_bot_dns",
+    "delete table inet awg_bot_dns",
+    "table inet awg_bot_dns {",
+    "    chain dns_intercept {",
+    "        type nat hook prerouting priority dstnat; policy accept;",
+    "        ip saddr 10.8.1.0/24 ip daddr 10.255.53.53 return",
+    "        ip saddr 10.8.1.0/24 meta l4proto { tcp, udp } th dport 53 dnat ip to 10.255.53.1:53",
+    "    }",
+    "    chain dot_reject {",
+    "        type filter hook forward priority filter - 5; policy accept;",
+    "        ip saddr 10.8.1.0/24 tcp dport 853 reject with tcp reset",
+    "    }",
+    "}",
+    ""
+   ],
+   "rc": 0
+  },
+  {
+   "cmd": "iptables -t filter -C INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t filter -I INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+   "rc": 0
+  },
+  {
+   "cmd": "iptables -t filter -C INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t filter -I INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
+   "rc": 0
+  },
+  {
+   "cmd": "nft -j list table inet awg_bot_guard",
+   "rc": 1
+  },
+  {
+   "cmd": "ip route show 10.8.1.0/24",
+   "rc": 0
+  },
+  {
+   "cmd": "ip route del 10.8.1.0/24 via 192.0.2.1 dev eth0",
+   "rc": 0
+  },
+  {
+   "cmd": "sysctl -w net.ipv4.ip_forward=1",
+   "rc": 0
+  },
+  {
+   "cmd": "sysctl -w net.ipv4.conf.all.rp_filter=2",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/awgbot-dns/": {
+   "mode": "0755"
+  },
+  "<R>/etc/awgbot-dns/dnsmasq.conf": {
+   "mode": "0644",
+   "sha256": "536b3964fcd3bde6bd501057528699dcf777225fd32de8518722120e9d9e3a4f",
+   "text": [
+    "# Сгенерировано awg-resolver-setup.sh — резолвер пользователей awg-bot (свой экземпляр).",
+    "# Руками не править: файл переписывается при установке и переезде профилей.",
+    "# Однократные ключи — только здесь: экземпляр читает этот файл и свой каталог",
+    "# дополнений, чужие файлы dnsmasq в него не попадают.",
+    "# Без bind-interfaces экземпляр привязался бы к 0.0.0.0:53 и не поднялся бы рядом с systemd-resolved.",
+    "bind-interfaces",
+    "cache-size=10000",
+    "pid-file=<R>/run/awgbot-dns.pid",
+    "conf-dir=<R>/etc/awgbot-dns/conf.d,*.conf",
+    ""
+   ]
+  },
+  "<R>/etc/awgbot-dns/conf.d/": {
+   "mode": "0755"
+  },
+  "<R>/etc/awgbot-dns/conf.d/awgbot-intercept.conf": {
+   "mode": "0644",
+   "sha256": "d6299272e665c7af5363fc0eb20ee1086a6171bc4702fd06a1fa1778548c8d65",
+   "text": [
+    "# Сгенерировано awg-resolver-setup.sh — адреса перехвата DNS обвязки условной",
+    "# маршрутизации (routing-host-setup.sh). Руками не править.",
+    "listen-address=10.255.53.1",
+    "no-resolv",
+    "server=1.1.1.1",
+    "server=9.9.9.9",
+    "# Ответ с приватным адресом отбрасывается: личные списки маршрутизации позволяют",
+    "# пользователю добавить свой домен, и без этого он увёл бы чужую сеть в туннель.",
+    "stop-dns-rebind",
+    "# Канареечный домен Firefox: NXDOMAIN выключает у него DoH.",
+    "address=/use-application-dns.net/",
+    "# DoH-эндпоинты: Chrome/Edge делают auto-upgrade на известные резолверы; имя",
+    "# эндпоинта клиент обязан отрезолвить обычным DNS — у нас, и NXDOMAIN здесь",
+    "# обрывает попытку в самом начале. По адресам ловить бесполезно: эндпоинт",
+    "# живёт на CDN, а не на анкасте резолвера.",
+    "address=/cloudflare-dns.com/",
+    "address=/chrome.cloudflare-dns.com/",
+    "address=/mozilla.cloudflare-dns.com/",
+    "address=/one.one.one.one/",
+    "address=/dns.google/",
+    "address=/dns.quad9.net/",
+    "address=/dns.nextdns.io/",
+    "address=/firefox.dns.nextdns.io/",
+    "address=/dns.adguard-dns.com/",
+    "address=/doh.opendns.com/",
+    ""
+   ]
+  },
+  "<R>/etc/systemd/system/awgbot-dns.service": {
+   "mode": "0644",
+   "sha256": "d3eef5dae92c1809b72d6a1cff60b07560a4958aa54ac1871546e0a92c723e4c",
+   "text": [
+    "# Поставлено awg-resolver-setup.sh. Резолвер пользователей — единственный DNS у",
+    "# всех, кто получил конфиг с приватным адресом: упал — люди без DNS. Поэтому",
+    "# поднимаем сам и без лимита попыток: адрес интерфейса awg появляется позже",
+    "# старта, и с bind-interfaces первые запуски после загрузки честно падают, пока",
+    "# awg-quick не поднял интерфейс.",
+    "[Unit]",
+    "Description=awg-bot: резолвер пользователей (DNS в туннеле)",
+    "After=network-online.target",
+    "Wants=network-online.target",
+    "StartLimitIntervalSec=0",
+    "",
+    "[Service]",
+    "Type=simple",
+    "ExecStart=<T>/fake/dnsmasq -k --conf-file=<R>/etc/awgbot-dns/dnsmasq.conf",
+    "# Без CAP_NET_ADMIN директивы nftset= выполняются вхолостую: экземпляр сбрасывает",
+    "# привилегии, резолвит исправно, а наборы транзита остаются пустыми — без единой ошибки.",
+    "AmbientCapabilities=CAP_NET_ADMIN",
+    "Restart=on-failure",
+    "RestartSec=5",
+    "",
+    "[Install]",
+    "WantedBy=multi-user.target",
+    ""
+   ]
+  },
+  "<R>/proc/sys/net/ipv4/ip_forward": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/proc/sys/net/ipv4/conf/all/rp_filter": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/proc/sys/net/ipv4/conf/default/rp_filter": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/run/awgbot-dns.lock": {
+   "mode": "0644",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
+  }
+ },
+ "gone": []
+}

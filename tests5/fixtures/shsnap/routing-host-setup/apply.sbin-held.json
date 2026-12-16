@@ -1,0 +1,184 @@
+{
+ "script": "install/routing-host-setup.sh",
+ "argv": "--apply",
+ "env": {
+  "ADMIN_DNS": "10.255.53.53",
+  "AWG_IF": "awg0",
+  "CLIENT_DNS2_ADDR": "9.9.9.9",
+  "CLIENT_DNS_ADDR": "1.1.1.1",
+  "CLIENT_SUBNET": "10.8.1.0/24"
+ },
+ "rc": 0,
+ "stdout": [
+  "Параметры:",
+  "  подсеть пользователей: 10.8.1.0/24",
+  "  awg-интерфейс        : awg0",
+  "  резолвер (awgbot-dns): 10.255.53.1 на awgdns0",
+  "",
+  "── 1. Интерфейс awgdns0 (10.255.53.1)",
+  "  $ ip link add awgdns0 type dummy",
+  "  $ ip addr add 10.255.53.1/32 dev awgdns0",
+  "  $ ip link set awgdns0 up",
+  "",
+  "── 2. Свой резолвер (awgbot-dns) слушает адрес перехвата",
+  "  лежит план возврата на прежнюю версию (<R>/var/lib/awg-core/prev-return) — в каталоге установки может быть не целая версия:",
+  "  скрипт резолвера не зову, адреса резолвера остаются как записаны",
+  "",
+  "── 3. Перехват DNS пользователей на свой резолвер и отказ DoT (tcp/853)",
+  "  NXDOMAIN'ом DoT не закрыть: Android Private DNS ходит на явно заданный",
+  "  адрес, имя резолвит заранее и нашего отказа не увидит.",
+  "  $ nft -f - (таблица inet awg_bot_dns)",
+  "",
+  "── 3a. Пропустить DNS пользователей в INPUT",
+  "  $ iptables -t filter -I INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+  "  $ iptables -t filter -I INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
+  "",
+  "── 4. MASQUERADE для 10.8.1.0/24",
+  "  MASQUERADE поставит бот таблицей awg_bot_guard при запуске службы — свои правила не ставлю",
+  "",
+  "── 5. Маршрут 10.8.1.0/24 — снимаем чужой",
+  "  awg0 поднят на этом же хосте: подсеть connected через интерфейс.",
+  "  Прописать сюда via-маршрут значило бы увести трафик в никуда.",
+  "  НАЙДЕН лишний маршрут мимо awg0:",
+  "    10.8.1.0/24 via 192.0.2.1 dev eth0",
+  "  $ ip route del 10.8.1.0/24 via 192.0.2.1 dev eth0 2>/dev/null || true",
+  "",
+  "── 6. sysctl",
+  "  ip_forward — иначе хост не пропустит трафик пользователей вовсе",
+  "  rp_filter=strict отбросил бы пакеты с 10.8.1.x, пришедшие с awg-интерфейса,",
+  "  если обратный маршрут покажется ядру несимметричным",
+  "  $ sysctl -w net.ipv4.ip_forward=1",
+  "  $ sysctl -w net.ipv4.conf.all.rp_filter=2",
+  "  rp_filter.default: 0 (strict не включён)",
+  "",
+  "── Проверка",
+  "  ip route get 10.8.1.1",
+  "  nft list table inet awg_bot_guard | grep masquerade   # NAT пользователей — таблица бота",
+  "  dig +short @10.255.53.1 example.com",
+  "",
+  "  ГЛАВНАЯ проверка — наполняется ли набор назначений (иначе маркировать нечего):",
+  "    nft list table inet awg_bot_route | grep -c 'set vpn_'   # наборы транзита",
+  "    dig +short @10.255.53.1 gosuslugi.ru >/dev/null",
+  "    nft list set inet awg_bot_route vpn_base | grep -c '[0-9]\\.'",
+  "  Домен обязан быть ИЗ РОССИЙСКОГО списка: набор перечисляет то, чему нужен",
+  "  российский адрес, и gosuslugi.ru после резолва там БУДЕТ. Проверять по",
+  "  заграничному домену бессмысленно — его в наборе нет и быть не должно.",
+  "  Ноль при живом резолве = резолвер не пишет в набор (CAP_NET_ADMIN юнита awgbot-dns).",
+  "",
+  "Разрешения iptables и адрес на awgdns0 эфемерны — их возвращает после",
+  "перезагрузки юнит awg-bot-routing.service (--install-unit). NAT пользователей",
+  "грузится с таблицей awg_bot_guard из <R>/etc/nftables.d, таблицы транзита и",
+  "перехвата DNS возвращает core при старте и тактом.",
+  "",
+  "Дальше: линк-туннель до шлюза — его ставит следующий шаг развёртывания.",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link show awgdns0",
+   "rc": 1
+  },
+  {
+   "cmd": "ip link add awgdns0 type dummy",
+   "rc": 0
+  },
+  {
+   "cmd": "ip addr show awgdns0",
+   "rc": 0
+  },
+  {
+   "cmd": "ip addr add 10.255.53.1/32 dev awgdns0",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link set awgdns0 up",
+   "rc": 0
+  },
+  {
+   "cmd": "nft -f -",
+   "stdin": [
+    "add table inet awg_bot_dns",
+    "delete table inet awg_bot_dns",
+    "table inet awg_bot_dns {",
+    "    chain dns_intercept {",
+    "        type nat hook prerouting priority dstnat; policy accept;",
+    "        ip saddr 10.8.1.0/24 ip daddr 10.255.53.53 return",
+    "        ip saddr 10.8.1.0/24 meta l4proto { tcp, udp } th dport 53 dnat ip to 10.255.53.1:53",
+    "    }",
+    "    chain dot_reject {",
+    "        type filter hook forward priority filter - 5; policy accept;",
+    "        ip saddr 10.8.1.0/24 tcp dport 853 reject with tcp reset",
+    "    }",
+    "}",
+    ""
+   ],
+   "rc": 0
+  },
+  {
+   "cmd": "iptables -t filter -C INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t filter -I INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+   "rc": 0
+  },
+  {
+   "cmd": "iptables -t filter -C INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t filter -I INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
+   "rc": 0
+  },
+  {
+   "cmd": "nft -j list table inet awg_bot_guard",
+   "rc": 1
+  },
+  {
+   "cmd": "ip route show 10.8.1.0/24",
+   "rc": 0
+  },
+  {
+   "cmd": "ip route del 10.8.1.0/24 via 192.0.2.1 dev eth0",
+   "rc": 0
+  },
+  {
+   "cmd": "sysctl -w net.ipv4.ip_forward=1",
+   "rc": 0
+  },
+  {
+   "cmd": "sysctl -w net.ipv4.conf.all.rp_filter=2",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/opt/awg-bot/install/awg-resolver-setup.sh": {
+   "mode": "0755",
+   "text": "seed"
+  },
+  "<R>/proc/sys/net/ipv4/ip_forward": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/proc/sys/net/ipv4/conf/all/rp_filter": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/proc/sys/net/ipv4/conf/default/rp_filter": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/var/lib/awg-core/prev-return": {
+   "mode": "0644",
+   "text": "seed"
+  }
+ },
+ "gone": []
+}

@@ -3,7 +3,9 @@
 
 Прогон случая (`run_case`):
 - **корень хоста** — `<T>/fs`. Копия скрипта лежит там, откуда её зовёт служба хоста
-  (`<R>/opt/awg-bot/install/`; помощники локальной сети — в `<R>/usr/local/sbin/`), зашитые
+  (`<R>/opt/awg-bot/install/`; помощники локальной сети — в `<R>/usr/local/sbin/`), или,
+  по полю случая `place`, там, откуда её зовёт юнит на загрузке (`<R>/usr/local/sbin/`:
+  спутники — в каталоге поставки, `sbin`; или их нет вовсе, `sbin-alone`), зашитые
   в тексте пути хоста (`/etc`, `/var`, `/run`, `/root`, `/opt`, `/proc`, `/sys`,
   `/usr/local`, `/usr/sbin`) в копии уведены под корень (`rewrite`). Других правок
   текста нет, кроме одной: у bash-скриптов проверка root `${EUID:-$(id -u)}` читает
@@ -123,6 +125,9 @@ class Case:
     helper: str = ""                # помощник из routing-gw-setup.sh: переменная и метка heredoc
     pre: tuple[tuple[str, ...], ...] = ()   # прогоны того же скрипта до снимка: готовят состояние
     unordered: tuple[str, ...] = ()         # программы, которые скрипт зовёт параллельно (xargs -P)
+    # где лежит копия: install — каталог поставки, спутники рядом (так зовёт служба хоста); sbin — копия в
+    # /usr/local/sbin, спутники в каталоге поставки (так зовёт юнит на загрузке); sbin-alone — то же без спутников
+    place: str = "install"
 
     @property
     def stem(self) -> str:
@@ -287,14 +292,17 @@ def run_case(case: Case, tmp: Path) -> dict:
         text = helper_text(var, tag, run.r)
         target = run.r / "usr/local/sbin" / case.script
     else:
+        if case.place not in ("install", "sbin", "sbin-alone"):
+            raise ShkitError(f"{case.script} {case.name}: место копии {case.place!r} — install | sbin | sbin-alone")
         text = rewrite((INSTALL / case.script).read_text(encoding="utf-8"), run.r)
-        target = run.r / "opt/awg-bot/install" / case.script
+        target = run.r / ("opt/awg-bot/install" if case.place == "install" else "usr/local/sbin") / case.script
     allow = INSTALL / "gw-wg-allow.list"
     _put(target, (text, 0o755))
     beside: dict[Path, str] = {}
-    for rel in COMPANIONS.get(case.script, ()) if not case.helper else ():
-        beside[target.parent / rel] = rewrite((INSTALL / rel).read_text(encoding="utf-8"), run.r)
-        _put(target.parent / rel, (beside[target.parent / rel], 0o755 if rel.endswith("setup.sh") else 0o644))
+    home = run.r / "opt/awg-bot/install"       # спутники — всегда в каталоге поставки
+    for rel in COMPANIONS.get(case.script, ()) if not case.helper and case.place != "sbin-alone" else ():
+        beside[home / rel] = rewrite((INSTALL / rel).read_text(encoding="utf-8"), run.r)
+        _put(home / rel, (beside[home / rel], 0o755 if rel.endswith("setup.sh") else 0o644))
     seeds: dict[Path, tuple[str, int]] = {}
     if case.script == "routing-gw-setup.sh":
         # белый список ключей конфигов — рядом с копией, как в каталоге поставки

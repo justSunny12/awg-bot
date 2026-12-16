@@ -36,6 +36,13 @@ SYSCTL = {"/proc/sys/net/ipv4/ip_forward": "0\n", "/proc/sys/net/ipv4/conf/all/r
 VALUES = {"CLIENT_SUBNET": NET, "CLIENT_DNS_ADDR": "1.1.1.1", "CLIENT_DNS2_ADDR": "9.9.9.9",
           "ADMIN_DNS": "10.255.53.53", "AWG_IF": "awg0"}
 FACADE = {**VALUES, "CLIENT_DNS_ADDR": "10.66.66.1"}
+# журнал возврата на прежнюю версию (обновление оборвалось между переносом кода и его возвратом) и на месте
+# скрипта резолвера в каталоге установки — подставной: оставляет метку и выходит кодом 7 (исполнять его нельзя)
+PREV_RETURN = "/var/lib/awg-core/prev-return"
+RESOLVER_COPY = "/opt/awg-bot/install/awg-resolver-setup.sh"
+RESOLVER_MARK = "/run/resolver-called"
+HELD = {PREV_RETURN: "WHO=update\nVERSION=5.0.1\nPREV=5.0.0\n",
+        RESOLVER_COPY: (f"#!/bin/sh\necho \"$*\" >> <R>{RESOLVER_MARK}\nexit 7\n", 0o755)}
 DUMMY = {**VALUES, "CLIENT_DNS_ADDR": "10.255.53.1"}
 
 CASES = [
@@ -62,6 +69,16 @@ CASES = [
          links=("awgdns0",),
          rules=(MAINPID, bound("10.255.53.1", "10.66.66.1"),
                 rule("ip addr show awgdns0", out="3: awgdns0: <BROADCAST,NOARP,UP>\n    inet 10.255.53.1/32 scope global awgdns0\n"))),
+    # копия в /usr/local/sbin (её зовёт юнит на загрузке): скрипт резолвера — из каталога установки
+    Case(S, "apply.sbin", ("--apply",), env=VALUES, seed=SYSCTL, rules=(*UNITS, STALE_ROUTE, *OLD_RULES), place="sbin"),
+    # то же при лежащем журнале возврата: в каталоге установки может быть смесь версий — скрипт резолвера не
+    # исполняется и не ищется, остальное ставится
+    Case(S, "apply.sbin-held", ("--apply",), env=VALUES, seed={**SYSCTL, **HELD},
+         rules=(STALE_ROUTE, *OLD_RULES), place="sbin"),
+    # смесь без install/ (обрыв до его копирования): не отказ
+    Case(S, "apply.sbin-held.no-install", ("--apply",), env=VALUES, seed={**SYSCTL, PREV_RETURN: HELD[PREV_RETURN]},
+         rules=(STALE_ROUTE, *OLD_RULES), place="sbin-alone"),
+    Case(S, "plan.sbin-held", (), env=VALUES, seed=HELD, rules=(STALE_ROUTE, *OLD_RULES), place="sbin"),
     # скрипта резолвера нет — адрес перехвата слушать некому: отказ кодом 1
     Case(S, "apply.no-resolver-script", ("--apply",), env={**VALUES, "RESOLVER_SETUP": "<T>/none/awg-resolver-setup.sh"}),
     Case(S, "apply.nft-refuses", ("--apply",), env=VALUES,
@@ -88,6 +105,14 @@ CASES = [
          links=("awgdns0",),
          rules=(*OLD_RULES,
                 rule(f"iptables -t filter -C INPUT -s {NET} -d 10.255.53.1 -p udp --dport 53 -j ACCEPT", times=1))),
+    # откат копией из /usr/local/sbin при лежащем журнале: файл перехвата снимается руками, скрипт резолвера
+    # не зовётся
+    Case(S, "rollback.sbin-held", ("--rollback",),
+         env=VALUES, seed={UNIT: "[Unit]\n", **OWN_DNS, **HELD},
+         links=("awgdns0",),
+         rules=(*OLD_RULES,
+                rule(f"iptables -t filter -C INPUT -s {NET} -d 10.255.53.1 -p udp --dport 53 -j ACCEPT", times=1)),
+         place="sbin"),
     # адрес dummy вшит в конфиги пользователей: dummy и адрес перехвата остаются
     Case(S, "rollback.dummy-referenced", ("--rollback",),
          env=DUMMY, seed={UNIT: "[Unit]\n", **OWN_DNS},
