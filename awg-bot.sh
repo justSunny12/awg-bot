@@ -528,6 +528,10 @@ UPDATE_RUNNING="$UPDATE_ROOT_DIR/update-running"   # pid установщика 
 # install/lib версии, которая журнал записала. Оба пути — договор между версиями (блок передачи ниже)
 PREV_RETURN="$UPDATE_ROOT_DIR/prev-return"
 PREV_RETURN_RUN="$UPDATE_ROOT_DIR/prev-return.run"
+# Ловушка первой половины не вернула прежний код — в каталоге установки смесь двух версий: выход юнита
+# установщика (__update_settle) службы над ней не поднимает. Снимают целый код на месте: новый, легший
+# первой половиной, возврат по журналу, установщик поставки
+UPDATE_TORN="$UPDATE_ROOT_DIR/code-torn"
 # замок заданий службы хоста (то же имя — JOBS_LOCK в awgbot/core/update/_res.py): установщик только пробует
 # его (jobs_probe), не создаёт и не удаляет
 JOBS_LOCK="$UPDATE_ROOT_DIR/jobs.lock"

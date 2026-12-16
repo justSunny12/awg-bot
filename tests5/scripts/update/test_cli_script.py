@@ -477,13 +477,15 @@ def test_script_copies_follow_the_config_check(script):
 
 def test_update_stops_the_service_only_when_nothing_can_fail_anymore(script):
     """Распаковка, проверка состава и сборка ядра — до systemctl stop: отказ
-    там раньше оставлял сервис остановленным. Дальше — ловушка и прежний код
-    в стороне, а не под ножом: отказ копирования возвращает его."""
+    там раньше оставлял сервис остановленным. Ловушка — сразу за планом возврата, до останова: выход
+    посреди останова тоже возвращает по плану; прежний код в стороне, а не под ножом: отказ
+    копирования возвращает его."""
     upd = _extract_func(script, "cmd_update")
     stop = upd.index("parts_stop")
     assert upd.index("tar xzf") < stop and upd.index("awg-kernel-install.sh") < stop
     assert "--no-same-owner" in upd and 'chown -R root:root "$src"' in upd, "владелец из архива — uid сборочной машины"
-    assert stop < upd.index("trap update_rescue EXIT") < upd.index('cp -a "$src"/.')
+    assert upd.index("prev_return_head_put update") < upd.index("trap update_rescue EXIT") < stop \
+        < upd.index('cp -a "$src"/.')
     assert upd.index("trap - EXIT") < upd.index('exec "$INSTALL_DIR/awg-bot.sh" __post_update')
     assert "systemctl start" not in upd, "поднимать сервис после отказа — дело ловушки"
 

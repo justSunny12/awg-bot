@@ -86,7 +86,7 @@ prev_return_exec_put() {  # исполнитель рядом с журнало�
     if ( umask 077; mkdir -p "$UPDATE_ROOT_DIR" && mkdir "$part" && engine_copy "$part" \
            && chmod 0600 "$part/awg-bot.sh" "$part"/install/lib/*.sh ) 2>/dev/null \
        && restore_sync -- "$part/awg-bot.sh" "$part"/install/lib/*.sh && mv -f "$part" "$PREV_RETURN_RUN" 2>/dev/null; then
-        restore_sync
+        restore_sync -f "$UPDATE_ROOT_DIR"           # переименование — одной ФС: полный sync ждал бы чужих дисков
         return 0
     fi
     rm -rf "$part" 2>/dev/null || true
@@ -111,7 +111,7 @@ prev_return_head_put() {  # prev_return_head_put WHO VERSION PREV CODE ENV DATA 
            if [[ "$PR_WHO" == "revert" && -n "${PD_GWCMD:-}" ]]; then printf 'gwcmd %s\n' "$PD_GWCMD"; fi
            if [[ -n "$PD_LINK" ]]; then printf 'link %s\n' "$PD_LINK"; fi
          } > "$tmp" ) 2>/dev/null && restore_sync -- "$tmp" && mv -f "$tmp" "$PREV_RETURN" 2>/dev/null; then
-        restore_sync
+        restore_sync -f "$UPDATE_ROOT_DIR"
         PR_ON=1
         return 0
     fi
@@ -200,9 +200,15 @@ prev_return_run() {  # по журналу (PR_*) → PR_RC: 0 — возвра�
         PR_RC=2
         if [[ "$PR_FIRST" == "1" ]]; then prev_return_halt; return 0; fi
         prev_return_gone
-        warn "журнал возврата не этой установки — убран, данные не тронуты"
+        if [[ "$back" != "1" && -d "$PR_CODE" ]]; then
+            # перенос назад отказал посреди: остаток прежнего кода не убирается — он единственная копия
+            warn "прежний код v$PR_PREV вернуть не удалось — журнал возврата убран, остаток прежнего — в $PR_CODE"
+        else
+            warn "журнал возврата не этой установки — убран, данные не тронуты"
+        fi
         return 0
     fi
+    rm -f "$UPDATE_TORN"                          # прежний код встал целиком
     # 2. прочие копии прежнего — источник перенесён
     case "$PR_WHO" in
         rollback|revert)
@@ -268,7 +274,8 @@ prev_return_run() {  # по журналу (PR_*) → PR_RC: 0 — возвра�
 
 prev_return_unmove() {  # prev_return_unmove КАТАЛОГ — перенос первой половины обновления, не дошедший до конца, — обратно
     # Запись КАТАЛОГА, которой нет на месте, — переименованием назад; есть (скрипт не уходит — в
-    # КАТАЛОГЕ его копия, возможно половиной) — запись КАТАЛОГА прочь. Повторяема; сам каталог убирает хвост
+    # КАТАЛОГЕ его копия, возможно половиной) — запись КАТАЛОГА прочь. Повторяема; сам каталог убирает хвост.
+    # 1 — в КАТАЛОГЕ что-то осталось (переименование назад отказало): хвост убрал бы единственную копию
     local f n
     while IFS= read -r -d '' f; do
         n="${f##*/}"
@@ -278,7 +285,7 @@ prev_return_unmove() {  # prev_return_unmove КАТАЛОГ — перенос �
             mv -f "$f" "$INSTALL_DIR/" 2>/dev/null || true
         fi
     done < <(find "$1" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
-    return 0
+    [[ -z "$(ls -A "$1" 2>/dev/null)" ]]
 }
 
 prev_return_running_drop() {  # отметка работающего установщика — прочь, кроме отметки самой идущей команды, доводящей чужой возврат
@@ -306,7 +313,9 @@ prev_return_halt() {  # первый проход: прежний код не в
 
 prev_return_gone() {  # журнал прочь — последним действием возврата; за ним — исполнитель рядом
     rm -f "$PREV_RETURN" "$PREV_RETURN.part"
-    restore_sync
+    # снятие журнала и уборка кода, ушедшего с места (каталог установки может лежать на другой ФС); данные
+    # возврата сбросил полный sync конца возврата
+    restore_sync -f "$UPDATE_ROOT_DIR" "$INSTALL_DIR"
     PR_ON=0
     # Исполнитель свой каталог не убирает: он ещё читает из него (хвост uninstall, следующий журнал) —
     # его уберёт конец запуска службы хоста (prev_return_run_sweep)

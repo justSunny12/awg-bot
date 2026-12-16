@@ -33,7 +33,8 @@ HOLD = "a1b2c3d4"
 NEW_SCRIPT = ".awg-bot.sh.new"
 
 # Перенос первой половины (`mv -t`): CUT_MV — имена, которые уходят до обрыва; CUT_MV_FAIL=N — отказ после
-# N записей. CUT_RENAME — обрыв перед переименованием нового скрипта на место
+# N записей. CUT_RENAME — обрыв перед переименованием нового скрипта на место; CUT_MV_BACK — имя, которое
+# возврат переноса назад не переименует
 _MV = r'''#!/bin/sh
 if [ "$1" = "-t" ]; then
   d="$2"; shift 2
@@ -45,6 +46,9 @@ if [ "$1" = "-t" ]; then
     i=0; for f in "$@"; do [ "$i" -ge "$CUT_MV_FAIL" ] && exit 1; /bin/mv "$f" "$d"; i=$((i+1)); done; exit 1
   fi
   exec /bin/mv "$@" "$d"
+fi
+if [ -n "$CUT_MV_BACK" ] && [ "$1" = "-f" ]; then
+  case "$2" in */.prev-code/"$CUT_MV_BACK") exit 1 ;; esac
 fi
 if [ -n "$CUT_RENAME" ]; then
   case "$*" in *"/.awg-bot.sh.new "*) kill -9 "$AWG_TEST_PID"; exit 1 ;; esac
@@ -364,11 +368,14 @@ def test_the_first_half_drops_the_environment_record_of_the_dropped_old_code(tmp
 
 # ── ловушка первой половины — тем же исполнителем ───────────────────────────
 
-@pytest.mark.parametrize("how", ["copy-fails", "move-fails", "no-moved-line", "post-mark-fails", "interrupt"])
+@pytest.mark.parametrize("how", ["stop-fails", "copy-fails", "move-fails", "no-moved-line", "post-mark-fails",
+                                 "interrupt"])
 def test_the_trap_of_the_first_half_returns_by_the_plan(tmp_path, how):
     box, before = _stacked(tmp_path)
     env: dict = {}
-    if how == "copy-fails":
+    if how == "stop-fails":                          # план лежит, части уже стоят, а перенос не начат
+        box.hook("parts_down() { exit 3; }")
+    elif how == "copy-fails":
         env = {"CUT_CP": "mid", "CUT_HOW": "fail"}
     elif how == "move-fails":
         env = {"CUT_MV_FAIL": "2"}
@@ -400,6 +407,30 @@ def test_the_trap_does_not_raise_the_parts_over_a_code_that_did_not_come_back(tm
     assert "прежний код вернуть не удалось — части не запущены" in r.stderr, r.stderr
     assert not [c for c in box.log() if c.startswith("systemctl start")], box.log()
     assert not box.journal().exists()
+    torn = dict(ln.split("=", 1) for ln in (box.root / "code-torn").read_text(encoding="utf-8").splitlines())
+    assert torn["VERSION"] == "3.4.3" and torn["PREV"] == "3.4.2", torn
+
+
+def test_an_entry_that_does_not_move_back_stays_in_the_old_code(tmp_path):
+    """Перенос назад отказал на одной записи: её единственная копия в .prev-code не убирается вместе с каталогом."""
+    box, _ = _stacked(tmp_path)
+    box.cut("3.4.3", "fourth", env={"CUT_MV": "awgbot install whose"})
+    box.calls.write_text("", encoding="utf-8")
+    r = box.run("__update_guard", "--start", env={"CUT_MV_BACK": "install"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (box.inst / ".prev-code" / "install" / "awg.lock").is_file(), "остаток прежнего кода убран"
+    assert not box.journal().exists()
+
+
+def test_an_update_handed_to_the_engine_finds_the_archive_in_the_install_folder(tmp_path):
+    """`awg-bot update` без пути над прерванным планом идёт кодом исполнителя (его каталог — не каталог установки):
+    архив, лежащий в каталоге установки, он находит так же."""
+    box, _ = _stacked(tmp_path)
+    box.cut("3.4.3", "fourth", env={"CUT_MV": "awgbot"})       # без step moved: каталог установки возврат не метёт
+    shutil.copy(box.tgz("3.4.3", "fourth"), box.inst / "awg-bot.tgz")
+    r = box.run("update")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert box.whose() == "fourth" and box.guard()["VERSION"] == "3.4.3"
 
 
 def test_a_temporary_folder_that_does_not_go_does_not_stop_the_update(tmp_path):

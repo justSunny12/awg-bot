@@ -151,3 +151,32 @@ def test_the_guard_timer_settles_the_host_when_its_service_ends(tmp_path):
     assert f"--property=ExecStopPost=-{box.inst}/awg-bot.sh __update_settle" in arm, arm
     assert arm.index("ExecStopPost=") < arm.index(f"{box.inst}/awg-bot.sh __update_guard"), arm
 
+
+
+# ── код, который ловушка не вернула: над смесью версий — ничего ─────────────
+
+def test_parts_left_down_over_a_torn_code_stay_down(tmp_path):
+    """Ловушка первой половины не вернула прежний код и части намеренно не подняла: выход юнита их не поднимает."""
+    box, _ = _stacked(tmp_path)
+    box.hook("restore_prev_code() { return 1; }")
+    r = box.run("update", str(box.tgz("3.4.3", "fourth")), env={"CUT_CP": "mid", "CUT_HOW": "fail"})
+    assert r.returncode != 0
+    assert (box.root / "code-torn").is_file()
+    r = _settle(box, down=ALL)
+    assert _acts(box) == [], box.log()
+    assert r.stderr.strip(), "службы оставлены стоять молча"
+
+
+@pytest.mark.parametrize("how", ["update", "return"])
+def test_whole_code_in_place_takes_the_torn_mark_away(tmp_path, how):
+    """Отметку снимает целый код на месте: новый, легший первой половиной, или прежний, вернувшийся по журналу."""
+    box, _ = _stacked(tmp_path)
+    torn = box.root / "code-torn"
+    if how == "update":
+        torn.write_text("VERSION=3.4.2\n", encoding="utf-8")
+        box.update("3.4.3", "fourth", hold=HOLD)
+    else:
+        box.cut("3.4.3", "fourth", at="parts_stop")
+        torn.write_text("VERSION=3.4.3\n", encoding="utf-8")
+        box.start()
+    assert not torn.exists()

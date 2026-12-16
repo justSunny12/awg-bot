@@ -91,10 +91,11 @@ json_str() {  # json_str TEXT → "TEXT" с экранированием для 
 # ── update ───────────────────────────────────────────────────────────────────
 locate_tgz() {  # locate_tgz DEFAULT_NAME EXPLICIT → печатает путь или пусто
     # Имя по умолчанию — как у ассета релиза (awg-bot.tgz): его человек и
-    # скачивает руками; ищем в текущем каталоге и рядом со скриптом.
+    # скачивает руками; ищем в текущем каталоге и рядом со скриптом. Команда, которую доводка прерванного
+    # возврата отдала исполнителю, идёт из его каталога — «рядом со скриптом» тогда ещё и каталог установки
     local name="$1" explicit="${2:-}" d
     if [[ -n "$explicit" ]]; then [[ -f "$explicit" ]] && { echo "$explicit"; return; }; die "архив не найден: $explicit"; fi
-    for d in "$(pwd)" "$SELF_DIR"; do
+    for d in "$(pwd)" "$SELF_DIR" "$INSTALL_DIR"; do
         [[ -f "$d/$name" ]] && { echo "$d/$name"; return; }
     done
     return 0
@@ -321,11 +322,11 @@ cmd_update() {
         die "план возврата не записан ($PREV_RETURN) — код НЕ подменён, сервис не трогали: освободи место и повтори"
     fi
     PR_FIRST=1
+    # с этого момента любой выход не по плану — возврат по плану (update_rescue): и посреди останова частей
+    trap update_rescue EXIT
     log "останавливаю ${SERVICE}, ${AGENT_SERVICE} и ${CORE_SERVICE}…"; parts_stop
     core_stop
     parts_down
-    # с этого момента любой выход не по плану — возврат по плану (update_rescue)
-    trap update_rescue EXIT
     # прежнее — в сторону; awg-bot.sh остаётся на месте (по пути юнита — всегда целый скрипт), в .prev-code — его копия
     find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name awg-bot.sh ! -name venv ! -name .venvs ! -name .prev-code \
         ! -name .hold-code ! -name .drop-code ! -name .prev-data ! -name .release \
@@ -356,6 +357,7 @@ cmd_update() {
     export AWG_UPDATE_TGZ="$tgz" AWG_UPDATE_SIG="${SIG_KEPT:-0}"
     prev_return_gone
     trap - EXIT
+    rm -f "$UPDATE_TORN"                          # новый код на месте целиком: смеси больше нет
 
     # Дальше — руками НОВОГО скрипта, а не этого.
     #
@@ -414,7 +416,7 @@ note_installed_digest() {  # note_installed_digest TGZ VER — архив сов
 }
 
 update_rescue() {  # ловушка первой половины обновления: возврат по плану тем же исполнителем, сервис вверх
-    # План лежит с останова частей (ловушка ставится после): первый проход исполнителя возвращает и
+    # План лежит до останова частей (ловушка ставится следом): первый проход исполнителя возвращает и
     # перенос, оборванный посреди, и новый код, легший половиной. Сигналы — мимо до запуска частей
     local rc=$?
     [[ "$rc" -eq 0 ]] && return 0
@@ -429,6 +431,8 @@ update_rescue() {  # ловушка первой половины обновле
     if [[ "$PR_RC" -ne 2 ]]; then
         parts_start || true
     else
+        ( umask 077; printf 'VERSION=%s\nPREV=%s\nAT=%s\n' "${PR_VERSION:-}" "${PR_PREV:-}" "$(date +%s)" \
+              > "$UPDATE_TORN" ) 2>/dev/null || true
         warn "прежний код вернуть не удалось — части не запущены: код в $INSTALL_DIR неполон, остаток прежнего — в $UPDATE_PREV" || true
     fi
     update_mark_clear                             # установщик кончился здесь: второй половины не будет

@@ -950,6 +950,8 @@ if [[ -n "$SRC_ROOT" ]]; then
     chown -R root:root "$INSTALL_DIR"      # архив несёт uid машины, где собран
     chmod 0755 "$INSTALL_DIR"              # cp -a несёт и режим корня архива: код читают агент и бот (не root)
     rm -f "$INSTALL_DIR/.awg-bot-installer-tmp"    # отметка своего каталога распаковки — не часть поставки
+    # код на месте целиком: отметка «смесь двух версий» прошлого обновления (awg-bot.sh UPDATE_TORN) — прочь
+    rm -f /var/lib/awg-core/code-torn
     # архив и подпись, скачанные трубой в каталог распаковки, — тоже: `awg-bot update` без пути нашёл бы
     # этот архив рядом со скриптом и взял бы прежнюю поставку
     rm -f "$INSTALL_DIR/awg-bot.tgz" "$INSTALL_DIR/awg-bot.tgz.sig"
