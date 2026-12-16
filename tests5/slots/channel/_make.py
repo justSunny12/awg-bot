@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import errno
 import socket
+import threading
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -48,6 +49,15 @@ HOST_ACTS = frozenset({"slots.links", "slots.lanmap", "slots.smb", "slots.rekey_
 STALE = timedelta(hours=1)          # «давнее» рукопожатие линка
 Listener = _pipe.Runner
 until = _pipe.wait
+SESSION_THREAD = "slots-channel"    # поток сессии слушателя (channel/server.py, `_spawn(self._serve, …)`)
+
+
+def sessions_done(timeout: float = WAIT_S) -> bool:
+    """Потоки сессий слушателя отработали целиком. `channel_alive` гаснет первым шагом закрытия, а запись «последний
+    раз на связи» (по часам стенда) и память частей — следом в том же потоке: тест, что двигает часы или читает
+    память частей после закрытия, ждёт конца потока, а не только `channel_alive`."""
+    return bool(until(lambda: not [t for t in threading.enumerate() if t.name == SESSION_THREAD and t.is_alive()],
+                      timeout))
 
 
 # ── адреса и порты петли ─────────────────────────────────────────────────────
@@ -275,4 +285,4 @@ def alive_word(w: Chan, conn: GwConn, gw: Gw) -> bool:
 
 __all__ = ["Chan", "Conn", "FAULT_BAD_NONCE", "HOST_ACTS", "Listener", "STALE", "TASK", "TcpEnd", "WAIT_S",
            "again", "alive_word", "events", "fault", "fields", "free_port", "listen_addrs", "listening", "loop_cidr", "loop_ok",
-           "need_loop", "raw_word", "until"]
+           "need_loop", "raw_word", "SESSION_THREAD", "sessions_done", "until"]

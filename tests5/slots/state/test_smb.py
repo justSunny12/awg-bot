@@ -26,7 +26,7 @@ from awgbot.proto.errors import ApiError
 
 from awgbot.agent.slots.snapshot import svc
 
-from ..channel._make import until
+from ..channel._make import sessions_done, until
 from ..cfg._make import Sess
 
 LAN1, LAN2 = "192.168.50.0/24", "192.168.60.0/24"
@@ -305,6 +305,8 @@ def test_a_slot_silent_for_a_day_is_not_in_the_tunnel(w):
     _offer(s, NAS)
     s.close()
     assert until(lambda: not w.slots.channel_alive(1)), "сессия не закрылась вслед за шлюзом"
+    # часы — только после конца закрытия: оно пишет «последний раз на связи» по часам стенда и снимает память сессии
+    assert sessions_done(), "закрытие сессии не отработало"
     assert w.slots.smb(1).tunnel is True, "слот молчит меньше суток — а службы уже не числятся"
     w.clock.shift(seconds=svc.STALE_S + 60)
     assert w.slots.smb(1).tunnel is False
