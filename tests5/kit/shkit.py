@@ -55,6 +55,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from tests5.kit.shell import SH as _KIT_SH
 from tests5.kit.shell import fake_cmd
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -81,7 +82,7 @@ COMPANIONS = {"awg-resolver-setup.sh": ("lib/dnsport.sh",),
 SYS_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 # пути хоста, зашитые в текст скрипта: начало абсолютного пути, не часть слова
 _HOST_PATH = re.compile(r"(?<![A-Za-z0-9_.$}/])/(etc|var|run|root|opt|proc|sys|usr/local|usr/sbin)(?=[/\s\"'}:;)|]|$)")
-SH = shutil.which("dash") or "/bin/sh"
+SH = _KIT_SH if _KIT_SH != "sh" else "/bin/sh"     # dash — правило выбора в tests5.kit.shell
 
 
 class ShkitError(AssertionError):

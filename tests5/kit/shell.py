@@ -10,14 +10,13 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "awg-bot.sh"
 LIB_DIR = ROOT / "install" / "lib"
-
-SH = shutil.which("dash") or "sh"                   # на шлюзе sh — dash: проверяем им, где он есть
 
 # части других скриптов поставки в том же каталоге: их читает свой скрипт, не awg-bot.sh
 OTHER_LIBS = frozenset({"dnsport.sh"})       # awg-resolver-setup.sh: порт 53 и снос системной службы
@@ -251,7 +250,11 @@ def tmp_env(tmp_path: str | os.PathLike[str], bin_dir: str | os.PathLike[str] | 
 
 # ── macOS: инструменты хостов поставки из brew ───────────────────────────────
 # Хосты поставки — bash 5 и flock (util-linux); на macOS системный bash — 3.2, flock нет, а `/bin` закрыт
-# защитой системы. Тестам на macOS нужны они же из brew (`brew install bash flock`); подменяет запуски
+# защитой системы. Системный `/bin/dash` macOS (сборка Apple dash-16, macOS 27.2) изредка падает сам: ответвлённая
+# подоболочка конвейера получает SIGSEGV по одному и тому же адресу (около одного на 3–9 тыс. конвейеров
+# `printf … | awk …`, 16.12.2026; dash из brew в тех же условиях — 0 на 240 тыс.) — скрипт видит пустой ввод и
+# отказывает словами, которых в коде нет. Тестам на macOS нужны bash 5, flock и dash из brew
+# (`brew install bash flock dash-shell`); dash — константой SH ниже; подменяет запуски
 # `tests5/conftest.py`:
 # - запуск bash (`bash`, `/bin/bash`, `/usr/bin/bash` или скрипт с bash в первой строке) идёт bash 5;
 # - его PATH, если тест опирается на системные каталоги (`/usr/bin`, `/bin`), получает bash 5 первым
@@ -269,6 +272,11 @@ def brew_tool(name: str) -> str | None:
         if os.access(p, os.X_OK):
             return p
     return None
+
+
+# на шлюзе sh — dash: проверяем им, где он есть; на macOS — только из brew (системный падает, шапка выше;
+# без brew-сборки прогон останавливает tests5/conftest.py)
+SH = (brew_tool("dash") if sys.platform == "darwin" else shutil.which("dash")) or "sh"
 
 
 def _first_line(path: str) -> bytes:
