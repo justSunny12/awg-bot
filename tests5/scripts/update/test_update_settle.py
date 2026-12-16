@@ -153,44 +153,28 @@ def test_the_guard_timer_settles_the_host_when_its_service_ends(tmp_path):
 
 
 
-# ── код, который ловушка не вернула: над смесью версий — ничего ─────────────
+# ── код, который ловушка не вернула: план лежит — одна попытка возврата сразу ──
 
-def test_parts_left_down_over_a_torn_code_stay_down(tmp_path):
-    """Ловушка первой половины не вернула прежний код и части намеренно не подняла: выход юнита их не поднимает."""
+def test_a_plan_left_by_the_trap_restarts_the_host_service_and_starts_no_part(tmp_path):
+    """Ловушка первой половины не вернула прежний код и части не подняла: выход юнита — перезапуск службы
+    хоста (её запуск повторит возврат), агент и бот не запускаются."""
     box, _ = _stacked(tmp_path)
-    box.hook("restore_prev_code() { return 1; }")
-    r = box.run("update", str(box.tgz("3.4.3", "fourth")), env={"CUT_CP": "mid", "CUT_HOW": "fail"})
-    assert r.returncode != 0
-    assert (box.root / "code-torn").is_file()
-    r = _settle(box, down=ALL)
-    assert _acts(box) == [], box.log()
-    assert r.stderr.strip(), "службы оставлены стоять молча"
+    r = box.run("update", str(box.tgz("3.4.3", "fourth")),
+                env={"CUT_CP": "mid", "CUT_HOW": "fail", "CUT_MV_BACK": "install"})
+    assert r.returncode != 0 and box.journal().is_file(), r.stdout + r.stderr
+    _settle(box, down=ALL)
+    assert _acts(box) == ["systemctl restart --no-block awg-core"], box.log()
 
 
-def test_a_cut_right_after_the_plan_goes_is_not_taken_for_a_torn_code(tmp_path):
-    """Выход сразу после снятия плана: новый код цел, лежит отметка второй половины — смесью это не считается,
-    выход юнита перезапускает службу хоста (её запуск возвращает по отметке)."""
+def test_a_cut_right_after_the_plan_goes_restarts_the_host_service(tmp_path):
+    """Выход сразу после снятия плана: новый код цел, лежит отметка второй половины — выход юнита
+    перезапускает службу хоста (её запуск возвращает по отметке)."""
     box, _ = _stacked(tmp_path)
     box.hook('if [ "${1:-}" = "update" ]; then\n'
              'eval "$(declare -f prev_return_gone | sed \'1s/prev_return_gone/_gone_real/\')"\n'
              'prev_return_gone() { _gone_real; exit 5; }\nfi')
     r = box.run("update", str(box.tgz("3.4.3", "fourth")))
     assert r.returncode == 5, r.stdout + r.stderr
-    assert not (box.root / "code-torn").exists() and (box.root / "update-post").is_file()
+    assert not box.journal().exists() and (box.root / "update-post").is_file()
     _settle(box, down=ALL)
     assert _acts(box) == ["systemctl restart --no-block awg-core"], box.log()
-
-
-@pytest.mark.parametrize("how", ["update", "return"])
-def test_whole_code_in_place_takes_the_torn_mark_away(tmp_path, how):
-    """Отметку снимает целый код на месте: новый, легший первой половиной, или прежний, вернувшийся по журналу."""
-    box, _ = _stacked(tmp_path)
-    torn = box.root / "code-torn"
-    if how == "update":
-        torn.write_text("VERSION=3.4.2\n", encoding="utf-8")
-        box.update("3.4.3", "fourth", hold=HOLD)
-    else:
-        box.cut("3.4.3", "fourth", at="parts_stop")
-        torn.write_text("VERSION=3.4.3\n", encoding="utf-8")
-        box.start()
-    assert not torn.exists()

@@ -37,7 +37,8 @@ NEW_SCRIPT = ".awg-bot.sh.new"
 
 # Перенос первой половины (`mv -t`): CUT_MV — имена, которые уходят до обрыва; CUT_MV_FAIL=N — отказ после
 # N записей. CUT_RENAME — обрыв перед переименованием нового скрипта на место; CUT_MV_BACK — имя, которое
-# возврат переноса назад не переименует
+# возврат переноса назад не переименует (и из .prev-code на место); CUT_MV_DROP — имя, которое возврат не
+# уберёт с места в .drop-code
 _MV = r'''#!/bin/sh
 if [ "$1" = "-t" ]; then
   d="$2"; shift 2
@@ -52,6 +53,9 @@ if [ "$1" = "-t" ]; then
 fi
 if [ -n "$CUT_MV_BACK" ] && [ "$1" = "-f" ]; then
   case "$2" in */.prev-code/"$CUT_MV_BACK") exit 1 ;; esac
+fi
+if [ -n "$CUT_MV_DROP" ] && [ "$1" = "-f" ]; then
+  case "$3" in */.drop-code/) [ "${2##*/}" = "$CUT_MV_DROP" ] && exit 1 ;; esac
 fi
 if [ -n "$CUT_RENAME" ]; then
   case "$*" in *"/.awg-bot.sh.new "*) kill -9 "$AWG_TEST_PID"; exit 1 ;; esac
@@ -418,17 +422,77 @@ def test_the_trap_of_the_first_half_returns_by_the_plan(tmp_path, how):
     assert os.readlink(box.inst / "venv") == before["venv"]
 
 
-def test_the_trap_does_not_raise_the_parts_over_a_code_that_did_not_come_back(tmp_path):
+# ── прежний код не встал: план остаётся, над смесью не запускается ничего ───
+
+# отказ шага «прежнее на место»: без строки step moved — возврат переноса назад, с ней — restore_prev_code
+_STUCK = {"not-moved": ({}, "prev_return_step() { [[ \"${PR_ON:-0}\" == \"1\" ]] || return 0; "
+                             "[[ \"$*\" != \"step moved\" ]] || return 1; printf \"%s\\n\" \"$*\" >> \"$PREV_RETURN\"; }"),
+          "moved": ({"CUT_CP": "mid", "CUT_HOW": "fail"}, "")}
+
+
+def _left(box: _Plan, r: subprocess.CompletedProcess, starts: bool = False) -> None:
+    """План и исполнитель лежат, отметки смеси нет, остаток прежнего — в .prev-code, строка его называет;
+    ни одного запуска."""
+    assert box.journal().is_file() and (box.engine() / "awg-bot.sh").read_bytes() == box.code("third")
+    assert (box.root / "parts-paused").is_file(), "признак остановленных частей не лёг — ручной запуск их не поднимет"
+    assert (box.inst / ".prev-code" / "install" / "awg.lock").is_file(), "остаток прежнего кода убран"
+    assert [ln for ln in r.stderr.splitlines() if str(box.inst / ".prev-code") in ln and "install" in ln], r.stderr
+    assert not [c for c in box.log() if c.split()[:2] == ["systemctl", "start"]], box.log()
+
+
+@pytest.mark.parametrize("how", list(_STUCK))
+def test_a_trap_that_does_not_bring_the_old_code_back_leaves_the_plan(tmp_path, how):
     box, _ = _stacked(tmp_path)
-    box.hook("restore_prev_code() { return 1; }")
+    env, hook = _STUCK[how]
+    if hook:
+        box.hook(hook)
     box.calls.write_text("", encoding="utf-8")
-    r = box.run("update", str(box.tgz("3.4.3", "fourth")), env={"CUT_CP": "mid", "CUT_HOW": "fail"})
-    assert r.returncode != 0
-    assert "прежний код вернуть не удалось — части не запущены" in r.stderr, r.stderr
-    assert not [c for c in box.log() if c.startswith("systemctl start")], box.log()
-    assert not box.journal().exists()
-    torn = dict(ln.split("=", 1) for ln in (box.root / "code-torn").read_text(encoding="utf-8").splitlines())
-    assert torn["VERSION"] == "3.4.3" and torn["PREV"] == "3.4.2", torn
+    r = box.run("update", str(box.tgz("3.4.3", "fourth")), env={**env, "CUT_MV_BACK": "install"})
+    assert r.returncode not in (0, -9), r.stdout + r.stderr
+    assert ("step moved" in box.journal().read_text(encoding="utf-8").splitlines()) is (how == "moved")
+    _left(box, r)
+
+
+@pytest.mark.parametrize("point", ["moving-install-gone", "copying"])
+def test_a_service_start_that_does_not_bring_the_old_code_back_stops_itself_and_the_parts(tmp_path, point):
+    """Запуск службы хоста: прежний код не встал — план цел, запуск снимает себя и запуск агента и бота
+    заданием; причина снята — следующий запуск возвращает прежнюю версию целиком и поднимает части."""
+    box, before = _stacked(tmp_path)
+    box.cut("3.4.3", "fourth", **_POINTS[point])
+    box.calls.write_text("", encoding="utf-8")
+    r = box.run("__update_guard", "--start", env={"CUT_MV_BACK": "install"})
+    assert r.returncode == 1, r.stdout + r.stderr
+    _left(box, r)
+    assert "systemctl stop --no-block awg-core awg-agent awg-bot" in box.log(), box.log()
+    box.start()
+    _back(box, before)
+
+
+def test_a_step_out_that_does_not_finish_puts_back_what_went_and_is_not_written(tmp_path):
+    box, before = _stacked(tmp_path)
+    box.cut("3.4.3", "fourth", env={"CUT_CP": "mid"})
+    was = _tree(box.inst, (".prev-code",))
+    box.calls.write_text("", encoding="utf-8")
+    r = box.run("__update_guard", "--start", env={"CUT_MV_DROP": "awgbot"})
+    assert r.returncode == 1 and box.journal().is_file(), r.stdout + r.stderr
+    assert "step out" not in box.journal().read_text(encoding="utf-8").splitlines()
+    assert _tree(box.inst, (".prev-code",)) == was and not (box.inst / ".drop-code").exists()
+    assert [ln for ln in r.stderr.splitlines() if str(box.inst / "awgbot") in ln], r.stderr
+    box.start()
+    _back(box, before)
+
+
+def test_a_step_code_that_does_not_finish_is_not_written_and_the_next_pass_brings_the_rest(tmp_path):
+    box, before = _stacked(tmp_path)
+    box.cut("3.4.3", "fourth", env={"CUT_CP": "mid"})
+    box.calls.write_text("", encoding="utf-8")
+    r = box.run("__update_guard", "--start", env={"CUT_MV_BACK": "install"})
+    assert r.returncode == 1, r.stdout + r.stderr
+    steps = box.journal().read_text(encoding="utf-8").splitlines()
+    assert "step out" in steps and "step code" not in steps, steps
+    assert (box.inst / "awgbot").is_dir() and not (box.inst / "install").exists()
+    box.start()
+    _back(box, before)
 
 
 def test_an_entry_that_does_not_move_back_stays_in_the_old_code(tmp_path):
@@ -437,10 +501,9 @@ def test_an_entry_that_does_not_move_back_stays_in_the_old_code(tmp_path):
     box.cut("3.4.3", "fourth", env={"CUT_MV": "awgbot install whose"})
     box.calls.write_text("", encoding="utf-8")
     r = box.run("__update_guard", "--start", env={"CUT_MV_BACK": "install"})
-    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.returncode == 1, r.stdout + r.stderr
     assert (box.inst / ".prev-code" / "install" / "awg.lock").is_file(), "остаток прежнего кода убран"
-    assert not box.journal().exists()
-    assert (box.root / "code-torn").is_file(), "смесь версий без отметки — выход юнита установщика её поднимет"
+    assert box.journal().is_file()
 
 
 def test_an_update_handed_to_the_engine_finds_the_archive_in_the_install_folder(tmp_path):
@@ -620,6 +683,21 @@ def test_an_update_over_a_cut_plan_returns_then_updates(tmp_path):
     assert not box.journal().exists() and box.guard()["VERSION"] == "3.4.3"
 
 
+@pytest.mark.parametrize("door", ["update", "rollback", "__update_revert"])
+def test_a_door_over_a_plan_that_does_not_come_back_refuses_and_starts_nothing(tmp_path, door):
+    box, _ = _stacked(tmp_path)
+    box.cut("3.4.3", "fourth", env={"CUT_CP": "mid"})
+    args = {"update": ("update", str(box.tgz("3.4.4", "fifth"))), "rollback": ("rollback",),
+            "__update_revert": ("__update_revert",)}[door]
+    box.calls.write_text("", encoding="utf-8")
+    r = box.run(*args, env={"CUT_MV_BACK": "install"})
+    assert r.returncode == 1, r.stdout + r.stderr
+    _left(box, r)
+    assert box.whose() != "fifth" and not (box.root / "update-guard").exists()
+    if door != "__update_revert":                     # отказ называет прерванное обновление, а не «журнал цел»
+        assert "v3.4.3" in r.stderr.strip().splitlines()[-1], r.stderr
+
+
 @pytest.mark.parametrize("point", ["copying", "post-mark-plan-left"])
 def test_a_rollback_over_a_cut_plan_says_the_update_is_off_and_goes_its_usual_way(tmp_path, point):
     box, before = _stacked(tmp_path)
@@ -637,6 +715,8 @@ def test_a_gateway_refuses_update_and_rollback_and_the_service_start_returns(tmp
     box, before = _stacked(tmp_path)
     box.cut("3.4.3", "fourth", env={"CUT_CP": "mid"})
     put_core_env(box.etc, "gateway")
+    r = box.run("__update_guard", "--start", env={"CUT_MV_BACK": "install"})     # прежний код не встал
+    assert r.returncode == 1 and box.journal().is_file(), r.stdout + r.stderr
     for args in (("update", str(box.tgz("3.4.3", "fourth"))), ("rollback",)):
         r = box.run(*args)
         assert r.returncode != 0 and box.journal().is_file(), r.stdout + r.stderr

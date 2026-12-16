@@ -76,6 +76,7 @@ _HOST_PATHS = (
     # взаимный резерв: зона, журнал и хранилище гостя — тоже под временный корень
     "/etc/systemd/journald@awg-guest.conf", "/run/awg-bot-guest", "/var/lib/awg-bot-guest", "/run/awg-bot/rsv",
     "/run/log/journal/",
+    "/var/lib/awg-core/prev-return",           # план возврата прерванного обновления: подсказка перед меню
 )
 # одним проходом: иначе «/root/» из уже подставленного корня подменился бы ещё раз
 _HOST_RE = re.compile("|".join(re.escape(p) for p in sorted(_HOST_PATHS, key=len, reverse=True)))
@@ -592,6 +593,59 @@ def test_a_finished_server_or_a_gateway_hears_no_unfinished_install(host, role, 
     assert "restore" not in r.stdout, "отмена называет команду, которой нет"
 
 
+@pytest.mark.parametrize("plan", [True, False], ids=["plan", "no-plan"])
+def test_a_plan_left_by_an_update_is_named_before_the_menu_and_nothing_changes(host, plan):
+    """Лежит план возврата прерванного обновления: версия установки прочитана, возможно, из смеси — перед меню
+    строка, что лечит запуск службы хоста; установщик сам ничего не трогает."""
+    host.installed("2.25.2", "server")
+    if plan:
+        state = host.root / "var" / "lib" / "awg-core"
+        state.mkdir(parents=True)
+        (state / "prev-return").write_text("WHO=update\n", encoding="utf-8")
+    r = host.run(["3"], tgz=host.archive("3.0.0"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    hint = r.stderr.find("sudo systemctl start awg-core")
+    assert (hint >= 0) is plan, r.stderr
+    if plan:
+        assert hint < r.stderr.index("  1) "), r.stderr
+    assert host.changes() == [], host.calls()
+
+
+def _layout_fragment() -> str:
+    """Раскладка кода новой установки — от каталогов до ссылки на скрипт."""
+    src = INSTALLER.read_text(encoding="utf-8")
+    start, end = 'log "создаю каталоги', 'log "симлинк'
+    assert start in src and end in src, "не нашли раскладку кода — тест устарел"
+    return src[src.index(start):src.index(end)]
+
+
+def test_laying_out_a_whole_code_drops_the_plan_and_the_engine_of_the_previous_install(tmp_path):
+    """Иначе новая установка отдала бы любую свою команду исполнителю прошлой."""
+    state = tmp_path / "root" / "var" / "lib" / "awg-core"
+    (state / "prev-return.run" / "install").mkdir(parents=True)
+    (state / "prev-return").write_text("WHO=update\n", encoding="utf-8")
+    (state / "jobs.lock").write_text("", encoding="utf-8")            # прочее в каталоге службы хоста остаётся
+    src = tmp_path / "delivery"
+    (src / "awgbot").mkdir(parents=True)
+    (src / "awgbot" / "__main__.py").write_text("", encoding="utf-8")
+    (src / "awg-bot.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    frag = _layout_fragment()
+    assert "/var/lib/awg-core/" in frag
+    frag = frag.replace("/var/lib/awg-core/", f"{state}/")
+    (tmp_path / "bin").mkdir()
+    fake_cmd(tmp_path / "bin" / "chown", "exit 0\n")
+    prog = ("set -euo pipefail\n"
+            f'INSTALL_DIR="{tmp_path / "opt"}"; ETC_DIR="{tmp_path / "etc"}"; DATA_DIR="{tmp_path / "data"}"\n'
+            "c_info=''; c_err=''; c_off=''\nlog() { :; }\n"
+            "die() { printf 'DIE %s\\n' \"$*\" >&2; exit 1; }\n"
+            "verify_archive() { :; }; note_installed_digest() { :; }\n"
+            f'TGZ="{tmp_path / "awg-bot.tgz"}"; SRC_ROOT="{src}"\n' + frag + "echo LAID\n")
+    r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
+                       env={"PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin"})
+    assert r.returncode == 0 and "LAID" in r.stdout, r.stdout + r.stderr
+    assert sorted(p.name for p in state.iterdir()) == ["jobs.lock"]
+
+
 def test_cancel_on_gateway_says_how_to_reconnect(host):
     """Отмена на шлюзе — подсказка: конфигурацию везёт канал, подключить
     устройство заново — командой подключения из бота сервера."""
@@ -684,7 +738,7 @@ def _run_update(tmp_path: Path, keep: str | None, answers: str = "y") -> subproc
         "die() { echo \"DIE $*\"; exit 1; }\n"
         "require_root() { :; }; require_installed() { :; }; update_lock() { :; }; update_mark_clear() { :; }; jobs_probe() { :; }\n"
         "update_first_exit() { :; }\n"                   # ловушка первой половины — test_update_sig_on_failure.py
-        "prev_return_settle() { :; }\n"                 # прерванного возврата нет — его доводка в test_return_settle.py
+        "prev_return_settle() { :; }; prev_return_left_refuse() { :; }\n"   # прерванного возврата нет — его доводка в test_return_settle.py
         'locate_tgz() { echo "$2"; }\n'
         # распаковка и проверка версии поставки идут ДО вопросов об удалении
         # данных (отказ «откат невозможен» — раньше вопросов): поставка подставная

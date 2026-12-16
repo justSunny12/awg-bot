@@ -159,6 +159,7 @@ cmd_update_revert() {  # __update_revert [--to ВЕРСИЯ] [--check] — от�
     if [[ "$REV_CHECK" != "1" && -f "$PREV_RETURN" ]]; then
         update_lock -w 120 || { warn "замок установки занят — откат набора не выполнен"; return 1; }
         prev_return_settle
+        if [[ "$PR_LEFT" == "1" ]]; then warn "прежний код не встал — откат набора не выполнен, план возврата цел"; return 1; fi
     fi
     if ! revert_source; then
         [[ "$REV_CHECK" == "1" ]] || warn "прежней версии нет — откатывать некуда"

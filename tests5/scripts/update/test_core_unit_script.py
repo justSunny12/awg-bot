@@ -473,7 +473,10 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
                "restore_core_start": ["start"],
                # выход юнита установщика (ExecStopPost=): лежит план или отметка второй половины — перезапуск
                # (её запуск доводит возврат), иначе стоящая служба хоста — запуск, как после загрузки
-               "cmd_update_settle": ["is-active", "restart", "start"]}
+               "cmd_update_settle": ["is-active", "restart", "start"],
+               # план обновления остался (прежний код не встал): запуск службы хоста из её же ExecStartPre снимает
+               # сам себя заданием останова, не дожидаясь
+               "prev_return_hold_start": ["stop"]}
     funcs = list(re.finditer(r"^([a-z_]+)\(\) \{.*?^\}$", script, re.S | re.M))
     seen: dict[str, list[str]] = {}
     callers: set[str] = set()

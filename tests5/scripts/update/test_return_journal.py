@@ -337,3 +337,24 @@ def test_the_guard_mark_is_there_once_after_the_settle(tmp_path, at):
     assert mark.exists() and json.loads(mark.read_text(encoding="utf-8"))["minutes"] > 0
     if was is not None:
         assert mark.read_bytes() == was, "метка отката записана второй раз"
+
+
+# ── нынешний код не ушёл с места целиком: прочие виды — как любой отказ подмены ──
+
+_OUT_FAILS = ('mv() { if [[ "${2:-}" == "$INSTALL_DIR/awgbot" && "${3:-}" == "$INSTALL_DIR/.drop-code/" ]]; then '
+              'return 1; fi; command mv "$@"; }')
+
+
+@pytest.mark.parametrize("who", ["guard", "rollback"])
+def test_a_step_out_that_does_not_finish_in_other_returns_drops_the_journal_and_keeps_the_current_code(tmp_path, who):
+    """Правило «план остаётся, пока прежний код не встал» — только у плана обновления: возврат сторожем и
+    `rollback` с тем же отказом снимают журнал первым проходом, нынешний код — на месте, части — на нём."""
+    host = _line(tmp_path) if who == "guard" else _Cross(tmp_path).sealed()
+    was = _hook(host, _OUT_FAILS)
+    host.calls.write_text("", encoding="utf-8")
+    r = host.run("__update_guard") if who == "guard" else host.run("rollback", typed="rollback")
+    (host.tmp / "hook.sh").write_text(was, encoding="utf-8")
+    calls = host.log()
+    assert host.whose() == "new" and not (host.inst / ".drop-code").exists(), r.stdout + r.stderr
+    assert not (host.rootdir / "prev-return").exists() and not (host.rootdir / "prev-return.run").exists(), calls
+    assert "systemctl start awg-agent" in calls and "systemctl start awg-bot" in calls, calls

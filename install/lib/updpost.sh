@@ -19,8 +19,10 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
     # пути юнита в любой момент лежит целый скрипт одной из двух версий, а его частей в
     # install/lib — не всегда. Поэтому скрипт отдаёт исполнение копии рядом с журналом до
     # чтения частей (блок передачи в awg-bot.sh).
+    # Шаги повторяемы: строка шага — только после шага целиком. Нынешнее ушло не всё — ушедшее обратно,
+    # код 1 без строки out; прежнее встало не всё — код 1 без строки code, следующий проход доносит остаток.
     # Без журнала (ловушка первой половины, восстановление) .drop-code уходит здесь же.
-    local prev="$1" _rc=0 _kernel=0 drop="$INSTALL_DIR/.drop-code" f n
+    local prev="$1" _rc=0 _kernel=0 drop="$INSTALL_DIR/.drop-code" f n bad=""
     if ! prev_return_has step out; then
         prev_code_whole "$prev" || return 1
         # Ядро AmneziaWG и утилиты awg собраны по поставке новой версии до подмены
@@ -33,15 +35,15 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
         while IFS= read -r -d '' f; do
             n="${f##*/}"
             case "$n" in venv|.venvs|.prev-code|.hold-code|.prev-data|.release|.drop-code|install|awg-bot.sh) continue ;; esac
-            rm -rf "${drop:?}/$n"; mv -f "$f" "$drop/" 2>/dev/null || true
+            rm -rf "${drop:?}/$n"; mv -f "$f" "$drop/" 2>/dev/null || bad="${bad:-$f}"
         done < <(find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
-        if [[ -e "$INSTALL_DIR/install" || -L "$INSTALL_DIR/install" ]]; then
-            rm -rf "${drop:?}/install"; mv -f "$INSTALL_DIR/install" "$drop/" 2>/dev/null || true
+        if [[ -z "$bad" ]] && [[ -e "$INSTALL_DIR/install" || -L "$INSTALL_DIR/install" ]]; then
+            rm -rf "${drop:?}/install"; mv -f "$INSTALL_DIR/install" "$drop/" 2>/dev/null || bad="$INSTALL_DIR/install"
         fi
-        if [[ -e "$INSTALL_DIR/awg-bot.sh" ]]; then
-            rm -rf "${drop:?}/awg-bot.sh"; cp -p "$INSTALL_DIR/awg-bot.sh" "$drop/" 2>/dev/null || true
+        if [[ -z "$bad" && -e "$INSTALL_DIR/awg-bot.sh" ]]; then
+            rm -rf "${drop:?}/awg-bot.sh"; cp -p "$INSTALL_DIR/awg-bot.sh" "$drop/" 2>/dev/null || bad="$INSTALL_DIR/awg-bot.sh"
         fi
-        if ! prev_return_step step out; then
+        if [[ -n "$bad" ]] || ! prev_return_step step out; then
             # без строки out доводка не узнала бы, что источник уже можно брать по частям: подмена не идёт;
             # скрипт не уходил — его копия прочь
             rm -f "$drop/awg-bot.sh"
@@ -49,19 +51,28 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
             while IFS= read -r -d '' f; do mv -f "$f" "$INSTALL_DIR/" 2>/dev/null || true
             done < <(find "$drop" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
             rmdir "$drop" 2>/dev/null || true
-            warn "журнал возврата не пишется ($PREV_RETURN) — подмена кода остановлена, нынешний код на месте: освободи место и повтори"
+            if [[ -n "$bad" ]]; then
+                warn "нынешний код не уходит с места ($bad не переносится в $drop) — подмена кода остановлена, нынешний код на месте"
+            else
+                warn "журнал возврата не пишется ($PREV_RETURN) — подмена кода остановлена, нынешний код на месте: освободи место и повтори"
+            fi
             return 1
         fi
     fi
     if ! prev_return_has step code; then
         for n in awg-bot.sh install; do
-            if [[ -e "$prev/$n" || -L "$prev/$n" ]]; then mv -f "$prev/$n" "$INSTALL_DIR/" 2>/dev/null || true; fi
+            if [[ -e "$prev/$n" || -L "$prev/$n" ]]; then mv -f "$prev/$n" "$INSTALL_DIR/" 2>/dev/null || bad="${bad:-$prev/$n}"; fi
         done
         while IFS= read -r -d '' f; do
             n="${f##*/}"
             case "$n" in venv|.venvs|.prev-code|.hold-code|.prev-data|.release|.drop-code) continue ;; esac
-            mv -f "$f" "$INSTALL_DIR/" 2>/dev/null || true
+            mv -f "$f" "$INSTALL_DIR/" 2>/dev/null || bad="${bad:-$f}"
         done < <(find "$prev" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
+        if [[ -n "$bad" ]]; then
+            # строки code нет: следующий проход донесёт остаток (встало — из $prev уже ушло)
+            warn "прежний код встаёт не целиком ($bad не переносится в $INSTALL_DIR) — остаток прежнего — в $prev"
+            return 1
+        fi
         prev_return_step step code || true          # без строки доводка перенесёт пустой остаток и запишет её сама
     fi
     if [[ "${PR_ON:-0}" != "1" ]]; then rm -rf "$drop" "$prev"; fi

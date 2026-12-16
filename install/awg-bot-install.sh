@@ -825,6 +825,12 @@ if [[ "$INSTALLED" -eq 1 ]]; then
     [[ "$inst_role" != "server" || -e "$ETC_DIR/core/bot.env" ]] \
         || unfinished="установка не закончена: токен бота — sudo awg-bot reconfigure --bot, затем sudo awg-bot admin code"
     [[ -z "$unfinished" ]] || printf '%s[install:!]%s %s\n' "$c_err" "$c_off" "$unfinished" >&2
+    # Лежит план возврата прерванного обновления — в каталоге установки может быть не целая версия, и
+    # версия выше прочитана из неё. Лечит не установщик, а сам хост: запуск службы хоста повторяет возврат
+    if [[ -f /var/lib/awg-core/prev-return ]]; then
+        printf '%s[install:!]%s %s\n' "$c_err" "$c_off" \
+            "обновление прервано, и прежняя версия ещё не вернулась (план возврата лежит): устрани причину (journalctl -u awg-core) и запусти службу хоста — sudo systemctl start awg-core, она повторит возврат; снос с данными (пункт 2) — крайний случай" >&2
+    fi
     # шлюз обновляется только вместе с сервером AWG: пункт 1 у него — куда идти, выбор — отказ этими же словами
     gw_upd="Обновление — только с сервера AWG („⬆️ Обновления“ в его боте)"
     printf '\n%s[install]%s awg-bot уже установлен в %s: версия %s, в поставке %s. Что делаем?\n' \
@@ -950,8 +956,6 @@ if [[ -n "$SRC_ROOT" ]]; then
     chown -R root:root "$INSTALL_DIR"      # архив несёт uid машины, где собран
     chmod 0755 "$INSTALL_DIR"              # cp -a несёт и режим корня архива: код читают агент и бот (не root)
     rm -f "$INSTALL_DIR/.awg-bot-installer-tmp"    # отметка своего каталога распаковки — не часть поставки
-    # код на месте целиком: отметка «смесь двух версий» прошлого обновления (awg-bot.sh UPDATE_TORN) — прочь
-    rm -f /var/lib/awg-core/code-torn
     # архив и подпись, скачанные трубой в каталог распаковки, — тоже: `awg-bot update` без пути нашёл бы
     # этот архив рядом со скриптом и взял бы прежнюю поставку
     rm -f "$INSTALL_DIR/awg-bot.tgz" "$INSTALL_DIR/awg-bot.tgz.sig"
@@ -973,6 +977,9 @@ else
 fi
 [[ -f "$INSTALL_DIR/awg-bot.sh" ]] || die "в архиве нет awg-bot.sh — не та поставка?"
 chmod +x "$INSTALL_DIR/awg-bot.sh"
+# Код на месте целиком: план возврата прошлой установки и его исполнитель (awg-bot.sh PREV_RETURN,
+# PREV_RETURN_RUN) — прочь, иначе новая установка отдала бы любую команду исполнителю прошлой
+rm -rf /var/lib/awg-core/prev-return /var/lib/awg-core/prev-return.run /var/lib/awg-core/prev-return.run.part
 
 log "симлинк $SELF_LINK → $INSTALL_DIR/awg-bot.sh"
 ln -sf "$INSTALL_DIR/awg-bot.sh" "$SELF_LINK"

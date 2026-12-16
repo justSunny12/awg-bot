@@ -62,7 +62,7 @@ def test_an_unread_compat_line_of_the_installed_code_is_refused_by_word_before_t
         f'SELF_DIR="{tmp_path}"',
         'log() { echo "LOG $*"; }; die() { echo "DIE $*" >&2; exit 1; }; warn() { echo "WARN $*" >&2; }',
         "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",
-        "update_lock() { :; }; update_mark_clear() { :; }; jobs_probe() { :; }; prev_return_settle() { :; }",
+        "update_lock() { :; }; update_mark_clear() { :; }; jobs_probe() { :; }; prev_return_settle() { :; }; prev_return_left_refuse() { :; }",
         "update_signature_gate() { :; }; note_installed_digest() { :; }; ensure_resolver_sets() { :; }; ensure_fw_tools() { :; }",
         "confirm() { return 1; }",
         f'systemctl() {{ echo "systemctl $*" >> "{calls}"; [[ "$1" == stop ]] && exit 0; }}',

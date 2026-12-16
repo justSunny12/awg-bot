@@ -129,7 +129,7 @@ def test_an_update_with_the_data_wiped_then_the_named_reconfigure_ends_with_an_a
 
 def _gate_and_return(host: _Host, journal: Path) -> str:
     return (f'PREV_RETURN="{journal}"; install_gate() {{ echo install_gate >> "{host.log}"; }}; '
-            f'prev_return_settle() {{ echo prev_return_settle >> "{host.log}"; }}')
+            f'prev_return_settle() {{ echo prev_return_settle >> "{host.log}"; }}; prev_return_left_refuse() {{ :; }}')
 
 
 @pytest.mark.parametrize("token", [False, True], ids=["no-token", "token"])
@@ -168,7 +168,8 @@ def test_the_reconfigure_start_of_the_host_service_does_not_speak_for_the_agent(
 def _settle_to(host: _Host, journal: Path, version: str) -> str:
     """Доводка возврата кладёт в каталог кода версию `version`."""
     return (f'PREV_RETURN="{journal}"; prev_return_settle() {{ echo prev_return_settle >> "{host.log}"; '
-            f"echo '__version__ = \"{version}\"' > \"{host.inst}/awgbot/__version__.py\"; }}")
+            f"echo '__version__ = \"{version}\"' > \"{host.inst}/awgbot/__version__.py\"; }}; "
+            "prev_return_left_refuse() { :; }")
 
 
 def test_a_return_settled_to_another_version_stops_the_reconfigure_before_any_step(tmp_path):
@@ -190,3 +191,17 @@ def test_a_return_settled_to_the_same_version_goes_on(tmp_path):
     steps = host.reconfigure(extra=_settle_to(host, journal, "5.0.1"))
     assert not [s for s in steps if s.startswith("DIE")], steps
     _order(steps, ["prev_return_settle", "parts_users", "configure_topology"])
+
+
+def test_a_plan_that_did_not_bring_the_old_code_back_stops_the_reconfigure_before_any_step(tmp_path):
+    """Доводка не вернула прежний код (план обновления остался): над смесью версий перенастройка не идёт."""
+    host = _Host(tmp_path, token=True)
+    (host.inst / "awgbot" / "__version__.py").write_text('__version__ = "5.0.1"\n', encoding="utf-8")
+    journal = tmp_path / "prev-return"
+    journal.write_text("DUMMY\n", encoding="utf-8")
+    extra = (f'PREV_RETURN="{journal}"; CORE_START_WORDS=DUMMY; prev_return_settle() {{ echo prev_return_settle >> '
+             f'"{host.log}"; PR_LEFT=1; PR_VERSION=5.0.1; PR_PREV=5.0.0; }}\n'
+             + sh_func(SRC, "prev_return_left_refuse"))
+    steps = host.reconfigure(extra=extra, rc=1)
+    assert steps[-1].startswith("DIE") and str(journal) in steps[-1], steps
+    assert "parts_users" not in steps and "configure_topology" not in steps, steps

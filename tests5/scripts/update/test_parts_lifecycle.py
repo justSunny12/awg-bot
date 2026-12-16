@@ -88,7 +88,10 @@ def test_the_bot_and_the_agent_are_stopped_and_started_only_by_the_part_function
                "cmd_gw_join": ["is-active"],
                # отказ восстановления до остановки частей: работающий агент скажет причину из маркера только
                # новым процессом (замок установки занят — части ведёт обновление, их не трогают)
-               "restore_exit": ["try-restart"]}
+               "restore_exit": ["try-restart"],
+               # план обновления остался (прежний код не встал): запуск службы хоста снимает себя и запуск агента
+               # и бота заданием, не дожидаясь
+               "prev_return_hold_start": ["stop"]}
     seen: dict[str, set[str]] = {}
     for m in re.finditer(r"^([a-z_]+)\(\) \{.*?^\}$", SRC, re.S | re.M):
         for v in re.findall(r'systemctl\s+(?:--\S+\s+)*([a-z-]+)[^\n]*'
