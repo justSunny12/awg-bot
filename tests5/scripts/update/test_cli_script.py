@@ -282,11 +282,15 @@ def test_shell_scripts_are_executable(path: Path):
 
     Проверяем режим в ИНДЕКСЕ git, а не на диске: именно он определяет, что
     получит человек после клона, и именно он разъехался у harden_firewall.sh
-    (100644 против 100755 у соседей).
+    (100644 против 100755 у соседей). Дерево не под git (выгрузка `git archive` на
+    стенде) — режим на диске: архив несёт режимы дерева.
     """
     import subprocess
 
     rel = path.relative_to(SCRIPT.parent)
+    if not (SCRIPT.parent / ".git").exists():
+        assert path.stat().st_mode & 0o111 == 0o111, f"{rel}: нет бита исполнения"
+        return
     out = subprocess.run(["git", "ls-files", "-s", str(rel)],
                          cwd=SCRIPT.parent, capture_output=True, text=True)
     assert out.returncode == 0 and out.stdout.strip(), f"{rel} не в индексе git"

@@ -1706,6 +1706,17 @@ cmd_reconfigure() {
 # Части лежат в поставке рядом (install/lib) и читаются при разборе этого
 # файла: после подмены кода новый awg-bot.sh берёт и новые части (exec в
 # cmd_update). Сами по себе не запускаются.
+# Нечитаемая часть роняет разбор строкой bash («No such file») — следом строка о том, что это значит.
+# Ловушка — только на время чтения: дальше её ставят команды
+parts_unread() {  # выход посреди чтения частей: кода целиком на месте нет
+    if [[ -f "$PREV_RETURN" ]]; then
+        warn "код в $SELF_DIR неполон: не читается часть install/lib; лежит журнал возврата — запусти службу хоста awg-core"
+    else
+        warn "код в $SELF_DIR неполон: не читается часть install/lib — README, §9 «Обновление прервано»"
+    fi
+    exit 1                                  # взведённая — всегда отказ чтения, каким бы ни был `$?`
+}
+trap parts_unread EXIT
 . "$SELF_DIR/install/lib/parts.sh"
 . "$SELF_DIR/install/lib/guardboot.sh"
 . "$SELF_DIR/install/lib/update.sh"
@@ -1724,6 +1735,7 @@ cmd_reconfigure() {
 . "$SELF_DIR/install/lib/prevupd.sh"
 . "$SELF_DIR/install/lib/prevlink.sh"
 . "$SELF_DIR/install/lib/prevreturn.sh"
+trap - EXIT
 
 # ── host-режим: интерфейс на автозагрузке, мусор прежних версий — долой ───────
 ensure_host_autostart() {
@@ -2560,7 +2572,7 @@ case "$VERB" in
     # и восстановление из копии, оборванное вместе с хостом, — по его журналу, пока служба хоста не поднялась
     __update_guard)   if [[ "${1:-}" == "--start" ]]; then restore_settle_start; prev_return_settle_start || exit 1; fi
                       cmd_update_guard "$@" && _rc=0 || _rc=$?
-                      if [[ "${1:-}" == "--start" ]]; then parts_paused_left; prev_return_run_sweep; update_running_stale_drop; fi
+                      if [[ "${1:-}" == "--start" ]]; then parts_paused_left; prev_return_run_sweep; update_running_stale_drop; update_marks_part_drop; fi
                       update_mark_clear; exit "$_rc" ;;
     __update_commit)  cmd_update_commit      && _rc=0 || _rc=$?; update_mark_clear; exit "$_rc" ;;
     __update_revert)  cmd_update_revert "$@" && _rc=0 || _rc=$?; update_mark_clear; exit "$_rc" ;;

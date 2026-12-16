@@ -285,7 +285,7 @@ def test_the_plan_is_dropped_only_after_the_mark_of_the_second_half(tmp_path):
     post = dict(ln.split("=", 1) for ln in (box.root / "update-post").read_text(encoding="utf-8").splitlines())
     assert post["VERSION"] == "3.4.3" and post["PREV"] == "3.4.2"
     r = box.start()
-    assert "вторую половину обновления до v3.4.3 прервала перезагрузка — возвращаю v3.4.2" in r.stderr, r.stderr
+    assert "вторая половина обновления до v3.4.3 прервана — возвращаю v3.4.2" in r.stderr, r.stderr
     _back(box, before)
 
 
@@ -662,6 +662,55 @@ def test_the_mark_of_a_live_installer_stays(tmp_path):
         fcntl.flock(lock, fcntl.LOCK_EX)
         box.start()
     assert (box.root / "update-running").read_text(encoding="utf-8") == "4242\n"
+
+
+_PARTS = ("update-post.part", "update-guard.part", "prev-return.part")
+
+
+def test_unfinished_temporary_marks_go_at_service_start(tmp_path):
+    box, _ = _stacked(tmp_path)
+    for name in _PARTS:
+        (box.root / name).write_text("VERSION=3.4.3\n", encoding="utf-8")
+    box.start()
+    assert [n for n in _PARTS if (box.root / n).exists()] == []
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="нет flock: замок установки без него не берётся")
+def test_temporary_marks_of_a_live_installer_stay(tmp_path):
+    import fcntl
+    box, _ = _stacked(tmp_path)
+    for name in _PARTS:
+        (box.root / name).write_text("VERSION=3.4.3\n", encoding="utf-8")
+    with open(box.root / "update-guard.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        box.start()
+    assert [n for n in _PARTS if (box.root / n).exists()] == list(_PARTS)
+
+
+_UNREAD = "не читается часть install/lib"
+
+
+@pytest.mark.parametrize("journal", [False, True])
+def test_a_missing_part_is_named_after_the_shell_line(tmp_path, journal):
+    """Нечитаемая часть роняет разбор строкой bash — следом строка, что код неполон и что делать."""
+    box, _ = _stacked(tmp_path)
+    (box.inst / "install" / "lib" / "rollback.sh").unlink()
+    if journal:                                       # журнал без исполнителя: передавать некому
+        box.journal().write_text("WHO=update\n", encoding="utf-8")
+    r = box.run("__update_guard", "--start")
+    assert r.returncode != 0
+    line = [ln for ln in r.stderr.splitlines() if _UNREAD in ln]
+    assert len(line) == 1, r.stderr
+    assert ("awg-core" in line[0]) is journal, line
+
+
+def test_a_whole_code_says_nothing_about_parts(tmp_path):
+    """Ловушка чтения частей снята после чтения: прочие выходы, удачные и нет, этой строки не говорят."""
+    box, _ = _stacked(tmp_path)
+    r = box.start()
+    assert _UNREAD not in r.stderr + r.stdout
+    r = box.run("__no_such_verb")
+    assert r.returncode != 0 and _UNREAD not in r.stderr + r.stdout, r.stderr
 
 
 def test_a_killed_second_half_gets_the_parts_up_at_a_plain_service_start(tmp_path):
