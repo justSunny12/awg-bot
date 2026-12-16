@@ -25,7 +25,7 @@ import pytest
 
 from tests5.kit.shcases import all_cases
 from tests5.kit.shcases.resolver import MAINPID, bound
-from tests5.kit.shkit import SNAP, Case, ShkitError, dumps, rule, run_case
+from tests5.kit.shkit import SNAP, UTILS, Case, ShkitError, dumps, rule, run_case
 
 pytestmark = pytest.mark.unit
 
@@ -51,6 +51,17 @@ def test_case_names_are_unique():
     for c in CASES:
         assert c.path not in seen, f"два случая с одним эталоном: {c.path.name}"
         seen[c.path] = c
+
+
+def test_no_etalon_carries_a_message_of_a_base_utility():
+    """Сообщения базовых утилит (`touch`, `cp`, `rm` …) у BSD (macOS) и GNU (Linux) разные: эталон с таким сообщением
+    снят на одной системе и на другой всегда красный — случай прячет то, чего на хосте не бывает (нет каталога, файла)."""
+    import json
+    bad = []
+    for p in sorted(SNAP.rglob("*.json")):
+        err = json.loads(p.read_text(encoding="utf-8")).get("stderr", [])
+        bad += [f"{p.relative_to(SNAP)}: {ln}" for ln in err if ln.split(":", 1)[0] in UTILS]
+    assert bad == [], bad
 
 
 def test_there_is_no_etalon_without_a_case():

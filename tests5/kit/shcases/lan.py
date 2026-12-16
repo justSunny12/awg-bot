@@ -87,8 +87,9 @@ CASES = [
     _dom("sync.test-fails", ("sync", IN), seed={IN: SYNC_IN, **LISTS},
          rules=(rule("dnsmasq --test *", rc=1), *DIGS)),
     _dom("sync.lock-busy", ("sync", IN), seed={IN: SYNC_IN, **LISTS}, rules=(rule("flock -w 60 9", rc=1),)),
-    # адреса новых доменов «в туннель» без блокировки и рестарта
-    _dom("fill", ("fill", IN), seed={IN: "example.org\nexample.com\nnot a domain\nnews.example.net\n"},
+    # адреса новых доменов «в туннель» без блокировки и рестарта; каталог дополнений уже есть (его кладёт обвязка)
+    _dom("fill", ("fill", IN), seed={IN: "example.org\nexample.com\nnot a domain\nnews.example.net\n",
+                                     f"{D}/awg-gw-base.conf": "listen-address=127.0.0.1\n"},
          rules=(*DIGS, SNAPSET)),
     _dom("add", ("add", "https://www.Example.org/path", "example.ru", "bad_domain"), seed=LISTS,
          env={"AWG_HTML": "1"}, rules=(*DIGS, SNAPSET)),
