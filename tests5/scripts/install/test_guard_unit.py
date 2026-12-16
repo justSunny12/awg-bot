@@ -339,7 +339,7 @@ def test_uninstall_removes_the_unit_with_the_table(tmp_path, table):
     h.put(UNIT_REL, "[Unit]\n")
     if table:
         h.put(GUARD_FILE, "table inet awg_bot_guard {}\n")
-    r = _post(h, zone=None)
+    r = _post(h)
     assert r.returncode == 0, r.stdout + r.stderr
     assert _unit_gone(h), h.calls()
 
@@ -349,7 +349,7 @@ def test_uninstall_keeps_the_unit_when_the_table_is_kept(tmp_path):
     h = _Host(tmp_path)
     h.put(UNIT_REL, "[Unit]\n")
     h.put(GUARD_FILE, "table inet awg_bot_guard {}\n")
-    r = _post(h, zone=None)
+    r = _post(h)
     assert r.returncode == 0, r.stdout + r.stderr
     assert not [c for c in h.calls() if UNIT in c], h.calls()
 

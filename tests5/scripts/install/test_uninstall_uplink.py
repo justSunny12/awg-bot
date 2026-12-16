@@ -30,7 +30,7 @@ def _post(h: _Host, role: str, yes: str):
         else 'confirm() { echo "ASK $1"; return 1; }'
     prog = "\n".join(["set -uo pipefail", h.stubs(), core_globals("$R"),
                       f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"',
-                      f'SELF_PATH="{h.tmp}/self"', f"AWG_ROLE={role}", "unset AWG_ZONE_SCRIPT",
+                      f'SELF_PATH="{h.tmp}/self"', f"AWG_ROLE={role}",
                       tail_part(), _rooted(_func(CLI, "cmd_post_uninstall")), confirm, "cmd_post_uninstall"])
     return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                           env={"PATH": "/usr/bin:/bin"})

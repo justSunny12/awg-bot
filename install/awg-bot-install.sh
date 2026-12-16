@@ -654,12 +654,7 @@ wipe_previous() {
         # пользователей dummy не поднимает, и он остался бы насовсем
         ip link del awgdns0 2>/dev/null || true
         systemctl daemon-reload 2>/dev/null || true
-        # взаимный резерв серверов: зона (клоны, CAKE, ip rule, юниты и журнал гостя,
-        # хранилище с данными второй стороны), линк пары и его юнит — как awg-bot uninstall
-        if [[ -f "$INSTALL_DIR/install/reserve-zone-setup.sh" ]]; then
-            bash "$INSTALL_DIR/install/reserve-zone-setup.sh" --teardown >/dev/null 2>&1 || true
-            bash "$INSTALL_DIR/install/reserve-zone-setup.sh" --wipe >/dev/null 2>&1 || true
-        fi
+        # взаимный резерв серверов: линк пары и его юнит, юниты и журнал гостя — как awg-bot uninstall
         [[ -x /usr/local/sbin/reserve-pair-setup.sh ]] \
             && sh /usr/local/sbin/reserve-pair-setup.sh --down >/dev/null 2>&1 || true
         systemctl disable --now awg-pair.service awg-bot-guest.service awg-bot-guest-dns.service 2>/dev/null || true

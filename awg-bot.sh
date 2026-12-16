@@ -412,10 +412,8 @@
 #                          предупреждение называет, что убрать руками.
 #                          Что было до бота — интерфейсы awg с пользователями
 #                          на ВПС — остаётся. Линк пары резерва и гостевую
-#                          зону — без вопроса; зону — её же скриптом (копия
-#                          во временный каталог до удаления кода, хвосту — в
-#                          AWG_ZONE_SCRIPT): --teardown и --wipe снимают клоны,
-#                          CAKE, ip rule iif awggr-h, юниты и журнал гостя; концы
+#                          зону — без вопроса: ip rule iif awggr-h, юниты и
+#                          журнал гостя; концы
 #                          veth зоны у хоста (awggv-h, awggr-h, awggx-h) — явно,
 #                          до снятия пространства awg-guest; системный
 #                          пользователь гостевого экземпляра awg-guest (его
@@ -1919,11 +1917,6 @@ cmd_uninstall() {
     # (данные, обвязка роли, линк пары, зона — оставались на хосте).
     local tmp_dir; tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/awg-bot-uninstall.XXXXXX")"
     engine_copy "$tmp_dir"
-    # скрипт зоны резерва — рядом: хвост снимает зону им (CAKE, ip rule, журнал гостя)
-    local tmp_zone=""
-    if [[ -f "$INSTALL_DIR/install/reserve-zone-setup.sh" ]]; then
-        tmp_zone="$tmp_dir/reserve-zone-setup.sh"; cp "$INSTALL_DIR/install/reserve-zone-setup.sh" "$tmp_zone"
-    fi
     # снимок — своей функцией: копии базы, токена и ключей «рядом» лежат вне каталога установки
     prev_data_gone
     rm -rf "$INSTALL_DIR"
@@ -1931,7 +1924,7 @@ cmd_uninstall() {
     # exec ловушку выхода не зовёт: своя отметка — прочь здесь (замок fd 9 хвост держит до конца)
     update_mark_clear
     # bash явно: /tmp бывает смонтирован с noexec
-    AWG_ROLE="${role:-server}" AWG_ZONE_SCRIPT="$tmp_zone" AWG_UNINSTALL_DIR="$tmp_dir" \
+    AWG_ROLE="${role:-server}" AWG_UNINSTALL_DIR="$tmp_dir" \
         exec bash "$tmp_dir/awg-bot.sh" __post_uninstall
 }
 # Хвост: опциональная зачистка данных/секретов и обвязки роли (из /tmp-копии,
@@ -2140,13 +2133,6 @@ cmd_post_uninstall() {
             sh /usr/local/sbin/reserve-pair-setup.sh --down >/dev/null 2>&1 || true
             rm -f /usr/local/sbin/reserve-pair-setup.sh
         fi
-        # зона — её же скриптом (копия сделана до удаления кода): клоны, CAKE, ip rule,
-        # юниты и журнал гостя, хранилище; без копии — руками
-        if [[ -n "${AWG_ZONE_SCRIPT:-}" && -f "${AWG_ZONE_SCRIPT:-}" ]]; then
-            bash "$AWG_ZONE_SCRIPT" --teardown >/dev/null 2>&1 || true
-            bash "$AWG_ZONE_SCRIPT" --wipe >/dev/null 2>&1 || true
-            rm -f "$AWG_ZONE_SCRIPT"
-        fi
         systemctl disable --now awg-pair.service awg-bot-guest.service awg-bot-guest-dns.service 2>/dev/null || true
         systemctl stop awg-bot-guest-dns-reload.path awg-bot-guest-dns-reload.service 2>/dev/null || true
         systemctl stop systemd-journald@awg-guest.service 2>/dev/null || true
@@ -2158,7 +2144,7 @@ cmd_post_uninstall() {
         while ip rule del iif awggr-h 2>/dev/null; do :; done
         while ip rule del pref 151 2>/dev/null; do :; done     # транзит РФ второй стороны (reserve/rfpeer)
         rm -rf /run/awg-bot-guest /var/lib/awg-bot-guest /run/awg-bot/rsv /run/log/journal/*.awg-guest
-        userdel awg-guest 2>/dev/null || true             # пользователь гостевого экземпляра (заводит скрипт зоны)
+        userdel awg-guest 2>/dev/null || true             # пользователь гостевого экземпляра зоны
         # концы veth зоны у хоста — явно: пара уходит целиком, даже если пространство зоны после
         # снятия имени ещё кто-то держит (иначе интерфейс awggx-h оставался на хосте)
         local zv; for zv in awggv-h awggr-h awggx-h; do ip link del "$zv" 2>/dev/null || true; done

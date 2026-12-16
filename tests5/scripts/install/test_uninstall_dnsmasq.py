@@ -39,7 +39,7 @@ def _confirm(*, binding: bool = True) -> str:
 def _post(h: _Host, role: str, *, extra: str = "", **answers) -> subprocess.CompletedProcess:
     prog = "\n".join(["set -uo pipefail", h.stubs(), core_globals("$R"),
                       f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"',
-                      f'SELF_PATH="{h.tmp}/self"', f"AWG_ROLE={role}", "unset AWG_ZONE_SCRIPT",
+                      f'SELF_PATH="{h.tmp}/self"', f"AWG_ROLE={role}",
                       tail_part(), _rooted(_func(CLI, "cmd_post_uninstall")), _confirm(**answers), extra, "cmd_post_uninstall"])
     return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                           env={"PATH": "/usr/bin:/bin"})

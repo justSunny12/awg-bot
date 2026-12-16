@@ -36,7 +36,7 @@ def test_the_previous_configs_are_moved_out_with_0600_and_named(tmp_path):
     h = _Host(tmp_path)
     _plant(h)
     (h.root / "root").mkdir()
-    r = _post(h, zone=None)
+    r = _post(h)
     assert r.returncode == 0, r.stdout + r.stderr
     saved = _saved(h)
     assert len(saved) == 1 and saved[0].stat().st_mode & 0o777 == 0o700
@@ -53,7 +53,7 @@ def test_without_previous_configs_nothing_is_saved_and_nothing_said(tmp_path):
     h = _Host(tmp_path)
     h.put("/var/lib/awg-core/lists/drop.txt", "DUMMY\n")
     (h.root / "root").mkdir()
-    r = _post(h, zone=None)
+    r = _post(h)
     assert r.returncode == 0, r.stdout + r.stderr
     assert _saved(h) == []
     assert not [ln for ln in r.stdout.splitlines() if "awg-bot-iface-prev" in ln or "iface-prev" in ln], r.stdout
@@ -63,7 +63,7 @@ def test_without_previous_configs_nothing_is_saved_and_nothing_said(tmp_path):
 def test_when_they_cannot_be_moved_out_they_stay_and_the_rest_of_the_state_goes(tmp_path):
     h = _Host(tmp_path)
     _plant(h)                                   # /root нет — каталог для выноса не завести
-    r = _post(h, zone=None)
+    r = _post(h)
     assert r.returncode == 0, r.stdout + r.stderr
     calls = h.calls()
     assert "rm -rf /var/lib/awg-core" not in calls and not [c for c in calls if "iface-prev" in c], calls

@@ -111,11 +111,10 @@ def tail_part() -> str:
     return own_part() + "\n" + _rooted(_func(CLI, "iface_prev_out"))
 
 
-def _post(h: _Host, *, zone: str | None, role: str = "server") -> subprocess.CompletedProcess:
-    env_zone = f'AWG_ZONE_SCRIPT="{zone}"' if zone is not None else "unset AWG_ZONE_SCRIPT"
+def _post(h: _Host, *, role: str = "server") -> subprocess.CompletedProcess:
     prog = "\n".join(["set -uo pipefail", h.stubs(), core_globals("$R"),
                       f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"', tail_part(),
-                      f'SELF_PATH="{h.tmp}/self"', f"AWG_ROLE={role}", env_zone,
+                      f'SELF_PATH="{h.tmp}/self"', f"AWG_ROLE={role}",
                       _rooted(_func(CLI, "cmd_post_uninstall")), "cmd_post_uninstall"])
     return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                           env={"PATH": "/usr/bin:/bin"})

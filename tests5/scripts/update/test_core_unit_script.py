@@ -718,7 +718,7 @@ def test_uninstall_tail_takes_the_drop_table_and_the_core_state_down(tmp_path):
     вопроса: список в следующей установке был бы чужим."""
     from tests5.scripts._parts import _Host, _post
     h = _Host(tmp_path)
-    r = _post(h, zone=None)
+    r = _post(h)
     assert r.returncode == 0, r.stdout + r.stderr
     calls = h.calls()
     assert f"nft delete table {TABLE}" in calls, calls

@@ -32,7 +32,7 @@ def test_the_probes_go_from_the_own_config_and_the_foreign_config_stays_byte_for
     h = _Host(tmp_path)
     own, foreign = _plant(h, "/srv/awgconf")            # не каталог по умолчанию: из настроек
     before = foreign.read_bytes()
-    r = _post(h, zone=None)
+    r = _post(h)
     assert r.returncode == 0, r.stdout + r.stderr
     text = own.read_text(encoding="utf-8")
     assert "169.254.88." not in text and "192.0.2.2/32" in text, text
@@ -46,7 +46,7 @@ def test_a_directory_out_of_shape_in_the_settings_leaves_every_config_alone(tmp_
     put_core_env(h.tmp / "etc-awg-bot", "server", AWG_CORE_AWG_DIR="/etc")
     own = h.put("/host/etc/amnezia/amneziawg/awg0.conf", PROBE)    # каталог по умолчанию под корнем теста
     h.put("/var/lib/awg-core/iface/awg0.json", "{}")
-    r = _post(h, zone=None)
+    r = _post(h)
     assert r.returncode == 0, r.stdout + r.stderr
     assert own.read_text(encoding="utf-8") == PROBE
     assert [ln for ln in r.stdout.splitlines() if ln.startswith("WARN") and "не по форме" in ln], r.stdout

@@ -58,7 +58,7 @@ def _deletes(h: _Host) -> list[str]:
 def test_uninstall_without_the_transit_and_the_guard_table_removes_every_marked_permit(tmp_path):
     """Ни обвязки транзита (юнита, скрипта, линков), ни таблицы защиты — строки всё равно сняты."""
     h = _IptHost(tmp_path)
-    r = _parts._post(h, zone=None)
+    r = _parts._post(h)
     assert r.returncode == 0, r.stdout + r.stderr
     assert _deletes(h) == WANT, h.calls()
 
@@ -68,7 +68,7 @@ def test_uninstall_removes_the_permits_together_with_the_guard_table(tmp_path, y
     h = _IptHost(tmp_path)
     h.yes = yes
     h.put(GUARD_FILE, "table inet awg_bot_guard {}\n")
-    r = _parts._post(h, zone=None)
+    r = _parts._post(h)
     assert r.returncode == 0, r.stdout + r.stderr
     assert _deletes(h) == (WANT if yes else []), h.calls()
 
@@ -88,7 +88,7 @@ def test_a_failing_read_does_not_stop_the_uninstall(tmp_path):
     # как у awg-bot.sh: под `set -e` упавшее чтение цепочки не должно обрывать удаление
     prog = "\n".join(["set -euo pipefail", h.stubs(), core_globals("$R"),
                       f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"', f'SELF_PATH="{h.tmp}/self"',
-                      "AWG_ROLE=server", "unset AWG_ZONE_SCRIPT",
+                      "AWG_ROLE=server",
                       tail_part(), _rooted(_func(CLI, "cmd_post_uninstall")), "cmd_post_uninstall", 'echo "TAIL-DONE"'])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
     assert "TAIL-DONE" in r.stdout, r.stdout + r.stderr

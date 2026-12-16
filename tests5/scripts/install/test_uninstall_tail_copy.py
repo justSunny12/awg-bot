@@ -34,13 +34,12 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 def _stage(tmp: Path, *, role: str | None) -> Path:
-    """Каталог установки из настоящей поставки: awg-bot.sh, install/lib, скрипт зоны."""
+    """Каталог установки из настоящей поставки: awg-bot.sh, install/lib."""
     inst = tmp / "opt" / "awg-bot"
     (inst / "install" / "lib").mkdir(parents=True)
     shutil.copy(ROOT / "awg-bot.sh", inst / "awg-bot.sh")
     for lib in (ROOT / "install" / "lib").glob("*.sh"):
         shutil.copy(lib, inst / "install" / "lib" / lib.name)
-    (inst / "install" / "reserve-zone-setup.sh").write_text("# DUMMY zone script\n", encoding="utf-8")
     (tmp / "etc").mkdir()
     if role is not None:
         put_core_env(tmp / "etc", role)
@@ -61,7 +60,7 @@ def _uninstall(tmp: Path, *, role: str | None) -> tuple[subprocess.CompletedProc
         "userdel() { :; }",
         'warn() { echo "WARN $*" >&2; }; ok() { :; }; log() { :; }',
         # exec — журнал: настоящий хвост на машине прогона не запускается
-        f'exec() {{ {{ echo "role=$AWG_ROLE"; echo "zone=$AWG_ZONE_SCRIPT"; echo "dir=$AWG_UNINSTALL_DIR"; '
+        f'exec() {{ {{ echo "role=$AWG_ROLE"; echo "dir=$AWG_UNINSTALL_DIR"; '
         f'echo "argv=$*"; }} > "{seen}"; }}',
         core_funcs(CLI), _func(CLI, "install_role"), _func(CLI, "engine_copy"), _func(CLI, "cmd_uninstall"), GATE_OFF, "cmd_uninstall"])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
@@ -85,8 +84,6 @@ def test_the_tail_copy_runs_on_its_own_after_the_install_dir_is_gone(tmp_path):
     assert (copy.parent / "install" / "lib" / "update.sh").is_file()
     assert (copy.parent / "install" / "lib" / "rollback.sh").is_file()
     assert (copy.parent / "install" / "lib" / "release.sh").is_file()
-    assert got["zone"] and Path(got["zone"]).read_text(encoding="utf-8") == "# DUMMY zone script\n"
-    assert Path(got["zone"]).parent == copy.parent, "копия зоны — в том же каталоге, уходит вместе с ним"
     # копия читает свои части при разборе: запуск из постороннего каталога
     # должен дойти до разбора глагола, а не упасть на `. …/install/lib/…`
     run = subprocess.run(["bash", str(copy), "help"], capture_output=True, text=True, timeout=30,
@@ -120,7 +117,7 @@ def _tail(h: _Host, uninstall_dir: Path, *, ip_addr_fails: bool, extra: str = ""
         'setsid() { _j "setsid $*"; }',
         f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"',
         f'SELF_DIR="{uninstall_dir}"; SELF_PATH="{uninstall_dir}/awg-bot.sh"',
-        f'AWG_UNINSTALL_DIR="{uninstall_dir}"', "AWG_ROLE=server", "unset AWG_ZONE_SCRIPT",
+        f'AWG_UNINSTALL_DIR="{uninstall_dir}"', "AWG_ROLE=server",
         tail_part(), _rooted(_func(CLI, "cmd_post_uninstall")), "cmd_post_uninstall", "wait"])
     return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                           env={"PATH": "/usr/bin:/bin"})
@@ -196,7 +193,7 @@ def test_a_tail_not_run_from_its_temp_dir_removes_only_itself(probe_host, tmp_pa
         'setsid() { _j "setsid $*"; }',
         f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"',
         f'SELF_DIR="{prog_dir}"; SELF_PATH="{prog_dir}/awg-bot.sh"', f'AWG_UNINSTALL_DIR="{other}"',
-        "AWG_ROLE=server", "unset AWG_ZONE_SCRIPT",
+        "AWG_ROLE=server",
         tail_part(), _rooted(_func(CLI, "cmd_post_uninstall")), "cmd_post_uninstall", "wait"])],
         capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
     assert r.returncode == 0, r.stdout + r.stderr
