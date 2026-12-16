@@ -11,7 +11,7 @@ import os
 import signal
 import sqlite3
 import threading
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -85,7 +85,10 @@ def test_a_run_of_the_engine_leaves_no_info_lines_of_its_library(caplog):
         assert logging.getLogger("apscheduler.executors.default").isEnabledFor(logging.INFO)
         main._journal()
         engine.start()
-        engine.add_job(ran.set, "date", id="DUMMY.job", name="DUMMY.job")
+        # такт — как ставит продукт: повторяемое задание; разовое снимается потоком исполнителя после хода, и
+        # остановка, поставившая состояние до его замка, роняет этот поток (JobLookupError)
+        engine.add_job(ran.set, "interval", seconds=3600, next_run_time=datetime.now(timezone.utc), id="DUMMY.job",
+                       name="DUMMY.job", coalesce=True, max_instances=1, replace_existing=True)
         assert ran.wait(LIMIT_S), "ход исполнителя не случился"
         engine.shutdown(wait=True)
     finally:
