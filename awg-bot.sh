@@ -383,15 +383,15 @@
 #                          и его состояние /var/lib/awg-core — всегда, прежние
 #                          конфиги интерфейсов, принятых под управление
 #                          (iface-prev), прежде выносятся в
-#                          /root/awg-bot-iface-prev.XXXXXX, 0600, со строкой; пиры-
-#                          зонды 169.254.88.* и линки до шлюзов — только в
-#                          конфигах продукта каталога AWG из настроек; данные,
+#                          /root/awg-bot-iface-prev.XXXXXX, 0600, со строкой;
+#                          линки до шлюзов — только в конфигах продукта
+#                          каталога AWG из настроек; данные,
 #                          секреты, файервол и обвязка роли — по согласию: у шлюза
 #                          линк до сервера AWG, юнит и таблицы, /etc/awg-gw,
 #                          /var/lib/awg-gw, скрипты списков; у ВПС линки до
 #                          шлюзов, таблицы маршрутизации, резолвер пользователей и
 #                          резолвер админа). Юнит обвязки (у шлюза awg-link-gw,
-#                          awg-rsv-gw; у ВПС awg-bot-routing) — сам по себе
+#                          у ВПС awg-bot-routing) — сам по себе
 #                          повод предложить снятие; по согласию юниты обвязки
 #                          (у ВПС и экземпляры awg-link@) снимаются с
 #                          автозагрузки и удаляются и мимо её скриптов — копии
@@ -411,13 +411,7 @@
 #                          или имя не по форме — аплинк не трогается,
 #                          предупреждение называет, что убрать руками.
 #                          Что было до бота — интерфейсы awg с пользователями
-#                          на ВПС — остаётся. Линк пары резерва и гостевую
-#                          зону — без вопроса: ip rule iif awggr-h, юниты и
-#                          журнал гостя; концы
-#                          veth зоны у хоста (awggv-h, awggr-h, awggx-h) — явно,
-#                          до снятия пространства awg-guest; системный
-#                          пользователь гостевого экземпляра awg-guest (его
-#                          заводит скрипт зоны) — userdel.
+#                          на ВПС — остаётся.
 #                          Хвост — копия этого скрипта вместе с install/lib в
 #                          том же временном каталоге (AWG_UNINSTALL_DIR), каталог
 #                          убирается последним шагом.
@@ -1944,17 +1938,13 @@ cmd_post_uninstall() {
     # аплинку (awg-quick@<имя>.service.d/awg-gw.conf). Ровно один и имя по форме — это он; несколько
     # или имя не по форме — аплинк не трогается, человеку — что убрать руками
     local up_if="" up_conf="" drop_uplink="" up_unknown=""
-    # Сервер: каталог конфигов AWG из настроек и конфиги продукта в нём — до того, как настройки уйдут (вопрос
-    # ниже), тем же правилом, что у возврата и сноса установщиком: пиры-зонды и линки снимаются только в
-    # своих конфигах, чужой конфиг каталога не переписывается. Каталог в настройках не по форме — не трогаются
-    local own_dir="" own_names=""
+    # Сервер: каталог конфигов AWG из настроек — до того, как настройки уйдут (вопрос ниже), тем же правилом
+    # формы, что у возврата и сноса установщиком: линки до шлюзов снимаются по конфигам этого каталога.
+    # Каталог в настройках не по форме — не трогаются
+    local own_dir=""
     if [[ "${AWG_ROLE:-}" != "gateway" ]]; then
-        if own_dir="$(prev_data_awg_dir)"; then
-            own_names="$(prev_own_list "$own_dir")" || own_names=""
-        else
-            own_dir=""
-            warn "каталог конфигов AWG в настройках не по форме — пиры-зонды и линки до шлюзов в нём не сняты"
-        fi
+        own_dir="$(prev_data_awg_dir)" \
+            || { own_dir=""; warn "каталог конфигов AWG в настройках не по форме — линки до шлюзов в нём не сняты"; }
     fi
     if [[ "${AWG_ROLE:-}" == "gateway" ]]; then
         if [[ -f /etc/awg-gw/gateway.status ]]; then
@@ -1999,46 +1989,19 @@ cmd_post_uninstall() {
         confirm "Удалить $DATA_DIR (БД + бэкапы — НЕОБРАТИМО)?" n \
             && { rm -rf "$DATA_DIR" "$BOT_DATA_DIR"; ok "удалены $DATA_DIR и $BOT_DATA_DIR"; }
     fi
-    # пространство зондов кворума резерва (обе роли) и его конфиги — работа бота, прочь
-    ip netns del awg-quo 2>/dev/null || true
-    rm -rf /var/lib/awg-gw/quorum
-    if [[ "${AWG_ROLE:-}" != "gateway" ]]; then
-        # ВПС: пиры-зонды и второй адрес ответчика (169.254.88.0/24) на интерфейсах AWG — тоже работа бота;
-        # интерфейсы с пользователями остаются
-        local qf qi pub
-        while IFS= read -r qi; do
-            [[ "$qi" =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || continue
-            qf="$own_dir/$qi.conf"
-            [[ -f "$qf" ]] && grep -q '169\.254\.88\.' "$qf" || continue
-            while read -r pub _; do
-                [[ -n "$pub" ]] && awg set "$qi" peer "$pub" remove 2>/dev/null || true
-            done < <(awg show "$qi" allowed-ips 2>/dev/null | grep '169\.254\.88\.' || true)
-            # под pipefail упавший ip (интерфейса уже нет) иначе обрывал хвост
-            { ip -4 addr show dev "$qi" 2>/dev/null || true; } | awk '/inet 169\.254\.88\./{print $2}' \
-                | while read -r a; do ip addr del "$a" dev "$qi" 2>/dev/null || true; done
-            # umask 077: в конфиге приватный ключ интерфейса — копия не 0644 даже на миг
-            ( umask 077; awk -v RS= -v ORS='\n\n' '!/AllowedIPs *= *169\.254\.88\./' "$qf" \
-                | sed '/^Address *= *169\.254\.88\./d' > "$qf.tmp" ) && mv "$qf.tmp" "$qf"
-        done <<< "$own_names"
-    fi
     if [[ "${AWG_ROLE:-}" == "gateway" ]]; then
         # Обвязка шлюза — целиком работа бота: линк до сервера AWG, юнит
         # реассерта, таблицы (в них же SSH-фильтр шлюза), /etc/awg-gw,
         # /var/lib/awg-gw, скрипты списков. Аплинк здесь не трогается: он уходит
         # вместе с данными (выше и в конце).
         if [[ -x /usr/local/sbin/routing-gw-setup.sh || -d /etc/awg-gw || -d /var/lib/awg-gw \
-              || -f /etc/systemd/system/awg-link-gw.service || -f /etc/systemd/system/awg-rsv-gw.service \
+              || -f /etc/systemd/system/awg-link-gw.service \
               || -f /etc/systemd/system/awg-gw-dns.service || -f /etc/systemd/system/awg-gw-guard.service ]]; then
             warn "Найдена обвязка шлюза (линк до сервера AWG, юниты и таблицы, /etc/awg-gw, /var/lib/awg-gw)."
             if [[ -n "$up_conf" && -z "$drop_uplink" ]]; then
                 warn "Аплинк $up_if остаётся включённым, его конфиг с ключом устройства — на диске ($up_conf): он снимается только вместе с данными."
             fi
             if confirm "Снять её? (SSH-фильтр шлюза уйдёт вместе с таблицами — SSH снова станет открыт для всех адресов)" y; then
-                # линк к резерву (awgrsv, своя таблица и юнит) — остаток установок 4.2.x, снимается молча и
-                # раньше обвязки; каталог установки к этому моменту снят — копия скрипта в /usr/local/sbin
-                [[ -x /usr/local/sbin/reserve-gw-setup.sh ]] \
-                    && sh /usr/local/sbin/reserve-gw-setup.sh --remove >/dev/null 2>&1 || true
-                rm -f /usr/local/sbin/reserve-gw-setup.sh
                 [[ -x /usr/local/sbin/routing-gw-setup.sh ]] \
                     && sh /usr/local/sbin/routing-gw-setup.sh --rollback >/dev/null 2>&1 || true
                 rm -rf /etc/awg-gw /var/lib/awg-gw
@@ -2049,7 +2012,7 @@ cmd_post_uninstall() {
                 # свой резолвер VPN-транзита (каталог /etc/awg-gw/dns ушёл с /etc/awg-gw) — тоже; юнит загрузки
                 # таблицы при старте системы уходит с таблицей, оставленная обвязка остаётся с ним
                 local name
-                for name in awg-link-gw.service awg-rsv-gw.service awg-gw-dns.service awg-gw-guard.service; do
+                for name in awg-link-gw.service awg-gw-dns.service awg-gw-guard.service; do
                     [[ -f "/etc/systemd/system/$name" ]] || continue
                     systemctl disable --now "$name" 2>/dev/null || true
                     rm -f "/etc/systemd/system/$name"
@@ -2123,34 +2086,6 @@ cmd_post_uninstall() {
                 log "обвязка РФ-доступа оставлена. Снять вручную: sh /usr/local/sbin/routing-host-setup.sh --rollback"
             fi
         fi
-    fi
-    # Взаимный резерв серверов: линк пары, гостевая зона с хранилищем в памяти
-    # и её юниты — целиком работа бота; снимаем без вопроса (данных основы на
-    # диске нет, только шифротексты).
-    if [[ -x /usr/local/sbin/reserve-pair-setup.sh || -e /run/netns/awg-guest || -f /etc/amnezia/amneziawg/awgpair.conf \
-          || -f /etc/systemd/system/awg-bot-guest.service ]]; then
-        if [[ -x /usr/local/sbin/reserve-pair-setup.sh ]]; then
-            sh /usr/local/sbin/reserve-pair-setup.sh --down >/dev/null 2>&1 || true
-            rm -f /usr/local/sbin/reserve-pair-setup.sh
-        fi
-        systemctl disable --now awg-pair.service awg-bot-guest.service awg-bot-guest-dns.service 2>/dev/null || true
-        systemctl stop awg-bot-guest-dns-reload.path awg-bot-guest-dns-reload.service 2>/dev/null || true
-        systemctl stop systemd-journald@awg-guest.service 2>/dev/null || true
-        rm -f /etc/systemd/system/awg-pair.service /etc/systemd/system/awg-bot-guest.service \
-              /etc/systemd/system/awg-bot-guest-dns.service /etc/systemd/journald@awg-guest.conf
-        rm -f /etc/systemd/system/awg-bot-guest-dns-reload.path /etc/systemd/system/awg-bot-guest-dns-reload.service
-        rm -f /etc/amnezia/amneziawg/awgpair.conf /etc/amnezia/amneziawg/awgpair.conf.next /etc/amnezia/amneziawg/awgpair.conf.prev
-        if mountpoint -q /run/awg-bot-guest 2>/dev/null; then umount -l /run/awg-bot-guest 2>/dev/null || true; fi
-        while ip rule del iif awggr-h 2>/dev/null; do :; done
-        while ip rule del pref 151 2>/dev/null; do :; done     # транзит РФ второй стороны (reserve/rfpeer)
-        rm -rf /run/awg-bot-guest /var/lib/awg-bot-guest /run/awg-bot/rsv /run/log/journal/*.awg-guest
-        userdel awg-guest 2>/dev/null || true             # пользователь гостевого экземпляра зоны
-        # концы veth зоны у хоста — явно: пара уходит целиком, даже если пространство зоны после
-        # снятия имени ещё кто-то держит (иначе интерфейс awggx-h оставался на хосте)
-        local zv; for zv in awggv-h awggr-h awggx-h; do ip link del "$zv" 2>/dev/null || true; done
-        ip netns del awg-guest 2>/dev/null || true
-        systemctl daemon-reload 2>/dev/null || true
-        ok "линк пары и гостевая зона резерва сняты"
     fi
     # Firewall: снимаем ТОЛЬКО свою таблицу/файл (их ставит файервол продукта).
     # Снятие адресных drop'ов делает SSH снова открытым для всех — доступ к хосту

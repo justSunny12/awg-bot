@@ -44,7 +44,7 @@ def test_without_unit_files_nothing_is_disabled_by_name(tmp_path):
 def test_the_wiping_installer_takes_the_gateway_units_down_without_the_script(tmp_path, script):
     from tests5.scripts.install.test_uninstall_dnsmasq import _wipe_gw
     h = _Host(tmp_path)
-    names = ("awg-link-gw.service", "awg-rsv-gw.service", "awg-gw-dns.service")
+    names = ("awg-link-gw.service", "awg-gw-dns.service", "awg-gw-guard.service")
     for name in names:
         h.put(UNIT_DIR + name, "[Unit]\n")
     if script is not None:

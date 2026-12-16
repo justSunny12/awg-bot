@@ -5,7 +5,7 @@
 Сторож: юниты, которые пишут поставка (install/) и служба хоста
 (awgbot/core/unit), — против текста снятия; юнит, который ставится, а
 снятием не назван, — провал. Снятие мимо скрипта — прогоном хвоста с
-журналом вызовов (обвязка test_reserve_uninstall).
+журналом вызовов (обвязка tests5/scripts/_parts.py).
 
 Цена ошибки: после uninstall оставались файл юнита обвязки маршрутизации и его
 ссылка автозагрузки — на каждой загрузке юнит звал удалённый скрипт и падал, а
@@ -47,8 +47,7 @@ def _installed() -> set[str]:
 def test_the_guard_sees_the_units_the_product_puts():
     got = _installed()
     for name in ("awg-bot-routing.service", "awgbot-admin-dns.service", "awg-link@.service",
-                 "awg-pair.service", "awg-bot-guest.service", "awg-bot-guest-dns.service", "awg-link-gw.service",
-                 "awg-rsv-gw.service", "awg-gw-dns.service"):
+                 "awg-link-gw.service", "awg-gw-dns.service"):
         assert name in got, f"сторож не видит юнит {name}: {sorted(got)}"
 
 
@@ -98,12 +97,12 @@ def test_a_unit_file_alone_is_reason_enough_to_offer_the_removal(tmp_path):
 
 def test_the_gateway_units_go_even_without_the_scripts_that_removed_them(tmp_path):
     h = _Host(tmp_path)
-    for name in ("awg-link-gw.service", "awg-rsv-gw.service"):
+    for name in ("awg-link-gw.service", "awg-gw-dns.service"):
         h.put(UNIT_DIR + name, "[Unit]\n")
     r = _post(h, "gateway", yes=True)
     assert r.returncode == 0, r.stdout + r.stderr
     calls = h.calls()
-    for name in ("awg-link-gw.service", "awg-rsv-gw.service"):
+    for name in ("awg-link-gw.service", "awg-gw-dns.service"):
         assert f"systemctl disable --now {name}" in calls and f"rm -f {UNIT_DIR}{name}" in calls, calls
     assert "OK обвязка шлюза снята" in r.stdout
 

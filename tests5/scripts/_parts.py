@@ -42,7 +42,7 @@ def _rooted(body: str) -> str:
 
 
 class _Host:
-    """Временный корень и журнал вызовов; правило iif awggr-h стоит `rules` раз."""
+    """Временный корень и журнал вызовов; каждое правило ip rule стоит `rules` раз."""
 
     def __init__(self, tmp: Path, *, rules: int = 2):
         self.tmp = tmp
@@ -51,7 +51,6 @@ class _Host:
         self.log.write_text("", encoding="utf-8")
         self.rules = tmp / "rules"
         self.rules.write_text(f"{rules}\n", encoding="utf-8")
-        self.zone = tmp / "zone-copy.sh"
 
     def put(self, rel: str, text: str = "", *, exe: bool = False) -> Path:
         p = self.root / rel.lstrip("/")
@@ -61,20 +60,14 @@ class _Host:
             p.chmod(0o755)
         return p
 
-    def zone_script(self, *, fail: bool = False) -> Path:
-        self.zone.write_text(f'echo "zone $*" >> "{self.log}"\n' + ("exit 1\n" if fail else "exit 0\n"),
-                             encoding="utf-8")
-        return self.zone
-
     def stubs(self) -> str:
         log = self.log
         return "\n".join([
             f'R="{self.root}"',
             f'_j() {{ echo "$*" | sed "s#$R##g" >> "{log}"; }}',
             'rm() { _j "rm $*"; }', 'systemctl() { _j "systemctl $*"; }', 'nft() { _j "nft $*"; return 1; }',
-            'sh() { _j "sh $*"; }', 'umount() { _j "umount $*"; }', 'awg-quick() { _j "awg-quick $*"; }',
-            'userdel() { _j "userdel $*"; }',
-            'mountpoint() { return 0; }', 'setsid() { :; }',
+            'sh() { _j "sh $*"; }', 'awg-quick() { _j "awg-quick $*"; }',
+            'userdel() { _j "userdel $*"; }', 'setsid() { :; }',
             # ip rule del: правило снимается, пока стоит; остальное — журнал
             f'ip() {{ _j "ip $*"; if [ "$1 $2" = "rule del" ]; then n=$(cat "{self.rules}"); '
             f'[ "$n" -gt 0 ] || return 1; echo $((n - 1)) > "{self.rules}"; fi; return 0; }}',
@@ -92,7 +85,7 @@ class _Host:
 # ── awg-bot uninstall: хвост ────────────────────────────────────────────────
 
 # каталог конфигов AWG из настроек и конфиги продукта в нём — тем же правилом, что у возврата (хвост снятия
-# снимает пиры-зонды и линки только в своих конфигах)
+# снимает линки до шлюзов по конфигам этого каталога, установщик — интерфейсы продукта)
 OWN_FUNCS = ("prev_data_dir_ok", "prev_data_awg_dir", "iface_conf_names", "prev_own_is", "prev_own_list",
              "install_role", "yaml_get_in")
 

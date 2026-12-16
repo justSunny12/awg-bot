@@ -33,12 +33,7 @@
 #      и скрипты в /usr/local/sbin (аплинк НЕ трогается; вместе с
 #      аплинком шлюз снимает только `awg-bot uninstall` с удалением данных); у ВПС — ВСЁ, что поставил бот: линки до шлюзов и
 #      обвязка условной маршрутизации (их же --rollback), резолвер пользователей и
-#      резолвер админа, взаимный резерв (гостевая зона — её же скриптом
-#      --teardown и --wipe: клоны, CAKE, ip rule iif awggr-h, концы veth зоны у
-#      хоста awggv-h/awggr-h/awggx-h — явно, юниты и журнал
-#      гостя, хранилище с данными второй стороны; линк пары и awg-pair.service,
-#      rep.bin, пространство awg-guest, системный пользователь гостевого
-#      экземпляра awg-guest), интерфейсы awg продукта со всеми пирами (их
+#      резолвер админа, интерфейсы awg продукта со всеми пирами (их
 #      юниты awg-quick@ и конфиги — перечень и каталог из настроек отдаёт
 #      команда установки `awg-bot.sh __awg_own`, правилом возврата на прежнюю
 #      версию; общий ключ сервера wireguard_psk.key — свой и уходит с ними;
@@ -580,14 +575,7 @@ wipe_previous() {
         done
     fi
     rm -f "$SELF_LINK"
-    # пространство зондов кворума резерва (обе роли) — как awg-bot uninstall
-    ip netns del awg-quo 2>/dev/null || true
-    rm -rf /var/lib/awg-gw/quorum
     if [[ "$role" == "gateway" ]]; then
-        # постоянный линк к резерву (awgrsv, своя таблица и юнит) — раньше обвязки
-        [[ -x /usr/local/sbin/reserve-gw-setup.sh ]] \
-            && sh /usr/local/sbin/reserve-gw-setup.sh --remove >/dev/null 2>&1 || true
-        rm -f /usr/local/sbin/reserve-gw-setup.sh
         [[ -x /usr/local/sbin/routing-gw-setup.sh ]] \
             && sh /usr/local/sbin/routing-gw-setup.sh --rollback >/dev/null 2>&1 || true
         rm -rf /etc/awg-gw /var/lib/awg-gw
@@ -598,7 +586,7 @@ wipe_previous() {
         # пустоту; каталог резолвера /etc/awg-gw/dns ушёл с /etc/awg-gw. Системная служба dnsmasq и её
         # настройки не трогаются: на шлюзе ими может владеть OMV или его плагин
         local name
-        for name in awg-link-gw.service awg-rsv-gw.service awg-gw-dns.service awg-gw-guard.service; do
+        for name in awg-link-gw.service awg-gw-dns.service awg-gw-guard.service; do
             [[ -f "/etc/systemd/system/$name" ]] || continue
             systemctl disable --now "$name" 2>/dev/null || true
             rm -f "/etc/systemd/system/$name"
@@ -654,24 +642,6 @@ wipe_previous() {
         # пользователей dummy не поднимает, и он остался бы насовсем
         ip link del awgdns0 2>/dev/null || true
         systemctl daemon-reload 2>/dev/null || true
-        # взаимный резерв серверов: линк пары и его юнит, юниты и журнал гостя — как awg-bot uninstall
-        [[ -x /usr/local/sbin/reserve-pair-setup.sh ]] \
-            && sh /usr/local/sbin/reserve-pair-setup.sh --down >/dev/null 2>&1 || true
-        systemctl disable --now awg-pair.service awg-bot-guest.service awg-bot-guest-dns.service 2>/dev/null || true
-        systemctl stop awg-bot-guest-dns-reload.path awg-bot-guest-dns-reload.service 2>/dev/null || true
-        systemctl stop systemd-journald@awg-guest.service 2>/dev/null || true
-        rm -f /usr/local/sbin/reserve-pair-setup.sh /etc/systemd/system/awg-pair.service \
-              /etc/systemd/system/awg-bot-guest.service /etc/systemd/system/awg-bot-guest-dns.service \
-              /etc/systemd/journald@awg-guest.conf
-        rm -f /etc/systemd/system/awg-bot-guest-dns-reload.path /etc/systemd/system/awg-bot-guest-dns-reload.service
-        if mountpoint -q /run/awg-bot-guest 2>/dev/null; then umount -l /run/awg-bot-guest 2>/dev/null || true; fi
-        while ip rule del iif awggr-h 2>/dev/null; do :; done
-        while ip rule del pref 151 2>/dev/null; do :; done     # транзит РФ второй стороны (reserve/rfpeer)
-        rm -rf /run/awg-bot-guest /var/lib/awg-bot-guest /run/awg-bot/rsv /run/log/journal/*.awg-guest
-        userdel awg-guest 2>/dev/null || true             # пользователь гостевого экземпляра (заводит скрипт зоны)
-        # концы veth зоны у хоста — явно: пара уходит целиком, даже если пространство зоны ещё кто-то держит
-        local zv; for zv in awggv-h awggr-h awggx-h; do ip link del "$zv" 2>/dev/null || true; done
-        ip netns del awg-guest 2>/dev/null || true
         if [[ -n "$awg_dir" ]]; then
             local left=""
             while IFS= read -r name; do

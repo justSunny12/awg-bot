@@ -73,9 +73,6 @@ _HOST_PATHS = (
     "/etc/systemd/system/", "/usr/local/sbin/", "/etc/awg-gw", "/var/lib/awg-gw",
     "/etc/nftables.d/", "/etc/awgbot-dns",       # каталог AWG снос берёт из ответа установки (__awg_own)
     "/root/", "/etc/awg-bot/core/routing.env",
-    # взаимный резерв: зона, журнал и хранилище гостя — тоже под временный корень
-    "/etc/systemd/journald@awg-guest.conf", "/run/awg-bot-guest", "/var/lib/awg-bot-guest", "/run/awg-bot/rsv",
-    "/run/log/journal/",
     "/var/lib/awg-core/prev-return",           # план возврата прерванного обновления: подсказка перед меню
 )
 # одним проходом: иначе «/root/» из уже подставленного корня подменился бы ещё раз
@@ -114,7 +111,6 @@ class _Host:
             "awg-quick": 'echo "awg-quick $*" >> "$CALLS"',
             # ip хоста не трогаем: правила, пространства и линки — в журнал; `ip rule del` — «нет правила»
             "ip": 'echo "ip $*" >> "$CALLS"; [ "$1 $2" = "rule del" ] && exit 1; exit 0',
-            "umount": 'echo "umount $*" >> "$CALLS"',
             # mktemp у macOS не смотрит на TMPDIR — свой, чтобы не мусорить на хосте
             "mktemp": ('[ "$1" = -d ] || exit 2\n'
                        'd="$TMPDIR/mktemp.$$"; mkdir "$d" && echo "$d"'),

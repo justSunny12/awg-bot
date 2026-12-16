@@ -8,13 +8,12 @@
 во временный «каталог установки», а потом копия запускается сама по себе, из
 другого каталога (`help` — без действий на машине прогона). Плюс: снятие без
 core.env не падает молча под pipefail (роль — пусто, строка об этом), хвост
-под `set -e` доходит до конца, даже когда интерфейса зонда уже нет, и в конце
-убирает временный каталог целиком.
+под `set -e` доходит до конца, даже когда ip на каждый вызов отказывает, и в
+конце убирает временный каталог целиком.
 
 Цена ошибки: `awg-bot uninstall` снимает сервис и код, а данные и секреты не
-спрошены, линк шлюза и его юнит, обвязка РФ-доступа, линк пары, гостевая зона
-с расшифрованными данными основы в памяти, пространство зондов кворума и
-таблицы nft остаются на хосте; переустановка встаёт поверх мусора.
+спрошены, линк шлюза и его юнит, обвязка РФ-доступа и таблицы nft остаются
+на хосте; переустановка встаёт поверх мусора.
 """
 from __future__ import annotations
 
@@ -108,11 +107,10 @@ def test_the_role_reaches_the_tail_and_a_missing_core_env_is_not_a_silent_exit(t
 
 # ── хвост: под set -e до конца и уборка временного каталога ─────────────────
 
-def _tail(h: _Host, uninstall_dir: Path, *, ip_addr_fails: bool, extra: str = "") -> subprocess.CompletedProcess:
-    fail = "return 1" if ip_addr_fails else "return 0"
+def _tail(h: _Host, uninstall_dir: Path, *, extra: str = "") -> subprocess.CompletedProcess:
     prog = "\n".join([
         "set -euo pipefail", h.stubs(), core_globals("$R"), extra,
-        f'ip() {{ _j "ip $*"; [ "$1 $2" = "-4 addr" ] && {fail}; return 1; }}',
+        'ip() { _j "ip $*"; return 1; }',
         'awg() { return 0; }',
         'setsid() { _j "setsid $*"; }',
         f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"',
@@ -124,33 +122,28 @@ def _tail(h: _Host, uninstall_dir: Path, *, ip_addr_fails: bool, extra: str = ""
 
 
 @pytest.fixture()
-def probe_host(tmp_path):
+def tail_host(tmp_path):
     h = _Host(tmp_path)
     # каталог AWG по умолчанию (настройки его не называют) под корнем теста; интерфейс — свой: модель у службы хоста
-    h.put("/host/etc/amnezia/amneziawg/awg0.conf",
-          "[Interface]\nAddress = 10.8.1.1/24\nAddress = 169.254.88.1/24\n\n"
-          "[Peer]\nPublicKey = DUMMY\nAllowedIPs = 169.254.88.2/32\n").chmod(0o600)
+    h.put("/host/etc/amnezia/amneziawg/awg0.conf", "[Interface]\nAddress = 10.8.1.1/24\n").chmod(0o600)
     h.put("/var/lib/awg-core/iface/awg0.json", "{}")
     d = tmp_path / "awg-bot-uninstall.X"
     d.mkdir()
     return h, Path(str(d.resolve()))
 
 
-def test_the_tail_survives_a_vanished_probe_interface_under_errexit(probe_host):
-    """`ip -4 addr show dev …` упал (интерфейса уже нет) — под pipefail и set -e
-    конвейер обрывал хвост посреди зачистки."""
-    h, d = probe_host
-    r = _tail(h, d, ip_addr_fails=True)
+def test_the_tail_reaches_its_end_under_errexit_when_ip_fails(tail_host):
+    """Каждый вызов ip отказал (интерфейса или правила уже нет) — под pipefail и set -e хвост
+    не обрывается посреди зачистки."""
+    h, d = tail_host
+    r = _tail(h, d)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "OK Готово." in r.stdout, r.stdout
-    path = h.root / "host/etc/amnezia/amneziawg/awg0.conf"
-    assert "169.254.88." not in path.read_text(encoding="utf-8"), "пиры зондов и адрес ответчика остались в конфиге"
-    assert (path.stat().st_mode & 0o077) == 0, f"конфиг с приватным ключом стал {oct(path.stat().st_mode)}"
 
 
-def test_the_tail_removes_its_whole_temp_dir_last(probe_host):
-    h, d = probe_host
-    r = _tail(h, d, ip_addr_fails=False)
+def test_the_tail_removes_its_whole_temp_dir_last(tail_host):
+    h, d = tail_host
+    r = _tail(h, d)
     assert r.returncode == 0, r.stdout + r.stderr
     last = [c for c in h.calls() if c.startswith("setsid ")]
     assert last == [f"setsid sh -c sleep 1; rm -rf '{d}'"], last
@@ -161,30 +154,30 @@ def _cleanup_calls(h: _Host) -> list[str]:
 
 
 @pytest.mark.parametrize("started", [True, False], ids=["started", "refused"])
-def test_the_cleanup_goes_to_systemd_outside_the_login_session(probe_host, started):
+def test_the_cleanup_goes_to_systemd_outside_the_login_session(tail_host, started):
     """Под systemd уборка — отдельной службой: закрытый терминал её не снимает. systemd
     отказал — прежний путь."""
-    h, d = probe_host
+    h, d = tail_host
     (h.root / "run" / "systemd" / "system").mkdir(parents=True)
     rc = 0 if started else 1
-    r = _tail(h, d, ip_addr_fails=False, extra=f'systemd-run() {{ _j "systemd-run $*"; return {rc}; }}')
+    r = _tail(h, d, extra=f'systemd-run() {{ _j "systemd-run $*"; return {rc}; }}')
     assert r.returncode == 0, r.stdout + r.stderr
     run = f"systemd-run --no-block --collect --quiet /bin/sh -c sleep 1; rm -rf '{d}'"
     want = [run] if started else [run, f"setsid sh -c sleep 1; rm -rf '{d}'"]
     assert _cleanup_calls(h) == want, h.calls()
 
 
-def test_without_systemd_running_the_cleanup_keeps_the_old_path(probe_host):
+def test_without_systemd_running_the_cleanup_keeps_the_old_path(tail_host):
     """Программа есть, а systemd не запущен (контейнер) — к нему не обращаемся."""
-    h, d = probe_host
-    r = _tail(h, d, ip_addr_fails=False, extra='systemd-run() { _j "systemd-run $*"; }')
+    h, d = tail_host
+    r = _tail(h, d, extra='systemd-run() { _j "systemd-run $*"; }')
     assert r.returncode == 0, r.stdout + r.stderr
     assert _cleanup_calls(h) == [f"setsid sh -c sleep 1; rm -rf '{d}'"], h.calls()
 
 
-def test_a_tail_not_run_from_its_temp_dir_removes_only_itself(probe_host, tmp_path):
+def test_a_tail_not_run_from_its_temp_dir_removes_only_itself(tail_host, tmp_path):
     """Каталог в AWG_UNINSTALL_DIR — не каталог запущенной копии: целиком не сносим."""
-    h, _d = probe_host
+    h, _d = tail_host
     other = tmp_path / "other"
     other.mkdir()
     prog_dir = Path(str((tmp_path / "awg-bot-uninstall.X").resolve()))
@@ -217,13 +210,12 @@ def _teardown_steps(body: str) -> set[str]:
 def test_the_wiping_installer_takes_down_everything_the_uninstall_tail_does():
     """`wipe_previous` обещает «то же, что awg-bot uninstall с ответами «да»»:
     каждый шаг снятия хвоста (пространства, ip rule, скрипты обвязки с режимом
-    снятия, таблицы nft, юниты) есть и у сноса. Расхождение — линк к резерву
-    шлюза, пространство зондов кворума или правило транзита РФ второй стороны
-    переживали «удалить вместе с данными» и мешали чистой установке."""
+    снятия, таблицы nft, юниты) есть и у сноса. Расхождение — шаг снятия, который
+    переживал «удалить вместе с данными» и мешал чистой установке."""
     from tests5.scripts._parts import INSTALLER
     tail = _teardown_steps(_func(CLI, "cmd_post_uninstall"))
     wipe = _teardown_steps(_func(INSTALLER, "wipe_previous"))
-    assert {"ip netns del awg-quo", "ip rule del pref 151", "reserve-gw-setup.sh --remove"} <= tail, tail
+    assert {"routing-gw-setup.sh --rollback", "nft delete table inet awg_bot_dns"} <= tail, tail
     # dnsmasq шлюза при сносе выключает скрипт его обвязки по своей отметке (routing-gw-setup.sh --rollback):
     # хвост прячет от скрипта отметку и решает сам, снос отметку не прячет
     assert not tail - wipe - {"systemctl disable --now dnsmasq"}, f"снос установщиком не делает: {sorted(tail - wipe)}"
