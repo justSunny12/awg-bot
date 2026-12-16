@@ -132,7 +132,7 @@ def test_the_second_half_after_a_reboot_with_running_parts_stops_them_before_the
 
 def test_the_folder_for_the_old_code_is_made_before_the_parts_stop():
     body = sh_func(SRC, "cmd_update")
-    assert body.index('mkdir -p "$UPDATE_PREV"') < body.index("trap update_rescue EXIT") < body.index("parts_stop")
+    assert body.index('mkdir -p "$UPDATE_PREV"') < body.index("rescue_arm update_rescue") < body.index("parts_stop")
 
 
 def _rescue(tmp_path: Path, run_rc: int) -> tuple[subprocess.CompletedProcess, list[str]]:

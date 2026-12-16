@@ -484,7 +484,7 @@ def test_update_stops_the_service_only_when_nothing_can_fail_anymore(script):
     stop = upd.index("parts_stop")
     assert upd.index("tar xzf") < stop and upd.index("awg-kernel-install.sh") < stop
     assert "--no-same-owner" in upd and 'chown -R root:root "$src"' in upd, "владелец из архива — uid сборочной машины"
-    assert upd.index("prev_return_head_put update") < upd.index("trap update_rescue EXIT") < stop \
+    assert upd.index("prev_return_head_put update") < upd.index("rescue_arm update_rescue") < stop \
         < upd.index('cp -a "$src"/.')
     assert upd.index("trap - EXIT") < upd.index('exec "$INSTALL_DIR/awg-bot.sh" __post_update')
     assert "systemctl start" not in upd, "поднимать сервис после отказа — дело ловушки"
@@ -518,10 +518,6 @@ def test_update_rescue_puts_the_previous_code_back_and_starts_the_service(script
     assert not prev.exists() and not upd_tmp.exists()
     assert log.read_text(encoding="utf-8").splitlines() == ["systemctl start awg-agent", "systemctl is-enabled --quiet awg-bot",
                                                             "systemctl start awg-bot"]
-    # без отказа ловушка молчит
-    r = subprocess.run(["bash", "-c", prog.replace("\nfalse; update_rescue", "\ntrue; update_rescue")],
-                       capture_output=True, text=True, timeout=10, env={"PATH": "/usr/bin:/bin"})
-    assert "WARN" not in r.stdout
 
 
 # ── окружение рядом с рабочим и откат обновления целиком ─────────────────────
@@ -663,12 +659,17 @@ def test_post_update_rescue_brings_back_the_old_code_and_environment(script, tmp
         f"порядок ловушки: стоп бота, агента и core на новом коде, старт агента и бота на прежнем: {calls}"
 
 
-def test_post_update_rescue_after_a_clean_second_half_touches_nothing(script, tmp_path):
-    """Вторая половина прошла (код 0) — ловушка ничего не останавливает и код
-    не трогает: иначе каждое удачное обновление роняло бы core и бота."""
-    r, inst, prev, _, calls = _rescue(script, tmp_path, "true")
-    assert calls == [], f"ловушка тронула службы после удачного обновления: {calls}"
-    assert (inst / "awg-bot.sh").read_text(encoding="utf-8") == "new" and prev.exists()
+def test_a_clean_second_half_takes_its_trap_off_itself(script):
+    """Ловушка по коду выхода не решает (сигнал без обработчика давал ей 0): удачный конец второй половины
+    снимает её сам — иначе каждое удачное обновление роняло бы core и бота. Выход с успехом под взведённой
+    ловушкой — только эти два конца."""
+    body = _extract_func(script, "cmd_post_update")
+    armed = body.index("rescue_arm post_update_rescue")
+    assert armed < body.index("update_post_mark")
+    assert body.count("trap - EXIT") == 2
+    assert body.index("trap - EXIT") < body.index('die "запусти: sudo awg-bot reconfigure"')
+    assert body.rindex("trap - EXIT") < body.index('ok "Обновление завершено."')
+    assert not re.search(r"\bexit 0\b", body[armed:body.rindex("trap - EXIT")])
 
 
 # ── откат ниже 3.3.0: таблица адресов в туннеле ──────────────────────────────

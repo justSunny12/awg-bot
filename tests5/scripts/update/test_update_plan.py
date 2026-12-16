@@ -16,10 +16,13 @@ prev-return, install/lib/update.sh и prevreturn.sh).
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import os
 import shutil
+import signal
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -58,13 +61,16 @@ exec /bin/mv "$@"
 
 # Копии первой половины: CUT_CP=half-script — копия прежнего скрипта в .prev-code половиной; before — до
 # копирования нового; mid — новое легло без скрипта и с файлом-половиной; half-new — новый скрипт под
-# временным именем половиной. CUT_HOW: kill (по умолчанию) | fail (отказ cp) | int (Ctrl-C установщику)
+# временным именем половиной. CUT_HOW: kill (по умолчанию) | fail (отказ cp) | sig (сигнал CUT_SIG только
+# установщику, копия доходит до конца — только с before) | group (файл-признак CUT_FLAG и долгий сон: сигнал
+# группе шлёт тест)
 _CP = r'''#!/bin/sh
 half() { n=$(( $(wc -c < "$1") / 2 )); head -c "$n" "$1" > "$1.h"; /bin/mv "$1.h" "$1"; }
 cut() {
   case "$CUT_HOW" in
     fail) exit 1 ;;
-    int) kill -INT "$AWG_TEST_PID"; kill -INT $$; exit 1 ;;
+    sig) kill -"$CUT_SIG" "$AWG_TEST_PID"; return 0 ;;
+    group) : > "$CUT_FLAG"; /bin/sleep 30; exit 1 ;;
   esac
   kill -9 "$AWG_TEST_PID"; exit 1
 }
@@ -99,6 +105,13 @@ exit 0
 '''
 
 
+def _signals_default() -> None:
+    """Потомку — сигналы по умолчанию: под xdist на Linux INT у работника отведён, а отведённый на входе
+    сигнал bash ни перехватить, ни вернуть не может."""
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_DFL)
+
+
 class _Plan(_Box):
     """Стенд полного обновления: обе версии — настоящий скрипт с частями install/lib (исполнитель плана
     копирует их, блок передачи отдаёт ему исполнение), подставные mv, cp, rm и sync точек обрыва."""
@@ -121,7 +134,7 @@ class _Plan(_Box):
     def code(self, tag: str) -> bytes:
         return f"{unflat(self.script)}# {tag}\n".encode()
 
-    def run(self, *args: str, hold: str = "", keep: bool = True, env: dict | None = None) -> subprocess.CompletedProcess:
+    def _env(self, hold: str, keep: bool, env: dict | None) -> dict:
         full = {"PATH": f"{self.bin}:/usr/bin:/bin:/usr/sbin:/sbin", "CALLS": str(self.calls),
                 "HOME": str(self.tmp), "TMPDIR": str(self.tmp / "t"), "INST": str(self.inst),
                 "POST": str(self.root / "update-post"), "GUARD": str(self.root / "update-guard.part")}
@@ -130,8 +143,18 @@ class _Plan(_Box):
         if keep:
             full["AWG_UPDATE_KEEP"] = "1"
         full.update(env or {})
+        return full
+
+    def run(self, *args: str, hold: str = "", keep: bool = True, env: dict | None = None,
+            **kw) -> subprocess.CompletedProcess:
         return subprocess.run(["bash", str(self.inst / "awg-bot.sh"), *args], capture_output=True, text=True,
-                              timeout=60, env=full)
+                              timeout=60, env=self._env(hold, keep, env), preexec_fn=_signals_default, **kw)
+
+    def popen(self, *args: str, env: dict | None = None) -> subprocess.Popen:
+        """Установщик своей сессией (как из терминала): сигнал группе — как Ctrl-C."""
+        return subprocess.Popen(["bash", str(self.inst / "awg-bot.sh"), *args], stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, env=self._env("", True, env),
+                                preexec_fn=_signals_default, start_new_session=True)
 
     def hook(self, text: str) -> None:
         with (self.tmp / "hook.sh").open("a", encoding="utf-8") as f:
@@ -368,8 +391,7 @@ def test_the_first_half_drops_the_environment_record_of_the_dropped_old_code(tmp
 
 # ── ловушка первой половины — тем же исполнителем ───────────────────────────
 
-@pytest.mark.parametrize("how", ["stop-fails", "copy-fails", "move-fails", "no-moved-line", "post-mark-fails",
-                                 "interrupt"])
+@pytest.mark.parametrize("how", ["stop-fails", "copy-fails", "move-fails", "no-moved-line", "post-mark-fails"])
 def test_the_trap_of_the_first_half_returns_by_the_plan(tmp_path, how):
     box, before = _stacked(tmp_path)
     env: dict = {}
@@ -382,10 +404,8 @@ def test_the_trap_of_the_first_half_returns_by_the_plan(tmp_path, how):
     elif how == "no-moved-line":
         box.hook('prev_return_step() { [[ "${PR_ON:-0}" == "1" ]] || return 0; [[ "$*" != "step moved" ]] || return 1; '
                  'printf "%s\\n" "$*" >> "$PREV_RETURN"; }')
-    elif how == "post-mark-fails":
-        box.hook("update_post_mark() { return 1; }")
     else:
-        env = {"CUT_CP": "mid", "CUT_HOW": "int"}
+        box.hook("update_post_mark() { return 1; }")
     box.calls.write_text("", encoding="utf-8")
     r = box.run("update", str(box.tgz("3.4.3", "fourth")), env=env)
     assert r.returncode not in (0, -9), r.stdout + r.stderr
@@ -441,14 +461,124 @@ def test_a_temporary_folder_that_does_not_go_does_not_stop_the_update(tmp_path):
     assert box.whose() == "fourth" and box.guard()["VERSION"] == "3.4.3"
 
 
-def test_signals_are_not_turned_away_from_the_second_half(tmp_path):
-    """План не отводит сигналов: отвод пережил бы exec, и вторая половина с её минутами pip стала бы
-    непрерываемой. Ctrl-C во второй половине по-прежнему её прерывает."""
-    box, _ = _stacked(tmp_path)
-    box.hook('if [ "${1:-}" = "__post_update" ]; then '
-             'ensure_host_autostart() { kill -INT $$; echo "survived" >> "$CALLS"; }; fi')
+# ── сигнал установщику — обычный выход, ловушка возвращает ──────────────────
+
+_SIGS = {"INT": 130, "TERM": 143, "HUP": 129, "PIPE": 141}
+
+# вторая половина: точка обрыва — шаг перед сторожем (окружение уже новое); FIRST_HALF — то же в первой
+# половине на останове частей (план лежит, части стоят, перенос не начат)
+_SECOND = 'if [ "${1:-}" = "__post_update" ]; then ensure_host_autostart() { %s; }; fi'
+_FIRST = 'if [ "${1:-}" = "update" ]; then parts_down() { %s; }; fi'
+
+
+def _back_signalled(box: _Plan, before: dict, r: subprocess.CompletedProcess, code: int, *,
+                    words: bool = True) -> None:
+    """Прерванное обновление кончилось прежней версией: код выхода — обрыва, строка с ним, дерево и окружение
+    прежние, части подняты, следов возврата и отметок нет."""
+    assert r.returncode == code, r.stdout + r.stderr
+    if words:
+        assert f"обновление прервалось (код {code})" in r.stderr, r.stderr
+    log = box.log()
+    assert "systemctl start awg-agent" in log and "systemctl start awg-bot" in log, log
+    assert _tree(box.inst, (".prev-code",)) == before["tree"]
+    assert os.readlink(box.inst / "venv") == before["venv"]
+    for name in (".prev-code", ".drop-code", NEW_SCRIPT):
+        assert not (box.inst / name).exists(), name
+    for name in ("prev-return", "prev-return.run", "update-post", "update-running"):
+        assert not (box.root / name).exists(), name
+
+
+@pytest.mark.parametrize("sig", list(_SIGS))
+def test_a_signal_to_the_installer_in_the_first_half_returns_the_old_version(tmp_path, sig):
+    """Сигнал одному установщику, пока он ждёт копию нового кода: без обработчика INT выбрасывается (обновление
+    доходит до конца), TERM и HUP убивают с `$?` = 0 в ловушке — она выходила, ничего не вернув."""
+    box, before = _stacked(tmp_path)
+    box.calls.write_text("", encoding="utf-8")
+    r = box.run("update", str(box.tgz("3.4.3", "fourth")),
+                env={"CUT_CP": "before", "CUT_HOW": "sig", "CUT_SIG": sig})
+    _back_signalled(box, before, r, _SIGS[sig])
+    assert not (box.data / "update-aborted").exists()
+
+
+@pytest.mark.parametrize("sig", list(_SIGS))
+def test_a_signal_in_the_second_half_returns_the_old_version(tmp_path, sig):
+    box, before = _stacked(tmp_path)
+    box.hook(_SECOND % f"kill -{sig} $$; echo survived >> \"$CALLS\"")
+    box.calls.write_text("", encoding="utf-8")
     r = box.run("update", str(box.tgz("3.4.3", "fourth")))
-    assert r.returncode != 0 and "survived" not in box.log(), r.stdout + r.stderr
+    assert "survived" not in box.log()
+    _back_signalled(box, before, r, _SIGS[sig])
+    assert '"reverted"' in (box.data / "update-aborted").read_text(encoding="utf-8")
+
+
+def test_ctrl_c_to_the_group_returns_the_old_version(tmp_path):
+    """Как Ctrl-C в терминале: INT всей группе, пока установщик ждёт долгого потомка."""
+    box, before = _stacked(tmp_path)
+    flag = tmp_path / "copying"
+    box.calls.write_text("", encoding="utf-8")
+    proc = box.popen("update", str(box.tgz("3.4.3", "fourth")),
+                     env={"CUT_CP": "before", "CUT_HOW": "group", "CUT_FLAG": str(flag)})
+    try:
+        until = time.monotonic() + 30
+        while not flag.exists():
+            assert proc.poll() is None and time.monotonic() < until, "копия не началась"
+            time.sleep(0.05)
+        os.killpg(proc.pid, signal.SIGINT)
+        out, err = proc.communicate(timeout=60)
+    finally:
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+    _back_signalled(box, before, subprocess.CompletedProcess(proc.args, proc.returncode, out, err), 130)
+
+
+@pytest.mark.parametrize("half", ["first", "second"])
+def test_an_exit_with_code_zero_under_the_trap_still_returns(tmp_path, half):
+    """Взведённая ловушка — всегда обрыв: успешный путь снимает её сам."""
+    box, before = _stacked(tmp_path)
+    if half == "first":
+        box.hook(_FIRST % "exit 0")
+    else:
+        box.hook('if [ "${1:-}" = "__post_update" ]; then ensure_ping() { exit 0; }; fi')
+    box.calls.write_text("", encoding="utf-8")
+    r = box.run("update", str(box.tgz("3.4.3", "fourth")))
+    _back_signalled(box, before, r, 0)
+
+
+def test_a_second_ctrl_c_does_not_cut_the_return_of_the_second_half(tmp_path):
+    box, before = _stacked(tmp_path)
+    # второй INT — на первом шаге ловушки (останов частей), до плана возврата
+    box.hook('if [ "${1:-}" = "__post_update" ]; then '
+             'ensure_host_autostart() { AGAIN=1; kill -INT $$; }; '
+             'eval "_was_parts_stop() $(declare -f parts_stop | tail -n +2)"; '
+             'parts_stop() { if [ -n "${AGAIN:-}" ]; then AGAIN=""; kill -INT $$; fi; _was_parts_stop "$@"; }; fi')
+    box.calls.write_text("", encoding="utf-8")
+    r = box.run("update", str(box.tgz("3.4.3", "fourth")))
+    _back_signalled(box, before, r, 130)
+
+
+@pytest.mark.parametrize("half", ["first", "second"])
+def test_a_closed_terminal_does_not_cut_the_return(tmp_path, half):
+    """Закрытый терминал: записи в вывод и в поток ошибок отказывают, оболочка получает HUP. Первая строка
+    ловушки — проба вывода; без неё ловушка падала на ней под `set -e`. Вывода нет — сверка по файлам и журналу
+    вызовов (bash 3.2 отказавшую запись держит в буфере — О-861)."""
+    box, before = _stacked(tmp_path)
+    cut = ('printf "%s\\n" cut >> "$CALLS"; exec 1>&"$BROKEN_OUT" 2>&"$BROKEN_OUT"; kill -HUP $$; '
+           'echo survived >> "$CALLS"')
+    box.hook((_FIRST if half == "first" else _SECOND) % cut)
+    box.calls.write_text("", encoding="utf-8")
+    read_fd, write_fd = os.pipe()
+    broken = fcntl.fcntl(write_fd, fcntl.F_DUPFD, 32)
+    os.close(read_fd)
+    os.close(write_fd)
+    try:
+        r = box.run("update", str(box.tgz("3.4.3", "fourth")), env={"BROKEN_OUT": str(broken)},
+                    pass_fds=(broken,))
+    finally:
+        os.close(broken)
+    log = box.log()
+    assert "cut" in log and "survived" not in log, log
+    _back_signalled(box, before, r, 129, words=False)
 
 
 # ── цепочка: следующее звено на диске раньше, чем снято прежнее ──────────────
