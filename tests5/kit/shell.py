@@ -249,13 +249,64 @@ def tmp_env(tmp_path: str | os.PathLike[str], bin_dir: str | os.PathLike[str] | 
     return {"PATH": f"{bin_dir}:{path}", "TMPDIR": str(tmpdir)}
 
 
-def via_interpreter(argv: object) -> object:
-    """Скрипт поставки, извлечённый тестом в файл (`*.sh`), код запускает
-    напрямую — на macOS каждый такой новый файл проходит проверку первого
-    запуска. Здесь прямой запуск заменяется `sh <файл>`: `$0` тот же, проверки
-    нет. Прочие запуски — как есть."""
-    if (isinstance(argv, (list, tuple)) and argv and isinstance(argv[0], str)
-            and argv[0].endswith(".sh") and "/" in argv[0] and os.path.isfile(argv[0])
-            and not os.path.islink(argv[0])):
-        return ["/bin/sh", *argv]
-    return argv
+# ── macOS: инструменты хостов поставки из brew ───────────────────────────────
+# Хосты поставки — bash 5 и flock (util-linux); на macOS системный bash — 3.2, flock нет, а `/bin` закрыт
+# защитой системы. Тестам на macOS нужны они же из brew (`brew install bash flock`); подменяет запуски
+# `tests5/conftest.py`:
+# - запуск bash (`bash`, `/bin/bash`, `/usr/bin/bash` или скрипт с bash в первой строке) идёт bash 5;
+# - его PATH, если тест опирается на системные каталоги (`/usr/bin`, `/bin`), получает bash 5 первым
+#   (`bash` по имени внутри скриптов) и flock последним (подставные теста впереди). PATH из одних каталогов
+#   теста («на хосте нет flock») и запуски прочих программ — как их задал тест.
+_BREW = ("/opt/homebrew/bin", "/usr/local/bin")
+_SYSTEM_BASH = ("bash", "/bin/bash", "/usr/bin/bash")
+_SYSTEM_DIRS = {"/usr/bin", "/bin"}
+
+
+def brew_tool(name: str) -> str | None:
+    """Путь инструмента из brew или None."""
+    for d in _BREW:
+        p = os.path.join(d, name)
+        if os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def _first_line(path: str) -> bytes:
+    with open(path, "rb") as f:
+        return f.readline()
+
+
+class MacTools:
+    """bash 5 и flock из brew; каталоги со ссылками на них — перед PATH запуска и после него."""
+
+    def __init__(self, bash: str, flock: str):
+        self.bash = bash
+        self.front = tempfile.mkdtemp(prefix="awg-mac-bash-")
+        self.back = tempfile.mkdtemp(prefix="awg-mac-flock-")
+        os.symlink(bash, os.path.join(self.front, "bash"))
+        os.symlink(flock, os.path.join(self.back, "flock"))
+
+    def path(self, path: str) -> str:
+        """PATH bash-запуска: системные каталоги в нём есть — bash 5 первым, flock последним; иначе как есть."""
+        if not _SYSTEM_DIRS & set(path.split(":")):
+            return path
+        return f"{self.front}:{path}:{self.back}"
+
+    def argv(self, argv: object) -> tuple[object, bool]:
+        """Строка запуска и признак «это bash». bash по имени или системный — bash 5. Скрипт, извлечённый
+        тестом в файл (`*.sh`) и запущенный напрямую, на macOS проходит проверку первого запуска — он идёт
+        через интерпретатор своей первой строки (`$0` тот же, проверки нет); прочий файл с bash в первой
+        строке — через bash 5. Прочие — как есть."""
+        if not (isinstance(argv, (list, tuple)) and argv and isinstance(argv[0], str)):
+            return argv, False
+        head = argv[0]
+        if head in _SYSTEM_BASH or os.path.basename(head) == "bash":
+            return [self.bash, *argv[1:]], True
+        if "/" not in head or not os.path.isfile(head) or os.path.islink(head):
+            return argv, False
+        bash = b"bash" in _first_line(head)
+        if bash:
+            return [self.bash, *argv], True
+        if head.endswith(".sh"):
+            return ["/bin/sh", *argv], False
+        return argv, False

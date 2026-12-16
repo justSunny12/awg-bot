@@ -15,8 +15,6 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-import shutil
-import subprocess
 
 import pytest
 
@@ -125,14 +123,6 @@ _HANGUP = r'''
 '''
 
 
-def _bash_major() -> int:
-    """Старшая цифра того bash, которым обвязка запускает скрипт (первый по PATH после подставных)."""
-    bash = shutil.which("bash", path="/usr/bin:/bin")
-    assert bash
-    out = subprocess.run([bash, "-c", "echo ${BASH_VERSINFO[0]}"], capture_output=True, text=True, check=True)
-    return int(out.stdout)
-
-
 def _hung(host, cut: str, *args: str, **kw):
     """Как при закрытии PTY: в точке `cut` — в вызове без своего перенаправления (останов частей, запись
     журнала, запуск частей) — записи и в вывод, и в поток ошибок дальше отказывают, оболочка получает HUP."""
@@ -173,10 +163,7 @@ def test_a_warning_after_the_hangup_before_the_journal_cancels_the_rollback_and_
     assert r.returncode != 0 and host.whose() == "new" and host.snap.exists(), calls
     assert not (host.rootdir / "prev-return").exists(), calls
     assert "systemctl start awg-agent" in calls and "systemctl start awg-bot" in calls, calls
-    # bash 3.2 (Mac) после отказавшей записи встроенной команды буфер не сбрасывает: текст строки уходит в
-    # каждую следующую подстановку `$(…)`, и пути копий «рядом» складываются неверно. На хостах bash 5
-    if _bash_major() >= 5:
-        assert _left(host) == [], _left(host)
+    assert _left(host) == [], _left(host)
 
 
 # ── одна ловушка с останова служб; --forget после слова ─────────────────────

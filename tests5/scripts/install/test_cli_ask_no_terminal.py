@@ -20,7 +20,7 @@ import pytest
 
 from tests5.kit.shell import flat
 from tests5.scripts._parts import _func
-from tests5.scripts.update.test_cli_confirm import _bash
+from tests5.scripts.update.test_cli_confirm import OWN_TTY
 
 pytestmark = pytest.mark.unit
 
@@ -68,10 +68,10 @@ def test_the_topology_wizard_without_a_terminal_changes_nothing(no_tty, tmp_path
     assert app.read_text(encoding="utf-8") == text
 
 
+@OWN_TTY
 def test_with_a_terminal_ask_reads_the_answer_from_it():
-    """Терминал есть — ответ читается с него. Тот же приём, что у confirm: на macOS с
-    системным bash 3.2 он не доходит до чтения и пропускается; на стенде и хостах — bash 5."""
-    bash = _bash()
+    """Терминал есть — ответ читается с него. Тот же приём, что у confirm."""
+    bash = "bash"
     try:
         master, slave = os.openpty()
     except OSError:

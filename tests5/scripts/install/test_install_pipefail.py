@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from tests5.kit.shell import fake_cmd
-from tests5.scripts.install.test_install_existing import _HOST_PATHS, _HOST_RE, _Host, _existing_install_fragment, _lower_compat
+from tests5.scripts.install.test_install_existing import _HOST_PATHS, _HOST_RE, _Host, _existing_install_fragment
 
 pytestmark = pytest.mark.unit
 
@@ -130,8 +130,7 @@ def _remnant(tmp_path: Path, *, tty: str | None, yes: bool = False) -> tuple[sub
     if tty is not None:
         tty_path.write_text(tty + "\n", encoding="utf-8")
     assert "/dev/tty" in frag
-    frag = _lower_compat(frag.replace("/dev/tty", str(tty_path) if tty is not None else str(tmp_path / "нет" / "tty")),
-                         "__a")
+    frag = frag.replace("/dev/tty", str(tty_path) if tty is not None else str(tmp_path / "нет" / "tty"))
     inst = tmp_path / "opt" / "awg-bot"
     (inst / "awgbot").mkdir(parents=True)
     link = tmp_path / "awg-bot.link"
@@ -172,7 +171,7 @@ def test_the_menu_over_a_working_install_without_a_terminal_refuses_in_words(tmp
     for p in _HOST_PATHS:
         assert p in frag
     frag = _HOST_RE.sub(lambda m: f"{host.root}{m.group(0)}", frag)
-    frag = _lower_compat(frag.replace("/dev/tty", str(tmp_path / "нет" / "tty")), "__a")
+    frag = frag.replace("/dev/tty", str(tmp_path / "нет" / "tty"))
     prog = ("set -euo pipefail\n"
             f'INSTALL_DIR="{host.install}"; ETC_DIR="{host.etc}"; DATA_DIR="{host.data}"; SELF_LINK="{host.link}"\n'
             "c_info=''; c_err=''; c_off=''\n"

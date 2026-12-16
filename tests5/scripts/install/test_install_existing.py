@@ -23,19 +23,6 @@ ROOT = Path(__file__).resolve().parents[3]
 INSTALLER = ROOT / "install" / "awg-bot-install.sh"
 BOT_SCRIPT = ROOT / "awg-bot.sh"
 
-# bash 3.2 (macOS) не знает ${x,,}; на хостах поставки (Debian) bash 5. Подмену
-# делаем только там, где без неё фрагмент не разобрать, и только если строка
-# в коде есть — иначе тест молча гонял бы не то.
-_BASH_MAJOR = int(subprocess.run(["bash", "-c", "echo ${BASH_VERSINFO[0]}"],
-                                 capture_output=True, text=True).stdout.strip() or 0)
-
-
-def _lower_compat(text: str, var: str) -> str:
-    if _BASH_MAJOR >= 4:
-        return text
-    src = "${" + var + ",,}"
-    assert src in text, f"в фрагменте нет {src} — тест устарел"
-    return text.replace(src, f"$(printf '%s' \"${var}\" | tr '[:upper:]' '[:lower:]')")
 
 
 def _func(src: str, name: str) -> str:
@@ -230,7 +217,7 @@ class _Host:
             assert "{ : < /dev/tty; } 2>/dev/null" in frag
             frag = frag.replace("{ : < /dev/tty; } 2>/dev/null", f"{{ : < {self.tmp}/нет/tty; }} 2>/dev/null")
         assert "< /dev/tty" in frag
-        frag = _lower_compat(frag.replace("< /dev/tty", "<&3"), "__a")
+        frag = frag.replace("< /dev/tty", "<&3")
         ans = self.tmp / "answers"
         ans.write_text("".join(a + "\n" for a in answers), encoding="utf-8")
         extra_sh = " ".join(f'"{e}"' for e in extra)

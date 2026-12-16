@@ -12,6 +12,7 @@ import fcntl
 import os
 import select
 import subprocess
+import sys
 import termios
 
 import pytest
@@ -21,17 +22,9 @@ from tests5.kit.shell import flat
 pytestmark = pytest.mark.unit
 
 
-def _bash() -> str:
-    """bash не старше 4 (`${a,,}` в confirm): на macOS системный — 3.2, тест
-    там пропускается; на Linux-стенде и хостах поставки — bash 5."""
-    for cand in ("bash", "/opt/homebrew/bin/bash", "/usr/local/bin/bash"):
-        try:
-            v = subprocess.run([cand, "-c", "echo ${BASH_VERSINFO[0]}"], text=True, capture_output=True, timeout=10)
-        except OSError:
-            continue
-        if v.returncode == 0 and v.stdout.strip().isdigit() and int(v.stdout.strip()) >= 4:
-            return cand
-    pytest.skip("нет bash ≥ 4 — confirm использует ${a,,}")
+# Управляющий терминал из пары pty (setsid + TIOCSCTTY, затем /dev/tty): на macOS чтение не дожидается ответа
+# ни на каком bash — проверка идёт на Linux (стенд, хосты)
+OWN_TTY = pytest.mark.skipif(sys.platform == "darwin", reason="на macOS /dev/tty из пары pty ответа не читает")
 
 
 def _confirm_src() -> str:
@@ -42,7 +35,7 @@ def _confirm_src() -> str:
 
 def _run_without_tty(script: str) -> subprocess.CompletedProcess:
     """bash в новой сессии: управляющего терминала нет, /dev/tty не открывается."""
-    return subprocess.run([_bash(), "-c", _confirm_src() + "\n" + script], text=True, capture_output=True,
+    return subprocess.run(["bash", "-c", _confirm_src() + "\n" + script], text=True, capture_output=True,
                           stdin=subprocess.DEVNULL, start_new_session=True, timeout=20)
 
 
@@ -66,9 +59,10 @@ def test_without_a_terminal_an_omitted_default_means_no(no_tty):
     assert r.stdout.strip() == "rc=1" and r.stderr == "", r.stdout + r.stderr
 
 
+@OWN_TTY
 def test_with_a_terminal_confirm_still_asks_and_honours_the_answer():
     """Терминал есть — вопрос задаётся на нём и ответ важнее умолчания."""
-    bash = _bash()
+    bash = "bash"
     try:
         master, slave = os.openpty()
     except OSError:

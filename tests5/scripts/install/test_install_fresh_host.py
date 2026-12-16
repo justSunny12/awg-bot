@@ -123,8 +123,6 @@ class _Host:
 
     def run(self, role: str, token: str, *, answer: str = "", new_ver: str = "5.0.0") -> subprocess.CompletedProcess:
         frag = INSTALLER[INSTALLER.index(_START):INSTALLER.index(_END)].replace("< /dev/tty", "<&3")
-        # «${__a,,}» — bash 4+, на машине прогона может стоять 3.2: то же приведение регистра через tr
-        frag = frag.replace("${__a,,}", "$(printf '%s' \"$__a\" | tr '[:upper:]' '[:lower:]')")
         assert 'mkdir -p "$INSTALL_DIR" "$ETC_DIR" "$DATA_DIR"' in frag, "создание каталогов не найдено — разбор сломался"
         src_root = self.root.parent / "src"
         (src_root / "awgbot").mkdir(parents=True, exist_ok=True)

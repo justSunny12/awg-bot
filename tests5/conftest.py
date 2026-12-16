@@ -29,23 +29,39 @@ def _network_closed():
     assert not tried, "тест пытался выйти в сеть: " + "; ".join(tried)
 
 
-@pytest.fixture(autouse=True)
-def _sh_scripts_via_interpreter(monkeypatch):
-    """Скрипты поставки, извлечённые тестом в файл (`*.sh`), на macOS запускаются через `sh <файл>`:
-    прямой запуск каждого нового файла проходит проверку первого запуска (`tests5.kit.shell.via_interpreter`).
-    Подмены `subprocess.run` самих тестов это не трогает."""
-    import subprocess
+def _mac_tools():
+    """macOS: bash 5 и flock из brew — как на хостах поставки (`tests5.kit.shell.MacTools`). Нет — прогон
+    останавливается с подсказкой: на bash 3.2 и без flock тесты проверяли бы не то, что поедет на хост."""
     import sys
 
-    from tests5.kit.shell import via_interpreter
+    from tests5.kit.shell import MacTools, brew_tool
     if sys.platform != "darwin":
-        return
-    real = subprocess.run
+        return None
+    bash, flock = brew_tool("bash"), brew_tool("flock")
+    if not (bash and flock):
+        pytest.exit("на macOS тестам нужны bash 5 и flock из brew: brew install bash flock", returncode=4)
+    tools = MacTools(bash, flock)
+    os.environ["PATH"] = tools.path(os.environ.get("PATH", "/usr/bin:/bin"))
+    return tools
 
-    def run(*args, **kw):
-        if args:
-            args = (via_interpreter(args[0]), *args[1:])
-        elif "args" in kw:
-            kw["args"] = via_interpreter(kw["args"])
-        return real(*args, **kw)
-    monkeypatch.setattr(subprocess, "run", run)
+
+MAC = _mac_tools()
+
+
+@pytest.fixture(autouse=True)
+def _mac_launches(monkeypatch):
+    """Запуски bash тестом на macOS — bash 5 и flock из brew (правило — `tests5.kit.shell.MacTools`).
+    Окружение без PATH наследует уже правленый PATH процесса."""
+    import subprocess
+    if MAC is None:
+        return
+    real = subprocess.Popen
+
+    class Popen(real):
+        def __init__(self, args, *a, **kw):
+            args, bash = MAC.argv(args)
+            env = kw.get("env")
+            if bash and env is not None and "PATH" in env:
+                kw["env"] = {**env, "PATH": MAC.path(env["PATH"])}
+            super().__init__(args, *a, **kw)
+    monkeypatch.setattr(subprocess, "Popen", Popen)
