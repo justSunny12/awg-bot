@@ -27,7 +27,9 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import unflat
+import re
+
+from tests5.kit.shell import LIB_DIR, unflat
 from tests5.scripts.update.test_review_fixes_update_run import _Box, _exe
 
 pytestmark = pytest.mark.unit
@@ -746,6 +748,74 @@ def test_a_door_over_a_plan_that_does_not_come_back_refuses_and_starts_nothing(t
     assert box.whose() != "fifth" and not (box.root / "update-guard").exists()
     if door != "__update_revert":                     # отказ называет прерванное обновление, а не «журнал цел»
         assert "v3.4.3" in r.stderr.strip().splitlines()[-1], r.stderr
+
+
+# ── status над лежащим планом: строки о нём, без версии и инструмента агента, ничего не трогая ──
+
+# части активны: код 1 — только от плана
+_STATUS_HOOK = ('am_root() { :; }\ncli_tool() { echo "cli_tool $*" >> "$CALLS"; }\n'
+                'systemctl() { if [[ "$1" == is-active ]]; then echo active; return 0; fi; command systemctl "$@"; }')
+_PLAN_WORDS = re.search(r'^STATUS_PLAN_WORDS="([^"]+)"', (LIB_DIR / "prevreturn.sh").read_text(encoding="utf-8"),
+                        re.M).group(1)
+
+
+def _status(box: _Plan) -> tuple[subprocess.CompletedProcess, dict, list[str]]:
+    """status от root (инструмент агента — заглушкой в журнал вызовов): ответ, каталог установки и состояние
+    хоста до вызова, вызовы."""
+    box.hook(_STATUS_HOOK)
+    before = {"tree": _tree(box.inst), "root": _tree(box.root)}
+    box.calls.write_text("", encoding="utf-8")
+    r = box.run("status")
+    return r, before, box.log()
+
+
+def _untouched(box: _Plan, before: dict, log: list[str]) -> None:
+    assert _tree(box.inst) == before["tree"] and _tree(box.root) == before["root"]
+    assert not [c for c in log if c.split()[:2] in (["systemctl", "start"], ["systemctl", "stop"])], log
+    assert not [c for c in log if c.startswith("cli_tool")], log
+
+
+def test_status_over_a_plan_that_did_not_bring_the_old_code_back_names_it_and_skips_the_agent(tmp_path):
+    box, _ = _stacked(tmp_path)
+    box.cut("3.4.3", "fourth", env={"CUT_CP": "mid"})
+    box.run("rollback", env={"CUT_MV_BACK": "install"})
+    assert box.journal().is_file()
+    r, before, log = _status(box)
+    assert r.returncode == 1, r.stdout + r.stderr
+    said = [ln for ln in r.stdout.splitlines() if _PLAN_WORDS in ln]
+    assert len(said) == 1 and "v3.4.3" in said[0] and "v3.4.2" in said[0] and str(box.journal()) in said[0], r.stdout
+    tail = r.stdout.splitlines()[r.stdout.splitlines().index(said[0]) + 1:]
+    assert tail and "systemctl start awg-core" in tail[0], r.stdout          # что делать — следующей строкой
+    assert "No module named" not in r.stdout + r.stderr
+    _untouched(box, before, log)
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="нет flock: замок установки без него не берётся")
+def test_status_while_the_install_lock_is_held_does_not_read_the_plan_and_skips_the_agent(tmp_path):
+    box, _ = _stacked(tmp_path)
+    box.cut("3.4.3", "fourth", env={"CUT_CP": "mid"})
+    with open(box.root / "update-guard.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        r, before, log = _status(box)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert str(box.journal()) in r.stdout and _PLAN_WORDS not in r.stdout, r.stdout   # идёт — не «оборвано»
+    _untouched(box, before, log)
+
+
+def test_status_over_a_plan_of_another_form_leaves_it_and_skips_the_agent(tmp_path):
+    box, _ = _stacked(tmp_path)
+    box.cut("3.4.3", "fourth", env={"CUT_CP": "mid"})
+    box.journal().write_text("WHO=nobody\n", encoding="utf-8")
+    r, before, log = _status(box)
+    assert r.returncode == 1 and str(box.journal()) in r.stdout and _PLAN_WORDS not in r.stdout, r.stdout
+    _untouched(box, before, log)
+
+
+def test_status_without_a_plan_asks_the_agent_with_the_tree_version(tmp_path):
+    box, _ = _stacked(tmp_path)
+    r, _, log = _status(box)
+    assert "cli_tool status --tree 3.4.2" in log, log
+    assert r.returncode == 0 and "3.4.2" in r.stdout and _PLAN_WORDS not in r.stdout, r.stdout + r.stderr
 
 
 @pytest.mark.parametrize("point", ["copying", "post-mark-plan-left"])
