@@ -542,6 +542,33 @@ wipe_previous() {
             if [[ -f "$ipv_f" ]]; then ipv_has=1; fi
         done
     fi
+    # Обвязка сервера (линки, затем обвязка маршрутизации) снимается до сноса состояния службы хоста: в нём
+    # лежит журнал возврата на прежнюю версию, и по нему копия обвязки не идёт за скриптом резолвера в
+    # каталог установки — после оборванного обновления там может быть не целая версия, а уходит каталог
+    # последним. Журнал возврата убирается не раньше, чем отработал последний, кто по нему судит
+    local host_rolled=""
+    if [[ "$role" != "gateway" ]]; then
+        local f name routing_env
+        # линки — в каталоге AWG сносимой установки (её ответ __awg_own выше), а не по пути по умолчанию: в
+        # нестандартном каталоге их обвязка иначе осталась бы. Каталог не узнан — линки не трогаются, как и
+        # весь каталог AWG (строка об этом — ниже)
+        if [[ -n "$awg_dir" ]]; then
+            for f in "$awg_dir"/awglink*.conf; do
+                [[ -f "$f" ]] || continue
+                name="$(basename "$f" .conf)"
+                [[ -x /usr/local/sbin/routing-link-setup.sh ]] \
+                    && LINK_IF="$name" sh /usr/local/sbin/routing-link-setup.sh --rollback >/dev/null 2>&1 || true
+            done
+        fi
+        # значения обвязки (файл пишет core) — скрипту отката: своих умолчаний у него нет
+        routing_env="$(grep -E '^[A-Z0-9_]+=[A-Za-z0-9./:_-]*$' /etc/awg-bot/core/routing.env 2>/dev/null || true)"
+        # shellcheck disable=SC2086 # строки KEY=значение без пробелов — по слову на строку
+        if [[ -x /usr/local/sbin/routing-host-setup.sh ]] \
+                && env $routing_env sh /usr/local/sbin/routing-host-setup.sh --rollback >/dev/null 2>&1; then
+            host_rolled=1
+        fi
+        rm -f /usr/local/sbin/routing-link-setup.sh /usr/local/sbin/routing-host-setup.sh
+    fi
     if [[ -z "$ipv_has" ]]; then
         rm -rf /var/lib/awg-core
     else
@@ -584,27 +611,6 @@ wipe_previous() {
         # таблица файервола.
         # Пользователи после этого без доступа — об этом спрошено выше, отдельно.
         local f name
-        # линки — в каталоге AWG сносимой установки (её ответ __awg_own выше), а не по пути по умолчанию: в
-        # нестандартном каталоге их обвязка иначе осталась бы. Каталог не узнан — линки не трогаются, как и
-        # весь каталог AWG (строка об этом — ниже)
-        if [[ -n "$awg_dir" ]]; then
-            for f in "$awg_dir"/awglink*.conf; do
-                [[ -f "$f" ]] || continue
-                name="$(basename "$f" .conf)"
-                [[ -x /usr/local/sbin/routing-link-setup.sh ]] \
-                    && LINK_IF="$name" sh /usr/local/sbin/routing-link-setup.sh --rollback >/dev/null 2>&1 || true
-            done
-        fi
-        # значения обвязки (файл пишет core) — скрипту отката: своих умолчаний у него нет
-        local routing_env
-        routing_env="$(grep -E '^[A-Z0-9_]+=[A-Za-z0-9./:_-]*$' /etc/awg-bot/core/routing.env 2>/dev/null || true)"
-        local host_rolled=""
-        # shellcheck disable=SC2086 # строки KEY=значение без пробелов — по слову на строку
-        if [[ -x /usr/local/sbin/routing-host-setup.sh ]] \
-                && env $routing_env sh /usr/local/sbin/routing-host-setup.sh --rollback >/dev/null 2>&1; then
-            host_rolled=1
-        fi
-        rm -f /usr/local/sbin/routing-link-setup.sh /usr/local/sbin/routing-host-setup.sh
         # разрешения пересылки подсетей пользователей в чужой цепочке FORWARD: их хозяин — служба хоста,
         # она уже остановлена, и вернуть их некому. Снимаются все помеченные строки этой формы, с транзитом
         # и без, — спецификацией, не номером; ту же строку без метки ставит AmneziaWG — она не наша

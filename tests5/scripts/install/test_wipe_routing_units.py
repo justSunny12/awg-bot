@@ -56,3 +56,54 @@ def test_the_wiping_installer_takes_the_gateway_units_down_without_the_script(tm
         assert f"systemctl disable --now {name}" in calls and f"rm -f {UNIT_DIR}{name}" in calls, calls
     assert calls.index(f"rm -f {UNIT_DIR}awg-gw-dns.service") \
         < max(i for i, c in enumerate(calls) if c == "systemctl daemon-reload"), calls
+
+
+# ── снос при лежащем журнале возврата: обвязка сервера — до сноса состояния службы хоста ──────────────────────
+
+JOURNAL = "/var/lib/awg-core/prev-return"
+
+
+class _RealRm(_Host):
+    """`rm` не только пишет журнал, но и удаляет — только под временным корнем (иначе — одна строка журнала)."""
+
+    def stubs(self) -> str:
+        return super().stubs() + "\n" + (
+            'rm() { _j "rm $*"; local a; for a; do case $a in -*) ;; "$R"/*) ;; *) return 0;; esac; done; '
+            'command rm "$@"; }')
+
+
+def _copy_sees_the_journal(h: _Host) -> None:
+    """Копия обвязки в /usr/local/sbin: пишет, лежит ли журнал возврата в миг её вызова."""
+    j = h.root / JOURNAL.lstrip("/")
+    h.put(SCRIPT, f'#!/bin/sh\nif [ -f "{j}" ]; then s=seen; else s=gone; fi\necho "host-rollback $s $*" >> "{h.log}"\n',
+          exe=True)
+
+
+@pytest.mark.parametrize("iface_prev", [False, True], ids=["state-gone", "iface-prev-kept"])
+def test_the_routing_of_the_server_is_rolled_back_before_the_state_of_the_host_service_goes(tmp_path, iface_prev):
+    """Журнал возврата лежит в каталоге состояния службы хоста, и по нему копия обвязки не идёт за скриптом резолвера
+    в каталог установки (там после оборванного обновления может быть смесь версий): откат обвязки — раньше любого
+    сноса в этом каталоге, и при оставленных конфигах iface-prev тоже."""
+    h = _Host(tmp_path)
+    _copy_sees_the_journal(h)
+    h.put(JOURNAL, "WHO=update\n")
+    if iface_prev:
+        h.put("/var/lib/awg-core/iface-prev/awg0.conf", "[Interface]\n")
+    r = _wipe(h)
+    assert r.returncode == 0, r.stdout + r.stderr
+    calls = h.calls()
+    [roll] = [i for i, c in enumerate(calls) if c.startswith("host-rollback ")]
+    state = [i for i, c in enumerate(calls) if c.startswith("rm ") and "/var/lib/awg-core" in c]
+    assert state and roll < min(state), calls
+    assert calls[roll] == "host-rollback seen --rollback", calls
+
+
+def test_the_routing_copy_sees_the_journal_and_the_state_is_gone_after_the_wipe(tmp_path):
+    h = _RealRm(tmp_path)
+    _copy_sees_the_journal(h)
+    h.put(JOURNAL, "WHO=update\n")
+    r = _wipe(h)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "host-rollback seen --rollback" in h.calls(), h.calls()
+    assert not (h.root / "var/lib/awg-core").exists(), "каталог состояния службы хоста остался"
+    assert not (h.root / SCRIPT.lstrip("/")).exists(), "копия обвязки осталась"

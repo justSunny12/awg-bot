@@ -101,6 +101,8 @@ def test_an_explicit_resolver_script_is_run_even_with_the_journal(tmp_path):
 
 
 def test_the_rollback_with_the_journal_drops_the_intercept_by_hand(tmp_path):
+    """Путь сноса установщиком при лежащем плане: откат обвязки зовётся до сноса каталога состояния с журналом
+    (test_wipe_routing_units) — скрипт резолвера из каталога установки не исполняется, файл перехвата снят руками."""
     snap = run_case(_case("rollback.sbin-held"), tmp_path)
     assert snap["rc"] == 0, snap
     assert "<R>" + H.RESOLVER_MARK not in snap["tree"] and _resolver_runs(snap) == [], snap["stdout"]
