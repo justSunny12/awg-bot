@@ -533,7 +533,7 @@ wipe_previous() {
     ipv_out="$("$INSTALL_DIR/awg-bot.sh" __iface_prev_out 2>&1)" || ipv_rc=$?
     if [[ ( "$ipv_rc" -eq 0 || "$ipv_rc" -eq 3 ) && -n "$ipv_out" ]]; then printf '%s\n' "$ipv_out"; fi
     if [[ "$ipv_rc" -ne 0 ]]; then
-        for ipv_f in /var/lib/awg-core/iface-prev/*.conf; do
+        for ipv_f in /var/lib/awg-core/iface-prev/*.conf /var/lib/awg-core/iface-prev/*.conf.next; do
             if [[ -f "$ipv_f" ]]; then ipv_has=1; fi
         done
     fi
@@ -569,7 +569,7 @@ wipe_previous() {
     else
         log "прежние конфиги интерфейсов вынести не вышло — оставлены в /var/lib/awg-core/iface-prev (в них закрытые ключи)"
         # записи приёма — прочь: новая установка по ним сочла бы интерфейс принятым и прислала бы ложное событие
-        rm -f /var/lib/awg-core/iface-prev/*.json
+        rm -f /var/lib/awg-core/iface-prev/*.json /var/lib/awg-core/iface-prev/*.json.next
         for ipv_f in /var/lib/awg-core/* /var/lib/awg-core/.[!.]*; do
             if [[ ( -e "$ipv_f" || -L "$ipv_f" ) && "${ipv_f##*/}" != "iface-prev" ]]; then rm -rf "$ipv_f"; fi
         done

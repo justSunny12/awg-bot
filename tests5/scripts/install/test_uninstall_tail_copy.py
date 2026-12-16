@@ -133,12 +133,15 @@ def tail_host(tmp_path):
 
 
 def test_the_tail_reaches_its_end_under_errexit_when_ip_fails(tail_host):
-    """Каждый вызов ip отказал (интерфейса или правила уже нет) — под pipefail и set -e хвост
-    не обрывается посреди зачистки."""
+    """Согласие на снятие обвязки сервера, каждый вызов ip отказал (интерфейса уже нет) — под pipefail и set -e
+    хвост не обрывается посреди зачистки."""
     h, d = tail_host
-    r = _tail(h, d)
+    h.put("/usr/local/sbin/routing-host-setup.sh", "exit 0\n", exe=True)
+    h.put("/etc/systemd/system/awgbot-admin-dns.service", "[Unit]\n")
+    r = _tail(h, d, extra="confirm() { return 0; }")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "OK Готово." in r.stdout, r.stdout
+    assert "ip link del awgadmdns" in h.calls(), h.calls()
 
 
 def test_the_tail_removes_its_whole_temp_dir_last(tail_host):

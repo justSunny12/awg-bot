@@ -164,6 +164,8 @@ class Confs:
             # же записью, нигде не сохранены. Не выброшено ничего (принят собранный файл) — прежний файл и запись
             # приёма остаются от того приёма, которому было что выбросить
             kept = self.models.prev.keep(iface, raw, lost) if lost else None
+            if kept is None:
+                self.models.prev.unstage(iface)
             if rejected:
                 log.warning("интерфейс %s: пиров не по правилу при приёме модели из файла — %d, в модель не взяты",
                             iface, rejected)
@@ -179,7 +181,16 @@ class Confs:
 
     def left(self, iface: str) -> Left | None:
         """Что не взял последний приём модели интерфейса сервера из файла (`prev.Prev.left`); у шлюза — `None`."""
-        return None if self.models is None or not self.modelled(iface) else self.models.prev.left(iface)
+        if self.models is None or not self.modelled(iface):
+            return None
+        prev = self.models.prev
+        if not prev.loaded(iface):
+            # первое чтение в процессе: модель по форме, а файлы приёма под временными именами — обрыв между записью
+            # модели и переносом; под замком приёма — иначе перенос взял бы временные идущего приёма до его `hold`
+            with self._accept:
+                if not prev.loaded(iface) and self._stored(iface) is not None:
+                    prev.settle(iface)
+        return prev.left(iface)
 
     def _stored(self, iface: str) -> store.Model | None:
         """Модель с диска; не по форме этого выпуска — как её нет. Держаться её было бы некуда:

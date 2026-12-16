@@ -81,3 +81,18 @@ def test_an_out_dir_where_no_copy_landed_does_not_stay(tmp_path):
                        env={"PATH": "/usr/bin:/bin"})
     assert r.stdout.splitlines()[-1] == "rc=1", r.stdout + r.stderr
     assert _saved(h) == [] and (h.root / PREV.lstrip("/") / "awg0.conf").exists()
+
+
+def test_a_file_under_its_temporary_name_is_moved_out_too(tmp_path):
+    """Перенос принятого файла на своё имя не дошёл (обрыв службы хоста после записи модели): файл администратора
+    под временным именем выносится так же — иначе он уходит вместе с состоянием."""
+    h = _Host(tmp_path)
+    h.put(f"{PREV}/awg0.conf.next", TEXT).chmod(0o644)
+    h.put(f"{PREV}/awg0.json.next", "{}")
+    (h.root / "root").mkdir()
+    r = _post(h)
+    assert r.returncode == 0, r.stdout + r.stderr
+    saved = _saved(h)
+    assert len(saved) == 1 and [p.name for p in saved[0].iterdir()] == ["awg0.conf.next"]
+    f = saved[0] / "awg0.conf.next"
+    assert f.read_text(encoding="utf-8") == TEXT and f.stat().st_mode & 0o777 == 0o600

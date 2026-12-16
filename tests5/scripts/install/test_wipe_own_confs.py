@@ -350,3 +350,18 @@ def test_the_settings_are_read_once_for_the_whole_list(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert r.stdout.splitlines()[1:] == ["awg0"]
     assert reads.read_text().count("x") == 1, reads.read_text()
+
+
+def test_a_previous_config_only_under_its_temporary_name_stays_too(tmp_path):
+    """Перенос принятого файла на своё имя не дошёл: файл администратора лежит под временным именем — снос его не
+    стирает, временная запись приёма уходит вместе с записями."""
+    h = _Host(tmp_path)
+    h.put(f"{IPV}/awg0.conf.next", "DUMMY\n")
+    h.put(f"{IPV}/awg0.json.next", "{}")
+    h.put("/var/lib/awg-core/lists/drop.txt", "DUMMY\n")
+    r = _run(h, _bot(_awg(h), ipv=3))
+    assert r.returncode == 0, r.stdout + r.stderr
+    calls = h.calls()
+    assert "rm -rf /var/lib/awg-core" not in calls, calls
+    assert (h.root / IPV.lstrip("/") / "awg0.conf.next").exists()
+    assert not (h.root / IPV.lstrip("/") / "awg0.json.next").exists()

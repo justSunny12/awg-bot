@@ -19,11 +19,12 @@
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import os
 
 from awgbot.core.iface import left, store
-from awgbot.core.iface.prev import NEXT, Lost
+from awgbot.core.iface.prev import NEXT, Lost, Prev
 
 from tests5.kit.core import outcome
 from tests5.core.iface import _make as mk
@@ -226,6 +227,47 @@ def test_a_model_not_written_keeps_the_previous_accept_and_its_stamp(core_system
     finally:
         lazy.close()
     assert got is not None and got.stamp != first.stamp and got.keys == ("SaveConfig",)
+
+
+def test_a_break_between_the_model_and_the_move_gives_one_word_after_a_restart(core_system, core_as, core_env,
+                                                                              monkeypatch):
+    """Модель записана, служба хоста оборвана до переноса файлов приёма на свои имена: новый процесс ставит их на
+    места первым чтением записи — агент слышит о приёме один раз, отметкой этого приёма."""
+    _served(core_system)
+    monkeypatch.setattr(Prev, "hold", lambda self, iface, left: None)       # обрыв: `hold` не дошёл
+    core_as("agent").call("iface.addrs", iface="awg0")
+    monkeypatch.undo()
+    assert core_system.exists(MODEL) and core_system.exists(RECORD + NEXT) and not core_system.exists(RECORD)
+    stamp = json.loads(core_system.read(RECORD + NEXT))["stamp"]
+    lazy, caller = mk.start(core_env)
+    try:
+        got = _left(caller, accept=False)
+        again = _left(caller, accept=False)
+    finally:
+        lazy.close()
+    assert got is not None and got.stamp == stamp and again == got, "приём, модель которого записана, пропал"
+    assert core_system.exists(PREV) and core_system.exists(RECORD)
+    assert not core_system.exists(PREV + NEXT) and not core_system.exists(RECORD + NEXT)
+
+
+def test_an_accept_with_nothing_left_out_takes_the_temporaries_of_a_failed_one_away(core_system, core_as, core_env,
+                                                                                    monkeypatch):
+    """Приём не записал модель (временные легли), затем файл сменился собранным и принят без выброшенного: временные
+    прежнего приёма убраны — иначе после записи модели они встали бы на свои имена чужим приёмом."""
+    _served(core_system)
+    agent = core_as("agent")
+    staged = mk.stop_writes(core_system, MODEL, monkeypatch)
+    outcome.assert_refusal(agent.refused("iface.addrs", iface="awg0"), "failed", "write", path=MODEL)
+    core_system.remove(staged)
+    core_system.file(CONF, mk.conf_text(peers=(P1,)), 0o600)
+    assert _left(agent) is None
+    assert not core_system.exists(PREV + NEXT) and not core_system.exists(RECORD + NEXT)
+    lazy, caller = mk.start(core_env)
+    try:
+        assert _left(caller, accept=False) is None, "временные неудавшегося приёма встали на свои имена"
+    finally:
+        lazy.close()
+    assert not core_system.exists(PREV) and not core_system.exists(RECORD)
 
 
 def test_files_that_did_not_take_their_names_give_no_stamp_and_a_line(core_system, core_as, caplog):
