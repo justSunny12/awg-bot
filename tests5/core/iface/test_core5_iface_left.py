@@ -4,8 +4,9 @@
 повторный приём (модель сняли), которому есть что выбросить, — перезапись и новая отметка; приём собранного файла
 прежние файл и запись не трогает. Что модель не взяла — имена ключей `[Interface]` и `[Peer]`, число
 строк-комментариев и пиров не по правилу, без значений: строкой журнала и записью приёма в каждом ответе
-`conf_wait`; запись — только после записи модели. Прежний файл не записался — модели нет, конфиг не тронут, приём
-повторяется. Снятый интерфейс уносит прежний файл. Собранный файл несёт шапку; шапка и закомментированный параметр
+`conf_wait`; запись — только после записи модели: до неё оба файла лежат под временными именами, и отказ записи
+модели не оставляет второй отметки ни в процессе, ни после перезапуска службы хоста. Прежний файл не записался —
+модели нет, конфиг не тронут, приём повторяется. Снятый интерфейс уносит прежний файл и временные имена. Собранный файл несёт шапку; шапка и закомментированный параметр
 протокола модели — не выброшенное, и сверка «файл = модель» шапку правкой не считает.
 
 Цена ошибки: `PostUp` с маскарадом и пересылкой исчезает молча — после перезагрузки у пользователей нет
@@ -22,7 +23,7 @@ import logging
 import os
 
 from awgbot.core.iface import left, store
-from awgbot.core.iface.prev import Lost
+from awgbot.core.iface.prev import NEXT, Lost
 
 from tests5.kit.core import outcome
 from tests5.core.iface import _make as mk
@@ -165,8 +166,8 @@ def test_peers_off_the_rule_and_peer_keys_are_named_without_values(core_system, 
 def test_a_previous_file_that_cannot_be_written_leaves_no_model_and_the_config(core_system, core_as, monkeypatch):
     body = _served(core_system)
     agent = core_as("agent")
-    staged = mk.stop_writes(core_system, PREV, monkeypatch)
-    outcome.assert_refusal(agent.refused("iface.addrs", iface="awg0"), "failed", "write", path=PREV)
+    staged = mk.stop_writes(core_system, PREV + NEXT, monkeypatch)
+    outcome.assert_refusal(agent.refused("iface.addrs", iface="awg0"), "failed", "write", path=PREV + NEXT)
     assert not core_system.exists(MODEL), "модель принята без сохранённого прежнего файла"
     assert core_system.read(CONF) == body.encode(), "отказ записи тронул конфиг"
     core_system.remove(staged)
@@ -187,6 +188,68 @@ def test_a_model_that_cannot_be_written_gives_no_record_until_the_accept_succeed
     core_system.remove(staged)
     got = _left(agent)
     assert got is not None and _left(agent, accept=False) == got
+
+
+def test_a_model_not_written_and_a_restart_give_no_second_word(core_system, core_as, core_env, monkeypatch):
+    """Файлы приёма легли, модель — нет, служба хоста перезапущена: на своих именах записи нет, и приём, повторённый
+    новым процессом, — единственная отметка."""
+    _served(core_system)
+    staged = mk.stop_writes(core_system, MODEL, monkeypatch)
+    outcome.assert_refusal(core_as("agent").refused("iface.addrs", iface="awg0"), "failed", "write", path=MODEL)
+    assert not core_system.exists(PREV) and not core_system.exists(RECORD), "приём встал на место без модели"
+    lazy, caller = mk.start(core_env)
+    try:
+        assert _left(caller, accept=False) is None, "после перезапуска неудавшийся приём выглядит состоявшимся"
+        core_system.remove(staged)
+        got = _left(caller)
+        assert got is not None and _left(caller, accept=False) == got
+    finally:
+        lazy.close()
+    assert not core_system.exists(PREV + NEXT) and not core_system.exists(RECORD + NEXT)
+
+
+def test_a_model_not_written_keeps_the_previous_accept_and_its_stamp(core_system, core_as, core_env, monkeypatch):
+    body = _served(core_system)
+    agent = core_as("agent")
+    first = _left(agent)
+    record = core_system.read(RECORD)
+    core_system.file(CONF, mk.conf_text(peers=(P1,), extra_iface="SaveConfig = true\n"), 0o600)
+    core_system.remove(MODEL)
+    staged = mk.stop_writes(core_system, MODEL, monkeypatch)
+    outcome.assert_refusal(agent.refused("iface.addrs", iface="awg0"), "failed", "write", path=MODEL)
+    assert core_system.read(PREV) == body.encode() and core_system.read(RECORD) == record, "прежний приём затёрт"
+    lazy, caller = mk.start(core_env)
+    try:
+        assert _left(caller, accept=False) == first, "после перезапуска — не прежняя отметка"
+        core_system.remove(staged)
+        got = _left(caller)
+    finally:
+        lazy.close()
+    assert got is not None and got.stamp != first.stamp and got.keys == ("SaveConfig",)
+
+
+def test_files_that_did_not_take_their_names_give_no_stamp_and_a_line(core_system, core_as, caplog):
+    """Модель записана, а запись приёма на своё имя не встала: агенту отметки нет (на имени — не этот приём), журнал
+    говорит, где файлы."""
+    _served(core_system)
+    core_system.dir(RECORD, 0o700)                              # на месте имени записи — каталог: перенос откажет
+    with caplog.at_level(logging.WARNING, logger="awgbot.core"):
+        got = _left(core_as("agent"))
+    assert got is None, "отметка приёма, запись которого не встала на место"
+    assert core_system.exists(MODEL) and core_system.exists(RECORD + NEXT)
+    assert any(mk.CORE_STATE in r.getMessage() and "awg0" in r.getMessage() for r in caplog.records
+               if r.levelno == logging.WARNING), "журнал не сказал, где файлы приёма"
+
+
+def test_retire_takes_the_files_under_their_temporary_names_away(core_system, core_as, monkeypatch):
+    _served(core_system)
+    agent = core_as("agent")
+    staged = mk.stop_writes(core_system, MODEL, monkeypatch)
+    outcome.assert_refusal(agent.refused("iface.addrs", iface="awg0"), "failed", "write", path=MODEL)
+    assert core_system.exists(PREV + NEXT), "предусловие: принятый файл лежит под временным именем"
+    core_system.remove(staged)
+    agent.call("iface.retire", iface="awg0")
+    assert not core_system.exists(PREV + NEXT) and not core_system.exists(RECORD + NEXT), "временные имена остались"
 
 
 def test_retire_takes_the_saved_file_with_its_private_key_away(core_system, core_as):

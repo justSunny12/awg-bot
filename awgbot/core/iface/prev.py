@@ -7,11 +7,13 @@
 значений (`left.left_of`). Один раз на приём: чтения модели после приёма файлов не трогают; повторный приём (модель
 сняли снова) перезаписывает оба, если ему есть что выбросить. Приём, которому выбрасывать нечего (принят собранный
 файл — после возврата по снимку, восстановления копии), их не трогает: иначе собранный файл затёр бы прежний, ради
-которого они и лежат. Запись приёма в памяти процесса — только после записи модели: модель не записалась —
-приём повторится, и агент не услышит о нём дважды. Запись читает `conf_wait` (поле `left`): по отметке агент
+которого они и лежат. До записи модели оба файла ложатся рядом под временными именами (`<имя>.conf.next`,
+`<имя>.json.next`) и встают на свои только после неё: модель не записалась — на своих именах остаётся прежний приём
+(агент о нём уже слышал), приём повторится с новой отметкой, и агент не услышит о нём дважды — ни в этом процессе,
+ни после перезапуска службы хоста. Запись читает `conf_wait` (поле `left`): по отметке агент
 говорит о приёме один раз. Запись не прочитать или она не по форме — «выброшенного нет» (о приёме сказал журнал
-службы хоста), строкой журнала раз на интерфейс. Снятый интерфейс (`life.Life.retire`) уносит оба файла: в прежнем
-— закрытый ключ интерфейса, которого больше нет.
+службы хоста), строкой журнала раз на интерфейс. Снятый интерфейс (`life.Life.retire`) уносит оба файла и их
+временные имена: в прежнем — закрытый ключ интерфейса, которого больше нет.
 """
 from __future__ import annotations
 
@@ -29,6 +31,7 @@ from awgbot.core.os.host import Host, write_failed
 log = logging.getLogger("awgbot.core")
 
 FORMAT: Final = 1                        # форма записи приёма
+NEXT: Final = ".next"                    # временное имя файлов приёма до записи модели
 
 
 @dataclass(frozen=True)
@@ -50,9 +53,6 @@ class Prev:
         self._host: Final = host
         self._dir: Final = f"{state.rstrip('/')}/{PREV}"
         self._held: dict[str, Left | None] = {}   # запись приёма по интерфейсу: с диска — раз за жизнь процесса
-        # приём записал файлы, а модель ещё нет: запись на диске — не приём, пока модель не легла (не легла —
-        # приём повторится с новой отметкой, и прочитанная сейчас отметка дала бы агенту второе событие)
-        self._pending: set[str] = set()
         self._lock: Final = threading.Lock()
 
     def path(self, iface: str) -> str:
@@ -62,18 +62,16 @@ class Prev:
         return f"{self._dir}/{iface}.json"
 
     def keep(self, iface: str, raw: bytes, lost: Lost) -> Left:
-        """Принятый файл и запись приёма — на диск; ответ — что не взято. Зовётся, только когда взято не всё. Не
-        записаны — `failed{why: write, path}`: модель тогда не принимается, приём повторит следующая операция.
-        Запись в памяти процесса меняет `hold` — после записи модели."""
+        """Принятый файл и запись приёма — на диск под временными именами; ответ — что не взято. Зовётся, только
+        когда взято не всё. Не записаны — `failed{why: write, path}`: модель тогда не принимается, приём повторит
+        следующая операция. На свои имена и в память процесса их ставит `hold` — после записи модели."""
         stamp = secrets.token_hex(8)
-        path = self.path(iface)
-        with self._lock:
-            self._pending.add(iface)
+        path = self.path(iface) + NEXT
         try:
             self._host.mkdir(self._dir.rsplit("/", 1)[0], mode=0o700)
             self._host.mkdir(self._dir, mode=0o700)
             self._host.write(path, raw, mode=0o600)
-            path = self._record(iface)
+            path = self._record(iface) + NEXT
             self._host.write(path, json.dumps(_encode(stamp, lost), separators=(",", ":")).encode("utf-8"),
                              mode=0o600)
         except OSError as e:
@@ -82,24 +80,35 @@ class Prev:
                     peer_keys=lost.peer_keys, peers=lost.peers)
 
     def hold(self, iface: str, left: Left) -> None:
-        """Запись приёма, ставшая на диск (`keep`), — ответом `left`: модель записана, приём состоялся."""
+        """Модель записана, приём состоялся: файлы приёма (`keep`) — с временных имён на свои (принятый файл, затем
+        запись), запись — ответом `left`. Не встали — строка журнала, и запись в памяти остаётся прежней: на своём
+        имени лежит прежний приём, о котором агент уже слышал, и после перезапуска будет то же."""
+        try:
+            for name in (self.path(iface), self._record(iface)):
+                name = name.rsplit("/", 1)[1]
+                if not self._host.rename(self._dir, name + NEXT, name):
+                    raise FileNotFoundError(2, "No such file or directory")
+        except OSError as e:
+            log.warning("интерфейс %s: файлы приёма модели из файла не встали на свои имена (%s) — о выброшенных "
+                        "строках агенту не сказать; принятый файл — в %s", iface, e.strerror or e, self._dir)
+            return
         with self._lock:
             self._held[iface] = left
-            self._pending.discard(iface)
 
     def drop(self, iface: str) -> None:
-        """Интерфейс снят: прежний файл и запись приёма прочь (их нет — не отказ). Не убраны — `OSError`."""
+        """Интерфейс снят: прежний файл и запись приёма прочь, и под временными именами (их нет — не отказ). Не
+        убраны — `OSError`."""
         with self._lock:
             self._held.pop(iface, None)
-            self._pending.discard(iface)
-        self._host.remove(self.path(iface))
-        self._host.remove(self._record(iface))
+        for path in (self.path(iface), self._record(iface)):
+            self._host.remove(path)
+            self._host.remove(path + NEXT)
 
     def left(self, iface: str) -> Left | None:
         """Что не взял последний приём модели интерфейса из файла; приёма не было или не взято ничего — `None`."""
         with self._lock:
-            if iface in self._held or iface in self._pending:
-                return self._held.get(iface)
+            if iface in self._held:
+                return self._held[iface]
         got = self._load(iface)
         with self._lock:
             return self._held.setdefault(iface, got)   # приём посреди чтения с диска — его запись свежее
@@ -152,4 +161,4 @@ def _decode(d: dict[str, Any], path: str) -> Left | None:
                 peers=lost.peers)
 
 
-__all__ = ["FORMAT", "Lost", "Prev"]
+__all__ = ["FORMAT", "NEXT", "Lost", "Prev"]

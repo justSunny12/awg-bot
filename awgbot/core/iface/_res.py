@@ -10,7 +10,8 @@ from typing import Final
 
 PSK_NAME: Final = "wireguard_psk.key"            # общий ключ сервера в каталоге AWG (кладёт `awg-server-init.sh`)
 MODELS: Final = "iface"                          # модели интерфейсов сервера: `<state>/iface/<имя>.json`, 0600 в 0700
-# принятый в модель конфиг байт в байт и запись приёма: `<state>/iface-prev/<имя>.conf` и `<имя>.json`, 0600 в 0700 —
+# принятый в модель конфиг байт в байт и запись приёма: `<state>/iface-prev/<имя>.conf` и `<имя>.json`, 0600 в 0700
+# (до записи модели — с хвостом `.next`) —
 # не в каталоге конфигов AWG (тот — набор конфигов туннелей) и не рядом с моделями (их перечень — файлы `*.json`)
 PREV: Final = "iface-prev"
 UNIT: Final = "awg-quick@{}"                     # юнит интерфейса сервера
