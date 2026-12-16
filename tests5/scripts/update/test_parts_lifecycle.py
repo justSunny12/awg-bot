@@ -88,10 +88,7 @@ def test_the_bot_and_the_agent_are_stopped_and_started_only_by_the_part_function
                "cmd_gw_join": ["is-active"],
                # отказ восстановления до остановки частей: работающий агент скажет причину из маркера только
                # новым процессом (замок установки занят — части ведёт обновление, их не трогают)
-               "restore_exit": ["try-restart"],
-               # план обновления остался (прежний код не встал): запуск службы хоста снимает себя и запуск агента
-               # и бота заданием, не дожидаясь
-               "prev_return_hold_start": ["stop"]}
+               "restore_exit": ["try-restart"]}
     seen: dict[str, set[str]] = {}
     for m in re.finditer(r"^([a-z_]+)\(\) \{.*?^\}$", SRC, re.S | re.M):
         for v in re.findall(r'systemctl\s+(?:--\S+\s+)*([a-z-]+)[^\n]*'
@@ -101,8 +98,10 @@ def test_the_bot_and_the_agent_are_stopped_and_started_only_by_the_part_function
 
 
 def test_the_parts_are_stopped_only_where_the_code_changes_and_the_host_service_right_after():
-    """parts_stop — только пути смены кода; за ним везде, кроме отката из запуска службы хоста, — core_stop и
-    проверка, что части стоят (parts_down: их могла поднять операция службы хоста, начатая до её останова)."""
+    """parts_stop — только пути смены кода; за ним везде, кроме отката и удержания из запуска службы хоста, —
+    core_stop и проверка, что части стоят (parts_down: их могла поднять операция службы хоста, начатая до её
+    останова). Удержание (план остался) — за остановом частей сразу останов службы хоста заданием: это её
+    ExecStartPre, задание снимет его самого."""
     callers = {}
     for m in re.finditer(r"^([a-z_]+)\(\) \{.*?^\}$", SRC, re.S | re.M):
         lines = [ln.strip() for ln in m.group(0).splitlines()]
@@ -110,11 +109,14 @@ def test_the_parts_are_stopped_only_where_the_code_changes_and_the_host_service_
         if at and m.group(1) != "parts_stop":
             callers[m.group(1)] = [lines[i + 1:i + 3] for i in at]
     assert set(callers) == {"cmd_update", "post_update_rescue", "update_guard_rollback", "cmd_update_revert",
-                            "cmd_rollback", "parts_pause", "parts_down", "cmd_restore_yes"}, callers
+                            "cmd_rollback", "parts_pause", "parts_down", "cmd_restore_yes",
+                            "prev_return_hold_start"}, callers
+    hold = callers["prev_return_hold_start"]
+    assert len(hold) == 1 and hold[0][0] == 'systemctl stop --no-block "$CORE_SERVICE" 2>/dev/null || true', hold
     for name, after in callers.items():
         # восстановление из копии: между остановом частей и службы хоста — вход слияния агента, который
         # служба хоста не трогает; core_stop и parts_down идут следом за ним
-        if name not in ("parts_pause", "parts_down", "cmd_restore_yes"):
+        if name not in ("parts_pause", "parts_down", "cmd_restore_yes", "prev_return_hold_start"):
             assert after == [["core_stop", "parts_down"]], (name, after)
     body = re.search(r"^cmd_restore_yes\(\) \{.*?^\}$", SRC, re.S | re.M).group(0)
     assert re.search(r"^\s*parts_stop\n.*^\s*core_stop\n\s*parts_down$", body, re.S | re.M), body

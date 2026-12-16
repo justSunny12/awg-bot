@@ -471,17 +471,38 @@ def test_a_plan_removed_by_hand_gets_the_parts_up_at_the_next_service_start(tmp_
     assert not (box.root / "parts-paused").exists()
 
 
+# Части при запуске службы хоста: boot — стартовые задания агента и бота ждут службу хоста (inactive), признака
+# parts-paused нет, parts_pause их не трогает; paused — то же, но признак лежит; running — части работают
+_PARTS_AT_START = {
+    "boot": ("3", "inactive", False),
+    "paused": ("3", "inactive", True),
+    "running": ("", "", None),
+}
+
+
+@pytest.mark.parametrize("parts", list(_PARTS_AT_START))
 @pytest.mark.parametrize("point", ["moving-install-gone", "copying"])
-def test_a_service_start_that_does_not_bring_the_old_code_back_stops_itself_and_the_parts(tmp_path, point):
-    """Запуск службы хоста: прежний код не встал — план цел, запуск снимает себя и запуск агента и бота
-    заданием; причина снята — следующий запуск возвращает прежнюю версию целиком и поднимает части."""
+def test_a_service_start_that_does_not_bring_the_old_code_back_stops_itself_and_the_parts(tmp_path, point, parts):
+    """Запуск службы хоста: прежний код не встал — план цел, запуск останавливает бота, затем агента (с
+    ожиданием), последним ставит останов себя заданием и ждёт, пока юнит в activating; причина снята —
+    следующий запуск возвращает прежнюю версию целиком и поднимает части. При загрузке (частей не трогал
+    parts_pause) остановов ровно три: останов своего юнита первым убил бы того, кто ставит остальные."""
     box, before = _stacked(tmp_path)
     box.cut("3.4.3", "fourth", **_POINTS[point])
+    rc, state, paused = _PARTS_AT_START[parts]
+    if paused is not None:
+        (box.root / "parts-paused").unlink(missing_ok=True)
+        if paused:
+            (box.root / "parts-paused").write_text("", encoding="utf-8")
     box.calls.write_text("", encoding="utf-8")
     # юнит в activating, пока задание останова его не снимет: первый опрос — activating, второй — уже нет
     real = box.bin / "systemctl.real"
     (box.bin / "systemctl").rename(real)
-    _exe(box.bin / "systemctl", '#!/bin/sh\n'
+    parts_case = (f'case "$*" in "is-active --quiet awg-agent"|"is-active --quiet awg-bot") '
+                  f'echo "systemctl $*" >> "$CALLS"; exit {rc} ;;\n'
+                  f'"show -p ActiveState --value awg-agent"|"show -p ActiveState --value awg-bot") '
+                  f'echo "systemctl $*" >> "$CALLS"; echo {state}; exit 0 ;; esac\n') if rc else ""
+    _exe(box.bin / "systemctl", '#!/bin/sh\n' + parts_case +
          'if [ "$*" = "show -p ActiveState --value awg-core" ]; then echo "systemctl $*" >> "$CALLS"; '
          'n=$(cat "$CALLS.act" 2>/dev/null || echo 0); echo $((n + 1)) > "$CALLS.act"; '
          '[ "$n" -eq 0 ] && echo activating || echo deactivating; exit 0; fi\n'
@@ -490,9 +511,15 @@ def test_a_service_start_that_does_not_bring_the_old_code_back_stops_itself_and_
     assert r.returncode == 1, r.stdout + r.stderr
     _left(box, r)
     log = box.log()
-    stop = log.index("systemctl stop --no-block awg-core awg-agent awg-bot")
+    stops = _stops(log)
+    hold = ["systemctl stop awg-bot", "systemctl stop awg-agent", "systemctl stop --no-block awg-core"]
+    if parts == "boot":
+        assert stops == hold, log
+    else:
+        assert stops == hold[:2] + hold, log
+    stop = log.index("systemctl stop --no-block awg-core")
     # выход раньше задания останова дал бы ExecStart на смеси — процесс ждёт, пока юнит в activating
-    assert log[stop + 1:].count("systemctl show -p ActiveState --value awg-core") == 2, log
+    assert log[stop + 1:] == ["systemctl show -p ActiveState --value awg-core"] * 2, log
     real.rename(box.bin / "systemctl")
     box.start()
     _back(box, before)
