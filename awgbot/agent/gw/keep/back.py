@@ -1,7 +1,7 @@
 """back.py — блок с сервера (`keep_back`): применение, файервол из копии.
 
 Сторона шлюза конечная, вопросов нет: выбор «переносить ли настройки» сделан на сервере при запуске замены — он
-либо шлёт блок, либо отвечает `keep_none`. Блок прежнего устройства (`device`) и блок этой машины на чистой
+либо шлёт блок, либо отвечает `keep_none`; счёт месяца линка едет в обоих (`traffic_in`). Блок прежнего устройства (`device`) и блок этой машины на чистой
 установке применяются молча (итог событием); блок этой машины на поправленной здесь установке не применяется —
 своё остаётся и уходит серверу. Сбой применения ничего не теряет: своё серверу не уходит (единственная копия блока
 — на сервере), записанное возвращается к прежнему; повтор — новой сессией.
@@ -21,7 +21,7 @@ from awgbot.agent.gw.sshaccess.model import Saved
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import keep
 from awgbot.agent.wire.gwchan.keep import Items, KeepGroup
-from awgbot.agent.wire.gwchan.kinds import KEEP_WHY, Body
+from awgbot.agent.wire.gwchan.kinds import KEEP_WHY, Body, Json
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Bytes, OS_TEXT_MAX, sys_text
@@ -97,18 +97,25 @@ def _at(ctx: Ctx, raw: object) -> dict[str, object]:
         return {}
 
 
+def traffic_in(ctx: Ctx, raw: Json) -> None:
+    """Счёт линка за месяц из ответа сервера (`keep_back`, `keep_none`) — расход места, а не настройка: переносится
+    сразу, при любом исходе блока (один раз на месяц решает `gw.host`)."""
+    traffic = keep.traffic_clean(raw)
+    if traffic is None:
+        return
+    try:
+        ctx.host.month_merge(traffic.month, Bytes(traffic.rx), Bytes(traffic.tx))
+    except (HostRefused, ApiError) as e:
+        log.warning("шлюз: счёт линка из копии не перенесён: %s", e)
+
+
 def back_in(ctx: Ctx, body: Body) -> Action:
     """`keep_back`: `send` — отправить своё (после применения или без него); `wait` — блок не собран или применение
     не удалось: своё не шлётся."""
     raw_why = body.get("why")
     why: Why = cast(Why, raw_why) if isinstance(raw_why, str) and raw_why in KEEP_WHY else "device"
     items = keep.clean(body.get("items"))
-    traffic = keep.traffic_clean(body.get("traffic"))
-    if traffic is not None:
-        try:                                              # расход линка за месяц — переносится сразу
-            ctx.host.month_merge(traffic.month, Bytes(traffic.rx), Bytes(traffic.tx))
-        except (HostRefused, ApiError) as e:
-            log.warning("шлюз: счёт линка из копии не перенесён: %s", e)
+    traffic_in(ctx, body.get("traffic"))
     try:
         mine = keep.print_(block.collect(ctx))
     except (HostRefused, ApiError) as e:
@@ -135,4 +142,4 @@ def back_in(ctx: Ctx, body: Body) -> Action:
     return "send"
 
 
-__all__ = ["Action", "NotApplied", "apply", "back_in", "fw_finish"]
+__all__ = ["Action", "NotApplied", "apply", "back_in", "fw_finish", "traffic_in"]

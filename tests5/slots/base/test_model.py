@@ -140,8 +140,8 @@ def test_can_add_says_why_not_by_a_closed_list():
 def test_keep_has_no_unsupported_state_any_more():
     """Копию настроек присылает любой шлюз линии: состояния «шлюз без keep1» нет."""
     hints = typing.get_type_hints(m.Keep, include_extras=True)
-    assert _values(hints["state"]) == {"none", "saved", "asked"}
-    assert _values(hints["asked"]) == {"", "device"}
+    assert _values(hints["state"]) == {"none", "saved"}
+    assert "asked" not in hints, "вопроса о копии больше нет"
 
 
 def test_the_failure_codes_are_the_18_of_the_contract():
@@ -205,7 +205,7 @@ def test_the_bot_read_and_the_old_uplink_are_by_slot_number():
     assert _fields(m.Bot) == {"slot", "token", "identity", "token_print"}
     # у заявки и у бота шлюза выбора «без бота» нет: без токена нет ни команды, ни кода
     assert _fields(m.Join) == {"slot", "id", "kind", "state", "name", "row", "version", "kit", "expires_at", "hosts",
-                               "left", "bot_token", "bot_me"}
+                               "left", "bot_token", "bot_me", "carry_keep"}
     assert {n for n in m.__all__ if n.startswith("Bot")} == {"Bot", "BotBad", "BotIdent", "BotPut"}
     assert _fields(m.OldUplink) == {"slot"}
 

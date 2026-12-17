@@ -13,7 +13,14 @@ import pytest
 from awgbot.agent.gw.keep.model import TRAFFIC_EVERY_S
 from awgbot.agent.wire.gwchan import keep
 
-from ._make import OWN_FW, OWN_SAVED, SRV_FW, TOUCHED, items
+from ._make import MONTH, OWN_FW, OWN_SAVED, SRV_FW, SRV_SAVED, TOUCHED, items
+
+
+def _takes_the_block_of_this_machine(rig) -> bool:
+    """Чистоту установки шлюз считает сам: блок этой машины с сервера (`keep_back{same}`) ложится только на чистую."""
+    rig.open()
+    rig.back(items(SRV_FW), why="same")
+    return rig.scene.saved == SRV_SAVED
 
 
 def test_nothing_goes_before_the_server_answers_the_hello(rig):
@@ -41,6 +48,17 @@ def test_keep_none_is_an_answer_too_and_the_own_block_goes(rig):
     rig.scene.saved = OWN_SAVED
     rig.session("none")
     rig.tick()
+    assert rig.scene.blocks(), "после keep_none свой блок не ушёл"
+    assert rig.scene.calls("gwhost.month_merge") == []
+
+
+def test_keep_none_with_the_month_count_continues_it_and_the_own_block_goes(rig):
+    """Замена без переноса настроек: сервер отвечает `keep_none` со счётом месяца прежнего устройства — счёт
+    продолжается, своё уходит сразу."""
+    rig.scene.saved = OWN_SAVED
+    rig.open()
+    rig.word("keep_none", {"traffic": {"month": MONTH, "rx": 500, "tx": 600}})
+    assert rig.scene.calls("gwhost.month_merge") == [{"month": MONTH, "rx": 500, "tx": 600}]
     assert rig.scene.blocks(), "после keep_none свой блок не ушёл"
 
 
@@ -144,15 +162,17 @@ def test_the_count_of_a_new_month_goes_at_once(rig):
 
 # ── поля hello и состояние ───────────────────────────────────────────────────
 
-def test_a_clean_install_says_new_and_fresh_in_the_hello(rig):
+def test_a_clean_install_says_new_in_the_hello_and_takes_the_block_of_this_machine(rig):
     h = dict(rig.part().hello())
-    assert h.get("keep_new") is True and h.get("keep_fresh") is True, h
+    assert h.get("keep_new") is True and "keep_fresh" not in h, h
+    assert _takes_the_block_of_this_machine(rig)
 
 
-def test_a_touched_install_is_new_but_not_fresh(rig):
+def test_a_touched_install_is_new_but_keeps_its_own(rig):
     rig.scene.saved = TOUCHED
     h = dict(rig.part().hello())
-    assert h.get("keep_new") is True and h.get("keep_fresh") is False, h
+    assert h.get("keep_new") is True and "keep_fresh" not in h, h
+    assert not _takes_the_block_of_this_machine(rig)
 
 
 def test_an_updated_agent_without_the_first_start_mark_is_not_new(tmp_path):
@@ -161,18 +181,18 @@ def test_an_updated_agent_without_the_first_start_mark_is_not_new(tmp_path):
     from ._make import Rig
     r = Rig(tmp_path / "upd", first_start=None)
     h = dict(r.part().hello())
-    assert h.get("keep_new") is False and h.get("keep_fresh") is False, h
+    assert h.get("keep_new") is False and "keep_fresh" not in h, h
 
 
 def test_the_hello_after_the_end_of_the_pairing_carries_the_copy_fields(rig):
     """В сопряжении привет идёт без полей копии; сессия после его конца (фаза `done`) — с ними: этой сессии сервер
     возвращает блок слота переустановленного шлюза."""
     rig.scene.phase = "linked"
-    assert not {"keep_hash", "keep_new", "keep_fresh"} & set(rig.part().hello())
+    assert not {"keep_hash", "keep_new"} & set(rig.part().hello())
     rig.scene.phase = "done"
     h = dict(rig.part().hello())
-    assert {"keep_hash", "keep_new", "keep_fresh"} <= set(h), h
-    assert h.get("keep_new") is True and h.get("keep_fresh") is True, h
+    assert set(h) == {"keep_hash", "keep_new"}, h
+    assert h.get("keep_new") is True, h
 
 
 def test_the_base_of_a_clean_install_is_a_start_step_after_the_first_start_mark(rig):
@@ -188,7 +208,8 @@ def test_an_edit_seen_by_a_tick_before_the_first_session_does_not_pass_for_a_cle
     rig.scene.saved = TOUCHED
     rig.tick()
     h = dict(rig.part().hello())
-    assert h.get("keep_new") is True and h.get("keep_fresh") is False, h
+    assert h.get("keep_new") is True, h
+    assert not _takes_the_block_of_this_machine(rig)
 
 
 def test_after_the_first_confirmed_block_the_install_is_not_new(rig):

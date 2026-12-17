@@ -4,7 +4,8 @@
 Запись: `{id (16 hex), kind (new | replace | same), slot, link_if, port, cidr, device (номер | "new"),
 prev_device, name, version, kit, repo, issued, expires, sessions, attempts, endpoints, hosts {адрес: имя хоста},
 state (waiting | connected | accepted | linked | closing), made, eph, accepted_at, linked_at, why, err_told,
-bot_at, bot_me}`; `bot_at` — момент, когда токен бота записали к заявке номера (`join_bot_put`,
+bot_at, bot_me, carry_keep}`; `carry_keep` — только у `replace`: переносить ли настройки SSH-доступа из копии
+прежнего устройства (верный код при `false` снимает их из блока `gwkeep_N`; поля нет — блок не трогается); `bot_at` — момент, когда токен бота записали к заявке номера (`join_bot_put`,
 секрет заявки `GW_JOIN_BOT_TOKEN_<N>`), `bot_me` — память о боте этого токена по ответу мессенджера (вид
 `gw_bot_me_N`, не секрет; верный код делает её памятью слота). Без заявки на месте записи может лежать только
 отметка `{slot, bot_at, bot_me}` (заявки нет: `id` пуст). `closing` — возврат линка начат (срок, отмена, код)
@@ -134,7 +135,13 @@ def view(ctx: Ctx, rec: Mapping[str, Json]) -> Join | None:
     return Join(slot=SlotId(slot), id=str(rec["id"]), kind=jkind, state=jstate, name=str(rec.get("name") or "")[:64],
                 row=ctx.store.rows.get(slot) is not None, version=str(rec.get("version") or "")[:VERSION_MAX],
                 kit=bool(rec.get("kit")), expires_at=Moment(str(rec.get("expires") or "")), hosts=hosts(rec),
-                left=left(rec), bot_token=bool(rec.get("bot_at")), bot_me=_bot_me(rec))
+                left=left(rec), bot_token=bool(rec.get("bot_at")), bot_me=_bot_me(rec),
+                carry_keep=_carry(rec))
+
+
+def _carry(rec: Mapping[str, Json]) -> bool | None:
+    got = rec.get("carry_keep")
+    return got if rec.get("kind") == "replace" and isinstance(got, bool) else None
 
 
 def _bot_me(rec: Mapping[str, Json]) -> BotIdent | None:

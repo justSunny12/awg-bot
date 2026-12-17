@@ -87,7 +87,7 @@ def sealed() -> str:
 def _bodies() -> dict[str, Callable[[], dict[str, Any]]]:
     return {
         "hello": lambda: {"proto": 2, "agent": "5.0.0", "line": "5.0.0", "nonce": V.NONCE_B64, "lists_hash": HEX64,
-                  "svc_hash": "", "own_hash": HEX64, "keep_hash": HEX16, "keep_new": False, "keep_fresh": True,
+                  "svc_hash": "", "own_hash": HEX64, "keep_hash": HEX16, "keep_new": False,
                   "join": V.JOIN_ID, "eph": B64KEY, "host": "gw-host"},
         "role": lambda: {"nonce": V.NONCE_B64, "active": True, "standby": False, "name": "srv-one",
                  "lan_virtual": ["10.200.3.0/24"], "server": "5.0.0", "line": "5.0.0", "adapters": ADAPTERS},
@@ -110,7 +110,7 @@ def _bodies() -> dict[str, Callable[[], dict[str, Any]]]:
         "peer_svc_ack": lambda: {"hash": HEX64, "ok": True, "n": 1, "why": reasons.pack_reason("svc", reasons.Reason("off"))},
         "keep": lambda: keep.block(keep_items(), at=MOMENT, traffic=keep.Traffic(month="2026-11", rx=10, tx=20)),
         "keep_ok": lambda: {"hash": HEX16},
-        "keep_none": lambda: {},
+        "keep_none": lambda: {"traffic": {"month": "2026-11", "rx": 10, "tx": 20}},
         "keep_back": lambda: {"hash": HEX16, "at": MOMENT,
                       "items": keep.block(keep_items(), at=MOMENT)["items"],
                       "traffic": {"month": "2026-11", "rx": 10, "tx": 20}, "why": "device"},

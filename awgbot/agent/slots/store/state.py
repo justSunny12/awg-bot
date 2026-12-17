@@ -63,7 +63,8 @@ SLOT_KEYS: Final[Mapping[SlotKey, Literal["slot", "device"]]] = {
     "gwlink_rekey": SLOT, "gwlink_rekey_cancel": SLOT,
     "gw_drift_notified": SLOT, "gw_bot_me": SLOT, "gw_token_push": SLOT,
     "gw_link_port_hand": SLOT, "routing_gw_ping": SLOT,
-    # копия настроек нужна новому устройству слота — переживает замену
+    # копия настроек нужна новому устройству слота — переживает замену; выбор «не переносить» снимает из неё
+    # настройки верным кодом (`snapshot/keep.drop_settings`), счёт месяца остаётся
     "gwkeep": SLOT,
     "gw_join": SLOT,
 }

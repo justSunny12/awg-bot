@@ -1,15 +1,18 @@
 """keep.py — копия настроек шлюза на сервере: хранение блока `gwkeep_N`, ответ на приветствие, приём `keep`.
 
-Источник правды — шлюз: сервер блок только хранит. Обратно — в двух случаях: новая установка той же машины
-(молча — решает шлюз по своей чистоте), другое устройство в слоте (вопросом). После восстановления сервера из
-резервной копии шлюз не спрашивают: на приветствие — `keep_ok` с отпечатком блока, и шлюз, чьи настройки другие,
-присылает свои. Блок снимается вместе со слотом и переживает
-замену устройства. В сессии сопряжения и до первого полного старта шлюза полей `keep_*` в приветствии нет — копией
-не обмениваются.
+Источник правды — шлюз: сервер блок только хранит. Обратно (`keep_back`) — новой установке, у которой в блоке есть
+настройки: той же машине (`same`; применить ли, решает шлюз по своей чистоте) и другому устройству в слоте
+(`device`; применяется молча). Переносить ли настройки при замене устройства, решает человек при выдаче команды
+(`join_issue`, `carry_keep`): «нет» снимает их верным кодом той же транзакцией, что меняет устройство слота
+(`drop_settings`), — в блоке остаётся только счёт месяца линка, и новая установка получает `keep_none` с ним.
+После восстановления сервера из резервной копии на приветствие — `keep_ok` с отпечатком блока, и шлюз, чьи
+настройки другие, присылает свои. Блок снимается вместе со слотом и переживает замену устройства. В сессии
+сопряжения и до первого полного старта шлюза полей `keep_*` в приветствии нет — копией не обмениваются.
+Приветствие блок не пишет.
 
-Блок: `{v, hash, at, got, agent, dev, items, traffic?, asked?}` — `at` — момент снятия по часам шлюза, `got` —
-момент приёма по часам сервера, `dev` — открытый ключ устройства слота, от которого блок принят; `asked` — какой
-вопрос шлюзу задан (`same` — та же машина не с чистого листа, `device`); вопрос задаёт бот шлюза.
+Блок: `{v, hash, at, got, agent, dev, items, traffic?}` — `at` — момент снятия по часам шлюза, `got` — момент
+приёма по часам сервера, `dev` — открытый ключ устройства слота, от которого блок принят; блок без настроек —
+`{traffic}`. Прочие ключи блока (прежние формы: 4.2 и сборки до 5.0.0) не читаются.
 """
 from __future__ import annotations
 
@@ -28,7 +31,7 @@ from awgbot.proto.types import Moment
 
 log = logging.getLogger("awgbot.agent.slots")
 
-FIELDS = ("keep_hash", "keep_new", "keep_fresh")
+FIELDS = ("keep_hash", "keep_new")
 
 
 def get(ctx: Ctx, slot: int) -> dict[str, Json]:
@@ -60,7 +63,7 @@ def _at(ctx: Ctx, b: Mapping[str, Json]) -> Moment:
 
 
 def save(ctx: Ctx, slot: int, block: Mapping[str, Json]) -> None:
-    """Блок слота — своей записью (вопрос о нём задаёт бот шлюза, сервер его событием не называет)."""
+    """Блок слота — своей записью (сервер его событием не называет)."""
     if ctx.store.rows.get(int(slot)) is None:
         return
     with ctx.store.tx(immediate=True):
@@ -95,7 +98,8 @@ def hello(ctx: Ctx, slot: int, hello_msg: Message) -> list[Out]:
         return []
     b = get(ctx, slot)
     have = wlink.clean_hex(body.get("keep_hash"), 16)
-    keep_new, keep_fresh = body.get("keep_new") is True, body.get("keep_fresh") is True
+    keep_new = body.get("keep_new") is True
+    traffic = _traffic(b.get("traffic"))                  # расход места, а не настройка: переносится всегда
     items_ok = isinstance(b.get("items"), dict) and bool(b.get("hash"))
     if keep_new and items_ok:
         same = same_device(ctx, slot, str(b.get("dev") or ""))
@@ -104,21 +108,17 @@ def hello(ctx: Ctx, slot: int, hello_msg: Message) -> list[Out]:
         at = _at(ctx, b)
         back: dict[str, Json] = {"why": "same" if same else "device", "hash": str(b.get("hash")), "at": at,
                                  "items": _items(b.get("items"))}
-        traffic = _traffic(b.get("traffic"))
         if traffic is not None:
-            back["traffic"] = traffic                     # расход места, а не настройка: переносится сразу
-        if not (same and keep_fresh):
-            b["asked"] = str(back["why"])
-            save(ctx, slot, b)
+            back["traffic"] = traffic
         return [("keep_back", back)]
     if keep_new:
-        return [("keep_none", {})]
+        return [("keep_none", {} if traffic is None else {"traffic": traffic})]
     return [("keep_ok", {"hash": str(b.get("hash") or "")})]
 
 
 def take(ctx: Ctx, slot: int, msg: Message, agent: str) -> list[Out]:
-    """Блок от шлюза: сохранить (`got` — по часам сервера, `dev` — ключ устройства слота), снять вопрос. Ответ —
-    `keep_ok` с отпечатком сохранённого."""
+    """Блок от шлюза: сохранить (`got` — по часам сервера, `dev` — ключ устройства слота). Ответ — `keep_ok` с
+    отпечатком сохранённого."""
     body = msg.body
     items = wkeep.clean(body.get("items"))
     digest = wkeep.print_(items)
@@ -144,17 +144,23 @@ def device_moved(ctx: Ctx, slot: int, old_pub: str, new_pub: str) -> None:
         save(ctx, slot, b)
 
 
+def drop_settings(ctx: Ctx, slot: int) -> None:
+    """Замена устройства без переноса настроек (верный код, `carry_keep = false`) — в транзакции зовущего: в блоке
+    остаётся только счёт месяца линка; счёта нет — ключ прочь."""
+    traffic = get(ctx, slot).get("traffic")
+    if isinstance(traffic, dict):
+        ctx.store.state.put_json("gwkeep", {"traffic": traffic}, int(slot))
+    else:
+        ctx.store.state.drop("gwkeep", int(slot))
+
+
 def read(ctx: Ctx, slot: int) -> Keep:
-    """Копия настроек и что с ней: вопрос задан (другое устройство — `device`; та же машина не с чистого листа —
-    вопрос без вида), сохранена, нет."""
+    """Копия настроек: сохранена (`at` — момент снятия) или нет."""
     b = get(ctx, slot)
     at = _moment(ctx, b.get("at"))
-    asked = str(b.get("asked") or "")
-    if asked:
-        return Keep(slot=SlotId(slot), state="asked", at=at, asked="device" if asked == "device" else "")
     if b.get("hash") and at is not None:
-        return Keep(slot=SlotId(slot), state="saved", at=at, asked="")
-    return Keep(slot=SlotId(slot), state="none", at=None, asked="")
+        return Keep(slot=SlotId(slot), state="saved", at=at)
+    return Keep(slot=SlotId(slot), state="none", at=None)
 
 
 def block_of(ctx: Ctx, slot: int) -> KeepBlock | None:
@@ -168,4 +174,5 @@ def block_of(ctx: Ctx, slot: int) -> KeepBlock | None:
     return KeepBlock(hash=Print(digest), at=at, device_pub=str(b.get("dev") or "")[:64])
 
 
-__all__ = ["FIELDS", "block_of", "device_moved", "device_pub", "get", "hello", "read", "same_device", "save", "take"]
+__all__ = ["FIELDS", "block_of", "device_moved", "device_pub", "drop_settings", "get", "hello", "read", "same_device",
+           "save", "take"]

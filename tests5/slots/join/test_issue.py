@@ -328,7 +328,7 @@ def test_replacing_a_missing_slot_is_refused(w):
     w.admin_device("Pi1")
     w.prepare(2)
     with w.acts(), pytest.raises(ApiError) as e:
-        w.slots.join_issue("replace", 2, None)
+        w.slots.join_issue("replace", 2, None, True)
     assert why(e) == ("failed", m.NO_SLOT)
 
 

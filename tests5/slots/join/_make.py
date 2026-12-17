@@ -210,10 +210,12 @@ class Stand(Slots):
         return gw
 
     # ── действия администратора ──────────────────────────────────────────────
-    def issue(self, kind: str = "new", slot: int | None = None, device: Any = None) -> m.Issued:
+    def issue(self, kind: str = "new", slot: int | None = None, device: Any = None, *,
+              carry_keep: bool | None = True) -> m.Issued:
         """Команда подключения от администратора: шлюзовая сторона нужного номера готова заранее. Профиля
         администратора нет — стенд заводит его операциями нижних (`People.admin`): без него команда не выдаётся
-        (`no_admin` — по `users.admin()`), а этот отказ проверяет свой тест мимо `issue`."""
+        (`no_admin` — по `users.admin()`), а этот отказ проверяет свой тест мимо `issue`. `carry_keep` — выбор
+        замены (у `new` и `same` не читается); по умолчанию — «перенести»."""
         if self.users.admin() is None:
             self.admin()
         n = slot if slot is not None else self.slots.join_peek()
@@ -224,7 +226,7 @@ class Stand(Slots):
         if not sec.get(m.BOT_TOKENS[n - 1].key) and not sec.get(m.JOIN_BOT_TOKENS[n - 1].key):
             self.bot_ready(n)                                       # шлюз без бота не подключается
         with self.admin_acts():
-            return self.slots.join_issue(kind, slot, device)
+            return self.slots.join_issue(kind, slot, device, carry_keep)
 
     def bot_ready(self, n: int, token: str | None = None) -> None:
         """Токен бота шлюза к заявке номера `n` до команды (порядок 4.2.0: токен, команда, код); по умолчанию — свой

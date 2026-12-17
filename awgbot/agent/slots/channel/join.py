@@ -18,7 +18,7 @@ import logging
 from typing import Final
 
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots._ports import Pairing
+from awgbot.agent.slots._ports_join import Pairing
 from awgbot.agent.slots.channel.inbound import emit
 from awgbot.agent.slots.channel.registry import Registry
 from awgbot.agent.slots.channel.session import Ended, Sess

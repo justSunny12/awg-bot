@@ -45,10 +45,10 @@
 строятся над `Built.api` этой сборки.
 
 Части модуля. Исполнитель договора — `ops.Slots`: операции основы — свои, прочие отданы части её протоколом
-(`_ports.py`). Часть — объект над общим контекстом (`_ctx.Ctx`), её ставит одна строка ниже (`parts.<часть> = …`);
+(`_ports.py`; части сопряжения — `_ports_join.py`). Часть — объект над общим контекстом (`_ctx.Ctx`), её ставит одна строка ниже (`parts.<часть> = …`);
 тело части живёт в её подпакете.
 
-| операции `Api` и шаги | часть | протокол (`_ports.py`) | подпакет |
+| операции `Api` и шаги | часть | протокол (`_ports.py`, `_ports_join.py`) | подпакет |
 |---|---|---|---|
 | `list`, `get`, `can_add`, `base_link`, `base_link_put`, `by_device`, `label`, `remove`, `device_put`, `snapshot`, `trusted_addresses`, `channel_touch`; уход записи устройства, хвосты, такт `slots.links`, шаги старта | основа | — | `ops.py`, `_slot.py`, `_numbers.py`, `_tails.py`, `_remove.py`, `_bare.py`, `serves.py`, `starts.py` |
 | `links`, `link`, `link_state`, `ping`, `fw_links`; `drop`, `tidy` | `parts.link` | `LinkPart` | `link/**` |

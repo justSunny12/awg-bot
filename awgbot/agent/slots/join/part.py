@@ -16,7 +16,8 @@ from awgbot.agent.access.model import DeviceId
 from awgbot.agent.kernel.host import HostRefused, unsure
 from awgbot.agent.slots import _keylink, _slot
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots._ports import Out, Pairing, Words
+from awgbot.agent.slots._ports import Out, Words
+from awgbot.agent.slots._ports_join import Pairing
 from awgbot.agent.slots.join import _accept, _close, _issue, _rec
 from awgbot.agent.slots.join._pairing import Pairing as PairingPart
 from awgbot.agent.slots.model import (DEVICE, FILTER, JOIN_TRIES, JOINED, NO_ADMIN, NO_SLOT, RELEASE,
@@ -25,7 +26,7 @@ from awgbot.agent.slots.model import (DEVICE, FILTER, JOIN_TRIES, JOINED, NO_ADM
 from awgbot.agent.wire import sas
 from awgbot.agent.wire.gwchan.kinds import Json, Message
 from awgbot.core.link.model import SlotLink
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, invalid
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -87,12 +88,16 @@ class Join:
         return _issue.candidates(self._ctx, slot)
 
     # ── действия ─────────────────────────────────────────────────────────────
-    def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None) -> Issued:
+    def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None,
+                   carry_keep: bool | None = None) -> Issued:
         c, mem = self._ctx, self._mem
         if c.users.admin() is None:
             raise _failed(NO_ADMIN)
         if kind != "new" and slot is None:
             raise _failed(NO_SLOT)
+        if kind == "replace" and carry_keep is None:
+            # переносить ли SSH-доступ прежнего устройства — решает человек, умолчания нет нарочно
+            raise invalid("carry_keep", "type", "bool")
         _issue.check_fleet(c)
         _issue.check_installing(c)
         release = c.releases.get().for_join()
@@ -144,6 +149,8 @@ class Join:
                     "issued": str(c.clock.moment(now)),
                     "expires": str(c.clock.after(_rec.JOIN_TTL)), "sessions": 0, "attempts": 0, "endpoints": [],
                     "hosts": {}, "state": "waiting"}
+                if real == "replace":
+                    rec["carry_keep"] = bool(carry_keep)  # исполняется верным кодом: «нет» — настройки блока прочь
                 if old.get("bot_at"):
                     # токен, введённый до команды или к прежней заявке номера (команда выдана заново): отметка и
                     # память о его боте живут с заявкой — иначе код взял бы токен слота или отказал «нет токена»

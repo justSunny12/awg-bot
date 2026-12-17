@@ -92,6 +92,9 @@ class Part:
     def keep_device_moved(self, slot: SlotId, old_pub: WgKey, new_pub: WgKey) -> None:
         keep.device_moved(self._ctx, self._row(slot).id, str(old_pub), str(new_pub))
 
+    def keep_settings_drop(self, slot: SlotId) -> None:
+        keep.drop_settings(self._ctx, int(slot))
+
     def feeds_put(self, domains: FeedText, nets: list[Net4], checked_at: Moment | None) -> bool:
         changed = feeds.put(self._ctx, self._feeds, str(domains), nets, checked_at)
         for slot in self._mem.slots():

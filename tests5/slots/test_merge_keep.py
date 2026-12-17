@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from awgbot.agent.slots._merge import copied
 from awgbot.agent.wire.gwchan import keep
 
@@ -23,12 +25,15 @@ def test_a_block_of_the_old_form_keeps_only_the_ssh_access_with_its_print():
     got = json.loads(copied(json.dumps(OLD)))
     assert got["items"] == {"fw": {"SSH_FILTER": "1"}}
     assert got["hash"] == keep.print_(keep.Items(fw={"SSH_FILTER": "1"})), "отпечаток не по тому, что осталось"
-    assert "asked" not in got and got["traffic"] == OLD["traffic"] and got["at"] == OLD["at"]
+    assert got["traffic"] == OLD["traffic"] and got["at"] == OLD["at"]
     assert PASSWORD not in copied(json.dumps(OLD))
 
 
-def test_a_block_of_the_new_form_without_a_question_is_kept_byte_for_byte():
-    new = json.dumps({**{k: v for k, v in OLD.items() if k != "asked"}, "items": {"fw": {"SSH_FILTER": "1"}}})
+@pytest.mark.parametrize("extra", [{}, {"asked": "device"}])
+def test_a_block_of_the_new_form_is_kept_byte_for_byte(extra):
+    """Ключи прежних форм внутри блока (`asked`) никто не читает — копия ложится как есть."""
+    new = json.dumps({**{k: v for k, v in OLD.items() if k != "asked"}, "items": {"fw": {"SSH_FILTER": "1"}},
+                      **extra})
     assert copied(new) == new
 
 

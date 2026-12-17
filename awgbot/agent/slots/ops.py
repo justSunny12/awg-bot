@@ -239,8 +239,9 @@ class Slots:
     def candidates(self, slot: SlotId | None = None) -> builtins.list[Candidate]:
         return self._ctx.parts.join.candidates(slot)
 
-    def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None) -> Issued:
-        return self._ctx.parts.join.join_issue(kind, slot, device)
+    def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None,
+                   carry_keep: bool | None = None) -> Issued:
+        return self._ctx.parts.join.join_issue(kind, slot, device, carry_keep)
 
     def join_code(self, slot: SlotId, join: JoinId, code: Code) -> JoinVerdict:
         return self._ctx.parts.join.join_code(slot, join, code)

@@ -8,8 +8,8 @@
 
 Канал (`ChannelPart`) — хаб слов шлюза: слова сессии он раздаёт частям, которые их назвали (`Words.kinds`: линк,
 документ, что шлюз сообщает, сопряжение, смена ключей), и верхним модулям (`needs.Rider`) по семейству вида; сессии
-сопряжения — части сопряжения (`Pairing`). Ответ части на слово — слова той же сессии по порядку (`Out`), прочее она
-шлёт сама `ctx.parts.channel.send`. Принятый снимок верхним (`Rider.snapshot`) отдаёт часть, принявшая его.
+сопряжения — части сопряжения (`Pairing`; протоколы части сопряжения — `_ports_join.py`). Ответ части на слово —
+слова той же сессии по порядку (`Out`), прочее она шлёт сама `ctx.parts.channel.send`. Принятый снимок верхним (`Rider.snapshot`) отдаёт часть, принявшая его.
 
 Объявления ядру: такты и долгие задачи всего модуля — у канала (`ChannelPart.jobs`, `tasks`; файл `jobs.py`
 канала), шаги старта — у основы (`starts.py`), реакции на правку своих настроек — у документа
@@ -19,16 +19,13 @@ from __future__ import annotations
 
 from typing import Callable, Mapping, Protocol, Sequence
 
-from awgbot.agent.access.model import DeviceId
 from awgbot.agent.channels.telegram.model import BotIdentity
 from awgbot.agent.kernel.sched import Job, Task
-from awgbot.agent.slots.model import (Bot, BotPut, Candidate, Cfg, Channel, ChannelPorts, Code,
-                                      Delivery, Drift, FeedsHeld, FeedText, I1, Issued, Join, JoinClosed, JoinId,
-                                      JoinKind, JoinVerdict, JoinWait, Keep, KeepBlock, Lan, LanPut, LanText, Link,
-                                      LinkFact, LinkState, OldUplink, OwnLists, PeerNets, Peers, Rekey, RekeyStarted,
-                                      SlotId, Smb, SmbTunnel, Twin)
+from awgbot.agent.slots.model import (Bot, BotPut, Cfg, Channel, ChannelPorts, Delivery, Drift, FeedsHeld, FeedText, I1,
+                                      Keep, KeepBlock, Lan, LanPut, LanText, Link, LinkFact, LinkState, OldUplink,
+                                      OwnLists, PeerNets, Peers, Rekey, RekeyStarted, SlotId, Smb, SmbTunnel, Twin)
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
-from awgbot.proto.types import Addr4, BotToken, IfName, Moment, Net4, WgKey
+from awgbot.proto.types import Addr4, BotToken, Moment, Net4, WgKey
 
 Out = tuple[Kind, Mapping[str, Json]]          # слово той же сессии: вид и тело по словарю провода
 
@@ -185,6 +182,11 @@ class GwPart(Protocol):
 
     def keep_device_moved(self, slot: SlotId, old_pub: WgKey, new_pub: WgKey) -> None: ...
 
+    def keep_settings_drop(self, slot: SlotId) -> None:
+        """Замена устройства без переноса настроек (верный код, выбор `carry_keep = false`): из копии настроек слота
+        снимаются настройки, счёт месяца линка остаётся. Пишет в транзакции зовущего."""
+        ...
+
     def feeds_put(self, domains: FeedText, nets: list[Net4], checked_at: Moment | None) -> bool: ...
 
     def feeds(self) -> FeedsHeld: ...
@@ -222,104 +224,6 @@ class GwPart(Protocol):
         ...
 
     def words(self) -> Words: ...
-
-
-class Pairing(Protocol):
-    """Сессии сопряжения для канала (часть сопряжения → канал): на каких линках заявок слушать, ключ канала заявки, слова сессии.
-    Слова заявке после действия человека (код принят, отказ) часть сопряжения шлёт `ctx.parts.channel.send` —
-    канал ведёт их в живую сессию сопряжения слота (вид фазы сопряжения при живой сессии сопряжения — в неё; вид
-    обеих фаз без неё — в обычную сессию; вид только фазы сопряжения без неё — никуда, как в 4.2.0: отказ, код и
-    секреты заявки обычной сессии не идут). `join_refused` — последнее слово сессии сопряжения: после него канал её закрывает. Сессию
-    сопряжения канал открывает, когда подпись первого слова сошлась ключом `key` и в `hello` есть поле `join`;
-    ключом слота — это обычная сессия, даже с полями сопряжения (линк уже на постоянных ключах). Первое ответное
-    слово сессии — вид с полем `nonce` (`join_eph` либо `join_refused`): нонс сервера кладёт канал. Дальше часть
-    получает слова шлюза фазы сопряжения (`link_ack`); `link_done` канал гасит сам, прочее — разрыв."""
-
-    def listen(self) -> list[tuple[SlotId, Net4]]:
-        """Заявки, в которых сессия сопряжения возможна, и /30 их линков (сервер слушает свой адрес линка); срок
-        заявки здесь не сверяется — приветствию после срока отвечает `opened`."""
-        ...
-
-    def barred(self, slot: SlotId, link_if: IfName) -> bool:
-        """Обычная сессия слота запрещена: слот в сопряжении (заявка открыта или закрывается; код верный, а сторона
-        сервера ещё не на постоянных ключах; записи нет, а на линке штамп сопряжения). Не узнать — запрещена."""
-        ...
-
-    def key(self, slot: SlotId) -> tuple[IfName, bytes] | None:
-        """Линк заявки и ключ канала сессии сопряжения (из ключей токена); заявки нет — `None`."""
-        ...
-
-    def opened(self, slot: SlotId, hello: Message, peer: Addr4) -> Sequence[Out]:
-        """Первое слово шлюза формы 5.x линии сервера с полями сопряжения; `peer` — адрес шлюза."""
-        ...
-
-    def word(self, slot: SlotId, msg: Message) -> Sequence[Out]: ...
-
-    def closed(self, slot: SlotId) -> None: ...
-
-    def refused(self, slot: SlotId, version: str, need: str) -> None:
-        """В сессию сопряжения пришёл шлюз другой линии (`version` — его выпуск): вариант `refused_release` события
-        хода подключения на каждое такое приветствие; заявка ждёт до срока. `need` — выпуск сервера, а если линия
-        шлюза новее — она сама. Канал уже ответил шлюзу `need_release` и закрыл сессию."""
-        ...
-
-
-class JoinPart(Protocol):
-    """Сопряжение (`join/**`): подключение шлюза командой, замена устройства, карантин до кода."""
-
-    def joins(self) -> list[Join]: ...
-
-    def join(self, slot: SlotId) -> Join | None: ...
-
-    def join_wait(self, slot: SlotId, join: JoinId) -> JoinWait: ...
-
-    def join_command(self, slot: SlotId, join: JoinId) -> str | None: ...
-
-    def join_peek(self) -> SlotId: ...
-
-    def candidates(self, slot: SlotId | None = None) -> list[Candidate]: ...
-
-    def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None) -> Issued: ...
-
-    def join_code(self, slot: SlotId, join: JoinId, code: Code) -> JoinVerdict: ...
-
-    def join_cancel(self, slot: SlotId, join: JoinId) -> JoinClosed | None: ...
-
-    def bot_hold(self, slot: SlotId, me: Json) -> None:
-        """Токен бота шлюза записан к заявке номера (`join_bot_put`, в транзакции и под замком вызывающего):
-        отметка — номер и момент — и память о боте токена (`me`: вид `gw_bot_me_N`; `None` — не известно)."""
-        ...
-
-    def bot_held(self, slot: SlotId) -> bool:
-        """Секрет заявки номера держит сопряжение: заявка номера до кода либо отметка `bot_hold` не старше срока
-        заявки. Иначе — хвост (`_tails`), если он не ждёт переноса (`BotPart.carry_due`)."""
-        ...
-
-    def bot_unhold(self, slot: SlotId) -> bool:
-        """Введён токен слота (`bot_put`, в транзакции и под замком вызывающего): у заявки номера, код по которой не
-        принят, и у отметки без заявки — отметка ввода и память о боте прочь (последний ввод побеждает). Ответ —
-        секрет заявки больше ничего не значит; код принят — `False`."""
-        ...
-
-    def forget(self, slot: SlotId) -> None:
-        """Слот снят: живая сессия сопряжения слота — прочь (запись заявки снимает основа ключами слота)."""
-        ...
-
-    def linked(self, slot: SlotId) -> None:
-        """Смена ключей после верного кода зафиксирована (`hello` новым ключом в обычной сессии; зовёт часть смены
-        ключей вне замка переходов): карантин снят, отложенные конфиги замены прочь, таблица слота, файервол и
-        документы — сейчас. Заявки в стадии «код принят» нет — ничего."""
-        ...
-
-    def tick(self) -> None:
-        """Шаг такта `slots.terms`: сроки заявок, повтор возврата линка."""
-        ...
-
-    def pairing(self) -> Pairing: ...
-
-    def words(self) -> Words:
-        """Слова сопряжения в обычной сессии слота: конец сопряжения (`join_done`, `installed`)."""
-        ...
 
 
 class RekeyPart(Protocol):
@@ -496,5 +400,4 @@ class ChannelPart(Protocol):
         ...
 
 
-__all__ = ["BotPart", "CfgPart", "ChannelPart", "GwPart", "JoinPart", "LanPart", "LinkPart", "Out", "Pairing",
-           "RekeyPart", "Words"]
+__all__ = ["BotPart", "CfgPart", "ChannelPart", "GwPart", "LanPart", "LinkPart", "Out", "RekeyPart", "Words"]

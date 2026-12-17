@@ -172,11 +172,9 @@ def test_a_slot_from_the_copy_takes_the_copy_block_without_marks(tmp_path, name)
     assert C.rows(got.result, ("st_slots",), GWKEEP) == [(dict(sc.copy.state)["gwkeep_1"],)]
 
 
-def test_the_copy_block_loses_only_the_mark_of_a_question_asked_back_then():
+def test_the_copy_block_is_taken_as_it_is():
     raw = json.dumps({"v": 1, "hash": "copy", "traffic": {"rx": 1}})
     assert _merge.copied(raw) == raw
-    asked = json.dumps({"v": 1, "hash": "copy", "traffic": {"rx": 1}, "asked": "device"})
-    assert json.loads(_merge.copied(asked)) == {"v": 1, "hash": "copy", "traffic": {"rx": 1}}
     assert _merge.copied("not json") == "" and _merge.copied("[1]") == "" and _merge.copied(None) == ""
 
 

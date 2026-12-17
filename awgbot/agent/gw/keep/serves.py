@@ -2,9 +2,9 @@
 
 Строятся только над `Api`, который отдала `gw/keep/build.py` (над чужим объектом — `AssemblyError`).
 
-- `Part` — порт `gw.channel.Part`: поля привета `keep_hash`, `keep_new`, `keep_fresh` (в сопряжении — нет);
-  входящие `keep_ok` (сервер подтвердил отпечаток; первый ответ сессии — своё, если разошлось), `keep_none` (у
-  сервера блока нет — своё сразу), `keep_back` (блок с сервера: применить молча или оставить своё); исходящее
+- `Part` — порт `gw.channel.Part`: поля привета `keep_hash`, `keep_new` (в сопряжении — нет); входящие `keep_ok`
+  (сервер подтвердил отпечаток; первый ответ сессии — своё, если разошлось), `keep_none` (у сервера настроек нет
+  или их не переносят — счёт месяца линка из ответа, затем своё сразу), `keep_back` (блок с сервера: применить молча или оставить своё); исходящее
   `keep`.
 """
 from __future__ import annotations
@@ -62,6 +62,7 @@ class Part:
         self._reply(True, clean_hex(body.get("hash"), 16))
 
     def _none(self, body: Body) -> None:
+        back.traffic_in(self._ctx, body.get("traffic"))
         self._reply(False, "")
 
     def _reply(self, ok: bool, digest: str) -> None:

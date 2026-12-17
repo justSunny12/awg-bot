@@ -44,7 +44,8 @@ class Join:
     этой версии в открытом доступе нет: шлюз ставится только из набора; `hosts` — адреса шлюза по порядку,
     последний — живой сессии; `left` — попыток кода осталось; `bot_token` — к заявке введён токен бота шлюза
     (`join_bot_put`; сам токен не выводится), `bot_me` — кто этот бот по ответу мессенджера (`None` — не известно
-    либо токена нет)."""
+    либо токена нет); `carry_keep` — выбор замены: переносить ли настройки SSH-доступа прежнего устройства (`None` —
+    не `replace`)."""
     slot: SlotId
     id: JoinId
     kind: JoinKind
@@ -58,6 +59,7 @@ class Join:
     left: Annotated[int, Min(0), Max(3)]
     bot_token: bool = False
     bot_me: BotIdent | None = None
+    carry_keep: bool | None = None
 
 
 @dataclass(frozen=True)

@@ -355,10 +355,14 @@ class Api(Protocol):
 
     @act(time="script", secret=True)
     @rule(ADMINS, via=CHAT)
-    def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None) -> Issued:
+    def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None,
+                   carry_keep: bool | None = None) -> Issued:
         """Выдать команду подключения шлюза. `new` — новый слот (`slot` — `None`); `replace` — другое устройство
         в слоте; `same` — то же устройство заново. `device` — своё устройство администратора без слота, `None` —
-        завести новое. Прежняя заявка слота закрывается (`replaced`). Линк встаёт на ключи токена, файервол
+        завести новое. `carry_keep` — только у `replace`, обязателен (нет — `invalid{path: carry_keep, why: type}` до
+        любых действий): переносить ли на новое устройство настройки SSH-доступа из копии прежнего (`keep(slot)`);
+        `False` — верный код снимает их из копии той же транзакцией, что меняет устройство слота (счёт месяца линка
+        остаётся); у `new` и `same` не читается. Прежняя заявка слота закрывается (`replaced`). Линк встаёт на ключи токена, файервол
         получает карантин строго (порт `Filter.refresh`): не обновился — линк назад, `failed{why: filter}`.
         Токен бота шлюзу повезёт документ после верного кода: он записан к заявке номера (`join_bot_put`, отметка
         ввода в сроке) или стоит у слота; токена нет — `failed{why: bot, bot: absent}` до постановки линка и записи

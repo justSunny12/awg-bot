@@ -150,10 +150,8 @@ class OwnLists:
 
 @dataclass(frozen=True)
 class Keep:
-    """Копия настроек шлюза в базе сервера: `none` — нет; `saved` — сохранена (`at`); `asked` — шлюзу отправлен
-    вопрос о возврате (`asked`: другое устройство в слоте; пусто — та же машина, поставленная не с чистого листа:
-    вопрос без вида)."""
+    """Копия настроек шлюза в базе сервера: `none` — нет; `saved` — сохранена (`at` — момент снятия по часам
+    шлюза)."""
     slot: SlotId
-    state: Literal["none", "saved", "asked"]
+    state: Literal["none", "saved"]
     at: Moment | None
-    asked: Literal["", "device"]

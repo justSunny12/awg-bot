@@ -84,7 +84,7 @@ def joining(ctx: Ctx) -> bool:
 
 
 def hello(ctx: Ctx) -> Mapping[HelloPart, Json]:
-    """Поля привета: отпечаток блока и чистота установки — сервер решает, вернуть ли блок. В сопряжении (до конца —
+    """Поля привета: отпечаток блока и новизна установки — сервер решает, вернуть ли блок. В сопряжении (до конца —
     установка ещё не «новая») и когда блок не собрался, полей нет: копией в этой сессии не обмениваются."""
     if joining(ctx):
         return {}
@@ -94,7 +94,7 @@ def hello(ctx: Ctx) -> Mapping[HelloPart, Json]:
         log.info("шлюз: блок копии настроек не собран — копией в этой сессии не обмениваемся: %s", e)
         return {}
     note_base(ctx, digest)
-    return {"keep_hash": digest, "keep_new": is_new(ctx), "keep_fresh": fresh(ctx, digest)}
+    return {"keep_hash": digest, "keep_new": is_new(ctx)}
 
 
 __all__ = ["GROUPS", "collect", "differs", "first_start", "fresh", "hello", "is_new",
