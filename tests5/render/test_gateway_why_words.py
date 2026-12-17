@@ -124,6 +124,11 @@ def test_a_foreign_tunnel_is_said_in_words_in_the_event_and_on_the_slot_card():
     assert FOREIGN not in why.FOREIGN
 
 
+def test_an_unnamed_uplink_is_said_in_words_on_the_slot_card_too():
+    """`uplink_unnamed` — тоже отказ агента, а не службы хоста: карточка говорит его словами."""
+    assert why.cfg_why("host", "uplink_unnamed") == why.uplink_why("uplink_unnamed") == why.UNNAMED != why.HOST
+
+
 def test_an_unwritten_uplink_journal_is_said_as_not_written_not_as_a_script_refusal():
     """Журнал транзакции аплинка не записан в базу агента — скрипт не запускался."""
     assert why.uplink_why(JOURNAL_WRITE) == why.uplink_why("conf_rejected") != why.UPLINK_OTHER
