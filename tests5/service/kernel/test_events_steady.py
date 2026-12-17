@@ -358,3 +358,25 @@ def test_a_short_key_is_kept_as_is_and_a_folded_one_folds_to_itself(w):
     assert row.seq == seq and row.thread == "health_list:https://example.org/x"
     long = "k" * 400
     assert fold_key(fold_key(long)) == fold_key(long) and fold_key(long)[:100] == long[:100]
+
+
+# ── чтения под замком записи идут индексом ───────────────────────────────────
+
+def test_the_reads_of_a_repeat_key_and_a_once_key_go_by_their_partial_indexes(w):
+    """Ключ повтора шлюза и «один раз» читаются под замком записи на каждый приём и выпуск: без индекса — вся
+    таблица. Частичный индекс берётся, только если условие его повторено в запросе буквально — сверяется план
+    исполненного запроса, и только имя индекса в нём."""
+    box = Outbox(w.kernel)
+    conn = w.kernel.conn()
+    seen: list[str] = []
+    conn.set_trace_callback(seen.append)
+    try:
+        box.known(1, "7:a")
+        box.said("evt_health_alarm", "alarm:1", To("admin"), "2026-01-01T00:00:00+00:00", 1)
+    finally:
+        conn.set_trace_callback(None)
+    reads = [q for q in seen if q.lstrip().upper().startswith("SELECT")]
+    assert len(reads) == 2, reads
+    plans = [" ".join(str(r[-1]) for r in conn.execute("EXPLAIN QUERY PLAN " + q)) for q in reads]
+    assert "ev_outbox_src" in plans[0], f"ключ повтора читается без индекса: {plans[0]}"
+    assert "ev_outbox_dedup" in plans[1], f"«один раз» читается без индекса: {plans[1]}"

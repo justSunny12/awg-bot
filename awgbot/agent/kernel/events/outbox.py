@@ -85,17 +85,22 @@ class Outbox:
         return tuple(seqs)
 
     def known(self, src: int, key: str) -> bool:
-        """Строка источника `src` с ключом повтора `key` уже лежит (в любом состоянии, пока её не убрала уборка)."""
-        return self._kernel.conn().execute("SELECT 1 FROM ev_outbox WHERE src = ? AND src_key = ? LIMIT 1",
-                                           (int(src), key)).fetchone() is not None
-
-    def said(self, kind: str, dedup: str, to: To, now: str) -> bool:
-        """Событие с этим ключом «один раз» этому адресату ждёт (не снято, срок к `now` не вышел) или за ним
-        долг действия. Строка, чей срок вышел, но такт её ещё не снял, ключ не держит — так её судят и чтения."""
+        """Строка источника `src` с ключом повтора `key` уже лежит (в любом состоянии, пока её не убрала уборка).
+        Условие частичного индекса (`src != 0`) повторено в запросе буквально: иначе SQLite индекс не берёт и читает
+        всю таблицу под замком записи (`src > 0` — тоже не берёт)."""
         return self._kernel.conn().execute(
-            "SELECT 1 FROM ev_outbox WHERE kind = ? AND dedup = ? AND role = ? AND pid = ? "
+            "SELECT 1 FROM ev_outbox WHERE src != 0 AND src = ? AND src_key = ? LIMIT 1",
+            (int(src), key)).fetchone() is not None
+
+    def said(self, kind: str, dedup: str, to: To, now: str, src: int = 0) -> bool:
+        """Событие с этим ключом «один раз» от источника `src` (0 — эта установка) этому адресату ждёт (не снято,
+        срок к `now` не вышел) или за ним долг действия: ключ «один раз» сравнивается в пространстве источника.
+        Строка, чей срок вышел, но такт её ещё не снял, ключ не держит — так её судят и чтения. Условие частичного
+        индекса (`dedup != ''`) повторено буквально — как у `known`; вызывающие зовут с непустым ключом."""
+        return self._kernel.conn().execute(
+            "SELECT 1 FROM ev_outbox WHERE dedup != '' AND kind = ? AND dedup = ? AND src = ? AND role = ? AND pid = ? "
             "AND ((state = ? AND (until = '' OR until > ?)) OR owed = 1) LIMIT 1",
-            (kind, dedup, to.role, pid_of(to), NEW, now)).fetchone() is not None
+            (kind, dedup, int(src), to.role, pid_of(to), NEW, now)).fetchone() is not None
 
     def replace(self, thread: str, to: To) -> int:
         """Ждущие несрочные события нити у адресата — вытеснены свежим словом; срочное снимает только отбой

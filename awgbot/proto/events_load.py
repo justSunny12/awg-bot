@@ -57,9 +57,10 @@ _SIGNAL: Final = re.compile(r"sig_[a-z]+(_[a-z0-9]+)+")
 _OWNER: Final = re.compile(r"agent(\.[a-z][a-z0-9_]*){1,4}")
 _VARIANT: Final = re.compile(r"[a-z0-9_]+")
 VARIANT_MAX: Final = 48
-# начало ключа события другой установки в очереди сервера (`kernel/events/items.of_source`): ключ каталога с него
-# не начинается — иначе событие сервера делило бы нить, «один раз» и обновляемое сообщение со шлюзом
-_SOURCED: Final = re.compile(r"gw[0-9]")
+# семейство ключей нити и обновляемого сообщения события другой установки в очереди сервера
+# (`kernel/events/items.of_source`: `gw<N>:`): семейство ключа каталога — литеральное и не такое, иначе событие
+# сервера делило бы нить или обновляемое сообщение со шлюзом
+_SOURCED: Final = re.compile(r"gw[0-9]+")
 _FIELD: Final = re.compile(r"[a-z][a-z0-9_]*")
 _REASON_FIELD: Final = re.compile(r"reason|error|why|cause|[a-z0-9_]+_why|[a-z0-9_]+_reason")
 _SPAN: Final = re.compile(r"([1-9][0-9]*)([mhd])")
@@ -98,16 +99,21 @@ def _ttl(kind: str, text: str, fields: Mapping[str, str], where: str) -> Ttl:
 
 
 def _template(kind: str, text: str, fields: Mapping[str, str], where: str, *,
-              may_miss: bool = False) -> Template | None:
+              may_miss: bool = False, shared: bool = False) -> Template | None:
     """`may_miss` — подстановкой может быть необязательное поле (нить, обновляемое сообщение); у
-    склейки (`dedup`) — нет: ключ «один раз» из поля, которого может не быть, склеил бы разное."""
+    склейки (`dedup`) — нет: ключ «один раз» из поля, которого может не быть, склеил бы разное. `shared` — ключ
+    делит пространство с ключами событий шлюза в очереди сервера (нить, обновляемое сообщение): его семейство —
+    текст до первого двоеточия — без подстановок и не `gw<цифры>`, так что свой ключ не начнётся с `gw<N>:` ни при
+    каких полях. «Один раз» сравнивается вместе с источником строки — ему правило не нужно."""
     if not text:
         return None
     holes = tuple(_HOLE_RE.findall(text))
     if "{" in _HOLE_RE.sub("", text) or "}" in _HOLE_RE.sub("", text):
         raise _bad(kind, where, f"шаблон {text!r} не по форме")
-    if _SOURCED.match(text.split("{", 1)[0]) is not None:
-        raise _bad(kind, where, f"шаблон {text!r} начинается как ключ события шлюза (gw<цифра>)")
+    family = text.split(":", 1)[0]
+    if shared and ("{" in family or _SOURCED.fullmatch(family) is not None):
+        raise _bad(kind, where, f"семейство шаблона {text!r} — с подстановкой или как у ключа события шлюза "
+                                f"(gw<цифры>)")
     for name in holes:
         if name == VARIANT_HOLE:
             continue
@@ -257,10 +263,10 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
     base = Resolved(
         kind=kind, variant="", area=area, owner=owner, side=str(side), audience=audience, urgency=urgency,
         ttl=_ttl(kind, _typed(kind, raw, "ttl", str, "", ""), fields, "ttl"),
-        thread=_template(kind, thread_text, fields, "thread", may_miss=True), clears=clears,
+        thread=_template(kind, thread_text, fields, "thread", may_miss=True, shared=True), clears=clears,
         dedup=_template(kind, dedup_text, fields, "dedup"), once=once,
         escalate=_escalate(kind, raw.get("escalate", ""), "escalate"), mail_now=mail_now, mail_always=mail_always,
-        live=_template(kind, live_text, fields, "live", may_miss=True), live_end=live_end,
+        live=_template(kind, live_text, fields, "live", may_miss=True, shared=True), live_end=live_end,
         actions=_actions(kind, raw.get("actions", []), "actions"), after_ack=after_ack,
         after_fail=after_fail, digest=digest, fields=fields)
 
@@ -323,13 +329,13 @@ def _variant(kind: str, raw: Mapping[str, Any], base: Resolved, variant: str, ov
         audience=_audience(kind, over["audience"], f"{where}.audience") if "audience" in over else base.audience,
         urgency=urgency, ttl=ttl,
         thread=_template(kind, _typed(kind, over, "thread", str, base.thread.text if base.thread else "", f"{where}."),
-                         own, f"{where}.thread" if "thread" in over else "thread", may_miss=True),
+                         own, f"{where}.thread" if "thread" in over else "thread", may_miss=True, shared=True),
         clears=base.clears, dedup=_template(kind, base.dedup.text if base.dedup else "", own, "dedup"),
         once=base.once,
         escalate=_escalate(kind, over["escalate"], f"{where}.escalate") if "escalate" in over else base.escalate,
         mail_now=_typed(kind, over, "mail_now", bool, base.mail_now, f"{where}."),
         mail_always=_typed(kind, over, "mail_always", bool, base.mail_always, f"{where}."),
-        live=_template(kind, live_text, own, "live", may_miss=True), live_end=live_end,
+        live=_template(kind, live_text, own, "live", may_miss=True, shared=True), live_end=live_end,
         actions=_actions(kind, over["actions"], f"{where}.actions") if "actions" in over else base.actions,
         after_ack=base.after_ack, after_fail=base.after_fail, digest=base.digest, fields=own)
 

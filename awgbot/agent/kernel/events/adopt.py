@@ -6,9 +6,11 @@
 - ключ повтора источника (`src_key`): тот же ключ того же источника второй строки не даёт (ответ `known`), пока
   строка не убрана уборкой; у другого источника тот же ключ — другое событие;
 - ключи `thread`, `dedup`, `live` считаются по шаблонам каталога сервера из полей слова и стоят в пространстве
-  источника (`items.of_source`): событие шлюза не вытесняет, не гасит и не закрывает события сервера и другого
-  шлюза; такое же событие (имя и ключ «один раз»), ещё ждущее администратора, — ответ `same`, строки нет и ключ
-  повтора не запомнен;
+  источника: нить и обновляемое сообщение — приставкой `gw<N>:` (`items.of_source`; они уходят подписчику и
+  сравниваются в нескольких местах), «один раз» — по источнику строки (`Outbox.said(…, src)`; наружу не уходит):
+  событие шлюза не вытесняет, не гасит и не закрывает события сервера и другого шлюза; такое же событие (имя и
+  ключ «один раз»), ещё ждущее администратора от того же источника, — ответ `same`, строки нет и ключ повтора не
+  запомнен;
 - срочность — каталога сервера, источник вправе только понизить её до «без звука» (`quiet`); кнопки — названные
   источником из допустимых каталогом, в порядке каталога (незнакомая серверу кнопка пропускается);
 - момент события `at` — приём минус возраст, который назвал источник; срок жизни — приём плюс названный остаток
@@ -130,9 +132,9 @@ def take(kernel: Kernel, outbox: Outbox, clock: Clock, records: Mapping[str, Rec
                        until=until, flaw=flaw, to=(To(ADMIN),), src=src, src_key=key, got=got, mailed=told)
             return "put"
         thread = fold_key(of_source(src, resolved.thread.key(data, variant))) if resolved.thread is not None else ""
-        dedup = of_source(src, resolved.dedup.key(data, variant)) if resolved.dedup is not None else ""
+        dedup = resolved.dedup.key(data, variant) if resolved.dedup is not None else ""
         live = fold_key(of_source(src, resolved.live.key(data, variant))) if resolved.live is not None else ""
-        if dedup and outbox.said(kind, dedup, To(ADMIN), got):
+        if dedup and outbox.said(kind, dedup, To(ADMIN), got, src):
             return "same"
         if thread and resolved.clears:
             outbox.withdraw(thread)

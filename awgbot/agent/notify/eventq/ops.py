@@ -136,19 +136,19 @@ class EventQ:
               actions: list[str] | None = None) -> Adopted:
         try:
             data = json.loads(fields)
-        except ValueError:
+        except (ValueError, RecursionError):            # глубокая вложенность в пределах длины — тоже не по форме
             data = None
         if not isinstance(data, dict):
             raise ApiError("invalid", {"why": FORM})
         try:
-            return self._queue.adopt(int(slot), key, kind, variant, data, age=age, left=left, quiet=quiet,
+            return self._queue.adopt(slot, key, kind, variant, data, age=age, left=left, quiet=quiet,
                                      mailed=mailed, actions=tuple(actions or ()), owners=self._foreign)
         except ValueError:
             raise ApiError("invalid", {"why": FORM}) from None
 
     def forget(self, slot: Slot) -> int:
         try:
-            return self._queue.forget(int(slot))
+            return self._queue.forget(slot)
         except ValueError:
             raise ApiError("invalid", {"why": FORM}) from None
 

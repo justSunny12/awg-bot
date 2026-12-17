@@ -313,6 +313,13 @@ def test_once_counts_in_the_space_of_its_source(w):
     assert w.take(1, "c", "evt_gateway_alarm", {"n": 1}) == "put"
 
 
+def test_once_of_this_installation_does_not_hold_back_a_source_and_holds_its_own(w):
+    assert w.q.emitter.emit("evt_gateway_alarm", "", {"n": 1}) != ()
+    assert w.take(1, "a", "evt_gateway_alarm", {"n": 1}) == "put", "тревога сервера погасила тревогу шлюза"
+    assert w.q.emitter.emit("evt_gateway_alarm", "", {"n": 1}) == (), "своя тревога не погашена своей ждущей"
+    assert [r.src for r in w.rows()] == [0, 1]
+
+
 def test_keys_of_a_source_start_with_its_prefix_and_long_ones_are_folded_whole(w):
     w.take(1, "s", "evt_gateway_down", {"n": 1})
     assert w.last().thread == "gw1:gwlink:1"

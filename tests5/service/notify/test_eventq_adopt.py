@@ -108,6 +108,9 @@ def test_forget_withdraws_the_waiting_events_of_the_slot_only(st):
     (1, "a", "nosuch", "", "{}"),
     (1, "a", SWITCHED, "", "[]"),
     (1, "a", SWITCHED, "", "{"),
+    (1, "a", SWITCHED, "", "[" * 64000),
+    (1, "a", SWITCHED, "", '{"a":' + "[" * 63990),
+    (True, "a", SWITCHED, "", "{}"),
 ])
 def test_an_adopted_event_out_of_form_is_refused_and_lays_nothing(st, args):
     with pytest.raises(ApiError) as e:
@@ -116,14 +119,23 @@ def test_an_adopted_event_out_of_form_is_refused_and_lays_nothing(st, args):
     assert st.api.waiting("telegram") == []
 
 
-def test_forget_refuses_a_slot_out_of_form(st):
+@pytest.mark.parametrize("slot", [0, True])
+def test_forget_refuses_a_slot_out_of_form(st, slot):
     _adopt(st, 1, "a")
     with pytest.raises(ApiError) as e:
-        st.api.forget(0)
+        st.api.forget(slot)
     assert (e.value.name, e.value.data.get("why")) == ("invalid", "form")
     assert len(st.api.waiting("telegram")) == 1
 
 
-def test_only_the_server_serves_adopt_and_forget():
+def test_deep_fields_within_the_length_lie_flawed_without_fields_and_the_batch_goes(st):
+    nested = '{"n": ' + "[" * 500 + "]" * 500 + "}"
+    assert st.api.adopt(1, "a", SWITCHED, "", nested) == "put"
+    st.emit(OWN)
+    events = st.api.wait("telegram", timeout_s=0).events
+    assert [(e.flaw, e.fields) for e in events] == [("fields", "{}"), ("", "{}")]
+
+
+def test_adopt_and_forget_are_declared_for_the_server_only():
     assert {"adopt", "forget"} <= eventq_api.SERVED["server"]
-    assert not {"adopt", "forget"} & eventq_api.SERVED["gateway"], "шлюз принимает события шлюзов"
+    assert not {"adopt", "forget"} & eventq_api.SERVED["gateway"], "приём событий шлюзов объявлен шлюзу"

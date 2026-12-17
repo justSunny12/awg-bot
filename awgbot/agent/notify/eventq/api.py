@@ -19,7 +19,6 @@ from __future__ import annotations
 from typing import Annotated, Final, Protocol
 
 from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, ON_HOST, TERMINAL, internal, rule
-from awgbot.agent.identity.model import Adapter
 from awgbot.agent.notify.eventq.model import (Adopted, Area, Batch, Channel, Event, Entry, FieldsJson, Kind, Last,
                                               Outcome, Seq, Slot, SourceKey, To, Variant, Waiting)
 from awgbot.proto.ops import act, read
