@@ -152,6 +152,14 @@ def test_contracts_absent_on_the_gateway_reach_the_server_modules(rig):
         ", ".join(f"{m}.{a}" for (m, a), ok in got.items() if not ok)
 
 
+def test_the_server_queue_takes_the_records_of_every_gateway_module_and_slots_lay_notes_in_it(rig):
+    """Уведомления шлюза: очередь сервера принимает записи всех модулей роли шлюза (без перечня — каждое событие шлюза
+    легло бы запасным шаблоном), слоты кладут их в собранную очередь сервера."""
+    assert set(rig.calls["notify.eventq"]["foreign"]) == {d.name for d in roles.defs("gateway")}
+    api = {m.name: m.api for m in rig.assembled.modules}
+    assert rig.calls["slots"]["eventq"] is api["notify.eventq"], "слотам передана не очередь сервера"
+
+
 def test_server_letters_reach_the_words(rig, monkeypatch):
     """Письмо события у сервера строит почтальон очереди словами писем; письмо с копией — словами того же поставщика."""
     mailer = _place(rig, "notify.eventq.mailer").get()

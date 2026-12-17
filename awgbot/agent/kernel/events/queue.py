@@ -237,7 +237,8 @@ class Queue:
         понизить срочность до «без звука»; `mailed` — письмо по нему уже ушло; `actions` — кнопки, которые оставил
         источник; `owners` — модули источника (имена на проводе), чьи записи он вправе прислать. Ответ: `put` —
         строка легла (после коммита — повод ожидания подписчику), `known` — такой ключ повтора уже был, `same` —
-        такое же событие ещё ждёт. Аргументы не по форме — `ValueError`."""
+        такое же событие ещё ждёт, `full` — у источника ждёт `adopt.HELD_MAX` строк, эта не легла. Аргументы не по
+        форме — `ValueError`."""
         done = _adopt.take(self._kernel, self._outbox, self._clock, self._records(), src=src, key=key, kind=kind,
                            variant=variant, fields=fields or {}, age=age, left=left, quiet=quiet, mailed=mailed,
                            actions=actions, owners=owners)

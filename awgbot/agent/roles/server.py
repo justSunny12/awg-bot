@@ -89,8 +89,10 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     mailer: Bind[eventq_needs.Mailer] = Bind("notify.eventq.mailer")
     presence: Bind[eventq_needs.Presence] = Bind("notify.eventq.presence")
     dialog: Bind[eventq_needs.Dialog] = Bind("notify.eventq.dialog")
+    sources: Bind[eventq_needs.Sources] = Bind("notify.eventq.sources")
     eventq = eventq_build.build(of("notify.eventq"), queue=site.queue, mailer=mailer, presence=presence, dialog=dialog,
-                                identity=identity.api)
+                                identity=identity.api, foreign=tuple(d.name for d in defs("gateway")),
+                                sources=sources)
     egress: Bind[mail_needs.Egress] = Bind("notify.mail.egress")
     mail = mail_build.build(of("notify.mail"), net=Smtp(), egress=egress, words=mail_words, copies=copies)
     ui: Plug[telegram_api.Ui] = Plug(telegram_serves.NoUi())
@@ -129,7 +131,7 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     slot_secrets = [s.key for s in (*slots_model.BOT_TOKENS, *slots_model.JOIN_BOT_TOKENS)]
     slots = slots_build.build(of("slots"), host=slots_core.Core(host),
                               secrets=EnvFile(conf / PATH_IN_PART, slot_secrets, read_only=site.read_only),
-                              identity=identity.api, mail=mail.api, settings_api=settings.api, telegram=telegram.api,
+                              identity=identity.api, mail=mail.api, eventq=eventq.api, settings_api=settings.api, telegram=telegram.api,
                               health=health.api, users=users.api, devices=devices.api, peers=peers.api,
                               resolver=resolver.api, configs=configs.api, traffic=slots_traffic,
                               policy=slots_policy, filter=slots_filter, releases=slots_releases, riders=slots_riders,
@@ -175,6 +177,7 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
                    slots_serves.Lifecycle(slots.api), routing_serves.Lifecycle(routing.api)))
     relocation.put(migration_serves.Relocation(migration.api))
     reserved.put(slots_serves.Reserved(slots.api))
+    sources.put(slots_serves.Sources(slots.api))
     window.put(migration_serves.Window(migration.api))
     lan.put(slots_serves.Lan(slots.api))
     generation.put(migration_serves.Generation(migration.api))

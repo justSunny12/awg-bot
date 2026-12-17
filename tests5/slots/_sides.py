@@ -20,6 +20,7 @@ from awgbot.agent.configs.model import Config
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Boot
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Head, Iface, Live, Opt, Params
@@ -173,7 +174,7 @@ SERVER_ZONE = "Europe/Moscow"
 
 
 class Lower:
-    """Подставные `peers`, `health`, `notify.mail`, `settings`, `channels.telegram`, `resolver`, `configs` с ответами
+    """Подставные `peers`, `health`, `notify.mail`, `notify.eventq`, `settings`, `channels.telegram`, `resolver`, `configs` с ответами
     по умолчанию из полей стенда (тест меняет поле — меняется ответ)."""
 
     def __init__(self) -> None:
@@ -195,6 +196,9 @@ class Lower:
         self.mail = fake(mail_api.Api, "notify.mail.Api")
         self.mail.answer("secret", None)
         self.mail.answer("fallback_on", False)
+        self.eventq = fake(eventq_api.Api, "notify.eventq.Api")
+        self.eventq.answer("adopt", "put")
+        self.eventq.answer("forget", 0)
         self.server_conf: dict[str, object] = dict(SERVER_WATCH)
         self.zone_name = SERVER_ZONE
         self.settings = fake(settings_api.Api, "settings.Api")

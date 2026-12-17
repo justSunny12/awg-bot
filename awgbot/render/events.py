@@ -191,6 +191,13 @@ def resolve_refs(marked: str, href: Callable[[str, int], str | None]) -> str:
     return _REF.sub(put, marked)
 
 
+def from_gateway(text: str, slot: int, name: str = "", label: str = "") -> str:
+    """Простая форма события шлюза, которое приняла очередь сервера (письмо и строка терминала сервера): первой
+    строкой — какой шлюз сказал; имени не узнать (слот снят) — номер слота."""
+    who = (f"Шлюз «{name}»" + (f" ({label})" if label else "")) if name else f"Шлюз {slot}"
+    return f"{who}:\n{text}"
+
+
 def fallback(name: str) -> str:
     """Запасной шаблон: событие не сошлось с каталогом или его тройка ещё без шаблона —
     человеку говорится, что случилось что-то с этим именем и где смотреть."""

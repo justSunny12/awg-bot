@@ -18,7 +18,10 @@
 - письмо уже ушло у источника (`mailed`) — отметка письма моментом приёма: второго письма сервер не пишет;
   письма «всегда» сервер за источник не шлёт (его при выпуске отправил источник);
 - действий владельца «после доставки» у строки источника нет (их отвечает очередь): действие, подписанное на
-  сервере тем же именем, исполнилось бы по чужому событию.
+  сервере тем же именем, исполнилось бы по чужому событию;
+- у источника ждут администратора `HELD_MAX` строк (не сняты, срок не вышел) — новая не ложится (ответ `full`,
+  ключ повтора не запомнен): источник держит её у себя и пришлёт позже; повтор уже принятого ключа — `known`, как
+  всегда. Шлюз, чей администратор не читает сервер, не растит очередь сервера без конца.
 
 Годность записи (`fit`): запись и вариант есть в каталоге; модуль владельца — из названных вызывающим (модули
 роли шлюза, ядро которых состава ролей не знает), запись не стороны сервера, в полях варианта нет ссылок на
@@ -53,6 +56,7 @@ from .outbox import Outbox
 log = logging.getLogger("awgbot.kernel.events")
 
 AGE_MAX: Final = timedelta(days=366)         # пределы возраста и остатка срока, которые назвал источник
+HELD_MAX: Final = 200                        # ждущих строк одного источника, больше не ложится
 LEFT_MIN: Final = timedelta(seconds=1)
 SERVER_SIDE: Final = "server"
 
@@ -124,6 +128,8 @@ def take(kernel: Kernel, outbox: Outbox, clock: Clock, records: Mapping[str, Rec
     with kernel.tx(immediate=True):
         if outbox.known(src, key):
             return "known"
+        if outbox.held(src, got) >= HELD_MAX:
+            return "full"
         resolved, flaw, why = fit(records, kind, variant, data, owners)
         if resolved is None:
             log.error("событие %s от шлюза %d не по каталогу сервера (%s) — уйдёт администратору запасным шаблоном",
@@ -150,4 +156,4 @@ def take(kernel: Kernel, outbox: Outbox, clock: Clock, records: Mapping[str, Rec
     return "put"
 
 
-__all__ = ["AGE_MAX", "LEFT_MIN", "check_form", "check_source", "fit", "take"]
+__all__ = ["AGE_MAX", "HELD_MAX", "LEFT_MIN", "check_form", "check_source", "fit", "take"]

@@ -45,6 +45,7 @@ TABLE: dict[str, tuple[type, ...]] = {
     "notify.eventq.mailer": (mail_serves.Mailer,),
     "notify.eventq.presence": (eventq_serves.Always,),
     "notify.eventq.dialog": (telegram_serves.Dialog,),
+    "notify.eventq.sources": (slots_serves.Sources,),
     "notify.mail.egress": (mail_serves.Always,),
     "users.dependents": (devices_serves.Dependents, blocks_serves.Dependents, traffic_serves.Dependents,
                          subscription_serves.Dependents, routing_serves.Dependents),

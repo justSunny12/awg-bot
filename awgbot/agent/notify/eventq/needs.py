@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Annotated, Protocol
 
 from awgbot.agent.identity.model import Adapter
-from awgbot.proto.types import Max
+from awgbot.proto.types import Max, Min
 
 
 class Mailer(Protocol):
@@ -41,3 +41,13 @@ class Dialog(Protocol):
     def adapter(self) -> Adapter | None:
         """Нынешний адаптер — `telegram:<номер бота>`; адаптера нет или бот ещё не назвал себя — `None`
         (правило не действует: строки отдаются)."""
+
+
+class Sources(Protocol):
+    """Порт: имя шлюза — источника строки очереди сервера (`adopt`) — простой форме события (письмо и строка
+    терминала называют, какой шлюз сказал). Исполнение — `slots/serves.py::Sources` (только сервер; у шлюза
+    источников нет — порт не ставится). Почему порт: слоты знает модуль выше, а очередь рисует строку при письме и
+    при чтении терминала."""
+
+    def name(self, slot: Annotated[int, Min(1), Max(64)]) -> tuple[str, str] | None:
+        """Имя шлюза слота и подпись места (пусто — нет); слота нет — `None`."""

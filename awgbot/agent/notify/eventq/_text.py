@@ -15,6 +15,7 @@ from typing import Final, Mapping
 
 from awgbot.agent.kernel.clock import STORE_TZ
 from awgbot.agent.kernel.events import Fold, Row
+from awgbot.agent.notify.eventq.needs import Sources
 from awgbot.agent.notify.eventq.model import (PAGE, TEXT_MAX, Digest, Event, FlawCode, Group, Kind, Seq, Signal, Slot,
                                               Variant)
 from awgbot.common import clock as zones
@@ -42,8 +43,23 @@ def _name(kind: str, variant: str) -> str:
     return f"{kind}.{variant}" if variant else kind
 
 
-def plain(row: Row, tz: tzinfo) -> str:
-    """Простая форма события строки очереди."""
+def plain(row: Row, tz: tzinfo, sources: Sources | None = None) -> str:
+    """Простая форма события строки очереди; строка шлюза (`row.src`) — с первой строкой «какой шлюз сказал»: имя
+    и подпись — портом `sources` (нет порта, слота нет или порт отказал — номер слота)."""
+    text = _plain(row, tz)
+    if not row.src:
+        return text
+    got: tuple[str, str] | None = None
+    if sources is not None:
+        try:
+            got = sources.name(row.src)
+        except Exception as e:                        # noqa: BLE001 — без имени строка всё равно уходит
+            log.warning("имя шлюза %d для события не узнать: %s — номером", row.src, e)
+    name, label = got if got is not None else ("", "")
+    return render.from_gateway(text, row.src, name, label)[:TEXT_MAX]
+
+
+def _plain(row: Row, tz: tzinfo) -> str:
     name = _name(row.kind, row.variant)
     try:
         tpl = None if row.flaw else render.find(row.kind, row.variant, row.to.role)

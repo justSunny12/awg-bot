@@ -2,9 +2,9 @@
 
 Правила приёма (ключ повтора, пространство источника, годность записи, письма) проверяет ядро —
 `tests5/service/kernel/test_events_adopt.py`; здесь — что договор их доводит: модули шлюза из сборки, слот в строке,
-сводке и строке терминала, побудка подписчика, отказ формы, операции только у сервера.
+сводке и строке терминала, имя шлюза в строке терминала и письме (порт `Sources`), потолок ждущих слота, побудка подписчика, отказ формы, операции только у сервера.
 
-Цена ошибки: события двух шлюзов и сервера неотличимы в чате и в терминале; событие шлюза ждёт до срока опроса;
+Цена ошибки: события двух шлюзов и сервера неотличимы в чате, в терминале и в письме; событие шлюза ждёт до срока опроса;
 сборка не назвала модули шлюза — всё от шлюза показывается запасным шаблоном; шлюз сам себе принимает события.
 """
 from __future__ import annotations
@@ -14,9 +14,12 @@ import threading
 
 import pytest
 
+from awgbot.agent.kernel.events.adopt import HELD_MAX
 from awgbot.agent.notify.eventq import api as eventq_api
+from awgbot.proto import events_load
 from awgbot.proto.events_types import SAMPLES
 from awgbot.proto.errors import ApiError
+from awgbot.render.events import from_gateway
 
 from . import _make
 from .test_eventq_delivery import Watched
@@ -26,6 +29,7 @@ SWITCHED = "evt_gateway_link_keys_switched"     # модуль gw.rekey: нес�
 UP = "evt_gateway_link_up"                       # модуль gw.mon — не назван сборкой
 OWN = "evt_gateway_link_keys_failed"             # своё событие сервера
 BROKEN = "evt_gateway_plumbing_broken"           # модуль gw.mon: поле-перечень `checks`
+HOT = "evt_health_overheat"                      # модуль gw.mon: срочное, письмо через 15 минут без подтверждения
 
 
 @pytest.fixture
@@ -158,3 +162,79 @@ def test_a_deep_value_of_a_declared_list_field_lies_flawed_without_fields(tmp_pa
 def test_adopt_and_forget_are_declared_for_the_server_only():
     assert {"adopt", "forget"} <= eventq_api.SERVED["server"]
     assert not {"adopt", "forget"} & eventq_api.SERVED["gateway"], "приём событий шлюзов объявлен шлюзу"
+
+
+# ── потолок и имя шлюза ──────────────────────────────────────────────────────
+
+def test_a_slot_with_the_ceiling_of_waiting_events_is_answered_full_and_the_others_are_not(st):
+    for i in range(HELD_MAX):
+        assert _adopt(st, 1, f"k{i}") == "put"
+    assert _adopt(st, 1, "over") == "full"
+    assert _adopt(st, 1, "k0") == "known", "повтор принятого ключа при потолке — не «принято»"
+    assert _adopt(st, 2, "over") == "put", "потолок одного шлюза задел другой"
+    st.api.ack("telegram", [st.seqs()[0]])
+    assert _adopt(st, 1, "over") == "put", "ключ, отвеченный «полно», запомнен — повтор не ложится"
+
+
+class Names:
+    """Порт имени шлюза (`needs.Sources`): имя и подпись по номеру слота; нет в словаре — слота нет."""
+
+    def __init__(self, known: dict[int, tuple[str, str]]) -> None:
+        self.known = known
+
+    def name(self, slot: int) -> tuple[str, str] | None:
+        return self.known.get(slot)
+
+
+def _named(tmp_path, sources, foreign=FOREIGN):
+    stand = _make.queue_stand(tmp_path, foreign=foreign, sources=sources)
+    stand.people.add(_make.participant(1, _make.ADAPTER, roles=("admin",)), admin=True)
+    return stand
+
+
+def test_the_terminal_line_of_a_gateway_event_names_the_gateway_and_an_own_one_does_not(tmp_path):
+    stand = _named(tmp_path, Names({3: ("Pi", "dacha"), 5: ("Pi5", "")}))
+    try:
+        _adopt(stand, 3, "a")
+        _adopt(stand, 4, "a")
+        _adopt(stand, 5, "a")
+        stand.emit(SWITCHED)
+        stand.act_as(_make.CLI)
+        texts = [e.text for e in stand.api.recent(10)]
+        own = texts[3]
+        assert texts[:3] == [from_gateway(own, 3, "Pi", "dacha"), from_gateway(own, 4), from_gateway(own, 5, "Pi5")]
+        assert [e.text for e in stand.api.pending().items] == texts
+    finally:
+        stand.kernel.close()
+
+
+def test_without_the_port_or_when_it_fails_a_gateway_is_named_by_its_slot(tmp_path):
+    class Broken:
+        def name(self, slot: int) -> tuple[str, str] | None:
+            raise RuntimeError("база занята")
+
+    for i, sources in enumerate((None, Broken())):
+        (tmp_path / str(i)).mkdir()
+        stand = _named(tmp_path / str(i), sources)
+        try:
+            _adopt(stand, 2, "a")
+            stand.emit(SWITCHED)
+            stand.act_as(_make.CLI)
+            gw, own = (e.text for e in stand.api.recent(10))
+            assert gw == from_gateway(own, 2)
+        finally:
+            stand.kernel.close()
+
+
+def test_a_letter_about_a_gateway_event_names_the_gateway(tmp_path):
+    record = events_load.catalog()[HOT]
+    stand = _named(tmp_path, Names({2: ("Pi", "")}), foreign=("gw.mon",))
+    try:
+        _adopt(stand, 2, "a", HOT, record.sample(""))
+        stand.emit(HOT, "", record.sample(""))
+        stand.clock.shift(minutes=16)
+        stand.escalate()
+        gw, own = (text for text, _ in stand.letters.sent)
+        assert gw == from_gateway(own, 2, "Pi")
+    finally:
+        stand.kernel.close()

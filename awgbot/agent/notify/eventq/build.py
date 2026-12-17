@@ -17,7 +17,9 @@
 - `identity` — договор `identity` (привязки адресата и их отметки для правила «диалог открыт»);
 - `monotonic` — часы срока ожидания `wait` (тестам — свои);
 - `foreign` — модули роли шлюза (имена на проводе), чьи записи каталога шлюз вправе прислать серверу (`adopt`);
-  ядро очереди состава ролей не знает. Не названы — ни одна запись шлюза не годна: событие ляжет с изъяном.
+  ядро очереди состава ролей не знает. Не названы — ни одна запись шлюза не годна: событие ляжет с изъяном;
+- `sources` — место порта имени шлюза-источника (только сервер; берётся при письме и чтении терминала): простая
+  форма события шлюза называет его первой строкой. Не названо или не привязано — номером слота.
 
 Тихие часы — свои объявления `QUIET_*` через `base.conf`, пояс показа (письмо и строки терминала) —
 `base.conf.tz()`.
@@ -41,7 +43,7 @@ from awgbot.agent.notify.eventq import _text
 from awgbot.agent.notify.eventq._held import Held
 from awgbot.agent.notify.eventq._quiet import Hours
 from awgbot.agent.notify.eventq.api import Api
-from awgbot.agent.notify.eventq.needs import Dialog, Mailer, Presence
+from awgbot.agent.notify.eventq.needs import Dialog, Mailer, Presence, Sources
 from awgbot.agent.notify.eventq.ops import EventQ
 
 NAME = "notify.eventq"
@@ -50,15 +52,16 @@ IDENTITY = "identity"                 # чей коммит может откр�
 
 def build(base: Base, *, queue: Queue, mailer: Bind[Mailer], presence: Bind[Presence], dialog: Bind[Dialog],
           identity: identity_api.Api, monotonic: Callable[[], float] = time.monotonic,
-          foreign: Collection[str] = ()) -> Built[Api]:
+          foreign: Collection[str] = (), sources: Bind[Sources] | None = None) -> Built[Api]:
     def zone() -> tzinfo:
         return _text.zone(base.conf.tz())
 
-    ops = EventQ(queue=queue, held=Held(identity, dialog), hours=Hours(base.conf, base.clock), clock=base.clock,
-                 actor=base.actor, zone=zone, monotonic=monotonic, halt=base.halt, foreign=foreign)
-
     def text(row: Row) -> str:
-        return _text.plain(row, zone())
+        named = sources.get() if sources is not None and sources.bound else None
+        return _text.plain(row, zone(), named)
+
+    ops = EventQ(queue=queue, held=Held(identity, dialog), hours=Hours(base.conf, base.clock), clock=base.clock,
+                 actor=base.actor, text=text, monotonic=monotonic, halt=base.halt, foreign=foreign)
 
     def channel() -> None:
         place = presence.get()

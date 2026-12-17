@@ -10,7 +10,8 @@
 - `secrets` — секреты модуля (`kernel.secretfile.EnvFile` над `PATH_IN_PART` каталога частей с именами
   `BOT_TOKENS` и `JOIN_BOT_TOKENS`): токены ботов шлюзов `GW_BOT_TOKEN_<N>` и токены, введённые к заявкам
   сопряжения до кода, `GW_JOIN_BOT_TOKEN_<N>`;
-- `identity` — администратор и его привязки (`admin`); `mail` — ящик (`secret`); `settings_api` — договор `settings`
+- `identity` — администратор и его привязки (`admin`); `mail` — ящик (`secret`); `eventq` — очередь событий сервера:
+  уведомления шлюза ложатся в неё (`adopt`), снятие слота снимает ждущие его (`forget`); `settings_api` — договор `settings`
   (имя аргумента не `settings`: так стенд тестов зовёт словарь настроек модуля): действующие значения настроек
   сервера и пояс показа для раздела наблюдения документа шлюзу (`values`, `zone`); `telegram` — адаптер бота сервера
   (`adapter`); `health` — номер загрузки хоста (`boot`); `users` — профиль администратора (`admin`); `devices` —
@@ -59,6 +60,7 @@
 | `rekey_state`, `rekey_slots`, `rekey`, `rekey_cancel`; `abort`, `boot`, `tick`, `i1_tick`, `words` | `parts.rekey` | `RekeyPart`, `Words` | `rekey/**` |
 | `bot`, `token_slots`, `bot_put`, `join_bot_put` | `parts.bot` | `BotPart` | `bot/**` |
 | `channels`, `channel`, `channel_alive`, `say`; `send`, `role`, `drop`, `relisten`, `session_key`, `jobs`, `tasks` | `parts.channel` | `ChannelPart` | `channel/**`, `jobs.py` |
+| — (слово `note`: уведомления шлюза в очередь сервера) | `parts.notes` | `Words` | `notes/**` |
 """
 from __future__ import annotations
 
@@ -73,6 +75,7 @@ from awgbot.agent.health import api as health_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.secretfile import SecretFile
 from awgbot.agent.kernel.wiring import Base, Bind, Built
+from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.settings import api as settings_contract
 from awgbot.agent.peers import api as peers_api
@@ -93,6 +96,7 @@ from awgbot.agent.slots.needs import Filter, Policy, Releases, Rider, Traffic
 from awgbot.agent.slots.events import ONCE
 from awgbot.agent.slots.lanmap import Part as Lan
 from awgbot.agent.slots.link import Part as Link
+from awgbot.agent.slots.notes import Notes
 from awgbot.agent.slots.live import Live
 from awgbot.agent.slots.ops import Slots
 from awgbot.agent.slots.store import MODULE, Store
@@ -104,7 +108,7 @@ FEEDS: Final = "lan-feeds.json"
 
 
 def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api.Api, mail: mail_api.Api,
-          settings_api: settings_contract.Api, telegram: telegram_api.Api, health: health_api.Api,
+          eventq: eventq_api.Api, settings_api: settings_contract.Api, telegram: telegram_api.Api, health: health_api.Api,
           users: users_api.Api, devices: devices_api.Api, peers: peers_api.Ifaces, resolver: resolver_api.Api, configs: configs_api.Api, traffic: Bind[Traffic],
           policy: Bind[Policy], filter: Bind[Filter], releases: Bind[Releases],
           riders: Bind[tuple[Rider, ...]], feeds_path: str | Path, transport: Transport, names: Names,
@@ -112,7 +116,7 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
     parts = Parts()
     ctx = Ctx(role=base.role, store=Store(base.kernel, strict=base.strict, clock=base.clock), live=Live(),
               clock=base.clock, conf=base.conf, events=base.events, secrets=secrets, host=host, identity=identity,
-              mail=mail, settings=settings_api, telegram=telegram, health=health, users=users, devices=devices,
+              mail=mail, eventq=eventq, settings=settings_api, telegram=telegram, health=health, users=users, devices=devices,
               peers=peers,
               resolver=resolver, configs=configs, traffic=traffic, policy=policy, filter=filter, releases=releases,
               riders=riders, monotonic=monotonic,
@@ -127,6 +131,7 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
     parts.rekey = Rekey(ctx)                       # rekey/**
     parts.bot = Bot(ctx)                           # bot/**
     parts.channel = Channel(ctx, transport)        # channel/**, jobs.py
+    parts.notes = Notes(ctx)                       # notes/**
     ops = Slots(ctx)
     return Built[Api](NAME, Api, ops,
                       jobs=(starts.links_job(ctx), *parts.channel.jobs()),

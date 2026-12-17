@@ -1,7 +1,8 @@
 """Приём события шлюза в очередь сервера (`kernel/events/adopt.py`, `Queue.adopt`): ключ повтора источника,
 ключи в пространстве источника, годность записи, исходы и письма строки источника.
 
-Цена ошибки: повтор слова шлюза — второе сообщение администратору; событие шлюза вытесняет, гасит или закрывает
+Цена ошибки: повтор слова шлюза — второе сообщение администратору; шлюз, чей администратор не читает сервер,
+растит очередь сервера без конца (или потолок одного шлюза глушит другие); событие шлюза вытесняет, гасит или закрывает
 событие сервера или другого шлюза; доставка события шлюза исполняет действие, подписанное на сервере тем же
 именем (тревога шлюза взводит отметку тревоги сервера); старое событие шлюза уходит письмом сразу после приёма,
 вторым письмом после письма шлюза или убирается первой же уборкой вместе с ключом повтора; шлюз заставляет
@@ -234,6 +235,22 @@ def test_a_repeated_key_of_a_source_is_known_and_the_same_key_of_another_source_
     assert [r.src for r in w.rows()] == [1, 2]
     w.q.settle(TG, [w.rows()[0].seq], "delivered")
     assert w.take(1, "7:a", "evt_gateway_note", {"n": 1}) == "known", "ключ доставленной строки забыт"
+
+
+def test_a_source_with_the_ceiling_of_waiting_rows_lays_no_more_and_its_key_is_not_kept(w):
+    for i in range(adopt_mod.HELD_MAX - 1):
+        assert w.take(1, f"k{i}", "evt_gateway_note", {"n": i}) == "put"
+    assert w.take(1, "brief", "evt_gateway_note", {"n": -1}, left=60) == "put"
+    assert w.take(1, "over", "evt_gateway_note", {"n": -2}) == "full"
+    assert len(w.rows()) == adopt_mod.HELD_MAX, "строка сверх потолка легла"
+    assert w.take(1, "k0", "evt_gateway_note", {"n": 0}) == "known"
+    assert w.take(2, "over", "evt_gateway_note", {"n": -2}) == "put", "потолок одного источника задел другой"
+    w.clock.shift(seconds=61)
+    assert w.take(1, "over", "evt_gateway_note", {"n": -2}) == "put", \
+        "строка, чей срок вышел, держит потолок, или ключ отвеченного «полно» запомнен"
+    w.q.settle(TG, [w.rows()[0].seq], "delivered")
+    assert w.take(1, "next", "evt_gateway_note", {"n": -3}) == "put", "доставленная строка держит потолок"
+    assert w.take(1, "more", "evt_gateway_note", {"n": -4}) == "full"
 
 
 def test_the_moments_of_a_source_row_go_by_its_age_and_term_from_the_receipt(w):

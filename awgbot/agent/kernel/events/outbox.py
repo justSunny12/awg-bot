@@ -92,6 +92,14 @@ class Outbox:
             "SELECT 1 FROM ev_outbox WHERE src != 0 AND src = ? AND src_key = ? LIMIT 1",
             (int(src), key)).fetchone() is not None
 
+    def held(self, src: int, now: str) -> int:
+        """Сколько строк источника `src` ждёт (не снято, срок к `now` не вышел). Условие частичного индекса
+        (`src != 0`) повторено буквально — как у `known`."""
+        row = self._kernel.conn().execute(
+            "SELECT COUNT(*) FROM ev_outbox WHERE src != 0 AND src = ? AND state = ? AND (until = '' OR until > ?)",
+            (int(src), NEW, now)).fetchone()
+        return int(row[0])
+
     def said(self, kind: str, dedup: str, to: To, now: str, src: int = 0) -> bool:
         """Событие с этим ключом «один раз» от источника `src` (0 — эта установка) этому адресату ждёт (не снято,
         срок к `now` не вышел) или за ним долг действия: ключ «один раз» сравнивается в пространстве источника.

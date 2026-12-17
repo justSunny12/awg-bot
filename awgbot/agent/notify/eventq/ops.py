@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import tzinfo
 from typing import Callable, Collection, Final
 
 from awgbot.agent.kernel.clock import Clock
@@ -45,11 +44,11 @@ def _prefix(area: str) -> str:
 
 class EventQ:
     def __init__(self, *, queue: Events, held: Held, hours: Hours, clock: Clock, actor: Callable[[], str | None],
-                 zone: Callable[[], tzinfo], monotonic: Callable[[], float] = time.monotonic,
+                 text: Callable[[Row], str], monotonic: Callable[[], float] = time.monotonic,
                  halt: Halt | None = None, foreign: Collection[str] = ()) -> None:
         self._queue: Final = queue
         self._foreign: Final = frozenset(foreign)
-        self._zone: Final = zone
+        self._text: Final = text                 # простая форма строки (в поясе показа, с именем шлюза-источника)
         self._held: Final = held
         self._hours: Final = hours
         self._clock: Final = clock
@@ -170,7 +169,7 @@ class EventQ:
         state: State = "expired" if _lapsed(row, now) else row.state
         return Entry(seq=Seq(row.seq), at=Moment(row.at), kind=Kind(row.kind), variant=Variant(row.variant), to=row.to,
                      urgency=row.urgency, state=state, by=row.acked_by[:32], mailed=bool(row.mailed),
-                     text=_text.plain(row, self._zone()), slot=_text.slot(row.src))
+                     text=self._text(row), slot=_text.slot(row.src))
 
 
 def _lapsed(row: Row, now: str) -> bool:

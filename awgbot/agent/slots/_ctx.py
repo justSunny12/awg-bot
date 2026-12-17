@@ -23,13 +23,14 @@ from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.sched import Timer
 from awgbot.agent.kernel.secretfile import SecretFile
 from awgbot.agent.kernel.wiring import Bind, Role
+from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.slots._host import Host
 from awgbot.agent.slots._net import Names
-from awgbot.agent.slots._ports import BotPart, CfgPart, ChannelPart, GwPart, LanPart, LinkPart, RekeyPart
+from awgbot.agent.slots._ports import BotPart, CfgPart, ChannelPart, GwPart, LanPart, LinkPart, RekeyPart, Words
 from awgbot.agent.slots._ports_join import JoinPart
 from awgbot.agent.slots.needs import Policy, Releases, Rider, Traffic
 from awgbot.agent.slots.needs import Filter as FilterPort
@@ -49,6 +50,7 @@ class Parts:
     rekey: RekeyPart
     bot: BotPart
     channel: ChannelPart
+    notes: Words
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,7 @@ class Ctx:
     host: Host
     identity: identity_api.Api
     mail: mail_api.Api
+    eventq: eventq_api.Api
     settings: settings_api.Api
     telegram: telegram_api.Api
     health: health_api.Api

@@ -1,5 +1,5 @@
 """Порты slots: состав портов к верхним по договору; исполнения портов нижних
-(`devices.Reserved`, `configs.Lan`) — над чтениями договора слотов.
+(`devices.Reserved`, `configs.Lan`, `notify.eventq.Sources`) — над чтениями договора слотов.
 
 Цена ошибки: порт снова несёт возможности шлюза (`caps`) и соседи решают по прежней форме; `Filter` снова
 спрашивает «адреса входа администратора», которых у слотов нет; адрес устройства администратора, которому ещё
@@ -13,6 +13,7 @@ import typing
 
 import pytest
 
+from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots import needs as slots_needs
 from awgbot.agent.slots.model import FeedsHeld
@@ -106,6 +107,17 @@ def test_the_lan_port_is_empty_when_the_space_is_off(make):
     w = make(settings={"app.routing.lan_space": "8.0.0.0/12"})     # не частный диапазон — пространство негодно
     w.usable_slot(1, lan=["192.168.60.0/24"])
     assert list(slots_lan(w.slots).nets()) == []
+
+
+def test_the_sources_port_names_the_gateway_of_a_slot_and_nothing_for_a_slot_that_is_gone(w):
+    """`notify.eventq.Sources`: письмо и строка терминала называют шлюз — имя записи устройства и подпись места."""
+    from awgbot.agent.slots import serves as slots_serves
+    w.usable_slot(1, w.admin_device("Pi1"), label="dacha")
+    w.usable_slot(2, w.admin_device("Pi2"))
+    port = slots_serves.Sources(w.slots)
+    assert (port.name(1), port.name(2), port.name(3)) == (("Pi1", "dacha"), ("Pi2", ""), None)
+    with pytest.raises(AssemblyError):
+        slots_serves.Sources(fake(slots_api.Api))
 
 
 def test_feeds_held_form():
