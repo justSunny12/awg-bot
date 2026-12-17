@@ -14,7 +14,7 @@ from awgbot.agent.gw.host.model import LinkPeer
 from awgbot.agent.gw.rekey import model as rekey_model
 
 from ._make import (ADDR, ALLOWED, ENDPOINT, FAILED, K_NEW, K_OLD, NEW, PSK_NEW, PSK_OLD, RID, SERVER, SRV_NEW,
-                    SRV_OLD, STANDING, SWITCHED, asked_and_ready, keys_of, next_word, server_word, switched, ticks)
+                    SRV_OLD, STANDING, SWITCHED, invited, keys_of, next_word, server_word, switched, ticks)
 
 
 def _go(w, rid=RID):
@@ -31,6 +31,16 @@ def _back(w):
 
 def _events(w):
     return [e.kind for e in w.st.events.emitted]
+
+
+def test_an_auto_change_going_back_by_the_tick_tells_the_person_nothing(w):
+    """Довоз I1 без ответа сервера `SWITCH_S` возвращает прежние ключи молча — итоги только у смены без `auto`."""
+    w.p.word("link_next", next_word(auto="i1"))
+    _go(w)
+    w.st.clock.shift(seconds=rekey_model.SWITCH_S + 5)
+    w.p.tick()
+    assert w.p.api.state().phase == "back" and w.scene.switched_keys()[-1].priv == K_OLD
+    assert _events(w) == [], "смена с auto сказала человеку итог возврата"
 
 
 def test_link_go_puts_the_new_keys_on_the_standing_config(w):
@@ -54,11 +64,10 @@ def test_the_switch_reconnects_the_channel_and_leaves_its_hold_alone(w):
     assert w.scene.channel.calls_of("hold") == []
 
 
-def test_link_go_without_consent_or_for_another_number_touches_nothing(w):
-    w.p.word("link_next", next_word())
+def test_link_go_without_an_invitation_or_for_another_number_touches_nothing(w):
     _go(w)
     assert w.scene.acks()[-1][:2] == (RID, "declined") and w.scene.switches == []
-    w.p.answer(True)
+    w.p.word("link_next", next_word())
     _go(w, "ffffffffffff")
     assert w.scene.acks("ffffffffffff")[-1][1] == "declined"
     assert w.scene.switches == [] and w.p.api.state().phase == "ready"
@@ -67,7 +76,7 @@ def test_link_go_without_consent_or_for_another_number_touches_nothing(w):
 
 def test_a_busy_host_repeats_the_switch_step_instead_of_failing_it(w):
     """`busy{applying}` — служба хоста занята, ничего не тронуто: шаг повторяется, переход не срывается."""
-    asked_and_ready(w.p)
+    invited(w.p)
     w.scene.outcomes = ["busy"]
     _go(w)
     for _ in range(3):
@@ -82,7 +91,7 @@ def test_a_busy_host_repeats_the_switch_step_instead_of_failing_it(w):
 
 
 def test_a_refused_switch_leaves_the_old_link_and_the_same_number_stays_refused(w):
-    asked_and_ready(w.p)
+    invited(w.p)
     w.scene.outcomes = ["failed"]
     _go(w)
     assert w.scene.live == STANDING
@@ -90,7 +99,7 @@ def test_a_refused_switch_leaves_the_old_link_and_the_same_number_stays_refused(
     assert state == "declined" and why in ("link_down", "host", "conf"), "сервер не узнал, что ключи не встали"
     assert _events(w) == [FAILED], "человек не узнал, что ключи не встали"
     w.p.word("link_next", next_word())
-    assert w.scene.acks()[-1][:2] == (RID, "declined") and w.scene.asked() == ["link"]
+    assert w.scene.acks()[-1][:2] == (RID, "declined") and len(w.scene.switches) == 1
 
 
 def test_no_server_answer_within_the_switch_term_goes_back_once(w):
@@ -123,7 +132,7 @@ def test_a_busy_host_on_the_way_back_repeats_and_still_tells_once(w):
 def test_the_tick_skips_while_a_switch_is_in_flight(w):
     """Идёт `link_go` (замок перехода у другого потока) — такт ничего не решает: иначе вернул бы прежние посреди
     переключения и сказал бы «вернул» дважды."""
-    asked_and_ready(w.p)
+    invited(w.p)
     inside, release = threading.Event(), threading.Event()
 
     def hold(_text):
@@ -176,8 +185,6 @@ def test_a_server_answer_after_going_back_names_the_old_keys_silently(w):
 def test_a_server_word_without_a_switch_fixes_nothing(w):
     w.p.part.opened(SERVER)
     w.p.word("link_next", next_word())
-    w.p.part.opened(SERVER)
-    w.p.answer(True)
     w.p.part.opened(SERVER)
     assert w.scene.said("link_done") == [] and w.p.api.state().phase == "ready"
 
@@ -311,7 +318,7 @@ def test_after_a_day_a_dead_link_is_still_searched(w):
 def test_consent_never_searches_even_on_a_dead_link(w):
     """Из «готов» поиска нет: сервер на новых ключах бывает только после `link_go`; поиск отсюда увёл бы шлюз на
     ключи, которых у сервера нет."""
-    asked_and_ready(w.p)
+    invited(w.p)
     w.scene.alive = False
     ticks(w.st, w.p, w.scene, 6 * 3600, step=60)
     assert w.scene.switches == [] and w.p.api.state().phase == "ready"

@@ -1,7 +1,7 @@
 """ctx.py — общее исполнителей модуля gw.rekey: соседи, хранилище, часы, выпуск событий, замок перехода.
 
 Замок перехода (`lock`) держат все, кто переписывает запись перехода: слова сервера (`link_next`, `link_go`,
-`link_cancel`), ответ человека, ответ сервера в новой сессии и такт. Такт его не ждёт: занят — шаг пропускается
+`link_cancel`), ответ сервера в новой сессии и такт. Такт его не ждёт: занят — шаг пропускается
 (иначе такт, пришедший во время `link_go`, дал бы второе «вернул прежние»).
 
 Память процесса — моменты последнего замера рукопожатия (`read_at`) и последней сверки «конфиг вытеснен»
@@ -14,7 +14,6 @@ import logging
 import threading
 from dataclasses import dataclass, field
 
-from awgbot.agent.gw.ask import api as ask_api
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.host import api as gwhost_api
 from awgbot.agent.gw.rekey.needs import JoinSide
@@ -30,7 +29,6 @@ log = logging.getLogger("awgbot.agent.gw.rekey")
 class Ctx:
     store: Store
     host: gwhost_api.Api
-    ask: ask_api.Api
     channel: channel_api.Api
     join: Bind[JoinSide]
     clock: Clock

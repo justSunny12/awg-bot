@@ -788,33 +788,12 @@ owner = "agent.gw.rekey"
 side = "gateway"
 audience = ["admin"]
 ttl = "24h"
-live = "q:link"
-live_end = true
-
-[evt_gateway_link_keys_superseded]
-owner = "agent.gw.rekey"
-side = "gateway"
-audience = ["admin"]
-ttl = "24h"
-live = "q:link"
-live_end = true
 
 [evt_gateway_link_keys_switched]
 owner = "agent.gw.rekey"
 side = "gateway"
 audience = ["admin"]
 ttl = "24h"
-live = "q:link"
-live_end = true
-
-[evt_gateway_link_keys_withdrawn]
-owner = "agent.gw.rekey"
-side = "gateway"
-variants = ["cancelled", "expired"]
-audience = ["admin"]
-ttl = "24h"
-live = "q:link"
-live_end = true
 
 [evt_gateway_link_port_changed_outside]
 owner = "agent.slots"

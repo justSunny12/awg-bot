@@ -4,17 +4,17 @@
 - две операции (`state`, `tick`); тактов нет — `tick` зовёт такт монитора (счёт линка, перевыставление и правка
   SSH-доступа идут им);
 - часть канала (`gw/keep/serves.py::Part`): исходящее `keep`, входящие `keep_ok`, `keep_none`, `keep_back`, поля
-  `hello.keep_hash`, `keep_new`, `keep_fresh`; порт вопросов `gw.ask.Asker` (`keep_dev`, `keep_same`);
+  `hello.keep_hash`, `keep_new`, `keep_fresh`; вопросов нет — блок с сервера применяется молча или своё остаётся;
 - блок — `wire/gwchan/keep.py` (`Items` — только SSH-доступ, `block`, `clean`, `print_`, `Traffic`); нужды:
-  `gw.sshaccess.saved`/`saved_put`, `gw.cfg.document`, `gw.host` (`reassert("keep_fw")`, `link`, `month_merge`),
-  `gw.join.first_start`, `gw.ask`, `gw.channel`;
+  `gw.sshaccess.saved`/`saved_put`, `gw.host` (`reassert("keep_fw")`, `link`, `month_merge`),
+  `gw.join.first_start`, `gw.channel`;
 - события `evt_backup_gateway_settings_returned{groups, at}`, `evt_backup_gateway_settings_not_returned{reason, os}`.
 
 Сборка — по докстроке `gw/keep/build.py` (договор сборки):
-1. `build(base, *, host, ssh, cfg, join, ask, channel[, jitter]) -> Built[Api]` (сосед SSH-доступа —
+1. `build(base, *, host, ssh, join, channel[, jitter]) -> Built[Api]` (сосед SSH-доступа —
    `gw.sshaccess.Api`); стенд — `stand(..., neighbours=…)`; разброс срока счёта линка —
    `jitter(0,6, 1,4)` (стенду — середина).
-2. Порты — `gw/keep/serves.py::Part(api)` и `serves.Asker(api)` над исполнителем модуля; обработчику слова отдаётся
+2. Порт — `gw/keep/serves.py::Part(api)` над исполнителем модуля; обработчику слова отдаётся
    тело, как его разобрал словарь стороны шлюза (`kinds.parse("server", …)`); сессия — как её ведёт канал: поля
    `Part.hello()`, `Part.opened(server)` … `Part.closed()`; «сервер ответил на hello» — первое из `keep_ok`,
    `keep_none`, `keep_back` в этой сессии.
@@ -28,17 +28,13 @@
 6. Правила SSH-доступа в блоке — форма `keep.Items.fw`; тесты сверяют «туда и обратно» (блок, ушедший от `Saved` S,
    вернувшись, даёт `saved_put(S)`), а не строки.
 7. Перезапуск агента — новая сборка над той же базой (`Rig.restart`), шаги старта — снова.
-8. Имя сервера-источника в вопросе — `gw.cfg.document().server_name`; фаза сопряжения — `gw.join.phase()` (в
-   сопряжении полей привета нет).
+8. Фаза сопряжения — `gw.join.phase()` (в сопряжении полей привета нет).
 """
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from awgbot.agent.gw.ask import api as ask_api
-from awgbot.agent.gw.cfg import api as cfg_api
-from awgbot.agent.gw.cfg.model import Document
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gwhost_api
@@ -94,7 +90,7 @@ def back_body(it: keep.Items, *, why: str, traffic: keep.Traffic | None = None, 
 
 # ── соседи ────────────────────────────────────────────────────────────────────
 class Scene:
-    """Шлюз вокруг `gw.keep`: SSH-доступ, документ сервера, счёт линка; соседи по договорам, их записи меняют
+    """Шлюз вокруг `gw.keep`: SSH-доступ, счёт линка; соседи по договорам, их записи меняют
     стоящее; провал записи — `fail["сосед.операция"]`."""
 
     def __init__(self, clock: FakeClock) -> None:
@@ -106,7 +102,6 @@ class Scene:
         self.reasserted: Reasserted = Reasserted(state="done")
         self.first_start: str | None = FIRST_START      # отметка первого запуска (установщик); `None` — её нет
         self.phase: str | None = None             # фаза сопряжения (`gw.join.phase`); `None` — не в сопряжении
-        self.server_name = "srv-one"
         self.build_fakes()
 
     def _on(self, f: Any, who: str, op: str, fn: Callable[..., Any]) -> None:
@@ -127,9 +122,6 @@ class Scene:
         g = self.gwssh = fake(gwssh_api.Api)
         self._on(g, "gwssh", "saved", lambda: self.saved)
         self._on(g, "gwssh", "saved_put", self._saved_put)
-        c = self.cfg = fake(cfg_api.Api)
-        c.answer_with("document", lambda: Document(gen=3, digest="0123456789abcdef", server_name=self.server_name,
-                                                   sections=(), at=None))
         h = self.gwhost = fake(gwhost_api.Api)
         h.answer_with("link", self._link)
         self._on(h, "gwhost", "month_merge", self._month_merge)
@@ -137,9 +129,6 @@ class Scene:
         j = self.join = fake(join_api.Api)
         j.answer_with("first_start", lambda: self.first_start)
         j.answer_with("phase", lambda: self.phase)
-        a = self.ask = fake(ask_api.Api)
-        self._on(a, "ask", "asked", lambda section: None)
-        self._on(a, "ask", "closed", lambda section, how: None)
         ch = self.channel = fake(channel_api.Api)
         self._on(ch, "channel", "send", lambda kind, body: True)
         self._on(ch, "channel", "queue", lambda kind, body: None)
@@ -172,12 +161,6 @@ class Scene:
                 out.append(kinds.parse("gateway", {"t": "keep", **dict(a["body"])}).body)
         return out
 
-    def asked(self) -> list[str]:
-        return [a["section"] for a in self.calls("ask.asked")]
-
-    def closed(self) -> list[tuple[str, str]]:
-        return [(a["section"], a["how"]) for a in self.calls("ask.closed")]
-
 
 def server() -> Server:
     return Server(role="active", carries=True, standby=False, slot_name="gw-one", version="5.0.0", bot="srv_bot",
@@ -190,7 +173,7 @@ def _spread(lo: float, hi: float) -> float:
 
 # ── стенд ─────────────────────────────────────────────────────────────────────
 class Rig:
-    """Модуль `gw.keep` своей сборкой над `Scene`; часть канала и порт вопросов — его `serves`."""
+    """Модуль `gw.keep` своей сборкой над `Scene`; часть канала — его `serves`."""
 
     def __init__(self, tmp_path: str | Path, *, clock: FakeClock | None = None,
                  first_start: str | None = FIRST_START) -> None:
@@ -206,8 +189,7 @@ class Rig:
 
     def _deps(self) -> dict[str, Any]:
         s = self.scene
-        return {"host": s.gwhost, "ssh": s.gwssh, "cfg": s.cfg, "join": s.join, "ask": s.ask, "channel": s.channel,
-                "jitter": _spread}
+        return {"host": s.gwhost, "ssh": s.gwssh, "join": s.join, "channel": s.channel, "jitter": _spread}
 
     def _build(self, *, fresh: bool) -> Stand:
         """Свежая сборка — `stand(...)` (соседи словарём `neighbours`); перезапуск — та же сборка над той же базой
@@ -250,10 +232,6 @@ class Rig:
     def part(self) -> Any:
         from awgbot.agent.gw.keep import serves as keep_serves
         return keep_serves.Part(self.st.api)
-
-    def asker(self) -> Any:
-        from awgbot.agent.gw.keep import serves as keep_serves
-        return keep_serves.Asker(self.st.api)
 
     # ── сессия канала ────────────────────────────────────────────────────────
     def open(self) -> None:
@@ -301,12 +279,6 @@ class Rig:
         last = got[-1]
         self.ok(str(last["hash"]))
         return keep.clean(last["items"])
-
-    def answer(self, section: str, server_print: str, accept: bool) -> Any:
-        return self.asker().answer(section, server_print, accept)
-
-    def pending(self) -> list[tuple[str, str]]:
-        return [(q.section, q.server_print) for q in self.asker().pending()]
 
 
 __all__ = ["AT", "DEFAULT_SAVED", "FIRST_START", "MONTH", "NOT_RETURNED", "OWN_FW", "OWN_SAVED", "RETURNED", "Rig",

@@ -97,7 +97,6 @@ def test_every_close_reason_has_its_words():
 @pytest.mark.parametrize("section, how, want", [
     ("mail", "hand", "ℹ️ Вопрос снят: ящик на шлюзе задан вручную"),
     ("uplink", "hand", "ℹ️ Вопрос снят: аплинк на шлюзе поменяли вручную"),
-    ("link", "server", "🔑 Новые ключи линка: запрос отозван сервером AWG"),
     ("mail", "answered", "Вопрос уже решён"),
 ])
 def test_a_closed_question_says_why_in_the_old_words(section, how, want):

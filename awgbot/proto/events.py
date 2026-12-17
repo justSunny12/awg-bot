@@ -98,9 +98,7 @@ evt_gateway_line_other: Final = "evt_gateway_line_other"
 evt_gateway_link_down: Final = "evt_gateway_link_down"
 evt_gateway_link_i1_missing: Final = "evt_gateway_link_i1_missing"
 evt_gateway_link_keys_failed: Final = "evt_gateway_link_keys_failed"
-evt_gateway_link_keys_superseded: Final = "evt_gateway_link_keys_superseded"
 evt_gateway_link_keys_switched: Final = "evt_gateway_link_keys_switched"
-evt_gateway_link_keys_withdrawn: Final = "evt_gateway_link_keys_withdrawn"
 evt_gateway_link_port_changed_outside: Final = "evt_gateway_link_port_changed_outside"
 evt_gateway_link_up: Final = "evt_gateway_link_up"
 evt_gateway_notices_unread: Final = "evt_gateway_notices_unread"
@@ -258,9 +256,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_link_down: ("loud", "calm"),
     evt_gateway_link_i1_missing: (),
     evt_gateway_link_keys_failed: (),
-    evt_gateway_link_keys_superseded: (),
     evt_gateway_link_keys_switched: (),
-    evt_gateway_link_keys_withdrawn: ("cancelled", "expired"),
     evt_gateway_link_port_changed_outside: (),
     evt_gateway_link_up: (),
     evt_gateway_notices_unread: (),

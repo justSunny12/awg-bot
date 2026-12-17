@@ -5,26 +5,21 @@
 - `Part` — порт `gw.channel.Part`: входящие `link_next`, `link_go`, `link_cancel` (очередью обработки сессии, по
   порядку прихода); исходящие `link_ack`, `link_done`; фиксация — в `opened` (первое подписанное слово сервера в
   новой обычной сессии). Полей `hello` и своего порта канала у части нет.
-- `Asker` — порт `gw.ask.Asker`: вопрос раздела `link` (отпечаток серверного значения — отпечаток новых ключей,
-  «несёт ли линк трафик» — со слов сервера в `role` и по последнему такту линка) и ответ на него.
 """
 from __future__ import annotations
 
 from typing import Final, Mapping
 
-from awgbot.agent.gw.ask.model import STALE, Answered, LinkQ, Question, Section
 from awgbot.agent.gw.channel import needs as channel_needs
 from awgbot.agent.gw.channel.model import Server
 from awgbot.agent.gw.rekey import flow, search
 from awgbot.agent.gw.rekey.api import Api
-from awgbot.agent.gw.rekey.ctx import Ctx, log
+from awgbot.agent.gw.rekey.ctx import Ctx
 from awgbot.agent.gw.rekey.ops import GwRekey
 from awgbot.agent.gw.rekey.store import MODULE
 from awgbot.agent.kernel.wiring import AssemblyError
-from awgbot.agent.wire.gwchan.doc import Print
 from awgbot.agent.wire.gwchan.kinds import Body, HelloPart, Json, Kind
-from awgbot.proto.errors import ApiError
-from awgbot.proto.types import KEY_PRINT_MAX, Port
+from awgbot.proto.types import Port
 
 
 def _ctx(api: Api) -> Ctx:
@@ -65,32 +60,4 @@ class Part:
         flow.cancel(self._ctx, body)
 
 
-class Asker:
-    def __init__(self, rekey: Api) -> None:
-        self._ctx: Final = _ctx(rekey)
-
-    def sections(self) -> tuple[Section, ...]:
-        return ("link",)
-
-    def pending(self) -> list[Question]:
-        st = self._ctx.store.rec()
-        if st.get("phase") != "asked":
-            return []
-        fp = str(st.get("fp") or "")[:16]
-        return [Question(section="link", server_print=fp, link=LinkQ(key_print=fp[:KEY_PRINT_MAX], carries=self._carries()))]
-
-    def answer(self, section: Section, server_print: Print, accept: bool) -> Answered:
-        if section != "link":
-            raise ApiError("failed", {"why": STALE})
-        return flow.answer(self._ctx, server_print, accept)
-
-    def _carries(self) -> bool:
-        """Линк сейчас несёт трафик пользователей: переключение его прервёт. Не узнать — не несёт."""
-        try:
-            return bool(self._ctx.channel.server().carries)
-        except Exception as e:                            # noqa: BLE001
-            log.info("смена ключей линка: роль слота не прочитана: %s", e)
-            return False
-
-
-__all__ = ["Asker", "Part"]
+__all__ = ["Part"]

@@ -1,14 +1,14 @@
 """Перезапуск агента посреди смены ключей: сборка заново над той же базой доводит переход или возвращает прежние.
 
 Цена ошибки: запись `switched` после применения — агент, упавший посреди постановки, не знает, что линк уже на
-новых ключах, и не вернётся сам; переход, забытый перезапуском, — шлюз сутки на мёртвых ключах; вопрос человеку
-пропадает при рестарте, и сервер ждёт ответа до срока.
+новых ключах, и не вернётся сам; переход, забытый перезапуском, — шлюз сутки на мёртвых ключах; принятые ключи
+пропадают при рестарте, и `link_go` сервера получает отказ.
 """
 from __future__ import annotations
 
 from awgbot.agent.gw.rekey import model as rekey_model
 
-from ._make import (FAILED, K_NEW, K_OLD, NAME, RID, SERVER, Crash, asked_and_ready, next_word, restart,
+from ._make import (FAILED, K_NEW, K_OLD, NAME, RID, SERVER, Crash, invited, next_word, restart,
                     server_word, switched)
 
 
@@ -20,7 +20,7 @@ def _switched_at(w) -> object:
 
 def test_switched_is_written_before_the_link_is_applied(w):
     """Процесс упал посреди постановки нового конфига: после перезапуска переход — `switched`, а не «готов»."""
-    asked_and_ready(w.p)
+    invited(w.p)
     w.scene.outcomes = [Crash()]
     try:
         w.p.word("link_go", server_word("link_go", {"id": RID}))
@@ -54,21 +54,22 @@ def test_after_a_restart_in_the_switch_the_server_word_fixes_the_new_keys(w):
     assert w.scene.switched_keys()[-1].priv == K_NEW
 
 
-def test_a_restart_before_the_answer_keeps_the_question_open(w):
+def test_a_restart_before_link_go_keeps_the_taken_keys(w):
     w.p.word("link_next", next_word())
     p2 = restart(w.st, w.scene)
     p2.start()
-    assert p2.api.state().phase == "asked" and p2.question() is not None, "вопрос пропал при перезапуске"
-    p2.answer(True)
-    assert w.scene.acks()[-1][:2] == (RID, "ready")
+    assert p2.api.state().phase == "ready", "принятые ключи пропали при перезапуске"
+    p2.word("link_next", next_word())
+    assert w.scene.acks()[-1] == (RID, "ready", "")
 
 
 def test_a_refusal_survives_a_restart(w):
-    w.p.word("link_next", next_word())
-    w.p.answer(False)
+    invited(w.p)
+    w.scene.outcomes = ["failed"]
+    w.p.word("link_go", server_word("link_go", {"id": RID}))
     p2 = restart(w.st, w.scene)
     p2.word("link_next", next_word())
-    assert w.scene.acks()[-1][:2] == (RID, "declined") and w.scene.asked() == ["link"]
+    assert w.scene.acks()[-1][:2] == (RID, "declined") and len(w.scene.switches) == 1
 
 
 def test_the_module_declares_its_start_step_and_its_tick(w):

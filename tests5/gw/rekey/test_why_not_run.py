@@ -11,7 +11,7 @@ import pytest
 from awgbot.agent.gw.host.model import Applied
 from awgbot.agent.gw.rekey import link
 
-from ._make import RID, asked_and_ready, server_word
+from ._make import RID, invited, server_word
 
 
 def _failed(why: str, detail: str = "DUMMY") -> Applied:
@@ -33,7 +33,7 @@ def test_no_answer_at_all_is_a_host_refusal():
 
 
 def test_the_server_hears_host_when_the_switch_script_never_ran(w):
-    asked_and_ready(w.p)
+    invited(w.p)
     w.scene.outcomes = [_failed("link_not_run")]
     w.p.word("link_go", server_word("link_go", {"id": RID}))
     assert w.scene.acks()[-1] == (RID, "declined", "host"), w.scene.acks()

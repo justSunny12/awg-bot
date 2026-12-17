@@ -1,25 +1,26 @@
-"""flow.py — переход ключей линка по словам сервера и ответу человека: приглашение, отзыв, ответ, переключение.
+"""flow.py — переход ключей линка по словам сервера: приглашение, отзыв, переключение.
 
 Переход ключей — два генерала: подтверждение может потеряться ровно в момент переключения. Таймеры этого не решают,
 поэтому решает сервер, а шлюз держит оба конфига и ищет рабочий (`search.py`): после переключения без ответа сервера
 `SWITCH_S` — назад на прежние и поиск. Первый же подписанный ответ сервера в новой сессии закрепляет выбор, а какие
 ключи работают, решает живой конфиг линка, а не запись перехода.
 
-Из `ready` (согласие дано, `link_go` не пришёл) поиска нет: сервер на новых ключах может оказаться только в своём
-сроке после `link_go` и сам вернётся на прежние раньше, чем шлюз заметит мёртвый линк; поиск отсюда уводил бы шлюз
-на ключи, которых у сервера уже нет. Вернувшись, сервер шлёт `link_cancel` — `ready` снимается.
+Приглашение, прошедшее проверку ключей, сразу `ready` — человека шлюз не спрашивает: смену заводит и ведёт сервер.
+Из `ready` (`link_go` не пришёл) поиска нет: сервер на новых ключах может оказаться только в своём сроке после
+`link_go` и сам вернётся на прежние раньше, чем шлюз заметит мёртвый линк; поиск отсюда уводил бы шлюз на ключи,
+которых у сервера уже нет. Вернувшись, сервер шлёт `link_cancel` — `ready` снимается.
 
-Тот же номер, что уже ждёт (сессия упала между вопросом и ответом), второй раз не спрашивается — ответ своим
-состоянием; тот же номер после отказа — отказ. Без вопроса (`auto`): `i1` — переход линка на I1 пользователей
-сервера, `join` — согласие дано кодом сопряжения; проверки ключей те же. Другая смена посреди переключения или поиска
-— отказ; кроме ключей подключения командой: они вытесняют её (очередь ответов прошлому серверу к этому времени уже
-сняла сама команда подключения — `gw.join.begin`).
+Тот же номер, что уже принят (сессия упала между приглашением и ответом), — ответ своим состоянием; тот же номер
+после отказа — отказ. `auto` хранится как прислано: `i1` — переход линка на I1 пользователей сервера, `join` —
+ключи после кода сопряжения (конфиг перехода берёт пира из новых, вытесняет другую смену, фиксация — портом
+`JoinSide.fixed()`); итоговых событий у смены с `auto` нет. Другая смена посреди переключения или поиска — отказ;
+кроме ключей подключения командой: они вытесняют её (очередь ответов прошлому серверу к этому времени уже сняла сама
+команда подключения — `gw.join.begin`).
 """
 from __future__ import annotations
 
 from typing import Final
 
-from awgbot.agent.gw.ask.model import STALE, Answered
 from awgbot.agent.gw.rekey import conf as cf
 from awgbot.agent.gw.rekey import events as ev
 from awgbot.agent.gw.rekey import link
@@ -39,15 +40,9 @@ AUTO: Final[tuple[Auto, ...]] = ("i1", "join")
 BUSY_PHASES: Final = ("switched", "back")       # переход дошёл до переключения: другая смена — отказ
 
 
-def _shown(st: Rec) -> bool:
-    """Приглашение показывали человеку: вопрос висит или согласие дано на вопрос (не без вопроса)."""
-    return st.get("phase") == "asked" or (st.get("phase") == "ready" and not st.get("auto"))
-
-
 # ── приглашение ──────────────────────────────────────────────────────────────
 def next_in(ctx: Ctx, body: Body) -> None:
-    """`link_next`: проверить, сохранить, спросить человека (или без вопроса — сразу `ready`); сервер узнаёт
-    состояние ответом `link_ack`."""
+    """`link_next`: проверить, сохранить — сразу `ready`; сервер узнаёт состояние ответом `link_ack`."""
     rid = str(body.get("id") or "")
     if not rid:
         return
@@ -66,8 +61,8 @@ def next_in(ctx: Ctx, body: Body) -> None:
             if phase == "declined":
                 link.reply(ctx, rid, "declined")
                 return
-            if phase in ("asked", "ready", "switched"):
-                link.reply(ctx, rid, "asked" if phase == "asked" else "ready")
+            if phase in ("ready", "switched"):
+                link.reply(ctx, rid, "ready")
                 return
         auto = str(body.get("auto") or "")
         displace = auto == "join" and phase in BUSY_PHASES
@@ -93,51 +88,19 @@ def next_in(ctx: Ctx, body: Body) -> None:
 
 
 def _take(ctx: Ctx, st: Rec, rid: str, auto: str, parsed: Parsed, displace: bool) -> None:
-    phase = st.get("phase")
-    fp = cf.key_print(parsed)
-    now = ctx.now()
-    rec: Rec = {"id": rid, "fp": fp, "at": now}
-    quiet = auto in AUTO
-    if quiet:
-        rec.update(phase="ready", auto=auto)
-    else:
-        rec["phase"] = "asked"
+    rec: Rec = {"id": rid, "fp": cf.key_print(parsed), "at": ctx.now(), "phase": "ready"}
+    if auto in AUTO:
+        rec["auto"] = auto
     if displace:
         log.info("смена ключей линка: ключи подключения командой вытесняют прежнюю смену")
+    elif st.get("phase") == "ready":
+        log.info("смена ключей линка: прежняя смена %s заменена новой", st.get("id"))
     with ctx.store.tx():
         ctx.store.put(rec)
         ctx.store.put_text(NEXT, cf.text(parsed))
         ctx.store.put_text(PREV, "")
-        if quiet and phase == "asked":
-            ctx.ask.closed("link", "server")             # прежнее приглашение сменено без вопроса
-        if _shown(st):
-            ctx.events.emit(ev.SUPERSEDED)               # прежнее приглашение — «заменено более новым»
-        if not quiet:
-            ctx.ask.asked("link")
-    if quiet:
-        log.info("смена ключей линка: новые ключи без вопроса (%s)", auto)
-    link.reply(ctx, rid, "ready" if quiet else "asked")
-
-
-# ── ответ человека ───────────────────────────────────────────────────────────
-def answer(ctx: Ctx, server_print: str, accept: bool) -> Answered:
-    """«Применить» — `ready`, «Отмена» — метка отказа. Вопроса нет или он о других ключах — `failed{why: stale}`."""
-    with ctx.lock:
-        st = ctx.store.rec()
-        if st.get("phase") != "asked" or str(st.get("fp") or "") != server_print:
-            raise ApiError("failed", {"why": STALE})
-        rid = str(st.get("id") or "")
-        if accept:
-            st.update(phase="ready", ready_at=ctx.now())
-            with ctx.store.tx():
-                ctx.store.put(st)
-                ctx.ask.closed("link", "answered")
-        else:
-            with ctx.store.tx():
-                link.decline(ctx, st)
-                ctx.ask.closed("link", "answered")
-    link.reply(ctx, rid, "ready" if accept else "declined", None if accept else "declined")
-    return Answered(section="link", accepted=accept)
+    log.info("смена ключей линка: новые ключи приняты%s — жду переключения", f" ({auto})" if auto in AUTO else "")
+    link.reply(ctx, rid, "ready")
 
 
 # ── отзыв сервером ───────────────────────────────────────────────────────────
@@ -151,16 +114,10 @@ def cancel(ctx: Ctx, body: Body) -> None:
         if phase == "declined":
             ctx.store.clear()
             return
-        if phase not in ("asked", "ready"):
+        if phase != "ready":
             return
-        with ctx.store.tx():
-            ctx.store.clear()
-            if phase == "asked":
-                ctx.ask.closed("link", "server")         # приглашение отозвано сервером — вопроса больше нет
-            if st.get("auto"):
-                log.info("смена ключей линка: смена без вопроса отозвана сервером")   # запроса человек не видел
-            else:
-                ctx.events.emit(ev.WITHDRAWN, "cancelled")
+        ctx.store.clear()
+        log.info("смена ключей линка: смена %s отозвана сервером", st.get("id"))   # об отзыве говорит сервер
 
 
 # ── переключение ─────────────────────────────────────────────────────────────
@@ -258,15 +215,15 @@ def _switched(ctx: Ctx, st: Rec) -> None:
 
 
 def fail(ctx: Ctx, st: Rec, why: RekeyWhy, detail: str = "") -> None:
-    """Переключение не вышло: метка отказа, отказ серверу; человеку — итог, если переход был с вопросом."""
+    """Переключение не вышло: метка отказа, отказ серверу; человеку — итог, если смена не `auto`."""
     rid = str(st.get("id") or "")
     with ctx.store.tx():
         link.decline(ctx, st)
         if not st.get("auto"):
             ctx.events.emit(ev.FAILED)
     if st.get("auto"):
-        log.warning("смена ключей линка: новые ключи без вопроса не поднялись — остаюсь на прежних")
+        log.warning("смена ключей линка: новые ключи (%s) не поднялись — остаюсь на прежних", st.get("auto"))
     link.reply(ctx, rid, "declined", why, detail)
 
 
-__all__ = ["AUTO", "BUSY_PHASES", "answer", "cancel", "fail", "go", "next_in", "settle"]
+__all__ = ["AUTO", "BUSY_PHASES", "cancel", "fail", "go", "next_in", "settle"]

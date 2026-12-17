@@ -7,19 +7,17 @@
   `SEARCH_STEP_S` (удваивается от и до); «линк мёртв» — признаком `gw.host.link().alive`, двумя замерами подряд;
 - часть канала: входящие `link_next`, `link_go`, `link_cancel`; исходящие `link_ack` (причина — `RekeyWhy`) и
   `link_done`; фиксация — в `Part.opened` (первое подписанное слово сервера в новой сессии);
-- вопрос раздела `link` — порт `gw.ask.Asker` (`sections`, `pending`, `answer`), события вопроса — `gw.ask.asked`,
-  `gw.ask.closed`;
+- человека шлюз не спрашивает: приглашение, прошедшее проверку, — сразу `ready`;
 - нужды: `gw.host.link_switch(conf, joining)`, `link_conf()`, `link_peer()`, `issued_raise(at)`;
-  `gw.channel.send`, `reconnect`; события `evt_gateway_link_keys_{superseded,withdrawn,failed,switched}`
-  (`live = q:link`).
+  `gw.channel.send`, `reconnect`; события `evt_gateway_link_keys_{failed,switched}` (только смена без `auto`).
 
 Сборка — по докстроке `gw/rekey/build.py`:
-1. `build(base, *, host, ask, channel, join: Bind[JoinSide]) -> Built[Api]`: `host` — `gw.host.api.Api`,
-   `channel` — `gw.channel.api.Api`, `ask` — `gw.ask.api.Api`, `join` — место порта `JoinSide` (берётся при вызове).
+1. `build(base, *, host, channel, join: Bind[JoinSide]) -> Built[Api]`: `host` — `gw.host.api.Api`,
+   `channel` — `gw.channel.api.Api`, `join` — место порта `JoinSide` (берётся при вызове).
    Поиск меряет живое рукопожатие `gw.host.link_peer()` и судит по его `alive` (порог — у `gw.host`): сцена отвечает
    рукопожатием 10 с назад (`alive=True`), 900 с назад (`alive=False`), `None` (интерфейса линка нет — «мёртв») или
    отказом общей формы службы хоста (не узнать).
-2. Исполнения портов — `gw/rekey/serves.py::Part(rekey_api)` и `serves.Asker(rekey_api)` (как у частей `gw.lan`,
+2. Исполнение порта — `gw/rekey/serves.py::Part(rekey_api)` (как у частей `gw.lan`,
    `gw.own`, `gw.svc`): слово разбирается в обработчике сразу; обработчику отдаётся тело, как его разобрал словарь.
 3. Ответы серверу (`link_ack`, `link_done`) уходят `channel.send` или `channel.queue` — тест принимает оба пути;
    после переключения сессия на прежних ключах закрывается `channel.reconnect()`.
@@ -27,8 +25,7 @@
    (`Endpoint`, `AllowedIPs`, keepalive, обфускация) — из стоящего (`link_conf()` в момент переключения); прежний
    конфиг для возврата — стоящий в тот же момент. Ключи сравниваются разбором `wgconf.parse`.
 5. «Какие ключи работают» при фиксации решает стоящий конфиг (`link_conf()`), а не запись перехода.
-6. Срок висящего вопроса и согласия без `link_go` — `ASKED_KEEP_S`, метка отказа — `DECLINED_KEEP_S` (сутки, как
-   в 4.2.0).
+6. Срок принятых ключей без `link_go` — `READY_KEEP_S`, метка отказа — `DECLINED_KEEP_S` (сутки, как в 4.2.0).
 7. Шаг старта модуля (в 4.2.0 — запуск частого такта) объявлен; его имя начинается с `gw.rekey.`.
 8. Перезапуск агента — сборка заново над той же базой (`restart`): такты и шаги старта новой сборки тест зовёт сам.
 9. Отпечаток пары в `Rekey.key_print` — `prints.key_fp` открытых ключей пары (порядок — какой выбрал модуль; тест
@@ -44,7 +41,6 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from awgbot.agent.gw.ask import api as ask_api
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gw_host_api
@@ -60,11 +56,9 @@ from tests5.kit import FakeClock, Stand, bound, fake, stand
 
 NAME = "gw.rekey"
 STEP = "gw.rekey.step"
-SUPERSEDED = "evt_gateway_link_keys_superseded"
-WITHDRAWN = "evt_gateway_link_keys_withdrawn"
 FAILED = "evt_gateway_link_keys_failed"
 SWITCHED = "evt_gateway_link_keys_switched"
-EVENTS = (SUPERSEDED, WITHDRAWN, FAILED, SWITCHED)
+EVENTS = (FAILED, SWITCHED)
 
 RID = "a1b2c3d4e5f6"
 RID2 = "bbbb22223333"
@@ -167,7 +161,7 @@ class Crash(BaseException):
 
 
 class Scene:
-    """Мир модуля: обвязка шлюза (`gw.host`), канал, вопросы (`gw.ask`), исполнитель порта `JoinSide`."""
+    """Мир модуля: обвязка шлюза (`gw.host`), канал, исполнитель порта `JoinSide`."""
 
     def __init__(self, clock: FakeClock, *, live: str | None = STANDING) -> None:
         self.clock = clock
@@ -198,9 +192,6 @@ class Scene:
         c.answer_with("queue", lambda kind, body: None)
         c.answer_with("queue_drop", lambda: 0)
         c.answer_with("reconnect", lambda: None)
-        self.ask = fake(ask_api.Api, "gw.ask.Api")
-        self.ask.answer_with("asked", lambda section: None)
-        self.ask.answer_with("closed", lambda section, how: None)
         self.join = fake(rekey_needs.JoinSide, "gw.rekey.JoinSide")
         self.join.answer_with("open", lambda box: None if self.join_conf is None else LinkConf(conf=self.join_conf))
         self.fixed_error: BaseException | None = None      # отказ записи исполнителя `JoinSide.fixed`
@@ -276,25 +267,18 @@ class Scene:
                 out.append((str(b["id"]), str(b["state"]), why))
         return out
 
-    def asked(self) -> list[str]:
-        return [str(c["section"]) for c in self.ask.calls_of("asked")]
-
-    def closed(self) -> list[tuple[str, str]]:
-        return [(str(c["section"]), str(c["how"])) for c in self.ask.calls_of("closed")]
-
     def switched_keys(self) -> list[Keys]:
         return [keys_of(text) for text, _ in self.switches]
 
 
 class Proc:
-    """Процесс агента над базой стенда: собранный модуль, его часть канала и владелец вопросов."""
+    """Процесс агента над базой стенда: собранный модуль и его часть канала."""
 
     def __init__(self, built: Built[Any]) -> None:
         from awgbot.agent.gw.rekey import serves as rekey_serves
         self.built = built
         self.api = built.api
         self.part = rekey_serves.Part(built.api)
-        self.asker = rekey_serves.Asker(built.api)
 
     def word(self, kind: str, body: Mapping[str, Any]) -> None:
         words = self.part.words()
@@ -313,25 +297,14 @@ class Proc:
             ran.append(s.name)
         return tuple(ran)
 
-    def question(self) -> Any:
-        """Висящий вопрос раздела `link` глазами `gw.ask` (порт `Asker.pending`); нет — `None`."""
-        got = [q for q in self.asker.pending() if q.section == "link"]
-        return got[0] if got else None
-
-    def answer(self, accept: bool) -> Any:
-        q = self.question()
-        assert q is not None, "вопроса о ключах линка нет"
-        return self.asker.answer("link", q.server_print, accept)
-
 
 def _deps(scene: Scene) -> dict[str, Any]:
-    return {"host": scene.gwhost, "channel": scene.channel, "ask": scene.ask,
-            "join": bound(scene.join, "gw.rekey.JoinSide")}
+    return {"host": scene.gwhost, "channel": scene.channel, "join": bound(scene.join, "gw.rekey.JoinSide")}
 
 
 def rekey_stand(tmp_path: str | Path, scene: Scene | None = None, *,
                 clock: FakeClock | None = None) -> tuple[Stand, Scene, Proc]:
-    """Модуль `gw.rekey` своей сборкой над `Scene`; `Proc` — его часть канала и владелец вопросов."""
+    """Модуль `gw.rekey` своей сборкой над `Scene`; `Proc` — его часть канала."""
     from awgbot.agent.gw.rekey import build as rekey_build
     clock = clock or (scene.clock if scene is not None else FakeClock())
     scene = scene or Scene(clock)
@@ -349,15 +322,14 @@ def restart(st: Stand, scene: Scene) -> Proc:
     return Proc(built)
 
 
-def asked_and_ready(p: Proc, rid: str = RID, text: str = NEW) -> None:
-    """Приглашение с вопросом человеку и его «Применить»."""
+def invited(p: Proc, rid: str = RID, text: str = NEW) -> None:
+    """Приглашение без `auto`: прошло проверку — сразу `ready`."""
     p.word("link_next", next_word(rid, text))
-    p.answer(True)
 
 
 def switched(st: Stand, p: Proc, rid: str = RID, text: str = NEW) -> None:
-    """Согласие и `link_go`: шлюз на новых ключах, ждёт ответа сервера."""
-    asked_and_ready(p, rid, text)
+    """Приглашение и `link_go`: шлюз на новых ключах, ждёт ответа сервера."""
+    invited(p, rid, text)
     p.word("link_go", server_word("link_go", {"id": rid}))
 
 
@@ -378,6 +350,6 @@ def ticks(st: Stand, p: Proc, scene: Scene, seconds: int, step: int = 10) -> lis
 
 __all__ = ["ADDR", "ALLOWED", "Crash", "ENDPOINT", "EVENTS", "FAILED", "FP_NEW", "FP_NEW2", "K_NEW", "K_NEW2",
            "K_OLD", "Keys", "NAME", "NEW", "NEW2", "PSK_NEW", "PSK_OLD", "Proc", "RID", "RID2", "RID3", "SERVER",
-           "SRV_NEW", "SRV_NEW2", "SRV_OLD", "STANDING", "STEP", "SUPERSEDED", "SWITCHED", "Scene", "WITHDRAWN",
-           "asked_and_ready", "conf", "fps", "keys_of", "next_word", "pub", "rekey_stand", "restart", "sealed_box",
-           "server_word", "switched", "ticks", "wg"]
+           "SRV_NEW", "SRV_NEW2", "SRV_OLD", "STANDING", "STEP", "SWITCHED", "Scene", "conf", "fps", "invited",
+           "keys_of", "next_word", "pub", "rekey_stand", "restart", "sealed_box", "server_word", "switched", "ticks",
+           "wg"]

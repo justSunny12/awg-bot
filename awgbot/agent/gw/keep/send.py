@@ -2,8 +2,8 @@
 
 Агент — источник правды: блок уезжает словом `keep`, когда настройки разошлись с подтверждёнными сервером (такт
 ловит и правки мимо чата), и раз в `TRAFFIC_EVERY_S` с разбросом 0,6…1,4, когда вырос месячный счёт линка. Своё не
-шлётся, пока сервер в этой сессии не ответил на привет (`keep_back` / `keep_none` / `keep_ok`), и пока висит вопрос
-о блоке с сервера (ответ человека решит).
+шлётся, пока сервер в этой сессии не ответил на привет (`keep_back` / `keep_none` / `keep_ok`) и после `keep_back`,
+который не применился.
 """
 from __future__ import annotations
 
@@ -47,10 +47,10 @@ def due(ctx: Ctx, digest: str, traffic: Traffic | None) -> bool:
 
 
 def push(ctx: Ctx, *, force: bool = False) -> bool:
-    """Отправить свой блок, если пора (`force` — ответ на `keep_none`, итог применения или ответа человека). Ответ —
+    """Отправить свой блок, если пора (`force` — ответ на `keep_none` или итог `keep_back`). Ответ —
     ушёл ли."""
     with ctx.lock:
-        if not ctx.ready or ctx.store.ask():
+        if not ctx.ready:
             return False
         try:
             if not ctx.channel.state().online:

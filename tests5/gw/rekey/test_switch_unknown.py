@@ -9,7 +9,7 @@ from __future__ import annotations
 from awgbot.agent.gw.host.model import Applied
 from awgbot.agent.gw.rekey import model as rekey_model
 
-from ._make import FAILED, K_NEW, K_OLD, RID, asked_and_ready, keys_of, server_word, switched
+from ._make import FAILED, K_NEW, K_OLD, RID, invited, keys_of, server_word, switched
 
 UNKNOWN = Applied(state="retry", changed=(), how=None, why="unknown", detail="DUMMY timeout")
 
@@ -19,7 +19,7 @@ def _events(w):
 
 
 def test_an_unknown_outcome_of_the_switch_keeps_the_transition_and_repeats_the_step(w):
-    asked_and_ready(w.p)
+    invited(w.p)
     w.scene.outcomes = [UNKNOWN]
     w.p.word("link_go", server_word("link_go", {"id": RID}))
     assert w.p.api.state().phase == "switched", "переход сорван неизвестным исходом"

@@ -15,7 +15,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.proto.errors import ApiError, HostRefusal
 
-from ._make import FAILED, K_NEW, K_OLD, RID, STANDING, Crash, asked_and_ready, keys_of, restart, server_word
+from ._make import FAILED, K_NEW, K_OLD, RID, STANDING, Crash, invited, keys_of, restart, server_word
 
 FAILED_APPLIED = Applied(state="failed", changed=(), how=None, why="link_refused", detail="DUMMY refused")
 UNKNOWN = Applied(state="retry", changed=(), how=None, why="unknown", detail="DUMMY timeout")
@@ -54,7 +54,7 @@ def _live_conf(w, *, raises: BaseException | None = None) -> None:
 # ── отказ постановки, а стоит новый ─────────────────────────────────────────
 
 def test_a_failed_answer_with_the_new_conf_standing_is_a_switch(w):
-    asked_and_ready(w.p)
+    invited(w.p)
     _apply_then(w, FAILED_APPLIED)
     _go(w)
     w.scene.on_switch = None
@@ -68,7 +68,7 @@ def test_a_failed_answer_with_the_new_conf_standing_is_a_switch(w):
 
 
 def test_a_failed_answer_with_the_live_conf_unread_keeps_the_transition_for_the_tick(w):
-    asked_and_ready(w.p)
+    invited(w.p)
     w.scene.outcomes = ["failed"]
 
     def unread_after_the_put(text: str) -> None:
@@ -84,7 +84,7 @@ def test_a_failed_answer_with_the_live_conf_unread_keeps_the_transition_for_the_
 
 
 def test_a_failed_answer_with_the_old_conf_standing_declines(w):
-    asked_and_ready(w.p)
+    invited(w.p)
     w.scene.outcomes = ["failed"]
     _go(w)
     assert w.scene.live == STANDING
@@ -95,7 +95,7 @@ def test_a_failed_answer_with_the_old_conf_standing_declines(w):
 # ── неизвестный исход: повтор сначала сверяет живой конфиг ──────────────────
 
 def test_after_an_unknown_outcome_the_tick_does_not_put_the_new_conf_twice(w):
-    asked_and_ready(w.p)
+    invited(w.p)
     _apply_then(w, UNKNOWN)
     _go(w)
     w.scene.on_switch = None
@@ -112,7 +112,7 @@ def test_after_an_unknown_outcome_the_tick_does_not_put_the_new_conf_twice(w):
 
 
 def test_after_an_unknown_outcome_with_the_old_conf_standing_the_tick_puts_again(w):
-    asked_and_ready(w.p)
+    invited(w.p)
     w.scene.outcomes = [UNKNOWN]
     _go(w)
     w.st.clock.shift(seconds=rekey_model.TICK_S)
@@ -123,7 +123,7 @@ def test_after_an_unknown_outcome_with_the_old_conf_standing_the_tick_puts_again
 # ── временный отказ при чтении стоящего конфига на `link_go` ────────────────
 
 def test_a_temporary_refusal_reading_the_standing_conf_on_link_go_keeps_ready(w):
-    asked_and_ready(w.p)
+    invited(w.p)
     _live_conf(w, raises=TEMPORARY)
     _go(w)
     assert w.p.api.state().phase == "ready", "временный отказ службы хоста сорвал переход"
@@ -134,14 +134,14 @@ def test_a_temporary_refusal_reading_the_standing_conf_on_link_go_keeps_ready(w)
 
 
 def test_a_temporary_refusal_of_the_host_side_form_keeps_ready_too(w):
-    asked_and_ready(w.p)
+    invited(w.p)
     _live_conf(w, raises=HostRefused(HostRefusal(op="link.gw_link_get", code="unavailable", why="absent")))
     _go(w)
     assert w.p.api.state().phase == "ready" and _declined(w) == [] and _events(w) == []
 
 
 def test_a_refusal_in_substance_reading_the_standing_conf_still_declines(w):
-    asked_and_ready(w.p)
+    invited(w.p)
     _live_conf(w, raises=HostRefused(HostRefusal(op="link.gw_link_get", code="failed", why="read")))
     _go(w)
     assert [a[1:] for a in _declined(w)] == [("declined", "host")] and _events(w) == [FAILED]
@@ -151,7 +151,7 @@ def test_a_refusal_in_substance_reading_the_standing_conf_still_declines(w):
 
 def test_after_a_long_restart_mid_switch_the_new_conf_is_not_put_again(w):
     """Агент упал посреди постановки, служба хоста её довела; поднялся через полчаса — возврат на прежний и поиск."""
-    asked_and_ready(w.p)
+    invited(w.p)
 
     def landed(text: str) -> None:
         w.scene.live = text
@@ -171,7 +171,7 @@ def test_after_a_long_restart_mid_switch_the_new_conf_is_not_put_again(w):
 
 
 def test_after_a_long_restart_with_the_old_conf_standing_the_switch_is_declined(w):
-    asked_and_ready(w.p)
+    invited(w.p)
     w.scene.outcomes = [Crash()]
     try:
         _go(w)
@@ -185,7 +185,7 @@ def test_after_a_long_restart_with_the_old_conf_standing_the_switch_is_declined(
 
 
 def test_after_a_short_restart_mid_switch_the_landed_conf_is_taken_as_the_switch(w):
-    asked_and_ready(w.p)
+    invited(w.p)
 
     def landed(text: str) -> None:
         w.scene.live = text
@@ -203,7 +203,7 @@ def test_after_a_short_restart_mid_switch_the_landed_conf_is_taken_as_the_switch
 
 
 def test_a_switch_busy_for_the_whole_term_still_declines_with_busy(w):
-    asked_and_ready(w.p)
+    invited(w.p)
     w.scene.outcomes = ["busy"] * 20
     _go(w)
     for _ in range(rekey_model.SWITCH_S // rekey_model.TICK_S + 2):

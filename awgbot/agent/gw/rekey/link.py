@@ -35,7 +35,7 @@ from awgbot.proto.types import sys_text
 Put = Literal["ok", "wait", "failed"]
 
 
-def reply(ctx: Ctx, rid: str, state: Literal["asked", "ready", "declined"], why: RekeyWhy | None = None,
+def reply(ctx: Ctx, rid: str, state: Literal["ready", "declined"], why: RekeyWhy | None = None,
           detail: str = "", key: str = "") -> bool:
     """`link_ack` серверу сейчас. Сессии нет — не уходит: сервер повторит `link_next` тем же номером в новой
     сессии, и шлюз ответит своим состоянием."""
@@ -82,7 +82,7 @@ def why_of(applied: Applied | None) -> RekeyWhy:
 
 
 def decline(ctx: Ctx, st: Rec) -> None:
-    """Метка отказа без конфигов: повтор того же номера получит «отказ» без вопроса (до срока метки)."""
+    """Метка отказа без конфигов: повтор того же номера получит «отказ» без работы (до срока метки)."""
     with ctx.store.tx():
         ctx.store.put({"id": st.get("id"), "phase": "declined", "at": ctx.now(),
                        "fp": st.get("fp") or "", "auto": st.get("auto") or ""})

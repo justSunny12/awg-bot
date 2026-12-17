@@ -1,10 +1,10 @@
 """Свой блок серверу (`gw/keep/api.py`): не раньше ответа сервера на `hello` в этой сессии, по
 расхождению с подтверждённым (и правкой SSH-доступа мимо чата — шагом после такта монитора), счёт линка — не чаще
-`TRAFFIC_EVERY_S` с разбросом, не пока висит вопрос; поля `hello`; состояние копии.
+`TRAFFIC_EVERY_S` с разбросом, вопроса о копии не ждёт; поля `hello`; состояние копии.
 
 Цена ошибки: свежий агент шлёт умолчания до ответа сервера — затирает на сервере единственную копию настроек
-переустановленного шлюза; правка SSH-доступа не уходит в копию; счёт линка шлётся на каждом такте; блок уходит, пока
-человек решает, взять ли копию с сервера.
+переустановленного шлюза; правка SSH-доступа не уходит в копию; счёт линка шлётся на каждом такте; своё после
+блока с сервера ждёт ответа человека, которого никто не спросит.
 """
 from __future__ import annotations
 
@@ -93,13 +93,17 @@ def test_the_module_has_no_tick_of_its_own(rig):
     assert rig.st.built.jobs == (), rig.st.built.jobs
 
 
-def test_nothing_goes_while_a_question_about_the_copy_hangs(rig):
-    rig.scene.saved = OWN_SAVED
-    rig.open()
-    rig.back(items(SRV_FW), why="device")
+@pytest.mark.parametrize("why", ["device", "same"])
+def test_the_own_block_does_not_wait_for_a_question_after_a_server_block(rig, why):
     rig.scene.saved = TOUCHED
+    rig.open()
+    rig.back(items(SRV_FW), why=why)
+    assert rig.scene.blocks(), "после блока с сервера своё не ушло"
+    sent = len(rig.scene.blocks())
+    rig.scene.saved = OWN_SAVED
     rig.tick()
-    assert rig.scene.blocks() == [], "блок ушёл, пока висит вопрос о копии"
+    assert len(rig.scene.blocks()) == sent + 1, "правка после блока с сервера не ушла тактом"
+    assert dict(keep.clean(rig.scene.blocks()[-1]["items"]).fw) == OWN_FW
 
 
 # ── счёт линка ───────────────────────────────────────────────────────────────

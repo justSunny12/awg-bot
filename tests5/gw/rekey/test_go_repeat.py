@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from awgbot.agent.gw.rekey import model as rekey_model
 
-from ._make import RID, asked_and_ready, server_word, switched
+from ._make import RID, invited, server_word, switched
 
 
 def _go(w, rid=RID):
@@ -29,7 +29,7 @@ def test_a_repeat_after_the_switch_is_silent(w):
 
 
 def test_a_repeat_while_the_new_config_still_waits_for_the_host_is_silent(w):
-    asked_and_ready(w.p)
+    invited(w.p)
     w.scene.outcomes = ["busy", "busy"]
     _go(w)
     assert w.p.api.state().phase == "switched" and len(w.scene.switches) == 1

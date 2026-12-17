@@ -1,4 +1,4 @@
-"""Тесты `gw.rekey`: стенд модуля — `_make.rekey_stand` над `_make.Scene` (обвязка, канал, вопросы, порт сопряжения)."""
+"""Тесты `gw.rekey`: стенд модуля — `_make.rekey_stand` над `_make.Scene` (обвязка, канал, порт сопряжения)."""
 from __future__ import annotations
 
 from dataclasses import dataclass

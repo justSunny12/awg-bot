@@ -26,8 +26,8 @@ from __future__ import annotations
 from awgbot.agent.gw.rekey import events as ev
 from awgbot.agent.gw.rekey import flow, link
 from awgbot.agent.gw.rekey.ctx import Ctx, log
-from awgbot.agent.gw.rekey.model import (ASKED_KEEP_S, DEAD_STEP_S, DECLINED_KEEP_S, SEARCH_S, SEARCH_STEP_S,
-                                         SWITCH_S)
+from awgbot.agent.gw.rekey.model import (DEAD_STEP_S, DECLINED_KEEP_S, SEARCH_S, SEARCH_STEP_S,
+                                         SWITCH_S, READY_KEEP_S)
 from awgbot.agent.gw.rekey.store import NEXT, PREV, Rec
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import ApiError
@@ -39,7 +39,7 @@ def _num(st: Rec, key: str, default: float = 0.0) -> float:
 
 
 def step(ctx: Ctx) -> None:
-    """Тело такта `gw.rekey.step`. Замок перехода занят (идёт `link_go`, ответ сервера, ответ человека) — шаг
+    """Тело такта `gw.rekey.step`. Замок перехода занят (идёт слово сервера или его ответ в новой сессии) — шаг
     пропускается, не ждёт."""
     if not ctx.lock.acquire(blocking=False):
         return
@@ -61,18 +61,12 @@ def _step(ctx: Ctx, st: Rec, now: float) -> None:
         if now - _num(st, "at", now) > DECLINED_KEEP_S:
             ctx.store.clear()
         return
-    if phase in ("asked", "ready"):
-        if now - _num(st, "at", now) > ASKED_KEEP_S:
-            # сервер так и не повёл переход (через сутки он снимает его и сам) — снимаем: иначе в чате висели бы
-            # живые кнопки
-            with ctx.store.tx():
-                ctx.store.clear()
-                if phase == "asked":
-                    ctx.ask.closed("link", "expired")
-                if st.get("auto"):
-                    log.info("смена ключей линка: смена без вопроса снята — сервер её не повёл")
-                else:
-                    ctx.events.emit(ev.WITHDRAWN, "expired")
+    if phase == "ready":
+        if now - _num(st, "at", now) > READY_KEEP_S:
+            # сервер так и не повёл переход (через сутки он снимает его и сам и говорит о сроке сам) — снимаем:
+            # иначе обновление шлюза ждало бы `link_go`, которого не будет
+            ctx.store.clear()
+            log.info("смена ключей линка: смена %s снята за сроком — сервер её не повёл", st.get("id"))
         return
     if phase not in ("switched", "back"):
         return
@@ -134,7 +128,7 @@ def _return(ctx: Ctx, st: Rec, now: float) -> None:
         log.warning("смена ключей линка: прежний конфиг линка не встал: %s", detail)
     _search(ctx, st, "prev", now)
     if st.get("auto"):
-        log.warning("смена ключей линка: новые ключи (без вопроса) не поднялись — вернул прежние")
+        log.warning("смена ключей линка: новые ключи (%s) не поднялись — вернул прежние", st.get("auto"))
         return
     with ctx.store.tx():
         ctx.store.put(st)
@@ -193,8 +187,8 @@ def answered(ctx: Ctx) -> None:
     """Первое подписанное слово сервера в новой обычной сессии: выбор закреплён. Ответ сервера пришёл на новых
     ключах — прежний конфиг не нужен, метка выпуска поднимается (файлы до смены несут прежние ключи), о переходе после
     кода сопряжения узнаёт порт `JoinSide.fixed()` в той же транзакции; на прежних — переход снят (о возврате человек
-    уже знает со срока переключения). Итог — `link_done` серверу; человеку — «линк на новых ключах», если переход был
-    с вопросом."""
+    уже знает со срока переключения). Итог — `link_done` серверу; человеку — «линк на новых ключах», если смена не
+    `auto`."""
     with ctx.lock:
         st = ctx.store.rec()
         phase = st.get("phase")

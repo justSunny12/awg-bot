@@ -1,9 +1,10 @@
-"""back.py — блок с сервера (`keep_back`): применение, вопрос человеку, файервол из копии.
+"""back.py — блок с сервера (`keep_back`): применение, файервол из копии.
 
-Сервер возвращает блок того же устройства на чистой установке — применяется молча (итог событием); другого
-устройства или поправленной руками новой установке — вопросом на шлюзе. Сбой
-применения ничего не теряет: своё серверу не уходит (единственная копия блока — на сервере), вопрос остаётся,
-записанное возвращается к прежнему.
+Сторона шлюза конечная, вопросов нет: выбор «переносить ли настройки» сделан на сервере при запуске замены — он
+либо шлёт блок, либо отвечает `keep_none`. Блок прежнего устройства (`device`) и блок этой машины на чистой
+установке применяются молча (итог событием); блок этой машины на поправленной здесь установке не применяется —
+своё остаётся и уходит серверу. Сбой применения ничего не теряет: своё серверу не уходит (единственная копия блока
+— на сервере), записанное возвращается к прежнему; повтор — новой сессией.
 
 Блок — SSH-доступ: все значения проверяются до первой записи, записываются одним вызовом. Перевыставление обвязки
 после записи — сразу, занято — тактом.
@@ -21,15 +22,13 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import keep
 from awgbot.agent.wire.gwchan.keep import Items, KeepGroup
 from awgbot.agent.wire.gwchan.kinds import KEEP_WHY, Body
-from awgbot.agent.wire.gwchan.link import clean_hex
-from awgbot.agent.gw.ask.model import CloseHow, Section
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Bytes, OS_TEXT_MAX, sys_text
 
 log = logging.getLogger("awgbot.agent.gw.keep")
 
-Action = Literal["send", "ask", "wait"]
+Action = Literal["send", "wait"]
 
 
 class NotApplied(Exception):
@@ -39,24 +38,6 @@ class NotApplied(Exception):
         super().__init__(why)
         self.why: NotReturned = why
         self.detail = sys_text(detail)
-
-
-def section_of(why: object) -> Section:
-    """Раздел вопроса: с этой же машины — `keep_same`, иначе — `keep_dev`."""
-    return "keep_same" if why == "same" else "keep_dev"
-
-
-def ask_drop(ctx: Ctx, how: CloseHow) -> bool:
-    """Висящий вопрос снять (серверу предлагать нечего или ответили); ответ — был ли."""
-    if not ctx.store.ask():
-        return False
-    with ctx.store.tx():
-        asked = ctx.store.ask()
-        if not asked:
-            return False
-        ctx.store.ask_put(None)
-        ctx.ask.closed(section_of(asked.get("why")), how)
-    return True
 
 
 def _detail(e: HostRefused | ApiError) -> str:
@@ -117,12 +98,11 @@ def _at(ctx: Ctx, raw: object) -> dict[str, object]:
 
 
 def back_in(ctx: Ctx, body: Body) -> Action:
-    """`keep_back`: `send` — отправить своё (после применения или без него); `ask` — вопрос человеку; `wait` —
-    вопрос уже висит по тому же блоку или применение не удалось: своё не шлётся."""
+    """`keep_back`: `send` — отправить своё (после применения или без него); `wait` — блок не собран или применение
+    не удалось: своё не шлётся."""
     raw_why = body.get("why")
     why: Why = cast(Why, raw_why) if isinstance(raw_why, str) and raw_why in KEEP_WHY else "device"
     items = keep.clean(body.get("items"))
-    digest = clean_hex(body.get("hash"), 16)
     traffic = keep.traffic_clean(body.get("traffic"))
     if traffic is not None:
         try:                                              # расход линка за месяц — переносится сразу
@@ -137,30 +117,22 @@ def back_in(ctx: Ctx, body: Body) -> Action:
     if keep.print_(items) == mine:
         with ctx.store.tx():
             ctx.store.synced_put()
-        ask_drop(ctx, "server")
         return "send"
-    if why == "same" and block.fresh(ctx, mine):
-        try:
-            groups = apply(ctx, items)
-        except NotApplied as e:
-            fields: dict[str, object] = {"reason": e.why}
-            if e.detail:
-                fields["os"] = sys_text(e.detail, OS_TEXT_MAX)
-            ctx.events.emit(ev.evt_backup_gateway_settings_not_returned, "", fields)
-            return "wait"                                 # единственная копия блока — на сервере; повтор — новой сессией
-        ctx.events.emit(ev.evt_backup_gateway_settings_returned, "", {"groups": list(groups), **_at(ctx, body.get("at"))})
+    if why == "same" and not block.fresh(ctx, mine):
+        log.info("шлюз: блок копии этой машины не применён — настройки поправлены здесь, своё уходит серверу")
+        with ctx.store.tx():
+            ctx.store.synced_put()
         return "send"
-    if ctx.store.answered() == digest:
-        return "send"                                     # на этот блок уже ответили — своё серверу
-    rec = {"why": why, "at": str(body.get("at") or "")[:40], "hash": digest,
-           "items": {"fw": dict(items.fw)}}
-    with ctx.store.tx():
-        held = ctx.store.ask()
-        ctx.store.ask_put(rec)
-        if held and held.get("hash") == digest and held.get("why") == why:
-            return "wait"                                 # тот же вопрос уже висит — молча обновлён
-        ctx.ask.asked(section_of(why))                    # вопрос другого вида снимает прежний
-    return "ask"
+    try:
+        groups = apply(ctx, items)
+    except NotApplied as e:
+        fields: dict[str, object] = {"reason": e.why}
+        if e.detail:
+            fields["os"] = sys_text(e.detail, OS_TEXT_MAX)
+        ctx.events.emit(ev.evt_backup_gateway_settings_not_returned, "", fields)
+        return "wait"                                     # единственная копия блока — на сервере; повтор — новой сессией
+    ctx.events.emit(ev.evt_backup_gateway_settings_returned, "", {"groups": list(groups), **_at(ctx, body.get("at"))})
+    return "send"
 
 
-__all__ = ["Action", "NotApplied", "apply", "ask_drop", "back_in", "fw_finish", "section_of"]
+__all__ = ["Action", "NotApplied", "apply", "back_in", "fw_finish"]

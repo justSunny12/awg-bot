@@ -1,14 +1,13 @@
 """api.py — договор gw.rekey и порт `JoinSide` (сессия сопряжения; исполняет `gw/join/serves.py`).
 
 Модуль объявляет ядру (`gw/rekey/build.py` → `Built`): такт `gw.rekey.step` (`Every(TICK_S)`; когда перехода нет —
-одно чтение состояния). Вопрос раздела `link` и ответ на него — порт `gw.ask.Asker` (`gw/rekey/serves.py`). Часть
-канала (`gw/rekey/serves.py::Part`): входящие `link_next`, `link_go`, `link_cancel`; исходящие `link_ack` (причина —
+одно чтение состояния). Часть канала (`gw/rekey/serves.py::Part`): входящие `link_next`, `link_go`, `link_cancel`; исходящие `link_ack` (причина —
 `wire.gwchan.reasons.RekeyWhy`), `link_done`; фиксация — в `Part.opened` (первое подписанное слово сервера в новой
 сессии; переход после кода сопряжения — портом `JoinSide.fixed()` в той же транзакции). Конфиг перехода встал —
 `gw.channel.reconnect()`: сессия на прежних ключах закрывается, новая — сразу.
 Очередь ответов прошлому серверу модуль не трогает: её снимает новая команда подключения (`gw.join.begin`).
-Выпускает `evt_gateway_link_keys_superseded`, `_withdrawn` (`cancelled`, `expired`), `_failed`, `_switched` — с ключом
-обновляемого сообщения `q:link` (бот правит сообщение приглашения).
+Приглашение, прошедшее проверку, принимается сразу (`ready`) — человека шлюз не спрашивает. Выпускает
+`evt_gateway_link_keys_failed`, `_switched` — только для смены без `auto`.
 """
 from __future__ import annotations
 
@@ -39,7 +38,7 @@ class Api(Protocol):
         """Тело такта: срок переключения (нет ответа сервера `SWITCH_S` — назад на прежние), поиск рабочего конфига
         (рукопожатие линка живьём — `gw.host.link_peer()` — не чаще `DEAD_STEP_S`; линк мёртв по `LinkPeer.alive`
         — порогом `gw.host`, тем же, что у монитора, — двумя замерами подряд; «не узнать» — замера нет), сроки
-        вопроса (`ASKED_KEEP_S`) и метки отказа (`DECLINED_KEEP_S`). Замок перехода занят — шаг пропускается.
+        принятых ключей без `link_go` (`READY_KEEP_S`) и метки отказа (`DECLINED_KEEP_S`). Замок перехода занят — шаг пропускается.
         Итоги — событиями. Хост."""
 
 

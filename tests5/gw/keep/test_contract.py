@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import tomllib
-from dataclasses import fields
 from pathlib import Path
 from typing import get_args
 
@@ -41,14 +40,11 @@ def test_the_tick_goes_to_the_host_and_the_state_is_instant():
 
 
 def test_there_is_no_question_about_the_copy_after_a_server_restore():
-    """Восстановление сервера из копии шлюз не спрашивает: ни вида блока, ни раздела вопроса, ни признака «тогда в
-    слоте было другое устройство», ни момента резервной копии в слове и в вопросе."""
-    from awgbot.agent.gw.ask import model as ask_model
+    """Восстановление сервера из копии шлюз не спрашивает: ни вида блока, ни признака «тогда в слоте было другое
+    устройство», ни момента резервной копии в слове."""
     from awgbot.agent.wire.gwchan import kinds
     assert "restore" not in kinds.KEEP_WHY and "restore" not in get_args(model.Why)
-    assert "keep" not in get_args(ask_model.Section) and "keep" not in ask_model.ORDER
     assert "other" not in kinds.WORDS["keep_back"].fields and "from" not in kinds.WORDS["keep_back"].fields
-    assert {f.name for f in fields(ask_model.KeepQ)} == {"source", "at", "groups"}, "поля вопроса копии — ровно эти"
 
 
 def test_the_link_count_goes_not_more_often_than_six_hours():
@@ -80,9 +76,9 @@ def test_the_state_of_the_module_is_local_and_the_block_without_a_password_is_no
     reg = tomllib.loads(Path(proto.__file__).with_name("owners.toml").read_text(encoding="utf-8"))
     rec = reg["state"]["st_gw_keep"]
     assert rec["owner"] == "agent.gw.keep"
-    assert set(rec["keys"]) == {"base", "synced", "acked", "ask", "answered", "sent", "fw_pending"}
+    assert set(rec["keys"]) == {"base", "synced", "acked", "sent", "fw_pending"}, "ключи вопроса о копии остались"
     assert rec["backup"] == "out"
-    assert "base" in rec["secret"] and "ask" not in rec["secret"], "в блоке копии больше нет пароля ящика"
+    assert set(rec["secret"]) == {"base"}, "в блоке копии больше нет пароля ящика"
 
 
 def test_the_monitor_above_calls_the_tick():

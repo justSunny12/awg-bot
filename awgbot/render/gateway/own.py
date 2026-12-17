@@ -98,10 +98,7 @@ def transit_lists_failed(reason: str) -> str:
 
 TOKEN_SWITCHED: Final = "🤖 Бот шлюза на новом токене с сервера AWG"
 
-# итог перехода — правкой сообщения приглашения (если оно правится), иначе отдельным сообщением
-KEYS_SUPERSEDED: Final = "🔑 Новые ключи линка: пришёл более новый запрос — он ниже"
-KEYS_WITHDRAWN: Final = "🔑 Новые ключи линка: запрос отозван сервером AWG"
-KEYS_EXPIRED: Final = "Запрос отозван сервером AWG"
+# итог смены ключей линка без `auto` — отдельным сообщением (о приёме, отзыве и сроке приглашения говорит сервер)
 KEYS_FAILED: Final = "⚠️ Новые ключи линка не поднялись — вернул прежние"
 KEYS_SWITCHED: Final = "✅ Линк на новых ключах"
 
@@ -287,9 +284,6 @@ CLOSED_ANSWERED: Final = "Вопрос уже решён"
 CLOSED_HAND: Final = {"mail": "ℹ️ Вопрос снят: ящик на шлюзе задан вручную",
                       "uplink": "ℹ️ Вопрос снят: аплинк на шлюзе поменяли вручную"}
 CLOSED_HAND_OTHER: Final = "ℹ️ Вопрос снят: значение на шлюзе поменяли вручную"
-CLOSED_SERVER: Final = {
-    "link": KEYS_WITHDRAWN,
-}
 CLOSED_SERVER_OTHER: Final = "ℹ️ Вопрос снят: сервер AWG его отозвал"
 CLOSED_SUPERSEDED: Final = "ℹ️ Не актуально: пришёл новый вопрос"
 CLOSED_EXPIRED: Final = "ℹ️ Не актуально: срок ответа вышел"
@@ -300,7 +294,7 @@ def question_closed(section: str, how: str) -> str:
     if how == "hand":
         return CLOSED_HAND.get(section, CLOSED_HAND_OTHER)
     if how == "server":
-        return CLOSED_SERVER.get(section, CLOSED_SERVER_OTHER)
+        return CLOSED_SERVER_OTHER
     if how == "superseded":
         return CLOSED_SUPERSEDED
     if how == "expired":
@@ -318,21 +312,6 @@ def _question_closed(s: Shown) -> str:
 @template(ev.evt_gateway_bot_token_switched)
 def _token_switched(s: Shown) -> str:
     return TOKEN_SWITCHED
-
-
-@template(ev.evt_gateway_link_keys_superseded)
-def _keys_superseded(s: Shown) -> str:
-    return KEYS_SUPERSEDED
-
-
-@template(ev.evt_gateway_link_keys_withdrawn, variants=["cancelled"])
-def _keys_withdrawn(s: Shown) -> str:
-    return KEYS_WITHDRAWN
-
-
-@template(ev.evt_gateway_link_keys_withdrawn, variants=["expired"])
-def _keys_expired(s: Shown) -> str:
-    return KEYS_EXPIRED
 
 
 @template(ev.evt_gateway_link_keys_failed)

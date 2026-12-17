@@ -4,27 +4,23 @@
 
 - `Part` — порт `gw.channel.Part`: поля привета `keep_hash`, `keep_new`, `keep_fresh` (в сопряжении — нет);
   входящие `keep_ok` (сервер подтвердил отпечаток; первый ответ сессии — своё, если разошлось), `keep_none` (у
-  сервера блока нет — своё сразу), `keep_back` (блок с сервера: молча, вопросом или своё); исходящее `keep`.
-- `Asker` — порт `gw.ask.Asker`: вопрос о блоке с сервера (`keep_dev`, `keep_same`).
-- `Past` — порт `gw.join.Past`: новая команда подключения снимает вопрос о блоке прежнего сервера (как снятый
-  сервером): ответ на него ушёл бы новому серверу, а пока вопрос висит, своё не уходит.
+  сервера блока нет — своё сразу), `keep_back` (блок с сервера: применить молча или оставить своё); исходящее
+  `keep`.
 """
 from __future__ import annotations
 
 import logging
 from typing import Final, Mapping
 
-from awgbot.agent.gw.ask.model import Answered, Question, Section
 from awgbot.agent.gw.channel import needs as channel_needs
 from awgbot.agent.gw.channel.model import Server
-from awgbot.agent.gw.keep import answer, back, block, send
+from awgbot.agent.gw.keep import back, block, send
 from awgbot.agent.gw.keep.api import Api
 from awgbot.agent.gw.keep.ctx import Ctx
 from awgbot.agent.gw.keep.ops import Keep
 from awgbot.agent.gw.keep.store import MODULE
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.wiring import AssemblyError
-from awgbot.agent.wire.gwchan.doc import Print
 from awgbot.agent.wire.gwchan.kinds import Body, HelloPart, Json, Kind
 from awgbot.agent.wire.gwchan.link import clean_hex
 from awgbot.proto.errors import ApiError
@@ -47,7 +43,7 @@ class Part:
         return MODULE
 
     def hello(self) -> Mapping[HelloPart, Json]:
-        self._ctx.answered = self._ctx.ready = False      # новая сессия: своё — только после ответа сервера
+        self._ctx.ready = False                          # новая сессия: своё — только после ответа сервера
         return block.hello(self._ctx)
 
     def words(self) -> Mapping[Kind, channel_needs.Handler]:
@@ -57,7 +53,7 @@ class Part:
         return None
 
     def closed(self) -> None:
-        self._ctx.answered = self._ctx.ready = False
+        self._ctx.ready = False
 
     def port(self) -> Port | None:
         return None
@@ -69,16 +65,14 @@ class Part:
         self._reply(False, "")
 
     def _reply(self, ok: bool, digest: str) -> None:
-        """Серверу предлагать нечего: висящий вопрос снят (иначе «вернуть» применило бы снятое предложение, а своё
-        не уходило бы до ответа). `keep_ok` — своё, если разошлось (на первый ответ сессии или после снятого
-        вопроса); `keep_none` — своё сразу."""
+        """Серверу предлагать нечего. `keep_ok` — своё, если разошлось (на первый ответ сессии); `keep_none` — своё
+        сразу."""
         ctx = self._ctx
         try:
-            dropped = back.ask_drop(ctx, "server")
-            first, ctx.ready, ctx.answered = not ctx.ready, True, True
+            first, ctx.ready = not ctx.ready, True
             if ok:
                 send.acked(ctx, digest)
-                if first or dropped:
+                if first:
                     send.push(ctx)
                 return
             send.push(ctx, force=True)
@@ -87,11 +81,10 @@ class Part:
 
     def _back(self, body: Body) -> None:
         ctx = self._ctx
-        ctx.answered = True
         try:
             act = back.back_in(ctx, body)
             if act != "send":
-                ctx.ready = False                         # вопрос висит или не применилось — своё не шлём
+                ctx.ready = False                         # не собралось или не применилось — своё не шлём
                 return
             ctx.ready = True
             send.push(ctx, force=True)
@@ -99,27 +92,4 @@ class Part:
             log.warning("шлюз: блок копии настроек с сервера не разобран: %s", e)
 
 
-class Asker:
-    def __init__(self, keep: Api) -> None:
-        self._ctx: Final = _ctx(keep)
-
-    def sections(self) -> tuple[Section, ...]:
-        return answer.SECTIONS
-
-    def pending(self) -> list[Question]:
-        return answer.pending(self._ctx)
-
-    def answer(self, section: Section, server_print: Print, accept: bool) -> Answered:
-        return answer.answer(self._ctx, section, server_print, accept)
-
-
-class Past:
-    def __init__(self, keep: Api) -> None:
-        self._ctx: Final = _ctx(keep)
-
-    def forget(self) -> None:
-        """Снятие и событие «снят» — одной записью в транзакции новой команды; вопроса нет — ничего не пишется."""
-        back.ask_drop(self._ctx, "server")
-
-
-__all__ = ["Asker", "Part", "Past"]
+__all__ = ["Part"]

@@ -1,11 +1,11 @@
-"""Возврат копии настроек с сервера (`gw/keep/model.py`; слово `keep_back`; порт `gw.ask.Asker`):
-чистая установка того же устройства — молча, иначе вопросом (`keep_dev`, `keep_same`); ответ человека
-«взять» и «оставить своё»; сбой применения ничего не теряет; счёт месяца линка — `gw.host.month_merge`; файервол из
-копии ждёт перевыставления обвязки.
+"""Возврат копии настроек с сервера (`gw/keep/back.py`; слово `keep_back`): вопросов нет — блок прежнего устройства
+и блок этой машины на чистой установке ложатся молча, блок этой машины на поправленной здесь установке не ложится —
+своё уходит серверу; сбой применения ничего не теряет; счёт месяца линка — `gw.host.month_merge`; файервол из копии
+ждёт перевыставления обвязки.
 
-Цена ошибки: блок одной машины молча ложится на другую (чужие правила SSH-доступа и ящик); переустановленный шлюз
-теряет настройки администратора; копия легла наполовину и своё (умолчания) ушло серверу поверх единственной копии;
-пароль ящика попадает в событие или отказ; счёт месяца начинается с нуля после переустановки.
+Цена ошибки: замена шлюза ждёт ответа человека, которого никто не спросит, — новая машина без правил SSH-доступа
+прежней, а своё (умолчания) не уходит; поправленные здесь правила той же машины затёрты копией сервера; копия легла
+наполовину и своё ушло серверу поверх единственной копии; счёт месяца начинается с нуля после переустановки.
 """
 from __future__ import annotations
 
@@ -13,9 +13,6 @@ from typing import get_args
 
 from pathlib import Path
 
-import pytest
-
-from awgbot.agent.gw.ask.model import Answered
 from awgbot.agent.gw.host.model import Reasserted
 from awgbot.agent.wire.gwchan import keep
 from awgbot.proto.errors import ApiError
@@ -33,13 +30,15 @@ def _fw_of(tmp: Path, saved) -> dict[str, str]:
     return dict(keep.clean(other.scene.blocks()[-1]["items"]).fw)
 
 
-def _why(e: pytest.ExceptionInfo[ApiError]) -> tuple[str, object]:
-    return e.value.name, (e.value.data or {}).get("why")
+def _last_fw(rig) -> dict[str, str]:
+    got = rig.scene.blocks()
+    assert got, "своё серверу не ушло"
+    return dict(keep.clean(got[-1]["items"]).fw)
 
 
-def test_the_asker_leads_the_two_copy_questions(rig):
-    assert tuple(rig.asker().sections()) == ("keep_dev", "keep_same")
-    assert rig.asker().pending() == []
+def test_the_module_has_no_question_port():
+    from awgbot.agent.gw.keep import serves as keep_serves
+    assert not hasattr(keep_serves, "Asker") and not hasattr(keep_serves, "Past")
 
 
 # ── чистая установка того же устройства — молча ──────────────────────────────
@@ -50,7 +49,6 @@ def test_a_clean_install_of_the_same_device_takes_its_block_silently(rig, tmp_pa
     rig.open()
     rig.back(it, why="same", traffic=keep.Traffic(month=MONTH, rx=500, tx=600))
     s = rig.scene
-    assert s.asked() == [], "тот же шлюз на чистой установке спросили"
     assert s.saved == OWN_SAVED, "правила SSH-доступа из копии не встали"
     assert s.calls("gwhost.month_merge") == [{"month": MONTH, "rx": 500, "tx": 600}]
     [ev] = rig.events.of(RETURNED)
@@ -83,185 +81,69 @@ def test_the_block_carries_no_settings_and_no_mail(rig):
     assert set(get_args(keep.KeepGroup)) == {"ssh_tunnel", "ssh_filter", "ssh_allow"}
 
 
-# ── вопросы ──────────────────────────────────────────────────────────────────
+# ── блок другого устройства — молча, чистота не важна ───────────────────────
 
-@pytest.mark.parametrize("why,section", [("device", "keep_dev")])
-def test_a_block_of_another_device_is_asked_and_changes_nothing(rig, why, section):
+def test_a_block_of_another_device_is_applied_silently_on_a_touched_install(rig):
+    """Выбор «переносить ли настройки» сделан на сервере при запуске замены: шлюз не ждёт ответа и берёт блок даже
+    поверх своих правок."""
     rig.scene.saved = OWN_SAVED
     rig.open()
-    it = items(SRV_FW)
-    rig.back(it, why=why)
-    assert rig.scene.asked() == [section]
-    assert rig.pending() == [(section, keep.print_(it))]
-    assert rig.scene.saved == OWN_SAVED and rig.scene.calls("gwssh.saved_put") == []
-    assert rig.scene.blocks() == [] and rig.events.of(RETURNED) == []
+    rig.back(items(SRV_FW), why="device", traffic=keep.Traffic(month=MONTH, rx=500, tx=600))
+    assert rig.scene.saved == SRV_SAVED, "блок прежнего устройства не применён"
+    [ev] = rig.events.of(RETURNED)
+    assert ev.fields["groups"] and ev.fields.get("at") == AT, ev.fields
+    assert rig.scene.calls("gwhost.month_merge") == [{"month": MONTH, "rx": 500, "tx": 600}]
+    assert _last_fw(rig) == SRV_FW, "итог применения не ушёл серверу сразу"
 
 
-def test_the_same_device_touched_before_the_first_session_is_asked_its_own_question(rig):
-    rig.scene.saved = TOUCHED
-    rig.open()
-    rig.back(items(SRV_FW), why="same")
-    assert rig.scene.asked() == ["keep_same"]
-    assert rig.scene.saved == TOUCHED
-
-
-def test_a_question_of_another_kind_replaces_the_previous_one(rig):
-    rig.scene.saved = OWN_SAVED
+def test_a_block_of_another_device_is_applied_on_a_clean_install_too(rig):
     rig.open()
     rig.back(items(SRV_FW), why="device")
-    rig.close()
-    rig.open()
-    newer = items({**SRV_FW, "SSH_FILTER": "1"})
-    rig.back(newer, why="same")
-    assert rig.scene.asked() == ["keep_dev", "keep_same"], rig.scene.asked()
-    assert rig.pending() == [("keep_same", keep.print_(newer))], "висят два вопроса о копии"
+    assert rig.scene.saved == SRV_SAVED and len(rig.events.of(RETURNED)) == 1
 
 
-def test_the_same_block_again_does_not_ask_again(rig):
+def test_the_same_block_again_is_equal_to_the_own_and_is_not_applied_twice(rig):
     rig.scene.saved = OWN_SAVED
     rig.open()
     rig.back(items(SRV_FW), why="device")
     rig.close()
     rig.open()
     rig.back(items(SRV_FW), why="device", at="2026-01-11T03:00:00+03:00")
-    assert rig.scene.asked() == ["keep_dev"], "тот же вопрос показан снова"
-    assert rig.scene.blocks() == []
+    assert len(rig.scene.calls("gwssh.saved_put")) == 1 and len(rig.events.of(RETURNED)) == 1
 
 
-def test_a_block_equal_to_the_own_settings_asks_nothing(rig, tmp_path):
+# ── блок этой машины на поправленной установке — своё остаётся ───────────────
+
+def test_the_same_device_touched_here_keeps_its_own_and_sends_it(rig, tmp_path):
+    own = _fw_of(tmp_path / "own", TOUCHED)
+    rig.scene.saved = TOUCHED
+    rig.open()
+    rig.back(items(SRV_FW), why="same")
+    assert rig.scene.saved == TOUCHED and rig.scene.calls("gwssh.saved_put") == [], "правки здесь затёрты копией"
+    assert rig.events.of(RETURNED) == [] and rig.events.of(NOT_RETURNED) == [], "о неприменённой копии сказано"
+    assert _last_fw(rig) == own, "своё не ушло серверу сразу"
+    assert rig.api.state().synced is True
+
+
+def test_a_block_equal_to_the_own_settings_applies_nothing(rig, tmp_path):
     other = Rig(tmp_path / "own")
     other.scene.saved = OWN_SAVED
     own = other.synced()
     rig.scene.saved = OWN_SAVED
     rig.open()
     rig.back(own, why="device")
-    assert rig.scene.asked() == [], "спросили о копии, равной своим настройкам"
-
-
-@pytest.mark.parametrize("reply", ["ok", "none"])
-def test_a_question_the_server_dropped_is_dropped_and_the_own_block_goes(rig, reply):
-    rig.scene.saved = OWN_SAVED
-    rig.open()
-    rig.back(items(SRV_FW), why="device")
-    rig.close()
-    rig.session(reply, "")
-    rig.tick()
-    assert rig.asker().pending() == [], "вопрос, который сервер снял, висит"
-    assert [s for s, _ in rig.scene.closed()] == ["keep_dev"], rig.scene.closed()
-    assert rig.scene.blocks(), "после снятого вопроса своё не ушло"
-
-
-def test_a_restart_keeps_the_question(rig):
-    rig.scene.saved = OWN_SAVED
-    rig.open()
-    it = items(SRV_FW)
-    rig.back(it, why="device")
-    rig.restart()
-    assert rig.pending() == [("keep_dev", keep.print_(it))]
+    assert rig.scene.calls("gwssh.saved_put") == [] and rig.events.of(RETURNED) == []
+    assert _last_fw(rig) == OWN_FW
 
 
 def test_a_server_restored_from_a_copy_confirms_its_block_and_the_gateway_sends_its_own(rig):
-    """После восстановления сервер держит блок из копии и отвечает на привет `keep_ok` с его отпечатком: шлюз ни о
-    чём не спрашивает и шлёт свои настройки."""
+    """После восстановления сервер держит блок из копии и отвечает на привет `keep_ok` с его отпечатком: шлюз ничего
+    не применяет и шлёт свои настройки."""
     rig.scene.saved = OWN_SAVED
     rig.session("ok", keep.print_(items(SRV_FW)))
     rig.tick()
-    assert rig.scene.asked() == [], "шлюз спросили о блоке из копии сервера"
     assert rig.scene.saved == OWN_SAVED
     assert rig.scene.blocks() and dict(keep.clean(rig.scene.blocks()[-1]["items"]).fw) == OWN_FW
-
-
-@pytest.mark.parametrize("why,section", [("device", "keep_dev"), ("same", "keep_same")])
-def test_a_new_join_command_takes_down_the_question_of_the_previous_server(rig, why, section):
-    """Порт `gw.join.Past`: вопрос о блоке прежнего сервера снят как снятый сервером; повтор ничего не пишет."""
-    from awgbot.agent.gw.keep import serves as keep_serves
-    rig.scene.saved = TOUCHED if why == "same" else OWN_SAVED
-    rig.open()
-    rig.back(items(SRV_FW), why=why)
-    assert rig.scene.asked() == [section]
-    past = keep_serves.Past(rig.api)
-    past.forget()
-    assert rig.asker().pending() == [], "вопрос прежнего сервера пережил новую команду"
-    assert rig.scene.closed() == [(section, "server")], rig.scene.closed()
-    past.forget()
-    assert rig.scene.closed() == [(section, "server")], "снятие без вопроса что-то сказало"
-
-
-# ── ответ человека ───────────────────────────────────────────────────────────
-
-def test_taking_the_block_applies_it_closes_the_question_and_sends_the_result(rig):
-    rig.scene.saved = OWN_SAVED
-    rig.open()
-    it = items(SRV_FW)
-    rig.back(it, why="device", traffic=keep.Traffic(month=MONTH, rx=500, tx=600))
-    got = rig.answer("keep_dev", keep.print_(it), True)
-    assert isinstance(got, Answered) and got.accepted is True
-    assert rig.scene.saved == SRV_SAVED
-    assert ("keep_dev", "answered") in rig.scene.closed()
-    assert rig.scene.calls("gwhost.month_merge"), "счёт месяца линка не продолжен"
-    rig.tick()
-    assert rig.scene.blocks() and dict(keep.clean(rig.scene.blocks()[-1]["items"]).fw) == SRV_FW
-
-
-def test_keeping_own_settings_sends_them_and_is_not_asked_again(rig):
-    rig.scene.saved = OWN_SAVED
-    rig.open()
-    it = items(SRV_FW)
-    rig.back(it, why="device")
-    got = rig.answer("keep_dev", keep.print_(it), False)
-    assert got.accepted is False and rig.scene.saved == OWN_SAVED
-    rig.tick()
-    assert rig.scene.blocks() and dict(keep.clean(rig.scene.blocks()[-1]["items"]).fw) == OWN_FW
-    rig.close()
-    rig.open()
-    rig.back(it, why="device")
-    assert rig.scene.asked() == ["keep_dev"], "ответ «оставить своё» забыт"
-
-
-def test_the_question_names_the_moment_of_the_block_and_the_source_server(rig):
-    """Вопрос несёт момент блока (поле `at` слова `keep_back`) и сервер-источник."""
-    rig.scene.saved = OWN_SAVED
-    rig.open()
-    rig.back(items(SRV_FW), why="device", at="2025-12-30T04:00:00+03:00")
-    [q] = rig.asker().pending()
-    assert q.keep.at is not None and q.keep.at.startswith("2025-12-30"), q.keep
-    assert q.keep.source == "srv-one", q.keep
-
-
-def test_an_answer_in_the_session_that_asked_sends_the_own_block_at_once(rig):
-    """Сервер в этой сессии уже ответил на привет (его `keep_back` и повесил вопрос) — итог ответа уходит сразу, не
-    дожидаясь такта."""
-    rig.scene.saved = OWN_SAVED
-    rig.open()
-    it = items(SRV_FW)
-    rig.back(it, why="device")
-    rig.answer("keep_dev", keep.print_(it), False)
-    assert rig.scene.blocks() and dict(keep.clean(rig.scene.blocks()[-1]["items"]).fw) == OWN_FW
-
-
-def test_an_answer_before_the_server_replies_in_a_new_session_waits_for_its_reply(rig):
-    """Вопрос остался с прошлой сессии, а в новой сервер ещё не ответил на привет — своё не уходит до его ответа."""
-    rig.scene.saved = OWN_SAVED
-    rig.open()
-    it = items(SRV_FW)
-    rig.back(it, why="device")
-    rig.close()
-    rig.open()
-    rig.answer("keep_dev", keep.print_(it), False)
-    rig.tick()
-    assert rig.scene.blocks() == [], "своё ушло до ответа сервера на привет"
-    rig.ok("")
-    assert rig.scene.blocks(), "после ответа сервера своё не ушло"
-
-
-def test_an_answer_to_another_block_is_stale(rig):
-    rig.scene.saved = OWN_SAVED
-    rig.open()
-    rig.back(items(SRV_FW), why="device")
-    with pytest.raises(ApiError) as e:
-        rig.answer("keep_dev", "fedcba9876543210", True)
-    assert _why(e) == ("failed", "stale")
-    assert rig.scene.saved == OWN_SAVED
 
 
 # ── сбой применения ничего не теряет ─────────────────────────────────────────
@@ -287,19 +169,23 @@ def test_ssh_access_that_cannot_be_read_returns_nothing(rig, tmp_path):
     assert rig.scene.calls("gwssh.saved_put") == [] and rig.events.of(RETURNED) == []
 
 
-def test_a_failed_take_keeps_the_question_and_the_server_block(rig):
+def test_a_failed_block_of_another_device_keeps_the_server_block(rig):
+    """Блок не лёг — своё серверу не уходит (единственная копия правил прежней машины — на сервере), повтор — новой
+    сессией."""
     rig.scene.saved = OWN_SAVED
     rig.open()
-    it = items(SRV_FW)
-    rig.back(it, why="device")
     rig.scene.fail["gwssh.saved_put"] = ApiError("failed", {"why": "host"})
-    with pytest.raises(ApiError) as e:
-        rig.answer("keep_dev", keep.print_(it), True)
-    assert _why(e) == ("failed", "keep_not_applied")
+    rig.back(items(SRV_FW), why="device")
     assert rig.scene.saved == OWN_SAVED
-    assert rig.pending() == [("keep_dev", keep.print_(it))], "вопрос снят, хотя принять не удалось"
+    [ev] = rig.events.of(NOT_RETURNED)
+    assert ev.fields["reason"] == "ssh", ev.fields
     rig.tick()
-    assert rig.scene.blocks() == [], "блок сервера затёрт своим после неудачного «взять»"
+    assert rig.scene.blocks() == [], "блок сервера затёрт своим после неудачного применения"
+    rig.close()
+    del rig.scene.fail["gwssh.saved_put"]
+    rig.open()
+    rig.back(items(SRV_FW), why="device")
+    assert rig.scene.saved == SRV_SAVED and _last_fw(rig) == SRV_FW, "повтор новой сессией не применил блок"
 
 
 # ── файервол ждёт обвязку ────────────────────────────────────────────────────

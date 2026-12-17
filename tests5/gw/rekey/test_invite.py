@@ -1,69 +1,59 @@
-"""Приглашение сменить ключи линка (`link_next`), вопрос человеку и его ответ, отзыв сервером, срок вопроса.
+"""Приглашение сменить ключи линка (`link_next`): приём без вопроса, тот же номер, замена, отзыв сервером, срок.
 
-Цена ошибки: живой линк тронут до согласия человека — шлюз без связи; человека спрашивают второй раз о том же
-переходе после разрыва сессии; отказ забыт, и сервер, повторив тот же номер, снова получает вопрос; ключи с другим
-адресом /30 или с ключом вне белого списка (`PostUp` от root) приняты; приглашение, которое сервер отозвал или
-заменил, висит с живыми кнопками.
+Цена ошибки: живой линк тронут до `link_go` — шлюз без связи; приглашение повисает в ожидании человека, которого
+никто не спросит, — сервер ждёт ответа, смена не идёт; отказ забыт, и сервер, повторив тот же номер, снова гоняет
+переключение, которое уже не встало; ключи с другим адресом /30 или с ключом вне белого списка (`PostUp` от root)
+приняты; об отзыве и сроке приглашения, которого человек не видел, шлюз пишет в чат.
 """
 from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.gw.ask.model import LinkQ
 from awgbot.agent.gw.rekey import model as rekey_model
-from awgbot.proto.errors import ApiError
 
 from ._make import (FP_NEW, K_NEW, K_NEW2, K_OLD, NEW2, RID, RID2, RID3, SRV_NEW, SRV_NEW2, SRV_OLD,
-                    STANDING, SUPERSEDED, WITHDRAWN, asked_and_ready, conf, fps, next_word, server_word, switched, wg)
+                    STANDING, conf, fps, invited, next_word, server_word, switched, wg)
 
 
-def test_new_keys_are_asked_about_and_the_live_link_stays_untouched(w):
+def test_new_keys_are_taken_at_once_and_the_live_link_stays_untouched(w):
     w.p.word("link_next", next_word())
-    assert w.scene.acks() == [(RID, "asked", "")], "серверу не ушло «спросил человека»"
-    assert w.scene.asked() == ["link"], "вопрос раздела link не поднят в gw.ask"
-    assert w.scene.switches == [], "живой линк переставлен до согласия человека"
+    assert w.scene.acks() == [(RID, "ready", "")], "серверу не ушло «готов» — смена ждала бы человека"
+    assert w.scene.switches == [], "живой линк переставлен до link_go"
     rk = w.p.api.state()
-    assert (rk.phase, rk.auto) == ("asked", "")
+    assert (rk.phase, rk.auto) == ("ready", "")
     assert rk.key_print in fps(K_NEW, SRV_NEW)
-    assert w.p.api.busy() is False, "вопрос — ещё не переключение: обновляться можно"
-    q = w.p.question()
-    assert q is not None and isinstance(q.link, LinkQ) and q.link.key_print == rk.key_print
+    assert w.st.events.emitted == [], "о приёме приглашения сказано человеку"
 
 
 def test_the_endpoint_allowed_ips_and_keepalive_of_the_invitation_do_not_matter(w):
     """Документ мог сменить их, пока шлюз был не на связи: отказ из-за них не дал бы сменить ключи никогда."""
     w.p.word("link_next", next_word(text=conf(K_NEW, SRV_NEW, wg(0x23), endpoint="vpn3.example.org:51999",
                                               allowed="10.99.0.1/32, 192.168.70.0/24", keepalive="25-35")))
-    assert w.scene.acks() == [(RID, "asked", "")]
+    assert w.scene.acks() == [(RID, "ready", "")]
 
 
-def test_the_same_change_again_is_not_asked_twice_and_the_answer_survives(w):
-    """Сессия упала между «спросил» и «готов», сервер повторил тот же номер: второго вопроса нет, серверу — своё
-    состояние; после «Применить» повтор не откатывает согласие."""
+def test_the_same_change_again_is_answered_by_its_state(w):
+    """Сессия упала между приглашением и ответом, сервер повторил тот же номер: ответ — своё состояние, запись та
+    же."""
     w.p.word("link_next", next_word())
+    at = w.p.api.state()
+    w.st.clock.shift(seconds=60)
     w.p.word("link_next", next_word())
-    assert w.scene.acks() == [(RID, "asked", ""), (RID, "asked", "")]
-    assert w.scene.asked() == ["link"], "тот же переход спрошен второй раз"
-    w.p.answer(True)
+    assert w.scene.acks() == [(RID, "ready", ""), (RID, "ready", "")]
+    assert w.p.api.state() == at
+    switched(w.st, w.p)
     w.p.word("link_next", next_word())
-    assert w.scene.acks()[-1] == (RID, "ready", "")
-    assert w.p.api.state().phase == "ready", "повтор приглашения откатил согласие человека"
-    assert w.scene.asked() == ["link"]
+    assert w.scene.acks()[-1] == (RID, "ready", "") and w.p.api.state().phase == "switched"
 
 
-def test_a_newer_invitation_supersedes_the_hanging_one_once(w):
-    w.p.word("link_next", next_word())
+@pytest.mark.parametrize("auto", ["", "i1"])
+def test_a_newer_invitation_replaces_the_taken_one_silently(w, auto):
+    w.p.word("link_next", next_word(auto=auto or None))
     w.p.word("link_next", next_word(RID2, NEW2))
-    assert [e.kind for e in w.st.events.emitted] == [SUPERSEDED], "прежнее приглашение не помечено заменённым"
-    assert w.scene.asked() == ["link", "link"] and w.scene.acks(RID2) == [(RID2, "asked", "")]
-    assert w.p.api.state().key_print in fps(K_NEW2, SRV_NEW2), "вопрос остался о прежних ключах"
-
-
-def test_a_newer_invitation_after_consent_supersedes_it_too(w):
-    asked_and_ready(w.p)
-    w.p.word("link_next", next_word(RID2, NEW2))
-    assert [e.kind for e in w.st.events.emitted] == [SUPERSEDED]
-    assert w.p.api.state().phase == "asked"
+    assert w.st.events.emitted == [], "о замене приглашения, которого человек не видел, сказано в чат"
+    assert w.scene.acks(RID2) == [(RID2, "ready", "")]
+    rk = w.p.api.state()
+    assert rk.key_print in fps(K_NEW2, SRV_NEW2) and (rk.phase, rk.auto) == ("ready", ""), "остались прежние ключи"
 
 
 @pytest.mark.parametrize("text", [
@@ -72,99 +62,87 @@ def test_a_newer_invitation_after_consent_supersedes_it_too(w):
     STANDING,                                                                # тот же свой ключ — менять нечего
     conf(wg(0x41), SRV_OLD, wg(0x23)),                                       # ключ сервера прежний — переход наполовину
 ], ids=["address", "post_up", "same_private", "same_server_key"])
-def test_bad_new_keys_are_declined_without_a_question(w, text):
+def test_bad_new_keys_are_declined(w, text):
     w.p.word("link_next", next_word(text=text, fp=FP_NEW))
     assert w.scene.acks() == [(RID, "declined", "conf")]
-    assert w.scene.asked() == [] and w.scene.switches == [] and w.p.api.state() is None
+    assert w.scene.switches == [] and w.p.api.state() is None
 
 
-def test_apply_makes_the_gateway_ready_and_closes_the_question(w):
+def test_the_same_number_again_does_not_extend_the_term(w):
+    """Сервер повторяет `link_next` каждой новой сессией: срок принятых ключей — от первого приглашения, иначе
+    повторы держали бы «занят» для обновления шлюза без конца."""
     w.p.word("link_next", next_word())
-    got = w.p.answer(True)
-    assert (got.section, got.accepted) == ("link", True)
-    assert w.scene.acks()[-1] == (RID, "ready", "") and w.scene.closed() == [("link", "answered")]
-    assert w.p.api.state().phase == "ready" and w.scene.switches == [], "согласие без link_go тронуло линк"
-    assert w.p.question() is None
-
-
-def test_consent_given_is_busy_for_an_update_and_a_question_is_not(w):
-    """`link_go` может прийти посреди установки обновления: готовая к переключению смена — «занят» (как в 4.2.0)."""
+    w.st.clock.shift(seconds=rekey_model.READY_KEEP_S - 60)
     w.p.word("link_next", next_word())
+    w.st.clock.shift(seconds=120)
+    w.p.tick()
+    assert w.p.api.state() is None, "повтор того же номера продлил срок"
+
+
+def test_taken_keys_are_busy_for_an_update(w):
+    """`link_go` может прийти посреди установки обновления: принятая смена — «занят» (как в 4.2.0)."""
     assert w.p.api.busy() is False
-    w.p.answer(True)
+    invited(w.p)
     assert w.p.api.state().phase == "ready" and w.p.api.busy() is True
 
 
+def _refused(w):
+    invited(w.p)
+    w.scene.outcomes = ["failed"]
+    w.p.word("link_go", server_word("link_go", {"id": RID}))
+    assert w.p.api.state().phase == "declined"
+
+
 def test_a_refusal_is_remembered_for_a_day_and_then_forgotten(w):
-    w.p.word("link_next", next_word())
-    w.p.answer(False)
+    """Ключи не встали — тот же номер ещё сутки получает отказ без работы; потом — принимается снова."""
+    _refused(w)
     w.st.clock.shift(seconds=rekey_model.DECLINED_KEEP_S - 60)
     w.p.tick()
     w.p.word("link_next", next_word())
-    assert w.scene.acks()[-1][:2] == (RID, "declined") and w.scene.asked() == ["link"], "отказ забыт раньше суток"
+    assert w.scene.acks()[-1][:2] == (RID, "declined"), "отказ забыт раньше суток"
+    assert len(w.scene.switches) == 1, "повтор отказанного номера снова переставлял линк"
     w.st.clock.shift(seconds=120)
     w.p.tick()
     assert w.p.api.state() is None
     w.p.word("link_next", next_word())
-    assert w.scene.acks()[-1] == (RID, "asked", "") and w.scene.asked() == ["link", "link"]
+    assert w.scene.acks()[-1] == (RID, "ready", "")
 
 
-def test_cancel_declines_and_the_same_number_is_refused_again_without_asking(w):
-    """Сервер, не получивший ответа при лежащем канале, повторит тот же номер — отказ без нового вопроса."""
-    w.p.word("link_next", next_word())
-    w.p.answer(False)
-    assert w.scene.acks()[-1][:2] == (RID, "declined") and w.scene.closed() == [("link", "answered")]
-    w.p.word("link_next", next_word())
-    assert w.scene.acks()[-1][:2] == (RID, "declined"), "отказ забыт"
-    assert w.scene.asked() == ["link"], "человека спросили второй раз о том, от чего он отказался"
+def test_another_number_after_a_refusal_is_taken(w):
+    _refused(w)
     w.p.word("link_next", next_word(RID3, NEW2))
-    assert w.scene.acks(RID3) == [(RID3, "asked", "")] and w.scene.asked() == ["link", "link"]
+    assert w.scene.acks(RID3) == [(RID3, "ready", "")]
 
 
-def test_an_answer_to_another_value_is_stale_and_changes_nothing(w):
-    w.p.word("link_next", next_word())
-    with pytest.raises(ApiError) as e:
-        w.p.asker.answer("link", "0" * 16, True)
-    assert (e.value.name, (e.value.data or {}).get("why")) == ("failed", "stale")
-    assert w.p.api.state().phase == "asked" and w.scene.acks() == [(RID, "asked", "")]
-
-
-def test_the_question_expires_after_a_day_once(w):
-    w.p.word("link_next", next_word())
-    w.st.clock.shift(seconds=rekey_model.ASKED_KEEP_S - 60)
+@pytest.mark.parametrize("auto", ["", "i1"])
+def test_taken_keys_without_link_go_expire_after_a_day_silently_and_never_touch_the_link(w, auto):
+    w.p.word("link_next", next_word(auto=auto or None))
+    w.scene.alive = False
+    w.st.clock.shift(seconds=rekey_model.READY_KEEP_S - 60)
     w.p.tick()
-    assert w.p.api.state() is not None and w.st.events.emitted == []
+    assert w.p.api.state() is not None
     w.st.clock.shift(seconds=120)
     w.p.tick()
     w.p.tick()
-    assert [(e.kind, e.variant) for e in w.st.events.emitted] == [(WITHDRAWN, "expired")]
-    assert w.scene.closed() == [("link", "expired")] and w.p.api.state() is None
+    assert w.st.events.emitted == [], "о сроке приглашения говорит сервер, не шлюз"
+    assert w.scene.switches == [] and w.p.api.state() is None and w.p.api.busy() is False
 
 
-def test_consent_without_link_go_expires_after_a_day_and_never_touches_the_link(w):
-    asked_and_ready(w.p)
-    w.scene.alive = False
-    w.st.clock.shift(seconds=rekey_model.ASKED_KEEP_S + 60)
-    w.p.tick()
-    assert [(e.kind, e.variant) for e in w.st.events.emitted] == [(WITHDRAWN, "expired")]
-    assert w.scene.switches == [] and w.p.api.state() is None
-
-
-def test_link_cancel_withdraws_only_the_named_question_once(w):
+def test_link_cancel_withdraws_only_the_named_change_silently(w):
     w.p.word("link_next", next_word())
     w.p.word("link_cancel", server_word("link_cancel", {"id": "000000000000"}))
-    assert w.p.api.state().phase == "asked" and w.st.events.emitted == []
+    assert w.p.api.state().phase == "ready"
     w.p.word("link_cancel", server_word("link_cancel", {"id": RID}))
     w.p.word("link_cancel", server_word("link_cancel", {"id": RID}))
-    assert [(e.kind, e.variant) for e in w.st.events.emitted] == [(WITHDRAWN, "cancelled")]
-    assert w.scene.closed() == [("link", "server")] and w.p.api.state() is None
+    assert w.st.events.emitted == [], "об отзыве говорит сервер, не шлюз"
+    assert w.p.api.state() is None and w.scene.switches == []
 
 
-def test_link_cancel_after_a_refusal_says_nothing(w):
-    w.p.word("link_next", next_word())
-    w.p.answer(False)
+def test_link_cancel_after_a_refusal_drops_the_mark_silently(w):
+    _refused(w)
+    before = list(w.st.events.emitted)
     w.p.word("link_cancel", server_word("link_cancel", {"id": RID}))
-    assert w.st.events.emitted == [], "о снятом отказе сказано человеку"
+    assert w.st.events.emitted == before and w.p.api.state() is None
 
 
 def test_link_cancel_while_switched_is_not_taken(w):
@@ -174,9 +152,9 @@ def test_link_cancel_while_switched_is_not_taken(w):
     assert w.p.api.state().phase == "switched" and len(w.scene.switches) == 1
 
 
-def test_the_i1_delivery_goes_without_a_question(w):
+def test_the_i1_delivery_keeps_its_mark(w):
     w.p.word("link_next", next_word(auto="i1"))
-    assert w.scene.acks() == [(RID, "ready", "")] and w.scene.asked() == []
+    assert w.scene.acks() == [(RID, "ready", "")]
     rk = w.p.api.state()
     assert (rk.phase, rk.auto) == ("ready", "i1")
 

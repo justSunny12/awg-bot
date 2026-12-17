@@ -9,7 +9,7 @@ from awgbot.agent.gw.rekey.model import Auto, Phase, Rekey
 from awgbot.agent.gw.rekey.store import Rec
 from awgbot.proto.types import KEY_PRINT_MAX
 
-PHASES: Final[tuple[Phase, ...]] = ("asked", "ready", "switched", "back", "declined")
+PHASES: Final[tuple[Phase, ...]] = ("ready", "switched", "back", "declined")
 BUSY: Final = ("ready", "switched", "back")      # обновляться нельзя: `link_go` может прийти посреди установки
 AUTOS: Final[tuple[Auto, ...]] = ("", "i1", "join")
 

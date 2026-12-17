@@ -20,7 +20,7 @@ from tests5.kit.events import shipped
 from tests5.kit.neighbour import methods_of
 from tests5.net._rules import Want, problems
 
-from ._make import EVENTS, WITHDRAWN
+from ._make import EVENTS
 
 ROOT = Path(__file__).resolve().parents[3]
 WANT = {"state": Want("read", ADMINS, ON_HOST), "busy": Want("read"), "step": Want("act")}
@@ -47,29 +47,29 @@ def test_the_join_side_port_has_two_methods_open_and_fixed():
 def test_terms_are_the_contract_ones():
     m = rekey_model
     assert (m.SWITCH_S, m.SEARCH_S, m.SEARCH_STEP_S, m.TICK_S, m.SETTINGS) == (90, 24 * 3600, (180, 1800), 10, ())
-    assert set(get_args(m.Phase)) == {"asked", "ready", "switched", "back", "declined"}
+    assert set(get_args(m.Phase)) == {"ready", "switched", "back", "declined"}
     assert set(get_args(m.Auto)) == {"", "i1", "join"}
 
 
 def test_the_day_terms_and_the_reading_step_are_those_of_4_2():
-    """Вопрос, согласие без `link_go`, метка отказа — сутки; замер рукопожатия в поиске — раз в 30 с, «мёртв» — два
+    """Принятые ключи без `link_go`, метка отказа — сутки; замер рукопожатия в поиске — раз в 30 с, «мёртв» — два
     замера подряд (как в 4.2.0): короче — отказ забывается до того, как сервер повторит номер; чаще — один всплеск
     потерь переставляет живой линк."""
     m = rekey_model
-    assert (m.ASKED_KEEP_S, m.DECLINED_KEEP_S, m.DEAD_STEP_S) == (24 * 3600, 24 * 3600, 30)
+    assert (m.READY_KEEP_S, m.DECLINED_KEEP_S, m.DEAD_STEP_S) == (24 * 3600, 24 * 3600, 30)
     assert not hasattr(m, "FIXED_KEEP_S"), "у факта фиксации сопряжения снова свой срок по часам"
 
 
-def test_the_module_owns_the_four_link_key_events_editing_the_invitation_message():
-    """Все итоги правят одно сообщение приглашения (`q:link`) и закрывают его: иначе в чате бота шлюза висят кнопки
-    вопроса, на который уже нечего ответить."""
+def test_the_module_owns_two_outcome_events_and_no_invitation_message():
+    """Итоги смены — «не поднялись» и «на новых ключах»; сообщения приглашения больше нет (человека не спрашивают),
+    править нечего: ключа обновляемого сообщения у итогов нет. О замене, отзыве и сроке приглашения шлюз молчит."""
     cat = shipped()
     own = sorted(n for n in cat.names() if cat.owner(n) == "agent.gw.rekey")
     assert own == sorted(EVENTS)
     raw = tomllib.loads((ROOT / "awgbot" / "proto" / "events.toml").read_text(encoding="utf-8"))
     for name in EVENTS:
-        assert raw[name]["side"] == "gateway" and raw[name]["live"] == "q:link" and raw[name]["live_end"] is True, name
-    assert cat.variants(WITHDRAWN) == ("cancelled", "expired")
+        assert raw[name]["side"] == "gateway" and "live" not in raw[name] and "live_end" not in raw[name], name
+    assert not {"evt_gateway_link_keys_superseded", "evt_gateway_link_keys_withdrawn"} & set(cat.names())
 
 
 def test_the_state_record_keeps_both_configs_as_secrets_out_of_backups():

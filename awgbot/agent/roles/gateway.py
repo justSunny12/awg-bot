@@ -95,14 +95,13 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     svc = svc_build.build(of("gw.svc"), host=svc_core.Core(host), gwhost=gw_host.api, channel=channel.api)
 
     rekey_join: Bind[rekey_needs.JoinSide] = Bind("gw.rekey.join")
-    rekey = rekey_build.build(of("gw.rekey"), host=gw_host.api, ask=ask.api, channel=channel.api, join=rekey_join)
+    rekey = rekey_build.build(of("gw.rekey"), host=gw_host.api, channel=channel.api, join=rekey_join)
     join_past: Bind[tuple[join_needs.Past, ...]] = Bind("gw.join.past")
     join = join_build.build(of("gw.join"), host=gw_host.api, rekey=rekey.api, channel=channel.api, identity=identity.api,
                             past=join_past, fresh=site.fresh)
     cfg = cfg_build.build(of("gw.cfg"), host=gw_host.api, join=join.api, ask=ask.api, channel=channel.api,
                           identity=identity.api, mail=mail.api, settings_api=settings.api, telegram=telegram.api)
-    keep = keep_build.build(of("gw.keep"), host=gw_host.api, ssh=gw_ssh.api, cfg=cfg.api, join=join.api,
-                            ask=ask.api, channel=channel.api)
+    keep = keep_build.build(of("gw.keep"), host=gw_host.api, ssh=gw_ssh.api, join=join.api, channel=channel.api)
     upd = upd_build.build(of("gw.upd"), updates=updates.api, rekey=rekey.api, channel=channel.api)
     # вызовы агента от сервера: часть канала, диспетчер ставит провод агента в `calls_seat`
     calls_seat = calls_part.seat()
@@ -123,13 +122,13 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     presence.put(mon_serves.Presence(mon.api))
     dialog.put(telegram_serves.Dialog(telegram.api))
     egress.put(mon_serves.Egress(mon.api))
-    askers.put((rekey_serves.Asker(rekey.api), keep_serves.Asker(keep.api)))
+    askers.put(())
     parts.put((lan_serves.Part(lan.api), own_serves.Part(own.api), svc_serves.Part(svc.api),
                rekey_serves.Part(rekey.api), join_serves.Part(join.api), cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api),
                calls))
     rekey_join.put(join_serves.JoinSide(join.api))
     sweep.put(upd_serves.SweepGate(upd.api))
-    join_past.put((cfg_serves.Past(cfg.api), keep_serves.Past(keep.api)))
+    join_past.put((cfg_serves.Past(cfg.api),))
     built: tuple[Built[object], ...] = (
         access, identity, settings, eventq, mail, telegram, health, updates,
         gw_host, peers, ask, channel, gw_ssh, sshaccess, firewall, lan, own, svc, rekey, join, cfg, keep, upd,

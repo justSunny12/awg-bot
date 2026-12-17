@@ -1,9 +1,9 @@
-"""Ключи после кода сопряжения (`link_next{auto: join, box}`): без вопроса, конфиг — из ящика порта `JoinSide`,
+"""Ключи после кода сопряжения (`link_next{auto: join, box}`): конфиг — из ящика порта `JoinSide`,
 остатки прошлой смены вытесняются, очередь ответов прошлому серверу — прочь.
 
 Цена ошибки: смена ключей после кода нового подключения получает отказ «идёт другая смена ключей» от брошенной
 прошлой смены — терминал стоит на «ставлю постоянные ключи», через час подключение истекает; ответы прошлому
-серверу уходят новому первыми словами; вопрос человека снят молча.
+серверу уходят новому первыми словами.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from awgbot.agent.gw.rekey import model as rekey_model
 from awgbot.agent.gw.rekey.store import PREV
 from awgbot.agent.gw.rekey.store import Store as RekeyStore
 
-from ._make import (K_NEW2, NEW, NEW2, RID, RID2, SERVER, SUPERSEDED, STANDING, next_word, sealed_box, server_word,
+from ._make import (K_NEW2, NEW, NEW2, RID, RID2, SERVER, STANDING, next_word, sealed_box, server_word,
                     switched)
 
 
@@ -27,7 +27,7 @@ def _join_keys(w, rid=RID2, text=NEW2):
 def test_the_keys_after_the_code_go_without_a_question_through_the_join_side(w):
     box = _join_keys(w)
     assert w.scene.join.calls_of("open") == [{"box": box}], "ящик не отдан исполнителю сессии сопряжения"
-    assert w.scene.acks() == [(RID2, "ready", "")] and w.scene.asked() == []
+    assert w.scene.acks() == [(RID2, "ready", "")]
     rk = w.p.api.state()
     assert (rk.phase, rk.auto) == ("ready", "join")
 
@@ -41,7 +41,6 @@ def test_the_keys_after_the_code_leave_the_queue_to_the_join_command(w):
 
 def test_an_ordinary_change_keeps_the_queue(w):
     w.p.word("link_next", next_word())
-    w.p.answer(True)
     assert w.scene.channel.calls_of("queue_drop") == []
 
 
@@ -83,12 +82,13 @@ def test_the_join_keys_displace_an_abandoned_search_and_the_search_stops(w):
     assert len(w.scene.switches) == before, "поиск прошлой смены перекладывает линк поверх нового подключения"
 
 
-def test_a_hanging_question_is_superseded_by_the_join_keys_not_silently(w):
+def test_taken_keys_are_replaced_by_the_join_keys_silently(w):
     w.p.word("link_next", next_word(RID, NEW))
     _join_keys(w)
-    assert [e.kind for e in w.st.events.emitted] == [SUPERSEDED], "вопрос человека снят молча"
+    assert w.st.events.emitted == [], "о замене приглашения, которого человек не видел, сказано в чат"
     assert w.scene.acks(RID2) == [(RID2, "ready", "")]
-    assert w.p.question() is None
+    rk = w.p.api.state()
+    assert (rk.phase, rk.auto) == ("ready", "join")
 
 
 def _join_switched(w):
@@ -105,7 +105,7 @@ def test_the_join_keys_fixed_on_the_new_keys_tell_the_join_side_in_the_same_tran
     assert w.scene.fixed_in_tx == [True], "факт фиксации записан вне транзакции снятия перехода"
     assert w.p.api.state() is None and w.p.api.busy() is False, "после фиксации осталась запись перехода"
     assert w.scene.said("link_done") == [{"id": RID2, "ok": True, "keys": "new"}]
-    assert w.st.events.emitted == [], "смена без вопроса сказала человеку итог"
+    assert w.st.events.emitted == [], "смена с auto сказала человеку итог"
     w.p.part.opened(SERVER)
     assert len(w.scene.said("link_done")) == 1 and len(w.scene.join.calls_of("fixed")) == 1
 

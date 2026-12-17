@@ -3,8 +3,6 @@
 - `base` — отпечаток блока при первой установке (мерило «человек ничего не правил»);
 - `synced` — «1»: блок хоть раз ушёл серверу или применён;
 - `acked` — отпечаток, который сервер подтвердил (`keep_ok`);
-- `ask` — висящий вопрос о блоке с сервера: `{"why", "at", "hash", "items"}` (в блоке — только SSH-доступ);
-- `answered` — отпечаток серверного блока, на который человек ответил;
 - `sent` — последний ушедший счёт линка: `{"at", "due", "sum", "month", "hash"}`;
 - `fw_pending` — «1»: SSH-доступ из копии записан, обвязка ещё не перевыставлена.
 
@@ -24,8 +22,6 @@ MODULE: Final = "gw.keep"
 BASE: Final = "base"
 SYNCED: Final = "synced"
 ACKED: Final = "acked"
-ASK: Final = "ask"
-ANSWERED: Final = "answered"
 SENT: Final = "sent"
 FW_PENDING: Final = "fw_pending"
 
@@ -76,19 +72,6 @@ class Store:
     def acked_put(self, digest: str) -> None:
         self._put(ACKED, digest)
 
-    def ask(self) -> Rec:
-        got = self._obj(ASK)
-        return got if got.get("why") else {}
-
-    def ask_put(self, rec: Mapping[str, object] | None) -> None:
-        self._put_obj(ASK, rec)
-
-    def answered(self) -> str:
-        return self._text(ANSWERED)
-
-    def answered_put(self, digest: str) -> None:
-        self._put(ANSWERED, digest)
-
     def sent(self) -> Rec:
         return self._obj(SENT)
 
@@ -102,4 +85,4 @@ class Store:
         self._put(FW_PENDING, "1" if on else "")
 
 
-__all__ = ["ACKED", "ANSWERED", "ASK", "BASE", "FW_PENDING", "MODULE", "OWNER", "SENT", "SYNCED", "Store"]
+__all__ = ["ACKED", "BASE", "FW_PENDING", "MODULE", "OWNER", "SENT", "SYNCED", "Store"]
