@@ -91,7 +91,7 @@ def rig(sockdir):
 
 async def test_bots_are_read_on_behalf_of_the_addressee(rig):
     rig.slots.answer("bot", Bot(slot=2, token=True, identity=BotIdent("telegram", "gw_two_bot", "Gw")))
-    rig.channel.answer("server", Server(role=None, carries=False, standby=None, slot_name="", version=None,
+    rig.channel.answer("server", Server(role=None, standby=None, slot_name="", version=None,
                                         bot="srv_one_bot", bot_name="S", lan_virtual=()))
     async with rig:
         got = await reads.extras(rig.link, event("evt_backup_restore_done"),

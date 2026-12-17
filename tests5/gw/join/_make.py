@@ -151,7 +151,7 @@ class ServerSide:
         return sas.seal(key or self.kp, {"conf": text})
 
 
-SERVER = Server(role="active", carries=True, standby=False, slot_name="gw-two", version=SERVER_VERSION, bot="",
+SERVER = Server(role="active", standby=False, slot_name="gw-two", version=SERVER_VERSION, bot="",
                 bot_name="", lan_virtual=())
 
 

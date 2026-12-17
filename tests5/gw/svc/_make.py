@@ -96,7 +96,7 @@ class Scene:
         c = self.channel
         c.answer_with("state", lambda: State(online=self.online, since=None, joining=False, need=None,
                                              need_here=False))
-        c.answer_with("server", lambda: Server(role="active", carries=True, standby=True, slot_name="gw-one",
+        c.answer_with("server", lambda: Server(role="active", standby=True, slot_name="gw-one",
                                                version=None, bot="", bot_name="", lan_virtual=()))
         c.answer_with("send", lambda kind, body: self.online)
         c.answer_with("queue", lambda kind, body: None)
@@ -199,7 +199,7 @@ def handler(part: Any, kind: str) -> Callable[[Mapping[str, Any]], None]:
 
 
 def server_now() -> Server:
-    return Server(role="active", carries=True, standby=True, slot_name="gw-one", version=None, bot="",
+    return Server(role="active", standby=True, slot_name="gw-one", version=None, bot="",
                   bot_name="", lan_virtual=())
 
 

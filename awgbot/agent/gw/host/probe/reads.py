@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Final, Sequence
+from typing import Final, Literal, Sequence
 
 from awgbot.agent.gw.host._host import Ifaces, Rig, Routes
 from awgbot.agent.gw.host.model import (UPLINK_STALE_S, Handshake, Link, LinkPeer, Mark, NamedSet, Plumbing, SshPort,
@@ -32,6 +32,7 @@ RSV_IF: Final = "awgrsv"               # линк к резерву: аплин�
 UPLINK_TABLE: Final = 100              # политика «Telegram → аплинк»: таблица и метка — как у скрипта обвязки
 TG_MARK: Final = 1
 TOKEN_MAX: Final = 64
+Found = Literal["named", "script", "server", "only", ""]    # как найден аплинк (`uplink_found`)
 CHAINS: Final = ("input", "tunnel_in", "forward", "postrouting", "output")   # цепочки таблицы `awg_gw_guard`
 
 
@@ -186,25 +187,31 @@ def forced(value: object) -> str:
     return name if name and SHAPES[IfName](name) else ""
 
 
-def uplink_if(host: Ifaces, st: GwState | None, link: str, named: str = "") -> str:
-    """Туннель-аплинк к серверу: заданный настройкой (`named`); иначе тот, что решил скрипт обвязки при
-    применении; иначе интерфейс AWG с тем же хостом второй стороны, что у линка (тот же сервер); иначе единственный
-    не-линк. Не нашли — пусто."""
+def uplink_found(host: Ifaces, st: GwState | None, link: str, named: str = "") -> tuple[str, Found]:
+    """Туннель-аплинк к серверу и как он найден: заданный настройкой (`named`); иначе тот, что решил скрипт обвязки
+    при применении (`script`: скрипт узнаёт аплинк по ключу признания); иначе интерфейс AWG с тем же хостом второй
+    стороны, что у линка (`server`: тот же сервер); иначе единственный не-линк (`only`: догадка — ключей она не
+    сверяет). Не нашли — ("", "")."""
     if named:
-        return named
+        return named, "named"
     if st is not None and st.uplink_if:
-        return str(st.uplink_if)
+        return str(st.uplink_if), "script"
     try:
         names = [str(n) for n in host.names() if str(n) not in (link, RSV_IF)]
     except HostRefused:
-        return ""
+        return "", ""
     link_host = endpoint_host(host, link)
     same = [n for n in names if link_host and endpoint_host(host, n) == link_host]
     if len(same) == 1:
-        return same[0]
+        return same[0], "server"
     if len(names) == 1:
-        return names[0]
-    return ""
+        return names[0], "only"
+    return "", ""
+
+
+def uplink_if(host: Ifaces, st: GwState | None, link: str, named: str = "") -> str:
+    """Туннель-аплинк к серверу (`uplink_found` без того, как найден); не нашли — пусто."""
+    return uplink_found(host, st, link, named)[0]
 
 
 def conf_endpoint(conf: Conf | None) -> tuple[str, int]:
@@ -355,8 +362,8 @@ def uplink(conf: Conf | None, routes: Routes, ifaces: Ifaces, iface: str, clock:
                   device=device, rule=rule, route=route)
 
 
-__all__ = ["CHAINS", "LINK_IF", "LinkFacts", "POLICY_KEYS", "RSV_IF", "TG_MARK", "UNREAD", "UPLINK_TABLE",
-           "conf_endpoint", "endpoint_host", "enabled_of", "env", "forced", "handshake", "lan_nets", "link", "link_facts",
-           "link_if", "moment_of", "peer_of", "plumbing", "set_items", "state", "table", "table_of", "token", "uplink",
-           "uplink_conf", "uplink_if", "uplink_named", "uplink_of", "uplink_print_of", "uplink_print_seen",
-           "uplink_read"]
+__all__ = ["CHAINS", "Found", "LINK_IF", "LinkFacts", "POLICY_KEYS", "RSV_IF", "TG_MARK", "UNREAD", "UPLINK_TABLE",
+           "conf_endpoint", "endpoint_host", "enabled_of", "env", "forced", "handshake", "lan_nets", "link",
+           "link_facts", "link_if", "moment_of", "peer_of", "plumbing", "set_items", "state", "table", "table_of",
+           "token", "uplink", "uplink_conf", "uplink_found", "uplink_if", "uplink_named", "uplink_of",
+           "uplink_print_of", "uplink_print_seen", "uplink_read"]

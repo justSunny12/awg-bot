@@ -72,14 +72,13 @@ def facts(body: Mapping[str, Json]) -> dict[str, Json]:
             "lan_virtual": list[Json](nets_of(body.get("lan_virtual")))}
 
 
-def of(stored: Mapping[str, Json], carries: bool) -> Server:
+def of(stored: Mapping[str, Json]) -> Server:
     """Хранимое → тип договора. Сессии не было — роль `None`, прочее пусто."""
     role = stored.get("role")
     standby = stored.get("standby")
     slot_name, bot, bot_name = stored.get("slot_name"), stored.get("bot"), stored.get("bot_name")
     version = version_of(stored.get("version"))
     return Server(role=cast(Role, role) if role in ("active", "standby") else None,
-                  carries=bool(carries and role == "active"),
                   standby=standby if isinstance(standby, bool) else None,
                   slot_name=slot_name[:SLOT_NAME_MAX] if isinstance(slot_name, str) else "",
                   version=Version(version) if version is not None else None,

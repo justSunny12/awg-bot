@@ -87,12 +87,16 @@ class Prober:
     def uplink_if(self, *, link: str | None = None) -> str:
         """Интерфейс аплинка; не нашли или не узнать — пусто. `link` — имя линка, уже прочитанное вызывающим
         (такт перерезолва читает окружение обвязки один раз на оба интерфейса); нет — читается здесь."""
+        return self.uplink_found(link=link)[0]
+
+    def uplink_found(self, *, link: str | None = None) -> tuple[str, reads.Found]:
+        """Интерфейс аплинка и как он найден (`reads.uplink_found`); не нашли или не узнать — ("", "")."""
         named = self.uplink_named()
         if named:
-            return named
+            return named, "named"
         if link is None:
             link = reads.link_if(reads.env(self._rig))
-        return reads.uplink_if(self._ifaces, reads.state(self._rig), link)
+        return reads.uplink_found(self._ifaces, reads.state(self._rig), link)
 
     # ── обход ───────────────────────────────────────────────────────────────
     def probe(self) -> Probe:

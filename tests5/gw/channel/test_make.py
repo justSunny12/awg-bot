@@ -169,7 +169,7 @@ def test_a_scene_part_logs_its_words_and_its_session():
     sc = Scene(FakeClock())
     p = sc.part("gw.cfg", ["cfg"], hello={"keep_hash": ""})
     p.words()["cfg"]({"gen": 1})
-    server = Server(role="active", carries=True, standby=False, slot_name="gw-one", version=VERSION, bot="",
+    server = Server(role="active", standby=False, slot_name="gw-one", version=VERSION, bot="",
                     bot_name="", lan_virtual=())
     p.opened(server)
     p.closed()

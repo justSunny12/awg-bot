@@ -163,7 +163,7 @@ class Scene:
 
 
 def server() -> Server:
-    return Server(role="active", carries=True, standby=False, slot_name="gw-one", version="5.0.0", bot="srv_bot",
+    return Server(role="active", standby=False, slot_name="gw-one", version="5.0.0", bot="srv_bot",
                   bot_name="Srv", lan_virtual=())
 
 

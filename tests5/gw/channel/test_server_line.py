@@ -27,22 +27,15 @@ def _role_fields():
 
 def test_the_role_is_what_the_server_said_of_itself(ch):
     ch.open(**_role_fields())
-    assert ch.api.server() == Server(role="active", carries=True, standby=True, slot_name="gw-one", version=VERSION,
+    assert ch.api.server() == Server(role="active", standby=True, slot_name="gw-one", version=VERSION,
                                      bot="srv_one_bot", bot_name="Srv one",
                                      lan_virtual=("10.200.3.0/24", "10.200.4.0/24")), ch.api.server()
 
 
-def test_a_standby_role_carries_no_users(ch):
+def test_a_standby_role_is_kept_as_said(ch):
     ch.open(active=False, standby=False)
     s = ch.api.server()
-    assert (s.role, s.carries, s.standby) == ("standby", False, False), s
-
-
-def test_an_active_role_over_a_dead_link_carries_no_users(ch):
-    """«Несёт трафик» — роль активная и линк жив (`gw.host.link().alive`)."""
-    ch.scene.alive = False
-    ch.open(active=True)
-    assert ch.api.server().carries is False
+    assert (s.role, s.standby) == ("standby", False), s
 
 
 def test_a_server_without_its_bot_has_empty_bot_fields(ch):

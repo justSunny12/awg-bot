@@ -40,14 +40,6 @@ def seq_of(raw: Mapping[str, Json]) -> int:
         return 0
 
 
-def link_alive(ctx: Ctx) -> bool:
-    """Линк жив по последнему такту обвязки; не прочитан — не жив (шлюз трафик не несёт, пока не узнано)."""
-    try:
-        return bool(ctx.host.link().alive)
-    except Exception:                                     # noqa: BLE001
-        return False
-
-
 class Inbound:
     def __init__(self, ctx: Ctx, relay: Relay) -> None:
         self._ctx: Final = ctx
@@ -176,7 +168,7 @@ class Inbound:
         ctx = self._ctx
         facts = server_mod.facts(body)
         ctx.store.server_put(facts, turn=opened)
-        return server_mod.of(facts, carries=link_alive(ctx))
+        return server_mod.of(facts)
 
     def _loop(self, sess: Sess, table: parts_mod.Table) -> bool:
         """Чтение слов до конца сессии. `True` — соединение закрыл сервер (конец потока); обрыв по решению шлюза
@@ -268,4 +260,4 @@ class Inbound:
         log.info("канал линка: сессия с сервером закрыта")
 
 
-__all__ = ["Inbound", "link_alive", "seq_of"]
+__all__ = ["Inbound", "seq_of"]

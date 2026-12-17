@@ -89,7 +89,7 @@ def release_ref(version: str) -> ReleaseRef:
                       sig_url=url + ".sig", generation=2)
 
 
-SERVER = Server(role="active", carries=True, standby=False, slot_name="gw-one", version=STAND, bot="", bot_name="",
+SERVER = Server(role="active", standby=False, slot_name="gw-one", version=STAND, bot="", bot_name="",
                 lan_virtual=())
 
 

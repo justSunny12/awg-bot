@@ -7,7 +7,6 @@ from typing import Final
 from awgbot.agent.gw.channel import push, retry
 from awgbot.agent.gw.channel import server as server_mod
 from awgbot.agent.gw.channel._ctx import Ctx
-from awgbot.agent.gw.channel.inbound import link_alive
 from awgbot.agent.gw.channel import relay as relay_mod
 from awgbot.agent.gw.channel.model import QUEUE_PER_KIND, Broken, Delivery, Server, State, Traffic
 from awgbot.agent.gw.channel.model import Relay as RelayState
@@ -56,7 +55,7 @@ class Channel:
                          need_here=bool(need is not None and live.need_here))
 
     def server(self) -> Server:
-        return server_mod.of(self._ctx.store.server(), carries=link_alive(self._ctx))
+        return server_mod.of(self._ctx.store.server())
 
     def relay(self) -> RelayState | None:
         live = self._ctx.live

@@ -66,8 +66,17 @@ def test_a_bot_note_carries_the_reason(rig):
     assert _note(rig, "bot_failed")["reason"] == "bot_refused"
 
 
+def test_a_foreign_tunnel_is_a_final_refusal_with_its_code(rig):
+    """Посторонний туннель на шлюзе — окончательный отказ раздела кодом `uplink_foreign`: сервер не повторяет его
+    тем же документом, карточка называет причину."""
+    [ack] = _accept(rig, UplinkPut(state="refused", why="uplink_foreign"))
+    assert ack.failed["uplink"].c == "host" and ack.failed["uplink"].k == "uplink_foreign", ack
+    assert ack.retry is False and ack.unreverted == (), ack
+
+
 @pytest.mark.parametrize("put,code,reason", [
     (UplinkPut(state="refused", why="conf_rejected"), "uplink_refused", "conf_rejected"),
+    (UplinkPut(state="refused", why="uplink_foreign"), "uplink_refused", "uplink_foreign"),
     (UplinkPut(state="revert_failed", why="no_handshake", back_why="uplink_write"), "uplink_revert_failed",
      "uplink_write"),
 ])

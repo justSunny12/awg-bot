@@ -90,7 +90,7 @@ def test_the_words_after_the_role_are_signed_with_the_server_nonce_and_numbered_
 
 def test_before_any_session_the_state_is_offline_and_the_server_unknown(ch):
     assert ch.api.state() == offline_state()
-    assert ch.api.server() == Server(role=None, carries=False, standby=None, slot_name="", version=None, bot="",
+    assert ch.api.server() == Server(role=None, standby=None, slot_name="", version=None, bot="",
                                      bot_name="", lan_virtual=())
 
 

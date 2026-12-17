@@ -317,7 +317,7 @@ class Scene:
         c = self.channel = fake(channel_api.Api)
         self._on("gw.channel", c, "snapshot_put", lambda snapshot: self.put_answer)
         self._on("gw.channel", c, "state", self._state)
-        self._on("gw.channel", c, "server", lambda: Server(role=self.role, carries=self.role == "active",  # type: ignore[arg-type]
+        self._on("gw.channel", c, "server", lambda: Server(role=self.role,  # type: ignore[arg-type]
                                                            standby=self.standby, slot_name="gw-one", version=None,
                                                            bot="", bot_name="", lan_virtual=()))
         self._on("gw.channel", c, "traffic", lambda: Traffic(rx=self.ch_rx, tx=self.ch_tx))   # type: ignore[arg-type]

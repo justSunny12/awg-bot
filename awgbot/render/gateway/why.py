@@ -35,6 +35,7 @@ def _within(with_n: Callable[[int], str], without: str) -> Words:
 
 HOST: Final = "служба хоста шлюза отказала"
 LINK_DOWN: Final = "линк на новом конфиге не поднялся"
+FOREIGN: Final = "на шлюзе посторонний AWG-туннель — он не тронут, аплинк не поставлен"
 
 # код семейства `cfg` → слова. Проверка формы — фразы, которыми шлюз называл отказ прежде (с именами ключей
 # обвязки); то, что прежде было текстом ошибки как есть, — словами без него
@@ -105,6 +106,7 @@ APPLY: Final[Mapping[str, tuple[str, Words]]] = {
     "applying": ("busy", _same("агент применяет другую конфигурацию шлюза")),
     "unit_unread": ("busy", _same("состояние обвязки не прочитано")),
     "join": ("busy", _same("шлюз ещё в сопряжении")),
+    "uplink_foreign": ("host", _same(FOREIGN)),
 }
 
 # код семейства `rekey` → слова; `declined` — своё событие, `unknown` — слов нет
@@ -118,6 +120,7 @@ REKEY: Final[Mapping[str, str]] = {
 # код обвязки аплинка → слова; перечень кодов открыт — прочий код говорит, что скрипт отказал
 UPLINK: Final[Mapping[str, str]] = {
     "uplink_unnamed": "аплинк этого устройства не найден",
+    "uplink_foreign": FOREIGN,
     "conf_rejected": "конфиг аплинка не записан",
     "write": "конфиг аплинка не записан",         # журнал транзакции аплинка не записан в базу агента
     "uplink_write": "конфиг аплинка не записан",
@@ -146,4 +149,4 @@ def uplink_why(code: str) -> str:
     return UPLINK.get(code, UPLINK_OTHER) if code else ""
 
 
-__all__ = ["APPLY", "CFG", "HOST", "REKEY", "UPLINK", "UPLINK_OTHER", "cfg_why", "rekey_why", "uplink_why"]
+__all__ = ["APPLY", "CFG", "FOREIGN", "HOST", "REKEY", "UPLINK", "UPLINK_OTHER", "cfg_why", "rekey_why", "uplink_why"]

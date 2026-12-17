@@ -14,7 +14,7 @@ import pytest
 
 from awgbot.agent.gw.cfg.reply import applied_why
 from awgbot.agent.gw.host.model import Applied, ApplyWhy
-from awgbot.agent.gw.host.txn.uplink import JOURNAL_WRITE
+from awgbot.agent.gw.host.txn.uplink import FOREIGN, JOURNAL_WRITE
 from awgbot.agent.wire.gwchan.reasons import CODES, parse_reason
 from awgbot.proto import events as ev
 from awgbot.render import events
@@ -114,6 +114,14 @@ def test_the_uplink_words_by_the_code_of_the_unit():
     assert all(w and c not in w for c, w in said.items())
     assert why.uplink_why("later_code") == why.UPLINK_OTHER and why.UPLINK_OTHER not in said.values()
     assert why.uplink_why("") == ""
+
+
+def test_a_foreign_tunnel_is_said_in_words_in_the_event_and_on_the_slot_card():
+    """Отказ `uplink_foreign` ставит агент шлюза, не скрипт: и событие шлюза, и карточка слота сервера (код `host`,
+    уточнение в `k`) говорят о постороннем туннеле, а не общее «скрипт отказал» / «служба хоста отказала»."""
+    assert why.uplink_why(FOREIGN) == why.FOREIGN != why.UPLINK_OTHER
+    assert why.cfg_why("host", FOREIGN) == why.FOREIGN != why.cfg_why("host")
+    assert FOREIGN not in why.FOREIGN
 
 
 def test_an_unwritten_uplink_journal_is_said_as_not_written_not_as_a_script_refusal():
