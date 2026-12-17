@@ -22,7 +22,7 @@ FILES = {
     "gwchan/link.py", "gwchan/wgconf.py", "gwchan/jointoken.py", "gwchan/relay.py",
     "gwchan/kinds.py", "gwchan/forms.py", "gwchan/reasons.py", "gwchan/doc.py", "gwchan/check.py",
     "gwchan/check_conf.py", "gwchan/prints.py", "gwchan/snapshot.py", "gwchan/keep.py", "gwchan/ownlists.py",
-    "gwchan/services.py", "gwchan/vocab.py", "gwchan/calls.py",
+    "gwchan/services.py", "gwchan/vocab.py", "gwchan/calls.py", "gwchan/notes.py",
     "live/__init__.py", "live/evidence.py",
 }
 CYR = re.compile(r"[А-Яа-яЁё]")
@@ -83,7 +83,7 @@ def test_wire_reads_no_clock(rel):
 @pytest.mark.parametrize("rel", sorted(FILES))
 def test_wire_does_not_import_agent_modules(rel):
     allowed = ("awgbot.proto.types", "awgbot.agent.wire", "awgbot.core.link.model", "awgbot.core.dns.model",
-               "awgbot.proto.release")
+               "awgbot.proto.release", "awgbot.proto.events_records")
     for mod in _imports(WIRE / rel):
         if mod.startswith("awgbot"):
             assert mod.startswith(allowed), f"{rel}: провод импортирует {mod}"

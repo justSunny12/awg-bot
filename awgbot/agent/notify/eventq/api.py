@@ -12,15 +12,16 @@
 события администратора и подтверждает показанные. Очередь, каталог и выпуск — техника ядра
 (`agent/kernel/events`); событие выпускает модуль-владелец. Имя модуля на проводе —
 `notify.eventq` (пакет `agent/notify/eventq/`). Очередь сервера принимает и события шлюзов — от модуля слотов,
-который держит сессию шлюза (`adopt`, `forget`); у шлюза этих операций нет.
+который держит сессию шлюза (`adopt`, `forget`); у шлюза этих операций нет. Очередь шлюза отдаёт свои события
+серверу — подписчику `server` (модуль `gw.notes`: чтение `forward`, исход — `ack`); у сервера чтения `forward` нет.
 """
 from __future__ import annotations
 
 from typing import Annotated, Final, Protocol
 
 from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, ON_HOST, TERMINAL, internal, rule
-from awgbot.agent.notify.eventq.model import (Adopted, Area, Batch, Channel, Event, Entry, FieldsJson, Kind, Last,
-                                              Outcome, Seq, Slot, SourceKey, To, Variant, Waiting)
+from awgbot.agent.notify.eventq.model import (PAGE, Adopted, Area, Batch, Channel, Event, Entry, FieldsJson, Kind,
+                                              Last, Outcome, Seq, Slot, SourceKey, To, Variant, Waiting)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Max, Min
 
@@ -70,7 +71,8 @@ class Api(Protocol):
         исполнено действие «не доставить» события. Ответ — сколько строк приняли исход. Действие
         по исходу отказало — исход всё равно принят, действие повторит агент. Строка, не принявшая
         исход, уже не ждала (подтверждена, снята, срок вышел) — повторять нечего. Подписчик `cli` называет только `delivered` и только строки администратору
-        (прочие пропускаются); подписчик не того входа — `invalid{why: channel}`. Мгновенная."""
+        (прочие пропускаются); подписчик `server` — только модулю своего процесса (`gw.notes`; клиенту провода —
+        тот же отказ); подписчик не того входа — `invalid{why: channel}`. Мгновенная."""
 
     @act
     @rule(ADAPTERS, via=CHAT)
@@ -98,6 +100,16 @@ class Api(Protocol):
     def waiting_count(self) -> int:
         """Сколько событий ждёт администратора, не дождавшись конца срока, — счётчик
         непрочитанного (его несёт снимок шлюза серверу, `gw.mon`). Мгновенная."""
+
+    @read(time="wait")
+    @internal
+    def forward(self, after: Annotated[int, Min(0)] = 0,
+                timeout_s: Annotated[int, Min(0), Max(25)] = 0) -> Annotated[list[Event], Max(PAGE)]:
+        """Только шлюз: ждущие строки администратору с номером больше `after` — подписчику `server` (`gw.notes`
+        везёт их серверу): по порядку номеров, не больше `PAGE`, без сводки и без правила «диалог открыт»;
+        `Event.quiet` — срочность строки «без звука» (тихих часов у шлюза нет). Нет таких строк — ждать повода не
+        дольше `timeout_s` (0 — не ждать) и ответить тем, что есть. Вышедшие по сроку не отдаются. Ничего не пишет.
+        Исход строки подписчик называет `ack` с подписчиком `server`."""
 
     @act
     @internal
@@ -129,5 +141,5 @@ class Api(Protocol):
 
 
 _ALL: Final = frozenset({"wait", "waiting", "ack", "withdraw", "recent", "pending", "waiting_count"})
-# приём событий шлюза — только у очереди сервера
-SERVED: Final = {"server": _ALL | {"adopt", "forget"}, "gateway": _ALL}
+# приём событий шлюза — только у очереди сервера; отдача их серверу — только у очереди шлюза
+SERVED: Final = {"server": _ALL | {"adopt", "forget"}, "gateway": _ALL | {"forward"}}

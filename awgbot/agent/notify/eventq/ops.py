@@ -33,6 +33,7 @@ from awgbot.proto.types import Moment
 ADMIN: Final = "admin"
 CLI: Final = "cli"
 TELEGRAM: Final = "telegram"
+SERVER: Final = "server"
 CLI_ACTOR: Final = "cli:"
 
 
@@ -91,8 +92,8 @@ class EventQ:
 
     def ack(self, channel: Channel, seqs: list[Seq], outcome: Outcome = "delivered") -> int:
         actor = self._actor() or ""
-        if (channel == CLI) != actor.startswith(CLI_ACTOR) and actor:
-            raise ApiError("invalid", {"why": CHANNEL})
+        if actor and ((channel == CLI) != actor.startswith(CLI_ACTOR) or channel == SERVER):
+            raise ApiError("invalid", {"why": CHANNEL})     # подписчик `server` — только модуль своего процесса
         unique = list(dict.fromkeys(int(s) for s in seqs))
         if channel != CLI:
             # исход принимает очередь ядра: вышедшую по сроку строку она отвергает сама, а положение интерфейса
@@ -130,6 +131,16 @@ class EventQ:
 
     def waiting_count(self) -> int:
         return self._queue.waiting_count(ADMIN)
+
+    def forward(self, after: int = 0, timeout_s: int = 0) -> list[Event]:
+        deadline = self._mono() + max(0, int(timeout_s))
+        while True:
+            since = self._queue.mark()                  # до чтения — как у `wait`
+            rows = [r for r in self._queue.pending((ADMIN,)) if r.seq > after][:PAGE]
+            left = deadline - self._mono()
+            if rows or left <= 0 or self._halt.is_set():
+                return [_text.event(r, r.urgency == "silent") for r in rows]
+            self._queue.wait(left, since=since)
 
     def adopt(self, slot: Slot, key: SourceKey, kind: Kind, variant: Variant, fields: FieldsJson, age: int = 0,
               left: int | None = None, quiet: bool = False, mailed: bool = False,

@@ -17,6 +17,7 @@ from awgbot.agent.gw.lan import build as lan_build, serves as lan_serves
 from awgbot.agent.gw.lan._host import core as lan_core
 from awgbot.agent.gw.mon import build as mon_build, serves as mon_serves
 from awgbot.agent.gw.mon._host import core as mon_core
+from awgbot.agent.gw.notes import part as notes_part
 from awgbot.agent.gw.own import build as own_build, serves as own_serves
 from awgbot.agent.gw.own._host import core as own_core
 from awgbot.agent.gw.rekey import build as rekey_build, needs as rekey_needs, serves as rekey_serves
@@ -100,6 +101,8 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
                           identity=identity.api, mail=mail.api, settings_api=settings.api, telegram=telegram.api)
     keep = keep_build.build(of("gw.keep"), host=gw_host.api, ssh=gw_ssh.api, join=join.api, channel=channel.api)
     upd = upd_build.build(of("gw.upd"), updates=updates.api, rekey=rekey.api, channel=channel.api)
+    # уведомления администратору шлюза — серверу: подписчик `server` очереди, часть канала
+    notes = notes_part.Part(eventq=eventq.api, channel=channel.api, clock=base.clock, halt=base.halt)
     # вызовы агента от сервера: часть канала, диспетчер ставит провод агента в `calls_seat`
     calls_seat = calls_part.seat()
     calls = calls_part.Part(channel=channel.api, identity=identity.api, seat=calls_seat)
@@ -121,7 +124,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     egress.put(mon_serves.Egress(mon.api))
     parts.put((lan_serves.Part(lan.api), own_serves.Part(own.api), svc_serves.Part(svc.api),
                rekey_serves.Part(rekey.api), join_serves.Part(join.api), cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api),
-               calls))
+               notes, calls))
     rekey_join.put(join_serves.JoinSide(join.api))
     sweep.put(upd_serves.SweepGate(upd.api))
     join_past.put((cfg_serves.Past(cfg.api),))

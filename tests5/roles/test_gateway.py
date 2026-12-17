@@ -86,6 +86,7 @@ def test_each_place_holds_the_executor_of_its_row_and_each_place_is_handed_to_on
     from awgbot.agent.access import serves as access_serves
     from awgbot.agent.channels.telegram import serves as telegram_serves
     from awgbot.agent.gw.calls import part as calls_part
+    from awgbot.agent.gw.notes import part as notes_part
     from awgbot.agent.gw.cfg import serves as cfg_serves
     from awgbot.agent.gw.join import serves as join_serves
     from awgbot.agent.gw.keep import serves as keep_serves
@@ -107,7 +108,8 @@ def test_each_place_holds_the_executor_of_its_row_and_each_place_is_handed_to_on
         "notify.eventq.mailer": (mail_serves.Mailer,), "notify.eventq.presence": (mon_serves.Presence,),
         "notify.eventq.dialog": (telegram_serves.Dialog,), "notify.mail.egress": (mon_serves.Egress,),
         "gw.channel.parts": (lan_serves.Part, own_serves.Part, svc_serves.Part, rekey_serves.Part, join_serves.Part,
-                             cfg_serves.Part, keep_serves.Part, upd_serves.Part, calls_part.Part),
+                             cfg_serves.Part, keep_serves.Part, upd_serves.Part, notes_part.Part,
+                             calls_part.Part),
         "gw.rekey.join": (join_serves.JoinSide,), "gw.join.past": (cfg_serves.Past,),
         "updates.sweep": (upd_serves.SweepGate,),
     }
@@ -132,7 +134,7 @@ def test_the_kernel_port_says_the_gateway_writes_alone(rig):
 def test_channel_parts_come_in_layer_order_with_one_owner_per_word(rig):
     parts = _place(rig, "gw.channel.parts").get()
     names = [p.name() for p in parts]
-    want = ["gw.lan", "gw.own", "gw.svc", "gw.rekey", "gw.join", "gw.cfg", "gw.keep", "gw.upd", "gw.calls"]
+    want = ["gw.lan", "gw.own", "gw.svc", "gw.rekey", "gw.join", "gw.cfg", "gw.keep", "gw.upd", "gw.notes", "gw.calls"]
     assert names == want, "части канала — не модули выше канала в порядке слоёв"
     owners: dict[str, list[str]] = {}
     for p in parts:

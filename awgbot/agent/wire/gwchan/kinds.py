@@ -33,7 +33,7 @@ Body = Mapping[str, Json]                        # тело слова по сл
 
 Side = Literal["gateway", "server"]              # кто шлёт
 Family = Literal["session", "snapshot", "cfg", "lists", "own", "svc", "keep", "rekey", "join", "upd",
-                 "restore", "call"]
+                 "restore", "call", "notes"]
 Phase = Literal["first", "live", "join"]         # first — первое слово стороны; join — и в сессии сопряжения
 Kind = Literal[
     "hello", "role", "need_release", "ask", "ping", "pong", "snap", "delta", "cfg", "cfg_ack",
@@ -42,7 +42,7 @@ Kind = Literal[
     "link_next", "link_go", "link_cancel", "link_ack", "link_done",
     "join_eph", "join_ok", "join_wrong", "join_refused", "join_done", "join_done_ok", "installed",
     "upd", "upd_commit", "upd_revert", "upd_ack",
-    "rst_part", "rst_done", "call", "ret"]
+    "rst_part", "rst_done", "call", "ret", "note", "note_ack"]
 # поля `hello`, которые кладут части шлюза (отпечатки применённого, копия настроек, сопряжение); значение — Json.
 HelloPart = Literal["lists_hash", "svc_hash", "own_hash", "keep_new", "join", "eph", "host"]
 
@@ -173,6 +173,18 @@ WORDS: Final[Mapping[Kind, Word]] = {
     # тело — строка провода агента как есть; только обычная сессия: в сессии сопряжения шлюз вызовов не исполняет
     "call": Word("server", "call", pad=256, fields={"id": F("call_id"), "req": F("rpc")}),
     "ret": Word("gateway", "call", pad=256, fields={"id": F("call_id"), "resp": F("rpc")}),
+    # ── уведомления шлюза администратору — серверу (правило — gw.notes; формы — notes.py) ──────
+    # строка очереди событий шлюза: ключ повтора — пара (`n`, `at`) — номер строки и её момент по часам шлюза (откат
+    # шлюза к снимку данных выдаёт номера заново, момент различает строки; вернувшаяся та же строка — тот же ключ);
+    # `age` — сколько секунд событию, `left` — сколько ему жить (нет — без срока): часы шлюза серверу не указ;
+    # `quiet` — понизить срочность каталога до «без звука»; `actions` — оставленные кнопки. Только обычная сессия
+    "note": Word("gateway", "notes", pad=256, fields={
+        "n": F("int"), "at": F("moment"), "age": F("int"), "left": F("int", need=False), "kind": F("note_kind"),
+        "variant": F("note_variant"), "fields": F("note_fields"), "quiet": F("bool"), "actions": F("note_actions")}),
+    # ответ сервера на `note` — эхо ключа: `ok` — принято (или принято раньше); отказ — `why`: `form` — не принято и
+    # не будет, `full` — у сервера полно, позже (незнакомая причина отбрасывается — шлюз ждёт, как при `full`)
+    "note_ack": Word("server", "notes", fields={
+        "n": F("int"), "at": F("moment"), "ok": F("bool"), "why": F("note_why", need=False)}),
 }
 
 # перечни значений полей-слов (формы с тем же именем в forms.FORM_NAMES)
@@ -185,6 +197,7 @@ JOIN_WHY: Final = ("gone", "bad", "sessions", "code", "cancel", "expired")
 UPD_WHY: Final = ("fleet", "catchup")
 # перечень даёт отправитель (`gw.upd.model.AckState`); набор незнакомое пропускает
 UPD_STATE: Final = ("accepted", "done", "refused", "failed", "rolled_back", "reverted", "revert_failed")
+NOTE_WHY: Final = ("form", "full")               # отказ приёма уведомления шлюза: не по форме / у сервера полно
 
 # unknown_kind — вид не из словаря; side — вид шлёт другая сторона; missing — нет обязательного поля; form — поле
 # не по форме (`field` — какое)

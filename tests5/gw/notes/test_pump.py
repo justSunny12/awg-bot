@@ -1,0 +1,184 @@
+"""Уведомления шлюза серверу (`gw.notes`): что уходит, когда строка считается доставленной, ответы сервера, окно,
+новая сессия.
+
+Цена ошибки: уведомление теряется (подтверждено записью в сокет, а сервер его не принял; после обрыва не
+отправлено снова); администратор получает одно событие дважды или в обратном порядке; одна негодная строка держит
+все остальные навсегда; сломавшийся шлюз забивает очередь сервера; чужой ответ подтверждает строку, которой сервер
+не видел; уведомления уходят в сессии сопряжения, где сервер ещё не знает шлюза.
+"""
+from __future__ import annotations
+
+import pytest
+
+from awgbot.agent.gw.notes import model
+from awgbot.agent.wire.gwchan import notes as note_forms
+from awgbot.proto.eventq import To
+
+from ._kit import ROLLED, SWITCHED, Stand
+
+DOWN = "evt_gateway_link_down"                   # gw.mon: без срока, со звуком
+
+
+@pytest.fixture
+def s(tmp_path):
+    stand = Stand(tmp_path)
+    yield stand
+    stand.close()
+
+
+# ── что и когда уходит ───────────────────────────────────────────────────────
+
+def test_nothing_goes_before_a_plain_session_opens(s):
+    """Сессия сопряжения `opened` не зовёт: пока его нет, ни выпуск, ни долгое ожидание ничего не шлют."""
+    s.emit()
+    s.pump.pump()
+    assert s.channel.sent == []
+    s.open()
+    assert len(s.channel.sent) == 1
+
+
+def test_a_row_goes_as_a_note_with_its_key_age_term_and_fields(s):
+    down = s.emit(DOWN, "calm", fields={"rf_down": True})
+    s.q.clock.shift(seconds=90)
+    switched = s.emit(SWITCHED, quiet=True)
+    s.q.clock.shift(seconds=30)
+    s.open()
+    first, second = s.channel.sent
+    row = s.q.queue._outbox.get(down)
+    assert (first["n"], first["at"], first["kind"], first["variant"]) == (down, row.at, DOWN, "calm")
+    assert first["fields"] == {"rf_down": True} and first["age"] == 120
+    assert "left" not in first and first["quiet"] is False, "строка без срока ушла со сроком или без звука"
+    assert (second["n"], second["age"], second["left"], second["quiet"]) == (switched, 30, 24 * 3600 - 30, True)
+
+
+def test_rows_to_other_addressees_do_not_go(s):
+    mine = s.emit()
+    s.emit("evt_subscription_expires_soon", "plain", to=[To("user", 3)])
+    s.open()
+    assert s.channel.ns() == [mine]
+
+
+# ── ответы сервера ───────────────────────────────────────────────────────────
+
+def test_a_written_note_is_not_delivered_until_the_server_says_ok(s):
+    a = s.emit(ROLLED)
+    s.open()
+    assert s.channel.ns() == [a] and s.state(a) == ("new", "") and s.ran == []
+    s.answer(a)
+    assert s.state(a) == ("acked", "server") and s.ran == [a], "доставка без действия владельца"
+
+
+def test_form_drops_the_row_with_the_owner_action_and_the_queue_goes_on(s):
+    a, b = s.emit(ROLLED), s.emit()
+    s.open()
+    s.answer(a, ok=False, why="form")
+    assert s.state(a) == ("failed", "server") and s.ran == [a]
+    s.answer(b)
+    c = s.emit()
+    s.pump.pump()
+    assert s.channel.ns() == [a, b, c], "отказ «не по форме» остановил очередь"
+
+
+def test_full_holds_everything_after_it_and_order_resumes_from_it(s):
+    a, b = s.emit(), s.emit()
+    s.open()
+    s.answer(a, ok=False, why="full")
+    c = s.emit()
+    s.pump.pump()
+    assert s.channel.ns() == [a, b] and s.state(a) == ("new", ""), "после «полно» ушла следующая строка"
+    s.answer(b)                                               # место у сервера появилось
+    assert s.channel.ns() == [a, b, a, c], "повтор не с той строки, на которой сервер сказал «полно»"
+
+
+def test_full_is_retried_after_its_term_without_other_answers(s):
+    a = s.emit()
+    s.open()
+    s.answer(a, ok=False, why="full")
+    s.mono.t += model.HOLD_S * (1 - model.HOLD_JITTER) - 1
+    s.pump.pump()
+    assert s.channel.ns() == [a], "повтор раньше срока"
+    s.mono.t += 2
+    s.pump.pump()
+    assert s.channel.ns() == [a, a]
+
+
+def test_an_unknown_refusal_waits_like_full(s):
+    a, b = s.emit(), s.emit()
+    s.open()
+    at = {b_["n"]: b_["at"] for b_ in s.channel.sent}
+    s.channel.sent.clear()
+    s.answer(a, at[a], ok=False, why="later")                 # причина более новой линии: поле отброшено
+    s.answer(b, at[b], ok=False)
+    s.pump.pump()
+    assert s.channel.sent == [] and s.state(a) == ("new", "") and s.state(b) == ("new", "")
+
+
+def test_an_answer_with_a_key_not_sent_confirms_nothing(s):
+    a = s.emit()
+    s.open()
+    at = s.channel.sent[0]["at"]
+    s.answer(a, at="2020-01-01T00:00:00+00:00")               # тот же номер, другой момент — другая строка
+    s.answer(a + 1, at=at)
+    assert s.state(a) == ("new", "") and s.eventq.acks == []
+    s.answer(a)
+    assert s.state(a) == ("acked", "server")
+
+
+def test_an_outcome_is_named_once_even_if_the_answer_comes_twice(s):
+    a = s.emit(ROLLED)
+    s.open()
+    at = s.channel.sent[0]["at"]
+    s.answer(a)
+    s.answer(a, at=at)
+    assert s.eventq.acks == [("server", (a,), "delivered")] and s.ran == [a]
+
+
+# ── окно и сессия ────────────────────────────────────────────────────────────
+
+def test_no_more_than_sixteen_go_without_an_answer(s):
+    seqs = [s.emit() for _ in range(20)]
+    s.open()
+    assert s.channel.ns() == seqs[:16]
+    s.answer(seqs[0])
+    assert s.channel.ns() == seqs[:17]
+
+
+def test_a_new_session_sends_everything_unconfirmed_again_from_the_start(s):
+    a, b, c = s.emit(), s.emit(), s.emit()
+    s.open()
+    s.answer(b)
+    s.part.closed()
+    s.answer(a)                                               # ответ прошлой сессии — уже ничей
+    assert s.state(a) == ("new", "")
+    s.channel.sent.clear()
+    s.open()
+    assert s.channel.ns() == [a, c]
+
+
+def test_a_row_the_closing_session_did_not_take_goes_in_the_next(s):
+    a = s.emit()
+    s.channel.online = False
+    s.open()
+    assert s.channel.sent == []
+    s.channel.online = True
+    s.part.closed()
+    s.open()
+    assert s.channel.ns() == [a]
+
+
+def test_a_row_that_does_not_fit_a_word_is_dropped_and_the_rest_goes(s, monkeypatch):
+    big = s.emit("evt_softwareUpdate_rolled_back")
+    small = s.emit()
+    monkeypatch.setattr(note_forms, "FIELDS_BYTES", 10)        # поля первой строки не уложатся в слово
+    s.open()
+    assert s.channel.ns() == [small]
+    assert s.state(big) == ("failed", "server") and s.ran == [big]
+
+
+def test_a_new_session_does_not_wait_out_the_full_of_the_last_one(s):
+    a = s.emit()
+    s.open()
+    s.answer(a, ok=False, why="full")
+    s.part.closed()
+    s.open()
+    assert s.channel.ns() == [a, a], "новая сессия ждёт срока «полно» прошлой"

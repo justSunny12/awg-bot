@@ -41,8 +41,8 @@ STATES: Final = (NEW, ACKED, FAILED, EXPIRED, REPLACED)
 # строка не легла, ключ повтора не запомнен
 Adopted = Literal["put", "known", "same"]
 
-# подписчик очереди: интерфейс Telegram, терминал
-Channel = Literal["telegram", "cli"]
+# подписчик очереди: интерфейс Telegram, терминал, сервер (у шлюза: уведомления администратору едут серверу — `gw.notes`)
+Channel = Literal["telegram", "cli", "server"]
 Urgency = Literal["critical", "normal", "silent"]
 
 

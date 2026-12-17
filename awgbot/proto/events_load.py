@@ -30,13 +30,13 @@ from pathlib import Path
 from typing import Any, Final, Mapping
 
 from awgbot.proto.events import AREAS
-from awgbot.proto.events_records import (VARIANT_HOLE, Catalog, EventsError, Record, Resolved, Signal, Template, Ttl,
-                                         check_fields, field_problem, module_of)
+from awgbot.proto.events_records import (KIND_MAX, VARIANT_HOLE, VARIANT_MAX, Catalog, EventsError,
+                                         Record, Resolved, Signal, Template, Ttl, check_fields, field_problem,
+                                         module_of, variant_formed, well_formed)
 from awgbot.proto.events_types import SIGNAL_ONLY, UNKEYED, base_of, fits, item_of, known_type, optional
 
 PATH: Final[Path] = Path(__file__).with_name("events.toml")
 
-KIND_MAX: Final = 48
 ROLES: Final = ("admin", "user", "holder")
 ADMIN: Final = "admin"
 URGENCY: Final = ("critical", "normal", "silent")
@@ -52,11 +52,8 @@ VARIANT_FIELDS: Final = frozenset({"audience", "urgency", "ttl", "thread", "esca
                                    "actions", "live_end", "fields"})
 SIGNAL_FIELDS: Final = frozenset({"owner", "fields"})
 
-_KIND: Final = re.compile(r"evt_[a-z][A-Za-z0-9]*(_[a-z0-9]+)+")
 _SIGNAL: Final = re.compile(r"sig_[a-z]+(_[a-z0-9]+)+")
 _OWNER: Final = re.compile(r"agent(\.[a-z][a-z0-9_]*){1,4}")
-_VARIANT: Final = re.compile(r"[a-z0-9_]+")
-VARIANT_MAX: Final = 48
 # семейство ключей нити и обновляемого сообщения события другой установки в очереди сервера
 # (`kernel/events/items.of_source`: `gw<N>:`): семейство ключа каталога — литеральное и не такое, иначе событие
 # сервера делило бы нить или обновляемое сообщение со шлюзом
@@ -216,7 +213,7 @@ def _named(kind: str, raw: Mapping[str, Any], name: str, owner: str) -> str:
 
 
 def _record(kind: str, raw: Mapping[str, Any]) -> Record:
-    if _KIND.fullmatch(kind) is None or len(kind) > KIND_MAX:
+    if not well_formed(kind):
         raise EventsError(f"{kind}: имя не по форме или длиннее {KIND_MAX} знаков")
     area = kind.split("_")[1]
     if area not in AREAS:
@@ -232,7 +229,7 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
 
     variants = _strings(kind, raw.get("variants", []), "variants")
     for variant in variants:
-        if _VARIANT.fullmatch(variant) is None or len(variant) > VARIANT_MAX:
+        if not variant or not variant_formed(variant):
             raise _bad(kind, "variants", f"вариант {variant!r} не по форме или длиннее {VARIANT_MAX} знаков")
 
     fields = _fields(kind, raw.get("fields", {}), "fields")
@@ -410,15 +407,6 @@ def signals() -> Mapping[str, Signal]:
     return _load(str(PATH)).signals
 
 
-def well_formed(kind: str, variant: str = "") -> bool:
-    """Имя события и вариант по форме каталога (имя — не длиннее `KIND_MAX`, вариант — пустой либо не длиннее
-    `VARIANT_MAX`): то, что пришло с другого хоста, сверяется с этим до записи, а есть ли такая запись — уже
-    сверка выпуска."""
-    if _KIND.fullmatch(kind) is None or len(kind) > KIND_MAX:
-        return False
-    return not variant or (_VARIANT.fullmatch(variant) is not None and len(variant) <= VARIANT_MAX)
-
-
 def thread_key(kind: str, variant: str = "", fields: Mapping[str, object] | None = None) -> str:
     """Ключ нити события каталога поставки по его полям — тот же, что считает очередь при выпуске: владелец
     снимает нить (`Emitter.withdraw`) ключом записи, а не своей копией шаблона. Записи нет или у неё нет
@@ -432,4 +420,4 @@ def thread_key(kind: str, variant: str = "", fields: Mapping[str, object] | None
 
 __all__ = ["Catalog", "EventsError", "PATH", "Record", "Resolved", "Signal", "Template", "Ttl", "VARIANT_HOLE",
            "catalog", "check_fields", "field_problem", "load", "load_all", "module_of", "parse", "parse_all",
-           "sample_problems", "signals", "thread_key", "well_formed"]
+           "sample_problems", "signals", "thread_key", "variant_formed", "well_formed"]

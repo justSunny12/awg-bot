@@ -15,6 +15,10 @@ from awgbot.proto.events_types import fits, optional, sample_of
 
 _HOLE: Final = re.compile(r"\{([^{}]*)\}")
 FIELDS_MAX: Final = 64_000                            # поля записи очереди (JSON): длиннее — чтение пачки ломается
+KIND_MAX: Final = 48                                  # знаков имени события и сигнала
+VARIANT_MAX: Final = 48                               # знаков варианта
+_KIND: Final = re.compile(r"evt_[a-z][A-Za-z0-9]*(_[a-z0-9]+)+")
+_VARIANT: Final = re.compile(r"[a-z0-9_]+")
 VARIANT_HOLE: Final = "variant"                       # подстановка шаблона ключа: вариант события
 
 
@@ -190,5 +194,19 @@ def check_fields(resolved: Resolved, fields: Mapping[str, object]) -> str | None
     return field_problem(resolved.fields, fields)
 
 
-__all__ = ["Catalog", "EventsError", "FIELDS_MAX", "Record", "Resolved", "Signal", "Template", "Ttl", "VARIANT_HOLE",
-           "check_fields", "field_problem", "module_of"]
+def well_formed(kind: str, variant: str = "") -> bool:
+    """Имя события и вариант по форме каталога (имя — не длиннее `KIND_MAX`, вариант — пустой либо не длиннее
+    `VARIANT_MAX`): то, что пришло с другого хоста, сверяется с этим до записи, а есть ли такая запись — уже
+    сверка выпуска. Форма одна для каталога, очереди и провода шлюза."""
+    if _KIND.fullmatch(kind) is None or len(kind) > KIND_MAX:
+        return False
+    return variant_formed(variant)
+
+
+def variant_formed(variant: str) -> bool:
+    """Вариант события по форме каталога: пустой либо не длиннее `VARIANT_MAX` (`well_formed`)."""
+    return not variant or (_VARIANT.fullmatch(variant) is not None and len(variant) <= VARIANT_MAX)
+
+
+__all__ = ["Catalog", "EventsError", "FIELDS_MAX", "KIND_MAX", "Record", "Resolved", "Signal", "Template", "Ttl",
+           "VARIANT_HOLE", "VARIANT_MAX", "check_fields", "field_problem", "module_of", "variant_formed", "well_formed"]
