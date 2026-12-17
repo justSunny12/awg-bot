@@ -7,7 +7,7 @@ from typing import Final
 from awgbot.agent.gw.join import begin as bg
 from awgbot.agent.gw.join import finish
 from awgbot.agent.gw.join.ctx import Ctx
-from awgbot.agent.gw.join.model import CONFIRMED, PHASES, Phase, Progress, Token
+from awgbot.agent.gw.join.model import JOINED, PHASES, Phase, Progress, Token
 from awgbot.agent.gw.join.store import FIRST_START
 from awgbot.proto.types import Moment
 
@@ -27,7 +27,7 @@ class GwJoin:
         return next((p for p in PHASES if p == got), None)
 
     def fresh_uplink(self) -> bool:
-        return self._ctx.store.join().get("phase") in CONFIRMED
+        return self._ctx.store.join().get("phase") in JOINED
 
     def doc_applied(self) -> bool:
         return finish.doc_applied(self._ctx)

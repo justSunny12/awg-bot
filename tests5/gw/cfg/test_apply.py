@@ -81,7 +81,7 @@ def test_a_gateway_without_an_uplink_takes_its_first_uplink_before_the_bot_token
     """Шлюз, подключённый командой, без аплинка: первый аплинк — молча и раньше токена (иначе новый бот не выйдет к
     Telegram), с `fresh`; после — перевыставление обвязки поводом «первый аплинк»."""
     s = rig.scene
-    s.up, s.fresh, s.phase = None, True, "linked"
+    s.up, s.phase = None, "linked"
     rig.send(document(bot=doc.BotSec(p="telegram", token=TOKEN), uplink=STANDING_UPLINK))
     w = s.writes()
     assert "gwhost.uplink_put" in w and "telegram.adapter_lay" in w, w
@@ -155,7 +155,7 @@ def test_a_first_uplink_that_did_not_stand_is_a_final_refusal_with_its_outcome(r
     своим пояснением итога (прежний на месте, не вернулся, откат отложен — человеку это разные вещи); присланное —
     в записи (его поставит такт)."""
     s = rig.scene
-    s.up, s.fresh = None, True
+    s.up, s.phase = None, "done"                       # сопряжение доведено прежним документом, аплинка нет
     s.up_put = put
     ack = rig.send(document(uplink=STANDING_UPLINK))
     assert ack is not None and not ack.retry and "uplink" not in ack.applied and "uplink" in ack.failed, ack

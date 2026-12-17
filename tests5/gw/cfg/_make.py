@@ -51,6 +51,7 @@ from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gwhost_api
 from awgbot.agent.gw.host.model import Applied, Plumbing, Reasserted, UplinkPut
 from awgbot.agent.gw.join import api as join_api
+from awgbot.agent.gw.join.model import JOINED
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Binding as IdBinding
 from awgbot.agent.identity.model import Participant
@@ -119,8 +120,7 @@ class Scene:
         self.fed_why = "value"
         self.admin_subjects: tuple[str, ...] = ("100000001",)
         self.adapter = Adapter(on=True, number=OLD_BOT, handle="gw_old_bot", name="Old")
-        self.phase: str | None = None
-        self.fresh = False
+        self.phase: str | None = None                 # фаза сопряжения; правило первого аплинка — от неё, как у `gw.join`
         self.lan_nets: tuple[str, ...] | None = ("192.168.50.0/24",)   # подсети интерфейса; None — не узнать
         self.link_read = True                        # обход прочитал конфиг линка (`Plumbing.link_print`)
         self.uplink_read = True                      # обход прочитал аплинк (`Plumbing.uplink_print`)
@@ -150,6 +150,13 @@ class Scene:
             return fn(**args)
         f.answer_with(op, run)
 
+    def _doc_applied(self) -> bool:
+        """Первый документ на постоянных ключах доводит сопряжение: фаза `linked` → `done`."""
+        if self.phase != "linked":
+            return False
+        self.phase = "done"
+        return True
+
     def calls(self, name: str) -> list[dict[str, Any]]:
         return [a for n, a in self.args if n == name]
 
@@ -172,8 +179,8 @@ class Scene:
         g.answer_with("uplink_pending", lambda: self.txn_open)
         j = self.join = fake(join_api.Api)
         j.answer_with("phase", lambda: self.phase)
-        j.answer_with("fresh_uplink", lambda: self.fresh)
-        self._on(j, "join", "doc_applied", lambda: self.phase == "linked")
+        j.answer_with("fresh_uplink", lambda: self.phase in JOINED)
+        self._on(j, "join", "doc_applied", self._doc_applied)
         c = self.channel = fake(channel_api.Api)
         self._on(c, "channel", "queue", lambda kind, body: None)
         self._on(c, "channel", "send", lambda kind, body: True)

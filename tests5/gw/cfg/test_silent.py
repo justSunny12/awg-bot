@@ -124,7 +124,7 @@ def test_a_new_uplink_is_put_when_the_document_comes(rig):
 
 def test_the_first_uplink_of_a_gateway_joined_by_command_is_put_fresh_and_reasserted(rig):
     s = rig.scene
-    s.up, s.fresh = None, True
+    s.up, s.phase = None, "linked"
     ack = rig.send(document(uplink=MOVED_UPLINK))
     [call] = s.calls("gwhost.uplink_put")
     assert call["fresh"] is True
@@ -134,7 +134,7 @@ def test_the_first_uplink_of_a_gateway_joined_by_command_is_put_fresh_and_reasse
 
 def test_without_any_uplink_a_gateway_not_joined_by_command_is_not_fresh(rig):
     s = rig.scene
-    s.up, s.fresh = None, False
+    s.up, s.phase = None, None
     rig.send(document(uplink=MOVED_UPLINK))
     [call] = s.calls("gwhost.uplink_put")
     assert call["fresh"] is False

@@ -7,9 +7,11 @@
 попытка на минуту роняла бы рабочий аплинк), присланное шлюз хранит (`held.py`). Ставит его снова только такт — и
 только когда стоящий аплинк сам `UPLINK_DEAD_S` подряд без свежего рукопожатия и с прошлой шедшей транзакции прошло
 `EMERGENCY_GAP_S`: терять тогда нечего, а иначе шлюз остался бы без дороги навсегда (сервер до него не дотянется).
-Живой аплинк трогает только новый документ. «Занято» (обвязка, служба хоста не ответила, журнал отката не довёлся)
-— транзакция не шла: `retry`, сервер пришлёт тот же документ. Прерванную перезапуском или отложенную транзакцию
-откатывает `uplink_recover` — до сравнения (иначе полуновое на диске сравнилось бы как «то же») и тактом.
+Живой аплинк трогает только новый документ (другой отпечаток): повтор того же документа, чья транзакция шла (сервер
+шлёт документ целиком при расхождении любого раздела), получает тот же окончательный отказ без транзакции — правило
+держит шлюз, а не поведение сервера. «Занято» (обвязка, служба хоста не ответила, журнал отката не довёлся) —
+транзакция не шла: `retry`, сервер пришлёт тот же документ, и попытка пойдёт. Прерванную перезапуском или отложенную
+транзакцию откатывает `uplink_recover` — до сравнения (иначе полуновое на диске сравнилось бы как «то же») и тактом.
 """
 from __future__ import annotations
 
@@ -104,9 +106,14 @@ def section(ctx: Ctx, out: Outcome, want: UplinkConf | None) -> None:
     if want is None:
         held.drop(ctx)
         return
+    tried = _tried(ctx, out)
     if recover_note(ctx, out) is None and pending(ctx):
         # откат не довёлся (замки службы хоста заняты): на диске может быть ещё новый конфиг, и сравнение сказало бы
-        # «то же» о том, что откат вот-вот уберёт; ничего не тронуто — сервер повторит
+        # «то же» о том, что откат вот-вот уберёт; ничего не тронуто — сервер повторит (а транзакция этого документа
+        # уже шла — тот же окончательный отказ: `retry` гонял бы документ каждый такт доставки, пока откат не доведён)
+        if tried is not None:
+            _again(out, tried)
+            return
         held.put(ctx, want, out.gen, out.digest)
         out.failed["uplink"] = reply.reason("busy", k="applying")
         out.retry = True
@@ -123,14 +130,34 @@ def section(ctx: Ctx, out: Outcome, want: UplinkConf | None) -> None:
         out.ok("uplink")
     elif how == "keys":
         _keys(ctx, out, want)
+    elif tried is not None:
+        _again(out, tried)
     else:
         _put(ctx, out, have, want)
 
 
+def _tried(ctx: Ctx, out: Outcome) -> held.Tried | None:
+    """Транзакция этого документа (по отпечатку) уже шла и не встала — отметка записи; нет — `None`."""
+    h = held.get(ctx)
+    return h.tried if h is not None and h.tried is not None and h.tried.digest == str(out.digest) else None
+
+
+def _again(out: Outcome, tried: held.Tried) -> None:
+    """Повтор документа, чья транзакция шла: тот же окончательный отказ (и `unreverted` — сервер судит раздел по
+    новому ответу и иначе стёр бы «прежний не вернулся»), без транзакции, пояснения и записи."""
+    log.info("шлюз: документ №%s уже ставил аплинк — повтор без транзакции", out.gen)
+    out.failed["uplink"] = tried.why
+    if tried.unreverted:
+        out.unreverted.append("uplink")
+
+
 def _keys(ctx: Ctx, out: Outcome, want: UplinkConf) -> None:
+    """Только ключи признания. Не встали — присланное в запись (раздел не стоит; такт при мёртвом аплинке поставит
+    его транзакцией: конфиг тот же, ключи лягут)."""
     try:
         put = ctx.host.uplink_keys_put(want)
     except ApiError as e:
+        held.put(ctx, want, out.gen, out.digest)
         if e.name == "busy":                              # обвязка занята — ничего не тронуто, сервер повторит
             out.failed["uplink"] = reply.reason("busy")
             out.retry = True
@@ -138,12 +165,14 @@ def _keys(ctx: Ctx, out: Outcome, want: UplinkConf) -> None:
         out.failed["uplink"] = reply.refused(e)
         return
     except HostRefused as e:
+        held.put(ctx, want, out.gen, out.digest)
         out.failed["uplink"] = reply.refused(e)
         return
     if put.state == "applied":
         held.drop(ctx)
         out.ok("uplink", changed=True)
     else:
+        held.put(ctx, want, out.gen, out.digest)
         out.failed["uplink"] = reply.reason("unit", k=put.why, d=put.detail)
 
 
@@ -155,7 +184,7 @@ def _fresh(ctx: Ctx, have: UplinkConf | None) -> bool:
 def _put(ctx: Ctx, out: Outcome, have: UplinkConf | None, want: UplinkConf) -> None:
     """Транзакция аплинка. Вызов отказал (обвязка занята, служба хоста не ответила) — транзакция не шла: `retry`.
     Шла — пауза такта отсчитывается от неё; не встал — окончательный отказ с причиной, пояснение итога, присланное —
-    в запись; прежний не вернулся — ещё `unreverted`."""
+    в запись с отметкой «транзакция документа шла»; прежний не вернулся — ещё `unreverted`."""
     fresh = _fresh(ctx, have)
     try:
         put = ctx.host.uplink_put(want, fresh=fresh)
@@ -172,9 +201,10 @@ def _put(ctx: Ctx, out: Outcome, have: UplinkConf | None, want: UplinkConf) -> N
         if fresh:
             _first_uplink(ctx)
         return
-    held.put(ctx, want, out.gen, out.digest)
-    out.failed["uplink"] = reply.uplink_why(put)
-    if put.state == "revert_failed":
+    why, back = reply.uplink_why(put), put.state == "revert_failed"
+    held.put(ctx, want, out.gen, out.digest, held.Tried(digest=str(out.digest), why=why, unreverted=back))
+    out.failed["uplink"] = why
+    if back:
         out.unreverted.append("uplink")
     out.note(_NOT_UP[put.state],
              put.detail if put.state in ("refused", "reverted") else put.back_detail or put.detail,
@@ -238,9 +268,10 @@ def _say_failed(ctx: Ctx, put: UplinkPut) -> None:
 def tick(ctx: Ctx) -> None:
     """Такт после отката (`rolled`): присланный и не вставший аплинк есть, а стоящий мёртв по своему наблюдению и с
     прошлой шедшей транзакции прошло `EMERGENCY_GAP_S` — поставить его (`wait=0`: такт замка обвязки не ждёт; вызов
-    отказал — молча, следующим тактом). Стоящий уже он — запись прочь, серверу «применено». Встал — событие, запись
-    прочь и «применено» документу, приславшему его последним; не встал — событие один раз на присланное значение,
-    дальше строкой журнала."""
+    отказал — молча, следующим тактом; стоящее не прочитано — тоже: «не узнать» не «аплинка нет»). Стоящий уже он —
+    запись прочь, серверу «применено». Встал — событие, запись прочь и «применено» документу, приславшему его
+    последним, — до полного прогона обвязки первому аплинку (минуты); не встал — событие один раз на присланное
+    значение, дальше строкой журнала."""
     dead = observe(ctx)
     h = held.get(ctx)
     if not dead or h is None:
@@ -250,12 +281,11 @@ def tick(ctx: Ctx) -> None:
         return
     try:
         have = standing.uplink(ctx)
-    except (HostRefused, ApiError):
-        have = None
+    except (HostRefused, ApiError) as e:
+        log.info("шлюз: стоящий аплинк не прочитан — постановка тактом ждёт следующего такта: %s", e)
+        return
     if have is not None and not pending(ctx) and prints.uplink_print(have) == h.server:
-        same = _settle(ctx, h)
-        if same is not None:
-            reply.one(ctx, same.gen, same.digest, "uplink")
+        _settle(ctx, h)
         return
     fresh = _fresh(ctx, have)
     try:
@@ -271,26 +301,36 @@ def tick(ctx: Ctx) -> None:
             held.told(ctx, h.server)
             _say_failed(ctx, put)
         return
-    with ctx.store.tx():
-        now = _settle(ctx, h)
-        ctx.events.emit(ev.evt_gateway_uplink_emergency_applied, "", {"same_device": same_device(have, h.up)})
+    _settle(ctx, h, said={"same_device": same_device(have, h.up)})
     if fresh:
         _first_uplink(ctx)
-    if now is None:
-        log.info("шлюз: тактом поставлен аплинк, а запись уже о другом значении или снята — ответ даст документ")
+
+
+def _settle(ctx: Ctx, h: held.Held, said: dict[str, object] | None = None) -> None:
+    """Стоящий аплинк — записанное значение `h`: под замком порядка ответов без ожидания — запись прочь, если она
+    всё ещё о нём (пока ставили, мог прийти документ с другим аплинком — его запись не трогается), и «применено»
+    документу из перечитанной записи; `said` — поставлено тактом (событие — в любом случае). Замок занят —
+    применяется документ: запись и ответ — его (дойдёт до раздела, увидит «то же» и ответит сам)."""
+    if not ctx.memory.answering.acquire(blocking=False):
+        if said is not None:
+            ctx.events.emit(ev.evt_gateway_uplink_emergency_applied, "", said)
+        log.info("шлюз: аплинк стоит по записи, а документ применяется — ответ даст документ")
         return
-    reply.one(ctx, now.gen, now.digest, "uplink")
-
-
-def _settle(ctx: Ctx, h: held.Held) -> held.Held | None:
-    """Запись — прочь, если она всё ещё о поставленном значении (пока ставили, мог прийти документ с другим
-    аплинком — его запись не трогается). Ответ — перечитанная запись (номер документа — её), `None` — уже не та."""
-    with ctx.store.tx():
-        now = held.get(ctx)
-        if now is None or now.server != h.server:
-            return None
-        held.drop(ctx)
-    return now
+    try:
+        with ctx.store.tx():
+            now = held.get(ctx)
+            if now is not None and now.server == h.server:
+                held.drop(ctx)
+            else:
+                now = None
+            if said is not None:
+                ctx.events.emit(ev.evt_gateway_uplink_emergency_applied, "", said)
+        if now is None:
+            log.info("шлюз: аплинк стоит по записи, а она уже о другом значении или снята — ответ даст документ")
+            return
+        reply.one(ctx, now.gen, now.digest, "uplink")
+    finally:
+        ctx.memory.answering.release()
 
 
 __all__ = ["UplinkVerdict", "observe", "pending", "recover_note", "rolled", "same_device", "section", "tick",

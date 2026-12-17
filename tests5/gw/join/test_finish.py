@@ -122,6 +122,15 @@ def test_a_gateway_without_a_bot_ends_the_pairing_with_the_first_document(w):
     assert len(w.scene.said("join_done")) == 1
 
 
+def test_the_first_uplink_rule_outlives_the_end_of_the_pairing(w):
+    """Первый документ довёл сопряжение, а первый аплинк в нём не встал: повтор документа и такт ставят его тем же
+    правилом — шлюз подключён командой, это не срок."""
+    linked(w.st, w.scene, w.p)
+    assert w.p.api.fresh_uplink() is True
+    assert w.p.api.doc_applied() is True and w.p.api.phase() == "done"
+    assert w.p.api.fresh_uplink() is True
+
+
 def test_join_done_ok_closes_the_pairing(w):
     linked(w.st, w.scene, w.p)
     w.p.api.doc_applied()

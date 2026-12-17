@@ -4,7 +4,7 @@
     join = gw_join_build.build(base, host=gw_host.api, rekey=rekey.api, channel=gw_channel.api,
                                identity=identity.api, past=join_past, fresh=<база от установщика: () -> bool>)
     …
-    join_past.put((gw_cfg_serves.Past(cfg.api), gw_keep_serves.Past(keep.api)))   # держатели присланного прежним сервером
+    join_past.put((gw_cfg_serves.Past(cfg.api),))              # держатели присланного прежним сервером
     rekey_join.put(gw_join_serves.JoinSide(join.api))          # место порта `gw.rekey.JoinSide`
     gw_parts — (…, gw_join_serves.Part(join.api), …)           # порт `gw.channel.Part`, в порядке слоёв
 
@@ -26,8 +26,8 @@
   `join_done_ok` в сессии, где кончилось сопряжение, `send("join_done" | "installed", …)`,
   `state()` (`need` — сервер другой линии: ход `version`);
 - `identity` — договор `identity`: `admin_put(привязки описателя + cli:root)` по ящику `join_ok`;
-- `past` — место порта `needs.Past` (перечень держателей присланного прежним сервером; исполняют
-  `gw/cfg/serves.py::Past`, `gw/keep/serves.py::Past`): новая команда, чей линк встал, зовёт `forget()` каждого в транзакции записи сопряжения
+- `past` — место порта `needs.Past` (перечень держателей присланного прежним сервером; исполняет
+  `gw/cfg/serves.py::Past`): новая команда, чей линк встал, зовёт `forget()` каждого в транзакции записи сопряжения
   — после записи и `queue_drop`; повтор той же команды и команда, чей линк не поднялся, — не зовут;
 - `fresh` — «база от установщика» (`() -> bool`, читается шагом старта один раз): истинно — шаг старта ставит
   отметку первого запуска, если её нет; не назван — шага нет (первый запуск отмечает только конец сопряжения).

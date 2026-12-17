@@ -56,6 +56,7 @@ def test_terms_and_codes_are_the_contract_ones():
     assert set(get_args(m.Phase)) == {"pairing", "accepted", "keyed", "linked", "refused", "done"}
     assert (m.OPEN, m.BARE, m.CONFIRMED) == (("pairing", "accepted", "keyed", "linked"), ("pairing", "accepted", "keyed"),
                                          ("accepted", "keyed", "linked"))
+    assert m.JOINED == ("accepted", "keyed", "linked", "done")
     assert m.INSTALL_RETRY_S == 60
     assert set(get_args(m.JoinWhy)) == {"", "expired", "refused", "version", "link", "plumbing"}, \
         "кривой токен — отказ invalid{why: token}, а не причина хода"

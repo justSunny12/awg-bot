@@ -73,7 +73,7 @@ def test_a_bot_note_carries_the_reason(rig):
 ])
 def test_an_uplink_note_carries_the_plumbing_code(rig, put, code, reason):
     s = rig.scene
-    s.up, s.fresh, s.up_put = None, True, put
+    s.up, s.phase, s.up_put = None, "done", put
     rig.send(document(uplink=MOVED_UPLINK))
     assert _note(rig, code)["reason"] == reason
 

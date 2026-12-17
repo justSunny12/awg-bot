@@ -51,7 +51,11 @@ PHASES: Final[tuple[Phase, ...]] = ("pairing", "accepted", "keyed", "linked", "r
 OPEN: Final[tuple[Phase, ...]] = ("pairing", "accepted", "keyed", "linked")     # сопряжение идёт
 # обвязки ещё нет: документ сервера не применяется (ответ «занято, повтори»), хост не читается
 BARE: Final[tuple[Phase, ...]] = ("pairing", "accepted", "keyed")
-CONFIRMED: Final[tuple[Phase, ...]] = ("accepted", "keyed", "linked")          # код подтверждён: первый аплинк молча
+CONFIRMED: Final[tuple[Phase, ...]] = ("accepted", "keyed", "linked")          # код подтверждён, сопряжение идёт
+# шлюз подключён командой и код подтверждён (сопряжение идёт или доведено) — правило первого аплинка: интерфейса
+# аплинка нет — имя называет присланное; не истекает с первым документом — первый аплинк, не вставший сразу, ставят
+# повтор документа и такт
+JOINED: Final[tuple[Phase, ...]] = (*CONFIRMED, "done")
 
-__all__ = ["BARE", "CONFIRMED", "Code", "INSTALLED_WINDOW_S", "INSTALL_JITTER_S", "INSTALL_RETRY_S", "JoinWhy", "OPEN",
+__all__ = ["BARE", "CONFIRMED", "JOINED", "Code", "INSTALLED_WINDOW_S", "INSTALL_JITTER_S", "INSTALL_RETRY_S", "JoinWhy", "OPEN",
            "PHASES", "Phase", "Progress", "SETTINGS", "Token"]

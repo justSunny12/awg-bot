@@ -211,8 +211,9 @@ def test_the_first_uplink_that_did_not_stand_is_put_fresh_by_the_tick(rig):
     """Шлюз, подключённый командой, без аплинка: тактом — тоже `fresh` (иначе имени интерфейса аплинка нет) и полный
     прогон обвязки после."""
     s = rig.scene
-    s.up, s.fresh = None, True
+    s.up, s.phase = None, "linked"
     _held(rig)
+    assert s.phase == "done", "первый документ не довёл сопряжение"
     s.up_fact = DEAD
     rig.tick()
     rig.tick(seconds=UPLINK_DEAD_S)

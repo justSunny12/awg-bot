@@ -60,7 +60,7 @@ class Ctx:
     identity: identity_api.Api
     clock: Clock
     hostname: Callable[[], str]
-    past: Bind[tuple[Past, ...]]                 # держатели вопросов прежнего сервера (порт `needs.Past`)
+    past: Bind[tuple[Past, ...]]                 # держатели присланного прежним сервером (порт `needs.Past`)
     live: Live = field(default_factory=Live)
     lock: threading.RLock = field(default_factory=threading.RLock)
 
