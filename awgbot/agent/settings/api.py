@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Annotated, Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, internal, rule
-from awgbot.agent.settings.model import Kept, KeptPut, Key, RuleInfo, Text, Value, Zone
+from awgbot.agent.settings.model import FedPut, Held, Key, RuleInfo, Text, Value, Zone
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Max
 
@@ -45,29 +45,32 @@ class Api(Protocol):
         только тумблер, только у ключа вида bool и только поверх тумблера или пустого места: слово не
         «true»/«false» — `invalid{why: format}` (вид слова проверяется первым), слово тумблера под ключом
         другого вида или поверх не тумблера — `invalid{why: not_toggle}`; не объявлен — `invalid{why:
-        key}`. Записанное — сразу принятое (снимает `refused`). Отказы:
+        key}`; ключ, который на этом хосте задаёт сервер AWG (у шлюза — настройки наблюдения), —
+        `invalid{why: fed}`. Записанное — сразу принятое (снимает `refused`). Отказы:
         `invalid{why: key | format | range | choice | not_toggle | empty | ip_typo | host | long |
-        address}` (данные — `key`, `lo`, `hi`, `choices`, `max`); отказ проверки владельца — как он
+        address | fed}` (данные — `key`, `lo`, `hi`, `choices`, `max`); отказ проверки владельца — как он
         его назвал (`notify.mail`: `failed{why: no_mailbox}` у `notifications.email_fallback`);
         файл не разбирается на запись — `failed{why: unwritable, file, line}`, прежние значения
         целы. После записи — реакция владельца (`Owners.changed`), «разбудить такт» модулей,
         назвавших владельца в `wake`, и сигнал интерфейсам `sig_settings_changed{keys}`.
         Мгновенная."""
 
-    # ── модулям своего процесса: копия настроек шлюза ────────────────────────
+    # ── модулям своего процесса: настройки шлюза от сервера AWG ──────────────
     @read
     @internal
-    def kept(self) -> list[Kept]:
-        """Настройки, объявленные с признаком `keep`, — как лежат в файлах (ключа в файле нет —
-        его нет и в ответе). Зовут `gw.keep` (блок `keep1` серверу). Мгновенная."""
+    def values(self, keys: Annotated[list[Key], Max(64)]) -> list[Held]:
+        """Действующие значения ключей JSON-словом (ключа в файле нет — умолчание объявления; записанное не
+        принято — действующее прежнее); не объявленный или секретный ключ в ответ не идёт. Зовут `slots`
+        (раздел наблюдения документа шлюзу — значения сервера) и `gw.cfg` (стоящее на шлюзе). Мгновенная."""
 
     @act
     @internal
-    def kept_put(self, items: Annotated[list[Kept], Max(256)]) -> KeptPut:
-        """Записать настройки из копии: только ключи с признаком `keep`, каждое значение — по
-        своему объявлению (не прошло или ключ без признака — отказ на этом ключе). Отказ посреди
-        — уже записанное возвращается к прежним значениям (`KeptPut.failed`); отдельного «отката
-        частично применённого» нет. Реакции владельцев и сигнал — как у `set`. Мгновенная."""
+    def fed_put(self, items: Annotated[list[Held], Max(64)]) -> FedPut:
+        """Записать значения, присланные сервером AWG (раздел наблюдения документа): только ключи, которые
+        на этом хосте задаёт сервер (`build(fed=…)`), каждое значение — по своему объявлению и проверке
+        владельца (не прошло или ключ не из них — отказ на этом ключе). Отказ посреди — уже записанное
+        возвращается к прежним значениям (`FedPut.failed`). Реакции владельцев и сигнал — как у `set`.
+        Мгновенная."""
 
-_ALL: Final = frozenset({"get", "rules", "zone", "set", "kept", "kept_put"})
+_ALL: Final = frozenset({"get", "rules", "zone", "set", "values", "fed_put"})
 SERVED: Final = {"server": _ALL, "gateway": _ALL}

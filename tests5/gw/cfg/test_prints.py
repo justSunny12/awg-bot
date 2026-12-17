@@ -23,11 +23,20 @@ def test_the_prints_describe_what_stands_on_the_gateway(rig):
     assert got.get("admin") == prints.admin_print(ADMIN), got
 
 
-def test_a_stub_has_an_empty_print(rig):
+def test_a_missing_uplink_has_an_empty_print_and_no_mailbox_has_the_print_of_no_mailbox(rig):
+    """Аплинка нет — пусто; ящика нет — отпечаток «ящика нет», тот же, что у раздела сервера без ящика: иначе
+    сервер без ящика слал бы раздел без конца."""
     rig.scene.box = None
     rig.scene.up = None
     got = rig.api.prints(env_fact(rig.scene.env), rig.scene.gwhost.plumbing()).prints
-    assert got.get("mail", None) == "" and got.get("uplink", None) == "", got
+    assert got.get("mail") == prints.mail_print(doc.NO_MAIL) and got.get("uplink", None) == "", got
+
+
+def test_the_watch_print_is_that_of_the_working_settings(rig):
+    rig.scene.watch["resource_alerts.thresholds_percent.cpu"] = 93
+    got = rig.api.prints(env_fact(rig.scene.env), rig.scene.gwhost.plumbing()).prints
+    assert got.get("watch") == prints.watch_print(rig.scene.watch), got
+    assert got.get("watch") != prints.watch_print({**rig.scene.watch, "resource_alerts.thresholds_percent.cpu": 80})
 
 
 def test_the_generation_is_the_last_applied_document(rig):

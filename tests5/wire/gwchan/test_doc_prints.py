@@ -16,9 +16,10 @@ from tests5.wire.gwchan import _make as M
 
 
 def test_sections_order_and_lists():
-    assert doc.SECTIONS == ("server", "env", "link", "mail", "admin", "bot", "uplink")
+    assert doc.SECTIONS == ("server", "env", "link", "mail", "watch", "admin", "bot", "uplink")
     assert doc.SECTIONS.index("admin") < doc.SECTIONS.index("bot"), "администратор применяется раньше бота"
-    assert doc.QUESTION_SECTIONS == ("uplink", "admin", "mail", "keep")
+    assert doc.SECTIONS.index("mail") < doc.SECTIONS.index("watch"), "письма включаются раньше ящика"
+    assert doc.QUESTION_SECTIONS == ("uplink", "admin", "keep"), "почта вопросом не бывает"
     assert doc.ENV_KEYS == ("CLIENT_SUBNET", "ADMIN_IPS", "LAN_MODE", "LAN_SUBNETS", "RESOLVER", "PEER_LAN_NETS",
                             "LINK_CHANNEL_PORT")
     assert doc.LINK_CONTRACT == "1" and doc.BOT_PROVIDER == "telegram"
@@ -102,12 +103,38 @@ def test_env_text_is_ordered_and_normalized():
     assert prints.env_print(spaced) == prints.env_print(M.ENV), "пробелы по краям значения меняют отпечаток"
 
 
-def test_mail_print_and_incomplete_box():
+def test_mail_print_and_no_mailbox():
+    """«Ящика нет» сервера, ящика нет на шлюзе и неполный ящик — один непустой отпечаток: сервер видит, что они
+    сходятся, и не шлёт раздел без конца; ящик — другой отпечаток."""
     full = M.full_doc().mail
-    assert _hex16(prints.mail_print(full))
-    assert prints.mail_print(None) == "" and prints.mail_text(None) == ""
+    assert isinstance(full, doc.MailSec) and _hex16(prints.mail_print(full))
+    none = prints.mail_print(doc.NO_MAIL)
+    assert _hex16(none), "«ящика нет» с пустым отпечатком — сервер счёл бы раздел отсутствующим"
+    assert prints.mail_print(None) == none
+    assert prints.mail_print(dataclasses.replace(full, login="")) == none
+    assert none != prints.mail_print(full)
     other = dataclasses.replace(full, password="DUMMY-other")
     assert prints.mail_print(other) != prints.mail_print(full), "смена пароля ящика не видна по отпечатку"
+
+
+def test_no_mailbox_goes_on_the_wire_as_none_and_comes_back():
+    d = dataclasses.replace(M.full_doc(), mail=doc.NO_MAIL)
+    body = doc.build(d)
+    assert body["mail"] == {"none": True}
+    assert doc.parse(body).mail == doc.NO_MAIL
+    assert check_conf_doc(doc.parse(body)).mail == doc.NO_MAIL
+
+
+def test_the_watch_print_follows_each_value_and_its_kind():
+    w = dict(M.WATCH)
+    base = prints.watch_print(w)
+    assert _hex16(base)
+    for key in doc.WATCH_KEYS:
+        changed = {**w, key: "x" if isinstance(w[key], str) and w[key] != "x" else not w[key]
+                   if isinstance(w[key], bool) else w[key] + 1}
+        assert prints.watch_print(changed) != base, key
+    assert prints.watch_print({**w, "resource_alerts.enabled": 1}) != base, "тумблер и число 1 — одно и то же"
+    assert prints.watch_print(dict(reversed(list(w.items())))) == base, "отпечаток зависит от порядка ключей"
 
 
 def test_bot_print_is_the_section_print_of_bot_text():
@@ -141,3 +168,9 @@ def test_key_fp_for_the_eyes():
     fp = prints.key_fp(M.WG_PUB, M.WG_PUB)
     assert fp == prints.key_fp(M.WG_PUB, M.WG_PUB) and fp
     assert prints.key_fp(M.WG_PUB) != prints.key_fp(M.B64KEY)
+
+
+def check_conf_doc(d: doc.Doc) -> doc.Doc:
+    from awgbot.agent.wire.gwchan import check_conf
+    cidr, address = "10.99.99.0/30", "10.99.99.2/30"
+    return check_conf.check_doc(dataclasses.replace(d, link=None, uplink=None), link_cidr=cidr, address=address)

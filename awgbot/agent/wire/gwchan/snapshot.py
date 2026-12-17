@@ -24,7 +24,7 @@ BUNDLE_FIELDS: Final = ("admin_ips", "lan_subnets", "lan_mode", "resolver", "pee
 FACT_FIELDS: Final = ("bundle", "link_contract", "mark_status", "agent_version", "awg_generation", "adapters", "cfg")
 FIELDS: Final = FACT_FIELDS + ("peer_nets", "egress_ok", "lan_addr", "rev", "ts", "boot_id", "attn",
                                "srv_ep")
-CFG_PRINTS: Final = ("env", "link", "uplink", "mail", "bot", "admin", "server")   # + "gen"
+CFG_PRINTS: Final = ("env", "link", "uplink", "mail", "watch", "bot", "admin", "server")   # + "gen"
 ATTN_MAX: Final = 999
 STR_MAX: Final = 512
 LIST_MAX: Final = 64

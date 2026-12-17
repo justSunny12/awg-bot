@@ -131,10 +131,10 @@ def test_the_admin_section_is_the_descriptor_of_the_admin(w):
     assert [(e["p"], e["s"]) for e in d.admin] == [("telegram", "1")]
 
 
-def test_mail_goes_only_with_a_mailbox(w):
-    """Ящика у сервера нет — раздела нет (своё на шлюзе не трогается); есть — ровно ящик и серверы."""
+def test_mail_goes_as_the_mailbox_or_as_no_mailbox(w):
+    """Ящика у сервера нет — раздел «ящика нет» (шлюз снимет свой); есть — ровно ящик и серверы."""
     d = _doc(w)
-    assert d.mail is None
+    assert d.mail == doc.NO_MAIL
     w.usable_slot(2)
     mail_on(w)
     d2 = first_doc(Sess(w, 2))

@@ -51,7 +51,7 @@ def what_of(section: Section) -> Any:
         return AdminQ(adds=(Binding(subject="100000001", handle="admin_one"),), drops=())
     if section == "mail":
         return MailQ(parts=("box",))
-    return KeepQ(source="srv-one", at=None, groups=("quiet", "monitor"))
+    return KeepQ(source="srv-one", at=None, groups=("ssh_filter", "ssh_allow"))
 
 
 def question(section: Section, server_print: str = PRINT_A) -> Question:

@@ -2,8 +2,8 @@
 
 Адресат, исходы доставки, состояния строки, подписчики — общие слова `proto/eventq.py` (их же
 берёт ядро очереди); здесь — строка очереди, сводка и пачка подписчику, строка для терминала, и
-тихие часы уведомлений: ключи объявляет и исполняет очередь (признак `quiet` строки и сводки),
-они едут в копию настроек шлюза; читает и меняет их интерфейс — `settings.get` / `settings.set`.
+тихие часы уведомлений: ключи объявляет и исполняет очередь (признак `quiet` строки и сводки);
+читает и меняет их интерфейс — `settings.get` / `settings.set`.
 """
 from __future__ import annotations
 
@@ -136,14 +136,13 @@ CHANNEL: Final = "channel"                        # `invalid{why}`: подпис
 
 # ── настройки: тихие часы уведомлений ────────────────────────────────────────
 # Умолчания: тихие часы выключены, 20…7.
-# Объявляет агент: ключи едут в копию настроек шлюза (`keep`), а
-# `settings.kept()` видит только объявления агента. Файл — каталога агента, строки исключения раскладки
-# `common/conflayout` (как `notifications.email_fallback`); исполнение — у очереди: признак `quiet` строки
-# и сводки при выдаче (`wait`, `waiting`).
+# Объявляет агент (исполнение — у очереди: признак `quiet` строки и сводки при выдаче, `wait`, `waiting`). Файл —
+# каталога агента, строки исключения раскладки `common/conflayout` (как `notifications.email_fallback`). Шлюзу
+# тихие часы не едут: уведомления шлюза выдаёт очередь сервера.
 _NOTIF: Final = "agent/notifications.yaml"
-QUIET_ON: Final = Setting("quiet_hours.quiet_hours_enabled", False, Limits("bool"), _NOTIF, settable=True, keep=True)
-QUIET_START: Final = Setting("quiet_hours.quiet_hours_start", 20, Limits("int", 0, 23), _NOTIF, settable=True, keep=True)
-QUIET_END: Final = Setting("quiet_hours.quiet_hours_end", 7, Limits("int", 0, 23), _NOTIF, settable=True, keep=True)
+QUIET_ON: Final = Setting("quiet_hours.quiet_hours_enabled", False, Limits("bool"), _NOTIF, settable=True)
+QUIET_START: Final = Setting("quiet_hours.quiet_hours_start", 20, Limits("int", 0, 23), _NOTIF, settable=True)
+QUIET_END: Final = Setting("quiet_hours.quiet_hours_end", 7, Limits("int", 0, 23), _NOTIF, settable=True)
 SETTINGS: Final = (QUIET_ON, QUIET_START, QUIET_END)
 
 __all__ = ["AREA", "Area", "Batch", "CHANNEL", "Channel", "Digest", "Entry", "Event", "FieldsJson",

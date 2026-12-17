@@ -21,7 +21,6 @@
   этот такт;
 - действия после доставки `gw.mon.streak_armed` / `gw.mon.streak_disarmed` (`Ack.eager`: у шлюза без своего канала к
   администратору — при выпуске): тревога серии считается сказанной только по факту доставки;
-- реакции на свои ключи с `keep` (`monitor_minutes`, `link_alert_loud`, `temp_alert_c`) — `gw.keep.tick()`;
 - исполнение порта `notify.mail.Egress` (`gw/mon/serves.py::Egress`): `ready()` — живая проба выхода наружу к целям
   `app.gateway.egress_targets` (`EGRESS_PROBE_S` на цель); письмо шлюза не пробуется, пока выхода нет;
 - исполнение порта `notify.eventq.Presence` (`gw/mon/serves.py::Presence`) по двум положениям ниже: `own()` — адаптер

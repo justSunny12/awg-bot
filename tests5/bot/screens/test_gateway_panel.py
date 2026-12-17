@@ -18,7 +18,6 @@ from aiogram.types import BotFullInfo
 
 from awgbot.agent.gw.mon import api as mon_api
 from awgbot.agent.gw.upd.model import Upd
-from awgbot.agent.settings import api as settings_api
 from awgbot.agent.wire.gwchan.reasons import UpdWhy
 from awgbot.bot.agent import Link
 from awgbot.render.clock import Clock
@@ -58,13 +57,15 @@ def gateway(model: GatewayHost, *, tick: datetime = TICK, age: int = 40, traffic
     """Мир панели: администратор шлюза; к такту `tick` линк с рукопожатием `age` с назад, замер ресурсов и такт
     монитора. `traffic` — за месяц по линку прошло 3 ГБ ↑ и 0,5 ГБ ↓; `live` — после такта линк снова
     рукопожатился и трафик прошёл (замер «сейчас» делает сам шаг человека); `max_age` — порог свежести
-    рукопожатия от администратора."""
+    рукопожатия (правка файла настроек шлюза)."""
     async def build(w: World) -> None:
         await GW.admin(w)
         if facts is not None:
             facts(model)
         if max_age is not None:
-            await w.wire(w.admin, settings_api.Api, "settings", "set", "app.gateway.handshake_max_age", str(max_age))
+            # порог «линк жив» операцией не пишется — правкой файла, своей записью таблицы настроек процесса
+            from awgbot.agent.gw.host.model import HANDSHAKE_MAX_AGE
+            w.agent.rig.conf.put(HANDSHAKE_MAX_AGE, max_age)
         model.link_handshake = int(tick.timestamp()) - age
         model.uplink_handshake = int(tick.timestamp()) - 30
         if traffic and not live:

@@ -1978,7 +1978,7 @@ owner = "agent.access"
 [sig_access_changed.fields]
 actor = "actor?"
 
-# настройки установки изменились (запись операцией `settings.set`/`kept_put` или правка файла руками) —
+# настройки установки изменились (запись операцией `settings.set`/`fed_put` или правка файла руками) —
 # интерфейс перечитывает пояс показа и настройки показа
 [sig_settings_changed]
 owner = "agent.settings"

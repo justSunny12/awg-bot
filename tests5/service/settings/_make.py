@@ -236,9 +236,10 @@ def owners_fake(*, checks: Mapping[str, Callable[[str], object]] | None = None,
 def stand(tmp_path: Path, *, values: Mapping[Setting[Any], object] | None = None,
           extra: Mapping[str, Mapping[str, object]] | None = None, decls: Sequence[Setting[Any]] | None = None,
           checks: Mapping[str, Callable[[str], object]] | None = None, role: str = "server",
-          load: bool = True, comment: str = "") -> SettingsStand:
+          load: bool = True, comment: str = "", fed: Sequence[str] = ()) -> SettingsStand:
     """Модуль `settings` его сборкой над каталогом части `tmp_path/etc`; `values` и `extra` — что лежит
-    в файлах до старта; `load` — исполнить первую сверку (шаг `settings.load`)."""
+    в файлах до старта; `load` — исполнить первую сверку (шаг `settings.load`); `fed` — ключи, которые на этом
+    хосте задаёт сервер AWG (`build(fed=…)`)."""
     from awgbot.agent.settings import build as settings_build
     root = tmp_path / "etc"
     (root / "agent").mkdir(parents=True, exist_ok=True)
@@ -263,7 +264,8 @@ def stand(tmp_path: Path, *, values: Mapping[Setting[Any], object] | None = None
         planned.extend(keys)
         sched.setting_changed(keys)
 
-    built = settings_build.build(base, declared=table, owners=place_, table=files, root=root, changed=changed)
+    built = settings_build.build(base, declared=table, owners=place_, table=files, root=root, changed=changed,
+                                 fed=fed)
     assert isinstance(built, Built) and built.name == "settings", "сборка settings отдала не свой Built"
     st = SettingsStand(built, base, kernel, files, root, events, owners, clock, sched, planned=planned,
                        _actor=actor)

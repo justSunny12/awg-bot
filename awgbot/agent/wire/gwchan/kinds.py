@@ -101,7 +101,7 @@ WORDS: Final[Mapping[Kind, Word]] = {
     # ── документ конфигурации ────────────────────────────────────────────────
     "cfg": Word("server", "cfg", pad=512, fields={
         "gen": F("int"), "hash": F("hex16"), "server": F("sec_server", need=False), "env": F("sec_env", need=False),
-        "link": F("sec_link", need=False), "mail": F("sec_mail", need=False),
+        "link": F("sec_link", need=False), "mail": F("sec_mail", need=False), "watch": F("sec_watch", need=False),
         "admin": F("sec_admin", need=False), "bot": F("sec_bot", need=False), "uplink": F("sec_uplink", need=False)}),
     "cfg_ack": Word("gateway", "cfg", fields={
         "gen": F("int"), "hash": F("hex16"), "applied": F("sections"), "wait": F("section_prints"),

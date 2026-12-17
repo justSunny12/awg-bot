@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from awgbot.agent.kernel.conf import place
 from awgbot.agent.notify.eventq import model as eventq_model
-from awgbot.agent.settings.model import Kept
+from awgbot.agent.settings.model import Held
 from awgbot.agent.settings.starts import THREAD
 
 from . import _make
@@ -58,8 +58,8 @@ def test_the_first_clean_load_takes_off_what_a_previous_process_said_was_not_acc
 
 
 def test_a_failure_in_the_middle_leaves_a_key_that_lay_empty_empty(tmp_path):
-    st = _make.stand(tmp_path, values={START: None, END: 8})
-    got = st.api.kept_put([Kept(START.key, "21"), Kept(END.key, "99")])
+    st = _make.stand(tmp_path, values={START: None, END: 8}, fed=(START.key, END.key))
+    got = st.api.fed_put([Held(START.key, "21"), Held(END.key, "99")])
     assert got.failed == END.key
     held = st.files.files()[place(START)[0]]
     assert START.key in held and held[START.key] is None, "откат записал на место пустого ключа значение"

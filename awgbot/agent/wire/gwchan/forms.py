@@ -62,7 +62,7 @@ FORM_NAMES: Final = (
     "str32", "label", "host63", "join_id", "slot", "tag", "tag_or_empty", "digest_or_empty", "upd_id", "rekey_id",
     "run", "key_fp", "conf_text", "zblob", "sealed", "nets_space", "sections", "section_prints",
     "adapters", "ask_what", "keep_why", "rekey_auto", "rekey_ack", "rekey_keys", "join_why", "upd_why", "upd_state",
-    "snapshot", "snapshot_delta", "sec_server", "sec_env", "sec_link", "sec_mail", "sec_admin", "sec_bot",
+    "snapshot", "snapshot_delta", "sec_server", "sec_env", "sec_link", "sec_mail", "sec_watch", "sec_admin", "sec_bot",
     "sec_uplink", "section_reasons", "reason_lists", "reason_own", "reason_svc",
     "reason_rekey", "reason_upd", "reason_rst", "keep_items", "keep_traffic", "own_events", "own_items", "own_upto",
     "own_rejects", "svc_items", "part", "call_id", "rpc")
@@ -199,7 +199,7 @@ def _table() -> dict[str, Take]:
         if not isinstance(v, dict):
             raise FormError("keep_items")
         c = keep.clean(v)
-        return {"conf": dict(c.conf), "fw": dict(c.fw), "mail": dict(c.mail) if c.mail is not None else None}
+        return {"fw": dict(c.fw)}
 
     def keep_traffic(v: Json) -> Json:
         t = keep.traffic_clean(v)

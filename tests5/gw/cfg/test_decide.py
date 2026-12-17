@@ -1,5 +1,6 @@
-"""«Молча или вопрос» по разделам с памяткой (`gw/cfg/model.py`; порт `gw.ask.Asker`): почта,
-администратор, аплинк; ответ человека на шлюзе, «оставить своё» по отпечатку, вопрос, потерявший смысл, перезапуск.
+"""«Молча или вопрос» по разделам с памяткой (`gw/cfg/model.py`; порт `gw.ask.Asker`): администратор, аплинк
+(почта вопросом не бывает — `test_mail_watch.py`); ответ человека на шлюзе, «оставить своё» по отпечатку, вопрос,
+потерявший смысл, перезапуск.
 
 Цена ошибки: чужой аккаунт становится администратором шлюза молча по документу сервера; новый конфиг аплинка
 ставится без человека при живом аплинке — шлюз теряет выход наружу; «оставить своё» забывается и вопрос приходит на
@@ -12,7 +13,6 @@ import pytest
 
 from awgbot.agent.gw.ask.model import Answered
 from awgbot.agent.gw.host.model import UplinkPut
-from awgbot.agent.notify.mail.model import Checked
 from awgbot.agent.wire.gwchan import doc, prints
 from awgbot.proto.errors import ApiError
 
@@ -30,8 +30,8 @@ def _pending(rig: Rig) -> list[tuple[str, str]]:
 
 # ── порт вопросов ────────────────────────────────────────────────────────────
 
-def test_the_asker_leads_the_uplink_admin_and_mail_questions(rig):
-    assert tuple(rig.asker().sections()) == ("uplink", "admin", "mail")
+def test_the_asker_leads_the_uplink_and_admin_questions(rig):
+    assert tuple(rig.asker().sections()) == ("uplink", "admin")
 
 
 def test_nothing_hangs_before_any_document(rig):
@@ -44,132 +44,6 @@ def test_an_answer_without_a_question_is_stale(rig, section):
         rig.answer(section, "0123456789abcdef", True)
     assert _why(e) == ("failed", "stale")
     assert rig.scene.writes() == []
-
-
-# ── почта ────────────────────────────────────────────────────────────────────
-
-def test_mail_over_an_empty_box_is_applied_silently_and_checked(rig):
-    rig.scene.box = None
-    ack = rig.send(document(mail=mail()))
-    assert [d.login for d in [a["draft"] for a in rig.scene.calls("mail.put")]] == ["box@example.org"]
-    assert rig.scene.calls("mail.check"), "ящик записан без проверки входа"
-    assert ack is not None and "mail" in ack.applied and rig.scene.asked() == []
-
-
-def test_a_silent_mail_whose_login_fails_is_applied_with_a_note(rig):
-    """Почта сохранена, вход не вышел — раздел применён, пояснение `mail_check_failed` с текстом системы."""
-    rig.scene.box = None
-    rig.scene.checked = Checked(ok=False, why="login", said="DUMMY 535 auth")
-    ack = rig.send(document(mail=mail()))
-    assert ack is not None and "mail" in ack.applied and "mail" not in ack.failed, ack
-    [ev] = rig.events.of(APPLIED)
-    codes = [n["code"] if isinstance(n, dict) else n.code for n in ev.fields["notes"]]
-    assert "mail_check_failed" in codes, ev.fields
-
-
-def test_the_same_mail_changes_nothing(rig):
-    rig.scene.box = draft_of(mail())
-    ack = rig.send(document(mail=mail()))
-    assert rig.scene.calls("mail.put") == [] and rig.scene.asked() == []
-    assert ack is not None and "mail" in ack.applied, ack
-
-
-def test_own_different_mail_waits_for_the_human_and_stays(rig):
-    rig.scene.box = draft_of(mail(login="own@example.org"))
-    ack = rig.send(document(mail=mail()))
-    assert rig.scene.calls("mail.put") == [], "своя почта затёрта без вопроса"
-    assert ack is not None and ack.wait == {"mail": prints.mail_print(mail())} and "mail" not in ack.applied, ack
-    assert rig.scene.asked() == ["mail"] and _pending(rig) == [("mail", prints.mail_print(mail()))]
-
-
-def test_the_question_is_asked_once_per_server_value(rig):
-    rig.scene.box = draft_of(mail(login="own@example.org"))
-    rig.send(document(gen=1, mail=mail()))
-    rig.send(document(gen=2, mail=mail(), server=doc.ServerSec(name="srv-one")))
-    assert rig.scene.asked() == ["mail"], f"тот же вопрос задан снова: {rig.scene.asked()}"
-
-
-def test_accepting_the_mail_applies_the_server_value_and_answers_the_server(rig):
-    rig.scene.box = draft_of(mail(login="own@example.org"))
-    d = document(gen=5, mail=mail())
-    rig.send(d)
-    got = rig.answer("mail", prints.mail_print(mail()), True)
-    assert isinstance(got, Answered) and got.accepted is True and got.warn == ""
-    assert rig.scene.box is not None and rig.scene.box.login == "box@example.org"
-    assert ("mail", "answered") in rig.scene.closed()
-    ack = rig.scene.acks()[-1]
-    assert "mail" in ack.applied and ack.wait == {} and ack.gen == 5, ack
-    assert rig.asker().pending() == []
-
-
-def test_accepted_mail_that_does_not_log_in_is_accepted_with_the_warning(rig):
-    rig.scene.box = draft_of(mail(login="own@example.org"))
-    rig.send(document(mail=mail()))
-    rig.scene.checked = Checked(ok=False, why="unreachable", said="DUMMY timeout")
-    got = rig.answer("mail", prints.mail_print(mail()), True)
-    assert got.accepted is True and got.warn == "mail_check" and got.detail, got
-    assert rig.scene.box is not None and rig.scene.box.login == "box@example.org", "почта не сохранена"
-
-
-def test_keeping_own_mail_is_remembered_by_the_server_print(rig):
-    rig.scene.box = draft_of(mail(login="own@example.org"))
-    d = document(gen=1, mail=mail())
-    rig.send(d)
-    got = rig.answer("mail", prints.mail_print(mail()), False)
-    assert got.accepted is False
-    assert rig.scene.box.login == "own@example.org"
-    assert rig.api.declined("mail") == prints.mail_print(mail())
-    assert rig.scene.acks()[-1].declined == {"mail": prints.mail_print(mail())}
-    ack = rig.send(document(gen=2, mail=mail(), server=doc.ServerSec(name="srv-one")))
-    assert rig.scene.asked() == ["mail"], "отказ забыт — тот же вопрос снова"
-    assert ack is not None and ack.declined == {"mail": prints.mail_print(mail())} and ack.wait == {}, ack
-
-
-def test_a_new_server_value_after_keeping_own_is_a_new_question(rig):
-    rig.scene.box = draft_of(mail(login="own@example.org"))
-    rig.send(document(gen=1, mail=mail()))
-    rig.answer("mail", prints.mail_print(mail()), False)
-    newer = mail(login="new@example.org")
-    ack = rig.send(document(gen=2, mail=newer))
-    assert rig.scene.asked() == ["mail", "mail"]
-    assert ack is not None and ack.wait == {"mail": prints.mail_print(newer)}, ack
-
-
-def test_an_answer_to_another_server_value_is_stale_and_changes_nothing(rig):
-    rig.scene.box = draft_of(mail(login="own@example.org"))
-    rig.send(document(mail=mail()))
-    with pytest.raises(ApiError) as e:
-        rig.answer("mail", prints.mail_print(mail(login="other@example.org")), True)
-    assert _why(e) == ("failed", "stale")
-    assert rig.scene.box.login == "own@example.org" and rig.scene.calls("mail.put") == []
-
-
-def test_a_hand_change_of_the_mail_drops_the_question_on_the_tick_without_a_memo(rig):
-    rig.scene.box = draft_of(mail(login="own@example.org"))
-    rig.send(document(mail=mail()))
-    rig.scene.box = draft_of(mail(login="hand@example.org"))
-    assert rig.asker().pending() == [], "вопрос, потерявший смысл, ещё висит"
-    rig.tick()
-    assert ("mail", "hand") in rig.scene.closed(), rig.scene.closed()
-    assert rig.api.declined("mail") == "", "ручная правка записана как «оставить своё»"
-
-
-def test_a_section_the_server_no_longer_has_drops_its_question(rig):
-    rig.scene.box = draft_of(mail(login="own@example.org"))
-    rig.send(document(gen=1, mail=mail()))
-    ack = rig.send(document(gen=2, server=doc.ServerSec(name="srv-one")))
-    assert ("mail", "server") in rig.scene.closed(), rig.scene.closed()
-    assert rig.asker().pending() == [] and ack is not None and "mail" not in ack.wait
-
-
-def test_declined_put_is_read_back_by_declined(rig):
-    """Копия настроек вернула свою почту вместе с памяткой — её отпечаток читается как отказ."""
-    assert rig.api.declined("mail") == ""
-    rig.api.declined_put("mail", prints.mail_print(mail()))
-    assert rig.api.declined("mail") == prints.mail_print(mail())
-    rig.scene.box = draft_of(mail(login="own@example.org"))
-    ack = rig.send(document(mail=mail()))
-    assert rig.scene.asked() == [] and ack is not None and ack.declined == {"mail": prints.mail_print(mail())}
 
 
 # ── администратор ────────────────────────────────────────────────────────────
@@ -326,7 +200,7 @@ def test_a_busy_plumbing_leaves_the_uplink_question_and_answers_busy(rig):
 def test_keeping_the_own_uplink_is_remembered_for_this_server_value(rig):
     rig.send(document(gen=1, uplink=MOVED_UPLINK))
     rig.answer("uplink", prints.uplink_print(MOVED_UPLINK), False)
-    assert rig.api.declined("uplink") == prints.uplink_print(MOVED_UPLINK)
+    assert rig.declined("uplink") == prints.uplink_print(MOVED_UPLINK)
     ack = rig.send(document(gen=2, uplink=MOVED_UPLINK, server=doc.ServerSec(name="srv-one")))
     assert rig.scene.asked() == ["uplink"] and ack is not None
     assert ack.declined == {"uplink": prints.uplink_print(MOVED_UPLINK)} and ack.wait == {}, ack
@@ -338,21 +212,20 @@ def test_a_hand_edit_of_the_uplink_withdraws_the_question_on_the_tick(rig):
     rig.scene.up = uplink("wg3.example.org:43125")
     rig.tick()
     assert ("uplink", "hand") in rig.scene.closed(), rig.scene.closed()
-    assert rig.asker().pending() == [] and rig.api.declined("uplink") == ""
+    assert rig.asker().pending() == [] and rig.declined("uplink") == ""
 
 
 # ── перезапуск и секреты ─────────────────────────────────────────────────────
 
 def test_a_restart_keeps_the_hanging_question_the_memo_and_the_decline(rig):
-    rig.scene.box = draft_of(mail(login="own@example.org"))
-    d = document(gen=3, mail=mail(), uplink=MOVED_UPLINK)
+    d = document(gen=3, admin=ADMIN2, uplink=MOVED_UPLINK)
     rig.send(d)
-    rig.answer("mail", prints.mail_print(mail()), False)
+    rig.answer("admin", prints.admin_print(ADMIN2), False)
     rig.restart()
     assert _pending(rig) == [("uplink", prints.uplink_print(MOVED_UPLINK))], "висящий вопрос пропал с перезапуском"
     got = rig.api.document()
     assert (got.gen, got.digest) == (3, d.hash), got
-    assert rig.api.declined("mail") == prints.mail_print(mail())
+    assert rig.declined("admin") == prints.admin_print(ADMIN2)
     asked = list(rig.scene.asked())
     rig.send(d)
     assert rig.scene.asked() == asked, "тот же документ после перезапуска задал вопрос заново"
@@ -373,5 +246,5 @@ def test_secrets_of_a_document_reach_neither_events_nor_refusals(rig):
     told = repr([(e.kind, e.fields) for e in rig.events.emitted])
     assert MAIL_PASSWORD not in told and "PrivateKey" not in told, told
     with pytest.raises(ApiError) as e:
-        rig.answer("mail", "0123456789abcdef", True)
-    assert MAIL_PASSWORD not in repr(e.value.data)
+        rig.answer("uplink", "0123456789abcdef", True)
+    assert MAIL_PASSWORD not in repr(e.value.data) and "PrivateKey" not in repr(e.value.data)

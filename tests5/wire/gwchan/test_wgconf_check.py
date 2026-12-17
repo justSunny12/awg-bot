@@ -11,7 +11,7 @@ import re
 
 import pytest
 
-from awgbot.agent.wire.gwchan import check, wgconf
+from awgbot.agent.wire.gwchan import check, doc, wgconf
 from tests5.wire.gwchan import _make as M
 
 TEXT = ("[Interface]\nPrivateKey = " + M.WG_PUB + "\nAddress = 10.99.0.2/30\n\n"
@@ -236,3 +236,45 @@ def test_a_password_changed_only_by_spaces_changes_the_mail_print():
     one = prints.mail_print(check.check_mail(dict(base, password="a b")))
     two = prints.mail_print(check.check_mail(dict(base, password="a  b")))
     assert one != two
+
+
+# ── раздел «ящика нет» и раздел наблюдения ───────────────────────────────────
+
+def test_no_mailbox_is_exactly_none_true():
+    assert check.check_mail({"none": True}) == doc.NO_MAIL
+    for raw in ({"none": True, "login": "box@example.org"}, {"none": False}, {"none": 1}):
+        with pytest.raises(check.CfgRefused) as e:
+            check.check_mail(raw)
+        assert e.value.section == "mail" and e.value.code == "extra_key", raw
+
+
+def test_the_watch_section_takes_exactly_its_keys():
+    assert check.check_watch(dict(M.WATCH)) == M.WATCH
+    missing = {k: v for k, v in M.WATCH.items() if k != "app.timezone"}
+    with pytest.raises(check.CfgRefused) as e:
+        check.check_watch(missing)
+    assert (e.value.code, e.value.key) == ("missing_key", "app.timezone")
+    with pytest.raises(check.CfgRefused) as e:
+        check.check_watch({**M.WATCH, "app.gateway.handshake_max_age": 60})
+    assert (e.value.code, e.value.key) == ("extra_key", "app.gateway.handshake_max_age")
+    with pytest.raises(check.CfgRefused) as e:
+        check.check_watch("x")
+    assert e.value.code == "not_dict"
+
+
+@pytest.mark.parametrize("value", [[1], {"a": 1}, None, 1.5, "x" * (doc.WATCH_STR_MAX + 1), "Asia/\nX", 10**10])
+def test_a_watch_value_not_of_its_kind_is_refused_by_key(value):
+    with pytest.raises(check.CfgRefused) as e:
+        check.check_watch({**M.WATCH, "app.timezone": value})
+    assert (e.value.section, e.value.code, e.value.key) == ("watch", "watch_value", "app.timezone")
+
+
+def test_a_watch_value_with_garbage_inside_refuses_the_whole_document():
+    """Значение не того вида не превращается в «ключа нет»: форма отбрасывает его, проверка документа — отказ."""
+    body = doc.build(M.full_doc())
+    body["watch"] = {**M.WATCH, "app.gateway.monitor_minutes": [5]}
+    parsed = doc.parse(body)
+    assert "app.gateway.monitor_minutes" not in (parsed.watch or {})
+    with pytest.raises(check.CfgRefused) as e:
+        check.check_watch(dict(parsed.watch or {}))
+    assert (e.value.code, e.value.key) == ("missing_key", "app.gateway.monitor_minutes")

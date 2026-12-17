@@ -1,7 +1,7 @@
-"""decide.py — «молча или вопрос» для разделов, которые стоят и на шлюзе (почта, администратор, аплинк): памятка
-«оставить своё», висящий вопрос и его снятие.
+"""decide.py — «молча или вопрос» для разделов, которые стоят и на шлюзе (администратор, аплинк): памятка
+«оставить своё», висящий вопрос и его снятие. Почта вопросом не бывает: её источник — сервер (`sections.mail`).
 
-Правило: стоящее — заглушка (ящик не задан, аплинка нет) или совпадает с серверным — применяется молча; стоящее
+Правило: стоящее — заглушка (аплинка нет) или совпадает с серверным — применяется молча; стоящее
 своё и отличается — вопрос человеку; «оставить своё» запоминается по отпечатку серверного значения: тот же
 отпечаток не спрашивается снова, новое — новый вопрос. Признака «своё / с сервера» нет, и «сервер всегда прав» —
 тоже. У администратора заглушки нет: молча он не меняется никогда, и пустое стоящее (привязок Telegram нет) — ровно
@@ -13,7 +13,6 @@
 """
 from __future__ import annotations
 
-import dataclasses
 import logging
 from typing import Final, Literal, Mapping
 
@@ -24,14 +23,14 @@ from awgbot.agent.gw.cfg.model import Asked
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan import check
-from awgbot.agent.wire.gwchan.doc import MailSec, Print, UplinkConf
+from awgbot.agent.wire.gwchan.doc import Print, UplinkConf
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.gw.cfg")
 
 Verdict = Literal["apply", "same", "declined", "ask"]
-ASKED: tuple[Asked, ...] = ("uplink", "admin", "mail")
+ASKED: tuple[Asked, ...] = ("uplink", "admin")
 # отметка вопроса об аплинке «стоящее перечитать»: откат исполнен (или прежний не вернулся), а стоящее тогда не
 # прочиталось — отпечаток при вопросе уже не тот, с чем сравнивать; перечитывает такт. Откат, который ещё впереди,
 # отметкой не держится — это факт `gw.host.uplink_pending()`
@@ -51,17 +50,6 @@ def verdict(ctx: Ctx, section: Asked, mine: Print, server: Print) -> Verdict:
 
 
 # ── значение висящего вопроса (секрет) ──────────────────────────────────────
-def mail_value(sec: MailSec) -> dict[str, Json]:
-    return {k: v for k, v in dataclasses.asdict(sec).items()}
-
-
-def mail_of(raw: object) -> MailSec | None:
-    try:
-        return check.check_mail(raw if isinstance(raw, dict) else None)
-    except check.CfgRefused:
-        return None
-
-
 def uplink_value(up: UplinkConf) -> dict[str, Json]:
     return {"conf": up.conf, "pubkey": up.pubkey, "prev_pubkey": up.prev_pubkey}
 
@@ -196,5 +184,5 @@ def drop_stale(ctx: Ctx) -> list[Asked]:
     return out
 
 
-__all__ = ["ASKED", "BACK", "Verdict", "admin_of", "admin_value", "drop_stale", "held", "hold", "mail_of", "mail_value",
+__all__ = ["ASKED", "BACK", "Verdict", "admin_of", "admin_value", "drop_stale", "held", "hold",
            "release", "remember", "stale", "uplink_after", "uplink_of", "uplink_pending", "uplink_value", "verdict"]

@@ -54,7 +54,6 @@
   «🚑 Восстановить» — тоже сам (`Timer.wake`), в том числе при отказе.
   Свежий снимок — `gw.channel.snapshot_put` (пустая дельта не уходит — решает канал);
 - действия после доставки `gw.mon.streak_armed` / `gw.mon.streak_disarmed` (оба `Ack.eager`);
-- реакции на ключи с `keep` (`monitor_minutes`, `link_alert_loud`, `temp_alert_c`) — `gw.keep.tick()`.
 Шагов старта, долгих задач и замечаний нет.
 
 Ключи состояния — `st_gw_mon` (`health`, `series:<серия>`). Память процесса — улики выхода наружу, кэш статики
@@ -79,8 +78,7 @@ from awgbot.agent.gw.mon.api import Api
 from awgbot.agent.gw.mon.ctx import Ctx, Near
 from awgbot.agent.gw.mon.egress import Dial, Egress
 from awgbot.agent.gw.mon.hw import Static
-from awgbot.agent.gw.mon.jobs import jobs, keep_tick
-from awgbot.agent.gw.mon.model import LINK_ALERT_LOUD, MONITOR_MINUTES, TEMP_ALERT_C
+from awgbot.agent.gw.mon.jobs import jobs
 from awgbot.agent.gw.mon.ops import Mon
 from awgbot.agent.gw.mon.store import MODULE, Store
 from awgbot.agent.gw.own import api as own_api
@@ -126,12 +124,7 @@ def build(base: Base, *, host: Host, gwhost: gwhost_api.Api, channel: channel_ap
               timer=base.timer, egress=Egress(conf=base.conf, dial=dial, monotonic=monotonic, spread=spread),
               static=Static(host=host, health=health, monotonic=monotonic), hostname=hostname)
 
-    def react() -> None:
-        keep_tick(ctx)
-
-    return Built[Api](NAME, Api, Mon(ctx), jobs=jobs(ctx, monotonic=monotonic), acks=mon_events.acks(store),
-                      setting_reacts={MONITOR_MINUTES.key: react, LINK_ALERT_LOUD.key: react,
-                                      TEMP_ALERT_C.key: react})
+    return Built[Api](NAME, Api, Mon(ctx), jobs=jobs(ctx, monotonic=monotonic), acks=mon_events.acks(store))
 
 
 __all__ = ["NAME", "build"]

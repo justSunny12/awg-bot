@@ -83,13 +83,14 @@ class Hardware:
 
 
 # ── настройки ────────────────────────────────────────────────────────────────
-# `keep` — перечень копии настроек шлюза
+# период замера, громкость тревоги линка и порог температуры на шлюзе задаёт сервер AWG (раздел наблюдения
+# документа: `wire.gwchan.doc.WATCH_KEYS`) — операцией настроек шлюза они не пишутся. Порог температуры
+# объявляет и сервер (`slots.model`): там его правит администратор, один на все шлюзы
 _GW: Final = "agent/gateways.yaml"
-MONITOR_MINUTES: Final = Setting("app.gateway.monitor_minutes", 3, Limits("int", 1, 1440, unit="min"), _GW,
-                                 settable=True, keep=True)
-LINK_ALERT_LOUD: Final = Setting("app.gateway.link_alert_loud", True, Limits("bool"), _GW, settable=True, keep=True)
+MONITOR_MINUTES: Final = Setting("app.gateway.monitor_minutes", 3, Limits("int", 1, 1440, unit="min"), _GW)
+LINK_ALERT_LOUD: Final = Setting("app.gateway.link_alert_loud", True, Limits("bool"), _GW)
 TEMP_ALERT_C: Final = Setting("app.gateway.temp_alert_c", 75, Limits("int", 40, 100, unit="c"), _GW,
-                              settable=True, keep=True)
+                              settable=True)
 LINK_ALERT_STREAK: Final = Setting("app.gateway.link_alert_streak", 2, Limits("int", 1), _GW)
 EGRESS_ALERT_STREAK: Final = Setting("app.gateway.egress_alert_streak", 2, Limits("int", 1), _GW)
 EGRESS_TARGETS: Final = Setting("app.gateway.egress_targets", ("77.88.8.8", "8.8.8.8"), Limits("list"), _GW)

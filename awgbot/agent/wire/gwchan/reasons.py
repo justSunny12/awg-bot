@@ -30,6 +30,7 @@ CfgWhy = Literal[
     "conf_keys",
     "link_address", "link_not_in_cidr", "link_address_changed", "link_keys_fixed", "link_endpoint",
     "link_keepalive", "link_allowed_ips", "uplink_key", "uplink_conf", "rekey_conf", "section_form",
+    "watch_value",       # значение раздела `watch` не того вида или (при записи на шлюзе) вне пределов ключа; `k` — ключ
     # применение на шлюзе (правило — gw.cfg; перечень закрыт здесь, чтобы сервер знал все коды)
     "busy",              # юнит обвязки ещё работает — с `retry`: сервер повторит
     "write",             # файл на шлюзе не записан (нет места, диск только для чтения)

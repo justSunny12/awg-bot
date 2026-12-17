@@ -92,7 +92,7 @@ def test_the_explicit_uplink_setting_is_empty_by_default_and_lies_with_the_gatew
     from awgbot.common import conflayout
     s = host_model.UPLINK_INTERFACE
     assert (s.key, s.default, s.file) == ("app.gateway.uplink_interface", "", "agent/gateways.yaml")
-    assert s.limits.kind == "str" and s.limits.max == 15 and not s.keep and not s.secret
+    assert s.limits.kind == "str" and s.limits.max == 15 and not s.settable and not s.secret
     assert conflayout.locate(s.key)[0] == s.file, "ключ лежит не в файле, который называет объявление"
 
 
@@ -109,3 +109,12 @@ def test_the_module_owns_no_events():
     """Исходы транзакций модуль отдаёт вызывающему: своё событие дало бы второе сообщение к сообщению `gw.cfg`."""
     cat = shipped()
     assert [n for n in cat.names() if cat.owner(n) == "agent.gw.host"] == []
+
+
+def test_the_link_liveness_threshold_is_a_working_rule_set_only_in_the_file():
+    """Порог «линк жив» — рабочее правило (живость, поиск при смене ключей), не порог тревоги: с сервера не приходит,
+    операцией не пишется."""
+    from awgbot.agent.wire.gwchan import doc
+    s = host_model.HANDSHAKE_MAX_AGE
+    assert (s.key, s.default) == ("app.gateway.handshake_max_age", 300) and not s.settable
+    assert s.key not in doc.WATCH_KEYS

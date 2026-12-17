@@ -5,24 +5,19 @@
 применения ничего не теряет: своё серверу не уходит (единственная копия блока — на сервере), вопрос остаётся,
 записанное возвращается к прежнему.
 
-Порядок записи — от того, что возвращается целиком: SSH-доступ (все значения проверяются до первой записи, прежнее —
-одним вызовом обратно), ящик (прежний на место или прочь), настройки (`settings.kept_put` откатывает частично
-записанное сам); памятка «оставить своё» почты — последней. Перевыставление обвязки после SSH-доступа — сразу,
-занято — тактом.
+Блок — SSH-доступ: все значения проверяются до первой записи, записываются одним вызовом. Перевыставление обвязки
+после записи — сразу, занято — тактом.
 """
 from __future__ import annotations
 
-import json
 import logging
-from typing import Literal, Mapping, cast
+from typing import Literal, cast
 
 from awgbot.agent.gw.keep import block
 from awgbot.agent.gw.keep.ctx import Ctx
 from awgbot.agent.gw.keep.model import NotReturned, Why
 from awgbot.agent.gw.sshaccess.model import Saved
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.notify.mail.model import Draft
-from awgbot.agent.settings.model import Kept
 from awgbot.agent.wire.gwchan import keep
 from awgbot.agent.wire.gwchan.keep import Items, KeepGroup
 from awgbot.agent.wire.gwchan.kinds import KEEP_WHY, Body
@@ -30,7 +25,7 @@ from awgbot.agent.wire.gwchan.link import clean_hex
 from awgbot.agent.gw.ask.model import CloseHow, Section
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Bytes, OS_TEXT_MAX, Port, sys_text
+from awgbot.proto.types import Bytes, OS_TEXT_MAX, sys_text
 
 log = logging.getLogger("awgbot.agent.gw.keep")
 
@@ -78,48 +73,14 @@ def _saved(now: Saved, items: Items) -> Saved:
     return Saved(admin_extra=extra, filter=on, allow=allow)
 
 
-def _draft(m: Mapping[str, object]) -> Draft:
-    def port(key: str, dflt: int) -> Port:
-        v = m.get(key)
-        return Port(v if isinstance(v, int) and not isinstance(v, bool) else dflt)
-    return Draft(login=str(m.get("login") or ""), password=str(m.get("password") or ""),
-                 imap_host=str(m.get("imap_host") or ""), imap_port=port("imap_port", 993),
-                 smtp_host=str(m.get("smtp_host") or ""), smtp_port=port("smtp_port", 587))
-
-
 def apply(ctx: Ctx, items: Items) -> tuple[KeepGroup, ...]:
     """Применить блок; ответ — группы, которые он изменил. Не встало — `NotApplied`, записанное возвращено."""
     try:
-        now = block.collect(ctx)
         saved_was = ctx.ssh.saved()
-        mail_was = ctx.mail.secret()
-    except (HostRefused, ApiError) as e:
-        raise NotApplied("settings", _detail(e)) from None
-    groups = block.differs(now, items)
-    try:
+        groups = block.differs(block.collect(ctx), items)
         fw_changed = ctx.ssh.saved_put(_saved(saved_was, items))
     except (HostRefused, ApiError) as e:
         raise NotApplied("ssh", _detail(e)) from None
-    mail = dict(items.mail) if items.mail is not None else None
-    try:
-        if mail is not None:
-            ctx.mail.put(_draft(mail))
-    except (HostRefused, ApiError) as e:
-        _undo(ctx, saved_was if fw_changed else None, None, False)
-        raise NotApplied("mail", _detail(e)) from None
-    standing = now.conf                                   # ключи нынешнего блока (словарь блока, не настройки модуля)
-    conf = [Kept(key=k, value=json.dumps(v, ensure_ascii=False)) for k, v in items.conf.items() if standing.get(k) != v]
-    failed = ""
-    if conf:
-        try:
-            failed = ctx.kept.kept_put(conf).failed
-        except (HostRefused, ApiError) as e:
-            failed = _detail(e) or "settings"
-    if failed:
-        _undo(ctx, saved_was if fw_changed else None, mail_was, mail is not None)
-        raise NotApplied("settings", failed)
-    if mail is not None:
-        ctx.cfg.declined_put("mail", str(mail.get("keep") or ""))
     with ctx.store.tx():
         if fw_changed:
             ctx.store.fw_pending_put(True)
@@ -127,23 +88,6 @@ def apply(ctx: Ctx, items: Items) -> tuple[KeepGroup, ...]:
     if fw_changed:
         fw_finish(ctx, throttled=False)
     return groups
-
-
-def _undo(ctx: Ctx, saved: Saved | None, mail_was: Draft | None, mail_put: bool) -> None:
-    """Откат частично применённого блока: ящик — к прежнему (не было — прочь), SSH-доступ — к прежнему."""
-    if mail_put:
-        try:
-            if mail_was is not None:
-                ctx.mail.put(mail_was)
-            else:
-                ctx.mail.forget()
-        except (HostRefused, ApiError) as e:
-            log.warning("шлюз: откат ящика из копии настроек не удался: %s", e)
-    if saved is not None:
-        try:
-            ctx.ssh.saved_put(saved)
-        except (HostRefused, ApiError) as e:
-            log.warning("шлюз: откат SSH-доступа из копии настроек не удался: %s", e)
 
 
 def fw_finish(ctx: Ctx, *, throttled: bool = True) -> bool:
@@ -209,8 +153,7 @@ def back_in(ctx: Ctx, body: Body) -> Action:
     if ctx.store.answered() == digest:
         return "send"                                     # на этот блок уже ответили — своё серверу
     rec = {"why": why, "at": str(body.get("at") or "")[:40], "hash": digest,
-           "items": {"conf": dict(items.conf), "fw": dict(items.fw),
-                     "mail": dict(items.mail) if items.mail is not None else None}}
+           "items": {"fw": dict(items.fw)}}
     with ctx.store.tx():
         held = ctx.store.ask()
         ctx.store.ask_put(rec)

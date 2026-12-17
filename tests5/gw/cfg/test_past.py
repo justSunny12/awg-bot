@@ -13,27 +13,24 @@ from awgbot.agent.gw.cfg import decide, serves
 from awgbot.agent.gw.cfg.model import UPLINK_DEAD_S
 from awgbot.agent.wire.gwchan import prints
 
-from ._docs import mail
 from ._make import ADMIN2, DEAD, MOVED_UPLINK, Rig, document
 
-SECTIONS = ("uplink", "admin", "mail")
+SECTIONS = ("uplink", "admin")
 
 
-def _three_questions(rig: Rig) -> None:
-    """Документ 9 спросил об аплинке; вопросы о почте и администраторе — тем же путём `decide.hold`."""
+def _two_questions(rig: Rig) -> None:
+    """Документ 9 спросил об аплинке; вопрос об администраторе — тем же путём `decide.hold`."""
     ack = rig.send(document(gen=9, uplink=MOVED_UPLINK))
     assert ack is not None and "uplink" in ack.wait, ack
     ctx = rig.st.api._ctx
-    other = mail("other@example.org")
-    decide.hold(ctx, "mail", decide.mail_value(other), "d" * 16, "e" * 16, 9, ack.hash)
     decide.hold(ctx, "admin", decide.admin_value(ADMIN2), "f" * 16, "0" * 16, 9, ack.hash)   # type: ignore[arg-type]
     assert set(ctx.store.wait()) == set(SECTIONS)
 
 
 def test_forget_takes_down_every_question_as_closed_by_the_server_and_keeps_the_memos(rig):
-    _three_questions(rig)
+    _two_questions(rig)
     ctx = rig.st.api._ctx
-    decide.remember(ctx, "mail", "1" * 16)
+    decide.remember(ctx, "admin", "1" * 16)
     decide.remember(ctx, "uplink", "2" * 16)
     memos, doc_memo = ctx.store.declined(), ctx.store.doc()
     assert doc_memo, "памятки документа нет — проверять нечего"
@@ -47,7 +44,7 @@ def test_forget_takes_down_every_question_as_closed_by_the_server_and_keeps_the_
 
 
 def test_after_forget_a_dead_uplink_puts_nothing_and_answers_nobody(rig):
-    _three_questions(rig)
+    _two_questions(rig)
     serves.Past(rig.st.api).forget()
     before = len(rig.scene.acks())
     rig.scene.up_fact = DEAD
@@ -65,7 +62,7 @@ def test_forget_without_questions_writes_nothing(rig):
 
 
 def test_forget_rolls_back_with_the_transaction_of_the_caller(rig):
-    _three_questions(rig)
+    _two_questions(rig)
     ctx = rig.st.api._ctx
     with pytest.raises(RuntimeError):
         with rig.st.kernel.tx(owner="gw.join"):

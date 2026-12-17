@@ -14,6 +14,8 @@ import pytest
 from awgbot.agent import roles
 from awgbot.agent.kernel import starts
 from awgbot.agent.settings import model as settings_model
+from awgbot.agent.settings.model import FED
+from awgbot.agent.wire.gwchan import doc
 from awgbot.proto.errors import ApiError
 
 from ._make import LIMIT_S, Rig, assemble, register as _register, run_task as _run_task, sample as _sample
@@ -33,13 +35,13 @@ def test_a_setting_of_every_module_with_an_owner_reaches_that_owner(tmp_path, mo
     owned = [(m.name, kind, key) for m in rig.assembled.modules
              for kind, keys in (("check", m.setting_checks), ("react", m.setting_reacts)) for key in keys]
     assert owned, "у роли шлюза нет ни одной настройки с владельцем — проверять нечего"
-    assert {name for name, _, _ in owned} >= {"gw.host", "gw.mon"}, \
+    assert {name for name, _, _ in owned} >= {"gw.host"}, \
         f"владельцы настроек модулей шлюза не названы сборкой: {sorted({n for n, _, _ in owned})}"
     missed = []
     for name, kind, key in owned:
         decl = decls[key]
         before = len(reached)
-        if decl.settable:
+        if decl.settable and key not in doc.WATCH_KEYS:
             try:
                 settings.api.set(key, _sample(decl))
             except ApiError:
@@ -51,6 +53,20 @@ def test_a_setting_of_every_module_with_an_owner_reaches_that_owner(tmp_path, mo
         if (kind, key) not in reached[before:]:
             missed.append(f"{name}: {kind} {key}")
     assert not missed, "запись настройки не дошла до владельца: " + ", ".join(missed)
+
+
+def test_the_watch_keys_are_set_by_the_server_only_on_the_assembled_gateway(tmp_path, monkeypatch):
+    """Ключи наблюдения на шлюзе операцией настроек не пишутся (их задаёт сервер документом) — и тот, что объявлен
+    доступным для правки (порог температуры: на сервере его правят), тоже."""
+    rig = assemble(tmp_path, monkeypatch)
+    settings = rig.assembled.of("settings")
+    decls = {d.key: d for d in settings_model.collect(tuple(d.model for d in rig.defs))}
+    assert set(doc.WATCH_KEYS) <= set(decls), "ключ наблюдения не объявлен ролью шлюза"
+    for key in doc.WATCH_KEYS:
+        with pytest.raises(ApiError) as e:
+            settings.api.set(key, _sample(decls[key]))
+        assert e.value.data.get("why") == FED, (key, e.value.data)
+    assert not any(r.writable for r in settings.api.rules(list(doc.WATCH_KEYS)))
 
 
 # ── (б) долгие задачи ────────────────────────────────────────────────────────

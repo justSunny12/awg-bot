@@ -67,8 +67,9 @@ def test_repair_answers_the_reassert_outcome_of_the_plumbing():
     assert mon_api.Api.repair.__annotations__["return"] in (Reasserted, "Reasserted")
 
 
-def test_the_eight_settings_with_their_defaults_limits_and_the_backup_list():
-    """Ключи, умолчания и пределы — как у 4.2.0; в копию настроек на сервере идут ровно три ключа экрана монитора."""
+def test_the_eight_settings_with_their_defaults_limits_and_who_sets_them():
+    """Ключи, умолчания и пределы — как у 4.2.0; три ключа экрана монитора задаёт сервер разделом наблюдения
+    документа (операцией шлюза они не пишутся), порог температуры объявлен и на сервере — там его правят."""
     got = {s.key: s for s in m.SETTINGS}
     assert set(got) == {"app.gateway.monitor_minutes", "app.gateway.link_alert_loud", "app.gateway.temp_alert_c",
                         "app.gateway.link_alert_streak", "app.gateway.egress_alert_streak",
@@ -79,10 +80,12 @@ def test_the_eight_settings_with_their_defaults_limits_and_the_backup_list():
                         "app.gateway.temp_alert_c": 75, "app.gateway.link_alert_streak": 2,
                         "app.gateway.egress_alert_streak": 2, "app.gateway.egress_targets": ("77.88.8.8", "8.8.8.8"),
                         "app.gateway.egress_port": 53, "app.gateway.egress_idle_multiplier": 4}
-    keep = {k for k, s in got.items() if s.keep}
-    settable = {k for k, s in got.items() if s.settable}
-    assert keep == settable == {"app.gateway.monitor_minutes", "app.gateway.link_alert_loud",
-                              "app.gateway.temp_alert_c"}
+    from awgbot.agent.slots import model as slots_model
+    from awgbot.agent.wire.gwchan import doc
+    assert {"app.gateway.monitor_minutes", "app.gateway.link_alert_loud", "app.gateway.temp_alert_c"} <= set(
+        doc.WATCH_KEYS)
+    assert {k for k, s in got.items() if s.settable} == {"app.gateway.temp_alert_c"}
+    assert m.TEMP_ALERT_C in slots_model.SETTINGS, "порог температуры не объявлен на сервере"
     assert all(s.file == "agent/gateways.yaml" for s in m.SETTINGS)
     mm, temp = got["app.gateway.monitor_minutes"].limits, got["app.gateway.temp_alert_c"].limits
     assert (mm.kind, mm.lo, mm.hi) == ("int", 1, 1440) and (temp.kind, temp.lo, temp.hi) == ("int", 40, 100)

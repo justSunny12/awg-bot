@@ -24,6 +24,7 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.notify.mail import api as mail_api
+from awgbot.agent.settings import api as settings_api
 
 
 @dataclass
@@ -47,6 +48,7 @@ class Ctx:
     channel: channel_api.Api
     identity: identity_api.Api
     mail: mail_api.Api
+    settings: settings_api.Api
     telegram: telegram_api.Api
     memory: Memory = field(default_factory=Memory)
 

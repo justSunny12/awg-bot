@@ -21,7 +21,7 @@ from awgbot.proto.ops import ops_of
 from tests5.kit.events import CATALOG_PATH, shipped
 from tests5.net._rules import Want, problems
 
-from ._make import NOT_RETURNED, RETURNED, WAKERS
+from ._make import NOT_RETURNED, RETURNED
 
 WANT = {"state": Want("read", ADMINS, ON_HOST), "tick": Want("act")}
 
@@ -55,8 +55,8 @@ def test_the_link_count_goes_not_more_often_than_six_hours():
     assert model.TRAFFIC_EVERY_S == 6 * 3600
 
 
-def test_the_reasons_of_a_block_not_returned_are_settings_ssh_and_mail():
-    assert set(get_args(model.NotReturned)) == {"settings", "ssh", "mail"}
+def test_the_reason_of_a_block_not_returned_is_the_ssh_access():
+    assert set(get_args(model.NotReturned)) == {"ssh"}
     assert set(get_args(model.Why)) == {"device", "same"}
 
 
@@ -85,16 +85,14 @@ def test_the_state_of_the_module_is_local_and_the_block_with_the_password_is_sec
     assert {"base", "ask"} <= set(rec["secret"])
 
 
-def test_the_wakers_of_the_sync_tick_are_all_below_the_module():
+def test_the_monitor_above_calls_the_tick():
     order = list(GATEWAY_ORDER)
-    for name in WAKERS:
-        assert order.index(name) < order.index("gw.keep"), name
-    assert order.index("gw.keep") < order.index("gw.mon"), "монитор выше — его реакция зовёт tick сверху"
+    assert order.index("gw.keep") < order.index("gw.mon"), "монитор выше — его такт зовёт tick сверху"
 
 
 def test_the_ssh_port_and_name_addresses_have_no_place_in_the_block():
     """Порт SSH — факт устройства, адреса имён — факт резолвера: ни в форме блока, ни в `Saved`."""
     assert "SSH_PORT" not in keep.FW_KEYS
     assert set(Saved.__dataclass_fields__) == {"admin_extra", "filter", "allow"}
-    got = keep.clean({"conf": {}, "fw": {"SSH_PORT": "2222", "SSH_FILTER": "1"}, "mail": None})
+    got = keep.clean({"fw": {"SSH_PORT": "2222", "SSH_FILTER": "1"}})
     assert dict(got.fw) == {"SSH_FILTER": "1"}

@@ -24,6 +24,7 @@ from awgbot.render.words import OS_SHOWN, esc, esc_q, items, lines, os_line, tex
 
 MAIL_OK: Final = "✉️ Почта с сервера AWG принята: IMAP и SMTP отвечают, вход выполнен"
 MAIL_FIX_TAIL: Final = "Проверь логин и пароль в «✉️ E-mail» в боте сервера AWG"
+MAIL_GONE: Final = "✉️ Почта шлюза теперь задаётся на сервере AWG — сейчас ящик там не подключён, ящик шлюза снят"
 
 # Имена разделов документа и строк обвязки (строчными, как их называет событие) — в
 # заголовке «применено: …» и в отказе «не применилась (…)»; ключа нет в словаре —
@@ -38,6 +39,7 @@ HUMAN: Final[dict[str, str]] = {
     "link": "конфиг линка",
     "uplink": "конфиг аплинка",
     "mail": "почта",
+    "watch": "мониторинг и уведомления",
     "token": "токен бота",
     "bot": "бот шлюза",
     "admin": "аккаунты администратора",
@@ -198,6 +200,7 @@ _NOTES: Final[dict[str, Callable[[str, list[str]], str]]] = {
     "env_unreverted": lambda why, keys: env_unreverted(keys, why or "ошибка"),
     "env_settled": lambda why, keys: ENV_SETTLED,
     "mail_ok": lambda why, keys: MAIL_OK,
+    "mail_gone": lambda why, keys: MAIL_GONE,
     "mail_check_failed": lambda why, keys: mail_failed(mail_why(why), MAIL_FIX_TAIL),
     "bot_failed": lambda why, keys: token_failed(why or "ошибка"),
     "uplink_recovered": lambda why, keys: ROLLED_BACK["interrupted"],

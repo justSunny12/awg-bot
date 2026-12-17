@@ -37,7 +37,7 @@ def get(ctx: Ctx, slot: int) -> dict[str, Json]:
 
 def _items(raw: Json) -> dict[str, Json]:
     c = wkeep.clean(raw)
-    return {"conf": dict(c.conf), "fw": dict(c.fw), "mail": dict(c.mail) if c.mail is not None else None}
+    return {"fw": dict(c.fw)}
 
 
 def _traffic(raw: Json) -> dict[str, Json] | None:

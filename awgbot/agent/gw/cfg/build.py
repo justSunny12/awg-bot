@@ -2,7 +2,7 @@
 
     cfg = gw_cfg_build.build(base, host=gw_host.api, join=gw_join.api, ask=gw_ask.api,
                              channel=gw_channel.api, identity=identity.api, mail=notify_mail.api,
-                             telegram=channels_telegram.api)
+                             settings_api=settings.api, telegram=channels_telegram.api)
     parts — (…, gw_cfg_serves.Part(cfg.api), …)               # порт `gw.channel.Part`, в порядке слоёв
     askers — (…, gw_cfg_serves.Asker(cfg.api), …)             # порт `gw.ask.Asker`
     join_past — (gw_cfg_serves.Past(cfg.api), …)              # порт `gw.join.Past`
@@ -27,7 +27,11 @@
   `closed(section, how)` при снятии — в транзакции модуля; `announce(again=True)` — действием после доставки;
 - `channel` — `gw.channel.api.Api`: `queue("cfg_ack", …)` — ответ серверу (обязан дойти, по порядку);
 - `identity` — `identity.api.Api`: `admin()` (стоящий описатель), `admin_put(привязки)` (принятый ответ `admin`);
-- `mail` — `notify.mail.api.Api`: `secret()` (стоящий ящик), `put(draft)` и `check()` (раздел `mail`);
+- `mail` — `notify.mail.api.Api`: `secret()` (стоящий ящик), `put(draft)` и `check()` (ящик сервера), `forget()`
+  («ящика нет») — раздел `mail`;
+- `settings_api` — `settings.api.Api` (имя аргумента не `settings`: так стенд тестов зовёт словарь настроек
+  модуля): `values(doc.WATCH_KEYS)` (стоящее: отпечаток снимка и сравнение раздела) и
+  `fed_put(значения)` — раздел `watch` (ключи «от сервера» называет сборка роли: `settings.build(fed=…)`);
 - `telegram` — `channels.telegram.api.Api`: `adapter()` (стоящий бот, `waiting`/`refused` — итог положенного токена),
   `probe(token)`, `adapter_lay(token)`;
 - `monotonic` — монотонные часы окна «аплинк мёртв» (`model.UPLINK_DEAD_S`) и паузы аварийной постановки
@@ -103,6 +107,7 @@ from awgbot.agent.gw.join import api as join_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.wiring import Base, Built
 from awgbot.agent.notify.mail import api as mail_api
+from awgbot.agent.settings import api as settings_contract
 
 log = logging.getLogger("awgbot.agent.gw.cfg")
 
@@ -110,11 +115,11 @@ NAME: Final = MODULE
 
 
 def build(base: Base, *, host: host_api.Api, join: join_api.Api, ask: ask_api.Api,
-          channel: channel_api.Api, identity: identity_api.Api, mail: mail_api.Api, telegram: telegram_api.Api,
-          monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
+          channel: channel_api.Api, identity: identity_api.Api, mail: mail_api.Api,
+          settings_api: settings_contract.Api, telegram: telegram_api.Api, monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
     ctx = Ctx(store=Store(base.kernel, clock=base.clock, strict=base.strict), events=base.events, clock=base.clock,
               conf=base.conf, monotonic=monotonic, host=host, join=join, ask=ask, channel=channel,
-              identity=identity, mail=mail, telegram=telegram)
+              identity=identity, mail=mail, settings=settings_api, telegram=telegram)
 
     def shown() -> None:
         """Новый бот сказал о себе: отметка прочь, вопросы — заново ему (прежний, отозванный, их показывал)."""

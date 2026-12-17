@@ -4,6 +4,12 @@
 Типы разделов одни и те же у сборщика (сервер, `slots/cfg`), проверки формы (`check.py`, `check_conf.py`),
 отпечатка (`prints.py`) и применения (шлюз, `gw.cfg`). Раздел, которого у сервера нет, не едет — своё на шлюзе
 не трогается.
+
+Раздел `mail` — ящик сервера либо явное «ящика нет» (`MailNone`, на проводе `{"none": true}`): сервер, не
+прочитавший свой ящик, раздела не шлёт вовсе — «не знаю» не становится «нет». Раздел `watch` — настройки
+наблюдения шлюза (мониторинг, пороги, аварии на e-mail, пояс показа) значениями сервера: ключи —
+имена настроек шлюза, перечень закрыт (`WATCH_KEYS`), все обязательны; пределы значений судит шлюз по своим
+объявлениям при записи.
 """
 from __future__ import annotations
 
@@ -20,14 +26,21 @@ from awgbot.agent.wire.gwchan.vocab import Print as Print
 from awgbot.agent.wire.ident import Entry
 from awgbot.proto.types import Max, Min
 
-SectionName = Literal["server", "env", "link", "mail", "admin", "bot", "uplink"]
-SECTIONS: Final[tuple[SectionName, ...]] = ("server", "env", "link", "mail", "admin", "bot",
-                                            "uplink")    # порядок применения: администратор раньше бота
-QuestionSection = Literal["uplink", "admin", "mail", "keep"]
-QUESTION_SECTIONS: Final[tuple[QuestionSection, ...]] = ("uplink", "admin", "mail", "keep")   # очередь вопросов на шлюзе
+SectionName = Literal["server", "env", "link", "mail", "watch", "admin", "bot", "uplink"]
+# порядок применения: почта раньше наблюдения (аварии на e-mail без ящика не включаются),
+# администратор раньше бота
+SECTIONS: Final[tuple[SectionName, ...]] = ("server", "env", "link", "mail", "watch", "admin", "bot", "uplink")
+QuestionSection = Literal["uplink", "admin", "keep"]
+QUESTION_SECTIONS: Final[tuple[QuestionSection, ...]] = ("uplink", "admin", "keep")   # очередь вопросов на шлюзе
 ENV_KEYS: Final[tuple[EnvKey, ...]] = ("CLIENT_SUBNET", "ADMIN_IPS", "LAN_MODE", "LAN_SUBNETS", "RESOLVER",
                                        "PEER_LAN_NETS", "LINK_CHANNEL_PORT")   # все обязательны
 MAIL_KEYS: Final = ("login", "password", "imap_host", "imap_port", "smtp_host", "smtp_port")
+# настройки наблюдения шлюза — имена ключей настроек шлюза (сервер берёт значения своих: `slots.cfg.desired`)
+WATCH_KEYS: Final = ("app.gateway.monitor_minutes", "app.monitoring.alert_streak", "app.gateway.link_alert_loud",
+                     "resource_alerts.enabled", "resource_alerts.thresholds_percent.cpu",
+                     "resource_alerts.thresholds_percent.ram", "resource_alerts.thresholds_percent.disk",
+                     "app.gateway.temp_alert_c", "notifications.email_fallback", "app.timezone")
+WATCH_STR_MAX: Final = 64
 LINK_CONTRACT: Final = "1"                       # штамп «контракт линка N» — тот же, что у скрипта линка (сверяет тест)
 ADAPTERS_MAX: Final = 4
 BOT_PROVIDER: Final = "telegram"
@@ -37,6 +50,8 @@ _HEX: Final = re.compile(r"[0-9a-f]{1,64}")
 
 EnvPut = Mapping[EnvKey, str]                    # раздел env: ключ → значение строкой
 ConfText = Annotated[str, Max(CONF_MAX)]
+WatchValue = bool | int | Annotated[str, Max(WATCH_STR_MAX)]
+WatchPut = Mapping[str, WatchValue]              # раздел watch: ключ настройки шлюза → значение
 
 
 @dataclass(frozen=True)
@@ -71,6 +86,14 @@ class MailSec:
 
 
 @dataclass(frozen=True)
+class MailNone:
+    """Раздел `mail` «ящика нет»: на сервере ящик не подключён — шлюз снимает свой."""
+
+
+NO_MAIL: Final = MailNone()
+
+
+@dataclass(frozen=True)
 class BotSec:
     """Раздел `bot`: `p` — поставщик и токен. Разобранный документ несёт поставщика как пришёл (строкой: годен
     только `BOT_PROVIDER`), его судит `check.check_bot` — после неё `p` всегда `BOT_PROVIDER`."""
@@ -86,7 +109,8 @@ class Doc:
     server: ServerSec | None = None
     env: EnvPut | None = None
     link: LinkConf | None = None
-    mail: MailSec | None = None
+    mail: MailSec | MailNone | None = None
+    watch: WatchPut | None = None
     admin: tuple[Entry, ...] | None = None       # описатель администратора (`wire/ident`)
     bot: BotSec | None = None
     uplink: UplinkConf | None = None
@@ -132,7 +156,8 @@ def parse(body: Mapping[str, Json]) -> Doc:
     gen = src.get("gen")
     return Doc(gen=gen if isinstance(gen, int) and not isinstance(gen, bool) else 0, hash=_hex(src.get("hash"), 16),
                server=cast("ServerSec | None", secs.get("server")), env=cast("EnvPut | None", secs.get("env")),
-               link=cast("LinkConf | None", secs.get("link")), mail=cast("MailSec | None", secs.get("mail")),
+               link=cast("LinkConf | None", secs.get("link")), mail=cast("MailSec | MailNone | None", secs.get("mail")),
+               watch=cast("WatchPut | None", secs.get("watch")),
                admin=cast("tuple[Entry, ...] | None", secs.get("admin")), bot=cast("BotSec | None", secs.get("bot")),
                uplink=cast("UplinkConf | None", secs.get("uplink")))
 
@@ -198,7 +223,11 @@ def section_form(name: str, raw: Json) -> Json:
     if name == "uplink":
         return {"conf": _s(raw.get("conf"), CONF_MAX), "pubkey": norm(raw.get("pubkey"))[:44],
                 "prev_pubkey": norm(raw.get("prev_pubkey"))[:44]}
+    if name == "watch":
+        return {k: v for k in WATCH_KEYS if k in raw and (v := watch_value(raw[k])) is not None}
     if name == "mail":
+        if raw.get("none") is True:
+            return {"none": True}
         return {**{k: _s(raw.get(k), lim) for k, lim in (("login", 254), ("password", 512), ("imap_host", 253),
                                                            ("smtp_host", 253))},
                 **{k: _int(raw.get(k)) for k in ("imap_port", "smtp_port")}}
@@ -224,6 +253,10 @@ def _typed(name: str, f: Json) -> object:
         return LinkConf(conf=str(f["conf"]))
     if name == "uplink":
         return UplinkConf(conf=str(f["conf"]), pubkey=str(f["pubkey"]), prev_pubkey=str(f["prev_pubkey"]))
+    if name == "watch":
+        return {str(k): v for k, v in f.items() if isinstance(v, (bool, int, str))}
+    if f.get("none") is True:
+        return NO_MAIL
     return MailSec(login=str(f["login"]), password=str(f["password"]), imap_host=str(f["imap_host"]),
                    imap_port=_int(f["imap_port"]), smtp_host=str(f["smtp_host"]), smtp_port=_int(f["smtp_port"]))
 
@@ -233,6 +266,11 @@ def _dump(name: str, sec: object) -> Json:
     if name == "env":
         assert isinstance(sec, Mapping)
         return {str(k): str(v) for k, v in sec.items()}
+    if name == "watch":
+        assert isinstance(sec, Mapping)
+        return {str(k): v for k, v in sec.items()}
+    if isinstance(sec, MailNone):
+        return {"none": True}
     if name == "admin":
         assert isinstance(sec, tuple)
         return [dict(e) for e in sec]
@@ -240,6 +278,17 @@ def _dump(name: str, sec: object) -> Json:
         return {"p": sec.p, "token": sec.token}
     assert dataclasses.is_dataclass(sec) and not isinstance(sec, type)
     return {f.name: getattr(sec, f.name) for f in dataclasses.fields(sec)}
+
+
+def watch_value(val: object) -> WatchValue | None:
+    """Значение раздела `watch`: тумблер, целое или строка не длиннее `WATCH_STR_MAX`; иное — `None`."""
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, int):
+        return val if -10**9 < val < 10**9 else None
+    if isinstance(val, str) and len(val) <= WATCH_STR_MAX:
+        return val
+    return None
 
 
 def norm(val: object) -> str:

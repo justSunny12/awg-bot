@@ -10,10 +10,10 @@ from typing import Final, get_args
 
 from awgbot.agent.gw.cfg import decide, owed, sections, standing, uplink
 from awgbot.agent.gw.cfg.ctx import Ctx
-from awgbot.agent.gw.cfg.model import SERVER_NAME, Asked, Document, SectionDone, SectionState
+from awgbot.agent.gw.cfg.model import SERVER_NAME, Document, SectionDone, SectionState
 from awgbot.agent.gw.host.model import Env, Plumbing
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.wire.gwchan.doc import SECTIONS, Print
+from awgbot.agent.wire.gwchan.doc import SECTIONS
 from awgbot.agent.wire.gwchan.snapshot import CfgPrints
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
@@ -42,12 +42,6 @@ class Cfg:
 
     def prints(self, env: Env | None, plumbing: Plumbing) -> CfgPrints:
         return standing.snapshot(self._ctx, env, plumbing)
-
-    def declined(self, section: Asked) -> Print:
-        return self._ctx.store.declined().get(section, "")
-
-    def declined_put(self, section: Asked, server_print: Print) -> None:
-        decide.remember(self._ctx, section, server_print)
 
     def tick(self) -> None:
         try:                                              # откат аплинка — до сравнения стоящего с вопросами

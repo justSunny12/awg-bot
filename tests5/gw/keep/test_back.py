@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+from typing import get_args
+
 from pathlib import Path
 
 import pytest
@@ -18,8 +20,8 @@ from awgbot.agent.gw.host.model import Reasserted
 from awgbot.agent.wire.gwchan import keep
 from awgbot.proto.errors import ApiError
 
-from ._make import (AT, MAIL_PASSWORD, MAIL_PRINT, MONTH, NOT_RETURNED, OWN_CONF, OWN_SAVED, RETURNED, SRV_CONF, Rig,
-                    draft, items, mail_items)
+from ._make import (AT, DEFAULT_SAVED, MONTH, NOT_RETURNED, OWN_FW, OWN_SAVED, RETURNED, SRV_FW, SRV_SAVED, TOUCHED,
+                    Rig, items)
 
 
 def _fw_of(tmp: Path, saved) -> dict[str, str]:
@@ -44,14 +46,12 @@ def test_the_asker_leads_the_two_copy_questions(rig):
 
 def test_a_clean_install_of_the_same_device_takes_its_block_silently(rig, tmp_path):
     fw = _fw_of(tmp_path / "fw", OWN_SAVED)
-    it = items(SRV_CONF, fw, mail_items(draft("srv@example.org"), MAIL_PRINT))
+    it = items(fw)
     rig.open()
     rig.back(it, why="same", traffic=keep.Traffic(month=MONTH, rx=500, tx=600))
     s = rig.scene
     assert s.asked() == [], "тот же шлюз на чистой установке спросили"
-    assert {k: s.conf[k] for k in SRV_CONF} == SRV_CONF, s.conf
     assert s.saved == OWN_SAVED, "правила SSH-доступа из копии не встали"
-    assert s.box is not None and s.box.login == "srv@example.org" and s.memo.get("mail") == MAIL_PRINT
     assert s.calls("gwhost.month_merge") == [{"month": MONTH, "rx": 500, "tx": 600}]
     [ev] = rig.events.of(RETURNED)
     assert ev.fields["groups"] and set(ev.fields["groups"]) <= set(keep.KeepGroup.__args__), ev.fields
@@ -61,69 +61,78 @@ def test_a_clean_install_of_the_same_device_takes_its_block_silently(rig, tmp_pa
 
 def test_after_a_silent_return_the_own_block_goes_and_carries_the_returned_settings(rig):
     rig.open()
-    rig.back(items(SRV_CONF), why="same")
+    rig.back(items(SRV_FW), why="same")
     rig.tick()
     got = rig.scene.blocks()
-    assert got and dict(keep.clean(got[-1]["items"]).conf) == SRV_CONF, got[-1:]
+    assert got and dict(keep.clean(got[-1]["items"]).fw) == SRV_FW, got[-1:]
 
 
-def test_a_block_differing_only_in_mail_names_only_the_mail_group(rig):
+def test_a_block_differing_only_in_the_filter_names_only_its_group(rig):
     rig.open()
-    rig.back(items(mail=mail_items(draft("srv@example.org"))), why="same")
+    rig.back(items({**dict(keep.clean({"fw": {}}).fw), "SSH_FILTER": "1"}), why="same")
     [ev] = rig.events.of(RETURNED)
-    assert list(ev.fields["groups"]) == ["mail"], ev.fields
+    assert list(ev.fields["groups"]) == ["ssh_filter"], ev.fields
+
+
+def test_the_block_carries_no_settings_and_no_mail(rig):
+    """Настройки наблюдения и почта шлюза — от сервера документом: в копии их нет, и вернуть её их не может."""
+    rig.session("ok", "")
+    rig.tick()
+    blk = rig.scene.blocks()[-1]
+    assert set(blk["items"]) == {"fw"}, blk["items"]
+    assert set(get_args(keep.KeepGroup)) == {"ssh_tunnel", "ssh_filter", "ssh_allow"}
 
 
 # ── вопросы ──────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("why,section", [("device", "keep_dev")])
 def test_a_block_of_another_device_is_asked_and_changes_nothing(rig, why, section):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.open()
-    it = items(SRV_CONF)
+    it = items(SRV_FW)
     rig.back(it, why=why)
     assert rig.scene.asked() == [section]
     assert rig.pending() == [(section, keep.print_(it))]
-    assert rig.scene.conf == OWN_CONF and rig.scene.calls("settings.kept_put") == []
+    assert rig.scene.saved == OWN_SAVED and rig.scene.calls("gwssh.saved_put") == []
     assert rig.scene.blocks() == [] and rig.events.of(RETURNED) == []
 
 
 def test_the_same_device_touched_before_the_first_session_is_asked_its_own_question(rig):
-    rig.scene.conf = {"app.gateway.temp_alert_c": 60}
+    rig.scene.saved = TOUCHED
     rig.open()
-    rig.back(items(SRV_CONF), why="same")
+    rig.back(items(SRV_FW), why="same")
     assert rig.scene.asked() == ["keep_same"]
-    assert rig.scene.conf == {"app.gateway.temp_alert_c": 60}
+    assert rig.scene.saved == TOUCHED
 
 
 def test_a_question_of_another_kind_replaces_the_previous_one(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.open()
-    rig.back(items(SRV_CONF), why="device")
+    rig.back(items(SRV_FW), why="device")
     rig.close()
     rig.open()
-    newer = items({**SRV_CONF, "app.gateway.monitor_minutes": 7})
+    newer = items({**SRV_FW, "SSH_FILTER": "1"})
     rig.back(newer, why="same")
     assert rig.scene.asked() == ["keep_dev", "keep_same"], rig.scene.asked()
     assert rig.pending() == [("keep_same", keep.print_(newer))], "висят два вопроса о копии"
 
 
 def test_the_same_block_again_does_not_ask_again(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.open()
-    rig.back(items(SRV_CONF), why="device")
+    rig.back(items(SRV_FW), why="device")
     rig.close()
     rig.open()
-    rig.back(items(SRV_CONF), why="device", at="2026-01-11T03:00:00+03:00")
+    rig.back(items(SRV_FW), why="device", at="2026-01-11T03:00:00+03:00")
     assert rig.scene.asked() == ["keep_dev"], "тот же вопрос показан снова"
     assert rig.scene.blocks() == []
 
 
 def test_a_block_equal_to_the_own_settings_asks_nothing(rig, tmp_path):
     other = Rig(tmp_path / "own")
-    other.scene.conf = dict(OWN_CONF)
+    other.scene.saved = OWN_SAVED
     own = other.synced()
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.open()
     rig.back(own, why="device")
     assert rig.scene.asked() == [], "спросили о копии, равной своим настройкам"
@@ -131,9 +140,9 @@ def test_a_block_equal_to_the_own_settings_asks_nothing(rig, tmp_path):
 
 @pytest.mark.parametrize("reply", ["ok", "none"])
 def test_a_question_the_server_dropped_is_dropped_and_the_own_block_goes(rig, reply):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.open()
-    rig.back(items(SRV_CONF), why="device")
+    rig.back(items(SRV_FW), why="device")
     rig.close()
     rig.session(reply, "")
     rig.tick()
@@ -143,9 +152,9 @@ def test_a_question_the_server_dropped_is_dropped_and_the_own_block_goes(rig, re
 
 
 def test_a_restart_keeps_the_question(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.open()
-    it = items(SRV_CONF)
+    it = items(SRV_FW)
     rig.back(it, why="device")
     rig.restart()
     assert rig.pending() == [("keep_dev", keep.print_(it))]
@@ -154,21 +163,21 @@ def test_a_restart_keeps_the_question(rig):
 def test_a_server_restored_from_a_copy_confirms_its_block_and_the_gateway_sends_its_own(rig):
     """После восстановления сервер держит блок из копии и отвечает на привет `keep_ok` с его отпечатком: шлюз ни о
     чём не спрашивает и шлёт свои настройки."""
-    rig.scene.conf = dict(OWN_CONF)
-    rig.session("ok", keep.print_(items(SRV_CONF)))
+    rig.scene.saved = OWN_SAVED
+    rig.session("ok", keep.print_(items(SRV_FW)))
     rig.tick()
     assert rig.scene.asked() == [], "шлюз спросили о блоке из копии сервера"
-    assert rig.scene.conf == OWN_CONF
-    assert rig.scene.blocks() and dict(keep.clean(rig.scene.blocks()[-1]["items"]).conf) == OWN_CONF
+    assert rig.scene.saved == OWN_SAVED
+    assert rig.scene.blocks() and dict(keep.clean(rig.scene.blocks()[-1]["items"]).fw) == OWN_FW
 
 
 @pytest.mark.parametrize("why,section", [("device", "keep_dev"), ("same", "keep_same")])
 def test_a_new_join_command_takes_down_the_question_of_the_previous_server(rig, why, section):
     """Порт `gw.join.Past`: вопрос о блоке прежнего сервера снят как снятый сервером; повтор ничего не пишет."""
     from awgbot.agent.gw.keep import serves as keep_serves
-    rig.scene.conf = {"app.gateway.temp_alert_c": 60} if why == "same" else dict(OWN_CONF)
+    rig.scene.saved = TOUCHED if why == "same" else OWN_SAVED
     rig.open()
-    rig.back(items(SRV_CONF), why=why)
+    rig.back(items(SRV_FW), why=why)
     assert rig.scene.asked() == [section]
     past = keep_serves.Past(rig.api)
     past.forget()
@@ -181,28 +190,28 @@ def test_a_new_join_command_takes_down_the_question_of_the_previous_server(rig, 
 # ── ответ человека ───────────────────────────────────────────────────────────
 
 def test_taking_the_block_applies_it_closes_the_question_and_sends_the_result(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.open()
-    it = items(SRV_CONF)
+    it = items(SRV_FW)
     rig.back(it, why="device", traffic=keep.Traffic(month=MONTH, rx=500, tx=600))
     got = rig.answer("keep_dev", keep.print_(it), True)
     assert isinstance(got, Answered) and got.accepted is True
-    assert {k: rig.scene.conf[k] for k in SRV_CONF} == SRV_CONF
+    assert rig.scene.saved == SRV_SAVED
     assert ("keep_dev", "answered") in rig.scene.closed()
     assert rig.scene.calls("gwhost.month_merge"), "счёт месяца линка не продолжен"
     rig.tick()
-    assert rig.scene.blocks() and dict(keep.clean(rig.scene.blocks()[-1]["items"]).conf)["app.gateway.monitor_minutes"] == 5
+    assert rig.scene.blocks() and dict(keep.clean(rig.scene.blocks()[-1]["items"]).fw) == SRV_FW
 
 
 def test_keeping_own_settings_sends_them_and_is_not_asked_again(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.open()
-    it = items(SRV_CONF)
+    it = items(SRV_FW)
     rig.back(it, why="device")
     got = rig.answer("keep_dev", keep.print_(it), False)
-    assert got.accepted is False and rig.scene.conf == OWN_CONF
+    assert got.accepted is False and rig.scene.saved == OWN_SAVED
     rig.tick()
-    assert rig.scene.blocks() and dict(keep.clean(rig.scene.blocks()[-1]["items"]).conf) == OWN_CONF
+    assert rig.scene.blocks() and dict(keep.clean(rig.scene.blocks()[-1]["items"]).fw) == OWN_FW
     rig.close()
     rig.open()
     rig.back(it, why="device")
@@ -211,9 +220,9 @@ def test_keeping_own_settings_sends_them_and_is_not_asked_again(rig):
 
 def test_the_question_names_the_moment_of_the_block_and_the_source_server(rig):
     """Вопрос несёт момент блока (поле `at` слова `keep_back`) и сервер-источник."""
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.open()
-    rig.back(items(SRV_CONF), why="device", at="2025-12-30T04:00:00+03:00")
+    rig.back(items(SRV_FW), why="device", at="2025-12-30T04:00:00+03:00")
     [q] = rig.asker().pending()
     assert q.keep.at is not None and q.keep.at.startswith("2025-12-30"), q.keep
     assert q.keep.source == "srv-one", q.keep
@@ -222,19 +231,19 @@ def test_the_question_names_the_moment_of_the_block_and_the_source_server(rig):
 def test_an_answer_in_the_session_that_asked_sends_the_own_block_at_once(rig):
     """Сервер в этой сессии уже ответил на привет (его `keep_back` и повесил вопрос) — итог ответа уходит сразу, не
     дожидаясь такта."""
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.open()
-    it = items(SRV_CONF)
+    it = items(SRV_FW)
     rig.back(it, why="device")
     rig.answer("keep_dev", keep.print_(it), False)
-    assert rig.scene.blocks() and dict(keep.clean(rig.scene.blocks()[-1]["items"]).conf) == OWN_CONF
+    assert rig.scene.blocks() and dict(keep.clean(rig.scene.blocks()[-1]["items"]).fw) == OWN_FW
 
 
 def test_an_answer_before_the_server_replies_in_a_new_session_waits_for_its_reply(rig):
     """Вопрос остался с прошлой сессии, а в новой сервер ещё не ответил на привет — своё не уходит до его ответа."""
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.open()
-    it = items(SRV_CONF)
+    it = items(SRV_FW)
     rig.back(it, why="device")
     rig.close()
     rig.open()
@@ -246,78 +255,51 @@ def test_an_answer_before_the_server_replies_in_a_new_session_waits_for_its_repl
 
 
 def test_an_answer_to_another_block_is_stale(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.open()
-    rig.back(items(SRV_CONF), why="device")
+    rig.back(items(SRV_FW), why="device")
     with pytest.raises(ApiError) as e:
         rig.answer("keep_dev", "fedcba9876543210", True)
     assert _why(e) == ("failed", "stale")
-    assert rig.scene.conf == OWN_CONF
+    assert rig.scene.saved == OWN_SAVED
 
 
 # ── сбой применения ничего не теряет ─────────────────────────────────────────
 
-def test_a_setting_that_does_not_write_loses_nothing_and_sends_nothing(rig):
-    rig.scene.kept_fail = "app.gateway.temp_alert_c"
+def test_ssh_access_that_does_not_pass_loses_nothing_and_sends_nothing(rig, tmp_path):
+    fw = _fw_of(tmp_path / "fw", OWN_SAVED)
+    rig.scene.fail["gwssh.saved_put"] = ApiError("invalid", {"field": "allow"})
     rig.open()
-    rig.back(items(SRV_CONF), why="same")
+    rig.back(items(fw), why="same")
     rig.tick()
-    assert rig.scene.conf == {}, rig.scene.conf
+    assert rig.scene.saved == DEFAULT_SAVED, rig.scene.saved
     assert rig.scene.blocks() == [], "после сбоя своё ушло поверх копии сервера"
     [ev] = rig.events.of(NOT_RETURNED)
-    assert ev.fields["reason"] == "settings", ev.fields
+    assert ev.fields["reason"] == "ssh", ev.fields
     assert rig.events.of(RETURNED) == []
 
 
-def test_ssh_access_that_does_not_pass_rolls_the_settings_back(rig, tmp_path):
+def test_ssh_access_that_cannot_be_read_returns_nothing(rig, tmp_path):
     fw = _fw_of(tmp_path / "fw", OWN_SAVED)
-    rig.scene.conf = {}
-    rig.scene.fail["gwssh.saved_put"] = ApiError("invalid", {"field": "allow"})
     rig.open()
-    rig.back(items(SRV_CONF, fw), why="same")
-    rig.tick()
-    assert rig.scene.conf == {}, f"настройки из копии остались после отказа SSH-доступа: {rig.scene.conf}"
-    assert rig.scene.blocks() == []
-    [ev] = rig.events.of(NOT_RETURNED)
-    assert ev.fields["reason"] == "ssh", ev.fields
-
-
-def test_a_mailbox_that_does_not_write_rolls_back_settings_and_access(rig, tmp_path):
-    fw = _fw_of(tmp_path / "fw", OWN_SAVED)
-    rig.scene.fail["mail.put"] = ApiError("failed", {"why": "write"})
-    rig.open()
-    rig.back(items(SRV_CONF, fw, mail_items(draft("srv@example.org"))), why="same")
-    rig.tick()
-    assert rig.scene.conf == {} and rig.scene.saved != OWN_SAVED, (rig.scene.conf, rig.scene.saved)
-    assert rig.scene.box is None and rig.scene.blocks() == []
-    [ev] = rig.events.of(NOT_RETURNED)
-    assert ev.fields["reason"] == "mail", ev.fields
+    rig.scene.fail["gwssh.saved"] = ApiError("failed", {"why": "host"})
+    rig.back(items(fw), why="same")
+    assert rig.scene.calls("gwssh.saved_put") == [] and rig.events.of(RETURNED) == []
 
 
 def test_a_failed_take_keeps_the_question_and_the_server_block(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.open()
-    it = items(SRV_CONF)
+    it = items(SRV_FW)
     rig.back(it, why="device")
-    rig.scene.kept_fail = "app.gateway.temp_alert_c"
+    rig.scene.fail["gwssh.saved_put"] = ApiError("failed", {"why": "host"})
     with pytest.raises(ApiError) as e:
         rig.answer("keep_dev", keep.print_(it), True)
     assert _why(e) == ("failed", "keep_not_applied")
-    assert rig.scene.conf == OWN_CONF
+    assert rig.scene.saved == OWN_SAVED
     assert rig.pending() == [("keep_dev", keep.print_(it))], "вопрос снят, хотя принять не удалось"
     rig.tick()
     assert rig.scene.blocks() == [], "блок сервера затёрт своим после неудачного «взять»"
-
-
-def test_the_mail_password_reaches_neither_events_nor_refusals(rig):
-    rig.scene.fail["mail.put"] = ApiError("failed", {"why": "write"})
-    rig.open()
-    it = items(mail=mail_items(draft("srv@example.org")))
-    rig.back(it, why="device")
-    with pytest.raises(ApiError) as e:
-        rig.answer("keep_dev", keep.print_(it), True)
-    told = repr([(x.kind, x.fields) for x in rig.events.emitted]) + repr(e.value.data)
-    assert MAIL_PASSWORD not in told, "пароль ящика в событии или отказе"
 
 
 # ── файервол ждёт обвязку ────────────────────────────────────────────────────

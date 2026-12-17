@@ -40,6 +40,7 @@ from awgbot.agent.settings import needs as settings_needs, serves as settings_se
 from awgbot.agent.updates import build as updates_build, needs as updates_needs
 from awgbot.agent.updates._host import core as updates_core
 from awgbot.agent.updates._net import GitHub
+from awgbot.agent.wire.gwchan import doc as gwchan_doc
 from awgbot.common import dnsauth
 from awgbot.render.mail import WORDS as mail_words
 
@@ -64,7 +65,8 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
                                     admin_profile=admin_profile)
     owners: Bind[settings_needs.Owners] = Bind("settings.owners")
     settings = settings_build.build(of("settings"), declared=settings_model.collect(_models(found)), owners=owners,
-                                    table=site.files, root=site.conf_dir, changed=site.setting_changed)
+                                    table=site.files, root=site.conf_dir, changed=site.setting_changed,
+                                    fed=gwchan_doc.WATCH_KEYS)
     mailer: Bind[eventq_needs.Mailer] = Bind("notify.eventq.mailer")
     presence: Bind[eventq_needs.Presence] = Bind("notify.eventq.presence")
     dialog: Bind[eventq_needs.Dialog] = Bind("notify.eventq.dialog")
@@ -97,10 +99,10 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     join_past: Bind[tuple[join_needs.Past, ...]] = Bind("gw.join.past")
     join = join_build.build(of("gw.join"), host=gw_host.api, rekey=rekey.api, channel=channel.api, identity=identity.api,
                             past=join_past, fresh=site.fresh)
-    cfg = cfg_build.build(of("gw.cfg"), host=gw_host.api, join=join.api, ask=ask.api,
-                          channel=channel.api, identity=identity.api, mail=mail.api, telegram=telegram.api)
-    keep = keep_build.build(of("gw.keep"), host=gw_host.api, kept=settings.api, ssh=gw_ssh.api, mail=mail.api, cfg=cfg.api,
-                            join=join.api, ask=ask.api, channel=channel.api)
+    cfg = cfg_build.build(of("gw.cfg"), host=gw_host.api, join=join.api, ask=ask.api, channel=channel.api,
+                          identity=identity.api, mail=mail.api, settings_api=settings.api, telegram=telegram.api)
+    keep = keep_build.build(of("gw.keep"), host=gw_host.api, ssh=gw_ssh.api, cfg=cfg.api, join=join.api,
+                            ask=ask.api, channel=channel.api)
     upd = upd_build.build(of("gw.upd"), updates=updates.api, rekey=rekey.api, channel=channel.api)
     # вызовы агента от сервера: часть канала, диспетчер ставит провод агента в `calls_seat`
     calls_seat = calls_part.seat()

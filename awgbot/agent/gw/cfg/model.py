@@ -26,7 +26,9 @@ SectionState = Literal["applied", "waiting", "declined", "failed"]
 # Транзакция env + link не встала, и откат не вернул прежнее (`env_unreverted` вместо `env_failed`): на шлюзе стоит
 # не то, что было, — человеку нельзя говорить «вернул прежнюю». `env_settled` — итог, который ждал долга перевыставления
 # обвязки (памятка документа `owed`), сложился: такт снял долг, на шлюзе всё как в документе.
-DocNote = Literal["env_failed", "env_unreverted", "env_settled", "mail_ok", "mail_check_failed", "bot_failed", "uplink_recovered",
+# `mail_gone` — сервер прислал «ящика нет»: ящик шлюза снят (почта шлюза задаётся на сервере AWG).
+DocNote = Literal["env_failed", "env_unreverted", "env_settled", "mail_ok", "mail_check_failed", "mail_gone", "bot_failed",
+                  "uplink_recovered",
                   "uplink_recover_failed", "uplink_emergency", "uplink_emergency_same", "uplink_refused",
                   "uplink_reverted", "uplink_revert_failed", "uplink_revert_pending", "uplink_busy"]
 
@@ -63,7 +65,7 @@ class Document:
     at: Moment | None
 
 
-Asked = Literal["uplink", "admin", "mail"]       # разделы с вопросом и памяткой «оставить своё»
+Asked = Literal["uplink", "admin"]               # разделы с вопросом и памяткой «оставить своё»
 
 UPLINK_DEAD_S: Final = 600                       # аплинк без свежего рукопожатия столько подряд — аварийное правило
 EMERGENCY_GAP_S: Final = 600                     # аварийная постановка аплинка — не чаще

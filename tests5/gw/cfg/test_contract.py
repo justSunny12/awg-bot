@@ -20,10 +20,7 @@ from tests5.net._rules import Want, problems
 
 from ._make import (ACK_NOTE, APPLIED, EMERGENCY, REJECTED, ROLLBACK_FAILED, ROLLED_BACK, SWITCHED, UP_FAILED)
 
-WANT = {
-    "document": Want("read", ADMINS, ON_HOST), "prints": Want("read"), "declined": Want("read"),
-    "declined_put": Want("act"), "tick": Want("act"),
-}
+WANT = {"document": Want("read", ADMINS, ON_HOST), "prints": Want("read"), "tick": Want("act")}
 OWNED = {APPLIED, REJECTED, SWITCHED, UP_FAILED, EMERGENCY, ROLLED_BACK, ROLLBACK_FAILED}
 
 
@@ -33,7 +30,7 @@ def _owners() -> dict:
     return tomllib.loads((Path(proto.__file__).with_name("owners.toml")).read_text(encoding="utf-8"))
 
 
-def test_five_operations_with_the_rules_named_by_the_contract():
+def test_three_operations_with_the_rules_named_by_the_contract():
     """Документ читают бот и терминал шлюза; прочее — только модули своего процесса (с провода не позвать)."""
     assert problems("gwcfg", api.Api, WANT) == []
 
@@ -49,14 +46,15 @@ def test_tick_goes_to_the_host_and_the_rest_is_instant():
     assert got == {"tick"}, got
 
 
-def test_the_questions_and_memos_are_kept_for_uplink_admin_and_mail_only():
-    assert set(get_args(model.Asked)) == {"uplink", "admin", "mail"}
+def test_the_questions_and_memos_are_kept_for_uplink_and_admin_only():
+    """Почта вопросом не бывает: её источник — сервер."""
+    assert set(get_args(model.Asked)) == {"uplink", "admin"}
 
 
 def test_the_section_states_and_doc_notes_are_closed_lists():
     assert set(get_args(model.SectionState)) == {"applied", "waiting", "declined", "failed"}
     notes = set(get_args(model.DocNote))
-    assert {"mail_ok", "mail_check_failed", "uplink_emergency", "uplink_emergency_same"} <= notes
+    assert {"mail_ok", "mail_check_failed", "mail_gone", "uplink_emergency", "uplink_emergency_same"} <= notes
     assert not {n for n in notes if n.startswith(("reserve_", "quorum_"))}, "пояснения резерва и кворума остались"
 
 
@@ -68,7 +66,7 @@ def test_the_server_name_setting_is_the_one_declared_key():
     s = model.SERVER_NAME
     assert model.SETTINGS == (s,)
     assert (s.key, s.default, s.file) == ("app.gateway.server_name", "", "agent/gateways.yaml")
-    assert s.limits.max == 64 and s.keep is False
+    assert s.limits.max == 64 and s.settable is False
 
 
 def test_every_event_of_the_module_is_owned_by_it_and_lives_on_the_gateway():

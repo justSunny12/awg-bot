@@ -1,4 +1,4 @@
-"""answer.py — вопросы разделов `uplink`, `admin`, `mail` (владелец за портом `gw.ask.Asker`): что висит и ответ
+"""answer.py — вопросы разделов `uplink`, `admin` (владелец за портом `gw.ask.Asker`): что висит и ответ
 человека.
 
 Висящие считаются на лету и ничего не пишут: вопрос, потерявший смысл после ручной правки, в ответ не попадает (его
@@ -11,16 +11,13 @@ from __future__ import annotations
 
 from typing import Final, Mapping, NoReturn
 
-from awgbot.agent.gw.ask.model import (APPLYING, STALE, AdminQ, Answered, Binding, MailPart, MailQ, NotApplied,
-                                       Question, UplinkQ)
-from awgbot.agent.gw.cfg import decide, reply, sections, standing, uplink
+from awgbot.agent.gw.ask.model import APPLYING, STALE, AdminQ, Answered, Binding, NotApplied, Question, UplinkQ
+from awgbot.agent.gw.cfg import decide, reply, standing, uplink
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.cfg.model import Asked
 from awgbot.agent.identity.model import BOUND_ELSEWHERE, BindingRef
 from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan import prints
-from awgbot.agent.wire.gwchan.doc import MailSec
-from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import sys_text
 
@@ -51,15 +48,10 @@ def _question(ctx: Ctx, section: Asked, server: str, raw: object) -> Question | 
         dev = standing.device_pub(up.conf)
         return Question(section="uplink", server_print=server,
                         uplink=UplinkQ(key_print=prints.key_fp(dev, standing.peer_pub(up.conf)), device=dev[:4]))
-    if section == "admin":
-        entries = decide.admin_of(raw)
-        if entries is None:
-            return None
-        return Question(section="admin", server_print=server, admin=_difference(standing.admin_entries(ctx), entries))
-    sec = decide.mail_of(raw)
-    if sec is None:
+    entries = decide.admin_of(raw)
+    if entries is None:
         return None
-    return Question(section="mail", server_print=server, mail=MailQ(parts=_mail_parts(ctx, sec)))
+    return Question(section="admin", server_print=server, admin=_difference(standing.admin_entries(ctx), entries))
 
 
 def _difference(mine: tuple[ident.Entry, ...], theirs: tuple[ident.Entry, ...]) -> AdminQ:
@@ -71,20 +63,6 @@ def _difference(mine: tuple[ident.Entry, ...], theirs: tuple[ident.Entry, ...]) 
     return AdminQ(adds=adds, drops=drops)
 
 
-def _mail_parts(ctx: Ctx, sec: MailSec) -> tuple[MailPart, ...]:
-    """Что именно отличается: ящик (адрес или пароль) и/или серверы IMAP/SMTP; значений в ответе нет."""
-    acc = ctx.mail.secret()
-    if acc is None:
-        return ("box",)
-    out: list[MailPart] = []
-    if (acc.login, acc.password) != (sec.login, sec.password):
-        out.append("box")
-    if (acc.imap_host, int(acc.imap_port), acc.smtp_host, int(acc.smtp_port)) != (
-            sec.imap_host, int(sec.imap_port), sec.smtp_host, int(sec.smtp_port)):
-        out.append("servers")
-    return tuple(out) or ("box",)
-
-
 def _stale() -> NoReturn:
     raise ApiError("failed", {"why": STALE})
 
@@ -92,7 +70,7 @@ def _stale() -> NoReturn:
 def answer(ctx: Ctx, section: str, server_print: str, accept: bool) -> Answered:
     if section not in decide.ASKED:
         _stale()
-    name: Asked = "uplink" if section == "uplink" else "admin" if section == "admin" else "mail"
+    name: Asked = "uplink" if section == "uplink" else "admin"
     w, raw = decide.held(ctx, name)
     if w is None or raw is None:
         _stale()
@@ -111,9 +89,7 @@ def answer(ctx: Ctx, section: str, server_print: str, accept: bool) -> Answered:
         return Answered(section=name, accepted=False)
     if name == "uplink":
         return _uplink(ctx, raw, gen, digest)
-    if name == "admin":
-        return _admin(ctx, raw, gen, digest)
-    return _mail(ctx, raw, gen, digest)
+    return _admin(ctx, raw, gen, digest)
 
 
 def _done(ctx: Ctx, name: Asked, gen: int, digest: str) -> None:
@@ -168,23 +144,6 @@ def _admin(ctx: Ctx, raw: object, gen: int, digest: str) -> Answered:
         raise ApiError("failed", {"why": "admin_not_replaced"}) from None
     _done(ctx, "admin", gen, digest)
     return Answered(section="admin", accepted=True)
-
-
-def _mail(ctx: Ctx, raw: object, gen: int, digest: str) -> Answered:
-    """Почта сохранена, вход не вышел — решено с пометкой (человеку у терминала — так же, как в чате)."""
-    sec = decide.mail_of(raw)
-    if sec is None:
-        _stale()
-    try:
-        said = sections.mail_put(ctx, sec)
-    except (ApiError, HostRefused) as e:
-        detail = "" if isinstance(e, ApiError) else e.refusal.detail
-        reply.one(ctx, gen, digest, "mail", failed=reply.reason("write", d=detail))
-        raise ApiError("failed", {"why": "not_written", "detail": sys_text(detail)}) from None
-    _done(ctx, "mail", gen, digest)
-    if said is None:
-        return Answered(section="mail", accepted=True)
-    return Answered(section="mail", accepted=True, warn="mail_check", detail=sys_text(said))
 
 
 __all__ = ["answer", "pending"]

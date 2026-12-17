@@ -38,12 +38,20 @@ def zblob(domains: str = "a.example.org\n", nets: str = "198.51.100.0/24\n") -> 
     return base64.b64encode(zlib.compress(json.dumps({"domains": domains, "nets": nets}).encode())).decode()
 
 
+# раздел наблюдения: все ключи `doc.WATCH_KEYS` значениями своего вида
+WATCH: dict[str, Any] = {
+    "app.gateway.monitor_minutes": 5, "app.monitoring.alert_streak": 4, "app.gateway.link_alert_loud": False,
+    "resource_alerts.enabled": True, "resource_alerts.thresholds_percent.cpu": 90,
+    "resource_alerts.thresholds_percent.ram": 85, "resource_alerts.thresholds_percent.disk": 70,
+    "app.gateway.temp_alert_c": 70, "notifications.email_fallback": True, "app.timezone": "Asia/Yekaterinburg"}
+
+
 def full_doc() -> doc.Doc:
     return doc.Doc(
         gen=5, hash=HEX16, server=doc.ServerSec(name="srv-one"), env=ENV, link=doc.LinkConf(conf=CONF),
         mail=doc.MailSec(login="box@example.org", password="DUMMY-mail-password", imap_host="imap.example.org",
                          imap_port=993, smtp_host="smtp.example.org", smtp_port=465),
-        admin=ADMIN, bot=doc.BotSec(p="telegram", token="12345:DUMMYdummyDUMMYdummyDUMMYdummyDUMM"),
+        watch=WATCH, admin=ADMIN, bot=doc.BotSec(p="telegram", token="12345:DUMMYdummyDUMMYdummyDUMMYdummyDUMM"),
         uplink=doc.UplinkConf(conf=CONF, pubkey=WG_PUB, prev_pubkey=""))
 
 
@@ -59,7 +67,7 @@ def snap_body() -> dict[str, Any]:
 
 
 def keep_items() -> keep.Items:
-    return keep.Items(conf={"notify.quiet": True, "monitor.cpu_limit": 90}, fw={"SSH_FILTER": "1"}, mail=None)
+    return keep.Items(fw={"SSH_FILTER": "1"})
 
 
 def svc_items() -> list[Any]:

@@ -7,13 +7,15 @@
 факты, прочитанные им для того же снимка: снимок собирается часто, и
 секретные конфиги ради него по проводу агент ↔ служба хоста не ходят. Стоящий аплинк для вопроса раздела и решения
 «молча или вопрос» — живьём (`uplink`); ящик — у
-`notify.mail`, администратор — у `identity`, бот — у `channels.telegram` и своей памятки. Токена бота агент не держит:
+`notify.mail`, настройки наблюдения — у `settings` (действующие значения `doc.WATCH_KEYS`), администратор — у
+`identity`, бот — у `channels.telegram` и своей памятки. Токена бота агент не держит:
 отпечаток раздела `bot` — памятка применённого раздела, пока адаптер включён и бот тот же; бот включили мимо документа
 (установщик), мессенджер не принял положенный токен или адаптер выключен — отпечаток пуст («не знаю»): сервер
 пришлёт раздел, если он у него есть.
 """
 from __future__ import annotations
 
+import json
 import logging
 from typing import Callable, Final
 
@@ -21,9 +23,10 @@ from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.host.model import Env, Plumbing
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.notify.mail.model import Draft
+from awgbot.agent.settings.model import Key
 from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan import prints
-from awgbot.agent.wire.gwchan.doc import EnvKey, MailSec, Print, SectionName, UplinkConf
+from awgbot.agent.wire.gwchan.doc import WATCH_KEYS, EnvKey, MailSec, Print, SectionName, UplinkConf, WatchValue
 from awgbot.agent.wire.gwchan.snapshot import CfgPrints
 from awgbot.agent.wire.gwchan.wgconf import WgConfError, canonical, drop_keys, parse
 from awgbot.agent.wire.keys import pubkey_of
@@ -93,6 +96,16 @@ def bot_memo(ctx: Ctx) -> tuple[Print, int, bool]:
             memo.get("tell") is True)
 
 
+def watch(ctx: Ctx) -> dict[str, WatchValue]:
+    """Действующие значения настроек наблюдения шлюза (`doc.WATCH_KEYS`) — тем же видом, что в разделе."""
+    out: dict[str, WatchValue] = {}
+    for h in ctx.settings.values([Key(k) for k in WATCH_KEYS]):
+        val = json.loads(h.value)
+        if isinstance(val, (bool, int, str)):
+            out[str(h.key)] = val
+    return out
+
+
 def uplink(ctx: Ctx) -> UplinkConf | None:
     """Стоящий аплинк (без строк политики) с ключами признания; нет — `None`. Служба хоста не ответила — отказ."""
     return ctx.host.uplink_conf()
@@ -122,9 +135,7 @@ def peer_pub(text: str) -> str:
 
 
 def mine(ctx: Ctx, section: str) -> Print:
-    """Отпечаток стоящего раздела с вопросом (почта, администратор, аплинк). Хост — для аплинка."""
-    if section == "mail":
-        return prints.mail_print(mail_sec(ctx.mail.secret()))
+    """Отпечаток стоящего раздела с вопросом (администратор, аплинк). Хост — для аплинка."""
     if section == "admin":
         return prints.admin_print(admin_entries(ctx))
     if section == "uplink":
@@ -153,7 +164,8 @@ def snapshot(ctx: Ctx, env: Env | None, plumbing: Plumbing) -> CfgPrints:
     put("server", lambda: prints.server_print(str(doc.get("server") or "")))
     put("env", lambda: None if env is None else prints.env_print(env_put(env)))
     put("link", lambda: plumbing.link_print)
-    put("mail", lambda: mine(ctx, "mail"))
+    put("mail", lambda: prints.mail_print(mail_sec(ctx.mail.secret())))
+    put("watch", lambda: prints.watch_print(watch(ctx)))
     put("admin", lambda: mine(ctx, "admin"))
     put("bot", lambda: bot_print(ctx))
     put("uplink", lambda: plumbing.uplink_print)
@@ -162,4 +174,4 @@ def snapshot(ctx: Ctx, env: Env | None, plumbing: Plumbing) -> CfgPrints:
 
 
 __all__ = ["POLICY_KEYS", "admin_entries", "bot_memo", "bot_print", "canon_uplink", "device_pub", "env_put", "mail_sec",
-           "mine", "peer_pub", "snapshot", "uplink"]
+           "mine", "peer_pub", "snapshot", "uplink", "watch"]

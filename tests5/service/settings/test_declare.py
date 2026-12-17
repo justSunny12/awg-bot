@@ -65,14 +65,14 @@ def test_set_is_open_to_the_administrator_only_from_the_chat():
         "запись настроек открыта не только администратору из чата"
 
 
-def test_kept_and_kept_put_are_not_seen_from_the_wire():
-    for op in (settings_api.Api.kept, settings_api.Api.kept_put):
+def test_values_and_fed_put_are_not_seen_from_the_wire():
+    for op in (settings_api.Api.values, settings_api.Api.fed_put):
         r = rule_of(op)
         assert r is not None and r.roles == frozenset() and not r.anyone, f"{op.__name__} виден с провода"
 
 
 def test_every_role_serves_all_settings_operations():
-    ops = {"get", "rules", "zone", "set", "kept", "kept_put"}
+    ops = {"get", "rules", "zone", "set", "values", "fed_put"}
     assert settings_api.SERVED["gateway"] == ops and settings_api.SERVED["server"] == ops
 
 

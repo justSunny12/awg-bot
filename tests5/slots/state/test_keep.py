@@ -17,7 +17,7 @@ from awgbot.proto.errors import ApiError
 from .._make import key, why
 from ..cfg._make import Sess, knock
 
-ITEMS = keep.Items(conf={"notify.quiet": True, "monitor.cpu_limit": 90}, fw={"SSH_FILTER": "1"}, mail=None)
+ITEMS = keep.Items(fw={"SSH_FILTER": "1", "ADMIN_IPS_EXTRA": "192.0.2.7"})
 AT = "2026-11-19T12:00:00+03:00"
 
 
@@ -111,11 +111,11 @@ def test_a_moved_device_key_stays_the_same_machine(w):
 
 
 def test_a_block_is_kept_in_its_wire_form_only(w):
-    """Блок шлюза недоверенный: ключ не по форме, лишний ключ файервола и значение не того вида отброшены —
-    хранится и возвращается только форма `keep.clean`."""
+    """Блок шлюза недоверенный: прежние поля настроек и почты, лишний ключ файервола и значение не по форме
+    отброшены — хранится и возвращается только форма `keep.clean`."""
     w.usable_slot(1)
-    dirty = {"conf": {"notify.quiet": True, "BAD KEY": 1, "x.list": [1, 2]},
-             "fw": {"SSH_FILTER": "1", "SSH_PORT": "22"}, "mail": None}
+    dirty = {"conf": {"notify.quiet": True}, "fw": {"SSH_FILTER": "1", "SSH_PORT": "22", "SSH_ALLOW": "a;b"},
+             "mail": {"login": "box@example.org", "password": "DUMMY-mail-password"}}
     clean = keep.clean(dirty)
     s = Sess(w, 1, keep_hash=keep.print_(clean), keep_new=False, keep_fresh=False)
     s.raw("keep", {"v": keep.V, "hash": keep.print_(clean), "at": AT, "items": dirty})
@@ -124,19 +124,7 @@ def test_a_block_is_kept_in_its_wire_form_only(w):
     assert b is not None and b.hash == keep.print_(clean)
     s2 = Sess(w, 1, keep_hash="", keep_new=True, keep_fresh=True)
     back = [m for m in s2.heard() if m.kind == "keep_back"]
-    assert back and back[0].body["items"] == {"conf": dict(clean.conf), "fw": dict(clean.fw), "mail": None}
-
-
-def test_more_than_the_ceiling_of_keys_is_cut(w):
-    w.usable_slot(1)
-    many = keep.Items(conf={f"k{i:03d}": i for i in range(keep.CONF_KEYS_MAX + 6)}, fw={}, mail=None)
-    s = Sess(w, 1, keep_hash=keep.print_(many), keep_new=False, keep_fresh=False)
-    s.raw("keep", {"v": keep.V, "hash": keep.print_(many), "at": AT,
-                   "items": {"conf": dict(many.conf), "fw": {}, "mail": None}})
-    s.settle()
-    s2 = Sess(w, 1, keep_hash="", keep_new=True, keep_fresh=True)
-    back = [m for m in s2.heard() if m.kind == "keep_back"]
-    assert back and len(back[0].body["items"]["conf"]) <= keep.CONF_KEYS_MAX
+    assert back and back[0].body["items"] == {"fw": dict(clean.fw)} == {"fw": {"SSH_FILTER": "1"}}
 
 
 def test_the_card_of_another_line_keeps_the_block(w):
@@ -199,7 +187,7 @@ def test_a_block_from_the_server_copy_is_confirmed_and_the_own_block_of_the_gate
     отпечатком — `keep_ok` с отпечатком блока, а не вопрос; присланное шлюзом своё сервер сохраняет."""
     s = _saved(w)
     s.close()
-    own = keep.Items(conf={"notify.quiet": True, "monitor.cpu_limit": 70}, fw={}, mail=None)
+    own = keep.Items(fw={"SSH_FILTER": "0"})
     s2 = Sess(w, 1, keep_hash=keep.print_(own), keep_new=False, keep_fresh=False)
     assert [(m.kind, dict(m.body)) for m in _keep_words(s2.heard())] == [("keep_ok", {"hash": keep.print_(ITEMS)})]
     assert (w.slots.keep(1).state, w.slots.keep(1).asked) == ("saved", "")

@@ -13,13 +13,14 @@ from awgbot.agent.wire.gwchan import doc, kinds, prints
 from awgbot.agent.wire.gwchan.check import CfgRefused
 from tests5.kit import FakeClock
 
-from ._make import (ADMIN, DEV_PUB, ENV, MOVED_UPLINK, STANDING_UPLINK, TOKEN, TWIN_PUB, Scene, body_of, checked,
+from ._make import (ADMIN, DEV_PUB, ENV, MOVED_UPLINK, STANDING_UPLINK, TOKEN, TWIN_PUB, WATCH_DEFAULTS, Scene, body_of, checked,
                     document, draft_of, link_conf, mail, uplink)
 
 
 def _full() -> doc.Doc:
     return document(server=doc.ServerSec(name="srv-one"), link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821")),
-                    mail=mail(), admin=ADMIN, bot=doc.BotSec(p="telegram", token=TOKEN), uplink=MOVED_UPLINK)
+                    mail=mail(), watch=dict(WATCH_DEFAULTS), admin=ADMIN, bot=doc.BotSec(p="telegram", token=TOKEN),
+                    uplink=MOVED_UPLINK)
 
 
 def test_a_full_sample_document_passes_the_gateway_check():

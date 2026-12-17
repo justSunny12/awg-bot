@@ -1,10 +1,13 @@
-"""sections.py — разделы документа, кроме аплинка: env + link одной транзакцией, почта, администратор, бот шлюза.
+"""sections.py — разделы документа, кроме аплинка: env + link одной транзакцией, почта, наблюдение, администратор,
+бот шлюза.
 
-Каждый раздел пишет свой итог в `reply.Outcome`; решение «молча или вопрос» — `decide`. Применение ходит к хосту
+Каждый раздел пишет свой итог в `reply.Outcome`; решение «молча или вопрос» — `decide` (почта и наблюдение —
+всегда молча: их источник — сервер). Применение ходит к хосту
 и в сеть — вне транзакций модуля: записи памятки и вопроса короткие, своими шагами.
 """
 from __future__ import annotations
 
+import json
 import logging
 
 from awgbot.agent.channels.telegram.model import TOKEN
@@ -14,9 +17,10 @@ from awgbot.agent.gw.cfg.reply import Outcome
 
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.notify.mail.model import Draft
+from awgbot.agent.settings.model import Held, Key
 from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan import prints
-from awgbot.agent.wire.gwchan.doc import ENV_KEYS, BotSec, EnvPut, LinkConf, MailSec
+from awgbot.agent.wire.gwchan.doc import ENV_KEYS, BotSec, EnvPut, LinkConf, MailNone, MailSec, WatchPut, WatchValue
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Port
@@ -111,38 +115,72 @@ def mail_put(ctx: Ctx, sec: MailSec) -> str | None:
     return None if got.ok else str(got.said or got.why)
 
 
-def mail(ctx: Ctx, out: Outcome, sec: MailSec | None) -> None:
+def mail(ctx: Ctx, out: Outcome, sec: MailSec | MailNone | None) -> None:
+    """Раздел `mail` — молча: ящик сервера ставится вместо своего (вход проверяется, итог — пояснением
+    `mail_ok` / `mail_check_failed`); «ящика нет» снимает ящик шлюза (пояснение `mail_gone`); совпало — ничего.
+    Раздела нет (сервер не прочитал свой ящик) — ящик шлюза не трогается. Стоящее не прочитано — отказ раздела,
+    ничего не тронуто."""
     if sec is None:
-        decide.release(ctx, "mail", "server")             # раздела у сервера больше нет — вопрос потерял смысл
         return
     try:
         mine = prints.mail_print(standing.mail_sec(ctx.mail.secret()))
     except (ApiError, HostRefused) as e:                 # стоящее не прочитано — сравнивать не с чем
         out.failed["mail"] = reply.refused(e)
         return
-    theirs = prints.mail_print(sec)
-    how = decide.verdict(ctx, "mail", mine, theirs)
-    if how != "ask":
-        decide.release(ctx, "mail", "server")             # совпало, применяется молча или отклонено ранее
-    if how == "apply":
-        try:
-            said = mail_put(ctx, sec)
-        except (ApiError, HostRefused) as e:
-            out.failed["mail"] = reply.reason("write", k=e.name if isinstance(e, ApiError) else e.refusal.why,
-                                              d="" if isinstance(e, ApiError) else e.refusal.detail)
-            return
-        out.ok("mail", changed=True)
-        if said is None:
-            out.note("mail_ok")
-        else:
-            out.note("mail_check_failed", said)
-    elif how == "same":
+    if mine == prints.mail_print(sec):
         out.ok("mail")
-    elif how == "declined":
-        out.declined["mail"] = theirs
+        return
+    try:
+        if isinstance(sec, MailNone):
+            ctx.mail.forget()
+            said: str | None = None
+        else:
+            said = mail_put(ctx, sec)
+    except (ApiError, HostRefused) as e:
+        out.failed["mail"] = reply.reason("write", k=e.name if isinstance(e, ApiError) else e.refusal.why,
+                                          d="" if isinstance(e, ApiError) else e.refusal.detail)
+        return
+    out.ok("mail", changed=True)
+    if isinstance(sec, MailNone):
+        out.note("mail_gone")
+    elif said is None:
+        out.note("mail_ok")
     else:
-        decide.hold(ctx, "mail", decide.mail_value(sec), mine, theirs, out.gen, out.digest)
-        out.wait["mail"] = theirs
+        out.note("mail_check_failed", said)
+
+
+# ── наблюдение ───────────────────────────────────────────────────────────────
+def watch(ctx: Ctx, out: Outcome, sec: WatchPut | None) -> None:
+    """Раздел `watch` — молча: значения сервера ложатся в настройки шлюза (`settings.fed_put`, только
+    расходящиеся со стоящим, всё или ничего); модули шлюза читают прежние ключи, перезапуск не нужен. Значение
+    не принято объявлением ключа на шлюзе — отказ `watch_value` с ключом, файл не записан — `write`: ничего не
+    записано. Раздела нет — настройки не трогаются."""
+    if sec is None:
+        return
+    try:
+        now = standing.watch(ctx)
+    except (ApiError, HostRefused) as e:
+        out.failed["watch"] = reply.refused(e)
+        return
+    items = [Held(key=Key(k), value=json.dumps(v, ensure_ascii=False)) for k, v in sec.items()
+             if not _same(now.get(k), v)]
+    if not items:
+        out.ok("watch")
+        return
+    try:
+        got = ctx.settings.fed_put(items)
+    except (ApiError, HostRefused) as e:
+        out.failed["watch"] = reply.refused(e)
+        return
+    if got.failed:
+        out.failed["watch"] = reply.reason("write" if got.why == "write" else "watch_value", k=got.failed)
+        return
+    out.ok("watch", changed=True)
+
+
+def _same(a: object, b: WatchValue) -> bool:
+    """Значения равны и одного вида: тумблер `true` и число 1 — разное."""
+    return type(a) is type(b) and a == b
 
 
 # ── администратор ────────────────────────────────────────────────────────────

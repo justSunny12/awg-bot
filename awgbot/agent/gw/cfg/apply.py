@@ -2,7 +2,7 @@
 
 Сервер — источник желаемого, шлюз — источник фактов: агент называет в снимке отпечатки стоящего, получает документ
 целиком, проверяет его до первого действия (одно значение не прошло — отвергается всё, шлюз не тронут) и применяет
-по разделам: имя сервера; env + link одной транзакцией; почта; администратор (раньше бота: новый бот поднимается
+по разделам: имя сервера; env + link одной транзакцией; почта; наблюдение; администратор (раньше бота: новый бот поднимается
 уже при принятых привязках); бот; аплинк. Шлюз, подключённый командой, без аплинка: токен бота — после
 аплинка (бот называет себя у Telegram через аплинк). Что применено, что ждёт человека, что отклонено и что не
 применилось — в ответе; временный отказ транзакции — ответ с `retry` и без события: сервер повторит.
@@ -89,6 +89,7 @@ def run(ctx: Ctx, body: Body) -> Outcome:
         owed.pending(ctx, out, got.link is not None)
         return Outcome(gen=out.gen, digest=out.digest, failed=dict(out.failed), retry=True, owed=out.owed)
     sections.mail(ctx, out, got.mail)
+    sections.watch(ctx, out, got.watch)
     sections.admin(ctx, out, got.admin)
     late = got.bot is not None and got.uplink is not None and _no_uplink(ctx) and ctx.join.fresh_uplink()
     if got.bot is not None and not late:

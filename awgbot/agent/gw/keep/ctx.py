@@ -20,8 +20,6 @@ from awgbot.agent.gw.keep.store import Store
 from awgbot.agent.gw.sshaccess import api as ssh_api
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.events import Emitter
-from awgbot.agent.notify.mail import api as mail_api
-from awgbot.agent.settings import api as settings_api
 
 
 @dataclass
@@ -30,9 +28,7 @@ class Ctx:
     events: Emitter
     clock: Clock
     host: host_api.Api
-    kept: settings_api.Api
     ssh: ssh_api.Api
-    mail: mail_api.Api
     cfg: cfg_api.Api
     join: join_api.Api
     ask: ask_api.Api

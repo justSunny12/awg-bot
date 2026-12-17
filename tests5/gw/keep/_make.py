@@ -1,17 +1,18 @@
 """Как тесты поднимают модуль `gw.keep` — все догадки о том, чего договор не называет, в одном месте.
 
 Что взято из договора (`gw/keep/{api,model}.py`; каталог событий, владелец `agent.gw.keep`):
-- две операции (`state`, `tick`); такт `gw.keep.sync` (`OnDemand`, `wake=("health", "notify.mail", "gw.cfg")`, тело — `tick`; коммит `gw.host` его не будит — счёт линка и перевыставление идут тактом монитора);
+- две операции (`state`, `tick`); тактов нет — `tick` зовёт такт монитора (счёт линка, перевыставление и правка
+  SSH-доступа идут им);
 - часть канала (`gw/keep/serves.py::Part`): исходящее `keep`, входящие `keep_ok`, `keep_none`, `keep_back`, поля
   `hello.keep_hash`, `keep_new`, `keep_fresh`; порт вопросов `gw.ask.Asker` (`keep_dev`, `keep_same`);
-- блок — `wire/gwchan/keep.py` (`Items`, `block`, `clean`, `print_`, `Traffic`); нужды: `settings.kept`/`kept_put`,
-  `gw.sshaccess.saved`/`saved_put`, `notify.mail.secret`/`put`, `gw.cfg.declined`/`declined_put`,
-  `gw.host` (`reassert("keep_fw")`, `link`, `month_merge`), `gw.join.first_start`, `gw.ask`, `gw.channel`;
+- блок — `wire/gwchan/keep.py` (`Items` — только SSH-доступ, `block`, `clean`, `print_`, `Traffic`); нужды:
+  `gw.sshaccess.saved`/`saved_put`, `gw.cfg.document`, `gw.host` (`reassert("keep_fw")`, `link`, `month_merge`),
+  `gw.join.first_start`, `gw.ask`, `gw.channel`;
 - события `evt_backup_gateway_settings_returned{groups, at}`, `evt_backup_gateway_settings_not_returned{reason, os}`.
 
 Сборка — по докстроке `gw/keep/build.py` (договор сборки):
-1. `build(base, *, host, kept, ssh, mail, cfg, join, ask, channel[, jitter]) -> Built[Api]` (`kept` — `settings.Api`,
-   сосед SSH-доступа — `gw.sshaccess.Api`); стенд — `stand(..., neighbours=…)`; разброс срока счёта линка —
+1. `build(base, *, host, ssh, cfg, join, ask, channel[, jitter]) -> Built[Api]` (сосед SSH-доступа —
+   `gw.sshaccess.Api`); стенд — `stand(..., neighbours=…)`; разброс срока счёта линка —
    `jitter(0,6, 1,4)` (стенду — середина).
 2. Порты — `gw/keep/serves.py::Part(api)` и `serves.Asker(api)` над исполнителем модуля; обработчику слова отдаётся
    тело, как его разобрал словарь стороны шлюза (`kinds.parse("server", …)`); сессия — как её ведёт канал: поля
@@ -23,16 +24,15 @@
    `gw.keep.base` сразу за отметкой первого запуска; запасной путь — первый привет или такт). Стенд поднимает модуль
    с отметкой первого запуска (`Rig(first_start=None)` — агент обновлён, а не поставлен) и исполняет шаги старта при
    каждой сборке: правка человека в тесте идёт после старта.
-5. Значение настройки в `settings.Kept` — JSON-слово (`json.dumps`); в блоке — значение (`json.loads`).
-6. Правила SSH-доступа и ящик в блоке — форма `keep.Items.fw`/`.mail`; тесты сверяют «туда и обратно» (блок, ушедший
-   от `Saved` S, вернувшись, даёт `saved_put(S)`), а не строки.
+5. «Своё» и «с сервера» различает SSH-доступ: `OWN_SAVED` (стоит) и `SRV_SAVED` (блок сервера, `SRV_FW`).
+6. Правила SSH-доступа в блоке — форма `keep.Items.fw`; тесты сверяют «туда и обратно» (блок, ушедший от `Saved` S,
+   вернувшись, даёт `saved_put(S)`), а не строки.
 7. Перезапуск агента — новая сборка над той же базой (`Rig.restart`), шаги старта — снова.
 8. Имя сервера-источника в вопросе — `gw.cfg.document().server_name`; фаза сопряжения — `gw.join.phase()` (в
    сопряжении полей привета нет).
 """
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -48,10 +48,6 @@ from awgbot.agent.gw.sshaccess import api as gwssh_api
 from awgbot.agent.gw.sshaccess.model import Saved
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.wiring import Base, Built
-from awgbot.agent.notify.mail import api as mail_api
-from awgbot.agent.notify.mail.model import Box, Draft
-from awgbot.agent.settings import api as settings_api
-from awgbot.agent.settings.model import Kept, KeptPut
 from awgbot.agent.wire.gwchan import keep, kinds
 from tests5.kit import FakeClock, Stand, fake, stand
 from tests5.kit.conf import DictConf
@@ -61,40 +57,30 @@ from tests5.kit.sched import ManualSched
 from tests5.kit.stand import _order
 
 MODULE = "gw.keep"
-JOB = "gw.keep.sync"
 RETURNED = "evt_backup_gateway_settings_returned"
 NOT_RETURNED = "evt_backup_gateway_settings_not_returned"
-WAKERS = ("health", "notify.mail", "gw.cfg")
-
-MAIL_PASSWORD = "DUMMY-keep-mail-secret-41"
-MAIL_PRINT = "0123456789abcdef"                  # памятка «оставить своё» почты
 AT = "2026-01-10T03:00:00+03:00"
 FIRST_START = "2026-01-09T12:00:00+03:00"
 MONTH = "2026-01"
 
 DEFAULT_SAVED = Saved(admin_extra=(), filter=False, allow=())
 OWN_SAVED = Saved(admin_extra=("192.0.2.7",), filter=True, allow=("198.51.100.0/24",))   # type: ignore[arg-type]
-OWN_CONF: dict[str, object] = {"app.gateway.temp_alert_c": 80, "app.gateway.link_alert_loud": False}
-SRV_CONF: dict[str, object] = {"app.gateway.temp_alert_c": 70, "app.gateway.monitor_minutes": 5}
+SRV_SAVED = Saved(admin_extra=("192.0.2.9",), filter=False, allow=("203.0.113.0/24",))   # type: ignore[arg-type]
+TOUCHED = Saved(admin_extra=("192.0.2.8",), filter=False, allow=())     # type: ignore[arg-type]  # правка до сессии
 
 
-def draft(login: str = "box@example.org") -> Draft:
-    return Draft(login=login, password=MAIL_PASSWORD, imap_host="imap.example.org", imap_port=993,  # type: ignore[arg-type]
-                 smtp_host="smtp.example.org", smtp_port=465)                                     # type: ignore[arg-type]
+def fw_of(saved: Saved) -> dict[str, str]:
+    """SSH-доступ `Saved` в форме блока (`keep.FW_KEYS`)."""
+    return {"ADMIN_IPS_EXTRA": " ".join(saved.admin_extra), "SSH_FILTER": "1" if saved.filter else "0",
+            "SSH_ALLOW": " ".join(saved.allow)}
 
 
-def mail_items(d: Draft, memo: str = "") -> dict[str, object]:
-    """Ящик в форме блока (`keep.MAIL_KEYS`): с паролем и памяткой «оставить своё» (`keep`)."""
-    out: dict[str, object] = {"login": d.login, "password": d.password, "imap_host": d.imap_host,
-                              "imap_port": int(d.imap_port), "smtp_host": d.smtp_host, "smtp_port": int(d.smtp_port)}
-    if memo:
-        out["keep"] = memo
-    return out
+OWN_FW = fw_of(OWN_SAVED)
+SRV_FW = fw_of(SRV_SAVED)
 
 
-def items(conf: Mapping[str, object] | None = None, fw: Mapping[str, str] | None = None,
-          mail: Mapping[str, object] | None = None) -> keep.Items:
-    return keep.clean({"conf": dict(conf or {}), "fw": dict(fw or {}), "mail": dict(mail) if mail else None})
+def items(fw: Mapping[str, str] | None = None) -> keep.Items:
+    return keep.clean({"fw": dict(fw or {})})
 
 
 def back_body(it: keep.Items, *, why: str, traffic: keep.Traffic | None = None, at: str = AT) -> Mapping[str, Any]:
@@ -108,21 +94,17 @@ def back_body(it: keep.Items, *, why: str, traffic: keep.Traffic | None = None, 
 
 # ── соседи ────────────────────────────────────────────────────────────────────
 class Scene:
-    """Шлюз вокруг `gw.keep`: настройки (`settings`), SSH-доступ, ящик, памятка документа, счёт линка; соседи по
-    договорам, их записи меняют стоящее; провал записи — `fail["сосед.операция"]`."""
+    """Шлюз вокруг `gw.keep`: SSH-доступ, документ сервера, счёт линка; соседи по договорам, их записи меняют
+    стоящее; провал записи — `fail["сосед.операция"]`."""
 
     def __init__(self, clock: FakeClock) -> None:
         self.clock = clock
         self.args: list[tuple[str, dict[str, Any]]] = []
         self.fail: dict[str, BaseException] = {}
-        self.conf: dict[str, object] = {}
         self.saved: Saved = DEFAULT_SAVED
-        self.box: Draft | None = None
-        self.memo: dict[str, str] = {}
         self.month, self.rx, self.tx = MONTH, 1_000, 2_000
         self.reasserted: Reasserted = Reasserted(state="done")
         self.first_start: str | None = FIRST_START      # отметка первого запуска (установщик); `None` — её нет
-        self.kept_fail = ""                      # ключ, на котором `kept_put` откажет (записанное — назад)
         self.phase: str | None = None             # фаза сопряжения (`gw.join.phase`); `None` — не в сопряжении
         self.server_name = "srv-one"
         self.build_fakes()
@@ -142,18 +124,10 @@ class Scene:
         return [a for n, a in self.args if n == name]
 
     def build_fakes(self) -> None:
-        s = self.settings = fake(settings_api.Api)
-        self._on(s, "settings", "kept", lambda: [Kept(key=k, value=json.dumps(v)) for k, v in sorted(self.conf.items())])
-        self._on(s, "settings", "kept_put", self._kept_put)
         g = self.gwssh = fake(gwssh_api.Api)
         self._on(g, "gwssh", "saved", lambda: self.saved)
         self._on(g, "gwssh", "saved_put", self._saved_put)
-        m = self.mail = fake(mail_api.Api)
-        self._on(m, "mail", "secret", lambda: self.box)
-        self._on(m, "mail", "put", self._mail_put)
         c = self.cfg = fake(cfg_api.Api)
-        self._on(c, "cfg", "declined", lambda section: self.memo.get(section, ""))
-        self._on(c, "cfg", "declined_put", self._declined_put)
         c.answer_with("document", lambda: Document(gen=3, digest="0123456789abcdef", server_name=self.server_name,
                                                    sections=(), at=None))
         h = self.gwhost = fake(gwhost_api.Api)
@@ -173,24 +147,10 @@ class Scene:
         ch.answer_with("server", lambda: server())
 
     # ── записи соседей ───────────────────────────────────────────────────────
-    def _kept_put(self, items: list[Kept]) -> KeptPut:
-        if self.kept_fail and any(k.key == self.kept_fail for k in items):
-            return KeptPut(written=(), failed=self.kept_fail)
-        self.conf.update({k.key: json.loads(k.value) for k in items})
-        return KeptPut(written=tuple(k.key for k in items))       # type: ignore[arg-type]
-
     def _saved_put(self, saved: Saved) -> bool:
         changed = saved != self.saved
         self.saved = saved
         return changed
-
-    def _mail_put(self, draft: Draft) -> Box:
-        self.box = draft
-        return Box(login=draft.login, imap_host=draft.imap_host, imap_port=draft.imap_port,
-                   smtp_host=draft.smtp_host, smtp_port=draft.smtp_port)
-
-    def _declined_put(self, section: str, server_print: str) -> None:
-        self.memo[section] = server_print
 
     def _month_merge(self, month: str, rx: int, tx: int) -> bool:
         if month != self.month:
@@ -246,8 +206,8 @@ class Rig:
 
     def _deps(self) -> dict[str, Any]:
         s = self.scene
-        return {"host": s.gwhost, "kept": s.settings, "ssh": s.gwssh, "mail": s.mail, "cfg": s.cfg, "join": s.join,
-                "ask": s.ask, "channel": s.channel, "jitter": _spread}
+        return {"host": s.gwhost, "ssh": s.gwssh, "cfg": s.cfg, "join": s.join, "ask": s.ask, "channel": s.channel,
+                "jitter": _spread}
 
     def _build(self, *, fresh: bool) -> Stand:
         """Свежая сборка — `stand(...)` (соседи словарём `neighbours`); перезапуск — та же сборка над той же базой
@@ -349,6 +309,5 @@ class Rig:
         return [(q.section, q.server_print) for q in self.asker().pending()]
 
 
-__all__ = ["AT", "DEFAULT_SAVED", "FIRST_START", "JOB", "MAIL_PASSWORD", "MAIL_PRINT", "MONTH", "NOT_RETURNED", "OWN_CONF",
-           "OWN_SAVED", "RETURNED", "Rig", "SRV_CONF", "Scene", "WAKERS", "back_body", "draft", "items", "mail_items",
-           "server"]
+__all__ = ["AT", "DEFAULT_SAVED", "FIRST_START", "MONTH", "NOT_RETURNED", "OWN_FW", "OWN_SAVED", "RETURNED", "Rig",
+           "SRV_FW", "SRV_SAVED", "Scene", "TOUCHED", "back_body", "fw_of", "items", "server"]

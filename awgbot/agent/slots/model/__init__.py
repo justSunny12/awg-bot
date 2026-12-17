@@ -13,7 +13,7 @@ from awgbot.agent.slots.model._base import (BOT, BOT_TOKENS, FEED_NETS_MAX, CHAN
                                             LAN_REFUSED, LAN_SPACE, LAN_SUBNETS_MAX, LIMIT, LINK_CIDRS, LINK_PORTS,
                                             INSTALLING, LINE, NO_ADMIN, NO_DEVICE, NO_SLOT,
                                             REKEY_ACTIVE, RELEASE,
-                                            SETTINGS, SLOTS_MAX, SWITCH, BotBad, BotIdent,
+                                            SETTINGS, SLOTS_MAX, SWITCH, TEMP_ALERT_C, BotBad, BotIdent,
                                             CanAdd, Cfg, CfgFailed, Channel, ChannelFault, ChannelPorts, Code,
                                             Delivery, DeliveryState, DeviceBad, Drift, DriftItem, DriftKey,
                                             DriftKind, Fault, FeedsHeld, FeedText, GwReason, I1, JoinClose, JoinId,
@@ -27,7 +27,7 @@ from awgbot.agent.slots.model._lan import (Keep, Lan, LanIssue, LanIssueKind, La
                                            OwnRejected, Peer, PeerNets, Peers, PeersOff, Smb, SmbBlock, SmbTunnel,
                                            Space, SpaceProblem, Twin)
 
-__all__ = ["BOT", "BOT_TOKENS", "Bot", "BotBad", "BotIdent", "BotPut", "CHANNEL_PORT",
+__all__ = ["BOT", "BOT_TOKENS", "Bot", "BotBad", "BotIdent", "BotPut", "CHANNEL_PORT", "TEMP_ALERT_C",
            "CanAdd", "Candidate", "Cfg", "CfgFailed", "Channel", "ChannelFault", "ChannelPorts", "Code", "DEVICE",
            "Delivery", "DeliveryState", "DeviceBad", "Drift", "DriftItem", "DriftKey", "DriftKind", "FEED_NETS_MAX",
            "FILTER", "FLEET", "Fault", "FeedText", "FeedsHeld", "GATEWAYS_MAX", "GW_INTERFACE", "GwReason", "I1",

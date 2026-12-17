@@ -2,7 +2,7 @@
 
 Своего расписания нет: `tick` зовёт такт монитора после своей транзакции (верхний — нижнего; порядок «после такта
 монитора» прежний). Часть канала (`gw/cfg/serves.py::Part`): входящее `cfg` — проверить, применить, поставить
-`cfg_ack` в очередь канала; поле `hello` нет. Вопросы разделов `uplink`, `admin`, `mail` — порт `gw.ask.Asker`
+`cfg_ack` в очередь канала; поле `hello` нет. Вопросы разделов `uplink`, `admin` — порт `gw.ask.Asker`
 (`gw/cfg/serves.py`). Раздел `bot`: токен — `channels.telegram.probe` и `adapter_lay` (без ожидания
 слова бота: мессенджер не ответил — раздел применён, итог скажет бот); агент не
 перезапускается; `retry` у раздела нет; мессенджер отверг положенный токен — тот же отпечаток раздела отвечается
@@ -43,9 +43,8 @@ from __future__ import annotations
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
-from awgbot.agent.gw.cfg.model import Asked, Document
+from awgbot.agent.gw.cfg.model import Document
 from awgbot.agent.gw.host.model import Env, Plumbing
-from awgbot.agent.wire.gwchan.doc import Print
 from awgbot.agent.wire.gwchan.snapshot import CfgPrints
 from awgbot.proto.ops import act, read
 
@@ -65,17 +64,6 @@ class Api(Protocol):
         `.link_print`, `.uplink_print`; одно чтение базы на сборку). Раздел, который не прочитался, не называется —
         «не знаю», а не «нет». Зовёт `gw.mon`. Мгновенная."""
 
-    @read
-    @internal
-    def declined(self, section: Asked) -> Print:
-        """Отпечаток серверного значения раздела, от которого человек отказался («оставить своё»); пусто — не
-        отказывался. Зовёт `gw.keep`. Мгновенная."""
-
-    @act
-    @internal
-    def declined_put(self, section: Asked, server_print: Print) -> None:
-        """Записать памятку «оставить своё» (копия настроек вернула свою почту вместе с памяткой). Зовёт `gw.keep`."""
-
     @act(time="script")
     @internal
     def tick(self) -> None:
@@ -92,5 +80,5 @@ class Api(Protocol):
         следующим тактом. Итоги — событиями. Хост."""
 
 
-_ALL: Final = frozenset({"document", "prints", "declined", "declined_put", "tick"})
+_ALL: Final = frozenset({"document", "prints", "tick"})
 SERVED: Final = {"gateway": _ALL}

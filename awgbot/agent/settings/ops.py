@@ -25,8 +25,8 @@ from awgbot.agent.settings import _parse
 from awgbot.agent.settings._files import Files, unwritable_line
 from awgbot.agent.settings._sweep import Memo, Swept, Sweeper
 from awgbot.agent.settings.needs import Owners
-from awgbot.agent.settings.model import (TIMEZONE, UNWRITABLE, Kept, KeptPut, Key, RuleInfo, Setting, Text, TzName,
-                                         Value, Zone, ZoneSource)
+from awgbot.agent.settings.model import (FED, TIMEZONE, UNWRITABLE, FedPut, Held, Key, RuleInfo, Setting, Text,
+                                         TzName, Value, Zone, ZoneSource)
 from awgbot.common import clock as zones
 from awgbot.proto.errors import ApiError
 
@@ -66,10 +66,13 @@ class Settings:
     """Настройки установки (см. шапку)."""
 
     def __init__(self, *, conf: Conf, decls: Mapping[str, Setting[object]], files: Files, sweeper: Sweeper,
-                 owners: Callable[[], Owners], clock: Clock, swept: Callable[[Swept], None]) -> None:
+                 owners: Callable[[], Owners], clock: Clock, swept: Callable[[Swept], None],
+                 fed: frozenset[str] = frozenset()) -> None:
         """`swept` — путь итога сверки, как у правки руками (`starts.Steps.took`): событие о непринятом, реакция
-        владельцев и повод планировщику об изменившихся ключах."""
+        владельцев и повод планировщику об изменившихся ключах. `fed` — ключи, которые на этом хосте задаёт
+        сервер AWG: их пишет только `fed_put`."""
         self._conf: Final = conf
+        self._fed: Final = fed
         self._swept: Final = swept
         self._clock: Final = clock
         self._decls: Final = decls
@@ -109,7 +112,8 @@ class Settings:
         return RuleInfo(key=key, kind=lim.kind, lo=lim.lo, hi=lim.hi,
                         choices=tuple(str(c)[:64] for c in lim.choices[:CHOICES_MAX]), form=lim.form, max=lim.max,
                         default="" if decl.secret else default[:DEFAULT_MAX],
-                        unit=lim.unit, writable=decl.settable and not decl.secret, restart=not decl.hot)
+                        unit=lim.unit, writable=decl.settable and not decl.secret and key not in self._fed,
+                        restart=not decl.hot)
 
     def zone(self) -> Zone:
         """Пояс считается один раз на значение ключа (ключ — `hot=False`): смена пояса хоста, как и
@@ -135,6 +139,8 @@ class Settings:
         decl = self._decls.get(key)
         if decl is None or decl.secret:
             raise _invalid(_parse.invalid_key(key))
+        if key in self._fed:
+            raise ApiError("invalid", {"why": FED, "key": key})
         stored = self._checked(decl, value, self._files.files())
         self._write(decl, stored)
         self._react(key)
@@ -176,46 +182,44 @@ class Settings:
         except Exception as e:                           # noqa: BLE001 — записанное не откатывается
             log.warning("реакция на запись %s: %s", key, e)
 
-    # ── копия настроек шлюза ─────────────────────────────────────────────────
+    # ── настройки от сервера AWG ─────────────────────────────────────────────
 
-    def kept(self) -> list[Kept]:
-        contents = self._files.files()
-        out: list[Kept] = []
-        for decl in self._decls.values():
-            if not decl.keep or decl.secret:
+    def values(self, keys: list[Key]) -> list[Held]:
+        out: list[Held] = []
+        for key in keys:
+            decl = self._decls.get(key)
+            if decl is None or decl.secret:
                 continue
-            found, held = self._held(contents, decl.key)
-            if found:
-                out.append(Kept(key=Key(decl.key), value=json.dumps(held, ensure_ascii=False, default=str)))
+            out.append(Held(key=Key(decl.key), value=json.dumps(_plain(self._conf.get(decl)), ensure_ascii=False)))
         return out
 
-    def kept_put(self, items: list[Kept]) -> KeptPut:
+    def fed_put(self, items: list[Held]) -> FedPut:
         contents = self._files.files()
         done: list[tuple[Setting[object], bool, object, tuple[object, Memo]]] = []
-        failed = ""
+        failed, why = "", ""
         for item in items:
             decl = self._decls.get(item.key)
-            stored = self._kept_value(decl, item.value)
+            stored = self._fed_value(decl, item.value)
             if decl is None or stored is _BAD:
-                failed = item.key
+                failed, why = item.key, "value"
                 break
             found, held = self._held(contents, decl.key)
             memo = (self._files.memo(decl), self._sweeper.memo(decl.key))
             try:
                 self._write(decl, stored)
             except ApiError:
-                failed = item.key
+                failed, why = item.key, "write"
                 break
             done.append((decl, found, held, memo))
         if failed:
             self._undo(done)
-            return KeptPut(written=(), failed=failed[:128])
+            return FedPut(written=(), failed=failed[:128], why="write" if why == "write" else "value")
         for decl, _, _, _ in done:
             self._react(decl.key)
-        return KeptPut(written=tuple(Key(d.key) for d, _, _, _ in done))
+        return FedPut(written=tuple(Key(d.key) for d, _, _, _ in done))
 
-    def _kept_value(self, decl: Setting[object] | None, text: str) -> object:
-        if decl is None or not decl.keep or decl.secret:
+    def _fed_value(self, decl: Setting[object] | None, text: str) -> object:
+        if decl is None or decl.key not in self._fed or decl.secret:
             return _BAD
         try:
             held = json.loads(text)
@@ -226,16 +230,15 @@ class Settings:
 
     def _undo(self, done: list[tuple[Setting[object], bool, object, tuple[object, Memo]]]) -> None:
         """Записанное до отказа — к прежнему. Файл — как лежал: ключа прежде в файле не было — снимается (не
-        умолчанием: записанное умолчание `kept()` повезло бы серверу как заданное значение, и смена умолчания в
-        следующем выпуске до шлюза не дошла бы); ключ, лежавший пустым, остаётся пустым — по той же причине.
-        Действующее — как было до пачки, а не «из файла»: лежавшее могло быть не принято (вне пределов, пустое),
+        умолчанием: такой ключ и после отката берёт умолчание своего выпуска); ключ, лежавший пустым, остаётся
+        пустым — по той же причине. Действующее — как было до пачки, а не «из файла»: лежавшее могло быть не принято (вне пределов, пустое),
         и тогда действовало прежнее принятое или умолчание. Слушатели своей записи слышат возврат; итог сверки —
         тем же путём, что итог правки руками."""
         for decl, found, held, (files_memo, sweep_memo) in reversed(done):
             try:
                 self._files.revert(decl, found, held, files_memo)
             except OSError as e:
-                log.error("копия настроек: %s не возвращён к прежнему значению: %s", decl.key, e)
+                log.error("настройки от сервера AWG: %s не возвращён к прежнему значению: %s", decl.key, e)
                 continue
             self._sweeper.revert(decl.key, sweep_memo)
         self._swept(self._sweeper.sweep())
@@ -254,6 +257,11 @@ class Settings:
 
 
 _BAD: Final = object()
+
+
+def _plain(value: object) -> object:
+    """Действующее значение — к JSON: перечень (кортеж объявления) — списком."""
+    return list(value) if isinstance(value, tuple) else value
 
 
 def _source(source: str) -> ZoneSource:

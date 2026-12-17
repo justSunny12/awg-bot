@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 from datetime import datetime, timedelta
 from typing import Any, Callable, Mapping, Sequence
 
@@ -24,6 +25,8 @@ from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Head, Iface, Live, Opt, Params
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.resolver.model import AdminState, Users
+from awgbot.agent.settings import api as settings_api
+from awgbot.agent.settings.model import Held, Key, TzName, Zone
 from awgbot.agent.slots import needs as slots_needs
 from awgbot.agent.slots import model as m
 from awgbot.agent.wire import keys
@@ -158,9 +161,20 @@ class Upper:
 
 # ── нижние вне области людей ─────────────────────────────────────────────────
 
+# действующие значения настроек сервера, которые едут шлюзам разделом наблюдения (`slots.cfg.desired.WATCH_FROM`):
+# умолчания объявлений; тест меняет `Lower.server_conf` — меняется ответ `settings.values`
+SERVER_WATCH: Mapping[str, object] = {
+    "app.scheduler.monitor_minutes": 3, "app.monitoring.alert_streak": 5,
+    "app.monitoring.service_failure_alert_loud": True, "resource_alerts.enabled": True,
+    "resource_alerts.thresholds_percent.cpu": 80, "resource_alerts.thresholds_percent.ram": 80,
+    "resource_alerts.thresholds_percent.disk": 80, "app.gateway.temp_alert_c": 75,
+    "notifications.email_fallback": False}
+SERVER_ZONE = "Europe/Moscow"
+
+
 class Lower:
-    """Подставные `peers`, `health`, `notify.mail`, `channels.telegram`, `resolver`, `configs` с ответами по
-    умолчанию из полей стенда (тест меняет поле — меняется ответ)."""
+    """Подставные `peers`, `health`, `notify.mail`, `settings`, `channels.telegram`, `resolver`, `configs` с ответами
+    по умолчанию из полей стенда (тест меняет поле — меняется ответ)."""
 
     def __init__(self) -> None:
         self.heads: list[Head] = []
@@ -180,6 +194,12 @@ class Lower:
         self.health.answer_with("boot", lambda: self.boot)
         self.mail = fake(mail_api.Api, "notify.mail.Api")
         self.mail.answer("secret", None)
+        self.server_conf: dict[str, object] = dict(SERVER_WATCH)
+        self.zone_name = SERVER_ZONE
+        self.settings = fake(settings_api.Api, "settings.Api")
+        self.settings.answer_with("values", lambda keys: [Held(key=Key(k), value=json.dumps(self.server_conf[k]))
+                                                          for k in keys if k in self.server_conf])
+        self.settings.answer_with("zone", lambda: Zone(name=TzName(self.zone_name), source="conf", host=TzName("UTC")))
         self.telegram = fake(telegram_api.Api, "channels.telegram.Api")
         self.telegram.answer_with("adapter", lambda: self.adapter)
         self.resolver = fake(resolver_api.Api, "resolver.Api")

@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+from typing import get_args
+
 import hashlib
 
 import pytest
@@ -23,7 +25,7 @@ def test_fields_closed_list():
     assert snapshot.FIELDS == ("bundle", "link_contract", "mark_status", "agent_version", "awg_generation",
                                "adapters", "cfg", "peer_nets", "egress_ok", "lan_addr", "rev", "ts", "boot_id", "attn",
                                "srv_ep")
-    assert snapshot.CFG_PRINTS == ("env", "link", "uplink", "mail", "bot", "admin", "server")
+    assert snapshot.CFG_PRINTS == ("env", "link", "uplink", "mail", "watch", "bot", "admin", "server")
 
 
 def test_sanitize_keeps_only_fields():
@@ -271,29 +273,25 @@ def test_pack_round_trips_through_clean():
 
 def test_keep_constants():
     assert keep.V == 1 and keep.FW_KEYS == ("ADMIN_IPS_EXTRA", "SSH_FILTER", "SSH_ALLOW")
-    assert keep.CONF_KEYS_MAX == 64 and keep.MAX_STR == 256
-    assert not hasattr(keep, "CONF_KEYS"), "закрытый перечень ключей настроек в проводе"
+    assert set(get_args(keep.KeepGroup)) == {"ssh_tunnel", "ssh_filter", "ssh_allow"}
 
 
-def test_keep_clean_drops_keys_not_of_the_form():
-    raw = {"conf": {"notify.quiet": True, "Bad Key": 1, "monitor.cpu": 90, "s": "x" * 300, "l": [1]},
-           "fw": {"SSH_FILTER": "1", "ZZ": "x"}, "mail": None}
+def test_the_keep_block_is_the_ssh_access_only():
+    """Настройки и почта в блок не едут (их задаёт сервер документом): прежние поля отброшены, ключ не из
+    перечня SSH-доступа — тоже."""
+    raw = {"conf": {"resource_alerts.enabled": False}, "fw": {"SSH_FILTER": "1", "ZZ": "x"},
+           "mail": {"login": "box@example.org", "password": "DUMMY-mail-password", "imap_host": "imap.example.org",
+                    "smtp_host": "smtp.example.org"}}
     got = keep.clean(raw)
-    assert got.conf == {"notify.quiet": True, "monitor.cpu": 90}, got.conf
-    assert got.fw == {"SSH_FILTER": "1"} and got.mail is None
-
-
-def test_keep_clean_limits_the_number_of_keys():
-    raw = {"conf": {f"k{i}": i for i in range(100)}, "fw": {}, "mail": None}
-    assert len(keep.clean(raw).conf) <= keep.CONF_KEYS_MAX
+    assert got == keep.Items(fw={"SSH_FILTER": "1"})
+    assert keep.block(got, at="2026-12-17T10:00:00+05:00")["items"] == {"fw": {"SSH_FILTER": "1"}}
 
 
 def test_keep_print_is_16_hex_and_follows_content():
     a = M.keep_items()
     p = keep.print_(a)
-    assert len(p) == 16 and p == keep.print_(keep.Items(conf=dict(reversed(list(a.conf.items()))), fw=a.fw,
-                                                          mail=None))
-    assert keep.print_(keep.Items(conf={**a.conf, "notify.quiet": False}, fw=a.fw, mail=None)) != p
+    assert len(p) == 16 and p == keep.print_(keep.Items(fw=dict(reversed(list(a.fw.items())))))
+    assert keep.print_(keep.Items(fw={**a.fw, "SSH_FILTER": "0"})) != p
 
 
 def test_keep_traffic():

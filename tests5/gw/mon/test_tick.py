@@ -451,15 +451,11 @@ def test_a_refused_heal_does_not_fail_the_tick(tmp_path):
     assert scene.ops()[-2:] == ["gw.cfg.tick", "gw.keep.tick"], "отказ лечения сорвал документ и копию настроек"
 
 
-def test_the_settings_of_the_monitor_reach_the_backup_on_the_server_at_once(tmp_path):
-    """Правка порога монитора уходит в копию на сервере сразу, а не с ближайшим тактом (Г-6)."""
-    st, scene = mon_stand(tmp_path)
-    for key in ("app.gateway.monitor_minutes", "app.gateway.link_alert_loud", "app.gateway.temp_alert_c"):
-        react = st.built.setting_reacts.get(key)
-        assert react is not None, f"реакции на {key} нет"
-        scene.clear()
-        react()
-        assert scene.ops() == ["gw.keep.tick"], f"{key}: {scene.ops()}"
+def test_the_settings_of_the_monitor_do_not_go_to_the_copy_on_the_server(tmp_path):
+    """Ключи экрана монитора задаёт сервер документом: в копии настроек шлюза их нет — и реакции, которая слала бы
+    копию после их правки, тоже."""
+    st, _ = mon_stand(tmp_path)
+    assert dict(st.built.setting_reacts) == {}, sorted(st.built.setting_reacts)
 
 
 

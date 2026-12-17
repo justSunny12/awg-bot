@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.agent.access.model import DeviceId
+from awgbot.agent.gw.mon.model import TEMP_ALERT_C as TEMP_ALERT_C
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.wire.gwchan.doc import Print, SectionName
 from awgbot.agent.wire.gwchan.reasons import ReasonFamily
@@ -72,7 +73,9 @@ BOT_TOKENS: Final = tuple(Setting(f"GW_BOT_TOKEN_{n}", "", Limits("str", max=128
 # срок заявки оставляют слот на прежнем боте
 JOIN_BOT_TOKENS: Final = tuple(Setting(f"GW_JOIN_BOT_TOKEN_{n}", "", Limits("str", max=128), file="agent/secrets.env",
                                        secret=True) for n in range(1, SLOTS_MAX + 1))
-SETTINGS: Final = (GW_INTERFACE, GATEWAYS_MAX, LINK_PORTS, LINK_CIDRS, LAN_SPACE, CHANNEL_PORT,
+# порог температуры шлюзов: на сервере его правит администратор (один на все шлюзы), шлюзу он едет в разделе
+# наблюдения документа; объявление — то же, что у монитора шлюза
+SETTINGS: Final = (GW_INTERFACE, GATEWAYS_MAX, LINK_PORTS, LINK_CIDRS, LAN_SPACE, CHANNEL_PORT, TEMP_ALERT_C,
                    *BOT_TOKENS, *JOIN_BOT_TOKENS)
 
 

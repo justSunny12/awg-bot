@@ -1,4 +1,4 @@
-"""Откат копии настроек шлюза: файл — как лежал, действующее — как было до пачки.
+"""Откат записи настроек от сервера AWG (`fed_put`): файл — как лежал, действующее — как было до пачки.
 
 Цена ошибки: значение, отвергнутое при старте (вне пределов), после неудачной пачки начинает действовать; ключ,
 лежавший пустым, читается как `None` и роняет пересчёт расписания; планировщик и администратор о возврате не
@@ -7,15 +7,16 @@
 from __future__ import annotations
 
 from awgbot.agent.notify.eventq import model as eventq_model
-from awgbot.agent.settings.model import Kept
+from awgbot.agent.settings.model import Held
 
 from . import _make
 
 START, END = eventq_model.QUIET_START, eventq_model.QUIET_END
+FED = (START.key, END.key)
 
 
 def _fail_on_end(st: _make.SettingsStand) -> None:
-    got = st.api.kept_put([Kept(START.key, "21"), Kept(END.key, "99")])
+    got = st.api.fed_put([Held(START.key, "21"), Held(END.key, "99")])
     assert got.failed == END.key, "пачка не отказала на втором ключе"
 
 
@@ -24,7 +25,7 @@ def _lying(st: _make.SettingsStand) -> object:
 
 
 def test_undo_of_a_value_refused_at_start_returns_the_working_value(tmp_path):
-    st = _make.stand(tmp_path, values={START: 25, END: 8})
+    st = _make.stand(tmp_path, values={START: 25, END: 8}, fed=FED)
     before = st.files.get(START)
     assert before != 25, "значение вне пределов принято при старте"
     _fail_on_end(st)
@@ -36,7 +37,7 @@ def test_undo_of_a_value_refused_at_start_returns_the_working_value(tmp_path):
 
 
 def test_undo_of_a_key_lying_empty_never_reads_none_and_tells_the_planner(tmp_path):
-    st = _make.stand(tmp_path, values={START: None, END: 8})
+    st = _make.stand(tmp_path, values={START: None, END: 8}, fed=FED)
     heard: list[object] = []
     planned: list[object] = []
     st.files.on_put(lambda key: heard.append(st.files.get(START)) if key == START.key else None)

@@ -1,10 +1,10 @@
 """Свой блок серверу (`gw/keep/api.py`): не раньше ответа сервера на `hello` в этой сессии, по
-расхождению с подтверждённым (и правкой мимо чата), счёт линка — не чаще `TRAFFIC_EVERY_S` с разбросом, не пока
-висит вопрос; такт `gw.keep.sync` будится коммитами нижних; поля `hello`; состояние копии.
+расхождению с подтверждённым (и правкой SSH-доступа мимо чата — шагом после такта монитора), счёт линка — не чаще
+`TRAFFIC_EVERY_S` с разбросом, не пока висит вопрос; поля `hello`; состояние копии.
 
 Цена ошибки: свежий агент шлёт умолчания до ответа сервера — затирает на сервере единственную копию настроек
-переустановленного шлюза; правка порога уходит в копию только с тактом монитора (до трёх минут) или не уходит
-вовсе; счёт линка шлётся на каждом такте; блок уходит, пока человек решает, взять ли копию с сервера.
+переустановленного шлюза; правка SSH-доступа не уходит в копию; счёт линка шлётся на каждом такте; блок уходит, пока
+человек решает, взять ли копию с сервера.
 """
 from __future__ import annotations
 
@@ -13,11 +13,11 @@ import pytest
 from awgbot.agent.gw.keep.model import TRAFFIC_EVERY_S
 from awgbot.agent.wire.gwchan import keep
 
-from ._make import JOB, OWN_CONF, SRV_CONF, WAKERS, items
+from ._make import OWN_FW, OWN_SAVED, SRV_FW, TOUCHED, items
 
 
 def test_nothing_goes_before_the_server_answers_the_hello(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.tick()
     rig.open()
     rig.tick()
@@ -25,27 +25,27 @@ def test_nothing_goes_before_the_server_answers_the_hello(rig):
 
 
 def test_after_the_answer_the_own_block_goes_in_the_wire_form(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.session("ok", "")
     rig.tick()
     got = rig.scene.blocks()
     assert got, "после ответа сервера свой блок не ушёл"
     last = got[-1]
     it = keep.clean(last["items"])
-    assert dict(it.conf) == OWN_CONF and it.mail is None, it
+    assert dict(it.fw) == OWN_FW, it
     assert last["hash"] == keep.print_(it) and last["v"] == keep.V
     assert set(it.fw) <= set(keep.FW_KEYS)
 
 
 def test_keep_none_is_an_answer_too_and_the_own_block_goes(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.session("none")
     rig.tick()
     assert rig.scene.blocks(), "после keep_none свой блок не ушёл"
 
 
 def test_a_confirmed_block_does_not_go_again(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.synced()
     n = len(rig.scene.blocks())
     rig.tick(seconds=60)
@@ -54,7 +54,7 @@ def test_a_confirmed_block_does_not_go_again(rig):
 
 
 def test_the_same_print_on_the_hello_answer_sends_nothing(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     sent = rig.synced()
     n = len(rig.scene.blocks())
     rig.close()
@@ -63,56 +63,41 @@ def test_the_same_print_on_the_hello_answer_sends_nothing(rig):
     assert len(rig.scene.blocks()) == n, "сервер подтвердил тот же блок, а шлюз прислал его снова"
 
 
-def test_a_setting_changed_past_the_chat_goes_on_the_next_tick(rig):
-    rig.scene.conf = dict(OWN_CONF)
+def test_ssh_access_changed_past_the_chat_goes_on_the_next_tick(rig):
+    rig.scene.saved = OWN_SAVED
     rig.synced()
-    rig.scene.conf["app.gateway.temp_alert_c"] = 85
+    rig.scene.saved = TOUCHED
     rig.tick()
     last = rig.scene.blocks()[-1]
-    assert keep.clean(last["items"]).conf["app.gateway.temp_alert_c"] == 85
+    assert keep.clean(last["items"]).fw["ADMIN_IPS_EXTRA"] == "192.0.2.8"
 
 
 def test_a_closed_session_stops_sending_until_the_next_answer(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.synced()
     n = len(rig.scene.blocks())
     rig.close()
-    rig.scene.conf["app.gateway.temp_alert_c"] = 85
+    rig.scene.saved = TOUCHED
     rig.tick()
     rig.open()
     rig.tick()
     assert len(rig.scene.blocks()) == n, "блок ушёл в сессии, где сервер ещё не ответил"
-    rig.ok(keep.print_(items(OWN_CONF)))
+    rig.ok(keep.print_(items(OWN_FW)))
     rig.tick()
     assert len(rig.scene.blocks()) > n
 
 
-def test_the_sync_tick_does_what_tick_does(rig):
-    rig.scene.conf = dict(OWN_CONF)
-    rig.session("ok", "")
-    rig.st.tick(JOB)
-    assert rig.scene.blocks(), "такт gw.keep.sync не прислал блок"
-
-
-@pytest.mark.parametrize("owner", WAKERS)
-def test_a_commit_of_a_lower_owner_wakes_the_sync_tick(rig, owner):
-    """Правка настройки владельца, ящика, SSH-доступа или памятки уходит серверу без ожидания такта монитора."""
-    rig.st.commit_of(owner)
-    assert JOB in rig.st.sched.woken(), f"коммит {owner} не будит {JOB}"
-
-
-def test_a_commit_of_the_plumbing_does_not_wake_the_sync_tick(rig):
-    """Счёт линка и перевыставление для SSH-доступа из копии идут по такту монитора (он и так зовёт `tick` после своей
-    транзакции): побудка коммитом `gw.host` собирала бы блок дважды за такт — два обращения к службе хоста."""
-    rig.st.commit_of("gw.host")
-    assert JOB not in rig.st.sched.woken(), f"коммит gw.host будит {JOB}"
+def test_the_module_has_no_tick_of_its_own(rig):
+    """Блок зависит только от SSH-доступа (файл хоста) и счёта линка — оба замечает такт монитора, который и зовёт
+    `tick`: своему такту будиться нечем."""
+    assert rig.st.built.jobs == (), rig.st.built.jobs
 
 
 def test_nothing_goes_while_a_question_about_the_copy_hangs(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.open()
-    rig.back(items(SRV_CONF), why="device")
-    rig.scene.conf["app.gateway.temp_alert_c"] = 85
+    rig.back(items(SRV_FW), why="device")
+    rig.scene.saved = TOUCHED
     rig.tick()
     assert rig.scene.blocks() == [], "блок ушёл, пока висит вопрос о копии"
 
@@ -120,7 +105,7 @@ def test_nothing_goes_while_a_question_about_the_copy_hangs(rig):
 # ── счёт линка ───────────────────────────────────────────────────────────────
 
 def test_the_link_count_goes_not_more_often_than_the_period_with_its_spread(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.synced()
     n = len(rig.scene.blocks())
     rig.scene.rx += 50_000
@@ -133,7 +118,7 @@ def test_the_link_count_goes_not_more_often_than_the_period_with_its_spread(rig)
 
 
 def test_an_unchanged_link_count_does_not_go_after_the_period(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.synced()
     rig.tick(seconds=TRAFFIC_EVERY_S * 2)
     n = len(rig.scene.blocks())
@@ -144,7 +129,7 @@ def test_an_unchanged_link_count_does_not_go_after_the_period(rig):
 def test_the_count_of_a_new_month_goes_at_once(rig):
     """Счёт нового месяца начинается с нуля: ждать, пока он перерастёт прежний, нельзя."""
     rig.scene.rx, rig.scene.tx = 9_000, 9_000
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.synced()
     n = len(rig.scene.blocks())
     rig.scene.month, rig.scene.rx, rig.scene.tx = "2026-02", 5, 5
@@ -161,7 +146,7 @@ def test_a_clean_install_says_new_and_fresh_in_the_hello(rig):
 
 
 def test_a_touched_install_is_new_but_not_fresh(rig):
-    rig.scene.conf = {"app.gateway.temp_alert_c": 60}
+    rig.scene.saved = TOUCHED
     h = dict(rig.part().hello())
     assert h.get("keep_new") is True and h.get("keep_fresh") is False, h
 
@@ -193,17 +178,17 @@ def test_the_base_of_a_clean_install_is_a_start_step_after_the_first_start_mark(
     assert order.index("gw.join") < order.index("gw.keep"), "мерило пишется раньше отметки первого запуска"
 
 
-def test_an_edit_woken_before_the_first_session_does_not_pass_for_a_clean_install(rig):
-    """Мерило чистоты пишется при старте, сразу за отметкой первого запуска: правка, разбудившая такт до первой
+def test_an_edit_seen_by_a_tick_before_the_first_session_does_not_pass_for_a_clean_install(rig):
+    """Мерило чистоты пишется при старте, сразу за отметкой первого запуска: правка, замеченная тактом до первой
     сессии, уже не «как поставлено»."""
-    rig.scene.conf = {"app.gateway.temp_alert_c": 61}
-    rig.st.tick(JOB)
+    rig.scene.saved = TOUCHED
+    rig.tick()
     h = dict(rig.part().hello())
     assert h.get("keep_new") is True and h.get("keep_fresh") is False, h
 
 
 def test_after_the_first_confirmed_block_the_install_is_not_new(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     sent = rig.synced()
     h = dict(rig.part().hello())
     assert h.get("keep_new") is False and h.get("keep_hash") == keep.print_(sent), h
@@ -212,7 +197,7 @@ def test_after_the_first_confirmed_block_the_install_is_not_new(rig):
 def test_the_state_follows_sending_and_confirmation(rig):
     s = rig.api.state()
     assert (s.synced, s.acked, s.sent_at, s.fw_pending) == (False, False, None, False), s
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.session("ok", "")
     rig.tick()
     mid = rig.api.state()
@@ -223,7 +208,7 @@ def test_the_state_follows_sending_and_confirmation(rig):
 
 
 def test_a_confirmation_of_another_print_is_not_an_ack(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.session("ok", "")
     rig.tick()
     rig.ok("fedcba9876543210")
@@ -231,7 +216,7 @@ def test_a_confirmation_of_another_print_is_not_an_ack(rig):
 
 
 def test_a_restart_keeps_the_sync_state(rig):
-    rig.scene.conf = dict(OWN_CONF)
+    rig.scene.saved = OWN_SAVED
     rig.synced()
     rig.restart()
     s = rig.api.state()
@@ -239,20 +224,7 @@ def test_a_restart_keeps_the_sync_state(rig):
     assert dict(rig.part().hello()).get("keep_new") is False
 
 
-def test_mail_without_a_memo_never_goes_alone_and_with_the_memo_goes_whole(rig):
-    """Свой ящик едет в копию вместе с памяткой «оставить своё» — пароль в блоке есть только у сервера своего
-    шлюза."""
-    from ._make import MAIL_PRINT, draft
-    rig.scene.box = draft()
-    rig.scene.memo["mail"] = MAIL_PRINT
-    rig.session("ok", "")
-    rig.tick()
-    mail = keep.clean(rig.scene.blocks()[-1]["items"]).mail
-    assert mail is not None and mail.get("keep") == MAIL_PRINT and mail.get("login") == "box@example.org", mail
-
-
 def test_the_own_block_carries_the_saved_ssh_access_but_not_the_port(rig):
-    from ._make import OWN_SAVED
     rig.scene.saved = OWN_SAVED
     rig.session("ok", "")
     rig.tick()

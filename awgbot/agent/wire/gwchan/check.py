@@ -11,7 +11,8 @@ import ipaddress
 import re
 from typing import Final, Mapping
 
-from awgbot.agent.wire.gwchan.doc import ADAPTERS_MAX, BOT_PROVIDER, ENV_KEYS, BotSec, EnvKey, EnvPut, MailSec, ServerSec
+from awgbot.agent.wire.gwchan.doc import (ADAPTERS_MAX, BOT_PROVIDER, ENV_KEYS, NO_MAIL, WATCH_KEYS, BotSec, EnvKey,
+                                          EnvPut, MailNone, MailSec, ServerSec, WatchPut, watch_value)
 from awgbot.agent.wire.gwchan.forms import PRIVATE_RANGES
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import CfgWhy
@@ -98,10 +99,15 @@ def _ctl(text: str) -> bool:
     return any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
 
 
-def check_mail(raw: Json) -> MailSec:
-    """Раздел `mail`: логин ≤ 254, пароль не пуст, хосты — имена, порты 1…65535."""
+def check_mail(raw: Json) -> MailSec | MailNone:
+    """Раздел `mail`: «ящика нет» — ровно `{"none": true}` (лишнее поле — `extra_key`); ящик — логин ≤ 254,
+    пароль не пуст, хосты — имена, порты 1…65535."""
     if not isinstance(raw, dict):
         raise CfgRefused("mail", "not_dict")
+    if "none" in raw:
+        if raw.get("none") is not True or set(raw) != {"none"}:
+            raise CfgRefused("mail", "extra_key")
+        return NO_MAIL
     login = raw.get("login") if isinstance(raw.get("login"), str) else ""
     assert isinstance(login, str)
     if not 1 <= len(login) <= 254 or _ctl(login):
@@ -119,6 +125,26 @@ def check_mail(raw: Json) -> MailSec:
     return MailSec(login=login, password=password, imap_host=hosts["imap_host"],
                    imap_port=port(raw.get("imap_port"), "mail", "imap_port"), smtp_host=hosts["smtp_host"],
                    smtp_port=port(raw.get("smtp_port"), "mail", "smtp_port"))
+
+
+def check_watch(raw: Json) -> WatchPut:
+    """Раздел `watch`: ровно `doc.WATCH_KEYS` (нет ключа — `missing_key`, лишний — `extra_key`); значение —
+    тумблер, целое или строка ≤ `doc.WATCH_STR_MAX` без управляющих знаков (`watch_value`). Пределы ключа —
+    у объявления настройки на шлюзе: их судит запись."""
+    if not isinstance(raw, dict):
+        raise CfgRefused("watch", "not_dict")
+    extra = sorted(str(k) for k in raw if k not in WATCH_KEYS)
+    if extra:
+        raise CfgRefused("watch", "extra_key", {"key": extra[0]})
+    out: dict[str, bool | int | str] = {}
+    for key in WATCH_KEYS:
+        if key not in raw:
+            raise CfgRefused("watch", "missing_key", {"key": key})
+        val = watch_value(raw[key])
+        if val is None or (isinstance(val, str) and _ctl(val)):
+            raise CfgRefused("watch", "watch_value", {"key": key})
+        out[key] = val
+    return out
 
 
 def check_bot(raw: Json) -> BotSec:

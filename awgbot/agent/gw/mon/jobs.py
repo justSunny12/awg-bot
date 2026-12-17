@@ -85,15 +85,6 @@ def after(ctx: Ctx, stale: Stale | None, lan_mode: bool | None) -> None:
             log.warning("шлюз: шаг «%s» после такта монитора не прошёл: %s", name, e)
 
 
-def keep_tick(ctx: Ctx) -> None:
-    """Реакция на свои ключи копии настроек: блок серверу сразу (монитор выше `gw.keep` — разбудить его такт не
-    может, зовёт сам)."""
-    try:
-        ctx.near.keep.tick()
-    except (HostRefused, ApiError) as e:
-        log.warning("шлюз: копия настроек после правки монитора не ушла: %s", e)
-
-
 def jobs(ctx: Ctx, *, monotonic: Callable[[], float]) -> tuple[Job, Job]:
     wait_until: float | None = monotonic() + FIRST_WAIT_S     # `None` — такт в этом процессе уже замерял
 
@@ -123,4 +114,4 @@ def jobs(ctx: Ctx, *, monotonic: Callable[[], float]) -> tuple[Job, Job]:
             Job(PUSH_JOB, OnDemand(), push, wake=PUSH_WAKE))
 
 
-__all__ = ["FIRST_WAIT_S", "JITTER_SHARE", "POLL_S", "PUSH_WAKE", "TICK_JOB", "after", "jobs", "keep_tick"]
+__all__ = ["FIRST_WAIT_S", "JITTER_SHARE", "POLL_S", "PUSH_WAKE", "TICK_JOB", "after", "jobs"]

@@ -8,7 +8,7 @@
 
 Что из договора (`agent/slots/api.py`, `model/**`, `build.py`; соседи — `devices/api.py`, `devices/build.py`,
 `configs/build.py`; служба хоста — `core/link/api.py`, `core/route/api.py`, `core/update/api.py`):
-- подпись сборки — докстрока `slots/build.py`: `build(base, *, host, secrets, identity, mail, telegram, health,
+- подпись сборки — докстрока `slots/build.py`: `build(base, *, host, secrets, identity, mail, settings_api, telegram, health,
   users, devices, peers, resolver, configs, traffic, policy, filter, releases, riders,
   monotonic, feeds_path, transport, names)`; сторона хоста — `_host/core.py::Core(client)`; места портов
   — `Bind`;
@@ -425,7 +425,7 @@ def _assemble(w: Slots) -> Any:
     from awgbot.agent.slots._host import core as slots_host
     return slots_build.build(
         w.base("slots"), host=slots_host.Core(w.host), secrets=w.secrets(), identity=w.identity, mail=w.low.mail,
-        telegram=w.low.telegram, health=w.low.health, users=w.users, devices=w.devices, peers=w.low.peers,
+        settings_api=w.low.settings, telegram=w.low.telegram, health=w.low.health, users=w.users, devices=w.devices, peers=w.low.peers,
         resolver=w.low.resolver, configs=w.low.configs, traffic=w.bind("slots.traffic"),
         policy=w.bind("slots.policy"), filter=w.bind("slots.filter"), releases=w.bind("slots.releases"),
         riders=w.bind("slots.riders"),

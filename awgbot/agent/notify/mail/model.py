@@ -129,5 +129,5 @@ RESUME_ADDRESS: Final = Setting("email.resume_address", "", Limits("str", form="
 # ключ читает агент (решение «письмом ли»): файл — каталога агента, строка исключения раскладки
 # `common/conflayout`; своя проверка владельца — без ящика не включается
 FALLBACK: Final = Setting("notifications.email_fallback", False, Limits("bool"), "agent/notifications.yaml",
-                          settable=True, keep=True)
+                          settable=True)
 SETTINGS: Final = (IMAP_HOST, IMAP_PORT, SMTP_HOST, SMTP_PORT, RESUME_ON, RESUME_ADDRESS, FALLBACK)

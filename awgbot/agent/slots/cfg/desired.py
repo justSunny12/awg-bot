@@ -13,12 +13,18 @@
   достучался до сервера (подстановка), иначе собственный адрес сервера, и живой порт линка; `AllowedIPs` — по
   правилу документа; keepalive — из настроек конфигов;
 - `uplink` — конфиг устройства слота (в окне переезда — двойника, прежний ключ отдельно) уже в форме аплинка;
-- `server` — имя сервера; `admin` — описатель администратора; `mail` — ящик (только при ящике);
+- `server` — имя сервера; `admin` — описатель администратора;
+- `mail` — ящик сервера либо явное «ящика нет»; ящик не прочитан — раздела нет («не знаю» — не «нет»);
+- `watch` — настройки наблюдения шлюза: действующие значения настроек сервера (`WATCH_FROM`; период замера — опрос
+  сервера, громкость тревоги линка — громкость тревоги простоя) и пояс показа сервера; хоть одно не прочитано —
+  раздела нет. Порог «линк жив» шлюза (`app.gateway.handshake_max_age`) — рабочее правило шлюза, не порог тревоги:
+  от простоя сервера он не наследуется и не едет;
 - `bot` — токен, введённый на сервере и отмеченный (токен из секретов без отметки мог устареть).
 """
 from __future__ import annotations
 
 import ipaddress
+import json
 import logging
 import re
 from dataclasses import dataclass, field
@@ -31,12 +37,14 @@ from awgbot.agent.slots.model import CHANNEL_PORT, SlotId, Unbuilt
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan import check, check_conf, doc, prints, wgconf
-from awgbot.agent.wire.gwchan.doc import BotSec, EnvKey, LinkConf, MailSec, SectionName, ServerSec, UplinkConf
+from awgbot.agent.wire.gwchan.doc import (BotSec, EnvKey, LinkConf, MailNone, MailSec, SectionName, ServerSec,
+                                          UplinkConf, WatchPut)
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import CfgWhy
 from awgbot.agent.wire.ident import Entry
 from awgbot.agent.wire.keys import pubkey_of
 from awgbot.common.allowedips import ALLOWED_MAX, entry_fits
+from awgbot.common.clock import load as zone_of
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.slots")
@@ -45,6 +53,20 @@ KEEPALIVE_DEFAULT: Final = "25-35"
 _NAME: Final = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _KEEPALIVE: Final = re.compile(r"\d{1,5}(-\d{1,5})?")
 _ENV_WIDE: Final = frozenset({"peer_net_public", "peer_net_host", "peer_net_overlap", "lan_subnets"})
+# раздел `watch`: ключ настройки шлюза → ключ настройки сервера, чьё действующее значение едет. Пояс показа
+# (`app.timezone`) — не ключом: пустой ключ сервера значит «пояс хоста сервера», и шлюзу едет имя действующего пояса
+WATCH_ZONE: Final = "app.timezone"
+WATCH_FROM: Final[Mapping[str, str]] = {
+    "app.gateway.monitor_minutes": "app.scheduler.monitor_minutes",
+    "app.monitoring.alert_streak": "app.monitoring.alert_streak",
+    "app.gateway.link_alert_loud": "app.monitoring.service_failure_alert_loud",
+    "resource_alerts.enabled": "resource_alerts.enabled",
+    "resource_alerts.thresholds_percent.cpu": "resource_alerts.thresholds_percent.cpu",
+    "resource_alerts.thresholds_percent.ram": "resource_alerts.thresholds_percent.ram",
+    "resource_alerts.thresholds_percent.disk": "resource_alerts.thresholds_percent.disk",
+    "app.gateway.temp_alert_c": "app.gateway.temp_alert_c",
+    "notifications.email_fallback": "notifications.email_fallback",
+}
 T = TypeVar("T")
 
 
@@ -210,12 +232,45 @@ def admin(ctx: Ctx) -> tuple[Entry, ...] | None:
         return None
 
 
-def mail(ctx: Ctx) -> MailSec | None:
-    got = ctx.mail.secret()
-    if got is None:
+def mail(ctx: Ctx) -> MailSec | MailNone | None:
+    """Раздел `mail`: ящик сервера; не настроен — «ящика нет» (шлюз снимет свой); не прочитан — раздела нет:
+    «не знаю» не снимает ящик шлюза."""
+    try:
+        got = ctx.mail.secret()
+    except Exception as e:                                # noqa: BLE001 — ящик не прочитан: раздела нет
+        if ctx.live.tell_once(f"cfg_mail:{type(e).__name__}"):
+            log.warning("slots: ящик сервера не прочитан — почта шлюзам не едет: %s", e)
         return None
+    if got is None:
+        return doc.NO_MAIL
     return MailSec(login=str(got.login), password=str(got.password), imap_host=str(got.imap_host),
                    imap_port=int(got.imap_port), smtp_host=str(got.smtp_host), smtp_port=int(got.smtp_port))
+
+
+def watch(ctx: Ctx) -> WatchPut | None:
+    """Раздел `watch` — значения сервера по `WATCH_FROM` и пояс показа (имя пояса, которого нет в базе поясов, —
+    пусто: шлюз считает в поясе своего хоста). Хоть одно значение не прочитано или раздел не прошёл бы проверку
+    шлюза — раздела нет: своё на шлюзе не трогается."""
+    try:
+        held = {h.key: json.loads(h.value) for h in ctx.settings.values(list(WATCH_FROM.values()))}
+        zone = str(ctx.settings.zone().name)
+    except Exception as e:                                # noqa: BLE001 — настройки не прочитаны: раздела нет
+        if ctx.live.tell_once(f"cfg_watch:{type(e).__name__}"):
+            log.warning("slots: настройки наблюдения шлюзам не едут — не прочитаны: %s", e)
+        return None
+    raw: dict[str, Json] = {WATCH_ZONE: zone if zone_of(zone) is not None else ""}
+    for key, src in WATCH_FROM.items():
+        if src not in held:
+            if ctx.live.tell_once(f"cfg_watch_missing:{src}"):
+                log.warning("slots: настройки наблюдения шлюзам не едут — нет значения %s", src)
+            return None
+        raw[key] = held[src]
+    try:
+        return check.check_watch(raw)
+    except check.CfgRefused as e:
+        if ctx.live.tell_once(f"cfg_watch_refused:{e.code}:{e.key}"):
+            log.warning("slots: настройки наблюдения шлюзам не едут: %s %s", e.code, e.key)
+        return None
 
 
 def bot(ctx: Ctx, slot: int) -> BotSec | None:
@@ -243,11 +298,14 @@ def section_prints(sections: Mapping[SectionName, object]) -> dict[SectionName, 
         elif name == "env":
             assert isinstance(sec, Mapping)
             out[name] = prints.env_print(sec)
+        elif name == "watch":
+            assert isinstance(sec, Mapping)
+            out[name] = prints.watch_print(sec)
         elif isinstance(sec, LinkConf):
             out[name] = prints.link_print(sec.conf)
         elif isinstance(sec, UplinkConf):
             out[name] = prints.uplink_print(sec)
-        elif isinstance(sec, MailSec):
+        elif isinstance(sec, (MailSec, MailNone)):
             out[name] = prints.mail_print(sec)
         elif isinstance(sec, BotSec):
             out[name] = prints.bot_print(sec)
@@ -274,7 +332,7 @@ def want(ctx: Ctx, row: SlotRow) -> Want:
     if up is not None or not up_ok:
         out.errs["uplink"] = None if up_ok else "conf"
     secs: dict[SectionName, object | None] = {
-        "server": server(ctx), "env": env, "link": link, "mail": mail(ctx), "admin": admin(ctx),
+        "server": server(ctx), "env": env, "link": link, "mail": mail(ctx), "watch": watch(ctx), "admin": admin(ctx),
         "bot": bot(ctx, row.id), "uplink": up}
     out.sections = {k: v for k, v in secs.items() if v is not None}
     out.prints = section_prints(out.sections)
@@ -286,8 +344,11 @@ def body(gen: int, digest: str, sections: Mapping[SectionName, object]) -> dict[
     """Тело слова `cfg`: поколение, отпечаток, разделы, которые у сервера есть."""
     def sec(name: SectionName) -> object:
         return sections.get(name)
+    got_mail = sec("mail")
     built = doc.Doc(gen=int(gen), hash=digest, server=_as(ServerSec, sec("server")), env=_env_of(sec("env")),
-                    link=_as(LinkConf, sec("link")), mail=_as(MailSec, sec("mail")), admin=_admin_of(sec("admin")),
+                    link=_as(LinkConf, sec("link")),
+                    mail=got_mail if isinstance(got_mail, (MailSec, MailNone)) else None,
+                    watch=_watch_of(sec("watch")), admin=_admin_of(sec("admin")),
                     bot=_as(BotSec, sec("bot")), uplink=_as(UplinkConf, sec("uplink")))
     return dict(doc.build(built))
 
@@ -311,9 +372,13 @@ def _env_of(value: object) -> Mapping[EnvKey, str] | None:
     return value if isinstance(value, Mapping) else None
 
 
+def _watch_of(value: object) -> WatchPut | None:
+    return value if isinstance(value, Mapping) else None
+
+
 def _admin_of(value: object) -> tuple[Entry, ...] | None:
     return value if isinstance(value, tuple) else None
 
 
-__all__ = ["KEEPALIVE_DEFAULT", "Want", "admin", "admin_ips", "body", "bot",
-           "issued", "mail", "section_prints", "server", "uplink_fp", "want"]
+__all__ = ["KEEPALIVE_DEFAULT", "WATCH_FROM", "WATCH_ZONE", "Want", "admin", "admin_ips", "body", "bot",
+           "issued", "mail", "section_prints", "server", "uplink_fp", "want", "watch"]

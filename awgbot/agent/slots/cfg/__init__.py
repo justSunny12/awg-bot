@@ -24,7 +24,7 @@ from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out
 from awgbot.agent.slots.cfg import ack, chport, desired, doc, drift
-from awgbot.agent.slots.model import CHANNEL_PORT, Cfg, ChannelPorts, Drift, OldUplink, SlotId
+from awgbot.agent.slots.model import CHANNEL_PORT, TEMP_ALERT_C, Cfg, ChannelPorts, Drift, OldUplink, SlotId
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire.gwchan.kinds import Message
 from awgbot.proto.types import Moment
@@ -133,7 +133,9 @@ class Part:
         self.deliver(slot)
 
     def reacts(self) -> Mapping[str, Callable[[], None]]:
-        return {CHANNEL_PORT.key: self._port_moved}
+        # порог температуры шлюзов едет в разделе наблюдения: смена — пересчёт и доставка сразу (прочие ключи раздела
+        # — чужие: их запись будит такт доставки, `jobs.DELIVER_WAKE`)
+        return {CHANNEL_PORT.key: self._port_moved, TEMP_ALERT_C.key: lambda: self._settle_deliver(None)}
 
     def _port_moved(self) -> None:
         """Порт канала сменили: прежний остаётся в слушателях, новый уходит шлюзам в разделе `env`."""

@@ -4,7 +4,7 @@
 
 - `Part` — порт `gw.channel.Part`: входящее `cfg` — проверить, применить, поставить `cfg_ack` в очередь канала;
   полей `hello` нет (отпечатки стоящего едут снимком — `prints`).
-- `Asker` — порт `gw.ask.Asker`: вопросы разделов `uplink`, `admin`, `mail` и ответ человека на них.
+- `Asker` — порт `gw.ask.Asker`: вопросы разделов `uplink`, `admin` и ответ человека на них.
 - `Past` — порт `gw.join.Past`: новая команда подключения снимает вопросы прежнего сервера (как снятые сервером).
   Памятки «оставить своё» и памятка применённого документа не трогаются: они о стоящем на шлюзе, а не о сервере, и
   новый сервер, прислав то же значение, спросит или отклонит его по тем же правилам.
@@ -32,7 +32,7 @@ from awgbot.proto.types import Port
 
 log = logging.getLogger("awgbot.agent.gw.cfg")
 
-SECTIONS: Final[tuple[Section, ...]] = ("uplink", "admin", "mail")
+SECTIONS: Final[tuple[Section, ...]] = ("uplink", "admin")
 
 
 def _ctx(api: Api) -> Ctx:

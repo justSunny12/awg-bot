@@ -129,11 +129,11 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     slot_secrets = [s.key for s in (*slots_model.BOT_TOKENS, *slots_model.JOIN_BOT_TOKENS)]
     slots = slots_build.build(of("slots"), host=slots_core.Core(host),
                               secrets=EnvFile(conf / PATH_IN_PART, slot_secrets, read_only=site.read_only),
-                              identity=identity.api, mail=mail.api, telegram=telegram.api, health=health.api,
-                              users=users.api, devices=devices.api, peers=peers.api, resolver=resolver.api,
-                              configs=configs.api, traffic=slots_traffic, policy=slots_policy, filter=slots_filter,
-                              releases=slots_releases, riders=slots_riders, feeds_path=data / slots_build.FEEDS,
-                              names=slots_net.Dns(), transport=Tcp())
+                              identity=identity.api, mail=mail.api, settings_api=settings.api, telegram=telegram.api,
+                              health=health.api, users=users.api, devices=devices.api, peers=peers.api,
+                              resolver=resolver.api, configs=configs.api, traffic=slots_traffic,
+                              policy=slots_policy, filter=slots_filter, releases=slots_releases, riders=slots_riders,
+                              feeds_path=data / slots_build.FEEDS, names=slots_net.Dns(), transport=Tcp())
     nat: Bind[routing_needs.Nat] = Bind("routing.nat")
     provisioning: Bind[routing_needs.Provisioning] = Bind("routing.provisioning")
     routing = routing_build.build(of("routing"), host=routing_core.Core(host), users=users.api, devices=devices.api,

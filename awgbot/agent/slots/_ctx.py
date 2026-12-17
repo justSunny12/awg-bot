@@ -26,6 +26,7 @@ from awgbot.agent.kernel.wiring import Bind, Role
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
+from awgbot.agent.settings import api as settings_api
 from awgbot.agent.slots._host import Host
 from awgbot.agent.slots._net import Names
 from awgbot.agent.slots._ports import BotPart, CfgPart, ChannelPart, GwPart, JoinPart, LanPart, LinkPart, RekeyPart
@@ -61,6 +62,7 @@ class Ctx:
     host: Host
     identity: identity_api.Api
     mail: mail_api.Api
+    settings: settings_api.Api
     telegram: telegram_api.Api
     health: health_api.Api
     users: users_api.Api

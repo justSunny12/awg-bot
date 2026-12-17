@@ -101,6 +101,8 @@ def section_prints(d: doc.Doc) -> dict[str, str]:
         out["link"] = prints.link_print(d.link.conf)
     if d.mail is not None:
         out["mail"] = prints.mail_print(d.mail)
+    if d.watch is not None:
+        out["watch"] = prints.watch_print(d.watch)
     if d.admin is not None:
         out["admin"] = prints.admin_print(d.admin)
     if d.bot is not None:
