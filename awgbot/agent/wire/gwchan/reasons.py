@@ -46,7 +46,7 @@ CfgWhy = Literal[
 ListsWhy = Literal["off", "damaged", "write", "host", "unknown"]         # VPN-транзит выключен / фиды повреждены / …
 OwnWhy = Literal["off", "write", "host", "no_helper", "unknown"]
 SvcWhy = Literal["off", "write", "host", "form", "unknown"]             # form — запись не по форме (core.dns.model.shaped)
-RekeyWhy = Literal["busy", "conf", "link_down", "declined", "host", "unknown"]   # busy — идёт другая смена ключей
+RekeyWhy = Literal["busy", "conf", "link_down", "host", "unknown"]   # busy — идёт другая смена ключей
 # коды отказа ступени обновления шлюза (перечень — `gw.upd`). `busy` — идёт другое обновление или установка:
 # другая команда сервера (`k` — её цель) либо установщик занят (`k` пусто); `rekey` — идёт смена ключей линка.
 # `k` — установленный выпуск (`older`: цель старше — обновление только вперёд), линия цели (`line`: цель другой

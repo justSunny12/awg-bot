@@ -3,10 +3,13 @@
 
 Новые ключи, PSK и обфускацию обеих сторон рождает служба хоста на шаге `link.slot_rekey(stage)`; живые не
 трогаются, пока шлюз не согласится. Шлюзовая сторона новых ключей (`link.slot_side(next)`) едет шлюзу словом
-`link_next`; в сессии сопряжения — под ключом сопряжения (это делает часть сопряжения). Согласие (`link_ack ready`)
+`link_next`; в сессии сопряжения — под ключом сопряжения (это делает часть сопряжения). Шлюз, не ответивший на
+приглашение в живой сессии (не прочитал стоящий конфиг линка и ждёт повтора), получает его снова через
+`OFFER_RESEND_S`. Согласие (`link_ack ready`)
 → `link_go` в сокет → через `COMMIT_DELAY_S` (такт `slots.rekey_commit` по просьбе планировщику) сторона сервера
 на новых ключах (`commit`), сессия на прежних ключах закрывается: шлюз приходит `hello` новым ключом, и это и есть фиксация — ДО любого слова сервера в этой сессии
-(шлюз закрепляет выбор по первому слову). Не вышло переключиться — прежние ключи назад.
+(шлюз закрепляет выбор по первому слову). Не вышло переключиться — прежние ключи назад. Отказ шлюза — всегда
+отказ: причина не названа — `unknown`.
 """
 from __future__ import annotations
 
@@ -40,9 +43,10 @@ _JOIN_LIVE = frozenset({"waiting", "connected", "accepted", "closing"})   # сл
 
 @dataclass
 class Mem:
-    """Память процесса смены ключей: чей `link_next` уже ушёл нынешней сессии слота (тот же номер второй раз в ту
-    же сессию не шлётся: шлюз, спросивший человека, второй раз не спросит), когда I1 сервера не прочитался."""
-    sent: dict[int, str] = field(default_factory=dict)
+    """Память процесса смены ключей: чей `link_next` и когда (часы процесса) уже ушёл нынешней сессии слота — тот
+    же номер в ту же сессию повторяется не раньше `OFFER_RESEND_S` (шлюз на него промолчал); когда I1 сервера не
+    прочитался."""
+    sent: dict[int, tuple[str, float]] = field(default_factory=dict)
     i1_failed_at: float | None = None
     # I1 шлюзовой стороны по слотам: (отметка, когда прочитан, значение) — такт I1 не читает секрет линка каждые 30 с
     link_i1: dict[int, tuple[tuple[str, ...], float, str]] = field(default_factory=dict)
@@ -179,10 +183,10 @@ def stage(ctx: Ctx, mem: Mem, slot: int, auto: str = "") -> dict[str, Json]:
 
 def next_body(ctx: Ctx, slot: int) -> dict[str, Json] | None:
     """Тело `link_next` (`conf` — открытым текстом; сопряжение запечатывает его само): смена ждёт шлюза
-    (`staged`, `asked`); иначе или шлюзовая сторона не прочиталась — `None`."""
+    (`staged`); иначе или шлюзовая сторона не прочиталась — `None`."""
     rec = _rec.get(ctx, slot)
     row = ctx.store.rows.get(int(slot))
-    if row is None or rec.get("state") not in ("staged", "asked"):
+    if row is None or rec.get("state") != "staged":
         return None
     try:
         text, fp = next_conf(ctx, row)
@@ -196,17 +200,23 @@ def next_body(ctx: Ctx, slot: int) -> dict[str, Json] | None:
 
 
 def offers(ctx: Ctx, mem: Mem, slot: int) -> list[Out]:
-    """`link_next` обычной сессии: смена ждёт шлюза и этой сессии ещё не уходила (смену после кода сопряжения
-    везёт часть сопряжения)."""
+    """`link_next` обычной сессии: смена ждёт шлюза, а этой сессии она не уходила или ушла не меньше
+    `OFFER_RESEND_S` назад без ответа (смену после кода сопряжения везёт часть сопряжения)."""
     rec = _rec.get(ctx, slot)
     if rec.get("auto") == "join":
         return []
-    if rec.get("id") and mem.sent.get(int(slot)) == str(rec["id"]):
-        return []                                         # этой смене уже ушло: секрет у службы хоста не читаем
+    now = ctx.monotonic()
+
+    def fresh(rid: str) -> bool:
+        got = mem.sent.get(int(slot))
+        return got is not None and got[0] == rid and now - got[1] < _rec.OFFER_RESEND_S
+
+    if rec.get("id") and fresh(str(rec["id"])):
+        return []                                         # этой смене ушло недавно: секрет у службы хоста не читаем
     body = next_body(ctx, slot)
-    if body is None or mem.sent.get(int(slot)) == body["id"]:
+    if body is None or fresh(str(body["id"])):
         return []
-    mem.sent[int(slot)] = str(body["id"])
+    mem.sent[int(slot)] = (str(body["id"]), now)
     return [("link_next", body)]
 
 
@@ -227,18 +237,15 @@ def deliver(ctx: Ctx, mem: Mem, slot: int) -> bool:
 
 # ── ответ шлюза и переключение ───────────────────────────────────────────────
 def ack(ctx: Ctx, mem: Mem, slot: int, body: Mapping[str, Json]) -> None:
-    """`link_ack`: `asked` — шлюз спросил человека; `ready` — `link_go` и переключение; `declined` — снято (а если
-    сторона сервера уже переключалась — прежние ключи сразу, не по сроку)."""
+    """`link_ack`: `ready` — `link_go` и переключение; `declined` — снято (а если сторона сервера уже переключалась —
+    прежние ключи сразу, не по сроку)."""
     go_id = ""
     with ctx.live.lock:
         rec = _rec.get(ctx, slot)
         if not rec or rec.get("id") != str(body.get("id") or ""):
             return
         state, cur = str(body.get("state") or ""), str(rec.get("state") or "")
-        if state == "asked" and cur == "staged":
-            _asked(ctx, slot, rec)
-            return
-        if state == "ready" and cur in ("staged", "asked"):
+        if state == "ready" and cur == "staged":
             go_id = str(rec["id"])
         elif state == "declined" and cur in _rec.BUSY:
             _declined(ctx, slot, rec, body.get("why"))
@@ -256,31 +263,22 @@ def ack(ctx: Ctx, mem: Mem, slot: int, body: Mapping[str, Json]) -> None:
         _slot.later("переключение ключей", lambda: ctx.timer.after(slot_jobs.REKEY_COMMIT, _rec.COMMIT_DELAY_S))
 
 
-def _asked(ctx: Ctx, slot: int, rec: dict[str, Json]) -> None:
-    """Шлюз спросил человека: запись (вопрос задаёт бот шлюза, сервер его событием не называет)."""
-    rec["state"] = "asked"
-    _rec.put(ctx, slot, rec)
-
-
 def _declined(ctx: Ctx, slot: int, rec: dict[str, Json], why_raw: Json) -> None:
+    """Отказ шлюза: новые ключи прочь (сторона сервера переключалась — прежние назад), запись отказа и итог. Причина
+    не названа или не из перечня — `unknown`: шлюз отказывает без причины, только повторяя отказ, причину которого
+    не сохранил."""
     row = ctx.store.rows.get(int(slot))
-    why = reasons.parse_reason("rekey", why_raw) if why_raw is not None else None
+    why = reasons.parse_reason("rekey", why_raw)
     switched, committed = rec.get("state") == "switched", bool(rec.get("committed"))
     if row is not None:
         step_quiet(ctx, row, "revert" if switched and committed else "drop")
-    out: dict[str, Json] = {"state": "declined", "at": str(ctx.clock.moment()), "auto": str(rec.get("auto") or "")}
-    if why is not None:
-        out["why"] = why.c
+    out: dict[str, Json] = {"state": "declined", "at": str(ctx.clock.moment()), "auto": str(rec.get("auto") or ""),
+                            "why": why.c}
     with ctx.store.tx():
         _rec.put(ctx, slot, out)
-        extra = {"reason": why.c, "os": sys_text(why.d or "", OS_TEXT_MAX)} if why is not None else {}
-        if switched:
-            # шлюз не поднял линк на новых ключах после `link_go`
-            _rec.emit(ctx, ev.evt_gateway_rekey_failed, "not_raised", rec, slot, extra=extra)
-        elif why is not None and why.c != "declined":
-            _rec.emit(ctx, ev.evt_gateway_rekey_failed, "refused", rec, slot, extra=extra)
-        else:
-            _rec.emit(ctx, ev.evt_gateway_rekey_declined, "", rec, slot)      # решение человека на шлюзе
+        # после `link_go` — шлюз не поднял линк на новых ключах; до него — новые ключи не принял
+        _rec.emit(ctx, ev.evt_gateway_rekey_failed, "not_raised" if switched else "refused", rec, slot,
+                  extra={"reason": why.c, "os": sys_text(why.d or "", OS_TEXT_MAX)})
     if switched and committed and row is not None:
         _rec.restarted(ctx, slot, row.link_if)
 
@@ -289,7 +287,7 @@ def go(ctx: Ctx, slot: int, rid: str) -> bool:
     """`link_go` ушёл в сокет: дальше — переключение стороны сервера и срок `SWITCH_S`."""
     with ctx.live.lock:
         rec = _rec.get(ctx, slot)
-        if rec.get("id") != rid or rec.get("state") not in ("staged", "asked"):
+        if rec.get("id") != rid or rec.get("state") != "staged":
             return False
         rec.update(state="switched", go_at=str(ctx.clock.moment()), committed=False)
         _rec.put(ctx, slot, rec)

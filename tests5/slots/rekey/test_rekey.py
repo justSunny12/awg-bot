@@ -36,7 +36,7 @@ def test_the_new_keys_are_staged_beside_the_live_ones(w):
     got = _rekey(w)
     assert link_steps(w, link_name(1)) == [("link.slot_rekey", "stage")], "сервер переключил линк без согласия шлюза"
     assert got.sent is False, "предложение «ушло» шлюзу, которого нет на связи"
-    assert got.rekey.busy is True and got.rekey.stage in ("staged", "asked")
+    assert got.rekey.busy is True and got.rekey.stage == "staged"
     assert got.rekey.auto == "", "ручная смена названа сменой без вопроса"
 
 
@@ -59,6 +59,24 @@ def test_the_state_reads_the_change_in_progress(w):
     assert w.slots.rekey_state(1) == started.rekey
     assert w.slots.link(1).rekey == started.rekey
     assert w.slots.rekey_state(1).since is not None
+
+
+def test_a_record_of_a_stage_that_is_gone_is_not_a_change(w):
+    """Запись стадии `asked` (сборка, где шлюз спрашивал человека): смена не идёт, шлюзу не предлагается, согласие
+    на неё не переключает, новую начать можно — она запись перезаписывает."""
+    from ..join._make import Session, first_of
+    gw = w.slot(1)
+    ctx = w.built.api._ctx
+    with ctx.store.tx():
+        ctx.store.state.put_json("gwlink_rekey", {"id": "a" * 12, "state": "asked", "fp": "f" * 16,
+                                                  "at": w.clock.moment(), "auto": "", "i1": ""}, 1)
+    got = w.slots.rekey_state(1)
+    assert got.busy is False and got.stage == ""
+    s = Session(w, gw, 1)
+    assert [m for m in s.send(gw.hello()) if m.kind == "link_next"] == []
+    assert [m for m in s.send(gw.word("link_ack", {"id": "a" * 12, "state": "ready"})) if m.kind == "link_go"] == []
+    started = _rekey(w)
+    assert started.rekey.stage == "staged" and first_of(s.read(), "link_next").body["id"] != "a" * 12
 
 
 def test_one_change_at_a_time_on_the_server(w):

@@ -1,6 +1,7 @@
 """store.py — хранилище модуля gw.rekey (ключи `st_gw_rekey`).
 
-- `state` — запись перехода (JSON): `id`, `phase` (`ready | switched | back | declined`), `fp`
+- `state` — запись перехода (JSON): `id`, `phase` (`ready | switched | back | declined`; у `declined` — `why`, код
+  причины для повтора), `fp`
   (отпечаток новых ключей), `auto`, `at` (секунды эпохи: от них сроки
   принятых ключей и метки отказа), `go_at` (пришёл `link_go`), `switched_at` (конфиг
   перехода встал: от него срок ответа сервера), `pending` (конфиг перехода ещё не поставлен — обвязка была занята

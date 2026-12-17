@@ -66,10 +66,6 @@ def rekey_not_raised(link: str, why: str, os: str = "") -> str:
                  os)
 
 
-def rekey_declined(link: str) -> str:
-    return f"🔑 {link}: смену ключей линка отклонили на шлюзе"
-
-
 def rekey_refused(link: str, why: str, os: str = "") -> str:
     """`why` — причина словами (разметка; пусто — слов нет), `os` — строка текста системы."""
     return lines(f"⚠️ {link}: шлюз не принял новые ключи линка: {why or 'причина не названа'}", os)
@@ -84,7 +80,7 @@ def rekey_done(link: str) -> str:
 
 
 def rekey_expired(link: str) -> str:
-    return f"🔑 {link}: смена ключей линка отменена — за сутки её не подтвердили"
+    return f"🔑 {link}: смена ключей линка отменена — шлюз за сутки не ответил"
 
 
 def rekey_timeout(link: str) -> str:
@@ -265,11 +261,6 @@ def _rekey_timeout(s: Shown) -> str:
 @template(ev.evt_gateway_rekey_failed, variants=["restart"])
 def _rekey_restart(s: Shown) -> str:
     return rekey_restart(_link(s))
-
-
-@template(ev.evt_gateway_rekey_declined)
-def _rekey_declined(s: Shown) -> str:
-    return rekey_declined(_link(s))
 
 
 @template(ev.evt_gateway_rekey_done)

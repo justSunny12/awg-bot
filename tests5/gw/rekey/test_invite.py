@@ -93,13 +93,34 @@ def _refused(w):
     assert w.p.api.state().phase == "declined"
 
 
-def test_a_refusal_is_remembered_for_a_day_and_then_forgotten(w):
-    """Ключи не встали — тот же номер ещё сутки получает отказ без работы; потом — принимается снова."""
+@pytest.mark.parametrize("why", [None, "declined", 7], ids=["former_mark", "former_code", "not_a_code"])
+def test_a_mark_without_a_known_code_repeats_the_refusal_without_a_reason(w, why):
+    """Метка отказа без кода (прежнего вида) или с кодом вне перечня: повтор номера — отказ без причины (сервер
+    прочтёт `unknown`), ответ не падает."""
+    from awgbot.agent.gw.rekey.store import Store
     _refused(w)
+    store = Store(w.st.kernel, clock=w.st.clock.clock)
+    rec = dict(store.rec())
+    rec.pop("why", None)
+    if why is not None:
+        rec["why"] = why
+    with store.tx():
+        store.put(rec)
+    w.p.word("link_next", next_word())
+    last = w.scene.said("link_ack")[-1]
+    assert last["state"] == "declined" and "why" not in last
+
+
+def test_a_refusal_is_remembered_for_a_day_and_then_forgotten(w):
+    """Ключи не встали — тот же номер ещё сутки получает тот же отказ (с кодом причины) без работы; потом —
+    принимается снова."""
+    _refused(w)
+    first = w.scene.acks()[-1]
+    assert first[1] == "declined" and first[2] not in ("", "unknown")
     w.st.clock.shift(seconds=rekey_model.DECLINED_KEEP_S - 60)
     w.p.tick()
     w.p.word("link_next", next_word())
-    assert w.scene.acks()[-1][:2] == (RID, "declined"), "отказ забыт раньше суток"
+    assert w.scene.acks()[-1] == first, "повтор отказа без той же причины или отказ забыт раньше суток"
     assert len(w.scene.switches) == 1, "повтор отказанного номера снова переставлял линк"
     w.st.clock.shift(seconds=120)
     w.p.tick()

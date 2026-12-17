@@ -1,9 +1,10 @@
-"""Срывы смены ключей линка (`evt_gateway_rekey_failed`: `not_raised`, `refused`, `timeout`, `restart`); вопрос о
-ключах задаёт бот шлюза — сервер о нём не говорит.
+"""Срывы смены ключей линка (`evt_gateway_rekey_failed`: `not_raised`, `refused`, `timeout`, `restart`); отказ шлюза —
+всегда срыв, причина не названа — `unknown`.
 
 Цена ошибки: шлюз не поднял линк на новых ключах, а сервер остался на них — линк без связи до приезда человека;
-срыв сказан не тем словом (отказ шлюза как решение человека) или не один раз; посреди переключения сервер
-перезапустился и молча остался на ключах, которых у шлюза может не быть; сервер дублирует вопрос бота шлюза.
+отказ шлюза без причины прошёл молча или оставил новые ключи; срыв сказан не один раз; посреди переключения сервер
+перезапустился и молча остался на ключах, которых у шлюза может не быть; слово прежнего вида (`asked`) сдвинуло
+смену.
 """
 from __future__ import annotations
 
@@ -11,10 +12,10 @@ import pytest
 
 from awgbot.agent.wire.gwchan import reasons
 
-from .._make import link_name
+from .._make import link_name, raw_word
 from ..join._make import Session, fields, first_of, link_steps
 
-FAILED, DECLINED = "evt_gateway_rekey_failed", "evt_gateway_rekey_declined"
+FAILED = "evt_gateway_rekey_failed"
 SWITCH_S = 180                                  # после `link_go` — столько ждём `hello` новым ключом (как в 4.2.0)
 
 
@@ -39,31 +40,50 @@ def _failed(w):
     return [(e.variant, fields(e)) for e in w.events("slots").of(FAILED)]
 
 
-def _ack(gw, nxt, state, why=None):
+def _ack(gw, nxt, state, why=None, raw=None):
     body = {"id": nxt.body["id"], "state": state}
     if why is not None:
         body["why"] = reasons.pack_reason("rekey", reasons.Reason(why))
+    if raw is not None:
+        body["why"] = raw
     return gw.word("link_ack", body)
 
 
 # ── отказы шлюза ─────────────────────────────────────────────────────────────
 
-def test_a_refusal_with_a_code_is_a_failure_not_a_decision(w):
-    """`declined` с кодом причины, отличным от `declined`, — отказ шлюза (`refused`), а не решение человека."""
+def test_a_refusal_with_a_code_is_a_failure(w):
+    """`declined` до `link_go` — отказ шлюза (`refused`) с его кодом, новые ключи прочь."""
     gw, s, nxt = _offered(w)
     w.trail.clear()
     s.send(_ack(gw, nxt, "declined", "conf"))
     assert _failed(w) == [("refused", {"slot": 1, "reason": "conf"})]
-    assert w.events("slots").of(DECLINED) == []
     assert ("link.slot_rekey", "drop") in link_steps(w, link_name(1))
     assert w.slots.rekey_state(1).stage == "declined"
 
 
-def test_a_declined_code_is_the_decision_of_a_person(w):
+@pytest.mark.parametrize("raw", [None, {"c": "declined"}, "conf"], ids=["none", "former_code", "not_a_reason"])
+def test_a_refusal_without_a_known_reason_is_a_failure_with_unknown(w, raw):
+    """Причины нет (повтор отказа, причину которого шлюз не сохранил), код вне перечня или не словарь — тот же
+    срыв `refused` с `unknown`: новые ключи прочь, смена не идёт, сервер свободен для новой."""
     gw, s, nxt = _offered(w)
-    s.send(_ack(gw, nxt, "declined", "declined"))
-    assert [fields(e) for e in w.events("slots").of(DECLINED)] == [{"slot": 1}]
-    assert _failed(w) == []
+    w.trail.clear()
+    s.send(_ack(gw, nxt, "declined", raw=raw))
+    assert [(v, f["slot"], f["reason"]) for v, f in _failed(w)] == [("refused", 1, "unknown")]
+    steps = link_steps(w, link_name(1))
+    assert ("link.slot_rekey", "drop") in steps and ("link.slot_rekey", "commit") not in steps
+    got = w.slots.rekey_state(1)
+    assert got.stage == "declined" and got.busy is False
+
+
+def test_a_refusal_without_a_reason_after_the_switch_is_not_raised(w):
+    """`declined` без причины после `link_go`: новые ключи прочь, срыв `not_raised` с `unknown`, переключения нет."""
+    gw, s, nxt = _switched(w)
+    w.trail.clear()
+    s.send(_ack(gw, nxt, "declined"))
+    assert [(v, f["reason"]) for v, f in _failed(w)] == [("not_raised", "unknown")]
+    assert ("link.slot_rekey", "drop") in link_steps(w, link_name(1))
+    w.due()
+    assert ("link.slot_rekey", "commit") not in link_steps(w, link_name(1)), "переключился после отказа шлюза"
 
 
 def test_a_gateway_that_did_not_raise_the_new_keys_before_the_switch(w):
@@ -120,21 +140,19 @@ def test_a_change_without_asking_fails_silently(make):
             break
     assert got and got[0].body.get("auto") == "i1"
     s.send(_ack(gw, got[0], "declined", "conf"))
-    assert _failed(w) == [] and w.events("slots").of(DECLINED) == []
+    assert _failed(w) == []
 
 
-# ── шлюз спросил человека ────────────────────────────────────────────────────
+# ── слово прежнего вида ──────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("adapters", [[{"p": "telegram", "handle": "gw_snap_bot", "name": "Gw snap"}], []])
-def test_a_gateway_asks_in_its_own_chat_and_the_server_says_nothing(w, adapters):
-    """Вопрос о ключах задаёт бот шлюза — работает он или нет (адаптера в снимке нет): сервер за шлюз не говорит."""
-    gw = w.slot(1)
-    s = Session(w, gw, 1)
-    s.send(gw.hello())
-    s.send(gw.snap(adapters=adapters))
-    with w.acts():
-        w.slots.rekey(1)
-    nxt = first_of(s.read(), "link_next")
-    s.send(_ack(gw, nxt, "asked"))
-    assert [k for k, _ in w.events("slots").kinds() if "answer" in k] == [], "сервер сказал за шлюз"
-    assert w.events("slots").withdrawn == []
+def test_an_asked_answer_is_not_a_word_and_changes_nothing(w):
+    """`link_ack asked` (сборка, где шлюз спрашивал человека) не по форме: смена ждёт шлюза как прежде, ни шага
+    службы хоста, ни события; сессия цела — ответ `ready` в ней же ведёт к переключению."""
+    gw, s, nxt = _offered(w)
+    w.trail.clear()
+    s.send(raw_word(gw, "link_ack", {"id": nxt.body["id"], "state": "asked"}))
+    got = w.slots.rekey_state(1)
+    assert got.stage == "staged" and got.busy is True
+    assert link_steps(w, link_name(1)) == [] and w.events("slots").kinds() == []
+    assert not s.conn.closed
+    assert first_of(s.send(_ack(gw, nxt, "ready")), "link_go").body["id"] == nxt.body["id"]

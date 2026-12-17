@@ -83,7 +83,7 @@ def test_value_lists():
     assert kinds.JOIN_WHY == ("gone", "bad", "sessions", "code", "cancel", "expired")
     assert "version" not in kinds.JOIN_WHY, "отказ «версия» сопряжения заменён словом need_release"
     assert kinds.KEEP_WHY == ("same", "device") and kinds.ASK_WHAT == ("snap",)
-    assert kinds.REKEY_ACK == ("asked", "ready", "declined") and kinds.REKEY_KEYS == ("new", "old")
+    assert kinds.REKEY_ACK == ("ready", "declined") and kinds.REKEY_KEYS == ("new", "old")
     assert kinds.UPD_WHY == ("fleet", "catchup") and kinds.REKEY_AUTO == ("i1", "join")
 
 

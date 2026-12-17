@@ -1,7 +1,7 @@
 """_terms.py — смена ключей линка: сроки по такту живости, возврат на старте, отзыв администратором, снятие
 перехода другим путём (уход слота, замена устройства), кому смену можно предложить.
 
-Сроки (как в 4.2.0): сутки без решения — переход снят, шлюзу отзыв; `SWITCH_S` после `link_go` без `hello`
+Сроки (как в 4.2.0): сутки без ответа шлюза на приглашение — переход снят, шлюзу отзыв; `SWITCH_S` после `link_go` без `hello`
 новым ключом — прежние ключи (шлюз найдёт их сам поиском); отказ шлюза держится строкой карточки сутки. Старт
 посреди переключения: что стало со шлюзом, сервер знать не может — прежние ключи на место.
 """
@@ -19,15 +19,16 @@ log = logging.getLogger("awgbot.agent.slots")
 
 
 def tick(ctx: Ctx, mem: _flow.Mem) -> None:
-    """Шаг такта `slots.terms`: сроки, затем отзывы и `link_next` живым обычным сессиям."""
+    """Шаг такта `slots.terms`: сроки, затем отзывы и `link_next` живым обычным сессиям (приглашение без ответа —
+    повтором через `OFFER_RESEND_S`)."""
     cancels: list[tuple[int, str]] = []
     now = ctx.clock.now()
     for row in ctx.store.rows.all():
         with ctx.live.lock:
             rec = _rec.get(ctx, row.id)
             state = rec.get("state")
-            if state in ("staged", "asked", "declined"):
-                hours = _rec.DECLINED_HOURS if state == "declined" else _rec.ASK_HOURS
+            if state in ("staged", "declined"):
+                hours = _rec.DECLINED_HOURS if state == "declined" else _rec.OFFER_HOURS
                 if _flow.age(ctx, now, rec.get("at"), 0) <= hours * 3600:
                     continue
                 if state == "declined":
@@ -77,7 +78,7 @@ def cancel(ctx: Ctx, mem: _flow.Mem, slot: int) -> None:
         row = _slot.row_of(ctx, slot)
         rec = _rec.get(ctx, slot)
         state = rec.get("state")
-        if state not in ("staged", "asked") and not (state == "switched" and not rec.get("committed")):
+        if state != "staged" and not (state == "switched" and not rec.get("committed")):
             return
         _flow.step(ctx, row, "drop")
         rid = str(rec.get("id") or "")

@@ -40,7 +40,7 @@ JoinStep = Literal["issued", "connected", "reconnected", "two_hosts", "wrong_cod
 JoinWait = Literal["ask", "wait", "gone"]                # «ввести код»: можно / шлюз не подключился / заявки нет
 JoinResult = Literal["ok", "format", "wait", "wrong", "refused", "gone", "expired"]
 JoinClose = Literal["cancel", "code", "expired"]         # чем закрыта заявка
-RekeyStage = Literal["", "staged", "asked", "going", "switched", "declined"]
+RekeyStage = Literal["", "staged", "going", "switched", "declined"]
 RekeyAuto = Literal["", "i1", "join"]                    # смена без вопроса: довоз I1 / после кода сопряжения
 RekeyFail = Literal["not_raised", "commit_failed", "timeout", "restart", "refused"]
 BotBad = Literal["form", "server", "taken", "refused", "absent"]   # чем токен не годится (`absent` — его нет)
@@ -119,7 +119,7 @@ class Ping:
 @dataclass(frozen=True)
 class Rekey:
     """Смена ключей линка: стадия, с какого момента, отпечаток новой пары, без вопроса ли она; `busy` — смена
-    идёт и новую начать нельзя (стадии `staged`, `asked`, `going`)."""
+    идёт и новую начать нельзя (стадии `staged`, `going`)."""
     stage: RekeyStage
     since: Moment | None
     print: KeyPrint

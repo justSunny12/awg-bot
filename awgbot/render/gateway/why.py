@@ -111,7 +111,7 @@ APPLY: Final[Mapping[str, tuple[str, Words]]] = {
     "uplink_unnamed": ("host", _same(UNNAMED)),
 }
 
-# код семейства `rekey` → слова; `declined` — своё событие, `unknown` — слов нет
+# код семейства `rekey` → слова; `unknown` — слов нет (причина не названа)
 REKEY: Final[Mapping[str, str]] = {
     "busy": "идёт другая смена ключей",
     "conf": "новые ключи линка не прошли проверку",

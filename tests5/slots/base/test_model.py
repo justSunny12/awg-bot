@@ -116,7 +116,7 @@ def test_the_join_steps_are_the_variants_of_the_join_progress_event():
     ("JoinWait", {"ask", "wait", "gone"}),
     ("JoinResult", {"ok", "format", "wait", "wrong", "refused", "gone", "expired"}),
     ("JoinClose", {"cancel", "code", "expired"}),
-    ("RekeyStage", {"", "staged", "asked", "going", "switched", "declined"}),
+    ("RekeyStage", {"", "staged", "going", "switched", "declined"}),
     ("RekeyAuto", {"", "i1", "join"}),
     ("BotBad", {"form", "server", "taken", "refused", "absent"}),
     ("DeviceBad", {"foreign", "busy", "twin", "no_key", "no_seat", "pool_full"}),

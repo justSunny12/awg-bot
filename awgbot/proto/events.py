@@ -104,7 +104,6 @@ evt_gateway_link_up: Final = "evt_gateway_link_up"
 evt_gateway_notices_unread: Final = "evt_gateway_notices_unread"
 evt_gateway_plumbing_broken: Final = "evt_gateway_plumbing_broken"
 evt_gateway_plumbing_restored: Final = "evt_gateway_plumbing_restored"
-evt_gateway_rekey_declined: Final = "evt_gateway_rekey_declined"
 evt_gateway_rekey_done: Final = "evt_gateway_rekey_done"
 evt_gateway_rekey_expired: Final = "evt_gateway_rekey_expired"
 evt_gateway_rekey_failed: Final = "evt_gateway_rekey_failed"
@@ -260,7 +259,6 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_notices_unread: (),
     evt_gateway_plumbing_broken: (),
     evt_gateway_plumbing_restored: (),
-    evt_gateway_rekey_declined: (),
     evt_gateway_rekey_done: (),
     evt_gateway_rekey_expired: (),
     evt_gateway_rekey_failed: ("not_raised", "commit_failed", "timeout", "restart", "refused"),

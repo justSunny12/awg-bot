@@ -56,7 +56,7 @@ def test_the_fake_link_reads_unknown_apart_from_dead():
 
 def test_said_reads_words_of_both_paths():
     scene = Scene(FakeClock())
-    scene.channel.send("link_ack", {"id": RID, "state": "asked"})
+    scene.channel.send("link_ack", {"id": RID, "state": "ready"})
     scene.channel.queue("link_done", {"id": RID, "ok": True, "keys": "new"})
-    assert scene.acks() == [(RID, "asked", "")]
+    assert scene.acks() == [(RID, "ready", "")]
     assert scene.said("link_done") == [{"id": RID, "ok": True, "keys": "new"}]

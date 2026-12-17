@@ -16,7 +16,8 @@ from awgbot.core.model import Ran
 from .._make import TOKEN, link_name
 from ..join._make import GW_ME, Session, fields, first_of, link_steps
 
-DONE, DECLINED, FAILED = "evt_gateway_rekey_done", "evt_gateway_rekey_declined", "evt_gateway_rekey_failed"
+DONE, FAILED = "evt_gateway_rekey_done", "evt_gateway_rekey_failed"
+RESEND_S = 300                                  # приглашение без ответа в живой сессии — повтор не раньше
 
 
 def _online(w, n=1):
@@ -57,16 +58,47 @@ def test_a_declined_offer_drops_the_new_keys_and_is_told_once(w):
     assert ("link.slot_rekey", "commit") not in steps, "сервер переключился после отказа шлюза"
     assert any(x[0] == "link.slot_rekey" and x[1] in ("drop", "revert") for x in steps)
     assert w.slots.rekey_state(1).busy is False
-    got = w.events("slots").of(DECLINED)
-    assert len(got) == 1 and fields(got[0]) == {"slot": 1}
+    got = w.events("slots").of(FAILED)
+    assert [(e.variant, fields(e)) for e in got] == [("refused", {"slot": 1, "reason": "unknown"})]
 
 
 def test_an_answer_about_another_change_is_ignored(w):
     gw, s, started, nxt = _offered(w)
     w.trail.clear()
     s.send(gw.word("link_ack", {"id": "0" * 12, "state": "declined"}))
-    assert w.slots.rekey_state(1).busy is True and w.events("slots").of(DECLINED) == []
+    assert w.slots.rekey_state(1).busy is True and w.events("slots").of(FAILED) == []
     assert link_steps(w, link_name(1)) == []
+
+
+def _offers(s):
+    return [m for m in s.read() if m.kind == "link_next"]
+
+
+def test_an_unanswered_offer_is_repeated_in_the_same_session_after_five_minutes(w):
+    """Шлюз промолчал на приглашение (не прочитал стоящий конфиг линка): такт сроков повторяет его в той же сессии
+    не раньше `RESEND_S` и снова ждёт столько же — секрет линка не читается каждый такт."""
+    gw, s, started, nxt = _offered(w)
+    w.clock.shift(seconds=RESEND_S - 30)
+    w.tick("slots.terms")
+    assert _offers(s) == [], "повтор раньше срока"
+    w.clock.shift(seconds=60)
+    w.tick("slots.terms")
+    again = _offers(s)
+    assert [m.body["id"] for m in again] == [nxt.body["id"]], "приглашение без ответа не повторено"
+    w.clock.shift(seconds=60)
+    w.tick("slots.terms")
+    assert _offers(s) == [], "повтор каждый такт"
+    w.clock.shift(seconds=RESEND_S)
+    w.tick("slots.terms")
+    assert [m.body["id"] for m in _offers(s)] == [nxt.body["id"]]
+
+
+def test_an_answered_offer_is_not_repeated(w):
+    gw, s, started, nxt = _offered(w)
+    s.send(gw.word("link_ack", {"id": nxt.body["id"], "state": "declined"}))
+    w.clock.shift(seconds=RESEND_S + 60)
+    w.tick("slots.terms")
+    assert _offers(s) == [], "приглашение повторено после ответа шлюза"
 
 
 def test_ready_gives_link_go_and_the_switch_is_told_done_once(w):

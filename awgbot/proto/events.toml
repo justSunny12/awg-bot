@@ -858,14 +858,6 @@ dedup = "episode"
 clears = true
 after_ack = "gw.mon.streak_disarmed"
 
-[evt_gateway_rekey_declined]
-owner = "agent.slots"
-side = "server"
-audience = ["admin"]
-ttl = "24h"
-[evt_gateway_rekey_declined.fields]
-slot = "slot"
-
 [evt_gateway_rekey_done]
 owner = "agent.slots"
 side = "server"

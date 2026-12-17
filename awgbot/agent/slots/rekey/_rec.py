@@ -2,11 +2,12 @@
 события перехода.
 
 Запись: `staged` — новые ключи обеих сторон лежат рядом с живыми (`link.slot_rekey(stage)`), шлюзу уходит
-`link_next`; `asked` — шлюз спросил человека; `switched` — ушёл `link_go` (`committed` — сторона сервера на новых
-ключах); `hello` слота новым ключом — переход зафиксирован, запись стёрта; `declined` — шлюз отказал (строка карточки
-сутки). Поля: `id` (12 hex), `state`, `fp`, `at`, `auto` (`i1` | `join` | пусто), `i1`, `go_at`, `committed`;
-у отказа — `why` (код шлюза). Отзыв — `id` смены, которую сервер вернул (срок, отказ переключения, старт, сутки
-без решения): шлюз, у которого `link_go` потерялся, иначе сутки держал бы «согласие дано»; уходит ближайшей сессии.
+`link_next`; `switched` — ушёл `link_go` (`committed` — сторона сервера на новых ключах); `hello` слота новым
+ключом — переход зафиксирован, запись стёрта; `declined` — шлюз отказал (строка карточки сутки). Поля: `id`
+(12 hex), `state`, `fp`, `at`, `auto` (`i1` | `join` | пусто), `i1`, `go_at`, `committed`; у отказа — `why` (код
+шлюза, не назван — `unknown`). Запись со стадией, которой больше нет, не идёт и не предлагается; новая смена её
+перезаписывает. Отзыв — `id` смены, которую сервер вернул (срок, отказ переключения, старт, сутки без ответа шлюза):
+шлюз, у которого `link_go` потерялся, иначе сутки держал бы «согласие дано»; уходит ближайшей сессии.
 
 Смена с `auto` администратор не начинал: итог — без звука, отказы — молча (о них скажет строка I1 карточки).
 """
@@ -20,7 +21,8 @@ from awgbot.agent.slots.model import Rekey, RekeyAuto, RekeyStage, SlotId, SlotR
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.proto.types import KEY_PRINT_MAX, IfName, KeyPrint, Moment
 
-ASK_HOURS: Final = 24          # без решения человека дольше — смена снимается (`link_cancel`), как в 4.2.0
+OFFER_HOURS: Final = 24        # приглашение без ответа шлюза дольше — смена снимается (`link_cancel`), как в 4.2.0
+OFFER_RESEND_S: Final = 300    # приглашение без ответа в живой сессии — повтор не раньше (такт сроков, 30 с)
 SWITCH_S: Final = 180          # после `link_go` — столько ждём `hello` новым ключом, иначе прежние ключи (4.2.0)
 DECLINED_HOURS: Final = 24     # отказ шлюза держится строкой карточки столько (4.2.0)
 # после `link_go` — столько ждём до переключения стороны сервера: слово успевает уйти по линку на прежних ключах,
@@ -29,8 +31,8 @@ DECLINED_HOURS: Final = 24     # отказ шлюза держится стро
 COMMIT_DELAY_S: Final = 2
 LOCK_WAIT_S: Final = 5         # фиксация по `hello` ждёт замок переходов не дольше — иначе шлюз придёт снова (4.2.0)
 
-_STAGE: Final[Mapping[str, RekeyStage]] = {"staged": "staged", "asked": "asked", "declined": "declined"}
-BUSY: Final = frozenset({"staged", "asked", "switched"})
+_STAGE: Final[Mapping[str, RekeyStage]] = {"staged": "staged", "declined": "declined"}
+BUSY: Final = frozenset({"staged", "switched"})
 
 
 def get(ctx: Ctx, slot: int) -> dict[str, Json]:
@@ -108,6 +110,7 @@ def restarted(ctx: Ctx, slot: int, link_if: str) -> None:
                 lambda: ctx.policy.get().put(SlotRoute(slot=SlotId(int(slot)), link=IfName(link_if))))
 
 
-__all__ = ["ASK_HOURS", "BUSY", "COMMIT_DELAY_S", "DECLINED_HOURS", "LOCK_WAIT_S", "SWITCH_S", "active",
+__all__ = ["BUSY", "COMMIT_DELAY_S", "DECLINED_HOURS", "LOCK_WAIT_S", "OFFER_HOURS", "OFFER_RESEND_S", "SWITCH_S",
+           "active",
            "auto_of", "cancel_done", "cancel_peek", "cancel_queue", "emit", "get", "put",
            "restarted", "said", "view"]

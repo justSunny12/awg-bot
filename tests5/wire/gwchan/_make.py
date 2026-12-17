@@ -118,7 +118,7 @@ def _bodies() -> dict[str, Callable[[], dict[str, Any]]]:
         "link_go": lambda: {"id": REKEY_ID},
         "link_cancel": lambda: {"id": REKEY_ID},
         "link_ack": lambda: {"id": REKEY_ID, "state": "declined",
-                     "why": reasons.pack_reason("rekey", reasons.Reason("declined"))},
+                     "why": reasons.pack_reason("rekey", reasons.Reason("link_down"))},
         "link_done": lambda: {"id": REKEY_ID, "ok": True, "keys": "new"},
         "join_eph": lambda: {"nonce": V.NONCE_B64, "server": "5.0.0", "line": "5.0.0", "eph": B64KEY, "slot": 3,
                      "slot_name": "gw-one", "until": MOMENT, "accepted": True},

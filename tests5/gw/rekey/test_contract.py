@@ -83,6 +83,6 @@ def test_the_wire_words_of_the_change_and_their_codes():
     assert {k for k, w in kinds.WORDS.items() if w.family == "rekey"} == {
         "link_next", "link_go", "link_cancel", "link_ack", "link_done"}
     assert "join" in kinds.WORDS["link_next"].phase and "join" in kinds.WORDS["link_ack"].phase
-    assert kinds.REKEY_ACK == ("asked", "ready", "declined") and kinds.REKEY_KEYS == ("new", "old")
+    assert kinds.REKEY_ACK == ("ready", "declined") and kinds.REKEY_KEYS == ("new", "old")
     assert kinds.REKEY_AUTO == ("i1", "join")
-    assert set(reasons.CODES["rekey"]) == {"busy", "conf", "link_down", "declined", "host", "unknown"}
+    assert set(reasons.CODES["rekey"]) == {"busy", "conf", "link_down", "host", "unknown"}

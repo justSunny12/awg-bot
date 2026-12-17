@@ -71,6 +71,13 @@ def put(ctx: Ctx, conf_text: str, joining: bool) -> tuple[Put, Applied | None, s
     return "ok", applied, ""
 
 
+def declined_why(st: Rec) -> RekeyWhy | None:
+    """Код причины из метки отказа; метка без кода (прежнего вида) или код вне перечня — `None` (ответ без причины,
+    сервер прочтёт `unknown`)."""
+    got = st.get("why")
+    return cast(RekeyWhy, got) if isinstance(got, str) and got in get_args(RekeyWhy) else None
+
+
 def why_of(applied: Applied | None) -> RekeyWhy:
     """Почему конфиг не встал — кодом провода: не записан — `conf`, служба хоста отказала (в том числе до прогона
     скрипта, `link_not_run`) — `host`, иначе — линк не поднялся, `link_down`."""
@@ -81,11 +88,11 @@ def why_of(applied: Applied | None) -> RekeyWhy:
     return "link_down"
 
 
-def decline(ctx: Ctx, st: Rec) -> None:
-    """Метка отказа без конфигов: повтор того же номера получит «отказ» без работы (до срока метки)."""
+def decline(ctx: Ctx, st: Rec, why: RekeyWhy) -> None:
+    """Метка отказа без конфигов: повтор того же номера получит тот же отказ без работы (до срока метки)."""
     with ctx.store.tx():
         ctx.store.put({"id": st.get("id"), "phase": "declined", "at": ctx.now(),
-                       "fp": st.get("fp") or "", "auto": st.get("auto") or ""})
+                       "fp": st.get("fp") or "", "auto": st.get("auto") or "", "why": why})
         ctx.store.put_text(NEXT, "")
         ctx.store.put_text(PREV, "")
 

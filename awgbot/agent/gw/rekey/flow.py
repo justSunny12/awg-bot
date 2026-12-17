@@ -13,7 +13,8 @@
 Тот же номер, что уже принят (сессия упала между приглашением и ответом), — ответ своим состоянием; тот же номер
 после отказа — отказ. `auto` хранится как прислано: `i1` — переход линка на I1 пользователей сервера, `join` —
 ключи после кода сопряжения (конфиг перехода берёт пира из новых, вытесняет другую смену, фиксация — портом
-`JoinSide.fixed()`); итоговых событий у смены с `auto` нет. Другая смена посреди переключения или поиска — отказ;
+`JoinSide.fixed()`); итоговых событий у смены с `auto` нет. Причина отказа хранится в метке: повтор получает тот
+же код. Другая смена посреди переключения или поиска — отказ;
 кроме ключей подключения командой: они вытесняют её (очередь ответов прошлому серверу к этому времени уже сняла сама
 команда подключения — `gw.join.begin`).
 """
@@ -59,7 +60,7 @@ def next_in(ctx: Ctx, body: Body) -> None:
         phase = st.get("phase")
         if st.get("id") == rid:
             if phase == "declined":
-                link.reply(ctx, rid, "declined")
+                link.reply(ctx, rid, "declined", link.declined_why(st))
                 return
             if phase in ("ready", "switched"):
                 link.reply(ctx, rid, "ready")
@@ -218,7 +219,7 @@ def fail(ctx: Ctx, st: Rec, why: RekeyWhy, detail: str = "") -> None:
     """Переключение не вышло: метка отказа, отказ серверу; человеку — итог, если смена не `auto`."""
     rid = str(st.get("id") or "")
     with ctx.store.tx():
-        link.decline(ctx, st)
+        link.decline(ctx, st, why)
         if not st.get("auto"):
             ctx.events.emit(ev.FAILED)
     if st.get("auto"):
