@@ -153,16 +153,14 @@ ROLLBACK_FAILED: Final = {
 }
 
 
-# обвязка занята — транзакция не начиналась, вопрос задан заново
-UPLINK_BUSY: Final = "⚠️ Новый конфиг аплинка не применён: агент применяет другую конфигурацию шлюза"
 # не поднялся, прежний вернёт отложенный откат (его итог — `ROLLED_BACK["deferred"]`)
 UPLINK_REVERT_PENDING: Final = "⚠️ Новый конфиг аплинка не поднялся — прежний верну отложенным откатом"
 
 
 def emergency(same_device: bool) -> str:
-    """Аплинк молчал, вопрос висел — новый конфиг применён без подтверждения."""
+    """Аплинк молчал — такт поставил конфиг, присланный сервером и не вставший с документом."""
     tail = "ключ устройства тот же" if same_device else "сервер AWG выдал его этому шлюзу"
-    return f"⚠️ Аплинк молчал 10 мин — применил новый конфиг с сервера AWG без подтверждения: {tail}"
+    return f"⚠️ Аплинк молчал 10 мин — поставил конфиг, присланный сервером AWG: {tail}"
 
 
 def _uplink_refused_words(why: str) -> str:
@@ -205,13 +203,10 @@ _NOTES: Final[dict[str, Callable[[str, list[str]], str]]] = {
     "bot_failed": lambda why, keys: token_failed(why or "ошибка"),
     "uplink_recovered": lambda why, keys: ROLLED_BACK["interrupted"],
     "uplink_recover_failed": lambda why, keys: ROLLBACK_FAILED["interrupted"],
-    "uplink_emergency": lambda why, keys: emergency(False),
-    "uplink_emergency_same": lambda why, keys: emergency(True),
     "uplink_refused": lambda why, keys: uplink_refused(why),
     "uplink_reverted": lambda why, keys: UPLINK_REVERTED,
     "uplink_revert_failed": lambda why, keys: uplink_revert_failed(why),
     "uplink_revert_pending": lambda why, keys: UPLINK_REVERT_PENDING,
-    "uplink_busy": lambda why, keys: UPLINK_BUSY,
 }
 
 

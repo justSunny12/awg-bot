@@ -1,13 +1,13 @@
 """Как тесты поднимают модуль `gw.cfg` — все догадки о том, чего договор не называет, в одном месте.
 
 Что взято из договора (`gw/cfg/{api,model}.py`; каталог событий, владелец `agent.gw.cfg`):
-- пять операций (`document`, `prints`, `declined`, `declined_put`, `tick`); своего расписания нет — `tick` зовёт такт
-  монитора; действие после доставки `gw.cfg.token_note_shown`;
+- три операции (`document`, `prints`, `tick`); своего расписания нет — `tick` зовёт такт монитора; действие после
+  доставки `gw.cfg.token_note_shown`;
 - часть канала (`gw/cfg/serves.py::Part`): входящее `cfg`, ответ `cfg_ack` — в очередь канала (`gw.channel.queue`),
-  полей `hello` нет; порт вопросов `gw.ask.Asker` (`gw/cfg/serves.py`) для разделов `uplink`, `admin`;
-- нужды: `gw.host` (`apply`, `uplink_put`, `uplink_keys_put`, `uplink_recover`, `uplink`, `uplink_conf`, `link_conf`,
-  `env`, `reassert("first_uplink")`, `owed`), `gw.join` (`phase`,
-  `fresh_uplink`, `doc_applied`), `gw.ask`, `gw.channel` (`queue`, `server`), `identity` (`admin`, `admin_put`),
+  полей `hello` нет; вопросов нет;
+- нужды: `gw.host` (`apply`, `uplink_put`, `uplink_keys_put`, `uplink_recover`, `uplink_pending`, `uplink`,
+  `uplink_conf`, `link_conf`, `env`, `reassert("first_uplink")`, `owed`), `gw.join` (`phase`,
+  `fresh_uplink`, `doc_applied`), `gw.ask` (`announce`), `gw.channel` (`queue`, `server`), `identity` (`admin`, `admin_put`),
   `notify.mail` (`secret`, `put`, `check`, `forget`), `settings` (`values`, `fed_put` — действующие значения
   настроек наблюдения `Scene.watch`), `channels.telegram` (`probe`, `adapter_lay`, `adapter`);
   провод — `wire/gwchan/{doc,check,check_conf,prints}.py`.
@@ -15,17 +15,16 @@
 Сборка — по докстроке `gw/cfg/build.py` (договор сборки):
 1. `build(base, *, host, join, ask, channel, identity, mail, settings_api, telegram[, monotonic]) -> Built[Api]`; стенд
    отдаёт сборке только те аргументы, что есть в её подписи (`_deps`).
-2. Порты — `gw/cfg/serves.py::Part(api)` и `serves.Asker(api)` над исполнителем модуля (`st.api`); обработчику слова
+2. Порты — `gw/cfg/serves.py::Part(api)` и `serves.Past(api)` над исполнителем модуля (`st.api`); обработчику слова
    `cfg` отдаётся тело, как его разобрал словарь (`kinds.parse`).
 3. Ответ серверу — `channel.queue("cfg_ack", тело ack_build)`; стенд разбирает его `kinds.parse` + `doc.ack_parse`.
 4. «Аплинк мёртв» — по `gw.host.uplink()` последнего такта (`handshake` `stale`/`never`/`absent` — без рукопожатия,
-   `unknown` — «не узнать»), время — монотонные часы `FakeClock`: окно `UPLINK_DEAD_S` отсчитывают такты `tick` (и без
-   вопроса) и приход документа. «Конфиг этого шлюза» — ключ устройства присланного аплинка равен его `pubkey` либо
-   `prev_pubkey` (двойник — `same_device=False`).
+   `unknown` — «не узнать»), время — монотонные часы `FakeClock`: окно `UPLINK_DEAD_S` отсчитывают такты `tick`.
+   Двойник (другой ключ устройства в присланном конфиге) — `same_device=False`.
 5. Граница `link` документа — /30 и свой адрес из `Address` установленного конфига (`gw.host.link_conf()`), оттуда же
    неизменяемое (ключи, PSK, обфускация); правило `AllowedIPs` шлюза пропускает подсеть пользователей и /30 линка;
    подсети интерфейса по умолчанию — `gw.host.plumbing().lan_nets` (сцена: `Scene.lan_nets`).
-6. «Стоящее» для «молча или вопрос»: аплинк — `gw.host.uplink_conf()`, почта — `notify.mail.secret()`,
+6. «Стоящее» для сравнения разделов: аплинк — `gw.host.uplink_conf()`, почта — `notify.mail.secret()`,
    администратор — привязки Telegram `identity.admin()`, бот — `channels.telegram.adapter()` и памятка применённого
    раздела; проба `probe(token)` называет номер бота, он обязан совпасть с номером в токене; env — `gw.host.env()`.
    Итог положенного токена (`adapter_lay`) сцена выносит по правилу модуля канала — `Scene.accept()` / `late_refusal()`:
@@ -177,8 +176,6 @@ class Scene:
         j.answer_with("fresh_uplink", lambda: self.fresh)
         self._on(j, "join", "doc_applied", lambda: self.phase == "linked")
         a = self.ask = fake(ask_api.Api)
-        self._on(a, "ask", "asked", lambda section: None)
-        self._on(a, "ask", "closed", lambda section, how: None)
         self._on(a, "ask", "announce", lambda again=False: [])
         c = self.channel = fake(channel_api.Api)
         self._on(c, "channel", "queue", lambda kind, body: None)
@@ -293,14 +290,8 @@ class Scene:
         """Тела `cfg_ack`, ушедшие мимо очереди (`send`) — их быть не должно."""
         return [a["body"] for n, a in self.args if n == "channel.send" and a["kind"] == "cfg_ack"]
 
-    def asked(self) -> list[str]:
-        return [a["section"] for a in self.calls("ask.asked")]
-
-    def closed(self) -> list[tuple[str, str]]:
-        return [(a["section"], a["how"]) for a in self.calls("ask.closed")]
-
     def writes(self) -> list[str]:
-        """Действия, меняющие шлюз (без чтений и без вопросов/ответов серверу)."""
+        """Действия, меняющие шлюз (без чтений и без ответов серверу)."""
         keep = {"gwhost.apply", "gwhost.uplink_put", "gwhost.uplink_keys_put", "gwhost.reassert", "mail.put",
                 "mail.forget", "settings.fed_put", "identity.admin_put", "telegram.adapter_lay"}
         return [n for n in self.journal if n in keep]
@@ -323,7 +314,7 @@ def in_tx(kernel: Kernel) -> bool:
 
 # ── стенд ─────────────────────────────────────────────────────────────────────
 class Rig:
-    """Модуль `gw.cfg` своей сборкой над `Scene`; часть канала и порт вопросов — его `serves`."""
+    """Модуль `gw.cfg` своей сборкой над `Scene`; часть канала и держатель присланного — его `serves`."""
 
     def __init__(self, tmp_path: str | Path, *, settings: dict[str, object] | None = None,
                  clock: FakeClock | None = None) -> None:
@@ -387,9 +378,9 @@ class Rig:
         from awgbot.agent.gw.cfg import serves as cfg_serves
         return cfg_serves.Part(self.st.api)
 
-    def asker(self) -> Any:
+    def past(self) -> Any:
         from awgbot.agent.gw.cfg import serves as cfg_serves
-        return cfg_serves.Asker(self.st.api)
+        return cfg_serves.Past(self.st.api)
 
     def send(self, d: doc.Doc) -> doc.Ack | None:
         """Документ сервера словом `cfg` через часть канала; ответ — последний `cfg_ack`, поставленный этим словом
@@ -401,14 +392,15 @@ class Rig:
         got = self.scene.acks()[before:]
         return got[-1] if got else None
 
-    def answer(self, section: str, server_print: str, accept: bool) -> Any:
-        return self.asker().answer(section, server_print, accept)
+    def held(self) -> Any:
+        """Присланный и не вставший аплинк в хранилище модуля (договор его не отдаёт): `gw/cfg/held.Held`, `None` —
+        записи нет."""
+        from types import SimpleNamespace
 
-    def declined(self, section: str) -> str:
-        """Памятка «оставить своё» раздела в хранилище модуля (договор её не отдаёт): отпечаток серверного значения,
-        пусто — памятки нет."""
+        from awgbot.agent.gw.cfg import held
         from awgbot.agent.gw.cfg.store import Store
-        return Store(self.st.kernel, clock=self.clock.clock, strict=True).declined().get(section, "")
+        store = Store(self.st.kernel, clock=self.clock.clock, strict=True)
+        return held.get(SimpleNamespace(store=store))                 # type: ignore[arg-type]
 
     def tick(self, seconds: float = 0) -> None:
         if seconds:

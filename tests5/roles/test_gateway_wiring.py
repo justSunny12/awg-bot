@@ -109,17 +109,16 @@ def _joining(rig: Rig, monkeypatch) -> object:
     return join
 
 
-def test_a_new_command_takes_down_the_questions_of_the_previous_server(rig, monkeypatch):
-    """Порт привязан: после `gw.join.begin` у `gw.ask` вопросов прежнего сервера нет."""
-    from awgbot.agent.gw.cfg import decide
+def test_a_new_command_drops_the_uplink_held_from_the_previous_server(rig, monkeypatch):
+    """Порт привязан: после `gw.join.begin` присланного прежним сервером аплинка у `gw.cfg` нет."""
+    from awgbot.agent.gw.cfg import held
     from tests5.gw.cfg._make import MOVED_UPLINK
     from tests5.gw.join._make import token
     cfg = rig.assembled.of("gw.cfg").api._ctx                                    # type: ignore[attr-defined]
-    decide.hold(cfg, "uplink", decide.uplink_value(MOVED_UPLINK), "", "a" * 16, 9, "b" * 16)
-    assert decide.held(cfg, "uplink")[0] is not None
+    held.put(cfg, MOVED_UPLINK, 9, "b" * 16)
+    assert held.get(cfg) is not None
     _joining(rig, monkeypatch).begin(token(rig.clock))                           # type: ignore[attr-defined]
-    assert cfg.store.wait() == {} and cfg.store.pending() == {}, "вопрос прежнего сервера пережил новую команду"
-    assert rig.assembled.of("gw.ask").api.questions() == []                      # type: ignore[attr-defined]
+    assert held.get(cfg) is None, "аплинк прежнего сервера пережил новую команду"
 
 
 def test_a_new_command_takes_down_the_settings_copy_question_of_the_previous_server(rig, monkeypatch):
@@ -135,12 +134,11 @@ def test_a_new_command_takes_down_the_settings_copy_question_of_the_previous_ser
 
 
 def test_a_failed_forget_keeps_the_answers_to_the_previous_server_and_writes_no_pairing(rig, monkeypatch):
-    """Снятие вопросов, сброс очереди ответов и запись сопряжения — одна транзакция."""
+    """Забыть присланное прежним, сброс очереди ответов и запись сопряжения — одна транзакция."""
     from awgbot.agent.gw.cfg import reply, serves as cfg_serves
-    from awgbot.agent.wire.gwchan.doc import Ack
     from tests5.gw.join._make import token
     cfg = rig.assembled.of("gw.cfg").api._ctx                                    # type: ignore[attr-defined]
-    reply.queue(cfg, Ack(gen=9, hash="b" * 16, applied=(), wait={}, declined={}, failed={}, retry=False))
+    reply.queue(cfg, reply.ack(9, "b" * 16))
 
     def boom(self) -> None:
         raise RuntimeError("DUMMY")
@@ -148,7 +146,7 @@ def test_a_failed_forget_keeps_the_answers_to_the_previous_server_and_writes_no_
     join = _joining(rig, monkeypatch)
     with pytest.raises(RuntimeError):
         join.begin(token(rig.clock))                                             # type: ignore[attr-defined]
-    assert join.progress() is None, "запись сопряжения пережила отказ снятия вопросов"       # type: ignore[attr-defined]
+    assert join.progress() is None, "запись сопряжения пережила отказ держателя прежнего сервера"       # type: ignore[attr-defined]
     assert rig.assembled.of("gw.channel").api.queue_drop() == 1, \
         "ответ прежнему серверу сброшен, хотя новая команда откатилась"            # type: ignore[attr-defined]
 

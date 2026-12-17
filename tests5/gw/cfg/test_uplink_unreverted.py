@@ -1,54 +1,51 @@
-"""«Применить» аплинк на шлюзе: прежний не вернулся — серверу признак `unreverted`; откат отложен — вопрос остаётся,
-серверу ничего. Пояснения итога несут причину кодом.
+"""Аплинк документа не встал: прежний не вернулся — серверу признак `unreverted`; откат отложен — окончательный
+отказ без признака, откат доводит такт. Пояснения итога несут причину кодом.
 
 Цена ошибки: сервер считает, что прежний аплинк на месте, когда у шлюза нет выхода в интернет и его бот молчит;
-отложенный откат закрывает вопрос и шлёт серверу «прежний возвращён», которого ещё нет; пояснение без кода причины —
-человек читает «не применилась: ошибка».
+отложенный откат назван невернувшимся (или повторён сервером — конфиг ставится второй раз); пояснение без кода
+причины — человек читает «не применилась: ошибка».
 """
 from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.gw.host.model import Applied, UplinkPut
-from awgbot.agent.wire.gwchan import doc, prints
+from awgbot.agent.gw.host.model import Applied, Recovered, UplinkPut
+from awgbot.agent.wire.gwchan import doc
 from awgbot.proto.errors import ApiError
 
 from awgbot.agent.channels.telegram.model import TOKEN as TOKEN_WHY
 
-from ._make import APPLIED, MOVED_UPLINK, TOKEN, document, link_conf
-
-UP = prints.uplink_print(MOVED_UPLINK)
+from ._make import APPLIED, MOVED_UPLINK, ROLLED_BACK, TOKEN, document, link_conf
 
 
 def _accept(rig, put):
-    rig.send(document(gen=5, uplink=MOVED_UPLINK))
-    before = len(rig.scene.acks())
+    """Документ 5 ставит аплинк, исход — `put`; ответ — ответ на документ."""
     rig.scene.up_put = put
-    with pytest.raises(ApiError) as e:
-        rig.answer("uplink", UP, True)
-    return e.value, rig.scene.acks()[before:]
+    before = len(rig.scene.acks())
+    rig.send(document(gen=5, uplink=MOVED_UPLINK))
+    return rig.scene.acks()[before:]
 
 
 def test_a_failed_revert_marks_the_uplink_unreverted(rig):
-    _err, [ack] = _accept(rig, UplinkPut(state="revert_failed", why="no_handshake", back_why="DUMMY"))
+    [ack] = _accept(rig, UplinkPut(state="revert_failed", why="no_handshake", back_why="DUMMY"))
     assert ack.gen == 5 and ack.failed["uplink"].c == "uplink_down" and ack.unreverted == ("uplink",), ack
+    assert ack.retry is False, ack
 
 
-@pytest.mark.parametrize("state", ["reverted", "refused"])
-def test_a_returned_or_untouched_uplink_carries_no_mark(rig, state):
-    _err, [ack] = _accept(rig, UplinkPut(state=state, why="DUMMY"))   # type: ignore[arg-type]
-    assert "uplink" in ack.failed and ack.unreverted == (), ack
+@pytest.mark.parametrize("state", ["reverted", "refused", "revert_pending"])
+def test_a_returned_untouched_or_pending_uplink_carries_no_mark(rig, state):
+    [ack] = _accept(rig, UplinkPut(state=state, why="DUMMY"))   # type: ignore[arg-type]
+    assert "uplink" in ack.failed and ack.unreverted == () and ack.retry is False, ack
 
 
-def test_a_deferred_revert_keeps_the_question_and_answers_nothing(rig):
-    err, acks = _accept(rig, UplinkPut(state="revert_pending", why="no_handshake"))
-    assert (err.name, err.data.get("why")) == ("failed", "uplink_revert_pending")
-    assert acks == [], "серверу сказано до итога отката"
-    assert ("uplink", "answered") not in rig.scene.closed()
-    rig.tick()                                          # такт довёл откат
-    rig.scene.up_put = UplinkPut(state="applied")
-    assert rig.answer("uplink", UP, True).accepted is True, "на оставшийся вопрос нельзя ответить"
-    assert rig.scene.acks()[-1].applied == ("uplink",)
+def test_a_deferred_revert_is_finished_by_the_tick_and_told(rig):
+    """Откат отложен: отказ окончательный (повтор того же документа поставил бы конфиг второй раз), откат доводит
+    такт — исход событием; присланное — в записи."""
+    [ack] = _accept(rig, UplinkPut(state="revert_pending", why="no_handshake"))
+    assert ack.failed["uplink"].c == "uplink_down", ack
+    rig.scene.recovered = Recovered(ok=True, interrupted=False)
+    rig.tick()
+    assert rig.events.of(ROLLED_BACK) and rig.held() is not None
 
 
 # ── причина в пояснениях итога ───────────────────────────────────────────────
@@ -74,7 +71,7 @@ def test_a_bot_note_carries_the_reason(rig):
     (UplinkPut(state="revert_failed", why="no_handshake", back_why="uplink_write"), "uplink_revert_failed",
      "uplink_write"),
 ])
-def test_a_silent_uplink_note_carries_the_plumbing_code(rig, put, code, reason):
+def test_an_uplink_note_carries_the_plumbing_code(rig, put, code, reason):
     s = rig.scene
     s.up, s.fresh, s.up_put = None, True, put
     rig.send(document(uplink=MOVED_UPLINK))
@@ -104,6 +101,6 @@ def test_every_env_note_carries_the_reason(rig, env_fail, code, reason, key):
     (UplinkPut(state="revert_failed", why="no_handshake", detail="NEW", back_detail="OLD"), "no_handshake", "NEW"),
 ])
 def test_the_server_hears_why_the_previous_uplink_did_not_return(rig, put, key, said):
-    _err, [ack] = _accept(rig, put)
+    [ack] = _accept(rig, put)
     why = ack.failed["uplink"]
     assert (why.c, why.k, why.d) == ("uplink_down", key, said), why

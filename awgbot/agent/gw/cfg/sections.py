@@ -1,9 +1,8 @@
 """sections.py — разделы документа, кроме аплинка: env + link одной транзакцией, почта, наблюдение, администратор,
 бот шлюза.
 
-Каждый раздел пишет свой итог в `reply.Outcome`; решение «молча или вопрос» — `decide` (почта и наблюдение —
-всегда молча: их источник — сервер). Применение ходит к хосту
-и в сеть — вне транзакций модуля: записи памятки и вопроса короткие, своими шагами.
+Каждый раздел пишет свой итог в `reply.Outcome`; все — молча: источник желаемого — сервер. Применение ходит к
+хосту и в сеть — вне транзакций модуля.
 """
 from __future__ import annotations
 
@@ -11,10 +10,11 @@ import json
 import logging
 
 from awgbot.agent.channels.telegram.model import TOKEN
-from awgbot.agent.gw.cfg import decide, reply, standing
+from awgbot.agent.gw.cfg import reply, standing
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.cfg.reply import Outcome
 
+from awgbot.agent.identity.model import BOUND_ELSEWHERE, BindingRef
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.notify.mail.model import Draft
 from awgbot.agent.settings.model import Held, Key
@@ -185,28 +185,28 @@ def _same(a: object, b: WatchValue) -> bool:
 
 # ── администратор ────────────────────────────────────────────────────────────
 def admin(ctx: Ctx, out: Outcome, entries: tuple[ident.Entry, ...] | None) -> None:
-    """Совпал со стоящим — применён; от этого же серверного значения уже отказались — отклонён; иначе — вопрос
-    человеку на шлюзе (и при пустом стоящем). Раздела у сервера нет — висящий вопрос потерял смысл; привязки не
-    трогаются."""
+    """Раздел `admin` — молча: совпал со стоящим — применён; иначе привязки Telegram администратора заменяются
+    описателем сервера (`identity.admin_put`; `cli:root` остаётся) — и при пустом стоящем, и при пустом описателе.
+    Привязка у другого участника — отказ `admin_bound`, прочий отказ — `unknown` с кодом: привязки не тронуты,
+    повтор — новым документом. Раздела у сервера нет — привязки не трогаются."""
     if entries is None:
-        decide.release(ctx, "admin", "server")
         return
     try:
         mine = prints.admin_print(standing.admin_entries(ctx))
     except (ApiError, HostRefused) as e:
         out.failed["admin"] = reply.refused(e)
         return
-    theirs = prints.admin_print(entries)
-    how = decide.verdict(ctx, "admin", mine, theirs)
-    if how != "ask":
-        decide.release(ctx, "admin", "server")
-    if how == "same":
+    if mine == prints.admin_print(entries):
         out.ok("admin")
-    elif how == "declined":
-        out.declined["admin"] = theirs
-    else:
-        decide.hold(ctx, "admin", decide.admin_value(entries), mine, theirs, out.gen, out.digest)
-        out.wait["admin"] = theirs
+        return
+    refs = [BindingRef(provider="telegram", subject=e["s"], label="", handle=e.get("h", "")) for e in entries]
+    try:
+        ctx.identity.admin_put(refs)
+    except ApiError as e:
+        why = str(e.data.get("why") or e.name)
+        out.failed["admin"] = reply.reason("admin_bound") if why == BOUND_ELSEWHERE else reply.reason("unknown", k=why)
+        return
+    out.ok("admin", changed=True)
 
 
 # ── бот шлюза ────────────────────────────────────────────────────────────────

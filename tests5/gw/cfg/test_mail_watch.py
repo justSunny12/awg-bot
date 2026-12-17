@@ -30,7 +30,6 @@ def _watch(**changed: object) -> dict[str, object]:
 def test_the_server_mailbox_replaces_the_own_one_without_a_question(rig):
     rig.scene.box = draft_of(mail(login="own@example.org"))
     ack = rig.send(document(mail=mail()))
-    assert rig.scene.asked() == [], "о почте спросили человека"
     assert rig.scene.box is not None and rig.scene.box.login == "box@example.org", "своя почта не заменена"
     assert rig.scene.calls("mail.check"), "ящик записан без проверки входа"
     assert ack is not None and "mail" in ack.applied and ack.wait == {} and ack.declined == {}, ack
@@ -57,7 +56,7 @@ def test_no_mailbox_on_the_server_takes_off_the_own_one_with_one_line(rig):
     rig.scene.box = draft_of(mail(login="own@example.org"))
     ack = rig.send(document(mail=doc.NO_MAIL))
     assert rig.scene.box is None and len(rig.scene.calls("mail.forget")) == 1, "ящик шлюза остался"
-    assert rig.scene.calls("mail.put") == [] and rig.scene.asked() == []
+    assert rig.scene.calls("mail.put") == []
     assert ack is not None and "mail" in ack.applied, ack
     [ev] = rig.events.of(APPLIED)
     assert "mail" in ev.fields["sections"] and note_codes(ev.fields) == ["mail_gone"], ev.fields
@@ -102,7 +101,7 @@ def test_the_watch_values_of_the_server_lie_in_the_gateway_settings(rig):
     assert put == {"resource_alerts.thresholds_percent.cpu": 91, "app.gateway.monitor_minutes": 7}, \
         "записаны не только расходящиеся значения"
     assert rig.scene.watch == sent
-    assert ack is not None and "watch" in ack.applied and rig.scene.asked() == [], ack
+    assert ack is not None and "watch" in ack.applied, ack
     [ev] = rig.events.of(APPLIED)
     assert "watch" in ev.fields["sections"], ev.fields
 

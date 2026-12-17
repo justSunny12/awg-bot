@@ -5,8 +5,8 @@
 читает их один раз на сборку); отпечатки конфигов линка и аплинка — несекретные поля обхода `gw.host`
 (`Plumbing.link_print`, `.uplink_print`; транзакция, сменившая конфиг, правит их сама), их тоже даёт вызывающий —
 факты, прочитанные им для того же снимка: снимок собирается часто, и
-секретные конфиги ради него по проводу агент ↔ служба хоста не ходят. Стоящий аплинк для вопроса раздела и решения
-«молча или вопрос» — живьём (`uplink`); ящик — у
+секретные конфиги ради него по проводу агент ↔ служба хоста не ходят. Стоящий аплинк для сравнения раздела — живьём
+(`uplink`); ящик — у
 `notify.mail`, настройки наблюдения — у `settings` (действующие значения `doc.WATCH_KEYS`), администратор — у
 `identity`, бот — у `channels.telegram` и своей памятки. Токена бота агент не держит:
 отпечаток раздела `bot` — памятка применённого раздела, пока адаптер включён и бот тот же; бот включили мимо документа
@@ -54,7 +54,7 @@ def mail_sec(draft: Draft | None) -> MailSec | None:
 
 def admin_entries(ctx: Ctx) -> tuple[ident.Entry, ...]:
     """Описатель стоящего: привязки Telegram участника с ролью администратора шлюза по порядку. Участника нет —
-    пустой описатель: у раздела `admin` заглушки нет, пустое стоящее — тоже вопрос."""
+    пустой описатель."""
     admin = ctx.identity.admin()
     if admin is None:
         return ()
@@ -127,23 +127,6 @@ def device_pub(text: str) -> str:
         return ""
 
 
-def peer_pub(text: str) -> str:
-    try:
-        return parse(text).get("Peer", "PublicKey")
-    except WgConfError:
-        return ""
-
-
-def mine(ctx: Ctx, section: str) -> Print:
-    """Отпечаток стоящего раздела с вопросом (администратор, аплинк). Хост — для аплинка."""
-    if section == "admin":
-        return prints.admin_print(admin_entries(ctx))
-    if section == "uplink":
-        up = uplink(ctx)
-        return prints.uplink_print(up) if up is not None else ""
-    return ""
-
-
 def snapshot(ctx: Ctx, env: Env | None, plumbing: Plumbing) -> CfgPrints:
     """Поле `cfg` снимка: поколение последнего документа, применённого без отказов, и отпечатки разделов по
     стоящему. Раздел, который не прочитался (строки юнита `env` — `None`, обход не прочитал конфиг), не называется —
@@ -166,7 +149,7 @@ def snapshot(ctx: Ctx, env: Env | None, plumbing: Plumbing) -> CfgPrints:
     put("link", lambda: plumbing.link_print)
     put("mail", lambda: prints.mail_print(mail_sec(ctx.mail.secret())))
     put("watch", lambda: prints.watch_print(watch(ctx)))
-    put("admin", lambda: mine(ctx, "admin"))
+    put("admin", lambda: prints.admin_print(admin_entries(ctx)))
     put("bot", lambda: bot_print(ctx))
     put("uplink", lambda: plumbing.uplink_print)
     return CfgPrints(gen=gen if isinstance(gen, int) and not isinstance(gen, bool) and gen >= 0 else 0,
@@ -174,4 +157,4 @@ def snapshot(ctx: Ctx, env: Env | None, plumbing: Plumbing) -> CfgPrints:
 
 
 __all__ = ["POLICY_KEYS", "admin_entries", "bot_memo", "bot_print", "canon_uplink", "device_pub", "env_put", "mail_sec",
-           "mine", "peer_pub", "snapshot", "uplink", "watch"]
+           "snapshot", "uplink", "watch"]

@@ -1,14 +1,14 @@
 """ops.py — исполнение договора gw.cfg: документ сервера на шлюзе.
 
-Применение документа — часть канала (`serves.Part`, слово `cfg`), ответы на вопросы — порт `gw.ask.Asker`
-(`serves.Asker`); здесь — чтения документа и памятки, отпечатки для снимка и такт после такта монитора.
+Применение документа — часть канала (`serves.Part`, слово `cfg`); здесь — чтение документа, отпечатки для снимка и
+такт после такта монитора.
 """
 from __future__ import annotations
 
 import logging
 from typing import Final, get_args
 
-from awgbot.agent.gw.cfg import decide, owed, sections, standing, uplink
+from awgbot.agent.gw.cfg import owed, sections, standing, uplink
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.cfg.model import SERVER_NAME, Document, SectionDone, SectionState
 from awgbot.agent.gw.host.model import Env, Plumbing
@@ -44,9 +44,8 @@ class Cfg:
         return standing.snapshot(self._ctx, env, plumbing)
 
     def tick(self) -> None:
-        try:                                              # откат аплинка — до сравнения стоящего с вопросами
+        try:                                              # откат аплинка — до постановки тактом
             uplink.rolled(self._ctx)
-            decide.drop_stale(self._ctx)
             uplink.tick(self._ctx)
         except (HostRefused, ApiError) as e:
             log.warning("шлюз: такт документа: %s", e)

@@ -106,7 +106,7 @@ def test_each_place_holds_the_executor_of_its_row_and_each_place_is_handed_to_on
         "identity.admin_profile": (identity_serves.NoAdminProfile,), "settings.owners": (settings_serves.Owners,),
         "notify.eventq.mailer": (mail_serves.Mailer,), "notify.eventq.presence": (mon_serves.Presence,),
         "notify.eventq.dialog": (telegram_serves.Dialog,), "notify.mail.egress": (mon_serves.Egress,),
-        "gw.ask.askers": (rekey_serves.Asker, cfg_serves.Asker, keep_serves.Asker),
+        "gw.ask.askers": (rekey_serves.Asker, keep_serves.Asker),
         "gw.channel.parts": (lan_serves.Part, own_serves.Part, svc_serves.Part, rekey_serves.Part, join_serves.Part,
                              cfg_serves.Part, keep_serves.Part, upd_serves.Part, calls_part.Part),
         "gw.rekey.join": (join_serves.JoinSide,), "gw.join.past": (cfg_serves.Past, keep_serves.Past),
@@ -149,7 +149,7 @@ def test_question_owners_hold_disjoint_sections(rig):
     for a in askers:
         for s in a.sections():
             seen[s] = seen.get(s, 0) + 1
-    assert len(askers) == 3 and not [s for s, n in seen.items() if n > 1], "раздел вопроса у двух владельцев"
+    assert len(askers) == 2 and not [s for s, n in seen.items() if n > 1], "раздел вопроса у двух владельцев"
 
 
 # ── правила и исполняемые операции ──────────────────────────────────────────

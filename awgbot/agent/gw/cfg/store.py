@@ -7,15 +7,12 @@
   стоящего раздела снимку нужен; `tell` — событие о новом боте ждёт итога «принят» (такт); `"owed"` — памятка
   «ответ ждёт долга» (`{"gen", "hash", "link", "failed", "changed"}`, `gw/cfg/owed.py`): итог env + link этого
   документа сложится, когда снят долг перевыставления обвязки;
-- `declined` — памятки «оставить своё»: `{раздел: отпечаток серверного значения}`;
-- `pending` — присланное значение висящего вопроса: `{раздел: значение}` (секрет: пароль ящика, конфиг аплинка);
-- `wait` — что ждёт человека: `{раздел: {"mine", "server", "gen", "hash"}}` — отпечаток стоящего и серверного при
-  вопросе и документ, который спросил; у аплинка ещё `"back": "reread"` — откат исполнен, а стоящее не прочиталось:
-  отпечаток перечитает такт, до того вопрос правкой руками не снимается;
+- `held` — присланный и не вставший аплинк (`gw/cfg/held.py`): `{"conf", "pubkey", "prev_pubkey", "server", "gen",
+  "hash", "told"?}` — значение раздела `uplink`, его отпечаток, документ, который прислал его последним, и сказано ли
+  о неудаче такта (секрет: закрытый ключ устройства в конфиге);
 - `token_note` — «1»: бот сменился, событие о новом боте ещё не показано.
 
-Запись — только в своей транзакции (`tx`): коммит под именем модуля будит такт копии настроек (`gw.keep` читает
-памятку «оставить своё»).
+Запись — только в своей транзакции (`tx`), под именем модуля.
 """
 from __future__ import annotations
 
@@ -29,9 +26,7 @@ from awgbot.agent.kernel.state import State, table_of
 OWNER: Final = "agent.gw.cfg"
 MODULE: Final = "gw.cfg"
 DOC: Final = "doc"
-DECLINED: Final = "declined"
-PENDING: Final = "pending"
-WAIT: Final = "wait"
+HELD: Final = "held"
 TOKEN_NOTE: Final = "token_note"
 
 Rec = dict[str, object]
@@ -43,8 +38,8 @@ class Store:
         self._state: Final = State(kernel, table_of(OWNER), owner=MODULE, strict=strict, clock=clock)
 
     def tx(self) -> ContextManager[object]:
-        """Прочитал — решил — записал: замок записи с первой строки (вопрос вешает поток канала, снимает — ответ
-        человека из другого потока)."""
+        """Прочитал — решил — записал: замок записи с первой строки (запись аплинка кладёт поток канала, стирает —
+        и такт из потока монитора)."""
         return self._kernel.tx(immediate=True, owner=MODULE)
 
     def _obj(self, key: str) -> Rec:
@@ -67,25 +62,12 @@ class Store:
     def doc_put(self, rec: Mapping[str, object]) -> None:
         self._put(DOC, rec)
 
-    # ── памятки «оставить своё» ──────────────────────────────────────────────
-    def declined(self) -> dict[str, str]:
-        return {str(k): str(v) for k, v in self._obj(DECLINED).items() if isinstance(v, str) and v}
+    # ── присланный и не вставший аплинк ─────────────────────────────────────
+    def held(self) -> Rec:
+        return self._obj(HELD)
 
-    def declined_put(self, rec: Mapping[str, str]) -> None:
-        self._put(DECLINED, {k: v for k, v in rec.items() if v})
-
-    # ── висящие вопросы ──────────────────────────────────────────────────────
-    def pending(self) -> Rec:
-        return self._obj(PENDING)
-
-    def pending_put(self, rec: Mapping[str, object]) -> None:
-        self._put(PENDING, rec)
-
-    def wait(self) -> dict[str, Rec]:
-        return {str(k): dict(v) for k, v in self._obj(WAIT).items() if isinstance(v, dict)}
-
-    def wait_put(self, rec: Mapping[str, Mapping[str, object]]) -> None:
-        self._put(WAIT, {k: dict(v) for k, v in rec.items()})
+    def held_put(self, rec: Mapping[str, object] | None) -> None:
+        self._put(HELD, rec)
 
     # ── «бот сменился» ───────────────────────────────────────────────────────
     def token_note(self) -> bool:
@@ -96,4 +78,4 @@ class Store:
         self._state.put(TOKEN_NOTE, "1" if on else "", skip_same=True)
 
 
-__all__ = ["DECLINED", "DOC", "MODULE", "OWNER", "PENDING", "Store", "TOKEN_NOTE", "WAIT"]
+__all__ = ["DOC", "HELD", "MODULE", "OWNER", "Store", "TOKEN_NOTE"]

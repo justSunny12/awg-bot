@@ -123,7 +123,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     presence.put(mon_serves.Presence(mon.api))
     dialog.put(telegram_serves.Dialog(telegram.api))
     egress.put(mon_serves.Egress(mon.api))
-    askers.put((rekey_serves.Asker(rekey.api), cfg_serves.Asker(cfg.api), keep_serves.Asker(keep.api)))
+    askers.put((rekey_serves.Asker(rekey.api), keep_serves.Asker(keep.api)))
     parts.put((lan_serves.Part(lan.api), own_serves.Part(own.api), svc_serves.Part(svc.api),
                rekey_serves.Part(rekey.api), join_serves.Part(join.api), cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api),
                calls))

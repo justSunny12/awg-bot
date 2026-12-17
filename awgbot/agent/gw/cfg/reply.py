@@ -1,15 +1,16 @@
-"""reply.py — ответ серверу `cfg_ack` и итог документа: что применено, что ждёт человека, что отклонено, что не
-применилось и почему (коды `wire.gwchan.reasons.CfgWhy`), временный ли отказ.
+"""reply.py — ответ серверу `cfg_ack` и итог документа: что применено, что не применилось и почему (коды
+`wire.gwchan.reasons.CfgWhy`), временный ли отказ. Поля провода `wait` и `declined` (вопросов на шлюзе нет) уходят
+пустыми — собирает ответ одна функция `ack`.
 
 Ответ уходит очередью канала (`gw.channel.queue`): слово обязано дойти — транзакция могла перезапустить линк, и
-сессия, по которой пришёл документ, умерла; тогда ответ уйдёт первым словом новой сессии. Ответ человека на вопрос
-и ответ на документ не перетирают друг друга — уходят по порядку.
+сессия, по которой пришёл документ, умерла; тогда ответ уйдёт первым словом новой сессии. Ответ такта (аплинк,
+поставленный тактом; досказ после долга) и ответ на документ не перетирают друг друга — уходят по порядку.
 """
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Final, Literal, Mapping
+from typing import Final, Literal, Mapping, Sequence
 
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.cfg.model import DocNote, Note
@@ -48,8 +49,6 @@ class Outcome:
     gen: int
     digest: Print
     applied: list[SectionName] = field(default_factory=list)
-    wait: dict[SectionName, Print] = field(default_factory=dict)
-    declined: dict[SectionName, Print] = field(default_factory=dict)
     failed: dict[SectionName | Literal["*"], Reason] = field(default_factory=dict)
     changed: list[str] = field(default_factory=list)
     notes: list[Note] = field(default_factory=list)
@@ -75,9 +74,16 @@ class Outcome:
         self.notes.append(note(code, detail, names, why))
 
     def ack(self) -> doc.Ack:
-        return doc.Ack(gen=self.gen, hash=self.digest, applied=tuple(self.applied), wait=dict(self.wait),
-                       declined=dict(self.declined), failed=dict(self.failed), retry=self.retry,
-                       unreverted=() if self.retry else tuple(self.unreverted))
+        return ack(self.gen, self.digest, applied=self.applied, failed=self.failed, retry=self.retry,
+                   unreverted=() if self.retry else self.unreverted)
+
+
+def ack(gen: int, digest: str, *, applied: Sequence[SectionName] = (),
+        failed: Mapping[SectionName | Literal["*"], Reason] | None = None, retry: bool = False,
+        unreverted: Sequence[SectionName] = ()) -> doc.Ack:
+    """Слово `cfg_ack`: поля `wait` и `declined` — пустые (вопросов на шлюзе нет)."""
+    return doc.Ack(gen=int(gen), hash=str(digest), applied=tuple(applied), wait={}, declined={},
+                   failed=dict(failed or {}), retry=retry, unreverted=tuple(unreverted))
 
 
 def note(code: DocNote, detail: str = "", names: tuple[str, ...] = (), why: Reason | None = None) -> Note:
@@ -142,15 +148,10 @@ def queue(ctx: Ctx, ack: doc.Ack) -> bool:
     return True
 
 
-def one(ctx: Ctx, gen: int, digest: str, section: SectionName, *, applied: bool = False, declined: Print = "",
-        failed: Reason | None = None, unreverted: bool = False) -> None:
-    """Ответ по одному разделу документа, который спросил (решение человека, аварийная постановка); `unreverted` —
-    раздел не встал, и прежнее значение не вернулось (только с отказом)."""
-    queue(ctx, doc.Ack(gen=int(gen), hash=str(digest), applied=(section,) if applied else (),
-                       wait={}, declined={section: declined} if declined else {},
-                       failed={section: failed} if failed is not None else {},
-                       unreverted=(section,) if unreverted and failed is not None else ()))
+def one(ctx: Ctx, gen: int, digest: str, section: SectionName) -> None:
+    """«Применено» по одному разделу документа, который его прислал (аплинк, поставленный тактом)."""
+    queue(ctx, ack(gen, digest, applied=(section,)))
 
 
-__all__ = ["Outcome", "applied_why", "note", "note_fields", "one", "queue", "reason", "refused", "unreverted",
+__all__ = ["Outcome", "ack", "applied_why", "note", "note_fields", "one", "queue", "reason", "refused", "unreverted",
            "uplink_why"]

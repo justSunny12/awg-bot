@@ -1,8 +1,8 @@
 """ctx.py — общее исполнителей модуля gw.cfg: соседи, хранилище, часы и память процесса.
 
 Память процесса (не переживает перезапуск): с какого замера аплинк без свежего рукопожатия (окно «аплинк мёртв»
-начинается заново после перезапуска агента — правило только по своему наблюдению) и момент последней аварийной
-постановки аплинка — обе по монотонным часам сборки. Объект один на модуль: применение документа (поток канала)
+начинается заново после перезапуска агента — правило только по своему наблюдению) и момент последней шедшей
+транзакции аплинка (пауза постановки тактом) — обе по монотонным часам сборки. Объект один на модуль: применение документа (поток канала)
 и такт (поток монитора) видят одно наблюдение. Замок `answering` — порядок ответов серверу: применение документа
 целиком и досказ «применено» тактом (`owed.py`) не перемежаются.
 """
@@ -13,7 +13,6 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from awgbot.agent.channels.telegram import api as telegram_api
-from awgbot.agent.gw.ask import api as ask_api
 from awgbot.agent.gw.cfg.store import Store
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.host import api as host_api
@@ -30,7 +29,7 @@ from awgbot.agent.settings import api as settings_api
 @dataclass
 class Memory:
     dead_since: float | None = None              # монотонные часы: с какого замера аплинк без свежего рукопожатия
-    emergency_at: float | None = None            # монотонные часы: последняя аварийная постановка аплинка
+    put_at: float | None = None                  # монотонные часы: последняя шедшая транзакция аплинка
     answering: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -44,7 +43,6 @@ class Ctx:
     host: host_api.Api
 
     join: join_api.Api
-    ask: ask_api.Api
     channel: channel_api.Api
     identity: identity_api.Api
     mail: mail_api.Api

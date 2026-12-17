@@ -22,7 +22,6 @@ from awgbot.agent.gw.cfg import reply
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.cfg.reply import Outcome
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.wire.gwchan import doc
 from awgbot.agent.wire.gwchan.doc import ENV_KEYS, SectionName
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
@@ -133,7 +132,7 @@ def _settle(ctx: Ctx) -> None:
     applied: tuple[SectionName, ...] = ("env", "link") if m["link"] else ("env",)
     gen, digest = m["gen"], m["hash"]
     assert isinstance(gen, int) and isinstance(digest, str)
-    if not reply.queue(ctx, doc.Ack(gen=gen, hash=digest, applied=applied, wait={}, declined={}, failed={})):
+    if not reply.queue(ctx, reply.ack(gen, digest, applied=applied)):
         return                                            # памятка остаётся — следующий такт доскажет
     with ctx.store.tx():
         rec = ctx.store.doc()

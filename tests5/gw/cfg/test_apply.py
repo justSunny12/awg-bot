@@ -18,7 +18,7 @@ from awgbot.agent.wire.gwchan import doc, prints
 from awgbot.proto.errors import ApiError
 
 from ._make import (ADMIN, APPLIED, ENV, LINK_PRIV, MOVED_UPLINK, NEW_BOT, REJECTED, STANDING_UPLINK, TOKEN, Rig, document,
-                    link_conf, mail, note_codes, section_prints, uplink)
+                    link_conf, mail, note_codes, uplink)
 
 
 def _no_writes(rig: Rig) -> None:
@@ -38,7 +38,6 @@ def test_one_bad_value_rejects_the_whole_document_and_touches_nothing(rig):
     assert ack is not None, "на отвергнутый документ сервер не получил ответа"
     assert set(ack.failed) == {"*"} and ack.failed["*"].c == "lan_mode", ack.failed
     assert ack.applied == () and ack.wait == {} and ack.gen == d.gen and ack.hash == d.hash
-    assert rig.scene.asked() == [], "вопрос задан по документу, который не прошёл проверку"
     [ev] = rig.events.of(REJECTED)
     assert ev.fields["reason"] == "lan_mode" and ev.fields["section"] == "env", ev.fields
     assert rig.events.of(APPLIED) == []
@@ -90,7 +89,6 @@ def test_a_gateway_without_an_uplink_takes_its_first_uplink_before_the_bot_token
     assert s.calls("gwhost.uplink_put")[0]["fresh"] is True, "первый аплинк поставлен без признака fresh"
     whys = [a["why"] for a in s.calls("gwhost.reassert")]
     assert "first_uplink" in whys, f"после первого аплинка обвязка не перевыставлена: {whys}"
-    assert s.asked() == [], "первый аплинк подключённого командой шлюза спрошен — ответить негде"
 
 
 def test_a_gateway_with_an_uplink_keeps_the_bot_before_the_uplink(rig):
@@ -151,25 +149,21 @@ def test_after_a_temporary_refusal_the_same_document_is_applied_again(rig):
     (UplinkPut(state="refused", why="DUMMY"), "uplink_refused"),
     (UplinkPut(state="reverted"), "uplink_reverted"),
     (UplinkPut(state="revert_failed", back_why="DUMMY"), "uplink_revert_failed"),
-    (ApiError("busy", {"why": "applying"}), "uplink_busy"),
 ])
-def test_a_silent_uplink_that_did_not_stand_waits_as_a_question_with_its_outcome(rig, put, code):
-    """Первый аплинк шлюза, подключённого командой, не встал (в том числе откат отложен или обвязка занята) — не
-    «отвергнуто»: раздел ждёт как вопрос, серверу `wait` без `retry`, исход — своим пояснением итога (прежний на
-    месте, не вернулся, откат отложен — человеку это разные вещи)."""
+def test_a_first_uplink_that_did_not_stand_is_a_final_refusal_with_its_outcome(rig, put, code):
+    """Первый аплинк шлюза, подключённого командой, не встал — окончательный отказ раздела без `retry`, исход —
+    своим пояснением итога (прежний на месте, не вернулся, откат отложен — человеку это разные вещи); присланное —
+    в записи (его поставит такт)."""
     s = rig.scene
     s.up, s.fresh = None, True
-    if isinstance(put, ApiError):
-        s.fail["gwhost.uplink_put"] = put
-    else:
-        s.up_put = put
+    s.up_put = put
     ack = rig.send(document(uplink=STANDING_UPLINK))
-    assert ack is not None and not ack.retry and "uplink" not in ack.applied and "uplink" not in ack.failed, ack
-    assert ack.wait == {"uplink": prints.uplink_print(STANDING_UPLINK)}, ack
-    assert s.asked() == ["uplink"], s.asked()
+    assert ack is not None and not ack.retry and "uplink" not in ack.applied and "uplink" in ack.failed, ack
+    assert ack.wait == {} and ack.declined == {}, ack
     [ev] = rig.events.of(APPLIED)
     assert note_codes(ev.fields) == [code], ev.fields
-    assert [k for k, _ in rig.events.kinds()] == [APPLIED], "исход документа — событием аварийного правила"
+    assert [k for k, _ in rig.events.kinds()] == [APPLIED], "исход документа — событием такта"
+    assert rig.held() is not None
 
 
 @pytest.mark.parametrize("why,code", [("unit_write", "unit"), ("reassert", "unit"), ("link_write", "write"),
@@ -274,7 +268,7 @@ def test_the_memo_names_generation_print_moment_and_section_states(rig):
     got = rig.api.document()
     assert (got.gen, got.digest) == (9, d.hash) and got.at == rig.clock.moment(), got
     states = {s.name: s.state for s in got.sections}
-    assert states.get("mail") == "applied" and states.get("uplink") == "waiting", states
+    assert states.get("mail") == "applied" and states.get("uplink") == "applied", states
 
 
 def test_the_server_name_comes_from_the_setting_then_from_the_document(make_rig):
@@ -297,22 +291,20 @@ def test_the_first_document_during_pairing_finishes_the_pairing(rig):
     assert rig.scene.calls("join.doc_applied"), "сопряжение не доведено первым документом"
 
 
-def test_a_gateway_whose_bot_does_not_work_answers_a_hanging_question_as_wait(rig):
-    """Бот шлюза не работает: вопрос всё равно ставится (бот задаст его, когда заработает), серверу — «ждёт решения
-    на шлюзе»."""
+def test_a_gateway_whose_bot_does_not_work_takes_the_uplink_all_the_same(rig):
+    """Бот шлюза не работает: аплинк от бота не зависит — ставится по документу."""
     from awgbot.agent.channels.telegram.model import Adapter
     rig.scene.adapter = Adapter(on=False)
     ack = rig.send(document(uplink=MOVED_UPLINK))
-    assert ack is not None and ack.wait == {"uplink": prints.uplink_print(MOVED_UPLINK)}, ack
-    assert rig.scene.asked() == ["uplink"]
+    assert ack is not None and "uplink" in ack.applied and ack.wait == {}, ack
 
 
-def test_the_answer_carries_prints_of_the_server_values_not_values(rig):
+def test_the_answer_carries_no_values_of_secrets(rig):
     rig.scene.box = None
+    rig.scene.up_put = UplinkPut(state="refused", why="DUMMY", detail="DUMMY")
     d = document(mail=mail(), uplink=MOVED_UPLINK)
     ack = rig.send(d)
-    want = section_prints(d)
-    assert ack is not None and ack.wait == {"uplink": want["uplink"]}, ack
+    assert ack is not None and "uplink" in ack.failed, ack
     body = str(rig.scene.calls("channel.queue"))
     assert "PrivateKey" not in body and "DUMMY-mail-secret" not in body, "значение секрета ушло в ответе"
 

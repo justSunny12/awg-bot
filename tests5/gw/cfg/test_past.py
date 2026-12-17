@@ -1,72 +1,61 @@
-"""Порт `gw.join.Past` (`gw/cfg/serves.py::Past`): новая команда подключения снимает вопросы прежнего сервера.
+"""Порт `gw.join.Past` (`gw/cfg/serves.py::Past`): новая команда подключения стирает присланный и не вставший аплинк
+прежнего сервера.
 
-Цена ошибки: вопрос прежнего сервера висит, пока шлюз подключается заново, — ответ на него применяет значение сервера,
-от которого ушли, и уходит ответом новому; мёртвый аплинк такт аварийно ставит из старого вопроса посреди сопряжения;
-снятие стирает памятки «оставить своё» — новый сервер с тем же значением снова переписал бы своё человека молча
-(аплинк, почта) или спросил бы заново.
+Цена ошибки: мёртвый аплинк такт ставит из записи прежнего сервера посреди сопряжения с новым и шлёт ему «применено»
+за чужой документ; снятие стирает памятку применённого документа — снимок новому серверу называет не то.
 """
 from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.gw.cfg import decide, serves
+from awgbot.agent.gw.cfg import serves
 from awgbot.agent.gw.cfg.model import UPLINK_DEAD_S
+from awgbot.agent.gw.host.model import UplinkPut
 from awgbot.agent.wire.gwchan import prints
 
-from ._make import ADMIN2, DEAD, MOVED_UPLINK, Rig, document
-
-SECTIONS = ("uplink", "admin")
+from ._make import DEAD, MOVED_UPLINK, Rig, document
 
 
-def _two_questions(rig: Rig) -> None:
-    """Документ 9 спросил об аплинке; вопрос об администраторе — тем же путём `decide.hold`."""
-    ack = rig.send(document(gen=9, uplink=MOVED_UPLINK))
-    assert ack is not None and "uplink" in ack.wait, ack
-    ctx = rig.st.api._ctx
-    decide.hold(ctx, "admin", decide.admin_value(ADMIN2), "f" * 16, "0" * 16, 9, ack.hash)   # type: ignore[arg-type]
-    assert set(ctx.store.wait()) == set(SECTIONS)
+def _held(rig: Rig) -> None:
+    """Документ 9 прислал аплинк, который не встал, — он в записи."""
+    rig.scene.up_put = UplinkPut(state="reverted", why="no_handshake")
+    rig.send(document(gen=9, uplink=MOVED_UPLINK))
+    assert rig.held() is not None
+    rig.scene.up_put = UplinkPut(state="applied")
 
 
-def test_forget_takes_down_every_question_as_closed_by_the_server_and_keeps_the_memos(rig):
-    _two_questions(rig)
-    ctx = rig.st.api._ctx
-    decide.remember(ctx, "admin", "1" * 16)
-    decide.remember(ctx, "uplink", "2" * 16)
-    memos, doc_memo = ctx.store.declined(), ctx.store.doc()
+def test_forget_drops_the_held_uplink_and_keeps_the_document_memo(rig):
+    _held(rig)
+    doc_memo = rig.st.api._ctx.store.doc()
     assert doc_memo, "памятки документа нет — проверять нечего"
-    closed = len(rig.scene.closed())
     serves.Past(rig.st.api).forget()
-    assert ctx.store.wait() == {} and ctx.store.pending() == {}, "вопрос прежнего сервера пережил новую команду"
-    assert sorted(rig.scene.closed()[closed:]) == sorted((s, "server") for s in SECTIONS)
-    assert ctx.store.declined() == memos, "памятки «оставить своё» стёрты снятием"
-    assert ctx.store.doc() == doc_memo, "памятка документа стёрта снятием"
-    assert rig.asker().pending() == []
+    assert rig.held() is None, "аплинк прежнего сервера пережил новую команду"
+    assert rig.st.api._ctx.store.doc() == doc_memo, "памятка документа стёрта"
 
 
 def test_after_forget_a_dead_uplink_puts_nothing_and_answers_nobody(rig):
-    _two_questions(rig)
+    _held(rig)
     serves.Past(rig.st.api).forget()
-    before = len(rig.scene.acks())
+    before, puts = len(rig.scene.acks()), len(rig.scene.calls("gwhost.uplink_put"))
     rig.scene.up_fact = DEAD
     rig.tick()
     rig.tick(seconds=UPLINK_DEAD_S * 2)
-    assert rig.scene.calls("gwhost.uplink_put") == [], "аплинк прежнего сервера поставлен после новой команды"
-    assert rig.scene.acks()[before:] == [], "ответ серверу на снятый вопрос"
+    assert len(rig.scene.calls("gwhost.uplink_put")) == puts, "аплинк прежнего сервера поставлен после новой команды"
+    assert rig.scene.acks()[before:] == [], "ответ серверу за документ прежнего"
 
 
-def test_forget_without_questions_writes_nothing(rig):
+def test_forget_without_a_held_uplink_writes_nothing(rig):
     commits: list[object] = []
     rig.st.kernel.on_commit(commits.append)
     serves.Past(rig.st.api).forget()
-    assert commits == [] and rig.scene.closed() == []
+    assert commits == []
 
 
 def test_forget_rolls_back_with_the_transaction_of_the_caller(rig):
-    _two_questions(rig)
-    ctx = rig.st.api._ctx
+    _held(rig)
     with pytest.raises(RuntimeError):
         with rig.st.kernel.tx(owner="gw.join"):
             serves.Past(rig.st.api).forget()
             raise RuntimeError("DUMMY")
-    assert set(ctx.store.wait()) == set(SECTIONS), "снятие пережило откат транзакции новой команды"
-    assert decide.held(ctx, "uplink")[0]["server"] == prints.uplink_print(MOVED_UPLINK)
+    got = rig.held()
+    assert got is not None and got.server == prints.uplink_print(MOVED_UPLINK), "стирание пережило откат"

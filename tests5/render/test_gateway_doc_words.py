@@ -61,8 +61,6 @@ PRIOR: dict[str, Callable[[], str]] = {
     "bot_failed": lambda: doc.token_failed(WHY),
     "uplink_recovered": lambda: doc.ROLLED_BACK["interrupted"],
     "uplink_recover_failed": lambda: doc.ROLLBACK_FAILED["interrupted"],
-    "uplink_emergency": lambda: doc.emergency(False),
-    "uplink_emergency_same": lambda: doc.emergency(True),
     "uplink_refused": lambda: doc.uplink_refused(WHY),
     "uplink_reverted": lambda: doc.UPLINK_REVERTED,
     "uplink_revert_failed": lambda: doc.uplink_revert_failed(WHY),
@@ -102,13 +100,13 @@ def test_the_whole_event_says_the_head_and_notes_in_their_order():
     notes = [{"code": "mail_check_failed", "os": "SMTP: авторизация отклонена"},
              {"code": "later_code"},
              {"code": "bot_failed", "os": WHY},
-             {"code": "uplink_emergency_same"}]
+             {"code": "uplink_reverted"}]
     got = _shown({"sections": ["server", "client_subnet", "mail"], "notes": notes})
     assert got.split("\n") == [
         doc.head([doc.HUMAN["server"], doc.HUMAN["client_subnet"], doc.HUMAN["mail"]]),
         doc.mail_failed(doc.mail_why("SMTP: авторизация отклонена"), doc.MAIL_FIX_TAIL),
         doc.token_failed(WHY),
-        doc.emergency(True),
+        doc.UPLINK_REVERTED,
     ]
 
 

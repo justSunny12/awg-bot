@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from awgbot.agent.gw.cfg.model import UPLINK_DEAD_S
+from awgbot.agent.gw.host.model import UplinkPut
 from awgbot.core.lan import result as lan_result
 from awgbot.core.link import _script
 from awgbot.core.link._res import GW_SCRIPT
@@ -80,15 +81,17 @@ def _agent(tmp_path: Path, ran: Any) -> tuple[Any, Scene]:
 
 
 def _said(tmp_path: Path, put: Any) -> list[tuple[str, object]]:
-    """Аварийная попытка аплинка модулем настроек шлюза с исходом `put` — выпущенные им отказы."""
+    """Постановка тактом присланного и не вставшего аплинка модулем настроек шлюза с исходом `put` — выпущенные им
+    отказы."""
     rig = Rig(tmp_path / "cfg")
+    rig.scene.up_put = UplinkPut(state="reverted", why="no_handshake")
     ack = rig.send(document(gen=9, uplink=MOVED_UPLINK))
-    assert ack is not None and "uplink" in ack.wait, ack
+    assert ack is not None and "uplink" in ack.failed, ack
     rig.scene.up_fact = DEAD
     rig.tick()
     rig.scene.up_put = put
     rig.tick(seconds=UPLINK_DEAD_S)
-    assert len(rig.scene.calls("gwhost.uplink_put")) == 1
+    assert len(rig.scene.calls("gwhost.uplink_put")) == 2
     return [(e.variant, e.fields.get("reason")) for e in rig.events.of(UP_FAILED)]
 
 

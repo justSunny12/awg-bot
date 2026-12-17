@@ -2,10 +2,9 @@
 
 Документ проверяется целиком до первого действия (`wire.gwchan.check_conf.check_doc`), разделы применяются в порядке
 `wire.gwchan.doc.SECTIONS` (имя сервера → env + link → почта → наблюдение → администратор → бот → аплинк; у
-шлюза без аплинка бот — после аплинка). Почта и наблюдение — всегда молча (их источник — сервер). Правило «молча или
-вопрос» остальных: стоящее-заглушка или совпало — молча; своё и отличается — вопрос (`gw.ask`); «оставить своё» помнится по отпечатку; администратор молча не меняется никогда;
-аплинк молча — только ключи признания, первый аплинк шлюза, подключённого командой, и аварийно (заглушки у аплинка
-нет: аплинка нет, а шлюз не подключался командой, — вопрос). Ответ серверу — `cfg_ack` в очередь канала; причины
+шлюза без аплинка бот — после аплинка). Вопросов нет: источник желаемого — сервер, всё применяется молча. Аплинк
+ставится по приходу документа; не встал — окончательный отказ раздела, присланное шлюз хранит (`held.py`) и ставит
+тактом, только когда стоящий аплинк мёртв `UPLINK_DEAD_S`. Ответ серверу — `cfg_ack` в очередь канала; причины
 кодами `wire.gwchan.reasons.CfgWhy` (внутренние коды `gw.host.ApplyWhy` переводятся в коды провода). В `applied`
 идут и разделы, совпавшие со стоящим: сервер по ним сверяет, что дошло.
 """
@@ -18,19 +17,18 @@ from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.wire.gwchan.doc import Print, SectionName
 from awgbot.proto.types import Max, Min, Moment, SysText
 
-SectionState = Literal["applied", "waiting", "declined", "failed"]
+SectionState = Literal["applied", "failed"]
 
-# пояснение итога документа — строкой события `evt_gateway_cfg_applied.notes` (слова ставит бот шлюза). Аплинк, который
-# документ ставил молча (первый аплинк, аварийно), и не встал — исходом транзакции: скрипт не принял / не поднялся,
-# прежний на месте / прежний не вернулся / откат отложен (доведёт такт) / обвязка занята, ничего не тронуто.
+# пояснение итога документа — строкой события `evt_gateway_cfg_applied.notes` (слова ставит бот шлюза). Аплинк
+# документа не встал — исходом транзакции: скрипт не принял / не поднялся, прежний на месте / прежний не вернулся /
+# откат отложен (доведёт такт); обвязка занята — без пояснения (ничего не тронуто, сервер повторит).
 # Транзакция env + link не встала, и откат не вернул прежнее (`env_unreverted` вместо `env_failed`): на шлюзе стоит
 # не то, что было, — человеку нельзя говорить «вернул прежнюю». `env_settled` — итог, который ждал долга перевыставления
 # обвязки (памятка документа `owed`), сложился: такт снял долг, на шлюзе всё как в документе.
 # `mail_gone` — сервер прислал «ящика нет»: ящик шлюза снят (почта шлюза задаётся на сервере AWG).
 DocNote = Literal["env_failed", "env_unreverted", "env_settled", "mail_ok", "mail_check_failed", "mail_gone", "bot_failed",
-                  "uplink_recovered",
-                  "uplink_recover_failed", "uplink_emergency", "uplink_emergency_same", "uplink_refused",
-                  "uplink_reverted", "uplink_revert_failed", "uplink_revert_pending", "uplink_busy"]
+                  "uplink_recovered", "uplink_recover_failed", "uplink_refused", "uplink_reverted",
+                  "uplink_revert_failed", "uplink_revert_pending"]
 
 
 @dataclass(frozen=True)
@@ -65,13 +63,11 @@ class Document:
     at: Moment | None
 
 
-Asked = Literal["uplink", "admin"]               # разделы с вопросом и памяткой «оставить своё»
-
-UPLINK_DEAD_S: Final = 600                       # аплинк без свежего рукопожатия столько подряд — аварийное правило
-EMERGENCY_GAP_S: Final = 600                     # аварийная постановка аплинка — не чаще
+UPLINK_DEAD_S: Final = 600                       # аплинк без свежего рукопожатия столько подряд — такт ставит присланный
+EMERGENCY_GAP_S: Final = 600                     # постановка тактом — не раньше стольких после прошлой шедшей транзакции
 
 SERVER_NAME: Final = Setting("app.gateway.server_name", "", Limits("str", max=64), "agent/gateways.yaml")
 SETTINGS: Final = (SERVER_NAME,)
 
-__all__ = ["Asked", "DocNote", "Document", "EMERGENCY_GAP_S", "Note", "SERVER_NAME", "SETTINGS", "SectionDone",
+__all__ = ["DocNote", "Document", "EMERGENCY_GAP_S", "Note", "SERVER_NAME", "SETTINGS", "SectionDone",
            "SectionState", "UPLINK_DEAD_S"]

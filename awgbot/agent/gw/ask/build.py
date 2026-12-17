@@ -3,7 +3,7 @@
     gw_askers: Bind[tuple[gw_ask_needs.Asker, ...]] = Bind("gw.ask.askers")
     ask = gw_ask_build.build(base, askers=gw_askers, queue=events)      # events — очередь процесса (kernel.events)
     …
-    gw_askers.put((rekey_serves.Asker(rekey.api), cfg_serves.Asker(cfg.api), keep_serves.Asker(keep.api)))
+    gw_askers.put((rekey_serves.Asker(rekey.api), keep_serves.Asker(keep.api)))
 
 Аргументы (договор сборки сверх общего вида):
 - `askers` — место порта `needs.Asker`: владельцы вопросов, кортежем; ставится после сборки владельцев и до старта,

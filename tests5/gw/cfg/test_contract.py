@@ -4,7 +4,7 @@
 Цена ошибки: документ шлюза можно прочитать или дёрнуть с провода чужим ключом; чтение документа закрыто терминалу шлюза
 без бота; аварийное правило аплинка срабатывает раньше десяти минут молчания (аплинк заменён без человека от сбоя
 пробы); событие итога документа без владельца — строгий режим очереди отвергает его, человек не узнаёт, что документ
-не применён; секрет висящего вопроса (конфиг аплинка с закрытым ключом) уезжает в реплику или копию.
+не применён; присланный и не вставший аплинк (конфиг с закрытым ключом) уезжает в реплику или копию.
 """
 from __future__ import annotations
 
@@ -46,19 +46,22 @@ def test_tick_goes_to_the_host_and_the_rest_is_instant():
     assert got == {"tick"}, got
 
 
-def test_the_questions_and_memos_are_kept_for_uplink_and_admin_only():
-    """Почта вопросом не бывает: её источник — сервер."""
-    assert set(get_args(model.Asked)) == {"uplink", "admin"}
+def test_the_module_asks_nothing():
+    """Вопросов нет: ни порта `gw.ask.Asker`, ни памяток «оставить своё»."""
+    from awgbot.agent.gw.cfg import serves
+    assert not hasattr(serves, "Asker") and not hasattr(model, "Asked")
 
 
 def test_the_section_states_and_doc_notes_are_closed_lists():
-    assert set(get_args(model.SectionState)) == {"applied", "waiting", "declined", "failed"}
+    assert set(get_args(model.SectionState)) == {"applied", "failed"}
     notes = set(get_args(model.DocNote))
-    assert {"mail_ok", "mail_check_failed", "mail_gone", "uplink_emergency", "uplink_emergency_same"} <= notes
+    assert {"mail_ok", "mail_check_failed", "mail_gone", "uplink_refused", "uplink_reverted", "uplink_revert_failed",
+            "uplink_revert_pending"} <= notes
+    assert not notes & {"uplink_busy", "uplink_emergency", "uplink_emergency_same"}, "пояснения вопроса остались"
     assert not {n for n in notes if n.startswith(("reserve_", "quorum_"))}, "пояснения резерва и кворума остались"
 
 
-def test_the_emergency_rule_waits_ten_minutes_of_silence_and_repeats_not_more_often():
+def test_the_tick_waits_ten_minutes_of_silence_and_repeats_not_more_often():
     assert model.UPLINK_DEAD_S == 600 and model.EMERGENCY_GAP_S == 600
 
 
@@ -93,11 +96,11 @@ def test_the_bot_switch_event_names_the_after_delivery_action_of_the_module():
     assert raw[SWITCHED]["after_ack"] == ACK_NOTE
 
 
-def test_the_state_of_the_module_is_local_and_the_pending_value_is_secret():
+def test_the_state_of_the_module_is_local_and_the_held_uplink_is_secret():
     rec = _owners()["state"]["st_gw_cfg"]
     assert rec["owner"] == "agent.gw.cfg"
-    assert set(rec["keys"]) == {"doc", "declined", "pending", "wait", "token_note"}
-    assert rec["backup"] == "out" and "pending" in rec["secret"]
+    assert set(rec["keys"]) == {"doc", "held", "token_note"}
+    assert rec["backup"] == "out" and rec["secret"] == ["held"]
 
 
 def test_the_module_sits_above_join_and_below_keep_in_the_gateway_order():

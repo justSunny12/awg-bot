@@ -4,7 +4,6 @@
                              channel=gw_channel.api, identity=identity.api, mail=notify_mail.api,
                              settings_api=settings.api, telegram=channels_telegram.api)
     parts — (…, gw_cfg_serves.Part(cfg.api), …)               # порт `gw.channel.Part`, в порядке слоёв
-    askers — (…, gw_cfg_serves.Asker(cfg.api), …)             # порт `gw.ask.Asker`
     join_past — (gw_cfg_serves.Past(cfg.api), …)              # порт `gw.join.Past`
 
 Аргументы (договор сборки сверх общего вида) — договоры соседей, которые модуль зовёт:
@@ -15,18 +14,18 @@
   отпечатка `env` даёт `prints` вызывающий (`gw.mon`), секретные конфиги ради снимка не читаются,
   `apply(env, link)` (транзакция env + link), `uplink_conf()`
   (стоящий аплинк для сравнения раздела; `None` — аплинка нет), `uplink()` (рукопожатие аплинка по последнему
-  такту — окно «аплинк мёртв»), `uplink_put(up, fresh=…)` (документ и ответ человека — ждёт замок обвязки до 20 с,
-  такт — `wait=0`), `uplink_keys_put(up)`, `uplink_recover()` (до сравнения раздела и в `tick`),
-  `reassert("first_uplink")` (после первого аплинка шлюза, подключённого командой), `owed()` (такт: долг
-  перевыставления снят — ответ, ждавший его, досказывается);
+  такту — окно «аплинк мёртв»), `uplink_put(up, fresh=…)` (документ — ждёт замок обвязки до 20 с, такт — `wait=0`),
+  `uplink_keys_put(up)`, `uplink_recover()` (до сравнения раздела и в `tick`), `uplink_pending()` (журнал отката
+  стоит — раздел со стоящим не сравнивается), `reassert("first_uplink")` (после первого аплинка шлюза,
+  подключённого командой), `owed()` (такт: долг перевыставления снят — ответ, ждавший его, досказывается);
 
 - `join` — `gw.join.api.Api`: `phase()` (шлюз в сопряжении — «бот на новом токене» не говорится), `fresh_uplink()`
   (первый аплинк молча; бот — после аплинка у шлюза без аплинка), `doc_applied()` (раздел `env` применён: документ
   встал на постоянных ключах; конфиг линка в нём едет, только если расходится со стоящим);
-- `ask` — `gw.ask.api.Api`: `asked(section)` на каждый повисший вопрос (новый или с другим серверным отпечатком) и
-  `closed(section, how)` при снятии — в транзакции модуля; `announce(again=True)` — действием после доставки;
+- `ask` — `gw.ask.api.Api`: `announce(again=True)` — действием после доставки (вопросы других владельцев — новому
+  боту);
 - `channel` — `gw.channel.api.Api`: `queue("cfg_ack", …)` — ответ серверу (обязан дойти, по порядку);
-- `identity` — `identity.api.Api`: `admin()` (стоящий описатель), `admin_put(привязки)` (принятый ответ `admin`);
+- `identity` — `identity.api.Api`: `admin()` (стоящий описатель), `admin_put(привязки)` (раздел `admin`);
 - `mail` — `notify.mail.api.Api`: `secret()` (стоящий ящик), `put(draft)` и `check()` (ящик сервера), `forget()`
   («ящика нет») — раздел `mail`;
 - `settings_api` — `settings.api.Api` (имя аргумента не `settings`: так стенд тестов зовёт словарь настроек
@@ -34,15 +33,15 @@
   `fed_put(значения)` — раздел `watch` (ключи «от сервера» называет сборка роли: `settings.build(fed=…)`);
 - `telegram` — `channels.telegram.api.Api`: `adapter()` (стоящий бот, `waiting`/`refused` — итог положенного токена),
   `probe(token)`, `adapter_lay(token)`;
-- `monotonic` — монотонные часы окна «аплинк мёртв» (`model.UPLINK_DEAD_S`) и паузы аварийной постановки
+- `monotonic` — монотонные часы окна «аплинк мёртв» (`model.UPLINK_DEAD_S`) и паузы постановки тактом
   (`model.EMERGENCY_GAP_S`); тестам — `FakeClock.monotonic`.
-Из `base`: ядро (ключи состояния `st_gw_cfg`: `doc`, `declined`, `pending`, `wait`, `token_note`; запись — в
+Из `base`: ядро (ключи состояния `st_gw_cfg`: `doc`, `held`, `token_note`; запись — в
 транзакции под именем `gw.cfg`), часы (момент применённого документа), выпуск событий `events.EMITS`, настройка
 `model.SERVER_NAME` (имя сервера для показа сильнее имени из документа).
 
 Модуль объявляет ядру действие после доставки `gw.cfg.token_note_shown` (событие `evt_gateway_bot_token_switched`
 показано новым ботом: отметка прочь, затем `ask.announce(again=True)`). Тактов, долгих задач и шагов старта нет:
-`tick` зовёт такт монитора после своей транзакции. Порты нижних исполняет `serves.py` (`Part`, `Asker`, `Past`) —
+`tick` зовёт такт монитора после своей транзакции. Порты нижних исполняет `serves.py` (`Part`, `Past`) —
 только над `Api` этой сборки.
 
 Что модуль делает (договор для тестов):
@@ -54,15 +53,16 @@
   отказом и `retry`, без события и без остальных разделов) → почта → наблюдение → администратор → бот → аплинк; у шлюза, подключённого командой, без стоящего аплинка — бот после аплинка;
 - почта — молча: ящик сервера вместо своего (вход проверяется), «ящика нет» снимает ящик шлюза; наблюдение — молча,
   `settings.fed_put` расходящегося, всё или ничего;
-- «молча или вопрос» (`decide`): аплинк — заглушка (не задан) молча, совпало — применено, «оставить своё»
-  по тому же отпечатку — `declined`, иначе вопрос; администратор — только вопросом (и при пустом стоящем); пока
-  вопрос висит, раздел идёт в `cfg_ack.wait`; раздела в документе нет — вопрос снят (`closed(how=server)`);
-- аплинк: ключи признания — молча (`uplink_keys_put`); первый аплинк шлюза, подключённого командой, — молча
-  (`fresh`, затем `reassert("first_uplink")`); аплинк мёртв `UPLINK_DEAD_S` по своему наблюдению и конфиг того же
-  устройства — аварийно; ключи признания при занятой обвязке — `failed{uplink: busy}` с `retry`; молчаливая
-  постановка не встала (обвязка занята, скрипт не принял, не поднялся, откат не удался или отложен) — пояснение
-  `uplink_busy` / `uplink_refused` / `uplink_reverted` / `uplink_revert_failed` / `uplink_revert_pending`, раздел
-  ждёт как вопрос (`asked` заново), серверу `wait`;
+- администратор — молча: совпал — применён, иначе `identity.admin_put(привязки описателя)` (и при пустом стоящем, и
+  при пустом описателе); привязка у другого участника — `failed{admin: admin_bound}`, прочий отказ —
+  `failed{admin: unknown}`, без `retry`; раздела нет — привязки не трогаются;
+- аплинк: совпал — применён, запись присланного прочь; только ключи признания — `uplink_keys_put` (обвязка занята —
+  `failed{uplink: busy}` с `retry`); иначе `uplink_put(fresh=…)` (`fresh` — первый аплинк шлюза, подключённого
+  командой; встал — затем `reassert("first_uplink")`): встал — применён (в `sections` итога), запись прочь; вызов
+  отказал (обвязка занята, служба хоста не ответила) или журнал отката стоит и не довёлся — `failed{uplink: busy |
+  host}` с `retry`, присланное — в запись; не встал — окончательный отказ (`reply.uplink_why`), пояснение
+  `uplink_refused` / `uplink_reverted` / `uplink_revert_failed` / `uplink_revert_pending`, присланное — в запись,
+  прежний не вернулся — `unreverted: [uplink]`; раздела нет — запись прочь;
 - бот: отпечаток стоящего — памятка применённого раздела (`doc.bot`), пока адаптер включён, номер бота тот же и
   мессенджер не отверг положенный токен (`refused` — пусто); совпал — ничего; мессенджер отверг токен с тем же
   отпечатком — `bot_refused` без постановки; иначе `probe` (токен не принят или проба назвала другого бота, чем номер
@@ -75,19 +75,17 @@
   строчными именами (только если отказов нет; в порядке документа), и пояснения
   `{code, os?}`; только бот сменён (или документ довёл сопряжение) — итога нет; поколение документа (снимок, `gen`)
   — только когда отказов нет;
-- `tick`: вопросы, потерявшие смысл после ручной правки, — сняты (`how=hand`); положенный токен с памяткой `tell`
-  принят — событие о новом боте (выше), не принят — памятка прочь молча; `uplink_recover()` — исход событием
-  (`evt_gateway_uplink_rolled_back`/`_rollback_failed`, вариант `interrupted`/`deferred`); вопрос об аплинке
-  висит, аплинк мёртв, с прошлой аварийной попытки прошло `EMERGENCY_GAP_S`, памятки нет — `uplink_put(wait=0)`:
-  встал — `evt_gateway_uplink_emergency_applied{same_device}` и по вопросу, перечитанному после постановки: тот же
-  аплинк — вопрос снят, памятка «оставить своё» прочь, `cfg_ack` с `applied: [uplink]` на документ этого вопроса
-  (номер и отпечаток — из перечитанного: пришёл новый документ с тем же аплинком — ответ ему); другой аплинк — вопрос
-  нового остаётся, памятка и ответ не трогаются; вопроса уже нет (ответ человека, снятие) — памятка и ответ не
-  трогаются; не встал — `evt_gateway_uplink_apply_failed` (варианты `refused`, `reverted`, `revert_failed` — и
-  отложенный откат), вопрос висит;
-- порт `gw.join.Past` (`serves.Past.forget`): новая команда подключения — вопросы всех трёх разделов сняты
-  (`closed(how=server)`) в транзакции вызывающего; памятки «оставить своё» и памятка документа целы; вопросов нет —
-  ни одной записи.
+- `tick`: `uplink_recover()` — исход событием (`evt_gateway_uplink_rolled_back`/`_rollback_failed`, вариант
+  `interrupted`/`deferred`); запись присланного аплинка есть, аплинк мёртв `UPLINK_DEAD_S`, с прошлой шедшей
+  транзакции прошло `EMERGENCY_GAP_S` — стоящий уже он (журнала отката нет): запись прочь, `cfg_ack{applied:
+  [uplink]}` без события; иначе `uplink_put(fresh=…, wait=0)` (отказ вызова — молча): встал —
+  `evt_gateway_uplink_emergency_applied{same_device}`, запись, перечитанная после постановки, — прочь, если она о
+  том же значении, и `cfg_ack{applied: [uplink]}` документу из неё (другое значение — запись и ответ не трогаются);
+  не встал — `evt_gateway_uplink_apply_failed` (варианты `refused`, `reverted`, `revert_failed` — и отложенный
+  откат) один раз на присланное значение; положенный токен с памяткой `tell` принят — событие о новом боте (выше),
+  не принят — памятка прочь молча;
+- порт `gw.join.Past` (`serves.Past.forget`): новая команда подключения — запись присланного аплинка прочь в
+  транзакции вызывающего; памятка документа цела; записи нет — ни одной записи.
 """
 from __future__ import annotations
 
@@ -120,7 +118,7 @@ def build(base: Base, *, host: host_api.Api, join: join_api.Api, ask: ask_api.Ap
           channel: channel_api.Api, identity: identity_api.Api, mail: mail_api.Api,
           settings_api: settings_contract.Api, telegram: telegram_api.Api, monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
     ctx = Ctx(store=Store(base.kernel, clock=base.clock, strict=base.strict), events=base.events, clock=base.clock,
-              conf=base.conf, monotonic=monotonic, host=host, join=join, ask=ask, channel=channel,
+              conf=base.conf, monotonic=monotonic, host=host, join=join, channel=channel,
               identity=identity, mail=mail, settings=settings_api, telegram=telegram)
 
     def shown() -> None:

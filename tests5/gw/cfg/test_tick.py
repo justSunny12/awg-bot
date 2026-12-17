@@ -1,20 +1,22 @@
 """Операция такта `tick` (её зовёт такт монитора; `gw/cfg/api.py`): откат прерванной транзакции аплинка
-(`gw.host.uplink_recover`), аварийное правило аплинка, снятие вопросов, потерявших смысл.
+(`gw.host.uplink_recover`) и постановка присланного и не вставшего аплинка, когда стоящий мёртв.
 
 Цена ошибки: агент перезапустился посреди транзакции аплинка — шлюз остаётся на непроверенном конфиге без выхода
-наружу; аплинк заменён без человека от одного мёртвого замера или от сбоя чтения (`unknown`); аварийная попытка
-повторяется на каждом такте и дёргает аплинк раз в три минуты; «оставить своё» человека переписано аварийным правилом.
+наружу; живой аплинк переставляется тактом без нового документа или от одного мёртвого замера, от сбоя чтения
+(`unknown`); попытка повторяется на каждом такте и дёргает аплинк раз в три минуты; мёртвый шлюз, чей первый аплинк не
+встал, не встаёт никогда; неудача пишется событием шесть раз в час; «применено» уходит не тому документу.
 """
 from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.gw.cfg import held
 from awgbot.agent.gw.cfg.model import EMERGENCY_GAP_S, UPLINK_DEAD_S
 from awgbot.agent.gw.host.model import Recovered, UplinkPut
 from awgbot.agent.wire.gwchan import prints
 from awgbot.proto.errors import ApiError
 
-from ._make import (DEAD, EMERGENCY, MOVED_UPLINK, ROLLBACK_FAILED, ROLLED_BACK, UNKNOWN, Rig, document, note_codes,
+from ._make import (DEAD, EMERGENCY, MOVED_UPLINK, ROLLBACK_FAILED, ROLLED_BACK, UNKNOWN, UP_FAILED, Rig, document,
                     refusal, uplink, uplink_fact)
 
 
@@ -56,41 +58,56 @@ def test_an_unavailable_host_on_the_tick_is_silent_and_retried(rig):
     assert len(rig.scene.calls("gwhost.uplink_recover")) == 2
 
 
-# ── аварийное правило ────────────────────────────────────────────────────────
+# ── постановка тактом ────────────────────────────────────────────────────────
 
-def _asked(rig: Rig, up=MOVED_UPLINK, gen: int = 9) -> None:
+def _held(rig: Rig, up=MOVED_UPLINK, gen: int = 9) -> None:
+    """Документ `gen` прислал аплинк, который не встал (прежний на месте), — он в записи; дальше ставить можно."""
+    rig.scene.up_put = UplinkPut(state="reverted", why="no_handshake")
     ack = rig.send(document(gen=gen, uplink=up))
-    assert ack is not None and "uplink" in ack.wait, ack
+    assert ack is not None and "uplink" in ack.failed and not ack.retry, ack
+    rig.scene.up_put = UplinkPut(state="applied")
 
 
-def test_the_first_dead_reading_is_not_an_emergency(rig):
-    _asked(rig)
+def _puts(rig: Rig) -> int:
+    return len(rig.scene.calls("gwhost.uplink_put"))
+
+
+def test_the_first_dead_reading_puts_nothing(rig):
+    _held(rig)
     rig.scene.up_fact = DEAD
     rig.tick()
-    assert rig.scene.calls("gwhost.uplink_put") == [], "аварийно на первом же мёртвом замере"
+    assert _puts(rig) == 1, "постановка на первом же мёртвом замере"
 
 
-def test_ten_minutes_of_observed_silence_put_the_waiting_uplink_without_asking(rig):
-    _asked(rig, gen=9)
+def test_ten_minutes_of_observed_silence_put_the_held_uplink(rig):
+    _held(rig, gen=9)
     rig.scene.up_fact = DEAD
     rig.tick()
     rig.tick(seconds=UPLINK_DEAD_S - 1)
-    assert rig.scene.calls("gwhost.uplink_put") == [], "мёртв раньше десяти минут"
+    assert _puts(rig) == 1, "мёртв раньше десяти минут"
     rig.tick(seconds=1)
-    [call] = rig.scene.calls("gwhost.uplink_put")
-    assert prints.uplink_print(call["up"]) == prints.uplink_print(MOVED_UPLINK)
+    assert _puts(rig) == 2
+    call = rig.scene.calls("gwhost.uplink_put")[-1]
+    assert prints.uplink_print(call["up"]) == prints.uplink_print(MOVED_UPLINK) and call["wait"] == 0
     [ev] = rig.events.of(EMERGENCY)
     assert ev.fields["same_device"] is True
     ack = rig.scene.acks()[-1]
-    assert "uplink" in ack.applied and ack.gen == 9 and ack.wait == {}, ack
-    assert rig.asker().pending() == []
-    rig.tick(seconds=60)
-    assert len(rig.scene.calls("gwhost.uplink_put")) == 1, "второй такт снова что-то сделал"
+    assert ack.applied == ("uplink",) and ack.gen == 9 and not ack.failed and ack.wait == {}, ack
+    assert rig.held() is None
+    rig.tick(seconds=EMERGENCY_GAP_S * 2)
+    assert _puts(rig) == 2, "второй такт снова что-то сделал"
 
 
-def test_the_emergency_of_a_twin_device_says_the_key_is_another(rig):
-    twin = uplink(twin=True)
-    _asked(rig, up=twin)
+def test_a_live_uplink_is_never_put_by_the_tick(rig):
+    _held(rig)
+    for _ in range(6):
+        rig.tick(seconds=UPLINK_DEAD_S)
+    assert _puts(rig) == 1, "живой аплинк переставлен без нового документа"
+    assert rig.held() is not None
+
+
+def test_the_put_of_a_twin_device_says_the_key_is_another(rig):
+    _held(rig, up=uplink(twin=True))
     rig.scene.up_fact = DEAD
     rig.tick()
     rig.tick(seconds=UPLINK_DEAD_S)
@@ -99,22 +116,22 @@ def test_the_emergency_of_a_twin_device_says_the_key_is_another(rig):
 
 
 def test_a_fresh_handshake_restarts_the_window(rig):
-    _asked(rig)
+    _held(rig)
     rig.scene.up_fact = DEAD
     rig.tick()
     rig.scene.up_fact = uplink_fact()
     rig.tick(seconds=500)
     rig.scene.up_fact = DEAD
     rig.tick(seconds=200)
-    assert rig.scene.calls("gwhost.uplink_put") == [], "окно не началось заново после живого замера"
+    assert _puts(rig) == 1, "окно не началось заново после живого замера"
 
 
 def test_an_unknown_reading_neither_starts_nor_breaks_the_window(rig):
-    _asked(rig)
+    _held(rig)
     rig.scene.up_fact = UNKNOWN
     rig.tick()
     rig.tick(seconds=UPLINK_DEAD_S * 2)
-    assert rig.scene.calls("gwhost.uplink_put") == [], "сбой чтения засчитан как мёртвый аплинк"
+    assert _puts(rig) == 1, "сбой чтения засчитан как мёртвый аплинк"
     rig.scene.up_fact = DEAD
     rig.tick()
     rig.tick(seconds=300)
@@ -122,82 +139,136 @@ def test_an_unknown_reading_neither_starts_nor_breaks_the_window(rig):
     rig.tick()
     rig.scene.up_fact = DEAD
     rig.tick(seconds=300)
-    assert len(rig.scene.calls("gwhost.uplink_put")) == 1, "сбой чтения оборвал идущее окно"
+    assert _puts(rig) == 2, "сбой чтения оборвал идущее окно"
 
 
-def test_a_failed_emergency_keeps_the_question_and_waits_the_gap(rig):
-    _asked(rig)
+def test_the_gap_counts_from_the_transaction_of_the_document(rig):
+    """Документ поставил и не встал; аплинк уже мёртв десять минут — такт ждёт паузу от транзакции документа."""
     rig.scene.up_fact = DEAD
     rig.tick()
-    rig.scene.up_put = UplinkPut(state="reverted", why="DUMMY")
     rig.tick(seconds=UPLINK_DEAD_S)
-    assert len(rig.scene.calls("gwhost.uplink_put")) == 1
-    assert [q.section for q in rig.asker().pending()] == ["uplink"], "неудачная попытка сняла вопрос"
+    _held(rig)
     rig.tick(seconds=EMERGENCY_GAP_S - 10)
-    assert len(rig.scene.calls("gwhost.uplink_put")) == 1, "повтор аварийной попытки раньше срока"
-    rig.scene.up_put = UplinkPut(state="applied")
+    assert _puts(rig) == 1, "такт поставил раньше паузы после транзакции документа"
     rig.tick(seconds=10)
-    assert len(rig.scene.calls("gwhost.uplink_put")) == 2
-    assert len(rig.events.of(EMERGENCY)) == 1
+    assert _puts(rig) == 2
+
+
+def test_a_failed_put_keeps_the_value_waits_the_gap_and_is_told_once(rig):
+    _held(rig)
+    rig.scene.up_fact = DEAD
+    rig.tick()
+    rig.scene.up_put = UplinkPut(state="revert_failed", why="no_handshake", back_why="unit_restore")
+    rig.tick(seconds=UPLINK_DEAD_S)
+    assert _puts(rig) == 2 and rig.held() is not None
+    rig.tick(seconds=EMERGENCY_GAP_S - 10)
+    assert _puts(rig) == 2, "повтор раньше срока"
+    rig.tick(seconds=10)
+    rig.tick(seconds=EMERGENCY_GAP_S)
+    assert _puts(rig) == 4
+    assert [v for k, v in rig.events.kinds() if k == UP_FAILED] == ["revert_failed"], rig.events.kinds()
+    rig.scene.up_put = UplinkPut(state="applied")
+    rig.tick(seconds=EMERGENCY_GAP_S)
+    assert len(rig.events.of(EMERGENCY)) == 1 and rig.held() is None
+
+
+def test_a_new_server_value_is_told_again(rig):
+    _held(rig)
+    rig.scene.up_fact = DEAD
+    rig.tick()
+    rig.scene.up_put = UplinkPut(state="reverted", why="no_handshake")
+    rig.tick(seconds=UPLINK_DEAD_S)
+    rig.send(document(gen=10, uplink=uplink("wg3.example.org:43125")))
+    rig.tick(seconds=EMERGENCY_GAP_S)
+    assert len(rig.events.of(UP_FAILED)) == 2, rig.events.kinds()
 
 
 def test_a_busy_plumbing_on_the_tick_is_silent_and_retried_on_the_next_tick(rig):
-    _asked(rig)
+    _held(rig)
     rig.scene.up_fact = DEAD
     rig.tick()
     rig.scene.fail["gwhost.uplink_put"] = ApiError("busy", {"why": "applying"})
     rig.tick(seconds=UPLINK_DEAD_S)
-    assert rig.events.kinds() == [], rig.events.kinds()
+    assert rig.events.of(EMERGENCY) == [] and rig.events.of(UP_FAILED) == []
     del rig.scene.fail["gwhost.uplink_put"]
     rig.tick(seconds=10)
     assert rig.events.of(EMERGENCY), "после занятой обвязки попытка ждёт срок повтора"
 
 
-def test_a_declined_value_is_never_put_even_when_the_uplink_is_dead(rig):
-    _asked(rig)
-    rig.answer("uplink", prints.uplink_print(MOVED_UPLINK), False)
+def test_a_standing_uplink_equal_to_the_held_value_is_answered_without_a_put(rig):
+    _held(rig, gen=9)
+    rig.scene.up = MOVED_UPLINK                       # встал иначе (руками, прогоном обвязки)
     rig.scene.up_fact = DEAD
     rig.tick()
-    rig.tick(seconds=UPLINK_DEAD_S * 3)
-    assert rig.scene.calls("gwhost.uplink_put") == []
-    assert rig.events.of(EMERGENCY) == []
+    rig.tick(seconds=UPLINK_DEAD_S)
+    assert _puts(rig) == 1 and rig.events.of(EMERGENCY) == []
+    ack = rig.scene.acks()[-1]
+    assert ack.applied == ("uplink",) and ack.gen == 9, ack
+    assert rig.held() is None
 
 
-def test_without_a_question_a_dead_uplink_changes_nothing(rig):
+def test_the_first_uplink_that_did_not_stand_is_put_fresh_by_the_tick(rig):
+    """Шлюз, подключённый командой, без аплинка: тактом — тоже `fresh` (иначе имени интерфейса аплинка нет) и полный
+    прогон обвязки после."""
+    s = rig.scene
+    s.up, s.fresh = None, True
+    _held(rig)
+    s.up_fact = DEAD
+    rig.tick()
+    rig.tick(seconds=UPLINK_DEAD_S)
+    call = s.calls("gwhost.uplink_put")[-1]
+    assert call["fresh"] is True
+    assert [a["why"] for a in s.calls("gwhost.reassert")] == ["first_uplink"], s.journal
+
+
+def _put_then(rig: Rig, during) -> None:
+    """Постановка тактом, во время которой `during(ctx)` меняет запись (пришёл документ)."""
+    s = rig.scene
+
+    def put(up, fresh=False, wait=20):
+        during(rig.st.api._ctx)
+        s.up = up
+        return UplinkPut(state="applied")
+    s.gwhost.reset("uplink_put")
+    s._on(s.gwhost, "gwhost", "uplink_put", put)
+
+
+def test_the_answer_goes_to_the_document_that_holds_the_value_now(rig):
+    _held(rig, gen=9)
+    rig.scene.up_fact = DEAD
+    rig.tick()
+    _put_then(rig, lambda ctx: held.put(ctx, MOVED_UPLINK, 12, "fedcba9876543210"))
+    rig.tick(seconds=UPLINK_DEAD_S)
+    ack = rig.scene.acks()[-1]
+    assert (ack.gen, ack.hash, ack.applied) == (12, "fedcba9876543210", ("uplink",)), ack
+    assert rig.held() is None
+
+
+def test_another_value_held_meanwhile_is_neither_dropped_nor_answered(rig):
+    _held(rig, gen=9)
+    rig.scene.up_fact = DEAD
+    rig.tick()
+    other = uplink("wg3.example.org:43125")
+    before = len(rig.scene.acks())
+    _put_then(rig, lambda ctx: held.put(ctx, other, 12, "fedcba9876543210"))
+    rig.tick(seconds=UPLINK_DEAD_S)
+    assert rig.scene.acks()[before:] == [], "«применено» за документ с другим аплинком"
+    got = rig.held()
+    assert got is not None and got.up == other
+    assert rig.events.of(EMERGENCY), "поставленное не названо"
+
+
+def test_without_a_held_value_a_dead_uplink_changes_nothing(rig):
     rig.scene.up_fact = DEAD
     rig.tick()
     rig.tick(seconds=UPLINK_DEAD_S * 2)
     assert rig.scene.writes() == [] and rig.events.kinds() == []
 
 
-def test_the_dead_window_runs_on_ticks_before_any_question_and_a_late_document_is_put_at_once(rig):
-    """Окно «аплинк мёртв» отсчитывают такты и без вопроса: финал переезда уронил аплинк, документ приехал через
-    десять минут наблюдаемой тишины — конфиг этого шлюза ставится сразу, без вопроса, с пояснением итога."""
-    rig.scene.up_fact = DEAD
-    rig.tick()
-    rig.tick(seconds=UPLINK_DEAD_S)
-    ack = rig.send(document(gen=4, uplink=MOVED_UPLINK))
-    assert len(rig.scene.calls("gwhost.uplink_put")) == 1, "мёртвый десять минут аплинк — вопрос вместо постановки"
-    assert rig.scene.asked() == [] and ack is not None and "uplink" in ack.applied, ack
-    [ev] = rig.events.of("evt_gateway_cfg_applied")
-    assert note_codes(ev.fields) == ["uplink_emergency_same"], ev.fields
-
-
-def test_a_document_inside_the_dead_window_asks_and_the_tick_finishes_it(rig):
-    """Окно ещё не набежало, когда приехал документ, — вопрос; такт по истечении окна ставит аварийно."""
-    rig.scene.up_fact = DEAD
-    rig.tick()
-    _asked(rig)
-    rig.tick(seconds=UPLINK_DEAD_S)
-    assert len(rig.scene.calls("gwhost.uplink_put")) == 1
-    assert rig.events.of(EMERGENCY)
-
-
-def test_a_question_kept_over_a_restart_is_still_finished_by_the_emergency_rule(rig):
-    """Вопрос висит после перезапуска, и аварийное правило доводит его тактами нового процесса."""
-    _asked(rig)
+def test_a_held_value_kept_over_a_restart_is_put_by_the_ticks_of_the_new_process(rig):
+    _held(rig)
     rig.restart()
     rig.scene.up_fact = DEAD
     rig.tick()
     rig.tick(seconds=UPLINK_DEAD_S)
-    assert len(rig.scene.calls("gwhost.uplink_put")) == 1
+    assert _puts(rig) == 2 and rig.held() is None
