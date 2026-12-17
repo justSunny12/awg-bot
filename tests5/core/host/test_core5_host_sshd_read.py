@@ -15,7 +15,6 @@ import pytest
 
 from awgbot.core.host.sshd import LISTEN_S
 from tests5.kit.core import models, outcome
-from tests5.kit.core.fixtures import scale_for
 from tests5.kit.core.models import SshdWorld
 from tests5.kit.core.system import alive
 
@@ -110,7 +109,7 @@ def test_a_refusal_on_the_socket_activation_path_is_a_refusal_not_no_ports(core_
     outcome.assert_refusal(err, "failed", "exit", program="sshd", code=255)
 
 
-def test_a_program_that_never_answers_is_failed_timeout_and_is_killed(core_system, core_as, core_env):
+def test_a_program_that_never_answers_is_failed_timeout_and_is_killed(core_system, core_as, core_scaled):
     """Срок вышел — отказ по сроку, программа добита, вызов вернулся (а не завис).
 
     Программа — подставная через прогретый общий запускатель: свой новый исполняемый файл
@@ -118,7 +117,7 @@ def test_a_program_that_never_answers_is_failed_timeout_and_is_killed(core_syste
     срока, и программа, снятая до своей первой строки, не дала бы проверить, добита ли она.
     Срок сжат не ниже `START_S` — запуск через запускатель в него укладывается. Программа глуха
     к SIGTERM: снять её может только SIGKILL службы хоста."""
-    core_env["AWG_CORE_TIME_SCALE"] = str(scale_for(LISTEN_S))
+    core_scaled(LISTEN_S)
     SshdWorld(core_system)
     core_system.program("ss", hang=True, ignore_term=True)
     err = core_as("agent").refused("host.sshd_listening")

@@ -20,9 +20,13 @@
 
 Исполняемая программа на диске корня — ссылка на один общий запускатель (`launcher`): он по
 своему пути находит каталог состояния системы и имя правил программы. Новый исполняемый
-файл система в первый запуск проверяет сама (на macOS — десятые доли секунды), и короткий
-срок службы хоста под `core_fast` проигрывал бы эту гонку; запуск через ссылку на уже
+файл система в первый запуск проверяет сама (на macOS — десятые доли секунды), и сжатый
+множителем срок службы хоста проигрывал бы эту гонку; запуск через ссылку на уже
 запускавшийся файл её не ждёт. Неисполняемая программа (`unstartable`) — свой файл.
+
+Файлы, ссылки и программы ложатся подменой (`_swap`): служба хоста, читающая путь в этот миг,
+видит прежнее или новое, а не состояние, которого тест не просил («файла нет», «права ещё
+прежние»).
 """
 from __future__ import annotations
 
@@ -38,7 +42,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from tests5.kit.core import rules
 
@@ -183,16 +187,33 @@ class FakeSystem:
         return text[len(root):] or "/" if text == root or text.startswith(root + "/") else text
 
     # ── файлы ────────────────────────────────────────────────────────────────
+    def _swap(self, real: Path, make: Callable[[Path], object]) -> None:
+        """Положить `real` подменой: новое готовится в своём каталоге системы (вне корня хоста —
+        служба хоста не видит временного имени) и встаёт на место одним переименованием. Служба
+        хоста, читающая путь в этот миг, видит прежнее или новое — не «файла нет», не
+        недописанное и не прежние права. «Файла нет» тест делает явно — `remove()`."""
+        staging = self.base / "swap"
+        staging.mkdir(exist_ok=True)
+        tmp = Path(tempfile.mkdtemp(dir=staging)) / "new"
+        try:
+            make(tmp)
+            os.replace(tmp, real)
+        finally:
+            shutil.rmtree(tmp.parent, ignore_errors=True)
+
     def file(self, logical: str, data: str | bytes, mode: int = 0o644) -> Path:
+        """Файл `logical` с `data` и правами `mode` — подменой (`_swap`); каталог на его месте
+        убирается раньше (каталог файлом одним переименованием не заменить)."""
         real = self.path(logical)
         real.parent.mkdir(parents=True, exist_ok=True)
-        if real.is_symlink() or real.exists():
-            if real.is_dir() and not real.is_symlink():
-                shutil.rmtree(real)
-            else:
-                real.unlink()
-        real.write_bytes(data.encode("utf-8") if isinstance(data, str) else data)
-        os.chmod(real, mode)
+        if real.is_dir() and not real.is_symlink():
+            shutil.rmtree(real)
+        body = data.encode("utf-8") if isinstance(data, str) else data
+
+        def make(tmp: Path) -> None:
+            tmp.write_bytes(body)
+            os.chmod(tmp, mode)
+        self._swap(real, make)
         return real
 
     def dir(self, logical: str, mode: int = 0o755) -> Path:
@@ -202,12 +223,10 @@ class FakeSystem:
         return real
 
     def link(self, logical: str, target: str) -> Path:
-        """Ссылка `logical` → `target` (текст ссылки как есть: логический путь хоста)."""
+        """Ссылка `logical` → `target` (текст ссылки как есть: логический путь хоста) — подменой."""
         real = self.path(logical)
         real.parent.mkdir(parents=True, exist_ok=True)
-        if real.is_symlink() or real.exists():
-            real.unlink()
-        os.symlink(target, real)
+        self._swap(real, lambda tmp: os.symlink(target, tmp))
         return real
 
     def unreadable(self, logical: str) -> Path:
@@ -257,15 +276,15 @@ class FakeSystem:
 
     # ── программы ────────────────────────────────────────────────────────────
     def _write_program(self, real: Path, name: str, *, executable: bool = True) -> None:
+        """Программа на диске корня — подменой (`_swap`), как и перечень имён: запуск в этот миг
+        находит прежнюю программу или новую, а не «программы нет»."""
         real.parent.mkdir(parents=True, exist_ok=True)
-        if real.is_symlink() or real.exists():
-            real.unlink()
         if executable:
             names_file = self.state / NAMES
             names = json.loads(names_file.read_text(encoding="utf-8")) if names_file.exists() else {}
             names[self.logical(real)] = name
-            names_file.write_text(json.dumps(names), encoding="utf-8")
-            os.symlink(launcher(), real)
+            self._swap(names_file, lambda tmp: tmp.write_text(json.dumps(names), encoding="utf-8"))
+            self._swap(real, lambda tmp: os.symlink(launcher(), tmp))
             return
         text = (f"#!{sys.executable} -I\n"
                 "import sys\n"
@@ -273,10 +292,11 @@ class FakeSystem:
                 f"sys.path.insert(0, {str(KIT)!r})\n"
                 "import fakeprog\n"
                 "fakeprog.main(sys.argv)\n")
-        if real.is_symlink() or real.exists():
-            real.unlink()
-        real.write_text(text, encoding="utf-8")
-        os.chmod(real, 0o755 if executable else 0o644)
+
+        def make(tmp: Path) -> None:
+            tmp.write_text(text, encoding="utf-8")
+            os.chmod(tmp, 0o644)
+        self._swap(real, make)
 
     def program_at(self, logical: str, name: str | None = None, *, executable: bool = True) -> Path:
         """Подставная программа по пути хоста `logical` вне каталогов программ (помощник, которого

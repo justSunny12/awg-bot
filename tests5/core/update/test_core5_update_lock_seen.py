@@ -15,6 +15,8 @@ from typing import Any, Callable
 
 import pytest
 
+from awgbot.core.update.spawn import SPAWN_S
+
 from tests5.core.route.test_core5_route_provision import PARAMS
 from tests5.core.update import _make as mk
 from tests5.core.update.test_core5_update_jobs import _apply, _provision, routed  # noqa: F401
@@ -68,7 +70,8 @@ def test_the_answer_waits_for_the_installer_lock_and_busy_never_drops(routed, co
 
 
 @pytest.mark.parametrize("op", OPS)
-def test_no_lock_for_the_whole_wait_is_accepted_and_frees_the_host(routed, core_fast, core_as, op):  # noqa: F811
+def test_no_lock_for_the_whole_wait_is_accepted_and_frees_the_host(routed, core_scaled, core_as, op):  # noqa: F811
+    core_scaled(SPAWN_S)
     routed.program(mk.SPAWN)                       # установщик отказал и вышел, замка не брал
     got = _ops(routed)[op](core_as("agent"))
     if op == "apply":
@@ -80,7 +83,8 @@ def test_no_lock_for_the_whole_wait_is_accepted_and_frees_the_host(routed, core_
     core_as("agent").call("route.provision", keepalive="20-40")      # вход заданий открыт
 
 
-def test_an_unreadable_mark_while_waiting_is_not_a_refusal(routed, core_fast, core_as):  # noqa: F811
+def test_an_unreadable_mark_while_waiting_is_not_a_refusal(routed, core_scaled, core_as):  # noqa: F811
+    core_scaled(SPAWN_S)
     routed.program(mk.SPAWN, handler="tests5.core.update._marks:unreadable_mark",
                    state={"mark": str(routed.path(mk.MARK))})
     got = _apply(core_as("agent"), refused=False)

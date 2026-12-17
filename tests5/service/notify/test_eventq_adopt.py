@@ -15,6 +15,7 @@ import threading
 import pytest
 
 from awgbot.agent.notify.eventq import api as eventq_api
+from awgbot.proto.events_types import SAMPLES
 from awgbot.proto.errors import ApiError
 
 from . import _make
@@ -24,6 +25,7 @@ FOREIGN = ("gw.rekey",)
 SWITCHED = "evt_gateway_link_keys_switched"     # модуль gw.rekey: несрочное, без полей и нити
 UP = "evt_gateway_link_up"                       # модуль gw.mon — не назван сборкой
 OWN = "evt_gateway_link_keys_failed"             # своё событие сервера
+BROKEN = "evt_gateway_plumbing_broken"           # модуль gw.mon: поле-перечень `checks`
 
 
 @pytest.fixture
@@ -134,6 +136,23 @@ def test_deep_fields_within_the_length_lie_flawed_without_fields_and_the_batch_g
     st.emit(OWN)
     events = st.api.wait("telegram", timeout_s=0).events
     assert [(e.flaw, e.fields) for e in events] == [("fields", "{}"), ("", "{}")]
+
+
+@pytest.mark.parametrize("depth", [3, 500])
+def test_a_deep_value_of_a_declared_list_field_lies_flawed_without_fields(tmp_path, depth):
+    """Глубину объявленного поля проверяет схема записи, а не только разбор: перечень, чьи элементы — вложенные
+    перечни, а не записи `gw_check`, в базу не ложится; тот же перечень из записей — ложится годным."""
+    stand = _make.queue_stand(tmp_path, foreign=("gw.mon",))
+    stand.people.add(_make.participant(1, _make.ADAPTER, roles=("admin",)), admin=True)
+    try:
+        nested = '{"checks": [' + "[" * depth + "]" * depth + "]}"
+        assert stand.api.adopt(1, "a", BROKEN, "", nested) == "put"
+        assert stand.api.adopt(1, "b", BROKEN, "", json.dumps({"checks": [SAMPLES["gw_check"]]})) == "put"
+        got = [(e.flaw, e.fields) for e in stand.api.waiting("telegram")]
+        assert got[0] == ("fields", "{}") and got[1][0] == "" and json.loads(got[1][1]) == {
+            "checks": [SAMPLES["gw_check"]]}, got
+    finally:
+        stand.kernel.close()
 
 
 def test_adopt_and_forget_are_declared_for_the_server_only():

@@ -14,18 +14,27 @@
 ничем не подменяет — его нет, и это ошибка сборки стенда (`AssemblyError` при загрузке
 обвязки), как у процесса — отказ старта. Иначе договорные тесты модуля, потерявшего сборку при
 делении, оставались бы зелёными, а исполнения в сборке не было бы вовсе.
+
+Вторая точка стыковки — хост сборки (`HOST`): его запуски программ смотрит шпион
+`watch_launches` (ничего не меняет, только записывает программу, названный срок и множитель
+хоста) — по нему фикстура `core_env` сверяет правило сроков под множителем (`fixtures.py`).
 """
 from __future__ import annotations
 
 import importlib
 import logging
-from typing import Any, Collection, Final, Mapping
+import os
+from dataclasses import dataclass
+from typing import Any, Collection, Final, Mapping, Sequence
+
+import pytest
 
 from awgbot.proto.dispatch import Dispatcher
 
 from tests5.kit.core import contract
 
 ENTRY: Final = "awgbot.core.main:assemble"
+HOST: Final = "awgbot.core.os.host:LinuxHost"          # хост сборки: запуски программ (`run`) и множитель (`_scale`)
 log = logging.getLogger("awgbot.core")
 
 
@@ -109,4 +118,42 @@ def close(core: Any) -> None:
             log.exception("остановка службы хоста: отказ")
 
 
-__all__ = ["ENTRY", "AssemblyError", "builds", "BUILDS", "assemble", "start", "tick", "dispatcher_of", "close"]
+@dataclass(frozen=True)
+class Launch:
+    """Запуск программы хостом сборки: программа (имя файла и первое слово), срок, который
+    назвал модуль, и множитель сроков хоста."""
+    program: str
+    timeout: float
+    scale: float
+
+    @property
+    def squeezed(self) -> float:
+        """Срок, который программа получила на деле."""
+        return self.timeout * self.scale
+
+
+def _program(argv: Sequence[str]) -> str:
+    words = [os.path.basename(argv[0])] if argv else ["?"]
+    if len(argv) > 1 and not argv[1].startswith("-"):
+        words.append(argv[1])
+    return " ".join(words)
+
+
+def watch_launches(monkeypatch: pytest.MonkeyPatch) -> list[Launch]:
+    """Шпион на `run` хоста сборки до конца теста: настоящий метод зовётся как есть, каждый
+    запуск записывается до него (и не стартовавший — правило сроков одно на все). Список
+    пополняется и из потоков заданий службы хоста."""
+    module, name = HOST.split(":")
+    host = getattr(importlib.import_module(module), name)
+    real = host.run
+    seen: list[Launch] = []
+
+    def run(self: Any, argv: Sequence[str], *, timeout: float, **kwargs: Any) -> Any:
+        seen.append(Launch(_program(argv), float(timeout), float(self._scale)))
+        return real(self, argv, timeout=timeout, **kwargs)
+    monkeypatch.setattr(host, "run", run)
+    return seen
+
+
+__all__ = ["ENTRY", "HOST", "AssemblyError", "builds", "BUILDS", "assemble", "start", "tick", "dispatcher_of", "close",
+           "Launch", "watch_launches"]

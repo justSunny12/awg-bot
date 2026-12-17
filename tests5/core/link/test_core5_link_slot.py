@@ -17,6 +17,7 @@ import threading
 import pytest
 
 from awgbot.proto.types import SYS_TEXT_MAX
+from awgbot.core.link.model import SCRIPT_S
 
 from tests5.core.iface import _make as kernel
 from tests5.core.link import _make as mk
@@ -80,7 +81,8 @@ def test_a_refusal_without_a_listed_code_is_unknown(scripts, core_as):
     outcome.assert_ran(core_as("agent").call("link.slot_rollback", link=mk.slot()), "refused", why="unknown")
 
 
-def test_a_script_that_outlives_its_term_is_a_timeout_outcome_and_is_killed(scripts, core_as, core_fast):
+def test_a_script_that_outlives_its_term_is_a_timeout_outcome_and_is_killed(scripts, core_as, core_scaled):
+    core_scaled(SCRIPT_S)
     mk.answer(scripts, mk.SLOT, hang=True, ignore_term=True)
     outcome.assert_ran(core_as("agent").call("link.slot_put", link=mk.slot(), step="reassert"), "timeout")
     [call] = scripts.calls(mk.SLOT)
@@ -168,7 +170,8 @@ def test_a_key_printed_by_the_script_does_not_leave_the_host_service(scripts, co
 
 
 # ── замок на линк ────────────────────────────────────────────────────────────
-def test_a_second_run_on_the_same_link_is_busy_lock_and_runs_nothing(scripts, core_as, core_dispatcher, core_fast):
+def test_a_second_run_on_the_same_link_is_busy_lock_and_runs_nothing(scripts, core_as, core_dispatcher, core_scaled):
+    core_scaled(SCRIPT_S)
     mk.answer(scripts, mk.SLOT, gate="slot1")
     first = core_as("agent")
     box = {}

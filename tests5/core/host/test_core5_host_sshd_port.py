@@ -13,6 +13,7 @@ import logging
 
 import pytest
 
+from awgbot.core.host import sshd as sshd_mod
 from awgbot.core.host.model import PORT_PUT_S
 from awgbot.core.job.model import JOB_ID, WAIT_MAX
 
@@ -94,12 +95,12 @@ def test_a_port_set_through_listen_address_is_refused_before_any_write(core_syst
 
 @pytest.mark.parametrize("socket", [False, True])
 @pytest.mark.parametrize("setup, why", [("silent", "sshd_silent"), ("fail_restart", "sshd_restart")])
-def test_a_failure_after_the_restart_rolls_the_files_back_and_restarts_again(core_system, core_as, core_env, setup,
+def test_a_failure_after_the_restart_rolls_the_files_back_and_restarts_again(core_system, core_as, core_scaled, setup,
                                                                              why, socket):
     world = _world(core_system, socket=socket)
     before = world.configs()
     if setup == "silent":
-        core_env["AWG_CORE_TIME_SCALE"] = "0.1"          # слушателя ждут полсекунды, а не пять
+        core_scaled(sshd_mod.LISTEN_S)                  # слушателя ждут не пять секунд, а доли
         world.set(silent=True)
     else:
         world.set(fail_restart=1)
@@ -193,9 +194,9 @@ def test_under_socket_activation_the_new_port_listens_on_ipv4_and_ipv6(core_syst
 
 
 @pytest.mark.parametrize("socket", [False, True])
-def test_a_listener_only_on_ipv6_is_silent_and_every_file_comes_back(core_system, core_as, core_env, socket):
+def test_a_listener_only_on_ipv6_is_silent_and_every_file_comes_back(core_system, core_as, core_scaled, socket):
     """Новый порт слушается только на IPv6 — вход по IPv4 закрыт: провал с откатом, как без слушателя."""
-    core_env["AWG_CORE_TIME_SCALE"] = "0.1"              # слушателя ждут полсекунды, а не пять
+    core_scaled(sshd_mod.LISTEN_S)                      # слушателя ждут не пять секунд, а доли
     world = _world(core_system, socket=socket)
     before = world.configs()
     world.set(only6=True)

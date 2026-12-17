@@ -13,6 +13,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.proto.types import SYS_TEXT_MAX
+from awgbot.core.host.facts import PRUNE_S
 
 from tests5.kit.core import contract, outcome
 from tests5.kit.core.system import alive
@@ -49,9 +50,10 @@ def test_a_successful_run_without_its_summary_line_is_unknown_not_a_guessed_vari
     outcome.assert_ran(core_as("agent").call("host.awg_prune"), "refused", why="unknown")
 
 
-def test_a_script_that_outlives_its_term_is_a_timeout_outcome_and_is_killed(core_system, core_as, core_fast):
+def test_a_script_that_outlives_its_term_is_a_timeout_outcome_and_is_killed(core_system, core_as, core_scaled):
     """Скрипт снят по сроку — исход `timeout` (что успел, осталось), а не отказ вызова; сам скрипт
     и после SIGTERM, который он не слушает, — добит."""
+    core_scaled(PRUNE_S)
     _script(core_system, out="prune: pruned\n", hang=True, ignore_term=True)
     outcome.assert_ran(core_as("agent").call("host.awg_prune"), "timeout")
     [call] = core_system.calls(KERNEL)

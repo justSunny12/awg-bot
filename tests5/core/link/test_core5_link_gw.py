@@ -22,6 +22,7 @@ from awgbot.core.job.model import WAIT_MAX
 from awgbot.core.link.model import JOIN_FINISH_S, GwEnv, UplinkKeys
 from awgbot.core.os.applylock import ApplyLock
 from awgbot.core.os.host import LinuxHost
+from awgbot.core.link.gw_env import RELOAD_S
 
 from tests5.core.link import _make as mk
 from tests5.kit.core import outcome
@@ -97,7 +98,8 @@ def test_gw_env_put_whose_reload_fails_puts_the_previous_text_back(scripts, core
     assert scripts.read(mk.UNIT) == before
 
 
-def test_gw_env_put_while_a_setup_run_holds_the_lock_is_busy_script(scripts, core_as, core_dispatcher, core_fast):
+def test_gw_env_put_while_a_setup_run_holds_the_lock_is_busy_script(scripts, core_as, core_dispatcher, core_scaled):
+    core_scaled(RELOAD_S)
     scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
     before = scripts.read(mk.UNIT)
     mk.answer(scripts, mk.GW, out="link: unchanged\n", gate="apply")
@@ -307,7 +309,8 @@ def test_an_end_while_the_begin_still_runs_is_busy_ours_and_runs_nothing(scripts
 
 
 def test_a_begin_while_a_foreign_run_holds_the_lock_is_busy_script_and_leaves_the_unit(scripts, core_as,
-                                                                                       core_dispatcher, core_fast):
+                                                                                       core_dispatcher, core_scaled):
+    core_scaled(RELOAD_S)
     scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
     before = scripts.read(mk.UNIT)
     mk.answer(scripts, mk.GW, out="link: unchanged\n", gate="apply2")
@@ -388,7 +391,8 @@ def _modes(scripts):
     ("link.gw_join", {"conf": mk.conf(), "channel_port": None}),
 ], ids=["link_apply", "join"])
 def test_a_script_run_during_the_transaction_past_the_lock_wait_is_busy_and_runs_nothing(scripts, core_as,
-                                                                                         core_fast, op, kw):
+                                                                                         core_scaled, op, kw):
+    core_scaled(RELOAD_S)
     agent = core_as("agent")
     _begun(scripts, agent)
     outcome.assert_refusal(agent.refused(op, **kw), "busy", "script")
@@ -484,9 +488,10 @@ def test_join_finish_refusal_is_the_job_outcome(scripts, core_as):
     outcome.assert_ran(_finish(agent, job), "refused", why="pkg_install")
 
 
-def test_reassert_whose_unit_outlives_the_term_is_a_timeout_refusal(scripts, core_as, core_fast):
+def test_reassert_whose_unit_outlives_the_term_is_a_timeout_refusal(scripts, core_as, core_scaled):
     """Юнит ещё работает: откатывать поверх нельзя — отказ `timeout{why: unit}`, а не исход; причина названа, чтобы
     агент отличал срез службой хоста (задание systemd идёт) от срока своего вызова."""
+    core_scaled(RELOAD_S)
     scripts.program("systemctl", hang=True, has=["restart"])
     err = core_as("agent").refused("link.gw_reassert")
     outcome.assert_refusal(err, "timeout", "unit", program="systemctl")

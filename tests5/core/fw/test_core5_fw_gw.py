@@ -21,6 +21,7 @@ import ipaddress
 import pytest
 
 from awgbot.core.fw.model import Forward, ForwardAccept, GwLocal, GwPort
+from awgbot.core.fw.gw import tables
 
 from tests5.core.fw._make import FW_ENV, GW_GUARD
 from tests5.core.fw._nft import Nft
@@ -201,7 +202,8 @@ def test_a_held_xtables_lock_is_busy_not_an_empty_chain(core_gateway, core_syste
     outcome.assert_refusal(core_as("agent").refused("fw.gw_forward"), "busy", "xtables")
 
 
-def test_a_stuck_iptables_is_a_refusal_not_no_accepts(core_gateway, core_system, core_as, core_fast, nft):
+def test_a_stuck_iptables_is_a_refusal_not_no_accepts(core_gateway, core_system, core_as, core_scaled, nft):
+    core_scaled(tables.READ_S)
     _forward_chain(nft, "drop")
     core_system.program("iptables", hang=True)
     err = core_as("agent").refused("fw.gw_forward")

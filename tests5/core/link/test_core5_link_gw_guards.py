@@ -21,6 +21,7 @@ import threading
 import pytest
 
 from awgbot.core.link.model import GwEnv, UplinkKeys
+from awgbot.core.link.gw_env import RELOAD_S
 
 from tests5.core.link import _make as mk
 from tests5.kit.core import outcome
@@ -116,8 +117,9 @@ def test_link_apply_with_an_unreadable_unit_is_failed_read_and_runs_nothing(scri
 
 
 @pytest.mark.parametrize("commit, how", [(True, "committed"), (False, "reverted")])
-def test_an_end_after_the_unit_turned_unreadable_runs_and_releases_the_lock(scripts, core_as, core_fast,
+def test_an_end_after_the_unit_turned_unreadable_runs_and_releases_the_lock(scripts, core_as, core_scaled,
                                                                            commit, how):
+    core_scaled(RELOAD_S)
     scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
     agent = core_as("agent")
     mk.answer(scripts, mk.GW, out="uplink: installed\n")
@@ -142,7 +144,8 @@ def test_an_end_without_a_begin_does_not_read_the_unit(scripts, core_as, commit)
 
 
 def test_a_begin_with_an_unreadable_unit_drops_a_stale_copy_and_fails_read_under_the_lock(
-        scripts, core_as, core_fast):
+        scripts, core_as, core_scaled):
+    core_scaled(RELOAD_S)
     standing, before = f"{AWG_DIR}/awg0.conf", f"{AWG_DIR}/awg0.conf.before"
     scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
     scripts.unreadable(mk.UNIT)
@@ -161,7 +164,8 @@ def test_a_begin_with_an_unreadable_unit_drops_a_stale_copy_and_fails_read_under
 
 
 def test_a_begin_with_an_unreadable_unit_waits_for_the_lock_before_the_read_refusal(
-        scripts, core_as, core_dispatcher, core_fast):
+        scripts, core_as, core_dispatcher, core_scaled):
+    core_scaled(RELOAD_S)
     scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
     t = _holding(scripts, core_as, "read")
     try:
@@ -236,7 +240,8 @@ def test_a_written_unit_gets_no_mark_or_table_lines(scripts, core_as):
 # ── аплинк — не линк ─────────────────────────────────────────────────────────
 @pytest.mark.parametrize("name", ["awglink", "awglink1"], ids=["default", "unit"])
 def test_a_begin_with_the_link_name_is_invalid_before_the_lock_and_writes_no_keys(
-        scripts, core_as, core_dispatcher, core_fast, name):
+        scripts, core_as, core_dispatcher, core_scaled, name):
+    core_scaled(RELOAD_S)
     scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
     before = scripts.read(mk.UNIT)
     t = _holding(scripts, core_as, "name")
@@ -262,8 +267,9 @@ def test_an_end_with_the_default_link_name_is_invalid_and_runs_nothing(scripts, 
 
 
 @pytest.mark.parametrize("commit", [True, False])
-def test_an_end_with_the_link_name_after_a_begin_runs_nothing_and_releases_the_lock(scripts, core_as, core_fast,
+def test_an_end_with_the_link_name_after_a_begin_runs_nothing_and_releases_the_lock(scripts, core_as, core_scaled,
                                                                                      commit):
+    core_scaled(RELOAD_S)
     scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
     agent = core_as("agent")
     mk.answer(scripts, mk.GW, out="uplink: installed\n")

@@ -17,6 +17,7 @@ import threading
 import pytest
 
 from awgbot.core.dns.model import SmbService
+from awgbot.core.dns import records
 
 from tests5.core.dns._make import ADMIN_CONF, ADMIN_SCRIPT, ADMIN_UNIT
 from tests5.core.route._make import changed_files
@@ -133,7 +134,8 @@ def _ensure_gated(core_system, core_as):
 
 
 def test_records_while_the_instance_is_being_set_up_are_busy_and_touch_nothing(core_system, core_as,
-                                                                               core_dispatcher, core_fast, admin):
+                                                                               core_dispatcher, core_scaled, admin):
+    core_scaled(records.RELOAD_S)
     files = core_system.tree("/etc")
     t, box = _ensure_gated(core_system, core_as)
     try:
@@ -148,8 +150,9 @@ def test_records_while_the_instance_is_being_set_up_are_busy_and_touch_nothing(c
 
 
 def test_a_set_up_of_the_instance_while_records_are_put_is_busy_and_runs_no_script(core_system, core_as,
-                                                                                   core_dispatcher, core_fast,
+                                                                                   core_dispatcher, core_scaled,
                                                                                    admin):
+    core_scaled(records.RELOAD_S)
     core_system.script(ADMIN_SCRIPT)
     core_system.program(ADMIN_SCRIPT, out="ok\n", install=False)
     core_system.program("dnsmasq", out="dnsmasq: syntax check OK.\n", gate="test", has=["--test"])

@@ -6,8 +6,9 @@
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Final, Iterator
+from typing import Any, Callable, Final, Iterator, Sequence
 
 import pytest
 
@@ -22,27 +23,68 @@ def core_system(tmp_path: Path) -> FakeSystem:
     return FakeSystem(tmp_path / "core5")
 
 
-@pytest.fixture()
-def core_env(core_system: FakeSystem, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
-    """Окружение службы хоста — и в окружении процесса теста (сборка вправе читать его)."""
-    env = core_system.env()
-    for key, value in env.items():
-        monkeypatch.setenv(key, value)
-    return env
-
-
-FAST: Final = 0.05          # множитель сроков для тестов срока: 120 с скрипта — 6 с, 3 с до SIGKILL — 0,15 с
-# Нижний предел сжатого срока, когда тест смотрит на запуск не ответившей программы (её строку
-# журнала и номер процесса): программа, снятая по сроку раньше своей строки журнала, не даёт
-# проверить, добита ли она. Запуск через прогретый общий запускатель под нагрузкой полного
-# прогона укладывается в него с запасом.
+# Правило сроков под множителем: сжатый срок любой программы, которую запускает служба хоста, —
+# не короче `START_S`. Программа, снятая по сроку раньше, чем успела стартовать и ответить (или
+# оставить строку журнала, если она глуха), даёт красный под нагрузкой полного прогона: запуск
+# подставной программы через запускатель — десятки миллисекунд на пустой машине и больше под
+# нагрузкой. Множитель тест получает только через `core_scaled(<самый короткий срок программы на
+# пути>)`; правило держит сторож `core_env` на каждом прогоне, а не только под нагрузкой.
 START_S: Final = 2.0
+SCALE_FLOOR: Final = 0.05   # множитель не меньше: 120 с скрипта — 6 с
 
 
 def scale_for(deadline_s: float) -> float:
-    """Множитель сроков для теста, который смотрит на запуск не ответившей программы со сроком
-    `deadline_s`: `FAST`, но сжатый срок не короче `START_S`."""
-    return min(1.0, max(FAST, START_S / deadline_s))
+    """Множитель сроков для пути, где самый короткий срок программы — `deadline_s`: сжатый срок
+    не короче `START_S`, множитель — от `SCALE_FLOOR` до 1."""
+    return min(1.0, max(SCALE_FLOOR, START_S / deadline_s))
+
+
+def squeeze_problem(launches: Sequence[assembly.Launch], floor: float = START_S) -> str | None:
+    """Слова сторожа, если под множителем меньше 1 сжатый срок какого-то запуска короче `floor`;
+    иначе `None`. Называет запуск с самым коротким сроком и нужный ему множитель."""
+    short = [one for one in launches if one.scale < 1 and one.squeezed < floor * (1 - 1e-9)]
+    if not short:
+        return None
+    worst = min(short, key=lambda one: one.timeout)
+    others = sorted({one.program for one in short} - {worst.program})
+    return (f"программа {worst.program}: срок {worst.timeout:g} с × {worst.scale:g} = {worst.squeezed:.3g} с, "
+            f"меньше {floor:g} с; нужен множитель ≥ {floor / worst.timeout:.3g} — назови срок {worst.timeout:g} "
+            "в core_scaled" + (f" (коротки и у: {', '.join(others)})" if others else ""))
+
+
+@contextmanager
+def guarded_env(system: FakeSystem, monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, str]]:
+    """Окружение службы хоста над `system` — и в окружении процесса теста (сборка вправе читать
+    его); запуски программ — под шпионом (`assembly.watch_launches`). На выходе — сторож правила
+    сроков под множителем (`squeeze_problem`): нарушение — отказ теста."""
+    env = system.env()
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    launches = assembly.watch_launches(monkeypatch)
+    yield env
+    problem = squeeze_problem(launches)
+    if problem is not None:
+        pytest.fail(f"сроки под множителем: {problem}", pytrace=False)
+
+
+@pytest.fixture()
+def core_env(core_system: FakeSystem, monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, str]]:
+    """Окружение службы хоста под сторожем сроков (`guarded_env`)."""
+    with guarded_env(core_system, monkeypatch) as env:
+        yield env
+
+
+@pytest.fixture()
+def core_scaled(core_env: dict[str, str]) -> Callable[[float], float]:
+    """`core_scaled(<срок>)` — сроки службы хоста в масштабе `scale_for(срок)`
+    (`AWG_CORE_TIME_SCALE`): тест срока не ждёт его целиком. Срок — самый короткий у программ,
+    которые запускает путь теста, константой продукта; звать до первого вызова операции (сборка
+    ленивая). Ответ — множитель."""
+    def scaled(deadline_s: float) -> float:
+        scale = scale_for(deadline_s)
+        core_env["AWG_CORE_TIME_SCALE"] = str(scale)
+        return scale
+    return scaled
 
 
 @pytest.fixture()
@@ -50,29 +92,6 @@ def core_gateway(core_env: dict[str, str]) -> dict[str, str]:
     """Служба хоста шлюза (`AWG_CORE_ROLE=gateway`); без этой фикстуры — сервера."""
     core_env["AWG_CORE_ROLE"] = "gateway"
     return core_env
-
-
-@pytest.fixture()
-def core_fast(core_env: dict[str, str]) -> float:
-    """Сроки службы хоста в масштабе `FAST` (`AWG_CORE_TIME_SCALE`): тест срока не ждёт его
-    целиком. Только тестам, где программа не отвечает или ждут слушателя: короткие сроки
-    остальным программам — лишняя гонка с запуском подставной программы."""
-    core_env["AWG_CORE_TIME_SCALE"] = str(FAST)
-    return FAST
-
-
-FASTER: Final = 0.02        # для тестов, где ждут снятия программы, которая не отвечает: 120 с скрипта — 2,4 с
-
-
-@pytest.fixture()
-def core_faster(core_env: dict[str, str]) -> float:
-    """Сроки службы хоста в масштабе `FASTER`: тесту срока, где дольше всего ждут снятия
-    программы, которая не отвечает (скрипт, задание). Прочим программам на том же пути срок
-    короче десятой доли секунды — подставная программа укладывается в него, пока запуск идёт
-    через общий запускатель (`system.launcher`), но не с запасом: только там, где без
-    этого тест ждал бы секунды."""
-    core_env["AWG_CORE_TIME_SCALE"] = str(FASTER)
-    return FASTER
 
 
 class LazyCore:
@@ -151,6 +170,7 @@ def core_as(core_dispatcher: Any) -> Callable[[str], CoreCaller]:
     return caller
 
 
-__all__ = ["LazyCore", "FAST", "FASTER", "START_S", "scale_for", "core_system", "core_env", "core_gateway", "core_fast", "core_faster",
+__all__ = ["LazyCore", "START_S", "SCALE_FLOOR", "scale_for", "squeeze_problem", "guarded_env", "core_system", "core_env", "core_gateway",
+           "core_scaled",
            "core_built", "core_tick",
            "core_dispatcher", "core_as"]

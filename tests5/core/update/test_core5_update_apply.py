@@ -23,6 +23,7 @@ import pytest
 
 from awgbot.core.os import fileops
 from awgbot.core.update.model import ARCHIVE_MAX, Accepted
+from awgbot.core.update.spawn import SPAWN_S
 
 from tests5.core.update import _make as mk
 from tests5.kit.core import outcome
@@ -299,7 +300,8 @@ def test_a_unit_that_did_not_start_is_failed_spawn_and_leaves_nothing(host, core
         assert host.calls(mk.SPAWN) == [], "без установщика временный юнит всё равно ставился"
 
 
-def test_a_spawn_that_hangs_is_killed_and_the_archive_removed(host, core_fast, core_as):
+def test_a_spawn_that_hangs_is_killed_and_the_archive_removed(host, core_scaled, core_as):
+    core_scaled(SPAWN_S)
     host.program(mk.SPAWN, hang=True)
     data = mk.archive()
     sig = mk.sign(data)

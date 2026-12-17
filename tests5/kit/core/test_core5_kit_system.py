@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import subprocess
 from pathlib import Path
@@ -199,6 +200,34 @@ def test_a_link_keeps_its_text_and_tree_lists_files_by_host_paths(core_system):
     assert os.readlink(core_system.path("/proc/812/exe")) == "/usr/sbin/sshd"
     core_system.file("/etc/ssh/sshd_config", "Port 22\n")
     assert core_system.tree("/etc/ssh") == {"/etc/ssh/sshd_config": b"Port 22\n"}
+
+
+def _touched(monkeypatch) -> list[str]:
+    """Пути, которые удалялись или меняли права на месте (`os.unlink`, `os.remove`, `shutil.rmtree`,
+    `os.chmod`)."""
+    gone: list[str] = []
+    for owner, name in ((os, "unlink"), (os, "remove"), (shutil, "rmtree"), (os, "chmod")):
+        real = getattr(owner, name)
+
+        def spy(path, *args, _real=real, **kwargs):
+            gone.append(os.fspath(path))
+            return _real(path, *args, **kwargs)
+        monkeypatch.setattr(owner, name, spy)
+    return gone
+
+
+def test_a_file_over_an_existing_one_replaces_it_and_never_removes_it(core_system, monkeypatch):
+    """Служба хоста, читающая путь в этот миг, видит прежний файл или новый с нужными правами —
+    не «файла нет»: «файла нет» тест делает явно, `remove()`."""
+    real = core_system.file("/etc/amnezia/amneziawg/awg0.conf", "old\n", 0o644)
+    gone = _touched(monkeypatch)
+    core_system.file("/etc/amnezia/amneziawg/awg0.conf", "new\n", 0o600)
+    core_system.link("/proc/812/exe", "/usr/sbin/sshd")
+    core_system.link("/proc/812/exe", "/usr/bin/other")
+    assert str(real) not in gone and str(core_system.path("/proc/812/exe")) not in gone, gone
+    assert real.read_text() == "new\n" and core_system.mode("/etc/amnezia/amneziawg/awg0.conf") == 0o600
+    assert os.readlink(core_system.path("/proc/812/exe")) == "/usr/bin/other"
+    assert sorted(core_system.path("/etc/amnezia/amneziawg").iterdir()) == [real], "временный файл остался рядом"
 
 
 def test_an_unreadable_file_exists_and_does_not_read(core_system):

@@ -370,7 +370,8 @@ def test_the_provision_deadline_covers_every_step_at_its_own_limit():
     assert PROVISION_S == 2 * UNIT_S + 4 * STEP_S
 
 
-def test_a_silent_package_read_is_a_timeout_of_the_unit_step(core_system, core_fast, core_as, scripts):
+def test_a_silent_package_read_is_a_timeout_of_the_unit_step(core_system, core_scaled, core_as, scripts):
+    core_scaled(UNIT_S)
     core_system.program("dpkg-query", hang=True)
     _unit_refused(core_system, core_as, "timeout")
 
@@ -393,9 +394,10 @@ def test_the_package_step_updates_the_lists_first_and_both_calls_wait_for_the_dp
     {"code": 100, "err": "E: Some index files failed to download\n"},
     {"hang": True},
 ])
-def test_a_failed_or_cut_list_update_does_not_stop_the_install(core_system, core_faster, core_as, scripts, answer):
+def test_a_failed_or_cut_list_update_does_not_stop_the_install(core_system, core_scaled, core_as, scripts, answer):
     """Сломанный сторонний источник роняет обновление списков, а установка со старыми списками
     проходит: шаг судит установка, как в скриптах поставки и до обновления списков вовсе."""
+    core_scaled(UNIT_S)
     core_system.program("dpkg-query", **NO_PACKAGE)
     core_system.program("apt-get", args=["update"], **answer)
     _, _, ran = _run(core_as)

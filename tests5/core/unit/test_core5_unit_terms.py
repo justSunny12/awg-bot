@@ -1,7 +1,7 @@
 """`unit`: сроки перезапуска и адаптера — `systemctl`, не уложившийся в срок, — отказ `timeout`
 (юнит ещё работает), файлы адаптера как есть, программа добита.
 
-Сроки идут в масштабе `core_fast`: перезапуск с ожиданием — 90 с у хоста, здесь — секунды.
+Сроки идут в масштабе `core_scaled(SYSTEMCTL_S)`: перезапуск с ожиданием — 90 с у хоста, здесь — секунды.
 
 Цена ошибки: срок перезапуска, отданный как `failed{restart}`, — агент откатывает токен поверх
 юнита, который ещё поднимается, и бот встаёт на прежнем токене после принятого нового;
@@ -13,6 +13,8 @@ from __future__ import annotations
 import os
 
 import pytest
+
+from awgbot.core.unit.adapter import SYSTEMCTL_S
 
 from tests5.kit.core import contract, outcome
 from tests5.kit.core.system import alive
@@ -35,7 +37,8 @@ def _killed(system):
 
 @pytest.mark.parametrize("unit, has", [("awg-bot.service", ["restart", "awg-bot.service"]),
                                        ("awg-agent.service", ["--no-block", "restart", "awg-agent.service"])])
-def test_a_restart_that_outlives_its_term_is_timeout_not_failed(core_system, core_as, core_fast, unit, has):
+def test_a_restart_that_outlives_its_term_is_timeout_not_failed(core_system, core_as, core_scaled, unit, has):
+    core_scaled(SYSTEMCTL_S)
     core_system.install("systemctl")
     core_system.program("systemctl", hang=True, has=has)
     err = core_as("agent").refused("unit.restart", name=unit)
@@ -43,7 +46,8 @@ def test_a_restart_that_outlives_its_term_is_timeout_not_failed(core_system, cor
     _killed(core_system)
 
 
-def test_a_put_whose_restart_outlives_its_term_keeps_the_files_for_the_verdict(core_system, core_as, core_fast):
+def test_a_put_whose_restart_outlives_its_term_keeps_the_files_for_the_verdict(core_system, core_as, core_scaled):
+    core_scaled(SYSTEMCTL_S)
     core_system.install("systemctl")
     core_system.program("systemctl", hang=True, has=["restart", "awg-bot.service"])
     fd = contract.scratch_fd((TOKEN + "\n").encode())
@@ -60,7 +64,8 @@ def test_a_put_whose_restart_outlives_its_term_keeps_the_files_for_the_verdict(c
     assert not core_system.exists(ENV)
 
 
-def test_an_off_whose_stop_outlives_its_term_keeps_the_file(core_system, core_as, core_fast):
+def test_an_off_whose_stop_outlives_its_term_keeps_the_file(core_system, core_as, core_scaled):
+    core_scaled(SYSTEMCTL_S)
     core_system.install("systemctl")
     core_system.file(ENV, f"BOT_TOKEN={TOKEN}\n", 0o600)
     core_system.program("systemctl", hang=True, has=["stop", "awg-bot.service"])
@@ -70,10 +75,11 @@ def test_an_off_whose_stop_outlives_its_term_keeps_the_file(core_system, core_as
     _killed(core_system)
 
 
-def test_a_second_adapter_command_that_cannot_wait_out_the_first_is_busy(core_system, core_as, core_fast):
+def test_a_second_adapter_command_that_cannot_wait_out_the_first_is_busy(core_system, core_as, core_scaled):
     """Перезапуск юнита части бота держит замок адаптера долго; вторая команда ждёт его не дольше
     своего срока и отвечает `busy{lock}`, ничего не тронув, — а не исполняется после того, как
     клиент получил отказ срока и уже не знает исхода."""
+    core_scaled(SYSTEMCTL_S)
     import threading
     core_system.install("systemctl")
     core_system.program("systemctl", gate="restart", has=["restart", "awg-bot.service"])

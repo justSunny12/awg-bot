@@ -19,6 +19,7 @@ from datetime import datetime
 import pytest
 
 from awgbot.core.update.model import PrevData
+from awgbot.core.update.ops import CHECK_S, SWEEP_S
 
 from tests5.core.update import _make as mk
 from tests5.kit.core import outcome
@@ -82,7 +83,8 @@ def test_revert_ready_without_the_installer_is_a_refusal(host, core_as):
     outcome.assert_refusal(core_as("agent").refused("update.revert_ready"), "failed")
 
 
-def test_a_silent_revert_check_is_killed_and_refused(host, core_fast, core_as):
+def test_a_silent_revert_check_is_killed_and_refused(host, core_scaled, core_as):
+    core_scaled(CHECK_S)
     host.program("awg-bot", hang=True, install=False)
     err = core_as("agent").refused("update.revert_ready")
     outcome.assert_refusal(err, "failed")
@@ -90,7 +92,8 @@ def test_a_silent_revert_check_is_killed_and_refused(host, core_fast, core_as):
     assert not alive(run.pid), "проверка отката, снятая по сроку, осталась жить"
 
 
-def test_a_silent_check_that_ignores_term_is_killed_anyway(host, core_fast, core_as):
+def test_a_silent_check_that_ignores_term_is_killed_anyway(host, core_scaled, core_as):
+    core_scaled(CHECK_S)
     host.program("awg-bot", hang=True, ignore_term=True, install=False)
     outcome.assert_refusal(core_as("agent").refused("update.revert_ready"), "failed")
     [run] = host.calls("awg-bot")
@@ -149,7 +152,8 @@ def test_a_sweep_without_the_installer_starts_nothing(host, core_as):
     assert host.calls() == []
 
 
-def test_a_silent_sweep_is_killed_and_refused(host, core_fast, core_as):
+def test_a_silent_sweep_is_killed_and_refused(host, core_scaled, core_as):
+    core_scaled(SWEEP_S)
     host.program("awg-bot", hang=True, install=False)
     outcome.assert_refusal(core_as("agent").refused("update.prev_sweep"), "failed")
     assert not alive(host.calls("awg-bot")[0].pid)

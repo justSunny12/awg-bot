@@ -15,6 +15,7 @@ import os
 import pytest
 
 from awgbot.core.host.model import KERNEL, KERNELS
+from awgbot.core.host import sshd as sshd_mod
 
 from tests5.kit.core import outcome
 from tests5.kit.core.models import SshdWorld
@@ -211,7 +212,8 @@ def test_port_busy_whose_ss_does_not_start_is_failed_spawn(core_system, core_as)
     outcome.assert_refusal(core_as("agent").refused("host.port_busy", port=8080), "failed", "spawn", program="ss")
 
 
-def test_port_busy_whose_ss_does_not_answer_is_failed_timeout(core_system, core_as, core_fast):
+def test_port_busy_whose_ss_does_not_answer_is_failed_timeout(core_system, core_as, core_scaled):
+    core_scaled(sshd_mod.READ_S)
     core_system.program("ss", hang=True)
     outcome.assert_refusal(core_as("agent").refused("host.port_busy", port=8080), "failed", "timeout",
                            program="ss")

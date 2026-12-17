@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.core.iface import access
+
 from tests5.core.iface import _make as mk
 from tests5.kit.core import outcome
 from tests5.kit.core.system import alive
@@ -102,7 +104,8 @@ def test_a_refused_show_carries_no_key_from_the_program_output(core_system, core
     _secrets_absent(err.data)
 
 
-def test_show_that_never_answers_is_failed_timeout_and_the_program_is_killed(core_system, core_as, core_fast):
+def test_show_that_never_answers_is_failed_timeout_and_the_program_is_killed(core_system, core_as, core_scaled):
+    core_scaled(access.READ_S)
     mk.Kernel(core_system).up("awg0")
     core_system.program("awg", hang=True, ignore_term=True, args=["show"])
     err = core_as("agent").refused("iface.show", iface="awg0")
