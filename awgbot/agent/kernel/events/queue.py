@@ -32,37 +32,30 @@ import json
 import logging
 from dataclasses import replace
 from datetime import datetime, timedelta
-from typing import Callable, Final, Mapping, Sequence
+from typing import Callable, Collection, Final, Mapping, Sequence
 
 from awgbot.proto import events_load
+from awgbot.proto.eventq import Adopted
 from awgbot.proto.events_load import Catalog, Record, Resolved, Signal as SignalRecord
 
 from ..clock import Clock
 from ..db import Commit, Kernel
 from ..errors import KernelError
 from . import PAGE, Ack, EmitError, Mailer, Owned, Row, Signal
-from .items import (ADMIN, CRITICAL, FAILED, FAILED_NETWORK, FAILED_OTHER, FLAW_ACTIONS, FLAW_FIELDS, FLAW_KIND,
-                    FLAW_TO, FLAW_VARIANT, KEY_MAX, OUTCOMES, Channel, Outcome, To, Urgency, fold_key)
+from .items import (ADMIN, FAILED, FAILED_NETWORK, FAILED_OTHER, FLAW_ACTIONS, FLAW_FIELDS, FLAW_KIND,
+                    FLAW_TO, FLAW_VARIANT, KEY_MAX, OUTCOMES, Channel, Outcome, To, fold_key)
 from .letters import Letters, event_name as _name
+from . import adopt as _adopt
 from .debts import ActionFailed, Debts, run
+from .digest import Digest, fold
 from .outbox import Outbox
 from .signals import Ring
 
 log = logging.getLogger("awgbot.kernel.events")
 
-# сводка после простоя: ждущих несрочных у адресата больше и старший ждёт дольше, чем интерфейс молчит
-# между тактами (просто много событий разом — не простой: они идут по одному), — или старшему больше часа
-DIGEST_OVER: Final = 10
-DIGEST_IDLE: Final = timedelta(minutes=2)
-DIGEST_AFTER: Final = timedelta(hours=1)
 KEEP_DAYS: Final = 14                                # сколько помнятся события, которые уже не ждут
 KEEP_ROWS: Final = 5000
 PURGE_BATCH: Final = 500
-
-Digest = tuple[To, Mapping[str, int], tuple[int, ...], int, Urgency]
-# порядок срочностей: сводка несёт старшую из свёрнутых строк — по ней подписчик решает о звуке тем же
-# правилом, что у строки, и срочная строка, свёрнутая в сводку, не глохнет
-_RANK: Final[Mapping[str, int]] = {"silent": 0, "normal": 1, "critical": 2}
 
 
 class Queue:
@@ -235,6 +228,22 @@ class Queue:
                  ", ".join(sorted(data)) or "нет")
         return seqs
 
+    def adopt(self, src: int, key: str, kind: str, variant: str = "", fields: Mapping[str, object] | None = None, *,
+              age: float = 0, left: float | None = None, quiet: bool = False, mailed: bool = False,
+              actions: Sequence[str] = (), owners: Collection[str] = ()) -> Adopted:
+        """Принять событие другой установки — слота шлюза `src` (правила — `adopt.py`): `key` — ключ повтора
+        источника; `age` — сколько секунд событию, `left` — сколько секунд ему жить (нет — без срока); `quiet` —
+        понизить срочность до «без звука»; `mailed` — письмо по нему уже ушло; `actions` — кнопки, которые оставил
+        источник; `owners` — модули источника (имена на проводе), чьи записи он вправе прислать. Ответ: `put` —
+        строка легла (после коммита — повод ожидания подписчику), `known` — такой ключ повтора уже был, `same` —
+        такое же событие ещё ждёт. Аргументы не по форме — `ValueError`."""
+        done = _adopt.take(self._kernel, self._outbox, self._clock, self._records(), src=src, key=key, kind=kind,
+                           variant=variant, fields=fields or {}, age=age, left=left, quiet=quiet, mailed=mailed,
+                           actions=actions, owners=owners)
+        if done == "put":
+            self._kernel.after_commit(self._ring.poke)
+        return done
+
     def _resolve(self, kind: str, variant: str, fields: Mapping[str, object],
                  to: Sequence[To] | None) -> tuple[Resolved | None, str]:
         record = self._records().get(kind)
@@ -291,23 +300,7 @@ class Queue:
         return tuple(singles[:cut]), tuple(digests)
 
     def _digest(self, waiting: Sequence[Row], now: datetime) -> tuple[list[Row], list[Digest]]:
-        calm: dict[To, list[Row]] = {}
-        for row in waiting:
-            if row.urgency != CRITICAL and not row.flaw:
-                calm.setdefault(row.to, []).append(row)
-        folded: set[int] = set()
-        digests: list[Digest] = []
-        for to, rows in calm.items():
-            waited = now - self._clock.parse(rows[0].at)
-            if (len(rows) > DIGEST_OVER and waited >= DIGEST_IDLE) or (len(rows) > 1 and waited > DIGEST_AFTER):
-                groups: dict[str, int] = {}
-                for row in rows:
-                    group = self._group(row)
-                    groups[group] = groups.get(group, 0) + 1
-                    folded.add(row.seq)
-                top = max((r.urgency for r in rows), key=lambda u: _RANK.get(u, 1))
-                digests.append((to, groups, tuple(r.seq for r in rows), sum(1 for r in rows if r.mailed), top))
-        return [r for r in waiting if r.seq not in folded], digests
+        return fold(waiting, now, parse=self._clock.parse, group=self._group)
 
     def _group(self, row: Row) -> str:
         resolved = self._known(row)
@@ -396,7 +389,8 @@ class Queue:
         return row if row is not None and self._outbox.fail(seq, channel, now, owed=owed) else None
 
     def _ack_for(self, row: Row, which: str) -> Ack | None:
-        resolved = self._known(row)
+        """Действие владельца по исходу строки; у строки источника (`adopt`) действий нет — ни исходом, ни долгом."""
+        resolved = None if row.src else self._known(row)
         if resolved is None:
             return None
         return self._acks.get(resolved.after_ack if which == "ack" else resolved.after_fail)
@@ -420,7 +414,8 @@ class Queue:
             resolved = self._known(row)
             if row.mailed or resolved is None:
                 continue
-            due = resolved.escalate is not None and now - self._clock.parse(row.at) >= resolved.escalate
+            # срок письма — от выпуска, у строки источника — от приёма: принятое старое событие не уходит письмом сразу
+            due = resolved.escalate is not None and now - self._clock.parse(row.got or row.at) >= resolved.escalate
             if due and self._mail(row.seq, escalated=True):
                 sent += 1
         # долги — последними: действие долга ждёт службу хоста под замком записи, письма и снятие его не ждут
@@ -468,5 +463,4 @@ class Queue:
         return self._outbox.purge(before, KEEP_ROWS, PURGE_BATCH)
 
 
-__all__ = ["DIGEST_AFTER", "DIGEST_IDLE", "DIGEST_OVER", "KEEP_DAYS", "KEY_MAX", "Queue",
-           "fold_key"]
+__all__ = ["KEEP_DAYS", "KEY_MAX", "Queue", "fold_key"]

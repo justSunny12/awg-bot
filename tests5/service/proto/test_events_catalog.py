@@ -200,11 +200,31 @@ def test_a_record_by_the_header_is_accepted():
     record('', 'why = "list<reason_code>"'),
     '[sig_health_changed]\nowner = "agent.health"\n[sig_health_changed.fields]\nby = "actor"\nkeys = "list<str>"\n',
     '[evt_gateway_probe_failed]\nowner = "agent.slots"\nside = "server"\naudience = ["admin"]\nttl = "none"\n',
+    record().replace("probe:{n}", "gwlink:{n}"),
+    record('dedup = "{n}gw1"\nlive = "gw:{n}"'),
+    record('variants = ["' + 'v' * 48 + '"]'),
 ])
 def test_records_using_the_fields_of_the_header_are_accepted(text):
     got = events_load.parse_all(text)
     assert got.events or got.signals, "запись по шапке отвергнута"
 
+
+
+@pytest.mark.parametrize("kind, variant, ok", [
+    ("evt_health_probe_failed", "", True),
+    ("evt_health_probe_failed", "a_1", True),
+    ("evt_health_probe_failed", "v" * 48, True),
+    ("evt_health_probe_failed", "v" * 49, False),
+    ("evt_health_probe_failed", "A", False),
+    ("evt_health_probe_failed", "a b", False),
+    ("evt_Health_probe", "", False),
+    ("sig_health_changed", "", False),
+    ("evt_health_" + "x" * 37, "", True),
+    ("evt_health_" + "x" * 38, "", False),
+    ("evt_health_probe\nfailed", "", False),
+])
+def test_the_form_of_a_name_and_a_variant_from_another_host_is_the_form_of_the_catalog(kind, variant, ok):
+    assert events_load.well_formed(kind, variant) is ok
 
 
 def test_a_variant_without_its_own_term_lives_as_its_record_whatever_its_urgency():
@@ -277,6 +297,10 @@ def test_every_shipped_record_names_its_term():
     (record('side = "server"'), "side вне области gateway"),
     (record().replace("evt_health_probe_failed", "evt_gateway_probe_failed"), "область gateway без side"),
     (record().replace("evt_health_probe_failed", "evt_Health_probe_failed"), "имя не по форме"),
+    (record().replace("probe:{n}", "gw1:{n}"), "нить с началом ключа события шлюза"),
+    (record('live = "gw12{n}"'), "обновляемое сообщение с началом ключа события шлюза"),
+    (record('dedup = "gw0:{n}"'), "«один раз» с началом ключа события шлюза"),
+    (record('variants = ["' + 'v' * 49 + '"]'), "вариант длиннее предела"),
     ('[sig_health_changed]\nowner = "agent.health"\naudience = ["admin"]\n', "сигнал с полями события"),
     ('[sig_health_changed]\nowner = "agent.health"\nttl = "24h"\n', "сигнал со сроком"),
     ('[sig_health_changed]\n[sig_health_changed.fields]\nkeys = "list<str>"\n', "сигнал без owner"),

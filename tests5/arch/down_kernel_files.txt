@@ -11,7 +11,9 @@ awgbot/agent/kernel/conf.py
 awgbot/agent/kernel/db.py
 awgbot/agent/kernel/errors.py
 awgbot/agent/kernel/events/__init__.py
+awgbot/agent/kernel/events/adopt.py
 awgbot/agent/kernel/events/debts.py
+awgbot/agent/kernel/events/digest.py
 awgbot/agent/kernel/events/items.py
 awgbot/agent/kernel/events/letters.py
 awgbot/agent/kernel/events/outbox.py

@@ -19,12 +19,25 @@ CRITICAL: Final = "critical"
 # выдаче склеила бы разные нити с общим началом, и снять нить полученным ключом было бы нечем.
 KEY_MAX: Final = 128
 _KEY_HASH: Final = 16
+# приставка ключей события источника (`of_source`); источник — слот шлюза, 1…`SRC_MAX`; ключ повтора источника —
+# 1…`SRC_KEY_MAX` знаков
+SOURCE_PREFIX: Final = "gw"
+SRC_MAX: Final = 64
+SRC_KEY_MAX: Final = 64
 # чем строка не сошлась с каталогом (`Row.flaw`; коды — `notify.eventq.FlawCode`)
 FLAW_KIND: Final = "kind"
 FLAW_VARIANT: Final = "variant"
 FLAW_TO: Final = "to"
 FLAW_ACTIONS: Final = "actions"
 FLAW_FIELDS: Final = "fields"
+
+
+def of_source(src: int, key: str) -> str:
+    """Ключ (`thread`, `dedup`, `live`) события источника `src` (слот шлюза) — в пространстве источника: с
+    приставкой `gw<src>:` до свёртки (`fold_key`), чтобы событие шлюза не вытесняло, не гасило и не закрывало
+    события сервера и другого шлюза. Пустой ключ остаётся пустым. Ключ каталога с такого начала не начинается —
+    это правило загрузчика каталога."""
+    return f"{SOURCE_PREFIX}{int(src)}:{key}" if key else ""
 
 
 def pid_of(to: To) -> int:
@@ -46,4 +59,5 @@ def fold_key(key: str) -> str:
 
 __all__ = ["ACKED", "ADMIN", "CRITICAL", "Channel", "DELIVERED", "EXPIRED", "FAILED", "FAILED_NETWORK", "FAILED_OTHER",
            "FLAW_ACTIONS", "FLAW_FIELDS", "FLAW_KIND", "FLAW_TO", "FLAW_VARIANT", "KEY_MAX", "NEW", "OUTCOMES",
-           "Outcome", "REPLACED", "Role", "STATES", "State", "To", "Urgency", "fold_key", "pid_of", "to_of"]
+           "Outcome", "REPLACED", "Role", "SOURCE_PREFIX", "SRC_KEY_MAX", "SRC_MAX", "STATES", "State", "To", "Urgency",
+           "fold_key", "of_source", "pid_of", "to_of"]

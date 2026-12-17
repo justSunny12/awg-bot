@@ -1,0 +1,143 @@
+"""adopt.py — приём события другой установки (шлюза) в очередь сервера: тело `Queue.adopt`.
+
+Источник — слот шлюза (`src` ≥ 1; номер берёт вызывающий из сессии, не из слова). Событие ложится одной строкой
+администратору сервера и дальше живёт как своё: доставка, срок, письмо, сводка. Отличия строки источника:
+
+- ключ повтора источника (`src_key`): тот же ключ того же источника второй строки не даёт (ответ `known`), пока
+  строка не убрана уборкой; у другого источника тот же ключ — другое событие;
+- ключи `thread`, `dedup`, `live` считаются по шаблонам каталога сервера из полей слова и стоят в пространстве
+  источника (`items.of_source`): событие шлюза не вытесняет, не гасит и не закрывает события сервера и другого
+  шлюза; такое же событие (имя и ключ «один раз»), ещё ждущее администратора, — ответ `same`, строки нет и ключ
+  повтора не запомнен;
+- срочность — каталога сервера, источник вправе только понизить её до «без звука» (`quiet`); кнопки — названные
+  источником из допустимых каталогом, в порядке каталога (незнакомая серверу кнопка пропускается);
+- момент события `at` — приём минус возраст, который назвал источник; срок жизни — приём плюс названный остаток
+  (не назван — без срока); момент приёма — `got` (от него считаются срок письма и уборка);
+- письмо уже ушло у источника (`mailed`) — отметка письма моментом приёма: второго письма сервер не пишет;
+  письма «всегда» сервер за источник не шлёт (его при выпуске отправил источник);
+- действий владельца «после доставки» у строки источника нет (их отвечает очередь): действие, подписанное на
+  сервере тем же именем, исполнилось бы по чужому событию.
+
+Годность записи (`fit`): запись и вариант есть в каталоге; модуль владельца — из названных вызывающим (модули
+роли шлюза, ядро которых состава ролей не знает), запись не стороны сервера, в полях варианта нет ссылок на
+сущности (номера участников, профилей, устройств и слотов у шлюза свои); адресаты варианта включают
+администратора; поля по схеме. Не годна — строка с изъяном, как у выпуска не по каталогу: администратору
+запасным шаблоном, без полей, нитей и кнопок, но с источником, ключом повтора, моментами и отметкой письма;
+настоящую причину называет строка журнала. Строгого режима у приёма нет: это входные данные другого хоста.
+
+Аргументы не по форме (источник вне 1…`SRC_MAX`, ключ повтора пуст или длиннее `SRC_KEY_MAX`, имя или вариант не
+по форме каталога) — `ValueError` вызывающему, строки нет: такую строку подписчик не смог бы выдать.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from datetime import timedelta
+from typing import Collection, Final, Mapping, Sequence
+
+from awgbot.proto import events_load
+from awgbot.proto.eventq import Adopted
+from awgbot.proto.events_load import Record, Resolved
+from awgbot.proto.events_records import module_of
+from awgbot.proto.events_types import RECORDS, REFS, base_of, item_of
+
+from ..clock import Clock
+from ..db import Kernel
+from .items import (ADMIN, FLAW_FIELDS, FLAW_KIND, FLAW_TO, FLAW_VARIANT, SRC_KEY_MAX, SRC_MAX, To, fold_key,
+                    of_source)
+from .letters import event_name
+from .outbox import Outbox
+
+log = logging.getLogger("awgbot.kernel.events")
+
+AGE_MAX: Final = timedelta(days=366)         # пределы возраста и остатка срока, которые назвал источник
+LEFT_MIN: Final = timedelta(seconds=1)
+SERVER_SIDE: Final = "server"
+
+
+def check_form(src: int, key: str, kind: str, variant: str) -> None:
+    """Аргументы приёма по форме — иначе `ValueError`."""
+    if isinstance(src, bool) or not isinstance(src, int) or not 1 <= src <= SRC_MAX:
+        raise ValueError(f"источник события — слот 1…{SRC_MAX}")
+    if not isinstance(key, str) or not 1 <= len(key) <= SRC_KEY_MAX:
+        raise ValueError(f"ключ повтора источника — 1…{SRC_KEY_MAX} знаков")
+    if not events_load.well_formed(kind, variant):
+        raise ValueError("имя события или вариант не по форме каталога")
+
+
+def _refers(kind: str) -> bool:
+    item = item_of(kind)
+    base = item if item is not None else base_of(kind)
+    if base in REFS:
+        return True
+    return any(base_of(part) in REFS for part in RECORDS.get(base, {}).values())
+
+
+def fit(records: Mapping[str, Record], kind: str, variant: str, fields: Mapping[str, object],
+        owners: Collection[str]) -> tuple[Resolved | None, str, str]:
+    """Годна ли запись событию источника: `(решения варианта, "", "")` либо `(None, код изъяна, причина)` — причина
+    для строки журнала, без значений полей."""
+    record = records.get(kind)
+    if record is None:
+        return None, FLAW_KIND, "записи нет в каталоге"
+    if variant not in record.variants and (variant or record.variants):
+        return None, FLAW_VARIANT, "варианта нет в каталоге"
+    resolved = record.resolved(variant)
+    if module_of(record.owner) not in owners:
+        return None, FLAW_KIND, f"запись модуля {record.owner}, он не из модулей источника"
+    if record.side == SERVER_SIDE:
+        return None, FLAW_KIND, "запись стороны сервера"
+    ref = next((name for name, typ in resolved.fields.items() if _refers(typ)), "")
+    if ref:
+        return None, FLAW_KIND, f"поле {ref} — ссылка на сущность, у источника номера свои"
+    if ADMIN not in resolved.audience:
+        return None, FLAW_TO, "среди адресатов записи нет администратора"
+    problem = events_load.check_fields(resolved, fields)
+    if problem:
+        return None, FLAW_FIELDS, problem
+    return resolved, "", ""
+
+
+def take(kernel: Kernel, outbox: Outbox, clock: Clock, records: Mapping[str, Record], *, src: int, key: str,
+         kind: str, variant: str, fields: Mapping[str, object], age: float, left: float | None, quiet: bool,
+         mailed: bool, actions: Sequence[str], owners: Collection[str]) -> Adopted:
+    """Принять событие источника (правила — шапка). Транзакция — как у выпуска: вне транзакции — своя, с замком
+    записи с первой строки (проверка ключа, правила, замещение и запись не гоняются с другим потоком); внутри
+    транзакции вызывающего — в ней. Повод подписчику ставит очередь (`Queue.adopt`)."""
+    check_form(src, key, kind, variant)
+    data = dict(fields)
+    now = clock.now()
+    got = str(clock.moment(now))
+    at = str(clock.moment(now - min(max(timedelta(seconds=age), timedelta(0)), AGE_MAX)))
+    until = "" if left is None else str(clock.moment(now + min(max(timedelta(seconds=left), LEFT_MIN), AGE_MAX)))
+    told = got if mailed else ""
+    with kernel.tx(immediate=True):
+        if outbox.known(src, key):
+            return "known"
+        resolved, flaw, why = fit(records, kind, variant, data, owners)
+        if resolved is None:
+            log.error("событие %s от шлюза %d не по каталогу сервера (%s) — уйдёт администратору запасным шаблоном",
+                      event_name(kind, variant), src, why)
+            outbox.put(at=at, kind=kind, variant=variant, urgency="normal", fields="{}", thread="", dedup="",
+                       until=until, flaw=flaw, to=(To(ADMIN),), src=src, src_key=key, got=got, mailed=told)
+            return "put"
+        thread = fold_key(of_source(src, resolved.thread.key(data, variant))) if resolved.thread is not None else ""
+        dedup = of_source(src, resolved.dedup.key(data, variant)) if resolved.dedup is not None else ""
+        live = fold_key(of_source(src, resolved.live.key(data, variant))) if resolved.live is not None else ""
+        if dedup and outbox.said(kind, dedup, To(ADMIN), got):
+            return "same"
+        if thread and resolved.clears:
+            outbox.withdraw(thread)
+        elif thread:
+            outbox.replace(thread, To(ADMIN))
+        urgency = "silent" if quiet and resolved.urgency != "silent" else resolved.urgency
+        named = set(actions)
+        outbox.put(at=at, kind=kind, variant=variant, urgency=urgency,
+                   fields=json.dumps(data, ensure_ascii=False, sort_keys=True), thread=thread, dedup=dedup,
+                   until=until, flaw="", to=(To(ADMIN),), actions=tuple(a for a in resolved.actions if a in named),
+                   live=live, live_end=resolved.live_end, src=src, src_key=key, got=got, mailed=told)
+    log.info("событие %s от шлюза %d → admin (поля: %s)", resolved.name, src, ", ".join(sorted(data)) or "нет")
+    return "put"
+
+
+__all__ = ["AGE_MAX", "LEFT_MIN", "check_form", "fit", "take"]

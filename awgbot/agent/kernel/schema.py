@@ -83,7 +83,9 @@ CREATE INDEX kernel_idem_expires ON kernel_idem(expires)"""))
 # Очередь событий: строка на адресата, ждёт подтверждения подписчика или срока жизни. Моменты — в
 # поясе хранения, сравниваются строками. Подтверждённые и снятые строки живут срок хранения: по ним
 # команда терминала показывает последние события. Строка с долгом действия (owed) срок хранения переживает,
-# пока такт писем действие не исполнит.
+# пока такт писем действие не исполнит. Строка источника (src — слот шлюза, чьё событие принял сервер) несёт
+# ключ повтора источника (src_key: тот же ключ второй строки не даёт) и момент приёма (got): `at` у неё —
+# момент события по возрасту, который назвал источник.
 _EV_OUTBOX: Final = Table("ev_outbox", ("""
 CREATE TABLE ev_outbox (
     seq        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -106,11 +108,16 @@ CREATE TABLE ev_outbox (
     acked_at   TEXT    NOT NULL DEFAULT '',
     mailed     TEXT    NOT NULL DEFAULT '',      -- момент письма по событию
     flaw       TEXT    NOT NULL DEFAULT '',      -- чем событие не сошлось с каталогом
-    owed       INTEGER NOT NULL DEFAULT 0 CHECK (owed IN (0, 1))   -- действие владельца по исходу не исполнено
+    owed       INTEGER NOT NULL DEFAULT 0 CHECK (owed IN (0, 1)),  -- действие владельца по исходу не исполнено
+    src        INTEGER NOT NULL DEFAULT 0 CHECK (src >= 0),        -- источник: слот шлюза; 0 — событие этой установки
+    src_key    TEXT    NOT NULL DEFAULT '',      -- ключ повтора источника; у своих пусто
+    got        TEXT    NOT NULL DEFAULT '',      -- момент приёма строки источника; у своих пусто
+    CHECK ((src = 0) = (src_key = '') AND (src = 0) = (got = ''))
 )""", """
 CREATE INDEX ev_outbox_state ON ev_outbox(state, seq)""", """
 CREATE INDEX ev_outbox_dedup ON ev_outbox(kind, dedup) WHERE dedup != ''""", """
-CREATE INDEX ev_outbox_owed ON ev_outbox(seq) WHERE owed = 1"""))
+CREATE INDEX ev_outbox_owed ON ev_outbox(seq) WHERE owed = 1""", """
+CREATE UNIQUE INDEX ev_outbox_src ON ev_outbox(src, src_key) WHERE src != 0"""))
 
 SERVICES: Final[tuple[Table, ...]] = (_ACTION_LOG, _KERNEL_IDEM, _EV_OUTBOX)
 

@@ -35,20 +35,20 @@ from .items import ACKED, EXPIRED, FAILED, NEW, REPLACED, State, To, Urgency, pi
 _LIVE_OPEN: Final = ("(o.state = ? AND o.live != '' AND o.live_end = 0 AND NOT EXISTS (SELECT 1 FROM ev_outbox n "
                      "WHERE n.live = o.live AND n.role = o.role AND n.pid = o.pid AND n.seq > o.seq))")
 _COLS: Final = ("seq, eid, at, kind, variant, role, pid, urgency, fields, thread, until, state, acked_by, "
-                "mailed, flaw, actions, live, live_end")
+                "mailed, flaw, actions, live, live_end, src, got")
 CRITICAL: Final = "critical"
 CLAIM: Final = "claim:"                  # начало отметки «письмо занято, ещё не ушло» — с меткой жизни процесса
 
 
 def _row(r: sqlite3.Row | tuple[object, ...]) -> Row:
     (seq, eid, at, kind, variant, role, pid, urgency, fields, thread, until, state, acked_by, mailed, flaw,
-     actions, live, live_end) = r
+     actions, live, live_end, src, got) = r
     mailed = "" if str(mailed).startswith(CLAIM) else mailed
     return Row(seq=int(str(seq)), eid=int(str(eid)), at=str(at), kind=str(kind), variant=str(variant),
                to=to_of(str(role), int(str(pid))), urgency=cast(Urgency, str(urgency)),
                fields=json.loads(str(fields)), thread=str(thread), until=str(until), state=cast(State, str(state)),
                acked_by=str(acked_by), mailed=str(mailed), flaw=str(flaw), actions=tuple(json.loads(str(actions))),
-               live=str(live), live_end=bool(live_end))
+               live=str(live), live_end=bool(live_end), src=int(str(src)), got=str(got))
 
 
 class Outbox:
@@ -63,23 +63,31 @@ class Outbox:
 
     def put(self, *, at: str, kind: str, variant: str, urgency: str, fields: str, thread: str, dedup: str,
             until: str, flaw: str, to: Sequence[To], actions: Sequence[str] = (), live: str = "",
-            live_end: bool = False) -> tuple[int, ...]:
-        """Строка на адресата, общий номер события — номер первой строки. Ответ — номера строк."""
+            live_end: bool = False, src: int = 0, src_key: str = "", got: str = "",
+            mailed: str = "") -> tuple[int, ...]:
+        """Строка на адресата, общий номер события — номер первой строки. Ответ — номера строк. `src`, `src_key`,
+        `got` — строка источника (`known`); `mailed` — письмо по событию уже ушло (у источника) — этим моментом."""
         seqs: list[int] = []
         with self._kernel.tx(owner=self._owner) as cur:
             eid = 0
             for one in to:
                 cur.execute("INSERT INTO ev_outbox (eid, at, kind, variant, role, pid, urgency, fields, thread, "
-                            "dedup, until, flaw, actions, live, live_end) "
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            "dedup, until, flaw, actions, live, live_end, src, src_key, got, mailed) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             (eid, at, kind, variant, one.role, pid_of(one), urgency, fields, thread, dedup,
-                             until, flaw, json.dumps(list(actions)), live, int(live_end)))
+                             until, flaw, json.dumps(list(actions)), live, int(live_end), int(src), src_key, got,
+                             mailed))
                 seq = int(cur.lastrowid or 0)
                 if not eid:
                     eid = seq
                     cur.execute("UPDATE ev_outbox SET eid = ? WHERE seq = ?", (eid, seq))
                 seqs.append(seq)
         return tuple(seqs)
+
+    def known(self, src: int, key: str) -> bool:
+        """Строка источника `src` с ключом повтора `key` уже лежит (в любом состоянии, пока её не убрала уборка)."""
+        return self._kernel.conn().execute("SELECT 1 FROM ev_outbox WHERE src = ? AND src_key = ? LIMIT 1",
+                                           (int(src), key)).fetchone() is not None
 
     def said(self, kind: str, dedup: str, to: To, now: str) -> bool:
         """Событие с этим ключом «один раз» этому адресату ждёт (не снято, срок к `now` не вышел) или за ним
@@ -223,7 +231,8 @@ class Outbox:
     # ── уборка ───────────────────────────────────────────────────────────────
 
     def purge(self, before: str, keep: int, batch: int) -> int:
-        """Строки, которые уже не ждут: старше `before` — прочь; сверх `keep` последних — тоже.
+        """Строки, которые уже не ждут: старше `before` — прочь (строка источника — по моменту приёма, если он
+        позже момента события: вместе со строкой уходит её ключ повтора); сверх `keep` последних — тоже.
         Ждущие не трогаются: их снимает срок жизни или подтверждение; строка с долгом действия — тоже: долг
         переживает срок хранения, пока действие не исполнится. Не трогается и доставленная
         строка открытого обновляемого сообщения — последняя по своему ключу `live` у своего адресата
@@ -237,7 +246,8 @@ class Outbox:
         while True:
             with self._kernel.tx(owner=self._owner) as cur:
                 cur.execute("DELETE FROM ev_outbox WHERE seq IN (SELECT o.seq FROM ev_outbox o WHERE o.state != ? "
-                            f"AND o.owed = 0 AND o.at < ? AND NOT {_LIVE_OPEN} LIMIT ?)", (NEW, before, ACKED, size))
+                            f"AND o.owed = 0 AND max(o.at, o.got) < ? AND NOT {_LIVE_OPEN} LIMIT ?)",
+                            (NEW, before, ACKED, size))
                 aged = int(cur.rowcount)
                 cur.execute("DELETE FROM ev_outbox WHERE seq IN (SELECT o.seq FROM ev_outbox o WHERE o.state != ? "
                             f"AND o.owed = 0 AND NOT {_LIVE_OPEN} ORDER BY o.seq DESC LIMIT ? OFFSET ?)",

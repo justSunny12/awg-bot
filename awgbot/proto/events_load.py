@@ -56,6 +56,10 @@ _KIND: Final = re.compile(r"evt_[a-z][A-Za-z0-9]*(_[a-z0-9]+)+")
 _SIGNAL: Final = re.compile(r"sig_[a-z]+(_[a-z0-9]+)+")
 _OWNER: Final = re.compile(r"agent(\.[a-z][a-z0-9_]*){1,4}")
 _VARIANT: Final = re.compile(r"[a-z0-9_]+")
+VARIANT_MAX: Final = 48
+# начало ключа события другой установки в очереди сервера (`kernel/events/items.of_source`): ключ каталога с него
+# не начинается — иначе событие сервера делило бы нить, «один раз» и обновляемое сообщение со шлюзом
+_SOURCED: Final = re.compile(r"gw[0-9]")
 _FIELD: Final = re.compile(r"[a-z][a-z0-9_]*")
 _REASON_FIELD: Final = re.compile(r"reason|error|why|cause|[a-z0-9_]+_why|[a-z0-9_]+_reason")
 _SPAN: Final = re.compile(r"([1-9][0-9]*)([mhd])")
@@ -102,6 +106,8 @@ def _template(kind: str, text: str, fields: Mapping[str, str], where: str, *,
     holes = tuple(_HOLE_RE.findall(text))
     if "{" in _HOLE_RE.sub("", text) or "}" in _HOLE_RE.sub("", text):
         raise _bad(kind, where, f"шаблон {text!r} не по форме")
+    if _SOURCED.match(text.split("{", 1)[0]) is not None:
+        raise _bad(kind, where, f"шаблон {text!r} начинается как ключ события шлюза (gw<цифра>)")
     for name in holes:
         if name == VARIANT_HOLE:
             continue
@@ -220,8 +226,8 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
 
     variants = _strings(kind, raw.get("variants", []), "variants")
     for variant in variants:
-        if _VARIANT.fullmatch(variant) is None:
-            raise _bad(kind, "variants", f"вариант {variant!r} не по форме")
+        if _VARIANT.fullmatch(variant) is None or len(variant) > VARIANT_MAX:
+            raise _bad(kind, "variants", f"вариант {variant!r} не по форме или длиннее {VARIANT_MAX} знаков")
 
     fields = _fields(kind, raw.get("fields", {}), "fields")
     if "audience" not in raw:
@@ -398,6 +404,15 @@ def signals() -> Mapping[str, Signal]:
     return _load(str(PATH)).signals
 
 
+def well_formed(kind: str, variant: str = "") -> bool:
+    """Имя события и вариант по форме каталога (имя — не длиннее `KIND_MAX`, вариант — пустой либо не длиннее
+    `VARIANT_MAX`): то, что пришло с другого хоста, сверяется с этим до записи, а есть ли такая запись — уже
+    сверка выпуска."""
+    if _KIND.fullmatch(kind) is None or len(kind) > KIND_MAX:
+        return False
+    return not variant or (_VARIANT.fullmatch(variant) is not None and len(variant) <= VARIANT_MAX)
+
+
 def thread_key(kind: str, variant: str = "", fields: Mapping[str, object] | None = None) -> str:
     """Ключ нити события каталога поставки по его полям — тот же, что считает очередь при выпуске: владелец
     снимает нить (`Emitter.withdraw`) ключом записи, а не своей копией шаблона. Записи нет или у неё нет
@@ -411,4 +426,4 @@ def thread_key(kind: str, variant: str = "", fields: Mapping[str, object] | None
 
 __all__ = ["Catalog", "EventsError", "PATH", "Record", "Resolved", "Signal", "Template", "Ttl", "VARIANT_HOLE",
            "catalog", "check_fields", "field_problem", "load", "load_all", "module_of", "parse", "parse_all",
-           "sample_problems", "signals", "thread_key"]
+           "sample_problems", "signals", "thread_key", "well_formed"]

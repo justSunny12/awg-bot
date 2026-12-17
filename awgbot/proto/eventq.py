@@ -36,6 +36,11 @@ EXPIRED: Final = "expired"                        # срок жизни выше
 REPLACED: Final = "replaced"                      # вытеснена более поздним событием своей нити
 STATES: Final = (NEW, ACKED, FAILED, EXPIRED, REPLACED)
 
+# ответ приёма события другой установки (шлюза) в очередь сервера: строка легла; такой ключ повтора источника уже
+# был — строки не прибавилось; такое же событие (имя и ключ «один раз» в пространстве источника) ещё ждёт —
+# строка не легла, ключ повтора не запомнен
+Adopted = Literal["put", "known", "same"]
+
 # подписчик очереди: интерфейс Telegram, терминал
 Channel = Literal["telegram", "cli"]
 Urgency = Literal["critical", "normal", "silent"]
