@@ -3,8 +3,8 @@
 Что взято из договора (`gw/keep/{api,model}.py`; каталог событий, владелец `agent.gw.keep`):
 - две операции (`state`, `tick`); тактов нет — `tick` зовёт такт монитора (счёт линка, перевыставление и правка
   SSH-доступа идут им);
-- часть канала (`gw/keep/serves.py::Part`): исходящее `keep`, входящие `keep_ok`, `keep_none`, `keep_back`, поля
-  `hello.keep_hash`, `keep_new`; вопросов нет — блок с сервера применяется молча или своё остаётся;
+- часть канала (`gw/keep/serves.py::Part`): исходящее `keep`, входящие `keep_ok`, `keep_none`, `keep_back`, поле
+  `hello.keep_new`; вопросов нет — блок с сервера применяется молча или своё остаётся;
 - блок — `wire/gwchan/keep.py` (`Items` — только SSH-доступ, `block`, `clean`, `print_`, `Traffic`); нужды:
   `gw.sshaccess.saved`/`saved_put`, `gw.host` (`reassert("keep_fw")`, `link`, `month_merge`),
   `gw.join.first_start`, `gw.channel`;

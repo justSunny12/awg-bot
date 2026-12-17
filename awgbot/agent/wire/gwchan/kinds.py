@@ -44,7 +44,7 @@ Kind = Literal[
     "upd", "upd_commit", "upd_revert", "upd_ack",
     "rst_part", "rst_done", "call", "ret"]
 # поля `hello`, которые кладут части шлюза (отпечатки применённого, копия настроек, сопряжение); значение — Json.
-HelloPart = Literal["lists_hash", "svc_hash", "own_hash", "keep_hash", "keep_new", "join", "eph", "host"]
+HelloPart = Literal["lists_hash", "svc_hash", "own_hash", "keep_new", "join", "eph", "host"]
 
 
 @dataclass(frozen=True)
@@ -75,9 +75,9 @@ WORDS: Final[Mapping[Kind, Word]] = {
     "hello": Word("gateway", "session", phase=("first", "join"), fields={
         "proto": F("int"), "agent": F("ver"), "line": F("ver"), "nonce": F("nonce"),
         "lists_hash": F("hex64_or_empty"), "svc_hash": F("hex64_or_empty"), "own_hash": F("hex64_or_empty"),
-        # копия настроек: поля есть только вне сопряжения и после первого полного старта шлюза — их нет, и
-        # копией настроек в этой сессии не обмениваются
-        "keep_hash": F("hex16_or_empty", need=False), "keep_new": F("bool", need=False),
+        # копия настроек: поле есть только вне сопряжения и когда блок шлюза собрался — его нет, и копией
+        # настроек в этой сессии не обмениваются
+        "keep_new": F("bool", need=False),
         # только сессия сопряжения (подписана ключом из закрытого ключа токена)
         "join": F("join_id", need=False), "eph": F("b64key", need=False), "host": F("host63", need=False)}),
     "role": Word("server", "session", phase=("first", "live"), fields={

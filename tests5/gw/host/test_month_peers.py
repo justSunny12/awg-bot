@@ -70,10 +70,43 @@ def test_the_server_figures_continue_the_month_once(tmp_path):
     assert c.month_rx < 2000, "месяц удвоен повторным переносом"
 
 
+def test_the_merged_figures_are_seen_by_the_link_without_a_new_tick(tmp_path):
+    """Перенесённое видно в `link()` сразу: копия настроек шлёт серверу счёт из него следом за переносом, и
+    прежний замер лёг бы на сервере поверх сохранённого счёта. Прочие поля линка — те же; второй перенос ничего не
+    меняет."""
+    from dataclasses import replace
+    st, _ = host_stand(tmp_path)
+    a = _obs(st, rx=100, tx=200)
+    assert st.api.month_merge(a.month, 1000, 2000) is True
+    b = st.api.link()
+    assert (b.month, b.month_rx, b.month_tx) == (a.month, a.month_rx + 1000, a.month_tx + 2000)
+    assert replace(b, month_rx=a.month_rx, month_tx=a.month_tx) == a, "перенос задел другие поля линка"
+    assert st.api.month_merge(a.month, 1000, 2000) is False
+    assert st.api.link() == b, "отказ переноса изменил факты"
+
+
+def test_merged_figures_before_any_tick_are_seen_by_the_link(tmp_path):
+    st, _ = host_stand(tmp_path)
+    month = st.clock.now().strftime("%Y-%m")
+    assert st.api.month_merge(month, 1000, 2000) is True
+    b = st.api.link()
+    assert (b.month, b.month_rx, b.month_tx) == (month, 1000, 2000)
+
+
 def test_figures_of_another_month_are_not_merged(tmp_path):
     st, _ = host_stand(tmp_path)
     _obs(st)
     assert st.api.month_merge("2025-12", 1000, 2000) is False
+
+
+def test_a_refused_merge_leaves_the_last_tick_as_it_was(tmp_path):
+    """Цифры прошлого месяца пришли уже в новом: перенос отклонён, факты такта — как записал такт (новый месяц
+    с нуля начнёт следующий замер, а не отказ переноса)."""
+    st, _ = host_stand(tmp_path)
+    jan = _obs(st, rx=100, tx=200)
+    st.clock.set(datetime(2026, 2, 1, 12, 0, tzinfo=st.clock.now().tzinfo))
+    assert st.api.month_merge(jan.month, 1000, 2000) is False
+    assert st.api.link() == jan
 
 
 def test_the_last_tick_survives_an_agent_restart(tmp_path):

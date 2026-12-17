@@ -69,7 +69,7 @@ def test_a_replacement_without_the_choice_is_refused_before_anything(w):
     _with_block(w)
     w.trail.clear()
     e = refused(_issue, w, "replace", 1, None)
-    assert (e.name, e.data.get("path")) == ("invalid", "carry_keep")
+    assert (e.name, e.data.get("path")) == ("invalid", "$.carry_keep")
     assert w.slots.joins() == [] and w.slots.join(1) is None, "заявка без выбора записана"
     assert w.trail.of("link.slot_join") == [], "линк тронут до выбора"
 
@@ -129,6 +129,36 @@ def test_a_replacement_by_the_device_of_the_slot_itself_keeps_the_block(w):
     _with_block(w)
     _accepted(w, kind="replace", slot=1, device=w.slots.get(1).device, carry_keep=False)
     assert _keep(w) == BLOCK, "блок снят, хотя машина та же"
+
+
+# ── сквозь замену: код, новые ключи, первая сессия нового устройства ─────────
+
+def _keep_words(words):
+    return [x for x in words if x.kind in ("keep_ok", "keep_none", "keep_back")]
+
+
+@pytest.mark.parametrize("carry", [True, False])
+def test_the_new_device_gets_what_the_choice_left_on_its_first_session(w, carry):
+    """Замена целиком: верный код, согласие шлюза на ключи, переключение, обычная сессия нового устройства с
+    `keep_new`. «Не переносить» — `keep_none` со счётом месяца, копия «нет»; «перенести» — `keep_back{device}` со
+    счётом и настройками блока."""
+    _with_block(w)
+    j = w.issue("replace", 1, carry_keep=carry).join
+    gw = w.gws[j.slot]
+    s = Session(w, gw, j.slot)
+    eph = first_of(s.send(gw.join_hello(j.id)), "join_eph")
+    with w.acts():
+        assert w.slots.join_code(1, j.id, code_for(gw, eph, j.id)).result == "ok"
+    nxt = first_of(s.read(), "link_next")
+    first_of(s.send(gw.word("link_ack", {"id": nxt.body["id"], "state": "ready"})), "link_go")
+    assert w.due() == ["slots.rekey_commit"]
+    got = _keep_words(Session(w, gw, 1).send(gw.hello(keep_new=True)))
+    if carry:
+        assert [(x.kind, x.body.get("why"), x.body.get("traffic"), x.body.get("items")) for x in got] == \
+            [("keep_back", "device", TRAFFIC, BLOCK["items"])]
+    else:
+        assert [(x.kind, dict(x.body)) for x in got] == [("keep_none", {"traffic": TRAFFIC})]
+        assert w.slots.keep(1).state == "none"
 
 
 def test_a_failed_acceptance_keeps_the_block(w, monkeypatch):

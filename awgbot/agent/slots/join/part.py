@@ -97,7 +97,7 @@ class Join:
             raise _failed(NO_SLOT)
         if kind == "replace" and carry_keep is None:
             # переносить ли SSH-доступ прежнего устройства — решает человек, умолчания нет нарочно
-            raise invalid("carry_keep", "type", "bool")
+            raise invalid("$.carry_keep", "type", "bool")
         _issue.check_fleet(c)
         _issue.check_installing(c)
         release = c.releases.get().for_join()

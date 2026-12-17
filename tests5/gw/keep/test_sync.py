@@ -184,15 +184,14 @@ def test_an_updated_agent_without_the_first_start_mark_is_not_new(tmp_path):
     assert h.get("keep_new") is False and "keep_fresh" not in h, h
 
 
-def test_the_hello_after_the_end_of_the_pairing_carries_the_copy_fields(rig):
-    """В сопряжении привет идёт без полей копии; сессия после его конца (фаза `done`) — с ними: этой сессии сервер
-    возвращает блок слота переустановленного шлюза."""
+def test_the_hello_after_the_end_of_the_pairing_carries_the_copy_field(rig):
+    """В сопряжении привет идёт без поля копии; сессия после его конца (фаза `done`) — ровно с `keep_new`: этой
+    сессии сервер возвращает блок слота переустановленного шлюза. Отпечатка своего блока в привете нет — сверяет
+    шлюз по ответу сервера."""
     rig.scene.phase = "linked"
-    assert not {"keep_hash", "keep_new"} & set(rig.part().hello())
+    assert "keep_new" not in rig.part().hello()
     rig.scene.phase = "done"
-    h = dict(rig.part().hello())
-    assert set(h) == {"keep_hash", "keep_new"}, h
-    assert h.get("keep_new") is True, h
+    assert dict(rig.part().hello()) == {"keep_new": True}
 
 
 def test_the_base_of_a_clean_install_is_a_start_step_after_the_first_start_mark(rig):
@@ -215,8 +214,7 @@ def test_an_edit_seen_by_a_tick_before_the_first_session_does_not_pass_for_a_cle
 def test_after_the_first_confirmed_block_the_install_is_not_new(rig):
     rig.scene.saved = OWN_SAVED
     sent = rig.synced()
-    h = dict(rig.part().hello())
-    assert h.get("keep_new") is False and h.get("keep_hash") == keep.print_(sent), h
+    assert sent and dict(rig.part().hello()) == {"keep_new": False}
 
 
 def test_the_state_follows_sending_and_confirmation(rig):

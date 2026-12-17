@@ -284,7 +284,7 @@ class Api(Protocol):
     @internal
     def month_merge(self, month: Annotated[str, Max(7)], rx: Bytes, tx: Bytes) -> bool:
         """Продолжить счёт того же месяца цифрами с сервера (после переустановки) — один раз на месяц. Ответ —
-        перенесено ли. Зовёт `gw.keep`. Мгновенная."""
+        перенесено ли; перенесённое `link()` показывает сразу, без нового замера. Зовёт `gw.keep`. Мгновенная."""
 
 
 _ALL: Final = frozenset({"link", "uplink", "plumbing", "conf_seen", "issued", "owed", "uplink_pending", "probe", "unit",

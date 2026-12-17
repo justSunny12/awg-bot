@@ -136,6 +136,21 @@ def test_a_block_equal_to_the_own_settings_applies_nothing(rig, tmp_path):
     assert _last_fw(rig) == OWN_FW
 
 
+def test_the_same_machine_reinstalled_with_the_same_settings_takes_only_the_count(rig, tmp_path):
+    """Та же машина поставлена заново и SSH-доступ не правили — сервер отдаёт блок (`why: same`) со счётом месяца:
+    счёт переносится, применять нечего (блок равен своему), события нет, своё уходит серверу."""
+    other = Rig(tmp_path / "own")
+    other.scene.saved = OWN_SAVED
+    own = other.synced()
+    rig.scene.saved = OWN_SAVED
+    rig.open()
+    rig.back(own, why="same", traffic=keep.Traffic(month=MONTH, rx=500, tx=600))
+    s = rig.scene
+    assert s.calls("gwhost.month_merge") == [{"month": MONTH, "rx": 500, "tx": 600}]
+    assert s.calls("gwssh.saved_put") == [] and rig.events.of(RETURNED) == [] and rig.events.of(NOT_RETURNED) == []
+    assert _last_fw(rig) == OWN_FW and rig.api.state().synced is True
+
+
 def test_a_server_restored_from_a_copy_confirms_its_block_and_the_gateway_sends_its_own(rig):
     """После восстановления сервер держит блок из копии и отвечает на привет `keep_ok` с его отпечатком: шлюз ничего
     не применяет и шлёт свои настройки."""

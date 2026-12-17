@@ -52,11 +52,11 @@ def test_the_hello_is_unsigned_by_nonce_and_names_the_release_the_line_and_the_n
 
 def test_the_hello_carries_the_fields_of_the_parts(ch):
     ch.scene.part("gw.lan", ["lists"], hello={"lists_hash": "ab" * 32})
-    ch.scene.part("gw.keep", ["keep_ok"], hello={"keep_hash": "0123456789abcdef", "keep_new": True})
+    ch.scene.part("gw.keep", ["keep_ok"], hello={"keep_new": True})
     srv = ch.accept()
     body = srv.hello().body
     assert body["lists_hash"] == "ab" * 32
-    assert (body["keep_hash"], body["keep_new"]) == ("0123456789abcdef", True)
+    assert body["keep_new"] is True
 
 
 def test_every_session_has_its_own_gateway_nonce(ch):

@@ -1,8 +1,9 @@
 """keep.py — копия настроек шлюза на сервере: хранение блока `gwkeep_N`, ответ на приветствие, приём `keep`.
 
-Источник правды — шлюз: сервер блок только хранит. Обратно (`keep_back`) — новой установке, у которой в блоке есть
-настройки: той же машине (`same`; применить ли, решает шлюз по своей чистоте) и другому устройству в слоте
-(`device`; применяется молча). Переносить ли настройки при замене устройства, решает человек при выдаче команды
+Источник правды — шлюз: сервер блок только хранит. Новой установке (`keep_new`) сервер отдаёт всё, что у него
+есть: в блоке есть настройки — `keep_back` (той же машине — `same`, применить ли, решает шлюз по своей чистоте и
+отпечатку; другому устройству в слоте — `device`, применяется молча), нет — `keep_none`; счёт месяца линка едет в
+обоих. Установке не новой — `keep_ok` с отпечатком блока (пусто — блока нет). Переносить ли настройки при замене устройства, решает человек при выдаче команды
 (`join_issue`, `carry_keep`): «нет» снимает их верным кодом той же транзакцией, что меняет устройство слота
 (`drop_settings`), — в блоке остаётся только счёт месяца линка, и новая установка получает `keep_none` с ним.
 После восстановления сервера из резервной копии на приветствие — `keep_ok` с отпечатком блока, и шлюз, чьи
@@ -31,7 +32,7 @@ from awgbot.proto.types import Moment
 
 log = logging.getLogger("awgbot.agent.slots")
 
-FIELDS = ("keep_hash", "keep_new")
+FIELDS = ("keep_new",)
 
 
 def get(ctx: Ctx, slot: int) -> dict[str, Json]:
@@ -91,20 +92,17 @@ def same_device(ctx: Ctx, slot: int, dev_pub: str) -> bool:
 
 
 def hello(ctx: Ctx, slot: int, hello_msg: Message) -> list[Out]:
-    """Ответ на поля `keep_*` приветствия: вернуть ли блок и как. Нет полей — копией не обмениваются. Шлюз своё
+    """Ответ на поле `keep_new` приветствия: вернуть ли блок и как. Поля нет — копией не обмениваются. Шлюз своё
     не шлёт, пока не получит этот ответ."""
     body = hello_msg.body
     if not any(k in body for k in FIELDS):
         return []
     b = get(ctx, slot)
-    have = wlink.clean_hex(body.get("keep_hash"), 16)
     keep_new = body.get("keep_new") is True
     traffic = _traffic(b.get("traffic"))                  # расход места, а не настройка: переносится всегда
     items_ok = isinstance(b.get("items"), dict) and bool(b.get("hash"))
     if keep_new and items_ok:
         same = same_device(ctx, slot, str(b.get("dev") or ""))
-        if same and have == b.get("hash"):
-            return [("keep_ok", {"hash": have})]
         at = _at(ctx, b)
         back: dict[str, Json] = {"why": "same" if same else "device", "hash": str(b.get("hash")), "at": at,
                                  "items": _items(b.get("items"))}

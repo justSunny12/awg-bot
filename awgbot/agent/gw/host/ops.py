@@ -152,7 +152,10 @@ class GwHost:
         self._issued.raise_(at)
 
     def month_merge(self, month: Annotated[str, Max(7)], rx: Bytes, tx: Bytes) -> bool:
-        return self._month.merge(str(month), int(rx), int(tx))
+        merged = self._month.merge(str(month), int(rx), int(tx))
+        if merged:
+            self._facts.month_merged()
+        return merged
 
 
 __all__ = ["GwHost"]

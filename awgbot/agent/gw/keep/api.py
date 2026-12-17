@@ -5,7 +5,7 @@
 `gw.keep.base`: отметка первого запуска есть (`gw.join.first_start`), мерила чистоты установки нет — мерило по
 стоящему блоку (блок тот, что при первом запуске, — чистая установка; правка человека до первой сессии делает
 её не «чистой»: блок этой машины с сервера тогда не применяется). Вопросов нет: блок с сервера применяется молча
-или своё остаётся (`gw/keep/back.py`). Часть канала (`gw/keep/serves.py::Part`): исходящее `keep`, входящие `keep_ok`, `keep_none`, `keep_back`, поля `hello.keep_hash`, `keep_new`.
+или своё остаётся (`gw/keep/back.py`). Часть канала (`gw/keep/serves.py::Part`): исходящее `keep`, входящие `keep_ok`, `keep_none`, `keep_back`, поле `hello.keep_new`.
 Выпускает `evt_backup_gateway_settings_returned`, `evt_backup_gateway_settings_not_returned`.
 """
 from __future__ import annotations

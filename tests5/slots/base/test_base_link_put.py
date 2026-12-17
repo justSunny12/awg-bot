@@ -42,7 +42,7 @@ def test_a_link_name_out_of_form_is_refused_and_not_written(make, name):
     w = make(settings={KEY: ""})
     with pytest.raises(ApiError) as e:
         w.slots.base_link_put(name)
-    assert (e.value.name, e.value.data.get("path"), e.value.data.get("why")) == ("invalid", "link", "shape")
+    assert (e.value.name, e.value.data.get("path"), e.value.data.get("why")) == ("invalid", "$.link", "shape")
     assert _puts(w) == []
     assert w.slots.base_link() is None
 

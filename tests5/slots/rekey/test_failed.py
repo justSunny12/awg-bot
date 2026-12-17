@@ -98,6 +98,36 @@ def test_a_gateway_that_did_not_raise_the_new_keys_before_the_switch(w):
     assert ("link.slot_rekey", "commit") not in link_steps(w, link_name(1)), "переключился после отказа шлюза"
 
 
+def test_a_refusal_handled_after_the_switch_of_the_server_brings_the_old_keys_back(w):
+    """Гонка: отказ шлюза прочитан сессией на прежних ключах, а разобран после переключения стороны сервера (разбор
+    ждёт замок переходов, который переключение держит весь свой шаг). Последовательность та же: переключение
+    исполнено, затем разобрано слово, прочитанное до закрытия сессии. Прежние ключи назад (`revert`, не `drop`:
+    тот стёр бы отложенные прежние, и сервер остался бы на новых), таблица слота заново, срыв один; шлюз приходит
+    прежним ключом — о сделанной смене не сказано; срок переключения второго возврата не даёт."""
+    from awgbot.agent.slots.model import SlotId
+    from awgbot.agent.wire.gwchan.kinds import Message
+    gw, s, nxt = _switched(w)
+    w.due()
+    assert ("link.slot_rekey", "commit") in link_steps(w, link_name(1)) and s.conn.closed
+    w.trail.clear()
+    ctx = w.built.api._ctx
+    ctx.parts.rekey.words().word(SlotId(1), Message("link_ack", {
+        "id": nxt.body["id"], "state": "declined", "why": reasons.pack_reason("rekey", reasons.Reason("link_down"))}))
+    steps = link_steps(w, link_name(1))
+    assert ("link.slot_rekey", "revert") in steps and ("link.slot_rekey", "drop") not in steps, steps
+    assert _failed(w) == [("not_raised", {"slot": 1, "reason": "link_down"})]
+    assert [int(a["route"].slot) for a in w.trail.of("policy.put")] == [1], "таблица слота после возврата не заново"
+    got = w.slots.rekey_state(1)
+    assert got.stage == "declined" and got.busy is False
+    w.trail.clear()
+    Session(w, gw, 1).send(gw.hello())
+    assert w.events("slots").of("evt_gateway_rekey_done") == [], "смена названа сделанной после возврата"
+    w.clock.shift(seconds=SWITCH_S + 10)
+    w.tick("slots.terms")
+    assert len(_failed(w)) == 1, "о срыве — не один раз"
+    assert ("link.slot_rekey", "revert") not in link_steps(w, link_name(1)), "второй возврат по сроку"
+
+
 # ── сроки и перезапуск ───────────────────────────────────────────────────────
 
 def test_no_hello_on_the_new_keys_in_time_brings_the_old_ones_back_once(w):

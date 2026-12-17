@@ -87,7 +87,7 @@ def sealed() -> str:
 def _bodies() -> dict[str, Callable[[], dict[str, Any]]]:
     return {
         "hello": lambda: {"proto": 2, "agent": "5.0.0", "line": "5.0.0", "nonce": V.NONCE_B64, "lists_hash": HEX64,
-                  "svc_hash": "", "own_hash": HEX64, "keep_hash": HEX16, "keep_new": False,
+                  "svc_hash": "", "own_hash": HEX64, "keep_new": False,
                   "join": V.JOIN_ID, "eph": B64KEY, "host": "gw-host"},
         "role": lambda: {"nonce": V.NONCE_B64, "active": True, "standby": False, "name": "srv-one",
                  "lan_virtual": ["10.200.3.0/24"], "server": "5.0.0", "line": "5.0.0", "adapters": ADAPTERS},

@@ -101,6 +101,20 @@ def test_an_answered_offer_is_not_repeated(w):
     assert _offers(s) == [], "приглашение повторено после ответа шлюза"
 
 
+def test_an_offer_answered_just_before_its_repeat_is_not_repeated_after_link_go(w):
+    """Шлюз ответил `ready` впритык к повтору приглашения: `link_go` ушёл, сторона сервера ещё не переключилась
+    (стадия «переключается»), отметке отправки приглашения уже больше `RESEND_S` — такт сроков приглашение не
+    повторяет: смена идёт, предлагать нечего."""
+    gw, s, started, nxt = _offered(w)
+    w.clock.shift(seconds=RESEND_S - 10)
+    got = s.send(gw.word("link_ack", {"id": nxt.body["id"], "state": "ready"}))
+    assert first_of(got, "link_go").body["id"] == nxt.body["id"]
+    w.clock.shift(seconds=20)
+    w.tick("slots.terms")
+    assert _offers(s) == [], "приглашение повторено после link_go"
+    assert not s.conn.closed
+
+
 def test_ready_gives_link_go_and_the_switch_is_told_done_once(w):
     gw, s, started, nxt = _offered(w)
     got = s.send(gw.word("link_ack", {"id": nxt.body["id"], "state": "ready"}))

@@ -55,7 +55,7 @@ def clean(items: Json) -> Items:
 
 
 def print_(items: Items) -> str:
-    """Отпечаток блока (поля `hash`, `hello.keep_hash`): 16 hex."""
+    """Отпечаток блока (поле `hash` слов копии): 16 hex."""
     c = clean(_plain(items))
     raw = json.dumps(_plain(c), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]

@@ -52,7 +52,7 @@ def base_link_put(ctx: Ctx, link: str) -> None:
     limit = GW_INTERFACE.limits.max
     if not isinstance(link, str) or _base_form(link) != link or (limit is not None and len(link) > limit) \
             or LINK_FORM.fullmatch(link) is None:
-        raise invalid("link", "shape")
+        raise invalid("$.link", "shape")
     if base_link(ctx) == link:
         return
     try:
