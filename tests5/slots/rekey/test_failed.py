@@ -120,7 +120,9 @@ def test_a_refusal_handled_after_the_switch_of_the_server_brings_the_old_keys_ba
     got = w.slots.rekey_state(1)
     assert got.stage == "declined" and got.busy is False
     w.trail.clear()
-    Session(w, gw, 1).send(gw.hello())
+    back = Session(w, gw, 1)
+    back.send(gw.hello())
+    assert not back.conn.closed, "сессия шлюза на прежних ключах не принята"
     assert w.events("slots").of("evt_gateway_rekey_done") == [], "смена названа сделанной после возврата"
     w.clock.shift(seconds=SWITCH_S + 10)
     w.tick("slots.terms")

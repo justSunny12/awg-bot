@@ -85,6 +85,21 @@ def test_the_merged_figures_are_seen_by_the_link_without_a_new_tick(tmp_path):
     assert st.api.link() == b, "отказ переноса изменил факты"
 
 
+def test_a_tick_with_unread_counters_started_before_the_merge_keeps_the_merged_figures(tmp_path):
+    """Обход с непрочитанными счётчиками начат до переноса, записан после: счёт месяца в фактах — из накопителя,
+    а не снятый в начале обхода."""
+    from dataclasses import replace
+    st, _ = host_stand(tmp_path)
+    a = _obs(st, rx=100, tx=200)
+    p = make_probe(st.clock)
+    stale = replace(p, link=replace(p.link, handshake="unknown", up=False, alive=False, month=a.month,
+                                    month_rx=a.month_rx, month_tx=a.month_tx))
+    assert st.api.month_merge(a.month, 1000, 2000) is True
+    st.api.observed(stale)
+    b = st.api.link()
+    assert (b.month_rx, b.month_tx) == (a.month_rx + 1000, a.month_tx + 2000), "перенесённое затёрто обходом"
+
+
 def test_merged_figures_before_any_tick_are_seen_by_the_link(tmp_path):
     st, _ = host_stand(tmp_path)
     month = st.clock.now().strftime("%Y-%m")
