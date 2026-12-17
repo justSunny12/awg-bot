@@ -15,7 +15,7 @@ from awgbot.agent.wire.gwchan import doc
 from awgbot.agent.wire.gwchan.reasons import Reason
 
 from .. import _pipe
-from ._make import Sess, bundle_of, doc_of, first_doc, section_prints, settled
+from ._make import Sess, bundle_of, doc_of, first_doc, settled
 
 WHY = Reason("link_down", d="DUMMY")
 DRIFT, CLEARED = "evt_gateway_config_drift", "evt_gateway_config_drift_cleared"
@@ -88,8 +88,8 @@ def test_the_mark_is_kept_and_read_per_refused_section(w):
 def test_an_answer_on_another_section_keeps_the_mark(w):
     s, d = _settled(w)
     _ack(s, d, failed={"env": WHY, "link": WHY}, unreverted=["env", "link"])
-    _ack(s, d, declined={"uplink": section_prints(d)["uplink"]})
-    assert _marks(w) == {"env": True, "link": True}, "ответ человека по другому разделу стёр признак"
+    _ack(s, d, applied=["uplink"])
+    assert _marks(w) == {"env": True, "link": True}, "ответ по другому разделу стёр признак"
 
 
 def test_a_new_answer_on_the_section_decides_the_mark(w):

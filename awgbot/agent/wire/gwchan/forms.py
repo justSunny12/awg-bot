@@ -48,7 +48,7 @@ class FormError(ValueError):
 # разбирает получатель), sealed (hex
 # строчными чётной длины, 1 знак … 32 КБ: ящик `wire/sas.seal`), nets_space (список подсетей IPv4 /16…/30 целиком внутри SPACE_RANGES,
 # ≤ LIST_MAX, повторы схлопнуты; не список — не по форме; список с негодной записью — пустой список: адреса
-# сети слота в туннеле только для показа), sections, section_prints, adapters (`check.check_adapters`).
+# сети слота в туннеле только для показа), sections, adapters (`check.check_adapters`).
 # Перечни: ask_what, keep_why, rekey_auto, rekey_ack, rekey_keys, join_why, upd_why (`kinds`); upd_state —
 # `[a-z_]{1,32}` (перечень даёт отправитель, `kinds.UPD_STATE`; незнакомое проходит — его пропускает набор).
 # Составные: snapshot, snapshot_delta, sec_* (разделы документа), section_reasons и reason_<семейство>
@@ -60,8 +60,7 @@ class FormError(ValueError):
 FORM_NAMES: Final = (
     "int", "bool", "ver", "moment", "nonce", "b64key", "hex16", "hex16_or_empty", "hex64", "hex64_or_empty", "str16",
     "str32", "label", "host63", "join_id", "slot", "tag", "tag_or_empty", "digest_or_empty", "upd_id", "rekey_id",
-    "run", "key_fp", "conf_text", "zblob", "sealed", "nets_space", "sections", "section_prints",
-    "adapters", "ask_what", "keep_why", "rekey_auto", "rekey_ack", "rekey_keys", "join_why", "upd_why", "upd_state",
+    "run", "key_fp", "conf_text", "zblob", "sealed", "nets_space", "sections", "adapters", "ask_what", "keep_why", "rekey_auto", "rekey_ack", "rekey_keys", "join_why", "upd_why", "upd_state",
     "snapshot", "snapshot_delta", "sec_server", "sec_env", "sec_link", "sec_mail", "sec_watch", "sec_admin", "sec_bot",
     "sec_uplink", "section_reasons", "reason_lists", "reason_own", "reason_svc",
     "reason_rekey", "reason_upd", "reason_rst", "keep_items", "keep_traffic", "own_events", "own_items", "own_upto",
@@ -179,11 +178,6 @@ def _table() -> dict[str, Take]:
             raise FormError("sections")
         return [s for s in doc.SECTIONS if s in v]
 
-    def section_prints(v: Json) -> Json:
-        if not isinstance(v, dict):
-            raise FormError("section_prints")
-        return {s: link_hex(v[s]) for s in doc.SECTIONS if s in v}
-
     def section_reasons(v: Json) -> Json:
         if not isinstance(v, dict):
             raise FormError("section_reasons")
@@ -289,7 +283,7 @@ def _table() -> dict[str, Take]:
         "zblob": form("zblob", lambda v: isinstance(v, str) and len(v) <= MAX_LINE and _B64.fullmatch(v) is not None),
         "sealed": form("sealed", lambda v: isinstance(v, str) and 0 < len(v) <= _SEALED_MAX and len(v) % 2 == 0
                        and _HEXS.fullmatch(v) is not None),
-        "nets_space": nets_space, "sections": sections, "section_prints": section_prints, "adapters": adapters,
+        "nets_space": nets_space, "sections": sections, "adapters": adapters,
         "ask_what": enum("ask_what", kinds.ASK_WHAT), "keep_why": enum("keep_why", kinds.KEEP_WHY),
         "rekey_auto": enum("rekey_auto", kinds.REKEY_AUTO), "rekey_ack": enum("rekey_ack", kinds.REKEY_ACK),
         "rekey_keys": enum("rekey_keys", kinds.REKEY_KEYS), "join_why": enum("join_why", kinds.JOIN_WHY),

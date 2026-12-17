@@ -15,7 +15,7 @@ WHY = Reason("link_down")
 
 
 def _ack(**kw: object) -> doc.Ack:
-    base: dict[str, object] = {"gen": 4, "hash": M.HEX16, "applied": (), "wait": {}, "declined": {},
+    base: dict[str, object] = {"gen": 4, "hash": M.HEX16, "applied": (),
                                "failed": {"env": WHY, "link": WHY}}
     return doc.Ack(**{**base, **kw})  # type: ignore[arg-type]
 

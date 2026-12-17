@@ -43,7 +43,6 @@ from awgbot.agent.wire.gwchan.doc import (BotSec, EnvKey, LinkConf, MailNone, Ma
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import CfgWhy
 from awgbot.agent.wire.ident import Entry
-from awgbot.agent.wire.keys import pubkey_of
 from awgbot.common.allowedips import ALLOWED_MAX, entry_fits
 from awgbot.common.clock import load as zone_of
 from awgbot.proto.errors import ApiError
@@ -212,7 +211,8 @@ def server(ctx: Ctx) -> ServerSec | None:
 
 def admin(ctx: Ctx) -> tuple[Entry, ...] | None:
     """Описатель администратора: привязки Telegram, основная первой, не больше предела описателя; привязок нет —
-    пустой описатель (шлюз спросит человека); администратора нет — раздела нет."""
+    пустой описатель (шлюз снимет привязки администратора, `cli:root` у него остаётся); администратора нет —
+    раздела нет."""
     who = ctx.identity.admin()
     if who is None:
         return None
@@ -356,17 +356,6 @@ def body(gen: int, digest: str, sections: Mapping[SectionName, object]) -> dict[
     return dict(doc.build(built))
 
 
-def uplink_fp(up: UplinkConf | None) -> str:
-    """Отпечаток пары ключей аплинка для сверки глазами (как в карточке); не разобрать — пусто."""
-    if up is None:
-        return ""
-    try:
-        conf = wgconf.parse(up.conf)
-        return prints.key_fp(pubkey_of(conf.get("Interface", "PrivateKey")), conf.get("Peer", "PublicKey"))
-    except (wgconf.WgConfError, ValueError):
-        return ""
-
-
 def _as(kind: type[T], value: object) -> T | None:
     return value if isinstance(value, kind) else None
 
@@ -384,4 +373,4 @@ def _admin_of(value: object) -> tuple[Entry, ...] | None:
 
 
 __all__ = ["KEEPALIVE_DEFAULT", "WATCH_FALLBACK", "WATCH_FROM", "WATCH_ZONE", "Want", "admin", "admin_ips", "body", "bot",
-           "issued", "mail", "section_prints", "server", "uplink_fp", "want", "watch"]
+           "issued", "mail", "section_prints", "server", "want", "watch"]

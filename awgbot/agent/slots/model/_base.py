@@ -281,25 +281,19 @@ class CfgFailed:
 @dataclass(frozen=True)
 class Cfg:
     """Документ слота: поколение у сервера и на шлюзе (`None` — не назвал); что расходится и уйдёт; что не
-    применилось; что ждёт решения человека на шлюзе (`wait` — у любого шлюза, с ботом и без: в том числе смена
-    аккаунтов администратора, которую шлюз принимает только ответом на нём самом); что отклонено; когда шлюз
-    ответил; обещал ли повторить сам; почему сервер раздел не собрал; отпечаток ключей аплинка, который ждёт или
-    отклонён (пусто — нет). Поколение на шлюзе — то, что шлюз назвал в снимке (`cfg.gen`). Временный отказ шлюза
-    («повтори», `retry`) ответом не считается: отказы и ожидания из него не держатся, следующий ответ их не
-    наследует."""
+    применилось; когда шлюз ответил; обещал ли повторить сам; почему сервер раздел не собрал. Поколение на шлюзе —
+    то, что шлюз назвал в снимке (`cfg.gen`). Временный отказ шлюза («повтори», `retry`) ответом не считается:
+    отказы из него не держатся, следующий ответ их не наследует."""
     slot: SlotId
     gen: Annotated[int, Min(0)]
     gen_gateway: Annotated[int, Min(0)] | None
     due: list[SectionName]
     failed: list[CfgFailed]
-    wait: list[SectionName]
-    declined: list[SectionName]
     applied_at: Moment | None
     retry: bool
     env_err: Unbuilt | None
     link_err: Unbuilt | None
     uplink_err: Unbuilt | None
-    uplink_print: KeyPrint
 
 
 DriftKind = Literal["env", "contract", "admin_missing", "admin_alien", "admin_gone", "link_unreverted",

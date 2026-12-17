@@ -92,7 +92,7 @@ def test_ten_minutes_of_observed_silence_put_the_held_uplink(rig):
     [ev] = rig.events.of(EMERGENCY)
     assert ev.fields["same_device"] is True
     ack = rig.scene.acks()[-1]
-    assert ack.applied == ("uplink",) and ack.gen == 9 and not ack.failed and ack.wait == {}, ack
+    assert ack.applied == ("uplink",) and ack.gen == 9 and not ack.failed, ack
     assert rig.held() is None
     rig.tick(seconds=EMERGENCY_GAP_S * 2)
     assert _puts(rig) == 2, "второй такт снова что-то сделал"

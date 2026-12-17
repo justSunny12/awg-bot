@@ -18,7 +18,7 @@ OWNED = {"evt_gateway_config_drift", "evt_gateway_config_drift_cleared",
          "evt_gateway_line_other", "evt_gateway_link_i1_missing", "evt_gateway_link_port_changed_outside",
          "evt_gateway_notices_unread", "evt_gateway_rekey_done",
          "evt_gateway_rekey_expired", "evt_gateway_rekey_failed", "evt_gateway_token_apply_failed",
-         "evt_gateway_uplink_declined", "evt_gateway_uplink_unreverted"}
+         "evt_gateway_uplink_unreverted"}
 
 
 @pytest.fixture(scope="module")
@@ -31,7 +31,7 @@ def _raw(name: str) -> dict:
     return tomllib.loads(CATALOG_PATH.read_text(encoding="utf-8"))[name]
 
 
-def test_the_module_owns_exactly_the_17_records(cat):
+def test_the_module_owns_exactly_these_records(cat):
     owned = {n for n in cat.names() if cat.owner(n) == "agent.slots"}
     assert owned == OWNED, f"лишние {sorted(owned - OWNED)}, нет {sorted(OWNED - owned)}"
 

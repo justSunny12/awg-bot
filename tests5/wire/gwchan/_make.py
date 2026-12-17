@@ -56,7 +56,7 @@ def full_doc() -> doc.Doc:
 
 
 def full_ack() -> doc.Ack:
-    return doc.Ack(gen=5, hash=HEX16, applied=("server", "env"), wait={"uplink": HEX16}, declined={"mail": HEX16},
+    return doc.Ack(gen=5, hash=HEX16, applied=("server", "env"),
                    failed={"bot": reasons.Reason("bot_refused"), "*": reasons.Reason("busy", n=5)}, retry=True,
                    unreverted=("bot",))
 
@@ -159,7 +159,7 @@ def bad_value(form: str) -> Any:
     if form in ("sections", "nets_space", "adapters", "own_events", "own_items", "own_rejects", "svc_items",
                 "own_upto"):
         return "x"
-    if form in ("section_prints", "section_reasons", "snapshot", "snapshot_delta", "keep_items", "part") \
+    if form in ("section_reasons", "snapshot", "snapshot_delta", "keep_items", "part") \
             or form.startswith("sec_") or form.startswith("reason_") or form == "keep_traffic":
         return "x"
     return 12345

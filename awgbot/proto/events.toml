@@ -1070,14 +1070,6 @@ os = "os_text?"
 back_why = "reason_code?"               # почему не вернулся прежний (вариант `revert_failed`)
 back_os = "os_text?"
 
-[evt_gateway_uplink_declined]
-owner = "agent.slots"
-side = "server"
-audience = ["admin"]
-ttl = "24h"
-[evt_gateway_uplink_declined.fields]
-slot = "slot"
-
 [evt_gateway_uplink_down]
 owner = "agent.gw.mon"
 side = "gateway"
@@ -1114,7 +1106,7 @@ variants = ["interrupted", "deferred"]
 audience = ["admin"]
 ttl = "24h"
 
-# аплинк после «Применить» на шлюзе не поднялся, и прежний не вернулся (`cfg_ack.unreverted` с `uplink`): бот шлюза
+# аплинк из документа на шлюзе не поднялся, и прежний не вернулся (`cfg_ack.unreverted` с `uplink`): бот шлюза
 # без аплинка до человека не дотянется — говорит сервер, один раз на появление признака в ответе на документ; без
 # нити и отбоя; текст системы — из причины отказа раздела
 [evt_gateway_uplink_unreverted]

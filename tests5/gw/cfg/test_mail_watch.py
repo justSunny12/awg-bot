@@ -32,7 +32,7 @@ def test_the_server_mailbox_replaces_the_own_one_without_a_question(rig):
     ack = rig.send(document(mail=mail()))
     assert rig.scene.box is not None and rig.scene.box.login == "box@example.org", "своя почта не заменена"
     assert rig.scene.calls("mail.check"), "ящик записан без проверки входа"
-    assert ack is not None and "mail" in ack.applied and ack.wait == {} and ack.declined == {}, ack
+    assert ack is not None and "mail" in ack.applied, ack
     [ev] = rig.events.of(APPLIED)
     assert "mail" in ev.fields["sections"] and "mail_ok" in note_codes(ev.fields), ev.fields
 

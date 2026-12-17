@@ -103,8 +103,8 @@ WORDS: Final[Mapping[Kind, Word]] = {
         "link": F("sec_link", need=False), "mail": F("sec_mail", need=False), "watch": F("sec_watch", need=False),
         "admin": F("sec_admin", need=False), "bot": F("sec_bot", need=False), "uplink": F("sec_uplink", need=False)}),
     "cfg_ack": Word("gateway", "cfg", fields={
-        "gen": F("int"), "hash": F("hex16"), "applied": F("sections"), "wait": F("section_prints"),
-        "declined": F("section_prints"), "failed": F("section_reasons"), "retry": F("bool", need=False),
+        "gen": F("int"), "hash": F("hex16"), "applied": F("sections"), "failed": F("section_reasons"),
+        "retry": F("bool", need=False),
         # как и у `retry`, отсутствие значит «нет»: признак, которого обычно нет, едет только непустым
         "unreverted": F("sections", need=False)}),
     # ── фиды локальной сети ──────────────────────────────────────────────────

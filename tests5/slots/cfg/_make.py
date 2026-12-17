@@ -197,12 +197,10 @@ class Sess:
         self.rev = self.rev + 1 if rev is None else rev
         self.raw("delta", {**fields, "rev": self.rev})
 
-    def ack(self, d: doc.Doc, *, applied: Sequence[str] = (), wait: Mapping[str, str] | None = None,
-            declined: Mapping[str, str] | None = None, failed: Mapping[str, Reason] | None = None,
+    def ack(self, d: doc.Doc, *, applied: Sequence[str] = (), failed: Mapping[str, Reason] | None = None,
             retry: bool = False, unreverted: Sequence[str] = ()) -> None:
         """Ответ шлюза на документ `d` (`cfg_ack`)."""
         body = doc.ack_build(doc.Ack(gen=d.gen, hash=d.hash, applied=tuple(applied),  # type: ignore[arg-type]
-                                     wait=dict(wait or {}), declined=dict(declined or {}),  # type: ignore[arg-type]
                                      failed=dict(failed or {}), retry=retry,  # type: ignore[arg-type]
                                      unreverted=tuple(unreverted)))  # type: ignore[arg-type]
         self.send("cfg_ack", body)

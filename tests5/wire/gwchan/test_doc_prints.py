@@ -11,7 +11,7 @@ import dataclasses
 
 import pytest
 
-from awgbot.agent.wire.gwchan import doc, prints, reasons
+from awgbot.agent.wire.gwchan import doc, kinds, prints, reasons
 from tests5.wire.gwchan import _make as M
 
 
@@ -64,9 +64,22 @@ def test_ack_reasons_from_a_later_release_are_unknown_not_success():
 def test_ack_drops_unknown_sections():
     body = doc.ack_build(M.full_ack())
     body["applied"] = list(body["applied"]) + ["zz_section"]
-    body["wait"] = {**body["wait"], "zz_section": M.HEX16}
+    body["failed"] = {**body["failed"], "zz_section": {"c": "write"}}
     got = doc.ack_parse(body)
-    assert "zz_section" not in got.applied and "zz_section" not in got.wait
+    assert "zz_section" not in got.applied and "zz_section" not in got.failed
+
+
+def test_ack_carries_no_fields_of_questions():
+    """Вопросов на шлюзе нет: ответ на документ не несёт ни ждущего человека, ни отклонённого."""
+    assert set(doc.ack_build(M.full_ack())) == {"gen", "hash", "applied", "failed", "retry", "unreverted"}
+    assert set(kinds.WORDS["cfg_ack"].fields) == {"gen", "hash", "applied", "failed", "retry", "unreverted"}
+
+
+def test_ack_with_the_fields_of_an_earlier_build_is_read():
+    """Шлюз сборки, где поля `wait` и `declined` ещё ехали (пустыми), понятен: лишние поля слова пропускаются."""
+    body = {**doc.ack_build(M.full_ack()), "wait": {"uplink": M.HEX16}, "declined": {}}
+    got = doc.ack_parse(kinds.parse("gateway", {"t": "cfg_ack", **body}).body)
+    assert got == M.full_ack()
 
 
 # ── отпечатки ────────────────────────────────────────────────────────────────

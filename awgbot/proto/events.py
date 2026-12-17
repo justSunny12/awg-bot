@@ -119,7 +119,6 @@ evt_gateway_transit_restored: Final = "evt_gateway_transit_restored"
 evt_gateway_update_failed: Final = "evt_gateway_update_failed"
 evt_gateway_updated: Final = "evt_gateway_updated"
 evt_gateway_uplink_apply_failed: Final = "evt_gateway_uplink_apply_failed"
-evt_gateway_uplink_declined: Final = "evt_gateway_uplink_declined"
 evt_gateway_uplink_down: Final = "evt_gateway_uplink_down"
 evt_gateway_uplink_emergency_applied: Final = "evt_gateway_uplink_emergency_applied"
 evt_gateway_uplink_rollback_failed: Final = "evt_gateway_uplink_rollback_failed"
@@ -274,7 +273,6 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_update_failed: ("fleet", "retry", "final"),
     evt_gateway_updated: (),
     evt_gateway_uplink_apply_failed: ("refused", "reverted", "revert_failed"),
-    evt_gateway_uplink_declined: (),
     evt_gateway_uplink_down: (),
     evt_gateway_uplink_emergency_applied: (),
     evt_gateway_uplink_rollback_failed: ("interrupted", "deferred"),

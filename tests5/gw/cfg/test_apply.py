@@ -37,7 +37,9 @@ def test_one_bad_value_rejects_the_whole_document_and_touches_nothing(rig):
     _no_writes(rig)
     assert ack is not None, "на отвергнутый документ сервер не получил ответа"
     assert set(ack.failed) == {"*"} and ack.failed["*"].c == "lan_mode", ack.failed
-    assert ack.applied == () and ack.wait == {} and ack.gen == d.gen and ack.hash == d.hash
+    assert ack.applied == () and ack.gen == d.gen and ack.hash == d.hash
+    [body] = [a["body"] for n, a in rig.scene.args if n == "channel.queue" and a["kind"] == "cfg_ack"]
+    assert "wait" not in body and "declined" not in body, body
     [ev] = rig.events.of(REJECTED)
     assert ev.fields["reason"] == "lan_mode" and ev.fields["section"] == "env", ev.fields
     assert rig.events.of(APPLIED) == []
@@ -159,7 +161,6 @@ def test_a_first_uplink_that_did_not_stand_is_a_final_refusal_with_its_outcome(r
     s.up_put = put
     ack = rig.send(document(uplink=STANDING_UPLINK))
     assert ack is not None and not ack.retry and "uplink" not in ack.applied and "uplink" in ack.failed, ack
-    assert ack.wait == {} and ack.declined == {}, ack
     [ev] = rig.events.of(APPLIED)
     assert note_codes(ev.fields) == [code], ev.fields
     assert [k for k, _ in rig.events.kinds()] == [APPLIED], "исход документа — событием такта"
@@ -296,7 +297,7 @@ def test_a_gateway_whose_bot_does_not_work_takes_the_uplink_all_the_same(rig):
     from awgbot.agent.channels.telegram.model import Adapter
     rig.scene.adapter = Adapter(on=False)
     ack = rig.send(document(uplink=MOVED_UPLINK))
-    assert ack is not None and "uplink" in ack.applied and ack.wait == {}, ack
+    assert ack is not None and "uplink" in ack.applied, ack
 
 
 def test_the_answer_carries_no_values_of_secrets(rig):

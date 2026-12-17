@@ -69,8 +69,7 @@ def test_the_scene_remembers_what_its_actions_wrote():
 
 def test_the_scene_parses_queued_acks_with_the_wire_functions():
     s = Scene(FakeClock())
-    ack = doc.Ack(gen=3, hash="0123456789abcdef", applied=("env",), wait={"uplink": "fedcba9876543210"}, declined={},
-                  failed={})
+    ack = doc.Ack(gen=3, hash="0123456789abcdef", applied=("env",), failed={})
     s.channel.queue(kind="cfg_ack", body=kinds.build("cfg_ack", doc.ack_build(ack)))
     assert s.acks() == [ack]
 

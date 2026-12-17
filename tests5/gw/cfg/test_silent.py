@@ -32,7 +32,7 @@ def _no_uplink_writes(rig: Rig) -> bool:
 def test_the_same_admin_descriptor_is_applied_without_a_write(rig):
     ack = rig.send(document(admin=ADMIN))
     assert rig.scene.calls("identity.admin_put") == []
-    assert ack is not None and "admin" in ack.applied and ack.wait == {} and ack.declined == {}, ack
+    assert ack is not None and "admin" in ack.applied, ack
 
 
 def test_a_different_admin_replaces_the_telegram_bindings_by_the_descriptor(rig):
@@ -115,7 +115,6 @@ def test_a_new_uplink_is_put_when_the_document_comes(rig):
     [call] = rig.scene.calls("gwhost.uplink_put")
     assert prints.uplink_print(call["up"]) == prints.uplink_print(MOVED_UPLINK) and call["fresh"] is False
     assert ack is not None and "uplink" in ack.applied and ack.gen == 6 and not ack.failed, ack
-    assert ack.wait == {} and ack.declined == {}, ack
     [ev] = rig.events.of(APPLIED)
     assert "uplink" in ev.fields["sections"], ev.fields
     assert rig.held() is None

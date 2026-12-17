@@ -116,15 +116,12 @@ class Doc:
 
 @dataclass(frozen=True)
 class Ack:
-    """Ответ шлюза `cfg_ack`: применённое, ждущее человека и отклонённое (раздел → отпечаток серверного
-    значения), не применившееся (раздел или «*» — документ целиком → причина семейства `cfg`), `retry` —
-    временный отказ: сервер повторит; `unreverted` — разделы из `failed`, чьё прежнее значение не вернулось (на
-    шлюзе стоит не прежнее: откат не удался)."""
+    """Ответ шлюза `cfg_ack`: применённое, не применившееся (раздел или «*» — документ целиком → причина семейства
+    `cfg`), `retry` — временный отказ: сервер повторит; `unreverted` — разделы из `failed`, чьё прежнее значение не
+    вернулось (на шлюзе стоит не прежнее: откат не удался)."""
     gen: int
     hash: Print
     applied: tuple[SectionName, ...]
-    wait: Mapping[SectionName, Print]
-    declined: Mapping[SectionName, Print]
     failed: Mapping[SectionName | Literal["*"], Reason]
     retry: bool = False
     unreverted: tuple[SectionName, ...] = ()
@@ -164,7 +161,6 @@ def ack_build(ack: Ack) -> dict[str, Json]:
     applied = set(ack.applied)
     body: dict[str, Json] = {
         "gen": int(ack.gen), "hash": str(ack.hash), "applied": [s for s in SECTIONS if s in applied],
-        "wait": {s: str(p) for s, p in ack.wait.items()}, "declined": {s: str(p) for s, p in ack.declined.items()},
         "failed": {s: pack_reason("cfg", r) for s, r in ack.failed.items()}}
     if ack.retry:
         body["retry"] = True
@@ -175,16 +171,11 @@ def ack_build(ack: Ack) -> dict[str, Json]:
 
 
 def ack_parse(body: Mapping[str, Json]) -> Ack:
-    """Только известные разделы, отпечатки — hex, причины — `reasons.parse_reason("cfg", …)`; в `unreverted` —
+    """Только известные разделы, причины — `reasons.parse_reason("cfg", …)`; в `unreverted` —
     только разделы, которые есть в разобранном `failed` (не применилось и не вернулось — о том, чего нет в отказе,
     признак ничего не говорит)."""
     src = body if isinstance(body, Mapping) else {}
     applied = src.get("applied")
-    prints: dict[str, dict[SectionName, Print]] = {"wait": {}, "declined": {}}
-    for field in ("wait", "declined"):
-        raw = src.get(field)
-        if isinstance(raw, dict):
-            prints[field] = {s: _hex(raw[s], 16) for s in SECTIONS if s in raw}
     failed: dict[SectionName | Literal["*"], Reason] = {}
     raw_failed = src.get("failed")
     if isinstance(raw_failed, dict):
@@ -196,7 +187,7 @@ def ack_parse(body: Mapping[str, Json]) -> Ack:
     gen = src.get("gen")
     return Ack(gen=gen if isinstance(gen, int) and not isinstance(gen, bool) else 0, hash=_hex(src.get("hash"), 16),
                applied=tuple(s for s in SECTIONS if isinstance(applied, list) and s in applied),
-               wait=prints["wait"], declined=prints["declined"], failed=failed, retry=src.get("retry") is True,
+               failed=failed, retry=src.get("retry") is True,
                unreverted=tuple(s for s in SECTIONS if s in back and s in failed))
 
 

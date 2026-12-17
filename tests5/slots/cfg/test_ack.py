@@ -1,15 +1,14 @@
-"""Ответ шлюза на документ (`cfg_ack` в ответ на `cfg`):
-применено, отвергнут раздел кодом причины, ждёт решения человека на шлюзе, отклонено человеком, временный отказ;
-события `uplink_declined`, `token_apply_failed` — один раз на отказ; ожидание решения — только строкой карточки.
+"""Ответ шлюза на документ (`cfg_ack` в ответ на `cfg`): применено, отвергнут раздел кодом причины, временный
+отказ; ответ по одному разделу дополняет сохранённый; событие `token_apply_failed` — один раз на отказ.
 
-Цена ошибки: причина отказа шлюза теряется или превращается в «применено»; сервер дублирует вопрос, который
-задаёт бот шлюза; ответ на прошлый документ выдаётся за ответ на нынешний.
+Цена ошибки: причина отказа шлюза теряется или превращается в «применено»; ответ на прошлый документ выдаётся за
+ответ на нынешний; ответ такта по одному разделу стирает отказы прочих; запись ответа прежней сборки (раздел ждёт
+человека или отклонён) держит раздел вечно — шлюз его не получит никогда.
 """
 from __future__ import annotations
 
-import pytest
-
 from awgbot.agent.slots import model as m
+from awgbot.agent.wire.gwchan import doc
 from awgbot.agent.wire.gwchan.reasons import Reason
 
 from .._make import TOKEN, TOKEN_2, moment
@@ -42,7 +41,7 @@ def test_an_applied_answer_records_the_gateway_generation_and_time(w):
     s.delta(cfg=applied_cfg(d))
     s.settle()
     c = w.slots.cfg(1)
-    assert (c.gen_gateway, c.applied_at, c.failed, c.wait, c.declined) == (d.gen, moment(w.clock.now()), [], [], [])
+    assert (c.gen_gateway, c.applied_at, c.failed) == (d.gen, moment(w.clock.now()), [])
 
 
 def test_a_refused_section_is_kept_with_its_reason_code(w):
@@ -59,8 +58,7 @@ def test_a_refused_section_is_kept_with_its_reason_code(w):
 def test_an_unknown_code_of_a_newer_gateway_is_unknown_not_success(w):
     """Код вне перечня (более новый выпуск той же линии) — `unknown` с присланным в тексте: причина не теряется."""
     s, d = _open(w)
-    s.raw("cfg_ack", {"gen": d.gen, "hash": d.hash, "applied": [], "wait": {}, "declined": {},
-                      "failed": {"env": {"c": "brand_new_code"}}})
+    s.raw("cfg_ack", {"gen": d.gen, "hash": d.hash, "applied": [], "failed": {"env": {"c": "brand_new_code"}}})
     s.settle()
     failed = w.slots.cfg(1).failed
     assert [(f.section, f.why.code) for f in failed] == [("env", "unknown")], "отказ шлюза пропал или стал успехом"
@@ -77,8 +75,8 @@ def test_a_whole_document_refusal_is_the_star_section(w):
 def test_an_answer_to_a_previous_document_is_not_the_answer(w):
     """Ответ на прошлый документ (другой отпечаток) в карточку нынешнего не идёт."""
     s, d = _open(w)
-    s.raw("cfg_ack", {"gen": d.gen - 1 if d.gen else 0, "hash": "0" * 16, "applied": [], "wait": {},
-                      "declined": {}, "failed": {"env": {"c": "write"}}})
+    s.raw("cfg_ack", {"gen": d.gen - 1 if d.gen else 0, "hash": "0" * 16, "applied": [],
+                      "failed": {"env": {"c": "write"}}})
     s.settle()
     assert w.slots.cfg(1).failed == [], "ответ на прошлый документ выдан за ответ на нынешний"
 
@@ -104,61 +102,69 @@ def test_a_temporary_refusal_does_not_stick_under_the_next_answer(w):
     p = section_prints(d)
     s.ack(d, failed={"*": Reason("busy", n=5)}, retry=True)
     s.settle()
-    s.ack(d, applied=["env"], wait={"mail": p["mail"]})
+    s.ack(d, applied=["env"])
     s.settle()
     c = w.slots.cfg(1)
-    assert (c.failed, c.retry, c.wait) == ([], False, ["mail"]), "отказ «повтори» залип под ответом шлюза"
+    assert (c.failed, c.retry) == ([], False), "отказ «повтори» залип под ответом шлюза"
     s.delta(cfg={"gen": d.gen, "env": p["env"]})
     again = [msg for msg in s.settle() if msg.kind == "cfg"]
     assert again and doc_of(again[-1]).hash == d.hash, "после временного отказа документ больше не уходит"
 
 
-# ── ждёт решения человека ────────────────────────────────────────────────────
+# ── ответ по разделу, удержание отказом, запись прежней сборки ───────────────
 
-@pytest.mark.parametrize("bot", [True, False])
-def test_the_server_does_not_speak_for_the_gateway_but_cfg_names_the_wait(w, bot):
-    """Вопрос задаёт бот шлюза — работает он или нет (адаптера в снимке нет): событий об ожидании нет; строка
-    карточки «ждёт решения на шлюзе» — есть, в том числе для разделов `uplink` и `admin`."""
-    s, d = _open(w, bot=bot)
-    p = section_prints(d)
-    s.ack(d, applied=["env"], wait={"uplink": p["uplink"], "admin": p["admin"]})
+def _but(d, name):
+    """Разделы документа `d`, кроме `name`."""
+    return [s for s in doc.SECTIONS if getattr(d, s) is not None and s != name]
+
+
+def _stands_but(d, name):
+    """Поле `cfg` снимка: стоит документ `d`, кроме раздела `name`."""
+    return {k: v for k, v in applied_cfg(d).items() if k != name}
+
+
+def test_an_answer_of_the_tick_on_one_section_adds_to_the_kept_answer(w):
+    """Ответ такта шлюза по одному разделу (аварийная постановка аплинка после отказа документа) дополняет
+    сохранённый ответ: отказ прочего раздела остаётся, раздел из ответа судит новый ответ."""
+    s, d = _open(w)
+    s.ack(d, applied=["env"], failed={"uplink": Reason("uplink_down", n=30), "link": Reason("write")})
     s.settle()
-    assert sorted(w.slots.cfg(1).wait) == ["admin", "uplink"]
-    assert [k for k, _ in w.events("slots").kinds() if "answer" in k] == [], "сервер говорит за шлюз"
-
-
-def test_a_human_answer_on_one_section_adds_to_the_kept_answer(w):
-    """Правило 21: ответ человека по одному разделу дополняет сохранённый ответ — прочие ожидания остаются."""
-    s, d = _open(w, mail=True)
-    p = section_prints(d)
-    s.ack(d, applied=["env"], wait={"uplink": p["uplink"], "mail": p["mail"]})
+    s.ack(d, applied=["uplink"])
     s.settle()
-    s.ack(d, declined={"uplink": p["uplink"]})
-    s.settle()
-    c = w.slots.cfg(1)
-    assert (c.wait, c.declined) == (["mail"], ["uplink"]), "ответ по одному разделу стёр остальные"
+    assert [f.section for f in w.slots.cfg(1).failed] == ["link"], "ответ по одному разделу стёр остальные"
 
 
-# ── отклонено человеком ──────────────────────────────────────────────────────
+def test_a_final_refusal_holds_the_section_until_the_document_changes(w):
+    """Не временный отказ раздела держит его, пока документ тот же (повтор дал бы тот же отказ); новый документ
+    раздел снова везёт."""
+    s, d = _open(w)
+    s.ack(d, applied=_but(d, "uplink"), failed={"uplink": Reason("uplink_down", n=30)})
+    s.delta(cfg=_stands_but(d, "uplink"))
+    assert [msg for msg in s.settle() if msg.kind == "cfg"] == [], "отвергнутый раздел ушёл тем же документом"
+    assert w.slots.cfg(1).due == []
+    with w.admin_acts():
+        w.slots.bot_put(1, TOKEN)
+    assert "uplink" in w.slots.cfg(1).due, "отказ прежнего документа держит раздел нового"
 
-def test_a_declined_uplink_is_said_once(w):
+
+def test_a_record_of_an_earlier_build_holds_no_section(w):
+    """Запись ответа сборки, где шлюз спрашивал человека (`wait`, `declined` с отпечатком раздела нынешнего
+    документа), раздел не держит: документ уходит, шлюз применит молча; первый же ответ пишет запись без этих
+    полей."""
     s, d = _open(w)
     up = section_prints(d)["uplink"]
-    s.ack(d, applied=["env"], declined={"uplink": up})
+    ctx = w.built.api._ctx
+    with ctx.store.tx():
+        ctx.store.state.put_json("gwcfg_ack", {
+            "gen": d.gen, "hash": d.hash, "applied": _but(d, "uplink"), "wait": {"uplink": up},
+            "declined": {"uplink": up}, "failed": {}, "retry": False, "unreverted": [], "at": w.clock.moment()}, 1)
+    s.delta(cfg=_stands_but(d, "uplink"))
     s.settle()
-    s.ack(d, applied=["env"], declined={"uplink": up})
+    assert w.slots.cfg(1).due == ["uplink"], "запись прежней сборки держит раздел"
+    s.ack(d, applied=["uplink"])
     s.settle()
-    assert [e.fields for e in _ev(w, "evt_gateway_uplink_declined")] == [{"slot": SLOT1}]
-    assert w.slots.cfg(1).declined == ["uplink"]
-
-
-def test_a_declined_section_is_not_sent_again_until_it_changes(w):
-    """Отклонённое человеком значение тем же документом не повторяется: шлюз спрашивал бы снова и снова."""
-    s, d = _open(w)
-    s.ack(d, applied=["env"], declined={"uplink": "ab" * 8})
-    s.settle()
-    s.delta(egress_ok=True)
-    assert [m for m in s.settle() if m.kind == "cfg"] == []
+    rec = ctx.store.state.obj("gwcfg_ack", 1)
+    assert "wait" not in rec and "declined" not in rec, rec
 
 
 # ── токен бота шлюза ─────────────────────────────────────────────────────────

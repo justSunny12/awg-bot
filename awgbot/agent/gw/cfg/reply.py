@@ -82,8 +82,8 @@ class Outcome:
 def ack(gen: int, digest: str, *, applied: Sequence[SectionName] = (),
         failed: Mapping[SectionName | Literal["*"], Reason] | None = None, retry: bool = False,
         unreverted: Sequence[SectionName] = ()) -> doc.Ack:
-    """Слово `cfg_ack`: поля `wait` и `declined` — пустые (вопросов на шлюзе нет)."""
-    return doc.Ack(gen=int(gen), hash=str(digest), applied=tuple(applied), wait={}, declined={},
+    """Слово `cfg_ack`."""
+    return doc.Ack(gen=int(gen), hash=str(digest), applied=tuple(applied),
                    failed=dict(failed or {}), retry=retry, unreverted=tuple(unreverted))
 
 

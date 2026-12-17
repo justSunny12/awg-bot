@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from awgbot.agent.wire.gwchan.reasons import Reason
 
-from ._make import Sess, bundle_of, first_doc, section_prints, settled
+from ._make import Sess, bundle_of, first_doc, settled
 from awgbot.agent.wire.gwchan import doc
 
 UP = Reason("uplink_down", n=60, d="DUMMY")
@@ -40,7 +40,7 @@ def test_the_unreverted_uplink_is_said_once(w):
     [e] = _said(w, UNREV)
     assert e.fields["os"] == "DUMMY" and e.fields["slot"]["id"] == 1, e.fields
     _ack(s, d, failed={"uplink": UP}, unreverted=["uplink"])
-    _ack(s, d, declined={"mail": section_prints(d).get("mail", "ab" * 8)})
+    _ack(s, d, applied=["server"])
     assert len(_said(w, UNREV)) == 1, "повтор ответа или ответ по другому разделу сказал снова"
 
 
