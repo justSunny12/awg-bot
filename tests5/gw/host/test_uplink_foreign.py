@@ -14,6 +14,7 @@ from dataclasses import replace
 import pytest
 
 from awgbot.agent.gw.host.model import APPLYING, UPLINK_INTERFACE
+from awgbot.agent.gw.host.txn.uplink import FRESH_IF
 from tests5.kit import refused
 
 from ._make import (NEW_PUB, UPLINK_IF, UPLINK_PREV, UPLINK_PUB, UPLINK_TEXT, Scene, host_stand, key, refusal,
@@ -118,4 +119,70 @@ def test_a_tunnel_without_a_conf_or_its_key_is_foreign(tmp_path, code, why):
     got = st.api.uplink_put(uplink_conf())
     assert (got.state, got.why) == ("refused", "uplink_foreign")
     _untouched(st, scene)
+
+
+# ── имя первого аплинка ──────────────────────────────────────────────────────
+
+def _first(others: tuple[str, ...] = ()) -> Scene:
+    """Шлюз, подключённый командой: аплинка нет, итог скрипта его не называет; `others` — прочие живые туннели."""
+    scene = Scene()
+    scene.uplink = None
+    scene.others.extend(others)
+    return scene
+
+
+def test_the_first_uplink_goes_on_the_free_default_name(tmp_path):
+    scene = _first()
+    st, _ = host_stand(tmp_path, scene)
+    st.api.uplink_put(uplink_conf(), fresh=True)
+    assert scene.calls("link.gw_uplink_begin")[0]["uplink_if"] == FRESH_IF
+
+
+def test_the_first_uplink_does_not_replace_a_live_foreign_tunnel_of_the_default_name(tmp_path):
+    """Два посторонних туннеля — догадка пуста; один из них носит имя по умолчанию, конфига в каталоге AWG нет."""
+    scene = _first((FRESH_IF, "awgx"))
+    st, _ = host_stand(tmp_path, scene)
+    got = st.api.uplink_put(uplink_conf(), fresh=True)
+    assert (got.state, got.why) == ("refused", "uplink_foreign")
+    _untouched_first(st, scene)
+
+
+def test_the_first_uplink_does_not_replace_a_foreign_conf_of_the_default_name(tmp_path):
+    scene = _first((FRESH_IF, "awgx"))
+    scene.pubs[FRESH_IF] = FOREIGN_PUB
+    st, _ = host_stand(tmp_path, scene)
+    assert st.api.uplink_put(uplink_conf(), fresh=True).why == "uplink_foreign"
+    _untouched_first(st, scene)
+
+
+def test_the_first_uplink_takes_the_default_name_that_is_its_own(tmp_path):
+    scene = _first((FRESH_IF, "awgx"))
+    scene.pubs[FRESH_IF] = NEW_PUB
+    st, _ = host_stand(tmp_path, scene)
+    st.api.uplink_put(uplink_conf(), fresh=True)
+    assert scene.calls("link.gw_uplink_begin")[0]["uplink_if"] == FRESH_IF
+
+
+@pytest.mark.parametrize("fresh", [False, True])
+def test_unread_interfaces_are_busy_not_absent(tmp_path, fresh):
+    scene = _first() if fresh else Scene()
+    scene.state = replace(scene.state, uplink_if=None)
+    scene.fail("iface.names")
+    st, _ = host_stand(tmp_path, scene)
+    _busy(refused(st.api.uplink_put, uplink_conf(), fresh=fresh))
+    assert scene.writes() == []
+
+
+def test_an_unread_kernel_while_the_default_name_is_checked_is_busy(tmp_path):
+    """Конфига с именем по умолчанию нет, а живой ли интерфейс с этим именем — не прочитано: занято, не «свободно»."""
+    scene = _first()
+    scene.on("iface.params", lambda **_: scene.fail("iface.names"))
+    st, _ = host_stand(tmp_path, scene)
+    _busy(refused(st.api.uplink_put, uplink_conf(), fresh=True))
+    assert scene.writes() == []
+
+
+def _untouched_first(st, scene: Scene) -> None:
+    assert scene.writes() == [], f"чужой туннель тронут: {scene.writes()}"
+    assert st.api.uplink_recover() is None, "журнал транзакции записан"
 

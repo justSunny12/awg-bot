@@ -65,7 +65,7 @@ FRESH_IF: Final = "awg0"               # первый аплинк шлюза, �
 BEFORE_INSTALL: Final = frozenset({"conf_rejected", "uplink_no_table_off", "uplink_backup", "uplink_write",
                                    "usage", "uplink_unnamed", "wan_unknown", "arg_shape"})
 _BROKEN: Final = frozenset({"io", "closed", "write"})     # `unavailable`: вызов оборвался — исход неизвестен
-FOREIGN: Final = "uplink_foreign"      # единственный туннель на шлюзе — не свой аплинк: не трогаем
+FOREIGN: Final = "uplink_foreign"      # туннель на месте аплинка — не свой: не трогаем
 JOURNAL_WRITE: Final = "write"         # журнал не записан в базу агента до начала — общий код «не записано»
 
 Back = Literal["ok", "failed", "later"]
@@ -262,16 +262,19 @@ class UplinkTxn:
     def put(self, up: UplinkConf, fresh: bool = False, wait: int = 20) -> UplinkPut:
         """Новый конфиг аплинка одной транзакцией — см. шапку. `fresh` — первый аплинк шлюза, подключённого
         командой: интерфейса ещё нет — имя по умолчанию скрипта обвязки. `wait` — сколько служба хоста ждёт замка
-        обвязки (такт — 0). Интерфейс, найденный догадкой «единственный не-линк», — только свой (`_ours`): чужой —
-        отказ до замка и журнала, и документу, и такту."""
+        обвязки (такт — 0). Чужого не трогаем: интерфейс, найденный догадкой «единственный не-линк», и имя по
+        умолчанию, которое уже носит живой интерфейс или конфиг, — только свои (`_ours`); чужой — отказ до замка и
+        журнала, и документу, и такту. Интерфейсы не прочитаны — занято: «не узнать» — не «аплинка нет»."""
         iface, how = self._prober.uplink_found()
+        if how == "unread":
+            raise lk.busy(APPLYING)
         if not iface and fresh:
-            iface = FRESH_IF
+            iface, how = FRESH_IF, "fresh"
         if not iface:
             return UplinkPut("refused", why="uplink_unnamed")
-        if how == "only" and not self._ours(iface, up):
-            log.warning("gateway: единственный туннель AWG на шлюзе (%s) не признан своим ни по одному ключу — "
-                        "конфиг аплинка не применён, туннель не тронут", iface)
+        if how in ("only", "fresh") and not self._ours(iface, up, fresh=how == "fresh"):
+            log.warning("gateway: туннель AWG %s на шлюзе не признан своим ни по одному ключу — конфиг аплинка не "
+                        "применён, туннель не тронут", iface)
             return UplinkPut("refused", why=FOREIGN)
         if not self._rs.lock.acquire(blocking=False):
             raise lk.busy(APPLYING)
@@ -283,17 +286,19 @@ class UplinkTxn:
         finally:
             self._rs.lock.release()
 
-    def _ours(self, iface: str, up: UplinkConf) -> bool:
-        """Туннель, найденный одной догадкой «единственный не-линк», — свой аплинк: ключ устройства его конфига —
-        ключ документа (новый или прежний: сервер сам называет устройство шлюза) или ключ признания юнита. Чужой
-        туннель (поставлен руками, другим писателем) не трогается: конфига в каталоге AWG нет или в нём нет
-        закрытого ключа — не свой. Конфиг или юнит не прочитаны — занято (`busy{why: applying}`): «не узнать» — не
-        «чужой», сервер повторит."""
+    def _ours(self, iface: str, up: UplinkConf, *, fresh: bool = False) -> bool:
+        """Интерфейс — свой аплинк: ключ устройства его конфига — ключ документа (новый или прежний: сервер сам
+        называет устройство шлюза) или ключ признания юнита. Чужой туннель (поставлен руками, другим писателем) не
+        трогается: конфига в каталоге AWG нет или в нём нет закрытого ключа — не свой. Исключение — имя по умолчанию
+        первого аплинка (`fresh`): ни конфига, ни живого интерфейса с этим именем — место свободно. Интерфейсы,
+        конфиг или юнит не прочитаны — занято (`busy{why: applying}`): «не узнать» — не «чужой», сервер повторит."""
         try:
             pub = str(self._ifaces.params(iface).pub)
         except HostRefused as e:
             r = e.refusal
-            if r.code == "invalid" or (r.code == "failed" and r.why == "no_private_key"):
+            if r.code == "invalid":
+                return fresh and not self._live(iface)
+            if r.code == "failed" and r.why == "no_private_key":
                 return False
             raise lk.busy(APPLYING) from None
         if pub in (up.pubkey, up.prev_pubkey):
@@ -303,6 +308,13 @@ class UplinkTxn:
         except HostRefused:
             raise lk.busy(APPLYING) from None
         return pub in (str(now.gateway_pubkey or ""), str(now.gateway_prev_pubkey or ""))
+
+    def _live(self, iface: str) -> bool:
+        """Интерфейс с этим именем есть в ядре; не прочитано — занято."""
+        try:
+            return iface in (str(n) for n in self._ifaces.names())
+        except HostRefused:
+            raise lk.busy(APPLYING) from None
 
     def _txn(self, up: UplinkConf, iface: str, wait: int) -> UplinkPut:
         host = self._rig

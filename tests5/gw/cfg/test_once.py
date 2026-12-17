@@ -9,12 +9,16 @@
 """
 from __future__ import annotations
 
+import pytest
+
 from awgbot.agent.gw.cfg import held
 from awgbot.agent.gw.cfg.model import UPLINK_DEAD_S
-from awgbot.agent.gw.host.model import UplinkPut
+from awgbot.agent.gw.host.model import UPLINK_UNTOUCHED, UplinkPut
+from awgbot.agent.gw.host.txn.uplink import FOREIGN, JOURNAL_WRITE
 from awgbot.agent.wire.gwchan import doc
 from awgbot.proto.errors import ApiError
 
+from ._docs import uplink_fact
 from ._make import APPLIED, DEAD, EMERGENCY, MOVED_UPLINK, Rig, document, note_codes, refusal, uplink
 
 
@@ -252,4 +256,91 @@ def test_a_standing_held_value_is_answered_by_the_document_that_holds_it_now(rig
     ack = s.acks()[-1]
     assert (ack.gen, ack.hash, ack.applied) == (12, "fedcba9876543210", ("uplink",)), ack
     assert rig.held() is None and _puts(rig) == 1
+
+
+# ── отказ агента до касаний хоста ────────────────────────────────────────────
+
+def test_the_untouched_codes_are_those_the_agent_gives_before_the_host():
+    assert UPLINK_UNTOUCHED == {"uplink_unnamed", FOREIGN, JOURNAL_WRITE}
+
+
+@pytest.mark.parametrize("why", sorted(UPLINK_UNTOUCHED))
+def test_a_refusal_before_the_host_is_final_without_a_mark_and_the_repeat_puts_again(rig, why):
+    """Транзакция не шла (ни скрипта, ни пробы): повтор того же документа пробует снова — человек мог назвать
+    аплинк настройкой шлюза или убрать посторонний туннель."""
+    rig.scene.up_put = UplinkPut(state="refused", why=why)
+    d = document(gen=5, uplink=MOVED_UPLINK)
+    first = rig.send(d)
+    assert first is not None and first.failed["uplink"].k == why and first.retry is False, first
+    got = rig.held()
+    assert got is not None and got.tried is None, "отметка «транзакция шла» без транзакции"
+    rig.scene.up_put = UplinkPut(state="applied")
+    again = rig.send(d)
+    assert _puts(rig) == 2
+    assert again is not None and "uplink" in again.applied and rig.held() is None, again
+
+
+def test_a_refusal_after_the_host_keeps_the_mark(rig):
+    rig.scene.up_put = UplinkPut(state="refused", why="conf_rejected")
+    d = document(gen=5, uplink=MOVED_UPLINK)
+    rig.send(d)
+    rig.send(d)
+    assert _puts(rig) == 1
+
+
+def test_a_refusal_before_the_host_does_not_hold_back_the_tick(rig):
+    """Пауза такта считается от шедшей транзакции; отказ до касаний хоста её не начинает."""
+    rig.scene.up_fact = DEAD
+    rig.tick()
+    rig.tick(seconds=UPLINK_DEAD_S)
+    rig.scene.up_put = UplinkPut(state="refused", why=FOREIGN)
+    rig.send(document(gen=5, uplink=MOVED_UPLINK))
+    rig.scene.up_put = UplinkPut(state="applied")
+    rig.tick()
+    assert _puts(rig) == 2, "такт ждал паузу после транзакции, которой не было"
+
+
+def test_busy_recognition_keys_replace_the_held_value(rig):
+    rig.scene.up_put = UplinkPut(state="reverted", why="no_handshake")
+    rig.send(document(gen=5, uplink=MOVED_UPLINK))
+    rig.scene.fail["gwhost.uplink_keys_put"] = ApiError("busy", {"why": "applying"})
+    keys = _keys_only()
+    ack = rig.send(document(gen=6, uplink=keys))
+    assert ack is not None and ack.retry is True, ack
+    got = rig.held()
+    assert got is not None and got.up == keys and got.gen == 6
+
+
+# ── такт: ответ, отданный документу ──────────────────────────────────────────
+
+def _put_by_tick_under_a_document(rig: Rig) -> int:
+    _held_dead(rig)
+    lock = rig.st.api._ctx.memory.answering
+    assert lock.acquire(blocking=False)
+    try:
+        rig.tick(seconds=UPLINK_DEAD_S)
+    finally:
+        lock.release()
+    assert _puts(rig) == 2
+    rig.scene.up_fact = uplink_fact()                     # поставленный жив
+    return len(rig.scene.acks())
+
+
+def test_an_answer_left_to_a_document_that_did_not_give_it_comes_with_the_next_tick(rig):
+    """Документ прошёл раздел аплинка отказом раньше, чем такт поставил значение: ответ — следующим тактом, хотя
+    аплинк жив."""
+    before = _put_by_tick_under_a_document(rig)
+    rig.tick()
+    acks = rig.scene.acks()[before:]
+    assert [(a.gen, a.applied) for a in acks] == [(9, ("uplink",))], acks
+    assert rig.held() is None
+    rig.tick()
+    assert rig.scene.acks()[before + 1:] == [], "ответ повторён"
+
+
+def test_no_owed_answer_when_another_value_stands(rig):
+    before = _put_by_tick_under_a_document(rig)
+    rig.scene.up = uplink(twin=True)
+    rig.tick()
+    assert rig.scene.acks()[before:] == [] and rig.held() is not None
 

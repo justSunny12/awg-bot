@@ -32,6 +32,8 @@ class Memory:
     dead_since: float | None = None              # монотонные часы: с какого замера аплинк без свежего рукопожатия
     put_at: float | None = None                  # монотонные часы: последняя шедшая транзакция аплинка
     answering: threading.Lock = field(default_factory=threading.Lock)
+    owed: str | None = None                      # отпечаток записи, поставленной тактом, чей ответ отдал документ,
+                                                 # а тот мог уже ответить отказом: ответ — за следующим тактом
 
 
 @dataclass

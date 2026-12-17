@@ -275,6 +275,9 @@ class Applied:
 
 
 UplinkState = Literal["applied", "refused", "reverted", "revert_failed", "revert_pending"]
+# отказы транзакции аплинка, которые агент даёт до любых касаний хоста (ни скрипта, ни пробы): интерфейс не найден,
+# чужой туннель, журнал не записан в базу агента
+UPLINK_UNTOUCHED: Final = frozenset({"uplink_unnamed", "uplink_foreign", "write"})
 
 
 @dataclass(frozen=True)
@@ -345,4 +348,4 @@ __all__ = ["ACTIVATING", "APPLYING", "Applied", "ApplyBack", "ApplyHow", "ApplyW
            "Mark", "NamedSet", "Plumbing", "Probe", "REASSERT_GAP_S", "REASSERT_WAIT_S",
            "ReassertState", "ReassertWhy", "Reasserted", "Recovered", "SETTINGS", "SkipWhy", "SshPort", "Stale",
            "RETRYING", "Table", "UNIT_UNREAD", "UNIT_WAIT_S", "UNSURE", "UPLINK_INTERFACE", "UPLINK_PROBE_S", "UPLINK_STALE_S",
-           "UnitState", "Uplink", "UplinkPut", "UplinkState"]
+           "UPLINK_UNTOUCHED", "UnitState", "Uplink", "UplinkPut", "UplinkState"]

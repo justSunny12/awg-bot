@@ -367,6 +367,10 @@ class GatewayHost:
         return Handshake(present=up, at=self._uplink_hs() if up else None)
 
     def params(self, iface: str, stage: str = "live") -> Params:
+        """`iface.params`: ключ устройства конфига линка или аплинка; конфига с другим именем нет — `invalid`, как у
+        настоящей службы (первый аплинк ставится под именем по умолчанию, которого ещё нет)."""
+        if iface not in (LINK, UPLINK):
+            raise _refusal("iface.params", "invalid")
         return Params(pub=WgKey(_key(7 if iface == UPLINK else 8)), port=None, opts=())
 
 

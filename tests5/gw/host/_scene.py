@@ -212,7 +212,8 @@ class Scene:
     lock_held: bool = False                    # замок обвязки у службы хоста (транзакция аплинка)
     uplink_backup: tuple[str | None, GwEnv] | None = None
     kill_on_sleep: bool = False                # следующая пауза пробы — процесс убит
-    pubs: dict[str, str] = field(default_factory=dict)          # ключ устройства конфига по интерфейсу (иначе GW_PUB)
+    pubs: dict[str, str] = field(default_factory=dict)          # ключ устройства конфига по интерфейсу
+    others: list[str] = field(default_factory=list)             # прочие живые интерфейсы AWG (конфиг — в `pubs`)
 
     def __post_init__(self) -> None:
         self.host = FakeHost()
@@ -237,8 +238,7 @@ class Scene:
             "route.link_routes6": lambda dev: (LAN6,) if dev == self.route.dev else (),
             "route.gw_policy": lambda table, mark, uplink: self.policy,
             "route.gw_policy_put": self._policy_put, "iface.show": self._show, "iface.handshake": self._handshake,
-            "iface.names": self._names, "iface.params": lambda iface, stage="live": Params(
-                pub=self.pubs.get(iface, GW_PUB), port=None, opts=()),  # type: ignore[arg-type]
+            "iface.names": self._names, "iface.params": self._params,
             "iface.live_addrs": lambda iface: (LINK_ADDR,) if iface == self.env.link_if else (),
             "iface.restart": self._restart, "iface.peer_endpoint_live": self._peer_set,
             "unit.state": self._unit_state, "net.socket": self._socket,
@@ -467,7 +467,15 @@ class Scene:
         return Handshake(present=True, at=self._hs(iface))
 
     def _names(self) -> tuple[str, ...]:
-        return tuple(n for n in (LINK_IF, UPLINK_IF) if self._present(n))
+        return tuple(n for n in (LINK_IF, UPLINK_IF) if self._present(n)) + tuple(self.others)
+
+    def _params(self, iface: str, stage: str = "live") -> Params:
+        """Ключ устройства конфига: из `pubs`; линк и стоящий аплинк — `GW_PUB`; конфига нет — как у службы хоста."""
+        if iface in self.pubs:
+            return Params(pub=self.pubs[iface], port=None, opts=())  # type: ignore[arg-type]
+        if iface == LINK_IF or self._present(iface):
+            return Params(pub=GW_PUB, port=None, opts=())  # type: ignore[arg-type]
+        raise refusal("iface.params", "invalid", "iface")
 
     def _restart(self, iface: str) -> None:
         self._relink("restarted")

@@ -32,7 +32,7 @@ RSV_IF: Final = "awgrsv"               # линк к резерву: аплин�
 UPLINK_TABLE: Final = 100              # политика «Telegram → аплинк»: таблица и метка — как у скрипта обвязки
 TG_MARK: Final = 1
 TOKEN_MAX: Final = 64
-Found = Literal["named", "script", "server", "only", ""]    # как найден аплинк (`uplink_found`)
+Found = Literal["named", "script", "server", "only", "fresh", "unread", ""]   # как найден аплинк
 CHAINS: Final = ("input", "tunnel_in", "forward", "postrouting", "output")   # цепочки таблицы `awg_gw_guard`
 
 
@@ -191,7 +191,8 @@ def uplink_found(host: Ifaces, st: GwState | None, link: str, named: str = "") -
     """Туннель-аплинк к серверу и как он найден: заданный настройкой (`named`); иначе тот, что решил скрипт обвязки
     при применении (`script`: скрипт узнаёт аплинк по ключу признания); иначе интерфейс AWG с тем же хостом второй
     стороны, что у линка (`server`: тот же сервер); иначе единственный не-линк (`only`: догадка — ключей она не
-    сверяет). Не нашли — ("", "")."""
+    сверяет). Не нашли — ("", ""); интерфейсы ядра не прочитаны — ("", "unread"): «не узнать» — не «нет».
+    `fresh` — имя по умолчанию первого аплинка, его ставит транзакция, не поиск."""
     if named:
         return named, "named"
     if st is not None and st.uplink_if:
@@ -199,7 +200,7 @@ def uplink_found(host: Ifaces, st: GwState | None, link: str, named: str = "") -
     try:
         names = [str(n) for n in host.names() if str(n) not in (link, RSV_IF)]
     except HostRefused:
-        return "", ""
+        return "", "unread"
     link_host = endpoint_host(host, link)
     same = [n for n in names if link_host and endpoint_host(host, n) == link_host]
     if len(same) == 1:
