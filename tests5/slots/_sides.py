@@ -194,6 +194,7 @@ class Lower:
         self.health.answer_with("boot", lambda: self.boot)
         self.mail = fake(mail_api.Api, "notify.mail.Api")
         self.mail.answer("secret", None)
+        self.mail.answer("fallback_on", False)
         self.server_conf: dict[str, object] = dict(SERVER_WATCH)
         self.zone_name = SERVER_ZONE
         self.settings = fake(settings_api.Api, "settings.Api")

@@ -41,6 +41,7 @@ from awgbot.agent.kernel.secretfile import PATH_IN_PART, EnvBytes
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.model import BOT_TOKENS, JOIN_BOT_TOKENS
 from awgbot.agent.slots.store import Store
+from awgbot.agent.wire.gwchan import keep as wkeep
 
 KEEP: Final = "gwkeep"
 
@@ -63,16 +64,23 @@ def early(ctx: Ctx, m: Merging) -> None:
 
 def copied(raw: str | None) -> str:
     """Копия настроек шлюза из копии сервера: как есть, но без отметки заданного тогда вопроса — сервер его этому
-    шлюзу больше не задавал; не объект — пусто (ключа нет)."""
+    шлюзу больше не задавал; блок прежней формы (настройки и ящик с паролем рядом с SSH-доступом) — только SSH-доступ
+    с отпечатком по нему: пароль ящика шлюза в базе и следующих копиях сервера не лежит; не объект — пусто (ключа
+    нет)."""
     try:
         keep = json.loads(raw) if raw else None
     except ValueError:
         keep = None
     if not isinstance(keep, dict):
         return ""
-    if "asked" not in keep:
+    items = keep.get("items")
+    old_form = isinstance(items, dict) and bool(set(items) - {"fw"})
+    if "asked" not in keep and not old_form:
         return raw or ""
-    keep.pop("asked")
+    keep.pop("asked", None)
+    if old_form:
+        clean = wkeep.clean(items)
+        keep["items"], keep["hash"] = {"fw": dict(clean.fw)}, wkeep.print_(clean)
     return json.dumps(keep, ensure_ascii=False)
 
 

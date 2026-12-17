@@ -75,14 +75,14 @@ def test_the_events_are_owned_by_the_module_and_carry_codes():
     assert owned == {RETURNED, NOT_RETURNED}, owned
 
 
-def test_the_state_of_the_module_is_local_and_the_block_with_the_password_is_secret():
+def test_the_state_of_the_module_is_local_and_the_block_without_a_password_is_not_secret():
     import awgbot.proto as proto
     reg = tomllib.loads(Path(proto.__file__).with_name("owners.toml").read_text(encoding="utf-8"))
     rec = reg["state"]["st_gw_keep"]
     assert rec["owner"] == "agent.gw.keep"
     assert set(rec["keys"]) == {"base", "synced", "acked", "ask", "answered", "sent", "fw_pending"}
     assert rec["backup"] == "out"
-    assert {"base", "ask"} <= set(rec["secret"])
+    assert "base" in rec["secret"] and "ask" not in rec["secret"], "в блоке копии больше нет пароля ящика"
 
 
 def test_the_monitor_above_calls_the_tick():

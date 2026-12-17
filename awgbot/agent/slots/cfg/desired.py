@@ -16,8 +16,9 @@
 - `server` — имя сервера; `admin` — описатель администратора;
 - `mail` — ящик сервера либо явное «ящика нет»; ящик не прочитан — раздела нет («не знаю» — не «нет»);
 - `watch` — настройки наблюдения шлюза: действующие значения настроек сервера (`WATCH_FROM`; период замера — опрос
-  сервера, громкость тревоги линка — громкость тревоги простоя) и пояс показа сервера; хоть одно не прочитано —
-  раздела нет. Порог «линк жив» шлюза (`app.gateway.handshake_max_age`) — рабочее правило шлюза, не порог тревоги:
+  сервера, громкость тревоги линка — громкость тревоги простоя), аварии на e-mail — «включены и ящик есть»
+  (`notify.mail.fallback_on`: ключ без ящика шлюз не примет и отвергнет раздел целиком) и пояс показа сервера; хоть
+  одно не прочитано — раздела нет. Порог «линк жив» шлюза (`app.gateway.handshake_max_age`) — рабочее правило шлюза, не порог тревоги:
   от простоя сервера он не наследуется и не едет;
 - `bot` — токен, введённый на сервере и отмеченный (токен из секретов без отметки мог устареть).
 """
@@ -54,8 +55,10 @@ _NAME: Final = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _KEEPALIVE: Final = re.compile(r"\d{1,5}(-\d{1,5})?")
 _ENV_WIDE: Final = frozenset({"peer_net_public", "peer_net_host", "peer_net_overlap", "lan_subnets"})
 # раздел `watch`: ключ настройки шлюза → ключ настройки сервера, чьё действующее значение едет. Пояс показа
-# (`app.timezone`) — не ключом: пустой ключ сервера значит «пояс хоста сервера», и шлюзу едет имя действующего пояса
+# (`app.timezone`) — не ключом: пустой ключ сервера значит «пояс хоста сервера», и шлюзу едет имя действующего пояса;
+# аварии на e-mail — не ключом: включённые без ящика (ящик сняли, ключ остался) шлюз не примет
 WATCH_ZONE: Final = "app.timezone"
+WATCH_FALLBACK: Final = "notifications.email_fallback"
 WATCH_FROM: Final[Mapping[str, str]] = {
     "app.gateway.monitor_minutes": "app.scheduler.monitor_minutes",
     "app.monitoring.alert_streak": "app.monitoring.alert_streak",
@@ -65,7 +68,6 @@ WATCH_FROM: Final[Mapping[str, str]] = {
     "resource_alerts.thresholds_percent.ram": "resource_alerts.thresholds_percent.ram",
     "resource_alerts.thresholds_percent.disk": "resource_alerts.thresholds_percent.disk",
     "app.gateway.temp_alert_c": "app.gateway.temp_alert_c",
-    "notifications.email_fallback": "notifications.email_fallback",
 }
 T = TypeVar("T")
 
@@ -248,17 +250,18 @@ def mail(ctx: Ctx) -> MailSec | MailNone | None:
 
 
 def watch(ctx: Ctx) -> WatchPut | None:
-    """Раздел `watch` — значения сервера по `WATCH_FROM` и пояс показа (имя пояса, которого нет в базе поясов, —
-    пусто: шлюз считает в поясе своего хоста). Хоть одно значение не прочитано или раздел не прошёл бы проверку
+    """Раздел `watch` — значения сервера по `WATCH_FROM`, аварии на e-mail — `notify.mail.fallback_on()` и пояс показа
+    (имя пояса, которого нет в базе поясов, — пусто: шлюз считает в поясе своего хоста). Хоть одно значение не прочитано или раздел не прошёл бы проверку
     шлюза — раздела нет: своё на шлюзе не трогается."""
     try:
         held = {h.key: json.loads(h.value) for h in ctx.settings.values(list(WATCH_FROM.values()))}
         zone = str(ctx.settings.zone().name)
+        fallback = bool(ctx.mail.fallback_on())
     except Exception as e:                                # noqa: BLE001 — настройки не прочитаны: раздела нет
         if ctx.live.tell_once(f"cfg_watch:{type(e).__name__}"):
             log.warning("slots: настройки наблюдения шлюзам не едут — не прочитаны: %s", e)
         return None
-    raw: dict[str, Json] = {WATCH_ZONE: zone if zone_of(zone) is not None else ""}
+    raw: dict[str, Json] = {WATCH_ZONE: zone if zone_of(zone) is not None else "", WATCH_FALLBACK: fallback}
     for key, src in WATCH_FROM.items():
         if src not in held:
             if ctx.live.tell_once(f"cfg_watch_missing:{src}"):
@@ -380,5 +383,5 @@ def _admin_of(value: object) -> tuple[Entry, ...] | None:
     return value if isinstance(value, tuple) else None
 
 
-__all__ = ["KEEPALIVE_DEFAULT", "WATCH_FROM", "WATCH_ZONE", "Want", "admin", "admin_ips", "body", "bot",
+__all__ = ["KEEPALIVE_DEFAULT", "WATCH_FALLBACK", "WATCH_FROM", "WATCH_ZONE", "Want", "admin", "admin_ips", "body", "bot",
            "issued", "mail", "section_prints", "server", "uplink_fp", "want", "watch"]

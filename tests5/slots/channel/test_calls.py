@@ -186,3 +186,17 @@ def test_two_calls_wait_side_by_side_and_each_gets_its_own_answer(w):
     _ret(conn, ids[LINE.replace('"id":7', '"id":8')], "8")
     _ret(conn, ids[LINE], "7")
     assert (first.result(5), second.result(5)) == ("7", "8")
+
+
+def test_a_stopped_channel_ends_a_waiting_action_at_once_as_closed(w):
+    """Обрыв сессии вызов с действием не кончает (ответ придёт новой сессией), а остановка канала — кончает: ответа
+    ждать больше некому, нажатие не висит до срока."""
+    w.usable_slot(1)
+    run = w.listen()
+    conn, _ = w.session(1)
+    fut = _relay(w, 1, act=True)
+    _call(conn)
+    started = time.monotonic()
+    run.halt()
+    assert _why(fut) == ("unavailable", VIA, "closed")
+    assert time.monotonic() - started < LONG_S / 1000 / 2, "ждущее действие дожидалось срока после остановки"

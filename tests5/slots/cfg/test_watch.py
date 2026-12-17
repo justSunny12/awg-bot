@@ -26,8 +26,8 @@ def _doc(w, n=1):
 
 def test_the_watch_section_carries_the_server_values_under_the_gateway_keys(w):
     w.low.server_conf.update({"app.scheduler.monitor_minutes": 7, "app.monitoring.service_failure_alert_loud": False,
-                              "resource_alerts.thresholds_percent.cpu": 91, "app.gateway.temp_alert_c": 66,
-                              "notifications.email_fallback": True})
+                              "resource_alerts.thresholds_percent.cpu": 91, "app.gateway.temp_alert_c": 66})
+    w.low.mail.reset("fallback_on").answer("fallback_on", True)
     d = _doc(w)
     assert d.watch is not None and set(d.watch) == set(doc.WATCH_KEYS)
     assert d.watch["app.gateway.monitor_minutes"] == 7, "период замера шлюза — не опрос сервера"
@@ -86,6 +86,22 @@ def test_no_mailbox_and_the_mailbox_both_travel(w):
                                                      smtp_host=MAIL.smtp_host, smtp_port=MAIL.smtp_port)
 
 
+def test_e_mail_alarms_go_on_only_with_a_mailbox(w):
+    """Ящик сняли, а ключ аварий на e-mail остался включённым: шлюз такое значение без ящика не примет и отвергнет
+    раздел целиком — едет «включены и ящик есть» (`notify.mail.fallback_on`), а не голый ключ."""
+    w.low.server_conf["notifications.email_fallback"] = True
+    w.low.mail.reset("fallback_on").answer("fallback_on", False)
+    d = _doc(w)
+    assert d.mail == doc.NO_MAIL and d.watch is not None
+    assert d.watch["notifications.email_fallback"] is False, "аварии на e-mail едут включёнными без ящика"
+    assert "notifications.email_fallback" not in desired.WATCH_FROM
+
+
+def test_an_unread_alarm_switch_drops_the_watch_section(w):
+    w.low.mail.reset("fallback_on").raises("fallback_on", RuntimeError("database is locked"))
+    assert _doc(w).watch is None
+
+
 # ── смена настройки на сервере ───────────────────────────────────────────────
 
 def _owners() -> dict[str, str]:
@@ -104,6 +120,9 @@ def test_every_source_setting_wakes_the_delivery_or_is_a_reaction_of_the_slots()
             assert src == m.TEMP_ALERT_C.key
         else:
             assert owner in slots_jobs.DELIVER_WAKE, f"запись {src} ({owner}) не будит доставку документа"
+    # пояс показа — ключ модуля настроек за ядро; аварии на e-mail — ящик и ключ модуля почты
+    assert owners[desired.WATCH_ZONE] == "settings" and "settings" in slots_jobs.DELIVER_WAKE
+    assert owners[desired.WATCH_FALLBACK] == "notify.mail" and "notify.mail" in slots_jobs.DELIVER_WAKE
 
 
 def test_a_changed_threshold_goes_to_the_gateway_at_once(w):

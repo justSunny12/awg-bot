@@ -736,7 +736,7 @@ owner = "agent.gw.keep"
 keys = ["base", "synced", "acked", "ask", "answered", "sent", "fw_pending"]
 backup = "out"
 data = ["base", "synced", "acked", "ask", "answered", "sent", "fw_pending"]
-secret = ["base", "ask"]
+secret = ["base"]
 
 # ── gw.upd ──────────────────────────────────────────────────────────────────
 [state.st_gw_upd]
