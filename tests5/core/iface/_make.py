@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from types import SimpleNamespace
 from typing import Any, Sequence
 
@@ -43,6 +44,20 @@ from tests5.core.iface._kernel import (AWG_DIR, CORE_STATE, PSK, SERVER_INIT, SE
                                        parse_conf, priv, pub_of)
 
 H = "tests5.core.iface._kernel"
+
+
+def waiting(monkeypatch: Any) -> threading.Event:
+    """Событие: длинное чтение дошло до ожидания правки — наблюдение каталога уже стоит, входное
+    чтение сделано (`Watch.wait` зовётся только после него). Правка после события приходит
+    побудкой, а не сравнением на входе."""
+    from awgbot.core.os import watch
+    seen, wait = threading.Event(), watch.Watch.wait
+
+    def spy(self: Any, *args: Any, **kwargs: Any) -> Any:
+        seen.set()
+        return wait(self, *args, **kwargs)
+    monkeypatch.setattr(watch.Watch, "wait", spy)
+    return seen
 
 
 def conf_text(*, addrs: Sequence[str] = ("192.0.2.1/24",), port: int | None = 40000,

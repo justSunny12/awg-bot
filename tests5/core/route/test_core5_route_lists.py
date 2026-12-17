@@ -76,7 +76,7 @@ def test_a_config_the_resolver_refuses_is_failed_and_the_previous_comes_back(cor
 @pytest.mark.parametrize("pid, ss", [("4242", ""), ("4242", _make.listener(5150)), ("0", _make.listener(4242))],
                          ids=["nothing", "other-process", "no-main-process"])
 def test_a_resolver_that_did_not_take_its_address_after_the_restart_is_failed_and_the_previous_comes_back(
-        core_system, core_fast, core_as, k, pid, ss):
+        core_system, core_as, k, pid, ss):
     """Юнит Type=simple «активен» сразу, отказ привязки приходит позже: без ожидания факта команда ответила бы
     «принято», а пользователи остались бы без DNS до следующей команды."""
     agent = _prepare(core_as)
@@ -90,7 +90,7 @@ def test_a_resolver_that_did_not_take_its_address_after_the_restart_is_failed_an
     assert len(_restarts(core_system)) == before + 2, "прежний экземпляр не поднят на прежнем файле"
 
 
-def test_a_resolver_that_lets_its_address_go_right_after_the_first_look_is_failed(core_system, core_fast, core_as, k):
+def test_a_resolver_that_lets_its_address_go_right_after_the_first_look_is_failed(core_system, core_as, k):
     """Выход экземпляра после неудачной привязки приходит не сразу: один удачный взгляд — ещё не факт."""
     agent = _prepare(core_as)
     agent.call("route.domains_put", lists=LISTS[:1])

@@ -23,7 +23,7 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.peers._host import Host
-from awgbot.agent.peers.lanes import Lanes, no_iface
+from awgbot.agent.peers.lanes import Lanes, no_conf, no_iface
 from awgbot.agent.peers.model import (AWG_INTERFACE, DOWN, MAIN, SCRIPT, SERVER_PORT, SUBNET_CIDR, SUBNET_PREFIX,
                                       Defined, SubnetPrefix)
 from awgbot.agent.peers.store import Store
@@ -31,10 +31,6 @@ from awgbot.proto.errors import ApiError, HostRefusal
 from awgbot.proto.types import IfName, Port
 
 log = logging.getLogger("awgbot.agent.peers")
-
-# отказ `iface.retire` «конфига интерфейса в каталоге нет»; прочие `invalid` (имя линка и т. п.) — отказ
-_NO_CONF: Final = ("invalid", "unknown")
-
 
 def _main_refused(iface: str) -> ApiError:
     return ApiError("failed", {"why": MAIN, "iface": iface})
@@ -146,7 +142,7 @@ class Window:
             # конфига интерфейса в каталоге нет (уже погашен: удачное гашение уносит конфиг в `.conf.old`; или копия
             # легла на другой хост между финалом и гашением) — гасить нечего: строка окна снимается, иначе гашение
             # повторялось бы без конца
-            if (e.refusal.code, e.refusal.why) != _NO_CONF:
+            if not no_conf(e.refusal):
                 raise
             was = False
         finally:

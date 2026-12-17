@@ -11,9 +11,15 @@
 Своя запись помечается до записи файла (`own`): ожидающий, увидевший новую отметку в это
 время, ждёт конца записи и не принимает её за чужую. Ожидание правки — событие каталога
 конфигов (`core/os/watch.py`) на весь срок: событие только будит, решает отпечаток; после
-правки — тишина `QUIET_S` (правка идёт не одним `write`). Отпечаток считается на входе, после
-побудки и на исходе срока — не по шагу: шаг читал бы конфиг раз в секунду на интерфейс
-круглосуточно. Правку, о которой наблюдение промолчало, вызывающий увидит на исходе срока.
+правки — тишина `QUIET_S` (правка идёт не одним `write`: файл удалён и ещё не записан,
+дописан наполовину). Правка, застигнутая на входе (нынешняя отметка уже не выданная), — та же
+правка: тишина и один ответ итогом; без выданной отметки сверять не с чем — нынешняя сразу.
+Отпечаток считается на входе, после побудки и на исходе срока — не по шагу: шаг читал бы
+конфиг раз в секунду на интерфейс круглосуточно. Правку, о которой наблюдение промолчало,
+вызывающий увидит на исходе срока.
+
+Выданная отметка — и знание интерфейса (`issued`): файл, который служба хоста видела и чью
+отметку выдала, пропал — это правка (замена удалением и записью, снос), а не «интерфейса нет».
 
 Начало остановки службы хоста (`halt`) обрывает ожидание ответом с последней виденной
 отметкой — как по истечении срока: остановленный агент ответа уже не ждёт, а остановка не ждёт
@@ -93,10 +99,10 @@ class Revs:
     def wait(self, iface: str, seen: str | None, seconds: float) -> ConfChange:
         with Watch(self._folder, {f"{iface}.conf"}, clock=self._clock, wake=self._halt) as watch:
             now = self._settled(iface)
-            if seen is None or now != seen or not self._known(iface, seen):
-                return self._answer(iface, seen, now)
+            if seen is None or not self.issued(iface, seen):
+                return self._answer(iface, seen, now)             # сверять не с чем: нынешняя отметка сразу
             deadline = self._clock() + seconds
-            while True:
+            while now == seen:                                    # правки нет — ждать её до срока
                 left = deadline - self._clock()
                 if left <= 0:
                     return self._answer(iface, seen, now)
@@ -104,22 +110,29 @@ class Revs:
                 watch.wait(left)
                 if self._halted():
                     return self._answer(iface, seen, now)
-                now = self._settled(iface)                    # после побудки и на исходе срока
-                if now == seen:
-                    continue
-                # правка: тишина — новые отметки продлевают её, но не дальше срока
-                while True:
-                    quiet = min(QUIET_S * self._scale, max(0.0, deadline - self._clock()))
-                    if quiet <= 0:
-                        break
-                    watch.wait(quiet)
-                    if self._halted():
-                        break
-                    again = self._settled(iface)
-                    if again == now:
-                        break
-                    now = again
-                return self._answer(iface, seen, now)
+                now = self._settled(iface)                        # после побудки и на исходе срока
+            # правка — и застигнутая на входе тоже: тишина, новые отметки продлевают её, но не дальше срока
+            while True:
+                quiet = min(QUIET_S * self._scale, max(0.0, deadline - self._clock()))
+                if quiet <= 0:
+                    break
+                watch.wait(quiet)
+                if self._halted():
+                    break
+                again = self._settled(iface)
+                if again == now:
+                    break
+                now = again
+            return self._answer(iface, seen, now)
+
+    def issued(self, iface: str, seen: str | None) -> bool:
+        """Отметку `seen` служба хоста выдала ответом по `iface` в этой жизни процесса (и ход её
+        ещё помнит). Ход не заводит: имена, которых она не знает, ходов не копят."""
+        if seen is None:
+            return False
+        with self._cond:
+            track = self._tracks.get(iface)
+            return track is not None and _issued(track, seen) is not None
 
     def _halted(self) -> bool:
         return self._halt is not None and self._halt.is_set()
@@ -147,10 +160,6 @@ class Revs:
             self._observe(iface, track, now)
             track.log[-1].issued = True                       # её вызывающий принесёт следующим `seen`
             return got
-
-    def _known(self, iface: str, seen: str) -> bool:
-        with self._cond:
-            return _issued(self._track(iface), seen) is not None
 
     def _observe(self, iface: str, track: _Track, rev: str) -> None:
         # первая отметка хода — точка отсчёта, а не чужая запись: до неё служба хоста ничего не видела

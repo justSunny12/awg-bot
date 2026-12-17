@@ -1,5 +1,7 @@
 """Долгая задача `peers.watch` на пропавшей службе хоста: поток интерфейса пережидает пропажу с паузой до `stop`,
-задача не падает; отказ живой службы хоста по-прежнему уходит планировщику; отказ после `stop` — не сбой.
+задача не падает; отказ живой службы хоста по-прежнему уходит планировщику; отказ после `stop` — не сбой. Отказ
+«интерфейса не знаю» (конфиг заменяют, а служба хоста его ещё не видела) пережидается так же; ответ по интерфейсу,
+выбывшему за время ожидания, не разбирается.
 
 Цена ошибки: перезапуск службы хоста роняет задачу — в журнале агента сбой там, где сосед просто перезапускался,
 а на остановке процесса отказ прерванного чтения выглядит падением задачи; либо, наоборот, настоящий отказ живой
@@ -55,13 +57,36 @@ class Host:
             got = got()
         if isinstance(got, BaseException):
             raise got
+        if isinstance(got, SimpleNamespace):
+            return got
         return SimpleNamespace(rev=got, foreign=False, known=True, left=None)
 
 
-def _watcher(host: object) -> Watcher:
-    lanes = SimpleNamespace(served=lambda: [SimpleNamespace(name=MAIN)], forget=lambda name: None)
-    sweeper = SimpleNamespace(pending=lambda: False, sweep=lambda noted=None: None)
-    return Watcher(lanes=lanes, host=host, sweeper=sweeper, store=None, events=None)  # type: ignore[arg-type]
+class Lanes:
+    """Обслуживаемые интерфейсы: основной, пока тест его не снял."""
+
+    def __init__(self) -> None:
+        self.names = [MAIN]
+
+    def served(self) -> list[SimpleNamespace]:
+        return [SimpleNamespace(name=n) for n in self.names]
+
+    def forget(self, name: str) -> None:
+        pass
+
+
+def _watcher(host: object, lanes: Lanes | None = None, sweeps: list | None = None) -> Watcher:
+    sweeper = SimpleNamespace(pending=lambda: False,
+                              sweep=lambda noted=None: sweeps.append(noted) if sweeps is not None else None)
+    return Watcher(lanes=lanes or Lanes(), host=host, sweeper=sweeper, store=None, events=None)  # type: ignore[arg-type]
+
+
+def _run(watcher: Watcher, stop: threading.Event) -> None:
+    """Задача до остановки и все её потоки интерфейсов до конца: разбор последнего ответа виден тесту."""
+    watcher.run(stop)
+    for t in threading.enumerate():
+        if t.name.startswith("peers.watch:"):
+            t.join(timeout=10)
 
 
 @pytest.fixture(autouse=True)
@@ -94,7 +119,8 @@ def test_an_answer_returns_the_pause_to_the_lowest_and_a_new_absence_is_said_aga
 
 
 @pytest.mark.parametrize("code,why", [("unavailable", "internal"), ("unavailable", "version"),
-                                      ("unavailable", "frame"), ("failed", "read"), ("busy", "")])
+                                      ("unavailable", "frame"), ("failed", "read"), ("busy", ""),
+                                      ("invalid", "shape"), ("failed", "unknown")])
 def test_a_refusal_of_a_live_host_service_still_goes_to_the_scheduler(code, why):
     stop = Stop()
     with pytest.raises(HostRefused) as got:
@@ -144,3 +170,49 @@ def test_on_a_down_host_the_stop_ends_the_task_after_the_absence_arrived_first()
     task.join(timeout=10)
     assert not task.is_alive(), "задача не остановилась по сигналу"
     assert errors == [], f"задача на лежащей службе хоста упала: {errors}"
+
+
+def _unknown() -> HostRefused:
+    return _refused("unknown", "invalid")
+
+
+def test_a_single_unknown_interface_is_waited_out_silently(caplog):
+    """Миг замены конфига удалением и записью при первом взгляде: служба хоста ещё не видела файла и
+    честно не знает интерфейса — через секунду чтение проходит. Ни строки, ни трассы, ни падения."""
+    stop = Stop()
+    host = Host(stop, _unknown(), "DUMMY-r1")
+    with caplog.at_level(logging.INFO, logger="awgbot.peers"):
+        _watcher(host).run(stop)
+    assert stop.pauses[:1] == [1.0], "отказ «интерфейса не знаю» не пережидается нижней паузой"
+    assert host.calls == 3, "после отказа чтение не возобновлено"
+    assert [r for r in caplog.records if r.name == "awgbot.peers"] == [], "одиночный отказ сказан строкой"
+
+
+def test_unknown_in_a_row_is_said_once_from_the_second_and_its_end_once(caplog):
+    stop = Stop()
+    host = Host(stop, _unknown(), _unknown(), _unknown(), "DUMMY-r1")
+    with caplog.at_level(logging.INFO, logger="awgbot.peers"):
+        _watcher(host).run(stop)
+    assert stop.pauses[:3] == [1.0, 2.0, 4.0], "пауза пережидания — не прежняя череда перезапуска"
+    records = [r for r in caplog.records if r.name == "awgbot.peers"]
+    assert len([r for r in records if r.levelno == logging.WARNING]) == 1, "отказы подряд сказаны не одной строкой"
+    assert len([r for r in records if r.levelno == logging.INFO]) == 1, "конфиг на месте не сказан один раз"
+    assert not [r for r in records if r.exc_info], "отказ «интерфейса не знаю» сказан сбоем с трассой"
+
+
+def test_an_answer_for_an_interface_that_left_during_the_wait_is_not_taken():
+    """Окно переезда погашено, пока шло длинное чтение: ответ по нему («файла нет», правка) — не правка
+    руками; сверки нет, поток кончается."""
+    stop = Stop()
+    lanes = Lanes()
+    sweeps: list = []
+
+    def left_then(got: object):
+        def go() -> object:
+            lanes.names = []
+            stop.set()
+            return got
+        return go
+    host = Host(stop, left_then(SimpleNamespace(rev="DUMMY-r2", foreign=True, known=True, left=None)))
+    _run(_watcher(host, lanes, sweeps), stop)
+    assert sweeps == [], "ответ по выбывшему интерфейсу разобран сверкой"

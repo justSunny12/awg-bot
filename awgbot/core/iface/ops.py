@@ -163,7 +163,8 @@ class Iface:
         return WgPriv(text)
 
     def conf_wait(self, iface: IfName, seen: ConfRev | None, seconds: int) -> ConfChange:
-        if iface in WORDS or not self._c.known(iface):
+        # интерфейс знают и по отметке, которую служба хоста сама выдала: пропавший файл — правка, а не «нет»
+        if iface in WORDS or not (self._c.known(iface) or self._c.revs.issued(iface, seen)):
             raise invalid("iface", "unknown")
         # запись приёма — в каждом ответе: агент узнаёт о приёме, когда бы ни спросил, и говорит о нём по отметке
         return dataclasses.replace(self._c.revs.wait(iface, seen, float(seconds)), left=self._c.left(iface))

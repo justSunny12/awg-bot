@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import time
 
+import pytest
+
 from awgbot.core.iface.model import WATCH_MAX
 
 from tests5.core.iface import _make as mk
@@ -77,12 +79,14 @@ def test_without_an_edit_the_wait_ends_by_its_term_with_the_same_mark(core_syste
     assert got.rev == rev and (got.foreign, got.known) == (False, True), got
 
 
-def test_an_edit_during_the_wait_wakes_it_before_the_term(core_system, core_as):
-    """Ожидание будит событие каталога (и страховочная сверка), а не конец срока."""
+def test_an_edit_during_the_wait_wakes_it_before_the_term(core_system, core_as, monkeypatch):
+    """Ожидание будит событие каталога (и страховочная сверка), а не конец срока. Правка — после того,
+    как длинное чтение дошло до ожидания: раньше она пришла бы сравнением на входе, а не побудкой."""
     import threading
     _server(core_system)
     agent = core_as("agent")
     rev = _first(agent)
+    waiting = mk.waiting(monkeypatch)
     box = {}
 
     def wait():
@@ -93,6 +97,7 @@ def test_an_edit_during_the_wait_wakes_it_before_the_term(core_system, core_as):
         box["at"] = time.monotonic()
     t = threading.Thread(target=wait)
     t.start()
+    assert waiting.wait(WATCH_MAX), box.get("error") or "ожидание не началось"
     edited_at = time.monotonic()
     core_system.file(CONF, mk.conf(core_system) + "\n# правка во время ожидания\n", 0o600)
     t.join(WATCH_MAX + 30)
@@ -116,6 +121,50 @@ def test_an_interface_with_neither_config_nor_model_is_invalid_unknown(core_syst
     mk.Kernel(core_system)
     err = core_as("agent").refused("iface.conf_wait", iface="awg0", seen=None, seconds=1)
     outcome.assert_refusal(err, "invalid", "unknown")
+
+
+def test_a_config_gone_without_a_model_after_an_issued_mark_is_an_edit_and_the_wait_goes_on(core_system, core_as):
+    """Модели нет, файл пропал, а отметку служба хоста выдала: это замена файла (удалением и записью)
+    или снос — правка, а не «интерфейса нет». Ответ «файла нет»; ожидание с ним ждёт появления файла."""
+    _server(core_system)
+    agent = core_as("agent")
+    rev = _first(agent)
+    text = mk.conf(core_system)
+    core_system.remove(CONF)
+    gone = agent.call("iface.conf_wait", iface="awg0", seen=rev, seconds=WATCH_MAX)
+    assert gone.rev != rev and (gone.foreign, gone.known) == (True, True), gone
+    still = agent.call("iface.conf_wait", iface="awg0", seen=gone.rev, seconds=1)
+    assert still.rev == gone.rev and (still.foreign, still.known) == (False, True), still
+    core_system.file(CONF, text + "\n# заменён\n", 0o600)
+    back = agent.call("iface.conf_wait", iface="awg0", seen=gone.rev, seconds=WATCH_MAX)
+    assert back.rev not in (rev, gone.rev) and (back.foreign, back.known) == (True, True), back
+
+
+@pytest.mark.parametrize("seen", [None, "ab" * 32, "absent"], ids=["none", "never-issued", "absent-never-issued"])
+def test_without_config_model_or_an_issued_mark_the_interface_is_invalid_unknown(core_system, core_as, seen):
+    """Выданная отметка знает интерфейс только своей отметкой: без неё служба хоста не знает о нём ничего."""
+    _server(core_system)
+    agent = core_as("agent")
+    _first(agent)                                        # выдана другая отметка
+    core_system.remove(CONF)
+    err = agent.refused("iface.conf_wait", iface="awg0", seen=seen, seconds=1)
+    outcome.assert_refusal(err, "invalid", "unknown")
+
+
+def test_a_mark_issued_before_a_service_restart_does_not_make_a_gone_config_known(core_system, core_env):
+    _server(core_system)
+    first, agent = mk.start(core_env)
+    try:
+        rev = _first(agent)
+    finally:
+        first.close()
+    core_system.remove(CONF)
+    second, agent2 = mk.start(core_env)
+    try:
+        err = agent2.refused("iface.conf_wait", iface="awg0", seen=rev, seconds=1)
+        outcome.assert_refusal(err, "invalid", "unknown")
+    finally:
+        second.close()
 
 
 def test_a_rebuild_before_restart_is_an_own_write(core_system, core_as):

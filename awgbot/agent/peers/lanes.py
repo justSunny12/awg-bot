@@ -98,6 +98,15 @@ def no_iface(iface: str) -> ApiError:
     return ApiError("failed", {"why": NO_IFACE, "iface": iface})
 
 
+# отказ службы хоста «интерфейса не знаю» (ни конфига в каталоге, ни модели, ни выданной отметки) — состояние
+# хоста, а не сбой: `iface.retire` — уходить нечему, `iface.conf_wait` — ждать конфиг; прочие `invalid` — отказ
+NO_CONF: Final = ("invalid", "unknown")
+
+
+def no_conf(r: HostRefusal) -> bool:
+    return (r.code, r.why) == NO_CONF
+
+
 class Lanes:
     def __init__(self, *, store: Store, host: Host, conf: Conf, clock: Clock) -> None:
         self._store: Final = store
@@ -246,4 +255,4 @@ class Lanes:
         return [self._old_row(x) for x in self.lanes() if x.role == "old"]
 
 
-__all__ = ["Lane", "Lanes", "MEMO_S", "if_addrs", "no_iface", "values"]
+__all__ = ["NO_CONF", "Lane", "Lanes", "MEMO_S", "if_addrs", "no_conf", "no_iface", "values"]

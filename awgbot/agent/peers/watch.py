@@ -2,9 +2,11 @@
 
 Задача ждёт правку длинным чтением `iface.conf_wait` по `WATCH_S` подряд по каждому интерфейсу
 сервера (основной и окно переезда, пока оно есть) — по интерфейсу свой поток, ожидания идут разом:
-ожидание одного интерфейса не задерживает правку другого до своего срока. Служба хоста отвечает через
-секунду тишины после последней записи (правка в редакторе идёт не одним `write`) и сама сверяет
-отпечаток файла, если событий каталога нет. Свою запись служба хоста знает: она сверку не будит.
+ожидание одного интерфейса не задерживает правку другого до своего срока. Служба хоста отвечает после
+тишины `QUIET_S` за последней записью (правка в редакторе идёт не одним `write`) и сама сверяет
+отпечаток файла, если событий каталога нет. Свою запись служба хоста знает: она сверку не будит. Ответ
+по интерфейсу, который за время ожидания перестал обслуживаться (окно погашено), не разбирается — поток
+кончается.
 
 Ответ `foreign` с `known` — правка руками: сверка, событие `noted` (если сверка пиров не вернула —
 тогда `restored`) и сброс памяти параметров. `foreign` без `known` (первый вызов процесса, служба
@@ -16,7 +18,11 @@
 после перезапуска агента первый вызов идёт без отметки и даёт одну сверку. Служба хоста пропала (отказ
 транспорта: перезапуск, падение) — поток интерфейса пережидает её сам, с паузой до `stop`, как прочие долгие
 задачи агента: задача не падает, о пропаже — одна строка, о первом ответе после неё — строка «на связи».
-Иной отказ — и отказ живой службы хоста тоже — уходит планировщику (строка с трассой и перезапуск задачи).
+Отказ «интерфейса не знаю» (`invalid{unknown}`: ни конфига, ни модели, ни выданной отметки — конфиг заменяют
+удалением и записью, а служба хоста его ещё не видела, или его нет) — состояние хоста, не сбой: та же пауза
+и снова чтение; строка — со второго отказа подряд (одиночный — миг замены), после неё первый ответ — строка
+«конфиг на месте». Иной отказ — и отказ живой службы хоста тоже — уходит планировщику (строка с трассой и
+перезапуск задачи).
 Отказ, пришедший после `stop`, — след остановки, не сбой: задача его не отдаёт.
 
 Ответ несёт и запись последнего приёма модели интерфейса из файла (`left`): строки, которых модель не взяла, —
@@ -34,10 +40,10 @@ from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.host.errors import HostRefused, gone
 from awgbot.agent.kernel.sched import TASK_PAUSE_S
 from awgbot.agent.peers._host import Host
-from awgbot.agent.peers.lanes import Lanes
+from awgbot.agent.peers.lanes import Lanes, no_conf
 from awgbot.agent.peers.store import Store
 from awgbot.agent.peers.sweep import Sweeper
-from awgbot.core.iface.model import WATCH_MAX, Left
+from awgbot.core.iface.model import WATCH_MAX, ConfChange, Left
 from awgbot.proto import events as ev
 from awgbot.proto.types import IfName
 
@@ -69,7 +75,7 @@ class Watcher:
     def run(self, stop: threading.Event) -> None:
         """Цикл до `stop`: поток на интерфейс, интерфейсы перечитываются по ходу. Поток интерфейса
         проверяет `stop` перед каждым длинным чтением и кончается, когда интерфейса не стало.
-        Пропажу службы хоста поток интерфейса пережидает сам; иной отказ в потоке интерфейса — наружу
+        Пропажу службы хоста и отказ «интерфейса не знаю» поток интерфейса пережидает сам; иной отказ — наружу
         задачи: планировщик перезапустит её с паузой, отметки останутся, потоки прочих интерфейсов ждут
         дальше. Остановка планировщика будит ожидание сразу (`poke` — побудка задачи)."""
         while not stop.is_set():
@@ -95,22 +101,40 @@ class Watcher:
         return [lane.name for lane in self._lanes.served()]
 
     def _lane(self, name: IfName, stop: threading.Event) -> None:
-        """Поток интерфейса: длинные чтения подряд, пока интерфейс есть и задача идёт. Пропажа службы хоста —
-        пауза на `stop` (та же череда, что у перезапуска задачи планировщиком: от нижней вдвое до верхней, сдвиг
-        30 %) и снова чтение; ответ возвращает паузу к нижней."""
+        """Поток интерфейса: длинные чтения подряд, пока интерфейс обслуживается и задача идёт. Пропажа службы
+        хоста и отказ «интерфейса не знаю» — пауза на `stop` (та же череда, что у перезапуска задачи
+        планировщиком: от нижней вдвое до верхней, сдвиг 30 %) и снова чтение; ответ возвращает паузу к нижней.
+        Обслуживается ли интерфейс — после ответа или паузы: ответ по выбывшему не разбирается."""
         pause = float(TASK_PAUSE_S[0])
+        missed = 0                                        # отказов «интерфейса не знаю» подряд
         try:
-            while not stop.is_set() and name in self._names():
+            while not stop.is_set():
+                with self._lock:
+                    seen = self._seen.get(name)
                 try:
-                    self.once(name)
+                    got: ConfChange | None = self._host.conf_wait(name, seen, WATCH_S)
                 except HostRefused as e:
-                    if stop.is_set() or not gone(e.refusal):
+                    if stop.is_set() or not (gone(e.refusal) or no_conf(e.refusal)):
                         raise
-                    self._gone()
+                    if gone(e.refusal):
+                        self._gone()
+                    else:
+                        missed += 1
+                        if missed == 2:                   # одиночный отказ — миг замены файла: молча
+                            log.warning("интерфейс %s: служба хоста не находит ни конфига, ни модели — жду конфиг",
+                                        name)
                     stop.wait(pause * random.uniform(0.7, 1.3))
                     pause = min(float(TASK_PAUSE_S[1]), pause * 2)
-                    continue
-                pause = float(TASK_PAUSE_S[0])
+                    got = None
+                else:
+                    self._back()
+                    if missed >= 2:
+                        log.info("интерфейс %s: конфиг на месте", name)
+                    pause, missed = float(TASK_PAUSE_S[0]), 0
+                if name not in self._names():
+                    return
+                if got is not None:
+                    self._take(name, got)
         except BaseException as e:                        # noqa: BLE001 — отказ отдаётся задаче
             if not stop.is_set():                         # после остановки отказ — её след, не сбой задачи
                 with self._cond:
@@ -126,18 +150,18 @@ class Watcher:
                 self._away = True
                 log.warning("служба хоста не отвечает — жду")
 
-    def poke(self) -> None:
-        with self._cond:
-            self._cond.notify_all()
-
-    def once(self, name: IfName) -> None:
-        with self._lock:
-            seen = self._seen.get(name)
-        got = self._host.conf_wait(name, seen, WATCH_S)
+    def _back(self) -> None:
         with self._cond:
             if self._away:
                 self._away = False
                 log.info("служба хоста на связи")
+
+    def poke(self) -> None:
+        with self._cond:
+            self._cond.notify_all()
+
+    def _take(self, name: IfName, got: ConfChange) -> None:
+        """Разбор ответа длинного чтения: запись приёма, отметка, сверка при правке или недоведённой прошлой."""
         if got.left is not None:
             self._left(name, got.left)
         with self._lock:
