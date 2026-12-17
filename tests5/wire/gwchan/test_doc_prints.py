@@ -19,7 +19,6 @@ def test_sections_order_and_lists():
     assert doc.SECTIONS == ("server", "env", "link", "mail", "watch", "admin", "bot", "uplink")
     assert doc.SECTIONS.index("admin") < doc.SECTIONS.index("bot"), "администратор применяется раньше бота"
     assert doc.SECTIONS.index("mail") < doc.SECTIONS.index("watch"), "письма включаются раньше ящика"
-    assert doc.QUESTION_SECTIONS == ("uplink", "admin", "keep"), "почта вопросом не бывает"
     assert doc.ENV_KEYS == ("CLIENT_SUBNET", "ADMIN_IPS", "LAN_MODE", "LAN_SUBNETS", "RESOLVER", "PEER_LAN_NETS",
                             "LINK_CHANNEL_PORT")
     assert doc.LINK_CONTRACT == "1" and doc.BOT_PROVIDER == "telegram"

@@ -26,7 +26,7 @@ import pytest
 from tests5.kit.arch import PKG, ROOT, closed_list_problems, contract_imports, module_name
 
 LIST = ROOT / "tests5" / "arch" / "contract_imports.txt"
-CEILING = 14                                            # строк перечня
+CEILING = 11                                            # строк перечня
 
 
 def _agent_contracts() -> list[Path]:

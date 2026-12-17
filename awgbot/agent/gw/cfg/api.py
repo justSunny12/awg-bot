@@ -25,7 +25,7 @@
 `uplink_revert_pending`); присланное шлюз хранит и ставит тактом, только когда стоящий аплинк мёртв.
 
 Модуль объявляет ядру (`gw/cfg/build.py` → `Built`): действие после доставки `gw.cfg.token_note_shown` (событие
-`evt_gateway_bot_token_switched` показано новым ботом: отметка прочь и `gw.ask.announce(again=True)`). Выпускает
+`evt_gateway_bot_token_switched` показано новым ботом: отметка прочь). Выпускает
 `evt_gateway_cfg_applied`, `evt_gateway_cfg_rejected`, `evt_gateway_bot_token_switched`,
 `evt_gateway_uplink_apply_failed`, `evt_gateway_uplink_emergency_applied`, `evt_gateway_uplink_rolled_back`,
 `evt_gateway_uplink_rollback_failed`. В `evt_gateway_cfg_applied.sections` — сменившиеся разделы по порядку документа,

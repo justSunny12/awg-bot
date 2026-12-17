@@ -20,7 +20,7 @@ from typing import Any, Callable, Final, Mapping, Sequence
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import ui
-from awgbot.bot.callbacks import GraceCB, GwCB, HelpCB, HideCB, NoteCB, SetCB, UpdateCB
+from awgbot.bot.callbacks import GraceCB, HelpCB, HideCB, NoteCB, SetCB, UpdateCB
 from awgbot.bot.keyboards import issue
 from awgbot.render import chat, notice
 from awgbot.render.panel import client as panel
@@ -74,7 +74,6 @@ TABLE: Final[Mapping[str, Callable[[Mapping[str, Any]], list[Row]]]] = {
     "open:device": _device,
     "open:unassigned": _one(notice.UNASSIGNED, lambda f: NoteCB(kind="unassigned", ref=0)),
     "do:gateway_retry": _one(notice.RETRY, lambda f: NoteCB(kind="gw_retry", ref=ident(f, "slot"))),
-    "do:answer": _one(notice.ANSWER, lambda f: GwCB(action="cfg_ask")),
     "do:private_dns": _private_dns,
     "do:update": _one(notice.UPDATE, lambda f: UpdateCB(action="install", tag=str(f.get("version") or ""))),
     "do:update_mute": _one(notice.MUTE, lambda f: UpdateCB(action="mute")),

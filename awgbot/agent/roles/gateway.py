@@ -6,7 +6,6 @@ from awgbot.agent.access import needs as access_needs, serves as access_serves
 from awgbot.agent.channels.telegram import api as telegram_api, build as telegram_build
 from awgbot.agent.channels.telegram import serves as telegram_serves
 from awgbot.agent.channels.telegram._host import core as telegram_core
-from awgbot.agent.gw.ask import build as ask_build, needs as ask_needs
 from awgbot.agent.gw.calls import part as calls_part
 from awgbot.agent.gw.cfg import build as cfg_build, serves as cfg_serves
 from awgbot.agent.gw.channel import build as channel_build, needs as channel_needs
@@ -84,8 +83,6 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     updates = updates_build.build(of("updates"), host=updates_core.Core(host, site.data_dir), net=GitHub(), slots=None,
                                   routing=None, migration=None, telegram=telegram.api, sweep=sweep)
     gw_host, peers = gwhost_build.build(of("gw.host"), host=gwhost_core.Core(host), net=dnsauth.Names())
-    askers: Bind[tuple[ask_needs.Asker, ...]] = Bind("gw.ask.askers")
-    ask = ask_build.build(of("gw.ask"), askers=askers, queue=site.queue)
     parts: Bind[tuple[channel_needs.Part, ...]] = Bind("gw.channel.parts")
     channel = channel_build.build(of("gw.channel"), host=gw_host.api, updates=updates.api, parts=parts)
     gw_ssh, sshaccess, firewall = gwssh_build.build(of("gw.sshaccess"), host=gwssh_core.Core(host), gwhost=gw_host.api,
@@ -99,7 +96,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     join_past: Bind[tuple[join_needs.Past, ...]] = Bind("gw.join.past")
     join = join_build.build(of("gw.join"), host=gw_host.api, rekey=rekey.api, channel=channel.api, identity=identity.api,
                             past=join_past, fresh=site.fresh)
-    cfg = cfg_build.build(of("gw.cfg"), host=gw_host.api, join=join.api, ask=ask.api, channel=channel.api,
+    cfg = cfg_build.build(of("gw.cfg"), host=gw_host.api, join=join.api, channel=channel.api,
                           identity=identity.api, mail=mail.api, settings_api=settings.api, telegram=telegram.api)
     keep = keep_build.build(of("gw.keep"), host=gw_host.api, ssh=gw_ssh.api, join=join.api, channel=channel.api)
     upd = upd_build.build(of("gw.upd"), updates=updates.api, rekey=rekey.api, channel=channel.api)
@@ -122,7 +119,6 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     presence.put(mon_serves.Presence(mon.api))
     dialog.put(telegram_serves.Dialog(telegram.api))
     egress.put(mon_serves.Egress(mon.api))
-    askers.put(())
     parts.put((lan_serves.Part(lan.api), own_serves.Part(own.api), svc_serves.Part(svc.api),
                rekey_serves.Part(rekey.api), join_serves.Part(join.api), cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api),
                calls))
@@ -131,7 +127,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     join_past.put((cfg_serves.Past(cfg.api),))
     built: tuple[Built[object], ...] = (
         access, identity, settings, eventq, mail, telegram, health, updates,
-        gw_host, peers, ask, channel, gw_ssh, sshaccess, firewall, lan, own, svc, rekey, join, cfg, keep, upd,
+        gw_host, peers, channel, gw_ssh, sshaccess, firewall, lan, own, svc, rekey, join, cfg, keep, upd,
         mon)
     owners.put(settings_serves.Owners.of(built))
     return Assembled("gateway", base, built, rules, _served(found, "gateway"), writes, ui,

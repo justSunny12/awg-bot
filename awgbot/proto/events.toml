@@ -858,35 +858,6 @@ dedup = "episode"
 clears = true
 after_ack = "gw.mon.streak_disarmed"
 
-# вопрос перестал висеть — бот сворачивает сообщение вопроса с пометкой, почему снят
-[evt_gateway_question_closed]
-owner = "agent.gw.ask"
-side = "gateway"
-audience = ["admin"]
-urgency = "silent"
-ttl = "24h"
-thread = "gateway_question:{section}"
-clears = true
-live = "q:{section}"
-live_end = true
-[evt_gateway_question_closed.fields]
-section = "reason_code"                 # gw.ask.model.Section
-how = "reason_code"                     # gw.ask.model.CloseHow
-[evt_gateway_question_closed.sample]
-section = "keep_dev"
-how = "server"
-
-[evt_gateway_question_pending]
-owner = "agent.gw.ask"
-side = "gateway"
-audience = ["admin"]
-ttl = "none"
-thread = "gateway_question:{section}"
-live = "q:{section}"
-actions = ["do:answer"]
-[evt_gateway_question_pending.fields]
-section = "reason_code"                 # gw.ask.model.Section
-
 [evt_gateway_rekey_declined]
 owner = "agent.slots"
 side = "server"

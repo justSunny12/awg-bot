@@ -7,13 +7,13 @@
   полей `hello` нет; вопросов нет;
 - нужды: `gw.host` (`apply`, `uplink_put`, `uplink_keys_put`, `uplink_recover`, `uplink_pending`, `uplink`,
   `uplink_conf`, `link_conf`, `env`, `reassert("first_uplink")`, `owed`), `gw.join` (`phase`,
-  `fresh_uplink`, `doc_applied`), `gw.ask` (`announce`), `gw.channel` (`queue`, `server`), `identity` (`admin`, `admin_put`),
+  `fresh_uplink`, `doc_applied`), `gw.channel` (`queue`, `server`), `identity` (`admin`, `admin_put`),
   `notify.mail` (`secret`, `put`, `check`, `forget`), `settings` (`values`, `fed_put` — действующие значения
   настроек наблюдения `Scene.watch`), `channels.telegram` (`probe`, `adapter_lay`, `adapter`);
   провод — `wire/gwchan/{doc,check,check_conf,prints}.py`.
 
 Сборка — по докстроке `gw/cfg/build.py` (договор сборки):
-1. `build(base, *, host, join, ask, channel, identity, mail, settings_api, telegram[, monotonic]) -> Built[Api]`; стенд
+1. `build(base, *, host, join, channel, identity, mail, settings_api, telegram[, monotonic]) -> Built[Api]`; стенд
    отдаёт сборке только те аргументы, что есть в её подписи (`_deps`).
 2. Порты — `gw/cfg/serves.py::Part(api)` и `serves.Past(api)` над исполнителем модуля (`st.api`); обработчику слова
    `cfg` отдаётся тело, как его разобрал словарь (`kinds.parse`).
@@ -46,7 +46,6 @@ from typing import Any, Callable, Mapping
 
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.channels.telegram.model import Adapter, BotIdentity
-from awgbot.agent.gw.ask import api as ask_api
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gwhost_api
@@ -175,8 +174,6 @@ class Scene:
         j.answer_with("phase", lambda: self.phase)
         j.answer_with("fresh_uplink", lambda: self.fresh)
         self._on(j, "join", "doc_applied", lambda: self.phase == "linked")
-        a = self.ask = fake(ask_api.Api)
-        self._on(a, "ask", "announce", lambda again=False: [])
         c = self.channel = fake(channel_api.Api)
         self._on(c, "channel", "queue", lambda kind, body: None)
         self._on(c, "channel", "send", lambda kind, body: True)
@@ -327,7 +324,7 @@ class Rig:
 
     def _deps(self, build: Callable[..., Any]) -> dict[str, Any]:
         s = self.scene
-        every = dict(host=s.gwhost, join=s.join, ask=s.ask, channel=s.channel,
+        every = dict(host=s.gwhost, join=s.join, channel=s.channel,
                      identity=s.identity, mail=s.mail, settings_api=s.sets, telegram=s.telegram,
                      monotonic=self.clock.monotonic)
         params = inspect.signature(build).parameters

@@ -153,7 +153,6 @@ async def _brought(p, gateway: int, slot: int) -> None:
     cfg = await w.wire(w.admin, slots_api.Api, "slots", "cfg", slot)
     assert (cfg.due, cfg.failed, cfg.wait, cfg.declined) == ([], [], [], []), cfg
     assert cfg.gen_gateway == cfg.gen and cfg.applied_at is not None, cfg
-    assert gw.api("gw.ask").questions() == []
     mine, theirs = p.server.agent.api("identity").admin(), gw.api("identity").admin()
     assert theirs is not None and mine is not None and theirs.chat is not None and mine.chat is not None
     assert (theirs.chat.provider, theirs.chat.subject) == (mine.chat.provider, mine.chat.subject), (theirs, mine)

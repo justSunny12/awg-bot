@@ -1,5 +1,5 @@
 """gateway.py — слова панели шлюза: шапка хоста с ролью и временем работы, линк до сервера, канал конфигурации,
-пометка шлюза у сервера, ход и неудача обновления по команде сервера, SSH, железо, VPN-транзит, ждущие вопросы сервера,
+пометка шлюза у сервера, ход и неудача обновления по команде сервера, SSH, железо, VPN-транзит,
 сводка здоровья, трафик месяца и строка свежести; подписи кнопок панели и всплывашка «Снимаю показания…».
 
 Что показать, решает обработчик по ответам агента; здесь — только слова и склейка тем же текстом, что видел
@@ -51,9 +51,6 @@ _TRANSIT_FAULTS: Final = {"resolver": "резолвер не отвечает", 
 # слово питания платы, которое было у человека; бит без слова на панель не идёт
 THROTTLE: Final[dict[str, str]] = {"under_voltage": "недонапряжение", "freq_capped": "частота ограничена",
                                    "throttled": "троттлинг"}
-QUESTIONS: Final[dict[str, str]] = {"link": "ключи линка", "uplink": "конфиг аплинка", "mail": "почта",
-                                    "keep_dev": "настройки прежнего устройства",
-                                    "keep_same": "настройки шлюза с сервера AWG"}
 _OWNERS: Final = {"omv": "OMV", "generator": "другой процесс"}
 
 
@@ -66,11 +63,6 @@ def upd_failed_line(f: UpdFailed) -> str:
     ссылкой, если бот известен."""
     return update_failed(f, f'<a href="https://t.me/{f.bot}">{_SERVER_CHAT}</a>' if _BOT_NAME.fullmatch(f.bot)
                          else _SERVER_CHAT)
-
-
-def answer_label(n: int) -> str:
-    """«⏳ Ответить (N)» — ждут вопросы сервера."""
-    return f"⏳ Ответить ({n})"
 
 
 @dataclass(frozen=True)
@@ -95,7 +87,7 @@ class Panel:
     не узнать, строки нет; `cpu`, `temp_c`,
     `ram_used`/`ram_total` (байты; нет — процент `ram_pct`), `disks` [(занято, всего)] — `None`/пусто: величины нет; `throttled` — коды
     слова питания «сейчас» (пусто — ни один бит не взведён; `None` — слова нет, строки питания нет);
-    `transit` — VPN-транзит включён, `transit_faults` — коды его непрошедших проверок; `pending` — разделы ждущих вопросов по порядку;
+    `transit` — VPN-транзит включён, `transit_faults` — коды его непрошедших проверок;
     `problems` — коды проблемных проверок в порядке монитора, `smart_fail` — сбой SMART; `at` — момент замера."""
     host: str
     role: str
@@ -117,7 +109,6 @@ class Panel:
     throttled: tuple[str, ...] | None = None
     transit: bool = False
     transit_faults: tuple[str, ...] = ()
-    pending: tuple[str, ...] = ()
     problems: tuple[str, ...] = ()
     smart_fail: bool = False
     month_rx: int = 0
@@ -206,11 +197,6 @@ def transit_line(faults: tuple[str, ...]) -> str:
     return f"🔀 VPN-транзит {state}"
 
 
-def pending_line(sections: tuple[str, ...]) -> str:
-    """«⏳ Ждут решения: почта, настройки прежнего устройства» — в порядке очереди; пусто — строки нет."""
-    return f"⏳ Ждут решения: {', '.join(QUESTIONS.get(s, s) for s in sections)}" if sections else ""
-
-
 def health_summary(problems: tuple[str, ...], smart_fail: bool) -> str:
     """«🔴 Проблемы: 3 — линк, фильтр шлюза, выход наружу» / «✅»: число совпадает с шапкой «🩺 Здоровье»."""
     names = list(dict.fromkeys(CHECK_NAMES.get(c, c) for c in problems))
@@ -222,7 +208,7 @@ def health_summary(problems: tuple[str, ...], smart_fail: bool) -> str:
 
 
 def panel_text(clock: Clock, username: str, p: Panel) -> str:
-    """Панель по строкам: шапка, линк, канал, предупреждения, SSH; железо; транзит, вопросы, здоровье, трафик
+    """Панель по строкам: шапка, линк, канал, предупреждения, SSH; железо; транзит, здоровье, трафик
     месяца; свежесть ссылкой «перечитать»."""
     up = f" · {brief_units(fmt_remaining_short(p.uptime))}" if p.uptime is not None else ""
     lines = [head(f"🛰 {_e(p.host or HOST_UNKNOWN)}", _role(p)) + up, "", link_line(p),
@@ -234,8 +220,6 @@ def panel_text(clock: Clock, username: str, p: Panel) -> str:
     lines += ["", *hardware_lines(p), ""]
     if p.transit:
         lines.append(transit_line(p.transit_faults))
-    if p.pending:
-        lines.append(pending_line(p.pending))
     lines.append(f"🩺 Здоровье {health_summary(p.problems, p.smart_fail)}")
     if p.month_rx + p.month_tx:
         lines.append(f"📊 {volume(p.month_rx + p.month_tx)} {updown_brief(p.month_rx, p.month_tx)}")
@@ -247,7 +231,7 @@ def panel_text(clock: Clock, username: str, p: Panel) -> str:
     return "\n".join(out)
 
 
-__all__ = ["CHECK_NAMES", "HEALTH", "HOST_UNKNOWN", "Panel", "QUESTIONS", "REFRESHING", "REPAIR", "SERVER_UNKNOWN",
-           "SETTINGS", "Ssh", "THROTTLE", "TRANSIT", "UpdFailed", "answer_label", "hardware_lines", "health_summary",
-           "link_line", "mark_line", "panel_text", "pending_line", "ssh_line", "transit_line", "upd_failed_line",
+__all__ = ["CHECK_NAMES", "HEALTH", "HOST_UNKNOWN", "Panel", "REFRESHING", "REPAIR", "SERVER_UNKNOWN",
+           "SETTINGS", "Ssh", "THROTTLE", "TRANSIT", "UpdFailed", "hardware_lines", "health_summary",
+           "link_line", "mark_line", "panel_text", "ssh_line", "transit_line", "upd_failed_line",
            "upd_reason"]

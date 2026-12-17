@@ -1,4 +1,4 @@
-"""Шаблоны событий со словами прежнего выпуска: ход подключения шлюза, вопрос на шлюзе снят, ход
+"""Шаблоны событий со словами прежнего выпуска: ход подключения шлюза, ход
 обновления сервера AWG и шлюзов, копия через шлюз, новый интерфейс стал основным.
 
 Цена ошибки: событие, которое агент выпускает, доходит до человека запасной строкой с именем события
@@ -12,13 +12,12 @@ from typing import get_args
 
 import pytest
 
-from awgbot.agent.gw.ask.model import CloseHow, Section
 from awgbot.agent.slots.model._base import JoinClose
 from awgbot.agent.updates.model import FleetWhy
 from awgbot.proto import events as ev
 from awgbot.proto.events_load import catalog
 from awgbot.render import events, fleet
-from awgbot.render.gateway import join, own
+from awgbot.render.gateway import join
 
 TZ = timezone(timedelta(hours=3))
 SLOT = {"id": 3, "name": "Дача"}
@@ -90,23 +89,6 @@ def test_closed_is_told_by_how_it_was_closed():
 
 def test_every_close_reason_has_its_words():
     assert set(get_args(JoinClose)) <= set(join._CLOSED)
-
-
-# ── вопрос на шлюзе снят ─────────────────────────────────────────────────────
-
-@pytest.mark.parametrize("section, how, want", [
-    ("mail", "hand", "ℹ️ Вопрос снят: ящик на шлюзе задан вручную"),
-    ("uplink", "hand", "ℹ️ Вопрос снят: аплинк на шлюзе поменяли вручную"),
-    ("mail", "answered", "Вопрос уже решён"),
-])
-def test_a_closed_question_says_why_in_the_old_words(section, how, want):
-    assert _shown(ev.evt_gateway_question_closed, "", {"section": section, "how": how}) == want
-
-
-def test_every_section_and_way_of_closing_has_words():
-    for section in get_args(Section):
-        for how in get_args(CloseHow):
-            assert own.question_closed(section, how)
 
 
 # ── ход обновления сервера AWG и шлюзов ──────────────────────────────────────

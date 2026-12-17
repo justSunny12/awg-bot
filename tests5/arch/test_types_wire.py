@@ -435,17 +435,16 @@ def test_an_internal_operation_keeps_only_the_checks_of_its_kind(fake_api, body,
 
 
 def test_the_walk_on_the_tree_reaches_what_the_wire_carries():
-    """Обход от операций провода дерева: ответы диагностики, отказ документа слотов, исход службы хоста, вид
-    вопроса шлюза — достижимы; правило операции, применение обвязки шлюза, пределы настроек — нет."""
+    """Обход от операций провода дерева: ответы диагностики, отказ документа слотов, исход службы хоста —
+    достижимы; правило операции, применение обвязки шлюза, пределы настроек — нет."""
     from awgbot.agent.access.model import Rule
-    from awgbot.agent.gw.ask.model import KeepQ
     from awgbot.agent.gw.host.model import Applied
     from awgbot.agent.routing.model import Check, Doctor
     from awgbot.agent.settings.model import Limits
     from awgbot.agent.slots.model import CfgFailed
     from awgbot.core.model import Ran
     wire = _wire_models()
-    assert {Doctor, Check, CfgFailed, Ran, KeepQ} <= wire
+    assert {Doctor, Check, CfgFailed, Ran} <= wire
     assert not {Rule, Applied, Limits} & wire
     assert len(wire) >= WIRE_FLOOR, len(wire)
 

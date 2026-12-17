@@ -35,7 +35,6 @@ from awgbot.agent.configs import api as configs_api, model as configs_model
 from awgbot.agent.devices import api as devices_api, events as devices_events, model as devices_model
 from awgbot.agent.devices.store import schema as devices_schema
 from awgbot.agent.firewall import api as firewall_api, events as firewall_events, model as firewall_model
-from awgbot.agent.gw.ask import api as ask_api, events as ask_events, model as ask_model
 from awgbot.agent.gw.cfg import api as cfg_api, events as cfg_events, model as cfg_model
 from awgbot.agent.gw.channel import api as channel_api, events as channel_events, model as channel_model
 from awgbot.agent.gw.host import api as gwhost_api, model as gwhost_model
@@ -91,7 +90,7 @@ SERVER_ORDER: Final = (
 GATEWAY_ORDER: Final = (
     "access", "identity", "settings", "notify.eventq", "notify.mail", "channels.telegram",
     "health", "updates",
-    "gw.host", "peers", "gw.ask", "gw.channel", "gw.sshaccess", "sshaccess", "firewall", "gw.lan", "gw.own",
+    "gw.host", "peers", "gw.channel", "gw.sshaccess", "sshaccess", "firewall", "gw.lan", "gw.own",
     "gw.svc", "gw.rekey", "gw.join", "gw.cfg", "gw.keep", "gw.upd", "gw.mon",
 )
 ORDER: Final[Mapping[Role, tuple[str, ...]]] = {"server": SERVER_ORDER, "gateway": GATEWAY_ORDER}
@@ -130,7 +129,6 @@ _SERVER: Final[Mapping[str, ModuleDef]] = {d.name: d for d in (
 _GATEWAY: Final[Mapping[str, ModuleDef]] = {d.name: d for d in (
     ModuleDef("gw.host", gwhost_model, gwhost_api),
     ModuleDef("peers", peers_model, peers_api),
-    ModuleDef("gw.ask", ask_model, ask_api, None, ask_events),
     ModuleDef("gw.channel", channel_model, channel_api, None, channel_events),
     ModuleDef("gw.sshaccess", gwssh_model, gwssh_api, None, gwssh_events),
     ModuleDef("sshaccess", sshaccess_model, sshaccess_api),
@@ -179,7 +177,7 @@ def _not_fresh() -> bool:
 class Site:
     """Что есть только у процесса и нужно сборке роли сверх `Base` — составляет вход процесса агента.
 
-    `queue` — очередь событий ядра целиком: её читают `notify.eventq` и вопросы шлюза (модулям — только выпуск
+    `queue` — очередь событий ядра целиком: её читает `notify.eventq` (модулям — только выпуск
     своих событий через `Base.events`); `files` — принятые значения настроек (тот же объект, что `base.conf`, с
     объявлениями роли) — только модулю `settings`; `setting_changed` — планировщику: настройки сменились
     (пересчёт расписаний и побудка тактов владельцев); `data_dir` — каталог данных агента; `conf_dir` — каталог

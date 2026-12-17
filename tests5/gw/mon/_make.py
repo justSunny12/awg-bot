@@ -56,7 +56,6 @@ from typing import Any, Callable, Mapping
 
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.channels.telegram.model import Adapter
-from awgbot.agent.gw.ask import api as ask_api
 from awgbot.agent.gw.cfg import api as cfg_api
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State, Traffic
@@ -343,8 +342,6 @@ class Scene:
         k = self.keep = fake(keep_api.Api)
         self._on("gw.keep", k, "tick", lambda: None)
         self.upd = fake(upd_api.Api)
-        a = self.ask = fake(ask_api.Api)
-        self._on("gw.ask", a, "questions", lambda: [])
         h = self.health = fake(health_api.Api)
         self._on("health", h, "hardware", self.hw)
         self._on("health", h, "awg_module", lambda: self.awg)
@@ -389,7 +386,7 @@ def _deps(scene: Scene, params: Mapping[str, inspect.Parameter]) -> dict[str, An
         "gwhost": lambda: scene.gwhost, "channel": lambda: scene.channel, "sshaccess": lambda: scene.sshaccess,
         "lan": lambda: scene.lan, "own": lambda: scene.own, "svc": lambda: scene.svc,
         "cfg": lambda: scene.cfg, "keep": lambda: scene.keep,
-        "upd": lambda: scene.upd, "ask": lambda: scene.ask, "health": lambda: scene.health,
+        "upd": lambda: scene.upd, "health": lambda: scene.health,
         "updates": lambda: scene.updates, "identity": lambda: scene.identity, "eventq": lambda: scene.eventq,
         "telegram": lambda: scene.telegram, "dial": lambda: scene.net, "monotonic": lambda: scene.monotonic,
         "hostname": lambda: (lambda: HOSTNAME), "spread": lambda: scene.spread,

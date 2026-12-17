@@ -16,7 +16,6 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 
 from awgbot.agent.firewall import api as firewall_api
 from awgbot.agent.firewall.model import Filter
-from awgbot.agent.gw.ask import api as ask_api
 from awgbot.agent.gw.cfg import api as cfg_api
 from awgbot.agent.gw.cfg.model import Document
 from awgbot.agent.gw.channel import api as channel_api
@@ -110,8 +109,8 @@ def _panel(got: list[Any]) -> words.Panel:
     lk: GwLink = got[4]
     pl: Plumbing = got[5]
     upd: Upd = got[6]
-    doc: Document = got[9]
-    health: Health = got[12]
+    doc: Document = got[8]
+    health: Health = got[11]
     used = None if res is None or res.ram_total is None or res.ram_available is None \
         else int(res.ram_total) - int(res.ram_available)
     return words.Panel(
@@ -119,7 +118,7 @@ def _panel(got: list[Any]) -> words.Panel:
         link_up=lk.up, link_alive=lk.alive, age=_age(lk), server=doc.server_name,
         channel=st.online, mark=pl.mark, updating=upd.target if upd.state in _UPDATING else "",
         failed=_failed(upd, srv),
-        ssh=_ssh(got[10], got[13], got[14], got[11]),
+        ssh=_ssh(got[9], got[12], got[13], got[10]),
         cpu=None if res is None or res.cpu is None else float(res.cpu.shown),
         temp_c=None if hw.temp_mc is None else hw.temp_mc / 1000, ram_used=used,
         ram_total=None if res is None or res.ram_total is None else int(res.ram_total),
@@ -127,7 +126,6 @@ def _panel(got: list[Any]) -> words.Panel:
         disks=[] if res is None else [(int(d.used), int(d.total)) for d in res.disks],
         throttled=None if hw.power is None else tuple(hw.power.now), transit=got[7] is not None,
         transit_faults=tuple(c.code for c in health.checks if c.group == "lan" and c.ok is False and not c.off),
-        pending=tuple(q.section for q in got[8]),
         problems=tuple(c.code for c in health.checks if _problem(c)), smart_fail=hw.smart == "fail",
         month_rx=int(lk.month_rx), month_tx=int(lk.month_tx), at=health.at)
 
@@ -150,17 +148,16 @@ async def render(*, link: Link, clock: Clock, port: Any, **_: Any) -> tuple[str,
     got = list(await link.batch(
         mon.hardware.call(), link.of(health_api.Api, "health").resources.call(), channel.state.call(),
         channel.server.call(), gwhost.link.call(), gwhost.plumbing.call(), link.of(upd_api.Api, "gw.upd").state.call(),
-        link.of(lan_api.Api, "gw.lan").state.call(), link.of(ask_api.Api, "gw.ask").questions.call(),
+        link.of(lan_api.Api, "gw.lan").state.call(),
         link.of(cfg_api.Api, "gw.cfg").document.call(), entry.port.call(),
         link.of(firewall_api.Api, "firewall").filter.call()))
-    _strict(got, 10)
+    _strict(got, 9)
     got.append(await mon.state())
     got.append(await _or_refusal(entry.owner()))
     got.append(await _or_refusal(link.of(gwssh_api.Api, "gw.sshaccess").always()))
     p = _panel(got)
     text = words.panel_text(clock, port.identity().username or "", p)
-    return text, kb.gateway_panel_kb(transit=p.transit, pending=len(p.pending),
-                                     broken=bool(p.problems) or p.smart_fail)
+    return text, kb.gateway_panel_kb(transit=p.transit, broken=bool(p.problems) or p.smart_fail)
 
 
 async def refresh(link: Link) -> None:

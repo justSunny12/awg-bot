@@ -1,9 +1,6 @@
 # Импорты уровня модуля в договорах агента (`api.py`, `model.py`) сверх стандартной
 # библиотеки, proto, common и чужих договоров: «файл → цель». Перечень закрыт в обе
 # стороны и только убывает (test_imports_contract.py).
-awgbot/agent/gw/ask/api.py → awgbot.agent.wire.gwchan.doc
-awgbot/agent/gw/ask/model.py → awgbot.agent.wire.gwchan.doc
-awgbot/agent/gw/ask/model.py → awgbot.agent.wire.gwchan.keep
 awgbot/agent/gw/cfg/api.py → awgbot.agent.wire.gwchan.snapshot
 awgbot/agent/gw/cfg/model.py → awgbot.agent.wire.gwchan.doc
 awgbot/agent/gw/channel/api.py → awgbot.agent.wire.gwchan.kinds

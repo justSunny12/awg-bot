@@ -211,15 +211,19 @@ def test_a_late_refusal_and_a_new_token_lays_it(rig):
     assert ack is not None and "bot" in ack.applied, ack
 
 
-def test_the_delivered_switch_event_reannounces_hanging_questions_for_the_new_bot(rig):
-    """Новый бот вопрос не показывал: доставка события смены бота — `gw.ask.announce(again=True)`."""
+def test_the_delivered_switch_event_lets_the_next_new_bot_be_told(rig):
+    """Доставка события о новом боте снимает отметку: о следующей смене бота снова скажет событие."""
     rig.scene.probe_id = NEW_BOT
     rig.send(document(bot=_bot()))
     rig.scene.accept()
     rig.tick()
     [ev] = rig.events.of(SWITCHED)
     rig.ack_action(ev)
-    assert [a["again"] for a in rig.scene.calls("ask.announce")] == [True], rig.scene.journal
+    rig.scene.probe_id = None
+    rig.send(document(gen=8, bot=_bot(TOKEN2)))
+    rig.scene.accept()
+    rig.tick()
+    assert len(rig.events.of(SWITCHED)) == 2, rig.events.kinds()
 
 
 def test_the_bot_print_follows_the_token_of_the_applied_section(rig):

@@ -1,14 +1,13 @@
 """own.py — часть пакета gateway (см. __init__): шлюз о себе — тревоги монитора
 (линк, выход наружу, обвязка, VPN-транзит) и их отбой, перевыставленная политика
-Telegram, списки локальной сети, вопрос ждёт ответа и снят, бот шлюза на новом
-токене, смена ключей линка на стороне шлюза, обновление шлюза по команде сервера
-(слова причин неудачи и строка неудачи — одни у уведомления и у строки панели шлюза).
+Telegram, списки локальной сети, бот шлюза на новом токене, смена ключей линка
+на стороне шлюза, обновление шлюза по команде сервера (слова причин неудачи и
+строка неудачи — одни у уведомления и у строки панели шлюза).
 
 Слова те же, что у строк на месте выпуска (`agent/gw/mon/_alerts`,
 `agent/gw/lan/_feeds`, `agent/gw/channel/rekey`, `agent/gw/cfg/_rekey`,
-`agent/gw/cfg/_rksearch`) и у прежних функций текста (`domain/notices/fleet`,
-`bot/texts/gateway/ask`): там они теперь берутся отсюда. Экранирование — каким
-пользовалось прежнее место: строки монитора — без кавычек, слова обновления
+`agent/gw/cfg/_rksearch`) и у прежней функции текста (`domain/notices/fleet`):
+там они теперь берутся отсюда. Экранирование — каким пользовалось прежнее место: строки монитора — без кавычек, слова обновления
 шлюза — с кавычками. Чат бота сервера — меткой ссылки `server_bot` (адрес — по
 имени бота тем же правилом, что у чата бота шлюза).
 """
@@ -245,66 +244,6 @@ def _tg_route_healed(s: Shown) -> str:
 @template(ev.evt_gateway_transit_lists_failed)
 def _lists_failed(s: Shown) -> str:
     return transit_lists_failed(text(s, "reason"))
-
-
-# ── вопрос человеку ждёт ответа ──────────────────────────────────────────────
-
-ASK: Final = "ответь в чате бота шлюза"
-
-# раздел → что ждёт ответа (простая форма — письму и журналу; в чате бота шлюза вопрос открывается живым
-# меню, а не этими словами)
-QUESTIONS: Final = {
-    "uplink": "Новый конфиг аплинка с сервера AWG ждёт подтверждения",
-    "admin": "Новые аккаунты администратора с сервера AWG ждут решения",
-    "mail": "Почта сервера AWG отличается от почты шлюза — ждёт решения",
-    "link": "Новые ключи линка с сервера AWG ждут подтверждения",
-    "keep": "Настройки шлюза, сохранённые на сервере AWG, ждут решения",
-}
-QUESTION_OTHER: Final = "Вопрос сервера AWG ждёт ответа"
-
-
-def question_pending(section: str) -> str:
-    """Вопрос ждёт ответа человека на этом шлюзе; разделы копии настроек (`keep_dev`,
-    `keep_same`) — одними словами: чем они различаются, покажет сам вопрос."""
-    what = QUESTIONS.get("keep" if section.startswith("keep") else section, QUESTION_OTHER)
-    return f"⏳ {what}: {ASK}"
-
-
-@template(ev.evt_gateway_question_pending)
-def _question_pending(s: Shown) -> str:
-    return question_pending(text(s, "section"))
-
-
-# ── вопрос снят ──────────────────────────────────────────────────────────────
-# Строка над свёрнутым вопросом: сам вопрос сворачивает интерфейс (его текста событие не несёт).
-# Слова — прежних мест (`bot/texts/gateway/ask`, `runtime/linkclient/keep`, `.../rekey`); где
-# прежнего слова не было — новые.
-
-CLOSED_ANSWERED: Final = "Вопрос уже решён"
-CLOSED_HAND: Final = {"mail": "ℹ️ Вопрос снят: ящик на шлюзе задан вручную",
-                      "uplink": "ℹ️ Вопрос снят: аплинк на шлюзе поменяли вручную"}
-CLOSED_HAND_OTHER: Final = "ℹ️ Вопрос снят: значение на шлюзе поменяли вручную"
-CLOSED_SERVER_OTHER: Final = "ℹ️ Вопрос снят: сервер AWG его отозвал"
-CLOSED_SUPERSEDED: Final = "ℹ️ Не актуально: пришёл новый вопрос"
-CLOSED_EXPIRED: Final = "ℹ️ Не актуально: срок ответа вышел"
-
-
-def question_closed(section: str, how: str) -> str:
-    """Почему вопрос раздела `section` перестал висеть (`gw.ask.model.CloseHow`)."""
-    if how == "hand":
-        return CLOSED_HAND.get(section, CLOSED_HAND_OTHER)
-    if how == "server":
-        return CLOSED_SERVER_OTHER
-    if how == "superseded":
-        return CLOSED_SUPERSEDED
-    if how == "expired":
-        return CLOSED_EXPIRED
-    return CLOSED_ANSWERED
-
-
-@template(ev.evt_gateway_question_closed)
-def _question_closed(s: Shown) -> str:
-    return question_closed(text(s, "section"), text(s, "how"))
 
 
 # ── шаблоны: бот и ключи линка ───────────────────────────────────────────────

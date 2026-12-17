@@ -7,12 +7,6 @@ awgbot/agent/backups/api.py → nacl
 awgbot/agent/backups/model.py → awgbot.agent.wire.*
 awgbot/agent/backups/model.py → awgbot.core.dns.model
 awgbot/agent/backups/model.py → nacl
-awgbot/agent/gw/ask/api.py → awgbot.agent.wire.*
-awgbot/agent/gw/ask/api.py → awgbot.core.dns.model
-awgbot/agent/gw/ask/api.py → nacl
-awgbot/agent/gw/ask/model.py → awgbot.agent.wire.*
-awgbot/agent/gw/ask/model.py → awgbot.core.dns.model
-awgbot/agent/gw/ask/model.py → nacl
 awgbot/agent/gw/cfg/api.py → awgbot.agent.wire.*
 awgbot/agent/gw/cfg/api.py → awgbot.core.dns.model
 awgbot/agent/gw/cfg/api.py → nacl

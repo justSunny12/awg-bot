@@ -1,7 +1,7 @@
 """build.py — сборка модуля gw.cfg (только шлюз): документ конфигурации сервера на шлюзе.
 
-    cfg = gw_cfg_build.build(base, host=gw_host.api, join=gw_join.api, ask=gw_ask.api,
-                             channel=gw_channel.api, identity=identity.api, mail=notify_mail.api,
+    cfg = gw_cfg_build.build(base, host=gw_host.api, join=gw_join.api, channel=gw_channel.api,
+                             identity=identity.api, mail=notify_mail.api,
                              settings_api=settings.api, telegram=channels_telegram.api)
     parts — (…, gw_cfg_serves.Part(cfg.api), …)               # порт `gw.channel.Part`, в порядке слоёв
     join_past — (gw_cfg_serves.Past(cfg.api), …)              # порт `gw.join.Past`
@@ -22,8 +22,6 @@
 - `join` — `gw.join.api.Api`: `phase()` (шлюз в сопряжении — «бот на новом токене» не говорится), `fresh_uplink()`
   (первый аплинк молча; бот — после аплинка у шлюза без аплинка), `doc_applied()` (раздел `env` применён: документ
   встал на постоянных ключах; конфиг линка в нём едет, только если расходится со стоящим);
-- `ask` — `gw.ask.api.Api`: `announce(again=True)` — действием после доставки (вопросы других владельцев — новому
-  боту);
 - `channel` — `gw.channel.api.Api`: `queue("cfg_ack", …)` — ответ серверу (обязан дойти, по порядку);
 - `identity` — `identity.api.Api`: `admin()` (стоящий описатель), `admin_put(привязки)` (раздел `admin`);
 - `mail` — `notify.mail.api.Api`: `secret()` (стоящий ящик), `put(draft)` и `check()` (ящик сервера), `forget()`
@@ -40,7 +38,7 @@
 `model.SERVER_NAME` (имя сервера для показа сильнее имени из документа).
 
 Модуль объявляет ядру действие после доставки `gw.cfg.token_note_shown` (событие `evt_gateway_bot_token_switched`
-показано новым ботом: отметка прочь, затем `ask.announce(again=True)`). Тактов, долгих задач и шагов старта нет:
+показано новым ботом: отметка прочь). Тактов, долгих задач и шагов старта нет:
 `tick` зовёт такт монитора после своей транзакции. Порты нижних исполняет `serves.py` (`Part`, `Past`) —
 только над `Api` этой сборки.
 
@@ -94,7 +92,6 @@ import time
 from typing import Callable, Final
 
 from awgbot.agent.channels.telegram import api as telegram_api
-from awgbot.agent.gw.ask import api as ask_api
 from awgbot.agent.gw.cfg import events as cfg_events
 from awgbot.agent.gw.cfg.api import Api
 from awgbot.agent.gw.cfg.ctx import Ctx
@@ -114,7 +111,7 @@ log = logging.getLogger("awgbot.agent.gw.cfg")
 NAME: Final = MODULE
 
 
-def build(base: Base, *, host: host_api.Api, join: join_api.Api, ask: ask_api.Api,
+def build(base: Base, *, host: host_api.Api, join: join_api.Api,
           channel: channel_api.Api, identity: identity_api.Api, mail: mail_api.Api,
           settings_api: settings_contract.Api, telegram: telegram_api.Api, monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
     ctx = Ctx(store=Store(base.kernel, clock=base.clock, strict=base.strict), events=base.events, clock=base.clock,
@@ -122,11 +119,10 @@ def build(base: Base, *, host: host_api.Api, join: join_api.Api, ask: ask_api.Ap
               identity=identity, mail=mail, settings=settings_api, telegram=telegram)
 
     def shown() -> None:
-        """Новый бот сказал о себе: отметка прочь, вопросы — заново ему (прежний, отозванный, их показывал)."""
+        """Новый бот сказал о себе: отметка прочь."""
         if ctx.store.token_note():
             with ctx.store.tx():
                 ctx.store.token_note_put(False)
-        ask.announce(again=True)
 
     return Built[Api](NAME, Api, Cfg(ctx), acks=cfg_events.acks(shown), once=cfg_events.ONCE)
 

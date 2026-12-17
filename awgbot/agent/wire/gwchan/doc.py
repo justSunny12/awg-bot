@@ -30,8 +30,6 @@ SectionName = Literal["server", "env", "link", "mail", "watch", "admin", "bot", 
 # порядок применения: почта раньше наблюдения (аварии на e-mail без ящика не включаются),
 # администратор раньше бота
 SECTIONS: Final[tuple[SectionName, ...]] = ("server", "env", "link", "mail", "watch", "admin", "bot", "uplink")
-QuestionSection = Literal["uplink", "admin", "keep"]
-QUESTION_SECTIONS: Final[tuple[QuestionSection, ...]] = ("uplink", "admin", "keep")   # очередь вопросов на шлюзе
 ENV_KEYS: Final[tuple[EnvKey, ...]] = ("CLIENT_SUBNET", "ADMIN_IPS", "LAN_MODE", "LAN_SUBNETS", "RESOLVER",
                                        "PEER_LAN_NETS", "LINK_CHANNEL_PORT")   # все обязательны
 MAIL_KEYS: Final = ("login", "password", "imap_host", "imap_port", "smtp_host", "smtp_port")

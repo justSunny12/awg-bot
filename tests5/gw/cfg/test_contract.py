@@ -47,7 +47,7 @@ def test_tick_goes_to_the_host_and_the_rest_is_instant():
 
 
 def test_the_module_asks_nothing():
-    """Вопросов нет: ни порта `gw.ask.Asker`, ни памяток «оставить своё»."""
+    """Вопросов нет: ни порта вопросов, ни памяток «оставить своё»."""
     from awgbot.agent.gw.cfg import serves
     assert not hasattr(serves, "Asker") and not hasattr(model, "Asked")
 

@@ -133,8 +133,8 @@ def test_a_live_progress_message_without_actions_has_no_keyboard_and_its_end_has
     assert _note(going).markup is None and compose.fallback(going).markup is None
     done = dataclasses.replace(going, live_end=True)
     assert [[b.text for b in r] for r in _note(done).markup.inline_keyboard] == [[chat.HIDE]]
-    asked = dataclasses.replace(event("evt_gateway_question_pending"), live="q:rt")
-    assert _note(asked).markup is not None
+    relayed = dataclasses.replace(event("evt_backup_copy_relayed"), live="relay")
+    assert _note(relayed).markup is not None
 
 
 def test_a_flaw_and_unreadable_fields_are_logged_by_name_and_code_without_values(caplog):

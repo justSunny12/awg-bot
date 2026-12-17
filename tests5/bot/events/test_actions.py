@@ -5,7 +5,7 @@ import logging
 
 import pytest
 
-from awgbot.bot.callbacks import DeviceCB, GraceCB, GwCB, HelpCB, HideCB, NoteCB, SetCB, UpdateCB
+from awgbot.bot.callbacks import DeviceCB, GraceCB, HelpCB, HideCB, NoteCB, SetCB, UpdateCB
 from awgbot.bot.events import actions
 from awgbot.proto import events_load as el
 from awgbot.render import chat, notice
@@ -110,15 +110,15 @@ def test_the_buttons_keep_the_data_of_the_released_notices():
     retry = actions.markup(("do:gateway_retry",), {"slot": {"id": 4, "name": "G"}})
     assert NoteCB.unpack(_data(retry)[0][0]) == NoteCB(kind="gw_retry", ref=4) and _layout(retry)[0] == [notice.RETRY]
     assert _data(actions.markup(("open:unassigned",), {}))[0] == [NoteCB(kind="unassigned", ref=0).pack()]
-    answer = actions.markup(("do:answer",), {"section": "rt"})
-    assert _data(answer)[0] == [GwCB(action="cfg_ask").pack()] and _layout(answer)[0] == [notice.ANSWER]
     assert _data(actions.markup(("do:migration_prepare",), {}))[0] == \
         [SetCB(sec="mig_prep", act="do", key="go").pack()]
     assert _data(actions.markup(("do:migration_start",), {}))[0] == [SetCB(sec="mig", act="do", key="start").pack()]
 
 
-def test_the_answer_label_carries_no_counter():
-    assert "(" not in notice.ANSWER
+def test_there_is_no_answer_button_for_gateway_questions():
+    """Вопросов на шлюзе нет: ни действия каталога, ни кнопки «Ответить» под уведомлением."""
+    assert "do:answer" not in actions.TABLE
+    assert not any("do:answer" in rec.resolved(v).actions for rec in el.catalog().values() for v in ("", *rec.variants))
 
 
 def test_the_grace_offer_keeps_grace_subscription_hide_like_the_released_bot():

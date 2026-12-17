@@ -9,7 +9,6 @@
   главной пользователя, `render/panel/client`);
 - чужой пир в карантине (`evt_interface_foreign_peer_found`) — «📦 Без профиля»;
 - догон шлюза и откат хода набора обновлений — «🔁 Повторить»;
-- вопрос шлюза (`evt_gateway_question_pending`) — «⏳ Ответить»;
 - частный DNS (`evt_dns_private_offered`) — три решения;
 - новая версия (`evt_softwareUpdate_available`) — «⬆️ Обновить», «🔕 Не уведомлять»; итоги обновления —
   «⬅️ В меню» (`render/chat.TO_MENU`);
@@ -27,7 +26,6 @@ SUBSCRIPTION: Final = "💳 Подписка"
 EXTEND: Final = "⏱ Продлить"
 UNASSIGNED: Final = "📦 Без профиля"
 RETRY: Final = "🔁 Повторить"
-ANSWER: Final = "⏳ Ответить"
 DNS_NOW: Final = "🚚 Переехать сейчас"
 DNS_LATER: Final = "📥 При переезде"
 DNS_NEVER: Final = "☑️ Не нужно"
@@ -44,6 +42,6 @@ def grace(days: int) -> str:
     return f"⏱ Отсрочка +{int(days)} дн."
 
 
-__all__ = ["ANSWER", "DNS_LATER", "DNS_NEVER", "DNS_NOW", "EXTEND", "MIGRATION_PREPARE",
+__all__ = ["DNS_LATER", "DNS_NEVER", "DNS_NOW", "EXTEND", "MIGRATION_PREPARE",
            "MIGRATION_START", "MUTE", "RESTORE", "RETRY", "SUBSCRIPTION", "UNASSIGNED", "UPDATE", "UPDATE_ALL",
            "grace"]

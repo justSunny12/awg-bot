@@ -106,7 +106,6 @@ def test_each_place_holds_the_executor_of_its_row_and_each_place_is_handed_to_on
         "identity.admin_profile": (identity_serves.NoAdminProfile,), "settings.owners": (settings_serves.Owners,),
         "notify.eventq.mailer": (mail_serves.Mailer,), "notify.eventq.presence": (mon_serves.Presence,),
         "notify.eventq.dialog": (telegram_serves.Dialog,), "notify.mail.egress": (mon_serves.Egress,),
-        "gw.ask.askers": (),
         "gw.channel.parts": (lan_serves.Part, own_serves.Part, svc_serves.Part, rekey_serves.Part, join_serves.Part,
                              cfg_serves.Part, keep_serves.Part, upd_serves.Part, calls_part.Part),
         "gw.rekey.join": (join_serves.JoinSide,), "gw.join.past": (cfg_serves.Past,),
@@ -144,8 +143,9 @@ def test_channel_parts_come_in_layer_order_with_one_owner_per_word(rig):
 
 
 def test_no_module_asks_a_person_on_the_gateway(rig):
-    """Ключи линка, аплинк, администраторы и копия настроек решаются без вопроса: владельцев вопросов нет."""
-    assert _place(rig, "gw.ask.askers").get() == ()
+    """Ключи линка, аплинк, администраторы и копия настроек решаются без вопроса: модуля вопросов в роли нет."""
+    assert not [m.name for m in rig.assembled.modules if m.name.rpartition(".")[2] == "ask"]
+    assert not [p.label for p in rig.places if ".ask." in p.label]
 
 
 # ── правила и исполняемые операции ──────────────────────────────────────────
