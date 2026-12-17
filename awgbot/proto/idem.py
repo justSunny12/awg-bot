@@ -7,12 +7,16 @@
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Mapping, Protocol
 
+from awgbot.proto import masks
 from awgbot.proto.errors import ApiError
+from awgbot.proto.frame import Request
 
 
 @dataclass(frozen=True)
@@ -86,3 +90,13 @@ class MemoryIdem:
     def drop(self, scope: str, key: str) -> None:
         with self._lock:
             self._scopes.get(scope, {}).pop(key, None)
+
+
+def fingerprint(req: Request, secret: Mapping[str, Any] | None = None) -> str:
+    """Отпечаток запроса под ключом идемпотентности. Значения секретов (`WgPriv`, `Hidden()`) в него не
+    входят: отпечаток хранится сутки, а хэш короткой фразы перебирается; `secret` — аргументы с секретом и их
+    типы (`MethodCodec.secret_types`), пометкой заменяются только секретные листья. Повтор с другим секретом
+    под тем же ключом получает прежний исход — как повтор, у которого совпало всё, что в отпечатке."""
+    params = masks.printable(secret or {}, req.params)
+    body = json.dumps([req.method, params], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()

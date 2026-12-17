@@ -10,6 +10,16 @@
 модулей по виду агента (набор — `Assembled.modules`), подмены модулей прежним
 слоем для терминала, строковых имён операций и поставщиков (сторож), процесса бота внутри агента
 (`inproc` уходит в `tests/agentkit.py`).
+
+Запрос с адресатом (`frame.Meta.to` — слот шлюза; диспетчер отдаёт его крюку `forward`) — у сервера: нажатие во
+вкладке шлюза исполняет агент шлюза, не сервер. Сторож до отправки (`_Relay`): только класс `bot` (чат бота),
+администратор по правилу `RELAY_RULE` (те же отказы `denied{role | via}`, что у операций сервера), только операции
+роли шлюза, открытые серверу по каналу (`gateway_ops`; прочие — `unknown_op`, как незнакомые). Запрос или пачка
+уходит шлюзу одной строкой провода — одним словом канала (`slots.relay`); срок — класс времени операций (чтение —
+5 с), без запаса `RELAY_SPARE_MS`: «ответа нет» клиент слышит от сервера, а не своим сроком. Отказы канала —
+`unavailable{via: gateway, why}` каждому запросу. Действие пишется в журнал действий сервера с целью `slot:N` и
+исходом из ответа шлюза (или отказа канала): своего исполнения у сервера нет, а «кто нажал» искать будут здесь. У
+шлюза крюка нет: запрос с адресатом — отказ `frame{why: to}`.
 """
 from __future__ import annotations
 
@@ -19,6 +29,8 @@ import os
 import stat
 from typing import Any, Callable, Final, Mapping, Sequence, cast
 
+from awgbot.agent.access import api as access_api
+from awgbot.agent.access.model import ADMINS, CHAT, Rule, rule_of
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.gw.calls import model as calls_model
 from awgbot.agent.kernel.actlog import ActionLog
@@ -26,13 +38,17 @@ from awgbot.agent.kernel.errors import WriteHeld
 from awgbot.agent.kernel.host import Flight, HostRefused, api_error
 from awgbot.agent.kernel.idem import DbIdem
 from awgbot.agent.kernel.wiring import AssemblyError, Halt, Plug
-from awgbot.agent.roles import Assembled
+from awgbot.agent.roles import Assembled, defs
+from awgbot.agent.slots import api as slots_api
+from awgbot.common import log as reqlog
+from awgbot.common import timeouts
+from awgbot.proto import frame
 from awgbot.proto.client import remote
-from awgbot.proto.dispatch import Dispatcher, Session
-from awgbot.proto.errors import ApiError
-from awgbot.proto.frame import Request, Response
+from awgbot.proto.dispatch import Dispatcher, Forward, Session
+from awgbot.proto.errors import ApiError, clip
+from awgbot.proto.frame import Meta, Request, Response
 from awgbot.proto.hello import Greeter
-from awgbot.proto.ops import local_of
+from awgbot.proto.ops import OpKind, kind_of, local_of, ops_of, time_ms
 from awgbot.proto.transport.bridge import Bridge
 from awgbot.proto.transport.fds import Cred, close_all
 from awgbot.proto.transport.local import AGENT_SOCK, UnixServer
@@ -86,6 +102,10 @@ _PARTS: Final[Mapping[str, frozenset[str]]] = {"cli": frozenset({"cli"}), "bot":
 # (`unavailable{via: "core", op, code, why, detail}`). Прочее — `None` (провод отдаёт `internal`).
 Refuse = Callable[[BaseException], ApiError | None]
 CLOSING: Final = "closing"                       # `unavailable{why}`: процесс останавливается, новых вызовов не берёт
+# кто вправе адресовать запрос шлюзу: администратор, из чата бота
+RELAY_RULE: Final = Rule(roles=ADMINS, via=CHAT)
+RELAY_CLASS: Final = "bot"                       # класс подключения, от которого принимается запрос с адресатом
+RELAY_SPARE_MS: Final = 500                      # сервер отвечает «ответа нет» раньше срока клиента
 
 
 class _Halting:
@@ -135,11 +155,13 @@ def dispatcher(built: Assembled, *, idem: DbIdem, log: ActionLog, flight: Flight
     читало бы прерванными. `flight` — признак «у службы хоста» её клиента (остановка процесса ждёт такие
     вызовы); после остановки (`built.base.halt`) новые вызовы — `unavailable{why: closing}`."""
     guard, kernel = built.guard, built.base.kernel
+    slots = _slots(built)
+    forward: Forward | None = None if slots is None else _Relay(guard, slots, log, gateway_ops())
     out = Dispatcher(classes=CLASSES, primary=frozenset(),
                      greeter=Greeter(PART, parts=_PARTS, caps=(*(m.name for m in built.modules), built.role)),
                      actor_rules=ACTORS, authorize=guard.authorize, authorize_args=guard.authorize_args,
                      idem=idem, on_act=log.on_act,
-                     read_scope=kernel.snapshot, refuse=_refuse(built))
+                     read_scope=kernel.snapshot, refuse=_refuse(built), forward=forward)
     for module in built.modules:
         served = built.served.get(module.name)
         if served is None:
@@ -157,7 +179,10 @@ def dispatcher(built: Assembled, *, idem: DbIdem, log: ActionLog, flight: Flight
 
 def _classes(built: Assembled, op: str, fn: object) -> frozenset[str]:
     """Классы клиентов операции по её правилу; пусто — `@internal` (пометка `local` операции `fn`)."""
-    found = built.rules.get(op)
+    return _open(op, built.rules.get(op), fn)
+
+
+def _open(op: str, found: Rule | None, fn: object) -> frozenset[str]:
     if found is None:
         raise AssemblyError(f"у операции {op} нет правила")
     if callable(fn) and local_of(fn):
@@ -168,6 +193,88 @@ def _classes(built: Assembled, op: str, fn: object) -> frozenset[str]:
     if unknown:
         raise AssemblyError(f"у операции {op} вход {unknown} не открыт ни одному классу подключений")
     return frozenset().union(*(VIA_CLASSES[v] for v in found.via))
+
+
+def gateway_ops() -> Mapping[str, tuple[OpKind, int]]:
+    """Операции роли шлюза, которые его диспетчер открывает серверу по каналу (класс `CHANNEL`): имя → вид и
+    потолок класса времени, мс. Из тех же объявлений, что собирают диспетчер шлюза (`roles.defs`, `SERVED`,
+    правила): операция не открыта — сервер её шлюзу не отдаёт."""
+    out: dict[str, tuple[OpKind, int]] = {}
+    for found in defs("gateway"):
+        served = found.api.SERVED.get("gateway", frozenset())
+        for name, fn in ops_of(found.api.Api, found.name).items():
+            op = f"{found.name}.{name}"
+            if name in served and CHANNEL in _open(op, rule_of(fn), fn):
+                out[op] = (kind_of(fn), time_ms(fn))
+    return out
+
+
+def _slots(built: Assembled) -> slots_api.Api | None:
+    """Модуль слотов роли (вызов агента шлюза через канал); у шлюза его нет."""
+    for module in built.modules:
+        if module.contract is slots_api.Api:
+            return cast(slots_api.Api, module.api)
+    return None
+
+
+class _Relay:
+    """Крюк `forward` диспетчера сервера: запросы с адресатом — агенту шлюза слота (шапка файла)."""
+
+    def __init__(self, guard: access_api.Guard, slots: slots_api.Api, log: ActionLog,
+                 ops: Mapping[str, tuple[OpKind, int]]) -> None:
+        self._guard: Final = guard
+        self._slots: Final = slots
+        self._log: Final = log
+        self._ops: Final = ops
+
+    def __call__(self, session: Session, actor: str | None, reqs: Sequence[Request], rid: str) -> list[Response]:
+        if session.client != RELAY_CLASS:
+            raise ApiError("denied", {"why": "class"})
+        self._guard.authorize_rule(session, actor, RELAY_RULE)
+        out = [Response(r.id, error=ApiError("unknown_op", {"op": clip(r.method)}))
+               for r in reqs if r.method not in self._ops]
+        sent = [r for r in reqs if r.method in self._ops]
+        if sent:
+            out.extend(self._send(cast(str, actor), sent, rid))
+        return out
+
+    def _send(self, actor: str, reqs: Sequence[Request], rid: str) -> list[Response]:
+        slot = cast(int, reqs[0].meta.to)
+        acts = {r.id for r in reqs if self._ops[r.method][0] == "act"}
+        limit = max(self._ops[r.method][1] for r in reqs)
+        asked = max(timeouts.call_ms(r.meta.dl) for r in reqs)
+        wait = max(1, min(limit, asked) - RELAY_SPARE_MS)
+        wire = [Request(r.method, r.params, Meta(actor, r.meta.idem, wait, reqlog.origin(PART, r.id or 0)), r.id)
+                for r in reqs]
+        line = frame.dump(wire[0].to_wire() if len(wire) == 1 else [w.to_wire() for w in wire])[:-1].decode("utf-8")
+        try:
+            got = _answers(self._slots.relay(slot, line, bool(acts), wait))
+        except ApiError as e:
+            got = {r.id: Response(r.id, error=e.copy()) for r in reqs}
+        out = [got.get(r.id) or Response(r.id, error=ApiError("internal", {"via": "gateway", "why": "reply"}))
+               for r in reqs]
+        for r, resp in zip(reqs, out):
+            if r.id in acts:
+                self._logged(actor, r.method, slot, resp, rid)
+        return out
+
+    def _logged(self, actor: str, op: str, slot: int, resp: Response, rid: str) -> None:
+        try:
+            self._log.write(actor, op, target=f"slot:{slot}", outcome="ok" if resp.error is None else resp.error.name,
+                            req=rid)
+        except Exception:                                # noqa: BLE001 — ответ уже есть: без строки, но с ним
+            log.exception("%s: запись о действии на шлюзе не сделана", op)
+
+
+def _answers(line: str) -> dict[int | None, Response]:
+    """Строка ответа шлюза → ответы по номерам; не разбирается — пусто (каждому — `internal`)."""
+    try:
+        got = frame.parse(line.encode("utf-8"))
+    except ApiError:
+        log.warning("ответ шлюза на вызов агента не разобран")
+        return {}
+    items = got if isinstance(got, list) else [got]
+    return {i.id: i for i in items if isinstance(i, Response)}
 
 
 def _refuse(built: Assembled) -> Refuse:

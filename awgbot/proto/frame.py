@@ -7,7 +7,10 @@
     извещение  запрос без "id" — ответа не ждут
 
 Служебный раздел `"@"` в `params` — актор, ключ идемпотентности, потолок
-времени, идентификатор для журнала, число приложенных дескрипторов. Имя `@`
+времени, идентификатор для журнала, число приложенных дескрипторов, адресат.
+Адресат (`to`) — номер слота шлюза: запрос с ним исполняет не получатель, а агент
+шлюза этого слота (получатель отдаёт его каналу слота, `agent/serve.py`); без
+адресата — сам получатель. Имя `@`
 не может быть именем аргумента Python, так что с сигнатурой не столкнётся. У
 ответа с дескрипторами раздел `"@"` стоит рядом с `result`.
 """
@@ -25,6 +28,7 @@ MAX_BATCH: Final[int] = 64              # запросов в пачке
 MAX_FDS: Final[int] = 16                # дескрипторов при одном сообщении
 MAX_CONTAINERS: Final[int] = 1 << 16    # объектов и списков в строке: пустой занимает в памяти в десятки раз больше своих двух байт
 MAX_ID: Final[int] = 10 ** 12 - 1       # номер запроса: двенадцать цифр — столько держит звено идентификатора журнала
+MAX_TO: Final[int] = 64                 # адресат — номер слота шлюза (потолок номера — `slots.model.SlotId`)
 META: Final[str] = "@"
 
 _METHOD = re.compile(r"[a-z][a-z0-9_]{0,31}(\.[a-z][a-z0-9_]{0,31}){0,3}")
@@ -43,6 +47,7 @@ class Meta:
     dl: int | None = None         # потолок времени вызова, мс
     rid: str | None = None        # идентификатор для журнала: «b17», «b17>a52»
     fds: int = 0                  # сколько дескрипторов приложено к сообщению
+    to: int | None = None         # адресат: номер слота шлюза, чей агент исполняет запрос
 
     def to_wire(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -56,6 +61,8 @@ class Meta:
             out["rid"] = self.rid
         if self.fds:
             out["fds"] = self.fds
+        if self.to is not None:
+            out["to"] = self.to
         return out
 
     @classmethod
@@ -64,10 +71,10 @@ class Meta:
             return cls()
         if type(wire) is not dict:
             raise ApiError("frame", {"why": "meta"})
-        extra = set(wire) - {"actor", "idem", "dl", "rid", "fds"}
+        extra = set(wire) - {"actor", "idem", "dl", "rid", "fds", "to"}
         if extra:
             raise ApiError("frame", {"why": "meta_extra", "key": clip(sorted(extra, key=str)[0])})
-        actor, idem, dl, rid, fds = (wire.get(k) for k in ("actor", "idem", "dl", "rid", "fds"))
+        actor, idem, dl, rid, fds, to = (wire.get(k) for k in ("actor", "idem", "dl", "rid", "fds", "to"))
         if actor is not None and (type(actor) is not str or not 0 < len(actor) <= 96):
             raise ApiError("frame", {"why": "actor"})
         if idem is not None and (type(idem) is not str or _IDEM.fullmatch(idem) is None):
@@ -80,7 +87,9 @@ class Meta:
             fds = 0
         if not _is_int(fds) or not 0 <= fds <= MAX_FDS:
             raise ApiError("frame", {"why": "fds"})
-        return cls(actor, idem, dl, rid, fds)
+        if to is not None and (not _is_int(to) or not 1 <= to <= MAX_TO):
+            raise ApiError("frame", {"why": "to"})
+        return cls(actor, idem, dl, rid, fds, to)
 
     def checked(self) -> "Meta":
         """Та же проверка, что у получателя, — до отправки: отказ `frame` виден сразу и у себя."""

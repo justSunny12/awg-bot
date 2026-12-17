@@ -25,6 +25,10 @@ core, …}`); прочее — `internal` с записью в журнал ис
 вызывающий не назвал свой потолок. Исполнитель начатое не прерывает, но о
 превышении своего класса пишет в журнал.
 
+Запрос с адресатом (`Meta.to` — слот шлюза) исполнитель не исполняет: после привета и проверки актора его (и пачку
+целиком) получает крюк `forward` (у сервера — `agent/serve.py`). Крюка нет, адресаты в пачке разные, запрос с
+адресатом — извещение или с дескрипторами — отказ `frame{why: to}`: ни местного исполнения, ни догадки, кому.
+
 Ключей API нет: у `Session` нет актора ключа, привет ключа не принимает; актора
 называет запрос, а вправе ли класс его назвать — правило `actor_rules`.
 """
@@ -32,11 +36,8 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import hashlib
-import json
 import itertools
 import logging
-import os
 import threading
 import time
 from dataclasses import dataclass
@@ -49,9 +50,8 @@ from awgbot.proto.errors import ApiError, RemoteError, clip
 from awgbot.proto.frame import Request, Response
 from awgbot.proto.hello import Greeter
 from awgbot.proto.ops import OpKind, kind_of, ops_of, same_signature, secret_of, time_ms
-from awgbot.proto.idem import IdemStore, MemoryIdem, Outcome
-from awgbot.proto import masks
-from awgbot.proto.transport.fds import close_all
+from awgbot.proto.idem import IdemStore, MemoryIdem, Outcome, fingerprint
+from awgbot.proto.transport.fds import close_all, is_open
 from awgbot.proto.types import SHAPES, Actor
 
 log = logging.getLogger("awgbot.proto")
@@ -127,6 +127,8 @@ AuthorizeArgs = Callable[[Session, str | None, Op, Mapping[str, Any]], None]
 OnAct = Callable[[Call, Mapping[str, Any], Outcome], None]
 # исключение исполнителя → отказ клиенту; `None` — хук его не знает (тогда `internal`)
 Refuse = Callable[[BaseException], "ApiError | None"]
+# (сессия, актор, запросы одного адресата с номерами, идентификатор журнала) → ответы; `ApiError` — отказ всем
+Forward = Callable[[Session, "str | None", Sequence[Request], str], list[Response]]
 
 
 class Dispatcher:
@@ -136,7 +138,7 @@ class Dispatcher:
                  idem: IdemStore | None = None,
                  on_act: OnAct | None = None,
                  read_scope: Callable[[], ContextManager[None]] | None = None,
-                 refuse: Refuse | None = None) -> None:
+                 refuse: Refuse | None = None, forward: Forward | None = None) -> None:
         """`classes` — классы клиентов исполнителя; `primary` — те из них, кому
         открыта операция без записи в реестре (остальным — только названное
         явно). `actor_rules` — кто какого актора вправе назвать
@@ -148,7 +150,8 @@ class Dispatcher:
         для тех, кого пропустило первое. `read_scope` —
         одна читающая транзакция на пачку чтений. `refuse` — хук отказов
         исполнителя: исключение метода, которое он узнал, уходит клиенту его
-        отказом (`None` — любое такое исключение — `internal`). `greeter=None` —
+        отказом (`None` — любое такое исключение — `internal`). `forward` — исполнитель запросов с адресатом
+        (`None` — адресата у этого исполнителя нет: отказ `frame{why: to}`). `greeter=None` —
         только для исполнителя без соединений (вызов в процессе в тестах)."""
         if not primary <= classes:
             raise TypeError(f"основные классы {sorted(primary - classes)} не из классов исполнителя")
@@ -162,6 +165,7 @@ class Dispatcher:
         self._on_act: Final = on_act
         self._read_scope: Final = read_scope
         self._refuse: Final = refuse
+        self._forward: Final = forward
         self._ops: dict[str, Op] = {}
         self._unsaved: set[tuple[str, str]] = set()      # ключи исполненных действий, чей исход записать не удалось
         self._sparse: Final = reqlog.Sparse(log)
@@ -282,6 +286,16 @@ class Dispatcher:
             return refuse(ApiError("frame", {"why": "fd_in_batch"}))
         if any(r.method == "hello" for r in reqs):
             return refuse(ApiError("frame", {"why": "hello_in_batch"}))
+        if any(r.meta.to is not None for r in reqs):
+            rid = self._rid(session, reqs[0])
+            with reqlog.request(rid):
+                try:
+                    return [r for r in self._addressed(session, reqs, rid) if r.id is not None]
+                except ApiError as e:
+                    return refuse(e)
+                except Exception:                                # noqa: BLE001 — граница провода
+                    log.exception("пачка с адресатом: сбой исполнителя")
+                    return refuse(ApiError("internal", {"rid": rid}))
         ops = [self._seen(session, r.method) for r in reqs]
         all_reads = all(op is not None and op.kind == "read" for op in ops)
         deadline = time.monotonic() + max(timeouts.call_ms(r.meta.dl) for r in reqs) / 1000
@@ -325,6 +339,11 @@ class Dispatcher:
             return self._hello(session, req), []
         if self._greeter is not None and not session.greeted:
             raise ApiError("denied", {"why": "hello"})
+        if req.meta.to is not None:
+            resp = self._addressed(session, [req], rid)[0]
+            if resp.error is not None:
+                raise resp.error
+            return resp.result, []
         op = self._seen(session, req.method)
         if op is None:
             if req.method in self._ops:                          # чужой класс: в журнал — редкой строкой на класс
@@ -356,7 +375,7 @@ class Dispatcher:
                 # действие под этим ключом исполнено, а его исход записать не удалось: второй раз не
                 # исполняем, чем кончилось — сказать не можем
                 raise ApiError("failed", {"why": "interrupted"})
-            kept = self._idem.begin(session.client, key, _print(req, op.codec.secret_types))
+            kept = self._idem.begin(session.client, key, fingerprint(req, op.codec.secret_types))
             if kept is not None:
                 return kept.unwrap(), []
         started = time.monotonic()
@@ -387,7 +406,7 @@ class Dispatcher:
         else:
             try:
                 if op.codec.fd_result:
-                    if not _open_fd(value):
+                    if not is_open(value):
                         raise ApiError("invalid", {"path": "$", "why": "fd"})
                     outcome, out_fds = Outcome(result=0), [value]
                 else:
@@ -431,6 +450,19 @@ class Dispatcher:
             outcome.unwrap()
         return outcome.result, out_fds
 
+    def _addressed(self, session: Session, reqs: Sequence[Request], rid: str) -> list[Response]:
+        """Крюку `forward` (шапка файла); ответ — на каждый запрос, под его номером."""
+        if self._greeter is not None and not session.greeted:
+            raise ApiError("denied", {"why": "hello"})
+        # адресату дескрипторы не едут (канал до шлюза — строки), извещению ответ не нужен — некуда и отдавать
+        if self._forward is None or any(r.id is None or r.meta.fds for r in reqs) or len({r.meta.to for r in reqs}) > 1:
+            raise ApiError("frame", {"why": "to"})
+        actors = {self._actor(session, r) for r in reqs}
+        if len(actors) != 1:
+            raise ApiError("denied", {"why": "actor"})
+        got = {r.id: r for r in self._forward(session, actors.pop(), reqs, rid)}
+        return [got.get(r.id) or Response(r.id, error=ApiError("internal", {"rid": rid})) for r in reqs]
+
     def _refused(self, op: str, e: Exception) -> ApiError | None:
         """Отказ хука `refuse` по исключению исполнителя; хука нет, он не узнал или сам упал — `None`."""
         if self._refuse is None:
@@ -464,26 +496,5 @@ class Dispatcher:
         return actor
 
 
-def _open_fd(value: object) -> bool:
-    """Открытый файловый дескриптор: целое и ядро его знает."""
-    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-        return False
-    try:
-        os.fstat(value)
-    except OSError:
-        return False
-    return True
-
-
-def _print(req: Request, secret: Mapping[str, Any] | None = None) -> str:
-    """Отпечаток запроса под ключом идемпотентности. Значения секретов (`WgPriv`, `Hidden()`) в него не
-    входят: отпечаток хранится сутки, а хэш короткой фразы перебирается; `secret` — аргументы с секретом и их
-    типы (`MethodCodec.secret_types`), пометкой заменяются только секретные листья. Повтор с другим секретом
-    под тем же ключом получает прежний исход — как повтор, у которого совпало всё, что в отпечатке."""
-    params = masks.printable(secret or {}, req.params)
-    body = json.dumps([req.method, params], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(body.encode("utf-8")).hexdigest()
-
-
-__all__ = ["Authorize", "AuthorizeArgs", "Call", "Dispatcher", "OnAct", "Op", "Refuse", "SHOWN_ONCE", "Session",
+__all__ = ["Authorize", "AuthorizeArgs", "Call", "Dispatcher", "Forward", "OnAct", "Op", "Refuse", "SHOWN_ONCE", "Session",
            "current_call"]

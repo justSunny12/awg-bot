@@ -36,6 +36,10 @@
 Пачка — `await link.batch(a.op.call(…), b.op.call(…))`: одна строка провода текущим соединением, только чтения
 класса «чтение» (у действия в пачке ключа нет, ожидание держало бы всю строку), ответы по порядку, на месте
 отказа — его `RemoteError`.
+
+Нажатие во вкладке шлюза исполняет агент шлюза: заглушка `link.of(Api, "модуль", to=слот)` и пачка
+`link.batch(…, to=слот)` несут адресат в конверте (`frame.Meta.to`), агент сервера отдаёт запрос шлюзу слота. Ключ,
+актор и сроки — те же; отказы канала — `unavailable{via: gateway, why}` от агента.
 """
 from __future__ import annotations
 
@@ -157,8 +161,9 @@ def _unsent(e: RemoteError) -> bool:
 class _Wire:
     """`Caller` над текущим соединением: ждёт его поднятия и повторяет неотправленное (`Link._held`)."""
 
-    def __init__(self, link: Link) -> None:
+    def __init__(self, link: Link, to: int | None = None) -> None:
         self._link: Final = link
+        self._to: Final = to
 
     @property
     def via(self) -> str:
@@ -174,7 +179,8 @@ class _Wire:
             _, bridge = self._link.held_or_wait(method, began + min(self._link.ride, limit))
             left = max(0.001, until - time.monotonic())             # срок — на вызов целиком, вместе с ожиданием
             try:
-                return bridge.call(method, params, actor=actor, idem=key, dl=int(left * 1000) or 1, fds=fds)
+                return bridge.call(method, params, actor=actor, idem=key, dl=int(left * 1000) or 1, fds=fds,
+                                   to=self._to)
             except RemoteError as e:
                 if not _unsent(e) or time.monotonic() >= until:
                     raise
@@ -194,7 +200,7 @@ class Link:
         contract: Any = telegram_api.Ui                          # порт — протокол, `add` ждёт класс
         self._own.add(PORT, contract, port, only=SERVED)
         self._wire: Final = _Wire(self)
-        self._stubs: dict[tuple[type, str], Any] = {}
+        self._stubs: dict[tuple[type, str, int | None], Any] = {}
         # соединение меняет цикл событий, а ждут его нити вызовов: под замком — пара «соединение, мост» и флаг
         # «поднято»; замок не держится через `await`
         self._lock: Final = threading.Lock()
@@ -380,24 +386,26 @@ class Link:
             self._exit.set_result(code)
 
     # ── вызовы ───────────────────────────────────────────────────────────────
-    def of(self, api: Any, module: str) -> Any:
+    def of(self, api: Any, module: str, *, to: int | None = None) -> Any:
         """Асинхронная заглушка договора `api` модуля `module` у агента: актор — из контекста, действия
-        обновления — под его ключами. Заглушка строится раз на договор и модуль."""
-        known = self._stubs.get((api, module))
+        обновления — под его ключами. `to` — слот шлюза, чей агент исполняет вызовы (`None` — агент этой
+        установки). Заглушка строится раз на договор, модуль и адресат."""
+        known = self._stubs.get((api, module, to))
         if known is not None:
             return known
-        base = aremote(api, module, self._wire, actor=_actor.get)
+        base = aremote(api, module, self._wire if to is None else _Wire(self, to), actor=_actor.get)
         members: dict[str, Any] = {}
         for name, fn in wire_ops(api, module).items():
             method = getattr(base, name)
             keyed = kind_of(fn) == "act" and f"{module}.{name}" not in KEYLESS
             members[name] = staticmethod(_keyed(method) if keyed else method)
-        stub = self._stubs[(api, module)] = type(f"Agent{api.__name__}", (), members)()
+        stub = self._stubs[(api, module, to)] = type(f"Agent{api.__name__}", (), members)()
         return stub
 
-    async def batch(self, *calls: Call) -> list[Any]:
+    async def batch(self, *calls: Call, to: int | None = None) -> list[Any]:
         """Пачка чтений одной строкой; на месте отказа — его `RemoteError`. Действие или ожидание в пачке —
-        `ValueError` до отправки. Соединения нет — ждать его, как одиночный вызов."""
+        `ValueError` до отправки. Соединения нет — ждать его, как одиночный вызов. `to` — слот шлюза, чей агент
+        исполняет всю пачку (одним словом канала)."""
         for one in calls:
             if one.kind != "read" or one.dl > _READ_MS:
                 raise ValueError(f"{one.op}: only plain reads in a batch")
@@ -413,7 +421,7 @@ class Link:
                 got = await asyncio.to_thread(self.held_or_wait, "batch", ride)
             left = max(0.001, until - time.monotonic())
             try:
-                answers = await got[0].call_batch(wire, actor=_actor.get(), dl=int(left * 1000) or 1)
+                answers = await got[0].call_batch(wire, actor=_actor.get(), dl=int(left * 1000) or 1, to=to)
             except RemoteError as e:
                 if _unsent(e) and time.monotonic() < until:
                     continue                                     # строка не ушла: новым соединением

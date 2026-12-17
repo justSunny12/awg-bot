@@ -8,7 +8,8 @@
 - `registry.py` — живые сессии по слотам, вытеснение второй сессией;
 - `inbound.py` — обычная сессия: открытие, порядок первых слов, раздача слов (`Words`, `Rider`), закрытие;
 - `join.py` — сессия сопряжения (`Pairing`); `line.py` — «голая карточка»; `deliver.py` — слово `role`; `facts.py`
-  — канал чтением; `record.py` — записи о сессии в базе.
+  — канал чтением; `record.py` — записи о сессии в базе;
+- `calls.py` — вызов агента шлюза через сервер: слово `call` живой сессии слота, ожидание `ret`.
 
 **Как тест подаёт соединение слушателю.** Транспорт — аргумент сборки (`slots.build.build(…, transport=…)`, части —
 `Part(ctx, transport=…)`): объект с `listen(addr, port) -> Listener`, у `Listener` — `accept(timeout_s) -> Conn |
@@ -37,6 +38,7 @@ from awgbot.agent.slots import _slot
 from awgbot.agent.slots import jobs as slot_jobs
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.channel import deliver, facts, record
+from awgbot.agent.slots.channel.calls import Calls
 from awgbot.agent.slots.channel.inbound import emit
 from awgbot.agent.slots.channel.registry import Registry
 from awgbot.agent.slots.channel.server import Server
@@ -62,7 +64,9 @@ class Part:
         self._ctx: Final = ctx
         self._reg: Final = Registry()
         self._role_lock: Final = threading.Lock()
-        self._server: Final = Server(ctx, transport if transport is not None else Tcp(), self._reg, self._role_to)
+        self._calls: Final = Calls(ctx, self._reg)
+        self._server: Final = Server(ctx, transport if transport is not None else Tcp(), self._reg, self._role_to,
+                                     self._calls)
         self._ticks = 0
 
     # ── чтения ───────────────────────────────────────────────────────────────
@@ -111,6 +115,9 @@ class Part:
         # вид только фазы сопряжения (отказ, код, секреты заявки) обычной сессии не идёт — как в 4.2.0
         sess = joined if joined is not None or "live" not in phase else self._reg.live(slot)
         return sess is not None and emit(self._ctx, sess, ((kind, body),))
+
+    def relay(self, slot: SlotId, line: str, act: bool, wait_ms: int) -> str:
+        return self._calls.call(int(slot), line, act, wait_ms / 1000)
 
     def role(self, slot: SlotId | None) -> None:
         targets = [s for s in (self._reg.live(slot),) if s is not None] if slot is not None else \

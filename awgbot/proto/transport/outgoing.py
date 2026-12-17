@@ -77,20 +77,21 @@ class Outgoing:
 
     # ── вызовы ───────────────────────────────────────────────────────────────
     async def call(self, method: str, params: Mapping[str, Any] | None = None, *, actor: str | None = None,
-                   idem: str | None = None, dl: int | None = None, fds: Sequence[int] = ()) -> Result:
+                   idem: str | None = None, dl: int | None = None, fds: Sequence[int] = (),
+                   to: int | None = None) -> Result:
         try:
-            return await self._call(method, params, actor, idem, dl, fds)
+            return await self._call(method, params, actor, idem, dl, fds, to)
         except ApiError as e:
             raise as_remote(e, self._via()) from None
 
     async def _call(self, method: str, params: Mapping[str, Any] | None, actor: str | None,
-                    idem: str | None, dl: int | None, fds: Sequence[int]) -> Result:
+                    idem: str | None, dl: int | None, fds: Sequence[int], to: int | None = None) -> Result:
         if self._closed():
             raise ApiError("unavailable", {"why": "closed"})
         check_outgoing(method, fds, self._via())
         ident = next(self._ids)
         limit = timeouts.call_ms(dl)
-        meta = Meta(actor, idem, limit, reqlog.origin(self._part, ident), len(fds)).checked()
+        meta = Meta(actor, idem, limit, reqlog.origin(self._part, ident), len(fds), to).checked()
         line = frame.dump(Request(method, dict(params or {}), meta, ident).to_wire())
         waiter: Waiter = asyncio.get_running_loop().create_future()
         self._waiting[ident] = waiter
@@ -119,13 +120,14 @@ class Outgoing:
             raise ApiError("unavailable", {"why": "write", "os": str(e)[:120]}) from None
 
     async def call_batch(self, calls: Sequence[BatchCall], *, actor: str | None = None,
-                         dl: int | None = None) -> list[Any]:
+                         dl: int | None = None, to: int | None = None) -> list[Any]:
         try:
-            return await self._call_batch(calls, actor, dl)
+            return await self._call_batch(calls, actor, dl, to)
         except ApiError as e:
             raise as_remote(e, self._via()) from None
 
-    async def _call_batch(self, calls: Sequence[BatchCall], actor: str | None, dl: int | None) -> list[Any]:
+    async def _call_batch(self, calls: Sequence[BatchCall], actor: str | None, dl: int | None,
+                          to: int | None = None) -> list[Any]:
         if self._closed():
             raise ApiError("unavailable", {"why": "closed"})
         if not 0 < len(calls) <= frame.MAX_BATCH:
@@ -137,7 +139,7 @@ class Outgoing:
         for method, params in calls:
             check_outgoing(method, (), self._via())
             ident = next(self._ids)
-            meta = Meta(actor, None, limit, reqlog.origin(self._part, ident), 0).checked()
+            meta = Meta(actor, None, limit, reqlog.origin(self._part, ident), 0, to).checked()
             wire.append(Request(method, dict(params), meta, ident).to_wire())
             idents.append(ident)
         line = frame.dump(wire)

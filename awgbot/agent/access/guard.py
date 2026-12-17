@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final, Mapping, TypeGuard
 
 from awgbot.agent.access._core import Core, denied, via_of
-from awgbot.agent.access.model import ADAPTERS, ADMINS, NO_RULE, OWNER, ROLE, VIA
+from awgbot.agent.access.model import ADAPTERS, ADMINS, NO_RULE, OWNER, ROLE, VIA, Rule
 
 if TYPE_CHECKING:
     from awgbot.proto.dispatch import Op, Session       # диспетчер тянет транспорт — модулю нужны только имена типов
@@ -36,6 +36,9 @@ class Guard:
         rule = self._core.rules.get(op.name)
         if rule is None:
             raise denied(NO_RULE)
+        self.authorize_rule(session, actor, rule)
+
+    def authorize_rule(self, session: "Session", actor: str | None, rule: Rule) -> None:
         if actor is None:
             raise denied(ROLE)
         if not rule.anyone:

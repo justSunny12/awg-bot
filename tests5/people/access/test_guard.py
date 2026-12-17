@@ -287,3 +287,22 @@ def test_the_target_for_the_action_log(world):
     assert g.target_of("toy.own_profile", {"profile": 12}) == "profile:12"
     assert g.target_of("toy.any_device", {"device": 40}) == "device:40"
     assert g.target_of("toy.chat_act", {}) == ""
+
+
+# ── сверка по названному правилу (запрос с адресатом на сервере) ───────────────
+
+@pytest.mark.parametrize("actor, want", [("telegram:100", None), ("telegram:500", ("denied", "role")),
+                                         (STRANGER_TG, ("denied", "role")), (None, ("denied", "role")),
+                                         ("cli:root", ("denied", "via"))])
+def test_a_named_rule_is_checked_like_the_rule_of_an_operation(world, actor, want):
+    """`authorize_rule` — те же отказы, что у `authorize`: администратор из чата проходит, прочие — `role`,
+    администратор с терминала — `via` (правило открыто только чату)."""
+    from awgbot.agent.access.model import ADMINS, CHAT, Rule
+    from awgbot.proto.dispatch import Session
+    rule = Rule(roles=ADMINS, via=CHAT)
+    if want is None:
+        world.authorize_rule(Session("bot"), actor, rule)
+        return
+    with pytest.raises(ApiError) as e:
+        world.authorize_rule(Session("bot"), actor, rule)
+    assert _why(e) == want

@@ -62,3 +62,14 @@ def dup_all(fds: Iterable[int]) -> list[int]:
         close_all(out)
         raise
     return out
+
+
+def is_open(value: object) -> bool:
+    """Открытый файловый дескриптор: целое и ядро его знает."""
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        return False
+    try:
+        os.fstat(value)
+    except OSError:
+        return False
+    return True

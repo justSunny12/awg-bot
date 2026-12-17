@@ -206,6 +206,14 @@ class Api(Protocol):
         `False` — шлюз не на связи (у слота чужой линии сессии нет); очереди нет. Вид не из этих семейств или тело не
         по форме — `invalid`, и раньше вопроса «на связи ли»: слово не по форме отказывает и без сессии."""
 
+    @act
+    @internal
+    def relay(self, slot: SlotId, line: str, act: bool, wait_ms: int) -> str:
+        """Вызов агента шлюза слота через канал (провод агента сервера — для запроса с адресатом): строка провода
+        агента одним словом шлюзу, ответ — строкой из его ответного слова, не позже `wait_ms`. `act` — в строке есть
+        действие. Отказы — `unavailable{via: gateway, why: no_slot | line | offline | closed | timeout}` (без
+        ожидания, где это ясно до отправки), строка длиннее предела слова — `limit{why: line}`."""
+
     # ── локальные сети за шлюзом ─────────────────────────────────────────────
     @read
     @rule(ADMINS)
@@ -443,7 +451,7 @@ _READS: Final = frozenset({"list", "get", "can_add", "base_link", "by_device", "
                            "join_command", "join_peek", "candidates", "bot", "token_slots", "old_uplink", "fw_links",
                            "channel_ports", "trusted_addresses"})
 _ACTS: Final = frozenset({"base_link_put", "label", "remove", "device_put", "ping", "rekey", "rekey_cancel", "channel_touch",
-                          "say", "lan_nets", "lan_mode", "feeds_put", "smb_sync",
+                          "say", "relay", "lan_nets", "lan_mode", "feeds_put", "smb_sync",
                           "keep_device_moved", "join_issue", "join_code", "join_cancel", "join_bot_put", "bot_put"})
 # модуль есть только в сборке сервера
 SERVED: Final = {"server": _READS | _ACTS}

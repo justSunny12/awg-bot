@@ -397,17 +397,18 @@ class Peer:
 
     # ── свои вызовы ──────────────────────────────────────────────────────────
     async def call(self, method: str, params: Mapping[str, Any] | None = None, *, actor: str | None = None,
-                   idem: str | None = None, dl: int | None = None, fds: Sequence[int] = ()) -> Result:
+                   idem: str | None = None, dl: int | None = None, fds: Sequence[int] = (),
+                   to: int | None = None) -> Result:
         """Вызвать операцию соседа. Любой отказ — `RemoteError`: сосед отказал —
         с его кодом; пропал — `unavailable`; не ответил за потолок (запись в
-        счёт) — `timeout`."""
-        return await self._calls.call(method, params, actor=actor, idem=idem, dl=dl, fds=fds)
+        счёт) — `timeout`. `to` — адресат запроса (`frame.Meta.to`)."""
+        return await self._calls.call(method, params, actor=actor, idem=idem, dl=dl, fds=fds, to=to)
 
     async def call_batch(self, calls: Sequence[BatchCall], *, actor: str | None = None,
-                         dl: int | None = None) -> list[Any]:
+                         dl: int | None = None, to: int | None = None) -> list[Any]:
         """Пачка вызовов одной строкой (экрану — несколько чтений одним обходом).
-        Ответы — в порядке запросов; на месте отказанного — его `RemoteError`."""
-        return await self._calls.call_batch(calls, actor=actor, dl=dl)
+        Ответы — в порядке запросов; на месте отказанного — его `RemoteError`. `to` — адресат всех запросов."""
+        return await self._calls.call_batch(calls, actor=actor, dl=dl, to=to)
 
     async def notify(self, method: str, params: Mapping[str, Any] | None = None) -> None:
         """Извещение: ответа не ждут. Что сосед заведомо не примет (имя, размер),

@@ -45,7 +45,7 @@ WIRE_WHY: Final[Mapping[str, frozenset[str]]] = {
         "meta", "meta_extra", "actor", "idem", "dl", "rid", "fds", "message", "jsonrpc", "id", "request_extra",
         "method", "params", "result_xor_error", "response_extra", "error", "response_id", "batch_size", "batch",
         "fd_in_batch", "hello_in_batch", "hello_not_request", "fds_short", "fds_unclaimed", "fd_in_notice",
-        "result_fd",
+        "result_fd", "to",
     }),
     "invalid": frozenset({
         # кодек

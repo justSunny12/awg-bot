@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Mapping, Protocol
 
-from awgbot.agent.access.model import (Who,
+from awgbot.agent.access.model import (Rule, Who,
                                        internal, rule)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Actor
@@ -59,6 +59,10 @@ class Guard(Protocol):
         """До разбора аргументов. Нет правила — `denied{no_rule}`; нет актора, операция для своих
         или нет роли — `denied{role}`; не тот поставщик — `denied{via}` (слышит только тот, у кого
         роль есть)."""
+
+    def authorize_rule(self, session: "Session", actor: str | None, rule: Rule) -> None:
+        """Те же проверки и те же отказы, что у `authorize`, по названному правилу, а не по правилу операции этой
+        роли: так провод агента сервера сверяет запрос с адресатом (операция исполняется не здесь, у шлюза)."""
 
     def authorize_args(self, session: "Session", actor: str | None, op: "Op", kwargs: Mapping[str, object]) -> None:
         """После разбора аргументов — правило владения. Цель чужая, её нет или аргумент не номер —

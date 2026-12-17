@@ -14,7 +14,7 @@ from awgbot.agent.people import api as people_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.users import api as users_api
 from awgbot.proto.codec import MethodCodec, SchemaError, secret_in
-from awgbot.proto.dispatch import _print
+from awgbot.proto.idem import fingerprint
 from awgbot.proto.ops import kind_of, ops_of, secret_of
 from awgbot.proto.frame import Request
 
@@ -45,7 +45,7 @@ def test_the_admin_code_is_a_secret_by_its_type_not_by_a_mark():
 def test_a_claimed_code_is_not_in_the_print_of_the_repeat():
     codec = MethodCodec(identity_api.Api.claim, owner="identity")
     assert codec.secret_params == ("code",)
-    one = _print(Request("identity.claim", {"code": "CDUMMY00001", "label": "A"}), codec.secret_types)
-    two = _print(Request("identity.claim", {"code": "CDUMMY00002", "label": "A"}), codec.secret_types)
-    other = _print(Request("identity.claim", {"code": "CDUMMY00001", "label": "B"}), codec.secret_types)
+    one = fingerprint(Request("identity.claim", {"code": "CDUMMY00001", "label": "A"}), codec.secret_types)
+    two = fingerprint(Request("identity.claim", {"code": "CDUMMY00002", "label": "A"}), codec.secret_types)
+    other = fingerprint(Request("identity.claim", {"code": "CDUMMY00001", "label": "B"}), codec.secret_types)
     assert one == two and one != other

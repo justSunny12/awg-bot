@@ -39,16 +39,18 @@ class Bridge:
         return self._via
 
     def call(self, method: str, params: Mapping[str, Any] | None = None, *, actor: str | None = None,
-             idem: str | None = None, dl: int | None = None, fds: Sequence[int] = ()) -> Result:
+             idem: str | None = None, dl: int | None = None, fds: Sequence[int] = (),
+             to: int | None = None) -> Result:
         """Любой отказ — `RemoteError` с `via` моста: соединение закрыто или цикл остановлен — `unavailable`,
-        ответа нет за срок вызова с запасом — `timeout`. Из потока цикла соединения — `RuntimeError`."""
+        ответа нет за срок вызова с запасом — `timeout`. Из потока цикла соединения — `RuntimeError`. `to` —
+        адресат запроса (`frame.Meta.to`)."""
         try:
             running: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
         except RuntimeError:                                     # поток без цикла событий — обычный случай
             running = None
         if running is self._loop:
             raise RuntimeError(f"{method}: синхронный вызов из цикла событий соединения ждал бы сам себя")
-        coro = self._peer.call(method, params, actor=actor, idem=idem, dl=dl, fds=fds)
+        coro = self._peer.call(method, params, actor=actor, idem=idem, dl=dl, fds=fds, to=to)
         try:
             future = asyncio.run_coroutine_threadsafe(coro, self._loop)
         except RuntimeError:                                     # цикл закрыт: соединения больше нет

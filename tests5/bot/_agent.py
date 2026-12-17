@@ -9,7 +9,7 @@
 
 Что видит тест: кто звал какую операцию (`actors` — пары «операция, актор», в порядке прихода), какие ключи
 действий пришли (`keys` — `актор|ключ`, как их видит диспетчер), сколько пачек, какого размера и с каким
-сроком (`batches`, `batch_dls`),
+сроком (`batches`, `batch_dls`), запросы с адресатом (`targets` — операции и слоты по вызову крюка),
 что бот ответил на `bot.identity` при каждом приветствии (`named`). Ключи держит `MemoryIdem` — повтор под тем
 же ключом получает прежний исход, а подставной модуль второй раз не зовётся. Класс соединения — `bot` для своего
 uid (бот в тесте — тот же процесс); правила акторов и доли потоков — те же, что у агента (`agent/serve.py`).
@@ -17,6 +17,7 @@ uid (бот в тесте — тот же процесс); правила акт
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import functools
 import os
 import shutil
@@ -123,6 +124,7 @@ class Agent:
         self.keys: list[str] = []
         self.batches: list[int] = []
         self.batch_dls: list[int | None] = []                    # срок, с которым пришла каждая пачка, мс
+        self.targets: list[list[tuple[str, int | None]]] = []    # запросы с адресатом: по вызову крюка — операции и слоты
         self.named: list[Any] = []                               # ответ бота на `bot.identity` или его отказ
         self.peers: list[Peer] = []
         self._idem = _Keys(self.keys)
@@ -141,10 +143,20 @@ class Agent:
 
     def _dispatcher(self) -> Dispatcher:
         out = _Dispatcher(self.batches, self.batch_dls, classes=frozenset({"bot"}), primary=frozenset({"bot"}), greeter=self.greeter,
-                          actor_rules={"bot": ACTORS["bot"]}, authorize=self._authorize, idem=self._idem)
+                          actor_rules={"bot": ACTORS["bot"]}, authorize=self._authorize, idem=self._idem,
+                          forward=lambda session, actor, reqs, rid: self._forward(out, session, reqs))
         for name, api, found in self._modules:
             out.add(name, api, serving(api, name, found))
         return out
+
+    def _forward(self, disp: Dispatcher, session: Session, reqs: Sequence[Request]) -> list[Response]:
+        """Запросы с адресатом: записать операции и слоты, исполнить теми же подставными модулями без адресата."""
+        self.targets.append([(r.method, r.meta.to) for r in reqs])
+        plain = [dataclasses.replace(r, meta=dataclasses.replace(r.meta, to=None)) for r in reqs]
+        if len(plain) == 1:
+            resp, _ = disp.handle(session, plain[0])
+            return [] if resp is None else [resp]
+        return disp.handle_batch(session, plain)
 
     async def start(self) -> None:
         own = os.getuid()

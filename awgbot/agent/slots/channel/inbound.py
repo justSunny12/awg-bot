@@ -8,7 +8,8 @@
 документ, линк, сопряжение, смена ключей (её слова, собранные первым шагом), затем верхние (`Rider.opened`:
 набор обновлений, резервная копия, переход). Порядок тот же, что у 4.2.0.
 
-Слова шлюза — по виду: проба `ping` — ответ `pong` самим каналом; часть, назвавшая вид (`Words.kinds`; тело — с `ts`
+Слова шлюза — по виду: проба `ping` — ответ `pong` самим каналом; ответ на вызов агента `ret` — самому каналу
+(`calls.py`); часть, назвавшая вид (`Words.kinds`; тело — с `ts`
 конверта), иначе верхний модуль семейства вида (`Rider.family`).
 Ответные слова уходят той же сессии сразу и по порядку. Незнакомый вид (и вид без исполнителя) — строка журнала раз на вид за сессию; обязательное поле не по форме — слово отброшено строкой
 журнала, сессия цела. Сбой части на слове — отказ сессии (строка журнала), а не падение слушателя: шлюз придёт
@@ -24,6 +25,7 @@ from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out, Words
 from awgbot.agent.slots.needs import Rider
 from awgbot.agent.slots.channel import line as line_state
+from awgbot.agent.slots.channel.calls import Calls
 from awgbot.agent.slots.channel import record
 from awgbot.agent.slots.channel.registry import Registry
 from awgbot.agent.slots.channel.session import Ended, Sess
@@ -38,8 +40,9 @@ log = logging.getLogger("awgbot.agent.slots")
 
 # части, чьи слова возит канал, в порядке «что шлюзу сразу» после `role`; смена ключей — первым шагом и последней
 PARTS = ("gw", "cfg", "join", "rekey")
-# слова шлюза — самому каналу (проба жизни сервера): часть, назвавшая такое, — ошибка сборки, а не выбор «кто первый»
-OWN = frozenset({"ping"})
+# слова шлюза — самому каналу (проба жизни сервера, ответ на вызов агента): часть, назвавшая такое, — ошибка сборки,
+# а не выбор «кто первый»
+OWN = frozenset({"ping", "ret"})
 
 
 def providers(ctx: Ctx) -> list[tuple[str, Words]]:
@@ -103,7 +106,7 @@ def unknown(sess: Sess, kind: object) -> None:
     log.info("slots: слот %s прислал незнакомое %r — пропускаю", sess.slot, name)
 
 
-def run(ctx: Ctx, reg: Registry, sess: Sess, hello: Message, role: Callable[[Sess], bool]) -> None:
+def run(ctx: Ctx, reg: Registry, sess: Sess, hello: Message, role: Callable[[Sess], bool], calls: Calls) -> None:
     """Обычная сессия от принятого `hello` до конца (в потоке соединения)."""
     slot = SlotId(sess.slot)
     parts: list[tuple[str, Words]] = []
@@ -128,11 +131,12 @@ def run(ctx: Ctx, reg: Registry, sess: Sess, hello: Message, role: Callable[[Ses
             ups = riders(ctx)
             if not _open(ctx, sess, hello, parts, ups, role):
                 return
-        _loop(ctx, sess, table(ctx, parts), ups)
+        _loop(ctx, sess, table(ctx, parts), ups, calls)
     except Exception as e:                                # noqa: BLE001 — сбой части — отказ сессии, не слушателя
         log.warning("slots: сессия слота %s закрыта сбоем: %s", slot, e)
     finally:
         sess.close()
+        calls.closed(sess)
         with reg.turn(slot):
             # вытесненная сессия своего закрытия не пишет и частям не сообщает: слот уже у новой; новая, что сама не
             # открылась (отказ базы, сбой частей), закрывает за вытесненную — иначе запись о сессии и память частей
@@ -168,7 +172,7 @@ def _open(ctx: Ctx, sess: Sess, hello: Message, parts: Sequence[tuple[str, Words
     return True
 
 
-def _loop(ctx: Ctx, sess: Sess, by_kind: Mapping[str, Words], ups: Sequence[Rider]) -> None:
+def _loop(ctx: Ctx, sess: Sess, by_kind: Mapping[str, Words], ups: Sequence[Rider], calls: Calls) -> None:
     slot = SlotId(sess.slot)
     while sess.alive:
         try:
@@ -192,6 +196,9 @@ def _loop(ctx: Ctx, sess: Sess, by_kind: Mapping[str, Words], ups: Sequence[Ride
             # проба шлюза: молчание на неё шлюз сочтёт отказом сервера и порвёт сессию
             if not emit(ctx, sess, (("pong", {}),)):
                 return
+            continue
+        if msg.kind == "ret":
+            calls.ret(sess, msg.body)
             continue
         words = by_kind.get(msg.kind)
         if words is not None:

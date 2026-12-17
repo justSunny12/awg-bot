@@ -153,6 +153,9 @@ class Slots:
     def say(self, slot: SlotId, kind: Kind, body: Mapping[str, Json]) -> bool:
         return self._ctx.parts.channel.say(slot, kind, body)
 
+    def relay(self, slot: SlotId, line: str, act: bool, wait_ms: int) -> str:
+        return self._ctx.parts.channel.relay(slot, line, act, wait_ms)
+
     # ── документ ─────────────────────────────────────────────────────────────
     def cfg(self, slot: SlotId) -> Cfg:
         return self._ctx.parts.cfg.cfg(slot)

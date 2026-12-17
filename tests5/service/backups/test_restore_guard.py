@@ -27,7 +27,8 @@ from awgbot.agent.backups.model import FileName, Inspection, Phrase
 from awgbot.agent.serve import ACTORS, CLASSES
 from awgbot.agent.wire.gwchan import relay
 from awgbot.proto.codec import MethodCodec, SchemaError, secret_in
-from awgbot.proto.dispatch import Dispatcher, _print
+from awgbot.proto.dispatch import Dispatcher
+from awgbot.proto.idem import fingerprint
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.frame import Request
 from awgbot.proto.idem import MemoryIdem, Outcome
@@ -112,13 +113,13 @@ def test_no_hidden_value_reaches_the_print_of_any_operation():
             seen.add(f"{module}.{name}")
             other = [p.name for p in codec.params if p.name not in codec.secret_params]
             base = {p: "DUMMY" for p in other}
-            one = _print(Request(f"{module}.{name}", {**base, **{p: "DUMMY-one" for p in codec.secret_params}}),
+            one = fingerprint(Request(f"{module}.{name}", {**base, **{p: "DUMMY-one" for p in codec.secret_params}}),
                          codec.secret_types)
-            two = _print(Request(f"{module}.{name}", {**base, **{p: "DUMMY-two" for p in codec.secret_params}}),
+            two = fingerprint(Request(f"{module}.{name}", {**base, **{p: "DUMMY-two" for p in codec.secret_params}}),
                          codec.secret_types)
             assert one == two, f"{module}.{name}: секрет в отпечатке повтора"
             if other:
-                moved = _print(Request(f"{module}.{name}", {**base, other[0]: "DUMMY-other"}), codec.secret_types)
+                moved = fingerprint(Request(f"{module}.{name}", {**base, other[0]: "DUMMY-other"}), codec.secret_types)
                 assert moved != one, f"{module}.{name}: отпечаток не различает поле {other[0]}"
     assert {"backups.inspect", "backups.phrase_set"} <= seen, f"секреты договора копий не найдены: {sorted(seen)}"
     assert len(seen) >= 4, f"операций с секретом подозрительно мало — проверка пуста: {sorted(seen)}"
@@ -201,9 +202,9 @@ def test_only_the_secret_leaves_are_out_of_the_print_of_any_operation():
                 params[p.name], sub = (0, [((), False)]) if hints[p.name] is Fd else _sample(hints[p.name])
                 leaves += [(p.name, path, secret) for path, secret in sub]
             op = f"{module}.{name}"
-            base = _print(Request(op, params), codec.secret_types)
+            base = fingerprint(Request(op, params), codec.secret_types)
             for pname, path, secret in leaves:
-                moved = _print(Request(op, {**params, pname: _moved(params[pname], path)}), codec.secret_types)
+                moved = fingerprint(Request(op, {**params, pname: _moved(params[pname], path)}), codec.secret_types)
                 where = ".".join(str(x) for x in (pname, *path))
                 if secret:
                     assert moved == base, f"{op}: секрет {where} в отпечатке повтора"

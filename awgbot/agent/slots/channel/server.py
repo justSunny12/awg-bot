@@ -40,6 +40,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.channel import inbound, join, line, record
+from awgbot.agent.slots.channel.calls import Calls
 from awgbot.agent.slots.channel.registry import Registry
 from awgbot.agent.slots.channel.session import LINE_LIMIT, Sess, seq_of
 from awgbot.agent.slots.channel.transport import Conn, Listener, TooLong, Transport
@@ -69,11 +70,13 @@ Key = tuple[str, int]
 
 
 class Server:
-    def __init__(self, ctx: Ctx, transport: Transport, reg: Registry, role: Callable[[Sess], bool]) -> None:
+    def __init__(self, ctx: Ctx, transport: Transport, reg: Registry, role: Callable[[Sess], bool],
+                 calls: Calls) -> None:
         self._ctx: Final = ctx
         self._transport: Final = transport
         self._reg: Final = reg
         self._role: Final = role
+        self._calls: Final = calls
         self._lock: Final = threading.Lock()
         self._listeners: dict[Key, Listener] = {}
         self._threads: set[threading.Thread] = set()
@@ -256,6 +259,7 @@ class Server:
             conn.close()
         for sess in self._reg.all():
             sess.close()
+        self._calls.stop()
         # потоки соединений — сроком ожидания самих потоков (шагами), а не часами модуля: подставные часы теста
         # на остановке не идут
         for _ in range(int(STOP_WAIT_S / STOP_STEP_S)):
@@ -447,7 +451,7 @@ class Server:
         if hello is None:
             return
         sess.agent, sess.line = first.version, first.line
-        inbound.run(ctx, self._reg, sess, hello, self._role)
+        inbound.run(ctx, self._reg, sess, hello, self._role, self._calls)
 
     def _join_first(self, sess: Sess, raw: dict[str, Json], first: First | None) -> None:
         ctx = self._ctx
