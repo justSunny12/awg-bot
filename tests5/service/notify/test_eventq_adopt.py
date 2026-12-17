@@ -1,0 +1,129 @@
+"""Приём события шлюза модулем подписчиков (`notify.eventq.adopt`, `forget`): договор модуля над очередью ядра.
+
+Правила приёма (ключ повтора, пространство источника, годность записи, письма) проверяет ядро —
+`tests5/service/kernel/test_events_adopt.py`; здесь — что договор их доводит: модули шлюза из сборки, слот в строке,
+сводке и строке терминала, побудка подписчика, отказ формы, операции только у сервера.
+
+Цена ошибки: события двух шлюзов и сервера неотличимы в чате и в терминале; событие шлюза ждёт до срока опроса;
+сборка не назвала модули шлюза — всё от шлюза показывается запасным шаблоном; шлюз сам себе принимает события.
+"""
+from __future__ import annotations
+
+import json
+import threading
+
+import pytest
+
+from awgbot.agent.notify.eventq import api as eventq_api
+from awgbot.proto.errors import ApiError
+
+from . import _make
+from .test_eventq_delivery import Watched
+
+FOREIGN = ("gw.rekey",)
+SWITCHED = "evt_gateway_link_keys_switched"     # модуль gw.rekey: несрочное, без полей и нити
+UP = "evt_gateway_link_up"                       # модуль gw.mon — не назван сборкой
+OWN = "evt_gateway_link_keys_failed"             # своё событие сервера
+
+
+@pytest.fixture
+def st(tmp_path):
+    stand = _make.queue_stand(tmp_path, foreign=FOREIGN)
+    admin = _make.participant(1, _make.ADAPTER, roles=("admin",))
+    stand.people.add(admin, admin=True)
+    yield stand
+    stand.kernel.close()
+
+
+def _adopt(st, slot: int, key: str, kind: str = SWITCHED, fields: object = None, **kw) -> str:
+    return st.api.adopt(slot, key, kind, "", json.dumps(fields if fields is not None else {}), **kw)
+
+
+def test_an_adopted_event_comes_to_the_subscriber_with_its_slot_and_an_own_one_without(st):
+    assert _adopt(st, 3, "1:a") == "put"
+    assert _adopt(st, 3, "1:a") == "known"
+    st.emit(OWN)
+    events = st.api.wait("telegram", timeout_s=0).events
+    assert [(e.kind, e.slot, e.flaw) for e in events] == [(SWITCHED, 3, ""), (OWN, None, "")]
+
+
+def test_an_adopted_event_ends_the_wait_of_the_subscriber(st):
+    cond = Watched()
+    st.queue._ring._cond = cond
+    got: list[object] = []
+    waiter = threading.Thread(target=lambda: got.append(st.api.wait("telegram", timeout_s=25)), daemon=True)
+    waiter.start()
+    assert cond.waiting.wait(timeout=10), "ожидание не началось"
+    _adopt(st, 1, "a")
+    waiter.join(timeout=5)
+    assert got and [e.slot for e in got[0].events] == [1], "приём не разбудил ожидание подписчика"
+
+
+def test_only_the_gateway_modules_named_by_the_assembly_may_send_their_records(st, tmp_path):
+    _adopt(st, 1, "a", UP)
+    _adopt(st, 1, "b")
+    assert [(e.kind, e.flaw) for e in st.api.waiting("telegram")] == [(UP, "kind"), (SWITCHED, "")]
+    (tmp_path / "bare").mkdir()
+    bare = _make.queue_stand(tmp_path / "bare")
+    bare.people.add(_make.participant(1, _make.ADAPTER, roles=("admin",)), admin=True)
+    try:
+        bare.api.adopt(1, "a", SWITCHED, "", "{}")
+        assert [e.flaw for e in bare.api.waiting("telegram")] == ["kind"], "запись шлюза принята без модулей сборки"
+    finally:
+        bare.kernel.close()
+
+
+def test_digests_after_a_pause_carry_their_source(st):
+    for i in range(11):
+        _adopt(st, 2, f"k{i}")
+        st.emit(OWN)
+    st.clock.shift(minutes=2)
+    batch = st.api.wait("telegram", timeout_s=0)
+    assert batch.events == ()
+    assert sorted((d.slot or 0, len(d.seqs)) for d in batch.digests) == [(0, 11), (2, 11)]
+
+
+def test_the_terminal_shows_the_slot_and_confirms_an_adopted_row(st):
+    _adopt(st, 4, "a")
+    st.emit(OWN)
+    st.act_as(_make.CLI)
+    assert [(e.kind, e.slot) for e in st.api.recent(10)] == [(SWITCHED, 4), (OWN, None)]
+    items = st.api.pending().items
+    assert [(e.kind, e.slot) for e in items] == [(SWITCHED, 4), (OWN, None)]
+    assert st.api.ack("cli", [items[0].seq]) == 1, "терминал не подтвердил событие шлюза"
+    assert [e.state for e in st.api.recent(10)] == ["acked", "new"]
+
+
+def test_forget_withdraws_the_waiting_events_of_the_slot_only(st):
+    _adopt(st, 1, "a")
+    _adopt(st, 2, "a")
+    st.emit(OWN)
+    assert st.api.forget(1) == 1 and st.api.forget(1) == 0
+    assert [e.slot for e in st.api.waiting("telegram")] == [2, None]
+
+
+@pytest.mark.parametrize("args", [
+    (0, "a", SWITCHED, "", "{}"),
+    (1, "", SWITCHED, "", "{}"),
+    (1, "a", "nosuch", "", "{}"),
+    (1, "a", SWITCHED, "", "[]"),
+    (1, "a", SWITCHED, "", "{"),
+])
+def test_an_adopted_event_out_of_form_is_refused_and_lays_nothing(st, args):
+    with pytest.raises(ApiError) as e:
+        st.api.adopt(*args)
+    assert (e.value.name, e.value.data.get("why")) == ("invalid", "form")
+    assert st.api.waiting("telegram") == []
+
+
+def test_forget_refuses_a_slot_out_of_form(st):
+    _adopt(st, 1, "a")
+    with pytest.raises(ApiError) as e:
+        st.api.forget(0)
+    assert (e.value.name, e.value.data.get("why")) == ("invalid", "form")
+    assert len(st.api.waiting("telegram")) == 1
+
+
+def test_only_the_server_serves_adopt_and_forget():
+    assert {"adopt", "forget"} <= eventq_api.SERVED["server"]
+    assert not {"adopt", "forget"} & eventq_api.SERVED["gateway"], "шлюз принимает события шлюзов"

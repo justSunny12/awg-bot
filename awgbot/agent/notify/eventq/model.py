@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.agent.settings.model import Limits, Setting
-from awgbot.proto.eventq import Channel, Outcome, Role, State, To, Urgency
+from awgbot.proto.eventq import Adopted, Channel, Outcome, Role, State, To, Urgency
 from awgbot.proto.events_records import FIELDS_MAX
 from awgbot.proto.types import Max, Min, Moment
 
@@ -24,6 +24,10 @@ Variant = Annotated[str, Max(48)]
 Area = Annotated[str, Max(32)]
 Last = Annotated[int, Min(1), Max(PAGE)]           # сколько последних записей отдать (страница — не больше PAGE)
 Text = Annotated[str, Max(TEXT_MAX)]
+# источник события — слот шлюза, чьё событие приняла очередь сервера (потолок — как у номера слота `slots`; модуль
+# слотов здесь не импортируется); у событий этой установки источника нет
+Slot = Annotated[int, Min(1), Max(64)]
+SourceKey = Annotated[str, Min(1), Max(64)]       # ключ повтора источника (`adopt`)
 # поля события: JSON-объект по схеме каталога (виды — `proto/events_types.py`); разбирает шаблон по виду
 FieldsJson = Annotated[str, Max(FIELDS_MAX)]          # тот же предел проверяет выпуск события
 # чем событие не сошлось с каталогом: kind — имени нет; variant — варианта нет; to — роль вне audience;
@@ -44,7 +48,9 @@ class Event:
     сообщения (пусто — событие шлётся новым сообщением): номер сообщения по ключу держит интерфейс;
     `live_end` — событие закрывает обновляемое сообщение. `quiet` — доставить без звука: считает
     очередь при каждой выдаче (`wait`, `waiting`) — `silent` всегда; `normal` — в окне тихих часов
-    по поясу показа; `critical` — никогда (звучит и ночью)."""
+    по поясу показа; `critical` — никогда (звучит и ночью). `slot` — событие шлюза этого слота, принятое
+    очередью сервера (`adopt`; ключи `thread` и `live` такого события уже в пространстве слота); нет — событие
+    этой установки."""
     seq: Seq
     eid: Seq
     at: Moment
@@ -62,6 +68,7 @@ class Event:
     live: Annotated[str, Max(128)] = ""
     live_end: bool = False
     quiet: bool = False
+    slot: Slot | None = None
 
 
 @dataclass(frozen=True)
@@ -87,7 +94,8 @@ class Group:
 
 @dataclass(frozen=True)
 class Digest:
-    """Сводка после простоя одному адресату: сколько событий в каждой группе; `seqs` —
+    """Сводка после простоя одному адресату от одного источника (`slot` — события шлюза этого слота; нет —
+    события этой установки; источники в одну сводку не сводятся): сколько событий в каждой группе; `seqs` —
     строки, которым сводка даёт общий исход; `mailed` — сколько из них уже ушло письмом. `quiet` —
     доставить без звука: правило `Event.quiet` по старшей срочности свёрнутых строк (`silent` <
     `normal` < `critical`) — все `silent` — без звука; есть `normal` — в окне тихих часов по поясу
@@ -97,6 +105,7 @@ class Digest:
     seqs: Annotated[tuple[Seq, ...], Max(5000)]
     mailed: Annotated[int, Min(0)] = 0
     quiet: bool = False
+    slot: Slot | None = None
 
 
 @dataclass(frozen=True)
@@ -110,7 +119,8 @@ class Batch:
 @dataclass(frozen=True)
 class Entry:
     """Строка очереди для терминала: без полей, словами — простая форма шаблона (`render.events`).
-    `by` — подписчик, подтвердивший доставку или назвавший адресата недоставимым; пусто — никто."""
+    `by` — подписчик, подтвердивший доставку или назвавший адресата недоставимым; пусто — никто; `slot` —
+    событие шлюза этого слота (`Event.slot`)."""
     seq: Seq
     at: Moment
     kind: Kind
@@ -121,6 +131,7 @@ class Entry:
     by: Annotated[str, Max(32)]
     mailed: bool
     text: Text
+    slot: Slot | None = None
 
 
 @dataclass(frozen=True)
@@ -133,6 +144,7 @@ class Waiting:
 # причины отказов
 AREA: Final = "area"                              # `failed{why}`: такой области в каталоге нет
 CHANNEL: Final = "channel"                        # `invalid{why}`: подписчик не того входа (бот назвал `cli` и наоборот)
+FORM: Final = "form"                              # `invalid{why}`: событие шлюза не по форме (`adopt`, `forget`)
 
 # ── настройки: тихие часы уведомлений ────────────────────────────────────────
 # Умолчания: тихие часы выключены, 20…7.
@@ -145,6 +157,6 @@ QUIET_START: Final = Setting("quiet_hours.quiet_hours_start", 20, Limits("int", 
 QUIET_END: Final = Setting("quiet_hours.quiet_hours_end", 7, Limits("int", 0, 23), _NOTIF, settable=True)
 SETTINGS: Final = (QUIET_ON, QUIET_START, QUIET_END)
 
-__all__ = ["AREA", "Area", "Batch", "CHANNEL", "Channel", "Digest", "Entry", "Event", "FieldsJson",
+__all__ = ["AREA", "Adopted", "Area", "Batch", "CHANNEL", "Channel", "Digest", "Entry", "Event", "FORM", "FieldsJson",
            "FlawCode", "Group", "Kind", "Last", "Outcome", "PAGE", "QUIET_END", "QUIET_ON", "QUIET_START", "Role", "SETTINGS",
-           "Seq", "Signal", "State", "TEXT_MAX", "Text", "To", "Urgency", "Variant", "Waiting"]
+           "Seq", "Signal", "Slot", "SourceKey", "State", "TEXT_MAX", "Text", "To", "Urgency", "Variant", "Waiting"]

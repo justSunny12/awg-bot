@@ -296,17 +296,18 @@ def test_more_than_ten_calm_events_fold_into_a_digest_and_urgent_ones_do_not(w):
     w.clock.shift(minutes=2)
     rows, digests = w.q.waiting(TG)
     assert [r.seq for r in rows] == [alarm, user]
-    (to, groups, seqs, mailed, top), = digests
-    assert to == To("admin") and dict(groups) == {"health": 9, "daily": 2} and seqs == tuple(calm) and mailed == 0
-    assert top == "normal", "сводка с несрочной строкой названа тихой"
+    d, = digests
+    assert d.to == To("admin") and dict(d.groups) == {"health": 9, "daily": 2} and d.seqs == tuple(calm)
+    assert d.mailed == 0 and d.src == 0
+    assert d.top == "normal", "сводка с несрочной строкой названа тихой"
 
 
 def test_a_digest_of_silent_rows_only_carries_silent_as_its_top_urgency(w):
     quiet = [w.ev.emit("evt_health_quiet")[0] for _ in range(11)]
     w.clock.shift(minutes=2)
     rows, digests = w.q.waiting(TG)
-    (_, _, seqs, _, top), = digests
-    assert rows == () and seqs == tuple(quiet) and top == "silent"
+    d, = digests
+    assert rows == () and d.seqs == tuple(quiet) and d.top == "silent"
 
 
 def test_two_calm_events_older_than_an_hour_fold_and_a_single_one_does_not(w):
@@ -316,7 +317,7 @@ def test_two_calm_events_older_than_an_hour_fold_and_a_single_one_does_not(w):
     assert [r.seq for r in rows] == [one] and digests == ()
     two, = w.ev.emit("evt_health_note", "", {"n": 2})
     rows, digests = w.q.waiting(TG)
-    assert rows == () and digests[0][2] == (one, two)
+    assert rows == () and digests[0].seqs == (one, two)
 
 
 # ── придержанные строки ──────────────────────────────────────────────────────
@@ -334,7 +335,7 @@ def test_rows_to_held_recipients_are_not_handed_out_nor_folded_and_wait_their_te
     assert [r.seq for r in rows] == [other] and digests == (), "придержанная строка отдана или вошла в сводку"
     assert all(w.state(s) == "new" for s in to_seven), "придержанная строка снята"
     rows, digests = w.q.waiting(TG, held=lambda to: False)
-    assert set(digests[0][2]) == set(to_seven), "после отметки строки не отданы"
+    assert set(digests[0].seqs) == set(to_seven), "после отметки строки не отданы"
 
 
 # ── положение интерфейса установки ───────────────────────────────────────────

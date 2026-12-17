@@ -117,6 +117,13 @@ class Outbox:
             cur.execute(sql, args)
             return int(cur.rowcount)
 
+    def forget(self, src: int) -> int:
+        """Ждущие строки источника `src` — сняты (вытеснены): источника больше нет. Не ждущие и их ключи повтора
+        остаются на срок хранения."""
+        with self._kernel.tx(owner=self._owner) as cur:
+            cur.execute("UPDATE ev_outbox SET state = ? WHERE state = ? AND src = ?", (REPLACED, NEW, int(src)))
+            return int(cur.rowcount)
+
     def expire(self, now: str) -> int:
         """Ждущие события, чей срок вышел, — сняты (такт ядра). Сначала чтение: такт, которому снимать
         нечего, не берёт замок записи."""

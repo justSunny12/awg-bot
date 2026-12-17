@@ -12,7 +12,8 @@
 - модуль — только `Emitter` (поле `Base.events`): выпустить своё событие, снять свою нить,
   назвать свой сигнал. Сторож: выпуск вне модулей — закрытый перечень из одного места ядра
   (сбор замечаний при запуске `kernel/starts.py` → `evt_health_startup_remarks`);
-- модуль `notify.eventq` — чтения и подтверждения подписчиков (`Events` ниже, кроме выпуска);
+- модуль `notify.eventq` — чтения и подтверждения подписчиков, приём события шлюза и снятие ждущих
+  событий снятого слота (`Events` ниже, кроме выпуска);
 - вход процесса — подписка действий «после доставки» (`on_ack`), почтальон (`mail_by`),
   положение интерфейса установки (`own_channel_by`: «свой канал есть»).
 
@@ -23,9 +24,9 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Callable, Final, Mapping, Protocol, Sequence
+from typing import Callable, Collection, Final, Mapping, Protocol, Sequence
 
-from awgbot.proto.eventq import Channel, Outcome, State, To, Urgency
+from awgbot.proto.eventq import Adopted, Channel, Outcome, State, To, Urgency
 from awgbot.proto.events_records import Record
 
 _log = logging.getLogger("awgbot.kernel.events")
@@ -99,6 +100,21 @@ class Row:
     by_mail: bool = False
     src: int = 0
     got: str = ""
+
+
+@dataclass(frozen=True)
+class Fold:
+    """Сводка после простоя (`Events.waiting`): несрочные ждущие строки одного адресата от одного источника.
+    `src` — источник строк (слот шлюза; 0 — события этой установки): события разных источников в одну сводку не
+    сводятся; `groups` — сколько строк в каждой группе сводки каталога; `seqs` — строки, которым сводка даёт общий
+    исход; `mailed` — сколько из них уже ушло письмом; `top` — старшая срочность свёрнутых строк (`silent` <
+    `normal` < `critical`)."""
+    to: To
+    src: int
+    groups: Mapping[str, int]
+    seqs: tuple[int, ...]
+    mailed: int
+    top: Urgency
 
 
 @dataclass(frozen=True)
@@ -183,10 +199,9 @@ class Events(Protocol):
 
     def waiting(self, channel: Channel, *, limit: int = PAGE, kinds: Sequence[str] = (),
                 digest: bool = True, held: Callable[[To], bool] | None = None,
-                ) -> tuple[tuple[Row, ...], tuple[tuple[To, Mapping[str, int], tuple[int, ...], int, Urgency], ...]]:
-        """Ждущие строки подписчика по порядку выпуска и сводки после простоя («кому, группы,
-        строки, сколько ушло письмом, старшая срочность свёрнутых строк»: `silent` < `normal` <
-        `critical`). Не пишет: вышедшие по сроку отбрасывает на лету. Строки
+                ) -> tuple[tuple[Row, ...], tuple[Fold, ...]]:
+        """Ждущие строки подписчика по порядку выпуска и сводки после простоя (`Fold`: по адресату и
+        источнику строк). Не пишет: вышедшие по сроку отбрасывает на лету. Строки
         адресатам, для которых `held` — истина, не отдаются и в сводку не входят (правило «диалог
         открыт» модуля `notify.eventq`; само правило — у него)."""
         ...
@@ -209,6 +224,27 @@ class Events(Protocol):
 
     def waiting_count(self, role: str = "admin") -> int:
         """Сколько событий ждёт адресатов роли."""
+        ...
+
+    def adopt(self, src: int, key: str, kind: str, variant: str = "", fields: Mapping[str, object] | None = None, *,
+              age: float = 0, left: float | None = None, quiet: bool = False, mailed: bool = False,
+              actions: Sequence[str] = (), owners: Collection[str] = ()) -> Adopted:
+        """Принять событие другой установки — слота шлюза `src` (1…64; номер — из сессии вызывающего, не из
+        слова) — строкой администратору (правила — `adopt.py`): `key` — ключ повтора источника (тот же ключ того
+        же источника второй строки не даёт); `age` — сколько секунд событию, `left` — сколько секунд ему жить (нет
+        — без срока); `quiet` — понизить срочность каталога до «без звука»; `mailed` — письмо по нему уже ушло;
+        `actions` — кнопки, оставленные источником (из допустимых каталогом); `owners` — модули источника, чьи
+        записи он вправе прислать. Ключи нити, «один раз» и обновляемого сообщения — в пространстве источника;
+        действий владельца «после доставки» у строки источника нет. Запись не годна источнику — строка с
+        изъяном. Ответ: `put` — строка легла (после коммита — повод ожидания), `known` — такой ключ повтора уже
+        был, `same` — такое же событие ещё ждёт. Аргументы не по форме — `ValueError`, строки нет. Транзакция —
+        как у выпуска."""
+        ...
+
+    def forget(self, src: int) -> int:
+        """Снять все ждущие строки источника `src` (слот шлюза снят): состояние «вытеснено», действий нет.
+        Подтверждённые, снятые и их ключи повтора остаются на срок хранения. `src` вне 1…64 — `ValueError`
+        (нулём снялись бы события этой установки). Пишется в транзакции вызывающего. Ответ — сколько снято."""
         ...
 
     # такты ядра
@@ -264,5 +300,5 @@ class Owned:
 # исполнение `Events` — после форм выше: тела пакета берут их отсюда
 from .queue import Queue  # noqa: E402
 
-__all__ = ["Ack", "EmitError", "Emitter", "Events", "KERNEL", "Mailer", "OWNER_PREFIX", "Owned", "PAGE", "Queue",
+__all__ = ["Ack", "EmitError", "Emitter", "Events", "Fold", "KERNEL", "Mailer", "OWNER_PREFIX", "Owned", "PAGE", "Queue",
            "Row", "SIGNALS_KEPT", "Signal"]

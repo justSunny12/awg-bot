@@ -11,7 +11,8 @@
 эскалации каталога — это не сбой. Терминал — тоже подписчик (`cli`): читает последние и ждущие
 события администратора и подтверждает показанные. Очередь, каталог и выпуск — техника ядра
 (`agent/kernel/events`); событие выпускает модуль-владелец. Имя модуля на проводе —
-`notify.eventq` (пакет `agent/notify/eventq/`).
+`notify.eventq` (пакет `agent/notify/eventq/`). Очередь сервера принимает и события шлюзов — от модуля слотов,
+который держит сессию шлюза (`adopt`, `forget`); у шлюза этих операций нет.
 """
 from __future__ import annotations
 
@@ -19,7 +20,8 @@ from typing import Annotated, Final, Protocol
 
 from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, ON_HOST, TERMINAL, internal, rule
 from awgbot.agent.identity.model import Adapter
-from awgbot.agent.notify.eventq.model import Area, Batch, Channel, Event, Entry, Kind, Last, Outcome, Seq, To, Waiting
+from awgbot.agent.notify.eventq.model import (Adopted, Area, Batch, Channel, Event, Entry, FieldsJson, Kind, Last,
+                                              Outcome, Seq, Slot, SourceKey, To, Variant, Waiting)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Max, Min
 
@@ -98,6 +100,35 @@ class Api(Protocol):
         """Сколько событий ждёт администратора, не дождавшись конца срока, — счётчик
         непрочитанного (его несёт снимок шлюза серверу, `gw.mon`). Мгновенная."""
 
+    @act
+    @internal
+    def adopt(self, slot: Slot, key: SourceKey, kind: Kind, variant: Variant, fields: FieldsJson,
+              age: Annotated[int, Min(0)] = 0, left: Annotated[int, Min(1)] | None = None, quiet: bool = False,
+              mailed: bool = False, actions: Annotated[list[Annotated[str, Max(32)]], Max(8)] | None = None,
+              ) -> Adopted:
+        """Только сервер: принять событие шлюза слота `slot` (номер — из сессии шлюза, не из слова) строкой
+        администратору сервера. `key` — ключ повтора шлюза: тот же ключ того же слота второй строки не даёт;
+        `fields` — поля события JSON-объектом; `age` — сколько секунд событию (момент события — приём минус
+        возраст, не больше 366 суток); `left` — сколько секунд ему жить (нет — без срока); `quiet` — понизить
+        срочность каталога до «без звука» (повысить её шлюз не может); `mailed` — шлюз уже отправил письмо по
+        нему (второго сервер не пишет); `actions` — кнопки, которые шлюз оставил (из допустимых каталогом,
+        незнакомые пропускаются). Нить, «один раз» и обновляемое сообщение события — в пространстве слота: событие
+        шлюза не вытесняет, не гасит и не закрывает события сервера и других шлюзов. Действий «после доставки» у
+        события шлюза на сервере нет. Запись, которую шлюз не вправе прислать (не модуль роли шлюза, запись
+        стороны сервера, ссылка на участника, профиль, устройство или слот в полях, нет администратора среди
+        адресатов, поля не по схеме, нет в каталоге), ложится строкой с изъяном — запасным шаблоном. Ответ: `put`
+        — строка легла (ожидающий `wait` разбужен), `known` — этот ключ уже принят, `same` — такое же событие
+        ещё ждёт администратора; для шлюза все три — «принято». Не по форме (слот, ключ, имя или вариант не по
+        форме каталога, поля не JSON-объект) — `invalid{why: form}`, строки нет. Мгновенная."""
+
+    @act
+    @internal
+    def forget(self, slot: Slot) -> int:
+        """Только сервер: снять все ждущие события шлюза слота `slot` (слот снят) — как снятую нить, действий
+        нет. Доставленные и снятые раньше остаются в истории на срок хранения. Ответ — сколько снято. Слот вне
+        1…64 — `invalid{why: form}`. Пишется в транзакции вызывающего. Мгновенная."""
+
 
 _ALL: Final = frozenset({"wait", "waiting", "ack", "withdraw", "recent", "pending", "waiting_count"})
-SERVED: Final = {"server": _ALL, "gateway": _ALL}
+# приём событий шлюза — только у очереди сервера
+SERVED: Final = {"server": _ALL | {"adopt", "forget"}, "gateway": _ALL}

@@ -55,10 +55,15 @@ LEFT_MIN: Final = timedelta(seconds=1)
 SERVER_SIDE: Final = "server"
 
 
-def check_form(src: int, key: str, kind: str, variant: str) -> None:
-    """Аргументы приёма по форме — иначе `ValueError`."""
+def check_source(src: int) -> None:
+    """Источник — слот 1…`SRC_MAX`, иначе `ValueError` (0 — события этой установки, источником не бывает)."""
     if isinstance(src, bool) or not isinstance(src, int) or not 1 <= src <= SRC_MAX:
         raise ValueError(f"источник события — слот 1…{SRC_MAX}")
+
+
+def check_form(src: int, key: str, kind: str, variant: str) -> None:
+    """Аргументы приёма по форме — иначе `ValueError`."""
+    check_source(src)
     if not isinstance(key, str) or not 1 <= len(key) <= SRC_KEY_MAX:
         raise ValueError(f"ключ повтора источника — 1…{SRC_KEY_MAX} знаков")
     if not events_load.well_formed(kind, variant):
@@ -108,8 +113,11 @@ def take(kernel: Kernel, outbox: Outbox, clock: Clock, records: Mapping[str, Rec
     data = dict(fields)
     now = clock.now()
     got = str(clock.moment(now))
-    at = str(clock.moment(now - min(max(timedelta(seconds=age), timedelta(0)), AGE_MAX)))
-    until = "" if left is None else str(clock.moment(now + min(max(timedelta(seconds=left), LEFT_MIN), AGE_MAX)))
+    # зажим — до перевода в промежуток: число за пределом промежутка (`OverflowError`) не роняет приём
+    top = AGE_MAX.total_seconds()
+    at = str(clock.moment(now - timedelta(seconds=min(max(age, 0), top))))
+    until = "" if left is None else str(clock.moment(now + timedelta(seconds=min(max(left, LEFT_MIN.total_seconds()),
+                                                                                    top))))
     told = got if mailed else ""
     with kernel.tx(immediate=True):
         if outbox.known(src, key):
@@ -140,4 +148,4 @@ def take(kernel: Kernel, outbox: Outbox, clock: Clock, records: Mapping[str, Rec
     return "put"
 
 
-__all__ = ["AGE_MAX", "LEFT_MIN", "check_form", "fit", "take"]
+__all__ = ["AGE_MAX", "LEFT_MIN", "check_form", "check_source", "fit", "take"]

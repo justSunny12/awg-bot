@@ -12,9 +12,10 @@
 """
 from __future__ import annotations
 
+import json
 import time
 from datetime import tzinfo
-from typing import Callable, Final
+from typing import Callable, Collection, Final
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.events import Events, Row
@@ -22,8 +23,9 @@ from awgbot.agent.kernel.wiring import Halt
 from awgbot.agent.notify.eventq import _text
 from awgbot.agent.notify.eventq._held import Held
 from awgbot.agent.notify.eventq._quiet import Hours, quiet
-from awgbot.agent.notify.eventq.model import (AREA, CHANNEL, PAGE, Area, Batch, Channel, Entry, Event, Kind, Last,
-                                              Outcome, Seq, State, To, Variant, Waiting)
+from awgbot.agent.notify.eventq.model import (AREA, CHANNEL, FORM, PAGE, Adopted, Area, Batch, Channel, Entry, Event,
+                                              FieldsJson, Kind, Last, Outcome, Seq, Slot, SourceKey, State, To, Variant,
+                                              Waiting)
 from awgbot.proto.errors import ApiError
 from awgbot.proto.events import AREAS
 from awgbot.proto.types import Moment
@@ -43,8 +45,9 @@ def _prefix(area: str) -> str:
 class EventQ:
     def __init__(self, *, queue: Events, held: Held, hours: Hours, clock: Clock, actor: Callable[[], str | None],
                  zone: Callable[[], tzinfo], monotonic: Callable[[], float] = time.monotonic,
-                 halt: Halt | None = None) -> None:
+                 halt: Halt | None = None, foreign: Collection[str] = ()) -> None:
         self._queue: Final = queue
+        self._foreign: Final = frozenset(foreign)
         self._zone: Final = zone
         self._held: Final = held
         self._hours: Final = hours
@@ -77,7 +80,7 @@ class EventQ:
         signals = self._queue.signals(signal)[-_text.SIGNALS_MAX:]
         calm = self._hours.now()                        # окно — раз на выдачу: строки и сводки ответа согласны
         return Batch(events=tuple(_text.event(r, quiet(r.urgency, calm)) for r in rows[:PAGE]),
-                     digests=tuple(_text.digest(d, quiet(d[4], calm)) for d in digests[:_text.DIGESTS_MAX]),
+                     digests=tuple(_text.digest(d, quiet(d.top, calm)) for d in digests[:_text.DIGESTS_MAX]),
                      signals=tuple(_text.signal(s.n, s.name, s.fields) for s in signals))
 
     def waiting(self, channel: Channel) -> list[Event]:
@@ -128,6 +131,27 @@ class EventQ:
     def waiting_count(self) -> int:
         return self._queue.waiting_count(ADMIN)
 
+    def adopt(self, slot: Slot, key: SourceKey, kind: Kind, variant: Variant, fields: FieldsJson, age: int = 0,
+              left: int | None = None, quiet: bool = False, mailed: bool = False,
+              actions: list[str] | None = None) -> Adopted:
+        try:
+            data = json.loads(fields)
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise ApiError("invalid", {"why": FORM})
+        try:
+            return self._queue.adopt(int(slot), key, kind, variant, data, age=age, left=left, quiet=quiet,
+                                     mailed=mailed, actions=tuple(actions or ()), owners=self._foreign)
+        except ValueError:
+            raise ApiError("invalid", {"why": FORM}) from None
+
+    def forget(self, slot: Slot) -> int:
+        try:
+            return self._queue.forget(int(slot))
+        except ValueError:
+            raise ApiError("invalid", {"why": FORM}) from None
+
     # ── строка терминалу ─────────────────────────────────────────────────────
 
     def _entry(self, row: Row, now: str) -> Entry:
@@ -135,7 +159,7 @@ class EventQ:
         state: State = "expired" if _lapsed(row, now) else row.state
         return Entry(seq=Seq(row.seq), at=Moment(row.at), kind=Kind(row.kind), variant=Variant(row.variant), to=row.to,
                      urgency=row.urgency, state=state, by=row.acked_by[:32], mailed=bool(row.mailed),
-                     text=_text.plain(row, self._zone()))
+                     text=_text.plain(row, self._zone()), slot=_text.slot(row.src))
 
 
 def _lapsed(row: Row, now: str) -> bool:

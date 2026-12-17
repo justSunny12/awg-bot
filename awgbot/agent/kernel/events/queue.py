@@ -41,13 +41,13 @@ from awgbot.proto.events_load import Catalog, Record, Resolved, Signal as Signal
 from ..clock import Clock
 from ..db import Commit, Kernel
 from ..errors import KernelError
-from . import PAGE, Ack, EmitError, Mailer, Owned, Row, Signal
+from . import PAGE, Ack, EmitError, Fold, Mailer, Owned, Row, Signal
 from .items import (ADMIN, FAILED, FAILED_NETWORK, FAILED_OTHER, FLAW_ACTIONS, FLAW_FIELDS, FLAW_KIND,
                     FLAW_TO, FLAW_VARIANT, KEY_MAX, OUTCOMES, Channel, Outcome, To, fold_key)
 from .letters import Letters, event_name as _name
 from . import adopt as _adopt
 from .debts import ActionFailed, Debts, run
-from .digest import Digest, fold
+from .digest import fold
 from .outbox import Outbox
 from .signals import Ring
 
@@ -244,6 +244,14 @@ class Queue:
             self._kernel.after_commit(self._ring.poke)
         return done
 
+    def forget(self, src: int) -> int:
+        """Снять все ждущие строки источника `src` (слот шлюза снят) — в транзакции вызывающего; действий нет."""
+        _adopt.check_source(src)
+        gone = self._outbox.forget(src)
+        if gone:
+            log.info("события шлюза %d сняты — %d", src, gone)
+        return gone
+
     def _resolve(self, kind: str, variant: str, fields: Mapping[str, object],
                  to: Sequence[To] | None) -> tuple[Resolved | None, str]:
         record = self._records().get(kind)
@@ -288,7 +296,7 @@ class Queue:
 
     def waiting(self, channel: Channel, *, limit: int = PAGE, kinds: Sequence[str] = (),
                 digest: bool = True, held: Callable[[To], bool] | None = None,
-                ) -> tuple[tuple[Row, ...], tuple[Digest, ...]]:
+                ) -> tuple[tuple[Row, ...], tuple[Fold, ...]]:
         now = self._clock.now()
         rows = [self._mark(r) for r in self._outbox.waiting(str(self._clock.moment(now)), kinds=kinds)]
         if held is not None:
@@ -299,7 +307,7 @@ class Queue:
         singles, digests = self._digest(rows, now)
         return tuple(singles[:cut]), tuple(digests)
 
-    def _digest(self, waiting: Sequence[Row], now: datetime) -> tuple[list[Row], list[Digest]]:
+    def _digest(self, waiting: Sequence[Row], now: datetime) -> tuple[list[Row], list[Fold]]:
         return fold(waiting, now, parse=self._clock.parse, group=self._group)
 
     def _group(self, row: Row) -> str:

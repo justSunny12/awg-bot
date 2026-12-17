@@ -252,6 +252,10 @@ def test_the_age_and_the_term_named_by_a_source_are_held_in_their_bounds(w):
     w.take(1, "b", "evt_gateway_ask", age=10 ** 10, left=10 ** 10)
     row = w.last()
     assert (row.at, row.until) == (w.moment(-adopt_mod.AGE_MAX), w.moment(adopt_mod.AGE_MAX))
+    w.take(1, "c", "evt_gateway_ask", age=10 ** 20, left=10 ** 20)
+    row = w.last()
+    assert (row.at, row.until) == (w.moment(-adopt_mod.AGE_MAX), w.moment(adopt_mod.AGE_MAX)), \
+        "число за пределом промежутка уронило приём"
 
 
 def test_a_flawed_row_of_a_source_carries_its_key_too(w):
@@ -470,3 +474,84 @@ def test_a_laid_row_wakes_the_subscriber_after_the_commit_and_a_rolled_back_one_
     since = w.q.mark()
     assert w.take(1, "a", "evt_gateway_note", {"n": 1}) == "known"
     assert w.q.wait(0, since=since) is False, "повтор слова разбудил подписчика"
+
+
+# ── сводка по паре «адресат, источник» ───────────────────────────────────────
+
+def _notes(w, src: int, count: int, start: int = 0, **kw) -> list[int]:
+    for i in range(start, start + count):
+        w.take(src, f"n{i}", "evt_gateway_note", {"n": i}, **kw)
+    return [r.seq for r in w.rows() if r.src == src][-count:]
+
+
+def test_calm_rows_of_a_source_and_of_this_installation_fold_into_separate_digests(w):
+    mine = [w.q.emitter.emit("evt_dns_note")[0] for _ in range(11)]
+    theirs = _notes(w, 1, 11)
+    w.clock.shift(minutes=2)
+    rows, digests = w.q.waiting(TG)
+    assert rows == ()
+    assert sorted((d.src, d.seqs) for d in digests) == [(0, tuple(mine)), (1, tuple(theirs))], \
+        "события шлюза и сервера сведены вместе"
+
+
+def test_the_threshold_of_a_digest_is_counted_per_source(w):
+    _notes(w, 1, 6)
+    _notes(w, 2, 6)
+    for _ in range(6):
+        w.q.emitter.emit("evt_dns_note")
+    w.clock.shift(minutes=2)
+    rows, digests = w.q.waiting(TG)
+    assert digests == () and len(rows) == 18, "порог сводки считан по адресату, а не по паре с источником"
+
+
+def test_the_oldest_row_of_a_digest_is_by_its_moment_not_by_its_number(w):
+    first, = _notes(w, 1, 1)
+    second, = _notes(w, 1, 1, start=1, age=2 * HOUR)
+    rows, digests = w.q.waiting(TG)
+    assert rows == () and [(d.src, d.seqs) for d in digests] == [(1, (first, second))], \
+        "старшая строка сводки взята по номеру"
+
+
+def test_urgent_and_flawed_source_rows_stay_out_of_a_digest_and_mailed_ones_are_counted(w):
+    calm = _notes(w, 1, 6) + _notes(w, 1, 5, start=6, mailed=True)
+    w.take(1, "alarm", "evt_gateway_alarm", {"n": 1})
+    w.take(1, "flaw", "evt_gateway_nosuch")
+    _notes(w, 2, 2, start=50, mailed=True)
+    w.clock.shift(minutes=2)
+    rows, digests = w.q.waiting(TG)
+    assert [r.kind for r in rows] == ["evt_gateway_alarm", "evt_gateway_nosuch", "evt_gateway_note",
+                                      "evt_gateway_note"]
+    d, = digests
+    assert (d.src, d.seqs, d.mailed) == (1, tuple(calm), 5), "письма сводки считаны не по её источнику"
+
+
+# ── forget ───────────────────────────────────────────────────────────────────
+
+def test_forget_withdraws_only_the_waiting_rows_of_the_named_source(w):
+    a, b = _notes(w, 1, 2)
+    other, = _notes(w, 2, 1, start=10)
+    mine, = w.q.emitter.emit("evt_dns_note")
+    w.q.settle(TG, [a], "delivered")
+    assert w.q.forget(1) == 1
+    assert {s: w.state(s) for s in (a, b, other, mine)} == {a: "acked", b: "replaced", other: "new", mine: "new"}
+    assert w.q.forget(1) == 0
+    assert w.q.settle(TG, [b], "delivered") == 0, "исход по снятой строке принят"
+    assert w.take(1, "n1", "evt_gateway_note", {"n": 1}) == "known", "ключ повтора снятой строки забыт"
+
+
+@pytest.mark.parametrize("src", [0, -1, 65, True])
+def test_forget_refuses_a_source_out_of_form_and_withdraws_nothing(w, src):
+    seq, = _notes(w, 1, 1)
+    mine, = w.q.emitter.emit("evt_dns_note")
+    with pytest.raises(ValueError):
+        w.q.forget(src)
+    assert (w.state(seq), w.state(mine)) == ("new", "new")
+
+
+def test_forget_writes_in_the_transaction_of_its_caller(w):
+    seq, = _notes(w, 1, 1)
+    with pytest.raises(RuntimeError):
+        with w.kernel.tx(owner="slots"):
+            assert w.q.forget(1) == 1
+            raise RuntimeError("DUMMY")
+    assert w.state(seq) == "new", "снятие осталось после отката транзакции вызывающего"

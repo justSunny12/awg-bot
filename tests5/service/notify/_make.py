@@ -164,8 +164,9 @@ class QueueStand:
 def queue_stand(tmp_path: Path, *, role: str = "server", presence: Presence | None = None,
                 dialog: Dialog | None = None, letters: Letters | None = None, people: People | None = None,
                 start: bool = True, clock: FakeClock | None = None, settings: dict[str, object] | None = None,
-                tz: str = "Europe/Moscow") -> QueueStand:
-    """`settings` — значения объявлений модуля (тихие часы), `tz` — пояс показа установки (`Conf.tz`)."""
+                tz: str = "Europe/Moscow", foreign: Sequence[str] = ()) -> QueueStand:
+    """`settings` — значения объявлений модуля (тихие часы), `tz` — пояс показа установки (`Conf.tz`); `foreign` —
+    модули роли шлюза, чьи записи сервер принимает от шлюза (`build(…, foreign=…)`)."""
     from awgbot.agent.notify.eventq import build as eventq_build
     clock = clock or FakeClock()
     kernel = kernel_db(Path(tmp_path) / "agent.db", (module_def("notify.eventq"),))
@@ -182,7 +183,8 @@ def queue_stand(tmp_path: Path, *, role: str = "server", presence: Presence | No
     people = people or People()
     mailer: Bind[Any] = bound(letters, "notify.eventq.mailer")
     built = eventq_build.build(base, queue=queue, mailer=mailer, presence=bound(presence, "notify.eventq.presence"),
-                               dialog=bound(dialog, "notify.eventq.dialog"), identity=people.fake)
+                               dialog=bound(dialog, "notify.eventq.dialog"), identity=people.fake,
+                               foreign=foreign)
     assert isinstance(built, Built) and built.name == "notify.eventq", "сборка notify.eventq отдала не свой Built"
     st = QueueStand(built, base, kernel, queue, clock, people, presence, dialog, letters, actor)
     if start:

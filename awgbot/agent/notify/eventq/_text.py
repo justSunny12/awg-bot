@@ -14,11 +14,10 @@ from datetime import tzinfo
 from typing import Final, Mapping
 
 from awgbot.agent.kernel.clock import STORE_TZ
-from awgbot.agent.kernel.events import Row
-from awgbot.agent.notify.eventq.model import (PAGE, TEXT_MAX, Digest, Event, FlawCode, Group, Kind, Seq, Signal,
-                                              Urgency, Variant)
+from awgbot.agent.kernel.events import Fold, Row
+from awgbot.agent.notify.eventq.model import (PAGE, TEXT_MAX, Digest, Event, FlawCode, Group, Kind, Seq, Signal, Slot,
+                                              Variant)
 from awgbot.common import clock as zones
-from awgbot.proto.eventq import To
 from awgbot.proto.types import Moment
 from awgbot.render import events as render
 
@@ -68,6 +67,11 @@ def _moment(text: str) -> Moment | None:
     return Moment(text) if text else None
 
 
+def slot(src: int) -> Slot | None:
+    """Источник строки очереди — слотом договора: 0 (событие этой установки) — нет."""
+    return Slot(src) if src else None
+
+
 def event(row: Row, quiet: bool = False) -> Event:
     """Строка очереди ядра — строкой договора подписчику; `quiet` — доставить без звука (`_quiet`)."""
     return Event(seq=Seq(row.seq), eid=Seq(row.eid), at=Moment(row.at), kind=Kind(row.kind),
@@ -75,19 +79,19 @@ def event(row: Row, quiet: bool = False) -> Event:
                  thread=row.thread[:128], until=_moment(row.until), mailed=_moment(row.mailed), by_mail=row.by_mail,
                  flaw=_FLAWS.get(row.flaw, "kind" if row.flaw else ""),
                  actions=tuple(a[:32] for a in row.actions[:ACTIONS_MAX]), live=row.live[:128], live_end=row.live_end,
-                 quiet=quiet)
+                 quiet=quiet, slot=slot(row.src))
 
 
-def digest(raw: tuple[To, Mapping[str, int], tuple[int, ...], int, Urgency], quiet: bool = False) -> Digest:
-    """Сводка ядра («кому, группы, строки, сколько ушло письмом, старшая срочность») — сводкой
-    договора; `quiet` — доставить без звука (`_quiet` по старшей срочности)."""
-    to, groups, seqs, mailed, _ = raw
-    return Digest(to=to, groups=tuple(Group(name=g[:32], count=max(1, int(n))) for g, n in groups.items())[:GROUPS_MAX],
-                  seqs=tuple(Seq(s) for s in seqs[:SEQS_MAX]), mailed=max(0, int(mailed)), quiet=quiet)
+def digest(raw: Fold, quiet: bool = False) -> Digest:
+    """Сводка ядра — сводкой договора; `quiet` — доставить без звука (`_quiet` по старшей срочности)."""
+    return Digest(to=raw.to,
+                  groups=tuple(Group(name=g[:32], count=max(1, int(n))) for g, n in raw.groups.items())[:GROUPS_MAX],
+                  seqs=tuple(Seq(s) for s in raw.seqs[:SEQS_MAX]), mailed=max(0, int(raw.mailed)), quiet=quiet,
+                  slot=slot(raw.src))
 
 
 def signal(n: int, name: str, fields: Mapping[str, object]) -> Signal:
     return Signal(n=n, name=Kind(name), fields=_fields(fields))
 
 
-__all__ = ["ACTIONS_MAX", "DIGESTS_MAX", "PAGE", "SIGNALS_MAX", "digest", "event", "plain", "signal", "zone"]
+__all__ = ["ACTIONS_MAX", "DIGESTS_MAX", "PAGE", "SIGNALS_MAX", "digest", "event", "plain", "signal", "slot", "zone"]
