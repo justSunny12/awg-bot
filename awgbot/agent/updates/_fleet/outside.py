@@ -27,7 +27,10 @@
 приветствии; команду, которую шлюз мог не получить («sent»), он повторяет тем же номером — и в идущем ходе: команда
 вне хода ведёт к версии, на которой сервер стоит, её повтор безопасен, а запись `sent` держит ход до её итога (сброс
 отпустил бы ход, и команда хода тому же шлюзу, занятому ею, получила бы «занят» — откат всего хода). Шаг прошлого
-хода (`run` назван, не этот) в идущем ходе сбрасывается: шлюза не было дольше срока, новый ход даст свою. Шлюз на связи, молчащий
+хода (`run` назван, не этот) в идущем ходе сбрасывается: шлюза не было дольше срока, новый ход даст свою. Сданный в
+сессию возврат — вслед за сервером или откат удержания последнего хода (в откате или после него) — приветствие
+повторяет тем же номером (шлюз повтор второго возврата не запустит, а на повтор после возврата ответит `reverted`), срок
+ответа — от повтора, один раз на слово (`resent`); откат удержания другого хода не повторяется. Шлюз на связи, молчащий
 на команду (`common.silent`), — её неудача; молчащий на откат удержания, сданный в сессию после хода, — «откат не
 удался»: удержание снято, дальше — обычное ведение вне хода (удержание хода, сменившегося другим, этим не судится:
 сначала `upd_commit`, как в 4.2.0, запись закроет такт после его сдачи). «Откат не удался» вне хода — по сроку или
@@ -50,7 +53,7 @@ from awgbot.agent.updates._fleet.common import (FAILURES, IN_FLIGHT, LOST_AFTER_
 from awgbot.agent.updates._fleet.state import gw, gw_set, run
 from awgbot.agent.updates.github.release import Release, parse_version, plain
 from awgbot.agent.updates.model import Reason
-from awgbot.agent.updates.store import ACTIVE_RUN, DONE, ROLLBACK_FAILED, ROLLED_BACK
+from awgbot.agent.updates.store import ACTIVE_RUN, DONE, ROLLBACK_FAILED, ROLLED_BACK, ROLLING_BACK
 from awgbot.common.backoff import jitter
 from awgbot.proto import events as ev
 from awgbot.proto.types import OS_TEXT_MAX, sys_text
@@ -66,7 +69,8 @@ def hello(c: Ctx, slot: int, version: str) -> Out:
     """Шлюз вышел на связь (`version` — его выпуск по приветствию): команда, которую он мог не получить, — снова
     тем же номером (`send` — слова в эту же сессию) — и команда вне хода в идущем ходе (ход ждёт её итога); шаг
     прошлого хода в идущем ходе сбрасывается — ход даст свою; пропавший посреди шага ждёт своего ответа (`live` — пропавший шлюз хода вернулся: слово хода дополняется). Возврат вслед за
-    сервером, на чью цель шлюз вышел версией, — итог раньше ответа (событие в `emits`)."""
+    сервером, на чью цель шлюз вышел версией, — итог раньше ответа (событие в `emits`). Сданный возврат — вслед за
+    сервером или откат удержания последнего хода (в откате или после него) — снова тем же номером."""
     with c.mem.lock:
         out = Out()
         st = gw(c, slot)
@@ -87,6 +91,15 @@ def hello(c: Ctx, slot: int, version: str) -> Out:
                     gw_set(c, slot, st)
                 out.send.append((slot, "upd_revert", {"id": st["id"], "to": st["target"]}))
         r = run(c)
+        if st.get("state") == "reverting" and st.get("why") != "back" and not st.get("pending") and st.get("run") \
+                and st["run"] == r.get("id") and r.get("state") in (ROLLING_BACK, ROLLED_BACK):
+            # сданный откат удержания последнего хода мог не дойти — тот же номер и тот же срок раз на слово, как у
+            # возврата вслед за сервером; откат удержания другого хода не повторяется: вернул бы шлюз к версии до
+            # давнего хода
+            if st.get("resent") != st["id"]:
+                st["at"], st["resent"] = now_iso(c), st["id"]
+                gw_set(c, slot, st)
+            out.send.append((slot, "upd_revert", {"id": st["id"], "to": st.get("prev") or r.get("prev")}))
         active = r.get("state") in ACTIVE_RUN
         mine = active and bool(st.get("run")) and st.get("run") == r.get("id")
         changed = False
