@@ -10,7 +10,7 @@
 Порядок: копия ключом плана, правило приёма, копия′ и сверка плана (`backups.merging.open`); результат —
 файловая копия основы (та же линия — живая база, другая — копия′) рядом с живой; роль сервера над ним — без
 службы хоста (`HostClient.absent`: просьбы шагов к ней после коммита поставит сверка после старта), без
-планировщика, сокета и шагов старта, каталог частей и файл секретов — только чтением (настройки и секреты
+планировщика, сокета и шагов старта, каталог частей — только чтением (настройки
 результата кладёт раскладка слияния); одной транзакцией — ключи состояния по реестру, шаги владельцев в
 порядке слоёв, пересчёт подписок и учёта по всем профилям, закрытые адреса.
 
@@ -157,8 +157,7 @@ def assemble(conf: Settings, kernel: Kernel, clock: Clock) -> roles.Assembled:
     files.declare(settings_model.collect(tuple(d.model for d in found)))
     queue = Queue(kernel, clock=clock, owner=QUEUE_OWNER)
     base = Base("server", kernel, clock, queue.emitter_of(KERNEL), files, _Idle(), call_actor)
-    site = roles.Site(queue=queue, files=files, setting_changed=_unchanged, data_dir=conf.data, conf_dir=conf.etc,
-                      read_only=True)
+    site = roles.Site(queue=queue, files=files, setting_changed=_unchanged, data_dir=conf.data, conf_dir=conf.etc)
     assembled = server_role.server(base, HostClient.absent(), site)
     _settings_load(kernel, assembled)
     return assembled

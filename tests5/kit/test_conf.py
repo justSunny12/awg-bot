@@ -1,7 +1,7 @@
 """Самопроверка настроек модуля из словаря теста.
 
 Цена ошибки: опечатка в ключе теста тихо оставляет умолчание — тест проверяет не то значение, что
-думает автор; модуль, читающий чужую или секретную настройку через `Conf`, проходит тест и
+думает автор; модуль, читающий чужую настройку через `Conf`, проходит тест и
 нарушает границу владения.
 """
 from __future__ import annotations
@@ -26,12 +26,10 @@ class Decl:
     limits: _Limits = _Limits("int")
     file: str = "agent/health.yaml"
     hot: bool = True
-    secret: bool = False
 
 
 HOUR = Decl("app.health.hour", 4)
 STEP = Decl("app.health.step", 60)
-TOKEN = Decl("app.health.token", "", _Limits("str"), "agent/secrets.env", secret=True)
 ALIEN = Decl("app.peers.alive", 30)
 
 
@@ -45,14 +43,10 @@ def test_a_key_the_module_did_not_declare_is_a_mistake_of_the_test():
         DictConf((HOUR,), {"app.health.houre": 7})
 
 
-def test_the_module_reads_and_writes_only_its_own_non_secret_settings():
-    conf = DictConf((HOUR, TOKEN))
+def test_the_module_reads_and_writes_only_its_own_settings():
+    conf = DictConf((HOUR,))
     with pytest.raises(AssertionError, match="не объявлена"):
         conf.get(ALIEN)
-    with pytest.raises(AssertionError, match="секрет"):
-        conf.get(TOKEN)
-    with pytest.raises(AssertionError, match="секрет"):
-        DictConf((TOKEN,), {"app.health.token": "DUMMY"})
 
 
 def test_the_owners_write_is_in_force_at_once_and_recorded():

@@ -163,8 +163,8 @@ def test_a_name_off_the_interface_shape_never_becomes_a_path(core_as, main):
 def _unfit(system, kind, path, tmp_path):
     system.remove(path)
     if kind == "link":
-        secret = tmp_path / "agent-secrets.env"
-        secret.write_bytes(b"GW_BOT_TOKEN_1=DUMMY\n")
+        secret = tmp_path / "outside.txt"
+        secret.write_bytes(b"DUMMY-OUTSIDE\n")
         system.link(path, str(secret))
     elif kind == "fifo":
         os.mkfifo(system.path(path))
@@ -186,7 +186,7 @@ def test_an_unfit_file_in_the_bot_directory_is_skipped_with_a_log_line_and_the_r
     got = _members(fd)
     assert [n for n, _, _ in got] == ["awg/awg0.conf", "root/gw-awglink1.conf", "awg/awglink1.conf",
                                       "bot/bot.env"], got
-    assert all(b"GW_BOT_TOKEN" not in (d or b"") for _, _, d in got), "в выгрузку ушла цель ссылки"
+    assert all(b"DUMMY-OUTSIDE" not in (d or b"") for _, _, d in got), "в выгрузку ушла цель ссылки"
     assert [r for r in caplog.records if f"{BOT_CONF}/display.yaml" in r.getMessage()], caplog.text
 
 

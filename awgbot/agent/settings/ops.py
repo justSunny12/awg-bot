@@ -91,10 +91,6 @@ class Settings:
         contents = self._files.files()
         out: list[Value] = []
         for key in keys:
-            decl = self._decls.get(key)
-            if decl is not None and decl.secret:
-                out.append(Value(key=key, kind="secret", text=""))
-                continue
             found, held = self._held(contents, key)
             out.append(_parse.value_of(key, found, held, refused=self._sweeper.refused(key)))
         return out
@@ -111,8 +107,8 @@ class Settings:
         default = _parse.word_of(decl.default)
         return RuleInfo(key=key, kind=lim.kind, lo=lim.lo, hi=lim.hi,
                         choices=tuple(str(c)[:64] for c in lim.choices[:CHOICES_MAX]), form=lim.form, max=lim.max,
-                        default="" if decl.secret else default[:DEFAULT_MAX],
-                        unit=lim.unit, writable=decl.settable and not decl.secret and key not in self._fed,
+                        default=default[:DEFAULT_MAX],
+                        unit=lim.unit, writable=decl.settable and key not in self._fed,
                         restart=not decl.hot)
 
     def zone(self) -> Zone:
@@ -137,7 +133,7 @@ class Settings:
         if not _parse.key_ok(key):
             raise _invalid(_parse.invalid_key(key))
         decl = self._decls.get(key)
-        if decl is None or decl.secret:
+        if decl is None:
             raise _invalid(_parse.invalid_key(key))
         if key in self._fed:
             raise ApiError("invalid", {"why": FED, "key": key})
@@ -188,7 +184,7 @@ class Settings:
         out: list[Held] = []
         for key in keys:
             decl = self._decls.get(key)
-            if decl is None or decl.secret:
+            if decl is None:
                 continue
             out.append(Held(key=Key(decl.key), value=json.dumps(_plain(self._conf.get(decl)), ensure_ascii=False)))
         return out
@@ -219,7 +215,7 @@ class Settings:
         return FedPut(written=tuple(Key(d.key) for d, _, _, _ in done))
 
     def _fed_value(self, decl: Setting[object] | None, text: str) -> object:
-        if decl is None or decl.key not in self._fed or decl.secret:
+        if decl is None or decl.key not in self._fed:
             return _BAD
         try:
             held = json.loads(text)

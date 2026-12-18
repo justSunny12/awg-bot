@@ -58,7 +58,7 @@ def step(decls: Mapping[str, Setting[object]], table: Table, m: Merging) -> None
     files: dict[str, list[Setting[object]]] = {}
     for d in decls.values():
         name = place(d)[0]
-        if not d.secret and name.startswith(AGENT_PART):
+        if name.startswith(AGENT_PART):
             files.setdefault(name, []).append(d)
     live = table.files()                                 # один разбор живого каталога на шаг
     for name, mine in sorted(files.items()):

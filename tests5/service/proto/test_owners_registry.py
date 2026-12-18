@@ -54,10 +54,9 @@ def test_the_kernel_keeps_only_its_line_mark_and_the_boot_mark_is_healths():
     assert "host_boot_id" in SHIPPED["state"]["st_health"]["keys"]
 
 
-def test_the_kernel_owns_its_service_tables_and_the_secrets_file():
+def test_the_kernel_owns_its_service_tables():
     for table in ("action_log", "kernel_idem", "ev_outbox"):
         assert SHIPPED["db"][table]["owner"] == "agent.kernel", f"{table} не за ядром"
-    assert "agent/secrets.env" not in SHIPPED["conf"]
     files = SHIPPED.get("file", {})
     assert not any("ui-4.2" in name for name in files), "следы интерфейса 4.2.x в реестре 5.0.0"
 

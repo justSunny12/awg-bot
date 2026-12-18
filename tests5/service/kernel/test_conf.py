@@ -27,7 +27,6 @@ class Decl:
     limits: _Limits = _Limits("int")
     file: str = "agent/health.yaml"
     hot: bool = True
-    secret: bool = False
 
 
 STEP = Decl("app.health.step", 60)
@@ -188,7 +187,7 @@ def test_drop_from_a_file_broken_by_hand_is_refused_and_leaves_the_file(root):
 
 
 def test_the_write_reaches_the_disk_before_and_after_the_swap(root, monkeypatch):
-    """Подмена файла настроек — как у файла секретов: fsync нового файла до подмены, fsync каталога после;
+    """Подмена файла настроек: fsync нового файла до подмены, fsync каталога после;
     иначе потеря питания на шлюзе оставляет пустой файл на месте настроек."""
     import os
     import stat

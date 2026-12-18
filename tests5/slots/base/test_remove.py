@@ -24,14 +24,7 @@ def _two(w):
     return d1, d2
 
 
-def test_removing_a_slot_answers_its_device_and_name(w, monkeypatch):
-    from awgbot.agent.kernel.secretfile import EnvFile
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("снятие слота обратилось к файлу секретов")
-
-    for name in ("get", "items", "put", "drop"):
-        monkeypatch.setattr(EnvFile, name, forbidden)
+def test_removing_a_slot_answers_its_device_and_name(w):
     _, d2 = _two(w)
     with w.admin_acts():
         got = w.slots.remove(2)

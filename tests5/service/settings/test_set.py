@@ -105,11 +105,6 @@ def test_a_key_not_of_the_dotted_form_is_refused(st):
     assert (err.name, err.data.get("why")) == ("invalid", "key")
 
 
-def test_a_secret_key_is_not_written_through_the_settings(st):
-    err = _refusal(st, _make.TOKEN.key, "DUMMY")
-    assert (err.name, err.data.get("why")) == ("invalid", "key"), "секрет записан операцией настроек"
-
-
 def test_a_key_without_settable_takes_only_a_toggle_over_a_toggle_or_nothing(tmp_path):
     st = _make.stand(tmp_path, values={_make.COUNT: 3})
     st.act_as(ADMIN)

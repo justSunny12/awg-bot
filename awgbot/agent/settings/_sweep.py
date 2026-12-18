@@ -146,7 +146,7 @@ class Sweeper:
             refused[name] = set()
             for key, held in keys.items():
                 decl = self._decls.get(key)
-                if decl is None or decl.secret:
+                if decl is None:
                     flaws.append(Flaw(name, key, "unknown", _clip(held)))
                     continue
                 if held is None:
@@ -190,7 +190,7 @@ class Sweeper:
             # появление в файле после старта вступило бы в силу сразу — у читателей настройки новое значение, у того,
             # кто взял её при старте (пояс исполнителя расписания), — прежнее. Запись самой программы (операция,
             # развёртывание) умолчание старта заменяет: её делает тот, кто значение сразу и читает.
-            absent = tuple(k for k, d in self._decls.items() if not d.hot and not d.secret and k not in accepted)
+            absent = tuple(k for k, d in self._decls.items() if not d.hot and k not in accepted)
         self._table.accept(accepted, absent=absent)
         return Swept(changed, tuple(flaws))
 

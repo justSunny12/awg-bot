@@ -47,7 +47,6 @@ class Decl:
     limits: _Limits = _Limits("int")
     file: str = "agent/health.yaml"
     hot: bool = True
-    secret: bool = False
 
 
 STEP = Decl("app.health.step", 60)

@@ -4,7 +4,7 @@
 Цена ошибки: номер слота 0 или 65 проходит провод и попадает в имя ключа; подпись в сотни знаков ломает
 карточку; заявка с номером не той длины находит чужую; перечень причин сессии канала расширяется без решения
 и бот показывает сырой код; прежняя форма канала (возможности шлюза, «старый шлюз», токен в отпечатке)
-возвращается в типы, и соседи снова решают по ней; секрет токена бота шлюза читается через настройки.
+возвращается в типы, и соседи снова решают по ней; настройки слотов расходятся с договором.
 """
 from __future__ import annotations
 
@@ -226,7 +226,7 @@ def test_screen_kinds_and_wire_twins_are_not_model_types(gone):
     (m.CHANNEL_PORT, "app.routing.link_channel_port", 8787, True, "agent/gateways.yaml"),
 ])
 def test_settings(decl, key, default, hot, file):
-    assert (decl.key, decl.default, decl.hot, decl.file, decl.secret) == (key, default, hot, file, False)
+    assert (decl.key, decl.default, decl.hot, decl.file) == (key, default, hot, file)
 
 
 def test_the_slot_ceiling_is_1_to_15():

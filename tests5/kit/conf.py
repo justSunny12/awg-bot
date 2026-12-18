@@ -5,8 +5,6 @@
 
 - ключ словаря теста, которого модуль не объявил, — `AssertionError` (опечатка теста не должна
   тихо оставить умолчание);
-- секретное объявление (`secret=True`) через `Conf` не читается и не пишется — `AssertionError`
-  (секреты — у `kernel.secretfile.SecretFile`);
 - `get`/`put` объявления не из перечня модуля — `AssertionError` (модуль читает только своё).
 
 `put` модуля — запись владельца: значение сразу действует, запись видна в `puts`. `change(key, value)` —
@@ -41,8 +39,6 @@ class DictConf:
         decl = self._declared.get(key)
         if decl is None:
             raise AssertionError(f"настройка {key!r} модулем не объявлена")
-        if decl.secret:
-            raise AssertionError(f"{key}: секрет через настройки не читается и не пишется")
         return decl
 
     # ── Conf ─────────────────────────────────────────────────────────────────

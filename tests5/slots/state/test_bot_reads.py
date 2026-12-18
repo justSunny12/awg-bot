@@ -1,25 +1,16 @@
-"""Чтения канала, сборка документа и такт хвостов обходятся без файла секретов."""
+"""Чтения канала, сборка документа и отпечатки копии без токенов ботов шлюзов."""
 from types import SimpleNamespace
 
 import pytest
 
 from awgbot.agent.backups import _prints
-from awgbot.agent.kernel.secretfile import EnvFile
 from awgbot.agent.slots.cfg import desired
 
 from ..cfg._make import ADAPTERS, Sess
 
 
-@pytest.fixture
-def no_secrets(monkeypatch):
-    def forbidden(*args, **kwargs):
-        pytest.fail("слоты обратились к файлу секретов")
-    for name in ("get", "items", "put", "drop"):
-        monkeypatch.setattr(EnvFile, name, forbidden)
-
-
 @pytest.mark.parametrize("adapters", [ADAPTERS, []], ids=["telegram", "none"])
-def test_channel_and_document_do_not_read_secrets(w, no_secrets, adapters):
+def test_channel_and_document_have_no_bot_token(w, adapters):
     w.usable_slot(1)
     s = Sess(w, 1)
     s.snap(adapters=adapters)
@@ -32,13 +23,7 @@ def test_channel_and_document_do_not_read_secrets(w, no_secrets, adapters):
     assert "bot" not in want.sections
 
 
-def test_the_tail_tick_does_not_read_or_remove_secrets(w, no_secrets):
-    w.usable_slot(1)
-    w.tick("slots.links")
-    assert w.slots.get(1).id == 1
-
-
-def test_backup_prints_do_not_read_secrets(w, no_secrets):
+def test_backup_prints_have_no_bot_token(w):
     w.usable_slot(1)
     prints = _prints.current(SimpleNamespace(slots=w.slots, configs=None))
     assert "token" not in prints["slots"]["1"]

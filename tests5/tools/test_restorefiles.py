@@ -46,7 +46,7 @@ def _special(name: str, kind: bytes, link: str = "") -> tarfile.TarInfo:
 
 def test_the_agent_names_are_the_closed_list_of_the_copy():
     got = rf.names()
-    assert got == sorted(conf_names()) and "agent/secrets.env" not in got and "agent/network.yaml" in got
+    assert got == sorted(conf_names()) and "agent/network.yaml" in got
     assert all(n.startswith("agent/") and n.count("/") == 1 for n in got), got
 
 

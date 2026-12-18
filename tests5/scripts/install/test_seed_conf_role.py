@@ -35,8 +35,6 @@ AGENT, BOT = "awg-agent", "awg-bot"
 def _files_of(role: str) -> dict[str, set[str]]:
     out: dict[str, set[str]] = {}
     for d in settings_model.collect(_models(defs(role))):
-        if d.secret:
-            continue
         try:
             name, _ = conflayout.locate(d.key)
         except KeyError:

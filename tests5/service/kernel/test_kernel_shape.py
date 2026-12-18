@@ -11,7 +11,7 @@ import sqlite3
 
 import pytest
 
-from awgbot.agent.kernel import actlog, clock, secretfile
+from awgbot.agent.kernel import actlog, clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.host.errors import api_error, host_part
 from awgbot.agent.kernel.idem import DbIdem
@@ -71,7 +71,3 @@ def test_a_host_refusal_has_one_shape_nested_and_in_unavailable(path):
 
 def test_the_action_log_keeps_moments_in_the_one_storage_zone_of_the_kernel():
     assert actlog.STORE_TZ is clock.STORE_TZ
-
-
-def test_the_secret_file_names_all_its_public_forms():
-    assert "EnvBytes" in secretfile.__all__

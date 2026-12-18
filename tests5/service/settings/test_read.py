@@ -1,7 +1,7 @@
 """Чтения модуля настроек: `get` (как лежит в файле), `rules` (что допустимо), `zone` (пояс показа).
 
 Цена ошибки: экран настроек показывает умолчание как записанное и человек не видит, что ключа в файле
-нет; секрет утекает на экран; приглашение к вводу врёт о пределах и единице (бот повторял пределы у
+нет; приглашение к вводу врёт о пределах и единице (бот повторял пределы у
 себя в девяти файлах — и расходился); моменты в чате рисуются не в том поясе; опечатка пояса в файле
 роняет показ времени.
 """
@@ -36,12 +36,6 @@ def test_get_of_an_empty_value_is_null_and_not_absent(tmp_path):
     st = _make.stand(tmp_path, values={_make.PEER: None})
     (v,) = st.api.get([_make.PEER.key])
     assert v.kind == "null", "пустое значение в файле неотличимо от отсутствующего ключа"
-
-
-def test_get_of_a_secret_gives_its_kind_without_the_value(tmp_path):
-    st = _make.stand(tmp_path)
-    (v,) = st.api.get([_make.TOKEN.key])
-    assert (v.kind, v.text) == ("secret", ""), "секрет показан через настройки"
 
 
 def test_get_of_a_key_not_of_the_dotted_form_is_refused(tmp_path):

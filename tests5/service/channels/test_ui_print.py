@@ -1,7 +1,7 @@
 """Отпечаток части интерфейса от бота: действует только из перечня ждущих и только по форме.
 
 Цена ошибки: бот (класс `bot` вправе звать `ui_taken`) отпечатком `../bot.db` или абсолютным путём удаляет правами
-агента его базу или файл секретов; кодек пропускает к телу строку, которая становится путём.
+агента его файлы; кодек пропускает к телу строку, которая становится путём.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def _bait(tmp_path, name: str):
 
 
 def _hostile(tmp_path) -> list[str]:
-    absolute = str(_bait(tmp_path, "secrets.env"))
+    absolute = str(_bait(tmp_path, "outside.txt"))
     return ["../bot.db", "../" * 8 + "bot.db", absolute, "sub/bot.db", "..", "AB" * 16, "0" * 32]
 
 
@@ -52,7 +52,7 @@ def test_a_print_outside_the_waiting_list_removes_nothing(tmp_path, why):
     for bad in _hostile(tmp_path):
         st.api.ui_taken(bad, UiLoaded(why=why))
     assert bait.read_bytes() == b"DUMMY-bait", "файл вне каталога частей удалён по отпечатку бота"
-    assert (tmp_path / "secrets.env").read_bytes() == b"DUMMY-bait", "файл по абсолютному пути удалён"
+    assert (tmp_path / "outside.txt").read_bytes() == b"DUMMY-bait", "файл по абсолютному пути удалён"
     assert st.api.ui_pending() == waiting, "чужой отпечаток снял ждущую часть"
     assert (tmp_path / "ui-wait" / waiting.print).is_file(), "чужой отпечаток убрал файл ждущей части"
 

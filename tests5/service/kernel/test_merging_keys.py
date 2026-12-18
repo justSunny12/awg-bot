@@ -263,29 +263,9 @@ def test_a_gone_slot_keeps_the_live_current_families_on_the_other_line_and_drops
         assert got == {"gw_join_1": want, "gwlink_line_1": want}, line
 
 
-def test_the_secret_file_over_bytes_reads_writes_and_gives_its_bytes():
-    from awgbot.agent.kernel.secretfile import EnvBytes
-    env = EnvBytes(b"# note\nGW_BOT_TOKEN_1=DUMMY\nOTHER=x\n", ["GW_BOT_TOKEN_1", "GW_BOT_TOKEN_2"])
-    assert env.get("GW_BOT_TOKEN_1") == "DUMMY" and env.get("GW_BOT_TOKEN_2") is None
-    env.put("GW_BOT_TOKEN_2", "DUMMY-2")
-    assert env.drop("GW_BOT_TOKEN_1") and not env.drop("GW_BOT_TOKEN_1")
-    assert env.data() == b"# note\nOTHER=x\nGW_BOT_TOKEN_2=DUMMY-2\n"
-    with pytest.raises(KeyError):
-        env.get("OTHER")
-
-
-def test_the_read_only_secret_file_and_settings_refuse_to_write(tmp_path):
+def test_the_read_only_settings_refuse_to_write(tmp_path):
     from awgbot.agent.kernel.conf import Files
-    from awgbot.agent.kernel.secretfile import EnvFile
     from awgbot.agent.subscription.model import THRESHOLDS
-    path = tmp_path / "secrets.env"
-    path.write_text("GW_BOT_TOKEN_1=DUMMY\n")
-    env = EnvFile(path, ["GW_BOT_TOKEN_1"], read_only=True)
-    assert env.get("GW_BOT_TOKEN_1") == "DUMMY"
-    for write in (lambda: env.put("GW_BOT_TOKEN_1", "DUMMY-2"), lambda: env.drop("GW_BOT_TOKEN_1")):
-        with pytest.raises(PermissionError):
-            write()
-    assert path.read_text() == "GW_BOT_TOKEN_1=DUMMY\n"
     files = Files(tmp_path, read_only=True)
     files.declare([THRESHOLDS])
     with pytest.raises(PermissionError):

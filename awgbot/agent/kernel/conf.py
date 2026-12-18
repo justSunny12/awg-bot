@@ -17,8 +17,7 @@
 единственное хранилище настроек, его правку человека модуль не переписывает.
 
 Ядро договоров модулей не импортирует: объявление оно принимает утиной формой `Declared` — её
-исполняет `settings.model.Setting`. Секретные объявления (`secret=True`) через `Conf` не читаются —
-их значения у `secretfile.SecretFile`.
+исполняет `settings.model.Setting`.
 """
 from __future__ import annotations
 
@@ -43,7 +42,7 @@ class DeclaredLimits(Protocol):
 
 class Declared(Protocol[T]):
     """Объявление настройки глазами ядра: ключ «<основа>.<путь>», умолчание, вид значения,
-    файл раскладки, читается ли на каждом обращении, секрет ли."""
+    файл раскладки, читается ли на каждом обращении."""
 
     @property
     def key(self) -> str: ...
@@ -59,9 +58,6 @@ class Declared(Protocol[T]):
 
     @property
     def hot(self) -> bool: ...
-
-    @property
-    def secret(self) -> bool: ...
 
 
 class Conf(Protocol):
@@ -209,16 +205,12 @@ class Files:
     # ── Conf ─────────────────────────────────────────────────────────────────
 
     def get(self, decl: Declared[V]) -> V:
-        if decl.secret:
-            raise KeyError(f"{decl.key}: секрет через настройки не читается")
         with self._lock:
             source = self._accepted if decl.hot else self._frozen
             value = source.get(decl.key, _MISS)
         return decl.default if value is _MISS else cast(V, value)
 
     def put(self, decl: Declared[V], value: V) -> None:
-        if decl.secret:
-            raise KeyError(f"{decl.key}: секрет через настройки не пишется")
         name, inner = place(decl)
         # файл и память — одним захватом: две записи одного ключа иначе разошлись бы (файл — вторая, память — первая)
         with self._lock:
@@ -233,8 +225,6 @@ class Files:
         файла или ключа нет — ничего и `False`. Файл не разбирается — `OSError` с местом; прежнее
         содержимое цело. Снятие — своя запись владельца: слушатели `on_put` получают ключ; у ключа без `hot`
         умолчание действует сразу, как записанное `put`."""
-        if decl.secret:
-            raise KeyError(f"{decl.key}: секрет через настройки не снимается")
         name, inner = place(decl)
         with self._lock:
             if not self._cut(name, inner):
@@ -257,8 +247,6 @@ class Files:
         (вне пределов, пустое) — тогда действовало прежнее принятое или умолчание, оно и возвращается. Файл и
         память — одним захватом; слушатели `on_put` получают ключ, когда действует уже возвращённое. Файл не
         разбирается — `OSError` с местом, ни файл, ни действующее не тронуты."""
-        if decl.secret:
-            raise KeyError(f"{decl.key}: секрет через настройки не пишется")
         name, inner = place(decl)
         accepted, frozen = cast("tuple[object, object]", memo)
         with self._lock:
@@ -316,7 +304,7 @@ class Files:
 
     def _rewrite(self, name: str, edit: Callable[[Any], bool], *, create: bool) -> bool:
         """Правка файла части: разобрать (ruamel — комментарии и порядок целы), `edit(doc)` (ложь —
-        править нечего, файл не трогается), записать атомарно. Подмена — как у файла секретов: свой
+        править нечего, файл не трогается), записать атомарно. Подмена: свой
         временный файл рядом, fsync его до подмены и fsync каталога после — правка переживает потерю
         питания целиком либо не случается. Файла нет и `create` ложно — ложь."""
         if self._read_only:
@@ -361,7 +349,7 @@ class Files:
 
     def _layout(self) -> tuple[str, ...]:
         with self._lock:
-            names = [place(d)[0] for d in self._decls.values() if not d.secret]
+            names = [place(d)[0] for d in self._decls.values()]
         return tuple(dict.fromkeys(names))
 
     def files(self) -> Mapping[str, Mapping[str, object]]:
@@ -390,7 +378,7 @@ class Files:
         """Содержимое файла части → «основа.путь» → значение. Объявленный ключ — целиком (раздел или
         перечень под ним — значение); прочее — до листьев (незнакомые ключи называет `settings`)."""
         with self._lock:
-            mine = {d.key: d for d in self._decls.values() if place(d)[0] == name and not d.secret}
+            mine = {d.key: d for d in self._decls.values() if place(d)[0] == name}
         out: dict[str, object] = {}
         taken: set[str] = set()
         for key, decl in mine.items():

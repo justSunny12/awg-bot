@@ -5,7 +5,7 @@
     AWG_AGENT_SOCK       сокет агента                                       /run/awg-agent/agent.sock
     AWG_AGENT_CORE_SOCK  сокет службы хоста                                 /run/awg-core/core.sock
     AWG_AGENT_DATA       каталог данных агента (база, метки установщика)    /var/lib/awg-bot
-    AWG_AGENT_ETC        каталог частей (файлы настроек, секреты агента)    /etc/awg-bot
+    AWG_AGENT_ETC        каталог частей (файлы настроек)    /etc/awg-bot
     AWG_AGENT_BOT_UID    пользователь бота                                  uid пользователя awg-bot
     AWG_AGENT_SOCK_GID   группа файла сокета                                основная группа пользователя бота
 Каталог данных по умолчанию — тот же, что у службы хоста (`AWG_CORE_AGENT_DATA`): она пишет туда метки

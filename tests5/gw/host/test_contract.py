@@ -92,7 +92,7 @@ def test_the_explicit_uplink_setting_is_empty_by_default_and_lies_with_the_gatew
     from awgbot.common import conflayout
     s = host_model.UPLINK_INTERFACE
     assert (s.key, s.default, s.file) == ("app.gateway.uplink_interface", "", "agent/gateways.yaml")
-    assert s.limits.kind == "str" and s.limits.max == 15 and not s.settable and not s.secret
+    assert s.limits.kind == "str" and s.limits.max == 15 and not s.settable
     assert conflayout.locate(s.key)[0] == s.file, "ключ лежит не в файле, который называет объявление"
 
 

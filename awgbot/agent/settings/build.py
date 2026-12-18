@@ -47,11 +47,11 @@ def build(base: Base, *, declared: Sequence[Setting[object]], owners: Bind[Owner
           changed: Callable[[tuple[str, ...]], None] | None = None, fed: Iterable[str] = ()) -> Built[Api]:
     decls = {d.key: d for d in declared}
     fed_keys = frozenset(fed)
-    unknown = sorted(k for k in fed_keys if k not in decls or decls[k].secret)
+    unknown = sorted(k for k in fed_keys if k not in decls)
     if unknown:
         raise AssemblyError(f"настройки от сервера AWG не объявлены ролью: {', '.join(unknown)}")
     sweeper = Sweeper(decls, table, owners.get)
-    dirs = sorted({(Path(root) / place(d)[0]).parent for d in declared if not d.secret}) if root is not None else []
+    dirs = sorted({(Path(root) / place(d)[0]).parent for d in declared}) if root is not None else []
     steps = Steps(events=base.events, decls=decls, sweeper=sweeper, owners=owners.get, dirs=dirs,
                   busy=table.self_writing.is_set, changed=changed)
     ops = Settings(conf=base.conf, decls=decls, files=table, sweeper=sweeper, owners=owners.get, clock=base.clock,

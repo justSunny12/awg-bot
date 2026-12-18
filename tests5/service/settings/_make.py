@@ -37,7 +37,7 @@ WATCH = "settings.watch"
 
 # ── игрушечные объявления под основой `app.health` (файл части `agent/health.yaml`) ─────────────────
 # Реальные объявления области берутся из `model.py` владельцев; эти — для форм, которых в области нет:
-# тумблер без `settable`, слово с формой, секрет.
+# тумблер без `settable`, слово с формой.
 _H = "agent/health.yaml"
 STEP = Setting("app.health.step", 60, Limits("int", 10, 600, unit="s"), _H, settable=True)
 RATIO = Setting("app.health.ratio", 5, Limits("int", 0, 100, unit="pct"), _H, settable=True)
@@ -48,10 +48,9 @@ PEER = Setting("app.health.peer", "", Limits("str", form="ip_or_empty"), _H, set
 TARGET = Setting("app.health.target", "", Limits("str", form="host", max=64), _H, settable=True)
 LABEL = Setting("app.health.label", "", Limits("str", max=8), _H, settable=True)
 COLD = Setting("app.health.cold", 4, Limits("int", 0, 23), _H, settable=True, hot=False)
-TOKEN = Setting("app.health.token", "", Limits("str"), "agent/secrets.env", secret=True)
 LIST = Setting("app.health.list", (64496, 64497), Limits("list"), _H)               # список: в файле — JSON
 NOTE = Setting("app.health.note", "", Limits("str"), _H)                             # без `settable`, слово
-TOYS: tuple[Setting[Any], ...] = (STEP, RATIO, FLAG, COUNT, MODE, PEER, TARGET, LABEL, COLD, TOKEN, LIST, NOTE)
+TOYS: tuple[Setting[Any], ...] = (STEP, RATIO, FLAG, COUNT, MODE, PEER, TARGET, LABEL, COLD, LIST, NOTE)
 
 
 def declared() -> tuple[Setting[Any], ...]:
@@ -305,5 +304,5 @@ def owners_of(built: Sequence[Built[Any]]) -> Any:
 
 
 __all__ = ["CHANGED", "COLD", "COUNT", "FLAG", "LABEL", "LOAD", "MODE", "NOTE", "PEER", "RATIO", "REFUSED", "STEP",
-           "SettingsStand", "TARGET", "TOKEN", "TOYS", "LIST", "WATCH", "declared", "items", "owners_fake", "owners_of",
+           "SettingsStand", "TARGET", "TOYS", "LIST", "WATCH", "declared", "items", "owners_fake", "owners_of",
            "path_of", "stand", "tree_of", "write"]

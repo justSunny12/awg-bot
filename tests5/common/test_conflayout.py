@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.agent import roles
+from awgbot.agent.settings.model import Setting, collect
 from awgbot.common import conflayout
 from tests5.common._declared import declared
 
@@ -19,10 +21,9 @@ def decls():
 
 
 def test_every_declared_key_has_a_row_leading_to_the_file_of_its_declaration(decls):
-    plain = {k: d for k, d in decls.items() if not d.secret}
-    assert len(plain) >= 80, "объявлений почти нет — сбор устарел"
+    assert len(decls) >= 80, "объявлений почти нет — сбор устарел"
     wrong = []
-    for key, decl in sorted(plain.items()):
+    for key, decl in sorted(decls.items()):
         try:
             name, _ = conflayout.locate(key)
         except KeyError:
@@ -34,17 +35,20 @@ def test_every_declared_key_has_a_row_leading_to_the_file_of_its_declaration(dec
 
 
 def test_every_row_covers_a_declared_key(decls):
-    keys = [k for k, d in decls.items() if not d.secret]
+    keys = list(decls)
     idle = [row for row in conflayout.ROWS
             if not any(k.partition(".")[0] == row[0] and conflayout._covers(row[1], k.partition(".")[2])
                        for k in keys)]
     assert idle == []
 
 
-def test_secret_declarations_lie_outside_the_table(decls):
-    secret = [d for d in decls.values() if d.secret]
-    assert secret, "секретных объявлений нет — проверка ни о чём"
-    assert not {d.file for d in secret} & set(conflayout.files())
+def test_roles_have_no_secret_settings_or_secret_file():
+    assert not hasattr(Setting, "secret")
+    for role in ("server", "gateway"):
+        declarations = collect(tuple(d.model for d in roles.defs(role)))
+        assert declarations
+        assert all(not hasattr(d, "secret") for d in declarations)
+    assert "agent/secrets.env" not in conflayout.files()
 
 
 def test_locate_finds_the_file_and_the_path_of_a_section_and_of_a_whole_file():
