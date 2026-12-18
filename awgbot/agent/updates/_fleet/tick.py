@@ -15,7 +15,7 @@ import logging
 from typing import Final
 
 from awgbot.agent.updates._ctx import Ctx
-from awgbot.agent.updates._fleet import outside, plan, rollback, server
+from awgbot.agent.updates._fleet import outcome, outside, plan, rollback, server
 from awgbot.agent.updates._fleet.common import (BACK_GRACE_S, GW_STEP_MAX_S, IN_FLIGHT, LOST_AFTER_S, STEP_MAX_S, Emit,
                                                 Out, Rec, fresh_back, rec_reason)
 from awgbot.agent.updates._fleet.state import gw, installing, occupied, read, run
@@ -44,7 +44,7 @@ def progress(c: Ctx, r: Rec, variant: str, rows: plan.Rows) -> Emit:
     cur = next((s for s in c.store.gw_slots() if gw(c, s).get("run") == r.get("id")
                 and gw(c, s).get("state") in IN_FLIGHT + ("reverting",)), None)
     if cur is not None and variant in ("step", "rolling_back"):
-        got = outside.ref(c, cur)
+        got = outcome.ref(c, cur)
         fields["slot"] = got[0] if got is not None else {"id": int(cur), "name": ""}
     why = rec_reason(r.get("reason")) if variant in ("rolling_back", "rolled_back", "rollback_failed") else None
     if variant == "rollback_failed" and why is None:

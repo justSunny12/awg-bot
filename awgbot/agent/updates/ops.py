@@ -15,7 +15,7 @@ from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates import store as st
 from awgbot.agent.updates._ctx import Ctx
-from awgbot.agent.updates._fleet import actions, order, outside, plan, view
+from awgbot.agent.updates._fleet import actions, hello, order, outside, plan, view
 from awgbot.agent.updates._fleet import tick as fleet_tick
 from awgbot.agent.updates._self import apply as own
 from awgbot.agent.updates._self import target as tg
@@ -154,7 +154,7 @@ class Updates:
     def _opened(self, slot: SlotId, version: str) -> Sequence[tuple[Kind, Mapping[str, Json]]]:
         if not self._c.fleet:
             return ()
-        got = outside.hello(self._c, int(slot), version)
+        got = hello.hello(self._c, int(slot), version)
         fleet_tick.decided(self._c, got.emits, got.live)
         fleet_tick.kick(self._c)
         # слово в эту же сессию: команда, которую шлюз мог не получить, или сданный возврат (вслед за сервером или

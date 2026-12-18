@@ -1,4 +1,5 @@
-"""outside.py — шлюзы вне хода: приветствие, удержание прошлого хода, догон и следование, повторы.
+"""outside.py — шлюзы вне хода: удержание прошлого хода, догон и следование, суждение «посреди своей команды»
+(приветствие — `hello`, итог команды — `outcome`).
 
 Вне хода набор ведётся по выпуску набора — версии сервера из сохранённого списка (её в списке нет — выпуск, удалённый с
 GitHub, сервер на нём по базе хотфикса — шлюзов не ведём, строка журнала раз на значение): шлюз-участник ниже неё
@@ -17,124 +18,29 @@ GitHub, сервер на нём по базе хотфикса — шлюзов
 команды вне хода: ни команды хода другому шлюзу, ни ступени сервера до его ответа или до срока; будильник закрытия
 сессии (`away`), надобность такта и порт довоза I1 (`in_flight`, со сроком — запись с `freed` не держит) — по нему же.
 После неудавшегося отката набор стоит до «🔁 Повторить»: новых команд нет (приветствие повторяет лишь сданное вне хода
-слово), обрывы и сроки не отмечаются — шлюз посреди своей команды держит довоз I1 до ответа или «🔁 Повторить».
-Пока идёт установка — новых тоже не начинаем. Исключение — сам возврат из удержания после отката хода: его шлюз получает
-сразу, как вышел на связь, никого не ожидая (путь к доказанному состоянию без сети, как шаги отката хода, — так же в
-4.2.0); сданный — держит очередь, как любая команда. Удержание прошлого хода доводится тем же путём: фиксация —
-`upd_commit`, откат — `upd_revert`; удержание хода, сменившегося другим, — `upd_commit` по номеру той команды. Неудачный
-догон набор не откатывает: повторы через 30 мин, 2 ч, 6 ч (±40 %), после последнего — «повторов больше нет».
-
-Ответ шлюза, вернувшегося посреди своей команды, — только его `upd_ack`: сервер не выводит «done» из версии в
-приветствии; команду, которую шлюз мог не получить («sent»), он повторяет тем же номером — и в идущем ходе: команда вне
-хода ведёт к версии, на которой сервер стоял, когда её дали (не выше цели хода), её повтор безопасен, а запись `sent`
-держит ход до её итога (сброс отпустил бы ход, и команда хода тому же шлюзу, занятому ею, получила бы «занят» — откат
-всего хода). Шаг хода повторяется, только пока его ход — последний и идёт или зафиксирован; шаг хода, который его больше
-не ведёт (ход в откате, откачен, откат не удался, сменился другим), сбрасывается: шлюз не ставит выпуск, от которого
-парк отказался, а дальше ведёт такт по фактам — удержание в записи остаётся (шлюз успел обновиться — откат из него,
-ход сменился — фиксация, на прежней версии — снять). Сданный в сессию возврат — вслед за сервером или откат удержания
-последнего хода (в откате или после него) — приветствие повторяет тем же номером (шлюз повтор второго возврата не
-запустит, а на повтор после возврата ответит `reverted`); откат удержания другого хода не повторяется. Срок ответа у
-всех трёх повторов — от повтора, один раз на слово (`resent`; новая сдача слова на прежней записи отметку снимает):
-повтор, возможно, первое слово, которое шлюз получит, а вернувшемуся после срока `silent` дал бы минуту — занятому
-шлюзу ложное «не обновился», в ходе — откат всего хода. Остаток: повтор тоже не дошёл, шлюз вернулся позже срока от
-него и снова не ответил за минуту — прежний исход (два обрыва подряд и медленный шлюз; бессрочное продление хуже). Шлюз
-на связи, молчащий на команду (`common.silent`), — её неудача; молчащий на откат удержания, сданный в сессию после хода,
-— «откат не удался»: удержание снято, дальше — обычное ведение вне хода (удержание хода, сменившегося другим, этим не
-судится: сначала `upd_commit`, как в 4.2.0, запись закроет такт после его сдачи). «Откат не удался» вне хода — по сроку
-или ответом шлюза — администратору говорится одним словом на команду: на переходе записи в `revert_failed` и только о
-последнем ходе (новый ход к тому же выпуску мог пройти — «не вернулся» было бы ложной тревогой); поздний ответ после
-суждения по сроку уточняет причину в записи, второго слова нет (4.2.0 молчал в обоих случаях). Наставший срок повтора у
-шлюза на выпуске набора или новее его снимается: повторять нечего, а несданный срок держал бы такт.
+слово), обрывы и сроки не отмечаются — шлюз посреди своей команды держит довоз I1 до ответа или «🔁 Повторить»
+(повторённый ход отметит обрыв сам). Пока идёт установка — новых тоже не начинаем. Исключение — сам возврат из удержания
+после отката хода: его шлюз получает сразу, как вышел на связь, никого не ожидая (путь к доказанному состоянию без сети,
+как шаги отката хода, — так же в 4.2.0); сданный — держит очередь, как любая команда. Удержание прошлого хода доводится
+тем же путём: фиксация — `upd_commit`, откат — `upd_revert`; удержание хода, сменившегося другим, — `upd_commit` по
+номеру той команды. Наставший срок повтора у шлюза на выпуске набора или новее его снимается: повторять нечего, а
+несданный срок держал бы такт.
 """
 from __future__ import annotations
 
 import logging
-from typing import Final
 
 from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import plan
-from awgbot.agent.updates._fleet.common import (FAILURES, IN_FLIGHT, LOST_AFTER_S, NO_ANSWER, REVERT_NO_ANSWER, Emit,
-                                                Out, Rec, Send, after, due, new_id, now_iso, rec_reason, silent, since,
-                                                upd_body, v_, why_rec)
+from awgbot.agent.updates._fleet.common import (IN_FLIGHT, LOST_AFTER_S, NO_ANSWER, REVERT_NO_ANSWER, Out, Rec, Send,
+                                                due, new_id, now_iso, silent, since, v_, why_rec)
+from awgbot.agent.updates._fleet.outcome import outside_ack
 from awgbot.agent.updates._fleet.state import gw, gw_set, run
-from awgbot.agent.updates.github.release import Release, parse_version, plain
-from awgbot.agent.updates.model import Reason
-from awgbot.agent.updates.store import ACTIVE_RUN, DONE, ROLLBACK_FAILED, ROLLED_BACK, ROLLING_BACK, RUNNING
-from awgbot.common.backoff import jitter
-from awgbot.proto import events as ev
-from awgbot.proto.types import OS_TEXT_MAX, sys_text
+from awgbot.agent.updates.github.release import Release, parse_version
+from awgbot.agent.updates.store import ACTIVE_RUN, DONE, ROLLBACK_FAILED, ROLLED_BACK
 
 log = logging.getLogger("awgbot.agent.updates")
-
-RETRY_S: Final = (30 * 60, 2 * 3600, 6 * 3600)
-RETRY_JITTER: Final = 0.4
-RETRY_MAX: Final = len(RETRY_S)
-
-
-def hello(c: Ctx, slot: int, version: str) -> Out:
-    """Шлюз вышел на связь (`version` — его выпуск по приветствию): команда, которую он мог не получить, — снова тем же
-    номером (`send` — слова в эту же сессию) — и команда вне хода в идущем ходе (ход ждёт её итога); шаг хода — пока
-    его ход последний и идёт или зафиксирован, иначе сбрасывается (дальше ведёт такт); пропавший посреди шага ждёт
-    своего ответа (`live` — пропавший шлюз хода вернулся: слово хода дополняется). Возврат вслед за сервером, на чью
-    цель шлюз вышел версией, — итог раньше ответа (событие в `emits`). Сданный возврат — вслед за сервером или откат
-    удержания последнего хода (в откате или после него) — снова тем же номером. Срок ответа на повтор — от него, один
-    раз на слово (`_resent`)."""
-    with c.mem.lock:
-        out = Out()
-        st = gw(c, slot)
-        if not st:
-            return out
-        if st.get("state") == "reverting" and st.get("why") == "back":
-            have, aim_ = parse_version(version), parse_version(str(st.get("target") or ""))
-            if have is not None and aim_ is not None and have <= aim_:
-                out.merge(outside_ack(c, slot, st, "reverted", was="reverting", version=version))
-            elif st.get("pending") != "upd_revert":
-                # сданное слово могло не дойти (сессия оборвалась после сдачи) — тот же номер: шлюз повтор второго
-                # возврата не запустит. Несданное шлёт такт, которого будит это же приветствие, — не дважды
-                if _resent(c, st):
-                    gw_set(c, slot, st)
-                out.send.append((slot, "upd_revert", {"id": st["id"], "to": st["target"]}))
-        r = run(c)
-        if st.get("state") == "reverting" and st.get("why") != "back" and not st.get("pending") and st.get("run") \
-                and st["run"] == r.get("id") and r.get("state") in (ROLLING_BACK, ROLLED_BACK):
-            # сданный откат удержания последнего хода мог не дойти — тот же номер; откат удержания другого хода не
-            # повторяется: вернул бы шлюз к версии до давнего хода
-            if _resent(c, st):
-                gw_set(c, slot, st)
-            out.send.append((slot, "upd_revert", {"id": st["id"], "to": st.get("prev") or r.get("prev")}))
-        active = r.get("state") in ACTIVE_RUN
-        mine = active and bool(st.get("run")) and st.get("run") == r.get("id")
-        changed = False
-        if st.get("state") == "lost":
-            st["state"] = st.pop("lost_from", "") or "accepted"
-            st["at"], changed = now_iso(c), True
-            out.live = mine
-        if st.get("state") == "sent":
-            if st.get("run") and not (st["run"] == r.get("id") and r.get("state") in (RUNNING, DONE)):
-                st["state"], changed = "", True           # шаг хода, который его больше не ведёт, — ведёт такт
-            else:
-                changed = _resent(c, st) or changed
-                out.send.append((slot, "upd", upd_body(st)))
-        if st.get("state") == "done" and not st.get("run"):
-            if parse_version(version) != parse_version(str(st.get("target") or "")):
-                st["state"], changed = "", True           # вышел на связь не той версией — решит ведение вне хода
-        if st.get("off_since") or st.get("freed"):
-            st["off_since"], changed = "", True
-            st.pop("freed", None)
-        if changed:
-            gw_set(c, slot, st)
-        return out
-
-
-def _resent(c: Ctx, st: Rec) -> bool:
-    """Срок ответа на слово, которое приветствие повторяет тем же номером: повтор, возможно, первое слово, которое шлюз
-    получит, — срок от него, но один раз на слово (`resent`): у сессии, рвущейся чаще срока, итог откладывается не
-    больше чем на срок, дальше минуту вернувшемуся даёт `silent`. Изменил запись — `True` (запись не сохранена)."""
-    if st.get("resent") == st.get("id"):
-        return False
-    st["at"], st["resent"] = now_iso(c), st.get("id")
-    return True
 
 
 def needs_tick(c: Ctx) -> bool:
@@ -375,126 +281,4 @@ def delivered(c: Ctx, slot: int, what: str, body: Rec) -> None:
         gw_set(c, slot, st)
 
 
-def ref(c: Ctx, slot: int) -> tuple[dict[str, object], str] | None:
-    """Поле-ссылка на слот и подпись места — одной строкой слота, без канала: ответ шлюза разбирается в потоке
-    слушателя под замком набора, и служба хоста там не читается. Слота нет — `None`."""
-    s = plan.slot_of(c, slot)
-    if s is None:
-        return None
-    return {"id": int(slot), "name": str(s.name)}, str(s.label or "")
-
-
-def outside_ack(c: Ctx, slot: int, st: Rec, state: str, reason: Reason | None = None, was: str = "",
-                version: str = "") -> Out:
-    """Итог команды вне хода: догнал или последовал — событие; не удалось — повтор по сроку или «повторов
-    больше нет»; откат доведён — удержание снято; откат не удался — удержание снято и слово администратору
-    (`was` — состояние записи до суждения: слово — только на переходе в `revert_failed`; `version` — версия шлюза
-    из ответа или приветствия)."""
-    out = Out()
-    got = ref(c, slot)
-    if got is None:
-        return out
-    place, label = got
-    base: dict[str, object] = {"slot": place, "version": plain(str(st.get("target") or ""))}
-    if label:
-        base["label"] = label
-    if state == "done":
-        st.update(tries=0, next_at="", final=False)
-        gw_set(c, slot, st)
-        if st.get("why") == "catchup":
-            out.emits.append(Emit(ev.evt_gateway_caught_up, "", base))
-        else:
-            up = (parse_version(str(st.get("target") or "")) or ()) > (parse_version(str(st.get("prev") or "")) or ())
-            if up:
-                out.emits.append(Emit(ev.evt_gateway_followed, "up", base))
-    elif state in FAILURES:
-        tries = int(st.get("tries") or 0) + 1
-        st["tries"], st["state"] = tries, state
-        why = reason or rec_reason(st.get("error")) or Reason(why="gateway", code=state)
-        fields: dict[str, object] = {**base, "reason": why.why, "tries": tries}
-        if why.code:
-            fields["code"] = why.code
-        if why.detail:
-            fields["os"] = sys_text(why.detail, OS_TEXT_MAX)
-        if tries > RETRY_MAX:
-            st["final"], st["next_at"] = True, ""
-            out.emits.append(Emit(ev.evt_gateway_catchup_failed, "final", fields))
-        else:
-            st["next_at"] = after(c, int(jitter(RETRY_S[tries - 1], RETRY_JITTER)))
-            out.emits.append(Emit(ev.evt_gateway_catchup_failed, "retry", fields))
-        gw_set(c, slot, st)
-    elif state in ("reverted", "revert_failed") and st.get("why") == "back":
-        out.emits += _back_ack(c, slot, st, state, was, place, base, version)
-    elif state in ("reverted", "revert_failed"):
-        st["state"], st["hold"] = state, False
-        gw_set(c, slot, st)
-        r = run(c)
-        if state == "revert_failed" and was != "revert_failed" and st.get("run") and st["run"] == r.get("id"):
-            out.emits.append(_not_back(slot, place, st, r))
-    return out
-
-
-def _back_ack(c: Ctx, slot: int, st: Rec, state: str, was: str, place: dict[str, object],
-              base: dict[str, object], version: str = "") -> list[Emit]:
-    """Итог возврата вслед за сервером: вернулся — «последовал вниз»; не вернулся — слово администратору; оба —
-    одним словом на переходе записи (второй ответ или приветствие после ответа молчат). «Занят своей командой» — не
-    итог: повтор по срокам догона, без слова. Вернулся ниже цели (источник — снимок старше её) — без слова: запись
-    свободна, до цели шлюз доведёт обычный догон ближайшего такта. Итог снимает и несданное слово (`pending`): слать
-    больше нечего, а отметка держала бы такт впустую."""
-    have, aim_ = parse_version(version), parse_version(str(st.get("target") or ""))
-    if state == "reverted" and have is not None and aim_ is not None and have < aim_:
-        st.update(state="", hold=False, tries=0, next_at="", final=False, pending="")
-        gw_set(c, slot, st)
-        log.info("набор: шлюз слота %s вернулся на v%s ниже цели %s — доведу догоном", slot, plain(version),
-                 st.get("target"))
-        return []
-    why = rec_reason(st.get("error"))
-    if state == "revert_failed" and why is not None and why.why == "gateway" and why.code == "busy":
-        tries = int(st.get("tries") or 0) + 1
-        st.update(state="", tries=tries, final=False, pending="",
-                  next_at=after(c, int(jitter(RETRY_S[min(tries, RETRY_MAX) - 1], RETRY_JITTER))))
-        gw_set(c, slot, st)
-        log.info("набор: шлюз слота %s занят своей командой — возврат повторю по сроку", slot)
-        return []
-    st.update(state=state, hold=False, tries=0, next_at="", final=False, pending="")
-    gw_set(c, slot, st)
-    if was == state:
-        return []
-    if state == "reverted":
-        return [Emit(ev.evt_gateway_followed, "down", base)]
-    why = why or Reason(why="gateway")
-    fields: dict[str, object] = {"slot": place, "version": plain(str(st.get("prev") or "")), "reason": why.why}
-    if fields["version"] == "":
-        return []                                         # на чём шлюз остался, не узнать — кнопке вести некуда
-    target = plain(str(st.get("target") or ""))
-    if target:
-        fields["prev"] = target
-    if why.code:
-        fields["code"] = why.code
-    if why.detail:
-        fields["os"] = sys_text(why.detail, OS_TEXT_MAX)
-    log.warning("набор: шлюз слота %s не вернулся с v%s на v%s вслед за сервером — %s", slot, fields["version"],
-                target or "?", why.why + (f":{why.code}" if why.code else ""))
-    return [Emit(ev.evt_gateway_revert_failed, "back", fields)]
-
-
-def _not_back(slot: int, place: dict[str, object], st: Rec, r: Rec) -> Emit:
-    """Шлюз не вернулся на прежнюю версию после хода: слово администратору и строка журнала службы (журнал
-    читает и эксплуатант без чата). Ответ без причины записью уже назван `gateway` (`order.ack`); `or` — для
-    записи с неразборной причиной: «шлюз ответил неудачей» без кода (код `revert_failed` повторял бы состояние)."""
-    why = rec_reason(st.get("error")) or Reason(why="gateway")
-    fields: dict[str, object] = {"slot": place, "version": plain(str(r.get("tag") or "")), "reason": why.why}
-    prev = plain(str(st.get("prev") or ""))
-    if prev:
-        fields["prev"] = prev
-    if why.code:
-        fields["code"] = why.code
-    if why.detail:
-        fields["os"] = sys_text(why.detail, OS_TEXT_MAX)
-    log.warning("набор: шлюз слота %s не вернулся на v%s после отмены хода до v%s — %s", slot, prev or "?",
-                fields["version"], why.why + (f":{why.code}" if why.code else ""))
-    return Emit(ev.evt_gateway_revert_failed, "run", fields)
-
-
-__all__ = ["away", "delivered", "heading", "hello", "holding", "in_flight", "needs_tick", "outside", "outside_ack",
-           "ref"]
+__all__ = ["away", "delivered", "heading", "holding", "in_flight", "needs_tick", "outside"]

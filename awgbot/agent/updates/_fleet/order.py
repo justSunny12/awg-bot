@@ -33,7 +33,7 @@ from typing import Any, NamedTuple
 
 from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates._ctx import Ctx
-from awgbot.agent.updates._fleet import outside, plan, rollback, server
+from awgbot.agent.updates._fleet import outcome, outside, plan, rollback, server
 from awgbot.agent.updates._fleet.common import (FAILURES, IN_FLIGHT, LOST_AFTER_S, NO_ANSWER, START_GRACE_S, Out, Rec,
                                                 Send, new_id, now_iso, silent, since, started, upd_body, v_, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, run, run_set
@@ -310,7 +310,7 @@ def ack(c: Ctx, slot: int, body: Rec) -> Out:
             if state in ("reverted", "revert_failed"):
                 rollback.revert_answered(c, r, int(slot), state)
         elif not st.get("run") or state in ("reverted", "revert_failed"):
-            out.merge(outside.outside_ack(c, slot, st, state, was=was, version=str(body.get("version") or "")))
+            out.merge(outcome.outside_ack(c, slot, st, state, was=was, version=str(body.get("version") or "")))
         return out
 
 

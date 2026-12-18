@@ -185,7 +185,7 @@ def test_the_service_journal_has_one_line_on_the_transition(make, caplog):
     caplog.set_level(logging.WARNING, logger="awgbot.agent.updates")
     u.st.tick(JOB)
     _answer(u, "revert_failed", {"c": "revert"})
-    lines = [r for r in caplog.records if r.levelno == logging.WARNING and r.module == "outside"]
+    lines = [r for r in caplog.records if r.levelno == logging.WARNING and r.module == "outcome"]
     assert len(lines) == 1, f"строк журнала о шлюзе, не вернувшемся после хода: {len(lines)}"
 
 
@@ -272,7 +272,7 @@ def _judged(make, how: str):
 
 
 def _journal(caplog) -> int:
-    return len([r for r in caplog.records if r.levelno == logging.WARNING and r.module == "outside"])
+    return len([r for r in caplog.records if r.levelno == logging.WARNING and r.module == "outcome"])
 
 
 @pytest.mark.parametrize("late", ["accepted", "done", "failed"])
