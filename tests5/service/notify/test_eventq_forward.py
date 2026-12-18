@@ -76,6 +76,18 @@ def test_forward_with_nothing_newer_answers_by_its_term(st):
     assert [e.seq for e in st.api.forward(after=0)] == [old]
 
 
+def test_forward_whose_wait_ends_by_its_term_does_not_read_the_queue_again(st, monkeypatch):
+    """Ожидание кончилось по сроку, без повода — строк не прибавилось: второе чтение очереди лишнее (поток шлюза зовёт
+    `forward` в покое раз в полминуты)."""
+    old, = st.emit(SWITCHED)
+    reads: list[int] = []
+    real = st.queue.pending
+    monkeypatch.setattr(st.queue, "pending", lambda *a, **k: reads.append(1) or real(*a, **k))
+    monkeypatch.setattr(st.queue, "wait", lambda seconds, *, since: False)
+    assert st.api.forward(after=old, timeout_s=1) == []
+    assert len(reads) == 1, f"после ожидания по сроку очередь прочитана снова: {len(reads)}"
+
+
 def test_the_server_subscriber_settles_a_row_with_the_owner_action(st):
     """Исход подписчика `server` — тот же путь, что у бота: строка подтверждена им и действие владельца исполнено."""
     ran: list[int] = []

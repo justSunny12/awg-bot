@@ -142,7 +142,8 @@ class EventQ:
             left = deadline - self._mono()
             if rows or left <= 0 or self._halt.is_set():
                 return [_text.event(r, r.urgency == "silent") for r in rows]
-            self._queue.wait(left, since=since)
+            if not self._queue.wait(left, since=since):
+                return []                               # срок вышел без повода: строк не прибавилось
 
     def adopt(self, slot: Slot, key: SourceKey, kind: Kind, variant: Variant, fields: FieldsJson, age: int = 0,
               left: int | None = None, quiet: bool = False, mailed: bool = False) -> Adopted:

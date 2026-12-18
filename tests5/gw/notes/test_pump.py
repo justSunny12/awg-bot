@@ -3,7 +3,7 @@
 
 Цена ошибки: уведомление теряется (подтверждено записью в сокет, а сервер его не принял; после обрыва не
 отправлено снова); администратор получает одно событие дважды или в обратном порядке; одна негодная строка держит
-все остальные навсегда; сломавшийся шлюз забивает очередь сервера; чужой ответ подтверждает строку, которой сервер
+все остальные навсегда (или до новой сессии, если сервер отбросил слово по форме провода); сломавшийся шлюз забивает очередь сервера; чужой ответ подтверждает строку, которой сервер
 не видел; уведомления уходят в сессии сопряжения, где сервер ещё не знает шлюза.
 """
 from __future__ import annotations
@@ -79,7 +79,7 @@ def test_form_drops_the_row_with_the_owner_action_and_the_queue_goes_on(s):
     assert s.channel.ns() == [a, b, c], "отказ «не по форме» остановил очередь"
 
 
-def test_full_holds_everything_after_it_and_order_resumes_from_it(s):
+def test_full_holds_new_notes_while_those_sent_before_it_may_be_taken_ahead_of_its_retry(s):
     a, b = s.emit(), s.emit()
     s.open()
     s.answer(a, ok=False, why="full")
@@ -111,6 +111,42 @@ def test_an_unknown_refusal_waits_like_full(s):
     s.answer(b, at[b], ok=False)
     s.pump.pump()
     assert s.channel.sent == [] and s.state(a) == ("new", "") and s.state(b) == ("new", "")
+
+
+def test_an_answer_to_a_later_note_drops_the_earlier_unanswered_ones_as_refused(s, caplog):
+    """Сервер отвечает на каждое разобранное слово по порядку прихода: ответа на раннее нет, а на позднее есть —
+    раннее отброшено каналом сервера (не по форме провода), и ждать его ответа до новой сессии незачем."""
+    a, b, c, d = s.emit(ROLLED), s.emit(), s.emit(), s.emit()
+    s.open()
+    caplog.set_level("ERROR", logger="awgbot.agent.gw.notes")
+    s.answer(c)
+    assert [s.state(x) for x in (a, b, c, d)] == [("failed", "server")] * 2 + [("acked", "server"), ("new", "")], \
+        "ранние без ответа не сняты или снято ушедшее позже"
+    assert s.ran == [a], "снятие без действия владельца «не доставить»"
+    assert len([r for r in caplog.records if r.levelname == "ERROR"]) == 2, "снятие без строки журнала"
+    s.answer(a)
+    assert s.state(a) == ("failed", "server"), "поздний ответ на снятое назвал исход второй раз"
+
+
+def test_an_answer_with_a_strange_key_drops_nothing_before_it(s):
+    a, b = s.emit(), s.emit()
+    s.open()
+    s.answer(b, at="2020-01-01T00:00:00+00:00")
+    assert (s.state(a), s.state(b)) == (("new", ""), ("new", "")) and s.eventq.acks == []
+
+
+def test_a_note_resent_after_full_counts_as_sent_last(s):
+    a, b = s.emit(), s.emit()
+    s.open()
+    s.answer(a, ok=False, why="full")
+    s.mono.t += model.HOLD_S * (1 + model.HOLD_JITTER) + 1
+    c = s.emit()
+    s.pump.pump()
+    assert s.channel.ns() == [a, b, a, c]
+    s.answer(b)
+    assert s.state(a) == ("new", ""), "повтор после «полно» снят ответом на слово, ушедшее до него"
+    s.answer(c)
+    assert s.state(a) == ("failed", "server")
 
 
 def test_an_answer_with_a_key_not_sent_confirms_nothing(s):
@@ -146,13 +182,13 @@ def test_no_more_than_sixteen_go_without_an_answer(s):
 def test_a_new_session_sends_everything_unconfirmed_again_from_the_start(s):
     a, b, c = s.emit(), s.emit(), s.emit()
     s.open()
-    s.answer(b)
+    s.answer(a)
     s.part.closed()
-    s.answer(a)                                               # ответ прошлой сессии — уже ничей
-    assert s.state(a) == ("new", "")
+    s.answer(c)                                               # ответ прошлой сессии — уже ничей
+    assert (s.state(b), s.state(c)) == (("new", ""), ("new", "")), "ответ прошлой сессии назвал исход"
     s.channel.sent.clear()
     s.open()
-    assert s.channel.ns() == [a, c]
+    assert s.channel.ns() == [b, c]
 
 
 def test_a_row_the_closing_session_did_not_take_goes_in_the_next(s):

@@ -69,6 +69,48 @@ def test_the_waiter_waits_no_longer_than_the_term_of_a_retry_after_full(s):
     assert waits == [6], "поток ждёт новых строк дольше срока повтора после «полно»"
 
 
+def _turns(s, *, after_wait=None):
+    """Ход потока с подставным `forward`: ожидание (`timeout_s` > 0) кончается по сроку пусто, второе ожидание —
+    остановка; чтения без ожидания (отправка) считаются."""
+    reads: list[int] = []
+    waits: list[int] = []
+    real = s.eventq.forward
+
+    def forward(after=0, timeout_s=0):
+        if timeout_s:
+            waits.append(timeout_s)
+            if len(waits) == 1 and after_wait is not None:
+                after_wait()
+            if len(waits) > 1:
+                s.halt.set()
+            return []
+        reads.append(after)
+        return real(after=after, timeout_s=timeout_s)
+
+    s.eventq.forward = forward
+    s.pump.loop(s.halt)
+    return reads
+
+
+def test_a_quiet_turn_reads_the_queue_only_by_its_wait(s):
+    s.emit()
+    s.pump.opened()
+    assert s.channel.ns() != []
+    assert _turns(s) == [], "ход без новых строк и без срока повтора отправлял"
+
+
+def test_a_turn_whose_retry_term_is_over_sends_again(s):
+    a = s.emit()
+    s.pump.opened()
+    s.answer(a, ok=False, why="full")
+
+    def over():
+        s.mono.t += model.HOLD_S * (1 + model.HOLD_JITTER) + 1
+
+    assert _turns(s, after_wait=over), "срок повтора после «полно» вышел, а ход не отправил"
+    assert s.channel.ns() == [a, a]
+
+
 def test_a_failed_turn_pauses_and_the_waiter_goes_on(s, monkeypatch):
     turns: list[float] = []
     real_wait = threading.Event.wait

@@ -73,6 +73,12 @@ class Pump:
             if not isinstance(n, int) or not self._open or self._sent.get(n) != at:
                 log.debug("ответ сервера на уведомление %s (%s) — такого не отправлял", n, at)
                 return
+            # сервер отвечает на каждое разобранное слово по порядку прихода: ушедшие раньше без ответа он отбросил
+            order = list(self._sent)                 # порядок ухода: повтор после «полно» встаёт в конец
+            for early in order[:order.index(n)]:
+                del self._sent[early]
+                log.error("уведомление %d сервер отбросил (слово не по форме провода) — снято", early)
+                self._settle(early, "failed_other")
             del self._sent[n]
             if ok:
                 self._held = None
@@ -138,7 +144,9 @@ class Pump:
                 got = self._eventq.forward(after=top, timeout_s=wait)
                 if got:
                     top = max(int(e.seq) for e in got)
-                self.pump()
+                due = self.held_s()
+                if got or (held is not None and (due is None or due <= 0)):
+                    self.pump()                      # иначе ждать снова: отправлять нечего
             except Exception:                            # noqa: BLE001 — сбой одного хода не кончает отдачу
                 log.exception("уведомления серверу: ход отдачи отказал — пауза %d с", FAIL_PAUSE_S)
                 done.wait(FAIL_PAUSE_S)

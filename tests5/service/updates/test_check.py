@@ -272,6 +272,14 @@ def test_the_fleet_tick_is_woken_by_slots_and_runs_on_the_server_only(u, make):
     assert "updates.fleet" not in gw.st.sched.jobs, "такт набора в сборке шлюза"
 
 
+def test_the_checks_by_schedule_and_at_start_run_on_the_server_only(u, make):
+    """Обновление шлюза ведёт сервер, свежий список шлюз берёт в момент его команды: плановая проверка и
+    «доступна» на шлюзе ничего не кормят."""
+    assert {"updates.check", "updates.check_start"} <= set(u.st.sched.jobs)
+    gw = make(role="gateway")
+    assert not {"updates.check", "updates.check_start"} & set(gw.st.sched.jobs), "проверка выпусков в сборке шлюза"
+
+
 def test_the_prev_sweep_is_daily_at_five_fifteen_with_jitter(u):
     job = u.st.sched.jobs["updates.prev_sweep"]
     assert u.st.sched.when("updates.prev_sweep") == Daily(5, 15) and job.jitter == 1800

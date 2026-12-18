@@ -2,9 +2,12 @@
 
 - `updates.check` — по `updates.poll_schedule` (раз в сутки, по понедельникам, первого числа) в `poll_hour`:
   `poll_minute`, сдвиг до получаса (строго периодический запрос выглядит маячком), такт-действие: список с GitHub,
-  цель, «доступна» один раз на версию; сервер и шлюз;
+  цель, «доступна» один раз на версию; только сервер: обновление шлюза ведёт сервер (набор, догон), а свежий
+  список выпусков шлюз берёт сам в момент его команды (`gw.upd` перед каждой ступенью) — плановая проверка и
+  «доступна» на шлюзе ничего не кормят;
 - `updates.check_start` — один раз после старта, сдвиг до 30 с: то же, если уведомления не заглушены и с прошлого
   похода этой версии прошёл интервал расписания (служба, перезапускающаяся часто, не стучит на каждом старте);
+  только сервер;
 - `updates.fleet` — раз в 30 с со сдвигом до 10 с, первый — на старте (ход и откат продолжаются с записанного,
   не дожидаясь периода), будится коммитом `slots` и своими просьбами (кнопка, слово
   шлюза); такт-действие; возвращает ближайший срок, который видит сам; только сервер;
@@ -50,9 +53,9 @@ def jobs(conf: Conf, *, check: Callable[[], None], check_start: Callable[[], Non
         return Daily(hour, minute)
 
     return (Job(CHECK_JOB, check_when, _none(check), network=True, jitter=CHECK_JITTER_S,
-                rethink=(POLL_SCHEDULE, POLL_HOUR, POLL_MINUTE), acts="host", roles=_BOTH),
+                rethink=(POLL_SCHEDULE, POLL_HOUR, POLL_MINUTE), acts="host", roles=_SERVER),
             Job(CHECK_START_JOB, OnStart(), _none(check_start), network=True, jitter=START_JITTER_S, acts="host",
-                roles=_BOTH),
+                roles=_SERVER),
             Job(FLEET_JOB, Every(FLEET_EVERY_S), fleet, jitter=FLEET_JITTER_S, wake=("slots",), at_start=True,
                 acts="host", roles=_SERVER),
             Job(PREV_SWEEP_JOB, Daily(5, 15), _none(prev_sweep), jitter=CHECK_JITTER_S, roles=_BOTH))
