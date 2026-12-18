@@ -551,6 +551,8 @@ label = "str?"
 version = "version"
 reason = "reason_code"                  # updates.model.FleetWhy
 code = "reason_code?"
+key = "str?"                            # версия при коде шлюза (`k` причины)
+generation = "int?"                     # поколение AmneziaWG выпуска при коде `generation`
 os = "os_text?"
 tries = "int"
 [evt_gateway_catchup_failed.sample]
@@ -886,6 +888,8 @@ version = "version"                     # `run` — тег отменённог�
 prev = "version?"                       # на что не вернулся
 reason = "reason_code"                  # updates.model.FleetWhy
 code = "reason_code?"
+key = "str?"                            # версия при коде шлюза (`k` причины)
+generation = "int?"                     # поколение AmneziaWG выпуска при коде `generation`
 os = "os_text?"
 [evt_gateway_revert_failed.sample]
 prev = "5.0.0"
@@ -1380,6 +1384,8 @@ total = "int?"
 slot = "slot?"
 reason = "reason_code?"                 # updates.model.FleetWhy
 code = "reason_code?"                   # код второго уровня (`Reason.code`)
+key = "str?"                            # версия при коде шлюза (`k` причины)
+generation = "int?"                     # поколение AmneziaWG выпуска при коде `generation`
 os = "os_text?"
 [evt_softwareUpdate_fleet_progress.variant.done]
 urgency = "normal"

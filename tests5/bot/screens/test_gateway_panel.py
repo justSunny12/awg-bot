@@ -277,15 +277,15 @@ def test_without_a_bot_name_the_refresh_line_is_plain_text():
 FAILED = words.UpdFailed(target="1.3.0", prev="1.2.3", state="rolled_back", why="silent")
 
 
-@pytest.mark.parametrize("code", [c for c in get_args(UpdWhy) if c != "unknown"])
+@pytest.mark.parametrize("code", get_args(UpdWhy))
 def test_every_update_failure_code_has_words(code):
     f = dataclasses.replace(FAILED, why=code, need="1.2.9", detail="x")
     assert words.upd_reason(f), f"у кода {code} нет слов"
 
 
 def test_an_unknown_reason_leaves_the_line_without_a_reason():
-    line = words.upd_failed_line(dataclasses.replace(FAILED, why="unknown"))
-    assert words.upd_reason(dataclasses.replace(FAILED, why="unknown")) == ""
+    line = words.upd_failed_line(dataclasses.replace(FAILED, why="future_code"))
+    assert words.upd_reason(dataclasses.replace(FAILED, why="future_code")) == ""
     assert ": " not in line.split(" — ", 1)[1].split(". ", 1)[0]
 
 
@@ -313,10 +313,10 @@ def test_catch_up_commands_say_whether_the_server_retries():
     assert len({fleet, retry, final}) == 3
 
 
-def test_the_panel_names_both_generations_of_a_failed_update():
+def test_the_panel_names_the_release_generation_of_a_failed_update():
     from awgbot.bot.handlers.gateway import panel as handler
 
     upd = Upd(state="refused", target="1.3.0", prev="1.2.3", why="generation", generation=1, release_generation=2)
     f = handler._failed(upd)
     assert f is not None and (f.generation, f.release_generation) == (1, 2)
-    assert "поколения 2, у шлюза — 1" in words.upd_failed_line(f)
+    assert "поколения 2 — другого, чем у шлюза" in words.upd_failed_line(f)

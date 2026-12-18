@@ -14,6 +14,7 @@ from typing import Final
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
+from awgbot.render.gateway.why import upd_why
 from awgbot.render.updates import JOURNAL
 from awgbot.render.words import HOST_REFUSED, OCCUPIED, entity, esc_q, gw_ref, num, os_line, text, ver
 
@@ -31,18 +32,26 @@ WHY: Final = {
 }
 
 
-# код второго уровня, у которого есть слова: ступень (сервера или шлюза) ждала свободы службы хоста весь срок или
-# служба хоста отказала; шлюз не смог вернуть прежнюю версию (слова 4.2.0)
-_CODE: Final = {"busy": OCCUPIED, "host": HOST_REFUSED, "revert": "прежняя версия не вернулась"}
+# код отказа применения ступени сервера
+_CODE: Final = {"busy": OCCUPIED, "host": HOST_REFUSED}
 
 
-def why_words(reason: str, code: str = "") -> str:
+def why_words(reason: str, code: str = "", key: str = "", n: int = 0) -> str:
     """Причина словами; код второго уровня — словами, если они есть, иначе моноширинным в скобках; незнакомый
     код — сам код."""
     words = WHY.get(reason) or f"<code>{esc_q(reason)}</code>"
-    if reason in ("server_apply_failed", "gateway") and code in _CODE:
+    if reason == "gateway":
+        said = upd_why(code, key, n)
+        if said:
+            return said
+    if reason == "server_apply_failed" and code in _CODE:
         return f"{words} — {_CODE[code]}"
     return words + (f" (<code>{esc_q(code)}</code>)" if code else "")
+
+
+def event_why(s: Shown) -> str:
+    """Причина словами из полей события: `reason`, `code`, данные кода шлюза `key` и `generation`."""
+    return why_words(text(s, "reason"), text(s, "code"), text(s, "key"), num(s, "generation"))
 
 
 def _tag(s: Shown) -> str:
@@ -65,7 +74,7 @@ def _failure(s: Shown) -> list[str]:
     """Строка неудачи и текст системы под ней; причины нет — строк нет."""
     if not text(s, "reason"):
         return []
-    line = f"⚠️ {_who(s)} — обновление не удалось: {why_words(text(s, 'reason'), text(s, 'code'))}"
+    line = f"⚠️ {_who(s)} — обновление не удалось: {event_why(s)}"
     return [line] + [x for x in (os_line(s),) if x]
 
 
@@ -106,7 +115,7 @@ def _rolled_back(s: Shown) -> str:
 def _rollback_failed(s: Shown) -> str:
     who = _who(s)
     who = {"Сервер AWG": "сервер AWG", "Шлюз": "шлюз"}.get(who, who)     # в середине фразы — со строчной
-    bad = f": {who} остался на {_tag(s)} — {why_words(text(s, 'reason'), text(s, 'code'))}" \
+    bad = f": {who} остался на {_tag(s)} — {event_why(s)}" \
         if text(s, "reason") else ""
     lines = [f"⚠️ <b>Откат не удался</b>{bad}", *[x for x in (os_line(s),) if x],
              f"Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; журнал шлюза: {JOURNAL}"]
@@ -119,7 +128,7 @@ def _not_back(s: Shown) -> str:
     не знает."""
     prev = f"на {esc_q(ver(text(s, 'prev')))}" if text(s, "prev") else "на прежнюю версию"
     head = (f"⚠️ {_gw(s) or 'Шлюз'} не вернулся {prev} после отмены обновления до {esc_q(ver(text(s, 'version')))}: "
-            f"{why_words(text(s, 'reason'), text(s, 'code'))}")
+            f"{event_why(s)}")
     tag = esc_q(ver(text(s, 'version')))
     return "\n".join([head, *[x for x in (os_line(s),) if x],
                       f"Сам шлюз назад не вернётся. «⬆️ Обновить все хосты» — до {tag} заново; то же — в "
@@ -133,7 +142,7 @@ def _not_followed_down(s: Shown) -> str:
     now = esc_q(ver(text(s, "version")))
     to = f"на {esc_q(ver(text(s, 'prev')))}" if text(s, "prev") else "на версию сервера AWG"
     head = (f"⚠️ {_gw(s) or 'Шлюз'} остался на {now} и не вернулся {to} вслед за сервером AWG: "
-            f"{why_words(text(s, 'reason'), text(s, 'code'))}")
+            f"{event_why(s)}")
     return "\n".join([head, *[x for x in (os_line(s),) if x],
                       f"Сам шлюз назад не вернётся. «🔁 Повторить» — вернуть его снова; «⬆️ Обновить все хосты» — до "
                       f"{now}; либо сними установку на шлюзе и поставь набором с сервера AWG (поверх более старая "

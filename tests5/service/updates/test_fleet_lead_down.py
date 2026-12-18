@@ -148,6 +148,14 @@ def test_not_back_is_told_once_without_a_retry_of_its_own(make):
     assert len(u.st.events.of(NOT_BACK)) == 1
 
 
+def test_a_gateway_revert_failure_following_the_server_carries_reason_data(make):
+    u, body = _led(make)
+    upd_ack(u.st, 1, body, "revert_failed", version=NEWER, why={"c": "older", "k": "v5.0.0", "n": 3})
+    (said,) = u.st.events.of(NOT_BACK)
+    assert (said.variant, said.fields["key"]) == ("back", "v5.0.0")
+    assert "generation" not in said.fields, "число причины — поколение только при коде generation"
+
+
 def test_the_gateway_retry_sends_the_revert_again(make):
     u, body = _led(make)
     upd_ack(u.st, 1, body, "revert_failed", version=NEWER, why={"c": "revert"})

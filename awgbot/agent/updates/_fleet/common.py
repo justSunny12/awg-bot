@@ -180,6 +180,10 @@ def why_rec(reason: Reason, data: Rec | None = None) -> Rec:
         rec["code"] = reason.code[:32]
     if reason.detail:
         rec["detail"] = reason.detail[:DETAIL_MAX]
+    if reason.key:
+        rec["key"] = reason.key[:32]
+    if reason.n > 0:
+        rec["n"] = reason.n
     if reason.minutes is not None:
         rec["minutes"] = int(reason.minutes)
     if data:
@@ -193,8 +197,11 @@ def rec_reason(value: Any) -> Reason | None:
         return None
     minutes = value.get("minutes")
     ok = isinstance(minutes, int) and not isinstance(minutes, bool) and 2 <= minutes <= 60
+    key, n = value.get("key"), value.get("n")
     return Reason(why=value["why"], code=str(value.get("code") or "")[:32],
-                  detail=str(value.get("detail") or "")[:DETAIL_MAX], minutes=minutes if ok else None)
+                  detail=str(value.get("detail") or "")[:DETAIL_MAX], minutes=minutes if ok else None,
+                  key=key[:32] if isinstance(key, str) else "",
+                  n=n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else 0)
 
 
 __all__ = ["BACK_GRACE_S", "Emit", "FAILURES", "GW_STEP_MAX_S", "IN_FLIGHT", "LOST_AFTER_S", "NO_ANSWER", "Out",

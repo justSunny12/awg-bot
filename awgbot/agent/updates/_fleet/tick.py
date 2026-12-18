@@ -53,6 +53,10 @@ def progress(c: Ctx, r: Rec, variant: str, rows: plan.Rows) -> Emit:
         fields["reason"] = why.why
         if why.code:
             fields["code"] = why.code
+        if why.key:
+            fields["key"] = why.key
+        if why.code == "generation" and why.n:
+            fields["generation"] = why.n                 # поколение AmneziaWG выпуска (`n` причины шлюза)
         if why.detail:
             fields["os"] = sys_text(why.detail, OS_TEXT_MAX)
     return Emit(ev.evt_softwareUpdate_fleet_progress, variant, fields)

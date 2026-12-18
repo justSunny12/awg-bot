@@ -19,6 +19,7 @@ from awgbot.agent.migration.model import Generation, MigrationState
 from awgbot.agent.slots.model import JoinRelease
 from awgbot.agent.updates._fleet.common import START_GRACE_S
 from awgbot.agent.updates.model import FleetGw, Plan
+from awgbot.agent.updates.store import Store
 from awgbot.proto.types import IfName
 from tests5.kit import refused
 
@@ -500,6 +501,39 @@ def test_a_failed_catchup_is_told_with_its_code_and_retried(make):
         [("retry", "gateway", "install", 1)]
     step = u.api.gateway(1).step
     assert step is not None and step.next_at is not None and step.final is False
+
+
+
+def test_a_gateway_ack_carries_reason_data_to_the_record_and_catchup_event(make):
+    u = _behind(make)
+    u.st.tick("updates.fleet")
+    cmd = u.p.fleet.words("upd")[0][1]
+    upd_ack(u.st, 1, cmd, "refused", version=OLDER, why={"c": "older", "k": "v9.0.1", "n": 3, "d": "DUMMY"})
+    error = Store(u.st.kernel).gw(1)["error"]
+    assert error == {"why": "gateway", "code": "older", "key": "v9.0.1", "n": 3, "detail": "DUMMY"}
+    reason = u.api.gateway(1).step.error
+    assert (reason.key, reason.n) == ("v9.0.1", 3)
+    (said,) = u.st.events.of("evt_gateway_catchup_failed")
+    assert {k: said.fields[k] for k in ("reason", "code", "key", "os")} == {
+        "reason": "gateway", "code": "older", "key": "v9.0.1", "os": "DUMMY"}
+    assert "generation" not in said.fields
+
+
+def test_a_gateway_generation_failure_carries_its_number_through_rollback(make):
+    u = _fleet(make, Gw(1), Gw(2))
+    _start(u)
+    s1, c1 = _step(u)
+    _done(u, s1, c1)
+    s2, c2 = _step(u)
+    upd_ack(u.st, s2, c2, "refused", version=VERSION, why={"c": "generation", "n": 3})
+    u.st.tick("updates.fleet")
+    rolling = [e for e in u.st.events.of("evt_softwareUpdate_fleet_progress") if e.variant == "rolling_back"]
+    assert rolling and rolling[-1].fields["generation"] == 3 and rolling[-1].fields["n"] <= rolling[-1].fields["total"]
+    (slot, revert), = u.p.fleet.words("upd_revert")
+    upd_ack(u.st, slot, revert, "reverted", version=VERSION)
+    u.st.tick("updates.fleet")
+    final = u.st.events.of("evt_softwareUpdate_fleet_progress")[-1]
+    assert (final.variant, final.fields["code"], final.fields["generation"]) == ("rolled_back", "generation", 3)
 
 
 def test_the_catchup_retry_by_button_goes_on_the_next_tick(make):

@@ -121,6 +121,52 @@ def test_a_gateway_failure_shows_its_code_and_a_failure_without_slot_names_the_g
         "(<code>disk</code>)")
 
 
+@pytest.mark.parametrize("variant", ["retry", "final"])
+@pytest.mark.parametrize("code,key,n,words", [
+    ("older", "v5.0.2", 0, "старше установленной v5.0.2 — обновление только вперёд"),
+    ("generation", "", 3, "выпуск несёт AmneziaWG поколения 3 — другого, чем у шлюза"),
+    ("fetch", "", 0, "GitHub не ответил"),
+])
+def test_catchup_failure_names_gateway_reason_and_system_text(variant, code, key, n, words):
+    said = _shown(ev.evt_gateway_catchup_failed, variant,
+                  {"slot": SLOT, "version": "5.0.1", "reason": "gateway", "code": code,
+                   "key": key, "generation": n, "os": "DUMMY <disk>&", "tries": 1 if variant == "retry" else 4})
+    head, detail = said.split("\n")
+    assert f"не обновился до v5.0.1: {words} — " in head
+    assert "gateway" not in head and f"<code>{code}</code>" not in head
+    assert detail == "<code>DUMMY &lt;disk&gt;&amp;</code>"
+    assert ("повторю через 30 минут" if variant == "retry" else "повторов больше не будет") in head
+
+
+@pytest.mark.parametrize("variant", ["retry", "final"])
+@pytest.mark.parametrize("reason,code,words", [
+    ("gw_no_answer", "", "шлюз на связи, но не ответил за 30 минут"),
+    ("gateway", "future_code", "шлюз ответил неудачей (<code>future_code</code>)"),
+])
+def test_catchup_failure_names_other_reasons_and_unknown_codes(variant, reason, code, words):
+    got = _shown(ev.evt_gateway_catchup_failed, variant,
+                 {"slot": SLOT, "version": "5.0.1", "reason": reason, "code": code, "tries": 1})
+    assert f": {words} — " in got
+
+
+@pytest.mark.parametrize("variant", ["rolling_back", "rolled_back"])
+@pytest.mark.parametrize("code,key,words", [
+    ("silent", "", "обновлённый шлюз не вышел на связь за 10 минут"),
+    ("older", "5.0.2", "старше установленной v5.0.2 — обновление только вперёд"),
+])
+def test_the_run_names_gateway_failure_words(variant, code, key, words):
+    got = _fleet(variant, reason="gateway", code=code, key=key)
+    assert f"обновление не удалось: {words}" in got
+    assert f"<code>{code}</code>" not in got
+
+
+def test_the_rollback_names_the_generation_and_not_the_step_number():
+    got = _fleet("rolling_back", reason="gateway", code="generation", n=2, total=3, generation=3)
+    assert "AmneziaWG поколения 3" in got and "поколения 2" not in got
+    bare = _fleet("rolling_back", reason="gateway", code="generation", n=2, total=3)
+    assert "другое поколение AmneziaWG" in bare and "поколения 2" not in bare
+
+
 def test_every_fleet_reason_has_words():
     assert set(get_args(FleetWhy)) == set(fleet.WHY)
 

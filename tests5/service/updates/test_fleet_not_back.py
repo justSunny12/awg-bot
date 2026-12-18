@@ -91,6 +91,14 @@ def test_an_answer_revert_failed_after_the_run_is_told_with_the_code_of_the_gate
     assert len(told) == 1, "ответ «откат не удался» после хода — администратору ни слова"
     f = told[0].fields
     assert (f["reason"], f.get("code"), f.get("os")) == ("gateway", *want)
+    assert "key" not in f and "generation" not in f
+
+
+def test_a_gateway_revert_failure_after_the_run_carries_reason_data(make):
+    u, _store = _after_run(make, minutes=1)
+    _answer(u, "revert_failed", {"c": "generation", "k": "v5.0.0", "n": 3})
+    (said,) = _told(u)
+    assert (said.fields["key"], said.fields["generation"]) == ("v5.0.0", 3)
 
 
 def test_the_term_then_a_late_answer_is_one_word_and_the_record_takes_the_answer(make):

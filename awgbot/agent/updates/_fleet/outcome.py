@@ -39,6 +39,21 @@ def ref(c: Ctx, slot: int) -> tuple[dict[str, object], str] | None:
     return {"id": int(slot), "name": str(s.name)}, str(s.label or "")
 
 
+def _reason_fields(reason: Reason) -> dict[str, object]:
+    """Причина для поля события; данные кода (`key` — версия при коде, `generation` — поколение AmneziaWG выпуска при
+    коде `generation`) и текст системы — необязательные поля."""
+    fields: dict[str, object] = {"reason": reason.why}
+    if reason.code:
+        fields["code"] = reason.code
+    if reason.key:
+        fields["key"] = reason.key
+    if reason.code == "generation" and reason.n:
+        fields["generation"] = reason.n
+    if reason.detail:
+        fields["os"] = sys_text(reason.detail, OS_TEXT_MAX)
+    return fields
+
+
 def outside_ack(c: Ctx, slot: int, st: Rec, state: str, reason: Reason | None = None, was: str = "",
                 version: str = "") -> Out:
     """Итог команды вне хода: догнал или последовал — событие; не удалось — повтор по сроку или «повторов
@@ -66,11 +81,7 @@ def outside_ack(c: Ctx, slot: int, st: Rec, state: str, reason: Reason | None = 
         tries = int(st.get("tries") or 0) + 1
         st["tries"], st["state"] = tries, state
         why = reason or rec_reason(st.get("error")) or Reason(why="gateway", code=state)
-        fields: dict[str, object] = {**base, "reason": why.why, "tries": tries}
-        if why.code:
-            fields["code"] = why.code
-        if why.detail:
-            fields["os"] = sys_text(why.detail, OS_TEXT_MAX)
+        fields: dict[str, object] = {**base, **_reason_fields(why), "tries": tries}
         if tries > RETRY_MAX:
             st["final"], st["next_at"] = True, ""
             out.emits.append(Emit(ev.evt_gateway_catchup_failed, "final", fields))
@@ -118,16 +129,12 @@ def _back_ack(c: Ctx, slot: int, st: Rec, state: str, was: str, place: dict[str,
     if state == "reverted":
         return [Emit(ev.evt_gateway_followed, "down", base)]
     why = why or Reason(why="gateway")
-    fields: dict[str, object] = {"slot": place, "version": plain(str(st.get("prev") or "")), "reason": why.why}
+    fields: dict[str, object] = {"slot": place, "version": plain(str(st.get("prev") or "")), **_reason_fields(why)}
     if fields["version"] == "":
         return []                                         # на чём шлюз остался, не узнать — кнопке вести некуда
     target = plain(str(st.get("target") or ""))
     if target:
         fields["prev"] = target
-    if why.code:
-        fields["code"] = why.code
-    if why.detail:
-        fields["os"] = sys_text(why.detail, OS_TEXT_MAX)
     log.warning("набор: шлюз слота %s не вернулся с v%s на v%s вслед за сервером — %s", slot, fields["version"],
                 target or "?", why.why + (f":{why.code}" if why.code else ""))
     return [Emit(ev.evt_gateway_revert_failed, "back", fields)]
@@ -138,14 +145,10 @@ def _not_back(slot: int, place: dict[str, object], st: Rec, r: Rec) -> Emit:
     читает и эксплуатант без чата). Ответ без причины записью уже назван `gateway` (`order.ack`); `or` — для
     записи с неразборной причиной: «шлюз ответил неудачей» без кода (код `revert_failed` повторял бы состояние)."""
     why = rec_reason(st.get("error")) or Reason(why="gateway")
-    fields: dict[str, object] = {"slot": place, "version": plain(str(r.get("tag") or "")), "reason": why.why}
+    fields: dict[str, object] = {"slot": place, "version": plain(str(r.get("tag") or "")), **_reason_fields(why)}
     prev = plain(str(st.get("prev") or ""))
     if prev:
         fields["prev"] = prev
-    if why.code:
-        fields["code"] = why.code
-    if why.detail:
-        fields["os"] = sys_text(why.detail, OS_TEXT_MAX)
     log.warning("набор: шлюз слота %s не вернулся на v%s после отмены хода до v%s — %s", slot, prev or "?",
                 fields["version"], why.why + (f":{why.code}" if why.code else ""))
     return Emit(ev.evt_gateway_revert_failed, "run", fields)

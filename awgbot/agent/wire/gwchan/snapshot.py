@@ -128,7 +128,7 @@ def of(stored: Mapping[str, Json]) -> Snapshot:
 
 
 def pack(snap: Mapping[str, Json]) -> dict[str, Json]:
-    """Сторона шлюза: только поля `FIELDS`."""
+    """Обе стороны канала: только поля `FIELDS`."""
     return {k: snap[k] for k in FIELDS if k in snap}
 
 

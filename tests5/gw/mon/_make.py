@@ -5,7 +5,7 @@
   40 % периода, первый на старте, ходит в сеть, `rethink` — своя настройка) и `gw.mon.push` (`OnDemand`, `wake` —
   нижние модули области и `identity`); действия после доставки
   `gw.mon.streak_armed` / `gw.mon.streak_disarmed` (`Ack.eager`); реакции настроек `monitor_minutes`,
-  `link_alert_loud`, `temp_alert_c` → `gw.keep.tick()`;
+  `temp_alert_c` → `gw.keep.tick()`;
 - соседи — по их `api.py`: `gw.host` (`probe`, `observed`, `heal`, `reassert`, `link`, `uplink`, `env`, `plumbing` —
   в нём и штамп контракта линка `contract`; секретный `link_conf` сцена отдаёт с другим штампом — чтобы чтение было
   видно),

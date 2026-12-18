@@ -16,7 +16,7 @@ from datetime import datetime, tzinfo
 from typing import Any, Final
 
 from awgbot.proto import events as ev
-from awgbot.render import moment as _moment
+from awgbot.render import fleet, moment as _moment
 from awgbot.render.restore import inspect_why
 from awgbot.render.events import Shown, ref, template
 from awgbot.render.gateway.why import cfg_why, rekey_why
@@ -45,16 +45,16 @@ def followed_down(gw: str, tag: str) -> str:
     return f"↩️ {gw} возвращён на {esc_q(ver(tag))} вслед за сервером AWG"
 
 
-def catchup_given_up(gw: str, tag: str, reason: str) -> str:
-    """Догон не удался в последний раз: повторов больше нет."""
-    return (f"⚠️ {gw} не обновился до {esc_q(ver(tag))}: {esc_q(reason)} — повторов больше не будет, «🔁 Повторить» — в "
-            "разделе обновлений")
+def catchup_given_up(gw: str, tag: str, reason: str, os: str = "") -> str:
+    """Догон не удался в последний раз: повторов больше нет; `reason` и `os` — разметкой."""
+    return lines(f"⚠️ {gw} не обновился до {esc_q(ver(tag))}: {reason} — повторов больше не будет, «🔁 Повторить» — в "
+                 "разделе обновлений", os)
 
 
-def catchup_failed(gw: str, tag: str, reason: str, tries: int) -> str:
-    """Догон не удался — когда повтор."""
+def catchup_failed(gw: str, tag: str, reason: str, tries: int, os: str = "") -> str:
+    """Догон не удался — когда повтор; `reason` и `os` — разметкой."""
     when = RETRY_WORDS[min(max(tries, 1), len(RETRY_WORDS)) - 1]
-    return f"⚠️ {gw} вышел на связь, но не обновился до {esc_q(ver(tag))}: {esc_q(reason)} — повторю через {when}"
+    return lines(f"⚠️ {gw} вышел на связь, но не обновился до {esc_q(ver(tag))}: {reason} — повторю через {when}", os)
 
 
 # ── смена ключей линка ───────────────────────────────────────────────────────
@@ -220,12 +220,13 @@ def _followed_down(s: Shown) -> str:
 @template(ev.evt_gateway_catchup_failed, variants=["retry"])
 def _catchup_retry(s: Shown) -> str:
     tries = s.get("tries")
-    return catchup_failed(_gw(s), text(s, "version"), text(s, "reason"), tries if isinstance(tries, int) else 0)
+    return catchup_failed(_gw(s), text(s, "version"), fleet.event_why(s), tries if isinstance(tries, int) else 0,
+                          os_line(s))
 
 
 @template(ev.evt_gateway_catchup_failed, variants=["final"])
 def _catchup_final(s: Shown) -> str:
-    return catchup_given_up(_gw(s), text(s, "version"), text(s, "reason"))
+    return catchup_given_up(_gw(s), text(s, "version"), fleet.event_why(s), os_line(s))
 
 
 @template(ev.evt_gateway_rekey_failed, variants=["not_raised"])

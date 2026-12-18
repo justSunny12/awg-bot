@@ -13,7 +13,8 @@ from typing import Final, Iterable, Mapping
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
 from awgbot.render.gateway.server import RETRY_WORDS
-from awgbot.render.words import HOST_REFUSED, OCCUPIED, esc, esc_q, items, text, ver
+from awgbot.render.gateway.why import upd_why
+from awgbot.render.words import esc, esc_q, items, text, ver
 
 # ── монитор: тревоги и отбой ─────────────────────────────────────────────────
 
@@ -124,33 +125,8 @@ class UpdFailed:
 
 
 def upd_reason(f: UpdFailed) -> str:
-    """Причина неудачи словами — теми же, что прежний шлюз писал о каждом исходе проверки и ступени (код —
-    его прежняя причина; чисел, которых код не несёт, нет); кода без слов нет — пусто."""
-    t, need = esc_q(ver(f.target)), esc_q(ver(f.need))
-    detail = esc_q(f.detail)
-    words = {
-        "busy": OCCUPIED,
-        "rekey": "занят: идёт смена ключей линка",
-        "signature": "подпись выпуска не сошлась",
-        "fetch": "GitHub не ответил" + (f": {detail}" if detail else ""),
-        "install": detail or "установка не удалась",
-        "host": HOST_REFUSED + (f": {detail}" if detail else ""),
-        "version": "версия не читается",
-        "older": f"{t} старше установленной {need} — обновление только вперёд",
-        "line": f"{t} другой линии выпусков, чем сервер AWG",
-        "not_release": f"шлюз — сборка не из выпуска ({esc_q(ver(f.prev))})",
-        "no_release": f"выпуска {t} нет на GitHub",
-        "meta": f"метаданные {t} не прочитаны",
-        "barrier": f"{t} за пропущенным выпуском {need}",
-        "digest": f"digest {t} у GitHub не совпал с названным сервером AWG",
-        "generation": f"{t} несёт AmneziaWG поколения {f.release_generation}, у шлюза — {f.generation}"
-        if f.release_generation > 0 and f.generation > 0 else f"{t} несёт другое поколение AmneziaWG, чем у шлюза",
-        "no_step": f"ступени до {t} для шлюза нет",
-        "not_applied": "обновление не применилось" + (" — шлюз на прежней версии" if f.state == "failed" else ""),
-        "revert": "прежняя версия не вернулась",
-        "silent": "обновлённый шлюз не вышел на связь за 10 минут",
-    }
-    return words.get(f.why, "")
+    """Причина неудачи словами из общей таблицы обновлений шлюза."""
+    return upd_why(f.why, f.need, f.release_generation)
 
 
 def update_failed(f: UpdFailed, server: str) -> str:
@@ -161,6 +137,10 @@ def update_failed(f: UpdFailed, server: str) -> str:
         else where_fleet(server)
     how = "не удалось — шлюз вернулся на" if f.state == "rolled_back" else "не выполнено — шлюз остался на"
     reason = upd_reason(f)
+    if f.why == "not_applied" and f.state == "failed":
+        reason += " — шлюз на прежней версии"
+    if f.why in ("fetch", "install", "host") and f.detail:
+        reason += f": {esc_q(f.detail)}"
     return (f"⚠️ Обновление до {esc_q(ver(f.target))} {how} {esc_q(ver(f.prev))}" + (f": {reason}" if reason else "")
             + f". {where}")
 

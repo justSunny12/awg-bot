@@ -299,7 +299,7 @@ def ack(c: Ctx, slot: int, body: Rec) -> Out | None:
         reason = None
         if why is not None:
             parsed = parse_reason("upd", why)
-            reason = Reason(why="gateway", code=parsed.c[:32], detail=parsed.d)
+            reason = Reason(why="gateway", code=parsed.c[:32], detail=parsed.d, key=parsed.k[:32], n=parsed.n)
         elif state == "revert_failed":
             reason = Reason(why="gateway")                # шлюз ответил — «молчал» уже неправда; кода нет
         st["error"] = why_rec(reason) if reason is not None else ""

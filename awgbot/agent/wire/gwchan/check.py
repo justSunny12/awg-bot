@@ -182,8 +182,8 @@ def check_server(raw: Json) -> ServerSec:
 
 
 def check_adapters(raw: Json) -> tuple[Mapping[str, str], ...]:
-    """Перечень адаптеров `{"p", "handle", "name"}` (≤ `doc.ADAPTERS_MAX`; пустой — бота нет): поле `adapters`
-    слова `role` и снимка, `server_adapters` ящика `join_ok`. Строгий: лишнее поле — отказ."""
+    """Перечень адаптеров `{"p", "handle", "name"}` (≤ `doc.ADAPTERS_MAX`; пустой — бота нет): поле `server_adapters`
+    ящика `join_ok`. Строгий: лишнее поле — отказ."""
     if not isinstance(raw, list):
         raise CfgRefused("adapters", "section_form", {"field": "adapters"})
     if len(raw) > ADAPTERS_MAX:

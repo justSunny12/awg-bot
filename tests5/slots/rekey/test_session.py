@@ -10,7 +10,6 @@
 """
 from __future__ import annotations
 
-from awgbot.agent.slots import model as m
 from awgbot.core.model import Ran
 
 from .._make import TOKEN, link_name

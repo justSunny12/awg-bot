@@ -1,15 +1,17 @@
 """why.py — часть пакета gateway (см. __init__): причина отказа шлюза словами по коду — одна таблица на оба
-бота. Коды — семейства `cfg` и `rekey` провода канала, уточнение применения — внутренний код шлюза, который
+бота. Коды — семейства `cfg`, `rekey` и `upd` провода канала, уточнение применения — внутренний код шлюза, который
 приходит частью `k` причины; отказ аплинка вне документа — код обвязки.
 
-Слова — размеченный текст: чужие данные из `key` (ключ, подсеть, адрес) экранируются здесь. Кода в словах нет:
+Слова — размеченный текст: чужие данные из `key` (ключ, подсеть, адрес, версия или линия выпуска) экранируются здесь. Кода в словах нет:
 незнакомый код — пусто, и место показа говорит свою общую фразу. Текст системы сюда не входит — его показ
-выводит отдельной строкой.
+выводит отдельно от слов причины. У `upd` версия цели — в месте показа, `n` при `generation` — поколение выпуска.
 """
 from __future__ import annotations
 
 import html
 from typing import Callable, Final, Mapping
+
+from awgbot.render.words import HOST_REFUSED, OCCUPIED, ver
 
 Words = Callable[[str, int], str]       # (о чём код, число) → слова разметкой
 
@@ -119,6 +121,33 @@ REKEY: Final[Mapping[str, str]] = {
     "host": HOST,
 }
 
+# код семейства `upd` → слова без версии цели (её называет место показа)
+UPD: Final[Mapping[str, Words]] = {
+    "busy": _same(OCCUPIED),
+    "rekey": _same("занят: идёт смена ключей линка"),
+    "signature": _same("подпись выпуска не сошлась"),
+    "fetch": _same("GitHub не ответил"),
+    "install": _same("установка не удалась"),
+    "host": _same(HOST_REFUSED),
+    "version": _same("версия не читается"),
+    "older": _about(lambda k: f"старше установленной {ver(k)} — обновление только вперёд",
+                    "старше установленной — обновление только вперёд"),
+    "line": _about(lambda k: f"другой линии выпусков ({k}), чем сервер AWG",
+                   "другой линии выпусков, чем сервер AWG"),
+    "not_release": _same("шлюз — сборка не из выпуска"),
+    "no_release": _same("выпуска нет на GitHub"),
+    "meta": _same("метаданные выпуска не прочитаны"),
+    "barrier": _about(lambda k: f"за пропущенным выпуском {ver(k)}", "за пропущенным выпуском"),
+    "digest": _same("digest выпуска у GitHub не совпал с названным сервером AWG"),
+    "generation": lambda key, n: (f"выпуск несёт AmneziaWG поколения {n} — другого, чем у шлюза"
+                                   if n > 0 else "выпуск несёт другое поколение AmneziaWG, чем у шлюза"),
+    "no_step": _about(lambda k: f"ступени для шлюза нет — нужен как минимум {ver(k)}", "ступени для шлюза нет"),
+    "not_applied": _same("обновление не применилось"),
+    "revert": _same("прежняя версия не вернулась"),
+    "silent": _same("обновлённый шлюз не вышел на связь за 10 минут"),
+    "unknown": _same("причина не распознана"),
+}
+
 # код обвязки аплинка → слова; перечень кодов открыт — прочий код говорит, что скрипт отказал
 UPLINK: Final[Mapping[str, str]] = {
     "uplink_unnamed": UNNAMED,
@@ -146,10 +175,16 @@ def rekey_why(code: str) -> str:
     return REKEY.get(code, "")
 
 
+def upd_why(code: str, key: str = "", n: int = 0) -> str:
+    """Причина отказа обновления словами; незнакомый код — пусто."""
+    words = UPD.get(code)
+    return words(key, n) if words is not None else ""
+
+
 def uplink_why(code: str) -> str:
     """Отказ аплинка вне документа словами по коду обвязки; кода нет — пусто."""
     return UPLINK.get(code, UPLINK_OTHER) if code else ""
 
 
 __all__ = ["APPLY", "CFG", "FOREIGN", "HOST", "REKEY", "UNNAMED", "UPLINK", "UPLINK_OTHER", "cfg_why", "rekey_why",
-           "uplink_why"]
+           "UPD", "upd_why", "uplink_why"]

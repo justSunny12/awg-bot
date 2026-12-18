@@ -6,16 +6,15 @@
 from __future__ import annotations
 
 import dataclasses
-import re
 from typing import get_args
 
 import pytest
 
 from awgbot.agent.wire.gwchan.reasons import UpdWhy
-from awgbot.render.gateway import own
+from awgbot.render.gateway import own, why
 from awgbot.render.panel import gateway as panel
 
-CODES = [c for c in get_args(UpdWhy) if c != "unknown"]
+CODES = get_args(UpdWhy)
 FAILED = own.UpdFailed(target="5.0.1", prev="5.0.0", state="rolled_back", why="silent")
 
 
@@ -27,11 +26,12 @@ def _reason(line: str) -> str:
 
 @pytest.mark.parametrize("code", CODES)
 def test_every_update_failure_code_has_words(code):
-    assert own.upd_reason(dataclasses.replace(FAILED, why=code, need="5.0.0", detail="x")), f"у кода {code} нет слов"
+    assert why.upd_why(code), f"у кода {code} нет слов без данных"
+    assert why.upd_why(code, "5.0.0", 2), f"у кода {code} нет слов с данными"
 
 
 def test_the_completeness_guard_sees_the_whole_list_of_the_wire():
-    assert set(CODES) | {"unknown"} == set(get_args(UpdWhy)) and len(CODES) >= 19
+    assert set(CODES) == set(why.UPD) and len(CODES) >= 20
 
 
 @pytest.mark.parametrize("code", CODES)
@@ -41,7 +41,8 @@ def test_the_panel_names_every_reason(code):
     seen = panel.upd_failed_line(f)
     assert code not in seen.split(": ", 1)[1].split(".")[0].split() or code in ("digest",), "код вместо слов"
     assert own.upd_reason(f) in seen
-    assert _reason(seen) == own.upd_reason(f)
+    tail = f": {f.detail}" if f.detail else ""
+    assert _reason(seen) == own.upd_reason(f) + tail
 
 
 @pytest.mark.parametrize("variant,tries", [("fleet", 0), ("retry", 1), ("final", 3)])
@@ -63,25 +64,25 @@ def test_the_system_text_of_the_reason_is_escaped_in_the_panel():
 
 
 def test_an_unknown_code_leaves_the_panel_without_a_reason():
-    seen = panel.upd_failed_line(dataclasses.replace(FAILED, why="unknown"))
-    assert "unknown" not in seen and own.upd_reason(dataclasses.replace(FAILED, why="unknown")) == ""
+    seen = panel.upd_failed_line(dataclasses.replace(FAILED, why="future_code"))
+    assert "future_code" not in seen and own.upd_reason(dataclasses.replace(FAILED, why="future_code")) == ""
 
 
-def test_the_generation_reason_names_both_numbers_alike_in_the_panel():
+def test_the_generation_reason_names_the_release_generation_in_the_panel():
     f = dataclasses.replace(FAILED, state="refused", why="generation", release_generation=3, generation=2)
     said = own.upd_reason(f)
-    assert said.index("3") < said.index("2"), said
+    assert "поколения 3" in said and "2" not in said
     assert _reason(panel.upd_failed_line(f)) == said
 
 
-@pytest.mark.parametrize("gens", [(0, 0), (3, 0), (0, 2)])
-def test_without_both_generations_the_reason_has_no_numbers(gens):
+@pytest.mark.parametrize("gens", [(0, 0), (0, 2)])
+def test_without_release_generation_the_reason_has_no_numbers(gens):
     rel, own_gen = gens
     f = dataclasses.replace(FAILED, state="refused", why="generation", release_generation=rel, generation=own_gen)
     bare = dataclasses.replace(FAILED, state="refused", why="generation")
     assert own.upd_reason(f) == own.upd_reason(bare)
     assert "поколения 0" not in own.upd_reason(f) and "поколения 0" not in panel.upd_failed_line(f)
-    assert not re.search(r"\d", own.upd_reason(f).replace("5.0.1", "")), own.upd_reason(f)
+    assert not any(c.isdigit() for c in own.upd_reason(f))
 
 
 def test_busy_and_a_change_of_keys_have_different_words_and_keys_keep_the_old_line():
@@ -107,3 +108,16 @@ def test_busy_words_are_one_for_the_gateway_and_the_run():
     assert fleet.why_words("server_apply_failed", "busy").endswith(OCCUPIED)
     host = fleet.why_words("server_apply_failed", "host")
     assert host.endswith(HOST_REFUSED) and "<code>" not in host, host
+
+
+@pytest.mark.parametrize("code,key,expected", [
+    ("older", "5.0.2", "старше установленной v5.0.2"),
+    ("barrier", "v5.0.0", "за пропущенным выпуском v5.0.0"),
+    ("line", "5<&", "другой линии выпусков (5&lt;&amp;)"),
+    ("no_step", "5.0.0", "нужен как минимум v5.0.0"),
+])
+def test_update_words_name_the_reason_key_without_the_target(code, key, expected):
+    f = dataclasses.replace(FAILED, why=code, need=key)
+    assert expected in why.upd_why(code, key) == own.upd_reason(f)
+    assert "5.0.1" not in own.upd_reason(f)
+    assert "5.0.1" in panel.upd_failed_line(f)

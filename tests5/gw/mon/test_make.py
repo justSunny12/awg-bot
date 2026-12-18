@@ -102,5 +102,5 @@ def test_snapshots_read_what_was_put():
 def test_chk_and_row_build_contract_values():
     c = chk("transit", None, "lan", heal=True)
     assert isinstance(c, Check) and (c.group, c.ok, c.heal) == ("lan", None, True)
-    r = row("evt_gateway_link_down", "calm", {"rf_down": True})
-    assert (r.kind, r.variant, r.fields, r.to.role) == ("evt_gateway_link_down", "calm", {"rf_down": True}, "admin")
+    r = row("evt_gateway_uplink_down", "", {"rf_down": True})
+    assert (r.kind, r.variant, r.fields, r.to.role) == ("evt_gateway_uplink_down", "", {"rf_down": True}, "admin")
