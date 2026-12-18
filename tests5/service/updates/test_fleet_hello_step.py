@@ -128,8 +128,9 @@ def test_a_revert_handed_in_after_a_resent_step_gets_its_own_resent_term(make):
 
 # ── шаг хода, который его больше не ведёт ────────────────────────────────────
 
-def _lost_step(make, run_state: str, version: str = VERSION):
-    """Ход r1 до NEWER в состоянии `run_state`; шлюз 1 пропал посреди его шага (`lost` из `sent`, с удержанием)."""
+def _lost_step(make, run_state: str, version: str = VERSION, *, lost: bool = True):
+    """Ход r1 до NEWER в состоянии `run_state`; шлюз 1 посреди его шага с удержанием: пропал (`lost` из `sent`) или,
+    при `lost=False`, был на связи в `sent` без отметки обрыва (ход ушёл в откат по неудаче другого шлюза)."""
     u = _fleet(make, Gw(1, version=version, online=False))
     u.api.check()
     store = Store(u.st.kernel)
@@ -138,12 +139,17 @@ def _lost_step(make, run_state: str, version: str = VERSION):
                          "reason": ""})
     store.gw_put(1, {"id": "c1", "run": "r1", "why": "fleet", "target": "v" + NEWER, "prev": "v" + VERSION,
                      "state": "lost", "lost_from": "sent", "hold": True, "at": moment(T0 - timedelta(hours=1))})
+    if not lost:
+        rec = store.gw(1)
+        rec.pop("lost_from")
+        store.gw_put(1, {**rec, "state": "sent"})
     return u, store
 
 
+@pytest.mark.parametrize("lost", [True, False], ids=["lost", "sent"])
 @pytest.mark.parametrize("run_state", ["rolling_back", "rolled_back", "rollback_failed"])
-def test_a_hello_drops_a_step_of_a_run_that_no_longer_leads_to_it(make, run_state):
-    u, store = _lost_step(make, run_state)
+def test_a_hello_drops_a_step_of_a_run_that_no_longer_leads_to_it(make, run_state, lost):
+    u, store = _lost_step(make, run_state, lost=lost)
     assert _back(u, 1, VERSION) == [], "приветствие повторило шаг хода, который его больше не ведёт"
     got = store.gw(1)
     assert got["state"] == "" and got["id"] == "c1" and got["hold"], "сброс не мягкий: номер или удержание потеряны"
