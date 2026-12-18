@@ -19,7 +19,6 @@ from awgbot.agent.health._host import core as health_core
 from awgbot.agent.identity import build as identity_build, needs as identity_needs, serves as identity_serves
 from awgbot.agent.kernel import schema as kschema
 from awgbot.agent.kernel.host import HostClient
-from awgbot.agent.kernel.secretfile import PATH_IN_PART, EnvFile
 from awgbot.agent.kernel.wiring import AssemblyError, Base, Bind, Built, Plug, Solo, Writes
 from awgbot.agent.migration import build as migration_build, serves as migration_serves
 from awgbot.agent.migration._host import core as migration_core
@@ -38,7 +37,7 @@ from awgbot.agent.routing._host import core as routing_core
 from awgbot.agent.routing._net import Web
 from awgbot.agent.settings import build as settings_build, model as settings_model
 from awgbot.agent.settings import needs as settings_needs, serves as settings_serves
-from awgbot.agent.slots import build as slots_build, model as slots_model, needs as slots_needs
+from awgbot.agent.slots import build as slots_build, needs as slots_needs
 from awgbot.agent.slots import serves as slots_serves
 from awgbot.agent.slots import _net as slots_net
 from awgbot.agent.slots._host import core as slots_core
@@ -60,8 +59,7 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     `AssemblyError` до первого модуля. На каталоге данных стоят метки установщика (`updates`), маркеры итога
     восстановления и следы интерфейса восстановленной копии (`backups`), каталог копий (вложения почты и снимки
     копий — один), фиды локальной сети (`slots`), ждущие части интерфейса бота (модуль канала); на каталоге
-    частей — файлы настроек (наблюдатель правок руками у `settings`, копия у `backups`) и файл секретов агента
-    (токены ботов шлюзов у `slots`). Таблица правил — `access.model.table` по объявлениям роли; последняя
+    частей — файлы настроек (наблюдатель правок руками у `settings`, копия у `backups`). Таблица правил — `access.model.table` по объявлениям роли; последняя
     привязка — `settings` получает порт `Owners` над проверками и реакциями настроек всех `Built`;
     `site.files` — принятые значения настроек, только модулю `settings` (то же ядро настроек, что `base.conf`).
     Адаптера бота может не быть (установка «настроить позже»): сборка от этого не зависит — разница только в
@@ -129,9 +127,7 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     slots_filter: Bind[slots_needs.Filter] = Bind("slots.filter")
     slots_releases: Bind[slots_needs.Releases] = Bind("slots.releases")
     slots_riders: Bind[tuple[slots_needs.Rider, ...]] = Bind("slots.riders")
-    slot_secrets = [s.key for s in (*slots_model.BOT_TOKENS, *slots_model.JOIN_BOT_TOKENS)]
     slots = slots_build.build(of("slots"), host=slots_core.Core(host),
-                              secrets=EnvFile(conf / PATH_IN_PART, slot_secrets, read_only=site.read_only),
                               identity=identity.api, eventq=eventq.api, settings_api=settings.api, telegram=telegram.api,
                               health=health.api, users=users.api, devices=devices.api, peers=peers.api,
                               resolver=resolver.api, configs=configs.api, traffic=slots_traffic,

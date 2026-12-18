@@ -6,8 +6,7 @@
         with p.sessions():
             slot = await join(p)                   # команда → терминал шлюза → код → смена ключей → документ
 
-Бот шлюза подключается путём продукта: номер слота следующей команды (`slots.join_peek`), токен бота шлюза на
-этот номер (`slots.join_bot_put`), команда после записанного токена — шлюзу его повезёт документ после кода.
+Шлюз подключается путём продукта: номер слота следующей команды (`slots.join_peek`), затем команда подключения.
 
 Команда подключения уходит на шлюз так же, как её вставил бы администратор в терминал: операцией `gw.join.begin`
 от терминала хоста шлюза (класс клиента `cli`, правило `unclaimed`) — диспетчером агента шлюза с тем же журналом
@@ -59,12 +58,10 @@ async def until_async(what: str, probe: Callable[[], Awaitable[Any]], limit: flo
 
 
 async def issue(p: Pair, gateway: int = 0, device: int | None = None) -> Issued:
-    """Команда подключения нового слота от администратора сервера с токеном бота шлюза `gateway` пары; `device` —
+    """Команда подключения нового слота от администратора сервера для шлюза пары; `device` —
     устройство администратора, которым слот назовётся."""
     w = p.server.world
     await w.wire(w.admin, updates_api.Api, "updates", "check")
-    slot = (await w.wire(w.admin, slots_api.Api, "slots", "join_peek")).slot
-    await w.wire(w.admin, slots_api.Api, "slots", "join_bot_put", slot, p.gateways[gateway].bot.token, None)
     got: Issued = await w.wire(w.admin, slots_api.Api, "slots", "join_issue", "new", None, device)
     return got
 
@@ -92,7 +89,7 @@ async def code(p: Pair, gateway: int = 0, device: int | None = None) -> int:
 
 async def join(p: Pair, gateway: int = 0, device: int | None = None) -> int:
     """Слот шлюза `gateway` пары сопряжением до конца: смена ключей линка закреплена обеими сторонами, первый
-    документ применён, шлюз в фазе `done`, заявок у сервера нет, бот шлюза принят на положенном токене. Такты,
+    документ применён, шлюз в фазе `done`, заявок у сервера нет. Такты,
     которые в работе зовёт планировщик по просьбе сторон, зовёт мир — когда сторона дошла до места, где их
     просит. Замер монитора шлюза планировщик зовёт и при старте роли, и по сроку — не только после конца
     сопряжения: мир зовёт его и до `gw.join.finish`, а не прячет гонку порядком тактов. Нужно `p.sessions()`.
@@ -117,9 +114,6 @@ async def join(p: Pair, gateway: int = 0, device: int | None = None) -> int:
     await _tick(gw, "gw.mon.push")
     await until("сопряжение на шлюзе дошло до конца", lambda: _phase(term) == "done")
     await until("заявок сопряжения у сервера нет", lambda: not slots.joins())
-    await p.rebot(gateway)
-    adapter = p.gateways[gateway].agent.api("channels.telegram")
-    await until("бот шлюза принят на положенном токене", lambda: not adapter.adapter().waiting)
     await settled(p, gateway, slot)
     return slot
 

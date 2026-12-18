@@ -5,7 +5,7 @@
 службы хоста — `unavailable`, слот на месте). Затем одной транзакцией: запись журнала снятых (`gw_removed`), строка
 слота, все ключи слота (заявка тоже), ждущие события о нём и уведомления самого шлюза (`notify.eventq.forget`), история номера у маршрутизации (порт `Traffic.forget`),
 признак «устройство — шлюз» (`devices.gateway_put`).
-После коммита: токен бота (не убран — `Removed.token_left`), память слота, сессии канала и сопряжения, записи
+После коммита: память слота, сессии канала и сопряжения, записи
 резолвера администратора, таблица адресов в туннеле — отказ этих шагов не возвращает слот: строка журнала, сверку
 доведут такты. Маршрутизация, файервол, копии, обновления узнают о снятом
 слоте своими тактами по коммиту слотов.
@@ -14,7 +14,7 @@
 Запись — половина пары переезда, а вторая остаётся (финал `twin_keep` снимает исходную, отмена `twin_drop` —
 двойника): шлюз тот же, слот переходит на остающуюся запись. Пары нет или уходят обе записи (вторая уже прошла уход
 в этой же транзакции): строка и ключи слота снимаются, как при `remove` (журнал снятых с пометкой хвоста, история
-номера у маршрутизации), трафик со слота уводит такт маршрутизации по коммиту, линк и токен бота убирает такт
+номера у маршрутизации), трафик со слота уводит такт маршрутизации по коммиту, линк убирает такт
 `slots.links` после коммита (`_tails`); там же — ключ линка в запись журнала (чтение службы хоста) и память
 состояния шлюза с записями резолвера (`GwPart.removed`). Запись — не устройство слота: ничего.
 
@@ -96,18 +96,12 @@ def remove(ctx: Ctx, slot: int) -> Removed:
             _forget(ctx, row, rec)
             ctx.devices.gateway_put(DeviceId(row.device), False)
         ctx.live.forget(row.id)
-    token_left = False
-    try:
-        ctx.secrets.drop(_tails.token_name(row.id))
-    except OSError as e:
-        log.warning("slots: токен бота снятого слота %s не убран: %s", row.id, e)
-        token_left = True
     sid = SlotId(row.id)
     _slot.later("сессия сопряжения", lambda: ctx.parts.join.forget(sid))
     _slot.later("сессии канала", lambda: ctx.parts.channel.drop(sid))
     _slot.later("записи резолвера администратора", lambda: ctx.parts.gw.removed(sid))
     _slot.later("адреса в туннеле", lambda: ctx.parts.lan.ensure())
-    return Removed(device=DeviceId(row.device), name=name[:64], token_left=token_left)
+    return Removed(device=DeviceId(row.device), name=name[:64])
 
 
 def leaving(ctx: Ctx, device: DeviceId, archive: bool) -> None:

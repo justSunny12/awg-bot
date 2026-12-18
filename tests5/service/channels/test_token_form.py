@@ -1,11 +1,10 @@
-"""Форма токена — одна у четырёх мест: агент, команда установки, служба хоста и токен бота шлюза на сервере."""
+"""Форма токена — одна у трёх мест: агент, команда установки, служба хоста."""
 from __future__ import annotations
 
 import os
 
 import pytest
 
-from awgbot.agent.slots.bot import token as slot_token
 from awgbot.core.unit import adapter as core_adapter
 from awgbot.proto.errors import ApiError
 from tests5.kit.core import contract
@@ -54,16 +53,11 @@ def _core(token: str) -> bool:
     return True
 
 
-
-
 @pytest.mark.parametrize("token, ok", CASES)
-def test_the_four_places_agree_on_the_form(tmp_path, token, ok):
+def test_the_three_places_agree_on_the_form(tmp_path, token, ok):
     assert _agent(tmp_path, token) is ok, "агент"
     assert tool.bot_token(token) is ok, "команда установки"
     assert _core(token) is ok, "служба хоста"
-    assert slot_token.form_ok(token) is ok, "токен бота шлюза на сервере"
-
-
 
 
 @pytest.mark.parametrize("pad", [" ", "\n", " \t", "\r\n"])

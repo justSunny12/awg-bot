@@ -80,17 +80,6 @@ class Pair:
         found = self.wires[gateway] = wire_up(server, model, iface, self.now)
         return found
 
-    async def rebot(self, gateway: int) -> StandBot:
-        """Служба хоста перезапустила часть бота шлюза `gateway`: прежнее соединение бота закрыто, новое открыто
-        тем же токеном — по нему агент шлюза узнаёт итог положенного токена. Мир шлюза — над новым соединением."""
-        old = self.gateways[gateway]
-        await old.bot.close()
-        bot = await connect(old.agent.path, self.dirs[gateway + 1], self.clock, token=old.bot.token)
-        # тот же мир над новым соединением: счёт ключей действий продолжается, иначе повтор ключа вернул бы
-        # прежний ответ вместо нового действия
-        self.gateways[gateway] = Stand(old.agent, bot, dataclasses.replace(old.world, link=bot.link))
-        return bot
-
     async def restart(self, gateway: int, *, stopped: Callable[[], None] | None = None) -> Stand:
         """Служба хоста перезапустила роль шлюза `gateway` (и часть его бота): тот же каталог, база, модель хоста,
         провода и токен бота; выпуск нового процесса — тот, что стоит на хосте по слову установщика после

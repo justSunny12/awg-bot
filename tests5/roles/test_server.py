@@ -25,7 +25,6 @@ from awgbot.agent.kernel import starts
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.sched import Job, module_of
 from awgbot.agent.kernel.schedrun import Scheduler
-from awgbot.agent.kernel.secretfile import PATH_IN_PART
 from awgbot.agent.kernel.wiring import AssemblyError, Built
 from awgbot.agent.roles import server as server_role
 from awgbot.agent.settings import model as settings_model
@@ -134,11 +133,8 @@ def test_mail_and_backups_share_the_copies_dir_under_the_data_dir(rig):
     assert rig.calls["backups"]["conf_root"] == rig.site.conf_dir, "копия не видит каталог частей"
 
 
-def test_slots_keep_secrets_in_the_parts_dir_and_feeds_in_the_data_dir(rig):
-    secrets = rig.calls["slots"]["secrets"]
-    (rig.site.conf_dir / PATH_IN_PART).parent.mkdir(parents=True)       # каталог части агента ставит установщик
-    secrets.put("GW_BOT_TOKEN_1", "DUMMY")
-    assert (rig.site.conf_dir / PATH_IN_PART).is_file(), "секрет слотов записан не в каталог частей"
+def test_slots_have_no_secret_port_and_keep_feeds_in_the_data_dir(rig):
+    assert "secrets" not in rig.calls["slots"]
     assert rig.calls["slots"]["feeds_path"] == rig.site.data_dir / slots_build.FEEDS
 
 

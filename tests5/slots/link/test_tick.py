@@ -211,28 +211,6 @@ def test_the_base_link_config_without_a_first_slot_is_no_tail(w):
     assert w.slots.join_peek().slot == 1, "номер линка обвязки занят, хотя слота на нём нет"
 
 
-def test_a_config_tail_takes_its_token_with_it(w):
-    w.usable_slot(1)
-    orphan_head(w, 2)
-    w.token_put(2)
-    w.trail.clear()
-    w.tick("slots.links")
-    assert link_steps(w) == [("link.slot_rollback", link_name(2))]
-    assert w.slots.bot(2).token is False, "токен бота хвоста остался в секретах"
-
-
-def test_a_lone_token_without_a_slot_or_a_pending_command_is_a_tail_of_its_own(w):
-    """Секрет токена бота у номера без строки слота, без заявки и без отметки «токен под ещё не выданную команду»
-    — хвост из одного токена: такт убирает только его, шагов линка нет. (Токен, записанный `join_bot_put` под
-    команду, держит отметка части сопряжения — это проверяют тесты сопряжения.)"""
-    w.usable_slot(1)
-    w.token_put(2)
-    w.trail.clear()
-    w.tick("slots.links")
-    assert w.slots.bot(2).token is False, "одинокий токен бота остался в секретах"
-    assert link_steps(w) == []
-
-
 @pytest.mark.parametrize("addrs", [(), ("garbage",)])
 def test_a_tail_without_a_good_address_line_is_taken_down_by_its_name(w, addrs):
     """Конфиг линка без строки `Address` или с битой — тот же хвост: снимается по имени (/30 и порт — согласованные
@@ -268,8 +246,6 @@ def test_a_refused_tail_step_keeps_the_number_busy_and_is_tried_again(w):
 
 def test_a_live_slot_is_never_a_tail(w):
     _two(w)
-    w.token_put(2)
     w.tick("slots.links")
     w.tick("slots.links")
     assert link_steps(w) == [], "такт принял живой слот за хвост"
-    assert w.slots.bot(2).token is True, "токен живого слота убран как хвост"

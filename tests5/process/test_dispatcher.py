@@ -323,3 +323,15 @@ def test_a_batch_with_an_internal_or_unserved_operation_refuses_them_without_a_r
     assert not isinstance(got[0], RemoteError)
     assert [g.name if isinstance(g, RemoteError) else None for g in got[1:]] == ["unknown_op", "unknown_op"]
     assert entered == [], "пачка с неизвестной операцией — не пачка одних чтений"
+
+
+@pytest.mark.parametrize("rig", ["server"], indirect=True)
+@pytest.mark.parametrize("name", ["bot", "bot_put", "join_bot_put", "token_slots"])
+def test_removed_slot_bot_operations_are_unknown(rig, name):
+    from awgbot.agent.slots.api import Api, SERVED
+    op = f"slots.{name}"
+    assert name not in ops_of(Api, "slots") and name not in SERVED["server"]
+    found = disp(rig)
+    assert op not in found.ops
+    client = greeted(found, "bot")
+    assert refused(client.call, op, {}, actor=HUMAN["bot"]).name == "unknown_op"

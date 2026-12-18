@@ -7,7 +7,7 @@
 подробности — `Channel.other`): документ, доставки, смена ключей, слова верхних модулей ему не идут, пока шлюз
 не придёт с линией сервера. Приветствие не формы 5.x (подпись сошлась, постоянной части нет) — приветствие не по
 форме: разрыв, как у любого такого. Действие, меняющее вход документа конфигурации
-(подсети, VPN-транзит, токен бота, ключи линка, устройство слота), само пересчитывает состояние документа и
+(подсети, VPN-транзит, ключи линка, устройство слота), само пересчитывает состояние документа и
 зовёт доставку: чтения ничего не досчитывают и не пишут. Чужие изменения входа документа слоты замечают сами —
 такт `slots.deliver` будится коммитом и правкой настроек нижних модулей (`wake`); верхние, у которых вход
 документа свой (маршрутизация — активный слот, файервол — фильтр входа), зовут
@@ -24,7 +24,7 @@
 Уход записи устройства слота (исполнение порта `devices.Lifecycle.device_leaving`, в транзакции записи устройства):
 запись — половина пары переезда, а вторая остаётся (финал `devices.twin_keep` снимает исходную, отмена `twin_drop` —
 двойника), — слот переходит на остающуюся запись пары: шлюз тот же. Пары нет или уходят обе записи — строка и
-ключи слота снимаются без шагов службы хоста, а линк и токен бота шлюза («хвост» номера) убирает такт
+ключи слота снимаются без шагов службы хоста, а линк («хвост» номера) убирает такт
 `slots.links` после коммита; пока хвост не убран, номер новому слоту не выдаётся (`can_add`, `join_peek`). Линк
 обвязки (линк первого слота) хвостом не бывает: после снятия слота он остаётся на хосте на новых ключах, и номер
 освобождается, как только хвост убран.
@@ -35,8 +35,7 @@ import builtins  # в классе `Api` имя `list` занято операц
 from typing import Annotated, Final, Mapping, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, DeviceId, internal, rule
-from awgbot.agent.channels.telegram.model import BotIdentity
-from awgbot.agent.slots.model import (Bot, BotPut, CanAdd, Candidate, Cfg, Channel,
+from awgbot.agent.slots.model import (CanAdd, Candidate, Cfg, Channel,
                                       ChannelPorts, Code, Drift, FeedsHeld, Issued, Join, JoinClosed, JoinId,
                                       JoinKind, JoinPeek, JoinVerdict, JoinWait, Keep, KeepBlock, Label, Lan,
                                       FEED_NETS_MAX, FeedText, LanPut, LanText, Link, LinkFact, LinkState, OldUplink, OwnLists,
@@ -44,7 +43,7 @@ from awgbot.agent.slots.model import (Bot, BotPut, CanAdd, Candidate, Cfg, Chann
 from awgbot.agent.wire.gwchan.kinds import Json, Kind
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Addr4, BotToken, IfName, Max, Moment, Net4, WgKey
+from awgbot.proto.types import Addr4, IfName, Max, Moment, Net4, WgKey
 
 
 class Api(Protocol):
@@ -102,8 +101,7 @@ class Api(Protocol):
         """Убрать слот. Сначала трафик со слота уводит маршрутизация (порт `Traffic.release`; отказ —
         `failed{why: switch}`, слот на месте). Затем линк: первого слота (его линк — линк обвязки,
         `base_link`) — остаётся на новых ключах, прочих —
-        снимается (служба хоста отказала — `unavailable`, слот на месте); строка, ключи состояния слота, заявка,
-        токен бота шлюза — прочь; устройство перестаёт быть шлюзом (`devices.gateway_put(device, False)`)."""
+        снимается (служба хоста отказала — `unavailable`, слот на месте); строка, ключи состояния слота, заявка — прочь; устройство перестаёт быть шлюзом (`devices.gateway_put(device, False)`)."""
 
     @act
     @internal
@@ -169,7 +167,7 @@ class Api(Protocol):
     @read
     @rule(ADMINS)
     def channel(self, slot: SlotId) -> Channel:
-        """Канал слота: сессия, факты шлюза из снимка, бот шлюза, последний отказ сессии."""
+        """Канал слота: сессия, факты шлюза из снимка, последний отказ сессии."""
 
     @read
     @rule(ADMINS)
@@ -364,11 +362,9 @@ class Api(Protocol):
         `False` — верный код снимает их из копии той же транзакцией, что меняет устройство слота (счёт месяца линка
         остаётся); у `new` и `same` не читается. Прежняя заявка слота закрывается (`replaced`). Линк встаёт на ключи токена, файервол
         получает карантин строго (порт `Filter.refresh`): не обновился — линк назад, `failed{why: filter}`.
-        Токен бота шлюзу повезёт документ после верного кода: он записан к заявке номера (`join_bot_put`, отметка
-        ввода в сроке) или стоит у слота; токена нет — `failed{why: bot, bot: absent}` до постановки линка и записи
-        (шлюз без бота не подключается: порядок 4.2.0 — токен, команда, код). Отказы: `no_admin`, `limit`, `device`
-        (`data.device`; `busy` — устройство в строке слота или в открытой заявке другого номера), `release`, `filter`,
-        `bot`; `busy`: `fleet`, `installing` (служба хоста отвечает «идёт установка»); служба хоста — `unavailable`. Прерванная выдача (линк на ключах токена, записи заявки нет)
+        Отказы: `no_admin`, `limit`, `device`
+        (`data.device`; `busy` — устройство в строке слота или в открытой заявке другого номера), `release`, `filter`;
+        `busy`: `fleet`, `installing` (служба хоста отвечает «идёт установка»); служба хоста — `unavailable`. Прерванная выдача (линк на ключах токена, записи заявки нет)
         возвращается сразу либо шагом старта и тактом `slots.links`. Событие `evt_gateway_join_progress{issued}`."""
 
     @act(time="script")
@@ -380,7 +376,7 @@ class Api(Protocol):
         после кода — `failed{why: device}` (`data.device`: `foreign` — устройства заявки нет, `busy` — оно уже в
         строке другого слота; отказ заведения нового устройства — `no_seat`, `pool_full`) либо `unavailable`;
         адрес или ключ нового устройства уже у другой записи — `failed{address_busy}` (как у `devices.add`);
-        переезд ждёт перезапуска — `busy{why: restart}` (как у `devices.add`, ничего не тронуто); файл секретов не читается — `failed{why: bot}` (`data.bot = refused`); токена бота к номеру нет — `failed{why: bot}` (`data.bot = absent`). При любом отказе код
+        переезд ждёт перезапуска — `busy{why: restart}` (как у `devices.add`, ничего не тронуто). При любом отказе код
         не принят, попытка не потрачена, устройство, заведённое этим кодом, снято. События
         `evt_gateway_join_progress`."""
 
@@ -389,39 +385,6 @@ class Api(Protocol):
     def join_cancel(self, slot: SlotId, join: JoinId) -> JoinClosed | None:
         """Отменить сопряжение до принятого кода: шлюзу — отказ, линк — как был до заявки. Заявки нет — `None`;
         код уже принят — `failed{why: joined}`."""
-
-    @act
-    @rule(ADMINS, via=CHAT)
-    def join_bot_put(self, slot: SlotId, token: BotToken, me: BotIdentity | None = None) -> None:
-        """Токен бота шлюза к заявке подключения номера — до кода; строки слота может ещё не быть (номер —
-        `join_peek`). Токеном слота он становится только после верного кода: до него (и после отмены или срока
-        заявки) слот на прежнем боте — `bot` и документ о прежнем токене; что токен к заявке введён и кто его
-        бот — у заявки (`join`: `bot_token`, `bot_me`). `me` — кто бот этого токена по ответу мессенджера (нет
-        ответа — имя придёт со снимком шлюза). Код по заявке номера уже введён — `failed{why: joined}`. Токен не
-        годится (в том числе бот слота или заявки другого номера, пока та его держит; файл секретов не
-        читается — `refused`) — `failed{why: bot}` (`data.bot`)."""
-
-    # ── бот шлюза ────────────────────────────────────────────────────────────
-    @read
-    @rule(ADMINS)
-    def bot(self, slot: SlotId) -> Bot:
-        """Бот шлюза по номеру слота — строки слота может ещё не быть: токен слота и кто он. Токен, введённый к
-        заявке сопряжения, здесь не виден до верного кода — он у заявки (`join`). Файл секретов не читается —
-        `failed{why: bot, bot: refused}`."""
-
-    @read
-    @rule(ADMINS)
-    def token_slots(self) -> builtins.list[SlotId]:
-        """Слоты, которым новый токен бота шлюза довезёт канал (пригодные: `usable`)."""
-
-    @act
-    @rule(ADMINS, via=CHAT)
-    def bot_put(self, slot: SlotId, token: BotToken, me: BotIdentity | None = None) -> BotPut:
-        """Новый токен бота шлюза: уедет разделом документа (сейчас, если шлюз на связи).
-        `me` — как у `join_bot_put`; без него бот сверяется по номеру в токене. Токен не по форме, бот сервера,
-        бот другого шлюза или заявки другого номера, файл секретов не читается (`refused`) — `failed{why: bot}`
-        (`data.bot`). Заявка номера, код по которой не принят, теряет введённый к ней токен: последний ввод
-        побеждает, после кода шлюзу уедет этот."""
 
     # ── переезд профилей ─────────────────────────────────────────────────────
     @read
@@ -452,10 +415,10 @@ _READS: Final = frozenset({"list", "get", "can_add", "base_link", "by_device", "
                            "rekey_state", "rekey_slots", "channels", "channel", "cfg", "drift", "snapshot",
                            "channel_alive", "lan", "lan_space", "lan_twins", "peers", "peer_nets", "feeds",
                            "smb", "smb_tunnel", "own_lists", "keep", "keep_block", "joins", "join", "join_wait",
-                           "join_command", "join_peek", "candidates", "bot", "token_slots", "old_uplink", "fw_links",
+                           "join_command", "join_peek", "candidates", "old_uplink", "fw_links",
                            "channel_ports", "trusted_addresses"})
 _ACTS: Final = frozenset({"base_link_put", "label", "remove", "device_put", "ping", "rekey", "rekey_cancel", "channel_touch",
                           "say", "relay", "lan_nets", "lan_mode", "feeds_put", "smb_sync",
-                          "keep_device_moved", "join_issue", "join_code", "join_cancel", "join_bot_put", "bot_put"})
+                          "keep_device_moved", "join_issue", "join_code", "join_cancel"})
 # модуль есть только в сборке сервера
 SERVED: Final = {"server": _READS | _ACTS}

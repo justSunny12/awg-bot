@@ -13,7 +13,7 @@ import pytest
 from awgbot.agent.wire.gwchan import doc
 from awgbot.proto.errors import ApiError
 
-from .._make import TOKEN, TOKEN_2, why
+from .._make import why
 from ._make import Sess, doc_of, first_doc, settled
 
 

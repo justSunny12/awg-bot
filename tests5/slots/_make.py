@@ -59,8 +59,6 @@ from ._gw import OBF, SERVER_HOST, Gw, again, fresh, key, raw_word, sides
 from ._sides import SERVER_NAME, Core, LinkFacts, Lower, NamesStub, RiderStub, Trail, Upper, moment
 
 AREA = ("access", "identity", "users", "devices", "slots")
-TOKEN = "1234567890:DUMMYdummyDUMMYdummyDUMMYdummyDUM"   # токен бота шлюза формы Telegram (заглушка)
-TOKEN_2 = "1234567891:DUMMYdummyDUMMYdummyDUMMYdummyDUM"
 FIRST_LINK = "awglink"
 DEFAULTS: dict[str, object] = {"app.routing.gw_interface": FIRST_LINK}   # слоты развёрнуты
 
@@ -168,7 +166,7 @@ class Slots(LinkFacts, People):
         self.low = Lower()
         self.gws: Gws = Gws(self)
         self._links: dict[int, tuple[str, int, str]] = {}
-        self.secrets_path = Path(tmp_path) / "secrets.env"
+        self._slot_tmp = Path(tmp_path)
         self.core = Core(self.trail, self.low, self.gws, self._links)
         self.host = self.core.host
         self.wires, self.window, self.reserved = Wires(), Window(), Late()
@@ -247,14 +245,10 @@ class Slots(LinkFacts, People):
     def tick(self, job: str) -> Any:
         return self.sched("slots").tick(job)
 
-    def secrets(self) -> Any:
-        from awgbot.agent.kernel.secretfile import EnvFile
-        return EnvFile(self.secrets_path, [d.key for d in (*m.BOT_TOKENS, *m.JOIN_BOT_TOKENS)])
-
     def feeds_path(self) -> Path:
         """Файл фидов стенда (во временном каталоге стенда; имя — как у порции состояния шлюза)."""
         given = self.__dict__.get("feeds_file")
-        path = Path(given) if given is not None else self.secrets_path.parent / "data" / "lan-feeds.json"
+        path = Path(given) if given is not None else self._slot_tmp / "data" / "lan-feeds.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         return path
 
@@ -315,10 +309,6 @@ class Slots(LinkFacts, People):
         device = self.admin_device(f"Pi{n}") if device is None else device
         return self._row(n, device, lan=lan, label=label, lan_mode=lan_mode,
                          line=line if line is not None else transfer_line(version))
-
-    def token_put(self, n: int, token: str = TOKEN) -> None:
-        """Токен бота шлюза в секретах агента — так его раскладывает программа переноса (`GW_BOT_TOKEN_<N>`)."""
-        self.secrets().put(f"GW_BOT_TOKEN_{n}", token)
 
     @property
     def dns(self) -> NamesStub:
@@ -424,7 +414,7 @@ def _assemble(w: Slots) -> Any:
     from awgbot.agent.slots import build as slots_build
     from awgbot.agent.slots._host import core as slots_host
     return slots_build.build(
-        w.base("slots"), host=slots_host.Core(w.host), secrets=w.secrets(), identity=w.identity, eventq=w.low.eventq,
+        w.base("slots"), host=slots_host.Core(w.host), identity=w.identity, eventq=w.low.eventq,
         settings_api=w.low.settings, telegram=w.low.telegram, health=w.low.health, users=w.users, devices=w.devices, peers=w.low.peers,
         resolver=w.low.resolver, configs=w.low.configs, traffic=w.bind("slots.traffic"),
         policy=w.bind("slots.policy"), filter=w.bind("slots.filter"), releases=w.bind("slots.releases"),
@@ -460,6 +450,6 @@ def why(e: Any) -> tuple[str, object]:
 
 __all__ = ["AREA", "Clock", "Core", "DEFAULTS", "Dial", "FIRST_LINK", "Gw", "Gws", "Late", "Lower", "NamesStub", "OBF",
            "RiderStub",
-           "SERVER_HOST", "SERVER_NAME", "Slots", "TOKEN", "TOKEN_2", "Trail", "Upper", "again", "build_slots",
+           "SERVER_HOST", "SERVER_NAME", "Slots", "Trail", "Upper", "again", "build_slots",
            "fresh", "key", "link_name", "link_of", "moment", "raw_word", "sides", "slots_lan", "slots_lifecycle",
            "slots_reserved", "transfer_line", "why"]

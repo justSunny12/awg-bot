@@ -1,11 +1,11 @@
 """Заявка сопряжения без шлюза на связи: ввод кода до прихода шлюза, отмена, вышедший срок, неудачный возврат
 линка, перезапуск агента посреди сопряжения, бот шлюза до кода (`join_wait`, `join_code`, `join_cancel`,
-`join_bot_put`, `bot`, такт `slots.terms`).
+такт `slots.terms`).
 
 Цена ошибки: код, введённый раньше прихода шлюза, сжигает попытку или «принимается»; отменённая заявка
 оставляет линк на ключах токена (шлюз с той командой придёт снова), а номер слота — занятым; час прошёл, а
 заявка живёт; неудачный возврат линка молча забыт — линк висит на чужих ключах; после перезапуска агента заявка
-пропадает или, наоборот, считается подтверждённой без сессии; токен бота, введённый до кода, теряется.
+пропадает или, наоборот, считается подтверждённой без сессии.
 """
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ import pytest
 from awgbot.agent.slots import model as m
 from awgbot.proto.errors import ApiError
 
-from .._make import TOKEN, link_name, why
-from ._make import GW_ME, JOIN_TTL_S, SERVER_BOT_TOKEN, UNDO_NEW_FIRST, accepted, link_steps, secrets_in, \
+from .._make import link_name, why
+from ._make import JOIN_TTL_S, UNDO_NEW_FIRST, accepted, link_steps, secrets_in, \
     tx_open
 
 PROGRESS = "evt_gateway_join_progress"
@@ -218,42 +218,6 @@ def test_after_a_restart_the_hour_still_ends_the_join(w):
     w2.clock.shift(seconds=JOIN_TTL_S + 60)
     w2.tick("slots.terms")
     assert w2.slots.join_wait(1, j.id) == "gone"
-
-
-# ── бот шлюза при сопряжении ─────────────────────────────────────────────────
-
-def test_the_join_token_goes_to_a_number_without_a_row(w):
-    """До кода токен — секрет заявки номера, а не слота: слот (здесь — ещё не заведённый) на прежнем боте."""
-    w.issue()
-    with w.acts():
-        w.slots.join_bot_put(1, TOKEN, GW_ME)
-    bot = w.slots.bot(1)
-    assert (bot.slot, bot.token, bot.identity) == (1, False, None), "токен заявки виден как токен слота до кода"
-    assert w.secrets().get("GW_JOIN_BOT_TOKEN_1") == TOKEN, "токен не в секретах агента под номером заявки"
-    assert w.secrets().get("GW_BOT_TOKEN_1") is None
-
-
-def test_the_join_token_without_me_has_no_identity_yet(w):
-    w.issue()
-    with w.acts():
-        w.slots.join_bot_put(1, TOKEN)
-    assert w.slots.bot(1).identity is None, "имя бота выдумано без ответа мессенджера"
-
-
-def test_a_join_token_of_the_server_bot_is_refused(w):
-    w.issue()
-    with w.acts(), pytest.raises(ApiError) as e:
-        w.slots.join_bot_put(1, SERVER_BOT_TOKEN)
-    assert why(e) == ("failed", m.BOT) and e.value.data.get("bot") == "server"
-    assert w.slots.bot(1).token is False
-    assert secrets_in(e.value.data, SERVER_BOT_TOKEN) == [], "токен — в данных отказа"
-
-
-def test_a_join_token_not_of_the_form_is_refused(w):
-    w.issue()
-    with w.acts(), pytest.raises(ApiError) as e:
-        w.slots.join_bot_put(1, "DUMMY-not-a-token-at-all")
-    assert why(e) == ("failed", m.BOT) and e.value.data.get("bot") == "form"
 
 
 # ── история номера у маршрутизации при возврате ──────────────────────────────

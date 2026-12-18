@@ -3,7 +3,7 @@
 Метки текста собираются первым проходом шаблона; экраны своего бота (`slot`, `profile`, `device`, `drift`)
 чтений не требуют. Прочее:
 
-- `gateway_bot:<слот>` — `slots.bot`, файлы копии (`evt_backup_done`,
+- файлы копии (`evt_backup_done`,
   `evt_backup_partial` с именами и не ушедшие письмом) — `backups.open`: содержимое, читается **от имени
   адресата** (`telegram:<чат>`). Отказ `denied` любого из них — `Denied`: этому адресу событие не
   показывается;
@@ -12,8 +12,7 @@
   `https://t.me/<имя аккаунта>`, без имени — `tg://user?id=<номер>`; участника или привязки нет — метка
   остаётся текстом.
 
-Чтения адресата — одной пачкой, адресные — пачкой на шаг. Прочий отказ чтения (`failed`: слота или файла уже
-нет) — ссылка остаётся текстом, у файлов копии — `Extras.lost` (адресу показать нечего). Агент не ответил —
+Файлы читаются по одному, адресные чтения — пачкой на шаг. Прочий отказ чтения (`failed`: файла уже нет) — ссылка остаётся текстом, у файлов копии — `Extras.lost` (адресу показать нечего). Агент не ответил —
 исключение наверх: строка остаётся «в пути» до следующего круга. Открытые дескрипторы файлов копии на любом
 пути отказа (следующий файл, `Denied`, исключение чтений) закрываются здесь: наверх уходят только в `Extras`.
 """
@@ -30,7 +29,6 @@ from awgbot.agent.backups import api as backups_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Participant
 from awgbot.agent.notify.eventq.model import Event
-from awgbot.agent.slots import api as slots_api
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Person
 from awgbot.bot.agent import SELF, Link, acting
@@ -116,29 +114,6 @@ def _settled(op: str, got: Any) -> Any:
     raise got
 
 
-async def _own(link: Link, chat: int, refs: list[tuple[str, int]]) -> dict[tuple[str, int], str] | Denied:
-    """Адреса ботов от имени адресата."""
-    wanted = [r for r in refs if r[0] == "gateway_bot"]
-    if not wanted:
-        return {}
-    slots = link.of(slots_api.Api, "slots")
-    calls = [slots.bot.call(n) for _, n in wanted]
-    with acting(f"telegram:{chat}"):
-        got = await _batch(link, calls)
-    out: dict[tuple[str, int], str] = {}
-    for (kind, n), one in zip(wanted, got):
-        if isinstance(one, RemoteError) and one.name == "denied":
-            return Denied("slots.bot")
-        answer = _settled(kind, one)
-        if answer is None:
-            continue
-        handle = answer.identity.handle if answer.identity is not None else ""
-        url = bot_url(handle)
-        if url:
-            out[(kind, n)] = url
-    return out
-
-
 async def _people(link: Link, refs: list[tuple[str, int]]) -> dict[tuple[str, int], str]:
     """Адреса аккаунтов людей от имени адаптера: профиль → участник → основная привязка."""
     profiles = [n for kind, n in refs if kind == "profile_tg"]
@@ -202,9 +177,6 @@ async def extras(link: Link, event: Event, marked: str, chat: int, fields: Mappi
     """Что дочитать для показа строки адресу `chat`. `marked` — текст шаблона с метками; `fields` — поля
     строки (нет — без файлов копии)."""
     refs = marks(marked)
-    own = await _own(link, chat, refs)
-    if isinstance(own, Denied):
-        return own
     names = documents(event, fields or {})
     files: tuple[int, ...] = ()
     lost = False
@@ -218,7 +190,7 @@ async def extras(link: Link, event: Event, marked: str, chat: int, fields: Mappi
     except BaseException:
         _close(files)
         raise
-    return Extras(links={**own, **people}, files=files, lost=lost)
+    return Extras(links=people, files=files, lost=lost)
 
 
 __all__ = ["BATCH", "DOCUMENTS", "Denied", "Extras", "bot_url", "documents", "extras", "marks", "person_url"]

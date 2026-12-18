@@ -7,9 +7,6 @@
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста; тестам — по протоколу `_host.Host`):
   `link.slot_*`, `route.lanmap_*`, занятость установки (`update.state().busy`);
-- `secrets` — секреты модуля (`kernel.secretfile.EnvFile` над `PATH_IN_PART` каталога частей с именами
-  `BOT_TOKENS` и `JOIN_BOT_TOKENS`): токены ботов шлюзов `GW_BOT_TOKEN_<N>` и токены, введённые к заявкам
-  сопряжения до кода, `GW_JOIN_BOT_TOKEN_<N>`;
 - `identity` — администратор и его привязки (`admin`); `eventq` — очередь событий сервера:
   уведомления шлюза ложатся в неё (`adopt`), снятие слота снимает ждущие его (`forget`); `settings_api` — договор `settings`
   (имя аргумента не `settings`: так стенд тестов зовёт словарь настроек модуля): действующие значения настроек
@@ -34,8 +31,7 @@
   `close`; срок `readline` транспорт вправе считать своими часами — тестовый транспорт в памяти считает его
   по `monotonic` сборки); задачу `slots.channel` (`Built.tasks`) тест запускает сам — `run(stop)` в своём
   потоке (пример — докстрока `channel/__init__.py`).
-Из `base`: ядро (таблица `store/schema.py`, состояние `st_slots`), часы, настройки `model.SETTINGS` (кроме
-токенов — они в `secrets`), выпуск событий `events.EMITS`, роль.
+Из `base`: ядро (таблица `store/schema.py`, состояние `st_slots`), часы, настройки `model.SETTINGS`, выпуск событий `events.EMITS`, роль.
 
 Модуль объявляет ядру: такт `slots.links` (основа, `starts.py`) и такты и задачу канала (`ChannelPart.jobs`,
 `tasks`: `slots.liveness`, `slots.deliver`, `slots.drift`, `slots.lanmap`, `slots.smb`, `slots.rekey_commit` —
@@ -58,7 +54,6 @@
 | `smb`, `smb_tunnel`, `smb_sync`, `own_lists`, `keep`, `keep_block`, `keep_device_moved`, `feeds_put`, `feeds`; `srv_ep`, `removed`, `smb_tick`, `deliver`, `words` | `parts.gw` | `GwPart`, `Words` | `snapshot/**` |
 | `joins`, `join`, `join_wait`, `join_command`, `join_peek`, `candidates`, `join_issue`, `join_code`, `join_cancel`; `forget`, `tick`, `pairing` | `parts.join` | `JoinPart`, `Pairing` | `join/**` |
 | `rekey_state`, `rekey_slots`, `rekey`, `rekey_cancel`; `abort`, `boot`, `tick`, `i1_tick`, `words` | `parts.rekey` | `RekeyPart`, `Words` | `rekey/**` |
-| `bot`, `token_slots`, `bot_put`, `join_bot_put` | `parts.bot` | `BotPart` | `bot/**` |
 | `channels`, `channel`, `channel_alive`, `say`; `send`, `role`, `drop`, `relisten`, `session_key`, `jobs`, `tasks` | `parts.channel` | `ChannelPart` | `channel/**`, `jobs.py` |
 | — (слово `note`: уведомления шлюза в очередь сервера) | `parts.notes` | `Words` | `notes/**` |
 """
@@ -73,7 +68,6 @@ from awgbot.agent.configs import api as configs_api
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.identity import api as identity_api
-from awgbot.agent.kernel.secretfile import SecretFile
 from awgbot.agent.kernel.wiring import Base, Bind, Built
 from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.settings import api as settings_contract
@@ -83,7 +77,6 @@ from awgbot.agent.slots import _merge, starts
 from awgbot.agent.slots._ctx import Ctx, Parts
 from awgbot.agent.slots._host import Host
 from awgbot.agent.slots._net import Names
-from awgbot.agent.slots.bot.part import Bot
 from awgbot.agent.slots.cfg import Part as Cfg
 from awgbot.agent.slots.join.part import Join
 from awgbot.agent.slots.rekey.part import Rekey
@@ -106,7 +99,7 @@ NAME: Final = MODULE
 FEEDS: Final = "lan-feeds.json"
 
 
-def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api.Api,
+def build(base: Base, *, host: Host, identity: identity_api.Api,
           eventq: eventq_api.Api, settings_api: settings_contract.Api, telegram: telegram_api.Api, health: health_api.Api,
           users: users_api.Api, devices: devices_api.Api, peers: peers_api.Ifaces, resolver: resolver_api.Api, configs: configs_api.Api, traffic: Bind[Traffic],
           policy: Bind[Policy], filter: Bind[Filter], releases: Bind[Releases],
@@ -114,7 +107,7 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
           monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
     parts = Parts()
     ctx = Ctx(role=base.role, store=Store(base.kernel, strict=base.strict, clock=base.clock), live=Live(),
-              clock=base.clock, conf=base.conf, events=base.events, secrets=secrets, host=host, identity=identity,
+              clock=base.clock, conf=base.conf, events=base.events, host=host, identity=identity,
               eventq=eventq, settings=settings_api, telegram=telegram, health=health, users=users, devices=devices,
               peers=peers,
               resolver=resolver, configs=configs, traffic=traffic, policy=policy, filter=filter, releases=releases,
@@ -128,7 +121,6 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
     parts.gw = Gw(ctx)                             # snapshot/**
     parts.join = Join(ctx)                         # join/**
     parts.rekey = Rekey(ctx)                       # rekey/**
-    parts.bot = Bot(ctx)                           # bot/**
     parts.channel = Channel(ctx, transport)        # channel/**, jobs.py
     parts.notes = Notes(ctx)                       # notes/**
     ops = Slots(ctx)

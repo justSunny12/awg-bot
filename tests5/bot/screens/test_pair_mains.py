@@ -69,11 +69,9 @@ async def test_a_slot_comes_only_from_pairing_through_both_agents(tmp_path, monk
         assert [s.id for s in slots] == [slot]
         acts = [(actor.split(":")[0], op) for actor, op, outcome in p.gateway.agent.acts() if outcome == "ok"]
         assert ("cli", "gw.join.begin") in acts                       # команда пришла с терминала шлюза
-        # бот шлюза — свой, с токеном: записан на номер слота до команды, шлюзу его везёт документ после верного кода
-        bot = await w.wire(w.admin, slots_api.Api, "slots", "bot", slot)
-        assert bot.token
         server_ok = [op for _actor, op, outcome in p.server.agent.acts() if outcome == "ok"]
-        assert server_ok.index("slots.join_bot_put") < server_ok.index("slots.join_issue"), server_ok
+        assert server_ok.index("slots.join_issue") < server_ok.index("slots.join_code"), server_ok
+        assert "slots.join_bot_put" not in server_ok
 
 
 async def test_both_roles_name_the_release_of_the_stand_as_installed(tmp_path, monkeypatch, sockdir):

@@ -139,12 +139,6 @@ def gw_ref(name: str, label: str = "", *, slot: int = 0) -> str:
     return f"«{shown}»" + (f" ({esc_blank(label)})" if label else "")
 
 
-def chat_ref(kind: str, ident: int, words: str) -> str:
-    """Слова — меткой ссылки на чат бота (`gateway_bot` — бот шлюза слота
-    `ident`); бот неизвестен — остаются словами."""
-    return ref(kind, int(ident), words)
-
-
 def t_me(bot_username: str = "", chats: dict[str, Any] | None = None) -> Callable[[str, int], str | None]:
     """Адреса меток ссылок по прежнему правилу: экраны бота сервера —
     `https://t.me/<бот>?start=<параметр>` (без имени бота — без ссылки); чаты ботов

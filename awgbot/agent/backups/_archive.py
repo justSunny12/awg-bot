@@ -36,7 +36,6 @@ from awgbot.agent.backups.plan import DB_LINE
 from awgbot.agent.backups.store import PHRASE
 from awgbot.agent.kernel.clock import STORE_TZ
 from awgbot.agent.kernel.errors import DbFileError
-from awgbot.agent.kernel.secretfile import PATH_IN_PART
 from awgbot.agent.kernel.wholedb import Ro, copy_out, open_ro
 from awgbot.common.clock import show_zone
 from awgbot.proto.errors import ApiError
@@ -171,7 +170,7 @@ def archive(ctx: Ctx) -> tuple[bytes, bool, _prints.Prints]:
         if ui is not None:
             add(UI_NAME, ui)
         for name, raw in _confs(ctx):
-            add(name, raw, 0o600 if name == PATH_IN_PART else 0o644)
+            add(name, raw, 0o644)
         for name, raw in files:
             add(name, raw)
     return buf.getvalue(), raw_db is None, prints

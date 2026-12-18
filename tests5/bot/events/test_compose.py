@@ -53,13 +53,13 @@ def test_a_failing_template_gives_the_fallback_and_a_log_line_without_field_valu
 
 
 def test_screen_links_get_the_new_mark_and_chat_links_come_from_the_reads(monkeypatch):
-    _with(monkeypatch, lambda s: ref("profile", 12, "p") + ref("drift", 3, "d") + ref("gateway_bot", 2, "g")
+    _with(monkeypatch, lambda s: ref("profile", 12, "p") + ref("drift", 3, "d") + ref("profile_tg", 2, "g")
           + ref("server_bot", 0, "s"))
-    extras = Extras(links={("gateway_bot", 2): "https://t.me/gw_two_bot"})
+    extras = Extras(links={("profile_tg", 2): "https://t.me/holder_handle"})
     text = compose.note(event("evt_backup_restore_done"), tz=UTC, href=HREF, extras=extras).text
     assert 'href="https://t.me/alpha_bot?start=cl-12-n"' in text
     assert 'href="https://t.me/alpha_bot?start=list-drift-3-n"' in text
-    assert 'href="https://t.me/gw_two_bot"' in text
+    assert 'href="https://t.me/holder_handle"' in text
     assert text.endswith(">g</a>s")                       # бота сервера не прочли — метка текстом
 
 

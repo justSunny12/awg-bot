@@ -54,7 +54,7 @@ from awgbot.agent.migration.model import MigrationState
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import Active
 from awgbot.agent.slots import api as slots_api
-from awgbot.agent.slots.model import Bot, Channel, I1, Link, OtherLine, Rekey, Slot
+from awgbot.agent.slots.model import Channel, I1, Link, OtherLine, Rekey, Slot
 from awgbot.agent.updates import model as updates_model
 from awgbot.agent.wire.gwchan.kinds import Message
 from awgbot.common import net4
@@ -172,7 +172,6 @@ class Fleet:
         self.slots.answer_with("channel", self._channel_of)
         self.slots.answer_with("channels", lambda: [self._channel(g) for g in self.gws.values()])
         self.slots.answer_with("channel_alive", lambda slot: slot in self.gws and self.gws[slot].online)
-        self.slots.answer_with("bot", lambda slot: Bot(slot=slot, token=False, identity=None))
         self.slots.answer_with("joins", lambda: [] if not self.joining else [self._join()])
         self.slots.answer_with("link", lambda slot: self._link(slot))
         self.slots.answer_with("rekey_slots", lambda: sorted(self.rekeying))

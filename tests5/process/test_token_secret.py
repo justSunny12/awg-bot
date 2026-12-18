@@ -1,6 +1,6 @@
 """Токен бота, прошедший диспетчер с ключом повтора, — секрет: его нет ни в журнале действий, ни в данных отказа, ни
 в хранилище ключей повтора (ни значением, ни в отпечатке запроса) — у смены токена бота сервера
-(`channels.telegram.adapter_put`) и у токена бота шлюза (`slots.bot_put`).
+(`channels.telegram.adapter_put`).
 
 Цена ошибки: токен бота оседает в базе на сутки (хранилище повторов) или навсегда (журнал действий); отпечаток с
 токеном внутри перебирается по известному номеру бота.
@@ -15,7 +15,6 @@ from awgbot.agent.kernel.actlog import ActionLog
 from awgbot.agent.kernel.idem import DbIdem
 from awgbot.agent import serve
 from awgbot.agent.channels.telegram import api as telegram_api
-from awgbot.agent.slots import api as slots_api
 from awgbot.proto import masks
 from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError, RemoteError
@@ -24,8 +23,8 @@ from tests5.roles._make import Rig
 
 TOKEN = "123456789:" + "DUMMYsecretDUMMYsecret"
 OTHER = "123456789:" + "DUMMYotherDUMMYotherXX"
-OPS = {"channels.telegram.adapter_put": {}, "slots.bot_put": {"slot": 1}}
-API = {"channels.telegram.adapter_put": telegram_api.Api.adapter_put, "slots.bot_put": slots_api.Api.bot_put}
+OPS = {"channels.telegram.adapter_put": {}}
+API = {"channels.telegram.adapter_put": telegram_api.Api.adapter_put}
 REFUSAL = {"why": "token", "check": "refused"}
 
 

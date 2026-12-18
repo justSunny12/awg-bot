@@ -32,8 +32,6 @@ from tests5.service.backups._entry import refusal, rig, steps
 
 assert rig                                          # фикстура обвязки — в пространстве имён модуля
 
-SECRET = "GW_BOT_TOKEN_1"
-
 
 def _agent_at(rig: Any, monkeypatch: Any) -> str:
     """Сокет агента — коротким путём от рабочего каталога: длина пути сокета ограничена ядром."""
@@ -111,28 +109,18 @@ def test_no_socket_file_is_not_running(tmp_path, monkeypatch):
     assert entry._running("a.sock") is False
 
 
-def _live_files(rig: Any) -> tuple[Path, Path]:
+def _live_file(rig: Any) -> Path:
     conf = rig.etc / "agent/subscription.yaml"
     files = Files(rig.etc)
     files.declare([THRESHOLDS])
     files.put(THRESHOLDS, [(4320, "DUMMY-3d")])
-    secrets = rig.etc / "agent/secrets.env"
-    secrets.write_text(f"{SECRET}=DUMMY\n")
-    os.chmod(secrets, 0o600)
-    return conf, secrets
+    return conf
 
 
-@pytest.mark.parametrize("write", ["conf.put", "conf.drop", "secrets.put", "secrets.drop"])
-def test_a_step_writing_live_settings_or_secrets_drops_the_entry_and_leaves_them(rig, monkeypatch, write):
-    conf, secrets = _live_files(rig)
-    before = {p: (p.read_bytes(), os.stat(p).st_mtime_ns) for p in (conf, secrets)}
-    made: list[Any] = []
-    real_env = entry.server_role.EnvFile
-
-    def env(*a: Any, **kw: Any) -> Any:
-        made.append(real_env(*a, **kw))
-        return made[-1]
-    monkeypatch.setattr(entry.server_role, "EnvFile", env)
+@pytest.mark.parametrize("write", ["conf.put", "conf.drop"])
+def test_a_step_writing_live_settings_drops_the_entry_and_leaves_them(rig, monkeypatch, write):
+    conf = _live_file(rig)
+    before = (conf.read_bytes(), conf.stat().st_mtime_ns)
     real = entry.assemble
     box: list[Any] = []
 
@@ -147,14 +135,10 @@ def test_a_step_writing_live_settings_or_secrets_drops_the_entry_and_leaves_them
             files.put(THRESHOLDS, [(60, "DUMMY-1h")])
         elif write == "conf.drop":
             files.drop(THRESHOLDS)
-        elif write == "secrets.put":
-            made[-1].put(SECRET, "DUMMY-other")
-        else:
-            made[-1].drop(SECRET)
     steps(monkeypatch, Built("probe", object, None, merge={"main": step}))
     rc, out, err = rig.run(rig.prepare(same=False))
     assert (rc, out, refusal(err)["code"]) == (1, b"", "merge")
-    assert {p: (p.read_bytes(), os.stat(p).st_mtime_ns) for p in (conf, secrets)} == before
+    assert (conf.read_bytes(), conf.stat().st_mtime_ns) == before
     assert rig.news() == []
 
 

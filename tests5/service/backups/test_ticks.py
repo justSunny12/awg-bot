@@ -14,7 +14,7 @@ from datetime import timedelta
 import pytest
 
 from awgbot.agent.kernel.sched import Every, Monthly, OnStart
-from awgbot.agent.slots.model import Bot, Join
+from awgbot.agent.slots.model import Join
 from tests5.kit import T0
 
 from ._make import PHRASE, RELEASE, at, link, slot
@@ -389,23 +389,6 @@ def test_an_unread_link_is_not_new_keys(b):
     b.st.clock.shift(minutes=1)
     b.st.tick("backups.event")
     assert b.api.state().event_at is None, "непрочитанный линк отмечен сменой ключей"
-
-
-def test_a_new_token_of_the_same_bot_needs_a_copy(b):
-    """Токен сверяется отпечатком, а не именем бота: новый токен того же бота — тоже изменение."""
-    b.w.slots = [slot(1)]
-    b.w.bots[1] = Bot(slot=1, token=True, identity=None, token_print="DUMMYTOKENPRINT1")
-    _primed(b)
-    b.w.bots[1] = Bot(slot=1, token=True, identity=None, token_print="DUMMYTOKENPRINT2")
-    assert _why_after(b) == [["token"]]
-
-
-def test_a_removed_token_needs_a_copy(b):
-    b.w.slots = [slot(1)]
-    b.w.bots[1] = Bot(slot=1, token=True, identity=None, token_print="DUMMYTOKENPRINT1")
-    _primed(b)
-    b.w.bots[1] = Bot(slot=1, token=False, identity=None)
-    assert _why_after(b) == [["token"]]
 
 
 def test_a_replaced_device_is_one_change_though_the_keys_are_new_too(b):

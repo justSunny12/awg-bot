@@ -20,10 +20,10 @@ OPS = ops_of(slots_api.Api, "slots")
 
 READS_ADMIN = ("list", "get", "can_add", "by_device", "links", "link", "rekey_state", "rekey_slots", "channels",
                "channel", "cfg", "drift", "lan", "lan_space", "peers", "peer_nets", "smb", "smb_tunnel", "own_lists",
-               "keep", "joins", "join", "join_wait", "join_command", "join_peek", "candidates", "bot", "token_slots",
+               "keep", "joins", "join", "join_wait", "join_command", "join_peek", "candidates",
                "old_uplink")
 ACTS_ADMIN = ("label", "remove", "ping", "rekey", "rekey_cancel", "lan_nets", "lan_mode",
-              "join_issue", "join_code", "join_cancel", "join_bot_put", "bot_put")
+              "join_issue", "join_code", "join_cancel")
 INTERNAL = ("base_link", "base_link_put", "device_put", "link_state", "snapshot", "channel_alive", "channel_touch", "say", "relay", "lan_twins",
             "feeds_put", "feeds", "smb_sync", "keep_block", "keep_device_moved", "fw_links", "channel_ports",
             "trusted_addresses")
@@ -37,12 +37,12 @@ def rules() -> dict[str, Rule]:
     return {k.split(".", 1)[1]: v for k, v in table({"slots": slots_api.Api}).items()}
 
 
-def test_the_contract_has_59_operations_39_reads_and_20_acts():
+def test_the_contract_has_55_operations_37_reads_and_18_acts():
     """Перечень операций закрыт: новая операция без решения — не по договору."""
     assert set(OPS) == set(READS_ADMIN) | set(ACTS_ADMIN) | set(INTERNAL), "операции договора разошлись с таблицей"
     reads = {n for n, fn in OPS.items() if kind_of(fn) == "read"}
     acts = {n for n, fn in OPS.items() if kind_of(fn) == "act"}
-    assert (len(OPS), len(reads), len(acts)) == (59, 39, 20)
+    assert (len(OPS), len(reads), len(acts)) == (55, 37, 18)
     assert reads == set(slots_api._READS) and acts == set(slots_api._ACTS), "перечни _READS/_ACTS не по видам"
 
 
@@ -92,7 +92,7 @@ def test_the_module_is_served_on_the_server_only():
 
 @pytest.mark.parametrize("gone", ["card", "overview", "caps", "join_message", "resolver", "own_host_changed",
                                   "gw_slot", "switch", "active_gateway", "ping_forget", "agent_caps",
-                                  "lan_off", "busy_slot", "trusted_ips"])
+                                  "lan_off", "busy_slot", "trusted_ips", "bot", "token_slots", "bot_put", "join_bot_put"])
 def test_dropped_operations_did_not_come_back(gone):
     """Сняты чистым листом и сведением: экранные виды, возможности шлюза, номер сообщения
     подключения, реакция настроек вызовом, переключение трафика у слотов."""

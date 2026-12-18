@@ -4,7 +4,7 @@ from __future__ import annotations
 from awgbot.agent.slots.cfg import desired
 from awgbot.agent.wire.gwchan import check_conf, doc, prints, wgconf
 
-from .._make import SERVER_HOST, TOKEN, link_of
+from .._make import SERVER_HOST, link_of
 from ._make import (CLIENT_SUBNET, MAIL, Sess, device_pub, first_doc, mail_on, section_prints,
                     uplink_text)
 
@@ -129,19 +129,12 @@ def test_the_document_print_is_the_print_of_its_sections(w):
     assert d.hash == prints.doc_print(section_prints(d))
 
 
-
-def test_document_has_no_bot_or_mail_with_any_token_or_mailbox(w):
+def test_document_has_no_bot_or_mail_with_any_mailbox(w):
     w.usable_slot(1)
     ctx = w.built.api._ctx
-    for token_state in ("absent", "stored", "entered"):
-        if token_state == "stored":
-            w.token_put(1)
-        elif token_state == "entered":
-            with w.admin_acts():
-                w.slots.bot_put(1, TOKEN)
-        for mailbox in (None, MAIL):
-            w.low.mail.reset("secret").answer("secret", mailbox)
-            with ctx.store.snapshot():
-                want = desired.want(ctx, ctx.store.rows.get(1))
-            assert not {"bot", "mail"} & want.sections.keys()
-            assert not {"bot", "mail"} & desired.body(1, want.digest, want.sections).keys()
+    for mailbox in (None, MAIL):
+        w.low.mail.reset("secret").answer("secret", mailbox)
+        with ctx.store.snapshot():
+            want = desired.want(ctx, ctx.store.rows.get(1))
+        assert not {"bot", "mail"} & want.sections.keys()
+        assert not {"bot", "mail"} & desired.body(1, want.digest, want.sections).keys()

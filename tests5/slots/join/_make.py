@@ -1,4 +1,4 @@
-"""Стенд порций S6 (сопряжение шлюза) и S7 (смена ключей линка, бот шлюза) поверх общего стенда слотов.
+"""Стенд порций S6 (сопряжение шлюза) и S7 (смена ключей линка) поверх общего стенда слотов.
 
 Что из договора (`agent/slots/api.py`, `model/**`, `core/link/api.py`,
 `wire/gwchan/{kinds,jointoken}.py`, `wire/sas.py`):
@@ -23,7 +23,7 @@
   `Slots.channel_dial(local=…, peer=…)` → соединение с `send(line)`, `read() -> list[bytes]` (строки сервера,
   написанные после того, как слушатель обработал всё присланное) и `closed`; пока его нет, тесты сессий падают
   здесь, одной строкой;
-- перезапуск агента — `restart()`: та же база, тот же хост (служба хоста, нижние, файл секретов), новая память
+- перезапуск агента — `restart()`: та же база, тот же хост (служба хоста, нижние), новая память
   процесса и новая сборка.
 
 Сведено со сборкой (докстроки `slots/build.py`, `jobs.py`, `model`):
@@ -47,7 +47,6 @@ from typing import Any, Iterator, Protocol
 
 import pytest
 
-from awgbot.agent.channels.telegram.model import BotIdentity
 from awgbot.agent.peers.model import Opt, Params
 from awgbot.agent.slots import model as m
 from awgbot.agent.wire import envelope, sas
@@ -58,7 +57,7 @@ from awgbot.proto.types import IfName, Port
 from tests5.kit.clock import T0
 
 from .._gw import Gw, key, sides
-from .._make import TOKEN, Late, Slots, link_of, moment
+from .._make import Late, Slots, link_of, moment
 
 JOIN_TTL_S = 3600
 SESSIONS_MAX = 10
@@ -68,11 +67,6 @@ SERVER_IFACE = "awg0"
 I1_LINE = "<b 0xDUMMY>"                                   # строка I1 (заглушка)
 OBF = (("Jc", "4"), ("Jmin", "40"), ("Jmax", "70"), ("S1", "15"), ("S2", "25"), ("S3", "35"), ("S4", "45"),
        ("H1", "100-200"), ("H2", "300-400"), ("H3", "500-600"), ("H4", "700-800"))
-GW_ME = BotIdentity(id=1234567890, username="gw_one_bot", name="Gw one")   # бот токена `TOKEN`
-GW_ME_2 = BotIdentity(id=1234567891, username="gw_two_bot", name="Gw two")
-SERVER_BOT_TOKEN = "1111111111:DUMMYdummyDUMMYdummyDUMMYdummyDUM"           # бот сервера (`Lower.adapter.number`)
-OTHER_BOT_TOKEN = "1234567892:DUMMYdummyDUMMYdummyDUMMYdummyDUM"
-SAME_BOT_TOKEN = "1234567890:DUMMYotherSECRETotherSECRETotherD"           # тот же бот, что `TOKEN`, новый секрет
 
 
 def three_slots() -> dict[str, object]:
@@ -222,17 +216,8 @@ class Stand(Slots):
         self._settled(n)
         self.issued_n += 1
         self.prepare(n, byte=0x60 + n + 0x10 * self.issued_n)      # у каждой команды — свои ключи токена
-        sec = self.secrets()
-        if not sec.get(m.BOT_TOKENS[n - 1].key) and not sec.get(m.JOIN_BOT_TOKENS[n - 1].key):
-            self.bot_ready(n)                                       # шлюз без бота не подключается
         with self.admin_acts():
             return self.slots.join_issue(kind, slot, device, carry_keep)
-
-    def bot_ready(self, n: int, token: str | None = None) -> None:
-        """Токен бота шлюза к заявке номера `n` до команды (порядок 4.2.0: токен, команда, код); по умолчанию — свой
-        бот у каждого номера (`auto_token`)."""
-        with self.admin_acts():
-            self.slots.join_bot_put(m.SlotId(n), token or auto_token(n))
 
     def _settled(self, n: int) -> None:
         """Номер `n` свободен (ни слота, ни заявки) — слушатель прежнего владельца номера уже снят.
@@ -269,11 +254,11 @@ class Stand(Slots):
 
     # ── перезапуск ───────────────────────────────────────────────────────────
     def restart(self) -> "Stand":
-        """Агент перезапущен: та же база, хост и секреты; память процесса и сборка — новые."""
+        """Агент перезапущен: та же база и хост; память процесса и сборка — новые."""
         from tests5.people.devices._make import Window, Wires
         new = object.__new__(type(self))
         for name in ("_tmp", "server_i1", "issued_n", "names", "role", "clock", "kernel", "_settings", "trail", "up", "low", "gws",
-                     "_links", "secrets_path", "core", "host", "extra_lifecycle"):
+                     "_links", "_slot_tmp", "core", "host", "extra_lifecycle"):
             setattr(new, name, getattr(self, name))
         new._actor = [None]
         new.layers = {}
@@ -287,11 +272,6 @@ class Stand(Slots):
 
 
 # ── чтения теста ─────────────────────────────────────────────────────────────
-
-def auto_token(n: int) -> str:
-    """Токен бота шлюза номера `n`, который стенд ставит к заявке сам (боты разных номеров разные; не `TOKEN`)."""
-    return f"{1234500000 + n}:DUMMYdummyDUMMYdummyDUMMYdummyDUM"
-
 
 def token_of(issued: m.Issued) -> jointoken.JoinToken:
     """Токен из команды подключения (как его найдёт `awg-bot join`)."""
@@ -376,8 +356,8 @@ def tx_open(w: Any) -> bool:
     return not ran
 
 
-__all__ = ["GW_ME", "GW_ME_2", "I1_LINE", "JOIN_REPO", "JOIN_TTL_S", "UNDO_NEW_FIRST", "UNDO_NEW_NEXT",
-           "UNDO_REPLACE", "accepted", "fields", "JoinGw", "OBF", "OTHER_BOT_TOKEN", "REKEY_TTL_H", "SAME_BOT_TOKEN",
-           "SERVER_BOT_TOKEN", "SERVER_IFACE", "SESSIONS_MAX", "Session", "Stand", "TOKEN", "UNDO", "code_for",
+__all__ = ["I1_LINE", "JOIN_REPO", "JOIN_TTL_S", "UNDO_NEW_FIRST", "UNDO_NEW_NEXT",
+           "UNDO_REPLACE", "accepted", "fields", "JoinGw", "OBF", "REKEY_TTL_H",
+           "SERVER_IFACE", "SESSIONS_MAX", "Session", "Stand", "UNDO", "code_for",
            "dial", "expires_moment", "expires_unix", "first_of", "fresh", "join_hello_as", "link_steps", "pair_key",
            "secrets_in", "three_slots", "token_of", "tx_open", "wrong_code"]

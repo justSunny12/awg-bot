@@ -49,7 +49,7 @@ from awgbot.agent.notify.mail.model import Box
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Iface
 from awgbot.agent.slots import api as slots_api
-from awgbot.agent.slots.model import I1, Bot, Channel, ChannelPorts, KeepBlock, Link, Rekey, Slot
+from awgbot.agent.slots.model import I1, Channel, ChannelPorts, KeepBlock, Link, Rekey, Slot
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import Install, Installed
 from awgbot.core.update.model import UpdateState
@@ -192,7 +192,6 @@ class World:
         self.chport: int | None = 7443
         self.channels: dict[int, Channel] = {}
         self.links: dict[int, Link] = {}
-        self.bots: dict[int, Bot] = {}
         self.keeps: dict[int, KeepBlock] = {}
 
         self.identity = fake(identity_api.Api)
@@ -215,8 +214,6 @@ class World:
         self.slots_api.answer_with("links", lambda: [self.links.get(s.id) or link(s.id) for s in self.slots])
         self.slots_api.answer_with("rekey_state",
                                    lambda slot: (self.links.get(self._slot(slot).id) or link(slot)).rekey)
-        self.slots_api.answer_with("bot", lambda slot: self.bots.get(slot) or Bot(slot=slot, token=False,
-                                                                                 identity=None))
         self.slots_api.answer_with("channel_ports", lambda: ChannelPorts(port=self.chport, extra=[]))
         self.peers = fake(peers_api.Api)
         self.peers.answer_with("ifaces", lambda: [Iface(name=MAIN, role="main", subnet=Net4("192.0.2.0/24"),

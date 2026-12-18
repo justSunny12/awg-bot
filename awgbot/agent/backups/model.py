@@ -92,7 +92,7 @@ class BackupsState:
 
 # ── снятая копия ─────────────────────────────────────────────────────────────
 # событие, после которого нужна свежая копия
-EventKind = Literal["rekey", "assign", "replace", "remove", "token", "chport", "host", "keep"]
+EventKind = Literal["rekey", "assign", "replace", "remove", "chport", "host", "keep"]
 
 
 @dataclass(frozen=True)
@@ -257,12 +257,9 @@ class RestoreReport:
 
 def conf_names() -> tuple[str, ...]:
     """Файлы настроек агента в каталоге частей, которые едут в копию и которые вход слияния кладёт рядом с
-    живыми под `.restore-new` (имена `agent/<файл>`): файлы раскладки части агента и файл секретов агента. Один
+    живыми под `.restore-new` (имена `agent/<файл>`): файлы раскладки части агента. Один
     перечень у снятия копии и у сценария восстановления (root берёт цели замены отсюда, а не из каталога агента)."""
-    from awgbot.agent.kernel.secretfile import PATH_IN_PART      # ядро агента договору не нужно при импорте
     names = [f for f in conflayout.files() if f.startswith("agent/")]
-    if PATH_IN_PART not in names:
-        names.append(PATH_IN_PART)
     return tuple(dict.fromkeys(names))
 
 

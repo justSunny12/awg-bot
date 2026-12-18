@@ -19,7 +19,7 @@ from awgbot.render.moment import fmt_dt_ui, iso_dt
 from awgbot.render.events import Shown, plain, template
 from awgbot.render.textfmt.atoms import _u16
 from awgbot.render.units import plural_ru
-from awgbot.render.words import chat_ref, entity, esc_blank as esc, esc_q, gw_ref, items, now, nth, text
+from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_ref, items, now, nth, text
 
 _e = esc
 
@@ -46,7 +46,6 @@ _EVENT_TAIL: Final = {
     "assign": "после назначения шлюза {ref}",
     "replace": "после замены устройства {ref}",
     "remove": "после снятия шлюза {ref}",
-    "token": "после смены токена бота {ref}",
     "chport": "после смены порта канала конфигурации",
     "host": "после смены адреса сервера",
     "keep": "после настройки нового устройства {ref}",
@@ -146,16 +145,15 @@ def gateway_back(ref: str) -> str:
     return f"🟢 {ref} на связи после восстановления"
 
 
-def gateway_not_back(ref: str, *, empty: bool, chat: str = "бота шлюза") -> str:
-    """Шлюз не вышел на связь за срок; `chat` — «бота шлюза» (меткой ссылки на
-    его чат или словами)."""
+def gateway_not_back(ref: str, *, empty: bool) -> str:
+    """Шлюз не вышел на связь за срок."""
     if empty:
         # пустой сервер после восстановления: путь — «🔁 Настроить заново»
         return (f"⚠️ {ref} не вышел на связь за {RESTORE_WAIT_MIN} минут после восстановления. Если на шлюзе "
                 "ключи линка новее резервной копии — подключи его заново: карточка шлюза → «✏️ Изменить» → "
                 "«🔁 Заменить» → «🔁 Настроить заново»")
     return (f"⚠️ {ref} не вышел на связь за {RESTORE_WAIT_MIN} минут после восстановления — связь с ним не "
-            f"менялась, загляни в «🩺 Здоровье» в чате {chat}")
+            "менялась, проверь шлюз: <code>sudo awg-bot status</code>")
 
 
 def _wait_ref(s: Shown) -> str:
@@ -215,8 +213,7 @@ def _not_back_empty(s: Shown) -> str:
 
 @template(ev.evt_backup_gateway_not_back, variants=["same_link"])
 def _not_back_same(s: Shown) -> str:
-    slot, _name = entity(s.get("slot"))
-    return gateway_not_back(_wait_ref(s), empty=False, chat=chat_ref("gateway_bot", slot, "бота шлюза"))
+    return gateway_not_back(_wait_ref(s), empty=False)
 
 
 def relay_source(gw: str) -> str:

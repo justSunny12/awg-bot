@@ -1,7 +1,7 @@
 """_prints.py — отпечатки того, что лежит в копии, и отметка «нужна копия» по их изменению.
 
 Копия «по событию» нужна, когда изменилось то, без чего прежняя копия негодна: ключи линка слота,
-устройство слота (замена), слот заведён или снят, токен бота шлюза, первый блок настроек от нового
+устройство слота (замена), слот заведён или снят, первый блок настроек от нового
 устройства слота, порт канала конфигурации, адрес сервера. Модуль не ждёт, что об
 этом скажут: такт `backups.event` сверяет нынешние отпечатки с теми, что видел прошлый раз, и с теми,
 что легли в последнюю полную копию.
@@ -34,17 +34,12 @@ def _keys(ctx: Ctx) -> dict[str, str]:
 
 
 def _slot(ctx: Ctx, s: Slot, keys: Mapping[str, str]) -> dict[str, Any]:
-    token = keep = ""
+    keep = ""
     link = keys.get(str(s.link), "")                   # нынешняя пара ключей; линк не прочитан — пусто
-    try:
-        bot = ctx.slots.bot(s.id)
-        token = f"{int(bot.token)}:{bot.token_print}"
-    except ApiError:
-        pass
     block = ctx.slots.keep_block(s.id)
     if block is not None:
         keep = str(block.device_pub)
-    return {"device": int(s.device), "link": link, "token": token, "keep": keep, "name": str(s.name),
+    return {"device": int(s.device), "link": link, "keep": keep, "name": str(s.name),
             "label": str(s.label)}
 
 
@@ -55,14 +50,6 @@ def current(ctx: Ctx) -> Prints:
     port = ctx.slots.channel_ports().port
     host = ctx.configs.server_host() if ctx.configs is not None else ""
     return {"slots": slots, "chport": int(port) if port is not None else None, "host": str(host)}
-
-
-def _token_changed(old: str, new: str) -> bool:
-    """Токен сменился: есть ли он — всегда; сам токен — когда оба отпечатка известны."""
-    if not old or not new:
-        return False
-    (o_flags, _, o_print), (n_flags, _, n_print) = old.partition(":"), new.partition(":")
-    return o_flags != n_flags or bool(o_print and n_print and o_print != n_print)
 
 
 def changes(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -87,8 +74,6 @@ def changes(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[dict[str, An
             out.append(why("replace", n, now))            # замена устройства несёт и новые ключи линка — одно событие
         elif now.get("link") and was.get("link") and now["link"] != was["link"]:
             out.append(why("rekey", n, now))
-        if _token_changed(str(was.get("token") or ""), str(now.get("token") or "")):
-            out.append(why("token", n, now))
         if now.get("keep") and was.get("keep") and now["keep"] != was["keep"]:
             out.append(why("keep", n, now))
     if old.get("chport") is not None and new.get("chport") is not None and old["chport"] != new["chport"]:

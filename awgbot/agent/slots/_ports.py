@@ -19,13 +19,12 @@ from __future__ import annotations
 
 from typing import Callable, Mapping, Protocol, Sequence
 
-from awgbot.agent.channels.telegram.model import BotIdentity
 from awgbot.agent.kernel.sched import Job, Task
-from awgbot.agent.slots.model import (Bot, BotPut, Cfg, Channel, ChannelPorts, Delivery, Drift, FeedsHeld, FeedText, I1,
+from awgbot.agent.slots.model import (Cfg, Channel, ChannelPorts, Delivery, Drift, FeedsHeld, FeedText, I1,
                                       Keep, KeepBlock, Lan, LanPut, LanText, Link, LinkFact, LinkState, OldUplink,
                                       OwnLists, PeerNets, Peers, Rekey, RekeyStarted, SlotId, Smb, SmbTunnel, Twin)
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
-from awgbot.proto.types import Addr4, BotToken, Moment, Net4, WgKey
+from awgbot.proto.types import Addr4, Moment, Net4, WgKey
 
 Out = tuple[Kind, Mapping[str, Json]]          # слово той же сессии: вид и тело по словарю провода
 
@@ -296,48 +295,6 @@ class RekeyPart(Protocol):
         ...
 
 
-class BotPart(Protocol):
-    """Бот (`bot/**`): бот шлюза — токен, кто он."""
-
-    def bot(self, slot: SlotId) -> Bot: ...
-
-    def token_slots(self) -> list[SlotId]: ...
-
-    def bot_put(self, slot: SlotId, token: BotToken, me: BotIdentity | None) -> BotPut: ...
-
-    def join_bot_put(self, slot: SlotId, token: BotToken, me: BotIdentity | None) -> None: ...
-
-    def pushed(self, slot: SlotId) -> str | None:
-        """Токен слота, введённый на сервере (отметка «введён» — отпечаток именно этого токена): его везёт шлюзу
-        раздел `bot` документа. Токена нет, отметки нет или она о другом токене — `None` (токен из секретов без
-        отметки мог устареть); файл секретов не читается — тоже `None`: раздела нет, бот шлюза не трогается."""
-        ...
-
-    def join_ready(self, slot: SlotId, held: bool) -> None:
-        """До выдачи команды: токен бота к номеру — заявки (`held`) или слота; нет — `failed{why: bot, bot: absent}`."""
-
-    def code_token(self, slot: SlotId) -> tuple[str, bool]:
-        """Токен, который поедет шлюзу после верного кода (одним чтением файла, до заведения чего-либо), и заявки ли
-        он: заявки номера при отметке ввода, нет — слота, нет — пусто; файл не читается — `failed{bot: refused}`."""
-        ...
-
-    def after_code(self, slot: SlotId, token: str, me: Json) -> None:
-        """Верный код (в транзакции принятия; `token` — из `code_token`, `me` — память о боте из записи заявки): токен
-        есть — отметка «введён», память о боте заявки — памятью слота; шлюзу его повезёт документ после `carry`."""
-        ...
-
-    def carry_due(self, slot: SlotId, token: str) -> bool:
-        """Токен заявки номера `token` (прочитан вызывающим под замком переходов) ждёт переноса в секрет слота:
-        отметка «введён» — его отпечаток, заявки до кода нет. Файл не читается."""
-        ...
-
-    def carry(self, slot: SlotId, token: str = "") -> bool:
-        """После коммита кода (и шагом старта, тактом хвостов), под замком переходов: перенос, если он положен, —
-        секрет слота := `token` (тот, что вызывающий сверил под этим же замком; пусто — прочесть и сверить),
-        секрет заявки прочь. Ответ — перенесено. Отказ файла секретов — строка журнала, повторит такт."""
-        ...
-
-
 class ChannelPart(Protocol):
     """Канал (`channel/**`, `jobs.py`): слушатель, сессии, первое слово (линия), слова верхних, вызов агента шлюза.
 
@@ -400,4 +357,4 @@ class ChannelPart(Protocol):
         ...
 
 
-__all__ = ["BotPart", "CfgPart", "ChannelPart", "GwPart", "LanPart", "LinkPart", "Out", "RekeyPart", "Words"]
+__all__ = ["CfgPart", "ChannelPart", "GwPart", "LanPart", "LinkPart", "Out", "RekeyPart", "Words"]

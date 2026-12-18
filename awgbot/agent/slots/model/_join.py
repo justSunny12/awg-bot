@@ -1,33 +1,13 @@
-"""_join.py — типы договора slots: бот шлюза, сопряжение, итоги действий (часть `slots.model`)."""
+"""_join.py — типы договора slots: сопряжение, итоги действий (часть `slots.model`)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from awgbot.agent.access.model import DeviceId
-from awgbot.agent.slots.model._base import (BotIdent, JoinId, JoinKind, JoinResult, JoinState, Name, Rekey,
+from awgbot.agent.slots.model._base import (JoinId, JoinKind, JoinResult, JoinState, Name, Rekey,
                                             SlotId)
 from awgbot.proto.types import Addr4, Max, Min, Moment, SysText, Version
-
-
-# ── бот шлюза ────────────────────────────────────────────────────────────────
-@dataclass(frozen=True)
-class Bot:
-    """Бот шлюза по номеру слота (строки слота может ещё не быть): токен слота на сервере есть, кто он (`None` — не
-    известно); `token_print` — отпечаток нынешнего токена (`wire.gwchan.prints.section_print("token", токен)`, сам
-    токен не выводится; пусто — токена нет): по нему соседи сверяют, сменился ли токен. Токен, введённый к заявке
-    сопряжения до кода, здесь не виден — он у заявки (`Join.bot_token`, `Join.bot_me`)."""
-    slot: SlotId
-    token: bool
-    identity: BotIdent | None
-    token_print: Annotated[str, Max(64)] = ""
-
-
-@dataclass(frozen=True)
-class BotPut:
-    """Токен записан: бот сменился (`new_bot`), шлюз на связи (`online` — раздел уходит сейчас)."""
-    new_bot: bool
-    online: bool
 
 
 # ── сопряжение ───────────────────────────────────────────────────────────────
@@ -42,9 +22,7 @@ class JoinHost:
 class Join:
     """Сопряжение слота. `row` — строка слота уже есть (у нового слота до верного кода — нет); `kit` — выпуска
     этой версии в открытом доступе нет: шлюз ставится только из набора; `hosts` — адреса шлюза по порядку,
-    последний — живой сессии; `left` — попыток кода осталось; `bot_token` — к заявке введён токен бота шлюза
-    (`join_bot_put`; сам токен не выводится), `bot_me` — кто этот бот по ответу мессенджера (`None` — не известно
-    либо токена нет); `carry_keep` — выбор замены: переносить ли настройки SSH-доступа прежнего устройства (`None` —
+    последний — живой сессии; `left` — попыток кода осталось; `carry_keep` — выбор замены: переносить ли настройки SSH-доступа прежнего устройства (`None` —
     не `replace`)."""
     slot: SlotId
     id: JoinId
@@ -57,8 +35,6 @@ class Join:
     expires_at: Moment
     hosts: list[JoinHost]
     left: Annotated[int, Min(0), Max(3)]
-    bot_token: bool = False
-    bot_me: BotIdent | None = None
     carry_keep: bool | None = None
 
 
@@ -116,11 +92,9 @@ class Candidate:
 # ── итоги действий ───────────────────────────────────────────────────────────
 @dataclass(frozen=True)
 class Removed:
-    """Слот снят: бывшее устройство слота и его имя; `token_left` — токен бота снятого шлюза не убран из
-    секретов агента."""
+    """Слот снят: бывшее устройство слота и его имя."""
     device: DeviceId
     name: Name
-    token_left: bool
 
 
 @dataclass(frozen=True)

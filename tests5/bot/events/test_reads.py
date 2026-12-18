@@ -13,8 +13,6 @@ from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Binding, Participant
-from awgbot.agent.slots import api as slots_api
-from awgbot.agent.slots.model import Bot, BotIdent
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Person
 from awgbot.bot.agent import Link
@@ -57,7 +55,6 @@ def _narrow(api: type, *names: str) -> type:
 class Rig:
     def __init__(self, path: str) -> None:
         self.agent = Agent(path)
-        self.slots = self.agent.module("slots", _narrow(slots_api.Api, "bot"))
         self.channel = self.agent.module("gw.channel", _narrow(channel_api.Api, "server"))
         self.users = self.agent.module("users", _narrow(users_api.Api, "person"))
         self.identity = self.agent.module("identity", _narrow(identity_api.Api, "get"))
@@ -88,16 +85,6 @@ def rig(sockdir):
     return Rig(os.path.join(sockdir, "agent.sock"))
 
 
-async def test_gateway_bot_is_read_on_behalf_of_the_addressee(rig):
-    rig.slots.answer("bot", Bot(slot=2, token=True, identity=BotIdent("telegram", "gw_two_bot", "Gw")))
-    async with rig:
-        got = await reads.extras(rig.link, event("evt_backup_restore_done"),
-                                 ref("gateway_bot", 2, "g") + ref("server_bot", 0, "s"), CHAT)
-    assert isinstance(got, reads.Extras)
-    assert got.links == {("gateway_bot", 2): "https://t.me/gw_two_bot"}
-    assert rig.by("slots.bot") == [ME] and rig.by("gw.channel.server") == []
-
-
 async def test_people_are_read_on_behalf_of_the_adapter_by_handle_or_by_number(rig):
     rig.users.answer_with("person", lambda profile: _person(profile, 7 if profile == 12 else 8))
     rig.identity.answer_with("get", lambda participant: _who(participant, _binding("holder_h") if participant == 7
@@ -119,16 +106,14 @@ async def test_no_participant_or_no_binding_leaves_the_mark_as_text(rig):
     assert isinstance(got, reads.Extras) and got.links == {}
 
 
-@pytest.mark.parametrize("op", ["slots", "backups"])
-async def test_denied_on_behalf_of_the_addressee_hides_the_event(rig, op):
-    rig.slots.refuse("bot", "denied", {"why": "role"})
+async def test_denied_on_behalf_of_the_addressee_hides_the_event(rig):
     rig.backups.refuse("open", "denied", {"why": "role"})
-    marked = ref("gateway_bot", 2, "g") if op == "slots" else ""
+    marked = ""
     row = event("evt_backup_done", fields={"names": ["a.tar"], "mailed": False})
     async with rig:
         got = await reads.extras(rig.link, row, marked, CHAT, {"names": ["a.tar"], "mailed": False})
     assert isinstance(got, reads.Denied)
-    assert rig.by("slots.bot" if op == "slots" else "backups.open") == [ME]
+    assert rig.by("backups.open") == [ME]
 
 
 async def test_mailed_backup_files_are_not_opened(rig):
@@ -146,30 +131,25 @@ async def test_a_missing_backup_file_is_lost_not_denied(rig):
     assert isinstance(got, reads.Extras) and got.lost and got.files == ()
 
 
-async def test_a_failed_bot_read_leaves_the_link_as_text(rig):
-    rig.slots.refuse("bot", "failed", {"why": "no_slot"})
-    async with rig:
-        got = await reads.extras(rig.link, event("evt_backup_restore_done"), ref("gateway_bot", 2, "g"), CHAT)
-    assert isinstance(got, reads.Extras) and got.links == {}
-
-
-async def test_no_content_read_goes_on_behalf_of_the_adapter_and_no_settings_are_read(rig):
-    rig.slots.answer("bot", Bot(slot=2, token=True, identity=None))
+async def test_no_content_read_goes_on_behalf_of_the_adapter_and_no_settings_are_read(rig, tmp_path):
     rig.users.answer("person", _person(3, 7))
     rig.identity.answer("get", _who(7, _binding("h_one")))
+    rig.backups.answer_with("open", _opener(tmp_path))
+    fields = {"names": ["a.tar"], "mailed": False}
     async with rig:
-        await reads.extras(rig.link, event("evt_backup_restore_done"),
-                           ref("gateway_bot", 2, "g") + ref("profile_tg", 3, "p") + ref("slot", 1, "x"), CHAT)
-    content = {"slots.bot", "gw.channel.server", "backups.open"}
-    assert all(a == ME for o, a in rig.agent.actors if o in content)
+        got = await reads.extras(rig.link, event("evt_backup_done"),
+                                 ref("profile_tg", 3, "p") + ref("slot", 1, "x"), CHAT, fields)
+    assert isinstance(got, Extras) and len(got.files) == 1
+    os.close(got.files[0])
+    assert rig.by("backups.open") == [ME]
     assert not any(o.startswith("settings.") for o, _a in rig.agent.actors)
 
 
 async def test_a_silent_agent_raises(rig):
-    rig.slots.refuse("bot", "unavailable", {"why": "closing"})
+    rig.users.refuse("person", "unavailable", {"why": "closing"})
     async with rig:
         with pytest.raises(RemoteError):
-            await reads.extras(rig.link, event("evt_backup_restore_done"), ref("gateway_bot", 2, "g"), CHAT)
+            await reads.extras(rig.link, event("evt_backup_restore_done"), ref("profile_tg", 2, "g"), CHAT)
 
 
 @pytest.fixture

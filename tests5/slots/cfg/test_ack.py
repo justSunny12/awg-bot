@@ -5,7 +5,7 @@ from awgbot.agent.slots import model as m
 from awgbot.agent.wire.gwchan import doc
 from awgbot.agent.wire.gwchan.reasons import Reason
 
-from .._make import TOKEN, TOKEN_2, moment
+from .._make import moment
 from ._make import Sess, applied_cfg, doc_of, first_doc, mail_on, section_prints, settled
 
 SLOT1 = {"id": 1, "name": "Pi1"}                 # поле `slot` события — ссылка `{id, name}` (вид `slot` каталога)

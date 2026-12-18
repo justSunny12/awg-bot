@@ -3,8 +3,7 @@
 Верный код: строка слота на новом устройстве «Шлюз N» или своём (новый слот; история номера у маршрутизации —
 прочь той же транзакцией: новый шлюз начинает с чистого листа), другое устройство в слоте (замена),
 то же устройство заново; признак «устройство — шлюз» — той же транзакцией, что строка; снимок, сессия и документ
-прежней установки — прочь (ключи слота «о стоящем на шлюзе»); решение о боте шлюза (отметка «введён» по токену
-заявки, после коммита — перенос его в секрет слота); затем смена ключей без вопроса
+прежней установки — прочь (ключи слота «о стоящем на шлюзе»); затем смена ключей без вопроса
 (`auto = join`). Живой сессии сопряжения — `join_ok` (секреты под ключом сопряжения) и `link_next` (конфиг новых
 ключей тоже под ним: ключ канала этой сессии выводится из закрытого ключа токена, и держатель токена, перетянувший
 адрес пира на себя, иначе прочёл бы постоянный ключ слота). После кода — только тот шлюз, чей код ввели (его
@@ -26,7 +25,7 @@ from awgbot.agent.slots import _keylink, _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out
 from awgbot.agent.slots.join import _close, _rec
-from awgbot.agent.slots.model import BOT, DEVICE, NO_ADMIN, SlotId
+from awgbot.agent.slots.model import DEVICE, NO_ADMIN, SlotId
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire import ident, sas
 from awgbot.agent.wire.gwchan import check
@@ -47,25 +46,16 @@ def accept(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
     row = ctx.store.rows.get(int(slot))
     dev_id = rec.get("device")
     made = 0
-    # секреты — до устройства: файл не читается — отказ, а заведённого устройства и потраченной попытки нет
-    token, joined = ctx.parts.bot.code_token(SlotId(int(slot)))
-    if not token:                                    # шлюз без бота не подключается: код не принят, попытка цела
-        raise ApiError("failed", {"why": BOT, "bot": "absent"})
     if kind in ("new", "replace") and dev_id in ("new", None):
         name = str(rec.get("name") or "") if kind == "new" else ""
         made = _add(ctx, admin.id, name or _rec.new_name(slot))
         dev_id = made
     try:
-        _accept(ctx, mem, slot, rec, row, dev_id, made, token)
+        _accept(ctx, mem, slot, rec, row, dev_id, made)
     except BaseException:
         if made:
             _discard(ctx, made)
         raise
-    # токен заявки — секретом слота только после коммита кода; не вышло — доведут шаг старта и такт хвостов, а до
-    # тех пор раздел `bot` не уходит (отметка о токене заявки, секрет слота — прежний). Переносится ровно прочитанное
-    # до кода: под тем же замком его никто не сменил, а перечитывать файл незачем
-    if joined:
-        ctx.parts.bot.carry(SlotId(int(slot)), token)
     try:
         ctx.parts.rekey.join_stage(SlotId(int(slot)))
     except (HostRefused, ApiError) as e:
@@ -97,8 +87,7 @@ def _discard(ctx: Ctx, made: int) -> None:
         log.warning("slots: устройство %s, заведённое кодом, после отказа не снято: %s", made, e)
 
 
-def _accept(ctx: Ctx, mem: _rec.Mem, slot: int, rec: _rec.Rec, row: SlotRow | None, dev_id: Json, made: int,
-            token: str) -> None:
+def _accept(ctx: Ctx, mem: _rec.Mem, slot: int, rec: _rec.Rec, row: SlotRow | None, dev_id: Json, made: int) -> None:
     """Строка слота и запись заявки одной транзакцией."""
     kind = rec.get("kind")
     try:
@@ -131,7 +120,6 @@ def _accept(ctx: Ctx, mem: _rec.Mem, slot: int, rec: _rec.Rec, row: SlotRow | No
                    accepted_at=str(ctx.clock.moment()))
         if made:
             rec["made"] = made                            # заведено кодом — возврат его снимет
-        ctx.parts.bot.after_code(SlotId(int(slot)), token, rec.get("bot_me"))
         _rec.put(ctx, slot, rec)
         _rec.progress(ctx, "accepted", rec)
 
@@ -258,8 +246,7 @@ def finish(ctx: Ctx, mem: _rec.Mem, slot: int, join: str = "") -> bool:
 
 
 def installed(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
-    """`installed` шлюза: сопряжение идёт — его конец; иначе — «шлюз настроен» (кто его бот — из снимка, принятого
-    до этого слова), если этим процессом сопряжение слота ещё не доводилось."""
+    """`installed` шлюза: сопряжение идёт — его конец; иначе — «шлюз настроен», если этим процессом сопряжение слота ещё не доводилось."""
     if finish(ctx, mem, slot) or int(slot) in mem.done:
         return
     _told(ctx, mem, slot)
@@ -276,12 +263,7 @@ def done(ctx: Ctx, mem: _rec.Mem, slot: int, join: str) -> None:
 def _told(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
     if ctx.store.rows.get(int(slot)) is None:
         return
-    who = ctx.parts.bot.bot(SlotId(int(slot))).identity
     fields: dict[str, object] = {"slot": _slot.ref_of(ctx, slot)}
-    if who is not None:
-        fields["gateway_bot"] = who.handle
-        if who.name:
-            fields["gateway_bot_name"] = who.name
     with ctx.store.tx():
         ctx.events.emit(ev.evt_gateway_installed, "", fields)
     mem.done.add(int(slot))

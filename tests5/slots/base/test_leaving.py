@@ -1,11 +1,11 @@
 """Уход записи устройства слота (порт `devices.Lifecycle.device_leaving`; правило — шапка
 `slots/api.py`): запись — половина пары переезда, а вторая остаётся (`twin_keep` снимает исходную, `twin_drop` —
 двойника) — слот переходит на остающуюся запись; пары нет или уходят обе (откат устройства `devices.discard`) —
-строка и ключи слота уходят в той же транзакции записи устройства, без шагов службы хоста; линк и токен бота —
+строка и ключи слота уходят в той же транзакции записи устройства, без шагов службы хоста; линк —
 тактом `slots.links` после коммита; номер с хвостом не выдаётся.
 
 Цена ошибки: запись устройства уходит, а строка слота остаётся ссылаться на неё (база отказывает или слот
-указывает в пустоту); новый шлюз под тем же номером получает токен бота и линк прежнего (как в 4.2.0); снятие
+указывает в пустоту); новый шлюз под тем же номером получает линк прежнего (как в 4.2.0); снятие
 записи ждёт службу хоста внутри транзакции устройства; финал переезда профилей снимает слот, который уже
 переехал на двойника; отказ соседа в той же транзакции оставляет запись устройства, а слот — снятым.
 """
@@ -20,7 +20,7 @@ from awgbot.proto.types import IfName
 from tests5.kit import fake
 from tests5.people.devices._make import NEXT
 
-from .._make import FIRST_LINK, TOKEN, link_name, why
+from .._make import FIRST_LINK, link_name, why
 
 
 def _paired(w, n: int = 1, *, on_twin: bool = False):
@@ -151,31 +151,27 @@ def test_a_new_device_born_or_moved_changes_no_slot(w):
     assert w.slots.list() == before and w.trail.names() == []
 
 
-# ── хвост: линк и токен — тактом после коммита ───────────────────────────────
+# ── хвост: линк — тактом после коммита ───────────────────────────────
 
-def test_the_tail_of_a_second_slot_is_its_link_and_token_and_the_tick_takes_them(w):
+def test_the_tail_of_a_second_slot_is_its_link_and_the_tick_takes_it(w):
     w.usable_slot(1)
     d, _ = _paired(w, 2)
-    w.token_put(2, TOKEN)
     w.devices.discard(d)
     w.trail.clear()
     w.tick("slots.links")
     steps = [(n, a["link"].iface) for _, n, a in w.trail.calls
              if n in ("link.slot_reset", "link.slot_rollback", "link.slot_join", "link.slot_rekey")]
     assert steps == [("link.slot_rollback", link_name(2))], "линк ушедшего шлюза не снят или тронут чужой"
-    assert w.slots.bot(2).token is False, "токен бота ушедшего шлюза остался в секретах"
 
 
 def test_the_tail_of_the_first_slot_keeps_the_base_link_on_new_keys(w):
     d, _ = _paired(w, 1)
-    w.token_put(1, TOKEN)
     w.devices.discard(d)
     w.trail.clear()
     w.tick("slots.links")
     steps = [(n, a["link"].iface) for _, n, a in w.trail.calls
              if n in ("link.slot_reset", "link.slot_rollback", "link.slot_join", "link.slot_rekey")]
     assert steps == [("link.slot_reset", FIRST_LINK)], "линк обвязки снят вместо смены ключей"
-    assert w.slots.bot(1).token is False
 
 
 def test_a_number_with_a_tail_is_not_given_until_the_tick_takes_it(make):

@@ -33,13 +33,6 @@ log = logging.getLogger("awgbot.agent.slots")
 KINDS: Final = frozenset({"join_done", "installed"})
 
 
-def _need_bot(c: Ctx, n: int, rec: _rec.Rec) -> None:
-    """Токен бота шлюза к номеру есть (`BotPart.join_ready`): введённый к заявке номера при отметке ввода в сроке
-    или стоящий у слота; нет — `failed{why: bot, bot: absent}`. Ничего не меняет."""
-    at = rec.get("bot_at")
-    c.parts.bot.join_ready(SlotId(n), bool(at) and not _rec.older(c, at, _rec.JOIN_TTL))
-
-
 def _failed(why: str, **data: object) -> ApiError:
     return ApiError("failed", {"why": why, **data})
 
@@ -117,7 +110,6 @@ class Join:
             else:
                 n, iface, port, cidr, real = row.id, row.link_if, row.link_port, row.link_cidr, kind
             old = _rec.get(c, n)
-            _need_bot(c, n, old)                          # шлюз без бота не подключается: до линка и записи
             replaced = str(old["id"]) if old.get("id") else None
             jid = _issue.new_id()
             if real != "new":
@@ -151,10 +143,6 @@ class Join:
                     "hosts": {}, "state": "waiting"}
                 if real == "replace":
                     rec["carry_keep"] = bool(carry_keep)  # исполняется верным кодом: «нет» — настройки блока прочь
-                if old.get("bot_at"):
-                    # токен, введённый до команды или к прежней заявке номера (команда выдана заново): отметка и
-                    # память о его боте живут с заявкой — иначе код взял бы токен слота или отказал «нет токена»
-                    rec.update({k: old[k] for k in ("bot_at", "bot_me") if k in old})
                 token = _issue.token(c, rec)              # выпуск в токене — тот же, что в записи
                 _rec.put(c, n, rec)
             except BaseException:
@@ -261,41 +249,6 @@ class Join:
         back = _close.close(c, self._mem, slot, "cancel")
         _close.told(c, slot, join, back, event=False)
         return JoinClosed(join=view, revert=_close.revert_view(back))
-
-    # ── токен бота, введённый к заявке номера ────────────────────────────────
-    def bot_hold(self, slot: SlotId, me: Json) -> None:
-        """`join_bot_put` записал секрет заявки номера (в транзакции и под замком вызывающего): отметка (номер и
-        момент) и память о боте токена (`me`; `None` — мессенджер не ответил, прежняя память прочь) — в записи
-        выданной заявки либо на месте записи, пока заявки нет (выданная команда возьмёт их в свою запись)."""
-        c = self._ctx
-        rec = _rec.get(c, slot)
-        cur: _rec.Rec = dict(rec) if rec.get("id") else {"slot": int(slot)}
-        cur["bot_at"] = str(c.clock.moment())
-        cur.pop("bot_me", None)
-        if isinstance(me, dict):
-            cur["bot_me"] = me
-        _rec.put(c, slot, cur)
-
-    def bot_unhold(self, slot: SlotId) -> bool:
-        """Ввод токена слота (`bot_put`, в транзакции и под замком вызывающего): заявка номера, код по которой не
-        принят (до кода, закрывается) или одна отметка без заявки, — отметка ввода и память о боте токена заявки
-        прочь: последний ввод побеждает, иначе верный код увёз бы шлюзу прежний. Ответ — секрет заявки больше ничего
-        не значит (код принят — `False`: его токен уже токен слота или ждёт переноса)."""
-        c = self._ctx
-        rec = _rec.get(c, slot)
-        if rec.get("id") and rec.get("state") in ("accepted", "linked"):
-            return False
-        if "bot_at" in rec or "bot_me" in rec:
-            cur: _rec.Rec = {k: v for k, v in rec.items() if k not in ("bot_at", "bot_me")}
-            _rec.put(c, slot, cur if rec.get("id") else None)
-        return True
-
-    def bot_held(self, slot: SlotId) -> bool:
-        rec = _rec.get(self._ctx, slot)
-        if rec.get("id") and rec.get("state") in _rec.OPEN:
-            return True
-        at = rec.get("bot_at")
-        return bool(at) and not _rec.older(self._ctx, at, _rec.JOIN_TTL)
 
     # ── шаги основы, канала и тактов ─────────────────────────────────────────
     def forget(self, slot: SlotId) -> None:

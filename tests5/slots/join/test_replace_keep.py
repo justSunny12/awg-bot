@@ -166,9 +166,9 @@ def test_a_failed_acceptance_keeps_the_block(w, monkeypatch):
     j, gw, eph = _connected(w, kind="replace", slot=1, carry_keep=False)
 
     def boom(*_a, **_k):
-        raise ApiError("failed", {"why": m.BOT, "bot": "refused"})
+        raise ApiError("failed", {"why": m.DEVICE, "device": "busy"})
 
-    monkeypatch.setattr(_ctx(w).parts.bot, "after_code", boom)
+    monkeypatch.setattr(_rec, "progress", boom)
     e = refused(_code, w, j, gw, eph)
-    assert (e.name, e.data.get("why")) == ("failed", m.BOT)
+    assert (e.name, e.data.get("why")) == ("failed", m.DEVICE)
     assert _keep(w) == BLOCK, "настройки сняты транзакцией, которая откатилась"

@@ -1,7 +1,7 @@
-"""_tails.py — хвосты слотов: линк и токен бота, оставшиеся на хосте после ухода строки слота.
+"""_tails.py — хвосты слотов: линк, оставшийся на хосте после ухода строки слота.
 
 Уход записи устройства слота (`serves.Lifecycle.device_leaving`) снимает строку и ключи слота в транзакции
-устройства, без шагов службы хоста; линк и токен бота ждут такта `slots.links` после коммита. Хвост номера `N` —
+устройства, без шагов службы хоста; линк ждёт такта `slots.links` после коммита. Хвост номера `N` —
 номер без строки и без заявки, у которого есть:
 - запись журнала снятых с пометкой `tail` (её кладёт уход записи; в ней линк: имя, порт, /30) — линк ещё не
   тронут, у линка обвязки тоже (ключи прежнего устройства);
@@ -10,10 +10,6 @@
   конфига: строка `Address` или порт не по форме (или их нет) хвоста не отменяют — снятие идёт по имени линка, а
   /30 и порт берутся согласованные для номера (`app.routing.link_cidrs`, `link_ports`), только чтобы шаг прошёл
   проверку формы.
-- секрет токена бота слота `GW_BOT_TOKEN_<N>` без строки слота — всегда: токен к заявке лежит вторым именем;
-- секрет токена заявки `GW_JOIN_BOT_TOKEN_<N>`, который не держит часть сопряжения (`JoinPart.bot_held`: заявка
-  до кода либо отметка ввода не старше срока заявки) и который не ждёт переноса в секрет слота
-  (`BotPart.carry_due`: код по нему принят, перенос не удался).
 Пока хвост не убран, номер новому слоту не выдаётся (`can_add`, `join_peek`).
 
 Штамп сопряжения на линке без заявки (`Head.joining`, заявки номера нет) — выдача команды прервана между шагом
@@ -23,14 +19,9 @@
 в перечитанном каталоге, — строка-предупреждение, а не «возвращён»); строки нет, линк обвязки — `slot_reset`;
 прочие линки без строки — уже хвост по конфигу.
 
-Уборка (`sweep`): сначала токены — по номеру под замком переходов, с файлом секретов, перечитанным под ним:
-перенос токена заявки, чей код принят (`BotPart.carry` ровно того значения, что сверено; перенесённый — документ
-слота сейчас), затем секреты-хвосты номера прочь; затем линк — как в `remove` (линк обвязки — на новые ключи,
-прочие — прочь), пометка снимается после удачного шага; хвост ухода записи — с ключом линка в записи журнала,
-прочитанным до снятия, и памятью состояния шлюза прочь (`GwPart.removed`), как при `remove`. Секрет слота без строки снимается токенной частью
-независимо от того, убран ли линк (он хвост всегда). Файл секретов читается один раз на проход (и ещё раз под
-замком — только у номеров, где есть что решать); `numbers` — один раз; каталог AWG — один раз на кандидатов (и
-ещё раз под замком — у номера, где есть что решать). Линк хвоста и штамп без заявки решаются и
+Уборка (`sweep`): линк — как в `remove` (линк обвязки — на новые ключи, прочие — прочь), пометка
+снимается после удачного шага; хвост ухода записи — с ключом линка в записи журнала и памятью состояния
+шлюза прочь (`GwPart.removed`). Линк хвоста и штамп без заявки решаются и
 снимаются по номеру тоже под замком переходов, с «номер свободен» и самим фактом (пометка, конфиг), перечитанными
 под ним: выдача команды держит замок от шага `stage` до записи заявки, и её линк без замка выглядел бы хвостом.
 Отказ службы хоста — строка
@@ -50,7 +41,7 @@ from awgbot.agent.peers.model import Head
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots import _keylink, _slot
 from awgbot.agent.slots._slot import base_link, link_name
-from awgbot.agent.slots.model import BOT_TOKENS, JOIN_BOT_TOKENS, LINK_CIDRS, LINK_PORTS, SLOTS_MAX, SlotId
+from awgbot.agent.slots.model import LINK_CIDRS, LINK_PORTS, SLOTS_MAX, SlotId
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import IfName
@@ -64,14 +55,6 @@ class Tail:
     link_if: str
     port: int
     cidr: str
-
-
-def token_name(slot: int) -> str:
-    return BOT_TOKENS[int(slot) - 1].key
-
-
-def join_token_name(slot: int) -> str:
-    return JOIN_BOT_TOKENS[int(slot) - 1].key
 
 
 def _free(ctx: Ctx, n: int) -> bool:
@@ -135,62 +118,9 @@ def _tail_of(ctx: Ctx, n: int, head: Head) -> Tail:
     return Tail(slot=n, link_if=str(head.name), port=port, cidr=cidr)
 
 
-def _read(ctx: Ctx) -> dict[str, str] | None:
-    """Токены одним чтением файла секретов. Не прочитан — `None` (строка журнала): «не узнать» — не «хвост»."""
-    try:
-        return dict(ctx.secrets.items())
-    except (OSError, ValueError) as e:
-        log.warning("slots: хвосты токенов ботов без файла секретов: %s", e)
-        return None
-
-
-def _tail_names(ctx: Ctx, n: int, tokens: Mapping[str, str]) -> list[str]:
-    names = [token_name(n)] if tokens.get(token_name(n)) and ctx.store.rows.get(n) is None else []
-    join = tokens.get(join_token_name(n)) or ""
-    if join and not ctx.parts.join.bot_held(SlotId(n)) and not ctx.parts.bot.carry_due(SlotId(n), join):
-        names.append(join_token_name(n))
-    return names
-
-
-def _token_tails(ctx: Ctx) -> dict[int, list[str]]:
-    """Секреты-хвосты по номерам. Файл секретов не прочитан — пусто."""
-    tokens = _read(ctx)
-    if tokens is None:
-        return {}
-    out: dict[int, list[str]] = {}
-    for n in range(1, SLOTS_MAX + 1):
-        names = _tail_names(ctx, n, tokens)
-        if names:
-            out[n] = names
-    return out
-
-
-def _tokens(ctx: Ctx, n: int) -> None:
-    """Токены номера `n`: перенос, затем хвосты. Под замком переходов и с файлом, перечитанным под ним: верный код,
-    ввод токена и перенос пишут секреты и отметки под тем же замком — решение по прочитанному до него могло бы снять
-    только что введённый токен или вернуть перенесённый."""
-    with ctx.live.lock:
-        tokens = _read(ctx)
-        if tokens is None:
-            return
-        join = tokens.get(join_token_name(n)) or ""
-        if join and ctx.parts.bot.carry_due(SlotId(n), join) and ctx.parts.bot.carry(SlotId(n), join):
-            # шлюз с принятым кодом ждёт токен: раздел `bot` теперь сверится с отметкой — документ сейчас
-            _slot.later("документ после переноса токена", partial(_document, ctx, SlotId(n)))
-            tokens = {k: v for k, v in tokens.items() if k != join_token_name(n)}
-            tokens[token_name(n)] = join
-        for name in _tail_names(ctx, n, tokens):
-            _drop_token(ctx, n, name)
-
-
-def tokened(ctx: Ctx) -> set[int]:
-    """Номера с хвостом по секрету токена бота (слота или заявки)."""
-    return set(_token_tails(ctx))
-
-
 def numbers(ctx: Ctx) -> set[int]:
-    """Номера с хвостом. Каталог AWG не прочитан — только по пометкам журнала и токенам (строка журнала)."""
-    out = set(marked(ctx)) | tokened(ctx)
+    """Номера с хвостом. Каталог AWG не прочитан — только по пометкам журнала (строка журнала)."""
+    out = set(marked(ctx))
     try:
         out |= set(configured(ctx))
     except (ApiError, HostRefused) as e:
@@ -200,11 +130,6 @@ def numbers(ctx: Ctx) -> set[int]:
 
 def sweep(ctx: Ctx) -> None:
     """Ход такта `slots.links` (и шага старта) по хвостам и штампам сопряжения без заявки."""
-    first = _read(ctx)
-    # кандидаты — по одному чтению без замка; решает только перечитанное под замком (`_tokens`)
-    for n in sorted(n for n in range(1, SLOTS_MAX + 1) if first is not None and (
-            first.get(join_token_name(n)) or (first.get(token_name(n)) and ctx.store.rows.get(n) is None))):
-        _tokens(ctx, n)
     # кандидаты — по чтению без замка; решает только перечитанное под замком (`_link`, `_unstamp`)
     tails = set(marked(ctx))
     stamps: list[int] = []
@@ -309,17 +234,6 @@ def _unstamp(ctx: Ctx, n: int) -> None:
     log.info("slots: линк слота %s со штампом сопряжения без заявки возвращён", n)
 
 
-def _document(ctx: Ctx, slot: SlotId) -> None:
-    ctx.parts.cfg.settle_deliver(slot)
-
-
-def _drop_token(ctx: Ctx, n: int, name: str) -> None:
-    try:
-        ctx.secrets.drop(name)
-    except OSError as e:
-        log.warning("slots: токен бота хвоста слота %s не убран: %s", n, e)
-
-
 def _unmark(ctx: Ctx, n: int, pub: str = "") -> None:
     """Пометка хвоста номера `n` снята; ключ линка, прочитанный до снятия, — в запись, где его нет."""
     with ctx.store.tx(immediate=True):
@@ -333,5 +247,4 @@ def _unmark(ctx: Ctx, n: int, pub: str = "") -> None:
         ctx.store.state.removed_put(items)
 
 
-__all__ = ["Tail", "configured", "join_token_name", "link_gw_pub", "marked", "numbers", "stamped", "sweep", "token_name",
-           "tokened"]
+__all__ = ["Tail", "configured", "link_gw_pub", "marked", "numbers", "stamped", "sweep"]

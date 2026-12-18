@@ -36,7 +36,7 @@ def test_the_slot_keys_are_the_contract_list():
     st = REG["state"]["st_slots"]
     assert st["owner"] == "agent.slots"
     keys = set(st["keys"])
-    assert {"gw_removed", "gwlink_line_N", "gwlink_srv_ep_N", "gw_token_push_N", "gw_join_N", "gwkeep_N",
+    assert {"gw_removed", "gwlink_line_N", "gwlink_srv_ep_N", "gw_join_N", "gwkeep_N",
             "routing_gw_ping_N", "gwlink_error_N", "smb_tunnel_applied", "lanmap_text"} <= keys
 
 

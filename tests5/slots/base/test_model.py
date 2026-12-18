@@ -76,14 +76,6 @@ def test_a_typed_code_is_1_to_16_signs(code, ok):
         assert _refused("join_code", slot=1, join="0123456789abcdef", code=code) == "invalid"
 
 
-@pytest.mark.parametrize("token, ok", [("x" * 20, True), ("x" * 128, True), ("x" * 19, False), ("x" * 129, False)])
-def test_a_bot_token_is_20_to_128_signs(token, ok):
-    if ok:
-        assert _decode("bot_put", slot=1, token=token)["token"] == token
-    else:
-        assert _refused("bot_put", slot=1, token=token) == "invalid"
-
-
 def test_lan_text_is_up_to_4096_signs():
     assert _refused("lan_nets", slot=1, text="1" * 4097) == "invalid"
     assert _decode("lan_nets", slot=1, text="")["text"] == "", "пустой текст (убрать все) не прошёл провод"
@@ -118,7 +110,6 @@ def test_the_join_steps_are_the_variants_of_the_join_progress_event():
     ("JoinClose", {"cancel", "code", "expired"}),
     ("RekeyStage", {"", "staged", "going", "switched", "declined"}),
     ("RekeyAuto", {"", "i1", "join"}),
-    ("BotBad", {"form", "server", "taken", "refused", "absent"}),
     ("DeviceBad", {"foreign", "busy", "twin", "no_key", "no_seat", "pool_full"}),
     ("DeliveryState", {"none", "sent", "ok", "failed"}),
     ("Unbuilt", {"conf", "wide_net", "admin", "host"}),
@@ -144,11 +135,11 @@ def test_keep_has_no_unsupported_state_any_more():
     assert "asked" not in hints, "вопроса о копии больше нет"
 
 
-def test_the_failure_codes_are_the_18_of_the_contract():
+def test_the_failure_codes_are_the_16_of_the_contract():
     codes = {"NO_SLOT": "no_slot", "NO_ADMIN": "no_admin", "LIMIT": "limit", "DEVICE": "device",
              "NO_DEVICE": "no_device", "FLEET": "fleet", "JOINING": "joining", "JOINED": "joined",
              "REKEY_ACTIVE": "rekey_active", "LINE": "line", "INSTALLING": "installing",
-             "LAN_NEEDED": "lan_needed", "LAN_REFUSED": "lan_refused", "BOT": "bot",
+             "LAN_NEEDED": "lan_needed", "LAN_REFUSED": "lan_refused",
              "SWITCH": "switch", "FILTER": "filter", "RELEASE": "release"}
     assert {k: getattr(m, k) for k in codes} == codes
     assert not hasattr(m, "GUEST") and not hasattr(m, "OLD_GATEWAY"), "вернулся код «гость» или «старый шлюз»"
@@ -197,16 +188,14 @@ def test_the_channel_names_other_line_and_fault_by_code():
     assert hints["code"] is m.ChannelFault or _values(hints["code"]) == _values(m.ChannelFault)
 
 
-def test_removed_names_device_name_and_a_token_left_but_no_host_paths():
-    assert _fields(m.Removed) == {"device", "name", "token_left"}
+def test_removed_names_device_and_name():
+    assert _fields(m.Removed) == {"device", "name"}
 
 
-def test_the_bot_read_and_the_old_uplink_are_by_slot_number():
-    assert _fields(m.Bot) == {"slot", "token", "identity", "token_print"}
-    # у заявки и у бота шлюза выбора «без бота» нет: без токена нет ни команды, ни кода
+def test_the_join_and_the_old_uplink_are_by_slot_number():
     assert _fields(m.Join) == {"slot", "id", "kind", "state", "name", "row", "version", "kit", "expires_at", "hosts",
-                               "left", "bot_token", "bot_me", "carry_keep"}
-    assert {n for n in m.__all__ if n.startswith("Bot")} == {"Bot", "BotBad", "BotIdent", "BotPut"}
+                               "left", "carry_keep"}
+    assert {n for n in m.__all__ if n.startswith("Bot")} == set()
     assert _fields(m.OldUplink) == {"slot"}
 
 
@@ -222,15 +211,8 @@ def test_slot_route_has_no_via():
                                   "ChannelCard", "CfgAck", "Failed", "NamedSlots", "When", "Named", "Adapter",
                                   "Reason", "JoinRec"])
 def test_screen_kinds_and_wire_twins_are_not_model_types(gone):
-    """Виды для экрана сняты; «кто бот токена» — тип `channels.telegram.model.BotIdentity`, своего у слотов нет."""
+    """Виды для экрана сняты; типов ботов у слотов нет."""
     assert gone not in m.__all__ and not hasattr(m, gone), f"slots.model.{gone} вернулся"
-
-
-def test_the_token_identity_is_the_telegram_type():
-    from awgbot.agent.channels.telegram.model import BotIdentity
-    for op in ("join_bot_put", "bot_put"):
-        hints = typing.get_type_hints(OPS[op])
-        assert BotIdentity in typing.get_args(hints["me"]), f"slots.{op}: `me` не BotIdentity мессенджера"
 
 
 # ── настройки ────────────────────────────────────────────────────────────────
@@ -251,11 +233,6 @@ def test_the_slot_ceiling_is_1_to_15():
     assert (m.GATEWAYS_MAX.limits.lo, m.GATEWAYS_MAX.limits.hi) == (1, 15)
 
 
-def test_the_bot_tokens_are_15_secrets_of_the_agent():
-    """Токены ботов шлюзов — секреты агента (`GW_BOT_TOKEN_1…15`), через настройки не читаются."""
-    assert [d.key for d in m.BOT_TOKENS] == [f"GW_BOT_TOKEN_{n}" for n in range(1, 16)]
-    assert all(d.secret and d.file == "agent/secrets.env" for d in m.BOT_TOKENS)
-    assert [d.key for d in m.JOIN_BOT_TOKENS] == [f"GW_JOIN_BOT_TOKEN_{n}" for n in range(1, 16)]
-    assert all(d.secret and d.file == "agent/secrets.env" for d in m.JOIN_BOT_TOKENS)
+def test_slots_settings_are_without_secrets():
     assert m.SETTINGS == (m.GW_INTERFACE, m.GATEWAYS_MAX, m.LINK_PORTS, m.LINK_CIDRS, m.LAN_SPACE, m.CHANNEL_PORT,
-                          m.TEMP_ALERT_C, *m.BOT_TOKENS, *m.JOIN_BOT_TOKENS)
+                          m.TEMP_ALERT_C)

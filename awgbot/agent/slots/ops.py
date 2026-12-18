@@ -16,17 +16,16 @@ import ipaddress
 from typing import Annotated, Final, Mapping
 
 from awgbot.agent.access.model import DeviceId
-from awgbot.agent.channels.telegram.model import BotIdentity
 from awgbot.agent.slots import _numbers, _remove, _slot
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.model import (FEED_NETS_MAX, Bot, BotPut, CanAdd, Candidate, Cfg,
+from awgbot.agent.slots.model import (FEED_NETS_MAX, CanAdd, Candidate, Cfg,
                                       Channel, ChannelPorts, Code, Drift, FeedsHeld, FeedText, Issued, Join,
                                       JoinClosed, JoinId, JoinKind, JoinPeek, JoinVerdict, JoinWait, Keep, KeepBlock,
                                       Label, Lan, LanPut, LanText, Link, LinkFact, LinkState, OldUplink, OwnLists,
                                       PeerNets, Peers, Rekey, RekeyStarted, Removed, Slot, SlotId, Smb, SmbTunnel)
 from awgbot.agent.wire.gwchan.kinds import Json, Kind
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
-from awgbot.proto.types import Addr4, BotToken, IfName, Max, Moment, Net4, WgKey
+from awgbot.proto.types import Addr4, IfName, Max, Moment, Net4, WgKey
 
 
 class Slots:
@@ -248,19 +247,5 @@ class Slots:
 
     def join_cancel(self, slot: SlotId, join: JoinId) -> JoinClosed | None:
         return self._ctx.parts.join.join_cancel(slot, join)
-
-    # ── бот шлюза ────────────────────────────────────────────────────────────
-    def join_bot_put(self, slot: SlotId, token: BotToken, me: BotIdentity | None = None) -> None:
-        self._ctx.parts.bot.join_bot_put(slot, token, me)
-
-    def bot(self, slot: SlotId) -> Bot:
-        return self._ctx.parts.bot.bot(slot)
-
-    def token_slots(self) -> builtins.list[SlotId]:
-        return self._ctx.parts.bot.token_slots()
-
-    def bot_put(self, slot: SlotId, token: BotToken, me: BotIdentity | None = None) -> BotPut:
-        return self._ctx.parts.bot.bot_put(slot, token, me)
-
 
 __all__ = ["Slots"]

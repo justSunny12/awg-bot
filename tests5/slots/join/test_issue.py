@@ -18,7 +18,7 @@ from awgbot.proto.errors import ApiError
 from awgbot.proto.release import VERSION
 from tests5.kit import refused
 
-from .._make import SERVER_HOST, TOKEN, link_name, link_of, sides, why
+from .._make import SERVER_HOST, link_name, link_of, sides, why
 from ._make import (JOIN_REPO, JOIN_TTL_S, UNDO_NEW_FIRST, UNDO_NEW_NEXT, expires_moment, expires_unix, fields, link_steps,
                     secrets_in, three_slots, token_of)
 
@@ -77,12 +77,13 @@ def test_the_token_carries_what_the_gateway_needs_to_raise_the_link(w):
     assert envelope.channel_key(gw.priv) == gw.key, "ключ канала сопряжения не выводится из ключа токена"
 
 
-def test_the_token_names_the_release_the_server_gives(w):
+def test_the_kit_command_is_given_without_a_bot_token(w):
     """Правило 41: команда ставит ровно выпуск, названный сервером; своей сборки нет в открытом доступе — набор."""
     w.up.set("releases.for_join", m.JoinRelease(version="4.9.0.7", kit=True, repo=JOIN_REPO))
     issued = w.issue()
     assert token_of(issued).version == "4.9.0.7"
     assert (issued.join.version, issued.join.kit) == ("4.9.0.7", True)
+    assert w.slots.join_command(issued.join.slot, issued.join.id) == issued.command
 
 
 def test_the_command_takes_the_installer_from_the_repository_the_port_names(w):
@@ -176,61 +177,6 @@ def test_peek_names_the_first_free_number(w):
     assert w.slots.join_peek().slot == 2
 
 
-def test_peek_skips_a_number_with_a_tail(make):
-    """Номер с хвостом (токен бота без строки и без заявки) новому слоту не выдаётся."""
-    w = make(settings=three_slots())
-    w.slot(1)
-    w.token_put(2, TOKEN)
-    assert w.slots.join_peek().slot == 3
-
-
-def test_the_links_tick_takes_a_token_tail_and_frees_the_number(make):
-    w = make(settings=three_slots())
-    w.slot(1)
-    w.token_put(2, TOKEN)
-    w.tick("slots.links")
-    assert w.secrets().get("GW_BOT_TOKEN_2") is None, "токен без слота пережил такт хвостов"
-    assert w.slots.join_peek().slot == 2
-
-
-def test_a_token_put_before_the_command_keeps_its_number(make):
-    """Токен, записанный `join_bot_put` под ещё не выданную команду, — не хвост: команда встаёт на тот же номер."""
-    w = make(settings=three_slots())
-    w.slot(1)
-    n = w.slots.join_peek().slot
-    with w.acts():
-        w.slots.join_bot_put(n, TOKEN)
-    assert w.slots.join_peek().slot == n, "номер с токеном, введённым до команды, ушёл в хвосты"
-    w.tick("slots.links")
-    assert w.secrets().get(f"GW_JOIN_BOT_TOKEN_{n}") == TOKEN, "такт хвостов снял токен будущего слота"
-    assert w.issue(slot=None).join.slot == n
-
-
-def test_the_token_put_before_the_command_is_a_tail_after_the_join_term(make):
-    w = make(settings=three_slots())
-    w.slot(1)
-    with w.acts():
-        w.slots.join_bot_put(2, TOKEN)
-    w.clock.shift(seconds=JOIN_TTL_S + 60)
-    assert w.slots.join_peek().slot == 3, "отметка токена старше срока заявки держит номер"
-    w.tick("slots.links")
-    assert w.secrets().get("GW_JOIN_BOT_TOKEN_2") is None
-
-
-def test_a_cancelled_command_leaves_the_token_its_number_until_the_term(make):
-    w = make(settings=three_slots())
-    w.slot(1)
-    with w.acts():
-        w.slots.join_bot_put(2, TOKEN)
-    j = w.issue().join
-    assert j.slot == 2
-    with w.acts():
-        w.slots.join_cancel(2, j.id)
-    assert w.slots.join_peek().slot == 2, "после отмены токен, введённый к команде, стал хвостом раньше срока"
-    w.clock.shift(seconds=JOIN_TTL_S + 60)
-    assert w.slots.join_peek().slot == 3
-
-
 def test_peek_and_issue_refuse_at_the_ceiling(make):
     w = make(settings={"app.routing.gateways_max": 1})
     w.slot(1)
@@ -249,8 +195,6 @@ def test_peek_and_issue_refuse_at_the_ceiling(make):
 
 def _issue_refused(w, **kw):
     w.prepare(1)
-    if w.users.admin() is not None:
-        w.bot_ready(kw.get("slot") or 1)                 # отказ — не о боте: токен к заявке номера стоит
     with w.acts():
         e = refused(w.slots.join_issue, kw.get("kind", "new"), kw.get("slot"), kw.get("device"))
     return e
@@ -306,7 +250,6 @@ def test_a_device_of_another_slot_is_refused(w):
     d1 = w.admin_device("Pi1")
     w.slot(1, d1)
     w.prepare(2)
-    w.bot_ready(2)
     with w.acts(), pytest.raises(ApiError) as e:
         w.slots.join_issue("new", None, d1)
     assert why(e) == ("failed", m.DEVICE) and e.value.data.get("device") == "busy"
@@ -318,7 +261,6 @@ def test_a_device_of_a_user_is_refused(w):
     with w.acts():
         dev = w.devices.add(user, "phone").id
     w.prepare(1)
-    w.bot_ready(1)
     with w.acts(), pytest.raises(ApiError) as e:
         w.slots.join_issue("new", None, dev)
     assert why(e) == ("failed", m.DEVICE) and e.value.data.get("device") == "foreign"
@@ -373,7 +315,6 @@ def test_a_refused_filter_takes_a_second_link_away(w):
     переводится на новые ключи."""
     w.slot(1)
     w.prepare(2)
-    w.bot_ready(2)
     w.up.fail("filter.refresh", ApiError("failed", {"why": "DUMMY_table"}))
     with w.acts():
         e = refused(w.slots.join_issue, "new", None, None)

@@ -22,11 +22,6 @@
   его не спрашивает «вернуть ли из копии». Текущему слоту — живое значение (его ставит правило реестра).
   Слоту, встающему из копии, и любому неснятому, когда живая не читается, — значение копии со счётом копии;
   на приветствие шлюз получит `keep_ok` с её отпечатком и, раз его настройки другие, пришлёт свои;
-- токены ботов шлюзов (файл секретов части агента) — на той же линии живой файл как есть; на другой —
-  файл копии, у текущих слотов — живые токены, у снятых — прочь; токены, введённые к заявкам сопряжения, —
-  живые у всех номеров, как и записи заявок `gw_join_N` (живой файл не читается — прочь: токен заявки из копии
-  к живой заявке не относится); ни один не поставлен и не снят — файл копии байт в байт; живой токен не по
-  форме — отказ слияния;
 - файлы линков слотов, встающих из копии, — из копии; у прочих остаются живые.
 """
 from __future__ import annotations
@@ -36,9 +31,7 @@ from typing import Final
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.kernel.merging import MergeError, Merging
-from awgbot.agent.kernel.secretfile import PATH_IN_PART, EnvBytes
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.model import BOT_TOKENS, JOIN_BOT_TOKENS
 from awgbot.agent.slots.store import Store
 from awgbot.agent.wire.gwchan import keep as wkeep
 
@@ -108,50 +101,6 @@ def _rows(ctx: Ctx, m: Merging) -> None:
             raise MergeError(f"слот {n} не встал: линк, порт или /30 занят строкой копии")
 
 
-def _live(env: EnvBytes, name: str, value: str | None, n: int) -> bool:
-    """Значение живого файла — в результат (нет — прочь); ответ — результат изменился."""
-    if not value:
-        return env.drop(name)
-    try:
-        env.put(name, value)
-    except ValueError:
-        raise MergeError(f"токен бота шлюза слота {n} не по форме") from None
-    return True
-
-
-def _tokens(ctx: Ctx, m: Merging) -> None:
-    if m.same:
-        return
-    names = [t.key for t in BOT_TOKENS]
-    joins = [t.key for t in JOIN_BOT_TOKENS]
-    src = m.copy.get(PATH_IN_PART)
-    env = EnvBytes(src or b"", [*names, *joins])
-    try:
-        live: dict[str, str] | None = dict(ctx.secrets.items())     # одно чтение живого файла на шаг
-    except OSError:
-        if "live" in m.fates.values():
-            raise
-        live = None
-    touched = False
-    for n, fate in sorted(m.fates.items()):
-        if not 1 <= n <= len(names):
-            continue
-        name = names[n - 1]
-        if fate == "live":
-            assert live is not None
-            touched = _live(env, name, live.get(name), n) or touched
-        elif fate == "gone":
-            touched = env.drop(name) or touched
-    for n, name in enumerate(joins, start=1):
-        touched = _live(env, name, live.get(name) if live is not None else None, n) or touched
-    # ничего не поставлено и не снято — файл копии как есть, байт в байт: пересборка изменила бы
-    # то, чего слияние не трогало
-    if touched:
-        m.put(PATH_IN_PART, env.data())
-    elif src is not None:
-        m.put(PATH_IN_PART, src)
-
-
 def _links(ctx: Ctx, m: Merging) -> None:
     if m.same:
         return
@@ -169,7 +118,6 @@ def step(ctx: Ctx, m: Merging) -> None:
         if not m.same and m.other is not None:
             _rows(ctx, m)
         _keeps(ctx, m)
-    _tokens(ctx, m)
     _links(ctx, m)
 
 

@@ -674,10 +674,6 @@ audience = ["admin"]
 ttl = "none"
 [evt_gateway_installed.fields]
 slot = "slot"
-gateway_bot = "str?"
-gateway_bot_name = "str?"
-[evt_gateway_installed.sample]
-gateway_bot = "gw_example_bot"
 
 # вариант `revert_failed` — отказ службы хоста общей формы: операция, код, код причины, текст системы
 [evt_gateway_join_failed]
@@ -1040,8 +1036,8 @@ variants = ["interrupted", "deferred"]
 audience = ["admin"]
 ttl = "24h"
 
-# аплинк из документа на шлюзе не поднялся, и прежний не вернулся (`cfg_ack.unreverted` с `uplink`): бот шлюза
-# без аплинка до человека не дотянется — говорит сервер, один раз на появление признака в ответе на документ; без
+# аплинк из документа на шлюзе не поднялся, и прежний не вернулся (`cfg_ack.unreverted` с `uplink`):
+# говорит сервер, один раз на появление признака в ответе на документ; без
 # нити и отбоя; текст системы — из причины отказа раздела
 [evt_gateway_uplink_unreverted]
 owner = "agent.slots"

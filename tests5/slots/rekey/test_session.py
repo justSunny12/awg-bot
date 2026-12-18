@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from awgbot.core.model import Ran
 
-from .._make import TOKEN, link_name
-from ..join._make import GW_ME, Session, fields, first_of, link_steps
+from .._make import link_name
+from ..join._make import Session, fields, first_of, link_steps
 
 DONE, FAILED = "evt_gateway_rekey_done", "evt_gateway_rekey_failed"
 RESEND_S = 300                                  # приглашение без ответа в живой сессии — повтор не раньше
@@ -141,9 +141,3 @@ def test_a_failed_commit_keeps_the_old_keys_and_says_so(w):
     assert [e.variant for e in got] == ["commit_failed"] and got[0].fields.get("reason") == "link_down_reverted"
     assert w.slots.rekey_state(1).busy is False
     assert w.events("slots").of(DONE) == []
-
-
-def test_a_bot_put_to_a_gateway_on_line_goes_now(w):
-    gw, s = _online(w)
-    with w.acts():
-        assert w.slots.bot_put(1, TOKEN, GW_ME).online is True

@@ -25,13 +25,13 @@ class _Events:
 def _made(partial: bool) -> Made:
     return Made(names=["awg-backup-2026-01-15.tar.gpg"], partial=partial, made_at=AT,
                 caption=Caption(gateways=[A, B], offline=[Offline(B, SEEN, KEEP)],
-                                why=[EventWhy("rekey", A), EventWhy("token", None)]))
+                                why=[EventWhy("rekey", A), EventWhy("host", None)]))
 
 
 SAMPLE = {"at": AT, "names": ["awg-backup-2026-01-15.tar.gpg"], "mailed": False,
           "gateways": [{"id": 1, "name": "gw-a"}, {"id": 2, "name": "gw-b"}], "labels": ["Lab", ""],
           "offline": [{"id": 2, "name": "gw-b"}], "offline_seen": [SEEN], "offline_keep": [KEEP],
-          "why": ["rekey", "token"], "why_slots": [{"id": 1, "name": "gw-a"}], "why_labels": ["Lab"]}
+          "why": ["rekey", "host"], "why_slots": [{"id": 1, "name": "gw-a"}], "why_labels": ["Lab"]}
 
 
 def test_the_fields_of_a_copy_are_the_sample():

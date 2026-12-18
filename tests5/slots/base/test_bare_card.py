@@ -75,10 +75,9 @@ def test_rekey_is_refused_with_the_needed_release(w):
     assert "link.slot_rekey" not in w.trail.names("core"), "ключи выпущены шлюзу, который их не поймёт"
 
 
-def test_rekey_and_token_lists_do_not_name_the_slot(w):
+def test_rekey_lists_do_not_name_the_slot(w):
     _card(w)
     assert 2 not in w.slots.rekey_slots() and 1 in w.slots.rekey_slots()
-    assert 2 not in w.slots.token_slots() and 1 in w.slots.token_slots()
 
 
 def test_words_of_upper_modules_do_not_go(w):

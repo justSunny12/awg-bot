@@ -100,3 +100,8 @@ def test_the_module_emits_exactly_its_records_and_tells_the_i1_once():
     assert set(slots_events.EMITS) == OWNED
     assert set(slots_events.ONCE) == {"slots.i1_none_told", "slots.silent_told"}
     assert _raw("evt_gateway_silent").get("once") == "slots.silent_told"
+
+
+def test_installed_event_has_only_the_slot(cat):
+    assert cat.fields("evt_gateway_installed") == {"slot": "slot"}
+    assert not _raw("evt_gateway_installed").get("sample")

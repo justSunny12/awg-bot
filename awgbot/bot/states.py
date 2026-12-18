@@ -67,22 +67,9 @@ class SettingsInput(StatesGroup):
     value = State()
 
 
-class GatewayToken(StatesGroup):
-    """Токен бота-агента для новой машины-шлюза: спрашиваем один раз на слот,
-    дальше он живёт в env и уезжает в файл первого применения. В данных —
-    gw_slot (слот) и gw_device_id (замена машины)."""
-    value = State()
-
-
 class GatewayJoinCode(StatesGroup):
     """Код подтверждения с экрана шлюза к сообщению подключения: в данных —
     gwjoin_slot и gwjoin_id (заявка нажатой кнопки)."""
-    value = State()
-
-
-class GatewayBotToken(StatesGroup):
-    """Аварийная смена токена бота шлюза («🔧 Сервис → 🤖 Токен бота»): новый
-    токен того же бота; уедет шлюзу каналом. В данных — gw_slot, gw_name."""
     value = State()
 
 

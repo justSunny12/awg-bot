@@ -1,12 +1,11 @@
 """Шаги слияния восстанавливаемой копии у слотов. Ранний: строки слотов копии, которые не встают из копии,
 уходят до шагов модулей — без журнала снятых и без вызова службы хоста. Обычный: строки текущих слотов —
-живые с перенесённым устройством, записи копии на их местах, не занятые переносом, — прочь, токены ботов
-шлюзов и файлы линков — по судьбе слота.
+живые с перенесённым устройством, записи копии на их местах, не занятые переносом, — прочь, файлы линков — по судьбе слота.
 
 Цена ошибки: уход записи устройства под строкой слота копии читается как снятие слота — в журнале снятых
 появляется слот, которого никто не снимал, его ключи пропадают, а после старта сверка зовёт службу хоста
 снимать линк живого шлюза; устройство снятого слота остаётся «шлюзом» без слота; запись копии с ключами
-прежнего шлюза остаётся пиром; живой шлюз теряет токен своего бота или получает чужой.
+прежнего шлюза остаётся пиром.
 """
 from __future__ import annotations
 
@@ -22,23 +21,11 @@ from tests5.service.backups import _corpus as C
 
 SLOTS = "SELECT id, device_id FROM gateways ORDER BY id"
 REMOVED = "SELECT value FROM st_slots WHERE key = 'gw_removed'"
-ENV = "agent/secrets.env"
-COPY_TOKENS = b"GW_BOT_TOKEN_1=111:DUMMYcopy\nGW_BOT_TOKEN_3=333:DUMMYcopy\n"
 ROW = "SELECT id, device_id, link_if, link_port, link_cidr, label FROM gateways"
 
 
 def _gateway(path, key):
     return C.rows(path, ("devices",), "SELECT is_gateway FROM devices WHERE public_key = ?", (key,))
-
-
-def _live_env(text: str):
-    def put(etc):
-        (etc / "agent" / "secrets.env").write_text(text, encoding="utf-8")
-    return put
-
-
-def _env(got) -> dict[str, str]:
-    return dict(line.split("=", 1) for line in got.m.files[ENV].decode().splitlines())
 
 
 def test_on_the_other_line_the_rows_of_the_current_slots_of_the_copy_go_before_the_devices(tmp_path):
@@ -115,34 +102,6 @@ def test_the_live_row_goes_without_the_preferred_mark(tmp_path, old):
     assert ids == [n for n, _ in S.by_name("clean_same").cases], "строка текущего слота не встала"
 
 
-def test_the_tokens_of_current_slots_are_live_the_rest_from_the_copy(tmp_path):
-    got = C.merge(tmp_path, S.by_name("clean_added"), files={ENV: COPY_TOKENS},
-                  etc=_live_env("GW_BOT_TOKEN_1=111:DUMMYlive\nGW_BOT_TOKEN_2=222:DUMMYlive\n"))
-    assert _env(got) == {"GW_BOT_TOKEN_1": "111:DUMMYlive", "GW_BOT_TOKEN_2": "222:DUMMYlive",
-                         "GW_BOT_TOKEN_3": "333:DUMMYcopy"}
-
-
-def test_on_the_other_line_the_join_tokens_are_live_as_the_join_records(tmp_path):
-    """Записи заявок `gw_join_N` при восстановлении — живые: токены, введённые к ним, — тоже живые, а не копии."""
-    copy = COPY_TOKENS + b"GW_JOIN_BOT_TOKEN_2=222:DUMMYcopyjoin\n"
-    got = C.merge(tmp_path, S.by_name("clean_added"), files={ENV: copy},
-                  etc=_live_env("GW_BOT_TOKEN_1=111:DUMMYlive\nGW_JOIN_BOT_TOKEN_3=333:DUMMYlivejoin\n"))
-    assert _env(got) == {"GW_BOT_TOKEN_1": "111:DUMMYlive", "GW_BOT_TOKEN_3": "333:DUMMYcopy",
-                         "GW_JOIN_BOT_TOKEN_3": "333:DUMMYlivejoin"}
-
-
-def test_the_token_of_a_removed_slot_goes_and_a_current_without_a_live_token_too(tmp_path):
-    removed = C.merge(tmp_path / "removed", S.by_name("clean_removed"), files={ENV: COPY_TOKENS})
-    assert _env(removed) == {"GW_BOT_TOKEN_3": "333:DUMMYcopy"}
-    bare = C.merge(tmp_path / "bare", S.by_name("clean_same"), files={ENV: COPY_TOKENS}, etc=_live_env(""))
-    assert _env(bare) == {"GW_BOT_TOKEN_3": "333:DUMMYcopy"}
-
-
-def test_on_the_same_line_the_live_secrets_stay(tmp_path):
-    got = C.merge(tmp_path, S.by_name("same_same"), files={ENV: COPY_TOKENS})
-    assert ENV not in got.m.files
-
-
 def test_the_link_files_come_from_the_copy_only_for_a_slot_restored_from_it(tmp_path):
     files = {"awg/awglink.conf": b"[Interface]\n", "root/gw-awglink.conf": b"[Interface]\n# gw\n"}
     restored = C.merge(tmp_path / "restored", S.by_name("clean_restored"), files=files)
@@ -176,15 +135,3 @@ def test_the_copy_block_is_taken_as_it_is():
     raw = json.dumps({"v": 1, "hash": "copy", "traffic": {"rx": 1}})
     assert _merge.copied(raw) == raw
     assert _merge.copied("not json") == "" and _merge.copied("[1]") == "" and _merge.copied(None) == ""
-
-
-def test_with_no_token_put_or_dropped_the_secrets_of_the_copy_stay_byte_for_byte(tmp_path):
-    raw = b"# copy secrets\nGW_BOT_TOKEN_3=333:DUMMYcopy\n\nOTHER = kept as written\n"
-    got = C.merge(tmp_path, S.by_name("clean_restored"), files={ENV: raw}, etc=_live_env(""))
-    assert got.m.files[ENV] == raw
-
-
-def test_a_live_token_out_of_form_fails_the_merge(tmp_path):
-    with pytest.raises(MergeError):
-        C.merge(tmp_path, S.by_name("clean_same"), files={ENV: COPY_TOKENS},
-                etc=_live_env("GW_BOT_TOKEN_1=111 DUMMY=live\n"))

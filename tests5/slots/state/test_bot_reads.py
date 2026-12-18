@@ -1,79 +1,44 @@
-"""Чтения секрета токена слота: канал и документ его не читают, отпечатки копии читают по разу на слот."""
-from __future__ import annotations
-
-from collections import Counter
+"""Чтения канала, сборка документа и такт хвостов обходятся без файла секретов."""
 from types import SimpleNamespace
 
 import pytest
 
 from awgbot.agent.backups import _prints
 from awgbot.agent.kernel.secretfile import EnvFile
-from awgbot.agent.slots import model as m
 from awgbot.agent.slots.cfg import desired
-from awgbot.agent.wire.gwchan import doc
 
-from .._make import TOKEN
 from ..cfg._make import ADAPTERS, Sess
-from ..join._make import GW_ME
-
-NAME = "GW_BOT_TOKEN_1"
 
 
-def _counted(monkeypatch) -> list[str]:
-    got: list[str] = []
-    real = EnvFile.get
-
-    def get(self, name):
-        if name == NAME:
-            got.append(name)
-        return real(self, name)
-    monkeypatch.setattr(EnvFile, "get", get)
-    return got
+@pytest.fixture
+def no_secrets(monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("слоты обратились к файлу секретов")
+    for name in ("get", "items", "put", "drop"):
+        monkeypatch.setattr(EnvFile, name, forbidden)
 
 
 @pytest.mark.parametrize("adapters", [ADAPTERS, []], ids=["telegram", "none"])
-def test_the_channel_read_by_a_snapshot_with_adapters_does_not_read_the_token(w, monkeypatch, adapters):
+def test_channel_and_document_do_not_read_secrets(w, no_secrets, adapters):
     w.usable_slot(1)
-    w.token_put(1)
     s = Sess(w, 1)
     s.snap(adapters=adapters)
     s.settle()
-    got = _counted(monkeypatch)
-    ch = w.slots.channel(1)
-    assert not hasattr(ch, "bot")
-    assert got == [], f"чтение канала взяло секрет токена {len(got)} раз"
-
-
-def test_the_document_does_not_read_the_token(w, monkeypatch):
-    w.usable_slot(1)
-    with w.admin_acts():
-        w.slots.bot_put(1, TOKEN, None)
-    got = _counted(monkeypatch)
+    assert not hasattr(w.slots.channel(1), "bot")
     ctx = w.built.api._ctx
+    assert not hasattr(ctx, "secrets")
     with ctx.store.snapshot():
         want = desired.want(ctx, ctx.store.rows.get(1))
     assert "bot" not in want.sections
-    assert len(got) == 0, f"сборка документа взяла секрет токена {len(got)} раз"
 
 
-def test_the_backup_prints_read_the_token_once_per_slot(w, monkeypatch):
-    """Сверка отпечатков копий (такт `backups.event` — раз в пять минут и по каждому коммиту слотов) берёт секрет
-    токена по разу на слот; отпечаток — тот же, что в карточке бота."""
+def test_the_tail_tick_does_not_read_or_remove_secrets(w, no_secrets):
     w.usable_slot(1)
-    w.usable_slot(2)
-    with w.admin_acts():
-        w.slots.bot_put(1, TOKEN, GW_ME)
-    got: Counter[str] = Counter()
-    real = EnvFile.get
+    w.tick("slots.links")
+    assert w.slots.get(1).id == 1
 
-    def get(self, name):
-        if name.startswith("GW_BOT_TOKEN_"):
-            got[name] += 1
-        return real(self, name)
-    monkeypatch.setattr(EnvFile, "get", get)
+
+def test_backup_prints_do_not_read_secrets(w, no_secrets):
+    w.usable_slot(1)
     prints = _prints.current(SimpleNamespace(slots=w.slots, configs=None))
-    assert dict(got) == {"GW_BOT_TOKEN_1": 1, "GW_BOT_TOKEN_2": 1}, dict(got)
-    card = w.slots.bot(1)
-    assert prints["slots"]["1"]["token"] == f"1:{card.token_print}" and card.token_print
-    assert prints["slots"]["2"]["token"] == "0:"
-    assert card.identity == m.BotIdent(provider="telegram", handle=GW_ME.username, name=GW_ME.name)
+    assert "token" not in prints["slots"]["1"]

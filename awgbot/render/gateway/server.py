@@ -107,19 +107,15 @@ def drift_cleared(link: str) -> str:
 
 
 def uplink_unreverted(link: str, os: str = "") -> str:
-    """Аплинк из документа на шлюзе не поднялся, и прежний не вернулся: бот шлюза молчит не по своей воле;
+    """Аплинк из документа на шлюзе не поднялся, и прежний не вернулся;
     `os` — строка текста системы."""
     return lines(f"🔴 {link}: новый конфиг аплинка не поднялся, а прежний не вернулся — у шлюза может не быть выхода "
-                 "в интернет, его бот может молчать. Проверь шлюз: <code>sudo awg-bot status</code>", os)
+                 "в интернет. Проверь шлюз: <code>sudo awg-bot status</code>", os)
 
 
-def installed(display: str, bot: str = "") -> str:
-    """Шлюз вышел на связь: агент стоит, канал поднят; `bot` — строка «Бот шлюза»
-    разметкой (ссылка на его чат), пусто — без неё."""
-    out = f"✅ Шлюз <b>{esc_q(display)}</b> успешно настроен 🎉"
-    if bot:
-        out += f"\n<b>Бот шлюза:</b> {bot}"
-    return out
+def installed(display: str) -> str:
+    """Шлюз вышел на связь: агент стоит, канал поднят."""
+    return f"✅ Шлюз <b>{esc_q(display)}</b> успешно настроен 🎉"
 
 
 # ── подключение командой ─────────────────────────────────────────────────────
@@ -279,10 +275,8 @@ def _uplink_unreverted(s: Shown) -> str:
 
 @template(ev.evt_gateway_installed)
 def _installed(s: Shown) -> str:
-    slot, name = entity(s.get("slot"))
-    bot = text(s, "gateway_bot")
-    shown = text(s, "gateway_bot_name") or bot
-    return installed(name, ref("gateway_bot", slot, esc_q(shown)) if bot else "")
+    _, name = entity(s.get("slot"))
+    return installed(name)
 
 
 def _join_name(s: Shown) -> str:

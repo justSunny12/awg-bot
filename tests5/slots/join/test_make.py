@@ -18,7 +18,7 @@ from awgbot.agent.wire.token import Obf
 from awgbot.core.link.model import conf_check
 from tests5.kit import FakeClock
 
-from ._make import I1_LINE, OBF, SAME_BOT_TOKEN, TOKEN, JoinGw, dial, fresh
+from ._make import I1_LINE, OBF, JoinGw, dial, fresh
 
 CIDR, PORT = "10.99.99.4/30", 8443
 
@@ -76,8 +76,3 @@ def test_without_a_transport_a_session_fails_plainly():
         pass
     with pytest.raises(pytest.fail.Exception):
         dial(Bare(), local="10.99.99.1", peer="10.99.99.2")
-
-
-def test_the_same_bot_token_names_the_same_bot():
-    assert SAME_BOT_TOKEN.split(":")[0] == TOKEN.split(":")[0] and SAME_BOT_TOKEN != TOKEN
-    assert len(SAME_BOT_TOKEN) == len(TOKEN)

@@ -15,7 +15,7 @@ from awgbot.agent.slots.model import Channel, Slot
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
 
-_EVENT_KINDS = frozenset(("rekey", "assign", "replace", "remove", "token", "chport", "host", "keep"))
+_EVENT_KINDS = frozenset(("rekey", "assign", "replace", "remove", "chport", "host", "keep"))
 
 
 UNKNOWN: Final = "unknown"                 # состояние смены ключей какого-то слота не прочитано

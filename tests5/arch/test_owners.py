@@ -300,9 +300,9 @@ def test_the_scan_sees_assembled_keys_wrapped_seams_and_module_constants(tmp_pat
 def test_a_slot_template_of_the_registry_finds_an_assembled_key(reg):
     """Шаблон `имя_N` реестра — то, чем разбор сверяет собранный ключ: образец с номером его находит,
     имя без номера — нет."""
-    rec = find(reg, "gw_token_push_" + statekeys.SLOT_SAMPLE)
-    assert rec is not None and rec.form == "gw_token_push_N"
-    assert find(reg, "gw_token_push") is None
+    rec = find(reg, "gw_link_port_hand_" + statekeys.SLOT_SAMPLE)
+    assert rec is not None and rec.form == "gw_link_port_hand_N"
+    assert find(reg, "gw_link_port_hand") is None
 
 
 # ── реестр не копит мёртвое ─────────────────────────────────────────────────
@@ -335,7 +335,7 @@ def test_the_data_keys_of_the_state_are_exactly_these():
         "gw_removed", "gw_chport_cur", "gw_chport_prev", "gwcfg_gen_N", "gwcfg_hash_N", "gwcfg_ack_N",
         "gwcfg_link_err_N", "gwcfg_uplink_err_N", "gwcfg_env_err_N", "gwlink_srv_ep_N", "gwlink_session_N",
         "gwlink_error_N", "gwlink_line_N", "gwlink_lists_N", "gwlink_svc_N", "gwlink_peer_svc_N",
-        "gwlink_own_upto_N", "gwlink_own_ack_N", "gwlink_own_rej_N", "gwlink_rekey_N", "gw_token_push_N",
+        "gwlink_own_upto_N", "gwlink_own_ack_N", "gwlink_own_rej_N", "gwlink_rekey_N",
         "gwkeep_N", "gwlink_own_lists", "gwlink_lan_feeds_checked", "smb_tunnel_applied", "gw_join_N",
         "bot_identity", "bot_link", "conf_seen", "server", "queue", "retry", "next", "prev", "doc", "held",
         "base", "synced", "acked", "sent", "fw_pending", "join"}

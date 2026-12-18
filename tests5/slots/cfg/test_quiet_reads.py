@@ -10,8 +10,6 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.kernel.db import COUNTERS, DATA
-from awgbot.agent.slots import _tails
-from awgbot.agent.slots.bot import part as bot_part
 from awgbot.agent.slots.join import _close as join_close
 from awgbot.agent.slots.lanmap import acts as lan_acts
 from awgbot.agent.slots.model import SlotId
@@ -83,14 +81,6 @@ def _touch_api_all(w):
     w.slots.channel_touch()
 
 
-def _touch_tails(w):
-    _tails._document(_ctx(w), SlotId(1))
-
-
-def _touch_bot(w):
-    bot_part._touch(_ctx(w), SlotId(1))
-
-
 def _touch_join(w):
     join_close.touch(_ctx(w), SlotId(1), role=False)
 
@@ -107,7 +97,7 @@ def _ctx(w):
     return w.built.api._ctx
 
 
-@pytest.mark.parametrize("touch", [_touch_api_slot, _touch_api_all, _touch_tails, _touch_bot, _touch_join, _touch_lan,
+@pytest.mark.parametrize("touch", [_touch_api_slot, _touch_api_all, _touch_join, _touch_lan,
                                    _touch_device])
 def test_a_changed_input_of_the_document_reads_the_link_side_once_per_live_slot(w, touch):
     w.usable_slot(1)

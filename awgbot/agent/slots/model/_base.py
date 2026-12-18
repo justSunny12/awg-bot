@@ -1,5 +1,5 @@
 """_base.py — типы договора модуля slots (роль сервера): слоты шлюзов, их линки, канал конфигурации, документ,
-сопряжение, смена ключей, локальные сети и службы за шлюзами, бот шлюза.
+сопряжение, смена ключей, локальные сети и службы за шлюзами.
 
 Чтения — по ресурсам; вид для экрана собирает бот из одной пачки. Какой слот несёт трафик и жив ли он для
 трафика — модуль маршрутизации. Моменты — `Moment`; возраст считает показ по своим часам. Причины — коды;
@@ -42,7 +42,6 @@ JoinClose = Literal["cancel", "code", "expired"]         # чем закрыта
 RekeyStage = Literal["", "staged", "going", "switched", "declined"]
 RekeyAuto = Literal["", "i1", "join"]                    # смена без вопроса: довоз I1 / после кода сопряжения
 RekeyFail = Literal["not_raised", "commit_failed", "timeout", "restart", "refused"]
-BotBad = Literal["form", "server", "taken", "refused", "absent"]   # чем токен не годится (`absent` — его нет)
 # устройство не годится слоту: чужое, занято слотом или открытой заявкой другого номера, двойник, без ключа;
 # последние два — отказ заведения нового устройства верным кодом (`devices.add`)
 DeviceBad = Literal["foreign", "busy", "twin", "no_key", "no_seat", "pool_full"]
@@ -66,16 +65,9 @@ LAN_SPACE: Final = Setting("app.routing.lan_space", "10.240.0.0/12", Limits("str
 CHANNEL_PORT: Final = Setting("app.routing.link_channel_port", 8787, Limits("int", 1, 65535),
                               file="agent/gateways.yaml", restore="line")
 SLOTS_MAX: Final = 15
-BOT_TOKENS: Final = tuple(Setting(f"GW_BOT_TOKEN_{n}", "", Limits("str", max=128), file="agent/secrets.env",
-                                  secret=True) for n in range(1, SLOTS_MAX + 1))   # токены ботов шлюзов (kernel.secretfile)
-# токен, введённый к заявке сопряжения номера: секретом слота становится только после верного кода — отмена или
-# срок заявки оставляют слот на прежнем боте
-JOIN_BOT_TOKENS: Final = tuple(Setting(f"GW_JOIN_BOT_TOKEN_{n}", "", Limits("str", max=128), file="agent/secrets.env",
-                                       secret=True) for n in range(1, SLOTS_MAX + 1))
 # порог температуры шлюзов: на сервере его правит администратор (один на все шлюзы), шлюзу он едет в разделе
 # наблюдения документа; объявление — то же, что у монитора шлюза
-SETTINGS: Final = (GW_INTERFACE, GATEWAYS_MAX, LINK_PORTS, LINK_CIDRS, LAN_SPACE, CHANNEL_PORT, TEMP_ALERT_C,
-                   *BOT_TOKENS, *JOIN_BOT_TOKENS)
+SETTINGS: Final = (GW_INTERFACE, GATEWAYS_MAX, LINK_PORTS, LINK_CIDRS, LAN_SPACE, CHANNEL_PORT, TEMP_ALERT_C)
 
 
 # ── слот ─────────────────────────────────────────────────────────────────────
@@ -172,14 +164,6 @@ class LinkState:
 
 
 # ── канал конфигурации ───────────────────────────────────────────────────────
-@dataclass(frozen=True)
-class BotIdent:
-    """Бот (шлюза или сервера): поставщик, короткое имя для ссылки, подпись."""
-    provider: Literal["telegram"]
-    handle: Annotated[str, Max(32)]
-    name: Name
-
-
 @dataclass(frozen=True)
 class GwReason:
     """Причина отказа шлюза: семейство, код из его перечня (`wire/gwchan/reasons.py`; `unknown` — код, которого
@@ -390,7 +374,6 @@ LINE: Final = "line"                       # шлюз на другой лини
 INSTALLING: Final = "installing"           # `busy`: служба хоста отвечает «идёт установка» (`update.state().busy`)
 LAN_NEEDED: Final = "lan_needed"           # «за шлюзом — без VPN» требует локальной подсети
 LAN_REFUSED: Final = "lan_refused"         # ни одной годной подсети: список прежний; data: {refused: list[LanRefused]}
-BOT: Final = "bot"                         # токен не годится; data: {bot: BotBad}
 SWITCH: Final = "switch"                   # трафик со слота не уведён (отказ маршрутизации) — слот на месте
 FILTER: Final = "filter"                   # файервол сервера не обновлён — команда без карантина не выдаётся
 RELEASE: Final = "release"                 # выпуск для шлюза не назван (метаданные выпусков не прочитаны)

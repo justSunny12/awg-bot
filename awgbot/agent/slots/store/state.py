@@ -8,7 +8,7 @@
 
 Таблица «ключи слота» (`SLOT_KEYS`) — одна: снятие слота убирает все ключи слота, замена устройства в слоте —
 только помеченные `DEVICE` (они описывают стоящее на шлюзе; помеченные `SLOT` — свойства места: смена ключей
-линка, расхождение, бот, ручной порт, пинг, копия настроек, заявка). Без одной таблицы ключи слота чистили три
+линка, расхождение, ручной порт, пинг, копия настроек, заявка). Без одной таблицы ключи слота чистили три
 ручных перечня, и новый слот с тем же номером наследовал хвосты прежнего.
 """
 from __future__ import annotations
@@ -35,8 +35,8 @@ SlotKey = Literal[
     "gwlink_peer_svc", "gwlink_own_upto", "gwlink_own_ack", "gwlink_own_rej", "gwlink_i1",
     # смена ключей линка
     "gwlink_rekey", "gwlink_rekey_cancel",
-    # место: расхождение, бот, ручной порт, пинг, копия настроек, заявка
-    "gw_drift_notified", "gw_bot_me", "gw_token_push", "gw_link_port_hand", "routing_gw_ping",
+    # место: расхождение, ручной порт, пинг, копия настроек, заявка
+    "gw_drift_notified", "gw_link_port_hand", "routing_gw_ping",
     "gwkeep", "gw_join",
 ]
 CommonKey = Literal["gw_removed", "gw_chport_cur", "gw_chport_prev", "gw_i1_none_told",
@@ -61,7 +61,7 @@ SLOT_KEYS: Final[Mapping[SlotKey, Literal["slot", "device"]]] = {
     "gwlink_line": DEVICE,
     # замена устройства снимает смену ключей своим путём; со слотом — ключи
     "gwlink_rekey": SLOT, "gwlink_rekey_cancel": SLOT,
-    "gw_drift_notified": SLOT, "gw_bot_me": SLOT, "gw_token_push": SLOT,
+    "gw_drift_notified": SLOT,
     "gw_link_port_hand": SLOT, "routing_gw_ping": SLOT,
     # копия настроек нужна новому устройству слота — переживает замену; выбор «не переносить» снимает из неё
     # настройки верным кодом (`snapshot/keep.drop_settings`), счёт месяца остаётся

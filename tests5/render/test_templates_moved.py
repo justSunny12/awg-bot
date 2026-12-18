@@ -70,7 +70,7 @@ def test_the_name_is_escaped_in_the_head():
 
 @pytest.mark.parametrize("variant", ["accepted", "linked"])
 def test_after_the_code_the_message_says_it_is_connecting(variant):
-    assert _join(variant) == f"✅ Код верный — подключаю {GW}: постоянные ключи линка, аплинк, бот шлюза…"
+    assert _join(variant) == join.accepted(GW)
 
 
 def test_done_names_the_agent_release_when_the_event_carries_it():

@@ -1,11 +1,9 @@
 """Снятие слота (`remove`): что уходит вместе со слотом и кто убирает — трафик уводит маршрутизация портом
-`Traffic.release`, линк — служба хоста (первого слота — на новые ключи, прочих — снят), строку, ключи, заявку и
-токен бота — слоты, признак «устройство — шлюз» — `devices.gateway_put(device, False)`.
+`Traffic.release`, линк — служба хоста (первого слота — на новые ключи, прочих — снят), строку, ключи, заявку — слоты, признак «устройство — шлюз» — `devices.gateway_put(device, False)`.
 
 Цена ошибки: слот снимается, пока через него идёт трафик (пользователи с VPN-транзитом теряют связь), или
 снимается при отказе маршрутизации; линк первого слота (линк обвязки) снимается целиком и доступ через шлюзы
-ломается у всех; при отказе службы хоста строка уходит, а линк остаётся висеть без слота; токен бота снятого
-шлюза достаётся следующему шлюзу под тем же номером; устройство остаётся «шлюзом» и его нельзя удалить.
+ломается у всех; при отказе службы хоста строка уходит, а линк остаётся висеть без слота; устройство остаётся «шлюзом» и его нельзя удалить.
 """
 from __future__ import annotations
 
@@ -15,7 +13,7 @@ from awgbot.agent.slots import model as m
 from awgbot.proto.errors import ApiError
 from tests5.kit import refused
 
-from .._make import FIRST_LINK, TOKEN, link_name, why
+from .._make import FIRST_LINK, link_name, why
 from ..join._make import tx_open
 
 
@@ -26,11 +24,19 @@ def _two(w):
     return d1, d2
 
 
-def test_removing_a_slot_answers_its_device_and_name(w):
+def test_removing_a_slot_answers_its_device_and_name(w, monkeypatch):
+    from awgbot.agent.kernel.secretfile import EnvFile
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("снятие слота обратилось к файлу секретов")
+
+    for name in ("get", "items", "put", "drop"):
+        monkeypatch.setattr(EnvFile, name, forbidden)
     _, d2 = _two(w)
     with w.admin_acts():
         got = w.slots.remove(2)
-    assert got == m.Removed(device=d2, name="Pi2", token_left=False)
+    assert got == m.Removed(device=d2, name="Pi2")
+    assert vars(got) == {"device": d2, "name": "Pi2"}
 
 
 def test_the_traffic_is_released_before_the_link_is_taken(w):
@@ -75,18 +81,6 @@ def test_the_row_goes_and_the_device_is_no_longer_a_gateway(w):
     assert w.devices.get(d1).gateway is True, "снят признак у чужого устройства"
 
 
-def test_the_bot_token_goes_with_the_slot(w):
-    """Новый шлюз под тем же номером не получает токен прежнего."""
-    _two(w)
-    w.token_put(2, TOKEN)
-    assert w.slots.bot(2).token is True
-    with w.admin_acts():
-        got = w.slots.remove(2)
-    assert got.token_left is False
-    assert w.slots.bot(2).token is False, "токен бота снятого шлюза остался в секретах"
-    assert w.secrets().get("GW_BOT_TOKEN_2") is None
-
-
 def test_a_refused_traffic_move_keeps_the_slot_and_touches_no_link(w):
     d1, d2 = _two(w)
     w.up.fail("traffic.release", ApiError("failed", {"why": "no_live"}))
@@ -101,14 +95,12 @@ def test_a_refused_traffic_move_keeps_the_slot_and_touches_no_link(w):
 
 def test_a_refused_link_step_keeps_the_slot(w):
     _, d2 = _two(w)
-    w.token_put(2, TOKEN)
     w.host_refuse("link.slot_rollback", "failed", why="exit", detail="DUMMY")
     with w.admin_acts():
         e = refused(w.slots.remove, 2)
     assert (e.name, e.data.get("via"), e.data.get("op")) == ("unavailable", "core", "link.slot_rollback")
     assert [s.id for s in w.slots.list()] == [1, 2], "строка ушла, а линк остался висеть без слота"
     assert w.devices.get(d2).gateway is True
-    assert w.slots.bot(2).token is True, "токен убран, хотя слот остался"
 
 
 def test_a_busy_host_keeps_the_slot(w):
@@ -149,7 +141,7 @@ def test_removing_a_slot_emits_no_event(w):
 
 
 def test_the_freed_number_is_given_again(w):
-    """Номер снятого слота без хвоста (линк снят, токена нет) — следующей команде подключения."""
+    """Номер снятого слота без хвоста (линк снят) — следующей команде подключения."""
     _two(w)
     with w.admin_acts():
         w.slots.remove(2)

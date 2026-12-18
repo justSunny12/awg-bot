@@ -67,12 +67,12 @@ def test_a_failed_acceptance_leaves_no_new_device_and_spends_no_attempt(w, monke
     before = _ids(w)
 
     def boom(*_a, **_k):
-        raise ApiError("failed", {"why": m.BOT, "bot": "refused"})
+        raise ApiError("failed", {"why": m.DEVICE, "device": "busy"})
 
-    monkeypatch.setattr(ctx.parts.bot, "after_code", boom)
+    monkeypatch.setattr(_rec, "progress", boom)
     with w.acts():
         e = refused(w.slots.join_code, j.slot, j.id, code_for(gw, eph, j.id))
-    assert (e.name, e.data.get("why")) == ("failed", m.BOT)
+    assert (e.name, e.data.get("why")) == ("failed", m.DEVICE)
     assert _ids(w) == before, "устройство «Шлюз N» осталось после отказа принятия"
     assert w.slots.list() == []
     assert (w.slots.join(1).state, w.slots.join(1).left) == ("connected", m.JOIN_TRIES)
@@ -110,4 +110,3 @@ def test_a_refused_new_device_is_a_device_refusal(w, monkeypatch):
         e = refused(w.slots.join_code, j.slot, j.id, code_for(gw, eph, j.id))
     assert (e.name, e.data.get("why"), e.data.get("device")) == ("failed", m.DEVICE, "no_seat")
     assert w.slots.join(1).left == m.JOIN_TRIES
-

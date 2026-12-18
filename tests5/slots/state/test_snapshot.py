@@ -44,7 +44,6 @@ def test_a_snapshot_is_taken_through_sanitize(w):
     assert (ch.awg_generation, ch.egress_ok, ch.lan_addr) == (2, True, "192.168.50.2")
     assert {"adapters", "attn"}.isdisjoint(w.built.api._ctx.store.state.snap_stored(1))
     assert all(not hasattr(ch, k) for k in ("bot", "attn", "bot_heard"))
-    assert w.slots.bot(1).identity is None
     store = w.built.api._ctx.store
     with store.tx(immediate=True):
         store.state.snap_put(1, {**store.state.snap_stored(1), "attn": 3, "adapters": ADAPTERS})
