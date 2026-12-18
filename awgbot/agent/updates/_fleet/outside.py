@@ -193,6 +193,9 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
                 st["pending"] = "upd_commit"
                 gw_set(c, slot, st)
                 continue
+            if r.get("state") == ROLLED_BACK and st.get("state") == "reverting" and st.get("pending") == "upd_revert" \
+                    and ver is not None and ver == prev:
+                st["state"], st["pending"] = "", ""       # несданный откат, а шлюз уже на прежней — слать нечего
             if st.get("state") in IN_FLIGHT + ("reverting", "lost"):
                 continue
             st["hold"] = False                            # откат этого хода сюда не дошёл — держать нечего

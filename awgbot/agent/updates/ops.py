@@ -171,6 +171,8 @@ class Updates:
         if not self._c.fleet or msg.kind != "upd_ack":
             return ()
         got = order.ack(self._c, int(slot), dict(msg.body))
+        if got is None:
+            return ()                                     # запись не тронута — такт будить незачем
         fleet_tick.decided(self._c, got.emits, got.live)
         fleet_tick.kick(self._c)
         return ()

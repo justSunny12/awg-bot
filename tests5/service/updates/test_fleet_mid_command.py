@@ -20,6 +20,7 @@ import pytest
 from awgbot.agent.updates._fleet.common import LOST_AFTER_S
 from awgbot.agent.updates._fleet.state import gw
 from awgbot.agent.updates.store import RUN, Store
+from awgbot.proto import events as ev
 from tests5.kit import T0
 
 from ._make import NEWER, OLDER, VERSION, Gw, accept_apply, bare, moment, releases_port, rider, upd_ack
@@ -67,6 +68,23 @@ def test_a_handed_in_revert_from_the_hold_holds_the_retried_run_while_online(mak
     sent = u.p.fleet.words("upd")
     assert [s for s, _ in sent] == [1], "после ответа ход не повёл вернувшийся шлюз"
     assert sent[0][1]["id"] != "c1" and bare(sent[0][1]["target"]) == NEWER
+
+
+def test_a_run_held_by_a_command_outside_tells_its_word_once_per_reason(make):
+    """Ход встал за командой вне хода: причина стоянки сменилась — слово хода (его сообщение перечитывается), та же
+    причина следующим тактом — без слова."""
+    u = _rolled(make)
+    accept_apply(u.p)
+    assert u.api.fleet_retry()
+    steps = len(_progress(u))
+    u.st.tick(JOB)
+    assert len(_progress(u)) == steps + 1, "ход встал за командой вне хода без слова"
+    u.st.tick(JOB)
+    assert len(_progress(u)) == steps + 1, "та же причина стоянки — второе слово хода"
+
+
+def _progress(u) -> list:
+    return [e for e in u.st.events.of(ev.evt_softwareUpdate_fleet_progress) if e.variant == "step"]
 
 
 def test_a_handed_in_revert_from_the_hold_without_session_holds_the_run_until_the_lost_deadline(make):

@@ -181,7 +181,7 @@ def test_an_answer_of_a_gateway_never_carries_words_a_server_step_or_a_final(mak
                             "state": "reverting" if ctx == "rolling_back" else "sent", "at": moment()})
         out = order.ack(c, slot, {"id": "c1", "state": state, "version": NEWER})
         case = (state, ctx, slot)
-        assert not out.send and not out.server and not out.final, f"ответ шлюза несёт дело такта: {case}"
+        assert out is None or not (out.send or out.server or out.final), f"ответ шлюза несёт дело такта: {case}"
         if ctx.startswith("outside") and state in ("reverted", "revert_failed"):
             got = store.gw(slot)
             assert got["state"] == state and not got["hold"], f"ответ на откат вне хода не записан: {case}"

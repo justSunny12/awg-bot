@@ -21,9 +21,14 @@
 кто участвовал бы, будь на связи, первые `START_GRACE_S` жизни процесса. Не вернувшийся к концу окна судится как
 обычно: недоступный ход не держит.
 
-Ответ шлюза вперёд (`accepted`, `done`, неудачи) на команду, откат которой уже рассужен (`reverted`,
-`revert_failed`), — устаревший: новая команда всегда с новым номером, а откат идёт тем же. Он записи не трогает —
-иначе повторная доставка ответов после обрыва сессии стёрла бы суждение и повторила слово «не вернулся».
+Ответ шлюза вперёд (`accepted`, `done`, неудачи) на команду, откат которой уже сдан или рассужен (`reverting`,
+`reverted`, `revert_failed`), — устаревший: новая команда всегда с новым номером, а откат идёт тем же; решение об
+откате итог шага отменяет, свой ответ у отката будет. Он записи не трогает — иначе ответ, обогнавший откат, вернул бы
+запись к шагу и откат ушёл бы заново, а повторная доставка ответов после обрыва сессии стёрла бы суждение и повторила
+слово «не вернулся». Повтор того же итога вперёд (`done`, неудача, `accepted` той же ступени) — тоже без записи и
+слов: шлюз отвечает на повтор слова тем же номером, пока прежний ответ лежит в его очереди, а второе «догнал» или «не
+обновился», лишний счёт повторов и шаг хода дважды были бы ложью, `accepted` же продлевал бы срок ответа каждой новой
+сессией. Ответ, не тронувший запись, такт не будит.
 """
 from __future__ import annotations
 
@@ -46,6 +51,7 @@ from awgbot.proto import release as own_release
 log = logging.getLogger("awgbot.agent.updates")
 
 _JUDGED = ("reverted", "revert_failed")               # откат команды рассужен
+_REVERT = ("reverting",) + _JUDGED                     # откат команды сдан или рассужен
 
 
 def draft(c: Ctx, tgt: Release) -> Rec:
@@ -89,7 +95,8 @@ def _forward(c: Ctx, r: Rec, out: Out, busy: bool, why: str | None, each: plan.R
         st = gw(c, g["slot"])
         if st.get("run") != r["id"]:
             if outside.holding(c, g, st):
-                wait_note(c, r, {"why": "outside", "slot": g["slot"], "target": outside.heading(st)})
+                if wait_note(c, r, {"why": "outside", "slot": g["slot"], "target": outside.heading(st)}):
+                    out.live = True
                 return out
             continue
         if st.get("state") not in IN_FLIGHT:
@@ -269,22 +276,25 @@ def commit(c: Ctx, r: Rec, out: Out, rows: list[Rec]) -> Out:
     return out
 
 
-def ack(c: Ctx, slot: int, body: Rec) -> Out:
+def ack(c: Ctx, slot: int, body: Rec) -> Out | None:
     """`upd_ack` шлюза: записать итог; неудача доступного шлюза в ходе — откат набора; вне хода — повторы.
-    Незнакомое состояние (более новый выпуск линии) — пропуск."""
+    Незнакомое состояние (более новый выпуск линии) — пропуск. Запись не тронута — `None`: такт будить незачем."""
     with c.mem.lock:
         out = Out()
         st = gw(c, slot)
         if not st or str(body.get("id") or "") != st.get("id"):
-            return out                                    # чужая или устаревшая команда
+            return None                                   # чужая или устаревшая команда
         state = str(body.get("state") or "")
         if state not in ("accepted", "done", "reverted", "revert_failed") + FAILURES:
-            return out
+            return None
         was = str(st.get("state") or "")                  # до суждения: слово «не вернулся» — только на переходе
-        if was in _JUDGED and state not in _JUDGED:
-            return out                                    # запоздалый ответ вперёд после суждения об откате
+        if was in _REVERT and state not in _JUDGED:
+            return None                                   # ответ вперёд после сданного или рассуженного отката
+        step = str(body.get("step") or st.get("step") or "")[:32]
+        if was == state and (state in ("done",) + FAILURES or (state == "accepted" and step == st.get("step"))):
+            return None                                   # повтор того же ответа вперёд
         st["state"] = state
-        st["step"] = str(body.get("step") or st.get("step") or "")[:32]
+        st["step"] = step
         why = body.get("why")
         reason = None
         if why is not None:
