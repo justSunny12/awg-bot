@@ -17,7 +17,7 @@ from awgbot.agent.gw.host.model import Applied, UplinkPut
 from awgbot.agent.wire.gwchan import doc, prints
 from awgbot.proto.errors import ApiError
 
-from ._make import (ADMIN, APPLIED, ENV, LINK_PRIV, MOVED_UPLINK, REJECTED, STANDING_UPLINK, Rig, document,
+from ._make import (APPLIED, ENV, LINK_PRIV, MOVED_UPLINK, REJECTED, STANDING_UPLINK, Rig, document,
                     link_conf, note_codes, uplink)
 
 

@@ -3,8 +3,8 @@
 Ящик — логин и пароль (ключи состояния модуля) и серверы IMAP и SMTP (свои настройки модуля).
 Почтовый сервер — своя сеть модуля (`_net`): модуль решает, что делать, а соединяется она.
 
-Пароль идёт только внутрь: в записи и в проверке ящика до записи, наружу — одной операцией
-`secret` модулям своего процесса. Ни в один ответ, ни в отказ, ни в журнал он не попадает; ответ
+Пароль идёт только внутрь: в записи и в проверке ящика до записи.
+Ни в один ответ, ни в отказ, ни в журнал он не попадает; ответ
 почтового сервера, если сервер вернул пароль в тексте ошибки, уходит дальше с вымаранным паролем.
 
 Итог проверки ящика — не только кнопкой «Проверить» и автопроверкой: удачная отправка отмечает
@@ -62,7 +62,7 @@ class Mail:
     # ── ящик ─────────────────────────────────────────────────────────────────
 
     def box(self) -> Box | None:
-        found = self.secret()
+        found = self._secret()
         if found is None:
             return None
         return Box(login=found.login, imap_host=found.imap_host, imap_port=found.imap_port,
@@ -105,7 +105,7 @@ class Mail:
         return was
 
     def check(self, draft: Draft | None = None) -> Checked:
-        box = draft if draft is not None else self.secret()
+        box = draft if draft is not None else self._secret()
         if box is None:
             raise _no_box()
         try:
@@ -127,7 +127,7 @@ class Mail:
         return CheckMark(state="none", at=None, said=SysText(""))
 
     def send_test(self) -> bool:
-        box = self.secret()
+        box = self._secret()
         if box is None:
             raise _no_box()
         subject, body = self._words.probe_letter()
@@ -142,15 +142,13 @@ class Mail:
         return PROVIDERS.get(domain.lower())
 
     def resume_where(self) -> ResumeWhere:
-        enabled = self.secret() is not None and bool(self._conf.get(RESUME_ON))
+        enabled = self._secret() is not None and bool(self._conf.get(RESUME_ON))
         with self._store.snapshot():
             login = self._store.login()
         address = str(self._conf.get(RESUME_ADDRESS) or "").strip() or login
         return ResumeWhere(enabled=enabled, address=address[:254])
 
-    # ── модулям своего процесса ──────────────────────────────────────────────
-
-    def secret(self) -> Draft | None:
+    def _secret(self) -> Draft | None:
         """Ящик с паролем; не настроен или настроен не до конца — `None`."""
         with self._store.snapshot():
             login, password = self._store.login(), self._store.password()
@@ -160,11 +158,13 @@ class Mail:
         return Draft(login=login, password=password, imap_host=imap_host, imap_port=Port(int(self._conf.get(IMAP_PORT))),
                      smtp_host=smtp_host, smtp_port=Port(int(self._conf.get(SMTP_PORT))))
 
+    # ── модулям своего процесса ──────────────────────────────────────────────
+
     def fallback_on(self) -> bool:
-        return bool(self._conf.get(FALLBACK)) and self.secret() is not None
+        return bool(self._conf.get(FALLBACK)) and self._secret() is not None
 
     def send(self, kind: LetterKind, subject: Subject, body: Body, files: list[FilePath], to: str = "") -> bool:
-        box = self.secret()
+        box = self._secret()
         if box is None:
             raise _no_box()
         attached = self._attachments(files)
@@ -172,7 +172,7 @@ class Mail:
         return True
 
     def unread_take(self, limit: int = 50) -> list[Letter]:
-        box = self.secret()
+        box = self._secret()
         if box is None:
             return []
         try:
@@ -189,7 +189,7 @@ class Mail:
             known = letter in self._last
         if not known or not letter.sender:
             return False                                 # ответ — только отправителю последней выдачи
-        box = self.secret()
+        box = self._secret()
         if box is None:
             raise _no_box()
         self._deliver(box, letter.sender, subject, body, ())
@@ -201,7 +201,7 @@ class Mail:
         """`notifications.email_fallback`: аварии на e-mail без подключённого ящика не включаются —
         письму некуда уйти, а человек думал бы, что подстрахован."""
         on = text.strip().lower() == "true"
-        if on and self.secret() is None:
+        if on and self._secret() is None:
             raise ApiError("failed", {"why": NO_MAILBOX})
         return on
 

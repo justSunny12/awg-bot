@@ -8,7 +8,7 @@
 
 Что из договора (`agent/slots/api.py`, `model/**`, `build.py`; соседи — `devices/api.py`, `devices/build.py`,
 `configs/build.py`; служба хоста — `core/link/api.py`, `core/route/api.py`, `core/update/api.py`):
-- подпись сборки — докстрока `slots/build.py`: `build(base, *, host, secrets, identity, mail, eventq, settings_api, telegram, health,
+- подпись сборки — докстрока `slots/build.py`: `build(base, *, host, identity, eventq, settings_api, telegram, health,
   users, devices, peers, resolver, configs, traffic, policy, filter, releases, riders,
   monotonic, feeds_path, transport, names)`; сторона хоста — `_host/core.py::Core(client)`; места портов
   — `Bind`;
@@ -35,8 +35,7 @@
 
 Что ещё даёт: `w.trail`, `w.up`, `w.low` (`_sides.py`); `w.dns` — порт сети сборки (`_sides.NamesStub`);
 `w.host_refuse/answer/heal`; живое линка и отказы `peers` — `w.live(n)`, `w.down(*links)`, `w.hand_port(n, port)`, `w.orphan_head(n)`, `w.peers_fail(op)`,
-`w.peers_heal(op)`; перезапуск агента — `w.restart()`; `w.transfer_slot`, `w.usable_slot`, `w.admin_device`,
-`w.token_put`.
+`w.peers_heal(op)`; перезапуск агента — `w.restart()`; `w.transfer_slot`, `w.usable_slot`, `w.admin_device`.
 """
 from __future__ import annotations
 

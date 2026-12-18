@@ -5,7 +5,7 @@ import json
 
 from awgbot.agent.wire.gwchan import doc, prints
 
-from ._make import APPLIED, WATCH_DEFAULTS, document, note_codes
+from ._make import APPLIED, WATCH_DEFAULTS, document
 
 
 def _watch(**changed: object) -> dict[str, object]:

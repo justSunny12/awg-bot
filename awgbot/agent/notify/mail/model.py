@@ -35,7 +35,7 @@ class Box:
 
 @dataclass(frozen=True)
 class Draft:
-    """Ящик с паролем — на вход (записать, проверить до записи) и ответом `secret`."""
+    """Ящик с паролем — на вход (записать, проверить до записи) и для внутренней работы с почтовой сетью."""
     login: Address
     password: Password
     imap_host: Host

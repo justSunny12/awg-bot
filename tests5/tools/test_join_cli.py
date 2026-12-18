@@ -2,8 +2,9 @@
 агента классом `cli`; исполнитель `gw.join` подменён сценарием хода, правила доступа — настоящие.
 
 Цена ошибки: ход печатается на каждом опросе — рамка с кодом тонет в повторах; смена кода (шлюз переподключился)
-не показана — человек вводит погасший код; итог 0 при отказе сервера — установщик говорит «подключён»; «не узнали
-имя бота» выдано за «бота нет»; токен — закрытый ключ линка — в выводе или в аргументах вызовов, которые пишет журнал;
+не показана — человек вводит погасший код; итог 0 при отказе сервера — установщик говорит «подключён»;
+итог зовёт адаптер Telegram шлюза или предлагает открыть его бота; токен — закрытый ключ линка — в выводе или
+в аргументах вызовов, которые пишет журнал;
 Ctrl-C снимает подключение или кончается трассировкой; `--going` печатает номер отказанного сопряжения — установщик
 молча повторяет мёртвую команду вместо вопроса.
 """
@@ -39,6 +40,8 @@ CMD = f"curl -fsSL https://example.org/i.sh | sudo bash -s -- --join {TOKEN}"
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=timezone(timedelta(hours=3)))
 UNTIL = Moment("2026-11-29T13:07:00+03:00")
 RULE = cli.RULE
+SLOT_NAME = "Office"
+BOT_HANDLE = "awg_gw_bot"
 
 
 def P(phase: str, code: str = "", left: int | None = None, *, why: str = "", refused_why: str = "",
@@ -114,8 +117,8 @@ def _admin(rig: Rig) -> None:
     rig.assembled.of("identity").api.admin_put([BindingRef(provider="telegram", subject="1", label="", handle="")])
 
 
-def _named(rig: Rig, monkeypatch, *, slot: str | None = "Офис", bot: str | None = "awg_gw_bot") -> None:
-    """Что ответят чтения итога; `None` — чтение отказывает."""
+def _named(rig: Rig, monkeypatch, *, slot: str | None = SLOT_NAME, bot: str | None = BOT_HANDLE) -> None:
+    """Имя слота для итога и ответ адаптера, если итог ошибочно его запросит; `None` — чтение отказывает."""
     def fail():
         raise ApiError("failed", {"why": "io"})
     chan = rig.assembled.of("gw.channel").api
@@ -174,7 +177,9 @@ def test_each_change_is_printed_once_and_equal_polls_print_nothing(rig, monkeypa
     assert sum("2" in ln and ln.startswith("[awg-bot]") and "1234" not in ln for ln in run.lines) == 1
     tail = run.lines[-4:]
     assert len(set(tail)) == 4, "фаза напечатана дважды"
-    assert "Офис" in tail[-1] and "@awg_gw_bot" in tail[-1]
+    assert tail[-1] == cli._DONE_NAMED.format(name=SLOT_NAME)
+    assert run.lines.count(cli._LINKED) == 1
+    assert all(m != "channels.telegram.adapter" for m, _ in run.link.frames)
 
 
 def _tries(run: Run) -> list[str]:
@@ -232,20 +237,22 @@ def test_each_phase_after_the_code_is_one_line(rig, monkeypatch, capsys):
     run = _run(rig, capsys)
     phase_lines = [ln for ln in run.lines if ln.startswith("[awg-bot]")]
     assert run.rc == agentcli.RC_OK and len(phase_lines) == len(set(phase_lines)) >= 4, run.lines
+    assert phase_lines.count(cli._LINKED) == 1
 
 
-@pytest.mark.parametrize("slot, bot", [(None, "awg_gw_bot"), ("Офис", None), (None, None), ("Офис", "")],
-                         ids=["no_slot", "bot_read_failed", "neither", "bot_not_named_yet"])
-def test_the_result_without_an_answer_has_no_tail_and_no_negative_fact(rig, monkeypatch, capsys, slot, bot):
+@pytest.mark.parametrize("slot, bot", [(None, BOT_HANDLE), (SLOT_NAME, None), (None, None), (SLOT_NAME, ""),
+                                       (SLOT_NAME, BOT_HANDLE)],
+                         ids=["no_slot", "bot_read_failed", "neither", "bot_not_named_yet", "both_named"])
+def test_the_result_names_only_the_slot_without_reading_the_adapter(rig, monkeypatch, capsys, slot, bot):
     _admin(rig)
     _named(rig, monkeypatch, slot=slot, bot=bot)
     _script(rig, monkeypatch, Script(P("done")))
     run = _run(rig, capsys)
     assert run.rc == agentcli.RC_OK and not run.err
     last = run.lines[-1]
-    assert ("Офис" in last) == (slot is not None)
-    assert ("@" in last) == bool(bot)
-    assert "не узнать" not in last and "нет" not in last.split()
+    assert last == (cli._DONE_NAMED.format(name=slot) if slot else cli._DONE)
+    assert BOT_HANDLE not in last and "@" not in last
+    assert all(m != "channels.telegram.adapter" for m, _ in run.link.frames)
 
 
 # ── итоговые коды ───────────────────────────────────────────────────────────

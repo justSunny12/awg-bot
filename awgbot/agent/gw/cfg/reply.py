@@ -39,7 +39,7 @@ _BACK: Final[Mapping[ApplyBack, tuple[SectionName, ...]]] = {
 class Outcome:
     """Итог документа по разделам; `changed` — что сменилось (заголовок итога: разделы, а вместо `env` — строки юнита
     строчными именами ключей), `notes` — пояснения;
-    `finished` — документ довёл сопряжение; `unreverted` — разделы из `failed`, чьё прежнее значение не вернулось
+    `unreverted` — разделы из `failed`, чьё прежнее значение не вернулось
     (серверу — только с окончательным отказом: при `retry` состояние переходное, документ придёт снова);
     `owed` — итог env + link остался за долгом перевыставления: файлы стоят как в документе, обвязка по ним не
     подтверждена (отказ перевыставления при пустом `changed` или `retry{still_applying}`) — окончательное «применено»
@@ -51,7 +51,6 @@ class Outcome:
     changed: list[str] = field(default_factory=list)
     notes: list[Note] = field(default_factory=list)
     retry: bool = False
-    finished: bool = False
     unreverted: list[SectionName] = field(default_factory=list)
     owed: bool = False
 

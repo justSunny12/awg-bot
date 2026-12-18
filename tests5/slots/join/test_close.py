@@ -1,5 +1,5 @@
 """Заявка сопряжения без шлюза на связи: ввод кода до прихода шлюза, отмена, вышедший срок, неудачный возврат
-линка, перезапуск агента посреди сопряжения, бот шлюза до кода (`join_wait`, `join_code`, `join_cancel`,
+линка, перезапуск агента посреди сопряжения (`join_wait`, `join_code`, `join_cancel`,
 такт `slots.terms`).
 
 Цена ошибки: код, введённый раньше прихода шлюза, сжигает попытку или «принимается»; отменённая заявка
@@ -9,14 +9,10 @@
 """
 from __future__ import annotations
 
-import pytest
-
 from awgbot.agent.slots import model as m
-from awgbot.proto.errors import ApiError
 
-from .._make import link_name, why
-from ._make import JOIN_TTL_S, UNDO_NEW_FIRST, accepted, link_steps, secrets_in, \
-    tx_open
+from .._make import link_name
+from ._make import JOIN_TTL_S, UNDO_NEW_FIRST, accepted, link_steps, tx_open
 
 PROGRESS = "evt_gateway_join_progress"
 FAILED = "evt_gateway_join_failed"

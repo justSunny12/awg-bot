@@ -6,7 +6,7 @@
     eventq = eventq_build.build(base, queue=queue, mailer=mailer, presence=presence, dialog=dialog,
                                 identity=identity.api)
     …
-    mailer.put(mail_serves.Mailer(mail.api, egress, words))     # сервер и шлюз
+    mailer.put(mail_serves.Mailer(mail.api, words))             # сервер
     presence.put(eventq_serves.Always())                         # сервер; шлюз — gw/mon/serves.py::Presence
     dialog.put(telegram_serves.Dialog(telegram.api))             # во всех ролях
 

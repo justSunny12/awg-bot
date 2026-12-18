@@ -7,7 +7,6 @@
 """
 from __future__ import annotations
 
-from awgbot.agent.slots import model as m
 from awgbot.agent.wire.gwchan import doc
 
 from ._make import Sess, first_doc

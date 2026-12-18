@@ -231,3 +231,15 @@ def test_secrets_of_a_document_reach_neither_events_nor_answers(rig):
     rig.send(document(gen=8, uplink=MOVED_UPLINK))
     told = repr([(e.kind, e.fields) for e in rig.events.emitted]) + repr(rig.scene.acks())
     assert "PrivateKey" not in told, told
+
+
+def test_the_document_that_ends_the_pairing_still_tells_an_uplink_that_did_not_stand(rig):
+    # повторное подключение того же шлюза: разделы совпали, аплинк документа не встал — пояснение не глушится тем,
+    # что этот документ довёл сопряжение (говорит о шлюзе только сервер, другого слова не будет)
+    rig.scene.phase = "linked"
+    rig.scene.up_put = UplinkPut(state="refused", why="no_handshake", detail="DUMMY")      # type: ignore[arg-type]
+    ack = rig.send(document(gen=5, uplink=MOVED_UPLINK))
+    assert ack is not None and "uplink" in ack.failed, ack
+    assert rig.scene.phase == "done", "документ на постоянных ключах не довёл сопряжение"
+    [ev] = rig.events.of(APPLIED)
+    assert ev.fields["sections"] == [] and note_codes(ev.fields) == ["uplink_refused"], ev.fields

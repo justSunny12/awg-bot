@@ -42,10 +42,10 @@ def test_the_fake_net_records_and_fails_on_word():
 
 def test_the_ports_answer_by_the_word_of_the_test():
     p, d = _make.Presence(own=False), _make.Dialog(None)
-    mail, out = _make.Letters(ok=False), _make.Egress(ready=False)
+    mail = _make.Letters(ok=False)
     assert (p.own(), d.adapter()) == (False, None)
-    assert (mail.alert("t", ""), out.ready()) == (False, False)
-    assert mail.sent == [("t", "")] and out.asked == 1
+    assert mail.alert("t", "") is False
+    assert mail.sent == [("t", "")]
 
 
 def test_the_fake_net_and_words_keep_to_the_protocols_of_the_module():

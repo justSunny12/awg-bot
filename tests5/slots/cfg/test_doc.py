@@ -5,8 +5,7 @@ from awgbot.agent.slots.cfg import desired
 from awgbot.agent.wire.gwchan import check_conf, doc, prints, wgconf
 
 from .._make import SERVER_HOST, link_of
-from ._make import (CLIENT_SUBNET, MAIL, Sess, device_pub, first_doc, mail_on, section_prints,
-                    uplink_text)
+from ._make import CLIENT_SUBNET, Sess, device_pub, first_doc, section_prints, uplink_text
 
 
 def _doc(w, n=1, **slot):
@@ -124,16 +123,15 @@ def test_the_admin_section_is_the_descriptor_of_the_admin(w):
 def test_the_document_print_is_the_print_of_its_sections(w):
     """Поле `hash` — `doc_print` от отпечатков разделов по их каноническому тексту: им шлюз называет в снимке, что
     стоит, и иначе сервер слал бы документ без конца."""
-    mail_on(w)
     d = _doc(w)
     assert d.hash == prints.doc_print(section_prints(d))
 
 
-def test_document_has_no_bot_or_mail_with_any_mailbox(w):
+def test_document_has_no_bot_or_mail_even_with_server_mail_fallback(w):
     w.usable_slot(1)
     ctx = w.built.api._ctx
-    for mailbox in (None, MAIL):
-        w.low.mail.reset("secret").answer("secret", mailbox)
+    for fallback in (False, True):
+        w.low.server_conf["notifications.email_fallback"] = fallback
         with ctx.store.snapshot():
             want = desired.want(ctx, ctx.store.rows.get(1))
         assert not {"bot", "mail"} & want.sections.keys()

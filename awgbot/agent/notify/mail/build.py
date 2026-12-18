@@ -1,11 +1,10 @@
 """build.py — сборка модуля notify.mail (как его собирает роль — `roles/server.py`).
 
-Исполнения: порт `notify.eventq.Mailer` — `serves.Mailer` над `Built.api`, своим местом `egress` и словами писем
-(тот же объект `words`); свой порт `Egress` на сервере — `serves.Always`, на шлюзе — `gw/mon/serves.py::Egress`.
+Исполнения: порт `notify.eventq.Mailer` — `serves.Mailer` над `Built.api` и словами писем
+(тот же объект `words`).
 
 Аргументы (договор сборки сверх общего вида):
 - `net` — сеть модуля (`_net.Smtp()`; тестам — подставная по протоколу `_net.Net`);
-- `egress` — место своего порта: его берёт почтальон очереди (`serves.Mailer`), модуль сам — нет;
 - `words` — поставщик слов писем модуля (`_words.Words`: пробное письмо, тема и тело письма по
   событию) — модуль слов `render/mail.py`; тот же объект получает почтальон;
 - `copies` — каталог резервных копий (у сервера — тот же, что у `backups`): вложения `send` — только его файлы;
@@ -23,11 +22,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Final
 
-from awgbot.agent.kernel.wiring import Base, Bind, Built, Remark
+from awgbot.agent.kernel.wiring import Base, Built, Remark
 from awgbot.agent.notify.mail._net import Net
 from awgbot.agent.notify.mail._words import Words
 from awgbot.agent.notify.mail.api import Api
-from awgbot.agent.notify.mail.needs import Egress
 from awgbot.agent.notify.mail.model import FALLBACK
 from awgbot.agent.notify.mail.ops import Mail
 from awgbot.agent.notify.mail.store import Store
@@ -39,7 +37,7 @@ RESUME_BROKEN: Final = "mail_resume_broken"
 RESUME_BROKEN_RANK: Final = 1000
 
 
-def build(base: Base, *, net: Net, egress: Bind[Egress], words: Words, copies: str | Path | None = None) -> Built[Api]:
+def build(base: Base, *, net: Net, words: Words, copies: str | Path | None = None) -> Built[Api]:
     ops = Mail(store=Store(base.kernel, strict=base.strict), conf=base.conf, clock=base.clock, net=net, words=words,
                copies=Path(copies) if copies is not None else None)
 

@@ -24,7 +24,7 @@ from awgbot.agent.slots.model import (DEVICE, FILTER, JOIN_TRIES, JOINED, NO_ADM
                                       Candidate, Code, Issued, Join as JoinView, JoinClosed, JoinId, JoinKind,
                                       JoinPeek, JoinResult, JoinVerdict, JoinWait, SlotId)
 from awgbot.agent.wire import sas
-from awgbot.agent.wire.gwchan.kinds import Json, Message
+from awgbot.agent.wire.gwchan.kinds import Message
 from awgbot.core.link.model import SlotLink
 from awgbot.proto.errors import ApiError, invalid
 

@@ -46,7 +46,6 @@ TABLE: dict[str, tuple[type, ...]] = {
     "notify.eventq.presence": (eventq_serves.Always,),
     "notify.eventq.dialog": (telegram_serves.Dialog,),
     "notify.eventq.sources": (slots_serves.Sources,),
-    "notify.mail.egress": (mail_serves.Always,),
     "users.dependents": (devices_serves.Dependents, blocks_serves.Dependents, traffic_serves.Dependents,
                          subscription_serves.Dependents, routing_serves.Dependents),
     "blocks.pauses": (subscription_serves.Pauses,),
@@ -68,9 +67,9 @@ TABLE: dict[str, tuple[type, ...]] = {
     "routing.provisioning": (backups_serves.Provisioning,),
     "firewall.sshd": (sshaccess_serves.Sshd,),
 }
-# Исполнение своего же модуля законно только там, где верхнего нет по природе: «всегда» очереди событий и почты
-# (на сервере присутствие и выход наружу не проверяются) и владельцы настроек — сборка над всеми модулями роли.
-SAME_LAYER = frozenset({"notify.eventq.presence", "notify.mail.egress", "settings.owners"})
+# Исполнение своего же модуля законно только там, где верхнего нет по природе: «всегда» очереди событий
+# (на сервере присутствие не проверяется) и владельцы настроек — сборка над всеми модулями роли.
+SAME_LAYER = frozenset({"notify.eventq.presence", "settings.owners"})
 
 
 @pytest.fixture

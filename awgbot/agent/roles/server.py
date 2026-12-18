@@ -23,7 +23,7 @@ from awgbot.agent.kernel.wiring import AssemblyError, Base, Bind, Built, Plug, S
 from awgbot.agent.migration import build as migration_build, serves as migration_serves
 from awgbot.agent.migration._host import core as migration_core
 from awgbot.agent.notify.eventq import build as eventq_build, needs as eventq_needs, serves as eventq_serves
-from awgbot.agent.notify.mail import build as mail_build, needs as mail_needs, serves as mail_serves
+from awgbot.agent.notify.mail import build as mail_build, serves as mail_serves
 from awgbot.agent.notify.mail._net import Smtp
 from awgbot.agent.peers import build as peers_build, needs as peers_needs, serves as peers_serves
 from awgbot.agent.peers._host import core as peers_core
@@ -92,8 +92,7 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
                                 identity=identity.api, sources=sources,
                                 # чьи записи шлюз вправе прислать: модули его роли, у которых есть события
                                 foreign=tuple(d.name for d in defs("gateway") if d.events is not None))
-    egress: Bind[mail_needs.Egress] = Bind("notify.mail.egress")
-    mail = mail_build.build(of("notify.mail"), net=Smtp(), egress=egress, words=mail_words, copies=copies)
+    mail = mail_build.build(of("notify.mail"), net=Smtp(), words=mail_words, copies=copies)
     ui: Plug[telegram_api.Ui] = Plug(telegram_serves.NoUi())
     telegram = telegram_build.build(of(telegram_build.NAME), host=telegram_core.Core(host), ui=ui, ui_dir=data / telegram_build.UI_WAIT)
     health = health_build.build(of("health"), host=health_core.Core(host))
@@ -161,10 +160,9 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     invites.put(people_serves.Invites(people.api))
     handovers.put(devices_serves.Handovers(devices.api))
     admin_profile.put(users_serves.AdminProfile(users.api))
-    mailer.put(mail_serves.Mailer(mail.api, egress, mail_words))
+    mailer.put(mail_serves.Mailer(mail.api, mail_words))
     presence.put(eventq_serves.Always())
     dialog.put(telegram_serves.Dialog(telegram.api))
-    egress.put(mail_serves.Always())
     dependents.put((devices_serves.Dependents(devices.api), blocks_serves.Dependents(blocks.api),
                     traffic_serves.Dependents(traffic.api), subscription_serves.Dependents(subscription.api),
                     routing_serves.Dependents(routing.api)))

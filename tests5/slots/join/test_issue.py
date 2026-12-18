@@ -19,8 +19,8 @@ from awgbot.proto.release import VERSION
 from tests5.kit import refused
 
 from .._make import SERVER_HOST, link_name, link_of, sides, why
-from ._make import (JOIN_REPO, JOIN_TTL_S, UNDO_NEW_FIRST, UNDO_NEW_NEXT, expires_moment, expires_unix, fields, link_steps,
-                    secrets_in, three_slots, token_of)
+from ._make import (JOIN_REPO, UNDO_NEW_FIRST, UNDO_NEW_NEXT, expires_moment, expires_unix, fields, link_steps,
+                    secrets_in, token_of)
 
 PROGRESS = "evt_gateway_join_progress"
 

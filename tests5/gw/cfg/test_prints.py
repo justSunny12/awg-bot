@@ -12,7 +12,6 @@ from ._make import ADMIN, ENV, STANDING_UPLINK, document, env_fact, link_conf
 
 
 def test_the_prints_describe_what_stands_on_the_gateway(rig):
-    s = rig.scene
     got = rig.api.prints(env_fact(rig.scene.env), rig.scene.gwhost.plumbing()).prints
     assert got.get("env") == prints.env_print(ENV), got
     assert got.get("link") == prints.link_print(link_conf()), got

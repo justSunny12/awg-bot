@@ -17,7 +17,7 @@ from . import _make
 
 @pytest.fixture
 def st(tmp_path):
-    stand = _make.mail_stand(tmp_path, net=_make.FakeNet(), egress=_make.Egress(ready=True))
+    stand = _make.mail_stand(tmp_path, net=_make.FakeNet())
     stand.act_as("telegram:100200300")
     return stand
 

@@ -14,7 +14,7 @@
   `identity.admin()`, `channels.telegram.adapter()`; сторона хоста —
   `host.awg_gen` (`module_built` — тег модуля); юнит обвязки для первого такта — `gw.host.unit()` (`Scene.link_unit`;
   монотонные часы сборки — `Scene.monotonic`, по умолчанию `FakeClock.monotonic`);
-- порты, которые модуль исполняет: `notify.eventq.Presence` (`own`, `absent`) и `notify.mail.Egress` (`ready`).
+- порт, который модуль исполняет: `notify.eventq.Presence` (`own`, `absent`).
 
 Сборка — по докстроке `gw/mon/build.py` (на стыке правится только этот файл):
 - `gw.mon.build.build(base, **соседи)`: имена аргументов — `gwhost`, `channel`, `sshaccess`, `lan`, `own`, `svc`,
@@ -27,7 +27,7 @@
   монитор не открывает сокетов сам (сеть в `tests5` закрыта — попытка соединения валит тест). К нескольким целям
   монитор ходит разом (потоками) и берёт первый ответ — `rounds()` считает пробы, а не соединения, и стенд после
   такта дожидается потоков пробы (`settle`): иначе запоздавшее соединение попало бы в счёт следующего такта;
-- исполнения портов строятся над исполнителем `Api` сборки: `gw/mon/serves.py::Presence(api)`, `::Egress(api)`;
+- исполнения портов строятся над исполнителем `Api` сборки: `gw/mon/serves.py::Presence(api)`;
 - признак «улика выхода» — счётчики линка из `gw.host.observed(probe)` (`Link.rx/tx`; ответы пользователям — `tx`,
   спрос — `rx`), собственные байты канала — `gw.channel.traffic()`;
 - `gw.channel.snapshot_put` — подставным соседом `fake(gw.channel.Api)` (снимок сверяется видом значения);

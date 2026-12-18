@@ -6,15 +6,13 @@ from awgbot.agent.wire.gwchan import doc
 from awgbot.agent.wire.gwchan.reasons import Reason
 
 from .._make import moment
-from ._make import Sess, applied_cfg, doc_of, first_doc, mail_on, section_prints, settled
+from ._make import Sess, applied_cfg, doc_of, section_prints
 
 SLOT1 = {"id": 1, "name": "Pi1"}                 # поле `slot` события — ссылка `{id, name}` (вид `slot` каталога)
 
 
-def _open(w, *, mail=False, n=1):
+def _open(w, *, n=1):
     """Слот на связи с полученным документом."""
-    if mail:
-        mail_on(w)
     w.usable_slot(n)
     s = Sess(w, n)
     s.snap(cfg={"gen": 0})
@@ -91,7 +89,7 @@ def test_a_temporary_refusal_does_not_stick_under_the_next_answer(w):
     """Временный отказ ответом не считается: «документ целиком» из ответа с `retry` не держится под следующим
     ответом на тот же документ — ни строкой «не применил», ни запретом доставки (иначе документ не ушёл бы больше
     никогда)."""
-    s, d = _open(w, mail=True)
+    s, d = _open(w)
     p = section_prints(d)
     s.ack(d, failed={"*": Reason("busy", n=5)}, retry=True)
     s.settle()

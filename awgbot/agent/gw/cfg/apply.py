@@ -91,7 +91,7 @@ def run(ctx: Ctx, body: Body) -> Outcome:
 
     if "env" in out.applied:
         # документ применён на постоянных ключах (env есть в каждом, конфиг линка едет, только если расходится)
-        out.finished = _doc_applied(ctx)
+        _doc_applied(ctx)
     _commit(ctx, out, name, got)
     return out
 
@@ -106,18 +106,17 @@ def _rejected(ctx: Ctx, out: Outcome, e: check.CfgRefused) -> None:
     out.failed["*"] = reply.reason(e.code, k=key)
 
 
-def _doc_applied(ctx: Ctx) -> bool:
+def _doc_applied(ctx: Ctx) -> None:
     try:
-        return ctx.join.doc_applied()
+        ctx.join.doc_applied()
     except (HostRefused, ApiError) as e:
         log.warning("шлюз: конец сопряжения не отмечен: %s", e)
-        return False
 
 
 def _commit(ctx: Ctx, out: Outcome, name: str | None, got: doc.Doc) -> None:
-    """Памятка документа и его итог — одной записью. Итог — только если что-то сменилось или есть пояснения; при завершении сопряжения без смены разделов итога нет."""
+    """Памятка документа и его итог — одной записью. Итог — только если что-то сменилось или есть пояснения (и
+    документом, доведшим сопряжение: пояснение «аплинк не встал» администратору нужно и тогда)."""
     changed = list(out.changed) if out.changed and not out.failed else []
-    quiet = out.finished and not out.changed
     states = _states(out, got)
     with ctx.store.tx():
         rec = ctx.store.doc()
@@ -128,7 +127,7 @@ def _commit(ctx: Ctx, out: Outcome, name: str | None, got: doc.Doc) -> None:
         rec["sections"] = [[s, st] for s, st in states]
         owed.decided(rec, out, got.link is not None)
         ctx.store.doc_put(rec)
-        if (changed or out.notes) and not quiet:
+        if changed or out.notes:
             notes = [reply.note_fields(n) for n in out.notes]
             ctx.events.emit(ev.evt_gateway_cfg_applied, "", {"sections": changed, "notes": notes})
 

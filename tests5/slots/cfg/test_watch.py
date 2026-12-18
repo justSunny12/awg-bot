@@ -7,7 +7,7 @@ from awgbot.agent.slots import model as m
 from awgbot.agent.slots.cfg import desired
 from awgbot.agent.wire.gwchan import doc
 
-from ._make import MAIL, Sess, first_doc, mail_on, settled
+from ._make import Sess, first_doc, settled
 
 
 def _doc(w, n=1):
@@ -109,9 +109,7 @@ def test_a_changed_setting_goes_with_the_delivery_tick(w):
 
 
 def test_watch_never_carries_the_server_mail_fallback(w):
-    mail_on(w)
     w.low.server_conf["notifications.email_fallback"] = True
-    w.low.mail.reset("fallback_on").answer("fallback_on", True)
     d = _doc(w)
     assert d.watch is not None
     assert "notifications.email_fallback" not in d.watch

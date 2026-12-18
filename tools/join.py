@@ -26,7 +26,6 @@ import time
 from datetime import datetime
 from typing import Callable, Final, Mapping, cast
 
-from awgbot.agent.channels.telegram import api as tg_api
 from awgbot.agent.gw.channel import api as chan_api
 from awgbot.agent.gw.join import api as join_api
 from awgbot.agent.gw.join.model import OPEN, Progress
@@ -56,6 +55,9 @@ _GONE: Final = ("сервер AWG не отвечает по этой коман
                 "боте сервера AWG")
 _DAMAGED: Final = "команда подключения повреждена — скопируй её из бота сервера AWG целиком"
 _INTERRUPTED: Final = "[awg-bot] подключение продолжается в агенте; ход — sudo awg-bot status"
+_LINKED: Final = "[awg-bot] получаю настройки шлюза: аплинк, обвязка…"
+_DONE: Final = "[awg-bot] ✅ Готово: шлюз подключён."
+_DONE_NAMED: Final = "[awg-bot] ✅ Готово: шлюз «{name}» подключён."
 _LINK_UP: Final = "[awg-bot] линк до сервера AWG поднят по команде подключения — жду ответа…"
 
 
@@ -118,18 +120,12 @@ def _begin_refused(e: RemoteError, link: agentcli.Keyed) -> str:
 
 
 def _done(link: agentcli.Keyed) -> str:
-    """Итог: имя слота и бот шлюза — существующими чтениями. Не узнали — строка без них, а не «бота нет»."""
+    """Итог с именем слота, если его удалось узнать."""
     try:
         name = cast(chan_api.Api, agentcli.of(chan_api.Api, "gw.channel", link)).server().slot_name
     except RemoteError:
         name = ""
-    try:
-        handle = cast(tg_api.Api, agentcli.of(tg_api.Api, "channels.telegram", link)).adapter().handle
-    except RemoteError:
-        handle = ""
-    who = f"шлюз «{name}»" if name else "шлюз"
-    tail = f" Открой бота шлюза @{handle} и нажми «Запустить»" if handle else ""
-    return f"[awg-bot] ✅ Готово: {who} подключён.{tail}"
+    return _DONE_NAMED.format(name=name) if name else _DONE
 
 
 class _Follow:
@@ -157,7 +153,7 @@ class _Follow:
             elif got.phase == "keyed":
                 _p("[awg-bot] постоянные ключи приняты — ставлю обвязку шлюза (на свежем хосте — несколько минут)…")
             elif got.phase == "linked":
-                _p("[awg-bot] получаю настройки шлюза: аплинк, бот шлюза, обвязка…")
+                _p(_LINKED)
         if got.phase == "keyed" and got.why == "plumbing" and not self._plumbing:
             self._plumbing = True
             _p(f"[awg-bot] обвязка не встала: {got.detail or '?'} — повторяю раз в минуту, пока не встанет")

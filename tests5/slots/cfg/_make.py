@@ -7,7 +7,7 @@
   `doc_print`); тело и разбор — `doc.build`/`doc.parse`, ответ шлюза — `doc.ack_build`;
 - нужды от нижних: `configs.of_gateway(device)` (текст уже в форме аплинка),
   `configs.own_host/server_name/keepalive`, `resolver.users()`, `peers.params(iface)`, `peers.ifaces()`,
-  `identity.admin()`, `notify.mail.secret()`, `devices.admin_addresses()`;
+  `identity.admin()`, `devices.admin_addresses()`;
 - снимок — слова `snap`/`delta` (`snapshot.sanitize`: `null` — «поле исчезло»), разрыв нумерации — `ask{snap}`;
 - копия настроек — поля `keep_*` в `hello`, слова `keep`, `keep_ok`, `keep_none`, `keep_back`; свои списки —
   `own_ev`/`own_set`; службы — `svc`/`peer_svc`; фиды — `lists`, `lists_part`, `lists_ok` (`link.feeds_hash`).
@@ -38,7 +38,6 @@ from typing import Any, Mapping, Sequence
 import pytest
 
 from awgbot.agent.configs.model import Config
-from awgbot.agent.notify.mail.model import Draft
 from awgbot.agent.peers.model import Params
 from awgbot.agent.resolver.model import Users
 from awgbot.agent.wire import envelope
@@ -55,8 +54,6 @@ BARRIER = "0badc0de"                            # метка точки свер
 CLIENT_SUBNET = "10.8.0.0/24"
 OWN_RESOLVER = "10.8.0.1"
 ADAPTERS = [{"p": "telegram", "handle": "gw_one_bot", "name": "Gw one"}]
-MAIL = Draft(login="box@example.org", password="DUMMY-mail-password", imap_host="imap.example.org", imap_port=993,
-             smtp_host="smtp.example.org", smtp_port=465)
 STITCH = "транспорт канала не подключён: место — Gw.transport общего стенда"
 
 
@@ -288,10 +285,6 @@ def device_pub(device: Any, w: Any = None) -> str:
     return pubkey_of(device_priv(device, w))
 
 
-def mail_on(w: Slots) -> None:
-    w.low.mail.reset("secret").answer("secret", MAIL)
-
-
-__all__ = ["ADAPTERS", "BARRIER", "CLIENT_SUBNET", "MAIL", "OWN_RESOLVER", "Sess", "Stand", "applied_cfg",
-           "bundle_of", "device_priv", "device_pub", "doc_of", "first_doc", "knock", "mail_on", "program_lower",
+__all__ = ["ADAPTERS", "BARRIER", "CLIENT_SUBNET", "OWN_RESOLVER", "Sess", "Stand", "applied_cfg",
+           "bundle_of", "device_priv", "device_pub", "doc_of", "first_doc", "knock", "program_lower",
            "section_prints", "settled", "uplink_text", "zblob_of"]

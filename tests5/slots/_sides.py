@@ -21,7 +21,6 @@ from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Boot
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.notify.eventq import api as eventq_api
-from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Head, Iface, Live, Opt, Params
 from awgbot.agent.resolver import api as resolver_api
@@ -174,7 +173,7 @@ SERVER_ZONE = "Europe/Moscow"
 
 
 class Lower:
-    """Подставные `peers`, `health`, `notify.mail`, `notify.eventq`, `settings`, `channels.telegram`, `resolver`, `configs` с ответами
+    """Подставные `peers`, `health`, `notify.eventq`, `settings`, `channels.telegram`, `resolver`, `configs` с ответами
     по умолчанию из полей стенда (тест меняет поле — меняется ответ)."""
 
     def __init__(self) -> None:
@@ -193,9 +192,6 @@ class Lower:
         self.peers.answer_with("live_addrs", lambda iface: [a for h in self.heads if h.name == iface for a in h.addrs])
         self.health = fake(health_api.Api, "health.Api")
         self.health.answer_with("boot", lambda: self.boot)
-        self.mail = fake(mail_api.Api, "notify.mail.Api")
-        self.mail.answer("secret", None)
-        self.mail.answer("fallback_on", False)
         self.eventq = fake(eventq_api.Api, "notify.eventq.Api")
         self.eventq.answer("adopt", "put")
         self.eventq.answer("forget", 0)

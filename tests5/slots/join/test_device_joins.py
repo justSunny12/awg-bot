@@ -62,7 +62,6 @@ def _connected(w, **kw):
 
 
 def test_a_failed_acceptance_leaves_no_new_device_and_spends_no_attempt(w, monkeypatch):
-    ctx = _ctx(w)
     j, gw, _s, eph = _connected(w)
     before = _ids(w)
 

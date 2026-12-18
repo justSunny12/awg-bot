@@ -11,9 +11,8 @@
   интерфейса (`own_channel_by`) и повод ожидания «коммит `identity`» (`Queue.wake_on`) называет очереди сам
   модуль шагом старта `notify.eventq.channel`;
 - исполнения портов: `notify.eventq.serves.Always()` (сервер: свой канал есть всегда),
-  `notify.mail.serves.Mailer(mail_api, egress, words)`,
-  `notify.mail.serves.Always()`;
-- `notify.mail.build.build(base, *, net, egress, words, copies)`: сеть почты — по протоколу `notify/mail/_net.Net`
+  `notify.mail.serves.Mailer(mail_api, words)`;
+- `notify.mail.build.build(base, *, net, words, copies)`: сеть почты — по протоколу `notify/mail/_net.Net`
   (`FakeNet` ниже: вход, отправка, чтение непрочитанного; отказ — `_net.NetError`), слова писем — поставщик по
   протоколу `notify/mail/_words.Words` (`FakeWords` ниже), `copies` — каталог резервных копий (вложения).
 """
@@ -29,7 +28,6 @@ from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.events import Queue
 from awgbot.agent.kernel.wiring import Base, Bind, Built, Start
 from awgbot.agent.notify.eventq import needs as eventq_needs
-from awgbot.agent.notify.mail import needs as mail_needs
 from awgbot.agent.roles import SERVER_ORDER
 from tests5.kit import DictConf, FakeClock, ManualSched, bound, fake, kernel_db, module_def
 
@@ -262,29 +260,15 @@ class FakeWords:
         return f"{text}\n[queued_at={queued_at}]"
 
 
-class Egress:
-    """Порт `notify.mail.Egress` — по слову теста."""
-
-    def __init__(self, ready: bool = True) -> None:
-        self.is_ready = ready
-        self.asked = 0
-
-    def ready(self) -> bool:
-        self.asked += 1
-        return self.is_ready
-
-
-def mail_stand(tmp_path: Path, *, net: FakeNet | None = None, egress: Egress | None = None, role: str = "server",
+def mail_stand(tmp_path: Path, *, net: FakeNet | None = None, role: str = "server",
                settings: dict[str, object] | None = None, copies: Path | None = None) -> Any:
-    """Модуль `notify.mail` его сборкой; `st.egress_place` и `st.words` — то, что сборка отдаёт и почтальону
+    """Модуль `notify.mail` его сборкой; `st.words` — поставщик слов почтальону
     очереди (`mailer_of`)."""
     from awgbot.agent.notify.mail import build as mail_build
     from tests5.kit import stand
-    place: Bind[Any] = bound(egress or Egress(), "notify.mail.egress")
     words = FakeWords()
     st = stand(mail_build.build, "notify.mail", tmp_path, role=role, settings=settings,   # type: ignore[arg-type]
-               net=net or FakeNet(), egress=place, words=words, copies=copies)
-    st.egress_place = place                               # type: ignore[attr-defined]
+               net=net or FakeNet(), words=words, copies=copies)
     st.words = words                                      # type: ignore[attr-defined]
     return st
 
@@ -292,13 +276,7 @@ def mail_stand(tmp_path: Path, *, net: FakeNet | None = None, egress: Egress | N
 def mailer_of(st: Any) -> eventq_needs.Mailer:
     """Исполнение порта `notify.eventq.Mailer` модулем почты (`mail/serves.py::Mailer`) — как его ставит сборка."""
     from awgbot.agent.notify.mail import serves as mail_serves
-    made: eventq_needs.Mailer = mail_serves.Mailer(st.api, st.egress_place, st.words)
-    return made
-
-
-def mail_always() -> mail_needs.Egress:
-    from awgbot.agent.notify.mail import serves as mail_serves
-    made: mail_needs.Egress = mail_serves.Always()
+    made: eventq_needs.Mailer = mail_serves.Mailer(st.api, st.words)
     return made
 
 
@@ -308,6 +286,6 @@ def eventq_always() -> eventq_needs.Presence:
     return made
 
 
-__all__ = ["ADAPTER", "BOT", "CLI", "CHANNEL_STEP", "Dialog", "Egress", "FakeNet", "FakeWords", "Letters", "NUMBER",
+__all__ = ["ADAPTER", "BOT", "CLI", "CHANNEL_STEP", "Dialog", "FakeNet", "FakeWords", "Letters", "NUMBER",
            "NetFail", "OTHER_ADAPTER", "People", "Presence", "QueueStand", "binding", "channel_step",
-           "eventq_always", "mail_always", "mail_stand", "mailer_of", "participant", "queue_stand"]
+           "eventq_always", "mail_stand", "mailer_of", "participant", "queue_stand"]

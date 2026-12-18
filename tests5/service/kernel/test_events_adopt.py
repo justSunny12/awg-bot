@@ -56,6 +56,14 @@ urgency = "critical"
 ttl = "none"
 mail_always = true
 
+[evt_gateway_access_once]
+owner = "agent.gw.mon"
+side = "gateway"
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+dedup = "access"
+mail_always = true
 [evt_gateway_alarm]
 owner = "agent.gw.mon"
 side = "gateway"
@@ -506,6 +514,13 @@ def test_the_server_writes_the_letter_always_for_a_source_row_after_the_commit(w
     assert w.letters == [""], "письмо «всегда» по строке шлюза не ушло"
     assert w.take(1, "a", "evt_gateway_access") == "known"
     assert w.letters == [""], "повтор слова шлюза — второе письмо"
+
+
+def test_the_same_event_still_waiting_writes_no_second_letter_always(w):
+    w.mail()
+    assert w.take(1, "a", "evt_gateway_access_once") == "put"
+    assert w.take(1, "b", "evt_gateway_access_once") == "same"
+    assert w.letters == [""], "такое же ждущее событие шлюза — второе письмо «всегда»"
 
 
 def test_a_rolled_back_receipt_writes_no_letter_always(w):

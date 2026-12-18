@@ -1,8 +1,7 @@
-"""Ящик установки (`notify.mail`): учётная запись, проверка входа, письма, порты `Egress` и `Mailer`.
+"""Ящик установки (`notify.mail`): учётная запись, проверка входа, письма, порт `Mailer`.
 
 Цена ошибки: пароль ящика уходит в ответ, отказ или журнал; ответ почтового сервера с паролем
 показывается в чате как есть; аварии на e-mail включаются без ящика и молчат, когда Telegram лежит;
-шлюз без выхода наружу копит минутные попытки письма; тема письма шлюза зависит от того, работает ли его бот;
 неудачная отправка не видна в отметке проверки, и администратор думает, что ящик рабочий.
 """
 from __future__ import annotations
@@ -32,13 +31,8 @@ def net():
 
 
 @pytest.fixture
-def egress():
-    return _make.Egress(ready=True)
-
-
-@pytest.fixture
-def st(tmp_path, net, egress):
-    stand = _make.mail_stand(tmp_path, net=net, egress=egress)
+def st(tmp_path, net):
+    stand = _make.mail_stand(tmp_path, net=net)
     stand.act_as("telegram:100200300")
     return stand
 
@@ -57,7 +51,7 @@ def _no_password(*things: object) -> None:
 # ── учётная запись ───────────────────────────────────────────────────────────
 
 def test_without_a_box_reads_say_so_and_sending_is_refused(st):
-    assert st.api.box() is None and st.api.secret() is None
+    assert st.api.box() is None
     assert st.api.last_check().state == "none"
     assert st.api.resume_where().address == ""
     err = _refusal(st.api.send_test)
@@ -69,12 +63,15 @@ def test_without_a_box_reads_say_so_and_sending_is_refused(st):
     assert st.api.unread_take() == [], "без ящика непрочитанное — не пусто"
 
 
-def test_put_stores_the_box_and_only_secret_gives_the_password(st):
-    box = st.api.put(draft())
+def test_put_stores_the_box_and_uses_its_credentials_to_send(st, net):
+    saved = draft()
+    box = st.api.put(saved)
+    assert st.api.box() == box
     _no_password(box, st.api.box())
     assert (box.login, box.smtp_port) == (LOGIN, 587)
-    got = st.api.secret()
-    assert got is not None and got.password == PASSWORD, "модулям не отдан ящик с паролем"
+    assert st.api.send_test() is True
+    (sent,) = net.sent()
+    assert sent["box"] == saved, "отправка не использует записанный ящик"
 
 
 def test_the_code_address_defaults_to_the_box_itself(st):
@@ -91,7 +88,7 @@ def test_put_resets_the_check_mark(st, net):
     assert st.api.last_check().state == "none", "запись ящика не сбросила отметку проверки"
 
 
-def test_a_settings_failure_midway_leaves_no_password_at_the_old_servers(st):
+def test_a_settings_failure_midway_leaves_no_password_at_the_old_servers(st, net):
     """Серверы — файл настроек, учётная запись — база: запись настроек отказала посередине — ящик без
     пароля, а не новый пароль при прежних серверах (письмо понесло бы его прежнему провайдеру)."""
     st.api.put(draft())
@@ -104,7 +101,10 @@ def test_a_settings_failure_midway_leaves_no_password_at_the_old_servers(st):
     st.conf.put = put
     with pytest.raises(OSError):
         st.api.put(draft(password="DUMMY-new-5678", imap_host="imap.example.net", smtp_host="smtp.example.net"))
-    assert st.api.secret() is None, "новый пароль остался при прежних серверах"
+    assert st.api.box() is None, "ящик остался при прежних серверах"
+    err = _refusal(st.api.send_test)
+    assert (err.name, err.data.get("why")) == ("failed", "no_box")
+    assert net.sent() == []
 
 
 def test_a_new_box_keeps_the_code_address_already_set(st):
@@ -123,11 +123,14 @@ def test_an_empty_code_address_is_filled_with_the_new_login(st):
     assert st.conf.get(mail_model.RESUME_ADDRESS) == "other@example.org", "пустой адрес для кода не заполнен логином"
 
 
-def test_forget_removes_the_box_and_says_if_there_was_one(st):
+def test_forget_removes_the_box_and_says_if_there_was_one(st, net):
     st.api.put(draft())
     assert st.api.forget() is True
-    assert st.api.box() is None and st.api.secret() is None and st.api.last_check().state == "none"
+    assert st.api.box() is None and st.api.last_check().state == "none"
     assert st.api.forget() is False
+    err = _refusal(st.api.send_test)
+    assert (err.name, err.data.get("why")) == ("failed", "no_box")
+    assert net.sent() == []
 
 
 # ── проверка входа ───────────────────────────────────────────────────────────
@@ -254,34 +257,27 @@ def test_fallback_on_needs_both_the_setting_and_the_box(tmp_path, net):
     assert st.api.fallback_on() is False
 
 
-# ── письмо по событию: порты Mailer и Egress ─────────────────────────────────
+# ── письмо по событию: порт Mailer ─────────────────────────────────
 
 @pytest.fixture
-def on(tmp_path, net, egress):
+def on(tmp_path, net):
     """Установка с интерфейсом, аварии на e-mail включены: письмо по событию пробуется."""
-    return _make.mail_stand(tmp_path, net=net, egress=egress, settings={mail_model.FALLBACK.key: True})
+    return _make.mail_stand(tmp_path, net=net, settings={mail_model.FALLBACK.key: True})
 
 
-def test_with_the_mail_fallback_off_a_letter_by_event_does_not_go(st, net, egress):
+def test_with_the_mail_fallback_off_a_letter_by_event_does_not_go(st, net):
     st.api.put(draft())
     assert _make.mailer_of(st).alert("DUMMY", "") is False, "письмо по событию при выключенных авариях"
-    assert net.calls == [] and egress.asked == 0
+    assert net.calls == []
 
 
 def test_a_letter_by_event_carries_the_words_given_by_the_queue(on, net):
     on.api.put(draft())
     mailer = _make.mailer_of(on)
-    assert mailer.alert("DUMMY-событие", "") is True
+    assert mailer.alert("DUMMY-event", "") is True
     (sent,) = net.sent()
-    assert "DUMMY-событие" in sent["body"], "письмо по событию не несёт слов события"
+    assert "DUMMY-event" in sent["body"], "письмо по событию не несёт слов события"
     assert sent["subject"].strip()
-
-
-def test_without_a_way_out_the_letter_is_not_tried(on, net, egress):
-    on.api.put(draft())
-    egress.is_ready = False
-    assert _make.mailer_of(on).alert("DUMMY", "") is False
-    assert egress.asked >= 1 and net.calls == [], "письмо пробовали без выхода наружу"
 
 
 def test_a_letter_that_did_not_go_answers_no_so_the_queue_retries(on, net):
@@ -294,10 +290,6 @@ def test_a_letter_that_did_not_go_answers_no_so_the_queue_retries(on, net):
 def test_a_letter_by_event_without_a_box_does_not_go(on, net):
     assert _make.mailer_of(on).alert("DUMMY", "") is False
     assert net.calls == []
-
-
-def test_the_server_way_out_is_always_open():
-    assert _make.mail_always().ready() is True
 
 
 def test_a_letter_late_by_its_term_says_when_the_event_was(on, net):
@@ -346,9 +338,18 @@ def test_the_password_is_a_secret_on_the_way_in():
     assert any(isinstance(m, Hidden) for m in meta), "пароль ящика идёт в журнал действий"
 
 
-def test_secret_and_module_operations_are_not_on_the_wire():
+def test_module_operations_are_not_on_the_wire():
     from awgbot.agent.access.model import rule_of
     from awgbot.agent.notify.mail import api as mail_api
-    for op in ("secret", "fallback_on", "send", "unread_take", "reply"):
+    for op in ("fallback_on", "send", "unread_take", "reply"):
         r = rule_of(getattr(mail_api.Api, op))
         assert r is not None and r.roles == frozenset() and not r.anyone, f"{op} виден с провода"
+
+
+def test_the_contract_does_not_expose_mailbox_credentials():
+    from awgbot.agent.notify.mail import api as mail_api
+    from awgbot.proto.ops import ops_of
+
+    assert not hasattr(mail_api.Api, "secret")
+    assert "notify.mail.secret" not in ops_of(mail_api.Api, "notify.mail")
+    assert all("secret" not in served for served in mail_api.SERVED.values())
