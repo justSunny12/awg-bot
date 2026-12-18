@@ -44,11 +44,12 @@ def _prefix(area: str) -> str:
 
 class EventQ:
     def __init__(self, *, queue: Events, held: Held, hours: Hours, clock: Clock, actor: Callable[[], str | None],
-                 text: Callable[[Row], str], monotonic: Callable[[], float] = time.monotonic,
+                 texts: Callable[[], Callable[[Row], str]], monotonic: Callable[[], float] = time.monotonic,
                  halt: Halt | None = None, foreign: Collection[str] = ()) -> None:
         self._queue: Final = queue
         self._foreign: Final = frozenset(foreign)
-        self._text: Final = text                 # простая форма строки (в поясе показа, с именем шлюза-источника)
+        # простая форма строк одного ответа (в поясе показа, с именем шлюза-источника — порт раз на слот за ответ)
+        self._texts: Final = texts
         self._held: Final = held
         self._hours: Final = hours
         self._clock: Final = clock
@@ -118,13 +119,15 @@ class EventQ:
     def recent(self, last: Last = 20, area: Area = "", before: int = 0) -> list[Entry]:
         _prefix(area)
         now = self._clock.moment()
-        return [self._entry(r, now) for r in self._queue.recent(min(int(last), PAGE), area, int(before))]
+        draw = self._texts()
+        return [self._entry(r, now, draw) for r in self._queue.recent(min(int(last), PAGE), area, int(before))]
 
     def pending(self, area: Area = "") -> Waiting:
         prefix = _prefix(area)
         now = self._clock.moment()
         rows = [r for r in self._queue.pending((ADMIN,)) if r.kind.startswith(prefix)]
-        return Waiting(items=tuple(self._entry(r, now) for r in rows[:PAGE]), more=max(0, len(rows) - PAGE))
+        draw = self._texts()
+        return Waiting(items=tuple(self._entry(r, now, draw) for r in rows[:PAGE]), more=max(0, len(rows) - PAGE))
 
     # ── модулям своего процесса ──────────────────────────────────────────────
 
@@ -142,8 +145,7 @@ class EventQ:
             self._queue.wait(left, since=since)
 
     def adopt(self, slot: Slot, key: SourceKey, kind: Kind, variant: Variant, fields: FieldsJson, age: int = 0,
-              left: int | None = None, quiet: bool = False, mailed: bool = False,
-              actions: list[str] | None = None) -> Adopted:
+              left: int | None = None, quiet: bool = False, mailed: bool = False) -> Adopted:
         try:
             data = json.loads(fields)
         except (ValueError, RecursionError):            # глубокая вложенность в пределах длины — тоже не по форме
@@ -152,7 +154,7 @@ class EventQ:
             raise ApiError("invalid", {"why": FORM})
         try:
             return self._queue.adopt(slot, key, kind, variant, data, age=age, left=left, quiet=quiet,
-                                     mailed=mailed, actions=tuple(actions or ()), owners=self._foreign)
+                                     mailed=mailed, owners=self._foreign)
         except ValueError:
             raise ApiError("invalid", {"why": FORM}) from None
 
@@ -164,12 +166,12 @@ class EventQ:
 
     # ── строка терминалу ─────────────────────────────────────────────────────
 
-    def _entry(self, row: Row, now: str) -> Entry:
+    def _entry(self, row: Row, now: str, draw: Callable[[Row], str]) -> Entry:
         """Моменты строки терминала — в поясе показа установки, как у письма."""
         state: State = "expired" if _lapsed(row, now) else row.state
         return Entry(seq=Seq(row.seq), at=Moment(row.at), kind=Kind(row.kind), variant=Variant(row.variant), to=row.to,
                      urgency=row.urgency, state=state, by=row.acked_by[:32], mailed=bool(row.mailed),
-                     text=self._text(row), slot=_text.slot(row.src))
+                     text=draw(row), slot=_text.slot(row.src))
 
 
 def _lapsed(row: Row, now: str) -> bool:

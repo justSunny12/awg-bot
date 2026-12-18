@@ -110,12 +110,15 @@ def test_the_lan_port_is_empty_when_the_space_is_off(make):
 
 
 def test_the_sources_port_names_the_gateway_of_a_slot_and_nothing_for_a_slot_that_is_gone(w):
-    """`notify.eventq.Sources`: письмо и строка терминала называют шлюз — имя записи устройства и подпись места."""
+    """`notify.eventq.Sources`: письмо и строка терминала называют шлюз — имя записи устройства, подпись места и
+    момент заведения слота (строку, принятую раньше, сказал прежний шлюз этого номера)."""
     from awgbot.agent.slots import serves as slots_serves
     w.usable_slot(1, w.admin_device("Pi1"), label="dacha")
     w.usable_slot(2, w.admin_device("Pi2"))
     port = slots_serves.Sources(w.slots)
-    assert (port.name(1), port.name(2), port.name(3)) == (("Pi1", "dacha"), ("Pi2", ""), None)
+    made = (w.slots.get(1).created_at, w.slots.get(2).created_at)
+    assert all(made)
+    assert (port.name(1), port.name(2), port.name(3)) == (("Pi1", "dacha", made[0]), ("Pi2", "", made[1]), None)
     with pytest.raises(AssemblyError):
         slots_serves.Sources(fake(slots_api.Api))
 

@@ -91,8 +91,9 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     dialog: Bind[eventq_needs.Dialog] = Bind("notify.eventq.dialog")
     sources: Bind[eventq_needs.Sources] = Bind("notify.eventq.sources")
     eventq = eventq_build.build(of("notify.eventq"), queue=site.queue, mailer=mailer, presence=presence, dialog=dialog,
-                                identity=identity.api, foreign=tuple(d.name for d in defs("gateway")),
-                                sources=sources)
+                                identity=identity.api, sources=sources,
+                                # чьи записи шлюз вправе прислать: модули его роли, у которых есть события
+                                foreign=tuple(d.name for d in defs("gateway") if d.events is not None))
     egress: Bind[mail_needs.Egress] = Bind("notify.mail.egress")
     mail = mail_build.build(of("notify.mail"), net=Smtp(), egress=egress, words=mail_words, copies=copies)
     ui: Plug[telegram_api.Ui] = Plug(telegram_serves.NoUi())

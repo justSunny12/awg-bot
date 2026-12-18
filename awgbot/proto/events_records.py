@@ -73,7 +73,7 @@ class Resolved:
     variant: str
     area: str
     owner: str                                        # «agent.<модуль>»
-    side: str                                         # server | gateway; у прочих областей пусто
+    side: str                                         # server | gateway; у прочих областей пусто или server
     audience: tuple[str, ...]
     urgency: str
     ttl: Ttl

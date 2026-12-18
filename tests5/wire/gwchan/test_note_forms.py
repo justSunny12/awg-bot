@@ -1,7 +1,8 @@
 """Слова уведомления шлюза серверу: `note` (шлюз) и `note_ack` (сервер) — формы полей и место на проводе.
 
 Цена ошибки: уведомление с полями в пределе очереди не укладывается в строку конверта — шлюз не отдаст его никогда;
-имя события не по форме каталога доходит до приёма сервера; кнопка не по форме уходит в чат администратора;
+имя события не по форме каталога доходит до приёма сервера; кнопка шлюза доезжает до бота сервера и исполняется
+на сервере с полями шлюза;
 незнакомая причина отказа роняет слово целиком, и шлюз ждёт ответа, которого не будет.
 """
 from __future__ import annotations
@@ -46,11 +47,9 @@ def test_an_empty_variant_is_no_variant():
     assert kinds.build("note", _note(variant=""))["variant"] == ""
 
 
-def test_the_buttons_keep_only_well_formed_ones_once_and_no_more_than_eight():
-    raw = ["gw:retry", "gw:retry", "Gw:x", "gw:" + "x" * 40, 5, *[f"gw:b{i}" for i in range(10)]]
-    got = kinds.build("note", _note(actions=raw))["actions"]
-    assert got == ["gw:retry", "gw:b0", "gw:b1", "gw:b2"]
-    assert len(kinds.build("note", _note(actions=[f"gw:b{i}" for i in range(12)]))["actions"]) == notes.ACTIONS_MAX
+def test_a_note_carries_no_buttons_even_when_they_are_named():
+    assert "actions" not in kinds.WORDS["note"].fields
+    assert "actions" not in kinds.build("note", _note(actions=["do:update"]))
 
 
 def test_fields_are_an_object_within_the_limit_of_a_queue_row_in_signs():
@@ -72,7 +71,7 @@ def test_fields_beyond_the_bytes_limit_are_refused_whole_and_not_cut():
 
 def test_a_note_with_fields_at_the_bytes_limit_fits_a_line_of_the_envelope():
     text = "語" * ((notes.FIELDS_BYTES - 64) // 3)                      # три байта на знак — у самого предела
-    body = kinds.build("note", _note(fields={"t": text}, actions=[f"gw:b{i}" for i in range(8)]))
+    body = kinds.build("note", _note(fields={"t": text}))
     assert len(json.dumps(body["fields"], ensure_ascii=False).encode()) <= notes.FIELDS_BYTES
     line = envelope.pack(b"\x01" * 32, "note", body, now=2.0 ** 40, seq=2 ** 40, pad=kinds.WORDS["note"].pad,
                          nonce=b"\x02" * envelope.NONCE_BYTES)

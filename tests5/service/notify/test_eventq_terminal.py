@@ -91,7 +91,7 @@ def test_a_terminal_line_is_in_the_display_zone_like_the_letter(tmp_path):
                                                     "lost_addresses": []})
         entry, = stand.api.pending().items
         row, = stand.queue.pending()
-        assert entry.text == _text.plain(row, _text.zone("Asia/Yekaterinburg")), "строка терминала не в поясе показа"
-        assert entry.text != _text.plain(row, STORE_TZ), "момент строки не зависит от пояса — проверка пустая"
+        assert entry.text == _text.Plain(_text.zone("Asia/Yekaterinburg"))(row), "строка терминала не в поясе показа"
+        assert entry.text != _text.Plain(STORE_TZ)(row), "момент строки не зависит от пояса — проверка пустая"
     finally:
         stand.kernel.close()

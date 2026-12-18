@@ -33,8 +33,7 @@ def word(e: Event, now: datetime, clock: Clock) -> dict[str, Json]:
     приёма). Поля не по форме провода — `kinds.WordError`."""
     body: dict[str, Json] = {
         "n": int(e.seq), "at": str(e.at), "age": max(0, int((now - clock.parse(e.at)).total_seconds())),
-        "kind": str(e.kind), "variant": str(e.variant), "fields": json.loads(e.fields), "quiet": bool(e.quiet),
-        "actions": [str(a) for a in e.actions]}
+        "kind": str(e.kind), "variant": str(e.variant), "fields": json.loads(e.fields), "quiet": bool(e.quiet)}
     if e.until is not None:
         body["left"] = max(1, int((clock.parse(e.until) - now).total_seconds()))
     return kinds.build("note", body)

@@ -12,8 +12,8 @@
   `remove`, без шагов службы хоста, а линк и токен бота убирает такт `slots.links` после коммита; запись — не
   устройство слота — ничего. `device_born`, `device_moved` — ничего: запись устройства слоту в эти минуты не нужна
   (переезд слота на двойника — `slots.device_put` от модуля переезда);
-- `Sources` — `notify.eventq.Sources`: имя шлюза слота (имя записи устройства) и подпись места — простой форме
-  события шлюза в очереди сервера (письмо, строка терминала); слота нет — `None`.
+- `Sources` — `notify.eventq.Sources`: имя шлюза слота (имя записи устройства), подпись места и момент заведения
+  слота — простой форме события шлюза в очереди сервера (письмо, строка терминала); слота нет — `None`.
 """
 from __future__ import annotations
 
@@ -71,13 +71,13 @@ class Sources:
     def __init__(self, slots: Api) -> None:
         self._ctx: Final = _ctx(slots)
 
-    def name(self, slot: int) -> tuple[str, str] | None:
+    def name(self, slot: int) -> tuple[str, str, str] | None:
         c = self._ctx
         with c.store.snapshot():
             row = c.store.rows.get(int(slot))
             if row is None:
                 return None
-            return _slot.device_name(c, row.device), row.label
+            return _slot.device_name(c, row.device), row.label, row.created_at
 
 
 __all__ = ["Lan", "Lifecycle", "Reserved", "Sources"]

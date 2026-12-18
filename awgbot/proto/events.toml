@@ -18,7 +18,9 @@
 #   [evt_softwareUpdate_fleet_progress]
 #   owner     = "agent.updates"     # ОБЯЗАТЕЛЬНО: модуль, который выпускает («agent.<модуль>»); сторож сверяет
 #                                   # с `events.EMITS` выпускающего
-#   side      = "server"            # только у области gateway и там обязательно: server | gateway
+#   side      = "server"            # у области gateway обязательно: server | gateway; у прочих — только
+#                                   # server: запись общего модуля выпускает только сервер (приём событий
+#                                   # шлюза её не берёт)
 #   variants  = ["started", "done"] # закрытый перечень вариантов; нет поля — вариант один, пустой
 #   audience  = ["admin"]           # роли адресатов: admin | user | holder; место выпуска сузит, не расширит
 #   urgency   = "normal"            # critical | normal | silent
@@ -1389,6 +1391,7 @@ ttl = "none"
 
 [evt_softwareUpdate_applied]
 owner = "agent.updates"
+side = "server"
 audience = ["admin"]
 ttl = "24h"
 actions = ["open:menu"]
@@ -1399,6 +1402,7 @@ repo = "str?"
 
 [evt_softwareUpdate_available]
 owner = "agent.updates"
+side = "server"
 audience = ["admin"]
 ttl = "none"
 thread = "update_available"
@@ -1417,6 +1421,7 @@ repo = "example/awg-bot"
 # Итог закрывает сообщение — у каждого итога «в меню»; итог после отката — действие «повторить» (`updates.fleet_retry`)
 [evt_softwareUpdate_fleet_progress]
 owner = "agent.updates"
+side = "server"
 variants = ["started", "step", "rolling_back", "done", "rolled_back", "rollback_failed"]
 audience = ["admin"]
 urgency = "silent"
@@ -1463,6 +1468,7 @@ gateway = "bool?"                       # на шлюзе: обновление 
 
 [evt_softwareUpdate_not_applied]
 owner = "agent.updates"
+side = "server"
 audience = ["admin"]
 ttl = "24h"
 actions = ["open:menu"]
@@ -1484,6 +1490,7 @@ far = "bool?"                           # убран по дальнему пр�
 
 [evt_softwareUpdate_rolled_back]
 owner = "agent.updates"
+side = "server"
 audience = ["admin"]
 urgency = "silent"
 ttl = "none"
@@ -1829,6 +1836,7 @@ after_ack = "gw.mon.streak_disarmed"
 # тактом; повтор безвреден (отметка серии ставится и снимается)
 [evt_health_resource_high]
 owner = "agent.health"
+side = "server"
 variants = ["cpu", "ram", "disk"]
 audience = ["admin"]
 urgency = "critical"
@@ -1849,6 +1857,7 @@ streak = 5
 
 [evt_health_resource_recovered]
 owner = "agent.health"
+side = "server"
 variants = ["cpu", "ram", "disk"]
 audience = ["admin"]
 ttl = "none"

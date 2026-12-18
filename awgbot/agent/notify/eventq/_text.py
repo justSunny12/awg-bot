@@ -43,20 +43,36 @@ def _name(kind: str, variant: str) -> str:
     return f"{kind}.{variant}" if variant else kind
 
 
-def plain(row: Row, tz: tzinfo, sources: Sources | None = None) -> str:
-    """Простая форма события строки очереди; строка шлюза (`row.src`) — с первой строкой «какой шлюз сказал»: имя
-    и подпись — портом `sources` (нет порта, слота нет или порт отказал — номер слота)."""
-    text = _plain(row, tz)
-    if not row.src:
-        return text
-    got: tuple[str, str] | None = None
-    if sources is not None:
-        try:
-            got = sources.name(row.src)
-        except Exception as e:                        # noqa: BLE001 — без имени строка всё равно уходит
-            log.warning("имя шлюза %d для события не узнать: %s — номером", row.src, e)
-    name, label = got if got is not None else ("", "")
-    return render.from_gateway(text, row.src, name, label)[:TEXT_MAX]
+class Plain:
+    """Простая форма строк одного ответа (одно письмо, один ответ терминалу): строка шлюза (`row.src`) — с первой
+    строкой «какой шлюз сказал». Имя, подпись и момент заведения слота — портом `sources`, раз на слот за ответ.
+    Слота нет или строка принята (`row.got`) раньше его заведения — сказал прежний шлюз этого номера, его больше
+    нет: номер с пометкой, без имени нынешнего; нет порта или порт отказал — номер слота."""
+
+    def __init__(self, tz: tzinfo, sources: Sources | None = None) -> None:
+        self._tz: Final = tz
+        self._sources: Final = sources
+        self._named: dict[int, tuple[str, str, str] | None] = {}
+        self._failed: set[int] = set()
+
+    def __call__(self, row: Row) -> str:
+        text = _plain(row, self._tz)
+        if not row.src:
+            return text
+        if self._sources is None or row.src in self._failed:
+            return render.from_gateway(text, row.src)[:TEXT_MAX]
+        if row.src not in self._named:
+            try:
+                self._named[row.src] = self._sources.name(row.src)
+            except Exception as e:                    # noqa: BLE001 — без имени строка всё равно уходит
+                log.warning("имя шлюза %d для события не узнать: %s — номером", row.src, e)
+                self._failed.add(row.src)
+                return render.from_gateway(text, row.src)[:TEXT_MAX]
+        named = self._named[row.src]
+        # моменты хранения одного пояса сравниваются строкой (как у очереди)
+        if named is None or row.got < named[2]:
+            return render.from_gateway(text, row.src, gone=True)[:TEXT_MAX]
+        return render.from_gateway(text, row.src, named[0], named[1])[:TEXT_MAX]
 
 
 def _plain(row: Row, tz: tzinfo) -> str:
@@ -110,4 +126,4 @@ def signal(n: int, name: str, fields: Mapping[str, object]) -> Signal:
     return Signal(n=n, name=Kind(name), fields=_fields(fields))
 
 
-__all__ = ["ACTIONS_MAX", "DIGESTS_MAX", "PAGE", "SIGNALS_MAX", "digest", "event", "plain", "signal", "slot", "zone"]
+__all__ = ["ACTIONS_MAX", "DIGESTS_MAX", "PAGE", "SIGNALS_MAX", "Plain", "digest", "event", "signal", "slot", "zone"]

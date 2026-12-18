@@ -92,12 +92,13 @@ class Outbox:
             "SELECT 1 FROM ev_outbox WHERE src != 0 AND src = ? AND src_key = ? LIMIT 1",
             (int(src), key)).fetchone() is not None
 
-    def held(self, src: int, now: str) -> int:
-        """Сколько строк источника `src` ждёт (не снято, срок к `now` не вышел). Условие частичного индекса
-        (`src != 0`) повторено буквально — как у `known`."""
+    def held(self, src: int, now: str, since: str) -> int:
+        """Сколько строк на счету источника `src`: принятые позже `since` в любом состоянии и ждущие (не снято, срок
+        к `now` не вышел). Условие частичного индекса (`src != 0`) повторено буквально — как у `known`."""
         row = self._kernel.conn().execute(
-            "SELECT COUNT(*) FROM ev_outbox WHERE src != 0 AND src = ? AND state = ? AND (until = '' OR until > ?)",
-            (int(src), NEW, now)).fetchone()
+            "SELECT COUNT(*) FROM ev_outbox WHERE src != 0 AND src = ? "
+            "AND (got > ? OR (state = ? AND (until = '' OR until > ?)))",
+            (int(src), since, NEW, now)).fetchone()
         return int(row[0])
 
     def said(self, kind: str, dedup: str, to: To, now: str, src: int = 0) -> bool:

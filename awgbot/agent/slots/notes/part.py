@@ -8,7 +8,7 @@
 её коммита):
 - `ok` — строка легла, такой ключ уже принят или такое же событие ещё ждёт администратора (`put`, `known`,
   `same`): повтор слова (обрыв до ответа, новая сессия) второй строки не даёт;
-- отказ `full` — событий слота уже ждёт потолок очереди (`full`): строка остаётся у шлюза, он пришлёт её позже;
+- отказ `full` — на счету слота потолок очереди (`full`: ждущие и принятые за час): строка остаётся у шлюза, он пришлёт её позже;
 - отказ `form` — слово не годится приёму (номер меньше 1, возраст меньше нуля, срок меньше секунды, ключ длиннее
   предела, отказ приёма `invalid{form}`): шлюз снимает строку, очередь идёт дальше.
 Обязательное поле не по форме провода — слово отброшено каналом строкой журнала, ответа нет (так с любым словом;
@@ -61,7 +61,7 @@ class Notes:
 
     def _take(self, slot: SlotId, b: Body) -> str:
         """Принять слово; ответ — причина отказа (пусто — принято)."""
-        n, age, left, actions = b["n"], b["age"], b.get("left"), b["actions"]
+        n, age, left = b["n"], b["age"], b.get("left")
         k = key(n, str(b["at"])) if isinstance(n, int) else ""
         if not (isinstance(n, int) and n >= 1 and isinstance(age, int) and age >= 0
                 and (left is None or isinstance(left, int) and left >= 1) and len(k) <= KEY_MAX):
@@ -70,8 +70,7 @@ class Notes:
         try:
             got = self._ctx.eventq.adopt(int(slot), k, str(b["kind"]), str(b["variant"]),
                                          json.dumps(b["fields"], ensure_ascii=False, sort_keys=True), age=age,
-                                         left=left, quiet=b["quiet"] is True,
-                                         actions=[str(a) for a in actions] if isinstance(actions, list) else [])
+                                         left=left, quiet=b["quiet"] is True)
         except ApiError as e:
             if e.name != "invalid":
                 raise

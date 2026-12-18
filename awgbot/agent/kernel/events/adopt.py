@@ -11,23 +11,27 @@
   событие шлюза не вытесняет, не гасит и не закрывает события сервера и другого шлюза; такое же событие (имя и
   ключ «один раз»), ещё ждущее администратора от того же источника, — ответ `same`, строки нет и ключ повтора не
   запомнен;
-- срочность — каталога сервера, источник вправе только понизить её до «без звука» (`quiet`); кнопки — названные
-  источником из допустимых каталогом, в порядке каталога (незнакомая серверу кнопка пропускается);
+- срочность — каталога сервера, источник вправе только понизить её до «без звука» (`quiet`); кнопок у строки
+  источника нет: кнопка действует на установку, чей бот её показал, и под событием шлюза исполнилась бы на сервере
+  с полями шлюза;
 - момент события `at` — приём минус возраст, который назвал источник; срок жизни — приём плюс названный остаток
   (не назван — без срока); момент приёма — `got` (от него считаются срок письма и уборка);
 - письмо уже ушло у источника (`mailed`) — отметка письма моментом приёма: второго письма сервер не пишет;
   письма «всегда» сервер за источник не шлёт (его при выпуске отправил источник);
 - действий владельца «после доставки» у строки источника нет (их отвечает очередь): действие, подписанное на
   сервере тем же именем, исполнилось бы по чужому событию;
-- у источника ждут администратора `HELD_MAX` строк (не сняты, срок не вышел) — новая не ложится (ответ `full`,
-  ключ повтора не запомнен): источник держит её у себя и пришлёт позже; повтор уже принятого ключа — `known`, как
-  всегда. Шлюз, чей администратор не читает сервер, не растит очередь сервера без конца.
+- потолок источника — `HELD_MAX` строк на его счету: ждущие администратора (не сняты, срок не вышел) и принятые от
+  него за последние `HELD_SPAN` в любом состоянии. На потолке новая не ложится (ответ `full`, ключ повтора не
+  запомнен): источник держит её у себя и пришлёт позже; повтор уже принятого ключа — `known`, как всегда. Шлюз,
+  чей администратор не читает сервер, не растит очередь сервера без конца, а шлюз с чужим кодом не кладёт строки
+  быстрее потолка в час: доставленные и короткоживущие строки из счёта не выпадают.
 
 Годность записи (`fit`): запись и вариант есть в каталоге; модуль владельца — из названных вызывающим (модули
-роли шлюза, ядро которых состава ролей не знает), запись не стороны сервера, в полях варианта нет ссылок на
+роли шлюза с событиями, ядро которых состава ролей не знает), запись не стороны сервера (`side = "server"` — и у
+записей общих модулей, которые выпускает только сервер), в полях варианта нет ссылок на
 сущности (номера участников, профилей, устройств и слотов у шлюза свои); адресаты варианта включают
 администратора; поля по схеме. Не годна — строка с изъяном, как у выпуска не по каталогу: администратору
-запасным шаблоном, без полей, нитей и кнопок, но с источником, ключом повтора, моментами и отметкой письма;
+запасным шаблоном, без полей и нитей, но с источником, ключом повтора, моментами и отметкой письма;
 настоящую причину называет строка журнала. Строгого режима у приёма нет: это входные данные другого хоста.
 
 Аргументы не по форме (источник вне 1…`SRC_MAX`, ключ повтора пуст или длиннее `SRC_KEY_MAX`, имя или вариант не
@@ -38,11 +42,11 @@ from __future__ import annotations
 import json
 import logging
 from datetime import timedelta
-from typing import Collection, Final, Mapping, Sequence
+from typing import Collection, Final, Mapping
 
 from awgbot.proto import events_load
 from awgbot.proto.eventq import Adopted
-from awgbot.proto.events_load import Record, Resolved
+from awgbot.proto.events_load import SERVER_SIDE, Record, Resolved
 from awgbot.proto.events_records import module_of
 from awgbot.proto.events_types import RECORDS, REFS, base_of, item_of
 
@@ -56,9 +60,9 @@ from .outbox import Outbox
 log = logging.getLogger("awgbot.kernel.events")
 
 AGE_MAX: Final = timedelta(days=366)         # пределы возраста и остатка срока, которые назвал источник
-HELD_MAX: Final = 200                        # ждущих строк одного источника, больше не ложится
+HELD_MAX: Final = 200                        # строк на счету источника — больше не ложится
+HELD_SPAN: Final = timedelta(hours=1)        # принятые за это время — на счету источника в любом состоянии
 LEFT_MIN: Final = timedelta(seconds=1)
-SERVER_SIDE: Final = "server"
 
 
 def check_source(src: int) -> None:
@@ -111,7 +115,7 @@ def fit(records: Mapping[str, Record], kind: str, variant: str, fields: Mapping[
 
 def take(kernel: Kernel, outbox: Outbox, clock: Clock, records: Mapping[str, Record], *, src: int, key: str,
          kind: str, variant: str, fields: Mapping[str, object], age: float, left: float | None, quiet: bool,
-         mailed: bool, actions: Sequence[str], owners: Collection[str]) -> Adopted:
+         mailed: bool, owners: Collection[str]) -> Adopted:
     """Принять событие источника (правила — шапка). Транзакция — как у выпуска: вне транзакции — своя, с замком
     записи с первой строки (проверка ключа, правила, замещение и запись не гоняются с другим потоком); внутри
     транзакции вызывающего — в ней. Повод подписчику ставит очередь (`Queue.adopt`)."""
@@ -128,7 +132,7 @@ def take(kernel: Kernel, outbox: Outbox, clock: Clock, records: Mapping[str, Rec
     with kernel.tx(immediate=True):
         if outbox.known(src, key):
             return "known"
-        if outbox.held(src, got) >= HELD_MAX:
+        if outbox.held(src, got, str(clock.moment(now - HELD_SPAN))) >= HELD_MAX:
             return "full"
         resolved, flaw, why = fit(records, kind, variant, data, owners)
         if resolved is None:
@@ -147,13 +151,12 @@ def take(kernel: Kernel, outbox: Outbox, clock: Clock, records: Mapping[str, Rec
         elif thread:
             outbox.replace(thread, To(ADMIN))
         urgency = "silent" if quiet and resolved.urgency != "silent" else resolved.urgency
-        named = set(actions)
         outbox.put(at=at, kind=kind, variant=variant, urgency=urgency,
                    fields=json.dumps(data, ensure_ascii=False, sort_keys=True), thread=thread, dedup=dedup,
-                   until=until, flaw="", to=(To(ADMIN),), actions=tuple(a for a in resolved.actions if a in named),
+                   until=until, flaw="", to=(To(ADMIN),), actions=(),
                    live=live, live_end=resolved.live_end, src=src, src_key=key, got=got, mailed=told)
     log.info("событие %s от шлюза %d → admin (поля: %s)", resolved.name, src, ", ".join(sorted(data)) or "нет")
     return "put"
 
 
-__all__ = ["AGE_MAX", "HELD_MAX", "LEFT_MIN", "check_form", "check_source", "fit", "take"]
+__all__ = ["AGE_MAX", "HELD_MAX", "HELD_SPAN", "LEFT_MIN", "check_form", "check_source", "fit", "take"]

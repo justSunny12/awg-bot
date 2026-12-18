@@ -231,17 +231,17 @@ class Queue:
 
     def adopt(self, src: int, key: str, kind: str, variant: str = "", fields: Mapping[str, object] | None = None, *,
               age: float = 0, left: float | None = None, quiet: bool = False, mailed: bool = False,
-              actions: Sequence[str] = (), owners: Collection[str] = ()) -> Adopted:
+              owners: Collection[str] = ()) -> Adopted:
         """Принять событие другой установки — слота шлюза `src` (правила — `adopt.py`): `key` — ключ повтора
         источника; `age` — сколько секунд событию, `left` — сколько секунд ему жить (нет — без срока); `quiet` —
-        понизить срочность до «без звука»; `mailed` — письмо по нему уже ушло; `actions` — кнопки, которые оставил
-        источник; `owners` — модули источника (имена на проводе), чьи записи он вправе прислать. Ответ: `put` —
+        понизить срочность до «без звука»; `mailed` — письмо по нему уже ушло (кнопок у строки источника нет);
+        `owners` — модули источника (имена на проводе), чьи записи он вправе прислать. Ответ: `put` —
         строка легла (после коммита — повод ожидания подписчику), `known` — такой ключ повтора уже был, `same` —
-        такое же событие ещё ждёт, `full` — у источника ждёт `adopt.HELD_MAX` строк, эта не легла. Аргументы не по
+        такое же событие ещё ждёт, `full` — на счету источника `adopt.HELD_MAX` строк, эта не легла. Аргументы не по
         форме — `ValueError`."""
         done = _adopt.take(self._kernel, self._outbox, self._clock, self._records(), src=src, key=key, kind=kind,
                            variant=variant, fields=fields or {}, age=age, left=left, quiet=quiet, mailed=mailed,
-                           actions=actions, owners=owners)
+                           owners=owners)
         if done == "put":
             self._kernel.after_commit(self._ring.poke)
         return done

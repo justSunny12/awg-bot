@@ -2,7 +2,9 @@
 ключи в пространстве источника, годность записи, исходы и письма строки источника.
 
 Цена ошибки: повтор слова шлюза — второе сообщение администратору; шлюз, чей администратор не читает сервер,
-растит очередь сервера без конца (или потолок одного шлюза глушит другие); событие шлюза вытесняет, гасит или закрывает
+растит очередь сервера без конца, а шлюз с чужим кодом кладёт строки быстрее потолка короткими сроками или пока бот
+их доставляет (или потолок одного шлюза глушит другие); кнопка под событием шлюза исполняется на сервере с полями
+шлюза; событие шлюза вытесняет, гасит или закрывает
 событие сервера или другого шлюза; доставка события шлюза исполняет действие, подписанное на сервере тем же
 именем (тревога шлюза взводит отметку тревоги сервера); старое событие шлюза уходит письмом сразу после приёма,
 вторым письмом после письма шлюза или убирается первой же уборкой вместе с ключом повтора; шлюз заставляет
@@ -162,6 +164,17 @@ side = "server"
 audience = ["admin"]
 ttl = "none"
 
+[evt_health_seen]
+owner = "agent.health"
+audience = ["admin"]
+ttl = "none"
+
+[evt_health_watched]
+owner = "agent.health"
+side = "server"
+audience = ["admin"]
+ttl = "none"
+
 [evt_gateway_up]
 owner = "agent.gw.mon"
 side = "gateway"
@@ -237,20 +250,45 @@ def test_a_repeated_key_of_a_source_is_known_and_the_same_key_of_another_source_
     assert w.take(1, "7:a", "evt_gateway_note", {"n": 1}) == "known", "ключ доставленной строки забыт"
 
 
-def test_a_source_with_the_ceiling_of_waiting_rows_lays_no_more_and_its_key_is_not_kept(w):
-    for i in range(adopt_mod.HELD_MAX - 1):
-        assert w.take(1, f"k{i}", "evt_gateway_note", {"n": i}) == "put"
-    assert w.take(1, "brief", "evt_gateway_note", {"n": -1}, left=60) == "put"
-    assert w.take(1, "over", "evt_gateway_note", {"n": -2}) == "full"
+def _fill(w, n: int, **kw) -> None:
+    for i in range(n):
+        assert w.take(1, f"k{i}", "evt_gateway_note", {"n": i}, **kw) == "put"
+
+
+def test_a_source_at_its_ceiling_lays_no_more_and_its_key_is_not_kept(w):
+    _fill(w, adopt_mod.HELD_MAX)
+    assert w.take(1, "over", "evt_gateway_note", {"n": -1}) == "full"
     assert len(w.rows()) == adopt_mod.HELD_MAX, "строка сверх потолка легла"
     assert w.take(1, "k0", "evt_gateway_note", {"n": 0}) == "known"
-    assert w.take(2, "over", "evt_gateway_note", {"n": -2}) == "put", "потолок одного источника задел другой"
-    w.clock.shift(seconds=61)
-    assert w.take(1, "over", "evt_gateway_note", {"n": -2}) == "put", \
-        "строка, чей срок вышел, держит потолок, или ключ отвеченного «полно» запомнен"
+    assert w.take(2, "over", "evt_gateway_note", {"n": -1}) == "put", "потолок одного источника задел другой"
+    w.clock.shift(seconds=adopt_mod.HELD_SPAN.total_seconds())
     w.q.settle(TG, [w.rows()[0].seq], "delivered")
-    assert w.take(1, "next", "evt_gateway_note", {"n": -3}) == "put", "доставленная строка держит потолок"
-    assert w.take(1, "more", "evt_gateway_note", {"n": -4}) == "full"
+    assert w.take(1, "over", "evt_gateway_note", {"n": -1}) == "put", "ключ отвеченного «полно» запомнен"
+
+
+def test_rows_of_a_short_term_laid_one_after_another_reach_the_ceiling(w):
+    for i in range(adopt_mod.HELD_MAX):
+        assert w.take(1, f"k{i}", "evt_gateway_note", {"n": i}, left=1) == "put"
+        w.clock.shift(seconds=2)
+    assert w.take(1, "over", "evt_gateway_note", {"n": -1}, left=1) == "full", \
+        "строки, чей срок вышел за час приёма, выпали из счёта"
+
+
+def test_rows_delivered_within_the_span_stay_on_the_account_until_the_span_is_over(w):
+    _fill(w, adopt_mod.HELD_MAX)
+    w.q.settle(TG, [r.seq for r in w.rows()], "delivered")
+    assert w.take(1, "over", "evt_gateway_note", {"n": -1}) == "full", "доставленные за час строки выпали из счёта"
+    w.clock.shift(seconds=adopt_mod.HELD_SPAN.total_seconds() - 1)
+    assert w.take(1, "over", "evt_gateway_note", {"n": -1}) == "full"
+    w.clock.shift(seconds=1)
+    assert w.take(1, "over", "evt_gateway_note", {"n": -1}) == "put", \
+        "принятые раньше окна и уже не ждущие строки держат потолок"
+
+
+def test_a_waiting_row_older_than_the_span_stays_on_the_account(w):
+    _fill(w, adopt_mod.HELD_MAX)
+    w.clock.shift(seconds=2 * adopt_mod.HELD_SPAN.total_seconds())
+    assert w.take(1, "over", "evt_gateway_note", {"n": -1}) == "full", "ждущая строка старше окна выпала из счёта"
 
 
 def test_the_moments_of_a_source_row_go_by_its_age_and_term_from_the_receipt(w):
@@ -370,6 +408,7 @@ def test_an_open_live_message_of_one_source_is_not_closed_by_another(w):
     ("evt_dns_note", "", {}, FLAW_KIND),                                    # владелец не из модулей источника
     ("evt_gateway_server", "", {}, FLAW_KIND),                              # запись стороны сервера
     ("evt_gateway_watch", "", {}, FLAW_KIND),                               # она же у общего модуля
+    ("evt_health_watched", "", {}, FLAW_KIND),                              # общий модуль, выпускает только сервер
     ("evt_gateway_device", "", {"device": {"id": 1, "name": "x"}}, FLAW_KIND),
     ("evt_gateway_devices", "", {"devices": [{"id": 1, "name": "x"}]}, FLAW_KIND),
     ("evt_gateway_people", "", {}, FLAW_TO),
@@ -395,6 +434,8 @@ def test_a_record_of_a_source_module_lies_as_it_is(w):
     assert (row.flaw, row.fields, row.src, row.kind) == ("", {"n": 1}, 1, "evt_gateway_note")
     w.take(1, "j", "evt_gateway_joined", {"who": {"provider": "telegram", "subject": "1", "name": "x"}})
     assert w.last().flaw == "", "составное поле без ссылки принято за ссылку"
+    w.take(1, "s", "evt_health_seen")
+    assert w.last().flaw == "", "запись общего модуля без стороны принята за запись сервера"
 
 
 @pytest.mark.parametrize("src, key, kind, variant", [
@@ -474,15 +515,15 @@ def test_the_server_writes_no_letter_always_for_a_source(w):
     assert w.letters == [""], "своя запись письма «всегда» не написала"
 
 
-def test_a_source_only_lowers_the_urgency_and_keeps_only_the_buttons_of_the_catalog(w):
+def test_a_source_only_lowers_the_urgency_and_its_row_has_no_buttons_whatever_the_catalog_says(w):
     w.take(1, "a", "evt_gateway_alarm", {"n": 1}, quiet=True)
     assert w.last().urgency == "silent"
     w.take(1, "b", "evt_gateway_alarm", {"n": 2})
     assert w.last().urgency == "critical"
-    w.take(1, "c", "evt_gateway_ask", actions=["do:skip", "do:nosuch", "open:gateway"])
-    assert w.last().actions == ("open:gateway", "do:skip"), "кнопка не из каталога или не в его порядке"
-    w.take(1, "d", "evt_gateway_ask")
-    assert w.last().actions == ()
+    w.take(1, "c", "evt_gateway_ask")
+    assert w.last().actions == (), "кнопка каталога под событием шлюза исполнилась бы на сервере"
+    w.q.emitter.emit("evt_gateway_ask")
+    assert w.last().actions == ("open:gateway", "do:retry", "do:skip"), "своё событие лишилось кнопок"
 
 
 def test_a_laid_row_wakes_the_subscriber_after_the_commit_and_a_rolled_back_one_does_not(w):

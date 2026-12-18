@@ -18,8 +18,9 @@
 - `monotonic` — часы срока ожидания `wait` (тестам — свои);
 - `foreign` — модули роли шлюза (имена на проводе), чьи записи каталога шлюз вправе прислать серверу (`adopt`);
   ядро очереди состава ролей не знает. Не названы — ни одна запись шлюза не годна: событие ляжет с изъяном;
-- `sources` — место порта имени шлюза-источника (только сервер; берётся при письме и чтении терминала): простая
-  форма события шлюза называет его первой строкой. Не названо или не привязано — номером слота.
+- `sources` — место порта имени шлюза-источника (только сервер; берётся при письме и чтении терминала, раз на
+  слот за ответ): простая форма события шлюза называет его первой строкой. Не названо или не привязано — номером
+  слота.
 
 Тихие часы — свои объявления `QUIET_*` через `base.conf`, пояс показа (письмо и строки терминала) —
 `base.conf.tz()`.
@@ -56,12 +57,15 @@ def build(base: Base, *, queue: Queue, mailer: Bind[Mailer], presence: Bind[Pres
     def zone() -> tzinfo:
         return _text.zone(base.conf.tz())
 
-    def text(row: Row) -> str:
-        named = sources.get() if sources is not None and sources.bound else None
-        return _text.plain(row, zone(), named)
+    def texts() -> Callable[[Row], str]:
+        """Простая форма строк одного ответа: пояс показа и имена шлюзов — раз на ответ."""
+        return _text.Plain(zone(), sources.get() if sources is not None and sources.bound else None)
+
+    def text(row: Row) -> str:                      # письмо — одна строка
+        return texts()(row)
 
     ops = EventQ(queue=queue, held=Held(identity, dialog), hours=Hours(base.conf, base.clock), clock=base.clock,
-                 actor=base.actor, text=text, monotonic=monotonic, halt=base.halt, foreign=foreign)
+                 actor=base.actor, texts=texts, monotonic=monotonic, halt=base.halt, foreign=foreign)
 
     def channel() -> None:
         place = presence.get()

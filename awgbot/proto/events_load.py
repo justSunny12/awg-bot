@@ -42,6 +42,7 @@ ADMIN: Final = "admin"
 URGENCY: Final = ("critical", "normal", "silent")
 SIDES: Final = ("server", "gateway")
 SIDED_AREA: Final = "gateway"
+SERVER_SIDE: Final = "server"                     # запись выпускает только сервер: приём от шлюза её не берёт
 VERBS: Final = ("open", "do")                         # глаголы смысловых кнопок
 
 RECORD_FIELDS: Final = frozenset({
@@ -224,8 +225,8 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
     owner = _owner(kind, raw)
 
     side = raw.get("side", "")
-    if (area == SIDED_AREA) != bool(side) or (side and side not in SIDES):
-        raise _bad(kind, "side", "сторона нужна области gateway и только ей: server | gateway")
+    if (area == SIDED_AREA and side not in SIDES) or (area != SIDED_AREA and side not in ("", SERVER_SIDE)):
+        raise _bad(kind, "side", "сторона: у области gateway обязательна (server | gateway), у прочих — только server")
 
     variants = _strings(kind, raw.get("variants", []), "variants")
     for variant in variants:
@@ -418,6 +419,7 @@ def thread_key(kind: str, variant: str = "", fields: Mapping[str, object] | None
     return thread.key(fields or {}, variant)
 
 
-__all__ = ["Catalog", "EventsError", "PATH", "Record", "Resolved", "Signal", "Template", "Ttl", "VARIANT_HOLE",
+__all__ = ["Catalog", "EventsError", "PATH", "Record", "Resolved", "SERVER_SIDE", "Signal", "Template", "Ttl",
+           "VARIANT_HOLE",
            "catalog", "check_fields", "field_problem", "load", "load_all", "module_of", "parse", "parse_all",
            "sample_problems", "signals", "thread_key", "variant_formed", "well_formed"]

@@ -363,7 +363,7 @@ def test_a_short_key_is_kept_as_is_and_a_folded_one_folds_to_itself(w):
 # ── чтения под замком записи идут индексом ───────────────────────────────────
 
 def test_the_reads_of_a_repeat_key_and_a_once_key_go_by_their_partial_indexes(w):
-    """Ключ повтора шлюза и «один раз» читаются под замком записи на каждый приём и выпуск: без индекса — вся
+    """Ключ повтора шлюза, «один раз» и счёт потолка источника читаются под замком записи на каждый приём и выпуск: без индекса — вся
     таблица. Частичный индекс берётся, только если условие его повторено в запросе буквально — сверяется план
     исполненного запроса, и только имя индекса в нём. Допущение: план снимается с текста из трассировки, где
     значения подставлены литералами, а исполняется запрос с параметрами; сегодня планы равны. SQLite оставляет за
@@ -376,10 +376,12 @@ def test_the_reads_of_a_repeat_key_and_a_once_key_go_by_their_partial_indexes(w)
     try:
         box.known(1, "7:a")
         box.said("evt_health_alarm", "alarm:1", To("admin"), "2026-01-01T00:00:00+00:00", 1)
+        box.held(1, "2026-01-01T00:00:00+00:00", "2025-12-31T23:00:00+00:00")
     finally:
         conn.set_trace_callback(None)
     reads = [q for q in seen if q.lstrip().upper().startswith("SELECT")]
-    assert len(reads) == 2, reads
+    assert len(reads) == 3, reads
     plans = [" ".join(str(r[-1]) for r in conn.execute("EXPLAIN QUERY PLAN " + q)) for q in reads]
     assert "ev_outbox_src" in plans[0], f"ключ повтора читается без индекса: {plans[0]}"
     assert "ev_outbox_dedup" in plans[1], f"«один раз» читается без индекса: {plans[1]}"
+    assert "ev_outbox_src" in plans[2], f"счёт потолка источника читается без индекса: {plans[2]}"

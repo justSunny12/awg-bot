@@ -140,7 +140,7 @@ def _bodies() -> dict[str, Callable[[], dict[str, Any]]]:
         "call": lambda: {"id": HEX16, "req": '{"jsonrpc":"2.0","id":7,"method":"gw.channel.state","params":{}}'},
         "ret": lambda: {"id": HEX16, "resp": '{"jsonrpc":"2.0","id":7,"result":{}}'},
         "note": lambda: {"n": 7, "at": MOMENT, "age": 30, "left": 86000, "kind": "evt_gateway_link_down",
-                         "variant": "calm", "fields": {"rf_down": True}, "quiet": True, "actions": ["gw:retry"]},
+                         "variant": "calm", "fields": {"rf_down": True}, "quiet": True},
         "note_ack": lambda: {"n": 7, "at": MOMENT, "ok": False, "why": "full"},
     }
 

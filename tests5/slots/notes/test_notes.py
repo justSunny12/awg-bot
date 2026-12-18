@@ -25,7 +25,7 @@ from tests5.slots.join._make import Session, Stand, first_of
 
 AT = "2026-12-18T10:00:00+05:00"
 NOTE = {"n": 7, "at": AT, "age": 30, "left": 600, "kind": "evt_gateway_link_keys_switched", "variant": "",
-        "fields": {"a": 1}, "quiet": True, "actions": ["do:retry"]}
+        "fields": {"a": 1}, "quiet": True}
 
 
 @pytest.fixture
@@ -57,8 +57,7 @@ def test_a_note_lies_in_the_server_queue_as_an_event_of_the_slot_of_its_session(
     ack = _note(conn)
     assert ack.body == {"n": 7, "at": AT, "ok": True}
     assert _adopted(w) == [{"slot": 2, "key": key(7, AT), "kind": NOTE["kind"], "variant": "",
-                            "fields": json.dumps({"a": 1}), "age": 30, "left": 600, "quiet": True, "mailed": False,
-                            "actions": ["do:retry"]}]
+                            "fields": json.dumps({"a": 1}), "age": 30, "left": 600, "quiet": True, "mailed": False}]
 
 
 def test_a_note_without_a_term_lies_without_one_and_a_loud_one_stays_loud(w):

@@ -296,7 +296,8 @@ def test_every_shipped_record_names_its_term():
      "отбой варианта без нити"),
     (record('variants = ["a"]\n[evt_health_probe_failed.variant.a]\nthread = "probe:{m}"'),
      "нить варианта с подстановкой не из полей"),
-    (record('side = "server"'), "side вне области gateway"),
+    (record('side = "gateway"'), "сторона шлюза вне области gateway"),
+    (record('side = "both"'), "сторона не из перечня вне области gateway"),
     (record().replace("evt_health_probe_failed", "evt_gateway_probe_failed"), "область gateway без side"),
     (record().replace("evt_health_probe_failed", "evt_Health_probe_failed"), "имя не по форме"),
     (record().replace("probe:{n}", "gw1:{n}"), "нить с семейством ключа события шлюза"),
@@ -321,6 +322,13 @@ def test_a_record_out_of_the_header_is_refused_with_its_name(text, what):
     name = text.split("]", 1)[0].lstrip("\n[").split(".", 1)[0]
     if "TOML" not in what:
         assert name in str(e.value), f"отказ ({what}) не называет запись: {e.value}"
+
+
+def test_a_record_of_a_shared_module_may_be_marked_as_the_server_side():
+    """Запись общего модуля, которую выпускает только сервер, помечается `side = "server"` вне области gateway —
+    приём событий шлюза её не берёт."""
+    assert events_load.parse(record('side = "server"'))["evt_health_probe_failed"].side == "server"
+    assert events_load.parse(record())["evt_health_probe_failed"].side == ""
 
 
 ALWAYS_HEAD = """
