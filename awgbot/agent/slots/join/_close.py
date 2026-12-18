@@ -139,7 +139,7 @@ def _steps(ctx: Ctx, slot: int, rec: Mapping[str, Json]) -> None:
     if row is not None and prev and row.device != prev and _alive(ctx, prev):
         # код был верный (устройство уже заменено), а ключи не встали: линк — прежнему устройству, слот — ему же
         with ctx.store.tx():
-            ctx.store.state.forget_device(row.id)
+            _slot.device_gone(ctx, row.id)
             ctx.store.rows.device_put(row.id, prev)
             ctx.devices.gateway_put(DeviceId(row.device), False)
             ctx.devices.gateway_put(DeviceId(prev), True)

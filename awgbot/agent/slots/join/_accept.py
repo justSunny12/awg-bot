@@ -119,14 +119,14 @@ def _accept(ctx: Ctx, mem: _rec.Mem, slot: int, rec: _rec.Rec, row: SlotRow | No
                                   at=str(ctx.clock.moment()))
             ctx.devices.gateway_put(dev.id, True)
         elif row is not None and row.device != int(dev.id):
-            ctx.store.state.forget_device(row.id)
+            _slot.device_gone(ctx, row.id)
             if rec.get("carry_keep") is False:
                 ctx.parts.gw.keep_settings_drop(SlotId(row.id))   # «не переносить» — исполнено сменой устройства
             ctx.store.rows.device_put(row.id, int(dev.id))
             ctx.devices.gateway_put(DeviceId(row.device), False)
             ctx.devices.gateway_put(dev.id, True)
         elif row is not None:
-            ctx.store.state.forget_device(row.id)         # снимок, сессия, документ прежней установки — прочь
+            _slot.device_gone(ctx, row.id)         # снимок, сессия, документ прежней установки — прочь
         rec.update(state="accepted", device=int(dev.id), eph=str(live.get("eph") or ""),
                    accepted_at=str(ctx.clock.moment()))
         if made:

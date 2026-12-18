@@ -4,6 +4,9 @@
 назовёт показ. Пригоден — нет состояния «чужая линия» (`gwlink_line_N`). В замене — открыта заявка вида
 `replace` или `same`, пока ключи не зафиксированы (стадия сопряжения): слот вне VPN-транзита (так и 4.2.0).
 
+Тревога «шлюз молчит» (`channel/silent.py`) — нить `silent_thread` одна на слот; устройство слота сменилось кодом —
+`device_gone`: ключи о стоящем на шлюзе (с ними отметка «сказано») и нить — той же транзакцией вызывающего.
+
 «Первый слот» — тот, чей линк — линк обвязки маршрутизации (`app.routing.gw_interface`, `base_link`): так выбирал
 и 4.2.0 (линк слота 1 — линк обвязки). Его линк при снятии остаётся на новых ключах, прочие снимаются.
 """
@@ -17,6 +20,8 @@ from awgbot.agent.access.model import DeviceId
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.model import GW_INTERFACE, NO_SLOT, Slot, SlotId
 from awgbot.agent.slots.store import SlotRow
+from awgbot.proto import events as ev
+from awgbot.proto import events_load
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import IfName, Moment, Net4
 
@@ -142,5 +147,26 @@ def ref_of(ctx: Ctx, slot: int) -> dict[str, object]:
     return ref(slot, device_name(ctx, row.device) if row is not None else "")
 
 
-__all__ = ["CONF", "LABEL_KEEP", "base_link", "base_link_put", "device_name", "device_names", "first", "label_norm", "later", "link_name",
-           "no_slot", "pairing", "ref", "ref_of", "replacing", "row_of", "to_slot", "usable"]
+def silent_thread(slot: int) -> str | None:
+    """Нить тревоги «шлюз молчит» и её отбоя у слота (одна на оба вида молчания)."""
+    tpl = events_load.catalog()[ev.evt_gateway_silent].resolved("link").thread
+    return None if tpl is None else tpl.key({"slot": {"id": int(slot)}}, "link")
+
+
+def silent_withdraw(ctx: Ctx, slot: int) -> None:
+    t = silent_thread(slot)
+    if t:
+        ctx.events.withdraw(t)
+
+
+def device_gone(ctx: Ctx, slot: int) -> None:
+    """Устройство слота сменилось (код замены или повтора, возврат прежнего): ключи о стоящем на шлюзе — прочь, с
+    ними отметка «сказано», и нить её тревоги — в транзакции вызывающего. Нить без отметки висела бы без отбоя:
+    отбой говорится только после отметки."""
+    ctx.store.state.forget_device(slot)
+    silent_withdraw(ctx, slot)
+
+
+__all__ = ["CONF", "LABEL_KEEP", "base_link", "base_link_put", "device_gone", "device_name", "device_names", "first",
+           "label_norm", "later", "link_name", "no_slot", "pairing", "ref", "ref_of", "replacing", "row_of",
+           "silent_thread", "silent_withdraw", "to_slot", "usable"]

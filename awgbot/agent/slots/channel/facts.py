@@ -16,6 +16,7 @@ import logging
 from datetime import datetime
 from typing import Final
 
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.slots import _bare
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.channel import record
@@ -23,6 +24,7 @@ from awgbot.agent.slots.channel.session import Sess
 from awgbot.agent.slots.model import Channel, SlotId
 from awgbot.agent.slots.store import SlotRow
 from awgbot.common.version import numbers
+from awgbot.proto.errors import ApiError
 from awgbot.proto import release as own_release
 from awgbot.proto.types import VERSION_MAX, Addr4, IfName, Moment, Seconds, Version
 
@@ -32,29 +34,50 @@ FRESH_S: Final = 180                    # с — рукопожатие линк
 SKEW_S: Final = 120                     # с — расхождение часов меньше — не показывается
 
 
-def handshake(ctx: Ctx, iface: str) -> tuple[bool, datetime | None]:
-    """(узнали ли, момент последнего рукопожатия линка); пира нет — узнали, рукопожатия не было."""
+def _no_iface(e: Exception) -> bool:
+    """Отказ `peers.show` — «интерфейса в ядре нет»: служба хоста говорит это только кодом `failed` (договор
+    `iface.show`; так же судит `peers/alive.py`); у отказа модуля — вложенной формой `unavailable{via: core, code}`.
+    Прочие отказы ничего об интерфейсе не говорят."""
+    if isinstance(e, HostRefused):
+        return e.refusal.code == "failed"
+    return isinstance(e, ApiError) and e.name == "unavailable" and e.data.get("via") == "core" \
+        and e.data.get("code") == "failed"
+
+
+def _read(ctx: Ctx, iface: str) -> tuple[bool, datetime | None, bool]:
+    """(узнали ли, момент последнего рукопожатия, интерфейса нет); пира нет — узнали, рукопожатия не было."""
     try:
         peers = ctx.peers.show(IfName(iface))
-    except Exception:                                     # noqa: BLE001 — не узнать ≠ нет
-        return False, None
+    except Exception as e:                                # noqa: BLE001 — не узнать ≠ нет
+        return False, None, _no_iface(e)
     moments = [ctx.clock.parse(p.handshake) for p in peers if p.handshake]
-    return True, (max(moments) if moments else None)
+    return True, (max(moments) if moments else None), False
 
 
 class Shakes:
     """Рукопожатия линков одного такта: каждый линк читается у службы хоста не больше раза за такт, сколько бы шагов
-    такта о нём ни спросили."""
+    такта о нём ни спросили.
+
+    `of` — (узнали ли, момент рукопожатия): отказ чтения любого вида — «не узнать» (сессии и карточка не судят по
+    разовому сбою `awg show`). `absent` — отказ был «интерфейса в ядре нет»: его берёт только суждение о молчании,
+    где отсчёт порога сглаживает разовый сбой."""
 
     def __init__(self, ctx: Ctx) -> None:
         self._ctx: Final = ctx
-        self._got: dict[str, tuple[bool, datetime | None]] = {}
+        self._got: dict[str, tuple[bool, datetime | None, bool]] = {}
 
-    def of(self, iface: str) -> tuple[bool, datetime | None]:
+    def _get(self, iface: str) -> tuple[bool, datetime | None, bool]:
         got = self._got.get(iface)
         if got is None:
-            got = self._got[iface] = handshake(self._ctx, iface)
+            got = self._got[iface] = _read(self._ctx, iface)
         return got
+
+    def of(self, iface: str) -> tuple[bool, datetime | None]:
+        known, at, _ = self._get(iface)
+        return known, at
+
+    def absent(self, iface: str) -> bool:
+        return self._get(iface)[2]
 
 
 def age(ctx: Ctx, at: datetime | None) -> float | None:
@@ -97,7 +120,7 @@ def _srv_ep(ctx: Ctx, slot: int) -> Addr4 | None:
 def channel(ctx: Ctx, sess: Sess | None, row: SlotRow) -> Channel:
     """Канал слота `row`; `sess` — живая сессия слота, прочитанная реестром до снимка базы, в котором идёт чтение."""
     slot = row.id
-    known, hs = handshake(ctx, row.link_if)
+    known, hs, _ = _read(ctx, row.link_if)
     hs_age = age(ctx, hs)
     fresh = (hs_age is not None and hs_age <= FRESH_S) if known else None
     rec = record.session(ctx, slot) if sess is not None else None
@@ -124,4 +147,4 @@ def channel(ctx: Ctx, sess: Sess | None, row: SlotRow) -> Channel:
         fault=record.fault_of(ctx, slot))
 
 
-__all__ = ["FRESH_S", "SKEW_S", "Shakes", "age", "channel", "handshake"]
+__all__ = ["FRESH_S", "SKEW_S", "Shakes", "age", "channel"]

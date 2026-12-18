@@ -388,10 +388,12 @@ class LinkFacts:
             "live_addrs", lambda iface: [] if iface in gone else
             [a for h in self.low.heads if h.name == iface for a in h.addrs])
 
-    def peers_fail(self, op: str) -> None:
-        """`peers.<op>` дальше отказывает, как чтение при отказе службы хоста («не узнать»)."""
-        self.low.peers.reset(op).refuse(op, "unavailable", {"via": "core", "op": f"iface.{op}", "code": "failed",
-                                                            "why": "exit", "detail": "DUMMY"})
+    def peers_fail(self, op: str, *, code: str = "failed", why: str = "exit") -> None:
+        """`peers.<op>` дальше отказывает отказом службы хоста `code{why}` (вложенной формой модуля). По умолчанию —
+        `failed{exit}`: у `show` это «интерфейса в ядре нет», у прочих чтений — «не узнать»; служба хоста молчит —
+        `code="unavailable", why="connect"`."""
+        self.low.peers.reset(op).refuse(op, "unavailable", {"via": "core", "op": f"iface.{op}", "code": code,
+                                                            "why": why, "detail": "DUMMY"})
 
     def peers_heal(self, op: str) -> None:
         """Вернуть `peers.<op>` к ответам стенда."""

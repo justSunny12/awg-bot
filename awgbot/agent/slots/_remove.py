@@ -34,16 +34,9 @@ from awgbot.agent.slots.model import SWITCH, Removed, SlotId
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.slots.store.state import REMOVED_KEEP_DAYS
 from awgbot.agent.wire.gwchan.kinds import Json
-from awgbot.proto import events as ev
-from awgbot.proto import events_load
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.slots")
-
-
-def _thread(kind: str, variant: str, slot: int) -> str | None:
-    tpl = events_load.catalog()[kind].resolved(variant).thread
-    return None if tpl is None else tpl.key({"slot": {"id": int(slot)}}, variant)
 
 
 def _device_pub(ctx: Ctx, device: int) -> str:
@@ -82,9 +75,7 @@ def _forget(ctx: Ctx, row: SlotRow, rec: dict[str, Json]) -> None:
     ctx.store.rows.delete(row.id)
     ctx.store.state.forget_slot(row.id)
     ctx.traffic.get().forget(SlotId(row.id))
-    t = _thread(ev.evt_gateway_silent, "link", row.id)
-    if t:
-        ctx.events.withdraw(t)                            # о снятом слоте «молчит» больше не правда
+    _slot.silent_withdraw(ctx, row.id)                   # о снятом слоте «молчит» больше не правда
     ctx.eventq.forget(int(row.id))
 
 

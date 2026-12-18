@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from datetime import timedelta
 
+from awgbot.agent.slots import _slot
 from awgbot.agent.slots.channel import SILENT_EVERY, silent
 from tests5.slots._gw import again
 
@@ -109,10 +110,41 @@ def test_no_handshake_after_a_start_waits_five_minutes_of_this_process(w):
 
 
 def test_an_unknown_handshake_is_not_judged(w):
+    """Служба хоста не ответила (не «интерфейса нет») — рукопожатие не узнать, слот не судится."""
     _alive(w)
-    w.peers_fail("show")
+    w.peers_fail("show", code="unavailable", why="connect")
     _wait(w, 15)
     assert _said(w) == []
+
+
+def test_a_handshake_lost_by_a_long_running_process_waits_five_minutes_from_the_loss(w):
+    """Линк переподнят при живом агенте (смена ключей, переподнятие): ядро рукопожатия не знает, пока шлюз не
+    постучится, — «не было» считается от такта, на котором его не стало, а не от старта процесса."""
+    _alive(w)
+    _wait(w, 20, shake=True)
+    w.low.live.clear()                                    # интерфейс поднят заново: рукопожатия ядро не знает
+    _judge(w)
+    _wait(w, 4)
+    assert _said(w) == [], "только что поднятый линк назван молчащим"
+    w.live(1)                                             # шлюз постучался — отсчёт снят
+    _judge(w)
+    w.low.live.clear()
+    _judge(w)
+    _wait(w, 5)
+    assert _said(w) == [], "отсчёт не снят вернувшимся рукопожатием"
+    _wait(w, 1)
+    assert _said(w) == [(SILENT, "link")]
+
+
+def test_a_link_missing_from_the_kernel_is_silence_after_five_minutes(w):
+    """Интерфейса линка в ядре нет (`iface.show` — `failed`): рукопожатия нет, а не «не узнать»."""
+    _alive(w)
+    w.peers_fail("show")
+    _judge(w)
+    _wait(w, 5)
+    assert _said(w) == []
+    _wait(w, 1)
+    assert _said(w) == [(SILENT, "link")]
 
 
 # ── агент ────────────────────────────────────────────────────────────────────
@@ -203,7 +235,7 @@ def test_a_slot_in_pairing_is_not_judged_and_its_alarm_is_taken_off(w):
     w.events("slots").clear()
     _wait(w, 15)
     assert _said(w) == [], "о слоте в замене сказано"
-    assert [t for t, _ in w.events("slots").withdrawn] == [silent.thread(1)]
+    assert [t for t, _ in w.events("slots").withdrawn] == [_slot.silent_thread(1)]
 
 
 def test_a_new_slot_in_pairing_is_not_judged(w):
@@ -226,7 +258,7 @@ def test_a_removed_slot_takes_its_alarm_off(w):
     _wait(w, 6)
     with w.admin_acts():
         w.slots.remove(1)
-    assert silent.thread(1) in [t for t, _ in w.events("slots").withdrawn]
+    assert _slot.silent_thread(1) in [t for t, _ in w.events("slots").withdrawn]
 
 
 # ── звук и письмо ────────────────────────────────────────────────────────────
