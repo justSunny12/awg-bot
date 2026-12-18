@@ -69,14 +69,13 @@ def test_the_role_says_whether_the_slot_carries_the_traffic(w, active, flag):
 
 
 @pytest.mark.parametrize("on", [True, False])
-def test_the_role_names_the_server_bot_only_when_it_is_up(w, on):
-    """`role.adapters` — бот сервера (`channels.telegram.adapter`); не поднят — пусто."""
+def test_the_role_does_not_name_server_adapters(w, on):
+    """Слово роли не несёт имени бота сервера."""
     w.usable_slot(1)
     w.low.adapter = Adapter(on=on, number=1111111111, handle="srv_one_bot", name="Srv one")
     w.listen()
     _, role = w.session(1)
-    want = [{"p": "telegram", "handle": "srv_one_bot", "name": "Srv one"}] if on else []
-    assert role.body["adapters"] == want
+    assert "adapters" not in role.body
 
 
 def test_a_tick_before_hello_does_not_spoil_the_first_word(w):

@@ -7,7 +7,6 @@
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from typing import Final
 
@@ -55,14 +54,11 @@ _OWNERS: Final = {"omv": "OMV", "generator": "другой процесс"}
 
 
 _SERVER_CHAT: Final = "бота сервера AWG"
-_BOT_NAME: Final = re.compile(r"[A-Za-z0-9_]{3,64}")
 
 
 def upd_failed_line(f: UpdFailed) -> str:
-    """Строка неудачи обновления на панели — словами уведомления (`render.gateway.own`); чат бота сервера —
-    ссылкой, если бот известен."""
-    return update_failed(f, f'<a href="https://t.me/{f.bot}">{_SERVER_CHAT}</a>' if _BOT_NAME.fullmatch(f.bot)
-                         else _SERVER_CHAT)
+    """Строка неудачи обновления на панели — словами уведомления (`render.gateway.own`)."""
+    return update_failed(f, _SERVER_CHAT)
 
 
 @dataclass(frozen=True)

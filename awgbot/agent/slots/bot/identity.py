@@ -1,10 +1,8 @@
-"""identity.py — кто бот шлюза: по ответу мессенджера на токен (`me`, его приносит вызывающий) и по перечню адаптеров
-снимка шлюза.
+"""identity.py — кто бот шлюза: по ответу мессенджера на токен (`me`, его приносит вызывающий).
 
 Память ответа — `gw_bot_me_N = {token_id, handle, name}`; она верна, пока токен тот же (`token_id` — отпечаток
-нынешнего токена слота): токен сменился — ответ о прежнем боте не годится. Нет годной памяти — бот из адаптеров
-последнего снимка (шлюз знает своего бота сам). Модуль сам в мессенджер не ходит: имя бота без ответа на токен
-придёт со снимком шлюза.
+нынешнего токена слота): токен сменился — ответ о прежнем боте не годится. Нет годной памяти — имя бота не известно.
+Модуль сам в мессенджер не ходит.
 """
 from __future__ import annotations
 
@@ -45,18 +43,10 @@ def cached(ctx: Ctx, slot: int, token: str) -> BotIdent | None:
     return BotIdent(provider="telegram", handle=handle[:32], name=str(got.get("name") or "")[:64])
 
 
-def of_snapshot(ctx: Ctx, slot: int) -> BotIdent | None:
-    snap = ctx.store.state.snap(int(slot))
-    if snap is None or not snap.adapters:
-        return None
-    a = next((x for x in snap.adapters if x.p == "telegram" and x.handle), None)
-    return None if a is None else BotIdent(provider="telegram", handle=a.handle[:32], name=a.name[:64])
-
-
 def of_token(ctx: Ctx, slot: int, token: str) -> BotIdent | None:
     """Кто бот шлюза слота при уже прочитанном токене слота (`token` — нынешний секрет, пусто — нет); не известно —
     `None`."""
-    return cached(ctx, slot, token) or of_snapshot(ctx, slot)
+    return cached(ctx, slot, token)
 
 
 def identity(ctx: Ctx, slot: int) -> BotIdent | None:
@@ -64,4 +54,4 @@ def identity(ctx: Ctx, slot: int) -> BotIdent | None:
     return of_token(ctx, slot, tok.read(ctx, slot))
 
 
-__all__ = ["cached", "identity", "keep", "memo", "of_snapshot", "of_token", "remember", "token_id"]
+__all__ = ["cached", "identity", "keep", "memo", "of_token", "remember", "token_id"]

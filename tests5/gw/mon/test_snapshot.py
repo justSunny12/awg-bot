@@ -1,9 +1,7 @@
-"""Снимок серверу (такт `gw.mon.push`): собран только из локального, по форме провода; `attn` — только у шлюза
-с ботом до /start; будится коммитами нижних.
+"""Снимок серверу (такт `gw.mon.push`): собран только из локального, по форме провода; будится коммитами нижних.
 
-Цена ошибки: снимок, который ходит к хосту или наружу, — такт снимка становится маячком и тормозит канал; `attn` у шлюза
-со своим каналом — «📬 уведомления ждут прочтения», которых никто не ждёт; проглоченный отказ чтения
-очереди — сервер читает «ждущих нет», а они есть; снимок не будится коммитом канала — сервер неделю видит старое.
+Цена ошибки: снимок, который ходит к хосту или наружу, становится маячком и тормозит канал; снимок не будится
+коммитом канала — сервер неделю видит старое.
 """
 from __future__ import annotations
 
@@ -13,9 +11,9 @@ import pytest
 
 from awgbot.agent.wire.gwchan import snapshot as wsnap
 from awgbot.proto.errors import ApiError
-from awgbot.agent.wire.gwchan.snapshot import Adapter, CfgPrints, Snapshot
+from awgbot.agent.wire.gwchan.snapshot import CfgPrints, Snapshot
 
-from ._make import BOT, CONTRACT, LAN_ADDR, OTHER_BOT, PUSH, WAKE, mon_stand, tick
+from ._make import CONTRACT, LAN_ADDR, PUSH, WAKE, mon_stand, tick
 
 
 
@@ -30,8 +28,6 @@ def _push(st, scene) -> Snapshot:
 def _raw(snap: Snapshot) -> dict:
     """Снимок как его повезёт провод: тип → тело слова `snap`."""
     raw = {f.name: getattr(snap, f.name) for f in dataclasses.fields(snap) if getattr(snap, f.name) is not None}
-    if snap.adapters is not None:
-        raw["adapters"] = [dataclasses.asdict(a) for a in snap.adapters]
     if snap.cfg is not None:
         raw["cfg"] = {"gen": snap.cfg.gen, **dict(snap.cfg.prints)}
     if raw.get("peer_nets") is not None:
@@ -50,9 +46,10 @@ def test_the_snapshot_carries_the_last_tick_and_the_local_facts(tmp_path):
     assert snap.egress_ok is True, "вердикт выхода наружу последнего такта не доехал"
     assert snap.srv_ep is None, "адрес сервера для провода берёт сам канал"
     assert (snap.mark_status, snap.lan_addr) == ("confirmed", LAN_ADDR)
-    assert snap.adapters == (Adapter(p="telegram", handle="gw_bot", name="DUMMY gw bot", heard="ok"),)
     assert snap.cfg == scene.prints, "отпечатки документа не те, что назвал gw.cfg"
-    assert snap.attn is None, "свой канал есть, а серверу едет число ждущих"
+    from awgbot.agent.gw.channel.snap import to_wire
+    assert {"adapters", "attn"}.isdisjoint(to_wire(snap))
+    assert {"adapters", "attn"}.isdisjoint(_raw(snap))
 
 
 def test_the_snapshot_keeps_the_form_of_the_wire(tmp_path):
@@ -62,7 +59,7 @@ def test_the_snapshot_keeps_the_form_of_the_wire(tmp_path):
     tick(st, scene)
     snap = _push(st, scene)
     back = wsnap.of(wsnap.sanitize(_raw(snap)))
-    for name in ("egress_ok", "attn", "mark_status", "lan_addr", "adapters", "cfg"):
+    for name in ("egress_ok", "mark_status", "lan_addr", "cfg"):
         assert getattr(back, name) == getattr(snap, name), f"поле {name} не пережило приём сервера"
 
 
@@ -81,64 +78,6 @@ def test_before_the_first_tick_the_egress_is_unknown(tmp_path):
     snap = _push(st, scene)
     assert snap.egress_ok is None, "такта не было — снимок обязан сказать «не знаю», а не мерить сам"
     assert scene.net.rounds() == 0
-
-
-def test_a_gateway_whose_bot_does_not_work_sends_no_adapters_and_the_waiting_count(tmp_path):
-    """Адаптер выключен (бот шлюза не работает) — как до /start: события ждут, серверу едет их число."""
-    st, scene = mon_stand(tmp_path)
-    scene.bot_on = False
-    scene.waiting = 3
-    tick(st, scene)
-    snap = _push(st, scene)
-    assert snap.adapters == (), "адаптер выключен, а серверу едет адаптер"
-    assert snap.attn == 3, "у шлюза с неработающим ботом число ждущих не едет серверу"
-
-
-@pytest.mark.parametrize("seen_by", [None, f"telegram:{OTHER_BOT}"])
-def test_before_start_in_the_current_bot_the_waiting_count_travels(tmp_path, seen_by):
-    """Администратор не нажал /start в нынешнем боте (или писал прежнему боту) — серверу едет число ждущих."""
-    st, scene = mon_stand(tmp_path)
-    scene.seen_by = seen_by
-    scene.waiting = 7
-    tick(st, scene)
-    assert _push(st, scene).attn == 7
-
-
-def test_after_start_in_the_current_bot_no_attn(tmp_path):
-    st, scene = mon_stand(tmp_path)
-    scene.seen_by = f"telegram:{BOT}"
-    tick(st, scene)
-    assert _push(st, scene).attn is None
-
-
-def test_zero_waiting_before_start_travels_as_zero(tmp_path):
-    """Ноль ждущих — тоже факт: сервер снимает «ждут прочтения», когда шлюз сказал 0."""
-    st, scene = mon_stand(tmp_path)
-    scene.seen_by, scene.waiting = None, 0
-    tick(st, scene)
-    assert _push(st, scene).attn == 0
-
-
-def test_a_refused_waiting_count_is_not_swallowed_into_no_attn(tmp_path):
-    st, scene = mon_stand(tmp_path)
-    scene.seen_by = None
-    tick(st, scene)
-    scene.eventq.reset("waiting_count").raises("waiting_count", RuntimeError("DUMMY read failed"))
-    scene.clear()
-    try:
-        st.tick(PUSH)
-    except RuntimeError:
-        pass
-    assert all(s.attn is not None for s in scene.snapshots()), \
-        "отказ чтения ждущих проглочен: снимок без поля — сервер прочтёт «ждущих нет»"
-
-
-def test_the_attn_follows_a_new_bot_without_a_restart(tmp_path):
-    st, scene = mon_stand(tmp_path)
-    tick(st, scene)
-    assert _push(st, scene).attn is None
-    scene.seen_by = f"telegram:{OTHER_BOT}"               # бот сменился: отметка прежнего бота диалога не доказывает
-    assert _push(st, scene).attn == scene.waiting
 
 
 # ── штамп контракта линка ────────────────────────────────────────────────────
@@ -196,37 +135,17 @@ def test_a_commit_of_the_channel_puts_a_fresh_snapshot(tmp_path):
     st, scene = mon_stand(tmp_path)
     tick(st, scene)
     scene.clear()
-    scene.waiting, scene.seen_by = 3, None
+    scene.contract = "3"
     st.commit_of("gw.channel")
     assert PUSH in st.sched.run_woken()
-    assert [s.attn for s in scene.snapshots()] == [3]
+    assert [s.link_contract for s in scene.snapshots()] == ["3"]
 
 
 def test_a_commit_of_an_unrelated_module_does_not_wake_the_snapshot(tmp_path):
     st, scene = mon_stand(tmp_path)
-    st.commit_of("health")
+    for owner in ("health", "channels.telegram", "notify.eventq"):
+        st.commit_of(owner)
     assert PUSH not in st.sched.woken()
-
-
-# ── связь бота шлюза с Telegram ─────────────────────────────────────────────
-
-@pytest.mark.parametrize("heard", ["ok", "refused", "unreachable", None])
-def test_the_word_of_the_bot_travels_in_the_adapter_and_unknown_has_no_field(tmp_path, heard):
-    from awgbot.agent.gw.channel.snap import to_wire
-    st, scene = mon_stand(tmp_path)
-    scene.heard = heard
-    snap = _push(st, scene)
-    assert snap.adapters is not None and snap.adapters[0].heard == heard
-    body = to_wire(snap)
-    assert ("heard" in body["adapters"][0]) is (heard is not None), "«не узнать» уехало полем"
-    assert wsnap.of(wsnap.sanitize(body)).adapters[0].heard == heard, "провод потерял слово бота"
-
-
-def test_a_gateway_without_a_bot_sends_no_word(tmp_path):
-    st, scene = mon_stand(tmp_path)
-    scene.bot_on = False
-    scene.heard = "unreachable"
-    assert _push(st, scene).adapters == ()
 
 
 def test_in_a_pairing_session_the_snapshot_is_not_built(tmp_path):

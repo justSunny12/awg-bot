@@ -23,18 +23,19 @@ from tests5.wire.gwchan import _make as M
 
 def test_fields_closed_list():
     assert snapshot.FIELDS == ("bundle", "link_contract", "mark_status", "agent_version", "awg_generation",
-                               "adapters", "cfg", "peer_nets", "egress_ok", "lan_addr", "rev", "ts", "boot_id", "attn",
+                               "cfg", "peer_nets", "egress_ok", "lan_addr", "rev", "ts", "boot_id",
                                "srv_ep")
     assert snapshot.CFG_PRINTS == ("env", "link", "uplink", "mail", "watch", "bot", "admin", "server")
 
 
 def test_sanitize_keeps_only_fields():
-    got = snapshot.sanitize({"agent_version": "5.0.0", "zz": 1, "agent_bot": "x", "egress_ok": True})
+    got = snapshot.sanitize({"agent_version": "5.0.0", "zz": 1, "agent_bot": "x", "egress_ok": True,
+                             "attn": 3, "adapters": M.ADAPTERS})
     assert got == {"agent_version": "5.0.0", "egress_ok": True}
 
 
 def test_pack_keeps_only_fields():
-    assert snapshot.pack({"agent_version": "5.0.0", "zz": 1}) == {"agent_version": "5.0.0"}
+    assert snapshot.pack({"agent_version": "5.0.0", "zz": 1, "attn": 3, "adapters": M.ADAPTERS}) == {"agent_version": "5.0.0"}
 
 
 def test_null_means_the_field_is_gone():
@@ -56,12 +57,6 @@ def test_srv_ep_only_unicast_ipv4_without_port(ep, kept):
     assert got["rev"] == 1, "отброшенное поле утащило соседнее"
 
 
-@pytest.mark.parametrize("attn,kept", [(0, True), (5, True), (999, True), (1000, False), (-1, False), ("3", False)])
-def test_attn_range(attn, kept):
-    got = snapshot.sanitize({"attn": attn})
-    assert ("attn" in got and got["attn"] == attn) is kept
-
-
 def test_strings_are_limited():
     got = snapshot.sanitize({"agent_version": "x" * 5000, "mark_status": "m" * 5000})
     assert all(len(str(v)) <= snapshot.STR_MAX for v in got.values())
@@ -72,21 +67,8 @@ def test_of_types_the_stored_snapshot_and_none_means_not_named():
                                        "egress_ok": False, "rev": 4}))
     assert isinstance(s, snapshot.Snapshot)
     assert s.agent_version == "5.0.0" and s.awg_generation == 2 and s.egress_ok is False and s.rev == 4
-    assert s.adapters == (snapshot.Adapter(p="telegram", handle="gw_one_bot", name="Gw one"),)
-    assert s.cfg is None and s.lan_addr is None and s.srv_ep is None and s.attn is None, "не названное — «не знаю»"
-    no_bot = snapshot.of(snapshot.sanitize({"adapters": []}))
-    assert no_bot.adapters == (), "пустой перечень — бота нет, а не «не знаю»"
-
-
-@pytest.mark.parametrize("heard, kept", [("ok", "ok"), ("refused", "refused"), ("unreachable", "unreachable"),
-                                         ("maybe", None), (1, None), (True, None), (None, None), (["ok"], None)])
-def test_the_word_of_the_bot_about_telegram_is_from_the_list_or_absent(heard, kept):
-    raw = {"adapters": [{**M.ADAPTERS[0], "heard": heard}]}
-    clean = snapshot.sanitize(raw)
-    assert clean["adapters"][0].get("heard") == kept
-    assert ("heard" in clean["adapters"][0]) is (kept is not None), "иное значение уехало полем"
-    assert snapshot.of(clean).adapters[0].heard == kept
-    assert snapshot.of({"adapters": [{**M.ADAPTERS[0], "heard": heard}]}).adapters[0].heard == kept
+    assert s.cfg is None and s.lan_addr is None and s.srv_ep is None
+    assert not hasattr(s, "adapters") and not hasattr(s, "attn")
 
 
 # ── части передачи копии ─────────────────────────────────────────────────────

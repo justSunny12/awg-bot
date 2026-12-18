@@ -185,7 +185,7 @@ class Scene:
         self._on(c, "channel", "queue", lambda kind, body: None)
         self._on(c, "channel", "send", lambda kind, body: True)
         c.answer_with("server", lambda: Server(role="active", standby=False, slot_name="gw-one",
-                                               version="5.0.0", bot="srv_bot", bot_name="Srv", lan_virtual=()))
+                                               version="5.0.0", lan_virtual=()))
         c.answer_with("state", lambda: State(online=True, since=None, joining=False, need=None, need_here=False))
         i = self.identity = fake(identity_api.Api)
         i.answer_with("admin", self._admin)

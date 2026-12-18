@@ -2,7 +2,7 @@
 разрыв нумерации — `ask{snap}`; чтение `snapshot` и факты `Channel` из последнего снимка; каждый снимок — каждому
 исполнителю `Rider`; снимок переживает сессию.
 
-Цена ошибки: поле, которое шлюз убрал, вечно висит на карточке (бот шлюза «есть», адрес в сети старый); дельта
+Цена ошибки: поле, которое шлюз убрал, вечно висит на карточке (адрес в сети старый); дельта
 поверх пропущенной дельты даёт снимок, которого у шлюза не было, и документ сверяется с ним; мусор из чужого
 снимка доходит до экрана и до команд для роутера.
 """
@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.slots import model as m
 from awgbot.agent.wire.gwchan import snapshot
 from awgbot.proto.errors import ApiError
 
@@ -28,13 +27,13 @@ def test_a_slot_without_a_snapshot_reads_none(w):
     w.usable_slot(1)
     assert w.slots.snapshot(1) is None
     ch = w.slots.channel(1)
-    assert (ch.has_snap, ch.snapshot_at, ch.egress_ok, ch.lan_addr, ch.bot) == (False, None, None, None, None)
+    assert (ch.has_snap, ch.snapshot_at, ch.egress_ok, ch.lan_addr) == (False, None, None, None)
 
 
 def test_a_snapshot_is_taken_through_sanitize(w):
     s = _session(w)
     body = {"agent_version": "5.0.0", "rev": 1, "awg_generation": 2, "egress_ok": True, "lan_addr": "192.168.50.2",
-            "adapters": ADAPTERS, "boot_id": "b0"}
+            "adapters": ADAPTERS, "attn": 3, "boot_id": "b0"}
     s.raw("snap", body)
     s.settle()
     # поле `ts` снимка — `ts` конверта (момент отправки по часам шлюза): у слова снимка это одно поле
@@ -43,19 +42,27 @@ def test_a_snapshot_is_taken_through_sanitize(w):
     ch = w.slots.channel(1)
     assert (ch.has_snap, ch.snapshot_at) == (True, moment(w.clock.now()))
     assert (ch.awg_generation, ch.egress_ok, ch.lan_addr) == (2, True, "192.168.50.2")
-    assert ch.bot == m.BotIdent(provider="telegram", handle="gw_one_bot", name="Gw one")
+    assert {"adapters", "attn"}.isdisjoint(w.built.api._ctx.store.state.snap_stored(1))
+    assert all(not hasattr(ch, k) for k in ("bot", "attn", "bot_heard"))
+    assert w.slots.bot(1).identity is None
+    store = w.built.api._ctx.store
+    with store.tx(immediate=True):
+        store.state.snap_put(1, {**store.state.snap_stored(1), "attn": 3, "adapters": ADAPTERS})
+    s.delta(rev=2, attn=5, adapters=ADAPTERS, egress_ok=False)
+    s.settle()
+    assert {"adapters", "attn"}.isdisjoint(w.built.api._ctx.store.state.snap_stored(1))
+    assert w.slots.channel(1).egress_ok is False
 
 
 def test_fields_outside_the_list_and_junk_values_are_dropped(w):
     """Снимок недоверенный: поле вне перечня отброшено, адрес в сети не IPv4 — пусто (он уходит в команды для
-    роутера), короткое имя бота не по форме — пусто (оно идёт в ссылку)."""
+    роутера)."""
     s = _session(w)
     s.raw("snap", {"agent_version": "5.0.0", "rev": 1, "verdicts": ["DUMMY"], "lan_addr": "192.168.1.2; reboot",
                    "adapters": [{"p": "telegram", "handle": "bad handle!", "name": "Gw"}]})
     s.settle()
     snap = w.slots.snapshot(1)
-    assert snap is not None and snap.lan_addr == "" and snap.adapters is not None
-    assert [a.handle for a in snap.adapters] == [""]
+    assert snap is not None and snap.lan_addr == ""
     assert "verdicts" not in snapshot.FIELDS
 
 
@@ -111,15 +118,6 @@ def test_the_snapshot_survives_the_session(w):
     snap = w.slots.snapshot(1)
     assert snap is not None and snap.egress_ok is True, "снимок пропал вместе с сессией"
     assert w.slots.channel(1).has_snap is True
-
-
-def test_a_snapshot_without_the_bot_adapter_is_a_bot_not_working_not_a_gateway_without_bot(w):
-    """Бот у шлюза есть всегда: адаптера бота в снимке нет — бот не работает; кто он — по токену, слова о связи нет."""
-    s = _session(w)
-    s.snap(adapters=[])
-    s.settle()
-    ch = w.slots.channel(1)
-    assert (ch.bot, ch.bot_heard) == (None, None), "без токена и адаптера бот назван"
 
 
 def test_the_last_snapshot_of_a_slot_that_went_to_another_line_stays(w):

@@ -5,10 +5,7 @@
 узнать (`peers.show` отказал) — `link_fresh = None`, «на связи» — по сессии. Открытая сессия — живая по реестру И
 записанная в снимке базы: «на связи» всегда с моментом открытия (`since`). Выпуск шлюза — приветствие открытой
 сессии, без неё — последний снимок; прочие факты шлюза — из последнего снимка; «нет данных» — `None`, а не «нет».
-Бот шлюза (он у шлюза есть всегда): кто бот — адаптер снимка; снимок назвал адаптеры без бота (бот не работает) —
-не назван; снимка с адаптерами ещё не было — что назвал мессенджер при вводе токена (только тогда читается секрет
-токена); связь бота с мессенджером — слово адаптера снимка (адаптера или слова нет — «не узнать»); уведомления,
-ждущие на шлюзе (`attn`), — пока своего канала у шлюза нет. Расхождение часов — `ts`
+Расхождение часов — `ts`
 снимка по часам шлюза против момента приёма по часам сервера (доставка внутри линка — доли секунды); меньше двух
 минут — не показывается.
 """
@@ -23,10 +20,8 @@ from awgbot.agent.slots import _bare
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.channel import record
 from awgbot.agent.slots.channel.session import Sess
-from awgbot.agent.slots.model import Bot, BotIdent, Channel, SlotId
+from awgbot.agent.slots.model import Channel, SlotId
 from awgbot.agent.slots.store import SlotRow
-from awgbot.agent.wire import ident
-from awgbot.agent.wire.gwchan.snapshot import Heard, Snapshot
 from awgbot.common.version import numbers
 from awgbot.proto import release as own_release
 from awgbot.proto.types import VERSION_MAX, Addr4, IfName, Moment, Seconds, Version
@@ -35,7 +30,6 @@ log = logging.getLogger("awgbot.agent.slots")
 
 FRESH_S: Final = 180                    # с — рукопожатие линка не старше: шлюз «на связи»
 SKEW_S: Final = 120                     # с — расхождение часов меньше — не показывается
-ATTN_MAX: Final = 999
 
 
 def handshake(ctx: Ctx, iface: str) -> tuple[bool, datetime | None]:
@@ -91,15 +85,6 @@ def _skew(ctx: Ctx, slot: int) -> Seconds | None:
     return Seconds(got) if got >= SKEW_S else None
 
 
-def _bot(ctx: Ctx, slot: int) -> Bot | None:
-    try:
-        return ctx.parts.bot.bot(SlotId(slot))
-    except Exception as e:                                # noqa: BLE001 — бот не узнать: «нет данных»
-        if ctx.live.tell_once(f"{slot}:channel_bot:{e}"):
-            log.warning("slots: бот шлюза слота %s не прочитан: %s", slot, e)
-        return None
-
-
 def _srv_ep(ctx: Ctx, slot: int) -> Addr4 | None:
     try:
         return ctx.parts.gw.srv_ep(SlotId(slot))
@@ -107,26 +92,6 @@ def _srv_ep(ctx: Ctx, slot: int) -> Addr4 | None:
         if ctx.live.tell_once(f"{slot}:channel_srv_ep:{e}"):
             log.warning("slots: адрес сервера, доказанный шлюзом слота %s, не прочитан: %s", slot, e)
         return None
-
-
-def heard(snap: Snapshot | None) -> Heard | None:
-    """Связь бота шлюза с мессенджером по снимку: адаптер бота и его слово; нет адаптера или слова — не узнать."""
-    tg = next((a for a in (snap.adapters if snap is not None else None) or () if a.p == ident.PROVIDER), None)
-    return tg.heard if tg is not None else None
-
-
-def bots(ctx: Ctx, slot: int, snap: Snapshot | None) -> BotIdent | None:
-    """Кто бот шлюза: адаптер снимка; снимок назвал адаптеры без бота (бот не работает) — не назван; снимка с
-    адаптерами ещё не было — по токену."""
-    adapters = snap.adapters if snap is not None else None
-    tg = next((a for a in adapters or () if a.p == ident.PROVIDER), None)
-    if tg is not None:
-        return BotIdent(provider=tg.p, handle=tg.handle[:32], name=tg.name[:64])
-    if adapters is not None:
-        return None                         # бот не работает: секрет на каждом чтении канала не читаем
-    # снимка с адаптерами ещё не было — кто бот, по токену: только здесь нужен файл секретов
-    bot = _bot(ctx, slot)
-    return bot.identity if bot is not None else None
 
 
 def channel(ctx: Ctx, sess: Sess | None, row: SlotRow) -> Channel:
@@ -147,8 +112,6 @@ def channel(ctx: Ctx, sess: Sess | None, row: SlotRow) -> Channel:
         (snap.agent_version if snap is not None and snap.agent_version else "")
     other = _bare.other(ctx, slot)
     outdated = bool(other is None and numbers(version) and numbers(version) < numbers(own_release.VERSION))
-    bot = bots(ctx, slot, snap)
-    attn = snap.attn if snap is not None and snap.attn else None
     since = rec.get("since") if rec is not None else None
     return Channel(
         slot=SlotId(slot), online=sess is not None and fresh is not False, link_fresh=fresh,
@@ -157,9 +120,8 @@ def channel(ctx: Ctx, sess: Sess | None, row: SlotRow) -> Channel:
         snapshot_at=_moment(ctx.store.state.text("gwlink_snap_at", slot)), version=Version(version[:VERSION_MAX]),
         awg_generation=snap.awg_generation if snap is not None else None, outdated=outdated, other=other,
         clock_skew=_skew(ctx, slot), egress_ok=snap.egress_ok if snap is not None else None,
-        lan_addr=_addr(snap.lan_addr if snap is not None else None), bot=bot,
-        attn=min(int(attn), ATTN_MAX) if attn else None, srv_ep=_srv_ep(ctx, slot),
-        fault=record.fault_of(ctx, slot), bot_heard=heard(snap))
+        lan_addr=_addr(snap.lan_addr if snap is not None else None), srv_ep=_srv_ep(ctx, slot),
+        fault=record.fault_of(ctx, slot))
 
 
-__all__ = ["ATTN_MAX", "FRESH_S", "SKEW_S", "Shakes", "age", "bots", "channel", "handshake", "heard"]
+__all__ = ["FRESH_S", "SKEW_S", "Shakes", "age", "channel", "handshake"]

@@ -1,12 +1,12 @@
 """Смена ключей линка и бот шлюза через канал слота: предложение шлюзу, его согласие и отказ, фиксация, сбой шага,
-откат на прежние ключи; кто бот шлюза — по снимку канала.
+откат на прежние ключи; постановка токена бота.
 
 Второй конец — подставной шлюз над настоящим проводом; транспорт слушателя — место стенда S8 (`join/_make.dial`):
 пока его нет, тесты этого файла падают на подключении.
 
 Цена ошибки: сервер переключается на новые ключи без согласия шлюза или после его отказа — линк без связи;
 сбой фиксации оставляет сервер на ключах, которых у шлюза нет; о сделанной смене сказано много раз или не сказано;
-имя бота шлюза выдумано, когда шлюз его не назвал.
+токен не довезён до шлюза.
 """
 from __future__ import annotations
 
@@ -142,22 +142,6 @@ def test_a_failed_commit_keeps_the_old_keys_and_says_so(w):
     assert [e.variant for e in got] == ["commit_failed"] and got[0].fields.get("reason") == "link_down_reverted"
     assert w.slots.rekey_state(1).busy is False
     assert w.events("slots").of(DONE) == []
-
-
-def test_the_bot_of_the_gateway_comes_from_the_snapshot(w):
-    """Имя бота шлюза — из перечня адаптеров снимка канала, а не запросом к мессенджеру."""
-    gw, s = _online(w)
-    s.send(gw.snap(adapters=[{"p": "telegram", "handle": "gw_snap_bot", "name": "Gw snap"}]))
-    want = m.BotIdent(provider="telegram", handle="gw_snap_bot", name="Gw snap")
-    assert w.slots.channel(1).bot == want
-    assert w.slots.bot(1).identity == want
-
-
-def test_a_snapshot_without_the_bot_adapter_names_no_bot(w):
-    """Бот шлюза не работает (адаптера в снимке нет) — бот не назван, но и «шлюза без бота» нет."""
-    gw, s = _online(w)
-    s.send(gw.snap(adapters=[]))
-    assert w.slots.channel(1).bot is None
 
 
 def test_a_bot_put_to_a_gateway_on_line_goes_now(w):

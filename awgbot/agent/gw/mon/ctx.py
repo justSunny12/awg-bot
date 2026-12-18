@@ -36,7 +36,6 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.sched import Timer
-from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.wire.gwchan.snapshot import CfgPrints
 
@@ -54,7 +53,6 @@ class Near:
     keep: keep_api.Api
     health: health_api.Api
     updates: updates_api.Api
-    eventq: eventq_api.Api
     telegram: telegram_api.Api
     identity: identity_api.Api
 

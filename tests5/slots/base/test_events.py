@@ -16,7 +16,7 @@ from tests5.kit.events import CATALOG_PATH
 OWNED = {"evt_gateway_config_drift", "evt_gateway_config_drift_cleared", "evt_gateway_heard", "evt_gateway_silent",
          "evt_gateway_installed", "evt_gateway_join_failed", "evt_gateway_join_progress", "evt_gateway_line_back",
          "evt_gateway_line_other", "evt_gateway_link_i1_missing", "evt_gateway_link_port_changed_outside",
-         "evt_gateway_notices_unread", "evt_gateway_rekey_done",
+         "evt_gateway_rekey_done",
          "evt_gateway_rekey_expired", "evt_gateway_rekey_failed", "evt_gateway_token_apply_failed",
          "evt_gateway_uplink_unreverted"}
 
@@ -90,8 +90,8 @@ def test_reasons_are_codes_with_the_system_text_apart(cat):
     assert cat.fields("evt_gateway_join_failed", "revert_failed")["os"] == "os_text?"
 
 
-def test_the_notices_unread_counts():
-    assert _raw("evt_gateway_notices_unread")["fields"] == {"slot": "slot", "count": "int", "down": "bool?"}
+def test_the_notices_unread_event_is_absent(cat):
+    assert not cat.has("evt_gateway_notices_unread")
 
 
 def test_the_module_emits_exactly_its_records_and_tells_the_i1_once():

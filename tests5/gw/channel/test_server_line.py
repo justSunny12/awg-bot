@@ -19,8 +19,7 @@ from ._make import offline_state, wait
 
 
 def _role_fields():
-    return dict(active=True, standby=True, name="gw-one", lan_virtual=["10.200.3.0/24", "10.200.4.0/24"],
-                adapters=[{"p": "telegram", "handle": "srv_one_bot", "name": "Srv one"}])
+    return dict(active=True, standby=True, name="gw-one", lan_virtual=["10.200.3.0/24", "10.200.4.0/24"])
 
 
 # ── role → server() ──────────────────────────────────────────────────────────
@@ -28,7 +27,6 @@ def _role_fields():
 def test_the_role_is_what_the_server_said_of_itself(ch):
     ch.open(**_role_fields())
     assert ch.api.server() == Server(role="active", standby=True, slot_name="gw-one", version=VERSION,
-                                     bot="srv_one_bot", bot_name="Srv one",
                                      lan_virtual=("10.200.3.0/24", "10.200.4.0/24")), ch.api.server()
 
 
@@ -36,12 +34,6 @@ def test_a_standby_role_is_kept_as_said(ch):
     ch.open(active=False, standby=False)
     s = ch.api.server()
     assert (s.role, s.standby) == ("standby", False), s
-
-
-def test_a_server_without_its_bot_has_empty_bot_fields(ch):
-    ch.open(adapters=[])
-    s = ch.api.server()
-    assert (s.bot, s.bot_name) == ("", ""), s
 
 
 def test_a_new_role_mid_session_updates_the_server(ch):

@@ -63,7 +63,7 @@ def full_ack() -> doc.Ack:
 
 def snap_body() -> dict[str, Any]:
     return snapshot.pack({"agent_version": "5.0.0", "awg_generation": 2, "egress_ok": True, "rev": 1,
-                          "boot_id": "b0", "lan_addr": "192.168.50.2", "adapters": ADAPTERS})
+                          "boot_id": "b0", "lan_addr": "192.168.50.2"})
 
 
 def keep_items() -> keep.Items:
@@ -90,7 +90,7 @@ def _bodies() -> dict[str, Callable[[], dict[str, Any]]]:
                   "svc_hash": "", "own_hash": HEX64, "keep_new": False,
                   "join": V.JOIN_ID, "eph": B64KEY, "host": "gw-host"},
         "role": lambda: {"nonce": V.NONCE_B64, "active": True, "standby": False, "name": "srv-one",
-                 "lan_virtual": ["10.200.3.0/24"], "server": "5.0.0", "line": "5.0.0", "adapters": ADAPTERS},
+                 "lan_virtual": ["10.200.3.0/24"], "server": "5.0.0", "line": "5.0.0"},
         "need_release": lambda: {"nonce": V.NONCE_B64, "need": "5.1.0", "line": "5.1.0"},
         "ask": lambda: {"what": "snap"},
         "snap": lambda: snap_body(),
@@ -159,7 +159,7 @@ def bad_value(form: str) -> Any:
         return "x"
     if form == "bool":
         return "yes"
-    if form in ("sections", "nets_space", "adapters", "own_events", "own_items", "own_rejects", "svc_items",
+    if form in ("sections", "nets_space", "own_events", "own_items", "own_rejects", "svc_items",
                 "own_upto"):
         return "x"
     if form in ("section_reasons", "snapshot", "snapshot_delta", "keep_items", "part") \

@@ -100,7 +100,6 @@ evt_gateway_link_i1_missing: Final = "evt_gateway_link_i1_missing"
 evt_gateway_link_keys_failed: Final = "evt_gateway_link_keys_failed"
 evt_gateway_link_keys_switched: Final = "evt_gateway_link_keys_switched"
 evt_gateway_link_port_changed_outside: Final = "evt_gateway_link_port_changed_outside"
-evt_gateway_notices_unread: Final = "evt_gateway_notices_unread"
 evt_gateway_plumbing_broken: Final = "evt_gateway_plumbing_broken"
 evt_gateway_plumbing_restored: Final = "evt_gateway_plumbing_restored"
 evt_gateway_rekey_done: Final = "evt_gateway_rekey_done"
@@ -254,7 +253,6 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_link_keys_failed: (),
     evt_gateway_link_keys_switched: (),
     evt_gateway_link_port_changed_outside: (),
-    evt_gateway_notices_unread: (),
     evt_gateway_plumbing_broken: (),
     evt_gateway_plumbing_restored: (),
     evt_gateway_rekey_done: (),

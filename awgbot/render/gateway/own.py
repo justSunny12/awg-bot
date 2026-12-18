@@ -122,8 +122,7 @@ class UpdFailed:
     обновлённый шлюз откатился; иначе до перезапуска не дошло), причина кодом (`wire.gwchan.reasons.UpdWhy`) и её
     данные (`need` — версия при коде, `detail` — текст системы; при коде `generation` — поколения AmneziaWG выпуска
     `release_generation` и шлюза `generation`, 0 — не известно), почему пришла команда (`fleet` — ход набора,
-    `retry` — догон, сервер повторит; `final` — догон последний) и прошлых неудач, короткое имя бота сервера
-    (пусто — нет; уведомлению не нужно: чат бота сервера там — меткой)."""
+    `retry` — догон, сервер повторит; `final` — догон последний) и число прошлых неудач."""
     target: str
     prev: str
     state: str
@@ -132,7 +131,6 @@ class UpdFailed:
     detail: str = ""
     cause: str = "fleet"
     tries: int = 0
-    bot: str = ""
     generation: int = 0
     release_generation: int = 0
 

@@ -9,9 +9,7 @@
 отправки по часам шлюза (`gwlink_snap_ts_N`) — справочно, для расхождения часов. Шлюз без часов реального времени,
 поднявшийся раньше сети, нарисовал бы «состояние два часа назад» у свежего снимка.
 
-Вместе со снимком (одной записью): подстановка адреса сервера по полю `srv_ep` и непрочитанное на шлюзе (`attn`):
-стало больше нуля — одно событие с числом, вернулось к нулю или поля нет — ждущее снято, рост числа второго
-события не даёт (шлюз шлёт поле, пока своего канала нет: до «Запустить» или пока бот не работает).
+Вместе со снимком (одной записью) сохраняется подстановка адреса сервера по полю `srv_ep`.
 """
 from __future__ import annotations
 
@@ -19,8 +17,6 @@ import logging
 from datetime import datetime, timezone
 from typing import Mapping
 
-from awgbot.agent.slots import _awaited as awaited
-from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.model import SlotId
 from awgbot.agent.slots.snapshot import srvep
@@ -33,7 +29,7 @@ log = logging.getLogger("awgbot.agent.slots")
 
 
 def _apply(stored: Mapping[str, Json], patch: Mapping[str, Json]) -> dict[str, Json]:
-    out = dict(stored)
+    out = wsnap.pack(stored)
     for key, val in patch.items():
         if key == "rev":
             continue
@@ -67,12 +63,10 @@ def take(ctx: Ctx, resolver: srvep.Resolver, row: SlotRow, body: Mapping[str, Js
     seen = srvep.judge(ctx, resolver, snap)               # имя собственного адреса — до записи
     ts = body.get("ts")
     sent_at = _sent_at(ctx, ts)
-    n = awaited.attn(snap)
-    ref = _slot.ref(slot, _slot.device_name(ctx, row.device)) if n else {}
     now = ctx.clock.moment()
     # снимок, момент приёма, время отправки и номер дельты — счётчики (реестр владения): такты-подписчики снимок не
     # читают — его получают прямым вызовом приёма документ, записи соседей и верхние модули канала; по делу будят
-    # только смена подстановки адреса сервера и событие о ждущих уведомлениях (данные — в той же транзакции)
+    # только смена подстановки адреса сервера (данные — в той же транзакции)
     with ctx.store.tx(immediate=True):
         if ctx.store.rows.get(slot) is None:
             return True                                   # слот сняли при живой сессии: снимок прежнего не нужен
@@ -81,7 +75,6 @@ def take(ctx: Ctx, resolver: srvep.Resolver, row: SlotRow, body: Mapping[str, Js
         ctx.store.state.put("gwlink_snap_rev", str(rev) if rev else "", slot)
         ctx.store.state.put("gwlink_snap_at", str(now), slot)
         ctx.store.state.put("gwlink_snap_ts", sent_at, slot)
-        _unread(ctx, slot, n, ref, awaited.down(snap))
         if seen is not None:
             srvep.put(ctx, slot, seen, str(now))
     return True
@@ -101,19 +94,6 @@ def _sent_at(ctx: Ctx, ts: Json) -> str:
         return str(ctx.clock.moment(datetime.fromtimestamp(int(ts), tz=timezone.utc)))
     except (OverflowError, OSError, ValueError):
         return ""
-
-
-def _unread(ctx: Ctx, slot: int, n: int, ref: Mapping[str, object], bot_down: bool) -> None:
-    told = ctx.store.state.text("gwlink_unread_told", slot) or ""
-    if not n:
-        if told:
-            ctx.store.state.drop("gwlink_unread_told", slot)
-            awaited.withdraw_unread(ctx.events, slot)
-        return
-    if told:
-        return
-    ctx.store.state.put("gwlink_unread_told", str(n), slot)
-    awaited.say_unread(ctx.events, ref, n, bot_down=bot_down)
 
 
 def riders(ctx: Ctx, slot: int, snap: Snapshot) -> None:

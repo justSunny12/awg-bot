@@ -23,8 +23,7 @@ from tests5.slots._make import Gw, sides
 from ._make import Conn, Listener, again, free_port, listen_addrs, listening, loop_cidr, loop_ok, raw_word, until
 
 SRV_NONCE = b"\x07" * envelope.NONCE_BYTES
-ROLE = {"active": False, "standby": False, "name": "srv-one", "lan_virtual": [], "server": VERSION, "line": LINE,
-        "adapters": []}
+ROLE = {"active": False, "standby": False, "name": "srv-one", "lan_virtual": [], "server": VERSION, "line": LINE}
 
 
 def test_the_link_nets_of_the_slots_are_on_the_loopback():

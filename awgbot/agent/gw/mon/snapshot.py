@@ -6,9 +6,7 @@
 
 Откуда поля: обвязка (`bundle` — строки юнита: юнит — то, с чем скрипт обвязки стартует при каждой загрузке, агент
 может не помнить, как применял документ полгода назад; пометка, адрес в локальной сети при включённом VPN-транзите,
-штамп контракта линка из стоящего конфига); выпуск и поколение AWG — `updates.installed()`;
-адаптеры — бот, как назвал себя после `getMe` (не назвал — пусто, а не выдуманное), и его последнее слово о связи с
-мессенджером (`heard`; не узнать — поля нет); отпечатки документа —
+штамп контракта линка из стоящего конфига); выпуск и поколение AWG — `updates.installed()`; отпечатки документа —
 `gw.cfg.prints(env, plumbing)`; подсети соседей и выход наружу — проверки последнего замера этого процесса (процесс ещё не мерил
 — записи на диске; «старше суток — не знаю» считается от момента того, что взято: момент записи — это момент
 последнего изменения замера, так что на тихом шлюзе после перезапуска до первого такта вердикт — «не знаю»);
@@ -25,10 +23,7 @@
 обновятся только следующим тактом. Не прочитались — раздел `env` в отпечатках не называется.
 
 Чтение, которому не ответила служба хоста, — поле прежнее, удачно прочитанное этим процессом (до первого удачного —
-поля нет): «не узнать» не превращается на сервере в «поле исчезло». Число ждущих событий (`attn`) — у шлюза без своего канала (администратор ещё не открыл диалог с нынешним ботом
-или бот не работает — адаптер выключен); отказ его
-чтения не глотается: снимок без поля сервер прочёл бы как «ждущих нет» — снимок не собирается, его соберёт
-следующий повод.
+поля нет): «не узнать» не превращается на сервере в «поле исчезло».
 """
 from __future__ import annotations
 
@@ -36,12 +31,10 @@ import logging
 from typing import Final
 
 from awgbot.agent.gw.host.model import Env, Plumbing
-from awgbot.agent.gw.mon import presence
 from awgbot.agent.gw.mon.ctx import Ctx
 from awgbot.agent.gw.mon.model import Health
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.wire.gwchan.doc import BOT_PROVIDER
-from awgbot.agent.wire.gwchan.snapshot import ATTN_MAX, Adapter, PeerNetsSeen, Snapshot
+from awgbot.agent.wire.gwchan.snapshot import PeerNetsSeen, Snapshot
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.gw.mon")
@@ -104,14 +97,6 @@ def _egress(ctx: Ctx, h: Health | None) -> bool | None:
     return h.egress_ok if age <= EGRESS_KEPT_S else None
 
 
-def _attn(ctx: Ctx) -> int | None:
-    near = ctx.near
-    if presence.own(near.telegram, near.identity):
-        return None
-    return min(int(near.eventq.waiting_count()), ATTN_MAX)
-
-
-
 def build(ctx: Ctx) -> Snapshot:
     near, mem = ctx.near, ctx.mem
     plumbing = near.gwhost.plumbing()
@@ -119,9 +104,6 @@ def build(ctx: Ctx) -> Snapshot:
     _boot(ctx)
     _contract(ctx, plumbing)
     installed = near.updates.installed()
-    adapter = near.telegram.adapter()
-    adapters = (Adapter(p=BOT_PROVIDER, handle=str(adapter.handle)[:32], name=str(adapter.name)[:64],
-                        heard=adapter.heard),) if adapter.on else ()
     health = mem.last if mem.last is not None else ctx.store.health()
     lan_addr: str | None
     if mem.lan_mode is None:
@@ -132,9 +114,9 @@ def build(ctx: Ctx) -> Snapshot:
     return Snapshot(bundle=mem.bundle, link_contract=mem.contract,
                     mark_status=plumbing.mark if plumbing.mark in MARKS else UNKNOWN_MARK,
                     agent_version=str(installed.version), awg_generation=int(installed.generation),
-                    adapters=adapters, cfg=mem.cfg, peer_nets=_peer_nets(health), egress_ok=_egress(ctx, health),
+                    cfg=mem.cfg, peer_nets=_peer_nets(health), egress_ok=_egress(ctx, health),
                     lan_addr=lan_addr, boot_id=mem.boot, ts="", rev=None,
-                    attn=_attn(ctx), srv_ep=None)
+                    srv_ep=None)
 
 
 def push(ctx: Ctx) -> bool:

@@ -10,7 +10,7 @@ from __future__ import annotations
 from awgbot.agent.gw.mon.model import MONITOR_MINUTES
 from awgbot.agent.kernel.sched import Every, OnDemand
 
-from ._make import PUSH, TICK, WAKE, job, mon_stand, refusal, tick
+from ._make import PUSH, TICK, WAKE, job, mon_stand, tick
 
 
 def test_the_tick_runs_every_monitor_period_with_a_40_percent_spread_from_the_start(tmp_path):
@@ -51,24 +51,8 @@ def test_the_tick_is_not_woken_by_commits(tmp_path):
     assert TICK not in st.sched.woken()
 
 
-def test_the_tick_asks_the_bot_about_telegram_only_with_the_adapter_on(tmp_path):
-    """Бот говорит о Telegram сам, когда связь сменилась, а агент узнаёт это только вопросом — на каждом такте."""
+def test_the_tick_does_not_ask_the_bot_about_telegram(tmp_path):
     st, scene = mon_stand(tmp_path)
     tick(st, scene)
-    assert scene.ops().count("channels.telegram.adapter_up") == 1
-    scene.clear()
-    scene.bot_on = False
-    tick(st, scene)
-    assert "channels.telegram.adapter_up" not in scene.ops(), "бота нет, а его переспрашивают"
-
-
-def test_a_refused_ask_of_the_bot_does_not_cancel_the_document_and_the_settings_backup(tmp_path):
-    from awgbot.proto.errors import ApiError
-    st, scene = mon_stand(tmp_path)
-    scene.telegram.reset("adapter_up").raises("adapter_up", ApiError("unavailable", {"via": "bot"}))
-    tick(st, scene)
-    assert scene.ops()[-2:] == ["gw.cfg.tick", "gw.keep.tick"], "отказ переспроса сорвал хвост такта"
-    scene.clear()
-    scene.telegram.reset("adapter").raises("adapter", refusal("unit.adapter"))
-    tick(st, scene)
-    assert scene.ops()[-2:] == ["gw.cfg.tick", "gw.keep.tick"], "отказ чтения адаптера сорвал хвост такта"
+    assert "channels.telegram.adapter_up" not in scene.ops()
+    assert scene.ops()[-2:] == ["gw.cfg.tick", "gw.keep.tick"]

@@ -30,7 +30,6 @@ def test_a_number_without_a_row_has_an_empty_bot(w):
 def test_a_slot_without_a_token_has_an_empty_bot(w):
     w.slot(1)
     assert w.slots.bot(1) == m.Bot(slot=1, token=False, identity=None)
-    assert w.slots.channel(1).bot is None
 
 
 # ── новый токен ──────────────────────────────────────────────────────────────

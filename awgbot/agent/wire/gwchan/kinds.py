@@ -83,7 +83,7 @@ WORDS: Final[Mapping[Kind, Word]] = {
     "role": Word("server", "session", phase=("first", "live"), fields={
         "nonce": F("nonce", need=False),         # только первым словом сервера в сессии
         "active": F("bool"), "standby": F("bool"), "name": F("label"), "lan_virtual": F("nets_space"),
-        "server": F("ver"), "line": F("ver"), "adapters": F("adapters")}),
+        "server": F("ver"), "line": F("ver")}),
     # шлюзу формы 5.x другой линии — единственное слово сервера, после него сессия закрыта: `need` — выпуск
     # этого сервера, `line` — его линия (кому обновляться, решает шлюз сравнением линий); стороне чужой формы
     # не шлётся (`first` → `None`: соединение закрывается молча)

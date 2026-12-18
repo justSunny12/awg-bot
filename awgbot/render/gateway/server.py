@@ -20,7 +20,6 @@ from awgbot.render import moment as _moment
 from awgbot.render.restore import inspect_why
 from awgbot.render.events import Shown, ref, template
 from awgbot.render.gateway.why import cfg_why, rekey_why
-from awgbot.render.units import plural_ru
 from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_ref, lines, now, os_line, text, ver
 
 SERVER_CHAT: Final = ref("server_bot", 0, "бота сервера AWG")   # чат бота сервера — меткой
@@ -170,28 +169,6 @@ def join_revert_failed(name: str, err: str) -> str:
     """Возврат линка (отмена, срок, код) не удался — честно; такт повторит."""
     return (f"⚠️ Линк {name} не вернулся: {esc_q(err)}. Команда больше не действует; повторю возврат "
             "через минуту")
-
-
-# ── шлюз без своего канала: уведомления ждут прочтения ───────────────────────
-
-PENDING_ON_GW: Final = "открой бота шлюза и нажми «Запустить»"
-BOT_DOWN: Final = "бот шлюза не работает — задай ему новый токен"
-
-
-def _waiting(n: int, down: bool) -> str:
-    return (f"{n} {plural_ru(n, 'уведомление ждёт', 'уведомления ждут', 'уведомлений ждут')} "
-            + (f"бота: {BOT_DOWN}" if down else f"прочтения: {PENDING_ON_GW}"))
-
-
-def notices_unread(link: str, count: int, down: bool = False) -> str:
-    """На шлюзе без своего канала лежат непрочитанные уведомления; `down` — бот шлюза не работает (нажать
-    «Запустить» не в чем — чинит новый токен)."""
-    return f"📬 {link}: на шлюзе {_waiting(int(count), down)}"
-
-
-def notices_unread_line(count: int, down: bool = False) -> str:
-    """Строка карточки слота: те же слова, что у события, — без имени шлюза (карточка о нём)."""
-    return f"📬 На шлюзе {_waiting(int(count), down)}"
 
 
 # ── шлюз молчит ──────────────────────────────────────────────────────────────
@@ -358,12 +335,6 @@ def _silent_agent(s: Shown) -> str:
 @template(ev.evt_gateway_heard)
 def _heard(s: Shown) -> str:
     return heard(_link(s))
-
-
-@template(ev.evt_gateway_notices_unread)
-def _notices_unread(s: Shown) -> str:
-    count = s.get("count")
-    return notices_unread(_link(s), int(count) if isinstance(count, int) else 0, s.get("down") is True)
 
 
 # ── резервная копия сервера из чата бота шлюза ───────────────────────────────

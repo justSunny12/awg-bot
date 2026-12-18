@@ -15,7 +15,6 @@ from awgbot.agent.gw.mon.model import TEMP_ALERT_C as TEMP_ALERT_C
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.wire.gwchan.doc import Print, SectionName
 from awgbot.agent.wire.gwchan.reasons import ReasonFamily
-from awgbot.agent.wire.gwchan.snapshot import Heard
 from awgbot.proto.types import Addr4, Bytes, IfName, Max, Min, Moment, Net4, Port, Seconds, SysText
 from awgbot.proto.types import KeyPrint, Version
 
@@ -238,12 +237,8 @@ class Channel:
     шлюза: приветствие открытой сессии, без неё — последний снимок. Прочие факты шлюза — из последнего снимка
     (`None` — шлюз не назвал); `outdated` — версия шлюза ниже версии сервера (той же линии);
     `other` — шлюз на выпуске, с которым сервер не говорит (`None` — слот пригоден, `Slot.usable`). `clock_skew` —
-    `None`, если меньше двух минут или не известно. `bot` — кто бот шлюза (по снимку или токену). `attn` —
-    сколько уведомлений ждёт в очереди шлюза, у которого своего канала нет (администратор ещё не открыл диалог с
-    ботом или бот не работает). `srv_ep` —
-    адрес, по которому шлюз доказанно достучался до сервера и который сервер подставляет в его документ.
-    `bot_heard` — связь бота шлюза с мессенджером по последнему снимку (`ok` — на связи; `refused` — токен не
-    принят; `unreachable` — не отвечает); `None` — шлюз не назвал (не узнать).
+    `None`, если меньше двух минут или не известно. `srv_ep` — адрес, по которому шлюз доказанно достучался до сервера
+    и который сервер подставляет в его документ.
 
     Сессия (как в 4.2.0): незнакомый вид и слово чужой стороны (шлюз прислал вид сервера) пропускаются, сессия
     цела; предела частоты слов нет; вторая сессия слота вытесняет первую. Слушатель встаёт на адрес нового слота и
@@ -263,11 +258,8 @@ class Channel:
     clock_skew: Seconds | None
     egress_ok: bool | None
     lan_addr: Addr4 | None
-    bot: BotIdent | None
-    attn: Annotated[int, Min(1), Max(999)] | None
     srv_ep: Addr4 | None
     fault: Fault | None
-    bot_heard: Heard | None = None
 
 
 # ── документ конфигурации ────────────────────────────────────────────────────

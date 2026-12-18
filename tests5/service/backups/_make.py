@@ -149,8 +149,7 @@ def slot(n: int, *, device: int | None = None, name: str = "", label: str = "") 
 def channel(n: int, *, online: bool = False, seen_at: Moment | None = None) -> Channel:
     return Channel(slot=n, online=online, link_fresh=None, since=None, seen_at=seen_at, ever=seen_at is not None,
                    has_snap=False, snapshot_at=None, version=RELEASE, awg_generation=2, outdated=False, other=None,
-                   clock_skew=None, egress_ok=None, lan_addr=None, bot=None,
-                   attn=None, srv_ep=None, fault=None)
+                   clock_skew=None, egress_ok=None, lan_addr=None, srv_ep=None, fault=None)
 
 
 def link(n: int, *, stage: str = "", key_print: str = "", busy: bool = False, keys: str = "") -> Link:

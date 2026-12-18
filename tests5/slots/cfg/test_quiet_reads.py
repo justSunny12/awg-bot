@@ -1,5 +1,5 @@
 """Покой документа: снимок — коммит «счётчики» (верхние такты не будятся) и без новостей, и с ними; данные —
-только смена подстановки адреса сервера и событие о ждущих уведомлениях; сверка доставки читает
+только смена подстановки адреса сервера; сверка доставки читает
 шлюзовую сторону линка (секрет у службы хоста) раз на живой слот за ход; так же — действия, сменившие вход документа.
 
 Цена ошибки: каждая дельта снимка будит такты обновлений, копий, маршрутизации и файервола; секрет линка читается
@@ -44,9 +44,8 @@ def test_a_snapshot_without_news_is_a_counters_commit(w):
     assert _slots(got) and set(_slots(got)) == {COUNTERS}, _kinds(got)
 
 
-@pytest.mark.parametrize("fields", [{"egress_ok": False}, {"lan_addr": "192.168.1.77"}, {"boot_id": "DUMMY-boot-2"},
-                                    {"adapters": []}],
-                         ids=["egress", "lan_addr", "boot", "adapters"])
+@pytest.mark.parametrize("fields", [{"egress_ok": False}, {"lan_addr": "192.168.1.77"}, {"boot_id": "DUMMY-boot-2"}],
+                         ids=["egress", "lan_addr", "boot"])
 def test_news_of_the_snapshot_wake_no_upper_tick(w, fields):
     """Новость в снимке — его поля читает только приём (документ, соседи, верхние модули канала прямым вызовом):
     коммит «счётчики», без «данных» у `slots` и без коммита без владельцев — такты-подписчики не будятся."""
@@ -55,16 +54,6 @@ def test_news_of_the_snapshot_wake_no_upper_tick(w, fields):
     s.settle()
     assert _slots(got) and DATA not in _slots(got), _kinds(got)
     assert not [c for c in got if not c.owners], _kinds(got)
-
-
-def test_a_grown_count_of_unread_notices_wakes_nothing(w):
-    s, got = _quiet(w)
-    s.delta(attn=3)                                       # 0 → n: событие о ждущих — данные (очередь событий)
-    s.settle()
-    got.clear()
-    s.delta(attn=5)                                       # n → m: ни события, ни данных
-    s.settle()
-    assert _slots(got) and DATA not in _slots(got), _kinds(got)
 
 
 def test_a_new_proved_server_address_is_data(w):

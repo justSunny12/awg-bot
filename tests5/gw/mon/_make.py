@@ -3,7 +3,7 @@
 Что взято из договора (`gw/mon/{api,model}.py`; каталог `proto/events.toml`):
 - четыре операции (`state`, `hardware`, `refresh`, `repair`); такты `gw.mon.tick` (раз в `monitor_minutes`, сдвиг
   40 % периода, первый на старте, ходит в сеть, `rethink` — своя настройка) и `gw.mon.push` (`OnDemand`, `wake` —
-  нижние модули области и `notify.eventq`, `identity`, `channels.telegram`); действия после доставки
+  нижние модули области и `identity`); действия после доставки
   `gw.mon.streak_armed` / `gw.mon.streak_disarmed` (`Ack.eager`); реакции настроек `monitor_minutes`,
   `link_alert_loud`, `temp_alert_c` → `gw.keep.tick()`;
 - соседи — по их `api.py`: `gw.host` (`probe`, `observed`, `heal`, `reassert`, `link`, `uplink`, `env`, `plumbing` —
@@ -11,14 +11,14 @@
   видно),
   `gw.channel` (`snapshot_put`, `state`, `server`, `traffic`), `gw.sshaccess.follow(probe)` / `forget_static()`,
   `gw.lan.observe(probe)`, `gw.own.observe(probe)` / `tick(lan_mode)`, `gw.svc.observe(probe)` / `scan()`, `gw.cfg.tick()` / `prints(env, plumbing)`, `gw.keep.tick()`, `health` (`hardware`, `awg_module`, `alert_streak`, `boot`), `updates.installed()`,
-  `identity.admin()`, `notify.eventq.waiting_count()`, `channels.telegram.adapter()`; сторона хоста —
+  `identity.admin()`, `channels.telegram.adapter()`; сторона хоста —
   `host.awg_gen` (`module_built` — тег модуля); юнит обвязки для первого такта — `gw.host.unit()` (`Scene.link_unit`;
   монотонные часы сборки — `Scene.monotonic`, по умолчанию `FakeClock.monotonic`);
 - порты, которые модуль исполняет: `notify.eventq.Presence` (`own`, `absent`) и `notify.mail.Egress` (`ready`).
 
 Сборка — по докстроке `gw/mon/build.py` (на стыке правится только этот файл):
 - `gw.mon.build.build(base, **соседи)`: имена аргументов — `gwhost`, `channel`, `sshaccess`, `lan`, `own`, `svc`,
-  `cfg`, `keep`, `health`, `updates`, `identity`, `eventq`, `telegram` (договоры соседей), `host` (сторона
+  `cfg`, `keep`, `health`, `updates`, `identity`, `telegram` (договоры соседей), `host` (сторона
   хоста `gw.mon._host.core.Core(client)`), `dial` (шов пробы выхода наружу), `monotonic` (монотонные часы),
   `hostname` (имя машины), `spread` (сдвиг срока зонда в простое, вид `common.backoff.jitter`). Стенд передаёт только
   те из них, что названы в подписи `build` (лишние соседи не мешают; недостающий обязательный — отказ сборки);
@@ -77,7 +77,6 @@ from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Binding, Participant
 from awgbot.agent.kernel.events import Row
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import Installed
 from awgbot.agent.wire.gwchan.doc import LinkConf
@@ -111,8 +110,7 @@ BOOT_ID = "0f0e0d0c-DUMMY"
 CONTRACT = "2"                                   # штамп договора линка в стоящем конфиге
 
 # соседи, которых монитор зовёт в такте, и типы, что они отдают
-WAKE = frozenset({"gw.cfg", "gw.keep", "gw.join", "gw.channel", "notify.eventq", "identity",
-                  "channels.telegram"})
+WAKE = frozenset({"gw.cfg", "gw.keep", "gw.join", "gw.channel", "identity"})
 
 
 def chk(code: str, ok: bool | None, group: Group = "", *, heal: bool = False, off: bool = False,
@@ -228,7 +226,6 @@ class Scene:
         self.bot_on = True
         self.heard: str | None = "ok"                 # что бот последним сказал о Telegram (`Adapter.heard`)
         self.seen_by: str | None = f"telegram:{BOT}"
-        self.waiting = 4
         # выход наружу
         self.net = Net()
         self.spread = Spread()
@@ -318,8 +315,7 @@ class Scene:
         self._on("gw.channel", c, "snapshot_put", lambda snapshot: self.put_answer)
         self._on("gw.channel", c, "state", self._state)
         self._on("gw.channel", c, "server", lambda: Server(role=self.role,  # type: ignore[arg-type]
-                                                           standby=self.standby, slot_name="gw-one", version=None,
-                                                           bot="", bot_name="", lan_virtual=()))
+                                                           standby=self.standby, slot_name="gw-one", version=None, lan_virtual=()))
         self._on("gw.channel", c, "traffic", lambda: Traffic(rx=self.ch_rx, tx=self.ch_tx))   # type: ignore[arg-type]
         s = self.sshaccess = fake(gwssh_api.Api)
         self._on("gw.sshaccess", s, "follow", lambda probe: (None, self.ssh_checks))
@@ -353,11 +349,8 @@ class Scene:
                                                               generation=1))                              # type: ignore[arg-type]
         i = self.identity = fake(identity_api.Api)
         self._on("identity", i, "admin", self.admin)
-        q = self.eventq = fake(eventq_api.Api)
-        self._on("notify.eventq", q, "waiting_count", lambda: self.waiting)
         t = self.telegram = fake(telegram_api.Api)
         self._on("channels.telegram", t, "adapter", self.adapter)
-        self._on("channels.telegram", t, "adapter_up", lambda: None)
 
     # ── журнал ───────────────────────────────────────────────────────────────
     def ops(self, *who: str) -> list[str]:
@@ -387,7 +380,7 @@ def _deps(scene: Scene, params: Mapping[str, inspect.Parameter]) -> dict[str, An
         "lan": lambda: scene.lan, "own": lambda: scene.own, "svc": lambda: scene.svc,
         "cfg": lambda: scene.cfg, "keep": lambda: scene.keep,
         "upd": lambda: scene.upd, "health": lambda: scene.health,
-        "updates": lambda: scene.updates, "identity": lambda: scene.identity, "eventq": lambda: scene.eventq,
+        "updates": lambda: scene.updates, "identity": lambda: scene.identity,
         "telegram": lambda: scene.telegram, "dial": lambda: scene.net, "monotonic": lambda: scene.monotonic,
         "hostname": lambda: (lambda: HOSTNAME), "spread": lambda: scene.spread,
         "host": lambda: importlib.import_module("awgbot.agent.gw.mon._host.core").Core(scene.host),

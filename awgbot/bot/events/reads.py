@@ -3,7 +3,7 @@
 Метки текста собираются первым проходом шаблона; экраны своего бота (`slot`, `profile`, `device`, `drift`)
 чтений не требуют. Прочее:
 
-- `gateway_bot:<слот>` — `slots.bot`, `server_bot` — `gw.channel.server`, файлы копии (`evt_backup_done`,
+- `gateway_bot:<слот>` — `slots.bot`, файлы копии (`evt_backup_done`,
   `evt_backup_partial` с именами и не ушедшие письмом) — `backups.open`: содержимое, читается **от имени
   адресата** (`telegram:<чат>`). Отказ `denied` любого из них — `Denied`: этому адресу событие не
   показывается;
@@ -27,7 +27,6 @@ from dataclasses import dataclass, field
 from typing import Any, Final, Mapping
 
 from awgbot.agent.backups import api as backups_api
-from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Participant
 from awgbot.agent.notify.eventq.model import Event
@@ -119,22 +118,21 @@ def _settled(op: str, got: Any) -> Any:
 
 async def _own(link: Link, chat: int, refs: list[tuple[str, int]]) -> dict[tuple[str, int], str] | Denied:
     """Адреса ботов от имени адресата."""
-    wanted = [r for r in refs if r[0] in ("gateway_bot", "server_bot")]
+    wanted = [r for r in refs if r[0] == "gateway_bot"]
     if not wanted:
         return {}
-    slots, channel = link.of(slots_api.Api, "slots"), link.of(channel_api.Api, "gw.channel")
-    calls = [slots.bot.call(n) if kind == "gateway_bot" else channel.server.call() for kind, n in wanted]
+    slots = link.of(slots_api.Api, "slots")
+    calls = [slots.bot.call(n) for _, n in wanted]
     with acting(f"telegram:{chat}"):
         got = await _batch(link, calls)
     out: dict[tuple[str, int], str] = {}
     for (kind, n), one in zip(wanted, got):
         if isinstance(one, RemoteError) and one.name == "denied":
-            return Denied("slots.bot" if kind == "gateway_bot" else "gw.channel.server")
+            return Denied("slots.bot")
         answer = _settled(kind, one)
         if answer is None:
             continue
-        handle = (answer.identity.handle if answer.identity is not None else "") if kind == "gateway_bot" \
-            else answer.bot
+        handle = answer.identity.handle if answer.identity is not None else ""
         url = bot_url(handle)
         if url:
             out[(kind, n)] = url

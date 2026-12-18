@@ -151,8 +151,7 @@ class ServerSide:
         return sas.seal(key or self.kp, {"conf": text})
 
 
-SERVER = Server(role="active", standby=False, slot_name="gw-two", version=SERVER_VERSION, bot="",
-                bot_name="", lan_virtual=())
+SERVER = Server(role="active", standby=False, slot_name="gw-two", version=SERVER_VERSION, lan_virtual=())
 
 
 class Scene:

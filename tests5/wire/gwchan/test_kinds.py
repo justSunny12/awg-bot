@@ -203,14 +203,10 @@ def test_role_lan_virtual_only_inside_the_tunnel_space():
     assert e.value.why == "form" and e.value.field == "lan_virtual"
 
 
-def test_role_adapters_list_is_strict():
-    body = kinds.build("role", M.body("role"))
-    body["adapters"] = [{"p": "telegram", "handle": "x_bot", "name": "X", "extra": 1}]
-    with pytest.raises(kinds.WordError) as e:
-        kinds.parse("server", _raw("role", body))
-    assert e.value.field == "adapters"
-    body["adapters"] = []
-    assert kinds.parse("server", _raw("role", body)).body["adapters"] == [], "пусто — бот сервера не поднят"
+def test_role_has_no_adapters():
+    body = {**M.body("role"), "adapters": M.ADAPTERS}
+    assert "adapters" not in kinds.build("role", body)
+    assert "adapters" not in kinds.parse("server", _raw("role", body)).body
 
 
 # ── первое слово: выпуск и линия ─────────────────────────────────────────────

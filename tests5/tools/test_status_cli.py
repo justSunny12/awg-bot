@@ -140,7 +140,7 @@ def test_the_gateway_shows_its_channel_and_not_the_bot_of_the_server(gateway, ca
     rc, lines, err = _run(capsys, _cli(gateway), "gateway")
     assert rc == agentcli.RC_OK and not err
     assert "бот" not in _labels(lines)
-    assert _labels(lines) == ["связь с сервером AWG", "сервер AWG", GW_BOT], lines
+    assert _labels(lines) == ["связь с сервером AWG", "сервер AWG"], lines
     assert all(UNKNOWN not in ln for ln in lines[:2])
 
 
@@ -155,50 +155,10 @@ def test_a_refused_read_of_the_channel_is_unknown(gateway, capsys, monkeypatch):
     assert UNKNOWN in lines[0] and _labels(lines)[0] == "связь с сервером AWG"
 
 
-def _gw_bot(rig: Rig, monkeypatch, capsys, adapter) -> tuple[int, str]:
-    """Строка бота шлюза при этом ответе адаптера (`adapter` — значение или вызываемое)."""
-    rig.assembled.of("identity").api.admin_put([BindingRef(provider="telegram", subject="1", label="", handle="")])
-    monkeypatch.setattr(rig.assembled.of("channels.telegram").api, "adapter",
-                        adapter if callable(adapter) else lambda: adapter)
-    rc, lines, _err = _run(capsys, _cli(rig), "gateway")
-    mine = [ln for ln in lines if ln.split(":", 1)[0] == GW_BOT]
-    assert len(mine) == 1 and lines[-1] == mine[0], lines
-    return rc, mine[0]
-
-
 def _a(on: bool = True, heard: str | None = None, handle: str = "gw_test_bot", refused: bool = False):
     from awgbot.agent.channels.telegram.model import Adapter
     return Adapter(on=on, number=5 if on else 0, handle=handle if on else "", name="", refused=refused,
                    heard=heard)                                                   # type: ignore[arg-type]
-
-
-GW_BOT_STATES = {"off": _a(on=False), "refused": _a(heard="refused"), "laid-refused-off": _a(on=False, refused=True),
-                 "ok": _a(heard="ok"), "ok-unnamed": _a(heard="ok", handle=""), "unreachable": _a(heard="unreachable"),
-                 "unknown": _a(heard=None)}
-
-
-@pytest.mark.parametrize("state", sorted(GW_BOT_STATES))
-def test_the_bot_of_the_gateway_is_a_line_after_the_channel_and_zero(gateway, capsys, monkeypatch, state):
-    rc, line = _gw_bot(gateway, monkeypatch, capsys, GW_BOT_STATES[state])
-    assert rc == agentcli.RC_OK
-    assert ("@gw_test_bot" in line) is (state == "ok")
-    assert (UNKNOWN in line) is (state == "unknown"), "«не узнать» и связь с Telegram спутаны"
-
-
-def test_the_lines_of_the_bot_of_the_gateway_differ_by_state(gateway, capsys, monkeypatch):
-    seen = {s: _gw_bot(gateway, monkeypatch, capsys, a)[1] for s, a in GW_BOT_STATES.items()}
-    assert seen["laid-refused-off"] == seen["refused"], "отвергнутый токен без прежнего — та же строка отказа"
-    assert seen["refused"] != seen["off"], "отвергнутый токен выдан за «не задан»"
-    rest = [seen[s] for s in ("off", "refused", "ok", "ok-unnamed", "unreachable", "unknown")]
-    assert len(set(rest)) == len(rest), seen
-
-
-def test_a_refused_read_of_the_bot_of_the_gateway_is_unknown_not_a_state(gateway, capsys, monkeypatch):
-    def refused():
-        raise ApiError("failed", {"why": "io"})
-    rc, line = _gw_bot(gateway, monkeypatch, capsys, refused)
-    assert rc == agentcli.RC_OK and UNKNOWN in line
-    assert line not in {_gw_bot(gateway, monkeypatch, capsys, a)[1] for a in GW_BOT_STATES.values()}
 
 
 def test_the_server_has_no_line_of_the_bot_of_a_gateway(server, capsys, monkeypatch):
@@ -251,7 +211,7 @@ def test_with_the_admin_the_pairing_line_comes_first(gateway, capsys, monkeypatc
     gateway.assembled.of("identity").api.admin_put([BindingRef(provider="telegram", subject="1", label="", handle="")])
     _progress(gateway, monkeypatch, _p("linked"))
     rc, lines, _err = _run(capsys, _cli(gateway), "gateway")
-    assert rc == agentcli.RC_OK and _labels(lines) == [PAIRING, "связь с сервером AWG", "сервер AWG", GW_BOT]
+    assert rc == agentcli.RC_OK and _labels(lines) == [PAIRING, "связь с сервером AWG", "сервер AWG"]
 
 
 def test_a_refused_read_of_the_pairing_is_unknown_not_its_absence(gateway, capsys, monkeypatch):

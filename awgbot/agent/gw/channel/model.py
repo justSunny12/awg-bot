@@ -31,14 +31,11 @@ class State:
 @dataclass(frozen=True)
 class Server:
     """Что сервер сказал о себе и об этом шлюзе последним `role`: роль слота (сессии не было — `None`), есть ли
-    другие шлюзы (`None` — не говорил), имя слота, версия выпуска сервера, бот сервера (короткое имя и подпись; пусто — бота
-    сервер не поднял), адреса своей сети в туннеле (только показ)."""
+    другие шлюзы (`None` — не говорил), имя слота, версия выпуска сервера, адреса своей сети в туннеле (только показ)."""
     role: Role | None
     standby: bool | None
     slot_name: Annotated[str, Max(64)]
     version: Version | None
-    bot: Annotated[str, Max(32)]
-    bot_name: Annotated[str, Max(64)]
     lan_virtual: tuple[Net4, ...]
 
 

@@ -1,51 +1,30 @@
 """snapshot.py — снимок состояния шлюза (слова `snap` и `delta`): закрытый перечень полей, потолки длин,
 перечни значений.
 
-Снимок отвечает на четыре вопроса сервера: что на шлюзе стоит из выданного (отпечатки документа, обвязка,
-контракт линка), каков шлюз (версия, поколение AWG, адаптеры), что с его сетью (подсети соседей, выход наружу,
-адрес в локальной сети, адрес, по которому он достучался до сервера) и сколько уведомлений ждёт в очереди
-шлюза, у которого своего канала нет — администратор ещё не открыл диалог с ботом или бот не работает (`attn`). Вердиктов проверок шлюза в снимке нет: они остаются в его чате. `sanitize` — только
-форма: решений стороны в ней нет. Дельта: значение `null` — «поле исчезло»; `rev` растёт на единицу.
+Снимок называет стоящее на шлюзе (отпечатки документа, обвязка, контракт линка), версию и поколение AWG,
+состояние сети (подсети соседей, выход наружу, адрес в локальной сети и адрес, по которому шлюз достучался до
+сервера). Вердикты проверок целиком остаются на шлюзе. `sanitize` проверяет форму. Дельта: значение `null` —
+«поле исчезло»; `rev` растёт на единицу.
 """
 from __future__ import annotations
 
 import ipaddress
 import re
 from dataclasses import dataclass
-from typing import Annotated, Final, Literal, Mapping
+from typing import Annotated, Final, Mapping
 
-from awgbot.agent.wire.gwchan.doc import BOT_PROVIDER, Print
+from awgbot.agent.wire.gwchan.doc import Print
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.link import clean_hex
 
 from awgbot.proto.types import Max, Min
 
 BUNDLE_FIELDS: Final = ("admin_ips", "lan_subnets", "lan_mode", "resolver", "peer_lan_nets")   # = link.snap_field(BUNDLE_KEYS)
-FACT_FIELDS: Final = ("bundle", "link_contract", "mark_status", "agent_version", "awg_generation", "adapters", "cfg")
-FIELDS: Final = FACT_FIELDS + ("peer_nets", "egress_ok", "lan_addr", "rev", "ts", "boot_id", "attn",
-                               "srv_ep")
+FACT_FIELDS: Final = ("bundle", "link_contract", "mark_status", "agent_version", "awg_generation", "cfg")
+FIELDS: Final = FACT_FIELDS + ("peer_nets", "egress_ok", "lan_addr", "rev", "ts", "boot_id", "srv_ep")
 CFG_PRINTS: Final = ("env", "link", "uplink", "mail", "watch", "bot", "admin", "server")   # + "gen"
-ATTN_MAX: Final = 999
 STR_MAX: Final = 512
 LIST_MAX: Final = 64
-
-
-
-# что бот шлюза последним сказал о связи с мессенджером: ok — проверка токена или опрос прошли; refused — мессенджер
-# ответил и токен не принял; unreachable — не ответил
-Heard = Literal["ok", "refused", "unreachable"]
-_HEARD: Final[dict[str, Heard]] = {"ok": "ok", "refused": "refused", "unreachable": "unreachable"}
-HEARD: Final = tuple(_HEARD)
-
-
-@dataclass(frozen=True)
-class Adapter:
-    """Адаптер стороны на проводе: поставщик, короткое имя (идёт в ссылку), подпись, связь бота с мессенджером (`None` —
-    сторона не назвала: не узнать)."""
-    p: Literal["telegram"]
-    handle: Annotated[str, Max(32)]
-    name: Annotated[str, Max(64)]
-    heard: Heard | None = None
 
 
 @dataclass(frozen=True)
@@ -71,7 +50,6 @@ class Snapshot:
     mark_status: str | None
     agent_version: str | None
     awg_generation: int | None
-    adapters: tuple[Adapter, ...] | None         # None — поля не было; () — бота нет
     cfg: CfgPrints | None
     peer_nets: PeerNetsSeen | None
     egress_ok: bool | None
@@ -79,7 +57,6 @@ class Snapshot:
     boot_id: str | None
     ts: str | None
     rev: int | None
-    attn: Annotated[int, Min(0), Max(ATTN_MAX)] | None   # только у шлюза с ботом до /start администратора
     srv_ep: str | None                           # IPv4 без порта, одноадресный: где шлюз достучался до сервера (при свежем рукопожатии)
 
 
@@ -101,14 +78,6 @@ def sanitize(raw: Json) -> dict[str, Json]:
         n = _int(src["awg_generation"])
         if n is not None:
             out["awg_generation"] = n
-    ad = src.get("adapters")
-    if isinstance(ad, list):
-        out["adapters"] = _adapters(ad)
-    if "attn" in src:
-        # число без содержания: целое в пределе — как есть, прочее отброшено
-        n2 = src["attn"]
-        if isinstance(n2, int) and not isinstance(n2, bool) and 0 <= n2 <= ATTN_MAX:
-            out["attn"] = n2
     if "srv_ep" in src:
         # адрес идёт в `Endpoint` документа слота: только одноадресный IPv4, прочее — как без поля
         ep = src["srv_ep"]
@@ -142,16 +111,12 @@ def sanitize(raw: Json) -> dict[str, Json]:
 def of(stored: Mapping[str, Json]) -> Snapshot:
     """Хранимое (после `sanitize`) → тип."""
     bundle = stored.get("bundle")
-    ad = stored.get("adapters")
     cfg = stored.get("cfg")
     pn = stored.get("peer_nets")
     return Snapshot(
         bundle={str(k): str(v) for k, v in bundle.items()} if isinstance(bundle, dict) else None,
         link_contract=_opt_str(stored.get("link_contract")), mark_status=_opt_str(stored.get("mark_status")),
         agent_version=_opt_str(stored.get("agent_version")), awg_generation=_int(stored.get("awg_generation")),
-        adapters=tuple(Adapter(p=BOT_PROVIDER, handle=str(a.get("handle") or ""), name=str(a.get("name") or ""),
-                               heard=_heard(a.get("heard")))
-                       for a in ad if isinstance(a, dict)) if isinstance(ad, list) else None,
         cfg=CfgPrints(gen=_int(cfg.get("gen")) or 0,
                       prints={s: str(cfg[s]) for s in CFG_PRINTS if isinstance(cfg.get(s), str)})
         if isinstance(cfg, dict) else None,
@@ -159,7 +124,7 @@ def of(stored: Mapping[str, Json]) -> Snapshot:
         egress_ok=_opt_bool(stored.get("egress_ok")),
         lan_addr=_opt_str(stored.get("lan_addr")), boot_id=_opt_str(stored.get("boot_id")),
         ts=_opt_str(stored.get("ts")), rev=_int(stored.get("rev")),
-        attn=_int(stored.get("attn")), srv_ep=_opt_str(stored.get("srv_ep")))
+        srv_ep=_opt_str(stored.get("srv_ep")))
 
 
 def pack(snap: Mapping[str, Json]) -> dict[str, Json]:
@@ -168,8 +133,6 @@ def pack(snap: Mapping[str, Json]) -> dict[str, Json]:
 
 
 _LAN_ADDR: Final = re.compile(r"^[0-9]{1,3}(\.[0-9]{1,3}){3}\Z")
-_HANDLE: Final = re.compile(r"[A-Za-z0-9_]{1,32}")          # короткое имя бота — и только оно идёт в ссылку
-_ADAPTERS_MAX: Final = 4
 
 
 def _str(val: Json) -> str:
@@ -197,29 +160,6 @@ def _int(val: Json) -> int | None:
         return int(val) if isinstance(val, str) else None
     except ValueError:
         return None
-
-
-
-def _adapters(raw: list[Json]) -> list[Json]:
-    """Перечень адаптеров шлюза — до известных полей: поставщик из перечня, короткое имя — только то, что выдаёт
-    поставщик (оно идёт в ссылку); связь с мессенджером — значение из перечня, иное — поля нет («не узнать»)."""
-    out: list[Json] = []
-    for item in raw[:_ADAPTERS_MAX]:
-        if not isinstance(item, dict) or item.get("p") != BOT_PROVIDER:
-            continue
-        handle = _str(item.get("handle", ""))
-        one: dict[str, Json] = {"p": BOT_PROVIDER, "handle": handle if _HANDLE.fullmatch(handle) else "",
-                                "name": _str(item.get("name", ""))[:64]}
-        heard = _heard(item.get("heard"))
-        if heard is not None:
-            one["heard"] = heard
-        out.append(one)
-    return out
-
-
-def _heard(val: Json) -> Heard | None:
-    """Связь бота с мессенджером — только из перечня `HEARD`; иное (и не строка) — как без поля."""
-    return _HEARD.get(val) if isinstance(val, str) else None
 
 
 def _unicast(ip: Json) -> str:

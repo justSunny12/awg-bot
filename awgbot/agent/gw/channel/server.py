@@ -2,8 +2,7 @@
 
 `role` — данные с чужой машины, только для показа и правил шлюза: форму полей проверил словарь (`kinds.parse`), здесь
 — ещё раз потолки, на которые опирается показ: версия — только X.Y.Z[.P] (иначе «не говорил»), адреса своей сети в
-туннеле — не больше 64 сетей /16–/30 (что-то не так — поле целиком пусто: половину чужого списка показывать незачем),
-бот сервера — короткое имя и подпись первого адаптера (адаптеров нет — бота сервер не поднял).
+туннеле — не больше 64 сетей /16–/30 (что-то не так — поле целиком пусто: половину чужого списка показывать незачем).
 
 Линия: первое слово сервера формы 5.x другой линии (`need_release` либо `role`/`join_eph` с чужой линией) — кому
 обновляться, решает сравнение линий: линия сервера новее — этому шлюзу до выпуска сервера (`need_here`), иначе —
@@ -25,8 +24,6 @@ from awgbot.proto.types import VERSION_MAX, Net4, Version
 
 NETS_MAX: Final = 64
 SLOT_NAME_MAX: Final = 64
-BOT_MAX: Final = 32
-BOT_NAME_MAX: Final = 64
 _VER: Final = re.compile(r"[0-9]{1,4}(\.[0-9]{1,4}){2,3}")
 
 
@@ -58,17 +55,12 @@ def nets_of(raw: Json) -> list[str]:
 
 def facts(body: Mapping[str, Json]) -> dict[str, Json]:
     """Тело принятого `role` (после `kinds.parse`) → то, что хранится между сессиями."""
-    ads = body.get("adapters")
-    first = ads[0] if isinstance(ads, list) and ads and isinstance(ads[0], dict) else {}
-    handle, name = first.get("handle"), first.get("name")
     standby = body.get("standby")
     label = body.get("name")
     return {"role": "active" if body.get("active") is True else "standby",
             "standby": standby if isinstance(standby, bool) else None,
             "slot_name": label[:SLOT_NAME_MAX] if isinstance(label, str) else "",
             "version": version_of(body.get("server")),
-            "bot": handle[:BOT_MAX] if isinstance(handle, str) else "",
-            "bot_name": name[:BOT_NAME_MAX] if isinstance(name, str) else "",
             "lan_virtual": list[Json](nets_of(body.get("lan_virtual")))}
 
 
@@ -76,14 +68,12 @@ def of(stored: Mapping[str, Json]) -> Server:
     """Хранимое → тип договора. Сессии не было — роль `None`, прочее пусто."""
     role = stored.get("role")
     standby = stored.get("standby")
-    slot_name, bot, bot_name = stored.get("slot_name"), stored.get("bot"), stored.get("bot_name")
+    slot_name = stored.get("slot_name")
     version = version_of(stored.get("version"))
     return Server(role=cast(Role, role) if role in ("active", "standby") else None,
                   standby=standby if isinstance(standby, bool) else None,
                   slot_name=slot_name[:SLOT_NAME_MAX] if isinstance(slot_name, str) else "",
                   version=Version(version) if version is not None else None,
-                  bot=bot[:BOT_MAX] if isinstance(bot, str) else "",
-                  bot_name=bot_name[:BOT_NAME_MAX] if isinstance(bot_name, str) else "",
                   lan_virtual=tuple(Net4(n) for n in nets_of(stored.get("lan_virtual"))))
 
 

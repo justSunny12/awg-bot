@@ -118,8 +118,7 @@ class Srv:
     # ── слова сервера ────────────────────────────────────────────────────────
     def role_body(self, **over: Any) -> dict[str, Any]:
         body: dict[str, Any] = {"nonce": envelope.nonce_b64(self.nonce), "active": True, "standby": False,
-                                "name": "gw-one", "lan_virtual": [], "server": self.version, "line": self.line,
-                                "adapters": []}
+                                "name": "gw-one", "lan_virtual": [], "server": self.version, "line": self.line}
         body.update(over)
         return body
 

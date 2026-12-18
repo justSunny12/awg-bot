@@ -152,8 +152,7 @@ def sealed_box(text: str = NEW, key: bytes = b"\x5a" * 32) -> str:
     return sas.seal(key, {"conf": text})
 
 
-SERVER = Server(role="active", standby=False, slot_name="gw-one", version="5.0.1", bot="",
-                bot_name="", lan_virtual=())
+SERVER = Server(role="active", standby=False, slot_name="gw-one", version="5.0.1", lan_virtual=())
 
 
 class Crash(BaseException):

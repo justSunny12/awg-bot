@@ -108,7 +108,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     calls = calls_part.Part(channel=channel.api, identity=identity.api, seat=calls_seat)
     mon = mon_build.build(of("gw.mon"), host=mon_core.Core(host), gwhost=gw_host.api, channel=channel.api,
                           sshaccess=gw_ssh.api, lan=lan.api, own=own.api, svc=svc.api, cfg=cfg.api,
-                          keep=keep.api, health=health.api, updates=updates.api, eventq=eventq.api,
+                          keep=keep.api, health=health.api, updates=updates.api,
                           telegram=telegram.api, identity=identity.api)
 
     # ── привязка портов нижних: исполнения — классы serves.py верхних; пары нет — исполнения владельцев ──

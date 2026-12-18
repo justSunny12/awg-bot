@@ -235,7 +235,7 @@ def test_a_temporary_answer_over_a_final_refusal_still_brings_the_document_again
     остаётся окончательной, а повтор обещан — такт доставки шлёт тот же документ снова."""
     w.usable_slot(1)
     s = Sess(w, 1)
-    s.snap(cfg={"gen": 0}, adapters=[])               # отпечатков нет — прочие разделы расходятся
+    s.snap(cfg={"gen": 0})               # отпечатков нет — прочие разделы расходятся
     d = doc_of(s.until("cfg"))
     _ack(s, d, failed={"link": WHY})
     s.ack(d, failed={"*": Reason("busy", n=5)}, retry=True)

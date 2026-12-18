@@ -38,8 +38,7 @@ def _server_first(gw: Gw, kind: str, body: dict, srv_nonce: bytes = b"\x09" * 16
     return envelope.pack(gw.key, kind, kinds.build(kind, full), now=1_700_000_000, seq=0, nonce=gw.nonce)
 
 
-ROLE = {"active": True, "standby": False, "name": "srv-one", "lan_virtual": [], "server": VERSION, "line": LINE,
-        "adapters": []}
+ROLE = {"active": True, "standby": False, "name": "srv-one", "lan_virtual": [], "server": VERSION, "line": LINE}
 
 
 # ── подставной шлюз ──────────────────────────────────────────────────────────

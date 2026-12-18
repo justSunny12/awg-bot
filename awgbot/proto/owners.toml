@@ -585,7 +585,7 @@ keys = [
     "gw_removed", "gw_chport_cur", "gw_chport_prev", "gw_i1_none_told",
     "gwcfg_gen_N", "gwcfg_hash_N", "gwcfg_ack_N", "gwcfg_link_err_N",
     "gwcfg_uplink_err_N", "gwcfg_env_err_N", "gwcfg_token_failed_told_N",
-    "gwlink_unread_told_N", "gwlink_silent_N", "gwlink_srv_ep_N",
+    "gwlink_silent_N", "gwlink_srv_ep_N",
     "gwlink_session_N", "gwlink_seen_N", "gwlink_snap_N", "gwlink_snap_rev_N", "gwlink_snap_at_N",
     "gwlink_snap_ts_N", "gwlink_error_N", "gwlink_line_N", "gwlink_lists_N", "gwlink_svc_N",
     "gwlink_peer_svc_N", "gwlink_own_upto_N", "gwlink_own_ack_N", "gwlink_own_rej_N",

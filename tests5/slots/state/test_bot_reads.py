@@ -1,8 +1,7 @@
-"""Сколько раз чтения слотов берут секрет токена бота шлюза (`GW_BOT_TOKEN_<N>`): «своего бота нет» и «кто бот»
-по снимку с адаптерами — без секрета; документ берёт токен один раз.
+"""Сколько раз чтения слотов берут секрет токена бота шлюза (`GW_BOT_TOKEN_<N>`): канал — без секрета;
+документ берёт токен один раз.
 
-Цена ошибки: файл секретов читается на каждом снимке, каждом ответе шлюза и каждом чтении канала — ради поля, которое
-и так знает снимок.
+Цена ошибки: файл секретов читается на каждом снимке, каждом ответе шлюза и каждом чтении канала.
 """
 from __future__ import annotations
 
@@ -45,17 +44,8 @@ def test_the_channel_read_by_a_snapshot_with_adapters_does_not_read_the_token(w,
     s.settle()
     got = _counted(monkeypatch)
     ch = w.slots.channel(1)
-    assert (ch.bot is None) is (not adapters)
+    assert not hasattr(ch, "bot")
     assert got == [], f"чтение канала взяло секрет токена {len(got)} раз"
-
-
-def test_without_a_snapshot_the_bot_is_the_one_named_at_the_token(w):
-    """Снимка с адаптерами ещё не было — кто бот, по токену."""
-    w.usable_slot(1)
-    with w.admin_acts():
-        w.slots.bot_put(1, TOKEN, GW_ME)
-    ch = w.slots.channel(1)
-    assert ch.bot == (m.BotIdent(provider="telegram", handle=GW_ME.username, name=GW_ME.name))
 
 
 def test_the_document_reads_the_token_once(w, monkeypatch):

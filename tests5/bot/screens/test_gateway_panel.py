@@ -300,9 +300,10 @@ def test_a_command_stopped_before_restart_reads_differently_from_a_rollback():
     assert rolled != refused and rolled.split(":")[1:] == refused.split(":")[1:]
 
 
-def test_the_server_bot_chat_is_a_link_when_the_bot_is_known():
-    assert 'href="https://t.me/srv_bot"' in words.upd_failed_line(dataclasses.replace(FAILED, bot="srv_bot"))
-    assert "href" not in words.upd_failed_line(FAILED)
+def test_the_server_bot_chat_is_plain_text():
+    line = words.upd_failed_line(FAILED)
+    assert "Подробности — в чате бота сервера AWG" in line
+    assert "href" not in line
 
 
 def test_catch_up_commands_say_whether_the_server_retries():
@@ -313,11 +314,9 @@ def test_catch_up_commands_say_whether_the_server_retries():
 
 
 def test_the_panel_names_both_generations_of_a_failed_update():
-    from types import SimpleNamespace
-
     from awgbot.bot.handlers.gateway import panel as handler
 
     upd = Upd(state="refused", target="1.3.0", prev="1.2.3", why="generation", generation=1, release_generation=2)
-    f = handler._failed(upd, SimpleNamespace(bot=""))  # type: ignore[arg-type]
+    f = handler._failed(upd)
     assert f is not None and (f.generation, f.release_generation) == (1, 2)
     assert "поколения 2, у шлюза — 1" in words.upd_failed_line(f)

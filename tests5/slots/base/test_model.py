@@ -186,13 +186,13 @@ def test_the_channel_has_no_capabilities_or_prior_form(gone):
     assert gone not in _fields(m.Channel), f"Channel.{gone} вернулось"
 
 
-def test_the_channel_names_other_line_bot_attn_and_fault_by_code():
+def test_the_channel_names_other_line_and_fault_by_code():
     f = _fields(m.Channel)
-    assert {"other", "bot", "attn", "srv_ep", "fault", "seen_at", "online"} <= f
-    # перечень закрыт: поля «убрать бота можно» у канала нет — бот шлюза меняется только новым токеном
+    assert {"other", "srv_ep", "fault", "seen_at", "online"} <= f
+    # перечень полей карточки закрыт
     assert f == {"slot", "online", "link_fresh", "since", "seen_at", "ever", "has_snap", "snapshot_at", "version",
-                 "awg_generation", "outdated", "other", "clock_skew", "egress_ok", "lan_addr", "bot", "attn",
-                 "srv_ep", "fault", "bot_heard"}
+                 "awg_generation", "outdated", "other", "clock_skew", "egress_ok", "lan_addr",
+                 "srv_ep", "fault"}
     hints = typing.get_type_hints(m.Fault, include_extras=True)
     assert hints["code"] is m.ChannelFault or _values(hints["code"]) == _values(m.ChannelFault)
 

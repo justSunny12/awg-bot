@@ -1,20 +1,16 @@
 """Последнее слово бота о Telegram (`Adapter.heard`) — по каждому ответу «кто ты» (`adapter_up`).
 
 Цена ошибки: молчание бота агенту выдано за «Telegram не отвечает» — администратор идёт чинить аплинк, который в
-порядке; слово прежнего процесса бота пережило смену токена или выключение — снимок говорит о боте, которого нет;
+порядке; слово прежнего процесса бота пережило смену токена или выключение — агент держит слово о боте, которого нет;
 переспрос после возврата связи не выносит итог положенного токена — служба хоста держит отложенный файл до
 перезапуска бота.
 """
 from __future__ import annotations
 
-from typing import get_args
-
 import pytest
 
 from awgbot.agent.channels.telegram import api as telegram_api
-from awgbot.agent.channels.telegram import model
 from awgbot.agent.channels.telegram.model import AdapterInfo
-from awgbot.agent.wire.gwchan import snapshot
 from awgbot.agent.channels.telegram.store import LINK, Store
 from tests5.kit import fake
 
@@ -101,7 +97,7 @@ def test_a_lay_drops_the_word_of_the_previous_bot(tmp_path):
 
 
 def test_the_same_word_is_not_written_again(tmp_path, monkeypatch):
-    """Переспрос на каждом такте монитора с тем же ответом — слово не переписывается."""
+    """Переспрос с тем же ответом — слово не переписывается."""
     st = _make.stand_tg(tmp_path, role="gateway", ui=bot(OK))
     st.api.adapter_up()
     seen: list[str] = []
@@ -127,7 +123,7 @@ def test_a_reask_after_unreachable_with_ok_gives_ok_and_settles_the_lay(tmp_path
     now = st.api.adapter()
     assert (now.waiting, now.heard) == (True, "unreachable"), now
     assert host.calls_of("unit.adapter_settle") == []
-    st.api.adapter_up()                                   # такт монитора: то же соединение, связь вернулась
+    st.api.adapter_up()                                   # то же соединение, связь вернулась
     now = st.api.adapter()
     assert (now.waiting, now.refused, now.heard, now.number) == (False, False, "ok", BOT_ID), now
     assert [c["accepted"] for c in host.calls_of("unit.adapter_settle")] == [True]
@@ -156,7 +152,7 @@ def test_the_word_of_a_new_bot_goes_away_with_its_connection_while_waiting(tmp_p
     assert st.api.adapter().heard == "unreachable"
     st.ui_place.plug(None)                                              # соединение бота закрылось
     assert st.ui_place.get() is absent, "заглушка «бота нет» — та же, что при постановке"
-    st.api.adapter_up()                                                 # такт монитора
+    st.api.adapter_up()
     now = st.api.adapter()
     assert (now.waiting, now.heard) == (True, None), "слово ушедшего соединения пережило его"
     assert host.calls_of("unit.adapter_settle") == []
@@ -177,7 +173,3 @@ def test_a_refused_lay_with_the_previous_bot_back_has_no_word(tmp_path):
     assert host.calls_of("unit.adapter_settle")[-1]["accepted"] is False
     assert (now.on, now.refused, now.heard) == (True, True, None), now
     assert Store(st.kernel).get(LINK) == {"refused": True}
-
-
-def test_the_list_of_words_is_the_same_on_the_wire():
-    assert get_args(model.Heard) == snapshot.HEARD

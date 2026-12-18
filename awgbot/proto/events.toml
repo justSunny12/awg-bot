@@ -808,19 +808,6 @@ port = 51821
 agreed = 51820
 iface = "awg-gw1"
 
-# выпускается по полю `attn` снимка шлюза без своего канала (администратор ещё не открыл диалог с ботом или
-# бот шлюза не работает)
-[evt_gateway_notices_unread]
-owner = "agent.slots"
-side = "server"
-audience = ["admin"]
-urgency = "silent"
-ttl = "none"
-thread = "gateway_unread:{slot}"
-[evt_gateway_notices_unread.fields]
-slot = "slot"
-count = "int"
-down = "bool?"                          # бот шлюза не работает (снимок назвал адаптеры без бота): чинит новый токен
 
 [evt_gateway_plumbing_broken]
 owner = "agent.gw.mon"

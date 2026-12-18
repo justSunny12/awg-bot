@@ -11,7 +11,6 @@ import pytest
 from awgbot.agent.backups import api as backups_api
 from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.agent.gw.channel import api as channel_api
-from awgbot.agent.gw.channel.model import Server
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Binding, Participant
 from awgbot.agent.slots import api as slots_api
@@ -89,16 +88,14 @@ def rig(sockdir):
     return Rig(os.path.join(sockdir, "agent.sock"))
 
 
-async def test_bots_are_read_on_behalf_of_the_addressee(rig):
+async def test_gateway_bot_is_read_on_behalf_of_the_addressee(rig):
     rig.slots.answer("bot", Bot(slot=2, token=True, identity=BotIdent("telegram", "gw_two_bot", "Gw")))
-    rig.channel.answer("server", Server(role=None, standby=None, slot_name="", version=None,
-                                        bot="srv_one_bot", bot_name="S", lan_virtual=()))
     async with rig:
         got = await reads.extras(rig.link, event("evt_backup_restore_done"),
                                  ref("gateway_bot", 2, "g") + ref("server_bot", 0, "s"), CHAT)
     assert isinstance(got, reads.Extras)
-    assert got.links == {("gateway_bot", 2): "https://t.me/gw_two_bot", ("server_bot", 0): "https://t.me/srv_one_bot"}
-    assert rig.by("slots.bot") == [ME] and rig.by("gw.channel.server") == [ME]
+    assert got.links == {("gateway_bot", 2): "https://t.me/gw_two_bot"}
+    assert rig.by("slots.bot") == [ME] and rig.by("gw.channel.server") == []
 
 
 async def test_people_are_read_on_behalf_of_the_adapter_by_handle_or_by_number(rig):

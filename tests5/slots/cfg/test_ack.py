@@ -12,19 +12,18 @@ from awgbot.agent.wire.gwchan import doc
 from awgbot.agent.wire.gwchan.reasons import Reason
 
 from .._make import TOKEN, TOKEN_2, moment
-from ._make import ADAPTERS, Sess, applied_cfg, doc_of, first_doc, mail_on, section_prints, settled
+from ._make import Sess, applied_cfg, doc_of, first_doc, mail_on, section_prints, settled
 
 SLOT1 = {"id": 1, "name": "Pi1"}                 # поле `slot` события — ссылка `{id, name}` (вид `slot` каталога)
 
 
-def _open(w, *, bot=False, mail=False, n=1):
-    """Слот на связи с полученным документом; `bot` — адаптер бота в снимке, иначе снимок без адаптеров (бот шлюза
-    не работает)."""
+def _open(w, *, mail=False, n=1):
+    """Слот на связи с полученным документом."""
     if mail:
         mail_on(w)
     w.usable_slot(n)
     s = Sess(w, n)
-    s.snap(cfg={"gen": 0}, adapters=ADAPTERS if bot else [])
+    s.snap(cfg={"gen": 0})
     return s, doc_of(s.until("cfg"))
 
 

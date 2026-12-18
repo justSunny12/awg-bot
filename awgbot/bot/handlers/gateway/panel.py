@@ -81,11 +81,11 @@ def _strict(got: list[Any], upto: int) -> None:
             raise one
 
 
-def _failed(upd: Upd, srv: Server) -> words.UpdFailed | None:
+def _failed(upd: Upd) -> words.UpdFailed | None:
     if upd.state not in _FAILED:
         return None
     return words.UpdFailed(target=upd.target, prev=upd.prev, state=upd.state, why=upd.why, need=upd.need,
-                           detail=upd.detail, cause=upd.cause, tries=upd.tries, bot=srv.bot,
+                           detail=upd.detail, cause=upd.cause, tries=upd.tries,
                            generation=upd.generation, release_generation=upd.release_generation)
 
 
@@ -117,7 +117,7 @@ def _panel(got: list[Any]) -> words.Panel:
         host=hw.hostname, role=str(srv.role or ""), uptime=None if res is None or res.uptime is None else int(res.uptime),
         link_up=lk.up, link_alive=lk.alive, age=_age(lk), server=doc.server_name,
         channel=st.online, mark=pl.mark, updating=upd.target if upd.state in _UPDATING else "",
-        failed=_failed(upd, srv),
+        failed=_failed(upd),
         ssh=_ssh(got[9], got[12], got[13], got[10]),
         cpu=None if res is None or res.cpu is None else float(res.cpu.shown),
         temp_c=None if hw.temp_mc is None else hw.temp_mc / 1000, ram_used=used,
