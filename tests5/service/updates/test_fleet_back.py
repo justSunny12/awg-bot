@@ -232,4 +232,6 @@ def test_a_revert_after_the_run_is_judged_only_handed_in_past_the_term_and_in_se
     sent = [s for s, _ in u.p.fleet.words("upd_revert")]
     assert sent == ([1] if case == "not_handed_in" else []), f"слово отката: {sent}"
     if case == "no_session":
-        assert got == before, "запись шлюза без сессии тронута"
+        # сданный откат из удержания держит очередь и без сессии: такт отмечает обрыв, больше ничего не трогает
+        assert got.get("off_since") and got == {**before, "off_since": got["off_since"]}, \
+            "запись шлюза без сессии тронута сверх отметки обрыва"

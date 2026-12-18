@@ -17,7 +17,7 @@ from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates import store as st
 from awgbot.agent.updates._aim import release_of, releases
 from awgbot.agent.updates._ctx import Ctx
-from awgbot.agent.updates._fleet.common import IN_FLIGHT, Rec
+from awgbot.agent.updates._fleet.common import Rec
 from awgbot.agent.updates.github import pick as pk
 from awgbot.agent.updates.github.release import Release, parse_version
 from awgbot.agent.updates.store import ACTIVE_RUN
@@ -153,11 +153,6 @@ def running(c: Ctx) -> bool:
     return c.store.get_dict(st.RUN).get("state") in ACTIVE_RUN
 
 
-def in_flight(c: Ctx) -> bool:
-    """Шаг какого-либо шлюза ещё не закончен: команда поставлена, ушла или принята — в ходе набора или вне его."""
-    return any(c.store.gw(s).get("state") in IN_FLIGHT for s in c.store.gw_slots())
-
-
 def links_busy(c: Ctx) -> bool:
     """Идёт смена ключей линка или подключение шлюза: ход их ждёт — как и они ждут ход (перезапуск агента
     посреди переключения ключей сжёг бы попытку)."""
@@ -168,5 +163,5 @@ def links_busy(c: Ctx) -> bool:
     return any(c.slots.rekey_state(s.id).busy for s in c.slots.list())
 
 
-__all__ = ["Rows", "behind", "gateways", "in_flight", "links_busy", "once", "progress", "row", "running",
+__all__ = ["Rows", "behind", "gateways", "links_busy", "once", "progress", "row", "running",
            "server_step", "slot_of"]

@@ -265,7 +265,7 @@ class FleetGw:
 @dataclass(frozen=True)
 class Wait:
     """Почему ход стоит: `releases` — выпуски ещё не перечитаны после перезапуска; `outside` —
-    шлюз `slot` выполняет команду вне хода (до `target`); `reconnect` — шлюзы прежнего процесса
+    шлюз `slot` выполняет команду вне хода (до `target`; у возврата — версия, на которую он возвращается); `reconnect` — шлюзы прежнего процесса
     ещё переподключаются."""
     why: Literal["releases", "outside", "reconnect"]
     slot: SlotId | None = None
