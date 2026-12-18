@@ -21,6 +21,7 @@ from awgbot.agent.gw.upd.model import Upd
 from awgbot.agent.wire.gwchan.reasons import UpdWhy
 from awgbot.bot.agent import Link
 from awgbot.render.clock import Clock
+from awgbot.render.gateway import why
 from awgbot.render.panel import gateway as words
 from tests5.bot._chat import BOT_ID, Tg
 from tests5.kit.tg import ME
@@ -319,4 +320,4 @@ def test_the_panel_names_the_release_generation_of_a_failed_update():
     upd = Upd(state="refused", target="1.3.0", prev="1.2.3", why="generation", generation=1, release_generation=2)
     f = handler._failed(upd)
     assert f is not None and (f.generation, f.release_generation) == (1, 2)
-    assert "поколения 2 — другого, чем у шлюза" in words.upd_failed_line(f)
+    assert why.upd_why("generation", "", 2) in words.upd_failed_line(f)

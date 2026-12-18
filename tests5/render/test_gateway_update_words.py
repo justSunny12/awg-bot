@@ -71,7 +71,7 @@ def test_an_unknown_code_leaves_the_panel_without_a_reason():
 def test_the_generation_reason_names_the_release_generation_in_the_panel():
     f = dataclasses.replace(FAILED, state="refused", why="generation", release_generation=3, generation=2)
     said = own.upd_reason(f)
-    assert "поколения 3" in said and "2" not in said
+    assert said == why.upd_why("generation", "", 3) and "3" in said and "2" not in said
     assert _reason(panel.upd_failed_line(f)) == said
 
 
@@ -110,14 +110,14 @@ def test_busy_words_are_one_for_the_gateway_and_the_run():
     assert host.endswith(HOST_REFUSED) and "<code>" not in host, host
 
 
-@pytest.mark.parametrize("code,key,expected", [
-    ("older", "5.0.2", "старше установленной v5.0.2"),
-    ("barrier", "v5.0.0", "за пропущенным выпуском v5.0.0"),
-    ("line", "5<&", "другой линии выпусков (5&lt;&amp;)"),
-    ("no_step", "5.0.0", "нужен как минимум v5.0.0"),
+@pytest.mark.parametrize("code,key,shown", [
+    ("older", "5.0.2", "v5.0.2"), ("barrier", "v5.0.0", "v5.0.0"), ("no_step", "5.0.0", "v5.0.0"),
+    ("line", "5<&", "5&lt;&amp;"),
 ])
-def test_update_words_name_the_reason_key_without_the_target(code, key, expected):
+def test_update_words_name_the_reason_key_without_the_target(code, key, shown):
     f = dataclasses.replace(FAILED, why=code, need=key)
-    assert expected in why.upd_why(code, key) == own.upd_reason(f)
-    assert "5.0.1" not in own.upd_reason(f)
+    with_key = why.upd_why(code, key)
+    assert with_key == own.upd_reason(f) and with_key != why.upd_why(code), "данные кода не вошли в слова"
+    assert shown in with_key and "<&" not in with_key, "данные кода — версией, экранированы"
+    assert "5.0.1" not in own.upd_reason(f), "версия цели — дело фразы вокруг, не слов причины"
     assert "5.0.1" in panel.upd_failed_line(f)
