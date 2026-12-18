@@ -33,8 +33,8 @@ OPS = {"state", "installed", "install", "releases", "pick", "gate", "asset_url",
        "running", "release", "gw_target", "fleet_start", "fleet_retry", "fleet_gw_retry"}
 READS = {"state", "installed", "install", "releases", "pick", "gate", "asset_url", "revert_ready", "plan",
          "run", "gateways", "gateway", "running", "release", "gw_target"}
-SELF = {"state", "installed", "install", "releases", "pick", "gate", "check", "mute", "restart", "apply",
-        "alive", "commit", "revert", "revert_ready", "rolled_take"}
+SELF = {"installed", "install", "releases", "pick", "gate", "check", "restart", "apply", "alive", "commit", "revert",
+        "revert_ready", "rolled_take"}
 
 
 def test_the_contract_has_exactly_the_twenty_six_operations():
@@ -207,11 +207,13 @@ def test_the_fleet_progress_is_one_live_message_closed_by_its_result():
     assert ends == {"done", "rolled_back", "rollback_failed"}
 
 
-def test_the_new_release_offers_to_install_and_to_stop_telling():
-    """Новый выпуск объявляет и шлюз: «не уведомлять» — его операция `mute` (правило — кнопки экрана выше)."""
+def test_the_new_release_offers_to_install_and_to_stop_telling_on_the_server_only():
+    """Новый выпуск объявляет только сервер: «не уведомлять» — его операция `mute` (правило — кнопки экрана выше);
+    шлюз выпуски не проверяет — ни объявления, ни заглушки, ни состояния с признаком «доступна» у него нет."""
     rec = events_load.catalog()["evt_softwareUpdate_available"]
-    assert rec.resolved().actions == ("do:update", "do:update_mute")
-    assert "mute" in updates_api.SERVED["gateway"]
+    assert rec.resolved().actions == ("do:update", "do:update_mute") and rec.side == "server"
+    assert {"mute", "state"} <= updates_api.SERVED["server"]
+    assert not {"mute", "state"} & updates_api.SERVED["gateway"]
 
 
 def test_the_fleet_result_leads_to_the_menu_and_after_a_rollback_offers_a_retry():

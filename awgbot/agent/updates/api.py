@@ -231,6 +231,8 @@ _ALL: Final = frozenset({"state", "installed", "install", "releases", "pick", "g
                          "mute", "restart", "apply", "alive", "commit", "revert", "revert_ready", "rolled_take", "plan",
                          "run", "gateways", "gateway", "running", "release", "gw_target", "fleet_start", "fleet_retry",
                          "fleet_gw_retry"})
-_SELF: Final = frozenset({"state", "installed", "install", "releases", "pick", "gate", "check", "mute",
-                          "restart", "apply", "alive", "commit", "revert", "revert_ready", "rolled_take"})
+# шлюз выпуски по расписанию не проверяет и «доступна» не объявляет (обновление шлюза ведёт сервер): ни заглушить
+# уведомления (`mute`), ни состояния с признаком «доступна» (`state`) у него нет
+_SELF: Final = frozenset({"installed", "install", "releases", "pick", "gate", "check", "restart", "apply", "alive",
+                          "commit", "revert", "revert_ready", "rolled_take"})
 SERVED: Final = {"server": _ALL, "gateway": _SELF}

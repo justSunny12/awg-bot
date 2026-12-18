@@ -14,7 +14,9 @@ from awgbot.agent.gw.notes import model
 from awgbot.agent.wire.gwchan import notes as note_forms
 from awgbot.proto.eventq import To
 
-from ._kit import ROLLED, SWITCHED, Stand
+from tests5.service.notify.test_eventq_delivery import Watched
+
+from ._kit import ROLLED, SWITCHED, WAIT_S, Stand
 
 DOWN = "evt_gateway_link_down"                   # gw.mon: без срока, со звуком
 
@@ -192,10 +194,15 @@ def test_a_new_session_sends_everything_unconfirmed_again_from_the_start(s):
 
 
 def test_a_row_the_closing_session_did_not_take_goes_in_the_next(s):
+    cond = Watched()
+    s.q.queue._ring._cond = cond
     a = s.emit()
     s.channel.online = False
     s.open()
     assert s.channel.sent == []
+    # поток ожидания заведён первым открытием: его первый ход видит строку и отправляет — канал включается, когда
+    # поток уже ждёт новых строк (иначе строка уйдёт в старой сессии, и новая законно пошлёт её второй раз)
+    assert cond.waiting.wait(timeout=WAIT_S), "поток не ждёт новых строк"
     s.channel.online = True
     s.part.closed()
     s.open()
