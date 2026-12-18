@@ -1,6 +1,7 @@
 """plan.py — участники и шаг хода (выпуск набора и цель кнопки — `updates/_aim.py`).
 
-Каждый выпуск — всему парку: цель шлюза в ходе — сам выпуск хода из сохранённого списка.
+Каждый выпуск — всему парку: цель шлюза в ходе — сам выпуск хода, вне хода — выпуск набора (версия сервера), оба —
+из сохранённого списка; «версии шлюзов в выпуске», отдельной от версии сервера, нет.
 
 Участник хода — шлюз на связи (сессия канала открыта), своей линии выпуска (`Slot.usable`; шлюз другой линии —
 «голая карточка», никогда не участник) и на сборке из выпуска; прочие никого не держат. Порядок хода — резервные
@@ -14,7 +15,7 @@ from typing import Callable, TypeVar
 from awgbot.agent.slots.model import NO_SLOT, Channel, Slot, SlotId
 from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates import store as st
-from awgbot.agent.updates._aim import release, release_of, releases
+from awgbot.agent.updates._aim import release_of, releases
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet.common import IN_FLIGHT, Rec
 from awgbot.agent.updates.github import pick as pk
@@ -22,11 +23,6 @@ from awgbot.agent.updates.github.release import Release, parse_version
 from awgbot.agent.updates.store import ACTIVE_RUN
 from awgbot.proto import release as own_release
 from awgbot.proto.errors import ApiError
-
-
-def gw_target(c: Ctx, rel: str = "") -> Release | None:
-    """Цель шлюза — выпуск `rel` (пусто — выпуск набора) из сохранённого списка; `None` — его там нет."""
-    return release_of(c, rel or release(c))
 
 
 Rows = Callable[[], list[Rec]]
@@ -122,14 +118,9 @@ def server_step(c: Ctx, tgt: Release | None, top: int | None) -> Release | None:
     return pk.pick_target(inst, capped, own_release.LINE, top)
 
 
-def main_target(c: Ctx, tgt: Release | None) -> Release | None:
-    """Выпуск `tgt`, если он выше версии сервера; иначе `None`."""
-    inst = cache.installed()
-    return tgt if tgt is not None and inst is not None and tgt.version > inst else None
-
-
 def behind(version: str, want: tuple[int, ...]) -> bool:
-    """Шлюзу нужен шаг хода: версия не прочитана либо ниже выпуска набора (новее его — вниз не ведём)."""
+    """Шлюзу нужен шаг: версия не прочитана либо ниже `want` — цели хода или выпуска набора (новее — вниз не
+    ведём)."""
     got = parse_version(version)
     return got is None or got < want
 
@@ -143,11 +134,10 @@ def progress(c: Ctx, run: Rec, rows: Rows) -> tuple[int, int]:
     steps = run.get("steps") or []
     gw_done = {int(s[1]) for s in steps if s[0] == "gw"}
     main = any(s[0] == "main" for s in steps)
-    want = gw_target(c, tgt.tag) if tgt is not None else None
     left = 0
-    if want is not None:
+    if tgt is not None:
         left = sum(1 for g in rows() if g["participant"] and g["slot"] not in gw_done
-                   and behind(g["version"], want.version))
+                   and behind(g["version"], tgt.version))
     server_left = 1 if not main and server_step(c, tgt, None) is not None else 0
     done = len(gw_done) + (1 if main else 0)
     total = max(1, done + left + server_left)
@@ -175,5 +165,5 @@ def links_busy(c: Ctx) -> bool:
     return any(c.slots.rekey_state(s.id).busy for s in c.slots.list())
 
 
-__all__ = ["Rows", "behind", "gateways", "gw_target", "in_flight", "links_busy", "main_target", "once", "progress",
-           "row", "running", "server_step", "slot_of"]
+__all__ = ["Rows", "behind", "gateways", "in_flight", "links_busy", "once", "progress", "row", "running",
+           "server_step", "slot_of"]

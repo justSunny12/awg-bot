@@ -177,7 +177,7 @@ def _two_server_steps(make):
     """Две ступени сервера в одном ходе, сторож вернул последнюю: сервер стоит на первой."""
     u = make()
     release_as(u.monkeypatch, NEWER)
-    Store(u.st.kernel).put_dict(RUN, {"id": "r1", "tag": "v" + NEWEST, "prev": "", "main_prev": VERSION,
+    Store(u.st.kernel).put_dict(RUN, {"id": "r1", "tag": "v" + NEWEST, "prev": "v" + VERSION,
                                       "state": "running", "steps": [["main", "v" + NEWER], ["main", "v" + NEWEST]],
                                       "undo": 0, "failed_on": "", "reason": "", "revert_failed": []})
     u.p.marks.rolled(version=NEWEST, prev=NEWER)

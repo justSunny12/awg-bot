@@ -45,7 +45,7 @@ _JUDGED = ("reverted", "revert_failed")               # откат команд�
 
 def draft(c: Ctx, tgt: Release) -> Rec:
     """Запись нового хода к `tgt`, ещё не записанная: по ней слово старта считается до записи."""
-    return {"id": new_id(), "tag": tgt.tag, "prev": aim.release(c), "main_prev": v_(own_release.VERSION),
+    return {"id": new_id(), "tag": tgt.tag, "prev": v_(own_release.VERSION),
             "digest": f"sha256:{tgt.sha256}" if tgt.sha256 else "", "why": "button", "at": now_iso(c),
             "state": RUNNING, "steps": [], "undo": 0, "failed_on": "", "reason": "", "revert_failed": []}
 
@@ -113,21 +113,19 @@ def _forward(c: Ctx, r: Rec, out: Out, busy: bool, why: str | None, each: plan.R
             out.live = True
         return out
     wait_note(c, r, {})
-    gw_tgt = plan.gw_target(c, tgt.tag)
-    if gw_tgt is not None:
-        for g in rows:                                    # по порядку хода: резервные, активный последним
-            if not g["participant"]:
-                continue
-            st = gw(c, g["slot"])
-            if st.get("run") == r["id"] and st.get("state") in ("done", "lost") + FAILURES:
-                continue
-            if not plan.behind(g["version"], gw_tgt.version):
-                continue                                  # на выпуске набора или новее его: вниз не ведём
-            if busy:
-                return out                                # идёт установка — новых команд не шлём
-            out.send.append(command(c, r, g, gw_tgt, why="fleet", hold=True))
-            out.live = True
-            return out
+    for g in rows:                                        # по порядку хода: резервные, активный последним
+        if not g["participant"]:
+            continue
+        st = gw(c, g["slot"])
+        if st.get("run") == r["id"] and st.get("state") in ("done", "lost") + FAILURES:
+            continue
+        if not plan.behind(g["version"], tgt.version):
+            continue                                      # на выпуске хода или новее его: вниз не ведём
+        if busy:
+            return out                                    # идёт установка — новых команд не шлём
+        out.send.append(command(c, r, g, tgt, why="fleet", hold=True))
+        out.live = True
+        return out
     step = plan.server_step(c, tgt, aim.ceiling(c))
     if step is not None:
         if server.held(c, r, out, why):

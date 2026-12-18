@@ -37,24 +37,19 @@ def step(st: Rec) -> GwStep | None:
                   final=bool(st.get("final")))
 
 
-def gateway(c: Ctx, row: Rec, want: str) -> FleetGw:
+def gateway(c: Ctx, row: Rec) -> FleetGw:
     return FleetGw(slot=int(row["slot"]), version=str(row["version"] or ""), online=bool(row["online"]),
                    active=bool(row["active"]), release=bool(row["release"]),
-                   participant=bool(row["participant"]), want=want, step=step(gw(c, int(row["slot"]))))
+                   participant=bool(row["participant"]), step=step(gw(c, int(row["slot"]))))
 
 
 def gateways(c: Ctx) -> list[FleetGw]:
-    want = plan.gw_target(c)
-    tag = want.tag if want is not None else ""
-    return [gateway(c, g, tag) for g in sorted(plan.gateways(c), key=lambda r: r["slot"])]
+    return [gateway(c, g) for g in sorted(plan.gateways(c), key=lambda r: r["slot"])]
 
 
 def one(c: Ctx, slot: int) -> FleetGw | None:
     row = plan.row(c, slot)                               # один канал, а не каналы всех слотов
-    if row is None:
-        return None
-    want = plan.gw_target(c)
-    return gateway(c, row, want.tag if want is not None else "")
+    return None if row is None else gateway(c, row)
 
 
 def run_of(r: Rec) -> Run | None:
@@ -104,10 +99,6 @@ def plan_of(c: Ctx, target: str = "") -> Plan:
     tgt = aim.release_of(c, target) if target else None
     if tgt is None:
         tgt = aim.target(c, top)
-    rel = aim.release(c)
-    gw_now = plan.gw_target(c, rel)
-    gw_want = plan.gw_target(c, tgt.tag) if tgt is not None else None
-    mt = plan.main_target(c, tgt)
     r = run(c)
     state = r.get("state")
     settled = server.settled(c)
@@ -121,10 +112,8 @@ def plan_of(c: Ctx, target: str = "") -> Plan:
         # память причин пишет только ход вперёд; в откате ход стоит за сервером (это говорит `settled`) или за
         # переподключением — его называют факты, а не прежняя причина хода вперёд
         wait = Wait(why="reconnect")
-    return Plan(release=rel, tag=tgt.tag if tgt is not None else "", body=tgt.body if tgt is not None else "",
-                server=tag_of(own_release.VERSION), server_want=mt.tag if mt is not None else "",
-                gw_changes=gw_want is not None and (gw_now is None or gw_want.tag != gw_now.tag),
-                settled=settled, wait=wait,
+    return Plan(release=aim.release(c), tag=tgt.tag if tgt is not None else "",
+                body=tgt.body if tgt is not None else "", server=tag_of(own_release.VERSION), settled=settled, wait=wait,
                 expect=Expect(slots=expect[0], until=expect[1]) if expect is not None else None,
                 blocked=tg.blocked(c, tgt, top))
 

@@ -17,9 +17,9 @@ tools/gwkit.py — `awg-bot gw-kit --stdout` на сервере AWG: поста
 совпал с `awg.lock` — кит качает его с GitHub по адресу из `awg.lock` и сверяет так же, как установщик
 ядра. Кэш сервера кит не трогает: его ведёт установщик ядра.
 
-Выпуск кита сверяется с выпуском, на который ставит шлюз команда подключения (`updates.gw_target`
-агента): разошлись — отказ. Агент не ответил — кит собирается, сверку сделает установщик на шлюзе по
-токену. В терминал кит не пишется — только в трубу или файл.
+К агенту кит не ходит: каждый выпуск — всему парку, и команда подключения ставит шлюз на версию сервера —
+ту же, что у пары. Сверку «версия поставки — выпуск токена» делает установщик на шлюзе. В терминал кит не
+пишется — только в трубу или файл.
 
 Коды: 0 — кит в stdout, 1 — отказ, 2 — не по форме или stdout — терминал.
 """
@@ -44,11 +44,9 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Callable, Final, cast
+from typing import Callable, Final
 
-from awgbot.agent.updates import api as updates_api
 from awgbot.core import verify
-from awgbot.proto.errors import RemoteError
 from tools import agentcli
 from tools.gwkit_fetch import FetchError, fetch
 
@@ -66,10 +64,6 @@ HINT: Final = "пару v{ver} положат обновление сервер�
 NO_PAIR: Final = "пары выпуска на сервере AWG нет — её положат обновление сервера AWG или установка заново"
 UNSIGNED: Final = ("[awg-bot] подписи выпуска в наборе нет — шлюз с установленным агентом его не примет, годится "
                    "только для новой установки")
-ABSENT: Final = ("[awg-bot] выпуск команды подключения не узнать у агента — версию поставки сверит установщик "
-                 "на шлюзе по токену")
-DENIED: Final = ("[awg-bot] администратор не назначен — команды подключения ещё нет; версию поставки сверит "
-                 "установщик на шлюзе по токену")
 BROKEN: Final = ("[awg-bot:ОШИБКА] поставка не передана: труба закрылась раньше конца — проверь ssh до шлюза "
                  "и повтори")
 _VERSION_LINE: Final = re.compile(r'^__version__\s*=\s*"([^"]+)"', re.M)
@@ -256,42 +250,14 @@ def kit(ver: str, code: bytes, sig: bytes, sources: list[tuple[str, bytes]], gw_
     return "".join([head, "exit 0\n", *(_payload(n, b) for n, b in blocks), EOF_MARK, "\n"]).encode("utf-8")
 
 
-# ── сверка с командой подключения ────────────────────────────────────────────
-
-def join_target(link: agentcli.Keyed | None) -> tuple[str | None, str]:
-    """(выпуск, на который команда подключения ставит шлюз, строка в stderr). Выпуска нет — сверка остаётся
-    установщику на шлюзе: агент выпуска не назвал — молча, агент отказал (администратора ещё нет) или не
-    ответил — строкой о том, почему."""
-    try:
-        link = link if link is not None else agentcli.connect()
-        with link.impatient():
-            got = cast(updates_api.Api, agentcli.of(updates_api.Api, "updates", link)).gw_target()
-    except agentcli.Absent:
-        return None, ABSENT
-    except RemoteError as e:
-        return None, DENIED if e.name == "denied" else ABSENT
-    return got or None, ""
-
-
-def check_version(kit: str, want: str | None) -> None:
-    if want is None:
-        return
-    if want.lstrip("v") != kit.lstrip("v"):
-        raise KitError(f"команда подключения ставит шлюз на v{want.lstrip('v')}, а поставка — выпуск сервера "
-                       f"AWG v{kit}: шлюз встал бы не на него. Поставка годится, когда сервер AWG и шлюзы на "
-                       "одном выпуске: доведи обновление и собери её заново")
-
-
 def _args(argv: list[str]) -> Path | None:
     if len(argv) == 3 and argv[0] == "--stdout" and argv[1] == "--cache" and argv[2]:
         return Path(argv[2])
     return None
 
 
-def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None, root: Path = ROOT,
-         get: Fetch = fetch, gw_cache: str = GW_CACHE) -> int:
-    """`argv` — `--stdout --cache <кэш исходников сервера>` (кэш называет обёртка). `caller` — связь с агентом,
-    `root` — каталог установки, `get` — загрузка с GitHub, `gw_cache` — кэш на шлюзе (тесты)."""
+def main(argv: list[str] | None = None, *, root: Path = ROOT, get: Fetch = fetch, gw_cache: str = GW_CACHE) -> int:
+    """`argv` — `--stdout --cache <кэш исходников сервера>` (кэш называет обёртка). `root` — каталог установки, `get` — загрузка с GitHub, `gw_cache` — кэш на шлюзе (тесты)."""
     args = list(sys.argv[1:] if argv is None else argv)
     cache = _args(args)
     if cache is None:
@@ -302,13 +268,9 @@ def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None,
         return agentcli.RC_USAGE
     try:
         ver = install_version(root)
-        code, sig = release_pair(root, ver)     # до агента и сети: без пары сверять и качать нечего
+        code, sig = release_pair(root, ver)     # до сети: без пары качать нечего
         if not sig:
             agentcli.say(UNSIGNED)
-        want, note = join_target(caller)
-        if note:
-            agentcli.say(note)
-        check_version(ver, want)
         blob = kit(ver, code, sig, awg_sources(root, cache, get), gw_cache)
     except KitError as e:
         agentcli.say(f"[awg-bot:ОШИБКА] {e}")

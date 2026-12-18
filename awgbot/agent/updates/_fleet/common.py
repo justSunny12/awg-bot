@@ -1,8 +1,9 @@
 """common.py — общее частей набора: состояния хода и шлюза, итог такта, время, причины кодом.
 
-Ход (`fleet_target`): {"id", "tag", "prev", "main_prev", "digest", "why", "at", "state", "steps", "undo",
-"failed_on", "reason", "revert_failed", "reason_main", "server", "main_undone", "expect", "expect_at", "busy_at",
-"revert_at", "commit_at"}; `main_prev` — версия сервера до хода, `server` — шаг сервера в пути, `main_undone` —
+Ход (`fleet_target`): {"id", "tag", "prev", "digest", "why", "at", "state", "steps", "undo", "failed_on", "reason",
+"revert_failed", "reason_main", "server", "main_undone", "expect", "expect_at", "busy_at", "revert_at",
+"commit_at"}; `prev` — тег версии сервера до хода (она же — выпуск парка до хода: откат сервера идёт к ней, шлюз
+без своей записи `prev` — тоже), `server` — шаг сервера в пути, `main_undone` —
 сервер уже откачен; `busy_at` — первое «занято» перед ступенью сервера (живёт до принятой ступени или отката);
 `revert_at` — первая попытка отката сервера (от неё — срок повторов запуска); `commit_at` — фиксация сервера не
 принята службой хоста (такт повторяет её до срока); `state` — running | rolling_back | done | rolled_back |

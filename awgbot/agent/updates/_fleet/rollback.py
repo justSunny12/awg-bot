@@ -94,7 +94,7 @@ def backward(c: Ctx, r: Rec, out: Out, each: plan.Rows) -> Out:
         if first:
             r["revert_at"] = now_iso(c)               # срок повторов запуска — от первой попытки
         order.expect(c, r, rows)
-        server.mark(c, r, "revert", str(r.get("main_prev") or ""))
+        server.mark(c, r, "revert", str(r.get("prev") or ""))
         run_set(c, r)
         out.server = "revert"
         out.live = out.live or first                  # повтор шага слово хода не меняет

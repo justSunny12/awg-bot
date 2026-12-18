@@ -30,14 +30,14 @@ def rules() -> dict[str, Rule]:
 
 OPS = {"state", "installed", "install", "releases", "pick", "gate", "asset_url", "check", "mute", "restart",
        "apply", "alive", "commit", "revert", "revert_ready", "rolled_take", "plan", "run", "gateways", "gateway",
-       "running", "release", "gw_target", "fleet_start", "fleet_retry", "fleet_gw_retry"}
+       "running", "release", "fleet_start", "fleet_retry", "fleet_gw_retry"}
 READS = {"state", "installed", "install", "releases", "pick", "gate", "asset_url", "revert_ready", "plan",
-         "run", "gateways", "gateway", "running", "release", "gw_target"}
+         "run", "gateways", "gateway", "running", "release"}
 SELF = {"installed", "install", "releases", "pick", "gate", "check", "restart", "apply", "alive", "commit", "revert",
         "revert_ready", "rolled_take"}
 
 
-def test_the_contract_has_exactly_the_twenty_six_operations():
+def test_the_contract_has_exactly_the_twenty_five_operations():
     ops = ops_of(updates_api.Api, "updates")
     assert set(ops) == OPS
     assert {n for n in ops if kind_of(ops[n]) == "read"} == READS

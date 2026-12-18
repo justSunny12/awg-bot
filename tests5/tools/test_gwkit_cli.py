@@ -1,10 +1,11 @@
 """`awg-bot gw-kit --stdout`: поставка для шлюза — только из пары выпуска установки, исходники AmneziaWG по
-`awg.lock` (кэш сервера, нет там — загрузка), сверка выпуска с командой подключения у агента; исполнение шапки
-кита над подставным установщиком; обёртка `awg-bot.sh` — только `--stdout` и не на шлюзе.
+`awg.lock` (кэш сервера, нет там — загрузка), к агенту кит не ходит (версия парка одна — команда подключения ставит
+шлюз на версию сервера); исполнение шапки кита над подставным установщиком; обёртка `awg-bot.sh` — только
+`--stdout` и не на шлюзе.
 
 Цена ошибки: кит из чужого архива или с подписью, которую шлюз отвергнет, — шлюз без возможности обновиться;
-исходники мимо `awg.lock` — ядро не той версии; кит на выпуск, на который команда подключения шлюз не ставит, —
-отказ уже на шлюзе; токен в argv установщика — в списке процессов; двоичный поток в терминал.
+исходники мимо `awg.lock` — ядро не той версии; кит, ждущий агента, — поставка, которой нет, пока агент молчит;
+токен в argv установщика — в списке процессов; двоичный поток в терминал.
 """
 from __future__ import annotations
 
@@ -21,12 +22,7 @@ from pathlib import Path
 import pytest
 from nacl.signing import SigningKey
 
-from awgbot.agent.serve import ACTORS, CLASSES
-from awgbot.agent.updates import api as updates_api
 from awgbot.core import verify
-from awgbot.proto.dispatch import Dispatcher
-from awgbot.proto.errors import RemoteError
-from awgbot.proto.transport.inproc import InProc
 from tests5.kit.shell import core_funcs, core_globals, etc_globals, fake_cmd, flat, put_core_env, sh_func, tmp_env
 from tools import agentcli
 from tools import gwkit as cli
@@ -34,7 +30,6 @@ from tools.gwkit_fetch import FetchError
 
 pytestmark = pytest.mark.unit
 
-SOCK = "/nonexistent/awg-agent/agent.sock"
 VER = "5.0.1"
 SEED = bytes([0x41]) * 32                          # ключ «выпуска» этой установки
 STRANGER = bytes([0x42]) * 32
@@ -102,32 +97,6 @@ def _cache(tmp_path: Path, **over: bytes) -> Path:
     return cache
 
 
-class Updates(updates_api.Api):
-    def __init__(self, target: str | None) -> None:
-        self.target, self.calls = target, 0
-
-    def gw_target(self, release: str = "") -> str | None:
-        self.calls += 1
-        return self.target
-
-
-def _agent(target: str | None) -> tuple[agentcli.Keyed, Updates]:
-    impl = Updates(target)
-    disp = Dispatcher(classes=CLASSES, primary=frozenset({"cli"}), actor_rules=ACTORS)
-    disp.add("updates", updates_api.Api, impl, clients={"updates.gw_target": CLASSES}, only=frozenset({"gw_target"}))
-    return agentcli.Keyed(InProc(disp, client="cli", part="cli", via="agent"), SOCK, sleep=lambda _s: None), impl
-
-
-class Gone:
-    via = "agent"
-
-    def __init__(self, code: str = "unavailable") -> None:
-        self.code = code
-
-    def call(self, method, params=None, **_kw):
-        raise RemoteError(self.code, {"why": "connect"} if self.code == "unavailable" else {}, via="agent")
-
-
 class Net:
     def __init__(self, blobs: dict[str, bytes] | None = None) -> None:
         self.blobs, self.asked = blobs or {}, []
@@ -139,10 +108,8 @@ class Net:
         return self.blobs[url]
 
 
-def _run(capsys, root: Path, cache: Path, *, target: str | None = VER, gone: str = "", net: Net | None = None,
-         gw_cache: str = "/var/lib/awg-core/awg-src"):
-    caller = agentcli.Keyed(Gone(gone), SOCK) if gone else _agent(target)[0]  # type: ignore[arg-type]
-    rc = cli.main(["--stdout", "--cache", str(cache)], caller=caller, root=root, get=net or Net(), gw_cache=gw_cache)
+def _run(capsys, root: Path, cache: Path, *, net: Net | None = None, gw_cache: str = "/var/lib/awg-core/awg-src"):
+    rc = cli.main(["--stdout", "--cache", str(cache)], root=root, get=net or Net(), gw_cache=gw_cache)
     got = capsys.readouterr()
     return rc, got.out.encode("utf-8"), got.err
 
@@ -186,13 +153,12 @@ def test_a_refused_pair_names_the_way_out_and_not_a_missing_pair(capsys, tmp_pat
 
 @pytest.mark.parametrize("kw", [{"seed": STRANGER}, {"version": "5.0.0"}, {"pair": False}],
                          ids=["foreign-signature", "other-version", "no-pair"])
-def test_a_pair_not_of_this_install_is_refused_before_the_agent_and_the_network(capsys, tmp_path, kw):
+def test_a_pair_not_of_this_install_is_refused_before_the_network(capsys, tmp_path, kw):
     net = Net(dict(zip((TOOLS_URL, MODULE_URL), (TOOLS, MODULE))))
-    caller, agent = _agent(VER)
-    rc = cli.main(["--stdout", "--cache", str(tmp_path / "none")], caller=caller, root=_root(tmp_path, **kw), get=net)
+    rc = cli.main(["--stdout", "--cache", str(tmp_path / "none")], root=_root(tmp_path, **kw), get=net)
     got = capsys.readouterr()
     assert rc == agentcli.RC_REFUSED and got.err and not got.out
-    assert agent.calls == 0 and net.asked == []
+    assert net.asked == []
 
 
 def test_an_empty_release_folder_after_a_rollback_is_the_no_pair_refusal(capsys, tmp_path):
@@ -260,36 +226,27 @@ def test_a_lock_without_a_source_line_is_refused(capsys, tmp_path):
     assert rc == agentcli.RC_REFUSED and "AWG_MODULE_URL" in err and not out
 
 
-# ── сверка с командой подключения ───────────────────────────────────────────
+# ── агент ───────────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("target", [VER, f"v{VER}"])
-def test_the_join_release_of_the_kit_passes_silently(capsys, tmp_path, target):
-    rc, _out, err = _run(capsys, _root(tmp_path), _cache(tmp_path), target=target)
-    assert rc == agentcli.RC_OK and not err
+def test_the_kit_is_made_without_asking_the_agent(capsys, tmp_path, monkeypatch):
+    asked: list[str] = []
 
+    def connect(*_a, **_kw):
+        asked.append("connect")
+        raise AssertionError("кит пошёл к агенту")
 
-def test_another_join_release_is_refused(capsys, tmp_path):
-    rc, out, err = _run(capsys, _root(tmp_path), _cache(tmp_path), target="v5.0.2")
-    assert rc == agentcli.RC_REFUSED and "5.0.2" in err and not out
-
-
-@pytest.mark.parametrize(("gone", "line"), [("unavailable", cli.ABSENT), ("denied", cli.DENIED)],
-                         ids=["absent", "no-admin"])
-def test_an_agent_that_does_not_say_the_join_release_gives_the_kit_with_a_line(capsys, tmp_path, gone, line):
-    rc, out, err = _run(capsys, _root(tmp_path), _cache(tmp_path), gone=gone)
-    assert rc == agentcli.RC_OK and out.startswith(b"#!/bin/sh") and err.strip() == line
-
-
-def test_an_agent_that_names_no_join_release_gives_the_kit_silently(capsys, tmp_path):
-    rc, out, err = _run(capsys, _root(tmp_path), _cache(tmp_path), target=None)
+    monkeypatch.setattr(agentcli, "connect", connect)
+    monkeypatch.setattr(agentcli, "of", connect)
+    rc, out, err = _run(capsys, _root(tmp_path), _cache(tmp_path))
     assert rc == agentcli.RC_OK and out.startswith(b"#!/bin/sh") and not err
+    assert asked == []
 
 
 # ── разбор и терминал ───────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("argv", [[], ["--stdout"], ["--stdout", "--cache"], ["--file", "--cache", "/x"]])
 def test_a_wrong_form_is_usage(capsys, tmp_path, argv):
-    assert cli.main(argv, caller=_agent(VER)[0], root=_root(tmp_path)) == agentcli.RC_USAGE
+    assert cli.main(argv, root=_root(tmp_path)) == agentcli.RC_USAGE
     assert not capsys.readouterr().out
 
 
@@ -316,8 +273,7 @@ def test_a_pipe_closed_mid_kit_is_a_refusal_line_not_a_traceback(capsys, tmp_pat
             return False
 
     monkeypatch.setattr(sys, "stdout", Pipe())
-    rc = cli.main(["--stdout", "--cache", str(_cache(tmp_path))], caller=_agent(VER)[0], root=_root(tmp_path),
-                  get=Net())
+    rc = cli.main(["--stdout", "--cache", str(_cache(tmp_path))], root=_root(tmp_path), get=Net())
     err = capsys.readouterr().err
     assert rc == agentcli.RC_REFUSED and err.strip() == cli.BROKEN
 

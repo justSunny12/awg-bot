@@ -10,10 +10,14 @@
 """
 from __future__ import annotations
 
+import dataclasses
+import logging
+
 import pytest
 
 from awgbot.agent.slots.model import JoinRelease
 from awgbot.agent.updates._fleet.common import START_GRACE_S
+from awgbot.agent.updates.model import FleetGw, Plan
 from tests5.kit import refused
 
 from ._make import NEWER, NEWEST, OLDER, OTHER_LINE, REPO, VERSION, Gw, accept_apply, archive_of, bare, host_state, \
@@ -366,6 +370,7 @@ def test_the_releases_port_names_the_release_for_a_joining_gateway(make):
     port = releases_port(u.st)
     assert port.for_join() is None, "выпуск для подключения назван до чтения выпусков"
     u.p.gh.add(VERSION)
+    u.p.gh.add(NEWER)                                    # новее сервера: подключение ставит шлюз всё равно на его версию
     u.api.check()
     got = port.for_join()
     assert isinstance(got, JoinRelease) and bare(got.version) == VERSION and got.kit is False
@@ -417,6 +422,35 @@ def test_a_gateway_behind_a_server_updated_by_hand_follows_it_up_and_is_told_onc
     assert u.st.events.of("evt_gateway_caught_up") == []
     u.st.tick("updates.fleet")
     assert len(u.st.events.of("evt_gateway_followed")) == 1, "«шлюз последовал» сказано дважды"
+
+
+def test_a_gateway_follows_the_server_version_and_not_the_newest_release(make):
+    """Вне хода шлюз ведётся к версии сервера, а не к новейшему выпуску списка: новее сервера ведёт только ход."""
+    u = make(Gw(1, version=OLDER))
+    for v in (OLDER, VERSION, NEWER):
+        u.p.gh.add(v)
+    u.api.check()
+    u.st.tick("updates.fleet")
+    sent = u.p.fleet.words("upd")
+    assert [bare(b["target"]) for _s, b in sent] == [VERSION]
+
+
+def test_a_server_version_missing_from_the_list_leads_no_gateway_and_says_so_once(make, caplog):
+    """Сервер на выпуске, которого в списке нет (снят с GitHub, в списке только его хотфикс): выпуск набора назван,
+    но вести шлюзы не к чему — команд нет; строка журнала одна на значение, а не на каждый такт."""
+    caplog.set_level(logging.WARNING, logger="awgbot.agent.updates")
+    u = make(Gw(1, version=OLDER))
+    u.p.gh.add(OLDER)
+    u.p.gh.add(VERSION + ".1")
+    u.api.check()
+    assert bare(u.api.release()) == VERSION, "сервер на базе хотфикса — не на сборке из выпуска"
+    caplog.clear()
+    u.st.tick("updates.fleet")
+    rider(u.st).opened(1, OLDER)                         # приветствие будит такт: вне хода он идёт снова
+    u.st.tick("updates.fleet")
+    assert u.p.fleet.words("upd") == []
+    lines = [r for r in caplog.records if r.levelno == logging.WARNING and r.module == "outside"]
+    assert len(lines) == 1 and VERSION in lines[0].getMessage()
 
 
 def test_a_gateway_that_missed_the_run_catches_up_and_is_told_once(make):
@@ -532,13 +566,21 @@ def test_a_gateway_of_another_line_is_not_caught_up(make):
 
 # ── план ─────────────────────────────────────────────────────────────────────
 
-def test_the_plan_names_the_target_and_that_gateways_change(make):
+def test_the_plan_names_the_target_and_the_server_version(make):
     u = _fleet(make, Gw(1))
     u.api.check()
     plan = u.api.plan()
-    assert (bare(plan.tag), bare(plan.server), bare(plan.server_want), plan.gw_changes, plan.settled) == \
-        (NEWER, VERSION, NEWER, True, True)
-    assert bare(u.api.release()) == VERSION and bare(u.api.gw_target("v" + NEWER) or "") == NEWER
+    assert (bare(plan.tag), bare(plan.server), bare(plan.release), plan.settled) == (NEWER, VERSION, VERSION, True)
+    assert bare(u.api.release()) == VERSION
+
+
+def test_the_contract_names_no_version_of_one_role_in_a_release():
+    """Каждый выпуск — всему парку: в плане нет ни версии сервера в цели, ни признака «цель меняет шлюзы», у шлюза
+    набора — версии агента в выпуске; к чему шлюз ведётся, называют выпуск набора и цель хода."""
+    assert {f.name for f in dataclasses.fields(Plan)} == \
+        {"release", "tag", "body", "server", "settled", "wait", "expect", "blocked"}
+    assert {f.name for f in dataclasses.fields(FleetGw)} == \
+        {"slot", "version", "online", "active", "release", "participant", "step"}
 
 
 def test_the_server_steps_through_the_minimum_of_the_release(make):

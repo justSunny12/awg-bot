@@ -189,12 +189,6 @@ class Api(Protocol):
         """Выпуск набора; пусто — сервер не на сборке из выпуска или выпуски ещё не
         проверялись. Мгновенная."""
 
-    @read
-    @rule(ADMINS)
-    def gw_target(self, release: Tag = "") -> Tag | None:
-        """Версия агента шлюза в выпуске `release` (пусто — в выпуске набора); `None` — шлюзов
-        этот выпуск не трогает или список не проверялся. Мгновенная."""
-
     # ── набор: действия администратора ───────────────────────────────────────
     @act(time="script")
     @rule(ADMINS, via=CHAT)
@@ -229,8 +223,7 @@ class Api(Protocol):
 
 _ALL: Final = frozenset({"state", "installed", "install", "releases", "pick", "gate", "asset_url", "check",
                          "mute", "restart", "apply", "alive", "commit", "revert", "revert_ready", "rolled_take", "plan",
-                         "run", "gateways", "gateway", "running", "release", "gw_target", "fleet_start", "fleet_retry",
-                         "fleet_gw_retry"})
+                         "run", "gateways", "gateway", "running", "release", "fleet_start", "fleet_retry", "fleet_gw_retry"})
 # шлюз выпуски по расписанию не проверяет и «доступна» не объявляет (обновление шлюза ведёт сервер): ни заглушить
 # уведомления (`mute`), ни состояния с признаком «доступна» (`state`) у него нет
 _SELF: Final = frozenset({"installed", "install", "releases", "pick", "gate", "check", "restart", "apply", "alive",

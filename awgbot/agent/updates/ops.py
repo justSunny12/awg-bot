@@ -126,10 +126,6 @@ class Updates:
     def release(self) -> Tag:
         return aim.release(self._c)
 
-    def gw_target(self, release: Tag = "") -> Tag | None:
-        got = plan.gw_target(self._c, release)
-        return None if got is None else got.tag
-
     # ── набор: действия администратора ───────────────────────────────────────
     def fleet_start(self, tag: Tag) -> RunId:
         return actions.fleet_start(self._c, tag)
@@ -142,14 +138,11 @@ class Updates:
 
     # ── исполнениям портов нижних (`serves.py`) ──────────────────────────────
     def _for_join(self) -> JoinRelease | None:
-        """Выпуск для команды подключения: версия агента шлюза в выпуске набора; набора нет (сервер не на сборке из
-        выпуска) — версия сервера, и тогда выпуска этой версии на GitHub нет — шлюз ставится только из набора
-        (`kit`). Выпуски ещё не проверялись — `None`."""
+        """Выпуск для команды подключения — версия сервера (каждый выпуск — всему парку); сервер не на сборке из
+        выпуска — выпуска этой версии на GitHub нет, шлюз ставится только из набора (`kit`). Выпуски ещё не
+        проверялись — `None`."""
         if aim.releases(self._c) is None:
             return None
-        want = plan.gw_target(self._c)
-        if want is not None:
-            return JoinRelease(version=plain(want.tag), kit=False)
         return JoinRelease(version=plain(own_release.VERSION), kit=not aim.release(self._c))
 
     def _in_flight(self) -> bool:
