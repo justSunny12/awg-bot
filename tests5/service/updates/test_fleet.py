@@ -15,9 +15,11 @@ import logging
 
 import pytest
 
+from awgbot.agent.migration.model import Generation, MigrationState
 from awgbot.agent.slots.model import JoinRelease
 from awgbot.agent.updates._fleet.common import START_GRACE_S
 from awgbot.agent.updates.model import FleetGw, Plan
+from awgbot.proto.types import IfName
 from tests5.kit import refused
 
 from ._make import NEWER, NEWEST, OLDER, OTHER_LINE, REPO, VERSION, Gw, accept_apply, archive_of, bare, host_state, \
@@ -583,14 +585,15 @@ def test_the_contract_names_no_version_of_one_role_in_a_release():
         {"slot", "version", "online", "active", "release", "participant", "step"}
 
 
-@pytest.mark.parametrize("why", ["barrier", "withdrawn"])
+@pytest.mark.parametrize("why", ["barrier", "withdrawn", "ceiling"])
 def test_a_run_whose_release_turns_out_of_reach_rolls_back_instead_of_committing(make, why):
-    """Список перечитан посреди хода, и выпуск хода серверу больше недостижим: между сервером и ним непрочитанный
-    выпуск (`barrier`) или сам он больше не цель (`withdrawn`). Ход не ставит сервер на промежуточный выпуск и не
-    фиксируется при сервере на прежней версии, а откатывается целиком: шлюз возвращается из удержания."""
+    """Выпуск хода посреди хода серверу больше недостижим: между сервером и ним непрочитанный выпуск (`barrier`),
+    сам он больше не цель (`withdrawn`) — список перечитан, или начатый переезд поставил потолок поколения ниже
+    него (`ceiling`). Ход не ставит сервер на промежуточный выпуск и не фиксируется при сервере на прежней версии,
+    а откатывается целиком: шлюз возвращается из удержания."""
     u = make(Gw(1))
-    for v in (VERSION, NEWER, NEWEST):
-        u.p.gh.add(v)
+    for gen, v in enumerate((VERSION, NEWER, NEWEST), start=1):
+        u.p.gh.add(v, gen=gen if why == "ceiling" else 1)
     _start(u, NEWEST)
     accept_apply(u.p, NEWEST)
     slot, cmd = _step(u)
@@ -598,9 +601,12 @@ def test_a_run_whose_release_turns_out_of_reach_rolls_back_instead_of_committing
     u.p.fleet.gws[1].version = NEWEST
     if why == "barrier":
         u.p.gh.add(NEWER + ".1", meta=b"\xff not json")
-    else:
+    elif why == "withdrawn":
         rel, = [r for r in u.p.gh.releases if r["tag_name"] == "v" + NEWEST]
         rel["prerelease"] = True
+    else:
+        u.p.migration.reset("state").answer("state", MigrationState(stage="running", window=IfName("awg1")))
+        u.p.migration.reset("generation").answer("generation", Generation(applied=1, target=3, pending=True, aim=2))
     u.api.check()
     u.st.tick("updates.fleet")
     assert u.p.host.calls_of("update.apply") == [], "сервер встал на выпуск не на пути к выпуску хода"

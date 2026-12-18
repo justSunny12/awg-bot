@@ -213,6 +213,29 @@ def test_a_handed_in_revert_after_the_server_holds_the_run_while_the_gateway_is_
     assert [s for s, _ in u.p.fleet.words("upd")] == [first], "после ответа ход не повёл вернувшийся шлюз"
 
 
+def test_a_revert_not_yet_handed_in_neither_holds_the_run_nor_wakes_on_close(make):
+    """Возврат вслед за сервером, ещё не сданный в сессию (`pending`), — не «посреди своей команды»: ход идёт сразу,
+    а закрытие сессии такт не будит (повторить слово ход всё равно не стал бы)."""
+    u = make(Gw(1), Gw(2))
+    for v in (VERSION, NEWER):
+        u.p.gh.add(v)
+    u.api.check()
+    record = {"id": "c1", "run": "", "why": "back", "target": "v" + VERSION, "prev": "v" + NEWER,
+              "state": "reverting", "pending": "upd_revert", "at": moment()}
+    Store(u.st.kernel).gw_put(1, record)
+    u.p.fleet.gws[1].online = False
+    wakes = _wakes(u)
+    rider(u.st).closed(1)
+    assert _wakes(u) == wakes, "закрытие сессии у несданного возврата разбудило такт"
+    u.p.fleet.gws[1].online = True
+    Store(u.st.kernel).gw_put(1, record)
+    assert u.api.fleet_start("v" + NEWER)
+    u.st.tick(JOB)
+    assert u.p.fleet.order(), "несданный возврат держит ход"
+    wait = u.api.plan().wait
+    assert wait is None or wait.why != "outside"
+
+
 def test_closing_a_session_without_a_command_in_flight_does_not_wake_the_tick(make):
     u = make(Gw(1))
     u.p.gh.add(VERSION)
