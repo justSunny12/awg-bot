@@ -1,10 +1,12 @@
-"""Такт набора без дела не идёт: ожидание шлюза вне хода держит такт, только пока его сессия открыта; закрытие сессии
-шлюза с командой в пути будит такт (следующий в очереди получает команду); после неудавшегося отката такт шлюзам не
+"""Такт набора без дела не идёт: ожидание шлюза вне хода держит такт, пока его сессия открыта; шлюз без сессии
+посреди своей команды держит очередь вне хода не дольше `LOST_AFTER_S` от обрыва — такт нужен, чтобы отметить обрыв
+и чтобы по сроку отпустить очередь, а внутри срока не нужен; после неудавшегося отката такт шлюзам не
 нужен. Решение из потока слушателя канала говорится сразу. Вернувшийся шлюз хода дополняет слово хода; старт хода —
 поход на GitHub в счёт отметки проверки; поля и действия без дела убраны из договора.
 
 Цена ошибки: шлюз, который не вернётся, навсегда держит такт — чтение службы хоста и опрос каналов слотов раз в 30 с;
-второй шлюз ждёт возвращения первого; уведомление о догоне теряется перезапуском до такта; сообщение хода стоит со
+второй шлюз ждёт возвращения первого вечно или, наоборот, получает команду, пока первый ещё ставится (сессия рвётся
+ровно тогда, когда установщик шлюза останавливает агент); уведомление о догоне теряется перезапуском до такта; сообщение хода стоит со
 старым «шлюз пропал», пока не случится другой повод; кнопка хода ходит на GitHub мимо правила «не чаще интервала».
 """
 from __future__ import annotations
@@ -17,6 +19,8 @@ import pytest
 from awgbot.agent.updates import events as updates_events
 from awgbot.agent.updates import model as updates_model
 from awgbot.agent.updates._fleet import order, outside, plan
+from awgbot.agent.updates._fleet.common import LOST_AFTER_S
+from awgbot.agent.updates._fleet.state import gw
 from awgbot.agent.updates.store import CHECKED, RUN, Store
 from tests5.kit import T0
 
@@ -80,6 +84,7 @@ def test_a_hold_of_an_offline_gateway_waits_for_its_session(make):
     {"run": "", "state": "failed", "why": "catchup", "next_at": moment(), "final": False},
 ], ids=["command-in-flight", "reverting", "retry-due"])
 def test_a_wait_of_a_gateway_without_session_does_not_hold_the_tick(make, record):
+    """Команда в пути без сессии: обрыв отмечает первый такт, дальше до конца срока `LOST_AFTER_S` такт не нужен."""
     u = _stand(make, record)
     assert _quiet(u)[0] == 0, "ожидание шлюза без сессии держит такт"
 
@@ -91,18 +96,62 @@ def test_after_a_failed_rollback_a_hold_in_session_does_not_hold_the_tick(make):
     assert _quiet(u)[0] == 0, "после неудавшегося отката удержание шлюза держит такт"
 
 
-def test_closing_the_session_of_a_gateway_with_a_command_lets_the_next_one_go(make):
-    u = make(Gw(1, version=OLDER), Gw(2, version=OLDER))
-    u.p.gh.add(OLDER)
-    u.p.gh.add(VERSION)
+def _first_of_two(make, kind: str):
+    """Два шлюза, которых набор ведёт вне хода: следование вверх за сервером (`follow`) или возврат вслед за ним
+    (`back`, резервный первым). Ответ — стенд, слот первой команды, вид слова и чтение слотов, получивших слово."""
+    if kind == "follow":
+        u = make(Gw(1, version=OLDER), Gw(2, version=OLDER))
+        word, versions = "upd", (OLDER, VERSION)
+    else:
+        long_ago = T0 - timedelta(hours=1)
+        u = make(Gw(1, version=NEWER, since=long_ago), Gw(2, version=NEWER, since=long_ago), active=1)
+        word, versions = "upd_revert", (OLDER, VERSION, NEWER)
+    for v in versions:
+        u.p.gh.add(v)
     u.api.check()
     u.st.tick(JOB)
     u.st.tick(JOB)
-    assert u.p.fleet.order() == [1], "команды вне хода — не по одному"
-    u.p.fleet.gws[1].online = False
-    rider(u.st).closed(1)
+
+    def sent() -> list[int]:
+        return [s for s, _ in u.p.fleet.words(word)]
+    assert len(sent()) == 1, "команды вне хода — не по одному"
+    return u, sent()[0], word, sent
+
+
+@pytest.mark.parametrize("kind", ["follow", "back"])
+def test_a_gateway_gone_mid_command_holds_the_queue_until_the_lost_deadline(make, kind):
+    """Вне хода — строго по одному, как в ходе: шлюз посреди своей команды держит очередь и без сессии, но не дольше
+    `LOST_AFTER_S` от обрыва; внутри срока такт не нужен (служба хоста не читается), конец срока будит его сам;
+    отпущенная очередь не держит такт, пока шлюз не на связи; вернувшийся шлюз снимает обе отметки."""
+    u, first, word, sent = _first_of_two(make, kind)
+    other = 2 if first == 1 else 1
+    c = u.api._c
+    u.p.fleet.gws[first].online = False
+    rider(u.st).closed(first)
+    due = u.st.tick(JOB)                                 # обрыв отмечен
+    assert sent() == [first], "второй шлюз получил команду, пока первый ставится"
+    assert due == c.clock.moment(c.clock.now() + timedelta(seconds=LOST_AFTER_S)), "конец срока такт не будит"
+    u.st.clock.shift(seconds=LOST_AFTER_S - 60)
+    before = _reads(u)
     u.st.tick(JOB)
-    assert u.p.fleet.order() == [1, 2], "второй шлюз ждёт возвращения первого"
+    assert sent() == [first] and _reads(u) == before, "внутри срока такт шёл или очередь отпущена раньше срока"
+    u.st.clock.shift(seconds=60)
+    u.st.tick(JOB)
+    assert sent() == [first, other], "очередь за пропавшим шлюзом не отпущена по сроку"
+    (_s, body), = [w for w in u.p.fleet.words(word) if w[0] == other]
+    if kind == "follow":
+        upd_ack(u.st, other, body, "done", version=VERSION)
+    else:
+        upd_ack(u.st, other, body, "reverted", version=VERSION)
+    u.p.fleet.gws[other].version = VERSION
+    u.st.tick(JOB)
+    before = _reads(u)
+    u.st.tick(JOB)
+    assert _reads(u) == before, "отпущенная очередь держит такт, пока шлюз не на связи"
+    u.p.fleet.gws[first].online = True
+    rider(u.st).opened(first, OLDER if kind == "follow" else NEWER)
+    st = gw(c, first)
+    assert not st.get("off_since") and not st.get("freed"), "вернувшийся шлюз несёт отметки обрыва"
 
 
 def test_closing_a_session_without_a_command_in_flight_does_not_wake_the_tick(make):
@@ -146,6 +195,7 @@ _FLAGS = ((False, False), (True, False), (False, True), (True, True))         # 
 _NEXT = ("", "past", "future")
 _RUNS = (None, "done", "rolled_back", "rollback_failed")
 _AGES = ("fresh", "new_session", "old_session")         # команда свежая; срок вышел, сессия новая; сессия давняя
+_OFF = ("", "fresh", "freed")                           # обрыв не отмечен; отмечен внутри срока; очередь отпущена
 
 
 def test_when_the_tick_is_not_needed_it_does_nothing_to_a_gateway(make):
@@ -159,8 +209,8 @@ def test_when_the_tick_is_not_needed_it_does_nothing_to_a_gateway(make):
     c = u.api._c
     store = Store(u.st.kernel)
     cases = 0
-    for state, (hold, pending), nxt, mine, run_state, online, age in itertools.product(
-            _STATES, _FLAGS, _NEXT, (False, True), _RUNS, (False, True), _AGES):
+    for state, (hold, pending), nxt, mine, run_state, online, age, off in itertools.product(
+            _STATES, _FLAGS, _NEXT, (False, True), _RUNS, (False, True), _AGES, _OFF):
         u.p.fleet.gws[1].online = online
         u.p.fleet.gws[1].since = T0 - timedelta(hours=1) if age == "old_session" else T0
         store.put_dict(RUN, {} if run_state is None else
@@ -171,17 +221,20 @@ def test_when_the_tick_is_not_needed_it_does_nothing_to_a_gateway(make):
                "state": state, "why": "catchup", "hold": hold,
                "at": moment() if age == "fresh" else moment(T0 - timedelta(minutes=45)),
                "pending": ("upd_revert" if state == "reverting" else "upd_commit") if pending else "",
-               "next_at": at, "final": False, "tries": 1 if nxt else 0}
+               "next_at": at, "final": False, "tries": 1 if nxt else 0,
+               "off_since": {"": "", "fresh": moment(), "freed": moment(T0 - timedelta(minutes=20))}[off]}
+        if off == "freed":
+            rec["freed"] = True
         store.gw_put(1, rec)
         if outside.needs_tick(c):
             continue
         cases += 1
         before = store.gw(1)
         out = order.tick(c, False, None, plan.once(c))
-        case = (state, hold, pending, nxt, mine, run_state, online, age)
+        case = (state, hold, pending, nxt, mine, run_state, online, age, off)
         assert not out.send and not out.emits and not out.server, f"такт без надобности действует: {case}"
         assert store.gw(1) == before, f"такт без надобности меняет запись шлюза: {case}"
-    assert cases > 300
+    assert cases > 900
 
 
 def test_a_lost_gateway_of_the_run_coming_back_updates_the_run_word(make):

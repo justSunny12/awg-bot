@@ -9,8 +9,11 @@
 раньше фиксации чужого удержания: возвращённая база несёт удержание хода, которого уже нет, а `upd_commit` снял бы у
 шлюза источник возврата. Итог возврата — что раньше: ответ `reverted` или приветствие версией цели; не вернулся —
 слово администратору, самоповтора нет (до «🔁 Повторить» у шлюза); отказ «занят своей командой» итогом не считается —
-повтор по срокам догона. По одному, резервные первыми:
-пока шлюз на связи посреди своей команды, новых не начинаем; пока идёт установка — тоже. Удержание прошлого хода
+повтор по срокам догона. По одному, резервные первыми, как в ходе:
+пока шлюз посреди своей команды (шаг в пути или сданный возврат вслед за сервером), новых не начинаем — на связи он
+или нет: сессия рвётся ровно тогда, когда установщик шлюза останавливает его агент. Без сессии очередь держится не
+дольше `LOST_AFTER_S` от обрыва (отметка `off_since`); по сроку — отметка `freed`, команду получает следующий, а
+шлюз, вернувшись, сдаёт свой ответ, как прежде. Пока идёт установка — новых тоже не начинаем. Удержание прошлого хода
 доводится тем же путём: фиксация — `upd_commit`, откат — `upd_revert`; удержание хода, сменившегося другим, —
 `upd_commit` по номеру той команды. Неудачный догон набор не откатывает: повторы через 30 мин, 2 ч, 6 ч (±40 %),
 после последнего — «повторов больше нет».
@@ -33,8 +36,9 @@ from typing import Final
 from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import plan
-from awgbot.agent.updates._fleet.common import (FAILURES, IN_FLIGHT, NO_ANSWER, REVERT_NO_ANSWER, Emit, Out, Rec, Send,
-                                                after, due, new_id, now_iso, rec_reason, silent, upd_body, v_, why_rec)
+from awgbot.agent.updates._fleet.common import (FAILURES, IN_FLIGHT, LOST_AFTER_S, NO_ANSWER, REVERT_NO_ANSWER, Emit,
+                                                Out, Rec, Send, after, due, new_id, now_iso, rec_reason, silent, since,
+                                                upd_body, v_, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, run
 from awgbot.agent.updates.github.release import Release, parse_version, plain
 from awgbot.agent.updates.model import Reason
@@ -90,8 +94,9 @@ def hello(c: Ctx, slot: int, version: str) -> Out:
         if st.get("state") == "done" and not st.get("run"):
             if parse_version(version) != parse_version(str(st.get("target") or "")):
                 st["state"], changed = "", True           # вышел на связь не той версией — решит ведение вне хода
-        if st.get("off_since"):
+        if st.get("off_since") or st.get("freed"):
             st["off_since"], changed = "", True
+            st.pop("freed", None)
         if changed:
             gw_set(c, slot, st)
         return out
@@ -99,15 +104,51 @@ def hello(c: Ctx, slot: int, version: str) -> Out:
 
 def needs_tick(c: Ctx) -> bool:
     """Нужен ли такт: идёт ход или не сдана фиксация сервера — да; после неудавшегося отката — нет (до «🔁 Повторить»
-    шлюзам делать нечего); иначе — есть шлюз, у которого есть ожидание и открыта сессия. Без сессии ожидание такт не
-    держит: открытие сессии будит такт всегда (`kick` приветствия), закрытие — когда у шлюза команда в пути (очередь
-    «по одному» держит только шлюз на связи). Иначе вне хода всё решают приветствия и ответы шлюзов."""
+    шлюзам делать нечего); иначе — есть шлюз, у которого есть ожидание и открыта сессия, или шлюз без сессии посреди
+    своей команды, очередь за которым такт должен отметить (обрыв ещё не отмечен) или отпустить (срок `LOST_AFTER_S`
+    от обрыва вышел; конец срока будит такт сам — `tick._deadline`). Внутри срока такт не нужен: очередь стоит.
+    Открытие сессии будит такт всегда (`kick` приветствия), закрытие — когда у шлюза команда в пути. Иначе вне хода
+    всё решают приветствия и ответы шлюзов."""
     r = run(c)
     if r.get("state") in ACTIVE_RUN or r.get("commit_at"):
         return True
     if r.get("state") == ROLLBACK_FAILED or c.slots is None:
         return False
-    return any(_waiting(c, gw(c, slot)) and c.slots.channel_alive(slot) for slot in c.store.gw_slots())
+    return any(_wants(c, slot) for slot in c.store.gw_slots())
+
+
+def _wants(c: Ctx, slot: int) -> bool:
+    assert c.slots is not None
+    st = gw(c, slot)
+    if not _waiting(c, st):
+        return False
+    if c.slots.channel_alive(slot):
+        return True
+    return _away(st) and not st.get("freed") and \
+        (not st.get("off_since") or since(c, str(st["off_since"])) >= LOST_AFTER_S)
+
+
+def _away(st: Rec) -> bool:
+    """Шлюз посреди своей команды: шаг в пути или возврат вслед за сервером, уже сданный в сессию."""
+    return st.get("state") in IN_FLIGHT or \
+        (st.get("state") == "reverting" and st.get("why") == "back" and not st.get("pending"))
+
+
+def _held_away(c: Ctx, slot: int, st: Rec) -> bool:
+    """Шлюз без сессии держит очередь: посреди своей команды и не дольше `LOST_AFTER_S` от обрыва (отметка
+    `off_since` — первым тактом без сессии). Срок вышел — `freed`: очередь идёт дальше, запись команды остаётся."""
+    if not _away(st) or st.get("freed"):
+        return False
+    if not st.get("off_since"):
+        st["off_since"] = now_iso(c)
+        gw_set(c, slot, st)
+        return True
+    if since(c, str(st["off_since"])) < LOST_AFTER_S:
+        return True
+    st["freed"] = True
+    gw_set(c, slot, st)
+    log.info("набор: шлюз слота %s без связи посреди своей команды дольше срока — очередь идёт дальше", slot)
+    return False
 
 
 def _waiting(c: Ctx, st: Rec) -> bool:
@@ -128,7 +169,10 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
     held = busy
     for g in rows:
         st = gw(c, g["slot"])
-        if not (g["participant"] and g["online"]):
+        if not g["online"]:
+            held = _held_away(c, int(g["slot"]), st) or held
+            continue
+        if not g["participant"]:
             continue
         # удержание хода, сменившегося другим, сначала фиксируется (`upd_commit` ниже), как в 4.2.0
         moved = bool(st.get("hold") and st.get("run") and st["run"] != r.get("id"))
