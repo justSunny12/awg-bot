@@ -126,8 +126,14 @@ class Calls:
             wait.error = unavailable("closed")
             wait.done.set()
 
+    def start(self) -> None:
+        """Задача канала пошла — вызовы принимаются. Планировщик поднимает упавшую задачу в том же процессе: без
+        этого шлюзы были бы на связи, а каждый вызов — `closed` до перезапуска агента."""
+        with self._lock:
+            self._stopped = False
+
     def stop(self) -> None:
-        """Канал остановлен: всем ждущим — `closed`, новых вызовов нет."""
+        """Канал остановлен: всем ждущим — `closed`, новых вызовов нет до следующего `start`."""
         with self._lock:
             self._stopped = True
             gone = list(self._waits.values())

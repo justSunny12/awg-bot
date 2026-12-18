@@ -96,6 +96,7 @@ class Server:
         # слово «сверь состав» и остановка будят одно ожидание: задача не просыпается по часам
         threading.Thread(target=self._relay_stop, args=(stop, done), name="slots-listen-stop", daemon=True).start()
         record.reset(self._ctx)
+        self._calls.start()
         try:
             while not stop.is_set():
                 self._wake.clear()

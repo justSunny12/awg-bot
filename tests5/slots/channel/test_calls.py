@@ -200,3 +200,16 @@ def test_a_stopped_channel_ends_a_waiting_action_at_once_as_closed(w):
     run.halt()
     assert _why(fut) == ("unavailable", VIA, "closed")
     assert time.monotonic() - started < LONG_S / 1000 / 2, "ждущее действие дожидалось срока после остановки"
+
+
+def test_a_channel_started_again_in_the_same_process_takes_calls(w):
+    """Упавшую задачу канала планировщик поднимает в том же процессе: шлюз снова на связи — и вызовы ему идут."""
+    gw = w.usable_slot(1)
+    run = w.listen()
+    w.session(1)
+    run.halt()
+    w.listen()
+    conn, _ = w.session(1, again(gw))
+    fut = _relay(w, 1)
+    _ret(conn, str(_call(conn).body["id"]))
+    assert fut.result(5) == ANSWER
