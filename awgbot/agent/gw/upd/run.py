@@ -166,7 +166,7 @@ def check(ctx: Ctx, stop: threading.Event) -> None:
 
 def apply(ctx: Ctx, cmd: Rec, step: ReleaseRef) -> Why | None:
     """Отдать ступень установщику; отказ — `failed` с причиной кодом. Сбой установщика сверх его отказов (любое
-    другое исключение) — тоже сразу `failed{install}` с текстом сбоя: ответ серверу и событие человеку. Ответ —
+    другое исключение) — тоже сразу `failed{install}` с текстом сбоя: ответ серверу. Ответ —
     причина отказа «не начато, временно» (команда снова `accepted`), иначе `None`; исход не узнан — команда
     остаётся `applying` с пометкой `unsure`."""
     with ctx.lock:
@@ -179,7 +179,7 @@ def apply(ctx: Ctx, cmd: Rec, step: ReleaseRef) -> Why | None:
     log.info("набор: ступень %s — скачиваю и ставлю", step.tag)
     hold = str(cmd.get("id") or "") if cmd.get("hold") else ""
     try:
-        ctx.updates.apply(step, hold=hold, goal=ack.tag(cmd.get("target")))
+        ctx.updates.apply(step, hold=hold)
     except HostRefused as e:
         r = e.refusal
         if later(r) or unsure(r):
@@ -192,7 +192,7 @@ def apply(ctx: Ctx, cmd: Rec, step: ReleaseRef) -> Why | None:
         _failed(ctx, cmd, why, "refused" if why.code == "older" else "failed")
         return None
     except Exception as e:                                # noqa: BLE001 — иначе команда висела бы в `applying`
-        # до следующей сессии канала: неудача установки — сразу, ответом серверу и событием человеку
+        # до следующей сессии канала: неудача установки — сразу, ответом серверу
         _failed(ctx, cmd, Why("install", detail=str(e) or type(e).__name__))
         return None
     log.info("набор: ступень %s отдана установщику — он перезапустит агента", step.tag)

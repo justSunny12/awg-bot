@@ -49,8 +49,7 @@ def test_the_fake_install_wakes_the_test_and_the_ack_reads_by_the_dictionary():
         seen.set()
     t = threading.Thread(target=watch)
     t.start()
-    scene.updates.apply(ReleaseRef(tag=TARGET, asset_url=None, sha256=None, sig_url=None, generation=0), UPD_ID,
-                        TARGET)
+    scene.updates.apply(ReleaseRef(tag=TARGET, asset_url=None, sha256=None, sig_url=None, generation=0), UPD_ID)
     t.join(5)
     assert seen.is_set()
     scene.channel.queue("upd_ack", {"id": UPD_ID, "state": "refused", "step": "", "version": "5.0.1",

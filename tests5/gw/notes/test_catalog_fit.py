@@ -26,8 +26,8 @@ from awgbot.proto import events_load
 # записи общих модулей, которые выпускает только сервер (`side = "server"` вне области gateway)
 SERVER_ONLY = {
     "evt_softwareUpdate_available": "такты проверки выпусков — только сервер (updates/jobs.py)",
-    "evt_softwareUpdate_applied": "у шлюза итог установки — evt_gateway_updated (updates/_self/apply.py)",
-    "evt_softwareUpdate_not_applied": "у шлюза итог установки — evt_gateway_updated (updates/_self/apply.py)",
+    "evt_softwareUpdate_applied": "шлюз снимает отметку ожидания молча (updates/_self/apply.py)",
+    "evt_softwareUpdate_not_applied": "шлюз снимает отметку ожидания молча (updates/_self/apply.py)",
     "evt_softwareUpdate_rolled_back": "откат хода набора — только сервер (updates/_fleet)",
     "evt_softwareUpdate_fleet_progress": "ход набора шлюзов ведёт сервер (updates/_fleet)",
     "evt_health_resource_high": "у шлюза свои evt_health_gateway_load_* (health/measure.py)",
@@ -59,7 +59,7 @@ def test_every_record_the_gateway_emits_passes_the_rule_of_the_server_adoption()
     catalog = events_load.catalog()
     names = _owners()
     records = [(kind, catalog[kind]) for kind in sorted(_emitted()) if catalog[kind].side != "server"]
-    assert len(records) >= 38, "записи модулей шлюза не найдены — проверка пуста"
+    assert len(records) >= 35, "записи модулей шлюза не найдены — проверка пуста"
     unfit = []
     for kind, record in records:
         for variant in record.variants or ("",):

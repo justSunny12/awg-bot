@@ -1,15 +1,9 @@
-"""own.py — часть пакета gateway (см. __init__): шлюз о себе — тревоги монитора
+"""own.py — часть пакета gateway (см. __init__): тревоги монитора шлюза
 (линк, выход наружу, обвязка, VPN-транзит) и их отбой, перевыставленная политика
 Telegram, списки локальной сети, бот шлюза на новом токене, смена ключей линка
-на стороне шлюза, обновление шлюза по команде сервера (слова причин неудачи и
-строка неудачи — одни у уведомления и у строки панели шлюза).
+на стороне шлюза и слова неудачи обновления для панели шлюза.
 
-Слова те же, что у строк на месте выпуска (`agent/gw/mon/_alerts`,
-`agent/gw/lan/_feeds`, `agent/gw/channel/rekey`, `agent/gw/cfg/_rekey`,
-`agent/gw/cfg/_rksearch`) и у прежней функции текста (`domain/notices/fleet`):
-там они теперь берутся отсюда. Экранирование — каким пользовалось прежнее место: строки монитора — без кавычек, слова обновления
-шлюза — с кавычками. Чат бота сервера — меткой ссылки `server_bot` (адрес — по
-имени бота тем же правилом, что у чата бота шлюза).
+Экранирование строк монитора — без кавычек, слов обновления шлюза — с кавычками.
 """
 from __future__ import annotations
 
@@ -18,8 +12,8 @@ from typing import Final, Iterable, Mapping
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
-from awgbot.render.gateway.server import RETRY_WORDS, SERVER_CHAT
-from awgbot.render.words import HOST_REFUSED, OCCUPIED, esc, esc_q, items, num, text, ver
+from awgbot.render.gateway.server import RETRY_WORDS
+from awgbot.render.words import HOST_REFUSED, OCCUPIED, esc, esc_q, items, text, ver
 
 # ── монитор: тревоги и отбой ─────────────────────────────────────────────────
 
@@ -93,13 +87,7 @@ KEYS_FAILED: Final = "⚠️ Новые ключи линка не поднял�
 KEYS_SWITCHED: Final = "✅ Линк на новых ключах"
 
 
-# ── обновление шлюза по команде сервера ──────────────────────────────────────
-
-
-
-def updated(tag: str) -> str:
-    """После обновления — одна строка вместо списка изменений."""
-    return f"✅ Шлюз обновлён до {esc_q(ver(tag))} по команде сервера AWG"
+# ── обновление шлюза: слова панели ──────────────────────────────────────
 
 
 def where_fleet(server: str) -> str:
@@ -137,8 +125,7 @@ class UpdFailed:
 
 def upd_reason(f: UpdFailed) -> str:
     """Причина неудачи словами — теми же, что прежний шлюз писал о каждом исходе проверки и ступени (код —
-    его прежняя причина; чисел, которых код не несёт, нет); кода без слов нет — пусто. Одни слова у строки
-    панели и у уведомления."""
+    его прежняя причина; чисел, которых код не несёт, нет); кода без слов нет — пусто."""
     t, need = esc_q(ver(f.target)), esc_q(ver(f.need))
     detail = esc_q(f.detail)
     words = {
@@ -176,11 +163,6 @@ def update_failed(f: UpdFailed, server: str) -> str:
     reason = upd_reason(f)
     return (f"⚠️ Обновление до {esc_q(ver(f.target))} {how} {esc_q(ver(f.prev))}" + (f": {reason}" if reason else "")
             + f". {where}")
-
-
-def reverted(prev: str, tag: str) -> str:
-    """Откат набора по команде сервера."""
-    return f"↩️ Шлюз вернулся на {esc_q(ver(prev))}: обновление до {esc_q(ver(tag))} отменено сервером AWG"
 
 
 # ── шаблоны: монитор ─────────────────────────────────────────────────────────
@@ -240,38 +222,3 @@ def _keys_failed(s: Shown) -> str:
 @template(ev.evt_gateway_link_keys_switched)
 def _keys_switched(s: Shown) -> str:
     return KEYS_SWITCHED
-
-
-# ── шаблоны: обновление шлюза ────────────────────────────────────────────────
-
-def failed_of(s: Shown, cause: str) -> UpdFailed:
-    """Неудача из полей уведомления: причина кодом, версия при коде, текст системы; `cause` — вариант события."""
-    return UpdFailed(target=text(s, "version"), prev=text(s, "prev"), state=text(s, "state"), why=text(s, "reason"),
-                     need=text(s, "need"), detail=text(s, "os"), cause=cause, tries=num(s, "tries"),
-                     generation=num(s, "generation"), release_generation=num(s, "release_generation"))
-
-
-@template(ev.evt_gateway_update_failed, variants=["fleet"])
-def _update_failed_fleet(s: Shown) -> str:
-    return update_failed(failed_of(s, "fleet"), SERVER_CHAT)
-
-
-@template(ev.evt_gateway_update_failed, variants=["retry"])
-def _update_failed_retry(s: Shown) -> str:
-    return update_failed(failed_of(s, "retry"), SERVER_CHAT)
-
-
-@template(ev.evt_gateway_update_failed, variants=["final"])
-def _update_failed_final(s: Shown) -> str:
-    return update_failed(failed_of(s, "final"), SERVER_CHAT)
-
-
-@template(ev.evt_gateway_updated)
-def _updated(s: Shown) -> str:
-    return updated(text(s, "version"))
-
-
-@template(ev.evt_gateway_reverted)
-def _reverted(s: Shown) -> str:
-    return reverted(text(s, "prev"), text(s, "version"))
-

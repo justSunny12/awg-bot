@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.updates._host.marks import FIRST_FAILED, Marks
+from awgbot.agent.updates.store import PENDING, Store
 
 
 @pytest.mark.parametrize("text, got", [("5.0.1\n", "5.0.1"), ("\n", ""), ("5.0.1 DUMMY tail\n", "5.0.1")])
@@ -31,9 +32,9 @@ def test_the_start_takes_the_mark_even_without_an_awaited_update(u):
 
 # ── новая попытка установщика снимает метку прошлой ──────────────────────────
 
-def test_a_failed_first_half_then_a_successful_attempt_tells_the_gateway_updated(make):
+def test_a_failed_first_half_then_a_successful_attempt_clears_the_marks_without_events(make):
     """Первая половина отказала до остановки службы — процесс тот же, метка лежит; повтор (догон сервером) ставит
-    выпуск и перезапускает агента: метку прошлой попытки сняла новая, взявшая замок, и шлюз говорит «обновился»."""
+    выпуск и перезапускает агента: метку прошлой попытки снимает новая, взявшая замок."""
     from ._make import NEWER, VERSION, accept_apply, bare, release_as
     u = make(role="gateway")
     u.p.gh.add(VERSION)
@@ -44,11 +45,14 @@ def test_a_failed_first_half_then_a_successful_attempt_tells_the_gateway_updated
     u.api.apply(t)
     u.p.marks.put(FIRST_FAILED, NEWER + "\n")
     u.api.apply(t)
+    assert not u.p.marks.has(FIRST_FAILED)
+    assert Store(u.st.kernel).get(PENDING)
     release_as(u.monkeypatch, NEWER)
     u.restart()
     u.st.start(after_listen=False)
-    told = u.st.events.of("evt_gateway_updated")
-    assert [e.fields["version"] for e in told] == [NEWER], "метка прошлой попытки погасила итог удачной"
+    assert not Store(u.st.kernel).get(PENDING)
+    assert not u.p.marks.has(FIRST_FAILED)
+    assert u.st.events.kinds() == []
 
 
 def test_the_stand_installer_drops_the_old_mark_only_when_it_takes_the_lock(tmp_path):

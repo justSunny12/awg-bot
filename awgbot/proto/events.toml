@@ -890,18 +890,6 @@ os = "os_text?"
 [evt_gateway_revert_failed.sample]
 prev = "5.0.0"
 
-[evt_gateway_reverted]
-owner = "agent.gw.upd"
-side = "gateway"
-audience = ["admin"]
-urgency = "silent"
-ttl = "24h"
-[evt_gateway_reverted.fields]
-version = "version"
-prev = "version"
-[evt_gateway_reverted.sample]
-prev = "5.0.0"
-
 # сервер сам о шлюзе, который молчит (такт `slots.liveness`): вариант `link` — рукопожатия линка слота нет дольше
 # 5 минут; `agent` — линк жив, а сессии канала нет дольше 10 минут. Раз на эпизод (отметка «сказано» в базе), РФ-доступ
 # ни при чём; слот в сопряжении, в замене устройства и чужой линии не судится. Звук — настройка сервера «простой со
@@ -1018,41 +1006,6 @@ host = "str"                            # имя машины шлюза
 subnet = "net?"
 [evt_gateway_transit_restored.sample]
 subnet = "192.0.2.0/24"
-
-[evt_gateway_update_failed]
-owner = "agent.gw.upd"
-side = "gateway"
-variants = ["fleet", "retry", "final"]
-audience = ["admin"]
-urgency = "silent"
-ttl = "24h"
-thread = "gateway_update"
-[evt_gateway_update_failed.fields]
-version = "version"
-prev = "version?"
-reason = "reason_code?"                 # wire.gwchan.reasons.UpdWhy
-need = "version?"                       # версия при коде (`older`, `barrier`, `no_step`)
-generation = "int?"                     # поколение AmneziaWG шлюза (код `generation`)
-release_generation = "int?"             # поколение AmneziaWG выпуска-цели (код `generation`)
-os = "os_text?"
-state = "reason_code"                   # gw.upd.model.State
-tries = "int?"
-[evt_gateway_update_failed.sample]
-prev = "5.0.0"
-state = "rolled_back"
-tries = 1
-
-# выпуск — шаг старта `updates.on_start` в сборке шлюза
-[evt_gateway_updated]
-owner = "agent.updates"
-side = "gateway"
-audience = ["admin"]
-urgency = "silent"
-ttl = "24h"
-thread = "gateway_update"
-clears = true
-[evt_gateway_updated.fields]
-version = "version"
 
 [evt_gateway_uplink_apply_failed]
 owner = "agent.gw.cfg"

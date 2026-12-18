@@ -8,7 +8,7 @@
   установщик занят, `jobs` — идут задания службы хоста, `guard` — сторож взведён: `done` только после его снятия и
   свободы установщика; не узнать — занят), `check()` (свежий
   список выпусков; `failed` — отказ `fetch`), `gate(tag)`, `releases()`, `pick()` (ступень к цели при `requires`),
-  `apply(target, hold, goal)` (`goal` — тег цели команды всегда; `hold` — номер команды, если сервер просил держать
+  `apply(target, hold)` (`hold` — номер команды, если сервер просил держать
   прежнее), `rolled_take()`, `commit()`, `revert(to)`, `revert_ready(to)` (`to` — версия из слова сервера);
 - `rekey` — договор `gw.rekey`: `busy()` — переход готов к переключению, в переключении или поиске: ждать, затем
   отказ `busy`;
@@ -21,7 +21,7 @@
   `wait` сразу отвечает «срок вышел», проходит ожидания мгновенно;
 - `jitter` — пауза перед установкой: `jitter(20.0, 120.0)` → секунды (не назван — `random.uniform`); тесту — постоянная.
 Из `base`: ядро (ключ `st_gw_upd.cmd`), часы (моменты шагов, «возраст» ступени тем же процессом — секунды эпохи по
-часам ядра), выпуск событий `events.EMITS`.
+часам ядра).
 
 Модуль объявляет ядру долгую задачу `gw.upd.run` (`Task.run(stop)`: ждёт побудки событием без срока — новая команда,
 открытая сессия; остановка процесса будит её). Своих тактов и шагов старта нет: новый процесс доводит команду по
@@ -32,8 +32,8 @@
 Отказ установщика «цель старше установленного» (`older`) — `refused{older}`; временный отказ службы хоста при
 установке — то же ожидание свободы в том же сроке, исход не узнан — суд факта (ответа нет, пока он не узнан),
 прочие — `failed`.
-Вариант события о неудаче — по команде: `fleet`; догон — `retry`, пока прошлых неудач меньше `model.RETRY_STEPS`,
-иначе `final`; поле `state` события — состояние команды.
+Вариант `cause` в `Upd` — по команде: `fleet`; догон — `retry`, пока прошлых неудач меньше `model.RETRY_STEPS`,
+иначе `final`.
 
 Ответы `upd_ack` (поле `state` — `model.AckState`; `why` — код провода `UpdWhy` с `k`, `n`, `d`): `accepted` (ступень
 названа, `step`), `done`, `refused` (`version`, `older{k: установленный}`, `not_release`, `no_release`, `meta`,
@@ -70,7 +70,7 @@ def _wait(event: threading.Event, timeout_s: float) -> bool:
 def build(base: Base, *, updates: updates_api.Api, rekey: rekey_api.Api, channel: channel_api.Api,
           wait: Wait = _wait, jitter: Callable[[float, float], float] = random.uniform) -> Built[Api]:
     ctx = Ctx(store=Store(base.kernel, clock=base.clock, strict=base.strict), updates=updates, rekey=rekey,
-              channel=channel, clock=base.clock, events=base.events, wait=wait, jitter=jitter)
+              channel=channel, clock=base.clock, wait=wait, jitter=jitter)
 
     def task(stop: threading.Event) -> None:
         run.loop(ctx, stop)

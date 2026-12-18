@@ -86,10 +86,10 @@ def test_alive_names_who_confirmed_by_three_codes():
         MethodCodec(updates_api.Api.alive, owner="updates").decode_params({"reason": "probe"})
 
 
-def test_apply_takes_a_release_an_optional_step_of_the_fleet_and_an_optional_goal():
+def test_apply_takes_a_release_and_an_optional_step_of_the_fleet():
     sig = inspect.signature(updates_api.Api.apply)
-    assert list(sig.parameters) == ["self", "target", "hold", "goal"]
-    assert sig.parameters["hold"].default == "" and sig.parameters["goal"].default == ""
+    assert list(sig.parameters) == ["self", "target", "hold"]
+    assert sig.parameters["hold"].default == ""
 
 
 def test_no_port_asks_about_a_pair_of_servers():
@@ -171,14 +171,12 @@ def test_the_repository_and_asset_names_need_a_restart():
 EVENTS = {"evt_softwareUpdate_available", "evt_softwareUpdate_applied", "evt_softwareUpdate_not_applied",
           "evt_softwareUpdate_rolled_back", "evt_softwareUpdate_prev_data_dropped",
           "evt_softwareUpdate_install_aborted", "evt_softwareUpdate_fleet_progress", "evt_gateway_catchup_failed",
-          "evt_gateway_caught_up", "evt_gateway_followed", "evt_gateway_revert_failed", "evt_gateway_updated"}
+          "evt_gateway_caught_up", "evt_gateway_followed", "evt_gateway_revert_failed"}
 
 
 def test_the_events_of_this_module():
     cat = shipped()
     assert {n for n in cat.names() if cat.owner(n) == "agent.updates"} == EVENTS
-    assert cat.owner("evt_gateway_update_failed") != "agent.updates", \
-        "«шлюз не обновился» выпускает сторона шлюза, ведущая ступень, а не набор"
 
 
 def test_available_is_told_once_by_the_name_the_module_keeps():
@@ -193,7 +191,7 @@ def test_the_rollback_by_the_guard_is_dropped_after_delivery_and_deduplicated_by
 
 
 def test_the_result_of_the_own_update_has_no_action_after_delivery():
-    for kind in ("evt_softwareUpdate_applied", "evt_softwareUpdate_not_applied", "evt_gateway_updated"):
+    for kind in ("evt_softwareUpdate_applied", "evt_softwareUpdate_not_applied"):
         assert not shipped()._records[kind].get("after_ack"), kind
 
 

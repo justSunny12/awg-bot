@@ -8,9 +8,8 @@
   процесс доводит команду в `Part.opened` (метка отката — `updates.rolled_take()`);
 - правила: `done` — только после снятия сторожа (`updates.install().guard` ложно); та же команда — текущий ответ;
   другая посреди — `refused{why: busy}`; `gw.rekey.busy()` — `busy`; цель — `updates.gate(target)`: `older`,
-  `line` — `refused` с причиной; установка — `updates.apply(target, hold, goal)` с целью команды; `upd_commit` —
-  `updates.commit()`, `upd_revert` — `updates.revert()`; события `evt_gateway_update_failed` (варианты `fleet`,
-  `retry`, `final`), `evt_gateway_reverted`.
+  `line` — `refused` с причиной; установка — `updates.apply(target, hold)`; `upd_commit` —
+  `updates.commit()`, `upd_revert` — `updates.revert()`.
 
 Сборка — по докстроке `gw/upd/build.py`:
 1. `build(base, *, updates, rekey, channel, wait, jitter) -> Built[Api]`: `updates` — `updates.api.Api`,
@@ -23,13 +22,12 @@
    задачи) стоит, пока не поставлено событие тела или остановка задачи. Запрошенные сроки — `asked`.
 4. Цель в `apply` — `ReleaseRef` выпуска цели из списка выпусков `updates` (тело освежает список `updates.check()`
    и берёт `updates.releases()`; сцена — `Scene.releases`: установленный, цель, выпуск другой линии), sha256
-   сверяется с digest команды; `hold` — номер команды, если команда держит прежнее (`hold: true`), иначе пусто;
-   `goal` — цель команды.
+   сверяется с digest команды; `hold` — номер команды, если команда держит прежнее (`hold: true`), иначе пусто.
 5. «Встал новый выпуск» — подмена `awgbot.proto.release.VERSION` (`release_as` обвязки) и ответ
    `updates.installed().version` (`installed_as`); перезапуск — сборка заново над той же базой (`restart`).
 6. Отказ `apply` кодом `updates` (`fetch_failed`, `older`, …) уходит серверу кодом провода `UpdWhy`
    (`fetch_failed` → `fetch`).
-7. Вариант события неудачи — по причине команды: `why: fleet` → `fleet`; догон (`catchup`) — `retry` или `final`.
+7. Поле `cause` состояния — по причине команды: `why: fleet` → `fleet`; догон (`catchup`) — `retry` или `final`.
 """
 from __future__ import annotations
 
@@ -52,8 +50,6 @@ from tests5.kit import FakeClock, Stand, fake, release_as, stand
 
 NAME = "gw.upd"
 TASK = "gw.upd.run"
-FAILED = "evt_gateway_update_failed"
-REVERTED = "evt_gateway_reverted"
 
 LINE = release.LINE
 STAND = LINE.rsplit(".", 1)[0] + "." + str(int(LINE.rsplit(".", 1)[1]) + 1)       # «5.0.1» при линии «5.0.0»
@@ -160,7 +156,7 @@ class Scene:
         jobs = self.jobs.pop(0) if self.jobs else ()
         return self._seen(Install(busy=bool(nxt), guard=guard, jobs=jobs))  # type: ignore[arg-type]
 
-    def _apply(self, target: ReleaseRef, hold: str = "", goal: str = "") -> None:
+    def _apply(self, target: ReleaseRef, hold: str = "") -> None:
         if self.apply_error is not None:
             self._seen(None)
             raise self.apply_error
@@ -310,6 +306,6 @@ def applied(st: Stand, scene: Scene, p: Proc, **word: Any) -> None:
     assert p.until(lambda: bool(scene.applies())), "установка не началась"
 
 
-__all__ = ["DIGEST", "FAILED", "LINE", "NAME", "OTHER_LINE", "Proc", "REVERTED", "SERVER", "STAND", "Scene", "TARGET",
+__all__ = ["DIGEST", "LINE", "NAME", "OTHER_LINE", "Proc", "SERVER", "STAND", "Scene", "TARGET",
            "TARGET_V", "TASK", "UPD_ID", "UPD_ID2", "WAIT_S", "Waiter", "applied", "bare", "installed_as", "jitter",
            "release_ref", "restart", "server_word", "upd_stand", "upd_word"]

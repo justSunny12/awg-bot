@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from awgbot.agent.gw.channel.model import State
 from awgbot.agent.gw.upd import serves as upd_serves
+from awgbot.agent.gw.upd.store import Store
 from awgbot.proto.errors import ApiError
 
-from ._make import FAILED, LINE, REVERTED, SERVER, STAND, TARGET_V, UPD_ID, UPD_ID2, applied, installed_as, \
+from ._make import LINE, SERVER, STAND, TARGET_V, UPD_ID, UPD_ID2, applied, installed_as, \
     restart, server_word
 
 LOWER = "4.9.0"                                     # ниже цели возврата: источник — снимок старше её
@@ -37,7 +38,7 @@ def test_the_moved_record_is_reverted_by_the_new_process_with_the_number_of_the_
     p2 = restart(w.st, w.scene, w.p)
     p2.part.opened(SERVER)
     assert p2.until(lambda: bool(w.scene.acks(UPD_ID2)) and w.scene.acks(UPD_ID2)[-1][1] == "reverted")
-    assert len(w.st.events.of(REVERTED)) == 1 and w.st.events.of(FAILED) == []
+    assert w.st.events.kinds() == []
     p2.halt()
 
 
@@ -47,7 +48,7 @@ def test_a_moved_record_on_another_version_is_revert_failed(w):
     p2.part.opened(SERVER)
     assert p2.until(lambda: bool(w.scene.acks(UPD_ID2)))
     assert w.scene.acks(UPD_ID2)[-1][1:] == ("revert_failed", "revert")
-    assert w.st.events.of(REVERTED) == [] and w.st.events.of(FAILED) == []
+    assert w.st.events.kinds() == []
     p2.halt()
 
 
@@ -107,7 +108,7 @@ def test_a_busy_host_is_busy_to_the_server_not_a_failure(w):
     w.scene.updates.reset("revert_ready").answer_with("revert_ready", _busy)
     _back(w)
     assert w.scene.acks(UPD_ID2) == [(UPD_ID2, "revert_failed", "busy")], "занятость службы хоста стала итогом"
-    assert w.st.events.of(FAILED) == []
+    assert w.st.events.kinds() == []
 
 
 def test_a_busy_host_on_the_revert_itself_is_busy_too(w):
@@ -125,9 +126,9 @@ def test_a_return_below_the_target_is_reverted_with_the_version_it_landed_on(w):
     assert p2.until(lambda: bool(w.scene.acks(UPD_ID2)))
     assert w.scene.acks(UPD_ID2)[-1] == (UPD_ID2, "reverted", "")
     assert [b["version"] for b in w.scene.ack_bodies() if b["id"] == UPD_ID2][-1] == LOWER
-    told = w.st.events.of(REVERTED)
-    assert len(told) == 1 and told[0].fields["prev"] == LOWER, "событие назвало цель, а не версию после возврата"
     p2.halt()
+    assert Store(w.st.kernel, clock=w.st.base.clock).cmd()["landed"] == LOWER
+    assert w.st.events.kinds() == []
 
 
 def test_a_gateway_only_release_keeps_no_snapshot_against_a_server_of_its_line(w):

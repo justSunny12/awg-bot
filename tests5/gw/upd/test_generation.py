@@ -1,8 +1,7 @@
 """Отказ цели по поколению AmneziaWG: серверу — код `generation` с поколением выпуска в `n` (как его называет провод),
-в состоянии команды и событии — оба поколения, выпуска и шлюза; у прочих кодов поколений нет.
+в состоянии команды — оба поколения, выпуска и шлюза; у прочих кодов поколений нет.
 
-Цена ошибки: сервер получает поколение шлюза там, где провод обещает поколение выпуска; панель и уведомление не
-могут назвать, какое поколение несёт выпуск и какое у шлюза, — эти числа позже не собрать.
+Цена ошибки: сервер получает поколение шлюза там, где провод обещает поколение выпуска; панель не может назвать, какое поколение несёт выпуск и какое у шлюза, — эти числа позже не собрать.
 """
 from __future__ import annotations
 
@@ -11,7 +10,7 @@ import dataclasses
 from awgbot.agent.updates.model import Gate
 from awgbot.agent.wire.gwchan import reasons
 
-from ._make import FAILED, STAND, TARGET_V, UPD_ID, upd_word
+from ._make import STAND, TARGET_V, UPD_ID, upd_word
 
 RELEASE_GEN = 3
 OWN_GEN = 2
@@ -37,9 +36,7 @@ def test_the_server_gets_the_generation_of_the_release_and_the_state_both(w):
     got = w.p.api.state()
     assert (got.state, got.why, got.release_generation, got.generation) == ("refused", "generation", RELEASE_GEN,
                                                                            OWN_GEN)
-    ev = w.st.events.of(FAILED)
-    assert len(ev) == 1
-    assert (ev[0].fields.get("release_generation"), ev[0].fields.get("generation")) == (RELEASE_GEN, OWN_GEN)
+    assert w.st.events.kinds() == []
     assert w.scene.applies() == []
 
 
@@ -49,8 +46,7 @@ def test_other_codes_carry_no_generations(w):
     assert _done(w)
     got = w.p.api.state()
     assert got.why == "older" and (got.release_generation, got.generation) == (0, 0)
-    ev = w.st.events.of(FAILED)
-    assert ev and "generation" not in ev[0].fields and "release_generation" not in ev[0].fields
+    assert w.st.events.kinds() == []
 
 
 def test_an_unknown_generation_of_the_gateway_gives_no_numbers(w):
@@ -61,4 +57,4 @@ def test_an_unknown_generation_of_the_gateway_gives_no_numbers(w):
     assert _done(w)
     got = w.p.api.state()
     assert (got.why, got.release_generation, got.generation) == ("generation", 0, 0)
-    assert "generation" not in w.st.events.of(FAILED)[0].fields
+    assert w.st.events.kinds() == []

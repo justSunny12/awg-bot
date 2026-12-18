@@ -46,7 +46,7 @@ from awgbot.agent.gw.own import api as own_api, events as own_events, model as o
 from awgbot.agent.gw.rekey import api as rekey_api, events as rekey_events, model as rekey_model
 from awgbot.agent.gw.sshaccess import api as gwssh_api, events as gwssh_events, model as gwssh_model
 from awgbot.agent.gw.svc import api as svc_api, events as svc_events, model as svc_model
-from awgbot.agent.gw.upd import api as upd_api, events as upd_events, model as upd_model
+from awgbot.agent.gw.upd import api as upd_api, model as upd_model
 from awgbot.agent.health import api as health_api, events as health_events, model as health_model
 from awgbot.agent.identity import api as identity_api, events as identity_events, model as identity_model
 from awgbot.agent.identity.store import schema as identity_schema
@@ -141,7 +141,7 @@ _GATEWAY: Final[Mapping[str, ModuleDef]] = {d.name: d for d in (
     ModuleDef("gw.join", join_model, join_api, None, join_events),
     ModuleDef("gw.cfg", cfg_model, cfg_api, None, cfg_events),
     ModuleDef("gw.keep", keep_model, keep_api, None, keep_events),
-    ModuleDef("gw.upd", upd_model, upd_api, None, upd_events),
+    ModuleDef("gw.upd", upd_model, upd_api),
     ModuleDef("gw.mon", mon_model, mon_api, None, mon_events),
 )}
 _DEFS: Final[Mapping[Role, Mapping[str, ModuleDef]]] = {

@@ -1,8 +1,8 @@
 """Долгая задача `gw.upd.run`: пауза перед установкой, «установщик занят» — опрос до срока, установка с целью
-команды, отказ установки — ответом с кодом и событием.
+команды, отказ установки — ответом с кодом.
 
 Цена ошибки: шлюзы одного сервера стартуют установку разом; установка поверх идущей у службы хоста; «не узнать,
-занят ли установщик» считается «свободен»; ступень на пути к цели объявлена «обновился»; сервер не узнаёт кода
+занят ли установщик» считается «свободен»; сервер не узнаёт кода
 неудачи и показывает «неизвестно».
 """
 from __future__ import annotations
@@ -10,19 +10,20 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.gw.upd import model as upd_model
+from awgbot.agent.gw.upd.store import Store
 from awgbot.agent.updates import model as updates_model
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import reasons
 from awgbot.proto.errors import ApiError, HostRefusal
 
-from ._make import DIGEST, FAILED, TARGET_V, UPD_ID, applied, bare, upd_word
+from ._make import DIGEST, TARGET_V, UPD_ID, applied, bare, upd_word
 
 
 def _terminal(w):
     return lambda: any(a[1] not in ("accepted",) for a in w.scene.acks(UPD_ID))
 
 
-def test_the_install_gets_the_target_the_hold_and_the_goal_of_the_command(w):
+def test_the_install_gets_the_target_and_the_hold_of_the_command(w):
     applied(w.st, w.scene, w.p)
     w.p.halt()
     calls = w.scene.applies()
@@ -30,7 +31,7 @@ def test_the_install_gets_the_target_the_hold_and_the_goal_of_the_command(w):
     got = calls[0]
     assert bare(got["target"].tag) == TARGET_V and got["target"].sha256 == DIGEST
     assert got["hold"] == UPD_ID, "шаг набора не держит прежнее до фиксации"
-    assert bare(str(got["goal"])) == TARGET_V, "цель команды не передана — ступень объявилась бы «обновился»"
+    assert set(got) == {"target", "hold"}, "установщику передаётся только ступень и удержание"
 
 
 def test_a_command_without_hold_installs_without_hold(w):
@@ -77,7 +78,7 @@ def test_an_unknown_installer_state_is_not_free(w):
     assert w.scene.applies() == [], "неузнанная занятость принята за «свободен»"
 
 
-def test_a_failed_install_is_answered_with_the_wire_code_and_told_once(w):
+def test_a_failed_install_is_recorded_and_answered_without_events(w):
     w.scene.apply_error = ApiError("failed", {"why": "fetch_failed"})
     w.p.word("upd", upd_word())
     assert w.p.until(_terminal(w))
@@ -86,14 +87,16 @@ def test_a_failed_install_is_answered_with_the_wire_code_and_told_once(w):
     assert last[1] == "failed" and last[2] == "fetch" and last[2] in reasons.CODES["upd"]
     got = w.p.api.state()
     assert (got.state, got.why) == ("failed", "fetch")
-    ev = w.st.events.of(FAILED)
-    assert [e.variant for e in ev] == ["fleet"] and ev[0].fields.get("reason") == "fetch"
-    assert bare(str(ev[0].fields.get("version"))) == TARGET_V
+    assert (got.target, got.cause) == (TARGET_V, "fleet")
+    record = Store(w.st.kernel, clock=w.st.base.clock).cmd()
+    assert (record["id"], record["state"], record["reason"], bare(str(record["target"]))) == (
+        UPD_ID, "failed", "fetch", TARGET_V)
+    assert w.st.events.kinds() == []
 
 
 def test_an_unexpected_install_failure_is_failed_at_once_with_the_reason_install(w):
     """Сбой установщика сверх его отказов не оставляет команду «ставится» до следующей сессии канала: сразу
-    `failed{install}` серверу и одно событие человеку."""
+    `failed{install}` серверу."""
     w.scene.apply_error = RuntimeError("DUMMY installer crashed")
     w.p.word("upd", upd_word())
     assert w.p.until(_terminal(w)), "команда осталась «ставится»"
@@ -102,17 +105,16 @@ def test_an_unexpected_install_failure_is_failed_at_once_with_the_reason_install
     assert last[1:] == ("failed", "install"), last
     got = w.p.api.state()
     assert (got.state, got.why) == ("failed", "install")
-    ev = w.st.events.of(FAILED)
-    assert [e.variant for e in ev] == ["fleet"] and ev[0].fields.get("reason") == "install"
+    assert w.st.events.kinds() == []
 
 
-def test_a_failed_catch_up_is_told_as_a_catch_up(w):
+def test_a_failed_catch_up_has_a_catch_up_cause(w):
     w.scene.apply_error = ApiError("failed", {"why": "fetch_failed"})
     w.p.word("upd", upd_word(why="catchup", tries=1))
     assert w.p.until(_terminal(w))
     w.p.halt()
-    assert [e.variant for e in w.st.events.of(FAILED)] in (["retry"], ["final"])
     assert w.p.api.state().cause in ("retry", "final")
+    assert w.st.events.kinds() == []
 
 
 def test_an_older_target_refused_by_the_install_is_older(w):
@@ -121,15 +123,6 @@ def test_an_older_target_refused_by_the_install_is_older(w):
     assert w.p.until(_terminal(w))
     w.p.halt()
     assert w.scene.acks(UPD_ID)[-1][1:] == ("refused", "older")
-
-
-def test_the_failure_event_carries_the_state_of_the_command(w):
-    """Поле `state` события — по каталогу: состояние команды (не выполнено, откатилось, отказано)."""
-    w.scene.apply_error = ApiError("failed", {"why": "fetch_failed"})
-    w.p.word("upd", upd_word())
-    assert w.p.until(_terminal(w))
-    w.p.halt()
-    assert [e.fields.get("state") for e in w.st.events.of(FAILED)] == ["failed"]
 
 
 @pytest.mark.parametrize(("tries", "cause"), [(0, "retry"), (upd_model.RETRY_STEPS - 1, "retry"),
@@ -141,8 +134,8 @@ def test_a_catch_up_is_retry_while_the_server_has_retries_and_then_final(w, trie
     w.p.word("upd", upd_word(why="catchup", tries=tries))
     assert w.p.until(_terminal(w))
     w.p.halt()
-    assert [e.variant for e in w.st.events.of(FAILED)] == [cause]
-    assert w.p.api.state().cause == cause
+    assert (w.p.api.state().cause, w.p.api.state().tries) == (cause, tries)
+    assert w.st.events.kinds() == []
 
 
 def test_the_installed_version_is_the_one_updates_names(w):

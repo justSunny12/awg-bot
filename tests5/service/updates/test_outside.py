@@ -1,13 +1,13 @@
-"""Что видно по ответам основного модуля после стыка: «шлюз обновился» в сборке шлюза, ожидание переподключения шлюзов
+"""Что видно по ответам основного модуля после стыка: снятие отметки ожидания в сборке шлюза, ожидание переподключения шлюзов
 после перезапуска сервера, «повторов догона больше нет», выпуск для подключения шлюза к серверу на своей сборке.
 
-Цена ошибки: администратор не узнаёт, что шлюз встал на выпуск по команде (или узнаёт о каждой промежуточной
-ступени); новый процесс сервера считает шлюзы, ещё не переподключившиеся после его перезапуска, недоступными и
+Цена ошибки: шлюз сохраняет отметку ожидания после перезапуска или выпускает событие об итоге команды; новый процесс сервера считает шлюзы, ещё не переподключившиеся после его перезапуска, недоступными и
 фиксирует набор без них; неудачный догон повторяется бесконечно или молча перестаёт; команда подключения шлюза к
 серверу на своей сборке ведёт на GitHub, где такого выпуска нет.
 """
 from __future__ import annotations
 
+from awgbot.agent.updates.store import PENDING, Store
 from awgbot.core.update.model import Accepted
 
 from ._make import NEWER, NEWEST, VERSION, Gw, accept_apply, bare, release_as, ports, releases_port, rider, \
@@ -22,7 +22,7 @@ def _step_ref(u, version: str):
     return found[0]
 
 
-# ── «шлюз обновился» — шаг старта сборки шлюза ───────────────────────────────
+# ── шаг старта сборки шлюза ───────────────────────────────
 
 def _gateway_stepped(make, version: str = NEWER):
     u = make(role="gateway")
@@ -35,31 +35,31 @@ def _gateway_stepped(make, version: str = NEWER):
     return u
 
 
-def test_a_gateway_step_to_the_command_target_tells_updated_once(make):
+def test_a_gateway_step_to_the_command_target_clears_the_mark_without_events(make):
     u = _gateway_stepped(make)
+    assert Store(u.st.kernel).get(PENDING)
     release_as(u.monkeypatch, NEWER)
     u.restart()
     u.st.start()
-    told = u.st.events.of("evt_gateway_updated")
-    assert [e.fields["version"] for e in told] == [NEWER], "шлюз встал на выпуск, а «обновился» не сказано"
-    assert u.st.events.of("evt_softwareUpdate_applied") == [], "шлюз сказал итог своего обновления, как сервер"
+    assert not Store(u.st.kernel).get(PENDING)
+    assert u.st.events.kinds() == []
     u.restart()
     u.st.start()
-    assert u.st.events.of("evt_gateway_updated") == [], "«шлюз обновился» сказано второй раз"
+    assert not Store(u.st.kernel).get(PENDING)
+    assert u.st.events.kinds() == []
 
 
 def test_a_gateway_step_that_did_not_land_is_silent(make):
-    """Неудачу ступени говорит сторона шлюза, ведущая команду (`gw.upd`), а не шаг старта."""
+    """Неудачу ступени сервер узнаёт по `upd_ack`."""
     u = _gateway_stepped(make)
     u.restart()
     u.st.start()
-    assert not {k for k, _ in u.st.events.kinds()} & {"evt_gateway_updated", "evt_softwareUpdate_not_applied"}
+    assert not Store(u.st.kernel).get(PENDING)
+    assert u.st.events.kinds() == []
 
 
 def test_an_intermediate_gateway_step_is_silent(make):
-    """Как в 4.2.0: по команде сервера к NEWEST шлюз идёт ступенью NEWER (минимум прямого прыжка) — промежуточная
-    ступень молча, «обновился» — только на цели команды. Цель команды называет сторона шлюза, ведущая ступени
-    (`goal`)."""
+    """По команде сервера к NEWEST шлюз идёт ступенью NEWER (минимум прямого прыжка)."""
     u = make(role="gateway")
     u.p.gh.add(VERSION)
     u.p.gh.add(NEWER)
@@ -67,15 +67,17 @@ def test_an_intermediate_gateway_step_is_silent(make):
     u.api.check()
     u.p.host.answer_with("update.apply", lambda archive, sig, hold, sha256: Accepted(version=NEWER,
                                                                                     sha256=sha256, signed=True))
-    u.api.apply(_step_ref(u, NEWER), hold="ab12cd34", goal=_step_ref(u, NEWEST).tag)   # команда — к NEWEST
+    u.api.apply(_step_ref(u, NEWER), hold="ab12cd34")   # команда — к NEWEST
+    assert Store(u.st.kernel).get(PENDING)
     release_as(u.monkeypatch, NEWER)
     u.restart()
     u.st.start()
-    assert u.st.events.of("evt_gateway_updated") == [], "промежуточная ступень сказана как «шлюз обновился»"
+    assert not Store(u.st.kernel).get(PENDING)
+    assert u.st.events.kinds() == []
 
 
-def test_the_last_step_of_a_command_says_the_gateway_is_updated_once(make):
-    """Ступень, равная цели команды, — «обновился», один раз."""
+def test_the_last_step_of_a_command_clears_the_mark_without_events(make):
+    """Ступень, равная явно переданной цели команды."""
     u = make(role="gateway")
     u.p.gh.add(VERSION)
     u.p.gh.add(NEWER)
@@ -83,11 +85,13 @@ def test_the_last_step_of_a_command_says_the_gateway_is_updated_once(make):
     u.p.host.answer_with("update.apply", lambda archive, sig, hold, sha256: Accepted(version=NEWER,
                                                                                     sha256=sha256, signed=True))
     ref = _step_ref(u, NEWER)
-    u.api.apply(ref, hold="ab12cd34", goal=ref.tag)
+    u.api.apply(ref, hold="ab12cd34")
+    assert Store(u.st.kernel).get(PENDING)
     release_as(u.monkeypatch, NEWER)
     u.restart()
     u.st.start()
-    assert len(u.st.events.of("evt_gateway_updated")) == 1, "цель команды поставлена — шлюз промолчал"
+    assert not Store(u.st.kernel).get(PENDING)
+    assert u.st.events.kinds() == []
 
 
 # ── ход ждёт переподключения шлюзов после перезапуска сервера ────────────────

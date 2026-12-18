@@ -56,12 +56,7 @@ def older(tag: str) -> ApiError | None:
     return None
 
 
-def _pending(step: str, goal: str) -> str:
-    """Отметка ожидания: ступень и, если она не цель команды, цель — «ступень цель»."""
-    return f"{step} {goal}" if goal and goal != step else step
-
-
-def apply(c: Ctx, target: ReleaseRef, hold_id: str = "", goal: str = "") -> None:
+def apply(c: Ctx, target: ReleaseRef, hold_id: str = "") -> None:
     refused = older(target.tag)
     if refused is not None:
         raise refused
@@ -74,7 +69,7 @@ def apply(c: Ctx, target: ReleaseRef, hold_id: str = "", goal: str = "") -> None
         log.warning("обновление до %s: архив не получен: %s", target.tag, e)
         raise failed(FETCH_FAILED) from None
     sig = got.sig.decode("ascii", "replace")
-    c.store.put(st.PENDING, _pending(target.tag, goal))
+    c.store.put(st.PENDING, target.tag)
     try:
         c.host.apply(got.blob, sig, hold_id, str(target.sha256))
     except HostRefused as e:
@@ -165,7 +160,7 @@ def confirm(c: Ctx) -> None:
     early = c.host.first_failed_take()
     if not mark:
         return
-    pending, _, goal = mark.partition(" ")
+    pending = mark
     ok = parse_version(pending) is not None and parse_version(pending) == cache.installed()
     with c.store.tx():
         c.store.put(st.PENDING, "")
@@ -174,9 +169,7 @@ def confirm(c: Ctx) -> None:
                      early or "?")
             return
         if c.role == "gateway":
-            # промежуточная ступень к цели команды идёт молча: «обновился» — о выпуске, который просили
-            if ok and (not goal or parse_version(goal) == cache.installed()):
-                c.events.emit(ev.evt_gateway_updated, "", {"version": plain(own_release.VERSION)})
+            # об итоге команды обновления шлюза говорит сервер по upd_ack
             return
         if c.fleet and c.store.get_dict(st.RUN).get("state") in ACTIVE_RUN:
             # шаг сервера внутри хода набора: об итоге говорит ход (его сообщение и его откат), отдельного слова нет

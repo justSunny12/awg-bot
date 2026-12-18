@@ -99,7 +99,7 @@ def revert_in(ctx: Ctx, body: Body) -> None:
             return
         own = numbers(ack.installed(ctx))
         if numbers(to) == own:
-            ack.record(ctx, cmd, "reverted", say=False, revert_to=to)     # откатывать нечего — сказать нечего
+            ack.record(ctx, cmd, "reverted", revert_to=to)                # откатывать нечего
             return
         if own and numbers(to) > own:
             # «назад» вверх — не возврат: источника выше установленного нет, установщика не зовём

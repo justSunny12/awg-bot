@@ -57,7 +57,7 @@ _SERVER_CHAT: Final = "бота сервера AWG"
 
 
 def upd_failed_line(f: UpdFailed) -> str:
-    """Строка неудачи обновления на панели — словами уведомления (`render.gateway.own`)."""
+    """Строка неудачи обновления на панели (`render.gateway.own`)."""
     return update_failed(f, _SERVER_CHAT)
 
 

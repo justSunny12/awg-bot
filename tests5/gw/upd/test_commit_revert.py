@@ -2,13 +2,14 @@
 прежний выпуск (снимок 5.x); откат, которому не на что вернуться, — `revert_failed`.
 
 Цена ошибки: удержание прежнего не снято — каталог прежнего выпуска лежит на шлюзе вечно; откат набора «прошёл», а
-шлюз на новой версии — набор считает парк согласованным; администратор не узнаёт, что шлюз вернулся.
+шлюз на новой версии — набор считает парк согласованным; сервер не узнаёт, что шлюз вернулся.
 """
 from __future__ import annotations
 
+from awgbot.agent.gw.upd.store import Store
 from awgbot.proto.errors import ApiError
 
-from ._make import REVERTED, SERVER, STAND, TARGET_V, UPD_ID, applied, bare, installed_as, restart, server_word
+from ._make import SERVER, STAND, TARGET_V, UPD_ID, applied, installed_as, restart, server_word
 
 
 def _done(w):
@@ -27,19 +28,22 @@ def test_commit_releases_the_held_previous_release(w):
     p2.halt()
 
 
-def test_revert_brings_the_previous_release_back_and_says_so(w):
-    """Откат на месте заменяет процесс (как в 4.2.0): «вернулся» говорит новый процесс на прежней версии."""
+def test_revert_brings_the_previous_release_back_and_answers_without_events(w):
+    """Откат на месте заменяет процесс (как в 4.2.0): `upd_ack` отправляет новый процесс на прежней версии."""
     p2 = _done(w)
     p2.word("upd_revert", server_word("upd_revert", {"id": UPD_ID, "to": "v" + STAND}))
     assert len(w.scene.updates.calls_of("revert")) == 1
-    assert p2.api.state().state == "reverting" and w.st.events.of(REVERTED) == []
+    assert p2.api.state().state == "reverting" and w.st.events.kinds() == []
     installed_as(w.mp, w.scene, STAND)
     p3 = restart(w.st, w.scene, p2)
     p3.part.opened(SERVER)
     assert p3.until(lambda: w.scene.acks(UPD_ID)[-1][1] == "reverted"), "откат не сказан серверу новым процессом"
-    ev = w.st.events.of(REVERTED)
-    assert len(ev) == 1 and bare(str(ev[0].fields["prev"])) == STAND
     p3.halt()
+    assert p3.api.state().state == "reverted"
+    record = Store(w.st.kernel, clock=w.st.base.clock).cmd()
+    assert (record["id"], record["state"], record["revert_to"]) == (UPD_ID, "reverted", "v" + STAND)
+    assert w.scene.ack_bodies()[-1]["version"] == STAND
+    assert w.st.events.kinds() == []
 
 
 def test_a_revert_with_nothing_to_return_to_is_revert_failed(w):
@@ -47,5 +51,5 @@ def test_a_revert_with_nothing_to_return_to_is_revert_failed(w):
     w.scene.revert_error = ApiError("failed", {"why": "no_prev"})
     p2.word("upd_revert", server_word("upd_revert", {"id": UPD_ID, "to": "v" + STAND}))
     assert w.scene.acks(UPD_ID)[-1][1:] == ("revert_failed", "revert")
-    assert w.st.events.of(REVERTED) == []
+    assert w.st.events.kinds() == []
     p2.halt()

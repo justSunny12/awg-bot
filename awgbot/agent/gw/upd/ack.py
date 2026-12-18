@@ -1,31 +1,24 @@
-"""ack.py — итог шага команды: запись, ответ серверу `upd_ack` (очередью канала — обязан дойти, сессии нет — уйдёт
-первыми словами следующей), событие человеку.
-
-Человеку — неудача обновления (`failed`, `rolled_back`, `refused` проверки цели; отказ «занят» и «смена ключей» —
-нет: команду сервер повторит) и откат набора (`reverted`); вариант неудачи — почему пришла команда: ход набора — подробности в чате бота
-сервера; догон — сервер повторит сам, пока повторы не кончились (`RETRY_STEPS`).
+"""ack.py — итог шага команды: запись и ответ серверу `upd_ack` (очередью канала — обязан дойти, сессии нет —
+уйдёт первыми словами следующей). Об итоге обновления администратору говорит сервер по ответу шлюза.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Final
 
-from awgbot.agent.gw.upd import events as ev
 from awgbot.agent.gw.upd.ctx import Ctx, log
 from awgbot.agent.gw.upd.model import RETRY_STEPS, AckState, Cause, State, Upd
 from awgbot.agent.gw.upd.store import Rec
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import Reason, UpdWhy, pack_reason
 from awgbot.proto import release as own_release
-from awgbot.proto.events_types import fits
-from awgbot.proto.types import OS_TEXT_MAX, VERSION_MAX, sys_text
+from awgbot.proto.types import VERSION_MAX, sys_text
 
 ACK_STATES: Final[tuple[AckState, ...]] = ("accepted", "done", "refused", "failed", "rolled_back", "reverted",
                                            "revert_failed")
 STATES: Final[tuple[State, ...]] = ("idle", "checking", "accepted", "applying", "reverting", "done", "failed",
                                     "rolled_back", "refused", "reverted", "revert_failed")
 ACTIVE: Final = ("checking", "accepted", "applying", "reverting")
-TOLD: Final = ("failed", "rolled_back", "refused")          # неудачи, о которых говорим человеку
 
 
 @dataclass(frozen=True)
@@ -40,7 +33,7 @@ class Why:
 
 
 def plain(tag: object) -> str:
-    """Версия полем события и ответа — без буквы «v»."""
+    """Версия в ответе и состоянии команды — без буквы «v»."""
     return str(tag or "").strip().removeprefix("v")
 
 
@@ -92,11 +85,10 @@ def cause_of(cmd: Rec) -> Cause:
     return "retry" if isinstance(tries, int) and tries < RETRY_STEPS else "final"
 
 
-def record(ctx: Ctx, cmd: Rec, state: AckState, why: Why | None = None, *, say: bool = True, **extra: object) -> Rec:
-    """Записать итог шага и — неудачу или откат (`say`) — сказать человеку одной транзакцией; затем поставить ответ
-    серверу. Ответ — после коммита: поток отправки канала читает очередь своим соединением и незакоммиченную
-    строку не увидел бы до следующей сессии. Сбой между ними ответа не теряет: сервер повторит команду тем же
-    номером, ответ на повтор — по записи."""
+def record(ctx: Ctx, cmd: Rec, state: AckState, why: Why | None = None, **extra: object) -> Rec:
+    """Записать итог шага одной транзакцией, затем поставить ответ серверу. Ответ — после коммита: поток отправки канала
+    читает очередь своим соединением и незакоммиченную строку не увидел бы до следующей сессии. Сбой между ними
+    ответа не теряет: сервер повторит команду тем же номером, ответ на повтор — по записи."""
     out: Rec = {**cmd, **extra, "state": state, "at": str(ctx.clock.moment())}
     if why is not None:
         out.update(reason=why.code, k=why.k, n=why.n, generation=why.generation,
@@ -105,35 +97,8 @@ def record(ctx: Ctx, cmd: Rec, state: AckState, why: Why | None = None, *, say: 
         out.update(reason="", k="", n=0, generation=0, detail="")
     with ctx.store.tx():
         ctx.store.put(out)
-        if say and state in TOLD:
-            _say_failed(ctx, out)
-        elif say and state == "reverted":
-            ctx.events.emit(ev.REVERTED, "", {"version": plain(out.get("target")),
-                                              "prev": plain(out.get("landed") or out.get("revert_to") or out.get("prev"))})
     send(ctx, body(ctx, out, state))
     return out
-
-
-def _say_failed(ctx: Ctx, cmd: Rec) -> None:
-    if cmd.get("reason") in ("busy", "rekey"):
-        return                                            # занят — сервер повторит команду, человеку сказать нечего
-    fields: dict[str, object] = {"version": plain(cmd.get("target")), "state": str(cmd.get("state") or "failed"),
-                                 "tries": int(str(cmd.get("tries") or 0))}
-    prev = plain(cmd.get("prev"))
-    if fits("version", prev):
-        fields["prev"] = prev
-    if cmd.get("reason"):
-        fields["reason"] = str(cmd["reason"])
-    need = plain(cmd.get("k"))
-    if cmd.get("reason") in ("older", "barrier", "no_step") and fits("version", need):
-        fields["need"] = need
-    if cmd.get("reason") == "generation":
-        gens = _generations(cmd)
-        if gens is not None:
-            fields["release_generation"], fields["generation"] = gens
-    if cmd.get("detail"):
-        fields["os"] = sys_text(str(cmd["detail"]), OS_TEXT_MAX)
-    ctx.events.emit(ev.FAILED, cause_of(cmd), fields)
 
 
 def view(cmd: Rec) -> Upd:
@@ -167,5 +132,5 @@ _UPD: Final[tuple[UpdWhy, ...]] = ("busy", "rekey", "signature", "fetch", "insta
                                    "line", "not_release", "no_release", "meta", "barrier", "digest", "generation",
                                    "no_step", "not_applied", "revert", "silent", "unknown")
 
-__all__ = ["ACK_STATES", "ACTIVE", "STATES", "TOLD", "Why", "body", "cause_of", "current",
+__all__ = ["ACK_STATES", "ACTIVE", "STATES", "Why", "body", "cause_of", "current",
            "installed", "plain", "record", "send", "tag", "view"]

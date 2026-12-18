@@ -14,7 +14,7 @@ from awgbot.agent.updates.model import Gate
 from awgbot.agent.wire.gwchan import reasons
 from awgbot.proto.errors import HostRefusal
 
-from ._make import FAILED, STAND, TARGET, TARGET_V, UPD_ID, UPD_ID2, bare, upd_word
+from ._make import STAND, TARGET, TARGET_V, UPD_ID, UPD_ID2, bare, upd_word
 
 
 def _why(w, uid: str = UPD_ID) -> reasons.Reason:
@@ -78,7 +78,7 @@ def test_a_change_of_link_keys_in_flight_refuses_the_command(w):
     assert w.p.until(lambda: bool(w.scene.acks())), "занятый сменой ключей шлюз ждали без конца"
     assert w.scene.acks() == [(UPD_ID, "refused", "rekey")]
     assert w.scene.applies() == []
-    assert w.st.events.of(FAILED) == [], "смена ключей — сервер повторит команду, человеку сказать нечего"
+    assert w.st.events.kinds() == [], "смена ключей — сервер повторит команду, человеку сказать нечего"
 
 
 def test_a_busy_installer_for_the_whole_term_refuses_busy_without_a_target(w):
@@ -88,12 +88,11 @@ def test_a_busy_installer_for_the_whole_term_refuses_busy_without_a_target(w):
     assert w.scene.acks() == [(UPD_ID, "refused", "busy")]
     assert _why(w).k == "", "у занятого установщика цели нет"
     assert (w.p.api.state().state, w.p.api.state().why) == ("refused", "busy")
-    assert w.scene.applies() == [] and w.st.events.of(FAILED) == []
+    assert w.scene.applies() == [] and w.st.events.kinds() == []
 
 
 def test_an_unreadable_busy_state_for_the_whole_term_is_a_failure_of_the_host_service(w):
-    """«Не узнать» ждём как занятость, но по сроку называем правду: служба хоста отказала — с её текстом, и человеку
-    это говорится."""
+    """«Не узнать» ждём как занятость, но по сроку называем правду: служба хоста отказала — с её текстом в ответе серверу."""
     w.scene.busy = [HostRefused(HostRefusal(op="update.state", code="unavailable", why="connect",
                                             detail="DUMMY"))] * 1000                          # type: ignore[arg-type]
     w.p.word("upd", upd_word())
@@ -103,8 +102,7 @@ def test_an_unreadable_busy_state_for_the_whole_term_is_a_failure_of_the_host_se
     assert (got.k, got.d) == ("connect", "DUMMY")
     st = w.p.api.state()
     assert (st.state, st.why, st.detail) == ("failed", "host", "DUMMY")
-    ev = w.st.events.of(FAILED)
-    assert [e.fields.get("reason") for e in ev] == ["host"] and ev[0].fields.get("os") == "DUMMY"
+    assert w.st.events.kinds() == []
     assert w.scene.applies() == []
 
 

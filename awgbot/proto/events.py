@@ -2,7 +2,7 @@
 
 Событие называют парой из закрытых списков: имя (`evt_<область>_<объект>_<факт>`)
 и вариант — уточнение из перечня этого имени (у события без вариантов — пусто).
-В журнале и тестах пара пишется через точку: `evt_gateway_update_failed.final`.
+В журнале и тестах пара пишется через точку: `evt_gateway_catchup_failed.final`.
 Имя — константа с тем же написанием: опечатка в месте выпуска падает при
 импорте, а не теряется в строке.
 
@@ -106,7 +106,6 @@ evt_gateway_rekey_done: Final = "evt_gateway_rekey_done"
 evt_gateway_rekey_expired: Final = "evt_gateway_rekey_expired"
 evt_gateway_rekey_failed: Final = "evt_gateway_rekey_failed"
 evt_gateway_revert_failed: Final = "evt_gateway_revert_failed"
-evt_gateway_reverted: Final = "evt_gateway_reverted"
 evt_gateway_silent: Final = "evt_gateway_silent"
 evt_gateway_ssh_port_change: Final = "evt_gateway_ssh_port_change"
 evt_gateway_ssh_port_followed: Final = "evt_gateway_ssh_port_followed"
@@ -115,8 +114,6 @@ evt_gateway_token_apply_failed: Final = "evt_gateway_token_apply_failed"
 evt_gateway_transit_broken: Final = "evt_gateway_transit_broken"
 evt_gateway_transit_lists_failed: Final = "evt_gateway_transit_lists_failed"
 evt_gateway_transit_restored: Final = "evt_gateway_transit_restored"
-evt_gateway_update_failed: Final = "evt_gateway_update_failed"
-evt_gateway_updated: Final = "evt_gateway_updated"
 evt_gateway_uplink_apply_failed: Final = "evt_gateway_uplink_apply_failed"
 evt_gateway_uplink_down: Final = "evt_gateway_uplink_down"
 evt_gateway_uplink_emergency_applied: Final = "evt_gateway_uplink_emergency_applied"
@@ -259,7 +256,6 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_rekey_expired: (),
     evt_gateway_rekey_failed: ("not_raised", "commit_failed", "timeout", "restart", "refused"),
     evt_gateway_revert_failed: ("run", "back"),
-    evt_gateway_reverted: (),
     evt_gateway_silent: ("link", "agent", "link_calm", "agent_calm"),
     evt_gateway_ssh_port_change: ("done", "failed"),
     evt_gateway_ssh_port_followed: ("followed", "reassert_failed"),
@@ -268,8 +264,6 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_transit_broken: (),
     evt_gateway_transit_lists_failed: (),
     evt_gateway_transit_restored: (),
-    evt_gateway_update_failed: ("fleet", "retry", "final"),
-    evt_gateway_updated: (),
     evt_gateway_uplink_apply_failed: ("refused", "reverted", "revert_failed"),
     evt_gateway_uplink_down: (),
     evt_gateway_uplink_emergency_applied: (),

@@ -1,4 +1,4 @@
-"""ctx.py — общее исполнителей модуля gw.upd: соседи, хранилище, часы, выпуск событий, швы ожидания и сдвига, метка
+"""ctx.py — общее исполнителей модуля gw.upd: соседи, хранилище, часы, швы ожидания и сдвига, метка
 процесса, замок команды, побудка долгой задачи.
 
 Метка процесса (`proc`) — одна на процесс: ступень, поставленная этим процессом, ещё не могла перезапустить его
@@ -17,7 +17,6 @@ from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.rekey import api as rekey_api
 from awgbot.agent.gw.upd.store import Store
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.updates import api as updates_api
 
 log = logging.getLogger("awgbot.agent.gw.upd")
@@ -32,7 +31,6 @@ class Ctx:
     rekey: rekey_api.Api
     channel: channel_api.Api
     clock: Clock
-    events: Emitter
     wait: Wait
     jitter: Callable[[float, float], float]
     proc: str = field(default_factory=lambda: secrets.token_hex(6))

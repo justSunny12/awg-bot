@@ -21,7 +21,7 @@ def test_a_job_started_during_the_pause_holds_the_install(w):
     w.scene.jobs = [(), ("routeprov",)]                 # проверка — свободно, после паузы — задание
     left: list[int] = []
 
-    def answer(target, hold="", goal=""):
+    def answer(target, hold=""):
         left.append(len(w.scene.jobs))
         w.scene._seen(None)
     w.scene.updates.reset("apply").answer_with("apply", answer)

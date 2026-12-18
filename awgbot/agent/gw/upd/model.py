@@ -32,9 +32,7 @@ class Upd:
     Версии — без буквы «v». Данные причины: `need` — версия при коде (`older` — установленная; `barrier` —
     пропущенный выпуск; `no_step` — минимум, с которого цель ставится; `line` — линия цели; пусто — нет); при коде
     `generation` — `release_generation` (поколение AmneziaWG выпуска-цели) и `generation` (поколение AmneziaWG
-    шлюза, с которым цель сверялась); 0 — нет (поколения считаются с 1). Событие о неудаче
-    (`evt_gateway_update_failed`) несёт те же поля и `state` — состояние команды (`failed`, `rolled_back`,
-    `refused`)."""
+    шлюза, с которым цель сверялась); 0 — нет (поколения считаются с 1)."""
     state: State
     target: Version
     prev: Version

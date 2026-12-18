@@ -15,11 +15,11 @@ from awgbot.agent.access.model import ADMINS, ON_HOST
 from awgbot.agent.gw.upd import api as upd_api
 from awgbot.agent.gw.upd import model as upd_model
 from awgbot.agent.updates import model as updates_model
+from awgbot.agent.roles import defs
 from awgbot.agent.wire.gwchan import kinds, reasons
+from awgbot.proto import events
 from tests5.kit.events import shipped
 from tests5.net._rules import Want, problems
-
-from ._make import FAILED, REVERTED
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -56,11 +56,18 @@ def test_the_fields_of_the_command_read():
     assert (got.generation, got.release_generation) == (0, 0)
 
 
-def test_the_module_owns_the_failure_and_the_revert_events_and_not_the_update_one():
+def test_the_gateway_update_events_are_absent_from_the_catalog():
+    removed = {"evt_gateway_updated", "evt_gateway_update_failed", "evt_gateway_reverted"}
+    assert removed.isdisjoint(events.CATALOG)
+    assert removed.isdisjoint(shipped().names())
+    assert all(not hasattr(events, kind) for kind in removed)
+
+
+def test_the_gateway_update_module_declares_no_events():
+    module = next(d for d in defs("gateway") if d.name == "gw.upd")
+    assert module.events is None
     cat = shipped()
-    assert sorted(n for n in cat.names() if cat.owner(n) == "agent.gw.upd") == sorted([FAILED, REVERTED])
-    assert cat.variants(FAILED) == ("fleet", "retry", "final")
-    assert cat.owner("evt_gateway_updated") != "agent.gw.upd", "«обновился» выпускает шаг старта updates"
+    assert not [n for n in cat.names() if cat.owner(n) == "agent.gw.upd"]
 
 
 def test_the_command_record_is_local_and_out_of_backups():

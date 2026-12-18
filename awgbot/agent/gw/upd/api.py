@@ -18,8 +18,7 @@ older}`: обновление идёт только вперёд, назад ш�
 Своих тактов нет: ожидания внутри команды («занят» — опрос `BUSY_POLL_S` до `BUSY_WAIT_S`; пауза перед
 установкой `START_DELAY_S`) ведёт долгая задача `gw.upd.run`. Часть канала (`gw/upd/serves.py::Part`): входящие `upd`,
 `upd_commit`, `upd_revert`; ответ `upd_ack` — в очередь канала; новый процесс доводит команду в `Part.opened` (метка
-отката — `updates.rolled_take()`). Выпускает `evt_gateway_update_failed` (варианты `fleet`, `retry`, `final`),
-`evt_gateway_reverted`. `evt_gateway_updated` выпускает шаг старта `updates` в сборке шлюза.
+отката — `updates.rolled_take()`). Итог команды несёт ответ серверу `upd_ack`.
 """
 from __future__ import annotations
 

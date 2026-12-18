@@ -31,7 +31,7 @@ def _apply_answers(w, *errors: BaseException | None) -> None:
     """Ответы `updates.apply` по порядку: исключение — отказ, `None` — принято; последний остаётся."""
     queue = list(errors)
 
-    def answer(target, hold="", goal=""):
+    def answer(target, hold=""):
         err = queue.pop(0) if len(queue) > 1 else queue[0]
         w.scene._seen(None)
         if err is not None:
@@ -100,7 +100,7 @@ def test_an_unknown_outcome_waits_while_the_installer_runs(w):
     дольше `APPLY_MAX_S` признаётся не вставшей."""
     at: list[int] = []
 
-    def answer(target, hold="", goal=""):
+    def answer(target, hold=""):
         at.append(len(w.p.waiter.asked))
         w.scene.busy = [True] * 1000                     # установщик пошёл и держит замок
         w.scene._seen(None)
