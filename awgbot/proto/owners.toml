@@ -323,12 +323,11 @@ secret = ["backup_passphrase"]
 owner = "agent.updates"
 keys = ["update_available_tag", "update_checked_at", "update_installed_digest", "update_installed_digest_prev",
         "update_meta", "update_notified_tag", "update_pending", "update_releases", "updates_muted", "fleet_target",
-        "fleet_release", "gwupd_N"]
+        "gwupd_N"]
 # выбор обновления шлюза слота (`gwupd_N`) — по судьбе слота; ключи `update_…` — правилом их семейства
 backup."*" = "slot"
 backup.updates_muted = "current"
 backup.fleet_target = "current"
-backup.fleet_release = "current"
 backup.update_available_tag = "current"
 backup.update_checked_at = "current"
 backup.update_installed_digest = "current"

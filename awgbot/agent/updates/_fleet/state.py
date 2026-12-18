@@ -27,11 +27,6 @@ def gw_set(c: Ctx, slot: int, value: Rec) -> None:
     c.store.gw_put(slot, value)
 
 
-def release_set(c: Ctx, tag: str) -> None:
-    """Выпуск набора поверх версии сервера (выпуск только для шлюзов) — пишет только фиксация хода."""
-    c.store.put(st.RELEASE, tag or "")
-
-
 class Seen(Protocol):
     """Что такт берёт из ответа `update.state`: замок установки и идущие задания службы хоста."""
     @property
@@ -68,4 +63,4 @@ def busy(c: Ctx) -> bool:
     return installing(read(c))
 
 
-__all__ = ["Seen", "busy", "gw", "gw_set", "installing", "occupied", "read", "release_set", "run", "run_set"]
+__all__ = ["Seen", "busy", "gw", "gw_set", "installing", "occupied", "read", "run", "run_set"]

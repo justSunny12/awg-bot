@@ -1,17 +1,20 @@
 """meta.py — метаданные выпуска: JSON-ассет `awg-bot-release.json` рядом с поставкой.
 
-Условия обновления (адресаты, минимумы, поколение ядра, линия) читаются из него, а не из тела журнала: тело —
+Условия обновления (минимум, поколение ядра, линия) читаются из него, а не из тела журнала: тело —
 для людей. Ассет лежит вне архива — его читают до скачивания поставки. Целостность — как у поставки:
 `assets[].digest` от GitHub.
 
 Схема 2:
-    {"schema": 2, "version": "5.0.1", "awg_gen": 1, "compat_floor": "5.0.0",
-     "roles": {"main": {"requires": "5.0.0"}, "gw": {"requires": "5.0.0"}}}
-Есть ключ роли — выпуск ей адресован; `requires` обязателен (минимум для прямого прыжка). `compat_floor` —
-линия совместимости поставки, обязательна: внутри линии выпуски совместимы, смена совместимости — смена линии;
-выпуск без неё или с полем не по форме версии в три цифры не рассматривается, как битые метаданные. Условий одной
-роли на версию другой нет: поля, которых разбор не знает, пропускаются, как и неизвестные роли (нужна хотя бы одна известная); новые поля добавляются с тем же номером
-схемы. Битый ассет не рассматривается никогда: это ошибка выпуска или подмена.
+    {"schema": 2, "version": "5.0.1", "awg_gen": 1, "compat_floor": "5.0.0", "requires": "5.0.0"}
+Каждый выпуск — всему парку: адресата у выпуска нет, минимум один на выпуск. `requires` обязателен — минимум для
+прямого прыжка на выпуск (у сервера и у шлюза одинаковый). `compat_floor` — линия совместимости поставки,
+обязательна: внутри линии выпуски совместимы, смена совместимости — смена линии. Выпуск без любого из обязательных
+полей или с полем не по форме не рассматривается, как битые метаданные.
+
+Форма замораживается выпуском 5.0.0 — он её первый читатель (4.2.x любую форму 2 отвергает по номеру схемы). Дальше
+она растёт только новыми полями с тем же номером схемы: поля, которых разбор не знает, пропускаются, а новое
+обязательное условие ввести нельзя — стоящий читатель его пропустит. Битый ассет не рассматривается никогда: это
+ошибка выпуска или подмена.
 
 Причина отказа разбора — кодом `MetaError.why` (`MetaBad`; в договор — `Skipped.detail`, слова — у того, кто
 показывает); текст исключения — для терминала инструмента выпуска (`tools/release_meta.py`) и сторожа журнала.
@@ -26,7 +29,6 @@ from awgbot.agent.updates.model import MetaBad
 
 SCHEMA = 2
 META_MAX = 16 * 1024                # байт: больше — не метаданные
-ROLES = ("main", "gw")
 
 _VER3 = re.compile(r"^\d+\.\d+\.\d+$")
 _VER34 = re.compile(r"^\d+\.\d+\.\d+(\.\d+)?$")
@@ -62,19 +64,9 @@ def check(meta: Any, tag: str) -> dict[str, Any]:
     floor = meta.get("compat_floor")
     if not isinstance(floor, str) or not _VER3.match(floor):
         raise MetaError("нет линии совместимости", why="no_line")
-    roles = meta.get("roles")
-    if not isinstance(roles, dict) or not roles:
-        raise MetaError("нет адресатов", why="no_roles")
-    known = [r for r in roles if r in ROLES]
-    if not known:
-        raise MetaError("нет ни одной известной роли", why="no_known_role")
-    for role in known:                    # неизвестные роли — пропуск: вперёд-совместимость
-        data = roles[role]
-        if not isinstance(data, dict):
-            raise MetaError(f"роль {role}: не объект", why="role_not_object")
-        req = data.get("requires")
-        if not isinstance(req, str) or not _VER34.match(req):
-            raise MetaError(f"роль {role}: нет минимума", why="role_no_requires")
+    req = meta.get("requires")
+    if not isinstance(req, str) or not _VER34.match(req):
+        raise MetaError("нет минимума", why="no_requires")
     return meta
 
 
@@ -89,9 +81,9 @@ def parse(raw: bytes, tag: str) -> dict[str, Any]:
     return check(meta, tag)
 
 
-def requires(meta: dict[str, Any]) -> dict[str, tuple[int, ...]]:
-    """{'main': (5,0,0), …} — адресаты и их минимумы."""
-    return {r: _ver(d["requires"]) for r, d in meta["roles"].items() if r in ROLES}
+def requires(meta: dict[str, Any]) -> tuple[int, ...]:
+    """Минимум выпуска — (5, 0, 0): с него и выше на выпуск прыгают напрямую."""
+    return _ver(meta["requires"])
 
 
 def compat_floor(meta: dict[str, Any]) -> str:

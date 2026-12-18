@@ -5,20 +5,18 @@
 ниже обеих частей, поэтому они опираются на него, а не друг на друга; сам он берёт только сохранённый список
 (`_cache`) и выпуски на GitHub.
 
-Выпуск набора — версия сервера AWG; выпуск только для шлюзов не двигает версию сервера, и после зафиксированного
-хода к нему выпуском набора остаётся его тег — пока версия сервера в нём та же, что стоит. Цель кнопки — новейший
-рассматриваемый выпуск своей линии для любой роли выше выпуска набора (барьер непрочитанных и потолок поколения —
-как у выбора цели роли).
+Каждый выпуск — всему парку, поэтому выпуск набора — версия сервера AWG (на сборке из выпуска). Цель кнопки —
+новейший рассматриваемый выпуск своей линии выше неё (барьер непрочитанных и потолок поколения — как у выбора цели;
+без понижения по минимумам: ступени выбирает ход).
 """
 from __future__ import annotations
 
 from typing import Optional
 
 from awgbot.agent.updates import _cache as cache
-from awgbot.agent.updates import store as st
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates.github import pick as pk
-from awgbot.agent.updates.github.release import Release, parse_version, tag_of
+from awgbot.agent.updates.github.release import Release, tag_of
 from awgbot.proto import release as own_release
 
 
@@ -47,30 +45,13 @@ def release(c: Ctx) -> str:
     got = releases(c)
     if inst is None or got is None or not pk.is_release_build(inst, got):
         return ""
-    kept = c.store.get(st.RELEASE)
-    want = parse_version(kept)
-    if want is not None and want > inst:
-        main = pk.role_target(got, "main", want, own_release.LINE)
-        if main is not None and main.version == inst:
-            return tag_of(kept)
     return tag_of(own_release.VERSION)
 
 
-def pick(c: Ctx, inst: tuple[int, ...], got: list[Release], ceiling: Optional[int]) -> Release | None:
-    """Цель кнопки по списку: новейший выпуск своей линии для любой роли выше выпуска набора."""
-    base = parse_version(release(c) or "") or inst
-    stop = pk.barrier(inst, got)
-    best: Release | None = None
-    for r in got:
-        if r.version <= base or (stop is not None and r.version >= stop):
-            continue
-        if r.not_target or r.line() != own_release.LINE or not (r.applies_to("main") or r.applies_to("gateway")):
-            continue
-        if ceiling is not None and r.awg_generation() > ceiling:
-            continue
-        if best is None or r.version > best.version:
-            best = r
-    return best
+def pick(inst: tuple[int, ...], got: list[Release], ceiling: Optional[int]) -> Release | None:
+    """Цель кнопки по списку: новейший выпуск своей линии выше установленного."""
+    chain = pk.newer(inst, got, own_release.LINE, ceiling)
+    return chain[-1] if chain else None
 
 
 def target(c: Ctx, top: Optional[int]) -> Release | None:
@@ -81,7 +62,7 @@ def target(c: Ctx, top: Optional[int]) -> Release | None:
     got = releases(c)
     if inst is None or got is None or not pk.is_release_build(inst, got):
         return None
-    return pick(c, inst, got, top)
+    return pick(inst, got, top)
 
 
 __all__ = ["ceiling", "pick", "release", "release_of", "releases", "target"]

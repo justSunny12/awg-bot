@@ -16,8 +16,8 @@ from awgbot.agent.slots.model import JoinRelease
 from awgbot.agent.updates._fleet.common import START_GRACE_S
 from tests5.kit import refused
 
-from ._make import NEWER, NEWEST, OLDER, OTHER_LINE, REPO, VERSION, Gw, accept_apply, bare, host_state, release_as, \
-    releases_port, rider, upd_ack
+from ._make import NEWER, NEWEST, OLDER, OTHER_LINE, REPO, VERSION, Gw, accept_apply, archive_of, bare, host_state, \
+    release_as, releases_port, rider, upd_ack
 
 FAIL = {"c": "install", "d": "DUMMY installer said no"}
 
@@ -541,12 +541,14 @@ def test_the_plan_names_the_target_and_that_gateways_change(make):
     assert bare(u.api.release()) == VERSION and bare(u.api.gw_target("v" + NEWER) or "") == NEWER
 
 
-def test_a_release_not_for_gateways_has_no_gateway_target(make):
-    u = make(Gw(1))
+def test_the_server_steps_through_the_minimum_of_the_release(make):
+    """Выпуск хода требует минимум выше версии сервера: сервер встаёт ступенью на минимум, а не прыжком на
+    выпуск хода."""
+    u = make()
     u.p.gh.add(VERSION)
-    u.p.gh.add(NEWER, gw_requires=None)
-    u.api.check()
-    # версия агента шлюза в выпуске — новейший выпуск для шлюзов не выше него (как в 4.2.0): выпуск только для
-    # сервера оставляет шлюзам прежнюю, и шлюзов он не меняет
-    assert bare(u.api.gw_target("v" + NEWER) or "") == VERSION
-    assert u.api.plan("v" + NEWER).gw_changes is False
+    u.p.gh.add(NEWER)
+    u.p.gh.add(NEWEST, requires=NEWER)
+    _start(u, NEWEST)
+    got = accept_apply(u.p, NEWER)
+    u.st.tick("updates.fleet")
+    assert [a.archive for a in got] == [archive_of("v" + NEWER)], "сервер перепрыгнул обязательную ступень"

@@ -37,13 +37,13 @@ def test_github_lists_releases_newest_first_with_assets_by_api_form():
     assert gh.urlopen(arch["url"]).read() == gh.urlopen(arch["browser_download_url"]).read() == archive_of("v" + NEWER)
 
 
-def test_the_release_description_names_the_line_and_minimums():
+def test_the_release_description_names_the_line_and_the_minimum():
     gh = GitHub()
-    gh.add(NEWER, requires=VERSION, gw_requires=None)
+    gh.add(NEWER, requires=VERSION)
     meta = next(a for a in gh.releases[0]["assets"] if a["name"] == META)
     doc = json.loads(gh.urlopen(meta["url"]).read())
     assert doc == {"schema": release_meta.SCHEMA, "version": NEWER, "awg_gen": 1, "compat_floor": release.LINE,
-                   "roles": {"main": {"requires": VERSION}}}
+                   "requires": VERSION}
     gh.add(OTHER_LINE, line=None)
     meta = next(a for a in gh.releases[1]["assets"] if a["name"] == META)
     assert "compat_floor" not in json.loads(gh.urlopen(meta["url"]).read())

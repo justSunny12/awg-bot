@@ -12,10 +12,12 @@ import pytest
 
 from awgbot.agent.kernel.sched import Daily, Every, Monthly, OnStart, Weekly
 from awgbot.agent.updates import _cache as cache
+from awgbot.agent.updates import store as st
 from awgbot.agent.updates.github import meta as release_meta
+from awgbot.agent.updates.store import Store
 from awgbot.proto.errors import ApiError
 
-from ._make import ASSET, LINE, NEWER, NEWEST, OLDER, OTHER_LINE, REPO, VERSION, bare
+from ._make import ASSET, LINE, META as META_ASSET, NEWER, NEWEST, OLDER, OTHER_LINE, REPO, VERSION, bare
 
 
 def _own(u, *versions: str, **kw) -> None:
@@ -104,12 +106,49 @@ def test_a_required_step_is_not_jumped_over(u):
     assert (g.why, bare(g.need)) == ("requires", NEWER)
 
 
-def test_the_gate_compares_no_version_of_the_other_role(u):
-    """Внутри линии роли совместимы: выпуск, чей шлюзовой минимум выше любых шлюзов, всё равно годится серверу."""
-    _own(u)
-    u.p.gh.add(NEWER, gw_requires=NEWEST)
+def test_the_gateway_takes_the_same_minimum(make):
+    """Адресата у выпуска нет: шлюз встаёт на тот же минимум ступенью, что и сервер."""
+    gw = make(role="gateway")
+    _own(gw)
+    gw.p.gh.add(NEWER, requires=VERSION)
+    gw.p.gh.add(NEWEST, requires=NEWER)
+    gw.api.check()
+    assert bare(gw.api.pick().tag) == NEWER, "обязательная ступень шлюза пропущена"
+    g = gw.api.gate("v" + NEWEST)
+    assert (g.why, bare(g.need)) == ("requires", NEWER)
+
+
+def _former_shape(meta: dict) -> dict:
+    """Описание выпуска прежнего вида: минимум у адресатов, верхнего поля нет."""
+    old = {k: v for k, v in meta.items() if k != "requires"}
+    return {**old, "roles": {"main": {"requires": meta["requires"]}, "gw": {"requires": meta["requires"]}}}
+
+
+def test_a_saved_list_of_the_former_shape_is_read_as_unread(u):
+    """Сохранённое читается тем же разбором, что скачанное: описание прежнего вида в списке — выпуск не
+    прочитан (барьер с кодом причины), а не цель, у которой минимум не прочесть."""
+    _own(u, NEWER)
     u.api.check()
-    assert u.api.gate("v" + NEWER) is None
+    store = Store(u.st.kernel)
+    saved = store.get_dict(st.RELEASES)
+    for r in saved["releases"]:
+        r["meta"] = _former_shape(r["meta"])
+    store.put_dict(st.RELEASES, saved)
+    assert u.api.pick() is None, "выпуск из списка прежнего вида взят целью"
+    assert [(bare(s.tag), s.why, s.detail) for s in u.api.state().skipped] == [(NEWER, "meta_bad", "no_requires")]
+
+
+def test_a_cached_description_of_the_former_shape_is_fetched_again(u):
+    """Кэш описаний по тегу и digest: попадание прежнего вида — не попадание, ассет качается заново, и выпуск
+    рассматривается по свежему разбору."""
+    _own(u, NEWER)
+    u.api.check()
+    store = Store(u.st.kernel)
+    store.put_dict(st.META, {t: {**v, "meta": _former_shape(v["meta"])} for t, v in store.get_dict(st.META).items()})
+    asked = len(u.p.gh.asked)
+    assert bare(u.api.check().target.tag) == NEWER
+    assert any(a.url.endswith("/" + META_ASSET) for a in u.p.gh.asked[asked:]), "описание не скачано заново"
+    assert all(v["meta"].get("requires") for v in store.get_dict(st.META).values()), "кэш остался прежнего вида"
 
 
 @pytest.mark.parametrize("meta, why, detail", [(False, "no_meta", ""), (b"{broken", "meta_bad", "not_json"),

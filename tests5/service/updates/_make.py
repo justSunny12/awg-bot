@@ -31,8 +31,8 @@
   HTTP 503 (ответ HTTP не повторяется, пауз повтора тест не ждёт);
 - выпуски GitHub — по его API: список `GET /repos/<repo>/releases?per_page=100` (теги `tag_name`, `draft`,
   `prerelease`, `body`, ассеты с `name`, `url`, `browser_download_url`, `digest` = «sha256:<hex>»); архив
-  `updates.asset_name`, подпись — ассет `<архив>.sig`, описание выпуска — `updates.meta_asset_name` (схема 1:
-  `version`, `awg_gen`, `compat_floor`, `roles.main/gw.requires`);
+  `updates.asset_name`, подпись — ассет `<архив>.sig`, описание выпуска — `updates.meta_asset_name` (форма 2:
+  `version`, `awg_gen`, `compat_floor`, `requires`);
 - «перезапуск агента» — новая сборка над той же базой и тем же каталогом меток; «встал новый выпуск» — подмена
   `awgbot.proto.release.VERSION` (`release_as` обвязки): модули пакета читают его атрибутом модуля;
 - второй стенд в одном тесте (`make` второй раз) — в своём подкаталоге: база стенда — файл каталога.

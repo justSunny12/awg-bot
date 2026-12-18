@@ -55,14 +55,11 @@ class Releases:
         self.asked: list[str] = []
         self._n = 0
 
-    def publish(self, *versions: str, gateway: bool = True) -> None:
-        """Выпуски `v<версия>` с описанием, архивом и подписью; `gateway=False` — выпуски не для шлюзов."""
+    def publish(self, *versions: str) -> None:
+        """Выпуски `v<версия>` с описанием, архивом и подписью — всему парку."""
         for version in versions:
             tag = "v" + version
-            roles: dict[str, Any] = {"main": {"requires": "0.0.0"}}
-            if gateway:
-                roles["gw"] = {"requires": "0.0.0"}
-            doc = {"schema": release_meta.SCHEMA, "version": version, "awg_gen": 1, "roles": roles,
+            doc = {"schema": release_meta.SCHEMA, "version": version, "awg_gen": 1, "requires": "0.0.0",
                    "compat_floor": LINE}
             assets = [self._asset(tag, ASSET, archive(version)),
                       self._asset(tag, ASSET + ".sig", f"DUMMY signature {tag}".encode()),

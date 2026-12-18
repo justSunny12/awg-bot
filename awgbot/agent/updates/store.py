@@ -6,8 +6,7 @@
   `{тег: {digest, meta}}`), `update_pending` (на какой тег ушёл установщик — итог скажет следующий старт),
   `updates_muted` («1» — уведомления заглушены), `update_installed_digest` («<версия> <sha256>» установленного
   выпуска) и `update_installed_digest_prev` (до трёх прежних строк, свежая первой);
-- набор: `fleet_target` (JSON хода), `fleet_release` (выпуск набора поверх версии сервера — пишет только
-  фиксация хода), `gwupd_<слот>` (JSON состояния шлюза в наборе).
+- набор: `fleet_target` (JSON хода), `gwupd_<слот>` (JSON состояния шлюза в наборе).
 
 То же значение второй раз не пишется; пустое — пустая строка; JSON, который не читается или не того вида, —
 пустой того же вида.
@@ -33,7 +32,6 @@ MUTED: Final = "updates_muted"
 DIGEST: Final = "update_installed_digest"
 DIGEST_PREV: Final = "update_installed_digest_prev"
 RUN: Final = "fleet_target"
-RELEASE: Final = "fleet_release"
 GW_PREFIX: Final = "gwupd_"
 
 # состояния записи хода (`RUN`, поле `state`): по ним судит и набор, и своя установка (итог шага сервера внутри
@@ -87,5 +85,5 @@ class Store:
 
 
 __all__ = ["ACTIVE_RUN", "AVAILABLE", "CHECKED", "DIGEST", "DIGEST_PREV", "DONE", "GW_PREFIX", "META", "MODULE",
-           "MUTED", "NOTIFIED", "OWNER", "PENDING", "RELEASE", "RELEASES", "ROLLBACK_FAILED", "ROLLED_BACK",
+           "MUTED", "NOTIFIED", "OWNER", "PENDING", "RELEASES", "ROLLBACK_FAILED", "ROLLED_BACK",
            "ROLLING_BACK", "RUN", "RUNNING", "Store"]

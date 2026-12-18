@@ -14,7 +14,7 @@ from awgbot.agent.updates.model import ReleaseRef
 from awgbot.proto.types import IfName
 from tests5.kit import refused
 
-from ._make import NEWER, OLDER, VERSION, accept_apply, archive_of, bare, host_state, sha_of
+from ._make import NEWER, NEWEST, OLDER, VERSION, accept_apply, archive_of, bare, host_state, sha_of
 
 
 def _target(u, version: str = NEWER, **kw) -> ReleaseRef:
@@ -134,6 +134,17 @@ def test_a_kernel_of_another_generation_waits_for_the_running_migration(u):
     e = refused(u.api.apply, t)
     assert e.data["why"] == "migration_generation"
     assert "update.apply" not in u.p.host.ops()
+
+
+def test_the_target_under_a_running_migration_is_the_newest_release_under_its_ceiling(u):
+    """Идёт переезд: цель кнопки — новейший выпуск не дальше цели переезда, а не выпуск за ней."""
+    _kernel_migration(u)
+    u.p.gh.add(VERSION)
+    u.p.gh.add(NEWER, gen=2)
+    u.p.gh.add(NEWEST, gen=3)
+    u.api.check()
+    plan = u.api.plan()
+    assert (bare(plan.tag), plan.blocked) == (NEWER, None), "цель взята за потолком поколения"
 
 
 def test_a_kernel_not_beyond_the_migration_target_does_not_wait(u):

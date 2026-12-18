@@ -67,7 +67,7 @@ class Updates:
         inst, rels = cache.installed(), cache.cached(self._c)
         if inst is None or rels is None or not pk.is_release_build(inst, rels):
             return None
-        got = pk.pick_target(inst, rels, tg.role(self._c), own_release.LINE, aim.ceiling(self._c))
+        got = pk.pick_target(inst, rels, own_release.LINE, aim.ceiling(self._c))
         return None if got is None else _ref(got)
 
     def gate(self, target: Tag) -> Gate | None:

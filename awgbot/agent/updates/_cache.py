@@ -1,8 +1,10 @@
 """_cache.py — сохранённый список выпусков, кэш метаданных, отметка похода на GitHub, digest установки.
 
 Проверка ходит на GitHub раз в день, неделю или месяц и сохраняет выпуски новее установленного и своей линии и
-выше — с метаданными и телами: по ним без сети строятся план набора, версии ролей в выпуске, цель кнопки и список
-изменений итога. Метаданные выпущенного тега не меняются — их кэш держится по тегу и digest ассета.
+выше — с метаданными и телами: по ним без сети строятся план набора, цель кнопки и список
+изменений итога. Метаданные выпущенного тега не меняются — их кэш держится по тегу и digest ассета. Сохранённые
+метаданные читаются тем же разбором, что скачанные (`meta.check`): не прошли (записаны прежним видом) — выпуск в
+списке не прочитан, а кэш по нему не попадание.
 
 Отметка похода — момент похода (удачного или нет) и версия установки: служба, перезапускающаяся часто, не ходит
 на GitHub на каждом старте (строго периодический запрос выглядит маячком), а после обновления стартовая проверка
@@ -21,6 +23,7 @@ from typing import Any, Final, Literal, Optional, get_args
 
 from awgbot.agent.updates import store as st
 from awgbot.agent.updates._ctx import Ctx
+from awgbot.agent.updates.github import meta as _meta
 from awgbot.agent.updates.github.release import Release, parse_version
 from awgbot.agent.updates.model import POLL_SCHEDULE, MetaBad
 from awgbot.proto import release as own_release
@@ -77,14 +80,25 @@ def cached(c: Ctx, strict: bool = True) -> Optional[list[Release]]:
         ver = parse_version(str(r.get("tag") or ""))
         if ver is None:
             continue
-        meta = r.get("meta") if isinstance(r.get("meta"), dict) else None
+        meta, bad = _checked(r.get("meta"), str(r["tag"]), _bad(r.get("meta_bad")))
         out.append(Release(tag=str(r["tag"]), version=ver, body=str(r.get("body") or ""),
                            asset_url=r.get("asset_url") or None, sha256=r.get("sha256") or None,
-                           title=str(r.get("title") or ""), meta=meta, meta_bad=_bad(r.get("meta_bad")),
+                           title=str(r.get("title") or ""), meta=meta, meta_bad=bad,
                            withdrawn=str(r.get("withdrawn") or ""), prerelease=bool(r.get("prerelease")),
                            sig_url=r.get("sig_url") or None))
     out.sort(key=lambda x: x.version)
     return out
+
+
+def _checked(raw: object, tag: str,
+             bad: Literal[MetaBad, ""]) -> tuple[Optional[dict[str, Any]], Literal[MetaBad, ""]]:
+    """Сохранённые метаданные выпуска — тем же разбором, что скачанные; не прошли — не прочитаны, с кодом причины."""
+    if raw is None:
+        return None, bad
+    try:
+        return _meta.check(raw, tag), ""
+    except _meta.MetaError as e:
+        return None, e.why or "not_object"
 
 
 def _bad(raw: object) -> Literal[MetaBad, ""]:

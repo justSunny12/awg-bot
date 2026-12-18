@@ -78,10 +78,9 @@ class Blocked:
 
 # почему не прочитаны метаданные выпуска. Ассет: нет digest, нет адреса, больше предела, sha256 не совпал. Разбор:
 # не JSON, не объект, неизвестная схема, нет версии или она не совпала с тегом, нет поколения ядра, нет линии
-# совместимости, нет адресатов, ни одной известной роли; у роли — не объект или нет минимума.
+# совместимости, нет минимума.
 MetaBad = Literal["no_digest", "no_url", "too_big", "digest_mismatch", "not_json", "not_object", "schema",
-                  "no_version", "version_mismatch", "no_generation", "no_line", "no_roles", "no_known_role",
-                  "role_not_object", "role_no_requires"]
+                  "no_version", "version_mismatch", "no_generation", "no_line", "no_requires"]
 
 
 @dataclass(frozen=True)

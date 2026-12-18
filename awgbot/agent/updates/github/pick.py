@@ -1,12 +1,12 @@
-"""pick.py — чистый выбор по списку выпусков: цель роли (минимумы, потолок поколения, своя линия), версия роли в
-выпуске, сборка ли из выпуска, пропущенные выпуски. Сеть и состояние — у вызывающих.
+"""pick.py — чистый выбор по списку выпусков: цель (минимумы, потолок поколения, своя линия), сборка ли из
+выпуска, пропущенные выпуски. Сеть и состояние — у вызывающих.
 
-Модель — «последний, с обязательными ступенями»: цель — последний выпуск своей линии новее установленного,
-адресованный роли; промежуточные ступени ничего не добавляют (ядро прибито к поставке, схема у минимума полная).
-Минимум роли у любого из пропускаемых выпусков, которого установленная версия не достигла, опускает цель до
-ближайшего выпуска роли не ниже него; у той ступени может быть свой минимум — цепочка. Выпуск, чьи метаданные не
-прочитаны, — барьер для обеих ролей: адресаты и минимум у него неизвестны, прыгать через него нельзя. Выпуск другой
-линии — не цель и не ступень: набор ведёт ход только внутри линии.
+Каждый выпуск — всему парку, адресата у выпуска нет: выбор один для сервера и шлюза. Модель — «последний, с
+обязательными ступенями»: цель — последний выпуск своей линии новее установленного; промежуточные ступени ничего
+не добавляют (ядро прибито к поставке, схема у минимума полная). Минимум любого из пропускаемых выпусков, которого
+установленная версия не достигла, опускает цель до ближайшего выпуска не ниже него; у той ступени может быть свой
+минимум — цепочка. Выпуск, чьи метаданные не прочитаны, — барьер: минимум у него неизвестен, прыгать через него
+нельзя. Выпуск другой линии — не цель и не ступень: набор ведёт ход только внутри линии.
 """
 from __future__ import annotations
 
@@ -32,27 +32,27 @@ def barrier(installed: tuple[int, ...], releases: Sequence[Release]) -> Optional
                  if r.version > installed and not r.usable()), None)
 
 
-def newer(installed: tuple[int, ...], releases: Sequence[Release], role: str, line: str,
+def newer(installed: tuple[int, ...], releases: Sequence[Release], line: str,
           max_generation: Optional[int]) -> list[Release]:
-    """Выпуски своей линии новее установленного, адресованные роли, под потолком поколения и ниже барьера."""
+    """Выпуски своей линии новее установленного, под потолком поколения и ниже барьера."""
     stop = barrier(installed, releases)
-    out = [r for r in releases if r.version > installed and r.applies_to(role) and not r.not_target
+    out = [r for r in releases if r.version > installed and not r.not_target
            and r.line() == line and (stop is None or r.version < stop)]
     if max_generation is not None:
         out = [r for r in out if r.awg_generation() <= max_generation]
     return sorted(out, key=lambda r: r.version)
 
 
-def pick_target(installed: tuple[int, ...], releases: Sequence[Release], role: str, line: str,
+def pick_target(installed: tuple[int, ...], releases: Sequence[Release], line: str,
                 max_generation: Optional[int] = None) -> Optional[Release]:
-    """Цель роли по списку (по возрастанию) — с понижением по минимумам цепочки."""
-    chain_all = newer(installed, releases, role, line, max_generation)
+    """Цель по списку (по возрастанию) — с понижением по минимумам цепочки."""
+    chain_all = newer(installed, releases, line, max_generation)
     if not chain_all:
         return None
     target = chain_all[-1]
     while True:
         chain = [r for r in chain_all if r.version <= target.version]
-        required = max((req for r in chain if (req := r.requires(role)) is not None), default=None)
+        required = max((req for r in chain if (req := r.requires()) is not None), default=None)
         if required is None or installed >= required:
             return target
         lowered = next((r for r in chain if r.version >= required), None)
@@ -61,24 +61,10 @@ def pick_target(installed: tuple[int, ...], releases: Sequence[Release], role: s
         target = lowered
 
 
-def role_target(releases: Sequence[Release], role: str, upto: tuple[int, ...], line: str) -> Optional[Release]:
-    """Версия роли в выпуске: новейший выпуск своей линии ≤ `upto`, адресованный роли; `None` — такого нет.
-    Снятые и предварительные ниже `upto` — не версия роли; сам выпуск `upto` годится и снятым (сервер на нём)."""
-    best: Optional[Release] = None
-    for r in releases:
-        if r.not_target and r.version != upto:
-            continue
-        if r.line() != line:
-            continue
-        if r.version <= upto and r.applies_to(role) and (best is None or r.version > best.version):
-            best = r
-    return best
-
-
 def skipped(installed: tuple[int, ...], releases: Sequence[Release]) -> list[Release]:
     """Выпуски новее установленного, которые не рассматриваются: метаданные не прочитаны (битый ассет, нет
     ассета, нет линии). Первый из них — барьер."""
     return [r for r in releases if r.version > installed and not r.usable()]
 
 
-__all__ = ["barrier", "is_release_build", "newer", "pick_target", "role_target", "skipped"]
+__all__ = ["barrier", "is_release_build", "newer", "pick_target", "skipped"]

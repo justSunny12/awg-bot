@@ -3,18 +3,17 @@
 release_meta.py — метаданные релиза (awg-bot-release.json) для выпуска.
 
 Инструмент выпуска (docs/RELEASING.md §2–§4), в поставку не идёт. Строит
-метаданные из `awgbot/__version__.py`, `install/awg.lock` (поколение ядра),
-`awgbot/core/compat.py` (линия совместимости — поле `compat_floor`) и
-аргументов — адресатов и их минимумов, которые выпуск определяет по строкам
-коммитов; проверяет их той же схемой, что читают боты
-(awgbot/agent/updates/github/meta.py). Файл — docs/releases/vX.Y.Z[.P].json; его
+метаданные из `awgbot/__version__.py`, `install/awg.lock` (поколение ядра) и
+`awgbot/core/compat.py` (линия совместимости — поле `compat_floor`, она же
+минимум выпуска — поле `requires`); проверяет их той же схемой, что читают
+боты (awgbot/agent/updates/github/meta.py). Адресата у выпуска нет: каждый
+выпуск — всему парку. Файл — docs/releases/vX.Y.Z[.P].json; его
 build_release.sh кладёт вторым артефактом, выпуск загружает рядом с поставкой.
 
-    python -m tools.release_meta --main 5.0.0 --gw 5.0.0 --write
+    python -m tools.release_meta --write
     python -m tools.release_meta --check docs/releases/v5.0.0.json --expect-version 5.0.0
 
---main/--gw обязаны равняться COMPAT_FLOOR (awgbot/core/compat.py) — иначе код 1,
-«минимум … ≠ COMPAT_FLOOR»: ниже линии совместимости поставка не встаёт, и
+Минимум равен COMPAT_FLOOR: ниже линии совместимости поставка не встаёт, и
 минимум другой версии бот и терминал объяснили бы по-разному. --check читает
 файл так же, как бот (предел 16 КБ, UTF-8, схема); с --expect-version сверяет
 ещё версию сборки, поколение ядра с install/awg.lock и `compat_floor` с
@@ -71,16 +70,12 @@ def compat_floor() -> str:
     return mt.group(1)
 
 
-def build(version: str, gen: int, main: str | None = None, gw: str | None = None) -> dict:
-    """Метаданные выпуска (проверенные). Адресаты — те роли, чей минимум задан;
-    линия совместимости — из кода, из которого собирается выпуск."""
+def build(version: str, gen: int) -> dict:
+    """Метаданные выпуска (проверенные). Линия совместимости и минимум — из кода,
+    из которого собирается выпуск."""
     m = _schema()
-    roles: dict = {}
-    if main:
-        roles["main"] = {"requires": main}
-    if gw:
-        roles["gw"] = {"requires": gw}
-    meta = {"schema": m.SCHEMA, "version": version, "awg_gen": gen, "compat_floor": compat_floor(), "roles": roles}
+    floor = compat_floor()
+    meta = {"schema": m.SCHEMA, "version": version, "awg_gen": gen, "compat_floor": floor, "requires": floor}
     return m.check(meta, version)
 
 
@@ -92,8 +87,6 @@ def main(argv: list[str]) -> int:
     m = _schema()
     ap = argparse.ArgumentParser(prog="release_meta", description="метаданные релиза")
     ap.add_argument("--version", help="версия релиза (по умолчанию — awgbot/__version__.py)")
-    ap.add_argument("--main", help="минимум основного бота — релиз адресован ему")
-    ap.add_argument("--gw", help="минимум агента шлюза — релиз адресован ему")
     ap.add_argument("--write", action="store_true", help="записать docs/releases/vВЕРСИЯ.json")
     ap.add_argument("--check", metavar="FILE", help="проверить готовый файл")
     ap.add_argument("--expect-version",
@@ -116,16 +109,8 @@ def main(argv: list[str]) -> int:
                     raise m.MetaError(f"линия совместимости {meta['compat_floor']!r}, а в awgbot/core/compat.py — "
                                       f"{compat_floor()}")
             return 0
-        if not (args.main or args.gw):
-            print("нужен хотя бы один адресат: --main и/или --gw", file=sys.stderr)
-            return 2
         version = args.version or installed_version()
-        floor = compat_floor()
-        for role, req in (("main", args.main), ("gw", args.gw)):
-            if req and req != floor:
-                raise ValueError(f"минимум {role} {req} ≠ COMPAT_FLOOR {floor} (awgbot/core/compat.py): ниже "
-                                  "линии совместимости поставка не встаёт")
-        meta = build(version, awg_generation(), args.main, args.gw)
+        meta = build(version, awg_generation())
     except (m.MetaError, ValueError, OSError) as e:
         print(f"метаданные релиза: {e}", file=sys.stderr)
         return 1

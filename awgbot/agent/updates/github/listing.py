@@ -4,7 +4,8 @@
 на 100 выпусков) — вторая страница по ссылке `rel="next"` заголовка `Link` (только https на api.github.com), дальше
 не идём. Нерелизные теги и черновики отбрасываются. Метаданные качаются только релизной сборке и только для
 выпусков новее установленного или своей линии и выше — и мимо кэша вызывающего (`{тег: {digest, meta}}`:
-выпущенный тег не меняется, тот же digest — метаданные из кэша). Битый ассет — `Release.meta_bad` с кодом причины.
+выпущенный тег не меняется, тот же digest — метаданные из кэша, если они проходят тот же разбор; кэш прежнего
+вида — не попадание, ассет качается заново). Битый ассет — `Release.meta_bad` с кодом причины.
 """
 from __future__ import annotations
 
@@ -112,8 +113,11 @@ def _read_meta(net: Net, tag: str, asset: dict[str, Any],
     if not digest:
         return None, "no_digest"
     hit = cache.get(tag)
-    if isinstance(hit, dict) and hit.get("digest") == digest and isinstance(hit.get("meta"), dict):
-        return hit["meta"], ""
+    if isinstance(hit, dict) and hit.get("digest") == digest:
+        try:
+            return _meta.check(hit.get("meta"), tag), ""
+        except _meta.MetaError:
+            pass                                          # кэш прежнего вида — не попадание
     url = _asset_url(asset)
     if not url:
         return None, "no_url"

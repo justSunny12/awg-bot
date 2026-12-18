@@ -9,8 +9,6 @@ from awgbot.common import version as _version
 
 from . import meta as _meta
 
-_ROLE_KEY = {"gateway": "gw"}              # любая другая роль — сервер AWG
-
 
 class UpdateError(Exception):
     """Сетевая или протокольная ошибка обновления (гасится вызывающим); текст — для журнала."""
@@ -52,15 +50,10 @@ class Release:
         """Линия совместимости выпуска («5.0.0»); пусто — метаданных нет."""
         return _meta.compat_floor(self.meta) if self.meta is not None else ""
 
-    def requires(self, role: str = "") -> Optional[tuple[int, ...]]:
-        """Минимальная версия, с которой эта роль прыгает на выпуск напрямую; `None` — выпуск роли не адресован."""
-        if self.meta is None:
-            return None
-        return _meta.requires(self.meta).get(_ROLE_KEY.get(role, "main"))
-
-    def applies_to(self, role: str) -> bool:
-        """Выпуск адресован роли (`roles.<main|gw>` метаданных)."""
-        return self.meta is not None and _ROLE_KEY.get(role, "main") in _meta.requires(self.meta)
+    def requires(self) -> Optional[tuple[int, ...]]:
+        """Минимальная версия, с которой на выпуск прыгают напрямую (сервер и шлюз — одна); `None` — метаданных
+        нет."""
+        return _meta.requires(self.meta) if self.meta is not None else None
 
 
 def parse_version(tag: str) -> Optional[tuple[int, ...]]:

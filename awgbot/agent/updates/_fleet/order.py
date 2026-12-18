@@ -31,7 +31,7 @@ from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import outside, plan, rollback, server
 from awgbot.agent.updates._fleet.common import (FAILURES, IN_FLIGHT, LOST_AFTER_S, NO_ANSWER, START_GRACE_S, Out, Rec,
                                                 Send, new_id, now_iso, silent, since, started, upd_body, v_, why_rec)
-from awgbot.agent.updates._fleet.state import gw, gw_set, release_set, run, run_set
+from awgbot.agent.updates._fleet.state import gw, gw_set, run, run_set
 from awgbot.agent.updates.github.release import Release
 from awgbot.agent.updates.model import Reason
 from awgbot.agent.updates.store import DONE, ROLLING_BACK, RUNNING
@@ -244,11 +244,10 @@ def command(c: Ctx, r: Rec, g: Rec, tgt: Release, *, why: str, hold: bool, tries
 
 
 def commit(c: Ctx, r: Rec, out: Out, rows: list[Rec]) -> Out:
-    """Все доступные на выпуске хода — фиксация: прежнее у хостов прочь; выпуск набора — тег хода."""
+    """Все доступные на выпуске хода — фиксация: прежнее у хостов прочь."""
     r["state"] = DONE
     r["at"] = now_iso(c)
     run_set(c, r)
-    release_set(c, str(r.get("tag") or ""))
     for g in rows:
         st = gw(c, g["slot"])
         if st.get("run") == r["id"] and st.get("hold") and st.get("state") == "done" and g["online"]:

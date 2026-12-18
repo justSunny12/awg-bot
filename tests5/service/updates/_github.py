@@ -81,11 +81,12 @@ class GitHub:
                 "digest": digest if digest is not None else "sha256:" + sha_of(data)}
 
     def add(self, version: str, *, line: str | None = LINE, gen: int = 1, requires: str = "",
-            gw_requires: str | None = "", body: str = "", draft: bool = False, prerelease: bool = False,
+            body: str = "", draft: bool = False, prerelease: bool = False,
             meta: bool | bytes = True, sig: bool = True, archive: bytes | None = None,
             digest: str | None = None, schema: int = release_meta.SCHEMA) -> str:
-        """Выпуск `v<version>`; `schema` — номер формы описания; `line=None` — описание без `compat_floor`; `gw_requires=None` — выпуск не для
-        шлюзов; `meta=False` — без описания, байты — описание как есть (битое). Ответ — тег."""
+        """Выпуск `v<version>`; `schema` — номер формы описания; `line=None` — описание без `compat_floor`;
+        `requires` — минимум выпуска (пусто — 0.0.0); `meta=False` — без описания, байты — описание как есть
+        (битое). Ответ — тег."""
         tag = "v" + version
         data = archive if archive is not None else archive_of(tag)
         assets = [self._asset(tag, ASSET, data, digest)]
@@ -95,10 +96,8 @@ class GitHub:
             if isinstance(meta, bytes):
                 blob = meta
             else:
-                roles: dict[str, Any] = {"main": {"requires": requires or "0.0.0"}}
-                if gw_requires is not None:
-                    roles["gw"] = {"requires": gw_requires or "0.0.0"}
-                doc: dict[str, Any] = {"schema": schema, "version": version, "awg_gen": gen, "roles": roles}
+                doc: dict[str, Any] = {"schema": schema, "version": version, "awg_gen": gen,
+                                       "requires": requires or "0.0.0"}
                 if line is not None:
                     doc["compat_floor"] = line
                 blob = json.dumps(doc).encode()

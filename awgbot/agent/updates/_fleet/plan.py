@@ -1,6 +1,6 @@
-"""plan.py — версии ролей в выпуске, участники, шаг хода (выпуск набора и цель кнопки — `updates/_aim.py`).
+"""plan.py — участники и шаг хода (выпуск набора и цель кнопки — `updates/_aim.py`).
 
-Версия роли в выпуске T — новейший выпуск своей линии ≤ T, адресованный роли.
+Каждый выпуск — всему парку: цель шлюза в ходе — сам выпуск хода из сохранённого списка.
 
 Участник хода — шлюз на связи (сессия канала открыта), своей линии выпуска (`Slot.usable`; шлюз другой линии —
 «голая карточка», никогда не участник) и на сборке из выпуска; прочие никого не держат. Порядок хода — резервные
@@ -25,12 +25,8 @@ from awgbot.proto.errors import ApiError
 
 
 def gw_target(c: Ctx, rel: str = "") -> Release | None:
-    """Версия агента шлюза в выпуске (пусто — в выпуске набора); `None` — шлюзов выпуск не трогает."""
-    ver = parse_version(rel or release(c))
-    got = releases(c)
-    if ver is None or got is None:
-        return None
-    return pk.role_target(got, "gateway", ver, own_release.LINE)
+    """Цель шлюза — выпуск `rel` (пусто — выпуск набора) из сохранённого списка; `None` — его там нет."""
+    return release_of(c, rel or release(c))
 
 
 Rows = Callable[[], list[Rec]]
@@ -117,25 +113,19 @@ def row(c: Ctx, slot: int) -> Rec | None:
 
 
 def server_step(c: Ctx, tgt: Release | None, top: int | None) -> Release | None:
-    """Ступень сервера к его версии в выпуске `tgt` (тем же выбором цели роли среди выпусков «≤ tgt» под потолком
-    поколения `top`, прочитанным вызывающим); `None` — сервер уже на своей версии в выпуске или ступени нет."""
+    """Ступень сервера к выпуску `tgt` (тем же выбором цели среди выпусков «≤ tgt» под потолком поколения `top`,
+    прочитанным вызывающим); `None` — сервер уже на выпуске или выше либо ступени нет."""
     inst = cache.installed()
-    got = releases(c) or []
-    if inst is None or tgt is None:
+    if inst is None or tgt is None or tgt.version <= inst:
         return None
-    want = pk.role_target(got, "main", tgt.version, own_release.LINE)
-    if want is None or want.version <= inst:
-        return None
-    capped = [r for r in got if r.version <= tgt.version]
-    return pk.pick_target(inst, capped, "main", own_release.LINE, top)
+    capped = [r for r in releases(c) or [] if r.version <= tgt.version]
+    return pk.pick_target(inst, capped, own_release.LINE, top)
 
 
 def main_target(c: Ctx, tgt: Release | None) -> Release | None:
-    if tgt is None:
-        return None
-    mt = pk.role_target(releases(c) or [], "main", tgt.version, own_release.LINE)
+    """Выпуск `tgt`, если он выше версии сервера; иначе `None`."""
     inst = cache.installed()
-    return mt if mt is not None and inst is not None and mt.version > inst else None
+    return tgt if tgt is not None and inst is not None and tgt.version > inst else None
 
 
 def behind(version: str, want: tuple[int, ...]) -> bool:

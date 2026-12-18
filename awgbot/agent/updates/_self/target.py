@@ -1,8 +1,8 @@
 """target.py — цель обновления, проверка выпусков, «доступна» один раз на версию, почему на выпуск не встать.
 
 Цель — последний выпуск своей линии с учётом обязательных ступеней, потолка поколения при идущем переезде и
-метаданных выпусков. У сервера с набором цель — выпуск набора для любой роли выше выпуска набора (цель кнопки),
-у шлюза — выпуск для шлюза. Выбор и запись его итога — под замком процесса. Сетевой отказ GitHub прежнюю цель не
+метаданных выпусков; каждый выпуск — всему парку, и выбор у сервера и шлюза один. У сервера с набором цель —
+цель кнопки набора (новейший выпуск без понижения по минимумам: ступени выбирает ход). Выбор и запись его итога — под замком процесса. Сетевой отказ GitHub прежнюю цель не
 стирает: «актуальна» и «не проверилось» — разное.
 
 «Доступна» говорится один раз на версию (отметка — до выпуска события, в той же транзакции): «не более одного
@@ -33,18 +33,14 @@ log = logging.getLogger("awgbot.agent.updates")
 _ROLLED = ("rolled_back", "rollback_failed")
 
 
-def role(c: Ctx) -> str:
-    return "gateway" if c.role == "gateway" else "main"
-
-
 def names(c: Ctx) -> listing.Names:
     return listing.Names(repo=str(c.conf.get(REPO)), asset=str(c.conf.get(ASSET)), meta=str(c.conf.get(META_ASSET)))
 
 
 def choose(c: Ctx, inst: tuple[int, ...], releases: list[Release]) -> Release | None:
     if c.fleet:
-        return aim.pick(c, inst, releases, ceiling(c))
-    return pick.pick_target(inst, releases, role(c), own_release.LINE, ceiling(c))
+        return aim.pick(inst, releases, ceiling(c))
+    return pick.pick_target(inst, releases, own_release.LINE, ceiling(c))
 
 
 def scan(c: Ctx) -> tuple[Release | None, bool]:
@@ -114,7 +110,7 @@ def blocked(c: Ctx, rel: Release | None, top: int | None) -> Blocked | None:
         got = cache.cached(c)
         if inst is None or got is None:
             return None
-        rel = pick.pick_target(inst, got, role(c), own_release.LINE, None)
+        rel = pick.pick_target(inst, got, own_release.LINE, None)
         if rel is None:
             return None
     return _over(top, rel.tag, rel.awg_generation())
@@ -135,7 +131,7 @@ def gate(c: Ctx, tag: str) -> Gate | None:
         return None                                    # выпуска нет в сохранённом списке — сверять не с чем
     if rel.line() != own_release.LINE:
         return Gate(why="line", need=rel.line())
-    req = rel.requires(role(c))
+    req = rel.requires()
     if req is not None and inst < req:
         return Gate(why="requires", need=".".join(str(x) for x in req))
     gen = rel.awg_generation()
@@ -202,5 +198,5 @@ def tick_check(c: Ctx) -> None:
         notify(c, found)
 
 
-__all__ = ["available", "blocked", "blocked_by", "check", "choose", "gate", "names", "notify", "role", "scan",
+__all__ = ["available", "blocked", "blocked_by", "check", "choose", "gate", "names", "notify", "scan",
            "skipped", "state", "tick_check"]

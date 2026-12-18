@@ -1,8 +1,9 @@
 """docs/CHANGELOG.md — источник тел выпусков, docs/releases/vX.json — источник метаданных
-выпуска (awg-bot-release.json). Условия обновления (адресаты, минимумы, линия) — только в
-метаданных; тело — для людей: машинных строк и условий на другую роль в нём нет с 3.3.2.
-Минимум роли — выпуск, который этой роли адресовался: иначе ступень ведёт в версию, которой
-у роли не было.
+выпуска (awg-bot-release.json). Условия обновления (минимум, линия) — только в метаданных;
+тело — для людей: машинных строк и условий на другую роль в нём нет с 3.3.2. С линии 5.0.0
+каждый выпуск — всему парку, минимум один на выпуск и обязан быть выпуском из журнала: иначе
+ступень ведёт в версию, которой не было. История ниже линии адресовалась ролям: её минимум
+роли — выпуск, который этой роли адресовался.
 
 Записи до 3.3.0 назначали адресатов хэштегами первого блока — они читаются только как
 история адресатов (кому выпуск уехал), их правила проверяли читатели прежних линий.
@@ -50,8 +51,15 @@ def _meta(tag: str):
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
+def below_line(raw: str) -> bool:
+    """Версия ниже линии выпуска (сравнение по X.Y.Z, хотфикс не в счёт) или не читается."""
+    have, line = _version.parse(raw), _version.parse(release.LINE)
+    return have is None or line is None or have[:3] < line[:3]
+
+
 def _audience(entries, meta_of) -> dict[str, set[str]]:
-    """Версия → роли, которым выпуск адресовался (метаданные; без них — хэштеги истории)."""
+    """Версия → роли, которым выпуск адресовался (метаданные; без них — хэштеги истории). Выпуск
+    линии адресата не несёт — он всему парку."""
     out: dict[str, set[str]] = {}
     for tag, lines, _ in entries:
         roles: set[str] = set()
@@ -69,7 +77,7 @@ def _audience(entries, meta_of) -> dict[str, set[str]]:
             roles = {"main", "gw"}            # выпуски до хэштегов — общие
         meta = meta_of(tag)
         if meta is not None:
-            roles = set(meta.get("roles") or {})
+            roles = set(meta.get("roles") or {}) if below_line(str(meta.get("version", ""))) else {"main", "gw"}
         out[tag[1:]] = roles
     return out
 
@@ -89,19 +97,17 @@ def body_problems(tag: str, lines: list[str], rest: list[str]) -> list[str]:
 
 
 def floor_problems(tag: str, meta, audience: dict[str, set[str]]) -> list[str]:
-    """Минимум каждой роли в метаданных — выпуск, адресованный этой роли."""
+    """Минимум выпуска линии — выпуск из журнала; у истории минимум каждой роли — выпуск,
+    адресованный этой роли."""
+    if meta is not None and not below_line(str(meta.get("version", ""))):
+        floor = meta.get("requires")
+        return [] if floor in audience else [f"{tag}: минимум {floor} — такого выпуска нет"]
     out = []
     for role, data in ((meta or {}).get("roles") or {}).items():
         floor = data.get("requires")
         if floor not in audience or role not in audience[floor]:
             out.append(f"{tag}: минимум {floor} для роли {role} — тот выпуск роли не адресовался")
     return out
-
-
-def below_line(raw: str) -> bool:
-    """Версия ниже линии выпуска (сравнение по X.Y.Z, хотфикс не в счёт) или не читается."""
-    have, line = _version.parse(raw), _version.parse(release.LINE)
-    return have is None or line is None or have[:3] < line[:3]
 
 
 def file_problems(name: str, meta) -> list[str]:
@@ -133,7 +139,7 @@ def test_bodies_are_for_people():
     assert not bad, "\n".join(bad)
 
 
-def test_every_minimum_is_a_release_the_role_received():
+def test_every_minimum_is_a_release_that_was_received():
     entries = _journal()
     audience = _audience(entries, _meta)
     bad = [p for tag, *_ in entries for p in floor_problems(tag, _meta(tag), audience)]
@@ -151,9 +157,9 @@ def test_every_metadata_file_is_valid_and_named_by_its_version():
 
 # ── сторож сторожа: подложенные записи ───────────────────────────────────────
 
-def _m(version: str, roles: dict, **extra) -> dict:
-    return {"schema": release_meta.SCHEMA, "version": version, "awg_gen": 1, "compat_floor": "5.0.0", "roles": roles,
-            **extra}
+def _m(version: str, requires: str = "5.0.0", **extra) -> dict:
+    return {"schema": release_meta.SCHEMA, "version": version, "awg_gen": 1, "compat_floor": "5.0.0",
+            "requires": requires, **extra}
 
 
 def test_the_body_checker_catches_machine_lines_and_conditions():
@@ -164,20 +170,30 @@ def test_the_body_checker_catches_machine_lines_and_conditions():
     assert body_problems("v3.2.9", ["#needs_main_3.3.0"], []), "условие на другую роль"
 
 
-def test_the_floor_checker_catches_a_minimum_the_role_never_got():
-    entries = [("v5.0.0", [], []), ("v5.0.1", [], [])]
-    metas = {"v5.0.0": _m("5.0.0", {"main": {"requires": "4.2.0"}}),
-             "v5.0.1": _m("5.0.1", {"main": {"requires": "5.0.0"}, "gw": {"requires": "5.0.0"}})}
+def test_the_floor_checker_catches_a_minimum_that_was_never_released():
+    entries = [("v4.2.0", ["#requires_main_4.1.0"], []), ("v5.0.0", [], []), ("v5.0.1", [], [])]
+    metas = {"v5.0.0": _m("5.0.0", "4.2.0"), "v5.0.1": _m("5.0.1")}
     audience = _audience(entries, metas.get)
-    assert floor_problems("v5.0.1", metas["v5.0.1"], {**audience, "4.2.0": {"main", "gw"}}) == [
-        "v5.0.1: минимум 5.0.0 для роли gw — тот выпуск роли не адресовался"]
-    assert floor_problems("v5.0.0", metas["v5.0.0"], {**audience, "4.2.0": {"main"}}) == []
-    assert floor_problems("v5.0.2", _m("5.0.2", {"main": {"requires": "5.0.9"}}), audience), "минимум без выпуска"
+    assert audience["5.0.1"] == {"main", "gw"}, "выпуск линии — всему парку"
+    assert floor_problems("v5.0.1", metas["v5.0.1"], audience) == []
+    assert floor_problems("v5.0.0", metas["v5.0.0"], audience) == [], "минимум — выпуск истории только серверу"
+    assert floor_problems("v5.0.2", _m("5.0.2", "5.0.9"), audience) == ["v5.0.2: минимум 5.0.9 — такого выпуска нет"]
+
+
+def test_the_history_keeps_its_role_floors():
+    """Ниже линии выпуски адресовались ролям: минимум роли — выпуск, который ей адресовался."""
+    entries = [("v4.1.0", ["#requires_main_4.0.0"], []), ("v4.2.0", [], [])]
+    history = {"v4.2.0": {"schema": 1, "version": "4.2.0", "roles": {"gw": {"requires": "4.1.0"}}}}
+    audience = _audience(entries, history.get)
+    assert floor_problems("v4.2.0", history["v4.2.0"], audience) == [
+        "v4.2.0: минимум 4.1.0 для роли gw — тот выпуск роли не адресовался"]
 
 
 def test_the_file_checker_catches_a_wrong_name_and_a_broken_release_of_the_line():
-    assert file_problems("v5.0.1", _m("5.0.1", {"main": {"requires": "5.0.0"}})) == []
-    assert file_problems("v5.0.2", _m("5.0.1", {"main": {"requires": "5.0.0"}})), "версия не имя файла"
-    assert file_problems("v5.0.1", {k: v for k, v in _m("5.0.1", {"main": {"requires": "5.0.0"}}).items()
-                                    if k != "compat_floor"}), "выпуск линии без линии"
+    assert file_problems("v5.0.1", _m("5.0.1")) == []
+    assert file_problems("v5.0.2", _m("5.0.1")), "версия не имя файла"
+    assert file_problems("v5.0.1", {k: v for k, v in _m("5.0.1").items() if k != "compat_floor"}), \
+        "выпуск линии без линии"
+    assert file_problems("v5.0.1", {k: v for k, v in _m("5.0.1").items() if k != "requires"}), \
+        "выпуск линии без минимума"
     assert file_problems("v4.2.0", {"schema": 1, "version": "4.2.0", "roles": {}}) == [], "история ниже линии"
