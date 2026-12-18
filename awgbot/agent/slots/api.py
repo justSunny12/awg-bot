@@ -38,7 +38,7 @@ from awgbot.agent.access.model import ADMINS, CHAT, DeviceId, internal, rule
 from awgbot.agent.channels.telegram.model import BotIdentity
 from awgbot.agent.slots.model import (Bot, BotPut, CanAdd, Candidate, Cfg, Channel,
                                       ChannelPorts, Code, Drift, FeedsHeld, Issued, Join, JoinClosed, JoinId,
-                                      JoinKind, JoinVerdict, JoinWait, Keep, KeepBlock, Label, Lan,
+                                      JoinKind, JoinPeek, JoinVerdict, JoinWait, Keep, KeepBlock, Label, Lan,
                                       FEED_NETS_MAX, FeedText, LanPut, LanText, Link, LinkFact, LinkState, OldUplink, OwnLists,
                                       PeerNets, Peers, Rekey, RekeyStarted, Removed, Slot, SlotId, Smb, SmbTunnel)
 from awgbot.agent.wire.gwchan.kinds import Json, Kind
@@ -342,9 +342,9 @@ class Api(Protocol):
 
     @read
     @rule(ADMINS)
-    def join_peek(self) -> SlotId:
-        """Номер слота, который получит следующая команда нового подключения. Отказы: `limit` (`data.limit`,
-        `data.max`); `busy`: `fleet`, `installing`."""
+    def join_peek(self) -> JoinPeek:
+        """Что получит следующая команда нового подключения: номер слота и имя нового устройства шлюза, если своё
+        не выбрано (`candidates`). Отказы: `limit` (`data.limit`, `data.max`); `busy`: `fleet`, `installing`."""
 
     @read
     @rule(ADMINS)

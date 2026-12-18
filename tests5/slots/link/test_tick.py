@@ -208,7 +208,7 @@ def test_the_base_link_config_without_a_first_slot_is_no_tail(w):
     w.tick("slots.links")
     w.tick("slots.links")
     assert link_steps(w) == [], f"конфиг линка обвязки принят за хвост: {link_steps(w)}"
-    assert w.slots.join_peek() == 1, "номер линка обвязки занят, хотя слота на нём нет"
+    assert w.slots.join_peek().slot == 1, "номер линка обвязки занят, хотя слота на нём нет"
 
 
 def test_a_config_tail_takes_its_token_with_it(w):
@@ -248,7 +248,7 @@ def test_a_tail_without_a_good_address_line_is_taken_down_by_its_name(w, addrs):
     w.trail.clear()
     w.tick("slots.links")
     assert link_steps(w) == [], "снятый хвост снимается снова"
-    assert w.slots.join_peek() == 2, "номер снятого хвоста не освободился"
+    assert w.slots.join_peek().slot == 2, "номер снятого хвоста не освободился"
 
 
 def test_a_refused_tail_step_keeps_the_number_busy_and_is_tried_again(w):
@@ -257,13 +257,13 @@ def test_a_refused_tail_step_keeps_the_number_busy_and_is_tried_again(w):
     w.host_refuse("link.slot_rollback", "failed", why="exit")
     w.tick("slots.links")
     with pytest.raises(ApiError) as e:            # потолок стенда — два шлюза: номер 2 не выдан, другого нет
-        w.slots.join_peek()
+        w.slots.join_peek().slot
     assert why(e) == ("failed", m.LIMIT), "номер с неубранным линком выдан новому шлюзу"
     w.host_heal("link.slot_rollback")
     w.trail.clear()
     w.tick("slots.links")
     assert link_steps(w) == [("link.slot_rollback", link_name(2))], "после отказа хвост не убирается"
-    assert w.slots.join_peek() == 2
+    assert w.slots.join_peek().slot == 2
 
 
 def test_a_live_slot_is_never_a_tail(w):

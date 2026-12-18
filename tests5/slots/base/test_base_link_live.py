@@ -19,5 +19,5 @@ async def test_after_provisioning_the_next_join_slot_is_given_without_a_restart(
         w = p.server.world
         await A.base(w)
         await A.routing(w)
-        slot = await w.wire(w.admin, slots_api.Api, "slots", "join_peek")
+        slot = (await w.wire(w.admin, slots_api.Api, "slots", "join_peek")).slot
     assert int(slot) == 1

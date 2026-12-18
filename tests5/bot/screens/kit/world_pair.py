@@ -63,7 +63,7 @@ async def issue(p: Pair, gateway: int = 0, device: int | None = None) -> Issued:
     устройство администратора, которым слот назовётся."""
     w = p.server.world
     await w.wire(w.admin, updates_api.Api, "updates", "check")
-    slot = await w.wire(w.admin, slots_api.Api, "slots", "join_peek")
+    slot = (await w.wire(w.admin, slots_api.Api, "slots", "join_peek")).slot
     await w.wire(w.admin, slots_api.Api, "slots", "join_bot_put", slot, p.gateways[gateway].bot.token, None)
     got: Issued = await w.wire(w.admin, slots_api.Api, "slots", "join_issue", "new", None, device)
     return got

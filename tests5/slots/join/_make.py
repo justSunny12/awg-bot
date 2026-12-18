@@ -218,7 +218,7 @@ class Stand(Slots):
         замены (у `new` и `same` не читается); по умолчанию — «перенести»."""
         if self.users.admin() is None:
             self.admin()
-        n = slot if slot is not None else self.slots.join_peek()
+        n = slot if slot is not None else self.slots.join_peek().slot
         self._settled(n)
         self.issued_n += 1
         self.prepare(n, byte=0x60 + n + 0x10 * self.issued_n)      # у каждой команды — свои ключи токена

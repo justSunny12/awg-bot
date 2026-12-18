@@ -185,9 +185,9 @@ def test_a_number_with_a_tail_is_not_given_until_the_tick_takes_it(make):
     w.usable_slot(1)
     d, _ = _paired(w, 2)
     w.devices.discard(d)
-    assert w.slots.join_peek() != 2, "номер с линком прежнего шлюза выдан новому"
+    assert w.slots.join_peek().slot != 2, "номер с линком прежнего шлюза выдан новому"
     w.tick("slots.links")
-    assert w.slots.join_peek() == 2, "хвост убран, а номер не освободился"
+    assert w.slots.join_peek().slot == 2, "хвост убран, а номер не освободился"
 
 
 def test_the_tail_tick_twice_does_nothing_more(w):

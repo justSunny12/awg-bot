@@ -121,7 +121,7 @@ def test_the_issued_step_is_told_once_without_secrets(w):
 
 def test_a_second_new_command_takes_the_next_slot(w):
     first = w.issue()
-    assert w.slots.join_peek() == 2, "номер открытой заявки выдан второй раз"
+    assert w.slots.join_peek().slot == 2, "номер открытой заявки выдан второй раз"
     second = w.issue()
     assert (first.join.slot, second.join.slot) == (1, 2)
     assert {j.slot for j in w.slots.joins()} == {1, 2}
@@ -171,9 +171,9 @@ def test_a_rejoin_of_the_same_device_takes_the_slot_out_of_the_transit(w):
 # ── выбор номера ─────────────────────────────────────────────────────────────
 
 def test_peek_names_the_first_free_number(w):
-    assert w.slots.join_peek() == 1
+    assert w.slots.join_peek().slot == 1
     w.slot(1)
-    assert w.slots.join_peek() == 2
+    assert w.slots.join_peek().slot == 2
 
 
 def test_peek_skips_a_number_with_a_tail(make):
@@ -181,7 +181,7 @@ def test_peek_skips_a_number_with_a_tail(make):
     w = make(settings=three_slots())
     w.slot(1)
     w.token_put(2, TOKEN)
-    assert w.slots.join_peek() == 3
+    assert w.slots.join_peek().slot == 3
 
 
 def test_the_links_tick_takes_a_token_tail_and_frees_the_number(make):
@@ -190,17 +190,17 @@ def test_the_links_tick_takes_a_token_tail_and_frees_the_number(make):
     w.token_put(2, TOKEN)
     w.tick("slots.links")
     assert w.secrets().get("GW_BOT_TOKEN_2") is None, "токен без слота пережил такт хвостов"
-    assert w.slots.join_peek() == 2
+    assert w.slots.join_peek().slot == 2
 
 
 def test_a_token_put_before_the_command_keeps_its_number(make):
     """Токен, записанный `join_bot_put` под ещё не выданную команду, — не хвост: команда встаёт на тот же номер."""
     w = make(settings=three_slots())
     w.slot(1)
-    n = w.slots.join_peek()
+    n = w.slots.join_peek().slot
     with w.acts():
         w.slots.join_bot_put(n, TOKEN)
-    assert w.slots.join_peek() == n, "номер с токеном, введённым до команды, ушёл в хвосты"
+    assert w.slots.join_peek().slot == n, "номер с токеном, введённым до команды, ушёл в хвосты"
     w.tick("slots.links")
     assert w.secrets().get(f"GW_JOIN_BOT_TOKEN_{n}") == TOKEN, "такт хвостов снял токен будущего слота"
     assert w.issue(slot=None).join.slot == n
@@ -212,7 +212,7 @@ def test_the_token_put_before_the_command_is_a_tail_after_the_join_term(make):
     with w.acts():
         w.slots.join_bot_put(2, TOKEN)
     w.clock.shift(seconds=JOIN_TTL_S + 60)
-    assert w.slots.join_peek() == 3, "отметка токена старше срока заявки держит номер"
+    assert w.slots.join_peek().slot == 3, "отметка токена старше срока заявки держит номер"
     w.tick("slots.links")
     assert w.secrets().get("GW_JOIN_BOT_TOKEN_2") is None
 
@@ -226,16 +226,16 @@ def test_a_cancelled_command_leaves_the_token_its_number_until_the_term(make):
     assert j.slot == 2
     with w.acts():
         w.slots.join_cancel(2, j.id)
-    assert w.slots.join_peek() == 2, "после отмены токен, введённый к команде, стал хвостом раньше срока"
+    assert w.slots.join_peek().slot == 2, "после отмены токен, введённый к команде, стал хвостом раньше срока"
     w.clock.shift(seconds=JOIN_TTL_S + 60)
-    assert w.slots.join_peek() == 3
+    assert w.slots.join_peek().slot == 3
 
 
 def test_peek_and_issue_refuse_at_the_ceiling(make):
     w = make(settings={"app.routing.gateways_max": 1})
     w.slot(1)
     with pytest.raises(ApiError) as e:
-        w.slots.join_peek()
+        w.slots.join_peek().slot
     assert why(e) == ("failed", m.LIMIT)
     assert (e.value.data.get("limit"), e.value.data.get("max")) == ("max", 1)
     w.prepare(2)
@@ -268,7 +268,7 @@ def test_during_the_fleet_no_command_and_no_number(w):
     e = _issue_refused(w)
     assert (e.name, e.data.get("why")) == ("busy", m.FLEET)
     with pytest.raises(ApiError) as p:
-        w.slots.join_peek()
+        w.slots.join_peek().slot
     assert why(p) == ("busy", m.FLEET)
     assert "link.slot_join" not in w.trail.names("core")
 
@@ -280,7 +280,7 @@ def test_during_an_install_no_command_and_no_number(w):
     e = _issue_refused(w)
     assert (e.name, e.data.get("why")) == ("busy", m.INSTALLING)
     with pytest.raises(ApiError) as p:
-        w.slots.join_peek()
+        w.slots.join_peek().slot
     assert why(p) == ("busy", m.INSTALLING)
     assert "link.slot_join" not in w.trail.names("core")
 
@@ -357,7 +357,7 @@ def test_a_refused_stage_is_a_host_refusal_and_leaves_nothing(w):
         ("unavailable", "core", "link.slot_join", "port_taken")
     assert "filter.refresh" not in w.trail.names("port"), "карантин ставили линку, который не встал"
     assert w.slots.joins() == []
-    assert w.slots.join_peek() == 1, "номер после отказа занят"
+    assert w.slots.join_peek().slot == 1, "номер после отказа занят"
 
 
 def test_a_busy_host_is_a_host_refusal(w):

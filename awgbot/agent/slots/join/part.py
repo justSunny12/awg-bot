@@ -22,7 +22,7 @@ from awgbot.agent.slots.join import _accept, _close, _issue, _rec
 from awgbot.agent.slots.join._pairing import Pairing as PairingPart
 from awgbot.agent.slots.model import (DEVICE, FILTER, JOIN_TRIES, JOINED, NO_ADMIN, NO_SLOT, RELEASE,
                                       Candidate, Code, Issued, Join as JoinView, JoinClosed, JoinId, JoinKind,
-                                      JoinResult, JoinVerdict, JoinWait, SlotId)
+                                      JoinPeek, JoinResult, JoinVerdict, JoinWait, SlotId)
 from awgbot.agent.wire import sas
 from awgbot.agent.wire.gwchan.kinds import Json, Message
 from awgbot.core.link.model import SlotLink
@@ -81,7 +81,7 @@ class Join:
             log.info("slots: команда подключения слота %s не собралась: %s", slot, e)
             return None
 
-    def join_peek(self) -> SlotId:
+    def join_peek(self) -> JoinPeek:
         return _issue.peek(self._ctx)
 
     def candidates(self, slot: SlotId | None = None) -> list[Candidate]:

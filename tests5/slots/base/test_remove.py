@@ -153,7 +153,7 @@ def test_the_freed_number_is_given_again(w):
     _two(w)
     with w.admin_acts():
         w.slots.remove(2)
-    assert w.slots.join_peek() == 2
+    assert w.slots.join_peek().slot == 2
 
 
 def test_the_routing_history_of_the_number_goes_with_the_row_after_the_link_steps(w):

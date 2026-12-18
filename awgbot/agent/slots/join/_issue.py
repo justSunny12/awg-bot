@@ -23,7 +23,8 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.slots import _keylink, _numbers, _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.join import _rec
-from awgbot.agent.slots.model import CHANNEL_PORT, FLEET, INSTALLING, LIMIT, Candidate, DeviceBad, SlotId
+from awgbot.agent.slots.model import (CHANNEL_PORT, FLEET, INSTALLING, LIMIT, Candidate, DeviceBad, JoinPeek,
+                                      SlotId)
 from awgbot.agent.wire import token as tw
 from awgbot.agent.wire.gwchan import jointoken
 from awgbot.agent.wire.gwchan.link import link_hosts
@@ -86,10 +87,11 @@ def next_spot(ctx: Ctx) -> _numbers.Spot:
     return got
 
 
-def peek(ctx: Ctx) -> SlotId:
+def peek(ctx: Ctx) -> JoinPeek:
     check_fleet(ctx)
     check_installing(ctx)
-    return SlotId(next_spot(ctx).slot)
+    slot = next_spot(ctx).slot
+    return JoinPeek(slot=SlotId(slot), name=_rec.new_name(slot))
 
 
 def joined_devices(ctx: Ctx, but: int | None = None) -> set[int]:

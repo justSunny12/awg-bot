@@ -65,7 +65,7 @@ def test_cancel_takes_the_link_back_and_frees_the_number(w):
     assert UNDO_NEW_FIRST in link_steps(w, link_name(1)), "линк обвязки остался на ключах токена"
     assert w.slots.joins() == [] and w.slots.join(1) is None
     assert w.slots.join_command(1, j.id) is None, "команда отменённой заявки действует"
-    assert w.slots.join_peek() == 1
+    assert w.slots.join_peek().slot == 1
 
 
 def test_cancel_closes_the_live_line_once(w):
@@ -152,7 +152,7 @@ def test_after_the_host_heals_the_tick_finishes_and_stops(w):
     w.trail.clear()
     w.tick("slots.terms")
     assert UNDO_NEW_FIRST not in link_steps(w, link_name(1)), "вернувшийся линк возвращают снова"
-    assert w.slots.join_peek() == 1
+    assert w.slots.join_peek().slot == 1
 
 
 # ── срок ─────────────────────────────────────────────────────────────────────

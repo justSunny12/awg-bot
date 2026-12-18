@@ -32,13 +32,13 @@ def _bot_section(w, n):
 
 def test_a_command_without_a_token_is_refused_before_the_link(w):
     w.admin()
-    n = w.slots.join_peek()
+    n = w.slots.join_peek().slot
     w.prepare(n)
     with w.acts(), pytest.raises(ApiError) as e:
         w.slots.join_issue("new", None, None)
     assert why(e) == ("failed", m.BOT) and e.value.data.get("bot") == "absent"
     assert link_steps(w, link_name(n)) == [], "линк поставлен под команду без токена"
-    assert w.slots.joins() == [] and w.slots.join_peek() == n, "отказ занял номер"
+    assert w.slots.joins() == [] and w.slots.join_peek().slot == n, "отказ занял номер"
     w.bot_ready(n)
     with w.acts():
         assert w.slots.join_issue("new", None, None).join.slot == n
@@ -66,7 +66,7 @@ def test_a_code_without_a_token_is_refused_and_spends_no_try(w):
 def test_a_token_put_to_the_number_before_the_command_goes_after_the_code(w):
     if w.users.admin() is None:
         w.admin()
-    n = w.slots.join_peek()
+    n = w.slots.join_peek().slot
     with w.acts():
         w.slots.join_bot_put(n, TOKEN, GW_ME)
     j = accepted(w)
