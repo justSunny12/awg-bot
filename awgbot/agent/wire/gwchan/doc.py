@@ -34,7 +34,7 @@ ENV_KEYS: Final[tuple[EnvKey, ...]] = ("CLIENT_SUBNET", "ADMIN_IPS", "LAN_MODE",
                                        "PEER_LAN_NETS", "LINK_CHANNEL_PORT")   # все обязательны
 MAIL_KEYS: Final = ("login", "password", "imap_host", "imap_port", "smtp_host", "smtp_port")
 # настройки наблюдения шлюза — имена ключей настроек шлюза (сервер берёт значения своих: `slots.cfg.desired`)
-WATCH_KEYS: Final = ("app.gateway.monitor_minutes", "app.monitoring.alert_streak", "app.gateway.link_alert_loud",
+WATCH_KEYS: Final = ("app.gateway.monitor_minutes", "app.monitoring.alert_streak",
                      "resource_alerts.enabled", "resource_alerts.thresholds_percent.cpu",
                      "resource_alerts.thresholds_percent.ram", "resource_alerts.thresholds_percent.disk",
                      "app.gateway.temp_alert_c", "notifications.email_fallback", "app.timezone")

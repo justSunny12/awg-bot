@@ -1,4 +1,4 @@
-"""series.py — серии тревог монитора: линк, выход наружу, обвязка, VPN-транзит, ядра, питание, температура.
+"""series.py — серии тревог монитора: выход наружу, обвязка, VPN-транзит, ядра, питание, температура.
 
 Правило серии — `health.model.Streak` (одно с ресурсами хоста): тревога после N плохих замеров подряд, отбой после
 N хороших при взведённой; «взведено» ставит доставка (`events.acks`). Замера нет (`None`) — счётчики стоят: «не
@@ -9,10 +9,9 @@ N хороших при взведённой; «взведено» ставит 
 прогона — не итог. Прогон после отказа (`retrying`) — замер, и плохой: «🚑» в паузе перед самоперезапуском счётчик не
 обнуляет, и тревога о падающей обвязке не сменяется отбоем от того, что такт перевыставил её в паузе.
 
-Отказ линка — громкий и с короткой серией: шлюз существует ради линка, и час тишины здесь равен часу
-неработающего РФ-доступа у всех; звук решает настройка «простой со звуком» (выключена — та же тревога по тихим
-часам, вариант `calm`). Выход наружу для РФ-доступа равносилен лежащему линку — та же короткая серия своей
-настройкой. VPN-транзит отдельно и не критично: тишина в пустой локальной сети или упавший резолвер — не «РФ-доступ
+О лежащем линке шлюз не говорит: пока линка нет, сказать некому, а после возврата шлюз повторил бы слова сервера —
+о молчащем шлюзе говорит сервер (`slots`). Выход наружу для РФ-доступа равносилен лежащему линку — короткая серия
+своей настройкой. VPN-транзит отдельно и не критично: тишина в пустой локальной сети или упавший резолвер — не «РФ-доступ
 у всех лёг». Ядра без модуля стреляют только на перезагрузке. Питание — короткая серия (`POWER_STREAK`). Прочие —
 длиной `health.alert_streak()`.
 
@@ -24,18 +23,16 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from awgbot.agent.gw.host.model import Link, UnitState
+from awgbot.agent.gw.host.model import UnitState
 from awgbot.agent.gw.lan.model import Transit
 from awgbot.agent.gw.model import Check
 from awgbot.agent.gw.mon import hw, rule
 from awgbot.agent.gw.mon.ctx import Ctx
-from awgbot.agent.gw.mon.model import (EGRESS_ALERT_STREAK, LINK_ALERT_LOUD, LINK_ALERT_STREAK, POWER_STREAK,
-                                       TEMP_ALERT_C, Series)
+from awgbot.agent.gw.mon.model import EGRESS_ALERT_STREAK, POWER_STREAK, TEMP_ALERT_C, Series
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto import events_load
 from awgbot.proto.errors import ApiError
-from awgbot.proto.events import (evt_gateway_link_down, evt_gateway_link_up, evt_gateway_plumbing_broken,
-                                 evt_gateway_plumbing_restored, evt_gateway_transit_broken,
+from awgbot.proto.events import (evt_gateway_plumbing_broken, evt_gateway_plumbing_restored, evt_gateway_transit_broken,
                                  evt_gateway_transit_restored, evt_gateway_uplink_down, evt_gateway_uplink_up,
                                  evt_health_kernel_module_missing, evt_health_kernel_module_restored,
                                  evt_health_overheat, evt_health_overheat_cleared, evt_health_power_low,
@@ -45,7 +42,7 @@ log = logging.getLogger("awgbot.agent.gw.mon")
 
 # нить серии — по записи её отбоя (у тревоги и отбоя серии нить одна)
 _THREAD_OF: dict[Series, str] = {
-    "link": evt_gateway_link_up, "egress": evt_gateway_uplink_up, "plumbing": evt_gateway_plumbing_restored,
+    "egress": evt_gateway_uplink_up, "plumbing": evt_gateway_plumbing_restored,
     "lan": evt_gateway_transit_restored, "kernels": evt_health_kernel_module_restored,
     "power": evt_health_power_restored, "temp": evt_health_overheat_cleared,
 }
@@ -56,7 +53,6 @@ class Seen:
     """Замер одного такта для серий. `lan_read` — шаг VPN-транзита прошёл (иначе его серия стоит; шаг прошёл, а
     транзит не прочитан — серию останавливает `rule.measured`). `unit` — юнит обвязки словом `gw.host` того же
     обхода (`Plumbing.unit`)."""
-    link: Link
     checks: tuple[Check, ...]
     egress_ok: bool | None
     hw: hw.Read
@@ -93,14 +89,6 @@ def run(ctx: Ctx, seen: Seen) -> None:
     conf, near, emit = ctx.conf, ctx.near, ctx.events.emit
     streak = near.health.alert_streak()
     host = ctx.hostname()
-
-    link = seen.link
-    word = _step(ctx, "link", None if link.handshake == "unknown" else not link.alive, int(conf.get(LINK_ALERT_STREAK)))
-    if word == "high":
-        emit(evt_gateway_link_down, "loud" if conf.get(LINK_ALERT_LOUD) else "calm",
-             {"rf_down": True} if _rf_down(ctx) else {})
-    elif word == "recovered":
-        emit(evt_gateway_link_up, "", {})
 
     word = _step(ctx, "egress", None if seen.egress_ok is None else seen.egress_ok is False,
                  int(conf.get(EGRESS_ALERT_STREAK)))

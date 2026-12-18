@@ -90,17 +90,16 @@ evt_gateway_config_drift: Final = "evt_gateway_config_drift"
 evt_gateway_config_drift_cleared: Final = "evt_gateway_config_drift_cleared"
 evt_gateway_copy_relay: Final = "evt_gateway_copy_relay"
 evt_gateway_followed: Final = "evt_gateway_followed"
+evt_gateway_heard: Final = "evt_gateway_heard"
 evt_gateway_installed: Final = "evt_gateway_installed"
 evt_gateway_join_failed: Final = "evt_gateway_join_failed"
 evt_gateway_join_progress: Final = "evt_gateway_join_progress"
 evt_gateway_line_back: Final = "evt_gateway_line_back"
 evt_gateway_line_other: Final = "evt_gateway_line_other"
-evt_gateway_link_down: Final = "evt_gateway_link_down"
 evt_gateway_link_i1_missing: Final = "evt_gateway_link_i1_missing"
 evt_gateway_link_keys_failed: Final = "evt_gateway_link_keys_failed"
 evt_gateway_link_keys_switched: Final = "evt_gateway_link_keys_switched"
 evt_gateway_link_port_changed_outside: Final = "evt_gateway_link_port_changed_outside"
-evt_gateway_link_up: Final = "evt_gateway_link_up"
 evt_gateway_notices_unread: Final = "evt_gateway_notices_unread"
 evt_gateway_plumbing_broken: Final = "evt_gateway_plumbing_broken"
 evt_gateway_plumbing_restored: Final = "evt_gateway_plumbing_restored"
@@ -109,6 +108,7 @@ evt_gateway_rekey_expired: Final = "evt_gateway_rekey_expired"
 evt_gateway_rekey_failed: Final = "evt_gateway_rekey_failed"
 evt_gateway_revert_failed: Final = "evt_gateway_revert_failed"
 evt_gateway_reverted: Final = "evt_gateway_reverted"
+evt_gateway_silent: Final = "evt_gateway_silent"
 evt_gateway_ssh_port_change: Final = "evt_gateway_ssh_port_change"
 evt_gateway_ssh_port_followed: Final = "evt_gateway_ssh_port_followed"
 evt_gateway_tg_route_healed: Final = "evt_gateway_tg_route_healed"
@@ -244,17 +244,16 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_config_drift_cleared: (),
     evt_gateway_copy_relay: ("done", "failed"),
     evt_gateway_followed: ("up", "down"),
+    evt_gateway_heard: (),
     evt_gateway_installed: (),
     evt_gateway_join_failed: ("expired", "stuck", "stale", "revert_failed"),
     evt_gateway_join_progress: ("issued", "connected", "reconnected", "two_hosts", "wrong_code", "accepted", "linked", "done", "refused_release", "closed"),
     evt_gateway_line_back: (),
     evt_gateway_line_other: ("gateway", "server"),
-    evt_gateway_link_down: ("loud", "calm"),
     evt_gateway_link_i1_missing: (),
     evt_gateway_link_keys_failed: (),
     evt_gateway_link_keys_switched: (),
     evt_gateway_link_port_changed_outside: (),
-    evt_gateway_link_up: (),
     evt_gateway_notices_unread: (),
     evt_gateway_plumbing_broken: (),
     evt_gateway_plumbing_restored: (),
@@ -263,6 +262,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_rekey_failed: ("not_raised", "commit_failed", "timeout", "restart", "refused"),
     evt_gateway_revert_failed: ("run", "back"),
     evt_gateway_reverted: (),
+    evt_gateway_silent: ("link", "agent", "link_calm", "agent_calm"),
     evt_gateway_ssh_port_change: ("done", "failed"),
     evt_gateway_ssh_port_followed: ("followed", "reassert_failed"),
     evt_gateway_tg_route_healed: (),

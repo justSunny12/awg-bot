@@ -23,18 +23,9 @@ from awgbot.render.words import HOST_REFUSED, OCCUPIED, esc, esc_q, items, num, 
 
 # ── монитор: тревоги и отбой ─────────────────────────────────────────────────
 
-LINK_DOWN: Final = "🚨 Линк до сервера AWG мёртв: хендшейка нет дольше допустимого"
-LINK_DOWN_RF: Final = ". РФ-доступ у пользователей не работает"
-LINK_UP: Final = "✅ Линк до сервера AWG ожил, хендшейк свежий"
 UPLINK_DOWN: Final = "⚠️ Шлюз не выходит наружу: канал не отвечает"
 UPLINK_DOWN_RF: Final = ". РФ-доступ через шлюз не работает"
 PLUMBING_BACK: Final = "✅ Обвязка шлюза снова в порядке"
-
-
-def link_down(rf_down: bool) -> str:
-    """Линк мёртв; `rf_down` — шлюз нёс РФ-доступ, и резервного шлюза, куда сервер
-    мог бы переключиться, нет (хвост решает место выпуска)."""
-    return LINK_DOWN + (LINK_DOWN_RF if rf_down else "")
 
 
 def uplink_down(rf_down: bool) -> str:
@@ -195,16 +186,6 @@ def reverted(prev: str, tag: str) -> str:
 
 
 # ── шаблоны: монитор ─────────────────────────────────────────────────────────
-
-@template(ev.evt_gateway_link_down)
-def _link_down(s: Shown) -> str:
-    return link_down(bool(s.get("rf_down")))
-
-
-@template(ev.evt_gateway_link_up)
-def _link_up(s: Shown) -> str:
-    return LINK_UP
-
 
 @template(ev.evt_gateway_uplink_down)
 def _uplink_down(s: Shown) -> str:

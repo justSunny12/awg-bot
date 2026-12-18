@@ -194,6 +194,23 @@ def notices_unread_line(count: int, down: bool = False) -> str:
     return f"📬 На шлюзе {_waiting(int(count), down)}"
 
 
+# ── шлюз молчит ──────────────────────────────────────────────────────────────
+
+def silent_link(gw: str) -> str:
+    """Рукопожатия линка слота нет дольше 5 минут; `gw` — имя слота разметкой."""
+    return f"🚨 {gw} не на связи: линк до сервера AWG молчит дольше 5 минут"
+
+
+def silent_agent(gw: str) -> str:
+    """Линк жив, а сессии канала нет дольше 10 минут."""
+    return f"🚨 {gw} на линии, но не отвечает: агент шлюза молчит дольше 10 минут"
+
+
+def heard(gw: str) -> str:
+    """Отбой «шлюз молчит»."""
+    return f"✅ {gw} снова на связи"
+
+
 # ── шаблоны ──────────────────────────────────────────────────────────────────
 
 def _link(s: Shown) -> str:
@@ -326,6 +343,21 @@ def _join_stale(s: Shown) -> str:
 @template(ev.evt_gateway_join_failed, variants=["revert_failed"])
 def _join_revert_failed(s: Shown) -> str:
     return join_revert_failed(_join_name(s), text(s, "reason"))
+
+
+@template(ev.evt_gateway_silent, variants=["link", "link_calm"])
+def _silent_link(s: Shown) -> str:
+    return silent_link(_link(s))
+
+
+@template(ev.evt_gateway_silent, variants=["agent", "agent_calm"])
+def _silent_agent(s: Shown) -> str:
+    return silent_agent(_link(s))
+
+
+@template(ev.evt_gateway_heard)
+def _heard(s: Shown) -> str:
+    return heard(_link(s))
 
 
 @template(ev.evt_gateway_notices_unread)

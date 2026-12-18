@@ -50,7 +50,7 @@ def test_forward_gives_no_more_than_a_page_and_the_next_page_after_it(st):
 
 def test_forward_marks_a_silenced_row_quiet_and_skips_an_expired_one(st):
     loud, = st.emit(SWITCHED)
-    hushed, = st.emit("evt_gateway_link_down", "calm", quiet=True)        # без срока
+    hushed, = st.emit("evt_gateway_uplink_down", quiet=True)              # без срока
     assert [(e.seq, e.quiet) for e in st.api.forward()] == [(loud, False), (hushed, True)]
     st.clock.shift(hours=25)
     assert [e.seq for e in st.api.forward()] == [hushed], "строка, чей срок вышел, отдана"

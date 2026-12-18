@@ -660,6 +660,17 @@ slot = "slot"
 label = "str?"
 version = "version"
 
+# отбой «шлюз молчит»: сессия канала слота снова открыта и линк жив; только после сказанной тревоги
+[evt_gateway_heard]
+owner = "agent.slots"
+side = "server"
+audience = ["admin"]
+ttl = "24h"
+thread = "gateway_silent:{slot}"
+clears = true
+[evt_gateway_heard.fields]
+slot = "slot"
+
 # выпускает тело `slots/join`
 [evt_gateway_installed]
 owner = "agent.slots"
@@ -762,23 +773,6 @@ need = "version"
 version = "5.0.0"
 need = "6.0.0"
 
-[evt_gateway_link_down]
-owner = "agent.gw.mon"
-side = "gateway"
-variants = ["loud", "calm"]             # звук решает настройка шлюза «простой со звуком»: выключена — по тихим часам
-audience = ["admin"]
-urgency = "critical"
-ttl = "none"
-thread = "gateway_link"
-dedup = "episode"
-escalate = "mail:15m"
-mail_now = true
-after_ack = "gw.mon.streak_armed"
-[evt_gateway_link_down.fields]
-rf_down = "bool?"
-[evt_gateway_link_down.variant.calm]
-urgency = "normal"
-
 [evt_gateway_link_i1_missing]
 owner = "agent.slots"
 side = "server"
@@ -813,16 +807,6 @@ iface = "ifname"
 port = 51821
 agreed = 51820
 iface = "awg-gw1"
-
-[evt_gateway_link_up]
-owner = "agent.gw.mon"
-side = "gateway"
-audience = ["admin"]
-ttl = "none"
-thread = "gateway_link"
-dedup = "episode"
-clears = true
-after_ack = "gw.mon.streak_disarmed"
 
 # выпускается по полю `attn` снимка шлюза без своего канала (администратор ещё не открыл диалог с ботом или
 # бот шлюза не работает)
@@ -930,6 +914,27 @@ version = "version"
 prev = "version"
 [evt_gateway_reverted.sample]
 prev = "5.0.0"
+
+# сервер сам о шлюзе, который молчит (такт `slots.liveness`): вариант `link` — рукопожатия линка слота нет дольше
+# 5 минут; `agent` — линк жив, а сессии канала нет дольше 10 минут. Раз на эпизод (отметка «сказано» в базе), РФ-доступ
+# ни при чём; слот в сопряжении, в замене устройства и чужой линии не судится. Звук — настройка сервера «простой со
+# звуком»: выключена — варианты `_calm`, та же тревога по тихим часам; слова одни
+[evt_gateway_silent]
+owner = "agent.slots"
+side = "server"
+variants = ["link", "agent", "link_calm", "agent_calm"]
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+thread = "gateway_silent:{slot}"
+once = "slots.silent_told"
+escalate = "mail:15m"
+[evt_gateway_silent.fields]
+slot = "slot"
+[evt_gateway_silent.variant.link_calm]
+urgency = "normal"
+[evt_gateway_silent.variant.agent_calm]
+urgency = "normal"
 
 # исход принятой смены порта шлюза (`sshaccess.port_change` → такт `gw.sshaccess.change`); у сервера — своя запись
 [evt_gateway_ssh_port_change]

@@ -28,15 +28,15 @@ WANT = {"state": Want("read", ADMINS, ON_HOST), "hardware": Want("read", ADMINS,
         "refresh": Want("act", ADMINS, ON_HOST), "repair": Want("act", ADMINS, ON_HOST)}
 
 # события владельца `agent.gw.mon`: серия → (тревога, отбой); разовое — `tg_route_healed`
-ALARMS = {"evt_gateway_link_down", "evt_gateway_uplink_down", "evt_gateway_plumbing_broken",
+ALARMS = {"evt_gateway_uplink_down", "evt_gateway_plumbing_broken",
           "evt_gateway_transit_broken", "evt_health_kernel_module_missing", "evt_health_power_low",
           "evt_health_overheat"}
-CLEARS = {"evt_gateway_link_up", "evt_gateway_uplink_up", "evt_gateway_plumbing_restored",
+CLEARS = {"evt_gateway_uplink_up", "evt_gateway_plumbing_restored",
           "evt_gateway_transit_restored", "evt_health_kernel_module_restored", "evt_health_power_restored",
           "evt_health_overheat_cleared"}
 # письмо «сразу» (пока бот шлюза не работает — единственное, что уходит письмом): перечень срочных событий,
 # которые шлюз шлёт письмом
-MAIL_NOW = {"evt_gateway_link_down", "evt_gateway_uplink_down", "evt_gateway_plumbing_broken",
+MAIL_NOW = {"evt_gateway_uplink_down", "evt_gateway_plumbing_broken",
             "evt_health_power_low", "evt_health_overheat"}
 
 
@@ -67,23 +67,22 @@ def test_repair_answers_the_reassert_outcome_of_the_plumbing():
     assert mon_api.Api.repair.__annotations__["return"] in (Reasserted, "Reasserted")
 
 
-def test_the_eight_settings_with_their_defaults_limits_and_who_sets_them():
-    """Ключи, умолчания и пределы — как у 4.2.0; три ключа экрана монитора задаёт сервер разделом наблюдения
-    документа (операцией шлюза они не пишутся), порог температуры объявлен и на сервере — там его правят."""
+def test_the_six_settings_with_their_defaults_limits_and_who_sets_them():
+    """Ключи, умолчания и пределы — как у 4.2.0, без громкости и длины серии тревоги линка (о молчащем шлюзе говорит
+    сервер); два ключа экрана монитора задаёт сервер разделом наблюдения документа (операцией шлюза они не пишутся),
+    порог температуры объявлен и на сервере — там его правят."""
     got = {s.key: s for s in m.SETTINGS}
-    assert set(got) == {"app.gateway.monitor_minutes", "app.gateway.link_alert_loud", "app.gateway.temp_alert_c",
-                        "app.gateway.link_alert_streak", "app.gateway.egress_alert_streak",
+    assert set(got) == {"app.gateway.monitor_minutes", "app.gateway.temp_alert_c", "app.gateway.egress_alert_streak",
                         "app.gateway.egress_targets", "app.gateway.egress_port",
                         "app.gateway.egress_idle_multiplier"}
     defaults = {k: s.default for k, s in got.items()}
-    assert defaults == {"app.gateway.monitor_minutes": 3, "app.gateway.link_alert_loud": True,
-                        "app.gateway.temp_alert_c": 75, "app.gateway.link_alert_streak": 2,
+    assert defaults == {"app.gateway.monitor_minutes": 3, "app.gateway.temp_alert_c": 75,
                         "app.gateway.egress_alert_streak": 2, "app.gateway.egress_targets": ("77.88.8.8", "8.8.8.8"),
                         "app.gateway.egress_port": 53, "app.gateway.egress_idle_multiplier": 4}
     from awgbot.agent.slots import model as slots_model
     from awgbot.agent.wire.gwchan import doc
-    assert {"app.gateway.monitor_minutes", "app.gateway.link_alert_loud", "app.gateway.temp_alert_c"} <= set(
-        doc.WATCH_KEYS)
+    assert {"app.gateway.monitor_minutes", "app.gateway.temp_alert_c"} <= set(doc.WATCH_KEYS)
+    assert not {"app.gateway.link_alert_loud", "app.gateway.link_alert_streak"} & set(doc.WATCH_KEYS)
     assert {k for k, s in got.items() if s.settable} == {"app.gateway.temp_alert_c"}
     assert m.TEMP_ALERT_C in slots_model.SETTINGS, "порог температуры не объявлен на сервере"
     assert all(s.file == "agent/gateways.yaml" for s in m.SETTINGS)
@@ -104,11 +103,11 @@ def test_soft_groups_and_quiet_unknown_groups():
     assert set(get_args(leaf.Group)) == {"", "lan", "svc", "own", "ssh"}
 
 
-def test_check_codes_name_ip_forward_and_egress_and_series_are_seven():
+def test_check_codes_name_ip_forward_and_egress_and_series_are_six():
     codes = set(get_args(leaf.CheckCode))
     assert {"ip_forward", "egress", "link", "module", "transit", "ssh_port", "smb_own",
             "own_lists"} <= codes
-    assert set(get_args(m.Series)) == {"link", "egress", "plumbing", "lan", "kernels", "power", "temp"}
+    assert set(get_args(m.Series)) == {"egress", "plumbing", "lan", "kernels", "power", "temp"}
     assert set(get_args(m.EgressBy)) == {"traffic", "probe", "cache"}
     assert set(get_args(m.ThrottleCode)) == {"under_voltage", "freq_capped", "throttled", "soft_temp_limit"}
     assert {"first_tick", "by_traffic", "by_probe", "unread", "off"} <= set(get_args(leaf.NoteCode))
@@ -133,10 +132,11 @@ def test_the_power_word_is_one_optional_field_of_two_slices():
     assert "Power" in m.__all__
 
 
-def test_the_owner_records_of_the_catalog_are_seven_series_and_the_healed_route():
+def test_the_owner_records_of_the_catalog_are_six_series_and_the_healed_route():
+    """Лежащий линк шлюз не называет: пока линка нет, сказать некому, — о молчащем шлюзе говорит сервер."""
     owned = _owned()
     assert set(owned) == ALARMS | CLEARS | {"evt_gateway_tg_route_healed"}
-    assert owned["evt_gateway_link_down"]["variants"] == ["loud", "calm"]
+    assert not {"evt_gateway_link_down", "evt_gateway_link_up"} & set(_catalog())
 
 
 def test_alarms_arm_and_clears_disarm_their_series_after_delivery():
@@ -154,13 +154,6 @@ def test_only_the_access_breaking_alarms_mail_at_once_and_no_clear_mails():
     mailed = {k for k, v in owned.items() if v.get("mail_now")}
     assert mailed == MAIL_NOW
     assert not any(owned[k].get("mail_now") or owned[k].get("escalate") for k in CLEARS)
-    assert "mail_now" not in owned["evt_gateway_link_down"].get("variant", {}).get("calm", {}), \
-        "тихий вариант тревоги линка потерял письмо «сразу»"
-
-
-def test_the_quiet_link_alarm_differs_only_by_its_sound():
-    rec = _owned()["evt_gateway_link_down"]
-    assert rec["urgency"] == "critical" and rec["variant"]["calm"] == {"urgency": "normal"}
 
 
 def test_the_state_record_of_the_registry_is_local_and_out_of_backups():

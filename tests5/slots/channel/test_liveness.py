@@ -2,8 +2,8 @@
 `slots.liveness`): на связи ли шлюз, когда был, каким выпуском; что меняется, когда шлюз замолчал; мёртвые сессии
 снимает такт живости; байты канала не идут в счёт трафика пользователей.
 
-Событий живости у слотов нет: окно живости, серии и переключение — у маршрутизации; каталог за слотами
-событий о связи не называет.
+Окно живости, серии и переключение — у маршрутизации; у слотов о связи шлюза — только «шлюз молчит» и отбой (своя
+проверка — `test_silent.py`).
 
 Цена ошибки: карточка показывает «на связи» шлюз, у которого линк давно без рукопожатия (или «не на связи» —
 шлюз, у которого есть сессия, а ядро просто не ответило); «последний раз на связи» обнуляется закрытием сессии —
@@ -152,7 +152,7 @@ def test_a_gateway_gone_keeps_its_last_contact(w):
     ch = w.slots.channel(1)
     assert (ch.online, ch.ever) == (False, True)
     assert ch.seen_at is not None and ch.seen_at >= seen, "«последний раз на связи» стёрт закрытием сессии"
-    assert w.events("slots").kinds() == [], "у слотов нет событий о связи шлюза"
+    assert w.events("slots").kinds() == [], "закрытие сессии само событий не даёт"
 
 
 def test_the_liveness_tick_takes_down_a_session_of_a_dead_link(w):
@@ -164,8 +164,10 @@ def test_the_liveness_tick_takes_down_a_session_of_a_dead_link(w):
     w.tick("slots.liveness")
     assert conn.closed(), "сессия мёртвого линка пережила такт живости"
     assert _gone(w)
-    # снятие сессии событий не даёт; «у интерфейса сервера I1 нет» — шаг I1 того же такта (у стенда I1 нет нигде)
-    assert [k for k in w.events("slots").kinds() if k[0] != "evt_gateway_link_i1_missing"] == []
+    # снятие сессии само событий не даёт: рукопожатие старше 5 минут — «шлюз молчит» того же такта; «у интерфейса
+    # сервера I1 нет» — шаг I1 того же такта (у стенда I1 нет нигде)
+    assert [k for k in w.events("slots").kinds() if k[0] != "evt_gateway_link_i1_missing"] == [
+        ("evt_gateway_silent", "link")]
 
 
 def test_the_liveness_tick_keeps_a_session_of_a_live_link(w):

@@ -61,7 +61,6 @@ WATCH_FALLBACK: Final = "notifications.email_fallback"
 WATCH_FROM: Final[Mapping[str, str]] = {
     "app.gateway.monitor_minutes": "app.scheduler.monitor_minutes",
     "app.monitoring.alert_streak": "app.monitoring.alert_streak",
-    "app.gateway.link_alert_loud": "app.monitoring.service_failure_alert_loud",
     "resource_alerts.enabled": "resource_alerts.enabled",
     "resource_alerts.thresholds_percent.cpu": "resource_alerts.thresholds_percent.cpu",
     "resource_alerts.thresholds_percent.ram": "resource_alerts.thresholds_percent.ram",

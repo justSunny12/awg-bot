@@ -48,6 +48,21 @@ def handshake(ctx: Ctx, iface: str) -> tuple[bool, datetime | None]:
     return True, (max(moments) if moments else None)
 
 
+class Shakes:
+    """Рукопожатия линков одного такта: каждый линк читается у службы хоста не больше раза за такт, сколько бы шагов
+    такта о нём ни спросили."""
+
+    def __init__(self, ctx: Ctx) -> None:
+        self._ctx: Final = ctx
+        self._got: dict[str, tuple[bool, datetime | None]] = {}
+
+    def of(self, iface: str) -> tuple[bool, datetime | None]:
+        got = self._got.get(iface)
+        if got is None:
+            got = self._got[iface] = handshake(self._ctx, iface)
+        return got
+
+
 def age(ctx: Ctx, at: datetime | None) -> float | None:
     return None if at is None else (ctx.clock.now() - at).total_seconds()
 
@@ -147,4 +162,4 @@ def channel(ctx: Ctx, sess: Sess | None, row: SlotRow) -> Channel:
         fault=record.fault_of(ctx, slot), bot_heard=heard(snap))
 
 
-__all__ = ["ATTN_MAX", "FRESH_S", "SKEW_S", "age", "bots", "channel", "handshake", "heard"]
+__all__ = ["ATTN_MAX", "FRESH_S", "SKEW_S", "Shakes", "age", "bots", "channel", "handshake", "heard"]

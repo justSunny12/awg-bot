@@ -8,7 +8,7 @@
 - `registry.py` — живые сессии по слотам, вытеснение второй сессией;
 - `inbound.py` — обычная сессия: открытие, порядок первых слов, раздача слов (`Words`, `Rider`), закрытие;
 - `join.py` — сессия сопряжения (`Pairing`); `line.py` — «голая карточка»; `deliver.py` — слово `role`; `facts.py`
-  — канал чтением; `record.py` — записи о сессии в базе;
+  — канал чтением; `record.py` — записи о сессии в базе; `silent.py` — «шлюз молчит» и отбой, шаг такта живости;
 - `calls.py` — вызов агента шлюза через сервер: слово `call` живой сессии слота, ожидание `ret`.
 
 **Как тест подаёт соединение слушателю.** Транспорт — аргумент сборки (`slots.build.build(…, transport=…)`, части —
@@ -37,7 +37,7 @@ from awgbot.agent.kernel.sched import Job, Task
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots import jobs as slot_jobs
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.channel import deliver, facts, record
+from awgbot.agent.slots.channel import deliver, facts, record, silent
 from awgbot.agent.slots.channel.calls import Calls
 from awgbot.agent.slots.channel.inbound import emit
 from awgbot.agent.slots.channel.registry import Registry
@@ -55,6 +55,9 @@ log = logging.getLogger("awgbot.agent.slots")
 RIDER_FAMILIES: Final = frozenset({"upd", "restore"})
 DEAD_S: Final = 600                     # с — рукопожатие линка старше (или не было): сессии не быть
 DELIVER_EVERY: Final = 4                # тактов живости между сверками доставки
+# тактов живости между суждениями «шлюз молчит»: пороги — минуты, а при закрытых сессиях суждение — единственное
+# чтение рукопожатия за такт; раз в две минуты, а не каждые 30 с
+SILENT_EVERY: Final = 4
 
 
 class Part:
@@ -67,6 +70,7 @@ class Part:
         self._calls: Final = Calls(ctx, self._reg)
         self._server: Final = Server(ctx, transport if transport is not None else Tcp(), self._reg, self._role_to,
                                      self._calls)
+        self._silent: Final = silent.Watch(ctx)
         self._ticks = 0
 
     # ── чтения ───────────────────────────────────────────────────────────────
@@ -161,18 +165,22 @@ class Part:
 
     # ── такт живости ─────────────────────────────────────────────────────────
     def liveness(self) -> Moment | None:
-        """Порядок прежнего такта: состав слушателей → сессии → роли → каждый четвёртый такт сверка доставки
+        """Порядок такта: состав слушателей → сессии → роли → каждый четвёртый такт, начиная с первого, молчание шлюзов
+        (`silent`) → каждый четвёртый такт сверка доставки
         (документ, затем фиды, службы соседей, свои списки) и «последний раз на связи». Сроки смены ключей и заявок
         и I1 — шаги над хостом, свой такт (`jobs.TERMS`). Сбой шага — строка журнала, следующие шаги идут."""
         p = self._ctx.parts
         self._ticks += 1
         self._server.poke()
-        self._step("сессии", self._sweep)
+        shakes = facts.Shakes(self._ctx)                  # одно чтение рукопожатия линка на такт
+        self._step("сессии", lambda: self._sweep(shakes))
         self._step("роли", lambda: self.role(None))
+        if (self._ticks - 1) % SILENT_EVERY == 0:         # первый такт процесса — уже суждение (отсчёт его)
+            self._step("молчание шлюзов", lambda: self._silent.tick(self._reg.lives(), shakes))
         if self._ticks % DELIVER_EVERY == 0:
             self._step("сверка доставки документа", lambda: p.cfg.deliver(None))
             self._step("сверка доставок шлюзу", lambda: p.gw.deliver(None))
-            self._step("время связи", self._seen)
+            self._step("время связи", lambda: self._seen(shakes))
         return None
 
     def _step(self, what: str, fn: Callable[[], object]) -> None:
@@ -181,7 +189,7 @@ class Part:
         except Exception as e:                            # noqa: BLE001 — шаг такта не роняет прочие
             log.warning("slots: такт живости — %s: %s", what, e)
 
-    def _sweep(self) -> None:
+    def _sweep(self, shakes: facts.Shakes) -> None:
         """Сессии снятых слотов (уход записи устройства, снятие) и сессии мёртвых линков — прочь; сессии сопряжения
         заявок, которых больше нет, — тоже."""
         c = self._ctx
@@ -196,7 +204,7 @@ class Part:
                 continue
             if sess.kind != "slot" or not sess.opened:
                 continue
-            known, at = facts.handshake(c, row.link_if)
+            known, at = shakes.of(row.link_if)
             hs_age = facts.age(c, at)
             if known and (hs_age is None or hs_age > DEAD_S):
                 log.info("slots: линк слота %s мёртв (рукопожатие %s) — сессия канала закрыта", sess.slot,
@@ -209,7 +217,7 @@ class Part:
                 if sess.slot not in listen:
                     sess.close()
 
-    def _seen(self) -> None:
+    def _seen(self, shakes: facts.Shakes) -> None:
         c = self._ctx
         fresh: list[int] = []
         for sess in self._reg.all():
@@ -218,7 +226,7 @@ class Part:
             row = c.store.rows.get(sess.slot)
             if row is None:
                 continue
-            known, at = facts.handshake(c, row.link_if)
+            known, at = shakes.of(row.link_if)
             hs_age = facts.age(c, at)
             if known and hs_age is not None and hs_age <= facts.FRESH_S:
                 fresh.append(sess.slot)
@@ -230,4 +238,4 @@ class Part:
         return self._server.listening()
 
 
-__all__ = ["DEAD_S", "DELIVER_EVERY", "Part", "RIDER_FAMILIES"]
+__all__ = ["DEAD_S", "DELIVER_EVERY", "Part", "RIDER_FAMILIES", "SILENT_EVERY"]

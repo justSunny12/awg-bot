@@ -43,7 +43,6 @@ def _good_temp(s): s.temp_mc = 50_000
 
 
 SERIES: dict[str, tuple[Callable, Callable, str, str, str]] = {
-    "link": (_bad_link, _good_link, "evt_gateway_link_down", "loud", "evt_gateway_link_up"),
     "egress": (_bad_egress, _good_egress, "evt_gateway_uplink_down", "", "evt_gateway_uplink_up"),
     "plumbing": (_bad_plumbing, _good_plumbing, "evt_gateway_plumbing_broken", "", "evt_gateway_plumbing_restored"),
     "lan": (_bad_lan, _good_lan, "evt_gateway_transit_broken", "", "evt_gateway_transit_restored"),
@@ -179,61 +178,20 @@ def test_an_armed_series_survives_a_restart(tmp_path):
 
 # ── линк ─────────────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("loud, variant", [(True, "loud"), (False, "calm")])
-def test_the_link_alarm_takes_its_sound_from_the_setting(tmp_path, loud, variant):
-    st, scene = mon_stand(tmp_path, settings={"app.gateway.link_alert_loud": loud})
-    warm(st, scene)
-    _bad_link(scene)
-    ticks(st, scene, 2)
-    assert st.events.kinds() == [("evt_gateway_link_down", variant)]
-
-
-def test_the_sound_of_the_link_alarm_follows_a_changed_setting(tmp_path):
-    st, scene = mon_stand(tmp_path)
-    warm(st, scene)
-    st.conf.change("app.gateway.link_alert_loud", False)
-    _bad_link(scene)
-    ticks(st, scene, 2)
-    assert st.events.kinds() == [("evt_gateway_link_down", "calm")]
-
-
-@pytest.mark.parametrize("variant", ["loud", "calm"])
-def test_both_variants_arm_the_one_link_series(tmp_path, variant):
+def test_a_dead_link_is_not_the_gateway_s_word(tmp_path):
+    """О лежащем линке шлюз не говорит: пока линка нет, сказать некому, — о молчащем шлюзе говорит сервер."""
     st, scene = mon_stand(tmp_path)
     warm(st, scene)
     _bad_link(scene)
-    ticks(st, scene, 2)
-    ack(st, ARMED, "evt_gateway_link_down", variant, {})
-    st.events.clear()
-    ticks(st, scene, 2)
-    assert st.events.kinds() == [], f"доставка варианта {variant} не взвела серию линка"
-
-
-def test_the_link_streak_has_its_own_length(tmp_path):
-    st, scene = mon_stand(tmp_path, settings={"app.gateway.link_alert_streak": 3})
-    scene.streak = 1
-    warm(st, scene)
-    _bad_link(scene)
-    ticks(st, scene, 2)
-    assert st.events.kinds() == [], "серия линка взяла общую длину"
-    tick(st, scene)
-    assert [k for k, _ in st.events.kinds()] == ["evt_gateway_link_down"]
+    ticks(st, scene, 4)
+    _good_link(scene)
+    ticks(st, scene, 4)
+    assert not [k for k, _ in st.events.kinds() if k.startswith("evt_gateway_link")]
 
 
 # (роль от сервера, есть ли другие шлюзы по словам сервера, нужен ли хвост «РФ-доступ не работает»)
 RF = [("active", None, True), ("active", False, True), ("active", True, False), ("standby", False, False),
       (None, None, False)]
-
-
-@pytest.mark.parametrize("role, standby, rf", RF)
-def test_the_dead_link_alarm_names_rf_access_only_when_this_gateway_carries_it_alone(tmp_path, role, standby, rf):
-    st, scene = mon_stand(tmp_path)
-    scene.role, scene.standby = role, standby
-    warm(st, scene)
-    _bad_link(scene)
-    ticks(st, scene, 2)
-    (alarm,) = st.events.of("evt_gateway_link_down")
-    assert bool(alarm.fields.get("rf_down")) is rf, f"роль {role}, другие шлюзы {standby}: {alarm.fields}"
 
 
 @pytest.mark.parametrize("role, standby, rf", RF)
@@ -250,7 +208,6 @@ def test_the_egress_alarm_names_rf_access_only_when_this_gateway_carries_it_alon
 # ── замера нет — счётчики стоят ──────────────────────────────────────────────
 
 NONE: dict[str, Callable] = {
-    "link": lambda s: setattr(s, "link_state", "unknown"),
     "kernels": lambda s: setattr(s, "kernels_total", None),
     "power": lambda s: setattr(s, "throttled", None),
     "temp": lambda s: setattr(s, "temp_mc", None),

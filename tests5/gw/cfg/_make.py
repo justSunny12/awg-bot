@@ -90,7 +90,7 @@ ROLLBACK_FAILED = "evt_gateway_uplink_rollback_failed"
 # ── соседи ────────────────────────────────────────────────────────────────────
 # настройки наблюдения шлюза по умолчанию объявлений (`doc.WATCH_KEYS`)
 WATCH_DEFAULTS: Mapping[str, Any] = {
-    "app.gateway.monitor_minutes": 3, "app.monitoring.alert_streak": 5, "app.gateway.link_alert_loud": True,
+    "app.gateway.monitor_minutes": 3, "app.monitoring.alert_streak": 5,
     "resource_alerts.enabled": True, "resource_alerts.thresholds_percent.cpu": 80,
     "resource_alerts.thresholds_percent.ram": 80, "resource_alerts.thresholds_percent.disk": 80,
     "app.gateway.temp_alert_c": 75, "notifications.email_fallback": False, "app.timezone": ""}

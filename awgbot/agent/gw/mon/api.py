@@ -35,9 +35,8 @@
   поля сервер прочёл бы как «ждущих нет»);
 - адаптер включён и отметка есть — свой канал: `attn` в снимок не кладётся.
 
-Серии и события: `link` (`evt_gateway_link_down` вариант `loud`/`calm` по `app.gateway.link_alert_loud`, хвост
-`rf_down` — шлюз активный и сервер не сказал о другом шлюзе; `evt_gateway_link_up`), `egress`
-(`evt_gateway_uplink_down` с тем же хвостом `rf_down` / `_up`), `plumbing` (`evt_gateway_plumbing_broken` /
+Серии и события: `egress` (`evt_gateway_uplink_down` с хвостом `rf_down` — шлюз активный и сервер не сказал о
+другом шлюзе / `_up`), `plumbing` (`evt_gateway_plumbing_broken` /
 `_restored`, до трёх проверок, без мягких групп и без выхода наружу), `lan` (`evt_gateway_transit_broken` /
 `_restored`), `kernels` (`evt_health_kernel_module_missing` / `_restored`), `power` (`evt_health_power_low` /
 `_restored`), `temp` (`evt_health_overheat` / `_cleared`); разовое — `evt_gateway_tg_route_healed`. Правило серии —
@@ -45,7 +44,7 @@
 настройки `app.monitoring.alert_streak`). Первый замер процесса идёт в счёт (счётчики серий лежат в базе и
 переживают перезапуск); замера нет — счётчики стоят; у `plumbing` и `lan` замера нет и тогда, когда по группе ничего
 не узнано (все её проверки этого такта — «не проверено»; статика модуля из кэша не в счёт), — отбоя по молчанию
-службы хоста нет. Счётчики линка не прочитаны — улики выхода наружу не трогаются (вердикт прежний). Письмом «сразу» (`mail_now`) — `link`, `egress`,
+службы хоста нет. Счётчики линка не прочитаны — улики выхода наружу не трогаются (вердикт прежний). Письмом «сразу» (`mail_now`) — `egress`,
 `plumbing`, `power`, `temp`; прочие — по эскалации каталога.
 """
 from __future__ import annotations

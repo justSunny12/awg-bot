@@ -31,7 +31,7 @@ def test_the_watch_section_carries_the_server_values_under_the_gateway_keys(w):
     d = _doc(w)
     assert d.watch is not None and set(d.watch) == set(doc.WATCH_KEYS)
     assert d.watch["app.gateway.monitor_minutes"] == 7, "период замера шлюза — не опрос сервера"
-    assert d.watch["app.gateway.link_alert_loud"] is False, "громкость тревоги линка — не громкость простоя"
+    assert "app.gateway.link_alert_loud" not in d.watch, "о лежащем линке говорит сервер — звук шлюзу не нужен"
     assert d.watch["resource_alerts.thresholds_percent.cpu"] == 91 and d.watch["app.gateway.temp_alert_c"] == 66
     assert d.watch["notifications.email_fallback"] is True
     assert d.watch["app.timezone"] == "Europe/Moscow"

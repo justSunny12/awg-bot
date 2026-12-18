@@ -9,4 +9,4 @@ from awgbot.proto import events_load
 def test_every_series_record_has_dedup_in_the_shipped_catalog():
     cat = events_load.catalog()
     kinds = [k for pair in STREAK_EVENTS.values() for k in pair]
-    assert len(kinds) == 14 and [k for k in kinds if cat[k].resolved("").dedup is None] == []
+    assert len(kinds) == 12 and [k for k in kinds if cat[k].resolved("").dedup is None] == []

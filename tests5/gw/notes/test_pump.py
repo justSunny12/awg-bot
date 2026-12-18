@@ -18,7 +18,7 @@ from tests5.service.notify.test_eventq_delivery import Watched
 
 from ._kit import ROLLED, SWITCHED, WAIT_S, Stand
 
-DOWN = "evt_gateway_link_down"                   # gw.mon: без срока, со звуком
+DOWN = "evt_gateway_uplink_down"                 # gw.mon: без срока, со звуком
 
 
 @pytest.fixture
@@ -40,14 +40,14 @@ def test_nothing_goes_before_a_plain_session_opens(s):
 
 
 def test_a_row_goes_as_a_note_with_its_key_age_term_and_fields(s):
-    down = s.emit(DOWN, "calm", fields={"rf_down": True})
+    down = s.emit(DOWN, "", fields={"rf_down": True})
     s.q.clock.shift(seconds=90)
     switched = s.emit(SWITCHED, quiet=True)
     s.q.clock.shift(seconds=30)
     s.open()
     first, second = s.channel.sent
     row = s.q.queue._outbox.get(down)
-    assert (first["n"], first["at"], first["kind"], first["variant"]) == (down, row.at, DOWN, "calm")
+    assert (first["n"], first["at"], first["kind"], first["variant"]) == (down, row.at, DOWN, "")
     assert first["fields"] == {"rf_down": True} and first["age"] == 120
     assert "left" not in first and first["quiet"] is False, "строка без срока ушла со сроком или без звука"
     assert (second["n"], second["age"], second["left"], second["quiet"]) == (switched, 30, 24 * 3600 - 30, True)

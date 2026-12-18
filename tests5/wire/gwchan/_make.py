@@ -40,7 +40,7 @@ def zblob(domains: str = "a.example.org\n", nets: str = "198.51.100.0/24\n") -> 
 
 # раздел наблюдения: все ключи `doc.WATCH_KEYS` значениями своего вида
 WATCH: dict[str, Any] = {
-    "app.gateway.monitor_minutes": 5, "app.monitoring.alert_streak": 4, "app.gateway.link_alert_loud": False,
+    "app.gateway.monitor_minutes": 5, "app.monitoring.alert_streak": 4,
     "resource_alerts.enabled": True, "resource_alerts.thresholds_percent.cpu": 90,
     "resource_alerts.thresholds_percent.ram": 85, "resource_alerts.thresholds_percent.disk": 70,
     "app.gateway.temp_alert_c": 70, "notifications.email_fallback": True, "app.timezone": "Asia/Yekaterinburg"}
@@ -139,8 +139,8 @@ def _bodies() -> dict[str, Callable[[], dict[str, Any]]]:
         "rst_done": lambda: {"id": "abc123", "ok": False, "why": reasons.pack_reason("rst", reasons.Reason("rate", n=60))},
         "call": lambda: {"id": HEX16, "req": '{"jsonrpc":"2.0","id":7,"method":"gw.channel.state","params":{}}'},
         "ret": lambda: {"id": HEX16, "resp": '{"jsonrpc":"2.0","id":7,"result":{}}'},
-        "note": lambda: {"n": 7, "at": MOMENT, "age": 30, "left": 86000, "kind": "evt_gateway_link_down",
-                         "variant": "calm", "fields": {"rf_down": True}, "quiet": True},
+        "note": lambda: {"n": 7, "at": MOMENT, "age": 30, "left": 86000, "kind": "evt_gateway_uplink_down",
+                         "variant": "", "fields": {"rf_down": True}, "quiet": True},
         "note_ack": lambda: {"n": 7, "at": MOMENT, "ok": False, "why": "full"},
     }
 

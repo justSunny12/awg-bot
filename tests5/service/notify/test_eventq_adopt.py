@@ -28,7 +28,7 @@ from .test_eventq_delivery import Watched
 
 FOREIGN = ("gw.rekey",)
 SWITCHED = "evt_gateway_link_keys_switched"     # модуль gw.rekey: несрочное, без полей и нити
-UP = "evt_gateway_link_up"                       # модуль gw.mon — не назван сборкой
+UP = "evt_gateway_uplink_up"                     # модуль gw.mon — не назван сборкой
 OWN = "evt_gateway_link_keys_failed"             # своё событие сервера
 BROKEN = "evt_gateway_plumbing_broken"           # модуль gw.mon: поле-перечень `checks`
 HOT = "evt_health_overheat"                      # модуль gw.mon: срочное, письмо через 15 минут без подтверждения

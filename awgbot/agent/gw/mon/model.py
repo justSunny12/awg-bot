@@ -28,7 +28,7 @@ QUIET_UNKNOWN: Final[tuple[Group, ...]] = ("svc", "own", "ssh")          # «н�
 # ── монитор ──────────────────────────────────────────────────────────────────
 EgressBy = Literal["traffic", "probe", "cache"]          # чем доказан выход наружу
 ThrottleCode = Literal["under_voltage", "freq_capped", "throttled", "soft_temp_limit"]   # биты слова питания платы
-Series = Literal["link", "egress", "plumbing", "lan", "kernels", "power", "temp"]
+Series = Literal["egress", "plumbing", "lan", "kernels", "power", "temp"]
 
 
 @dataclass(frozen=True)
@@ -83,20 +83,18 @@ class Hardware:
 
 
 # ── настройки ────────────────────────────────────────────────────────────────
-# период замера, громкость тревоги линка и порог температуры на шлюзе задаёт сервер AWG (раздел наблюдения
+# период замера и порог температуры на шлюзе задаёт сервер AWG (раздел наблюдения
 # документа: `wire.gwchan.doc.WATCH_KEYS`) — операцией настроек шлюза они не пишутся. Порог температуры
 # объявляет и сервер (`slots.model`): там его правит администратор, один на все шлюзы
 _GW: Final = "agent/gateways.yaml"
 MONITOR_MINUTES: Final = Setting("app.gateway.monitor_minutes", 3, Limits("int", 1, 1440, unit="min"), _GW)
-LINK_ALERT_LOUD: Final = Setting("app.gateway.link_alert_loud", True, Limits("bool"), _GW)
 TEMP_ALERT_C: Final = Setting("app.gateway.temp_alert_c", 75, Limits("int", 40, 100, unit="c"), _GW,
                               settable=True)
-LINK_ALERT_STREAK: Final = Setting("app.gateway.link_alert_streak", 2, Limits("int", 1), _GW)
 EGRESS_ALERT_STREAK: Final = Setting("app.gateway.egress_alert_streak", 2, Limits("int", 1), _GW)
 EGRESS_TARGETS: Final = Setting("app.gateway.egress_targets", ("77.88.8.8", "8.8.8.8"), Limits("list"), _GW)
 EGRESS_PORT: Final = Setting("app.gateway.egress_port", 53, Limits("int", 1, 65535), _GW)
 EGRESS_IDLE_MULTIPLIER: Final = Setting("app.gateway.egress_idle_multiplier", 4, Limits("int", 0), _GW)
-SETTINGS: Final = (MONITOR_MINUTES, LINK_ALERT_LOUD, TEMP_ALERT_C, LINK_ALERT_STREAK, EGRESS_ALERT_STREAK,
+SETTINGS: Final = (MONITOR_MINUTES, TEMP_ALERT_C, EGRESS_ALERT_STREAK,
                    EGRESS_TARGETS, EGRESS_PORT, EGRESS_IDLE_MULTIPLIER)
 
 POWER_STREAK: Final = 2                          # серия питания — короткая
@@ -105,6 +103,6 @@ EGRESS_RETURN_BYTES: Final = 4096                # улика «ответы и�
 PUSH_GAP_S: Final = 2                            # снимок серверу — не чаще (механизм ядра `MIN_WAKE_GAP_S`)
 
 __all__ = ["PUSH_JOB", "EGRESS_ALERT_STREAK", "EGRESS_IDLE_MULTIPLIER", "EGRESS_PORT", "EGRESS_PROBE_S",
-           "EGRESS_RETURN_BYTES", "EGRESS_TARGETS", "EgressBy", "Hardware", "Health", "LINK_ALERT_LOUD",
-           "LINK_ALERT_STREAK", "MONITOR_MINUTES", "Module", "POWER_STREAK", "PUSH_GAP_S", "Power",
+           "EGRESS_RETURN_BYTES", "EGRESS_TARGETS", "EgressBy", "Hardware", "Health",
+           "MONITOR_MINUTES", "Module", "POWER_STREAK", "PUSH_GAP_S", "Power",
            "QUIET_UNKNOWN", "SETTINGS", "SOFT_GROUPS", "Series", "TEMP_ALERT_C", "ThrottleCode"]

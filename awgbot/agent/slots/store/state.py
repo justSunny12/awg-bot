@@ -32,7 +32,7 @@ SlotKey = Literal[
     "gwcfg_token_failed_told",
     # канал: сессия, снимок, ответы шлюза, доставки
     "gwlink_session", "gwlink_seen", "gwlink_snap", "gwlink_snap_rev", "gwlink_snap_at", "gwlink_snap_ts",
-    "gwlink_error", "gwlink_line", "gwlink_unread_told", "gwlink_srv_ep", "gwlink_lists", "gwlink_svc",
+    "gwlink_error", "gwlink_line", "gwlink_unread_told", "gwlink_silent", "gwlink_srv_ep", "gwlink_lists", "gwlink_svc",
     "gwlink_peer_svc", "gwlink_own_upto", "gwlink_own_ack", "gwlink_own_rej", "gwlink_i1",
     # смена ключей линка
     "gwlink_rekey", "gwlink_rekey_cancel",
@@ -52,6 +52,8 @@ SLOT_KEYS: Final[Mapping[SlotKey, Literal["slot", "device"]]] = {
     "gwcfg_uplink_err": DEVICE, "gwcfg_env_err": DEVICE, "gwcfg_token_failed_told": DEVICE,
     "gwlink_session": DEVICE, "gwlink_seen": DEVICE, "gwlink_snap": DEVICE, "gwlink_snap_rev": DEVICE,
     "gwlink_snap_at": DEVICE, "gwlink_snap_ts": DEVICE, "gwlink_error": DEVICE, "gwlink_unread_told": DEVICE,
+    # «шлюз молчит» сказано — о стоящем на шлюзе: новое устройство молчания прежнего не наследует
+    "gwlink_silent": DEVICE,
     "gwlink_srv_ep": DEVICE, "gwlink_lists": DEVICE, "gwlink_svc": DEVICE, "gwlink_peer_svc": DEVICE,
     "gwlink_own_upto": DEVICE, "gwlink_own_ack": DEVICE, "gwlink_own_rej": DEVICE,
     # план довоза I1 — с устройством: новое устройство неудач прежнего не наследует

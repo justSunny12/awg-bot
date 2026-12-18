@@ -13,7 +13,7 @@ import pytest
 from tests5.kit import Catalog
 from tests5.kit.events import CATALOG_PATH
 
-OWNED = {"evt_gateway_config_drift", "evt_gateway_config_drift_cleared",
+OWNED = {"evt_gateway_config_drift", "evt_gateway_config_drift_cleared", "evt_gateway_heard", "evt_gateway_silent",
          "evt_gateway_installed", "evt_gateway_join_failed", "evt_gateway_join_progress", "evt_gateway_line_back",
          "evt_gateway_line_other", "evt_gateway_link_i1_missing", "evt_gateway_link_port_changed_outside",
          "evt_gateway_notices_unread", "evt_gateway_rekey_done",
@@ -95,7 +95,9 @@ def test_the_notices_unread_counts():
 
 
 def test_the_module_emits_exactly_its_records_and_tells_the_i1_once():
-    """Перечень выпуска модуля (`slots/events.py`) — ровно его записи каталога; «один раз» — отметка I1."""
+    """Перечень выпуска модуля (`slots/events.py`) — ровно его записи каталога; «один раз» — отметка I1 и «шлюз
+    молчит» на эпизод."""
     from awgbot.agent.slots import events as slots_events
     assert set(slots_events.EMITS) == OWNED
-    assert set(slots_events.ONCE) == {"slots.i1_none_told"}
+    assert set(slots_events.ONCE) == {"slots.i1_none_told", "slots.silent_told"}
+    assert _raw("evt_gateway_silent").get("once") == "slots.silent_told"

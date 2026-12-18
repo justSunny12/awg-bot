@@ -90,6 +90,13 @@ def replacing(ctx: Ctx, slot: int) -> bool:
     return head is not None and head.kind in ("replace", "same") and head.state in PAIRING
 
 
+def pairing(ctx: Ctx, slot: int) -> bool:
+    """Идёт сопряжение слота любого вида (новое устройство, замена, повтор того же): ключи ещё не зафиксированы."""
+    from awgbot.agent.slots.join._rec import PAIRING        # здесь: `_rec` сам импортирует этот модуль
+    head = ctx.store.state.join_head(int(slot))
+    return head is not None and head.state in PAIRING
+
+
 def label_norm(text: str) -> str:
     """Подпись, как её прислал человек: пробелы схлопнуты, не длиннее `LABEL_KEEP`, «-» и «—» — без подписи."""
     got = " ".join(str(text).split())[:LABEL_KEEP].strip()
@@ -136,4 +143,4 @@ def ref_of(ctx: Ctx, slot: int) -> dict[str, object]:
 
 
 __all__ = ["CONF", "LABEL_KEEP", "base_link", "base_link_put", "device_name", "device_names", "first", "label_norm", "later", "link_name",
-           "no_slot", "ref", "ref_of", "replacing", "row_of", "to_slot", "usable"]
+           "no_slot", "pairing", "ref", "ref_of", "replacing", "row_of", "to_slot", "usable"]

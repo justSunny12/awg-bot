@@ -3,7 +3,7 @@
 Действия после доставки `gw.mon.streak_armed` / `gw.mon.streak_disarmed` взводят и снимают «взведено» серии:
 тревога считается сказанной только по факту доставки. Оба — `Ack.eager`: у шлюза без своего канала к
 администратору (до /start или бот не работает) подтверждать некому, и тревога, не взведённая выпуском, выпускалась бы
-каждым тактом; повтор безвреден. Серию действие узнаёт по виду события (вариант у тревоги линка — только звук).
+каждым тактом; повтор безвреден. Серию действие узнаёт по виду события.
 """
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from typing import Final, Mapping
 from awgbot.agent.gw.mon.model import Series
 from awgbot.agent.gw.mon.store import Store
 from awgbot.agent.kernel.events import Ack, Row
-from awgbot.proto.events import (evt_gateway_link_down, evt_gateway_link_up, evt_gateway_plumbing_broken,
-                                 evt_gateway_plumbing_restored, evt_gateway_tg_route_healed,
+from awgbot.proto.events import (evt_gateway_plumbing_broken, evt_gateway_plumbing_restored,
+                                 evt_gateway_tg_route_healed,
                                  evt_gateway_transit_broken, evt_gateway_transit_restored, evt_gateway_uplink_down,
                                  evt_gateway_uplink_up, evt_health_kernel_module_missing,
                                  evt_health_kernel_module_restored, evt_health_overheat, evt_health_overheat_cleared,
@@ -24,7 +24,6 @@ log = logging.getLogger("awgbot.agent.gw.mon")
 
 # серия → (событие тревоги, событие отбоя)
 STREAK_EVENTS: Final[Mapping[Series, tuple[str, str]]] = {
-    "link": (evt_gateway_link_down, evt_gateway_link_up),
     "egress": (evt_gateway_uplink_down, evt_gateway_uplink_up),
     "plumbing": (evt_gateway_plumbing_broken, evt_gateway_plumbing_restored),
     "lan": (evt_gateway_transit_broken, evt_gateway_transit_restored),
