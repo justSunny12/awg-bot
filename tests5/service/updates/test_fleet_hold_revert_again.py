@@ -73,3 +73,19 @@ def test_a_hello_does_not_resend_a_revert_of_another_run(make):
     before = store.gw(1)
     assert _reverts(rider(u.st).opened(1, NEWER)) == [], "откат удержания другого хода повторён"
     assert store.gw(1) == before
+
+
+def test_a_fresh_hand_in_after_the_rollback_gets_its_own_resent_term(make):
+    """Откат удержания, уже повторённый приветствием в идущем откате (`resent`), сдан после отката заново и снова не
+    дошёл: повтор приветствием даёт срок от себя — «откат не удался» не раньше срока от этого повтора."""
+    u = _rolled(make)
+    store = Store(u.st.kernel)
+    store.gw_put(1, {**store.gw(1), "state": "done", "resent": "c1", "at": moment(T0 - timedelta(hours=1))})
+    u.st.tick(JOB)                                       # пропавший посреди отката вернулся — откат сдан заново
+    assert store.gw(1)["state"] == "reverting" and not store.gw(1).get("pending")
+    u.st.clock.shift(minutes=25)
+    assert _reverts(rider(u.st).opened(1, NEWER)), "приветствие не повторило откат"
+    assert store.gw(1)["at"] == moment(u.st.clock.now()), "повтор новой сдачи не дал срока от себя"
+    u.st.clock.shift(minutes=6)
+    u.st.tick(JOB)
+    assert store.gw(1)["state"] == "reverting", "откат признан неудачным по сроку прежней сдачи"

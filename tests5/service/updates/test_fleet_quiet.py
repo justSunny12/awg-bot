@@ -24,7 +24,7 @@ from awgbot.agent.updates._fleet.state import gw
 from awgbot.agent.updates.store import CHECKED, RUN, Store
 from tests5.kit import T0
 
-from ._make import NEWER, OLDER, VERSION, Gw, accept_apply, moment, rider, upd_ack
+from ._make import NEWER, OLDER, VERSION, Gw, accept_apply, bare, moment, rider, upd_ack
 
 JOB = "updates.fleet"
 
@@ -197,7 +197,8 @@ def test_a_gateway_gone_mid_command_outside_holds_a_run_started_meanwhile(make, 
 
 
 def test_a_handed_in_revert_after_the_server_holds_the_run_while_the_gateway_is_online(make):
-    """Сданный возврат вслед за сервером у шлюза на связи держит ход до ответа; ответ `reverted` — ход идёт дальше."""
+    """Сданный возврат вслед за сервером у шлюза на связи держит ход до ответа (причина стоянки — версия, на которую
+    он возвращается); ответ `reverted` — ход идёт дальше."""
     u, first, _word, _sent = _first_of_two(make, "back")
     accept_apply(u.p)
     assert u.api.fleet_start("v" + NEWER)
@@ -206,6 +207,7 @@ def test_a_handed_in_revert_after_the_server_holds_the_run_while_the_gateway_is_
         "ход пошёл, пока шлюз возвращается вслед за сервером"
     wait = u.api.plan().wait
     assert wait is not None and wait.why == "outside" and wait.slot == first
+    assert bare(wait.target) == VERSION, f"причина стоянки называет не версию возврата: {wait.target!r}"
     (_s, body), = u.p.fleet.words("upd_revert")
     upd_ack(u.st, first, body, "reverted", version=VERSION)
     u.p.fleet.gws[first].version = VERSION
