@@ -99,6 +99,8 @@ def test_the_pause_count_is_of_a_year_or_a_month_only_and_without_a_cap_it_is_th
     assert [words.pause_line(3, 5, k) for k in ("day", "week", None)] == ["", "", ""]
     assert words.pause_line(0, 0, "month") == "" and words.pause_line(0, 0, "year") == ""
     left = words.pause_line(2, 0, "month")           # потолок выключен настройкой, счёт остался — одно число
-    assert left and words.pause_line(2, 24, "month") == left + " из 24"
+    capped = words.pause_line(2, 24, "month")
+    assert left and capped.startswith(left + " ") and capped.endswith(" 24")
+    assert len(capped.split()) == len(left.split()) + 2, "между счётом и потолком не одно слово"
     assert words.pause_line(30, 0, "month") == words.pause_line(2, 0, "month").replace("2", "30")
     assert words.pause_line(0, 24, "month") != ""    # потолок есть — пустой счёт виден

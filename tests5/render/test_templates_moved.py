@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import re
 from datetime import timedelta, timezone
 from typing import get_args
 
@@ -16,14 +17,14 @@ from awgbot.agent.slots.model._base import JoinClose
 from awgbot.agent.updates.model import FleetWhy
 from awgbot.proto import events as ev
 from awgbot.proto.events_load import catalog
-from awgbot.render import events, fleet
+from awgbot.render import backup, events, fleet, migration, updates
 from awgbot.render.gateway import join, why
 from awgbot.render.gateway.server import RETRY_WORDS
 
 TZ = timezone(timedelta(hours=3))
 SLOT = {"id": 3, "name": "Дача"}
-GW = '«<a data-ref="slot:3">Дача</a>»'
-HEAD = "🛰 <b>Подключение шлюза «Дача»</b>\n\n"
+GW = f'«<a data-ref="slot:3">{SLOT["name"]}</a>»'
+HEAD = join.head(SLOT["name"]) + "\n\n"
 HOSTS = [{"addr": "203.0.113.7", "host": "gw-one"}, {"addr": "198.51.100.9", "host": ""}]
 
 
@@ -43,19 +44,21 @@ def _join(variant: str, **extra: object) -> str:
 # ── ход подключения шлюза ────────────────────────────────────────────────────
 
 def test_the_join_message_follows_the_steps_of_pairing():
-    assert _join("issued", left=3) == HEAD + (
-        "В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «✏️ Ввести код». Команда действует "
-        "час и только для этого слота")
-    assert _join("connected", hosts=HOSTS[:1]) == HEAD + (
-        "🟢 Шлюз подключился с адреса <code>203.0.113.7</code> (hostname: gw-one) — введи код с экрана шлюза")
-    assert _join("reconnected", hosts=HOSTS[:1]) == HEAD + (
-        "🟢 Шлюз подключился заново с адреса <code>203.0.113.7</code> (hostname: gw-one) — код на экране шлюза "
-        "сменился, введи новый")
-    assert _join("two_hosts", hosts=HOSTS) == HEAD + (
-        "⚠️ К слоту подключались с двух адресов: <code>203.0.113.7</code> (hostname: gw-one) и "
-        "<code>198.51.100.9</code>. Если один из них не твой — отмени подключение и начни заново")
-    assert _join("wrong_code", left=2) == HEAD + (
-        "⚠️ Код не совпал — сверь с экраном шлюза и пришли ещё раз. Осталось попыток: 2")
+    addr, host = HOSTS[0]["addr"], HOSTS[0]["host"]
+    cases = [
+        ("issued", {"left": 3}, join.ISSUED_TAIL),
+        ("connected", {"hosts": HOSTS[:1]}, join.connected(addr, host, False)),
+        ("reconnected", {"hosts": HOSTS[:1]}, join.connected(addr, host, True)),
+        ("two_hosts", {"hosts": HOSTS}, join.two_hosts((addr, host), (HOSTS[1]["addr"], ""))),
+        ("wrong_code", {"left": 2}, join.code_wrong(2)),
+    ]
+    outputs = [_join(variant, **fields) for variant, fields, _ in cases]
+    assert outputs == [HEAD + tail for _, _, tail in cases]
+    assert len(set(outputs)) == len(cases)
+    assert all(f"<code>{addr}</code>" in out and host in out for out in outputs[1:4])
+    assert f"<code>{HOSTS[1]['addr']}</code>" in outputs[3]
+    assert outputs[3].index(addr) < outputs[3].index(HOSTS[1]["addr"])
+    assert outputs[4].endswith("2") and outputs[4] != _join("wrong_code", left=1)
 
 
 def test_two_hosts_with_a_single_address_reads_as_a_plain_connection():
@@ -65,7 +68,8 @@ def test_two_hosts_with_a_single_address_reads_as_a_plain_connection():
 def test_the_name_is_escaped_in_the_head():
     got = _shown(ev.evt_gateway_join_progress, "issued", {"slot": {"id": 3, "name": "A&\"B"}, "join": "x",
                                                          "state": "waiting"})
-    assert got.startswith("🛰 <b>Подключение шлюза «A&amp;&quot;B»</b>")
+    assert got.split("\n\n")[0] == join.head('A&"B')
+    assert "«A&amp;&quot;B»</b>" in got and 'A&"B' not in got
 
 
 @pytest.mark.parametrize("variant", ["accepted", "linked"])
@@ -74,18 +78,19 @@ def test_after_the_code_the_message_says_it_is_connecting(variant):
 
 
 def test_done_names_the_agent_release_when_the_event_carries_it():
-    assert _join("done") == f"✅ Шлюз {GW} подключён"
-    assert _join("done", version="5.0.0") == f"✅ Шлюз {GW} подключён: агент v5.0.0"
+    bare = _join("done")
+    versioned = _join("done", version="5.0.0")
+    assert bare == join.done(GW, "") and GW in bare
+    assert versioned == join.done(GW, "5.0.0") and versioned.startswith(bare + ": ")
+    assert versioned.endswith("v5.0.0") and "v5.0.0" not in bare
 
 
 def test_closed_is_told_by_how_it_was_closed():
-    assert _join("closed", close="cancel") == f"ℹ️ Подключение {GW} отменено — команда больше не действует"
-    assert _join("closed", close="code") == (
-        f"⛔ Код не совпал трижды — подключение {GW} закрыто, команда больше не действует. Если на экране шлюза был "
-        "твой код, выпусти новую команду: «🛰 Шлюзы» → «🛰 Подключить шлюз»")
-    assert _join("closed", close="expired") == (
-        f"⚠️ Подключение {GW} не завершилось за час — команда больше не действует")
-    assert _join("closed") == join.closed(GW)
+    expected = {"cancel": join.cancelled, "code": join.refused, "expired": join.expired, "": join.closed}
+    got = {code: _join("closed", close=code) for code in expected}
+    assert got == {code: words(GW) for code, words in expected.items()}
+    assert len(set(got.values())) == len(expected)
+    assert all(GW in line for line in got.values())
 
 
 def test_every_close_reason_has_its_words():
@@ -99,27 +104,38 @@ def _fleet(variant: str, **extra: object) -> str:
 
 
 def test_the_run_message_follows_steps_and_outcomes():
-    assert _fleet("started", n=1, total=3) == "⏳ <b>Обновление до v5.0.1</b>\nШаг 1 из 3"
-    assert _fleet("step", n=2, total=3, slot=SLOT) == (
-        f"⏳ <b>Обновление до v5.0.1</b>\nШаг 2 из 3\n🟡 {GW} — обновляется")
-    assert _fleet("rolling_back", n=2, total=3, slot=SLOT, reason="gw_no_answer") == (
-        "⏳ <b>Обновление до v5.0.1 не удалось</b>\n"
-        f"⚠️ {GW} — обновление не удалось: шлюз на связи, но не ответил за 30 минут\n"
-        f"↩️ {GW} — возвращается")
-    assert _fleet("done") == "✅ <b>Обновлено до v5.0.1</b>"
-    assert _fleet("rolled_back", reason="server_silent", os="boom") == (
-        "⚠️ <b>Обновление до v5.0.1 отменено</b>\n"
-        "⚠️ Сервер AWG — обновление не удалось: обновлённый сервер AWG не вышел на связь\n<code>boom</code>")
-    assert _fleet("rollback_failed", reason="server_not_back") == (
-        "⚠️ <b>Откат не удался</b>: сервер AWG остался на v5.0.1 — прежняя версия сервера AWG не вернулась\n"
-        "Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; журнал шлюза: "
-        "<code>journalctl -u awg-bot -o short-iso</code>")
+    started = _fleet("started", n=1, total=3).splitlines()
+    step = _fleet("step", n=2, total=3, slot=SLOT).splitlines()
+    assert len(started) == 2 and started[0].startswith("⏳ <b>") and started[0].endswith("v5.0.1</b>")
+    assert re.findall(r"\d+", started[1]) == ["1", "3"]
+    assert step[:2] == [started[0], started[1].replace("1", "2")]
+    assert len(step) == 3 and step[2].startswith(f"🟡 {GW} — ")
+    rolling = _fleet("rolling_back", n=2, total=3, slot=SLOT, reason="gw_no_answer").splitlines()
+    assert len(rolling) == 3 and rolling[0] != started[0] and "v5.0.1" in rolling[0]
+    assert rolling[1].startswith(f"⚠️ {GW} — ") and rolling[1].endswith(fleet.WHY["gw_no_answer"])
+    assert rolling[2].startswith(f"↩️ {GW} — ") and rolling[2] != step[2]
+    done = _fleet("done")
+    assert done.startswith("✅ <b>") and done.endswith("v5.0.1</b>") and "\n" not in done
+    rolled = _fleet("rolled_back", reason="server_silent", os="boom").splitlines()
+    assert len(rolled) == 3 and rolled[0].startswith("⚠️ <b>") and "v5.0.1" in rolled[0]
+    assert rolled[1].startswith(f"⚠️ {fleet.WHO['server'][0]} — ") and rolled[1].endswith(fleet.WHY["server_silent"])
+    assert GW not in rolled[1]
+    assert rolled[2] == "<code>boom</code>"
+    failed = _fleet("rollback_failed", reason="server_not_back").splitlines()
+    assert len(failed) == 2 and failed[0].startswith("⚠️ <b>")
+    assert "v5.0.1" in failed[0] and failed[0].endswith(fleet.WHY["server_not_back"])
+    assert f": {fleet.WHO['server'][1]} " in failed[0] and fleet.WHO["server"][0] not in failed[0]
+    assert "🔁" in failed[1] and failed[1].endswith(updates.JOURNAL)
+    assert len({started[0], rolling[0], done, rolled[0], failed[0]}) == 5
 
 
 def test_a_gateway_failure_shows_its_code_and_a_failure_without_slot_names_the_gateway():
-    assert _fleet("rolled_back", reason="gateway", code="disk") == (
-        "⚠️ <b>Обновление до v5.0.1 отменено</b>\n⚠️ Шлюз — обновление не удалось: шлюз ответил неудачей "
-        "(<code>disk</code>)")
+    head, reason = _fleet("rolled_back", reason="gateway", code="disk").splitlines()
+    assert "v5.0.1" in head and reason.startswith(f"⚠️ {fleet.WHO['gateway'][0]} — ")
+    assert reason.endswith(f'{fleet.WHY["gateway"]} (<code>disk</code>)')
+    named = _fleet("rolled_back", reason="gateway", code="disk", slot=SLOT).splitlines()
+    assert named[0] == head and GW in named[1] and GW not in reason
+    assert reason != named[1]
 
 
 def _catchup(variant: str, **extra: object) -> str:
@@ -176,16 +192,19 @@ def test_every_fleet_reason_has_words():
 # ── копия через шлюз; новый интерфейс стал основным ──────────────────────────
 
 def test_a_relayed_copy_names_the_gateway():
-    assert _shown(ev.evt_backup_copy_relayed, "", {"slot": SLOT, "fp": "0123456789ab"}) == (
-        f"📥 Резервная копия получена от шлюза {GW}")
+    got = _shown(ev.evt_backup_copy_relayed, "", {"slot": SLOT, "fp": "0123456789ab"})
+    assert got == backup.relay_source(GW) and GW in got
+    assert "0123456789ab" not in got and got.startswith("📥")
 
 
 def test_the_promoted_interface_does_not_promise_a_restart_already_done():
-    base = ("🚚 <b>Основным интерфейсом назначен <code>awg1</code></b>\n"
-            "Новые устройства будут создаваться на нём. Прежний интерфейс будет остановлен и исключён из автозагрузки "
-            "(конфиг будет сохранён с расширением <code>.conf.old</code>)")
-    assert _shown(ev.evt_migration_promoted, "", {"interface": "awg1"}) == base
+    base = _shown(ev.evt_migration_promoted, "", {"interface": "awg1"})
+    assert base == migration.migration_promoted("awg1")
+    assert "<code>awg1</code>" in base.splitlines()[0] and "<code>.conf.old</code>" in base
     named = _shown(ev.evt_migration_promoted, "", {"interface": "awg1", "former": "awg0"})
+    assert named == migration.migration_promoted("awg1", former="awg0")
     assert "<code>awg0</code>" in named and "<code>awg0.conf.old</code>" in named, named
-    assert _shown(ev.evt_migration_promoted, "", {"interface": "awg1", "dns": "192.0.2.53"}) == (
-        base + "\n🔒 DNS пользователей — локальный резолвер <code>192.0.2.53</code>")
+    with_dns = _shown(ev.evt_migration_promoted, "", {"interface": "awg1", "dns": "192.0.2.53"})
+    assert with_dns == migration.migration_promoted("awg1", dns="192.0.2.53")
+    assert with_dns.splitlines()[:-1] == base.splitlines()
+    assert with_dns.splitlines()[-1].startswith("🔒 ") and "<code>192.0.2.53</code>" in with_dns

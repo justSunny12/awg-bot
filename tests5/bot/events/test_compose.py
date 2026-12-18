@@ -112,15 +112,18 @@ def test_the_report_tail_is_a_link_to_the_snapshot_in_the_text_and_no_button():
     row = event("evt_backup_restore_done", fields=_restored(restore.LOST_SHOWN + 2))
     note = _note(row, more=more)
     assert 'href="https://t.me/alpha_bot?start=list-snap-abcde12345-n"' in note.text
-    assert f"и ещё {2}</a>" in note.text
+    assert plain(restore._more(restore.LOST_SHOWN + 2)).removeprefix("… ") + "</a>" in note.text
     assert [[b.text for b in r] for r in note.markup.inline_keyboard] == [[chat.HIDE]]
 
 
 def test_without_the_snapshot_the_tail_stays_text_and_within_the_limit_there_is_no_tail():
     plain_tail = _note(event("evt_backup_restore_done", fields=_restored(restore.LOST_SHOWN + 1))).text
-    assert "и ещё 1" in plain_tail and "list-snap" not in plain_tail and "<a" not in plain_tail
-    assert "и ещё" not in _note(event("evt_backup_restore_done", fields=_restored(restore.LOST_SHOWN)),
-                                more="https://t.me/alpha_bot?start=list-snap-abcde12345").text
+    assert plain_tail.endswith(plain(restore._more(restore.LOST_SHOWN + 1)))
+    assert "list-snap" not in plain_tail and "<a" not in plain_tail
+    within = _note(event("evt_backup_restore_done", fields=_restored(restore.LOST_SHOWN)),
+                   more="https://t.me/alpha_bot?start=list-snap-abcde12345").text
+    assert plain_tail.splitlines()[:-1] == within.splitlines()
+    assert "list-snap" not in within and "<a" not in within
 
 
 def test_lost_backup_files_are_an_explicit_outcome_not_a_message():

@@ -8,7 +8,7 @@ from datetime import timedelta, timezone
 
 from awgbot.proto import events as ev
 from awgbot.proto.events_load import catalog
-from awgbot.render import events
+from awgbot.render import events, firewall
 
 TZ = timezone(timedelta(hours=3))
 KIND = ev.evt_firewall_ssh_port_change
@@ -43,6 +43,9 @@ def test_the_gateway_outcomes_have_their_own_words_name_the_ports_and_escape_the
     assert done != _shown("done", {"before": 22, "after": 2222}), "шлюзу — слова сервера"
     assert "<code>check</code>" in failed and "&lt;sshd_config&gt;" in failed
     assert "None" not in done + failed and not done.endswith(".")
-    assert "шлюз:2222" in done, "без адреса цель проброса — «шлюз:порт»"
+    assert done == firewall.gateway_port_changed(22, 2222)
+    target = done.split()[-1]
+    assert target.endswith(":2222") and target != ":2222", "без адреса цель проброса всё равно названа"
     addressed = _shown("done", {"before": 22, "after": 2222, "lan_addr": "192.0.2.10"}, kind)
-    assert "<code>192.0.2.10:2222</code>" in addressed and "шлюз:2222" not in addressed
+    assert addressed == firewall.gateway_port_changed(22, 2222, "192.0.2.10")
+    assert "<code>192.0.2.10:2222</code>" in addressed and target not in addressed

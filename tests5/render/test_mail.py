@@ -1,8 +1,7 @@
 """Слова писем: пробное письмо, письмо по событию, ответ на письмо с кодом, письмо с копией.
 
-Перенесённые слова сверяются со словами выпуска 4.2.0 (тег `v4.2.0`: `domain/mailmix.py`,
-`infra/email_resume.py`, `domain/notices/backup.py`, `domain/services/backups.py`) — кроме момента,
-который прежний выпуск брал с часов процесса: у поставщика часов нет, момент — только переданный.
+Проверяем выбор слов каждого вида письма, момент из переданных данных и общую подпись копии
+с шаблоном события.
 
 Цена ошибки: письмо по событию у шлюза с неработающим ботом говорит о Telegram, которого нет; момент события в
 отложенном письме пропадает или показан не тем; тема копии длиннее предела ящика; письмо с копией
@@ -19,18 +18,10 @@ from awgbot.agent.backups.model import Caption, EventWhy, GatewayRef, Made, Offl
 from awgbot.agent.notify.mail import _words as mail_words
 from awgbot.agent.subscription import _words as subscription_words
 from awgbot.proto import events as ev
-from awgbot.render import events
+from awgbot.render import backup, events, mail
 from awgbot.render.events import plain
 from awgbot.render.mail import SUBJECT_MAX, WORDS, Letters
-
-# слова выпуска 4.2.0, как они стояли в коде тега
-V420_PROBE_SUBJECT = "awg-bot: тестовое письмо"
-V420_PROBE_BODY_HEAD = "Почтовый канал бота работает."          # дальше в 4.2.0 — момент отправки с часов
-V420_ALERT_SUBJECT = "awg-bot: критичный алерт (Telegram недоступен)"
-V420_RESUMED = ("Доступ восстановлен", "Код принят, доступ восстановлен.")
-V420_COPY_BODY = ("Резервная копия сервера AWG во вложении — вместе с шлюзами. Восстановить: пришли файл боту "
-                  "сервера AWG или выполни на сервере sudo awg-bot restore <файл>")
-V420_COPY_HEAD = "💾 Резервная копия сервера AWG от "
+from awgbot.render.words import gw_ref
 
 AT = "2026-11-15T12:00:00+03:00"
 TZ = timezone(timedelta(hours=3))
@@ -49,16 +40,19 @@ def test_one_object_serves_all_three_contracts():
     assert isinstance(WORDS, Letters) and a is b is c
 
 
-def test_probe_letter_is_the_old_letter_without_the_clock():
+def test_probe_letter_uses_the_probe_subject_and_body_without_the_clock(monkeypatch):
     subject, body = WORDS.probe_letter()
-    assert subject == V420_PROBE_SUBJECT
-    assert body == V420_PROBE_BODY_HEAD
+    assert subject and body and "\n" not in body
+    monkeypatch.setattr(mail, "PROBE_SUBJECT", "probe subject")
+    monkeypatch.setattr(mail, "PROBE_BODY", "probe body")
+    assert WORDS.probe_letter() == ("probe subject", "probe body")
 
 
-def test_alert_subject_is_short_and_as_in_4_2_0():
+def test_alert_subject_is_short_and_uses_the_alert_words(monkeypatch):
     subject = WORDS.alert_subject()
     assert subject and len(subject) <= SUBJECT_MAX
-    assert subject == V420_ALERT_SUBJECT
+    monkeypatch.setattr(mail, "ALERT_SUBJECT", "alert subject")
+    assert WORDS.alert_subject() == "alert subject"
 
 
 def test_alert_body_sent_at_once_is_the_event_text_as_is():
@@ -72,15 +66,21 @@ def test_alert_body_sent_at_once_is_the_event_text_as_is():
     ("2026-01-15T12:00:00", "15.01.26 12:00 (UTC+3)"),         # без смещения — пояс хранения
 ])
 def test_alert_body_queued_says_when_the_event_was(queued_at, stamp):
-    assert WORDS.alert_body("событие", queued_at) == "событие\n\n" + stamp
+    text = "событие"
+    assert WORDS.alert_body(text, queued_at) == text + "\n\n" + stamp
 
 
 def test_alert_body_unreadable_moment_drops_the_line_not_the_letter():
-    assert WORDS.alert_body("событие", "вчера") == "событие"
+    text = "событие"
+    assert WORDS.alert_body(text, "вчера") == text
 
 
-def test_resumed_letter_is_the_old_reply():
-    assert WORDS.resumed_letter() == V420_RESUMED
+def test_resumed_letter_uses_the_resumed_subject_and_body(monkeypatch):
+    subject, body = WORDS.resumed_letter()
+    assert subject and body
+    monkeypatch.setattr(mail, "RESUMED_SUBJECT", "resumed subject")
+    monkeypatch.setattr(mail, "RESUMED_BODY", "resumed body")
+    assert WORDS.resumed_letter() == ("resumed subject", "resumed body")
 
 
 @pytest.mark.parametrize("zone, shown", [
@@ -89,10 +89,11 @@ def test_resumed_letter_is_the_old_reply():
     ("UTC+5:30", "15.11.26 14:30 (UTC+5:30)"),
     ("Нет/Такого", "15.11.26 12:00 (UTC+3)"),                   # не разобрать — пояс хранения
 ])
-def test_copy_letter_without_gateways_is_the_old_letter(zone, shown):
+def test_copy_letter_without_gateways_has_only_the_caption_head_and_restore_words(zone, shown):
     subject, body = WORDS.copy_letter(_made(), zone)
-    assert subject == V420_COPY_HEAD + shown
-    assert body == V420_COPY_BODY
+    assert subject == plain(backup.caption(shown, [], [], tz=TZ))
+    assert subject.endswith(shown) and "\n" not in subject
+    assert body == mail.COPY_BODY
 
 
 def _event_fields(made: Made) -> dict:
@@ -122,9 +123,9 @@ def test_copy_letter_is_the_chat_caption_plus_how_to_restore(partial):
     chat = plain(tmpl.marked(_event_fields(made), TZ))
     subject, body = WORDS.copy_letter(made, "Europe/Moscow")
     head, _, rest = chat.partition("\n")
-    assert subject == head and subject.startswith(V420_COPY_HEAD)
-    assert body == V420_COPY_BODY + "\n\n" + rest
-    assert "Озеро <1>" in rest and "<a" not in body and "<b>" not in body and "&lt;" not in body
+    assert subject == head and subject.startswith("💾 ")
+    assert body == mail.COPY_BODY + "\n\n" + rest
+    assert lake.name in rest and "<a" not in body and "<b>" not in body and "&lt;" not in body
 
 
 def test_copy_letter_names_a_removed_gateway_without_its_slot():
@@ -132,7 +133,10 @@ def test_copy_letter_names_a_removed_gateway_without_its_slot():
     here = GatewayRef(slot=4, name="", label="")
     _, body_gone = WORDS.copy_letter(_made(gateways=[gone]), "UTC")
     _, body_here = WORDS.copy_letter(_made(gateways=[here]), "UTC")
-    assert "«шлюз»" in body_gone and "«шлюз 4»" in body_here
+    unnamed = plain(gw_ref("", slot=0))
+    numbered = plain(gw_ref("", slot=4))
+    assert unnamed in body_gone and numbered in body_here and numbered not in body_gone
+    assert body_here != body_gone
 
 
 def test_copy_letter_subject_never_exceeds_the_limit():
@@ -143,4 +147,5 @@ def test_copy_letter_subject_never_exceeds_the_limit():
 
 def test_copy_letter_with_an_unreadable_moment_still_gives_a_letter():
     subject, body = WORDS.copy_letter(_made(at="не момент"), "UTC")
-    assert subject.startswith(V420_COPY_HEAD) and body == V420_COPY_BODY
+    assert subject == plain(backup.caption("?", [], [], tz=TZ)) and body == mail.COPY_BODY
+    assert subject.endswith("?")

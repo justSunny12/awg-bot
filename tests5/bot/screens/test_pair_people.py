@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Awaitable, Callable
 
 from awgbot.agent.routing.model import UP_STREAK
+from awgbot.render.panel import client as client_words
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_admin as WA
@@ -87,4 +88,4 @@ async def test_short_of_the_streak_the_access_is_not_yet_working(tmp_path, monke
     зонды прошли."""
     block = await _main(tmp_path, monkeypatch, sockdir, CASES[0], UP_STREAK - 1)
     seen = catalog.load("client")["cl.main.rf"][1]
-    assert block != seen and "РФ-доступ 🟢" not in block
+    assert block != seen and f"{client_words.RF_NAME} 🟢" not in block

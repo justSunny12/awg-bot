@@ -263,6 +263,9 @@ def _conf_unreadable(d: Data) -> str:
     return conf_unreadable(shown, f"{words}: {detail}" if isinstance(detail, str) and detail else words)
 
 
+# замечание, которого не нарисовать: кода нет в таблице или данные не разобрать — код как есть
+STUB: Final = "замечание <code>{code}</code>"
+
 WORDS: Final[Mapping[str, Callable[[Data], str]]] = {
     # health
     "parts_autostart": _plain(_parts),
@@ -318,7 +321,7 @@ def remark_words(remark: object) -> str:
         return words(data)
     except Exception as e:                               # noqa: BLE001 — одно замечание не роняет сообщение
         log.warning("замечание при запуске %s не нарисовано: %s", shown, e)
-        return f"замечание <code>{html.escape(shown, quote=False)}</code>"
+        return STUB.format(code=html.escape(shown, quote=False))
 
 
 # ── сообщение ────────────────────────────────────────────────────────────────

@@ -13,11 +13,12 @@ from typing import get_args
 from awgbot.agent.settings.model import FlawWhy
 from awgbot.proto import events as ev
 from awgbot.proto.events_load import catalog
-from awgbot.render import events, notice, regional, service
+from awgbot.render import events, interface, notice, profile as profile_words, regional, service
+from awgbot.render.gateway import join
 
 TZ = timezone(timedelta(hours=3))
 SLOT = {"id": 3, "name": "Дача"}
-GW = '«<a data-ref="slot:3">Дача</a>»'
+GW = f'«<a data-ref="slot:3">{SLOT["name"]}</a>»'
 
 
 def _shown(kind: str, variant: str, fields: dict) -> str:
@@ -39,7 +40,10 @@ def test_restored_peers_list_the_devices_by_reference_with_the_rest_counted():
     head, middle, last = got.split("\n")
     assert "<code>awg0</code>" in head and not head.endswith(".")
     assert middle.endswith(".")
-    assert last.endswith('<a data-ref="device:40">Ноут&lt;1&gt;</a> и ещё 2')
+    device = '<a data-ref="device:40">Ноут&lt;1&gt;</a>'
+    assert got == interface.config_restored("awg0", [device], 3)
+    assert device in last and last.endswith("2")
+    assert last != interface.config_restored("awg0", [device], 1).splitlines()[-1]
 
 
 def test_restored_without_names_ends_on_the_middle_line_without_a_period():
@@ -50,10 +54,14 @@ def test_restored_without_names_ends_on_the_middle_line_without_a_period():
 def test_the_gateway_line_names_who_updates_and_to_what():
     gw = _shown(ev.evt_gateway_line_other, "gateway", {"slot": SLOT, "version": "5.0.0", "need": "6.0.0"})
     server = _shown(ev.evt_gateway_line_other, "server", {"slot": SLOT, "version": "7.0.0", "need": "7.0.0"})
-    assert GW in gw and "v5.0.0" in gw and gw.endswith("агента шлюза до v6.0.0")
-    assert GW in server and server.endswith("сервер AWG до v7.0.0")
+    assert gw == join.line_other_gateway(GW, "5.0.0", "6.0.0")
+    assert server == join.line_other_server(GW, "7.0.0", "7.0.0")
+    assert GW in gw and "v5.0.0" in gw and gw.endswith("v6.0.0")
+    assert GW in server and server.endswith("v7.0.0")
+    assert gw != join.line_other_server(GW, "5.0.0", "6.0.0")
     bare = _shown(ev.evt_gateway_line_other, "gateway", {"slot": SLOT, "need": "6.0.0"})
-    assert "v" + "None" not in bare and bare.endswith("v6.0.0") and "на выпуске другой линии" in bare
+    assert bare == join.line_other_gateway(GW, "", "6.0.0")
+    assert "vNone" not in bare and bare.endswith("v6.0.0") and "v5.0.0" not in bare
     back = _shown(ev.evt_gateway_line_back, "", {"slot": SLOT, "version": "6.0.0"})
     assert back.startswith("🟢") and GW in back and back.endswith("v6.0.0")
 
@@ -62,7 +70,7 @@ def test_routing_off_for_another_line_names_the_gateway_and_the_others():
     also = [{"id": 4, "name": "Резерв"}]
     got = _shown(ev.evt_regionalRouting_unavailable, "line", {"slot": SLOT, "also": also})
     first = got.split("\n")[0]
-    assert '<a data-ref="slot:3">Дача</a>' in first and '<a data-ref="slot:4">Резерв</a>' in first
+    assert events.ref("slot", 3, SLOT["name"]) in first and events.ref("slot", 4, also[0]["name"]) in first
     assert got.endswith(regional.effect_line())
 
 
@@ -74,8 +82,12 @@ def test_refused_settings_list_every_value_with_its_reason():
     assert start.split("\n")[0] == service.SETTINGS_START and edit.split("\n")[0] == service.SETTINGS_EDIT
     lines = start.split("\n")[1:]
     assert lines == [
-        f"• <code>updates.poll_hour</code> = <code>25</code> в <code>agent/updates.yaml</code>: {service.FLAW['range']}",
-        f"• <code>agent/mail.yaml</code>: {service.FLAW['file']}"]
+        service.flaw_line("agent/updates.yaml", "updates.poll_hour", "range", "25"),
+        service.flaw_line("agent/mail.yaml", "", "file", "")]
+    assert lines == edit.splitlines()[1:]
+    assert lines[0].startswith("• <code>updates.poll_hour</code> = <code>25</code>")
+    assert "<code>agent/updates.yaml</code>" in lines[0] and lines[0].endswith(service.FLAW["range"])
+    assert lines[1] == f"• <code>agent/mail.yaml</code>: {service.FLAW['file']}"
 
 
 def test_a_broken_settings_file_shows_where_the_parse_failed():
@@ -98,10 +110,13 @@ def test_every_settings_flaw_has_words():
 def test_a_gateway_of_another_line_in_pairing_names_both_releases():
     got = _shown(ev.evt_gateway_join_progress, "refused_release",
                  {"slot": SLOT, "join": "x", "state": "connected", "version": "6.1.0", "need": "5.0.0"})
-    assert got.startswith("🛰 <b>Подключение шлюза «Дача»</b>\n\n⚠️") and "v6.1.0" in got and "v5.0.0" in got
+    head = join.head(SLOT["name"]) + "\n\n"
+    assert got == head + join.refused_release("6.1.0", "5.0.0")
+    assert got.startswith(head + "⚠️") and "v6.1.0" in got and "v5.0.0" in got
     bare = _shown(ev.evt_gateway_join_progress, "refused_release",
                   {"slot": SLOT, "join": "x", "state": "connected", "need": "5.0.0"})
-    assert "другой линии выпусков" in bare
+    assert bare == head + join.refused_release("", "5.0.0")
+    assert "v6.1.0" not in bare and "vNone" not in bare and bare != got
 
 
 def test_the_activation_notice_names_who_claimed_as_the_previous_release_did():
@@ -113,13 +128,15 @@ def test_the_activation_notice_names_who_claimed_as_the_previous_release_did():
         return got.rsplit("(", 1)[1].rstrip(")")
 
     base = {"provider": "telegram", "subject": "100200300"}
-    assert who({**base, "name": "Ксюша К", "handle": "ks"}) == "@ks"
-    assert who({**base, "name": "Ксюша К"}) == "Ксюша К"
+    name = "Ксюша К"
+    assert who({**base, "name": name, "handle": "ks"}) == "@ks"
+    assert who({**base, "name": name}) == name
     assert who({**base, "name": ""}) == "100200300"
     upgraded = _shown(ev.evt_profile_invite_activated, "guest_upgraded",
                       {"profile": profile, "account": {**base, "name": "", "handle": "ks"},
                        "donor": {"id": 5, "name": "Боря"}, "moved": [], "limit": 2})
-    assert "доступ активирован (@ks)" in upgraded
+    expected = profile_words.activated_admin_notice(events.ref("profile", profile["id"], profile["name"]), "@ks")
+    assert upgraded.splitlines()[0] == expected and expected.endswith("(@ks)")
 
 
 # ── шлюз не вернулся на прежнюю версию после хода ────────────────────────────
@@ -161,7 +178,7 @@ def test_the_gateway_not_back_plain_form_has_no_tags():
     assert tmpl is not None
     got = tmpl.plain({"slot": SLOT, "version": "5.0.2", "prev": "5.0.1", "reason": "gateway", "code": "host",
                       "os": "DUMMY"}, TZ)
-    assert "<" not in got and "Дача" in got
+    assert "<" not in got and SLOT["name"] in got
 
 
 def test_a_removed_stranger_names_its_addresses_and_interface_escaped():

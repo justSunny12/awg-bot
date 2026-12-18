@@ -14,6 +14,7 @@ from awgbot.proto.types import Moment
 from awgbot.render import links
 from awgbot.render import moment as _m
 from awgbot.render.clock import Clock
+from awgbot.render.migration import gateways_tail
 from awgbot.render.panel.client import RF_NAME
 from awgbot.render.screen import head
 from awgbot.render.textfmt.base import _e, deep_link, rf_value, sub_line
@@ -175,7 +176,7 @@ def migration_counts(p: tuple[int, int, int, int, int, int]) -> str:
         parts += [f"{pd} из {pt} {plural_ru(pt, 'профиля', 'профилей', 'профилей')}",
                   f"{dd} из {dt} {plural_ru(dt, 'устройства', 'устройств', 'устройств')}"]
     if gt:
-        parts.append(f"🛰 {gd} из {gt}")
+        parts.append(gateways_tail(gd, gt))
     return " · ".join(parts)
 
 

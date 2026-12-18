@@ -21,7 +21,7 @@ from awgbot.agent.gw.upd.model import Upd
 from awgbot.agent.wire.gwchan.reasons import UpdWhy
 from awgbot.bot.agent import Link
 from awgbot.render.clock import Clock
-from awgbot.render.gateway import why
+from awgbot.render.gateway import own, why
 from awgbot.render.panel import gateway as words
 from tests5.bot._chat import BOT_ID, Tg
 from tests5.kit.tg import ME
@@ -303,7 +303,7 @@ def test_a_command_stopped_before_restart_reads_differently_from_a_rollback():
 
 def test_the_server_bot_chat_is_plain_text():
     line = words.upd_failed_line(FAILED)
-    assert "Подробности — в чате бота сервера AWG" in line
+    assert line.endswith(own.where_fleet(words._SERVER_CHAT))
     assert "href" not in line
 
 

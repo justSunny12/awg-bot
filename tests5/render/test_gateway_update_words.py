@@ -12,6 +12,7 @@ import pytest
 
 from awgbot.agent.wire.gwchan.reasons import UpdWhy
 from awgbot.render.gateway import own, why
+from awgbot.render.gateway.server import RETRY_WORDS
 from awgbot.render.panel import gateway as panel
 
 CODES = get_args(UpdWhy)
@@ -20,8 +21,8 @@ FAILED = own.UpdFailed(target="5.0.1", prev="5.0.0", state="rolled_back", why="s
 
 def _reason(line: str) -> str:
     """Причина строки неудачи: между «…на vX: » и хвостом «. Подробности / Сервер / Повторов»."""
-    head, _, rest = line.partition(": ")
-    return rest.split(". Подробности", 1)[0].split(". Сервер AWG", 1)[0].split(". Повторов", 1)[0]
+    _, _, rest = line.partition(": ")
+    return rest.rsplit(". " + own.where_fleet(panel._SERVER_CHAT), 1)[0]
 
 
 @pytest.mark.parametrize("code", CODES)
@@ -42,21 +43,38 @@ def test_the_panel_names_every_reason(code):
     assert code not in seen.split(": ", 1)[1].split(".")[0].split() or code in ("digest",), "код вместо слов"
     assert own.upd_reason(f) in seen
     tail = f": {f.detail}" if f.detail else ""
-    assert _reason(seen) == own.upd_reason(f) + tail
+    reason = _reason(seen)
+    assert reason == own.upd_reason(f) + tail
+    if f.need:
+        assert f"v{f.need}" in reason
+        assert why.upd_why(code) != own.upd_reason(f)
+    if f.detail:
+        assert reason.endswith(": " + f.detail)
+    neighbors = (why.upd_why(other, f.need) for other in CODES if other != code)
+    assert own.upd_reason(f) not in neighbors
 
 
 @pytest.mark.parametrize("variant,tries", [("fleet", 0), ("retry", 1), ("final", 3)])
 def test_the_panel_names_what_the_server_will_do(variant, tries):
     f = dataclasses.replace(FAILED, cause=variant, tries=tries)
     line = panel.upd_failed_line(f)
-    tail = {"fleet": "Подробности — в чате", "retry": "Сервер AWG повторит попытку через",
-            "final": "Повторов больше не будет"}[variant]
-    assert tail in line and "бота сервера AWG" in line
+    chat = panel._SERVER_CHAT
+    tails = {"fleet": own.where_fleet(chat), "retry": own.where_retry(chat, tries if variant == "retry" else 0), "final": own.where_final(chat)}
+    assert line.endswith(tails[variant]) and chat in line
+    assert all(not line.endswith(tail) for kind, tail in tails.items()
+               if kind != variant and not tails[variant].endswith(tail))
+    assert (RETRY_WORDS[tries if variant == "retry" else 0] in line) == (variant == "retry")
+    assert line.removesuffix(tails[variant]).endswith(". ")
 
 
 def test_a_stop_before_restart_says_the_gateway_stayed():
     seen = panel.upd_failed_line(dataclasses.replace(FAILED, state="failed", why="not_applied"))
-    assert "шлюз остался на" in seen and "шлюз на прежней версии" in seen
+    rolled = panel.upd_failed_line(dataclasses.replace(FAILED, state="rolled_back", why="not_applied"))
+    refused = panel.upd_failed_line(dataclasses.replace(FAILED, state="refused", why="not_applied"))
+    assert seen.split(": ", 1)[0] == refused.split(": ", 1)[0] != rolled.split(": ", 1)[0]
+    assert f"v{FAILED.prev}" in seen and f"v{FAILED.target}" in seen
+    assert _reason(seen).startswith(why.upd_why("not_applied") + " — ")
+    assert _reason(refused) == _reason(rolled) == why.upd_why("not_applied")
 
 
 def test_the_system_text_of_the_reason_is_escaped_in_the_panel():
@@ -81,7 +99,7 @@ def test_without_release_generation_the_reason_has_no_numbers(gens):
     f = dataclasses.replace(FAILED, state="refused", why="generation", release_generation=rel, generation=own_gen)
     bare = dataclasses.replace(FAILED, state="refused", why="generation")
     assert own.upd_reason(f) == own.upd_reason(bare)
-    assert "поколения 0" not in own.upd_reason(f) and "поколения 0" not in panel.upd_failed_line(f)
+    assert _reason(panel.upd_failed_line(f)) == own.upd_reason(bare)
     assert not any(c.isdigit() for c in own.upd_reason(f))
 
 
@@ -89,7 +107,8 @@ def test_busy_and_a_change_of_keys_have_different_words_and_keys_keep_the_old_li
     busy = own.upd_reason(dataclasses.replace(FAILED, state="refused", why="busy"))
     keys = own.upd_reason(dataclasses.replace(FAILED, state="refused", why="rekey"))
     assert busy and keys and busy != keys
-    assert keys == "занят: идёт смена ключей линка", "слова прежнего шлюза при смене ключей"
+    assert keys == why.UPD["rekey"]("", 0) and busy == why.UPD["busy"]("", 0)
+    assert keys not in panel.upd_failed_line(dataclasses.replace(FAILED, why="busy"))
 
 
 def test_update_words_name_the_gateway_not_the_agent():

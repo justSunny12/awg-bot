@@ -20,6 +20,7 @@ import pytest
 from awgbot.agent.devices import api as devices_api
 from awgbot.bot.store import content
 from awgbot.proto.types import WgKey, WgPriv
+from awgbot.render import device_label
 
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world_admin as A
@@ -230,7 +231,9 @@ async def _keyless(w) -> None:
 async def test_a_device_without_a_key_on_the_server_is_marked_on_its_button(tmp_path, monkeypatch, sockdir):
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         block = await take(Shot("adm.cl.x", "admin", _open(WP.KS), _keyless, me=ADMIN, ready=READY), s)
-    assert "[🔴 Роутер ✳️ | d:open:" in block and "[🟢 Телефон | d:open:3]" in block
+    router = device_label.label("Роутер", "🔴", gateway=False, keyless=True)
+    phone = device_label.label("Телефон", "🟢", gateway=False, keyless=False)
+    assert f"[{router} | d:open:" in block and f"[{phone} | d:open:3]" in block
 
 
 LENDER, HOLDER = 5000, 4000                       # держатель стал участником раньше владельца — номер меньше

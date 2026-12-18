@@ -19,12 +19,15 @@ def _line(kind: str, *, flt: bool = False, allow: int = 0) -> str:
 
 def test_each_plumbing_kind_has_its_own_words():
     got = {k: _line(k) for k in get_args(PlumbingKind)}
-    assert got == {"new": "🛡 SSH :22, без фильтра",
-                   "old": "🛡 SSH :22, без фильтра (обвязка старого образца)",
-                   "none": "🛡 SSH :22, без фильтра (обвязки нет)"}
+    assert set(panel.NO_CHAIN) == set(get_args(PlumbingKind)) - {"new"}, "не у каждого вида без цепочки свои слова"
+    for kind, why in panel.NO_CHAIN.items():
+        assert got[kind] == f"{got['new']} ({why})"
+    assert all(why not in got["new"] for why in panel.NO_CHAIN.values())
+    assert len(set(got.values())) == len(got)
 
 
 @pytest.mark.parametrize("kind", ["old", "none"])
 def test_without_the_filter_chain_the_saved_filter_is_not_shown_as_on(kind):
     """Фильтр в настройке включён, а цепочки нет — снаружи он не действует: «фильтр: …» не пишется."""
-    assert "фильтр:" not in _line(kind, flt=True, allow=2)
+    assert _line(kind, flt=True, allow=2) == _line(kind)
+    assert _line(kind, flt=True, allow=2) != _line("new", flt=True, allow=2)

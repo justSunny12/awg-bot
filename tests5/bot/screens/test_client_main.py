@@ -16,6 +16,7 @@ from awgbot.agent.identity.model import BindingRef
 from awgbot.agent.settings import api as settings_api
 from awgbot.bot.callbacks import HelpCB
 from awgbot.render import links
+from awgbot.render.panel import client as client_words
 from awgbot.render.panel import start as start_words
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
@@ -173,8 +174,11 @@ async def test_the_held_tail_counts_owners_by_profile_in_one_read(several, tmp_p
         monkeypatch.setattr(s.bot.link, "batch", with_two_devices)
         await s.bot.say(PERSON, "/start")
         (menu,) = [v for v in s.bot.tg.chats[PERSON].values() if v["mine"]]
-    source = "от друзей" if several else "от профиля Петя"
-    assert f'Устройства: 0 из 3 <a href="https://t.me/test_bot?start=list-held">(+2 {source})</a>' in menu["text"]
+    tail = client_words.held_tail(2, None if several else "Петя", "test_bot")
+    other_tail = client_words.held_tail(2, "Петя" if several else None, "test_bot")
+    assert client_words.devices_short(0, 3, tail) in menu["text"]
+    assert other_tail not in menu["text"]
+    assert 'href="https://t.me/test_bot?start=list-held"' in menu["text"]
     assert held_reads == 1
 
 
@@ -185,7 +189,7 @@ async def test_a_held_list_uses_the_recipient_of_the_current_chat(tmp_path, monk
         await P.owner(s.world, "Другой", other)
         await s.bot.say(other, "/start list-held")
         (menu,) = [v for v in s.bot.tg.chats[other].values() if v["mine"]]
-    assert "Друзья пока не передали тебе устройств" in menu["text"]
+    assert client_words.HELD_EMPTY in menu["text"]
     assert "Телефон Пети" not in menu["text"]
 
 

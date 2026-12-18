@@ -51,6 +51,8 @@ _TRANSIT_FAULTS: Final = {"resolver": "резолвер не отвечает", 
 THROTTLE: Final[dict[str, str]] = {"under_voltage": "недонапряжение", "freq_capped": "частота ограничена",
                                    "throttled": "троттлинг"}
 _OWNERS: Final = {"omv": "OMV", "generator": "другой процесс"}
+# обвязки нужного образца нет — цепочки фильтра SSH снаружи нет, включённый фильтр не действует
+NO_CHAIN: Final = {"old": "обвязка старого образца", "none": "обвязки нет"}
 
 
 _SERVER_CHAT: Final = "бота сервера AWG"
@@ -154,10 +156,8 @@ def ssh_line(s: Ssh | None) -> str:
     if s.sshd_down:
         return "🛡 SSH: sshd не запущен"
     who = f" ({_OWNERS[s.owner]})" if s.owner in _OWNERS else ""
-    if s.plumbing == "old":
-        outside = "без фильтра (обвязка старого образца)"
-    elif s.plumbing != "new":
-        outside = "без фильтра (обвязки нет)"
+    if s.plumbing != "new":
+        outside = f"без фильтра ({NO_CHAIN.get(s.plumbing, NO_CHAIN['none'])})"
     elif s.filter:
         outside = f"фильтр: {s.allow} " + plural_ru(s.allow, "адрес", "адреса", "адресов") if s.allow \
             else "фильтр: только сервер AWG"

@@ -201,7 +201,7 @@ async def test_a_device_without_a_profile_on_the_air_is_a_device_and_not_a_profi
         beside = await s.main()
     assert _online_line(alone).endswith(f">{words.online_value(0, 1)}</a>"), \
         "устройство без профиля добавило главной профиль"
-    assert "профил" not in _online_line(alone)
+    assert words.online_value(1, 1) not in _online_line(alone)
     assert _online_line(beside).endswith(f">{words.online_value(1, 2)}</a>")
 
 

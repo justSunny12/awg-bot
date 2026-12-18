@@ -69,7 +69,7 @@ def _lines(text: str) -> list[str]:
 
 
 def _stub(code: str) -> str:
-    return f"<code>{code}</code>"
+    return remarks.STUB.format(code=code)
 
 
 # ── коды агента: опись по исходникам ─────────────────────────────────────────
@@ -204,7 +204,8 @@ def test_nameless_gateway_and_no_carrier_still_read():
     assert "6" in nameless and _stub("standby_down") not in nameless
     assert nameless == nameless.rstrip(), "без несущего фраза оборвана на пустом имени"
     (ok,) = _lines(_render(_remark("active_down", 150, {"slot": 1, "name": "gw1", "verdict": "ok"})))
-    assert ok == "замечание " + _stub("active_down")
+    assert ok == remarks.remark_words({"code": "active_down", "data": "{}"})
+    assert ok.endswith(_stub("active_down"))
 
 
 def test_all_down_names_every_gateway_in_one_item():
@@ -268,7 +269,8 @@ def test_parts_name_every_unit_with_its_state_and_one_command():
                                   {"units": "", "states": ""}], ids=["unpaired", "empty"])
 def test_parts_out_of_pair_are_a_stub(data):
     (line,) = _lines(_render(_remark("parts_autostart", 2, data)))
-    assert line == "замечание " + _stub("parts_autostart")
+    assert line == remarks.remark_words({"code": "parts_autostart", "data": "{}"})
+    assert line.endswith(_stub("parts_autostart"))
 
 
 def test_link_conf_names_the_file_of_the_link_interface_monospaced():
@@ -306,13 +308,14 @@ def test_lines_keep_the_event_order():
 ], ids=["unknown", "broken_json", "not_object", "wrong_type", "missing_key"])
 def test_bad_remark_becomes_a_stub_and_the_rest_arrive(bad, caplog):
     good = _remark("silent", 120, SAMPLES["silent"])
+    caplog.clear()
     with caplog.at_level(logging.WARNING, logger="awgbot.render"):
         got = _lines(_render(good, bad, good))
     assert len(got) == 3
     assert got[0] == got[2] == _lines(_render(good))[0]
-    assert got[1] == "замечание " + _stub(str(bad["code"]))
+    assert got[1] == _stub(str(bad["code"]))
     assert len([r for r in caplog.records if r.name == "awgbot.render"]) == 1
 
 
 def test_remark_not_a_record_is_a_stub():
-    assert remarks.remark_words("DUMMY") == "замечание " + _stub("?")
+    assert remarks.remark_words("DUMMY") == _stub("?")

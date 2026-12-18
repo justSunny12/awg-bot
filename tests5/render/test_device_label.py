@@ -29,9 +29,13 @@ def test_the_icon_follows_the_priority_of_the_previous_version(given, want):
 
 
 def test_the_label_marks_a_keyless_device_a_holder_and_a_gateway():
-    assert device_label.label("Ноут", "🔴", gateway=False, keyless=True, holder="Артём") == "🔴 Ноут ✳️ [Артём]"
-    assert device_label.label("Ноут", "🔴", gateway=False, keyless=False) == "🔴 Ноут"
-    assert device_label.label("NASPi", "🛰", gateway=True, keyless=True, holder="x") == "🛰 NASPi [шлюз]"
+    name, holder = "Ноут", "Артём"
+    assert device_label.label(name, "🔴", gateway=False, keyless=True, holder=holder) == (
+        f"🔴 {name} {device_label.KEYLESS} [{holder}]")
+    assert device_label.label(name, "🔴", gateway=False, keyless=False) == f"🔴 {name}"
+    gw = device_label.label("NASPi", "🛰", gateway=True, keyless=True, holder="x")
+    assert gw == f"{device_label.GATEWAY} NASPi {device_label.GATEWAY_TAG}"
+    assert device_label.KEYLESS not in gw and "[x]" not in gw
 
 
 def test_reasons_keep_the_table_order_and_hide_the_silent_block_from_people():
@@ -43,12 +47,17 @@ def test_reasons_keep_the_table_order_and_hide_the_silent_block_from_people():
 
 
 def test_a_named_device_is_shown_by_its_own_name():
-    assert device_label.title("Ноутбук", keyed=False, address="192.0.2.5") == "Ноутбук"
-    assert device_label.title("Ноутбук", keyed=True, address="192.0.2.5") == "Ноутбук"
+    name = "Ноутбук"
+    assert device_label.title(name, keyed=False, address="192.0.2.5") == name
+    assert device_label.title(name, keyed=True, address="192.0.2.5") == name
 
 
 def test_a_nameless_device_gets_the_name_of_the_released_version_by_its_origin():
     """Пир без ключа остаётся «неизвестным» и после переноса из карантина в профиль пользователя (`foreign` снят);
     «Админ» — только пустое имя с ключом."""
-    assert device_label.title("", keyed=False, address="192.0.2.5") == "Неизвестный пир 192.0.2.5"
-    assert device_label.title("", keyed=True, address="192.0.2.2") == "Админ"
+    unknown = device_label.title("", keyed=False, address="192.0.2.5")
+    assert unknown.endswith(" 192.0.2.5") and unknown != "192.0.2.5", "пир без ключа назван не по адресу"
+    assert device_label.title("", keyed=False, address="192.0.2.9") == unknown.replace("192.0.2.5", "192.0.2.9")
+    keyed = device_label.title("", keyed=True, address="192.0.2.2")
+    assert keyed and "192.0.2.2" not in keyed, "имя устройства с ключом зависит от адреса"
+    assert keyed == device_label.title("", keyed=True, address="192.0.2.5") != unknown

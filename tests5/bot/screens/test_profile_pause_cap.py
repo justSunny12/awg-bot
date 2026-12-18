@@ -11,6 +11,7 @@ from __future__ import annotations
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Sub
+from awgbot.render.profiles import card as card_words
 
 from tests5.bot.screens.kit import world_people as P
 from tests5.bot.screens.kit import world_profiles as WP
@@ -44,19 +45,20 @@ async def test_the_pause_count_of_a_monthly_subscription_follows_the_setting(tmp
             await w.wire(w.admin, subscription_api.Api, "subscription", "extend", WP.BR, "month", True, False)
         assert (await _sub(w, WP.BR)).pause_balance == 4
         year = await _pause_lines(s, WP.KS, 0)
-        assert len(year) == 1 and " из " in year[0]
+        year_balance = (await _sub(w, WP.KS)).pause_balance
+        assert len(year) == 1 and year[0] != card_words.pause_line(year_balance, 0, "year")
 
         await _monthly(w, 0)
         fresh = await P.owner(w, "Вера", FRESH_TG, kind="month")
         got = await _sub(w, fresh)
         assert got.pause_balance == 0 and got.end is not None
         assert await _pause_lines(s, fresh, 1) == []
-        assert await _pause_lines(s, WP.BR, 2) == ["⏸️ Дней паузы: 4"]
+        assert await _pause_lines(s, WP.BR, 2) == [card_words.pause_line(4, 0, "month")]
         assert await _pause_lines(s, WP.KS, 3) == year
 
         await _monthly(w, 2)
-        assert await _pause_lines(s, WP.BR, 4) == ["⏸️ Дней паузы: 4 из 24"]
+        assert await _pause_lines(s, WP.BR, 4) == [card_words.pause_line(4, 24, "month")]
 
         await _monthly(w, 0)
-        assert await _pause_lines(s, WP.BR, 5) == ["⏸️ Дней паузы: 4"]
+        assert await _pause_lines(s, WP.BR, 5) == [card_words.pause_line(4, 0, "month")]
         assert await _pause_lines(s, WP.KS, 6) == year

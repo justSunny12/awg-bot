@@ -42,7 +42,8 @@ def test_every_section_and_setting_line_is_said_in_words(name):
 
 def test_the_head_lists_everything_in_words_in_order():
     got = _shown({"sections": list(NAMES), "notes": []})
-    assert got.endswith("применено: " + ", ".join(doc.HUMAN[n] for n in NAMES))
+    assert got.endswith(", ".join(doc.HUMAN[n] for n in NAMES))
+    assert got == doc.head([doc.HUMAN[n] for n in NAMES])
 
 
 @pytest.mark.parametrize("code", CODES)

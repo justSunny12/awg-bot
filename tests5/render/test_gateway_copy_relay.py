@@ -44,14 +44,16 @@ def test_every_server_refusal_has_words_and_no_bare_code():
 
 def test_a_rate_refusal_names_the_seconds():
     got = _shown("failed", {"reason": "refused", "code": "rate", "n": 42})
-    assert "42 с" in got, got
+    assert got == f"{server.RELAY_REFUSED}: {server.RST_RATE.format(n=42)}", got
+    assert "42" in got and got != _shown("failed", {"reason": "refused", "code": "rate", "n": 43})
 
 
 def test_an_unreadable_copy_says_why_in_the_restore_words():
     got = _shown("failed", {"reason": "refused", "code": "unreadable", "k": "not_backup"})
     assert restore.inspect_why("not_backup") in got
     phrase = _shown("failed", {"reason": "refused", "code": "unreadable", "k": "wrong_phrase"})
-    assert "<code>sudo awg-bot restore &lt;файл&gt;</code>" in phrase, phrase
+    assert f"<code>{server.esc(server._TERMINAL)}</code>" in phrase
+    assert phrase != got
     other = _shown("failed", {"reason": "refused", "code": "unreadable", "k": "no_such_reason"})
     assert other == f"{server.RELAY_REFUSED}: {server.RST_UNREADABLE}"
 

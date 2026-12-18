@@ -6,12 +6,13 @@
 """
 from __future__ import annotations
 
+import re
 from datetime import timedelta, timezone
 
 from awgbot.proto import events as ev
 from awgbot.proto.events_load import catalog
 from awgbot.render import events
-from awgbot.render.migration import migration_ready
+from awgbot.render.migration import gateways_tail, migration_ready
 from awgbot.render.panel.admin import migration_counts, migration_line
 
 TZ = timezone(timedelta(hours=3))
@@ -21,7 +22,7 @@ GW = "🛰"
 def test_the_gateways_are_a_tail_after_the_people():
     people = migration_counts((1, 2, 1, 2, 0, 0))
     got = migration_counts((1, 2, 1, 2, 0, 1))
-    assert got.startswith(people + " · ") and got.endswith(f"{GW} 0 из 1")
+    assert got.startswith(people + " · ") and got.endswith(gateways_tail(0, 1))
 
 
 def test_without_gateways_in_the_composition_there_is_no_tail():
@@ -29,7 +30,8 @@ def test_without_gateways_in_the_composition_there_is_no_tail():
 
 
 def test_a_composition_of_only_gateways_shows_only_the_tail():
-    assert migration_counts((0, 0, 0, 0, 0, 1)) == f"{GW} 0 из 1"
+    assert migration_counts((0, 0, 0, 0, 0, 1)) == gateways_tail(0, 1)
+    assert re.findall(r"\d+", migration_counts((0, 0, 0, 0, 3, 7))) == ["3", "7"], "хвост — не «готово из всех»"
     assert migration_line((0, 0, 0, 0, 0, 1), "alpha_bot") != ""
 
 
@@ -55,7 +57,7 @@ def test_the_readiness_names_the_gateways_it_waited_for():
     without = _ready({**base, "gateways_done": 0, "gateways_total": 0})
     got = _ready({**base, "gateways_done": 1, "gateways_total": 1})
     assert GW not in without and without == migration_ready(2, 2, 2, 2, 0, 0)
-    assert f"{GW} 1 из 1" in got
+    assert gateways_tail(1, 1) in got
     assert got.splitlines()[0] == without.splitlines()[0] and got.splitlines()[-1] == without.splitlines()[-1]
 
 
@@ -63,4 +65,8 @@ def test_the_readiness_of_a_composition_of_only_gateways_has_no_zeros_of_people(
     got = _ready({"profiles_done": 0, "profiles_total": 0, "devices_done": 0, "devices_total": 0,
                   "gateways_done": 1, "gateways_total": 1})
     assert got == migration_ready(0, 0, 0, 0, 1, 1)
-    assert "0 из 0" not in got and f"{GW} 1 из 1" in got.splitlines()
+    assert gateways_tail(1, 1) in got.splitlines(), "в строке счёта не только шлюзы"
+    part = _ready({"profiles_done": 0, "profiles_total": 0, "devices_done": 0, "devices_total": 0,
+                   "gateways_done": 3, "gateways_total": 7})
+    assert [re.findall(r"\d+", line) for line in part.splitlines() if line.startswith(GW)] == [["3", "7"]]
+    assert "0" not in got, "у состава из одного шлюза — нули людей"

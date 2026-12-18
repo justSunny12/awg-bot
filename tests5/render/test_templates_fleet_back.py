@@ -54,5 +54,8 @@ def test_the_dropped_snapshot_names_the_term_it_was_dropped_by():
     days = {k: int(re.search(rf"^{k}=(\d+)", src, re.M).group(1))  # type: ignore[union-attr]
             for k in ("PREV_DATA_DAYS", "PREV_DATA_FAR_DAYS")}
     assert (updates.PREV_DAYS, updates.PREV_FAR_DAYS) == (days["PREV_DATA_DAYS"], days["PREV_DATA_FAR_DAYS"])
-    assert "прошло 7 дней" in prev_data_dropped("5.0.0", gateway=True)
-    assert "прошло 30 дней" in prev_data_dropped("5.0.0", gateway=True, far=True)
+    normal = prev_data_dropped("5.0.0", gateway=True)
+    far = prev_data_dropped("5.0.0", gateway=True, far=True)
+    assert str(days["PREV_DATA_DAYS"]) in normal
+    assert str(days["PREV_DATA_FAR_DAYS"]) in far
+    assert normal.replace(str(days["PREV_DATA_DAYS"]), str(days["PREV_DATA_FAR_DAYS"])) == far

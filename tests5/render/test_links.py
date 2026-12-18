@@ -12,6 +12,7 @@ build собрал, а parse не узнал, открывает главную 
 from __future__ import annotations
 
 import ast
+import html
 import re
 import subprocess
 from functools import cache
@@ -163,5 +164,5 @@ def test_a_plain_word_parses_as_a_word_without_an_id():
 def test_the_device_link_takes_its_word_from_the_grammar():
     dev = SimpleNamespace(id=7, name="Тел &")
     got = admin_device_link(dev, "alpha_bot")
-    assert f"?start={links.param(links.DEV, 7)}\"" in got and "Тел &amp;" in got, got
+    assert f"?start={links.param(links.DEV, 7)}\"" in got and html.escape(dev.name) in got, got
     assert links.parse_param(links.param(links.DEV, 7)) == links.Param(links.DEV, 7)

@@ -31,6 +31,9 @@ WHY: Final = {
     "server_no_prev": "прежней версии сервера AWG нет — откатывать некуда",
 }
 
+# кто не справился, если шлюз шага не назван по имени: (в начале строки, в середине фразы)
+WHO: Final = {"server": ("Сервер AWG", "сервер AWG"), "gateway": ("Шлюз", "шлюз")}
+
 
 # код отказа применения ступени сервера
 _CODE: Final = {"busy": OCCUPIED, "host": HOST_REFUSED}
@@ -63,11 +66,13 @@ def _gw(s: Shown) -> str:
     return gw_ref(name, slot=slot) if slot else ""
 
 
-def _who(s: Shown) -> str:
-    """Кто не справился — по причине: сервер AWG или шлюз (шлюз текущего шага — по имени)."""
+def _who(s: Shown, *, inner: bool = False) -> str:
+    """Кто не справился — по причине: сервер AWG или шлюз (шлюз текущего шага — по имени); `inner` — в середине
+    фразы, со строчной."""
+    form = 1 if inner else 0
     if text(s, "reason").startswith("server_"):
-        return "Сервер AWG"
-    return _gw(s) or "Шлюз"
+        return WHO["server"][form]
+    return _gw(s) or WHO["gateway"][form]
 
 
 def _failure(s: Shown) -> list[str]:
@@ -113,8 +118,7 @@ def _rolled_back(s: Shown) -> str:
 
 @template(ev.evt_softwareUpdate_fleet_progress, variants=["rollback_failed"])
 def _rollback_failed(s: Shown) -> str:
-    who = _who(s)
-    who = {"Сервер AWG": "сервер AWG", "Шлюз": "шлюз"}.get(who, who)     # в середине фразы — со строчной
+    who = _who(s, inner=True)
     bad = f": {who} остался на {_tag(s)} — {event_why(s)}" \
         if text(s, "reason") else ""
     lines = [f"⚠️ <b>Откат не удался</b>{bad}", *[x for x in (os_line(s),) if x],

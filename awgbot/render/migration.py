@@ -38,6 +38,11 @@ def migration_hello(device_name: str) -> str:
             f"AmneziaVPN — она скоро перестанет работать")
 
 
+def gateways_tail(done: int, total: int) -> str:
+    """«🛰 0 из 1» — шлюзы состава переезда: хвост счёта в панели администратора и в готовности."""
+    return f"🛰 {done} из {total}"
+
+
 def migration_ready(clients_done: int, clients_total: int, devices_done: int, devices_total: int,
                     gateways_done: int, gateways_total: int) -> str:
     """Все живые переехали. Сообщение НЕ завершает переезд — решение за администратором,
@@ -49,7 +54,7 @@ def migration_ready(clients_done: int, clients_total: int, devices_done: int, de
     if clients_total:
         counts.append(f"Профилей: {clients_done} из {clients_total}, устройств: {devices_done} из {devices_total}")
     if gateways_total:
-        counts.append(f"🛰 {gateways_done} из {gateways_total}")
+        counts.append(gateways_tail(gateways_done, gateways_total))
     line = " · ".join(counts)
     return ("🚚 Все недавно активные устройства переехали\n"
             + (f"{line}\n" if line else "") + "\n"

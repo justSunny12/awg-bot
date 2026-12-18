@@ -20,6 +20,7 @@ from typing import AbstractSet, Final
 
 PAUSED: Final = "paused"
 GATEWAY: Final = "🛰"
+GATEWAY_TAG: Final = "[шлюз]"           # метка шлюза вместо значка состояния и держателя
 KEYLESS: Final = "✳️"
 
 
@@ -46,7 +47,7 @@ def icon(*, gateway: bool, reasons: AbstractSet[str], handover: bool, online: bo
 def label(name: str, state: str, *, gateway: bool, keyless: bool, holder: str = "") -> str:
     """Подпись кнопки устройства: значок, имя, «✳️» без закрытого ключа на сервере, «[держатель]» у переданного."""
     if gateway:
-        return f"{GATEWAY} {name} [шлюз]"
+        return f"{GATEWAY} {name} {GATEWAY_TAG}"
     return f"{state} {name}" + (f" {KEYLESS}" if keyless else "") + (f" [{holder}]" if holder else "")
 
 

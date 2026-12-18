@@ -58,7 +58,7 @@ def test_the_drift_names_both_in_the_head_and_says_what_stayed_new_second():
              {"kind": "env", "key": "lan_mode", "mine": "1", "theirs": "0"},
              {"kind": "link_unreverted", "mine": "", "theirs": ""}]
     got = _drift(items)
-    rows = [drift.ENV_ROW, ("LAN_MODE", "VPN-транзит", "1", "0"), drift.LINK_ROW]
+    rows = [drift.ENV_ROW, (*drift.ENV_KEYS["lan_mode"], "1", "0"), drift.LINK_ROW]
     assert got == drift.drift_text(ref("slot", 3, "Дача"), rows, "", [], "", ["env", "link"])
     lines = got.split("\n")
     assert drift.ENV_ROW[1] in lines[0] and drift.LINK_ROW[1] in lines[0]
