@@ -49,7 +49,7 @@ def test_the_prints_of_a_full_document_are_those_of_the_gateway():
     d = words.full_doc()
     got = section_prints(d)
     assert set(got) == set(doc.SECTIONS)
-    assert got["bot"] == prints.bot_print(d.bot) and got["env"] == prints.env_print(d.env)
+    assert got["env"] == prints.env_print(d.env)
     assert applied_cfg(d)["gen"] == d.gen
     assert bundle_of(d)["lan_mode"] == d.env["LAN_MODE"]
 

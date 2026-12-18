@@ -159,8 +159,8 @@ async def _brought(p, gateway: int, slot: int) -> None:
 
 
 async def test_pairing_brings_the_slot_to_done_on_both_sides(tmp_path, monkeypatch, sockdir):
-    """Сопряжение до конца: смена ключей закреплена, первый документ применён, бот шлюза принят — без операций
-    службы хоста, на которые модель не ответила (сторож на выходе из пары)."""
+    """Сопряжение до конца: смена ключей закреплена, первый документ применён, токена бота шлюз не получает — без
+    операций службы хоста, на которые модель не ответила (сторож на выходе из пары)."""
     async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": Releases()}) as p:
         await WA.base(p.server.world)
         await WA.routing(p.server.world)
@@ -170,7 +170,7 @@ async def test_pairing_brings_the_slot_to_done_on_both_sides(tmp_path, monkeypat
             took = time.monotonic() - started
             await _brought(p, 0, slot)
             assert not p.gateway.agent.api("channels.telegram").adapter().waiting
-            assert p.gateway.agent.model.join.adapter_token == GW_TOKENS[0]
+            assert p.gateway.agent.model.join.adapter_token is None, "токен бота доехал до шлюза"
     assert took < 20.0, f"сопряжение ждало настоящих сроков: {took:.1f} с"
 
 

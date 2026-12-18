@@ -146,7 +146,7 @@ class EventQ:
                 return []                               # срок вышел без повода: строк не прибавилось
 
     def adopt(self, slot: Slot, key: SourceKey, kind: Kind, variant: Variant, fields: FieldsJson, age: int = 0,
-              left: int | None = None, quiet: bool = False, mailed: bool = False) -> Adopted:
+              left: int | None = None, quiet: bool = False) -> Adopted:
         try:
             data = json.loads(fields)
         except (ValueError, RecursionError):            # глубокая вложенность в пределах длины — тоже не по форме
@@ -155,7 +155,7 @@ class EventQ:
             raise ApiError("invalid", {"why": FORM})
         try:
             return self._queue.adopt(slot, key, kind, variant, data, age=age, left=left, quiet=quiet,
-                                     mailed=mailed, owners=self._foreign)
+                                     owners=self._foreign)
         except ValueError:
             raise ApiError("invalid", {"why": FORM}) from None
 

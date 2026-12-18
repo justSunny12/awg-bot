@@ -24,7 +24,6 @@ from awgbot.agent.kernel.sched import Timer
 from awgbot.agent.kernel.secretfile import SecretFile
 from awgbot.agent.kernel.wiring import Bind, Role
 from awgbot.agent.notify.eventq import api as eventq_api
-from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.settings import api as settings_api
@@ -64,7 +63,6 @@ class Ctx:
     secrets: SecretFile
     host: Host
     identity: identity_api.Api
-    mail: mail_api.Api
     eventq: eventq_api.Api
     settings: settings_api.Api
     telegram: telegram_api.Api

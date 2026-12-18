@@ -88,7 +88,7 @@ SERVER_ORDER: Final = (
     "people", "slots", "routing", "firewall", "sshaccess", "migration", "updates", "backups",
 )
 GATEWAY_ORDER: Final = (
-    "access", "identity", "settings", "notify.eventq", "notify.mail", "channels.telegram",
+    "access", "identity", "settings", "notify.eventq", "channels.telegram",
     "health", "updates",
     "gw.host", "peers", "gw.channel", "gw.sshaccess", "sshaccess", "firewall", "gw.lan", "gw.own",
     "gw.svc", "gw.rekey", "gw.join", "gw.cfg", "gw.keep", "gw.upd", "gw.mon",

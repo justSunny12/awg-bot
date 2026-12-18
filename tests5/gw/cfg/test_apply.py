@@ -5,7 +5,7 @@
 Цена ошибки: документ, применённый наполовину, — подсети соседей в юните и без них в линке («зелёная сверка при
 неработающем доступе»); ответ, ушедший мимо очереди, пропадает с обрывом сессии — сервер шлёт документ без конца или
 считает применённым то, чего нет; временный отказ, принятый за окончательный, — сервер не повторит и раздел не доедет
-никогда; токен нового бота раньше аплинка на шлюзе без аплинка — бот не достучится до Telegram.
+никогда.
 """
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ from awgbot.agent.gw.host.model import Applied, UplinkPut
 from awgbot.agent.wire.gwchan import doc, prints
 from awgbot.proto.errors import ApiError
 
-from ._make import (ADMIN, APPLIED, ENV, LINK_PRIV, MOVED_UPLINK, NEW_BOT, REJECTED, STANDING_UPLINK, TOKEN, Rig, document,
-                    link_conf, mail, note_codes, uplink)
+from ._make import (ADMIN, APPLIED, ENV, LINK_PRIV, MOVED_UPLINK, REJECTED, STANDING_UPLINK, Rig, document,
+                    link_conf, note_codes, uplink)
 
 
 def _no_writes(rig: Rig) -> None:
@@ -28,11 +28,11 @@ def _no_writes(rig: Rig) -> None:
 # ── проверка целиком до первого действия ─────────────────────────────────────
 
 def test_one_bad_value_rejects_the_whole_document_and_touches_nothing(rig):
-    """Плохое значение env — ни линк, ни почта, ни бот, ни аплинк не тронуты; серверу — отказ документа
+    """Плохое значение env — ни линк, ни аплинк не тронуты; серверу — отказ документа
     целиком («*») с кодом проверки; человеку — событие отказа с кодом и разделом."""
     d = document(env={**ENV, "LAN_MODE": "2"}, server=doc.ServerSec(name="srv-one"),
-                 link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821")), mail=mail(),
-                 bot=doc.BotSec(p="telegram", token=TOKEN), uplink=MOVED_UPLINK)
+                 link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821")),
+                 uplink=MOVED_UPLINK)
     ack = rig.send(d)
     _no_writes(rig)
     assert ack is not None, "на отвергнутый документ сервер не получил ответа"
@@ -49,7 +49,7 @@ def test_link_keys_a_document_would_change_reject_the_whole_document(rig):
     """Ключи линка меняет только смена ключей: документ с другим ключом шлюза — отказ целиком, юнит не тронут."""
     other = link_conf().replace(LINK_PRIV, base64.b64encode(b"\x31" * 32).decode())
     assert other != link_conf()
-    ack = rig.send(document(link=doc.LinkConf(conf=other), mail=mail()))
+    ack = rig.send(document(link=doc.LinkConf(conf=other)))
     _no_writes(rig)
     assert ack is not None and set(ack.failed) == {"*"}, ack
     assert ack.failed["*"].c == "link_keys_fixed", ack.failed
@@ -67,36 +67,27 @@ def test_a_rejected_document_is_not_remembered_as_applied(rig):
 # ── порядок разделов ─────────────────────────────────────────────────────────
 
 def test_sections_are_applied_in_the_order_of_the_contract(rig):
-    """Имя сервера → env + link → почта → администратор → бот → аплинк (`doc.SECTIONS`)."""
-    rig.scene.box = None                                   # ящик не задан — почта молча
+    """Имя сервера → env + link → наблюдение → администратор → аплинк (`doc.SECTIONS`)."""
     d = document(server=doc.ServerSec(name="srv-one"), link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821")),
-                 mail=mail(), admin=ADMIN, bot=doc.BotSec(p="telegram", token=TOKEN),
+                 admin=(), watch=dict(rig.scene.watch, **{"app.gateway.monitor_minutes": 5}),
                  uplink=uplink(prev=uplink(twin=True).pubkey))
     ack = rig.send(d)
-    want = ["gwhost.apply", "mail.put", "telegram.adapter_lay", "gwhost.uplink_keys_put"]
+    want = ["gwhost.apply", "settings.fed_put", "identity.admin_put", "gwhost.uplink_keys_put"]
     got = [w for w in rig.scene.writes() if w in want]
     assert got == want, f"порядок разделов нарушен: {got}"
-    assert ack is not None and set(ack.applied) >= {"env", "link", "mail", "bot", "uplink"}, ack
+    assert ack is not None and set(ack.applied) >= {"env", "link", "watch", "admin", "uplink"}, ack
 
 
-def test_a_gateway_without_an_uplink_takes_its_first_uplink_before_the_bot_token(rig):
-    """Шлюз, подключённый командой, без аплинка: первый аплинк — молча и раньше токена (иначе новый бот не выйдет к
-    Telegram), с `fresh`; после — перевыставление обвязки поводом «первый аплинк»."""
+def test_a_gateway_without_an_uplink_takes_its_first_uplink_and_reasserts(rig):
+    """Шлюз, подключённый командой, без аплинка: первый аплинк — молча, с `fresh`; после — перевыставление обвязки поводом «первый аплинк»."""
     s = rig.scene
     s.up, s.phase = None, "linked"
-    rig.send(document(bot=doc.BotSec(p="telegram", token=TOKEN), uplink=STANDING_UPLINK))
+    rig.send(document(uplink=STANDING_UPLINK))
     w = s.writes()
-    assert "gwhost.uplink_put" in w and "telegram.adapter_lay" in w, w
-    assert w.index("gwhost.uplink_put") < w.index("telegram.adapter_lay"), f"токен раньше первого аплинка: {w}"
+    assert "gwhost.uplink_put" in w, w
     assert s.calls("gwhost.uplink_put")[0]["fresh"] is True, "первый аплинк поставлен без признака fresh"
     whys = [a["why"] for a in s.calls("gwhost.reassert")]
     assert "first_uplink" in whys, f"после первого аплинка обвязка не перевыставлена: {whys}"
-
-
-def test_a_gateway_with_an_uplink_keeps_the_bot_before_the_uplink(rig):
-    rig.send(document(bot=doc.BotSec(p="telegram", token=TOKEN), uplink=uplink(prev=uplink(twin=True).pubkey)))
-    w = rig.scene.writes()
-    assert w.index("telegram.adapter_lay") < w.index("gwhost.uplink_keys_put"), w
 
 
 # ── транзакция env + link ────────────────────────────────────────────────────
@@ -191,7 +182,7 @@ def test_the_answer_goes_through_the_channel_queue_with_the_generation_and_print
 def test_the_same_document_twice_is_applied_once(rig):
     """Повтор доставки (сессия умерла до ответа) — нечего менять. Сравнение со стоящим у транзакции env + link — дело
     `gw.host` (его зовут на каждом документе, он отвечает «без изменений»); сам модуль второй раз ничего не ставит и ни о чём не говорит."""
-    d = document(link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821")), mail=mail())
+    d = document(link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821")))
     first = rig.send(d)
     compared = {"gwhost.apply"}
     writes, told = list(rig.scene.writes()), list(rig.events.kinds())
@@ -210,11 +201,9 @@ def test_the_part_has_no_hello_fields_and_parses_the_cfg_word(rig):
 
 
 def test_applied_sections_are_told_once_with_their_names(rig):
-    rig.scene.box = None
-    rig.send(document(server=doc.ServerSec(name="srv-one"), mail=mail()))
+    rig.send(document(server=doc.ServerSec(name="srv-one")))
     [ev] = rig.events.of(APPLIED)
-    assert {"server", "mail"} <= set(ev.fields["sections"]), ev.fields
-    assert "mail_ok" in note_codes(ev.fields), ev.fields
+    assert {"server"} <= set(ev.fields["sections"]), ev.fields
 
 
 def test_the_applied_unit_lines_are_named_one_by_one_not_as_one_word(rig):
@@ -232,7 +221,7 @@ def test_a_transaction_refused_for_now_names_only_env_and_a_failed_one_names_env
     """Ключ отказа транзакции: временный — только `env` (остального в ответе нет); по существу — `env` и `link`."""
     new = doc.LinkConf(conf=link_conf("vpn2.example.org:51821"))
     rig.scene.applied = Applied(state="retry", changed=(), how=None, why="still_applying")
-    later = rig.send(document(link=new, mail=mail()))
+    later = rig.send(document(link=new))
     assert later is not None and set(later.failed) == {"env"} and later.applied == () and later.retry, later
     rig.scene.applied = Applied(state="failed", changed=("link",), how=None, why="link_refused", detail="DUMMY")
     failed = rig.send(document(gen=8, link=new))
@@ -263,13 +252,12 @@ def test_before_any_document_the_memo_is_empty(rig):
 
 
 def test_the_memo_names_generation_print_moment_and_section_states(rig):
-    rig.scene.box = None
-    d = document(gen=9, server=doc.ServerSec(name="srv-one"), mail=mail(), uplink=MOVED_UPLINK)
+    d = document(gen=9, server=doc.ServerSec(name="srv-one"), uplink=MOVED_UPLINK)
     rig.send(d)
     got = rig.api.document()
     assert (got.gen, got.digest) == (9, d.hash) and got.at == rig.clock.moment(), got
     states = {s.name: s.state for s in got.sections}
-    assert states.get("mail") == "applied" and states.get("uplink") == "applied", states
+    assert states.get("server") == "applied" and states.get("uplink") == "applied", states
 
 
 def test_the_server_name_comes_from_the_setting_then_from_the_document(make_rig):
@@ -284,7 +272,7 @@ def test_the_server_name_comes_from_the_setting_then_from_the_document(make_rig)
     assert empty.api.document().server_name == "", "имя для показа выдумано модулем — слово ставит показ"
 
 
-# ── сопряжение и неработающий бот ────────────────────────────────────────────
+# ── сопряжение ────────────────────────────────────────────
 
 def test_the_first_document_during_pairing_finishes_the_pairing(rig):
     rig.scene.phase = "linked"
@@ -292,26 +280,10 @@ def test_the_first_document_during_pairing_finishes_the_pairing(rig):
     assert rig.scene.calls("join.doc_applied"), "сопряжение не доведено первым документом"
 
 
-def test_a_gateway_whose_bot_does_not_work_takes_the_uplink_all_the_same(rig):
-    """Бот шлюза не работает: аплинк от бота не зависит — ставится по документу."""
-    from awgbot.agent.channels.telegram.model import Adapter
-    rig.scene.adapter = Adapter(on=False)
-    ack = rig.send(document(uplink=MOVED_UPLINK))
-    assert ack is not None and "uplink" in ack.applied, ack
-
-
 def test_the_answer_carries_no_values_of_secrets(rig):
-    rig.scene.box = None
     rig.scene.up_put = UplinkPut(state="refused", why="DUMMY", detail="DUMMY")
-    d = document(mail=mail(), uplink=MOVED_UPLINK)
+    d = document(uplink=MOVED_UPLINK)
     ack = rig.send(d)
     assert ack is not None and "uplink" in ack.failed, ack
     body = str(rig.scene.calls("channel.queue"))
-    assert "PrivateKey" not in body and "DUMMY-mail-secret" not in body, "значение секрета ушло в ответе"
-
-
-def test_bot_token_of_another_bot_is_probed_before_it_is_put(rig):
-    rig.scene.probe_id = NEW_BOT
-    rig.send(document(bot=doc.BotSec(p="telegram", token=TOKEN)))
-    j = rig.scene.journal
-    assert j.index("telegram.probe") < j.index("telegram.adapter_lay"), j
+    assert "PrivateKey" not in body, "значение секрета ушло в ответе"

@@ -13,9 +13,8 @@ from awgbot.agent.gw.host.model import Applied, Recovered, UplinkPut
 from awgbot.agent.wire.gwchan import doc
 from awgbot.proto.errors import ApiError
 
-from awgbot.agent.channels.telegram.model import TOKEN as TOKEN_WHY
 
-from ._make import APPLIED, MOVED_UPLINK, ROLLED_BACK, TOKEN, document, link_conf
+from ._make import APPLIED, MOVED_UPLINK, ROLLED_BACK, document, link_conf
 
 
 def _accept(rig, put):
@@ -58,12 +57,6 @@ def test_an_env_note_carries_the_reason_of_the_refusal(rig):
     rig.send(document(link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821"))))
     n = _note(rig, "env_failed")
     assert (n["reason"], n["key"], n["n"], n["os"]) == ("link_down", "no_handshake", 90, "DUMMY"), n
-
-
-def test_a_bot_note_carries_the_reason(rig):
-    rig.scene.fail["telegram.probe"] = ApiError("failed", {"why": TOKEN_WHY})
-    rig.send(document(bot=doc.BotSec(p="telegram", token=TOKEN)))
-    assert _note(rig, "bot_failed")["reason"] == "bot_refused"
 
 
 def test_a_foreign_tunnel_is_a_final_refusal_with_its_code(rig):

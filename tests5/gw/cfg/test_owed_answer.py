@@ -17,9 +17,8 @@ from awgbot.agent.kernel.errors import WriteBusy
 from awgbot.agent.wire.gwchan import doc
 from awgbot.proto.errors import ApiError
 
-from awgbot.agent.channels.telegram.model import TOKEN as TOKEN_WHY
 
-from ._make import APPLIED, ENV, TOKEN, document, link_conf, note_codes
+from ._make import APPLIED, ENV, document, link_conf, note_codes
 
 NEW_LINK = doc.LinkConf(conf=link_conf("vpn2.example.org:51821"))
 DEBT = Applied(state="failed", changed=(), how=None, why="reassert", detail="DUMMY")
@@ -123,8 +122,8 @@ def test_a_final_answer_on_the_same_document_without_debt_drops_the_memo(rig):
 
 def test_another_failed_section_keeps_the_applied_generation(rig):
     """Отказавший раздел, кроме досказанных, остаётся — номер и отпечаток применённого документа не сдвигаются."""
-    rig.scene.fail["telegram.probe"] = ApiError("failed", {"why": TOKEN_WHY})
-    d = document(bot=doc.BotSec(p="telegram", token=TOKEN))
+    rig.scene.fail["settings.fed_put"] = ApiError("failed", {"why": "write"})
+    d = document(watch={**rig.scene.watch, "app.gateway.monitor_minutes": 5})
     _owe(rig, d)
     _paid_tick(rig)
     got = rig.api.document()

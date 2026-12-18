@@ -4,7 +4,6 @@
                             sshaccess=gw_sshaccess.api, lan=gw_lan.api, own=gw_own.api, svc=gw_svc.api,
                             cfg=gw_cfg.api, keep=gw_keep.api, health=health.api,
                             updates=updates.api, telegram=telegram.api, identity=identity.api)
-    egress.put(gwmon_serves.Egress(mon.api))         # порт `notify.mail.Egress`
     presence.put(gwmon_serves.Presence(mon.api))     # порт `notify.eventq.Presence`
 
 Ответ — один `Built` (`gw.mon`, договор `api.Api`, исполнитель `ops.Mon`). Порты нижних модулей исполняет

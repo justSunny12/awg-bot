@@ -1,9 +1,6 @@
 """serves.py — исполнения портов, которые модуль gw.mon ставит нижним. Строятся только над `Api`, который отдала
 `gw/mon/build.py` (над чужим объектом — `AssemblyError`).
 
-- `Egress` — порт `notify.mail.Egress`: письмо шлюза пробуется, только когда выход наружу есть — живая проба к
-  целям `app.gateway.egress_targets` (`EGRESS_PROBE_S` на цель), без улик: письмо уходит сейчас, вердикт прошлого
-  замера мог устареть;
 - `Presence` — порт `notify.eventq.Presence`: положение интерфейса шлюза для очереди событий (три положения —
   `presence.py`). Очередь спрашивает при каждом выпуске; чтение не ответило — «свой канал не доказан» и «интерфейс
   есть»: события ждут в очереди, а не пропадают строкой журнала.
@@ -30,14 +27,6 @@ def _ctx(api: Api) -> Ctx:
     return api._ctx                                      # общее исполнителя и исполнения порта — внутри пакета
 
 
-class Egress:
-    def __init__(self, mon: Api) -> None:
-        self._ctx: Final = _ctx(mon)
-
-    def ready(self) -> bool:
-        return self._ctx.egress.probe() is not None
-
-
 class Presence:
     def __init__(self, mon: Api) -> None:
         self._ctx: Final = _ctx(mon)
@@ -51,4 +40,4 @@ class Presence:
             return False
 
 
-__all__ = ["Egress", "Presence"]
+__all__ = ["Presence"]

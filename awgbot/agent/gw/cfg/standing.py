@@ -6,12 +6,7 @@
 (`Plumbing.link_print`, `.uplink_print`; транзакция, сменившая конфиг, правит их сама), их тоже даёт вызывающий —
 факты, прочитанные им для того же снимка: снимок собирается часто, и
 секретные конфиги ради него по проводу агент ↔ служба хоста не ходят. Стоящий аплинк для сравнения раздела — живьём
-(`uplink`); ящик — у
-`notify.mail`, настройки наблюдения — у `settings` (действующие значения `doc.WATCH_KEYS`), администратор — у
-`identity`, бот — у `channels.telegram` и своей памятки. Токена бота агент не держит:
-отпечаток раздела `bot` — памятка применённого раздела, пока адаптер включён и бот тот же; бот включили мимо документа
-(установщик), мессенджер не принял положенный токен или адаптер выключен — отпечаток пуст («не знаю»): сервер
-пришлёт раздел, если он у него есть.
+(`uplink`); настройки наблюдения — у `settings` (действующие значения `doc.WATCH_KEYS`), администратор — у `identity`.
 """
 from __future__ import annotations
 
@@ -22,11 +17,10 @@ from typing import Callable, Final
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.host.model import Env, Plumbing
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.notify.mail.model import Draft
 from awgbot.agent.settings.model import Key
 from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan import prints
-from awgbot.agent.wire.gwchan.doc import WATCH_KEYS, EnvKey, MailSec, Print, SectionName, UplinkConf, WatchValue
+from awgbot.agent.wire.gwchan.doc import WATCH_KEYS, EnvKey, Print, SectionName, UplinkConf, WatchValue
 from awgbot.agent.wire.gwchan.snapshot import CfgPrints
 from awgbot.agent.wire.gwchan.wgconf import WgConfError, canonical, drop_keys, parse
 from awgbot.agent.wire.keys import pubkey_of
@@ -45,13 +39,6 @@ def env_put(env: Env) -> dict[EnvKey, str]:
             "LINK_CHANNEL_PORT": str(env.channel_port) if env.channel_port else ""}
 
 
-def mail_sec(draft: Draft | None) -> MailSec | None:
-    if draft is None:
-        return None
-    return MailSec(login=str(draft.login), password=str(draft.password), imap_host=str(draft.imap_host),
-                   imap_port=int(draft.imap_port), smtp_host=str(draft.smtp_host), smtp_port=int(draft.smtp_port))
-
-
 def admin_entries(ctx: Ctx) -> tuple[ident.Entry, ...]:
     """Описатель стоящего: привязки Telegram участника с ролью администратора шлюза по порядку. Участника нет —
     пустой описатель."""
@@ -66,34 +53,6 @@ def admin_entries(ctx: Ctx) -> tuple[ident.Entry, ...]:
                 entry["h"] = str(b.handle)
             out.append(entry)
     return tuple(out)
-
-
-def bot_print(ctx: Ctx) -> Print:
-    """Отпечаток раздела `bot` по стоящему: мессенджер не принял положенный токен — пусто («не знаю»: стоит прежний
-    бот или никакого, а памятка — об отвергнутом); адаптер выключен — пусто («не знаю»): сервер пришлёт раздел, если он
-    у него есть; включён — памятка раздела, применённого с токеном, если бот тот же (номер не назван — тоже он);
-    иначе — пусто."""
-    adapter = ctx.telegram.adapter()
-    if adapter.refused or not adapter.on:
-        return ""
-    got, number, _ = bot_memo(ctx)
-    if not got:
-        return ""
-    if number and adapter.number and number != adapter.number:
-        return ""
-    return got
-
-
-def bot_memo(ctx: Ctx) -> tuple[Print, int, bool]:
-    """Памятка раздела `bot`, применённого с токеном: отпечаток, номер бота и ждёт ли событие о новом боте итога
-    «принят». Памятки нет или не разобрана — пусто, 0, нет."""
-    memo = ctx.store.doc().get("bot")
-    if not isinstance(memo, dict):
-        return "", 0, False
-    got, number = memo.get("print"), memo.get("number")
-    return (got if isinstance(got, str) else "",
-            number if isinstance(number, int) and not isinstance(number, bool) else 0,
-            memo.get("tell") is True)
 
 
 def watch(ctx: Ctx) -> dict[str, WatchValue]:
@@ -147,14 +106,12 @@ def snapshot(ctx: Ctx, env: Env | None, plumbing: Plumbing) -> CfgPrints:
     put("server", lambda: prints.server_print(str(doc.get("server") or "")))
     put("env", lambda: None if env is None else prints.env_print(env_put(env)))
     put("link", lambda: plumbing.link_print)
-    put("mail", lambda: prints.mail_print(mail_sec(ctx.mail.secret())))
     put("watch", lambda: prints.watch_print(watch(ctx)))
     put("admin", lambda: prints.admin_print(admin_entries(ctx)))
-    put("bot", lambda: bot_print(ctx))
     put("uplink", lambda: plumbing.uplink_print)
     return CfgPrints(gen=gen if isinstance(gen, int) and not isinstance(gen, bool) and gen >= 0 else 0,
                      prints={str(k): v for k, v in out.items()})
 
 
-__all__ = ["POLICY_KEYS", "admin_entries", "bot_memo", "bot_print", "canon_uplink", "device_pub", "env_put", "mail_sec",
+__all__ = ["POLICY_KEYS", "admin_entries", "canon_uplink", "device_pub", "env_put",
            "snapshot", "uplink", "watch"]

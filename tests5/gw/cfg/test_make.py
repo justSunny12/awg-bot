@@ -13,13 +13,13 @@ from awgbot.agent.wire.gwchan import doc, kinds, prints
 from awgbot.agent.wire.gwchan.check import CfgRefused
 from tests5.kit import FakeClock
 
-from ._make import (ADMIN, DEV_PUB, ENV, MOVED_UPLINK, STANDING_UPLINK, TOKEN, TWIN_PUB, WATCH_DEFAULTS, Scene, body_of, checked,
-                    document, draft_of, link_conf, mail, uplink)
+from ._make import (ADMIN, DEV_PUB, ENV, MOVED_UPLINK, STANDING_UPLINK, TWIN_PUB, WATCH_DEFAULTS, Scene, body_of, checked,
+                    document, link_conf, uplink)
 
 
 def _full() -> doc.Doc:
     return document(server=doc.ServerSec(name="srv-one"), link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821")),
-                    mail=mail(), watch=dict(WATCH_DEFAULTS), admin=ADMIN, bot=doc.BotSec(p="telegram", token=TOKEN),
+                    watch=dict(WATCH_DEFAULTS), admin=ADMIN,
                     uplink=MOVED_UPLINK)
 
 
@@ -40,9 +40,9 @@ def test_the_twin_uplink_names_this_device_as_the_previous_key():
 
 
 def test_the_hash_of_a_sample_is_the_print_of_its_sections_and_differs_by_value():
-    a, b = document(mail=mail()), document(mail=mail(login="other@example.org"))
+    a, b = document(server=doc.ServerSec("one")), document(server=doc.ServerSec("two"))
     assert a.hash and a.hash != b.hash
-    assert prints.mail_print(a.mail) != prints.mail_print(b.mail)
+    assert prints.server_print(a.server.name) != prints.server_print(b.server.name)
 
 
 def test_the_body_passes_the_dictionary_of_the_server_side():
@@ -60,11 +60,9 @@ def test_the_scene_remembers_what_its_actions_wrote():
     s = Scene(FakeClock())
     s.gwhost.apply(env={**ENV, "ADMIN_IPS": "10.8.0.3"}, link=doc.LinkConf(conf=link_conf("x.example.org:1")))
     assert s.gwhost.env().admin_ips == ("10.8.0.3",) and "x.example.org" in s.gwhost.link_conf().conf
-    s.mail.put(draft=draft_of(mail()))
-    assert s.mail.secret().login == "box@example.org"
     s.gwhost.uplink_put(up=MOVED_UPLINK)
     assert s.gwhost.uplink_conf() == MOVED_UPLINK
-    assert s.writes() == ["gwhost.apply", "mail.put", "gwhost.uplink_put"]
+    assert s.writes() == ["gwhost.apply", "gwhost.uplink_put"]
 
 
 def test_the_scene_parses_queued_acks_with_the_wire_functions():

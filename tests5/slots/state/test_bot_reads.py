@@ -1,8 +1,4 @@
-"""Сколько раз чтения слотов берут секрет токена бота шлюза (`GW_BOT_TOKEN_<N>`): канал — без секрета;
-документ берёт токен один раз.
-
-Цена ошибки: файл секретов читается на каждом снимке, каждом ответе шлюза и каждом чтении канала.
-"""
+"""Чтения секрета токена слота: канал и документ его не читают, отпечатки копии читают по разу на слот."""
 from __future__ import annotations
 
 from collections import Counter
@@ -48,7 +44,7 @@ def test_the_channel_read_by_a_snapshot_with_adapters_does_not_read_the_token(w,
     assert got == [], f"чтение канала взяло секрет токена {len(got)} раз"
 
 
-def test_the_document_reads_the_token_once(w, monkeypatch):
+def test_the_document_does_not_read_the_token(w, monkeypatch):
     w.usable_slot(1)
     with w.admin_acts():
         w.slots.bot_put(1, TOKEN, None)
@@ -56,8 +52,8 @@ def test_the_document_reads_the_token_once(w, monkeypatch):
     ctx = w.built.api._ctx
     with ctx.store.snapshot():
         want = desired.want(ctx, ctx.store.rows.get(1))
-    assert want.sections.get("bot") == doc.BotSec(p="telegram", token=TOKEN)
-    assert len(got) == 1, f"сборка документа взяла секрет токена {len(got)} раз"
+    assert "bot" not in want.sections
+    assert len(got) == 0, f"сборка документа взяла секрет токена {len(got)} раз"
 
 
 def test_the_backup_prints_read_the_token_once_per_slot(w, monkeypatch):

@@ -49,13 +49,13 @@ def test_empty_parts_of_the_reason_are_not_named(w):
     assert _why(w) == [{"reason": "write"}]
 
 
-def test_the_unit_reason_wins_over_the_token_and_the_link(w):
-    _refused(w, {"bot": Reason("bot_refused"), "link": Reason("link_down"), "env": Reason("unit", k="reassert")})
+def test_the_unit_reason_wins_over_the_watch_and_the_link(w):
+    _refused(w, {"watch": Reason("write"), "link": Reason("link_down"), "env": Reason("unit", k="reassert")})
     assert _why(w) == [{"reason": "unit", "key": "reassert"}]
 
 
-def test_the_link_reason_wins_over_the_token(w):
-    _refused(w, {"bot": Reason("bot_refused"), "link": Reason("write", k="link_write")}, env_drift=False)
+def test_the_link_reason_wins_over_the_watch(w):
+    _refused(w, {"watch": Reason("write"), "link": Reason("write", k="link_write")}, env_drift=False)
     assert _why(w) == [{"reason": "write", "key": "link_write"}]
 
 
@@ -73,6 +73,6 @@ def test_another_reason_for_the_same_set_is_not_said_again(w):
     assert _why(w) == [{"reason": "write"}]
 
 
-def test_a_refusal_of_the_token_alone_gives_no_drift_reason(w):
-    _refused(w, {"bot": Reason("bot_refused")})
+def test_a_refusal_of_the_watch_alone_gives_no_drift_reason(w):
+    _refused(w, {"watch": Reason("write")})
     assert _why(w) == []

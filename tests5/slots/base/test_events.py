@@ -17,7 +17,7 @@ OWNED = {"evt_gateway_config_drift", "evt_gateway_config_drift_cleared", "evt_ga
          "evt_gateway_installed", "evt_gateway_join_failed", "evt_gateway_join_progress", "evt_gateway_line_back",
          "evt_gateway_line_other", "evt_gateway_link_i1_missing", "evt_gateway_link_port_changed_outside",
          "evt_gateway_rekey_done",
-         "evt_gateway_rekey_expired", "evt_gateway_rekey_failed", "evt_gateway_token_apply_failed",
+         "evt_gateway_rekey_expired", "evt_gateway_rekey_failed",
          "evt_gateway_uplink_unreverted"}
 
 
@@ -85,7 +85,6 @@ def test_the_drift_carries_items_not_lines(cat):
 
 
 def test_reasons_are_codes_with_the_system_text_apart(cat):
-    assert cat.fields("evt_gateway_token_apply_failed") == {"slot": "slot", "reason": "reason_code", "os": "os_text?"}
     assert cat.fields("evt_gateway_rekey_failed") == {"slot": "slot", "reason": "reason_code?", "os": "os_text?"}
     assert cat.fields("evt_gateway_join_failed", "revert_failed")["os"] == "os_text?"
 

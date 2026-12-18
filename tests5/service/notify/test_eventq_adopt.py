@@ -283,3 +283,10 @@ def test_a_letter_about_a_gateway_event_names_the_gateway(tmp_path):
         assert gw == from_gateway(own, 2, "Pi")
     finally:
         stand.kernel.close()
+
+
+def test_adopt_rejects_the_removed_mailed_argument(st):
+    with pytest.raises(TypeError):
+        _adopt(st, 1, "a", mailed=True)
+    assert _adopt(st, 1, "a") == "put"
+    assert st.api.waiting("telegram")[0].mailed is None

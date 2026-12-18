@@ -529,13 +529,6 @@ conf = "int"
 listening = 2222
 conf = 22
 
-[evt_gateway_bot_token_switched]
-owner = "agent.gw.cfg"
-side = "gateway"
-audience = ["admin"]
-ttl = "none"
-after_ack = "gw.cfg.token_note_shown"
-
 [evt_gateway_catchup_failed]
 owner = "agent.updates"
 side = "server"
@@ -580,7 +573,7 @@ ttl = "24h"
 sections = "list<reason_code>"          # разделы (`wire.gwchan.doc.SectionName`); вместо `env` — сменившиеся настройки обвязки строчными (`admin_ips`, `lan_mode`…)
 notes = "list<gw_doc_note>"
 [evt_gateway_cfg_applied.sample]
-sections = ["server", "mail"]
+sections = ["server", "watch"]
 
 [evt_gateway_cfg_rejected]
 owner = "agent.gw.cfg"
@@ -961,18 +954,6 @@ audience = ["admin"]
 ttl = "24h"
 [evt_gateway_tg_route_healed.fields]
 rules = "list<reason_code>"             # gw.host.model.Healed.policy: rule | route
-
-# причина — код семейства `cfg` (`unknown` — код, которого сервер не знает) и
-# текст системы
-[evt_gateway_token_apply_failed]
-owner = "agent.slots"
-side = "server"
-audience = ["admin"]
-ttl = "none"
-[evt_gateway_token_apply_failed.fields]
-slot = "slot"
-reason = "reason_code"                  # wire.gwchan.reasons.CfgWhy
-os = "os_text?"
 
 [evt_gateway_transit_broken]
 owner = "agent.gw.mon"

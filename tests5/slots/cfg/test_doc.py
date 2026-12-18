@@ -1,17 +1,7 @@
-"""Сборка документа конфигурации шлюза (`doc.build`): что сервер кладёт в
-каждый раздел `doc.SECTIONS` и откуда берёт — `configs` (имя сервера, собственный адрес, keepalive, конфиг устройства
-слота уже в форме аплинка), `peers.ifaces` (подсеть пользователей), `devices.admin_addresses`, `resolver.users`,
-`identity.admin`, `notify.mail.secret`, секрет токена бота шлюза.
-
-Документ смотрится так, как его видит шлюз: слово `cfg` разбирает `doc.parse`, проверяет проверка самого шлюза
-(`check_conf.check_doc`).
-
-Цена ошибки: шлюз получает документ, который сам же отвергнет целиком (ни один раздел не встанет); конфиг линка
-с чужим адресом сервера или старым портом — шлюз стучится в закрытый порт и пропадает; токен бота, который
-администратор не вводил, уезжает на шлюз; аплинк уходит в виде, в котором шлюз уведёт DNS всей машины в туннель.
-"""
+"""Сборка документа конфигурации шлюза: источники разделов, форма и отпечатки документа."""
 from __future__ import annotations
 
+from awgbot.agent.slots.cfg import desired
 from awgbot.agent.wire.gwchan import check_conf, doc, prints, wgconf
 
 from .._make import SERVER_HOST, TOKEN, link_of
@@ -131,34 +121,6 @@ def test_the_admin_section_is_the_descriptor_of_the_admin(w):
     assert [(e["p"], e["s"]) for e in d.admin] == [("telegram", "1")]
 
 
-def test_mail_goes_as_the_mailbox_or_as_no_mailbox(w):
-    """Ящика у сервера нет — раздел «ящика нет» (шлюз снимет свой); есть — ровно ящик и серверы."""
-    d = _doc(w)
-    assert d.mail == doc.NO_MAIL
-    w.usable_slot(2)
-    mail_on(w)
-    d2 = first_doc(Sess(w, 2))
-    assert d2.mail == doc.MailSec(login=MAIL.login, password=MAIL.password, imap_host=MAIL.imap_host,
-                                  imap_port=MAIL.imap_port, smtp_host=MAIL.smtp_host, smtp_port=MAIL.smtp_port)
-
-
-def test_the_bot_section_carries_the_token_entered_on_the_server(w):
-    """Правило 22: раздел `bot` — токен, введённый на сервере кнопкой."""
-    w.usable_slot(1)
-    with w.admin_acts():
-        w.slots.bot_put(1, TOKEN)
-    d = first_doc(Sess(w, 1))
-    assert d.bot == doc.BotSec(p="telegram", token=TOKEN)
-
-
-def test_a_token_left_in_the_secrets_without_the_button_does_not_go(w):
-    """Токен в секретах без отметки «введён кнопкой» (так его раскладывает перенос) шлюзу не шлётся: раздела нет."""
-    w.usable_slot(1)
-    w.token_put(1)
-    d = first_doc(Sess(w, 1))
-    assert d.bot is None, "на шлюз ушёл токен, которого администратор ему не давал"
-
-
 def test_the_document_print_is_the_print_of_its_sections(w):
     """Поле `hash` — `doc_print` от отпечатков разделов по их каноническому тексту: им шлюз называет в снимке, что
     стоит, и иначе сервер слал бы документ без конца."""
@@ -166,3 +128,20 @@ def test_the_document_print_is_the_print_of_its_sections(w):
     d = _doc(w)
     assert d.hash == prints.doc_print(section_prints(d))
 
+
+
+def test_document_has_no_bot_or_mail_with_any_token_or_mailbox(w):
+    w.usable_slot(1)
+    ctx = w.built.api._ctx
+    for token_state in ("absent", "stored", "entered"):
+        if token_state == "stored":
+            w.token_put(1)
+        elif token_state == "entered":
+            with w.admin_acts():
+                w.slots.bot_put(1, TOKEN)
+        for mailbox in (None, MAIL):
+            w.low.mail.reset("secret").answer("secret", mailbox)
+            with ctx.store.snapshot():
+                want = desired.want(ctx, ctx.store.rows.get(1))
+            assert not {"bot", "mail"} & want.sections.keys()
+            assert not {"bot", "mail"} & desired.body(1, want.digest, want.sections).keys()

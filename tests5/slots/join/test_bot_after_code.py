@@ -24,10 +24,10 @@ def _ctx(w):
     return w.built.api._ctx
 
 
-def _bot_section(w, n):
+def _pushed_token(w, n):
     ctx = _ctx(w)
     with ctx.store.snapshot():
-        return desired.want(ctx, ctx.store.rows.get(int(n))).sections.get("bot")
+        return ctx.parts.bot.pushed(m.SlotId(int(n)))
 
 
 def test_a_command_without_a_token_is_refused_before_the_link(w):
@@ -60,7 +60,7 @@ def test_a_code_without_a_token_is_refused_and_spends_no_try(w):
     with w.acts():
         w.slots.join_bot_put(j.slot, TOKEN, GW_ME)
         assert w.slots.join_code(j.slot, j.id, code_for(gw, eph, j.id)).result == "ok"
-    assert _bot_section(w, j.slot) == doc.BotSec(p="telegram", token=TOKEN)
+    assert _pushed_token(w, j.slot) == TOKEN
 
 
 def test_a_token_put_to_the_number_before_the_command_goes_after_the_code(w):
@@ -73,7 +73,7 @@ def test_a_token_put_to_the_number_before_the_command_goes_after_the_code(w):
     assert j.slot == n
     assert w.secrets().get(f"GW_BOT_TOKEN_{n}") == TOKEN, "токен, введённый до команды, снят кодом"
     assert _ctx(w).store.state.text("gw_token_push", int(n)), "отметки «введён» нет"
-    assert _bot_section(w, n) == doc.BotSec(p="telegram", token=TOKEN)
+    assert _pushed_token(w, n) == TOKEN
 
 
 @pytest.mark.parametrize("kind", ["replace", "same"])
@@ -83,7 +83,7 @@ def test_a_token_standing_at_the_slot_goes_after_the_code_of_a_rejoin(w, kind):
     w.slot(1)
     w.token_put(1)
     assert not _ctx(w).store.state.text("gw_token_push", 1), "отметка до кода (тест не про то)"
-    assert _bot_section(w, 1) is None
+    assert _pushed_token(w, 1) is None
     accepted(w, kind=kind, slot=1)
     assert _ctx(w).store.state.text("gw_token_push", 1), "отметки «введён» нет"
-    assert _bot_section(w, 1) == doc.BotSec(p="telegram", token=TOKEN)
+    assert _pushed_token(w, 1) == TOKEN

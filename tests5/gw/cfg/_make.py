@@ -1,19 +1,17 @@
 """Как тесты поднимают модуль `gw.cfg` — все догадки о том, чего договор не называет, в одном месте.
 
 Что взято из договора (`gw/cfg/{api,model}.py`; каталог событий, владелец `agent.gw.cfg`):
-- три операции (`document`, `prints`, `tick`); своего расписания нет — `tick` зовёт такт монитора; действие после
-  доставки `gw.cfg.token_note_shown`;
+- три операции (`document`, `prints`, `tick`); своего расписания нет — `tick` зовёт такт монитора;
 - часть канала (`gw/cfg/serves.py::Part`): входящее `cfg`, ответ `cfg_ack` — в очередь канала (`gw.channel.queue`),
   полей `hello` нет; вопросов нет;
 - нужды: `gw.host` (`apply`, `uplink_put`, `uplink_keys_put`, `uplink_recover`, `uplink_pending`, `uplink`,
   `uplink_conf`, `link_conf`, `env`, `reassert("first_uplink")`, `owed`), `gw.join` (`phase`,
   `fresh_uplink`, `doc_applied`), `gw.channel` (`queue`, `server`), `identity` (`admin`, `admin_put`),
-  `notify.mail` (`secret`, `put`, `check`, `forget`), `settings` (`values`, `fed_put` — действующие значения
-  настроек наблюдения `Scene.watch`), `channels.telegram` (`probe`, `adapter_lay`, `adapter`);
+  `settings` (`values`, `fed_put` — действующие значения настроек наблюдения `Scene.watch`);
   провод — `wire/gwchan/{doc,check,check_conf,prints}.py`.
 
 Сборка — по докстроке `gw/cfg/build.py` (договор сборки):
-1. `build(base, *, host, join, channel, identity, mail, settings_api, telegram[, monotonic]) -> Built[Api]`; стенд
+1. `build(base, *, host, join, channel, identity, settings_api[, monotonic]) -> Built[Api]`; стенд
    отдаёт сборке только те аргументы, что есть в её подписи (`_deps`).
 2. Порты — `gw/cfg/serves.py::Part(api)` и `serves.Past(api)` над исполнителем модуля (`st.api`); обработчику слова
    `cfg` отдаётся тело, как его разобрал словарь (`kinds.parse`).
@@ -24,11 +22,8 @@
 5. Граница `link` документа — /30 и свой адрес из `Address` установленного конфига (`gw.host.link_conf()`), оттуда же
    неизменяемое (ключи, PSK, обфускация); правило `AllowedIPs` шлюза пропускает подсеть пользователей и /30 линка;
    подсети интерфейса по умолчанию — `gw.host.plumbing().lan_nets` (сцена: `Scene.lan_nets`).
-6. «Стоящее» для сравнения разделов: аплинк — `gw.host.uplink_conf()`, почта — `notify.mail.secret()`,
-   администратор — привязки Telegram `identity.admin()`, бот — `channels.telegram.adapter()` и памятка применённого
-   раздела; проба `probe(token)` называет номер бота, он обязан совпасть с номером в токене; env — `gw.host.env()`.
-   Итог положенного токена (`adapter_lay`) сцена выносит по правилу модуля канала — `Scene.accept()` / `late_refusal()`:
-   до итога адаптер `waiting`, номер — из токена.
+6. «Стоящее» для сравнения разделов: аплинк — `gw.host.uplink_conf()`, администратор — привязки Telegram
+   `identity.admin()`, наблюдение — `settings.values()`, env — `gw.host.env()`.
 7. Перезапуск агента — новая сборка над той же базой (`Rig.restart`), соседи те же.
 8. Порядок действий снимается журналом вызовов соседей (`Scene.journal`): запись — «сосед.операция».
 9. `gw.host.apply` сравнивает со стоящим сам и зовётся на каждом документе; сцена отвечает «без изменений»,
@@ -44,8 +39,6 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from awgbot.agent.channels.telegram import api as telegram_api
-from awgbot.agent.channels.telegram.model import Adapter, BotIdentity
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gwhost_api
@@ -56,14 +49,10 @@ from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Binding as IdBinding
 from awgbot.agent.identity.model import Participant
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.events import Row
 from awgbot.agent.kernel.wiring import Base
-from awgbot.agent.notify.mail import api as mail_api
-from awgbot.agent.notify.mail.model import Box, Checked, Draft
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.settings.model import FedPut, Held, Key
 from awgbot.agent.wire.gwchan import doc, kinds, prints
-from awgbot.proto.eventq import To
 from tests5.kit import FakeClock, Stand, fake, stand
 from tests5.kit.conf import DictConf
 from tests5.kit.db import module_def
@@ -71,16 +60,14 @@ from tests5.kit.events import EventLog
 from tests5.kit.sched import ManualSched
 from tests5.kit.stand import _order
 
-from ._docs import (ADMIN, ADMIN2, DEAD, DEV_PUB, ENV, LINK_ADDR, LINK_PRIV, MAIL_PASSWORD, MOVED_UPLINK, NEW_BOT,
-                    OLD_BOT, OTHER_PUB, STANDING_UPLINK, THIRD_BOT, TOKEN, TOKEN2, TWIN_PUB, UNKNOWN, body_of,
-                    checked, document, draft_of, env_fact, link_conf, link_fact, mail, note_codes,
+from ._docs import (ADMIN, ADMIN2, DEAD, DEV_PUB, ENV, LINK_ADDR, LINK_PRIV, MOVED_UPLINK,
+                    OTHER_PUB, STANDING_UPLINK, TWIN_PUB, UNKNOWN, body_of,
+                    checked, document, env_fact, link_conf, link_fact, note_codes,
                     refusal, section_prints, uplink, uplink_conf, uplink_fact)
 
 MODULE = "gw.cfg"
-ACK_NOTE = "gw.cfg.token_note_shown"
 APPLIED = "evt_gateway_cfg_applied"
 REJECTED = "evt_gateway_cfg_rejected"
-SWITCHED = "evt_gateway_bot_token_switched"
 UP_FAILED = "evt_gateway_uplink_apply_failed"
 EMERGENCY = "evt_gateway_uplink_emergency_applied"
 ROLLED_BACK = "evt_gateway_uplink_rolled_back"
@@ -93,11 +80,11 @@ WATCH_DEFAULTS: Mapping[str, Any] = {
     "app.gateway.monitor_minutes": 3, "app.monitoring.alert_streak": 5,
     "resource_alerts.enabled": True, "resource_alerts.thresholds_percent.cpu": 80,
     "resource_alerts.thresholds_percent.ram": 80, "resource_alerts.thresholds_percent.disk": 80,
-    "app.gateway.temp_alert_c": 75, "notifications.email_fallback": False, "app.timezone": ""}
+    "app.gateway.temp_alert_c": 75, "app.timezone": ""}
 
 
 class Scene:
-    """Шлюз вокруг `gw.cfg`: стоящее (env, линк, аплинк, почта, администратор, бот) и соседи по договорам.
+    """Шлюз вокруг `gw.cfg`: стоящее (env, линк, аплинк, администратор, наблюдение) и соседи по договорам.
     Каждый вызов, меняющий мир, ложится в `journal` строкой «сосед.операция» — по нему сверяется порядок."""
 
     def __init__(self, clock: FakeClock) -> None:
@@ -112,14 +99,12 @@ class Scene:
         self.link_text = link_conf()
         self.up: doc.UplinkConf | None = STANDING_UPLINK
         self.up_fact = uplink_fact()
-        self.box: Draft | None = None
         # действующие настройки наблюдения шлюза (`settings.values`); `fed_refuse` — ключ, на котором `fed_put`
         # откажет (ничего не записано), `fed_why` — почему
         self.watch: dict[str, Any] = dict(WATCH_DEFAULTS)
         self.fed_refuse = ""
         self.fed_why = "value"
         self.admin_subjects: tuple[str, ...] = ("100000001",)
-        self.adapter = Adapter(on=True, number=OLD_BOT, handle="gw_old_bot", name="Old")
         self.phase: str | None = None                 # фаза сопряжения; правило первого аплинка — от неё, как у `gw.join`
         self.lan_nets: tuple[str, ...] | None = ("192.168.50.0/24",)   # подсети интерфейса; None — не узнать
         self.link_read = True                        # обход прочитал конфиг линка (`Plumbing.link_print`)
@@ -129,8 +114,6 @@ class Scene:
         self.up_put = UplinkPut(state="applied")
         self.keys_put = UplinkPut(state="applied")
         self.recovered: Any = None
-        self.checked = Checked(ok=True, why="", said="")
-        self.probe_id: int | None = None             # номер, который назовёт проба; не задан — номер из токена
         self.owed = False                            # долг перевыставления обвязки (`gw.host.owed()`)
         self.txn_open = False                        # журнал отката аплинка стоит (`gw.host.uplink_pending()`)
         self.build_fakes()
@@ -190,21 +173,10 @@ class Scene:
         i = self.identity = fake(identity_api.Api)
         i.answer_with("admin", self._admin)
         self._on(i, "identity", "admin_put", self._admin_put)
-        m = self.mail = fake(mail_api.Api)
-        m.answer_with("secret", lambda: self.box)
-        self._on(m, "mail", "put", self._mail_put)
-        self._on(m, "mail", "check", lambda draft=None: self.checked)
-        self._on(m, "mail", "forget", self._mail_forget)
         g = self.sets = fake(settings_api.Api)
         g.answer_with("values", lambda keys: [Held(key=Key(k), value=json.dumps(self.watch[k])) for k in keys
                                              if k in self.watch])
         self._on(g, "settings", "fed_put", self._fed_put)
-        t = self.telegram = fake(telegram_api.Api)
-        t.answer_with("adapter", lambda: self.adapter)
-        self._on(t, "telegram", "probe", lambda token: BotIdentity(id=self._bot_id(token), username="gw_new_bot",
-                                                                   name="New"))
-        self._on(t, "telegram", "adapter_lay", self._adapter_lay)
-
     def _uplink_print(self) -> str | None:
         """Отпечаток аплинка в фактах обхода: транзакции аплинка правят его сами — он следует за стоящим."""
         if not self.uplink_read:
@@ -243,42 +215,12 @@ class Scene:
         assert p is not None
         return p
 
-    def _mail_put(self, draft: Draft) -> Box:
-        self.box = draft
-        return Box(login=draft.login, imap_host=draft.imap_host, imap_port=draft.imap_port,
-                   smtp_host=draft.smtp_host, smtp_port=draft.smtp_port)
-
-    def _mail_forget(self) -> bool:
-        was, self.box = self.box is not None, None
-        return was
-
     def _fed_put(self, items: list[Held]) -> FedPut:
         if self.fed_refuse and any(i.key == self.fed_refuse for i in items):
             return FedPut(written=(), failed=self.fed_refuse, why=self.fed_why)  # type: ignore[arg-type]
         for i in items:
             self.watch[str(i.key)] = json.loads(i.value)
         return FedPut(written=tuple(i.key for i in items))
-
-    def _bot_id(self, token: str) -> int:
-        return self.probe_id if self.probe_id is not None else int(token.split(":", 1)[0])
-
-    def _adapter_lay(self, token: str) -> Adapter:
-        number = int(token.split(":", 1)[0])
-        same = self.adapter.on and self.adapter.number == number
-        self.adapter = Adapter(on=True, number=number, handle=self.adapter.handle if same else "",
-                               name=self.adapter.name if same else "", waiting=True)
-        return self.adapter
-
-    def accept(self) -> None:
-        """Бот на положенном токене назвал себя этим номером — итог «принят»."""
-        assert self.adapter.waiting, "итога никто не ждёт"
-        self.adapter = Adapter(on=True, number=self.adapter.number, handle="gw_new_bot", name="New")
-
-    def late_refusal(self, *, restored: bool = True) -> None:
-        """Бот на положенном токене сказал, что Telegram токен не принял: прежний на месте (номер ещё не назван) или
-        адаптер выключен."""
-        assert self.adapter.waiting, "итога никто не ждёт"
-        self.adapter = Adapter(on=True, refused=True) if restored else Adapter(on=False, refused=True)
 
     # ── выборки журнала ──────────────────────────────────────────────────────
     def acks(self) -> list[doc.Ack]:
@@ -296,8 +238,7 @@ class Scene:
 
     def writes(self) -> list[str]:
         """Действия, меняющие шлюз (без чтений и без ответов серверу)."""
-        keep = {"gwhost.apply", "gwhost.uplink_put", "gwhost.uplink_keys_put", "gwhost.reassert", "mail.put",
-                "mail.forget", "settings.fed_put", "identity.admin_put", "telegram.adapter_lay"}
+        keep = {"gwhost.apply", "gwhost.uplink_put", "gwhost.uplink_keys_put", "gwhost.reassert", "settings.fed_put", "identity.admin_put"}
         return [n for n in self.journal if n in keep]
 
 
@@ -332,7 +273,7 @@ class Rig:
     def _deps(self, build: Callable[..., Any]) -> dict[str, Any]:
         s = self.scene
         every = dict(host=s.gwhost, join=s.join, channel=s.channel,
-                     identity=s.identity, mail=s.mail, settings_api=s.sets, telegram=s.telegram,
+                     identity=s.identity, settings_api=s.sets,
                      monotonic=self.clock.monotonic)
         params = inspect.signature(build).parameters
         if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
@@ -411,15 +352,8 @@ class Rig:
             self.clock.shift(seconds=seconds)
         self.st.api.tick()
 
-    def ack_action(self, emitted: Any) -> None:
-        """Исполнить действие «после доставки» `gw.cfg.token_note_shown` над доставленным событием."""
-        row = Row(seq=1, eid=1, at=self.clock.moment(), kind=emitted.kind, variant=emitted.variant, to=To("admin"),
-                  urgency="normal", fields=dict(emitted.fields))
-        self.st.built.acks[ACK_NOTE].run(row)
-
-
-__all__ = ["LINK_PRIV", "WATCH_DEFAULTS", "ACK_NOTE", "ADMIN", "ADMIN2", "APPLIED", "DEAD", "DEV_PUB", "EMERGENCY", "ENV", "LINK_ADDR", "MAIL_PASSWORD",
-           "MOVED_UPLINK", "NEW_BOT", "OLD_BOT", "OTHER_PUB", "REJECTED", "ROLLBACK_FAILED", "ROLLED_BACK", "Rig",
-           "STANDING_UPLINK", "SWITCHED", "Scene", "THIRD_BOT", "TOKEN", "TOKEN2", "TWIN_PUB", "UNKNOWN", "UP_FAILED", "body_of",
-           "checked", "document", "draft_of", "env_fact", "in_tx", "plumbing_fact", "link_conf", "link_fact", "mail", "note_codes",
+__all__ = ["LINK_PRIV", "WATCH_DEFAULTS", "ADMIN", "ADMIN2", "APPLIED", "DEAD", "DEV_PUB", "EMERGENCY", "ENV", "LINK_ADDR",
+           "MOVED_UPLINK", "OTHER_PUB", "REJECTED", "ROLLBACK_FAILED", "ROLLED_BACK", "Rig",
+           "STANDING_UPLINK", "Scene", "TWIN_PUB", "UNKNOWN", "UP_FAILED", "body_of",
+           "checked", "document", "env_fact", "in_tx", "plumbing_fact", "link_conf", "link_fact", "note_codes",
            "refusal", "section_prints", "uplink", "uplink_conf", "uplink_fact"]

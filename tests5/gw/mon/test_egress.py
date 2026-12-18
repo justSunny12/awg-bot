@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from awgbot.agent.gw.mon.model import EGRESS_PROBE_S
 
-from ._make import ARMED, STEP, ack, check, egress_port, mon_stand, tick, ticks
+from ._make import ARMED, STEP, ack, check, mon_stand, tick, ticks
 
 OVERHEAD = 1152                         # накладные линка на дюжину сегментов канала — меньше порога улики
 
@@ -210,36 +210,6 @@ def test_the_egress_alarm_clears_by_return_traffic(tmp_path):
 
 
 # ── порт `notify.mail.Egress` ────────────────────────────────────────────────
-
-def test_the_mail_port_probes_live_on_every_ask(tmp_path):
-    st, scene = mon_stand(tmp_path)
-    port = egress_port(st)
-    assert port.ready() is True
-    first = scene.net.rounds()
-    assert first > 0, "письмо пошло без пробы выхода наружу"
-    scene.net.ok = False
-    assert port.ready() is False, "выхода нет, а письмо пробуется"
-    assert scene.net.rounds() > first, "второй вопрос взял прошлый ответ вместо живой пробы"
-
-
-def test_the_mail_port_probes_the_configured_targets_and_one_answer_is_enough(tmp_path):
-    targets = ("192.0.2.1", "198.51.100.1")
-    st, scene = mon_stand(tmp_path, settings={"app.gateway.egress_targets": targets, "app.gateway.egress_port": 5353})
-    scene.net.ok = False
-    scene.net.answers["192.0.2.1"] = 9.0
-    assert egress_port(st).ready() is True
-    assert {h for h, _, _ in scene.net.calls} <= set(targets) and {p for _, p, _ in scene.net.calls} == {5353}
-    assert all(0 < t <= EGRESS_PROBE_S for _, _, t in scene.net.calls)
-
-
-def test_the_mail_port_moves_no_series(tmp_path):
-    st, scene = mon_stand(tmp_path)
-    scene.net.ok = False
-    for _ in range(5):
-        egress_port(st).ready()
-    assert st.events.kinds() == [], "проба перед письмом подняла тревогу"
-
-
 
 # ── счётчики линка не прочитаны ──────────────────────────────────────────────
 

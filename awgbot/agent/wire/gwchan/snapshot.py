@@ -22,7 +22,7 @@ from awgbot.proto.types import Max, Min
 BUNDLE_FIELDS: Final = ("admin_ips", "lan_subnets", "lan_mode", "resolver", "peer_lan_nets")   # = link.snap_field(BUNDLE_KEYS)
 FACT_FIELDS: Final = ("bundle", "link_contract", "mark_status", "agent_version", "awg_generation", "cfg")
 FIELDS: Final = FACT_FIELDS + ("peer_nets", "egress_ok", "lan_addr", "rev", "ts", "boot_id", "srv_ep")
-CFG_PRINTS: Final = ("env", "link", "uplink", "mail", "watch", "bot", "admin", "server")   # + "gen"
+CFG_PRINTS: Final = ("env", "link", "uplink", "watch", "admin", "server")   # + "gen"
 STR_MAX: Final = 512
 LIST_MAX: Final = 64
 

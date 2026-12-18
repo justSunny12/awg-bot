@@ -2,34 +2,29 @@
 отпечатки разделов по стоящему — функциями провода `wire/gwchan/prints.py`.
 
 Цена ошибки: отпечаток, посчитанный не по тому, что стоит, — сервер шлёт документ на каждом снимке (бесконечная
-доставка) либо молча считает доехавшим то, чего на шлюзе нет; заглушка с непустым отпечатком — сервер вечно видит
-расхождение почты у шлюза без ящика.
+доставка) либо молча считает доехавшим то, чего на шлюзе нет.
 """
 from __future__ import annotations
 
 from awgbot.agent.wire.gwchan import doc, prints
 
-from ._make import ADMIN, ENV, STANDING_UPLINK, document, draft_of, env_fact, link_conf, mail
+from ._make import ADMIN, ENV, STANDING_UPLINK, document, env_fact, link_conf
 
 
 def test_the_prints_describe_what_stands_on_the_gateway(rig):
     s = rig.scene
-    s.box = draft_of(mail())
     got = rig.api.prints(env_fact(rig.scene.env), rig.scene.gwhost.plumbing()).prints
     assert got.get("env") == prints.env_print(ENV), got
     assert got.get("link") == prints.link_print(link_conf()), got
     assert got.get("uplink") == prints.uplink_print(STANDING_UPLINK), got
-    assert got.get("mail") == prints.mail_print(mail()), got
     assert got.get("admin") == prints.admin_print(ADMIN), got
 
 
-def test_a_missing_uplink_has_an_empty_print_and_no_mailbox_has_the_print_of_no_mailbox(rig):
-    """Аплинка нет — пусто; ящика нет — отпечаток «ящика нет», тот же, что у раздела сервера без ящика: иначе
-    сервер без ящика слал бы раздел без конца."""
-    rig.scene.box = None
+def test_a_missing_uplink_has_an_empty_print(rig):
+    """Аплинка нет — пустой отпечаток."""
     rig.scene.up = None
     got = rig.api.prints(env_fact(rig.scene.env), rig.scene.gwhost.plumbing()).prints
-    assert got.get("mail") == prints.mail_print(doc.NO_MAIL) and got.get("uplink", None) == "", got
+    assert got.get("uplink", None) == "", got
 
 
 def test_the_watch_print_is_that_of_the_working_settings(rig):
@@ -48,14 +43,12 @@ def test_the_generation_is_the_last_applied_document(rig):
 
 def test_after_an_applied_document_the_prints_match_the_server_prints(rig):
     """То, что применено, отпечатком совпадает с тем, что сервер считает своим: иначе документ уезжал бы снова."""
-    rig.scene.box = None
-    d = document(gen=3, server=doc.ServerSec(name="srv-one"), link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821")),
-                 mail=mail())
+    d = document(gen=3, server=doc.ServerSec(name="srv-one"), link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821")))
     rig.send(d)
     got = rig.api.prints(env_fact(rig.scene.env), rig.scene.gwhost.plumbing()).prints
-    for name in ("server", "env", "link", "mail"):
+    for name in ("server", "env", "link"):
         want = {"server": prints.server_print("srv-one"), "env": prints.env_print(ENV),
-                "link": prints.link_print(link_conf("vpn2.example.org:51821")), "mail": prints.mail_print(mail())}[name]
+                "link": prints.link_print(link_conf("vpn2.example.org:51821"))}[name]
         assert got.get(name) == want, f"{name}: {got.get(name)} ≠ {want}"
 
 

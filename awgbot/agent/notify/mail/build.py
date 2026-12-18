@@ -1,4 +1,4 @@
-"""build.py — сборка модуля notify.mail (как его собирают роли — `roles/server.py`, `roles/gateway.py`).
+"""build.py — сборка модуля notify.mail (как его собирает роль — `roles/server.py`).
 
 Исполнения: порт `notify.eventq.Mailer` — `serves.Mailer` над `Built.api`, своим местом `egress` и словами писем
 (тот же объект `words`); свой порт `Egress` на сервере — `serves.Always`, на шлюзе — `gw/mon/serves.py::Egress`.

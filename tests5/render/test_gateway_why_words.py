@@ -213,11 +213,6 @@ def test_a_rekey_failure_without_words_shows_no_code(variant):
                                                      {"slot": SLOT, "reason": "unknown"})
 
 
-def test_a_token_failure_names_any_reason_and_the_system_text():
-    lines = _shown(ev.evt_gateway_token_apply_failed, "", {"slot": SLOT, "reason": "host", "os": OS}).split("\n")
-    assert lines[0].endswith(why.cfg_why("host")) and lines[1].startswith("<code>")
-
-
 # ── бот шлюза ────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("code", CFG)

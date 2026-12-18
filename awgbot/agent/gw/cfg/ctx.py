@@ -13,7 +13,6 @@ import threading
 from dataclasses import dataclass, field
 from typing import Callable
 
-from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.gw.cfg.store import Store
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.host import api as host_api
@@ -23,7 +22,6 @@ from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
-from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.settings import api as settings_api
 
 
@@ -48,9 +46,7 @@ class Ctx:
     join: join_api.Api
     channel: channel_api.Api
     identity: identity_api.Api
-    mail: mail_api.Api
     settings: settings_api.Api
-    telegram: telegram_api.Api
     memory: Memory = field(default_factory=Memory)
 
 

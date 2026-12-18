@@ -1,21 +1,11 @@
-"""Почта и наблюдение шлюза — от сервера (`gw/cfg/sections.py`: `mail`, `watch`): молча, без вопросов.
-
-Раздел `mail` — ящик сервера ставится вместо своего, «ящика нет» снимает ящик шлюза, раздела нет (сервер не прочитал
-свой ящик) — ящик не трогается. Раздел `watch` — значения сервера ложатся в настройки шлюза (`settings.fed_put`,
-только расходящиеся), отказ записи — отказ раздела, ничего не записано.
-
-Цена ошибки: шлюз спрашивает о почте человека, которому некуда ответить; «ящика нет» оставляет на шлюзе прежний
-ящик, и аварии уходят с него; «не знаю» сервера снимает рабочий ящик шлюза; порог сервера не доходит до монитора
-шлюза или ложится наполовину.
-"""
+"""Настройки наблюдения шлюза по документу сервера."""
 from __future__ import annotations
 
 import json
 
-from awgbot.agent.notify.mail.model import Checked
 from awgbot.agent.wire.gwchan import doc, prints
 
-from ._make import APPLIED, WATCH_DEFAULTS, document, draft_of, mail, note_codes
+from ._make import APPLIED, WATCH_DEFAULTS, document, note_codes
 
 
 def _watch(**changed: object) -> dict[str, object]:
@@ -24,71 +14,6 @@ def _watch(**changed: object) -> dict[str, object]:
         out[key.replace("__", ".")] = value
     return out
 
-
-# ── почта ────────────────────────────────────────────────────────────────────
-
-def test_the_server_mailbox_replaces_the_own_one_without_a_question(rig):
-    rig.scene.box = draft_of(mail(login="own@example.org"))
-    ack = rig.send(document(mail=mail()))
-    assert rig.scene.box is not None and rig.scene.box.login == "box@example.org", "своя почта не заменена"
-    assert rig.scene.calls("mail.check"), "ящик записан без проверки входа"
-    assert ack is not None and "mail" in ack.applied, ack
-    [ev] = rig.events.of(APPLIED)
-    assert "mail" in ev.fields["sections"] and "mail_ok" in note_codes(ev.fields), ev.fields
-
-
-def test_a_mailbox_whose_login_fails_is_applied_with_a_note(rig):
-    rig.scene.checked = Checked(ok=False, why="auth", said="535 DUMMY")
-    ack = rig.send(document(mail=mail()))
-    assert ack is not None and "mail" in ack.applied and "mail" not in ack.failed, ack
-    [ev] = rig.events.of(APPLIED)
-    assert "mail_check_failed" in note_codes(ev.fields), ev.fields
-
-
-def test_the_same_mailbox_changes_nothing(rig):
-    rig.scene.box = draft_of(mail())
-    ack = rig.send(document(mail=mail()))
-    assert rig.scene.calls("mail.put") == [] and rig.scene.calls("mail.forget") == []
-    assert ack is not None and "mail" in ack.applied, ack
-
-
-def test_no_mailbox_on_the_server_takes_off_the_own_one_with_one_line(rig):
-    rig.scene.box = draft_of(mail(login="own@example.org"))
-    ack = rig.send(document(mail=doc.NO_MAIL))
-    assert rig.scene.box is None and len(rig.scene.calls("mail.forget")) == 1, "ящик шлюза остался"
-    assert rig.scene.calls("mail.put") == []
-    assert ack is not None and "mail" in ack.applied, ack
-    [ev] = rig.events.of(APPLIED)
-    assert "mail" in ev.fields["sections"] and note_codes(ev.fields) == ["mail_gone"], ev.fields
-
-
-def test_no_mailbox_where_there_is_none_changes_nothing(rig):
-    ack = rig.send(document(mail=doc.NO_MAIL))
-    assert rig.scene.calls("mail.forget") == [] and rig.scene.calls("mail.put") == []
-    assert ack is not None and "mail" in ack.applied, ack
-    assert rig.events.of(APPLIED) == [], "о несменившемся сказано событием"
-
-
-def test_without_the_mail_section_the_mailbox_is_not_touched(rig):
-    """Сервер не прочитал свой ящик — раздела нет: «не знаю» не снимает ящик шлюза."""
-    rig.scene.box = draft_of(mail(login="own@example.org"))
-    ack = rig.send(document(server=doc.ServerSec(name="srv-one")))
-    assert rig.scene.calls("mail.forget") == [] and rig.scene.calls("mail.put") == []
-    assert rig.scene.box is not None and rig.scene.box.login == "own@example.org"
-    assert ack is not None and "mail" not in ack.applied and "mail" not in ack.failed, ack
-
-
-def test_an_unread_mailbox_fails_the_section_and_touches_nothing(rig):
-    rig.scene.box = draft_of(mail(login="own@example.org"))
-    rig.scene.mail.reset("secret").raises("secret", rig_refusal("notify.mail.secret"))
-    ack = rig.send(document(mail=doc.NO_MAIL))
-    assert rig.scene.calls("mail.forget") == [] and rig.scene.calls("mail.put") == []
-    assert ack is not None and "mail" in ack.failed and "mail" not in ack.applied, ack
-
-
-def rig_refusal(op: str):
-    from ._docs import refusal
-    return refusal(op)
 
 
 # ── наблюдение ───────────────────────────────────────────────────────────────

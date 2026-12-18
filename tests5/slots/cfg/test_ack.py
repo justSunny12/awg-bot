@@ -1,10 +1,4 @@
-"""Ответ шлюза на документ (`cfg_ack` в ответ на `cfg`): применено, отвергнут раздел кодом причины, временный
-отказ; ответ по одному разделу дополняет сохранённый; событие `token_apply_failed` — один раз на отказ.
-
-Цена ошибки: причина отказа шлюза теряется или превращается в «применено»; ответ на прошлый документ выдаётся за
-ответ на нынешний; ответ такта по одному разделу стирает отказы прочих; запись ответа прежней сборки (раздел ждёт
-человека или отклонён) держит раздел вечно — шлюз его не получит никогда.
-"""
+"""Ответ на документ и сохранённое состояние: временные и окончательные отказы, дополнение ответа по разделу."""
 from __future__ import annotations
 
 from awgbot.agent.slots import model as m
@@ -141,8 +135,8 @@ def test_a_final_refusal_holds_the_section_until_the_document_changes(w):
     s.delta(cfg=_stands_but(d, "uplink"))
     assert [msg for msg in s.settle() if msg.kind == "cfg"] == [], "отвергнутый раздел ушёл тем же документом"
     assert w.slots.cfg(1).due == []
-    with w.admin_acts():
-        w.slots.bot_put(1, TOKEN)
+    w.dns.host = "srv-two"
+    w.slots.channel_touch(1)
     assert "uplink" in w.slots.cfg(1).due, "отказ прежнего документа держит раздел нового"
 
 
@@ -164,43 +158,3 @@ def test_a_record_of_an_earlier_build_holds_no_section(w):
     s.settle()
     rec = ctx.store.state.obj("gwcfg_ack", 1)
     assert "wait" not in rec and "declined" not in rec, rec
-
-
-# ── токен бота шлюза ─────────────────────────────────────────────────────────
-
-def _token_doc(w, token=TOKEN):
-    w.usable_slot(1)
-    with w.admin_acts():
-        w.slots.bot_put(1, token)
-    s = Sess(w, 1)
-    return s, first_doc(s)
-
-
-def test_a_token_refused_by_the_messenger_is_said_once_per_document(w):
-    s, d = _token_doc(w)
-    s.ack(d, applied=["env"], failed={"bot": Reason("bot_refused", d="Unauthorized")})
-    s.settle()
-    s.ack(d, applied=["env"], failed={"bot": Reason("bot_refused", d="Unauthorized")})
-    s.settle()
-    got = _ev(w, "evt_gateway_token_apply_failed")
-    assert [(e.fields["slot"], e.fields["reason"]) for e in got] == [(SLOT1, "bot_refused")], got
-    assert got[0].fields.get("os") == "Unauthorized"
-    with w.admin_acts():
-        w.slots.bot_put(1, TOKEN_2)
-    d2 = doc_of(s.until("cfg"))
-    s.ack(d2, applied=["env"], failed={"bot": Reason("bot_refused")})
-    s.settle()
-    assert len(_ev(w, "evt_gateway_token_apply_failed")) == 2, "отказ нового токена не сказан"
-
-
-def test_a_temporary_token_refusal_is_silent(w):
-    s, d = _token_doc(w)
-    s.ack(d, applied=["env"], failed={"bot": Reason("host")}, retry=True)
-    s.settle()
-    assert _ev(w, "evt_gateway_token_apply_failed") == [], "временный отказ мессенджера сказан как отказ токена"
-
-
-def test_an_applied_token_says_nothing(w):
-    s, d = _token_doc(w)
-    settled(s, d)
-    assert _ev(w, "evt_gateway_token_apply_failed") == []

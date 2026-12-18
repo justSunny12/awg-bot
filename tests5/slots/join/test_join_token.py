@@ -31,10 +31,10 @@ def _ctx(w):
     return w.built.api._ctx
 
 
-def _bot_section(w, n):
+def _pushed_token(w, n):
     ctx = _ctx(w)
     with ctx.store.snapshot():
-        return desired.want(ctx, ctx.store.rows.get(int(n))).sections.get("bot")
+        return ctx.parts.bot.pushed(m.SlotId(int(n)))
 
 
 def _memo(w, n):
@@ -87,7 +87,7 @@ def test_a_cancelled_replace_leaves_the_slot_on_its_bot(w):
     assert w.secrets().get(SLOT_1) == TOKEN, "секрет слота заменён токеном отменённой заявки"
     assert w.slots.bot(1) == before, "карточка бота слота (отпечаток, имя) — о токене заявки"
     assert _memo(w, 1) == memo, "память о боте слота переписана до кода"
-    assert _bot_section(w, 1) == doc.BotSec(p="telegram", token=TOKEN), "прежнему шлюзу едет токен заявки"
+    assert _pushed_token(w, 1) == TOKEN, "прежнему шлюзу едет токен заявки"
 
 
 def test_a_right_code_of_a_replace_takes_the_new_token(w):
@@ -95,7 +95,7 @@ def test_a_right_code_of_a_replace_takes_the_new_token(w):
     assert _code(w, j).result == "ok"
     assert w.secrets().get(SLOT_1) == OTHER_BOT_TOKEN, "токен заявки не стал токеном слота"
     assert w.secrets().get(JOIN_1) is None, "секрет заявки пережил перенос"
-    assert _bot_section(w, 1) == doc.BotSec(p="telegram", token=OTHER_BOT_TOKEN)
+    assert _pushed_token(w, 1) == OTHER_BOT_TOKEN
     who = w.slots.bot(1).identity
     assert who is not None and who.handle == NEW_ME.username, "память о боте токена заявки не перешла слоту"
 
@@ -105,14 +105,14 @@ def test_a_break_between_the_code_and_the_carry_sends_no_bot_and_the_start_finis
     _refuse(monkeypatch, w, "put", SLOT_1)
     assert _code(w, j).result == "ok", "отказ переноса после коммита кода сорвал сам код"
     assert w.secrets().get(SLOT_1) == TOKEN
-    assert _bot_section(w, 1) is None, "раздел `bot` до переноса: шлюзу уехал бы прежний токен под новой отметкой"
+    assert _pushed_token(w, 1) is None, "раздел `bot` до переноса: шлюзу уехал бы прежний токен под новой отметкой"
     w.clock.shift(seconds=JOIN_TTL_S + 60)               # отметка ввода истекла: держит только принятый код
     w.tick("slots.links")
     assert w.secrets().get(JOIN_1) == OTHER_BOT_TOKEN, "такт хвостов снял токен, который ждёт переноса"
     w2 = w.restart()
     assert w2.secrets().get(SLOT_1) == OTHER_BOT_TOKEN, "шаг старта не довёл перенос"
     assert w2.secrets().get(JOIN_1) is None
-    assert _bot_section(w2, 1) == doc.BotSec(p="telegram", token=OTHER_BOT_TOKEN)
+    assert _pushed_token(w2, 1) == OTHER_BOT_TOKEN
 
 
 def test_a_token_put_before_the_command_brings_its_bot_name_to_the_slot(make):

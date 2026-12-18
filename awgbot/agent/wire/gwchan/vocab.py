@@ -12,6 +12,6 @@ from awgbot.proto.types import Max
 
 EnvKey = Literal["CLIENT_SUBNET", "ADMIN_IPS", "LAN_MODE", "LAN_SUBNETS", "RESOLVER", "PEER_LAN_NETS",
                  "LINK_CHANNEL_PORT"]
-Print = Annotated[str, Max(16)]                  # отпечаток раздела: 16 hex; пусто — заглушка (раздела нет, ящик не задан)
+Print = Annotated[str, Max(16)]                  # отпечаток раздела: 16 hex; пусто — заглушка (раздела нет)
 
 __all__ = ["EnvKey", "Print"]

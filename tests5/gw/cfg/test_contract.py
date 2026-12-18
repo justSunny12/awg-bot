@@ -18,10 +18,10 @@ from awgbot.proto.ops import ops_of
 from tests5.kit.events import CATALOG_PATH, shipped
 from tests5.net._rules import Want, problems
 
-from ._make import (ACK_NOTE, APPLIED, EMERGENCY, REJECTED, ROLLBACK_FAILED, ROLLED_BACK, SWITCHED, UP_FAILED)
+from ._make import (APPLIED, EMERGENCY, REJECTED, ROLLBACK_FAILED, ROLLED_BACK, UP_FAILED)
 
 WANT = {"document": Want("read", ADMINS, ON_HOST), "prints": Want("read"), "tick": Want("act")}
-OWNED = {APPLIED, REJECTED, SWITCHED, UP_FAILED, EMERGENCY, ROLLED_BACK, ROLLBACK_FAILED}
+OWNED = {APPLIED, REJECTED, UP_FAILED, EMERGENCY, ROLLED_BACK, ROLLBACK_FAILED}
 
 
 def _owners() -> dict:
@@ -55,7 +55,7 @@ def test_the_module_asks_nothing():
 def test_the_section_states_and_doc_notes_are_closed_lists():
     assert set(get_args(model.SectionState)) == {"applied", "failed"}
     notes = set(get_args(model.DocNote))
-    assert {"mail_ok", "mail_check_failed", "mail_gone", "uplink_refused", "uplink_reverted", "uplink_revert_failed",
+    assert {"uplink_refused", "uplink_reverted", "uplink_revert_failed",
             "uplink_revert_pending"} <= notes
     assert not notes & {"uplink_busy", "uplink_emergency", "uplink_emergency_same"}, "пояснения вопроса остались"
     assert not {n for n in notes if n.startswith(("reserve_", "quorum_"))}, "пояснения резерва и кворума остались"
@@ -91,15 +91,10 @@ def test_the_event_fields_are_codes_without_words():
     assert set(cat.fields(EMERGENCY)) == {"same_device"}
 
 
-def test_the_bot_switch_event_names_the_after_delivery_action_of_the_module():
-    raw = tomllib.loads(CATALOG_PATH.read_text(encoding="utf-8"))
-    assert raw[SWITCHED]["after_ack"] == ACK_NOTE
-
-
 def test_the_state_of_the_module_is_local_and_the_held_uplink_is_secret():
     rec = _owners()["state"]["st_gw_cfg"]
     assert rec["owner"] == "agent.gw.cfg"
-    assert set(rec["keys"]) == {"doc", "held", "token_note"}
+    assert set(rec["keys"]) == {"doc", "held"}
     assert rec["backup"] == "out" and rec["secret"] == ["held"]
 
 

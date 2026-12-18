@@ -16,8 +16,8 @@
   с полями шлюза;
 - момент события `at` — приём минус возраст, который назвал источник; срок жизни — приём плюс названный остаток
   (не назван — без срока); момент приёма — `got` (от него считаются срок письма и уборка);
-- письмо уже ушло у источника (`mailed`) — отметка письма моментом приёма: второго письма сервер не пишет;
-  письма «всегда» сервер за источник не шлёт (его при выпуске отправил источник);
+- письма шлёт только сервер (у шлюза почты нет): по сроку, «сразу» при сетевом отказе канала и «всегда» — после
+  коммита приёма, как у своей строки; у строки с изъяном письма «всегда» нет (записи каталога у неё нет);
 - действий владельца «после доставки» у строки источника нет (их отвечает очередь): действие, подписанное на
   сервере тем же именем, исполнилось бы по чужому событию;
 - потолок источника — `HELD_MAX` строк на его счету: ждущие администратора (не сняты, срок не вышел) и принятые от
@@ -31,7 +31,7 @@
 записей общих модулей, которые выпускает только сервер), в полях варианта нет ссылок на
 сущности (номера участников, профилей, устройств и слотов у шлюза свои); адресаты варианта включают
 администратора; поля по схеме. Не годна — строка с изъяном, как у выпуска не по каталогу: администратору
-запасным шаблоном, без полей и нитей, но с источником, ключом повтора, моментами и отметкой письма;
+запасным шаблоном, без полей и нитей, но с источником, ключом повтора и моментами;
 настоящую причину называет строка журнала. Строгого режима у приёма нет: это входные данные другого хоста.
 
 Аргументы не по форме (источник вне 1…`SRC_MAX`, ключ повтора пуст или длиннее `SRC_KEY_MAX`, имя или вариант не
@@ -115,10 +115,11 @@ def fit(records: Mapping[str, Record], kind: str, variant: str, fields: Mapping[
 
 def take(kernel: Kernel, outbox: Outbox, clock: Clock, records: Mapping[str, Record], *, src: int, key: str,
          kind: str, variant: str, fields: Mapping[str, object], age: float, left: float | None, quiet: bool,
-         mailed: bool, owners: Collection[str]) -> Adopted:
+         owners: Collection[str]) -> tuple[Adopted, int | None]:
     """Принять событие источника (правила — шапка). Транзакция — как у выпуска: вне транзакции — своя, с замком
     записи с первой строки (проверка ключа, правила, замещение и запись не гоняются с другим потоком); внутри
-    транзакции вызывающего — в ней. Повод подписчику ставит очередь (`Queue.adopt`)."""
+    транзакции вызывающего — в ней. Ответ — исход и номер легшей строки, по которой уходит письмо «всегда» (нет —
+    `None`); повод подписчику и письмо после коммита ставит очередь (`Queue.adopt`)."""
     check_form(src, key, kind, variant)
     data = dict(fields)
     now = clock.now()
@@ -128,35 +129,34 @@ def take(kernel: Kernel, outbox: Outbox, clock: Clock, records: Mapping[str, Rec
     at = str(clock.moment(now - timedelta(seconds=min(max(age, 0), top))))
     until = "" if left is None else str(clock.moment(now + timedelta(seconds=min(max(left, LEFT_MIN.total_seconds()),
                                                                                     top))))
-    told = got if mailed else ""
     with kernel.tx(immediate=True):
         if outbox.known(src, key):
-            return "known"
+            return "known", None
         if outbox.held(src, got, str(clock.moment(now - HELD_SPAN))) >= HELD_MAX:
-            return "full"
+            return "full", None
         resolved, flaw, why = fit(records, kind, variant, data, owners)
         if resolved is None:
             log.error("событие %s от шлюза %d не по каталогу сервера (%s) — уйдёт администратору запасным шаблоном",
                       event_name(kind, variant), src, why)
             outbox.put(at=at, kind=kind, variant=variant, urgency="normal", fields="{}", thread="", dedup="",
-                       until=until, flaw=flaw, to=(To(ADMIN),), src=src, src_key=key, got=got, mailed=told)
-            return "put"
+                       until=until, flaw=flaw, to=(To(ADMIN),), src=src, src_key=key, got=got)
+            return "put", None
         thread = fold_key(of_source(src, resolved.thread.key(data, variant))) if resolved.thread is not None else ""
         dedup = resolved.dedup.key(data, variant) if resolved.dedup is not None else ""
         live = fold_key(of_source(src, resolved.live.key(data, variant))) if resolved.live is not None else ""
         if dedup and outbox.said(kind, dedup, To(ADMIN), got, src):
-            return "same"
+            return "same", None
         if thread and resolved.clears:
             outbox.withdraw(thread)
         elif thread:
             outbox.replace(thread, To(ADMIN))
         urgency = "silent" if quiet and resolved.urgency != "silent" else resolved.urgency
-        outbox.put(at=at, kind=kind, variant=variant, urgency=urgency,
-                   fields=json.dumps(data, ensure_ascii=False, sort_keys=True), thread=thread, dedup=dedup,
-                   until=until, flaw="", to=(To(ADMIN),), actions=(),
-                   live=live, live_end=resolved.live_end, src=src, src_key=key, got=got, mailed=told)
+        seqs = outbox.put(at=at, kind=kind, variant=variant, urgency=urgency,
+                          fields=json.dumps(data, ensure_ascii=False, sort_keys=True), thread=thread, dedup=dedup,
+                          until=until, flaw="", to=(To(ADMIN),), actions=(),
+                          live=live, live_end=resolved.live_end, src=src, src_key=key, got=got)
     log.info("событие %s от шлюза %d → admin (поля: %s)", resolved.name, src, ", ".join(sorted(data)) or "нет")
-    return "put"
+    return "put", (seqs[0] if resolved.mail_always else None)
 
 
 __all__ = ["AGE_MAX", "HELD_MAX", "HELD_SPAN", "LEFT_MIN", "check_form", "check_source", "fit", "take"]

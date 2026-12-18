@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 from typing import Final, get_args
 
-from awgbot.agent.gw.cfg import owed, sections, standing, uplink
+from awgbot.agent.gw.cfg import owed, standing, uplink
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.cfg.model import SERVER_NAME, Document, SectionDone, SectionState
 from awgbot.agent.gw.host.model import Env, Plumbing
@@ -53,10 +53,6 @@ class Cfg:
             owed.tick(self._ctx)
         except (HostRefused, ApiError) as e:
             log.warning("шлюз: такт документа, досказ ответа: %s", e)
-        try:                                              # своим шагом: адаптер не прочитан — аплинк не ждёт
-            sections.told(self._ctx)
-        except (HostRefused, ApiError) as e:
-            log.warning("шлюз: такт документа, итог токена бота: %s", e)
 
 
 __all__ = ["Cfg"]

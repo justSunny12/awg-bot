@@ -47,4 +47,4 @@ def test_every_provider_of_the_table_is_found_by_its_domain(st):
 def test_the_read_is_open_to_admins_only():
     rule = rules_of("notify.mail", mail_api.Api)["notify.mail.provider"]
     assert rule.roles == ADMINS and not rule.anyone and not rule.unclaimed, "чтение открыто не администратору"
-    assert "provider" in mail_api.SERVED["server"] and "provider" in mail_api.SERVED["gateway"]
+    assert "provider" in mail_api.SERVED["server"] and "gateway" not in mail_api.SERVED

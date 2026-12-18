@@ -50,7 +50,7 @@ def test_empty_parts_are_not_put_on_the_wire():
 
 def test_pack_refuses_a_code_outside_the_family():
     with pytest.raises(ValueError):
-        reasons.pack_reason("lists", reasons.Reason("bot_refused"))
+        reasons.pack_reason("lists", reasons.Reason("link_down"))
     with pytest.raises(ValueError):
         reasons.pack_reason("upd", reasons.Reason("no_such_code"))
 

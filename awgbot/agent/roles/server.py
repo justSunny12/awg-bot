@@ -132,7 +132,7 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     slot_secrets = [s.key for s in (*slots_model.BOT_TOKENS, *slots_model.JOIN_BOT_TOKENS)]
     slots = slots_build.build(of("slots"), host=slots_core.Core(host),
                               secrets=EnvFile(conf / PATH_IN_PART, slot_secrets, read_only=site.read_only),
-                              identity=identity.api, mail=mail.api, eventq=eventq.api, settings_api=settings.api, telegram=telegram.api,
+                              identity=identity.api, eventq=eventq.api, settings_api=settings.api, telegram=telegram.api,
                               health=health.api, users=users.api, devices=devices.api, peers=peers.api,
                               resolver=resolver.api, configs=configs.api, traffic=slots_traffic,
                               policy=slots_policy, filter=slots_filter, releases=slots_releases, riders=slots_riders,

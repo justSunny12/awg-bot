@@ -490,16 +490,6 @@ def test_the_term_of_a_letter_of_a_source_row_runs_from_its_receipt(w):
     assert w.letters == [at], "письмо по сроку не несёт момента события"
 
 
-def test_a_row_the_source_already_mailed_goes_by_mail_no_more(w):
-    w.mail()
-    w.take(1, "a", "evt_gateway_alarm", {"n": 1}, mailed=True)
-    row = w.last()
-    assert row.mailed == row.got
-    w.q.settle(TG, [row.seq], "failed_network")
-    w.clock.shift(minutes=20)
-    assert w.q.escalate() == 0 and w.letters == [], "второе письмо после письма шлюза"
-
-
 def test_a_source_row_not_mailed_yet_goes_by_mail_when_the_channel_fails(w):
     w.mail()
     w.take(1, "a", "evt_gateway_alarm", {"n": 1})
@@ -507,12 +497,31 @@ def test_a_source_row_not_mailed_yet_goes_by_mail_when_the_channel_fails(w):
     assert w.letters == [""], "письмо «сразу» по событию шлюза не ушло"
 
 
-def test_the_server_writes_no_letter_always_for_a_source(w):
+def test_the_server_writes_the_letter_always_for_a_source_row_after_the_commit(w):
+    # у шлюза почты нет: письмо «всегда» по его строке пишет сервер, как по своей
     w.mail()
-    w.take(1, "a", "evt_gateway_access")
-    assert w.letters == [], "письмо «всегда» за шлюз"
-    w.q.emitter.emit("evt_gateway_access")
-    assert w.letters == [""], "своя запись письма «всегда» не написала"
+    with w.kernel.tx(owner="slots"):
+        assert w.take(1, "a", "evt_gateway_access") == "put"
+        assert w.letters == [], "письмо до коммита приёма"
+    assert w.letters == [""], "письмо «всегда» по строке шлюза не ушло"
+    assert w.take(1, "a", "evt_gateway_access") == "known"
+    assert w.letters == [""], "повтор слова шлюза — второе письмо"
+
+
+def test_a_rolled_back_receipt_writes_no_letter_always(w):
+    w.mail()
+    with pytest.raises(RuntimeError):
+        with w.kernel.tx(owner="slots"):
+            w.take(1, "a", "evt_gateway_access")
+            raise RuntimeError("DUMMY")
+    assert w.letters == [], "письмо по откатившемуся приёму"
+
+
+def test_a_source_row_of_a_record_without_the_letter_always_is_not_mailed_at_receipt(w):
+    w.mail()
+    w.take(1, "a", "evt_gateway_alarm", {"n": 1})
+    w.take(1, "b", "evt_gateway_none_such")
+    assert w.letters == [], "письмо при приёме строки без «всегда» или с изъяном"
 
 
 def test_a_source_only_lowers_the_urgency_and_its_row_has_no_buttons_whatever_the_catalog_says(w):
@@ -577,17 +586,17 @@ def test_the_oldest_row_of_a_digest_is_by_its_moment_not_by_its_number(w):
         "старшая строка сводки взята по номеру"
 
 
-def test_urgent_and_flawed_source_rows_stay_out_of_a_digest_and_mailed_ones_are_counted(w):
-    calm = _notes(w, 1, 6) + _notes(w, 1, 5, start=6, mailed=True)
+def test_urgent_and_flawed_source_rows_stay_out_of_a_digest_and_new_rows_have_no_mail_mark(w):
+    calm = _notes(w, 1, 11)
     w.take(1, "alarm", "evt_gateway_alarm", {"n": 1})
     w.take(1, "flaw", "evt_gateway_nosuch")
-    _notes(w, 2, 2, start=50, mailed=True)
+    _notes(w, 2, 2, start=50)
     w.clock.shift(minutes=2)
     rows, digests = w.q.waiting(TG)
     assert [r.kind for r in rows] == ["evt_gateway_alarm", "evt_gateway_nosuch", "evt_gateway_note",
                                       "evt_gateway_note"]
     d, = digests
-    assert (d.src, d.seqs, d.mailed) == (1, tuple(calm), 5), "письма сводки считаны не по её источнику"
+    assert (d.src, d.seqs, d.mailed) == (1, tuple(calm), 0), "письма сводки считаны не по её источнику"
 
 
 # ── forget ───────────────────────────────────────────────────────────────────
@@ -620,3 +629,10 @@ def test_forget_writes_in_the_transaction_of_its_caller(w):
             assert w.q.forget(1) == 1
             raise RuntimeError("DUMMY")
     assert w.state(seq) == "new", "снятие осталось после отката транзакции вызывающего"
+
+
+def test_adopt_rejects_the_removed_mailed_argument(w):
+    with pytest.raises(TypeError):
+        w.take(1, "a", "evt_gateway_alarm", {"n": 1}, mailed=True)
+    assert w.take(1, "a", "evt_gateway_alarm", {"n": 1}) == "put"
+    assert w.last().mailed == ""

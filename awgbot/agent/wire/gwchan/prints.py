@@ -2,10 +2,7 @@
 уедет, а шлюз называет в снимке, что стоит.
 
 Отпечаток раздела — sha256(«awgbot-cfg-v1» ‖ раздел ‖ канонический текст), первые 16 знаков; пустой текст
-(раздела нет) — пустой отпечаток. Ящика нет (не задан или задан не до конца) — текст «none»: отпечаток не пуст, и
-«ящика нет» сервера сходится со стоящим «ящика нет» шлюза. Простой хэш, не HMAC ключом канала: значения сервер
-и так знает, а отпечаток не должен меняться при смене ключей линка. Отпечаток раздела `bot` — от его
-канонического текста (`bot_text`): поставщик и токен.
+(раздела нет) — пустой отпечаток. Простой хэш, не HMAC ключом канала: значения сервер и так знает, а отпечаток не должен меняться при смене ключей линка.
 """
 from __future__ import annotations
 
@@ -13,8 +10,7 @@ import hashlib
 import json
 from typing import Final, Mapping
 
-from awgbot.agent.wire.gwchan.doc import (ENV_KEYS, MAIL_KEYS, SECTIONS, WATCH_KEYS, BotSec, EnvPut, MailNone,
-                                          MailSec, Print, SectionName, UplinkConf, WatchPut)
+from awgbot.agent.wire.gwchan.doc import (ENV_KEYS, SECTIONS, WATCH_KEYS, EnvPut, Print, SectionName, UplinkConf, WatchPut)
 from awgbot.agent.wire.gwchan.wgconf import WgConfError, canonical, drop_keys, norm, parse
 from awgbot.agent.wire.ident import Entry, descriptor_print
 
@@ -43,24 +39,6 @@ def env_print(env: EnvPut) -> Print:
     return section_print("env", env_text(env))
 
 
-MAIL_NONE_TEXT: Final = "none\n"
-
-
-def mail_text(mail: MailSec | MailNone | None) -> str:
-    """Ящик и серверы по `doc.MAIL_KEYS`; ящика нет (`None`, `MailNone`, неполный ящик) — `MAIL_NONE_TEXT`.
-    Пароль — как есть, без нормализации пробелов: пароль, сменённый только пробелами, — другой пароль, и
-    отпечаток обязан смениться."""
-    if mail is None or isinstance(mail, MailNone):
-        return MAIL_NONE_TEXT
-    if not (norm(mail.login) and mail.password and norm(mail.imap_host) and norm(mail.smtp_host)):
-        return MAIL_NONE_TEXT
-    return "".join(f"{k}={mail.password if k == 'password' else norm(getattr(mail, k))}\n" for k in MAIL_KEYS)
-
-
-def mail_print(mail: MailSec | MailNone | None) -> Print:
-    return section_print("mail", mail_text(mail))
-
-
 def watch_text(watch: WatchPut) -> str:
     """«ключ=значение JSON\n» по `doc.WATCH_KEYS` (тумблер — true/false, число — числом, строка — в кавычках:
     «1» и 1 различаются); ключа нет — пустое значение."""
@@ -73,16 +51,6 @@ def watch_print(watch: WatchPut) -> Print:
 
 def server_print(name: str) -> Print:
     return section_print("server", norm(name))
-
-
-def bot_text(sec: BotSec) -> str:
-    """«p=<поставщик>\ntoken=<токен>\n»."""
-    return f"p={sec.p}\ntoken={sec.token}\n"
-
-
-def bot_print(sec: BotSec) -> Print:
-    """`section_print("bot", bot_text(sec))`."""
-    return section_print("bot", bot_text(sec))
 
 
 def admin_print(descriptor: tuple[Entry, ...]) -> Print:

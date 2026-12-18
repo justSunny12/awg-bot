@@ -10,7 +10,7 @@
 - `secrets` — секреты модуля (`kernel.secretfile.EnvFile` над `PATH_IN_PART` каталога частей с именами
   `BOT_TOKENS` и `JOIN_BOT_TOKENS`): токены ботов шлюзов `GW_BOT_TOKEN_<N>` и токены, введённые к заявкам
   сопряжения до кода, `GW_JOIN_BOT_TOKEN_<N>`;
-- `identity` — администратор и его привязки (`admin`); `mail` — ящик (`secret`); `eventq` — очередь событий сервера:
+- `identity` — администратор и его привязки (`admin`); `eventq` — очередь событий сервера:
   уведомления шлюза ложатся в неё (`adopt`), снятие слота снимает ждущие его (`forget`); `settings_api` — договор `settings`
   (имя аргумента не `settings`: так стенд тестов зовёт словарь настроек модуля): действующие значения настроек
   сервера и пояс показа для раздела наблюдения документа шлюзу (`values`, `zone`); `telegram` — адаптер бота сервера
@@ -76,7 +76,6 @@ from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.secretfile import SecretFile
 from awgbot.agent.kernel.wiring import Base, Bind, Built
 from awgbot.agent.notify.eventq import api as eventq_api
-from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.settings import api as settings_contract
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
@@ -107,7 +106,7 @@ NAME: Final = MODULE
 FEEDS: Final = "lan-feeds.json"
 
 
-def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api.Api, mail: mail_api.Api,
+def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api.Api,
           eventq: eventq_api.Api, settings_api: settings_contract.Api, telegram: telegram_api.Api, health: health_api.Api,
           users: users_api.Api, devices: devices_api.Api, peers: peers_api.Ifaces, resolver: resolver_api.Api, configs: configs_api.Api, traffic: Bind[Traffic],
           policy: Bind[Policy], filter: Bind[Filter], releases: Bind[Releases],
@@ -116,7 +115,7 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
     parts = Parts()
     ctx = Ctx(role=base.role, store=Store(base.kernel, strict=base.strict, clock=base.clock), live=Live(),
               clock=base.clock, conf=base.conf, events=base.events, secrets=secrets, host=host, identity=identity,
-              mail=mail, eventq=eventq, settings=settings_api, telegram=telegram, health=health, users=users, devices=devices,
+              eventq=eventq, settings=settings_api, telegram=telegram, health=health, users=users, devices=devices,
               peers=peers,
               resolver=resolver, configs=configs, traffic=traffic, policy=policy, filter=filter, releases=releases,
               riders=riders, monotonic=monotonic,

@@ -43,22 +43,20 @@ WATCH: dict[str, Any] = {
     "app.gateway.monitor_minutes": 5, "app.monitoring.alert_streak": 4,
     "resource_alerts.enabled": True, "resource_alerts.thresholds_percent.cpu": 90,
     "resource_alerts.thresholds_percent.ram": 85, "resource_alerts.thresholds_percent.disk": 70,
-    "app.gateway.temp_alert_c": 70, "notifications.email_fallback": True, "app.timezone": "Asia/Yekaterinburg"}
+    "app.gateway.temp_alert_c": 70, "app.timezone": "Asia/Yekaterinburg"}
 
 
 def full_doc() -> doc.Doc:
     return doc.Doc(
         gen=5, hash=HEX16, server=doc.ServerSec(name="srv-one"), env=ENV, link=doc.LinkConf(conf=CONF),
-        mail=doc.MailSec(login="box@example.org", password="DUMMY-mail-password", imap_host="imap.example.org",
-                         imap_port=993, smtp_host="smtp.example.org", smtp_port=465),
-        watch=WATCH, admin=ADMIN, bot=doc.BotSec(p="telegram", token="12345:DUMMYdummyDUMMYdummyDUMMYdummyDUMM"),
+        watch=WATCH, admin=ADMIN,
         uplink=doc.UplinkConf(conf=CONF, pubkey=WG_PUB, prev_pubkey=""))
 
 
 def full_ack() -> doc.Ack:
     return doc.Ack(gen=5, hash=HEX16, applied=("server", "env"),
-                   failed={"bot": reasons.Reason("bot_refused"), "*": reasons.Reason("busy", n=5)}, retry=True,
-                   unreverted=("bot",))
+                   failed={"uplink": reasons.Reason("write"), "*": reasons.Reason("busy", n=5)}, retry=True,
+                   unreverted=("uplink",))
 
 
 def snap_body() -> dict[str, Any]:

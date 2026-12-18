@@ -1,6 +1,6 @@
 """server.py — часть пакета gateway (см. __init__): сервер AWG о своих слотах —
 догон и следование шлюзов за выпуском набора, смена ключей линка, линк без I1,
-порт линка изменён руками, итоги документа канала (аплинк, токен бота шлюза),
+порт линка изменён руками, итоги документа канала (аплинк),
 шлюз настроен, подключение командой не доведено; исход передачи резервной копии
 сервера из чата бота шлюза (слова прежнего `bot/texts/gateway/bundle.py`).
 
@@ -19,7 +19,7 @@ from awgbot.proto import events as ev
 from awgbot.render import fleet, moment as _moment
 from awgbot.render.restore import inspect_why
 from awgbot.render.events import Shown, ref, template
-from awgbot.render.gateway.why import cfg_why, rekey_why
+from awgbot.render.gateway.why import rekey_why
 from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_ref, lines, now, os_line, text, ver
 
 SERVER_CHAT: Final = ref("server_bot", 0, "бота сервера AWG")   # чат бота сервера — меткой
@@ -104,13 +104,6 @@ def port_changed(link: str, port: Any, agreed: Any, iface: Any) -> str:
 
 def drift_cleared(link: str) -> str:
     return f"✅ {link}: конфигурация актуализирована"
-
-
-def token_apply_failed(link: str, why: str, os: str = "") -> str:
-    """Отказ раздела `bot` документа шлюза: `why` — причина словами (разметка); слов нет — общие слова, кода в
-    них нет; `os` — строка текста системы."""
-    head = f"⚠️ {link}: новый токен бота не применён" + (f": {why}" if why else " на шлюзе")
-    return lines(head, os)
 
 
 def uplink_unreverted(link: str, os: str = "") -> str:
@@ -277,11 +270,6 @@ def _port_changed(s: Shown) -> str:
 @template(ev.evt_gateway_config_drift_cleared)
 def _drift_cleared(s: Shown) -> str:
     return drift_cleared(_link(s))
-
-
-@template(ev.evt_gateway_token_apply_failed)
-def _token_apply_failed(s: Shown) -> str:
-    return token_apply_failed(_link(s), cfg_why(text(s, "reason")), os_line(s))
 
 
 @template(ev.evt_gateway_uplink_unreverted)

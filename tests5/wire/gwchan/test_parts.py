@@ -25,7 +25,7 @@ def test_fields_closed_list():
     assert snapshot.FIELDS == ("bundle", "link_contract", "mark_status", "agent_version", "awg_generation",
                                "cfg", "peer_nets", "egress_ok", "lan_addr", "rev", "ts", "boot_id",
                                "srv_ep")
-    assert snapshot.CFG_PRINTS == ("env", "link", "uplink", "mail", "watch", "bot", "admin", "server")
+    assert snapshot.CFG_PRINTS == ("env", "link", "uplink", "watch", "admin", "server")
 
 
 def test_sanitize_keeps_only_fields():

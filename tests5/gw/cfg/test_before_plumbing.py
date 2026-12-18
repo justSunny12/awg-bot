@@ -13,13 +13,13 @@ from awgbot.agent.gw.cfg.reply import reason
 from awgbot.agent.gw.host.model import Applied
 from awgbot.agent.wire.gwchan import doc
 
-from ._make import ADMIN, document, mail
+from ._make import ADMIN, document
 
 
 @pytest.mark.parametrize("phase", ["pairing", "accepted", "keyed"])
 def test_a_document_before_the_plumbing_is_busy_with_retry_and_touches_no_host(rig, phase):
     rig.scene.phase = phase
-    d = document(gen=5, server=doc.ServerSec(name="srv-one"), mail=mail(), admin=ADMIN)
+    d = document(gen=5, server=doc.ServerSec(name="srv-one"), admin=ADMIN)
     ack = rig.send(d)
     assert ack is not None and ack.retry is True, ack
     assert dict(ack.failed) == {"env": reason("busy", k="join")}, ack.failed

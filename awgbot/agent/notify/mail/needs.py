@@ -8,10 +8,7 @@ from typing import Protocol
 
 
 class Egress(Protocol):
-    """Порт: есть ли смысл слать письмо сейчас. Исполнение на шлюзе — `gw/mon/serves.py::Egress`
-    (живая проба к целям `app.gateway.egress_targets`, ≤ 3 с), на сервере —
-    `mail/serves.py::Always`. Почему порт, а не чтение: `notify.mail` ниже всех модулей шлюза, а
-    ответ нужен в момент письма."""
+    """Порт: есть ли смысл слать письмо сейчас. Исполнение на сервере — `mail/serves.py::Always`."""
 
     def ready(self) -> bool:
         """`True` — слать; `False` — выхода наружу нет, письмо не пробуется."""

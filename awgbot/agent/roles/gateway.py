@@ -32,8 +32,6 @@ from awgbot.agent.identity import build as identity_build, needs as identity_nee
 from awgbot.agent.kernel.host import HostClient
 from awgbot.agent.kernel.wiring import Base, Bind, Built, Plug, Solo, Writes
 from awgbot.agent.notify.eventq import build as eventq_build, needs as eventq_needs
-from awgbot.agent.notify.mail import build as mail_build, needs as mail_needs, serves as mail_serves
-from awgbot.agent.notify.mail._net import Smtp
 from awgbot.agent.roles import Assembled, Site, _apis, _based, _models, _served, defs
 from awgbot.agent.settings import build as settings_build, model as settings_model
 from awgbot.agent.settings import needs as settings_needs, serves as settings_serves
@@ -42,15 +40,12 @@ from awgbot.agent.updates._host import core as updates_core
 from awgbot.agent.updates._net import GitHub
 from awgbot.agent.wire.gwchan import doc as gwchan_doc
 from awgbot.common import dnsauth
-from awgbot.render.mail import WORDS as mail_words
 
 
 def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
-    """Шлюз: те же конструкторы модулей области «сервис», пары нет — `writes.put(Solo())`,
-    порты пары — исполнения «пары нет» их владельцев; порт `notify.mail.Egress` — исполнение
-    `gw/mon/serves.py::Egress` (живая проба выхода наружу). Адаптер Telegram выключен — шлюз «без
-    бота»: разница только в факте `channels.telegram.adapter().on`, отдельной сборки нет.
-    Перезапуска агента после сопряжения и нового токена нет."""
+    """Шлюз: те же конструкторы общих модулей, пары нет — `writes.put(Solo())`.
+    Порты пары — исполнения «пары нет» их владельцев. У очереди событий нет почтальона.
+    Адаптер Telegram может быть выключен. Перезапуска агента после сопряжения нет."""
     found = defs("gateway")
     of = _based(base, site.queue)                        # основание модуля: выпуск только своих событий
     rules = access_model.table(_apis(found))
@@ -72,8 +67,6 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     dialog: Bind[eventq_needs.Dialog] = Bind("notify.eventq.dialog")
     eventq = eventq_build.build(of("notify.eventq"), queue=site.queue, mailer=mailer, presence=presence, dialog=dialog,
                                 identity=identity.api)
-    egress: Bind[mail_needs.Egress] = Bind("notify.mail.egress")
-    mail = mail_build.build(of("notify.mail"), net=Smtp(), egress=egress, words=mail_words)
     ui: Plug[telegram_api.Ui] = Plug(telegram_serves.NoUi())
     # восстановления копии у шлюза нет — частям интерфейса ждать бота неоткуда: каталога ожидания нет
     telegram = telegram_build.build(of(telegram_build.NAME), host=telegram_core.Core(host), ui=ui, ui_dir=None)
@@ -98,7 +91,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     join = join_build.build(of("gw.join"), host=gw_host.api, rekey=rekey.api, channel=channel.api, identity=identity.api,
                             past=join_past, fresh=site.fresh)
     cfg = cfg_build.build(of("gw.cfg"), host=gw_host.api, join=join.api, channel=channel.api,
-                          identity=identity.api, mail=mail.api, settings_api=settings.api, telegram=telegram.api)
+                          identity=identity.api, settings_api=settings.api)
     keep = keep_build.build(of("gw.keep"), host=gw_host.api, ssh=gw_ssh.api, join=join.api, channel=channel.api)
     upd = upd_build.build(of("gw.upd"), updates=updates.api, rekey=rekey.api, channel=channel.api)
     # уведомления администратору шлюза — серверу: подписчик `server` очереди, часть канала
@@ -118,10 +111,8 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     invites.put(identity_serves.NoCompletes())
     handovers.put(identity_serves.NoCompletes())
     admin_profile.put(identity_serves.NoAdminProfile())
-    mailer.put(mail_serves.Mailer(mail.api, egress, mail_words))
     presence.put(mon_serves.Presence(mon.api))
     dialog.put(telegram_serves.Dialog(telegram.api))
-    egress.put(mon_serves.Egress(mon.api))
     parts.put((lan_serves.Part(lan.api), own_serves.Part(own.api), svc_serves.Part(svc.api),
                rekey_serves.Part(rekey.api), join_serves.Part(join.api), cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api),
                notes, calls))
@@ -129,7 +120,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     sweep.put(upd_serves.SweepGate(upd.api))
     join_past.put((cfg_serves.Past(cfg.api),))
     built: tuple[Built[object], ...] = (
-        access, identity, settings, eventq, mail, telegram, health, updates,
+        access, identity, settings, eventq, telegram, health, updates,
         gw_host, peers, channel, gw_ssh, sshaccess, firewall, lan, own, svc, rekey, join, cfg, keep, upd,
         mon)
     owners.put(settings_serves.Owners.of(built))

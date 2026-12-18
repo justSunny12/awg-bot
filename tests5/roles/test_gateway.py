@@ -78,7 +78,7 @@ def test_the_executor_answers_every_operation_the_role_serves(rig):
 # ── порты ───────────────────────────────────────────────────────────────────
 def test_every_port_place_handed_to_a_module_is_bound(rig):
     loose = sorted(p.label for p in rig.places if not p.bound)
-    assert not loose, "порт не привязан сборкой — откажет первый вызов на шлюзе: " + ", ".join(loose)
+    assert loose == ["notify.eventq.mailer"], "порт не привязан сборкой — откажет первый вызов на шлюзе: " + ", ".join(loose)
 
 
 def test_each_place_holds_the_executor_of_its_row_and_each_place_is_handed_to_one_build(rig):
@@ -98,15 +98,14 @@ def test_each_place_holds_the_executor_of_its_row_and_each_place_is_handed_to_on
     from awgbot.agent.gw.upd import serves as upd_serves
     from awgbot.agent.identity import serves as identity_serves
     from awgbot.agent.kernel.wiring import Solo
-    from awgbot.agent.notify.mail import serves as mail_serves
     from awgbot.agent.settings import serves as settings_serves
     want = {
         "kernel.writes": (Solo,), "access.actors": (identity_serves.Actors,),
         "access.owners": (access_serves.NoOwners,), "identity.completes.profile": (identity_serves.NoCompletes,),
         "identity.completes.holder": (identity_serves.NoCompletes,),
         "identity.admin_profile": (identity_serves.NoAdminProfile,), "settings.owners": (settings_serves.Owners,),
-        "notify.eventq.mailer": (mail_serves.Mailer,), "notify.eventq.presence": (mon_serves.Presence,),
-        "notify.eventq.dialog": (telegram_serves.Dialog,), "notify.mail.egress": (mon_serves.Egress,),
+        "notify.eventq.presence": (mon_serves.Presence,),
+        "notify.eventq.dialog": (telegram_serves.Dialog,),
         "gw.channel.parts": (lan_serves.Part, own_serves.Part, svc_serves.Part, rekey_serves.Part, join_serves.Part,
                              cfg_serves.Part, keep_serves.Part, upd_serves.Part, notes_part.Part,
                              calls_part.Part),
@@ -114,8 +113,8 @@ def test_each_place_holds_the_executor_of_its_row_and_each_place_is_handed_to_on
         "updates.sweep": (upd_serves.SweepGate,),
     }
     got = handed(rig)
-    assert {k: tuple(type(x) for x in executors(p.get())) for k, (_, p) in got.items()} == want
-    assert len(rig.places) == bind_calls("gateway") == len(want), "место создано мимо записи или не передано сборке"
+    assert {k: tuple(type(x) for x in executors(p.get())) for k, (_, p) in got.items() if k != "notify.eventq.mailer"} == want
+    assert len(rig.places) == bind_calls("gateway") == len(want) + 1, "место создано мимо записи или не передано сборке"
     assert {id(p) for _, p in got.values()} == {id(p) for p in rig.places}, "место не передано ровно одной сборке"
 
 

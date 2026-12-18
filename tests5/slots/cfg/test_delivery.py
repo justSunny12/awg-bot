@@ -80,23 +80,26 @@ def test_the_generation_grows_only_when_the_document_changes(w):
     g0 = w.slots.cfg(1).gen
     w.slots.channel_touch(1)
     assert w.slots.cfg(1).gen == g0, "пересчёт того же документа сдвинул поколение"
-    with w.admin_acts():
-        w.slots.bot_put(1, TOKEN)
+    initial = w.dns.host
+    w.dns.host = "srv-two"
+    w.slots.channel_touch(1)
     g1 = w.slots.cfg(1).gen
     assert g1 == g0 + 1
-    with w.admin_acts():
-        w.slots.bot_put(1, TOKEN_2)
-        w.slots.bot_put(1, TOKEN)
-    assert w.slots.cfg(1).gen == g1 + 2, "возврат к прежнему токену не дал нового номера"
+    w.dns.host = "srv-three"
+    w.slots.channel_touch(1)
+    w.dns.host = initial
+    w.slots.channel_touch(1)
+    assert w.slots.cfg(1).gen == g1 + 2, "возврат к прежнему имени не дал нового номера"
 
 
 def test_an_action_shows_in_cfg_at_once_without_a_tick(w):
     """Правило 20 (новое): действие, меняющее вход документа, само пересчитывает состояние — чтение `cfg` видит
     новое без такта."""
     w.usable_slot(1)
+    w.slots.channel_touch(1)
     g0 = w.slots.cfg(1).gen
     with w.admin_acts():
-        w.slots.bot_put(1, TOKEN)
+        w.slots.lan_nets(1, "192.168.77.0/24")
     assert w.slots.cfg(1).gen == g0 + 1, "новое состояние документа видно только после такта"
 
 

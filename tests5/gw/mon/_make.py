@@ -456,11 +456,6 @@ def presence(st: Stand) -> Any:
     return importlib.import_module("awgbot.agent.gw.mon.serves").Presence(st.api)
 
 
-def egress_port(st: Stand) -> Any:
-    """Исполнение порта `notify.mail.Egress` этой сборкой."""
-    return importlib.import_module("awgbot.agent.gw.mon.serves").Egress(st.api)
-
-
 def job(st: Stand, name: str) -> Any:
     found = [j for j in st.built.jobs if j.name == name]
     assert found, f"такта {name!r} нет среди {[j.name for j in st.built.jobs]}"
@@ -479,5 +474,5 @@ def codes(checks: tuple[Check, ...]) -> list[str]:
 
 __all__ = ["ADMIN_TG", "ARMED", "BOOT_ID", "BOT", "CONTRACT", "DISARMED", "HOSTNAME", "LAN_ADDR", "LINK_PEER", "MODULE",
            "MODULE_TAG", "Net", "OTHER_BOT", "PERIOD_MIN", "PUSH", "STATIC_MIN", "STEP", "Scene", "Spread", "TICK", "WAKE", "ack",
-           "check", "chk", "codes", "egress_port", "in_tx", "job", "mon_stand", "presence", "refusal", "restart", "row",
+           "check", "chk", "codes", "in_tx", "job", "mon_stand", "presence", "refusal", "restart", "row",
            "settle", "tick", "ticks", "warm"]

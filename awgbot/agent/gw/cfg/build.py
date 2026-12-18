@@ -1,8 +1,7 @@
 """build.py — сборка модуля gw.cfg (только шлюз): документ конфигурации сервера на шлюзе.
 
     cfg = gw_cfg_build.build(base, host=gw_host.api, join=gw_join.api, channel=gw_channel.api,
-                             identity=identity.api, mail=notify_mail.api,
-                             settings_api=settings.api, telegram=channels_telegram.api)
+                             identity=identity.api, settings_api=settings.api)
     parts — (…, gw_cfg_serves.Part(cfg.api), …)               # порт `gw.channel.Part`, в порядке слоёв
     join_past — (gw_cfg_serves.Past(cfg.api), …)              # порт `gw.join.Past`
 
@@ -19,27 +18,21 @@
   стоит — раздел со стоящим не сравнивается), `reassert("first_uplink")` (после первого аплинка шлюза,
   подключённого командой), `owed()` (такт: долг перевыставления снят — ответ, ждавший его, досказывается);
 
-- `join` — `gw.join.api.Api`: `phase()` (шлюз в сопряжении — «бот на новом токене» не говорится), `fresh_uplink()`
-  (шлюз подключён командой: первый аплинк — по имени из присланного, и тактом; бот — после аплинка у шлюза без
-  аплинка), `doc_applied()` (раздел `env` применён: документ
+- `join` — `gw.join.api.Api`: `phase()` (фаза сопряжения), `fresh_uplink()`
+  (шлюз подключён командой: первый аплинк — по имени из присланного, и тактом), `doc_applied()` (раздел `env` применён: документ
   встал на постоянных ключах; конфиг линка в нём едет, только если расходится со стоящим);
 - `channel` — `gw.channel.api.Api`: `queue("cfg_ack", …)` — ответ серверу (обязан дойти, по порядку);
 - `identity` — `identity.api.Api`: `admin()` (стоящий описатель), `admin_put(привязки)` (раздел `admin`);
-- `mail` — `notify.mail.api.Api`: `secret()` (стоящий ящик), `put(draft)` и `check()` (ящик сервера), `forget()`
-  («ящика нет») — раздел `mail`;
 - `settings_api` — `settings.api.Api` (имя аргумента не `settings`: так стенд тестов зовёт словарь настроек
   модуля): `values(doc.WATCH_KEYS)` (стоящее: отпечаток снимка и сравнение раздела) и
   `fed_put(значения)` — раздел `watch` (ключи «от сервера» называет сборка роли: `settings.build(fed=…)`);
-- `telegram` — `channels.telegram.api.Api`: `adapter()` (стоящий бот, `waiting`/`refused` — итог положенного токена),
-  `probe(token)`, `adapter_lay(token)`;
 - `monotonic` — монотонные часы окна «аплинк мёртв» (`model.UPLINK_DEAD_S`) и паузы постановки тактом
   (`model.EMERGENCY_GAP_S`); тестам — `FakeClock.monotonic`.
-Из `base`: ядро (ключи состояния `st_gw_cfg`: `doc`, `held`, `token_note`; запись — в
+Из `base`: ядро (ключи состояния `st_gw_cfg`: `doc`, `held`; запись — в
 транзакции под именем `gw.cfg`), часы (момент применённого документа), выпуск событий `events.EMITS`, настройка
 `model.SERVER_NAME` (имя сервера для показа сильнее имени из документа).
 
-Модуль объявляет ядру действие после доставки `gw.cfg.token_note_shown` (событие `evt_gateway_bot_token_switched`
-показано новым ботом: отметка прочь). Тактов, долгих задач и шагов старта нет:
+Тактов, долгих задач и шагов старта нет:
 `tick` зовёт такт монитора после своей транзакции. Порты нижних исполняет `serves.py` (`Part`, `Past`) —
 только над `Api` этой сборки.
 
@@ -49,8 +42,8 @@
   первого действия; не прошёл — событие `evt_gateway_cfg_rejected{reason, section, key?}` и `cfg_ack` с
   `failed{"*": код}`, ничего не тронуто; стоящий линк не прочитан — `failed{"*": host}` с `retry`, без события;
 - порядок разделов: имя сервера → env + link (`apply`; `retry`, `busy`, отказ службы хоста — ответ только с этим
-  отказом и `retry`, без события и без остальных разделов) → почта → наблюдение → администратор → бот → аплинк; у шлюза, подключённого командой, без стоящего аплинка — бот после аплинка;
-- почта — молча: ящик сервера вместо своего (вход проверяется), «ящика нет» снимает ящик шлюза; наблюдение — молча,
+  отказом и `retry`, без события и без остальных разделов) → наблюдение → администратор → аплинк;
+- наблюдение — молча,
   `settings.fed_put` расходящегося, всё или ничего;
 - администратор — молча: совпал — применён, иначе `identity.admin_put(привязки описателя)` (и при пустом стоящем, и
   при пустом описателе); привязка у другого участника — `failed{admin: admin_bound}`, прочий отказ —
@@ -62,17 +55,9 @@
   host}` с `retry`, присланное — в запись; не встал — окончательный отказ (`reply.uplink_why`), пояснение
   `uplink_refused` / `uplink_reverted` / `uplink_revert_failed` / `uplink_revert_pending`, присланное — в запись,
   прежний не вернулся — `unreverted: [uplink]`; раздела нет — запись прочь;
-- бот: отпечаток стоящего — памятка применённого раздела (`doc.bot`), пока адаптер включён, номер бота тот же и
-  мессенджер не отверг положенный токен (`refused` — пусто); совпал — ничего; мессенджер отверг токен с тем же
-  отпечатком — `bot_refused` без постановки; иначе `probe` (токен не принят или проба назвала другого бота, чем номер
-  в токене, — `bot_refused`) и `adapter_lay` (без ожидания слова бота: мессенджер не ответил — раздел применён;
-  не по форме — `bot_refused`, служба хоста — `host`); любой отказ раздела — пояснение `bot_failed`; `retry` у
-  раздела нет никогда; адаптер выключен — отпечаток пуст; новый бот, о котором известно, что он
-  другой, вне сопряжения — памятка `tell`, а после итога «принят» (`tick`) — отметка `token_note` и событие
-  `evt_gateway_bot_token_switched` (второе не выпускается, пока отметка стоит);
 - итог: `evt_gateway_cfg_applied{sections, notes}` — сменившиеся разделы, вместо `env` — сменившиеся строки юнита
   строчными именами (только если отказов нет; в порядке документа), и пояснения
-  `{code, os?}`; только бот сменён (или документ довёл сопряжение) — итога нет; поколение документа (снимок, `gen`)
+  `{code, os?}`; при завершении сопряжения без смены разделов итога нет; поколение документа (снимок, `gen`)
   — только когда отказов нет;
 - `tick`: `uplink_recover()` — исход событием (`evt_gateway_uplink_rolled_back`/`_rollback_failed`, вариант
   `interrupted`/`deferred`); запись присланного аплинка есть, аплинк мёртв `UPLINK_DEAD_S`, с прошлой шедшей
@@ -81,8 +66,7 @@
   `evt_gateway_uplink_emergency_applied{same_device}`, запись, перечитанная после постановки, — прочь, если она о
   том же значении, и `cfg_ack{applied: [uplink]}` документу из неё (другое значение — запись и ответ не трогаются);
   не встал — `evt_gateway_uplink_apply_failed` (варианты `refused`, `reverted`, `revert_failed` — и отложенный
-  откат) один раз на присланное значение; положенный токен с памяткой `tell` принят — событие о новом боте (выше),
-  не принят — памятка прочь молча;
+  откат) один раз на присланное значение;
 - порт `gw.join.Past` (`serves.Past.forget`): новая команда подключения — запись присланного аплинка прочь в
   транзакции вызывающего; памятка документа цела; записи нет — ни одной записи.
 """
@@ -92,7 +76,6 @@ import logging
 import time
 from typing import Callable, Final
 
-from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.gw.cfg import events as cfg_events
 from awgbot.agent.gw.cfg.api import Api
 from awgbot.agent.gw.cfg.ctx import Ctx
@@ -104,7 +87,6 @@ from awgbot.agent.gw.join import api as join_api
 
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.wiring import Base, Built
-from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.settings import api as settings_contract
 
 log = logging.getLogger("awgbot.agent.gw.cfg")
@@ -113,19 +95,13 @@ NAME: Final = MODULE
 
 
 def build(base: Base, *, host: host_api.Api, join: join_api.Api,
-          channel: channel_api.Api, identity: identity_api.Api, mail: mail_api.Api,
-          settings_api: settings_contract.Api, telegram: telegram_api.Api, monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
+          channel: channel_api.Api, identity: identity_api.Api,
+          settings_api: settings_contract.Api, monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
     ctx = Ctx(store=Store(base.kernel, clock=base.clock, strict=base.strict), events=base.events, clock=base.clock,
               conf=base.conf, monotonic=monotonic, host=host, join=join, channel=channel,
-              identity=identity, mail=mail, settings=settings_api, telegram=telegram)
+              identity=identity, settings=settings_api)
 
-    def shown() -> None:
-        """Новый бот сказал о себе: отметка прочь."""
-        if ctx.store.token_note():
-            with ctx.store.tx():
-                ctx.store.token_note_put(False)
-
-    return Built[Api](NAME, Api, Cfg(ctx), acks=cfg_events.acks(shown), once=cfg_events.ONCE)
+    return Built[Api](NAME, Api, Cfg(ctx), once=cfg_events.ONCE)
 
 
 __all__ = ["NAME", "build"]

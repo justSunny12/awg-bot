@@ -20,7 +20,7 @@ from awgbot.render.gateway import doc
 TZ = timezone(timedelta(hours=3))
 NAMES = tuple(get_args(SectionName)) + tuple(k.lower() for k in ENV_KEYS)
 CODES = tuple(get_args(DocNote))
-WHY = "DUMMY: причина <b>системы</b>"
+WHY = "DUMMY: <b>system error</b>"
 
 
 def _shown(fields: dict[str, object]) -> str:
@@ -56,9 +56,6 @@ def test_every_note_code_is_a_line_of_words(code):
 # пояснение → строка прежнего шлюза на тех же входах (причина, о чём)
 PRIOR: dict[str, Callable[[], str]] = {
     "env_failed": lambda: doc.env_failed(["client_subnet", "link"], WHY),
-    "mail_ok": lambda: doc.MAIL_OK,
-    "mail_check_failed": lambda: doc.mail_failed(doc.mail_why(WHY), doc.MAIL_FIX_TAIL),
-    "bot_failed": lambda: doc.token_failed(WHY),
     "uplink_recovered": lambda: doc.ROLLED_BACK["interrupted"],
     "uplink_recover_failed": lambda: doc.ROLLBACK_FAILED["interrupted"],
     "uplink_refused": lambda: doc.uplink_refused(WHY),
@@ -74,7 +71,7 @@ def test_a_note_says_what_the_gateway_said_before(code):
 
 
 def test_a_reason_of_the_system_is_escaped_into_the_line():
-    got = doc.note_line({"code": "bot_failed", "os": WHY})
+    got = doc.note_line({"code": "uplink_refused", "os": WHY})
     assert "<b>" not in got and "&lt;b&gt;" in got
 
 
@@ -84,32 +81,22 @@ def test_settings_that_did_not_apply_are_named_in_words():
     assert "client_subnet" not in got and "admin_ips" not in got
 
 
-def test_a_failed_mail_check_names_the_server_in_markup():
-    why = "IMAP imap.example.org:993: вход отклонён"
-    got = doc.note_line({"code": "mail_check_failed", "os": why})
-    assert doc.mail_why(why) in got and "<code>imap.example.org:993</code>" in got
-
-
 @pytest.mark.parametrize("note", [{"code": "later_code", "os": WHY}, {"os": WHY}, "mail_ok", None, 3])
 def test_an_unknown_note_gives_no_line(note):
     assert doc.note_line(note) == ""
     assert _shown({"sections": ["server"], "notes": [note]}) == doc.head([doc.HUMAN["server"]])
 
 
-def test_the_whole_event_says_the_head_and_notes_in_their_order():
-    notes = [{"code": "mail_check_failed", "os": "SMTP: авторизация отклонена"},
-             {"code": "later_code"},
-             {"code": "bot_failed", "os": WHY},
-             {"code": "uplink_reverted"}]
-    got = _shown({"sections": ["server", "client_subnet", "mail"], "notes": notes})
-    assert got.split("\n") == [
-        doc.head([doc.HUMAN["server"], doc.HUMAN["client_subnet"], doc.HUMAN["mail"]]),
-        doc.mail_failed(doc.mail_why("SMTP: авторизация отклонена"), doc.MAIL_FIX_TAIL),
-        doc.token_failed(WHY),
-        doc.UPLINK_REVERTED,
-    ]
-
-
 def test_notes_without_changed_sections_go_without_the_head():
     got = _shown({"sections": [], "notes": [{"code": "uplink_reverted"}]})
     assert got == doc.UPLINK_REVERTED
+
+
+def test_the_whole_event_says_the_head_and_notes_in_their_order():
+    notes = [{"code": "env_failed", "os": WHY, "names": "client_subnet"},
+             {"code": "later_code"},
+             {"code": "uplink_reverted"}]
+    sections = ["server", "client_subnet"]
+    assert _shown({"sections": sections, "notes": notes}).split("\n") == [
+        doc.head(sections), doc.env_failed(["client_subnet"], WHY), doc.UPLINK_REVERTED,
+    ]

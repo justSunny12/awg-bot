@@ -2,16 +2,13 @@
 
 - `doc` — последний применённый документ: `{"gen", "hash", "at"}` — поколение, отпечаток и момент документа,
   применённого без отказов (их называет снимок серверу); `"server"` — имя сервера из документа; `"sections"` —
-  что с разделами последнего документа (`[[раздел, состояние], …]`); `"bot"` — отпечаток раздела `bot`,
-  применённого с токеном, и номер бота при этом (`{"print", "number", "tell"?}`): токена агент не держит, а отпечаток
-  стоящего раздела снимку нужен; `tell` — событие о новом боте ждёт итога «принят» (такт); `"owed"` — памятка
+  что с разделами последнего документа (`[[раздел, состояние], …]`); `"owed"` — памятка
   «ответ ждёт долга» (`{"gen", "hash", "link", "failed", "changed"}`, `gw/cfg/owed.py`): итог env + link этого
   документа сложится, когда снят долг перевыставления обвязки;
 - `held` — присланный и не вставший аплинк (`gw/cfg/held.py`): `{"conf", "pubkey", "prev_pubkey", "server", "gen",
   "hash", "told"?, "tried"?}` — значение раздела `uplink`, его отпечаток, документ, который прислал его последним,
   сказано ли о неудаче такта и шла ли транзакция документа (`{"hash", "why", "unreverted"}`: отпечаток документа,
   причина отказа, ушедшая серверу, не вернулся ли прежний) (секрет: закрытый ключ устройства в конфиге);
-- `token_note` — «1»: бот сменился, событие о новом боте ещё не показано.
 
 Запись — только в своей транзакции (`tx`), под именем модуля.
 """
@@ -28,7 +25,6 @@ OWNER: Final = "agent.gw.cfg"
 MODULE: Final = "gw.cfg"
 DOC: Final = "doc"
 HELD: Final = "held"
-TOKEN_NOTE: Final = "token_note"
 
 Rec = dict[str, object]
 
@@ -70,13 +66,5 @@ class Store:
     def held_put(self, rec: Mapping[str, object] | None) -> None:
         self._put(HELD, rec)
 
-    # ── «бот сменился» ───────────────────────────────────────────────────────
-    def token_note(self) -> bool:
-        with self._kernel.snapshot():
-            return bool(self._state.get(TOKEN_NOTE))
 
-    def token_note_put(self, on: bool) -> None:
-        self._state.put(TOKEN_NOTE, "1" if on else "", skip_same=True)
-
-
-__all__ = ["DOC", "HELD", "MODULE", "OWNER", "Store", "TOKEN_NOTE"]
+__all__ = ["DOC", "HELD", "MODULE", "OWNER", "Store"]

@@ -14,13 +14,10 @@
   правилу документа; keepalive — из настроек конфигов;
 - `uplink` — конфиг устройства слота (в окне переезда — двойника, прежний ключ отдельно) уже в форме аплинка;
 - `server` — имя сервера; `admin` — описатель администратора;
-- `mail` — ящик сервера либо явное «ящика нет»; ящик не прочитан — раздела нет («не знаю» — не «нет»);
 - `watch` — настройки наблюдения шлюза: действующие значения настроек сервера (`WATCH_FROM`; период замера — опрос
-  сервера, громкость тревоги линка — громкость тревоги простоя), аварии на e-mail — «включены и ящик есть»
-  (`notify.mail.fallback_on`: ключ без ящика шлюз не примет и отвергнет раздел целиком) и пояс показа сервера; хоть
+  сервера, громкость тревоги линка — громкость тревоги простоя) и пояс показа сервера; хоть
   одно не прочитано — раздела нет. Порог «линк жив» шлюза (`app.gateway.handshake_max_age`) — рабочее правило шлюза, не порог тревоги:
   от простоя сервера он не наследуется и не едет;
-- `bot` — токен, введённый на сервере и отмеченный (токен из секретов без отметки мог устареть).
 """
 from __future__ import annotations
 
@@ -38,7 +35,7 @@ from awgbot.agent.slots.model import CHANNEL_PORT, SlotId, Unbuilt
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan import check, check_conf, doc, prints, wgconf
-from awgbot.agent.wire.gwchan.doc import (BotSec, EnvKey, LinkConf, MailNone, MailSec, SectionName, ServerSec,
+from awgbot.agent.wire.gwchan.doc import (EnvKey, LinkConf, SectionName, ServerSec,
                                           UplinkConf, WatchPut)
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import CfgWhy
@@ -54,10 +51,8 @@ _NAME: Final = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _KEEPALIVE: Final = re.compile(r"\d{1,5}(-\d{1,5})?")
 _ENV_WIDE: Final = frozenset({"peer_net_public", "peer_net_host", "peer_net_overlap", "lan_subnets"})
 # раздел `watch`: ключ настройки шлюза → ключ настройки сервера, чьё действующее значение едет. Пояс показа
-# (`app.timezone`) — не ключом: пустой ключ сервера значит «пояс хоста сервера», и шлюзу едет имя действующего пояса;
-# аварии на e-mail — не ключом: включённые без ящика (ящик сняли, ключ остался) шлюз не примет
+# (`app.timezone`) — не ключом: пустой ключ сервера значит «пояс хоста сервера», и шлюзу едет имя действующего пояса.
 WATCH_ZONE: Final = "app.timezone"
-WATCH_FALLBACK: Final = "notifications.email_fallback"
 WATCH_FROM: Final[Mapping[str, str]] = {
     "app.gateway.monitor_minutes": "app.scheduler.monitor_minutes",
     "app.monitoring.alert_streak": "app.monitoring.alert_streak",
@@ -233,34 +228,18 @@ def admin(ctx: Ctx) -> tuple[Entry, ...] | None:
         return None
 
 
-def mail(ctx: Ctx) -> MailSec | MailNone | None:
-    """Раздел `mail`: ящик сервера; не настроен — «ящика нет» (шлюз снимет свой); не прочитан — раздела нет:
-    «не знаю» не снимает ящик шлюза."""
-    try:
-        got = ctx.mail.secret()
-    except Exception as e:                                # noqa: BLE001 — ящик не прочитан: раздела нет
-        if ctx.live.tell_once(f"cfg_mail:{type(e).__name__}"):
-            log.warning("slots: ящик сервера не прочитан — почта шлюзам не едет: %s", e)
-        return None
-    if got is None:
-        return doc.NO_MAIL
-    return MailSec(login=str(got.login), password=str(got.password), imap_host=str(got.imap_host),
-                   imap_port=int(got.imap_port), smtp_host=str(got.smtp_host), smtp_port=int(got.smtp_port))
-
-
 def watch(ctx: Ctx) -> WatchPut | None:
-    """Раздел `watch` — значения сервера по `WATCH_FROM`, аварии на e-mail — `notify.mail.fallback_on()` и пояс показа
+    """Раздел `watch` — значения сервера по `WATCH_FROM` и пояс показа
     (имя пояса, которого нет в базе поясов, — пусто: шлюз считает в поясе своего хоста). Хоть одно значение не прочитано или раздел не прошёл бы проверку
     шлюза — раздела нет: своё на шлюзе не трогается."""
     try:
         held = {h.key: json.loads(h.value) for h in ctx.settings.values(list(WATCH_FROM.values()))}
         zone = str(ctx.settings.zone().name)
-        fallback = bool(ctx.mail.fallback_on())
     except Exception as e:                                # noqa: BLE001 — настройки не прочитаны: раздела нет
         if ctx.live.tell_once(f"cfg_watch:{type(e).__name__}"):
             log.warning("slots: настройки наблюдения шлюзам не едут — не прочитаны: %s", e)
         return None
-    raw: dict[str, Json] = {WATCH_ZONE: zone if zone_of(zone) is not None else "", WATCH_FALLBACK: fallback}
+    raw: dict[str, Json] = {WATCH_ZONE: zone if zone_of(zone) is not None else ""}
     for key, src in WATCH_FROM.items():
         if src not in held:
             if ctx.live.tell_once(f"cfg_watch_missing:{src}"):
@@ -272,20 +251,6 @@ def watch(ctx: Ctx) -> WatchPut | None:
     except check.CfgRefused as e:
         if ctx.live.tell_once(f"cfg_watch_refused:{e.code}:{e.key}"):
             log.warning("slots: настройки наблюдения шлюзам не едут: %s %s", e.code, e.key)
-        return None
-
-
-def bot(ctx: Ctx, slot: int) -> BotSec | None:
-    """Раздел `bot` — токен, введённый на сервере и отмеченный; нет токена или отметки — раздела нет: бот шлюза
-    не трогается."""
-    # правило отметки «введён» — у части бота: копия здесь разошлась бы с карточкой молча
-    token = ctx.parts.bot.pushed(SlotId(int(slot)))
-    if token is None:
-        return None
-    try:
-        return check.check_bot({"p": doc.BOT_PROVIDER, "token": token.strip()})
-    except check.CfgRefused as e:
-        log.warning("slots: документ слота %s — токен бота не едет: %s", slot, e.code)
         return None
 
 
@@ -307,10 +272,6 @@ def section_prints(sections: Mapping[SectionName, object]) -> dict[SectionName, 
             out[name] = prints.link_print(sec.conf)
         elif isinstance(sec, UplinkConf):
             out[name] = prints.uplink_print(sec)
-        elif isinstance(sec, (MailSec, MailNone)):
-            out[name] = prints.mail_print(sec)
-        elif isinstance(sec, BotSec):
-            out[name] = prints.bot_print(sec)
         elif isinstance(sec, ServerSec):
             out[name] = prints.server_print(sec.name)
         elif name == "admin":
@@ -334,8 +295,8 @@ def want(ctx: Ctx, row: SlotRow) -> Want:
     if up is not None or not up_ok:
         out.errs["uplink"] = None if up_ok else "conf"
     secs: dict[SectionName, object | None] = {
-        "server": server(ctx), "env": env, "link": link, "mail": mail(ctx), "watch": watch(ctx), "admin": admin(ctx),
-        "bot": bot(ctx, row.id), "uplink": up}
+        "server": server(ctx), "env": env, "link": link, "watch": watch(ctx), "admin": admin(ctx),
+        "uplink": up}
     out.sections = {k: v for k, v in secs.items() if v is not None}
     out.prints = section_prints(out.sections)
     out.digest = prints.doc_print(out.prints)
@@ -346,12 +307,10 @@ def body(gen: int, digest: str, sections: Mapping[SectionName, object]) -> dict[
     """Тело слова `cfg`: поколение, отпечаток, разделы, которые у сервера есть."""
     def sec(name: SectionName) -> object:
         return sections.get(name)
-    got_mail = sec("mail")
     built = doc.Doc(gen=int(gen), hash=digest, server=_as(ServerSec, sec("server")), env=_env_of(sec("env")),
                     link=_as(LinkConf, sec("link")),
-                    mail=got_mail if isinstance(got_mail, (MailSec, MailNone)) else None,
                     watch=_watch_of(sec("watch")), admin=_admin_of(sec("admin")),
-                    bot=_as(BotSec, sec("bot")), uplink=_as(UplinkConf, sec("uplink")))
+                    uplink=_as(UplinkConf, sec("uplink")))
     return dict(doc.build(built))
 
 
@@ -371,5 +330,5 @@ def _admin_of(value: object) -> tuple[Entry, ...] | None:
     return value if isinstance(value, tuple) else None
 
 
-__all__ = ["KEEPALIVE_DEFAULT", "WATCH_FALLBACK", "WATCH_FROM", "WATCH_ZONE", "Want", "admin", "admin_ips", "body", "bot",
-           "issued", "mail", "section_prints", "server", "want", "watch"]
+__all__ = ["KEEPALIVE_DEFAULT", "WATCH_FROM", "WATCH_ZONE", "Want", "admin", "admin_ips", "body",
+           "issued", "section_prints", "server", "want", "watch"]

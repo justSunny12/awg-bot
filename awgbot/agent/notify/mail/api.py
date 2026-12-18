@@ -1,12 +1,11 @@
-"""api.py — договор модуля notify.mail: ящик установки.
+"""api.py — договор модуля notify.mail: ящик сервера.
 
 Темы и тела писем даёт вызывающий (слова — `render/mail.py`); коды выхода из приостановки
 разбирает `subscription` (такт `subscription.mail_codes` над `resume_where`, `unread_take`,
 `reply`); «уйдёт ли событие письмом» решает очередь по каталогу. Сеть — своя закрытая часть
 `_net.py` (IMAP/SMTP, только IPv4, соединение 5 с, запрос 10 с); службы хоста модуль не зовёт.
 Письмо по событию (исполнение порта `notify.eventq.Mailer`) пробуется, только когда порт `Egress`
-говорит «есть смысл слать»: у шлюза — прямой выход наружу (иначе письмо не пробуется, строка
-журнала), у сервера — всегда.
+говорит «есть смысл слать». Сервер всегда разрешает пробу.
 """
 from __future__ import annotations
 
@@ -70,8 +69,7 @@ class Api(Protocol):
     @read(secret=True)
     @internal
     def secret(self) -> Draft | None:
-        """Ящик с паролем — тем, кто везёт его другому хосту и сверяет: раздел почты документа шлюзу
-        (`slots`), стоящий ящик для раздела почты на шлюзе (`gw.cfg`). `None` — не настроен. На
+        """Ящик с паролем. `None` — не настроен. На
         провод операций не идёт никогда. Мгновенная."""
 
     @read
@@ -103,4 +101,4 @@ class Api(Protocol):
 
 _ALL: Final = frozenset({"box", "last_check", "provider", "resume_where", "put", "forget", "check", "send_test",
                          "secret", "fallback_on", "send", "unread_take", "reply"})
-SERVED: Final = {"server": _ALL, "gateway": _ALL}
+SERVED: Final = {"server": _ALL}

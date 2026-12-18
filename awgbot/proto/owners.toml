@@ -584,7 +584,7 @@ owner = "agent.slots"
 keys = [
     "gw_removed", "gw_chport_cur", "gw_chport_prev", "gw_i1_none_told",
     "gwcfg_gen_N", "gwcfg_hash_N", "gwcfg_ack_N", "gwcfg_link_err_N",
-    "gwcfg_uplink_err_N", "gwcfg_env_err_N", "gwcfg_token_failed_told_N",
+    "gwcfg_uplink_err_N", "gwcfg_env_err_N",
     "gwlink_silent_N", "gwlink_srv_ep_N",
     "gwlink_session_N", "gwlink_seen_N", "gwlink_snap_N", "gwlink_snap_rev_N", "gwlink_snap_at_N",
     "gwlink_snap_ts_N", "gwlink_error_N", "gwlink_line_N", "gwlink_lists_N", "gwlink_svc_N",
@@ -720,12 +720,12 @@ secret = ["join"]
 
 # ── gw.cfg ──────────────────────────────────────────────────────────────────
 # doc — последний применённый документ; held — присланный и не вставший аплинк (закрытый ключ устройства в
-# конфиге); token_note — отметка «бот сменился, новый бот ещё не сказал»
+# конфиге)
 [state.st_gw_cfg]
 owner = "agent.gw.cfg"
-keys = ["doc", "held", "token_note"]
+keys = ["doc", "held"]
 backup = "out"
-data = ["doc", "held", "token_note"]
+data = ["doc", "held"]
 secret = ["held"]
 
 # ── gw.keep ─────────────────────────────────────────────────────────────────

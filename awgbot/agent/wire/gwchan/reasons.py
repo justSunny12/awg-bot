@@ -25,8 +25,8 @@ CfgWhy = Literal[
     # форма значений (обе стороны проверяют одинаково — check.py, check_conf.py); admin_bound — привязка из
     # описателя администратора у другого участника шлюза (отказ раздела `admin` на шлюзе)
     "not_dict", "missing_key", "too_many", "client_subnet", "admin_ips", "lan_mode", "resolver", "lan_subnets",
-    "peer_net_public", "peer_net_host", "peer_net_overlap", "port", "mail_login", "mail_password", "mail_host",
-    "server_name", "bot_provider", "bot_token", "extra_key", "admin_descriptor", "admin_bound", "conf_parse",
+    "peer_net_public", "peer_net_host", "peer_net_overlap", "port",
+    "server_name", "bot_provider", "extra_key", "admin_descriptor", "admin_bound", "conf_parse",
     "conf_keys",
     "link_address", "link_not_in_cidr", "link_address_changed", "link_keys_fixed", "link_endpoint",
     "link_keepalive", "link_allowed_ips", "uplink_key", "uplink_conf", "rekey_conf", "section_form",
@@ -38,7 +38,6 @@ CfgWhy = Literal[
                          # `cfg_ack.unreverted` (`n` — срок пробы, с)
     "uplink_down",       # аплинк не поднялся за срок (`n` — срок, с); вернулся ли прежний — `cfg_ack.unreverted`;
                          # прежний не вернулся и шлюз назвал почему — `k`, `d` об откате, `n` — по-прежнему проба нового
-    "bot_refused",       # мессенджер не принял токен
     "unit",              # юнит обвязки не переписан или не перевыставлен
     "host",              # служба хоста шлюза отказала (текст — в `d`)
     "unknown",

@@ -81,7 +81,6 @@ evt_firewall_ssh_port_followed: Final = "evt_firewall_ssh_port_followed"
 evt_firewall_ssh_port_locked: Final = "evt_firewall_ssh_port_locked"
 
 # ── gateway ───────────────────────────────────────────────────────────────────
-evt_gateway_bot_token_switched: Final = "evt_gateway_bot_token_switched"
 evt_gateway_catchup_failed: Final = "evt_gateway_catchup_failed"
 evt_gateway_caught_up: Final = "evt_gateway_caught_up"
 evt_gateway_cfg_applied: Final = "evt_gateway_cfg_applied"
@@ -110,7 +109,6 @@ evt_gateway_silent: Final = "evt_gateway_silent"
 evt_gateway_ssh_port_change: Final = "evt_gateway_ssh_port_change"
 evt_gateway_ssh_port_followed: Final = "evt_gateway_ssh_port_followed"
 evt_gateway_tg_route_healed: Final = "evt_gateway_tg_route_healed"
-evt_gateway_token_apply_failed: Final = "evt_gateway_token_apply_failed"
 evt_gateway_transit_broken: Final = "evt_gateway_transit_broken"
 evt_gateway_transit_lists_failed: Final = "evt_gateway_transit_lists_failed"
 evt_gateway_transit_restored: Final = "evt_gateway_transit_restored"
@@ -231,7 +229,6 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_firewall_ssh_port_change: ("done", "failed"),
     evt_firewall_ssh_port_followed: ("server",),
     evt_firewall_ssh_port_locked: (),
-    evt_gateway_bot_token_switched: (),
     evt_gateway_catchup_failed: ("retry", "final"),
     evt_gateway_caught_up: (),
     evt_gateway_cfg_applied: (),
@@ -260,7 +257,6 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_ssh_port_change: ("done", "failed"),
     evt_gateway_ssh_port_followed: ("followed", "reassert_failed"),
     evt_gateway_tg_route_healed: (),
-    evt_gateway_token_apply_failed: (),
     evt_gateway_transit_broken: (),
     evt_gateway_transit_lists_failed: (),
     evt_gateway_transit_restored: (),

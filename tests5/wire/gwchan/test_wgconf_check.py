@@ -143,27 +143,6 @@ def test_check_env_not_a_dict():
     assert e.value.code == "not_dict"
 
 
-def test_check_bot_refuses_an_empty_provider():
-    """Раздела «без бота» на проводе нет: пустой поставщик — тот же отказ, что чужой."""
-    for raw in ({"p": ""}, {"p": "", "token": ""}):
-        with pytest.raises(check.CfgRefused) as e:
-            check.check_bot(raw)
-        assert e.value.code == "bot_provider", raw
-
-
-def test_check_bot_strict():
-    assert check.check_bot({"p": "telegram", "token": "12345:DUMMYdummyDUMMYdummyDUMMYdummyDUMM"}).p == "telegram"
-    with pytest.raises(check.CfgRefused) as e:
-        check.check_bot({"p": "telegram", "token": "12345:DUMMYdummyDUMMYdummyDUMMYdummyDUMM", "x": 1})
-    assert e.value.code == "extra_key"
-    with pytest.raises(check.CfgRefused) as e:
-        check.check_bot({"p": "slack", "token": "x"})
-    assert e.value.code == "bot_provider"
-    with pytest.raises(check.CfgRefused) as e:
-        check.check_bot({"p": "telegram", "token": "short"})
-    assert e.value.code == "bot_token"
-
-
 def test_check_admin_and_server():
     assert check.check_admin(list(M.ADMIN)) == M.ADMIN
     with pytest.raises(check.CfgRefused) as e:
@@ -173,36 +152,6 @@ def test_check_admin_and_server():
     with pytest.raises(check.CfgRefused) as e:
         check.check_server({"name": "bad name!"})
     assert e.value.code == "server_name"
-
-
-def test_check_mail():
-    good = {"login": "box@example.org", "password": "DUMMY", "imap_host": "imap.example.org", "imap_port": 993,
-            "smtp_host": "smtp.example.org", "smtp_port": 465}
-    assert check.check_mail(good).imap_port == 993
-    for k, v, code in (("password", "", "mail_password"), ("imap_host", "bad host!", "mail_host"),
-                       ("smtp_port", 0, "port"), ("login", "x" * 300, "mail_login")):
-        with pytest.raises(check.CfgRefused) as e:
-            check.check_mail(dict(good, **{k: v}))
-        assert e.value.code == code, (k, e.value.code)
-
-
-@pytest.mark.parametrize(("field", "value", "code"), [
-    ("login", "box@example.org\r", "mail_login"), ("login", "box\x00@example.org", "mail_login"),
-    ("password", "DUMMY\rRCPT TO:<x@example.org>", "mail_password"), ("password", "DU\x00MMY", "mail_password"),
-    ("password", "DUMMY\n", "mail_password")])
-def test_a_control_character_in_the_mail_login_or_password_is_refused(field, value, code):
-    """Логин и пароль лягут строкой файла настроек шлюза и уйдут в диалог SMTP: управляющий знак — отказ раздела."""
-    good = {"login": "box@example.org", "password": "DUMMY", "imap_host": "imap.example.org", "imap_port": 993,
-            "smtp_host": "smtp.example.org", "smtp_port": 465}
-    with pytest.raises(check.CfgRefused) as e:
-        check.check_mail(dict(good, **{field: value}))
-    assert e.value.code == code
-
-
-def test_a_password_with_spaces_and_symbols_is_fine():
-    good = {"login": "box@example.org", "password": "p a s s ~!@#$%^&*()", "imap_host": "imap.example.org",
-            "imap_port": 993, "smtp_host": "smtp.example.org", "smtp_port": 465}
-    assert check.check_mail(good).password == "p a s s ~!@#$%^&*()"
 
 
 def test_check_adapters_strict_and_limited():
@@ -228,25 +177,7 @@ def test_check_join_box_strict():
         check.check_join_box(dict(box, slot=0))
 
 
-def test_a_password_changed_only_by_spaces_changes_the_mail_print():
-    """Пароль в отпечаток раздела идёт как есть: «a b» и «a  b» — разные пароли, шлюз обязан получить новый."""
-    from awgbot.agent.wire.gwchan import prints
-    base = {"login": "box@example.org", "imap_host": "imap.example.org", "imap_port": 993,
-            "smtp_host": "smtp.example.org", "smtp_port": 465}
-    one = prints.mail_print(check.check_mail(dict(base, password="a b")))
-    two = prints.mail_print(check.check_mail(dict(base, password="a  b")))
-    assert one != two
-
-
 # ── раздел «ящика нет» и раздел наблюдения ───────────────────────────────────
-
-def test_no_mailbox_is_exactly_none_true():
-    assert check.check_mail({"none": True}) == doc.NO_MAIL
-    for raw in ({"none": True, "login": "box@example.org"}, {"none": False}, {"none": 1}):
-        with pytest.raises(check.CfgRefused) as e:
-            check.check_mail(raw)
-        assert e.value.section == "mail" and e.value.code == "extra_key", raw
-
 
 def test_the_watch_section_takes_exactly_its_keys():
     assert check.check_watch(dict(M.WATCH)) == M.WATCH

@@ -6,15 +6,14 @@
 """
 from __future__ import annotations
 
-import dataclasses
 import ipaddress
 import re
 
 from typing import Callable, Final, Mapping, Sequence, cast
 
-from awgbot.agent.wire.gwchan.check import (HOST_RE, CfgRefused, check_admin, check_bot, check_env, check_mail,
+from awgbot.agent.wire.gwchan.check import (HOST_RE, CfgRefused, check_admin, check_env,
                                             check_server, check_watch, norm, port)
-from awgbot.agent.wire.gwchan.doc import Doc, EnvPut, LinkConf, MailNone, UplinkConf
+from awgbot.agent.wire.gwchan.doc import Doc, EnvPut, LinkConf, UplinkConf
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import CfgWhy
 from awgbot.agent.wire.gwchan.wgconf import Parsed, WgConfError, is_pubkey, parse, render, set_value, split_list, to_lines
@@ -124,11 +123,8 @@ def check_doc(doc: Doc, *, link_cidr: str, address: str = "", fixed: Mapping[str
         link=None if doc.link is None else _link_checked(check_link(doc.link, env, link_cidr=link_cidr,
                                                                     address=address, fixed=fixed, allowed=allowed)),
         server=None if doc.server is None else check_server({"name": doc.server.name}),
-        mail=None if doc.mail is None else check_mail({"none": True} if isinstance(doc.mail, MailNone)
-                                                      else dataclasses.asdict(doc.mail)),
         watch=None if doc.watch is None else check_watch(dict(doc.watch)),
         admin=None if doc.admin is None else check_admin(cast(Json, list(doc.admin))),
-        bot=None if doc.bot is None else check_bot({"p": doc.bot.p, "token": doc.bot.token}),
         uplink=None if doc.uplink is None else _uplink_checked(doc.uplink))
 
 

@@ -4,12 +4,8 @@
 Второй ответ на тот же документ бывает и без человека: ответ такта шлюза по одному разделу (аварийная постановка
 аплинка после отказа документа) и ответ на повтор документа. Он дополняет сохранённый ответ, а не стирает ответы по
 остальным разделам. События — одной записью с ответом:
-- токен бота не применился (не временный отказ) — один раз на отпечаток документа (отметка «сказано»
-  `gwcfg_token_failed_told_N`: сохранённый ответ дополняется и заменяется, «впервые» по нему не определить): новый
-  токен — новый документ, и отказ говорится снова;
 - аплинк на шлюзе не поднялся, и прежний не вернулся (`uplink` в `unreverted`) — один раз на появление признака в
-  записи ответа на документ: до слияния его не было, после — есть (памятью служит сама запись; бот шлюза без
-  аплинка до человека не дотянется). Расхождения аплинк не касается.
+  записи ответа на документ: до слияния его не было, после — есть (памятью служит сама запись). Расхождения аплинк не касается.
 """
 from __future__ import annotations
 
@@ -86,7 +82,6 @@ def take(ctx: Ctx, row: SlotRow, body: Mapping[str, Json]) -> Taken:
         if not a.retry or rec.get("retry"):               # иначе окончательная запись осталась как была
             rec["at"] = str(ctx.clock.moment())
             ctx.store.state.put_json("gwcfg_ack", rec, slot)
-            _token(ctx, slot, rec, ref)
             _uplink_back(ctx, old, rec, ref)
     failed = rec.get("failed")
     if isinstance(failed, dict) and failed:
@@ -95,22 +90,6 @@ def take(ctx: Ctx, row: SlotRow, body: Mapping[str, Json]) -> Taken:
     applied = rec.get("applied")
     return Taken(hash=str(rec.get("hash") or ""), retry=bool(a.retry),
                  env=isinstance(applied, list) and "env" in applied)
-
-
-def _token(ctx: Ctx, slot: int, rec: Mapping[str, Json], ref: Mapping[str, object]) -> None:
-    failed = rec.get("failed") if isinstance(rec.get("failed"), dict) else {}
-    assert isinstance(failed, dict)
-    why = failed.get("bot")
-    digest = str(rec.get("hash") or "")
-    if not isinstance(why, dict) or rec.get("retry") or \
-            (ctx.store.state.text("gwcfg_token_failed_told", slot) or "") == digest:
-        return
-    ctx.store.state.put("gwcfg_token_failed_told", digest, slot)
-    fields: dict[str, object] = {"slot": dict(ref), "reason": str(why.get("c") or "unknown")}
-    os_text = sys_text(str(why.get("d") or ""), OS_TEXT_MAX)
-    if os_text:
-        fields["os"] = os_text
-    ctx.events.emit(ev.evt_gateway_token_apply_failed, "", fields)
 
 
 def _uplink_back(ctx: Ctx, old: Mapping[str, Json], rec: Mapping[str, Json], ref: Mapping[str, object]) -> None:

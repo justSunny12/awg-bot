@@ -63,10 +63,9 @@ class Outbox:
 
     def put(self, *, at: str, kind: str, variant: str, urgency: str, fields: str, thread: str, dedup: str,
             until: str, flaw: str, to: Sequence[To], actions: Sequence[str] = (), live: str = "",
-            live_end: bool = False, src: int = 0, src_key: str = "", got: str = "",
-            mailed: str = "") -> tuple[int, ...]:
+            live_end: bool = False, src: int = 0, src_key: str = "", got: str = "") -> tuple[int, ...]:
         """Строка на адресата, общий номер события — номер первой строки. Ответ — номера строк. `src`, `src_key`,
-        `got` — строка источника (`known`); `mailed` — письмо по событию уже ушло (у источника) — этим моментом."""
+        `got` — строка источника (`known`)."""
         seqs: list[int] = []
         with self._kernel.tx(owner=self._owner) as cur:
             eid = 0
@@ -76,7 +75,7 @@ class Outbox:
                             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             (eid, at, kind, variant, one.role, pid_of(one), urgency, fields, thread, dedup,
                              until, flaw, json.dumps(list(actions)), live, int(live_end), int(src), src_key, got,
-                             mailed))
+                             ""))
                 seq = int(cur.lastrowid or 0)
                 if not eid:
                     eid = seq

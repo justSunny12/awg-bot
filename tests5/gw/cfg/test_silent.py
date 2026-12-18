@@ -19,8 +19,7 @@ from awgbot.agent.kernel.state import table_of
 from awgbot.agent.wire.gwchan import doc, prints
 from awgbot.proto.errors import ApiError
 
-from ._make import (ADMIN, ADMIN2, APPLIED, MAIL_PASSWORD, MOVED_UPLINK, STANDING_UPLINK, Rig, document, draft_of,
-                    mail, note_codes, refusal, uplink)
+from ._make import (ADMIN, ADMIN2, APPLIED, MOVED_UPLINK, STANDING_UPLINK, Rig, document, note_codes, refusal, uplink)
 
 
 def _no_uplink_writes(rig: Rig) -> bool:
@@ -227,9 +226,8 @@ def test_a_memo_of_the_former_question_in_the_base_mutes_nothing(rig):
 # ── секреты ─────────────────────────────────────────────────────────────────
 
 def test_secrets_of_a_document_reach_neither_events_nor_answers(rig):
-    rig.scene.box = draft_of(mail(login="own@example.org"))
     rig.scene.up_put = UplinkPut(state="refused", why="bad_conf", detail="DUMMY")
-    rig.send(document(mail=mail(), uplink=MOVED_UPLINK, env={"CLIENT_SUBNET": "bad"}))
-    rig.send(document(gen=8, mail=mail(), uplink=MOVED_UPLINK))
+    rig.send(document(uplink=MOVED_UPLINK, env={"CLIENT_SUBNET": "bad"}))
+    rig.send(document(gen=8, uplink=MOVED_UPLINK))
     told = repr([(e.kind, e.fields) for e in rig.events.emitted]) + repr(rig.scene.acks())
-    assert MAIL_PASSWORD not in told and "PrivateKey" not in told, told
+    assert "PrivateKey" not in told, told

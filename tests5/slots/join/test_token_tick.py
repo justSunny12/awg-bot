@@ -32,10 +32,10 @@ def _ctx(w):
     return w.built.api._ctx
 
 
-def _bot_section(w, n):
+def _pushed_token(w, n):
     ctx = _ctx(w)
     with ctx.store.snapshot():
-        return desired.want(ctx, ctx.store.rows.get(int(n))).sections.get("bot")
+        return ctx.parts.bot.pushed(m.SlotId(int(n)))
 
 
 def _code_of(w, j):
@@ -170,7 +170,7 @@ def test_the_tick_carry_does_not_overwrite_a_token_put_on_the_server(w, monkeypa
             w.slots.bot_put(1, SAME_BOT_TOKEN, GW_ME)
     race.run(rival)
     assert w.secrets().get(SLOT_1) == SAME_BOT_TOKEN, "перенос затёр токен, введённый на сервере"
-    assert _bot_section(w, 1) == doc.BotSec(p="telegram", token=SAME_BOT_TOKEN)
+    assert _pushed_token(w, 1) == SAME_BOT_TOKEN
 
 
 def test_two_carries_move_the_token_once_and_quietly(w, monkeypatch, caplog):
@@ -308,7 +308,7 @@ def test_a_server_token_during_the_join_wins_after_the_code(w):
     with w.acts():
         assert w.slots.join_code(1, j.id, _code_of(w, j)).result == "ok"
     assert w.secrets().get(SLOT_1) == SAME_BOT_TOKEN
-    assert _bot_section(w, 1) == doc.BotSec(p="telegram", token=SAME_BOT_TOKEN), "шлюзу уехал не последний ввод"
+    assert _pushed_token(w, 1) == SAME_BOT_TOKEN, "шлюзу уехал не последний ввод"
 
 
 def test_the_join_tells_a_token_was_put_and_its_bot(w):

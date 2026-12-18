@@ -2,9 +2,7 @@
 
 Сервер — источник желаемого, шлюз — источник фактов: агент называет в снимке отпечатки стоящего, получает документ
 целиком, проверяет его до первого действия (одно значение не прошло — отвергается всё, шлюз не тронут) и применяет
-по разделам: имя сервера; env + link одной транзакцией; почта; наблюдение; администратор (раньше бота: новый бот поднимается
-уже при принятых привязках); бот; аплинк. Шлюз, подключённый командой, без аплинка: токен бота — после
-аплинка (бот называет себя у Telegram через аплинк). Что применено и что не применилось — в
+по разделам: имя сервера; env + link одной транзакцией; наблюдение; администратор; аплинк. Что применено и что не применилось — в
 ответе; временный отказ транзакции — ответ с `retry` и без события: сервер повторит.
 
 До полной обвязки сопряжения (фазы `gw.join` `pairing`, `accepted`, `keyed`) документ не применяется вовсе: ответ
@@ -23,7 +21,7 @@ from awgbot.agent.gw.cfg import owed, reply, sections, uplink
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.cfg.model import SectionState
 from awgbot.agent.gw.cfg.reply import Outcome
-from awgbot.agent.gw.join.model import BARE, OPEN
+from awgbot.agent.gw.join.model import BARE
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import check, check_conf, doc
 from awgbot.agent.wire.gwchan.check_conf import AllowedCheck
@@ -82,21 +80,14 @@ def run(ctx: Ctx, body: Body) -> Outcome:
         return out
     env = got.env
     assert env is not None                                # проверка документа без раздела env не пропускает
-    joining = _joining(ctx)
     name = sections.server(ctx, out, got.server.name if got.server is not None else None)
     if not sections.env_link(ctx, out, env, got.link):
         # временный отказ: в ответе — только он, остальное сервер пришлёт тем же документом
         owed.pending(ctx, out, got.link is not None)
         return Outcome(gen=out.gen, digest=out.digest, failed=dict(out.failed), retry=True, owed=out.owed)
-    sections.mail(ctx, out, got.mail)
     sections.watch(ctx, out, got.watch)
     sections.admin(ctx, out, got.admin)
-    late = got.bot is not None and got.uplink is not None and _no_uplink(ctx) and ctx.join.fresh_uplink()
-    if got.bot is not None and not late:
-        sections.bot(ctx, out, got.bot, joining)
     uplink.section(ctx, out, got.uplink)
-    if got.bot is not None and late:
-        sections.bot(ctx, out, got.bot, joining)          # аплинк уже стоит — бот назовёт себя
 
     if "env" in out.applied:
         # документ применён на постоянных ключах (env есть в каждом, конфиг линка едет, только если расходится)
@@ -115,20 +106,6 @@ def _rejected(ctx: Ctx, out: Outcome, e: check.CfgRefused) -> None:
     out.failed["*"] = reply.reason(e.code, k=key)
 
 
-def _joining(ctx: Ctx) -> bool:
-    try:
-        return ctx.join.phase() in OPEN
-    except (HostRefused, ApiError):
-        return False
-
-
-def _no_uplink(ctx: Ctx) -> bool:
-    try:
-        return ctx.host.uplink_conf() is None
-    except (HostRefused, ApiError):
-        return False
-
-
 def _doc_applied(ctx: Ctx) -> bool:
     try:
         return ctx.join.doc_applied()
@@ -138,10 +115,9 @@ def _doc_applied(ctx: Ctx) -> bool:
 
 
 def _commit(ctx: Ctx, out: Outcome, name: str | None, got: doc.Doc) -> None:
-    """Памятка документа и его итог — одной записью. Итог — только если что-то сменилось или есть пояснения; только
-    бот сменён (или документ довёл сопряжение) — итог слал бы ещё прежний бот: его заменит слово нового."""
+    """Памятка документа и его итог — одной записью. Итог — только если что-то сменилось или есть пояснения; при завершении сопряжения без смены разделов итога нет."""
     changed = list(out.changed) if out.changed and not out.failed else []
-    quiet = (out.switched or out.finished) and set(out.changed) <= {"bot"}
+    quiet = out.finished and not out.changed
     states = _states(out, got)
     with ctx.store.tx():
         rec = ctx.store.doc()
@@ -150,8 +126,6 @@ def _commit(ctx: Ctx, out: Outcome, name: str | None, got: doc.Doc) -> None:
         if name is not None:
             rec["server"] = name
         rec["sections"] = [[s, st] for s, st in states]
-        if out.bot_memo is not None:
-            rec["bot"] = dict(out.bot_memo)
         owed.decided(rec, out, got.link is not None)
         ctx.store.doc_put(rec)
         if (changed or out.notes) and not quiet:

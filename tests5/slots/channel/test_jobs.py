@@ -18,7 +18,7 @@ from ._make import HOST_ACTS, TASK, again, listening, until
 
 JOBS = {"slots.liveness", "slots.terms", "slots.deliver", "slots.drift", "slots.lanmap", "slots.links", "slots.smb",
         "slots.rekey_commit"}
-DELIVER_WAKE = {"identity", "notify.mail", "channels.telegram", "devices", "peers", "resolver", "configs", "health",
+DELIVER_WAKE = {"identity", "devices", "peers", "resolver", "configs", "health",
                 "settings"}
 
 

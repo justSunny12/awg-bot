@@ -8,7 +8,6 @@ from typing import Any, Mapping
 
 from awgbot.agent.gw.host.model import Env, Link, Uplink
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.notify.mail.model import Draft
 from awgbot.agent.wire.gwchan import doc, kinds, prints
 from awgbot.agent.wire.gwchan.check_conf import check_doc
 from awgbot.agent.wire.keys import pubkey_of
@@ -29,12 +28,6 @@ TWIN_PUB = pubkey_of(TWIN_PRIV)
 OTHER_PUB = pubkey_of(_key(0x23))
 UP_SRV_PUB, UP_PSK = _key(0x24), _key(0x25)
 LINK_ADDR = "10.99.0.2/30"
-MAIL_PASSWORD = "DUMMY-mail-secret-77"
-OLD_BOT, NEW_BOT, THIRD_BOT = 111111, 222222, 333333
-# номер бота — первая часть токена: проба (getMe) называет тот же номер, иначе токен не принят
-TOKEN = f"{NEW_BOT}:DUMMYdummyDUMMYdummyDUMMYdummyDUMM"
-TOKEN2 = f"{THIRD_BOT}:DUMMYotherDUMMYotherDUMMYotherDUMMY"
-
 ENV: dict[str, str] = {"CLIENT_SUBNET": "10.8.0.0/24", "ADMIN_IPS": "10.8.0.2", "LAN_MODE": "1",
                        "LAN_SUBNETS": "192.168.50.0/24", "RESOLVER": "10.8.0.1", "PEER_LAN_NETS": "",
                        "LINK_CHANNEL_PORT": "8787"}
@@ -80,16 +73,6 @@ STANDING_UPLINK = uplink()
 MOVED_UPLINK = uplink("wg2.example.org:43125")
 
 
-def mail(login: str = "box@example.org", password: str = MAIL_PASSWORD) -> doc.MailSec:
-    return doc.MailSec(login=login, password=password, imap_host="imap.example.org", imap_port=993,
-                       smtp_host="smtp.example.org", smtp_port=465)
-
-
-def draft_of(sec: doc.MailSec) -> Draft:
-    return Draft(login=sec.login, password=sec.password, imap_host=sec.imap_host, imap_port=sec.imap_port,  # type: ignore[arg-type]
-                 smtp_host=sec.smtp_host, smtp_port=sec.smtp_port)                                         # type: ignore[arg-type]
-
-
 def section_prints(d: doc.Doc) -> dict[str, str]:
     """Отпечатки разделов документа функциями провода (как их считает сервер)."""
     out: dict[str, str] = {}
@@ -99,14 +82,10 @@ def section_prints(d: doc.Doc) -> dict[str, str]:
         out["env"] = prints.env_print(d.env)
     if d.link is not None:
         out["link"] = prints.link_print(d.link.conf)
-    if d.mail is not None:
-        out["mail"] = prints.mail_print(d.mail)
     if d.watch is not None:
         out["watch"] = prints.watch_print(d.watch)
     if d.admin is not None:
         out["admin"] = prints.admin_print(d.admin)
-    if d.bot is not None:
-        out["bot"] = prints.bot_print(d.bot)
     if d.uplink is not None:
         out["uplink"] = prints.uplink_print(d.uplink)
     return out

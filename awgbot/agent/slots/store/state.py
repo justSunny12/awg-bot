@@ -29,7 +29,6 @@ TABLE: Final = "st_slots"
 SlotKey = Literal[
     # документ конфигурации
     "gwcfg_gen", "gwcfg_hash", "gwcfg_ack", "gwcfg_link_err", "gwcfg_uplink_err", "gwcfg_env_err",
-    "gwcfg_token_failed_told",
     # канал: сессия, снимок, ответы шлюза, доставки
     "gwlink_session", "gwlink_seen", "gwlink_snap", "gwlink_snap_rev", "gwlink_snap_at", "gwlink_snap_ts",
     "gwlink_error", "gwlink_line", "gwlink_silent", "gwlink_srv_ep", "gwlink_lists", "gwlink_svc",
@@ -49,7 +48,7 @@ DEVICE: Final = "device"      # снимается и при замене уст
 
 SLOT_KEYS: Final[Mapping[SlotKey, Literal["slot", "device"]]] = {
     "gwcfg_gen": DEVICE, "gwcfg_hash": DEVICE, "gwcfg_ack": DEVICE, "gwcfg_link_err": DEVICE,
-    "gwcfg_uplink_err": DEVICE, "gwcfg_env_err": DEVICE, "gwcfg_token_failed_told": DEVICE,
+    "gwcfg_uplink_err": DEVICE, "gwcfg_env_err": DEVICE,
     "gwlink_session": DEVICE, "gwlink_seen": DEVICE, "gwlink_snap": DEVICE, "gwlink_snap_rev": DEVICE,
     "gwlink_snap_at": DEVICE, "gwlink_snap_ts": DEVICE, "gwlink_error": DEVICE,
     # «шлюз молчит» сказано — о стоящем на шлюзе: новое устройство молчания прежнего не наследует

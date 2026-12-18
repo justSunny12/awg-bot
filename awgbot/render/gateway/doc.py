@@ -1,6 +1,6 @@
 """doc.py — часть пакета gateway (см. __init__): шлюз о документе конфигурации с
 сервера AWG — что применено и что при этом случилось (одно сообщение: применённые
-разделы, отказ окружения, почта, отказ токена бота, итоги аплинка), документ не прошёл проверку; аплинк вне документа — отказ нового
+разделы, отказ окружения, итоги аплинка), документ не прошёл проверку; аплинк вне документа — отказ нового
 конфига, откат прерванной транзакции, применение без подтверждения. Причины отказа — словами по коду (`why`), текст
 системы — отдельной строкой.
 
@@ -12,19 +12,15 @@
 from __future__ import annotations
 
 import html
-import re
 from typing import Callable, Final, Iterable, Mapping
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, TemplateFn, template
 from awgbot.render.gateway.why import cfg_why, uplink_why
-from awgbot.render.words import OS_SHOWN, esc, esc_q, items, lines, os_line, text
+from awgbot.render.words import OS_SHOWN, esc, items, lines, os_line, text
 
 # ── документ конфигурации ────────────────────────────────────────────────────
 
-MAIL_OK: Final = "✉️ Почта с сервера AWG принята: IMAP и SMTP отвечают, вход выполнен"
-MAIL_FIX_TAIL: Final = "Проверь логин и пароль в «✉️ E-mail» в боте сервера AWG"
-MAIL_GONE: Final = "✉️ Почта шлюза теперь задаётся на сервере AWG — сейчас ящик там не подключён, ящик шлюза снят"
 
 # Имена разделов документа и строк обвязки (строчными, как их называет событие) — в
 # заголовке «применено: …» и в отказе «не применилась (…)»; ключа нет в словаре —
@@ -38,10 +34,7 @@ HUMAN: Final[dict[str, str]] = {
     "env": "настройки обвязки",
     "link": "конфиг линка",
     "uplink": "конфиг аплинка",
-    "mail": "почта",
     "watch": "мониторинг и уведомления",
-    "token": "токен бота",
-    "bot": "бот шлюза",
     "admin": "аккаунты администратора",
     "server": "имя сервера",
 }
@@ -106,35 +99,6 @@ def _env_unreverted(sections: Iterable[str], why: str) -> str:
             f"Вернуть прежнюю не удалось" + (f" — на шлюзе {left}" if left else "") + f". {tail}")
 
 
-def mail_why(why: str) -> str:
-    """Причина отказа почты для человека: «IMAP imap.example.org:993: вход
-    отклонён» → «IMAP <code>imap.example.org:993</code> — вход отклонён»,
-    «SMTP: авторизация отклонена» → «SMTP — авторизация отклонена». Готовый HTML."""
-    why = str(why or "ошибка").strip()
-    m = re.match(r"^(IMAP|SMTP)\s+(\S+):\s*(.+)$", why)
-    if m:
-        return f"{m.group(1)} <code>{esc_q(m.group(2))}</code> — {esc_q(m.group(3))}"
-    m = re.match(r"^(IMAP|SMTP):\s*(.+)$", why)
-    if m:
-        return f"{m.group(1)} — {esc_q(m.group(2))}"
-    return esc_q(why)
-
-
-def mail_failed(why: str, tail: str) -> str:
-    """Почта принята, но не работает: `why` — причина разметкой (`mail_why`),
-    `tail` — следующий шаг."""
-    return f"⚠️ Почта с сервера AWG принята, но не работает: {why}. {tail}"
-
-
-def token_failed(error: str) -> str:
-    """Бот на прежнем токене может быть жив (токен другого бота) — сказать."""
-    return _token_failed(esc(error))
-
-
-def _token_failed(why: str) -> str:
-    return f"⚠️ Токен бота с сервера AWG не применён: {why}"
-
-
 # итог, ждавший долга перевыставления обвязки, сложился: такт перевыставил обвязку, отказ выше закрыт
 ENV_SETTLED: Final = "✅ Конфигурация шлюза с сервера AWG применена: обвязка перевыставлена"
 
@@ -192,15 +156,11 @@ def _keys(listed: str) -> list[str]:
 
 # Пояснение итога по коду: (текст системы, о чём — имена строчными) → строка. Причины словами
 # нет — текст системы прямо в строке, как прежде; пустой — общее «ошибка», как у отказа
-# аплинка и почты.
+# аплинка.
 _NOTES: Final[dict[str, Callable[[str, list[str]], str]]] = {
     "env_failed": lambda why, keys: env_failed(keys, why or "ошибка"),
     "env_unreverted": lambda why, keys: env_unreverted(keys, why or "ошибка"),
     "env_settled": lambda why, keys: ENV_SETTLED,
-    "mail_ok": lambda why, keys: MAIL_OK,
-    "mail_gone": lambda why, keys: MAIL_GONE,
-    "mail_check_failed": lambda why, keys: mail_failed(mail_why(why), MAIL_FIX_TAIL),
-    "bot_failed": lambda why, keys: token_failed(why or "ошибка"),
     "uplink_recovered": lambda why, keys: ROLLED_BACK["interrupted"],
     "uplink_recover_failed": lambda why, keys: ROLLBACK_FAILED["interrupted"],
     "uplink_refused": lambda why, keys: uplink_refused(why),
@@ -215,7 +175,6 @@ _NOTES: Final[dict[str, Callable[[str, list[str]], str]]] = {
 _CAUSED: Final[dict[str, tuple[Callable[[str, str, int], str], Callable[[str, list[str]], str]]]] = {
     "env_failed": (cfg_why, lambda why, keys: _env_failed(keys, why)),
     "env_unreverted": (cfg_why, lambda why, keys: _env_unreverted(keys, why)),
-    "bot_failed": (cfg_why, lambda why, keys: _token_failed(why)),
     "uplink_refused": (lambda c, k, n: uplink_why(c), lambda why, keys: _uplink_refused_words(why)),
     "uplink_revert_failed": (lambda c, k, n: uplink_why(c), lambda why, keys: _uplink_revert_failed_words(why)),
 }

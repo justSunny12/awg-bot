@@ -39,8 +39,6 @@ _BACK: Final[Mapping[ApplyBack, tuple[SectionName, ...]]] = {
 class Outcome:
     """Итог документа по разделам; `changed` — что сменилось (заголовок итога: разделы, а вместо `env` — строки юнита
     строчными именами ключей), `notes` — пояснения;
-    `switched` — бот сменён (итог документа слал бы ещё прежний бот); `bot_memo` — памятка раздела `bot` после
-    применения, `None` — не трогать (`tell` в ней — новый бот скажет о себе событием после итога);
     `finished` — документ довёл сопряжение; `unreverted` — разделы из `failed`, чьё прежнее значение не вернулось
     (серверу — только с окончательным отказом: при `retry` состояние переходное, документ придёт снова);
     `owed` — итог env + link остался за долгом перевыставления: файлы стоят как в документе, обвязка по ним не
@@ -53,8 +51,6 @@ class Outcome:
     changed: list[str] = field(default_factory=list)
     notes: list[Note] = field(default_factory=list)
     retry: bool = False
-    switched: bool = False
-    bot_memo: dict[str, object] | None = None
     finished: bool = False
     unreverted: list[SectionName] = field(default_factory=list)
     owed: bool = False

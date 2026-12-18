@@ -18,7 +18,7 @@ from awgbot.render.gateway import doc, why
 TZ = timezone(timedelta(hours=3))
 OS = "DUMMY <b>x</b>"
 
-CFG_NOTES = {"env_failed": {"names": "client_subnet, link"}, "env_unreverted": {"names": "env"}, "bot_failed": {}}
+CFG_NOTES = {"env_failed": {"names": "client_subnet, link"}, "env_unreverted": {"names": "env"}}
 
 
 @pytest.mark.parametrize("code", sorted(CFG_NOTES))
