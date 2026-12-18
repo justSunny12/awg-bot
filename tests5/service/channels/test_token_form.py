@@ -11,7 +11,7 @@ from tests5.kit.core import contract
 from tools import adapter as tool
 
 from . import _make
-from .test_adapter import bot
+from .test_adapter import bot, info
 
 BODY = "DUMMY_DUMMY_DUMMY_DU"                                  # 20 знаков тела — нижняя граница
 
@@ -28,10 +28,13 @@ CASES = [
 ]
 
 
-def _agent(tmp_path, token: str) -> bool:
-    st = _make.stand_tg(tmp_path, ui=bot())
+def _agent(token: str) -> bool:
+    from awgbot.agent.channels.telegram._token import shown
+    from awgbot.agent.channels.telegram.serves import NoUi
+    from awgbot.agent.kernel.wiring import Plug
+
     try:
-        st.api.probe(token)
+        shown(Plug(NoUi()), token)
     except ApiError as e:
         assert (e.data.get("why"), e.data.get("check")) == ("token", "shape"), e
         return False
@@ -54,22 +57,17 @@ def _core(token: str) -> bool:
 
 
 @pytest.mark.parametrize("token, ok", CASES)
-def test_the_three_places_agree_on_the_form(tmp_path, token, ok):
-    assert _agent(tmp_path, token) is ok, "агент"
+def test_the_three_places_agree_on_the_form(token, ok):
+    assert _agent(token) is ok, "агент"
     assert tool.bot_token(token) is ok, "команда установки"
     assert _core(token) is ok, "служба хоста"
 
 
 @pytest.mark.parametrize("pad", [" ", "\n", " \t", "\r\n"])
-def test_a_token_pasted_with_blanks_around_it_is_taken_by_the_probe_and_the_lay(tmp_path, pad):
+def test_a_token_pasted_with_blanks_around_it_is_taken_by_adapter_put(tmp_path, pad):
     token = "123456789:" + BODY
-    (tmp_path / "probe").mkdir()
-    (tmp_path / "lay").mkdir()
-    st = _make.stand_tg(tmp_path / "probe", ui=bot())
-    assert st.api.probe(pad + token + pad).id == 123456789
     host = _make.bot_host()
-    st = _make.stand_tg(tmp_path / "lay", host=host)
-    host.restarted.clear()                             # привет бота после перезапуска здесь не нужен
-    got = st.api.adapter_lay(pad + token + pad)
+    st = _make.stand_tg(tmp_path, host=host, ui=bot(info(123456789)))
+    got = st.api.adapter_put(pad + token + pad)
     assert got.number == 123456789
-    assert host.secrets[-1].strip() == token.encode(), "служба хоста получила токен с пробельными"
+    assert host.secrets[-1].strip() == token.encode()

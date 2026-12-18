@@ -19,7 +19,8 @@ from tests5.roles._make import Rig
 
 def listen(rig: Rig, path: str) -> UnixServer:
     return serve.listener(rig.assembled, bot_uid=os.getuid() + 1, idem=DbIdem(rig.kernel), log=ActionLog(rig.kernel),
-                          seat=serve.Seat(rig.assembled), path=path, group=os.getgid())
+                          seat=serve.Seat(rig.assembled) if rig.assembled.ui is not None else None, path=path,
+                          group=os.getgid())
 
 
 def no_umask(monkeypatch: pytest.MonkeyPatch) -> None:

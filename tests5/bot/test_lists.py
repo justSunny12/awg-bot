@@ -20,7 +20,7 @@ import pytest
 from awgbot.bot import lists, paging, ui
 from awgbot.bot.callbacks import FriendCB, ListCB, Menu, PageCB
 from awgbot.bot.lists import router as lists_router
-from awgbot.bot.roles import GATEWAY, MAIN
+from awgbot.bot.roles import MAIN
 from awgbot.bot.store import nav, open_store
 from awgbot.render import chat as words
 from awgbot.render.links import Link
@@ -103,9 +103,8 @@ def test_a_kind_is_found_only_for_its_branch_and_its_words():
     kind("srv", None, branch="main", roles=("admin",))
     kind("both", None, branch="*", roles=("admin", "client"))
     assert lists.kind_for("srv", "admin", MAIN) is not None
-    assert lists.kind_for("srv", "admin", GATEWAY) is None
     assert lists.kind_for("srv", "client", MAIN) is None
-    assert lists.kind_for("both", "client", GATEWAY) is not None
+    assert lists.kind_for("both", "client", MAIN) is not None
     assert lists.kind_for("nosuch", "admin", MAIN) is None
 
 
@@ -185,8 +184,7 @@ async def test_paging_buttons_redraw_the_list_with_the_same_list_press():
 
 
 @pytest.mark.parametrize("role, br, menu", [("admin", MAIN, Menu(action="main").pack()),
-                                            ("invited", MAIN, FriendCB(action="refresh").pack()),
-                                            ("admin", GATEWAY, GATEWAY.cb.menu().pack())])
+                                            ("invited", MAIN, FriendCB(action="refresh").pack())])
 async def test_without_its_own_way_back_a_kind_leads_to_the_main_of_the_viewer(role, br, menu):
     kind("menu", lists.View(title="📋 M", rows=["a"]), roles=(role,))
     got = await lists.render("menu", role=role, br=br, chat=CH)
@@ -260,7 +258,7 @@ async def test_open_link_with_the_mark_sends_a_new_message_below(db):
     assert tg.alive(CH) == [fresh], "прежнее меню не погасло"
 
 
-@pytest.mark.parametrize("branch, roles, role, br", [("main", ("admin",), "admin", GATEWAY),
+@pytest.mark.parametrize("branch, roles, role, br", [("other", ("admin",), "admin", MAIN),
                                                      ("*", ("admin",), "invited", MAIN)])
 async def test_open_link_of_a_kind_the_viewer_lacks_is_false_and_the_command_is_gone(db, branch, roles, role, br):
     bot, tg = telegram()

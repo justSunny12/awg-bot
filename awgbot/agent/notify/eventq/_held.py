@@ -31,13 +31,13 @@ TELEGRAM: Final = "telegram"
 class Held:
     """Правило «диалог открыт» над чтениями `identity` и портом `Dialog`."""
 
-    def __init__(self, identity: identity_api.Api, dialog: Bind[Dialog]) -> None:
+    def __init__(self, identity: identity_api.Api, dialog: Bind[Dialog] | None) -> None:
         self._identity: Final = identity
         self._dialog: Final = dialog
 
     def rule(self) -> Callable[[To], bool] | None:
         """Признак «строка этому адресату ждёт» на одну выдачу; `None` — правило не действует."""
-        if not self._dialog.bound:
+        if self._dialog is None or not self._dialog.bound:
             return None
         try:
             adapter = self._dialog.get().adapter()

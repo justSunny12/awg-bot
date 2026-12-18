@@ -4,7 +4,7 @@
 `kinds.parse` зовут её. Форма только проверяет и приводит (обрезает строку до предела, чистит hex, отбрасывает
 лишнее); решений о смысле нет. Формы составных полей — у их файлов: разделы документа — `check.py`,
 снимок — `snapshot.py`, копия настроек — `keep.py`, свои списки — `ownlists.py`, службы — `services.py`,
-части передачи — `relay.py`, причины — `reasons.py`.
+причины — `reasons.py`.
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ class FormError(ValueError):
 
 
 # Имена форм словаря. Простые: int, bool, ver (X.Y.Z[.P]), moment (ISO 8601 до секунд со смещением), nonce
-# (base64url 16 байт), b64key (base64url 32 байт), hex16, hex16_or_empty, hex64, hex64_or_empty, str16, str32,
+# (base64url 16 байт), b64key (base64url 32 байт), hex16, hex16_or_empty, hex64, hex64_or_empty, str32,
 # label (≤ LABEL_MAX, печатные), host63, join_id (16 hex), slot (1…64), tag (vX.Y.Z[.P]), tag_or_empty,
 # digest_or_empty (sha256 hex или пусто), upd_id (8 hex строчными — номер набора обновлений), rekey_id (12 hex
 # строчными — номер смены ключей линка), run (строка — запуск шлюза, от которого правки своих списков: непечатные
@@ -54,19 +54,19 @@ class FormError(ValueError):
 # Составные: snapshot, snapshot_delta, sec_* (разделы документа), section_reasons и reason_<семейство>
 # (`reasons.py`), keep_items (объект; ключи не по форме внутри отброшены — `keep.clean`), keep_traffic,
 # own_events, own_items (список пар; негодные пары отброшены — `ownlists.clean`), own_upto, own_rejects,
-# svc_items, part. Составная форма над списком или объектом: значение другого типа — не по форме, а
+# svc_items. Составная форма над списком или объектом: значение другого типа — не по форме, а
 # негодные записи внутри — отброшены. Вызов агента (`calls.py`): call_id (16 hex строчными), rpc (строка провода
 # агента, непустая, не длиннее `calls.RPC_MAX` байт — длиннее не по форме, без обрезки). Уведомление шлюза
 # (`notes.py`): note_kind, note_variant (имя события и вариант по форме каталога), note_fields (объект в пределах
 # поля очереди), note_why (`kinds.NOTE_WHY`).
 FORM_NAMES: Final = (
-    "int", "bool", "ver", "moment", "nonce", "b64key", "hex16", "hex16_or_empty", "hex64", "hex64_or_empty", "str16",
+    "int", "bool", "ver", "moment", "nonce", "b64key", "hex16", "hex16_or_empty", "hex64", "hex64_or_empty",
     "str32", "label", "host63", "join_id", "slot", "tag", "tag_or_empty", "digest_or_empty", "upd_id", "rekey_id",
     "run", "key_fp", "conf_text", "zblob", "sealed", "nets_space", "sections", "ask_what", "keep_why", "rekey_auto", "rekey_ack", "rekey_keys", "join_why", "upd_why", "upd_state",
     "snapshot", "snapshot_delta", "sec_server", "sec_env", "sec_link", "sec_watch", "sec_admin",
     "sec_uplink", "section_reasons", "reason_lists", "reason_own", "reason_svc",
-    "reason_rekey", "reason_upd", "reason_rst", "keep_items", "keep_traffic", "own_events", "own_items", "own_upto",
-    "own_rejects", "svc_items", "part", "call_id", "rpc",
+    "reason_rekey", "reason_upd", "keep_items", "keep_traffic", "own_events", "own_items", "own_upto",
+    "own_rejects", "svc_items", "call_id", "rpc",
     "note_kind", "note_variant", "note_fields", "note_why")
 # Таблица «имя формы → функция приведения» — тело этого файла и файлов составных форм, в договор не входит;
 # договор — имена `FORM_NAMES` и `take`. Сторож: `take` принимает ровно имена `FORM_NAMES` (прочее — `KeyError`),
@@ -241,10 +241,6 @@ def _table() -> dict[str, Take]:
             raise FormError("svc_items")
         return [{k: x[k] for k in ("t", "n", "h", "p", "a") if k in x} for x in v[:4 * MAX_PEER] if isinstance(x, dict)]
 
-    def part(v: Json) -> Json:
-        if not isinstance(v, dict):
-            raise FormError("part")
-        return {k: v[k] for k in ("id", "i", "n", "size", "sha", "name", "z") if k in v}
 
     def link_hex(v: Json) -> str:
         return "".join(c for c in (v if isinstance(v, str) else "") if c in "0123456789abcdef")[:16]
@@ -263,7 +259,6 @@ def _table() -> dict[str, Take]:
         "hex16_or_empty": regex("hex16_or_empty", r"([0-9a-f]{16})?"),
         "hex64": regex("hex64", r"[0-9a-f]{64}"),
         "hex64_or_empty": regex("hex64_or_empty", r"([0-9a-f]{64})?"),
-        "str16": text("str16", 16),
         "str32": text("str32", 32),
         "label": text("label", LABEL_MAX),
         "host63": regex("host63", r"[A-Za-z0-9.-]{1,%d}" % HOST_MAX),
@@ -291,9 +286,9 @@ def _table() -> dict[str, Take]:
         **{f"sec_{name}": section(name) for name in doc.SECTIONS},
         "section_reasons": section_reasons,
         "reason_lists": reason("lists"), "reason_own": reason("own"), "reason_svc": reason("svc"),
-        "reason_rekey": reason("rekey"), "reason_upd": reason("upd"), "reason_rst": reason("rst"),
+        "reason_rekey": reason("rekey"), "reason_upd": reason("upd"),
         "keep_items": keep_items, "keep_traffic": keep_traffic, "own_events": own_events, "own_items": own_items,
-        "own_upto": own_upto, "own_rejects": own_rejects, "svc_items": svc_items, "part": part,
+        "own_upto": own_upto, "own_rejects": own_rejects, "svc_items": svc_items,
         "call_id": calls.call_id, "rpc": calls.rpc,
         "note_kind": notes.kind, "note_variant": notes.variant, "note_fields": notes.fields,
         "note_why": enum("note_why", kinds.NOTE_WHY),

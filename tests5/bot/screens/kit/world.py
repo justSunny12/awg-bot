@@ -41,11 +41,12 @@ class World:
     admin: int = ADMIN
     _n: int = 0
 
-    async def wire(self, uid: int, api: type, module: str, op: str, *args: Any, **kw: Any) -> Any:
+    async def wire(self, uid: int, api: type, module: str, op: str, *args: Any, to: int | None = None,
+                   **kw: Any) -> Any:
         """Операция по проводу от `telegram:<uid>` под своим ключом действия."""
         self._n += 1
         with acting(f"telegram:{uid}", written(BOT_ID, 0, self._n)):
-            return await getattr(self.link.of(api, module), op)(*args, **kw)
+            return await getattr(self.link.of(api, module, to=to), op)(*args, **kw)
 
     def inner(self, module: str) -> Any:
         """Исполнитель модуля в процессе — для `@internal`."""

@@ -37,7 +37,7 @@ from awgbot.agent.firewall.model import (OPEN_PORTS, Added, Entries, Filter, Hos
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Max, Port
 
-# каналы действий — `access.model`: `ON_HOST` — чат и терминал хоста (на шлюзе — бот шлюза и его терминал) — у правки
+# каналы действий — `access.model`: `ON_HOST` — чат сервера и терминал хоста — у правки
 # списка и включения; `TERMINAL` — только терминал
 
 

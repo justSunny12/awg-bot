@@ -67,12 +67,6 @@ def test_private_dns_keeps_three_decisions():
                          SetCB(sec="dns", act="do", key="never").pack()]]
 
 
-def test_restore_puts_cancel_first_and_both_carry_the_print():
-    m = actions.markup(("do:restore", "do:restore_drop"), {"fp": "0123456789ab"})
-    assert _layout(m) == [[chat.CONFIRM_CANCEL, notice.RESTORE]]
-    drop, go = (SetCB.unpack(x) for x in _data(m)[0])
-    assert (drop.key, drop.val, go.key, go.val) == ("restore_drop", "0123456789ab", "restore!", "0123456789ab")
-    assert m.inline_keyboard[0][1].style == "danger"
 
 
 def test_device_added_gives_the_issue_row_and_help():
@@ -100,7 +94,7 @@ def test_the_two_new_actions_have_the_old_labels():
     assert _layout(actions.markup(("do:fleet_retry",), {}))[0] == [notice.RETRY]
 
 
-@pytest.mark.parametrize("acts", [("do:private_dns",), ("do:restore_drop", "do:restore"), ("do:restore",),
+@pytest.mark.parametrize("acts", [("do:private_dns",),
                                   ("open:menu",)])
 def test_decisions_and_the_menu_result_have_no_hide(acts):
     assert [HideCB().pack()] not in _data(actions.markup(acts, {"fp": "0123456789ab"}))

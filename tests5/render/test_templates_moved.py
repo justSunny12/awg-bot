@@ -17,7 +17,7 @@ from awgbot.agent.slots.model._base import JoinClose
 from awgbot.agent.updates.model import FleetWhy
 from awgbot.proto import events as ev
 from awgbot.proto.events_load import catalog
-from awgbot.render import backup, events, fleet, migration, updates
+from awgbot.render import events, fleet, migration, updates
 from awgbot.render.gateway import join, why
 from awgbot.render.gateway.server import RETRY_WORDS
 
@@ -189,13 +189,7 @@ def test_every_fleet_reason_has_words():
     assert set(get_args(FleetWhy)) == set(fleet.WHY)
 
 
-# ── копия через шлюз; новый интерфейс стал основным ──────────────────────────
-
-def test_a_relayed_copy_names_the_gateway():
-    got = _shown(ev.evt_backup_copy_relayed, "", {"slot": SLOT, "fp": "0123456789ab"})
-    assert got == backup.relay_source(GW) and GW in got
-    assert "0123456789ab" not in got and got.startswith("📥")
-
+# ── новый интерфейс стал основным ───────────────────────────────────────────
 
 def test_the_promoted_interface_does_not_promise_a_restart_already_done():
     base = _shown(ev.evt_migration_promoted, "", {"interface": "awg1"})

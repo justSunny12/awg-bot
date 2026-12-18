@@ -12,7 +12,6 @@ from types import SimpleNamespace
 
 from awgbot.agent.gw.lan import status
 from awgbot.agent.gw.mon import rule
-from awgbot.bot.handlers.gateway import panel
 from awgbot.core.dns.model import RESOLVER_GRACE_S
 from awgbot.core.lan.model import Listener, ResolverBind
 
@@ -34,7 +33,7 @@ def test_the_grace_is_thirty_seconds():
 def test_a_fresh_unit_holding_nothing_yet_is_waiting_not_a_problem(tmp_path, own):
     got = _resolver(tmp_path, 5, own)
     assert got.ok is None and got.note is not None and got.note.code == "pending", got
-    assert rule.problems([got]) == 0 and not panel._problem(got), got
+    assert rule.problems([got]) == 0, got
 
 
 @pytest.mark.parametrize("up_s", [RESOLVER_GRACE_S, 31, None])

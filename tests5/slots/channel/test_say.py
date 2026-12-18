@@ -22,7 +22,7 @@ from ._make import until
 OTHER_ID = "44556677"
 
 
-@pytest.mark.parametrize("kind", ["upd", "rst_done"])
+@pytest.mark.parametrize("kind", ["upd"])
 def test_a_word_of_an_upper_family_reaches_a_gateway_on_line(w, kind):
     w.usable_slot(1)
     w.listen()

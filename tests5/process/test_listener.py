@@ -90,7 +90,7 @@ def channel(rig: Rig) -> Any:
     return rig.assembled.of("channels.telegram").api
 
 
-def listen(rig: Rig, path: str, seat: serve.Seat, *, bot_uid: int | None = None) -> UnixServer:
+def listen(rig: Rig, path: str, seat: serve.Seat | None, *, bot_uid: int | None = None) -> UnixServer:
     return serve.listener(rig.assembled, bot_uid=bot_uid if bot_uid is not None else os.getuid(),
                           idem=DbIdem(rig.kernel), log=ActionLog(rig.kernel), seat=seat, path=path)
 
@@ -110,6 +110,7 @@ async def serving(rig: Rig, sockdir: str, body: Callable[[str, UnixServer, serve
 
 # ── исполнение порта бота ────────────────────────────────────────────────────
 
+@pytest.mark.parametrize("rig", ["server"], indirect=True)
 async def test_a_greeted_bot_plugs_the_port_and_names_the_adapter_and_its_close_unplugs(rig, sockdir):
     async def body(path: str, server: UnixServer, seat: serve.Seat) -> None:
         assert absent(rig) and not channel(rig).adapter().on
@@ -123,6 +124,7 @@ async def test_a_greeted_bot_plugs_the_port_and_names_the_adapter_and_its_close_
     await serving(rig, sockdir, body)
 
 
+@pytest.mark.parametrize("rig", ["server"], indirect=True)
 async def test_the_last_greeted_bot_holds_the_port_and_only_its_close_unplugs(rig, sockdir):
     async def body(path: str, server: UnixServer, seat: serve.Seat) -> None:
         first_ui, second_ui = FakeUi(1, "First"), FakeUi(2, "Second")
@@ -140,6 +142,7 @@ async def test_the_last_greeted_bot_holds_the_port_and_only_its_close_unplugs(ri
     await serving(rig, sockdir, body)
 
 
+@pytest.mark.parametrize("rig", ["server"], indirect=True)
 async def test_a_refusing_identity_keeps_the_adapter_and_the_connection(rig, sockdir):
     async def body(path: str, server: UnixServer, seat: serve.Seat) -> None:
         ui = FakeUi(refuse=True)
@@ -152,6 +155,7 @@ async def test_a_refusing_identity_keeps_the_adapter_and_the_connection(rig, soc
     await serving(rig, sockdir, body)
 
 
+@pytest.mark.parametrize("rig", ["server"], indirect=True)
 async def test_a_connection_without_a_class_is_closed_before_the_hello(rig, sockdir):
     async def body(path: str, server: UnixServer, seat: serve.Seat) -> None:
         with pytest.raises(RemoteError):
@@ -174,7 +178,8 @@ def test_the_bot_user_is_not_root():
 
 def test_a_missing_socket_folder_is_made_for_the_owner_only(rig, sockdir):
     path = os.path.join(sockdir, "run", "agent.sock")
-    listen(rig, path, serve.Seat(rig.assembled), bot_uid=os.getuid() + 1)
+    listen(rig, path, serve.Seat(rig.assembled) if rig.assembled.ui is not None else None,
+               bot_uid=os.getuid() + 1)
     st = os.lstat(os.path.dirname(path))
     assert stat.S_IMODE(st.st_mode) == serve.DIR_MODE and st.st_uid == os.geteuid()
 
@@ -192,7 +197,8 @@ def test_a_bad_socket_folder_is_refused_before_the_socket(rig, sockdir, make):
         assert os.lstat(here).st_uid != os.geteuid()
     path = os.path.join(here, "agent.sock")
     with pytest.raises(OSError) as e:
-        listen(rig, path, serve.Seat(rig.assembled), bot_uid=os.getuid() + 1)
+        listen(rig, path, serve.Seat(rig.assembled) if rig.assembled.ui is not None else None,
+               bot_uid=os.getuid() + 1)
     assert type(e.value) is OSError, "отказал не разбор каталога, а система"
     assert not os.path.lexists(path)
 
@@ -213,6 +219,7 @@ def counted_gone(monkeypatch: pytest.MonkeyPatch, *, broken: bool = False) -> li
     return calls
 
 
+@pytest.mark.parametrize("rig", ["server"], indirect=True)
 async def test_closing_the_server_unplugs_the_port_once(rig, sockdir, monkeypatch):
     calls = counted_gone(monkeypatch)
     path = os.path.join(sockdir, "run", "agent.sock")
@@ -227,6 +234,7 @@ async def test_closing_the_server_unplugs_the_port_once(rig, sockdir, monkeypatc
     assert await seat.drain(LIMIT_S)
 
 
+@pytest.mark.parametrize("rig", ["server"], indirect=True)
 async def test_a_reset_connection_unplugs_the_port_once(rig, sockdir, monkeypatch):
     calls = counted_gone(monkeypatch)
 
@@ -242,6 +250,7 @@ async def test_a_reset_connection_unplugs_the_port_once(rig, sockdir, monkeypatc
     assert len(calls) == 1, "закрытие сервера позвало обработчик второй раз"
 
 
+@pytest.mark.parametrize("rig", ["server"], indirect=True)
 async def test_a_connection_that_never_said_hello_does_not_unplug(rig, sockdir, monkeypatch):
     calls = counted_gone(monkeypatch)
 
@@ -259,6 +268,7 @@ async def test_a_connection_that_never_said_hello_does_not_unplug(rig, sockdir, 
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("rig", ["server"], indirect=True)
 async def test_a_failing_close_handler_leaves_the_server_serving(rig, sockdir, monkeypatch, caplog):
     calls = counted_gone(monkeypatch, broken=True)
 
@@ -274,6 +284,7 @@ async def test_a_failing_close_handler_leaves_the_server_serving(rig, sockdir, m
         await serving(rig, sockdir, body)
 
 
+@pytest.mark.parametrize("rig", ["server"], indirect=True)
 async def test_a_terminal_connection_does_not_plug_the_port(rig, monkeypatch):
     called: list[int] = []
     monkeypatch.setattr(channel(rig), "adapter_up", lambda: called.append(1))
@@ -304,6 +315,7 @@ def watched_up(rig: Rig, monkeypatch: pytest.MonkeyPatch,
     return started, ended
 
 
+@pytest.mark.parametrize("rig", ["server"], indirect=True)
 async def test_after_the_server_closes_the_seat_waits_for_the_adapter_update(rig, sockdir, monkeypatch):
     _, ended = watched_up(rig, monkeypatch)
     path = os.path.join(sockdir, "run", "agent.sock")
@@ -321,6 +333,7 @@ async def test_after_the_server_closes_the_seat_waits_for_the_adapter_update(rig
     await asyncio.gather(task, return_exceptions=True)
 
 
+@pytest.mark.parametrize("rig", ["server"], indirect=True)
 async def test_the_seat_says_when_the_adapter_update_outlives_the_limit(rig, sockdir, monkeypatch, caplog):
     release = threading.Event()
     started, ended = watched_up(rig, monkeypatch, release)
@@ -339,6 +352,7 @@ async def test_the_seat_says_when_the_adapter_update_outlives_the_limit(rig, soc
 
 # ── мост синхронного вызова ──────────────────────────────────────────────────
 
+@pytest.mark.parametrize("rig", ["server"], indirect=True)
 async def test_the_bridge_refuses_a_call_from_the_loop_and_relabels_refusals(rig, sockdir):
     async def body(path: str, server: UnixServer, seat: serve.Seat) -> None:
         ui = FakeUi()
@@ -366,3 +380,13 @@ def _refusal(bridge: Bridge, *, dl: int) -> RemoteError:
     except RemoteError as e:
         return e
     raise AssertionError("мост ответил, а ждали отказ")
+
+
+@pytest.mark.parametrize("rig", ["gateway"], indirect=True)
+def test_gateway_listener_has_no_bot_seat_or_client_class(rig, sockdir):
+    uid = os.getuid() + 1
+    server = listen(rig, os.path.join(sockdir, "run", "agent.sock"), None, bot_uid=uid)
+    assert rig.assembled.ui is None
+    assert server._classify(Cred(uid=uid, gid=uid)) is None
+    assert server._classify(Cred(uid=0, gid=0)) == "cli"
+    assert server._on_peer is None and server._on_gone is None

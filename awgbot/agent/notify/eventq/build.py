@@ -1,19 +1,17 @@
 """build.py — сборка модуля notify.eventq.
 
     mailer: Bind[eventq_needs.Mailer] = Bind("notify.eventq.mailer")
-    presence: Bind[eventq_needs.Presence] = Bind("notify.eventq.presence")
     dialog: Bind[eventq_needs.Dialog] = Bind("notify.eventq.dialog")
-    eventq = eventq_build.build(base, queue=queue, mailer=mailer, presence=presence, dialog=dialog,
+    eventq = eventq_build.build(base, queue=queue, mailer=mailer, dialog=dialog,
                                 identity=identity.api)
     …
     mailer.put(mail_serves.Mailer(mail.api, words))             # сервер
-    presence.put(eventq_serves.Always())                         # сервер; шлюз — gw/mon/serves.py::Presence
-    dialog.put(telegram_serves.Dialog(telegram.api))             # во всех ролях
+    dialog.put(telegram_serves.Dialog(telegram.api))             # сервер
 
 Аргументы (договор сборки сверх общего вида):
 - `queue` — очередь событий процесса (`kernel.events.Queue` — тот же объект, чей `emitter` лежит в
   `base.events` модулей): модуль — её подписчики и терминал;
-- `mailer`, `presence`, `dialog` — места своих портов; берутся шагом старта и выдачей строк;
+- `mailer`, `dialog` — необязательные места портов сервера; берутся шагом старта и выдачей строк;
 - `identity` — договор `identity` (привязки адресата и их отметки для правила «диалог открыт»);
 - `monotonic` — часы срока ожидания `wait` (тестам — свои);
 - `foreign` — модули роли шлюза (имена на проводе), чьи записи каталога шлюз вправе прислать серверу (`adopt`);
@@ -25,8 +23,7 @@
 Тихие часы — свои объявления `QUIET_*` через `base.conf`, пояс показа (письмо и строки терминала) —
 `base.conf.tz()`.
 
-Шаг старта `notify.eventq.channel` (до подъёма сокета): передаёт очереди положение интерфейса
-установки — `own_channel_by(presence.own)`; почтальона — `mail_by(mailer,
+Шаг старта `notify.eventq.channel` (до подъёма сокета): передаёт очереди почтальона — `mail_by(mailer,
 text=…)` с простой формой события в поясе показа (`base.conf.tz()`); повод ожидания — коммит
 `identity` (`wake_on`). Порт `mailer` не привязан — почтальона нет (письма не уходят). Тактов нет:
 срок жизни, письма по сроку и уборку ведут такты ядра.
@@ -44,15 +41,15 @@ from awgbot.agent.notify.eventq import _text
 from awgbot.agent.notify.eventq._held import Held
 from awgbot.agent.notify.eventq._quiet import Hours
 from awgbot.agent.notify.eventq.api import Api
-from awgbot.agent.notify.eventq.needs import Dialog, Mailer, Presence, Sources
+from awgbot.agent.notify.eventq.needs import Dialog, Mailer, Sources
 from awgbot.agent.notify.eventq.ops import EventQ
 
 NAME = "notify.eventq"
 IDENTITY = "identity"                 # чей коммит может открыть придержанную строку
 
 
-def build(base: Base, *, queue: Queue, mailer: Bind[Mailer], presence: Bind[Presence], dialog: Bind[Dialog],
-          identity: identity_api.Api, monotonic: Callable[[], float] = time.monotonic,
+def build(base: Base, *, queue: Queue, identity: identity_api.Api, mailer: Bind[Mailer] | None = None,
+          dialog: Bind[Dialog] | None = None, monotonic: Callable[[], float] = time.monotonic,
           foreign: Collection[str] = (), sources: Bind[Sources] | None = None) -> Built[Api]:
     def zone() -> tzinfo:
         return _text.zone(base.conf.tz())
@@ -68,9 +65,7 @@ def build(base: Base, *, queue: Queue, mailer: Bind[Mailer], presence: Bind[Pres
                  actor=base.actor, texts=texts, monotonic=monotonic, halt=base.halt, foreign=foreign)
 
     def channel() -> None:
-        place = presence.get()
-        queue.own_channel_by(place.own)
-        if mailer.bound:
+        if mailer is not None and mailer.bound:
             queue.mail_by(mailer.get(), text=text)
         queue.wake_on((IDENTITY,))
 

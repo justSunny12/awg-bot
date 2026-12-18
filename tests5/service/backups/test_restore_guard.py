@@ -25,7 +25,6 @@ from awgbot.agent.backups import api as backups_api
 from awgbot.agent.backups import model
 from awgbot.agent.backups.model import FileName, Inspection, Phrase
 from awgbot.agent.serve import ACTORS, CLASSES
-from awgbot.agent.wire.gwchan import relay
 from awgbot.proto.codec import MethodCodec, SchemaError, secret_in
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.idem import fingerprint
@@ -216,7 +215,7 @@ def test_only_the_secret_leaves_are_out_of_the_print_of_any_operation():
 
 
 def test_one_limit_for_a_sent_copy():
-    assert model.COPY_IN_MAX >= relay.MAX_BYTES and words.COPY_IN_MB * 1024 * 1024 == model.COPY_IN_MAX
+    assert words.COPY_IN_MB * 1024 * 1024 == model.COPY_IN_MAX
 
 
 def test_a_file_over_the_limit_is_refused_by_its_own_code(b, monkeypatch):

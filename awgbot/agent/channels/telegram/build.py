@@ -1,6 +1,6 @@
-"""build.py — сборка модуля channels.telegram (как его собирают роли — `roles/server.py`, `roles/gateway.py`).
+"""build.py — сборка модуля channels.telegram (как его собирают роли — `roles/server.py`).
 
-Исполнение порта нижнего: `notify.eventq.Dialog` — `serves.Dialog` (во всех ролях).
+Исполнение порта нижнего: `notify.eventq.Dialog` — `serves.Dialog` (на сервере).
 
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста; тестам — по протоколу `_host.Host`);
@@ -17,7 +17,7 @@
 Шаг старта `channels.telegram.reconcile` (до открытия диспетчера: привета бота ещё нет) — сверка записи адаптера с
 юнитом части бота: записано «включён», а юнит выключен — «выключен» (агент остановлен между ответом службы хоста и
 записью). Такт `channels.telegram.ask` — только на сервере, периодом `monitor` (вместе с замером `health.measure`, сдвиг
-— у ядра): вопрос боту «кто ты» при включённом адаптере, как такт монитора шлюза (`gw.mon`) на шлюзе, — бот замечает
+— у ядра): вопрос боту «кто ты» при включённом адаптере; — бот замечает
 смену связи с Telegram сам, агент узнаёт её только вопросом. Адаптер в сборке не нужен: его нет — разница только в
 `adapter().on`.
 """
@@ -43,7 +43,7 @@ NAME = "channels.telegram"
 UI_WAIT: Final = "ui-wait"
 ASK_JOB: Final = "channels.telegram.ask"
 RECONCILE: Final = "channels.telegram.reconcile"
-SERVER: Final = frozenset({"server"})          # на шлюзе вопрос задаёт такт монитора `gw.mon`
+SERVER: Final = frozenset({"server"})
 
 
 def build(base: Base, *, host: Host, ui: Plug[Ui], ui_dir: str | Path | None = None,

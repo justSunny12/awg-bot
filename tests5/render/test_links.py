@@ -115,7 +115,6 @@ def test_build_without_ref_has_no_dangling_dash():
     ("TRAFFIC", "awgbot/bot/texts/admin/common.py", "TRAFFIC_PAYLOAD"),
     ("TRAFFIC_LOCAL", "awgbot/bot/texts/admin/common.py", "RF_PAYLOAD"),
     ("REFRESH", "awgbot/bot/texts/admin/common.py", "REFRESH_PAYLOAD"),
-    ("REFRESH", "awgbot/bot/texts/gateway/panel.py", "REFRESH_PAYLOAD"),
     ("MIGRATION", "awgbot/bot/texts/admin/panel.py", "MIGRATION_PAYLOAD"),
     ("GW", "awgbot/bot/texts/routing/access.py", "GW_CARD_PAYLOAD"),
     ("SUB", "awgbot/bot/texts/client/common.py", "SUB_PAYLOAD"),

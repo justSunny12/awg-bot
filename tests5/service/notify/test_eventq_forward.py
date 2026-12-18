@@ -24,20 +24,20 @@ SOON = "evt_subscription_expires_soon"          # адресаты — и уча
 
 @pytest.fixture
 def st(tmp_path):
-    stand = _make.queue_stand(tmp_path, role="gateway", dialog=_make.Dialog(_make.OTHER_ADAPTER))
+    stand = _make.queue_stand(tmp_path, role="gateway")
     stand.act_as(None)                          # модуль своего процесса: актора провода нет
     yield stand
     stand.kernel.close()
 
 
 def test_forward_gives_rows_to_the_administrator_by_number_without_digest_or_dialog_rule(st):
-    """Диалог с нынешним ботом не открыт (отметка другого адаптера), пауза дольше порога сводки, строк больше
+    """Пауза дольше порога сводки, строк больше
     порога — `forward` отдаёт все по одной; строки участнику не отдаёт."""
     seqs = [st.emit(SWITCHED)[0] for _ in range(12)]
     st.emit(SOON, "plain", events_load.catalog()[SOON].sample("plain"), to=[To("user", 3)])
     st.clock.shift(minutes=30)
     assert [e.seq for e in st.api.forward()] == seqs
-    assert st.api.wait("telegram", timeout_s=0).events == (), "стенд не держит строки правилом «диалог открыт»"
+    assert set(st.seqs()) >= set(seqs), "без адаптера правило диалога не должно удерживать строки"
     assert [e.seq for e in st.api.forward(after=seqs[4])] == seqs[5:]
 
 
@@ -113,3 +113,8 @@ def test_a_client_of_the_wire_may_not_name_the_server_subscriber(st):
 
 def test_forward_is_the_gateway_s_only():
     assert "forward" in eventq_api.SERVED["gateway"] and "forward" not in eventq_api.SERVED["server"]
+
+
+def test_the_gateway_has_no_local_chat_subscriber_operations():
+    assert {"wait", "waiting", "withdraw"} <= eventq_api.SERVED["server"]
+    assert not {"wait", "waiting", "withdraw"} & eventq_api.SERVED["gateway"]

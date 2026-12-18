@@ -153,10 +153,6 @@ async def test_a_refused_menu_names_its_method_and_writes_no_print(tmp_path, cap
         db.close()
 
 
-def test_only_the_server_takes_the_display_file(tmp_path):
-    (tmp_path / display.FILE).write_text('bot_identity:\n  name: "Alpha"\n', encoding="utf-8")
-    assert display.wanted("server", tmp_path) == display.Shown(name="Alpha")
-    assert display.wanted("gateway", tmp_path) == display.Shown()
 
 
 def test_the_display_file_is_read_safely(tmp_path):

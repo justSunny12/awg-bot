@@ -303,3 +303,13 @@ def test_on_after_an_accepted_put_restarts_on_the_same_file(core_system, core_as
     _on(agent)
     assert _verbs(core_system)[-2:] == ["enable", "restart"]
     assert TOKEN in core_system.read(ENV).decode()
+
+
+def test_gateway_refuses_adapter_put(core_gateway, core_system, core_as):
+    core_system.install("systemctl")
+    caller = core_as("agent")
+    caller.hello()
+    before = len(core_system.calls()), core_system.tree(CORE_CONF)
+    err = _put_refused(caller, TOKEN.encode())
+    assert err.name == "unknown_op"
+    assert (len(core_system.calls()), core_system.tree(CORE_CONF)) == before

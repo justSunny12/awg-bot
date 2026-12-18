@@ -59,7 +59,7 @@ def test_kinds_by_side_split_the_dictionary():
     gw, srv = set(kinds.kinds("gateway")), set(kinds.kinds("server"))
     assert gw | srv == set(kinds.WORDS) and not gw & srv
     assert gw == {k for k, w in kinds.WORDS.items() if w.side == "gateway"}
-    assert {"hello", "snap", "delta", "cfg_ack", "rst_part"} <= gw
+    assert {"hello", "snap", "delta", "cfg_ack"} <= gw
     assert {"role", "need_release", "cfg", "join_eph", "join_refused"} <= srv
 
 
@@ -290,3 +290,9 @@ def test_the_probe_words_are_bare_session_words(kind, side):
     w = kinds.WORDS[kind]
     assert (w.side, w.family, dict(w.fields), w.pad, w.phase) == (side, "session", {}, 0, ("live",))
     assert kinds.parse(side, {"t": kind, "seq": 2, "ts": 0}).body == {}
+
+
+def test_the_server_rejects_the_removed_copy_word():
+    with pytest.raises(kinds.WordError) as caught:
+        kinds.parse("gateway", {"t": "rst_part"})
+    assert caught.value.why == "unknown_kind"

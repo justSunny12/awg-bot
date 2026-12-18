@@ -30,7 +30,7 @@ log = logging.getLogger("awgbot.bot.events")
 Row = list[ui.Button]
 MENU: Final = "open:menu"
 # действия, при которых «Скрыть» не ставится
-NO_HIDE: Final = frozenset({MENU, "do:private_dns", "do:restore_drop", "do:restore"})
+NO_HIDE: Final = frozenset({MENU, "do:private_dns"})
 
 
 def ident(fields: Mapping[str, Any], name: str) -> int:
@@ -62,10 +62,6 @@ def _one(label: str, cb: Callable[[Mapping[str, Any]], ui.Cb]) -> Callable[[Mapp
     return lambda f: [[(label, cb(f))]]
 
 
-def _restore(f: Mapping[str, Any]) -> list[Row]:
-    return [[(notice.RESTORE, SetCB(sec="backup", act="do", key="restore!", val=str(f.get("fp") or "")), "danger")]]
-
-
 # действие → ряды кнопок по полям строки
 TABLE: Final[Mapping[str, Callable[[Mapping[str, Any]], list[Row]]]] = {
     "open:subscription": _one(notice.SUBSCRIPTION, lambda f: NoteCB(kind="sub", ref=0)),
@@ -80,16 +76,12 @@ TABLE: Final[Mapping[str, Callable[[Mapping[str, Any]], list[Row]]]] = {
     "do:fleet_retry": _one(notice.RETRY, lambda f: UpdateCB(action="retry")),
     "do:fleet_start": _one(notice.UPDATE_ALL, lambda f: UpdateCB(action="go", tag=str(f.get("version") or ""))),
     MENU: _one(chat.TO_MENU, lambda f: UpdateCB(action="menu")),
-    "do:restore_drop": _one(chat.CONFIRM_CANCEL, lambda f: SetCB(sec="backup", act="do", key="restore_drop",
-                                                                 val=str(f.get("fp") or ""))),
-    "do:restore": _restore,
     "do:migration_prepare": _one(notice.MIGRATION_PREPARE, lambda f: SetCB(sec="mig_prep", act="do", key="go")),
     "do:migration_start": _one(notice.MIGRATION_START, lambda f: SetCB(sec="mig", act="do", key="start")),
 }
 
 # пары одного решения — одним рядом, в этом порядке, когда у строки есть обе
-PAIRS: Final[tuple[tuple[str, str], ...]] = (("do:update", "do:update_mute"), ("do:fleet_retry", MENU),
-                                             ("do:restore_drop", "do:restore"))
+PAIRS: Final[tuple[tuple[str, str], ...]] = (("do:update", "do:update_mute"), ("do:fleet_retry", MENU))
 
 
 def rows(actions: Sequence[str], fields: Mapping[str, Any]) -> list[Row]:

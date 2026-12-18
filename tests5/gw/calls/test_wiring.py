@@ -15,6 +15,7 @@ import pytest
 from awgbot.agent import roles, serve
 from awgbot.agent.gw.calls.model import CLASS, NAME
 from awgbot.agent.gw.calls.part import Part
+from awgbot.agent.gw.host.model import Reasserted
 from awgbot.agent.identity.model import BindingRef
 from awgbot.agent.kernel.actlog import ActionLog
 from awgbot.agent.kernel.actor import call_actor
@@ -26,13 +27,17 @@ from tests5.roles._make import assemble, place
 from ._kit import ADMIN, ADMIN_ID, Wire, req
 
 
-@pytest.fixture
-def rig(tmp_path, monkeypatch):
+def _rig(tmp_path, monkeypatch):
     rig = assemble(tmp_path, monkeypatch, actor=call_actor)
     rig.assembled.of("identity").api.admin_put([BindingRef(provider="telegram", subject=ADMIN_ID, label="", handle="")])
     rig.disp = serve.dispatcher(rig.assembled, idem=DbIdem(rig.kernel),
                                 log=ActionLog(rig.kernel, target_of=rig.assembled.guard.target_of))
     return rig
+
+
+@pytest.fixture
+def rig(tmp_path, monkeypatch):
+    return _rig(tmp_path, monkeypatch)
 
 
 def _part(rig) -> tuple[Part, Wire]:
@@ -104,16 +109,25 @@ def test_a_person_who_is_not_the_administrator_is_refused_where_the_rule_lets_an
     assert (resp["error"]["message"], resp["error"]["data"]["why"]) == ("denied", "role")
 
 
-def test_a_repeat_with_the_same_key_is_kept_by_the_store_of_the_gateway(rig):
-    body = req("identity.seen", idem="rep-1")
-    body["params"].update(provider="telegram", subject=ADMIN_ID, label="Admin", handle="", adapter="telegram:1")
+def test_a_repeat_with_the_same_key_is_kept_by_the_store_of_the_gateway(tmp_path, monkeypatch):
+    from awgbot.agent.gw.mon.ops import Mon
+
+    ran = []
+
+    def repair(self) -> Reasserted:
+        ran.append(1)
+        return Reasserted("done")
+
+    monkeypatch.setattr(Mon, "repair", repair)
+    rig = _rig(tmp_path, monkeypatch)
+    body = req("gw.mon.repair", idem="rep-1")
     first = _ask(rig, body)
     second = _ask(rig, {**body, "id": 2})
     assert "error" not in first, first
     assert second.get("result") == first["result"]
     con = sqlite3.connect(rig.kernel.path)
     try:
-        done = con.execute("SELECT COUNT(*) FROM action_log WHERE op = 'identity.seen'").fetchone()[0]
+        done = con.execute("SELECT COUNT(*) FROM action_log WHERE op = 'gw.mon.repair'").fetchone()[0]
     finally:
         con.close()
-    assert done == 1, "повтор тем же ключом исполнил действие второй раз"
+    assert done == 1 and ran == [1], "повтор тем же ключом исполнил действие второй раз"

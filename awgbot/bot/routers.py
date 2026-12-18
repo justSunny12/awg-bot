@@ -6,16 +6,16 @@
 
 Листание — первым: оно запоминает страницу и отдаёт колбэк экрана диспетчеру заново, а данные его кнопки
 (`PageCB`) не берёт никто другой; экран «весь список» (`ListCB`) — следом, его листание приходит тем же
-путём. «Скрыть» — за ними: его кнопка у обеих ролей и под любым сообщением. «✖️ Отмена» под приглашением к
-вводу (`CancelCB`) — у обеих ролей и до разделов: её нажатие приходит, пока диалог раздела открыт, а возврат на
+путём. «Скрыть» — за ними: его кнопка под любым сообщением. «✖️ Отмена» под приглашением к
+вводу (`CancelCB`) — до разделов: её нажатие приходит, пока диалог раздела открыт, а возврат на
 экран-контекст — по реестру экранов, не по разделу.
-`/start`, `/code` и главная (`home`) — до разделов: команда начала разговора у любой роли одна. Разделы
-администратора («👥 Профили», затем «📱 Устройства и выдача») — только у роли сервера: у шлюза профилей и устройств нет.
+`/start`, `/code` и главная (`home`) — до разделов: команда начала разговора одна. Разделы
+администратора — «👥 Профили», затем «📱 Устройства и выдача».
 Устаревшая кнопка — последней: туда падает
-любое нажатие, которое не разобрал никто раньше. Маршруты — фабрики: в одном процессе (тесты) строятся оба
-диспетчера, а один `Router` в два диспетчера не включить.
+любое нажатие, которое не разобрал никто раньше. Маршруты — фабрики: в одном процессе (тесты) строятся несколько
+диспетчеров, а один `Router` в два диспетчера не включить.
 
-Роль установки — слово роли привета агента (`server`, `gateway`); слово роли человека в обновлении кладёт вход.
+Роль установки — слово роли привета агента (`server`); слово роли человека в обновлении кладёт вход.
 """
 from __future__ import annotations
 
@@ -32,13 +32,9 @@ from awgbot.bot.middleware import Gate
 from awgbot.bot.store import Db
 
 
-def _sections(word: str) -> list[Router]:
+def _sections() -> list[Router]:
     """Маршруты разделов роли в порядке включения: вход в меню — первым."""
-    out = [home.make_router(word)]
-    if roles.of(word) is roles.MAIN:
-        out.append(profiles.make_router())
-        out.append(devices.make_router())
-    return out
+    return [home.make_router(), profiles.make_router(), devices.make_router()]
 
 
 def routers_for(word: str, show_main: stale.ShowMain | None = None) -> list[Router]:
@@ -48,7 +44,7 @@ def routers_for(word: str, show_main: stale.ShowMain | None = None) -> list[Rout
         raise ValueError(f"role {word!r}")
     main = show_main if show_main is not None else home.show_main
     return [paging.make_router(), lists_router.make_router(), hide.make_router(), cancel.make_router(),
-            *_sections(word),
+            *_sections(),
             stale.make_router(main)]
 
 

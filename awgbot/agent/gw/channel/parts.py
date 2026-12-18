@@ -2,7 +2,7 @@
 
 Части (`needs.Part`) отдаёт сборка роли кортежем в порядке слоёв (часть переходного пакета — последней); канал берёт
 их при каждой новой сессии. Одно слово — одна часть: слово, названное двумя частями, слово самого канала (`role`,
-`need_release`, `ask`, `pong`, `rst_done`) или слово стороны шлюза в перечне части — ошибка сборки
+`need_release`, `ask`, `pong`) или слово стороны шлюза в перечне части — ошибка сборки
 (`AssemblyError`), а не выбор «кто первый».
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.kinds import Kind
 
 # слова сервера — самому каналу
-OWN: Final[frozenset[Kind]] = frozenset({"role", "need_release", "ask", "pong", "rst_done"})
+OWN: Final[frozenset[Kind]] = frozenset({"role", "need_release", "ask", "pong"})
 
 
 @dataclass(frozen=True)

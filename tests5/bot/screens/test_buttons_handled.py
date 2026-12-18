@@ -30,8 +30,8 @@ from tests5.bot.screens.kit.shots import PEERS
 from tests5.bot.screens.kit.world import ADMIN as ADMIN_TG
 
 LISTED = Path(__file__).with_name("unhandled.txt")
-WORD = {"admin": "server", "client": "server", "guest": "server", "gateway": "gateway"}
-FILE_ROLES = {"admin": (ADMIN,), "client": (CLIENT,), "guest": (INVITED,), "gateway": (ADMIN,)}
+WORD = {"admin": "server", "client": "server", "guest": "server"}
+FILE_ROLES = {"admin": (ADMIN,), "client": (CLIENT,), "guest": (INVITED,)}
 ADMIN_CHAT = PEERS[ADMIN_TG]                 # подпись чужого чата администратора в ленте
 _BUTTON = re.compile(r"\[[^\[\]|]* \| ([^\]\s]+)\]")
 _NOT_PRESSES = ("http", "tg:", "copy")

@@ -213,21 +213,19 @@ class Outbox:
 
     # ── чтение ───────────────────────────────────────────────────────────────
 
-    def waiting(self, now: str = "", roles: Iterable[str] | None = None, kinds: Sequence[str] = ()) -> list[Row]:
+    def waiting(self, now: str = "", roles: Iterable[str] | None = None) -> list[Row]:
         """Ждущие события по порядку; `now` — без вышедших по сроку к этому моменту (пусто — все);
-        `roles` — только этим ролям; `kinds` — только этим событиям."""
+        `roles` — только этим ролям."""
         sql = f"SELECT {_COLS} FROM ev_outbox WHERE state = ?"
         args: list[object] = [NEW]
         if now:
             sql += " AND (until = '' OR until > ?)"
             args.append(now)
-        for column, values in (("role", roles), ("kind", kinds if kinds else None)):
-            if values is None:
-                continue
-            names = sorted(set(values))
+        if roles is not None:
+            names = sorted(set(roles))
             if not names:
                 return []
-            sql += f" AND {column} IN (" + ", ".join("?" for _ in names) + ")"
+            sql += " AND role IN (" + ", ".join("?" for _ in names) + ")"
             args += names
         rows = self._kernel.conn().execute(sql + " ORDER BY seq", args).fetchall()
         return [_row(r) for r in rows]

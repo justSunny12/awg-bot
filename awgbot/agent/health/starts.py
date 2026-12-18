@@ -12,7 +12,7 @@
 узнать об этом можно было бы только перезагрузкой (обе роли). Данные: `units` — имена юнитов без `.service`
 через запятую, `states` — их слова systemd в том же порядке. Служба хоста и агент работают всегда (иначе
 некому сказать) — о них говорит любое слово, при котором юнит не поднимется при загрузке. Юнит бота включается
-и выключается вместе с адаптером: адаптер бывает выключен (бот шлюза не работает), поэтому о нём говорит только
+и выключается вместе с адаптером: адаптер сервера бывает выключен, поэтому о нём говорит только
 работающий и не включённый юнит. systemd не ответил (поля пусты) или служба хоста не ответила — о юните
 замечания нет.
 """
@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 import socket
-from typing import Final
+from typing import Final, Mapping
 
 from awgbot.agent.health import calc
 from awgbot.agent.health._host import Host
@@ -40,9 +40,11 @@ DISK_LOW_RANK: Final = 110
 PARTS_AUTOSTART: Final = "parts_autostart"
 # в 4.2 автозагрузка самого бота шла первой у обеих ролей
 PARTS_AUTOSTART_RANK: Final = 2
-# юниты частей; (имя, работает всегда): служба хоста и агент — да, бот — только при включённом адаптере
-PARTS: Final[tuple[tuple[UnitName, bool], ...]] = (("awg-core.service", True), ("awg-agent.service", True),
-                                                   ("awg-bot.service", False))
+# юниты частей роли; (имя, работает всегда): служба хоста и агент — да, бот сервера — только при включённом
+# адаптере; у шлюза части бота нет
+_ALWAYS: Final[tuple[tuple[UnitName, bool], ...]] = (("awg-core.service", True), ("awg-agent.service", True))
+PARTS: Final[Mapping[Role, tuple[tuple[UnitName, bool], ...]]] = {"server": _ALWAYS + (("awg-bot.service", False),),
+                                                                  "gateway": _ALWAYS}
 
 
 def boot_seen(boot: Boot, store: Store, events: Emitter, role: Role) -> None:
@@ -74,9 +76,9 @@ def disk_low(host: Host) -> tuple[Remark, ...]:
     return (Remark(DISK_LOW, DISK_LOW_RANK, {"free_mb": free, "need_mb": DISK_LOW_MB}),)
 
 
-def parts_autostart(host: Host) -> tuple[Remark, ...]:
+def parts_autostart(host: Host, role: Role) -> tuple[Remark, ...]:
     off: list[tuple[str, str]] = []
-    for unit, always in PARTS:
+    for unit, always in PARTS[role]:
         try:
             got = host.unit_state(unit)
         except HostRefused as e:

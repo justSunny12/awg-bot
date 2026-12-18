@@ -480,13 +480,6 @@ def test_no_owner_action_runs_for_a_source_row_neither_at_its_outcome_nor_as_a_d
     assert ran == [("ack", own)], "своя строка действие владельца не исполнила"
 
 
-def test_an_eager_action_does_not_run_when_a_source_row_is_laid(w):
-    ran: list[int] = []
-    w.q.on_ack("health.armed", Ack(lambda row: ran.append(row.seq), eager=True))
-    w.q.own_channel_by(lambda: False)
-    w.take(1, "a", "evt_health_armed")
-    assert ran == []
-
 
 def test_the_term_of_a_letter_of_a_source_row_runs_from_its_receipt(w):
     w.mail()

@@ -106,7 +106,7 @@ TERMINAL: Final = "cli:"                 # актор терминала хос�
 
 
 def from_chat(ctx: Ctx) -> bool:
-    """Зовёт не терминал хоста. Вызов внутри процесса (копия через шлюз) — из чата, как и прежде."""
+    """Зовёт не терминал хоста."""
     return not (ctx.actor() or "").startswith(TERMINAL)
 
 

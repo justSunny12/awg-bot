@@ -15,7 +15,6 @@ import os
 from pathlib import Path
 from typing import Any
 
-import pytest
 from aiogram import Bot
 from aiogram.types import Chat
 
@@ -133,9 +132,8 @@ def test_the_names_tick_runs_at_start_and_at_0430_plus_up_to_30_minutes():
     assert (daily.name, daily.at, daily.spread_s, daily.startup) == ("tg_names", (4, 30), 1800, (0.0, 0.0))
 
 
-@pytest.mark.parametrize("role, want", [("server", ["listsnap", "tg_names"]), ("gateway", ["listsnap"])])
-def test_only_the_server_runs_the_names_tick(role, want):
-    got = main._ticks(role, object(), object(), object())                        # type: ignore[arg-type]
-    assert [d.name for d in got] == want
+def test_the_server_runs_the_names_tick():
+    got = main._ticks(object(), object(), object())                        # type: ignore[arg-type]
+    assert [d.name for d in got] == ["listsnap", "tg_names"]
     snap = got[0]
     assert (snap.at, snap.spread_s, snap.startup) == ((0, 1), 300, (30.0, 120.0))

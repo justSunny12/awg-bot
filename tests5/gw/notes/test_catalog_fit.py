@@ -59,7 +59,7 @@ def test_every_record_the_gateway_emits_passes_the_rule_of_the_server_adoption()
     catalog = events_load.catalog()
     names = _owners()
     records = [(kind, catalog[kind]) for kind in sorted(_emitted()) if catalog[kind].side != "server"]
-    assert len(records) >= 34, "записи модулей шлюза не найдены — проверка пуста"
+    assert len(records) >= 33, "записи модулей шлюза не найдены — проверка пуста"
     unfit = []
     for kind, record in records:
         for variant in record.variants or ("",):

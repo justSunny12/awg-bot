@@ -193,18 +193,12 @@ def test_the_day_and_hour_have_their_bounds():
 
 OWN_EVENTS = {"evt_backup_done", "evt_backup_partial", "evt_backup_missed", "evt_backup_refused",
               "evt_backup_restore_done", "evt_backup_restore_failed", "evt_backup_gateway_back",
-              "evt_backup_gateway_not_back", "evt_backup_copy_relayed"}
+              "evt_backup_gateway_not_back"}
 
 
-def test_the_relayed_copy_asks_by_its_thread_with_restore_and_drop():
-    """Копия, присланная через шлюз, — вопрос администратору сервера: восстановить или убрать; ждёт один."""
-    raw = _raw()["evt_backup_copy_relayed"]
-    assert raw["owner"] == "agent.backups" and raw["thread"] == "backup_copy_relayed" and "dedup" not in raw
-    assert raw["actions"] == ["do:restore", "do:restore_drop"]
-    assert shipped().fields("evt_backup_copy_relayed") == {"slot": "slot", "fp": "str"}
 
 
-def test_the_module_owns_exactly_its_nine_events():
+def test_the_module_owns_exactly_its_eight_events():
     from awgbot.agent.backups import events as own
     assert {k for k in own.EMITS} == OWN_EVENTS, "перечень выпуска модуля не совпадает с каталогом"
     cat = shipped()
@@ -270,3 +264,7 @@ def test_the_catalog_and_the_markers_are_the_modules_files():
     for marker in ("restore-done.json", "restore-failed.json", "restore-ui.json"):
         rec = files[f"/var/lib/awg-bot/{marker}"]
         assert rec["owner"] == "agent.backups" and rec["writes"] == ["installer"]
+
+
+def test_the_relayed_copy_event_is_outside_the_catalog():
+    assert "evt_backup_copy_relayed" not in _raw()

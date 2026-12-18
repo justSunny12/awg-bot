@@ -2,7 +2,7 @@
 
 Память процесса (`Live`) — то, что живёт до конца процесса и в базу не идёт: открытая сессия, с какого момента,
 линия второй стороны (`need`), отправленный снимок и его номер, последний снимок от монитора, счёт собственных байт
-(с накладными на слово), идущая передача копии (она же — занятость «одна передача за раз»), побудка цикла подключения,
+(с накладными на слово), побудка цикла подключения,
 проба жизни сервера (когда сервер говорил последним, порог тишины этой пробы, когда ушла проба — по монотонным
 часам), с какого момента нет конфига линка и погашен ли клиент, остановлены ли подключения (`hold`), просьба
 переподключиться без паузы (`reconnect`), порт нынешней попытки и откуда он, порт канала из выжимки обхода
@@ -20,7 +20,6 @@ from awgbot.agent.gw.channel.store import Store
 from awgbot.agent.gw.channel.transport import Transport
 from awgbot.agent.gw.host import api as host_api
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.sched import Timer
 from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.updates import api as updates_api
@@ -37,35 +36,6 @@ WATCH_JOB: Final = "gw.channel.watch"
 
 
 @dataclass
-class Relayed:
-    """Одна принятая передача копии в памяти процесса: `tid` — номер передачи (`id` частей), `since` — момент
-    приёма, `sess` — сессия, в очередь которой встали части. Событий два, оба отдаются очереди отправки сессии:
-    `done` — «дальше незачем» (ответ сервера, конец сессии или сказанный исход: оставшиеся части не идут); `wake` —
-    его ставит сессия, когда все части записаны в сокет, и `end` — вместе с `done`: такт ждёт «всё ушло» или «конец»
-    одним ожиданием. Ушло ли всё, `end` запоминает в `went` до своей побудки (`None` — передача не кончена);
-    `result` — тело `rst_done` (`None` — ответа нет). Меняется под замком `Live`."""
-    tid: str
-    since: Moment
-    sess: "Sess"
-    done: threading.Event = field(default_factory=threading.Event)
-    wake: threading.Event = field(default_factory=threading.Event)
-    went: bool | None = None
-    result: dict[str, Json] | None = None
-
-    def end(self, result: dict[str, Json] | None = None) -> None:
-        """Передача кончена: первый конец запоминает ответ и то, ушли ли все части (их побудку ставила только
-        сессия), прочие — ничего не меняют."""
-        if self.went is None:
-            self.went = self.wake.is_set()
-            self.result = result
-        self.done.set()
-        self.wake.set()
-
-    def all_went(self) -> bool:
-        return self.went if self.went is not None else self.wake.is_set()
-
-
-@dataclass
 class Live:
     lock: threading.Lock = field(default_factory=threading.Lock)
     snap_lock: threading.Lock = field(default_factory=threading.Lock)     # два снимка не идут вперемешку
@@ -79,7 +49,6 @@ class Live:
     snap: dict[str, Json] | None = None          # последний снимок от монитора (тело без `rev`)
     snap_sent: dict[str, Json] | None = None     # отправленный в этой сессии
     rev: int = 0
-    relay: Relayed | None = None                 # идущая передача копии: есть — вторая получает busy{why: relay}
     kick: threading.Event = field(default_factory=threading.Event)       # будит паузу цикла подключения
     stopping: bool = False
     heard: float | None = None                   # последнее принятое слово сервера в сессии (и её открытие)
@@ -130,7 +99,6 @@ class Live:
 class Ctx:
     clock: Clock
     store: Store
-    events: Emitter
     timer: Timer
     host: host_api.Api
     updates: updates_api.Api
@@ -146,4 +114,4 @@ class Ctx:
         return self.clock.now().timestamp()
 
 
-__all__ = ["Ctx", "Live", "Relayed", "WATCH_JOB", "Wait"]
+__all__ = ["Ctx", "Live", "WATCH_JOB", "Wait"]

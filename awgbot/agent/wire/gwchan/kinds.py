@@ -20,7 +20,7 @@
 - Подпись сошлась, а постоянной части формы 5.x нет (`first` → `None`) — слово не по форме: сторона закрывает
   соединение, как при любом слове не по форме. Ответ словом своей формы такой стороне не шлётся никогда: незнакомое подписанное слово она приняла бы за начало сессии.
 Стороны одной линии знают одни и те же слова; возможностей-флагов нет: то, что у стороны бывает или не бывает
-по обстановке, — поля её слов (копия настроек шлюза — поля `keep_*` в `hello`; бот шлюза — адаптеры снимка).
+по обстановке, — поля её слов (копия настроек шлюза — поля `keep_*` в `hello`).
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ Body = Mapping[str, Json]                        # тело слова по сл
 
 Side = Literal["gateway", "server"]              # кто шлёт
 Family = Literal["session", "snapshot", "cfg", "lists", "own", "svc", "keep", "rekey", "join", "upd",
-                 "restore", "call", "notes"]
+                 "call", "notes"]
 Phase = Literal["first", "live", "join"]         # first — первое слово стороны; join — и в сессии сопряжения
 Kind = Literal[
     "hello", "role", "need_release", "ask", "ping", "pong", "snap", "delta", "cfg", "cfg_ack",
@@ -42,7 +42,7 @@ Kind = Literal[
     "link_next", "link_go", "link_cancel", "link_ack", "link_done",
     "join_eph", "join_ok", "join_wrong", "join_refused", "join_done", "join_done_ok", "installed",
     "upd", "upd_commit", "upd_revert", "upd_ack",
-    "rst_part", "rst_done", "call", "ret", "note", "note_ack"]
+    "call", "ret", "note", "note_ack"]
 # поля `hello`, которые кладут части шлюза (отпечатки применённого, копия настроек, сопряжение); значение — Json.
 HelloPart = Literal["lists_hash", "svc_hash", "own_hash", "keep_new", "join", "eph", "host"]
 
@@ -165,10 +165,6 @@ WORDS: Final[Mapping[Kind, Word]] = {
     "upd_ack": Word("gateway", "upd", fields={
         "id": F("upd_id"), "state": F("upd_state"), "step": F("tag_or_empty"), "version": F("ver"),
         "why": F("reason_upd", need=False)}),
-    # ── резервная копия сервера из чата бота шлюза (правило — backups) ───────
-    "rst_part": Word("gateway", "restore", fields={"*": F("part")}),   # поля части — relay.py
-    "rst_done": Word("server", "restore", fields={"id": F("str16"), "ok": F("bool"),
-                                                 "why": F("reason_rst", need=False)}),
     # ── вызов агента шлюза через сервер (форма тела — calls.py) ─────────────
     # тело — строка провода агента как есть; только обычная сессия: в сессии сопряжения шлюз вызовов не исполняет
     "call": Word("server", "call", pad=256, fields={"id": F("call_id"), "req": F("rpc")}),

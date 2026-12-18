@@ -42,9 +42,9 @@ def test_port_composition(proto, want):
     assert _methods(proto) == want, f"порт {proto.__name__} не по договору"
 
 
-def test_the_rider_families_are_upd_restore():
+def test_the_rider_family_is_upd():
     hints = typing.get_type_hints(slots_needs.Rider.family.fget)
-    assert set(typing.get_args(hints["return"])) == {"upd", "restore"}
+    assert set(typing.get_args(hints["return"])) == {"upd"}
 
 
 def test_the_traffic_port_answers_a_slot_or_none():

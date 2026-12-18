@@ -18,7 +18,6 @@ from awgbot.agent.firewall import serves as firewall_serves
 from awgbot.agent.identity import serves as identity_serves
 from awgbot.agent.kernel.wiring import Solo
 from awgbot.agent.migration import serves as migration_serves
-from awgbot.agent.notify.eventq import serves as eventq_serves
 from awgbot.agent.notify.mail import serves as mail_serves
 from awgbot.agent.people import serves as people_serves
 from awgbot.agent.peers import serves as peers_serves
@@ -43,7 +42,6 @@ TABLE: dict[str, tuple[type, ...]] = {
     "identity.admin_profile": (users_serves.AdminProfile,),
     "settings.owners": (settings_serves.Owners,),
     "notify.eventq.mailer": (mail_serves.Mailer,),
-    "notify.eventq.presence": (eventq_serves.Always,),
     "notify.eventq.dialog": (telegram_serves.Dialog,),
     "notify.eventq.sources": (slots_serves.Sources,),
     "users.dependents": (devices_serves.Dependents, blocks_serves.Dependents, traffic_serves.Dependents,
@@ -62,14 +60,14 @@ TABLE: dict[str, tuple[type, ...]] = {
     "slots.policy": (routing_serves.Policy,),
     "slots.filter": (firewall_serves.Filter,),
     "slots.releases": (updates_serves.Releases,),
-    "slots.riders": (updates_serves.Rider, backups_serves.Rider),
+    "slots.riders": (updates_serves.Rider,),
     "routing.nat": (firewall_serves.Nat,),
     "routing.provisioning": (backups_serves.Provisioning,),
     "firewall.sshd": (sshaccess_serves.Sshd,),
 }
 # Исполнение своего же модуля законно только там, где верхнего нет по природе: «всегда» очереди событий
 # (на сервере присутствие не проверяется) и владельцы настроек — сборка над всеми модулями роли.
-SAME_LAYER = frozenset({"notify.eventq.presence", "settings.owners"})
+SAME_LAYER = frozenset({"settings.owners"})
 
 
 @pytest.fixture
@@ -128,5 +126,5 @@ def test_lists_of_executors_come_in_layer_order(rig):
            for key, (_, p) in handed(rig).items() if key in ("users.dependents", "devices.lifecycle", "slots.riders")}
     assert got == {"users.dependents": ["devices", "blocks", "traffic", "subscription", "routing"],
                    "devices.lifecycle": ["blocks", "traffic", "slots", "routing"],
-                   "slots.riders": ["updates", "backups"]}, got
-    assert [r.family for r in handed(rig)["slots.riders"][1].get()] == ["upd", "restore"]
+                   "slots.riders": ["updates"]}, got
+    assert [r.family for r in handed(rig)["slots.riders"][1].get()] == ["upd"]

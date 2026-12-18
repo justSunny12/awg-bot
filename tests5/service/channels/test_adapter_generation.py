@@ -11,14 +11,13 @@ import threading
 
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.channels.telegram.build import ASK_JOB
-from awgbot.agent.channels.telegram.store import LINK, Store
 from awgbot.agent.kernel.sched import Period
 from awgbot.proto.errors import ApiError
 from tests5.kit import FakeHost, fake
 
 from . import _make
 from ._make import BOT_ID, TOKEN
-from .test_adapter_lay import OLD_ID, _stand, bot, info
+from .test_adapter import OLD_ID, bot, info
 
 
 def _held_first(first, then):
@@ -37,21 +36,6 @@ def _held_first(first, then):
     ui.answer_with("identity", identity)
     return ui, began, go
 
-
-def test_an_answer_begun_before_a_lay_is_not_written(tmp_path):
-    host = _make.bot_host()
-    st = _stand(tmp_path, host)
-    ui = fake(telegram_api.Ui)
-
-    def identity():
-        st.api.adapter_lay(TOKEN)                  # постановка легла, пока прежний бот отвечал
-        return info(OLD_ID)
-    ui.answer_with("identity", identity)
-    st.ui_place.plug(ui)
-    st.api.adapter_up()
-    now = st.api.adapter()
-    assert (now.number, now.waiting, now.heard) == (BOT_ID, True, None), now
-    assert Store(st.kernel).get(LINK) == {"wait": BOT_ID, "refused": False}, "ответ прежнего бота тронул ожидание"
 
 
 def test_an_answer_begun_earlier_than_a_written_one_is_not_written(tmp_path):
@@ -130,6 +114,50 @@ def test_the_server_tick_does_not_ask_with_the_adapter_off(tmp_path):
     assert ui.ops() == [], "бот спрошен при выключенном адаптере"
 
 
-def test_the_gateway_asks_by_its_own_monitor_tick_not_by_this_one(tmp_path):
-    st = _make.stand_tg(tmp_path, role="gateway", ui=bot(info(BOT_ID)))
-    assert ASK_JOB not in st.sched.jobs
+def test_a_bot_answer_begun_before_the_adapter_was_switched_off_does_not_switch_it_on(tmp_path):
+    host = _make.bot_host()
+    host.answer("unit.adapter_off", True)
+    st = _make.stand_tg(tmp_path, host=host)
+    ui = fake(telegram_api.Ui)
+
+    def identity():
+        st.api.adapter_off()                       # выключение легло, пока бот отвечал
+        return info(BOT_ID)
+    ui.answer_with("identity", identity)
+    st.ui_place.plug(ui)
+    st.api.adapter_up()
+    now = st.api.adapter()
+    assert (now.on, now.heard) == (False, None), now
+
+
+def test_a_bot_answer_after_the_switch_off_is_recorded_as_before(tmp_path):
+    host = _make.bot_host()
+    host.answer("unit.adapter_off", True)
+    st = _make.stand_tg(tmp_path, host=host)
+    st.api.adapter_off()
+    st.ui_place.plug(bot(info(BOT_ID)))
+    st.api.adapter_up()
+    now = st.api.adapter()
+    assert (now.on, now.number, now.heard) == (True, BOT_ID, "ok"), now
+
+
+def test_the_hello_does_not_take_the_token_change_lock(tmp_path):
+    """`adapter_put` ждёт слова бота под замком постановки; привет из другого потока его не ждёт — итог есть."""
+    from awgbot.core.unit.model import AdapterPut
+    h = FakeHost()
+    laid = threading.Event()
+
+    def put(adapter: str, secret: int) -> AdapterPut:
+        laid.set()
+        return AdapterPut(prev=False)
+    h.answer_with("unit.adapter_put", put)
+    h.answer("unit.adapter_settle", "kept")
+    st = _make.stand_tg(tmp_path, host=h, ui=bot(info(BOT_ID)))
+    done: list[object] = []
+    t = threading.Thread(target=lambda: done.append(st.api.adapter_put(TOKEN)), daemon=True)
+    t.start()
+    assert laid.wait(10), "смена токена не дошла до службы хоста"
+    st.api.adapter_up()
+    t.join(10)
+    assert done and done[0].number == BOT_ID, "смена токена с ожиданием не получила слова бота"
+    assert [c["accepted"] for c in h.calls_of("unit.adapter_settle")] == [True]

@@ -7,16 +7,13 @@ from typing import Final
 from awgbot.agent.gw.channel import push, retry
 from awgbot.agent.gw.channel import server as server_mod
 from awgbot.agent.gw.channel._ctx import Ctx
-from awgbot.agent.gw.channel import relay as relay_mod
 from awgbot.agent.gw.channel.model import QUEUE_PER_KIND, Broken, Delivery, Server, State, Traffic
-from awgbot.agent.gw.channel.model import Relay as RelayState
-from awgbot.agent.gw.channel.relay import Relay
 from awgbot.agent.gw.channel.snap import to_wire
 from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.kinds import Body, Json, Kind
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Bytes, Fd, Version
+from awgbot.proto.types import Bytes, Version
 
 log = logging.getLogger("awgbot.agent.gw.channel")
 
@@ -39,9 +36,8 @@ def checked(kind: Kind, body: Body) -> dict[str, Json]:
 
 
 class Channel:
-    def __init__(self, ctx: Ctx, relay: Relay) -> None:
+    def __init__(self, ctx: Ctx) -> None:
         self._ctx: Final = ctx
-        self._relay: Final = relay
         self._told: str | None = None                     # причина последнего отказа снимка (под `snap_lock`)
 
     # ── чтения ───────────────────────────────────────────────────────────────
@@ -57,10 +53,6 @@ class Channel:
     def server(self) -> Server:
         return server_mod.of(self._ctx.store.server())
 
-    def relay(self) -> RelayState | None:
-        live = self._ctx.live
-        with live.lock:
-            return relay_mod.state_of(live.relay)
 
     def traffic(self) -> Traffic:
         live = self._ctx.live
@@ -141,10 +133,6 @@ class Channel:
             live.retired, live.gone_since = False, None
         log.info("канал линка: переподключаюсь без паузы")
         live.redial()
-
-    # ── резервная копия сервера ──────────────────────────────────────────────
-    def backup_relay(self, file: Fd, name: str) -> RelayState:
-        return self._relay.send(file, name)
 
 
 __all__ = ["Channel", "JOIN_SEND", "checked"]

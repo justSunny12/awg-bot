@@ -83,7 +83,7 @@ class Queue:
         return Batch(events=tuple(self.rows[s] for s in sorted(self.rows) if s not in grouped),
                      digests=tuple(self.digests), signals=tuple(s for s in self.signals if s.n > signal))
 
-    def wait(self, channel: str, timeout_s: int = 25, signal: int = 0, kinds: Any = None) -> Batch:
+    def wait(self, channel: str, timeout_s: int = 25, signal: int = 0) -> Batch:
         with self.cond:
             self.waits.append(signal)
         if self.block is not None:

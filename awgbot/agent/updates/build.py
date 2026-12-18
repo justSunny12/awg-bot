@@ -1,7 +1,7 @@
 """build.py — сборка модуля updates (сервер и шлюз; как его собирают роли — `roles/server.py`, `roles/gateway.py`).
 
 Сервер называет договоры `slots`, `routing`, `migration`; исполнения портов нижних: `slots.Releases` —
-`serves.Releases`, `slots.Rider` семейства `upd` — `serves.Rider`. Шлюз — те же `host`, `net` и `telegram`;
+`serves.Releases`, `slots.Rider` семейства `upd` — `serves.Rider`. Шлюз — те же `host` и `net`;
 слотов, маршрутизации и переезда нет — сборка шлюза передаёт `None` явно: набора у шлюза нет, ступень по команде
 сервера ведёт `gw.upd` операциями модуля.
 
@@ -64,7 +64,7 @@ def poll_schedule(word: str) -> str:
 
 def build(base: Base, *, host: Host, net: Net | None = None,
           slots: slots_api.Api | None, routing: routing_api.Api | None,
-          migration: migration_api.Api | None, telegram: telegram_api.Api,
+          migration: migration_api.Api | None, telegram: telegram_api.Api | None,
           sweep: Bind[needs.SweepGate] | None = None,
           lock: str | Path | None = version.AWG_LOCK) -> Built[Api]:
     if base.role == "gateway" and sweep is None:

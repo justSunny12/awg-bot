@@ -55,7 +55,6 @@ def test_the_snapshot_carries_the_last_tick_and_the_local_facts(tmp_path):
 def test_the_snapshot_keeps_the_form_of_the_wire(tmp_path):
     """То, что монитор кладёт в канал, проходит приём сервера без потерь в полях, которые сервер сверяет."""
     st, scene = mon_stand(tmp_path)
-    scene.seen_by = None
     tick(st, scene)
     snap = _push(st, scene)
     back = wsnap.of(wsnap.sanitize(_raw(snap)))

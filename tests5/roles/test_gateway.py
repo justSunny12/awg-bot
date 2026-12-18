@@ -78,20 +78,18 @@ def test_the_executor_answers_every_operation_the_role_serves(rig):
 # ── порты ───────────────────────────────────────────────────────────────────
 def test_every_port_place_handed_to_a_module_is_bound(rig):
     loose = sorted(p.label for p in rig.places if not p.bound)
-    assert loose == ["notify.eventq.mailer"], "порт не привязан сборкой — откажет первый вызов на шлюзе: " + ", ".join(loose)
+    assert loose == [], "порт не привязан сборкой — откажет первый вызов на шлюзе: " + ", ".join(loose)
 
 
 def test_each_place_holds_the_executor_of_its_row_and_each_place_is_handed_to_one_build(rig):
     """Место → класс исполнения на все места шлюза; место — по тому, чьей сборке и под каким аргументом передано."""
     from awgbot.agent.access import serves as access_serves
-    from awgbot.agent.channels.telegram import serves as telegram_serves
     from awgbot.agent.gw.calls import part as calls_part
     from awgbot.agent.gw.notes import part as notes_part
     from awgbot.agent.gw.cfg import serves as cfg_serves
     from awgbot.agent.gw.join import serves as join_serves
     from awgbot.agent.gw.keep import serves as keep_serves
     from awgbot.agent.gw.lan import serves as lan_serves
-    from awgbot.agent.gw.mon import serves as mon_serves
     from awgbot.agent.gw.own import serves as own_serves
     from awgbot.agent.gw.rekey import serves as rekey_serves
     from awgbot.agent.gw.svc import serves as svc_serves
@@ -104,8 +102,6 @@ def test_each_place_holds_the_executor_of_its_row_and_each_place_is_handed_to_on
         "access.owners": (access_serves.NoOwners,), "identity.completes.profile": (identity_serves.NoCompletes,),
         "identity.completes.holder": (identity_serves.NoCompletes,),
         "identity.admin_profile": (identity_serves.NoAdminProfile,), "settings.owners": (settings_serves.Owners,),
-        "notify.eventq.presence": (mon_serves.Presence,),
-        "notify.eventq.dialog": (telegram_serves.Dialog,),
         "gw.channel.parts": (lan_serves.Part, own_serves.Part, svc_serves.Part, rekey_serves.Part, join_serves.Part,
                              cfg_serves.Part, keep_serves.Part, upd_serves.Part, notes_part.Part,
                              calls_part.Part),
@@ -113,15 +109,19 @@ def test_each_place_holds_the_executor_of_its_row_and_each_place_is_handed_to_on
         "updates.sweep": (upd_serves.SweepGate,),
     }
     got = handed(rig)
-    assert {k: tuple(type(x) for x in executors(p.get())) for k, (_, p) in got.items() if k != "notify.eventq.mailer"} == want
-    assert len(rig.places) == bind_calls("gateway") == len(want) + 1, "место создано мимо записи или не передано сборке"
+    assert {k: tuple(type(x) for x in executors(p.get())) for k, (_, p) in got.items()} == want
+    assert len(rig.places) == bind_calls("gateway") == len(want), "место создано мимо записи или не передано сборке"
     assert {id(p) for _, p in got.values()} == {id(p) for p in rig.places}, "место не передано ровно одной сборке"
 
 
 def test_the_gateway_names_its_outward_net_and_has_no_waiting_ui_parts(rig):
     from awgbot.agent.updates._net import GitHub
     assert isinstance(rig.calls["updates"]["net"], GitHub), "сеть наружу обновлений — умолчанием сборки"
-    assert rig.calls["channels.telegram"]["ui_dir"] is None, "восстановления у шлюза нет — каталога ожидания тоже"
+    assert rig.assembled.ui is None
+    assert "channels.telegram" not in rig.calls
+    assert "channels.telegram" not in rig.names()
+    assert "channels.telegram" not in rig.assembled.served
+    assert rig.calls["updates"]["telegram"] is None
     assert rig.assembled.role == "gateway"
 
 
@@ -307,3 +307,19 @@ def test_a_built_module_is_found_by_its_wire_name_and_a_missing_one_is_an_assemb
     assert rig.assembled.of("gw.host").name == "gw.host"
     with pytest.raises(AssemblyError):
         rig.assembled.of("reserve")
+
+
+def test_gateway_does_not_serve_identity_chat_operations(rig):
+    from awgbot.agent import serve
+    from awgbot.agent.kernel.actlog import ActionLog
+    from awgbot.agent.kernel.idem import DbIdem
+    from awgbot.proto.errors import RemoteError
+    from awgbot.proto.transport.inproc import InProc
+
+    assert rig.assembled.served["identity"] == {"of_binding", "admin", "admin_put"}
+    dispatcher = serve.dispatcher(rig.assembled, idem=DbIdem(rig.kernel), log=ActionLog(rig.kernel))
+    client = InProc(dispatcher, client="bot", part="bot", via=serve.PART)
+    client.hello()
+    with pytest.raises(RemoteError) as err:
+        client.call("identity.claim", {"code": "DUMMY"}, actor="telegram:5")
+    assert err.value.name == "unknown_op"

@@ -41,9 +41,9 @@ def test_the_fake_net_records_and_fails_on_word():
 
 
 def test_the_ports_answer_by_the_word_of_the_test():
-    p, d = _make.Presence(own=False), _make.Dialog(None)
+    d = _make.Dialog(None)
     mail = _make.Letters(ok=False)
-    assert (p.own(), d.adapter()) == (False, None)
+    assert d.adapter() is None
     assert mail.alert("t", "") is False
     assert mail.sent == [("t", "")]
 

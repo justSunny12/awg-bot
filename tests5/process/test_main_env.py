@@ -23,7 +23,7 @@ def test_every_variable_reaches_the_process_settings():
     got = main.settings(env(AWG_AGENT_ROLE="gateway", AWG_AGENT_SOCK="/t/run/a.sock", AWG_AGENT_CORE_SOCK="/t/c.sock",
                             AWG_AGENT_DATA="/t/data/", AWG_AGENT_ETC="/t/etc", AWG_AGENT_SOCK_GID="1234"))
     assert got == main.Settings(role="gateway", sock="/t/run/a.sock", core_sock="/t/c.sock", data=Path("/t/data"),
-                                etc=Path("/t/etc"), bot_uid=OTHER_UID, sock_gid=1234)
+                                etc=Path("/t/etc"), bot_uid=None, sock_gid=1234)
 
 
 def test_the_defaults_are_the_host_service_defaults():
@@ -132,3 +132,13 @@ def test_a_bot_found_by_name_is_refused_by_its_name_not_by_a_variable(uid, monke
     with pytest.raises(ValueError) as e:
         main.settings({"AWG_AGENT_ROLE": "server"})
     assert main.BOT_USER in str(e.value) and "AWG_AGENT_BOT_UID" not in str(e.value)
+
+
+def test_gateway_does_not_read_bot_account(monkeypatch):
+    def forbidden(*args):
+        raise AssertionError("на шлюзе запрошена учётная запись бота")
+
+    monkeypatch.setattr(main.pwd, "getpwnam", forbidden)
+    monkeypatch.setattr(main.pwd, "getpwuid", forbidden)
+    got = main.settings(env(AWG_AGENT_ROLE="gateway"))
+    assert got.bot_uid is None and got.sock_gid is None

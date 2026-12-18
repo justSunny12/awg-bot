@@ -1,6 +1,6 @@
 """Как тесты поднимают модуль `gw.channel` — все догадки о том, чего договор не называет, в одном месте.
 
-Что из договора (`gw/channel/{api,model}.py`): двенадцать операций; порты `Part` (части со словами, перечень сборки в
+Что из договора (`gw/channel/{api,model}.py`): одиннадцать операций; порты `Part` (части со словами, перечень сборки в
 порядке слоёв); долгая задача
 `gw.channel.session` (цикл подключения с паузами `SESSION_PAUSES_S` и сдвигом ±40 %); такт `gw.channel.watch`
 (`OnStart`, `wake=("gw.host",)`: стенд исполняет его сам — `st.tick`, планировщик стенда старта не знает); нужды — `gw.host.env()` (порт канала), `gw.host.link_conf()` (ключ подписи из
@@ -8,9 +8,7 @@
 (свой адрес линка, когда в конфиге его нет; линк жив), `gw.host.conf_seen()` (есть ли конфиг линка — штамп
 `contract` и отпечаток `link_print` последнего обхода; порт канала того же обхода — `Scene.walk_port`, по умолчанию
 тот же, что в юните), `updates.alive(reason="channel")`; хранилище
-`st_gw_channel` (`server`, `queue`, `retry`, `relay`); событие одно — `evt_gateway_copy_relay` (исход передачи
-копии), его доводит такт `gw.channel.relay` (`OnStart` и побудка приёмом): стенд запускает такт сам (`Ch.relay_tick`)
-в своём потоке — такт ждёт исхода синхронно.
+`st_gw_channel` (`server`, `queue`, `retry`).
 
 Сборка — по докстроке `gw/channel/build.py`:
 1. `build(base, *, host: gw.host.api.Api, updates: updates.api.Api, parts: Bind[tuple[Part, ...]],
@@ -62,7 +60,6 @@ from ._srv import Srv
 NAME = "gw.channel"
 TASK = "gw.channel.session"
 WATCH = "gw.channel.watch"
-RELAY = "gw.channel.relay"
 UNIT = object()                                      # `Scene.walk_port`: выжимка обхода следует за юнитом
 MARK = "installed"                                   # слово-метка «всё, что ушло раньше, уже пришло»
 
@@ -326,14 +323,7 @@ class Ch:
         assert self.srv is not None
         return self.srv.drain(MARK)
 
-    # ── передача копии: такт исхода и его событие ────────────────────────────
-    def relay_tick(self) -> "Ticking":
-        """Ход такта `gw.channel.relay` в своём потоке (как ход вне расписания у ядра)."""
-        return Ticking(self.st, RELAY)
 
-    def relay_events(self) -> list[tuple[str, dict[str, Any]]]:
-        """Исходы передач по порядку: (вариант, поля)."""
-        return [(e.variant, dict(e.fields)) for e in self.st.events.of("evt_gateway_copy_relay")]
 
     def close(self) -> None:
         if self.runner is not None:
@@ -342,23 +332,6 @@ class Ch:
             link.peer.close()
 
 
-class Ticking:
-    """Один ход такта модуля в потоке теста: `done()` — ход кончился, `error` — его исключение."""
-
-    def __init__(self, st: Stand, name: str) -> None:
-        self.error: list[BaseException] = []
-        self.thread = threading.Thread(target=self._run, args=(st, name), daemon=True)
-        self.thread.start()
-
-    def _run(self, st: Stand, name: str) -> None:
-        try:
-            st.tick(name)
-        except BaseException as e:                       # noqa: BLE001 — сбой хода — провал теста
-            self.error.append(e)
-
-    def done(self, timeout: float = WAIT_S) -> bool:
-        self.thread.join(timeout)
-        return not self.thread.is_alive()
 
 
 def snap(**fields: Any) -> snapshot.Snapshot:
@@ -374,4 +347,4 @@ def offline_state() -> State:
 
 
 __all__ = ["CONF", "Ch", "FACT_S", "Jitter", "STEP_S", "Waiter", "GW_ADDR", "LINK_ADDR", "MARK", "NAME", "PRIV", "Peer",
-           "RELAY", "SERVER_ADDR", "Scene", "Srv", "TASK", "Ticking", "WAIT_S", "WATCH", "offline_state", "snap", "wait"]
+           "SERVER_ADDR", "Scene", "Srv", "TASK", "WAIT_S", "WATCH", "offline_state", "snap", "wait"]

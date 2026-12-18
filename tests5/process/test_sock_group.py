@@ -25,7 +25,8 @@ GROUP = os.getgid() + 777
 
 def _listen(rig: Rig, path: str, group: int | None):
     return serve.listener(rig.assembled, bot_uid=os.getuid() + 1, idem=DbIdem(rig.kernel), log=ActionLog(rig.kernel),
-                          seat=serve.Seat(rig.assembled), path=path, group=group)
+                          seat=serve.Seat(rig.assembled) if rig.assembled.ui is not None else None, path=path,
+                          group=group)
 
 
 def _chowns(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int, int]]:

@@ -17,7 +17,7 @@
   `link_peer()` (адрес ядра и момент рукопожатия для `srv_ep` снимка перед отправкой);
 - `updates` — `updates.api.Api`: `alive(reason="channel")` на первое подписанное слово сервера в каждой новой сессии;
 - `parts` — место порта `needs.Part`: части кортежем в порядке слоёв; берётся при каждой новой сессии и при чтении порта (не при сборке). Слово, названное двумя частями, слово самого канала
-  (`role`, `need_release`, `ask`, `pong`, `rst_done`) или слово стороны шлюза в `Part.words()` — `AssemblyError` в долгой
+  (`role`, `need_release`, `ask`, `pong`) или слово стороны шлюза в `Part.words()` — `AssemblyError` в долгой
   задаче (попытка подключения не идёт);
 - `transport` — шов соединения (`transport.Transport`: `connect(addr, port, timeout_s) -> Conn`, отказ — `OSError`;
   `Conn` — `readline(limit, timeout_s)` (`b""` — конец, `None` — за срок строки нет, длиннее `limit` —
@@ -27,24 +27,19 @@
 - `monotonic` — монотонные часы: срок первой строки сервера (`envelope.FIRST_LINE_S`), «конфига линка нет с»
   (`model.LINK_GONE_S`); тестам — `FakeClock.monotonic`;
 - `wait` — ожидание с побудкой (`wait(event, timeout_s) -> bool`: `True` — событие поставлено, `False` — срок вышел);
-  не назван — `event.wait(timeout_s)`. Через него идут пауза между попытками подключения (событие — побудка цикла)
-  и ожидания такта передачи копии: «все части ушли или ответ» (срок — `relay.LOOK_S`, взгляд на жизнь сессии) и ответ
-сервера (`model.RELAY_WAIT_S`; событие — ответ или конец сессии). Тест
+  не назван — `event.wait(timeout_s)`. Через него идут пауза между попытками подключения (событие — побудка цикла). Тест
   подаёт своё: вернуть `False` сразу — «срок вышел», дождаться события — «разбудили»; запрошенные сроки — паузы
   `model.SESSION_PAUSES_S` со сдвигом;
 - `jitter` — сдвиг паузы: `jitter(0.6, 1.4)` → множитель паузы (не назван — `random.uniform`); тесту — постоянный.
 Из `base`: ядро (ключи состояния `st_gw_channel`: `server`, `queue`, `retry`), часы (момент `ts` конверта, `since`
-сессии, моменты отказов и просьб о повторе, момент приёма передачи копии), события (`evt_gateway_copy_relay` — исход
-передачи копии), просьбы планировщику (побудка такта `gw.channel.relay` приёмом передачи). Коммит модуля (транзакция под именем
+сессии, моменты отказов и просьб о повторе). Коммит модуля (транзакция под именем
 `gw.channel`) — при каждом открытии обычной сессии и каждой просьбе сервера о снимке (`ask`): такт модуля выше с
 `wake=("gw.channel",)` будится им (так `gw.mon` узнаёт, что пора положить свежий снимок).
 
 Модуль объявляет ядру: долгую задачу `gw.channel.session` (`Task.run(stop)` — цикл подключения в своём потоке;
 остановка — `stop.set()`: пауза будится, открытая сессия закрывается без дообработки прочитанного), такт
 `gw.channel.watch` (`OnStart`, `wake=("gw.host",)`: первый запуск — на старте процесса, дальше — коммитом `gw.host`
-и своим моментом: досчитать «конфига линка нет», шаг пробы жизни сервера) и такт
-`gw.channel.relay` (`OnStart` и побудка приёмом передачи копии: ждёт её исхода синхронно, через шов `wait`; агент
-останавливается — ход выходит, не решая, запись доведёт следующий старт).
+и своим моментом: досчитать «конфига линка нет», шаг пробы жизни сервера).
 
 Порядок вызовов порта `Part` в жизни сессии (договор для частей и тестов):
 1. перед соединением — `port()` у частей по порядку (первый не `None` — порт этой сессии), затем `hello()` всех
@@ -64,8 +59,7 @@
    `opened` и `closed` не зовутся.
 Остановка подключений (`hold(True)`): живая сессия закрывается (конец сессии — как обычно), новых попыток нет до
 `hold(False)` — тогда попытка сразу; то же ожидание без попыток — у клиента, погашенного долгим отсутствием конфига
-линка (до его возврата). Передача копии: сессия кончилась, когда ушло не всё, — `cut`; всё ушло, ответа нет (срок
-или конец сессии) — `no_answer`.
+линка (до его возврата).
 Повтор доставки (`retry_due`): поломки записи (`no_space`, `read_only`, `io`) — когда отказ стоит не меньше
 `RETRY_AFTER_S` и с прошлой просьбы прошло столько же; `old_plumbing`, `no_helper` — без срока от отказа (часть
 спрашивает, когда событие на шлюзе их сняло), не чаще `RETRY_AFTER_S`; первая просьба после перезапуска — сразу.
@@ -83,8 +77,6 @@ from awgbot.agent.gw.channel.needs import Part
 from awgbot.agent.gw.channel.client import Client
 from awgbot.agent.gw.channel.inbound import Inbound
 from awgbot.agent.gw.channel.ops import Channel
-from awgbot.agent.gw.channel.relay import JOB as RELAY_JOB
-from awgbot.agent.gw.channel.relay import Relay
 from awgbot.agent.gw.channel.store import MODULE, Store
 from awgbot.agent.gw.channel.transport import Tcp, Transport
 from awgbot.agent.gw.channel.watch import Watch
@@ -106,15 +98,14 @@ def build(base: Base, *, host: host_api.Api, updates: updates_api.Api, parts: Bi
           monotonic: Callable[[], float] = time.monotonic, wait: Wait | None = None,
           jitter: Callable[[float, float], float] = random.uniform) -> Built[Api]:
     ctx = Ctx(clock=base.clock, store=Store(base.kernel, strict=base.strict, clock=base.clock),
-              events=base.events, timer=base.timer, host=host, updates=updates, parts=parts, transport=transport if transport is not None else Tcp(),
+              timer=base.timer, host=host, updates=updates, parts=parts,
+              transport=transport if transport is not None else Tcp(),
               monotonic=monotonic, wait=wait if wait is not None else _event_wait, jitter=jitter, live=Live())
-    relay = Relay(ctx)
-    client = Client(ctx, Inbound(ctx, relay))
+    client = Client(ctx, Inbound(ctx))
     watch = Watch(ctx)
-    return Built[Api](NAME, Api, Channel(ctx, relay),
-                      jobs=(Job(WATCH_JOB, OnStart(), watch.tick, wake=("gw.host",)),
-                            Job(RELAY_JOB, OnStart(), relay.tick)),
+    return Built[Api](NAME, Api, Channel(ctx),
+                      jobs=(Job(WATCH_JOB, OnStart(), watch.tick, wake=("gw.host",)),),
                       tasks=(Task(SESSION_TASK, client.run),))
 
 
-__all__ = ["NAME", "RELAY_JOB", "SESSION_TASK", "WATCH_JOB", "build"]
+__all__ = ["NAME", "SESSION_TASK", "WATCH_JOB", "build"]

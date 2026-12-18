@@ -239,18 +239,6 @@ def test_adapter_off_switches_off_and_says_if_it_was_on(tmp_path, host):
     assert host.calls_of("unit.adapter_off") == [{"adapter": "telegram"}]
 
 
-def test_probe_names_the_bot_of_a_token(tmp_path):
-    st = _make.stand_tg(tmp_path, ui=bot(info(OLD_ID)))
-    got = st.api.probe(TOKEN)
-    assert got.id == BOT_ID
-
-
-def test_probe_without_a_bot_says_no_adapter(tmp_path):
-    st = _make.stand_tg(tmp_path)
-    err = _refusal(st.api.probe, TOKEN)
-    assert (err.name, err.data.get("why")) == ("failed", "no_adapter")
-
-
 def _refusing_bot(check: str) -> object:
     """Бот на связи, которому Telegram токен не принял (`getme` — `failed{token}`)."""
     ui = fake(telegram_api.Ui)
@@ -262,9 +250,9 @@ def _refusing_bot(check: str) -> object:
 
 
 @pytest.mark.parametrize("check", ["refused", "shape"])
-def test_probe_of_a_token_telegram_refused_is_a_token_refusal(tmp_path, check):
+def test_adapter_put_of_a_token_telegram_refused_is_a_token_refusal(tmp_path, check):
     st = _make.stand_tg(tmp_path, ui=_refusing_bot(check))
-    err = _refusal(st.api.probe, TOKEN)
+    err = _refusal(st.api.adapter_put, TOKEN)
     assert (err.name, err.data.get("why"), err.data.get("check")) == ("failed", "token", check)
 
 
@@ -302,7 +290,7 @@ def test_adapter_on_is_open_like_adapter_put_and_only_on_the_server():
     assert on is not None and put is not None
     assert (on.roles, on.via, on.unclaimed) == (put.roles, put.via, put.unclaimed) == \
         (frozenset({"admin"}), TERMINAL, True), "бота с сохранённым токеном не поднять до первого администратора"
-    assert "adapter_on" in telegram_api.SERVED["server"] and "adapter_on" not in telegram_api.SERVED["gateway"]
+    assert "adapter_on" in telegram_api.SERVED["server"] and "gateway" not in telegram_api.SERVED
 
 
 def test_adapter_on_raises_the_bot_on_the_lying_token_without_changing_it(tmp_path, host):

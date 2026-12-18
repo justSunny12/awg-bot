@@ -193,7 +193,7 @@ class Api(Protocol):
         с этим адаптером). Человек отмечает только свою привязку: `provider:subject` — не актор
         вызова — `denied{owner}`; актор `adapter:<имя>` отмечает любую. `False` — привязки нет.
         Запись — только если что-то изменилось либо отметка старше `SEEN_REFRESH_S` (чтобы каждое
-        сообщение не было записью). «Диалог открыт» читатель отметки (бот, шлюз) решает
+        сообщение не было записью). «Диалог открыт» читатель отметки (бот) решает
         сравнением `Binding.seen_by` с нынешним адаптером канала
         (`channels.telegram.adapter().number`): смена бота отметок не стирает — прежние просто не
         о нём; пустой `seen_by` — «не писал ни одному адаптеру» (перенос 4.2.x ставит отметку бота привязкам,
@@ -210,6 +210,6 @@ class Api(Protocol):
 _ALL: Final = frozenset({"of_binding", "get", "admin", "stale", "label_refresh", "claim", "code_issue",
                          "code_drop", "code_retarget", "code_live", "codes_live", "admin_code", "admin_ensure", "admin_put",
                          "seen", "participant_drop"})
-SERVED: Final = {"server": _ALL, "gateway": _ALL}
+SERVED: Final = {"server": _ALL, "gateway": frozenset({"of_binding", "admin", "admin_put"})}
 
 __all__ = ["Api", "SERVED"]

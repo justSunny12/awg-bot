@@ -48,8 +48,10 @@ async def test_the_start_goes_in_order_and_the_stop_goes_back(role, tmp_path, so
     await until(lambda: bool(watchers_alive()), "наблюдатель настроек")
     stop.set()
     await asyncio.wait_for(task, 3 * main.TASK_STOP_S)
-    assert journal.stops() == ["Scheduler.stop", "listener", "Seat.drain", "HostClient.close", "Kernel.close"], \
-        journal.lines
+    expected = ["Scheduler.stop", "listener"]
+    if role == "server":
+        expected.append("Seat.drain")
+    assert journal.stops() == expected + ["HostClient.close", "Kernel.close"], journal.lines
     assert not os.path.exists(conf.sock), "сокет агента остался после остановки"
     assert not watchers_alive(), "наблюдатель настроек жив после выхода процесса"
 

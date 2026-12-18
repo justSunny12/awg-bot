@@ -1,9 +1,7 @@
 """events.py — что выпускает модуль health: перезагрузку хоста, тревоги ресурсов сервера и шлюза.
 
 Действия «после доставки» `health.resource_armed` / `health.resource_disarmed` взводят и снимают
-отметку тревоги ресурса (вариант события — сам ресурс). Оба — `Ack.eager`: у установки без своего
-канала к администратору (шлюз до /start или с неработающим ботом) подтверждать некому, и тревога, не взведённая выпуском,
-выпускалась бы каждым тактом; повтор безвреден.
+отметку тревоги ресурса (вариант события — сам ресурс).
 """
 from __future__ import annotations
 
@@ -30,7 +28,7 @@ def acks(store: Store) -> Mapping[str, Ack]:
             resource = _RESOURCES.get(row.variant)
             if resource is not None:
                 store.armed_put(resource, on)
-        return Ack(run, eager=True)
+        return Ack(run)
     return {ARMED: mark(True), DISARMED: mark(False)}
 
 

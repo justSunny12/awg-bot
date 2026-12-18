@@ -16,7 +16,6 @@ from __future__ import annotations
 from awgbot.agent.gw.lan import status
 from awgbot.agent.gw.mon import rule
 from awgbot.agent.gw.mon.rule import check_field
-from awgbot.bot.handlers.gateway import panel
 from awgbot.core.lan.model import Listener
 from awgbot.render.gateway import own
 
@@ -58,7 +57,6 @@ def test_a_running_unit_without_the_lan_address_yet_is_waiting_and_not_a_problem
     assert upstream.ok is True, f"резолвер жив — апстрим должны судить: {upstream}"
     assert _healed(scene) == 0 and not [c for c in checks if c.code == "transit"], "адреса подсети нет — перевыставлять нечего"
     assert rule.problems([resolver]) == 0, "ожидание адреса — в счёте проблем монитора"
-    assert not panel._problem(resolver), "ожидание адреса — в проблемах панели"
     scene.lan_addrs = (LAN_ADDR + "/24",)
     assert _resolver(st)[0].ok is True, "адрес пришёл — а проверка не зелёная"
 
@@ -68,7 +66,7 @@ def test_unknown_still_counts_as_a_problem_in_the_lan_group(tmp_path):
     scene.refuse("lan.resolver_bind")
     resolver, upstream = _resolver(st)
     assert resolver.ok is None and resolver.note.code == "unread" and upstream.note.code == "unread", resolver
-    assert rule.problems([resolver]) == 1 and panel._problem(resolver)
+    assert rule.problems([resolver]) == 1
 
 
 def test_a_changed_gateway_address_in_the_same_subnet_reasserts_the_plumbing(tmp_path):

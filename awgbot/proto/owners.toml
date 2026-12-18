@@ -293,9 +293,8 @@ backup = { email_check = "reset", "*" = "copy" }
 data = ["email_check", "email_login", "email_password"]
 secret = ["email_password"]
 
-# кто бот установки и включён ли адаптер (адаптера может не быть — шлюз ждёт токен, сервер «настроить позже»);
-# итог токена, положенного без ожидания (номер, которого ждём, и «Telegram не принял»; о живом хосте — в копию не
-# идёт); ждущая часть интерфейса (отпечаток; сама часть — файлом `ui-wait/`)
+# кто бот сервера и включён ли адаптер; последнее слово бота о Telegram (о живом хосте, в копию не идёт);
+# ждущая часть интерфейса (отпечаток; сама часть — файлом `ui-wait/`)
 [state.st_channel_telegram]
 owner = "agent.channels.telegram"
 keys = ["bot_identity", "bot_link", "tg_ui"]
@@ -659,9 +658,8 @@ secret = ["uplink_txn"]
 # retry — поломки доставок и моменты просьб о повторе
 [state.st_gw_channel]
 owner = "agent.gw.channel"
-keys = ["server", "queue", "retry", "relay"]
+keys = ["server", "queue", "retry"]
 backup = "out"
-# запись намерения передачи копии — не данные: её запись не будит такт монитора
 data = ["server", "queue", "retry"]
 
 # ── gw.sshaccess ────────────────────────────────────────────────────────────

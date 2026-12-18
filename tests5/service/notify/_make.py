@@ -6,12 +6,11 @@
 `EventLog`, чтений очереди у него нет).
 
 Сборка — по докстрокам `build.py` модулей:
-- `notify.eventq.build.build(base, *, queue, mailer, presence, dialog, identity)`; `queue` — очередь процесса
-  (`kernel.events.Queue`: `Base` её чтений не несёт); почтальона (`Queue.mail_by(…, text=…)`), положение
-  интерфейса (`own_channel_by`) и повод ожидания «коммит `identity`» (`Queue.wake_on`) называет очереди сам
+- `notify.eventq.build.build(base, *, queue, mailer, dialog, identity)`; `queue` — очередь процесса
+  (`kernel.events.Queue`: `Base` её чтений не несёт); почтальона (`Queue.mail_by(…, text=…)`) и повод ожидания «коммит
+  `identity`» (`Queue.wake_on`) называет очереди сам
   модуль шагом старта `notify.eventq.channel`;
-- исполнения портов: `notify.eventq.serves.Always()` (сервер: свой канал есть всегда),
-  `notify.mail.serves.Mailer(mail_api, words)`;
+- исполнение порта почтальона: `notify.mail.serves.Mailer(mail_api, words)`;
 - `notify.mail.build.build(base, *, net, words, copies)`: сеть почты — по протоколу `notify/mail/_net.Net`
   (`FakeNet` ниже: вход, отправка, чтение непрочитанного; отказ — `_net.NetError`), слова писем — поставщик по
   протоколу `notify/mail/_words.Words` (`FakeWords` ниже), `copies` — каталог резервных копий (вложения).
@@ -84,16 +83,6 @@ class People:
 
 # ── порты ────────────────────────────────────────────────────────────────────
 
-class Presence:
-    """Положение интерфейса установки (порт `notify.eventq.Presence`) — по слову теста."""
-
-    def __init__(self, own: bool = True) -> None:
-        self.is_own = own
-
-    def own(self) -> bool:
-        return self.is_own
-
-
 class Dialog:
     """Нынешний адаптер интерфейса (порт `notify.eventq.Dialog`)."""
 
@@ -125,7 +114,6 @@ class QueueStand:
     queue: Queue
     clock: FakeClock
     people: People
-    presence: Presence
     dialog: Dialog
     letters: Letters
     _actor: list[str | None]
@@ -159,8 +147,8 @@ class QueueStand:
         return [e.seq for e in self.api.waiting(channel, **kw)]
 
 
-def queue_stand(tmp_path: Path, *, role: str = "server", presence: Presence | None = None,
-                dialog: Dialog | None = None, letters: Letters | None = None, people: People | None = None,
+def queue_stand(tmp_path: Path, *, role: str = "server", dialog: Dialog | None = None, letters: Letters | None = None,
+                people: People | None = None,
                 start: bool = True, clock: FakeClock | None = None, settings: dict[str, object] | None = None,
                 tz: str = "Europe/Moscow", foreign: Sequence[str] = (), sources: Any = None) -> QueueStand:
     """`settings` — значения объявлений модуля (тихие часы), `tz` — пояс показа установки (`Conf.tz`); `foreign` —
@@ -176,17 +164,17 @@ def queue_stand(tmp_path: Path, *, role: str = "server", presence: Presence | No
     actor: list[str | None] = [BOT]
     base = Base(role=role, kernel=kernel, clock=clock.clock, events=queue.emitter, conf=conf,   # type: ignore[arg-type]
                 timer=sched.timer(), actor=lambda: actor[0], strict=True)
-    presence = presence or Presence()
     dialog = dialog or Dialog()
     letters = letters or Letters()
     people = people or People()
-    mailer: Bind[Any] = bound(letters, "notify.eventq.mailer")
-    built = eventq_build.build(base, queue=queue, mailer=mailer, presence=bound(presence, "notify.eventq.presence"),
-                               dialog=bound(dialog, "notify.eventq.dialog"), identity=people.fake,
+    mailer: Bind[Any] | None = bound(letters, "notify.eventq.mailer") if role == "server" else None
+    built = eventq_build.build(base, queue=queue, mailer=mailer,
+                               dialog=bound(dialog, "notify.eventq.dialog") if role == "server" else None,
+                               identity=people.fake,
                                foreign=foreign,
                                sources=None if sources is None else bound(sources, "notify.eventq.sources"))
     assert isinstance(built, Built) and built.name == "notify.eventq", "сборка notify.eventq отдала не свой Built"
-    st = QueueStand(built, base, kernel, queue, clock, people, presence, dialog, letters, actor)
+    st = QueueStand(built, base, kernel, queue, clock, people, dialog, letters, actor)
     if start:
         st.start()
     return st
@@ -280,12 +268,6 @@ def mailer_of(st: Any) -> eventq_needs.Mailer:
     return made
 
 
-def eventq_always() -> eventq_needs.Presence:
-    from awgbot.agent.notify.eventq import serves as eventq_serves
-    made: eventq_needs.Presence = eventq_serves.Always()
-    return made
-
-
 __all__ = ["ADAPTER", "BOT", "CLI", "CHANNEL_STEP", "Dialog", "FakeNet", "FakeWords", "Letters", "NUMBER",
-           "NetFail", "OTHER_ADAPTER", "People", "Presence", "QueueStand", "binding", "channel_step",
-           "eventq_always", "mail_stand", "mailer_of", "participant", "queue_stand"]
+           "NetFail", "OTHER_ADAPTER", "People", "QueueStand", "binding", "channel_step",
+           "mail_stand", "mailer_of", "participant", "queue_stand"]

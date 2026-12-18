@@ -32,7 +32,7 @@ from awgbot.bot.handlers import home
 from awgbot.bot.handlers.admin import panel as admin_panel
 from awgbot.bot.lists import snapshot
 from awgbot.bot.store import expiry
-from awgbot.bot.roles import GATEWAY, MAIN
+from awgbot.bot.roles import MAIN
 from awgbot.render import chat as chat_words
 from awgbot.render.panel import admin as admin_words
 from awgbot.render.panel import holder as holder_words
@@ -185,10 +185,6 @@ async def test_to_menu_of_a_word_without_a_main_is_the_stale_button(sockdir, mon
         assert toasts == [chat_words.STALE_MENU] and not [m for m in s.tg.sent if m.__api_method__ == "editMessageText"]
 
 
-async def test_the_gateway_has_no_activation(sockdir, mains):
-    async with entry(sockdir, stranger(UID)) as s:
-        await _dp(s, "gateway").feed_update(s.bot, s.says(UID, "/start CODE1"))
-        assert s.tg.sent == [] and s.identity.calls_of("claim") == []
 
 
 async def test_show_main_picks_the_row_by_the_word_of_the_route(sockdir, mains):
@@ -196,9 +192,9 @@ async def test_show_main_picks_the_row_by_the_word_of_the_route(sockdir, mains):
         _dp(s)
         state = MemoryStorage()
         await home.show_main(s.bot, UID, role="invited", br=MAIN, db=s.db, state=state)
-        await home.show_main(s.bot, UID, role="admin", br=GATEWAY, db=s.db)
+        await home.show_main(s.bot, UID, role="admin", br=MAIN, db=s.db)
         await home.show_main(s.bot, UID, role="activation", br=MAIN, db=s.db)
-        assert _texts(s) == ["main invited", "main gateway"]
+        assert _texts(s) == ["main invited", "main admin"]
         assert home.main_of({"role": "admin", "br": MAIN}) is home.MAINS["admin"]
 
 
@@ -208,7 +204,7 @@ async def test_the_main_is_the_screen_main_of_the_registry(mains):
     assert got is not None and got[0] == "main client" and mains["client"][0]["chat_id"] == UID
 
 
-@pytest.mark.parametrize("word", ["server", "gateway"])
+@pytest.mark.parametrize("word", ["server"])
 def test_home_stands_between_hide_and_stale(word):
     names = [r.name for r in routers.routers_for(word)]
     assert names[:5] == ["paging", "lists", "hide", "cancel", "home"] and names[-1] == "stale", names

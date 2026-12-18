@@ -19,12 +19,12 @@ import re
 from collections.abc import Mapping
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-FILES = ("admin", "client", "guest", "gateway")
+FILES = ("admin", "client", "guest")
 UPDATE_ENV = "AWG_UPDATE_SCREENS"
-PREFIX = {"admin": "adm.", "client": "cl.", "guest": "gst.", "gateway": "gw."}
+PREFIX = {"admin": "adm.", "client": "cl.", "guest": "gst."}
 
 # эталоны без сценария по файлам; опускается вместе с каждым новым сценарием
-PENDING: dict[str, int] = {"admin": 737, "client": 207, "guest": 62, "gateway": 183}
+PENDING: dict[str, int] = {"admin": 737, "client": 207, "guest": 62}
 
 _BLOCK = re.compile(r"(?m)^### ")
 # строка-голова вызова ленты (`tape.serialize`): за ней — тело и кнопки этого вызова; адресат — хвост « → чат …»

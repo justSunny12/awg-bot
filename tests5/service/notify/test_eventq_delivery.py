@@ -88,14 +88,6 @@ def test_an_event_issued_while_waiting_ends_the_wait(st):
     assert got and _kinds(got[0]), "выпуск не разбудил ожидание подписчика — оно ждёт срок"
 
 
-def test_kinds_narrow_the_answer_and_turn_the_digest_off(st):
-    for _ in range(12):
-        st.emit(RESULT)
-    keep, = st.emit(CALM)
-    st.clock.shift(minutes=3)
-    batch = st.api.wait("telegram", timeout_s=0, kinds=[CALM])
-    assert [e.seq for e in batch.events] == [keep] and batch.digests == (), \
-        "ворота бота шлюза получили чужие события или сводку"
 
 
 # ── сроки по видам ───────────────────────────────────────────────────────────
@@ -316,3 +308,19 @@ def test_an_event_issued_between_the_read_and_the_wait_ends_the_wait_at_once(st,
     waiter.start()
     waiter.join(timeout=5)
     assert got and [e.seq for e in got[0].events] == issued, "событие между чтением и ожиданием ждало конца опроса"
+
+
+def test_server_health_action_runs_only_after_delivery(st):
+    from awgbot.agent.health.events import ARMED, acks
+    from awgbot.agent.health.store import Store
+    from awgbot.proto import events_load
+
+    store = Store(st.kernel, strict=True)
+    st.queue.on_ack(ARMED, acks(store)[ARMED])
+    kind = "evt_health_resource_high"
+    seq, = st.emit(kind, "ram", events_load.catalog()[kind].sample("ram"))
+    assert not store.streak("ram")[2]
+    assert seq in st.seqs()
+    assert not store.streak("ram")[2]
+    assert st.api.ack("telegram", [seq]) == 1
+    assert store.streak("ram")[2]

@@ -2,7 +2,7 @@
 12 hex, `run` — строка до 32 знаков), форма полей-перечней своих списков, способ собрать строки `Conf`.
 
 Составные значения собираются функциями договора (`doc.build`, `snapshot.pack`, `keep.block`,
-`services.pack`, `relay.split`, `reasons.pack_reason`), а не литералами: на стыке
+`services.pack`, `reasons.pack_reason`), а не литералами: на стыке
 правится одно это место.
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ import zlib
 from typing import Any, Callable
 
 from awgbot.agent.wire import envelope, sas
-from awgbot.agent.wire.gwchan import doc, keep, reasons, relay, services, snapshot
+from awgbot.agent.wire.gwchan import doc, keep, reasons, services, snapshot
 from tests5.wire import _vectors as V
 
 MOMENT = "2026-11-19T12:00:00+03:00"
@@ -73,8 +73,6 @@ def svc_items() -> list[Any]:
     return services.pack([services.Service(t=t, n="NAS", h="nas", p=445, a="192.168.50.10")])
 
 
-def rst_part() -> dict[str, Any]:
-    return relay.split(b"\x5a" * (relay.MIN_BYTES + 10), "backup.tar.gz")[0]
 
 
 def sealed() -> str:
@@ -133,8 +131,6 @@ def _bodies() -> dict[str, Callable[[], dict[str, Any]]]:
         "upd_revert": lambda: {"id": UPD_ID, "to": "v5.0.0"},
         "upd_ack": lambda: {"id": UPD_ID, "state": "refused", "step": "v5.0.1", "version": "5.0.0",
                     "why": reasons.pack_reason("upd", reasons.Reason("older", k="5.0.2"))},
-        "rst_part": lambda: rst_part(),
-        "rst_done": lambda: {"id": "abc123", "ok": False, "why": reasons.pack_reason("rst", reasons.Reason("rate", n=60))},
         "call": lambda: {"id": HEX16, "req": '{"jsonrpc":"2.0","id":7,"method":"gw.channel.state","params":{}}'},
         "ret": lambda: {"id": HEX16, "resp": '{"jsonrpc":"2.0","id":7,"result":{}}'},
         "note": lambda: {"n": 7, "at": MOMENT, "age": 30, "left": 86000, "kind": "evt_gateway_uplink_down",

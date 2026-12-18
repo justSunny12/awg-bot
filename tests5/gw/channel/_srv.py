@@ -17,7 +17,7 @@
 
 Что подставной сервер даёт авторам тестов частей канала (`gw.lan`, `gw.own`, `gw.svc`, `gw.rekey`,
 `gw.join`, `gw.cfg`, `gw.keep`, `gw.upd`): слова сервера по словарю с подписью (`say`), приём ответов шлюза с проверкой
-провода (`take`, `drain`), сборку резервной копии из `rst_part` (`relay_parts`), первое слово сопряжения
+провода (`take`, `drain`), первое слово сопряжения
 (`join_eph`), отказ другой линии (`need_release`) и слово чужой формы (`raw_first`).
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from awgbot.agent.wire import envelope
-from awgbot.agent.wire.gwchan import kinds, relay
+from awgbot.agent.wire.gwchan import kinds
 from awgbot.proto.release import LINE, VERSION
 from tests5.kit import FakeClock
 
@@ -172,19 +172,6 @@ class Srv:
         return line, dict(envelope.unpack(self.key, line, nonce=self.gw_nonce))
 
     # ── сборка резервной копии ───────────────────────────────────────────────
-    def relay_parts(self, timeout: float = WAIT_S) -> tuple[relay.Assembly, list[dict[str, Any]]]:
-        """Принять части `rst_part` одной передачи до последней: сборка провода и тела частей по порядку."""
-        parts: list[dict[str, Any]] = []
-        asm: relay.Assembly | None = None
-        while True:
-            msg = self.take("rst_part", timeout)
-            body = dict(msg.body)
-            parts.append(body)
-            if asm is None or not asm.same(body):
-                asm = relay.Assembly(body)
-            asm.add(body)
-            if asm.done:
-                return asm, parts
 
 
 __all__ = ["SERVER_NONCE", "Srv"]

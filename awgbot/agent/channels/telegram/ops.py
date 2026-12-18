@@ -9,7 +9,7 @@ from typing import Final
 
 from awgbot.agent.channels.telegram._adapter import Adapters
 from awgbot.agent.channels.telegram._ui import Parts
-from awgbot.agent.channels.telegram.model import Adapter, BotIdentity, UiLoaded, UiPart
+from awgbot.agent.channels.telegram.model import Adapter, UiLoaded, UiPart
 from awgbot.proto.types import BotToken, Fd, UiPrint
 
 
@@ -26,14 +26,8 @@ class Telegram:
     def adapter(self) -> Adapter:
         return self._adapters.adapter()
 
-    def probe(self, token: BotToken) -> BotIdentity:
-        return self._adapters.probe(token)
-
     def adapter_put(self, token: BotToken) -> Adapter:
         return self._adapters.adapter_put(token)
-
-    def adapter_lay(self, token: BotToken) -> Adapter:
-        return self._adapters.adapter_lay(token)
 
     def adapter_on(self) -> Adapter:
         return self._adapters.adapter_on()

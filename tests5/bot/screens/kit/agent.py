@@ -95,7 +95,7 @@ class Body:
     исполнители модулей, такты, долгие задачи, терминал хоста и журнал действий."""
     rig: Rig
     server: UnixServer
-    seat: serve.Seat
+    seat: serve.Seat | None                   # у шлюза порта интерфейса нет — нет и места бота
     log: Seen
     path: str
     clock: FakeClock
@@ -222,7 +222,7 @@ async def lift(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *,
     # непрошедший шаг, которого нет в перечне неотвечаемых, у стенда — провал, а не строка журнала
     failed = starts.run(rig.assembled.modules, after_listen=False)
     log = Seen(rig.kernel, target_of=rig.assembled.guard.target_of, clock=rig.clock.now)
-    seat = serve.Seat(rig.assembled)
+    seat = serve.Seat(rig.assembled) if rig.assembled.ui is not None else None
     path = os.path.join(sockdir, "agent.sock")
     server = serve.listener(rig.assembled, bot_uid=os.getuid(), idem=DbIdem(rig.kernel), log=log, seat=seat,
                             path=path)
@@ -266,7 +266,8 @@ async def down(agent: Body) -> None:
     agent.stopped = True
     try:
         await agent.server.close()
-        await agent.seat.drain(DRAIN_S)
+        if agent.seat is not None:
+            await agent.seat.drain(DRAIN_S)
     finally:
         agent.rig.kernel.close()
 

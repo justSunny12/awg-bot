@@ -29,7 +29,7 @@ from tests5.kit.arch.evcatalog import (CODE_TYPE, SYSTEM_TEXT_TYPE, Catalog, bas
 # код применения), как `key` у `evt_gateway_cfg_rejected`: одного вида по смыслу у этих данных нет
 # `key` трёх событий обновления шлюза (`catchup_failed`, `revert_failed`, `fleet_progress`) несёт данные `k`
 # причины `upd` (версия, линия или код отказа применения) — как у `cfg`, одного вида по смыслу нет.
-FREE_STRING_FIELDS = 37
+FREE_STRING_FIELDS = 36
 
 
 def reason_text_fields(catalog: Catalog) -> list[str]:

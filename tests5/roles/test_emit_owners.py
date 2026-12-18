@@ -35,7 +35,7 @@ def _watch_bases(role: str, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 def test_each_module_gets_the_emitter_of_its_own_name(tmp_path, monkeypatch, role):
     bases = _watch_bases(role, monkeypatch)
     rig = assemble(tmp_path, monkeypatch, role)
-    assert len(bases) >= (20 if role == "server" else 19), "сборки модулей не перехвачены"
+    assert len(bases) >= (20 if role == "server" else 18), "сборки модулей не перехвачены"
     wrong = {name: base.events.owner for name, base in bases.items() if base.events.owner != name}
     assert wrong == {}, "вид выпускающего не по имени модуля"
     assert set(bases) <= {m.name for m in rig.assembled.modules}, "сборка без собранного модуля того же имени"

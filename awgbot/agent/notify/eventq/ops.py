@@ -61,23 +61,21 @@ class EventQ:
 
     # ── подписчик-интерфейс ──────────────────────────────────────────────────
 
-    def wait(self, channel: Channel, timeout_s: int = 25, signal: int = 0,
-             kinds: list[Kind] | None = None) -> Batch:
+    def wait(self, channel: Channel, timeout_s: int = 25, signal: int = 0) -> Batch:
         self._chat(channel)
         deadline = self._mono() + max(0, int(timeout_s))
         while True:
             # номер повода — до чтения: событие, выпущенное между чтением и ожиданием, сменит его, и
             # ожидание кончится сразу, а не по сроку опроса
             since = self._queue.mark()
-            batch = self._batch(channel, int(signal), tuple(kinds or ()))
+            batch = self._batch(channel, int(signal))
             left = deadline - self._mono()
             if batch.events or batch.digests or batch.signals or left <= 0 or self._halt.is_set():
                 return batch
             self._queue.wait(left, since=since)
 
-    def _batch(self, channel: Channel, signal: int, kinds: tuple[str, ...]) -> Batch:
-        rows, digests = self._queue.waiting(channel, limit=PAGE, kinds=kinds, digest=not kinds,
-                                            held=self._rule(channel))
+    def _batch(self, channel: Channel, signal: int) -> Batch:
+        rows, digests = self._queue.waiting(channel, limit=PAGE, held=self._rule(channel))
         signals = self._queue.signals(signal)[-_text.SIGNALS_MAX:]
         calm = self._hours.now()                        # окно — раз на выдачу: строки и сводки ответа согласны
         return Batch(events=tuple(_text.event(r, quiet(r.urgency, calm)) for r in rows[:PAGE]),

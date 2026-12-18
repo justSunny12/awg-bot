@@ -7,11 +7,9 @@
 - `queue` — слова, которые обязаны дойти (JSON: `n` — последний выданный номер, `items` — `{n, kind, body}` по
   порядку постановки); запись снимается, когда слово ушло в сессию;
 - `retry` — поломки доставок на шлюзе (JSON: доставка → `{broken, since}`);
-- `relay` — запись намерения принятой передачи копии серверу (JSON: `id` — номер передачи, `at` — момент приёма):
-  пишется до постановки частей, снимается одной транзакцией с событием исхода; переживает перезапуск агента — тогда
-  её доводит такт на старте. Байт копии в ней нет. В `data` не входит: такт монитора её записью не будится.
 
-Все четыре — счётчики установки, не данные: реплики и копии у шлюза нет. Чтение-изменение-запись — в транзакции с
+
+Все три — счётчики установки, не данные: реплики и копии у шлюза нет. Чтение-изменение-запись — в транзакции с
 замком записи с первой строки: очередь пишут поток сессии (снятие ушедшего) и операции (постановка, сброс).
 """
 from __future__ import annotations
@@ -30,7 +28,6 @@ MODULE: Final = "gw.channel"
 SERVER: Final = "server"
 QUEUE: Final = "queue"
 RETRY: Final = "retry"
-RELAY: Final = "relay"
 
 
 @dataclass(frozen=True)
@@ -138,23 +135,5 @@ class Store:
     def retry_put(self, value: Mapping[str, Json]) -> None:
         self._put(RETRY, value)
 
-    # ── запись намерения передачи копии ─────────────────────────────────────
-    def relay(self) -> tuple[str, dict[str, Json]]:
-        """Запись как она есть (для сверки «всё ещё та») и разобранной; нет — `("", {})`."""
-        raw = self._state.get(RELAY) or ""
-        return raw, self._json(RELAY) if raw else {}
 
-    def relay_put(self, tid: str, at: str) -> str:
-        """Записать (в транзакции вызывающего); ответ — записанное значение."""
-        self._put(RELAY, {"id": tid, "at": at})
-        return self._state.get(RELAY) or ""
-
-    def relay_drop(self, was: str) -> bool:
-        """Снять, только если запись всё ещё `was` (в транзакции вызывающего): иначе её уже сняли или заменили."""
-        if (self._state.get(RELAY) or "") != was:
-            return False
-        self._put(RELAY, {})
-        return True
-
-
-__all__ = ["MODULE", "OWNER", "QUEUE", "Queued", "RELAY", "RETRY", "SERVER", "Store"]
+__all__ = ["MODULE", "OWNER", "QUEUE", "Queued", "RETRY", "SERVER", "Store"]

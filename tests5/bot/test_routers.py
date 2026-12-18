@@ -16,7 +16,7 @@ from awgbot.bot import errors, routers
 from awgbot.bot.callbacks import HideCB
 from awgbot.bot.filters import RoleFilter
 from awgbot.bot.middleware import Gate
-from awgbot.bot.roles import GATEWAY, MAIN
+from awgbot.bot.roles import MAIN
 from awgbot.render import chat as words
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._entry import entry, who
@@ -32,18 +32,17 @@ def _dp(s, word: str):
     return routers.make_dispatcher(word, link=s.link, port=s.port, db=s.db, show_main=s._show_main, gate=s.gate)
 
 
-async def test_both_dispatchers_build_in_one_process_with_paging_lists_and_hide_first_and_stale_last(sockdir):
+async def test_two_dispatchers_build_in_one_process_with_paging_lists_and_hide_first_and_stale_last(sockdir):
     async with entry(sockdir) as s:
-        server, gateway = _dp(s, "server"), _dp(s, "gateway")
-        for dp in (server, gateway):
+        first, second = _dp(s, "server"), _dp(s, "server")
+        for dp in (first, second):
             names = [r.name for r in dp.sub_routers]
             assert names[:5] == ["paging", "lists", "hide", "cancel", "home"] and names[-1] == "stale", names
             assert dp.errors.handlers[0].callback is errors.on_error
             assert dp["gate"] is s.gate and dp["db"] is s.db and dp["link"] is s.link and dp["port"] is s.port
-        assert server["br"] is MAIN and gateway["br"] is GATEWAY
-        assert [r.name for r in server.sub_routers][5:-1] == ["admin.profiles", "admin.devices"]
-        assert [r.name for r in gateway.sub_routers][5:-1] == []
-        ids = [id(r) for dp in (server, gateway) for r in dp.sub_routers]
+            assert dp["br"] is MAIN
+            assert names[5:-1] == ["admin.profiles", "admin.devices"]
+        ids = [id(r) for dp in (first, second) for r in dp.sub_routers]
         assert len(set(ids)) == len(ids), "маршрутизатор включён в два диспетчера"
 
 
@@ -66,7 +65,7 @@ def _tree(router: Router) -> list[Router]:
 
 def test_each_router_has_named_public_handlers():
     """Узел раздела своих обработчиков не держит — только маршрутизаторы модулей; у каждого листа они есть."""
-    for word in ("server", "gateway"):
+    for word in ("server",):
         for router in (r for top in routers.routers_for(word, _main) for r in _tree(top)):
             handlers = [h.callback for obs in (router.message, router.callback_query) for h in obs.handlers]
             assert router.name and (handlers or router.sub_routers), router.name

@@ -111,12 +111,10 @@ def test_one_good_measurement_breaks_the_bad_streak(tmp_path, series):
     assert st.events.kinds() == [], f"{series}: серия не сброшена хорошим замером"
 
 
-def test_the_series_actions_are_declared_and_eager(tmp_path):
-    """У шлюза с неработающим ботом и до /start подтверждать некому: действия исполняются при выпуске (`Ack.eager`)."""
+def test_the_series_actions_are_declared(tmp_path):
     st, _ = mon_stand(tmp_path)
     for name in (ARMED, DISARMED):
         assert name in st.built.acks, f"действие {name} не объявлено ядру"
-        assert st.built.acks[name].eager is True, f"{name} ждёт доставки и у шлюза без своего канала"
 
 
 def test_the_first_measurement_of_the_process_counts(tmp_path):
@@ -452,3 +450,32 @@ def test_a_transit_switched_off_is_still_a_norm_for_its_series(tmp_path):
     scene.lan_checks = ()
     ticks(st, scene, scene.streak)
     assert [k for k, _ in st.events.kinds()] == [clear]
+
+
+def test_a_pending_alarm_is_one_queue_row_across_monitor_ticks(tmp_path):
+    from dataclasses import replace
+
+    from awgbot.agent.gw.mon import build
+    from awgbot.agent.gw.mon.store import Store
+    from awgbot.agent.kernel.events import Queue
+
+    from ._make import TICK, _deps
+    import inspect
+
+    st, scene = mon_stand(tmp_path, settings=SET)
+    queue = Queue(st.kernel, clock=st.clock.clock, strict=True, owner="notify.eventq")
+    built = build.build(replace(st.base, events=queue.emitter_of("gw.mon")),
+                        **_deps(scene, inspect.signature(build.build).parameters))
+    for name, action in built.acks.items():
+        queue.on_ack(name, action)
+    run = next(j.run for j in built.jobs if j.name == TICK)
+    _bad_egress(scene)
+    for _ in range(2):
+        scene.clock.shift(minutes=PERIOD_MIN)
+        run()
+    kind = SERIES["egress"][2]
+    first, = [r for r in queue.pending(("admin",)) if r.kind == kind]
+    assert Store(st.kernel, clock=st.clock.clock).series("egress")[1] is False
+    scene.clock.shift(minutes=PERIOD_MIN)
+    run()
+    assert [r.seq for r in queue.pending(("admin",)) if r.kind == kind] == [first.seq]

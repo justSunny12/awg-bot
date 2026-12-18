@@ -12,7 +12,7 @@ import pytest
 
 from awgbot.agent.gw.channel.model import Server
 from awgbot.agent.wire import envelope
-from awgbot.agent.wire.gwchan import kinds, relay
+from awgbot.agent.wire.gwchan import kinds
 from awgbot.proto.release import LINE, VERSION
 from tests5.kit import FakeClock
 from tests5.wire.gwchan import _make as words
@@ -133,17 +133,6 @@ def test_a_refused_dial_is_an_os_error_and_is_counted():
     assert net.count() == 3
 
 
-def test_relay_parts_assemble_what_the_wire_split():
-    clock, net, gw, srv = _pair()
-    gw.send("hello", {**words.body("hello"), "nonce": envelope.nonce_b64(GW_NONCE)}, first=True)
-    srv.hello()
-    srv.role()
-    gw.recv()
-    blob = b"AWGBK1" + b"\x5a" * (relay.PART + 100)
-    for part in relay.split(blob, "copy.enc"):
-        gw.send("rst_part", part)
-    asm, parts = srv.relay_parts()
-    assert asm.blob() == blob and len(parts) == 2
 
 
 def test_the_foreign_first_word_is_what_unpack_gives():

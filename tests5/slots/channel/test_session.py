@@ -246,12 +246,13 @@ def test_a_line_that_is_not_an_envelope_ends_the_session(w):
     assert until(lambda: fault(w, 1) == "not_message"), fault(w, 1)
 
 
-def test_an_unknown_kind_is_skipped_and_the_session_lives(w):
+@pytest.mark.parametrize("kind", ["zz_later", "rst_part"])
+def test_an_unknown_kind_is_skipped_and_the_session_lives(w, kind):
     """Вид более нового выпуска той же линии — пропускается (строка журнала), сессия цела."""
     gw = w.usable_slot(1)
     w.listen()
     conn, _ = w.session(1)
-    conn.send(raw_word(gw, "zz_later", {"x": 1}))
+    conn.send(raw_word(gw, kind, {"x": 1}))
     assert alive_word(w, conn, gw), "сессия не пережила незнакомого вида"
     assert w.slots.channel_alive(1)
 
@@ -339,7 +340,7 @@ def test_every_rider_hears_the_opening_with_the_gateway_version(w):
     gw = w.usable_slot(1)
     w.listen()
     w.session(1)
-    for family in ("upd", "restore"):
+    for family in ("upd",):
         # верхние слышат открытие последними, после слов частей: ждать факта, а не читать сразу за `session`
         assert until(lambda: w.trail.of(f"rider.{family}.opened") == [{"slot": 1, "version": gw.agent}]), family
 
@@ -370,7 +371,7 @@ def test_every_rider_gets_each_snapshot(w):
     w.listen()
     conn, _ = w.session(1)
     conn.send(gw.snap())
-    for family in ("upd", "restore"):
+    for family in ("upd",):
         assert until(lambda: [a["slot"] for a in w.trail.of(f"rider.{family}.snapshot")] == [1]), family
 
 
@@ -379,7 +380,7 @@ def test_every_rider_hears_the_close(w):
     w.listen()
     conn, _ = w.session(1)
     conn.close()
-    for family in ("upd", "restore"):
+    for family in ("upd",):
         assert until(lambda: [a["slot"] for a in w.trail.of(f"rider.{family}.closed")] == [1]), family
 
 

@@ -98,11 +98,10 @@ def test_the_kernel_port_says_the_server_writes_alone(rig):
     assert writes.here() is True and writes.barred() is False, "у сервера без пары запись не своя или запрещена"
 
 
-@pytest.mark.parametrize("role", ["gateway", "server"])
-def test_the_bot_port_is_the_place_handed_to_the_channel_module(tmp_path, monkeypatch, role):
+def test_the_bot_port_is_the_place_handed_to_the_channel_module(tmp_path, monkeypatch):
     """`Assembled.ui` — то самое место, которое получил модуль канала: исполнение, поставленное проводом в поле,
     видит модуль; до бота — исполнение «бота нет»."""
-    got = assemble(tmp_path, monkeypatch, role=role)
+    got = assemble(tmp_path, monkeypatch, role="server")
     assert got.assembled.ui is got.calls["channels.telegram"]["ui"], "поле роли — не место модуля канала"
     assert isinstance(got.assembled.ui.get(), telegram_serves.NoUi)
 

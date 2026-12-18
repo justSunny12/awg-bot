@@ -148,12 +148,9 @@ def test_the_threshold_and_the_streak_are_read_on_every_tick(tmp_path):
 
 
 @pytest.mark.parametrize("name", ["health.resource_armed", "health.resource_disarmed"])
-def test_both_after_delivery_actions_are_eager(tmp_path, name):
-    """У шлюза с неработающим ботом подтверждать некому: действие исполняется при выпуске, иначе тревога шла бы письмом
-    каждым тактом."""
+def test_both_after_delivery_actions_are_declared(tmp_path, name):
     st = _make.health_stand(tmp_path)
     assert name in st.built.acks, "действие после доставки не объявлено ядру"
-    assert st.built.acks[name].eager is True, "действие после доставки ждёт доставки и у установки без канала"
 
 
 def test_the_gateway_alarm_is_its_own_record_with_the_value(tmp_path):

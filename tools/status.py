@@ -1,7 +1,7 @@
 """
 tools/status.py — строки агента в `awg-bot status`: назначен ли администратор, версия агента и канал.
 
-  сервер   бот: включён ли адаптер Telegram и его имя
+  сервер   состояние и имя собственного адаптера Telegram
   шлюз     подключение командой, пока оно идёт (код сверки и срок — и до назначения администратора); связь с
            сервером AWG, чья сторона должна обновиться; что сервер сказал о себе
 
@@ -58,6 +58,7 @@ def _version(link: agentcli.Keyed, tree: str, gateway: bool) -> None:
 
 
 def _bot(link: agentcli.Keyed) -> None:
+    """Состояние адаптера сервера AWG."""
     try:
         a = cast(tg_api.Api, agentcli.of(tg_api.Api, "channels.telegram", link)).adapter()
     except RemoteError as e:

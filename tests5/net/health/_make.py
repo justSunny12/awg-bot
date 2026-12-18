@@ -2,7 +2,7 @@
 
 Что взято из договора: `health/build.py::build(base, …) -> Built[Api]`; соседей-модулей у `health` нет; служба хоста — операции `host.boot`, `host.metrics`, `host.awg_module`, `host.throttled`,
 `host.smart`, `host.kernels`; такт `health.measure`, шаг старта `health.boot_seen`, действия после
-доставки `health.resource_armed` / `health.resource_disarmed` (`Ack.eager`), замечание `disk_low`.
+доставки `health.resource_armed` / `health.resource_disarmed`, замечание `disk_low`.
 
 Догадки (на стыке правится только этот файл):
 - `health.build.build(base, *, host, sleep)` (докстрока `build.py`): `sleep` — пауза окна замера процессора;

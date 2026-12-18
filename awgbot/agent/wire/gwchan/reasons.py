@@ -1,7 +1,7 @@
 """reasons.py — причина отказа в словах канала: код из закрытого перечня семейства и, отдельно, текст системы.
 
 На проводе причина — `{"c": код, "k": что именно?, "n": число?, "d": текст системы?}` (поля `cfg_ack.failed`, `lists_ack.why`,
-`own_ack.why`, `peer_svc_ack.why`, `link_ack.why`, `upd_ack.why`, `rst_done.why`). Слова по коду говорит
+`own_ack.why`, `peer_svc_ack.why`, `link_ack.why`, `upd_ack.why`). Слова по коду говорит
 показ (`render/gateway`, бот), текст системы — отдельной обрезанной строкой. Код, которого этот конец не
 знает (более новый выпуск той же линии), — код `unknown` с тем, что прислали, в `d`: причина не теряется и
 не превращается в успех. Решений по `d` нет.
@@ -19,7 +19,7 @@ D_MAX: Final = 300                               # поле `d` (текст си
 K_MAX: Final = 64
 UNKNOWN: Final = "unknown"
 
-ReasonFamily = Literal["cfg", "lists", "own", "svc", "rekey", "upd", "rst"]
+ReasonFamily = Literal["cfg", "lists", "own", "svc", "rekey", "upd"]
 
 CfgWhy = Literal[
     # форма значений (обе стороны проверяют одинаково — check.py, check_conf.py); admin_bound — привязка из
@@ -55,13 +55,11 @@ RekeyWhy = Literal["busy", "conf", "link_down", "host", "unknown"]   # busy — 
 UpdWhy = Literal["busy", "rekey", "signature", "fetch", "install", "host", "version", "older", "line", "not_release",
                  "no_release", "meta", "barrier", "digest", "generation", "no_step", "not_applied", "revert",
                  "silent", "unknown"]
-RstWhy = Literal["big", "empty", "marks", "broken", "damaged", "superseded", "small", "closed", "rate", "unreadable",
-                 "unknown"]                       # первые пять — relay.RelayWhy; прочие — правило backups
 
 # семейство → коды (из Literal выше) — для parse_reason и эталона; отказ домену своего списка — ownlists.RejectWhy
 CODES: Final[Mapping[ReasonFamily, tuple[str, ...]]] = {
     "cfg": get_args(CfgWhy), "lists": get_args(ListsWhy), "own": get_args(OwnWhy), "svc": get_args(SvcWhy),
-    "rekey": get_args(RekeyWhy), "upd": get_args(UpdWhy), "rst": get_args(RstWhy)}
+    "rekey": get_args(RekeyWhy), "upd": get_args(UpdWhy)}
 REJECT_CODES: Final[tuple[str, ...]] = get_args(RejectWhy)
 
 

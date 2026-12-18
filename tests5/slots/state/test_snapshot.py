@@ -102,7 +102,7 @@ def test_every_rider_gets_each_snapshot(w):
     s.snap(egress_ok=True)
     s.delta(egress_ok=False)
     s.settle()
-    for family in ("upd", "restore"):
+    for family in ("upd",):
         got = w.trail.of(f"rider.{family}.snapshot")
         assert [a["slot"] for a in got] == [1, 1], f"{family}: снимки не дошли"
         assert got[-1]["snap"].egress_ok is False, f"{family}: отдан снимок до дельты"

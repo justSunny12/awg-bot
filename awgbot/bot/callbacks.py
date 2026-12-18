@@ -208,8 +208,7 @@ class FriendCB(CallbackData, prefix="fr"):
 class SetCB(CallbackData, prefix="set"):
     """Экран настроек. sec — раздел: root/notify/srv/fw/rt (+ rt_gw/rt_lists/
     rt_users)/email/subs/svc/mon/backup/upd/mig/mig_prep/ncl/lk («🔑 Ключи линка»
-    в «🔧 Сервис»: act=do, key pick|ask|yes, val — слот)/gtk («🤖 Токен бота»
-    в «🔧 Сервис»: act=do, key pick|ask, val — слот);
+    в «🔧 Сервис»: act=do, key pick|ask|yes, val — слот);
     act — действие (open/toggle/edit/pick/do); key — dotted-ключ настройки или
     id действия; val — необязательное значение (для pick-выбора enum)."""
     sec: str
@@ -308,23 +307,6 @@ class PageCB(CallbackData, prefix="pg", sep="|"):
     back: str = ""
 
 
-class GwCB(CallbackData, prefix="gw"):
-    """Кнопки агента шлюза (роль gateway). action:
-      panel|refresh|health — панель и её обновление, проверки живьём;
-      settings и общие разделы notify|email|mon|updates с правками
-      tgl|edit|cyc (val — ключ), em_setup|em_check|em_test|em_forget(!),
-      upd_toggle — разосланные имена,
-      которые переводчик роли (bot/roles.py) отображает на действия общих
-      разделов (bot/sections); новые кнопки разделов — общим правилом
-      action="раздел/действие", val="ключ|значение";
-      restart|reassert|botrestart — показ подтверждения, с «!» — исполнение;
-      lan — экран «🔀 VPN-транзит» (lan_list — прежнее имя); lan_add|lan_ru —
-      ввод доменов в личные списки, lan_list — свои списки (домены кнопками,
-      с листанием), lan_rm|lan_rm! (val — номер) — убрать домен с подтверждения.
-      ssh — раздел «🛡 SSH-доступ», ssh_port|ssh_add|ssh_del (val — номер)|
-      ssh_on|ssh_on!|ssh_off|ssh_port_retry|ssh_port_back — его действия."""
-    action: str
-    val: str = ""
 
 
 class ListCB(CallbackData, prefix="ls"):

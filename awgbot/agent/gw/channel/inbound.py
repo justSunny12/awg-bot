@@ -1,7 +1,7 @@
 """inbound.py — от принятого первого слова сервера до конца сессии: линия, открытие, раздача слов, закрытие.
 
 Слова сервера — по виду: слова самого канала (`role` — что сервер сказал о себе, `ask` — просьба о снимке целиком,
-`pong` — ответ на пробу, `rst_done` — ответ на переданную копию) разбирает канал; прочие — часть, назвавшая вид
+`pong` — ответ на пробу) разбирает канал; прочие — часть, назвавшая вид
 (`Part.words`), очередью обработки по порядку прихода. Любая строка, принятая конвертом, — отметка «сервер жив» для
 пробы такта `watch` (ответом на пробу считается любое слово сервера, `pong` сверх отметки ничего не делает).
 Незнакомый вид (и вид без части, слово стороны шлюза) — строка журнала раз на вид
@@ -18,7 +18,6 @@ from awgbot.agent.gw.channel import push
 from awgbot.agent.gw.channel import server as server_mod
 from awgbot.agent.gw.channel._ctx import WATCH_JOB, Ctx
 from awgbot.agent.gw.channel.model import Server
-from awgbot.agent.gw.channel.relay import Relay
 from awgbot.agent.gw.channel.session import LINE_LIMIT, Sess, handle
 from awgbot.agent.gw.channel.transport import Conn, TooLong
 from awgbot.agent.wire import envelope
@@ -41,9 +40,8 @@ def seq_of(raw: Mapping[str, Json]) -> int:
 
 
 class Inbound:
-    def __init__(self, ctx: Ctx, relay: Relay) -> None:
+    def __init__(self, ctx: Ctx) -> None:
         self._ctx: Final = ctx
-        self._relay: Final = relay
 
     # ── первое слово ─────────────────────────────────────────────────────────
     def first(self, conn: Conn, key: bytes, cn: bytes, raw: dict[str, Json], joining: bool,
@@ -218,9 +216,6 @@ class Inbound:
                 with self._ctx.live.snap_lock:
                     push.guarded(self._ctx, sess, full=True, endpoint=endpoint)
             return
-        if kind == "rst_done":
-            self._relay.answered(msg.body)
-            return
         handler = table.handlers.get(kind)
         if handler is None:
             self._unknown(sess, kind)
@@ -251,7 +246,6 @@ class Inbound:
             if live.sess is sess:
                 live.sess, live.since, live.snap_sent = None, None, None
         sess.close()
-        self._relay.cut()
         for part in table.parts:
             try:
                 part.closed()

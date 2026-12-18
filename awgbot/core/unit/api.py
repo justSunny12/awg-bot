@@ -93,7 +93,7 @@ class Api(Protocol):
 # терминала и операции без вызывающего — у роли, чей это ресурс. Служба хоста другой роли операции
 # не регистрирует (`unknown_op`): агент шлюза не поставит таблицу файервола сервера и не заведёт
 # интерфейс сервера, даже если его код или разводка ошиблись.
-_BOTH: Final = frozenset({"adapter_off", "adapter_on", "adapter_put", "adapter_settle", "iface_state", "restart",
+_ALL: Final = frozenset({"adapter_off", "adapter_on", "adapter_put", "adapter_settle", "iface_state", "restart",
                           "state"})
-SERVED: Final = {"server": _BOTH,
-                 "gateway": _BOTH}
+SERVED: Final = {"server": _ALL,
+                 "gateway": frozenset({"iface_state", "restart", "state"})}

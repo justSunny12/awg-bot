@@ -1,11 +1,9 @@
-"""Панель шлюза на стенде двух ролей — эталоны 4.2.0, которым нужен сеанс канала с сервером: роль слота от
-сервера, пометка шлюза, VPN-транзит документом сервера, команда обновления хода набора и её итог после
-перезапуска роли шлюза. Шлюз подключён сопряжением, сессии открыты во время снимка, сводка здоровья — из фактов,
-которые монитор шлюза читает после подключения (конфиги от сервера).
+"""Шлюз на стенде двух ролей: роль слота от сервера, пометка шлюза, VPN-транзит документом сервера,
+команда обновления хода набора и её итог после перезапуска роли шлюза. Шлюз подключён сопряжением.
+Сервер читает состояние через свой бот и канал конфигурации, монитор шлюза берёт факты с хоста.
 
-Цена ошибки: администратор шлюза видит «несёт трафик», когда сервер его не назначил, или не видит, что шлюз в
-боте сервера не подключён; не видит, что обновление по команде сервера не встало и шлюз вернулся на прежнюю
-версию; панель, сверенная по подставленному слову сервера, зелёная там, где в работе сервер сказал бы другое.
+Цена ошибки: сервер считает слот несущим трафик без назначения, теряет пометку шлюза или не узнаёт
+исход обновления по своей команде.
 """
 from __future__ import annotations
 
@@ -21,23 +19,21 @@ from awgbot.agent.firewall import api as firewall_api
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.updates._host.marks import GUARD, Marks
 from awgbot.agent.gw.join.model import INSTALL_RETRY_S
-from awgbot.agent.gw.mon import api as mon_api
+from awgbot.agent.health import api as health_api
 from awgbot.agent.slots import api as slots_api
+from awgbot.agent.updates import api as updates_api
 from awgbot.core.fw.model import GwLocal
 from awgbot.core.link.model import GwEnv
 from awgbot.proto.types import Fd, Port
-from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_admin as WA
 from tests5.bot.screens.kit import world_pair as WP
 from tests5.bot.screens.kit import world_updates as U
-from tests5.bot.screens.kit.agent import VERSION, ZONE
+from tests5.bot.screens.kit.agent import VERSION
 from tests5.bot.screens.kit.host_gw import GatewayHost
 from tests5.bot.screens.kit.host_gw_update import Installer, archive
 from tests5.bot.screens.kit.pair import Pair, pair
 from tests5.bot.screens.kit.world_updates import Releases
-from tests5.bot.screens.kit.shots import Shot, press, start, take
-from tests5.bot.screens.kit.world import ADMIN
 from tests5.kit.host import FakeHost, core_api
 from tests5.kit.neighbour import check_wire, methods_of
 
@@ -58,7 +54,7 @@ async def _panel(p: Pair, *, transit: bool = False, carry: bool = False, mark: s
     `TICK` линк и аплинк шлюза рукопожались за `AGE` с, монитор шлюза замерил хост; часы — на `NOW`. Нужно
     `p.sessions()`. Ответ — слот шлюза `at`."""
     slot = await _joined(p, transit=transit, carry=carry, at=at, allow=allow)
-    await _ticked(p, mark=mark, at=at)
+    await _ticked(p, slot, mark=mark, at=at)
     return slot
 
 
@@ -77,141 +73,115 @@ async def _joined(p: Pair, *, transit: bool = False, carry: bool = False, at: in
         await WP.settled(p, at, slot)
     if carry:
         await WP.alive(p, uplink=True)
-    gw = p.gateways[at]
-    g = gw.world
     if allow:
-        await g.wire(g.admin, firewall_api.Api, "firewall", "allow_add", list(allow))
-        await g.wire(g.admin, firewall_api.Api, "firewall", "enable")
+        await w.wire(w.admin, firewall_api.Api, "firewall", "allow_add", list(allow), to=slot)
+        await w.wire(w.admin, firewall_api.Api, "firewall", "enable", to=slot)
     return slot
 
 
-async def _ticked(p: Pair, *, mark: str = "confirmed", at: int = 0) -> None:
+async def _ticked(p: Pair, slot: int, *, mark: str = "confirmed", at: int = 0) -> None:
     """Вторая половина `_panel`: к такту `TICK` линк и аплинк шлюза `at` рукопожались, монитор замерил хост."""
     w = p.server.world
     gw = p.gateways[at]
-    g = gw.world
     gw.agent.model.mark = mark
     W.at(w, TICK - timedelta(seconds=AGE))
     p.wires[at].beat(p.now())
     W.at(w, TICK)
-    await W.measure(g)
-    await g.wire(g.admin, mon_api.Api, "gw.mon", "refresh")
+    await w.wire(w.admin, health_api.Api, "health", "measure", to=slot)
+    await WP.tick(gw, "gw.mon.tick")
+    await WP.tick(gw, "gw.mon.push")
     W.at(w, NOW)
 
 
-def _shot(sid: str) -> Shot:
-    return Shot(sid, "gateway", (press("gw:panel:"),), None, catalog.load("gateway")[sid][0], me=ADMIN,
-                ready=(start(""),), zone=ZONE)
-
-
-def _started(sid: str) -> Shot:
-    """Панель шлюза первым сообщением `/start` — без шагов до ленты."""
-    return Shot(sid, "gateway", (start(""),), None, catalog.load("gateway")[sid][0], me=ADMIN, zone=ZONE)
-
-
-async def test_a_gateway_carrying_traffic_with_transit_is_what_the_admin_saw(tmp_path, monkeypatch, sockdir):
-    shot = _shot("gw.panel.channel.active")
+async def test_a_gateway_carries_traffic_with_transit(tmp_path, monkeypatch, sockdir):
     async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": Releases()}) as p:
         with p.sessions():
             slot = await _panel(p, transit=True, carry=True)
-            block = await take(shot, p.gateway)
+            row = await p.server.world.wire(p.server.world.admin, slots_api.Api, "slots", "get", slot)
         active = p.server.agent.api("routing").active()
-    assert active.slot == slot
-    catalog.check(shot.role, {shot.id: block})
+    assert active.slot == slot and row.lan_mode
 
 
-async def test_an_unmarked_gateway_online_is_what_the_admin_saw(tmp_path, monkeypatch, sockdir, caplog):
-    shot = _shot("gw.panel.unmarked.online")
+async def test_an_unmarked_gateway_connects(tmp_path, monkeypatch, sockdir, caplog):
     caplog.set_level(logging.INFO)
     async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": Releases()}) as p:
         with p.sessions():
-            await _panel(p, mark="unmarked")
-            block = await take(shot, p.gateway)
+            slot = await _panel(p, mark="unmarked")
             server = p.gateway.agent.api("gw.channel").server()
-    # сервер назвал роль, а панель её не говорит: шлюз, которого сервер не назначил, трафик не несёт
+            assert (await p.server.world.wire(p.server.world.admin, slots_api.Api, "slots", "channel", slot)).online
+            await WP.until("снимок шлюза без пометки дошёл до сервера",
+                           lambda: (snap := p.server.agent.api("slots").snapshot(slot)) is not None
+                           and snap.mark_status == "unmarked")
+    # сервер назвал роль слота после сопряжения
     assert server.role is not None
-    catalog.check(shot.role, {shot.id: block})
     # до команды подключения конфига линка у шлюза нет: сессия канала молча ждёт, а не жалуется на конфиг
     loud = [r.getMessage() for r in caplog.records
             if r.levelno >= logging.WARNING and r.pathname.endswith("gw/channel/client.py")]
     assert loud == []
 
 
-async def test_a_standby_gateway_with_an_entry_filter_is_what_the_admin_saw(tmp_path, monkeypatch, sockdir):
+async def test_a_standby_gateway_accepts_entry_filter_from_server(tmp_path, monkeypatch, sockdir):
     """Второй шлюз пары в резерве: трафик несёт первый (серия удачных тактов обоих), сервер назвал второму роль
     резерва; фильтр входа SSH включён его администратором над списком из двух адресов."""
-    shot = _shot("gw.panel.channel.standby")
     async with pair(tmp_path, monkeypatch, sockdir, gateways=2, nets={"updates": Releases()}) as p:
         with p.sessions():
             slot = await _panel(p, carry=True, at=1, allow=("198.51.100.7", "203.0.113.0/24"))
-            block = await take(shot, p.gateways[1])
+            w = p.server.world
+            found = await w.wire(w.admin, firewall_api.Api, "firewall", "filter", to=slot)
+            assert found.enabled and len(found.allow) == 2
         active = p.server.agent.api("routing").active()
         local = p.gateways[1].agent.model.local
     assert active.slot is not None and active.slot != slot
     assert local.ssh_filter is True and len(local.ssh_allow or ()) == 2
-    catalog.check(shot.role, {shot.id: block})
 
 
-async def _seen(p: Pair, at: int = 0) -> None:
-    """Администратор писал боту шлюза `at` — отметка «диалог открыт» с этим ботом (его номер — из токена)."""
-    g = p.gateways[at].world
-    await W.seen(g, g.admin, "Admin", bot=p.gateways[at].bot.token.split(":", 1)[0])
-
-
-UPDATING = (_shot("gw.panel.upd"), _started("gw.panel.start.update"))
-
-
-@pytest.mark.parametrize("shot", UPDATING, ids=[s.id for s in UPDATING])
-async def test_a_gateway_taking_the_server_update_command_is_what_the_admin_saw(shot, tmp_path, monkeypatch,
+async def test_a_gateway_taking_the_server_update_command_is_accepted(tmp_path, monkeypatch,
                                                                                 sockdir):
     """Сервер нашёл новый выпуск, администратор начал ход набора, такт набора отдал команду шлюзу — шлюз её
-    принял и проверяет; сессии канала закрыты до снимка. Ступень шлюз не ставит: долгая задача обновления на
-    стенде не идёт, команда остаётся в проверках. Администратор шлюза уже писал его боту — уведомление о первом
-    документе сервера дошло до снимка, а не ждёт его первого слова в ленте."""
+    принял и проверяет; сессии канала закрыты после принятия. Ступень шлюз не ставит: долгая задача обновления на
+    стенде не идёт, команда остаётся в проверках. Состояние команды проверяется также на сервере."""
     releases = U.Releases()
     async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": releases}) as p:
         with p.sessions():
-            await _panel(p)
+            slot = await _panel(p)
             await U.fleet(p, releases)
-        await _seen(p)
-        block = await take(shot, p.gateway)
+            w = p.server.world
+            row = await w.wire(w.admin, updates_api.Api, "updates", "gateway", slot)
+            assert row is not None and row.step is not None and row.step.target.lstrip("v") == U.TARGET
         upd = p.gateway.agent.api("gw.upd").state()
         online = p.gateway.agent.api("gw.channel").state().online
     assert (upd.state, upd.target, upd.prev, online) == ("checking", U.TARGET, VERSION, False)
-    catalog.check(shot.role, {shot.id: block})
 
 
-async def test_a_gateway_back_on_its_version_after_a_silent_update_is_what_the_admin_saw(tmp_path, monkeypatch,
+async def test_a_gateway_returns_to_its_version_after_a_silent_update(tmp_path, monkeypatch,
                                                                                          sockdir):
     """Шлюз принял команду хода, прошёл проверки и отдал ступень установщику; установщик перезапустил роль, новый
     процесс за окно сторожа не отметился, и сторож вернул прежнюю версию. Роль шлюза поднята заново над той же
     базой: по первому слову сервера в сессии команда доводится до «откатился молча», сервер получает ответ; монитор
-    нового процесса замерил хост к такту. Сессии закрыты до снимка. Сервер называет шлюзу своего бота словом роли,
-    и чат бота сервера на панели — ссылка на него."""
-    shot = _shot("gw.panel.upd_failed")
+    нового процесса замерил хост к такту. Сессии закрыты до снимка. Итог сервер видит в ходе набора."""
     releases = U.Releases()
     async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": releases},
                     gateway_nets={"updates": releases}) as p:
         with p.sessions(U.RUN):
-            await _joined(p)
+            slot = await _joined(p)
             await U.fleet(p, releases, gateway=None)     # проверки идут сразу: ждём ступени, а не «проверяю»
             await U.staged(p)
         await U.rolled_back(p)
         with p.sessions(U.RUN):
             await U.answered(p)
-            await _ticked(p)
-        await _seen(p)
-        block = await take(shot, p.gateway)
+            w = p.server.world
+            row = await w.wire(w.admin, updates_api.Api, "updates", "gateway", slot)
+            assert row is not None and row.step is not None and row.step.state == "rolled_back"
+            await _ticked(p, slot)
         upd = p.gateway.agent.api("gw.upd").state()
         taken = list(p.installers[0].taken)
     assert (upd.state, upd.why, upd.target, upd.prev) == ("rolled_back", "silent", U.TARGET, VERSION)
     assert [v for v, _hold in taken] == [U.TARGET]
-    catalog.check(shot.role, {shot.id: block})
 
 
 async def test_the_restarted_gateway_role_keeps_its_base_and_slot(tmp_path, monkeypatch, sockdir):
-    """Перезапуск роли шлюза — тот же каталог и база: подключение к серверу, администратор и пометка «диалог
-    открыт» переживают его, новый процесс снова выходит на связь с сервером в той же роли слота."""
+    """Перезапуск роли шлюза — тот же каталог и база: подключение к серверу, администратор из документа переживает
+    его, новый процесс снова выходит на связь с сервером в той же роли слота."""
     async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": Releases()}) as p:
         with p.sessions():
             slot = await _panel(p)
@@ -221,6 +191,9 @@ async def test_the_restarted_gateway_role_keeps_its_base_and_slot(tmp_path, monk
             await WP.until("шлюз после перезапуска на связи с сервером",
                            lambda: p.gateway.agent.api("gw.channel").state().online)
             role = p.gateway.agent.api("gw.channel").server().role
+            admin = p.gateway.agent.api("identity").admin()
+            assert admin is not None and admin.chat is not None
+            assert admin.chat.subject == str(p.server.world.admin)
         after = p.gateway.agent
         version = p.server.agent.api("slots").channel(slot).version     # роль сервера отвечает, пока пара жива
     assert after is not before and before.stopped
@@ -304,7 +277,6 @@ def test_the_binding_unit_is_absent_until_the_join_installs_it():
     assert _env_put(GatewayHost(), GwEnv(lan_mode=True)).changed is True
 
 
-
 # ── документ до полной обвязки сопряжения ───────────────────────────────────
 async def _keyed(p: Pair) -> tuple[int, object]:
     """Сопряжение до фазы `keyed`: код принят, сервер переключил сторону, шлюз закрепил постоянные ключи; такт
@@ -385,6 +357,3 @@ async def test_a_failed_plumbing_is_set_again_by_the_tick_and_after_a_restart(tm
             assert term.progress().phase == "keyed"
             await WP.tick(p.gateway, "gw.join.finish")
             await _done(p, slot, term)
-
-SHOTS = (_shot("gw.panel.channel.active"), _shot("gw.panel.unmarked.online"),   # для потолка «эталон без сценария»
-         _shot("gw.panel.channel.standby"), _shot("gw.panel.upd_failed"), *UPDATING)

@@ -20,8 +20,7 @@
    привете — снова (пока связи не было, пояс могли сменить);
 8. диспетчер роли и опрос (`tg/poll.py`), затем показ профиля бота (`display.py`) своей задачей — только когда
    Telegram назвал бота: без сети каждый запрос показа ждал бы своих попыток соединения, а опрос — их всех;
-9. суточные такты бота (`ticks.py`) своими задачами при опросе: снимки и «Скрыть» после полуночи у обеих
-   установок, имена аккаунтов — только у сервера (привязки администратора шлюза называет сервер);
+9. суточные такты бота (`ticks.py`) своими задачами при опросе: снимки и «Скрыть» после полуночи, имена аккаунтов;
 10. цикл очереди событий (`events/loop.py`) своей задачей при опросе: без бота Telegram слать некуда — строки
    ждут у агента по своим срокам, срочное уходит его письмом;
 11. на каждом привете агента (и после первого — явно: крюки, поставленные после старта, его не видят): номер
@@ -254,17 +253,15 @@ def _deferred(stats: object) -> bool:
     return isinstance(stats, dict) and int(stats.get("later") or 0) > 0
 
 
-def _ticks(role: str, bot: Bot, db: Db, link: Link) -> list[Any]:
-    """Суточные такты установки: снимки и «Скрыть» — у обеих (с одним повтором отложенного), имена аккаунтов — у
-    сервера (без повтора)."""
+def _ticks(bot: Bot, db: Db, link: Link) -> list[Any]:
+    """Суточные такты установки: снимки и «Скрыть» (с одним повтором отложенного), имена аккаунтов (без повтора)."""
     from awgbot.bot import names, ticks
     from awgbot.bot.lists.msgs import heal
 
     async def snaps(now: Any, tz: Any) -> dict[str, int]:
         return await heal.nightly(bot, db, now=now, tz=tz)
     out = [ticks.Daily("listsnap", SNAP_AT, SNAP_SPREAD_S, SNAP_STARTUP, snaps, again=_deferred, retry=SNAP_RETRY)]
-    if role == "server":
-        out.append(names.tick(bot, link))
+    out.append(names.tick(bot, link))
     return out
 
 
@@ -354,9 +351,9 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
             poller = poll.Poller(dp, bot, pause=pause)
             poller.start()
             if info.ok:
-                aside(display.show(bot, db, display.wanted(role, conf or display.CONF_DIR), version.current(),
+                aside(display.show(bot, db, display.read(conf or display.CONF_DIR), version.current(),
                                    info.bot_id))
-            for daily in _ticks(role, bot, db, link):
+            for daily in _ticks(bot, db, link):
                 aside(ticks.run(daily, zone=lambda: msgs.zone(db), now=msgs.utc_now))
             queue = events_loop.Loop(link, bot, db, pace=tg_pace.of(bot), forget=gate.forget,
                                      rezone=lambda: _zone(settings, db, strict=True), username=_last_name(port),

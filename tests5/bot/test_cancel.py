@@ -79,7 +79,7 @@ async def test_cancel_to_a_kind_without_a_screen_shows_the_main(sockdir, monkeyp
         assert s.tg.names()[-1] == "editMessageText"
 
 
-@pytest.mark.parametrize("word", ["server", "gateway"])
+@pytest.mark.parametrize("word", ["server"])
 def test_cancel_stands_before_home_and_the_sections(word):
     names = [r.name for r in routers.routers_for(word, lambda *a, **k: None)]
     assert names.index("cancel") < names.index("home")

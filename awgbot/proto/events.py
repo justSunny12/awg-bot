@@ -87,7 +87,6 @@ evt_gateway_cfg_applied: Final = "evt_gateway_cfg_applied"
 evt_gateway_cfg_rejected: Final = "evt_gateway_cfg_rejected"
 evt_gateway_config_drift: Final = "evt_gateway_config_drift"
 evt_gateway_config_drift_cleared: Final = "evt_gateway_config_drift_cleared"
-evt_gateway_copy_relay: Final = "evt_gateway_copy_relay"
 evt_gateway_followed: Final = "evt_gateway_followed"
 evt_gateway_heard: Final = "evt_gateway_heard"
 evt_gateway_installed: Final = "evt_gateway_installed"
@@ -155,7 +154,6 @@ evt_softwareUpdate_prev_data_dropped: Final = "evt_softwareUpdate_prev_data_drop
 evt_softwareUpdate_rolled_back: Final = "evt_softwareUpdate_rolled_back"
 
 # ── backup ────────────────────────────────────────────────────────────────────
-evt_backup_copy_relayed: Final = "evt_backup_copy_relayed"
 evt_backup_done: Final = "evt_backup_done"
 evt_backup_gateway_back: Final = "evt_backup_gateway_back"
 evt_backup_gateway_not_back: Final = "evt_backup_gateway_not_back"
@@ -235,7 +233,6 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_cfg_rejected: (),
     evt_gateway_config_drift: (),
     evt_gateway_config_drift_cleared: (),
-    evt_gateway_copy_relay: ("done", "failed"),
     evt_gateway_followed: ("up", "down"),
     evt_gateway_heard: (),
     evt_gateway_installed: (),
@@ -295,7 +292,6 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_softwareUpdate_not_applied: (),
     evt_softwareUpdate_prev_data_dropped: (),
     evt_softwareUpdate_rolled_back: (),
-    evt_backup_copy_relayed: (),
     evt_backup_done: (),
     evt_backup_gateway_back: (),
     evt_backup_gateway_not_back: ("empty_server", "same_link"),

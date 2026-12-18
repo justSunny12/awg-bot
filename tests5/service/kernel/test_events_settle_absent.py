@@ -24,7 +24,7 @@ def st(tmp_path):
 def test_a_row_given_before_the_adapter_went_away_is_accepted_and_not_given_again(st):
     st.emit(RESULT)
     (event,) = st.api.wait("telegram", timeout_s=0).events
-    st.presence.is_own = False                      # адаптер выключен: своего канала нет
+    st.dialog.now = None                      # адаптер выключен: своего канала нет
     assert st.api.ack("telegram", [event.seq]) == 1, "исход выданной строки не принят при выключенном адаптере"
-    st.presence.is_own = True
+    st.dialog.now = _make.ADAPTER
     assert st.api.wait("telegram", timeout_s=0).events == (), "принятая строка выдана второй раз"

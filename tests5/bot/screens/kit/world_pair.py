@@ -2,7 +2,6 @@
 
     async with pair(tmp_path, monkeypatch, sockdir) as p:
         await world_admin.base(p.server.world)
-        await world_gw.admin(p.gateway.world)
         with p.sessions():
             slot = await join(p)                   # команда → терминал шлюза → код → смена ключей → документ
 

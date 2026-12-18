@@ -38,7 +38,7 @@ async def _connect(path: str, ui: FakeUi):
 
 
 @pytest.mark.parametrize("role", ["server", "gateway"])
-async def test_the_agent_process_comes_up_over_the_host_service_and_serves_the_bot(role, tmp_path, sockdir,
+async def test_the_agent_process_comes_up_over_the_host_service(role, tmp_path, sockdir,
                                                                                    monkeypatch):
     Journal(monkeypatch, jobs_run=True)
     monkeypatch.setattr("awgbot.agent.slots.channel.transport.Tcp.listen", lambda self, addr, port: _make._Silent())
@@ -61,24 +61,34 @@ async def test_the_agent_process_comes_up_over_the_host_service_and_serves_the_b
     try:
         await until(lambda: os.path.exists(conf.sock) or agent.done(), "сокет агента")
         assert not agent.done(), agent.result()
-        peer, reading = await _connect(conf.sock, FakeUi(4242, "Alpha"))
-        welcome = await peer.hello()
-        assert welcome.caps == (*roles.ORDER[role], role), "привет называет не модули роли"
-        one = built[0]
-        channel = one.of("channels.telegram").api
-        await until(lambda: channel.adapter().on, "адаптер канала")
-        assert (channel.adapter().number, channel.adapter().name) == (4242, "Alpha")
+        if role == "gateway":
+            assert built[0].ui is None
+            with pytest.raises(RemoteError):
+                peer, reading = await _connect(conf.sock, FakeUi())
+                try:
+                    await peer.hello()
+                finally:
+                    peer.shut()
+                    await asyncio.gather(reading, return_exceptions=True)
+        else:
+            peer, reading = await _connect(conf.sock, FakeUi(4242, "Alpha"))
+            welcome = await peer.hello()
+            assert welcome.caps == (*roles.ORDER[role], role), "привет называет не модули роли"
+            one = built[0]
+            channel = one.of("channels.telegram").api
+            await until(lambda: channel.adapter().on, "адаптер канала")
+            assert (channel.adapter().number, channel.adapter().name) == (4242, "Alpha")
 
-        internal = next(op for op, rule in sorted(one.rules.items()) if not rule.roles and not rule.anyone
-                        and op.rpartition(".")[2] in one.served.get(op.rpartition(".")[0], ()))
-        with pytest.raises(RemoteError) as e:
-            await peer.call(internal, {}, actor="telegram:4242")
-        assert e.value.name == "unknown_op", f"{internal}: {e.value.name}"
-        assert await peer.call("access.whoami", {}, actor="telegram:4242") is not None
+            internal = next(op for op, rule in sorted(one.rules.items()) if not rule.roles and not rule.anyone
+                            and op.rpartition(".")[2] in one.served.get(op.rpartition(".")[0], ()))
+            with pytest.raises(RemoteError) as e:
+                await peer.call(internal, {}, actor="telegram:4242")
+            assert e.value.name == "unknown_op", f"{internal}: {e.value.name}"
+            assert await peer.call("access.whoami", {}, actor="telegram:4242") is not None
 
-        peer.shut()
-        await asyncio.gather(reading, return_exceptions=True)
-        await until(lambda: isinstance(one.ui.get(), telegram_serves.NoUi), "снятие исполнения порта")
+            peer.shut()
+            await asyncio.gather(reading, return_exceptions=True)
+            await until(lambda: isinstance(one.ui.get(), telegram_serves.NoUi), "снятие исполнения порта")
     finally:
         stop.set()
         await asyncio.wait_for(asyncio.gather(agent, return_exceptions=True), 3 * main.TASK_STOP_S)

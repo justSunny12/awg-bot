@@ -3,12 +3,9 @@
     mon = gwmon_build.build(base, host=gwmon_core.Core(host), gwhost=gw_host.api, channel=gw_channel.api,
                             sshaccess=gw_sshaccess.api, lan=gw_lan.api, own=gw_own.api, svc=gw_svc.api,
                             cfg=gw_cfg.api, keep=gw_keep.api, health=health.api,
-                            updates=updates.api, telegram=telegram.api, identity=identity.api)
-    presence.put(gwmon_serves.Presence(mon.api))     # порт `notify.eventq.Presence`
+                            updates=updates.api)
 
-Ответ — один `Built` (`gw.mon`, договор `api.Api`, исполнитель `ops.Mon`). Порты нижних модулей исполняет
-`serves.py` — классы строятся только над `Api` этой сборки (над чужим объектом — `AssemblyError`). Своих портов у
-модуля нет.
+Ответ — один `Built` (`gw.mon`, договор `api.Api`, исполнитель `ops.Mon`). Портов у модуля нет.
 
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста: `host.awg_gen` — тег собранного модуля AWG;
@@ -18,7 +15,7 @@
   штамп договора линка `contract` для снимка, `link`), `channel` (`traffic`, `server`, `snapshot_put`),
   `sshaccess` (`follow`, `forget_static`), `lan` (`observe`), `own` (`observe`, `tick`), `svc` (`observe`, `scan`),
   `cfg` (`prints`, `tick`), `keep` (`tick`), `health` (`hardware`, `awg_module`, `alert_streak`,
-  `boot`), `updates` (`installed`), `telegram` (`adapter`), `identity` (`admin`);
+  `boot`), `updates` (`installed`);
   секретных чтений `gwhost` (`link_conf`) модуль не делает;
 - `dial` — сеть наружу пробы выхода: TCP-соединение `(адрес, порт, срок в секундах)`, не вышло — `OSError`; срок —
   `model.EGRESS_PROBE_S`; к нескольким целям — разом (потоками), ответ — первая удачная; по умолчанию —
@@ -51,7 +48,7 @@
   `MIN_WAKE_GAP_S` (= `model.PUSH_GAP_S`); замер (такт и «обновить сейчас») будит его сам в конце, при любом исходе,
   «🚑 Восстановить» — тоже сам (`Timer.wake`), в том числе при отказе.
   Свежий снимок — `gw.channel.snapshot_put` (пустая дельта не уходит — решает канал);
-- действия после доставки `gw.mon.streak_armed` / `gw.mon.streak_disarmed` (оба `Ack.eager`);
+- действия после доставки `gw.mon.streak_armed` / `gw.mon.streak_disarmed`;
 Шагов старта, долгих задач и замечаний нет.
 
 Ключи состояния — `st_gw_mon` (`health`, `series:<серия>`). Память процесса — улики выхода наружу, кэш статики
@@ -64,7 +61,6 @@ import socket
 import time
 from typing import Callable
 
-from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.gw.cfg import api as cfg_api
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.host import api as gwhost_api
@@ -84,7 +80,6 @@ from awgbot.agent.gw.own import api as own_api
 from awgbot.agent.gw.sshaccess import api as sshaccess_api
 from awgbot.agent.gw.svc import api as svc_api
 from awgbot.agent.health import api as health_api
-from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.wiring import Base, Built
 from awgbot.agent.updates import api as updates_api
 from awgbot.common import net4
@@ -109,14 +104,13 @@ def _dial(host: str, port: int, timeout: float) -> None:
 def build(base: Base, *, host: Host, gwhost: gwhost_api.Api, channel: channel_api.Api,
           sshaccess: sshaccess_api.Api, lan: lan_api.Api, own: own_api.Api, svc: svc_api.Api,
           cfg: cfg_api.Api, keep: keep_api.Api, health: health_api.Api,
-          updates: updates_api.Api, telegram: telegram_api.Api, identity: identity_api.Api,
+          updates: updates_api.Api,
           dial: Dial = _dial, monotonic: Callable[[], float] = time.monotonic,
           hostname: Callable[[], str] = socket.gethostname,
           spread: Callable[[float], float] = jitter) -> Built[Api]:
     store = Store(base.kernel, clock=base.clock, strict=base.strict)
     near = Near(gwhost=gwhost, channel=channel, sshaccess=sshaccess, lan=lan, own=own, svc=svc,
-                cfg=cfg, keep=keep, health=health, updates=updates, telegram=telegram,
-                identity=identity)
+                cfg=cfg, keep=keep, health=health, updates=updates)
     ctx = Ctx(near=near, host=host, store=store, conf=base.conf, clock=base.clock, events=base.events,
               timer=base.timer, egress=Egress(conf=base.conf, dial=dial, monotonic=monotonic, spread=spread),
               static=Static(host=host, health=health, monotonic=monotonic), hostname=hostname)

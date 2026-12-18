@@ -3,9 +3,6 @@ from __future__ import annotations
 
 from awgbot.agent.access import build as access_build, model as access_model
 from awgbot.agent.access import needs as access_needs, serves as access_serves
-from awgbot.agent.channels.telegram import api as telegram_api, build as telegram_build
-from awgbot.agent.channels.telegram import serves as telegram_serves
-from awgbot.agent.channels.telegram._host import core as telegram_core
 from awgbot.agent.gw.calls import part as calls_part
 from awgbot.agent.gw.cfg import build as cfg_build, serves as cfg_serves
 from awgbot.agent.gw.channel import build as channel_build, needs as channel_needs
@@ -15,7 +12,7 @@ from awgbot.agent.gw.join import build as join_build, needs as join_needs, serve
 from awgbot.agent.gw.keep import build as keep_build, serves as keep_serves
 from awgbot.agent.gw.lan import build as lan_build, serves as lan_serves
 from awgbot.agent.gw.lan._host import core as lan_core
-from awgbot.agent.gw.mon import build as mon_build, serves as mon_serves
+from awgbot.agent.gw.mon import build as mon_build
 from awgbot.agent.gw.mon._host import core as mon_core
 from awgbot.agent.gw.notes import part as notes_part
 from awgbot.agent.gw.own import build as own_build, serves as own_serves
@@ -30,8 +27,8 @@ from awgbot.agent.health import build as health_build
 from awgbot.agent.health._host import core as health_core
 from awgbot.agent.identity import build as identity_build, needs as identity_needs, serves as identity_serves
 from awgbot.agent.kernel.host import HostClient
-from awgbot.agent.kernel.wiring import Base, Bind, Built, Plug, Solo, Writes
-from awgbot.agent.notify.eventq import build as eventq_build, needs as eventq_needs
+from awgbot.agent.kernel.wiring import Base, Bind, Built, Solo, Writes
+from awgbot.agent.notify.eventq import build as eventq_build
 from awgbot.agent.roles import Assembled, Site, _apis, _based, _models, _served, defs
 from awgbot.agent.settings import build as settings_build, model as settings_model
 from awgbot.agent.settings import needs as settings_needs, serves as settings_serves
@@ -45,7 +42,7 @@ from awgbot.common import dnsauth
 def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     """Шлюз: те же конструкторы общих модулей, пары нет — `writes.put(Solo())`.
     Порты пары — исполнения «пары нет» их владельцев. У очереди событий нет почтальона.
-    Адаптер Telegram может быть выключен. Перезапуска агента после сопряжения нет."""
+    Перезапуска агента после сопряжения нет."""
     found = defs("gateway")
     of = _based(base, site.queue)                        # основание модуля: выпуск только своих событий
     rules = access_model.table(_apis(found))
@@ -62,20 +59,13 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     settings = settings_build.build(of("settings"), declared=settings_model.collect(_models(found)), owners=owners,
                                     table=site.files, root=site.conf_dir, changed=site.setting_changed,
                                     fed=gwchan_doc.WATCH_KEYS)
-    mailer: Bind[eventq_needs.Mailer] = Bind("notify.eventq.mailer")
-    presence: Bind[eventq_needs.Presence] = Bind("notify.eventq.presence")
-    dialog: Bind[eventq_needs.Dialog] = Bind("notify.eventq.dialog")
-    eventq = eventq_build.build(of("notify.eventq"), queue=site.queue, mailer=mailer, presence=presence, dialog=dialog,
-                                identity=identity.api)
-    ui: Plug[telegram_api.Ui] = Plug(telegram_serves.NoUi())
-    # восстановления копии у шлюза нет — частям интерфейса ждать бота неоткуда: каталога ожидания нет
-    telegram = telegram_build.build(of(telegram_build.NAME), host=telegram_core.Core(host), ui=ui, ui_dir=None)
+    eventq = eventq_build.build(of("notify.eventq"), queue=site.queue, identity=identity.api)
     health = health_build.build(of("health"), host=health_core.Core(host))
     # слотов, маршрутизации и переезда у шлюза нет — «нет» по месту, не умолчанием сборки; сессию с сервером для
     # уборки снимка знает канал, который собирается позже, — порт поздней привязкой
     sweep: Bind[updates_needs.SweepGate] = Bind("updates.sweep")
     updates = updates_build.build(of("updates"), host=updates_core.Core(host, site.data_dir), net=GitHub(), slots=None,
-                                  routing=None, migration=None, telegram=telegram.api, sweep=sweep)
+                                  routing=None, migration=None, telegram=None, sweep=sweep)
     gw_host, peers = gwhost_build.build(of("gw.host"), host=gwhost_core.Core(host), net=dnsauth.Names())
     parts: Bind[tuple[channel_needs.Part, ...]] = Bind("gw.channel.parts")
     channel = channel_build.build(of("gw.channel"), host=gw_host.api, updates=updates.api, parts=parts)
@@ -101,8 +91,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     calls = calls_part.Part(channel=channel.api, identity=identity.api, seat=calls_seat)
     mon = mon_build.build(of("gw.mon"), host=mon_core.Core(host), gwhost=gw_host.api, channel=channel.api,
                           sshaccess=gw_ssh.api, lan=lan.api, own=own.api, svc=svc.api, cfg=cfg.api,
-                          keep=keep.api, health=health.api, updates=updates.api,
-                          telegram=telegram.api, identity=identity.api)
+                          keep=keep.api, health=health.api, updates=updates.api)
 
     # ── привязка портов нижних: исполнения — классы serves.py верхних; пары нет — исполнения владельцев ──
     writes.put(Solo())
@@ -111,8 +100,6 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     invites.put(identity_serves.NoCompletes())
     handovers.put(identity_serves.NoCompletes())
     admin_profile.put(identity_serves.NoAdminProfile())
-    presence.put(mon_serves.Presence(mon.api))
-    dialog.put(telegram_serves.Dialog(telegram.api))
     parts.put((lan_serves.Part(lan.api), own_serves.Part(own.api), svc_serves.Part(svc.api),
                rekey_serves.Part(rekey.api), join_serves.Part(join.api), cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api),
                notes, calls))
@@ -120,11 +107,11 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     sweep.put(upd_serves.SweepGate(upd.api))
     join_past.put((cfg_serves.Past(cfg.api),))
     built: tuple[Built[object], ...] = (
-        access, identity, settings, eventq, telegram, health, updates,
+        access, identity, settings, eventq, health, updates,
         gw_host, peers, channel, gw_ssh, sshaccess, firewall, lan, own, svc, rekey, join, cfg, keep, upd,
         mon)
     owners.put(settings_serves.Owners.of(built))
-    return Assembled("gateway", base, built, rules, _served(found, "gateway"), writes, ui,
+    return Assembled("gateway", base, built, rules, _served(found, "gateway"), writes, None,
                      access_build.guard(access), calls=calls_seat)
 
 

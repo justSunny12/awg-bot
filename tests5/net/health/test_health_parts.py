@@ -71,14 +71,13 @@ def test_a_refused_read_skips_only_that_unit(tmp_path):
     assert _parts(tmp_path, host) == [{"units": "awg-agent, awg-bot", "states": "disabled, disabled"}]
 
 
-@pytest.mark.parametrize("role", ["server", "gateway"])
-def test_a_bot_switched_off_with_its_adapter_is_no_remark(tmp_path, role):
+def test_a_bot_switched_off_with_its_adapter_is_no_remark(tmp_path):
     """Нет своего бота — юнит бота остановлен и выключен: так и задумано, жаловаться не на что."""
-    assert _parts(tmp_path, _host(bot=STOPPED_OFF), role) == []
+    assert _parts(tmp_path, _host(bot=STOPPED_OFF)) == []
 
 
 def test_a_running_bot_off_autostart_is_a_remark(tmp_path):
-    got = _parts(tmp_path, _host(bot=UnitState("active", "disabled", "success")), "gateway")
+    got = _parts(tmp_path, _host(bot=UnitState("active", "disabled", "success")))
     assert got == [{"units": "awg-bot", "states": "disabled"}]
 
 
@@ -87,3 +86,9 @@ def test_all_three_parts_are_asked(tmp_path):
     _parts(tmp_path, host)
     asked = [c["name"] for c in host.calls_of("unit.state")]
     assert sorted(asked) == ["awg-agent.service", "awg-bot.service", "awg-core.service"]
+
+
+def test_gateway_checks_only_its_own_parts(tmp_path):
+    host = _host(bot=UnitState("active", "disabled", "success"))
+    assert _parts(tmp_path, host, "gateway") == []
+    assert [c["name"] for c in host.calls_of("unit.state")] == ["awg-core.service", "awg-agent.service"]

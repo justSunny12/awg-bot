@@ -21,21 +21,9 @@ class Mailer(Protocol):
         не сразу (пусто — сразу). Ответ — ушло ли."""
 
 
-class Presence(Protocol):
-    """Порт: положение интерфейса установки — для очереди ядра (`Events.own_channel_by(own)`, шаг
-    старта `notify.eventq.channel`). Сервер — `eventq/serves.py::Always` (свой канал есть всегда:
-    адаптера может не быть — «настроить позже», события ждут по срокам); шлюз —
-    `gw/mon/serves.py::Presence` (два положения шлюза — шапка `gw/mon/api.py`). Почему порт: факт
-    знает модуль выше (адаптер Telegram и открытый диалог), а очередь спрашивает его при каждом выпуске."""
-
-    def own(self) -> bool:
-        """Свой канал есть: адаптер включён и администратор открыл диалог с нынешним ботом. Ложь —
-        действия «после доставки» с `eager` исполняются при выпуске."""
-
-
 class Dialog(Protocol):
     """Порт: нынешний адаптер интерфейса — для правила «диалог открыт» (`wait`, `waiting`). Исполнение —
-    `channels/telegram/serves.py::Dialog` во всех ролях (по `channels.telegram.adapter()`). Почему порт:
+    `channels/telegram/serves.py::Dialog` на сервере (по `channels.telegram.adapter()`). Почему порт:
     адаптер знает модуль выше, а очередь спрашивает его при каждой выдаче строк."""
 
     def adapter(self) -> Adapter | None:

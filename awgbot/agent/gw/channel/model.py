@@ -52,26 +52,6 @@ class Traffic:
 MSG_OVERHEAD: Final = 200
 
 
-# отказы входа `backup_relay`: failed{why}. big — больше предела передачи `wire.gwchan.relay.MAX_BYTES`; empty — файл
-# пуст; foreign — не наш файл (бот молчит). Связи нет — `unavailable{why: offline}`: причина пройдёт сама
-RelayWhy = Literal["big", "empty", "foreign"]
-# исход принятой передачи — поле `reason` события `evt_gateway_copy_relay.failed`: cut — связь оборвалась посреди
-# передачи (ушло не всё); no_answer — все части ушли, а ответа сервера нет (срок `RELAY_WAIT_S` от последней части
-# вышел или сессия кончилась): сервер мог успеть принять копию и задать вопрос в чате своего бота; refused — сервер
-# отказал (поле `code` — его код `wire.gwchan.reasons.RstWhy`)
-RelayEnd = Literal["cut", "no_answer", "refused"]
-RELAY: Final = "relay"                           # busy{why}: одна передача за раз
-OFFLINE: Final = "offline"                       # unavailable{why}: сессии с сервером нет
-
-
-@dataclass(frozen=True)
-class Relay:
-    """Передача копии серверу идёт: части уходят (`sending`) либо все ушли и ждётся ответ сервера (`answer`);
-    `since` — момент приёма передачи."""
-    phase: Literal["sending", "answer"]
-    since: Moment
-
-
 # доставки сервера, которые можно просить повторить: свои списки и записи сервисов соседей (фиды VPN-транзита — нет:
 # слова, которым шлюз попросил бы их снова, в проводе нет; фиды доезжают со следующей сверкой сервера)
 Delivery = Literal["own", "peer_svc"]
@@ -88,7 +68,6 @@ def broken_of(detail: str) -> Broken:
     return "no_space" if word == "ENOSPC" else "read_only" if word == "EROFS" else "io"
 
 
-RELAY_WAIT_S: Final = 180                        # ответ сервера на переданную копию — от ухода последней части
 RETRY_AFTER_S: Final = 600                       # просить повтор доставки — отказ стоит дольше и с прошлой просьбы прошло
 QUEUE_PER_KIND: Final = 8                        # слов, которые обязаны дойти, — не больше на вид
 # паузы переподключения (со сдвигом ±40 %): короткие — сервер, вернувшийся после остановки, застаёт шлюз в паузе
@@ -103,6 +82,6 @@ PROBE_QUIET_S: Final = 300
 PONG_S: Final = 60
 SETTINGS: Final = ()
 
-__all__ = ["Broken", "Delivery", "LINK_GONE_S", "MSG_OVERHEAD", "OFFLINE", "PONG_S", "PROBE_QUIET_S",
-           "QUEUE_PER_KIND", "RELAY", "RELAY_WAIT_S", "RETRY_AFTER_S", "Relay", "RelayEnd", "RelayWhy", "Role",
+__all__ = ["Broken", "Delivery", "LINK_GONE_S", "MSG_OVERHEAD", "PONG_S", "PROBE_QUIET_S",
+           "QUEUE_PER_KIND", "RETRY_AFTER_S", "Role",
            "SESSION_PAUSES_S", "SETTINGS", "Server", "State", "Traffic", "broken_of"]

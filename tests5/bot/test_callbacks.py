@@ -44,7 +44,6 @@ SCHEMA: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "GwMarkCB": ("gwm", ":", ("action", "device_id", "slot")),
     "GwSlotCB": ("gws", ":", ("action", "slot", "val")),
     "PageCB": ("pg", "|", ("screen", "ref", "page", "back")),
-    "GwCB": ("gw", ":", ("action", "val")),
     "ListCB": ("ls", ":", ("kind", "ref", "key", "new")),
 }
 
@@ -55,7 +54,7 @@ def _classes() -> dict[str, type[CallbackData]]:
 
 
 def _lines() -> list[str]:
-    return [ln for ln in FIXTURE.read_text(encoding="utf-8").splitlines() if ln and not ln.startswith("#")]
+    return [ln for ln in FIXTURE.read_text(encoding="utf-8").splitlines() if ln and not ln.startswith(("#", "gw:"))]
 
 
 def _by_prefix() -> dict[str, type[CallbackData]]:
@@ -77,7 +76,7 @@ def test_prefixes_are_unique():
 
 def test_the_snapshot_is_not_empty_and_has_no_reserve_lines():
     lines = _lines()
-    assert len(lines) > 700 and len(lines) == len(set(lines))
+    assert len(lines) > 650 and len(lines) == len(set(lines))
     assert not [ln for ln in lines if ln.startswith(("rsv:", "pa:"))]
     # каждый класс, чьи кнопки есть на эталонах, представлен в снимке
     seen = {re.split(r"[:|]", ln, maxsplit=1)[0] for ln in lines}
@@ -131,4 +130,4 @@ def test_data_longer_than_64_bytes_refuses_to_pack():
     with pytest.raises(ValueError):
         callbacks.SetCB(sec="s", act="do", key="k" * (65 - len("set:s:do::"))).pack()
     with pytest.raises(ValueError):
-        callbacks.GwCB(action="ssh", val="й" * 30).pack()
+        callbacks.SetCB(sec="settings", val="é" * 30).pack()

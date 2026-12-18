@@ -18,19 +18,16 @@ from typing import Any, AsyncIterator
 import pytest
 
 from awgbot.agent.gw.channel.model import State
-from awgbot.agent.updates import api as updates_api
+from awgbot.agent.identity.model import BindingRef
 from awgbot.proto import release as own_release
 from awgbot.proto.errors import ApiError
 from tests5.bot.screens.kit import proc_role
-from tests5.bot.screens.kit import world_gw as GW
-from tests5.bot.screens.kit.agent import LINE, VERSION, Codes
-from tests5.bot.screens.kit.bot import connect
+from tests5.bot.screens.kit.agent import LINE, VERSION
 from tests5.bot.screens.kit.clockfile import WorldClock
 from tests5.bot.screens.kit.host_gw import ANSWERS, HOST, GatewayHost
 from tests5.bot.screens.kit.link import LinkDir
 from tests5.bot.screens.kit.proc import RoleError
 from tests5.bot.screens.kit.remote import RemoteAgent, launch
-from tests5.bot.screens.kit.world import World
 from tests5.bot.screens.kit.world_updates import Releases
 
 HERE = __name__
@@ -63,17 +60,6 @@ async def gateway(tmp_path: Path, sockdir: str, monkeypatch: pytest.MonkeyPatch)
     await remote.down()                  # перезапущенную роль останавливает сам тест
 
 
-async def test_the_bot_hears_the_release_of_the_role_process_not_of_the_test_process(gateway, tmp_path):
-    bot = await connect(gateway.path, tmp_path / "gw", gateway.clock)
-    try:
-        w = World(gateway, bot.link, gateway.clock)
-        await GW.admin(w)
-        got = await w.wire(w.admin, updates_api.Api, "updates", "installed")
-        await w.wire(w.admin, updates_api.Api, "updates", "check")
-    finally:
-        await bot.close()
-    assert (got.version, own_release.VERSION) == (NEW, VERSION)
-    assert gateway.nets["updates"].asked, "сетевой порт сборки у мира не позван"
 
 
 async def test_module_answers_and_refusals_cross_the_boundary_as_themselves(gateway):
@@ -103,17 +89,15 @@ async def test_the_host_terminal_is_a_cli_client_written_to_the_role_action_log(
     assert ("cli", "gw.join.begin") in acts, acts
 
 
-async def test_a_restart_on_another_release_keeps_the_base_the_code_count_and_the_host_gaps(
+async def test_a_restart_on_another_release_keeps_the_base_and_the_host_gaps(
         tmp_path, sockdir, monkeypatch):
     monkeypatch.setattr(own_release, "VERSION", VERSION)
     clock = WorldClock(tmp_path / "now")
-    codes = Codes()
     model = GatewayHost()
     remote = await launch(tmp_path / "gw", sockdir, role="gateway", name=HOST, clock=clock, links=_links(sockdir),
-                          model=model, codes=codes)
+                          model=model)
     try:
-        first = remote.api("identity").admin_code("first").code
-        await GW.admin(World(remote, None, clock))         # мир без бота: только `inner`
+        remote.api("identity").admin_put([BindingRef(provider="telegram", subject="7", label="Admin", handle="")])
         seen = set(remote.host.ops())
         await asyncio.to_thread(remote.tick, "gw.mon.tick")
         gap = next(op for op in remote.host.ops() if op in ANSWERS and op not in seen)
@@ -124,9 +108,9 @@ async def test_a_restart_on_another_release_keeps_the_base_the_code_count_and_th
         old, fresh = remote, await remote.restart(NEW)
         remote = fresh
         assert fresh.api("updates").installed().version == NEW
-        assert fresh.api("identity").admin() is not None, "база роли после перезапуска — не та"
-        second = fresh.api("identity").admin_code("add").code
-        assert second != first and codes.n == 2, (first, second)
+        admin = fresh.api("identity").admin()
+        assert admin is not None and admin.chat is not None, "база роли после перезапуска — не та"
+        assert admin.chat.subject == "7"
         assert fresh.unanswered() == [gap]
         with pytest.raises(RoleError):
             old.api("updates").installed()                              # прежний процесс больше не отвечает

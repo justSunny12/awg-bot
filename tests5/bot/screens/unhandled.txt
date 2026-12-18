@@ -26,10 +26,6 @@ client m:gen_qr
 client m:info
 client nt:sub
 client rt:panel
-gateway gw:health
-gateway gw:lan
-gateway gw:reassert
-gateway gw:settings
 guest fr:gen_file
 guest fr:gen_link
 guest fr:gen_qr

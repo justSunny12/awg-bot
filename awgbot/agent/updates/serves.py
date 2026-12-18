@@ -54,7 +54,7 @@ class Releases:
 
 
 class Rider:
-    family: Final[Literal["upd", "restore"]] = "upd"
+    family: Final[Literal["upd"]] = "upd"
 
     def __init__(self, updates: Api) -> None:
         self._u = _own(updates)

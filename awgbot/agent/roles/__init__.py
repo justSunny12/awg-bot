@@ -36,7 +36,7 @@ from awgbot.agent.devices import api as devices_api, events as devices_events, m
 from awgbot.agent.devices.store import schema as devices_schema
 from awgbot.agent.firewall import api as firewall_api, events as firewall_events, model as firewall_model
 from awgbot.agent.gw.cfg import api as cfg_api, events as cfg_events, model as cfg_model
-from awgbot.agent.gw.channel import api as channel_api, events as channel_events, model as channel_model
+from awgbot.agent.gw.channel import api as channel_api, model as channel_model
 from awgbot.agent.gw.host import api as gwhost_api, model as gwhost_model
 from awgbot.agent.gw.join import api as join_api, events as join_events, model as join_model
 from awgbot.agent.gw.keep import api as keep_api, events as keep_events, model as keep_model
@@ -88,7 +88,7 @@ SERVER_ORDER: Final = (
     "people", "slots", "routing", "firewall", "sshaccess", "migration", "updates", "backups",
 )
 GATEWAY_ORDER: Final = (
-    "access", "identity", "settings", "notify.eventq", "channels.telegram",
+    "access", "identity", "settings", "notify.eventq",
     "health", "updates",
     "gw.host", "peers", "gw.channel", "gw.sshaccess", "sshaccess", "firewall", "gw.lan", "gw.own",
     "gw.svc", "gw.rekey", "gw.join", "gw.cfg", "gw.keep", "gw.upd", "gw.mon",
@@ -105,11 +105,11 @@ _SHARED: Final[Mapping[str, ModuleDef]] = {d.name: d for d in (
     ModuleDef("settings", settings_model, settings_api, None, settings_events),
     ModuleDef("notify.eventq", eventq_model, eventq_api),
     ModuleDef("notify.mail", mail_model, mail_api),
-    ModuleDef("channels.telegram", telegram_model, telegram_api),
     ModuleDef("health", health_model, health_api, None, health_events),
     ModuleDef("updates", updates_model, updates_api, None, updates_events),
 )}
 _SERVER: Final[Mapping[str, ModuleDef]] = {d.name: d for d in (
+    ModuleDef("channels.telegram", telegram_model, telegram_api),
     ModuleDef("users", users_model, users_api, users_schema, users_events),
     ModuleDef("devices", devices_model, devices_api, devices_schema, devices_events),
     ModuleDef("peers", peers_model, peers_api, peers_schema, peers_events),
@@ -129,7 +129,7 @@ _SERVER: Final[Mapping[str, ModuleDef]] = {d.name: d for d in (
 _GATEWAY: Final[Mapping[str, ModuleDef]] = {d.name: d for d in (
     ModuleDef("gw.host", gwhost_model, gwhost_api),
     ModuleDef("peers", peers_model, peers_api),
-    ModuleDef("gw.channel", channel_model, channel_api, None, channel_events),
+    ModuleDef("gw.channel", channel_model, channel_api, None, None),
     ModuleDef("gw.sshaccess", gwssh_model, gwssh_api, None, gwssh_events),
     ModuleDef("sshaccess", sshaccess_model, sshaccess_api),
     ModuleDef("firewall", firewall_model, firewall_api),
@@ -202,9 +202,10 @@ class Assembled:
     роль исполняет (`api.SERVED[role]`; операция вне перечня не регистрируется); `writes` — порт ядра к положению
     сервера (пара либо `wiring.Solo`); `ui` — место порта интерфейса модуля канала, который исполняет бот:
     провод агента ставит исполнение, когда бот подключился, и снимает его с соединением, без бота модуль канала
-    видит исполнение «бота нет» владельца порта; `guard` — проверки прав и цель журнала действий для диспетчера
-    провода (`access_build.guard` над модулем `access` этой же сборки): провод не сборка и исполнения `access`
-    сам не берёт. `calls` — место диспетчера провода для вызовов сервера по каналу (у шлюза — `gw.calls`): провод
+    видит исполнение «бота нет» владельца порта; у шлюза места нет (`None`: бота нет); `guard` — проверки прав и
+    цель журнала действий для диспетчера провода (`access_build.guard` над модулем `access` этой же сборки):
+    провод не сборка и исполнения `access` сам не берёт. `calls` — место диспетчера провода для вызовов сервера по
+    каналу (у шлюза — `gw.calls`): провод
     ставит туда собранный им диспетчер; у сервера места нет (`None`)."""
     role: Role
     base: Base
@@ -212,7 +213,7 @@ class Assembled:
     rules: Mapping[str, Rule]
     served: Mapping[str, frozenset[str]]
     writes: Bind[Writes]
-    ui: Plug[telegram_api.Ui]
+    ui: Plug[telegram_api.Ui] | None
     guard: access_api.Guard
     calls: Plug[Dispatcher | None] | None = None
 

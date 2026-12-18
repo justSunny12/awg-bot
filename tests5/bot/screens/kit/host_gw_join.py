@@ -1,5 +1,5 @@
 """Постановки сопряжения в модели хоста шлюза: линк по токену, конфиг линка от сервера, полная обвязка заданием,
-параметры юнита обвязки, транзакция аплинка, метка выпуска, токен части бота.
+параметры юнита обвязки, транзакция аплинка, метка выпуска.
 
 Скрипты поставки у стенда не идут: служба хоста стенда кладёт конфиг туда, куда его положил бы скрипт, и поднимает
 интерфейс. Рукопожатие — не следствие подъёма: у пары его решает провод (`host_wire`), у стенда одной роли — поле
@@ -8,8 +8,6 @@
 from __future__ import annotations
 
 import dataclasses
-import os
-import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -17,22 +15,18 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.core.job.model import Job, JobId, Started
 from awgbot.core.link.model import Conf, GwEnv, GwEnvPut, UplinkKeys
 from awgbot.core.model import Ran
-from awgbot.core.unit.model import SECRET_MAX, AdapterPut
 from awgbot.proto.errors import HostRefusal
 from awgbot.proto.types import Moment
 
 if TYPE_CHECKING:
     from .host_gw import GatewayHost
 
-# форма токена адаптера по договору `unit.adapter_put`: номер бота из цифр, двоеточие, не меньше 20 знаков
-TOKEN = re.compile(r"[0-9]+:[A-Za-z0-9_-]{20,}")
-
 
 @dataclass
 class GwJoin:
     """Что поставили на шлюз сопряжение и первый документ сервера: линк (`conf`; нет — тот, что стоял до стенда),
     задания полной обвязки и параметры сверх юнита, записанные в юнит параметры, аплинк с копией прежнего до итога
-    транзакции, метка выпуска, токен части бота с отложенным прежним до итога включения."""
+    транзакции, метка выпуска."""
     owner: "GatewayHost | None" = None
     conf: Conf | None = None
     channel_port: int | None = None
@@ -45,10 +39,6 @@ class GwJoin:
     uplink_prev: Conf | None = None                      # копия прежнего на время транзакции
     uplink_open: bool = False
     issued: str | None = None                            # метка выпуска конфигурации на хосте
-    adapter_token: str | None = None                     # токен в файле адаптера части бота
-    adapter_prev: str | None = None                      # прежний, отложенный до итога включения
-    adapter_had: bool = False                            # прежний файл был
-    adapter_waiting: bool = False                        # включение ждёт итога
     join_fails: int = 0                                  # сколько следующих заданий полной обвязки отказывают
     failed_jobs: set[str] = field(default_factory=set)   # задания полной обвязки, кончившиеся отказом
 
@@ -185,39 +175,12 @@ class GwJoin:
         changed, self.issued = self.issued != at, at
         return changed
 
-    # ── адаптер части бота ──────────────────────────────────────────────────
-    def adapter_put(self, adapter: str, secret: int) -> AdapterPut:
-        """`unit.adapter_put`: токен из дескриптора; прежний файл отложен до итога (второе включение до итога
-        прежним считает тот же отложенный)."""
-        token = os.pread(int(secret), SECRET_MAX + 1, 0).decode("ascii", errors="replace").strip()
-        if len(token) > SECRET_MAX or not TOKEN.fullmatch(token):
-            raise HostRefused(HostRefusal(op="unit.adapter_put", code="invalid", why="shape", detail="",
-                                          path="secret"))
-        if not self.adapter_waiting:
-            self.adapter_had, self.adapter_prev, self.adapter_waiting = (
-                self.adapter_token is not None, self.adapter_token, True)
-        self.adapter_token = token
-        return AdapterPut(prev=self.adapter_had)
-
-    def adapter_settle(self, adapter: str, accepted: bool) -> str:
-        """`unit.adapter_settle`: принят — `kept`; отказ — прежний на место (`restored`) либо адаптер выключен
-        (`off`); итога никто не ждёт — `idle`."""
-        if not self.adapter_waiting:
-            return "idle"
-        self.adapter_waiting = False
-        prev, self.adapter_prev = self.adapter_prev, None
-        if accepted:
-            return "kept"
-        self.adapter_token = prev if self.adapter_had else None
-        return "restored" if self.adapter_had else "off"
-
 
 JOIN_ANSWERS: dict[str, str] = {
     "link.gw_join": "gw_join", "link.gw_link_apply": "gw_link_apply", "link.gw_join_finish": "gw_join_finish",
     "job.wait": "job_wait", "link.gw_env_put": "gw_env_put", "link.gw_reassert": "gw_reassert",
     "link.gw_uplink_begin": "gw_uplink_begin", "link.gw_uplink_end": "gw_uplink_end",
     "link.gw_issued": "gw_issued", "link.gw_issued_put": "gw_issued_put",
-    "unit.adapter_put": "adapter_put", "unit.adapter_settle": "adapter_settle",
 }
 
-__all__ = ["GwJoin", "JOIN_ANSWERS", "TOKEN"]
+__all__ = ["GwJoin", "JOIN_ANSWERS"]

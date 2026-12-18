@@ -304,8 +304,8 @@ def classify(bot_uid: int | None) -> Callable[[Cred], str | None]:
     return of
 
 
-def listener(built: Assembled, *, bot_uid: int | None, idem: DbIdem, log: ActionLog, seat: Seat, path: str = SOCK,
-             group: int | None = None, flight: Flight | None = None) -> UnixServer:
+def listener(built: Assembled, *, bot_uid: int | None, idem: DbIdem, log: ActionLog, seat: Seat | None,
+             path: str = SOCK, group: int | None = None, flight: Flight | None = None) -> UnixServer:
     """Слушатель сокета агента над `dispatcher` (не запущен: `await start()` зовёт вход процесса). Каталог
     сокета создаётся `DIR_MODE`; готовый — только свой и не открытый на запись группе и остальным, иначе
     `OSError` до сокета. `bot_uid` — пользователь бота (`classify`), `group` — группа файла сокета (`None` —
@@ -313,10 +313,12 @@ def listener(built: Assembled, *, bot_uid: int | None, idem: DbIdem, log: Action
     без `after_listen`): на это опирается проба терминала (`tools/firewall.py`, `Link.ready`). Представился
     бот — `seat` (`Seat` этой же роли) ставит в `built.ui` заглушку порта интерфейса модуля канала по этому
     соединению (последнее представившееся соединение бота) и зовёт у модуля канала `adapter_up`; это
-    соединение закрылось — исполнение снимается. `idem`, `log`, `flight` — как у `dispatcher`."""
+    соединение закрылось — исполнение снимается. Нет `seat` (у шлюза нет порта интерфейса) — класса `bot` нет,
+    сокет открыт только терминалу. `idem`, `log`, `flight` — как у `dispatcher`."""
     _folder(path)
-    return UnixServer(path, dispatcher(built, idem=idem, log=log, flight=flight), part=PART, classify=classify(bot_uid), shares=SHARES,
-                      mode=SOCK_MODE, group=group, on_peer=seat.up, on_gone=seat.gone)
+    return UnixServer(path, dispatcher(built, idem=idem, log=log, flight=flight), part=PART,
+                      classify=classify(bot_uid if seat is not None else None), shares=SHARES, mode=SOCK_MODE,
+                      group=group, on_peer=seat.up if seat else None, on_gone=seat.gone if seat else None)
 
 
 def _folder(path: str) -> None:
@@ -349,6 +351,8 @@ class Seat:
     останавливает."""
 
     def __init__(self, built: Assembled) -> None:
+        if built.ui is None:
+            raise AssemblyError("у роли нет порта интерфейса")
         self._ui: Final[Plug[telegram_api.Ui]] = built.ui
         self._channel: Final = _channel(built)
         self._holder: Peer | None = None

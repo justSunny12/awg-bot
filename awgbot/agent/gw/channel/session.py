@@ -8,7 +8,7 @@
 (операция мгновенная), номер `seq` и порядок строк на проводе совпадают, кто бы ни ставил (поток сессии, такт,
 операция). Строка, не сданная за `SEND_S`, — сессия мёртва (сервер без питания, а TCP этого ещё не знает): закрыта
 сразу, переподключение поднимет новую. Особые места очереди: «слова, которые обязаны дойти» (`flush` — берёт их из
-базы по одному и снимает ушедшее) и части передачи копии (по одной, пока сервер не ответил раньше).
+базы по одному и снимает ушедшее).
 
 Очередь обработки. Цикл чтения не ждёт обработчиков: документ применяется минутами, а слово, которому ждать нельзя,
 простояло бы за ним минуты. Слова частей разбирает
@@ -49,15 +49,7 @@ class _Flush:
     pass
 
 
-@dataclass(frozen=True)
-class _Parts:
-    kind: Kind
-    bodies: list[dict[str, Json]]
-    answered: threading.Event
-    sent: threading.Event                          # все части записаны в сокет
-
-
-_Out = Union[_Word, _Flush, _Parts]
+_Out = Union[_Word, _Flush]
 
 
 class Inbox:
@@ -185,11 +177,6 @@ class Sess:
         """Отправить слова, которые обязаны дойти (из базы, по порядку)."""
         return self._put(_Flush())
 
-    def put_parts(self, kind: Kind, bodies: list[dict[str, Json]], answered: threading.Event,
-                  sent: threading.Event) -> bool:
-        """Части одной передачи по порядку; сервер ответил раньше (`answered`) — дальше незачем; все части
-        записаны — `sent`."""
-        return self._put(_Parts(kind, bodies, answered, sent))
 
     def finish(self) -> None:
         """Больше ничего не ставится: дождаться, пока поставленное уйдёт (или сессия кончится)."""
@@ -226,13 +213,8 @@ class Sess:
     def _do(self, item: _Out) -> None:
         if isinstance(item, _Word):
             self.write(item.kind, item.body)
-        elif isinstance(item, _Flush):
-            self._flush(self)
         else:
-            for body in item.bodies:
-                if item.answered.is_set() or not self.write(item.kind, kinds.build(item.kind, body)):
-                    return
-            item.sent.set()
+            self._flush(self)
 
     def write(self, kind: Kind, body: Mapping[str, Json]) -> bool:
         """Записать одно слово сейчас (только поток отправки). Не сдано за срок — сессия закрыта, `False`."""

@@ -3,7 +3,7 @@
 Тела — частями пакета: копия и доставка — `_copy`, архив — `_archive`, осмотр присланной — `_inspect`,
 отложенная копия и запуск восстановления — `_restore`. Публичных методов вне
 `Api` нет; такты зовут закрытые `_monthly`, `_catchup`, `_event`, `_wait`, `_sweep`, действия «после
-доставки» — `_acked`, `_missed_told`, исполнение порта слотов (`serves.Rider`) — `_relay`.
+доставки» — `_acked`, `_missed_told`.
 """
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from typing import Final
 
 from awgbot.agent.backups import _archive, _copy, _crypto, _inspect, _mail, _restore, _slots, _wait
 from awgbot.agent.backups._ctx import Ctx
-from awgbot.agent.backups._relay import Relay
 from awgbot.agent.backups.model import (NO_FILE, PHRASE_MIN, SHORT, BackupsState, CopyName, FileName,
                                         Inspection, Made, Phrase, RestoreReady, RestoreUnit)
 from awgbot.agent.backups.store import EVENT, MONTH, PHRASE
@@ -27,7 +26,6 @@ log = logging.getLogger("awgbot.agent.backups")
 class Backups:
     def __init__(self, ctx: Ctx) -> None:
         self._ctx: Final = ctx
-        self._relay: Final = Relay(ctx, ctx.monotonic)
 
     # ── раздел копий ─────────────────────────────────────────────────────────
     def state(self) -> BackupsState:

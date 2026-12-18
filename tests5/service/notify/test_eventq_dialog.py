@@ -133,14 +133,10 @@ def test_the_terminal_is_not_under_the_rule(st):
 
 # ── положение интерфейса установки ───────────────────────────────────────────
 
-def test_the_server_presence_always_has_its_own_channel():
-    p = _make.eventq_always()
-    assert p.own() is True, "у сервера своего канала нет"
-
 
 def test_a_server_without_telegram_keeps_events_waiting_and_mails_the_urgent_after_15_minutes(tmp_path):
     """«Настроить позже»: адаптера нет — не сбой; события ждут по срокам, срочное — письмом через 15 минут."""
-    st = _make.queue_stand(tmp_path, presence=_make.Presence(own=True), dialog=_make.Dialog(None))
+    st = _make.queue_stand(tmp_path, dialog=_make.Dialog(None))
     calm, = st.emit(CALM)
     st.emit(ALARM)
     assert st.letters.sent == [], "письмо «сразу» без сбоя канала"
@@ -151,32 +147,13 @@ def test_a_server_without_telegram_keeps_events_waiting_and_mails_the_urgent_aft
     st.kernel.close()
 
 
-def test_a_gateway_whose_bot_does_not_work_keeps_events_waiting_and_mails_by_the_term(tmp_path):
-    """Бот шлюза не работает (адаптер выключен) — как шлюз до «Запустить»: события ждут, их число едет серверу,
-    срочное — письмом по сроку эскалации, а не при выпуске."""
-    st = _make.queue_stand(tmp_path, role="gateway", presence=_make.Presence(own=False), dialog=_make.Dialog(None))
+def test_a_gateway_without_dialog_or_mailer_keeps_events_for_server(tmp_path):
+    st = _make.queue_stand(tmp_path, role="gateway")
     calm, = st.emit(CALM)
     alarm, = st.emit(ALARM)
-    assert st.letters.sent == [], "письмо при выпуске у шлюза с неработающим ботом"
-    assert {calm, alarm} <= set(st.seqs()) and st.api.waiting_count() == 2, "события шлюза с неработающим ботом не ждут"
     st.clock.shift(minutes=16)
     st.escalate()
-    assert len(st.letters.sent) == 1, "срочное не ушло письмом по сроку эскалации"
-    st.kernel.close()
-
-
-def test_a_gateway_with_a_bot_before_start_keeps_events_waiting(tmp_path):
-    st = _make.queue_stand(tmp_path, role="gateway", presence=_make.Presence(own=False), dialog=_make.Dialog(None))
-    seq, = st.emit(CALM)
-    assert seq in st.seqs() and st.api.waiting_count() == 1, "шлюз с ботом до /start: события обязаны ждать"
-    st.kernel.close()
-
-
-def test_an_adapter_switched_off_between_issues_changes_nothing_for_the_queue(tmp_path):
-    st = _make.queue_stand(tmp_path, role="gateway", presence=_make.Presence(own=True), dialog=_make.Dialog(None))
-    first, = st.emit(CALM)
-    st.presence.is_own = False                                 # бота шлюза выключили
-    second, = st.emit(ALARM)
-    assert st.letters.sent == [], "выключенный адаптер отправил письмо при выпуске"
-    assert {first, second} <= set(st.seqs()), "после выключения адаптера события не ждут"
+    assert st.letters.sent == []
+    assert {e.seq for e in st.api.forward()} == {calm, alarm}
+    assert st.api.waiting_count() == 2
     st.kernel.close()

@@ -61,7 +61,7 @@ def _link(sockdir: str, tg: Tg | None = None, *, ride: float = timeouts.LOCAL_RI
 
 # ── привет, роль, порт ───────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("role", ["server", "gateway"])
+@pytest.mark.parametrize("role", ["server"])
 async def test_the_role_is_the_role_word_of_the_welcome(sockdir, role):
     agent = _agent(sockdir, caps=("access", role))
     await agent.start()

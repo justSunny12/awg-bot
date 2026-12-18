@@ -2,7 +2,6 @@
 по состоянию обеих сторон, шлюз пары до подключения — без аплинка и метки выпуска."""
 from __future__ import annotations
 
-import tempfile
 from typing import Any
 
 import pytest
@@ -26,7 +25,6 @@ SLOT = "awgs1"
 SLOT_LINK = SlotLink(iface=IfName(SLOT), port=Port(51830), net=Net4("10.9.0.0/30"))
 JOIN = "0123456789abcdef"
 SPEC = HostSpec(ssh_port=Port(22), tunnel_nets4=(Net4("10.8.1.0/24"),), tunnel_ifs=(IfName("awg0"),))
-TOKEN = "123456789:" + "DUMMY" * 5
 UP_PRIV = wg_key(41)                                      # закрытый ключ аплинка шлюза (устройство слота)
 UP_PUB = pubkey_of(UP_PRIV)
 TABLE = 200                                               # таблица фичи маршрутизации
@@ -79,13 +77,6 @@ class World:
         """Рукопожатие линка глазами сервера (`iface.show`) и шлюза (`iface.handshake`)."""
         (peer,) = _call(self.srv, "iface.show", IfName(SLOT))
         return peer.handshake, _call(self.gwh, "iface.handshake", IfName(LINK)).at
-
-
-def _token_fd() -> Any:
-    tmp = tempfile.TemporaryFile()
-    tmp.write(TOKEN.encode())
-    tmp.flush()
-    return tmp
 
 
 # ── (1) каждая операция пути сопряжения отвечает по договору ────────────────
@@ -155,21 +146,7 @@ GW_OPS: list[tuple[str, tuple[Any, ...], tuple[tuple[str, tuple[Any, ...]], ...]
     ("link.gw_uplink_end", (IfName(UPLINK), False, UplinkKeys(None, None)),
      (("link.gw_uplink_begin", (UP_CONF, IfName(UPLINK), UplinkKeys(None, None), 5)),)),
     ("link.gw_uplink_end", (IfName(UPLINK), True, None), ()),
-    ("unit.adapter_put", ("telegram", "fd"), ()),
-    ("unit.adapter_settle", ("telegram", True), (("unit.adapter_put", ("telegram", "fd")),)),
-    ("unit.adapter_settle", ("telegram", False), ()),
 ]
-
-
-def _args(args: tuple[Any, ...], keep: list[Any]) -> tuple[Any, ...]:
-    """Дескриптор токена открывается на время вызова (`"fd"` в перечне)."""
-    out = []
-    for a in args:
-        if a == "fd":
-            keep.append(_token_fd())
-            a = keep[-1].fileno()
-        out.append(a)
-    return tuple(out)
 
 
 @pytest.mark.parametrize("op,args,pre", SERVER_OPS, ids=[f"{o}-{i}" for i, (o, _a, _p) in enumerate(SERVER_OPS)])
@@ -182,12 +159,10 @@ def test_server_op_answers_by_contract(op: str, args: tuple[Any, ...], pre: Any)
 
 @pytest.mark.parametrize("op,args,pre", GW_OPS, ids=[f"{o}-{i}" for i, (o, _a, _p) in enumerate(GW_OPS)])
 def test_gateway_op_answers_by_contract(op: str, args: tuple[Any, ...], pre: Any) -> None:
-    w, keep = World(), []
+    w = World()
     for step, step_args in pre:
-        _call(w.gwh, step, *_args(step_args, keep))
-    _call(w.gwh, op, *_args(args, keep))
-    for f in keep:
-        f.close()
+        _call(w.gwh, step, *step_args)
+    _call(w.gwh, op, *args)
 
 
 # ── (2) провод ──────────────────────────────────────────────────────────────
@@ -375,38 +350,6 @@ def test_reassert_counts() -> None:
     w = World()
     assert _call(w.gwh, "link.gw_reassert").how == "done"
     assert w.gw.join.reasserts == 1
-
-
-def test_adapter_put_settle_lifecycle() -> None:
-    w = World()
-    with _token_fd() as f:
-        assert _call(w.gwh, "unit.adapter_put", "telegram", f.fileno()).prev is False
-    assert w.gw.join.adapter_token == TOKEN
-    assert _call(w.gwh, "unit.adapter_settle", "telegram", True) == "kept"
-    assert _call(w.gwh, "unit.adapter_settle", "telegram", True) == "idle"
-    with _token_fd() as f:
-        assert _call(w.gwh, "unit.adapter_put", "telegram", f.fileno()).prev is True
-    assert _call(w.gwh, "unit.adapter_settle", "telegram", False) == "restored"
-    assert w.gw.join.adapter_token == TOKEN
-
-
-def test_adapter_refused_without_previous_turns_off() -> None:
-    w = World()
-    with _token_fd() as f:
-        _call(w.gwh, "unit.adapter_put", "telegram", f.fileno())
-    assert _call(w.gwh, "unit.adapter_settle", "telegram", False) == "off"
-    assert w.gw.join.adapter_token is None
-
-
-def test_adapter_bad_token_shape_refused() -> None:
-    w = World()
-    with tempfile.TemporaryFile() as f:
-        f.write(b"DUMMY")
-        f.flush()
-        with pytest.raises(HostRefused) as e:
-            _call(w.gwh, "unit.adapter_put", "telegram", f.fileno())
-    assert (e.value.refusal.code, e.value.refusal.why) == ("invalid", "shape")
-    assert w.gw.join.adapter_token is None
 
 
 # ── (5) политика слотов: куда уходит зонд наружу ────────────────────────────

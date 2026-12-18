@@ -293,6 +293,6 @@ async def test_a_deferred_run_is_retried_once_after_10_to_30_minutes(outcome):
 
 def test_the_snapshot_tick_retries_only_a_pass_that_deferred_work():
     from awgbot.bot import main
-    daily = main._ticks("gateway", None, None, None)[0]                           # type: ignore[arg-type]
+    daily = main._ticks(None, None, None)[0]                           # type: ignore[arg-type]
     assert daily.retry == (600.0, 1800.0) and daily.again is not None
     assert daily.again({"later": 2}) and not daily.again({"later": 0}) and not daily.again(None)

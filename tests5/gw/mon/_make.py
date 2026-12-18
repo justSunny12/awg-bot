@@ -4,21 +4,20 @@
 - четыре операции (`state`, `hardware`, `refresh`, `repair`); такты `gw.mon.tick` (раз в `monitor_minutes`, сдвиг
   40 % периода, первый на старте, ходит в сеть, `rethink` — своя настройка) и `gw.mon.push` (`OnDemand`, `wake` —
   нижние модули области и `identity`); действия после доставки
-  `gw.mon.streak_armed` / `gw.mon.streak_disarmed` (`Ack.eager`); реакции настроек `monitor_minutes`,
+  `gw.mon.streak_armed` / `gw.mon.streak_disarmed`; реакции настроек `monitor_minutes`,
   `temp_alert_c` → `gw.keep.tick()`;
 - соседи — по их `api.py`: `gw.host` (`probe`, `observed`, `heal`, `reassert`, `link`, `uplink`, `env`, `plumbing` —
   в нём и штамп контракта линка `contract`; секретный `link_conf` сцена отдаёт с другим штампом — чтобы чтение было
   видно),
   `gw.channel` (`snapshot_put`, `state`, `server`, `traffic`), `gw.sshaccess.follow(probe)` / `forget_static()`,
   `gw.lan.observe(probe)`, `gw.own.observe(probe)` / `tick(lan_mode)`, `gw.svc.observe(probe)` / `scan()`, `gw.cfg.tick()` / `prints(env, plumbing)`, `gw.keep.tick()`, `health` (`hardware`, `awg_module`, `alert_streak`, `boot`), `updates.installed()`,
-  `identity.admin()`, `channels.telegram.adapter()`; сторона хоста —
+  сторона хоста —
   `host.awg_gen` (`module_built` — тег модуля); юнит обвязки для первого такта — `gw.host.unit()` (`Scene.link_unit`;
   монотонные часы сборки — `Scene.monotonic`, по умолчанию `FakeClock.monotonic`);
-- порт, который модуль исполняет: `notify.eventq.Presence` (`own`, `absent`).
 
 Сборка — по докстроке `gw/mon/build.py` (на стыке правится только этот файл):
 - `gw.mon.build.build(base, **соседи)`: имена аргументов — `gwhost`, `channel`, `sshaccess`, `lan`, `own`, `svc`,
-  `cfg`, `keep`, `health`, `updates`, `identity`, `telegram` (договоры соседей), `host` (сторона
+  `cfg`, `keep`, `health`, `updates` (договоры соседей), `host` (сторона
   хоста `gw.mon._host.core.Core(client)`), `dial` (шов пробы выхода наружу), `monotonic` (монотонные часы),
   `hostname` (имя машины), `spread` (сдвиг срока зонда в простое, вид `common.backoff.jitter`). Стенд передаёт только
   те из них, что названы в подписи `build` (лишние соседи не мешают; недостающий обязательный — отказ сборки);
@@ -27,7 +26,6 @@
   монитор не открывает сокетов сам (сеть в `tests5` закрыта — попытка соединения валит тест). К нескольким целям
   монитор ходит разом (потоками) и берёт первый ответ — `rounds()` считает пробы, а не соединения, и стенд после
   такта дожидается потоков пробы (`settle`): иначе запоздавшее соединение попало бы в счёт следующего такта;
-- исполнения портов строятся над исполнителем `Api` сборки: `gw/mon/serves.py::Presence(api)`;
 - признак «улика выхода» — счётчики линка из `gw.host.observed(probe)` (`Link.rx/tx`; ответы пользователям — `tx`,
   спрос — `rx`), собственные байты канала — `gw.channel.traffic()`;
 - `gw.channel.snapshot_put` — подставным соседом `fake(gw.channel.Api)` (снимок сверяется видом значения);
@@ -54,8 +52,6 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from awgbot.agent.channels.telegram import api as telegram_api
-from awgbot.agent.channels.telegram.model import Adapter
 from awgbot.agent.gw.cfg import api as cfg_api
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State, Traffic
@@ -73,8 +69,6 @@ from awgbot.agent.gw.upd import api as upd_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import AwgModule, Boot
 from awgbot.agent.health.model import Hardware as HwRaw
-from awgbot.agent.identity import api as identity_api
-from awgbot.agent.identity.model import Binding, Participant
 from awgbot.agent.kernel.events import Row
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.updates import api as updates_api
@@ -100,9 +94,6 @@ STATIC_MIN = 46                                  # шаг такта, при к�
 LINK_PEER = "203.0.113.10"                       # адрес сервера в ядре при свежем рукопожатии
 LINK_ADDR = "10.99.0.2/30"
 LAN_ADDR = "192.168.50.2"
-ADMIN_TG = "100200300"
-BOT = 7000001                                    # номер бота шлюза
-OTHER_BOT = 7000002
 STEP = 1 << 20                                   # «трафик пошёл»: заведомо больше порога улики
 MODULE_TAG = "awg-1.0.0-DUMMY"
 HOSTNAME = "gw-DUMMY"
@@ -222,10 +213,6 @@ class Scene:
         self.missing: tuple[str, ...] = ()
         self.awg = AwgModule(version="1.0.20260101", srcversion="ABCDEF0123456789ABCDEF0")   # type: ignore[arg-type]
         self.streak = 2                                                          # health.alert_streak()
-        # бот шлюза и очередь
-        self.bot_on = True
-        self.heard: str | None = "ok"                 # что бот последним сказал о Telegram (`Adapter.heard`)
-        self.seen_by: str | None = f"telegram:{BOT}"
         # выход наружу
         self.net = Net()
         self.spread = Spread()
@@ -277,17 +264,6 @@ class Scene:
                      kernels_total=self.kernels_total,
                      kernels_missing=None if self.kernels_total is None else len(self.missing),
                      missing_names=self.missing)                                              # type: ignore[arg-type]
-
-    def admin(self) -> Participant:
-        b = Binding(provider="telegram", subject=ADMIN_TG, label="", handle="", seen_at=None if self.seen_by is None  # type: ignore[arg-type]
-                    else T0.isoformat(timespec="seconds"), seen_by=self.seen_by,                 # type: ignore[arg-type]
-                    created_at=T0.isoformat(timespec="seconds"))                                # type: ignore[arg-type]
-        return Participant(id=1, name="", roles=["admin"], bindings=[b], chat=b)            # type: ignore[arg-type]
-
-    def adapter(self) -> Adapter:
-        if not self.bot_on:
-            return Adapter(on=False)
-        return Adapter(on=True, number=BOT, handle="gw_bot", name="DUMMY gw bot", heard=self.heard)  # type: ignore[arg-type]
 
     # ── соседи ───────────────────────────────────────────────────────────────
     def _on(self, who: str, f: Any, op: str, fn: Callable[..., Any]) -> None:
@@ -347,10 +323,6 @@ class Scene:
         u = self.updates = fake(updates_api.Api)
         self._on("updates", u, "installed", lambda: Installed(version="4.9.0", digest="", release_build=False,  # type: ignore[arg-type]
                                                               generation=1))                              # type: ignore[arg-type]
-        i = self.identity = fake(identity_api.Api)
-        self._on("identity", i, "admin", self.admin)
-        t = self.telegram = fake(telegram_api.Api)
-        self._on("channels.telegram", t, "adapter", self.adapter)
 
     # ── журнал ───────────────────────────────────────────────────────────────
     def ops(self, *who: str) -> list[str]:
@@ -380,8 +352,7 @@ def _deps(scene: Scene, params: Mapping[str, inspect.Parameter]) -> dict[str, An
         "lan": lambda: scene.lan, "own": lambda: scene.own, "svc": lambda: scene.svc,
         "cfg": lambda: scene.cfg, "keep": lambda: scene.keep,
         "upd": lambda: scene.upd, "health": lambda: scene.health,
-        "updates": lambda: scene.updates, "identity": lambda: scene.identity,
-        "telegram": lambda: scene.telegram, "dial": lambda: scene.net, "monotonic": lambda: scene.monotonic,
+        "updates": lambda: scene.updates, "dial": lambda: scene.net, "monotonic": lambda: scene.monotonic,
         "hostname": lambda: (lambda: HOSTNAME), "spread": lambda: scene.spread,
         "host": lambda: importlib.import_module("awgbot.agent.gw.mon._host.core").Core(scene.host),
     }
@@ -451,11 +422,6 @@ def ack(st: Stand, name: str, kind: str, variant: str = "", fields: Mapping[str,
     st.built.acks[name].run(row(kind, variant, fields))
 
 
-def presence(st: Stand) -> Any:
-    """Исполнение порта `notify.eventq.Presence` этой сборкой."""
-    return importlib.import_module("awgbot.agent.gw.mon.serves").Presence(st.api)
-
-
 def job(st: Stand, name: str) -> Any:
     found = [j for j in st.built.jobs if j.name == name]
     assert found, f"такта {name!r} нет среди {[j.name for j in st.built.jobs]}"
@@ -472,7 +438,7 @@ def codes(checks: tuple[Check, ...]) -> list[str]:
     return [c.code for c in checks]
 
 
-__all__ = ["ADMIN_TG", "ARMED", "BOOT_ID", "BOT", "CONTRACT", "DISARMED", "HOSTNAME", "LAN_ADDR", "LINK_PEER", "MODULE",
-           "MODULE_TAG", "Net", "OTHER_BOT", "PERIOD_MIN", "PUSH", "STATIC_MIN", "STEP", "Scene", "Spread", "TICK", "WAKE", "ack",
-           "check", "chk", "codes", "in_tx", "job", "mon_stand", "presence", "refusal", "restart", "row",
+__all__ = ["ARMED", "BOOT_ID", "CONTRACT", "DISARMED", "HOSTNAME", "LAN_ADDR", "LINK_PEER", "MODULE",
+           "MODULE_TAG", "Net", "PERIOD_MIN", "PUSH", "STATIC_MIN", "STEP", "Scene", "Spread", "TICK", "WAKE", "ack",
+           "check", "chk", "codes", "in_tx", "job", "mon_stand", "refusal", "restart", "row",
            "settle", "tick", "ticks", "warm"]

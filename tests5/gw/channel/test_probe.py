@@ -17,11 +17,9 @@ from awgbot.agent.gw.channel import parts as parts_mod
 from awgbot.agent.gw.channel.model import PONG_S, PROBE_QUIET_S, SESSION_PAUSES_S
 from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.wire import envelope
-from awgbot.agent.wire.gwchan import relay
 from tests5.wire.gwchan import _make as words
 
 from ._make import WATCH, Ch, wait
-from .test_relay import HEAD, _start
 
 
 def _tick(ch: Ch) -> float | None:
@@ -148,21 +146,6 @@ def test_a_join_session_is_not_probed(ch):
     assert not srv.peer.closed
 
 
-def test_a_relay_in_progress_is_not_probed(ch, tmp_path):
-    srv = ch.open()
-    _tick(ch)
-    _, t = _start(ch, tmp_path, "p.enc", HEAD + b"\x5a" * relay.PART)
-    _, parts = srv.relay_parts()
-    for _ in range(2):
-        ch.advance(PROBE_QUIET_S)
-        assert _tick(ch) is None
-    assert "ping" not in _sent(ch), "проба ушла посреди передачи копии"
-    srv.say("rst_done", {"id": parts[0]["id"], "ok": True})
-    assert t.done()
-    assert srv.peer.wait_idle()
-    assert _tick(ch) == PROBE_QUIET_S, "после передачи проба не вернулась"
-
-
 def test_a_new_session_counts_the_quiet_from_zero(ch):
     srv = ch.open()
     _tick(ch)
@@ -209,7 +192,6 @@ def test_the_pong_is_a_word_of_the_channel_itself(ch):
         parts_mod.table((part,))
 
 
-
 def test_an_open_session_wakes_the_watch_without_a_plumbing_commit(ch):
     """Первый шаг пробы не ждёт коммита `gw.host`: такт монитора, который его даёт, бывает раз в сутки."""
     st = ch.st
@@ -217,16 +199,3 @@ def test_an_open_session_wakes_the_watch_without_a_plumbing_commit(ch):
     assert WATCH not in st.sched.woken()
     ch.open()
     assert wait(lambda: WATCH in st.sched.woken()), "открытие сессии не разбудило такт пробы"
-
-
-def test_the_end_of_a_relay_wakes_the_watch(ch, tmp_path):
-    srv = ch.open()
-    _, t = _start(ch, tmp_path, "w.enc", HEAD + b"\x5a" * relay.PART)
-    _, parts = srv.relay_parts()
-    st = ch.st
-    assert wait(lambda: WATCH in st.sched.woken())        # побудка открытия сессии
-    st.tick(WATCH)
-    assert WATCH not in st.sched.woken()
-    srv.say("rst_done", {"id": parts[0]["id"], "ok": True})
-    assert t.done()
-    assert WATCH in st.sched.woken(), "конец передачи не вернул пробу в счёт"

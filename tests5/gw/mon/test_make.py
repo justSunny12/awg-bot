@@ -13,7 +13,7 @@ from awgbot.agent.gw.host.model import Link, Probe
 from awgbot.agent.gw.model import Check
 from tests5.kit import FakeClock
 
-from ._make import ADMIN_TG, BOT, LINK_PEER, Net, Scene, Spread, chk, row
+from ._make import LINK_PEER, Net, Scene, Spread, chk, row
 
 
 def test_the_probe_carries_the_link_the_checks_and_the_table_of_the_scene():
@@ -52,14 +52,6 @@ def test_listeners_see_the_call_before_its_answer():
     scene.listeners[("gw.keep", "tick")] = seen.append
     scene.keep.tick()
     assert seen == [{}]
-
-
-def test_the_admin_binding_names_the_current_bot_and_the_adapter_switches_off():
-    scene = Scene(FakeClock())
-    admin = scene.identity.admin()
-    assert admin.bindings[0].subject == ADMIN_TG and admin.bindings[0].seen_by == f"telegram:{BOT}"
-    scene.bot_on = False
-    assert scene.telegram.adapter().on is False
 
 
 def test_channel_traffic_and_hardware_follow_the_scene():

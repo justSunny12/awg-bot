@@ -20,7 +20,7 @@ import pytest
 from awgbot.bot import lists
 from awgbot.bot.callbacks import FriendCB, Menu
 from awgbot.bot.lists import kinds, snapshot
-from awgbot.bot.roles import GATEWAY, MAIN
+from awgbot.bot.roles import MAIN
 from awgbot.bot.store import expiry, open_store, snaps
 from awgbot.render import links
 from awgbot.render import lists as words
@@ -96,9 +96,9 @@ def test_rows_of_are_escaped_code_rows_and_keep_rows_writes_only_what_did_not_fi
 
 # ── вид snap ────────────────────────────────────────────────────────────────
 
-def test_the_snap_kind_is_there_for_every_word_of_both_installs():
+def test_the_snap_kind_is_there_for_every_chat_role():
     assert kinds.snap.KIND.name == "snap"
-    for br in (MAIN, GATEWAY):
+    for br in (MAIN,):
         for word in ("admin", "client", "invited"):
             assert lists.kind_for("snap", word, br) is kinds.snap.KIND
 
@@ -112,9 +112,6 @@ async def test_a_snap_opens_in_its_chat_with_its_rows_the_moment_and_the_way_bac
     assert data == [BACK]
 
 
-async def test_a_snap_opens_on_the_gateway_install_too(db):
-    text, _data = await show(db, key_of(put(db)), br=GATEWAY, role="client")
-    assert "<code>192.0.2.1</code>" in text
 
 
 async def test_another_chat_sees_no_such_list(db):
@@ -133,8 +130,8 @@ async def test_without_a_source_the_way_back_is_the_main_of_the_viewer(db):
     key = key_of(put(db, back=""))
     _text, data = await show(db, key, role="invited")
     assert data == [FriendCB(action="refresh").pack()]
-    _text, data = await show(db, key, role="admin", br=GATEWAY)
-    assert data == [GATEWAY.cb.menu().pack()]
+    _text, data = await show(db, key, role="admin", br=MAIN)
+    assert data == [MAIN.cb.menu().pack()]
 
 
 async def test_an_evicted_snap_names_the_per_chat_limit(db):

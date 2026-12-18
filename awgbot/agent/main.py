@@ -6,7 +6,7 @@
     AWG_AGENT_CORE_SOCK  сокет службы хоста                                 /run/awg-core/core.sock
     AWG_AGENT_DATA       каталог данных агента (база, метки установщика)    /var/lib/awg-bot
     AWG_AGENT_ETC        каталог частей (файлы настроек)    /etc/awg-bot
-    AWG_AGENT_BOT_UID    пользователь бота                                  uid пользователя awg-bot
+    AWG_AGENT_BOT_UID    пользователь бота (только сервер)                  uid пользователя awg-bot
     AWG_AGENT_SOCK_GID   группа файла сокета                                основная группа пользователя бота
 Каталог данных по умолчанию — тот же, что у службы хоста (`AWG_CORE_AGENT_DATA`): она пишет туда метки
 агента; каталог частей — родитель её `AWG_CORE_AGENT_CONF`. Пользователь бота — не root (root на сокете —
@@ -151,7 +151,7 @@ def _bot(env: Mapping[str, str]) -> tuple[int | None, int | None, str]:
 def settings(env: Mapping[str, str]) -> Settings:
     """Окружение юнита → настройки процесса; негодное значение — `ValueError` со словом переменной."""
     role = _role(env.get("AWG_AGENT_ROLE"))
-    uid, bot_gid, named = _bot(env)
+    uid, bot_gid, named = _bot(env) if role == "server" else (None, None, "")
     if uid == 0:
         raise ValueError(f"{named}: бот не работает от root — root на сокете агента терминал")
     if uid == os.geteuid():
@@ -347,10 +347,11 @@ async def serve(conf: Settings, stop: asyncio.Event, *, signalled: _Signal | Non
         failed = await _steps(built, after_listen=False)
         if stop.is_set():
             return
-        if conf.bot_uid is None:
+        if built.ui is not None and conf.bot_uid is None:
             log.warning("пользователя бота %s нет: сокет агента открыт только терминалу", BOT_USER)
-        seat = agent_serve.Seat(built)
-        later.push_async_callback(lambda: seat.drain(_left(halt, TASK_STOP_S)))
+        seat = agent_serve.Seat(built) if built.ui is not None else None
+        if seat is not None:
+            later.push_async_callback(lambda: seat.drain(_left(halt, TASK_STOP_S)))
         listener = agent_serve.listener(built, bot_uid=conf.bot_uid, idem=idem, log=actions, seat=seat,
                                         path=conf.sock, group=conf.sock_gid, flight=core.flight)
         await listener.start()

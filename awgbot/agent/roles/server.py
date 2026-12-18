@@ -22,7 +22,7 @@ from awgbot.agent.kernel.host import HostClient
 from awgbot.agent.kernel.wiring import AssemblyError, Base, Bind, Built, Plug, Solo, Writes
 from awgbot.agent.migration import build as migration_build, serves as migration_serves
 from awgbot.agent.migration._host import core as migration_core
-from awgbot.agent.notify.eventq import build as eventq_build, needs as eventq_needs, serves as eventq_serves
+from awgbot.agent.notify.eventq import build as eventq_build, needs as eventq_needs
 from awgbot.agent.notify.mail import build as mail_build, serves as mail_serves
 from awgbot.agent.notify.mail._net import Smtp
 from awgbot.agent.peers import build as peers_build, needs as peers_needs, serves as peers_serves
@@ -85,10 +85,9 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     settings = settings_build.build(of("settings"), declared=settings_model.collect(_models(found)), owners=owners,
                                     table=site.files, root=conf, changed=site.setting_changed)
     mailer: Bind[eventq_needs.Mailer] = Bind("notify.eventq.mailer")
-    presence: Bind[eventq_needs.Presence] = Bind("notify.eventq.presence")
     dialog: Bind[eventq_needs.Dialog] = Bind("notify.eventq.dialog")
     sources: Bind[eventq_needs.Sources] = Bind("notify.eventq.sources")
-    eventq = eventq_build.build(of("notify.eventq"), queue=site.queue, mailer=mailer, presence=presence, dialog=dialog,
+    eventq = eventq_build.build(of("notify.eventq"), queue=site.queue, mailer=mailer, dialog=dialog,
                                 identity=identity.api, sources=sources,
                                 # чьи записи шлюз вправе прислать: модули его роли, у которых есть события
                                 foreign=tuple(d.name for d in defs("gateway") if d.events is not None))
@@ -161,7 +160,6 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     handovers.put(devices_serves.Handovers(devices.api))
     admin_profile.put(users_serves.AdminProfile(users.api))
     mailer.put(mail_serves.Mailer(mail.api, mail_words))
-    presence.put(eventq_serves.Always())
     dialog.put(telegram_serves.Dialog(telegram.api))
     dependents.put((devices_serves.Dependents(devices.api), blocks_serves.Dependents(blocks.api),
                     traffic_serves.Dependents(traffic.api), subscription_serves.Dependents(subscription.api),
@@ -181,7 +179,7 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     slots_policy.put(routing_serves.Policy(routing.api))
     slots_filter.put(firewall_serves.Filter(firewall.api))
     slots_releases.put(updates_serves.Releases(updates.api))
-    slots_riders.put((updates_serves.Rider(updates.api), backups_serves.Rider(backups.api)))
+    slots_riders.put((updates_serves.Rider(updates.api),))
     nat.put(firewall_serves.Nat(firewall.api))
     provisioning.put(backups_serves.Provisioning(backups.api))
     sshd.put(sshaccess_serves.Sshd(sshaccess.api))

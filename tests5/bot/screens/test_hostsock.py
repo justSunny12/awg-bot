@@ -27,7 +27,7 @@ from tests5.bot.screens.kit import host_route
 from tests5.bot.screens.kit.agent import _missing
 from tests5.bot.screens.kit.host_gw_update import Installer, archive
 from tests5.bot.screens.kit.hostsock import serve, served_of
-from tests5.bot.screens.test_host_models import (ACCESS, GW_OPS, JOIN, SERVER_OPS, SLOT, SLOT_LINK, TABLE, TOKEN,
+from tests5.bot.screens.test_host_models import (ACCESS, GW_OPS, JOIN, SERVER_OPS, SLOT, SLOT_LINK, TABLE,
                                                  UP_PUB)
 from tests5.kit.clock import FakeClock
 from tests5.kit.host import FakeHost, core_api
@@ -151,9 +151,8 @@ def _file(body: bytes, keep: list[Any]) -> int:
 
 
 def _args(args: tuple[Any, ...], keep: list[Any]) -> tuple[Any, ...]:
-    """Дескрипторы — свои на каждый вызов: токен адаптера (`"fd"`) и архив поставки (`ARCHIVE`)."""
-    return tuple(_file(TOKEN.encode(), keep) if a == "fd" else _file(archive("1.3.0"), keep) if a == ARCHIVE else a
-                 for a in args)
+    """Дескриптор архива поставки (`ARCHIVE`) — свой на каждый вызов."""
+    return tuple(_file(archive("1.3.0"), keep) if a == ARCHIVE else a for a in args)
 
 
 def _op(host: Any, op: str, args: tuple[Any, ...]) -> Any:

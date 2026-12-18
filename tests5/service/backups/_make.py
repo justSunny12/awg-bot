@@ -22,7 +22,6 @@
 - выпуск в метке копии — `updates.installed().version` (вместе с поколением и digest); дерево ветки несёт
   внутреннюю отметку 4.9.0 (ниже своей линии 5.0.0), поэтому стенд ставит выпуск 5.0.0 — в ответе
   `updates.installed` и в `awgbot.proto.release` (`release_as` обвязки);
-- порт `slots.Rider` семейства `restore` — `backups/serves.py::Rider(backups_api)`.
 """
 from __future__ import annotations
 
@@ -38,7 +37,6 @@ from typing import Any
 import pytest
 
 from awgbot.agent.backups import build as backups_build
-from awgbot.agent.backups import serves as backups_serves
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.channels.telegram.model import Adapter, UiPart
 from awgbot.agent.configs import api as configs_api
@@ -274,9 +272,6 @@ class World:
                        smtp_host="smtp.example.org", smtp_port=465)
 
 
-def rider(b: "Bk") -> Any:
-    """Исполнение порта слотов `Rider` семейства `restore` над исполнителем стенда."""
-    return backups_serves.Rider(b.api)
 
 
 def host_core(host: FakeHost) -> Any:
@@ -381,5 +376,5 @@ def why(e: Any) -> tuple[str, object]:
 
 __all__ = ["ADMIN", "ADMIN_TG", "BOT", "BOX", "Bk", "CONF_BYTES", "MAIN", "OTHER_PHRASE", "OTHER_TG", "PHRASE",
            "RELEASE", "UI_BYTES", "UNIT", "World", "at", "build_backups", "channel", "data_root", "export_tar", "fd_of",
-           "host_core", "kernel_line", "link", "participant", "plain_tar", "read_fd", "release_as", "rider",
+           "host_core", "kernel_line", "link", "participant", "plain_tar", "read_fd", "release_as",
            "sealed", "slot", "why"]

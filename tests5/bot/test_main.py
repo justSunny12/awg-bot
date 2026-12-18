@@ -258,22 +258,11 @@ async def test_a_token_not_in_form_has_no_ui_part(sockdir):
         assert out.value.name == "unavailable"
 
 
-async def test_the_gateway_role_builds_the_gateway_dispatcher(sockdir, monkeypatch):
-    words: list[str] = []
-    real = routers.make_dispatcher
-
-    def spy(word: str, **kw: Any) -> Any:
-        words.append(word)
-        return real(word, **kw)
-    monkeypatch.setattr(routers, "make_dispatcher", spy)
-    async with stand(sockdir, _tg(), caps=("gateway",)) as s:
-        s.run()
-        await until(lambda: s.polls() >= 1)
-        assert words == ["gateway"]
 
 
-async def test_without_a_role_word_the_code_is_1(sockdir):
-    async with stand(sockdir, _tg(), caps=()) as s:
+@pytest.mark.parametrize("caps", [(), ("gateway",)])
+async def test_without_a_supported_role_word_the_code_is_1(sockdir, caps):
+    async with stand(sockdir, _tg(), caps=caps) as s:
         s.run()
         assert await s.code() == 1
         assert s.polls() == 0
@@ -402,16 +391,15 @@ async def test_a_webhook_left_on_the_token_is_removed_and_a_refusal_does_not_sto
         assert sent and sent[0].drop_pending_updates is False, "очередь обновлений не сбрасывается"
 
 
-@pytest.mark.parametrize("role, profile", [("server", True), ("gateway", False)])
-async def test_only_the_server_shows_the_profile_and_both_set_the_menu(sockdir, role, profile):
+async def test_the_server_shows_the_profile_and_sets_the_menu(sockdir):
     tg = _tg().on("getMyName", ok({"name": "Old"})).on("setMyName", ok(True)) \
         .on("getMyDescription", ok({"description": "D"})).on("getMyShortDescription", ok({"short_description": "S"}))
-    async with stand(sockdir, tg, caps=(role,)) as s:
+    async with stand(sockdir, tg, caps=("server",)) as s:
         s.conf.mkdir()
         (s.conf / display.FILE).write_text('bot_identity:\n  name: "Alpha"\n', encoding="utf-8")
         s.run()
         await until(lambda: "setMyCommands" in s.tg.names())
-        assert ("setMyName" in s.tg.names()) is profile
+        assert "setMyName" in s.tg.names()
 
 
 def test_the_bot_speaks_html_without_link_previews():

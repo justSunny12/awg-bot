@@ -12,8 +12,6 @@
 - частный DNS (`evt_dns_private_offered`) — три решения;
 - новая версия (`evt_softwareUpdate_available`) — «⬆️ Обновить», «🔕 Не уведомлять»; итоги обновления —
   «⬅️ В меню» (`render/chat.TO_MENU`);
-- копия, пришедшая через шлюз (`evt_backup_copy_relayed`), — «⬅️ Отмена» (`render/chat.CONFIRM_CANCEL`) и
-  «♻️ Восстановить»;
 - переезд (`evt_migration_needed`) — «🚚 Подготовить переезд», «🚚 Начать переезд».
 
 «Скрыть» — общая подпись каркаса (`render/chat.HIDE`).
@@ -32,7 +30,6 @@ DNS_NEVER: Final = "☑️ Не нужно"
 UPDATE: Final = "⬆️ Обновить"
 UPDATE_ALL: Final = "⬆️ Обновить все хосты"
 MUTE: Final = "🔕 Не уведомлять"
-RESTORE: Final = "♻️ Восстановить"
 MIGRATION_PREPARE: Final = "🚚 Подготовить переезд"
 MIGRATION_START: Final = "🚚 Начать переезд"
 
@@ -43,5 +40,5 @@ def grace(days: int) -> str:
 
 
 __all__ = ["DNS_LATER", "DNS_NEVER", "DNS_NOW", "EXTEND", "MIGRATION_PREPARE",
-           "MIGRATION_START", "MUTE", "RESTORE", "RETRY", "SUBSCRIPTION", "UNASSIGNED", "UPDATE", "UPDATE_ALL",
+           "MIGRATION_START", "MUTE", "RETRY", "SUBSCRIPTION", "UNASSIGNED", "UPDATE", "UPDATE_ALL",
            "grace"]

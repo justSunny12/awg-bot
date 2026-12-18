@@ -17,7 +17,6 @@ from typing import Any
 import pytest
 
 from awgbot.agent import serve
-from awgbot.agent.channels.telegram.model import Adapter
 from awgbot.agent.gw.join import begin as join_begin
 from awgbot.agent.gw.join.model import Progress
 from awgbot.agent.identity.model import BindingRef
@@ -117,8 +116,8 @@ def _admin(rig: Rig) -> None:
     rig.assembled.of("identity").api.admin_put([BindingRef(provider="telegram", subject="1", label="", handle="")])
 
 
-def _named(rig: Rig, monkeypatch, *, slot: str | None = SLOT_NAME, bot: str | None = BOT_HANDLE) -> None:
-    """Имя слота для итога и ответ адаптера, если итог ошибочно его запросит; `None` — чтение отказывает."""
+def _named(rig: Rig, monkeypatch, *, slot: str | None = SLOT_NAME) -> None:
+    """Имя слота для итога; `None` — чтение отказывает."""
     def fail():
         raise ApiError("failed", {"why": "io"})
     chan = rig.assembled.of("gw.channel").api
@@ -127,8 +126,6 @@ def _named(rig: Rig, monkeypatch, *, slot: str | None = SLOT_NAME, bot: str | No
         monkeypatch.setattr(chan, "server", fail)
     else:
         monkeypatch.setattr(chan, "server", lambda: dataclasses.replace(real(), slot_name=slot))
-    tg = rig.assembled.of("channels.telegram").api
-    monkeypatch.setattr(tg, "adapter", fail if bot is None else (lambda: Adapter(on=True, number=7, handle=bot)))
 
 
 class Run:
@@ -240,12 +237,10 @@ def test_each_phase_after_the_code_is_one_line(rig, monkeypatch, capsys):
     assert phase_lines.count(cli._LINKED) == 1
 
 
-@pytest.mark.parametrize("slot, bot", [(None, BOT_HANDLE), (SLOT_NAME, None), (None, None), (SLOT_NAME, ""),
-                                       (SLOT_NAME, BOT_HANDLE)],
-                         ids=["no_slot", "bot_read_failed", "neither", "bot_not_named_yet", "both_named"])
-def test_the_result_names_only_the_slot_without_reading_the_adapter(rig, monkeypatch, capsys, slot, bot):
+@pytest.mark.parametrize("slot", [None, SLOT_NAME])
+def test_the_result_names_only_the_slot_without_reading_the_adapter(rig, monkeypatch, capsys, slot):
     _admin(rig)
-    _named(rig, monkeypatch, slot=slot, bot=bot)
+    _named(rig, monkeypatch, slot=slot)
     _script(rig, monkeypatch, Script(P("done")))
     run = _run(rig, capsys)
     assert run.rc == agentcli.RC_OK and not run.err
@@ -399,7 +394,7 @@ def test_before_the_admin_begin_and_progress_are_open_to_the_terminal_and_closed
 def test_after_the_admin_named_by_the_pairing_the_terminal_stays_admin(rig):
     _admin(rig)
     term = _link(rig, "cli")
-    for op in ("gw.join.progress", "gw.channel.server", "channels.telegram.adapter", "gw.mon.repair"):
+    for op in ("gw.join.progress", "gw.channel.server", "identity.admin", "gw.mon.repair"):
         try:
             term.call(op, {}, actor=agentcli.ACTOR, idem=f"k-{op}")
         except RemoteError as e:                 # служба хоста в сборке не отвечает — это уже не правило доступа

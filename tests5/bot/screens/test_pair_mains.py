@@ -23,9 +23,7 @@ from tests5.bot._chat import BOT_ID
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_admin as WA
 from tests5.bot.screens.kit import world_pair as WP
-from tests5.bot.screens.kit import world_gw as GW
 from tests5.bot.screens.kit.agent import VERSION
-from tests5.bot.screens.kit.bot import GW_TOKENS
 from tests5.bot.screens.kit.pair import pair
 from tests5.bot.screens.kit.world_updates import TARGET, Releases
 from awgbot.proto import release as own_release
@@ -43,13 +41,13 @@ def test_the_server_side_connection_is_the_seam_of_the_slot_listener():
         b.close()
 
 
-async def test_both_roles_come_up_on_one_clock_each_with_its_own_bot(tmp_path, monkeypatch, sockdir):
+async def test_both_roles_come_up_on_one_clock(tmp_path, monkeypatch, sockdir):
     async with pair(tmp_path, monkeypatch, sockdir) as p:
-        assert (p.server.bot.role, p.gateway.bot.role) == ("server", "gateway")
-        assert p.server.world.clock is p.gateway.world.clock is p.clock
+        assert p.server.bot.role == "server"
+        assert not hasattr(p.gateway, "bot") and not hasattr(p.gateway, "world")
+        assert p.server.world.clock is p.gateway.agent.clock is p.clock
         assert p.server.agent.path != p.gateway.agent.path
         await W.admin(p.server.world)
-        await GW.admin(p.gateway.world)
         with p.sessions():
             # слотов нет: сервер не слушает ни одного линка, шлюзу не к кому соединяться
             assert p.links.listening() == []
@@ -61,7 +59,6 @@ async def test_a_slot_comes_only_from_pairing_through_both_agents(tmp_path, monk
     async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": Releases()}) as p:
         await WA.base(p.server.world)
         await WA.routing(p.server.world)
-        await GW.admin(p.gateway.world)
         with p.sessions():
             slot = await WP.join(p)
         w = p.server.world
@@ -104,15 +101,15 @@ async def test_the_host_service_restarts_the_gateway_on_the_release_its_installe
     assert (gateway.version, server.version, own_release.VERSION) == (TARGET, VERSION, VERSION)
 
 
-async def test_two_gateways_come_up_with_the_server_on_one_clock_each_with_its_socket_and_bot(
+async def test_two_gateways_come_up_with_the_server_on_one_clock_each_with_its_socket(
         tmp_path, monkeypatch, sockdir):
     async with pair(tmp_path, monkeypatch, sockdir, gateways=2, server_host="pi") as p:
         stands = p.stands()
-        assert [s.bot.role for s in stands] == ["server", "gateway", "gateway"]
+        assert p.server.bot.role == "server"
         assert p.gateway is p.gateways[0] and len(p.gateways) == 2
-        assert all(s.world.clock is p.clock for s in stands)
+        assert all(s.agent.clock is p.clock for s in stands)
         assert len({s.agent.path for s in stands}) == 3
-        assert [s.bot.bot.id for s in stands] == [BOT_ID, *(int(t.split(":")[0]) for t in GW_TOKENS)]
+        assert p.server.bot.bot.id == BOT_ID
         assert p.gateways[0].agent.model is not p.gateways[1].agent.model
         await W.admin(p.server.world)
         measured = await W.measure(p.server.world)
@@ -157,8 +154,8 @@ async def _brought(p, gateway: int, slot: int) -> None:
 
 
 async def test_pairing_brings_the_slot_to_done_on_both_sides(tmp_path, monkeypatch, sockdir):
-    """Сопряжение до конца: смена ключей закреплена, первый документ применён, токена бота шлюз не получает — без
-    операций службы хоста, на которые модель не ответила (сторож на выходе из пары)."""
+    """Сопряжение до конца: смена ключей закреплена, первый документ применён — без операций службы хоста, на которые
+    модель не ответила (сторож на выходе из пары): операций адаптера бота у модели шлюза нет."""
     async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": Releases()}) as p:
         await WA.base(p.server.world)
         await WA.routing(p.server.world)
@@ -167,8 +164,6 @@ async def test_pairing_brings_the_slot_to_done_on_both_sides(tmp_path, monkeypat
             slot = await WP.join(p)
             took = time.monotonic() - started
             await _brought(p, 0, slot)
-            assert not p.gateway.agent.api("channels.telegram").adapter().waiting
-            assert p.gateway.agent.model.join.adapter_token is None, "токен бота доехал до шлюза"
     assert took < 20.0, f"сопряжение ждало настоящих сроков: {took:.1f} с"
 
 

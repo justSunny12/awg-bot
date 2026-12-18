@@ -19,7 +19,7 @@ WIRE = ROOT / "awgbot" / "agent" / "wire"
 
 FILES = {
     "envelope.py", "token.py", "ident.py", "keys.py", "sas.py",
-    "gwchan/link.py", "gwchan/wgconf.py", "gwchan/jointoken.py", "gwchan/relay.py",
+    "gwchan/link.py", "gwchan/wgconf.py", "gwchan/jointoken.py",
     "gwchan/kinds.py", "gwchan/forms.py", "gwchan/reasons.py", "gwchan/doc.py", "gwchan/check.py",
     "gwchan/check_conf.py", "gwchan/prints.py", "gwchan/snapshot.py", "gwchan/keep.py", "gwchan/ownlists.py",
     "gwchan/services.py", "gwchan/vocab.py", "gwchan/calls.py", "gwchan/notes.py",

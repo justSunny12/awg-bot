@@ -84,7 +84,6 @@ class Queue:
         self._ring: Final = Ring()
         self._acks: dict[str, Ack] = {}
         self._debts: Final = Debts()
-        self._own: Callable[[], bool] = lambda: True
         self._wake_on: frozenset[str] = frozenset()
         self._letters: Final = Letters(self._outbox, self._clock)
         kernel.on_commit(self._committed)
@@ -130,9 +129,6 @@ class Queue:
         self._letters.mailer = mailer
         if text is not None:
             self._letters.text = text
-
-    def own_channel_by(self, own: Callable[[], bool]) -> None:
-        self._own = own
 
     def wake_on(self, owners: Sequence[str]) -> None:
         """Коммит транзакции этих модулей — повод ожидания (`wait`): отметка «диалог открыт» могла
@@ -215,12 +211,6 @@ class Queue:
                                     thread=thread, dedup=dedup, until=self._until(resolved, data, now), flaw="",
                                     to=rcpt, actions=tuple(actions) if actions is not None else resolved.actions,
                                     live=live, live_end=resolved.live_end)
-            ack = self._acks.get(resolved.after_ack)
-            if ack is not None and ack.eager and not self._own():
-                for seq in seqs:
-                    row = self._outbox.get(seq)
-                    if row is not None:
-                        ack.run(row)                      # подтверждать некому — действие при выпуске
         for one, seq in zip(rcpt, seqs):
             if resolved.mail_always and one.role == ADMIN:
                 self._kernel.after_commit(functools.partial(self._mail_after, seq))
@@ -299,11 +289,11 @@ class Queue:
     def signals(self, after: int) -> tuple[Signal, ...]:
         return self._ring.after(after)
 
-    def waiting(self, channel: Channel, *, limit: int = PAGE, kinds: Sequence[str] = (),
+    def waiting(self, channel: Channel, *, limit: int = PAGE,
                 digest: bool = True, held: Callable[[To], bool] | None = None,
                 ) -> tuple[tuple[Row, ...], tuple[Fold, ...]]:
         now = self._clock.now()
-        rows = [self._mark(r) for r in self._outbox.waiting(str(self._clock.moment(now)), kinds=kinds)]
+        rows = [self._mark(r) for r in self._outbox.waiting(str(self._clock.moment(now)))]
         if held is not None:
             rows = [r for r in rows if not held(r.to)]
         cut = limit if limit > 0 else len(rows)

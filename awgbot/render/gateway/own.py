@@ -1,20 +1,17 @@
 """own.py — часть пакета gateway (см. __init__): тревоги монитора шлюза
-(линк, выход наружу, обвязка, VPN-транзит) и их отбой, перевыставленная политика
-Telegram, списки локальной сети, смена ключей линка
-на стороне шлюза и слова неудачи обновления для панели шлюза.
+(линк, выход наружу, обвязка, VPN-транзит) и их отбой, перевыставленная политика,
+списки локальной сети, смена ключей линка
+на стороне шлюза.
 
-Экранирование строк монитора — без кавычек, слов обновления шлюза — с кавычками.
+Экранирование строк монитора — без кавычек.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Final, Iterable, Mapping
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
-from awgbot.render.gateway.server import RETRY_WORDS
-from awgbot.render.gateway.why import upd_why
-from awgbot.render.words import esc, esc_q, items, text, ver
+from awgbot.render.words import esc, items, text
 
 # ── монитор: тревоги и отбой ─────────────────────────────────────────────────
 
@@ -85,63 +82,6 @@ def transit_lists_failed(reason: str) -> str:
 # итог смены ключей линка без `auto` — отдельным сообщением (о приёме, отзыве и сроке приглашения говорит сервер)
 KEYS_FAILED: Final = "⚠️ Новые ключи линка не поднялись — вернул прежние"
 KEYS_SWITCHED: Final = "✅ Линк на новых ключах"
-
-
-# ── обновление шлюза: слова панели ──────────────────────────────────────
-
-
-def where_fleet(server: str) -> str:
-    """Команда хода набора: подробности — в чате бота сервера (`server` — разметкой)."""
-    return f"Подробности — в чате {server}"
-
-
-def where_retry(server: str, tries: int) -> str:
-    """Догон или следование: сервер повторит сам (tries — прошлых неудач)."""
-    return f"Сервер AWG повторит попытку через {RETRY_WORDS[tries]}. {where_fleet(server)}"
-
-
-def where_final(server: str) -> str:
-    return f"Повторов больше не будет — «🔁 Повторить» в разделе обновлений {server}"
-
-
-@dataclass(frozen=True)
-class UpdFailed:
-    """Неудачная команда обновления: цель и прежняя версия (без буквы «v»), состояние команды (`rolled_back` —
-    обновлённый шлюз откатился; иначе до перезапуска не дошло), причина кодом (`wire.gwchan.reasons.UpdWhy`) и её
-    данные (`need` — версия при коде, `detail` — текст системы; при коде `generation` — поколения AmneziaWG выпуска
-    `release_generation` и шлюза `generation`, 0 — не известно), почему пришла команда (`fleet` — ход набора,
-    `retry` — догон, сервер повторит; `final` — догон последний) и число прошлых неудач."""
-    target: str
-    prev: str
-    state: str
-    why: str
-    need: str = ""
-    detail: str = ""
-    cause: str = "fleet"
-    tries: int = 0
-    generation: int = 0
-    release_generation: int = 0
-
-
-def upd_reason(f: UpdFailed) -> str:
-    """Причина неудачи словами из общей таблицы обновлений шлюза."""
-    return upd_why(f.why, f.need, f.release_generation)
-
-
-def update_failed(f: UpdFailed, server: str) -> str:
-    """«⚠️ Обновление до v1.3.0 не удалось — шлюз вернулся на v1.2.3: <причина>. Подробности — в чате <server>»:
-    обновлённый шлюз не вышел на связь (rolled_back) — «вернулся на»; до перезапуска не дошло — «не выполнено —
-    шлюз остался на». Хвост — по тому, почему пришла команда; `server` — чат бота сервера разметкой."""
-    where = where_retry(server, f.tries) if f.cause == "retry" else where_final(server) if f.cause == "final" \
-        else where_fleet(server)
-    how = "не удалось — шлюз вернулся на" if f.state == "rolled_back" else "не выполнено — шлюз остался на"
-    reason = upd_reason(f)
-    if f.why == "not_applied" and f.state == "failed":
-        reason += " — шлюз на прежней версии"
-    if f.why in ("fetch", "install", "host") and f.detail:
-        reason += f": {esc_q(f.detail)}"
-    return (f"⚠️ Обновление до {esc_q(ver(f.target))} {how} {esc_q(ver(f.prev))}" + (f": {reason}" if reason else "")
-            + f". {where}")
 
 
 # ── шаблоны: монитор ─────────────────────────────────────────────────────────

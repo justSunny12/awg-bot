@@ -82,7 +82,7 @@ audience = ["admin"]
 ttl = "none"
 after_ack = "health.told"
 
-[evt_health_eager]
+[evt_health_armed]
 owner = "agent.health"
 audience = ["admin"]
 ttl = "none"
@@ -340,10 +340,8 @@ def test_rows_to_held_recipients_are_not_handed_out_nor_folded_and_wait_their_te
 
 # ── положение интерфейса установки ───────────────────────────────────────────
 
-def test_without_an_own_channel_events_wait_and_the_urgent_goes_by_mail_only_by_its_term(w):
-    """Адаптер выключен (бот шлюза не работает) — особого положения нет: как у шлюза до «Запустить»."""
+def test_events_wait_and_the_urgent_goes_by_mail_only_by_its_term(w):
     w.mail()
-    w.q.own_channel_by(lambda: False)
     note, = w.ev.emit("evt_health_note", "", {"n": 1})
     alarm, = w.ev.emit("evt_health_alarm", "", {"n": 1})
     assert w.letters == [], "письмо при выпуске без своего канала"
@@ -352,22 +350,11 @@ def test_without_an_own_channel_events_wait_and_the_urgent_goes_by_mail_only_by_
     assert w.q.escalate() == 1 and len(w.letters) == 1, "срочное не ушло письмом по сроку эскалации"
 
 
-def test_without_an_own_channel_eager_actions_run_at_the_issue_and_events_still_wait(w):
-    armed: list[int] = []
-    w.q.on_ack("health.armed", Ack(lambda row: armed.append(row.seq), eager=True))
-    w.q.on_ack("health.told", Ack(lambda row: armed.append(-row.seq)))
-    w.q.own_channel_by(lambda: False)
-    eager, = w.ev.emit("evt_health_eager", "", {})
-    told, = w.ev.emit("evt_health_told", "", {})
-    assert armed == [eager], "действие eager не исполнено при выпуске (или исполнено обычное)"
-    assert w.seqs() == [eager, told], "шлюз с ботом до /start: события обязаны ждать подписчика"
 
-
-def test_with_an_own_channel_actions_wait_for_the_delivery(w):
+def test_actions_wait_for_the_delivery(w):
     armed: list[int] = []
-    w.q.on_ack("health.armed", Ack(lambda row: armed.append(row.seq), eager=True))
-    w.q.own_channel_by(lambda: True)
-    seq, = w.ev.emit("evt_health_eager", "", {})
+    w.q.on_ack("health.armed", Ack(lambda row: armed.append(row.seq)))
+    seq, = w.ev.emit("evt_health_armed", "", {})
     assert armed == []
     assert w.q.settle(TG, [seq], "delivered") == 1 and armed == [seq]
 

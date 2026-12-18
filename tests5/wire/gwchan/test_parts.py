@@ -1,9 +1,8 @@
-"""Составные формы канала шлюза: снимок (`snapshot.py`), части передачи копии (`relay.py`), свои списки
+"""Составные формы канала шлюза: снимок (`snapshot.py`), свои списки
 (`ownlists.py`), службы соседних сетей (`services.py`), копия настроек (`keep.py`).
 
 Цена ошибки: поле снимка вне перечня или без потолка — чужие данные в базе сервера; `srv_ep` не одноадресный —
-подсказка адреса ведёт в никуда; сборка копии, принявшая испорченную часть или чужую передачу, — сервер
-восстанавливается из мусора; домен-не-домен в своём списке — правило резолвера ломается на всех шлюзах; запись
+подсказка адреса ведёт в никуда; домен-не-домен в своём списке — правило резолвера ломается на всех шлюзах; запись
 службы из чужой сети — имя в туннеле ведёт не туда; копия настроек с ключами не по форме — шлюз получает обратно
 то, чего у него не было.
 """
@@ -11,11 +10,10 @@ from __future__ import annotations
 
 from typing import get_args
 
-import hashlib
 
 import pytest
 
-from awgbot.agent.wire.gwchan import keep, ownlists, relay, services, snapshot
+from awgbot.agent.wire.gwchan import keep, ownlists, services, snapshot
 from tests5.wire.gwchan import _make as M
 
 
@@ -69,88 +67,6 @@ def test_of_types_the_stored_snapshot_and_none_means_not_named():
     assert s.agent_version == "5.0.0" and s.awg_generation == 2 and s.egress_ok is False and s.rev == 4
     assert s.cfg is None and s.lan_addr is None and s.srv_ep is None
     assert not hasattr(s, "adapters") and not hasattr(s, "attn")
-
-
-# ── части передачи копии ─────────────────────────────────────────────────────
-
-def _blob(n: int) -> bytes:
-    return bytes((i * 7) % 251 for i in range(n))
-
-
-def test_constants():
-    assert relay.MAX_BYTES == 20 * 1024 * 1024 and relay.PART == 96 * 1024 and relay.MIN_BYTES == 2048
-
-
-def test_split_and_assemble():
-    blob = _blob(relay.PART * 2 + 100)
-    parts = relay.split(blob, "awg-backup.tar.gz")
-    assert len(parts) == 3
-    assert {p["n"] for p in parts} == {3} and [p["i"] for p in parts] == [0, 1, 2], "части нумеруются с нуля"
-    assert all(p["sha"] == hashlib.sha256(blob).hexdigest() and p["size"] == len(blob) for p in parts)
-    assert len({p["id"] for p in parts}) == 1 and len(parts[0]["id"]) == 12
-    a = relay.Assembly(parts[0])
-    for p in parts:
-        assert a.same(p)
-        a.add(p)
-    assert a.done and a.name == "awg-backup.tar.gz" and a.blob() == blob
-
-
-def test_a_repeated_part_does_not_break_the_assembly():
-    blob = _blob(relay.PART + 10)
-    parts = relay.split(blob, "b.tar")
-    a = relay.Assembly(parts[0])
-    a.add(parts[0])
-    a.add(parts[0])
-    assert not a.done
-    a.add(parts[1])
-    assert a.done and a.blob() == blob
-
-
-def test_another_transfer_is_not_the_same():
-    a = relay.Assembly(relay.split(_blob(relay.MIN_BYTES + 1), "a")[0])
-    other = relay.split(_blob(relay.MIN_BYTES + 2), "a")[0]
-    assert not a.same(other)
-
-
-def test_parts_without_marks_or_out_of_bounds():
-    good = relay.split(_blob(relay.MIN_BYTES + 1), "a")[0]
-    for drop in ("id", "sha"):
-        with pytest.raises(relay.RelayError) as e:
-            relay.Assembly({k: v for k, v in good.items() if k != drop})
-        assert e.value.why == "marks"
-    with pytest.raises(relay.RelayError) as e:
-        relay.Assembly(dict(good, size=relay.MAX_BYTES + 1))
-    assert e.value.why == "big"
-    with pytest.raises(relay.RelayError) as e:
-        relay.Assembly(dict(good, n=good["n"] + 5))
-    assert e.value.why == "broken", "число частей не по размеру"
-
-
-def test_a_different_part_on_the_same_place_is_broken():
-    parts = relay.split(_blob(relay.PART + 10), "a")
-    a = relay.Assembly(parts[0])
-    a.add(parts[0])
-    other = dict(parts[0], z=parts[1]["z"])
-    with pytest.raises(relay.RelayError) as e:
-        a.add(other)
-    assert e.value.why == "broken"
-
-
-def test_assembled_blob_not_matching_the_sum_is_damaged():
-    parts = relay.split(_blob(relay.MIN_BYTES + 1), "a")
-    forged = [dict(p, sha="00" * 32) for p in parts]
-    a = relay.Assembly(forged[0])
-    for p in forged:
-        a.add(p)
-    with pytest.raises(relay.RelayError) as e:
-        a.blob()
-    assert e.value.why == "damaged"
-
-
-def test_split_refuses_too_big_and_empty():
-    with pytest.raises(relay.RelayError) as e:
-        relay.split(b"", "a")
-    assert e.value.why == "empty"
 
 
 # ── свои списки ──────────────────────────────────────────────────────────────

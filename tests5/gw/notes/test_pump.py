@@ -225,3 +225,17 @@ def test_a_new_session_does_not_wait_out_the_full_of_the_last_one(s):
     s.part.closed()
     s.open()
     assert s.channel.ns() == [a, a], "новая сессия ждёт срока «полно» прошлой"
+
+
+def test_monitor_alarm_becomes_armed_only_after_server_ack(s):
+    from awgbot.agent.gw.mon.events import ARMED, acks
+    from awgbot.agent.gw.mon.store import Store
+
+    store = Store(s.q.kernel, clock=s.q.clock.clock, strict=True)
+    s.q.queue.on_ack(ARMED, acks(store)[ARMED])
+    seq = s.emit(DOWN)
+    assert store.series("egress")[1] is False
+    s.open()
+    assert store.series("egress")[1] is False
+    s.answer(seq)
+    assert store.series("egress")[1] is True

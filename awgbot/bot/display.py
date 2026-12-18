@@ -2,13 +2,13 @@
 
 Имя и описания берутся из `bot/display.yaml` каталога настроек бота (раздел `bot_identity`) и только у
 сервера: то, что видно в профиле бота, в том числе без начала диалога, задаёт этот файл, а не правки в
-BotFather — те живут до следующего показа. Профиль бота шлюза установка не трогает, как и прежде. Файла нет
+BotFather — те живут до следующего показа. Файла нет
 или он не разобран — показывать нечего, кроме меню команд.
 
 Отпечаток показанного (имя, описания, версия поставки и номер бота) хранится в `ui.db`: совпал — ни одного
 запроса к Bot API (иначе каждый старт стоил бы три-четыре запроса, а `setMyName` Telegram ограничивает по
 частоте). Номер бота — в отпечатке: новый токен другого бота при том же файле показа — другой профиль, его
-надо показать. Меню команд — у обеих ролей, отдельным шагом: стирается и ставится заново одной «Меню»
+надо показать. Меню команд — отдельным шагом: стирается и ставится заново одной «Меню»
 (`/start`) — прежние сборки ставили туда и другие команды, а Bot API хранит их до явной перезаписи; отказ
 правки имени меню не отменяет. Всё меняется только при новом отпечатке — новая версия переставляет меню и
 после ручной правки в BotFather.
@@ -38,8 +38,7 @@ log = logging.getLogger("awgbot.bot.display")
 CONF_DIR: Final = Path("/etc/awg-bot/bot")
 FILE: Final = "display.yaml"
 SECTION: Final = "bot_identity"
-MENU: Final = "start"                      # единственная команда меню у обеих ролей
-SHOWN_BY: Final = "server"                 # слово роли, у которой имя и описания — из файла показа
+MENU: Final = "start"                      # единственная команда меню
 
 
 @dataclass(frozen=True)
@@ -69,11 +68,6 @@ def read(conf_dir: Path = CONF_DIR) -> Shown:
         value = section.get(key)
         return value if isinstance(value, str) else ""
     return Shown(name=text("name"), description=text("description"), short=text("short_description"))
-
-
-def wanted(role: str, conf_dir: Path = CONF_DIR) -> Shown:
-    """Что показать роли: серверу — файл показа, шлюзу — ничего, кроме меню команд."""
-    return read(conf_dir) if role == SHOWN_BY else Shown()
 
 
 def fingerprint(shown: Shown, version: str, bot_id: int | None) -> str:
@@ -136,4 +130,4 @@ async def show(bot: Bot, db: Db, shown: Shown, version: str, bot_id: int | None)
     return True
 
 
-__all__ = ["CONF_DIR", "FILE", "MENU", "SECTION", "SHOWN_BY", "Shown", "fingerprint", "read", "show", "wanted"]
+__all__ = ["CONF_DIR", "FILE", "MENU", "SECTION", "Shown", "fingerprint", "read", "show"]

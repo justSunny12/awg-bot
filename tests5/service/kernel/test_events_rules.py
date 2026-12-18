@@ -162,10 +162,9 @@ def test_an_urgent_row_still_goes_only_by_the_all_clear(s):
     assert s.state(alarm) == "replaced", "отбой нити другому адресату не снял срочное"
 
 
-def test_a_flawed_event_waits_without_an_own_channel_too(tmp_path):
+def test_a_flawed_event_waits_too(tmp_path):
     stand = Stand(tmp_path, strict=False)
     try:
-        stand.q.own_channel_by(lambda: False)
         seq, = stand.ev.emit("evt_health_nosuch", "", {})
         assert stand.state(seq) == "new" and [r.seq for r in stand.q.pending()] == [seq], \
             "событие с изъяном не ждёт подписчика без своего канала"

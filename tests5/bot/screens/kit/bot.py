@@ -7,7 +7,7 @@
     await bot.close()
 
 Имя бота — `test_bot` (по нему стенд судит ссылки `t.me/…?start=`), номер — из токена: у бота сервера — токен
-подставного Telegram, у ботов шлюзов пары — свои (`GW_TOKENS`): для прежних экранов шлюзов на стенде.
+подставного Telegram.
 Часы входа — часы мира стенда: «сейчас» показа то же, что у агента.
 
 Доставка событий агента — цикл процесса (`bot/events/loop.Loop`) тем же кодом: `deliver()` гонит его круги, пока
@@ -44,8 +44,6 @@ from .tape import is_menu
 
 PAUSE = (0.01, 0.05)                 # отступ переподключения бота стенда, с
 RIDE = 0.3                           # сколько вызов ждёт поднятия соединения, с
-# токены ботов шлюзов пары — по форме токена Telegram (номер и хвост), с заглушкой вместо секрета
-GW_TOKENS = ("4242001:DUMMY_gateway_bot_token_1", "4242002:DUMMY_gateway_bot_token_2")
 ROUNDS = 50                          # предел кругов доставки на шаг: больше — очередь не сходится, провал стенда
 
 
@@ -155,4 +153,4 @@ async def connect(path: str, folder: Path, clock: FakeClock, *, token: str = TOK
     return StandBot(tg, bot, port, link, db, gate, dp, role, queue, token=token)
 
 
-__all__ = ["GW_TOKENS", "PAUSE", "RIDE", "ROUNDS", "StandBot", "TOKEN", "connect"]
+__all__ = ["PAUSE", "RIDE", "ROUNDS", "StandBot", "TOKEN", "connect"]
