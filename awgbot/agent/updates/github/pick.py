@@ -17,7 +17,7 @@ from .release import Release
 
 def is_release_build(installed: tuple[int, ...], releases: Sequence[Release | tuple[int, ...]]) -> bool:
     """Установленная версия — из выпусков? Точное совпадение тега либо та же база X.Y.Z у любого хотфикса
-    X.Y.Z.N: снятый с GitHub выпуск не должен глушить обновления у тех, кто его успел поставить (именно им хотфикс
+    X.Y.Z.N: удалённый с GitHub выпуск не должен глушить обновления у тех, кто его успел поставить (именно им хотфикс
     и нужен). Своя сборка с чужим номером молчит."""
     vers = [r.version if isinstance(r, Release) else r for r in releases]
     if any(v == installed for v in vers):

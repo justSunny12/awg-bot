@@ -148,11 +148,9 @@ def running(c: Ctx) -> bool:
     return c.store.get_dict(st.RUN).get("state") in ACTIVE_RUN
 
 
-def in_flight(c: Ctx, slot: int | None = None) -> bool:
-    """Шаг шлюза `slot` (не назван — какого-либо) ещё не закончен: команда поставлена, ушла или принята — в ходе
-    набора или вне его."""
-    slots = c.store.gw_slots() if slot is None else [int(slot)]
-    return any(c.store.gw(s).get("state") in IN_FLIGHT for s in slots)
+def in_flight(c: Ctx) -> bool:
+    """Шаг какого-либо шлюза ещё не закончен: команда поставлена, ушла или принята — в ходе набора или вне его."""
+    return any(c.store.gw(s).get("state") in IN_FLIGHT for s in c.store.gw_slots())
 
 
 def links_busy(c: Ctx) -> bool:

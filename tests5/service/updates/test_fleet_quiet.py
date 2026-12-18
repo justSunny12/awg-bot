@@ -1,6 +1,6 @@
 """Такт набора без дела не идёт: ожидание шлюза вне хода держит такт, пока его сессия открыта; шлюз без сессии
-посреди своей команды держит очередь вне хода не дольше `LOST_AFTER_S` от обрыва — такт нужен, чтобы отметить обрыв
-и чтобы по сроку отпустить очередь, а внутри срока не нужен; после неудавшегося отката такт шлюзам не
+посреди своей команды держит очередь вне хода и ход, начатый тем временем, не дольше `LOST_AFTER_S` от обрыва — такт
+нужен, чтобы отметить обрыв и чтобы по сроку отпустить очередь, а внутри срока не нужен; после неудавшегося отката такт шлюзам не
 нужен. Решение из потока слушателя канала говорится сразу. Вернувшийся шлюз хода дополняет слово хода; старт хода —
 поход на GitHub в счёт отметки проверки; поля и действия без дела убраны из договора.
 
@@ -24,7 +24,7 @@ from awgbot.agent.updates._fleet.state import gw
 from awgbot.agent.updates.store import CHECKED, RUN, Store
 from tests5.kit import T0
 
-from ._make import NEWER, OLDER, VERSION, Gw, moment, rider, upd_ack
+from ._make import NEWER, OLDER, VERSION, Gw, accept_apply, moment, rider, upd_ack
 
 JOB = "updates.fleet"
 
@@ -152,6 +152,65 @@ def test_a_gateway_gone_mid_command_holds_the_queue_until_the_lost_deadline(make
     rider(u.st).opened(first, OLDER if kind == "follow" else NEWER)
     st = gw(c, first)
     assert not st.get("off_since") and not st.get("freed"), "вернувшийся шлюз несёт отметки обрыва"
+
+
+def _wakes(u) -> int:
+    return u.st.sched.requests.count(("wake", JOB, 0, 0))
+
+
+@pytest.mark.parametrize("kind", ["follow", "back"])
+def test_a_gateway_gone_mid_command_outside_holds_a_run_started_meanwhile(make, kind):
+    """Ход, начатый, пока шлюз без сессии посреди своей команды вне хода, ждёт его тем же правилом, что очередь вне
+    хода: ни команды хода другому шлюзу, ни ступени сервера до срока `LOST_AFTER_S` от обрыва (окно — от обрыва, а не
+    от старта хода); по сроку ход идёт дальше. Закрытие сессии будит такт и у сданного возврата."""
+    u, first, _word, _sent = _first_of_two(make, kind)
+    other = 2 if first == 1 else 1
+    c = u.api._c
+    if kind == "follow":
+        u.p.gh.add(NEWER)
+    accept_apply(u.p)
+    u.p.fleet.gws[first].online = False
+    wakes = _wakes(u)
+    rider(u.st).closed(first)
+    assert _wakes(u) > wakes, "закрытие сессии посреди команды не разбудило такт"
+    u.st.tick(JOB)                                       # обрыв отмечен вне хода
+    u.st.clock.shift(minutes=5)
+    assert u.api.fleet_start("v" + NEWER)
+    u.st.tick(JOB)
+
+    def run_words() -> list[int]:
+        return [s for s, b in u.p.fleet.words("upd") if s == other]
+    assert run_words() == [], "ход дал команду второму шлюзу, пока первый ставится"
+    assert u.p.host.calls_of("update.apply") == [], "ступень сервера пошла, пока шлюз ставится"
+    wait = u.api.plan().wait
+    assert wait is not None and wait.why == "outside" and wait.slot == first
+    u.st.clock.shift(seconds=LOST_AFTER_S - 5 * 60 - 60)
+    u.st.tick(JOB)
+    assert run_words() == [] and u.p.host.calls_of("update.apply") == [], "ход отпустил шлюз раньше срока"
+    u.st.clock.shift(seconds=60)
+    u.st.tick(JOB)
+    if kind == "follow":
+        assert run_words() == [other], "по сроку ход не дал команду следующему шлюзу"
+    else:
+        assert len(u.p.host.calls_of("update.apply")) == 1, "по сроку ступень сервера не пошла"
+    assert gw(c, first).get("freed"), "отпуск по сроку не отмечен в записи шлюза"
+
+
+def test_a_handed_in_revert_after_the_server_holds_the_run_while_the_gateway_is_online(make):
+    """Сданный возврат вслед за сервером у шлюза на связи держит ход до ответа; ответ `reverted` — ход идёт дальше."""
+    u, first, _word, _sent = _first_of_two(make, "back")
+    accept_apply(u.p)
+    assert u.api.fleet_start("v" + NEWER)
+    u.st.tick(JOB)
+    assert u.p.fleet.words("upd") == [] and u.p.host.calls_of("update.apply") == [], \
+        "ход пошёл, пока шлюз возвращается вслед за сервером"
+    wait = u.api.plan().wait
+    assert wait is not None and wait.why == "outside" and wait.slot == first
+    (_s, body), = u.p.fleet.words("upd_revert")
+    upd_ack(u.st, first, body, "reverted", version=VERSION)
+    u.p.fleet.gws[first].version = VERSION
+    u.st.tick(JOB)
+    assert [s for s, _ in u.p.fleet.words("upd")] == [first], "после ответа ход не повёл вернувшийся шлюз"
 
 
 def test_closing_a_session_without_a_command_in_flight_does_not_wake_the_tick(make):

@@ -436,7 +436,7 @@ def test_a_gateway_follows_the_server_version_and_not_the_newest_release(make):
 
 
 def test_a_server_version_missing_from_the_list_leads_no_gateway_and_says_so_once(make, caplog):
-    """Сервер на выпуске, которого в списке нет (снят с GitHub, в списке только его хотфикс): выпуск набора назван,
+    """Сервер на выпуске, которого в списке нет (удалён с GitHub, в списке только его хотфикс): выпуск набора назван,
     но вести шлюзы не к чему — команд нет; строка журнала одна на значение, а не на каждый такт."""
     caplog.set_level(logging.WARNING, logger="awgbot.agent.updates")
     u = make(Gw(1, version=OLDER))
