@@ -187,3 +187,13 @@ def test_a_server_on_its_own_build_joins_gateways_from_its_kit(make, tmp_path):
     u.api.check()
     got = releases_port(u.st).for_join()
     assert got is not None and (bare(got.version), got.kit) == (VERSION, True)
+
+
+def test_a_server_on_a_release_deleted_from_github_joins_gateways_from_its_kit(make):
+    """Выпуска версии сервера в списке нет (удалён с GitHub), а хотфикс той же базы есть: сервер считается на сборке
+    из выпуска, но скачать шлюзу нечего — версия сервера и «только из набора»."""
+    u = make()
+    u.p.gh.add(VERSION + ".1")
+    u.api.check()
+    got = releases_port(u.st).for_join()
+    assert got is not None and (bare(got.version), got.kit) == (VERSION, True)

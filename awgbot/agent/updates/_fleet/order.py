@@ -4,7 +4,9 @@
 записано до того, как действие ушло: перезапуск посреди шага продолжает с записанного, а не повторяет.
 
 Порядок — внутри своей линии всегда шлюзы по одному (резервные, последним активный), затем сервер; условий одной
-роли на версию другой нет. Следующий шаг — только по факту предыдущего: шлюз ответил `done` или стал недоступен
+роли на версию другой нет. Ход фиксируется, только когда сервер на выпуске хода: ступени нет, а сервер ниже его
+(выпуск хода стал недостижим после перечитанного списка — `plan.server_step`) — ход откатывается
+(`server_apply_failed`, код `changed`), удержания шлюзов возвращают их без сети. Следующий шаг — только по факту предыдущего: шлюз ответил `done` или стал недоступен
 (без сессии `LOST_AFTER_S`), сервер — новый процесс вышел на связь (сторож снят). Шлюз на связи, молчащий на
 шаг (`common.silent`: `GW_STEP_MAX_S` от команды и `BACK_GRACE_S` от первой сессии после срока, поле `back`), —
 неудача шага. Шлюз посреди своей команды вне хода (догон, следование, сданный возврат вслед за сервером) ход держит
@@ -35,7 +37,7 @@ from awgbot.agent.updates._fleet.common import (FAILURES, IN_FLIGHT, LOST_AFTER_
                                                 Send, new_id, now_iso, silent, since, started, upd_body, v_, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, run, run_set
 from awgbot.agent.updates.github.release import Release
-from awgbot.agent.updates.model import Reason
+from awgbot.agent.updates.model import CHANGED, Reason
 from awgbot.agent.updates.store import DONE, ROLLING_BACK, RUNNING
 from awgbot.agent.wire.gwchan.reasons import parse_reason
 from awgbot.proto import release as own_release
@@ -139,6 +141,11 @@ def _forward(c: Ctx, r: Rec, out: Out, busy: bool, why: str | None, each: plan.R
         run_set(c, r)
         out.server, out.step, out.live = "apply", step, True
         return out
+    if plan.behind(own_release.VERSION, tgt.version):
+        # ступени нет, а сервер ниже выпуска хода: выпуск стал недостижим (список перечитан после старта) —
+        # фиксация сняла бы удержания при сервере на прежней версии; парк возвращается целиком
+        log.warning("набор: ход до %s — выпуск хода серверу больше недостижим, ход откатывается", r.get("tag"))
+        return rollback.begin(c, r, out, "main", Reason(why="server_apply_failed", code=CHANGED))
     return commit(c, r, out, rows)
 
 

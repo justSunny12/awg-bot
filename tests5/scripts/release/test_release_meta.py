@@ -101,6 +101,8 @@ def test_the_reader_of_4_2_0_refuses_the_new_form_whatever_it_carries(extra):
 
 
 def test_garbage_and_oversize_are_refused():
+    assert m.META_MAX == 16 * 1024, \
+        "предел описания заморожен с формой: поднятый, он пропустит описание, которое стоящий 5.0.0 отвергнет"
     with pytest.raises(m.MetaError):
         m.parse(b"\xff not json", "v3.3.1")
     big = json.dumps(_meta(pad="x" * (m.META_MAX + 1))).encode()

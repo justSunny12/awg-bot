@@ -583,6 +583,34 @@ def test_the_contract_names_no_version_of_one_role_in_a_release():
         {"slot", "version", "online", "active", "release", "participant", "step"}
 
 
+@pytest.mark.parametrize("why", ["barrier", "withdrawn"])
+def test_a_run_whose_release_turns_out_of_reach_rolls_back_instead_of_committing(make, why):
+    """Список перечитан посреди хода, и выпуск хода серверу больше недостижим: между сервером и ним непрочитанный
+    выпуск (`barrier`) или сам он больше не цель (`withdrawn`). Ход не ставит сервер на промежуточный выпуск и не
+    фиксируется при сервере на прежней версии, а откатывается целиком: шлюз возвращается из удержания."""
+    u = make(Gw(1))
+    for v in (VERSION, NEWER, NEWEST):
+        u.p.gh.add(v)
+    _start(u, NEWEST)
+    accept_apply(u.p, NEWEST)
+    slot, cmd = _step(u)
+    _done(u, slot, cmd, NEWEST)
+    u.p.fleet.gws[1].version = NEWEST
+    if why == "barrier":
+        u.p.gh.add(NEWER + ".1", meta=b"\xff not json")
+    else:
+        rel, = [r for r in u.p.gh.releases if r["tag_name"] == "v" + NEWEST]
+        rel["prerelease"] = True
+    u.api.check()
+    u.st.tick("updates.fleet")
+    assert u.p.host.calls_of("update.apply") == [], "сервер встал на выпуск не на пути к выпуску хода"
+    run = u.api.run()
+    assert run is not None and run.state in ("rolling_back", "rolled_back"), "ход без сервера на выпуске не откачен"
+    assert run.reason is not None and (run.reason.why, run.reason.code) == ("server_apply_failed", "changed")
+    assert [s for s, _ in u.p.fleet.words("upd_revert")] == [1], "шлюз не возвращён из удержания"
+    assert u.p.fleet.words("upd_commit") == [], "удержание шлюза снято фиксацией"
+
+
 def test_the_server_steps_through_the_minimum_of_the_release(make):
     """Выпуск хода требует минимум выше версии сервера: сервер встаёт ступенью на минимум, а не прыжком на
     выпуск хода."""

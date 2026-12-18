@@ -138,12 +138,13 @@ class Updates:
 
     # ── исполнениям портов нижних (`serves.py`) ──────────────────────────────
     def _for_join(self) -> JoinRelease | None:
-        """Выпуск для команды подключения — версия сервера (каждый выпуск — всему парку); сервер не на сборке из
-        выпуска — выпуска этой версии на GitHub нет, шлюз ставится только из набора (`kit`). Выпуски ещё не
-        проверялись — `None`."""
+        """Выпуск для команды подключения — версия сервера (каждый выпуск — всему парку); выпуска этой версии в
+        сохранённом списке нет (своя сборка или выпуск, удалённый с GitHub) — шлюз ставится только из набора
+        (`kit`). Выпуски ещё не проверялись — `None`."""
         if aim.releases(self._c) is None:
             return None
-        return JoinRelease(version=plain(own_release.VERSION), kit=not aim.release(self._c))
+        return JoinRelease(version=plain(own_release.VERSION),
+                           kit=aim.release_of(self._c, own_release.VERSION) is None)
 
     def _in_flight(self) -> bool:
         """Команда обновления какому-либо шлюзу ещё в пути — шаг хода или команда вне хода (догон, следование)."""

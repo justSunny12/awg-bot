@@ -110,11 +110,16 @@ def row(c: Ctx, slot: int) -> Rec | None:
 
 def server_step(c: Ctx, tgt: Release | None, top: int | None) -> Release | None:
     """Ступень сервера к выпуску `tgt` (тем же выбором цели среди выпусков «≤ tgt» под потолком поколения `top`,
-    прочитанным вызывающим); `None` — сервер уже на выпуске или выше либо ступени нет."""
+    прочитанным вызывающим); `None` — сервер уже на выпуске или выше либо ступени нет. Ступень — только на пути к
+    `tgt`: выпуск хода перестал быть достижим (между сервером и ним непрочитанный выпуск, сам он помечен «снят:»,
+    упёрся в потолок поколения) — ступени нет, промежуточный выпуск не берётся; что делать с ходом, решает
+    вызывающий (`order._forward` — откат)."""
     inst = cache.installed()
     if inst is None or tgt is None or tgt.version <= inst:
         return None
     capped = [r for r in releases(c) or [] if r.version <= tgt.version]
+    if all(r.version != tgt.version for r in pk.newer(inst, capped, own_release.LINE, top)):
+        return None
     return pk.pick_target(inst, capped, own_release.LINE, top)
 
 
