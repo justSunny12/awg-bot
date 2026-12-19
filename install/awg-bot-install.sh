@@ -528,7 +528,7 @@ wipe_previous() {
     if [[ "$role" == "gateway" ]]; then :
     elif [[ -n "$role" ]]; then userdel awg-bot 2>/dev/null || true
     elif getent passwd awg-bot >/dev/null 2>&1; then
-        warn "учётная запись awg-bot оставлена: роль прошлой установки не прочитана, и чья она — не узнать"
+        log "учётная запись awg-bot оставлена: роль прошлой установки не прочитана, и чья она — не узнать"
     fi
     userdel awg-agent 2>/dev/null || true
     nft delete table inet awg_bot_drop 2>/dev/null || true

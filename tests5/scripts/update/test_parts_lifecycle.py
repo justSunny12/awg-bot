@@ -201,6 +201,19 @@ def test_a_rollback_gives_the_returned_base_and_settings_to_the_agent_before_it_
     assert "network.yaml" in _given(log, host.conf, AGENT_USER, before=start), "возвращённые настройки — не агенту"
 
 
+def test_on_the_gateway_the_update_and_its_return_touch_no_awg_bot_unit(tmp_path):
+    """Юнита бота установка на шлюзе не заводит: юнит с этим именем там чужой — ни обновление, ни возврат сторожем
+    его не останавливают, не запускают и не спрашивают; агент проходит свой стоп и запуск."""
+    host = _Host(tmp_path)
+    put_core_env(host.etc, "gateway")
+    host.post_update()
+    host.guard()
+    log = host.log()
+    assert host.whose() == "old"
+    assert f"systemctl stop {AGENT}" in log and f"systemctl start {AGENT}" in log, log
+    assert not [c for c in log if c.startswith("systemctl") and c.split()[-1] in (BOT, f"{BOT}.service")], log
+
+
 def test_a_broken_second_half_leaves_its_mark_to_the_agent_and_brings_both_parts_back(tmp_path):
     host = _Host(tmp_path)
     _parts_owned(host)

@@ -416,14 +416,15 @@ def test_wipe_on_gateway_rolls_back_the_link_and_removes_its_state(host):
     assert r.returncode == 0, r.stderr
     calls = host.calls()
     assert "routing-gw-setup.sh --rollback" in calls, calls
-    assert "systemctl disable --now awg-bot" in calls
+    assert "systemctl disable --now awg-agent" in calls and "systemctl disable --now awg-bot" not in calls
+    assert host.unit.exists(), "юнит awg-bot на шлюзе — не наш, а снос его убрал"
     # таблицы core (блокировки и VPN-транзит) есть у обеих ролей (core стоит и на шлюзе) — их снятие
     # не в счёт, но оно обязано быть: следующая установка начала бы с чужими наборами и метками
     assert "nft delete table inet awg_bot_drop" in calls, calls
     assert "nft delete table inet awg_bot_route" in calls, calls
     assert not any(c.startswith("nft ") and not _core_table(c) for c in calls), \
         "у шлюза нет таблицы awg_bot_guard"
-    for p in (host.gw_etc, host.gw_var, host.install, host.etc, host.data, host.unit,
+    for p in (host.gw_etc, host.gw_var, host.install, host.etc, host.data,
               host.sbin / "routing-gw-setup.sh", host.sbin / "awg-lan-lists.sh",
               host.sbin / "awg-lan-domain.sh", host.sbin / "awg-lan-services.sh"):
         assert not p.exists(), f"после сноса осталось: {p}"
@@ -741,13 +742,15 @@ def test_an_install_of_the_previous_line_is_refused_without_touching_anything(ho
 
 # ── awg-bot.sh: update и post_update ─────────────────────────────────────────
 
-def _run_update(tmp_path: Path, keep: str | None, answers: str = "y") -> subprocess.CompletedProcess:
+def _run_update(tmp_path: Path, keep: str | None, answers: str = "y", gateway: bool = False) -> subprocess.CompletedProcess:
     """cmd_update до решения про данные: ensure_python — первая команда после
     вопроса, на ней и останавливаемся, печатая решение."""
     src = flat()
     prog = (
         "set -euo pipefail\n"
-        "INSTALL_DIR=/x; DATA_DIR=/x\n" + etc_globals(None, etc="/x") + "\n"
+        "INSTALL_DIR=/x; DATA_DIR=/x; SERVICE=awg-bot; AGENT_SERVICE=awg-agent; CORE_SERVICE=awg-core\n"
+        + etc_globals(None, etc="/x") + "\n"
+        f"is_gateway_role() {{ return {0 if gateway else 1}; }}\n"
         "log() { echo \"LOG $*\"; }\n"
         "die() { echo \"DIE $*\"; exit 1; }\n"
         "require_root() { :; }; require_installed() { :; }; update_lock() { :; }; update_mark_clear() { :; }; jobs_probe() { :; }\n"
@@ -787,6 +790,12 @@ def test_plain_update_still_asks_about_data(tmp_path, keep):
     assert r.returncode == 0, r.stderr
     assert r.stdout.count("ASKED") == 2, r.stdout
     assert "WIPE=1" in r.stdout
+
+
+@pytest.mark.parametrize("gateway", [False, True], ids=["server", "gateway"])
+def test_the_question_names_the_bot_only_where_there_is_one(tmp_path, gateway):
+    asked = next(ln for ln in _run_update(tmp_path, None, gateway=gateway).stdout.splitlines() if ln.startswith("ASKED"))
+    assert "/x/agent" in asked and ("/x/bot" in asked) is not gateway, asked
 
 
 class _PostUpdate:

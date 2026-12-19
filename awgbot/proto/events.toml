@@ -582,7 +582,7 @@ audience = ["admin"]
 ttl = "24h"
 [evt_gateway_cfg_rejected.fields]
 reason = "reason_code"                  # wire.gwchan.reasons.CfgWhy
-section = "reason_code"                 # раздел документа (`SectionName`), «join», «adapters»
+section = "reason_code"                 # раздел документа (`SectionName`), «join»
 key = "str?"                            # о чём код: ключ раздела, подсеть, адрес — данные проверки
 
 # элементы расхождения кодами и значениями, имена аккаунтов подставляет показ; причина — отказ шлюза на текущий

@@ -118,9 +118,8 @@ def _map(tmp_path: Path, role: str) -> str:
     return r.stdout
 
 
-@pytest.mark.parametrize("role", ["gateway", "server"])
-def test_the_install_map_names_the_fleet_commands_only_on_a_server(tmp_path, role):
-    text = _map(tmp_path, role)
-    assert "awg-bot status" in text, text
-    for line in ("awg-bot admin code", "awg-bot update", "awg-bot rollback"):
-        assert (line in text) == (role == "server"), (role, line)
+def test_the_install_map_names_the_commands_of_the_server(tmp_path):
+    """Карту печатает только установка сервера AWG (`server_tail`)."""
+    text = _map(tmp_path, "server")
+    for line in ("awg-bot status", "awg-bot admin code", "awg-bot update", "awg-bot rollback"):
+        assert line in text, line

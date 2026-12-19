@@ -115,7 +115,7 @@ def _post(h: _Host, *, role: str = "server") -> subprocess.CompletedProcess:
 
 # ── установщик со сносом прошлой установки ─────────────────────────────────
 
-def _wipe(h: _Host, *, role: str = "main") -> subprocess.CompletedProcess:
+def _wipe(h: _Host, *, role: str | None = "main", pre: str = "") -> subprocess.CompletedProcess:
     inst = h.tmp / "inst"
     (inst / "install").mkdir(parents=True, exist_ok=True)
     put_core_env(h.tmp / "etc", role)
@@ -123,7 +123,7 @@ def _wipe(h: _Host, *, role: str = "main") -> subprocess.CompletedProcess:
                       f'INSTALL_DIR="{inst}"; ETC_DIR="{h.tmp / "etc"}"; DATA_DIR="{h.tmp / "data"}"',
                       f'SELF_LINK="{h.tmp / "link"}"',
                       _func(INSTALLER, "installed_role"), _func(INSTALLER, "awg_dir_ok"),
-                      _rooted(_func(INSTALLER, "wipe_previous")), "wipe_previous"])
+                      _rooted(_func(INSTALLER, "wipe_previous")), pre, "wipe_previous"])
     return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                           env={"PATH": "/usr/bin:/bin"})
 

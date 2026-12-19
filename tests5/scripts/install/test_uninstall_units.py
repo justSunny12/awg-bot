@@ -157,3 +157,28 @@ def test_the_wiping_installer_leaves_an_awg_bot_account_of_a_gateway_alone(tmp_p
     assert "userdel awg-agent" in calls and "userdel awg-bot" not in calls, calls
     assert "systemctl disable --now awg-bot" not in calls, calls
     assert not [c for c in calls if f"{UNIT_DIR}awg-bot.service" in c], calls
+
+
+def test_the_wipe_with_an_unread_role_goes_through_and_keeps_the_account(tmp_path):
+    """Роль прошлой установки не прочитана, а учётная запись awg-bot есть: она остаётся и названа, снос доходит до
+    конца — со своими функциями установщика, без заготовок стенда."""
+    from tests5.scripts._parts import _wipe
+    h = _Host(tmp_path)
+    r = _wipe(h, role=None, pre="getent() { return 0; }; unset -f warn ok confirm; set -e")
+    assert r.returncode == 0 and "awg-bot оставлена" in r.stdout, r.stdout + r.stderr
+    calls = h.calls()
+    assert "userdel awg-agent" in calls and "userdel awg-bot" not in calls, calls
+    assert "command not found" not in r.stderr, r.stderr
+
+
+def test_the_installer_calls_no_function_of_the_main_script():
+    """Установщик живёт отдельно от awg-bot.sh: функция, которая есть только там (`warn`, `ok`, `confirm`), в нём —
+    «command not found» и обрыв посреди дела. Стенд такие заготовки даёт сам, поэтому — по тексту."""
+    from tests5.kit.shell import flat
+    from tests5.scripts._parts import INSTALLER
+    defs = lambda text: set(re.findall(r"^\s*([a-z_][a-z0-9_]*)\(\)", text, re.M))      # noqa: E731
+    foreign = defs(flat()) - defs(INSTALLER)
+    body = "\n".join(ln for ln in INSTALLER.splitlines() if not ln.lstrip().startswith("#"))
+    called = set(re.findall(r"(?:^|[;&|({]|\bthen|\belse|\bdo|\bif|!)[ \t]*([a-z_][a-z0-9_]*)(?=[ \t;)]|$)", body, re.M))
+    assert {"warn", "ok"} <= foreign
+    assert called & foreign == set(), called & foreign

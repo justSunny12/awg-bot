@@ -127,8 +127,10 @@ parts_give() {  # parts_give КАТАЛОГ ПОЛЬЗОВАТЕЛЬ — то, �
 # крутил бы бота по кругу Restart= при каждом обновлении, откате и восстановлении. Цель (awg-bot.target) —
 # для человека: её стоп унёс бы и службу хоста там, где она остаётся (откат из её же ExecStartPre)
 
+# Юнит бота — только на сервере: на шлюзе установка его не заводит, и юнит с этим именем там чужой
+
 parts_stop() {  # агент и бот — стоп: под ними сейчас сменится код; бот первым
-    systemctl stop "$SERVICE" 2>/dev/null || true
+    is_gateway_role || systemctl stop "$SERVICE" 2>/dev/null || true
     systemctl stop "$AGENT_SERVICE" 2>/dev/null || true
 }
 
@@ -137,9 +139,10 @@ parts_up() {  # 0 — агент или бот работает или подн�
     # поднимется сама, на том коде, что будет на диске
     local st
     systemctl is-active --quiet "$AGENT_SERVICE" 2>/dev/null && return 0
-    systemctl is-active --quiet "$SERVICE" 2>/dev/null && return 0
     st="$(systemctl show -p ActiveState --value "$AGENT_SERVICE" 2>/dev/null)" || st=""
     [[ "$st" == "activating" ]] && return 0
+    if is_gateway_role; then return 1; fi
+    systemctl is-active --quiet "$SERVICE" 2>/dev/null && return 0
     st="$(systemctl show -p ActiveState --value "$SERVICE" 2>/dev/null)" || st=""
     [[ "$st" == "activating" ]]
 }
@@ -160,7 +163,7 @@ parts_start() {  # parts_start [--no-block | --quiet] — владельцы к�
     parts_owners || warn "владельцы в каталогах частей не приведены (chown) — часть может не прочесть файлы, которые туда положила установка"
     if [[ "${1:-}" == "--no-block" ]]; then
         systemctl start --no-block "$AGENT_SERVICE" 2>/dev/null || true
-        if systemctl is-enabled --quiet "$SERVICE" 2>/dev/null; then
+        if ! is_gateway_role && systemctl is-enabled --quiet "$SERVICE" 2>/dev/null; then
             systemctl start --no-block "$SERVICE" 2>/dev/null || true
         fi
         rm -f "$PARTS_PAUSE_FILE"
@@ -170,7 +173,7 @@ parts_start() {  # parts_start [--no-block | --quiet] — владельцы к�
         rc=1
         [[ "${1:-}" == "--quiet" ]] || warn "$AGENT_SERVICE не запустился — journalctl -u $AGENT_SERVICE -e -o short-iso"
     fi
-    if systemctl is-enabled --quiet "$SERVICE" 2>/dev/null && ! systemctl start "$SERVICE" 2>/dev/null; then
+    if ! is_gateway_role && systemctl is-enabled --quiet "$SERVICE" 2>/dev/null && ! systemctl start "$SERVICE" 2>/dev/null; then
         [[ "$rc" -eq 1 ]] || rc=2
         [[ "${1:-}" == "--quiet" ]] || warn "$SERVICE не запустился — journalctl -u $SERVICE -e -o short-iso"
     fi

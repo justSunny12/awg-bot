@@ -26,7 +26,7 @@ CfgWhy = Literal[
     # описателя администратора у другого участника шлюза (отказ раздела `admin` на шлюзе)
     "not_dict", "missing_key", "too_many", "client_subnet", "admin_ips", "lan_mode", "resolver", "lan_subnets",
     "peer_net_public", "peer_net_host", "peer_net_overlap", "port",
-    "server_name", "bot_provider", "extra_key", "admin_descriptor", "admin_bound", "conf_parse",
+    "server_name", "extra_key", "admin_descriptor", "admin_bound", "conf_parse",
     "conf_keys",
     "link_address", "link_not_in_cidr", "link_address_changed", "link_keys_fixed", "link_endpoint",
     "link_keepalive", "link_allowed_ips", "uplink_key", "uplink_conf", "rekey_conf", "section_form",

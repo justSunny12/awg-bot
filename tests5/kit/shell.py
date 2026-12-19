@@ -138,7 +138,9 @@ def parts_life(text: str | None = None) -> str:
     """Функции частей; признак паузы на диске — по PARTS_PAUSE_FILE обвязки (не задан — нигде)."""
     src = text if text is not None else flat()
     names = "; ".join(f'{n}="{core_value(n)}"' for n in ("SERVICE", "AGENT_SERVICE", "AGENT_USER", "BOT_USER"))
-    return "\n".join([names, "PARTS_PAUSED=0", 'PARTS_PAUSE_FILE="${PARTS_PAUSE_FILE:-/nonexistent/parts-paused}"',
+    # роль обвязка не назвала — сервер AWG: у него все три части
+    server = "declare -F is_gateway_role >/dev/null || is_gateway_role() { return 1; }"
+    return "\n".join([names, server, "PARTS_PAUSED=0", 'PARTS_PAUSE_FILE="${PARTS_PAUSE_FILE:-/nonexistent/parts-paused}"',
                       *(sh_func(src, n) for n in PARTS_LIFE)])
 
 
