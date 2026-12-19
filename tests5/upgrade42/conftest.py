@@ -137,7 +137,7 @@ def move_all(tmp_path) -> Callable[..., Path]:
     def run(old: Path, window: Window = Window("", ""), conf: dict[str, Any] | None = None) -> Path:
         new = tmp_path / "agent.db"
         new.unlink(missing_ok=True)
-        with Base(old) as base, NewBase(new, "server") as out:
+        with NewBase(new, "server") as out, Base(old) as base:
             moved = server(base, read(base), Conf(conf or {}), Owner(ADMIN, "123456789"), window, AT)
             for rows in moved.rows:
                 out.put(rows)

@@ -25,7 +25,8 @@ def _refuse(what: str, e: sqlite3.Error | OSError) -> NoReturn:
 
 
 class NewBase:
-    """`with NewBase(path, role) as new: new.put(rows)`. Файл уже есть — отказ: чужого и прежнего не трогаем."""
+    """`with NewBase(path, role) as new, Base(old) as base: new.put(rows)` — новая снаружи: сменилась ли прежняя база под
+    чтением, `Base` узнаёт на выходе, и отказ обязан застать новую ещё не записанной. Файл уже есть — отказ: чужого и прежнего не трогаем."""
 
     def __init__(self, path: Path, role: Role) -> None:
         self._path = path
@@ -85,6 +86,8 @@ class NewBase:
                 self._numbered(rows.table, rows.last)
         except sqlite3.Error as e:
             _refuse(rows.table, e)
+        except OverflowError:                                # число длиннее 64 бит
+            raise MoveError(rows.table, "value") from None
 
     def _numbered(self, table: str, last: int) -> None:
         """Следующий номер таблицы — после `last` и после всех её строк."""

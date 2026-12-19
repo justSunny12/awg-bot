@@ -14,14 +14,15 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Callable, Final, Iterator, Literal, Mapping, NamedTuple
 
+from ..catalog import Role
 from ..errors import MoveError
 from ..moment import STORE_TZ, moment
 from ..move.rows import Rows
 from ..source.state import Key, State
 
 # moved — перенесён; left — форма знакома, 5.0.0 она не нужна; legacy — след выпуска до 4.2.0; slotless — ключ слота,
-# которого нет; unread — мягкое правило значения не разобрало
-Fate = Literal["moved", "left", "legacy", "slotless", "unread"]
+# которого нет; other — ключ бывает только у другой роли; unread — мягкое правило значения не разобрало
+Fate = Literal["moved", "left", "legacy", "slotless", "other", "unread"]
 Json = None | bool | int | float | str | list["Json"] | dict[str, "Json"]
 
 
@@ -40,6 +41,9 @@ class Put(NamedTuple):
     table: str
     key: str
     value: str
+
+    def __repr__(self) -> str:
+        return f"Put({self.table}.{self.key})"                 # среди значений — пароли и ключевая фраза
 
 
 class Rule(NamedTuple):
@@ -67,7 +71,7 @@ class Fates:
         return sum(self.by.get(fate, Counter()).values())
 
 
-def apply(state: State, rules: Mapping[str, Rule], left: frozenset[str], around: Around, fates: Fates,
+def apply(state: State, role: Role, rules: Mapping[str, Rule], left: frozenset[str], around: Around, fates: Fates,
           elsewhere: frozenset[str] = frozenset()) -> Iterator[Put]:
     """Ключи с правилами — по порядку имён; `elsewhere` — формы, чью судьбу решил другой. Форма без судьбы — ошибка
     программы: её ловит тест описи."""
@@ -75,7 +79,9 @@ def apply(state: State, rules: Mapping[str, Rule], left: frozenset[str], around:
         form = key.form.name
         if form in elsewhere:
             continue
-        if key.form.legacy:
+        if role not in key.form.roles:
+            fates.add("other", form)                           # каталог данных пережил смену роли машины
+        elif key.form.legacy:
             fates.add("legacy", form)
         elif form in left:
             fates.add("left", form)
@@ -92,7 +98,7 @@ def apply(state: State, rules: Mapping[str, Rule], left: frozenset[str], around:
 def _made(key: Key, rule: Rule, around: Around) -> tuple[Fate, str | None]:
     try:
         value = rule.make(key.value, around)
-    except (ValueError, RecursionError):
+    except (ValueError, OverflowError, RecursionError):             # Overflow — момент у края календаря
         if rule.soft:
             return "unread", None
         raise MoveError(f"server_state.{key.form.name}", "value") from None

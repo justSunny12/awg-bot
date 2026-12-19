@@ -38,13 +38,13 @@ def keys(state: State, about: Around) -> tuple[tuple[Rows, ...], Fates]:
     """Состояние сервера: записи `st_*` и строки таблиц, которые у 4.2.0 были ключами."""
     fates = Fates()
     rows = (st_routing.slot_rows(state, about, fates), st_routing.source_rows(state, about, fates))
-    puts = {(p.table, p.key): p for p in apply(state, RULES, LEFT, about, fates, st_routing.ROWS)}
+    puts = {(p.table, p.key): p for p in apply(state, "server", RULES, LEFT, about, fates, st_routing.ROWS)}
     puts |= {(p.table, p.key): p for p in (*st_service.made(about), *st_slots.made(about))}
     return (*rows, *state_rows(st_slots.settled(list(puts.values()), fates), about.at)), fates
 
 
 def server(base: Base, state: State, conf: Conf, owner: Owner, window: Window, at: str) -> Moved:
-    """Часть строк читается из базы по ходу записи: `base` открыта, пока их кладут."""
+    """Часть строк читается из базы по ходу записи: `base` открыта, пока их кладут, а закрывается раньше новой (`move.db.NewBase`)."""
     who = people(base, owner, at)
     found, fates = keys(state, around(base, conf, window, at))
     return Moved((*who.rows, *history(base), *limits(base), *net(base, window, at), *found),

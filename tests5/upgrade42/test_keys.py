@@ -55,8 +55,8 @@ SAMPLES: dict[str, tuple[str, str, object]] = {
     "updates_muted": ("0", "st_updates", ...), "update_notified_tag": ("v4.2.0.1", "st_updates", ...),
     "backup_passphrase": (" DUMMY  phrase ", "st_backups", ...), "last_backup": ("2026-12", "st_backups", ...),
     "backup_nokey_noticed": ("2026-11", "st_backups", ...),
-    "backup_event_due": (j({"at": ISO, "why": [{"kind": "reserve", "name": "второй"}, {"kind": "assign", "slot": 2, "name": "Шлюз 2",
-                                                                                   "label": "дача"}]}),
+    "backup_event_due": (j({"at": ISO, "why": [{"kind": "reserve", "name": "второй"}, {"kind": "token", "slot": 1}, {"kind": "assign", "slot": 2,
+                                                "name": "Шлюз 2", "label": "дача"}]}),
                          "st_backups", {"at": ISO, "why": [{"kind": "assign", "slot": 2, "name": "Шлюз 2", "label": "дача"}]}),
     "migration_ready_announced": ("1", "st_migration", ...), "admin_bootstrap_device": ("1", "st_devices", "0"),
     "host_boot_id": ("boot", "st_health", ...), "res_hi_<r>": ("3", "st_health", ...), "res_lo_<r>": ("0", "st_health", ...),
@@ -214,7 +214,7 @@ def test_a_crooked_value_is_a_refusal_that_names_the_key_but_not_the_value(state
 
 
 @pytest.mark.parametrize("key, bad", [
-    ("last_backup", "2026-00"), ("backup_nokey_noticed", "x"), ("update_notified_tag", "latest"), ("gwlink_seen_1", "x"),
+    ("last_backup", "2026-00"), ("backup_nokey_noticed", "x"), ("update_notified_tag", "latest"), ("gwlink_seen_1", "x"), ("gwlink_seen_1", "0001-01-01T00:00:00+05:00"),
     ("gwlink_snap_1", "[]"), ("gwlink_snap_1", "{"), ("gwkeep_1", '{"v": 1}'), ("gwlink_lists_1", "old text"),
     ("gwlink_own_rej_1", "x"), ("gwlink_lan_feeds_checked", "9" * 30), ("gwlink_lan_feeds_checked", ISO), ("db_line", "XYZ"),
 ])
@@ -229,6 +229,12 @@ def test_moments_of_a_snapshot_leave_with_it(state, move_all, st):
                              "gwlink_snap_2": j(SNAP), "gwlink_snap_at_2": ISO})))
     assert {k for _t, k in got if "snap" in k} == {"gwlink_snap_2", "gwlink_snap_at_2"}
     assert (move_all.keys.count("moved"), move_all.keys.count("unread")) == (2, 3)
+
+
+def test_a_key_of_the_other_role_stays_behind_and_is_counted(state, move_all, st):
+    got = st(move_all(state({"gw_traffic": "{}", "gw_mark_status": "x"})))
+    assert {k for _t, k in got} == {"db_line", "gwlink_line_1", "gwlink_line_2"}
+    assert move_all.keys.by == {"other": {"gw_traffic": 1, "gw_mark_status": 1}}
 
 
 # ── правила с условием ──────────────────────────────────────────────────────
@@ -252,8 +258,33 @@ def test_readiness_is_said_only_about_a_window(state, move_all, st):
     assert ("st_migration", "migration_ready_announced") not in st(move_all(state({"migration_ready_announced": "1"})))
 
 
-def test_a_copy_wanted_only_for_the_reserve_is_not_wanted(state, move_all, st):
-    due = j({"at": ISO, "why": [{"kind": "reserve"}]})
+def test_no_reason_for_a_copy_the_old_release_writes_is_a_refusal(state, move_all, st):
+    """Виды — все, какие называет код 4.2.0 (`domain/notices/backup.py`, `_EVENT_TAIL`)."""
+    kinds = ["rekey", "assign", "replace", "remove", "token", "chport", "host", "reserve", "keep"]
+    got = st(move_all(state({"backup_event_due": j({"at": ISO, "why": [{"kind": k} for k in kinds]})})))
+    assert [w["kind"] for w in json.loads(got["st_backups", "backup_event_due"])["why"]] \
+        == ["rekey", "assign", "replace", "remove", "chport", "host", "keep"]
+
+
+def test_a_gateway_that_asked_but_never_edited_is_no_refusal(state, move_all, st):
+    got = st(move_all(state({"gwlink_own_upto_1": " 0", "gwlink_own_upto_2": "r1 0"})))
+    assert ("st_slots", "gwlink_own_upto_1") not in got and got["st_slots", "gwlink_own_upto_2"] == "r1 0"
+
+
+def test_a_block_with_the_month_alone_keeps_the_month(state, move_all, st):
+    got = st(move_all(state({"gwkeep_1": j({"traffic": KEEP["traffic"]})})))
+    assert json.loads(got["st_slots", "gwkeep_1"]) == {"traffic": KEEP["traffic"]}
+
+
+def test_a_number_too_long_for_the_base_is_a_refusal(state, move_all):
+    with pytest.raises(MoveError) as e:
+        move_all(state({"routing_gw_1_up_streak": "9" * 30}))
+    assert (e.value.what, e.value.why) == ("routing_slot", "value")
+
+
+@pytest.mark.parametrize("kind", ["reserve", "token"])
+def test_a_copy_wanted_only_for_what_is_gone_is_not_wanted(state, move_all, st, kind):
+    due = j({"at": ISO, "why": [{"kind": kind}]})
     assert ("st_backups", "backup_event_due") not in st(move_all(state({"backup_event_due": due})))
 
 

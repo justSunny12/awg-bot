@@ -33,7 +33,7 @@ def move(tmp_path):
     """Перенести людей базы: путь к новой базе и что отдали правила."""
     def run(old, admin=ADMIN):
         new = tmp_path / "agent.db"
-        with Base(old) as base, NewBase(new, "server") as out:
+        with NewBase(new, "server") as out, Base(old) as base:
             got = people(base, Owner(admin, "123456789"), AT)
             for rows in got.rows:
                 out.put(rows)

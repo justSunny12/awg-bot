@@ -9,6 +9,7 @@ from awgbot.common.version import parse
 from .keys import Around, Put, Rule, count, flag, iso, month, obj, pair, same, text
 
 _WHY: Final = frozenset({"rekey", "assign", "replace", "remove", "chport", "host", "keep"})
+_GONE: Final = frozenset({"reserve", "token"})             # пары серверов и бота у шлюза больше нет
 
 
 def _line(value: str) -> bool:
@@ -16,13 +17,13 @@ def _line(value: str) -> bool:
 
 
 def _event_due(value: str, _around: Around) -> str | None:
-    """Отметка «нужна копия»: причины про резерв 5.0.0 не знает, незнакомая — отказ, а не тихая потеря."""
+    """Отметка «нужна копия»: причин про пару и бота шлюза у 5.0.0 нет, незнакомая — отказ, а не тихая потеря."""
     got = obj(value)
     iso(str(got.get("at")))
     why = got.get("why")
-    if not isinstance(why, list) or not all(isinstance(w, dict) and w.get("kind") in _WHY | {"reserve"} for w in why):
+    if not isinstance(why, list) or not all(isinstance(w, dict) and w.get("kind") in _WHY | _GONE for w in why):
         raise ValueError
-    kept = [w for w in why if isinstance(w, dict) and w["kind"] != "reserve"]
+    kept = [w for w in why if isinstance(w, dict) and w["kind"] not in _GONE]
     return json.dumps({"at": got["at"], "why": kept}, ensure_ascii=False) if kept else None
 
 

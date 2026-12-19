@@ -14,3 +14,6 @@ class Rows(NamedTuple):
     values: Iterable[tuple[Value, ...]]
     last: int = 0
     over: bool = False
+
+    def __repr__(self) -> str:
+        return f"Rows({self.table}: {', '.join(self.columns)})"    # в самих строках — закрытые ключи

@@ -110,8 +110,14 @@ def _i1(value: str, _around: Around) -> str:
     return dumps({**got, "rid": got.get("rid") or ""})
 
 
-def _upto(value: str) -> bool:
-    return bool(re.fullmatch(r"\S+ \d+", value, re.ASCII))
+def _upto(value: str, _around: Around) -> str | None:
+    """Докуда разобраны правки шлюза. Пустой запуск (` 0`) 4.2.0 пишет шлюзу, который просил канон, но сам ничего не
+    правил: разобранного нет — нет и ключа."""
+    if value == " 0":
+        return None
+    if not re.fullmatch(r"\S+ \d+", value, re.ASCII):
+        raise ValueError
+    return value
 
 
 RULES: Final[dict[str, Rule]] = {
@@ -125,7 +131,7 @@ RULES: Final[dict[str, Rule]] = {
     "routing_gw_ping_<N>": Rule("st_slots", same(pair(count, " ", iso))),
     "gwcfg_gen_<N>": Rule("st_slots", same(count)),
     "gwlink_svc_<N>": Rule("st_slots", same(is_arr)),
-    "gwlink_own_upto_<N>": Rule("st_slots", same(_upto)),
+    "gwlink_own_upto_<N>": Rule("st_slots", _upto),
     "gwlink_i1_<N>": Rule("st_slots", _i1),
     "gwlink_snap_<N>": Rule("st_slots", snap, soft=True),
     "gwlink_snap_at_<N>": Rule("st_slots", as_moment, soft=True),
