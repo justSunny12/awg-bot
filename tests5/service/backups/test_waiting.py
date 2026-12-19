@@ -225,6 +225,7 @@ def test_the_queue_keeps_one_full_and_one_partial_copy_and_acks_the_fresh_one(tm
 def test_the_process_memory_of_waiting_copies_is_gone():
     root = Path(__file__).resolve().parents[3] / "awgbot"
     words = re.compile(r"event_sent|live\.months|live\.events|EVENT_FILE|backup_event_file")
-    found = [str(p.relative_to(root)) for p in root.rglob("*") if p.suffix in (".py", ".toml")
+    listed = root / "upgrade42" / "catalog" / "state.py"          # опись ключей 4.2.0: прежнее имя в ней — факт
+    found = [str(p.relative_to(root)) for p in root.rglob("*") if p.suffix in (".py", ".toml") and p != listed
              and words.search(p.read_text(encoding="utf-8"))]
     assert found == [], f"память процесса о ждущих копиях осталась: {found}"

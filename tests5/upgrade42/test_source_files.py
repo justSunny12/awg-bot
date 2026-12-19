@@ -55,6 +55,34 @@ def test_absent_empty_and_written_are_three_different_answers(tree, put):
     assert tree.names("/etc/awg-bot") == {"env": "file"}
 
 
+def test_a_file_gone_while_the_directory_is_read_is_not_there(tree, put, monkeypatch):
+    for name in ("a", "b"):
+        put(f"/d/{name}")
+    real = os.scandir
+
+    class Gone:
+        def __init__(self, entry):
+            self.name, self._entry = entry.name, entry
+
+        def stat(self, **kw):
+            if self.name == "a":
+                raise FileNotFoundError
+            return self._entry.stat(**kw)
+
+    class Scan:
+        def __init__(self, fd):
+            self._found = real(fd)
+
+        def __enter__(self):
+            return map(Gone, self._found)
+
+        def __exit__(self, *_):
+            self._found.close()
+    with monkeypatch.context() as m:
+        m.setattr(files.os, "scandir", Scan)
+        assert tree.names("/d") == {"b": "file"}
+
+
 def test_a_link_is_never_followed(tree, put, tmp_path):
     put("/secret/shadow", "DUMMYSECRET")
     put("/etc/awg-bot/x")
@@ -190,12 +218,26 @@ def test_only_settings_files_are_settings(tree, put):
     ("a: [{b: 1, b: 1}]\n", "line 1"),
     ("a.b: 1\n", "line 1"), ("on: 1\n", "line 1"), ("1: 1\n", "line 1"), ("'': 1\n", "line 1"),
     ("a: 'DUMMYSECRET\n", "line 2"), ("a: !!python/object/apply:os.getcwd []\n", "line 1"),
-    ("- a\n", "not_mapping"), ("[]\n", "not_mapping"), ("0\n", "not_mapping"), ("DUMMYSECRET\n", "not_mapping"), ("a: \x01\n", "yaml"), ("a: 2026-13-41\n", "yaml"),
+    ("- a\n", "not_mapping"), ("[]\n", "not_mapping"), ("0\n", "not_mapping"), ("DUMMYSECRET\n", "not_mapping"), ("a: \x01\n", "yaml"), ("a: !!bool DUMMY\n", "yaml"), ("a: !!timestamp DUMMY\n", "yaml"),
+    ("a.yaml: 1\n", "key"), ("a: {app.yaml: 1}\n", "key"), ("a: [{b.yaml.x: 1}]\n", "line 1"), ("a: 2026-13-41\n", "yaml"),
 ])
 def test_a_crooked_file_is_a_refusal_with_its_line_and_not_its_text(tree, put, body, code):
     put(APP, body)
     e = _refusal(conf.read, tree)
     assert (e.what, e.code) == (APP, code) and "DUMMY" not in str(e)
+
+
+def test_the_mark_the_old_code_left_itself_is_one_leaf(tree, put):
+    """`moved_from: {app.yaml: …}` пишет сама 4.2.0: человек этого файла не трогал."""
+    put(f"{conf.DIR}/reserve.yaml", "enabled: no\nmoved_from:\n  app.yaml: {enabled: 1a2b}\n")
+    got = conf.read(tree)
+    assert got.leaves == {"reserve.enabled": False, "reserve.moved_from": {"app.yaml": {"enabled": "1a2b"}}}
+
+
+def test_a_value_the_readers_differ_on_is_a_refusal_when_it_is_needed():
+    got = env.parse("A=1\nB=1\nB=2\n")
+    assert got.sure("/f", "A") == "1" and got.sure("/f", "C") is None
+    assert _refusal(got.sure, "/f", "B").code == "B"
 
 
 def test_an_override_of_a_merged_section_is_not_a_repeat(tree, put):
@@ -222,13 +264,27 @@ def test_known_files_are_not_named_and_unknown_are(tree, put, tmp_path):
 
 
 @pytest.mark.parametrize("name", ["update-running", "update-guard", "update-hold", "update-ok", "update-rolled-back",
-                                  "update-guard.lock", ".restore-new", ".restore-old", ".restore-prune",
-                                  "restore-pending.tgz.enc", "restore-pending.plan.json", "restore-done.json",
-                                  "restore-failed.json", "installed-digest", "bot.db-shm"])
+                                  "update-guard.lock", ".restore-prune", "restore-done.json", "restore-failed.json",
+                                  "installed-digest", "bot.db-shm", ".env.a1b2.tmp"])
 def test_marks_of_moves_are_known_by_name(tree, put, name):
     """О ходе судит свой признак допуска: вторым, «незнакомым», файлом метка не становится."""
     put(f"/var/lib/awg-bot/{name}")
     assert listed.unknown(tree, "server") == ()
+
+
+@pytest.mark.parametrize("path", ["/var/lib/awg-gw/lists.lock", "/var/lib/awg-gw/lists.status.tmp",
+                                  "/var/lib/awg-gw/lan.nft.tmp", "/var/lib/awg-gw/migrated/x",
+                                  "/etc/awg-gw/firewall.env.bak", "/etc/awg-gw/.link.txn.x1.tmp"])
+def test_working_files_of_a_gateway_are_known(tree, put, path):
+    put(path)
+    assert listed.unknown(tree, "gateway") == ()
+
+
+@pytest.mark.parametrize("name", [".snap-12.db", "rsv-snap-12.db", "bot.db.restore-old"])
+def test_abandoned_copies_of_the_base_are_named(tree, put, name):
+    """В них секреты: человек должен узнать, что они лежат."""
+    put(f"/var/lib/awg-bot/{name}")
+    assert listed.unknown(tree, "server") == (f"/var/lib/awg-bot/{name}",)
 
 
 def test_a_host_without_an_installation_has_nothing_unknown(tree):

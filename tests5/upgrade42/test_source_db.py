@@ -116,6 +116,16 @@ def test_an_error_inside_the_reading_is_not_replaced(base420):
         raise KeyError("своя")
 
 
+def test_a_base_behind_a_link_is_a_refusal(writer, tmp_path):
+    """Журнал лежит рядом с настоящим файлом: рядом со ссылкой его не видно, и последние записи пропали бы молча."""
+    path, _con = writer
+    link = tmp_path / "link.db"
+    link.symlink_to(path)
+    with pytest.raises(SourceError) as e:
+        Base(link)
+    assert (e.value.why, e.value.code) == ("unreadable", "link")
+
+
 def test_a_path_with_uri_signs_is_the_same_path(base420, tmp_path):
     odd = tmp_path / "a?mode=rw#b%20c"
     odd.mkdir()

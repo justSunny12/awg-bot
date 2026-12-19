@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Final
 
+from ..errors import SourceError
 from .files import Tree
 
 ENV: Final = "/etc/awg-bot/env"
@@ -34,6 +35,12 @@ class Env:
     def get(self, name: str) -> str | None:
         """Значение; `None` — имени нет или оно испорчено, пустая строка — задано пустым."""
         return self.values.get(name)
+
+    def sure(self, path: str, name: str) -> str | None:
+        """То же, но испорченное значение — отказ: «имени нет» и «не понять» здесь значат разное."""
+        if name in self.broken:
+            raise SourceError(path, "unreadable", name) from None
+        return self.get(name)
 
 
 def _value(raw: str) -> str | None:

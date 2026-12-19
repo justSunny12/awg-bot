@@ -4,13 +4,16 @@
 моментов дали бы базу, которой не было. Хвост журнала (`-wal`) читает SQLite.
 
 Базу без журналов рядом (бот остановлен начисто) открываем `immutable`: обычное чтение такой базы заводит рядом
-пустые `-wal` и `-shm`, а файлов 4.2.0 программа не трогает. Обещание «файл не меняется» за SQLite проверяем сами —
+пустые `-wal` и `-shm`. Рядом с базой, чей журнал остался от убитого бота, SQLite заводит `-shm` — данных он не несёт,
+сами база и журнал не меняются. База по ссылке — отказ: журнал лежал бы рядом с настоящим файлом, и его хвост, последние
+записи, остался бы незамеченным. Обещание «файл не меняется» за SQLite проверяем сами —
 при выходе из `with`: сменился файл или появился журнал — отказ `changed`.
 """
 from __future__ import annotations
 
 import os
 import sqlite3
+import stat
 from contextlib import suppress
 from pathlib import Path
 from types import TracebackType
@@ -40,7 +43,7 @@ def _quoted(name: str) -> str:
 
 
 def _print(path: Path) -> tuple[int, int, int]:
-    st = path.stat()
+    st = path.lstat()
     return st.st_ino, st.st_size, st.st_mtime_ns
 
 
@@ -50,6 +53,8 @@ class Base:
     def __init__(self, path: Path) -> None:
         self._path = path
         try:
+            if stat.S_ISLNK(path.lstat().st_mode):
+                raise SourceError(str(path), "unreadable", "link")
             self._was = _print(path)
         except FileNotFoundError:
             raise SourceError(str(path), "missing") from None

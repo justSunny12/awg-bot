@@ -1,5 +1,8 @@
 # Файлы, где имя таблицы состояния стоит строкой кода, кроме шва (test_state_seam.py): хранилище модуля
-# называет свою таблицу состояния, создавая шов `State(kernel, "st_…")`; реестр — в тексте отказа.
+# называет свою таблицу состояния, создавая шов `State(kernel, "st_…")`; реестр — в тексте отказа; программа переноса
+# с 4.2.0 читает прежнюю таблицу `server_state` чужой базы, шва над которой нет.
 awgbot/agent/devices/store/__init__.py
 awgbot/agent/identity/store/__init__.py
 awgbot/agent/slots/store/state.py
+awgbot/upgrade42/catalog/tables.py
+awgbot/upgrade42/source/state.py

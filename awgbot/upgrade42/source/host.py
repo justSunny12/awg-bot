@@ -3,10 +3,11 @@
 Процессов программа не запускает: ответы systemd и ss снимает установщик и кладёт файлами в один каталог — ровно выводом
 команд, без разбора в оболочке:
 
-    units   systemctl show -p Id,LoadState,ActiveState,UnitFileState,FragmentPath,MainPID -- ЮНИТ…
+    units   systemctl show -p Id,Names,LoadState,ActiveState,UnitFileState,FragmentPath,MainPID -- ЮНИТ…
     listen  ss -H -lntup 'sport = :53'
 
-Команда не удалась — файла нет, и это отказ: «не спросили» и «нет» — разные ответы.
+Команда не удалась — файла нет, и это отказ: «не спросили» и «нет» — разные ответы. Юниты — службы, таймеры (проба
+файервола — `FW_TRIAL`) и сокеты, только экземпляры: о самом шаблоне `имя@.service` systemctl не отвечает.
 """
 from __future__ import annotations
 
@@ -21,12 +22,14 @@ from .files import Tree
 
 CODE: Final = "/opt/awg-bot/awgbot/__version__.py"
 _VERSION: Final = re.compile(r"""^__version__\s*=\s*(["'])([^"'\\]+)\1\s*(?:#.*)?$""", re.MULTILINE)
-_FIELDS: Final = frozenset({"Id", "LoadState", "ActiveState", "UnitFileState", "FragmentPath", "MainPID"})
+FW_TRIAL: Final = "awg-bot-fw-rollback.timer"       # идёт, пока администратор не подтвердил вход
+# `MainPID` systemd называет только у служб
+_FIELDS: Final = frozenset({"Id", "Names", "LoadState", "ActiveState", "UnitFileState", "FragmentPath"})
 _HOLDER: Final = re.compile(r'\("((?:[^"\\]|\\.)*)",pid=(\d+),fd=\d+\)')
 
 
 class Unit(NamedTuple):
-    """Юнит словами systemd: `load` `not-found` — такого юнита нет."""
+    """Юнит словами systemd: `load` `not-found` — такого юнита нет; `pid` — 0 у того, что не служба или не работает."""
     name: str
     load: str
     active: str
@@ -70,14 +73,17 @@ def _answer(tree: Tree, where: str, name: str) -> str:
 
 
 def units(tree: Tree, where: str, asked: tuple[str, ...]) -> dict[str, Unit]:
-    """Юниты, о которых спрашивали. Нет ответа хоть об одном или ответ неполон — отказ."""
+    """Юниты, о которых спрашивали: псевдониму systemd отвечает основным именем, здесь он остаётся под спрошенным. Нет
+    ответа хоть об одном или ответ неполон — отказ."""
     found: dict[str, Unit] = {}
     for block in re.split(r"\n\s*\n", _answer(tree, where, "units").strip()):
         fields = {k: v for k, eq, v in (line.partition("=") for line in block.splitlines()) if eq}
-        if not _FIELDS <= fields.keys() or not fields["MainPID"].isdecimal():
+        pid = fields.get("MainPID", "" if fields.get("Id", "").endswith(".service") else "0")
+        if not _FIELDS <= fields.keys() or not pid.isdecimal():
             raise SourceError(f"{where}/units", "unreadable", "block")
-        found[fields["Id"]] = Unit(fields["Id"], fields["LoadState"], fields["ActiveState"], fields["UnitFileState"],
-                                   fields["FragmentPath"], int(fields["MainPID"]))
+        unit = Unit(fields["Id"], fields["LoadState"], fields["ActiveState"], fields["UnitFileState"],
+                    fields["FragmentPath"], int(pid))
+        found |= {name: unit for name in (fields["Id"], *fields["Names"].split())}
     for name in asked:
         if name not in found:
             raise SourceError(f"{where}/units", "unreadable", name)
@@ -113,6 +119,11 @@ def space(root: Path, path: str) -> Space:
         raise SourceError(path, "unreadable", type(e).__name__) from None
 
 
+def _taken(st: os.stat_result) -> int:
+    """Сколько файл займёт на диске: мелкий занимает блок целиком, разреженный в копии — всю длину."""
+    return max(st.st_size, st.st_blocks * 512)
+
+
 def size(root: Path, path: str, skip: tuple[str, ...] = ()) -> int:
     """Сколько байт займёт копия пути (файл или каталог целиком, без перехода по ссылкам); нет его — 0. `skip` — пути,
     которые в копию не идут. Каталог, который не прочитался, — отказ: недосчитанное место кончится посреди копии."""
@@ -123,7 +134,7 @@ def size(root: Path, path: str, skip: tuple[str, ...] = ()) -> int:
     skipped = {str(root / s.lstrip("/")) for s in skip}
     try:
         if not stat.S_ISDIR(top.lstat().st_mode):
-            return top.lstat().st_size
+            return _taken(top.lstat())
     except FileNotFoundError:
         return 0
     except OSError as e:
@@ -134,7 +145,7 @@ def size(root: Path, path: str, skip: tuple[str, ...] = ()) -> int:
         for name in (*names, *dirs):
             if f"{at}/{name}" not in skipped:
                 try:
-                    total += os.lstat(f"{at}/{name}").st_size
+                    total += _taken(os.lstat(f"{at}/{name}"))
                 except FileNotFoundError:
                     continue                                                       # работающий бот убрал свой файл
     return total

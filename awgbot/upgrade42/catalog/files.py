@@ -1,7 +1,8 @@
 """files.py — файлы 4.2.0 в каталогах установки: что программа знает по имени.
 
 Незнакомое — не отказ сам по себе: его называет отчёт, а мешает ли оно, решает допуск. `*` — любой хвост имени, `/` в
-конце — каталог целиком, внутрь не смотрим. Ссылка на месте файла или каталога — тоже незнакомое: 4.2.0 ссылок не кладёт.
+конце — каталог целиком, внутрь не смотрим. Копии базы, которые бросил убитый процесс (`.snap-*.db`), и хвосты
+оборванного восстановления (`*.restore-old`) намеренно не знакомые: в них секреты, человек должен о них узнать. Ссылка на месте файла или каталога — тоже незнакомое: 4.2.0 ссылок не кладёт.
 """
 from __future__ import annotations
 
@@ -21,19 +22,20 @@ _DATA: Final = ("bot.db", "bot.db-wal", "bot.db-shm", "bot.db-journal", "awg-src
                 "update-guard", "update-guard.lock", "update-ok", "update-running", "update-rolled-back", "update-hold",
                 ".preflight_write_test")
 _SERVER: Final = ("backups/", "reserve/", "quorum/", "lan-feeds.json", "routing-tun_domains.lst",
-                  "routing-home_domains.lst", "restore-done.json", "restore-failed.json", ".restore-prune",
-                  ".restore-new", ".restore-new/", ".restore-old", ".restore-old/", "restore-pending.tgz.enc",
-                  "restore-pending.plan.json")
+                  "routing-home_domains.lst", "restore-done.json", "restore-failed.json", ".restore-prune")
+_TMP: Final = ".*.tmp"                          # недописанное атомарной записью, в любом каталоге
 KNOWN: Final[Mapping[Role, Mapping[str, tuple[str, ...]]]] = {
     "server": {**_ETC, "/var/lib/awg-bot": _DATA + _SERVER},
     "gateway": {
         **_ETC, "/var/lib/awg-bot": _DATA,
         "/etc/awg-gw": ("firewall.env", "gateway.status", "issued_at", "join.json", "join.nft", "link.txn", "link.prev",
                         "link.next", "rekey.next", "rekey.prev", "uplink.pending", "uplink.txn", "uplink.next",
-                        "uplink.new", "uplink.render", "guard.nft", "lan.nft", "dnsmasq.installed", "awgrsv.conf"),
+                        "uplink.new", "uplink.render", "guard.nft", "lan.nft", "dnsmasq.installed", "awgrsv.conf",
+                        "firewall.env.bak"),
         "/var/lib/awg-gw": ("uplink-pin.json", "reserve.json", "quorum.json", "quorum/", "rsv.status", "lists.status",
                             "feed/", "vpn-feed.src", "*.nft", "own-lists.new", "own-fill.new", "peer-services.conf.new",
-                            "restore/", "rollback/"),
+                            "restore/", "rollback/", "lists.lock", "lists.status.tmp", "*.nft.tmp",
+                            "migrated/"),                       # след прежнего выпуска, есть на живых шлюзах
     },
 }
 
@@ -44,6 +46,6 @@ def unknown(tree: Tree, role: Role) -> tuple[str, ...]:
     for where, known in KNOWN[role].items():
         for name, kind in (tree.names(where) or {}).items():
             shown = f"{name}/" if kind == "dir" else name
-            if kind not in ("file", "dir") or not any(fnmatchcase(shown, k) for k in known):
+            if kind not in ("file", "dir") or not any(fnmatchcase(shown, k) for k in (*known, _TMP)):
                 out.append(f"{where}/{shown}")
     return tuple(sorted(out))

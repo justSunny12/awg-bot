@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+import shlex
+from dataclasses import dataclass, field
 from typing import Final, NamedTuple
 
+from ..catalog import Role
 from ..errors import SourceError
 from . import env
 from .conf import Conf
@@ -70,13 +72,16 @@ class Server:
 
 @dataclass(frozen=True, slots=True)
 class Gateway:
-    """Интерфейсы шлюза по настройкам и по юниту обвязки; `unit_env` — `None`, когда юнита нет."""
+    """Интерфейсы шлюза по настройкам и по юниту обвязки. `unit_env` — `None`, когда юнита нет; в `repr` его нет: прежние
+    выпуски держали в юните закрытый ключ. `drop_ins` — дополнения юнита, положенные человеком: их значения в
+    `unit_env` не входят."""
     link_name: str
     link: Iface | None
     uplink_name: str
     uplink: Iface | None
-    unit_env: dict[str, str] | None
+    unit_env: dict[str, str] | None = field(repr=False)
     unit_conf: str
+    drop_ins: tuple[str, ...]
 
 
 # ── файл awg-quick ──────────────────────────────────────────────────────────
@@ -140,8 +145,9 @@ def _setting(conf: Conf, name: str, default: str) -> str:
     return "" if value is None else str(value).strip()
 
 
-def _dir(conf: Conf, name: str) -> str:
-    """Каталог из настроек: прямой путь от корня, иначе отказ — по нему пойдёт root."""
+def directory(conf: Conf, role: Role) -> str:
+    """Каталог конфигов AWG из настроек: прямой путь от корня, иначе отказ — по нему пойдёт root."""
+    name = "app.awg.conf_dir" if role == "server" else "app.gateway.conf_dir"
     where = _setting(conf, name, CONF_DIR).rstrip("/")
     if not _DIR.fullmatch(where) or {".", ".."} & set(where.split("/")):
         raise SourceError(name, "unreadable", "path")
@@ -156,7 +162,7 @@ def _unit_path(conf: Conf) -> str:
 
 
 def server(conf: Conf, base: Base, tree: Tree) -> Server:
-    where = _dir(conf, "app.awg.conf_dir")
+    where = directory(conf, "server")
     name = _setting(conf, "app.awg.interface", MAIN_IF)
     window = _setting(conf, "app.awg.migration_interface", "")
     ifaces = {name: _iface(tree, where, name), window: _iface(tree, where, window)}
@@ -169,34 +175,53 @@ def server(conf: Conf, base: Base, tree: Tree) -> Server:
     return Server(name=name, main=ifaces[name], window_name=window,
                   window_prefix=_setting(conf, "app.awg.migration_subnet_prefix", ""),
                   window=ifaces[window] if window else None,
-                  gen_applied=gen.get("AWG_GENERATION_APPLIED") if gen else None,
-                  gen_target=gen.get("AWG_GENERATION_TARGET") if gen else None,
+                  gen_applied=gen.sure(AWG_STATE, "AWG_GENERATION_APPLIED") if gen else None,
+                  gen_target=gen.sure(AWG_STATE, "AWG_GENERATION_TARGET") if gen else None,
                   gw_interface=_setting(conf, "app.routing.gw_interface", ""), slots=slots, strays=strays)
 
 
 # ── шлюз ────────────────────────────────────────────────────────────────────
 
-_UNIT_ENV: Final = re.compile(r'Environment=(?:"([A-Z0-9_]+)=([^"]*)"|([A-Z0-9_]+)=(\S*))')
+_ENV_NAME: Final = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
-def _unit(text: str) -> tuple[dict[str, str], str]:
-    """Строки `Environment=` юнита обвязки и путь конфига линка, с которым он зовёт скрипт."""
+def _assigned(path: str, n: int, value: str) -> dict[str, str]:
+    """Присваивания одной строки `Environment=`: их бывает несколько, в кавычках и без. С этими значениями обвязка
+    заработает снова, поэтому непонятная строка — отказ; `%` и `\\` systemd раскрывает сам, здесь их не угадать."""
+    try:
+        words = shlex.split(value)
+    except ValueError:
+        words = [""]
+    found = {name: rest for name, eq, rest in (w.partition("=") for w in words) if eq and _ENV_NAME.fullmatch(name)}
+    if len(found) != len(words) or "%" in value or "\\" in value:
+        raise SourceError(path, "unreadable", f"line {n}")
+    return found
+
+
+def _unit(path: str, text: str) -> tuple[dict[str, str], str]:
+    """Переменные юнита обвязки, как их сложит systemd (позднее — поверх, пустая строка — всё прочь), и путь конфига
+    линка, с которым юнит зовёт скрипт."""
     found: dict[str, str] = {}
     called = ""
-    for line in (x.strip() for x in text.splitlines()):
-        if m := _UNIT_ENV.fullmatch(line):
-            found[m[1] or m[3]] = m[2] if m[1] else m[4]
+    for n, line in enumerate((x.strip() for x in text.splitlines()), 1):
+        if line.startswith("Environment="):
+            value = line.partition("=")[2].strip()
+            found = {**found, **_assigned(path, n, value)} if value else {}
         elif line.startswith("ExecStart=") and "--apply" in (words := line.split()):
             called = words[-1]
     return found, called
 
 
 def gateway(conf: Conf, tree: Tree) -> Gateway:
-    where = _dir(conf, "app.gateway.conf_dir")
+    where = directory(conf, "gateway")
     link = _setting(conf, "app.gateway.link_interface", LINK_IF)
     status = env.read(tree, GW_STATUS)
-    uplink = _setting(conf, "app.gateway.uplink_interface", "") or (status and status.get("UPLINK_IF")) or ""
-    unit = tree.text(_unit_path(conf))
-    unit_env, called = _unit(unit) if unit is not None else (None, "")
+    uplink = _setting(conf, "app.gateway.uplink_interface", "")
+    if not uplink and status:
+        uplink = status.sure(GW_STATUS, "UPLINK_IF") or ""
+    path = _unit_path(conf)
+    unit = tree.text(path)
+    unit_env, called = _unit(path, unit) if unit is not None else (None, "")
     return Gateway(link_name=link, link=_iface(tree, where, link), uplink_name=uplink,
-                   uplink=_iface(tree, where, uplink), unit_env=unit_env, unit_conf=called)
+                   uplink=_iface(tree, where, uplink), unit_env=unit_env, unit_conf=called,
+                   drop_ins=tuple(n for n in tree.names(f"{path}.d") or {} if n.endswith(".conf")))

@@ -10,12 +10,12 @@ from pathlib import Path
 import pytest
 
 from awgbot.upgrade42.errors import SourceError
-from awgbot.upgrade42.source import state, transactions
+from awgbot.upgrade42.source import interfaces, state, transactions
 from awgbot.upgrade42.source.db import Base
 from awgbot.upgrade42.source.files import Tree
 from tests5.upgrade42.conftest import SETS, role_of
 
-DATA, GW = transactions.DATA, transactions.GW
+DATA, GW, AWG = transactions.DATA, transactions.GW, interfaces.CONF_DIR
 PUT = "INSERT OR REPLACE INTO server_state (key, value) VALUES ('{}', '{}')"
 
 
@@ -35,7 +35,7 @@ def found(base420, edit, root):
         edit(path, *sql)
         with Base(path) as base:
             return {(m.code, m.where): (m.stage, m.state)
-                    for m in transactions.read(role_of(name), state.read(base), base, Tree(root))}
+                    for m in transactions.read(role_of(name), state.read(base), base, Tree(root), AWG)}
     return run
 
 
@@ -75,11 +75,22 @@ def test_a_side_that_has_never_moved_is_at_home(found):
     ("clean", "fleet_target", '{"state": "rollback_failed"}', ("update", "done", "rollback_failed")),
     ("clean", "fleet_target", '{"state": "paused"}', ("update", "unknown", "paused")),
     ("clean", "fleet_target", '{"id": "x"}', ("update", "unknown", "")),
+    ("clean", "fleet_target", '{"state": ""}', ("update", "done", "")),                     # так 4.2.0 закрывает ход
+    ("clean", "fleet_target", '{"state": "DUMMY SECRET"}', ("update", "unknown", "")),      # не слово — не показывается
+    *(("clean", "gwupd_2", json.dumps({"state": w}), ("slot_update", "active", w))
+      for w in ("queued", "sent", "accepted", "reverting", "lost")),
+    *(("clean", "gwupd_2", json.dumps({"state": w}), ("slot_update", "done", w))
+      for w in ("done", "failed", "rolled_back", "refused", "reverted", "revert_failed")),
+    ("clean", "gwupd_2", '{"state": "done", "hold": true}', ("slot_update", "active", "done")),
+    ("clean", "gwupd_2", '{"state": "done", "pending": "upd_commit"}', ("slot_update", "active", "done")),
+    ("clean", "gwupd_2", '{"state": "done", "hold": false, "pending": ""}', ("slot_update", "done", "done")),
+    ("clean", "gwupd_2", "[1]", ("slot_update", "unknown", "")),
     ("clean", "gw_join_2", '{"id": "ab", "state": "waiting"}', ("join", "active", "waiting")),
     ("clean", "gw_join_2", '{"id": "ab", "state": "closing"}', ("join", "active", "closing")),
     ("clean", "gw_join_2", '{"id": "ab"}', ("join", "active", "")),
     ("clean", "gw_join_2", '{"id": "", "state": "waiting"}', ("join", "done", "waiting")),
     ("clean", "gw_join_2", "[]", ("join", "unknown", "")),
+    ("clean", "gw_join_2", '{"id": "ab", "state": {"k": "DUMMY"}}', ("join", "active", "")),
     ("clean", "gwlink_rekey_2", '{"state": "staged"}', ("rekey", "active", "staged")),
     ("clean", "gwlink_rekey_2", '{"state": "asked"}', ("rekey", "active", "asked")),
     ("clean", "gwlink_rekey_2", '{"state": "switched"}', ("rekey", "active", "switched")),
@@ -102,14 +113,48 @@ def test_a_record_of_a_move_is_named_by_its_stage(found, name, key, value, want)
     assert got == {(want[0], key): (want[1], want[2])}
 
 
-@pytest.mark.parametrize("name, code", [
-    ("update-running", "update"), ("update-guard", "update"), ("update-hold", "update"),
-    (".restore-new", "restore"), (".restore-old", "restore"), ("restore-pending.tgz.enc", "restore"),
-    ("restore-pending.plan.json", "restore"), (".restore-prune", "restore")])
-def test_a_mark_in_the_data_directory_is_a_move(found, root, name, code):
-    (root / DATA.lstrip("/") / name).write_text("")
-    assert found("clean") == {(code, f"{DATA}/{name}"): ("active", "")}
-    assert found("gateway_host") == ({(code, f"{DATA}/{name}"): ("active", "")} if code == "update" else {})
+@pytest.fixture
+def lay(root):
+    def put(path: str, body: str = "") -> None:
+        at = root / path.lstrip("/")
+        at.parent.mkdir(parents=True, exist_ok=True)
+        at.write_text(body)
+    return put
+
+
+@pytest.mark.parametrize("name", ["update-guard", "update-hold"])
+def test_a_mark_of_an_update_is_an_update_on_both_roles(found, lay, name):
+    lay(f"{DATA}/{name}")
+    for base in ("clean", "gateway_host"):
+        assert found(base) == {("update", f"{DATA}/{name}"): ("active", "")}
+
+
+@pytest.mark.parametrize("body, stage", [("77\n", "active"), ("77 x\n", "active"), ("78\n", "done"), ("", "done"),
+                                         ("x", "done"), ("1\n", "done"), ("0\n", "done"), ("-77\n", "done")])
+def test_a_running_mark_means_a_running_process(found, lay, root, body, stage):
+    """4.2.0 оставляет файл после восстановления и после отказа: «идёт» — только живой процесс."""
+    for pid in ("0", "1", "77"):
+        (root / "proc" / pid).mkdir(parents=True)
+    lay(f"{DATA}/update-running", body)
+    for base in ("clean", "gateway_host"):
+        assert found(base) == {("update", f"{DATA}/update-running"): (stage, "")}
+
+
+@pytest.mark.parametrize("path", [
+    f"{DATA}/.restore-prune", f"{DATA}/backups/restore-pending.tgz.enc", f"{DATA}/backups/restore-pending.plan.json",
+    f"{DATA}/bot.db.restore-new", f"{DATA}/bot.db.restore-old", f"{DATA}/bot.db-wal.restore-old",
+    "/etc/awg-bot/env.restore-old", "/etc/awg-bot/conf/app.yaml.restore-new", f"{AWG}/awg0.conf.restore-old",
+    "/root/gw-home.conf.restore-new"])
+def test_a_restore_that_was_not_finished_is_seen_wherever_it_replaced_files(found, lay, path):
+    lay(path)
+    assert found("clean") == {("restore", path): ("active", "")}
+    assert found("gateway_host") == {}, "у шлюза копий нет"
+
+
+def test_other_files_of_root_are_not_a_restore(found, lay):
+    for path in ("/root/notes.restore-old", "/root/gw-home.conf", f"{DATA}/backups/a.tgz.enc", f"{AWG}/awg0.conf"):
+        lay(path)
+    assert found("clean") == {}
 
 
 def test_finished_marks_are_not_moves(found, root):

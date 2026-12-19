@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Final, Iterator
 
@@ -15,11 +16,14 @@ from ..errors import SourceError
 from .files import Tree
 
 DIR: Final = "/etc/awg-bot/conf"
+MOVED: Final = "reserve.moved_from"            # отметка переноса раздела самой 4.2.0: {имя файла: отпечатки} — один лист
+_FILE_KEY: Final = re.compile(r"[a-z_]+\.yaml")
 Leaf = str | int | float | bool | bytes | date | list["Leaf"] | dict[str, "Leaf"] | None
 
 
 class _Loader(yaml.SafeLoader):  # type: ignore[misc]   # у PyYAML нет описания типов
-    """SafeLoader, который не принимает повтор ключа и ключ, не годный в «основа.путь»."""
+    """SafeLoader, который не принимает повтор ключа и ключ, не годный в «основа.путь». Имя файла (`app.yaml`) ключом
+    проходит: такие 4.2.0 пишет сама в `MOVED`, в прочих местах их отвергает `_leaves`."""
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[object, object]:
         seen: set[object] = set()
@@ -27,7 +31,7 @@ class _Loader(yaml.SafeLoader):  # type: ignore[misc]   # у PyYAML нет оп�
             if key.tag == "tag:yaml.org,2002:merge":
                 continue
             name = self.construct_object(key, deep=True)
-            if not isinstance(name, str) or not name or "." in name or name in seen:
+            if not isinstance(name, str) or not name or name in seen or ("." in name and not _FILE_KEY.fullmatch(name)):
                 raise yaml.constructor.ConstructorError(None, None, "key", key.start_mark)
             seen.add(name)
         return dict(super().construct_mapping(node, deep))
@@ -36,7 +40,7 @@ class _Loader(yaml.SafeLoader):  # type: ignore[misc]   # у PyYAML нет оп�
 def _file(path: str, text: str) -> dict[str, Leaf]:
     try:
         found = yaml.load(text, _Loader)                                                       # noqa: S506 — SafeLoader
-    except (yaml.YAMLError, ValueError, RecursionError) as e:
+    except (yaml.YAMLError, ValueError, LookupError, TypeError, AttributeError, RecursionError) as e:
         mark = getattr(e, "problem_mark", None)
         raise SourceError(path, "unreadable", f"line {mark.line + 1}" if mark else "yaml") from None
     if found is None:
@@ -47,8 +51,10 @@ def _file(path: str, text: str) -> dict[str, Leaf]:
 
 
 def _leaves(prefix: str, value: Leaf) -> Iterator[tuple[str, Leaf]]:
-    if isinstance(value, dict) and value:
+    if isinstance(value, dict) and value and prefix != MOVED:
         for key, inner in value.items():
+            if "." in key:
+                raise SourceError(f"{DIR}/{prefix.partition('.')[0]}.yaml", "unreadable", "key") from None
             yield from _leaves(f"{prefix}.{key}", inner)
     else:
         yield prefix, value

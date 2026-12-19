@@ -89,14 +89,26 @@ class Tree:
             return found
         _refuse(path, "json")
 
+    def is_dir(self, path: str) -> bool:
+        """Каталог ли это; нет пути — нет."""
+        fd = self._open(path, _DIR)
+        if fd is not None:
+            os.close(fd)
+        return fd is not None
+
     def names(self, path: str) -> dict[str, Kind] | None:
-        """Что лежит в каталоге: имя → вид, по именам; `None` — каталога нет."""
+        """Что лежит в каталоге: имя → вид, по именам; `None` — каталога нет. Файл, который работающий бот убрал, пока
+        каталог читали, — уже не лежит."""
         fd = self._open(path, _DIR)
         if fd is None:
             return None
+        out: dict[str, Kind] = {}
         try:
             with os.scandir(fd) as found:
-                return dict(sorted((e.name, _kind(e.stat(follow_symlinks=False).st_mode)) for e in found))
+                for e in found:
+                    with suppress(FileNotFoundError):
+                        out[e.name] = _kind(e.stat(follow_symlinks=False).st_mode)
+            return dict(sorted(out.items()))
         except OSError as e:
             _refuse(path, errno.errorcode.get(e.errno or 0, "OSError"))
         finally:

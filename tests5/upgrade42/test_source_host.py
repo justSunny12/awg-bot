@@ -170,7 +170,28 @@ def test_a_gateway_is_its_link_its_uplink_and_the_unit(tree, put):
         "awglink", "S=", "awg5", "U=")
     assert got.unit_env == {"CLIENT_SUBNET": "10.8.1.0/24", "LINK_IF": "awglink", "ADMIN_IPS": "10.8.1.2 10.8.1.3",
                             "GATEWAY_PREV_PUBKEY": ""}
-    assert got.unit_conf == f"{AWG}/awglink.conf"
+    assert got.unit_conf == f"{AWG}/awglink.conf" and got.drop_ins == ()
+    assert "CLIENT_SUBNET" not in repr(got), "прежние выпуски держали здесь закрытый ключ"
+
+
+@pytest.mark.parametrize("lines, want", [
+    (["A=1 B=2", "'C=3 4'", '"D=5" "E=6"', "F="], {"A": "1", "B": "2", "C": "3 4", "D": "5", "E": "6", "F": ""}),
+    (["A=1", "A=2"], {"A": "2"}), (["A=1", "", "B=2"], {"B": "2"}), (["A=b=c"], {"A": "b=c"}),
+])
+def test_every_variable_of_the_unit_is_taken_as_systemd_takes_it(tree, put, lines, want):
+    put("/etc/awg-bot/conf/app.yaml", "role: gateway\n")
+    put("/etc/systemd/system/awg-link-gw.service", "[Service]\n" + "".join(f"Environment={x}\n" for x in lines))
+    put("/etc/systemd/system/awg-link-gw.service.d/override.conf", "[Service]\nEnvironment=A=9\n")
+    put("/etc/systemd/system/awg-link-gw.service.d/note.txt", "")
+    got = interfaces.gateway(conf.read(tree), tree)
+    assert got.unit_env == want and got.drop_ins == ("override.conf",)
+
+
+@pytest.mark.parametrize("value", ["DUMMY", '"A=DUMMY', "A=1 DUMMY", "A=%i", "A=a\\x20b", "1A=DUMMY"])
+def test_a_variable_that_is_not_understood_is_a_refusal(tree, put, value):
+    put("/etc/awg-bot/conf/app.yaml", "role: gateway\n")
+    put("/etc/systemd/system/awg-link-gw.service", f"[Service]\nEnvironment={value}\n")
+    assert _refused(interfaces.gateway, conf.read(tree), tree).code == "line 2"
 
 
 def test_settings_of_a_gateway_go_before_its_findings(tree, put):
@@ -187,6 +208,15 @@ def test_settings_of_a_gateway_go_before_its_findings(tree, put):
     _refused(interfaces.gateway, conf.read(tree), tree)
 
 
+def test_a_spoiled_mark_is_not_an_absent_one(base420, tree, put):
+    put("/etc/awg-bot/conf/app.yaml", "role: gateway\n")
+    put(interfaces.GW_STATUS, "UPLINK_IF=awg5\nUPLINK_IF=awg6\n")
+    assert _refused(interfaces.gateway, conf.read(tree), tree).what == interfaces.GW_STATUS
+    for name in ("AWG_GENERATION_APPLIED", "AWG_GENERATION_TARGET"):
+        put(interfaces.AWG_STATE, f"{name}=2\n{name}=3\n")
+        assert _refused(_server, base420("clean"), tree).code == name
+
+
 def test_an_unknown_uplink_is_an_empty_name(tree, put):
     put("/etc/awg-bot/conf/app.yaml", "role: gateway\n")
     got = interfaces.gateway(conf.read(tree), tree)
@@ -196,8 +226,8 @@ def test_an_unknown_uplink_is_an_empty_name(tree, put):
 # ── ответы системы ──────────────────────────────────────────────────────────
 
 ANSWERS = "/answers"
-BOT = "MainPID=812\nId=awg-bot.service\nLoadState=loaded\nActiveState=active\nFragmentPath=/etc/systemd/system/awg-bot.service\nUnitFileState=enabled\n"
-GONE = "MainPID=0\nId=dnsmasq.service\nLoadState=not-found\nActiveState=inactive\nFragmentPath=\nUnitFileState=\n"
+BOT = "MainPID=812\nId=awg-bot.service\nNames=awg-bot.service\nLoadState=loaded\nActiveState=active\nFragmentPath=/etc/systemd/system/awg-bot.service\nUnitFileState=enabled\n"
+GONE = "MainPID=0\nId=dnsmasq.service\nNames=dnsmasq.service\nLoadState=not-found\nActiveState=inactive\nFragmentPath=\nUnitFileState=\n"
 
 
 def test_units_are_told_in_the_words_of_systemd(tree, put):
@@ -213,6 +243,42 @@ def test_units_are_told_in_the_words_of_systemd(tree, put):
 def test_a_unit_without_a_whole_answer_is_a_refusal(tree, put, text):
     put(f"{ANSWERS}/units", text)
     _refused(host.units, tree, ANSWERS, ("awg-bot.service", "dnsmasq.service"))
+
+
+# снято с Ubuntu 24.04 (systemd 255): у таймера и сокета `MainPID` нет, псевдониму отвечает основное имя
+LIVE = """Id=systemd-journald.socket
+Names=systemd-journald.socket
+LoadState=loaded
+ActiveState=active
+FragmentPath=/usr/lib/systemd/system/systemd-journald.socket
+UnitFileState=static
+
+Id=no-such.timer
+Names=no-such.timer
+LoadState=not-found
+ActiveState=inactive
+FragmentPath=
+UnitFileState=
+
+MainPID=447
+Id=systemd-resolved.service
+Names=systemd-resolved.service dbus-org.freedesktop.resolve1.service
+LoadState=loaded
+ActiveState=active
+FragmentPath=/usr/lib/systemd/system/systemd-resolved.service
+UnitFileState=enabled
+"""
+
+
+def test_a_real_answer_about_a_socket_a_timer_and_an_alias(tree, put):
+    put(f"{ANSWERS}/units", LIVE)
+    asked = ("systemd-journald.socket", "no-such.timer", "dbus-org.freedesktop.resolve1.service")
+    got = host.units(tree, ANSWERS, asked)
+    assert [(u.active, u.load, u.pid) for u in got.values()] == [
+        ("active", "loaded", 0), ("inactive", "not-found", 0), ("active", "loaded", 447)]
+    assert tuple(got) == asked and got[asked[2]].name == "systemd-resolved.service"
+    put(f"{ANSWERS}/units", LIVE.replace("MainPID=447\n", ""))
+    _refused(host.units, tree, ANSWERS, asked)
 
 
 def test_a_question_that_was_not_asked_is_not_a_no(tree):
@@ -254,12 +320,21 @@ def test_the_size_of_a_copy_counts_everything_but_the_skipped(tmp_path, put):
     put("/opt/log", "x" * 10000)
     (root / "opt" / "to").symlink_to(root / "opt" / "log")
     (root / "opt" / "todir").symlink_to(root / "opt" / ".venvs")
-    dirs = [root / "opt" / d for d in ("in", ".venvs", ".venvs/new")]
-    links = sum((root / "opt" / n).lstat().st_size for n in ("to", "todir"))
-    got = host.size(root, "/opt")
-    assert got - links - sum(d.stat().st_size for d in dirs) == 11110
-    assert got - host.size(root, "/opt", ("/opt/.venvs/new", "/opt/log")) == 11000 + dirs[2].stat().st_size
-    assert host.size(root, "/opt/a") == 10 and host.size(root, "/opt/none") == 0
+
+    def disk(*names: str) -> int:
+        """Сколько занято на диске: мелкий файл — блок целиком, длина его не выдаёт."""
+        stats = [(root / "opt" / n).lstat() for n in names]
+        return sum(max(s.st_size, s.st_blocks * 512) for s in stats)
+    kept = ("a", "in", "in/b", ".venvs", "to", "todir")
+    assert host.size(root, "/opt") == disk(*kept, ".venvs/new", ".venvs/new/c", "log")
+    assert host.size(root, "/opt", ("/opt/.venvs/new", "/opt/log")) == disk(*kept)
+    assert host.size(root, "/opt/a") == disk("a") > 10 and host.size(root, "/opt/none") == 0
+
+
+def test_a_sparse_file_is_counted_by_its_length(tmp_path, put):
+    at = put("/opt/hole", "")
+    os.truncate(at, 1 << 20)
+    assert host.size(tmp_path / "root", "/opt/hole") >= 1 << 20
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root читает и закрытое")

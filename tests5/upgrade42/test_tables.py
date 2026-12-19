@@ -39,7 +39,7 @@ def test_the_list_names_nothing_the_release_does_not_make(base420):
     ('CREATE TABLE "Clients2" (a)', "table:Clients2"),
     ("ALTER TABLE clients ADD COLUMN x TEXT", "column:clients.x"),
     ("ALTER TABLE gateways ADD COLUMN g TEXT GENERATED ALWAYS AS (label) VIRTUAL", "column:gateways.g"),
-    ("ALTER TABLE clients DROP COLUMN tg_name_at", "missing:clients.tg_name_at"),
+    ("ALTER TABLE device_traffic DROP COLUMN missing_count", "missing:device_traffic.missing_count"),
     ("DROP TABLE jrn_seen", "missing:jrn_seen"),
     ("CREATE VIEW v AS SELECT 1", "object:view:v"),
     ("CREATE TRIGGER tr AFTER DELETE ON clients BEGIN SELECT 1; END", "object:trigger:tr"),
