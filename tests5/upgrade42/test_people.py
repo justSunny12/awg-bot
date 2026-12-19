@@ -19,9 +19,8 @@ from awgbot.upgrade42.source.db import Base
 
 from tests5.people.identity.conftest import World
 
-from .conftest import ADMIN, AT
+from .conftest import ADMIN, AT, SERVERS
 
-SERVERS = ("big", "clean", "gateways", "pair_one_admin", "pair_two_admins", "users")
 BOT = "telegram:123456789"
 
 

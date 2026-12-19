@@ -12,9 +12,9 @@ from __future__ import annotations
 from hashlib import sha256
 from typing import Final, NamedTuple
 
-from ..errors import MoveError
 from ..move.rows import Rows, Value
 from ..source.db import Base, Row
+from .base import number
 
 BY: Final = "system:upgrade42"                             # кто выпустил код, по словам базы: сам выпустивший неизвестен
 
@@ -37,13 +37,6 @@ class People(NamedTuple):
     same_code: int
 
 
-def _number(table: str, row: Row, column: str) -> int:
-    value = row[column]
-    if not isinstance(value, int):
-        raise MoveError(f"{table}.{column}", "value")
-    return value
-
-
 def _codes(clients: list[Row], friends: list[Row], at: str) -> tuple[list[tuple[Value, ...]], int]:
     """Живые коды: сначала профилей, затем держателей, внутри — по номеру цели (таким порядком строки и читаются)."""
     live = [("profile", c["id"], c["invite_code"]) for c in clients if c["activation_status"] == "pending"]
@@ -64,7 +57,7 @@ def _codes(clients: list[Row], friends: list[Row], at: str) -> tuple[list[tuple[
 def _devices(base: Base, services: set[Value]) -> list[tuple[Value, ...]]:
     slots = {g["device_id"] for g in base.rows("gateways", ("device_id",))}
     out: list[tuple[Value, ...]] = []
-    for d in base.rows("devices", _DEVICES):
+    for d in base.rows("devices", tuple(c for c in _DEVICES if c != "is_gateway")):      # у 4.2.0 она всегда пуста
         d["is_gateway"] = int(d["id"] in slots or (d["twin_of"] is not None and d["twin_of"] in slots))
         if d["client_id"] in services and d["private_key"] is None:
             d["name"] = ""                                   # пир, которого сервер не заводил: имя ему даёт показ
@@ -74,6 +67,7 @@ def _devices(base: Base, services: set[Value]) -> list[tuple[Value, ...]]:
 
 def people(base: Base, owner: Owner, at: str) -> People:
     """Строки людей и устройств; `at` — момент переноса строкой хранения."""
+    last = base.sequences()
     clients = list(base.rows("clients", (*_CLIENTS, "tg_id", "invite_code", "tg_name", "tg_username")))
     who: dict[int, int] = {}                                  # номер Telegram → участник
     participants: list[tuple[Value, ...]] = []
@@ -90,7 +84,7 @@ def people(base: Base, owner: Owner, at: str) -> People:
     for c in clients:
         pid = None
         if c["tg_id"] is not None:
-            tg = _number("clients", c, "tg_id")
+            tg = number("clients", c, "tg_id")
             pid = person(tg, c["tg_name"], c["tg_username"], c["activation_status"] == "active" or tg == owner.admin,
                          c["created_at"])
         profiles.append((*(c[k] for k in _CLIENTS), pid))
@@ -101,8 +95,8 @@ def people(base: Base, owner: Owner, at: str) -> People:
     services = {c["id"] for c in clients if c["is_service"] == 1}
     return People((
         Rows("participants", ("id", "name", "created_at"), participants),
-        Rows("clients", (*_CLIENTS, "participant_id"), profiles),
-        Rows("devices", _DEVICES, _devices(base, services)),
+        Rows("clients", (*_CLIENTS, "participant_id"), profiles, last.get("clients", 0)),
+        Rows("devices", _DEVICES, _devices(base, services), last.get("devices", 0)),
         Rows("identities", ("participant_id", "provider", "subject", "label", "handle", "seen_by", "created_at"),
              bindings),
         Rows("participant_roles", ("participant_id", "role"), [(root, "admin")]),

@@ -81,5 +81,13 @@ class NewBase:
                f"VALUES ({', '.join('?' * len(rows.columns))})")
         try:
             self._con.executemany(sql, rows.values)
+            if rows.last:
+                self._numbered(rows.table, rows.last)
         except sqlite3.Error as e:
             _refuse(rows.table, e)
+
+    def _numbered(self, table: str, last: int) -> None:
+        """Следующий номер таблицы — после `last` и после всех её строк."""
+        done = self._con.execute("UPDATE sqlite_sequence SET seq = max(seq, ?) WHERE name = ?", (last, table))
+        if not done.rowcount:
+            self._con.execute("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", (table, last))
