@@ -452,6 +452,23 @@ compat_floor_why() {   # compat_floor_why HAVE NEW — причина отказ
         printf 'установлена v%s, а поставка v%s обновляет установки не ниже v%s' "$1" "$2" "$floor"
     fi
 }
+upgrade42_run() {  # прежняя линия: перенос с 4.2.0 (install/lib/upgrade42-switch.sh); допуск и вопрос — его, отсюда только поставка
+    # Не exec: временную распаковку после себя убирает этот процесс
+    local dir="$SRC_ROOT" tmp="" rc=0
+    if [[ -z "$dir" ]]; then
+        tmp="$(own_tmp_dir)" || die "$OWN_TMP_WHY"
+        dir="$tmp"
+        tar xzf "$TGZ" -C "$dir" --no-same-owner || { rm -rf "${tmp:?}"; die "архив не распаковался: $TGZ"; }
+    fi
+    if [[ ! -f "$dir/install/lib/upgrade42-switch.sh" ]]; then
+        [[ -z "$tmp" ]] || rm -rf "${tmp:?}"
+        die "в архиве нет программы переноса — не та поставка?"
+    fi
+    bash "$dir/awg-bot.sh" __u42 go "$TGZ" || rc=$?
+    [[ -z "$tmp" ]] || rm -rf "${tmp:?}"
+    case "${SRC_ROOT:-}" in /tmp/awg-bot-install.*) rm -rf "${SRC_ROOT:?}" ;; esac
+    exit "$rc"
+}
 own_tmp_dir() {   # own_tmp_dir — временный каталог под архив с отметкой установщика; путь — на stdout
     # Уборка после обновления удаляет каталог архива, только если в нём отметка: каталог, где человек
     # сам положил архив (в /tmp тоже), остаётся со всем, что в нём лежит
@@ -715,7 +732,9 @@ if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
         if [[ -z "$prev_ver" ]]; then
             die "здесь стоит awg-bot, версию стоящего кода не прочитать — это не рабочая установка 5.x: с 4.2.x на эту версию — только переносом. Этот установщик её не обновляет и не сносит — ничего не изменено"
         elif ver_lt "$prev_ver" "5.0.0"; then
-            die "здесь стоит awg-bot v$prev_ver прежней линии: с 4.2.x на эту версию — только переносом. Этот установщик её не обновляет и не сносит — ничего не изменено"
+            [[ -z "${JOIN_TOKEN:-}" ]] \
+                || die "здесь стоит awg-bot v$prev_ver: сначала перенесите его на новую версию — этот же установщик без команды подключения; ключи и связь с сервером AWG сохранятся"
+            upgrade42_run
         fi
     fi
 fi

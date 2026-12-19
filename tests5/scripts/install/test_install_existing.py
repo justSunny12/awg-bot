@@ -205,7 +205,7 @@ class _Host:
     # ── прогон ──
 
     def run(self, answers: list[str], *, role: str = "server", extra: tuple[str, ...] = (),
-            tgz: Path | None = None, src_root: Path | None = None, tty: bool = True) -> subprocess.CompletedProcess:
+            tgz: Path | None = None, src_root: Path | None = None, tty: bool = True, join: str = "") -> subprocess.CompletedProcess:
         frag = _existing_install_fragment()
         for p in _HOST_PATHS:
             assert p in frag, f"в фрагменте нет {p} — тест устарел"
@@ -228,6 +228,7 @@ class _Host:
             + _func(INSTALLER.read_text(encoding="utf-8"), "gw_join_missing") +
             f'ROLE="{role}"; EXTRA=({extra_sh})\n'
             f'TGZ="{tgz or ""}"; SRC_ROOT="{src_root or ""}"\n'
+            f'JOIN_TOKEN="{join}"; JOIN_VER="5.0.0"; JOIN_ID=""\n'
             f'exec 3<"{ans}"\n'
             + frag +
             "echo CONTINUE_FRESH_INSTALL\n"
@@ -718,26 +719,46 @@ def test_without_a_working_install_there_is_no_menu(host):
     assert host.calls() == []
 
 
-@pytest.mark.parametrize("role", ["server", "gateway"])
-@pytest.mark.parametrize("answers", [["1"], ["2", "y", "УДАЛИТЬ"]], ids=["update", "wipe"])
-def test_an_install_of_the_previous_line_is_refused_without_touching_anything(host, role, answers):
-    """Код стоит, файла окружения службы хоста нет — установка прежней линии (4.2.x): её
-    настройки этот установщик не читает, а снос без переноса оставил бы пользователей без
-    доступа. Отказ раньше меню — и обновления, и сноса «начисто»: ни одна команда не
-    запущена, ни один файл не тронут, установка дальше не идёт."""
-    host.installed("4.2.0", role)
+def _previous_line(host, role: str) -> None:
     import shutil
+    host.installed("4.2.0", role)
     shutil.rmtree(host.etc / "core"); shutil.rmtree(host.etc / "agent")
     (host.etc / "conf").mkdir()
-    (host.etc / "conf" / "app.yaml").write_text(f'role: "{"client" if role == "server" else role}"\n')
     (host.etc / "env").write_text("BOT_TOKEN=DUMMY\n")
+
+
+@pytest.mark.parametrize("role", ["server", "gateway"])
+@pytest.mark.parametrize("code", [0, 1])
+def test_an_install_of_the_previous_line_goes_to_the_move(host, role, code):
+    """Код стоит, файла окружения службы хоста нет — прежняя линия (4.2.x): ни меню, ни установки поверх, всё решает
+    перенос из поставки; его код выхода — код установщика."""
+    _previous_line(host, role)
+    src = host.tmp / "src"
+    (src / "install/lib").mkdir(parents=True)
+    (src / "install/lib/upgrade42-switch.sh").write_text("")
+    (src / "awg-bot.sh").write_text(f'echo "MOVE $*"; exit {code}\n')
     before = host.snapshot()
-    r = host.run(answers, role=role, tgz=host.archive("5.0.0"))
-    assert r.returncode == 1, r.stdout + r.stderr
-    assert r.stderr.startswith("[install:ОШИБКА]") and r.stderr.count("\n") == 1, r.stderr
-    assert host.snapshot() == before, "установка прежней линии тронута"
-    assert host.changes() == [] and host.updates() == [], host.calls()
+    r = host.run(["1"], role=role, tgz=host.archive("5.0.0"), src_root=src)
+    assert r.returncode == code and f"MOVE __u42 go {host.archive('5.0.0')}" in r.stdout, r.stdout + r.stderr
+    assert host.snapshot() == before and host.updates() == []
     assert "CONTINUE_FRESH_INSTALL" not in r.stdout and "1)" not in r.stderr, "меню показано"
+
+
+def test_a_join_command_does_not_start_the_move(host):
+    """Команда подключения несёт токен: на прежней линии он ни к чему, сначала перенос."""
+    _previous_line(host, "gateway")
+    before = host.snapshot()
+    r = host.run(["1"], role="gateway", tgz=host.archive("5.0.0"), join="AWGJ1DUMMY")
+    assert r.returncode == 1 and "сначала перенесите" in r.stderr and "DUMMY" not in r.stderr + r.stdout
+    assert host.snapshot() == before and host.changes() == []
+
+
+def test_a_delivery_without_the_move_touches_nothing(host):
+    _previous_line(host, "server")
+    (host.tmp / "src").mkdir()
+    before = host.snapshot()
+    r = host.run(["1"], tgz=host.archive("5.0.0"), src_root=host.tmp / "src")
+    assert r.returncode == 1 and "нет программы переноса" in r.stderr and host.snapshot() == before
 
 
 # ── awg-bot.sh: update и post_update ─────────────────────────────────────────

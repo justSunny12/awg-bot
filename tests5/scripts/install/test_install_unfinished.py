@@ -52,10 +52,14 @@ def test_the_previous_line_is_known_by_its_code_and_an_unknown_version_is_not_ta
     _unfinished(host, version or "5.0.0")
     if version is None:
         (host.install / "awgbot" / "__version__.py").unlink()
+    src = host.tmp / "src"
+    (src / "install/lib").mkdir(parents=True)
+    (src / "install/lib/upgrade42-switch.sh").write_text("")
+    (src / "awg-bot.sh").write_text('echo "MOVE $2"; exit 1\n')
     before = host.snapshot()
-    r = host.run(["y"], tgz=host.archive("5.0.0"))
-    assert r.returncode == 1 and r.stderr.startswith("[install:ОШИБКА]"), r.stdout + r.stderr
+    r = host.run(["y"], tgz=host.archive("5.0.0"), src_root=src)
+    assert r.returncode == 1 and r.stderr.startswith("[install:ОШИБКА]") is (version is None), r.stdout + r.stderr
     assert host.snapshot() == before and host.changes() == [], host.calls()
     assert "CONTINUE_FRESH_INSTALL" not in r.stdout
-    # версия не прочитана — отказ своими словами, а не номером из пустоты
-    assert ("awg-bot v " in r.stderr) is False and (f"v{version}" in r.stderr) is (version is not None), r.stderr
+    # версия не прочитана — отказ своими словами, а не номером из пустоты; прочитана — дальше решает перенос
+    assert "awg-bot v " not in r.stderr and ("MOVE go" in r.stdout) is (version is not None), r.stdout + r.stderr

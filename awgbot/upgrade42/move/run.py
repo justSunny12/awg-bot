@@ -4,6 +4,7 @@
     owners       «владелец режим путь» — по строке на файл: раздаёт их шаг переключения
     report.txt   отчёт администратору
     counts       то, о чём спросили человека, — «имя=число»: вторая сборка обязана дать то же
+    host         что понадобится шагам хоста (`rules.host`)
     was.db       снимок базы 4.2.0, с которого собрано: с ним же и сверяют — бот 4.2.0 тем временем работает
     done         сборка дошла до конца
 
@@ -22,7 +23,7 @@ from ..admission.server import admin
 from ..errors import MoveError
 from ..moment import moment
 from ..report import Report
-from ..rules import files, gateway, server
+from ..rules import files, gateway, host, server
 from ..rules.people import Owner
 from ..rules.settings import settings
 from ..site import DB, Site
@@ -103,7 +104,9 @@ def run(site: Site, out: Path, now: datetime | None = None) -> Report:
             _server(site, base, base5, at, feeds is not None, report)
         else:
             _gateway(site, base, base5, at, report)
+        around = host.text(site, base)
     owners = [*outs, Out(DB, b"", "agent")]
     put(out, (Out("/owners", "".join(f"{o.owner} {o.mode:04o} {o.path}\n" for o in owners).encode()),
-              Out("/report.txt", report.text().encode()), Out("/counts", report.counts().encode()), Out(f"/{DONE}", b"")))
+              Out("/report.txt", report.text().encode()), Out("/counts", report.counts().encode()),
+              Out("/host", around.encode()), Out(f"/{DONE}", b"")))
     return report

@@ -69,7 +69,7 @@ def samples(of) -> dict[str, str]:
 def test_every_set_agrees(made, name):
     h, out = made(name)
     assert said(h, out) == []
-    assert sorted(p.name for p in out.iterdir()) == [".awg-u42", "counts", "done", "owners", "report.txt", "root", "was.db"]
+    assert sorted(p.name for p in out.iterdir()) == [".awg-u42", "counts", "done", "host", "owners", "report.txt", "root", "was.db"]
     assert (out / "was.db").stat().st_mode & 0o777 == 0o600
 
 

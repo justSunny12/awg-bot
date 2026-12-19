@@ -55,7 +55,7 @@ def test_the_own_directory_is_fresh_and_marked(tmp_path):
 
 def test_every_directory_made_for_the_archive_is_the_marked_one():
     assert "$(mktemp -d)/awg-bot.tgz" not in INSTALLER, "каталог под архив заведён без отметки"
-    assert INSTALLER.count('"$(own_tmp_dir)" || die "$OWN_TMP_WHY"') == 3, "мест, где заводится каталог под архив, не три"
+    assert INSTALLER.count('"$(own_tmp_dir)" || die "$OWN_TMP_WHY"') == 4, "мест, где заводится каталог под архив, не четыре"
 
 
 def _refused(tmp: Path, mktemp_body: str) -> tuple[subprocess.CompletedProcess, Path]:

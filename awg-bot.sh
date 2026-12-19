@@ -2551,6 +2551,8 @@ case "$VERB" in
     firewall)    cmd_firewall "$@" ;;
     repair)      cmd_repair "$@" ;;
     restore)     cmd_restore "$@" ;;
+    # перенос с 4.2.0: зовут установщик и его же временная служба (install/lib/upgrade42-switch.sh)
+    __u42)       . "$SELF_DIR/install/lib/upgrade42-switch.sh"; "u42_${1:-go}" "${@:2}" ;;
     __join)      cmd_gw_join "$@" && _rc=0 || _rc=$?; exit "$_rc" ;;
     -h|--help|help|"") usage ;;
     *) usage; die "неизвестная команда: $VERB" ;;
