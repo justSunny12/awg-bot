@@ -16,7 +16,7 @@ import pytest
 
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing import sync as sync_mod
-from awgbot.agent.routing.access.subject import working
+from awgbot.agent.routing.access.subject import layer
 from awgbot.agent.routing.live import active as active_mod
 from awgbot.agent.routing.model import DeployStep
 from awgbot.agent.kernel.sched import OnStart
@@ -242,11 +242,11 @@ def test_an_unknown_selfcheck_keeps_the_working_verdict_and_rechecks(make):
 def test_subject_reads_no_host_without_memory_and_the_start_fills_it(make):
     w = make(settings=dict(ON), slots=[slot(1)])
     w.route.alive = {1}
-    assert working(w.rt._core) is False
+    assert layer(w.rt._core) == "off"
     assert w.route.ops("route.facts") == []
     w.run_start()
     assert w.rt._core.mem.selfcheck is not None
-    assert working(w.rt._core) is True
+    assert layer(w.rt._core) == "ok"
 
 
 def test_the_sync_reads_the_roster_under_the_rebuild_lock(make, monkeypatch):

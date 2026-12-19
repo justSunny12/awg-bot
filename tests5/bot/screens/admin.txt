@@ -3952,7 +3952,7 @@ Pi4 — 🟢 Резерв
   [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
   [⚙️ Настройки | set:root:open::]
 
-### adm.main.rt_off — главная: РФ-доступ админу не виден
+### adm.main.rt_off — главная: обвязка РФ-доступа не прошла самопроверку
 > /start
 + send #2
 🛠 <b>pi</b> 🟢 работает · 3 дн
@@ -3960,13 +3960,14 @@ Pi4 — 🟢 Резерв
 📈 CPU 12% · RAM 3 200/7 812 МБ
        диск 10/200 ГБ
 
+🇷🇺 РФ-доступ: 🔴 не удалось развернуть
 📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
 <i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
   [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
-  [📱 Мои устройства | m:devices]
+  [📱 Мои устройства | m:devices] [🇷🇺 Мой РФ-доступ | rt:panel:2:-1:]
   [👥 Профили | m:clients] [➕ Профиль | m:add_client]
   [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
   [⚙️ Настройки | set:root:open::]
@@ -5827,11 +5828,11 @@ IMAP и SMTP отвечают, вход выполнен
 
 💳 🟢 до 15.09.27 · 365 дн. · год, с 15.09
 ⏸️ Дней паузы: 28 из 56
-📱 1 из 3
+📱 1 из 3 · 🇷🇺 вкл на всех
 📊 2 ГБ (↑1 ↓1)
 └ 🇷🇺 РФ-доступ: 0 ГБ
   [⏱ Продлить | c:extend:3] [✏️ Изменить | c:edit:3]
-  [🔒 Заблокировать | bl:cli:menu_block:3::-1]
+  [🇷🇺 РФ-доступ | rt:panel:3:-1:] [🔒 Заблокировать | bl:cli:menu_block:3::-1]
   [🔴 Телефон | d:open:1]
   [➕ Устройство | c:add_device:3] [⬅️ Назад | m:clients]
 ~ (пустой ответ)

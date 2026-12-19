@@ -125,6 +125,14 @@ def passing(c: Core) -> bool:
     return c.store.get(LINK_OK) == "1"
 
 
+def deploying(c: Core, running: bool) -> bool:
+    """Обвязка разворачивается — кем бы ни начато: своим развёртыванием (`running` — его запись идёт) либо после
+    восстановления из копии (порт `Provisioning` закрывает секунды между стартом агента и приёмом развёртывания).
+    Одно определение для администратора (`Engine.why`) и для субъекта: слой ещё ставится, и «самопроверка не прошла»
+    была бы ложной тревогой."""
+    return running or c.provisioning.get().pending()
+
+
 def engine(c: Core, deploy: Deploy | None = None) -> Engine:
     """Доступ целиком; `deploy` — запись развёртывания (её читает `deploy.py`: модуль ниже по зависимости)."""
     link = c.slots.base_link()
@@ -134,26 +142,21 @@ def engine(c: Core, deploy: Deploy | None = None) -> Engine:
     layer: SelfcheckCode | None = None
     net: Net4 | None = None
     why: WhyOff | None = None
-    # «разворачивается» — кем бы ни начато: своим развёртыванием либо после восстановления из копии (порт
-    # `Provisioning` закрывает секунды между стартом агента и приёмом развёртывания)
-    def deploying() -> bool:
-        return (deploy is not None and deploy.state == "running") or c.provisioning.get().pending()
-
+    running = deploy is not None and deploy.state == "running"
     if not provisioned:
-        why = "provisioning" if deploying() else "not_provisioned"
+        why = "provisioning" if deploying(c, running) else "not_provisioned"
     elif not enabled:
         why = "disabled"
     elif not awake:
         # развёрнута, а линк обвязки ещё не записан
-        why = "provisioning" if deploying() else "not_provisioned"
+        why = "provisioning" if deploying(c, running) else "not_provisioned"
     elif not act_mod.cands(c):
         why = "no_slots"
     else:
         ok, layer, net = selfcheck(c)
         if not ok:
-            # после восстановления из копии линк обвязки уже задан, а слой ещё разворачивается: «не прошла» было
-            # бы ложной тревогой
-            why = "provisioning" if deploying() else "selfcheck"
+            # после восстановления из копии линк обвязки уже задан, а слой ещё разворачивается
+            why = "provisioning" if deploying(c, running) else "selfcheck"
     return Engine(provisioned=provisioned, awake=awake, enabled=enabled, working=why is None, why=why,
                   layer=layer if why == "selfcheck" else None, net=net if why == "selfcheck" else None,
                   passing=passing(c), deploy=deploy)
@@ -194,5 +197,5 @@ def monitor(c: Core) -> Monitor:
                    standby_probe=Seconds(60 * c.standby_minutes()), idle_probe=Seconds(int(c.idle_seconds())))
 
 
-__all__ = ["available", "check", "engine", "host_params", "host_put", "invalidate", "monitor", "passing",
+__all__ = ["available", "check", "deploying", "engine", "host_params", "host_put", "invalidate", "monitor", "passing",
            "selfcheck"]

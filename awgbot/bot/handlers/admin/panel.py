@@ -53,9 +53,7 @@ def _metrics(r: Resources | None) -> words.Metrics | None:
 
 def _rf(subject: Subject | None) -> words.Rf:
     """Доступ через шлюзы глазами администратора: «нет доступа» — строки и кнопки нет."""
-    if subject is None or subject.state == "off":
-        return ""
-    return "up" if subject.state == "up" else "down"
+    return "" if subject is None or subject.state == "off" else subject.state
 
 
 # «недоступен» и «мёртв» по окну замеров человеку — одно: резерв не отвечает

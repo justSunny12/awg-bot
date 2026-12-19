@@ -8,6 +8,7 @@ from __future__ import annotations
 import pathlib
 from types import SimpleNamespace
 
+from awgbot.agent.routing.model import Subject, Switch
 from awgbot.bot.handlers.client import main
 from awgbot.render.panel import client as words
 
@@ -37,3 +38,11 @@ def test_the_screens_of_the_user_and_the_holder_read_no_shown():
     root = pathlib.Path(main.__file__).parents[1]
     files = sorted((root / "client").rglob("*.py")) + [root / "friend.py"]
     assert [str(f) for f in files if ".shown" in f.read_text(encoding="utf-8")] == []
+
+
+def test_a_broken_layer_is_unavailable_to_the_user_and_the_holder():
+    """Обвязка сломана: человеку — то же «недоступен», что при молчащем шлюзе; причина — дело администратора."""
+    on = Switch(device=1, on=True, owner=3, held=False, allowed=True, gateway=False)
+    seen = {st: main.rf_state(Subject(profile=3, state=st, devices=[on], lent=[], on=1, total=1))
+            for st in ("broken", "down", "up")}
+    assert seen == {"broken": "down", "down": "down", "up": "up"}

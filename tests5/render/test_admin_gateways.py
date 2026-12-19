@@ -50,10 +50,18 @@ def test_the_status_line_with_gateways_is_the_line_of_the_reference(shot):
     assert words.rf_status_line(rf, gws, USER) == _status(shot)
 
 
-@pytest.mark.parametrize("shot", ["adm.main.rt_off", "adm.main.rf_kept"])
-def test_access_the_admin_does_not_see_gives_no_line_even_with_gateways(shot):
-    assert _status(shot) == ""
+def test_access_the_admin_does_not_see_gives_no_line_even_with_gateways():
+    assert _status("adm.main.rf_kept") == ""
     assert words.rf_status_line("", words.Gateways(NASPI, [(PI4, "alive")]), USER) == ""
+
+
+def test_a_layer_that_did_not_come_up_blames_no_gateway_and_promises_nothing():
+    """Обвязка не встала: строка одна и та же с шлюзами и без них — шлюзы ни при чём, и само это не пройдёт."""
+    line = words.rf_status_line("broken")
+    assert line == words.rf_status_line("broken", words.Gateways(NASPI, [(PI4, "silent")]), USER)
+    assert line == _status("adm.main.rt_off")
+    assert "\n" not in line and "NASPi" not in line
+    assert line not in (words.rf_status_line("down"), words.rf_status_line("up"))
 
 
 @pytest.mark.parametrize("rf", ["up", "down"])

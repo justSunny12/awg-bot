@@ -169,6 +169,15 @@ async def test_without_slots_the_main_is_the_one_of_before(sockdir):
         assert words.rf_status_line("down") in text and words.GATEWAYS not in text
 
 
+async def test_a_broken_layer_is_said_on_the_main_with_and_without_slots(sockdir):
+    """Самопроверка обвязки не прошла — администратор видит поломку, а не пустое место и не «временно»."""
+    async with stand(sockdir) as s:
+        for world in ((None, [], []), (1, [_health(1, "alive"), _health(2, "dead")], TWO)):
+            s.world("broken", *world)
+            text = await s.main()
+            assert words.rf_status_line("broken") in text and words.rf_status_line("down") not in text
+
+
 @pytest.mark.parametrize("state", ["up", "down"])
 async def test_access_the_admin_does_not_see_shows_the_same_main_with_and_without_slots(sockdir, state):
     async with stand(sockdir) as s:
