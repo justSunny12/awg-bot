@@ -14,6 +14,8 @@
     bot    → proto, common, render, bot и договоры модулей агента
              (`agent.<модуль>….api` / `….model`: не `needs`, не тела, не `agent.serve`,
              `agent.kernel`, `agent.wire`, `agent.roles`); сторонние — aiogram и aiohttp
+    upgrade42 → proto, common, upgrade42   и стандартная библиотека: разовая программа переноса с 4.2.0;
+             её саму не импортирует ни одна часть
     aiogram — только часть бота; агент и прочие части бота не импортируют
 
 В счёт идут ленивые импорты внутри функций, относительные и строковые
@@ -308,6 +310,21 @@ def test_string_imports_resolve_against_the_named_package():
     ("awgbot.render.zzx", "aiogram", True),
     ("awgbot.proto.zzx", "aiogram.types", True),
     ("awgbot.proto.zzx", "aiohttp", True),
+    # программа переноса: ни исполнения, ни договоров частей, и никто не берёт её
+    ("awgbot.upgrade42.check", "awgbot.upgrade42.source.db", False),
+    ("awgbot.upgrade42.check", "awgbot.proto.types", False),
+    ("awgbot.upgrade42.check", "awgbot.common.net4", False),
+    ("awgbot.upgrade42.check", "awgbot.common.config", True),
+    ("awgbot.upgrade42.check", "awgbot.core.model", True),
+    ("awgbot.upgrade42.check", "awgbot.core.zzfw.api", True),
+    ("awgbot.upgrade42.check", "awgbot.agent.zzusr.model", True),
+    ("awgbot.upgrade42.check", "awgbot.agent.kernel.schema", True),
+    ("awgbot.upgrade42.check", "awgbot.render", True),
+    ("awgbot.upgrade42.check", "aiogram", True),
+    ("awgbot.agent.backups", "awgbot.upgrade42.source.db", True),
+    ("awgbot.core.zzfw", "awgbot.upgrade42", True),
+    ("awgbot.bot.zzshow", "awgbot.upgrade42.check", True),
+    ("awgbot.common.config", "awgbot.upgrade42.check", True),
 ])
 def test_the_rules_follow_the_table(source, target, bad):
     """Таблица правил — по шапке файла: часть, цель, сторонний пакет, договор модуля."""

@@ -25,7 +25,7 @@ import pytest
 
 from tests5.kit.arch import PKG, ROOT
 
-PARTS_PKGS = ("core", "agent", "render", "proto", "common")
+PARTS_PKGS = ("core", "agent", "render", "proto", "common", "upgrade42")
 # слово, которым отказ называет часть: человек в журнале должен понять, что не запустилось
 PART_WORD = {"agent": "awg-agent", "bot": "бот"}
 

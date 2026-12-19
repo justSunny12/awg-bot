@@ -3,6 +3,7 @@
 
 - соединение с рабочей базой, его настройки и транзакции — у ядра агента
   (`awgbot/agent/kernel/`); хранилища модулей агента берут `sqlite3` свободно;
+- базу 4.2.0 читает один файл программы переноса (`awgbot/upgrade42/source/db.py`);
 - у бота своя база (живое меню, история меню, служебные отметки): её открывает только пакет
   `awgbot/bot/store/`, в базу агента бот ходит API агента;
 - сам открывает базу только закрытый перечень `OPERATORS` — операторы всей
@@ -119,6 +120,15 @@ def test_the_guards_catch_newcomers_new_openers_and_stale_lines():
     assert stale({k: v for k, v in found.items() if "plan" not in k}, ops)
     assert stale({**found, "awgbot/agent/zzbak/plan.py": ([1], [])}, ops)
     assert stale(found, {**ops, "awgbot/agent/kernel/db.py": "ядро"})
+
+
+def test_the_migration_program_opens_the_old_base_in_one_file():
+    """Программа переноса с 4.2.0 открывает базу одним файлом: прочие её модули `sqlite3` не берут."""
+    found = {"awgbot/upgrade42/source/db.py": ([1], [4])}
+    assert problems(found, OPERATORS) == []
+    for other in ("awgbot/upgrade42/check.py", "awgbot/upgrade42/source/db2.py", "awgbot/upgrade42/rules/db.py"):
+        assert problems({**found, other: ([1], [])}, OPERATORS), other
+    assert "awgbot/upgrade42/source/db.py" in _scan(), "базу 4.2.0 читает не этот файл — сторож смотрит не туда"
 
 
 def test_the_bot_opens_only_its_own_base_in_its_store():

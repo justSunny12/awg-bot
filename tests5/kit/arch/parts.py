@@ -17,13 +17,15 @@ RULES: dict[str, frozenset[str]] = {
     "agent": frozenset({"proto", "common", "render", "agent"}),
     # бот — клиент API агента: от агента ему только договоры модулей (`is_bot_agent_contract`)
     "bot": frozenset({"proto", "common", "render", "bot"}),
+    # разовый перенос с 4.2.0: отдельный процесс, чужих исполнителей не берёт; его не импортирует никто
+    "upgrade42": frozenset({"proto", "common", "upgrade42"}),
 }
 # сторонние пакеты: в proto и common — ни одного, в core — только PyNaCl
 # (подпись выпусков проверяет core, а ed25519 в стандартной библиотеке нет); бот — Bot API
 # библиотекой aiogram и её сетью aiohttp (сессия с потолками соединения и запроса)
 THIRD_PARTY: dict[str, frozenset[str] | None] = {
     "proto": frozenset(), "core": frozenset({"nacl"}), "common": frozenset(),
-    "bot": frozenset({"aiogram", "aiohttp"}),
+    "bot": frozenset({"aiogram", "aiohttp"}), "upgrade42": frozenset(),
 }
 # сторонний пакет одному модулю части сверх её правила: `bot.display` читает файл показа `bot/display.yaml`,
 # который правят руками (YAML, как прочие настройки установки, — тем же ruamel.yaml, что агент), а читателя
@@ -36,7 +38,7 @@ STDLIB = frozenset(sys.stdlib_module_names)
 # модули common, которые при импорте читают окружение установки:
 # частям без состояния (proto, core, render) и договорам агента — нельзя
 HEAVY_COMMON = ("awgbot.common.config",)
-NO_HEAVY_COMMON = frozenset({"proto", "core", "render"})
+NO_HEAVY_COMMON = frozenset({"proto", "core", "render", "upgrade42"})
 
 
 def is_heavy_common(target: str, prefix: str = "awgbot") -> bool:
