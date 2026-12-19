@@ -112,6 +112,25 @@ def test_own_lists_go_where_the_product_reads_them_byte_for_byte(old):
     assert files.own_lists(Tree(tree._root / "etc")) == ()
 
 
+# ── конфиги линка ───────────────────────────────────────────────────────────
+
+SIDE = "# Линк до ВПС\n#\n  # отступ\n[Interface]\nPrivateKey = DUMMY\n\n[Peer]\nAllowedIPs = 10.8.1.0/24\n"
+STAMP = "# awg-bot: контракт линка 1\n"
+
+
+@pytest.mark.parametrize("head", ["", STAMP])
+def test_a_link_loses_the_words_to_a_human_and_keeps_the_stamp(old, head):
+    path = files.SIDE.format("awglink2")
+    (got,) = files.links(old({path: head + SIDE}), (path, "/root/gw-none.conf"))
+    assert (got.path, got.owner, got.mode) == ("/root/gw-awglink2.conf", "root", 0o600)
+    assert got.body.decode() == head + SIDE[SIDE.index("[Interface]"):]
+
+
+@pytest.mark.parametrize("text", [SIDE[SIDE.index("[Interface]"):], STAMP + "[Interface]\nPrivateKey = DUMMY", ""])
+def test_a_link_without_words_stays_as_it_was(old, text):
+    assert files.links(old({"/root/gw-awglink.conf": text}), ("/root/gw-awglink.conf",)) == ()
+
+
 # ── запись ──────────────────────────────────────────────────────────────────
 
 def test_files_lie_closed_whatever_the_mask(tmp_path):

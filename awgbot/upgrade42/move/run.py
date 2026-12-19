@@ -59,7 +59,7 @@ def _put(new: NewBase, rows: Iterable[Rows]) -> Counter[str]:
     return laid
 
 
-def _server(site: Site, base: Base, new: NewBase, at: str, feeds: bool, report: Report) -> None:
+def _server(site: Site, base: Base, new: NewBase, at: str, feeds: bool, report: Report) -> tuple[Out, ...]:
     who = admin(site)
     if who is None:
         raise MoveError("ADMIN_ID", "value")
@@ -72,11 +72,14 @@ def _server(site: Site, base: Base, new: NewBase, at: str, feeds: bool, report: 
     report.peers = interfaces.unknown_peers(ifaces, base)
     report.service = sum(c["is_service"] == 1 for c in base.rows("clients", ("is_service",)))
     report.slots = tuple((int(str(g["id"])), str(g["label"] or "")) for g in base.rows("gateways", ("id", "label")))
+    return files.links(site.tree, (files.SIDE.format(slot.link_if) for slot in ifaces.slots))
 
 
-def _gateway(site: Site, base: Base, new: NewBase, at: str, report: Report) -> None:
-    moved = gateway.gateway(state.read(base), gateway.around(interfaces.gateway(site.conf, site.tree), at))
+def _gateway(site: Site, base: Base, new: NewBase, at: str, report: Report) -> tuple[Out, ...]:
+    ifaces = interfaces.gateway(site.conf, site.tree)
+    moved = gateway.gateway(state.read(base), gateway.around(ifaces, at))
     report.laid, report.keys = _put(new, moved.rows), moved.keys
+    return files.links(site.tree, (ifaces.link.path,) if ifaces.link else ())
 
 
 def run(site: Site, out: Path, now: datetime | None = None) -> Report:
@@ -101,11 +104,12 @@ def run(site: Site, out: Path, now: datetime | None = None) -> Report:
         live.copy(out / WAS)
     with NewBase(new, site.role) as base5, Base(out / WAS) as base:
         if site.role == "server":
-            _server(site, base, base5, at, feeds is not None, report)
+            links = _server(site, base, base5, at, feeds is not None, report)
         else:
-            _gateway(site, base, base5, at, report)
+            links = _gateway(site, base, base5, at, report)
         around = host.text(site, base)
-    owners = [*outs, Out(DB, b"", "agent")]
+    put(root, links)
+    owners = [*outs, *links, Out(DB, b"", "agent")]
     put(out, (Out("/owners", "".join(f"{o.owner} {o.mode:04o} {o.path}\n" for o in owners).encode()),
               Out("/report.txt", report.text().encode()), Out("/counts", report.counts().encode()),
               Out("/host", around.encode()), Out(f"/{DONE}", b"")))

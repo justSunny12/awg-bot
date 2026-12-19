@@ -22,6 +22,7 @@ from awgbot.agent.kernel.schedrun import Scheduler
 from awgbot.agent.kernel.wiring import Base, ModuleDef
 from awgbot.agent.settings import model as settings
 from awgbot.common import conflayout
+from awgbot.core.link import allow
 from awgbot.proto.errors import RemoteError
 
 from .catalog import Role
@@ -54,6 +55,15 @@ def declared(role: Role) -> frozenset[str]:
 def place(key: str) -> tuple[str, str]:
     """Где 5.0.0 держит настройку: файл от `/etc/awg-bot` и путь в нём."""
     return conflayout.locate(key)
+
+
+def link_reads(text: str) -> bool:
+    """Прочтёт ли служба хоста этот конфиг линка: не прочтёт — не узнает и ключей канала."""
+    try:
+        allow.lines_of(text, "link")
+    except ValueError:
+        return False
+    return True
 
 
 def _files(etc: Path, found: tuple[ModuleDef, ...]) -> Files:

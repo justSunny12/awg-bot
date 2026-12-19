@@ -259,7 +259,9 @@ _u42_units_in() {
 
 _u42_ready() {  # 0 — таблицы 5.0.0 в ядре, значения обвязки названы, агент отвечает
     local t rc=0
-    local -a tables=(awg_bot_guard awg_bot_drop)
+    local -a tables=(awg_bot_guard)
+    # таблицу блокировок 5.0.0 ставит, только когда есть кого закрыть
+    if [[ "$U42_ROLE" == "server" && -n "$(u42_host BLOCKED)" ]]; then tables+=(awg_bot_drop); fi
     if [[ "$U42_ROLE" == "gateway" ]]; then tables=(awg_gw_guard)
     elif [[ -f /etc/systemd/system/awg-bot-routing.service && ! -s "$CORE_CONF/routing.env" ]]; then return 1; fi
     for t in "${tables[@]}"; do nft list table inet "$t" >/dev/null 2>&1 || return 1; done

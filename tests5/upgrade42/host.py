@@ -91,7 +91,8 @@ class Host:
             self.key("backup_passphrase", "DUMMY phrase")
 
     def _gateway(self) -> None:
-        self.iface("awglink", ["DUMMYserver="])
+        self.put(f"{AWG}/awglink.conf", f"# awg-bot: контракт линка 1\n[Interface]\nAddress = 10.99.99.2/30\nPrivateKey = {KEY}\n\n"
+                 "[Peer]\nPublicKey = DUMMYserver=\nEndpoint = 203.0.113.10:443\nAllowedIPs = 10.8.1.0/24, 10.99.99.0/30\n")
         self.put(f"/etc/systemd/system/{common.PLUMBING}", "[Service]\nEnvironment=LINK_IF=awglink\n"
                  f"ExecStart=/usr/local/sbin/routing-gw-setup.sh --apply {AWG}/awglink.conf\n")
         self.put(f"{dns.D}/awg-gw.conf", f"bind-interfaces\nlisten-address=127.0.0.1,{LAN}\n")

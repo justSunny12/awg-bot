@@ -114,7 +114,7 @@ def test_the_bot_may_work_between_the_build_and_the_check(made):
 
 def test_the_build_reads_the_same_moment_as_the_check(at_host, tmp_path, monkeypatch):
     h, out, read = at_host("users"), tmp_path / "stage", []
-    monkeypatch.setattr(build, "_server", lambda _site, base, *_rest: read.append(base._path))
+    monkeypatch.setattr(build, "_server", lambda _site, base, *_rest: read.append(base._path) or ())
     build.run(at(h), out, NOW)
     assert read == [out / "was.db"]
 
@@ -245,6 +245,41 @@ def test_own_lists_of_a_gateway_with_transit_off_stay_where_they_are(made):
     h, out = made("gateway_host", prepare=lambda h: h.put("/var/lib/awg-gw/restore/awg-gw-vpn-user.conf", "# свой\n"))
     assert said(h, out) == []
     assert not (out / "root/etc/awg-gw").exists() and "restore" not in (out / "owners").read_text() + (out / "report.txt").read_text()
+
+
+LINK = "# Линк до ВПС под условную маршрутизацию\n[Interface]\nPrivateKey = DUMMY\n[Peer]\nPublicKey = DUMMY\nAllowedIPs = 10.8.1.0/24\n"
+
+
+@pytest.mark.parametrize("name, path", [("gateways", "/root/gw-{}.conf"), ("gateway_host", "/etc/amnezia/amneziawg/awglink.conf")])
+def test_a_link_is_read_by_the_product_with_the_same_lines(made, ask, name, path):
+    """С пояснениями 4.2.0 служба хоста 5.0.0 не прочла бы ключей канала, и шлюз не вышел бы на связь."""
+    def lay(h):
+        if name == "gateways":
+            paths.extend(path.format(r[0]) for r in ask(h.db, "SELECT link_if FROM gateways ORDER BY id"))
+        else:
+            paths.append(path)
+        for one in paths:
+            h.put(one, LINK)
+    paths: list[str] = []
+    h, out = made(name, prepare=lay)
+    assert paths and said(h, out) == []
+    owners = (out / "owners").read_text()
+    assert all(f"root 0600 {one}\n" in owners and (out / f"root{one}").read_text() == LINK.partition("\n")[2] for one in paths)
+    staged = out / f"root{paths[0]}"
+    for bad in (LINK, LINK.partition("\n")[2].replace("10.8.1.0", "10.9.1.0"), LINK.partition("\n")[2] + "Odd = 1\n"):
+        staged.write_text(bad)
+        assert said(h, out) == [f"V-32 {paths[0]}"]
+
+
+def test_a_link_the_product_would_not_read_stops_the_move(made, ask):
+    """Чужая строка, дописанная человеком: сказать до переключения, а не потерять шлюз после него."""
+    paths: list[str] = []
+
+    def lay(h):
+        paths.extend(f"/root/gw-{r[0]}.conf" for r in ask(h.db, "SELECT link_if FROM gateways"))
+        h.put(paths[0], LINK.partition("\n")[2].replace("[Peer]", "PostUp = true\n[Peer]"))
+    h, out = made("gateways", prepare=lay)
+    assert said(h, out) == [f"V-32 {paths[0]}"]
 
 
 GOOD = {"hash": "ab" * 32, "domains": "a", "nets": "", "fetched_at": ISO}

@@ -159,6 +159,7 @@ U42_ROLE={role}
 _u42_ready
 '''
 BOTH = "awg_bot_guard awg_bot_drop"
+SHUT = "BLOCKED=10.8.1.9\n"
 
 
 @pytest.fixture
@@ -171,12 +172,15 @@ def sock(tmp_path_factory, monkeypatch):
         yield at / "agent"
 
 
-@pytest.mark.parametrize("role, tables, there, rc, unit, env, code", [
-    ("server", BOTH, True, 0, False, "", 0), ("server", BOTH, True, 1, False, "", 0), ("server", BOTH, True, 3, False, "", 1),
-    ("server", BOTH, False, 0, False, "", 1), ("server", "awg_bot_guard", True, 0, False, "", 1), ("server", "awg_bot_drop", True, 0, False, "", 1),
-    ("server", BOTH, True, 0, True, "", 1), ("server", BOTH, True, 0, True, "AWG_IF=awg0\n", 0),
-    ("gateway", "awg_gw_guard", True, 0, False, "", 0), ("gateway", BOTH, True, 0, False, "", 1)])
-def test_ready_is_the_tables_the_values_and_an_agent_that_answers(box, sock, role, tables, there, rc, unit, env, code):
+@pytest.mark.parametrize("role, tables, there, rc, unit, env, shut, code", [
+    ("server", BOTH, True, 0, False, "", SHUT, 0), ("server", BOTH, True, 1, False, "", SHUT, 0), ("server", BOTH, True, 3, False, "", SHUT, 1),
+    ("server", BOTH, False, 0, False, "", SHUT, 1), ("server", "awg_bot_guard", True, 0, False, "", SHUT, 1),
+    ("server", "awg_bot_guard", True, 0, False, "", "", 0), ("server", "awg_bot_drop", True, 0, False, "", "", 1),
+    ("server", BOTH, True, 0, True, "", "", 1), ("server", BOTH, True, 0, True, "AWG_IF=awg0\n", "", 0),
+    ("gateway", "awg_gw_guard", True, 0, False, "", "", 0), ("gateway", BOTH, True, 0, False, "", "", 1)])
+def test_ready_is_the_tables_the_values_and_an_agent_that_answers(box, sock, role, tables, there, rc, unit, env, shut, code):
+    """Таблицы блокировок нет, пока некого закрывать: ждать её тогда — отказать в переносе исправному серверу."""
+    box.put(f"{U42}/stage/host", shut)
     if unit:
         box.put(f"{UNITS}/awg-bot-routing.service", "x")
     box.put("/etc/awg-bot/core/routing.env", env)

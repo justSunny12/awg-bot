@@ -1,4 +1,4 @@
-"""files.py — V-18 (файл поколения AWG), V-28, V-29: файлы выхода и настройки, прочитанные так, как их прочтёт 5.0.0."""
+"""files.py — V-18 (файл поколения AWG), V-28, V-29, V-32 (конфиги линка): файлы выхода и настройки, прочитанные так, как их прочтёт 5.0.0."""
 from __future__ import annotations
 
 import ipaddress
@@ -14,6 +14,7 @@ from .. import target
 from ..catalog import Role
 from ..errors import SourceError
 from ..site import DB
+from ..source import interfaces
 from ..source.files import Tree
 from .frame import Diff, Seen, as_moment, is_stored
 from .net import window
@@ -104,7 +105,7 @@ def parts(s: Seen) -> Iterator[Diff]:
     laid = {f"/{p.relative_to(s.root)}" for p in s.root.rglob("*") if not p.is_dir()}
     yield from (Diff(28, path) for path in sorted(laid ^ owners.keys()))
     for path, (owner, mode) in sorted(owners.items()):
-        root = path.startswith((f"{ETC}/core/", "/etc/awg-gw/")) or path == _STATE
+        root = path.startswith((f"{ETC}/core/", "/etc/awg-gw/", "/root/", f"{s.site.awg_dir}/")) or path == _STATE
         if owner != ("root" if root else "agent") or mode != ("0644" if path.startswith("/etc/awg-gw/") else "0600"):
             yield Diff(28, path)
 
@@ -158,6 +159,23 @@ def own_lists(s: Seen) -> Iterator[Diff]:
     for name in ("awg-gw-vpn-user.conf", "awg-gw-ru-user.conf"):
         if s.site.tree.raw(f"/etc/dnsmasq.d/{name}") != Tree(s.root).raw(f"/etc/awg-gw/dns/conf.d/{name}"):
             yield Diff(27, name)
+
+
+def links(s: Seen) -> Iterator[Diff]:
+    """Конфиг линка — сторона шлюза у сервера, сам линк у шлюза — служба хоста 5.0.0 прочтёт, и строки в нём прежние."""
+    if s.site.role == "server":
+        paths = ["/root/gw-" + str(g["link_if"]) + ".conf" for g in s.old.rows("gateways", ("link_if",))]
+    else:
+        link = interfaces.gateway(s.site.conf, s.site.tree).link
+        paths = [link.path] if link else []
+    for path in paths:
+        was, now = s.site.tree.text(path), Tree(s.root).text(path)
+        if was is None:
+            continue
+        now = was if now is None else now
+        said, kept = ([x.strip() for x in text.splitlines() if x.strip() and not x.strip().startswith("#")] for text in (was, now))
+        if said != kept or not target.link_reads(now):
+            yield Diff(32, path)
 
 
 def left(root: Path, role: Role) -> Iterator[Diff]:

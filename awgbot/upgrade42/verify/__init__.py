@@ -1,4 +1,4 @@
-"""verify — сверка собранного с 4.2.0 (V-1…V-31): независимо от правил переноса, от того же снимка базы.
+"""verify — сверка собранного с 4.2.0 (V-1…V-32): независимо от правил переноса, от того же снимка базы.
 
 `verify` — выход сборки рядом: любое расхождение — отказ до переключения. `placed` — то же на местах 5.0.0, до первого
 запуска: файлы те же, что сверены, владельцы и режимы — из перечня, и базу 5.0.0 открывает.
@@ -54,7 +54,7 @@ def _sides(site: Site, out: Path) -> Iterator[Diff]:
         s.at = next((str(b["created_at"]) for b in new.rows("identities", ("provider", "created_at")) if b["provider"] == "cli"), "")
         if not is_stored(s.at):
             yield Diff(8 if site.role == "server" else 26, "identities.created_at")
-        for point in (*(_SERVER if site.role == "server" else _GATEWAY), files.settings, files.parts):
+        for point in (*(_SERVER if site.role == "server" else _GATEWAY), files.settings, files.parts, files.links):
             yield from point(s)
         link = interfaces.gateway(site.conf, site.tree).link if site.role == "gateway" else None
         yield from state.keys(s, linked=bool(link and link.peers), feeds=files.feeds_due(site.tree) is not None)

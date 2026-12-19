@@ -42,7 +42,8 @@ wipe() {  # wipe ПУТЬ — убрать, кроме названного в s
 mapfile -t stay < "$PREV/stay"
 mapfile -t drop < "$PREV/drop"
 
-for u in awg-bot awg-agent awg-core awgbot-dns awg-gw-dns; do systemctl stop "$u.service" 2>/dev/null; done
+# юниты защиты — без ExecStop: остановка не трогает таблиц, а оставленный «работать» юнит числился бы без файла
+for u in awg-bot awg-agent awg-core awgbot-dns awg-gw-dns awg-bot-guard awg-gw-guard; do systemctl stop "$u.service" 2>/dev/null; done
 for u in awg-bot awg-agent awg-core awgbot-dns awg-gw-dns awg-bot-guard awg-gw-guard; do
     systemctl disable "$u.service" >/dev/null 2>&1
 done
