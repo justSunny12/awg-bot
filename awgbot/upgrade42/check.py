@@ -1,6 +1,6 @@
 """check.py — незнакомое в данных 4.2.0: находка — причина не начинать перенос.
 
-Знакомо только то, что есть в описи (`catalog`): таблица или колонка, которой в ней нет, иначе пропала бы молча.
+Знакомо только то, что есть в описи (`catalog`): таблица, колонка или ключ состояния, которых в ней нет, иначе пропали бы молча.
 Находка несёт имя, значения — никогда.
 """
 from __future__ import annotations
@@ -8,10 +8,11 @@ from __future__ import annotations
 from typing import Final, Literal, NamedTuple, get_args
 
 from .catalog import Role, tables
+from .source import state
 from .source.db import Base, Shape
 
 # порядок видов — порядок находок в отказе; missing — в базе нет того, что у 4.2.0 есть всегда
-Kind = Literal["table", "column", "missing", "object", "rows"]
+Kind = Literal["table", "column", "missing", "object", "key", "rows"]
 _ORDER: Final[tuple[str, ...]] = get_args(Kind)
 
 
@@ -54,8 +55,11 @@ def _people(base: Base) -> list[Finding]:
 
 
 def unknown(base: Base, role: Role) -> tuple[Finding, ...]:
-    """Все находки: по видам, внутри вида — по имени. Строки людей на шлюзе судим, только когда форма базы знакома."""
+    """Все находки: по видам, внутри вида — по имени. Строки читаем, только когда в базе есть всё, что у 4.2.0 есть
+    всегда: в неполной их не прочесть, а перенос не начнётся и так."""
     found = _form(base.shape())
-    if role == "gateway" and not found:
-        found += _people(base)
+    if not any(f.kind == "missing" for f in found):
+        found += [Finding("key", name) for name in state.read(base).unknown]
+        if role == "gateway":
+            found += _people(base)
     return tuple(sorted(found, key=lambda f: (_ORDER.index(f.kind), f.name)))

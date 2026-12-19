@@ -16,6 +16,9 @@ SKIP = frozenset({
     Path(__file__).resolve(),                                 # сам сторож называет слова, которых нет
     # снимок ключей живых хостов 4.2.0 — вход разовой миграции данных, а не код: прежнее имя ключа в нём — факт
     REPO / "tests5" / "fixtures" / "live_state_keys.txt",
+    # опись ключей 4.2.0 у программы переноса и снимок имён с кода тега: ключ там есть, и перенос обязан его узнать
+    ROOT / "upgrade42" / "catalog" / "state.py",
+    REPO / "tests5" / "fixtures" / "db420" / "state_keys.txt",
 })
 MARK_PARTS = ("agent/gw", "agent/slots", "agent/wire")
 EVERYWHERE = re.compile(r"GW1|gw_claim_nonces|gw1_token|токен(?:а|е|у|ом)? пометки|запрос ушёл по каналу")
