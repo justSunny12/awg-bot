@@ -286,11 +286,14 @@ class DriftItem:
     (`admin_alien`) или удалённого устройства (`admin_gone`; адрес — `theirs`); `link_unreverted` — вместо
     `contract`, когда шлюз отверг конфиг линка и не вернул прежний; `env_unreverted` — шлюз не применил настройки
     обвязки и не вернул прежние (значений нет: стоящее видно элементами `env`, если снимок с ними расходится). У
-    `contract`, `*_unreverted` и `admin_*` ключа нет (`key` пусто — в событии поле не называется)."""
+    `contract`, `*_unreverted` и `admin_*` ключа нет (`key` пусто — в событии поле не называется). `name` — имя
+    устройства у `admin_*` (у удалённого — последнее, из истории); пусто — у прочих или имени не узнать, в событии
+    поле тогда не называется."""
     kind: DriftKind
     key: DriftKey
     mine: Value
     theirs: Value
+    name: Name
 
 
 @dataclass(frozen=True)

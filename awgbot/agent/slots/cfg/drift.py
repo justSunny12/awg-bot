@@ -7,7 +7,8 @@
 (`admin_gone`); `contract` — шлюз отверг конфиг линка текущего документа (`link_unreverted` — и не вернул прежний);
 `env_unreverted` — шлюз не применил настройки обвязки и не вернул прежние: стоящее тогда может совпасть с выданным,
 и элементов `env` нет, а на шлюзе всё равно не то, что было, — элемент идёт сам по себе, и отбоя, пока признак стоит,
-нет. Имена устройств по адресам называет показ.
+нет. Элемент об устройстве несёт и его имя (у удалённого — последнее, из истории); в подпись набора имя не входит:
+переименование — не новое расхождение.
 
 Событие — только о том, что канал сам не закроет: документ уходит шлюзу при каждом подключении, поэтому пока
 шлюз не на связи — молчим (расхождение видно в карточке), а на связи ждём итога доставки; остаётся то, что шлюз
@@ -83,17 +84,22 @@ def _pairs(ctx: Ctx, row: SlotRow, snap: Snapshot | None) -> list[tuple[EnvKey, 
 def _admin(ctx: Ctx, mine: str, theirs: str) -> list[DriftItem]:
     want = set(mine.split())
     have = {t for t in theirs.split()[:ADMIN_MAX] if _ip_key(t)[0] == 0}
-    out = [DriftItem(kind="admin_missing", key="", mine=Value(a), theirs="") for a in sorted(want - have, key=_ip_key)]
-    extra = sorted(have - want, key=_ip_key)
-    if not extra:
-        return out
+    missing, extra = sorted(want - have, key=_ip_key), sorted(have - want, key=_ip_key)
+    if not missing and not extra:
+        return []
     try:
-        alive = {str(n.address) for n in ctx.devices.names([Addr4(a.split("/")[0]) for a in extra]) if not n.archived}
-    except Exception:                                     # noqa: BLE001 — имён не узнать: адреса — удалёнными
-        alive = set()
-    for a in extra:
-        kind: DriftKind = "admin_alien" if a.split("/")[0] in alive else "admin_gone"
-        out.append(DriftItem(kind=kind, key="", mine="", theirs=Value(a)))
+        known = {str(n.address): n for n in ctx.devices.names([Addr4(a.split("/")[0]) for a in missing + extra])}
+    except Exception:                                     # noqa: BLE001 — имён не узнать: адреса лишних — удалёнными
+        known = {}
+    out = []
+    for a in missing + extra:
+        of = known.get(a.split("/")[0])
+        name = "" if of is None else of.name
+        if a in want:
+            out.append(DriftItem(kind="admin_missing", key="", mine=Value(a), theirs="", name=name))
+            continue
+        kind: DriftKind = "admin_gone" if of is None or of.archived else "admin_alien"
+        out.append(DriftItem(kind=kind, key="", mine="", theirs=Value(a), name=name))
     return out
 
 
@@ -135,10 +141,10 @@ def _why(failed: Mapping[str, object]) -> dict[str, object]:
 
 
 def _link(back: Collection[str]) -> DriftItem:
-    return DriftItem(kind="link_unreverted" if "link" in back else "contract", key="", mine="", theirs="")
+    return DriftItem(kind="link_unreverted" if "link" in back else "contract", key="", mine="", theirs="", name="")
 
 
-_ENV_BACK: Final = DriftItem(kind="env_unreverted", key="", mine="", theirs="")
+_ENV_BACK: Final = DriftItem(kind="env_unreverted", key="", mine="", theirs="", name="")
 
 
 def items(ctx: Ctx, row: SlotRow, snap: Snapshot | None,
@@ -151,7 +157,8 @@ def items(ctx: Ctx, row: SlotRow, snap: Snapshot | None,
     cut = False
     for key, dk, mine, theirs in pairs:
         cut = cut or (key != "ADMIN_IPS" and max(len(mine), len(theirs)) > limit)
-        out.append(DriftItem(kind="env", key=dk, mine=Value(_cut(mine, limit)), theirs=Value(_cut(theirs, limit))))
+        out.append(DriftItem(kind="env", key=dk, mine=Value(_cut(mine, limit)), theirs=Value(_cut(theirs, limit)),
+                             name=""))
         if key == "ADMIN_IPS":
             out += _admin(ctx, mine, theirs)
     return out, cut, [(k, m, t) for k, _dk, m, t in pairs]
@@ -171,6 +178,8 @@ def _wire(item: DriftItem) -> dict[str, object]:
     out: dict[str, object] = {"kind": item.kind, "mine": item.mine, "theirs": item.theirs}
     if item.key:
         out["key"] = item.key                             # элемент без ключа — поле не называется
+    if item.name:
+        out["name"] = item.name                           # имени нет или не узнать — тоже
     return out
 
 

@@ -1,6 +1,6 @@
 """Расхождение «что стоит на шлюзе ≠ что выдал сервер» (`drift`, такт `slots.drift`):
 настройки обвязки из блока `bundle` снимка и контракт линка (шлюз отверг конфиг линка текущего документа) —
-элементами `DriftItem{kind, key, mine, theirs}`; событие `config_drift` — один раз на набор расхождений, которые канал
+элементами `DriftItem{kind, key, mine, theirs, name}`; событие `config_drift` — один раз на набор расхождений, которые канал
 сам не закроет (шлюз на связи отверг раздел текущего документа, как в 4.2.0: прочее документ доставит сам),
 `config_drift_cleared` — один раз при возврате; чтение `drift` ничего не досчитывает и не пишет.
 
@@ -52,7 +52,7 @@ def test_a_differing_value_is_an_env_item_with_both_sides(w):
     s, d = _settled(w)
     s.delta(bundle={**bundle_of(d), "lan_mode": "1"})
     s.settle()
-    assert w.slots.drift(1).items == [m.DriftItem(kind="env", key="lan_mode", mine="0", theirs="1")]
+    assert w.slots.drift(1).items == [m.DriftItem(kind="env", key="lan_mode", mine="0", theirs="1", name="")]
 
 
 def test_a_refused_link_config_is_a_contract_item(w):
@@ -65,7 +65,8 @@ def test_a_refused_link_config_is_a_contract_item(w):
 def test_admin_devices_drift_by_their_addresses(w):
     """Устройства администратора — по адресам (как в 4.2.0): адрес у сервера, но не на шлюзе — `admin_missing`;
     на шлюзе адрес живого устройства другого профиля — `admin_alien`, адрес, за которым устройства нет, —
-    `admin_gone`; ключа у таких элементов нет. Имена по адресам называет показ."""
+    `admin_gone`; ключа у таких элементов нет. Имя — у устройства, о котором известно; о последнем адресе не знает
+    и история — имени нет."""
     mac = w.admin_device("Mac")
     s, d = _settled(w)
     other = w.user(2)
@@ -78,8 +79,57 @@ def test_admin_devices_drift_by_their_addresses(w):
     s.settle()
     items = w.slots.drift(1).items
     assert [i.kind for i in items][:1] == ["env"] and items[0].key == "admin_ips"
-    assert {(i.kind, i.key, i.mine, i.theirs) for i in items[1:]} == {
-        ("admin_missing", "", mac_addr, ""), ("admin_alien", "", "", phone_addr), ("admin_gone", "", "", gone_addr)}
+    assert {(i.kind, i.key, i.mine, i.theirs, i.name) for i in items[1:]} == {
+        ("admin_missing", "", mac_addr, "", "Mac"), ("admin_alien", "", "", phone_addr, "Phone"),
+        ("admin_gone", "", "", gone_addr, "")}
+
+
+def _admin_drift(w):
+    """Слот, у которого на шлюзе нет устройства «Mac» администратора, а лишним стоит снятое «Old»."""
+    pi, mac, old = (w.admin_device(n) for n in ("Pi1", "Mac", "Old"))      # слот раньше: адрес снятого не займёт
+    mac_addr, old_addr = str(w.devices.get(mac).address), str(w.devices.get(old).address)
+    with w.as_(1):
+        w.devices.remove(old)
+    s, d = _settled(w, device=pi)
+    mine = {str(a) for a in w.devices.admin_addresses()}
+    s.delta(bundle={**bundle_of(d), "admin_ips": " ".join([*sorted(mine - {mac_addr}), old_addr])})
+    _refused(s, d)
+    return mac, mac_addr, old_addr
+
+
+def test_the_event_names_the_admin_devices(w):
+    """Событие несёт имена устройств: живого — нынешнее, снятого — последнее, из истории (как в 4.2.0); у элементов
+    не об устройстве поля нет."""
+    _mac, mac_addr, old_addr = _admin_drift(w)
+    w.tick("slots.drift")
+    (ev,) = w.events("slots").of("evt_gateway_config_drift")
+    assert "name" not in ev.fields["items"][0]
+    assert ev.fields["items"][1:] == [
+        {"kind": "admin_missing", "mine": mac_addr, "theirs": "", "name": "Mac"},
+        {"kind": "admin_gone", "mine": "", "theirs": old_addr, "name": "Old"}]
+
+
+def test_a_rename_is_no_new_drift(w):
+    mac, _mac_addr, _old_addr = _admin_drift(w)
+    w.tick("slots.drift")
+    with w.as_(1):
+        w.devices.rename(mac, "Mac 2")
+    w.tick("slots.drift")
+    assert [k for k, _ in _drift_events(w)] == ["evt_gateway_config_drift"], "переименование сказано расхождением"
+    assert "Mac 2" in [i.name for i in w.slots.drift(1).items]
+
+
+def test_names_unread_leave_the_addresses(w, monkeypatch):
+    """Имён не узнать — расхождение всё равно сказано, адресами."""
+    _mac, mac_addr, old_addr = _admin_drift(w)
+
+    def down(*_a):
+        raise RuntimeError("DUMMY")
+    monkeypatch.setattr(type(w.devices), "names", down)
+    w.tick("slots.drift")
+    (ev,) = w.events("slots").of("evt_gateway_config_drift")
+    assert ev.fields["items"][1:] == [{"kind": "admin_missing", "mine": mac_addr, "theirs": ""},
+                                      {"kind": "admin_gone", "mine": "", "theirs": old_addr}]
 
 
 def test_without_a_snapshot_there_is_no_drift_and_nothing_is_said(w):
@@ -164,7 +214,7 @@ def test_a_contract_drift_is_said_too(w):
 def test_the_catalog_takes_a_drift_item_without_a_key():
     """`DriftKey` допускает пустой ключ (`contract`, `admin_*`), а запись каталога `drift_item` обязана принять такой
     элемент — иначе строгая очередь отвергнет событие о расхождении контракта линка или устройств администратора.
-    Элемент без ключа идёт без поля `key` (часть записи необязательна)."""
+    Элемент без ключа идёт без поля `key`, без имени — без поля `name` (части записи необязательны)."""
     item = {"kind": "contract", "mine": "", "theirs": ""}
     assert "" in get_args(m.DriftKey)
     assert events_types.fits("list<drift_item>", [item]), "каталог не принимает элемент расхождения без ключа"

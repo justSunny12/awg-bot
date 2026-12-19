@@ -146,10 +146,11 @@ def _drift(s: Shown) -> str:
         return ref("drift", slot, f"и ещё {n}")
     admin: list[str] = []
     for group, words in (("admin_missing", ADMIN_MISSING), ("admin_alien", ADMIN_ALIEN), ("admin_gone", ADMIN_GONE)):
-        # адрес — там, где он есть: у сервера (`mine`) у недостающих, на шлюзе (`theirs`) у лишних; имён
-        # устройств в событии нет — строка называет адрес
-        addrs = [str(i.get("mine") or i.get("theirs") or "") for i in found if i.get("kind") == group]
-        admin += admin_group(addrs, {}, words, DRIFT_MAX_LINES, more)
+        # адрес — там, где он есть: у сервера (`mine`) у недостающих, на шлюзе (`theirs`) у лишних; имени в
+        # элементе нет — строка называет один адрес
+        named = {str(i.get("mine") or i.get("theirs") or ""): str(i.get("name") or "")
+                 for i in found if i.get("kind") == group}
+        admin += admin_group(list(named), named, words, DRIFT_MAX_LINES, more)
     back = [UNREVERTED[str(i["kind"])][1] for i in found if i.get("kind") in UNREVERTED]
     reason = text(s, "reason")
     why = cfg_why(reason, text(s, "key"), num(s, "n")) if reason else ""

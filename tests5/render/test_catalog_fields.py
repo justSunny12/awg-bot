@@ -110,9 +110,9 @@ def test_the_admin_account_is_named_from_the_binding(variant, words, account, wh
 
 def test_the_drift_reads_its_items():
     items = [{"kind": "env", "key": "admin_ips", "mine": "192.0.2.10 192.0.2.11", "theirs": "192.0.2.12"},
-             {"kind": "admin_missing", "mine": "192.0.2.10", "theirs": ""},
+             {"kind": "admin_missing", "mine": "192.0.2.10", "theirs": "", "name": "Mac & Co"},
              {"kind": "admin_missing", "mine": "192.0.2.11", "theirs": ""},
-             {"kind": "admin_gone", "mine": "", "theirs": "192.0.2.12"},
+             {"kind": "admin_gone", "mine": "", "theirs": "192.0.2.12", "name": "Old"},
              {"kind": "env", "key": "lan_mode", "mine": "1", "theirs": "0"},
              {"kind": "env", "key": "lan_subnets", "mine": "192.0.2.0/24", "theirs": ""},
              {"kind": "contract", "mine": "", "theirs": ""}]
@@ -124,11 +124,14 @@ def test_the_drift_reads_its_items():
 
     def more(n: int) -> str:
         pytest.fail(f"unexpected truncated list: {n}")
-    admin = (drift.admin_group(["192.0.2.10", "192.0.2.11"], {}, drift.ADMIN_MISSING, drift.DRIFT_MAX_LINES, more)
-             + drift.admin_group(["192.0.2.12"], {}, drift.ADMIN_GONE, drift.DRIFT_MAX_LINES, more))
+    admin = (drift.admin_group(["192.0.2.10", "192.0.2.11"], {"192.0.2.10": "Mac & Co"}, drift.ADMIN_MISSING,
+                               drift.DRIFT_MAX_LINES, more)
+             + drift.admin_group(["192.0.2.12"], {"192.0.2.12": "Old"}, drift.ADMIN_GONE, drift.DRIFT_MAX_LINES,
+                                 more))
     want = drift.drift_text(ref("slot", 3, SLOT["name"]), rows, "", admin, ref("drift", 3, drift.ALL_LIST))
     assert _shown(ev.evt_gateway_config_drift, "", fields) == want
-    assert "192.0.2.11" in want and drift.ENV_KEYS["lan_mode"][1] in want.split("\n")[0]
+    assert "Mac &amp; Co (<code>192.0.2.10</code>)" in want and " · <code>192.0.2.11</code>" in want
+    assert drift.ENV_KEYS["lan_mode"][1] in want.split("\n")[0]
 
 
 def test_every_drift_key_of_the_agent_has_a_name():

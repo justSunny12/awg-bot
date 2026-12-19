@@ -72,8 +72,9 @@ RECORDS: Final[Mapping[str, Mapping[str, str]]] = {
     "setting_flaw": {"file": "str", "key": "str", "why": "reason_code", "value": "str"},
     # элемент расхождения конфигурации слота: kind — `slots.model.DriftKind`; key — `slots.model.DriftKey` (пусто —
     # нет); mine — что выдал сервер; theirs — что стоит на шлюзе (значения настроек обвязки и номера аккаунтов);
-    # у `contract`, `link_unreverted`, `env_unreverted` (шлюз не применил и не вернул прежнее) значений нет
-    "drift_item": {"kind": "reason_code", "key": "reason_code?", "mine": "str", "theirs": "str"},
+    # у `contract`, `link_unreverted`, `env_unreverted` (шлюз не применил и не вернул прежнее) значений нет; name —
+    # имя устройства у `admin_*`, у удалённого — последнее из истории (нет — не узнано)
+    "drift_item": {"kind": "reason_code", "key": "reason_code?", "mine": "str", "theirs": "str", "name": "str?"},
     # адрес, с которого шлюз приходил в сессию сопряжения, и имя хоста из его приветствия (пусто — не назвал)
     "join_host": {"addr": "address", "host": "str"},
     # пояснение проверки шлюза: код проверки (`gw.model.CheckCode`), код пояснения (`NoteCode`), данные — имена
