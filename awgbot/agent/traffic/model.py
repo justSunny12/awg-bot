@@ -48,6 +48,7 @@ class Usage:
     month: Flow
     period: Flow
     rf_month: Flow
+    resets_at: Moment                                    # ближайший назначенный сброс месячного счёта
 
 
 @dataclass(frozen=True)

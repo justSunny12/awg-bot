@@ -62,7 +62,8 @@ SUB = Sub(profile=P, kind="year", start=Moment("2026-09-15T12:00:00+05:00"), end
           can_pause=False, can_resume=False)
 ZERO = Flow(rx=Bytes(0), tx=Bytes(0))
 USAGE = Usage(profile=P, limit=Bytes(100 * GB), bonus=Bytes(0), bonus_granted=False, month=ZERO, period=ZERO,
-              rf_month=ZERO)
+              rf_month=ZERO,
+              resets_at=Moment("2027-10-01T00:00:00+05:00"))
 KINDS = [KindLabel(kind="month", label=""), KindLabel(kind="year", label=""), KindLabel(kind="never", label="")]
 SCREEN = ("screen", InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="s", callback_data="x:s")]]))
 

@@ -44,7 +44,8 @@ END = Moment("2027-09-15T12:00:00+05:00")
 PROFILE = Profile(id=P, name="A", kind="owner", service=False, admin=False, state="active", participant=P,
                   device_limit=3, created_at="2026-09-01T12:00:00+05:00")
 NIL = Flow(rx=Bytes(0), tx=Bytes(0))
-USAGE = Usage(profile=P, limit=Bytes(0), bonus=Bytes(0), bonus_granted=False, month=NIL, period=NIL, rf_month=NIL)
+USAGE = Usage(profile=P, limit=Bytes(0), bonus=Bytes(0), bonus_granted=False, month=NIL, period=NIL, rf_month=NIL,
+              resets_at=Moment("2027-10-01T00:00:00+05:00"))
 MARKUP = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="x", callback_data="x:x")]])
 
 

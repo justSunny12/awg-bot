@@ -38,7 +38,7 @@ def month(ctx: Ctx, profile: ProfileId) -> Usage:
         rows = ctx.store.counters(_limits.records(ctx.devices.of_profile(profile)))
     m, p, rf = _sum(rows.values())
     return Usage(profile=profile, limit=Bytes(quota.limit), bonus=Bytes(quota.bonus), bonus_granted=quota.granted,
-                 month=m, period=p, rf_month=rf)
+                 month=m, period=p, rf_month=rf, resets_at=_time.next_reset(ctx.clock, ctx.conf))
 
 
 def _usage(ctx: Ctx, ids: Sequence[int], owner: ProfileId, rows: dict[int, Counters], quota_limit: int,
