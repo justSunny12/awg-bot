@@ -204,10 +204,10 @@ def _unit(path: str, text: str) -> tuple[dict[str, str], str]:
     found: dict[str, str] = {}
     called = ""
     for n, line in enumerate((x.strip() for x in text.splitlines()), 1):
-        if line.startswith("Environment="):
-            value = line.partition("=")[2].strip()
+        name, _eq, value = (x.strip() for x in line.partition("="))          # пробелы у «=» systemd не считает
+        if name == "Environment":
             found = {**found, **_assigned(path, n, value)} if value else {}
-        elif line.startswith("ExecStart=") and "--apply" in (words := line.split()):
+        elif name == "ExecStart" and "--apply" in (words := line.split()):
             called = words[-1]
     return found, called
 

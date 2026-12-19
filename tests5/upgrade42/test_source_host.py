@@ -180,7 +180,7 @@ def test_a_gateway_is_its_link_its_uplink_and_the_unit(tree, put):
 ])
 def test_every_variable_of_the_unit_is_taken_as_systemd_takes_it(tree, put, lines, want):
     put("/etc/awg-bot/conf/app.yaml", "role: gateway\n")
-    put("/etc/systemd/system/awg-link-gw.service", "[Service]\n" + "".join(f"Environment={x}\n" for x in lines))
+    put("/etc/systemd/system/awg-link-gw.service", "[Service]\n" + "".join(f"Environment = {x}\n" for x in lines))
     put("/etc/systemd/system/awg-link-gw.service.d/override.conf", "[Service]\nEnvironment=A=9\n")
     put("/etc/systemd/system/awg-link-gw.service.d/note.txt", "")
     got = interfaces.gateway(conf.read(tree), tree)
@@ -284,6 +284,17 @@ def test_a_real_answer_about_a_socket_a_timer_and_an_alias(tree, put):
 def test_a_question_that_was_not_asked_is_not_a_no(tree):
     for call, args in ((host.units, (("a.service",),)), (host.listeners, ())):
         assert _refused(call, tree, ANSWERS, *args).why == "missing"
+
+
+def test_a_real_answer_about_the_dns_port(tree, put):
+    """Снято с Ubuntu 24.04: столбцы выровнены пробелами, в хвосте строки — тоже."""
+    put(f"{ANSWERS}/listen", (
+        'udp UNCONN 0      0          127.0.0.54:53 0.0.0.0:* users:(("systemd-resolve",pid=447,fd=18))\n'
+        'tcp LISTEN 0      4096    127.0.0.53%lo:53 0.0.0.0:* users:(("systemd-resolve",pid=447,fd=17))\n'
+        'tcp LISTEN 0      64     192.168.104.11:53 0.0.0.0:* users:(("python3",pid=686,fd=4))         \n'))
+    assert [(x.proto, x.address, x.holders) for x in host.listeners(tree, ANSWERS)] == [
+        ("udp", "127.0.0.54", (("systemd-resolve", 447),)), ("tcp", "127.0.0.53", (("systemd-resolve", 447),)),
+        ("tcp", "192.168.104.11", (("python3", 686),))]
 
 
 def test_listeners_are_told_with_their_holders(tree, put):

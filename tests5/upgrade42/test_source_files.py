@@ -274,7 +274,9 @@ def test_marks_of_moves_are_known_by_name(tree, put, name):
 
 @pytest.mark.parametrize("path", ["/var/lib/awg-gw/lists.lock", "/var/lib/awg-gw/lists.status.tmp",
                                   "/var/lib/awg-gw/lan.nft.tmp", "/var/lib/awg-gw/migrated/x",
-                                  "/etc/awg-gw/firewall.env.bak", "/etc/awg-gw/.link.txn.x1.tmp"])
+                                  "/etc/awg-gw/firewall.env.bak", "/etc/awg-gw/.link.txn.x1.tmp",
+                                  "/etc/awg-gw/guard.nft.tmp", "/var/lib/awg-gw/vpn-feed.src.tmp",
+                                  "/var/lib/awg-gw/lan_vpn4.nft.a1", "/var/lib/awg-gw/dnsmasq.Ab12Cd"])
 def test_working_files_of_a_gateway_are_known(tree, put, path):
     put(path)
     assert listed.unknown(tree, "gateway") == ()

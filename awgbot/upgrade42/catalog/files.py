@@ -31,11 +31,11 @@ KNOWN: Final[Mapping[Role, Mapping[str, tuple[str, ...]]]] = {
         "/etc/awg-gw": ("firewall.env", "gateway.status", "issued_at", "join.json", "join.nft", "link.txn", "link.prev",
                         "link.next", "rekey.next", "rekey.prev", "uplink.pending", "uplink.txn", "uplink.next",
                         "uplink.new", "uplink.render", "guard.nft", "lan.nft", "dnsmasq.installed", "awgrsv.conf",
-                        "firewall.env.bak"),
+                        "firewall.env.bak", "*.nft.tmp"),
         "/var/lib/awg-gw": ("uplink-pin.json", "reserve.json", "quorum.json", "quorum/", "rsv.status", "lists.status",
                             "feed/", "vpn-feed.src", "*.nft", "own-lists.new", "own-fill.new", "peer-services.conf.new",
                             "restore/", "rollback/", "lists.lock", "lists.status.tmp", "*.nft.tmp",
-                            "migrated/"),                       # след прежнего выпуска, есть на живых шлюзах
+                            "vpn-feed.src.tmp", "lan_vpn4.nft.*", "dnsmasq.*", "migrated/"),                       # след прежнего выпуска, есть на живых шлюзах
     },
 }
 
