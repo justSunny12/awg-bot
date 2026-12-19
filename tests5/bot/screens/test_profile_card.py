@@ -47,11 +47,7 @@ ALONE = (
     Shot("adm.cl.missing", "admin", _open(99), WP.people, "профиля нет", me=ADMIN, ready=READY),
     Shot("adm.cl.zero_limited", "admin", _open(WP.FOREVER), WP.zero_limited, "карточка: ноль трафика при лимите",
          me=ADMIN, ready=READY),
-    Shot("adm.cl.rf.on.3", "admin", _open(3), WP.rf_matrix(enabled=True),
-         "строка РФ в карточке профиля: функция включена, РФ разрешён, за месяц 0 ГБ", me=ADMIN, ready=READY),
-    Shot("adm.cl.rf.on.4", "admin", _open(4), WP.rf_matrix(enabled=True),
-         "строка РФ в карточке профиля: функция включена, РФ не разрешён, за месяц 0 ГБ", me=ADMIN, ready=READY),
-    Shot("adm.cl.rf.off.3", "admin", _open(3), WP.rf_matrix(enabled=False),
+    Shot("adm.cl.rf.off.3", "admin", _open(3), WP.rf_matrix_off,
          "строка РФ в карточке профиля: функция выключена, РФ разрешён, за месяц 0 ГБ", me=ADMIN, ready=READY),
     Shot("adm.cl.pending", "admin", _open(WP.PT), WP.people, "карточка: приглашение не принято", me=ADMIN,
          ready=READY),
@@ -59,8 +55,6 @@ ALONE = (
          ready=READY),
     Shot("adm.cl.expired.status", "admin", _open(WP.BR), WP.br_lapsed_status,
          "карточка: истёкшая, доступ приостановлен", me=ADMIN, ready=READY),
-    Shot("adm.cl.rf.selfcheck", "admin", _open(3), WP.rf_matrix(enabled=True, resolver=False),
-         "строка РФ в карточке профиля: самопроверка обвязки не прошла — «0 ГБ» остаётся", me=ADMIN, ready=READY),
 )
 
 PairWorld = Callable[[Pair], Awaitable[None]]
@@ -80,6 +74,9 @@ PAIRED: tuple[tuple[Shot, PairWorld], ...] = (
     _paired("adm.cl.traffic_limit", KS_CARD, WP.ks_traffic(100)),
     _paired("adm.cl.traffic_out", KS_CARD, WP.ks_traffic(4, out=True)),
     _paired("adm.cl.traffic_blocked", KS_CARD, WP.ks_traffic(4, out=True, block="admin_notified")),
+    _paired("adm.cl.rf.on.3", _open(3), WP.rf_matrix_on()),
+    _paired("adm.cl.rf.on.4", _open(4), WP.rf_matrix_on()),
+    _paired("adm.cl.rf.selfcheck", _open(3), WP.rf_matrix_on(resolver=False)),
     _paired("adm.cl.rf.on.5", _open(5), WP.rf_matrix_carried(enabled=True)),
     _paired("adm.cl.rf.off.6", _open(6), WP.rf_matrix_carried(enabled=False)),
     _paired("adm.link.cl", (start(f"cl-{WP.KS}"),), WP.carried_late, ready=()),

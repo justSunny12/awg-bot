@@ -46,7 +46,7 @@ def _restored(make, on: bool):
 
 
 def test_provision_then_the_switch_writes_the_link_before_the_access(make):
-    w = make(base_link=None)
+    w = make(base_link=None, slots=[slot(1)])
     order: list[str] = []
     conf = w.layers["routing"].conf
     put = conf.put

@@ -17,8 +17,8 @@ from awgbot.agent.routing.domains import ops as domains_ops
 from awgbot.agent.routing.live import active as act_mod
 from awgbot.agent.routing.live import probes, window
 from awgbot.agent.routing.live.window import Cand
-from awgbot.agent.routing.model import (ENABLED, LINE, NO_SLOT, PROBE_TRY_S, UP_STREAK, Active, Changed, DeviceSwitch,
-                                        Doctor, Domain, DomainsAdded, Engine, Entry, Grant, Lists, Monitor, Probe,
+from awgbot.agent.routing.model import (ENABLED, LINE, NO_SLOT, NO_SLOTS, PROBE_TRY_S, UP_STREAK, Active, Changed,
+                                        DeviceSwitch, Doctor, Domain, DomainsAdded, Engine, Entry, Grant, Lists, Monitor, Probe,
                                         SlotHealth, Standing, Subject, Switch, Verdict)
 from awgbot.agent.routing.store import ACTIVE, HOLD, SWITCHED
 from awgbot.agent.slots.model import Slot, SlotId, SlotRoute
@@ -111,6 +111,9 @@ class Routing:
 
     def enabled_put(self, on: bool) -> Engine:
         c = self._core
+        # тот же счёт, что у ухода последнего слота (`live.active.release`): слот чужой линии — тоже слот
+        if on and not c.slots.list():
+            raise ApiError("failed", {"why": NO_SLOTS})
         c.conf.put(ENABLED, bool(on))
         sync.reconcile(c)
         return engine.engine(c, deploy.deploy(c))

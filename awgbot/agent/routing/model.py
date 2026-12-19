@@ -316,6 +316,7 @@ RemarkCode = Literal["routing_down", "all_down", "active_down", "standby_down"]
 
 # ── причины отказов `failed{why}` ───────────────────────────────────────────
 NO_SLOT: Final = "no_slot"
+NO_SLOTS: Final = "no_slots"                             # слотов нет ни одного — включать доступ не на чём
 NO_DEVICE: Final = "no_device"
 SWITCHING: Final = "switching"                           # `busy{why}`: идёт автоматическое переключение — повторить
 NOT_ALLOWED: Final = "not_allowed"                       # владельцу устройства (профилю списка) доступ не разрешён

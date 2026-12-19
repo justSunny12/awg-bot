@@ -21,6 +21,7 @@ from typing import Any, Awaitable, Callable, Sequence
 from awgbot.agent.gw.join import api as join_api
 from awgbot.agent.gw.channel.model import State
 from awgbot.agent.gw.join.model import Progress
+from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.live.probes import HANDSHAKE_MAX_S
 from awgbot.agent.routing.model import UP_STREAK
 from awgbot.agent.slots import api as slots_api
@@ -113,6 +114,9 @@ async def join(p: Pair, gateway: int = 0, device: int | None = None) -> int:
     await _tick(gw, "gw.mon.push")
     await until("сопряжение на шлюзе дошло до конца", lambda: _phase(term) == "done")
     await until("заявок сопряжения у сервера нет", lambda: not slots.joins())
+    if server.world.access_due:                 # первый шлюз есть — администратор включает развёрнутый доступ
+        server.world.access_due = False
+        await server.world.wire(server.world.admin, routing_api.Api, "routing", "enabled_put", True)
     await settled(p, gateway, slot)
     return slot
 

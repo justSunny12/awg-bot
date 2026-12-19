@@ -61,7 +61,6 @@ def test_without_gateways_the_line_is_the_one_line_of_before(rf):
     before = words.rf_status_line(rf)
     assert "\n" not in before
     assert words.rf_status_line(rf, words.Gateways(None, []), USER) == before
-    assert _status("adm.main.rf_zero") == words.rf_status_line("down")
 
 
 def test_the_whole_main_carries_the_line_of_gateways_between_metrics_and_counters():

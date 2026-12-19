@@ -262,6 +262,28 @@ def test_enabled_put_off_dims_also_the_marked_traffic(make):
     assert w.route.hooks, "после включения такт живости не поставил рубильник"
 
 
+def test_the_access_is_not_switched_on_without_slots(make):
+    """Шлюзов нет — трафик нести некому: отказ, настройка и хост не тронуты. Иначе главная говорила бы «временно
+    недоступен» о доступе, которому не на чем работать."""
+    w = make(settings={"app.routing.enabled": False})
+    n, ops = len(w.layers["routing"].conf.puts), len(w.route.journal)
+    with w.as_(1), pytest.raises(ApiError) as e:
+        w.rt.enabled_put(True)
+    assert (e.value.name, e.value.data) == ("failed", {"why": "no_slots"})
+    assert w.layers["routing"].conf.puts[n:] == [] and w.route.journal[ops:] == []
+    with w.as_(1):
+        assert w.rt.engine().enabled is False
+        assert w.rt.enabled_put(False).enabled is False, "выключение слотов не спрашивает"
+
+
+def test_a_slot_of_another_release_line_is_enough_to_switch_on(make):
+    """Слот чужой линии трафик пока не несёт, но он есть: уход последнего слота считает так же."""
+    w = make(settings={"app.routing.enabled": False}, slots=[slot(1, usable=False)])
+    with w.as_(1):
+        got = w.rt.enabled_put(True)
+    assert (got.enabled, got.why) == (True, "no_slots")
+
+
 def test_a_hand_edit_of_the_enabled_key_reacts(make):
     w = _two(make)
     react = w.built.setting_reacts.get("app.routing.enabled")

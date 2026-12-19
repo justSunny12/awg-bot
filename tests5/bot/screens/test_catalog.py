@@ -1,4 +1,4 @@
-"""Эталоны экранов: 1 200 экранов 4.2.0 сервера без резерва и добавленные в 5.0, сравнение с диффом,
+"""Эталоны экранов: экраны 4.2.0 сервера без резерва (`TOTAL_4_2`) и добавленные в 5.0, сравнение с диффом,
 перезапись только по `AWG_UPDATE_SCREENS=1` и только блоков со сценарием, потолок «без сценария» только вниз.
 
 Цена ошибки: разбор, который теряет пустую строку тела или порядок, переписывает чужие эталоны при первой
@@ -19,7 +19,7 @@ from tests5.bot.screens import (test_admin_main, test_client_main, test_devices_
 from tests5.bot.screens import test_pair_admin, test_pair_people, test_pair_updates
 from tests5.bot.screens.kit import catalog
 
-TOTAL_4_2 = 1200
+TOTAL_4_2 = 1199                       # без главной «доступ включён, а шлюзов нет»: в 5.0 включить его без шлюзов нельзя
 ADDED_5_0 = {"cl.list.held"}
 SCENARIOS = (test_start, test_client_main, test_holder_main, test_admin_main,
              test_profiles_list, test_profile_card, test_profile_edit, test_profile_extend, test_profile_expiring,

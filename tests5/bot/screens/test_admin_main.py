@@ -20,22 +20,19 @@ from tests5.bot.screens.kit.world import ADMIN, World
 Build = Callable[[World], Awaitable[None]]
 
 
-def admin(*, people: bool = False, routing: bool | None = None, uptime: int = 3 * 86400) -> Build:
-    """Мир главной: `routing` — доступ через шлюзы развёрнут и включён (`True`) или выключен (`False`); `None` —
-    не развёрнут."""
+def admin(*, people: bool = False, routing: bool = False, uptime: int = 3 * 86400) -> Build:
+    """Мир главной без шлюзов: `routing` — доступ через них развёрнут (и выключен: включить без шлюзов нельзя)."""
     async def build(w: World) -> None:
         await (A.people(w) if people else A.base(w))
-        if routing is not None:
-            await A.routing(w, enabled=routing)
+        if routing:
+            await A.routing(w, enabled=False)
         await A.finish(w, uptime=uptime)
     return build
 
 
 SHOTS = (
-    Shot("adm.main.rt_disabled", "admin", (start(""),), admin(routing=False), "главная: РФ-доступ выключен, шлюзов нет",
+    Shot("adm.main.rt_disabled", "admin", (start(""),), admin(routing=True), "главная: РФ-доступ выключен, шлюзов нет",
          me=ADMIN),
-    Shot("adm.main.rf_zero", "admin", (start(""),), admin(routing=True),
-         "главная: функция включена — «0 ГБ» РФ под нулевым трафиком, без ссылок", me=ADMIN),
 )
 
 
@@ -59,7 +56,7 @@ def _seen(sid: str) -> str:
 
 async def test_the_zone_of_the_stand_is_the_zone_of_the_shot(named_host, tmp_path, monkeypatch, sockdir):
     """Пояс показа задаёт снимок: та же главная в UTC — время замера на пять часов раньше, метка без смещения."""
-    shot = Shot("adm.main.rt_disabled", "admin", (start(""),), admin(routing=False), SHOTS[0].title, me=ADMIN,
+    shot = Shot("adm.main.rt_disabled", "admin", (start(""),), admin(routing=True), SHOTS[0].title, me=ADMIN,
                 zone="Etc/UTC")
     async with stand(tmp_path, monkeypatch, sockdir, zone=shot.zone) as s:
         block = await take(shot, s)
@@ -68,7 +65,7 @@ async def test_the_zone_of_the_stand_is_the_zone_of_the_shot(named_host, tmp_pat
 
 async def test_steps_before_the_tape_bring_the_menu_the_shot_presses(named_host, tmp_path, monkeypatch, sockdir):
     """Меню, которое нажимает снимок, присылает сам бот шагом до ленты: в ленте только нажатие и правка."""
-    shot = Shot("adm.main.rt_disabled", "admin", (press("m:main"),), admin(routing=False), SHOTS[0].title, me=ADMIN,
+    shot = Shot("adm.main.rt_disabled", "admin", (press("m:main"),), admin(routing=True), SHOTS[0].title, me=ADMIN,
                 ready=(start(""),))
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         block = await take(shot, s)

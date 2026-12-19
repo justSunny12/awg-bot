@@ -57,13 +57,13 @@ async def base(w: World) -> None:
 
 
 async def routing(w: World, *, enabled: bool = True) -> None:
-    """Доступ через шлюзы развёрнут (4.2.0: `_routing`) — развёртыванием и включением от администратора над моделью
-    хоста, как кнопкой «🚀 Развернуть»; выключенный — его же выключателем. Слотов нет: живость доступа не
-    замерялась."""
+    """Доступ через шлюзы развёрнут (4.2.0: `_routing`) — развёртыванием от администратора над моделью хоста, как
+    кнопкой «🚀 Развернуть». Включить без шлюзов нельзя — включит тот же администратор, когда подключит первый шлюз
+    (`world_pair.join`); выключенный (`enabled=False`) остаётся выключенным."""
     await w.wire(w.admin, routing_api.Api, "routing", "provision")
     # «Развернуть» принимает развёртывание, исход доводит такт модуля — в своём потоке, как у планировщика
     await asyncio.to_thread(w.agent.tick, "routing.provision")
-    await w.wire(w.admin, routing_api.Api, "routing", "enabled_put", enabled)
+    w.access_due = enabled
 
 
 async def finish(w: World, *, uptime: int = 3 * 86400) -> None:

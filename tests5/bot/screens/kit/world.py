@@ -39,6 +39,7 @@ class World:
     link: Link
     clock: FakeClock
     admin: int = ADMIN
+    access_due: bool = False                # доступ через шлюзы развёрнут, включить — с первым шлюзом (`world_admin.routing`)
     _n: int = 0
 
     async def wire(self, uid: int, api: type, module: str, op: str, *args: Any, to: int | None = None,

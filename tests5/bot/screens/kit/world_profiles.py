@@ -121,17 +121,27 @@ async def _matrix(w: World) -> list[Device]:
     return devs
 
 
-def rf_matrix(*, enabled: bool, resolver: bool = True) -> Callable[[World], Awaitable[None]]:
-    """Матрица без трафика через шлюзы (4.2.0: `_rf_matrix` у профилей без него): доступ развёрнут и включён
-    (`enabled`) или выключен; `resolver` — резолвер обвязки стоит на хосте (нет — самопроверка доступа не
-    проходит)."""
-    async def build(w: World) -> None:
+async def rf_matrix_off(w: World) -> None:
+    """Матрица без трафика через шлюзы (4.2.0: `_rf_matrix` у профилей без него): доступ развёрнут и выключен,
+    шлюзов нет."""
+    await A.base(w)
+    await A.routing(w, enabled=False)
+    await _matrix(w)
+    W.at(w, P.NOW)
+    P.poll(w)
+
+
+def rf_matrix_on(*, resolver: bool = True) -> Callable[[Pair], Awaitable[None]]:
+    """Матрица без трафика через шлюзы, доступ включён: шлюз «NASPi» подключён после людей (номера устройств — как
+    у эталонов); `resolver` — резолвер обвязки стоит на хосте (нет — самопроверка доступа не проходит). Нужно
+    `p.sessions()`."""
+    async def build(p: Pair) -> None:
+        w = p.server.world
         w.agent.model.dnsmasq = resolver
         await A.base(w)
-        await A.routing(w, enabled=enabled)
+        await A.routing(w)
         await _matrix(w)
-        W.at(w, P.NOW)
-        P.poll(w)
+        await _gateway(p)
     return build
 
 
