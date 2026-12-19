@@ -33,6 +33,13 @@ class Shape(NamedTuple):
     objects: tuple[tuple[str, str], ...]
 
 
+class Sound(NamedTuple):
+    """Цела ли база, таблицы со ссылками в никуда и номер схемы."""
+    whole: bool
+    loose: tuple[str, ...]
+    version: int
+
+
 def _refuse(what: str, e: sqlite3.Error | OSError) -> NoReturn:
     code = getattr(e, "sqlite_errorname", None) or type(e).__name__
     raise SourceError(what, "unreadable", str(code)) from None
@@ -109,6 +116,35 @@ class Base:
                 yield dict(zip(columns, row))
         except sqlite3.Error as e:
             _refuse(table, e)
+
+    def filled(self) -> frozenset[str]:
+        """Таблицы, где есть хоть одна строка."""
+        tables = self.shape().tables
+        try:
+            return frozenset(t for t in tables if self._con.execute(f"SELECT EXISTS (SELECT 1 FROM {_quoted(t)})").fetchone()[0])
+        except sqlite3.Error as e:
+            _refuse(str(self._path), e)
+
+    def sound(self) -> Sound:
+        """Цела ли база: слова самого SQLite о ней — в них имена, а не значения."""
+        try:
+            whole = self._con.execute("PRAGMA integrity_check(1)").fetchone()[0] == "ok"
+            loose = {str(r[0]) for r in self._con.execute("PRAGMA foreign_key_check")}
+            return Sound(whole, tuple(sorted(loose)), int(self._con.execute("PRAGMA user_version").fetchone()[0]))
+        except sqlite3.Error as e:
+            _refuse(str(self._path), e)
+
+    def copy(self, path: Path) -> None:
+        """Снимок этой же читающей транзакции отдельным файлом (0600); файл уже есть — отказ."""
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+            into = sqlite3.connect(path)
+            try:
+                self._con.backup(into)
+            finally:
+                into.close()
+        except (sqlite3.Error, OSError) as e:
+            _refuse(str(path), e)
 
     def sequences(self) -> dict[str, int]:
         """Счётчики номеров (`sqlite_sequence`): таблица → последний выданный номер."""

@@ -157,3 +157,31 @@ def test_the_counters_are_those_of_the_base(base420):
     with Base(path) as base:
         ids = [r["id"] for r in base.rows("devices", ("id",))]
         assert base.sequences()["devices"] >= max(ids)
+
+
+def test_a_base_that_breaks_its_own_rules_is_not_whole(tmp_path, edit):
+    path = tmp_path / "odd.db"
+    edit(path, "CREATE TABLE a (id INTEGER PRIMARY KEY, x)", "CREATE TABLE b (a_id REFERENCES a(id))", "INSERT INTO a VALUES (1, NULL)")
+    with Base(path) as base:
+        assert base.sound() == (True, (), 0) and base.filled() == {"a"}
+    edit(path, "INSERT INTO b VALUES (7)", "PRAGMA user_version = 3", "PRAGMA writable_schema = ON",
+         "UPDATE sqlite_master SET sql = 'CREATE TABLE a (id INTEGER PRIMARY KEY, x NOT NULL)' WHERE name = 'a'")
+    with Base(path) as base:
+        assert base.sound() == (False, ("b",), 3)
+
+
+def test_a_copy_is_the_moment_of_the_reading(tmp_path, base420, edit, ask):
+    old, new = base420("users"), tmp_path / "copy.db"
+    edit(old, "PRAGMA journal_mode = WAL")
+    con = sqlite3.connect(old)                             # работающий бот: журнал рядом
+    con.execute("UPDATE clients SET name = 'до'")
+    con.commit()
+    with Base(old) as base:
+        con.execute("UPDATE clients SET name = 'после'")
+        con.commit()
+        base.copy(new)
+        with pytest.raises(SourceError):
+            base.copy(new)
+    con.close()
+    assert ask(new, "SELECT DISTINCT name FROM clients") == [("до",)]
+    assert new.stat().st_mode & 0o777 == 0o600 and not list(tmp_path.glob("copy.db-*"))

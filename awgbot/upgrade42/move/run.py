@@ -4,6 +4,7 @@
     owners       «владелец режим путь» — по строке на файл: раздаёт их шаг переключения
     report.txt   отчёт администратору
     counts       то, о чём спросили человека, — «имя=число»: вторая сборка обязана дать то же
+    was.db       снимок базы 4.2.0, с которого собрано: с ним же и сверяют — бот 4.2.0 тем временем работает
     done         сборка дошла до конца
 
 Выход прежнего запуска убирается целиком; каталог, который собрала не эта программа, — отказ.
@@ -33,6 +34,7 @@ from .rows import Rows
 
 ROOT: Final = "root"
 DONE: Final = "done"
+WAS: Final = "was.db"
 _OURS: Final = ".awg-u42"                                # каталог завела программа: такой она вправе убрать
 
 
@@ -91,7 +93,9 @@ def run(site: Site, out: Path, now: datetime | None = None) -> Report:
     put(root, outs)
     new = root / DB.lstrip("/")
     new.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with NewBase(new, site.role) as base5, Base(site.db) as base:
+    with Base(site.db) as live:
+        live.copy(out / WAS)
+    with NewBase(new, site.role) as base5, Base(out / WAS) as base:
         if site.role == "server":
             _server(site, base, base5, at, feeds is not None, report)
         else:

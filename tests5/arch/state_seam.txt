@@ -13,3 +13,5 @@ awgbot/upgrade42/rules/gw_state.py
 awgbot/upgrade42/rules/st_routing.py
 awgbot/upgrade42/rules/st_service.py
 awgbot/upgrade42/rules/st_slots.py
+awgbot/upgrade42/verify/net.py
+awgbot/upgrade42/verify/state.py

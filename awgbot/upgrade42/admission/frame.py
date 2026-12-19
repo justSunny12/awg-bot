@@ -11,7 +11,7 @@ from ..errors import MoveError, SourceError
 
 # `move` — сборка рядом не удалась; `read` — нужный файл или таблица не читаются: отказ стоит на месте той проверки, которой они понадобились
 Code = Literal["version", "role", "moving", "pair", "fw_trial", "update", "restore", "join", "rekey", "generation", "phrase",
-               "space", "unknown", "conf", "bot", "table", "iface", "dns_busy", "recovery", "uplink", "cfgtxn", "omv", "read", "move"]
+               "space", "unknown", "conf", "bot", "table", "iface", "dns_busy", "recovery", "uplink", "cfgtxn", "omv", "read", "move", "verify"]
 # не мешает переносу, но сказать надо до подтверждения: шлюз не закончил обновление; из адресов входа по SSH ушли все;
 # у юнита обвязки есть дополнение человека
 Warned = Literal["slot_update", "ssh_closed", "drop_in"]

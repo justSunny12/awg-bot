@@ -2,6 +2,7 @@
 
     inspect --facts КАТАЛОГ [--built ОКРУЖЕНИЕ]   можно ли начинать; --built — второй допуск, 4.2.x остановлена
     move --out КАТАЛОГ                            собрать базу и файлы 5.0.0 рядом
+    verify --out КАТАЛОГ [--placed]               сверить собранное с 4.2.0; --placed — то, что уже на местах 5.0.0
 
 Ответ — строками «ИМЯ=значение» в stdout, слова к ним говорит установщик. Код 0 — да: `ROLE`, `AWG_DIR`, `WARN` (по строке
 на предупреждение: «код имена»). Код 3 — отказ: `REFUSE` (код), `WHAT` (что мешает, по строке на имя, не больше пяти),
@@ -22,6 +23,7 @@ from .admission.frame import Refusal, name
 from .errors import MoveError, SourceError
 from .move.run import run
 from .source.files import Tree
+from .verify import placed, verify
 
 REFUSED: Final = 3
 NAMED: Final = 5
@@ -66,6 +68,22 @@ def _move(root: Path, out: Path) -> int:
     return 0
 
 
+def _verify(root: Path, out: Path, on_place: bool) -> int:
+    try:
+        if on_place:
+            found = placed(root, out)
+        else:
+            tree = Tree(root)
+            conf = place.conf(tree)
+            role = place.role(conf)
+            if role is None:
+                return _refuse((Refusal("role"),))
+            found = verify(place.site(root, tree, conf, role), out)
+    except SourceError as e:
+        return _refuse((Refusal("read", (name(str(e)),)),))
+    return _refuse((Refusal("verify", tuple(name(str(d)) for d in found)),)) if found else 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = argparse.ArgumentParser(prog="awgbot.upgrade42", allow_abbrev=False)
     args.add_argument("--root", type=Path, default=Path("/"))
@@ -74,9 +92,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     asked.add_argument("--facts", required=True)
     asked.add_argument("--built", default="")
     does.add_parser("move", allow_abbrev=False).add_argument("--out", type=Path, required=True)
+    checked = does.add_parser("verify", allow_abbrev=False)
+    checked.add_argument("--out", type=Path, required=True)
+    checked.add_argument("--placed", action="store_true")
     got = args.parse_args(argv)
     try:
-        return _inspect(got.root, got.facts, got.built) if got.does == "inspect" else _move(got.root, got.out)
+        if got.does == "inspect":
+            return _inspect(got.root, got.facts, got.built)
+        return _move(got.root, got.out) if got.does == "move" else _verify(got.root, got.out, got.placed)
     except Exception as e:                                # noqa: BLE001 — чужой текст не печатаем: в нём бывают значения
         at = traceback.extract_tb(e.__traceback__)[-1]
         print(f"{type(e).__name__}: {Path(at.filename).name}:{at.lineno}", file=sys.stderr)

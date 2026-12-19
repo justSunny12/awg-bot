@@ -34,10 +34,12 @@ THIRD_PARTY: dict[str, frozenset[str] | None] = {
 # YAML в `common` нет; прочему боту YAML не нужен — его настройки приходят API агента. `bot.qr` рисует QR выдачи
 # конфига из ссылки `vpn://` (кадры серии AmneziaVPN — `qrcode`, анимация из кадров — Pillow): картинку человеку
 # собирает тот, кто её показывает, агенту она не нужна. `upgrade42.source.conf` читает настройки 4.2.0 тем же PyYAML,
-# что она сама: у ruamel другие правила YAML, и прочитанное разошлось бы с тем, с чем установка работала
+# что она сама: у ruamel другие правила YAML, и прочитанное разошлось бы с тем, с чем установка работала;
+# `upgrade42.verify.files` читает то, что программа записала незнакомым, — мимо её же писателя
 THIRD_PARTY_AT: dict[str, frozenset[str]] = {"awgbot.bot.display": frozenset({"ruamel"}),
                                              "awgbot.bot.qr": frozenset({"qrcode", "PIL"}),
-                                             "awgbot.upgrade42.source.conf": frozenset({"yaml"})}
+                                             "awgbot.upgrade42.source.conf": frozenset({"yaml"}),
+                                             "awgbot.upgrade42.verify.files": frozenset({"yaml"})}
 STDLIB = frozenset(sys.stdlib_module_names)
 # модули common, которые при импорте читают окружение установки:
 # частям без состояния (proto, core, render) и договорам агента — нельзя
@@ -222,9 +224,13 @@ def foreign_private(source: str, target: str, tail: bool = False) -> str | None:
 
 
 # объявления 5.0.0 — схема базы роли и её настройки: их одним файлом берёт программа переноса (`upgrade42.target`), чтобы не держать
-# своей копии схемы; исполнение частей не положено и ему
+# своей копии схемы. Он же собирает роль над одноразовой копией — примет ли 5.0.0 собранное: отсюда сборка ролей и ядро, которое
+# ей даёт вход процесса агента; модули частей не положены и ему
 TARGET: Final = "awgbot.upgrade42.target"
-TARGET_TAKES: Final = frozenset({"awgbot.agent.roles", "awgbot.agent.kernel.schema", "awgbot.agent.settings.model"})
+TARGET_TAKES: Final = frozenset({
+    "awgbot.agent.roles", "awgbot.agent.roles.server", "awgbot.agent.roles.gateway", "awgbot.agent.settings.model",
+    "awgbot.agent.kernel.events.Queue",
+    *(f"awgbot.agent.kernel.{m}" for m in ("clock", "conf", "db", "events", "host", "migrate", "schedrun", "schema", "state", "wiring"))})
 
 
 def part_of(module: str) -> str:
