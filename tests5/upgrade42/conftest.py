@@ -6,6 +6,7 @@ import shutil
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -13,7 +14,9 @@ from awgbot.upgrade42.move.db import NewBase
 from awgbot.upgrade42.rules.net import Window
 from awgbot.upgrade42.rules.people import Owner
 from awgbot.upgrade42.rules.server import server
+from awgbot.upgrade42.source.conf import Conf
 from awgbot.upgrade42.source.db import Base
+from awgbot.upgrade42.source.state import read
 from tests5.kit.arch import ROOT
 
 DB420 = ROOT / "tests5" / "fixtures" / "db420"
@@ -130,11 +133,14 @@ def old420(base420, edit) -> Callable[[str], Path]:
 
 @pytest.fixture
 def move_all(tmp_path) -> Callable[..., Path]:
-    """Перенести все обычные таблицы сервера: путь к новой базе."""
-    def run(old: Path, window: Window = Window("", "")) -> Path:
+    """Перенести базу сервера: путь к новой; что стало с ключами — `run.keys`."""
+    def run(old: Path, window: Window = Window("", ""), conf: dict[str, Any] | None = None) -> Path:
         new = tmp_path / "agent.db"
+        new.unlink(missing_ok=True)
         with Base(old) as base, NewBase(new, "server") as out:
-            for rows in server(base, Owner(ADMIN, "123456789"), window, AT).rows:
+            moved = server(base, read(base), Conf(conf or {}), Owner(ADMIN, "123456789"), window, AT)
+            for rows in moved.rows:
                 out.put(rows)
+        run.keys = moved.keys                                  # type: ignore[attr-defined]
         return new
     return run

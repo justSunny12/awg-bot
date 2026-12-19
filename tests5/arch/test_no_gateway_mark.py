@@ -19,8 +19,9 @@ SKIP = frozenset({
     REPO / "tests5" / "fixtures" / "db420" / "state_keys.txt",              # то же — с кода тега
 })
 MARK_PARTS = ("agent/gw", "agent/slots", "agent/wire")
-# опись ключей 4.2.0 у программы переноса обязана узнать и этот ключ — одну строку, не больше
-LISTED = (ROOT / "upgrade42" / "catalog" / "state.py", '"gw_claim_nonces"')
+# программа переноса обязана узнать и этот ключ 4.2.0 (опись) и назвать его остающимся (правила) — по строке, не больше
+LISTED = (ROOT / "upgrade42" / "catalog" / "state.py", ROOT / "upgrade42" / "rules" / "st_slots.py")
+LISTED_KEY = '"gw_claim_nonces"'
 EVERYWHERE = re.compile(r"GW1|gw_claim_nonces|gw1_token|токен(?:а|е|у|ом)? пометки|запрос ушёл по каналу")
 CLAIM = re.compile(r"(?<![a-z])claim", re.IGNORECASE)
 
@@ -32,7 +33,7 @@ def _files(base: Path) -> list[Path]:
 
 def test_no_mark_token_and_no_nonce_key_anywhere():
     found = [f"{p.relative_to(REPO)}:{n}" for base in EVERY_DIR for p in _files(base)
-             for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if EVERYWHERE.search(line if p != LISTED[0] else line.replace(LISTED[1], "", 1))]
+             for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if EVERYWHERE.search(line if p not in LISTED else line.replace(LISTED_KEY, "", 1))]
     assert found == []
 
 

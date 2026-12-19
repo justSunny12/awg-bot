@@ -77,7 +77,7 @@ class NewBase:
 
     def put(self, rows: Rows) -> None:
         """Строки — по порядку. База их не приняла — `MoveError` с таблицей и кодом SQLite, без текста: в нём значения."""
-        sql = (f"INSERT INTO {rows.table} ({', '.join(rows.columns)}) "
+        sql = (f"INSERT {'OR REPLACE ' if rows.over else ''}INTO {rows.table} ({', '.join(rows.columns)}) "
                f"VALUES ({', '.join('?' * len(rows.columns))})")
         try:
             self._con.executemany(sql, rows.values)

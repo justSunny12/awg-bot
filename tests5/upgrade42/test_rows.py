@@ -28,7 +28,7 @@ DROPPED = {
     "gateways.preferred": "предпочтительного слота нет",
     "devices.is_gateway": "считается по слотам: в 4.2.0 колонка пуста",
 }
-NOT_HERE = {"server_state", "ui_state", "reserve_peer", "reserve_traffic_monthly",
+NOT_HERE = {"ui_state", "reserve_peer", "reserve_traffic_monthly",
             "jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen"}
 SAME = {
     "client_quota": (), "client_subscription": (), "client_grace": (), "client_pause": (), "rf_samples": (),
@@ -218,5 +218,4 @@ def test_the_new_base_is_whole_and_has_nothing_unasked(old420, move_all, ask, na
     assert ask(new, "PRAGMA integrity_check") == [("ok",)] and ask(new, "PRAGMA foreign_key_check") == []
     tables = [r[0] for r in ask(new, "SELECT name FROM sqlite_master WHERE type = 'table'")]
     filled = {t for t in tables if ask(new, f"SELECT COUNT(*) FROM {t}")[0][0]}
-    assert not filled & {"action_log", "kernel_idem", "ev_outbox", "routing_slot", "routing_source"}
-    assert {t for t in filled if t.startswith("st_")} == {"st_kernel"}
+    assert not filled & {"action_log", "kernel_idem", "ev_outbox"}
