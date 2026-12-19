@@ -28,7 +28,7 @@ U42_STEP=""                             # что идёт сейчас
 u42_go() {  # u42_go [АРХИВ] — всё от допуска до итога; зовёт установщик
     local log_pid="" n=0 since
     u42_prepare
-    rm -f "${U42_DIR:?}/release.tgz" "${U42_DIR:?}/release.tgz.sig" "${U42_DIR:?}/why"
+    rm -f "${U42_DIR:?}/release.tgz" "${U42_DIR:?}/release.tgz.sig" "${U42_DIR:?}/why" "${U42_DIR:?}/notes"
     if [[ -n "${1:-}" && -f "$1" ]]; then
         cp "$1" "$U42_DIR/release.tgz"
         if [[ -f "$1.sig" ]]; then cp "$1.sig" "$U42_DIR/release.tgz.sig"; fi
@@ -283,15 +283,20 @@ _u42_check() {
     U42_WHY="интерфейсы AWG или число пиров не те, что до переключения"
     one="$(_u42_peers)" || return 1
     [[ "$one" == "$(cat "$U42_DIR/peers")" ]] || return 1
-    while IFS= read -r one; do
-        U42_WHY="резолвер не слушает $one"
-        [[ -n "$(ss -H -lnu "src = $one:53")" ]] || return 1
-    done < "$U42_DIR/dns"
     U42_WHY=""
+    if [[ "$U42_ROLE" == "server" ]]; then u42_dns_check; fi
+}
+
+u42_note() {  # u42_note СЛОВА — переносу не помеха, но человек должен знать: строка в журнал и в отчёт
+    warn "$1"
+    printf '%s\n' "$1" >> "$U42_DIR/notes"
 }
 
 _u42_commit() {
     install -m 0600 "$U42_STAGE/report.txt" "$U42_DIR/report.txt" || return 1
+    if [[ -s "$U42_DIR/notes" ]]; then
+        { printf '\nПроверьте\n'; sed 's/^/  /' "$U42_DIR/notes"; } >> "$U42_DIR/report.txt" || return 1
+    fi
     sync || return 1
     : > "$U42_DIR/COMMIT" || return 1
     sync || { rm -f "${U42_DIR:?}/COMMIT"; return 1; }
@@ -303,10 +308,12 @@ _u42_after() {  # возврата больше нет: отказ здесь �
         || warn "канал шлюзов остался закрытым до перезагрузки — откройте: sudo nft delete table inet awg_u42"
     if [[ "$U42_ROLE" == "server" ]]; then
         systemctl enable --now awg-bot.service || warn "бот не запустился: journalctl -u awg-bot -e"
+        # после отметки: две лишние строки в ядре возврата не стоят
+        u42_rfp_drop || warn "счётчики резерва остались в таблице учёта до перезагрузки — на учёт не влияют"
     fi
     u42_prev_drop || warn "дубль прежней версии не убран, в нём ключи и токен — удалите $U42_PREV"
     rm -rf "${U42_STAGE:?}" "${U42_DIR:?}/facts" || warn "собранное не убрано, в нём токен — удалите $U42_STAGE"
-    for name in err env counts dns lists peers release.tgz release.tgz.sig; do rm -f "${U42_DIR:?}/$name" || true; done
+    for name in err env counts dns lists peers notes release.tgz release.tgz.sig; do rm -f "${U42_DIR:?}/$name" || true; done
     venv_prune || true
     log "переключение завершено"
 }

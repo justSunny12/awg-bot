@@ -195,3 +195,25 @@ def test_the_login_socket_keeps_its_port_on_both_families(box, text, heard, code
     at = box.put(DROP, text)
     box.ss.write_text(f"LISTEN 0 128 {heard}:2222 {heard}:*\n")
     assert box.run("u42_socket\n")[0] == code and at.read_text() == now
+
+
+@pytest.mark.parametrize("deaf, code, notes", [
+    ("", 0, []), ("10.9.1.1", 1, None), ("example.com", 0, ["внешних имён"]), ("10.77.0.1", 0, ["администратора"])])
+def test_the_resolver_must_answer_and_the_rest_is_told(box, deaf, code, notes):
+    """Порт занят — ещё не ответ. Внешний DNS и резолвер администратора возврата не стоят, но молчать о них нельзя."""
+    box.put(f"{U42}/dns", "10.8.1.1\n10.9.1.1\n")
+    box.put("/etc/awgbot-admin-dns/dnsmasq.conf", "port=53\nlisten-address=10.77.0.1\n")
+    box.put(f"{U42}/stage/report.txt", "REPORT\n")
+    got, said = box.run(f'u42_asks() {{ [[ " $* " != *" {deaf or "-"} "* ]]; }}\nu42_dns_check\n_u42_commit\n')
+    assert got == code
+    if notes is None:
+        assert not (box.at(U42) / "COMMIT").exists()
+        return
+    text = (box.at(U42) / "report.txt").read_text()
+    assert text.startswith("REPORT\n") and (box.at(U42) / "COMMIT").exists()
+    assert len(text.splitlines()) == (1 if not notes else 4) and all(n in text for n in notes)
+
+
+def test_no_resolver_is_nothing_to_ask(box):
+    box.put(f"{U42}/dns", "")
+    assert box.run('u42_asks() { echo ASKED; return 1; }\nu42_dns_check\n') == (0, "")

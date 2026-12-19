@@ -75,6 +75,28 @@ u42_socket() {  # сокет входа: порт тот же, но оба се�
     U42_WHY=""
 }
 
+u42_asks() {  # u42_asks АДРЕС [ИМЯ] — 0: резолвер ответил (awgbot/upgrade42/ask.py)
+    ( cd "$INSTALL_DIR" && ./venv/bin/python -B -m awgbot.upgrade42.ask "$@" )
+}
+
+u42_dns_check() {  # резолвер пользователей отвечает — условие удачи; внешнее имя и резолвер администратора — строкой отчёта
+    local one last="" admin
+    while IFS= read -r one; do
+        U42_WHY="резолвер пользователей не отвечает на $one"
+        u42_asks "$one" || return 1
+        last="$one"
+    done < "$U42_DIR/dns"
+    U42_WHY=""
+    if [[ -n "$last" ]] && ! u42_asks "$last" example.com; then
+        u42_note "резолвер пользователей отвечает, но внешних имён не находит — проверьте доступ сервера к 1.1.1.1 и 1.0.0.1"
+    fi
+    [[ -f /etc/awgbot-admin-dns/dnsmasq.conf ]] || return 0
+    admin="$(sed -nE 's/^listen-address=(([0-9]{1,3}\.){3}[0-9]{1,3})$/\1/p' /etc/awgbot-admin-dns/dnsmasq.conf)"
+    if [[ -z "$admin" ]] || ! u42_asks "$admin"; then
+        u42_note "резолвер администратора не отвечает — имена SMB не откроются: journalctl -u awgbot-admin-dns -e"
+    fi
+}
+
 # ── шлюз ──────────────────────────────────────────────────────────────────────
 
 _u42_gw_env() {  # _u42_gw_env ИМЯ — значение строки Environment= юнита обвязки 4.2.0

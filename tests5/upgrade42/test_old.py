@@ -144,6 +144,49 @@ def test_a_rule_that_stays_is_a_refusal(kernel, broken, why):
     assert code == 1 and why in said
 
 
+ACCT = """table inet awg_bot_acct { # handle 9
+	counter rf_up { # handle 1
+		packets 1 bytes 2
+	}
+	counter rfp_up { # handle 3
+		packets 0 bytes 0
+	}
+	counter rfp_dn { # handle 4
+		packets 0 bytes 0
+	}
+	chain forward { # handle 5
+		oifname "awglink" counter name "rf_up" # handle 6
+%s	}
+}
+"""
+PAIR = '\t\tiifname "awgpair" counter name "rfp_up" # handle 7\n\t\toifname "awgpair" counter name "rfp_dn" # handle 8\n'
+COUNTERS = ["delete counter inet awg_bot_acct rfp_up", "delete counter inet awg_bot_acct rfp_dn"]
+
+
+def acct(kernel: Kernel, text: str | None, refuse: int = 0) -> tuple[int, list[str]]:
+    """Таблица учёта и что с ней сделано; `refuse` — сколько раз ядро откажет."""
+    s = kernel.state
+    if text is not None:
+        (s / "acct").write_text(text)
+    (s / "refuse").write_text("x\n" * refuse)
+    fake_cmd(kernel.bin / "nft", f'if [ "$1" = -a ]; then cat "{s}/acct"; exit; fi\ncat > "{s}/in"\n'
+                                 f'if [ -s "{s}/refuse" ]; then sed -i.b 1d "{s}/refuse"; exit 1; fi\ncat "{s}/in" >> "{s}/done"\n')
+    code = kernel.run("u42_rfp_drop")[0]
+    return code, (s / "done").read_text().splitlines() if (s / "done").exists() else []
+
+
+def test_the_counters_of_the_pair_leave_the_accounting(kernel):
+    rules = [f"delete rule inet awg_bot_acct forward handle {n}" for n in (7, 8)]
+    assert acct(kernel, ACCT % PAIR) == (0, [*rules, *COUNTERS]), "счётчик с правилом ядро не отдаст"
+
+
+@pytest.mark.parametrize("text, refuse, want", [
+    (ACCT % "", 0, (0, COUNTERS)), (ACCT % "", 2, (0, COUNTERS)), (ACCT % "", 3, (1, [])), (None, 0, (0, [])),
+    ("table inet awg_bot_acct { # handle 9\n\tcounter rf_up { # handle 1\n\t}\n}\n", 0, (0, []))])
+def test_the_accounting_itself_stays(kernel, text, refuse, want):
+    assert acct(kernel, text, refuse) == want
+
+
 CONF = """# mine
 [Interface]
 PrivateKey = DUMMY=

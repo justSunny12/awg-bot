@@ -88,6 +88,23 @@ u42_rules_drop() {  # старые правила сервера — когда 
     U42_WHY=""
 }
 
+u42_rfp_drop() {  # счётчики пары из учёта: правила обычно уже сняла 5.0.0, переписав цепочку; 1 — остались
+    local text try
+    for try in 1 2 3; do
+        text="$(nft -a list table inet awg_bot_acct 2>/dev/null)" || return 0         # таблицы нет — нет и счётчиков
+        text="$(awk '
+            $1 == "chain" { chain = $2 }
+            / counter name "?rfp_/ { for (i = 1; i < NF; i++) if ($i == "handle") print "delete rule inet awg_bot_acct", chain, "handle", $(i + 1) }
+            $1 == "counter" && $2 ~ /^rfp_/ { own[++n] = $2 }
+            END { for (i = 1; i <= n; i++) print "delete counter inet awg_bot_acct", own[i] }' <<< "$text")"
+        [[ -n "$text" ]] || return 0
+        # одной операцией; служба хоста могла переписать цепочку между чтением и этим — тогда прочитать заново
+        if nft -f - <<< "$text" 2>/dev/null; then return 0; fi
+        [[ "$try" -eq 3 ]] || sleep 1
+    done
+    return 1
+}
+
 # ── остатки резерва ───────────────────────────────────────────────────────────
 
 _u42_probes_out() {  # _u42_probes_out ФАЙЛ — конфиг awg-quick без зондов: их адресов и пиров, у которых все AllowedIPs — зонды
