@@ -28,12 +28,14 @@ U42_STEP=""                             # что идёт сейчас
 u42_go() {  # u42_go [АРХИВ] — всё от допуска до итога; зовёт установщик
     local log_pid="" n=0 since
     u42_prepare
-    rm -f "${U42_DIR:?}/release.tgz" "${U42_DIR:?}/release.tgz.sig" "${U42_DIR:?}/why" "${U42_DIR:?}/notes"
+    rm -f "${U42_DIR:?}/release.tgz" "${U42_DIR:?}/release.tgz.sig" "${U42_DIR:?}/why" "${U42_DIR:?}/notes" "${U42_DIR:?}/report.txt"
     if [[ -n "${1:-}" && -f "$1" ]]; then
         cp "$1" "$U42_DIR/release.tgz"
         if [[ -f "$1.sig" ]]; then cp "$1.sig" "$U42_DIR/release.tgz.sig"; fi
     fi
     since="$(date '+%F %T')"
+    # отказавшая служба прошлой попытки остаётся в systemd и не дала бы завести новую с тем же именем
+    systemctl reset-failed awg-u42-switch.service 2>/dev/null || true
     # до взвода возвращать нечего, но прежний бот уже стоит — поднять его и при убитом процессе
     systemd-run --quiet --unit=awg-u42-switch --property=OnFailure=awg-u42-back.service \
         --property=RuntimeMaxSec="$U42_LIMIT_S" \
@@ -53,10 +55,14 @@ u42_go() {  # u42_go [АРХИВ] — всё от допуска до итога
         return 0
     fi
     while [[ -e "$U42_DIR/armed" ]] || ! systemctl is-active --quiet awg-bot.service; do
-        if (( n >= U42_BACK_S )); then
-            die "перенос не удался: $(_u42_why). Прежняя версия ещё не работает, её дубль — $U42_PREV; повторить возврат: sudo systemctl start awg-u42-back"
+        # пока возврат идёт, срок не считается: распаковка на медленном диске — минуты, а свой срок у его службы есть
+        if [[ "$(systemctl is-active awg-u42-back.service 2>/dev/null)" != "activating" ]]; then
+            if (( n >= U42_BACK_S )); then
+                die "перенос не удался: $(_u42_why). Прежняя версия ещё не работает, её дубль — $U42_PREV; повторить возврат: sudo systemctl start awg-u42-back"
+            fi
+            n=$((n + 1))
         fi
-        sleep 1; n=$((n + 1))
+        sleep 1
     done
     u42_undo
     die "перенос не удался: $(_u42_why). Работает прежняя v4.2.0"
