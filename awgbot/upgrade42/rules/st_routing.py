@@ -39,6 +39,13 @@ def _infra_bad(_value: str, _around: Around) -> str:
     return json.dumps({"code": "", "op": "", "os": ""})
 
 
+def _feeds_due(value: str, around: Around) -> str | None:
+    """Когда снова собирать фиды; самих фидов нет — собирать сразу."""
+    if not count(value):
+        raise ValueError
+    return value if around.feeds else None
+
+
 RULES: Final[dict[str, Rule]] = {
     "routing_active_gateway": Rule("st_routing", _slot),
     "routing_manual_hold": Rule("st_routing", _slot),
@@ -48,7 +55,7 @@ RULES: Final[dict[str, Rule]] = {
     "routing_host_boot_id": Rule("st_routing", same(text)),
     "rt_infra_bad": Rule("st_routing", _infra_bad),
     "rt_infra_announced": Rule("st_routing", same(flag)),
-    "gwlink_lan_feeds_at": Rule("st_routing", same(count)),
+    "gwlink_lan_feeds_at": Rule("st_routing", _feeds_due),
     "gwlink_lan_feeds_miss": Rule("st_routing", same(count)),
 }
 LEFT: Final = frozenset({"routing_link_up_streak", "routing_link_announced", "routing_lists_next", "routing_host_boot_at"})

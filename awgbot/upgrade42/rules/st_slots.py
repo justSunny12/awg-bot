@@ -113,13 +113,18 @@ def _upto(value: str, _around: Around) -> str | None:
     return value
 
 
+def _feeds_checked(value: str, around: Around) -> str | None:
+    at = from_epoch(value, around)
+    return at if around.feeds else None
+
+
 RULES: Final[dict[str, Rule]] = {
     "gw_removed": Rule("st_slots", same(is_arr)),
     "gw_chport_cur": Rule("st_slots", same(port)),
     "gw_chport_prev": Rule("st_slots", same(pair(port, "|", iso))),
     "gw_i1_none_told": Rule("st_slots", same(lambda v: v == "1")),
     "gwlink_own_lists": Rule("st_slots", same(is_obj)),
-    "gwlink_lan_feeds_checked": Rule("st_slots", from_epoch, soft=True),
+    "gwlink_lan_feeds_checked": Rule("st_slots", _feeds_checked, soft=True),
     "gw_link_port_hand_<N>": Rule("st_slots", same(port)),
     "routing_gw_ping_<N>": Rule("st_slots", same(pair(count, " ", iso))),
     "gwcfg_gen_<N>": Rule("st_slots", same(count)),

@@ -31,13 +31,14 @@ Json = None | bool | int | float | str | list["Json"] | dict[str, "Json"]
 class Around:
     """Что правилам нужно сверх самого ключа. `at` — момент переноса; `slots` — номера слотов базы; `window` — окно
     переезда задано; `quiet` — проверка обновлений выключена расписанием; `sources` — адреса общих списков; `linked` — у
-    шлюза стоит линк к серверу."""
+    шлюза стоит линк к серверу; `feeds` — собранные фиды локальной сети переехали файлом."""
     at: str
     slots: frozenset[int] = frozenset()
     window: bool = False
     quiet: bool = False
     sources: tuple[str, ...] = ()
     linked: bool = False
+    feeds: bool = False
 
 
 class Put(NamedTuple):

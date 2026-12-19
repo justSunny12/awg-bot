@@ -221,10 +221,10 @@ def foreign_private(source: str, target: str, tail: bool = False) -> str | None:
     return None
 
 
-# объявления 5.0.0 — схема базы роли: их одним файлом берёт программа переноса (`upgrade42.target`), чтобы не держать
+# объявления 5.0.0 — схема базы роли и её настройки: их одним файлом берёт программа переноса (`upgrade42.target`), чтобы не держать
 # своей копии схемы; исполнение частей не положено и ему
 TARGET: Final = "awgbot.upgrade42.target"
-TARGET_TAKES: Final = frozenset({"awgbot.agent.roles", "awgbot.agent.kernel.schema"})
+TARGET_TAKES: Final = frozenset({"awgbot.agent.roles", "awgbot.agent.kernel.schema", "awgbot.agent.settings.model"})
 
 
 def part_of(module: str) -> str:

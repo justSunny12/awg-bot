@@ -268,6 +268,6 @@ def test_what_is_being_moved_does_not_show_its_values(old420, ask):
     old = old420("users")
     secrets = [r[0] for r in ask(old, "SELECT private_key FROM devices WHERE private_key IS NOT NULL")] + ["DUMMY db420 fixture phrase"]
     with Base(old) as base:
-        shown = repr(server(base, read(base), Conf({}), Owner(ADMIN, "1"), Window("", ""), AT))
+        shown = repr(server(base, read(base), Conf({}), Owner(ADMIN, "1"), Window("", ""), AT, False))
     assert "devices" in shown and not [s for s in secrets if s in shown]
     assert "phrase" not in repr(Put("t", "k", "a phrase"))

@@ -134,11 +134,12 @@ def old420(base420, edit) -> Callable[[str], Path]:
 @pytest.fixture
 def move_all(tmp_path) -> Callable[..., Path]:
     """Перенести базу сервера: путь к новой; что стало с ключами — `run.keys`."""
-    def run(old: Path, window: Window = Window("", ""), conf: dict[str, Any] | None = None) -> Path:
+    def run(old: Path, window: Window = Window("", ""), conf: dict[str, Any] | None = None,
+            feeds: bool = True) -> Path:
         new = tmp_path / "agent.db"
         new.unlink(missing_ok=True)
         with NewBase(new, "server") as out, Base(old) as base:
-            moved = server(base, read(base), Conf(conf or {}), Owner(ADMIN, "123456789"), window, AT)
+            moved = server(base, read(base), Conf(conf or {}), Owner(ADMIN, "123456789"), window, AT, feeds)
             for rows in moved.rows:
                 out.put(rows)
         run.keys = moved.keys                                  # type: ignore[attr-defined]

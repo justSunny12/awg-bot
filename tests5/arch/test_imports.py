@@ -15,7 +15,7 @@
              (`agent.<модуль>….api` / `….model`: не `needs`, не тела, не `agent.serve`,
              `agent.kernel`, `agent.wire`, `agent.roles`); сторонние — aiogram и aiohttp
     upgrade42 → proto, common, upgrade42   и стандартная библиотека: разовая программа переноса с 4.2.0;
-             её саму не импортирует ни одна часть; объявления 5.0.0 (роли и сбор схемы) — только её `target`
+             её саму не импортирует ни одна часть; объявления 5.0.0 (роли, сбор схемы и настроек) — только её `target`
     aiogram — только часть бота; агент и прочие части бота не импортируют
 
 В счёт идут ленивые импорты внутри функций, относительные и строковые
@@ -326,6 +326,8 @@ def test_string_imports_resolve_against_the_named_package():
     ("awgbot.upgrade42.source.conf", "ruamel.yaml", True),
     ("awgbot.upgrade42.target", "awgbot.agent.roles", False),              # объявления 5.0.0 — только этому модулю
     ("awgbot.upgrade42.target", "awgbot.agent.kernel.schema", False),
+    ("awgbot.upgrade42.target", "awgbot.agent.settings.model", False),
+    ("awgbot.upgrade42.target", "awgbot.agent.settings.api", True),
     ("awgbot.upgrade42.target", "awgbot.agent.kernel.db", True),
     ("awgbot.upgrade42.target", "awgbot.agent.roles.server", True),
     ("awgbot.upgrade42.target", "awgbot.agent.users.store.schema", True),
