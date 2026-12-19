@@ -31,9 +31,11 @@ THIRD_PARTY: dict[str, frozenset[str] | None] = {
 # который правят руками (YAML, как прочие настройки установки, — тем же ruamel.yaml, что агент), а читателя
 # YAML в `common` нет; прочему боту YAML не нужен — его настройки приходят API агента. `bot.qr` рисует QR выдачи
 # конфига из ссылки `vpn://` (кадры серии AmneziaVPN — `qrcode`, анимация из кадров — Pillow): картинку человеку
-# собирает тот, кто её показывает, агенту она не нужна
+# собирает тот, кто её показывает, агенту она не нужна. `upgrade42.source.conf` читает настройки 4.2.0 тем же PyYAML,
+# что она сама: у ruamel другие правила YAML, и прочитанное разошлось бы с тем, с чем установка работала
 THIRD_PARTY_AT: dict[str, frozenset[str]] = {"awgbot.bot.display": frozenset({"ruamel"}),
-                                             "awgbot.bot.qr": frozenset({"qrcode", "PIL"})}
+                                             "awgbot.bot.qr": frozenset({"qrcode", "PIL"}),
+                                             "awgbot.upgrade42.source.conf": frozenset({"yaml"})}
 STDLIB = frozenset(sys.stdlib_module_names)
 # модули common, которые при импорте читают окружение установки:
 # частям без состояния (proto, core, render) и договорам агента — нельзя

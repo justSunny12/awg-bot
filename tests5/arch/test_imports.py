@@ -321,6 +321,9 @@ def test_string_imports_resolve_against_the_named_package():
     ("awgbot.upgrade42.check", "awgbot.agent.kernel.schema", True),
     ("awgbot.upgrade42.check", "awgbot.render", True),
     ("awgbot.upgrade42.check", "aiogram", True),
+    ("awgbot.upgrade42.check", "yaml", True),
+    ("awgbot.upgrade42.source.conf", "yaml", False),                      # настройки 4.2.0 — только этому модулю
+    ("awgbot.upgrade42.source.conf", "ruamel.yaml", True),
     ("awgbot.agent.backups", "awgbot.upgrade42.source.db", True),
     ("awgbot.core.zzfw", "awgbot.upgrade42", True),
     ("awgbot.bot.zzshow", "awgbot.upgrade42.check", True),
