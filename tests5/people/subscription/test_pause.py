@@ -82,6 +82,21 @@ def test_pause_is_refused_when_it_cannot_be_and_writes_nothing(w, state):
     assert w.subscription.get(p) == before, "отказанная приостановка что-то записала"
 
 
+def test_pause_is_refused_from_the_end_itself_not_from_the_expiry_tick(w):
+    """Срок вышел, а такт сроков ещё не прошёл: в базе подписка числится действующей, дни на счёте есть."""
+    p = _year(w)
+    end = _at(w.subscription.get(p).end)
+    w.clock.set(end - timedelta(seconds=1))
+    assert w.subscription.get(p).can_pause is True, "до конца срока приостановка доступна"
+    w.clock.set(end)
+    before = w.subscription.get(p)
+    assert (before.can_pause, before.pause_balance > 0) == (False, True)
+    with w.as_(700), pytest.raises(ApiError) as e:
+        w.subscription.pause(p, 1)
+    assert _why(e) == ("failed", "no_pause")
+    assert w.subscription.get(p) == before, "отказанная приостановка что-то записала"
+
+
 def test_the_holder_is_told_about_the_pause(w):
     p = _year(w)
     d = w.dev(p)
