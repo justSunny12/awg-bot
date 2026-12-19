@@ -1,5 +1,6 @@
 """Пользователи частей (install/lib/parts.sh `parts_users`): агент и бот — системные, каждый со своей
-группой, без входа и без своего каталога; стоящий не трогается; не завёлся — отказ до юнитов.
+группой, без входа и без своего каталога; стоящий не трогается; не завёлся — отказ до юнитов. На шлюзе —
+только агент: своего бота у шлюза нет.
 
 `getent`, `useradd`, `userdel`, `usermod`, `gpasswd` — подставные программы с журналом вызовов
 (первыми в PATH): ни одна настоящая учётная запись машины прогона не трогается.
@@ -24,9 +25,9 @@ BOT_USER = core_value("BOT_USER")
 FLAGS = ["--system", "--user-group", "--no-create-home", "--home-dir", "/nonexistent", "--shell", "/usr/sbin/nologin"]
 
 
-def _run(tmp_path: Path, *, have: tuple[str, ...] = (), refuse: str = "", after: str = "") -> tuple[
-        subprocess.CompletedProcess, list[str]]:
-    """parts_users с учётными записями `have`; useradd отказывает на имени `refuse`; `after` —
+def _run(tmp_path: Path, *, have: tuple[str, ...] = (), refuse: str = "", after: str = "",
+         role: str = "server") -> tuple[subprocess.CompletedProcess, list[str]]:
+    """parts_users роли `role` с учётными записями `have`; useradd отказывает на имени `refuse`; `after` —
     строки оболочки следом (что было бы дальше в установке)."""
     bin_dir = tmp_path / "bin"; bin_dir.mkdir(exist_ok=True)
     log = tmp_path / "calls.log"
@@ -40,7 +41,7 @@ def _run(tmp_path: Path, *, have: tuple[str, ...] = (), refuse: str = "", after:
     prog = "\n".join([
         "set -euo pipefail", f'AGENT_USER="{AGENT_USER}"; BOT_USER="{BOT_USER}"',
         'die() { echo "DIE $*" >&2; exit 1; }; log() { :; }',
-        sh_func(flat(), "parts_users"), "parts_users", after])
+        sh_func(flat(), "parts_users"), f"parts_users {role}", after])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                        env={"PATH": f"{bin_dir}:/usr/bin:/bin"})
     return r, (log.read_text(encoding="utf-8").splitlines() if log.exists() else [])
@@ -51,6 +52,14 @@ def test_missing_users_are_made_system_users_with_their_own_group_and_no_login(t
     assert r.returncode == 0, r.stderr
     made = [c.split()[1:] for c in calls if c.startswith("useradd ")]
     assert made == [FLAGS + [AGENT_USER], FLAGS + [BOT_USER]], calls
+
+
+def test_the_gateway_gets_only_the_agent_user(tmp_path):
+    """Учётная запись с именем бота на шлюзе продукту не нужна и не его дело: ни заведения, ни вопроса о ней."""
+    r, calls = _run(tmp_path, role="gateway")
+    assert r.returncode == 0, r.stderr
+    assert [c.split()[-1] for c in calls if c.startswith("useradd ")] == [AGENT_USER], calls
+    assert not [c for c in calls if BOT_USER in c.split()], calls
 
 
 def test_users_that_are_there_are_not_touched(tmp_path):

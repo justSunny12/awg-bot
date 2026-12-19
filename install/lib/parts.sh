@@ -1,14 +1,16 @@
-# parts.sh — часть awg-bot.sh (читается при разборе, сама не запускается): три части продукта
-# на хосте — их пользователи, каталоги и юниты.
+# parts.sh — часть awg-bot.sh (читается при разборе, сама не запускается): части продукта
+# на хосте — их пользователи, каталоги и юниты. На сервере AWG частей три, на шлюзе — две: своего
+# бота у шлюза нет, ни пользователя, ни каталогов, ни юнита бота на нём не заводится.
 #
 #   служба хоста  awg-core.service   root: одна трогает хост; сокет /run/awg-core/core.sock
-#   агент         awg-agent.service  пользователь awg-agent, в группе бота строкой юнита; база,
-#                                    настройки, правила доступа; сокет /run/awg-agent/agent.sock
-#   бот           awg-bot.service    пользователь awg-bot: ходит только в сокет агента
-#   цель          awg-bot.target     все три — для человека (systemctl restart awg-bot.target)
+#   агент         awg-agent.service  пользователь awg-agent, на сервере — в группе бота строкой юнита;
+#                                    база, настройки, правила доступа; сокет /run/awg-agent/agent.sock
+#   бот           awg-bot.service    только сервер AWG; пользователь awg-bot: ходит только в сокет агента
+#   цель          awg-bot.target     все части роли — для человека (systemctl restart awg-bot.target)
 #
 # Доступ держат владельцы и группы: бот достаёт только сокет агента (каталог сокета и сам сокет —
-# в группе бота), агент — только сокет службы хоста (в группе агента) и свои каталоги. Бот в группу
+# в группе бота; на шлюзе сокет агента открыт одному терминалу), агент — только сокет службы хоста
+# (в группе агента) и свои каталоги. Бот в группу
 # агента не входит: членство открыло бы ему базу и настройки агента. Группу каталогу сокета ставит
 # его слушатель (группа файла сокета — она же группа каталога), юниты групп каталогов не называют.
 # Бота на автозагрузку и с неё снимает служба хоста — по файлу его окружения (токен), не установщик.
@@ -17,13 +19,15 @@ PARTS_AGENT_MADE=0                      # пользователь агента 
 AGENT_SOCK="/run/awg-agent/agent.sock"  # сокет агента: AWG_AGENT_SOCK его юнита (/run/$AGENT_SERVICE), путь tools/agentcli
 AGENT_READY_S=60                        # с — сколько ждать сокета агента после его запуска
 
-parts_users() {  # пользователи агента и бота: которых нет — завести; стоящий — только системный, без входа, со своей группой
+parts_users() {  # parts_users РОЛЬ — пользователи частей роли (агент; на сервере и бот): которых нет — завести; стоящий — только системный, без входа, со своей группой
     local u ent uid gid shell grp sys_max
+    local -a users=("$AGENT_USER")
+    [[ "$1" == "gateway" ]] || users+=("$BOT_USER")
     # Чужой пользователь с тем же именем (человек со входом, участник чужой группы) получил бы права части:
     # такой не принимается, установка отказывает до юнитов
     sys_max="$(awk '$1 == "SYS_UID_MAX" { print $2 }' /etc/login.defs 2>/dev/null)" || sys_max=""
     [[ "$sys_max" =~ ^[0-9]{1,9}$ ]] || sys_max=999
-    for u in "$AGENT_USER" "$BOT_USER"; do
+    for u in "${users[@]}"; do
         if ent="$(getent passwd "$u" 2>/dev/null)"; then
             IFS=: read -r _ _ uid gid _ _ shell <<<"$ent"
             grp="$(getent group "$u" 2>/dev/null)" || grp=""
@@ -49,14 +53,16 @@ parts_users() {  # пользователи агента и бота: котор
     done
 }
 
-parts_dirs() {  # каталоги частей: владельцы и режимы; содержимое каталогов агента и бота — их пользователям
+parts_dirs() {  # parts_dirs РОЛЬ — каталоги частей роли: владельцы и режимы; содержимое каталогов агента и бота — их пользователям
     local u
-    for u in "$AGENT_USER" "$BOT_USER"; do
+    local -a users=("$AGENT_USER") own=("$AGENT_CONF" "$DATA_DIR")
+    if [[ "$1" != "gateway" ]]; then users+=("$BOT_USER"); own+=("$BOT_CONF" "$BOT_DATA_DIR"); fi
+    for u in "${users[@]}"; do
         getent passwd "$u" >/dev/null 2>&1 || die "пользователя $u нет — каталоги частей не приведены"
     done
     # Каталог появляется закрытым (umask 077) и открывается ровно до режима ниже: окна, когда он
     # доступен шире, нет
-    ( umask 077; mkdir -p "$ETC_DIR" "$CORE_CONF" "$AGENT_CONF" "$BOT_CONF" "$DATA_DIR" "$BOT_DATA_DIR" ) \
+    ( umask 077; mkdir -p "$ETC_DIR" "$CORE_CONF" "${own[@]}" ) \
         || die "каталоги частей не созданы"
     chown root:root "$ETC_DIR" "$CORE_CONF" \
         || die "каталоги частей не приведены: владелец $ETC_DIR и $CORE_CONF не сменился на root (chown)"
@@ -69,7 +75,7 @@ parts_dirs() {  # каталоги частей: владельцы и режи�
     { chmod 0711 "$ETC_DIR" && chmod 0700 "$CORE_CONF"; } \
         || die "каталоги частей не приведены: режим $ETC_DIR и $CORE_CONF не сменился (chmod)"
     parts_owners || die "каталоги частей не приведены: владелец содержимого каталогов агента и бота не сменился (chown)"
-    chmod 0700 "$AGENT_CONF" "$DATA_DIR" "$BOT_CONF" "$BOT_DATA_DIR" \
+    chmod 0700 "${own[@]}" \
         || die "каталоги частей не приведены: режим каталогов агента и бота не сменился (chmod)"
 }
 
@@ -229,29 +235,35 @@ agent_env() {  # agent_env РОЛЬ → окружение агента стро
         "AWG_AGENT_CORE_SOCK=/run/$CORE_SERVICE/core.sock" "AWG_AGENT_DATA=$DATA_DIR" "AWG_AGENT_ETC=$ETC_DIR"
 }
 
-agent_sandbox() {  # песочница агента строками КЛЮЧ=значение юнита
+agent_sandbox() {  # agent_sandbox РОЛЬ → песочница агента строками КЛЮЧ=значение юнита
     # Одна на юнит агента и на вход восстановления, который сценарий запускает временным юнитом мимо юнита
-    # агента: вход разбирает копию из чата, и root даёт ему ровно те права, что у самого агента
-    printf '%s\n' "User=$AGENT_USER" "SupplementaryGroups=$BOT_USER" "WorkingDirectory=$INSTALL_DIR" \
+    # агента: вход разбирает копию из чата, и root даёт ему ровно те права, что у самого агента.
+    # Группа бота — только на сервере: на шлюзе её нет, а юнит с несуществующей группой не запускается
+    printf '%s\n' "User=$AGENT_USER"
+    [[ "$1" == "gateway" ]] || printf '%s\n' "SupplementaryGroups=$BOT_USER"
+    printf '%s\n' "WorkingDirectory=$INSTALL_DIR" \
         "NoNewPrivileges=yes" "ProtectSystem=strict" "ReadWritePaths=$DATA_DIR $AGENT_CONF" "PrivateTmp=yes" \
         "CapabilityBoundingSet=" "ProtectHome=yes" "PrivateDevices=yes" "ProtectKernelTunables=yes" \
         "ProtectKernelModules=yes" "ProtectKernelLogs=yes" "ProtectControlGroups=yes" "RestrictSUIDSGID=yes" \
         "LockPersonality=yes" "RestrictNamespaces=yes" "UMask=0077" "LimitNOFILE=4096"
 }
 
-install_unit() {  # юниты трёх частей, цель и юнит загрузки таблицы защиты роли; автозагрузка — служба хоста, агент и он
-    log "ставлю systemd-юниты частей (${CORE_SERVICE}, ${AGENT_SERVICE}, ${SERVICE}) и цель ${TARGET_UNIT}…"
+install_unit() {  # юниты частей роли, цель и юнит загрузки таблицы защиты роли; автозагрузка — служба хоста, агент и он
     # Роль у службы хоста и агента умолчания не имеет (без неё обе выходят кодом 2 и перезапускаются
     # каждые 5 с), а юниты берут её из core.env: нет роли — ни одного юнита, отказ установки здесь
     local role
     role="$(install_role 2>/dev/null)" \
         || die "роль установки не прочитана: AWG_CORE_ROLE в $CORE_ENV нет или не по форме (server или gateway) — юниты частей не записаны"
+    # Части роли: своего бота у шлюза нет — ни юнита, ни имени в цели
+    local -a parts=("$CORE_SERVICE" "$AGENT_SERVICE")
+    [[ "$role" == "gateway" ]] || parts+=("$SERVICE")
+    log "ставлю systemd-юниты частей (${parts[*]}) и цель ${TARGET_UNIT}…"
     # На шлюзе таблицу awg_gw_guard ставит юнит обвязки; при старте системы её файл
     # до сети грузит свой юнит (guardboot.sh), а юнит обвязки после сети ставит
     # таблицу заново. Служба хоста обвязку хочет
     # (Wants — её запуск поднимает и обвязку), но порядка за ней нет: попытка
     # обвязки идёт до срока запуска (15 минут) и паузы между попытками, и всё это
-    # время служба хоста, а за ней агент и бот стояли бы в очереди — а через них
+    # время служба хоста, а за ней агент стояли бы в очереди — а через них
     # обвязку и чинят. Без ожидания агент успевал бы сделать проверки раньше и
     # первым сообщением после каждой перезагрузки говорил «таблицы нет, шлюз открыт
     # пользователям туннеля» — поэтому первый такт его монитора сам ждёт, пока
@@ -324,7 +336,7 @@ TimeoutStartSec=$start_timeout
 WantedBy=multi-user.target
 EOF
     # Агент. Пути — явно, теми же значениями, что у службы хоста: она пишет метки в его каталог данных
-    # и правит его настройки. В группе бота — строкой юнита (SupplementaryGroups=), а не основной
+    # и правит его настройки. В группе бота (сервер) — строкой юнита (SupplementaryGroups=), а не основной
     # группой: каталог сокета systemd заводит с основной группой, и бот, не входящий в группу агента,
     # до сокета не дотянулся бы — группу каталогу и сокету ставит сам агент. Своего пространства
     # пользователей у агента нет: в нём все чужие uid стали бы 65534, и бота на сокете он не узнал бы.
@@ -333,7 +345,7 @@ EOF
     local agent_unit_env agent_unit_sandbox
     agent_unit_env="$(agent_env "$role" | sed 's/^.*$/Environment="&"/')" \
         || die "окружение агента не собрано — юниты частей не записаны"
-    agent_unit_sandbox="$(agent_sandbox)" || die "песочница агента не собрана — юниты частей не записаны"
+    agent_unit_sandbox="$(agent_sandbox "$role")" || die "песочница агента не собрана — юниты частей не записаны"
     cat > "$AGENT_UNIT_PATH" <<EOF
 [Unit]
 Description=AmneziaWG bot: agent
@@ -359,8 +371,9 @@ EOF
     # запуск, и Restart= крутил бы отказ каждые RestartSec. Условие — тихий пропуск. На автозагрузку
     # бота ставит и с неё снимает служба хоста, когда кладёт и убирает этот файл. Код 2 — бот сам знает, что
     # перезапуск не поможет (пустой токен, база чужого вида): юнит остаётся failed, и это видят parts_check и
-    # status, а не бот, перезапускаемый каждые RestartSec
-    cat > "$UNIT_PATH" <<EOF
+    # status, а не бот, перезапускаемый каждые RestartSec. Юнит — только на сервере AWG
+    if [[ "$role" != "gateway" ]]; then
+        cat > "$UNIT_PATH" <<EOF
 [Unit]
 Description=AmneziaWG Telegram bot
 After=network-online.target $AGENT_SERVICE.service
@@ -398,17 +411,19 @@ RestartPreventExitStatus=2
 [Install]
 WantedBy=multi-user.target
 EOF
-    # Цель — для человека: перезапуск и остановка всех трёх одной командой (части связаны с ней PartOf=);
+        chmod 0644 "$UNIT_PATH"
+    fi
+    # Цель — для человека: перезапуск и остановка всех частей одной командой (части связаны с ней PartOf=);
     # своей автозагрузки у неё нет — у частей своя
     cat > "$TARGET_PATH" <<EOF
 [Unit]
 Description=AmneziaWG bot: all parts
-Wants=$CORE_SERVICE.service $AGENT_SERVICE.service $SERVICE.service
+Wants=${parts[*]/%/.service}
 EOF
     # таблицу защиты при старте системы грузит свой юнит роли (install/lib/guardboot.sh) — на каждой
     # установке и обновлении, как юниты частей; его текст — до общего перечитывания systemd
     if [[ "$role" == "server" ]]; then guard_unit text; else gw_guard_unit text; fi
-    chmod 0644 "$CORE_UNIT_PATH" "$AGENT_UNIT_PATH" "$UNIT_PATH" "$TARGET_PATH"; systemctl daemon-reload
+    chmod 0644 "$CORE_UNIT_PATH" "$AGENT_UNIT_PATH" "$TARGET_PATH"; systemctl daemon-reload
     systemctl enable "$CORE_SERVICE" >/dev/null 2>&1 || warn "не удалось включить $CORE_SERVICE на автозагрузку"
     systemctl enable "$AGENT_SERVICE" >/dev/null 2>&1 || warn "не удалось включить $AGENT_SERVICE на автозагрузку"
     if [[ "$role" == "server" ]]; then guard_unit; else gw_guard_unit; fi

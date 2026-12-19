@@ -55,6 +55,8 @@ def _run(tmp_path: Path, role: str, *args: str, put_rc: int = 0, ready_rc: int =
     log = tmp_path / "steps.log"
     src = flat()
     steps = "".join(f'{n}() {{ echo "{n}" >> "{log}"; }}\n' for n in LOGGED)
+    for n in ("parts_users", "parts_dirs"):                                     # с ролью — строкой рядом
+        steps += f'{n}() {{ echo "{n}" >> "{log}"; echo "role-of {n} $*" >> "{log}.roles"; }}\n'
     steps += f'agent_ready() {{ echo agent_ready >> "{log}"; return {ready_rc}; }}\n'
     steps += f'tty_here() {{ echo tty_here >> "{log}"; return {tty_rc}; }}\n'
     steps += "guard_wait() { :; }\n"                 # ожидание таблицы в ядре — test_gw_guard_unit
@@ -73,6 +75,9 @@ def _run(tmp_path: Path, role: str, *args: str, put_rc: int = 0, ready_rc: int =
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                        env={"PATH": "/usr/bin:/bin"})
     assert r.returncode == rc, r.stdout + r.stderr
+    roles = Path(f"{log}.roles")
+    if roles.exists():                           # части — той роли, которую ставят
+        assert {ln.split()[-1] for ln in roles.read_text(encoding="utf-8").splitlines()} == {role}, roles
     return [ln for ln in log.read_text(encoding="utf-8").splitlines()
             if not ln.startswith(("systemctl is-active", "systemctl daemon-reload"))]
 
@@ -167,8 +172,9 @@ def test_the_bot_flag_without_an_accepted_token_fails(tmp_path):
 
 
 def test_the_bot_flag_on_the_gateway_is_refused_before_anything(tmp_path):
+    """Своего бота у шлюза нет: отказ не зовёт менять токен шлюза на сервере — там такой операции нет."""
     steps = _run(tmp_path, "gateway", "--bot", rc=1)
-    assert steps[-1].startswith("DIE"), steps
+    assert steps[-1].startswith("DIE") and "токен" not in steps[-1], steps
     assert not [s for s in steps if s.startswith(("cli_tool", "agent_ready", "systemctl", "seed_conf"))], steps
 
 
@@ -177,7 +183,7 @@ def test_the_gateway_lays_out_the_parts_and_starts_the_agent(tmp_path):
     _order(steps, ["parts_users", "parts_dirs", "seed_conf", "core_env_seed", f"systemctl enable {CORE}",
                    f"systemctl enable {AGENT}", f"systemctl restart {AGENT}", "cleanup_delivery"])
     assert not [s for s in steps if s.startswith("systemctl") and s.split()[-1] == BOT], steps
-    assert not [s for s in steps if s.startswith("cli_tool adapter")], "токен бота шлюза ведёт сервер AWG"
+    assert not [s for s in steps if s.startswith("cli_tool adapter")], "своего бота у шлюза нет"
     assert "release_first_keep" not in steps, "набор шлюза собирает сервер AWG"
 
 

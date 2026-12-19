@@ -78,6 +78,7 @@ class _Units:
                  inst: Path | None = None, core: str | None | bool = False, state: Path | None = None,
                  pre: str = ""):
         self.tmp = tmp
+        self.role = role
         self.etc = tmp / "etc"
         self.core_env = self.etc / "core" / "core.env"
         if core is False:
@@ -110,6 +111,11 @@ class _Units:
         self.agent = tmp / core_value("AGENT_UNIT_PATH").lstrip("/")
         self.target = tmp / core_value("TARGET_PATH").lstrip("/")
 
+    @property
+    def parts(self) -> tuple[str, ...]:
+        """Части роли: своего бота у шлюза нет."""
+        return ("core", "agent") if self.role == "gateway" else ("core", "agent", "bot")
+
     def path(self, which: str) -> Path:
         return {"core": self.core, "bot": self.bot, "agent": self.agent, "target": self.target}[which]
 
@@ -141,7 +147,6 @@ class _Units:
 def units(request, tmp_path, script) -> _Units:
     u = _Units(tmp_path, script, role=request.param)
     assert u.run.returncode == 0, u.run.stderr
-    u.role = request.param
     return u
 
 
@@ -366,9 +371,9 @@ def test_the_core_stop_waits_for_its_jobs_and_signals_only_the_main_process(unit
 
 def test_the_core_unit_wants_the_gateway_plumbing_without_waiting_for_it_only_on_a_gateway(units):
     """На шлюзе core обвязку хочет, но не идёт после неё: попытка обвязки длится до четверти часа, и
-    порядок за ней держал бы core, агента и бота — а через них её и чинят (первая проверка ждёт обвязку
-    у агента). Агент и бот обвязку не называют; на сервере про неё ни один юнит не знает."""
-    for which in ("core", "agent", "bot"):
+    порядок за ней держал бы core и агента — а через них её и чинят (первая проверка ждёт обвязку
+    у агента). Прочие части обвязку не называют; на сервере про неё ни один юнит не знает."""
+    for which in units.parts:
         after, wants = units.values(which, "After"), units.values(which, "Wants")
         assert len(after) == 1 and len(wants) == 1, (which, after, wants)
         assert after[0].split()[0] == "network-online.target" and wants[0].split()[0] == "network-online.target"
@@ -385,10 +390,10 @@ def test_no_unit_links_the_lifecycle_of_the_other(units):
     перезапуск, к другой части — только PartOf= к цели, которую перезапускает
     человек; у самой цели связей нет; core не называет ни агента, ни бота."""
     target = f"PartOf={core_value('TARGET_UNIT')}"
-    for which in ("core", "agent", "bot", "target"):
+    for which in (*units.parts, "target"):
         linked = [ln for ln in units.lines(which) if ln.startswith(LINKED) and ln != target]
         assert linked == [], f"юнит {which} связан с чужим жизненным циклом: {linked}"
-    for which in ("core", "agent", "bot"):
+    for which in units.parts:
         assert units.values(which, "PartOf") == [core_value("TARGET_UNIT")], (which, units.text(which))
     assert "awg-bot.service" not in units.text("core") and "awg-agent" not in units.text("core"), units.text("core")
 
@@ -400,6 +405,8 @@ def test_the_agent_wants_core_and_the_bot_wants_the_agent(units):
     agent = f"{core_value('AGENT_SERVICE')}.service"
     assert f"{CORE}.service" in units.values("agent", "Wants")[0].split(), units.text("agent")
     assert f"{CORE}.service" in units.values("agent", "After")[0].split(), units.text("agent")
+    if "bot" not in units.parts:
+        return
     assert agent in units.values("bot", "Wants")[0].split(), units.text("bot")
     assert agent in units.values("bot", "After")[0].split(), units.text("bot")
     assert f"{CORE}.service" not in units.text("bot"), units.text("bot")
@@ -415,7 +422,7 @@ def test_a_failed_enable_of_core_is_a_warning_not_a_failure(tmp_path, script):
 
 
 def test_unit_files_are_world_readable_not_writable(units):
-    for path in (units.core, units.agent, units.bot, units.target):
+    for path in map(units.path, (*units.parts, "target")):
         assert path.stat().st_mode & 0o777 == 0o644, (path, oct(path.stat().st_mode))
 
 

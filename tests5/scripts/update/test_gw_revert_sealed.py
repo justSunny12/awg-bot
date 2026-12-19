@@ -82,7 +82,7 @@ def _state_module(code: Path, text: str = KERNEL_STATE) -> None:
 
 
 def _sealed(host, *, live_reads: bool = True, old_state: str = KERNEL_STATE):
-    """Обновление 4.2.0 → 5.0.0 прошло и зафиксировано (снимок с командой «ставится»); новая
+    """Обновление 5.0.0 → 5.1.0 прошло и зафиксировано (снимок с командой «ставится»); новая
     версия поработала и получила от сервера команду возврата. live_reads — новый код читает базу."""
     _db(host.data / "bot.db", APPLYING)
     _state_module(host.inst / ".prev-code", old_state)
@@ -121,13 +121,13 @@ def test_the_check_answers_yes_and_touches_nothing(tmp_path, argv):
     _untouched(host)
 
 
-@pytest.mark.parametrize("to", ["5.0.0", "4.2.0.1", "4.3.0"])
+@pytest.mark.parametrize("to", ["5.1.0", "5.0.0.1", "5.0.2"])
 def test_a_snapshot_not_newer_than_the_named_version_is_a_source(tmp_path, to):
     host = _sealed(_Gw(tmp_path))
     assert host.run("__update_revert", "--check", "--to", to).returncode == 0
 
 
-@pytest.mark.parametrize("to", ["4.1.9", "4.1.99.1", "3.9.0"])
+@pytest.mark.parametrize("to", ["4.9.9", "4.9.99.1", "3.9.0"])
 def test_a_snapshot_newer_than_the_named_version_is_no_source(tmp_path, to):
     host = _sealed(_Gw(tmp_path))
     assert host.run("__update_revert", "--check", "--to", to).returncode == 2

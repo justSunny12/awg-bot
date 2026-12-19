@@ -71,7 +71,7 @@ class _Host:
         for d in (self.inst, self.conf, self.data):
             d.mkdir(parents=True, exist_ok=True)
         self.calls = tmp / "calls.log"; self.calls.write_text("", encoding="utf-8")
-        self.new, self.prev = new, prev
+        self.new, self.prev, self.floor = new, prev, floor
         _tree(self.inst, new, floor, "new")
         _tree(self.inst / ".prev-code", prev, floor, "old")
         self.env_old = self.inst / ".venvs" / "A"; self.env_old.mkdir(parents=True)

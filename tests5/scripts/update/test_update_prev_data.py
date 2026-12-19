@@ -34,7 +34,7 @@ from tests5.scripts.update.test_update_guard import _Host, _exe, _tree
 
 pytestmark = pytest.mark.unit
 
-OLD, NEW = "4.2.0", "5.0.0"
+OLD, NEW = "5.0.0", "5.1.0"
 OLD_UNIT = "[Unit]\nDescription=DUMMY old unit\n"
 SKIP = (".venvs", ".prev-data", ".prev-code", ".hold-code", ".release", "venv")
 
@@ -45,8 +45,8 @@ def _files(root: Path) -> dict[str, bytes]:
 
 
 class _Cross(_Host):
-    """Установка после первой половины обновления 4.2.0 → 5.0.0 (версия
-    совместимости нового кода — 5.0.0): база с хвостами -wal/-shm, секреты в env,
+    """Установка после первой половины обновления 5.0.0 → 5.1.0 (версия
+    совместимости нового кода — 5.1.0): база с хвостами -wal/-shm, секреты в env,
     юнит прежней версии. Шаги новой версии переписывают юнит бота, ставят юнит
     core, которого у прежней не было, и досеивают настройки."""
 
@@ -342,8 +342,8 @@ def _next(host: _Cross, version: str) -> None:
     """Первая половина следующего обновления: нынешний код — в .prev-code, на его месте — поставка `version`."""
     import shutil
     shutil.rmtree(host.inst / ".prev-code", ignore_errors=True)
-    _tree(host.inst / ".prev-code", host.new, NEW, "new")
-    _tree(host.inst, version, NEW, "third")
+    _tree(host.inst / ".prev-code", host.new, host.floor, "new")
+    _tree(host.inst, version, host.floor, "third")
     env3 = host.inst / ".venvs" / "C"; env3.mkdir()
     (host.inst / "venv").unlink(); (host.inst / "venv").symlink_to(env3)
     (host.inst / ".venvs" / ".prev").write_text(f"{host.env_new}\n", encoding="utf-8")
@@ -351,12 +351,12 @@ def _next(host: _Cross, version: str) -> None:
 
 def test_the_next_step_of_the_same_set_keeps_the_snapshot_of_the_first_old_one(tmp_path):
     host = _held(tmp_path)
-    _next(host, "5.0.1")
+    _next(host, "5.1.1")
     r = host.run("__post_update", "0", hold=True)
     assert r.returncode == 0, r.stdout + r.stderr
     assert host.meta()["PREV"] == OLD and (host.inst / ".hold-code" / "whose").read_text(encoding="utf-8") == "old"
     assert f"снимок данных v{OLD} остаётся при удержании набора" in r.stdout
-    host.mark("5.0.1")
+    host.mark("5.1.1")
     host.guard("--alive")
     assert host.run("__update_revert").returncode == 0
     assert host.state() == host.before, "откат набора из второй ступени вернул не первое прежнее"
@@ -477,12 +477,12 @@ def test_rollback_checks_the_term_itself(tmp_path):
 
 def test_the_next_update_drops_the_snapshot(tmp_path):
     host = _Cross(tmp_path).sealed()
-    _next(host, "5.0.1")
+    _next(host, "5.1.1")
     r = host.run("__post_update", "0")
     assert r.returncode == 0, r.stdout + r.stderr
     assert not host.snap.exists() and f"снимок данных v{OLD} убран: новое обновление" in r.stdout
     # окружение прежней версии держал только снимок: уходит с фиксацией этого обновления
-    host.mark("5.0.1")
+    host.mark("5.1.1")
     host.guard("--alive")
     assert not host.env_old.exists() and host.venv().name == "C"
 

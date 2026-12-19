@@ -821,6 +821,7 @@ class _PostUpdate:
             f'DATA_DIR="{self.tmp}/data"; BOT_DATA_DIR="{self.tmp}/ui"\n' + etc_globals(None, etc=self.tmp / "etc") + "\n"
             f'UPDATE_POST="{self.tmp}/data/update-post"\n'
             + stubs + "\n"
+            "install_role() { echo server; }\n"
             "update_guard_due() { return 1; }\n"      # сторож — tests/unit/test_update_guard.py
             "hold_id() { echo 0; }; update_hold_drop() { :; }; update_crosses_floor() { return 1; }\n"
             "systemctl() { return 0; }\n"

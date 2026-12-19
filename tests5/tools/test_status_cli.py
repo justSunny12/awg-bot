@@ -24,7 +24,7 @@ from awgbot.proto import release
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.transport.inproc import InProc
 from awgbot.proto.types import Moment
-from tests5.kit.shell import LIB_DIR, core_globals, core_value, etc_globals, flat, sh_func
+from tests5.kit.shell import LIB_DIR, core_funcs, core_globals, core_value, etc_globals, flat, put_core_env, sh_func
 from tests5.roles._make import Rig, assemble
 from tools import agentcli
 from tools import join as join_cli
@@ -251,14 +251,15 @@ CORE, AGENT, BOT, TARGET = (core_value(n) for n in ("CORE_SERVICE", "AGENT_SERVI
 
 
 def _status(tmp_path: Path, *, inactive: tuple[str, ...] = (), tool_rc: int = 0, root: bool = True,
-            bot_env: bool = True, disabled: tuple[str, ...] = ()) -> tuple[int, list[str], list[str]]:
+            bot_env: bool = True, disabled: tuple[str, ...] = (), role: str = "server",
+            ) -> tuple[int, list[str], list[str]]:
     """`cmd_status` с подставными `systemctl` (неактивны — названные юниты, сняты с автозагрузки — `disabled`) и
     инструментом (журнал аргументов, код выхода). Ответ: код, строки stdout, вызовы инструмента."""
     inst = tmp_path / "inst"
     (inst / "awgbot").mkdir(parents=True)
     (inst / "awgbot" / "__version__.py").write_text('__version__ = "5.0.0"\n', encoding="utf-8")
     etc = tmp_path / "etc"
-    etc.mkdir()
+    put_core_env(etc, role)
     log = tmp_path / "tool.log"
     prog = "\n".join([
         "set -euo pipefail", core_globals(tmp_path), etc_globals(tmp_path, etc=etc),
@@ -270,6 +271,7 @@ def _status(tmp_path: Path, *, inactive: tuple[str, ...] = (), tool_rc: int = 0,
         'echo active; }',
         f'am_root() {{ [[ "{int(root)}" == 1 ]]; }}',
         f'cli_tool() {{ echo "$*" >> "{log}"; echo "строка агента"; return {tool_rc}; }}',
+        core_funcs(SRC), sh_func(SRC, "install_role"), sh_func(SRC, "is_gateway_role"),
         sh_func(SRC, "status_part"), sh_func(UPDVER, "tree_version"), sh_func(SRC, "cmd_status"),
         "rc=0; cmd_status || rc=$?; echo \"rc=$rc\""])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
@@ -321,6 +323,14 @@ def test_without_root_the_agent_is_not_asked_and_the_part_lines_stay(tmp_path):
     rc, lines, calls = _status(tmp_path, root=False)
     assert rc == 0 and calls == []
     assert all(_of(lines, u) for u in (CORE, AGENT, BOT, TARGET)) and "sudo awg-bot status" in lines[-1]
+
+
+def test_the_gateway_says_nothing_about_a_bot(tmp_path):
+    """Своего бота у шлюза нет: ни строки «токен не задан», ни неактивной части."""
+    rc, lines, _calls = _status(tmp_path, role="gateway", inactive=(BOT,), bot_env=False)
+    assert rc == 0
+    assert _of(lines, BOT) == [] and not [ln for ln in lines if "токен" in ln], lines
+    assert all(_of(lines, u) for u in (CORE, AGENT, TARGET)), lines
 
 
 def test_a_bot_without_its_token_is_not_a_failure(tmp_path):

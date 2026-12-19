@@ -173,7 +173,7 @@ def _users(tmp_path: Path, passwd: dict[str, str], groups: dict[str, str]) -> tu
     fake_cmd(bin_dir / "useradd", f'echo "useradd $*" >> "{log}"\nexit 0\n')
     r = _bash("\n".join(["set -euo pipefail", f"AGENT_USER={AGENT}; BOT_USER={BOT}; PARTS_AGENT_MADE=0",
                          'die() { echo "DIE $*" >&2; exit 1; }; log() { :; }',
-                         sh_func(SRC, "parts_users"), "parts_users", 'echo "MADE=$PARTS_AGENT_MADE"']),
+                         sh_func(SRC, "parts_users"), "parts_users server", 'echo "MADE=$PARTS_AGENT_MADE"']),
               path=f"{bin_dir}:/usr/bin:/bin")
     return r, (log.read_text(encoding="utf-8").splitlines() if log.exists() else [])
 
@@ -314,10 +314,11 @@ def test_every_part_folder_is_removed_by_uninstall_and_by_the_wiping_installer()
     """Сторож: каждый каталог, который заводит parts_dirs, снимает и хвост снятия (вопросом о данных), и снос
     установщиком — сам или каталогом над ним."""
     body = sh_func(SRC, "parts_dirs")
-    made = re.search(r'mkdir -p ((?:"\$[A-Z_]+" ?)+)', body)
-    assert made, body
-    names = re.findall(r'\$([A-Z_]+)', made.group(1))
-    assert {"DATA_DIR", "BOT_DATA_DIR", "AGENT_CONF", "BOT_CONF"} <= set(names), names
+    made = re.search(r'mkdir -p ((?:"\$[A-Z_]+" ?)+)"\$\{own\[@\]\}"', body)
+    own = re.findall(r'own\+?=\(([^)]*)\)', body)
+    assert made and own, body
+    names = re.findall(r'\$([A-Z_]+)', " ".join([made.group(1), *own]))
+    assert {"ETC_DIR", "CORE_CONF", "DATA_DIR", "BOT_DATA_DIR", "AGENT_CONF", "BOT_CONF"} == set(names), names
     tail = sh_func(SRC, "cmd_post_uninstall")
     wipe = _func(INSTALLER, "wipe_previous")
     tail_rm = " ".join(re.findall(r"rm -rf ([^;}\n]+)", tail))

@@ -188,7 +188,7 @@ def test_every_way_the_snapshot_goes_takes_the_leftovers_with_it(tmp_path, how):
         r = host.run("__prev_data_sweep")
         assert r.stdout.startswith("dropped "), r.stdout + r.stderr
     else:
-        _next(host, "5.0.1")
+        _next(host, "5.1.1")
         r = host.run("__post_update", "0")
         assert r.returncode == 0, r.stdout + r.stderr
     assert not host.snap.exists() and _left(host) == [], _left(host)

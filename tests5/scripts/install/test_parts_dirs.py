@@ -1,5 +1,5 @@
 """Каталоги частей (install/lib/parts.sh `parts_dirs`): владельцы и режимы каталогов настроек и данных
-агента и бота; содержимое каталогов части — её пользователю.
+агента и бота; содержимое каталогов части — её пользователю. На шлюзе каталогов бота нет.
 
 Каталоги — настоящие, во временном корне (режимы проверяются на диске); `chown` и `getent` —
 подставные с журналом: сменить владельца на машине прогона нельзя, а журнал говорит, кому что
@@ -38,13 +38,13 @@ class _Root:
         fake_cmd(self.bin / "chown", f'echo "chown $*" >> "{self.log}"\nexit 0\n')
         find_as_root(self.bin)                 # файлы теста для find — файлы root
 
-    def run(self) -> subprocess.CompletedProcess:
+    def run(self, role: str = "server") -> subprocess.CompletedProcess:
         prog = "\n".join([
             "set -euo pipefail", etc_globals(self.tmp, etc=self.etc),
             f'DATA_DIR="{self.data}"; BOT_DATA_DIR="{self.bot_data}"; AGENT_USER="{AGENT}"; BOT_USER="{BOT}"',
             'die() { echo "DIE $*" >&2; exit 1; }',
             sh_func(flat(), "parts_dirs"), sh_func(flat(), "parts_owners"), sh_func(flat(), "parts_give"),
-            'warn() { echo "WARN $*" >&2; }', "parts_dirs"])
+            'warn() { echo "WARN $*" >&2; }', f"parts_dirs {role}"])
         return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                               env={"PATH": f"{self.bin}:/usr/bin:/bin"})
 
@@ -126,6 +126,17 @@ def test_what_root_put_into_a_part_goes_to_the_part(tmp_path):
         assert root.owner_of(root.data / name) == [f"{AGENT}:{AGENT}"], (name, root.chowns())
     assert all("-h" in ln.split() for ln in root.log.read_text(encoding="utf-8").splitlines()
                if ln.split()[1:2] != ["root:root"]), "ссылки внутри каталога части проходятся насквозь"
+
+
+def test_the_gateway_gets_no_bot_folders_and_needs_no_bot_user(tmp_path):
+    root = _Root(tmp_path, users=(AGENT,))
+    r = root.run("gateway")
+    assert r.returncode == 0, r.stderr
+    assert not (root.etc / "bot").exists() and not root.bot_data.exists()
+    for path, mode in ((root.etc, 0o711), (root.etc / "core", 0o700), (root.etc / "agent", 0o700), (root.data, 0o700)):
+        assert _mode(path) == mode, path
+    for path in (root.etc / "agent", root.data):
+        assert root.owner_of(path) == [f"{AGENT}:{AGENT}"], root.chowns()
 
 
 @pytest.mark.parametrize("missing", [AGENT, BOT])

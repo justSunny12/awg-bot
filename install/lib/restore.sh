@@ -153,7 +153,7 @@ restore_merge_run() {  # вход слияния в песочнице аген�
     for f in "${RESTORE_AGENT[@]}" "$DATA_DIR/bot.db" "$DATA_DIR/restore-ui.json"; do restore_note n "$f"; done
     # роль не прочитана — вход откажет сам, и отказ ляжет в маркер его кодом
     role="$(install_role)" || role=""
-    while IFS= read -r line; do props+=("--property=$line"); done < <(agent_sandbox)
+    while IFS= read -r line; do props+=("--property=$line"); done < <(agent_sandbox "$role")
     while IFS= read -r line; do envs+=("--setenv=$line"); done < <(agent_env "$role")
     # Копия из чата — недоверенное: вход получает ровно права юнита агента (каталог запуска — его
     # WorkingDirectory=). Копию и план открывает systemd (каталог службы хоста агенту закрыт) и отдаёт

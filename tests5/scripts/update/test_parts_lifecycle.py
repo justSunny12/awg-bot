@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import core_value, etc_globals, fake_cmd, find_as_root, flat, sh_func
+from tests5.kit.shell import core_funcs, core_value, etc_globals, fake_cmd, find_as_root, flat, put_core_env, sh_func
 from tests5.scripts.update.test_update_guard import _exe, _Host
 from tests5.scripts.update.test_update_prev_data import _Cross
 
@@ -240,15 +240,16 @@ _ENV_STUBS = ("ensure_python", "ensure_ping", "build_venv", "install_unit", "ens
               "adopt_resolver", "ensure_host_autostart")
 
 
-def _env_steps(tmp_path: Path, *, refuse_user: str = "", refuse_chown: str = "") -> tuple[
-        subprocess.CompletedProcess, list[str]]:
+def _env_steps(tmp_path: Path, *, refuse_user: str = "", refuse_chown: str = "",
+               role: str | None = "server") -> tuple[subprocess.CompletedProcess, list[str]]:
     """Настоящие update_env_steps, parts_users, parts_dirs, parts_owners и seed_conf на хосте без пользователей
     частей; useradd заводит запись в подставной таблице getent (отказ — на имени `refuse_user`), chown отказывает
-    на первом аргументе `refuse_chown` (`seed` — на любом вызове после юнитов: досев)."""
+    на первом аргументе `refuse_chown` (`seed` — на любом вызове после юнитов: досев). `role` — роль в core.env (`None` — роли нет)."""
     inst = tmp_path / "opt"
     for part, name in (("agent", "network.yaml"), ("bot", "bot.yaml")):
         (inst / "conf" / part).mkdir(parents=True)
         (inst / "conf" / part / name).write_text("DUMMY: template\n", encoding="utf-8")
+    put_core_env(tmp_path / "etc", role)
     bin_dir = tmp_path / "bin"; bin_dir.mkdir()
     log = tmp_path / "calls.log"; log.write_text("", encoding="utf-8")
     users = tmp_path / "users"; users.write_text("", encoding="utf-8")
@@ -265,6 +266,8 @@ def _env_steps(tmp_path: Path, *, refuse_user: str = "", refuse_chown: str = "")
         f'INSTALL_DIR="{inst}"; DATA_DIR="{tmp_path}/data"; BOT_DATA_DIR="{tmp_path}/bot-ui"',
         f'AGENT_USER="{AGENT_USER}"; BOT_USER="{BOT_USER}"; PARTS_AGENT_MADE=0',
         'die() { echo "DIE $*" >&2; exit 1; }; log() { :; }; ok() { :; }; warn() { echo "WARN $*" >&2; }',
+        re.search(r"^GW_AGENT_CONF=.*$", SRC, re.M).group(0),          # type: ignore[union-attr]
+        core_funcs(SRC), sh_func(SRC, "install_role"),
         *(f'{n}() {{ echo {n} >> "{log}"; }}' for n in _ENV_STUBS),
         *(sh_func(SRC, n) for n in ("parts_users", "parts_dirs", "parts_owners", "parts_give", "seed_conf",
                                     "update_env_steps")),
@@ -283,6 +286,21 @@ def test_the_new_version_makes_the_part_users_and_folders_before_its_units(tmp_p
     assert calls.index(made[-1]) < owned < calls.index("install_unit"), calls
     assert calls[-1] == "ensure_host_autostart", calls
     assert (tmp_path / "etc" / "agent" / "network.yaml").is_file() and (tmp_path / "etc" / "bot" / "bot.yaml").is_file()
+
+
+def test_the_new_version_on_the_gateway_makes_no_bot_user_and_no_bot_folders(tmp_path):
+    r, calls = _env_steps(tmp_path, role="gateway")
+    assert r.returncode == 0, r.stderr
+    assert [c for c in calls if c.startswith("useradd ")] == [f"useradd {AGENT_USER}"], calls
+    assert "install_unit" in calls and calls[-1] == "ensure_host_autostart", calls
+    assert not (tmp_path / "etc" / "bot").exists() and not (tmp_path / "bot-ui").exists()
+
+
+def test_without_a_role_the_update_stops_before_any_user_or_unit(tmp_path):
+    """Роль не прочитана: угаданная завела бы на шлюзе часть бота — отказ словами раньше пользователей."""
+    r, calls = _env_steps(tmp_path, role=None)
+    assert r.returncode == 1 and "AWG_CORE_ROLE" in r.stderr, r.stderr
+    assert "install_unit" not in calls and not [c for c in calls if c.startswith("useradd")], calls
 
 
 @pytest.mark.parametrize("who", [AGENT_USER, BOT_USER])

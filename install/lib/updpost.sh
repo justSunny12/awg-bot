@@ -342,8 +342,11 @@ update_env_steps() {  # окружение новой версии: вторая
     build_venv
     # пользователи и каталоги частей — до юнитов (юниты их называют) и до досева (его копирует
     # пользователь части): хост, где частей ещё не заводили, получает их здесь, а не отказ запуска
-    parts_users
-    parts_dirs
+    local role
+    role="$(install_role 2>/dev/null)" \
+        || die "роль установки не прочитана: AWG_CORE_ROLE в $CORE_ENV нет или не по форме (server или gateway) — части не приведены"
+    parts_users "$role"
+    parts_dirs "$role"
     install_unit
     ensure_awg_module_loaded
     adopt_resolver                         # dns1 уже приватный — резолвер под опеку бота

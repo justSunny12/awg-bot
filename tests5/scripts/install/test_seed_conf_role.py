@@ -90,8 +90,8 @@ def test_the_first_run_of_a_gateway_seeds_only_the_gateway_settings(tmp_path):
     r, agent, bot = _seed(tmp_path, "gateway")
     assert r.returncode == 0 and not r.stderr, r.stdout + r.stderr
     assert _names(agent) == _gateway_set()
-    assert _names(bot) == _templates("bot")
-    for p in (*agent.iterdir(), *bot.iterdir()):
+    assert not bot.exists(), "каталог настроек бота на шлюзе"
+    for p in agent.iterdir():
         assert p.read_bytes() == (TPL / p.parent.name / p.name).read_bytes()
         assert oct(p.stat().st_mode)[-3:] == "600", p
 
