@@ -30,7 +30,7 @@ def _network_closed():
 
 
 def _mac_tools():
-    """macOS: bash 5, flock и dash из brew — как на хостах поставки (`tests5.kit.shell.MacTools`, `SH`). Нет —
+    """macOS: bash 5, flock, dash и GNU tar из brew — как на хостах поставки (`tests5.kit.shell.MacTools`, `SH`). Нет —
     прогон останавливается с подсказкой: на bash 3.2 и без flock тесты проверяли бы не то, что поедет на хост, а
     системный dash изредка падает сам (`tests5.kit.shell`, шапка раздела macOS)."""
     import atexit
@@ -41,8 +41,8 @@ def _mac_tools():
     if sys.platform != "darwin":
         return None
     bash, flock = brew_tool("bash"), brew_tool("flock")
-    if not (bash and flock and brew_tool("dash")):
-        pytest.exit("на macOS тестам нужны bash 5, flock и dash из brew: brew install bash flock dash-shell",
+    if not (bash and flock and brew_tool("dash") and brew_tool("gtar")):
+        pytest.exit("на macOS тестам нужны bash 5, flock, dash и GNU tar из brew: brew install bash flock dash-shell gnu-tar",
                     returncode=4)
     tools = MacTools(bash, flock)
     atexit.register(tools.close)

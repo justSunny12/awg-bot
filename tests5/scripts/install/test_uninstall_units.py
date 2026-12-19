@@ -33,7 +33,9 @@ BY_PATH = {"awg-bot.service": "UNIT_PATH", "awg-core.service": "CORE_UNIT_PATH",
 
 def _installed() -> set[str]:
     """Имена юнитов, файлы которых продукт кладёт в /etc/systemd/system."""
-    texts = [p.read_text(encoding="utf-8") for p in sorted((ROOT / "install").rglob("*.sh"))]
+    # перенос с 4.2.0 называет прежние юниты, а свой (awg-u42-back) снимает сам, до конца установки 5.0.0
+    texts = [p.read_text(encoding="utf-8") for p in sorted((ROOT / "install").rglob("*.sh"))
+             if not p.name.startswith("upgrade42")]
     texts += [p.read_text(encoding="utf-8") for p in sorted((ROOT / "awgbot" / "core" / "unit").glob("*.py"))]
     texts.append(CLI)
     names: set[str] = set()

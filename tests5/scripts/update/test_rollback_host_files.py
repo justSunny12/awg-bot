@@ -349,8 +349,9 @@ def _code_lines(path: Path) -> str:
 
 def _found() -> dict[str, set[str]]:
     out: dict[str, set[str]] = {}
-    files = sorted((ROOT / "install").rglob("*.sh")) + sorted((ROOT / "awgbot" / "core").rglob("*.py")) \
-        + [ROOT / "awg-bot.sh"]
+    # перенос с 4.2.0 (upgrade42-*) называет файлы прежней версии: их хранит и возвращает его собственный дубль
+    files = [f for f in sorted((ROOT / "install").rglob("*.sh")) if not f.name.startswith("upgrade42")] \
+        + sorted((ROOT / "awgbot" / "core").rglob("*.py")) + [ROOT / "awg-bot.sh"]
     for f in files:
         text = _code_lines(f)
         rel = str(f.relative_to(ROOT))
