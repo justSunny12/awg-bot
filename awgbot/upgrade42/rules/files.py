@@ -62,7 +62,8 @@ def feeds(tree: Tree, at: str) -> Out | None:
 
 
 def own_lists(tree: Tree) -> tuple[Out, ...]:
-    """Свои списки шлюза — байт в байт: их отпечаток переезжает вместе с ними, и пустое место сошло бы за правку человека."""
+    """Свои списки шлюза — байт в байт: их отпечаток переезжает вместе с ними, и пустое место сошло бы за правку человека.
+    При выключенном VPN-транзите 4.2.0 держит их в `/var/lib/awg-gw/restore`: там они и остаются, 5.0.0 берёт их при включении оттуда же."""
     found = ((name, tree.raw(f"{OWN_WAS}/{name}")) for name in OWN)
     return tuple(Out(f"{OWN_NOW}/{name}", body, mode=0o644) for name, body in found if body is not None)
 

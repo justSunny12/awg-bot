@@ -3,13 +3,17 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import os
 import re
+from pathlib import Path
 from typing import Final, Iterator
 
 import yaml
 
 from .. import target
+from ..catalog import Role
 from ..errors import SourceError
+from ..site import DB
 from ..source.files import Tree
 from .frame import Diff, Seen, as_moment, is_stored
 from .net import window
@@ -20,6 +24,8 @@ FEEDS: Final = "/var/lib/awg-bot/lan-feeds.json"
 _UNKNOWN: Final = f"{ETC}/agent/unknown-4.2.yaml"
 _STATE: Final = f"{ETC}/awg.state"
 _NO_SUCH: Final = (f"{ETC}/agent/secrets.env", f"{ETC}/bot/display.yaml")
+# чего на местах 5.0.0 быть не должно: прежнее окружение с токеном и настройки; журналы прежней базы SQLite применил бы к новой
+_LEFT: Final = {f"{DB}-wal": 1, f"{DB}-shm": 1, f"{DB}-journal": 1, f"{ETC}/env": 28, f"{ETC}/conf": 28, **dict.fromkeys(_NO_SUCH, 28)}
 _DNS: Final = ("app.client_config.dns1", "app.client_config.dns2")
 # у 5.0.0 такой настройки нет или место ей другое, хотя раздел над ней объявлен
 _GONE: Final = re.compile(r"app\.gateway\.(quorum|rf_block_minutes|guest_channel_port|reserve_probe_seconds|reserve_suspect_seconds|"
@@ -116,17 +122,32 @@ def generation(s: Seen) -> Iterator[Diff]:
         yield Diff(18, "awg.state")
 
 
-def feeds(s: Seen) -> Iterator[Diff]:
-    """Собранные фиды локальной сети: те же домены и сети, момент — формой 5.0.0."""
-    now = Tree(s.root).json(FEEDS)
-    if now is None:
-        return
+def feeds_due(tree: Tree) -> dict[str, str] | None:
+    """Собранные фиды локальной сети, какими их обязан прочесть агент; `None` — файла нет или он не по форме: соберёт заново."""
     try:
-        was = s.site.tree.json(FEEDS)
-        good = isinstance(now, dict) and isinstance(was, dict) and now.keys() == {"hash", "domains", "nets", "at"} and \
-            all(now[k] == was[k] for k in ("hash", "domains", "nets")) and is_stored(now["at"]) and \
-            as_moment(now["at"]) == as_moment(was["fetched_at"])
-    except (ValueError, KeyError, SourceError, json.JSONDecodeError):
+        was = tree.json(FEEDS)
+    except SourceError:
+        return None
+    if not isinstance(was, dict):
+        return None
+    want = {to: one for to, name in (("hash", "hash"), ("domains", "domains"), ("nets", "nets"), ("at", "fetched_at"))
+            if isinstance(one := was.get(name), str)}
+    try:
+        as_moment(want["at"])
+        return want if len(want) == 4 and re.fullmatch(r"[0-9a-f]{64}", want["hash"]) else None
+    except (ValueError, KeyError):
+        return None
+
+
+def feeds(s: Seen) -> Iterator[Diff]:
+    """Фиды — те же домены и сети, момент — формой 5.0.0; годные обязаны быть в выходе, негодных там нет."""
+    want = feeds_due(s.site.tree)
+    try:
+        now = Tree(s.root).json(FEEDS)
+        good = now is None if want is None else isinstance(now, dict) and now.keys() == want.keys() and \
+            all(now[k] == want[k] for k in ("hash", "domains", "nets")) and is_stored(now["at"]) and \
+            as_moment(now["at"]) == as_moment(want["at"])
+    except (ValueError, SourceError):
         good = False
     if not good:
         yield Diff(29, FEEDS)
@@ -137,3 +158,10 @@ def own_lists(s: Seen) -> Iterator[Diff]:
     for name in ("awg-gw-vpn-user.conf", "awg-gw-ru-user.conf"):
         if s.site.tree.raw(f"/etc/dnsmasq.d/{name}") != Tree(s.root).raw(f"/etc/awg-gw/dns/conf.d/{name}"):
             yield Diff(27, name)
+
+
+def left(root: Path, role: Role) -> Iterator[Diff]:
+    """На местах: остатки 4.2.0, которые 5.0.0 приняла бы за своё; токена бота на шлюзе нет."""
+    for path, point in (*_LEFT.items(), *(((f"{ETC}/core/bot.env", 28),) if role == "gateway" else ())):
+        if os.path.lexists(root / path[1:]):
+            yield Diff(point, path)

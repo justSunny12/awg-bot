@@ -241,6 +241,30 @@ def test_own_lists_of_a_gateway_are_compared_by_bytes(made):
     assert said(h, out) == ["V-27 awg-gw-vpn-user.conf"]
 
 
+def test_own_lists_of_a_gateway_with_transit_off_stay_where_they_are(made):
+    h, out = made("gateway_host", prepare=lambda h: h.put("/var/lib/awg-gw/restore/awg-gw-vpn-user.conf", "# свой\n"))
+    assert said(h, out) == []
+    assert not (out / "root/etc/awg-gw").exists() and "restore" not in (out / "owners").read_text() + (out / "report.txt").read_text()
+
+
+GOOD = {"hash": "ab" * 32, "domains": "a", "nets": "", "fetched_at": ISO}
+FEED_KEYS = {"gwlink_lan_feeds_at": "1793881876", "gwlink_lan_feeds_checked": "1793881876"}
+
+
+@pytest.mark.parametrize("text", ["{", "[]", json.dumps({**GOOD, "hash": "ab"}), json.dumps({**GOOD, "nets": None}),
+                                  json.dumps({**GOOD, "fetched_at": "DUMMY"}), json.dumps({"hash": "ab" * 32})])
+def test_crooked_feeds_are_not_expected(made, text):
+    h, out = made("gateways", keys=FEED_KEYS, prepare=lambda h: h.put("/var/lib/awg-bot/lan-feeds.json", text))
+    assert said(h, out) == []
+
+
+def test_lost_feeds_are_named(made, monkeypatch):
+    """Фиды годные, а сборка их не положила — вместе с ключами о них: чего нет в выходе, сверка знает от прежней установки."""
+    monkeypatch.setattr(build.files, "feeds", lambda *_args: None)
+    h, out = made("gateways", keys=FEED_KEYS, prepare=lambda h: h.put("/var/lib/awg-bot/lan-feeds.json", json.dumps(GOOD)))
+    assert said(h, out) == ["V-20 gwlink_lan_feeds_at", "V-21 gwlink_lan_feeds_checked", "V-29 /var/lib/awg-bot/lan-feeds.json"]
+
+
 def test_a_setting_of_another_kind_is_not_the_same(made):
     h, out = made("users")
     file = next(p for p in sorted((out / "root/etc/awg-bot/agent").glob("*.yaml")) if ": true\n" in p.read_text())
@@ -312,6 +336,14 @@ def test_on_places_the_files_are_those_checked(made, tmp_path, monkeypatch, caps
     monkeypatch.setattr(whole, "_whose", lambda st: ("", ""))
     monkeypatch.setattr(whole, "_USERS", {"agent": "", "root": ""})
     assert placed(now, out) == ()
+    left = [f"{DB}-journal", f"{DB}-shm", f"{DB}-wal", "/etc/awg-bot/agent/secrets.env", "/etc/awg-bot/bot/display.yaml", "/etc/awg-bot/conf",
+            *(["/etc/awg-bot/core/bot.env"] if name == "gateway_host" else []), "/etc/awg-bot/env"]
+    for path in left:
+        (now / path[1:]).parent.mkdir(exist_ok=True)
+        (now / path[1:]).touch()
+    assert [d.what for d in placed(now, out)] == left
+    for path in left:
+        (now / path[1:]).unlink()
     (now / "etc/awg-bot/core/core.env").chmod(0o644)
     (now / DB[1:]).write_bytes(b"x")
     assert [str(d) for d in placed(now, out)] == [f"V-1 {DB}", "V-28 /etc/awg-bot/core/core.env"]

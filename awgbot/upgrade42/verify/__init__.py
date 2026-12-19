@@ -57,7 +57,7 @@ def _sides(site: Site, out: Path) -> Iterator[Diff]:
         for point in (*(_SERVER if site.role == "server" else _GATEWAY), files.settings, files.parts):
             yield from point(s)
         link = interfaces.gateway(site.conf, site.tree).link if site.role == "gateway" else None
-        yield from state.keys(s, linked=bool(link and link.peers), feeds=(s.root / files.FEEDS[1:]).is_file())
+        yield from state.keys(s, linked=bool(link and link.peers), feeds=files.feeds_due(site.tree) is not None)
         yield from (Diff(30, name) for name in source.read(old).unknown)
         yield from (Diff(30, table) for table in sorted(new.filled() - s.checked - {"sqlite_sequence"}))
 
@@ -93,11 +93,12 @@ def _whose(st: os.stat_result) -> tuple[str, str]:
 
 
 def placed(root: Path, out: Path) -> tuple[Diff, ...]:
-    """Файлы на местах — те же байты, что сверены, с владельцем и режимом из перечня; базу открывает 5.0.0. Настроек и
+    """Файлы на местах — те же байты, что сверены, с владельцем и режимом из перечня, остатков 4.2.0 рядом нет; базу открывает 5.0.0. Настроек и
     базы 4.2.0 на местах уже нет, поэтому роль — из сверенного файла."""
     _ready(out)
     found: list[Diff] = []
     role: Role = "gateway" if "AWG_CORE_ROLE=gateway\n" in (out / ROOT / files.CORE[1:]).read_text() else "server"
+    found.extend(files.left(root, role))
     for line in (out / "owners").read_text().splitlines():
         owner, mode, path = line.split(" ", 2)
         at = root / path[1:]
