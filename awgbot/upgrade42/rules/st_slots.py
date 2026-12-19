@@ -11,7 +11,7 @@ from hashlib import sha256
 from typing import Final
 
 from .keys import (Around, Fates, Json, Put, Rule, arr, as_moment, count, dumps, from_epoch, is_arr, is_obj, iso, month, obj,
-                   pair, port, same)
+                   pair, port, reject_why, same, whole)
 
 NEED: Final = "5.0.0"                                       # выпуск, которого слоту не хватает
 
@@ -21,8 +21,6 @@ _BUNDLE: Final = ("admin_ips", "lan_subnets", "lan_mode", "resolver", "peer_lan_
 _CFG: Final = ("gen", "env", "link", "uplink", "watch", "admin", "server")
 _FW: Final = ("ADMIN_IPS_EXTRA", "SSH_FILTER", "SSH_ALLOW")
 _FW_VALUE: Final = re.compile(r"[A-Za-z0-9 .:/_-]{0,2048}")
-_REJECTED: Final = ((re.compile("не домен"), "not_domain"), (re.compile("хост сервера"), "server_host"),
-                    (re.compile(r"максимум \d+ доменов"), "limit"))
 
 
 def _only(value: Json, keys: tuple[str, ...]) -> dict[str, Json] | None:
@@ -40,18 +38,12 @@ def snap(value: str, _around: Around) -> str:
     return dumps(got)
 
 
-def _number(value: Json) -> int:
-    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-        raise ValueError
-    return value
-
-
 def _traffic(value: Json) -> Json:
     """Счёт месяца; не по форме — счёта нет, настройки от этого не страдают."""
     if not isinstance(value, dict) or not month(str(value.get("month"))):
         return None
     try:
-        return {"month": value["month"], "rx": _number(value.get("rx", 0)), "tx": _number(value.get("tx", 0))}
+        return {"month": value["month"], "rx": whole(value.get("rx", 0)), "tx": whole(value.get("tx", 0))}
     except ValueError:
         return None
 
@@ -89,7 +81,7 @@ def ack(value: str, _around: Around) -> str:
     """Ответ шлюза на доставку. Текст отказа 4.2.0 остаётся; отказ от этого отказом быть не перестаёт."""
     got = obj(value)
     iso(str(got.get("at")))
-    return dumps({"ok": got.get("ok") is True, "hash": str(got.get("hash") or ""), "n": _number(got.get("n", 0)),
+    return dumps({"ok": got.get("ok") is True, "hash": str(got.get("hash") or ""), "n": whole(got.get("n", 0)),
                   "at": got["at"]})
 
 
@@ -98,13 +90,14 @@ def rejected(value: str, _around: Around) -> str | None:
     out: list[Json] = []
     for one in arr(value):
         if isinstance(one, list) and len(one) == 2 and all(isinstance(x, str) for x in one):
-            out += [[one[0], code] for said, code in _REJECTED if said.fullmatch(str(one[1]))]
+            why = reject_why(str(one[1]))
+            out += [[one[0], why]] if why else []
     return dumps(out) if out else None
 
 
 def _i1(value: str, _around: Around) -> str:
     got = obj(value)
-    _number(got.get("tries", 0))
+    whole(got.get("tries", 0))
     if got.get("next_at"):
         iso(str(got["next_at"]))
     return dumps({**got, "rid": got.get("rid") or ""})

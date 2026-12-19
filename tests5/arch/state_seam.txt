@@ -8,6 +8,8 @@ awgbot/agent/slots/store/state.py
 awgbot/upgrade42/catalog/tables.py
 awgbot/upgrade42/source/state.py
 awgbot/upgrade42/rules/keys.py
+awgbot/upgrade42/rules/gw_mon.py
+awgbot/upgrade42/rules/gw_state.py
 awgbot/upgrade42/rules/st_routing.py
 awgbot/upgrade42/rules/st_service.py
 awgbot/upgrade42/rules/st_slots.py

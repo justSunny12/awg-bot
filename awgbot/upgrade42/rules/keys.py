@@ -21,7 +21,8 @@ from ..move.rows import Rows
 from ..source.state import Key, State
 
 # moved — перенесён; left — форма знакома, 5.0.0 она не нужна; legacy — след выпуска до 4.2.0; slotless — ключ слота,
-# которого нет; other — ключ бывает только у другой роли; unread — мягкое правило значения не разобрало
+# которого нет; other — ключ бывает только у другой роли; unread — мягкое правило значения не разобрало, целиком или
+# частью
 Fate = Literal["moved", "left", "legacy", "slotless", "other", "unread"]
 Json = None | bool | int | float | str | list["Json"] | dict[str, "Json"]
 
@@ -29,12 +30,14 @@ Json = None | bool | int | float | str | list["Json"] | dict[str, "Json"]
 @dataclass(frozen=True, slots=True)
 class Around:
     """Что правилам нужно сверх самого ключа. `at` — момент переноса; `slots` — номера слотов базы; `window` — окно
-    переезда задано; `quiet` — проверка обновлений выключена расписанием; `sources` — адреса общих списков."""
+    переезда задано; `quiet` — проверка обновлений выключена расписанием; `sources` — адреса общих списков; `linked` — у
+    шлюза стоит линк к серверу."""
     at: str
     slots: frozenset[int] = frozenset()
     window: bool = False
     quiet: bool = False
     sources: tuple[str, ...] = ()
+    linked: bool = False
 
 
 class Put(NamedTuple):
@@ -178,6 +181,13 @@ def dumps(value: Json) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
+def whole(value: Json) -> int:
+    """Целое без знака внутри записи."""
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise ValueError
+    return value
+
+
 def is_obj(value: str) -> bool:
     return bool(obj(value))
 
@@ -201,6 +211,15 @@ def from_epoch(value: str, _around: Around) -> str:
         return moment(datetime.fromtimestamp(int(value), STORE_TZ))
     except (OverflowError, OSError):
         raise ValueError from None
+
+
+_REJECTED: Final = ((re.compile("не домен"), "not_domain"), (re.compile("хост сервера"), "server_host"),
+                    (re.compile(r"максимум \d+ доменов"), "limit"))
+
+
+def reject_why(said: str) -> str | None:
+    """Почему сервер не взял домен: слова 4.2.0 — кодом; незнакомые — `None`."""
+    return next((code for words, code in _REJECTED if words.fullmatch(said)), None)
 
 
 RESOURCES: Final = ("cpu", "ram", "disk")
