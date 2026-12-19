@@ -23,15 +23,19 @@ def _under(module: str, base: str) -> bool:
     return module == base or module.startswith(base + ".")
 
 
+_UPGRADE42 = frozenset({"awgbot.upgrade42.source.db", "awgbot.upgrade42.move.db", "awgbot.upgrade42.target"})
+
+
 def sqlite_allowed(module: str) -> bool:
     """`sqlite3` — только ядро агента, хранилище модуля агента (файл или пакет `store`), хранилище
-    бота (`bot.store`): у бота своя база живого меню, в базу агента он ходит только API агента, — и чтение
-    базы 4.2.0 программой переноса (`upgrade42.source.db`)."""
+    бота (`bot.store`): у бота своя база живого меню, в базу агента он ходит только API агента, — и программа
+    переноса: чтение базы 4.2.0 (`upgrade42.source.db`), новая база (`upgrade42.move.db`) и её схема
+    (`upgrade42.target`: типом соединения)."""
     bits = module.split(".")
     return (_under(module, "awgbot.agent.kernel")
             or (bits[:2] == ["awgbot", "agent"] and "store" in bits[3:])
             or _under(module, "awgbot.bot.store")
-            or module == "awgbot.upgrade42.source.db")
+            or module in _UPGRADE42)
 
 
 def _os_process(attr: str) -> bool:
@@ -62,7 +66,7 @@ def host_problems(module: str, src: str) -> list[str]:
         elif top in PROCESS_MODULES and not procs_ok:
             hit(node, f"{top} — процессы запускает только core/os/")
         elif top in ("sqlite3", "_sqlite3") and not sqlite_allowed(module):
-            hit(node, f"{top} — только agent/kernel, хранилище модуля агента, bot/store и upgrade42/source/db")
+            hit(node, f"{top} — только agent/kernel, хранилище модуля агента, bot/store и базы upgrade42")
 
     def is_sys_path(v: ast.expr) -> bool:
         return isinstance(v, ast.Attribute) and v.attr == "path" and isinstance(v.value, ast.Name) \

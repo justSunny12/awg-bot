@@ -79,6 +79,7 @@ _SQL_WORD = re.compile(r"\b(SELECT|INSERT|UPDATE|DELETE|WHERE|FROM|JOIN|VALUES|S
 
 ID_ZONES: dict[str, str] = {
     SELF: "сам сторож: образцы находок",
+    "tests5/upgrade42/": "тесты переноса с 4.2.0: ожидания считаются запросами к базе 4.2.0",
 }
 
 ID_EXCEPTIONS_LIST = HERE / "sql_fence_ids.txt"

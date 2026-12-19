@@ -65,3 +65,19 @@ def edit() -> Callable[..., None]:
         finally:
             con.close()
     return run
+
+
+AT = "2026-12-20T04:00:00+03:00"
+ADMIN = 100000001                                        # администратор всех наборов (README фикстур)
+
+
+@pytest.fixture
+def ask() -> Callable[..., list[tuple]]:
+    """Запрос к любой базе мимо программы: ожидания тесты считают сами."""
+    def run(path: Path, sql: str, *args: object) -> list[tuple]:
+        con = sqlite3.connect(path)
+        try:
+            return con.execute(sql, args).fetchall()
+        finally:
+            con.close()
+    return run

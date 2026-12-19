@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+from typing import Final
 
 from .paths import PKG
 
@@ -17,7 +18,8 @@ RULES: dict[str, frozenset[str]] = {
     "agent": frozenset({"proto", "common", "render", "agent"}),
     # бот — клиент API агента: от агента ему только договоры модулей (`is_bot_agent_contract`)
     "bot": frozenset({"proto", "common", "render", "bot"}),
-    # разовый перенос с 4.2.0: отдельный процесс, чужих исполнителей не берёт; его не импортирует никто
+    # разовый перенос с 4.2.0: отдельный процесс, чужих исполнителей не берёт (объявления 5.0.0 — `TARGET`); его не
+    # импортирует никто
     "upgrade42": frozenset({"proto", "common", "upgrade42"}),
 }
 # сторонние пакеты: в proto и common — ни одного, в core — только PyNaCl
@@ -219,6 +221,12 @@ def foreign_private(source: str, target: str, tail: bool = False) -> str | None:
     return None
 
 
+# объявления 5.0.0 — схема базы роли: их одним файлом берёт программа переноса (`upgrade42.target`), чтобы не держать
+# своей копии схемы; исполнение частей не положено и ему
+TARGET: Final = "awgbot.upgrade42.target"
+TARGET_TAKES: Final = frozenset({"awgbot.agent.roles", "awgbot.agent.kernel.schema"})
+
+
 def part_of(module: str) -> str:
     """Часть модуля `awgbot.<часть>.…`; файлы корня пакета — пустая строка."""
     bits = module.split(".")
@@ -236,6 +244,8 @@ def breaks(source: str, target: str) -> str | None:
     if top == "awgbot":
         if target == "awgbot.__version__" and part == "common":
             return None                                   # номер версии — в корне пакета, вход к нему — common
+        if source == TARGET and target in TARGET_TAKES:
+            return None
         bits = target.split(".")
         if part == "agent" and (is_core_contract(target) or is_core_shared_contract(target)):
             return None                                   # типы и сигнатуры операций core — агенту, его клиенту, можно

@@ -18,3 +18,18 @@ class SourceError(Exception):
         self.what = what
         self.why: Why = why
         self.code = code
+
+
+# value — значение не той формы, refused — база или диск отказали, exists — файл выхода уже есть
+NotMoved = Literal["value", "refused", "exists"]
+
+
+class MoveError(Exception):
+    """Не перенесено: `what` — таблица с колонкой или путь, `why` — причина, `code` — имя ошибки SQLite или errno,
+    либо номер строки. Значений нет — по той же причине, что у `SourceError`."""
+
+    def __init__(self, what: str, why: NotMoved, code: str = "") -> None:
+        super().__init__(f"{what}: {why}" + (f" ({code})" if code else ""))
+        self.what = what
+        self.why: NotMoved = why
+        self.code = code
