@@ -104,7 +104,7 @@ def test_the_server_asks_the_bot_each_monitor_period(tmp_path):
     assert (now.on, now.heard) == (True, "unreachable"), now
     assert ui.ops().count("identity") == 2
     job = st.sched.jobs[ASK_JOB]
-    assert (job.when, job.roles) == (Period("monitor"), frozenset({"server"})), job
+    assert job.when == Period("monitor"), job
 
 
 def test_the_server_tick_does_not_ask_with_the_adapter_off(tmp_path):

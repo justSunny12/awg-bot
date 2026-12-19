@@ -89,8 +89,7 @@ class GatewayTransitDomain(StatesGroup):
 
 
 class SshPort(StatesGroup):
-    """Новый порт sshd из раздела «Доступ по SSH» (основной бот и агент шлюза —
-    роутеры разведены фильтром роли)."""
+    """Новый порт sshd из раздела «Доступ по SSH»."""
     value = State()
 
 

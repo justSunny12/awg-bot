@@ -154,17 +154,8 @@ def test_check_admin_and_server():
     assert e.value.code == "server_name"
 
 
-def test_check_adapters_strict_and_limited():
-    assert check.check_adapters([]) == ()
-    assert len(check.check_adapters(M.ADAPTERS)) == 1
-    with pytest.raises(check.CfgRefused):
-        check.check_adapters([dict(M.ADAPTERS[0], extra=1)])
-    with pytest.raises(check.CfgRefused):
-        check.check_adapters([M.ADAPTERS[0]] * 5)
-
-
 def test_check_join_box_strict():
-    box = {"admin": list(M.ADMIN), "server_adapters": M.ADAPTERS, "slot": 3, "name": "gw-one"}
+    box = {"admin": list(M.ADMIN), "slot": 3, "name": "gw-one"}
     got = check.check_join_box(box)
     assert got["slot"] == 3 and got["name"] == "gw-one"
     with pytest.raises(check.CfgRefused) as e:

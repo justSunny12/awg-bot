@@ -144,23 +144,15 @@ def _descriptor(ctx: Ctx) -> list[Json]:
     return out[:ident.MAX]
 
 
-def _adapters(ctx: Ctx) -> list[Json]:
-    a = ctx.telegram.adapter()
-    if not a.on or not a.handle:
-        return []
-    return [{"p": "telegram", "handle": str(a.handle)[:32], "name": str(a.name)[:64]}]
-
-
 def ok_body(ctx: Ctx, mem: _rec.Mem, slot: int) -> dict[str, Json] | None:
     """Тело `join_ok` живой сессии: администратор сервера описателем (шлюз применяет его сразу — сопряжение и есть
-    момент доверия), адаптеры сервера, номер и имя слота. Описатель не по форме — ответа нет: шлюз без
+    момент доверия), номер и имя слота. Описатель не по форме — ответа нет: шлюз без
     администратора хуже несостоявшегося сопряжения. Сессии нет — `None`."""
     kp = (mem.live.get(int(slot)) or {}).get("kp")
     rec = _rec.get(ctx, slot)
     if not isinstance(kp, bytes) or not rec.get("id"):
         return None
-    box: dict[str, Json] = {"admin": _descriptor(ctx), "server_adapters": _adapters(ctx), "slot": int(slot),
-                            "name": str(rec.get("name") or "")[:64]}
+    box: dict[str, Json] = {"admin": _descriptor(ctx), "slot": int(slot), "name": str(rec.get("name") or "")[:64]}
     try:
         check.check_join_box(box)
     except check.CfgRefused as e:

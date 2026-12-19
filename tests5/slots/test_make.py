@@ -195,7 +195,6 @@ def test_the_lower_fakes_answer_by_their_contracts():
     assert [h.name for h in low.peers.heads()] == [link_name(2)]
     assert low.peers.live_addrs(IfName(link_name(2))) == ["10.99.99.5/30"]
     assert low.configs.own_host() == "203.0.113.10" and low.configs.keepalive() == "25"
-    assert low.telegram.adapter().on is True
     assert low.health.boot().id == "boot-1" and low.resolver.admin_state().installed is True
 
 

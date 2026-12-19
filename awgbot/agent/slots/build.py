@@ -10,8 +10,7 @@
 - `identity` — администратор и его привязки (`admin`); `eventq` — очередь событий сервера:
   уведомления шлюза ложатся в неё (`adopt`), снятие слота снимает ждущие его (`forget`); `settings_api` — договор `settings`
   (имя аргумента не `settings`: так стенд тестов зовёт словарь настроек модуля): действующие значения настроек
-  сервера и пояс показа для раздела наблюдения документа шлюзу (`values`, `zone`); `telegram` — адаптер бота сервера
-  (`adapter`); `health` — номер загрузки хоста (`boot`); `users` — профиль администратора (`admin`); `devices` —
+  сервера и пояс показа для раздела наблюдения документа шлюзу (`values`, `zone`); `health` — номер загрузки хоста (`boot`); `users` — профиль администратора (`admin`); `devices` —
   записи устройств (`get`, `all`, `pair`, `wire`, `by_pubkey`, `admin_addresses`, `of_profile`, `add`,
   `gateway_put` — признак шлюза пишется в транзакции строки слота); `peers` — факты линков (`heads`, `show`,
   `params`, `ifaces`, `live_addrs`); `resolver` — резолверы пользователей и администратора; `configs` — собственный
@@ -63,7 +62,6 @@ import time
 from pathlib import Path
 from typing import Callable, Final
 
-from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.health import api as health_api
@@ -100,7 +98,7 @@ FEEDS: Final = "lan-feeds.json"
 
 
 def build(base: Base, *, host: Host, identity: identity_api.Api,
-          eventq: eventq_api.Api, settings_api: settings_contract.Api, telegram: telegram_api.Api, health: health_api.Api,
+          eventq: eventq_api.Api, settings_api: settings_contract.Api, health: health_api.Api,
           users: users_api.Api, devices: devices_api.Api, peers: peers_api.Ifaces, resolver: resolver_api.Api, configs: configs_api.Api, traffic: Bind[Traffic],
           policy: Bind[Policy], filter: Bind[Filter], releases: Bind[Releases],
           riders: Bind[tuple[Rider, ...]], feeds_path: str | Path, transport: Transport, names: Names,
@@ -108,7 +106,7 @@ def build(base: Base, *, host: Host, identity: identity_api.Api,
     parts = Parts()
     ctx = Ctx(role=base.role, store=Store(base.kernel, strict=base.strict, clock=base.clock), live=Live(),
               clock=base.clock, conf=base.conf, events=base.events, host=host, identity=identity,
-              eventq=eventq, settings=settings_api, telegram=telegram, health=health, users=users, devices=devices,
+              eventq=eventq, settings=settings_api, health=health, users=users, devices=devices,
               peers=peers,
               resolver=resolver, configs=configs, traffic=traffic, policy=policy, filter=filter, releases=releases,
               riders=riders, monotonic=monotonic,

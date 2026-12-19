@@ -31,8 +31,8 @@ class _Events:
      {"reason": "link_not_in_cidr", "section": "link", "key": "192.0.2.0/24"}),
     (CfgRefused("env", "missing_key", {"key": "", "why": "w"}),
      {"reason": "missing_key", "section": "env", "key": "w"}),
-    (CfgRefused("adapters", "section_form", {"kind": "k", "field": "handle"}),
-     {"reason": "section_form", "section": "adapters", "key": "handle"}),
+    (CfgRefused("watch", "section_form", {"kind": "k", "field": "handle"}),
+     {"reason": "section_form", "section": "watch", "key": "handle"}),
     (CfgRefused("env", "missing_key", {"other": "x"}), {"reason": "missing_key", "section": "env"}),
 ])
 def test_the_fields_of_a_rejected_document_are_the_sample(e, fields):

@@ -276,6 +276,28 @@ def test_the_access_is_not_switched_on_without_slots(make):
         assert w.rt.enabled_put(False).enabled is False, "выключение слотов не спрашивает"
 
 
+def test_the_sync_tick_switches_off_an_access_that_is_left_without_slots(make):
+    """Включён, а слотов нет (включили, пока последний уходил; настройка из копии; правка файла): такт выключает, и
+    следующий шлюз не понесёт трафик сам. Слот есть, хоть и чужой линии, — не трогает."""
+    w = make(settings=dict(ON))
+    w.run_start()
+    w.tick("routing.sync")
+    with w.as_(1):
+        assert w.rt.engine().enabled is False
+    assert w.layers["routing"].conf.puts[-1] == ("app.routing.enabled", False)
+    n = len(w.layers["routing"].conf.puts)
+    w.tick("routing.sync")
+    assert len(w.layers["routing"].conf.puts) == n, "выключенное выключается снова каждым тактом"
+
+
+def test_the_sync_tick_keeps_an_access_with_a_slot_of_another_line(make):
+    w = make(settings=dict(ON), slots=[slot(1, usable=False)])
+    w.run_start()
+    w.tick("routing.sync")
+    with w.as_(1):
+        assert w.rt.engine().enabled is True
+
+
 def test_a_slot_of_another_release_line_is_enough_to_switch_on(make):
     """Слот чужой линии трафик пока не несёт, но он есть: уход последнего слота считает так же."""
     w = make(settings={"app.routing.enabled": False}, slots=[slot(1, usable=False)])

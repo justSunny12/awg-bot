@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.health import api as health_api
@@ -62,7 +61,6 @@ class Ctx:
     identity: identity_api.Api
     eventq: eventq_api.Api
     settings: settings_api.Api
-    telegram: telegram_api.Api
     health: health_api.Api
     users: users_api.Api
     devices: devices_api.Api

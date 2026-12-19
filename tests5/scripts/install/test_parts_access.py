@@ -282,8 +282,8 @@ def test_reconfiguring_leaves_an_agent_stopped_by_hand_and_says_how_to_start_it(
 
 # ── снятие и снос ────────────────────────────────────────────────────────────
 
-def test_uninstall_takes_the_units_away_and_gives_the_part_folders_to_root_before_userdel(tmp_path):
-    """Прогоном: юниты частей — прочь, затем оставляемые каталоги частей — root, затем userdel."""
+def _uninstall(tmp_path, role: str) -> tuple[subprocess.CompletedProcess, list[str]]:
+    """Настоящий cmd_uninstall установки роли `role` (пусто — роль не прочитана); учётная запись бота на хосте есть."""
     log = tmp_path / "calls.log"
     etc = tmp_path / "etc"
     for d in (etc / "agent", etc / "bot", tmp_path / "data", tmp_path / "ui"):
@@ -297,12 +297,32 @@ def test_uninstall_takes_the_units_away_and_gives_the_part_folders_to_root_befor
         f'_j() {{ echo "$*" >> "{log}"; }}',
         "systemctl() { _j systemctl $*; }; userdel() { _j userdel $*; }; chown() { _j chown $*; }",
         "rm() { _j rm $*; }; cp() { _j cp; exit 0; }; mkdir() { :; }; mktemp() { echo /nonexistent; }",
-        "require_root() { :; }; confirm() { return 0; }; warn() { :; }; log() { :; }; ok() { :; }",
-        "install_role() { echo server; }; update_guard_disarm() { :; }; prev_data_gone() { :; }",
+        "require_root() { :; }; confirm() { return 0; }; warn() { _j WARN $*; }; getent() { return 0; }; log() { :; }; ok() { :; }",
+        f"install_role() {{ {f'echo {role}' if role else 'return 1'}; }}", "update_guard_disarm() { :; }; prev_data_gone() { :; }",
         _func(CLI, "engine_copy"), _func(CLI, "cmd_uninstall"), GATE_OFF, "cmd_uninstall"])
     r = _bash(prog)
     assert r.returncode == 0, r.stderr
-    calls = log.read_text(encoding="utf-8").splitlines()
+    return r, log.read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize("role, dels", [("gateway", [AGENT]), ("", [AGENT])], ids=["gateway", "unread-role"])
+def test_an_account_that_may_not_be_ours_survives_the_uninstall(tmp_path, role, dels):
+    """На шлюзе части бота нет: учётная запись и юнит с её именем — чужие, снятие их не трогает. Роль не
+    прочитана — не узнать, чья запись: остаётся и названа строкой."""
+    _r, calls = _uninstall(tmp_path, role)
+    assert [c.split()[-1] for c in calls if c.startswith("userdel")] == dels, calls
+    named = [c for c in calls if c.startswith("WARN") and f"userdel {BOT}" in c]
+    assert len(named) == (0 if role else 1), calls
+    if role == "gateway":
+        assert "systemctl disable --now awg-bot" not in calls, calls
+        assert "rm -f /u2 /u3 /u4" in calls and not [c for c in calls if "/u1" in c], calls
+
+
+def test_uninstall_takes_the_units_away_and_gives_the_part_folders_to_root_before_userdel(tmp_path):
+    """Прогоном: юниты частей — прочь, затем оставляемые каталоги частей — root, затем userdel."""
+    _r, calls = _uninstall(tmp_path, "server")
+    for unit in ("awg-bot", core_value("AGENT_SERVICE"), core_value("CORE_SERVICE")):
+        assert f"systemctl disable --now {unit}" in calls, calls
     units = calls.index("rm -f /u1 /u2 /u3 /u4")
     chowns = [i for i, c in enumerate(calls) if c.startswith("chown -R -h root:root")]
     dels = [i for i, c in enumerate(calls) if c.startswith("userdel")]

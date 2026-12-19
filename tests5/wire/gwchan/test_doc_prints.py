@@ -18,7 +18,7 @@ def test_sections_order_and_lists():
     assert doc.SECTIONS == ("server", "env", "link", "watch", "admin", "uplink")
     assert doc.ENV_KEYS == ("CLIENT_SUBNET", "ADMIN_IPS", "LAN_MODE", "LAN_SUBNETS", "RESOLVER", "PEER_LAN_NETS",
                             "LINK_CHANNEL_PORT")
-    assert doc.LINK_CONTRACT == "1" and doc.BOT_PROVIDER == "telegram"
+    assert doc.LINK_CONTRACT == "1"
     assert "token" not in doc.SECTIONS, "прежний раздел `token` вместо `bot`"
 
 

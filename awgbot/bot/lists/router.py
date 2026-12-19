@@ -34,7 +34,7 @@ async def list_screen(cb: CallbackQuery, callback_data: ListCB, db: Db, br: BotR
 
 
 def make_router() -> Router:
-    """Свой маршрутизатор на каждый диспетчер (у обеих установок свой)."""
+    """Свой маршрутизатор на каждый диспетчер."""
     router = Router(name="lists")
     router.callback_query(ListCB.filter())(list_screen)
     return router

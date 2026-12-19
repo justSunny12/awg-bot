@@ -1102,8 +1102,10 @@ seed_conf() {  # seed_conf [server|gateway] — шаблоны поставки 
             fi
         done
     done
-    [[ "$copied" -eq 1 ]] && log "шаблоны настроек скопированы в $AGENT_CONF и $BOT_CONF" \
-                          || log "настройки в $AGENT_CONF и $BOT_CONF уже есть — существующие файлы не трогаю"
+    local where="$AGENT_CONF"
+    [[ "$role" == "gateway" ]] || where="$where и $BOT_CONF"
+    [[ "$copied" -eq 1 ]] && log "шаблоны настроек скопированы в $where" \
+                          || log "настройки в $where уже есть — существующие файлы не трогаю"
 }
 host_ask() {  # host_ask VAR ПО_УМОЛЧАНИЮ — адрес сервера для пользователей с терминала; не по форме настройки — вопрос снова
     # Проверка — та же, что у настройки (tools/host_word.py), а не разрешение имени: DNS может ещё не
@@ -1321,7 +1323,7 @@ server_tail() {  # server_tail СОСТОЯНИЕ КАТАЛОГ АРХИВ [kee
     cleanup_delivery "$inst" "$tgz"
 }
 
-print_map() {  # print_map "active"|"failed" — по службе хоста: без неё на хосте не работает ничего
+print_map() {  # print_map "active"|"failed" — карта установки сервера AWG; по службе хоста: без неё на хосте не работает ничего
     echo
     ok "══════════════════════════════════════════════════════════════════"
     if [[ "${1:-}" == "active" ]]; then
@@ -1341,13 +1343,10 @@ print_map() {  # print_map "active"|"failed" — по службе хоста: �
     echo "     awg-bot status              состояние сервиса"
     echo "     awg-bot reconfigure         перенастроить топологию"
     echo "     awg-bot reconfigure --bot   сменить токен бота"
-    # шлюзу администраторов, обновление и возврат задаёт сервер AWG — у него этих команд нет
-    if ! is_gateway_role; then
-        echo "     awg-bot admin code          код администратора"
-        echo "     awg-bot first-device        конфигурация первого устройства в терминал"
-        echo "     awg-bot update [tgz]        обновить код из архива"
-        echo "     awg-bot rollback            вернуть версию до обновления"
-    fi
+    echo "     awg-bot admin code          код администратора"
+    echo "     awg-bot first-device        конфигурация первого устройства в терминал"
+    echo "     awg-bot update [tgz]        обновить код из архива"
+    echo "     awg-bot rollback            вернуть версию до обновления"
     echo "     awg-bot uninstall           снять сервис"
     ok "══════════════════════════════════════════════════════════════════"
 }
@@ -1889,11 +1888,18 @@ cmd_uninstall() {
     # ПОРЯДОК КРИТИЧЕН: сперва БЕЗУСЛОВНО и СИНХРОННО убираем
     # то, из-за чего установка считается установкой (код + симлинк), чтобы
     # прерывание на любом дальнейшем вопросе оставляло чистое поле, а не тупик.
-    systemctl disable --now "$SERVICE" 2>/dev/null || true
+    # Часть бота — только на сервере: на шлюзе установка её не заводит и не смотрит, чья там учётная запись или
+    # юнит awg-bot, — значит, они чужие, и снятие их не трогает. Роль не прочитана — не узнать, чьи: запись остаётся
+    # и называется строкой
+    local -a units=("$CORE_UNIT_PATH" "$AGENT_UNIT_PATH" "$TARGET_PATH")
+    if [[ "$role" != "gateway" ]]; then
+        systemctl disable --now "$SERVICE" 2>/dev/null || true
+        units=("$UNIT_PATH" "${units[@]}")
+    fi
     systemctl disable --now "$AGENT_SERVICE" 2>/dev/null || true
     systemctl disable --now "$CORE_SERVICE" 2>/dev/null || true
     update_guard_disarm                    # сторож обновления — без кода ему нечего возвращать
-    rm -f "$UNIT_PATH" "$CORE_UNIT_PATH" "$AGENT_UNIT_PATH" "$TARGET_PATH"; systemctl daemon-reload 2>/dev/null || true
+    rm -f "${units[@]}"; systemctl daemon-reload 2>/dev/null || true
     # Пользователи частей — после их юнитов: userdel не снимает пользователя с идущими процессами.
     # Каталоги частей, которые человек может оставить (вопросы — дальше), до userdel отходят root:
     # с числовым владельцем снятого пользователя база с ключами устройств досталась бы следующему
@@ -1902,7 +1908,11 @@ cmd_uninstall() {
     for part_dir in "$DATA_DIR" "$BOT_DATA_DIR" "$AGENT_CONF" "$BOT_CONF"; do
         if [[ -e "$part_dir" ]]; then chown -R -h root:root "$part_dir" 2>/dev/null || true; fi
     done
-    userdel "$BOT_USER" 2>/dev/null || true
+    if [[ "$role" == "server" ]]; then
+        userdel "$BOT_USER" 2>/dev/null || true
+    elif [[ -z "$role" ]] && getent passwd "$BOT_USER" >/dev/null 2>&1; then
+        warn "учётная запись $BOT_USER оставлена: роль установки не прочитана, и чья она — не узнать; не нужна — sudo userdel $BOT_USER"
+    fi
     userdel "$AGENT_USER" 2>/dev/null || true
     rm -f "$SELF_LINK"
     # Хвост идёт копией скрипта из временного каталога — ВМЕСТЕ с частями

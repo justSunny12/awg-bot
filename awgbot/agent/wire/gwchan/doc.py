@@ -36,8 +36,6 @@ WATCH_KEYS: Final = ("app.gateway.monitor_minutes", "app.monitoring.alert_streak
                      "app.gateway.temp_alert_c", "app.timezone")
 WATCH_STR_MAX: Final = 64
 LINK_CONTRACT: Final = "1"                       # штамп «контракт линка N» — тот же, что у скрипта линка (сверяет тест)
-ADAPTERS_MAX: Final = 4
-BOT_PROVIDER: Final = "telegram"
 CONF_MAX: Final = 16 * 1024
 
 _HEX: Final = re.compile(r"[0-9a-f]{1,64}")

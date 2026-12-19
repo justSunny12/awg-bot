@@ -13,8 +13,6 @@ import json
 from datetime import datetime, timedelta
 from typing import Any, Callable, Mapping, Sequence
 
-from awgbot.agent.channels.telegram import api as telegram_api
-from awgbot.agent.channels.telegram.model import Adapter
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.configs.model import Config
 from awgbot.agent.health import api as health_api
@@ -173,7 +171,7 @@ SERVER_ZONE = "Europe/Moscow"
 
 
 class Lower:
-    """Подставные `peers`, `health`, `notify.eventq`, `settings`, `channels.telegram`, `resolver`, `configs` с ответами
+    """Подставные `peers`, `health`, `notify.eventq`, `settings`, `resolver`, `configs` с ответами
     по умолчанию из полей стенда (тест меняет поле — меняется ответ)."""
 
     def __init__(self) -> None:
@@ -181,7 +179,6 @@ class Lower:
         self.live: dict[str, list[Live]] = {}
         self.boot = Boot(id="boot-1", at=moment(T0))
         self.own_host = SERVER_HOST
-        self.adapter = Adapter(on=True, number=1111111111, handle="srv_one_bot", name="Srv one")
         self.admin_resolver = AdminState(addr=Addr4("10.8.0.1"), installed=True)
         self.peers = fake(peers_api.Api, "peers.Api")
         self.peers.answer_with("ifaces", lambda: [Iface(name=IfName("awg0"), role="main", subnet=Net4("10.8.0.0/24"),
@@ -201,8 +198,6 @@ class Lower:
         self.settings.answer_with("values", lambda keys: [Held(key=Key(k), value=json.dumps(self.server_conf[k]))
                                                           for k in keys if k in self.server_conf])
         self.settings.answer_with("zone", lambda: Zone(name=TzName(self.zone_name), source="conf", host=TzName("UTC")))
-        self.telegram = fake(telegram_api.Api, "channels.telegram.Api")
-        self.telegram.answer_with("adapter", lambda: self.adapter)
         self.resolver = fake(resolver_api.Api, "resolver.Api")
         self.resolver.answer_with("admin_state", lambda: self.admin_resolver)     # `admin` (с пробой) — не задан
         self.resolver.answer_with("admin_addr", lambda: self.admin_resolver.addr)

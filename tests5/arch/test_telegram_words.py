@@ -66,8 +66,8 @@ ADMIN_ID = re.compile(r"\badmin_id\b", re.I)
 # постоянной (`gw/calls/model.py::PERSON`) — словарь, без механики Bot API.
 WORD_CEILINGS = {
     "access": 7, "backups": 26, "devices": 2, "gw": 24, "kernel": 4, "migration": 1,
-    "notify": 17, "people": 1, "roles": 2, "routing": 1, "serve.py": 5, "slots": 9,
-    "updates": 18, "users": 1, "wire": 2,
+    "notify": 17, "people": 1, "roles": 2, "routing": 1, "serve.py": 5, "slots": 1,
+    "updates": 18, "users": 1, "wire": 1,
 }
 
 

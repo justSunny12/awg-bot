@@ -508,7 +508,11 @@ wipe_previous() {
         fi
     fi
     log "снимаю сервис, удаляю код, настройки и данные прошлой установки…"
-    systemctl disable --now awg-bot 2>/dev/null || true
+    # Часть бота — только у сервера AWG: на шлюзе учётная запись и юнит awg-bot — не наши, их не трогаем
+    if [[ "$role" != "gateway" ]]; then
+        systemctl disable --now awg-bot 2>/dev/null || true
+        rm -f /etc/systemd/system/awg-bot.service
+    fi
     systemctl disable --now awg-agent 2>/dev/null || true
     # core — часть, которая трогает хост за бота: свой юнит, таблица блокировок
     # устройств и принятое состояние. Оставь их — снесённый core поднялся бы при
@@ -516,12 +520,16 @@ wipe_previous() {
     systemctl disable --now awg-core 2>/dev/null || true
     # юнит загрузки таблицы защиты сервера (на шлюзе его нет) — с таблицей ниже; новая установка поставит заново
     systemctl disable --now awg-bot-guard.service 2>/dev/null || true
-    rm -f /etc/systemd/system/awg-bot.service /etc/systemd/system/awg-agent.service \
+    rm -f /etc/systemd/system/awg-agent.service \
           /etc/systemd/system/awg-core.service /etc/systemd/system/awg-bot.target \
           /etc/systemd/system/awg-bot-guard.service
     systemctl daemon-reload 2>/dev/null || true
     # пользователи частей — после их юнитов (userdel не снимает пользователя с идущими процессами)
-    userdel awg-bot 2>/dev/null || true
+    if [[ "$role" == "gateway" ]]; then :
+    elif [[ -n "$role" ]]; then userdel awg-bot 2>/dev/null || true
+    elif getent passwd awg-bot >/dev/null 2>&1; then
+        warn "учётная запись awg-bot оставлена: роль прошлой установки не прочитана, и чья она — не узнать"
+    fi
     userdel awg-agent 2>/dev/null || true
     nft delete table inet awg_bot_drop 2>/dev/null || true
     nft delete table inet awg_bot_route 2>/dev/null || true

@@ -268,8 +268,10 @@ cmd_update() {
     local wipe=0
     # AWG_UPDATE_KEEP=1 — установщик уже выбрал «обновить, сохранив данные»:
     # второй раз про удаление не спрашиваем
+    local what="БД в $DATA_DIR + настройки $AGENT_CONF" parts="$AGENT_SERVICE и $CORE_SERVICE"
+    if ! is_gateway_role; then what="$what, $BOT_CONF + токен бота"; parts="$SERVICE, $parts"; fi
     if [[ "${AWG_UPDATE_KEEP:-0}" != "1" ]] \
-       && confirm "Удалить пользовательские данные (БД в $DATA_DIR + настройки $AGENT_CONF, $BOT_CONF + токен бота)?" n; then
+       && confirm "Удалить пользовательские данные ($what)?" n; then
         confirm "Точно удалить ВСЕ данные и настройки? Это НЕОБРАТИМО." n && wipe=1 || log "данные оставлены."
     fi
 
@@ -330,7 +332,7 @@ cmd_update() {
     # с этого момента любой выход не по плану — возврат по плану (update_rescue): и посреди останова частей,
     # и по сигналу (Ctrl-C, TERM, закрытый терминал)
     rescue_arm update_rescue
-    log "останавливаю ${SERVICE}, ${AGENT_SERVICE} и ${CORE_SERVICE}…"; parts_stop
+    log "останавливаю $parts…"; parts_stop
     core_stop
     parts_down
     # прежнее — в сторону; awg-bot.sh остаётся на месте (по пути юнита — всегда целый скрипт), в .prev-code — его копия

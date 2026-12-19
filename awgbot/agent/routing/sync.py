@@ -29,9 +29,11 @@ from awgbot.agent.routing import engine
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.access.roster import Roster, load
 from awgbot.agent.routing.domains.parse import plain
+from awgbot.agent.routing.model import ENABLED
 from awgbot.agent.routing.store import INFRA_BAD, INFRA_TOLD
 from awgbot.core.route.model import DomainList, Rule
 from awgbot.proto import events as ev
+from awgbot.proto.errors import ApiError
 from awgbot.proto.types import OS_TEXT_MAX, sys_text
 
 log = logging.getLogger("awgbot.agent.routing")
@@ -167,9 +169,25 @@ def told(c: Core) -> None:
         c.events.emit(ev.evt_regionalRouting_apply_failed, "", fields)
 
 
+def idle_off(c: Core) -> None:
+    """Доступ включён, а слотов нет ни одного — выключить: трафик нести некому, а следующий шлюз не должен понести
+    его сам, пока администратор не включит. Действие `enabled_put` без слотов отказывает, уход последнего слота
+    выключает сам (`live.active.release`); сюда доходит остальное: включили, пока последний слот уходил; настройка
+    приехала из копии, а слоты сняты после неё; файл правили руками. Не записалось — следующим тактом."""
+    if not c.on() or c.slots.list():
+        return
+    try:
+        c.conf.put(ENABLED, False)
+    except (ApiError, OSError) as e:
+        log.warning("routing: слотов нет, а доступ не выключен: %s", e)
+        return
+    log.info("routing: слотов нет ни одного — доступ через шлюзы выключен")
+
+
 def tick(c: Core) -> None:
-    """Такт `routing.sync`: строки новых устройств — и без обвязки (чтение без строки отдаёт то же значение),
-    затем сверка хоста и слова."""
+    """Такт `routing.sync`: доступ без слотов — выключить; строки новых устройств — и без обвязки (чтение без строки
+    отдаёт то же значение), затем сверка хоста и слова."""
+    idle_off(c)
     if engine.available(c):
         reconcile(c)
     else:

@@ -126,7 +126,7 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     slots_releases: Bind[slots_needs.Releases] = Bind("slots.releases")
     slots_riders: Bind[tuple[slots_needs.Rider, ...]] = Bind("slots.riders")
     slots = slots_build.build(of("slots"), host=slots_core.Core(host),
-                              identity=identity.api, eventq=eventq.api, settings_api=settings.api, telegram=telegram.api,
+                              identity=identity.api, eventq=eventq.api, settings_api=settings.api,
                               health=health.api, users=users.api, devices=devices.api, peers=peers.api,
                               resolver=resolver.api, configs=configs.api, traffic=slots_traffic,
                               policy=slots_policy, filter=slots_filter, releases=slots_releases, riders=slots_riders,

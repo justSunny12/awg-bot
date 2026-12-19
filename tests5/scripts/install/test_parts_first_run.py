@@ -174,7 +174,7 @@ def test_the_bot_flag_without_an_accepted_token_fails(tmp_path):
 def test_the_bot_flag_on_the_gateway_is_refused_before_anything(tmp_path):
     """Своего бота у шлюза нет: отказ не зовёт менять токен шлюза на сервере — там такой операции нет."""
     steps = _run(tmp_path, "gateway", "--bot", rc=1)
-    assert steps[-1].startswith("DIE") and "токен" not in steps[-1], steps
+    assert steps[-1].startswith("DIE") and "reconfigure" not in steps[-1], steps
     assert not [s for s in steps if s.startswith(("cli_tool", "agent_ready", "systemctl", "seed_conf"))], steps
 
 

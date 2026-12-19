@@ -90,7 +90,6 @@ OBF = Obf(jc=4, jmin=40, jmax=70, s=(15, 25, 35, 45), h=((100, 200), (300, 400),
 ADMIN_SUBJECT = "100000001"
 ADMIN_HANDLE = "admin_one"
 BOX = {"admin": [{"p": "telegram", "s": ADMIN_SUBJECT, "h": ADMIN_HANDLE}],
-       "server_adapters": [{"p": "telegram", "handle": "srv_one_bot", "name": "Srv one"}],
        "slot": SLOT, "name": "gw-two"}
 LINK_CONF = ("[Interface]\nPrivateKey = " + base64.b64encode(b"\x41" * 32).decode() + "\nAddress = 10.99.0.6/30\n\n"
              "[Peer]\nPublicKey = " + base64.b64encode(b"\x42" * 32).decode() + "\nAllowedIPs = 10.99.0.5/32\n"

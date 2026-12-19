@@ -142,10 +142,10 @@ def test_identity_operations_for_modules_only_are_internal(server, gateway, op):
         assert rules[f"identity.{op}"] == Rule(), f"identity.{op} открыта с провода"
 
 
-def test_identity_serves_everything_in_every_role():
-    every = set(ops_of(identity_api.Api, "identity"))
-    for role in ("server", "gateway"):
-        assert set(identity_api.SERVED[role]) == every, f"{role}: identity исполняет не все свои операции"
+def test_identity_serves_everything_on_the_server_and_no_chat_operation_on_the_gateway():
+    """Своего бота у шлюза нет: людям из чата там ходить некуда — остаётся сверка актора вызова и администратор."""
+    assert set(identity_api.SERVED["server"]) == set(ops_of(identity_api.Api, "identity"))
+    assert set(identity_api.SERVED["gateway"]) == {"of_binding", "admin", "admin_put"}
 
 
 def test_the_adapter_role_is_not_among_the_roles_of_people():

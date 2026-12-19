@@ -50,7 +50,7 @@ def fd_of(data: bytes) -> Fd:
 
 
 class Parts:
-    def __init__(self, *, store: Store, ui: Plug[Ui], root: Path | None) -> None:
+    def __init__(self, *, store: Store, ui: Plug[Ui], root: Path) -> None:
         self._store: Final = store
         self._ui: Final = ui
         self._root: Final = root
@@ -70,7 +70,7 @@ class Parts:
         # отпечаток — имя файла в каталоге агента: не по форме — пути нет вовсе, иначе `../bot.db` или абсолютный путь
         # вывели бы операцию за пределы каталога ждущих частей. Форма — словаря провода: с провода её уже сверил кодек,
         # но сюда приходят и отпечатки из своей записи, которых кодек не видел
-        if self._root is None or not SHAPES[UiPrint](print):
+        if not SHAPES[UiPrint](print):
             return None
         return self._root / print
 
@@ -111,8 +111,6 @@ class Parts:
                 for p in old:
                     self._unlink(p.print)
             return got
-        if self._root is None:
-            raise ApiError("failed", {"why": NO_PART})
         self._write(print, data)
         old = [p for p in self._parts() if p.print != print]
         self._keep([got])

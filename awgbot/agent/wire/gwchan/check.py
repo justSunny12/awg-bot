@@ -11,8 +11,7 @@ import ipaddress
 import re
 from typing import Final, Mapping
 
-from awgbot.agent.wire.gwchan.doc import (ADAPTERS_MAX, BOT_PROVIDER, ENV_KEYS, WATCH_KEYS, EnvKey,
-                                          EnvPut, ServerSec, WatchPut, watch_value)
+from awgbot.agent.wire.gwchan.doc import ENV_KEYS, WATCH_KEYS, EnvKey, EnvPut, ServerSec, WatchPut, watch_value
 from awgbot.agent.wire.gwchan.forms import PRIVATE_RANGES
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import CfgWhy
@@ -21,12 +20,11 @@ from awgbot.agent.wire.ident import Entry, IdWireError, check_descriptor
 ADMIN_IPS_MAX: Final = 64
 SUBNETS_MAX: Final = 64
 NAME_RE: Final = r"[A-Za-z0-9._-]{1,64}"
-HANDLE_RE: Final = r"[A-Za-z0-9_]{1,32}"
 _ABOUT: Final = ("key", "net", "value", "field", "why", "kind")      # поля данных «о чём» по старшинству
 
 
 class CfgRefused(ValueError):
-    """Раздел не принят: `section` — раздел (или «join», «adapters»), `code` — код, `data` — что именно (ключ,
+    """Раздел не принят: `section` — раздел (или «join»), `code` — код, `data` — что именно (ключ,
     подсеть) — строками для показа, без слов."""
 
     def __init__(self, section: str, code: CfgWhy, data: Mapping[str, str] | None = None) -> None:
@@ -136,36 +134,12 @@ def check_server(raw: Json) -> ServerSec:
     return ServerSec(name=name)
 
 
-def check_adapters(raw: Json) -> tuple[Mapping[str, str], ...]:
-    """Перечень адаптеров `{"p", "handle", "name"}` (≤ `doc.ADAPTERS_MAX`; пустой — бота нет): поле `server_adapters`
-    ящика `join_ok`. Строгий: лишнее поле — отказ."""
-    if not isinstance(raw, list):
-        raise CfgRefused("adapters", "section_form", {"field": "adapters"})
-    if len(raw) > ADAPTERS_MAX:
-        raise CfgRefused("adapters", "too_many")
-    out: list[Mapping[str, str]] = []
-    for item in raw:
-        if not isinstance(item, dict):
-            raise CfgRefused("adapters", "not_dict")
-        if set(item) != {"p", "handle", "name"}:
-            raise CfgRefused("adapters", "extra_key")
-        handle, name = item.get("handle"), item.get("name")
-        if item.get("p") != BOT_PROVIDER:
-            raise CfgRefused("adapters", "bot_provider")
-        if not isinstance(handle, str) or (handle and _HANDLE.fullmatch(handle) is None):
-            raise CfgRefused("adapters", "section_form", {"field": "handle"})
-        if not isinstance(name, str) or len(name) > _LABEL_MAX:
-            raise CfgRefused("adapters", "section_form", {"field": "name"})
-        out.append({"p": BOT_PROVIDER, "handle": handle, "name": name})
-    return tuple(out)
-
-
 def check_join_box(raw: Json) -> Mapping[str, Json]:
-    """Ящик `join_ok`: ровно `admin` (описатель), `server_adapters`, `slot` (≥ 1), `name` (≤ 64, печатные).
+    """Ящик `join_ok`: ровно `admin` (описатель), `slot` (≥ 1), `name` (≤ 64, печатные).
     Строгий: лишний ключ — отказ (`extra_key`)."""
     if not isinstance(raw, dict):
         raise CfgRefused("join", "not_dict")
-    if set(raw) != {"admin", "server_adapters", "slot", "name"}:
+    if set(raw) != {"admin", "slot", "name"}:
         raise CfgRefused("join", "extra_key")
     slot, name = raw.get("slot"), raw.get("name")
     if isinstance(slot, bool) or not isinstance(slot, int) or slot < 1:
@@ -176,15 +150,12 @@ def check_join_box(raw: Json) -> Mapping[str, Json]:
         admin = check_descriptor(raw.get("admin"))
     except IdWireError as e:
         raise CfgRefused("join", "admin_descriptor", {"why": e.why}) from None
-    adapters = check_adapters(raw.get("server_adapters"))
-    return {"admin": [dict(e) for e in admin], "server_adapters": [dict(a) for a in adapters], "slot": slot,
-            "name": name}
+    return {"admin": [dict(e) for e in admin], "slot": slot, "name": name}
 
 
 # ── общие проверки значений (их же берёт check_conf) ─────────────────────────
 HOST_RE: Final = re.compile(r"^[A-Za-z0-9.-]{1,253}\Z")      # `\Z`, а не `$`: тот пропускает перевод строки
 _NAME: Final = re.compile(NAME_RE + r"\Z")
-_HANDLE: Final = re.compile(HANDLE_RE + r"\Z")
 _LABEL_MAX: Final = 64
 _PRIVATE: Final = tuple(ipaddress.IPv4Network(n) for n in PRIVATE_RANGES)
 

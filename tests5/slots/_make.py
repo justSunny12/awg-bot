@@ -414,7 +414,7 @@ def _assemble(w: Slots) -> Any:
     from awgbot.agent.slots._host import core as slots_host
     return slots_build.build(
         w.base("slots"), host=slots_host.Core(w.host), identity=w.identity, eventq=w.low.eventq,
-        settings_api=w.low.settings, telegram=w.low.telegram, health=w.low.health, users=w.users, devices=w.devices, peers=w.low.peers,
+        settings_api=w.low.settings, health=w.low.health, users=w.users, devices=w.devices, peers=w.low.peers,
         resolver=w.low.resolver, configs=w.low.configs, traffic=w.bind("slots.traffic"),
         policy=w.bind("slots.policy"), filter=w.bind("slots.filter"), releases=w.bind("slots.releases"),
         riders=w.bind("slots.riders"),

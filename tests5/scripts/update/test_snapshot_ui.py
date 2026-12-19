@@ -18,11 +18,12 @@ sha256, расчёт места, проверка, раскладка рядом
 from __future__ import annotations
 
 import hashlib
+import shutil
 from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import core_value
+from tests5.kit.shell import core_value, put_core_env
 from tests5.scripts.update.test_update_guard import UI_KIND, _exe
 from tests5.scripts.update.test_update_prev_data import _Cross, _files
 
@@ -62,6 +63,11 @@ class _Ui(_Cross):
 
     def rollback(self):
         return self.run("rollback", typed="rollback")
+
+
+def _dir(tmp_path: Path, name: str) -> Path:
+    (tmp_path / name).mkdir()
+    return tmp_path / name
 
 
 def _within_line(tmp_path: Path, **kw) -> _Ui:
@@ -150,6 +156,23 @@ def test_another_store_kind_takes_the_snapshot_and_removes_the_old_store(tmp_pat
     assert _files(host.ui) == {BROKEN: host.store_before[BROKEN]}, "хранилище прежнего вида осталось на месте"
     run = [c for c in host.log() if c.startswith("systemd-run")]
     assert len(run) == 1 and run[0].endswith("__update_guard"), host.log()
+
+
+def test_on_the_gateway_another_store_kind_changes_nothing_and_the_return_lays_no_bot_folder(tmp_path):
+    """Хранилища бота на шлюзе нет: смена его вида не повод для снимка, а возврат со снимком по другому поводу не
+    заводит каталог данных бота."""
+    within = _within_line(_dir(tmp_path, "within"))
+    put_core_env(within.etc, "gateway")
+    within.kinds(new=UI_KIND, old="awg-bot-ui/1")
+    r = within.post_update()
+    assert r.returncode == 0 and not within.snap.exists(), r.stdout + r.stderr
+    cross = _Ui(_dir(tmp_path, "cross"))
+    shutil.rmtree(cross.ui)
+    put_core_env(cross.etc, "gateway")
+    cross.post_update()
+    assert cross.snap.exists() and not cross.ui.exists()
+    cross.guard()
+    assert cross.whose() == "old" and not cross.ui.exists(), "возврат завёл на шлюзе каталог данных бота"
 
 
 def test_after_a_store_kind_change_the_guard_brings_the_old_store_back(tmp_path):

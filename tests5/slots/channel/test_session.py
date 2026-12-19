@@ -18,7 +18,6 @@ from datetime import timedelta
 
 import pytest
 
-from awgbot.agent.channels.telegram.model import Adapter
 from awgbot.agent.wire import envelope
 from awgbot.proto.release import LINE, VERSION
 from tests5.kit import FakeClock
@@ -66,16 +65,6 @@ def test_the_role_says_whether_the_slot_carries_the_traffic(w, active, flag):
     w.listen()
     _, role = w.session(1)
     assert role.body["active"] is flag
-
-
-@pytest.mark.parametrize("on", [True, False])
-def test_the_role_does_not_name_server_adapters(w, on):
-    """Слово роли не несёт имени бота сервера."""
-    w.usable_slot(1)
-    w.low.adapter = Adapter(on=on, number=1111111111, handle="srv_one_bot", name="Srv one")
-    w.listen()
-    _, role = w.session(1)
-    assert "adapters" not in role.body
 
 
 def test_a_tick_before_hello_does_not_spoil_the_first_word(w):

@@ -281,4 +281,4 @@ async def br_lapsed_status(w: World) -> None:
 __all__ = ["ADM", "ANN", "BR", "FOREVER", "KS", "LAPSE", "MANY", "MORE", "PT", "RF_GB", "RF_MATRIX", "br_expired",
            "br_expired_status", "br_lapsed", "br_lapsed_status", "carried_late", "clients_icons", "ks_blocked",
            "ks_blocked_carried", "ks_many", "ks_many_paused", "ks_paused", "ks_traffic", "main_carried",
-           "many_clients", "online", "people", "quiet", "rf_matrix", "rf_matrix_carried", "zero_limited"]
+           "many_clients", "online", "people", "quiet", "rf_matrix_off", "rf_matrix_on", "rf_matrix_carried", "zero_limited"]

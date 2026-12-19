@@ -14,7 +14,7 @@ import pytest
 from awgbot.agent.routing.model import DeviceSwitch, Grant
 from awgbot.proto.errors import ApiError
 
-from ._make import ON, ref
+from ._make import ON, ref, slot
 
 GRANTED, REVOKED = "evt_regionalRouting_access_granted", "evt_regionalRouting_access_revoked"
 
@@ -191,7 +191,7 @@ def test_subjects_are_the_profiles_with_access(w):
 
 
 def test_the_switch_reaches_the_host_marking_set(make):
-    w = make(settings=dict(ON))
+    w = make(settings=dict(ON), slots=[slot(1)])
     w.admin(1)
     p = w.user(700)
     d = w.dev(p, as_=700)

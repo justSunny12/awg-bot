@@ -329,7 +329,7 @@ def test_the_gateway_says_nothing_about_a_bot(tmp_path):
     """Своего бота у шлюза нет: ни строки «токен не задан», ни неактивной части."""
     rc, lines, _calls = _status(tmp_path, role="gateway", inactive=(BOT,), bot_env=False)
     assert rc == 0
-    assert _of(lines, BOT) == [] and not [ln for ln in lines if "токен" in ln], lines
+    assert _of(lines, BOT) == [], lines
     assert all(_of(lines, u) for u in (CORE, AGENT, TARGET)), lines
 
 

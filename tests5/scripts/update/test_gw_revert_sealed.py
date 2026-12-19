@@ -50,7 +50,7 @@ def put(con, key, value):
     con.execute(f"INSERT INTO {_t(key)} (key, value) VALUES (?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
 '''
-APPLYING = {"id": "DUMMY1", "target": "v5.0.0", "prev": f"v{OLD}", "state": "applying", "why": "fleet"}
+APPLYING = {"id": "DUMMY1", "target": "v5.1.0", "prev": f"v{OLD}", "state": "applying", "why": "fleet"}
 REVERTING = {**APPLYING, "state": "reverting", "revert_to": f"v{OLD}", "id": "DUMMY2"}
 
 
