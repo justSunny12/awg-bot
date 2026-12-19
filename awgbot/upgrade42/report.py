@@ -37,6 +37,8 @@ class Report:
     admin_had_profile: bool = True
     same_code: int = 0
     slots: tuple[tuple[int, str], ...] = ()
+    hand: tuple[tuple[str, tuple[str, ...]], ...] = ()   # файл интерфейса и строки, дописанные в нём человеком
+    peers: int = 0                                       # пиров, которых нет в базе
     service: int = 0                                     # служебные профили: человек их не видит, в счёт не идут
 
     def _leaves(self, *fates: str) -> list[str]:
@@ -45,6 +47,7 @@ class Report:
     def counts(self) -> str:
         found = {"same_code": self.same_code, "settings_changed": len(self._leaves("changed")),
                  "settings_unknown": len(self._leaves("unknown")), "ssh_closed": int(self.settings.closed),
+                 "hand_lines": sum(len(lines) for _path, lines in self.hand),
                  **{f"slot_{n}": 1 for n, _label in self.slots}}
         return "".join(f"{key}={n}\n" for key, n in found.items())
 
@@ -79,6 +82,9 @@ class Report:
                       self._leaves("changed"))
         if self.settings.closed:
             out.append("  среди адресов, которым открыт вход по SSH, были только IPv6 — список пуст")
+        out += [f"  из {path} уйдут строки: {', '.join(lines)} — сделанное ими живёт до перезагрузки" for path, lines in self.hand]
+        if self.peers:
+            out.append(f"  пиров AWG, которых нет в базе: {self.peers} — остаются, как были")
         if self.role == "gateway":
             return [*out, "  шлюзом теперь управляют из бота сервера и из терминала"]
         if not self.admin_had_profile:

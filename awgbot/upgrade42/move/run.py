@@ -66,6 +66,9 @@ def _server(site: Site, base: Base, new: NewBase, at: str, feeds: bool, report: 
     moved = server.server(base, state.read(base), site.conf, Owner(who, bot), site.window, at, feeds)
     report.laid, report.keys = _put(new, moved.rows), moved.keys
     report.admin_had_profile, report.same_code = moved.admin_had_profile, moved.same_code
+    ifaces = interfaces.server(site.conf, base, site.tree)
+    report.hand = tuple((i.path, i.hand) for i in ifaces.own() if i.hand)
+    report.peers = interfaces.unknown_peers(ifaces, base)
     report.service = sum(c["is_service"] == 1 for c in base.rows("clients", ("is_service",)))
     report.slots = tuple((int(str(g["id"])), str(g["label"] or "")) for g in base.rows("gateways", ("id", "label")))
 

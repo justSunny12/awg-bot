@@ -29,6 +29,9 @@ GW_STATUS: Final = "/etc/awg-gw/gateway.status"
 _UNITS: Final = "/etc/systemd/system"
 _IF_NAME: Final = re.compile(r"[A-Za-z0-9_.-]{1,15}")
 _DIR: Final = re.compile(r"(?:/[^/\x00]+)+")
+# строки awg-quick и awg, которые человек дописывает сам: модель интерфейса 5.0.0 их не держит
+_HAND: Final = {x.lower(): x for x in ("PreUp", "PostUp", "PreDown", "PostDown", "Table", "DNS", "FwMark", "SaveConfig")}
+PROBES: Final = "169.254.88."                              # /24 зондов кворума: их пиры уйдут до переключения
 _UNIT_NAME: Final = re.compile(r"[A-Za-z0-9_@:-][A-Za-z0-9_.@:-]*\.service")
 
 
@@ -39,12 +42,14 @@ class Peer(NamedTuple):
 
 
 class Iface(NamedTuple):
-    """Файл интерфейса. `key_print` — отпечаток закрытого ключа: у двух интерфейсов он совпадать не должен."""
+    """Файл интерфейса. `key_print` — отпечаток закрытого ключа: у двух интерфейсов он совпадать не должен;
+    `hand` — имена строк, дописанных человеком."""
     path: str
     addresses: tuple[str, ...]
     port: int | None
     key_print: str
     peers: tuple[Peer, ...]
+    hand: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +74,10 @@ class Server:
     gw_interface: str
     slots: tuple[Slot, ...]
     strays: tuple[int, ...]
+
+    def own(self) -> tuple[Iface, ...]:
+        """Интерфейсы пользователей: основной и окно переезда."""
+        return tuple(i for i in (self.main, self.window) if i)
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,7 +133,8 @@ def parse(path: str, text: str) -> Iface:
         raise SourceError(path, "unreadable", "listenport")
     key = one(own, "privatekey", required=True)
     return Iface(path, many(own, "address"), int(port) if port else None, hashlib.sha256(key.encode()).hexdigest()[:16],
-                 tuple(Peer(one(p, "publickey", required=True), many(p, "allowedips"), one(p, "endpoint")) for p in peers))
+                 tuple(Peer(one(p, "publickey", required=True), many(p, "allowedips"), one(p, "endpoint")) for p in peers),
+                 tuple(_HAND[name] for name in own if name in _HAND))
 
 
 def _iface(tree: Tree, where: str, name: str) -> Iface | None:
@@ -153,6 +163,13 @@ def directory(conf: Conf, role: Role) -> str:
     if not _DIR.fullmatch(where) or {".", ".."} & set(where.split("/")):
         raise SourceError(name, "unreadable", "path")
     return where
+
+
+def unknown_peers(found: Server, base: Base) -> int:
+    """Сколько пиров в файлах интерфейсов пользователей сверх устройств базы; зонды кворума — не в счёт."""
+    known = {d["public_key"] for d in base.rows("devices", ("public_key",))}
+    return sum(p.public not in known and not (p.allowed and all(a.startswith(PROBES) for a in p.allowed))
+               for i in found.own() for p in i.peers)
 
 
 def _unit_path(conf: Conf) -> str:

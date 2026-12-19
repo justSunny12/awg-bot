@@ -19,7 +19,7 @@ from awgbot.upgrade42.move.db import NewBase
 from awgbot.upgrade42.site import DB, conf, role, site
 from awgbot.upgrade42.source.files import Tree
 from tests5.upgrade42.conftest import SETS
-from tests5.upgrade42.host import TOKEN, Host
+from tests5.upgrade42.host import AWG, TOKEN, Host
 
 QUIET = [n for n in SETS if not n.startswith("pair_")]
 NOW = datetime(2026, 12, 20, 1, 0, tzinfo=timezone.utc)
@@ -132,11 +132,25 @@ def test_what_was_agreed_to_is_counted_apart(at_host, tmp_path):
     move(h, out)
     was = (out / "counts").read_text()
     assert dict(x.split("=") for x in was.splitlines()) == {
-        "same_code": "0", "settings_changed": "1", "settings_unknown": "1", "ssh_closed": "1", "slot_1": "1", "slot_2": "1"}
+        "same_code": "0", "settings_changed": "1", "settings_unknown": "1", "ssh_closed": "1", "hand_lines": "0", "slot_1": "1", "slot_2": "1"}
     h.key("online_count", "77")
     h.sql("DELETE FROM traffic_samples")
     move(h, out)
     assert (out / "counts").read_text() == was, "работа бота между сборками согласия не отменяет"
+
+
+def test_lines_added_by_hand_and_peers_out_of_the_base_are_told(at_host, tmp_path):
+    """Строки человека 5.0.0 снимет: сказать надо до согласия, именами — в самих строках бывают команды и ключи."""
+    h, out = at_host("users"), tmp_path / "stage"
+    assert "уйдут строки" not in move(h, out).text() and "нет в базе" not in move(h, out).text()
+    at = next((h.root / AWG.lstrip("/")).glob("*.conf"))
+    at.write_text(at.read_text().replace("[Interface]\n", "[Interface]\nPostUp = echo DUMMYSECRET\ntable = off\n", 1)
+                  + "\n[Peer]\nPublicKey = DUMMYHAND=\nAllowedIPs = 10.8.1.250/32\n"
+                  + "\n[Peer]\nPublicKey = DUMMYPROBE=\nAllowedIPs = 169.254.88.7/32\n")
+    text = move(h, out).text()
+    assert f"из {AWG}/{at.name} уйдут строки: PostUp, Table " in text and "DUMMY" not in text
+    assert "нет в базе: 1 " in text, "пир зонда уходит вместе с кворумом"
+    assert "hand_lines=2\n" in (out / "counts").read_text()
 
 
 def test_a_refusal_of_the_move_names_the_place_only(at_host, tmp_path, capsys):

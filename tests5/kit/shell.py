@@ -21,7 +21,7 @@ LIB_DIR = ROOT / "install" / "lib"
 # части других скриптов поставки в том же каталоге: их читает свой скрипт, не awg-bot.sh
 OTHER_LIBS = frozenset({
     "dnsport.sh",                                         # awg-resolver-setup.sh: порт 53 и снос системной службы
-    "upgrade42-prev.sh", "upgrade42-back.sh"})            # перенос с 4.2.0: только его шаги, не каждый запуск awg-bot
+    "upgrade42.sh", "upgrade42-prev.sh", "upgrade42-back.sh"})      # перенос с 4.2.0: только его шаги, не каждый запуск awg-bot
 _SOURCE = re.compile(r'^\. "\$SELF_DIR/install/lib/([a-z_]+\.sh)"\n', re.M)
 
 
