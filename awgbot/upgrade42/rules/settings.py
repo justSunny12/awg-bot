@@ -31,6 +31,7 @@ _LEFT: Final = (*_RESERVE, "bot_identity", "app.missing_sweeps_threshold", "app.
 _HOST: Final = ("app.role", "app.awg.conf_dir", "app.routing.dnsmasq_conf", "app.routing.dnsmasq_service", "app.gateway.conf_dir",
                 "app.gateway.unit", "app.gateway.link_interface", "app.gateway.client_subnet")
 _SECRET: Final = re.compile(r"password|token|secret|key|passphrase", re.IGNORECASE)
+_DNS: Final = ("app.client_config.dns1", "app.client_config.dns2")
 _ALLOW: Final = "app.firewall.ssh_allow"
 
 
@@ -58,11 +59,19 @@ def _changed(leaf: str, value: Leaf) -> tuple[bool, Leaf]:
     """Значение для 5.0.0 и писать ли лист вообще: IPv6 ей не нужен, слова «никогда» в расписании у неё нет."""
     if leaf == "updates.poll_schedule" and str(value).lower() == "never":
         return True, "month"
-    if leaf in ("app.client_config.dns1", "app.client_config.dns2") and _v6(value):
+    if leaf in _DNS and _v6(value):
         return False, None
     if leaf == _ALLOW and isinstance(value, list):
         return True, [v for v in value if not _v6(v)]
     return True, value
+
+
+def required_v6(conf: Conf, role: Role) -> tuple[str, ...]:
+    """Настройки роли, где адрес IPv6 стоит там, где 5.0.0 без адреса IPv4 не обойдётся: убрать их, как прочие, нельзя."""
+    mine = target.declared(role)
+    return tuple(leaf for leaf, value in conf.leaves.items()
+                 if _under(leaf, mine) and not _under(leaf, _LEFT) and leaf not in (*_DNS, _ALLOW)
+                 and any(map(_v6, value if isinstance(value, list) else (value,))))
 
 
 def _text(value: Leaf, leaf: str) -> str:

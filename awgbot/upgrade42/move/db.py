@@ -76,18 +76,19 @@ class NewBase:
         for end in _BESIDE:
             Path(f"{self._path}{end}").unlink(missing_ok=True)
 
-    def put(self, rows: Rows) -> None:
-        """Строки — по порядку. База их не приняла — `MoveError` с таблицей и кодом SQLite, без текста: в нём значения."""
+    def put(self, rows: Rows) -> int:
+        """Строки — по порядку; сколько их легло. База их не приняла — `MoveError` с таблицей и кодом SQLite, без текста: в нём значения."""
         sql = (f"INSERT {'OR REPLACE ' if rows.over else ''}INTO {rows.table} ({', '.join(rows.columns)}) "
                f"VALUES ({', '.join('?' * len(rows.columns))})")
         try:
-            self._con.executemany(sql, rows.values)
+            done = self._con.executemany(sql, rows.values).rowcount
             if rows.last:
                 self._numbered(rows.table, rows.last)
         except sqlite3.Error as e:
             _refuse(rows.table, e)
         except OverflowError:                                # число длиннее 64 бит
             raise MoveError(rows.table, "value") from None
+        return max(done, 0)                                  # строк не было вовсе — sqlite3 отвечает -1
 
     def _numbered(self, table: str, last: int) -> None:
         """Следующий номер таблицы — после `last` и после всех её строк."""

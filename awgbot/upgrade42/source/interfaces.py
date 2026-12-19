@@ -57,7 +57,8 @@ class Slot:
 @dataclass(frozen=True, slots=True)
 class Server:
     """Интерфейсы сервера. `conf` интерфейса — `None`, когда файла нет; поля окна пусты, когда ключ не задан; `strays` —
-    устройства базы, чьего пира нет в файле их интерфейса."""
+    устройства базы, чьего пира нет в файле их интерфейса; пир, заведённый мимо сервера (закрытого ключа в базе нет), не в
+    счёт: 4.2.0 сама убирает его запись следом за файлом."""
     name: str
     main: Iface | None
     window_name: str
@@ -139,7 +140,7 @@ def _iface(tree: Tree, where: str, name: str) -> Iface | None:
 
 # ── настройки ───────────────────────────────────────────────────────────────
 
-def _setting(conf: Conf, name: str, default: str) -> str:
+def setting(conf: Conf, name: str, default: str) -> str:
     """Строка настройки, как её читал код 4.2.0: нет ключа — умолчание, пустое значение — пусто."""
     value = conf.get(name) if conf.has(name) else default
     return "" if value is None else str(value).strip()
@@ -148,14 +149,14 @@ def _setting(conf: Conf, name: str, default: str) -> str:
 def directory(conf: Conf, role: Role) -> str:
     """Каталог конфигов AWG из настроек: прямой путь от корня, иначе отказ — по нему пойдёт root."""
     name = "app.awg.conf_dir" if role == "server" else "app.gateway.conf_dir"
-    where = _setting(conf, name, CONF_DIR).rstrip("/")
+    where = setting(conf, name, CONF_DIR).rstrip("/")
     if not _DIR.fullmatch(where) or {".", ".."} & set(where.split("/")):
         raise SourceError(name, "unreadable", "path")
     return where
 
 
 def _unit_path(conf: Conf) -> str:
-    name = _setting(conf, "app.gateway.unit", GW_UNIT)
+    name = setting(conf, "app.gateway.unit", GW_UNIT)
     if not _UNIT_NAME.fullmatch(name):
         raise SourceError("app.gateway.unit", "unreadable", "unit name")
     return f"{_UNITS}/{name}"
@@ -163,21 +164,21 @@ def _unit_path(conf: Conf) -> str:
 
 def server(conf: Conf, base: Base, tree: Tree) -> Server:
     where = directory(conf, "server")
-    name = _setting(conf, "app.awg.interface", MAIN_IF)
-    window = _setting(conf, "app.awg.migration_interface", "")
+    name = setting(conf, "app.awg.interface", MAIN_IF)
+    window = setting(conf, "app.awg.migration_interface", "")
     ifaces = {name: _iface(tree, where, name), window: _iface(tree, where, window)}
     have = {n: {p.public for p in i.peers} if i else set() for n, i in ifaces.items()}
-    strays = tuple(int(str(d["id"])) for d in base.rows("devices", ("id", "iface", "public_key"))
-                   if d["public_key"] not in have.get(str(d["iface"] or name), set()))
+    strays = tuple(int(str(d["id"])) for d in base.rows("devices", ("id", "iface", "public_key", "private_key"))
+                   if d["private_key"] and d["public_key"] not in have.get(str(d["iface"] or name), set()))
     slots = tuple(Slot(int(str(r["id"])), str(r["link_if"]), _iface(tree, where, str(r["link_if"])))
                   for r in base.rows("gateways", ("id", "link_if")))
     gen = env.read(tree, AWG_STATE)
     return Server(name=name, main=ifaces[name], window_name=window,
-                  window_prefix=_setting(conf, "app.awg.migration_subnet_prefix", ""),
+                  window_prefix=setting(conf, "app.awg.migration_subnet_prefix", ""),
                   window=ifaces[window] if window else None,
                   gen_applied=gen.sure(AWG_STATE, "AWG_GENERATION_APPLIED") if gen else None,
                   gen_target=gen.sure(AWG_STATE, "AWG_GENERATION_TARGET") if gen else None,
-                  gw_interface=_setting(conf, "app.routing.gw_interface", ""), slots=slots, strays=strays)
+                  gw_interface=setting(conf, "app.routing.gw_interface", ""), slots=slots, strays=strays)
 
 
 # ── шлюз ────────────────────────────────────────────────────────────────────
@@ -214,9 +215,9 @@ def _unit(path: str, text: str) -> tuple[dict[str, str], str]:
 
 def gateway(conf: Conf, tree: Tree) -> Gateway:
     where = directory(conf, "gateway")
-    link = _setting(conf, "app.gateway.link_interface", LINK_IF)
+    link = setting(conf, "app.gateway.link_interface", LINK_IF)
     status = env.read(tree, GW_STATUS)
-    uplink = _setting(conf, "app.gateway.uplink_interface", "")
+    uplink = setting(conf, "app.gateway.uplink_interface", "")
     if not uplink and status:
         uplink = status.sure(GW_STATUS, "UPLINK_IF") or ""
     path = _unit_path(conf)

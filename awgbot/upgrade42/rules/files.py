@@ -8,6 +8,7 @@ from typing import Final
 from awgbot.proto.types import bot_token
 
 from ..catalog import Role
+from ..catalog import files as known
 from ..errors import MoveError
 from ..move.files import Out
 from ..source.env import ENV, Env
@@ -19,7 +20,7 @@ AWG_STATE: Final = f"{ETC}/awg.state"
 FEEDS: Final = "/var/lib/awg-bot/lan-feeds.json"
 OWN_WAS: Final = "/etc/dnsmasq.d"
 OWN_NOW: Final = "/etc/awg-gw/dns/conf.d"
-_OWN: Final = ("awg-gw-vpn-user.conf", "awg-gw-ru-user.conf")
+OWN: Final = ("awg-gw-vpn-user.conf", "awg-gw-ru-user.conf")
 _DIR: Final = re.compile(r"/[A-Za-z0-9/_.-]+")
 
 
@@ -62,5 +63,10 @@ def feeds(tree: Tree, at: str) -> Out | None:
 
 def own_lists(tree: Tree) -> tuple[Out, ...]:
     """Свои списки шлюза — байт в байт: их отпечаток переезжает вместе с ними, и пустое место сошло бы за правку человека."""
-    found = ((name, tree.raw(f"{OWN_WAS}/{name}")) for name in _OWN)
+    found = ((name, tree.raw(f"{OWN_WAS}/{name}")) for name in OWN)
     return tuple(Out(f"{OWN_NOW}/{name}", body, mode=0o644) for name, body in found if body is not None)
+
+
+def strangers(tree: Tree, role: Role) -> tuple[str, ...]:
+    """Файлы, которых программа не знает: остаются, где лежат."""
+    return known.unknown(tree, role)

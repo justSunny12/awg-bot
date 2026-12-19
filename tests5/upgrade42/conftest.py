@@ -145,3 +145,10 @@ def move_all(tmp_path) -> Callable[..., Path]:
         run.keys = moved.keys                                  # type: ignore[attr-defined]
         return new
     return run
+
+
+@pytest.fixture
+def at_host(_built, tmp_path):
+    """Хост с установкой набора: `at_host("users")` → `host.Host`."""
+    from tests5.upgrade42.host import Host
+    return lambda name: Host(tmp_path / "host", name, _built(name))
