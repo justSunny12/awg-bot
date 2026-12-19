@@ -13,8 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "awg-bot.sh"
 # `awg-bot <глагол>`: не часть пути или имени (`awg-bot.sh`, `/opt/awg-bot`), не префикс журнала `[awg-bot …]`;
-# глагол — от двух букв (`awg-bot v<версия>` — не команда)
-CALL = re.compile(r"(?<![\w/.\[-])awg-bot +([a-z]{2}[a-z0-9-]*)(?![\w\]])")
+# глагол — от двух букв (`awg-bot v<версия>` — не команда) и не имя соседнего юнита (перечень `awg-bot awg-agent`)
+CALL = re.compile(r"(?<![\w/.\[-])awg-bot +(?!awg-)([a-z]{2}[a-z0-9-]*)(?![\w\]])")
 
 
 def verbs() -> set[str]:
@@ -47,5 +47,5 @@ def test_every_text_calls_an_existing_verb():
 def test_the_pattern_catches_a_missing_verb_and_skips_names():
     assert [m.group(1) for m in CALL.finditer("ответь: <code>sudo awg-bot ask</code>")] == ["ask"]
     for line in ("[awg-bot fwdrop] отказ", "awg-bot v5.0.0", "/opt/awg-bot status", "awg-bot.sh update",
-                 "awg-bot-install.sh"):
+                 "awg-bot-install.sh", "for u in awg-bot awg-agent awg-core; do"):
         assert list(CALL.finditer(line)) == [], line

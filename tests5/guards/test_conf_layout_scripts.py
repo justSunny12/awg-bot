@@ -7,7 +7,8 @@
 нет, или вызов модуля, которого в коде нет: на сервере это пустое значение без отказа, на
 первом прогоне — обрыв установки.
 
-Ни один скрипт поставки прежней раскладки не называет. Шаблонов `conf/*.yaml` верхнего
+Ни один скрипт поставки прежней раскладки не называет. Исключение одно: слова отказа переноса с 4.2.0 велят человеку
+исправить настройку ещё стоящей 4.2.0 — её файл и назван, целым путём (`SAYS`). Шаблонов `conf/*.yaml` верхнего
 уровня нет: их никто не читает, а досев раскладывал бы их мимо частей.
 """
 from __future__ import annotations
@@ -25,13 +26,18 @@ OLD_LAYOUT = re.compile(
     r"app\.yaml|ENV_FILE|\bCONF_DIR\b|AWG_BOT_CONF_DIR|AWG_BOT_ENV|validate_config|config\.validate"
     r"|ADMIN_ID|BOT_TOKEN|setup_secrets|pair_admin|awgbot\.core import settings|common import settings")
 
+SAYS = {"install/lib/upgrade42.sh": "/etc/awg-bot/conf/app.yaml"}
+
 
 def _scripts() -> list[Path]:
     return [ROOT / "awg-bot.sh", *sorted(p for p in (ROOT / "install").rglob("*") if p.is_file())]
 
 
 def _hits(path: Path) -> list[str]:
-    return [f"{n}: {line.strip()}" for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+    text = path.read_text(encoding="utf-8")
+    if (said := SAYS.get(str(path.relative_to(ROOT)))) is not None:
+        text = text.replace(said, "")
+    return [f"{n}: {line.strip()}" for n, line in enumerate(text.splitlines(), 1)
             if OLD_LAYOUT.search(line)]
 
 
@@ -44,6 +50,11 @@ def test_the_walk_sees_the_scripts():
 def test_the_scripts_do_not_name_the_old_layout():
     bad = {str(path.relative_to(ROOT)): found for path in _scripts() if (found := _hits(path))}
     assert bad == {}, f"прежняя раскладка настроек в скриптах: {bad}"
+
+
+def test_the_exception_is_still_needed():
+    for name, said in SAYS.items():
+        assert said in (ROOT / name).read_text(encoding="utf-8"), f"{name} больше не называет {said} — снимите исключение"
 
 
 def test_the_pattern_sees_the_old_names():

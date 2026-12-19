@@ -588,6 +588,24 @@ modes = ["--rollback"]
 dynamic = []
 env = []
 
+[shell."install/lib/upgrade42-net.sh"."awg-resolver-setup.sh"]
+who = "перенос с 4.2.0: адреса прежнего резолвера — своему экземпляру"
+modes = ["install", "add"]
+dynamic = []
+env = []
+
+[shell."install/lib/upgrade42-net.sh"."routing-host-setup.sh"]
+who = "перенос с 4.2.0: обвязка РФ-доступа и её юнит"
+modes = ["--apply", "--install-unit"]
+dynamic = []
+env = ["DNS_TAKEOVER"]
+
+[shell."install/lib/upgrade42-net.sh"."routing-gw-setup.sh"]
+who = "перенос с 4.2.0: обвязка шлюза со значениями прежнего юнита"
+modes = ["--apply"]
+dynamic = []
+env = ["HOST_CONF_DIR"]
+
 [shell."awg-bot.sh"."routing-host-setup.sh"]
 who = "снятие установки сервера"
 modes = ["--rollback"]
