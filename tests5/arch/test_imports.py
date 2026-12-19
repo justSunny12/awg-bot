@@ -327,6 +327,9 @@ def test_string_imports_resolve_against_the_named_package():
     ("awgbot.upgrade42.target", "awgbot.agent.roles", False),              # объявления 5.0.0 — только этому модулю
     ("awgbot.upgrade42.target", "awgbot.agent.kernel.schema", False),
     ("awgbot.upgrade42.target", "awgbot.agent.settings.model", False),
+    ("awgbot.upgrade42.target", "awgbot.core.link.allow", False),
+    ("awgbot.upgrade42.target", "awgbot.core.link.slot", True),
+    ("awgbot.upgrade42.check", "awgbot.core.link.allow", True),
     ("awgbot.upgrade42.target", "awgbot.agent.settings.api", True),
     ("awgbot.upgrade42.target", "awgbot.agent.kernel.db", False),          # пробная сборка роли над копией базы
     ("awgbot.upgrade42.target", "awgbot.agent.roles.server", False),

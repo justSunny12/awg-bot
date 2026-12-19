@@ -156,6 +156,9 @@ def test_samples_cover_every_rule():
     assert set(SAMPLES) == set(RULES)
 
 
+MADE = {"db_line", "gwlink_line_1", "gwlink_line_2", "bot_identity"}    # есть и без единого ключа 4.2.0
+
+
 # ── перевод ─────────────────────────────────────────────────────────────────
 
 def test_every_key_arrives_in_its_form(state, move_all, st):
@@ -165,8 +168,14 @@ def test_every_key_arrives_in_its_form(state, move_all, st):
         has = got.pop((table, named(form)), None)
         assert has is not None, form
         assert (has == (value if want is ... else want)) if isinstance(want, str) or want is ... else json.loads(has) == want, form
-    assert set(got) == {("st_slots", "gwlink_line_1"), ("st_slots", "gwlink_line_2")}, "лишнее в состоянии"
+    assert set(got) == {("st_slots", "gwlink_line_1"), ("st_slots", "gwlink_line_2"), ("st_channel_telegram", "bot_identity")}, "лишнее в состоянии"
     assert move_all.keys.by == {"moved": {f: 1 for f in RULES}}
+
+
+def test_the_bot_is_on_before_telegram_answers(state, move_all, st):
+    """Telegram в минуту переноса молчит: без записи 5.0.0 звала бы бота не настроенным и больше его не спросила."""
+    got = st(move_all(state({})))
+    assert json.loads(got["st_channel_telegram", "bot_identity"]) == {"on": True, "number": 123456789, "handle": "", "name": ""}
 
 
 def test_every_record_says_when_it_was_moved(state, move_all, ask):
@@ -179,7 +188,7 @@ def test_known_and_old_keys_stay_behind_with_their_values(state, move_all, st):
     secret = "DUMMY-stays-behind"
     old = state({named(f): secret for f in LEFT | LEGACY})
     new = move_all(old)
-    assert {k for _t, k in st(new)} == {"db_line", "gwlink_line_1", "gwlink_line_2"}
+    assert {k for _t, k in st(new)} == MADE
     assert secret.encode() not in new.read_bytes()
     assert move_all.keys.by == {"left": {f: 1 for f in LEFT}, "legacy": {f: 1 for f in LEGACY}}
 
@@ -192,7 +201,7 @@ def test_the_password_of_a_gateway_mailbox_never_reaches_the_new_base(state, mov
 @pytest.mark.parametrize("key", ["gwcfg_gen_3", "gwkeep_29", "routing_gw_30_up_streak", "gwlink_snap_12"])
 def test_a_key_of_a_slot_that_is_not_there_is_not_moved(state, move_all, st, ask, key):
     new = move_all(state({key: "1"}))
-    assert {k for _t, k in st(new)} == {"db_line", "gwlink_line_1", "gwlink_line_2"}
+    assert {k for _t, k in st(new)} == MADE
     assert ask(new, "SELECT * FROM routing_slot") == [] and move_all.keys.count("slotless") == 1
 
 
@@ -220,7 +229,7 @@ def test_a_crooked_value_is_a_refusal_that_names_the_key_but_not_the_value(state
 ])
 def test_what_comes_anew_is_dropped_and_counted(state, move_all, st, key, bad):
     got = st(move_all(state({key: bad})))
-    assert bad not in got.values() and {k for _t, k in got} == {"db_line", "gwlink_line_1", "gwlink_line_2"}
+    assert bad not in got.values() and {k for _t, k in got} == MADE
     assert move_all.keys.count("unread") == 1 and move_all.keys.count("moved") == 0
 
 
@@ -233,7 +242,7 @@ def test_moments_of_a_snapshot_leave_with_it(state, move_all, st):
 
 def test_a_key_of_the_other_role_stays_behind_and_is_counted(state, move_all, st):
     got = st(move_all(state({"gw_traffic": "{}", "gw_mark_status": "x"})))
-    assert {k for _t, k in got} == {"db_line", "gwlink_line_1", "gwlink_line_2"}
+    assert {k for _t, k in got} == MADE
     assert move_all.keys.by == {"other": {"gw_traffic": 1, "gw_mark_status": 1}}
 
 

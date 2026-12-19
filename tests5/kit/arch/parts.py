@@ -229,7 +229,7 @@ def foreign_private(source: str, target: str, tail: bool = False) -> str | None:
 TARGET: Final = "awgbot.upgrade42.target"
 TARGET_TAKES: Final = frozenset({
     "awgbot.agent.roles", "awgbot.agent.roles.server", "awgbot.agent.roles.gateway", "awgbot.agent.settings.model",
-    "awgbot.agent.kernel.events.Queue",
+    "awgbot.agent.kernel.events.Queue", "awgbot.core.link.allow",     # конфиг линка прочтёт ли служба хоста — её же разбором
     *(f"awgbot.agent.kernel.{m}" for m in ("clock", "conf", "db", "events", "host", "migrate", "schedrun", "schema", "state", "wiring"))})
 
 

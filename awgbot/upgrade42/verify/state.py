@@ -136,6 +136,8 @@ def _server(s: Seen, about: About, out: dict[Place, tuple[int, str, Want]]) -> N
         if ("st_slots", f"gwlink_snap_{n}") not in out:    # моменты снимка — только вместе с ним
             for what in ("at", "ts"):
                 out.pop(("st_slots", f"gwlink_snap_{what}_{n}"), None)
+    bot = (s.site.env.get("BOT_TOKEN") or "0").partition(":")[0]
+    out["st_channel_telegram", "bot_identity"] = (21, "bot_identity", e.Rec({"on": True, "number": int(bot), "handle": "", "name": ""}))
     if str(s.site.conf.get("updates.poll_schedule")).lower() == "never":
         out["st_updates", "updates_muted"] = (20, "updates_muted", "1")
 

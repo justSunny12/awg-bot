@@ -101,5 +101,8 @@ LEFT: Final = frozenset({
 
 
 def made(around: Around) -> list[Put]:
-    """Расписание «никогда» и «заглушить» 4.2.0 у 5.0.0 — один выключатель: ложится поверх прежнего ключа."""
-    return [Put("st_updates", "updates_muted", "1")] if around.quiet else []
+    """Расписание «никогда» и «заглушить» 4.2.0 у 5.0.0 — один выключатель: ложится поверх прежнего ключа. Бот — включён и с
+    номером из токена: сам он назовётся, когда ответит Telegram, а до тех пор 5.0.0 сочла бы его не настроенным и больше
+    не спрашивала."""
+    bot = json.dumps({"on": True, "number": int(around.bot), "handle": "", "name": ""})
+    return [Put("st_channel_telegram", "bot_identity", bot), *([Put("st_updates", "updates_muted", "1")] if around.quiet else [])]

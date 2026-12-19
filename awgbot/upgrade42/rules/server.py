@@ -28,10 +28,10 @@ class Moved(NamedTuple):
     keys: Fates
 
 
-def around(base: Base, conf: Conf, window: Window, at: str, feeds: bool) -> Around:
+def around(base: Base, conf: Conf, window: Window, at: str, feeds: bool, bot: str) -> Around:
     return Around(at=at, slots=frozenset(number("gateways", g, "id") for g in base.rows("gateways", ("id",))),
                   window=bool(window.name), quiet=str(conf.get("updates.poll_schedule")).lower() == "never",
-                  sources=st_routing.sources(conf), feeds=feeds)
+                  sources=st_routing.sources(conf), feeds=feeds, bot=bot)
 
 
 def keys(state: State, about: Around) -> tuple[tuple[Rows, ...], Fates]:
@@ -46,6 +46,6 @@ def keys(state: State, about: Around) -> tuple[tuple[Rows, ...], Fates]:
 def server(base: Base, state: State, conf: Conf, owner: Owner, window: Window, at: str, feeds: bool) -> Moved:
     """`feeds` — файл фидов переехал (`rules.files.feeds`). Часть строк читается из базы по ходу записи: `base` открыта, пока их кладут, а закрывается раньше новой (`move.db.NewBase`)."""
     who = people(base, owner, at)
-    found, fates = keys(state, around(base, conf, window, at, feeds))
+    found, fates = keys(state, around(base, conf, window, at, feeds, owner.bot))
     return Moved((*who.rows, *history(base), *limits(base), *net(base, window, at), *found),
                  who.admin_had_profile, who.same_code, fates)
