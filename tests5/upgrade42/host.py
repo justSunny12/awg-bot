@@ -6,8 +6,8 @@ import shutil
 import sqlite3
 from pathlib import Path
 
-from awgbot.upgrade42.admission import common, dns
-from awgbot.upgrade42.source import host, interfaces
+from awgbot.upgrade42.admission import common
+from awgbot.upgrade42.source import dnsmasq, host, interfaces
 from tests5.upgrade42.conftest import DB420, role_of
 
 AWG, FACTS, BUILT = interfaces.CONF_DIR, "/run/u42", "/opt/awg-bot/.venvs/new"
@@ -83,7 +83,7 @@ class Host:
         con.close()
         self.iface("awg0", keys)
         self.put(interfaces.AWG_STATE, "AWG_GENERATION_APPLIED=2\nAWG_GENERATION_TARGET=2\n")
-        self.put(f"{dns.D}/awgbot-resolver.conf", f"# свой\nbind-interfaces\nlisten-address={RESOLVER}\n")
+        self.put(f"{dnsmasq.D}/awgbot-resolver.conf", f"# свой\nbind-interfaces\nlisten-address={RESOLVER}\n")
         self.listen((RESOLVER, "dnsmasq", DNSMASQ), ("127.0.0.53%lo", "systemd-resolve", 500))
         self.put(f"{FACTS}/resolv", "nameserver 127.0.0.53\nnameserver 198.51.100.1\n")
         self.put(f"{FACTS}/addr", "2: eth0    inet 203.0.113.10/24 brd 203.0.113.255 scope global eth0\n")
@@ -95,10 +95,10 @@ class Host:
                  "[Peer]\nPublicKey = DUMMYserver=\nEndpoint = 203.0.113.10:443\nAllowedIPs = 10.8.1.0/24, 10.99.99.0/30\n")
         self.put(f"/etc/systemd/system/{common.PLUMBING}", "[Service]\nEnvironment=LINK_IF=awglink\n"
                  f"ExecStart=/usr/local/sbin/routing-gw-setup.sh --apply {AWG}/awglink.conf\n")
-        self.put(f"{dns.D}/awg-gw.conf", f"bind-interfaces\nlisten-address=127.0.0.1,{LAN}\n")
+        self.put(f"{dnsmasq.D}/awg-gw.conf", f"bind-interfaces\nlisten-address=127.0.0.1,{LAN}\n")
         self.put("/etc/awg-gw/dnsmasq.installed", "")
         self.put("/etc/dnsmasq.conf", "# всё закомментировано\n")
-        self.put(f"{dns.D}/README", "conf files\n")
+        self.put(f"{dnsmasq.D}/README", "conf files\n")
         self.listen((LAN, "dnsmasq", DNSMASQ), ("127.0.0.1", "dnsmasq", DNSMASQ))
 
     def sql_one(self, ask: str) -> tuple | None:

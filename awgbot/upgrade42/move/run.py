@@ -27,7 +27,7 @@ from ..rules import files, gateway, host, server
 from ..rules.people import Owner
 from ..rules.settings import settings
 from ..site import DB, Site
-from ..source import interfaces, state
+from ..source import dnsmasq, interfaces, state
 from ..source.db import Base
 from .db import NewBase
 from .files import Out, put
@@ -79,6 +79,7 @@ def _gateway(site: Site, base: Base, new: NewBase, at: str, report: Report) -> t
     ifaces = interfaces.gateway(site.conf, site.tree)
     moved = gateway.gateway(state.read(base), gateway.around(ifaces, at))
     report.laid, report.keys = _put(new, moved.rows), moved.keys
+    report.dns_off = dnsmasq.goes(site.tree) and not dnsmasq.installed(site.tree)
     return files.links(site.tree, (ifaces.link.path,) if ifaces.link else ())
 
 

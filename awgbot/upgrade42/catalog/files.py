@@ -25,6 +25,7 @@ _SERVER: Final = ("backups/", "reserve/", "quorum/", "lan-feeds.json", "routing-
                   "routing-home_domains.lst", "restore-done.json", "restore-failed.json", ".restore-prune",
                   "routing-domains.lst", "routing-subnets.lst")     # кэши прежних выпусков: 4.2.0 их не читает и не убирает
 _TMP: Final = ".*.tmp"                          # недописанное атомарной записью, в любом каталоге
+_EMPTY: Final = "/var/lib/awg-bot/backups"       # пустой каталог прежнего выпуска есть и у шлюза; с копиями — незнакомый
 KNOWN: Final[Mapping[Role, Mapping[str, tuple[str, ...]]]] = {
     "server": {**_ETC, "/var/lib/awg-bot": _DATA + _SERVER},
     "gateway": {
@@ -47,6 +48,8 @@ def unknown(tree: Tree, role: Role) -> tuple[str, ...]:
     for where, known in KNOWN[role].items():
         for name, kind in (tree.names(where) or {}).items():
             shown = f"{name}/" if kind == "dir" else name
+            if kind == "dir" and f"{where}/{name}" == _EMPTY and not tree.names(_EMPTY):
+                continue
             if kind not in ("file", "dir") or not any(fnmatchcase(shown, k) for k in (*known, _TMP)):
                 out.append(f"{where}/{shown}")
     return tuple(sorted(out))

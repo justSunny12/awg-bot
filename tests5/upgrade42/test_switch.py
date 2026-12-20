@@ -123,14 +123,17 @@ def test_the_gateway_keeps_the_values_of_its_unit(box):
     assert {"ADMIN_IPS=10.8.1.2 10.8.1.3", "GATEWAY_PUBKEY=DUMMY=", "LAN_MODE=1", "HOST_CONF_DIR=/etc/amnezia"} <= set(said)
 
 
-@pytest.mark.parametrize("ours", [True, False])
-def test_the_shared_dnsmasq_is_stopped_only_when_it_is_ours(box, ours):
+@pytest.mark.parametrize("mark", [True, False])
+@pytest.mark.parametrize("goes", [True, False])
+def test_the_shared_dnsmasq_is_stopped_only_when_the_build_says_so(box, goes, mark):
     box.put("/etc/dnsmasq.d/awg-gw-lan.conf", "x")
     box.put("/etc/dnsmasq.d/omv.conf", "x")
-    if ours:
+    box.put(f"{U42}/stage/host", "LINK=awglink\n" + "DNS_OFF=1\n" * goes)
+    if mark:
         box.put("/etc/awg-gw/dnsmasq.installed", "")
     assert box.run("u42_gw_dns_off\n")[0] == 0
-    assert ("systemctl disable --now dnsmasq.service" in box.calls()) is ours
+    assert ("systemctl disable --now dnsmasq.service" in box.calls()) is goes
+    assert not box.at("/etc/awg-gw/dnsmasq.installed").exists()
     assert [p.name for p in box.at("/etc/dnsmasq.d").iterdir()] == ["omv.conf"]
 
 

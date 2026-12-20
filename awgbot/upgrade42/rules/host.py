@@ -8,6 +8,7 @@
     LINK      линк слота; на шлюзе — линк до сервера
     SUBNET    подсеть пользователей: основная и окна переезда
     ADDR      адрес устройства: правило блокировки с другим адресом — чужое
+    DNS_OFF   1 — общая служба dnsmasq шлюза выключается (`source.dnsmasq`)
     BLOCKED   адрес, закрытый самой 4.2.0: снимать её правило можно, только когда он закрыт и в 5.0.0
 """
 from __future__ import annotations
@@ -17,7 +18,7 @@ from typing import Final, Iterator
 
 from ..errors import MoveError
 from ..site import Site
-from ..source import interfaces
+from ..source import dnsmasq, interfaces
 from ..source.db import Base
 
 LISTS: Final = "/etc/dnsmasq.d/awgbot-routing.conf"       # умолчания 4.2.0
@@ -70,6 +71,8 @@ def gateway(site: Site) -> Iterator[tuple[str, str]]:
     found = interfaces.gateway(site.conf, site.tree)
     yield "CHANNEL", _port((found.unit_env or {}).get("LINK_CHANNEL_PORT") or CHANNEL)
     yield "LINK", found.link_name
+    if dnsmasq.goes(site.tree):
+        yield "DNS_OFF", "1"
 
 
 def text(site: Site, base: Base) -> str:

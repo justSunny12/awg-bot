@@ -13,8 +13,8 @@ from awgbot.agent.slots.model import GATEWAYS_MAX
 from awgbot.core.route import model as route
 from awgbot.upgrade42 import admission
 from awgbot.upgrade42.__main__ import REFUSED, main
-from awgbot.upgrade42.admission import common, dns, server
-from awgbot.upgrade42.source import host, interfaces
+from awgbot.upgrade42.admission import common, server
+from awgbot.upgrade42.source import dnsmasq, host, interfaces
 from awgbot.upgrade42.source.env import ENV
 from awgbot.upgrade42.source.transactions import DATA, GW
 from tests5.upgrade42.conftest import SETS
@@ -169,16 +169,16 @@ GATEWAY = {
     "people": (lambda h: h.sql("INSERT INTO clients (name, device_limit, created_at) VALUES ('a', 1, 'x')"), "unknown",
                ("rows:clients",)),
     "conf_place": (gw_file("dns/x"), "conf", (f"{GW}/dns/",)),
-    "own_lists": (key("gw_own_fp", "ab" * 32), "conf", (f"{dns.D}/awg-gw-vpn-user.conf", f"{dns.D}/awg-gw-ru-user.conf")),
+    "own_lists": (key("gw_own_fp", "ab" * 32), "conf", (f"{dnsmasq.D}/awg-gw-vpn-user.conf", f"{dnsmasq.D}/awg-gw-ru-user.conf")),
     "table": (plumbing("[Service]\n", "[Service]\nEnvironment=UPLINK_TABLE=254\n"), "table", ("254",)),
     "no_link": (lambda h: h.drop(f"{AWG}/awglink.conf"), "iface", (f"{AWG}/awglink.conf",)),
     "no_uplink": (gw_file("gateway.status", "UPLINK_IF=awg0\n"), "iface", (f"{AWG}/awg0.conf",)),
     "no_unit": (lambda h: h.drop(f"/etc/systemd/system/{common.PLUMBING}"), "iface", (common.PLUMBING,)),
     "unit_dir": (plumbing(AWG, "/etc/other"), "iface", (f"{common.PLUMBING}: ExecStart",)),
     "unit_link": (plumbing("LINK_IF=awglink", "LINK_IF=awglink2"), "iface", (f"{common.PLUMBING}: LINK_IF",)),
-    "omv_not_ours": (lambda h: h.drop(f"{GW}/dnsmasq.installed"), "omv", (common.DNS,)),
+    "omv_opts": (put("/etc/default/dnsmasq", 'ENABLED=1\nDNSMASQ_OPTS="--dhcp-range=192.0.2.5,192.0.2.9"\n'), "omv", ("/etc/default/dnsmasq",)),
     "omv_main": (put("/etc/dnsmasq.conf", "interface=br0\n"), "omv", ("/etc/dnsmasq.conf",)),
-    "omv_beside": (put(f"{dns.D}/bridge", "interface=br0\n"), "omv", (f"{dns.D}/bridge",)),
+    "omv_beside": (put(f"{dnsmasq.D}/bridge", "interface=br0\n"), "omv", (f"{dnsmasq.D}/bridge",)),
     "dns_foreign": (lambda h: h.listen((LAN, "named", 9)), "dns_busy", (f"{LAN} named",)),
     "bot_stopped": (unit(awg_bot=("failed", "enabled", 0)), "recovery", (common.BOT,)),
 }
@@ -202,11 +202,30 @@ def test_every_reason_has_a_case():
 def test_a_free_port_and_files_nobody_reads_do_not_stop_a_gateway(at_host):
     h = at_host("gateway_host")
     for name in ("bridge~", ".bridge", "ubuntu-fan"):
-        h.put(f"{dns.D}/{name}", "interface=br0\n")
+        h.put(f"{dnsmasq.D}/{name}", "interface=br0\n")
     assert codes(h) == []
     h.put("/etc/dnsmasq.conf", "interface=br0\n")
     h.listen()
     assert codes(h) == [], "порт и так свободен — чужую службу не трогаем"
+
+
+def test_a_service_that_was_here_before_is_fine_without_settings_of_its_own(at_host):
+    """Так на живых шлюзах: dnsmasq стоял раньше 4.2.0, метки нет, а настроек, кроме наших, тоже нет."""
+    h = at_host("gateway_host")
+    h.drop(f"{GW}/dnsmasq.installed")
+    h.put("/etc/default/dnsmasq", "#DNSMASQ_OPTS=\"--x\"\nENABLED=1\nDNSMASQ_OPTS=\"\"  # пусто\nDNSMASQ_EXCEPT=lo\n")
+    assert codes(h) == []
+    h.put(f"{dnsmasq.D}/bridge", "interface=br0\n")
+    assert codes(h) == ["omv"]
+
+
+def test_an_empty_folder_of_copies_does_not_stop_a_gateway(at_host):
+    h = at_host("gateway_host")
+    copies = h.root / "var/lib/awg-bot/backups"
+    copies.mkdir()
+    assert codes(h) == []
+    (copies / "x").touch()
+    assert codes(h) == ["conf"]
 
 
 def test_the_system_resolver_beside_is_not_the_shared_service(at_host):

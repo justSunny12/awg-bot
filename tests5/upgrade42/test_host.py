@@ -36,7 +36,7 @@ def test_the_server_names_its_links_subnets_and_addresses(at_host, tmp_path, ask
 
 def test_the_gateway_names_the_link_and_the_channel_of_its_unit(at_host, tmp_path):
     got = told(at_host("gateway_host"), tmp_path / "stage")
-    assert set(got) == {"LINK", "CHANNEL"} and len(got["LINK"]) == 1 and got["CHANNEL"][0].isdecimal()
+    assert set(got) == {"LINK", "CHANNEL", "DNS_OFF"} and len(got["LINK"]) == 1 and got["CHANNEL"][0].isdecimal()
 
 
 def test_an_address_that_is_not_one_is_a_refusal(at_host):

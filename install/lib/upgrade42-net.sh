@@ -103,17 +103,17 @@ _u42_gw_env() {  # _u42_gw_env ИМЯ — значение строки Environm
     sed -nE "s/^Environment=\"?$1=([^\"]*)\"?\$/\1/p" "$U42_GW_UNIT" | awk 'NR == 1'
 }
 
-u42_gw_dns_off() {  # файлы шлюза в общем dnsmasq — прочь; службу выключить, только если её ставила 4.2.0
+u42_gw_dns_off() {  # файлы шлюза в общем dnsmasq — прочь; службу выключить, если так решила сборка
     U42_WHY="файлы прежнего DNS шлюза не убраны"
     rm -f "$U42_DNS_D"/awg-gw*.conf /etc/systemd/system/dnsmasq.service.d/awg-gw.conf || return 1
     rmdir /etc/systemd/system/dnsmasq.service.d 2>/dev/null || true
     systemctl daemon-reload || return 1
-    if [[ -e /etc/awg-gw/dnsmasq.installed ]]; then
-        # чужих настроек у неё нет: это проверил второй допуск
+    if [[ "$(u42_host DNS_OFF)" == "1" ]] && systemctl cat dnsmasq.service >/dev/null 2>&1; then
         U42_WHY="служба dnsmasq не выключена"
         systemctl disable --now dnsmasq.service || return 1
-        rm -f /etc/awg-gw/dnsmasq.installed || return 1
     fi
+    U42_WHY="метка прежнего DNS шлюза не убрана"
+    rm -f /etc/awg-gw/dnsmasq.installed || return 1
     U42_WHY=""
 }
 

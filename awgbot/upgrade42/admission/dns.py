@@ -13,33 +13,22 @@ import re
 from typing import Final, Iterator
 
 from ..errors import SourceError
-from ..source import host
+from ..source import dnsmasq, host
 from ..source.host import Listener
 from .common import DNS, About
 
-D: Final = "/etc/dnsmasq.d"
-_SERVER: Final = (f"{D}/awgbot-resolver.conf", f"{D}/awgbot-base.conf")
-_GATEWAY: Final = re.compile(r"awg-gw.*\.conf")
-_INSTALLED: Final = "/etc/awg-gw/dnsmasq.installed"            # общую службу ставила 4.2.0
-_DISTRO: Final = frozenset({"README", "ubuntu-fan"})           # кладёт пакет, службы не требует
+_SERVER: Final = (f"{dnsmasq.D}/awgbot-resolver.conf", f"{dnsmasq.D}/awgbot-base.conf")
 _ANY: Final = frozenset({"0.0.0.0", "*"})
 _STUB: Final = frozenset({"127.0.0.53", "127.0.0.54"})
 
 
-def _lines(a: About, path: str) -> list[str]:
-    """Действующие строки файла dnsmasq; файла нет — пусто."""
-    return [line for raw in (a.site.tree.text(path) or "").splitlines() if (line := raw.partition("#")[0].strip())]
-
-
 def _own_files(a: About) -> tuple[str, ...]:
-    if a.site.role == "server":
-        return _SERVER
-    return tuple(f"{D}/{n}" for n in a.site.tree.names(D) or {} if _GATEWAY.fullmatch(n))
+    return _SERVER if a.site.role == "server" else dnsmasq.ours(a.site.tree)
 
 
 def _wanted(a: About) -> frozenset[str]:
     """Адреса, которые займёт экземпляр 5.0.0, — те, что слушает 4.2.0."""
-    said = (line.partition("=") for path in _own_files(a) for line in _lines(a, path))
+    said = (line.partition("=") for path in _own_files(a) for line in dnsmasq.lines(a.site.tree, path))
     return frozenset(addr.strip() for name, _eq, value in said if name.strip() == "listen-address" for addr in value.split(","))
 
 
@@ -79,15 +68,6 @@ def busy(a: About) -> Iterator[str]:
 
 
 def shared(a: About) -> Iterator[str]:
-    """Что ещё держит на себе общая служба шлюза, — пока наши адреса у неё, без её остановки их не освободить."""
-    if not _holders(a)[0]:
-        return
-    tree, own = a.site.tree, _own_files(a)
-    if tree.raw(_INSTALLED) is None:
-        yield DNS
-    # dnsmasq читает каталог весь, кроме имён с точкой впереди, тильдой или решёткой
-    files = ("/etc/dnsmasq.conf", *(f"{D}/{n}" for n, kind in (tree.names(D) or {}).items()
-                                    if kind == "file" and n not in _DISTRO and n[0] not in ".#" and n[-1] not in "~#"))
-    for path in files:
-        if path not in own and [x for x in _lines(a, path) if not x.startswith("conf-dir=")]:
-            yield path
+    """Чьи ещё настройки у общей службы шлюза, — пока наши адреса у неё, без её остановки их не освободить."""
+    if _holders(a)[0]:
+        yield from dnsmasq.foreign(a.site.tree)

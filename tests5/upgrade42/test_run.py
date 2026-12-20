@@ -153,6 +153,17 @@ def test_lines_added_by_hand_and_peers_out_of_the_base_are_told(at_host, tmp_pat
     assert "hand_lines=2\n" in (out / "counts").read_text()
 
 
+def test_a_service_that_was_here_before_goes_by_agreement(at_host, tmp_path):
+    h, out = at_host("gateway_host"), tmp_path / "stage"
+    said = report.DNS_OFF
+    assert said not in move(h, out).text() and "DNS_OFF=1\n" in (out / "host").read_text()
+    h.drop("/etc/awg-gw/dnsmasq.installed")
+    assert said in move(h, out).text() and "DNS_OFF=1\n" in (out / "host").read_text()
+    assert "dns_off=1\n" in (out / "counts").read_text()
+    h.put("/etc/dnsmasq.d/bridge", "interface=br0\n")
+    assert said not in move(h, out).text() and "DNS_OFF" not in (out / "host").read_text(), "чужую службу не трогаем"
+
+
 def test_a_refusal_of_the_move_names_the_place_only(at_host, tmp_path, capsys):
     h, out = at_host("users"), tmp_path / "stage"
     h.key("updates_muted", "DUMMY")
