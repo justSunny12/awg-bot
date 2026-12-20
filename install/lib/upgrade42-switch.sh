@@ -320,6 +320,7 @@ _u42_after() {  # возврата больше нет: отказ здесь �
         u42_rfp_drop || warn "счётчики резерва остались в таблице учёта до перезагрузки — на учёт не влияют"
     fi
     u42_prev_drop || warn "дубль прежней версии не убран, в нём ключи и токен — удалите $U42_PREV"
+    rm -f "${U42_COPIES:?}"/awg-bot-4.2-*.tgz.enc || warn "резервные копии прежней версии не убраны — удалите $U42_COPIES/awg-bot-4.2-*.tgz.enc"
     rm -rf "${U42_STAGE:?}" "${U42_DIR:?}/facts" || warn "собранное не убрано, в нём токен — удалите $U42_STAGE"
     for name in err env counts dns lists peers notes release.tgz release.tgz.sig; do rm -f "${U42_DIR:?}/$name" || true; done
     venv_prune || true

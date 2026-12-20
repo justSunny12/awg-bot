@@ -240,8 +240,11 @@ SCRAP = ("facts/units", "stage/root/bot.env", "err", "env", "counts", "dns", "li
 def test_after_success_nothing_stops_the_rest(box, role, rc):
     for name in (*SCRAP, "report.txt", "COMMIT"):
         box.put(f"{U42}/{name}", "x")
+    for name in ("awg-bot-4.2-20261220-035623.tgz.enc", "awg-bot-4.2-20261220-040125.tgz.enc", "dpkg.status.0"):
+        box.put(f"/var/backups/{name}", "x")
     code, why, said = step(box, "_u42_after", AFTER.format(rc=rc), role)
     server = ["DO systemctl enable --now awg-bot.service", "DO u42_rfp_drop "] if role == "server" else []
     assert (code, why) == (0, "") and own(said, "DO") == ["DO nft delete table inet awg_u42", *server, "DO u42_prev_drop ", "DO venv_prune "]
     assert sorted(p.name for p in box.at(U42).iterdir()) == ["COMMIT", "report.txt"]
+    assert [p.name for p in box.at("/var/backups").iterdir()] == ["dpkg.status.0"]
     assert len(own(said, "WARN")) == (0 if not rc else 2 + len(server))
