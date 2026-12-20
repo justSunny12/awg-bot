@@ -265,9 +265,12 @@ def test_known_files_are_not_named_and_unknown_are(tree, put, tmp_path):
 
 @pytest.mark.parametrize("name", ["update-running", "update-guard", "update-hold", "update-ok", "update-rolled-back",
                                   "update-guard.lock", ".restore-prune", "restore-done.json", "restore-failed.json",
-                                  "installed-digest", "bot.db-shm", ".env.a1b2.tmp"])
+                                  "installed-digest", "bot.db-shm", ".env.a1b2.tmp",
+                                  "routing-tun_domains.lst", "routing-home_domains.lst", "routing-domains.lst",
+                                  "routing-subnets.lst"])
 def test_marks_of_moves_are_known_by_name(tree, put, name):
-    """О ходе судит свой признак допуска: вторым, «незнакомым», файлом метка не становится."""
+    """О ходе судит свой признак допуска: вторым, «незнакомым», файлом метка не становится. Кэши списков — тоже
+    свои: два последних остались от прежних выпусков, 4.2.0 их не убирает."""
     put(f"/var/lib/awg-bot/{name}")
     assert listed.unknown(tree, "server") == ()
 

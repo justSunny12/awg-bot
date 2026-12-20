@@ -22,7 +22,8 @@ _DATA: Final = ("bot.db", "bot.db-wal", "bot.db-shm", "bot.db-journal", "awg-src
                 "update-guard", "update-guard.lock", "update-ok", "update-running", "update-rolled-back", "update-hold",
                 ".preflight_write_test")
 _SERVER: Final = ("backups/", "reserve/", "quorum/", "lan-feeds.json", "routing-tun_domains.lst",
-                  "routing-home_domains.lst", "restore-done.json", "restore-failed.json", ".restore-prune")
+                  "routing-home_domains.lst", "restore-done.json", "restore-failed.json", ".restore-prune",
+                  "routing-domains.lst", "routing-subnets.lst")     # кэши прежних выпусков: 4.2.0 их не читает и не убирает
 _TMP: Final = ".*.tmp"                          # недописанное атомарной записью, в любом каталоге
 KNOWN: Final[Mapping[Role, Mapping[str, tuple[str, ...]]]] = {
     "server": {**_ETC, "/var/lib/awg-bot": _DATA + _SERVER},

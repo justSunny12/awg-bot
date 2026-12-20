@@ -210,7 +210,8 @@ _u42_files_in() {
     local -a gone=("${ETC_DIR:?}/env" "${ETC_DIR:?}/conf" "${DATA_DIR:?}/reserve" "${DATA_DIR:?}/quorum")
     for name in bot.db bot.db-wal bot.db-shm bot.db-journal installed-digest lan-feeds.json update-guard update-ok \
                 update-rolled-back update-running update-hold update-guard.lock restore-done.json restore-failed.json \
-                .restore-prune .preflight_write_test routing-tun_domains.lst routing-home_domains.lst; do
+                .restore-prune .preflight_write_test routing-tun_domains.lst routing-home_domains.lst routing-domains.lst \
+                routing-subnets.lst; do
         gone+=("${DATA_DIR:?}/$name")
     done
     if [[ "$U42_ROLE" == "gateway" ]]; then

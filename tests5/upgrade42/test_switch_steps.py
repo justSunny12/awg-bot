@@ -92,7 +92,8 @@ install() {{ echo "DO install ${{*:1:6}} ${{*: -1}}"; cp "${{@: -2:1}}" "${{@: -
 '''
 DATA = "/var/lib/awg-bot"
 SERVER_GONE = ("/etc/awg-bot/env", "/etc/awg-bot/conf/app.yaml", *(f"{DATA}/{n}" for n in (
-    "bot.db-wal", "bot.db-shm", "reserve/x", "quorum/x", "update-guard", "lan-feeds.json", "restore-done.json")))
+    "bot.db-wal", "bot.db-shm", "reserve/x", "quorum/x", "update-guard", "lan-feeds.json", "restore-done.json",
+    "routing-tun_domains.lst", "routing-domains.lst", "routing-subnets.lst")))
 GATEWAY_GONE = (*(f"/etc/awg-gw/{n}" for n in ("uplink.pending", "link.txn", "rekey.next", "join.json")),
                 *(f"/var/lib/awg-gw/{n}" for n in ("uplink-pin.json", "quorum/x", "rollback/x")), f"{AWG}/awglink.conf.before")
 KEPT = (f"{DATA}/backups/a.enc", "/etc/awg-gw/firewall.env", "/var/lib/awg-gw/own-lists", f"{AWG}/awglink.conf", "/etc/awg-bot/core/awg-state")
