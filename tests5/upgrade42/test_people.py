@@ -150,13 +150,18 @@ def test_devices_keep_keys_addresses_owners_and_holders(base420, move, ask, name
         assert sum(r[9] is not None and r[9] != r[1] for r in was) >= 2, "в наборе есть держатели — путать есть кого"
 
 
-def test_only_a_stranger_of_the_service_profile_loses_his_name(base420, edit, move, ask):
+@pytest.mark.parametrize("named, kept", [(None, ""), ("Роутер", "Роутер"), ("Неизвестный пир у входа", "Неизвестный пир у входа")])
+def test_only_a_stranger_without_a_name_of_his_own_loses_it(base420, edit, move, ask, named, kept):
+    """Слова «Неизвестный пир» в 5.0.0 говорит показ, а имя, данное человеком, больше нигде не записано."""
     old = base420("users")
+    edit(old, "UPDATE devices SET name = 'Неизвестный пир ' || address WHERE id IN (2, 3, 4)")
     edit(old, "UPDATE devices SET client_id = 1, private_key = NULL WHERE id = 2", "UPDATE devices SET client_id = 1 WHERE id = 3",
          "UPDATE devices SET private_key = NULL WHERE id = 4")
+    if named:
+        edit(old, f"UPDATE devices SET name = '{named}' WHERE id = 2")
     was = dict(ask(old, "SELECT id, name FROM devices"))
     now = dict(ask(move(old)[0], "SELECT id, name FROM devices"))
-    assert was[2] and now == {**was, 2: ""}
+    assert was[2] and now == {**was, 2: kept}
 
 
 def test_the_gateway_mark_comes_from_the_slots_for_both_records_of_a_pair(base420, edit, move, ask):

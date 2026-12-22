@@ -59,8 +59,8 @@ def _devices(base: Base, services: set[Value]) -> list[tuple[Value, ...]]:
     out: list[tuple[Value, ...]] = []
     for d in base.rows("devices", tuple(c for c in _DEVICES if c != "is_gateway")):      # у 4.2.0 она всегда пуста
         d["is_gateway"] = int(d["id"] in slots or (d["twin_of"] is not None and d["twin_of"] in slots))
-        if d["client_id"] in services and d["private_key"] is None:
-            d["name"] = ""                                   # пир, которого сервер не заводил: имя ему даёт показ
+        if d["client_id"] in services and d["private_key"] is None and d["name"] == f"Неизвестный пир {d['address']!s}":
+            d["name"] = ""                                   # имя пиру вне базы дала 4.2.0: в 5.0.0 эти слова говорит показ
         out.append(tuple(d[c] for c in _DEVICES))
     return out
 

@@ -354,6 +354,9 @@ def test_every_code_has_its_own_words(box):
 
 @pytest.mark.parametrize("code, names, word", [
     ("join", "gw_join_3", "шлюза (слот 3)"), ("join", "/etc/awg-gw/join.json", "шлюза —"), ("iface", "device:5 slot:2", "устройство 5, слот 2"),
+    ("iface", "peer:awg0/AbCdEfGh", "пир awg0/AbCdEfGh — исправьте и повторите\nПиру нужен один адрес /32"),
+    ("iface", "link:vpnlink", "линк vpnlink — исправьте и повторите\nИмя линка шлюза в 5.0.0 начинается с awglink"),
+    ("recovery", "started", "запустили снова посреди переноса"), ("recovery", "awg-bot.service", "работает не полностью (awg-bot.service)"),
     ("restore", "running", "идёт восстановление"), ("restore", "/x.restore-old", "не доведено (осталось: /x.restore-old)")])
 def test_names_are_told_in_words(box, code, names, word):
     assert word in box.bash(f'. "{box.lib}/upgrade42.sh"\n_u42_words {code} 0 {names}').stdout

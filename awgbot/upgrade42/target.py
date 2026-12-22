@@ -22,6 +22,9 @@ from awgbot.agent.kernel.schedrun import Scheduler
 from awgbot.agent.kernel.wiring import Base, ModuleDef
 from awgbot.agent.settings import model as settings
 from awgbot.common import conflayout
+from awgbot.core.iface import conf as iface_conf
+from awgbot.core.iface import store as iface_store
+from awgbot.core.link import _res as link_names
 from awgbot.core.link import allow
 from awgbot.proto.errors import RemoteError
 
@@ -64,6 +67,16 @@ def link_reads(text: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def link_named(name: str) -> bool:
+    """Откроет ли служба хоста линк слота с этим именем: иное она не примет, и канала со шлюзом не будет."""
+    return link_names.SLOT_NAME.fullmatch(name) is not None
+
+
+def peer_address(addresses: tuple[str, ...], allowed: tuple[str, ...]) -> str | None:
+    """Адрес, с которым пир останется на интерфейсе с адресами `addresses`; `None` — служба хоста его не возьмёт."""
+    return iface_store.peer_ip(iface_conf.nets_of(addresses), allowed)
 
 
 def _files(etc: Path, found: tuple[ModuleDef, ...]) -> Files:

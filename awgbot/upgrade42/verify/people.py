@@ -70,10 +70,13 @@ def codes(s: Seen) -> Iterator[Diff]:
 
 
 def devices(s: Seen) -> Iterator[Diff]:
-    """V-10, V-11. Имя остаётся у всех, кроме пиров, которых сервер не заводил (служебный профиль, закрытого ключа нет)."""
+    """V-10, V-11. Имя остаётся у всех, кроме пиров, которых сервер не заводил (служебный профиль, закрытого ключа нет)
+    и которых сам назвал неизвестными."""
     service = {c["id"] for c in s.was("clients") if c["is_service"] == 1}
     was = s.was("devices")
-    want = [{**d, "name": "" if d["client_id"] in service and d["private_key"] is None else d["name"]} for d in was]
+    auto = {d["id"] for d in was if d["client_id"] in service and d["private_key"] is None
+            and d["name"] == f"Неизвестный пир {d['address']!s}"}
+    want = [{**d, "name": "" if d["id"] in auto else d["name"]} for d in was]
     yield from table(s, 10, "devices", _DEVICE, (tuple(d[c] for c in _DEVICE) for d in want))
     slots = {g["device_id"] for g in s.was("gateways")}
     yield from table(s, 11, "devices", ("id", "is_gateway"),

@@ -20,6 +20,7 @@ from .settings import ETC
 AWG_STATE: Final = f"{ETC}/awg.state"
 FEEDS: Final = "/var/lib/awg-bot/lan-feeds.json"
 OWN_WAS: Final = "/etc/dnsmasq.d"
+OWN_KEPT: Final = "/var/lib/awg-gw/restore"              # здесь 4.2.0 держит их при выключенном VPN-транзите
 OWN_NOW: Final = "/etc/awg-gw/dns/conf.d"
 OWN: Final = ("awg-gw-vpn-user.conf", "awg-gw-ru-user.conf")
 SIDE: Final = "/root/gw-{}.conf"                         # сторона шлюза, выданная сервером, — по имени линка
@@ -66,7 +67,7 @@ def feeds(tree: Tree, at: str) -> Out | None:
 
 def own_lists(tree: Tree) -> tuple[Out, ...]:
     """Свои списки шлюза — байт в байт: их отпечаток переезжает вместе с ними, и пустое место сошло бы за правку человека.
-    При выключенном VPN-транзите 4.2.0 держит их в `/var/lib/awg-gw/restore`: там они и остаются, 5.0.0 берёт их при включении оттуда же."""
+    Лежащие в `OWN_KEPT` там и остаются, 5.0.0 берёт их при включении оттуда же."""
     found = ((name, tree.raw(f"{OWN_WAS}/{name}")) for name in OWN)
     return tuple(Out(f"{OWN_NOW}/{name}", body, mode=0o644) for name, body in found if body is not None)
 

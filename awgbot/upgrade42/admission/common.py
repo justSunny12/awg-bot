@@ -6,7 +6,7 @@ from typing import Callable, Final, Iterator
 
 from .. import check
 from ..catalog import files as known
-from ..rules.files import OWN, OWN_WAS
+from ..rules.files import OWN, OWN_KEPT, OWN_WAS
 from ..rules.settings import Settings, required_v6, settings
 from ..site import DATA, DB, Site
 from ..source import host
@@ -22,6 +22,8 @@ DNS: Final = "dnsmasq.service"
 PLUMBING: Final = "awg-link-gw.service"
 UNITS: Final = (BOT, DNS, PLUMBING, host.FW_TRIAL)     # о них установщик спрашивает systemd перед допуском
 CODE: Final = "/opt/awg-bot"
+_RESET_DAY: Final = "app.scheduler.monthly_reset_day"
+RESET_DAYS: Final = range(1, 29)                        # дни сброса трафика, которые знает 5.0.0
 KERNEL_TABLES: Final = frozenset({253, 254, 255})      # default, main, local: их номера фиче не отдать
 # место под 5.0.0, которого у 4.2.0 нет: стоящее там — чужое, а шаг переключения лёг бы поверх
 _PLACES: Final = ("/etc/awg-bot/agent", "/etc/awg-bot/core", "/etc/awg-bot/bot", "/etc/awg-gw/dns")
@@ -67,14 +69,22 @@ def conf(a: About) -> Iterator[str]:
     yield from required_v6(a.site.conf, a.site.role)
     yield from (path for path in known.unknown(a.site.tree, a.site.role)
                 if path.startswith(f"{DATA}/") or path.rstrip("/") in _PLACES)
-    if a.site.role == "gateway":
-        yield from _own_lists(a)
+    yield from _own_lists(a) if a.site.role == "gateway" else _reset_day(a)
+
+
+def _reset_day(a: About) -> Iterator[str]:
+    """29–31-го числа 5.0.0 не сбрасывает: взяла бы первое и сбросила бы трафик всем в день переноса."""
+    day = a.site.conf.get(_RESET_DAY)
+    if day is not None and str(day) not in map(str, RESET_DAYS):
+        yield _RESET_DAY
 
 
 def _own_lists(a: About) -> Iterator[str]:
-    """Отпечаток своих списков без самих файлов сошёл бы за «человек удалил всё»."""
+    """Отпечаток своих списков без самих файлов сошёл бы за «человек удалил всё». При выключенном VPN-транзите 4.2.0
+    держит их в `OWN_KEPT`, и 5.0.0 возьмёт их оттуда."""
     if list(a.state.of("gw_own_fp")):
-        yield from (f"{OWN_WAS}/{n}" for n in OWN if a.site.tree.raw(f"{OWN_WAS}/{n}") is None)
+        yield from (f"{OWN_WAS}/{n}" for n in OWN
+                    if all(a.site.tree.raw(f"{where}/{n}") is None for where in (OWN_WAS, OWN_KEPT)))
 
 
 def table(value: object, spare: int = 0) -> bool:
@@ -84,8 +94,11 @@ def table(value: object, spare: int = 0) -> bool:
 
 
 def recovery(a: About) -> Iterator[str]:
-    """Есть ли куда вернуться. Во втором допуске бот уже остановлен нами."""
+    """Есть ли куда вернуться. Во втором допуске бот остановлен нами и стоять обязан: запущенный снова писал бы в базу,
+    которую уже переносят."""
     unit = a.units[BOT]
+    if a.built and (unit.active not in ("inactive", "failed") or unit.pid):
+        yield "started"
     if unit.enabled != "enabled" or not unit.path or (not a.built and unit.active != "active"):
         yield BOT
     if not a.site.tree.is_dir(CODE):

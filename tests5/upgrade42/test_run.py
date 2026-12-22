@@ -130,6 +130,7 @@ def test_what_was_agreed_to_is_counted_apart(at_host, tmp_path):
     h.setting("ssh_allow: []", 'ssh_allow: ["2001:db8::1"]')
     h.put("/etc/awg-bot/conf/mine.yaml", "colour: blue\n")
     move(h, out)
+    assert "вход открыт любому адресу IPv4" in (out / "report.txt").read_text()
     was = (out / "counts").read_text()
     assert dict(x.split("=") for x in was.splitlines()) == {
         "same_code": "0", "settings_changed": "1", "settings_unknown": "1", "ssh_closed": "1", "hand_lines": "0", "slot_1": "1", "slot_2": "1"}
@@ -145,12 +146,12 @@ def test_lines_added_by_hand_and_peers_out_of_the_base_are_told(at_host, tmp_pat
     assert "уйдут строки" not in move(h, out).text() and "нет в базе" not in move(h, out).text()
     at = next((h.root / AWG.lstrip("/")).glob("*.conf"))
     at.write_text(at.read_text().replace("[Interface]\n", "[Interface]\nPostUp = echo DUMMYSECRET\ntable = off\n", 1)
-                  + "\n[Peer]\nPublicKey = DUMMYHAND=\nAllowedIPs = 10.8.1.250/32\n"
-                  + "\n[Peer]\nPublicKey = DUMMYPROBE=\nAllowedIPs = 169.254.88.7/32\n")
+                  + "\n[Peer]\nPublicKey = DUMMYHAND=\nAllowedIPs = 10.8.1.250/32\nPersistentKeepalive = 25\n"
+                  + "\n[Peer]\nPublicKey = DUMMYPROBE=\nAllowedIPs = 169.254.88.7/32\nEndpoint = 192.0.2.1:1\n")
     text = move(h, out).text()
-    assert f"из {AWG}/{at.name} уйдут строки: PostUp, Table " in text and "DUMMY" not in text
-    assert "нет в базе: 1 " in text, "пир зонда уходит вместе с кворумом"
-    assert "hand_lines=2\n" in (out / "counts").read_text()
+    assert f"из {AWG}/{at.name} уйдут строки: PostUp, Table, PersistentKeepalive " in text and "DUMMY" not in text
+    assert "нет в базе: 1 — встанут в «Устройства без пользователя»" in text, "пир зонда уходит вместе с кворумом"
+    assert "hand_lines=3\n" in (out / "counts").read_text()
 
 
 def test_a_service_that_was_here_before_goes_by_agreement(at_host, tmp_path):

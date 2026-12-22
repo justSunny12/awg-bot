@@ -184,6 +184,8 @@ u42_reserve_drop() {  # u42_reserve_drop РОЛЬ КАТАЛОГ_AWG — ост�
     rm -rf /var/lib/awg-bot-guest /run/awg-bot-guest /run/awg-bot/rsv
     for t in awg_guest awg_quo awg_rsv_guard; do nft delete table inet "$t" 2>/dev/null || true; done
     systemctl daemon-reload || true
+    # пространства имён скрипты 4.2.0 не снимают: их убирал только uninstall
+    for one in awg-guest awg-quo; do if [[ -e "/run/netns/$one" ]]; then ip netns del "$one" 2>/dev/null || true; fi; done
     for one in awgpair awgrsv; do if ip link show "$one" >/dev/null 2>&1; then left="$left $one"; fi; done
     for one in awg-guest awg-quo; do if [[ -e "/run/netns/$one" ]]; then left="$left $one"; fi; done
     for t in awg_guest awg_quo awg_rsv_guard; do if nft list table inet "$t" >/dev/null 2>&1; then left="$left $t"; fi; done

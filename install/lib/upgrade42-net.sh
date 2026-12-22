@@ -41,6 +41,8 @@ u42_route() {  # обвязка РФ-доступа: была — постави
     # файл — данные, а не код: только свои имена и только слова по форме
     for name in CLIENT_SUBNET CLIENT_DNS_ADDR CLIENT_DNS2_ADDR ADMIN_DNS AWG_IF; do
         value="$(sed -n "s/^$name=//p" "$file")" || value=""
+        # второй адрес DNS служба хоста называет, только когда он задан
+        if [[ "$name" == "CLIENT_DNS2_ADDR" && -z "$value" ]]; then continue; fi
         U42_WHY="служба хоста не назвала $name для обвязки"
         [[ "$value" =~ ^[A-Za-z0-9][A-Za-z0-9_./-]*$ ]] || return 1
         say+=("$name=$value")

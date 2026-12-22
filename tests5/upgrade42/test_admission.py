@@ -6,14 +6,17 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 
 import pytest
 
 from awgbot.agent.slots.model import GATEWAYS_MAX
+from awgbot.agent.traffic.model import RESET_DAY
 from awgbot.core.route import model as route
 from awgbot.upgrade42 import admission
 from awgbot.upgrade42.__main__ import REFUSED, main
 from awgbot.upgrade42.admission import common, server
+from awgbot.upgrade42.rules.files import OWN, OWN_KEPT
 from awgbot.upgrade42.source import dnsmasq, host, interfaces
 from awgbot.upgrade42.source.env import ENV
 from awgbot.upgrade42.source.transactions import DATA, GW
@@ -91,6 +94,14 @@ def awg_state(text: str):
     return put(interfaces.AWG_STATE, text)
 
 
+def peer(public: str, allowed: str, to: str = "awg0"):
+    """Пир, дописанный в файл интерфейса руками."""
+    def do(h: Host) -> None:
+        at = h.root / f"{AWG[1:]}/{to}.conf"
+        at.write_text(at.read_text() + f"\n[Peer]\nPublicKey = {public}\nAllowedIPs = {allowed}\n")
+    return do
+
+
 DEVICE = "SELECT id FROM devices WHERE private_key IS NOT NULL ORDER BY id LIMIT 1"
 SERVER = {
     "fw_trial": (unit(awg_bot_fw_rollback=("active", "", 0)), "fw_trial", (host.FW_TRIAL,)),
@@ -123,6 +134,14 @@ SERVER = {
                     ("app.awg.migration_interface",)),
     "slot_name": (lambda h: h.sql("UPDATE gateways SET link_if = 'awglink9' WHERE id = 2"), "iface", ("slot:2",)),
     "slot_number": (lambda h: h.sql("UPDATE gateways SET id = 16, link_if = 'awglink16' WHERE id = 2"), "iface", ("slot:16",)),
+    "slot_named": (lambda h: (setting('gw_interface: "" ', 'gw_interface: "vpnlink" ')(h),
+                              h.sql("UPDATE gateways SET link_if = 'vpnlink' WHERE id = 1")), "iface", ("link:vpnlink",)),
+    "peer_wide": (peer("WIDEWIDEKEY=", "10.8.1.250/32, 192.168.7.0/24"), "iface", ("peer:awg0/WIDEWIDE",)),
+    "peer_two_lines": (peer("LINES2=", "10.8.1.250/32\nAllowedIPs = 192.168.7.0/24"), "iface", ("peer:awg0/LINES2=",)),
+    "peer_outside": (peer("OUTSIDE=", "10.77.0.2/32"), "iface", ("peer:awg0/OUTSIDE=",)),
+    "peer_empty": (peer("NOTHING=", ""), "iface", ("peer:awg0/NOTHING=",)),
+    "reset_day": (setting("monthly_reset_day: 1 ", "monthly_reset_day: 29 "), "conf", ("app.scheduler.monthly_reset_day",)),
+    "reset_day_word": (setting("monthly_reset_day: 1 ", "monthly_reset_day: last "), "conf", ("app.scheduler.monthly_reset_day",)),
     "slot_first": (setting('gw_interface: "" ', 'gw_interface: "awglink7" '), "iface", ("slot:1",)),
     "dns_foreign": (lambda h: h.listen((RESOLVER, "named", 9)), "dns_busy", (f"{RESOLVER} named",)),
     "dns_any": (lambda h: h.listen(("0.0.0.0", "named", 9)), "dns_busy", ("0.0.0.0 named",)),
@@ -261,8 +280,59 @@ def test_a_peer_added_by_hand_may_already_be_gone(at_host):
     h = at_host("users")
     (number,) = h.sql_one(DEVICE)
     h.sql(f"UPDATE devices SET public_key = 'DUMMYgone=' WHERE id = {number}")
+    h.iface("awg0", [])
+    h.sql(f"UPDATE devices SET private_key = NULL WHERE id <> {number}")
     assert only(h) == ("iface", (f"device:{number}",))
     h.sql(f"UPDATE devices SET private_key = NULL WHERE id = {number}")
+    assert codes(h) == []
+
+
+def test_a_stranger_stays_only_on_an_address_of_his_own(at_host):
+    """5.0.0 оставит на интерфейсе и чужой пир, но адрес устройства ему не отдаст, а на двоих один адрес не делит."""
+    h = at_host("users")
+    peer("DUMMYone=", "10.8.1.250/32")(h)
+    peer("DUMMYprobe=", "169.254.88.7/32, 169.254.88.8/32")(h)
+    assert codes(h) == [], "свободный адрес; зонды уйдут раньше сами"
+    (address,) = h.sql_one("SELECT address FROM devices ORDER BY id LIMIT 1")
+    peer("DUMMYtwo=", f"{address}/32")(h)
+    peer("DUMMYsame=", "10.8.1.250/32")(h)
+    assert only(h) == ("iface", ("peer:awg0/DUMMYtwo", "peer:awg0/DUMMYsam"))
+
+
+def test_devices_that_swapped_addresses_in_the_file_are_no_strangers(at_host):
+    """Пиры устройств 5.0.0 сверяет с базой сама."""
+    h = at_host("users")
+    con = sqlite3.connect(h.db)
+    keys = [k for (k,) in con.execute("SELECT public_key FROM devices ORDER BY id")]
+    con.close()
+    h.iface("awg0", keys[::-1])
+    assert codes(h) == []
+
+
+@pytest.mark.parametrize("day, code", [("1", []), ("28", []), ("'28'", []), ("", []), ("0", ["conf"]), ("31", ["conf"])])
+def test_the_day_of_the_reset_is_one_the_product_knows(at_host, day, code):
+    h = at_host("users")
+    h.setting("monthly_reset_day: 1 ", f"monthly_reset_day: {day} ")
+    assert codes(h) == code
+
+
+def test_own_lists_kept_aside_are_not_lost_ones(at_host):
+    """При выключенном VPN-транзите 4.2.0 сама убирает их из каталога dnsmasq."""
+    h = at_host("gateway_host")
+    h.key("gw_own_fp", "ab" * 32)
+    one, two = OWN
+    h.put(f"{OWN_KEPT}/{one}", "")
+    assert only(h) == ("conf", (f"{dnsmasq.D}/{two}",))
+    h.put(f"{OWN_KEPT}/{two}", "")
+    assert codes(h) == []
+
+
+@pytest.mark.parametrize("name, files", [
+    ("users", ("lan-feeds.tmp", "routing-tun_domains.tmp", "routing-home_domains.tmp", ".tz-adopted")), ("gateway_host", (".tz-adopted",))])
+def test_scraps_of_the_old_release_are_not_strangers(at_host, name, files):
+    h = at_host(name)
+    for one in files:
+        h.put(f"{DATA}/{one}", "x")
     assert codes(h) == []
 
 
@@ -351,6 +421,16 @@ def test_the_second_time_the_bot_is_stopped_by_us(at_host):
     assert codes(h) == ["recovery"] and codes(h, BUILT) == []
 
 
+@pytest.mark.parametrize("bot", [("active", "enabled", 600), ("activating", "enabled", 0), ("inactive", "enabled", 600)])
+def test_a_bot_started_again_midway_is_a_refusal(at_host, bot):
+    """Работая, он писал бы в базу, которую уже переносят, и записанное пропало бы молча."""
+    h = at_host("users")
+    h.systemd(awg_bot=bot)
+    assert [(r.code, r.what) for r in verdict(h, BUILT).refusals] == [("recovery", ("started",))]
+    h.systemd(awg_bot=("failed", "enabled", 0))
+    assert codes(h, BUILT) == []
+
+
 @pytest.fixture
 def disks(monkeypatch):
     """Свободно на файловых системах: путь → (номер, байт)."""
@@ -368,6 +448,7 @@ def test_space_is_added_up_where_the_disk_is_one(at_host, disks):
     code, (what,) = only(h)
     path, lacks = what.split()
     assert (code, path) == ("space", "/var/lib") and 10 < int(lacks) < 20
+    h.systemd(awg_bot=("inactive", "enabled", 0))
     assert codes(h, BUILT) == [], "окружение и копия уже лежат"
 
 
@@ -378,13 +459,16 @@ def test_the_double_counts_what_it_holds_and_not_what_stays(at_host, disks):
         h.put(stays, "x" * 12 * MB)
     assert codes(h) == []
     h.put(f"{BUILT}/a", "x" * 12 * MB)
-    assert codes(h) == ["space"] and codes(h, BUILT) == []
+    assert codes(h) == ["space"]
+    h.systemd(awg_bot=("inactive", "enabled", 0))
+    assert codes(h, BUILT) == []
 
 
 # ── числа продукта ──────────────────────────────────────────────────────────
 
 def test_limits_are_those_of_the_product():
     assert server.SLOTS == GATEWAYS_MAX.limits.hi == route.LAN_SLOT_MAX
+    assert (common.RESET_DAYS[0], common.RESET_DAYS[-1]) == (RESET_DAY.limits.lo, RESET_DAY.limits.hi)
     assert server.TABLE_SPARE == route.SLOT_MAX and common.KERNEL_TABLES == route.KERNEL_TABLES
 
 

@@ -119,6 +119,17 @@ def test_values_the_product_has_no_word_for_are_changed(leaf, value, want, fate,
     assert (at(seen(got), leaf), got.fates[leaf], got.closed) == (want, fate, closed)
 
 
+@pytest.mark.parametrize("leaf, empty, own", [
+    ("app.routing.lists_home_urls", [], ["https://a.example/x"]), ("app.routing.link_ports", [], [443]),
+    ("app.routing.link_cidrs", None, ["10.99.99.0/30"]), ("app.awg.protocol_id", "", "amnezia-awg")])
+def test_an_empty_value_that_meant_the_default_is_left_to_the_default(leaf, empty, own):
+    """5.0.0 приняла бы пустое всерьёз: ни списков РФ-доступа, ни порта новому шлюзу, ни имени протокола в ссылках."""
+    got = settings(conf({leaf: empty}), "server")
+    assert got.files == () and got.fates == {leaf: "changed"}
+    kept = settings(conf({leaf: own}), "server")
+    assert at(seen(kept), leaf) == own and kept.fates == {leaf: "moved"}
+
+
 @pytest.mark.parametrize("leaf", ["app.client_config.dns1", "app.client_config.dns2"])
 def test_a_resolver_on_ipv6_gives_way_to_the_default(leaf):
     got = settings(conf({leaf: "2001:db8::53"}), "server")

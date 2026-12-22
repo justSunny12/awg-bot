@@ -95,6 +95,7 @@ def test_every_form_agrees(made, name, keys):
 def test_a_window_and_changed_settings_agree(made):
     def prepare(h):
         h.setting("ssh_allow: []", 'ssh_allow: ["2001:db8::1", "192.0.2.7"]')
+        h.setting('protocol_id: "amnezia-awg2"', 'protocol_id: ""')
         h.put("/etc/awg-bot/conf/mine.yaml", "colour: blue\napi_token: DUMMY\n")
         h.put("/etc/awg-bot/awg.state", "AWG_GENERATION_APPLIED=2\nAWG_GENERATION_TARGET=3\n")
         h.put("/var/lib/awg-bot/lan-feeds.json", json.dumps({"hash": "ab" * 32, "domains": "a", "nets": "", "fetched_at": ISO}))

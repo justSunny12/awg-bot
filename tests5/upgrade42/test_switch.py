@@ -57,8 +57,10 @@ def test_a_refusal_stops_everything_and_leaves_its_reason(box, how, why):
 def test_the_new_code_replaces_the_old_one_whole(box):
     for path in ("awgbot/old.py", ".hidden", "install/x.sh", ".venvs/old/keep", ".u42-code/awgbot/new.py", ".u42-code/awg-bot.sh", ".u42-code/.dot"):
         box.put(f"/opt/awg-bot/{path}", path)
-    assert box.run(f'U42_ENV="{box.root}{ENV}"; _u42_code_in\n')[0] == 0
     at = box.at("/opt/awg-bot")
+    (at / ".venvs").chmod(0o700)
+    assert box.run(f'U42_ENV="{box.root}{ENV}"; _u42_code_in\n')[0] == 0
+    assert (at / ".venvs").stat().st_mode & 0o777 == 0o755, "окружение читают пользователи частей, а не только root"
     assert sorted(str(p.relative_to(at)) for p in at.rglob("*") if p.is_file()) == [".dot", ".venvs/old/keep", "awg-bot.sh", "awgbot/new.py"]
     assert os.readlink(at / "venv") == str(box.at(ENV)) and os.access(at / "awg-bot.sh", os.X_OK)
     assert os.readlink(box.at("/usr/local/bin/awg-bot")) == str(at / "awg-bot.sh")
@@ -100,7 +102,8 @@ ROUTING = "# head\nCLIENT_SUBNET=10.8.1.0/24\nCLIENT_DNS_ADDR=10.8.1.1\nCLIENT_D
 
 @pytest.mark.parametrize("unit, text, code, runs", [
     (True, ROUTING, 0, ["--apply", "--install-unit"]), (False, ROUTING, 0, []),
-    (True, ROUTING.replace("awg0", "$(id)"), 1, []), (True, ROUTING.replace("ADMIN_DNS=10.77.0.1\n", ""), 1, [])])
+    (True, ROUTING.replace("awg0", "$(id)"), 1, []), (True, ROUTING.replace("CLIENT_DNS2_ADDR=10.8.1.1\n", ""), 0, ["--apply", "--install-unit"]),
+    (True, ROUTING.replace("CLIENT_DNS2_ADDR=10.8.1.1", "CLIENT_DNS2_ADDR=$(id)"), 1, []), (True, ROUTING.replace("ADMIN_DNS=10.77.0.1\n", ""), 1, [])])
 def test_the_routing_gets_the_values_of_the_host_service(box, unit, text, code, runs):
     box.script("routing-host-setup.sh")
     box.put("/etc/awg-bot/core/routing.env", text)
@@ -109,6 +112,7 @@ def test_the_routing_gets_the_values_of_the_host_service(box, unit, text, code, 
     assert box.run("u42_route\n")[0] == code
     said = box.calls()
     assert [ln.split()[1] for ln in said.splitlines() if "setup.sh" in ln] == runs
+    assert said.count("CLIENT_DNS2_ADDR=") == (len(runs) if "DNS2" in text else 0), "нет — значит, не названо и пустым"
     assert said.count("DNS_TAKEOVER=1") == bool(runs) and said.count("AWG_IF=awg0") == len(runs)
 
 

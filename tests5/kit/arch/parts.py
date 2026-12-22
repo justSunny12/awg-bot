@@ -230,6 +230,7 @@ TARGET: Final = "awgbot.upgrade42.target"
 TARGET_TAKES: Final = frozenset({
     "awgbot.agent.roles", "awgbot.agent.roles.server", "awgbot.agent.roles.gateway", "awgbot.agent.settings.model",
     "awgbot.agent.kernel.events.Queue", "awgbot.core.link.allow",     # конфиг линка прочтёт ли служба хоста — её же разбором
+    "awgbot.core.link._res", "awgbot.core.iface.conf", "awgbot.core.iface.store",      # откроет ли линк и возьмёт ли пира — её же правилом
     *(f"awgbot.agent.kernel.{m}" for m in ("clock", "conf", "db", "events", "host", "migrate", "schedrun", "schema", "state", "wiring"))})
 
 

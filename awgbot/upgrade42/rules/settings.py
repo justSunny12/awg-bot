@@ -33,6 +33,8 @@ _HOST: Final = ("app.role", "app.awg.conf_dir", "app.routing.dnsmasq_conf", "app
 _SECRET: Final = re.compile(r"password|token|secret|key|passphrase", re.IGNORECASE)
 _DNS: Final = ("app.client_config.dns1", "app.client_config.dns2")
 _ALLOW: Final = "app.firewall.ssh_allow"
+# пустое значение 4.2.0 читала как умолчание, а 5.0.0 — как «ничего»: листа нет — умолчание то же
+_EMPTY: Final = ("app.routing.lists_home_urls", "app.routing.link_ports", "app.routing.link_cidrs", "app.awg.protocol_id")
 
 
 class Settings(NamedTuple):
@@ -56,10 +58,11 @@ def _v6(value: object) -> bool:
 
 
 def _changed(leaf: str, value: Leaf) -> tuple[bool, Leaf]:
-    """Значение для 5.0.0 и писать ли лист вообще: IPv6 ей не нужен, слова «никогда» в расписании у неё нет."""
+    """Значение для 5.0.0 и писать ли лист вообще: IPv6 ей не нужен, слова «никогда» в расписании у неё
+    нет, пустое она умолчанием не считает."""
     if leaf == "updates.poll_schedule" and str(value).lower() == "never":
         return True, "month"
-    if leaf in _DNS and _v6(value):
+    if (leaf in _DNS and _v6(value)) or (leaf in _EMPTY and not value):
         return False, None
     if leaf == _ALLOW and isinstance(value, list):
         return True, [v for v in value if not _v6(v)]

@@ -209,6 +209,7 @@ _u42_code_in() {  # код — на место прежнего; сам awg-bot.
     rm -f "${INSTALL_DIR:?}/.awg-bot-installer-tmp" "${INSTALL_DIR:?}/awg-bot.tgz" "${INSTALL_DIR:?}/awg-bot.tgz.sig"
     chmod +x "$INSTALL_DIR/awg-bot.sh"
     install_dir_open
+    chmod 0755 "$INSTALL_DIR/.venvs"        # поставленный с umask 077 закрыт, а окружение читают пользователи частей
     venv_switch "$U42_ENV"
     ln -sfn "$INSTALL_DIR/awg-bot.sh" "$SELF_LINK"
 }
@@ -218,8 +219,8 @@ _u42_files_in() {
     local -a gone=("${ETC_DIR:?}/env" "${ETC_DIR:?}/conf" "${DATA_DIR:?}/reserve" "${DATA_DIR:?}/quorum")
     for name in bot.db bot.db-wal bot.db-shm bot.db-journal installed-digest lan-feeds.json update-guard update-ok \
                 update-rolled-back update-running update-hold update-guard.lock restore-done.json restore-failed.json \
-                .restore-prune .preflight_write_test routing-tun_domains.lst routing-home_domains.lst routing-domains.lst \
-                routing-subnets.lst; do
+                .restore-prune .preflight_write_test .tz-adopted lan-feeds.tmp routing-tun_domains.lst routing-tun_domains.tmp \
+                routing-home_domains.lst routing-home_domains.tmp routing-domains.lst routing-subnets.lst; do
         gone+=("${DATA_DIR:?}/$name")
     done
     if [[ "$U42_ROLE" == "gateway" ]]; then
@@ -267,7 +268,7 @@ _u42_units_in() {
 }
 
 _u42_ready() {  # 0 — таблицы 5.0.0 в ядре, значения обвязки названы, агент отвечает
-    local t rc=0
+    local t
     local -a tables=(awg_bot_guard)
     # таблицу блокировок 5.0.0 ставит, только когда есть кого закрыть
     if [[ "$U42_ROLE" == "server" && -n "$(u42_host BLOCKED)" ]]; then tables+=(awg_bot_drop); fi
@@ -275,8 +276,8 @@ _u42_ready() {  # 0 — таблицы 5.0.0 в ядре, значения об�
     elif [[ -f /etc/systemd/system/awg-bot-routing.service && ! -s "$CORE_CONF/routing.env" ]]; then return 1; fi
     for t in "${tables[@]}"; do nft list table inet "$t" >/dev/null 2>&1 || return 1; done
     [[ -S "$AGENT_SOCK" ]] || return 1
-    cli_tool status --tree "$(tree_version "$INSTALL_DIR")" >/dev/null 2>&1 || rc=$?
-    [[ "$rc" -ne 3 ]]                                       # 3 — агент не принимает команд
+    # только 0: отказ агента и упавшая команда отвечают одним кодом
+    cli_tool status --tree "$(tree_version "$INSTALL_DIR")" >/dev/null 2>&1
 }
 
 _u42_up() {

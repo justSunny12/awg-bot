@@ -93,6 +93,11 @@ class Kernel:
     def left(self) -> dict[str, list[str]]:
         return {c: [ln.split(" ", 2)[2] for ln in (self.state / "ipt" / c).read_text().splitlines()[1:]] for c in OURS}
 
+    def gone_with(self, call: str, path: Path) -> None:
+        """Вызов `ip`, который и правда убирает."""
+        at = self.bin / "ip.body"
+        at.write_text(f'case "$*" in "{call} "*) rm -f "{path}" ;; esac\n{at.read_text()}')
+
     def calls(self) -> list[str]:
         at = self.state / "calls"
         return at.read_text().replace(str(self.root), "").splitlines() if at.exists() else []
@@ -251,6 +256,19 @@ def test_what_the_reserve_left_goes_by_the_scripts_of_the_old_version(kernel):
         "quorum-probe --wipe", "reserve-zone --teardown", "reserve-zone --wipe", "reserve-pair --rollback"]
     assert [c for c in said if "rule del" in c] == ["ip -4 rule del pref 151 from 10.8.1.9 iif awgpair lookup 151"]
     assert not kernel.at(f"{AWG}/awgpair.conf").exists()
+
+
+def test_the_empty_shell_of_the_guest_goes_too(kernel):
+    """Скрипты 4.2.0 пространство имён оставляют до перезагрузки: с ним перенос отказывал бы и при повторе."""
+    reserve(kernel)
+    shell = kernel.at("/run/netns/awg-guest")
+    shell.parent.mkdir(parents=True)
+    shell.touch()
+    code, said = kernel.run(f'u42_reserve_drop server "{kernel.root}{AWG}"')
+    assert code == 1 and said == "WHY остатки резерва не убраны: awg-guest"
+    kernel.gone_with("netns del", shell)
+    assert kernel.run(f'u42_reserve_drop server "{kernel.root}{AWG}"') == (0, "OK") and not shell.exists()
+    assert "ip netns del awg-guest" in kernel.calls() and "ip netns del awg-quo" not in kernel.calls()
 
 
 def test_the_gateway_wipes_its_own_probes_too(kernel):

@@ -6,6 +6,7 @@ from typing import Final, Iterator
 
 from awgbot.proto.types import bot_token
 
+from .. import target
 from ..site import Site
 from ..source import host, interfaces
 from ..source.env import ENV
@@ -17,6 +18,7 @@ from .frame import Check, Code
 SLOTS: Final = 15                                       # слотов с локальной сетью у 5.0.0
 TABLE_SPARE: Final = 30                                 # за номером таблицы — по одной на слот
 _GEN_MAX: Final = 1000
+_KEY_SHOWN: Final = 8                                   # знаков открытого ключа: пира по ним узнают
 _PREFIX: Final = re.compile(r"(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?!$)|$)){3}", re.ASCII)
 
 
@@ -80,6 +82,21 @@ def _window(a: About, found: Server, main: Iface | None) -> Iterator[str]:
             yield f"{found.window.path}: PrivateKey"
 
 
+def _peers(a: About, found: Server) -> Iterator[str]:
+    """Пиры, которых 5.0.0 на интерфейсе не оставит: взять она может только один свой `/32`, а у пира вне базы он ещё и
+    должен быть свободен. Без них не сошлось бы и число пиров после переключения."""
+    taken = {str(d["address"]): str(d["public_key"]) for d in a.base.rows("devices", ("address", "public_key"))}
+    known = set(taken.values())
+    for one in found.own():
+        name = one.path.rpartition("/")[2].removesuffix(".conf")
+        for peer in one.peers:
+            if peer.probe():
+                continue
+            address = target.peer_address(one.addresses, peer.allowed)
+            if address is None or (peer.public not in known and taken.setdefault(address, peer.public) != peer.public):
+                yield f"peer:{name}/{peer.public[:_KEY_SHOWN]}"
+
+
 def iface(a: About) -> Iterator[str]:
     """Интерфейсы, поколение и линки: настройки, файлы и база об одном и том же."""
     found = interfaces.server(a.site.conf, a.base, a.site.tree)
@@ -89,11 +106,14 @@ def iface(a: About) -> Iterator[str]:
     yield from _window(a, found, found.main)
     if found.main and (found.window or not found.window_name):      # без файла «нет пира» у каждого устройства
         yield from (f"device:{n}" for n in found.strays)
+        yield from _peers(a, found)
     for slot in found.slots:
         # обвязки маршрутизации нет — имя линка первого слота настройкой не названо
         link = (found.gw_interface or interfaces.LINK_IF) if slot.id == 1 else f"{interfaces.LINK_IF}{slot.id}"
         if not 1 <= slot.id <= SLOTS or slot.link_if != link:
             yield f"slot:{slot.id}"
+        elif not target.link_named(slot.link_if):
+            yield f"link:{slot.link_if}"
 
 
 def waiting(a: About) -> tuple[str, ...]:

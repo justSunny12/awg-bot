@@ -93,7 +93,8 @@ install() {{ echo "DO install ${{*:1:6}} ${{*: -1}}"; cp "${{@: -2:1}}" "${{@: -
 DATA = "/var/lib/awg-bot"
 SERVER_GONE = ("/etc/awg-bot/env", "/etc/awg-bot/conf/app.yaml", *(f"{DATA}/{n}" for n in (
     "bot.db-wal", "bot.db-shm", "reserve/x", "quorum/x", "update-guard", "lan-feeds.json", "restore-done.json",
-    "routing-tun_domains.lst", "routing-domains.lst", "routing-subnets.lst")))
+    "routing-tun_domains.lst", "routing-domains.lst", "routing-subnets.lst", "lan-feeds.tmp", "routing-tun_domains.tmp",
+    "routing-home_domains.tmp", ".tz-adopted")))
 GATEWAY_GONE = (*(f"/etc/awg-gw/{n}" for n in ("uplink.pending", "link.txn", "rekey.next", "join.json")),
                 *(f"/var/lib/awg-gw/{n}" for n in ("uplink-pin.json", "quorum/x", "rollback/x")), f"{AWG}/awglink.conf.before")
 KEPT = (f"{DATA}/backups/a.enc", "/etc/awg-gw/firewall.env", "/var/lib/awg-gw/own-lists", f"{AWG}/awglink.conf", "/etc/awg-bot/core/awg-state")
@@ -174,18 +175,20 @@ def sock(tmp_path_factory, monkeypatch):
 
 
 @pytest.mark.parametrize("role, tables, there, rc, unit, env, shut, code", [
-    ("server", BOTH, True, 0, False, "", SHUT, 0), ("server", BOTH, True, 1, False, "", SHUT, 0), ("server", BOTH, True, 3, False, "", SHUT, 1),
+    ("server", BOTH, True, 0, False, "", SHUT, 0), ("server", BOTH, True, 1, False, "", SHUT, 1), ("server", BOTH, True, 3, False, "", SHUT, 1),
+    ("server", BOTH, True, 137, False, "", SHUT, 1),
     ("server", BOTH, False, 0, False, "", SHUT, 1), ("server", "awg_bot_guard", True, 0, False, "", SHUT, 1),
     ("server", "awg_bot_guard", True, 0, False, "", "", 0), ("server", "awg_bot_drop", True, 0, False, "", "", 1),
     ("server", BOTH, True, 0, True, "", "", 1), ("server", BOTH, True, 0, True, "AWG_IF=awg0\n", "", 0),
     ("gateway", "awg_gw_guard", True, 0, False, "", "", 0), ("gateway", BOTH, True, 0, False, "", "", 1)])
 def test_ready_is_the_tables_the_values_and_an_agent_that_answers(box, sock, role, tables, there, rc, unit, env, shut, code):
-    """Таблицы блокировок нет, пока некого закрывать: ждать её тогда — отказать в переносе исправному серверу."""
+    """Таблицы блокировок нет, пока некого закрывать: ждать её тогда — отказать в переносе исправному серверу. Упавшая или
+    убитая команда — не ответ агента."""
     box.put(f"{U42}/stage/host", shut)
     if unit:
         box.put(f"{UNITS}/awg-bot-routing.service", "x")
     box.put("/etc/awg-bot/core/routing.env", env)
-    assert box.run(READY.format(sock=sock if there else f"{sock}.no", tables=tables, rc=rc, role=role))[0] == code
+    assert bool(box.run(READY.format(sock=sock if there else f"{sock}.no", tables=tables, rc=rc, role=role))[0]) is bool(code)
 
 
 @pytest.mark.parametrize("start, after, code, asked", [(0, 3, 0, 3), (0, 99, 1, 5), (1, 1, 1, 0)])
