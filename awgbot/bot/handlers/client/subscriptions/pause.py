@@ -7,8 +7,9 @@
 
 Код выпускает второе действие — после паузы, если выйти из неё письмом можно (`resume_where`, прочитан до паузы).
 Экран выбора в этом случае не предупреждал, что бот станет недоступен, поэтому несостоявшийся код молчанием не
-кончается: пауза стоит, и человеку говорится, что письмом её не снять. Повтор доставки того же нажатия кода второй раз
-не показывает — и отказом это не считается. Сообщение с кодом — со «Скрыть» и, как все такие, живёт до суток.
+кончается: пауза стоит, и человеку говорится, что письмом её не снять. Так же — когда ответ о паузе потерялся (агент
+её записал, а человек увидел «нет ответа» и повторил): своя пауза уже идёт — вместе с отказом выпускается и код.
+Сообщение с кодом — со «Скрыть» и, как все такие, живёт до суток.
 """
 from __future__ import annotations
 
@@ -82,12 +83,20 @@ async def _code(bot: Bot, chat: int, link: Link, profile: int, where: ResumeWher
     try:
         text = words.emergency_code(str(where.address), str(await common.api(link).resume_code(profile)))
     except RemoteError as e:
-        kind = errors.kind_of(e)
-        errors.note(e, kind)
-        if kind == "shown":
-            return
+        errors.note(e, errors.kind_of(e))
         text = words.CODE_FAILED
     await bot.send_message(chat, text, reply_markup=hide_only())
+
+
+async def _pause(link: Link, profile: int, days: int) -> Paused | None:
+    """Постановка; поставить нельзя — `None`, прочий отказ — наружу."""
+    try:
+        done: Paused = await common.api(link).pause(profile, days)
+        return done
+    except RemoteError as e:
+        if errors.why(e) != NO_PAUSE:
+            raise
+        return None
 
 
 async def on_ask(cb: CallbackQuery, state: FSMContext, who: Who, db: Db, link: Link, **_: Any) -> None:
@@ -114,20 +123,23 @@ async def on_pick(cb: CallbackQuery, callback_data: PauseCB, state: FSMContext, 
     """Пресет: пауза сразу, экран подписки с итогом на месте, затем код."""
     profile = common.own(who)
     ctx: dict[str, Any] = dict(state=state, who=who, link=link, clock=clock)
+    bot, chat, _ = show.origin(cb)
     try:
         where: ResumeWhere = await link.of(mail_api.Api, "notify.mail").resume_where()
         async with dialog.acting(state, PAUSE, profile):
-            done: Paused = await common.api(link).pause(profile, max(1, int(callback_data.days)))
+            done = await _pause(link, profile, max(1, int(callback_data.days)))
+        now: Sub | None = await common.api(link).get(profile) if done is None else None
     except RemoteError as e:
-        if errors.why(e) != NO_PAUSE:
-            await errors.refused(cb, e, common.GONE)
-            return
-        await state.clear()
-        said, alert = _why(await common.api(link).get(profile))
-        await common.back_to_card(cb, db, said, data, alert=alert, **ctx)
+        await errors.refused(cb, e, common.GONE)
         return
     await state.clear()
-    bot, chat, _ = show.origin(cb)
+    if now is not None:
+        said, alert = _why(now)
+        await common.back_to_card(cb, db, said, data, alert=alert, **ctx)
+        if now.can_resume:
+            await _code(bot, chat, link, profile, where)
+        return
+    assert done is not None
     await show.done_here(cb, db, (common.CARD, 0), data, toast=words.paused_toast(int(done.reserved_days)),
                          note=words.paused_note(clock, done.until), **ctx)
     await _code(bot, chat, link, profile, where)
@@ -155,40 +167,34 @@ async def on_other(cb: CallbackQuery, state: FSMContext, who: Who, db: Db, link:
 
 async def on_days(message: Message, state: FSMContext, who: Who, db: Db, link: Link, clock: Clock,
                   **data: Any) -> None:
-    """Своё число дней: не число или больше счёта — переспрос; иначе пауза и экран подписки новым сообщением."""
+    """Своё число дней: не число или больше счёта — переспрос; иначе пауза и экран подписки новым сообщением. Два числа
+    подряд ставят одну паузу: второе видит диалог уже взятым."""
     profile = common.own(who)
     ctx = dict(data, who=who, link=link, clock=clock)
     await show.keep_input(db, message)
     try:
         sub, where = await _ready(link, profile)
-        if sub.can_pause:
-            days = parse_uint(message.text, 1, int(sub.pause_balance))
-            if days is None:
-                await show.ask_tracked(message, db, words.bad_days(int(sub.pause_balance)))
-                return
-            try:
-                done: Paused = await common.api(link).pause(profile, days)
-            except RemoteError as e:
-                if errors.why(e) != NO_PAUSE:
-                    raise
-                sub = await common.api(link).get(profile)
-            else:
-                context = await state.get_data()
-                await state.clear()
-                await show.back_to_context(message, db, context, state=state, **ctx,
-                                           note=words.paused_note(clock, done.until))
-                if message.bot is not None:
-                    await _code(message.bot, message.chat.id, link, profile, where)
-                return
-        note = await _why_note(link, sub)
+        async with dialog.acting(state, PAUSE, profile) as opened:
+            done: Paused | None = None
+            if sub.can_pause:
+                days = parse_uint(message.text, 1, int(sub.pause_balance))
+                if days is None:
+                    await dialog.reopen(state, opened, PAUSE, profile)
+                    await show.ask_tracked(message, db, words.bad_days(int(sub.pause_balance)))
+                    return
+                done = await _pause(link, profile, days)
+                if done is None:
+                    sub = await common.api(link).get(profile)
+            note = words.paused_note(clock, done.until) if done is not None else await _why_note(link, sub)
     except RemoteError as e:
         if errors.why(e) != NO_PROFILE:
             raise
         await show.gone(message, db, state, ctx)
         return
-    context = await state.get_data()
     await state.clear()
-    await show.back_to_context(message, db, context, state=state, **ctx, note=note)
+    await show.back_to_context(message, db, opened, state=state, **ctx, note=note)
+    if message.bot is not None and (done is not None or sub.can_resume):
+        await _code(message.bot, message.chat.id, link, profile, where)
 
 
 async def on_cancel(cb: CallbackQuery, state: FSMContext, who: Who, db: Db, link: Link, clock: Clock,

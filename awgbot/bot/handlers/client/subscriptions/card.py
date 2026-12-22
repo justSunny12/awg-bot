@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 
 from awgbot.agent.access.model import Who
@@ -80,25 +81,30 @@ async def _screen(ref: int, *, who: Who, link: Link, clock: Clock, **_: Any) -> 
 screens.register(common.CARD, _screen, role=CLIENT)
 
 
-async def on_open(cb: CallbackQuery, who: Who, db: Db, link: Link, clock: Clock, **_: Any) -> None:
-    """«💳 Подписка» главной: экран на месте."""
+async def on_open(cb: CallbackQuery, state: FSMContext, who: Who, db: Db, link: Link, clock: Clock,
+                  **_: Any) -> None:
+    """«💳 Подписка» главной: экран на месте, прежний диалог закрыт."""
     try:
         shown = await parts(link, clock, common.own(who))
     except RemoteError as e:
         await errors.refused(cb, e, common.GONE)
         return
+    await state.clear()
     await show.edit(cb, db, *shown)
     await cb.answer()
 
 
-async def on_note(cb: CallbackQuery, who: Who, db: Db, link: Link, clock: Clock, **_: Any) -> None:
-    """«💳 Подписка» уведомления: его кнопки гаснут, экран — новым живым меню. Экран собирается раньше: отказ
-    оставляет уведомление с кнопкой — повтор нажатия возможен."""
+async def on_note(cb: CallbackQuery, state: FSMContext, who: Who, db: Db, link: Link, clock: Clock,
+                  **_: Any) -> None:
+    """«💳 Подписка» уведомления: его кнопки гаснут, экран — новым живым меню, прежний диалог закрыт: приглашение к
+    вводу погаснет вместе с прежним меню, и число, присланное после, паузу бы не поставило. Экран собирается раньше:
+    отказ оставляет уведомление с кнопкой — повтор нажатия возможен."""
     try:
         shown = await parts(link, clock, common.own(who))
     except RemoteError as e:
         await errors.refused(cb, e, common.GONE)
         return
+    await state.clear()
     bot, chat, mid = show.origin(cb)
     await show.dim(bot, chat, mid)
     await cb.answer()

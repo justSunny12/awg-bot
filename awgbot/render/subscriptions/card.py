@@ -75,8 +75,9 @@ def _status(clock: Clock, f: Facts, now: State) -> str:
 
 
 def _period(clock: Clock, f: Facts, now: State) -> str:
-    """«📅 15.09 → 15.10 12:00 (UTC+5) · ост. 30 дн.»; начала нет — «📅 до …»; без срока — пусто."""
-    if f.end is None:
+    """«📅 15.09 → 15.10 12:00 (UTC+5) · ост. 30 дн.»; начала нет — «📅 до …»; без срока и у истёкшей (конец —
+    в статусе) — пусто."""
+    if f.end is None or now == "expired":
         return ""
     dates = clock.period(f.start, f.end) if f.start else f"до {clock.dt(f.end)}"
     left = f" · ост. {left_brief(f.left_s)}" if now == "active" else ""

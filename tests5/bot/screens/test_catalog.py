@@ -22,7 +22,8 @@ from tests5.bot.screens.kit import catalog
 # без главной «доступ включён, а шлюзов нет»: в 5.0 включить его без шлюзов нельзя; без подписки с накопленным трафиком
 # через шлюзы: экран этот трафик не читает
 TOTAL_4_2 = 1198
-ADDED_5_0 = {"cl.list.held", "cl.main.rf_expired", "cl.main.warned_paused", "cl.sub.unlimited", "cl.sub.blocked"}
+ADDED_5_0 = {"cl.list.held", "cl.main.rf_expired", "cl.main.warned_paused", "cl.sub.unlimited", "cl.sub.blocked",
+             "cl.pause.resume.silent"}
 SCENARIOS = (test_start, test_client_main, test_subscription, test_holder_main, test_admin_main,
              test_profiles_list, test_profile_card, test_profile_edit, test_profile_extend, test_profile_expiring,
              test_profile_create,

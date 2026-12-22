@@ -124,6 +124,8 @@ SHOTS = (
     Shot("cl.pause.resume", "client", (RESUME,), vasya(PHONE, after=_paused), "▶️ Снять паузу", ready=(MAIN, INFO)),
     Shot("cl.pause.resume.admin", "client", (RESUME,), vasya(PHONE, after=_admin_paused),
          "снять паузу администратора — отказ", ready=(MAIN,)),
+    Shot("cl.pause.resume.silent", "client", (RESUME,), vasya(PHONE, after=_admin_silent),
+         "снять тихую паузу администратора — её для пользователя нет", ready=(MAIN,)),
     Shot("cl.pause.resume.none", "client", (RESUME,), ONE, "снять паузу, которой нет — отказ", ready=(MAIN,)),
     Shot("cl.grace.take", "client", (press(GraceCB(action="take", ref=ME).pack()),), vasya(PHONE, after=_soon),
          "«Продли чуток?» на уведомлении — отсрочка"),

@@ -10,7 +10,11 @@ from __future__ import annotations
 import pathlib
 import re
 
+import pytest
+
 import awgbot.agent
+from awgbot.agent.subscription.model import NOT_PAUSED
+from awgbot.proto.errors import ApiError
 from ._make import subscribed
 
 RESUMED = "evt_subscription_resumed"
@@ -32,6 +36,16 @@ def test_the_owner_does_not_get_the_admin_pause_under_a_silent_block(w):
     assert got.pause is None and got.end == got.end_shown
     with w.as_(1):
         assert w.subscription.get(p).pause.mode == "admin_fixed"
+
+
+@pytest.mark.parametrize("days", [5, 0])
+def test_lifting_the_hidden_pause_is_refused_as_no_pause_and_keeps_it(w, days):
+    p, _ = _closed(w, days=days)
+    with w.as_(700), pytest.raises(ApiError) as e:
+        w.subscription.resume(p)
+    assert (e.value.name, e.value.data["why"]) == ("failed", NOT_PAUSED), "отказ выдал владельцу скрытую приостановку"
+    with w.as_(1):
+        assert w.subscription.get(p).pause.mode == ("admin_fixed" if days else "admin_open")
 
 
 def test_the_holder_does_not_get_it_and_sees_the_real_end(w):

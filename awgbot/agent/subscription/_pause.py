@@ -117,8 +117,9 @@ def enter_admin(ctx: Ctx, profile: ProfileId, days: int) -> int:
 
 def leave(ctx: Ctx, profile: ProfileId, *, auto: bool, owner_only: bool = False) -> Resumed | None:
     """Выход из идущей приостановки любого вида; `auto` — по сроку. Конец пересчитывается по фактической
-    длительности; `owner_only` — снимает владелец: приостановку администратора он не снимает. Слов нет:
-    их говорит вызывающий (`said`)."""
+    длительности; `owner_only` — снимает владелец: приостановку администратора он не снимает, а скрытой от него
+    (`blocks.pause_shown`) для него нет — отказ с её именем выдал бы молчащую блокировку. Слов нет: их говорит
+    вызывающий (`said`)."""
     t = time(ctx)
     with ctx.store.tx(immediate=True):
         st = ctx.store.state(profile)
@@ -126,6 +127,8 @@ def leave(ctx: Ctx, profile: ProfileId, *, auto: bool, owner_only: bool = False)
             return None
         mode = st.pause_mode or "user"
         if owner_only and mode != "user":
+            if not ctx.blocks.pause_shown(profile):
+                return None
             raise ApiError("denied", {"why": ADMIN_PAUSE})
         now = t.now()
         since = t.local(st.pause_since)
