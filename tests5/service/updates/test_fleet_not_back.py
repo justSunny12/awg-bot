@@ -141,7 +141,22 @@ def test_an_answer_to_the_revert_of_a_run_changed_by_another_is_silent(make):
     u, store = _after_run(make, minutes=1, run_id="r2")
     _answer(u, "revert_failed", {"c": "revert"})
     assert _told(u) == [], "«не вернулся» о ходе, сменившемся другим"
-    assert store.gw(1)["hold"] is False, "удержание не снято"
+    st = store.gw(1)
+    assert (st["state"], st["hold"]) == ("", False), "неудача отката сменившегося хода осталась в записи"
+
+
+def test_a_gateway_left_newer_by_a_replaced_run_is_led_down_and_told_if_it_stays(make):
+    """Откат из удержания сменившегося хода не удался — шлюз не остаётся молча новее сервера: возврат вслед за ним
+    новым номером; не вернулся и так — слово с кнопкой, один раз."""
+    u, _store = _after_run(make, minutes=1, run_id="r2")
+    _answer(u, "revert_failed", {"c": "revert"})
+    u.st.tick(JOB)
+    [(slot, body)] = u.p.fleet.words("upd_revert")
+    assert slot == 1 and body["id"] != "c1" and body["to"] == "v" + VERSION
+    for _ in range(2):
+        upd_ack(u.st, 1, body, "revert_failed", version=NEWER, why={"c": "revert"})
+        u.st.tick(JOB)
+    assert [e.variant for e in _told(u)] == ["back"], "шлюз новее сервера, а слово не одно"
 
 
 def test_an_answer_reverted_after_the_run_is_silent(make):

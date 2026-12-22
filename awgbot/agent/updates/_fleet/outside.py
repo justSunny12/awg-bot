@@ -24,9 +24,12 @@ GitHub, сервер на нём по базе хотфикса — шлюзов
 (повторённый ход отметит обрыв сам). Пока идёт установка — новых тоже не начинаем. Исключение — сам возврат из удержания
 после отката хода: его шлюз получает сразу, как вышел на связь, никого не ожидая (путь к доказанному состоянию без сети,
 как шаги отката хода, — так же в 4.2.0); сданный — держит очередь, как любая команда. Удержание прошлого хода доводится
-тем же путём: фиксация — `upd_commit`, откат — `upd_revert`; удержание хода, сменившегося другим, — `upd_commit` по
-номеру той команды. Наставший срок повтора у шлюза на выпуске набора или новее его снимается: повторять нечего, а
-несданный срок держал бы такт.
+тем же путём: фиксация — `upd_commit`, откат — `upd_revert`. Итог отката из удержания судится, говорится и хранится
+только о последнем ходе: запись такого отката хода, сменившегося другим, снимается (удержание остаётся), и шлюз ведётся
+по фактам — новее выпуска набора — возврат вслед за сервером из того же удержания, иначе `upd_commit` по номеру той
+команды, но не посреди шага: шаг ещё может кончиться выше сервера. Сданная фиксация будит такт (`tick.process`):
+отставший шлюз получает догон сразу. Наставший срок повтора у шлюза на выпуске набора или новее его снимается: повторять
+нечего, а несданный срок держал бы такт.
 """
 from __future__ import annotations
 
@@ -152,9 +155,11 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
             continue
         if not g["participant"]:
             continue
-        # удержание хода, сменившегося другим, сначала фиксируется (`upd_commit` ниже), как в 4.2.0
-        moved = bool(st.get("hold") and st.get("run") and st["run"] != r.get("id"))
-        if st.get("state") == "reverting" and not st.get("pending") and not moved and silent(c, st, g):
+        if st.get("state") == "reverting" and st.get("hold") and st.get("run") and st["run"] != r.get("id"):
+            st["state"], st["pending"] = "", ""           # откат хода, сменившегося другим: дальше — по фактам
+            gw_set(c, g["slot"], st)
+            continue
+        if st.get("state") == "reverting" and not st.get("pending") and silent(c, st, g):
             st["error"] = why_rec(REVERT_NO_ANSWER)       # откат сдан в сессию, ответа нет — «откат не удался»
             out.merge(outside_ack(c, g["slot"], st, "revert_failed", was="reverting"))
             continue
@@ -202,15 +207,15 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
                 out.send.append((slot, "upd_revert", {"id": st["id"], "to": st["prev"]}))
                 out.live = True
                 continue
-            if st["run"] != r.get("id"):
-                out.send.append((slot, "upd_commit", {"id": st["id"]}))
-                st["pending"] = "upd_commit"
-                gw_set(c, slot, st)
-                continue
             if r.get("state") == ROLLED_BACK and st.get("state") == "reverting" and st.get("pending") == "upd_revert" \
                     and ver is not None and ver == prev:
                 st["state"], st["pending"] = "", ""       # несданный откат, а шлюз уже на прежней — слать нечего
             if st.get("state") in IN_FLIGHT + ("reverting", "lost"):
+                continue
+            if st["run"] != r.get("id"):                  # ход сменился другим, шлюз не посреди его шага
+                out.send.append((slot, "upd_commit", {"id": st["id"]}))
+                st["pending"] = "upd_commit"
+                gw_set(c, slot, st)
                 continue
             st["hold"] = False                            # откат этого хода сюда не дошёл — держать нечего
             gw_set(c, slot, st)
@@ -286,16 +291,18 @@ def _back(c: Ctx, g: Rec, st: Rec, want: Release) -> Send:
     return (g["slot"], "upd_revert", {"id": rec["id"], "to": want.tag})
 
 
-def delivered(c: Ctx, slot: int, what: str, body: Rec) -> None:
-    """Слово сдано в сессию: фиксация снимает удержание, откат больше не ждёт повтора."""
+def delivered(c: Ctx, slot: int, what: str, body: Rec) -> bool:
+    """Слово сдано в сессию: фиксация снимает удержание, откат больше не ждёт повтора. Ответ — снято ли удержание:
+    тогда шлюзу, отставшему от выпуска набора, пора догон, и такт будится."""
     with c.mem.lock:
         st = gw(c, slot)
         if not st or str(body.get("id") or "") != st.get("id") or st.get("pending") != what:
-            return
+            return False
         st["pending"] = ""
         if what == "upd_commit":
             st["hold"] = False
         gw_set(c, slot, st)
+        return what == "upd_commit"
 
 
 __all__ = ["away", "delivered", "heading", "holding", "in_flight", "leads", "needs_tick", "outside"]

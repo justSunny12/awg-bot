@@ -184,7 +184,8 @@ def test_an_answer_of_a_gateway_never_carries_words_a_server_step_or_a_final(mak
         assert out is None or not (out.send or out.server or out.final), f"ответ шлюза несёт дело такта: {case}"
         if ctx.startswith("outside") and state in ("reverted", "revert_failed"):
             got = store.gw(slot)
-            assert got["state"] == state and not got["hold"], f"ответ на откат вне хода не записан: {case}"
+            want = state if state == "reverted" else ""   # ход сменился другим: неудача его отката не хранится
+            assert got["state"] == want and not got["hold"], f"ответ на откат вне хода не записан: {case}"
         store.gw_drop(slot)
 
 

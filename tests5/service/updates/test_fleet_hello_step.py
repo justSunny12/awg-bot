@@ -186,8 +186,8 @@ def test_after_the_rollback_a_dropped_step_already_applied_is_reverted_from_the_
 
 def test_a_step_of_a_replaced_run_is_dropped_then_committed_and_caught_up(make):
     """Ход r1 сменился ходом r2, тот зафиксирован на версии сервера; шлюз ниже вернулся посреди шага r1: слов в
-    приветствии нет, такт фиксирует удержание r1 прежним номером; следующий такт делом (приветствие) — догон новым
-    номером без удержания."""
+    приветствии нет, такт фиксирует удержание r1 прежним номером, сданная фиксация будит такт — догон новым номером
+    без удержания, не дожидаясь нового приветствия."""
     u = _fleet(make, Gw(1, version=OLDER, online=False))
     u.api.check()
     store = Store(u.st.kernel)
@@ -198,8 +198,7 @@ def test_a_step_of_a_replaced_run_is_dropped_then_committed_and_caught_up(make):
     assert _back(u, 1, OLDER) == [], "приветствие повторило шаг сменившегося хода"
     u.st.tick(JOB)
     assert [dict(b) for _, b in u.p.fleet.words("upd_commit")] == [{"id": "c0"}]
-    assert _back(u, 1, OLDER) == []
-    u.st.tick(JOB)
+    assert u.st.sched.run_woken() == (JOB,), "сданная фиксация не разбудила такт"
     (_s, body), = u.p.fleet.words("upd")
     assert body["id"] != "c0" and bare(body["target"]) == VERSION
     got = store.gw(1)

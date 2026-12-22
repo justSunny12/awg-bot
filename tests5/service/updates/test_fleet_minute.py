@@ -1,11 +1,9 @@
 """Минута вернувшемуся шлюзу — одна на срок команды: считается от первой сессии, застигнутой тактом после срока
-ответа, и новыми сессиями не двигается; новый срок команды — новая минута. Рядом — удержание хода, сменившегося
-другим, сначала фиксируется (его откат сроком не судится), и наставший срок повтора у шлюза, которому догонять уже
-нечего, снимается.
+ответа, и новыми сессиями не двигается; новый срок команды — новая минута. Рядом — наставший срок повтора у шлюза,
+которому догонять уже нечего, снимается.
 
 Цена ошибки: шлюз, чья сессия рвётся раньше минуты, держит ход, откат или очередь вне хода без конца (чтение службы
-хоста раз в такт); удержание сменившегося хода снимается без фиксации; срок повтора, которому нечего повторять,
-держит такт набора навсегда.
+хоста раз в такт); срок повтора, которому нечего повторять, держит такт набора навсегда.
 """
 from __future__ import annotations
 
@@ -14,7 +12,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from awgbot.agent.updates._fleet.common import GW_STEP_MAX_S, silent
-from awgbot.agent.updates.store import RUN, Store
+from awgbot.agent.updates.store import Store
 from tests5.kit import T0
 
 from ._make import NEWER, OLDER, VERSION, Gw, moment, upd_ack
@@ -150,26 +148,6 @@ def test_a_session_moment_unknown_is_judged_by_the_term_alone(make, opened):
     st = store.gw(1)
     assert silent(c, st, {"slot": 1, "online": True, "since": opened}), "неразобранный момент сессии — отсрочка"
     assert "back" not in store.gw(1), "неразобранный момент сессии записан отметкой"
-
-
-# ── удержание хода, сменившегося другим ──────────────────────────────────────
-
-def test_a_hold_of_a_replaced_run_is_committed_before_its_revert_is_judged(make):
-    u, store = _after_run(make)
-    store.put_dict(RUN, {"id": "r2", "tag": "v" + VERSION, "prev": "v" + OLDER, "state": "done", "steps": [],
-                         "undo": 0, "revert_failed": []})
-    u.st.tick(JOB)
-    assert [b for _, b in u.p.fleet.words("upd_commit")] == [{"id": "c1"}], "удержание сменившегося хода не фиксировано"
-    got = store.gw(1)
-    assert not got["hold"] and got["state"] == "reverting", "откат удержания судится до фиксации"
-    u.st.tick(JOB)
-    got = store.gw(1)
-    assert got["state"] == "revert_failed" and got["error"]["why"] == "gw_revert_no_answer"
-    reads = len(u.p.host.calls_of("update.state"))
-    for _ in range(4):
-        u.st.clock.shift(minutes=1)
-        u.st.tick(JOB)
-    assert len(u.p.host.calls_of("update.state")) == reads, "закрытый откат держит такт набора"
 
 
 # ── срок повтора, которому нечего повторять ──────────────────────────────────
