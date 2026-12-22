@@ -98,24 +98,7 @@ def test_the_sweep_gate_says_yes_only_in_a_session_with_a_server_not_below(w):
     assert _gate(w, fail=True) == "unknown"
 
 
-# ── занятая служба хоста и возврат ниже цели ─────────────────────────────────
-
-def _busy(*_a, **_k):
-    raise ApiError("busy", {"why": "job"})
-
-
-def test_a_busy_host_is_busy_to_the_server_not_a_failure(w):
-    w.scene.updates.reset("revert_ready").answer_with("revert_ready", _busy)
-    _back(w)
-    assert w.scene.acks(UPD_ID2) == [(UPD_ID2, "revert_failed", "busy")], "занятость службы хоста стала итогом"
-    assert w.st.events.kinds() == []
-
-
-def test_a_busy_host_on_the_revert_itself_is_busy_too(w):
-    w.scene.revert_error = ApiError("busy", {"why": "update"})
-    _back(w)
-    assert w.scene.acks(UPD_ID2)[-1] == (UPD_ID2, "revert_failed", "busy")
-
+# ── возврат ниже цели ─────────────────────────────────────────────────────────
 
 def test_a_return_below_the_target_is_reverted_with_the_version_it_landed_on(w):
     """Источник — снимок старше цели: шлюз ниже сервера, но вернулся; до цели его доведёт догон сервера."""

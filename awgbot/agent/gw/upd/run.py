@@ -25,13 +25,17 @@
 сессии ждёт снова). Тот же
 процесс (сессия переподключилась, пока установщик скачивает и ставит) ничего не решает, пока установщик жив; не
 довёл за `APPLY_MAX_S` — `failed{not_applied}` (откат — `revert_failed{revert}`).
+
+Откат, который служба хоста не начала, ведёт эта же задача (`revert.wait`), начатый с неузнанным исходом — суд того же
+процесса; новый процесс неначатый откат не судит «не вернулся»: версия уже та (вернул сторож) — `reverted`, иначе ждёт
+свободы дальше, в прежнем сроке. Принятый откат прекращает и ожидание сторожа: возврат за ним не стоит.
 """
 from __future__ import annotations
 
 import threading
 from typing import Final, Literal
 
-from awgbot.agent.gw.upd import ack
+from awgbot.agent.gw.upd import ack, revert
 from awgbot.agent.gw.upd.ack import Why
 from awgbot.agent.gw.upd.ctx import Ctx, log
 from awgbot.agent.gw.upd.model import BUSY_POLL_S, START_DELAY_S
@@ -73,6 +77,10 @@ def once(ctx: Ctx, stop: threading.Event) -> None:
         resume(ctx, stop)
     if ctx.store.cmd().get("state") == "checking":
         check(ctx, stop)
+    revert.wait(ctx, stop)
+    cmd = ctx.store.cmd()
+    if revert.led(cmd) and not revert.waiting(cmd) and cmd.get("proc") == ctx.proc:
+        _settle_same(ctx, stop, cmd)
 
 
 # ── проверки и ступень ───────────────────────────────────────────────────────
@@ -222,8 +230,8 @@ def _undecided(ctx: Ctx, cmd: Rec, e: HostRefused, unknown: bool) -> Why | None:
 
 
 def _settle_same(ctx: Ctx, stop: threading.Event, cmd: Rec) -> None:
-    """Исход ступени не узнан: тот же суд, что у переподключившейся сессии того же процесса, — опросом, не дожидаясь
-    сессии; установщик пошёл — он остановит процесс, итог скажет новый."""
+    """Исход ступени или отката не узнан: тот же суд, что у переподключившейся сессии того же процесса, — опросом, не
+    дожидаясь сессии; установщик пошёл — он остановит процесс, итог скажет новый."""
     while not _same_process(ctx, cmd):
         if ctx.wait(stop, BUSY_POLL_S):
             return
@@ -259,11 +267,13 @@ def _failed(ctx: Ctx, cmd: Rec, why: Why, state: Literal["failed", "refused"] = 
 
 
 # ── новый процесс: довести команду ───────────────────────────────────────────
-def _settle(ctx: Ctx, stop: threading.Event) -> bool:
-    """Сторож обновления снят и установщик свободен? Ждём факта (см. шапку); `False` — остановка процесса или не
-    дождались за окно."""
+def _settle(ctx: Ctx, stop: threading.Event, cmd: Rec, state: str) -> bool:
+    """Сторож обновления снят и установщик свободен? Ждём факта (см. шапку), пока команда `cmd` в состоянии `state`;
+    `False` — остановка процесса, команда уже не та или не дождались за окно."""
     waited = 0
     while waited < SETTLE_MAX_S:
+        if not _same(ctx, cmd, state):
+            return False
         try:
             got = ctx.updates.install()
             if not got.guard and not got.busy:
@@ -278,7 +288,7 @@ def _settle(ctx: Ctx, stop: threading.Event) -> bool:
 
 
 def _done(ctx: Ctx, stop: threading.Event, cmd: Rec) -> None:
-    if not _settle(ctx, stop):
+    if not _settle(ctx, stop, cmd, "checking"):
         return
     with ctx.lock:
         cur = ctx.store.cmd()
@@ -289,11 +299,15 @@ def _done(ctx: Ctx, stop: threading.Event, cmd: Rec) -> None:
 def resume(ctx: Ctx, stop: threading.Event) -> None:
     cmd = ctx.store.cmd()
     state = cmd.get("state")
+    if revert.waiting(cmd):
+        if numbers(ack.installed(ctx)) == numbers(cmd.get("revert_to")):
+            revert.end(ctx, cmd, None)                    # вернул сторож — начинать нечего
+        return
     if state in ("applying", "reverting") and cmd.get("proc") == ctx.proc:
         _same_process(ctx, cmd)
         return
     if state == "applying":
-        if not _settle(ctx, stop):
+        if not _settle(ctx, stop, cmd, "applying"):
             return
         _applied(ctx, cmd)
     elif state == "reverting":

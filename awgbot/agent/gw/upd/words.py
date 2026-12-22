@@ -1,20 +1,20 @@
 """words.py — слова сервера семейства `upd`: команда обновления, фиксация набора, откат набора.
 
-`upd`: та же команда (сервер повторил после переподключения) — текущий ответ; идёт другая — `refused{busy, k: её
-цель}`, своя идёт дальше; новая — запись `checking` и побудка долгой задачи. `upd_commit`: набор зафиксирован —
-удержанное прежнее прочь. `upd_revert{id, to}`: номер не своей команды (или команды нет) — новая запись возврата
-вслед за сервером (`why=back`, `prev` — установленная); идёт своя команда с другим номером — `revert_failed{busy,
-k: её цель}` этим номером, своя идёт дальше; уже на `to` — `reverted`; есть на что вернуться — возврат на месте
-(`updates.revert(to)`: источник — удержание, прежнее или снимок не новее `to`, выбирает установщик; итог скажет
-новый процесс), повтор той же команды второго не запускает; не на что — `revert_failed{revert}`. Ответ всегда несёт
-номер из слова сервера. Версию шлюз сам не меняет: обновление и возврат — только по слову сервера.
+`upd`: та же команда (сервер повторил после переподключения) — текущий ответ; идёт другая — `refused{busy, k: её цель}`,
+своя идёт дальше; новая — запись `checking` и побудка долгой задачи. `upd_commit`: набор зафиксирован — удержанное
+прежнее прочь. `upd_revert{id, to}`: номер не своей команды (или команды нет) — новая запись возврата вслед за сервером
+(`why=back`, `prev` — установленная); идёт своя команда с другим номером — `revert_failed{busy, k: её цель}` этим
+номером, своя идёт дальше; уже на `to` — `reverted`; есть на что вернуться — возврат на месте (`updates.revert(to)`:
+источник — удержание, прежнее или снимок не новее `to`, выбирает установщик; итог скажет новый процесс), повтор той же
+команды второго не запускает и срока не сдвигает; не на что — `revert_failed{revert}`; служба хоста занята — ответа нет,
+шлюз ждёт её свободы сам (`revert`). Ответ всегда несёт номер из слова сервера. Версию шлюз сам не меняет: обновление и
+возврат — только по слову сервера.
 """
 from __future__ import annotations
 
-from awgbot.agent.gw.upd import ack
+from awgbot.agent.gw.upd import ack, revert
 from awgbot.agent.gw.upd.ack import Why
 from awgbot.agent.gw.upd.ctx import Ctx, log
-from awgbot.agent.gw.upd.plan import refused_code, said
 from awgbot.agent.gw.upd.store import Rec
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan.kinds import Body
@@ -106,38 +106,10 @@ def revert_in(ctx: Ctx, body: Body) -> None:
             log.warning("набор: откат на %s не начат — установлена версия ниже", to)
             ack.record(ctx, cmd, "revert_failed", Why("revert"), revert_to=to)
             return
-        try:
-            ready = ctx.updates.revert_ready(ack.plain(to))
-        except (HostRefused, ApiError) as e:
-            ack.record(ctx, cmd, "revert_failed", _host_why(e), revert_to=to)
-            return
-        if not ready:
-            log.warning("набор: откат на %s не начат — вернуться не на что", to)
-            ack.record(ctx, cmd, "revert_failed", Why("revert"), revert_to=to)
-            return
-        cmd = {**cmd, "state": "reverting", "revert_to": to, "step": "", "proc": ctx.proc, "applied_at": ctx.now(),
-               "at": str(ctx.clock.moment())}
-        with ctx.store.tx():
-            ctx.store.put(cmd)
-    log.info("набор: откат на %s — возвращаю прежнюю версию", to)
-    try:
-        ctx.updates.revert(ack.plain(to))
-    except (HostRefused, ApiError) as e:
-        no_prev = isinstance(e, ApiError) and e.data.get("why") == "no_prev"
-        why = Why("revert") if no_prev else _host_why(e)
-        with ctx.lock:
-            cur = ctx.store.cmd()
-            if cur.get("id") == cmd.get("id") and cur.get("state") == "reverting":
-                ack.record(ctx, cur, "revert_failed", why)
-
-
-def _host_why(e: HostRefused | ApiError) -> Why:
-    """Отказ службы хоста возврату: занята установкой или заданием — «занят» (сервер повторит по своему сроку, это не
-    итог), иное — `host` с кодом."""
-    busy = e.refusal.code == "busy" if isinstance(e, HostRefused) else e.name == "busy"
-    if busy:
-        return Why("busy", k=refused_code(e))
-    return Why("host", k=refused_code(e), detail=said(e))
+        cmd = revert.accept(ctx, cmd, to)
+    revert.start(ctx, cmd)
+    if revert.led(ctx.store.cmd()):
+        ctx.kick()                                        # не начат или исход не узнан — ведёт долгая задача
 
 
 __all__ = ["commit_in", "revert_in", "upd_in"]
