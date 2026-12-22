@@ -27,6 +27,7 @@ NEW_UNITS = ("awg-core", "awg-agent", "awg-bot-guard", "awg-gw-guard", "awgbot-d
 # память systemd — файлами: on/<юнит> — слово is-enabled, up/<юнит> — работает; broken — строки, на которых вызов отказывает
 SYSTEMCTL = '''
 S="{state}"; echo "systemctl $*" >> "$S/calls"
+[ ! -e "{armed}" ] || echo "systemctl $*" >> "$S/armed-calls"
 if grep -qxF "systemctl $*" "$S/broken" 2>/dev/null; then exit 1; fi
 [ "$1" != --no-block ] || shift
 verb="$1"; shift
@@ -50,7 +51,7 @@ class Box:
         self.role, self.root, self.state, self.bin = role, Path(os.path.realpath(tmp)) / "fs", tmp / "state", tmp / "bin"
         for d in (self.state / "on", self.state / "up", self.bin):
             d.mkdir(parents=True)
-        fake_cmd(self.bin / "systemctl", SYSTEMCTL.format(state=self.state))
+        fake_cmd(self.bin / "systemctl", SYSTEMCTL.format(state=self.state, armed=self.at(f"{U42}/armed")))
         fake_cmd(self.bin / "nft", f'echo "nft $*" >> "{self.state}/calls"\n')
         fake_cmd(self.bin / "chown", f'echo "chown $*" >> "{self.state}/calls"\n')
         self.tar()
@@ -290,15 +291,36 @@ def test_the_table_of_protection_goes_when_the_old_version_had_none(server):
     assert "nft delete table inet awg_bot_guard" in server.calls and not server.said("nft -f")
 
 
-@pytest.mark.parametrize("changed", [True, False])
-def test_the_login_socket_is_restarted_only_if_its_file_was_changed(server, changed):
+@pytest.mark.parametrize("changed, up, does", [(True, True, ["restart"]), (True, False, ["restart"]), (False, True, []), (False, False, ["start"])])
+def test_the_login_socket_listens_again_and_is_not_touched_in_vain(server, changed, up, does):
+    """Прежний файл мог вернуть прошлый, оборванный возврат, а сокет — остаться стоять: вход по SSH закрыт."""
     _made(server)
     server.switch()
     if not changed:
         server.put(SOCKET, "ListenStream=2222")
+    if not up:
+        (server.state / "up/ssh.socket").unlink()
     server.back()
-    assert ("systemctl --no-block restart ssh.socket" in server.calls) == changed
-    assert "systemctl --no-block start ssh.socket" not in server.calls
+    assert [c for c in server.said("systemctl --no-block") if "ssh.socket" in c] == [f"systemctl --no-block {d} ssh.socket" for d in does]
+
+
+def test_the_bot_starts_when_the_return_can_no_longer_be_repeated(box):
+    """Повтор возврата кладёт базу из дубля: записанное ботом до снятия отметки пропало бы."""
+    _made(box)
+    box.switch()
+    box.back()
+    armed = (box.state / "armed-calls").read_text().splitlines()
+    for call in ("systemctl --no-block start awg-bot.service", "systemctl disable awg-u42-back.service"):
+        assert call in box.calls and call not in armed
+    assert [c for c in armed if c.startswith("systemctl --no-block")], "прочие службы — до снятия: их запуск повторить можно"
+
+
+def test_a_bot_that_was_not_accepted_is_in_the_report(server):
+    _made(server)
+    server.switch()
+    (server.state / "broken").write_text("systemctl --no-block start awg-bot.service\n")
+    got = server.back()
+    assert got.stdout == server.at(f"{U42}/report.txt").read_text() and "start awg-bot.service" in got.stdout.splitlines()[-1]
 
 
 def test_the_common_rules_service_is_never_started(server):

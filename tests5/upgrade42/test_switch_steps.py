@@ -232,7 +232,8 @@ def test_no_mark_of_success_without_the_disk(box, broken):
 
 
 AFTER = '''
-for f in nft systemctl u42_rfp_drop u42_prev_drop venv_prune; do eval "$f() {{ echo \\"DO $f \\$*\\"; return {rc}; }}"; done
+nft() {{ [[ "$1" != list ]] || return 0; echo "DO nft $*"; return {rc}; }}
+for f in systemctl u42_rfp_drop u42_prev_drop venv_prune; do eval "$f() {{ echo \\"DO $f \\$*\\"; return {rc}; }}"; done
 '''
 SCRAP = ("facts/units", "stage/root/bot.env", "err", "env", "counts", "dns", "lists", "peers", "notes", "release.tgz", "release.tgz.sig")
 
@@ -247,7 +248,37 @@ def test_after_success_nothing_stops_the_rest(box, role, rc):
     code, why, said = step(box, "_u42_after", AFTER.format(rc=rc), role)
     assert box.at("/var/lib/awg-bot/backups").exists() is (role == "server")
     server = ["DO systemctl enable --now awg-bot.service", "DO u42_rfp_drop "] if role == "server" else []
-    assert (code, why) == (0, "") and own(said, "DO") == ["DO nft delete table inet awg_u42", *server, "DO u42_prev_drop ", "DO venv_prune "]
+    assert (code, why) == (0, "") and own(said, "DO") == ["DO nft delete table inet awg_u42", *server, "DO venv_prune ", "DO u42_prev_drop "]
     assert sorted(p.name for p in box.at(U42).iterdir()) == ["COMMIT", "report.txt"]
     assert [p.name for p in box.at("/var/backups").iterdir()] == ["dpkg.status.0"]
     assert len(own(said, "WARN")) == (0 if not rc else 2 + len(server))
+
+
+def test_a_channel_that_is_open_already_is_not_a_warning(box):
+    """Таблицу убрала перезагрузка или прошлый заход."""
+    said = step(box, "_u42_after", AFTER.format(rc=0) + 'nft() { return 1; }\n')[2]
+    assert not own(said, "WARN")
+
+
+@pytest.mark.parametrize("torn", ["nft", "systemctl", "u42_rfp_drop", "venv_prune", "rm-armed"])
+def test_a_torn_cleaning_is_known_and_done_again_to_the_end(box, torn):
+    """Где бы её ни оборвали, на диске остаётся знак, а повтор убирает всё, в чём ключи."""
+    secrets = ("prev/files.tar", "stage/root/bot.env", "facts/units")
+    for name in (*secrets, "armed", "report.txt", "COMMIT", "back.sh"):
+        box.put(f"{U42}/{name}", "x")
+    copy = box.put("/var/backups/awg-bot-4.2-20261220-035623.tgz.enc", "x")
+    calm = "nft() { :; }; systemctl() { :; }; u42_rfp_drop() { :; }; venv_prune() { :; }\n"
+    tear = (f'{torn}() {{ exit 7; }}\n' if torn != "rm-armed"
+            else 'rm() { command rm "$@"; [[ "$*" != *"/armed" ]] || exit 7; }\n')
+    assert box.run(f"{calm}{tear}u42_after server\n")[0] == 7
+    code, said = box.run(f"{calm}u42_after server\n")
+    assert code == 0 and "оборвалась" in said and not own(said, "WARN")
+    assert sorted(p.name for p in box.at(U42).iterdir()) == ["COMMIT", "report.txt"] and not copy.exists()
+
+
+@pytest.mark.parametrize("marks", [("COMMIT",), ("armed", "prev/x"), ()])
+def test_nothing_is_cleaned_without_success_or_twice(box, marks):
+    for name in (*marks, "stage/mine"):
+        box.put(f"{U42}/{name}", "x")
+    code, said = box.run("u42_after server\n")
+    assert (code, said) == (0, "") and (box.at(U42) / "stage/mine").exists() and not box.calls()

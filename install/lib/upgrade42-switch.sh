@@ -2,11 +2,14 @@
 # Снимается со следующим минором, как и вся программа переноса.
 #
 # Терминал (u42_go) согласие получил и только показывает ход. Само переключение — временная служба awg-u42-switch:
-# обрыв SSH её не останавливает, а отказ, срок и убитый процесс запускают возврат (OnFailure=). Половины две: первая идёт
-# из .u42-code и кончается, когда код 5.0.0 лёг на место; вторая — уже оттуда, тем же процессом.
+# обрыв SSH её не останавливает, а незаконченное доводит её же конец (_u42_post), чем бы он ни был вызван: отказом,
+# сроком, убитым процессом или `systemctl stop`. Половины две: первая идёт из .u42-code и кончается, когда код 5.0.0 лёг
+# на место; вторая — уже оттуда, тем же процессом.
 #
 # До отметки armed отказ ничего не менял: 4.2.0 просто запускается снова. После неё возвращает дубль awg-u42-back. После
-# COMMIT возврата нет: бот 5.0.0 начал говорить с людьми, и дальше — только предупреждения.
+# COMMIT возврата нет: бот 5.0.0 начал говорить с людьми, и дальше — только предупреждения. Уборка после него снимает
+# armed и дубль последними: пока они лежат, она не кончена, и её повторяют конец службы, терминал и новый запуск
+# установщика.
 #
 # Шаги идут под set -e, без `||` вокруг: под ним отказ внутри общих функций awg-bot.sh прошёл бы молча. Причину
 # называет ловушка выхода: U42_WHY шага, а нет её — его имя.
@@ -36,10 +39,9 @@ u42_go() {  # u42_go [АРХИВ] — всё от допуска до итога
     since="$(date '+%F %T')"
     # отказавшая служба прошлой попытки остаётся в systemd и не дала бы завести новую с тем же именем
     systemctl reset-failed awg-u42-switch.service 2>/dev/null || true
-    # до взвода возвращать нечего, но прежний бот уже стоит — поднять его и при убитом процессе
     systemd-run --quiet --unit=awg-u42-switch --property=OnFailure=awg-u42-back.service \
         --property=RuntimeMaxSec="$U42_LIMIT_S" \
-        --property=ExecStopPost="/bin/sh -c '[ -e $U42_DIR/armed ] || [ -e $U42_DIR/COMMIT ] || systemctl --no-block start awg-bot.service'" \
+        --property=ExecStopPost="$(_u42_post)" \
         /bin/bash "$U42_CODE/awg-bot.sh" __u42 switch "$U42_ROLE" "$U42_AWG" "$U42_ENV" \
         || { u42_undo; die "переключение не запустилось (systemd-run) — прежняя версия не изменена"; }
     log "переключаю; терминал можно закрыть — ход: journalctl -fu awg-u42-switch"
@@ -49,9 +51,8 @@ u42_go() {  # u42_go [АРХИВ] — всё от допуска до итога
     sleep 1
     kill "$log_pid" 2>/dev/null || true
     if [[ -e "$U42_DIR/COMMIT" ]]; then
-        printf '\n'
-        cat "$U42_DIR/report.txt"
-        log "перенос завершён; отчёт — $U42_DIR/report.txt"
+        if _u42_unclean; then _u42_after; fi         # не довёл и конец службы
+        _u42_done
         return 0
     fi
     while [[ -e "$U42_DIR/armed" ]] || ! systemctl is-active --quiet awg-bot.service; do
@@ -66,6 +67,13 @@ u42_go() {  # u42_go [АРХИВ] — всё от допуска до итога
     done
     u42_undo
     die "перенос не удался: $(_u42_why). Работает прежняя v4.2.0"
+}
+
+_u42_post() {  # чем кончается служба при любом исходе: OnFailure= не видит чистой остановки — stop, SIGTERM, SIGHUP, SIGINT
+    # до взвода возвращать нечего, но прежний бот уже стоит — поднять его; лишний запуск возврата отсекут условия его юнита
+    printf "/bin/sh -c '%s'" "if [ -e $U42_DIR/COMMIT ]; then exec /bin/bash $INSTALL_DIR/awg-bot.sh __u42 after $U42_ROLE;\
+ elif [ -e $U42_DIR/armed ]; then systemctl --no-block start awg-u42-back.service;\
+ else systemctl --no-block start awg-bot.service; fi"
 }
 
 _u42_why() {  # причина отказа: до взвода её оставляет переключение, после — отчёт возврата
@@ -311,10 +319,20 @@ _u42_commit() {
     sync || { rm -f "${U42_DIR:?}/COMMIT"; return 1; }
 }
 
-_u42_after() {  # возврата больше нет: отказ здесь — предупреждение
+u42_after() {  # u42_after РОЛЬ — конец службы: уборка, если её оборвали
+    U42_ROLE="$1"
+    if _u42_unclean; then
+        log "уборка после переноса оборвалась — довожу"
+        _u42_after
+    fi
+}
+
+_u42_after() {  # возврата больше нет: отказ здесь — предупреждение; оборванное повторяется с начала
     local name
-    nft delete table inet awg_u42 \
-        || warn "канал шлюзов остался закрытым до перезагрузки — откройте: sudo nft delete table inet awg_u42"
+    if nft list table inet awg_u42 >/dev/null 2>&1; then
+        nft delete table inet awg_u42 \
+            || warn "канал шлюзов остался закрытым до перезагрузки — откройте: sudo nft delete table inet awg_u42"
+    fi
     if [[ "$U42_ROLE" == "server" ]]; then
         systemctl enable --now awg-bot.service || warn "бот не запустился: journalctl -u awg-bot -e"
         # после отметки: две лишние строки в ядре возврата не стоят
@@ -322,10 +340,11 @@ _u42_after() {  # возврата больше нет: отказ здесь �
     fi
     # пустой каталог прежнего выпуска; у сервера в нём его копии
     if [[ "$U42_ROLE" == "gateway" ]]; then rmdir "${DATA_DIR:?}/backups" 2>/dev/null || true; fi
-    u42_prev_drop || warn "дубль прежней версии не убран, в нём ключи и токен — удалите $U42_PREV"
     rm -f "${U42_COPIES:?}"/awg-bot-4.2-*.tgz.enc || warn "резервные копии прежней версии не убраны — удалите $U42_COPIES/awg-bot-4.2-*.tgz.enc"
     rm -rf "${U42_STAGE:?}" "${U42_DIR:?}/facts" || warn "собранное не убрано, в нём токен — удалите $U42_STAGE"
     for name in err env counts dns lists peers notes release.tgz release.tgz.sig; do rm -f "${U42_DIR:?}/$name" || true; done
     venv_prune || true
+    # последним: armed и дубль — отметка, что уборка не кончена
+    u42_prev_drop || warn "дубль прежней версии не убран, в нём ключи и токен — удалите $U42_PREV"
     log "переключение завершено"
 }

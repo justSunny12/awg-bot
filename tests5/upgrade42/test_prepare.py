@@ -61,6 +61,8 @@ for f in ensure_python ensure_venv_ready ensure_resolver_sets; do eval "$f() {{ 
 ensure_fw_tools() {{ echo "ensure_fw_tools $1" >> "{state}/needs"; [[ ! -e "{state}/no-nft" ]] || die "no nft"; }}
 {venv_path_ok}
 . "{lib}/upgrade42.sh"
+install_role() {{ cat "{state}/new-role" 2>/dev/null; }}
+_u42_after() {{ echo "AFTER $U42_ROLE"; }}
 u42_prepare
 echo "READY $U42_ROLE $U42_AWG $U42_ENV $U42_COPY"
 '''
@@ -315,6 +317,23 @@ def test_a_switch_that_runs_or_is_done_is_not_prepared_anew(box, sign, word):
     box.put(f"{U42}/stage/mine", "x")
     rc, out = box.run()
     assert rc == 1 and word in out and box.at(f"{U42}/stage/mine").exists() and not box.read("steps")
+
+
+@pytest.mark.parametrize("left", ["armed", "prev/files.tar"])
+@pytest.mark.parametrize("role", ["gateway", ""])
+def test_a_torn_cleaning_after_success_is_finished_and_nothing_else(box, left, role):
+    """Удача с неубранным — не «стоит прежняя версия»; её признак — роль в настройках 5.0.0."""
+    box.put(f"{U42}/COMMIT", "")
+    box.put(f"{U42}/{left}", "x")
+    box.put(f"{U42}/report.txt", "REPORT\n")
+    if role:
+        box.say("new-role", role)
+    rc, out = box.run()
+    assert not box.read("steps") and "start awg-u42-back" not in box.read("systemctl")
+    if role:
+        assert rc == 0 and f"AFTER {role}" in out and out.index("AFTER") < out.index("REPORT")
+    else:
+        assert rc == 1 and "удачным" in out and "AFTER" not in out
 
 
 def test_the_plan_tells_the_report_and_the_warnings(box):

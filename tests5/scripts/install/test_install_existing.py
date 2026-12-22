@@ -73,6 +73,7 @@ _HOST_PATHS = (
     "/etc/systemd/system/", "/usr/local/sbin/", "/etc/awg-gw", "/var/lib/awg-gw",
     "/etc/nftables.d/", "/etc/awgbot-dns",       # каталог AWG снос берёт из ответа установки (__awg_own)
     "/root/", "/etc/awg-bot/core/routing.env",
+    "/var/lib/awg-u42",                        # незаконченный перенос с 4.2: случаи — test_install_unfinished.py
     "/var/lib/awg-core/prev-return",           # план возврата прерванного обновления: подсказка перед меню
 )
 # одним проходом: иначе «/root/» из уже подставленного корня подменился бы ещё раз

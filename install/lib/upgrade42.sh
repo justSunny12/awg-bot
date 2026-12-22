@@ -130,10 +130,26 @@ _u42_words() {  # _u42_words КОД СКРЫТО ИМЯ… — отказ сло
 
 # ── шаги ──────────────────────────────────────────────────────────────────────
 
+_u42_unclean() {  # 0 — перенос удался, а уборка после него не кончена
+    [[ -e "$U42_DIR/COMMIT" && ( -e "$U42_DIR/armed" || -e "$U42_PREV" ) ]]
+}
+
+_u42_done() {
+    printf '\n'
+    cat "$U42_DIR/report.txt"
+    log "перенос завершён; отчёт — $U42_DIR/report.txt"
+}
+
 _u42_settle() {  # что осталось от прошлой попытки; вернуть прежнюю версию надо раньше любого нового шага
     case "$(systemctl is-active awg-u42-switch.service 2>/dev/null || true)" in
         active|activating|deactivating) die "перенос уже идёт: journalctl -fu awg-u42-switch" ;;
     esac
+    if _u42_unclean && U42_ROLE="$(install_role)"; then
+        log "перенос удался, но уборка после него оборвалась — довожу"
+        _u42_after
+        _u42_done
+        exit 0
+    fi
     [[ ! -e "$U42_DIR/COMMIT" ]] \
         || die "прошлый перенос отмечен удачным, а стоит прежняя версия — уберите каталог $U42_DIR и повторите"
     if [[ -e "$U42_DIR/armed" ]]; then

@@ -2,8 +2,9 @@
 # upgrade42-back.sh — возврат 4.2.0 после незаконченного переноса. Исполняет служба awg-u42-back, копией из
 # /var/lib/awg-u42/: ни /opt, ни Python, ни сети, ни вопросов. Состав дубля — шапка upgrade42-prev.sh.
 #
-# Дубль возврат не меняет, а отметку armed снимает последней: оборвался — следующая загрузка начнёт его сначала. Отказ
-# архива — остановка: 4.2.0 поверх половины файлов не запускается. Отказ юнита — строка в отчёт, остальное идёт дальше.
+# Дубль возврат не меняет, а отметку armed снимает, когда всё на месте: оборвался — следующая загрузка начнёт его сначала.
+# Бот — только после неё: повтор возврата стёр бы то, что он успел записать. Отказ архива — остановка: 4.2.0 поверх
+# половины файлов не запускается. Отказ юнита — строка в отчёт, остальное идёт дальше.
 set -uo pipefail
 shopt -s nullglob dotglob
 
@@ -89,15 +90,19 @@ while read -r u _ act; do
     case "$u" in
         awg-bot.service|nftables.service) ;;     # бот — последним; nftables при запуске стирает все правила хоста
         awg-bot-routing.service|awg-link-gw.service|awgbot-admin-dns.service) up restart "$u" ;;
-        ssh.socket) if [[ "$(cat "$SOCKET_DROP" 2>/dev/null)" != "$socket_was" ]]; then up restart "$u"; fi ;;
+        ssh.socket)
+            # файл мог вернуть прошлый, оборванный возврат, а сокет так и стоит
+            if [[ "$(cat "$SOCKET_DROP" 2>/dev/null)" != "$socket_was" ]]; then up restart "$u"
+            elif [[ "$(systemctl is-active "$u" 2>/dev/null)" != "active" ]]; then up start "$u"; fi ;;
         *) if [[ "$(systemctl is-active "$u" 2>/dev/null)" != "active" ]]; then up start "$u"; fi ;;
     esac
 done < "$PREV/units"
-up start awg-bot.service
 
 { printf 'Перенос не удался: %s.\nВозвращена прежняя v4.2.0.\n' "$why"
   if [[ "${#odd[@]}" -gt 0 ]]; then printf 'Проверьте: %s\n' "${odd[@]}"; fi; } | tee "$REPORT"
-systemctl disable awg-u42-back.service >/dev/null 2>&1
 sync
 rm -f "$DIR/why" "$DIR/armed"
 sync
+systemctl disable awg-u42-back.service >/dev/null 2>&1      # после отметки: с нею возврат ещё понадобится загрузке
+systemctl --no-block start awg-bot.service \
+    || printf 'Проверьте: не принято: systemctl start awg-bot.service\n' | tee -a "$REPORT"

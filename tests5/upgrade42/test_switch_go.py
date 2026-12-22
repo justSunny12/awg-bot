@@ -12,6 +12,7 @@ STUBS = '''
 S="{state}"; D="{root}{u42}"
 u42_prepare() {{ U42_ROLE=server; U42_AWG=/etc/amnezia; U42_ENV={env}; }}
 u42_undo() {{ echo UNDO; }}
+_u42_after() {{ echo "AFTER $U42_ROLE"; }}
 now() {{ echo "$2" > "$S/$1"; }}
 systemctl() {{
     case "$1" in
@@ -82,16 +83,28 @@ def test_the_service_is_started_with_the_return_behind_it(go):
     assert args[-7:] == ["/bin/bash", "/opt/awg-bot/.u42-code/awg-bot.sh", "__u42", "switch", "server", "/etc/amnezia", ENV]
 
 
-@pytest.mark.parametrize("mark, starts", [(None, True), ("armed", False), ("COMMIT", False)])
-def test_the_old_bot_is_raised_by_the_service_only_before_the_copy(go, mark, starts):
-    """После отметки armed бота поднимает возврат, после удачи прежнего бота нет."""
+@pytest.mark.parametrize("marks, does", [
+    ((), f"systemctl --no-block start {BOT}"), (("armed",), f"systemctl --no-block start {BACK}"),
+    (("armed", "COMMIT"), "awg-bot.sh __u42 after server"), (("COMMIT",), "awg-bot.sh __u42 after server")])
+def test_the_end_of_the_service_finishes_what_was_torn(go, marks, does):
+    """Чистой остановки (`systemctl stop`, SIGTERM) OnFailure= не видит: без своего конца службы хост остался бы наполовину."""
     go.tick(1, OVER + BOT_UP)
     go.run()
-    if mark:
+    for mark in marks:
         go.box.put(f"{U42}/{mark}", "")
+    go.box.put("/opt/awg-bot/awg-bot.sh", f'echo "awg-bot.sh $*" >> "{go.box.log}"\n')
     post = [a for a in (go.box.root / "run-args").read_text().splitlines() if "ExecStopPost=" in a][0].partition("ExecStopPost=")[2]
+    go.box.log.write_text("")
     assert go.box.run(post + "\n")[0] == 0
-    assert (f"systemctl --no-block start {BOT}" in go.box.calls()) is starts
+    assert go.box.calls().splitlines() == [does]
+
+
+@pytest.mark.parametrize("left, again", [("armed", True), ("prev", True), ("why", False)])
+def test_the_terminal_does_not_call_a_torn_cleaning_the_end(go, left, again):
+    go.tick(1, DONE + f'; : > "$D/{left}"')
+    code, said = go.run()
+    assert code == 0 and "REPORT" in said and ("AFTER" in said) is again
+    assert not again or said.index("AFTER") < said.index("REPORT")
 
 
 def test_a_refusal_before_the_copy_names_its_own_reason(go):
@@ -124,7 +137,7 @@ def test_the_return_is_waited_for_however_long_it_unpacks(go):
 
 
 def test_the_bot_that_is_up_before_the_return_is_over_is_not_the_end(go):
-    """Бота возврат запускает раньше, чем пишет отчёт и снимает отметку."""
+    """Конец возврата — снятая отметка: бота мог поднять и человек."""
     go.tick(1, FAILED + BOT_UP + f': > "$D/armed"; now {BACK} activating')
     go.tick(4, f'now {BACK} inactive; mv "$D/armed" "$S/went"; printf "{said_by_return("real words")}" > "$D/report.txt"')
     code, said = go.run()
