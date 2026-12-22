@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from awgbot.agent.updates._fleet.outcome import RETRY_MAX
 from awgbot.agent.updates._fleet.state import gw
 from awgbot.agent.updates.store import Store
 from tests5.kit import T0
@@ -183,3 +184,21 @@ def test_busy_with_its_own_command_is_no_outcome_and_retries_by_the_term(make):
     u.st.clock.shift(minutes=43)
     u.st.tick(JOB)
     assert len(_reverts(u)) == 2, "по сроку догона возврат не повторён"
+
+
+def test_busy_again_and_again_is_told_after_the_last_retry(make):
+    """«Занят» на каждый повтор: три повтора по срокам молча, четвёртый отказ — одно слово с этой причиной; «🔁
+    Повторить» у шлюза — возврат новым номером."""
+    u, _body = _led(make)
+    for n in range(1, RETRY_MAX + 2):
+        assert len(_reverts(u)) == n and u.st.events.of(NOT_BACK) == [], f"повтор {n} не ушёл или уже сказан итог"
+        upd_ack(u.st, 1, _reverts(u)[-1][1], "revert_failed", version=NEWER, why={"c": "busy"})
+        u.st.clock.shift(hours=9)                         # дольше любого из сроков с разбросом
+        u.st.tick(JOB)
+    [told] = u.st.events.of(NOT_BACK)
+    assert (told.variant, told.fields["reason"], told.fields["code"]) == ("back", "gateway", "busy")
+    assert _rec(u, 1)["state"] == "revert_failed" and len(_reverts(u)) == RETRY_MAX + 1
+    u.api.fleet_gw_retry(1)
+    u.st.tick(JOB)
+    ids = [b["id"] for _s, b in _reverts(u)]
+    assert len(set(ids)) == RETRY_MAX + 2, "повтор возврата не новым номером"

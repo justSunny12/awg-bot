@@ -7,7 +7,9 @@
 шлюза — администратору говорится одним словом на команду: на переходе записи в `revert_failed` и только о последнем ходе
 (новый ход к тому же выпуску мог пройти — «не вернулся» было бы ложной тревогой); поздний ответ после суждения по сроку
 уточняет причину в записи, второго слова нет (4.2.0 молчал в обоих случаях). Неудачный догон набор не откатывает:
-повторы через 30 мин, 2 ч, 6 ч (±40 %), после последнего — «повторов больше нет».
+повторы через 30 мин, 2 ч, 6 ч (±40 %), после последнего — «повторов больше нет». «Занят» шлюз отвечает, когда ведёт
+другую команду или прождал свободы своей службы хоста весь срок: на откат удержания это итог, как любая неудача; на
+возврат вслед за сервером — повтор по тем же срокам, после последнего — тоже итог.
 """
 from __future__ import annotations
 
@@ -106,11 +108,11 @@ def outside_ack(c: Ctx, slot: int, st: Rec, state: str, reason: Reason | None = 
 
 def _back_ack(c: Ctx, slot: int, st: Rec, state: str, was: str, place: dict[str, object],
               base: dict[str, object], version: str = "") -> list[Emit]:
-    """Итог возврата вслед за сервером: вернулся — «последовал вниз»; не вернулся — слово администратору; оба —
-    одним словом на переходе записи (второй ответ или приветствие после ответа молчат). «Занят своей командой» — не
-    итог: повтор по срокам догона, без слова. Вернулся ниже цели (источник — снимок старше её) — без слова: запись
-    свободна, до цели шлюз доведёт обычный догон ближайшего такта. Итог снимает и несданное слово (`pending`): слать
-    больше нечего, а отметка держала бы такт впустую."""
+    """Итог возврата вслед за сервером: вернулся — «последовал вниз»; не вернулся — слово администратору; оба — одним
+    словом на переходе записи (второй ответ или приветствие после ответа молчат). «Занят» — ещё не итог: повтор по
+    срокам догона, без слова, не больше `RETRY_MAX` раз подряд; дальше — «не вернулся» с этой причиной. Вернулся ниже
+    цели (источник — снимок старше её) — без слова: запись свободна, до цели шлюз доведёт обычный догон ближайшего
+    такта. Итог снимает и несданное слово (`pending`): слать больше нечего, а отметка держала бы такт впустую."""
     have, aim_ = parse_version(version), parse_version(str(st.get("target") or ""))
     if state == "reverted" and have is not None and aim_ is not None and have < aim_:
         st.update(state="", hold=False, tries=0, next_at="", final=False, pending="")
@@ -121,11 +123,12 @@ def _back_ack(c: Ctx, slot: int, st: Rec, state: str, was: str, place: dict[str,
     why = rec_reason(st.get("error"))
     if state == "revert_failed" and why is not None and why.why == "gateway" and why.code == "busy":
         tries = int(st.get("tries") or 0) + 1
-        st.update(state="", tries=tries, final=False, pending="",
-                  next_at=after(c, int(jitter(RETRY_S[min(tries, RETRY_MAX) - 1], RETRY_JITTER))))
-        gw_set(c, slot, st)
-        log.info("набор: шлюз слота %s занят своей командой — возврат повторю по сроку", slot)
-        return []
+        if tries <= RETRY_MAX:
+            st.update(state="", tries=tries, final=False, pending="",
+                      next_at=after(c, int(jitter(RETRY_S[tries - 1], RETRY_JITTER))))
+            gw_set(c, slot, st)
+            log.info("набор: шлюз слота %s занят — возврат повторю по сроку", slot)
+            return []
     st.update(state=state, hold=False, tries=0, next_at="", final=False, pending="")
     gw_set(c, slot, st)
     if was == state:

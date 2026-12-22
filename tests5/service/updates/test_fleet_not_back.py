@@ -82,16 +82,18 @@ def test_a_revert_after_the_run_silent_past_the_term_is_told_once(make):
     assert len(_told(u)) == 1, "слово «не вернулся» повторено тактами"
 
 
-@pytest.mark.parametrize("why, want", [({"c": "revert"}, ("revert", None)),
+@pytest.mark.parametrize("why, want", [({"c": "revert"}, ("revert", None)), ({"c": "busy"}, ("busy", None)),
                                        ({"c": "host", "d": "DUMMY system said no"}, ("host", "DUMMY system said no"))])
 def test_an_answer_revert_failed_after_the_run_is_told_with_the_code_of_the_gateway(make, why, want):
-    u, _store = _after_run(make, minutes=1)
+    u, store = _after_run(make, minutes=1)
     _answer(u, "revert_failed", why)
     told = _told(u)
     assert len(told) == 1, "ответ «откат не удался» после хода — администратору ни слова"
     f = told[0].fields
     assert (f["reason"], f.get("code"), f.get("os")) == ("gateway", *want)
     assert "key" not in f and "generation" not in f
+    u.st.tick(JOB)
+    assert u.p.fleet.words("upd_revert") == [] and not store.gw(1)["hold"], "рассуженный откат повторён"
 
 
 def test_a_gateway_revert_failure_after_the_run_carries_reason_data(make):
@@ -117,8 +119,10 @@ def test_an_answer_without_a_reason_is_the_gateway_without_a_code(make):
     assert e.fields["reason"] == "gateway" and "code" not in e.fields
 
 
-def test_a_revert_failed_inside_the_run_is_told_by_the_result_alone(make):
-    """Откат в ходе: о неудаче говорит итог хода; повтор того же ответа после итога — тоже без отдельного слова."""
+@pytest.mark.parametrize("code_", ["revert", "busy"])
+def test_a_revert_failed_inside_the_run_is_told_by_the_result_alone(make, code_):
+    """Откат в ходе: о неудаче говорит итог хода; повтор того же ответа после итога — тоже без отдельного слова.
+    «Занят» — такой же итог: свободы своей службы хоста шлюз ждал сам. Причина — в записи шлюза."""
     u = _fleet(make, Gw(1), Gw(2))
     assert u.api.fleet_start("v" + NEWER)
     u.st.tick(JOB)
@@ -129,11 +133,15 @@ def test_a_revert_failed_inside_the_run_is_told_by_the_result_alone(make):
     upd_ack(u.st, s2, c2, "failed", version=VERSION, why=FAIL)
     u.st.tick(JOB)
     (_s, rev), = u.p.fleet.words("upd_revert")
-    upd_ack(u.st, s1, rev, "revert_failed", version=NEWER, why={"c": "revert"})
+    upd_ack(u.st, s1, rev, "revert_failed", version=NEWER, why={"c": code_})
     u.st.tick(JOB)
-    assert u.api.run().state == "rollback_failed"
+    run, err = u.api.run(), u.api.gateway(s1).step.error
+    assert run.state == "rollback_failed" and run.revert_failed == [s1]
+    assert (err.why, err.code) == ("gateway", code_), "причина оставшегося шлюза не записана"
+    told = [e.variant for e in u.st.events.of(ev.evt_softwareUpdate_fleet_progress)]
+    assert told.count("rollback_failed") == 1
     assert _told(u) == [], "неудача отката в ходе сказана отдельным словом сверх итога"
-    upd_ack(u.st, s1, rev, "revert_failed", version=NEWER, why={"c": "revert"})
+    upd_ack(u.st, s1, rev, "revert_failed", version=NEWER, why={"c": code_})
     assert _told(u) == [], "повтор ответа после итога сказан словом"
 
 
