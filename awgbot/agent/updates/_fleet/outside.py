@@ -27,9 +27,12 @@ GitHub, сервер на нём по базе хотфикса — шлюзов
 тем же путём: фиксация — `upd_commit`, откат — `upd_revert`. Итог отката из удержания судится, говорится и хранится
 только о последнем ходе: запись такого отката хода, сменившегося другим, снимается (удержание остаётся), и шлюз ведётся
 по фактам — новее выпуска набора — возврат вслед за сервером из того же удержания, иначе `upd_commit` по номеру той
-команды, но не посреди шага: шаг ещё может кончиться выше сервера. Сданная фиксация будит такт (`tick.process`):
-отставший шлюз получает догон сразу. Наставший срок повтора у шлюза на выпуске набора или новее его снимается: повторять
-нечего, а несданный срок держал бы такт.
+команды, но не посреди шага: шаг ещё может кончиться выше сервера. Удержание, оставшееся у шлюза после неудавшегося
+отката (`kept`), сервер не ведёт, но фиксирует (`leftover`), как только шлюз не новее выпуска набора: в такте,
+зафиксировавшем ход (`order.commit`), и по приветствию; пока шлюз новее — это его источник возврата. Итог отката хода,
+сменившегося другим («не вернулся»), снимается вместе с ходом: шлюз снова ведётся вниз. Сданная фиксация будит такт
+(`tick.process`): отставший шлюз получает догон сразу. Наставший срок повтора у шлюза на выпуске набора или новее его
+снимается: повторять нечего, а несданный срок держал бы такт.
 """
 from __future__ import annotations
 
@@ -39,7 +42,7 @@ from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import plan
 from awgbot.agent.updates._fleet.common import (IN_FLIGHT, LOST_AFTER_S, NO_ANSWER, REVERT_NO_ANSWER, Out, Rec, Send,
-                                                due, new_id, now_iso, silent, since, v_, why_rec)
+                                                due, new_id, now_iso, silent, since, unhold, v_, why_rec)
 from awgbot.agent.updates._fleet.outcome import outside_ack
 from awgbot.agent.updates._fleet.state import gw, gw_set, run
 from awgbot.agent.updates.github.release import Release, parse_version
@@ -159,6 +162,10 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
             st["state"], st["pending"] = "", ""           # откат хода, сменившегося другим: дальше — по фактам
             gw_set(c, g["slot"], st)
             continue
+        if st.get("state") == "revert_failed" and st.get("run") and st["run"] != r.get("id"):
+            st["state"], st["error"] = "", ""             # итог отката — только о последнем ходе
+            gw_set(c, g["slot"], st)
+            continue
         if st.get("state") == "reverting" and not st.get("pending") and silent(c, st, g):
             st["error"] = why_rec(REVERT_NO_ANSWER)       # откат сдан в сессию, ответа нет — «откат не удался»
             out.merge(outside_ack(c, g["slot"], st, "revert_failed", was="reverting"))
@@ -229,6 +236,10 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
             continue
         if want is None or ver is None:
             continue
+        left = leftover(c, g, st, want.version)
+        if left is not None:
+            out.send.append(left)
+            continue
         if ver >= want.version:                           # на выпуске набора (новее — ветка возврата выше)
             if st.get("next_at") and not st.get("final") and due(c, str(st["next_at"])):
                 st["next_at"] = ""                        # повторять нечего — срок такт не держит
@@ -247,6 +258,18 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
         out.send.append(command(c, {}, g, want, why=why, hold=False, tries=int(st.get("tries") or 0) if same else 0))
         held = True
     return out
+
+
+def leftover(c: Ctx, g: Rec, st: Rec, top: tuple[int, ...]) -> Send | None:
+    """Фиксация удержания, оставшегося у шлюза после неудавшегося отката: шлюз на связи, не посреди команды и не новее
+    `top` — версии, до которой дошёл парк. Номер — записи: он же у шлюза. Нечего или рано — `None`."""
+    ver = parse_version(g["version"])
+    if not st.get("kept") or not g["participant"] or st.get("state") in IN_FLIGHT + ("reverting", "lost") \
+            or ver is None or ver > top:
+        return None
+    st["pending"] = "upd_commit"
+    gw_set(c, g["slot"], st)
+    return (g["slot"], "upd_commit", {"id": st["id"]})
 
 
 def _unlisted(c: Ctx, rel: str) -> None:
@@ -286,6 +309,8 @@ def _back(c: Ctx, g: Rec, st: Rec, want: Release) -> Send:
                 "prev": v_(g["version"]) if g["version"] else "", "state": "reverting", "step": "", "error": "",
                 "why": "back", "hold": False, "at": now_iso(c), "digest": "", "pending": "upd_revert",
                 "tries": int(st.get("tries") or 0) if same else 0, "next_at": "", "final": False}
+    if st.get("hold") or st.get("kept"):
+        rec["kept"] = True                                # не вернётся — прежнее у него останется
     gw_set(c, g["slot"], rec)
     log.info("набор: шлюз слота %s новее выпуска набора — возврат на %s", g["slot"], want.tag)
     return (g["slot"], "upd_revert", {"id": rec["id"], "to": want.tag})
@@ -300,9 +325,11 @@ def delivered(c: Ctx, slot: int, what: str, body: Rec) -> bool:
             return False
         st["pending"] = ""
         if what == "upd_commit":
-            st["hold"] = False
+            unhold(st, back=True)
+            if st.get("state") == "revert_failed":        # возвращаться больше не на что — и итог ни о чём
+                st["state"], st["error"] = "", ""
         gw_set(c, slot, st)
         return what == "upd_commit"
 
 
-__all__ = ["away", "delivered", "heading", "holding", "in_flight", "leads", "needs_tick", "outside"]
+__all__ = ["away", "delivered", "heading", "holding", "in_flight", "leads", "leftover", "needs_tick", "outside"]

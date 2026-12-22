@@ -1,15 +1,18 @@
 """outcome.py — итог команды вне хода: событие, повтор по сроку, «откат не удался».
 
 Шлюз на связи, молчащий на команду (`common.silent`), — её неудача; молчащий на откат удержания, сданный в сессию после
-хода, — «откат не удался»: удержание снято, дальше — обычное ведение вне хода (откат из удержания хода, сменившегося
-другим, этим не судится: запись снимает такт, а ответ шлюза «откат не удался» — пустая запись без слова: шлюз новее
-выпуска набора вернёт ведение вслед за сервером, со словом и кнопкой). «Откат не удался» вне хода — по сроку или ответом
-шлюза — администратору говорится одним словом на команду: на переходе записи в `revert_failed` и только о последнем ходе
-(новый ход к тому же выпуску мог пройти — «не вернулся» было бы ложной тревогой); поздний ответ после суждения по сроку
-уточняет причину в записи, второго слова нет (4.2.0 молчал в обоих случаях). Неудачный догон набор не откатывает:
-повторы через 30 мин, 2 ч, 6 ч (±40 %), после последнего — «повторов больше нет». «Занят» шлюз отвечает, когда ведёт
-другую команду или прождал свободы своей службы хоста весь срок: на откат удержания это итог, как любая неудача; на
-возврат вслед за сервером — повтор по тем же срокам, после последнего — тоже итог.
+хода, — «откат не удался»: удержание сервер больше не ведёт, дальше — обычное ведение вне хода; прежнее, оставшееся у
+шлюза (`kept`), фиксируется, когда парк дойдёт до его версии, а пока шлюз новее сервера — лежит: это его источник
+возврата (откат из удержания хода, сменившегося другим, этим не судится: запись снимает такт, а ответ шлюза «откат не
+удался» — пустая запись без слова: шлюз новее выпуска набора вернёт ведение вслед за сервером, со словом и кнопкой).
+«Откат не удался» вне хода — по сроку или ответом шлюза — администратору говорится одним словом на команду: на переходе
+записи в `revert_failed` и только о последнем ходе (новый ход к тому же выпуску мог пройти — «не вернулся» было бы
+ложной тревогой); поздний ответ после суждения по сроку уточняет причину в записи, второго слова нет (4.2.0 молчал в
+обоих случаях). Неудачный догон набор не откатывает: повторы через 30 мин, 2 ч, 6 ч (±40 %), после последнего —
+«повторов больше нет». «Занят» шлюз отвечает, когда ведёт другую команду или прождал свободы своей службы хоста весь
+срок: на откат удержания это итог, как любая неудача; на возврат вслед за сервером — повтор по тем же срокам, после
+последнего — тоже итог. Остаток: возврат вслед за сервером не дошёл и рассужен по сроку — номер у шлюза другой, и
+фиксацию оставшегося он пропустит (два обрыва подряд).
 """
 from __future__ import annotations
 
@@ -18,7 +21,7 @@ from typing import Final
 
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import plan
-from awgbot.agent.updates._fleet.common import FAILURES, Emit, Out, Rec, after, rec_reason
+from awgbot.agent.updates._fleet.common import FAILURES, Emit, Out, Rec, after, rec_reason, unhold
 from awgbot.agent.updates._fleet.state import gw_set, run
 from awgbot.agent.updates.github.release import parse_version, plain
 from awgbot.agent.updates.model import Reason
@@ -97,7 +100,8 @@ def outside_ack(c: Ctx, slot: int, st: Rec, state: str, reason: Reason | None = 
     elif state in ("reverted", "revert_failed"):
         r = run(c)
         last = bool(st.get("run")) and st["run"] == r.get("id")
-        st["state"], st["hold"] = state, False
+        st["state"] = state
+        unhold(st, back=state == "reverted")
         if state == "revert_failed" and not last:
             st["state"], st["error"] = "", ""             # итог отката — только о последнем ходе
         gw_set(c, slot, st)
@@ -115,7 +119,8 @@ def _back_ack(c: Ctx, slot: int, st: Rec, state: str, was: str, place: dict[str,
     такта. Итог снимает и несданное слово (`pending`): слать больше нечего, а отметка держала бы такт впустую."""
     have, aim_ = parse_version(version), parse_version(str(st.get("target") or ""))
     if state == "reverted" and have is not None and aim_ is not None and have < aim_:
-        st.update(state="", hold=False, tries=0, next_at="", final=False, pending="")
+        st.update(state="", tries=0, next_at="", final=False, pending="")
+        unhold(st, back=True)
         gw_set(c, slot, st)
         log.info("набор: шлюз слота %s вернулся на v%s ниже цели %s — доведу догоном", slot, plain(version),
                  st.get("target"))
@@ -129,7 +134,8 @@ def _back_ack(c: Ctx, slot: int, st: Rec, state: str, was: str, place: dict[str,
             gw_set(c, slot, st)
             log.info("набор: шлюз слота %s занят — возврат повторю по сроку", slot)
             return []
-    st.update(state=state, hold=False, tries=0, next_at="", final=False, pending="")
+    st.update(state=state, tries=0, next_at="", final=False, pending="")
+    unhold(st, back=state == "reverted")
     gw_set(c, slot, st)
     if was == state:
         return []

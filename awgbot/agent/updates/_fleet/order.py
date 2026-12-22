@@ -44,7 +44,7 @@ from awgbot.agent.updates._fleet import outcome, outside, plan, rollback, server
 from awgbot.agent.updates._fleet.common import (FAILURES, IN_FLIGHT, LOST_AFTER_S, NO_ANSWER, START_GRACE_S, Out, Rec,
                                                 Send, new_id, now_iso, silent, since, started, upd_body, v_, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, run, run_set
-from awgbot.agent.updates.github.release import Release
+from awgbot.agent.updates.github.release import Release, parse_version
 from awgbot.agent.updates.model import CHANGED, Reason
 from awgbot.agent.updates.store import DONE, ROLLED_BACK, ROLLING_BACK, RUNNING
 from awgbot.agent.wire.gwchan.reasons import parse_reason
@@ -261,7 +261,9 @@ def command(c: Ctx, r: Rec, g: Rec, tgt: Release, *, why: str, hold: bool, tries
 
 
 def commit(c: Ctx, r: Rec, out: Out, rows: list[Rec]) -> Out:
-    """Все доступные на выпуске хода — фиксация: прежнее у хостов прочь."""
+    """Все доступные на выпуске хода — фиксация: прежнее у хостов прочь — и у шлюза, не вернувшегося в отменённом
+    ходе и в этом уже стоявшего на выпуске (`outside.leftover`), и у сервера, даже если его шага в ходе не было (после
+    неудавшегося отката он стоит на выпуске с удержанием; нечего снимать — установщик выходит сразу)."""
     r["state"] = DONE
     r["at"] = now_iso(c)
     run_set(c, r)
@@ -271,8 +273,11 @@ def commit(c: Ctx, r: Rec, out: Out, rows: list[Rec]) -> Out:
             out.send.append((g["slot"], "upd_commit", {"id": st["id"]}))
             st["pending"] = "upd_commit"                  # удержание снимет только сданная в сессию фиксация
             gw_set(c, g["slot"], st)
-    if any(s[0] == "main" for s in r.get("steps") or []):
-        out.server = "commit"
+            continue
+        left = outside.leftover(c, g, st, parse_version(str(r["tag"])) or ())
+        if left is not None:
+            out.send.append(left)
+    out.server = "commit"
     out.live = out.final = True
     log.info("набор: ход до %s зафиксирован", r.get("tag"))
     return out

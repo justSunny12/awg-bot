@@ -9,7 +9,7 @@ from __future__ import annotations
 from awgbot.agent.gw.upd.store import Store
 from awgbot.proto.errors import ApiError
 
-from ._make import SERVER, STAND, TARGET_V, UPD_ID, applied, installed_as, restart, server_word
+from ._make import SERVER, STAND, TARGET_V, UPD_ID, UPD_ID2, applied, installed_as, restart, server_word
 
 
 def _done(w):
@@ -44,6 +44,23 @@ def test_revert_brings_the_previous_release_back_and_answers_without_events(w):
     assert (record["id"], record["state"], record["revert_to"]) == (UPD_ID, "reverted", "v" + STAND)
     assert w.scene.ack_bodies()[-1]["version"] == STAND
     assert w.st.events.kinds() == []
+
+
+def test_a_commit_after_a_failed_revert_releases_what_was_left(w):
+    """Откат не удался, парк дошёл до версии шлюза: фиксация номером той же команды снимает оставшееся, итог отката в
+    записи прежний; чужой номер — ничего."""
+    p2 = _done(w)
+    w.scene.ready = False
+    p2.word("upd_revert", server_word("upd_revert", {"id": UPD_ID, "to": "v" + STAND}))
+    assert p2.api.state().state == "revert_failed"
+    p2.word("upd_commit", server_word("upd_commit", {"id": UPD_ID2}))
+    assert w.scene.updates.calls_of("commit") == []
+    p2.word("upd_commit", server_word("upd_commit", {"id": UPD_ID}))
+    assert len(w.scene.updates.calls_of("commit")) == 1
+    record = Store(w.st.kernel, clock=w.st.base.clock).cmd()
+    assert (record["state"], record["committed"]) == ("revert_failed", True)
+    assert w.st.events.kinds() == []
+    p2.halt()
 
 
 def test_a_revert_with_nothing_to_return_to_is_revert_failed(w):

@@ -309,6 +309,8 @@ def test_when_the_tick_is_not_needed_it_does_nothing_to_a_gateway(make):
                "off_since": {"": "", "fresh": moment(), "freed": moment(T0 - timedelta(minutes=20))}[off]}
         if off == "freed":
             rec["freed"] = True
+        if not online:
+            rec["kept"] = True                            # оставшееся удержание ждёт приветствия, такт не держит
         store.gw_put(1, rec)
         if outside.needs_tick(c):
             continue
