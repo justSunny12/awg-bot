@@ -218,17 +218,14 @@ def fmt_remaining(end: datetime, ref: Optional[datetime] = None) -> str:
     return " ".join(parts)
 
 
-def remaining_brief(end: datetime, ref: Optional[datetime] = None) -> str:
-    """Остаток коротко: «18 дн.», меньше суток — «11 ч», меньше часа — «40
-    мин», истекло — «истекло». Дни — вверх: 2 дня 3 часа → «3 дн.»."""
-    secs = pkg.remaining_seconds(end, ref)
-    if secs <= 0:
-        return "истекло"
-    if secs >= 86400:
-        return f"{pkg.ceil_days(secs)} дн."
-    if secs >= 3600:
-        return f"{secs // 3600} ч"
-    return f"{max(1, secs // 60)} мин"
+def left_brief(seconds: int) -> str:
+    """Остаток коротко по готовым секундам агента (`Sub.left_s`): «18 дн.» (дни — вверх), меньше суток — «11 ч»,
+    меньше часа — «40 мин»."""
+    if seconds >= 86400:
+        return f"{pkg.ceil_days(seconds)} дн."
+    if seconds >= 3600:
+        return f"{seconds // 3600} ч"
+    return f"{max(1, seconds // 60)} мин"
 
 
 def fmt_remaining_short(seconds: int) -> str:

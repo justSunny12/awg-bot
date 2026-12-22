@@ -62,6 +62,11 @@ def volume(num_bytes: int) -> str:
     return f"{amount(num_bytes, ub)} {unit}"
 
 
+def traffic_month(limit: int) -> str:
+    """Предел трафика в сводке условий: «100 ГБ в месяц»; без предела — «∞ ГБ в месяц»."""
+    return f"{volume(limit) if limit else '∞ ГБ'} в месяц"
+
+
 def _updown(rx: int, tx: int) -> str:
     return f"(↑ {volume(rx)} | ↓ {volume(tx)})"
 

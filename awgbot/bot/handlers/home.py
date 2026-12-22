@@ -10,8 +10,8 @@ None`; `ctx` — данные обновления (`who`, `role`, `clock`, `db`
 новым сообщением; параметр ссылки, которого никто не разобрал, ведёт туда же. Ссылка на список (`list-…`) — экран
 вида на месте живого меню, если вид у роли есть; `refresh` администратора сервера («обновлено … 🔄») — замер сейчас
 и главная на месте живого меню; команда убирается
-из чата. Ссылка на экран администратора сервера (`cl-<n>`, с меткой «-n» из уведомления — новым сообщением
-внизу) — экран вида реестра на месте живого меню; экрана нет — служебное убрано и главная новым меню, история меню
+из чата. Ссылка на экран администратора сервера (`cl-<n>`) или пользователя (`sub`; с меткой «-n» из уведомления —
+новым сообщением внизу) — экран вида реестра на месте живого меню; экрана нет — служебное убрано и главная новым меню, история меню
 цела. Ветка общая для всех видов: разделы только регистрируют вид. Незнакомцу (слово
 `activation`) — только активация: без кода и по ссылке на список — приветствие холодного старта, с кодом —
 предъявление (`identity.claim`). Принятый код приглашения в профиль или код передачи устройства — приветствие
@@ -63,6 +63,9 @@ HANDLE_MAX: Final = 64
 
 # слово → сборщик главной; строки дописывают разделы ролей
 MAINS: dict[str, Main] = {ADMIN: admin_panel.render, CLIENT: client_main.render, INVITED: friend.render}
+# слово → разбор ссылок на его экраны
+_SCREENS: dict[str, Callable[[str], tuple[str, int] | None]] = {ADMIN: screen_links.parse_admin,
+                                                                CLIENT: screen_links.parse_client}
 # слово главной → замер по ссылке «обновлено … 🔄»
 _REFRESH: dict[str, Callable[[Link], Awaitable[None]]] = {ADMIN: admin_panel.refresh}
 
@@ -114,9 +117,10 @@ async def _open(message: Message, payload: str, db: Db, data: dict[str, Any]) ->
     listed = links.parse(payload)
     if listed is not None:
         return await lists.open_link(message, db, listed, **data)
-    if _key(data) == ADMIN and payload != links.REFRESH:
+    parse = _SCREENS.get(_key(data))
+    if parse is not None and payload != links.REFRESH:
         bare, new = screen_links.strip_new(payload)
-        screen = screen_links.parse_admin(bare)
+        screen = parse(bare)
         if screen is None:
             return False
         if await show.show_screen(message, db, *screen, new=new, **data):

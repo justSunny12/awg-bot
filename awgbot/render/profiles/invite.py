@@ -12,6 +12,7 @@ from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import terms
 from awgbot.render.textfmt.base import _e
+from awgbot.render.units import traffic_month
 
 TO_CARD: Final = "👤 В карточку"
 REISSUED: Final = "Приглашение перевыпущено"
@@ -38,7 +39,7 @@ def invite_screen(clock: Clock, link: str, name: str, *, device_limit: int, traf
     said = (f"☝️ Отправь приглашение владельцу профиля {who} — по нему откроется профиль:" if new
             else f"☝️ Новое приглашение для профиля {who} — отправь его владельцу, прежнее больше не работает:")
     return (f"{invite_plain(link)}\n—\n{said}\n"
-            f"{terms.devices(device_limit)} · {terms.traffic_month(traffic_limit)} · {till}")
+            f"{terms.devices(device_limit)} · {traffic_month(traffic_limit)} · {till}")
 
 
 __all__ = ["ACTIVE", "INVITE_FORWARD_TEMPLATE", "REISSUED", "TO_CARD", "invite_plain", "invite_screen"]

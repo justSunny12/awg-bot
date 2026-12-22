@@ -31,7 +31,7 @@ TXT_EXTENDED_FOREVER = "Подписка теперь бессрочная 🎉"
 def left_label(mins_left: int) -> str:
     """«3 дня» / «5 часов» / «меньше часа» — остаток словами для уведомления
     о сроке, когда ближайший порог уже позади."""
-    days_, hours = -(-mins_left // 1440), -(-mins_left // 60)      # вверх, как remaining_brief
+    days_, hours = -(-mins_left // 1440), -(-mins_left // 60)      # вверх, как left_brief
     if mins_left >= 1440:
         return f"{days_} {plural_ru(days_, 'день', 'дня', 'дней')}"
     if hours >= 1:

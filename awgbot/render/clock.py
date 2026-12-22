@@ -64,9 +64,20 @@ class Clock:
             return INFINITY
         return _m.fmt_end_ui(self._at(at), self.tz, self.now)
 
+    def period(self, start: Moment, end: Moment) -> str:
+        """«15.09 → 15.10 12:00 (UTC+5)» — период со временем конца; границы в разных годах — год у обеих."""
+        a, b = self._at(start), self._at(end)
+        apart = a.year != b.year
+        since = _m.fmt_date_yy(a, self.tz) if apart else self.date(start)
+        return f"{since} → {_m.fmt_dt_ui(b, self.tz, self.now, year=apart)}"
+
     def ago(self, at: Moment) -> str:
         """Сколько прошло до «сейчас» — словами показа («5 мин назад»)."""
-        return age_ago(int((self.now - self._at(at)).total_seconds()))
+        return age_ago(int(self.elapsed(at)))
+
+    def elapsed(self, at: Moment) -> float:
+        """Секунд от `at` до «сейчас» этого показа."""
+        return (self.now - self._at(at)).total_seconds()
 
     def remaining(self, seconds: int) -> str:
         """Остаток словами показа по готовым секундам владельца (`Sub.left_s`, `Pause.frozen_s`)."""

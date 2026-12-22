@@ -14,7 +14,7 @@ from awgbot.agent.blocks.model import ManualProfile
 
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import card as words
-from awgbot.render.profiles import terms
+from awgbot.render.timeutil import left_brief
 
 MANUAL = get_args(ManualProfile)
 TZ = timezone(timedelta(hours=5))
@@ -38,9 +38,9 @@ def test_every_variant_of_the_subscription_line_differs():
 
 
 def test_the_time_left_is_brief_and_counts_days_up():
-    assert terms.left_brief(86400 + 1) == terms.left_brief(2 * 86400)
-    assert len({terms.left_brief(s) for s in (2 * 86400, 5 * 3600, 40 * 60, 10)}) == 4
-    assert terms.left_brief(10) == terms.left_brief(60)
+    assert left_brief(86400 + 1) == left_brief(2 * 86400)
+    assert len({left_brief(s) for s in (2 * 86400, 5 * 3600, 40 * 60, 10)}) == 4
+    assert left_brief(10) == left_brief(60)
 
 
 def test_an_expired_subscription_does_not_count_the_time_left():

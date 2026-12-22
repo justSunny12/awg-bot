@@ -52,7 +52,7 @@ from .clock import (now, now_iso, to_iso, parse_iso, parse_dt_sec, fmt_dt_input,
 from .fmt import (fmt_dt_ui, fmt_clock_ui, fmt_hour_ui, fmt_refreshed, fmt_end_ui, fmt_date_ui, fmt_date_yy, fmt_period_ui, age_short, age_ago,  # noqa: E402
                   iso_clock, iso_dt, iso_dt_input, iso_date_yy, iso_date_ui,
                   fmt_ago, first_of_next_month_str, in_quiet_hours, _plural_ru, fmt_remaining,
-                  remaining_brief, fmt_remaining_short, brief_units)
+                  left_brief, fmt_remaining_short, brief_units)
 from .awg import fmt_handshake, parse_started_at, fmt_uptime  # noqa: E402
 
 __all__ = [
@@ -62,6 +62,6 @@ __all__ = [
     "fmt_dt_ui", "fmt_clock_ui", "fmt_hour_ui", "fmt_refreshed", "fmt_end_ui", "fmt_date_ui", "fmt_date_yy", "fmt_period_ui", "age_short", "age_ago",
     "iso_clock", "iso_dt", "iso_dt_input", "iso_date_yy", "iso_date_ui",
     "fmt_ago", "first_of_next_month_str", "in_quiet_hours", "_plural_ru", "fmt_remaining",
-    "remaining_brief", "fmt_remaining_short", "brief_units",
+    "left_brief", "fmt_remaining_short", "brief_units",
     "fmt_handshake", "parse_started_at", "fmt_uptime",
 ]

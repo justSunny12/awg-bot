@@ -13,6 +13,7 @@ from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import kinds, terms
 from awgbot.render.screen import head
+from awgbot.render.timeutil import left_brief
 
 KEEP_ON: Final = "✅ Остаток: сохранить"
 KEEP_OFF: Final = "☑️ Остаток: сжечь"
@@ -31,9 +32,9 @@ def extend_text(clock: Clock, who: str, *, end: Moment | None, expired: bool, le
     if expired:
         now = f"Продлю от сегодня — подписка истекла {clock.date(end)}"
     elif keep:
-        now = f"Продлю от {clock.end(end)} — остаток {terms.left_brief(left_s)} сохранится"
+        now = f"Продлю от {clock.end(end)} — остаток {left_brief(left_s)} сохранится"
     else:
-        now = f"Продлю от сегодня — остаток {terms.left_brief(left_s)} сгорит"
+        now = f"Продлю от сегодня — остаток {left_brief(left_s)} сгорит"
     lines = [top, now]
     if debt_days > 0:
         lines.append(f"⚠️ Брал отсрочку на {debt_days} дн. — она вычтется из продления, поэтому сроки короче "

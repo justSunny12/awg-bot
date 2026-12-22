@@ -10,8 +10,8 @@ from typing import Final
 
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
-from awgbot.render.profiles.terms import left_brief
 from awgbot.render.screen import head
+from awgbot.render.timeutil import left_brief
 
 TITLE: Final = "🟡 Истекают"
 EMPTY: Final = "Истекающих подписок нет"

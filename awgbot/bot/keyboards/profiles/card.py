@@ -12,6 +12,7 @@ from awgbot.bot.callbacks import BlockCB, ClientCB, Menu, RoutingCB
 from awgbot.bot.keyboards import device_row
 from awgbot.bot.keyboards.common import MAX_ROWS
 from awgbot.render import blocks as block_words
+from awgbot.render import chat
 from awgbot.render.devices import terms as device_terms
 from awgbot.render.profiles import card as words
 from awgbot.render.profiles import terms
@@ -23,7 +24,7 @@ def admin_client_actions(profile: int, devices: Sequence[device_row.Row], *, res
     не принято; `rf` — доступ через шлюзы профилю виден; `blocked` — есть ручные причины на профиле."""
     head: list[Any] = []
     if resume:
-        head.append((terms.RESUME, ClientCB(action="resume_pause", client_id=profile)))
+        head.append((chat.RESUME_PAUSE, ClientCB(action="resume_pause", client_id=profile)))
     if reinvite:
         head.append((words.REINVITE, ClientCB(action="regen_invite", client_id=profile)))
     head.append([(words.EXTEND, ClientCB(action="extend", client_id=profile)),

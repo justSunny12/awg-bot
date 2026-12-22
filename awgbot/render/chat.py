@@ -38,6 +38,8 @@ NOTIFY_OFF: Final = "☑️ Не уведомлять"
 PRESET_UNLIMITED: Final = "∞"
 PRESET_NO_LIMIT: Final = "∞ Без лимита"
 PRESET_OTHER: Final = "✏️ Другое"
+# снятие паузы подписки: у владельца и у администратора — одной подписью
+RESUME_PAUSE: Final = "▶️ Снять паузу"
 
 
 def preset(value: int, *, gb: bool) -> str:

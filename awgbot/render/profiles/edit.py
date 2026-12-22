@@ -15,7 +15,7 @@ from awgbot.render.clock import Clock
 from awgbot.render.screen import head
 from awgbot.render.profiles import terms
 from awgbot.render.textfmt.base import _e, _limit_devices_str, gb
-from awgbot.render.units import volume
+from awgbot.render.units import traffic_month, volume
 
 EDIT_NAME: Final = "✏️ Имя"
 EDIT_DEVICES: Final = "✏️ Устройства"
@@ -33,7 +33,7 @@ def edit_text(clock: Clock, name: str, *, start: Moment | None, end: Moment | No
     else:
         period = "Период: бессрочно"
     devs = terms.devices(device_limit)
-    traffic = terms.traffic_month(traffic_limit)
+    traffic = traffic_month(traffic_limit)
     return f"{head(f'✏️ {_e(name)}')} — изменить\n{period} · {devs} · {traffic}"
 
 

@@ -23,8 +23,6 @@ client m:devices
 client m:gen_file
 client m:gen_link
 client m:gen_qr
-client m:info
-client nt:sub
 client rt:panel
 guest fr:gen_file
 guest fr:gen_link
