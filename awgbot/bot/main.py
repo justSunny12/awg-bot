@@ -256,10 +256,11 @@ def _deferred(stats: object) -> bool:
 def _ticks(bot: Bot, db: Db, link: Link) -> list[Any]:
     """Суточные такты установки: снимки и «Скрыть» (с одним повтором отложенного), имена аккаунтов (без повтора)."""
     from awgbot.bot import names, ticks
+    from awgbot.bot.events import rcpt
     from awgbot.bot.lists.msgs import heal
 
     async def snaps(now: Any, tz: Any) -> dict[str, int]:
-        return await heal.nightly(bot, db, now=now, tz=tz)
+        return await heal.nightly(bot, db, now=now, tz=tz, admins=lambda: rcpt.admins(link))
     out = [ticks.Daily("listsnap", SNAP_AT, SNAP_SPREAD_S, SNAP_STARTUP, snaps, again=_deferred, retry=SNAP_RETRY)]
     out.append(names.tick(bot, link))
     return out

@@ -47,6 +47,12 @@ def set_live(db: Db, chat: int, message: int | None) -> None:
                         "ON CONFLICT(chat_id) DO UPDATE SET message_id = excluded.message_id", (chat, message))
 
 
+def drop_live(db: Db, chat: int, message: int) -> None:
+    """Сообщения больше нет: было живым меню — указатель прочь; живое другое — остаётся."""
+    with db.tx() as cur:
+        cur.execute("DELETE FROM ui_nav WHERE chat_id = ? AND message_id = ?", (chat, message))
+
+
 def pop_history(db: Db, chat: int) -> list[int]:
     """Забрать историю меню чата (от старых к новым) и очистить её одной транзакцией."""
     with db.tx() as cur:

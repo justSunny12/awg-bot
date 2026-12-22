@@ -1,8 +1,13 @@
 """heal.py — часть пакета lists/msgs: правка сообщений по записям.
 
-Одна правка на сообщение: мёртвые ключи — ссылки подписью (`scan.strip`), «Скрыть» старше суток — ряд прочь
-(`scan.without_hide`); меняется текст — editMessageText с клавиатурой, какая сейчас (правка без reply_markup сняла
-бы её), подпись к фото или файлу (запись с `cap`) — editMessageCaption, только кнопки — editMessageReplyMarkup.
+Одна правка на сообщение: мёртвые ключи — ссылки подписью (`scan.strip`), «Скрыть» старше суток — по чату
+(`Aged`): у администратора ряд прочь (`scan.without_hide`), сообщение остаётся; у остальных такт удаляет сообщение
+целиком, как нажатая «Скрыть» (`hide.on_hidden`), — иначе чат зарастает уведомлениями. Удалить нельзя (Telegram
+даёт только первые 48 часов) — прочь только ряд. Чей чат, говорит агент; не узнать — «Скрыть» и сообщение остаются
+до повтора. В действии «Скрыть» не трогают: её срок — дело такта.
+
+Меняется текст — editMessageText с клавиатурой, какая сейчас (правка без reply_markup сняла бы её), подпись к фото
+или файлу (запись с `cap`) — editMessageCaption, только кнопки — editMessageReplyMarkup.
 Удачная правка (и «message is not modified») обновляет запись сама: посредник (`watch`) видит свою же правку, но
 при «not modified» ответа нет.
 
@@ -18,7 +23,9 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Final, Literal
 
@@ -30,6 +37,7 @@ from awgbot.bot.store import Db, msgs, snaps
 from awgbot.bot.tg import pace as tg_pace
 
 from . import OWN, Spawn, scan
+from .hide import on_hidden
 
 if TYPE_CHECKING:
     from aiogram import Bot
@@ -42,9 +50,11 @@ ACTION_MAX: Final = 3          # правок в действии за раз: �
 WINDOW: Final = 6              # чатов в работе разом на такте
 _NO_PREVIEW: Final = LinkPreviewOptions(is_disabled=True)
 _SAME: Final = "message is not modified"
-_GONE: Final = "message to edit not found"
+_GONE: Final = ("message to edit not found", "message to delete not found")
 
-Outcome = Literal["ok", "noop", "gone", "final", "later", "flood"]
+Outcome = Literal["ok", "deleted", "noop", "gone", "final", "later", "flood"]
+Aged = Literal["button", "message", "keep"]     # «Скрыть» старше суток: снять ряд, удалить сообщение, не трогать
+Admins = Callable[[], Awaitable[frozenset[int] | None]]    # чаты администратора; None — не узнать
 
 _locks: dict[int, asyncio.Lock] = {}
 _retry: dict[tuple[int, int], int] = {}     # (чат, номер) → сколько ждать после 429 (такт читает)
@@ -76,8 +86,9 @@ async def _edit(bot: Bot, rec: msgs.Due, html2: str, kb2: str, text_changes: boo
 
 
 async def heal_one(bot: Bot, db: Db, chat: int, mid: int, *, now: datetime, tz: tzinfo, in_action: bool,
-                   spawn: Spawn | None = None) -> Outcome:
-    """Поправить одно сообщение по записи. Итог: `ok` (поправлено или уже было), `noop` (править уже нечего —
+                   spawn: Spawn | None = None, aged: Aged = "button") -> Outcome:
+    """Поправить одно сообщение по записи; `aged` — что делать со «Скрыть» старше суток. Итог: `ok` (поправлено
+    или уже было), `deleted` (удалено вместе с записью и снимками), `noop` (править уже нечего —
     поправил параллельный проход), `gone` (сообщения нет), `final` (править нечего и не будет), `later` (сеть —
     повтор позже), `flood` (429 — сколько ждать, в `_retry[(чат, номер)]`; в действии повтор уже поставлен
     фоновой задачей через `spawn`; без него правка в действии не начинается — `ValueError`)."""
@@ -86,6 +97,7 @@ async def heal_one(bot: Bot, db: Db, chat: int, mid: int, *, now: datetime, tz: 
         raise ValueError("in_action requires spawn")
     pace = tg_pace.of(bot)
     wait = 0
+    stuck = False                                                # удалить нельзя — останется снять ряд
     async with _lock(chat):
         # темп — до перечитывания: окно между чтением записи и правкой минимально
         await pace.turn(chat)
@@ -94,6 +106,11 @@ async def heal_one(bot: Bot, db: Db, chat: int, mid: int, *, now: datetime, tz: 
         rec = await db.run(msgs.due_one, chat, mid, now=now, tz=tz)
         if rec is None:
             return "noop"
+        if rec.hide and aged == "keep":
+            if not rec.dead:
+                return "noop"
+            rec = dataclasses.replace(rec, hide=False)
+        drop = rec.hide and aged == "message"
         html2, kb2, text_changes = _plan(rec)
         dead = list(rec.dead)
         if not text_changes and not rec.hide:
@@ -103,7 +120,10 @@ async def heal_one(bot: Bot, db: Db, chat: int, mid: int, *, now: datetime, tz: 
             return "ok"
         token = OWN.set(True)
         try:
-            await _edit(bot, rec, html2, kb2, text_changes)
+            if drop:
+                await bot.delete_message(chat_id=chat, message_id=mid)
+            else:
+                await _edit(bot, rec, html2, kb2, text_changes)
         except TelegramRetryAfter as e:
             wait = min(int(e.retry_after or 0) or WAIT_429_S, RETRY_MAX_S if in_action else WAIT_429_S)
             log.info("lists: сообщение %d чата %d — правка отложена (429, %d с), повтор %s", mid, chat, wait,
@@ -111,12 +131,13 @@ async def heal_one(bot: Bot, db: Db, chat: int, mid: int, *, now: datetime, tz: 
             _retry[(chat, mid)] = wait
         except TelegramBadRequest as e:
             why = (e.message or "").lower()
-            if _GONE in why:
+            if any(m in why for m in _GONE):
                 keys = await db.run(msgs.forget, chat, mid, True)
                 if keys:
                     log.info("lists: сообщение %d чата %d удалено — снимки %s сняты", mid, chat, keys)
                 return "gone"
-            if _SAME not in why:
+            stuck = drop
+            if not drop and _SAME not in why:
                 await db.run(msgs.final, chat, mid)
                 # только класс: описание отказа может нести текст сообщения
                 log.info("lists: сообщение %d чата %d не поправить (%s) — запись снята, снимки %s отвечают "
@@ -137,12 +158,17 @@ async def heal_one(bot: Bot, db: Db, chat: int, mid: int, *, now: datetime, tz: 
             return "later"
         finally:
             OWN.reset(token)
-        if not wait:
+        if drop and not wait and not stuck:
+            await on_hidden(db, chat, mid)
+            return "deleted"
+        if not wait and not stuck:
             await _settle(db, rec, html2, kb2, now)
             return "ok"
+    if stuck:
+        return await heal_one(bot, db, chat, mid, now=now, tz=tz, in_action=in_action, spawn=spawn, aged="button")
     # повтор ставится вне замка и после снятия признака своей правки: задача не держит чат и не наследует его
     if in_action and spawn is not None:
-        spawn(_retry_later(bot, db, chat, mid, wait, now=now + timedelta(seconds=wait), tz=tz))
+        spawn(_retry_later(bot, db, chat, mid, wait, now=now + timedelta(seconds=wait), tz=tz, aged=aged))
     return "flood"
 
 
@@ -161,11 +187,12 @@ async def _settle(db: Db, rec: msgs.Due, html2: str, kb2: str, now: datetime) ->
         log.info("lists: сообщение %d чата %d — ссылки на снимки %s сняты правкой", mid, chat, dead)
 
 
-async def _retry_later(bot: Bot, db: Db, chat: int, mid: int, wait: int, *, now: datetime, tz: tzinfo) -> None:
+async def _retry_later(bot: Bot, db: Db, chat: int, mid: int, wait: int, *, now: datetime, tz: tzinfo,
+                       aged: Aged) -> None:
     await tg_pace.of(bot).sleep(wait)
     _retry.pop((chat, mid), None)
     try:
-        if await heal_one(bot, db, chat, mid, now=now, tz=tz, in_action=False) == "flood":
+        if await heal_one(bot, db, chat, mid, now=now, tz=tz, in_action=False, aged=aged) == "flood":
             _retry.pop((chat, mid), None)                        # второй 429 — остаток такту
     except Exception as e:                                       # noqa: BLE001 — повтор такта остаётся
         log.warning("lists: повтор правки сообщения %d чата %d не удался: %s", mid, chat, type(e).__name__)
@@ -179,7 +206,8 @@ async def heal_chat(bot: Bot, db: Db, chat: int, *, now: datetime, tz: tzinfo, s
     for rec in [r for r in recs if r.dead][:ACTION_MAX]:         # остальное — такту: обработчик не ждёт
         if (rec.chat, rec.mid) in _retry:
             continue                                             # уже ждёт повтора после 429
-        out = await heal_one(bot, db, rec.chat, rec.mid, now=now, tz=tz, in_action=True, spawn=spawn)
+        out = await heal_one(bot, db, rec.chat, rec.mid, now=now, tz=tz, in_action=True, spawn=spawn,
+                             aged="keep")
         if out == "ok":
             done += 1
         elif out in ("flood", "later"):
@@ -189,48 +217,58 @@ async def heal_chat(bot: Bot, db: Db, chat: int, *, now: datetime, tz: tzinfo, s
     return done
 
 
-async def nightly(bot: Bot, db: Db, *, now: datetime, tz: tzinfo) -> dict[str, int]:
+async def nightly(bot: Bot, db: Db, *, now: datetime, tz: tzinfo, admins: Admins) -> dict[str, int]:
     """Проход такта после полуночи и догона на старте: снимки с истёкшим сроком — в отметки, записи к правке — по
-    одной правке на сообщение; чаты окном по `WINDOW`, темп чата и бота — единый темп запросов. Нечего делать — ни
-    одного запроса в Telegram."""
+    одной правке на сообщение; `admins` зовётся, только когда есть «Скрыть» старше суток, — раз на проход; чаты —
+    окном по `WINDOW`, темп чата и бота — единый темп запросов. Нечего делать — ни одного запроса в Telegram."""
     expired = await db.run(snaps.expire_due, now=now)
     swept = await db.run(msgs.sweep, now=now)                    # записи, которым некого править: старше 90 дней
     if swept:
         log.info("lists: такт — снято записей сообщений без дела: %d", swept)
     by_chat: dict[int, list[msgs.Due]] = {}
-    for rec in await db.run(msgs.due, now=now, tz=tz):
+    recs = await db.run(msgs.due, now=now, tz=tz)
+    for rec in recs:
         by_chat.setdefault(rec.chat, []).append(rec)
-    stats = {"expired": len(expired), "links": 0, "hide": 0, "later": 0}
+    known = await admins() if any(rec.hide for rec in recs) else None
+    stats = {"expired": len(expired), "links": 0, "hide": 0, "deleted": 0, "later": 0}
     pace = tg_pace.of(bot)
 
     async def one_chat(items: list[msgs.Due]) -> None:
         waited = False
+        aged: Aged = "keep" if known is None else "button" if items[0].chat in known else "message"
         for i, rec in enumerate(items):
-            out = await heal_one(bot, db, rec.chat, rec.mid, now=now, tz=tz, in_action=False)
+            left = rec.hide and aged == "keep"                   # чей чат, не узнать — «Скрыть» ждёт повтора
+            if left and not rec.dead:
+                stats["later"] += 1
+                continue
+            out = await heal_one(bot, db, rec.chat, rec.mid, now=now, tz=tz, in_action=False, aged=aged)
             if out == "flood":
                 key = (rec.chat, rec.mid)
                 if not waited:
                     # первый 429 в чате — подождать, сколько просят (не дольше WAIT_429_S), и повторить
                     waited = True
                     await pace.sleep(min(_retry.pop(key, WAIT_429_S), WAIT_429_S))
-                    out = await heal_one(bot, db, rec.chat, rec.mid, now=now, tz=tz, in_action=False)
+                    out = await heal_one(bot, db, rec.chat, rec.mid, now=now, tz=tz, in_action=False, aged=aged)
                 if out == "flood":
                     _retry.pop(key, None)
                     stats["later"] += len(items) - i             # остаток чата — догону или следующему такту
                     return
             if out == "ok":
                 stats["links"] += 1 if rec.dead else 0
-                stats["hide"] += 1 if rec.hide else 0
-            elif out == "later":
+                stats["hide"] += 1 if rec.hide and not left else 0
+            elif out == "deleted":
+                stats["deleted"] += 1
+            if out == "later" or left and out == "ok":
                 stats["later"] += 1
 
     for r in await pace.window(list(by_chat.values()), one_chat, n=WINDOW):
         if isinstance(r, BaseException):
             log.warning("lists: такт — чат не поправлен: %s", type(r).__name__)
     # строка — всегда, и когда делать было нечего: по журналу видно, что такт прошёл
-    log.info("lists: такт — истекло снимков %d, поправлено ссылок %d, снято «Скрыть» %d, отложено %d",
-             stats["expired"], stats["links"], stats["hide"], stats["later"])
+    log.info("lists: такт — истекло снимков %d, поправлено ссылок %d, снято «Скрыть» %d, удалено сообщений %d, "
+             "отложено %d", stats["expired"], stats["links"], stats["hide"], stats["deleted"], stats["later"])
     return stats
 
 
-__all__ = ["ACTION_MAX", "RETRY_MAX_S", "WAIT_429_S", "WINDOW", "Outcome", "heal_chat", "heal_one", "nightly"]
+__all__ = ["ACTION_MAX", "RETRY_MAX_S", "WAIT_429_S", "WINDOW", "Admins", "Aged", "Outcome", "heal_chat", "heal_one",
+           "nightly"]

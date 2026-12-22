@@ -63,6 +63,25 @@ async def test_a_refused_read_leaves_the_addressee_unknown(sockdir, tmp_path):
         assert found == {("user", 5): None, ("admin", None): (77,)}
 
 
+async def test_chats_of_the_admin_are_all_his_telegram_bindings(sockdir, tmp_path):
+    who = admin(77)
+    who.bindings.extend([binding(78, seen_by="telegram:1"), binding(79, seen_by=None), binding(80, provider="cli")])
+    rig = Rig(sockdir, tmp_path)
+    rig.identity.reset("admin").answer("admin", who)
+    async with rig as r:
+        assert await rcpt.admins(r.link) == {77, 78, 79}
+        assert r.by("identity.admin") == ["adapter:telegram"]
+
+
+async def test_no_admin_is_an_empty_answer_and_a_refusal_is_not_an_answer(sockdir, tmp_path):
+    rig = Rig(sockdir, tmp_path)
+    rig.identity.reset("admin").answer("admin", None)
+    async with rig as r:
+        assert await rcpt.admins(r.link) == frozenset()
+        r.identity.reset("admin").refuse("admin", "failed")
+        assert await rcpt.admins(r.link) is None
+
+
 def test_the_account_that_presented_the_admin_code_is_skipped():
     found = {("admin", None): (77, 78)}
     e = line(1, kind="evt_service_admin_access_changed",

@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from awgbot.bot.lists.msgs import heal
-from awgbot.bot.store import expiry
+from awgbot.bot.store import expiry, nav
 from awgbot.bot.store import msgs as records
 from awgbot.bot.tg import pace as tg_pace
 from tests5.bot import _chat
@@ -35,8 +35,21 @@ async def _shown(rig, *pairs, markup=EXTEND, chat=CHAT) -> int:
     return await rig.send(body, markup, chat)
 
 
-def _night(rig, now=None):
-    return rig.run(heal.nightly(rig.bot, rig.db, now=now or rig.now, tz=UTC3))
+ADMINS = frozenset({CHAT, OTHER, *range(7000, 7100)})
+
+
+def says(chats):
+    """Ответ агента о чатах администратора; `asked` — сколько раз спросили."""
+    async def admins():
+        admins.asked += 1
+        return chats
+    admins.asked = 0
+    return admins
+
+
+def _night(rig, now=None, admins=ADMINS):
+    ask = admins if callable(admins) else says(admins)
+    return rig.run(heal.nightly(rig.bot, rig.db, now=now or rig.now, tz=UTC3, admins=ask))
 
 
 # ── вытеснение: правка тем же действием ──
@@ -175,7 +188,7 @@ async def test_two_heals_of_a_chat_at_once_edit_the_message_once(rig):
 async def test_two_ticks_at_once_edit_a_message_once_and_count_it_once(rig):
     a = await _shown(rig, ("и ещё 27", rig.snap()))
     later = datetime(2026, 11, 27, 0, 2, tzinfo=UTC3)              # срок снимка прошёл
-    got = await rig.run(asyncio.gather(*(heal.nightly(rig.bot, rig.db, now=later, tz=UTC3) for _ in range(2))))
+    got = await rig.run(asyncio.gather(*(heal.nightly(rig.bot, rig.db, now=later, tz=UTC3, admins=says(ADMINS)) for _ in range(2))))
     assert len(rig.edits(a)) == 1 and sum(s["links"] for s in got) == 1
 
 
@@ -212,7 +225,7 @@ async def test_nothing_to_do_means_not_a_single_request_and_the_log_line_still(r
     n = len(rig.tg.calls)
     with caplog.at_level(logging.INFO):
         stats = await _night(rig)
-    assert len(rig.tg.calls) == n and stats == {"expired": 0, "links": 0, "hide": 0, "later": 0}
+    assert len(rig.tg.calls) == n and stats == {"expired": 0, "links": 0, "hide": 0, "deleted": 0, "later": 0}
     assert "lists: такт — истекло снимков 0" in caplog.text
 
 
@@ -289,6 +302,120 @@ async def test_the_tick_sweeps_records_idle_for_90_days(rig, caplog):
     with caplog.at_level(logging.INFO):
         await _night(rig, T0 + timedelta(days=91))
     assert rig.rec(mid) is None and "снято записей сообщений без дела: 1" in caplog.text
+
+
+# ── «Скрыть» старше суток: у администратора — кнопка, у остальных — сообщение ──
+
+NOBODY: frozenset[int] = frozenset()
+
+
+def _aged(rig, hours: float = 25) -> None:
+    """Отправленному следом — столько часов."""
+    rig.tg.date = T0 - timedelta(hours=hours)
+
+
+async def test_an_aged_message_leaves_the_chat_of_anyone_but_the_admin(rig):
+    _aged(rig)
+    key = rig.snap(OTHER)
+    his = await rig.send("Итог " + rig.link(key), EXTEND, OTHER)
+    mine = await rig.send("✅ Готово")
+    ask = says(frozenset({CHAT}))
+    stats = await _night(rig, admins=ask)
+    assert not rig.tg.has(OTHER, his), "кнопка действия над «Скрыть» сообщения не держит"
+    assert rig.rec(his, OTHER) is None and rig.row(key) is None
+    assert rig.tg.has(CHAT, mine) and rig.kb(mine) is None
+    assert (stats["deleted"], stats["hide"], stats["later"], ask.asked) == (1, 1, 0, 1)
+
+
+async def test_a_young_message_stays_with_its_button_and_nobody_asks_the_agent(rig):
+    _aged(rig, 23)
+    mid = await rig.send("✅ Готово")
+    ask = says(NOBODY)
+    stats = await _night(rig, admins=ask)
+    assert rig.kb(mid) == HIDE and stats["deleted"] == 0 and ask.asked == 0
+
+
+async def test_an_aged_message_with_a_dead_link_is_deleted_not_edited(rig):
+    key = rig.snap()
+    mid = await _shown(rig, ("и ещё 27", key))
+    stats = await _night(rig, datetime(2026, 11, 27, 0, 2, tzinfo=UTC3), admins=NOBODY)
+    assert not rig.tg.has(CHAT, mid) and rig.edits(mid) == [] and rig.row(key) is None
+    assert (stats["deleted"], stats["links"]) == (1, 0)
+
+
+async def test_a_deleted_live_menu_is_no_longer_the_live_one(rig):
+    _aged(rig)
+    mid = await rig.send("✅ Готово")
+    nav.touch(rig.db, CHAT, mid)
+    nav.touch(rig.db, OTHER, mid)
+    await _night(rig, admins=NOBODY)
+    assert nav.live(rig.db, CHAT) is None and nav.live(rig.db, OTHER) == mid
+
+
+async def test_what_telegram_no_longer_deletes_loses_the_button_alone(rig):
+    _aged(rig, 72)
+    mid = await rig.send("⏱ Подписка истекает", EXTEND)
+    rig.tg.stuck.add((CHAT, mid))
+    stats = await _night(rig, admins=NOBODY)
+    assert [[b.callback_data for b in r] for r in rig.kb(mid).inline_keyboard] == [["ext:take:5"]]
+    assert rig.rec(mid) is None and (stats["deleted"], stats["hide"]) == (0, 1)
+
+
+async def test_a_message_the_person_deleted_himself_is_forgotten(rig):
+    _aged(rig)
+    key = rig.snap()
+    mid = await rig.send("Итог " + rig.link(key))
+    del rig.tg.chats[CHAT][mid]
+    stats = await _night(rig, admins=NOBODY)
+    assert rig.rec(mid) is None and rig.row(key) is None and stats["deleted"] == 0
+    assert rig.edits(mid) == [], "сообщения нет — кнопку снимать не с чего"
+
+
+@pytest.mark.parametrize("err", [_chat.network, _chat.server])
+async def test_a_delete_that_did_not_reach_telegram_is_repeated(rig, err):
+    _aged(rig)
+    mid = await rig.send("✅ Готово")
+    rig.tg.refuse("deleteMessage", err, mid=mid)
+    assert (await _night(rig, admins=NOBODY))["later"] == 1 and rig.kb(mid) == HIDE and rig.rec(mid) is not None
+    assert (await _night(rig, admins=NOBODY))["deleted"] == 1 and not rig.tg.has(CHAT, mid)
+
+
+async def test_a_429_on_the_delete_waits_and_deletes(rig):
+    _aged(rig)
+    mid = await rig.send("✅ Готово")
+    rig.tg.refuse("deleteMessage", _chat.flood(5), mid=mid)
+    t0 = rig.clk.now
+    assert (await _night(rig, admins=NOBODY))["deleted"] == 1
+    assert not rig.tg.has(CHAT, mid) and rig.clk.now - t0 >= 5
+
+
+async def test_whose_chat_is_unknown_nothing_aged_is_touched_until_the_retry(rig):
+    """Агент не ответил: у администратора сообщение пропало бы, у прочих — осталось бы без «Скрыть» навсегда."""
+    _aged(rig)
+    plain = await rig.send("✅ Готово")
+    n = len(rig.tg.calls)
+    stats = await _night(rig, admins=says(None))
+    assert len(rig.tg.calls) == n and rig.kb(plain) == HIDE and (stats["later"], stats["hide"]) == (1, 0)
+    assert (await _night(rig, admins=NOBODY))["deleted"] == 1
+
+
+async def test_whose_chat_is_unknown_a_dead_link_is_still_replaced(rig):
+    mid = await _shown(rig, ("и ещё 27", rig.snap()))
+    late = datetime(2026, 11, 27, 0, 2, tzinfo=UTC3)
+    stats = await _night(rig, late, admins=says(None))
+    assert "list-snap-" not in rig.text(mid) and rig.kb(mid) == EXTEND
+    assert (stats["links"], stats["hide"], stats["later"]) == (1, 0, 1)
+    assert (await _night(rig, late, admins=NOBODY))["deleted"] == 1
+
+
+async def test_a_link_edit_in_an_action_leaves_the_aged_button_to_the_tick(rig):
+    """Снятая в действии кнопка оставила бы сообщение в чате навсегда: такт узнаёт свои по «Скрыть»."""
+    _aged(rig)
+    mid = await _shown(rig, ("и ещё 27", rig.snap()))
+    rig.tg.date = T0
+    await rig.evict_first()
+    assert "list-snap-" not in rig.text(mid) and rig.kb(mid) == EXTEND
+    assert (await _night(rig, admins=NOBODY))["deleted"] == 1 and not rig.tg.has(CHAT, mid)
 
 
 # ── запись снята или изменилась во время правки ──

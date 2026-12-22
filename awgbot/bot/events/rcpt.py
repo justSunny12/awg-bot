@@ -97,6 +97,19 @@ async def resolve(link: Link, tos: Iterable[To], bot: int,
     return out
 
 
+async def admins(link: Link) -> frozenset[int] | None:
+    """Чаты администратора — все его привязки Telegram, писали они этому боту или нет; администратора нет — пусто,
+    агент не ответил — `None` (не узнать)."""
+    try:
+        with acting(SELF):
+            who = await link.of(identity_api.Api, "identity").admin()
+    except Exception as e:                                       # noqa: BLE001 — спросит следующий проход
+        log.info("чаты администратора не прочитаны (%s)", type(e).__name__)
+        return None
+    return frozenset(int(b.subject) for b in (who.bindings if who is not None else ())
+                     if b.provider == "telegram" and _SUBJECT.fullmatch(str(b.subject)))
+
+
 def _account(event: Event) -> str | None:
     """Номер аккаунта, предъявившего код администратора; не Telegram или поле не разобрать — `None`."""
     fields = compose.fields_of(event) or {}
@@ -115,4 +128,4 @@ def addresses(item: Event | Digest, found: Found) -> tuple[int, ...] | None:
     return tuple(c for c in got if str(c) != skip) if skip is not None else got
 
 
-__all__ = ["Found", "Key", "addresses", "chats", "key", "resolve"]
+__all__ = ["Found", "Key", "addresses", "admins", "chats", "key", "resolve"]

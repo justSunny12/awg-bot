@@ -462,7 +462,7 @@ async def test_a_stop_with_a_429_retry_waiting_ends_within_the_step_and_takes_it
         s.run(step_s=0.2)
         await until(lambda: s.polls() >= 1 and "spawn" in caught)
         caught["spawn"](heal._retry_later(caught["bot"], caught["db"], 5550001, 101, heal.RETRY_MAX_S,
-                                          now=datetime.now(timezone.utc), tz=timezone.utc))
+                                          now=datetime.now(timezone.utc), tz=timezone.utc, aged="keep"))
         await until(lambda: _retries() != [])
         retry = _retries()[0]
         loop = asyncio.get_running_loop()
