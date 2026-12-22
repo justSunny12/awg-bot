@@ -218,7 +218,7 @@ def test_a_gateway_failure_rolls_the_fleet_back_from_the_end(make):
     assert run.state == "rolled_back" and run.failed_slot == s3
     assert (run.reason.why, run.reason.code) == ("gateway", "install")
     final = u.st.events.of("evt_softwareUpdate_fleet_progress")[-1]
-    # какой шлюз сорвал ход, итог называет чтением хода (`Run.failed_slot` выше); поле `slot?` события — шаг в пути
+    assert final.fields["failed_slot"]["id"] == s3 and "slot" not in final.fields
     assert (final.variant, final.fields["reason"], final.fields["code"]) == ("rolled_back", "gateway", "install")
     assert "update.apply" not in u.p.host.ops(), "сервер обновлён после отказа шлюза"
 

@@ -5,17 +5,21 @@
 `domain/notices/fleet`): там они теперь берутся отсюда. Прежнее сообщение
 собиралось из всего плана — строка на каждый узел, прежний выпуск, список
 изменений; событие хода несёт только выпуск цели, шаг из скольких, шлюз
-текущего шага и причину кодом (`updates.model.FleetWhy`). Сообщение строится из
-этого: строк по узлам, прежнего выпуска и списка изменений в нём нет.
+текущего шага, шлюз, на котором ход не удался, и причину кодом
+(`updates.model.FleetWhy`), а после неудавшегося отката — перечень оставшихся на
+новой версии, каждый со своей причиной. Сообщение строится из этого: строк по
+узлам, прежнего выпуска и списка изменений в нём нет. Оставшийся и тот, на ком
+обновление не удалось, — разными строками, текст системы — под своим хостом.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Final
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
 from awgbot.render.gateway.why import upd_why
-from awgbot.render.updates import JOURNAL
+from awgbot.render.updates import AGENT_JOURNAL
 from awgbot.render.words import HOST_REFUSED, OCCUPIED, entity, esc_q, gw_ref, num, os_line, text, ver
 
 # причина неудачи шага или отката (`updates.model.FleetWhy`) словами
@@ -31,7 +35,9 @@ WHY: Final = {
     "server_no_prev": "прежней версии сервера AWG нет — откатывать некуда",
 }
 
-# кто не справился, если шлюз шага не назван по имени: (в начале строки, в середине фразы)
+# оставшихся в сообщении поимённо — не больше: с причиной и текстом системы у каждого оно влезает в предел Telegram
+STAYED_SHOWN: Final = 8
+# кто не справился, если шлюз не назван по имени: (в начале строки, в середине фразы)
 WHO: Final = {"server": ("Сервер AWG", "сервер AWG"), "gateway": ("Шлюз", "шлюз")}
 
 
@@ -61,18 +67,16 @@ def _tag(s: Shown) -> str:
     return esc_q(ver(text(s, "tag")))
 
 
-def _gw(s: Shown) -> str:
-    slot, name = entity(s.get("slot"))
+def _gw(s: Shown, field: str = "slot") -> str:
+    slot, name = entity(s.get(field))
     return gw_ref(name, slot=slot) if slot else ""
 
 
-def _who(s: Shown, *, inner: bool = False) -> str:
-    """Кто не справился — по причине: сервер AWG или шлюз (шлюз текущего шага — по имени); `inner` — в середине
-    фразы, со строчной."""
-    form = 1 if inner else 0
+def _who(s: Shown) -> str:
+    """На ком обновление не удалось — по причине: сервер AWG или шлюз, на котором ход не удался (по имени)."""
     if text(s, "reason").startswith("server_"):
-        return WHO["server"][form]
-    return _gw(s) or WHO["gateway"][form]
+        return WHO["server"][0]
+    return _gw(s, "failed_slot") or WHO["gateway"][0]
 
 
 def _failure(s: Shown) -> list[str]:
@@ -118,12 +122,30 @@ def _rolled_back(s: Shown) -> str:
 
 @template(ev.evt_softwareUpdate_fleet_progress, variants=["rollback_failed"])
 def _rollback_failed(s: Shown) -> str:
-    who = _who(s, inner=True)
-    bad = f": {who} остался на {_tag(s)} — {event_why(s)}" \
-        if text(s, "reason") else ""
-    lines = [f"⚠️ <b>Откат не удался</b>{bad}", *[x for x in (os_line(s),) if x],
-             f"Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; журнал шлюза: {JOURNAL}"]
-    return "\n".join(lines)
+    """Один оставшийся — в заголовке, несколько — по строке на хост; затем — на ком обновление не удалось."""
+    stayed = s.get("stayed")
+    items = [replace(s, fields={"tag": s.get("tag"), **x}) for x in (stayed if isinstance(stayed, list) else [])]
+    head = "⚠️ <b>Откат не удался</b>"
+    if len(items) == 1:
+        first, *rest = _stay(items[0], inner=True)
+        lines = [f"{head}: {first}", *rest]
+    elif items:
+        lines = [f"{head}:", *[line for x in items[:STAYED_SHOWN] for line in _stay(x)]]
+        if len(items) > STAYED_SHOWN:
+            lines.append(f"… и ещё {len(items) - STAYED_SHOWN} — в «⚙️ Настройки» → «⬆️ Обновления»")
+    else:
+        lines = [head]
+    return "\n".join([*lines, *_failure(s), "Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; "
+                      f"журнал хоста: {AGENT_JOURNAL}"])
+
+
+def _stay(s: Shown, *, inner: bool = False) -> list[str]:
+    """Оставшийся на новой версии (`s` — его запись из перечня события; без шлюза — сервер AWG) со своей причиной и
+    текстом системы под ней; `inner` — в середине фразы, со строчной."""
+    who = _gw(s) or WHO["server"][1 if inner else 0]
+    at = esc_q(ver(text(s, "version") or text(s, "tag")))
+    why = f" — {event_why(s)}" if text(s, "reason") else ""
+    return [f"{who} остался на {at}{why}"] + [x for x in (os_line(s),) if x]
 
 
 @template(ev.evt_gateway_revert_failed, variants=["run"])

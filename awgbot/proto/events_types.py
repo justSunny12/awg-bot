@@ -88,6 +88,11 @@ RECORDS: Final[Mapping[str, Mapping[str, str]]] = {
     # `env_settled` — итог, ждавший долга перевыставления обвязки, сложился (частей нет)
     "gw_doc_note": {"code": "reason_code", "os": "os_text?", "names": "str?", "reason": "reason_code?", "key": "str?",
                     "n": "int?"},
+    # оставшийся на новой версии после отката хода: шлюз (`slot`; нет — сервер AWG), на чём остался, причина его
+    # неудачи (`updates.model.FleetWhy`), её код второго уровня, данные кода и текст системы — те же части, что у
+    # причины хода; причина не разобрана — частей причины нет. Ссылка внутри записи — номер и имя на момент события
+    "fleet_stay": {"slot": "slot?", "version": "version?", "reason": "reason_code?", "code": "reason_code?",
+                   "key": "str?", "generation": "int?", "os": "os_text?"},
 }
 
 TYPES: Final = SCALARS + REFS + tuple(RECORDS)
@@ -122,6 +127,7 @@ SAMPLES: Final[Mapping[str, object]] = {
     "join_host": {"addr": "203.0.113.7", "host": "gw-one"},
     "gw_check": {"code": "chains", "note": "missing", "names": "gw_fwd, gw_nat"},
     "gw_doc_note": {"code": "uplink_recover_failed", "os": "link_down"},
+    "fleet_stay": {"slot": {"id": 1, "name": "Шлюз"}, "version": "5.0.1", "reason": "gateway", "code": "revert"},
 }
 
 # виды, которым нельзя стоять в шаблоне ключа (`thread`, `dedup`, `live`)

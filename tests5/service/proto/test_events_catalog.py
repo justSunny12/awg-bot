@@ -147,6 +147,7 @@ def test_every_sample_fits_its_kind():
     ("op_name", "route"), ("op_name", "Route.put"), ("reason_code", "route.domains_put"), ("reason_code", "Bad Code"),
     ("os_text", "line\nnext"), ("os_text", "x" * 501),
     ("version", "v5"), ("actor", "root"), ("profile", {"id": 0, "name": "x"}), ("profile", {"id": 3}),
+    ("fleet_stay", {"slot": {"id": 1}, "version": "5.0.1"}), ("fleet_stay", {"version": "5.0.1", "why": "gateway"}),
     ("slot", {"id": 1, "name": "x", "extra": 1}), ("setting_flaw", {"file": "a", "key": "b", "why": "range"}),
     ("list<int>", [1, "2"]), ("list<int>", 1),
 ])

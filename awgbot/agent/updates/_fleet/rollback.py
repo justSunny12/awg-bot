@@ -3,11 +3,13 @@
 Откат — шагами хода в обратном порядке, по одному: шлюз — `upd_revert` (прежнее у него в удержании, без сети), сервер —
 откат службой хоста и перезапуск, откат продолжает новый (прежний) процесс. Хост, не вернувшийся, — в `revert_failed`
 (прежнее у него осталось — `kept`: снимет фиксация хода, который дойдёт до его версии), остальные откатываются дальше;
-итог — `rollback_failed`, и автоматических команд шлюзам нет до «🔁 Повторить» (приветствие повторяет лишь команду вне
-хода, по которой ждёт ответа). Удержание сервера одно на ход и держит самое первое прежнее: сервер откатывается один раз
-— на первом же его шаге с конца, сразу на версию до хода. Откат шлюза, сданный в сессию и не дошедший, повторяет его
-приветствие тем же номером (`hello.hello`), такт повторяет только несданный; свободы своей службы хоста шлюз ждёт сам, и
-его «занят» — уже итог, как любая неудача; сдача отката снимает отметку `resent` — повтор новой сдачи даёт свой срок.
+кто остался, решает один раз вердикт — шлюз, вернувшийся поздним ответом до итога, и снятый слот не остались; остался
+хоть кто-то — итог `rollback_failed`, и автоматических команд шлюзам нет до «🔁 Повторить» (приветствие повторяет лишь
+команду вне хода, по которой ждёт ответа). Удержание сервера одно на ход и держит самое первое прежнее: сервер
+откатывается один раз — на первом же его шаге с конца, сразу на версию до хода. Откат шлюза, сданный в сессию и не
+дошедший, повторяет его приветствие тем же номером (`hello.hello`), такт повторяет только несданный; свободы своей
+службы хоста шлюз ждёт сам, и его «занят» — уже итог, как любая неудача; сдача отката снимает отметку `resent` — повтор
+новой сдачи даёт свой срок.
 
 Решение об откате (слово шлюза, шаг старта, такт) только записывается: отметку шага и действие ставит и исполняет
 один такт набора (`backward`). Иначе отметка шага сервера, поставленная вне такта, без вызова пережила бы
@@ -25,7 +27,7 @@ import logging
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import plan
 from awgbot.agent.updates._fleet.common import (FAILURES, LOST_AFTER_S, REVERT_NO_ANSWER, Emit, Out, Rec, now_iso,
-                                                silent, since, unhold, why_rec)
+                                                rec_reason, silent, since, unhold, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, run, run_set
 from awgbot.agent.updates.github.release import plain
 from awgbot.agent.updates.model import Reason
@@ -103,12 +105,32 @@ def backward(c: Ctx, r: Rec, out: Out, each: plan.Rows) -> Out:
         out.server = "revert"
         out.live = out.live or first                  # повтор шага слово хода не меняет
         return out
-    r["state"] = ROLLBACK_FAILED if r.get("revert_failed") else ROLLED_BACK
+    # кто остался, решается здесь один раз: шлюз, успевший до итога ответить «вернулся», и снятый слот — не остались
+    r["revert_failed"] = [x for x in r.get("revert_failed") or [] if x == "main" or stayed(c, r, int(x)) is not None]
+    r["state"] = ROLLBACK_FAILED if r["revert_failed"] else ROLLED_BACK
     r["at"] = now_iso(c)
     run_set(c, r)
     out.live = out.final = True
+    if r["revert_failed"]:
+        log.warning("набор: откат хода до %s не удался — остались: %s", r.get("tag"),
+                    ", ".join(_named(c, r, x) for x in r["revert_failed"]))
     log.info("набор: откат хода до %s — %s", r.get("tag"), r["state"])
     return out
+
+
+def stayed(c: Ctx, r: Rec, slot: int) -> Rec | None:
+    """Запись шлюза, не вернувшегося в откате хода `r`: в ней его собственная причина (`error`). Вернулся поздним
+    ответом, ведёт уже другую команду или слот снят — `None`."""
+    st = gw(c, slot)
+    return st if st.get("run") == r.get("id") and st.get("state") == "revert_failed" else None
+
+
+def _named(c: Ctx, r: Rec, who: int | str) -> str:
+    """Оставшийся и код его причины — строке журнала."""
+    main = who == "main"
+    why = rec_reason(r.get("reason_main") if main else (stayed(c, r, int(who)) or {}).get("error"))
+    code = "?" if why is None else why.why + (f":{why.code}" if why.code else "")
+    return f"{'сервер' if main else f'слот {who}'} ({code})"
 
 
 def revert_answered(c: Ctx, r: Rec, slot: int, state: str) -> None:
@@ -188,4 +210,4 @@ def rolled(c: Ctx) -> Out:
         return out
 
 
-__all__ = ["backward", "begin", "gw_retry", "retry_reset", "revert_answered", "rolled"]
+__all__ = ["backward", "begin", "gw_retry", "retry_reset", "revert_answered", "rolled", "stayed"]

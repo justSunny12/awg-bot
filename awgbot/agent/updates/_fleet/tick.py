@@ -1,5 +1,9 @@
 """tick.py — такт `updates.fleet` и действия кнопок набора: ход, его слова шлюзам, события, шаг сервера.
 
+Слово хода (`progress`) различает три вещи: шлюз шага в пути (`slot`), на ком и почему ход не удался (`failed_slot`,
+`reason` с данными) и кто после отката остался на новой версии, каждый со своей причиной (`stayed`): причина отмены —
+не причина оставшегося.
+
 Порядок исполнения итога такта: события (слово хода дополняется — ключ `live` события `fleet_progress`), слова шлюзам
 (`slots.say`; фиксация и откат удержания снимают пометку только сданными в сессию; сданная фиксация будит такт —
 отставшему шлюзу пора догон — и повторяется его приветствием один раз), затем действие сервера над собой — оно может
@@ -20,10 +24,11 @@ from awgbot.agent.updates._fleet import outcome, outside, plan, rollback, server
 from awgbot.agent.updates._fleet.common import (BACK_GRACE_S, GW_STEP_MAX_S, IN_FLIGHT, LOST_AFTER_S, STEP_MAX_S, Emit,
                                                 Out, Rec, fresh_back, rec_reason)
 from awgbot.agent.updates._fleet.state import gw, installing, occupied, read, run
-from awgbot.agent.updates.model import BUSY_WAIT_S
+from awgbot.agent.updates.model import BUSY_WAIT_S, Reason
 from awgbot.agent.updates.store import ROLLING_BACK, RUNNING
 from awgbot.agent.updates.github.release import plain
 from awgbot.proto import events as ev
+from awgbot.proto import release as own_release
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, OS_TEXT_MAX, sys_text
 
@@ -47,22 +52,54 @@ def progress(c: Ctx, r: Rec, variant: str, rows: plan.Rows) -> Emit:
     cur = next((s for s in c.store.gw_slots() if gw(c, s).get("run") == r.get("id")
                 and gw(c, s).get("state") in going), None)
     if cur is not None and variant in ("step", "rolling_back"):
-        got = outcome.ref(c, cur)
-        fields["slot"] = got[0] if got is not None else {"id": int(cur), "name": ""}
-    why = rec_reason(r.get("reason")) if variant in ("rolling_back", "rolled_back", "rollback_failed") else None
-    if variant == "rollback_failed" and why is None:
-        why = rec_reason(r.get("reason_main"))
-    if why is not None:
-        fields["reason"] = why.why
-        if why.code:
-            fields["code"] = why.code
-        if why.key:
-            fields["key"] = why.key
-        if why.code == "generation" and why.n:
-            fields["generation"] = why.n                 # поколение AmneziaWG выпуска (`n` причины шлюза)
-        if why.detail:
-            fields["os"] = sys_text(why.detail, OS_TEXT_MAX)
+        fields["slot"] = _place(c, int(cur))
+    if variant in ("rolling_back", "rolled_back", "rollback_failed"):
+        failed = r.get("failed_on")
+        if isinstance(failed, int) and not isinstance(failed, bool):
+            fields["failed_slot"] = _place(c, failed)
+        why = rec_reason(r.get("reason"))
+        if why is not None:
+            fields.update(_why_fields(why))
+    if variant == "rollback_failed":
+        fields["stayed"] = _stayed(c, r)
     return Emit(ev.evt_softwareUpdate_fleet_progress, variant, fields)
+
+
+def _why_fields(why: Reason) -> dict[str, object]:
+    """Части причины — одни у причины хода и у причины оставшегося: код, код второго уровня, данные кода, текст системы.
+    Поля события собираются в файле его выпуска, поэтому у слов вне хода (`outcome`) функция своя."""
+    fields: dict[str, object] = {"reason": why.why}
+    if why.code:
+        fields["code"] = why.code
+    if why.key:
+        fields["key"] = why.key
+    if why.code == "generation" and why.n:
+        fields["generation"] = why.n                     # поколение AmneziaWG выпуска (`n` причины шлюза)
+    if why.detail:
+        fields["os"] = sys_text(why.detail, OS_TEXT_MAX)
+    return fields
+
+
+def _place(c: Ctx, slot: int) -> dict[str, object]:
+    """Ссылка на слот; слот снят — номер без имени."""
+    got = outcome.ref(c, slot)
+    return got[0] if got is not None else {"id": slot, "name": ""}
+
+
+def _stayed(c: Ctx, r: Rec) -> list[dict[str, object]]:
+    """Кто остался на новой версии (`revert_failed` хода после вердикта), каждый со своей причиной: сервер первым —
+    его причина в записи хода, — шлюзы в порядке, в каком не вернулись, — причина в записи шлюза."""
+    out: list[dict[str, object]] = []
+    for who in sorted(r.get("revert_failed") or [], key=lambda x: x != "main"):
+        if who == "main":
+            item: dict[str, object] = {"version": plain(own_release.VERSION)}
+            why = rec_reason(r.get("reason_main"))
+        else:
+            st = rollback.stayed(c, r, int(who)) or {}
+            item = {"slot": _place(c, int(who)), "version": plain(str(st.get("target") or r.get("tag") or ""))}
+            why = rec_reason(st.get("error"))
+        out.append(item | (_why_fields(why) if why is not None else {}))
+    return out
 
 
 def _progress_of(c: Ctx, out: Out, rows: plan.Rows) -> list[Emit]:

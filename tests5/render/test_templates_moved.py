@@ -24,6 +24,8 @@ from awgbot.render.gateway.server import RETRY_WORDS
 TZ = timezone(timedelta(hours=3))
 SLOT = {"id": 3, "name": "Дача"}
 GW = f'«<a data-ref="slot:3">{SLOT["name"]}</a>»'
+FAILED = {"id": 4, "name": "Гараж"}
+FAILED_GW = f'«<a data-ref="slot:4">{FAILED["name"]}</a>»'
 HEAD = join.head(SLOT["name"]) + "\n\n"
 HOSTS = [{"addr": "203.0.113.7", "host": "gw-one"}, {"addr": "198.51.100.9", "host": ""}]
 
@@ -110,9 +112,10 @@ def test_the_run_message_follows_steps_and_outcomes():
     assert re.findall(r"\d+", started[1]) == ["1", "3"]
     assert step[:2] == [started[0], started[1].replace("1", "2")]
     assert len(step) == 3 and step[2].startswith(f"🟡 {GW} — ")
-    rolling = _fleet("rolling_back", n=2, total=3, slot=SLOT, reason="gw_no_answer").splitlines()
+    rolling = _fleet("rolling_back", n=2, total=3, slot=SLOT, failed_slot=FAILED, reason="gw_no_answer").splitlines()
     assert len(rolling) == 3 and rolling[0] != started[0] and "v5.0.1" in rolling[0]
-    assert rolling[1].startswith(f"⚠️ {GW} — ") and rolling[1].endswith(fleet.WHY["gw_no_answer"])
+    assert rolling[1].startswith(f"⚠️ {FAILED_GW} — ") and GW not in rolling[1]
+    assert rolling[1].endswith(fleet.WHY["gw_no_answer"])
     assert rolling[2].startswith(f"↩️ {GW} — ") and rolling[2] != step[2]
     done = _fleet("done")
     assert done.startswith("✅ <b>") and done.endswith("v5.0.1</b>") and "\n" not in done
@@ -121,11 +124,11 @@ def test_the_run_message_follows_steps_and_outcomes():
     assert rolled[1].startswith(f"⚠️ {fleet.WHO['server'][0]} — ") and rolled[1].endswith(fleet.WHY["server_silent"])
     assert GW not in rolled[1]
     assert rolled[2] == "<code>boom</code>"
-    failed = _fleet("rollback_failed", reason="server_not_back").splitlines()
+    failed = _fleet("rollback_failed", stayed=[{"version": "5.0.1", "reason": "server_not_back"}]).splitlines()
     assert len(failed) == 2 and failed[0].startswith("⚠️ <b>")
     assert "v5.0.1" in failed[0] and failed[0].endswith(fleet.WHY["server_not_back"])
     assert f": {fleet.WHO['server'][1]} " in failed[0] and fleet.WHO["server"][0] not in failed[0]
-    assert "🔁" in failed[1] and failed[1].endswith(updates.JOURNAL)
+    assert "🔁" in failed[1] and failed[1].endswith(updates.AGENT_JOURNAL)
     assert len({started[0], rolling[0], done, rolled[0], failed[0]}) == 5
 
 
@@ -133,9 +136,49 @@ def test_a_gateway_failure_shows_its_code_and_a_failure_without_slot_names_the_g
     head, reason = _fleet("rolled_back", reason="gateway", code="disk").splitlines()
     assert "v5.0.1" in head and reason.startswith(f"⚠️ {fleet.WHO['gateway'][0]} — ")
     assert reason.endswith(f'{fleet.WHY["gateway"]} (<code>disk</code>)')
-    named = _fleet("rolled_back", reason="gateway", code="disk", slot=SLOT).splitlines()
-    assert named[0] == head and GW in named[1] and GW not in reason
+    named = _fleet("rolled_back", reason="gateway", code="disk", failed_slot=FAILED).splitlines()
+    assert named[0] == head and FAILED_GW in named[1] and FAILED_GW not in reason
     assert reason != named[1]
+
+
+def _stay(slot: dict | None = None, **why: object) -> dict:
+    return {**({"slot": slot} if slot else {}), "version": "5.0.1", **why}
+
+
+def test_the_one_that_stayed_and_the_one_that_failed_are_different_lines():
+    head, own_os, failed, os, tail = _fleet(
+        "rollback_failed", failed_slot=FAILED, reason="gateway", code="fetch", os="DUMMY fetch",
+        stayed=[_stay(SLOT, reason="gw_revert_no_answer", os="DUMMY unit")]).splitlines()
+    assert head.startswith("⚠️ <b>") and GW in head and FAILED_GW not in head
+    assert head.endswith(f"v5.0.1 — {fleet.WHY['gw_revert_no_answer']}")
+    assert (own_os, os) == ("<code>DUMMY unit</code>", "<code>DUMMY fetch</code>"), "текст системы не под своим хостом"
+    assert failed == _fleet("rolled_back", failed_slot=FAILED, reason="gateway", code="fetch").splitlines()[1]
+    assert FAILED_GW in failed and not tail.endswith(".")
+
+
+def test_several_that_stayed_take_a_line_each():
+    stayed = [_stay(reason="server_not_back"), _stay(SLOT, reason="gateway", code="host", os="DUMMY unit"),
+              _stay(FAILED)]
+    got = _fleet("rollback_failed", stayed=stayed).splitlines()
+    assert len(got) == 6 and got[0].endswith(":")
+    assert got[1].startswith(fleet.WHO["server"][0]) and got[1].endswith(fleet.WHY["server_not_back"])
+    assert got[2].startswith(GW) and got[3] == "<code>DUMMY unit</code>"
+    assert got[4].startswith(FAILED_GW) and got[4].endswith("v5.0.1"), "причина не известна, а что-то сказано"
+
+
+def test_an_event_without_the_list_is_still_drawn():
+    """Строка прежнего вида, уже лежавшая в очереди."""
+    head, failed, tail = _fleet("rollback_failed", failed_slot=FAILED, reason="gw_no_answer").splitlines()
+    assert head.endswith("</b>") and FAILED_GW in failed and tail.endswith(updates.AGENT_JOURNAL)
+
+
+def test_a_whole_fleet_that_stayed_fits_the_message():
+    long = {"id": 3, "name": "Ш" * 64}
+    stayed = [_stay(long, reason="gateway", code="host", os="x" * 500)] * 31
+    got = _fleet("rollback_failed", failed_slot=long, reason="gateway", code="install", os="y" * 500, stayed=stayed)
+    assert len(got) <= updates.TG_LIMIT
+    assert got.count("<code>x") == fleet.STAYED_SHOWN
+    assert f" {31 - fleet.STAYED_SHOWN} " in next(x for x in got.splitlines() if x.startswith("…"))
 
 
 def _catchup(variant: str, **extra: object) -> str:

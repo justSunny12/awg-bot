@@ -22,6 +22,8 @@ TG_LIMIT: Final = 4096
 CHANGELOG_URL: Final = "https://github.com/justSunny12/awg-bot/blob/main/docs/CHANGELOG.md"
 REPO: Final = "justSunny12/awg-bot"
 JOURNAL: Final = "<code>journalctl -u awg-bot -o short-iso</code>"
+# строки набора пишет агент — и на сервере AWG, и на шлюзе (службы бота на шлюзе нет)
+AGENT_JOURNAL: Final = "<code>journalctl -u awg-agent -o short-iso</code>"
 
 
 def release_url(tag: str, repo: str = "") -> str:

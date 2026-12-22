@@ -1322,6 +1322,7 @@ repo = "example/awg-bot"
 
 # ход набора — обновляемое сообщение. Ход — без звука, итог — сообщением; причины — `updates.model.FleetWhy`.
 # Итог закрывает сообщение — у каждого итога «в меню»; итог после отката — действие «повторить» (`updates.fleet_retry`)
+# Причина хода и причины оставшихся после неудавшегося отката — разные поля: одна не выдаётся за другую
 [evt_softwareUpdate_fleet_progress]
 owner = "agent.updates"
 side = "server"
@@ -1335,8 +1336,9 @@ run = "str"
 tag = "version"
 n = "int?"
 total = "int?"
-slot = "slot?"
-reason = "reason_code?"                 # updates.model.FleetWhy
+slot = "slot?"                          # шлюз шага в пути: обновляется или возвращается
+failed_slot = "slot?"                   # шлюз, на котором ход не удался (не удалась ступень сервера AWG — поля нет)
+reason = "reason_code?"                 # с чем ход ушёл в откат (updates.model.FleetWhy) — не причина оставшихся
 code = "reason_code?"                   # код второго уровня (`Reason.code`)
 key = "str?"                            # версия при коде шлюза (`k` причины)
 generation = "int?"                     # поколение AmneziaWG выпуска при коде `generation`
@@ -1350,6 +1352,7 @@ urgency = "normal"
 live_end = true
 actions = ["do:fleet_retry", "open:menu"]
 [evt_softwareUpdate_fleet_progress.variant.rollback_failed]
+fields = { stayed = "list<fleet_stay>" } # кто не вернулся, каждый со своей причиной; сервер AWG — первым
 urgency = "normal"
 live_end = true
 actions = ["do:fleet_retry", "open:menu"]
