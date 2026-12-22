@@ -35,11 +35,12 @@ from aiogram.exceptions import (
 )
 from aiogram.types import InlineKeyboardMarkup, InputFile, LinkPreviewOptions, Message
 
-from .pace import Pace
+from .pace import NET_HIGH_S, Backoff, Pace
 
 log = logging.getLogger("awgbot.bot.tg")
 
 RETRY_AFTER_CAP: Final = 30     # пауза 429, которую ждём на месте; дольше — повтор за вызывающим
+PERSIST_TRIES: Final = 4        # попыток сообщения, которое нельзя потерять: с отступами — около минуты
 
 Outcome = Literal["ok", "same", "gone", "other", "markup", "network", "later"]
 
@@ -138,6 +139,20 @@ async def send(bot: Bot, chat: int, text: str, markup: InlineKeyboardMarkup | No
     return refused or Sent("ok", message=_number(result, None))
 
 
+async def persist(bot: Bot, chat: int, text: str, markup: InlineKeyboardMarkup | None, *, pace: Pace) -> Sent:
+    """Сообщение, которое второй раз не собрать (код, показанный один раз): Telegram недоступен или просит паузу —
+    повтор с отступом, до `PERSIST_TRIES` попыток. Повтор после потерянного ответа может дать второе такое же
+    сообщение — это лучше, чем ни одного. Отказ самого чата — без повторов."""
+    backoff = Backoff()
+    left = PERSIST_TRIES
+    while True:
+        sent = await send(bot, chat, text, markup, silent=False, pace=pace)
+        left -= 1
+        if sent.outcome not in ("network", "later") or not left:
+            return sent
+        await pace.sleep(min(NET_HIGH_S, backoff.after(sent)))
+
+
 async def edit(bot: Bot, chat: int, message: int, text: str, markup: InlineKeyboardMarkup | None, *,
                pace: Pace) -> Sent:
     """Правка текста сообщения `message`; «без изменений» — `same`, сообщения нет или править нельзя — `gone`."""
@@ -178,4 +193,4 @@ async def documents(bot: Bot, chat: int, files: Sequence[InputFile], caption: st
     return worst or Sent("other")
 
 
-__all__ = ["RETRY_AFTER_CAP", "Outcome", "Sent", "documents", "edit", "send"]
+__all__ = ["RETRY_AFTER_CAP", "Outcome", "PERSIST_TRIES", "Sent", "documents", "edit", "persist", "send"]

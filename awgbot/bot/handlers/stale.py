@@ -3,7 +3,8 @@
 Регистрируется ПОСЛЕДНИМ: сюда падает любое нажатие, которое не разобрал ни один экран, — кнопка из
 меню прежней версии (другой набор полей данных кнопки), снятое действие, чужая роль. Без него такая
 кнопка оставалась бы со спиннером. Ответ один: всплывашка, кнопки прочь, главная роли новым
-сообщением. Сюда же вход отправляет нажатие вовсе без сообщения (Telegram прислал вместо него
+сообщением; второе нажатие, пока первое под тем же сообщением ещё обрабатывается, — молча, только снять спиннер
+(`bot/presses.py`): сообщение перерисует и исход скажет первое. Сюда же вход отправляет нажатие вовсе без сообщения (Telegram прислал вместо него
 `inline_message_id`): разбирать его экрану не на чем.
 """
 from __future__ import annotations
@@ -13,7 +14,7 @@ from typing import Any, Awaitable, Callable
 from aiogram import Router
 from aiogram.types import CallbackQuery
 
-from awgbot.bot import screens, show
+from awgbot.bot import presses, screens, show
 from awgbot.render import chat
 
 # главная роли новым сообщением в чат: (бот, номер чата, данные обновления) — панели рисуют разделы
@@ -28,10 +29,13 @@ async def answer_stale(cb: CallbackQuery, show_main: ShowMain, **ctx: Any) -> No
     bot = cb.bot
     if bot is None:
         raise RuntimeError("callback query without a bot")
+    busy = presses.earlier(cb)
     try:
-        await cb.answer(chat.STALE_MENU)
+        await cb.answer(None if busy else chat.STALE_MENU)
     except Exception:                                          # noqa: BLE001 — всплывашка не важнее главной
         pass
+    if busy:
+        return
     msg = cb.message
     if msg is not None:
         await show.dim(bot, msg.chat.id, msg.message_id)

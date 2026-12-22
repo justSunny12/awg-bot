@@ -8,7 +8,9 @@
 Код выпускает второе действие — после паузы, если выйти из неё письмом можно (`resume_where`, прочитан до паузы).
 Экран выбора в этом случае не предупреждал, что бот станет недоступен, поэтому несостоявшийся код молчанием не
 кончается: пауза стоит, и человеку говорится, что письмом её не снять. Так же — когда ответ о паузе потерялся (агент
-её записал, а человек увидел «нет ответа» и повторил): своя пауза уже идёт — вместе с отказом выпускается и код.
+её записал, а человек увидел «нет ответа» и повторил): своя пауза уже идёт — вместе с отказом выпускается и код; и
+когда выход письмом выключили, пока человек выбирал дни: что ему обещал экран, помнит диалог (`BY_MAIL`). Сообщение
+с кодом не ушло — повторяется с отступом (`tg/send.persist`): второй раз такой код не показать.
 Сообщение с кодом — со «Скрыть» и, как все такие, живёт до суток.
 """
 from __future__ import annotations
@@ -34,6 +36,8 @@ from awgbot.bot.keyboards.common import hide_only
 from awgbot.bot.keyboards.subscriptions import pause as kb
 from awgbot.bot.states import PauseDays
 from awgbot.bot.store import Db
+from awgbot.bot.tg import pace
+from awgbot.bot.tg import send as tg
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
 from awgbot.render.subscriptions import pause as words
@@ -42,6 +46,7 @@ from awgbot.render.textfmt.atoms import Toast, fail, toast_cap
 log = logging.getLogger(__name__)
 
 PAUSE: Final = "pause"                 # вид диалога выбора дней
+BY_MAIL: Final = "by_mail"             # экран выбора обещал выход письмом: предупреждения о Telegram не было
 
 
 async def _ready(link: Link, profile: int) -> tuple[Sub, ResumeWhere]:
@@ -76,16 +81,20 @@ async def _why_note(link: Link, sub: Sub) -> str:
     return fail(words.UNAVAILABLE)
 
 
-async def _code(bot: Bot, chat: int, link: Link, profile: int, where: ResumeWhere) -> None:
-    """Аварийный код — отдельным сообщением: его надо сохранить."""
-    if not where.enabled:
+async def _code(bot: Bot, chat: int, link: Link, profile: int, where: ResumeWhere, promised: bool) -> None:
+    """Аварийный код — отдельным сообщением: его надо сохранить. Выхода письмом нет, а экран выбора его обещал
+    (`promised`) — что письмом паузу не снять."""
+    if not where.enabled and not promised:
         return
-    try:
-        text = words.emergency_code(str(where.address), str(await common.api(link).resume_code(profile)))
-    except RemoteError as e:
-        errors.note(e, errors.kind_of(e))
-        text = words.CODE_FAILED
-    await bot.send_message(chat, text, reply_markup=hide_only())
+    text = words.CODE_FAILED
+    if where.enabled:
+        try:
+            text = words.emergency_code(str(where.address), str(await common.api(link).resume_code(profile)))
+        except RemoteError as e:
+            errors.note(e, errors.kind_of(e))
+    sent = await tg.persist(bot, chat, text, hide_only(), pace=pace.of(bot))
+    if not sent.done:
+        log.warning("пауза: сообщение об аварийном коде в чат %d не ушло: %s", chat, sent.outcome)
 
 
 async def _pause(link: Link, profile: int, days: int) -> Paused | None:
@@ -113,6 +122,7 @@ async def on_ask(cb: CallbackQuery, state: FSMContext, who: Who, db: Db, link: L
         return
     await state.clear()
     await dialog.opened(state, PAUSE, profile)
+    await state.update_data({BY_MAIL: where.enabled})
     balance = int(sub.pause_balance)
     await show.edit(cb, db, words.ask(balance, by_mail=where.enabled), kb.pause_kb(profile, balance))
     await cb.answer()
@@ -126,7 +136,7 @@ async def on_pick(cb: CallbackQuery, callback_data: PauseCB, state: FSMContext, 
     bot, chat, _ = show.origin(cb)
     try:
         where: ResumeWhere = await link.of(mail_api.Api, "notify.mail").resume_where()
-        async with dialog.acting(state, PAUSE, profile):
+        async with dialog.acting(state, PAUSE, profile) as opened:
             done = await _pause(link, profile, max(1, int(callback_data.days)))
         now: Sub | None = await common.api(link).get(profile) if done is None else None
     except RemoteError as e:
@@ -137,12 +147,12 @@ async def on_pick(cb: CallbackQuery, callback_data: PauseCB, state: FSMContext, 
         said, alert = _why(now)
         await common.back_to_card(cb, db, said, data, alert=alert, **ctx)
         if now.can_resume:
-            await _code(bot, chat, link, profile, where)
+            await _code(bot, chat, link, profile, where, bool(opened.get(BY_MAIL)))
         return
     assert done is not None
     await show.done_here(cb, db, (common.CARD, 0), data, toast=words.paused_toast(int(done.reserved_days)),
                          note=words.paused_note(clock, done.until), **ctx)
-    await _code(bot, chat, link, profile, where)
+    await _code(bot, chat, link, profile, where, bool(opened.get(BY_MAIL)))
 
 
 async def on_other(cb: CallbackQuery, state: FSMContext, who: Who, db: Db, link: Link, clock: Clock,
@@ -194,7 +204,7 @@ async def on_days(message: Message, state: FSMContext, who: Who, db: Db, link: L
     await state.clear()
     await show.back_to_context(message, db, opened, state=state, **ctx, note=note)
     if message.bot is not None and (done is not None or sub.can_resume):
-        await _code(message.bot, message.chat.id, link, profile, where)
+        await _code(message.bot, message.chat.id, link, profile, where, bool(opened.get(BY_MAIL)))
 
 
 async def on_cancel(cb: CallbackQuery, state: FSMContext, who: Who, db: Db, link: Link, clock: Clock,

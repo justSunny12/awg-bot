@@ -14,8 +14,8 @@ from aiogram import Bot
 from aiogram.methods import EditMessageText, SendDocument, SendMessage
 from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 
-from awgbot.bot.tg.pace import Pace
-from awgbot.bot.tg.send import RETRY_AFTER_CAP, Sent, documents, edit, send
+from awgbot.bot.tg.pace import NET_HIGH_S, NET_LOW_S, Pace
+from awgbot.bot.tg.send import PERSIST_TRIES, RETRY_AFTER_CAP, Sent, documents, edit, persist, send
 from tests5.kit.tg import (
     Reply,
     Tg,
@@ -146,6 +146,34 @@ async def test_a_refusal_of_the_chat_is_other(reply):
 async def test_unparsed_markup_is_markup():
     tg = Tg().on("sendMessage", bad("Bad Request: can't parse entities: Unsupported start tag \"q\" at byte 3"))
     assert await send(Bot(TOKEN, session=tg), CHAT, "<q>", None, silent=False, pace=_Pace()) == Sent("markup")
+
+
+@pytest.mark.parametrize("fails", [1, PERSIST_TRIES - 1])
+async def test_a_message_not_to_be_lost_is_repeated_while_telegram_is_out_of_reach(fails):
+    tg = Tg().on("sendMessage", *[net(connect=False)] * fails, ok(_msg(9)))
+    pace = _Pace()
+    assert await persist(Bot(TOKEN, session=tg), CHAT, "x", MARKUP, pace=pace) == Sent("ok", message=9)
+    assert [(m.text, m.reply_markup) for m in tg.sent] == [("x", MARKUP)] * (fails + 1)
+    assert len([s for s in pace.slept if s >= NET_LOW_S]) == fails, "повтор без отступа"
+
+
+async def test_a_message_not_to_be_lost_gives_up_after_its_tries():
+    tg = Tg().on("sendMessage", net(connect=False))
+    assert (await persist(Bot(TOKEN, session=tg), CHAT, "x", None, pace=_Pace())).outcome == "network"
+    assert len(tg.sent) == PERSIST_TRIES
+
+
+async def test_a_long_pause_of_telegram_is_waited_no_longer_than_the_backoff():
+    tg = Tg().on("sendMessage", retry(3600), ok(_msg(9)))
+    pace = _Pace()
+    assert (await persist(Bot(TOKEN, session=tg), CHAT, "x", None, pace=pace)).done
+    assert max(pace.slept) == NET_HIGH_S
+
+
+async def test_a_refusal_of_the_chat_is_not_repeated():
+    tg = Tg().on("sendMessage", forbidden())
+    assert (await persist(Bot(TOKEN, session=tg), CHAT, "x", None, pace=_Pace())).outcome == "other"
+    assert len(tg.sent) == 1
 
 
 async def test_an_edit_carries_chat_message_text_and_markup():

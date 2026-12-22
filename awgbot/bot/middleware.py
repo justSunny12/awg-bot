@@ -30,6 +30,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import logging
 import time
@@ -44,7 +45,7 @@ from awgbot.agent.access import api as access_api
 from awgbot.agent.access.model import Who
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.identity import api as identity_api
-from awgbot.bot import errors, show
+from awgbot.bot import errors, presses, show
 from awgbot.bot.agent import Link, acting, pressed, written
 from awgbot.bot.handlers import stale
 from awgbot.bot.store import Db, meta
@@ -134,7 +135,9 @@ class Gate(BaseMiddleware):
         bot: Bot = data["bot"]
         number = self._number(bot)
         key = pressed(event.id) if isinstance(event, CallbackQuery) else written(number, event.chat.id, event.message_id)
-        with acting(actor, key):
+        # отметка — с прихода, до первого чтения: порядок нажатий под одним сообщением — порядок их прихода
+        mark = presses.running(event) if isinstance(event, CallbackQuery) else contextlib.nullcontext()
+        with acting(actor, key), mark:
             try:
                 who = await self._whoami(actor)
             except Exception as e:                             # noqa: BLE001 — разбор отказа ниже

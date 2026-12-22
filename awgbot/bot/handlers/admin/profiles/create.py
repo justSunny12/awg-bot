@@ -29,7 +29,7 @@ from awgbot.agent.people import api as people_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import KIND, KindLabel
 from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import dialog, errors, screens, show
+from awgbot.bot import dialog, errors, presses, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu, PeriodCB, PresetCB
 from awgbot.bot.handlers.admin.profiles import card, common, invite
@@ -143,9 +143,13 @@ async def on_traffic_input(message: Message, state: FSMContext, db: Db, link: Li
 
 async def _stale(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, Any], *, drop: bool = True) -> None:
     """Мастера нет (или заведённый им пропал): всплывашка, кнопки нажатого прочь, главная новым сообщением (прежнее
-    живое меню гаснет). `drop` — данные диалога свои и убираются; чужие (или идущего нажатия) не трогаем."""
+    живое меню гаснет). `drop` — данные диалога свои и убираются; чужие (или идущего нажатия) не трогаем. Идёт
+    нажатие, пришедшее раньше, — молча, только снять спиннер: нажатое сообщение сейчас займёт его итог."""
     if drop:
         await state.clear()
+    if presses.earlier(cb):
+        await cb.answer()
+        return
     await cb.answer(toast_cap(words.STALE_DIALOG), show_alert=True)
     bot, chat, mid = show.origin(cb)
     if await db.run(nav.live, chat) != mid:
