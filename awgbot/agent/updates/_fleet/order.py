@@ -28,7 +28,9 @@
 слово «не вернулся». Повтор того же итога вперёд (`done`, неудача, `accepted` той же ступени) — тоже без записи и
 слов: шлюз отвечает на повтор слова тем же номером, пока прежний ответ лежит в его очереди, а второе «догнал» или «не
 обновился», лишний счёт повторов и шаг хода дважды были бы ложью, `accepted` же продлевал бы срок ответа каждой новой
-сессией. Ответ, не тронувший запись, такт не будит.
+сессией. Ответ, не тронувший запись, такт не будит. Ответ `accepted` или `done` на шаг последнего хода, который уже
+откачен, возвращает записи удержание: шаг хода всегда даётся с ним, а сняла его догадка такта «откат сюда не дошёл»
+(`outside`) — ответ её опровергает; дальше обычный откат из удержания тем же номером, без слова.
 """
 from __future__ import annotations
 
@@ -44,7 +46,7 @@ from awgbot.agent.updates._fleet.common import (FAILURES, IN_FLIGHT, LOST_AFTER_
 from awgbot.agent.updates._fleet.state import gw, gw_set, run, run_set
 from awgbot.agent.updates.github.release import Release
 from awgbot.agent.updates.model import CHANGED, Reason
-from awgbot.agent.updates.store import DONE, ROLLING_BACK, RUNNING
+from awgbot.agent.updates.store import DONE, ROLLED_BACK, ROLLING_BACK, RUNNING
 from awgbot.agent.wire.gwchan.reasons import parse_reason
 from awgbot.proto import release as own_release
 
@@ -305,10 +307,12 @@ def ack(c: Ctx, slot: int, body: Rec) -> Out | None:
         st["error"] = why_rec(reason) if reason is not None else ""
         st["at"] = now_iso(c)
         st["off_since"] = ""
-        gw_set(c, slot, st)
-        out.live = True
         r = run(c)
         mine = bool(st.get("run")) and st["run"] == r.get("id")
+        if mine and r.get("state") == ROLLED_BACK and state in ("accepted", "done"):
+            st["hold"] = True                             # шлюз всё же ведёт шаг откаченного хода — прежнее у него
+        gw_set(c, slot, st)
+        out.live = True
         if mine and r.get("state") == RUNNING:
             if state == "done":
                 r["steps"].append(["gw", int(slot), st["target"]])

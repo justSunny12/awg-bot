@@ -41,8 +41,10 @@ def progress(c: Ctx, r: Rec, variant: str, rows: plan.Rows) -> Emit:
     if variant in ("started", "step", "rolling_back"):
         n, total = plan.progress(c, r, rows)
         fields["n"], fields["total"] = n, total
+    # в откате текущий — тот, кого откатывают: шаг другого шлюза, ещё ждущий ответа, ход уже не ведёт
+    going = ("reverting",) if variant == "rolling_back" else IN_FLIGHT + ("reverting",)
     cur = next((s for s in c.store.gw_slots() if gw(c, s).get("run") == r.get("id")
-                and gw(c, s).get("state") in IN_FLIGHT + ("reverting",)), None)
+                and gw(c, s).get("state") in going), None)
     if cur is not None and variant in ("step", "rolling_back"):
         got = outcome.ref(c, cur)
         fields["slot"] = got[0] if got is not None else {"id": int(cur), "name": ""}

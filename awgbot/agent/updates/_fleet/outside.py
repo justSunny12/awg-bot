@@ -8,7 +8,9 @@ GitHub, сервер на нём по базе хотфикса — шлюзов
 вернулся откатом по снимку) получает `upd_revert{to}` — номер записи с удержанием, иначе новый; запись `reverting`,
 `why=back`. Намерение отдельно не хранится: факт «на связи и новее выпуска набора» судит такт, его будит приветствие.
 Ветка стоит раньше фиксации чужого удержания: возвращённая база несёт удержание хода, которого уже нет, а `upd_commit`
-снял бы у шлюза источник возврата. Итог возврата — что раньше: ответ `reverted` или приветствие версией цели; не
+снял бы у шлюза источник возврата. Шаг хода, который его больше не ведёт (`leads`), занимает шлюз, как любая команда, —
+до ответа или до срока, но молчание на него не «не обновился… повторю»: повтора не будет, запись сбрасывается строкой
+журнала, и шлюз ведётся по фактам. Итог возврата — что раньше: ответ `reverted` или приветствие версией цели; не
 вернулся — слово администратору, самоповтора нет (до «🔁 Повторить» у шлюза); отказ «занят своей командой» итогом не
 считается — повтор по срокам догона. По одному, резервные первыми, как в ходе: пока шлюз посреди своей команды (шаг в
 пути или сданный в сессию возврат — вслед за сервером или из удержания после отката хода), новых не начинаем — на связи
@@ -38,7 +40,7 @@ from awgbot.agent.updates._fleet.common import (IN_FLIGHT, LOST_AFTER_S, NO_ANSW
 from awgbot.agent.updates._fleet.outcome import outside_ack
 from awgbot.agent.updates._fleet.state import gw, gw_set, run
 from awgbot.agent.updates.github.release import Release, parse_version
-from awgbot.agent.updates.store import ACTIVE_RUN, DONE, ROLLBACK_FAILED, ROLLED_BACK
+from awgbot.agent.updates.store import ACTIVE_RUN, DONE, ROLLBACK_FAILED, ROLLED_BACK, RUNNING
 
 log = logging.getLogger("awgbot.agent.updates")
 
@@ -73,6 +75,12 @@ def _away(st: Rec) -> bool:
     """Шлюз посреди своей команды: шаг в пути или возврат, уже сданный в сессию, — любого вида (вслед за сервером
     или из удержания после отката хода). Несданный возврат — не «посреди»: его слово повторит такт."""
     return st.get("state") in IN_FLIGHT or (st.get("state") == "reverting" and not st.get("pending"))
+
+
+def leads(st: Rec, r: Rec) -> bool:
+    """Ведёт ли ещё команду записи тот, кто её дал: команда вне хода — да; шаг хода — пока его ход последний и идёт или
+    зафиксирован. Одно суждение приветствию (повторять ли шаг) и суду срока."""
+    return not st.get("run") or (st["run"] == r.get("id") and r.get("state") in (RUNNING, DONE))
 
 
 def heading(st: Rec) -> str:
@@ -151,6 +159,12 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
             out.merge(outside_ack(c, g["slot"], st, "revert_failed", was="reverting"))
             continue
         if st.get("state") in IN_FLIGHT and silent(c, st, g):
+            if not leads(st, r):
+                st["state"] = ""
+                gw_set(c, g["slot"], st)
+                log.info("набор: шлюз слота %s не ответил на шаг хода, который его больше не ведёт, — шаг снят",
+                         g["slot"])
+                continue
             st["error"] = why_rec(NO_ANSWER)
             out.merge(outside_ack(c, g["slot"], st, "failed", NO_ANSWER))
             continue
@@ -284,4 +298,4 @@ def delivered(c: Ctx, slot: int, what: str, body: Rec) -> None:
         gw_set(c, slot, st)
 
 
-__all__ = ["away", "delivered", "heading", "holding", "in_flight", "needs_tick", "outside"]
+__all__ = ["away", "delivered", "heading", "holding", "in_flight", "leads", "needs_tick", "outside"]
