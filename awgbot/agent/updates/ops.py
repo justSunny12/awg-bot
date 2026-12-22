@@ -157,8 +157,8 @@ class Updates:
         got = hello.hello(self._c, int(slot), version)
         fleet_tick.decided(self._c, got.emits, got.live)
         fleet_tick.kick(self._c)
-        # слово в эту же сессию: команда, которую шлюз мог не получить, или сданный возврат (вслед за сервером или
-        # откат удержания) тем же номером
+        # слово в эту же сессию: команда, которую шлюз мог не получить или итог которой мог потеряться, или сданный
+        # возврат (вслед за сервером или откат удержания) тем же номером
         words: list[tuple[Kind, Mapping[str, Json]]] = []
         for _slot, kind, body in got.send:
             if kind == "upd":
