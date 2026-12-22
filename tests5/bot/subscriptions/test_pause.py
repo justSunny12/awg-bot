@@ -1,15 +1,16 @@
 """«⏸️ Пауза» пользователя над подставным агентом.
 
 Пресет: одно действие `subscription.pause` от человека чата, профиль — из ответа входа (номер в кнопке не в счёт), дни —
-из кнопки; удача закрывает диалог выбора — второе нажатие пресета (и пришедшее, пока первое ждёт агента) — ответ
-устаревшей кнопки без второго действия; отказ агента (`busy`, `timeout`) оставляет диалог живым — повтор проходит.
+из кнопки; удача закрывает диалог выбора — второе нажатие пресета — ответ устаревшей кнопки без второго действия, а
+пришедшее, пока первое ждёт агента, — молча, без главной рядом с итогом первого; отказ агента (`busy`, `timeout`) оставляет диалог живым — повтор проходит.
 Пресет и «✏️ Другое» без открытого выбора дней — устаревшая кнопка. Отказ `no_pause`: слова — по подписке,
 прочитанной после отказа (истекла; дней нет — у годовой окном, у прочих всплывашкой; иначе кнопка устарела), затем
 экран подписки на месте; у ввода числом — итог «⚠️ …» первой строкой экрана подписки, с числами правил. «⏸️ Пауза»,
 когда поставить нельзя, — всплывашка, экран и диалог прежние. Ввод: не число, 0, больше счёта — переспрос без
 действия, диалог жив; верное число — одно действие, диалог закрыт. Аварийный код: выход письмом выключен — код не
 выпускается; включён — после паузы, отдельным сообщением с адресом, кодом и одной «Скрыть»; не выпустился — об этом
-сообщение (при любом отказе), пауза и экран остаются; отказ чтения выхода письмом до паузы — паузы нет. Ответ о паузе
+сообщение (при любом отказе), пауза и экран остаются; выключили, пока человек выбирал дни, — то же сообщение; Telegram
+недоступен — сообщение с кодом повторяется, код второй раз не выпускается; отказ чтения выхода письмом до паузы — паузы нет. Ответ о паузе
 потерялся (`no_pause`, а подписка после отказа — со своей паузой, `can_resume`): при включённом выходе письмом вместе с
 отказом выпускается код; без своей паузы — кода нет. Ввод числа берёт диалог: два числа подряд, в том числе
 параллельно, — одна пауза; отказ агента (`busy`, `timeout`) оставляет ввод живым. Пропавший профиль при чтении после
@@ -37,13 +38,15 @@ from awgbot.bot.callbacks import PauseCB
 from awgbot.bot.handlers.client.subscriptions import pause
 from awgbot.bot.keyboards.common import hide_only
 from awgbot.bot.states import PauseDays
+from awgbot.bot.tg import pace
 from awgbot.render.subscriptions import pause as words
 from awgbot.render.textfmt.atoms import Toast, fail, toast_cap
 from tests5.bot._agent import LIMIT_S, until
 from tests5.bot._entry import entry
-from tests5.bot.subscriptions._stand import (BOX, CODE, DONE, ME, OPEN, P, PAUSED_SUB, RULES, UNTIL, WHERE_ON, WHO,
-                                             answers, calls, card_now, dispatcher, edits, fsm,
+from tests5.bot.subscriptions._stand import (BOX, CODE, DONE, ME, OPEN, P, PAUSED_SUB, RULES, UNTIL, WHERE_OFF, WHERE_ON,
+                                             WHO, answers, calls, card_now, dispatcher, edits, fsm,
                                              ops, press, say, section, stale_said)
+from tests5.kit.tg import net, ok
 
 ASK = PauseCB(action="ask", ref=P)
 OTHER = PauseCB(action="other", ref=P)
@@ -128,7 +131,7 @@ async def test_a_second_press_while_the_first_waits_for_the_agent_acts_nothing(s
             await until(entered.is_set)
             s.tg.sent.clear()
             await press(s, dp, pick())
-            assert stale_said(s)
+            assert answers(s) == [(None, None)] and s.main == [], "второе живое меню рядом с итогом первого"
         finally:
             go.set()
             await first
@@ -328,6 +331,38 @@ async def test_a_code_not_issued_is_said_and_the_pause_and_the_card_stay(sockdir
         assert [(m.text, m.reply_markup) for m in sent] == [(words.CODE_FAILED, hide_only())]
         assert shown == [show.noted(words.paused_note(clock, UNTIL), await card_now(s, dp))], "экран с итогом паузы"
         assert len(fakes.sub.calls_of("pause")) == 1 and fakes.sub.calls_of("resume") == []
+
+
+@pytest.mark.parametrize("typed", [False, True], ids=["preset", "typed"])
+async def test_the_mail_exit_turned_off_after_the_choice_was_shown_is_said(sockdir, typed):
+    """Экран выбора обещал выход письмом и о Telegram не предупреждал — молчать о его пропаже нельзя."""
+    async with entry(sockdir, WHO) as s:
+        fakes = await section(s, where=WHERE_ON)
+        dp = dispatcher(s)
+        await press(s, dp, ASK)
+        if typed:
+            await press(s, dp, OTHER)
+        fakes.mail.reset("resume_where").answer("resume_where", WHERE_OFF)
+        await (say(s, dp, "3") if typed else press(s, dp, pick()))
+        assert len(fakes.sub.calls_of("pause")) == 1 and fakes.sub.calls_of("resume_code") == []
+        last = calls(s, "sendMessage")[-1]
+        assert (last.text, last.reply_markup) == (words.CODE_FAILED, hide_only())
+
+
+async def test_the_message_with_the_code_is_repeated_and_the_code_is_issued_once(sockdir):
+    async with entry(sockdir, WHO) as s:
+        fakes = await section(s, where=WHERE_ON)
+        dp = dispatcher(s)
+        await press(s, dp, ASK)
+        slept: list[float] = []
+
+        async def sleep(seconds: float) -> None:
+            slept.append(seconds)
+        pace.of(s.bot).sleep = sleep
+        s.tg.reset("sendMessage").on("sendMessage", net(connect=False), net(connect=False), ok(True))
+        await press(s, dp, pick())
+        assert [m.text for m in calls(s, "sendMessage")] == [words.emergency_code(BOX, CODE)] * 3
+        assert len(fakes.sub.calls_of("resume_code")) == 1 and len([x for x in slept if x >= pace.NET_LOW_S]) == 2
 
 
 async def test_a_refused_mail_exit_read_before_the_pause_sets_no_pause(sockdir):
