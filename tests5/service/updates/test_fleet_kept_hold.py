@@ -14,6 +14,7 @@ from datetime import timedelta
 import pytest
 
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.updates._fleet import order, plan
 from awgbot.agent.updates.store import RUN, Store
 from awgbot.proto import events as ev
 from awgbot.proto.errors import HostRefusal
@@ -54,7 +55,7 @@ def _record(make, *, version: str, run_state: str, **rec):
     store.put_dict(RUN, {"id": "r2", "tag": "v" + (NEWER if run_state == "rolled_back" else VERSION),
                          "prev": "v" + OLDER, "state": run_state, "steps": [], "undo": 0, "revert_failed": []})
     store.gw_put(1, {"id": "c1", "run": "r1", "why": "fleet", "target": "v" + NEWER, "prev": "v" + VERSION,
-                     "state": "revert_failed", "hold": False, "kept": True, "pending": "",
+                     "state": "revert_failed", "hold": False, "kept": "c1", "pending": "",
                      "at": moment(T0 - timedelta(hours=1)), **rec})
     return u, store
 
@@ -185,7 +186,7 @@ def test_a_late_return_leaves_nothing_to_commit(make):
 
 def test_a_record_without_the_mark_is_left_alone(make):
     """Запись прежнего вида (в том числе перенесённая с 4.2.0): о чём фиксация, не известно."""
-    u, store = _record(make, version=VERSION, run_state="done", kept=False)
+    u, store = _record(make, version=VERSION, run_state="done", kept="")
     u.st.tick(JOB)
     assert u.p.fleet.said == []
     _quiet(u)
@@ -233,6 +234,59 @@ def test_a_gateway_that_did_not_follow_the_server_down_is_committed_when_the_ser
     _closed(store)
 
 
+def test_a_return_that_never_reached_the_gateway_does_not_change_the_number_of_the_hold(make):
+    """Слово возврата не сдано, а парк тем временем дошёл до версии шлюза: фиксация — номером, который шлюз знает;
+    чужой он пропустит, и прежнее останется у него навсегда."""
+    u, store = _record(make, version=NEWER, run_state="rolled_back")
+    u.p.fleet.slots.reset("say").answer("say", False)
+    u.st.tick(JOB)
+    assert store.gw(1)["why"] == "back" and store.gw(1)["id"] != "c1" and store.gw(1)["pending"]
+    u.p.fleet.slots.reset("say").answer_with("say", u.p.fleet._say)
+    release_as(u.monkeypatch, NEWER)
+    rider(u.st).opened(1, NEWER)
+    u.st.tick(JOB)
+    assert _commits(u) == C1, "фиксация ушла номером, которого шлюз не видел"
+    _closed(store)
+    assert list(rider(u.st).opened(1, NEWER)) == [("upd_commit", {"id": "c1"})], "повтор фиксации — не тем номером"
+
+
+@pytest.mark.parametrize("key, known", [("v" + NEWEST, True), ("", False)], ids=["own_command", "host_busy"])
+def test_a_busy_gateway_knows_the_return_only_if_it_took_it(make, key, known):
+    """Занятый своей командой шлюз номера возврата не записывает — фиксация прежним; ждавший свободы хоста — записал."""
+    u, store, body = _led_down_again(make)
+    upd_ack(u.st, 1, body, "revert_failed", version=NEWER, why={"c": "busy", **({"k": key} if key else {})})
+    release_as(u.monkeypatch, NEWER)
+    rider(u.st).opened(1, NEWER)
+    u.st.tick(JOB)
+    assert _commits(u) == [(1, {"id": "c1" if known else body["id"]})]
+
+
+def test_a_late_answer_after_the_commit_brings_no_hold_back(make):
+    """Дубль ответа из очереди шлюза после сданной фиксации: удержания у шлюза нет — второго «не вернулся» тоже."""
+    u, store = _stayed(make)
+    release_as(u.monkeypatch, NEWER)
+    rider(u.st).opened(1, NEWER)
+    u.st.tick(JOB)
+    rider(u.st).opened(1, NEWER)                          # повтор фиксации ушёл, его отметка снята
+    told = _variants(u, ev.evt_gateway_revert_failed)
+    _answer(u, "done")
+    assert not store.gw(1)["hold"], "ответ вернул удержание, которого у шлюза нет"
+    u.st.tick(JOB)
+    assert u.p.fleet.words("upd_revert") == [] and _variants(u, ev.evt_gateway_revert_failed) == told
+
+
+def test_a_return_on_its_way_is_not_overtaken_by_the_commit_of_a_run(make):
+    """Ход зафиксирован, пока шлюзу не сдан возврат: слово возврата в записи фиксация не затирает."""
+    u, store = _record(make, version=NEWER, run_state="rolled_back", state="reverting", why="back", run="", id="b1",
+                       pending="upd_revert", target="v" + VERSION)
+    release_as(u.monkeypatch, NEWER)
+    store.put_dict(RUN, {"id": "r2", "tag": "v" + NEWER, "prev": "v" + VERSION, "state": "running", "steps": [],
+                         "undo": 0, "revert_failed": [], "failed_on": "", "reason": ""})
+    c = u.api._c
+    out = order.tick(c, False, None, plan.once(c))
+    assert out.send == [] and store.gw(1)["pending"] == "upd_revert"
+
+
 def test_after_the_commit_the_gateway_can_be_led_down_again(make):
     """Закрытый итог не запрещает возврат: сервер снова ниже — шлюз ведётся за ним."""
     u, store = _stayed(make)
@@ -259,14 +313,14 @@ def test_a_commit_handed_in_is_repeated_by_the_next_hello_once(make):
 
 @pytest.mark.parametrize("run_id", ["r2", "r1"], ids=["last_run", "replaced_run"])
 def test_a_commit_of_a_hold_still_led_is_repeated_too(make, run_id):
-    u, _store = _record(make, version=VERSION, run_state="done", run=run_id, state="done", hold=True, kept=False)
+    u, _store = _record(make, version=VERSION, run_state="done", run=run_id, state="done", hold=True, kept="")
     u.st.tick(JOB)
     assert _commits(u) == C1
     assert [(k, dict(b)) for k, b in rider(u.st).opened(1, VERSION)] == [("upd_commit", {"id": "c1"})]
 
 
 def test_a_commit_not_handed_in_is_left_to_the_tick(make):
-    u, _store = _record(make, version=VERSION, run_state="done", run="r2", state="done", hold=True, kept=False)
+    u, _store = _record(make, version=VERSION, run_state="done", run="r2", state="done", hold=True, kept="")
     u.p.fleet.slots.reset("say").answer("say", False)
     u.st.tick(JOB)
     assert list(rider(u.st).opened(1, VERSION)) == [], "несданную фиксацию шлют и приветствие, и такт"
@@ -311,3 +365,20 @@ def test_a_run_without_a_server_step_commits_the_server_and_repeats_a_refusal(ma
     assert _server_commits(u) == 2 and not store.get_dict(RUN).get("commit_at")
     _quiet(u)
     assert _server_commits(u) == 2, "фиксация сервера повторяется без конца"
+
+
+def test_a_restart_between_the_verdict_and_the_commit_does_not_lose_it(make):
+    """Итог хода записан, а процесс умер раньше, чем сказал службе хоста: фиксацию доводит новый процесс."""
+    u = _fleet(make, Gw(1, version=NEWER, since=LONG_AGO))
+    u.api.check()
+    store = Store(u.st.kernel)
+    release_as(u.monkeypatch, NEWER)
+    store.put_dict(RUN, {"id": "r2", "tag": "v" + NEWER, "prev": "v" + VERSION, "state": "running", "steps": [],
+                         "undo": 0, "revert_failed": [], "failed_on": "", "reason": ""})
+    c = u.api._c
+    order.tick(c, False, None, plan.once(c))              # итог решён, действие такта не исполнено
+    assert store.get_dict(RUN)["state"] == "done" and _server_commits(u) == 0
+    u.p.host.answer("update.commit", None)
+    u.restart()
+    u.st.tick(JOB)
+    assert _server_commits(u) == 1 and not store.get_dict(RUN).get("commit_at")

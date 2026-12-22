@@ -186,6 +186,17 @@ def test_busy_with_its_own_command_is_no_outcome_and_retries_by_the_term(make):
     assert len(_reverts(u)) == 2, "по сроку догона возврат не повторён"
 
 
+def test_a_second_busy_on_the_same_word_is_not_counted(make):
+    """Шлюз отвечает «занят» и на слово, и на его повтор приветствием: попытка одна, срок повтора — первый."""
+    u, body = _led(make)
+    busy = {"c": "busy", "k": "v" + NEWER}
+    upd_ack(u.st, 1, body, "revert_failed", version=NEWER, why=busy)
+    before = _rec(u, 1)
+    upd_ack(u.st, 1, body, "revert_failed", version=NEWER, why=busy)
+    after = _rec(u, 1)
+    assert (after["tries"], after["next_at"], after["state"]) == (1, before["next_at"], "")
+
+
 def test_busy_again_and_again_is_told_after_the_last_retry(make):
     """«Занят» на каждый повтор: три повтора по срокам молча, четвёртый отказ — одно слово с этой причиной; «🔁
     Повторить» у шлюза — возврат новым номером."""

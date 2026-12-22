@@ -126,10 +126,16 @@ def _back_ack(c: Ctx, slot: int, st: Rec, state: str, was: str, place: dict[str,
                  st.get("target"))
         return []
     why = rec_reason(st.get("error"))
+    if st.get("kept") and not (why is not None and why.code == "busy" and why.key):
+        st["kept"] = st["id"]                             # шлюз номер записал; занятый своей командой — нет
     if state == "revert_failed" and why is not None and why.why == "gateway" and why.code == "busy":
+        if st.get("busy_said") == st.get("id"):           # второй ответ на то же слово: за него уже посчитано
+            st["state"] = ""
+            gw_set(c, slot, st)
+            return []
         tries = int(st.get("tries") or 0) + 1
         if tries <= RETRY_MAX:
-            st.update(state="", tries=tries, final=False, pending="",
+            st.update(state="", tries=tries, final=False, pending="", busy_said=st.get("id"),
                       next_at=after(c, int(jitter(RETRY_S[tries - 1], RETRY_JITTER))))
             gw_set(c, slot, st)
             log.info("набор: шлюз слота %s занят — возврат повторю по сроку", slot)

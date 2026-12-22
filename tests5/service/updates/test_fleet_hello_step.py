@@ -307,6 +307,16 @@ def test_an_answer_to_a_dropped_step_brings_the_hold_back(make):
     assert u.st.events.of(ev.evt_gateway_followed) == []
 
 
+@pytest.mark.parametrize("run_state", ["running", "done"])
+def test_an_answer_brings_the_hold_back_only_after_a_rollback(make, run_state):
+    """Граница: ход идёт или зафиксирован — удержание в записи сняла не догадка."""
+    u, store = _lost_step(make, run_state)
+    store.gw_put(1, {**store.gw(1), "state": "sent", "hold": False})
+    u.p.fleet.gws[1].online = True
+    upd_ack(u.st, 1, {"id": "c1", "target": "v" + NEWER}, "accepted", version=VERSION)
+    assert store.gw(1)["state"] == "accepted" and not store.gw(1)["hold"]
+
+
 def test_an_answer_to_a_step_of_a_replaced_run_brings_no_hold(make):
     """Граница: ход сменился другим (тоже откачен) — удержание прежнего хода уже решено без шлюза."""
     u, store = _lost_step(make, "rolled_back")

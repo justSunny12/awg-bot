@@ -91,8 +91,8 @@ def hello(c: Ctx, slot: int, version: str) -> Out:
             if parse_version(version) != parse_version(str(st.get("target") or "")):
                 st["state"], changed = "", True           # вышел на связь не той версией — решит ведение вне хода
         if st.get("commit_said"):
-            if st["commit_said"] == st.get("id") and not st.get("hold"):
-                out.send.append((slot, "upd_commit", {"id": st["id"]}))
+            if not st.get("hold"):
+                out.send.append((slot, "upd_commit", {"id": st["commit_said"]}))
             st.pop("commit_said")
             changed = True
         if st.get("off_since") or st.get("freed"):

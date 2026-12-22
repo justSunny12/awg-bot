@@ -67,6 +67,21 @@ def test_a_revert_taken_while_waiting_for_the_guard_is_not_overwritten_by_done(w
     assert w.st.events.kinds() == []
 
 
+def test_a_revert_taken_right_after_the_last_poll_is_not_overwritten_by_done(w):
+    """Сторож снят, установщик свободен — опрос кончился, а откат пришёл раньше, чем записан итог шага."""
+    polls = []
+
+    def install() -> Install:
+        polls.append(1)
+        if len(polls) == 3:
+            _revert(w.p)
+        return Install(busy=False, guard=len(polls) == 2, jobs=())
+    w.scene.updates.reset("install").answer_with("install", install)
+    w.p.word("upd", upd_word(target="v" + STAND))
+    _once(w, w.p)
+    assert len(polls) == 3 and w.scene.acks(UPD_ID) == [] and _cmd(w)["state"] == "reverting"
+
+
 def test_a_revert_taken_while_downloading_is_not_overwritten_by_the_failure(w):
     def apply(target, hold=""):
         _revert(w.p)

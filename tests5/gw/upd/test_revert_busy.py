@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.gw.upd import model as upd_model
+from awgbot.agent.gw.upd import revert
 from awgbot.agent.gw.upd import run as upd_run
 from awgbot.agent.gw.upd.store import Store
 from awgbot.agent.kernel.host import HostRefused
@@ -127,6 +128,21 @@ def test_a_revert_refused_again_and_again_ends_with_the_term_of_the_first_refusa
     _once(w.p)
     assert w.scene.acks() == [(UPD_ID2, "revert_failed", "busy")]
     assert BUSY_WAIT_S <= _polled(w.p) <= BUSY_WAIT_S + upd_model.BUSY_POLL_S
+
+
+def test_the_word_and_the_long_task_start_one_revert(w):
+    """Обе попытки проверили источник; начинает та, что первой сняла отметку «не начат»."""
+    _answers(w, "revert", BUSY, None)
+    _back(w.p)
+    ctx, cmd = w.p.api._ctx, _cmd(w)
+
+    def ready(to=""):
+        w.scene.updates.reset("revert_ready").answer("revert_ready", True)
+        revert.start(ctx, cmd)                            # вторая попытка успела целиком, пока первая проверяла
+        return True
+    w.scene.updates.reset("revert_ready").answer_with("revert_ready", ready)
+    assert revert.start(ctx, cmd) is None
+    assert _calls(w, "revert") == 2, "откат запущен дважды"   # отказ «занято» и один принятый
 
 
 def test_the_source_is_checked_only_before_an_attempt(w):

@@ -262,14 +262,15 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
 
 def leftover(c: Ctx, g: Rec, st: Rec, top: tuple[int, ...]) -> Send | None:
     """Фиксация удержания, оставшегося у шлюза после неудавшегося отката: шлюз на связи, не посреди команды и не новее
-    `top` — версии, до которой дошёл парк. Номер — записи: он же у шлюза. Нечего или рано — `None`."""
+    `top` — версии, до которой дошёл парк. Номер — тот, который шлюз знает (`kept`), а не номер записи: возврат вслед
+    за сервером мог до шлюза не дойти. Нечего или рано — `None`."""
     ver = parse_version(g["version"])
     if not st.get("kept") or not g["participant"] or st.get("state") in IN_FLIGHT + ("reverting", "lost") \
             or ver is None or ver > top:
         return None
     st["pending"] = "upd_commit"
     gw_set(c, g["slot"], st)
-    return (g["slot"], "upd_commit", {"id": st["id"]})
+    return (g["slot"], "upd_commit", {"id": st["kept"]})
 
 
 def _unlisted(c: Ctx, rel: str) -> None:
@@ -310,7 +311,7 @@ def _back(c: Ctx, g: Rec, st: Rec, want: Release) -> Send:
                 "why": "back", "hold": False, "at": now_iso(c), "digest": "", "pending": "upd_revert",
                 "tries": int(st.get("tries") or 0) if same else 0, "next_at": "", "final": False}
     if st.get("hold") or st.get("kept"):
-        rec["kept"] = True                                # не вернётся — прежнее у него останется
+        rec["kept"] = st.get("kept") or st["id"]          # не вернётся — прежнее у него останется
     gw_set(c, g["slot"], rec)
     log.info("набор: шлюз слота %s новее выпуска набора — возврат на %s", g["slot"], want.tag)
     return (g["slot"], "upd_revert", {"id": rec["id"], "to": want.tag})
@@ -321,14 +322,16 @@ def delivered(c: Ctx, slot: int, what: str, body: Rec) -> bool:
     тогда шлюзу, отставшему от выпуска набора, пора догон, и такт будится."""
     with c.mem.lock:
         st = gw(c, slot)
-        if not st or str(body.get("id") or "") != st.get("id") or st.get("pending") != what:
+        led = what == "upd_commit" and not st.get("hold") and st.get("kept") or st.get("id")
+        if not st or str(body.get("id") or "") != led or st.get("pending") != what:
             return False
         st["pending"] = ""
         if what == "upd_commit":
             unhold(st, back=True)
             if st.get("state") == "revert_failed":        # возвращаться больше не на что — и итог ни о чём
                 st["state"], st["error"] = "", ""
-            st["commit_said"] = st.get("id")              # ответа у фиксации нет: приветствие повторит её один раз
+            # ответа у фиксации нет: приветствие повторит её один раз
+            st["commit_said"], st["committed"] = led, True
         gw_set(c, slot, st)
         return what == "upd_commit"
 
