@@ -53,7 +53,7 @@ def test_every_person_becomes_one_participant_with_his_account_and_profile(base4
                     "JOIN identities i ON i.participant_id = p.id AND i.provider = 'telegram' ORDER BY c.id") \
         == [(i, str(tg), label, handle, BOT if status == "active" or tg == ADMIN else None, "", at, at, None)
             for i, tg, label, handle, status, at in was]
-    assert ask(new, "SELECT COUNT(*) FROM participants") == [(len(was),)]
+    assert ask(new, "SELECT id FROM participants ORDER BY id") == [(n,) for n in range(1, len(was) + 1)], "номера — с единицы, как у базы"
     assert ask(new, "SELECT COUNT(*) FROM identities") == [(len(was) + 1,)], "сверх привязок людей — только терминал"
 
 

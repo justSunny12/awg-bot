@@ -255,6 +255,7 @@ def test_words_of_the_server_become_one_record_the_product_reads(move, st):
     ("gwlink_standby", "0", "standby", False, "moved"), ("gwlink_standby", "x", "standby", None, "moved"),
     ("gwlink_server_version", "old", "version", None, "moved"), ("gwlink_server_version", "4.2.0.1", "version", "4.2.0.1", "moved"),
     ("gwlink_lan_virtual", "10.77.0.0/24 10.0.0.0/8 10.78.0.1/24 x 10.77.0.0/24", "lan_virtual", ["10.77.0.0/24"], "unread"),
+    ("gwlink_lan_virtual", "10.76.0.0/15 10.77.0.0/30 10.78.0.0/31 10.79.0.1/32", "lan_virtual", ["10.77.0.0/30"], "unread"),
     ("gwlink_lan_virtual", "10.77.0.0/24 10.77.0.0/24", "lan_virtual", ["10.77.0.0/24"], "moved"),
     ("gwlink_lan_virtual", " ".join(f"10.{n}.0.0/16" for n in range(65)), "lan_virtual", [f"10.{n}.0.0/16" for n in range(64)], "unread"),
 ])

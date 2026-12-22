@@ -280,6 +280,17 @@ def test_a_gateway_that_asked_but_never_edited_is_no_refusal(state, move_all, st
     assert ("st_slots", "gwlink_own_upto_1") not in got and got["st_slots", "gwlink_own_upto_2"] == "r1 0"
 
 
+@pytest.mark.parametrize("said, ok", [(True, True), (False, False), (1, False), ("да", False), (None, False)])
+def test_only_a_plain_yes_of_the_gateway_is_a_yes(state, move_all, st, said, ok):
+    got = st(move_all(state({"gwlink_lists_1": j({**ACK, "ok": said})})))
+    assert json.loads(got["st_slots", "gwlink_lists_1"])["ok"] is ok
+
+
+def test_an_offer_never_tried_arrives_without_a_count(state, move_all, st):
+    got = st(move_all(state({"gwlink_i1_1": j({"want": "<b 0x01>"})})))
+    assert json.loads(got["st_slots", "gwlink_i1_1"]) == {"want": "<b 0x01>", "rid": ""}
+
+
 def test_a_block_with_the_month_alone_keeps_the_month(state, move_all, st):
     got = st(move_all(state({"gwkeep_1": j({"traffic": KEEP["traffic"]})})))
     assert json.loads(got["st_slots", "gwkeep_1"]) == {"traffic": KEEP["traffic"]}
