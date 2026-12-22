@@ -245,6 +245,49 @@ def test_after_the_commit_the_gateway_can_be_led_down_again(make):
     assert body["id"] != "c1" and body["to"] == "v" + VERSION
 
 
+# ── фиксация не дошла ────────────────────────────────────────────────────────
+
+def test_a_commit_handed_in_is_repeated_by_the_next_hello_once(make):
+    """Ответа у фиксации нет: оборвавшаяся сессия могла её потерять — приветствие повторяет её тем же номером один раз;
+    такт отметка не держит."""
+    u, store = _stayed(make)
+    _new_run_commits(u, store)
+    _quiet(u)
+    assert list(rider(u.st).opened(1, NEWER)) == [("upd_commit", {"id": "c1"})]
+    assert list(rider(u.st).opened(1, NEWER)) == [], "фиксация повторяется каждым приветствием"
+
+
+@pytest.mark.parametrize("run_id", ["r2", "r1"], ids=["last_run", "replaced_run"])
+def test_a_commit_of_a_hold_still_led_is_repeated_too(make, run_id):
+    u, _store = _record(make, version=VERSION, run_state="done", run=run_id, state="done", hold=True, kept=False)
+    u.st.tick(JOB)
+    assert _commits(u) == C1
+    assert [(k, dict(b)) for k, b in rider(u.st).opened(1, VERSION)] == [("upd_commit", {"id": "c1"})]
+
+
+def test_a_commit_not_handed_in_is_left_to_the_tick(make):
+    u, _store = _record(make, version=VERSION, run_state="done", run="r2", state="done", hold=True, kept=False)
+    u.p.fleet.slots.reset("say").answer("say", False)
+    u.st.tick(JOB)
+    assert list(rider(u.st).opened(1, VERSION)) == [], "несданную фиксацию шлют и приветствие, и такт"
+    u.p.fleet.slots.reset("say").answer_with("say", u.p.fleet._say)
+    u.st.tick(JOB)
+    assert _commits(u) == C1
+
+
+def test_a_new_command_after_the_commit_drops_the_repeat(make):
+    u, _store = _record(make, version=OLDER, run_state="done")
+    u.st.tick(JOB)
+    u.st.sched.run_woken()                                # догон новым номером
+    assert [k for k, _ in rider(u.st).opened(1, OLDER)] == ["upd"]
+
+
+def test_a_hold_taken_again_is_not_committed_by_a_stale_mark(make):
+    """Граница: удержание с тем же номером снова ведётся — фиксация приветствием сняла бы источник возврата."""
+    u, store = _record(make, version=NEWER, run_state="rolled_back", hold=True, state="done", commit_said="c1")
+    assert list(rider(u.st).opened(1, NEWER)) == [] and "commit_said" not in store.gw(1)
+
+
 # ── сервер ───────────────────────────────────────────────────────────────────
 
 def test_a_run_without_a_server_step_commits_the_server_and_repeats_a_refusal(make):

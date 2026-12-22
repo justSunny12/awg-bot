@@ -328,6 +328,7 @@ def delivered(c: Ctx, slot: int, what: str, body: Rec) -> bool:
             unhold(st, back=True)
             if st.get("state") == "revert_failed":        # возвращаться больше не на что — и итог ни о чём
                 st["state"], st["error"] = "", ""
+            st["commit_said"] = st.get("id")              # ответа у фиксации нет: приветствие повторит её один раз
         gw_set(c, slot, st)
         return what == "upd_commit"
 

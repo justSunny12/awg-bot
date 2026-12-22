@@ -158,13 +158,15 @@ class Updates:
         fleet_tick.decided(self._c, got.emits, got.live)
         fleet_tick.kick(self._c)
         # слово в эту же сессию: команда, которую шлюз мог не получить или итог которой мог потеряться, или сданный
-        # возврат (вслед за сервером или откат удержания) тем же номером
+        # возврат (вслед за сервером или откат удержания) тем же номером; сданная фиксация — ещё раз, однажды
         words: list[tuple[Kind, Mapping[str, Json]]] = []
         for _slot, kind, body in got.send:
             if kind == "upd":
                 words.append(("upd", body))
             elif kind == "upd_revert":
                 words.append(("upd_revert", body))
+            elif kind == "upd_commit":
+                words.append(("upd_commit", body))
         return words
 
     def _word(self, slot: SlotId, msg: Message) -> Sequence[tuple[Kind, Mapping[str, Json]]]:

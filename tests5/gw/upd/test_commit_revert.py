@@ -28,6 +28,18 @@ def test_commit_releases_the_held_previous_release(w):
     p2.halt()
 
 
+def test_a_repeated_commit_is_a_second_chance_and_changes_nothing(w):
+    """Повтор фиксации своим номером зовёт установщика ещё раз (первый раз он мог отказать), запись прежняя."""
+    p2 = _done(w)
+    p2.word("upd_commit", server_word("upd_commit", {"id": UPD_ID}))
+    store = Store(w.st.kernel, clock=w.st.base.clock)
+    before = store.cmd()
+    p2.word("upd_commit", server_word("upd_commit", {"id": UPD_ID}))
+    p2.word("upd_commit", server_word("upd_commit", {"id": UPD_ID2}))
+    assert len(w.scene.updates.calls_of("commit")) == 2 and store.cmd() == before
+    p2.halt()
+
+
 def test_revert_brings_the_previous_release_back_and_answers_without_events(w):
     """Откат на месте заменяет процесс (как в 4.2.0): `upd_ack` отправляет новый процесс на прежней версии."""
     p2 = _done(w)
