@@ -20,7 +20,7 @@ from tests5.bot.screens import test_pair_admin, test_pair_people, test_pair_upda
 from tests5.bot.screens.kit import catalog
 
 TOTAL_4_2 = 1199                       # без главной «доступ включён, а шлюзов нет»: в 5.0 включить его без шлюзов нельзя
-ADDED_5_0 = {"cl.list.held"}
+ADDED_5_0 = {"cl.list.held", "cl.main.rf_expired", "cl.main.warned_paused"}
 SCENARIOS = (test_start, test_client_main, test_holder_main, test_admin_main,
              test_profiles_list, test_profile_card, test_profile_edit, test_profile_extend, test_profile_expiring,
              test_profile_create,

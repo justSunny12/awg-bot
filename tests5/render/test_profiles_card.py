@@ -89,10 +89,9 @@ def test_traffic_without_a_limit_and_without_traffic_is_said_in_words():
     assert words.traffic_line(1, 1, 100, 0) != words.traffic_line(1, 1, 100, 5)
 
 
-def test_why_there_is_no_access_has_one_source_with_the_main_of_the_user():
-    from awgbot.render.panel import client
+def test_every_reason_of_a_closed_access_has_its_own_line():
     assert [words.access_line({r}) for r in ("traffic_profile", "paused", "expiry")] == [
-        client.TRAFFIC_EXHAUSTED, client.PAUSED, client.EXPIRED]
+        words.TRAFFIC_EXHAUSTED, words.PAUSED, words.EXPIRED]
 
 
 def test_the_pause_count_is_of_a_year_or_a_month_only_and_without_a_cap_it_is_the_bare_count():

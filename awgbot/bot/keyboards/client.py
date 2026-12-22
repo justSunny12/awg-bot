@@ -10,14 +10,15 @@ from awgbot.render.devices import terms as device_terms
 from awgbot.render.panel import client as words
 
 
-def client_main(*, has_devices: bool, rf_visible: bool, profile: int, can_add: bool) -> InlineKeyboardMarkup:
+def client_main(*, has_devices: bool, rf_visible: bool, expired: bool, profile: int,
+                can_add: bool) -> InlineKeyboardMarkup:
     """Главная пользователя: ряд выдачи (когда есть что выдавать), устройства и добавление (пока есть место),
-    доступ через шлюзы (только выданный) и подписка, помощь. Без доступа через шлюзы подписка и помощь — одним
-    рядом."""
+    доступ через шлюзы (только выданный и пока подписка не истекла) и подписка, помощь. Доступ через шлюзы не
+    выдан — подписка и помощь одним рядом."""
     add: ui.Button | None = (device_terms.ADD, DeviceCB(action="add")) if can_add else None
     sub: ui.Button = (words.SUBSCRIPTION, Menu(action="info"))
     help_: ui.Button = (words.HELP, HelpCB(platform="root"))
-    rf: ui.Button = (words.RF_BUTTON, RoutingCB(action="panel", ref=profile))
+    rf: ui.Button | None = None if expired else (words.RF_BUTTON, RoutingCB(action="panel", ref=profile))
     return ui.rows(
         issue.menu_row() if has_devices else None,
         [(words.DEVICES, Menu(action="devices")), add] if has_devices else [add],

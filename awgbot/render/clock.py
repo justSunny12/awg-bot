@@ -50,6 +50,14 @@ class Clock:
         """«18:00 (UTC+5)»."""
         return _m.fmt_clock_ui(self._at(at), self.tz)
 
+    def dt_bare(self, at: Moment) -> str:
+        """«12.10 18:00» — без метки пояса: для строки под другой датой, которая её несёт."""
+        return _m.fmt_dt_ui(self._at(at), self.tz, self.now, label=False)
+
+    def clock_bare(self, at: Moment) -> str:
+        """«18:00» — без метки пояса: для строки под другой датой, которая её несёт."""
+        return _m.fmt_clock_ui(self._at(at), self.tz, label=False)
+
     def end(self, at: Moment | None) -> str:
         """Конец периода словами показа; `None` — «∞»."""
         if at is None:

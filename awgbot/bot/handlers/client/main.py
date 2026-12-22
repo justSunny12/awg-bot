@@ -67,17 +67,14 @@ def rf_state(subject: Subject) -> words.Rf:
     return "up" if subject.state == "up" else "down"
 
 
-def _access(closure: Closure, sub: Sub) -> tuple[str, str | None]:
-    """(строка «почему доступа нет», вид видимой паузы)."""
-    pause = sub.pause.mode if sub.pause is not None else None
+def closed_by(closure: Closure, sub: Sub) -> words.Closed:
+    """Почему доступа нет — от самой сильной причины: блокировку администратора не снимет ни сброс трафика, ни
+    конец паузы."""
+    if "admin_notified" in closure.reasons:
+        return "admin"
     if "traffic_profile" in closure.reasons:
-        return words.TRAFFIC_EXHAUSTED, pause
-    if pause is not None:
-        return words.PAUSED, pause
-    # причину ставит такт сроков; конец, прошедший до такта, — ещё не закрытый доступ
-    if "expiry" in closure.reasons:
-        return words.EXPIRED, pause
-    return "", pause
+        return "traffic"
+    return "paused" if sub.pause is not None else ""
 
 
 async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> tuple[str, InlineKeyboardMarkup]:
@@ -104,23 +101,23 @@ async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> 
     alive: Alive = got[5]
     held: list[Held] = got[6] if who.holder is not None else []
     username = port.identity().username or ""
-    access, pause = _access(closure, sub)
     rf = rf_state(subject)
-    end = sub.end_shown
-    subscription = words.subscription_short(clock, username, pause=pause,
-                                            pause_until=None if sub.pause is None else sub.pause.until,
-                                            expired=sub.status == "expired", end=end, warned=sub.warned)
-    traffic = words.traffic_short(usage.month.rx + usage.month.tx, usage.limit, usage.bonus)
+    expired = sub.status == "expired"
+    subscription = words.subscription_line(clock, username, paused=sub.pause is not None, expired=expired,
+                                           end=sub.end_shown, warned=sub.warned)
+    access = words.access_line(clock, closed_by(closure, sub), resets_at=usage.resets_at,
+                               pause_until=None if sub.pause is None else sub.pause.until)
+    traffic = words.traffic_line(usage.month.rx + usage.month.tx, usage.limit, usage.bonus)
     held_n = len(held)
     held_owners_n = len({row.owner.profile for row in held})
     held_owner = held[0].owner.name if held_owners_n == 1 else None
     tail = words.held_tail(held_n, held_owner, username)
     # «не мерили» — ещё не «лежит»: красная строка только по замеру
-    text = words.main_text(who.name, words.server_line(alive.ok is not False, rf), access, subscription, traffic,
+    text = words.main_text(who.name, words.server_line(alive.ok is not False, rf), subscription, access, traffic,
                            words.devices_short(seat.used, seat.limit, tail))
-    markup = kb.client_main(has_devices=seat.used > 0 or bool(held), rf_visible=bool(rf), profile=profile,
-                            can_add=seat.free)
+    markup = kb.client_main(has_devices=seat.used > 0 or bool(held), rf_visible=bool(rf), expired=expired,
+                            profile=profile, can_add=seat.free)
     return text, markup
 
 
-__all__ = ["party_owner", "render", "rf_state"]
+__all__ = ["closed_by", "party_owner", "render", "rf_state"]

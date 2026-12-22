@@ -9,12 +9,15 @@ from __future__ import annotations
 from typing import Final, Literal
 
 from awgbot.render import links
-from awgbot.render.panel.client import ADMIN_PAUSE_STATUS, Owner
+from awgbot.render.panel.client import Owner
 from awgbot.render.screen import head
 from awgbot.render.textfmt.base import _e, deep_link, tg_link, used_of_limit
 from awgbot.render.units import volume
 
 NO_DEVICES_HINT: Final = "Попроси у друга новое приглашение и открой ссылку из него"
+
+# статус паузы владельца, которую поставил администратор
+ADMIN_PAUSE_STATUS: Final = "⏸️ на паузе (поставил администратор)"
 
 # почему на переданных устройствах нет доступа — по профилю владельца, от самой сильной причины
 Closed = Literal["", "traffic", "paused", "expired", "blocked"]

@@ -1,5 +1,6 @@
-"""Главная пользователя — эталоны 4.2.0 на стенде над собранной ролью сервера: устройства и места, переданное
-и чужое в держании, доступ через шлюзы, сроки, паузы, пределы трафика, живость сервера.
+"""Главная пользователя — эталоны по целевой карте экранов на стенде над собранной ролью сервера (слова 4.2.0
+заменены намеренно): устройства и места, переданное и чужое в держании, доступ через шлюзы, сроки, паузы,
+пределы трафика, живость сервера.
 
 Цена ошибки: пользователь видит «Подписка до …» при истёкшей, не видит, почему VPN не работает, или кнопку
 добавления при исчерпанном пределе — и пишет администратору вместо того, чтобы продлить или удалить лишнее.
@@ -81,6 +82,11 @@ async def _paused(w: World, cid: int, devs: list) -> None:
     await P.pause(w, PERSON, cid, 10)
 
 
+async def _warned_paused(w: World, cid: int, devs: list) -> None:
+    await _expiring(w, cid, devs)
+    await _paused(w, cid, devs)
+
+
 async def _admin_paused(w: World, cid: int, devs: list) -> None:
     await P.block(w, cid, "admin_notified", 0)
 
@@ -141,13 +147,17 @@ SHOTS = (
          "главная: своих нет, чужое в держании — ряд выдачи"),
     Shot("cl.list.held", "client", (start(links.build(links.HELD)),), vasya(holds=True),
          "переданные устройства и их владельцы"),
+    Shot("cl.main.rf_expired", "client", (start(""),), vasya(["Телефон"], rf=True, after=_expired),
+         "главная: подписка истекла, РФ-доступ выдан — кнопки доступа нет"),
+    Shot("cl.main.warned_paused", "client", (start(""),), vasya(["Телефон"], after=_warned_paused),
+         "главная: пауза после предупреждения о сроке — «истекает» не пишется"),
     Shot("cl.main.admin_silent", "client", (start(""),), vasya(["Телефон"], after=_admin_silent),
          "главная: тихая пауза администратора не видна"),
 )
 
 
 @pytest.mark.parametrize("shot", SHOTS, ids=[s.id for s in SHOTS])
-async def test_the_user_main_is_what_he_saw_in_the_previous_version(shot, tmp_path, monkeypatch, sockdir):
+async def test_the_user_main_is_the_one_of_the_target_map(shot, tmp_path, monkeypatch, sockdir):
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         block = await take(shot, s)
     catalog.check(shot.role, {shot.id: block})

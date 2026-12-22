@@ -20,11 +20,16 @@ from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import kinds
 from awgbot.render.profiles.terms import left_brief
-from awgbot.render.panel.client import EXPIRED, PAUSED, RF_NAME, TRAFFIC_EXHAUSTED
+from awgbot.render.panel.client import RF_NAME
 from awgbot.render.textfmt.base import gb, rf_value, sub_line, updown_brief
 from awgbot.render.units import volume
 
 _KIND_OF_CAP: Final = {"year": "годовой", "month": "месячной"}
+
+# почему доступа нет — строка состояния доступа
+TRAFFIC_EXHAUSTED: Final = "⛔ Лимит трафика за месяц исчерпан — доступ приостановлен"
+PAUSED: Final = "⏸️ Подписка на паузе — доступ приостановлен"
+EXPIRED: Final = "🔴 Подписка истекла — доступ приостановлен"
 
 REINVITE: Final = "🔁 Новое приглашение"
 EXTEND: Final = "⏱ Продлить"

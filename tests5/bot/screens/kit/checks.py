@@ -31,11 +31,16 @@ LABEL_EXCEPTIONS: dict[str, frozenset[str]] = {
     "gw.set.mon.edit.done": _LOUD_ON, "gw.set.mon.minutes.done": _LOUD_ON, "gw.set.mon.streak_one": _LOUD_ON,
 }
 
-# Строки, где время без метки пояса законно, — {id снимка: подстроки}: текст объявления пишет сам администратор.
+# Строки, где время без метки пояса законно, — {id снимка: подстроки}: текст объявления пишет сам администратор;
+# на главной пользователя причина стоит под строкой подписки с меткой — второй раз макет экрана её не ставит.
 _BC_TEXT = "В субботу с 02:00 до 03:00"
 TIME_LABEL_EXCEPTIONS: dict[str, frozenset[str]] = {
     sid: frozenset({_BC_TEXT}) for sid in ("adm.bc.preview", "adm.bc.preview.one", "adm.bc.send",
                                            "adm.bc.send.holders", "adm.bc.send.one", "adm.bc.send.undelivered")
+} | {
+    "cl.main.traffic_blocked": frozenset({"Обновится 01.10 в 00:00"}),
+    "cl.main.paused": frozenset({"На паузе до 25.09 12:00"}),
+    "cl.main.warned_paused": frozenset({"На паузе до 25.09 12:00"}),
 }
 
 ALLOWED = {"b": set(), "i": set(), "u": set(), "s": set(), "code": {"class"}, "pre": set(),
