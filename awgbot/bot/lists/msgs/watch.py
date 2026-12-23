@@ -1,7 +1,7 @@
 """watch.py — часть пакета lists/msgs: посредник запросов сессии бота.
 
 Видит SendMessage, EditMessageText, отправки с подписью (SendPhoto, SendDocument, SendAnimation, SendVideo),
-EditMessageCaption, EditMessageReplyMarkup и DeleteMessage (прочее пропускает без чтения базы); отказ Telegram
+EditMessageCaption, EditMessageMedia, EditMessageReplyMarkup и DeleteMessage (прочее пропускает без чтения базы); отказ Telegram
 уходит наверх как есть. У правки текста или подписи обработчиком (не heal) отказ «не изменено» запись не трогает;
 сообщения нет или править его нельзя (`_GONE`) — запись снимается и отпускает снимки: обработчик шлёт экран
 заново новым сообщением, и его ссылки привязывают их; прочий отказ (разметка, длина, незнакомый 400) — сообщение
@@ -11,8 +11,8 @@ EditMessageCaption, EditMessageReplyMarkup и DeleteMessage (прочее про
   отправка / правка текста  — ссылки на снимки (`scan.keys`), клавиатура → запись; итог записи снят (его кладёт
                               показ); привязалась новая ссылка → правка чата сейчас (`heal.heal_chat`: сообщения
                               с мёртвыми ключами — вытесненные);
-  отправка / правка подписи — то же по подписи; запись с признаком `cap` — правка и гашение идут
-                              editMessageCaption;
+  отправка / правка подписи — то же по подписи, и у текста, на место которого правкой встала картинка; запись с
+                              признаком `cap` — правка и гашение идут editMessageCaption;
   правка клавиатуры         — `msgs.set_kb` (ключи и текст — прежние);
   удаление                  — запись и снимки сообщения прочь, без отметки.
 
@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any, Final
 from aiogram.client.default import Default
 from aiogram.client.session.middlewares.base import BaseRequestMiddleware, NextRequestMiddlewareType
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.methods import (DeleteMessage, EditMessageCaption, EditMessageReplyMarkup, EditMessageText,
+from aiogram.methods import (DeleteMessage, EditMessageCaption, EditMessageMedia, EditMessageReplyMarkup, EditMessageText,
                              Response, SendAnimation, SendDocument, SendMessage, SendPhoto, SendVideo, TelegramMethod)
 from aiogram.methods.base import TelegramType
 from aiogram.types import Message
@@ -46,9 +46,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 _TEXT: Final = (SendMessage, EditMessageText)
-_CAP: Final = (SendPhoto, SendDocument, SendAnimation, SendVideo, EditMessageCaption)
+_CAP: Final = (SendPhoto, SendDocument, SendAnimation, SendVideo, EditMessageCaption, EditMessageMedia)
 _SENDS: Final = (SendMessage, SendPhoto, SendDocument, SendAnimation, SendVideo)
-_EDITS: Final = (EditMessageText, EditMessageCaption)
+_EDITS: Final = (EditMessageText, EditMessageCaption, EditMessageMedia)
 _SEEN: Final = _TEXT + _CAP + (EditMessageReplyMarkup, DeleteMessage)
 # отказы правки, после которых сообщения нет или оно не правится никогда
 _GONE: Final = ("message to edit not found", "message can't be edited", "message_id_invalid")
@@ -65,6 +65,13 @@ def _html(method: object) -> bool:
     if pm is None or isinstance(pm, Default):
         return True
     return str(getattr(pm, "value", pm)).upper() == "HTML"
+
+
+def _body(method: object) -> str:
+    """Текст запроса: у замены картинки подпись лежит в ней самой."""
+    if isinstance(method, EditMessageMedia):
+        return str(getattr(method.media, "caption", None) or "")
+    return str(getattr(method, "caption" if isinstance(method, _CAP) else "text", None) or "")
 
 
 def _edits(method: object) -> bool:
@@ -131,7 +138,7 @@ class Watch(BaseRequestMiddleware):
             if not _html(method):
                 return
             cap = isinstance(method, _CAP)
-            html = str((method.caption if isinstance(method, _CAP) else method.text) or "")
+            html = _body(method)
             keys = scan.keys(html)
             if isinstance(method, _SENDS) and not keys and not scan.has_hide(kb):
                 return                                           # причин нет — база не трогается

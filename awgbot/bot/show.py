@@ -118,7 +118,7 @@ async def dim_previous(bot: Bot, db: Db, place: Place, keep: int | None = None) 
     if prev is None or prev == keep:
         return
     if await db.run(content.take, place.chat, prev):
-        await _drop_live(bot, place.chat, prev)
+        await drop(bot, place.chat, prev)
         return
     await retire(bot, db, place.chat, prev)
 
@@ -195,7 +195,7 @@ async def delete_many(bot: Bot, chat: int, ids: Iterable[int]) -> list[int]:
     тогда поштучно (каждое на один запрос дольше — 30 меню по одному шли до 10 секунд). Ответ — номера,
     которые не удалились: поштучный путь знает это точно, а принятая пачка считается удалённой целиком —
     неудаляемые номера (старше 48 ч) Telegram в ней пропускает молча. Поэтому сообщение, судьба которого
-    важна (живое меню), удаляется отдельным запросом (`_drop_live`)."""
+    важна (живое меню), удаляется отдельным запросом (`drop`)."""
     todo = [int(i) for i in ids if i]
     left: list[int] = []
     for i in range(0, len(todo), DELETE_BATCH):
@@ -213,8 +213,8 @@ async def delete_many(bot: Bot, chat: int, ids: Iterable[int]) -> list[int]:
     return left
 
 
-async def _drop_live(bot: Bot, chat: int, mid: int) -> None:
-    """Живое меню — отдельным запросом и после остальных: пачка промолчала бы, что его не удалила; удалить
+async def drop(bot: Bot, chat: int, mid: int) -> None:
+    """Убрать меню отдельным запросом (живое — после остальных): пачка промолчала бы, что его не удалила; удалить
     нельзя — хотя бы погасить, иначе рядом с новым меню в чате остались бы два сообщения с кнопками."""
     try:
         await bot.delete_message(chat_id=chat, message_id=mid)
@@ -227,12 +227,12 @@ async def purge_menus(bot: Bot, db: Db, place: Place) -> None:
     (пусть и без кнопок) над новой заставляла бы листать историю ради одного живого экрана. Уходит
     и живое меню, ставшее живым мимо истории (завершитель, экран на его месте): иначе с новым меню
     в чате остались бы два сообщения с кнопками. Прошлое меню, которое Telegram удалить не даст (старше
-    48 ч), молча остаётся — оно и так погашено; такое живое меню гаснет (`_drop_live`)."""
+    48 ч), молча остаётся — оно и так погашено; такое живое меню гаснет (`drop`)."""
     ids = await db.run(nav.pop_history, place)
     live = await db.run(nav.live, place)
     await delete_many(bot, place.chat, [i for i in ids if i != live])
     if live is not None:
-        await _drop_live(bot, place.chat, live)
+        await drop(bot, place.chat, live)
         if live not in ids:
             ids.append(live)
     await db.run(nav.set_live, place, None)
@@ -408,14 +408,14 @@ async def cleanup_content(bot: Bot, db: Db, place: Place, keep: int | None = Non
     """Удалить выданные служебные сообщения — при возврате в меню. keep — сообщение под нажатой
     кнопкой: оно станет экраном, а не улетит (его учёт снимается тоже). Удалённое живое меню
     забывается — иначе следующий показ правил бы то, чего в чате нет; неудалённое — гаснет до того, как
-    забыто (`_drop_live`): потом его уже никто не погасит. Ответ — номера, бывшие на учёте, с keep: был ли он
+    забыто (`drop`): потом его уже никто не погасит. Ответ — номера, бывшие на учёте, с keep: был ли он
     служебным, знает только учёт."""
     held = await db.run(content.pop, place)
     ids = [i for i in held if i != keep]
     live = await db.run(nav.live, place)
     await delete_many(bot, place.chat, [i for i in ids if i != live])
     if live is not None and live in ids:
-        await _drop_live(bot, place.chat, live)
+        await drop(bot, place.chat, live)
     await forget_nav_if(db, place, ids)
     return held
 
@@ -425,7 +425,7 @@ async def drop_pressed(cb: CallbackQuery, db: Db) -> None:
     отдельным запросом; удалить нельзя — гаснет. Живым меню оно перестаёт быть в обоих случаях: погашенное уже не
     меню, а гасить его второй раз при показе нового — лишний запрос."""
     bot, place, mid = origin(cb)
-    await _drop_live(bot, place.chat, mid)
+    await drop(bot, place.chat, mid)
     await forget_nav_if(db, place, mid)
 
 
@@ -494,5 +494,5 @@ async def drop_message(cb: CallbackQuery, db: Db | None = None) -> None:
 
 __all__ = ["NO_PREVIEW", "Target", "ask_here", "ask_tracked", "back_to_context", "cleanup_content",
            "content_finisher", "content_out", "delete_many", "dim", "dim_previous", "done_anew", "done_here",
-           "drop_message", "drop_pressed", "edit", "edit_nav", "forget_nav_if", "forget_secret", "gone", "keep_input", "noted",
+           "drop", "drop_message", "drop_pressed", "edit", "edit_nav", "forget_nav_if", "forget_secret", "gone", "keep_input", "noted",
            "origin", "purge_menus", "retire", "send_menu", "send_menu_to", "show_parts", "show_screen"]

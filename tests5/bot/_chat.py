@@ -6,7 +6,7 @@
 старше 48 ч), поштучное удаление неудаляемого — отказ. Отказ по заказу — `fail[метод]`
 (очередь: строка — `TelegramBadRequest` с этим описанием, исключение — как есть, вызываемое — исключение по
 запросу) или `refuse(метод, отказ, mid=…)` — только запросу о сообщении `mid`. Сообщение с подписью (фото,
-файл) правится только правкой подписи; дата ответа — `date` в момент отправки (правка её не двигает);
+файл) правится только правкой подписи, картинка — ещё и заменой; дата ответа — `date` в момент отправки (правка её не двигает);
 `when` — показания `clock` на каждый запрос (подставные часы темпа). Человек подписан именем и коротким
 именем аккаунта своего чата (`sign`); не подписанный — «P» без короткого имени.
 """
@@ -66,6 +66,11 @@ def _kb(markup: Any) -> InlineKeyboardMarkup | None:
     return None
 
 
+def _file(given: Any) -> str:
+    """Номер файла картинки: названный — как есть, загруженный — по имени файла."""
+    return given if isinstance(given, str) else f"up:{getattr(given, 'filename', None) or 'file'}"
+
+
 class Tg(BaseSession):
     def __init__(self) -> None:
         super().__init__()
@@ -119,6 +124,8 @@ class Tg(BaseSession):
         sender = {"id": BOT_ID, "is_bot": True, "first_name": "B"} if v["mine"] else self.person(chat)
         body = {"message_id": mid, "date": v.get("date", WHEN), "chat": {"id": chat, "type": "private"},
                 "from": sender, "reply_markup": v["kb"], ("caption" if v.get("caption") else "text"): v["text"]}
+        if v.get("photo"):
+            body["photo"] = [{"file_id": v["photo"], "file_unique_id": "u" + v["photo"], "width": 1, "height": 1}]
         return Message.model_validate(body, context={"bot": self.bot})
 
     def says(self, chat: int, text: str = "t") -> Message:
@@ -164,17 +171,33 @@ class Tg(BaseSession):
     def _media(self, m: Any) -> Message:
         return self._msg(m.chat_id, self.post(m.chat_id, m.caption or "", m.reply_markup, caption=True))
 
-    _sendPhoto = _sendDocument = _sendAnimation = _sendVideo = _media
+    _sendDocument = _sendAnimation = _sendVideo = _media
+
+    def _picture(self, chat: int, photo: Any, caption: str | None, markup: Any = None) -> Message:
+        mid = self.post(chat, caption or "", markup, caption=True)
+        self.chats[chat][mid]["photo"] = _file(photo)
+        return self._msg(chat, mid)
+
+    def _sendPhoto(self, m: Any) -> Message:
+        return self._picture(m.chat_id, m.photo, m.caption, m.reply_markup)
 
     def _sendMediaGroup(self, m: Any) -> list[Message]:
-        return [self._msg(m.chat_id, self.post(m.chat_id, getattr(one, "caption", None) or "", caption=True))
-                for one in m.media]
+        return [self._picture(m.chat_id, one.media, getattr(one, "caption", None)) for one in m.media]
 
     def _editMessageCaption(self, m: Any) -> Message:
         v = self._find(m, NOT_FOUND_EDIT)
         if v["text"] == (m.caption or "") and v["kb"] == _kb(m.reply_markup):
             raise TelegramBadRequest(m, NOT_MODIFIED)
         v.update(text=m.caption or "", kb=_kb(m.reply_markup))
+        return self._msg(m.chat_id, m.message_id)
+
+    def _editMessageMedia(self, m: Any) -> Message:
+        """Картинка встаёт и на место картинки, и на место текста."""
+        v = self._find(m, NOT_FOUND_EDIT)
+        new = {"text": m.media.caption or "", "kb": _kb(m.reply_markup), "caption": True, "photo": _file(m.media.media)}
+        if new == {k: v.get(k) for k in new}:
+            raise TelegramBadRequest(m, NOT_MODIFIED)
+        v.update(new)
         return self._msg(m.chat_id, m.message_id)
 
     def _editMessageText(self, m: Any) -> Message:

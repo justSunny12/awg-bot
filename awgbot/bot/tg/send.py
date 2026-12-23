@@ -35,6 +35,7 @@ from aiogram.exceptions import (
 )
 from aiogram.types import InlineKeyboardMarkup, InputFile, LinkPreviewOptions, Message
 
+from awgbot.bot import media
 from awgbot.bot.place import Place
 
 from .pace import NET_HIGH_S, Backoff, Pace
@@ -163,6 +164,15 @@ async def edit(bot: Bot, chat: int, message: int, text: str, markup: InlineKeybo
     return refused or Sent("ok", message=_number(result, message))
 
 
+async def photos(bot: Bot, place: Place, pictures: Sequence[media.Photo], caption: str, *,
+                 silent: bool, pace: Pace) -> Sent:
+    """Картинки одним сообщением (альбомом, если их несколько) с подписью; номер при `ok` — первой. Альбом доходит
+    целиком или не доходит вовсе."""
+    result, refused = await _request(pace, place.chat, "sendPhoto" if len(pictures) == 1 else "sendMediaGroup",
+                                     lambda: media.send(bot, place, pictures, caption, silent=silent))
+    return refused or Sent("ok", message=_number(result[0], None))
+
+
 _WORSE: Final[dict[str, int]] = {"network": 2, "markup": 1}
 
 
@@ -196,4 +206,4 @@ async def documents(bot: Bot, place: Place, files: Sequence[InputFile], caption:
     return worst or Sent("other")
 
 
-__all__ = ["RETRY_AFTER_CAP", "Outcome", "PERSIST_TRIES", "Sent", "documents", "edit", "persist", "send"]
+__all__ = ["RETRY_AFTER_CAP", "Outcome", "PERSIST_TRIES", "Sent", "documents", "edit", "persist", "photos", "send"]

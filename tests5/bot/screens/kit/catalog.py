@@ -34,7 +34,7 @@ PREFIX = {"admin": "adm.", "client": "cl.", "guest": "gst."}
 
 _BLOCK = re.compile(r"(?m)^### ")
 # строка-голова вызова ленты (`tape.serialize`): за ней — тело и кнопки этого вызова; адресат — хвост « → чат …»
-_CALL = re.compile(r"(?:\+ (?:send|animation|document|photo) #\d+|= (?:edit|caption|markup) #\d+|- (?:delete|markup off) #\d+|! |~|\? )")
+_CALL = re.compile(r"(?:\+ (?:send|animation|document|photo|album) #\d+|= (?:edit|caption|media|markup) #\d+|- (?:delete|markup off) #\d+|! |~|\? )")
 _TO = re.compile(r" → чат (.+)$")
 _HEAD = re.compile(r"### (\S+)(?: — (.*))?")
 # тело ссылки на конфигурацию: от `vpn://` до `</code>` в пределах строки, без разметки внутри; пустое тело — не

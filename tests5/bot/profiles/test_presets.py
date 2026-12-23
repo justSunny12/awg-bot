@@ -6,8 +6,13 @@
 """
 from __future__ import annotations
 
+import pytest
+
 from awgbot.bot.callbacks import CancelCB, ClientCB, PresetCB
-from awgbot.bot.keyboards.presets import DEVS_PRESETS, TRAFFIC_PRESETS, presets_kb
+from awgbot.bot.inputs import GB
+from awgbot.bot.keyboards.presets import (DEVICE_PRESETS, DEVS_PRESETS, TRAFFIC_PRESETS, device_limit_kb, device_presets,
+                                          presets_kb)
+from awgbot.render import chat
 
 
 def _data(markup) -> list[list[str]]:
@@ -34,3 +39,19 @@ def test_traffic_presets_without_the_toggle_go_back_by_the_given_callback():
 def test_without_zero_there_is_no_unlimited_button():
     kb = presets_kb("new_devs", 0, (1, 2), "x:edit:0")
     assert _data(kb)[-2] == [PresetCB(kind="new_devs", ref=0, val=-1).pack()]
+
+
+@pytest.mark.parametrize(("profile", "want"), [
+    (0, (*DEVICE_PRESETS, 0)), (100 * GB, (10, 50, 100, 0)), (60 * GB, (10, 50, 60, 0)), (500 * GB, (10, 50, 100, 500, 0)),
+    (5 * GB, (5, 0)), (GB // 2, (1, 0))])
+def test_device_presets_stay_within_the_limit_of_the_profile_and_name_it(profile, want):
+    assert device_presets(profile) == want
+
+
+@pytest.mark.parametrize(("profile", "none"), [(0, chat.PRESET_NO_LIMIT), (60 * GB, chat.PRESET_AS_PROFILE)])
+def test_a_device_without_its_own_limit_lives_in_the_one_of_the_profile(profile, none):
+    back = ClientCB(action="edit", client_id=4)
+    rows = device_limit_kb(7, profile, back).inline_keyboard
+    assert [b.text for b in rows[0]] == [chat.preset(v, gb=True) for v in device_presets(profile)[:3]]
+    assert [(b.text, b.callback_data) for b in rows[1]] == [
+        (none, PresetCB(kind="devlimit", ref=7, val=0).pack()), (chat.PRESET_OTHER, PresetCB(kind="devlimit", ref=7, val=-1).pack())]

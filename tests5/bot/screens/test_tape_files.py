@@ -109,13 +109,22 @@ async def test_a_serialized_file_step_reads_back_as_the_same_calls(chat):
     assert [call[0] for call in streams[""]] == ["- delete #1", "+ animation #2"]
 
 
-@pytest.mark.parametrize("name", ["sendVideo", "sendMediaGroup"])
-async def test_an_unknown_sending_method_is_named_before_the_numbers_are_reconciled(chat, name):
+async def test_an_unknown_sending_method_is_named_before_the_numbers_are_reconciled(chat):
     bot, tg, tape, menu = chat
     tape.step("> press m:gen_qr", pressed=menu)
-    if name == "sendVideo":
-        await bot.send_video(CH, "DUMMY", caption="видео")
-    else:
-        await bot.send_media_group(CH, [InputMediaPhoto(media="DUMMY"), InputMediaPhoto(media="DUMMY")])
-    with pytest.raises(UnknownMethod, match=name):
+    await bot.send_video(CH, "DUMMY", caption="видео")
+    with pytest.raises(UnknownMethod, match="sendVideo"):
         tape.record()
+
+
+async def test_an_album_takes_its_numbers_and_a_picture_in_place_is_a_line_with_its_caption(chat):
+    bot, tg, tape, menu = chat
+    tape.step("> press bc:x", pressed=menu)
+    await bot.send_media_group(CH, [InputMediaPhoto(media="a", caption="подпись"), InputMediaPhoto(media="b")])
+    await bot.edit_message_media(InputMediaPhoto(media="c", caption="шаг"), chat_id=CH, message_id=menu,
+                                 reply_markup=kb(("Далее", "g:apple:1:0:")))
+    await bot.send_message(CH, "ниже")
+    block = serialize("adm.bc.x", "альбом", tape.record())
+    assert block == ("### adm.bc.x — альбом\n> press bc:x\n+ album #2…#3\nподпись\n= media #1\nшаг\n"
+                     "  [Далее | g:apple:1:0:]\n+ send #4\nниже\n")
+    assert [call[0] for call in catalog.streams(block)[1][""]] == ["+ album #2…#3", "= media #1", "+ send #4"]

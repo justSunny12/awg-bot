@@ -26,10 +26,11 @@ from tests5.bot._chat import NOT_FOUND_EDIT, Tg
 
 # методы, которые бот зовёт без следа для человека (имя бота на старте, меню команд): в ленту не пишутся
 SILENT = frozenset({"getMe", "setMyCommands", "deleteMyCommands", "setChatMenuButton"})
-_EDITS = frozenset({"editMessageText", "editMessageCaption", "editMessageReplyMarkup"})
+_EDITS = frozenset({"editMessageText", "editMessageCaption", "editMessageMedia", "editMessageReplyMarkup"})
 # отправки файлов: строка `+ <вид> #N` с подписью и кнопками, как у текста (QR, файл конфигурации, резервная копия)
 _FILES = {"sendAnimation": "animation", "sendDocument": "document", "sendPhoto": "photo"}
-_SENDS = frozenset({"sendMessage", *_FILES})
+_ALBUM = "sendMediaGroup"            # одна отправка — несколько сообщений: строка `+ album #N…#M` с подписью первого
+_SENDS = frozenset({"sendMessage", _ALBUM, *_FILES})
 _KNOWN = _EDITS | _SENDS | {"deleteMessage", "deleteMessages"}
 
 
@@ -147,23 +148,25 @@ class Tape:
             assert same and len(self.tg.fail.get(name, [])) == len(self._fails.get(name, [])), \
                 f"очередь отказов {name} менялась внутри шага — ставь её до начала шага"
         sends = [i for i, (name, _) in enumerate(batch) if name in _SENDS and outcomes[i] is None]
+        takes = {i: len(batch[i][1].media) if batch[i][0] == _ALBUM else 1 for i in sends}
         fresh = self._fresh(batch)
         unknown = [name for name, _ in batch if name not in _KNOWN and name not in SILENT
                    and name != "answerCallbackQuery"]
-        if unknown and len(fresh) != len(sends):
-            # незнакомый ленте метод отправки (`sendVideo`, `sendMediaGroup`) берёт номера, которых лента не
+        if unknown and len(fresh) != sum(takes.values()):
+            # незнакомый ленте метод отправки (`sendVideo`) берёт номера, которых лента не
             # считает: номера не сводятся из-за него, и диагноз — он, а не стенд, не назвавший сообщение
             self._fails = self._fail_snapshot()
             self._last = [Call(f"? {name}") for name in unknown]
             self._all += self._last
             raise UnknownMethod(f"лента не знает метод {', '.join(unknown)} — добавь его в ленту")
-        assert len(fresh) == len(sends), (
-            f"лента не сводит номера: отправок {len(sends)}, новых сообщений {len(fresh)} — сообщение "
+        assert len(fresh) == sum(takes.values()), (
+            f"лента не сводит номера: отправлено {sum(takes.values())}, новых сообщений {len(fresh)} — сообщение "
             "человека или меню, поставленное стендом, не названо в step()")
-        given = dict(zip(sends, fresh))
+        numbers = iter(fresh)
+        given = {i: [next(numbers) for _ in range(n)] for i, n in takes.items()}
         lines: list[Call] = []
         for i, (name, method) in enumerate(batch):
-            lines += self._lines(name, method, outcomes[i], given.get(i))
+            lines += self._lines(name, method, outcomes[i], given.get(i, []))
         self._fails = self._fail_snapshot()
         self._last = lines
         self._all += lines
@@ -206,7 +209,7 @@ class Tape:
             return ""
         return f" → чат {self.peers.get(chat, f'tg {chat}')}"
 
-    def _lines(self, name: str, m: Any, failed: str | None, mid: int | None) -> list[Call]:
+    def _lines(self, name: str, m: Any, failed: str | None, mids: list[int]) -> list[Call]:
         if name in SILENT:
             return []
         if name == "answerCallbackQuery":
@@ -218,7 +221,11 @@ class Tape:
         if name in _SENDS:
             if failed is not None:
                 return [Call(f"! {name}{to} — отказ: {failed}")]
-            assert mid is not None
+            assert mids
+            if name == _ALBUM:
+                first, *_, last = [self._numbered(chat, x) for x in mids]
+                return [Call(f"+ album #{first}…#{last}{to}", m.media[0].caption or "", caption=True)]
+            mid = mids[0]
             # файл с кнопками меню — тоже живое меню: под ним нажимают дальше
             if chat == self.chat and is_menu(m.reply_markup):
                 self.nav = mid
@@ -227,9 +234,9 @@ class Tape:
                 return [Call(f"+ send #{n}{to}", m.text, markup=m.reply_markup)]
             return [Call(f"+ {_FILES[name]} #{n}{to}", m.caption, caption=True, markup=m.reply_markup)]
         if name in ("deleteMessage", "deleteMessages"):
-            mids = [int(x) for x in m.message_ids] if name == "deleteMessages" else [int(m.message_id)]
+            gone = [int(x) for x in m.message_ids] if name == "deleteMessages" else [int(m.message_id)]
             out = []
-            for x in mids:
+            for x in gone:
                 self._deleted.add((chat, x))
                 out.append(Call(f"- delete #{self._numbered(chat, x)}{to}"))
             return out
@@ -249,6 +256,8 @@ class Tape:
         if name == "editMessageCaption":
             # подпись правится вместе с кнопками: без кнопок это след из итога, а не погашенное меню
             return Call(f"= caption #{n}{to}", m.caption or "", caption=True, markup=m.reply_markup)
+        if name == "editMessageMedia":
+            return Call(f"= media #{n}{to}", m.media.caption or "", caption=True, markup=m.reply_markup)
         if m.reply_markup is None or not getattr(m.reply_markup, "inline_keyboard", None):
             return Call(f"- markup off #{n}{to}")
         return Call(f"= markup #{n}{to}", markup=m.reply_markup)
