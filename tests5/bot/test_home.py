@@ -50,7 +50,7 @@ DEVICE = Device(id=5, profile=2, holder=3, name="Телефон", address="192.0
 
 
 def _menu(name: str) -> Any:
-    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, PhotoSize
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
     return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=name, callback_data=f"x:{name}")]])
 
 
