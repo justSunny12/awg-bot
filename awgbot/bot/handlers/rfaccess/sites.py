@@ -26,7 +26,7 @@ from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.rfaccess import sites as words
-from awgbot.render.textfmt.atoms import Toast, toast_cap
+from awgbot.render.textfmt.atoms import Toast, toast, toast_cap
 
 
 def _parts(profile: int, domains: list[str], place: Place | None) -> screens.Parts:
@@ -93,12 +93,12 @@ async def on_del(cb: CallbackQuery, callback_data: RoutingCB, who: Who, db: Db, 
             await cb.answer(toast_cap(Toast.list_changed), show_alert=True)
             await show.edit(cb, db, *_parts(profile, domains, place))
             return
-        gone = domains[idx]
+        gone = domains[idx]                       # итог начинается с адреса: всплывашка без заглавной
         await common.routing(link).domain_remove(profile, gone)
     except RemoteError as e:
         await common.refused(cb, e, role)
         return
-    await show.done_here(cb, db, (common.SITES, profile), data, toast=toast_cap(words.removed(gone)), who=who,
+    await show.done_here(cb, db, (common.SITES, profile), data, toast=toast(words.removed(gone)), who=who,
                          link=link, role=role)
 
 

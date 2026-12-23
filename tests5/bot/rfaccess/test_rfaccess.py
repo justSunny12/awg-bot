@@ -8,8 +8,11 @@
 """
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
+from awgbot.bot import errors
 from awgbot.bot.callbacks import RoutingCB
 from awgbot.bot.keyboards.common import entry_tag
 from awgbot.render.rfaccess import add as add_words
@@ -17,7 +20,7 @@ from awgbot.render.rfaccess import clear as clear_words
 from awgbot.render.rfaccess import panel as panel_words
 from awgbot.render.rfaccess import sites as sites_words
 from awgbot.render.rfaccess.terms import NOT_ALLOWED_ADMIN, UNAVAILABLE
-from awgbot.render.textfmt.atoms import Toast, toast_cap
+from awgbot.render.textfmt.atoms import TEXT_MAX, Toast, toast, toast_cap
 from tests5.bot._entry import entry
 from tests5.bot.rfaccess._stand import (A, ADMIN, DOMAINS, GUEST, H, ME, OFF, P, USER, answers, dispatcher, edits,
                                         press, say, section)
@@ -108,7 +111,7 @@ async def test_a_removal_takes_the_address_the_button_names(sockdir):
         fakes = await section(s)
         await press(s, dispatcher(s), RoutingCB(action="del", ref=P, idx=1, tag=entry_tag(DOMAINS[1])))
         assert [(c["profile"], c["domain"]) for c in fakes.rt.calls_of("domain_remove")] == [(P, "ozon.ru")]
-        assert answers(s) == [(toast_cap(sites_words.removed("ozon.ru")), False)]
+        assert answers(s) == [(toast(sites_words.removed("ozon.ru")), False)], "адрес — без заглавной"
 
 
 async def test_clearing_happens_only_from_the_open_question_and_once(sockdir):
@@ -162,3 +165,83 @@ def test_the_report_names_every_refusal_code():
     assert set(add_words.WHY) == set(get_args(DomainWhy))
     o = add_words.Outcome(added=[], refused=[(f"10.0.0.{i}", "ip") for i in range(7)])
     assert o.needs_snap and " и ещё 2" in add_words.report(o)
+
+
+async def test_a_second_apply_writes_nothing_more(sockdir):
+    async with entry(sockdir, USER) as s:
+        fakes = await section(s)
+        dp = dispatcher(s)
+        for action, ref in (("panel", P), ("dev", 21), ("apply", P), ("apply", P)):
+            await press(s, dp, RoutingCB(action=action, ref=ref))
+        assert len(fakes.rt.calls_of("subject_put")) == 1
+        assert answers(s)[-1] == (toast_cap(Toast.stale), True)
+
+
+async def test_a_lost_answer_of_apply_keeps_the_marks_and_the_screen(sockdir):
+    """Перезапись: ответ потерян — отметки и экран те же, повтор «Применить» пишет те же отличия."""
+    async with entry(sockdir, USER) as s:
+        fakes = await section(s)
+        fakes.rt.reset("subject_put").refuse("subject_put", "timeout", {})
+        dp = dispatcher(s)
+        await press(s, dp, RoutingCB(action="panel", ref=P))
+        await press(s, dp, RoutingCB(action="dev", ref=21))
+        shown = len(edits(s))
+        await press(s, dp, RoutingCB(action="apply", ref=P))
+        assert answers(s)[-1] == (errors.toast("timeout"), True) and len(edits(s)) == shown
+        await press(s, dp, RoutingCB(action="apply", ref=P))
+        put = [[(d.device, d.on) for d in c["changes"]] for c in fakes.rt.calls_of("subject_put")]
+        assert put == [[(21, False)], [(21, False)]]
+
+
+async def test_a_lost_answer_of_a_removal_leaves_the_list_on_screen(sockdir):
+    async with entry(sockdir, USER) as s:
+        fakes = await section(s)
+        fakes.rt.reset("domain_remove").refuse("domain_remove", "timeout", {})
+        await press(s, dispatcher(s), RoutingCB(action="del", ref=P, idx=1, tag=entry_tag(DOMAINS[1])))
+        assert len(fakes.rt.calls_of("domain_remove")) == 1
+        assert answers(s) == [(errors.toast("timeout"), True)] and edits(s) == []
+
+
+async def test_a_lost_answer_of_clearing_keeps_the_question_open(sockdir):
+    async with entry(sockdir, USER) as s:
+        fakes = await section(s)
+        fakes.rt.reset("domains_clear").refuse("domains_clear", "timeout", {})
+        dp = dispatcher(s)
+        await press(s, dp, RoutingCB(action="clear", ref=P))
+        await press(s, dp, RoutingCB(action="clear_yes", ref=P))
+        assert answers(s)[-1] == (errors.toast("timeout"), True) and len(edits(s)) == 1
+        await press(s, dp, RoutingCB(action="clear_yes", ref=P))
+        assert len(fakes.rt.calls_of("domains_clear")) == 2, "вопрос жив — повтор спрашивает агента снова"
+
+
+async def test_two_inputs_at_once_add_once(sockdir):
+    async with entry(sockdir, USER) as s:
+        fakes = await section(s)
+        dp = dispatcher(s)
+        await press(s, dp, RoutingCB(action="add", ref=P, tag="panel"))
+        await asyncio.gather(say(s, dp, "sber.ru"), say(s, dp, "ozon.ru"))
+        assert len(fakes.rt.calls_of("domains_add")) == 1
+
+
+async def test_two_apply_presses_at_once_write_the_same_difference(sockdir):
+    """Двойное нажатие разбирается параллельно: перезапись повторяет те же отличия, лишнего не пишет."""
+    async with entry(sockdir, USER) as s:
+        fakes = await section(s)
+        dp = dispatcher(s)
+        await press(s, dp, RoutingCB(action="panel", ref=P))
+        await press(s, dp, RoutingCB(action="dev", ref=21))
+        await asyncio.gather(*(press(s, dp, RoutingCB(action="apply", ref=P)) for _ in range(2)))
+        put = {tuple((d.device, d.on) for d in c["changes"]) for c in fakes.rt.calls_of("subject_put")}
+        assert put == {((21, False),)}
+
+
+def test_the_panel_text_and_the_report_stay_within_the_message():
+    long = "д" * 64
+    head = panel_words.Head(profile=f'<a href="https://t.me/x?start=cl-1">{long}</a>')
+    facts = panel_words.Facts(on=1, total=2, up=False, domains=["a" * 253] * 1000,
+                              lent=[(long, f"<a href=\"tg://user?id=1\">{long}</a>")] * 10)
+    assert len(panel_words.text(head, facts)) <= TEXT_MAX
+    whys = list(add_words.WHY)
+    o = add_words.Outcome(added=["b" * 253] * 1000, refused=[("c" * 253, w) for w in whys for _ in range(200)],
+                          over_limit=999, limit=1000, routed_now=3)
+    assert len(add_words.report(o, bot_username="test_bot", snap="list-snap-k")) <= TEXT_MAX

@@ -81,7 +81,8 @@ async def parts(link: Link, port: Any, who: Who, role: str, profile: int, place:
     head = words.Head(own_admin=role == ADMIN and not foreign)
     if foreign:
         owner: Profile = got[3]
-        head = words.Head(profile=profile_link(str(owner.name), profile, username, admin=True))
+        # имя — ссылкой на карточку; у профиля администратора карточки нет
+        head = words.Head(profile=profile_link(str(owner.name), profile, username, admin=bool(owner.admin)))
     elif held and len({row.owner.profile for row in held}) == 1:
         head = words.Head(donor=owner_link(party_owner(held[0].owner)))
     saved = _saved(subject)
