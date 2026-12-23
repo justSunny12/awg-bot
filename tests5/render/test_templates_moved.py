@@ -166,6 +166,16 @@ def test_several_that_stayed_take_a_line_each():
     assert got[4].startswith(FAILED_GW) and got[4].endswith("v5.0.1"), "причина не известна, а что-то сказано"
 
 
+def test_a_cancelled_run_names_each_gateway_it_did_not_find_connected():
+    plain = _fleet("rolled_back", failed_slot=FAILED, reason="gateway", code="fetch").splitlines()
+    got = _fleet("rolled_back", failed_slot=FAILED, reason="gateway", code="fetch",
+                 absent=[SLOT, FAILED]).splitlines()
+    assert got[:len(plain)] == plain and len(got) == len(plain) + 2
+    assert [line.startswith(f"🟡 {who} ") for line, who in zip(got[-2:], (GW, FAILED_GW))] == [True, True]
+    many = _fleet("rolled_back", absent=[SLOT] * (fleet.STAYED_SHOWN + 3)).splitlines()
+    assert sum(GW in x for x in many) == fleet.STAYED_SHOWN and " 3 " in many[-1]
+
+
 def test_an_event_without_the_list_is_still_drawn():
     """Строка прежнего вида, уже лежавшая в очереди."""
     head, failed, tail = _fleet("rollback_failed", failed_slot=FAILED, reason="gw_no_answer").splitlines()

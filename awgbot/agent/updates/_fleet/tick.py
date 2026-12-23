@@ -2,7 +2,7 @@
 
 Слово хода (`progress`) различает три вещи: шлюз шага в пути (`slot`), на ком и почему ход не удался (`failed_slot`,
 `reason` с данными) и кто после отката остался на новой версии, каждый со своей причиной (`stayed`): причина отмены —
-не причина оставшегося.
+не причина оставшегося. У отменённого хода — ещё шлюзы, которых откат не застал на связи (`absent`): вернутся сами.
 
 Порядок исполнения итога такта: события (слово хода дополняется — ключ `live` события `fleet_progress`), слова шлюзам
 (`slots.say`; фиксация и откат удержания снимают пометку только сданными в сессию; сданная фиксация будит такт —
@@ -62,6 +62,10 @@ def progress(c: Ctx, r: Rec, variant: str, rows: plan.Rows) -> Emit:
             fields.update(_why_fields(why))
     if variant == "rollback_failed":
         fields["stayed"] = _stayed(c, r)
+    if variant == "rolled_back":
+        absent = rollback.absent(c, r, rows())
+        if absent:
+            fields["absent"] = [_place(c, slot) for slot in absent]
     return Emit(ev.evt_softwareUpdate_fleet_progress, variant, fields)
 
 

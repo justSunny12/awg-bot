@@ -125,6 +125,20 @@ def stayed(c: Ctx, r: Rec, slot: int) -> Rec | None:
     return st if st.get("run") == r.get("id") and st.get("state") == "revert_failed" else None
 
 
+def absent(c: Ctx, r: Rec, rows: list[Rec]) -> list[int]:
+    """Слоты шлюзов, которых откат хода `r` не застал: обновились этим ходом, держат прежнее и не на связи. После
+    отменённого хода такой шлюз получает откат, как только выйдет на связь участником (`outside`), поэтому слот здесь —
+    пригодный и на опознанном выпуске. Пропавший посреди шага (`lost`) не входит: успел ли он обновиться, сервер не
+    знает."""
+    out = []
+    for g in rows:
+        st = gw(c, int(g["slot"]))
+        if not g["online"] and g["usable"] and g["release"] and st.get("run") == r.get("id") \
+                and st.get("state") == "done" and st.get("hold"):
+            out.append(int(g["slot"]))
+    return out
+
+
 def _named(c: Ctx, r: Rec, who: int | str) -> str:
     """Оставшийся и код его причины — строке журнала."""
     main = who == "main"
@@ -210,4 +224,4 @@ def rolled(c: Ctx) -> Out:
         return out
 
 
-__all__ = ["backward", "begin", "gw_retry", "retry_reset", "revert_answered", "rolled", "stayed"]
+__all__ = ["absent", "backward", "begin", "gw_retry", "retry_reset", "revert_answered", "rolled", "stayed"]

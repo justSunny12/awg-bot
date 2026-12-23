@@ -7,7 +7,8 @@
 изменений; событие хода несёт только выпуск цели, шаг из скольких, шлюз
 текущего шага, шлюз, на котором ход не удался, и причину кодом
 (`updates.model.FleetWhy`), а после неудавшегося отката — перечень оставшихся на
-новой версии, каждый со своей причиной. Сообщение строится из этого: строк по
+новой версии, каждый со своей причиной; у отменённого хода — шлюзы не на связи,
+которые вернутся позже. Сообщение строится из этого: строк по
 узлам, прежнего выпуска и списка изменений в нём нет. Оставшийся и тот, на ком
 обновление не удалось, — разными строками, текст системы — под своим хостом.
 """
@@ -35,7 +36,7 @@ WHY: Final = {
     "server_no_prev": "прежней версии сервера AWG нет — откатывать некуда",
 }
 
-# оставшихся в сообщении поимённо — не больше: с причиной и текстом системы у каждого оно влезает в предел Telegram
+# оставшихся (и шлюзов не на связи) в сообщении поимённо — не больше: с причиной и текстом системы у каждого оно влезает в предел Telegram
 STAYED_SHOWN: Final = 8
 # кто не справился, если шлюз не назван по имени: (в начале строки, в середине фразы)
 WHO: Final = {"server": ("Сервер AWG", "сервер AWG"), "gateway": ("Шлюз", "шлюз")}
@@ -117,7 +118,19 @@ def _done(s: Shown) -> str:
 
 @template(ev.evt_softwareUpdate_fleet_progress, variants=["rolled_back"])
 def _rolled_back(s: Shown) -> str:
-    return "\n".join([f"⚠️ <b>Обновление до {_tag(s)} отменено</b>", *_failure(s)])
+    return "\n".join([f"⚠️ <b>Обновление до {_tag(s)} отменено</b>", *_failure(s), *_absent(s)])
+
+
+def _absent(s: Shown) -> list[str]:
+    """Шлюзы, которых откат не застал на связи, — по строке на каждый: ход отменён, а они ещё на новой версии."""
+    got = s.get("absent")
+    refs = [gw_ref(name, slot=slot) for slot, name in map(entity, got if isinstance(got, list) else []) if slot]
+    lines = [f"🟡 {ref} не на связи — вернётся на прежнюю версию, когда подключится" for ref in refs[:STAYED_SHOWN]]
+    return lines + ([_more(len(refs))] if len(refs) > STAYED_SHOWN else [])
+
+
+def _more(total: int) -> str:
+    return f"… и ещё {total - STAYED_SHOWN} — в «⚙️ Настройки» → «⬆️ Обновления»"
 
 
 @template(ev.evt_softwareUpdate_fleet_progress, variants=["rollback_failed"])
@@ -132,7 +145,7 @@ def _rollback_failed(s: Shown) -> str:
     elif items:
         lines = [f"{head}:", *[line for x in items[:STAYED_SHOWN] for line in _stay(x)]]
         if len(items) > STAYED_SHOWN:
-            lines.append(f"… и ещё {len(items) - STAYED_SHOWN} — в «⚙️ Настройки» → «⬆️ Обновления»")
+            lines.append(_more(len(items)))
     else:
         lines = [head]
     return "\n".join([*lines, *_failure(s), "Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; "

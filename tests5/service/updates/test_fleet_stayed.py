@@ -11,7 +11,7 @@ import logging
 
 import pytest
 
-from awgbot.agent.updates.store import RUN, Store
+from awgbot.agent.updates.store import GW_PREFIX, RUN, Store
 from awgbot.proto import events as ev
 
 from ._make import NEWER, OLDER, VERSION, Gw, rider, upd_ack
@@ -200,6 +200,96 @@ def test_the_verdict_is_one_line_of_the_journal_with_everyone_who_stayed(make, c
     _answer(u, "revert_failed", {"c": "busy"})
     [line] = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING and r.module == "rollback"]
     assert "2 (gateway:revert)" in line and "1 (gateway:busy)" in line
+
+
+# ── кого откат не застал на связи ────────────────────────────────────────────
+
+def _away_then_cancelled(make, *away: int):
+    """Шлюзы 1 и 2 обновились, `away` из них пропали со связи, третий отказал: откат идёт без пропавших."""
+    u = make(Gw(1), Gw(2), Gw(3))
+    for v in (OLDER, VERSION, NEWER):
+        u.p.gh.add(v)
+    assert u.api.fleet_start("v" + NEWER)
+    for n in (1, 2):
+        _done(u, n, _step(u, n))
+    for n in away:
+        u.p.fleet.gws[n].online = False
+    upd_ack(u.st, 3, _step(u, 3), "failed", version=VERSION, why=FETCH)
+    u.st.tick(JOB)
+    return u
+
+
+def test_a_cancelled_run_names_the_updated_gateway_that_is_not_connected(make):
+    u = _away_then_cancelled(make, 2)
+    _answer(u, "reverted")
+    [f] = _said(u, "rolled_back")
+    assert f["absent"] == [_slot(2)], "шлюз на новой версии без связи не назван"
+    u.p.fleet.gws[2].online = True
+    rider(u.st).opened(2, NEWER)
+    u.st.tick(JOB)
+    assert _revert(u)[0] == 2, "обещанный возврат не отдан вышедшему на связь"
+
+
+def test_everyone_the_rollback_missed_is_named(make):
+    [f] = _said(_away_then_cancelled(make, 1, 2), "rolled_back")
+    assert [x["id"] for x in f["absent"]] == [1, 2]
+
+
+def test_a_gateway_lost_during_the_rollback_is_named_too(make):
+    u, _failed = _cancelled(make, 1)
+    u.p.fleet.gws[1].online = False
+    u.st.clock.shift(minutes=16)
+    u.st.tick(JOB)
+    [f] = _said(u, "rolled_back")
+    assert f["absent"] == [_slot(1)]
+
+
+def test_a_gateway_that_is_not_to_return_is_not_named(make):
+    """Вернувшийся и пропавший после этого; не дошедший до обновления и выключенный; снятый с хода."""
+    u, failed = _cancelled(make, 1, 2)
+    assert _answer(u, "reverted") == 2
+    u.p.fleet.gws[2].online = u.p.fleet.gws[failed].online = False
+    _answer(u, "reverted")
+    [f] = _said(u, "rolled_back")
+    assert "absent" not in f
+
+
+@pytest.mark.parametrize("record, slot", [({"hold": False}, {}), ({"run": "00000000"}, {}), ({}, {"usable": False}),
+                                          ({}, {"version": "5.9.9"})],
+                         ids=["holds_nothing", "another_run", "not_usable", "unknown_release"])
+def test_a_gateway_that_would_not_be_returned_is_not_promised(make, record, slot):
+    """Возврат обещан ровно тому, кому его отдаст ведение вне хода: из удержания этого хода, участнику."""
+    u = _away_then_cancelled(make, 2)
+    store = Store(u.st.kernel)
+    store.gw_put(2, {**store.get_dict(f"{GW_PREFIX}2"), **record})
+    for name, value in slot.items():
+        setattr(u.p.fleet.gws[2], name, value)
+    _answer(u, "reverted")
+    [f] = _said(u, "rolled_back")
+    assert "absent" not in f
+
+
+def test_a_gateway_back_before_the_outcome_is_returned_and_not_called_absent(make):
+    u = _away_then_cancelled(make, 2)
+    u.p.fleet.gws[2].online = True
+    _answer(u, "reverted")
+    [f] = _said(u, "rolled_back")
+    assert "absent" not in f
+    rider(u.st).opened(2, NEWER)
+    u.st.tick(JOB)
+    assert _revert(u)[0] == 2
+
+
+def test_the_failed_rollback_promises_no_return(make):
+    """После «откат не удался» команд шлюзам нет до «🔁 Повторить»: обещать возврат нельзя."""
+    u = _away_then_cancelled(make, 2)
+    _answer(u, "revert_failed", KEPT)
+    [f] = _said(u, "rollback_failed")
+    assert "absent" not in f
+    u.p.fleet.gws[2].online, before = True, len(u.p.fleet.words("upd_revert"))
+    rider(u.st).opened(2, NEWER)
+    u.st.tick(JOB)
+    assert len(u.p.fleet.words("upd_revert")) == before
 
 
 # ── на ком обновление не удалось ─────────────────────────────────────────────
