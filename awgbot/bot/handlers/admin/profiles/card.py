@@ -42,6 +42,7 @@ from awgbot.bot.handlers import home
 from awgbot.bot.handlers.admin.profiles import common
 from awgbot.bot.keyboards import device_row
 from awgbot.bot.keyboards.profiles import card as kb
+from awgbot.bot.middleware import ADMIN
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
@@ -136,7 +137,7 @@ async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | No
         return None
 
 
-screens.register("cl", _screen)
+screens.register("cl", _screen, role=ADMIN)
 
 
 async def on_open(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,

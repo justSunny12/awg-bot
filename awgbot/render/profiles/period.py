@@ -29,9 +29,9 @@ def _hint(clock: Clock) -> str:
 
 
 def _now_at(clock: Clock, at: Moment) -> str:
-    """«сейчас …» приглашения — с секундами, если они не :00, как прежде: человек видит записанное значение, а не
-    округлённое до минуты."""
-    return _m.fmt_dt_ui(_m.parse_iso(at, clock.tz), clock.tz, clock.now, seconds=True)
+    """«сейчас …» приглашения — в форме ввода (`Clock.fmt_input`): значение копируется и правится, а не набирается
+    заново; секунды — только ненулевые, как прежде: человек видит записанное значение, а не округлённое до минуты."""
+    return clock.fmt_input(at)
 
 
 def start_prompt(clock: Clock, name: str, start: Moment | None) -> str:

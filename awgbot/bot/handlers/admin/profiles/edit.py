@@ -40,6 +40,7 @@ from awgbot.bot.callbacks import ClientCB, PresetCB
 from awgbot.bot.handlers.admin.profiles import common, notify
 from awgbot.bot.inputs import DEVICES_MAX, GB, NAME_MAX, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards.profiles import edit as kb
+from awgbot.bot.middleware import ADMIN
 from awgbot.bot.states import EditLimit, EditName, EditTrafficLimit
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -100,7 +101,7 @@ async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | No
         return None
 
 
-screens.register("edit", _screen)
+screens.register("edit", _screen, role=ADMIN)
 
 
 # ── экран правки и имя ───────────────────────────────────────────────────────
@@ -151,7 +152,10 @@ async def on_name_input(message: Message, state: FSMContext, db: Db, link: Link,
         await _users(link).name_put(int(ref), name)
     except RemoteError as e:
         if errors.why(e) != NO_PROFILE:
-            raise
+            # диалог имени закрыт до записи: отказ — итогом на экране правки, новое имя — снова через «✏️ Имя»
+            await show.back_to_context(message, db, data, state=state, **dict(ctx, link=link),
+                                       note=common.refusal_line(e))
+            return
         await show.gone(message, db, state, dict(ctx, link=link))
         return
     await show.back_to_context(message, db, data, state=state, **dict(ctx, link=link),

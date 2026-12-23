@@ -25,6 +25,14 @@ GONE: Final = {NO_PROFILE: Toast.no_profile}       # профиля нет — �
 MANUAL: Final[tuple[str, ...]] = get_args(ManualProfile)     # ручные причины блокировки профиля, по порядку договора
 
 
+def refusal_line(e: BaseException) -> str:
+    """Итог «⚠️ …» отказа записи после ввода (диалог уже закрыт): исход неизвестен — словами «нет ответа», прочее —
+    словами входа; строка журнала — здесь, наверх отказ не поднимается: экран-контекст с итогом его и говорит."""
+    kind = errors.unsure(e) or errors.kind_of(e)
+    errors.note(e, kind)
+    return errors.line(kind)
+
+
 async def profile(link: Link, n: int) -> Profile:
     """Профиль по номеру; нет его — отказ `no_profile` наружу."""
     got: Profile = await link.of(users_api.Api, "users").get(n)
@@ -41,4 +49,4 @@ async def profile_of(link: Link, n: int) -> Profile | None:
         raise
 
 
-__all__ = ["GONE", "MANUAL", "profile", "profile_of"]
+__all__ = ["GONE", "MANUAL", "profile", "profile_of", "refusal_line"]

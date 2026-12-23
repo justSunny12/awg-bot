@@ -8,12 +8,17 @@
 удачном удалении, а отказ чтения после сказал бы «не выполнено» о частично выполненном. Удалён — нажатое становится
 следом без кнопок, список профилей — новым сообщением. Держателям снятых устройств говорит агент — и при частичном
 удалении.
+
+Подтверждение — диалог (`bot/dialog.py`): «🗑 Удалить» действует, только пока открыт экран, который его показал, — кнопка
+из старого сообщения (и после перезапуска) отвечает как устаревшая; диалог берётся до вызова агента — двойной тап
+удаляет один раз. Отказ оставляет диалог живым; частичное удаление — тоже: «🔁 Повторить» — то же подтверждение.
 """
 from __future__ import annotations
 
 from typing import Any, Final
 
 from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
 from awgbot.agent.devices import api as devices_api
@@ -21,7 +26,7 @@ from awgbot.agent.devices.model import Lent
 from awgbot.agent.people import api as people_api
 from awgbot.agent.people.model import Removed
 from awgbot.agent.users.model import SERVICE, Profile
-from awgbot.bot import errors, outcome, reads, show
+from awgbot.bot import dialog, errors, outcome, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common, listing
@@ -32,6 +37,7 @@ from awgbot.render.profiles import delete as words
 from awgbot.render.textfmt.atoms import toast_cap
 
 WORDS: Final = {**common.GONE, SERVICE: words.ADMIN_UNDELETABLE}
+DELETE: Final = "delete"            # вид диалога подтверждения
 
 
 def _lent(x: Lent) -> words.Lent:
@@ -42,7 +48,8 @@ def _lent(x: Lent) -> words.Lent:
     return x.holder.name, 0, "", x.device.name
 
 
-async def on_delete(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Link, **_: Any) -> None:
+async def on_delete(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link,
+                    **_: Any) -> None:
     n = callback_data.client_id
     try:
         p = await common.profile(link, n)
@@ -51,23 +58,29 @@ async def on_delete(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Li
     except RemoteError as e:
         await errors.refused(cb, e, common.GONE)
         return
+    await state.clear()
+    await dialog.opened(state, DELETE, n)
     await show.edit(cb, db, words.delete_ask(p.name, len(devices), [_lent(x) for x in lent]),
                     kb.client_delete_confirm(n))
     await cb.answer()
 
 
-async def on_delete_yes(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Link, **data: Any) -> None:
+async def on_delete_yes(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link,
+                        **data: Any) -> None:
     n = callback_data.client_id
     try:
         p: Profile = await common.profile(link, n)
-        removed: Removed = await link.of(people_api.Api, "people").remove(n)
+        async with dialog.acting(state, DELETE, n) as taken:
+            removed: Removed = await link.of(people_api.Api, "people").remove(n)
     except RemoteError as e:
         await errors.refused(cb, e, WORDS)
         return
     if not removed.done:
+        await dialog.reopen(state, taken, DELETE, n)
         await show.edit(cb, db, words.delete_partial(p.name, [k.name for k in removed.kept]), kb.client_delete_retry(n))
         await cb.answer(toast_cap(words.DELETE_PARTIAL_TOAST), show_alert=True)
         return
+    await state.clear()
     place = show.origin(cb)[1]
     await outcome.done_anew(cb, db, words.deleted_note(p.name, len(removed.gone)), lambda: listing.parts(link, place),
                          data, link=link)

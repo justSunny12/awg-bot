@@ -25,6 +25,7 @@ from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu
 from awgbot.bot.keyboards.profiles import expiring as kb
 from awgbot.bot.lists import page as pages
+from awgbot.bot.middleware import ADMIN
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.render.clock import Clock
@@ -88,7 +89,7 @@ async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | No
     return await parts(ctx["link"], ctx["clock"], ctx.get("port"), ctx.get("place"))
 
 
-screens.register(kb.SCREEN, _screen)
+screens.register(kb.SCREEN, _screen, role=ADMIN)
 
 
 async def on_menu(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, clock: Clock, port: Any = None,

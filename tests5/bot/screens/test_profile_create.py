@@ -26,6 +26,7 @@ from tests5.bot.screens.kit.world import ADMIN, World
 KS, BR, PT = WP.KS, WP.BR, WP.PT
 READY = (start(""),)
 NEW = READY + (press("m:add_client"),)
+ASKED = READY + (press(f"c:delete:{WP.KS}"),)        # «🗑 Удалить» — только из открытого подтверждения
 NAMED = (text("Маша"),)
 DEVS3 = NAMED + (press("ps:new_devs:0:3"),)
 TRAFFIC100 = DEVS3 + (press("ps:new_traffic:0:100"),)
@@ -64,8 +65,8 @@ SHOTS = MAINS + (
     _shot("adm.cl.regen", (press(f"c:regen_invite:{PT}"),)),
     _shot("adm.cl.delete", (press(f"c:delete:{KS}"),)),
     _shot("adm.cl.delete.one", (press(f"c:delete:{BR}"),)),
-    _shot("adm.cl.delete.yes", (press(f"c:delete_yes:{KS}"),)),
-    _shot("adm.cl.delete.partial", (press(f"c:delete_yes:{KS}"),), laptop_stuck),
+    _shot("adm.cl.delete.yes", (press(f"c:delete_yes:{KS}"),), ready=ASKED),
+    _shot("adm.cl.delete.partial", (press(f"c:delete_yes:{KS}"),), laptop_stuck, ready=ASKED),
 )
 
 
@@ -103,13 +104,13 @@ async def test_the_new_profile_is_what_the_wizard_chose(tmp_path, monkeypatch, s
 async def test_a_partial_delete_keeps_the_profile_and_its_stuck_device(tmp_path, monkeypatch, sockdir):
     """Пир не снят — профиль на месте с одним этим устройством; снятое снято."""
     async with stand(tmp_path, monkeypatch, sockdir) as s:
-        await take(_shot("adm.cl.delete.partial", (press(f"c:delete_yes:{KS}"),), laptop_stuck), s)
+        await take(_shot("adm.cl.delete.partial", (press(f"c:delete_yes:{KS}"),), laptop_stuck, ready=ASKED), s)
         devs = (await s.world.wire(s.world.admin, devices_api.Api, "devices", "list", KS)).items
         assert [d.name for d in devs] == ["Ноутбук"]
 
 
 async def test_a_deleted_profile_is_gone(tmp_path, monkeypatch, sockdir):
     async with stand(tmp_path, monkeypatch, sockdir) as s:
-        await take(_shot("adm.cl.delete.yes", (press(f"c:delete_yes:{KS}"),)), s)
+        await take(_shot("adm.cl.delete.yes", (press(f"c:delete_yes:{KS}"),), ready=ASKED), s)
         with pytest.raises(RemoteError):
             await s.world.wire(s.world.admin, users_api.Api, "users", "get", KS)

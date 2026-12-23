@@ -21,10 +21,10 @@ from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import GraceState, Sub
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import routers
+from awgbot.bot import dialog, routers
 from awgbot.bot.callbacks import BlockCB
 from awgbot.bot.handlers import home
-from awgbot.bot.handlers.admin.profiles import card
+from awgbot.bot.handlers.admin.profiles import block, card
 from awgbot.proto.types import Moment
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
@@ -98,8 +98,14 @@ def _dp(s) -> Any:
     return routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db, show_main=s._show_main, gate=s.gate)
 
 
+# кнопка действия — из открытого экрана: блокировки или выбора причины
+OPENS = {"block": block.BLOCK, "unblock": block.UNBLOCK}
+
+
 async def _press(s, dp, action: str, kind: str = "", days: int = -1, target: str = "cli") -> None:
     data = BlockCB(target=target, action=action, ref=P, kind=kind, days=days).pack()
+    if target == "cli" and action in OPENS:
+        await dialog.opened(dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID), OPENS[action], P)
     await dp.feed_update(s.bot, s.presses(UID, data, mid=MID))
 
 

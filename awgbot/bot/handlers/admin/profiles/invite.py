@@ -6,13 +6,20 @@
 сам бот не перевыпускает (прежний код, скорее всего, уже в чате). Всё, что нужно экрану, берётся до выпуска —
 предел трафика, конец подписки и имя бота (нет его у порта — у самого бота, ответ `getMe` aiogram держит у себя):
 отказ после выпуска потерял бы показанный один раз код, а ссылка без имени бота его бы не донесла. Ждёт ли
-профиль приглашения — решает агент (`failed{active}`), бот лишь переводит отказ в слова.
+профиль приглашения — решает агент (`failed{active}`), бот лишь переводит отказ в слова; карточка, с которой нажали,
+устарела (профиль уже вошёл) — после всплывашки на её месте свежая, без «🔁».
+
+Перевыпуск гасит прежний код: два нажатия выпустили бы два, и показанный первым был бы мёртв. Поэтому нажатое
+сообщение берётся до чтений (`dialog.pressing`): второе нажатие того же сообщения — ответ устаревшей кнопки. Ответа
+на выпуск нет (нет в срок, оборвано) — вышел ли код, неизвестно: на месте нажатого — карточка, прочитанная заново, с
+итогом «⚠️ …»; её «🔁» выпустит новый.
 """
 from __future__ import annotations
 
 from typing import Any, Final
 
 from aiogram import Bot, F, Router
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 
 from awgbot.agent.identity.model import Issued
@@ -22,7 +29,7 @@ from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Usage
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import ACTIVE, NO_PROFILE, Profile
-from awgbot.bot import errors, links, reads, show
+from awgbot.bot import dialog, errors, links, outcome, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common
@@ -30,7 +37,9 @@ from awgbot.bot.keyboards.profiles.invite import invite_menu
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
+from awgbot.render import chat
 from awgbot.render.profiles import invite as words
+from awgbot.render.textfmt.atoms import toast_cap
 
 WORDS: Final = {**common.GONE, ACTIVE: words.ACTIVE}
 
@@ -59,14 +68,32 @@ async def issue(link: Link, clock: Clock, port: Any, bot: Bot, p: Profile, *,
     return text, invite_menu(words.invite_plain(url), url, n)
 
 
-async def on_regen(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Link, clock: Clock, port: Any,
-                   **_: Any) -> None:
+async def on_regen(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
+                   port: Any, **data: Any) -> None:
     """«🔁 Новое приглашение»: всплывашка, нажатое прочь, приглашение новым сообщением внизу."""
-    bot, place, _pressed = show.origin(cb)
+    bot, place, pressed = show.origin(cb)
+    n = callback_data.client_id
+    ctx = dict(state=state, link=link, clock=clock, port=port)
     try:
-        p = await common.profile(link, callback_data.client_id)
-        shown = await issue(link, clock, port, bot, p, new=False)
+        async with dialog.pressing(state, pressed) as taken:
+            p = await common.profile(link, n)
+            shown = await issue(link, clock, port, bot, p, new=False)
+            taken.seal()
+    except dialog.Taken:
+        await cb.answer(chat.STALE_MENU)
+        return
     except RemoteError as e:
+        unsure = errors.unsure(e)
+        if unsure is not None:
+            errors.note(e, unsure)
+            await outcome.done_here(cb, db, ("cl", n), data, note=errors.line(unsure), **ctx)
+            return
+        if errors.why(e) == ACTIVE:
+            await cb.answer(toast_cap(words.ACTIVE), show_alert=True)
+            fresh = await screens.render("cl", n, data, place=place, db=db, **ctx)
+            if fresh is not None:
+                await show.edit(cb, db, *fresh)
+            return
         await errors.refused(cb, e, WORDS)
         return
     await cb.answer(words.REISSUED)

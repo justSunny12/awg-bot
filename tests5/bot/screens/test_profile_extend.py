@@ -2,7 +2,7 @@
 (приглашение начала, «-» и «➡️ Не менять», тумблер, не дата, итог датой и «0» — бессрочно: служебное убрано,
 живое меню последним, экран правки с итогом, владельцу — уведомление), продление (с остатком,
 тумблеры остатка и «уведомить», истёкшая, долг отсрочки в три дня и в неделю, бессрочная, «∞» из прежнего
-сообщения), ссылка `/start extend-<n>` из «Истекают»; продление с картой и уведомлением владельцу — на стенде двух
+сообщения), ссылка `/start extend-<n>` из «Истекают» и «⏱ Продлить» уведомления; продление с картой и уведомлением владельцу — на стенде двух
 ролей. Уведомление владельцу о правке приходит от агента событием, его доставляет цикл событий стенда.
 
 Цена ошибки: администратор продлевает не тем сроком или с потерей остатка, видит сроки короче долга отсрочки,
@@ -56,16 +56,20 @@ async def ks_dated(w: World) -> None:
     await P.dates(w, KS, P.NOW, P.NOW + timedelta(days=365))
 
 
-def _shot(sid: str, steps: tuple, world=WP.people, ready: tuple = READY) -> Shot:
+# нынешняя дата приглашения — в форме ввода, моноширинным (копируется), метка пояса — сразу за ним
+PROMPT = frozenset({"периода профиля"})
+
+
+def _shot(sid: str, steps: tuple, world=WP.people, ready: tuple = READY, times: frozenset[str] = frozenset()) -> Shot:
     known = catalog.load("admin").get(sid)
-    return Shot(sid, "admin", steps, world, known[0] if known else "", me=ADMIN, ready=ready)
+    return Shot(sid, "admin", steps, world, known[0] if known else "", me=ADMIN, ready=ready, times=times)
 
 
 ALONE = (
-    _shot("adm.cl.period", (press(f"c:edit_period:{KS}"),), ks_dated),
-    _shot("adm.cl.period.start", (text("-"),), ks_dated, ready=PERIOD),
-    _shot("adm.cl.period.keep", (press(f"c:period_keep_start:{KS}"),), ks_dated, ready=PERIOD),
-    _shot("adm.cl.period.notify_off", (press(f"c:ntf_period:{KS}"),), ks_dated, ready=PERIOD),
+    _shot("adm.cl.period", (press(f"c:edit_period:{KS}"),), ks_dated, times=PROMPT),
+    _shot("adm.cl.period.start", (text("-"),), ks_dated, ready=PERIOD, times=PROMPT),
+    _shot("adm.cl.period.keep", (press(f"c:period_keep_start:{KS}"),), ks_dated, ready=PERIOD, times=PROMPT),
+    _shot("adm.cl.period.notify_off", (press(f"c:ntf_period:{KS}"),), ks_dated, ready=PERIOD, times=PROMPT),
     _shot("adm.cl.period.bad", (text("вчера"),), ks_dated, ready=PERIOD),
     _shot("adm.cl.period.done", (text("15.10.2027"),), ks_dated, ready=PERIOD_END),
     _shot("adm.cl.period.forever", (text("0"),), ks_dated, ready=PERIOD_END),
@@ -79,6 +83,7 @@ ALONE = (
     _shot("adm.cl.extend.grace_week", (press(f"c:extend:{BR}"),), grace(7)),
     _shot("adm.cl.extend.forever", (press(f"c:extend:{WP.FOREVER}"),), forever),
     _shot("adm.cl.extend.never", (press(f"p:never:extend:{KS}:1"),), ready=EXTEND),
+    _shot("adm.note.extend", (press(f"nt:extend:{BR}"),)),
 )
 LINK = _shot("adm.link.extend", (start(f"extend-{BR}"),), None, ready=())
 

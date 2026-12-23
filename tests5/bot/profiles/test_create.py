@@ -25,10 +25,10 @@ from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Flow, Usage
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import links, routers
+from awgbot.bot import dialog, links, routers
 from awgbot.bot.callbacks import ClientCB, Menu, PeriodCB, PresetCB
 from awgbot.bot.handlers import home
-from awgbot.bot.handlers.admin.profiles import card, common, create, listing
+from awgbot.bot.handlers.admin.profiles import card, common, create, delete, listing
 from awgbot.bot.inputs import DEVICES_MAX, NAME_MAX, TRAFFIC_GB_MAX
 from awgbot.bot.place import Place
 from awgbot.bot.store import nav
@@ -223,15 +223,22 @@ async def test_a_refused_delete_or_reissue_is_one_toast(sockdir, monkeypatch, op
         people, users = await _section(s, monkeypatch)
         fake = people if op == "remove" else users
         fake.reset(op).refuse(op, "failed", {"why": why})
-        await _press(s, _dp(s), ClientCB(action="delete_yes" if op == "remove" else "regen_invite", client_id=P))
-        assert [m.__api_method__ for m in s.tg.sent] == ["answerCallbackQuery"] and s.tg.sent[0].show_alert
+        dp = _dp(s)
+        if op == "remove":
+            await dialog.opened(dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID), delete.DELETE, P)
+        await _press(s, dp, ClientCB(action="delete_yes" if op == "remove" else "regen_invite", client_id=P))
+        # приглашение уже не нужно — карточка устарела: после всплывашки свежая на её месте
+        fresh = ["editMessageText"] if why == "active" else []
+        assert [m.__api_method__ for m in s.tg.sent] == ["answerCallbackQuery", *fresh] and s.tg.sent[0].show_alert
         assert len(fake.calls_of(op)) == 1
 
 
 async def test_a_delete_is_one_removal_by_the_admin_and_the_list_below(sockdir, monkeypatch):
     async with entry(sockdir) as s:
         people, _ = await _section(s, monkeypatch)
-        await _press(s, _dp(s), ClientCB(action="delete_yes", client_id=P))
+        dp = _dp(s)
+        await dialog.opened(dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID), delete.DELETE, P)
+        await _press(s, dp, ClientCB(action="delete_yes", client_id=P))
         assert [c["profile"] for c in people.calls_of("remove")] == [P]
         assert _acts(s) == [("people.remove", ME)] and len(s.agent.keys) == 1
         assert [m.__api_method__ for m in s.tg.sent] == ["answerCallbackQuery", "editMessageText", "sendMessage"]

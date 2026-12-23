@@ -13,7 +13,9 @@
 Числа и имя вне границ договора агенту не уходят — переспрос (провод отверг бы их до операции, и вместо
 переспроса человек увидел бы внутреннюю ошибку). Виды периода и их подписи — `subscription.kinds`; вида нет в
 настройках — отказ операции, диалог жив: срок можно выбрать снова. Данных мастера нет (бот перезапускался, кнопка
-старого мастера) — всплывашка, кнопки нажатого прочь, главная новым сообщением. Мастер — диалог (`bot/dialog.py`):
+старого мастера) — всплывашка, кнопки нажатого прочь, главная новым сообщением. Ответа на заведение нет (нет в
+срок, оборвано, соединение закрылось) — заведён ли профиль, неизвестно: мастер закрыт, на его месте — список
+профилей, прочитанный заново, с итогом «⚠️ …». Мастер — диалог (`bot/dialog.py`):
 срок закрывает его до заведения — второе нажатие, пришедшее, пока первое ждёт агента, второго профиля не заводит и
 данных мастера не трогает: они — идущего первого (его отказ возвращает мастер целым) или уже другого диалога.
 """
@@ -29,10 +31,10 @@ from awgbot.agent.people import api as people_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import KIND, KindLabel
 from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import dialog, errors, presses, screens, show
+from awgbot.bot import dialog, errors, outcome, presses, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu, PeriodCB, PresetCB
-from awgbot.bot.handlers.admin.profiles import card, common, invite
+from awgbot.bot.handlers.admin.profiles import card, common, invite, listing
 from awgbot.bot.inputs import DEVICES_MAX, GB, NAME_MAX, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards.profiles import create as kb
 from awgbot.bot.place import Place
@@ -180,6 +182,16 @@ async def on_period(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
     except RemoteError as e:
         if made is not None and errors.why(e) == NO_PROFILE:
             await _stale(cb, state, db, dict(ctx, link=link, clock=clock, port=port))
+            return
+        unsure = errors.unsure(e) if made is None else None
+        if unsure is not None:
+            # заведён ли профиль, неизвестно: мастер не возвращается (повтор срока завёл бы второй), на его месте —
+            # список профилей, прочитанный заново, с итогом «⚠️ …»: заведённый в нём виден
+            errors.note(e, unsure)
+            await dialog.settle(state, data, {})
+            place = show.origin(cb)[1]
+            await outcome.done_here(cb, db, lambda: listing.parts(link, place), ctx, note=errors.line(unsure),
+                                    state=state, link=link, clock=clock, port=port)
             return
         await dialog.reopen(state, data, kb.CREATE)
         await errors.refused(cb, e, {**common.GONE, KIND: kinds_words.unknown(callback_data.kind)})     # диалог жив

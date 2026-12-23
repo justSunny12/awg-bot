@@ -29,16 +29,20 @@ async def ks_blocked_twice(p: Pair) -> None:
     await P.block(p.server.world, KS, "admin_notified", None)
 
 
-def _shot(sid: str, data: str, world) -> tuple[Shot, object]:
-    return Shot(sid, "admin", (press(data),), None, catalog.load("admin")[sid][0], me=ADMIN, ready=READY), world
+def _shot(sid: str, data: str, world, ready: tuple = READY) -> tuple[Shot, object]:
+    return Shot(sid, "admin", (press(data),), None, catalog.load("admin")[sid][0], me=ADMIN, ready=ready), world
+
+
+# «🔒 Заблокировать» действует только из открытого экрана блокировки
+OPEN = READY + (press(f"bl:cli:menu_block:{KS}::-1"),)
 
 
 CASES = (
     _shot("adm.cl.block", f"bl:cli:menu_block:{KS}::-1", WP.carried_late),
     _shot("adm.cl.block.pause_off", f"bl:cli:menu_block:{KS}:notified:-1", WP.carried_late),
     _shot("adm.cl.block.notify_off", f"bl:cli:menu_block:{KS}:silent:0", WP.carried_late),
-    _shot("adm.cl.block.do", f"bl:cli:block:{KS}:notified:0", WP.carried_late),
-    _shot("adm.cl.block.silent", f"bl:cli:block:{KS}:silent:-1", WP.carried_late),
+    _shot("adm.cl.block.do", f"bl:cli:block:{KS}:notified:0", WP.carried_late, OPEN),
+    _shot("adm.cl.block.silent", f"bl:cli:block:{KS}:silent:-1", WP.carried_late, OPEN),
     _shot("adm.cl.block.cancel", f"bl:cli:cancel:{KS}::-1", WP.carried_late),
     _shot("adm.cl.unblock.reasons", f"bl:cli:menu_unblock:{KS}::-1", ks_blocked_twice),
     _shot("adm.cl.unblock.one", f"bl:cli:menu_unblock:{KS}::-1", WP.ks_blocked_carried),

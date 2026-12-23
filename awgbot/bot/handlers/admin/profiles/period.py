@@ -121,8 +121,8 @@ async def _end_chosen(message: Message, db: Db, state: FSMContext, link: Link, c
         got: DatesSet = await link.of(subscription_api.Api, "subscription").dates_put(
             int(p.id), Moment(str(start)), end, bool(data.get(notify.KEY, True)))
     except RemoteError as e:
-        await show.back_to_context(message, db, data, state=state, **ctx,
-                                   note=await errors.refused(message, e, common.GONE))
+        said = await errors.refused(message, e, common.GONE) if errors.why(e) in common.GONE else common.refusal_line(e)
+        await show.back_to_context(message, db, data, state=state, **ctx, note=said)
         return
     await show.back_to_context(message, db, data, state=state, **ctx,
                                note=words.changed_note(clock, got.start, got.end))

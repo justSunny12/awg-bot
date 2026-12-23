@@ -200,8 +200,11 @@ async def test_a_refused_extension_is_the_words_of_the_section(sockdir, code, sa
         await _press(s, dp, ClientCB(action="extend", client_id=P))
         s.tg.sent.clear()
         await _press(s, dp, PeriodCB(kind="month", ctx="extend", ref=P, keep=1))
-        assert [(m.__api_method__, m.text, m.show_alert) for m in s.tg.sent] == [
-            ("answerCallbackQuery", toast_cap(said), True)]
+        # подписка изменилась, пока экран висел (долг отсрочки, бессрочная) — после всплывашки свежий экран
+        fresh = [("editMessageText", None)] if code in (DEBT, UNLIMITED) else []
+        assert [(m.__api_method__, m.text if m.__api_method__ == "answerCallbackQuery" else None)
+                for m in s.tg.sent] == [("answerCallbackQuery", toast_cap(said)), *fresh]
+        assert s.tg.sent[0].show_alert
 
 
 @pytest.mark.parametrize("how", ["button", "text"])
