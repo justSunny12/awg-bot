@@ -27,6 +27,7 @@ from awgbot.agent.notify.eventq.model import Digest, Event
 from awgbot.bot.agent import SELF, Link, acting
 from awgbot.bot.events import compose
 from awgbot.bot.events.reads import BATCH
+from awgbot.bot.place import Place
 from awgbot.proto import events as ev
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.eventq import To
@@ -97,6 +98,18 @@ async def resolve(link: Link, tos: Iterable[To], bot: int,
     return out
 
 
+async def places(link: Link, participants: Iterable[int], bot: int) -> dict[int, tuple[Place, ...] | None]:
+    """Куда писать каждому участнику помимо событий (объявление администратора) — тем же правилом, что у событий;
+    `None` — не узнать."""
+    want = list(dict.fromkeys(int(p) for p in participants))
+    found = await resolve(link, [To(role="user", participant=p) for p in want], bot)
+    out: dict[int, tuple[Place, ...] | None] = {}
+    for p in want:
+        got = found[("user", p)]
+        out[p] = None if got is None else tuple(Place(c) for c in got)
+    return out
+
+
 async def admins(link: Link) -> frozenset[int] | None:
     """Чаты администратора — все его привязки Telegram, писали они этому боту или нет; администратора нет — пусто,
     агент не ответил — `None` (не узнать)."""
@@ -128,4 +141,4 @@ def addresses(item: Event | Digest, found: Found) -> tuple[int, ...] | None:
     return tuple(c for c in got if str(c) != skip) if skip is not None else got
 
 
-__all__ = ["Found", "Key", "addresses", "admins", "chats", "key", "resolve"]
+__all__ = ["Found", "Key", "addresses", "admins", "chats", "key", "places", "resolve"]

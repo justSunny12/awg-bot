@@ -18,6 +18,7 @@
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Final
@@ -39,6 +40,8 @@ from awgbot.render import chat as chat_words
 from awgbot.render import device_label
 from awgbot.render import issue as words
 from awgbot.render.devices import terms
+
+log = logging.getLogger("awgbot.bot.devices")
 
 # отказы выдачи: устройства нет, оно в слоте шлюза, ключа у сервера нет
 REFUSED: Final = {**read.GONE, GATEWAY: terms.GATEWAY_LOCKED, NO_KEY: words.NO_KEY}
@@ -88,7 +91,10 @@ async def _give(cb: CallbackQuery, db: Db, link: Link, d: Device, action: str, w
         await cb.answer(chat_words.STALE_MENU)
         return None
     await issue.send(target, db, cfg, title(d), kb.kind(action), finisher=way.finisher)
-    await cb.answer()
+    try:
+        await cb.answer()
+    except Exception as e:                                 # noqa: BLE001 — ключ уже в чате, раздел обязан это знать
+        log.info("выдача: ответ на нажатие не ушёл (%s)", type(e).__name__)
     return d
 
 

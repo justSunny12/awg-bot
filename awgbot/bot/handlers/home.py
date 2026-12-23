@@ -39,7 +39,7 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Code
 from awgbot.bot import links as screen_links
-from awgbot.bot import lists, screens, show
+from awgbot.bot import lists, media, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import FriendCB, Menu
 from awgbot.bot.filters import RoleFilter
@@ -237,7 +237,7 @@ async def _main_in_place(cb: CallbackQuery, state: FSMContext, db: Db, data: dic
             await show.drop_pressed(cb, db)
             await show.send_menu_to(bot, db, place, *parts)
         else:
-            await show.edit_nav(cb, db, *parts)
+            await media.screen(cb, db, *parts)          # картинка с кнопкой (шаг гайда) уходит, а не гаснет
     if not answer_first:
         await cb.answer()
 

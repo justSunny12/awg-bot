@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import PhotoSize
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device
@@ -49,7 +50,7 @@ DEVICE = Device(id=5, profile=2, holder=3, name="Телефон", address="192.0
 
 
 def _menu(name: str) -> Any:
-    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, PhotoSize
     return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=name, callback_data=f"x:{name}")]])
 
 
@@ -176,6 +177,18 @@ async def test_to_menu_edits_the_message_under_the_button_into_the_main(sockdir,
         assert "answerCallbackQuery" in s.tg.names() and _texts(s) == []
         assert await key.get_state() is None
         assert mains["client"][0]["place"] == Place(UID) and "bot" not in mains["client"][0]
+
+
+async def test_to_menu_under_a_picture_brings_the_main_and_the_picture_is_gone(sockdir, mains):
+    async with entry(sockdir, who(UID, "user")) as s:
+        s.tg.on("deleteMessage", ok(True))
+        update = s.presses(UID, Menu(action="main").pack(), mid=613)
+        photo = [PhotoSize(file_id="f", file_unique_id="u", width=1, height=1)]
+        message = update.callback_query.message.model_copy(update={"text": None, "photo": photo})
+        pressed = update.callback_query.model_copy(update={"message": message})
+        await _dp(s).feed_update(s.bot, update.model_copy(update={"callback_query": pressed}))
+        assert _texts(s) == ["main client"] and _gone(s) == [613]
+        assert "editMessageText" not in s.tg.names() and "editMessageReplyMarkup" not in s.tg.names()
 
 
 async def test_to_menu_of_a_word_without_a_main_is_the_stale_button(sockdir, monkeypatch):

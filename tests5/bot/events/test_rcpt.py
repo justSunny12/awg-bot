@@ -8,6 +8,7 @@ import logging
 from dataclasses import replace
 
 from awgbot.bot.events import rcpt
+from awgbot.bot.place import Place
 from awgbot.proto.eventq import To
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot.events._queue import Rig, admin, binding, line
@@ -92,3 +93,13 @@ def test_the_account_that_presented_the_admin_code_is_skipped():
     broken = replace(e, fields=json.dumps({"account": "x"}))
     assert rcpt.addresses(broken, found) == (77, 78)
     assert rcpt.addresses(line(2, participant=9, role="user"), found) is None
+
+
+async def test_places_of_people_follow_the_rule_of_events(sockdir, tmp_path):
+    rig = Rig(sockdir, tmp_path)
+    stale = admin()
+    stale.bindings.append(binding(78, seen_by="telegram:1"))
+    rig.identity.answer_with("get", lambda participant: {5: admin(90, 91, n=5), 6: stale}[participant])
+    async with rig as r:
+        assert await rcpt.places(r.link, [5, 6, 5], 4242) == {5: (Place(90), Place(91)), 6: None}
+        assert {a for op, a in r.agent.actors if op == "identity.get"} == {"adapter:telegram"}

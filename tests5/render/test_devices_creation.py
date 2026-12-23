@@ -1,10 +1,10 @@
-"""Слова заведения устройства (`render/devices/add.py`): счёт мест и предел профиля — только когда они есть, имя
+"""Слова заведения устройства (`render/devices/creation.py`): счёт мест и предел профиля — только когда они есть, имя
 экранировано, «удали N» — столько, чтобы встало одно новое."""
 from __future__ import annotations
 
 import pytest
 
-from awgbot.render.devices import add as words
+from awgbot.render.devices import creation as words
 from awgbot.render.units import volume
 
 

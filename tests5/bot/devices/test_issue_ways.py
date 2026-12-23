@@ -28,6 +28,7 @@ from awgbot.render.textfmt.atoms import Toast
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
 from tests5.bot.devices._gen import HOLDER, UID, VPN, device, lent, person, press, section, sent
+from tests5.kit.tg import bad
 
 MENU = FriendCB(action="refresh")
 NOTHING = "нечего"
@@ -140,6 +141,14 @@ async def test_without_an_exit_the_content_is_bare_not_the_live_menu_and_the_sec
         assert message.text == f"<code>{VPN}</code>" and message.reply_markup is None
         assert nav.live(s.db, HERE) == 77 and len(content.pop(s.db, HERE)) == 1, "ключ — служебное, а не меню"
         assert [int(d.id) for d in probe[1]] == [3]
+
+
+async def test_a_refused_answer_to_the_press_does_not_hide_that_the_key_is_out(sockdir, probe):
+    async with entry(sockdir, person()) as s:
+        dp, _ = await section(s, [device(3)])
+        s.tg.reset("answerCallbackQuery").on("answerCallbackQuery", bad("Bad Request: query is too old"))
+        await press(s, dp, "one:3")
+        assert len(sent(s, "sendMessage")) == 1 and [int(d.id) for d in probe[1]] == [3]
 
 
 async def test_a_device_without_a_key_leads_to_the_main_of_the_role_and_is_not_an_issue(sockdir, probe):

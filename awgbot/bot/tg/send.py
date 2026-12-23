@@ -35,9 +35,9 @@ from aiogram.exceptions import (
 )
 from aiogram.types import InlineKeyboardMarkup, InputFile, LinkPreviewOptions, Message
 
-from awgbot.bot import media
 from awgbot.bot.place import Place
 
+from . import pictures
 from .pace import NET_HIGH_S, Backoff, Pace
 
 log = logging.getLogger("awgbot.bot.tg")
@@ -164,12 +164,12 @@ async def edit(bot: Bot, chat: int, message: int, text: str, markup: InlineKeybo
     return refused or Sent("ok", message=_number(result, message))
 
 
-async def photos(bot: Bot, place: Place, pictures: Sequence[media.Photo], caption: str, *,
+async def photos(bot: Bot, place: Place, given: Sequence[pictures.Photo], caption: str, *,
                  silent: bool, pace: Pace) -> Sent:
     """Картинки одним сообщением (альбомом, если их несколько) с подписью; номер при `ok` — первой. Альбом доходит
     целиком или не доходит вовсе."""
-    result, refused = await _request(pace, place.chat, "sendPhoto" if len(pictures) == 1 else "sendMediaGroup",
-                                     lambda: media.send(bot, place, pictures, caption, silent=silent))
+    result, refused = await _request(pace, place.chat, "sendPhoto" if len(given) == 1 else "sendMediaGroup",
+                                     lambda: pictures.post(bot, place, given, caption, silent=silent))
     return refused or Sent("ok", message=_number(result[0], None))
 
 

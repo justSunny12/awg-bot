@@ -260,7 +260,7 @@ async def ask_here(cb: CallbackQuery, db: Db, state: FSMContext, prompt: str, ki
 async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *, note: str = "",
                           state: FSMContext | None = None, **ctx: Any) -> None:
     """После ввода: убрать приглашение и ввод, показать экран-контекст новым сообщением с итогом
-    первой строкой. Экрана нет (объект пропал, старый диалог) — главная роли; нет и её — ничего. Итог
+    первой строкой. Экрана нет (объект пропал, старый диалог) — главная роли; нет и её — один итог. Итог
     клеит показ, сборщику экрана он не передаётся. `ctx` — данные обновления как есть: служебные имена снимает
     реестр."""
     place = Place.of(message)
@@ -270,6 +270,8 @@ async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *, 
     if parts is None:
         parts = await screens.render("main", 0, ctx, place=place)
     if parts is None:
+        if note:
+            await message.answer(note, link_preview_options=NO_PREVIEW)
         return
     await send_menu(message, db, *parts, note=note)
 

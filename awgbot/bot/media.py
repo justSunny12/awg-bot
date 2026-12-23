@@ -10,34 +10,16 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Final
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, InputFile, InputMediaPhoto, Message
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, InputMediaPhoto, Message
 
 from awgbot.bot import show
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db, content, nav
-
-ALBUM_MAX: Final = 10                       # картинок в альбоме Telegram
-
-Photo = str | InputFile
-
-
-def group(photos: Sequence[Photo], caption: str) -> list[InputMediaPhoto]:
-    """Альбом: подпись — у первой картинки, Telegram показывает её под всем альбомом."""
-    return [InputMediaPhoto(media=p, caption=caption or None) if i == 0 else InputMediaPhoto(media=p)
-            for i, p in enumerate(photos)]
-
-
-async def send(bot: Bot, place: Place, photos: Sequence[Photo], caption: str, *, silent: bool = False) -> list[Message]:
-    """Картинки одним запросом: одна — фото, несколько — альбом."""
-    if len(photos) == 1:
-        return [await bot.send_photo(place.chat, photos[0], message_thread_id=place.thread, caption=caption or None,
-                                     disable_notification=silent)]
-    return await bot.send_media_group(place.chat, list(group(photos, caption)), message_thread_id=place.thread,
-                                      disable_notification=silent)
+from awgbot.bot.tg import pictures
+from awgbot.bot.tg.pictures import Photo
 
 
 async def screen(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarkup | None,
@@ -87,10 +69,10 @@ async def album(message: Message, db: Db, photos: Sequence[Photo], caption: str)
     bot, place = message.bot, Place.of(message)
     if bot is None:
         raise RuntimeError("message is not bound to a bot")
-    sent = await send(bot, place, photos, caption)
+    sent = await pictures.post(bot, place, photos, caption)
     for one in sent:
         await db.run(content.add, place, one.message_id)
     return sent
 
 
-__all__ = ["ALBUM_MAX", "Photo", "album", "group", "screen", "send"]
+__all__ = ["album", "screen"]

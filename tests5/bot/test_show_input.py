@@ -73,3 +73,12 @@ async def test_a_gone_object_closes_the_dialog_and_draws_the_main_screen(db):
     assert [(name, ref) for name, ref, _ in seen] == [("main", 0)]
     assert seen[0][2]["link"] == "L" and seen[0][2]["role"] == "admin" and seen[0][2]["state"] is st
     assert tg.chats[CH][nav.live(db, Place(CH))]["text"] == "main" and not tg.has(CH, typed.message_id)
+
+
+async def test_the_outcome_of_an_input_is_said_even_when_no_screen_can_be_drawn(db):
+    bot, tg = telegram()
+    typed = tg.says(CH, "Имя")
+    await show.back_to_context(typed, db, {}, note="done")
+    assert [m.text for name, m in tg.calls if name == "sendMessage"] == ["done"] and nav.live(db, Place(CH)) is None
+    await show.back_to_context(typed, db, {})
+    assert len([name for name, _ in tg.calls if name == "sendMessage"]) == 1
