@@ -371,7 +371,7 @@
 В субботу с 02:00 до 03:00 — работы на сервере
 + send #4
 ✅ Разослано владельцам профилей: <a href="https://t.me/test_bot?start=cl-4-n">Боря</a>, <a href="https://t.me/test_bot?start=cl-3-n">Ксюша</a> и тем, с кем они делятся устройствами — доставлено: 2 адресата
-⚠️ Не доставлено: <a href="https://t.me/test_bot?start=cl-4-n">Боря</a> — бот заблокирован или аккаунт удалён
+⚠️ Не дошло: <a href="https://t.me/test_bot?start=cl-4-n">Боря</a> — нет связи или адрес неизвестен, можно повторить
   [Скрыть | hd]
 + send #5
 🛠 <b>pi</b> 🟢 работает · 3 дн
@@ -515,7 +515,7 @@
 Плановые работы на сервере
 + send #4
 ✅ Разослано владельцам профилей: <a href="https://t.me/test_bot?start=cl-4-n">Боря</a>, <a href="https://t.me/test_bot?start=cl-3-n">Ксюша</a>, <a href="https://t.me/test_bot?start=cl-6-n">Подписчик 00</a>, <a href="https://t.me/test_bot?start=cl-7-n">Подписчик 01</a>, <a href="https://t.me/test_bot?start=cl-8-n">Подписчик 02</a>, <a href="https://t.me/test_bot?start=cl-9-n">Подписчик 03</a>, <a href="https://t.me/test_bot?start=cl-10-n">Подписчик 04</a>, <a href="https://t.me/test_bot?start=cl-11-n">Подписчик 05</a>, <a href="https://t.me/test_bot?start=cl-12-n">Подписчик 06</a>, <a href="https://t.me/test_bot?start=cl-13-n">Подписчик 07</a>, <a href="https://t.me/test_bot?start=cl-14-n">Подписчик 08</a>, <a href="https://t.me/test_bot?start=cl-15-n">Подписчик 09</a> <a href="https://t.me/test_bot?start=list-snap-snapkey001-n">и ещё 20</a> — доставлено: 2 адресата
-⚠️ Не доставлено: <a href="https://t.me/test_bot?start=cl-6-n">Подписчик 00</a>, <a href="https://t.me/test_bot?start=cl-7-n">Подписчик 01</a>, <a href="https://t.me/test_bot?start=cl-8-n">Подписчик 02</a> <a href="https://t.me/test_bot?start=list-snap-snapkey002-n">и ещё 27</a> — бот заблокирован или аккаунт удалён
+⚠️ Не дошло: <a href="https://t.me/test_bot?start=cl-6-n">Подписчик 00</a>, <a href="https://t.me/test_bot?start=cl-7-n">Подписчик 01</a>, <a href="https://t.me/test_bot?start=cl-8-n">Подписчик 02</a> <a href="https://t.me/test_bot?start=list-snap-snapkey002-n">и ещё 27</a> — нет связи или адрес неизвестен, можно повторить
   [Скрыть | hd]
 + send #5
 🛠 <b>pi</b> 🟢 работает · 3 дн
@@ -541,7 +541,7 @@
 - delete #6
 - markup off #5
 + send #7
-⚠️ <b>Не доставлено</b> · 30 · от 15.09 12:00 (UTC+5)
+⚠️ <b>Не дошло</b> · 30 · от 15.09 12:00 (UTC+5)
 
 профиль <a href="https://t.me/test_bot?start=cl-6">Подписчик 00</a>
 профиль <a href="https://t.me/test_bot?start=cl-7">Подписчик 01</a>
@@ -632,7 +632,7 @@
 Плановые работы на сервере
 + send #4
 ✅ Разослано владельцам профилей: <a href="https://t.me/test_bot?start=cl-4-n">Боря</a>, <a href="https://t.me/test_bot?start=cl-3-n">Ксюша</a>, <a href="https://t.me/test_bot?start=cl-6-n">Подписчик 00</a>, <a href="https://t.me/test_bot?start=cl-7-n">Подписчик 01</a>, <a href="https://t.me/test_bot?start=cl-8-n">Подписчик 02</a>, <a href="https://t.me/test_bot?start=cl-9-n">Подписчик 03</a>, <a href="https://t.me/test_bot?start=cl-10-n">Подписчик 04</a>, <a href="https://t.me/test_bot?start=cl-11-n">Подписчик 05</a>, <a href="https://t.me/test_bot?start=cl-12-n">Подписчик 06</a>, <a href="https://t.me/test_bot?start=cl-13-n">Подписчик 07</a>, <a href="https://t.me/test_bot?start=cl-14-n">Подписчик 08</a>, <a href="https://t.me/test_bot?start=cl-15-n">Подписчик 09</a> [+20] — доставлено: 2 адресата
-⚠️ Не доставлено: <a href="https://t.me/test_bot?start=cl-6-n">Подписчик 00</a>, <a href="https://t.me/test_bot?start=cl-7-n">Подписчик 01</a>, <a href="https://t.me/test_bot?start=cl-8-n">Подписчик 02</a> и ещё 27 — бот заблокирован или аккаунт удалён
+⚠️ Не дошло: <a href="https://t.me/test_bot?start=cl-6-n">Подписчик 00</a>, <a href="https://t.me/test_bot?start=cl-7-n">Подписчик 01</a>, <a href="https://t.me/test_bot?start=cl-8-n">Подписчик 02</a> и ещё 27 — нет связи или адрес неизвестен, можно повторить
   [Скрыть | hd]
 + send #5
 🛠 <b>pi</b> 🟢 работает · 3 дн

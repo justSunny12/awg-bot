@@ -30,7 +30,7 @@ from tests5.bot._entry import entry
 from tests5.bot.broadcast._stand import (FOREVER, KS, MAIN, UID, WHO, answers, calls, chat_of, delivering, dispatcher, fsm, plan,
                                          press, say, section, stale_said, to)
 from tests5.bot.broadcast.test_flow import SEND, _ready
-from tests5.kit.tg import Tg, bad, net, retry
+from tests5.kit.tg import Tg, bad, forbidden, net, retry
 
 HERS, FOREVERS = chat_of(10 * KS), chat_of(10 * FOREVER)
 
@@ -80,9 +80,9 @@ async def test_a_trouble_of_one_chat_is_repeated_once_after_the_others(sockdir, 
         order = [int(m.chat_id) for m in calls(s, "sendMessage") if int(m.chat_id) != UID]
         assert order.count(HERS) == 2 and order.count(FOREVERS) == 1 and order[-1] == HERS
         assert sum(slept) >= tg_pace.NET_LOW_S, "повтор — после паузы"
-        named = [] if delivered == 2 else [(KS, "Ксюша")]
+        lost = send_words.Missed([] if delivered == 2 else [(KS, "Ксюша")])
         # адресатов трое: держатель устройства Ксюши — третий
-        want = send_words.report([(KS, "Ксюша"), (FOREVER, "Вечный")], True, delivered + 1, named, 0, "alpha_bot")
+        want = send_words.report([(KS, "Ксюша"), (FOREVER, "Вечный")], True, delivered + 1, send_words.Missed(), lost, "alpha_bot")
         assert _report(s) == links.mark_new(want)
 
 
@@ -288,7 +288,7 @@ async def test_a_dead_channel_is_not_asked_for_everyone(slept):
     pace = tg_pace.of(None)  # type: ignore[arg-type]
     many = {n: "x" for n in range(20)}
     places = {n: (Place(100 + n),) for n in many}
-    assert await send.deliver(Bot(_live.TOKEN, session=tg), places, many, []) == set()
+    assert await send.deliver(Bot(_live.TOKEN, session=tg), places, many, []) == send.Delivery(set(), set())
     assert len(tg.sent) == 2 * send.DOWN_AFTER and pace.clock() < 5 * tg_pace.NET_HIGH_S
 
 
@@ -299,19 +299,49 @@ async def test_the_pause_counts_from_the_refusal_and_not_from_the_end_of_the_rou
     places = {n: (Place(100 + n),) for n in many}
     pace = tg_pace.of(None)  # type: ignore[arg-type]
     pace.chat_s, pace.step = 0.0, 1.0                    # проход длится минуту: пауза в 40 с за него проходит, за треть — нет
-    assert await send.deliver(Bot(_live.TOKEN, session=tg), places, many, []) == set(many)
+    assert await send.deliver(Bot(_live.TOKEN, session=tg), places, many, []) == send.Delivery(set(many), set())
     assert 40 <= pace.clock() <= max(40, people) + 2
 
 
 async def test_a_person_with_two_chats_is_reached_by_either(slept):
     tg = Tg().on("sendMessage", _failing(100, bad("Bad Request: DUMMY"), 9))
-    assert await send.deliver(Bot(_live.TOKEN, session=tg), {1: (Place(100), Place(101))}, {1: "x"}, []) == {1}
+    assert await send.deliver(Bot(_live.TOKEN, session=tg), {1: (Place(100), Place(101))}, {1: "x"}, []) == send.Delivery({1}, set())
+
+
+@pytest.mark.parametrize(("first", "second", "dead"), [
+    (forbidden(), forbidden("Forbidden: user is deactivated"), {1}), (forbidden(), net(connect=True), set()),
+    (forbidden(), bad("Bad Request: chat not found"), set()),
+    (forbidden("Forbidden: bot can't initiate conversation with a user"), forbidden(), set())],
+    ids=["both-blocked", "one-without-net", "one-not-found", "one-never-started"])
+async def test_only_a_person_with_every_chat_closed_is_not_worth_a_repeat(slept, first, second, dead):
+    async def answer(tg: Any, bot: Any, method: Any) -> Any:
+        return await (first if int(method.chat_id) == 100 else second)(tg, bot, method)
+    tg = Tg().on("sendMessage", answer)
+    got = await send.deliver(Bot(_live.TOKEN, session=tg), {1: (Place(100), Place(101)), 2: (), 3: None},
+                             {1: "x", 2: "x", 3: "x"}, [])
+    assert got == send.Delivery(set(), dead)
+
+
+async def test_a_chat_found_closed_by_the_repeat_is_not_worth_another(slept):
+    tg = Tg().on("sendMessage", net(connect=True), forbidden())
+    got = await send.deliver(Bot(_live.TOKEN, session=tg), {1: (Place(100),)}, {1: "x"}, [])
+    assert len(tg.sent) == 2 and got == send.Delivery(set(), {1})
+
+
+def test_the_two_reasons_are_two_lines_and_a_repeat_after_an_extension_is_without_it():
+    one = [(KS, "Ксюша")]
+    dead, lost = send_words.Missed(one), send_words.Missed([(FOREVER, "Вечный")])
+    for days in (None, 7):
+        both = send_words.report(one, False, 0, dead, lost, "b", days=days).split("\n")
+        assert len(both) == 3 and "Ксюша" in both[1] and "Вечный" in both[2]
+        assert ("без продления" in both[2]) == (days is not None)
+        assert len(send_words.report(one, False, 1, send_words.Missed(), send_words.Missed(), "b", days=days).split("\n")) == 1
 
 
 @pytest.mark.parametrize("trouble", [retry(int(tg_pace.NET_HIGH_S)), net(connect=False)], ids=["429", "network"])
 async def test_an_album_is_repeated_like_a_text(slept, trouble):
     tg = Tg().on("sendMediaGroup", _failing(100, trouble, 1))
-    assert await send.deliver(Bot(_live.TOKEN, session=tg), {1: (Place(100),)}, {1: "x"}, ["a", "b"]) == {1}
+    assert await send.deliver(Bot(_live.TOKEN, session=tg), {1: (Place(100),)}, {1: "x"}, ["a", "b"]) == send.Delivery({1}, set())
     assert len(tg.sent) == 2
 
 

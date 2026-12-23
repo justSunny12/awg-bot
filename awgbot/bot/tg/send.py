@@ -27,6 +27,7 @@ from aiogram.exceptions import (
     TelegramAPIError,
     TelegramBadRequest,
     TelegramEntityTooLarge,
+    TelegramForbiddenError,
     TelegramNetworkError,
     TelegramNotFound,
     TelegramRetryAfter,
@@ -54,6 +55,8 @@ _NO_PREVIEW: Final = LinkPreviewOptions(is_disabled=True)
 _SAME: Final = ("message is not modified",)
 _GONE: Final = ("message to edit not found", "message can't be edited", "message_id_invalid")
 _MARKUP: Final = ("can't parse entities",)
+# отказы 403, которые повтором не лечатся; прочие (человек ещё не начинал разговор с ботом) пройдут, когда он его начнёт
+_BLOCKED: Final = ("bot was blocked by the user", "user is deactivated")
 
 # Telegram недоступен или отказал всему боту, а не чату: событие должно ждать, а не пропасть, а срочное уходит
 # письмом агента. 401 и 404 у метода — токен не принят (так отвечает Bot API отозванному токену): ни один чат
@@ -70,10 +73,12 @@ _UNACCEPTED: Final = "Failed to deserialize object"
 @dataclass(frozen=True)
 class Sent:
     """Исход запроса: `message` — номер сообщения при `ok` (None — неизвестен или исход иной); `retry_after` —
-    пауза Telegram в секундах при `later`."""
+    пауза Telegram в секундах при `later`; `blocked` — отказ `other`, потому что человек заблокировал бота или
+    удалил аккаунт."""
     outcome: Outcome
     message: int | None = None
     retry_after: int | None = None
+    blocked: bool = False
 
     @property
     def done(self) -> bool:
@@ -126,7 +131,7 @@ async def _request(pace: Pace, chat: int, method: str,
             outcome = _refused(e)
             if outcome != "same":
                 log.info("Bot API %s, чат %d: %s — %s", method, chat, type(e).__name__, outcome)
-            return None, Sent(outcome)
+            return None, Sent(outcome, blocked=isinstance(e, TelegramForbiddenError) and _has(e, _BLOCKED))
     raise AssertionError("unreachable")
 
 

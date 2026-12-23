@@ -158,12 +158,9 @@ async def test_unknown_address_and_blocked_chat_are_reported_undelivered(sockdir
         assert to(s, chat_of(10 * BR)) == [], "Боря этому боту не писал: адреса нет"
         report = [m.text for m in calls(s, "sendMessage") if int(m.chat_id) == 7 and "✅" in m.text][0]
         owners = [(BR, "Боря"), (KS, "Ксюша")]
-        # недоставленных двое (Боря и держатель), поимённо — Боря, держатель — хвостом снимка
-        param = re.search(r"start=(list-snap-[a-z0-9]+)-n", report)
-        assert param is not None
-        tail = send_words.tail(1, "alpha_bot", param.group(1))
-        assert report == links.mark_new(send_words.report(owners, True, 1, [(BR, "Боря")], 1, "alpha_bot",
-                                                          failed_more=tail))
+        # Борин адрес неизвестен — повтор поможет; держатель бота заблокировал — нет
+        want = send_words.report(owners, True, 1, send_words.Missed(guests=1), send_words.Missed([(BR, "Боря")]), "alpha_bot")
+        assert report == links.mark_new(want) and want.count("\n") == 2
 
 
 async def test_the_same_selection_again_at_once_is_refused_and_the_draft_lives(sockdir):

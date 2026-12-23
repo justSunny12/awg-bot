@@ -138,11 +138,13 @@ async def test_migrate_and_conflict_are_other(reply):
     assert await send(Bot(TOKEN, session=tg), PLACE, "x", None, silent=False, pace=_Pace()) == Sent("other")
 
 
-@pytest.mark.parametrize("reply", [forbidden(), forbidden("Forbidden: user is deactivated"),
-                                   bad("Bad Request: chat not found")], ids=["blocked", "deactivated", "no-chat"])
-async def test_a_refusal_of_the_chat_is_other(reply):
+@pytest.mark.parametrize(("reply", "blocked"), [
+    (forbidden(), True), (forbidden("Forbidden: user is deactivated"), True), (bad("Bad Request: chat not found"), False),
+    (forbidden("Forbidden: bot can't initiate conversation with a user"), False)],
+    ids=["blocked", "deactivated", "no-chat", "never-started"])
+async def test_a_refusal_of_the_chat_is_other_and_says_if_it_is_for_good(reply, blocked):
     tg = Tg().on("sendMessage", reply)
-    assert await send(Bot(TOKEN, session=tg), PLACE, "x", None, silent=False, pace=_Pace()) == Sent("other")
+    assert await send(Bot(TOKEN, session=tg), PLACE, "x", None, silent=False, pace=_Pace()) == Sent("other", blocked=blocked)
 
 
 async def test_unparsed_markup_is_markup():

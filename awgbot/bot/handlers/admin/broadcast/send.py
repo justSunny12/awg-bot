@@ -28,8 +28,11 @@
 """
 from __future__ import annotations
 
+import dataclasses
 import logging
+from collections import Counter
 from collections.abc import Awaitable
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final, Sequence
 
@@ -73,23 +76,39 @@ async def _one(bot: Bot, place: Place, text: str, photos: Sequence[str], pace: t
     return await tg.send(bot, place, text, hide_kept(), silent=False, pace=pace)
 
 
+@dataclass(frozen=True)
+class Delivery:
+    """Кому доставлено хоть в один чат и у кого закрыты все: бот заблокирован или аккаунт удалён. Прочим не дошло —
+    связи не было или адрес неизвестен."""
+    done: set[int]
+    dead: set[int]
+
+
 async def deliver(bot: Bot, places: dict[int, tuple[Place, ...] | None], texts: dict[int, str],
-                  photos: Sequence[str]) -> set[int]:
-    """Разослать каждому участнику (`texts` — его текст) во все его чаты; ответ — кому доставлено хоть в один."""
+                  photos: Sequence[str]) -> Delivery:
+    """Разослать каждому участнику (`texts` — его текст) во все его чаты."""
     pace = tg_pace.of(bot)
     done: set[int] = set()
+    refused: Counter[int] = Counter()                      # сколько чатов человека закрыто насовсем
     backoff = tg_pace.Backoff()
     late: list[tuple[float, int, Place]] = []              # (когда повторить, кому, куда)
     for due, who, place, sent in await _round(bot, pace, [(0.0, w, p) for w in texts for p in places.get(w) or ()],
                                               texts, photos, backoff):
         if sent is None or sent.outcome in ("later", "network"):
             late.append((due, who, place))
-        elif sent.done:
-            done.add(who)
+        else:
+            _count(sent, who, done, refused)
     for _due, who, _place, sent in await _round(bot, pace, sorted(late, key=lambda x: x[0]), texts, photos, backoff):
-        if sent is not None and sent.done:
-            done.add(who)
-    return done
+        if sent is not None:
+            _count(sent, who, done, refused)
+    return Delivery(done, {w for w, n in refused.items() if w not in done and n == len(places.get(w) or ())})
+
+
+def _count(sent: tg.Sent, who: int, done: set[int], refused: Counter[int]) -> None:
+    if sent.done:
+        done.add(who)
+    elif sent.blocked:
+        refused[who] += 1
 
 
 async def _round(bot: Bot, pace: tg_pace.Pace, queue: Sequence[tuple[float, int, Place]], texts: dict[int, str],
@@ -132,19 +151,21 @@ async def _tail(db: Db, bot: str, chat: int, clock: Clock, title: str, rows: lis
 
 
 async def _report(db: Db, bot: str, chat: int, clock: Clock, owners: list[Row], recipients: Sequence[Recipient],
-                  done: set[int], days: int | None, unlimited: list[Row]) -> str:
-    name = dict(owners)
-    failed = [r for r in recipients if int(r.participant) not in done]
-    failed_own = {int(p) for r in failed for p in r.owns}
-    named = [(i, name[i]) for i, _ in owners if i in failed_own]
-    guests = sum(1 for r in failed if not r.owns)
-    friends = days is None and any(not r.owns for r in recipients)
+                  sent: Delivery, days: int | None, unlimited: list[Row]) -> str:
+    async def missed(title: str, those: list[Recipient], skip: set[int]) -> tuple[words.Missed, set[int]]:
+        own = {int(p) for r in those for p in r.owns} - skip
+        got = words.Missed([row for row in owners if row[0] in own], sum(1 for r in those if not r.owns))
+        more = await _tail(db, bot, chat, clock, title, words.missed_rows(got, bot), got.rest(), len(got.named) + got.guests)
+        return dataclasses.replace(got, more=more), own
     owners_more = await _tail(db, bot, chat, clock, words.AUDIENCE_TITLE, words.owner_rows(owners, bot),
                               len(owners) - notice.NAMES_SHOWN, len(owners))
-    failed_more = await _tail(db, bot, chat, clock, words.UNDELIVERED_TITLE, words.failed_rows(named, guests, bot),
-                              words.rest(named, guests), len(named) + guests)
-    return links.mark_new(words.report(owners, friends, len(done), named, guests, bot, days=days, unlimited=unlimited,
-                                       owners_more=owners_more, failed_more=failed_more))
+    failed = [r for r in recipients if int(r.participant) not in sent.done]
+    # не дошло хоть одному владельцу профиля — профиль назван там, где повтор поможет, и только там
+    lost, named = await missed(words.LOST_TITLE, [r for r in failed if int(r.participant) not in sent.dead], set())
+    dead, _ = await missed(words.UNDELIVERED_TITLE, [r for r in failed if int(r.participant) in sent.dead], named)
+    friends = days is None and any(not r.owns for r in recipients)
+    return links.mark_new(words.report(owners, friends, len(sent.done), dead, lost, bot, days=days, unlimited=unlimited,
+                                       owners_more=owners_more))
 
 
 async def on_send(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) -> None:
@@ -211,10 +232,10 @@ async def on_send(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) -> 
     _last[sel] = clock.now
     await _calm(show.edit(cb, db, words.sending(days), None))
     plan = added.plan if added is not None else []
-    done = await deliver(bot, places, _texts(recipients, text, clock, days, plan), photos)
+    sent = await deliver(bot, places, _texts(recipients, text, clock, days, plan), photos)
     name = dict(owners)
     unlimited = [(int(e.profile), name[int(e.profile)]) for e in plan if e.unlimited and int(e.profile) in name]
-    report = await _report(db, links.bot_name(data.get("port")), place.chat, clock, owners, recipients, done, days,
+    report = await _report(db, links.bot_name(data.get("port")), place.chat, clock, owners, recipients, sent, days,
                            unlimited)
     if not photos:
         await _calm(show.edit(cb, db, notice.body(notice.HEADER_MASK, text) if ext else text, None))
@@ -248,4 +269,4 @@ def make_router() -> Router:
     return router
 
 
-__all__ = ["COOLDOWN_S", "deliver", "make_router"]
+__all__ = ["COOLDOWN_S", "Delivery", "deliver", "make_router"]
