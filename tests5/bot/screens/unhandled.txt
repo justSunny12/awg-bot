@@ -15,15 +15,6 @@ guest fr:gen_link
 guest fr:gen_qr
 guest fr:list
 
-== guide — «❓ Как подключить»
-client h:android
-client h:apple
-client h:mac
-client h:root
-client h:skip
-client h:windows
-guest fr:help
-
 == rfaccess — «РФ-доступ» профиля
 admin rt:panel
 client rt:panel

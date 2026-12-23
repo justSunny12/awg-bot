@@ -1,14 +1,16 @@
 ### cl.help.skip — после активации: «✅ Настрою сам»
 > press h:skip
-= edit #2
+~ (пустой ответ)
+= edit #1
 👋 <b>Гена</b>
 
 🟢 Сервер доступен
-<a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27</a> · 📊 0 ГБ (безлимит)
+<a href="https://t.me/test_bot?start=sub">💳 Подписка бессрочная</a>
+
+📊 Потребление: 0 ГБ (безлимит)
 📱 Устройств пока нет · можно добавить до 3
   [➕ Устройство | d:add:0]
   [💳 Подписка | m:info] [❓ Как подключить | h:root]
-~ (пустой ответ)
 
 ### cl.help — ❓ Как подключить
 > press h:root
@@ -32,8 +34,7 @@
 
 ### cl.guide.apple.1 — гайд apple, шаг 2
 > press g:apple:1:0:
-- delete #1
-+ photo #2
+= media #1
 <b>Шаг 1 из 5. Открываем настройки региона</b>
 
 1.1. Открой «Настройки» (серая шестерёнка).
@@ -77,7 +78,6 @@
 
 ### cl.guide.apple.4 — гайд apple, шаг 5
 > press g:apple:4:0:
-- delete #1
 + send #2
 <b>Шаг 4 из 5. Устанавливаем приложение</b>
 
@@ -87,6 +87,7 @@
 4.4. Дождись установки.
   [⬅️ Назад | g:apple:3:0:] [Далее ➡️ | g:apple:5:0:]
   [⬅️ В меню | m:main]
+- delete #1
 ~ (пустой ответ)
 
 ### cl.guide.apple.5 — гайд apple, шаг 6
@@ -188,7 +189,6 @@
 
 ### cl.guide.apple.back — гайд apple: «Назад» со скриншота на текст
 > press g:apple:0:0:
-- delete #1
 + send #2
 🍎 <b>Настройка на iPhone / iPad</b>
 
@@ -196,6 +196,7 @@
 После установки можно будет вернуть обратно. Аккаунт и приложения не пострадают 👇
   [Далее ➡️ | g:apple:1:0:]
   [⬅️ В меню | m:main]
+- delete #1
 ~ (пустой ответ)
 
 ### cl.guide.connect.0 — подключение, шаг 1: устройства
@@ -263,9 +264,10 @@
 > press g:connect:1:1:link
 - delete #1
 + send #2
-<code>vpn://AAAJSXjadVZtbts4EL2Kod-pG0p2YgfIj2y6gJmghRB3-ycKDEZiWtYyJUhymjYIsFfZKyzQe6Q36rwh5VBZbxzYj2-e54MzNPUY5ZXtlLG6aaOT0fVjpL59JvAYXeT0ER1GB6PoYmMsFsIt1AMWMRZLAZgwjAEnDBPAKcMJ4BHggrXHDFk7Y8jaOUPWCg4pWSw4omS14ICS5YIjSqfnkHLKmGMutCp0kzZVp_POVPZSf2cjZ3FO5WrbpaoojP18Ru-QsJ1Tu9Jr_f3srtPNR7PRzM92PKhq2zE7d-xXijGQx5z_pda1Ks29Dr4SczXv1cNC2aL9otb6rOv0pu5atnJ9V2SqNh8bZUrXkSjmWt-ZVt2W-ryq1kY7nusuVdutqIV3Bl2LHjM7or-MupfROosOs-hgx1EbHSsGrHpwbBywS-G4JORix01CLnHcNOQmjjsKuIX3dxxy3t8s5Ly_ech5fyIsRnqHIqxFeo8iLEV6lyKsRfY-w2Lk1JNhNXumyavC-vaPlReGRQ_nywtmrwV-arx5PjAPJs53LtyZ16PnJeE-7ZtBLwt3bjiMXhDu4nAqvSDcUVWW1TddrEzN1mvHO9vhmF9vX3J3_MkJKMfc7DzlpaH9lYULUm9vw3qckaL0gzKejcU4_q-ibsz9at13EKs9bsh5oHkViY-aM11L6nlzp3J9k2WWet7oth2djvrwb5OY-HcfluDG_DoggKoFGVKKrjpN80R2l0pmL3JaHALQYcX3GKoHgnC2FAQSgJjABCAhMAWYEDgisIDmGACaGQA0c4AJp0dIQiTgXUIl4FxCJuBdsg7u5RQI_vecA5gQcf_ww4o0hhMPdtazfkLBzZkbzDZqRq6vBxo8Mt83xbChluHogkVdw3kFixrp_zrVukEX0-1taXJX2_LqU_rXH6en3CtNYRpdOEu6vGT6zI23TOFrN88HIx7hzP5pi7oyFgmfTBIRYxtTSse02K5dWchj-iaBNZi0L1XbfVD9CQ8Mm27b_6Adhz9B9c4zTa-uV-zbn0l2H0irhn8WOKkXtl2_zL0r8eUrrW7udTM8G7sNotP6hNsIfvkpAH6ZoHGp8qpc3SM5d8_yPddub63uVsodGnfv86nh27NrlG3hbMUOYN4WdfREpt3jCki1sfqHUW_omSWOnm7IXOg7tS278_9VsabNG1P39_7zP88_f_39_C_eR3xFF7Z1jx_u0HrKPYW44wuqbxDo6Ok3KOykTQ</code>
+<code>vpn://AAAHLHjanVXtTtswFH2VKn8pbT5aiirxo1CmGDZaFDGkNSgyiVMyUifETimrKu1V9gqT9h7sjeavOExmEqxp4ptzjk98net4a8UFpjDDqCLWuLPYWvBxyYKtdRazxrK6HetsleE2hpsmDhwduTrydDRoIl_rfK3ztc7XOqB1QOuA1oFWN2yiHBIasQTSjI_Z2oa4w34hG3vI7kMrtLoaYkm8AsKNAQaOCbkm5JnQwIB808s3vXzTyze9gOkFTC9geoFXvIYGBPO8eERJlJWEcwuJS87uiaNva73Ex2MOSeRGO8V5hjAFiXzE8fIjHpFZmVwU6Zf6egqW04fN5Tx42Niz4GvRH13TiftEhrP89OjFcKQJG410cezeYc_puaairLJ1dI-epC7f4LyIp_f0ar13l06v6vPa_bw3S08-9A8mAz-G-ac0GD0S7NmvPK2sb1ur_x24KEdpsQCYoiqFMboJQzxJkgoR0jnqNNn0PZfh04uAYz1xdFnAJ9thxJylBik6R0-Mf1dmIT6LWR_esrpvIriRUeCo1lWtp9qBbH3F-4r3Fe8rHigeKB4oHjT8ULbsv5gjVPHk5_VtnsUylcnl6fEbzyMxDYjcwQolqvcSnLzx5L0nsq7BnE-8LuRuR9RuiE9xUhYZpowc8_s5-xBmhLJqOEeohHm2Roxyh_vekGfUvue7gtALuELGQlrRWtWsNzp4gZfamdUYKiPhLZXS_oW0qChn7BYh921lvmsGWleCqjWq_i7yd70KttJ3_LPLh8e_t7a4qQpaxEUerXl-hdgpXE6Q-hYjGkFZ9RxWZS-60Qpiwo0iYcDpOimtHaP0jsRBuMLoWwb32bbkWrsbRicohXVOT_6pEhoSV1lJ1Xiefzz_-v39-Se_dhwhwETsNmrVKciVkFh_HGresdhvdn8AmVz_sw</code>
 
 ☝️ Ссылка для устройства «Телефон» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
+~ (пустой ответ)
 + send #3
 📶 <b>Подключаемся</b>
 
@@ -275,13 +277,13 @@
 Работает — значит всё готово! 🎉
   [⬅️ Назад | g:connect:1:1:]
   [⬅️ В меню | m:main]
-~ (пустой ответ)
 
 ### cl.guide.connect.file — подключение: файл и шаг «Подключаемся»
 > press g:connect:1:1:file
 - delete #1
 + document #2
 📄 Файл для устройства «Телефон» — открой его в AmneziaVPN
+~ (пустой ответ)
 + send #3
 📶 <b>Подключаемся</b>
 
@@ -291,13 +293,13 @@
 Работает — значит всё готово! 🎉
   [⬅️ Назад | g:connect:1:1:]
   [⬅️ В меню | m:main]
-~ (пустой ответ)
 
 ### cl.guide.connect_apple.qr — подключение Apple: QR и шаг со шторкой
 > press g:connect_apple:1:1:qr
 - delete #1
 + animation #2
 🔳 QR для устройства «Телефон» — в AmneziaVPN «＋» → «Создать из QR-кода» и наведи камеру на этот код
+~ (пустой ответ)
 + send #3
 📶 <b>Подключаемся</b>
 
@@ -308,11 +310,10 @@
   [⬅️ Назад | g:connect_apple:1:1:]
   [🎛 VPN в шторку | g:toggle:0:0:]
   [⬅️ В меню | m:main]
-~ (пустой ответ)
 
 ### cl.guide.connect.back — подключение: «Назад» к способу
 > press g:connect:1:1:
-= edit #3
+= edit #1
 📶 <b>Настраиваем устройство «Телефон»</b>
 
 Настраиваешь устройство, с которого пишешь — нужна 🔗 ссылка, другое устройство — 🔳 QR, можно и 📄 файлом.
@@ -337,8 +338,8 @@
 
 ### cl.guide.add.done — подключение: ➕ создано — способ
 > text «Айпад»
-- delete #1
 - delete #2
+- delete #1
 + send #3
 ✅ Устройство «Айпад» создано
 + send #4
