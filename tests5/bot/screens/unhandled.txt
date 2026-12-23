@@ -15,11 +15,6 @@ guest fr:gen_link
 guest fr:gen_qr
 guest fr:list
 
-== rfaccess — «РФ-доступ» профиля
-admin rt:panel
-client rt:panel
-guest rt:panel
-
 == admin.broadcast — «Объявление»
 
 == admin.devices — устройства администратора
