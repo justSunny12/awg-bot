@@ -24,7 +24,7 @@ from awgbot.render.rfaccess.terms import NOT_ALLOWED_ADMIN, UNAVAILABLE
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 
 PANEL: Final = "rf"                               # вид панели в реестре (ссылка `/start rf`, возврат, «✖️ Отмена»)
-SITES: Final = "rf_sites"                         # вид списка своих сайтов в реестре
+SITES: Final = "sites"                            # вид списка своих сайтов в реестре
 GONE: Final = {NO_PROFILE: Toast.no_profile}      # профиля нет — нажатию всплывашка
 
 

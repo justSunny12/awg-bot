@@ -17,7 +17,9 @@ from awgbot.proto.types import Max, Min, Moment, Net4, Seconds, SysText
 from awgbot.proto.types import Count
 
 Domain = Annotated[str, Min(1), Max(253)]
-Entry = Annotated[str, Min(1), Max(253)]                 # запись личного списка, как ввёл человек (до разбора)
+# запись личного списка, как ввёл человек (до разбора): ссылка магазина длиннее самого имени в разы, а цельный кусок
+# ввода не длиннее сообщения
+Entry = Annotated[str, Min(1), Max(4096)]
 SourceUrl = Annotated[str, Min(1), Max(2048)]
 
 Verdict = Literal["ok", "path", "down"]                  # замер слота: проходит / шлюз отвечает, наружу нет / молчит

@@ -25,6 +25,7 @@ from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import errors, links, outcome, paging, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import RoutingCB
+from awgbot.bot.devices import read
 from awgbot.bot.handlers import pick
 from awgbot.bot.handlers.client.main import party_owner
 from awgbot.bot.handlers.rfaccess import common
@@ -44,6 +45,12 @@ def _saved(subject: Subject) -> dict[int, bool]:
     return {int(s.device): bool(s.on) for s in subject.devices if not s.gateway}
 
 
+def _locked(subject: Subject, role: str) -> set[int]:
+    """Устройства панели, которые нажимающий не отмечает ни одной кнопкой, ни «всеми»: переданным управляет держатель,
+    а не администратор."""
+    return {int(s.device) for s in subject.devices if s.held} if role == ADMIN else set()
+
+
 async def _devices(link: Link, ids: list[int], known: dict[int, Device]) -> dict[int, Device]:
     """Устройства экрана по номерам переключателей: что уже пришло пачкой — как есть, прочее — одной пачкой
     `devices.get`; пропавшее между чтениями — без строки."""
@@ -54,6 +61,8 @@ async def _devices(link: Link, ids: list[int], known: dict[int, Device]) -> dict
         for i, got in zip(need, await reads.batched(link, [dev.get.call(i) for i in need])):
             if isinstance(got, Device):
                 out[i] = got
+            elif not read.gone(got):
+                raise got
     return out
 
 
@@ -92,7 +101,7 @@ async def parts(link: Link, port: Any, who: Who, role: str, profile: int, place:
     facts = words.Facts(on=int(subject.on), total=int(subject.total), up=subject.state == "up", domains=got[1],
                         lent=[(str(row.device.name), owner_link(party_owner(row.holder))) for row in lent])
     return words.text(head, facts), kb.panel_kb(
-        profile, rows, marks, dirty=bool(pick.changed(marks, saved)), n_domains=len(got[1]),
+        profile, rows, marks, dirty=bool(pick.changed(marks, saved)), n_domains=len(got[1]), locked=_locked(subject, role),
         back=common.back(who, role, profile), page=paging.page_of(place, kb.SCREEN, profile))
 
 
@@ -169,9 +178,14 @@ async def on_lent(cb: CallbackQuery, **_: Any) -> None:
 
 async def _subject_of_device(link: Link, who: Who, role: str, device: int) -> tuple[int, Subject] | str:
     """(профиль, его доступ) для отметки устройства или слова отказа. Администратор — по самому устройству: переданным
-    управляет держатель; прочие — только свой субъект."""
+    управляет держатель, удалённого разрешать нечего; прочие — только свой субъект."""
     if role == ADMIN:
-        dev: Device = await link.of(devices_api.Api, "devices").get(device)
+        try:
+            dev = await read.device(link, device)
+        except RemoteError as e:
+            if not read.gone(e):
+                raise
+            return Toast.list_changed
         if dev.holder is not None:
             return Toast.held_by_other
         profile: int | None = int(dev.profile)
@@ -182,7 +196,7 @@ async def _subject_of_device(link: Link, who: Who, role: str, device: int) -> tu
     subject: Subject = await common.routing(link).subject(profile)
     if not common.visible(subject):
         return common.closed_words(role)
-    if device not in _saved(subject):
+    if device not in _saved(subject) and role != ADMIN:
         return common.closed_words(role)
     return profile, subject
 
@@ -198,9 +212,14 @@ async def on_dev(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext,
             return
         profile, subject = got
         marks = await pick.load(state, common.scope(profile), _saved(subject))
-        marks[device] = not marks[device]
-        await pick.store(state, common.scope(profile), marks)
+        listed = device in marks
+        if listed:
+            marks[device] = not marks[device]
+            await pick.store(state, common.scope(profile), marks)
         if not await redraw(cb, db, state, who, link, role, port, profile):
+            return
+        if not listed:                                     # с панели ушло, пока она стояла
+            await cb.answer(toast_cap(Toast.list_changed), show_alert=True)
             return
     except RemoteError as e:
         await common.refused(cb, e, role)
@@ -224,7 +243,9 @@ async def on_all(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext,
         if not saved:
             await cb.answer(toast_cap(Toast.no_devices_yet), show_alert=True)
             return
-        marks = pick.toggle_all(await pick.load(state, common.scope(profile), saved))
+        marks = await pick.load(state, common.scope(profile), saved)
+        locked = _locked(subject, role)
+        marks |= pick.toggle_all({k: v for k, v in marks.items() if k not in locked})
         await pick.store(state, common.scope(profile), marks)
         if not await redraw(cb, db, state, who, link, role, port, profile):
             return

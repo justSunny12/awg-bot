@@ -1,22 +1,23 @@
 """add.py — «➕ Сайт»: приглашение на месте экрана и приём пачки адресов; итог — первыми строками экрана, откуда
 начат ввод (панель или список), новым сообщением.
 
-Адреса — как ввёл человек: разбирает и отвергает агент (`routing.domains_add`), бот режет сообщение по пробелам и
-строкам. Запись длиннее предела записи договора агенту не уходит — она отвергнута как слишком длинная тем же кодом.
+Адреса — как ввёл человек: разбирает и отвергает агент (`routing.domains_add`), бот только делит сообщение на
+записи.
 Добавление — под диалогом ввода: два сообщения подряд добавляют один раз, второе видит ввод уже взятым. Разрешение
 могли отозвать во время ввода — проверка та же, что на кнопках; тогда итог — на главной. Исход неизвестен (`errors.unsure`) —
 ввод закрыт: повтор того же сообщения добавил бы второй раз то, что, может быть, уже добавлено.
 """
 from __future__ import annotations
 
-from typing import Any, Final
+import re
+from typing import Any, Final, get_args
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from awgbot.agent.access.model import Who
-from awgbot.agent.routing.model import NOT_ALLOWED, DomainsAdded, DomainWhy
+from awgbot.agent.routing.model import NOT_ALLOWED, DomainsAdded, DomainWhy, Entries
 from awgbot.agent.users.model import NO_PROFILE
 from awgbot.bot import dialog, errors, links, show
 from awgbot.bot.agent import Link
@@ -28,6 +29,7 @@ from awgbot.bot.place import Place
 from awgbot.bot.states import RoutingDomains
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
+from awgbot.proto.types import Max
 from awgbot.render.clock import Clock
 from awgbot.render.rfaccess import add as words
 from awgbot.render.rfaccess.terms import UNAVAILABLE
@@ -35,20 +37,14 @@ from awgbot.render.textfmt.atoms import fail
 
 ADD: Final = "rf_add"                     # вид диалога ввода
 PROFILE: Final = "rt_profile"             # чей список пополняется — у администратора это не он сам
-ENTRY_MAX: Final = 253                    # предел записи `routing.model.Entry`
-ENTRIES_MAX: Final = 1000                 # предел пачки `routing.model.Entries`
+ENTRIES_MAX: Final[int] = next(a.n for a in get_args(Entries) if isinstance(a, Max))   # предел пачки договора
 
 
-def entries(text: str) -> tuple[list[str], list[tuple[str, DomainWhy]], int]:
-    """(записи агенту, отвергнутые длиной, не ушедшие сверх предела пачки)."""
-    took: list[str] = []
-    long: list[tuple[str, DomainWhy]] = []
-    for chunk in text.split():
-        if len(chunk) > ENTRY_MAX:
-            long.append((chunk, "too_long"))
-        else:
-            took.append(chunk)
-    return took[:ENTRIES_MAX], long, max(0, len(took) - ENTRIES_MAX)
+def entries(text: str) -> tuple[list[str], int]:
+    """(записи агенту, сколько не ушло сверх предела пачки). Делит, как агент, — пробелами, строками, запятыми, точками с
+    запятой: предел пачки — в записях."""
+    took = [x for x in re.split(r"[\s,;]+", text) if x]
+    return took[:ENTRIES_MAX], max(0, len(took) - ENTRIES_MAX)
 
 
 async def on_add(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext, who: Who, db: Db, link: Link,
@@ -88,9 +84,15 @@ async def on_input(message: Message, state: FSMContext, who: Who, db: Db, link: 
     await show.keep_input(db, message)
     before = await state.get_data()
     profile = int(before.get(PROFILE) or 0)
-    took, long, over = entries(message.text or "")
+    took, over = entries(message.text or "")
     try:
         subject, _domains = await common.subject_and_domains(link, profile)
+    except RemoteError as e:
+        if errors.why(e) != NO_PROFILE:
+            raise                                          # не исполнено ничего: ввод жив, слова говорит вход
+        await show.gone(message, db, state, ctx)
+        return
+    try:
         async with dialog.acting(state, ADD, profile) as opened:
             if not common.visible(subject):
                 done = None
@@ -116,7 +118,7 @@ async def on_input(message: Message, state: FSMContext, who: Who, db: Db, link: 
     if done is None:
         await show.back_to_context(message, db, {}, note=fail(UNAVAILABLE), state=state, **ctx)
         return
-    refused: list[tuple[str, DomainWhy]] = [(str(r.entry), r.why) for r in done.refused] + long
+    refused: list[tuple[str, DomainWhy]] = [(str(r.entry), r.why) for r in done.refused]
     o = words.Outcome(added=[str(d) for d in done.added], refused=refused,
                       over_limit=int(done.over_limit) + over, limit=int(done.limit), routed_now=int(done.routed_now),
                       owner=common.foreign(who, role, profile))
@@ -132,4 +134,4 @@ def make_router() -> Router:
     return router
 
 
-__all__ = ["ENTRIES_MAX", "ENTRY_MAX", "entries", "make_router"]
+__all__ = ["ENTRIES_MAX", "entries", "make_router"]

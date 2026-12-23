@@ -15,6 +15,7 @@ import pytest
 
 from awgbot.bot import errors
 from awgbot.bot.callbacks import RoutingCB
+from awgbot.bot.handlers.rfaccess import add
 from awgbot.bot.keyboards.common import entry_tag
 from awgbot.proto.frame import MAX_BATCH
 from awgbot.render.events import plain
@@ -25,8 +26,8 @@ from awgbot.render.rfaccess import sites as sites_words
 from awgbot.render.rfaccess.terms import NOT_ALLOWED_ADMIN, UNAVAILABLE
 from awgbot.render.textfmt.atoms import TEXT_MAX, Toast, _u16, toast, toast_cap
 from tests5.bot._entry import entry
-from tests5.bot.rfaccess._stand import (A, ADMIN, DOMAINS, GUEST, H, ME, OFF, P, SUBJECT, USER, answers, dispatcher, edits,
-                                        press, say, section, switch)
+from tests5.bot.rfaccess._stand import (A, ADMIN, DOMAINS, GUEST, H, ME, OFF, P, SUBJECT, USER, answers, calls, dispatcher,
+                                        edits, press, say, section, switch)
 from tests5.bot.rfaccess._stand import device as device_of
 
 
@@ -131,14 +132,66 @@ async def test_clearing_happens_only_from_the_open_question_and_once(sockdir):
         assert (toast_cap(clear_words.cleared(3)), False) in answers(s)
 
 
-async def test_two_inputs_add_once_and_long_entries_stay_with_the_bot(sockdir):
+async def test_two_inputs_add_once_and_every_entry_goes_to_the_agent(sockdir):
     async with entry(sockdir, USER) as s:
         fakes = await section(s)
         dp = dispatcher(s)
         await press(s, dp, RoutingCB(action="add", ref=P, tag="panel"))
-        await say(s, dp, "sber.ru\nozon.ru " + "a" * 300)
+        long = "https://ozon.ru/" + "a" * 300
+        await say(s, dp, f"sber.ru\nozon.ru,ya.ru; {long}")
         await say(s, dp, "sber.ru")
-        assert [c["entries"] for c in fakes.rt.calls_of("domains_add")] == [["sber.ru", "ozon.ru"]]
+        assert [c["entries"] for c in fakes.rt.calls_of("domains_add")] == [["sber.ru", "ozon.ru", "ya.ru", long]]
+
+
+def test_the_batch_over_the_limit_is_counted():
+    took, over = add.entries(",".join(f"s{i}.ru" for i in range(add.ENTRIES_MAX + 7)))
+    assert (len(took), over) == (add.ENTRIES_MAX, 7)
+
+
+async def test_a_failed_read_before_the_addition_keeps_the_input(sockdir):
+    async with entry(sockdir, USER) as s:
+        fakes = await section(s)
+        dp = dispatcher(s)
+        await press(s, dp, RoutingCB(action="add", ref=P, tag="panel"))
+        fakes.rt.reset("domains").refuse("domains", "timeout", {}).answer("domains", [])
+        await say(s, dp, "sber.ru")
+        assert fakes.rt.calls_of("domains_add") == []
+        await say(s, dp, "sber.ru")
+        assert len(fakes.rt.calls_of("domains_add")) == 1, "ничего не исполнено — ввод жив"
+
+
+@pytest.mark.parametrize("gone", [True, False], ids=["deleted", "in_a_slot"])
+async def test_a_device_no_longer_on_the_panel_is_a_changed_list_to_the_admin(sockdir, gone):
+    async with entry(sockdir, ADMIN) as s:
+        fakes = await section(s, subject=replace(SUBJECT, devices=[switch(21, True)], on=1, total=1))
+        if gone:
+            fakes.dev.reset("get").refuse("get", "failed", {"why": "no_device"})
+        await press(s, dispatcher(s), RoutingCB(action="dev", ref=22))
+        assert answers(s) == [(toast_cap(Toast.list_changed), True)] and len(edits(s)) == (0 if gone else 1)
+
+
+async def test_all_the_devices_of_the_admin_leave_the_lent_as_it_is(sockdir):
+    mixed = replace(SUBJECT, devices=[switch(21, False), switch(22, False), switch(31, False, held=True)], on=0, total=3)
+    for who, want in ((ADMIN, {21, 22}), (USER, {21, 22, 31})):
+        async with entry(sockdir, who) as s:
+            fakes = await section(s, subject=mixed)
+            dp = dispatcher(s)
+            await press(s, dp, RoutingCB(action="panel", ref=P))
+            await press(s, dp, RoutingCB(action="all", ref=P))
+            every = next(b.text for row in calls(s, "editMessageText")[-1].reply_markup.inline_keyboard for b in row
+                         if b.callback_data == RoutingCB(action="all", ref=P).pack())
+            assert every.startswith("✅"), "галочка — по тем, кого нажатие изменит"
+            await press(s, dp, RoutingCB(action="apply", ref=P))
+            (put,) = fakes.rt.calls_of("subject_put")
+            assert {c.device for c in put["changes"]} == want and all(c.on for c in put["changes"])
+
+
+async def test_a_device_that_was_not_read_is_not_silently_dropped(sockdir):
+    async with entry(sockdir, USER) as s:
+        fakes = await section(s)
+        fakes.dev.reset("get").refuse("get", "timeout", {})
+        await press(s, dispatcher(s), RoutingCB(action="panel", ref=P))
+        assert edits(s) == [] and answers(s) == [(errors.toast("timeout"), True)]
 
 
 async def test_a_lost_answer_of_the_addition_closes_the_input(sockdir):

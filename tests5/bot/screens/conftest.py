@@ -27,6 +27,8 @@ def _fresh_pages(monkeypatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _stand_now(monkeypatch) -> None:
+def _stand_now(monkeypatch):
     """«Сейчас» показа — по часам стенда: по настоящим вид следа зависел бы от дня прогона."""
     monkeypatch.setattr(msgs, "utc_now", bot.now)
+    yield
+    bot._clock.clear()

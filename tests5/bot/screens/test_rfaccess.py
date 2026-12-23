@@ -16,6 +16,7 @@ from typing import Any, Awaitable, Callable, Sequence
 import pytest
 
 from awgbot.agent.access import api as access_api
+from awgbot.agent.devices import api as devices_api
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import UP_STREAK, DeviceSwitch
 from awgbot.bot.callbacks import CancelCB, FriendCB, Menu, RoutingCB
@@ -84,6 +85,13 @@ async def _domains(w: World, uid: int, profile: int, domains: Sequence[str]) -> 
         await w.wire(uid, routing_api.Api, "routing", "domains_add", profile, list(domains))
 
 
+async def _owner_allowed(w: World) -> None:
+    """«Пете», чьё устройство держит «Вася», доступ тоже выдан."""
+    held = await w.wire(PERSON, devices_api.Api, "devices", "held", (await w.wire(PERSON, access_api.Api, "access",
+                                                                                   "whoami")).holder)
+    await P.rf(w, P.OTHER, int(held[0].owner.profile))
+
+
 def vasya(devices: Sequence[str] = ("Телефон", "Ноутбук"), *, rf: bool = True, off: Sequence[str] = (),
           lend: Sequence[str] = (), holds: bool = False, domains: Sequence[str] = (), ticks: int = UP_STREAK,
           resolver: bool = True, after: After | None = None) -> PairWorld:
@@ -109,12 +117,12 @@ def vasya(devices: Sequence[str] = ("Телефон", "Ноутбук"), *, rf: 
 
 
 def artem(devices: Sequence[str] = ("Телефон Артёма", "Ноутбук Артёма"), *, rf: bool = True,
-          domains: Sequence[str] = ()) -> PairWorld:
+          domains: Sequence[str] = (), after: After | None = None) -> PairWorld:
     """Гость «Артём» (чат `P.GUEST`) держит устройства «Васи» (`OWNER`); доступ выдан профилю «Васи»; свои сайты
     `domains` — гостя, на его профиле держателя."""
     async def build(p: Pair) -> None:
         w = await _gateway(p, True)
-        cid = await P.owner(w, "Вася", OWNER)
+        cid = IDS["owner"] = await P.owner(w, "Вася", OWNER)
         for name in devices:
             dev = await P.device(w, OWNER, cid, name)
             IDS[name] = int(dev.id)
@@ -125,6 +133,8 @@ def artem(devices: Sequence[str] = ("Телефон Артёма", "Ноутбу
         IDS["me"] = int(who.holder)
         await _domains(w, P.GUEST, IDS["me"], domains)
         await _live(p, UP_STREAK)
+        if after is not None:
+            await after(w)
     return build
 
 
@@ -193,6 +203,9 @@ CLIENT = (
        "переданное в разделе — всплывашка", MAIN, PANEL),
     _c("cl.rf.dev.lent", (rt("dev", "Планшет"),), vasya(("Телефон", "Планшет"), lend=("Планшет",)),
        "переключить переданное старой кнопкой — отказ", MAIN, PANEL),
+    _c("cl.rf.panel.held", (PANEL,), vasya(holds=True, after=_owner_allowed),
+       "панель: и своё, и переданное другом с разрешённым доступом", MAIN),
+    _c("cl.rf.panel.sites", (PANEL,), vasya(domains=THREE), "панель: своих сайтов больше двух — хвост счётом", MAIN),
     _c("cl.rf.sites.empty", (SITES,), TWO, "📋 Сайты: пусто", MAIN, PANEL),
     _c("cl.rf.sites", (SITES,), SITES3, "📋 Сайты: список", MAIN, PANEL),
     _c("cl.rf.sites.many", (SITES,), vasya(domains=tuple(f"site{i:02d}.ru" for i in range(1, 15))),
@@ -291,7 +304,7 @@ CASES = CLIENT + GUEST + ADMINS
 BY_ID = {c[0].id: c for c in CASES}
 SHOTS = tuple(c[0] for c in CASES)
 # экраны, которых в 4.2.0 не было: обвязка доступа сломана (самопроверка не прошла) — то же «временно недоступен»
-ADDED = {"cl.rf.panel.broken"}
+ADDED = {"cl.rf.panel.broken", "cl.rf.panel.held", "cl.rf.panel.sites"}
 REMOVED: set[str] = set()
 NO_SNAP = {"adm.snap.sites.failed"}           # снимок отказов не записался — хвост текстом
 
@@ -332,12 +345,32 @@ async def _silent_block(w: World) -> None:
     await P.block(w, IDS["me"], "admin_silent", None)
 
 
+async def _silent_pause_of_the_owner(w: World) -> None:
+    await P.block(w, IDS["owner"], "admin_silent", 0)
+
+
+async def _silent_block_of_the_owner(w: World) -> None:
+    await P.block(w, IDS["owner"], "admin_silent", None)
+
+
 HIDDEN = {
     "cl.rf.panel": lambda after: vasya(after=after),
     "cl.rf.dev.apply": lambda after: vasya(after=after),
     "cl.rf.add.done": lambda after: vasya(after=after),
     "cl.rf.panel.hidden": lambda after: vasya(rf=False, after=after),
 }
+
+
+GUESTS = {"gst.rf.panel": lambda after: artem(after=after), "gst.rf.add.done": lambda after: artem(after=after)}
+
+
+@pytest.mark.skipif(catalog.updating(), reason="сверка с уже записанным эталоном")
+@pytest.mark.parametrize("after", [_silent_pause_of_the_owner, _silent_block_of_the_owner], ids=["silent-pause", "silent-block"])
+@pytest.mark.parametrize("sid", sorted(GUESTS))
+async def test_what_is_hidden_from_the_guest_leaves_his_section_the_same(sid, after, tmp_path, monkeypatch, sockdir):
+    shot = BY_ID[sid][0]
+    block = await _take(shot, GUESTS[sid](after), tmp_path, monkeypatch, sockdir)
+    catalog.check(shot.role, {sid: block})
 
 
 @pytest.mark.skipif(catalog.updating(), reason="сверка с уже записанным эталоном")

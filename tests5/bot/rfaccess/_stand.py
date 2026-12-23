@@ -32,7 +32,7 @@ GUEST = Who(**{**_WHO, "roles": ["holder"], "profile": None, "holder": H, "held"
 
 
 def device(n: int, owner: int, name: str, holder: int | None = None) -> Device:
-    fields: dict[str, Any] = dict(id=n, profile=owner, holder=holder, name=name, address=f"10.9.0.{n}", iface="awg0",
+    fields: dict[str, Any] = dict(id=n, profile=owner, holder=holder, name=name, address=f"10.9.{n // 256}.{n % 256}", iface="awg0",
                                   keyed=True, gateway=False, foreign=False, handover=False, pair=None, twin_of=None,
                                   visible=True, created_at=AT)
     return Device(**fields)
