@@ -31,7 +31,7 @@ _CLOSED: Final[dict[str, str]] = {
 
 def greeting(device_name: str) -> str:
     """Первый экран после принятого кода передачи — сразу выбор платформы, как у пользователя."""
-    return f"🎉 Тебе передали устройство «{_e(device_name)}». Где будешь его настраивать?"
+    return f"🎉 Тебе передали устройство «{_e(device_name)}». Нужна помощь с настройкой?"
 
 
 def empty_main(name: str) -> str:

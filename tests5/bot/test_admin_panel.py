@@ -226,4 +226,4 @@ async def test_the_move_line_carries_the_gateways_of_the_composition(sockdir):
                                                                    devices_total=2, gateways_done=0,
                                                                    gateways_total=1, moved=0, complete=False))
         text = await s.main()
-    assert words.migration_counts((1, 2, 1, 2, 0, 1)) in text
+    assert words.migration_line((1, 2, 1, 2, 0, 1), USER) in text

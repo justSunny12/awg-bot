@@ -159,7 +159,7 @@ def rf_status_line(rf: Rf, gateways: Gateways | None = None, username: str = "")
         line += ", " + _gw_link(username, alive[0], "резерв") + " жив"
         if active is not None:
             # несущий лежит, резерв жив — следующий шаг человеку
-            line += f" — переключи на резерв в «{GATEWAYS}»"
+            line += f" — переключи в «{GATEWAYS}»"
     return line
 
 
@@ -185,11 +185,12 @@ def migration_counts(p: tuple[int, int, int, int, int, int]) -> str:
 
 
 def migration_line(p: tuple[int, int, int, int, int, int] | None, username: str) -> str:
-    """«🚚 Переезд: 11 из 12 профилей · 18 из 20 устройств · 🛰 0 из 1» — пока идёт переезд; «🚚 Переезд» — ссылка
-    на обзор. Пустой состав — строки нет."""
+    """«🚚 Переезд: 11/12 профилей» — пока идёт переезд; «🚚 Переезд» — ссылка на обзор, где и устройства, и шлюзы.
+    Людей в составе нет — ход шлюзов (`migration_counts`); пустой состав — строки нет."""
     if p is None or (p[1] == 0 and p[5] == 0):
         return ""
-    return f"{deep_link(username, links.MIGRATION, '🚚 Переезд')}: {migration_counts(p)}"
+    done = f"{p[0]}/{p[1]} профилей" if p[1] else migration_counts(p)
+    return f"{deep_link(username, links.MIGRATION, '🚚 Переезд')}: {done}"
 
 
 def _tail(t: Tail, username: str) -> list[str]:
@@ -223,20 +224,24 @@ def _counter(username: str, payload: str, label: str, value: str, n: int) -> str
 def main_text(clock: Clock, username: str, *, host: str | None, alive: bool | None, uptime: int | None,
               metrics: Metrics | None, rf: Rf, online: tuple[int, int], expiring: int, unassigned: int,
               traffic: Traffic, tail: Tail, at: Moment | None, gateways: Gateways | None = None) -> str:
-    """Главная: хост и состояние AWG; метрики; доступ через шлюзы (со шлюзами, когда они есть), счётчики и трафик (ссылки — на значениях);
+    """Главная: хост и состояние AWG; метрики; доступ через шлюзы (со шлюзами, когда они есть) и счётчики; трафик
+    отдельным блоком (ссылки — на значениях);
     временные строки отдельным блоком; свежесть последней строкой. `online` — (профилей, устройств)."""
     lines = [head(f"🛠 {_e(host or HOST_UNKNOWN)}", _status(alive, uptime)), "", *metrics_lines(metrics), ""]
     status = rf_status_line(rf, gateways, username)
     if status:
         lines.append(status)
-    counters = [_counter(username, links.ONLINE, "📶 Онлайн", online_value(*online), online[1])]
+    lines.append(_counter(username, links.ONLINE, "📶 Онлайн", online_value(*online), online[1]))
+    # «истекают» и «без профиля» — своей строкой под «онлайн»; обоих нет — строки нет
+    counters = []
     if expiring:
         counters.append(_counter(username, links.EXPIRING, "🟡 Истекают", str(expiring), expiring))
     if unassigned:
         counters.append(_counter(username, links.UNASSIGNED, "📦 Без профиля", str(unassigned), unassigned))
-    lines.append(" · ".join(counters))
-    lines.append(_counter(username, links.TRAFFIC, f"📊 Трафик за {month_label(clock)}", volume(traffic.month),
-                          traffic.month))
+    if counters:
+        lines.append(" · ".join(counters))
+    lines += ["", _counter(username, links.TRAFFIC, f"📊 Трафик за {month_label(clock)}", volume(traffic.month),
+                           traffic.month)]
     # строка через шлюзы — при включённом доступе и при трафике месяца, хотя бы доступ уже выключили
     if traffic.rf or traffic.rf_on:
         lines.append(rf_traffic_line(traffic))

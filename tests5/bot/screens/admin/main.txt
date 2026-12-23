@@ -9,6 +9,7 @@
 🇷🇺 РФ-доступ: 🟢 работает
        шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: 0
+
 📊 Трафик за сентябрь: 0 ГБ
 └ 🇷🇺 РФ-доступ: 0 ГБ
 
@@ -29,7 +30,9 @@
 
 🇷🇺 РФ-доступ: 🟢 работает
        шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
@@ -50,7 +53,9 @@
 
 🇷🇺 РФ-доступ: 🟢 работает
        шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
@@ -72,7 +77,9 @@
 
 🇷🇺 РФ-доступ: 🟢 работает
        шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
@@ -94,7 +101,9 @@
 
 🇷🇺 РФ-доступ: 🟢 работает
        шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
@@ -115,7 +124,9 @@
 
 🇷🇺 РФ-доступ: 🟢 работает
        шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a> · <a href="https://t.me/test_bot?start=gw-2">резерв</a> проверяется
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
@@ -138,7 +149,9 @@
 
 🇷🇺 РФ-доступ: 🟢 работает
        шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a> · <a href="https://t.me/test_bot?start=gw-2">резерв</a> жив
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
@@ -158,7 +171,9 @@
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🔴 не удалось развернуть
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
@@ -179,11 +194,13 @@
 
 🇷🇺 РФ-доступ: 🟢 работает
        шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
-<a href="https://t.me/test_bot?start=migration">🚚 Переезд</a>: 1 из 2 профилей · 1 из 2 устройств · 🛰 0 из 1
+<a href="https://t.me/test_bot?start=migration">🚚 Переезд</a>: 1/2 профилей
 
 <i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
   [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
@@ -201,6 +218,7 @@
        диск 10/200 ГБ
 
 📶 Онлайн: 0
+
 📊 Трафик за сентябрь: 0 ГБ
 
 <i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
@@ -220,7 +238,9 @@
 
 🇷🇺 РФ-доступ: 🟢 работает
        шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
-📶 Онлайн: 0 · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: 0
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
@@ -241,12 +261,14 @@
 
 🇷🇺 РФ-доступ: 🟢 работает
        шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
 <b><a href="https://t.me/test_bot?start=upd">⬆️ Доступна v1.3.0</a></b> — <a href="https://github.com/justSunny12/awg-bot/releases/tag/v1.3.0">список изменений</a>
-<a href="https://t.me/test_bot?start=migration">🚚 Переезд</a>: 1 из 2 профилей · 1 из 2 устройств · 🛰 0 из 1
+<a href="https://t.me/test_bot?start=migration">🚚 Переезд</a>: 1/2 профилей
 
 <i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
   [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
@@ -264,7 +286,9 @@
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🔴 недоступен, <a href="https://t.me/test_bot?start=gw-1">NASPi</a> не отвечает
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
@@ -286,7 +310,9 @@
 
 🇷🇺 РФ-доступ: 🟢 работает
        шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
@@ -305,7 +331,9 @@
 📈 CPU 12% · RAM 3 200/7 812 МБ
        диск 10/200 ГБ
 
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
@@ -326,7 +354,9 @@
 
 🇷🇺 РФ-доступ: 🟢 работает
        шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ · ⚠️ учёт трафика РФ-доступа не идёт
 
@@ -348,6 +378,7 @@
 🇷🇺 РФ-доступ: 🟢 работает
        шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: 0
+
 📊 Трафик за сентябрь: 0 ГБ
 └ 🇷🇺 РФ-доступ: 1 ГБ
 
@@ -368,7 +399,9 @@
 
 🇷🇺 РФ-доступ: 🟢 работает
        шлюз: NASPi
-📶 Онлайн: 2 профиля, 2 устройства · 🟡 Истекают: 1 · 📦 Без профиля: 1
+📶 Онлайн: 2 профиля, 2 устройства
+🟡 Истекают: 1 · 📦 Без профиля: 1
+
 📊 Трафик за сентябрь: 6,7 ГБ
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
@@ -389,7 +422,9 @@
 
 🇷🇺 РФ-доступ: 🟢 работает
        шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi (офис)</a>
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
@@ -410,7 +445,9 @@
 
 🇷🇺 РФ-доступ: 🟢 работает
        шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a> · <a href="https://t.me/test_bot?start=gw-2">резерв</a> проверяется
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
@@ -431,7 +468,9 @@
 
 🇷🇺 РФ-доступ: 🟡 работает
        шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a> · <a href="https://t.me/test_bot?start=gw-2">резерв</a> не отвечает
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
@@ -451,7 +490,9 @@
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🔴 недоступен — <a href="https://t.me/test_bot?start=gw-1">NASPi</a>, <a href="https://t.me/test_bot?start=gw-2">Pi4</a> не отвечают
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
@@ -470,8 +511,10 @@
 📈 CPU 12% · RAM 3 200/7 812 МБ
        диск 10/200 ГБ
 
-🇷🇺 РФ-доступ: 🔴 недоступен, <a href="https://t.me/test_bot?start=gw-1">NASPi</a> не отвечает, <a href="https://t.me/test_bot?start=gw-2">резерв</a> жив — переключи на резерв в «🛰 Шлюзы»
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+🇷🇺 РФ-доступ: 🔴 недоступен, <a href="https://t.me/test_bot?start=gw-1">NASPi</a> не отвечает, <a href="https://t.me/test_bot?start=gw-2">резерв</a> жив — переключи в «🛰 Шлюзы»
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
@@ -492,7 +535,9 @@
 
 🇷🇺 РФ-доступ: 🟢 работает
        шлюз: <a href="https://t.me/test_bot?start=gw-2">Pi4</a> · <a href="https://t.me/test_bot?start=gw-1">резерв</a> проверяется
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 

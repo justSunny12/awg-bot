@@ -86,7 +86,7 @@ async def test_start_of_a_known_person_without_a_main_is_silent(sockdir, monkeyp
 
 async def test_start_of_a_known_person_shows_the_main_of_his_word_anew(sockdir, mains):
     async with entry(sockdir, who(UID, "user")) as s:
-        await _dp(s).feed_update(s.bot, s.says(UID, "/start whatever-link"))
+        await _dp(s).feed_update(s.bot, s.says(UID, "/start"))
         assert _texts(s) == ["main client"] and list(mains) == ["client"]
         ctx = mains["client"][0]
         assert ctx["place"] == Place(UID) and ctx["role"] == "client" and "bot" not in ctx and ctx["db"] is s.db

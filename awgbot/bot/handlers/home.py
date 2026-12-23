@@ -12,11 +12,10 @@ None`; `ctx` — данные обновления (`who`, `role`, `clock`, `db`
 и главная на месте живого меню; команда убирается
 из чата. Ссылка на экран администратора сервера (`cl-<n>`), пользователя (`sub`) или гостя (`dev-<n>`; с меткой «-n» из уведомления —
 новым сообщением внизу) — экран вида реестра на месте живого меню; экрана нет — служебное убрано и главная новым меню, история меню
-цела. Ветка общая для всех видов: разделы только регистрируют вид. Незнакомцу (слово
-`activation`) — только активация: без кода и по ссылке на список — приветствие холодного старта, с кодом —
-предъявление (`identity.claim`). Принятый код приглашения в профиль или код передачи устройства — приветствие
-с выбором устройства (первым делом человеку нужна настройка, а не меню); код другого назначения — главная по
-новому ответу агента: роль только что сменилась, прежний ответ входа устарел.
+цела. Ветка общая для всех видов: разделы только регистрируют вид. Параметр, который не ссылка, у пользователя и
+гостя — код (`code.py`); у администратора — главная, как прежде. Незнакомцу (слово `activation`) — только
+активация (`code.py`). `/code` незнакомца, пользователя и гостя — тоже `code.py`; посреди ввода раздела ввод
+закрывается, и код разделу текстом не уходит.
 
 «🔄 Обновить» сообщений администратора (`Menu(refresh)`) — замер и главная правкой сообщения под
 кнопкой. «⬅️ В меню» (`Menu(main)`) знакомого и выход держателя на его главную (`FriendCB(refresh)`, в том числе
@@ -26,7 +25,7 @@ None`; `ctx` — данные обновления (`who`, `role`, `clock`, `db`
 """
 from __future__ import annotations
 
-from typing import Any, Awaitable, Callable, Final, get_args
+from typing import Any, Awaitable, Callable, Final
 
 from aiogram import Bot, F, Router
 from aiogram.dispatcher.event.bases import SkipHandler
@@ -34,34 +33,22 @@ from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
-from awgbot.agent.access import api as access_api
-from awgbot.agent.devices import api as devices_api
-from awgbot.agent.identity import api as identity_api
-from awgbot.agent.devices.model import BLOCKED, WITHHELD
-from awgbot.agent.identity.model import Code
-from awgbot.bot import errors, links as screen_links
 from awgbot.bot import lists, media, screens, show
+from awgbot.bot import links as screen_links
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import FriendCB, Menu
 from awgbot.bot.filters import RoleFilter
-from awgbot.bot.handlers import friend
+from awgbot.bot.handlers import code, friend
 from awgbot.bot.handlers.admin import panel as admin_panel
 from awgbot.bot.handlers.client import main as client_main
-from awgbot.bot.keyboards import client as client_kb
-from awgbot.bot.middleware import ACTIVATION, ADMIN, CLIENT, INVITED, Gate, route
+from awgbot.bot.middleware import ACTIVATION, ADMIN, CLIENT, INVITED
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
-from awgbot.proto.errors import RemoteError
-from awgbot.proto.types import Max, Min
 from awgbot.render import links
-from awgbot.render.panel import holder as holder_words
-from awgbot.render.panel import start as words
 
 Main = Callable[..., Awaitable[screens.Parts | None]]
 
 KNOWN: Final = (ADMIN, CLIENT, INVITED)   # слова маршрута знакомого
-LABEL_MAX: Final = 128                    # подпись и короткое имя — как у отметки «написал» входа
-HANDLE_MAX: Final = 64
 
 # слово → сборщик главной; строки дописывают разделы ролей
 MAINS: dict[str, Main] = {ADMIN: admin_panel.render, CLIENT: client_main.render, INVITED: friend.render}
@@ -71,11 +58,6 @@ _SCREENS: dict[str, Callable[[str], tuple[str, int] | None]] = {ADMIN: screen_li
                                                                 INVITED: screen_links.parse_guest}
 # слово главной → замер по ссылке «обновлено … 🔄»
 _REFRESH: dict[str, Callable[[Link], Awaitable[None]]] = {ADMIN: admin_panel.refresh}
-
-# пределы длины кода — из договора: код не по форме агенту не уходит (провод отверг бы его до операции)
-_CODE_MIN: Final = next(a.n for a in get_args(Code) if isinstance(a, Min))
-_CODE_MAX: Final = next(a.n for a in get_args(Code) if isinstance(a, Max))
-
 
 def _key(ctx: dict[str, Any]) -> str:
     return str(ctx.get("role") or "")
@@ -146,14 +128,24 @@ async def _open(message: Message, payload: str, db: Db, data: dict[str, Any]) ->
     return True
 
 
+def _linked(payload: str) -> bool:
+    """Параметр — ссылка на экран, список или «перечитать», хотя бы и чужой роли: кодом она не бывает."""
+    return payload == links.REFRESH or screen_links.is_screen(screen_links.strip_new(payload)[0])
+
+
 async def on_start(message: Message, state: FSMContext, db: Db, command: CommandObject | None = None,
                    **data: Any) -> None:
-    """`/start` знакомого, с параметром и без: ссылка со своим экраном — он, иначе заново — с главной."""
+    """`/start` знакомого, с параметром и без: ссылка со своим экраном — он; не ссылка у пользователя и гостя —
+    код; иначе заново — с главной."""
     if main_of(data) is None:
         return
     await state.clear()
     payload = ((command.args if command is not None else "") or "").strip()
     if payload and await _open(message, payload, db, {**data, "state": state}):
+        return
+    if payload and code.takes(data) and not _linked(payload):
+        # код — по исходному параметру: метка «-n» снимается только со ссылок
+        await code.claim(message, payload, show_main, state=state, db=db, **data)
         return
     bot, place = _bot_of(message), Place.of(message)
     await show.purge_menus(bot, db, place)
@@ -162,62 +154,15 @@ async def on_start(message: Message, state: FSMContext, db: Db, command: Command
 
 
 async def on_start_stranger(message: Message, state: FSMContext, command: CommandObject, **data: Any) -> None:
-    """`/start` незнакомца: параметр ссылки — код приглашения; ссылка на список кодом не бывает."""
+    """`/start` незнакомца: параметр ссылки — код приглашения."""
     await state.clear()
-    payload = (command.args or "").strip()
-    if not payload or links.is_list(payload):
-        await message.answer(words.COLD_START)
-        return
-    await _claim(message, payload, state=state, **data)
+    await code.start_stranger(message, (command.args or "").strip(), show_main, state=state, **data)
 
 
 async def on_code(message: Message, state: FSMContext, command: CommandObject, **data: Any) -> None:
-    """`/code КОД` незнакомца."""
+    """`/code КОД` незнакомца, пользователя и гостя: ввод раздела, если был открыт, закрыт — код ему не уходит."""
     await state.clear()
-    code = (command.args or "").strip()
-    if not code:
-        await message.answer(words.CODE_NO_ARG)
-        return
-    await _claim(message, code, state=state, **data)
-
-
-# код живой, а устройство не отдают: «такого кода нет» было бы неправдой
-_TAKE_REFUSED: Final = {BLOCKED: words.TAKE_BLOCKED, WITHHELD: words.TAKE_WITHHELD}
-
-
-async def _claim(message: Message, code: str, *, link: Link, gate: Gate, actor: str, **data: Any) -> None:
-    bot, user = _bot_of(message), message.from_user
-    label = ((user.full_name or user.username or "") if user is not None else "").strip()[:LABEL_MAX]
-    handle = ((user.username or "") if user is not None else "").strip()[:HANDLE_MAX]
-    if not _CODE_MIN <= len(code) <= _CODE_MAX:
-        await message.answer(words.CODE_INVALID)
-        return
-    identity = link.of(identity_api.Api, "identity")
-    try:
-        # адаптер — номер своего бота: Telegram даёт его тем же числом в токене и в `getMe`
-        claimed = await identity.claim(code, label, handle, f"telegram:{bot.id}")
-    except RemoteError as e:
-        if e.name != "failed":
-            raise
-        await message.answer(_TAKE_REFUSED.get(errors.why(e) or "", words.CODE_INVALID))
-        return
-    gate.forget(actor)
-    db: Db = data["db"]
-    if claimed.purpose == "profile":
-        await show.send_menu_to(bot, db, Place.of(message), words.ACTIVATION_OK_HELP, client_kb.help_menu(initial=True))
-        return
-    if claimed.purpose == "holder" and claimed.target is not None:
-        # цель кода передачи — устройство: его имя приветствие и называет
-        device = await link.of(devices_api.Api, "devices").get(claimed.target)
-        await show.send_menu_to(bot, db, Place.of(message), holder_words.greeting(device.name),
-                                client_kb.help_menu(initial=True, guest=True))
-        return
-    who = await link.of(access_api.Api, "access").whoami()
-    word = route(who)
-    if word is None:
-        return
-    data.update(who=who, role=word)
-    await show_main(bot, Place.of(message), link=link, gate=gate, actor=actor, **data)
+    await code.command(message, (command.args or "").strip(), show_main, state=state, **data)
 
 
 def _no_text(cb: CallbackQuery) -> bool:
@@ -262,7 +207,7 @@ def make_router() -> Router:
     """Свой маршрутизатор на каждый диспетчер."""
     router = Router(name="home")
     router.message(CommandStart(), RoleFilter(ACTIVATION))(on_start_stranger)
-    router.message(Command("code"), RoleFilter(ACTIVATION))(on_code)
+    router.message(Command("code"), RoleFilter(ACTIVATION, *code.TAKERS))(on_code)
     router.message(CommandStart(), RoleFilter(*KNOWN))(on_start)
     router.callback_query(Menu.filter(F.action == "main"), RoleFilter(*KNOWN))(on_menu_main)
     router.callback_query(Menu.filter(F.action == "refresh"), RoleFilter(ADMIN))(admin_panel.on_refresh)
