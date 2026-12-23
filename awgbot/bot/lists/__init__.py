@@ -33,6 +33,7 @@ from awgbot.bot import paging, screens, show, ui
 from awgbot.bot.callbacks import FriendCB, ListCB
 from awgbot.bot.keyboards import common as kb
 from awgbot.bot.lists import page as pages
+from awgbot.bot.place import Place
 from awgbot.bot.roles import BotRole
 from awgbot.bot.store import Db
 from awgbot.render.links import Link
@@ -118,7 +119,7 @@ def _spans(view: View, chunks: list[list[str]]) -> list[list[int]]:
 
 
 async def render(kind: str, *, role: str, br: BotRole, ref: int = 0, key: str = "", new: bool = False,
-                 page: int = 0, chat: int = 0, anchor: int = 0, **ctx: Any) -> screens.Parts | None:
+                 page: int = 0, place: Place, anchor: int = 0, **ctx: Any) -> screens.Parts | None:
     """(текст, клавиатура) экрана вида или None (вида нет у роли, сборка упала). anchor — номер группы (с 1, по
     `View.anchors`): открыть страницу, где она начинается (хвост второй группы ведёт к ней, а не на первую
     страницу); страница запоминается. Группы нет — страница из памяти, как без якоря."""
@@ -127,7 +128,7 @@ async def render(kind: str, *, role: str, br: BotRole, ref: int = 0, key: str = 
         return None
     ref, key = int(ref or 0), str(key or "")
     try:
-        view = await k.build(ref, key, int(chat or 0), role=role, br=br, **ctx)
+        view = await k.build(ref, key, place.chat, role=role, br=br, **ctx)
     except Exception as e:                                # noqa: BLE001 — отмена задачи проходит мимо
         log.warning("lists: вид %s/%s не собрался: %s", kind, ref, e)
         return None
@@ -148,7 +149,7 @@ async def render(kind: str, *, role: str, br: BotRole, ref: int = 0, key: str = 
     if anchor and 0 < anchor <= len(view.anchors):
         target = view.anchors[anchor - 1]
         cur = next((n for n, sp in enumerate(spans) if target in sp), cur)
-        paging.remember(chat, screen_name(kind), ref, cur)
+        paging.remember(place, screen_name(kind), ref, cur)
     top = head(view.title, meta=[view.count, page_label(cur, total), now, view.at])
     body = [view.rows[i] for i in spans[cur]]
     first = spans[cur][0] if spans[cur] else 0
@@ -178,9 +179,9 @@ async def open_link(message: Message, db: Db, ref: Link, *, role: str, br: BotRo
     k = kind_for(ref.kind, role, br)
     if k is None:
         return False
-    chat = message.chat.id
-    paging.forget(chat, screen_name(ref.kind), ref.ref)
-    parts = await render(ref.kind, role=role, br=br, ref=ref.ref, key=ref.key, new=ref.new, chat=chat,
+    place = Place.of(message)
+    paging.forget(place, screen_name(ref.kind), ref.ref)
+    parts = await render(ref.kind, role=role, br=br, ref=ref.ref, key=ref.key, new=ref.new, place=place,
                          anchor=ref.ref if k.anchored else 0, db=db, **ctx)
     if parts is None:
         return False

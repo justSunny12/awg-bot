@@ -37,6 +37,7 @@ from awgbot.bot.agent import Link, acting
 from awgbot.bot.events import compose
 from awgbot.bot.events.compose import Note
 from awgbot.bot.events.reads import Denied
+from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.bot.store import live as records
 from awgbot.bot.store import report as windows
@@ -128,17 +129,19 @@ def _ended(mem: _Mem, key: str, chat: int) -> None:
         mem.ended.popitem(last=False)
 
 
-async def _put(bot: Bot, chat: int, message: int | None, note: Note, silent: bool, pace: Pace) -> Sent:
+async def _put(bot: Bot, place: Place, message: int | None, note: Note, silent: bool, pace: Pace) -> Sent:
     if message is None:
-        return await tg.send(bot, chat, note.text, note.markup, silent=silent, pace=pace)
-    return await tg.edit(bot, chat, message, note.text, note.markup, pace=pace)
+        return await tg.send(bot, place, note.text, note.markup, silent=silent, pace=pace)
+    return await tg.edit(bot, place.chat, message, note.text, note.markup, pace=pace)
 
 
-async def deliver(link: Link, bot: Bot, db: Db, chat: int, event: Event, note: Note, *,
+async def deliver(link: Link, bot: Bot, db: Db, place: Place, event: Event, note: Note, *,
                   pace: Pace) -> Sent | Denied:
-    """Строка с ключом `live` одному чату: новое сообщение или правка его сообщения по записи. `Denied` —
+    """Строка с ключом `live` одному чату: новое сообщение на место `place` или правка сообщения по записи (запись и
+    ожидание — по чату: сообщение ключа в чате одно, в какой бы вкладке ни лежало). `Denied` —
     построитель получил отказ `denied` от имени человека чата: чату строка не показывается. Звук первого
     сообщения — `note.silent` (признак очереди), построитель его не меняет."""
+    chat = place.chat
     key = event.live
     prefix = kind_of(key)
     build = _builders.get(prefix)
@@ -159,10 +162,10 @@ async def deliver(link: Link, bot: Bot, db: Db, chat: int, event: Event, note: N
     if held is None and mem.claimed.get(key, chat) == chat:
         held = mem.waits.pop((chat, prefix), None)
         waited = held is not None
-    sent = await _put(bot, chat, held, shown, note.silent, pace)
+    sent = await _put(bot, place, held, shown, note.silent, pace)
     if sent.outcome == "markup":
         log.warning("live: %s — Telegram не разобрал разметку, запасная строка", prefix)
-        sent = await _put(bot, chat, held, compose.fallback(event), note.silent, pace)
+        sent = await _put(bot, place, held, compose.fallback(event), note.silent, pace)
     if sent.outcome == "gone" and held is not None:
         log.info("live: сообщение %s в чате %d не правится — строка доставлена, запись остаётся", prefix, chat)
         sent = Sent("ok", message=held)

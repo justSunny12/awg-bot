@@ -181,13 +181,13 @@ async def on_chosen(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
     await state.clear()
     who = profile_link(p.name, n, links.bot_name(port), admin=p.admin)
     credit = done.credit
-    chat = show.origin(cb)[1]
+    place = show.origin(cb)[1]
     ctx = dict(state=state, link=link, clock=clock, port=port)
 
     async def target() -> tuple[str, InlineKeyboardMarkup] | None:
         # из «Истекают» — туда же, пока в нём кто-то есть; иначе карточка
-        shown = await expiring.parts(link, clock, port, chat, empty=False) if listed else None
-        return shown or await screens.render("cl", n, data, chat_id=chat, db=db, **ctx)
+        shown = await expiring.parts(link, clock, port, place, empty=False) if listed else None
+        return shown or await screens.render("cl", n, data, place=place, db=db, **ctx)
 
     note = words.extended_note(clock, who, callback_data.kind, done.end, credit_kind=credit.kind,
                                reason=credit.reason, before=int(credit.before), after=int(credit.after))

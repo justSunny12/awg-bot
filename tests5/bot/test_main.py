@@ -40,6 +40,7 @@ from awgbot.agent import serve as agent_serve
 from awgbot.bot.lists import msgs as lists_msgs
 from awgbot.bot.lists.msgs import heal
 from awgbot.bot.lists.msgs.watch import Watch
+from awgbot.bot.place import Place
 from awgbot.bot.store import meta, open_store
 from awgbot.bot.uipart import read
 from awgbot.proto.errors import RemoteError
@@ -535,11 +536,11 @@ async def test_without_a_dispatcher_there_is_no_event_loop(sockdir):
 
 
 async def test_each_hello_checks_the_journal_takes_the_ui_part_and_fulfils_the_restart(sockdir):
-    shown: list[tuple[int, str]] = []
+    shown: list[tuple[Place, str]] = []
     zones: list[int] = []
 
-    async def main(bot: Any, chat: int, **data: Any) -> None:
-        shown.append((chat, data["role"]))
+    async def main(bot: Any, place: Place, **data: Any) -> None:
+        shown.append((place, data["role"]))
         zones.append(len(s.settings.calls_of("zone")))
     s = Stand(sockdir, _sending())
     q = _queue(s)
@@ -550,7 +551,7 @@ async def test_each_hello_checks_the_journal_takes_the_ui_part_and_fulfils_the_r
     await s.agent.start()
     try:
         s.run(show_main=main)
-        await until(lambda: shown == [(77, "admin")] and q.waitings == 1)
+        await until(lambda: shown == [(Place(77), "admin")] and q.waitings == 1)
         edits = [m for m in s.tg.sent if m.__api_method__ == "editMessageText"]
         assert [(int(m.chat_id), m.message_id) for m in edits] == [(77, 555)]
         assert len(s.part.calls_of("ui_pending")) == 1

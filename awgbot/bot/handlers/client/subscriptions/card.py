@@ -105,10 +105,10 @@ async def on_note(cb: CallbackQuery, state: FSMContext, who: Who, db: Db, link: 
         await errors.refused(cb, e, common.GONE)
         return
     await state.clear()
-    bot, chat, mid = show.origin(cb)
-    await show.dim(bot, chat, mid)
+    bot, place, mid = show.origin(cb)
+    await show.dim(bot, place.chat, mid)
     await cb.answer()
-    await show.send_menu_to(bot, db, chat, *shown)
+    await show.send_menu_to(bot, db, place, *shown)
 
 
 def make_router() -> Router:

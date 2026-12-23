@@ -19,20 +19,21 @@ from awgbot.bot.callbacks import Menu
 from awgbot.bot.handlers.admin.devices import common
 from awgbot.bot.keyboards.devices import unassigned as kb
 from awgbot.bot.middleware import ADMIN
+from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.render.devices import unassigned as words
 
 
-async def parts(link: Link, chat: int) -> tuple[str, InlineKeyboardMarkup]:
+async def parts(link: Link, place: Place | None) -> tuple[str, InlineKeyboardMarkup]:
     """(текст, клавиатура) устройств без профиля на запомненной странице чата."""
     listed: list[Device] = await link.of(devices_api.Api, "devices").unassigned()
     rows = [(int(d.id), words.entry(d.name, d.address, keyed=d.keyed)) for d in listed]
-    return words.header(len(listed)), kb.unassigned(rows, paging.page_of(chat, kb.SCREEN))
+    return words.header(len(listed)), kb.unassigned(rows, paging.page_of(place, kb.SCREEN))
 
 
 async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
     """Вид `unassigned`: с той страницы, на которой человек был."""
-    return await parts(ctx["link"], int(ctx.get("chat_id") or 0))
+    return await parts(ctx["link"], ctx.get("place"))
 
 
 screens.register(common.UNASSIGNED, _screen, role=ADMIN)

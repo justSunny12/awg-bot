@@ -85,9 +85,9 @@ async def _pick(cb: CallbackQuery, db: Db, link: Link, who: Who, devices: list[D
         link.of(traffic_api.Api, "traffic").of_devices.call(n), link.of(blocks_api.Api, "blocks").devices.call(n)),
         NO_PROFILE)
     rows = device_row.ordered(device_row.rows(devices, got[0], _shown(got[1]), []))
-    chat = show.origin(cb)[1]
+    place = show.origin(cb)[1]
     await show.edit(cb, db, words.pick_header(issue_kb.kind(action)),
-                    kb.pick_device(rows, action, render=str(cb.data or ""), page=paging.page_of(chat, kb.SCREEN),
+                    kb.pick_device(rows, action, render=str(cb.data or ""), page=paging.page_of(place, kb.SCREEN),
                                    exit_=exit_))
     await cb.answer()
 
@@ -167,8 +167,8 @@ async def on_gen_for(cb: CallbackQuery, callback_data: ClientCB, state: FSMConte
         await errors.refused(cb, e, common.PROFILE_GONE)
         return
     if shown is None:
-        chat = show.origin(cb)[1]
-        shown = await home.render_main(**screens.context(data, chat_id=chat, state=state, db=db, link=link,
+        place = show.origin(cb)[1]
+        shown = await home.render_main(**screens.context(data, place=place, state=state, db=db, link=link,
                                                          clock=clock))
     if shown is not None:
         await show.edit(cb, db, *shown)

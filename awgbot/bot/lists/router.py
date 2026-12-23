@@ -13,6 +13,7 @@ from aiogram.types import CallbackQuery
 from awgbot.bot import lists, paging, show
 from awgbot.bot.callbacks import ListCB
 from awgbot.bot.lists import kinds  # noqa: F401 — вид snap регистрируется импортом
+from awgbot.bot.place import Place
 from awgbot.bot.roles import BotRole
 from awgbot.bot.store import Db
 
@@ -22,10 +23,10 @@ async def list_screen(cb: CallbackQuery, callback_data: ListCB, db: Db, br: BotR
     if cb.message is None:
         await cb.answer()
         return
-    d, chat = callback_data, cb.message.chat.id
-    page = paging.page_of(chat, lists.screen_name(d.kind), d.ref)
+    d, place = callback_data, Place.of(cb.message)
+    page = paging.page_of(place, lists.screen_name(d.kind), d.ref)
     parts = await lists.render(d.kind, role=role, br=br, ref=d.ref, key=d.key, new=bool(d.new), page=page,
-                               chat=chat, db=db, **data)
+                               place=place, db=db, **data)
     if parts is None:
         await cb.answer()
         return

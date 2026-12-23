@@ -19,6 +19,7 @@ from aiogram.exceptions import TelegramBadRequest
 from awgbot.bot import qr
 from awgbot.bot.handlers.admin.devices import gen
 from awgbot.bot.lists import msgs as watch
+from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav
 from awgbot.bot.store import msgs as records
 from awgbot.render import issue as words
@@ -39,8 +40,8 @@ async def test_the_link_is_exactly_the_vpn_of_the_config_and_its_message_becomes
         text = sent(s, "sendMessage")[0].text
         assert re.findall(r"<code>(.*?)</code>", text) == [VPN] and text.endswith(words.finish_link("Phone"))
         assert len(fakes.configs.calls_of("of_device")) == 1
-        assert await s.db.run(nav.live, UID) == 900
-        assert await s.db.run(content.pop, UID) == [900]       # секрет уходит уборкой при возврате в меню
+        assert await s.db.run(nav.live, Place(UID)) == 900
+        assert await s.db.run(content.pop, Place(UID)) == [900]       # секрет уходит уборкой при возврате в меню
 
 
 async def test_the_file_is_exactly_the_conf_of_the_config(sockdir):
@@ -51,7 +52,7 @@ async def test_the_file_is_exactly_the_conf_of_the_config(sockdir):
         doc = sent(s, "sendDocument")[0]
         assert doc.document.data == CONF.encode("utf-8") and doc.document.filename == "Phone_of_Ann.conf"
         assert doc.caption == words.finish_file("Phone of Ann")
-        assert await s.db.run(nav.live, UID) == 901 and await s.db.run(content.pop, UID) == [901]
+        assert await s.db.run(nav.live, Place(UID)) == 901 and await s.db.run(content.pop, Place(UID)) == [901]
 
 
 async def test_the_qr_is_drawn_from_the_vpn_of_the_config(sockdir, monkeypatch):
@@ -67,7 +68,7 @@ async def test_the_qr_is_drawn_from_the_vpn_of_the_config(sockdir, monkeypatch):
         assert drawn == [VPN]
         assert s.tg.names() == ["deleteMessage", "sendAnimation", "answerCallbackQuery"]
         assert sent(s, "sendAnimation")[0].animation.data == b"GIF89a-DUMMY"
-        assert await s.db.run(nav.live, UID) == 902
+        assert await s.db.run(nav.live, Place(UID)) == 902
 
 
 async def test_the_config_is_read_alone_and_not_in_a_batch(sockdir):
@@ -89,7 +90,7 @@ async def test_any_refusal_of_the_config_is_a_toast_and_the_menu_stays(sockdir, 
         assert answer.show_alert is True
         if name == "failed":
             assert answer.text == toast_cap(gen.REFUSED[data["why"]])
-        assert await s.db.run(content.pop, UID) == []
+        assert await s.db.run(content.pop, Place(UID)) == []
 
 
 async def test_a_device_without_a_key_is_the_dialog_in_place_and_the_config_is_not_asked(sockdir):
@@ -114,22 +115,22 @@ def _at(s, mid: int) -> list[int]:
 async def test_the_previous_live_menu_goes_dim_after_the_content_is_sent(sockdir):
     async with entry(sockdir, me()) as s:
         dp, _ = await section(s, [device(PHONE)])
-        await s.db.run(nav.set_live, UID, PREV)
+        await s.db.run(nav.set_live, Place(UID), PREV)
         await press(s, dp, f"d:gen_link:{PHONE}")
         sends = [i for i, m in enumerate(s.tg.sent) if m.__api_method__ == "sendMessage"]
         assert _at(s, PREV) and min(_at(s, PREV)) > sends[0]
-        assert await s.db.run(nav.live, UID) == 900
+        assert await s.db.run(nav.live, Place(UID)) == 900
 
 
 async def test_a_failed_send_leaves_the_previous_live_menu_with_its_buttons(sockdir):
     async with entry(sockdir, me()) as s:
         dp, _ = await section(s, [device(PHONE)])
         s.tg.reset("sendMessage").on("sendMessage", bad("Bad Request: DUMMY"))
-        await s.db.run(nav.set_live, UID, PREV)
+        await s.db.run(nav.set_live, Place(UID), PREV)
         with contextlib.suppress(TelegramBadRequest):
             await press(s, dp, f"d:gen_link:{PHONE}")
         assert "sendMessage" in s.tg.names()
-        assert _at(s, PREV) == [] and await s.db.run(nav.live, UID) == PREV
+        assert _at(s, PREV) == [] and await s.db.run(nav.live, Place(UID)) == PREV
 
 
 @pytest.mark.parametrize("refuse", [None, ("unavailable", {})])

@@ -16,6 +16,7 @@ from aiogram import Dispatcher
 
 from awgbot.agent.configs.model import Config
 from awgbot.bot import qr, routers
+from awgbot.bot.place import Place
 from awgbot.bot.store import nav
 from awgbot.proto.types import Page
 from awgbot.render import chat
@@ -68,7 +69,7 @@ async def test_a_late_second_tap_leaves_the_issued_qr_live_and_sends_no_main(soc
         s.tg.sent.clear()
         await press(s, dp, f"d:gen_qr:{PHONE}")
         assert s.tg.names() == ["answerCallbackQuery"] and _said(s) == [chat.STALE_MENU]
-        assert await s.db.run(nav.live, UID) == QR
+        assert await s.db.run(nav.live, Place(UID)) == QR
 
 
 async def test_a_tap_during_the_issue_sends_no_extra_main(sockdir, mains):
@@ -91,7 +92,7 @@ async def test_a_tap_during_the_issue_sends_no_extra_main(sockdir, mains):
             await first
         assert _said(s).count(chat.STALE_MENU) == 1 and sent(s, "sendMessage") == []
         assert sent(s, "editMessageReplyMarkup") == [] and len(_secrets(s)) == 1
-        assert await s.db.run(nav.live, UID) == QR
+        assert await s.db.run(nav.live, Place(UID)) == QR
 
 
 async def test_a_failure_after_the_pressed_message_went_keeps_it_taken(sockdir):

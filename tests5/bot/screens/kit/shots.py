@@ -24,6 +24,7 @@ from typing import AsyncIterator, Awaitable, Callable, Sequence
 
 import pytest
 
+from awgbot.bot.place import Place
 from awgbot.bot.store import Db, msgs, nav
 from awgbot.render import chat as chat_words
 from tests5.kit import FakeClock
@@ -176,7 +177,7 @@ async def run(shot: Shot, s: Stand) -> Record:
     menu = seen if last == "press" else None
     known: tuple[int, ...] = ()
     if last == "text":
-        known = known_of(await s.bot.db.run(_content, shot.me), await s.bot.db.run(nav.live, shot.me), seen)
+        known = known_of(await s.bot.db.run(_content, shot.me), await s.bot.db.run(nav.live, Place(shot.me)), seen)
     tape = Tape(s.bot.tg, shot.me, PEERS, menu=menu, known=known)
     for kind, arg in shot.steps:
         await _step(s, tape, shot.me, kind, arg)

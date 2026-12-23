@@ -34,7 +34,8 @@ async def on_take(cb: CallbackQuery, callback_data: GraceCB, who: Who, db: Db, l
     except RemoteError as e:
         await errors.refused(cb, e, {**common.GONE, NO_OFFER: words.STALE})
         if errors.why(e) == NO_OFFER:
-            await show.dim(*show.origin(cb))
+            bot, place, mid = show.origin(cb)
+            await show.dim(bot, place.chat, mid)
         return
     await show.edit(cb, db, words.taken(clock, done.until, int(done.days)), None)
     await cb.answer(words.taken_toast(int(done.days)))

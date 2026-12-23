@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from awgbot.bot.lists.msgs import heal
+from awgbot.bot.place import Place
 from awgbot.bot.store import expiry, nav
 from awgbot.bot.store import msgs as records
 from awgbot.bot.tg import pace as tg_pace
@@ -346,10 +347,10 @@ async def test_an_aged_message_with_a_dead_link_is_deleted_not_edited(rig):
 async def test_a_deleted_live_menu_is_no_longer_the_live_one(rig):
     _aged(rig)
     mid = await rig.send("✅ Готово")
-    nav.touch(rig.db, CHAT, mid)
-    nav.touch(rig.db, OTHER, mid)
+    nav.touch(rig.db, Place(CHAT), mid)
+    nav.touch(rig.db, Place(OTHER), mid)
     await _night(rig, admins=NOBODY)
-    assert nav.live(rig.db, CHAT) is None and nav.live(rig.db, OTHER) == mid
+    assert nav.live(rig.db, Place(CHAT)) is None and nav.live(rig.db, Place(OTHER)) == mid
 
 
 async def test_what_telegram_no_longer_deletes_loses_the_button_alone(rig):

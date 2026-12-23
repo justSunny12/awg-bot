@@ -30,6 +30,7 @@ from awgbot.bot.callbacks import ClientCB, Menu, PeriodCB, PresetCB
 from awgbot.bot.handlers import home
 from awgbot.bot.handlers.admin.profiles import card, common, create, listing
 from awgbot.bot.inputs import DEVICES_MAX, NAME_MAX, TRAFFIC_GB_MAX
+from awgbot.bot.place import Place
 from awgbot.bot.store import nav
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Bytes, Moment, Page
@@ -97,7 +98,7 @@ def mains(monkeypatch) -> list[int]:
     shown: list[int] = []
 
     async def main(**ctx: Any) -> tuple[str, InlineKeyboardMarkup]:
-        shown.append(int(ctx["chat_id"]))
+        shown.append(ctx["place"].chat)
         return SCREEN
     monkeypatch.setattr(home, "MAINS", {"admin": main})
     return shown
@@ -247,7 +248,7 @@ async def test_a_refused_issue_after_the_creation_puts_the_card_in_place_of_the_
         await _press(s, dp, PeriodCB(kind="year", ctx="create", ref=0, keep=1))
         assert len(people.calls_of("create")) == 1 and await _dialog(s, dp) == (None, {})
         assert [m.text for m in s.tg.sent if m.__api_method__ == "editMessageText"][-1] == SCREEN[0]
-        assert await s.db.run(nav.live, UID) == MID and len(_alerts(s)) == 1
+        assert await s.db.run(nav.live, Place(UID)) == MID and len(_alerts(s)) == 1
 
 
 async def test_when_the_card_also_fails_the_next_period_press_issues_without_a_second_profile(sockdir, monkeypatch):
@@ -283,11 +284,11 @@ async def test_a_repeated_press_with_the_wizard_message_gone_shows_one_live_card
         ctx = dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID)
         await ctx.set_state(state)
         await ctx.set_data(data)
-        invite = await s.db.run(nav.live, UID)
+        invite = await s.db.run(nav.live, Place(UID))
         s.tg.reset("editMessageText").on("editMessageText", bad(NOT_FOUND_EDIT))
         s.tg.sent.clear()
         await dp.feed_update(s.bot, update)
-        assert await s.db.run(nav.live, UID) != MID                        # живое — карточка новым сообщением
+        assert await s.db.run(nav.live, Place(UID)) != MID                        # живое — карточка новым сообщением
         assert invite in [m.message_id for m in s.tg.sent if m.__api_method__ == "editMessageReplyMarkup"]
         assert [m.text for m in s.tg.sent if m.__api_method__ == "sendMessage"] == [SCREEN[0]]
 

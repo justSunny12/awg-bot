@@ -131,7 +131,7 @@ def edits(s: Stand) -> list[str]:
 
 def stale_said(s: Stand) -> bool:
     """Ответ устаревшей кнопки: всплывашка каркаса и главная новым сообщением."""
-    return chat.STALE_MENU in [t for t, _ in answers(s)] and [c for c, _ in s.main] == [UID]
+    return chat.STALE_MENU in [t for t, _ in answers(s)] and [p.chat for p, _ in s.main] == [UID]
 
 
 async def card_now(s: Stand, dp: Any) -> str:

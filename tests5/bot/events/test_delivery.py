@@ -14,6 +14,7 @@ from awgbot.agent.notify.eventq.model import Digest, Group
 from awgbot.bot import live
 from awgbot.bot.events import compose
 from awgbot.bot.events.loop import Loop
+from awgbot.bot.place import Place
 from awgbot.bot.store import DbError
 from awgbot.bot.store import sent as journal
 from awgbot.bot.tg.pace import Backoff
@@ -148,11 +149,11 @@ async def test_the_live_end_reaches_both_chats(sockdir, tmp_path, monkeypatch):
     real = live.deliver
     broke: list[int] = []
 
-    async def flaky(link: Any, bot: Any, db: Any, chat: int, event: Any, note: Any, **kw: Any) -> Any:
-        if chat == 78 and event.live_end and not broke:
-            broke.append(chat)
+    async def flaky(link: Any, bot: Any, db: Any, place: Place, event: Any, note: Any, **kw: Any) -> Any:
+        if place.chat == 78 and event.live_end and not broke:
+            broke.append(place.chat)
             raise ConnectionError("DUMMY")
-        return await real(link, bot, db, chat, event, note, **kw)
+        return await real(link, bot, db, place, event, note, **kw)
     monkeypatch.setattr(live, "deliver", flaky)
     rig = Rig(sockdir, tmp_path)
     rig.identity.answer("admin", admin(77, 78))

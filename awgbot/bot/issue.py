@@ -40,19 +40,19 @@ async def vacate(cb: CallbackQuery, db: Db) -> bool:
     """Нажатое уходит до выдачи (прежнее меню не висит над ключом); удалить нельзя (старше 48 ч) — гаснет, выдача
     идёт. Telegram его не нашёл — `False`, выдачи нет: нажатие пришло к уже убранному сообщению (повторная доставка,
     перезапуск стёр отметку взятия), и ключ по нему уже ушёл."""
-    bot, chat, mid = show.origin(cb)
+    bot, place, mid = show.origin(cb)
     try:
-        await bot.delete_message(chat_id=chat, message_id=mid)
+        await bot.delete_message(chat_id=place.chat, message_id=mid)
     except TelegramBadRequest as e:
         if GONE in str(e):
-            await show.forget_nav_if(db, chat, mid)
+            await show.forget_nav_if(db, place, mid)
             return False
-        await show.dim(bot, chat, mid)
+        await show.dim(bot, place.chat, mid)
         return True
     except Exception:                                      # noqa: BLE001 — гасим, выдача важнее
-        await show.dim(bot, chat, mid)
+        await show.dim(bot, place.chat, mid)
         return True
-    await show.forget_nav_if(db, chat, mid)
+    await show.forget_nav_if(db, place, mid)
     return True
 
 

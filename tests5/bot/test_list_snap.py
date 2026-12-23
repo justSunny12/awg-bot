@@ -20,6 +20,7 @@ import pytest
 from awgbot.bot import lists
 from awgbot.bot.callbacks import FriendCB, Menu
 from awgbot.bot.lists import kinds, snapshot
+from awgbot.bot.place import Place
 from awgbot.bot.roles import MAIN
 from awgbot.bot.store import expiry, open_store, snaps
 from awgbot.render import links
@@ -59,7 +60,7 @@ def key_of(param: str) -> str:
 
 
 async def show(db, key: str, chat: int = CH, *, role: str = "admin", br=MAIN, clock: Clock = CLOCK):
-    got = await lists.render("snap", role=role, br=br, key=key, chat=chat, db=db, clock=clock)
+    got = await lists.render("snap", role=role, br=br, key=key, place=Place(chat), db=db, clock=clock)
     assert got is not None
     text, markup = got
     return text, [b.callback_data for row in markup.inline_keyboard for b in row]

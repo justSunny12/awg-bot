@@ -1,5 +1,5 @@
-"""Служебные имена данных обновления (бот, номер чата) снимает каркас — реестр экранов (`screens.context`), а не
-каждое место вызова: в пакете бота нет `….pop("bot")` / `….pop("chat_id")` и сравнений с этими именами вне
+"""Служебные имена данных обновления (бот, место показа) снимает каркас — реестр экранов (`screens.context`), а не
+каждое место вызова: в пакете бота нет `….pop("bot")` / `….pop("place")` и сравнений с этими именами вне
 `bot/screens.py`.
 
 Цена ошибки: новое место вызова забывает снять имя — сборщик экрана падает «два значения одного имени» и человек
@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from tests5.kit.arch import ROOT
 
 BOT = ROOT / "awgbot" / "bot"
-NAMES = frozenset({"bot", "chat_id"})
+NAMES = frozenset({"bot", "place"})
 OWNER = BOT / "screens.py"
 
 
@@ -43,6 +43,6 @@ def test_only_the_registry_strips_the_service_names():
 
 def test_the_guard_sees_a_pop_and_a_filter():
     """Сторож ловит оба способа: снятие из словаря и фильтр по имени."""
-    src = 'data.pop("bot", None)\nctx = {k: v for k, v in d.items() if k not in ("bot", "chat_id")}\n'
+    src = 'data.pop("bot", None)\nctx = {k: v for k, v in d.items() if k not in ("bot", "place")}\n'
     assert list(found(ast.parse(src), owner=False)) == [1, 2]
     assert list(found(ast.parse(src), owner=True)) == [1]

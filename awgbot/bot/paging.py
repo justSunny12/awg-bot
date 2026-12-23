@@ -3,7 +3,7 @@
 Правило одно на весь интерфейс: не больше десяти рядов кнопок на экране. Списки кнопок, которые в десятку не
 влезают, режутся на страницы (`keyboards.common.page_slice`; экраны собирают ряды списка и листания через
 `ui.paged`). Тем же механизмом листаются страницы текста — экраны-списки (`lists.page.paged` и
-`keyboards.common.page_row`) и экран «весь список». Страницу помнит этот модуль — по чату, имени списка и его
+`keyboards.common.page_row`) и экран «весь список». Страницу помнит этот модуль — по месту показа, имени списка и его
 параметру, в памяти процесса. Не в данных диалога намеренно: почти каждый обработчик начинает с их очистки, и
 страница сбрасывалась бы на каждом действии в списке.
 
@@ -18,29 +18,30 @@ from aiogram import Bot, Dispatcher, Router
 from aiogram.types import CallbackQuery, Update
 
 from awgbot.bot.callbacks import PageCB
+from awgbot.bot.place import Place
 
-_pages: dict[tuple[int, str, int], int] = {}
-
-
-def page_of(chat_id: int | None, screen: str, ref: int = 0) -> int:
-    return _pages.get((int(chat_id or 0), screen, int(ref or 0)), 0)
+_pages: dict[tuple[Place | None, str, int], int] = {}
 
 
-def remember(chat_id: int | None, screen: str, ref: int, page: int) -> None:
-    _pages[(int(chat_id or 0), screen, int(ref or 0))] = max(0, int(page))
+def page_of(place: Place | None, screen: str, ref: int = 0) -> int:
+    return _pages.get((place, screen, int(ref or 0)), 0)
 
 
-def forget(chat_id: int | None, screen: str, ref: int = 0) -> None:
+def remember(place: Place | None, screen: str, ref: int, page: int) -> None:
+    _pages[(place, screen, int(ref or 0))] = max(0, int(page))
+
+
+def forget(place: Place | None, screen: str, ref: int = 0) -> None:
     """Список снова с первой страницы — записью не обзаводясь: ссылка `/start` несёт ref из ввода человека, и
     память на каждый из них не растёт."""
-    _pages.pop((int(chat_id or 0), screen, int(ref or 0)), None)
+    _pages.pop((place, screen, int(ref or 0)), None)
 
 
 async def turn_page(cb: CallbackQuery, callback_data: PageCB, dispatcher: Dispatcher, bot: Bot,
                     event_update: Update) -> None:
-    chat = cb.message.chat.id if cb.message is not None else None
+    place = Place.of(cb.message) if cb.message is not None else None
     # страница запоминается до перерисовки: иначе стрелка «листала» бы с опозданием на одно нажатие
-    remember(chat, callback_data.screen, callback_data.ref, callback_data.page)
+    remember(place, callback_data.screen, callback_data.ref, callback_data.page)
     if not callback_data.back:
         await cb.answer()
         return

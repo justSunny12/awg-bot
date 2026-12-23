@@ -22,10 +22,10 @@ class Panel:
         self.calls: list[int] = []
         self.rig = rig
 
-    async def __call__(self, bot, chat):
+    async def __call__(self, bot, place):
         if self.rig is not None:
             await self.rig.read()
-        self.calls.append(chat)
+        self.calls.append(place.chat)
 
 
 def _tg() -> Tg:

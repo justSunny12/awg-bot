@@ -88,9 +88,9 @@ async def on_period(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     await state.set_state(EditPeriod.start)
     await state.update_data({"ctx_kind": "edit", "ctx_ref": n, "client_id": n, notify.KEY: True})
     await dialog.opened(state, _kind(kb.START), n)
-    chat, mid = show.origin(cb)[1:]
+    place, mid = show.origin(cb)[1:]
     await show.edit(cb, db, words.start_prompt(clock, p.name, sub.start), kb.period_input_kb(n, end=False))
-    await db.run(content.add, chat, mid)
+    await db.run(content.add, place, mid)
     await cb.answer()
 
 

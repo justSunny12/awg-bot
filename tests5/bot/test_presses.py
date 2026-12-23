@@ -14,6 +14,7 @@ import pytest
 
 from awgbot.bot import presses, show
 from awgbot.bot.handlers import stale
+from awgbot.bot.place import Place
 from awgbot.bot.store import nav, open_store
 from awgbot.render import chat as words
 from tests5.bot._chat import telegram
@@ -68,7 +69,7 @@ async def test_a_double_tap_on_a_stale_button_shows_one_main(tmp_path):
     db = open_store(tmp_path / "ui")
     try:
         bot, tg = telegram()
-        old = await show.send_menu_to(bot, db, CH, "old", menu())
+        old = await show.send_menu_to(bot, db, Place(CH), "old", menu())
         main = Main(db)
 
         async def press(data: str) -> None:
@@ -77,7 +78,7 @@ async def test_a_double_tap_on_a_stale_button_shows_one_main(tmp_path):
                 await asyncio.sleep(0)                       # оба нажатия уже пришли
                 await stale.answer_stale(cb, main)
         await asyncio.gather(press("a"), press("b"))
-        assert len(main.calls) == 1 and tg.alive(CH) == [nav.live(db, CH)]
+        assert len(main.calls) == 1 and tg.alive(CH) == [nav.live(db, Place(CH))]
         assert sorted(t or "" for t in tg.toasts) == ["", words.STALE_MENU]
     finally:
         db.close()

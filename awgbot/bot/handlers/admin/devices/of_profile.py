@@ -23,13 +23,14 @@ from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.devices import common
 from awgbot.bot.keyboards import device_row
 from awgbot.bot.keyboards.devices import of_profile as kb
+from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render import profile as profile_words
 from awgbot.render.devices import of_profile as words
 
 
-async def parts(link: Link, n: int, chat: int) -> tuple[str, InlineKeyboardMarkup]:
+async def parts(link: Link, n: int, place: Place | None) -> tuple[str, InlineKeyboardMarkup]:
     """(текст, клавиатура) устройств профиля `n` на запомненной странице чата; профиля нет — отказ наружу."""
     devices = link.of(devices_api.Api, "devices")
     got = reads.batch_ok(await link.batch(
@@ -41,7 +42,7 @@ async def parts(link: Link, n: int, chat: int) -> tuple[str, InlineKeyboardMarku
     listed = await reads.devices_all(link, n, got[2])
     rows = device_row.rows(listed, got[4], got[5], got[3])
     return (words.header(profile_words.title(p.name, admin=p.admin), int(seat.used), int(seat.limit)),
-            kb.of_profile(n, rows, paging.page_of(chat, kb.SCREEN, n)))
+            kb.of_profile(n, rows, paging.page_of(place, kb.SCREEN, n)))
 
 
 async def on_open(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Link, **_: Any) -> None:

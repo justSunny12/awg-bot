@@ -35,6 +35,7 @@ from awgbot.bot.callbacks import Menu, PeriodCB, PresetCB
 from awgbot.bot.handlers.admin.profiles import card, common, invite
 from awgbot.bot.inputs import DEVICES_MAX, GB, NAME_MAX, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards.profiles import create as kb
+from awgbot.bot.place import Place
 from awgbot.bot.states import CreateClient
 from awgbot.bot.store import Db, nav
 from awgbot.proto.errors import RemoteError
@@ -57,7 +58,7 @@ def _bot(message: Message) -> Bot:
 
 async def _next(message: Message, db: Db, text: str, markup: InlineKeyboardMarkup) -> None:
     """Следующий шаг мастера после ввода: приглашение и ввод прочь, шаг — новым сообщением."""
-    await show.cleanup_content(_bot(message), db, message.chat.id)
+    await show.cleanup_content(_bot(message), db, Place.of(message))
     await show.send_menu(message, db, text, markup)
 
 
@@ -151,12 +152,12 @@ async def _stale(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, An
         await cb.answer()
         return
     await cb.answer(toast_cap(words.STALE_DIALOG), show_alert=True)
-    bot, chat, mid = show.origin(cb)
-    if await db.run(nav.live, chat) != mid:
-        await show.dim(bot, chat, mid)          # живое меню погасит показ главной — второй раз не трогать
-    parts = await screens.render("main", 0, ctx, chat_id=chat, state=state, db=db)
+    bot, place, mid = show.origin(cb)
+    if await db.run(nav.live, place) != mid:
+        await show.dim(bot, place.chat, mid)          # живое меню погасит показ главной — второй раз не трогать
+    parts = await screens.render("main", 0, ctx, place=place, state=state, db=db)
     if parts is not None:
-        await show.send_menu_to(bot, db, chat, *parts)
+        await show.send_menu_to(bot, db, place, *parts)
 
 
 async def on_period(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContext, db: Db, link: Link,
@@ -187,7 +188,7 @@ async def on_period(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
         await dialog.reopen(state, data, kb.CREATE)       # срыв иного рода — диалог тоже жив, слова — входа
         raise
     await dialog.settle(state, data, {MADE: int(p.id)})     # мастер кончился, взятие помнится до выпуска
-    bot, chat, _ = show.origin(cb)
+    bot, place, _ = show.origin(cb)
     try:
         shown = await invite.issue(link, clock, port, bot, p, new=True)
     except RemoteError:
@@ -206,7 +207,7 @@ async def on_period(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
     await state.clear()
     await cb.answer()
     await show.drop_message(cb, db)
-    await show.send_menu_to(bot, db, chat, *shown)
+    await show.send_menu_to(bot, db, place, *shown)
 
 
 def make_router() -> Router:

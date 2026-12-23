@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 
+from awgbot.bot.place import Place
 from awgbot.bot.store import content, live, meta, nav, part, report, schema, sent
 from awgbot.bot.store.db import open_db
 from awgbot.bot.store.sent import Row
@@ -23,9 +24,9 @@ T2 = "2026-11-05T14:10:00+03:00"
 def _fill(d) -> None:
     for chat, menus in ((77, (10, 11, 12)), (78, (20,))):
         for m in menus:
-            nav.touch(d, chat, m)
-    content.add(d, 77, 13)
-    content.add(d, 77, 14)
+            nav.touch(d, Place(chat), m)
+    content.add(d, Place(77), 13)
+    content.add(d, Place(77), 14)
     live.bind(d, "fleet:5", 77, 30, AT)
     live.bind(d, "join:2:9", 78, 31, AT)
     report.turn(d, 77, 40, T1)
@@ -43,9 +44,9 @@ def test_the_part_brings_menus_history_and_service_messages_only(db, tmp_path):
     other = open_db(tmp_path / "other")
     try:
         assert part.load(other, data, BOT).why == ""
-        assert (nav.live(other, 77), nav.live(other, 78)) == (12, 20)
-        assert nav.pop_history(other, 77) == [10, 11, 12]
-        assert content.pop(other, 77) == [13, 14]
+        assert (nav.live(other, Place(77)), nav.live(other, Place(78))) == (12, 20)
+        assert nav.pop_history(other, Place(77)) == [10, 11, 12]
+        assert content.pop(other, Place(77)) == [13, 14]
         # живые записи, окна итогов и отметка момента чата остаются за хостом, где их вели
         assert (live.of(other, "fleet:5", 77), live.of(other, "join:2:9", 78)) == (None, None)
         assert report.windows(other) == []
@@ -69,12 +70,12 @@ def test_the_own_part_replaces_what_was_there(db, tmp_path):
     _fill(db)
     other = open_db(tmp_path / "other")
     try:
-        nav.touch(other, 99, 500)
-        content.add(other, 99, 501)
+        nav.touch(other, Place(99), 500)
+        content.add(other, Place(99), 501)
         live.bind(other, "q:link", 99, 502, AT)
         report.turn(other, 99, 503, T2)
         part.load(other, part.export(db, BOT), BOT)
-        assert nav.live(other, 99) is None and nav.pop_history(other, 99) == [] and content.pop(other, 99) == []
+        assert nav.live(other, Place(99)) is None and nav.pop_history(other, Place(99)) == [] and content.pop(other, Place(99)) == []
         # живые записи и окна текущего хоста приём не трогает
         assert live.of(other, "q:link", 99) == 502 and report.windows(other) == [(99, 503)]
         assert _table(other, "SELECT key FROM ui_meta WHERE key LIKE 'report:%'") == [(f"{meta.REPORT}:99",)]
@@ -86,7 +87,7 @@ def test_a_part_of_another_bot_lays_nothing(db, tmp_path):
     _fill(db)
     other = open_db(tmp_path / "other")
     try:
-        nav.touch(other, 77, 500)
+        nav.touch(other, Place(77), 500)
         before = part.export(other, BOT)
         assert part.load(other, part.export(db, BOT), 1).why == ""
         assert part.export(other, BOT) == before
@@ -123,9 +124,9 @@ def test_the_same_part_is_not_applied_twice(db, tmp_path):
     other = open_db(tmp_path / "other")
     try:
         assert part.load(other, data, BOT).why == ""
-        nav.touch(other, 77, 600)                               # показ после приёма
+        nav.touch(other, Place(77), 600)                               # показ после приёма
         assert part.load(other, data, BOT).why == ""
-        assert nav.live(other, 77) == 600
+        assert nav.live(other, Place(77)) == 600
     finally:
         other.close()
 

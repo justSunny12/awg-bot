@@ -21,6 +21,7 @@ from aiogram.types import Message
 
 from awgbot.agent.identity import api as identity_api
 from awgbot.bot import middleware
+from awgbot.bot.place import Place
 from awgbot.bot.store import meta, nav
 from awgbot.proto.errors import RemoteError
 from awgbot.render import chat as words
@@ -271,7 +272,7 @@ async def test_a_silent_agent_gets_one_line_a_minute_per_chat_and_a_toast_per_pr
         s.t += middleware.QUIET_S
         await s.feed(s.says(UID, "/start"))
         assert s.tg.names()[-1] == "sendMessage"
-        assert nav.live(s.db, UID) is None and meta.zone(s.db) is None, "отказ тронул хранилище"
+        assert nav.live(s.db, Place(UID)) is None and meta.zone(s.db) is None, "отказ тронул хранилище"
 
 
 async def test_a_silent_agent_keeps_quiet_on_plain_text_of_someone_not_in_the_cache(sockdir):

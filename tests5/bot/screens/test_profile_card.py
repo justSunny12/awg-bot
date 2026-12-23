@@ -18,6 +18,7 @@ from typing import Awaitable, Callable
 import pytest
 
 from awgbot.agent.devices import api as devices_api
+from awgbot.bot.place import Place
 from awgbot.bot.store import content
 from awgbot.proto.types import WgKey, WgPriv
 from awgbot.render import device_label
@@ -206,7 +207,7 @@ async def test_a_link_of_a_kind_without_a_screen_clears_the_service_and_sends_th
         await s.bot.say(ADMIN, "/start")
         await s.bot.deliver()
         served = await s.bot.bot.send_message(ADMIN, "x")
-        await s.bot.db.run(content.add, ADMIN, served.message_id)
+        await s.bot.db.run(content.add, Place(ADMIN), served.message_id)
         tape = Tape(s.bot.tg, ADMIN, PEERS)
         cmd = s.bot.message(ADMIN, f"/start {payload}")
         tape.step(f"> /start {payload}", person=cmd.message_id)

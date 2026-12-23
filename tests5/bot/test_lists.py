@@ -20,6 +20,7 @@ import pytest
 from awgbot.bot import lists, paging, ui
 from awgbot.bot.callbacks import FriendCB, ListCB, Menu, PageCB
 from awgbot.bot.lists import router as lists_router
+from awgbot.bot.place import Place
 from awgbot.bot.roles import MAIN
 from awgbot.bot.store import nav, open_store
 from awgbot.render import chat as words
@@ -72,7 +73,7 @@ def buttons(parts) -> list[str]:
 
 
 async def pages_of(name: str, **kw: Any) -> list[str]:
-    first = await lists.render(name, role="admin", br=MAIN, chat=CH, **kw)
+    first = await lists.render(name, role="admin", br=MAIN, place=Place(CH), **kw)
     assert first is not None
     total = 1
     for data in buttons(first):
@@ -80,7 +81,7 @@ async def pages_of(name: str, **kw: Any) -> list[str]:
             total = max(total, PageCB.unpack(data).page + 1)
     out = []
     for p in range(total + 1):
-        got = await lists.render(name, role="admin", br=MAIN, chat=CH, page=p, **kw)
+        got = await lists.render(name, role="admin", br=MAIN, place=Place(CH), page=p, **kw)
         assert got is not None
         if text_of(got) not in out:
             out.append(text_of(got))
@@ -137,25 +138,25 @@ async def test_a_label_last_on_a_page_moves_to_the_next_page():
 async def test_an_anchor_opens_the_page_of_its_group_and_is_remembered():
     view = groups([40, 40, 5])
     kind("anc", view, anchored=True)
-    got = await lists.render("anc", role="admin", br=MAIN, chat=CH, ref=3, anchor=3)
+    got = await lists.render("anc", role="admin", br=MAIN, place=Place(CH), ref=3, anchor=3)
     assert got is not None and "group2" in body(text_of(got))
-    remembered = paging.page_of(CH, lists.screen_name("anc"), 3)
+    remembered = paging.page_of(Place(CH), lists.screen_name("anc"), 3)
     assert remembered > 0
-    again = await lists.render("anc", role="admin", br=MAIN, chat=CH, ref=3, page=remembered)
+    again = await lists.render("anc", role="admin", br=MAIN, place=Place(CH), ref=3, page=remembered)
     assert again is not None and text_of(again) == text_of(got)
 
 
 async def test_an_anchor_outside_the_groups_keeps_the_page_from_memory():
     kind("out", groups([40, 40]), anchored=True)
-    at_page = await lists.render("out", role="admin", br=MAIN, chat=CH, ref=9, page=1)
-    got = await lists.render("out", role="admin", br=MAIN, chat=CH, ref=9, page=1, anchor=9)
+    at_page = await lists.render("out", role="admin", br=MAIN, place=Place(CH), ref=9, page=1)
+    got = await lists.render("out", role="admin", br=MAIN, place=Place(CH), ref=9, page=1, anchor=9)
     assert at_page is not None and got is not None and text_of(got) == text_of(at_page)
-    assert paging.page_of(CH, lists.screen_name("out"), 9) == 0
+    assert paging.page_of(Place(CH), lists.screen_name("out"), 9) == 0
 
 
 async def test_an_empty_kind_shows_its_empty_text_and_the_way_back():
     kind("none", lists.View(title="📋 Nothing", empty="EMPTY", back=ui.back("set:x")))
-    got = await lists.render("none", role="admin", br=MAIN, chat=CH)
+    got = await lists.render("none", role="admin", br=MAIN, place=Place(CH))
     assert got is not None and text_of(got) == "EMPTY" and buttons(got) == ["set:x"]
     assert got[1].inline_keyboard[0][0].text == words.BACK
 
@@ -163,9 +164,9 @@ async def test_an_empty_kind_shows_its_empty_text_and_the_way_back():
 async def test_the_head_carries_count_page_label_and_now_only_for_a_live_kind_opened_with_the_mark():
     kind("live", groups([50]))
     kind("dead", lists.View(title="📋 Snap", rows=["a"] * 3, live=False, at="AT", count="3"))
-    marked = await lists.render("live", role="admin", br=MAIN, chat=CH, new=True)
-    plain = await lists.render("live", role="admin", br=MAIN, chat=CH)
-    snap = await lists.render("dead", role="admin", br=MAIN, chat=CH, new=True)
+    marked = await lists.render("live", role="admin", br=MAIN, place=Place(CH), new=True)
+    plain = await lists.render("live", role="admin", br=MAIN, place=Place(CH))
+    snap = await lists.render("dead", role="admin", br=MAIN, place=Place(CH), new=True)
     assert marked is not None and plain is not None and snap is not None
     head = text_of(marked).split("\n", 1)[0]
     assert "50" in head and page_label(0, 2) in head and NOW in head
@@ -176,7 +177,7 @@ async def test_the_head_carries_count_page_label_and_now_only_for_a_live_kind_op
 
 async def test_paging_buttons_redraw_the_list_with_the_same_list_press():
     kind("nav", groups([60]))
-    got = await lists.render("nav", role="admin", br=MAIN, chat=CH, ref=0, new=True)
+    got = await lists.render("nav", role="admin", br=MAIN, place=Place(CH), ref=0, new=True)
     assert got is not None
     pg = [PageCB.unpack(d) for d in buttons(got) if d.startswith("pg|")]
     assert [p.page for p in pg] == [1] and pg[0].screen == lists.screen_name("nav")
@@ -187,7 +188,7 @@ async def test_paging_buttons_redraw_the_list_with_the_same_list_press():
                                             ("invited", MAIN, FriendCB(action="refresh").pack())])
 async def test_without_its_own_way_back_a_kind_leads_to_the_main_of_the_viewer(role, br, menu):
     kind("menu", lists.View(title="📋 M", rows=["a"]), roles=(role,))
-    got = await lists.render("menu", role=role, br=br, chat=CH)
+    got = await lists.render("menu", role=role, br=br, place=Place(CH))
     assert got is not None and buttons(got) == [menu]
     assert got[1].inline_keyboard[0][0].text == words.TO_MENU
 
@@ -196,13 +197,13 @@ async def test_a_failing_builder_gives_no_screen():
     async def boom(ref: int, key: str, chat: int, **ctx: Any) -> lists.View:
         raise RuntimeError("x")
     lists.register(lists.Kind("boom", "*", ("admin",), boom))
-    assert await lists.render("boom", role="admin", br=MAIN, chat=CH) is None
+    assert await lists.render("boom", role="admin", br=MAIN, place=Place(CH)) is None
 
 
 async def test_the_builder_gets_the_update_data():
     seen: list[dict[str, Any]] = []
     kind("ctx", lists.View(title="📋 C", rows=["a"]), seen=seen)
-    await lists.render("ctx", role="admin", br=MAIN, chat=CH, ref=4, key="k", db="DB", clock="CLOCK")
+    await lists.render("ctx", role="admin", br=MAIN, place=Place(CH), ref=4, key="k", db="DB", clock="CLOCK")
     assert seen == [{"ref": 4, "key": "k", "chat": CH, "role": "admin", "br": MAIN, "db": "DB", "clock": "CLOCK"}]
 
 
@@ -212,13 +213,13 @@ async def test_a_list_press_draws_the_page_from_memory_in_place_and_makes_it_the
     bot, tg = telegram()
     kind("press", groups([60]))
     old = tg.post(CH, "old", ui.rows(("a", "a")))
-    await db.run(nav.touch, CH, old)
+    await db.run(nav.touch, Place(CH), old)
     mid = tg.post(CH, "src", ui.rows(("b", "b")))
-    paging.remember(CH, lists.screen_name("press"), 0, 1)
+    paging.remember(Place(CH), lists.screen_name("press"), 0, 1)
     data = ListCB(kind="press").pack()
     await lists_router.list_screen(tg.press(CH, mid, data), ListCB.unpack(data), db=db, br=MAIN, role="admin")
     assert page_label(1, 3) in tg.chats[CH][mid]["text"]
-    assert await db.run(nav.live, CH) == mid and tg.alive(CH) == [mid]
+    assert await db.run(nav.live, Place(CH)) == mid and tg.alive(CH) == [mid]
     assert tg.names()[-1] == "answerCallbackQuery"
 
 
@@ -237,23 +238,23 @@ async def test_open_link_without_the_mark_draws_in_place_of_the_live_menu_from_t
     bot, tg = telegram()
     kind("lnk", groups([60]))
     live = tg.post(CH, "menu", ui.rows(("a", "a")))
-    await db.run(nav.touch, CH, live)
-    paging.remember(CH, lists.screen_name("lnk"), 0, 1)
+    await db.run(nav.touch, Place(CH), live)
+    paging.remember(Place(CH), lists.screen_name("lnk"), 0, 1)
     cmd = tg.says(CH, "/start list-lnk")
     assert await lists.open_link(cmd, db, Link(kind="lnk"), role="admin", br=MAIN) is True
     assert not tg.has(CH, cmd.message_id)
-    assert page_label(0, 3) in tg.chats[CH][live]["text"] and await db.run(nav.live, CH) == live
-    assert paging.page_of(CH, lists.screen_name("lnk")) == 0
+    assert page_label(0, 3) in tg.chats[CH][live]["text"] and await db.run(nav.live, Place(CH)) == live
+    assert paging.page_of(Place(CH), lists.screen_name("lnk")) == 0
 
 
 async def test_open_link_with_the_mark_sends_a_new_message_below(db):
     bot, tg = telegram()
     kind("lnkn", groups([3]))
     live = tg.post(CH, "menu", ui.rows(("a", "a")))
-    await db.run(nav.touch, CH, live)
+    await db.run(nav.touch, Place(CH), live)
     cmd = tg.says(CH, "/start list-lnkn-n")
     assert await lists.open_link(cmd, db, Link(kind="lnkn", new=True), role="admin", br=MAIN) is True
-    fresh = await db.run(nav.live, CH)
+    fresh = await db.run(nav.live, Place(CH))
     assert fresh not in (None, live) and tg.chats[CH][live]["text"] == "menu"
     assert tg.alive(CH) == [fresh], "прежнее меню не погасло"
 

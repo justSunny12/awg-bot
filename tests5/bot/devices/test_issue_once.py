@@ -18,6 +18,7 @@ from aiogram.types import Update
 
 from awgbot.agent.configs.model import Config
 from awgbot.bot import qr
+from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav
 from awgbot.render import chat
 from tests5.bot._agent import LIMIT_S, sockdir, until  # noqa: F401 — фикстура
@@ -68,7 +69,7 @@ async def test_to_menu_under_the_qr_or_the_file_deletes_it_and_the_main_comes_an
         assert s.tg.names() == ["answerCallbackQuery", "deleteMessage", "sendMessage"]
         assert sent(s, "deleteMessage")[0].message_id == mid
         assert sent(s, "sendMessage")[0].text == "main admin"
-        assert await s.db.run(nav.live, UID) == LINK and await s.db.run(content.pop, UID) == []
+        assert await s.db.run(nav.live, Place(UID)) == LINK and await s.db.run(content.pop, Place(UID)) == []
 
 
 async def test_an_undeletable_qr_goes_dim_and_the_main_comes_anew(sockdir, mains):
@@ -81,7 +82,7 @@ async def test_an_undeletable_qr_goes_dim_and_the_main_comes_anew(sockdir, mains
         assert s.tg.names() == ["answerCallbackQuery", "deleteMessage", "editMessageReplyMarkup", "sendMessage"]
         dim = sent(s, "editMessageReplyMarkup")[0]
         assert dim.message_id == QR and dim.reply_markup is None
-        assert await s.db.run(nav.live, UID) == LINK
+        assert await s.db.run(nav.live, Place(UID)) == LINK
 
 
 async def test_to_menu_under_the_link_edits_it_into_the_main_as_before(sockdir, mains):

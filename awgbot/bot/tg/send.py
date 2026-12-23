@@ -35,6 +35,8 @@ from aiogram.exceptions import (
 )
 from aiogram.types import InlineKeyboardMarkup, InputFile, LinkPreviewOptions, Message
 
+from awgbot.bot.place import Place
+
 from .pace import NET_HIGH_S, Backoff, Pace
 
 log = logging.getLogger("awgbot.bot.tg")
@@ -131,22 +133,22 @@ def _number(result: Any, fallback: int | None) -> int | None:
     return result.message_id if isinstance(result, Message) else fallback
 
 
-async def send(bot: Bot, chat: int, text: str, markup: InlineKeyboardMarkup | None, *,
+async def send(bot: Bot, place: Place, text: str, markup: InlineKeyboardMarkup | None, *,
                silent: bool, pace: Pace) -> Sent:
-    """Новое сообщение в чат; `silent` — без звука, как решила очередь (сам `send` звук не выбирает)."""
-    result, refused = await _request(pace, chat, "sendMessage", lambda: bot.send_message(
-        chat, text, reply_markup=markup, disable_notification=silent, link_preview_options=_NO_PREVIEW))
+    """Новое сообщение на место `place`; `silent` — без звука, как решила очередь (сам `send` звук не выбирает)."""
+    result, refused = await _request(pace, place.chat, "sendMessage", lambda: bot.send_message(
+        place.chat, text, message_thread_id=place.thread, reply_markup=markup, disable_notification=silent, link_preview_options=_NO_PREVIEW))
     return refused or Sent("ok", message=_number(result, None))
 
 
-async def persist(bot: Bot, chat: int, text: str, markup: InlineKeyboardMarkup | None, *, pace: Pace) -> Sent:
+async def persist(bot: Bot, place: Place, text: str, markup: InlineKeyboardMarkup | None, *, pace: Pace) -> Sent:
     """Сообщение, которое второй раз не собрать (код, показанный один раз): Telegram недоступен или просит паузу —
     повтор с отступом, до `PERSIST_TRIES` попыток. Повтор после потерянного ответа может дать второе такое же
     сообщение — это лучше, чем ни одного. Отказ самого чата — без повторов."""
     backoff = Backoff()
     left = PERSIST_TRIES
     while True:
-        sent = await send(bot, chat, text, markup, silent=False, pace=pace)
+        sent = await send(bot, place, text, markup, silent=False, pace=pace)
         left -= 1
         if sent.outcome not in ("network", "later") or not left:
             return sent
@@ -164,9 +166,9 @@ async def edit(bot: Bot, chat: int, message: int, text: str, markup: InlineKeybo
 _WORSE: Final[dict[str, int]] = {"network": 2, "markup": 1}
 
 
-async def documents(bot: Bot, chat: int, files: Sequence[InputFile], caption: str, *,
+async def documents(bot: Bot, place: Place, files: Sequence[InputFile], caption: str, *,
                     silent: bool, pace: Pace) -> Sent:
-    """Файлы в чат по одному, подпись — у каждого (как резервная копия 4.2.0). Дошёл хоть один — `ok` с номером
+    """Файлы на место `place` по одному, подпись — у каждого (как резервная копия 4.2.0). Дошёл хоть один — `ok` с номером
     первого дошедшего; ни одного — худший отказ: сеть (событие ждёт), затем прочее. Пауза Telegram (`later`)
     прекращает перебор: следующий файл попал бы под тот же запрет и продлил его; итог — `ok`, если что-то уже
     дошло, иначе этот `later`.
@@ -177,8 +179,9 @@ async def documents(bot: Bot, chat: int, files: Sequence[InputFile], caption: st
     delivered = False
     worst: Sent | None = None
     for file in files:
-        result, refused = await _request(pace, chat, "sendDocument", functools.partial(
-            bot.send_document, chat, file, caption=caption or None, disable_notification=silent))
+        result, refused = await _request(pace, place.chat, "sendDocument", functools.partial(
+            bot.send_document, place.chat, file, message_thread_id=place.thread, caption=caption or None,
+            disable_notification=silent))
         if refused is None:
             if not delivered:
                 first = _number(result, None)

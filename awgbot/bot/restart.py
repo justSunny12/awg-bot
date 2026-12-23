@@ -17,14 +17,15 @@ from aiogram import Bot
 
 from awgbot.bot.agent import acting
 from awgbot.bot.live import UNEDITED
+from awgbot.bot.place import Place
 from awgbot.bot.store import Db, meta
 from awgbot.bot.tg import pace as tg_pace
 from awgbot.render import chat as words
 
 log = logging.getLogger("awgbot.bot.restart")
 
-# главная роли новым сообщением в чат: её даёт сборка процесса (экран главной)
-Panel = Callable[[Bot, int], Awaitable[None]]
+# главная роли новым сообщением на место: её даёт сборка процесса (экран главной)
+Panel = Callable[[Bot, Place], Awaitable[None]]
 
 
 async def promise(db: Db, chat: int, message: int) -> None:
@@ -45,7 +46,7 @@ async def fulfil(bot: Bot, db: Db, panel: Panel, *, pace: tg_pace.Pace | None = 
     except UNEDITED as e:
         log.info("restart: обещание в чате %d не исправлено (%s) — главная всё равно", chat, type(e).__name__)
     with acting(f"telegram:{chat}"):
-        await panel(bot, chat)
+        await panel(bot, Place(chat))
     return chat
 
 

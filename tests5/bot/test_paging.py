@@ -19,6 +19,7 @@ from aiogram.types import CallbackQuery
 from awgbot.bot import paging, routers, ui
 from awgbot.bot.callbacks import Menu, PageCB
 from awgbot.bot.keyboards import common as kbm
+from awgbot.bot.place import Place
 from awgbot.render import chat
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._chat import telegram
@@ -175,7 +176,7 @@ def _dispatcher(answers: bool = False) -> tuple[Dispatcher, list[tuple[int, int]
     @screen.callback_query(Menu.filter(F.action == "clients"))
     async def clients(cb: CallbackQuery) -> None:
         assert cb.message is not None
-        page = paging.page_of(cb.message.chat.id, "clients", 5)
+        page = paging.page_of(Place(cb.message.chat.id), "clients", 5)
         drawn.append((cb.message.chat.id, page))
         await cb.message.edit_text(f"page {page}")                  # type: ignore[union-attr]
         if answers:
@@ -202,10 +203,10 @@ async def test_the_page_is_kept_per_chat_screen_and_ref():
     dp, _ = _dispatcher()
     mid = tg.post(CHAT)
     await dp.feed_update(bot, tg.update(CHAT, mid, PageCB(screen="clients", ref=5, page=3).pack()))
-    assert paging.page_of(CHAT, "clients", 5) == 3
-    assert paging.page_of(CHAT + 1, "clients", 5) == 0, "страница одного чата досталась другому"
-    assert paging.page_of(CHAT, "clients", 6) == 0, "страница профиля 5 досталась профилю 6"
-    assert paging.page_of(CHAT, "devices", 5) == 0
+    assert paging.page_of(Place(CHAT), "clients", 5) == 3
+    assert paging.page_of(Place(CHAT + 1), "clients", 5) == 0, "страница одного чата досталась другому"
+    assert paging.page_of(Place(CHAT), "clients", 6) == 0, "страница профиля 5 досталась профилю 6"
+    assert paging.page_of(Place(CHAT), "devices", 5) == 0
 
 
 async def test_a_page_button_without_a_screen_only_remembers_the_page():
@@ -213,7 +214,7 @@ async def test_a_page_button_without_a_screen_only_remembers_the_page():
     dp, drawn = _dispatcher()
     mid = tg.post(CHAT)
     await dp.feed_update(bot, tg.update(CHAT, mid, PageCB(screen="clients", ref=5, page=3).pack()))
-    assert drawn == [] and paging.page_of(CHAT, "clients", 5) == 3
+    assert drawn == [] and paging.page_of(Place(CHAT), "clients", 5) == 3
     assert tg.names() == ["answerCallbackQuery"]
 
 
@@ -250,15 +251,15 @@ async def test_forward_from_the_last_page_stays_on_the_last():
 
 def test_page_memory_of_an_unknown_chat_or_list_is_the_first():
     """Перезапуск теряет страницы: незнакомый чат, список, параметр или None вместо чата — первая страница."""
-    paging.remember(CHAT, "clidevs", 5, 3)
-    assert paging.page_of(CHAT, "clidevs", 5) == 3
+    paging.remember(Place(CHAT), "clidevs", 5, 3)
+    assert paging.page_of(Place(CHAT), "clidevs", 5) == 3
     assert paging.page_of(None, "clidevs", 5) == 0
-    paging.remember(CHAT, "clients", 0, -4)
-    assert paging.page_of(CHAT, "clients") == 0, "отрицательная страница запомнена как есть"
-    paging.forget(CHAT, "clidevs", 5)
-    assert paging.page_of(CHAT, "clidevs", 5) == 0 and paging._pages == {(CHAT, "clients", 0): 0}
-    paging.forget(CHAT, "nothing", 777)
-    assert (CHAT, "nothing", 777) not in paging._pages, "сброс завёл запись"
+    paging.remember(Place(CHAT), "clients", 0, -4)
+    assert paging.page_of(Place(CHAT), "clients") == 0, "отрицательная страница запомнена как есть"
+    paging.forget(Place(CHAT), "clidevs", 5)
+    assert paging.page_of(Place(CHAT), "clidevs", 5) == 0 and paging._pages == {(Place(CHAT), "clients", 0): 0}
+    paging.forget(Place(CHAT), "nothing", 777)
+    assert (Place(CHAT), "nothing", 777) not in paging._pages, "сброс завёл запись"
 
 
 async def test_the_role_dispatcher_turns_pages_before_the_stale_button(sockdir):
@@ -269,8 +270,8 @@ async def test_the_role_dispatcher_turns_pages_before_the_stale_button(sockdir):
                                      gate=s.gate)
         assert [r.name for r in dp.sub_routers][:3] == ["paging", "lists", "hide"]
         await dp.feed_update(s.bot, s.presses(7, PageCB(screen="clients", page=2).pack(), mid=601))
-        assert paging.page_of(7, "clients") == 2 and s.main == []
+        assert paging.page_of(Place(7), "clients") == 2 and s.main == []
         await dp.feed_update(s.bot, s.presses(7, PageCB(screen="clients", page=3, back="m:legacy:1").pack(), mid=602))
-        assert paging.page_of(7, "clients") == 3
+        assert paging.page_of(Place(7), "clients") == 3
         assert len(s.main) == 1, "колбэк экрана не дошёл до диспетчера заново"
         assert s.whoami_calls() == 1

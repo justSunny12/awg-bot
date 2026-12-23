@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from aiogram import Bot
 
+from awgbot.bot.place import Place
 from awgbot.bot.tg import pace as tg_pace
 from awgbot.bot.tg.pace import NET_HIGH_S, NET_LOW_S, Backoff, Pace, of
 from awgbot.bot.tg.send import Sent, send
@@ -191,7 +192,7 @@ async def test_a_too_many_requests_amid_a_batch_keeps_the_window_and_delivers_al
     msg = {"message_id": 1, "date": 0, "chat": {"id": 1, "type": "private"}, "text": "x"}
     tg = Tg().on("sendMessage", ok(msg), ok(msg), retry(2), ok(msg))
     bot = Bot(TOKEN, session=tg)
-    out = await clk.run(pace.window(range(10), lambda c: send(bot, c, "x", None, silent=False, pace=pace)))
+    out = await clk.run(pace.window(range(10), lambda c: send(bot, Place(c), "x", None, silent=False, pace=pace)))
     assert all(isinstance(s, Sent) and s.done for s in out) and len(out) == 10
     assert tg.names() == ["sendMessage"] * 11
 

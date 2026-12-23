@@ -3,7 +3,7 @@
 Главная — по слову маршрута входа (`admin`, `client`, `invited`): таблица
 `MAINS` держит сборщик главной на слово, строку дописывает раздел роли. Слова без строки главной не получают:
 `/start` им — тишина, устаревшая кнопка только гаснет. Сборщик — `async main(**ctx) -> (текст, клавиатура) |
-None`; `ctx` — данные обновления (`who`, `role`, `clock`, `db`, `link`, `br`, …) и `chat_id`. Он же — вид `main`
+None`; `ctx` — данные обновления (`who`, `role`, `clock`, `db`, `link`, `br`, …) и место показа `place`. Он же — вид `main`
 реестра экранов: туда возвращается ввод, у которого экрана-контекста нет.
 
 `/start` знакомого — «начать заново»: память диалога, все прошлые меню и служебные сообщения прочь, главная
@@ -48,6 +48,7 @@ from awgbot.bot.handlers.admin import panel as admin_panel
 from awgbot.bot.handlers.client import main as client_main
 from awgbot.bot.keyboards import client as client_kb
 from awgbot.bot.middleware import ACTIVATION, ADMIN, CLIENT, INVITED, Gate, route
+from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Max, Min
@@ -95,14 +96,14 @@ async def _main_screen(ref: int, **ctx: Any) -> screens.Parts | None:
 screens.register("main", _main_screen)
 
 
-async def show_main(bot: Bot, chat: int, /, **data: Any) -> None:
-    """Главная роли новым сообщением в чат (прежнее живое меню гаснет). `data` — данные обновления как есть
+async def show_main(bot: Bot, place: Place, /, **data: Any) -> None:
+    """Главная роли новым сообщением на место `place` (прежнее живое меню гаснет). `data` — данные обновления как есть
     (служебные имена снимает `screens.context`); у слова без главной — ничего."""
-    parts = await render_main(**screens.context(data, chat_id=chat))
+    parts = await render_main(**screens.context(data, place=place))
     if parts is None:
         return
     db: Db = data["db"]
-    await show.send_menu_to(bot, db, chat, *parts)
+    await show.send_menu_to(bot, db, place, *parts)
 
 
 def _bot_of(message: Message) -> Bot:
@@ -127,15 +128,15 @@ async def _open(message: Message, payload: str, db: Db, data: dict[str, Any]) ->
             return True
         # ссылка своя, а экрана нет: команда уже убрана, служебное — тоже, главная новым меню (прежнее гаснет);
         # история меню остаётся — стирает её только «начать заново»
-        bot = _bot_of(message)
-        await show.cleanup_content(bot, db, message.chat.id)
-        await show_main(bot, message.chat.id, db=db, **data)
+        bot, place = _bot_of(message), Place.of(message)
+        await show.cleanup_content(bot, db, place)
+        await show_main(bot, place, db=db, **data)
         return True
     measure = _REFRESH.get(_key(data))
     if payload != links.REFRESH or measure is None:
         return False
     await measure(data["link"])
-    parts = await render_main(**screens.context(data, chat_id=message.chat.id, db=db))
+    parts = await render_main(**screens.context(data, place=Place.of(message), db=db))
     if parts is None:
         return False
     await show.forget_secret(message)
@@ -152,10 +153,10 @@ async def on_start(message: Message, state: FSMContext, db: Db, command: Command
     payload = ((command.args if command is not None else "") or "").strip()
     if payload and await _open(message, payload, db, {**data, "state": state}):
         return
-    bot, chat = _bot_of(message), message.chat.id
-    await show.purge_menus(bot, db, chat)
-    await show.cleanup_content(bot, db, chat)
-    await show_main(bot, chat, state=state, db=db, **data)
+    bot, place = _bot_of(message), Place.of(message)
+    await show.purge_menus(bot, db, place)
+    await show.cleanup_content(bot, db, place)
+    await show_main(bot, place, state=state, db=db, **data)
 
 
 async def on_start_stranger(message: Message, state: FSMContext, command: CommandObject, **data: Any) -> None:
@@ -197,12 +198,12 @@ async def _claim(message: Message, code: str, *, link: Link, gate: Gate, actor: 
     gate.forget(actor)
     db: Db = data["db"]
     if claimed.purpose == "profile":
-        await show.send_menu_to(bot, db, message.chat.id, words.ACTIVATION_OK_HELP, client_kb.help_menu(initial=True))
+        await show.send_menu_to(bot, db, Place.of(message), words.ACTIVATION_OK_HELP, client_kb.help_menu(initial=True))
         return
     if claimed.purpose == "holder" and claimed.target is not None:
         # цель кода передачи — устройство: его имя приветствие и называет
         device = await link.of(devices_api.Api, "devices").get(claimed.target)
-        await show.send_menu_to(bot, db, message.chat.id, holder_words.greeting(device.name),
+        await show.send_menu_to(bot, db, Place.of(message), holder_words.greeting(device.name),
                                 client_kb.help_menu(initial=True, guest=True))
         return
     who = await link.of(access_api.Api, "access").whoami()
@@ -210,7 +211,7 @@ async def _claim(message: Message, code: str, *, link: Link, gate: Gate, actor: 
     if word is None:
         return
     data.update(who=who, role=word)
-    await show_main(bot, message.chat.id, link=link, gate=gate, actor=actor, **data)
+    await show_main(bot, Place.of(message), link=link, gate=gate, actor=actor, **data)
 
 
 def _no_text(cb: CallbackQuery) -> bool:
@@ -226,14 +227,14 @@ async def _main_in_place(cb: CallbackQuery, state: FSMContext, db: Db, data: dic
     await state.clear()
     if answer_first:
         await cb.answer()                              # спиннер гаснет сразу, сборка главной — чтения агента
-    bot, chat, mid = show.origin(cb)
-    parts = await render_main(**screens.context(data, chat_id=chat, state=state, db=db))
+    bot, place, mid = show.origin(cb)
+    parts = await render_main(**screens.context(data, place=place, state=state, db=db))
     if parts is not None:
-        held = await show.cleanup_content(bot, db, chat, keep=mid)    # сообщение под кнопкой становится главной
+        held = await show.cleanup_content(bot, db, place, keep=mid)    # сообщение под кнопкой становится главной
         if mid in held and _no_text(cb):
             # правка текстом у QR и файла не пройдёт: без удаления ключ остался бы в чате без кнопок
             await show.drop_pressed(cb, db)
-            await show.send_menu_to(bot, db, chat, *parts)
+            await show.send_menu_to(bot, db, place, *parts)
         else:
             await show.edit_nav(cb, db, *parts)
     if not answer_first:

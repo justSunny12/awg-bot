@@ -175,7 +175,7 @@ async def test_a_period_button_without_the_dialog_or_of_another_profile_is_stale
         assert sub.calls_of("dates_put") == []
         # ответ устаревшей кнопки каркаса: всплывашка и главная новым сообщением — на оба нажатия
         assert [m.text for m in s.tg.sent if m.__api_method__ == "answerCallbackQuery"] == [chat.STALE_MENU]
-        assert [c for c, _ in s.main] == [UID, UID]
+        assert [p.chat for p, _ in s.main] == [UID, UID]
 
 
 async def test_the_extension_takes_the_remainder_from_the_button_and_notify_from_the_toggle(sockdir):

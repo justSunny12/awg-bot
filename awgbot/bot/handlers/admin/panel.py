@@ -140,8 +140,8 @@ async def on_refresh(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) 
     """«🔄 Обновить» прежних сообщений: всплывашка сразу, замер, главная на месте сообщения под кнопкой."""
     await cb.answer(words.REFRESHING)
     await refresh(data["link"])
-    _, chat, _ = show.origin(cb)
-    await show.edit_nav(cb, db, *await render(**screens.context(data, chat_id=chat, state=state, db=db)))
+    _, place, _ = show.origin(cb)
+    await show.edit_nav(cb, db, *await render(**screens.context(data, place=place, state=state, db=db)))
 
 
 __all__ = ["on_refresh", "refresh", "render"]

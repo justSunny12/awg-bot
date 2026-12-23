@@ -62,7 +62,7 @@ async def issue(link: Link, clock: Clock, port: Any, bot: Bot, p: Profile, *,
 async def on_regen(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Link, clock: Clock, port: Any,
                    **_: Any) -> None:
     """«🔁 Новое приглашение»: всплывашка, нажатое прочь, приглашение новым сообщением внизу."""
-    bot, chat_id, _pressed = show.origin(cb)
+    bot, place, _pressed = show.origin(cb)
     try:
         p = await common.profile(link, callback_data.client_id)
         shown = await issue(link, clock, port, bot, p, new=False)
@@ -71,7 +71,7 @@ async def on_regen(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Lin
         return
     await cb.answer(words.REISSUED)
     await show.drop_message(cb, db)
-    await show.send_menu_to(bot, db, chat_id, *shown)
+    await show.send_menu_to(bot, db, place, *shown)
 
 
 def make_router() -> Router:

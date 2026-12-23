@@ -16,6 +16,7 @@ import pytest
 from aiogram.types import ErrorEvent
 
 from awgbot.bot import errors
+from awgbot.bot.place import Place
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.render import chat as words
 from awgbot.render.textfmt.atoms import fail, toast_cap
@@ -112,7 +113,7 @@ async def test_a_denied_press_shows_the_main_of_the_new_role_once(sockdir):
         s.act = _raising(agent("denied", why="role"))
         await s.feed(s.presses(UID, mid=555))
         assert s.whoami_calls() == 2, "кэш не сброшен"
-        assert len(s.main) == 1 and s.main[0][0] == UID and s.main[0][1]["role"] == "client"
+        assert len(s.main) == 1 and s.main[0][0] == Place(UID) and s.main[0][1]["role"] == "client"
         assert [m.__api_method__ for m in s.tg.sent] == ["answerCallbackQuery", "editMessageReplyMarkup"]
         assert s.tg.sent[0].text == words.STALE_MENU and s.tg.sent[1].reply_markup is None
 
@@ -129,7 +130,7 @@ async def test_a_denied_press_already_answered_by_the_handler_still_dims_and_sho
         s.act = act
         await s.feed(s.presses(UID, mid=555))
         assert s.tg.names() == ["answerCallbackQuery", "answerCallbackQuery", "editMessageReplyMarkup"]
-        assert len(s.main) == 1 and s.main[0][0] == UID and s.main[0][1]["role"] == "client"
+        assert len(s.main) == 1 and s.main[0][0] == Place(UID) and s.main[0][1]["role"] == "client"
 
 
 async def test_a_denied_press_of_someone_who_became_a_stranger_is_only_told_no(sockdir):
@@ -192,23 +193,23 @@ async def test_a_press_without_a_message_is_answered_as_stale_and_the_main_goes_
         assert s.got == [], "нажатие без сообщения дошло до обработчика раздела"
         assert s.tg.names() == ["answerCallbackQuery"], "гасить нечего — а гашение ушло"
         assert s.tg.sent[0].text == words.STALE_MENU
-        assert len(s.main) == 1 and s.main[0][0] == UID and s.main[0][1]["role"] == "admin"
+        assert len(s.main) == 1 and s.main[0][0] == Place(UID) and s.main[0][1]["role"] == "admin"
 
 
 async def test_a_denied_main_of_a_press_without_a_message_shows_the_main_of_the_new_role(sockdir):
     async with entry(sockdir) as s:
         s.access.answer("whoami", who(UID, "user"))
-        shown: list[tuple[int, dict]] = []
+        shown: list[tuple[Place, dict]] = []
 
-        async def main_once(bot, chat, **ctx):
-            shown.append((chat, ctx))
+        async def main_once(bot, place, **ctx):
+            shown.append((place, ctx))
             if len(shown) == 1:
                 raise agent("denied", why="role")
 
         s.gate._main = main_once
         await s.feed(s.presses(UID, form="inline"))
         assert s.whoami_calls() == 2, "кэш не сброшен"
-        assert len(shown) == 2 and shown[1][0] == UID and shown[1][1]["role"] == "client"
+        assert len(shown) == 2 and shown[1][0] == Place(UID) and shown[1][1]["role"] == "client"
         assert s.tg.names() == ["answerCallbackQuery", "answerCallbackQuery"], "человек остался без ответа"
         assert s.got == []
 

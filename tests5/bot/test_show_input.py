@@ -16,6 +16,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import screens, show
+from awgbot.bot.place import Place
 from awgbot.bot.store import nav, open_store
 from tests5.bot._chat import BOT_ID, telegram
 
@@ -71,4 +72,4 @@ async def test_a_gone_object_closes_the_dialog_and_draws_the_main_screen(db):
     assert await st.get_data() == {} and await st.get_state() is None
     assert [(name, ref) for name, ref, _ in seen] == [("main", 0)]
     assert seen[0][2]["link"] == "L" and seen[0][2]["role"] == "admin" and seen[0][2]["state"] is st
-    assert tg.chats[CH][nav.live(db, CH)]["text"] == "main" and not tg.has(CH, typed.message_id)
+    assert tg.chats[CH][nav.live(db, Place(CH))]["text"] == "main" and not tg.has(CH, typed.message_id)

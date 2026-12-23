@@ -15,6 +15,7 @@ import pytest
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import middleware, screens
+from awgbot.bot.place import Place
 
 PARTS = ("text", InlineKeyboardMarkup(inline_keyboard=[]))
 
@@ -36,8 +37,8 @@ def test_builder_gets_ref_and_context():
         return PARTS
 
     screens.register("dev", build)
-    assert asyncio.run(screens.render("dev", "5", role=middleware.ADMIN, chat_id=1)) == PARTS
-    assert seen == [(5, {"role": "admin", "chat_id": 1})]
+    assert asyncio.run(screens.render("dev", "5", role=middleware.ADMIN, place=Place(1))) == PARTS
+    assert seen == [(5, {"role": "admin", "place": Place(1)})]
 
 
 def test_builder_saying_no_is_none():

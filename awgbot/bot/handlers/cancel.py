@@ -21,15 +21,15 @@ from awgbot.bot.store import Db, content
 
 async def on_cancel(cb: CallbackQuery, callback_data: CancelCB, state: FSMContext, db: Db, **data: Any) -> None:
     await pick.clear_keep(state)
-    _, chat, mid = show.origin(cb)
-    parts = await screens.render(callback_data.kind, callback_data.ref, data, chat_id=chat, state=state, db=db)
+    _, place, mid = show.origin(cb)
+    parts = await screens.render(callback_data.kind, callback_data.ref, data, place=place, state=state, db=db)
     if parts is None:
-        parts = await screens.render("main", 0, data, chat_id=chat, db=db)
+        parts = await screens.render("main", 0, data, place=place, db=db)
     await cb.answer()
     if parts is None:
         return
     await show.edit_nav(cb, db, *parts)
-    await db.run(content.remove, chat, mid)
+    await db.run(content.remove, place.chat, mid)
 
 
 def make_router() -> Router:

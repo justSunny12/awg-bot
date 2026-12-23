@@ -27,11 +27,12 @@ from awgbot.bot.handlers.admin.devices import common
 from awgbot.bot.keyboards import device_row
 from awgbot.bot.keyboards.devices import mine as kb
 from awgbot.bot.middleware import ADMIN
+from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.render.devices import mine as words
 
 
-async def parts(link: Link, profile: int, chat: int) -> tuple[str, InlineKeyboardMarkup]:
+async def parts(link: Link, profile: int, place: Place | None) -> tuple[str, InlineKeyboardMarkup]:
     """(текст, клавиатура) своих устройств администратора (`profile` — его профиль) на запомненной странице чата."""
     devices = link.of(devices_api.Api, "devices")
     got = reads.batch_ok(await link.batch(
@@ -42,7 +43,7 @@ async def parts(link: Link, profile: int, chat: int) -> tuple[str, InlineKeyboar
     listed = await reads.devices_all(link, profile, got[1])
     rows = device_row.rows(listed, got[3], got[4], got[2])
     return (words.header_admin(len(listed), int(seat.limit)),
-            kb.mine_admin(rows, paging.page_of(chat, kb.SCREEN), can_add=seat.free))
+            kb.mine_admin(rows, paging.page_of(place, kb.SCREEN), can_add=seat.free))
 
 
 async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
@@ -50,7 +51,7 @@ async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | No
     who: Who | None = ctx.get("who")
     if who is None or who.profile is None:
         return None
-    return await parts(ctx["link"], int(who.profile), int(ctx.get("chat_id") or 0))
+    return await parts(ctx["link"], int(who.profile), ctx.get("place"))
 
 
 screens.register(common.MINE, _screen, role=ADMIN)

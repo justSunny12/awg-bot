@@ -8,6 +8,7 @@ import stat
 
 import pytest
 
+from awgbot.bot.place import Place
 from awgbot.bot.store import DEFAULT_DIR, FILE, KIND, Refused, meta, nav, open_store, schema, where
 from awgbot.bot.store.db import open_db
 from awgbot.proto import owners
@@ -88,7 +89,7 @@ def test_empty_file_is_taken_as_own_new_base(tmp_path):
     (tmp_path / FILE).write_bytes(b"")
     d = open_store(tmp_path)
     try:
-        assert nav.touch(d, 1, 2) is None
+        assert nav.touch(d, Place(1), 2) is None
     finally:
         d.close()
 

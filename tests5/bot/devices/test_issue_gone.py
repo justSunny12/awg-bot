@@ -12,6 +12,7 @@ import pytest
 from aiogram import Dispatcher
 
 from awgbot.bot import qr, routers, screens
+from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
@@ -50,7 +51,7 @@ def _dimmed(s) -> list[int]:
 
 async def _gone(s, mid: int) -> None:
     assert mid in _deleted(s) and mid not in _dimmed(s)
-    assert mid not in await s.db.run(content.pop, UID)
+    assert mid not in await s.db.run(content.pop, Place(UID))
 
 
 @pytest.mark.parametrize("payload", ["online", "online-n"])
@@ -64,7 +65,7 @@ async def test_a_start_link_to_a_screen_deletes_the_issued_qr(sockdir, online, p
         await dp.feed_update(s.bot, s.says(UID, f"/start {payload}"))
         assert [m.text for m in sent(s, "sendMessage")] == ["online"]
         await _gone(s, QR)
-        assert await s.db.run(nav.live, UID) == LINK
+        assert await s.db.run(nav.live, Place(UID)) == LINK
 
 
 async def test_a_stale_button_deletes_the_issued_qr(sockdir, mains):
@@ -83,13 +84,13 @@ async def test_a_stale_button_dims_an_open_prompt_as_before(sockdir, mains):
         await section(s, [device(PHONE)])
         dp = _real(s)
         prompt = 700                                   # приглашение к вводу на месте живого меню (`show.ask_here`)
-        await s.db.run(nav.set_live, UID, prompt)
-        await s.db.run(content.add, UID, prompt)
+        await s.db.run(nav.set_live, Place(UID), prompt)
+        await s.db.run(content.add, Place(UID), prompt)
         s.tg.sent.clear()
         await dp.feed_update(s.bot, s.presses(UID, "zz:old", mid=OTHER))
         assert [m.text for m in sent(s, "sendMessage")] == ["main admin"]
         assert prompt in _dimmed(s) and prompt not in _deleted(s)
-        assert await s.db.run(content.pop, UID) == [prompt]
+        assert await s.db.run(content.pop, Place(UID)) == [prompt]
 
 
 async def test_an_issue_from_another_message_deletes_the_earlier_qr(sockdir):
@@ -100,7 +101,7 @@ async def test_an_issue_from_another_message_deletes_the_earlier_qr(sockdir):
         await dp.feed_update(s.bot, s.presses(UID, f"d:gen_file:{PHONE}", mid=OTHER))
         assert len(sent(s, "sendDocument")) == 1
         await _gone(s, QR)
-        assert await s.db.run(nav.live, UID) == FILE
+        assert await s.db.run(nav.live, Place(UID)) == FILE
 
 
 async def test_a_start_link_edits_the_issued_link_in_place_as_before(sockdir, online):
@@ -111,4 +112,4 @@ async def test_a_start_link_edits_the_issued_link_in_place_as_before(sockdir, on
         await dp.feed_update(s.bot, s.says(UID, "/start online"))
         assert [m.message_id for m in sent(s, "editMessageText")] == [LINK]
         assert LINK not in _deleted(s) and sent(s, "sendMessage") == []
-        assert await s.db.run(nav.live, UID) == LINK
+        assert await s.db.run(nav.live, Place(UID)) == LINK

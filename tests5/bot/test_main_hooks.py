@@ -20,6 +20,7 @@ from aiogram import Bot, Dispatcher
 from awgbot.agent.access.model import Who
 from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.bot import main as bot_main
+from awgbot.bot.place import Place
 from awgbot.bot.store import open_store
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot.test_main import TOKEN, WHO, ZONE, Stand, _down, _queue, _sending
@@ -47,7 +48,7 @@ def test_links_keep_the_last_known_bot_name():
 
 
 async def test_the_restart_main_screen_clears_the_dialog_of_the_chat(tmp_path):
-    shown: list[int] = []
+    shown: list[Place] = []
 
     class Access:
         async def whoami(self) -> Who:
@@ -57,8 +58,8 @@ async def test_the_restart_main_screen_clears_the_dialog_of_the_chat(tmp_path):
         def of(self, api: Any, name: str) -> Access:
             return Access()
 
-    async def main(bot: Any, chat: int, **data: Any) -> None:
-        shown.append(chat)
+    async def main(bot: Any, place: Place, **data: Any) -> None:
+        shown.append(place)
     dp = Dispatcher()
     dp["link"] = Link()
     db = open_store(tmp_path)
@@ -67,8 +68,8 @@ async def test_the_restart_main_screen_clears_the_dialog_of_the_chat(tmp_path):
         ctx = dp.fsm.get_context(bot, chat_id=77, user_id=77)
         await ctx.set_state("DUMMY:step")
         await ctx.set_data({"x": 1})
-        await bot_main._panel(dp, db, main)(bot, 77)
-        assert shown == [77]
+        await bot_main._panel(dp, db, main)(bot, Place(77))
+        assert shown == [Place(77)]
         assert await ctx.get_state() is None and await ctx.get_data() == {}, "главная — новый вход, как /start"
     finally:
         db.close()

@@ -15,9 +15,10 @@ from aiogram import Router
 from aiogram.types import CallbackQuery
 
 from awgbot.bot import presses, screens, show
+from awgbot.bot.place import Place
 from awgbot.render import chat
 
-# главная роли новым сообщением в чат: (бот, номер чата, данные обновления) — панели рисуют разделы
+# главная роли новым сообщением: (бот, место, данные обновления) — панели рисуют разделы
 ShowMain = Callable[..., Awaitable[object]]
 
 
@@ -39,13 +40,13 @@ async def answer_stale(cb: CallbackQuery, show_main: ShowMain, **ctx: Any) -> No
     msg = cb.message
     if msg is not None:
         await show.dim(bot, msg.chat.id, msg.message_id)
-    # бот и чат уходят первыми аргументами; служебные имена в данных обновления дали бы второе значение того же имени
-    await show_main(bot, msg.chat.id if msg is not None else cb.from_user.id, **screens.context(ctx))
+    # бот и место уходят первыми аргументами; служебные имена в данных обновления дали бы второе значение того же имени
+    await show_main(bot, Place.of(msg) if msg is not None else Place(cb.from_user.id), **screens.context(ctx))
 
 
 def make_router(show_main: ShowMain) -> Router:
-    """Свой маршрутизатор на каждый диспетчер; show_main(бот, номер чата, **данные обновления) — главная
-    роли новым сообщением в этот чат."""
+    """Свой маршрутизатор на каждый диспетчер; show_main(бот, место, **данные обновления) — главная
+    роли новым сообщением на это место."""
     router = Router(name="stale")
 
     @router.callback_query()

@@ -109,7 +109,7 @@ async def _press(s, dp, data: Any) -> None:
 def _stale_said(s) -> bool:
     """Ответ устаревшей кнопки: всплывашка каркаса и главная новым сообщением."""
     said = [m.text for m in s.tg.sent if m.__api_method__ == "answerCallbackQuery"]
-    return chat.STALE_MENU in said and [c for c, _ in s.main] == [UID]
+    return chat.STALE_MENU in said and [p.chat for p, _ in s.main] == [UID]
 
 
 @pytest.mark.parametrize("flow", sorted(FLOWS))

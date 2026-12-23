@@ -33,7 +33,7 @@ async def back_to_card(cb: CallbackQuery, db: Db, said: str, data: dict[str, Any
     """Действие не вышло, экран под кнопкой устарел: всплывашка и экран подписки на его месте; не собрался —
     остаётся одна всплывашка."""
     await cb.answer(toast_cap(said), show_alert=alert)
-    shown = await screens.render(CARD, 0, data, chat_id=show.origin(cb)[1], db=db, **ctx)
+    shown = await screens.render(CARD, 0, data, place=show.origin(cb)[1], db=db, **ctx)
     if shown is not None:
         await show.edit(cb, db, *shown)
 

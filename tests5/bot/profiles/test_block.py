@@ -71,7 +71,7 @@ def mains(monkeypatch) -> list[int]:
     shown: list[int] = []
 
     async def main(**ctx: Any) -> tuple[str, InlineKeyboardMarkup]:
-        shown.append(int(ctx["chat_id"]))
+        shown.append(ctx["place"].chat)
         return "main", MARKUP
     monkeypatch.setattr(home, "MAINS", {"admin": main})
     return shown

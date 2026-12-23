@@ -19,12 +19,12 @@ from awgbot.bot.store import Db
 
 async def on_hide(cb: CallbackQuery, db: Db) -> None:
     try:
-        bot, chat, mid = show.origin(cb)
-        await bot.delete_message(chat_id=chat, message_id=mid)
+        bot, place, mid = show.origin(cb)
+        await bot.delete_message(chat_id=place.chat, message_id=mid)
     except Exception:                                      # noqa: BLE001 — уже удалено или нет прав
         await cb.answer()
         return
-    await on_hidden(db, chat, mid)
+    await on_hidden(db, place.chat, mid)
     await cb.answer()
 
 

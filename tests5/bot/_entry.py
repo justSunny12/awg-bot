@@ -29,6 +29,7 @@ from awgbot.agent.identity import api as identity_api
 from awgbot.bot.agent import Link
 from awgbot.bot.api import UiPort
 from awgbot.bot.middleware import Gate
+from awgbot.bot.place import Place
 from awgbot.bot.store import open_store
 from tests5.bot._agent import Agent
 from tests5.kit.tg import Tg, ok
@@ -82,14 +83,14 @@ class Stand:
         self.t = 0.0
         self.got: list[dict[str, Any]] = []
         self.act: Callable[[dict[str, Any]], Awaitable[Any]] | None = None
-        self.main: list[tuple[int, dict[str, Any]]] = []
+        self.main: list[tuple[Place, dict[str, Any]]] = []
         self.gate = Gate(self.link, self.port, self.db, self._show_main, now=lambda: WHEN, mono=lambda: self.t)
         self.dp = self._dispatcher()
         self._mid = 100
         self._upd = 0
 
-    async def _show_main(self, bot: Bot, chat: int, **ctx: Any) -> None:
-        self.main.append((chat, ctx))
+    async def _show_main(self, bot: Bot, place: Place, **ctx: Any) -> None:
+        self.main.append((place, ctx))
 
     def _dispatcher(self) -> Dispatcher:
         probe = Router(name="probe")

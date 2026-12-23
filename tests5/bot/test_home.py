@@ -31,6 +31,7 @@ from awgbot.bot.callbacks import FriendCB, HelpCB, Menu
 from awgbot.bot.handlers import home
 from awgbot.bot.handlers.admin import panel as admin_panel
 from awgbot.bot.lists import snapshot
+from awgbot.bot.place import Place
 from awgbot.bot.store import expiry
 from awgbot.bot.roles import MAIN
 from awgbot.render import chat as chat_words
@@ -87,7 +88,7 @@ async def test_start_of_a_known_person_shows_the_main_of_his_word_anew(sockdir, 
         await _dp(s).feed_update(s.bot, s.says(UID, "/start whatever-link"))
         assert _texts(s) == ["main client"] and list(mains) == ["client"]
         ctx = mains["client"][0]
-        assert ctx["chat_id"] == UID and ctx["role"] == "client" and "bot" not in ctx and ctx["db"] is s.db
+        assert ctx["place"] == Place(UID) and ctx["role"] == "client" and "bot" not in ctx and ctx["db"] is s.db
 
 
 @pytest.mark.parametrize("why", ["code_unknown", "code_expired", "target_gone"])
@@ -174,7 +175,7 @@ async def test_to_menu_edits_the_message_under_the_button_into_the_main(sockdir,
         assert edited.message_id == 610 and edited.text == "main client"
         assert "answerCallbackQuery" in s.tg.names() and _texts(s) == []
         assert await key.get_state() is None
-        assert mains["client"][0]["chat_id"] == UID and "bot" not in mains["client"][0]
+        assert mains["client"][0]["place"] == Place(UID) and "bot" not in mains["client"][0]
 
 
 async def test_to_menu_of_a_word_without_a_main_is_the_stale_button(sockdir, monkeypatch):
@@ -191,17 +192,17 @@ async def test_show_main_picks_the_row_by_the_word_of_the_route(sockdir, mains):
     async with entry(sockdir) as s:
         _dp(s)
         state = MemoryStorage()
-        await home.show_main(s.bot, UID, role="invited", br=MAIN, db=s.db, state=state)
-        await home.show_main(s.bot, UID, role="admin", br=MAIN, db=s.db)
-        await home.show_main(s.bot, UID, role="activation", br=MAIN, db=s.db)
+        await home.show_main(s.bot, Place(UID), role="invited", br=MAIN, db=s.db, state=state)
+        await home.show_main(s.bot, Place(UID), role="admin", br=MAIN, db=s.db)
+        await home.show_main(s.bot, Place(UID), role="activation", br=MAIN, db=s.db)
         assert _texts(s) == ["main invited", "main admin"]
         assert home.main_of({"role": "admin", "br": MAIN}) is home.MAINS["admin"]
 
 
 async def test_the_main_is_the_screen_main_of_the_registry(mains):
     from awgbot.bot import screens
-    got = await screens.render("main", chat_id=UID, role="client", br=MAIN)
-    assert got is not None and got[0] == "main client" and mains["client"][0]["chat_id"] == UID
+    got = await screens.render("main", place=Place(UID), role="client", br=MAIN)
+    assert got is not None and got[0] == "main client" and mains["client"][0]["place"] == Place(UID)
 
 
 @pytest.mark.parametrize("word", ["server"])
@@ -321,9 +322,9 @@ def purged(monkeypatch) -> list[int]:
     calls: list[int] = []
     real = show.purge_menus
 
-    async def spy(bot: Any, db: Any, chat: int) -> None:
-        calls.append(chat)
-        await real(bot, db, chat)
+    async def spy(bot: Any, db: Any, place: Place) -> None:
+        calls.append(place.chat)
+        await real(bot, db, place)
     monkeypatch.setattr(show, "purge_menus", spy)
     return calls
 

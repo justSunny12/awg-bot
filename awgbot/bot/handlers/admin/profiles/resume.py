@@ -48,7 +48,7 @@ async def _not_paused(cb: CallbackQuery, db: Db, n: int, data: dict[str, Any], *
     """Паузы нет: всплывашка, затем карточка на месте экрана. Профиль пропал — вид `cl` отдаёт главную; пропал
     между чтениями карточки — экрана нет, остаётся одна всплывашка."""
     await cb.answer(Toast.not_paused, show_alert=True)
-    shown = await screens.render("cl", n, data, chat_id=show.origin(cb)[1], db=db, **ctx)
+    shown = await screens.render("cl", n, data, place=show.origin(cb)[1], db=db, **ctx)
     if shown is not None:
         await show.edit(cb, db, *shown)
 

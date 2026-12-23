@@ -64,6 +64,7 @@ from awgbot.agent.notify.eventq.model import Batch, Digest, Event, Signal
 from awgbot.bot import live
 from awgbot.bot.agent import SELF, Link, acting
 from awgbot.bot.events import compose, rcpt, reads, snaps
+from awgbot.bot.place import Place
 from awgbot.bot.store import Db, meta
 from awgbot.bot.store import sent as journal
 from awgbot.bot.tg import send as tg
@@ -435,9 +436,10 @@ class Loop:
 
     async def _one(self, item: _Item, chat: int) -> tuple[str, Sent | None]:
         """Одна строка одному чату: класс исхода адреса и ответ Telegram (нет — до Telegram не дошло)."""
+        place = Place(chat)
         if item.digest is not None:
             summary = compose.digest(item.digest)
-            return self._cls(await tg.send(self._bot, chat, summary.text, summary.markup, silent=summary.silent,
+            return self._cls(await tg.send(self._bot, place, summary.text, summary.markup, silent=summary.silent,
                                            pace=self._pace))
         event = item.event
         assert event is not None
@@ -458,28 +460,28 @@ class Loop:
                 log.info("events: файлы %s не открылись — чату %d показать нечего", note.name, chat)
                 return "other", None
             if event.live:
-                shown = await live.deliver(self._link, self._bot, self._db, chat, event, note, pace=self._pace)
+                shown = await live.deliver(self._link, self._bot, self._db, place, event, note, pace=self._pace)
                 return ("other", None) if isinstance(shown, reads.Denied) else self._cls(shown)
             if note.kind == "documents":
-                return self._cls(await self._documents(chat, event, note, fields or {}))
-            sent = await tg.send(self._bot, chat, note.text, note.markup, silent=note.silent, pace=self._pace)
+                return self._cls(await self._documents(place, event, note, fields or {}))
+            sent = await tg.send(self._bot, place, note.text, note.markup, silent=note.silent, pace=self._pace)
             if sent.outcome == "markup":
                 log.warning("events: %s — Telegram не разобрал разметку, запасная строка", _name(event))
                 spare = compose.fallback(event)
-                sent = await tg.send(self._bot, chat, spare.text, spare.markup, silent=spare.silent, pace=self._pace)
+                sent = await tg.send(self._bot, place, spare.text, spare.markup, silent=spare.silent, pace=self._pace)
             return self._cls(sent)
         finally:
             _close(got.files)
 
-    async def _documents(self, chat: int, event: Event, note: compose.Note, fields: dict[str, Any]) -> Sent:
+    async def _documents(self, place: Place, event: Event, note: compose.Note, fields: dict[str, Any]) -> Sent:
         names = reads.documents(event, fields)
         files = [BufferedInputFile(await asyncio.to_thread(_load, fd), filename=name)
                  for fd, name in zip(note.files, names)]
-        sent = await tg.documents(self._bot, chat, files, _caption(event, note.text), silent=note.silent,
+        sent = await tg.documents(self._bot, place, files, _caption(event, note.text), silent=note.silent,
                                   pace=self._pace)
         if sent.outcome == "markup":
             log.warning("events: %s — Telegram не разобрал разметку подписи, запасная строка", _name(event))
-            sent = await tg.documents(self._bot, chat, files, compose.fallback(event).text, silent=note.silent,
+            sent = await tg.documents(self._bot, place, files, compose.fallback(event).text, silent=note.silent,
                                       pace=self._pace)
         return sent
 

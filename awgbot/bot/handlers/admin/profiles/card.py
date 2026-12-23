@@ -151,8 +151,8 @@ async def on_open(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext,
         await errors.refused(cb, e, common.GONE)
         return
     if shown is None:
-        chat = show.origin(cb)[1]
-        main = await home.render_main(**screens.context(data, chat_id=chat, state=state, db=db, link=link,
+        place = show.origin(cb)[1]
+        main = await home.render_main(**screens.context(data, place=place, state=state, db=db, link=link,
                                                         clock=clock))
         if main is not None:
             await show.edit(cb, db, *main)

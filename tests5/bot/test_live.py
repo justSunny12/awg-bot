@@ -17,6 +17,7 @@ from aiogram.methods import EditMessageText, SendMessage
 from awgbot.bot import live
 from awgbot.bot.events.compose import Note
 from awgbot.bot.events.reads import Denied
+from awgbot.bot.place import Place
 from awgbot.bot.store import live as records
 from awgbot.bot.store import open_store
 from awgbot.bot.tg.send import Sent
@@ -40,7 +41,7 @@ def _tg(*mids: int) -> Tg:
 
 
 async def _go(tg, db, ev, note=NOTE, chat=77, link=None):
-    return await live.deliver(link, bot(tg), db, chat, ev, note, pace=pace())
+    return await live.deliver(link, bot(tg), db, Place(chat), ev, note, pace=pace())
 
 
 async def test_the_first_line_sends_and_the_next_ones_edit_the_same_message(db):

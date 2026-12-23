@@ -25,6 +25,7 @@ from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu
 from awgbot.bot.keyboards.profiles import expiring as kb
 from awgbot.bot.lists import page as pages
+from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import expiring as words
@@ -45,7 +46,7 @@ async def _names(link: Link, wanted: set[int], first: Any) -> dict[int, Profile]
     return found
 
 
-async def parts(link: Link, clock: Clock, port: Any, chat: int, *,
+async def parts(link: Link, clock: Clock, port: Any, place: Place | None, *,
                 empty: bool = True) -> tuple[str, InlineKeyboardMarkup] | None:
     """(текст, клавиатура) списка на запомненной странице чата; никто не истекает и `empty` ложно — `None`
     (продление из списка тогда возвращает в карточку)."""
@@ -54,7 +55,7 @@ async def parts(link: Link, clock: Clock, port: Any, chat: int, *,
     shown = await _rows(link, clock, port, soon) if soon else []
     if not shown:
         return (words.empty(), kb.expiring_kb([], _NONE)) if empty else None
-    pg = pages.paged([r[2] for r in shown], paging.page_of(chat, kb.SCREEN),
+    pg = pages.paged([r[2] for r in shown], paging.page_of(place, kb.SCREEN),
                      header=lambda label: words.header(len(shown), label), sep=words.SEP, gap=words.SEP,
                      max_rows=kb.PER_PAGE)
     return pg.text, kb.expiring_kb([(n, name) for n, name, _ in shown], pg)
@@ -84,7 +85,7 @@ async def _rows(link: Link, clock: Clock, port: Any, soon: list[Expiring]) -> li
 
 async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
     """Вид `expiring`: ссылка `/start expiring` — с той страницы, на которой человек был."""
-    return await parts(ctx["link"], ctx["clock"], ctx.get("port"), int(ctx.get("chat_id") or 0))
+    return await parts(ctx["link"], ctx["clock"], ctx.get("port"), ctx.get("place"))
 
 
 screens.register(kb.SCREEN, _screen)

@@ -26,6 +26,7 @@ from awgbot.bot import paging, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu
 from awgbot.bot.keyboards.profiles import listing as kb
+from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.profiles import listing as words
@@ -40,7 +41,7 @@ async def _owners(link: Link) -> list[Profile]:
     return out
 
 
-async def parts(link: Link, chat: int) -> tuple[str, InlineKeyboardMarkup]:
+async def parts(link: Link, place: Place | None) -> tuple[str, InlineKeyboardMarkup]:
     """(текст, клавиатура) списка профилей на запомненной странице чата."""
     owners = await _owners(link)
     got = await link.batch(link.of(traffic_api.Api, "traffic").online.call(),
@@ -60,15 +61,15 @@ async def parts(link: Link, chat: int) -> tuple[str, InlineKeyboardMarkup]:
                                                      online=int(p.id) in online), p.name))
             for p in owners]
     text = words.header(len(owners), sum(1 for p in owners if int(p.id) in online))
-    return text, kb.admin_clients(rows, paging.page_of(chat, kb.SCREEN))
+    return text, kb.admin_clients(rows, paging.page_of(place, kb.SCREEN))
 
 
 async def on_list(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, **_: Any) -> None:
     """«👥 Профили»: диалог сброшен, список на месте сообщения под кнопкой."""
     await state.clear()
     await cb.answer()
-    chat = show.origin(cb)[1]
-    await show.edit(cb, db, *await parts(link, chat))
+    place = show.origin(cb)[1]
+    await show.edit(cb, db, *await parts(link, place))
 
 
 def make_router() -> Router:

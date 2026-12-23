@@ -174,18 +174,19 @@ def _panel(dp: Any, db: Db, show_main: ShowMain | None) -> Any:
     from awgbot.bot.handlers import home
     from awgbot.bot.lists import msgs
     from awgbot.bot.middleware import route
+    from awgbot.bot.place import Place
     from awgbot.render.clock import Clock
     main = show_main if show_main is not None else home.show_main
 
-    async def panel(bot: Bot, chat: int) -> None:
+    async def panel(bot: Bot, place: Place) -> None:
         who = await dp["link"].of(access_api.Api, "access").whoami()
         role = route(who)
         if role is None:
             return
         # главная — новый вход, как `/start`: начатый до перезапуска диалог ждал бы ввода под новой главной
-        await dp.fsm.get_context(bot, chat_id=chat, user_id=chat).clear()
+        await dp.fsm.get_context(bot, chat_id=place.chat, user_id=place.chat).clear()
         clock = Clock(await msgs.zone(db), msgs.utc_now())
-        await main(bot, chat, **{**dp.workflow_data, "actor": f"telegram:{chat}", "who": who, "role": role,
+        await main(bot, place, **{**dp.workflow_data, "actor": f"telegram:{place.chat}", "who": who, "role": role,
                                  "clock": clock})
     return panel
 

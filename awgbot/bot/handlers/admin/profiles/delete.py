@@ -68,8 +68,8 @@ async def on_delete_yes(cb: CallbackQuery, callback_data: ClientCB, db: Db, link
         await show.edit(cb, db, words.delete_partial(p.name, [k.name for k in removed.kept]), kb.client_delete_retry(n))
         await cb.answer(toast_cap(words.DELETE_PARTIAL_TOAST), show_alert=True)
         return
-    chat = show.origin(cb)[1]
-    await show.done_anew(cb, db, words.deleted_note(p.name, len(removed.gone)), lambda: listing.parts(link, chat),
+    place = show.origin(cb)[1]
+    await show.done_anew(cb, db, words.deleted_note(p.name, len(removed.gone)), lambda: listing.parts(link, place),
                          data, link=link)
 
 

@@ -20,6 +20,7 @@ from awgbot.proto.types import UiPrint
 from awgbot.bot import uipart
 from awgbot.bot.agent import SELF, Link
 from awgbot.bot.api import UiPort
+from awgbot.bot.place import Place
 from awgbot.bot.store import nav, open_store, part
 from awgbot.proto.errors import ApiError
 from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
@@ -38,7 +39,7 @@ def _narrow(api: type, *names: str) -> type:
 def _part(where: Path, menu: int = 12) -> bytes:
     d = open_store(where)
     try:
-        nav.touch(d, 77, menu)
+        nav.touch(d, Place(77), menu)
         return part.export(d, INFO.bot_id)
     finally:
         d.close()
@@ -87,7 +88,7 @@ class Rig:
 async def test_a_waiting_part_is_taken_and_its_outcome_named(sockdir, tmp_path):
     async with Rig(sockdir, _part(tmp_path)) as rig:
         assert await uipart.pull(rig.link, rig.db, BOT) == UiLoaded(why="")
-        assert nav.live(rig.db, 77) == 12
+        assert nav.live(rig.db, Place(77)) == 12
         assert rig.ops() == ["channels.telegram.ui_pending", "channels.telegram.ui_take",
                              "channels.telegram.ui_taken"]
         assert rig.taken() == [(PRINT, UiLoaded(why=""))]
@@ -98,7 +99,7 @@ async def test_a_part_of_another_format_is_named_format(sockdir):
     async with Rig(sockdir, b"not a part") as rig:
         assert await uipart.pull(rig.link, rig.db, BOT) == UiLoaded(why="format")
         assert rig.taken() == [(PRINT, UiLoaded(why="format"))]
-        assert nav.live(rig.db, 77) is None
+        assert nav.live(rig.db, Place(77)) is None
 
 
 async def test_a_part_over_the_limit_is_named_format(sockdir, monkeypatch):
@@ -119,10 +120,10 @@ async def test_an_agent_that_did_not_answer_leaves_the_part_for_the_next_time(so
     async with Rig(sockdir, _part(tmp_path)) as rig:
         rig.fail_take = 1
         assert await uipart.pull(rig.link, rig.db, BOT) is None
-        assert rig.taken() == [] and nav.live(rig.db, 77) is None
+        assert rig.taken() == [] and nav.live(rig.db, Place(77)) is None
         assert "unavailable" in caplog.text and "DUMMY" not in caplog.text
         assert await uipart.pull(rig.link, rig.db, BOT) == UiLoaded(why="")
-        assert rig.taken() == [(PRINT, UiLoaded(why=""))] and nav.live(rig.db, 77) == 12
+        assert rig.taken() == [(PRINT, UiLoaded(why=""))] and nav.live(rig.db, Place(77)) == 12
 
 
 async def test_the_next_connection_takes_what_the_previous_could_not(sockdir, tmp_path):
@@ -137,14 +138,14 @@ async def test_the_next_connection_takes_what_the_previous_could_not(sockdir, tm
         await rig.agent.start()
         await until(lambda: len(pulls) == 2 and pulls[1].done())
         assert pulls[1].result() == UiLoaded(why="")
-        assert rig.taken() == [(PRINT, UiLoaded(why=""))] and nav.live(rig.db, 77) == 12
+        assert rig.taken() == [(PRINT, UiLoaded(why=""))] and nav.live(rig.db, Place(77)) == 12
 
 
 async def test_a_part_of_another_bot_is_accepted_without_laying_anything(sockdir, tmp_path):
     async with Rig(sockdir, _part(tmp_path)) as rig:
         assert await uipart.pull(rig.link, rig.db, 1) == UiLoaded(why="")
         assert rig.taken() == [(PRINT, UiLoaded(why=""))]
-        assert nav.live(rig.db, 77) is None
+        assert nav.live(rig.db, Place(77)) is None
 
 
 async def test_without_the_own_number_nothing_is_asked_and_the_part_waits(sockdir, tmp_path):
@@ -165,8 +166,8 @@ async def test_a_refusal_of_the_base_names_no_outcome_and_the_next_time_takes_th
         monkeypatch.setattr(part, "load", broken)
         with pytest.raises(sqlite3.OperationalError):
             await uipart.pull(rig.link, rig.db, BOT)
-        assert rig.taken() == [] and nav.live(rig.db, 77) is None
+        assert rig.taken() == [] and nav.live(rig.db, Place(77)) is None
         assert "OperationalError" in caplog.text and "DUMMY" not in caplog.text
         monkeypatch.setattr(part, "load", load)
         assert await uipart.pull(rig.link, rig.db, BOT) == UiLoaded(why="")
-        assert rig.taken() == [(PRINT, UiLoaded(why=""))] and nav.live(rig.db, 77) == 12
+        assert rig.taken() == [(PRINT, UiLoaded(why=""))] and nav.live(rig.db, Place(77)) == 12

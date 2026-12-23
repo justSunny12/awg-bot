@@ -19,6 +19,7 @@ import pytest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from awgbot.bot import screens, show
+from awgbot.bot.place import Place
 from awgbot.bot.store import nav, open_store
 from awgbot.proto.errors import RemoteError
 from tests5.bot._chat import telegram
@@ -61,7 +62,7 @@ def _text(tg, mid: int) -> str:
 
 
 async def _pressed(bot, tg, db) -> tuple[Any, int]:
-    mid = await show.send_menu_to(bot, db, CH, "action", menu("do"))
+    mid = await show.send_menu_to(bot, db, Place(CH), "action", menu("do"))
     return tg.press(CH, mid), mid
 
 
@@ -78,14 +79,14 @@ async def _refused() -> Any:
 
 
 def test_the_registry_strips_the_service_names_and_what_the_caller_names_wins():
-    assert screens.context({"bot": 1, "chat_id": 2, "role": "a", "db": 3}, chat_id=9, db=4) == {
-        "role": "a", "db": 4, "chat_id": 9}
+    assert screens.context({"bot": 1, "place": Place(2), "role": "a", "db": 3}, place=Place(9), db=4) == {
+        "role": "a", "db": 4, "place": Place(9)}
 
 
 async def test_here_puts_the_target_in_place_and_says_the_outcome_after_it(chat, db, mains):
     bot, tg = chat
     cb, mid = await _pressed(bot, tg, db)
-    await show.done_here(cb, db, _target, {"bot": bot, "chat_id": CH}, toast=TOAST)
+    await show.done_here(cb, db, _target, {"bot": bot, "place": Place(CH)}, toast=TOAST)
     assert _text(tg, mid) == "target" and tg.alive(CH) == [mid] and tg.toasts == [TOAST]
     assert tg.names()[-2:] == ["editMessageText", "answerCallbackQuery"] and mains == []
 
@@ -98,7 +99,7 @@ async def test_here_without_the_target_is_the_main_in_place_and_the_outcome_is_s
     with caplog.at_level(logging.WARNING, logger=show.__name__):
         await show.done_here(cb, db, target, {"bot": bot, "role": "admin"}, toast=TOAST, note="n")
     assert _text(tg, mid) == "n\n\nmain" and tg.toasts == [TOAST]
-    assert mains == [{"role": "admin", "chat_id": CH, "db": db}]
+    assert mains == [{"role": "admin", "place": Place(CH), "db": db}]
     assert bool(caplog.records) is (target is _refused)
 
 
@@ -121,7 +122,7 @@ async def test_anew_says_the_outcome_leaves_the_trace_and_sends_the_target(chat,
     bot, tg = chat
     cb, mid = await _pressed(bot, tg, db)
     await show.done_anew(cb, db, "trace", _target, {}, toast=TOAST)
-    live = nav.live(db, CH)
+    live = nav.live(db, Place(CH))
     assert tg.toasts == [TOAST] and _text(tg, mid) == "trace" and live != mid
     assert tg.alive(CH) == [live] and _text(tg, live) == "target" and mains == []
 
@@ -130,10 +131,10 @@ async def test_anew_says_the_outcome_leaves_the_trace_and_sends_the_target(chat,
 async def test_anew_without_the_target_sends_the_main(chat, db, mains, target):
     bot, tg = chat
     cb, mid = await _pressed(bot, tg, db)
-    await show.done_anew(cb, db, "trace", target, {"chat_id": 1}, toast=TOAST, role="admin")
-    live = nav.live(db, CH)
+    await show.done_anew(cb, db, "trace", target, {"place": Place(1)}, toast=TOAST, role="admin")
+    live = nav.live(db, Place(CH))
     assert _text(tg, mid) == "trace" and tg.alive(CH) == [live] and _text(tg, live) == "main"
-    assert mains == [{"role": "admin", "chat_id": CH, "db": db}] and tg.toasts == [TOAST]
+    assert mains == [{"role": "admin", "place": Place(CH), "db": db}] and tg.toasts == [TOAST]
 
 
 async def test_anew_without_anything_leaves_only_the_trace(chat, db, mains):
@@ -153,5 +154,5 @@ async def test_a_target_of_the_registry_gets_the_update_data_without_the_service
         return "card", menu("c")
     screens.register("cl", card)
     cb, mid = await _pressed(bot, tg, db)
-    await show.done_here(cb, db, ("cl", 5), {"bot": bot, "chat_id": 1, "role": "admin"}, link="L")
-    assert seen == [(5, {"role": "admin", "chat_id": CH, "link": "L", "db": db})] and _text(tg, mid) == "card"
+    await show.done_here(cb, db, ("cl", 5), {"bot": bot, "place": Place(1), "role": "admin"}, link="L")
+    assert seen == [(5, {"role": "admin", "place": Place(CH), "link": "L", "db": db})] and _text(tg, mid) == "card"
