@@ -20,7 +20,7 @@ from aiogram.types import CallbackQuery
 from awgbot.agent.access.model import Who
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.devices.model import NO_DEVICE, Device, Parties
-from awgbot.bot import dialog, errors, show
+from awgbot.bot import dialog, errors, outcome, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import BlockCB
 from awgbot.bot.devices import issue, read
@@ -68,9 +68,9 @@ async def on_block(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext,
         await read.refused(cb, e, common.REFUSED)
         return
     await state.clear()
-    await show.done_here(cb, db, lambda: card.parts(link, clock, who, n), data, toast=words.BLOCKED,
-                         trace=escape(words.BLOCKED, quote=False), state=state, who=who, link=link,
-                         clock=clock)
+    await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n), data, toast=words.BLOCKED,
+                            trace=escape(words.BLOCKED, quote=False), state=state, who=who, link=link,
+                            clock=clock)
 
 
 def make_router() -> Router:

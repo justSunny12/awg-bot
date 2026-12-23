@@ -20,7 +20,7 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import NO_DEVICE, Device, Parties
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import OVER_PROFILE, DeviceUsage
-from awgbot.bot import dialog, errors, show
+from awgbot.bot import dialog, errors, outcome, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import DeviceCB, PresetCB
 from awgbot.bot.devices import add, issue, read
@@ -146,9 +146,9 @@ async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContex
             await cb.answer(over, show_alert=True)
         return
     await state.clear()
-    await show.done_here(cb, db, lambda: card.parts(link, clock, who, n), data,
-                         note=limit_words.changed(int(u.limit), val * GB, int(u.profile_limit)), state=state, who=who,
-                         link=link, clock=clock)
+    await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n), data,
+                            note=limit_words.changed(int(u.limit), val * GB, int(u.profile_limit)), state=state, who=who,
+                            link=link, clock=clock)
 
 
 async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link: Link, clock: Clock,

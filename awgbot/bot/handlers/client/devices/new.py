@@ -25,7 +25,7 @@ from awgbot.agent.identity.model import Issued
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Usage
 from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import dialog, errors, reads, show
+from awgbot.bot import dialog, errors, outcome, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import CancelCB, DeviceCB, PresetCB
 from awgbot.bot.devices import add
@@ -166,7 +166,7 @@ async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContex
     called, d, issued, note = await _give(state, link, who, callback_data.val)
     if d is None or issued is None:
         target = (MAIN, 0) if d is None else (common.CARD, int(d.id))
-        await show.done_here(cb, db, target, data, note=note, state=state, who=who, link=link)
+        await outcome.done_here(cb, db, target, data, note=note, state=state, who=who, link=link)
         return
     pressed = cb.message
     await show.drop_message(cb, db)

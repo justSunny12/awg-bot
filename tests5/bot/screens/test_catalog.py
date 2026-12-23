@@ -146,11 +146,11 @@ def test_update_rewrites_only_the_named_blocks_of_their_sections(folder, monkeyp
     sid, block = _first(folder, "guest")
     path = f"guest/{owners.owner('guest', sid)}.txt"
     before, want = _all(folder), catalog.parse((folder / path).read_text(encoding="utf-8"))
-    new = {f"{sid}.new": f"### {sid}.new — новый\n> /start\n"}
+    new = {f"{sid}.zz-new": f"### {sid}.zz-new — новый\n> /start\n"}
     catalog.check("guest", {sid: block + "ПРАВКА\n", **new}, folder)
     after, got = _all(folder), catalog.parse((folder / path).read_text(encoding="utf-8"))
     assert {p for p in before if before[p] != after[p]} == {path} and before.keys() == after.keys()
-    assert list(got) == [*want, f"{sid}.new"], "порядок прежний, новый — в конец"
+    assert list(got) == [*want, f"{sid}.zz-new"], "порядок прежний, новый — в конец"
     assert got[sid][1] == block + "ПРАВКА\n"
     assert {k: v for k, v in got.items() if k in want and k != sid} == {k: v for k, v in want.items() if k != sid}
 

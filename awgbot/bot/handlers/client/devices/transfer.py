@@ -20,7 +20,7 @@ from awgbot.agent.access.model import Who
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import NO_DEVICE, Device, Parties
 from awgbot.agent.identity.model import Issued
-from awgbot.bot import dialog, errors, show
+from awgbot.bot import dialog, errors, outcome, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import DeviceCB
 from awgbot.bot.devices import issue, read
@@ -74,14 +74,14 @@ async def on_yes(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, 
         async with dialog.acting(state, KIND, n) as opened:
             issued: Issued = await link.of(devices_api.Api, "devices").handover(n)
     except RemoteError as e:
-        unsure = common.unsure(e)
+        unsure = errors.unsure(e)
         if unsure is None:
             await read.refused(cb, e, common.REFUSED)
             return
         errors.note(e, unsure)
         await state.clear()
-        await show.done_here(cb, db, lambda: card.parts(link, clock, who, n), data, note=errors.line(unsure),
-                             state=state, who=who, link=link, clock=clock)
+        await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n), data, note=errors.line(unsure),
+                                state=state, who=who, link=link, clock=clock)
         return
     await state.clear()
     await _out(cb, db, port, str(opened.get(TITLE) or ""), issued)

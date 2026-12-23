@@ -108,15 +108,6 @@ async def sides(link: Link, n: int, *more: Any) -> list[Any]:
     return reads.batch_ok(await link.batch(devices.get.call(n), devices.parties.call(n), *more), NO_DEVICE)
 
 
-def unsure(e: RemoteError) -> errors.Kind | None:
-    """Вид отказа добавочного действия, после которого исход неизвестен (ответа нет в срок, служба перезапустилась,
-    соединение закрылось, пока ждали ответа); исход известен — `None`. Правило то же, что у заведения устройства."""
-    kind = errors.kind_of(e)
-    if kind == "agent" and e.name == "unavailable" and e.data.get("why") == "closed":
-        return "timeout"
-    return kind if kind in ("timeout", "interrupted") else None
-
-
 async def invite(message: Message, db: Any, port: Any, name: str, issued: Issued) -> None:
     """Приглашение другу на устройство `name` и завершитель под ним — в чат `message`. Оба — выданное содержимое:
     уходят уборкой при возврате в меню; живое меню — завершитель, у приглашения кнопки пересылки остаются."""
@@ -134,4 +125,4 @@ async def invite(message: Message, db: Any, port: Any, name: str, issued: Issued
 
 
 __all__ = ["CARD", "GONE", "GUEST", "LIST", "OWN_BLOCK", "REFUSED", "Seen", "USER", "Whose", "card_cb", "gen_row", "guest",
-           "invite", "list_cb", "seen", "sides", "unsure", "way", "whose"]
+           "invite", "list_cb", "seen", "sides", "way", "whose"]

@@ -20,7 +20,7 @@ from aiogram.types import CallbackQuery
 from awgbot.agent.access.model import Who
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device, Held, Parties, Seat
-from awgbot.bot import dialog, show
+from awgbot.bot import dialog, outcome, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import DelDeviceCB
 from awgbot.bot.devices import issue, read
@@ -95,9 +95,9 @@ async def on_yes(cb: CallbackQuery, callback_data: DelDeviceCB, state: FSMContex
     free = opened.get(FREE)
     # вход прочитан до удаления: главная гостя по нему читала бы условия владельца, которые ему уже не открыты
     who = dataclasses.replace(who, held=[h for h in who.held if int(h.device) != n])
-    await show.done_here(cb, db, lambda: listing.parts(link, who, place, keep_empty=False), data,
-                         note=words.removed(str(opened.get(NAME) or ""), None if free is None else int(free)),
-                         state=state, who=who, link=link)
+    await outcome.done_here(cb, db, lambda: listing.parts(link, who, place, keep_empty=False), data,
+                            note=words.removed(str(opened.get(NAME) or ""), None if free is None else int(free)),
+                            state=state, who=who, link=link)
 
 
 def make_router() -> Router:

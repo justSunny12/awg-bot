@@ -19,7 +19,7 @@ from aiogram.types import CallbackQuery
 from awgbot.agent.access.model import Who
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.blocks.model import Blocked
-from awgbot.bot import screens, show
+from awgbot.bot import outcome, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import BlockCB, DeviceCB, FriendCB
 from awgbot.bot.devices import issue, read
@@ -109,9 +109,9 @@ async def on_unblock(cb: CallbackQuery, callback_data: BlockCB, state: FSMContex
     if not done.changed:
         await cb.answer(words.NOT_BLOCKED, show_alert=True)
         return
-    await show.done_here(cb, db, lambda: parts(link, clock, who, n), data, toast=words.UNBLOCKED,
-                         trace=escape(words.UNBLOCKED, quote=False), state=state, who=who, link=link,
-                         clock=clock)
+    await outcome.done_here(cb, db, lambda: parts(link, clock, who, n), data, toast=words.UNBLOCKED,
+                            trace=escape(words.UNBLOCKED, quote=False), state=state, who=who, link=link,
+                            clock=clock)
 
 
 def make_router() -> Router:
