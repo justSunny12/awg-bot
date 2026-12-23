@@ -1,7 +1,7 @@
 """add.py — заведение устройства, одно на раздел устройств трёх ролей и на гайд: имя из ввода, действие, отказ словами.
 
 Заведение — добавочное действие: повтор заводит второе устройство, а агент дубль имени не отвергает. Поэтому исход
-неизвестен (`_unsure`: ответа нет в срок, служба перезапустилась, соединение закрылось, пока ждали ответа) — не повод
+неизвестен (`errors.unsure`: ответа нет в срок, служба перезапустилась, соединение закрылось, пока ждали ответа) — не повод
 открыть диалог заново: `refusal` отвечает на них словами каркаса, и раздел показывает экран-цель, прочитанный заново, —
 устройство в списке видно. Прочее (нет прав, агента нет на месте, занят) `refusal` поднимает дальше: не исполнено
 наверняка, слова говорит вход.
@@ -58,15 +58,6 @@ async def add(link: Link, profile: int, called: str, limit: int | None = None) -
     return got
 
 
-def _unsure(e: RemoteError) -> errors.Kind | None:
-    """Вид отказа, после которого исход неизвестен; исход известен — `None`. Закрытое соединение: запрос мог уйти и
-    исполниться, ответ — нет (неотправленное соединение бота повторяет само)."""
-    kind = errors.kind_of(e)
-    if kind == "agent" and e.name == "unavailable" and e.data.get("why") == "closed":
-        return "timeout"
-    return kind if kind in ("timeout", "interrupted") else None
-
-
 async def _no_seat(link: Link, profile: int) -> str:
     """Сколько удалить — по счёту сейчас: место за время ввода мог занять и другой экран. Счёт не прочитан или место уже
     освободилось — без числа: устройство не заведено в любом случае."""
@@ -88,7 +79,7 @@ async def refusal(link: Link, profile: int, e: RemoteError) -> str:
         return fail(words.over(int(str(e.data["limit"]))))
     if code in REFUSED:
         return fail(REFUSED[code])
-    unsure = _unsure(e)
+    unsure = errors.unsure(e)
     if unsure is None:
         raise e
     errors.note(e, unsure)

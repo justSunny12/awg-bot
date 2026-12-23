@@ -133,6 +133,16 @@ def why(e: BaseException) -> str | None:
     return None
 
 
+def unsure(e: BaseException) -> Kind | None:
+    """Вид отказа, после которого неизвестно, исполнено ли действие; известно — `None`. Закрытое соединение — тоже:
+    запрос мог уйти и исполниться, ответ — нет (неотправленное соединение бота повторяет само). Говорится теми же
+    словами, что «ответа нет в срок»."""
+    kind = kind_of(e)
+    if kind == "agent" and isinstance(e, RemoteError) and e.name == "unavailable" and e.data.get("why") == "closed":
+        return "timeout"
+    return kind if kind in ("timeout", "interrupted") else None
+
+
 async def refused(event: CallbackQuery | Message, e: BaseException, words: Mapping[str, str]) -> str:
     """Слова отказа `e` по таблице кода `words`. Нажатию — всплывашка (ответ на нажатие дан); вводу — ответ —
     строка «⚠️ …» для итога первой строкой. Кода в таблице нет — отказ поднимается дальше, ко входу."""
@@ -162,4 +172,4 @@ async def on_error(event: ErrorEvent) -> bool:
     return True
 
 
-__all__ = ["HOST", "Kind", "kind_of", "line", "note", "on_error", "refused", "say", "tell", "toast", "why"]
+__all__ = ["HOST", "Kind", "kind_of", "line", "note", "on_error", "refused", "say", "tell", "toast", "unsure", "why"]

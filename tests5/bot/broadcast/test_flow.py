@@ -12,17 +12,20 @@ from __future__ import annotations
 
 import asyncio
 import re
+from datetime import datetime, timezone
 
 from awgbot.agent.subscription.model import DaysAdded
 from awgbot.bot import dialog, links
 from awgbot.bot.callbacks import BroadcastCB, PresetCB
 from awgbot.bot.handlers.admin.broadcast import common
 from awgbot.render.broadcast import announcement as notice
+from awgbot.render.broadcast import draft as draft_words
 from awgbot.render.broadcast import send as send_words
 from awgbot.render.broadcast import targets as target_words
+from awgbot.render.clock import Clock
 from awgbot.render.textfmt.atoms import _u16
 from tests5.bot._entry import entry
-from tests5.bot.broadcast._stand import (BR, FOREVER, KS, MID, WHO, answers, calls, chat_of, dispatcher, fsm, plan,
+from tests5.bot.broadcast._stand import (BR, FOREVER, KS, WHO, answers, calls, chat_of, dispatcher, fsm, plan,
                                          press, say, section, stale_said, to)
 
 PICK = BroadcastCB(action="pick")
@@ -184,18 +187,13 @@ async def test_an_empty_message_is_asked_again(sockdir):
         await press(s, dp, tgl(KS))
         await press(s, dp, NEXT)
         await say(s, dp, "   ")
-        from awgbot.render.broadcast import draft as words
-        assert calls(s, "sendMessage")[-1].text == words.EMPTY
+        assert calls(s, "sendMessage")[-1].text == draft_words.EMPTY
 
 
 def test_the_extension_header_fits_its_reserve():
     """Шапка с годом в обеих датах и трёхзначными днями — не длиннее запаса: подпись предельной длины проходит."""
-    from datetime import datetime, timezone
-    from awgbot.render.clock import Clock
     clock = Clock(tz=timezone.utc, now=datetime(2026, 1, 1, tzinfo=timezone.utc))
     entry_ = plan(KS, 365)
-    import re
     head = re.sub(r"<[^>]+>", "", notice.header(clock, 365, entry_))
     assert _u16(head) + 2 <= notice.reserve()
     assert notice.limit(True, True) + notice.reserve() == notice.CAPTION_MAX
-    assert MID

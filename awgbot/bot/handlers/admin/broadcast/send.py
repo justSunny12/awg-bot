@@ -7,13 +7,15 @@
 же двум разным наборам подряд — обычная работа).
 
 Начисление — одно действие на всех и первым, под ключом нажатия: человек читает «продлена» — к этому моменту это уже
-правда, а недоставка подарка не отменяет. Его `timeout` не значит «не начислено»: черновик закрыт, рассылки нет (её
+правда, а недоставка подарка не отменяет. Исход начисления неизвестен (`errors.unsure`) — не значит «не начислено»:
+черновик закрыт, рассылки нет (её
 шапка могла бы оказаться неправдой), экран — главная, а повтор — новым черновиком, как решит человек.
 
 Куда писать — правилом доставки событий (`events/rcpt.places`): привязки, писавшие этому боту. Не узнать или некуда —
 адресат в отчёте недоставленным. Отправка — через `tg/send` в едином темпе процесса: иначе 429 рассылки остановил бы
 доставку уведомлений всем. Пауза Telegram дольше той, что `tg/send` ждёт на месте, — адресат уходит в конец рассылки,
-там после своей паузы — один повтор.
+там после своей паузы — один повтор; то же — со сбоем сети, со своим отступом: без повтора короткий обрыв записал бы
+людей в «заблокировали бота».
 
 Отчёт — только факт доставки: без картинок превью становится чистым текстом объявления (след), отчёт — следующим
 сообщением; с картинками след — альбом-превью, отчётом становится блок подтверждения. Главная — следующим сообщением.
@@ -66,15 +68,16 @@ async def deliver(bot: Bot, places: dict[int, tuple[Place, ...] | None], texts: 
     """Разослать каждому участнику (`texts` — его текст) во все его чаты; ответ — кому доставлено хоть в один."""
     pace = tg_pace.of(bot)
     done: set[int] = set()
-    late: list[tuple[int, int, Place]] = []
+    late: list[tuple[float, int, Place]] = []
+    backoff = tg_pace.Backoff()
     for who, text in texts.items():
         for place in places.get(who) or ():
             sent = await _one(bot, place, text, photos, pace)
-            if sent.outcome == "later":
-                late.append((int(sent.retry_after or 0), who, place))
+            if sent.outcome in ("later", "network"):
+                late.append((backoff.after(sent), who, place))
             elif sent.done:
                 done.add(who)
-    slept = 0
+    slept = 0.0
     for wait, who, place in sorted(late, key=lambda x: x[0]):
         if wait > slept:
             await pace.sleep(wait - slept)
@@ -144,17 +147,23 @@ async def on_send(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) -> 
         recipients: list[Recipient] = await common.people(link).recipients(picked, ext)
         owners = common.rows(common.chosen(await common.owners(link), picked))
         places = await rcpt.places(link, [int(r.participant) for r in recipients], bot.id) if recipients else {}
-        added: DaysAdded | None = None
+    except BaseException:                                  # чтения: не исполнено ничего — черновик жив
+        await dialog.reopen(state, got, common.KIND)
+        raise
+    added: DaysAdded | None = None
+    try:
         if recipients and days is not None:
             added = await common.subscription(link).days_add(picked, days)
     except RemoteError as e:
-        if errors.kind_of(e) != "timeout":
+        unsure = errors.unsure(e)
+        if unsure is None:
             await dialog.reopen(state, got, common.KIND)
             raise
+        errors.note(e, unsure)
         # начислено или нет — неизвестно: рассылки нет, черновик закрыт, экран — главная заново
         await state.clear()
         await show.cleanup_content(bot, db, place, keep=mid)
-        await errors.say(cb, "timeout")
+        await errors.say(cb, unsure)
         shown = await common.main(data, place, db=db)
         if shown is not None:
             await show.edit_nav(cb, db, *shown)
