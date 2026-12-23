@@ -10,7 +10,7 @@ from __future__ import annotations
 from aiogram import Router
 
 from awgbot.bot.filters import RoleFilter
-from awgbot.bot.handlers.client.devices import block, card, delete, gen, listing
+from awgbot.bot.handlers.client.devices import block, card, delete, edit, gen, listing, new, transfer
 from awgbot.bot.middleware import CLIENT, INVITED
 
 
@@ -18,7 +18,7 @@ def make_router() -> Router:
     router = Router(name="client.devices")
     router.message.filter(RoleFilter(CLIENT, INVITED))
     router.callback_query.filter(RoleFilter(CLIENT, INVITED))
-    for part in (gen, listing, card, block, delete):
+    for part in (gen, listing, card, block, delete, edit, transfer, new):
         router.include_router(part.make_router())
     return router
 

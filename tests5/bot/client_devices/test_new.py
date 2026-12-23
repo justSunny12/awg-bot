@@ -1,0 +1,141 @@
+"""«➕ Устройство» пользователя: без места — всплывашка «удали N» и диалог не открыт; себе — одно `devices.add` из
+открытого диалога и «✅ Устройство создано» с рядом выдачи; другу — имя, затем пресет или своё число: одно
+`people.device_limited` с пределом и `devices.handover` нового устройства, приглашение и завершитель. Пресет без
+открытого диалога и второй пресет — устаревшая кнопка. Отказ заведения — главная с итогом; исход неизвестен — тоже,
+диалог закрыт. Код не вышел — карточка нового устройства с отказом. Переключатель без диалога — добавление заново.
+
+Цена ошибки: второе устройство двойным нажатием или повтором после потерянного ответа; устройство другу без
+приглашения и без слов; добавление сверх лимита мест.
+"""
+from __future__ import annotations
+
+import pytest
+
+from awgbot.agent.devices.model import Seat
+from awgbot.bot import errors
+from awgbot.bot.callbacks import DeviceCB, PresetCB
+from awgbot.bot.inputs import GB
+from awgbot.proto.errors import ApiError
+from awgbot.render.devices import creation, invite, limit as limit_words
+from awgbot.render.textfmt.atoms import fail, toast_cap
+from tests5.bot._entry import entry
+from tests5.bot.client_devices._stand import (P, USER, answers, dispatcher, edits, fsm, press, say, section, sent,
+                                              stale_said)
+from tests5.bot.client_devices.conftest import MAIN
+
+ADD, FRIEND = DeviceCB(action="add"), DeviceCB(action="add_friend")
+
+
+def preset(val: int) -> PresetCB:
+    return PresetCB(kind="devlimit", ref=0, val=val)
+
+
+async def test_no_seat_is_an_alert_and_no_dialog(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        w.seat = Seat(profile=P, used=4, limit=3, free=False)
+        dp = dispatcher(s)
+        s.tg.sent.clear()
+        await press(s, dp, ADD)
+        assert answers(s) == [(toast_cap(creation.full(4, 3)), True)] and edits(s) == []
+        assert await fsm(s, dp).get_state() is None
+
+
+async def test_a_name_for_yourself_adds_once_and_offers_the_settings(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        w.cap = 50 * GB
+        dp = dispatcher(s)
+        await press(s, dp, ADD)
+        s.tg.sent.clear()
+        await say(s, dp, "tablet")
+        await say(s, dp, "tablet")
+        assert w.calls("devices", "add") == [{"profile": P, "name": "tablet", "add_slot": False}]
+        assert sent(s) == [creation.created("tablet", 50 * GB)]
+        buttons = [b.callback_data for row in s.tg.sent[-1].reply_markup.inline_keyboard for b in row]
+        assert DeviceCB(action="gen_link", device_id=11).pack() in buttons
+
+
+@pytest.mark.parametrize("refusal, note", [(ApiError("timeout", {}), errors.line("timeout")),
+                                           (ApiError("failed", {"why": "no_seat"}), fail(creation.full(3, 3)))],
+                         ids=["timeout", "no_seat"])
+async def test_a_refused_add_leads_to_the_main_with_the_outcome(refusal, note, mains, sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        dp = dispatcher(s)
+        await press(s, dp, ADD)
+        w.fakes["devices"].reset("add").raises("add", refusal)
+        w.seat = Seat(profile=P, used=3, limit=3, free=False)
+        s.tg.sent.clear()
+        await say(s, dp, "tablet")
+        assert sent(s) == [f"{note}\n\n{MAIN}"] and await fsm(s, dp).get_state() is None
+        assert len(w.calls("devices", "add")) == 1
+
+
+async def _friend_named(s, dp) -> None:
+    await press(s, dp, ADD)
+    await press(s, dp, FRIEND)
+    await say(s, dp, "mom")
+
+
+async def test_a_preset_for_a_friend_adds_with_the_limit_and_sends_the_invite_once(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        dp = dispatcher(s)
+        await _friend_named(s, dp)
+        assert sent(s)[-1] == limit_words.new_screen("mom", 0)
+        assert w.calls("devices", "add") == [] and w.calls("people", "device_limited") == []
+        s.tg.sent.clear()
+        await press(s, dp, preset(10))
+        assert w.calls("people", "device_limited") == [{"profile": P, "name": "mom", "limit": 10 * GB}]
+        assert w.calls("devices", "handover") == [{"device": 11}]
+        got = sent(s)
+        assert len(got) == 2 and "DUMMYCODE1" in got[0] and got[1] == invite.sent("mom")
+        s.tg.sent.clear()
+        await press(s, dp, preset(10))
+        assert len(w.calls("people", "device_limited")) == 1 and stale_said(s)
+
+
+async def test_a_preset_without_the_open_dialog_adds_nothing(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        dp = dispatcher(s)
+        s.tg.sent.clear()
+        await press(s, dp, preset(10))
+        assert w.calls("people", "device_limited") == [] and stale_said(s)
+
+
+async def test_a_code_not_issued_shows_the_card_of_the_new_device(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        w.fakes["devices"].reset("handover").raises("handover", ApiError("timeout", {}))
+        dp = dispatcher(s)
+        await _friend_named(s, dp)
+        s.tg.sent.clear()
+        await press(s, dp, preset(10))
+        assert 11 in w.devices and len(w.calls("people", "device_limited")) == 1
+        assert edits(s)[0].startswith(errors.line("timeout") + "\n\n") and sent(s) == []
+        assert MAIN not in edits(s)[0], "карточка нового устройства, а не главная"
+
+
+async def test_a_number_above_the_profile_asks_again_and_a_number_adds(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        w.cap = 50 * GB
+        dp = dispatcher(s)
+        await _friend_named(s, dp)
+        await press(s, dp, preset(-1))
+        s.tg.sent.clear()
+        await say(s, dp, "60")
+        assert sent(s) == [fail(creation.over(50 * GB))] and w.calls("people", "device_limited") == []
+        await say(s, dp, "20")
+        assert w.calls("people", "device_limited") == [{"profile": P, "name": "mom", "limit": 20 * GB}]
+
+
+async def test_the_toggle_without_the_dialog_starts_over_for_yourself(sockdir):
+    async with entry(sockdir, USER) as s:
+        await section(s)
+        dp = dispatcher(s)
+        s.tg.sent.clear()
+        await press(s, dp, FRIEND)
+        assert edits(s) == [creation.prompt(2, 5)]

@@ -11,14 +11,14 @@ import pytest
 
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.devices import api as devices_api
-from awgbot.bot.callbacks import BlockCB, DelDeviceCB, DeviceCB, FriendCB, Menu
+from awgbot.bot.callbacks import BlockCB, CancelCB, DelDeviceCB, DeviceCB, FriendCB, Menu, PresetCB
 from awgbot.bot.keyboards.common import page_nav
 from awgbot.bot.keyboards.devices import listing
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world_admin as A
 from tests5.bot.screens.kit import world_people as P
 from tests5.bot.screens.kit.host import SUBNET
-from tests5.bot.screens.kit.shots import Shot, press, stand, start, take
+from tests5.bot.screens.kit.shots import Shot, press, stand, start, take, text
 from tests5.bot.screens.kit.world import PERSON, World
 from tests5.bot.screens.test_client_main import _admin_silent, vasya
 from tests5.bot.screens.test_holder_main import OWNER, artyom
@@ -44,6 +44,18 @@ def _block(action: str, n: int) -> tuple[str, str]:
 
 def _delete(stage: str, n: int) -> tuple[str, str]:
     return press(DelDeviceCB(device_id=n, stage=stage).pack())
+
+
+def _d(action: str, n: int = 0) -> tuple[str, str]:
+    return press(DeviceCB(action=action, device_id=n).pack())
+
+
+def _ps(n: int, val: int) -> tuple[str, str]:
+    return press(PresetCB(kind="devlimit", ref=n, val=val).pack())
+
+
+def _x(kind: str, ref: int = 0) -> tuple[str, str]:
+    return press(CancelCB(kind=kind, ref=ref).pack())
 
 
 def _fr(action: str, n: int = 0) -> tuple[str, str]:
@@ -103,6 +115,9 @@ async def _gst_blocked(w: World, cid: int, dev) -> None:
 ONE = vasya(PHONE)
 TWO = vasya(["Телефон", "Ноутбук"])
 PEER = vasya(PHONE, after=_unmanaged)
+CAPPED = vasya(PHONE, traffic=50 * G)
+LIST = press(Menu(action="devices").pack())
+ADD, FRIEND, MOM = _d("add"), _d("add_friend"), text("Телефон мамы")
 TWO_OF_5 = vasya(["Телефон", "Ноутбук"], limit=5)
 MIX = vasya(MIXED, limit=5, pending=[4], holds=True, after=_to_artyom(3))
 HOLDS = vasya([], holds=True)
@@ -213,6 +228,51 @@ SHOTS = (
         _open(3), _delete("ask", 3)),
     _cl("cl.dev.delete.yes.held", (_delete("confirm", 5),), MIX, "🗑 удалено чужое — владельцу уведомление",
         _open(5), _delete("ask", 5)),
+    _cl("cl.dev.rename", (_d("edit_name", 1),), ONE, "✏️ Имя — приглашение", _open(1)),
+    _cl("cl.dev.rename.empty", (text("   "),), ONE, "✏️ Имя — пустое", _open(1), _d("edit_name", 1)),
+    _cl("cl.dev.rename.done", (text("Айфон"),), ONE, "✏️ Имя — итог на карточке", _open(1), _d("edit_name", 1)),
+    _cl("cl.dev.rename.cancel", (_x("dev", 1),), ONE, "✏️ Имя — «✖️ Отмена»", _open(1), _d("edit_name", 1)),
+    _cl("cl.dev.limit", (_d("edit_traffic", 1),), ONE, "✏️ Лимит — пресеты, профиль без лимита", _open(1)),
+    _cl("cl.dev.limit.capped", (_d("edit_traffic", 1),), CAPPED, "✏️ Лимит — пресеты не выше лимита профиля",
+        _open(1)),
+    _cl("cl.dev.limit.preset", (_ps(1, 10),), ONE, "✏️ Лимит — пресет, итог на карточке", _open(1),
+        _d("edit_traffic", 1)),
+    _cl("cl.dev.limit.preset_over", (_ps(1, 100),), CAPPED,
+        "✏️ Лимит — пресет выше лимита профиля (кнопка старого экрана)", _open(1), _d("edit_traffic", 1)),
+    _cl("cl.dev.limit.other", (_ps(1, -1),), CAPPED, "✏️ Лимит — своё число: приглашение", _open(1),
+        _d("edit_traffic", 1)),
+    _cl("cl.dev.limit.other.bad", (text("много"),), CAPPED, "✏️ Лимит — не число", _open(1), _d("edit_traffic", 1),
+        _ps(1, -1)),
+    _cl("cl.dev.limit.other.over", (text("100"),), CAPPED, "✏️ Лимит — выше лимита профиля", _open(1),
+        _d("edit_traffic", 1), _ps(1, -1)),
+    _cl("cl.dev.limit.other.done", (text("15"),), CAPPED, "✏️ Лимит — своё число, итог на карточке", _open(1),
+        _d("edit_traffic", 1), _ps(1, -1)),
+    _cl("cl.dev.transfer", (_d("transfer", 1),), ONE, "👤 Другу — подтверждение", _open(1)),
+    _cl("cl.dev.transfer.yes", (_d("transfer_yes", 1),), ONE, "👤 Другу — приглашение и завершитель", _open(1),
+        _d("transfer", 1)),
+    _cl("cl.dev.reinvite", (_d("reinvite", 4),), MIX, "🔁 Приглашение — новый код", _open(4)),
+    _cl("cl.add", (ADD,), ONE, "➕ Устройство — имя, себе"),
+    _cl("cl.add.first", (ADD,), vasya([]), "➕ Устройство — первое"),
+    _cl("cl.add.unlimited", (ADD,), vasya(PHONE, limit=0), "➕ Устройство — без лимита"),
+    _cl("cl.add.from_devices", (_d("add", 1),), ONE, "➕ Устройство из списка", LIST),
+    _cl("cl.add.friend", (FRIEND,), ONE, "➕ переключатель «для друга»", ADD),
+    _cl("cl.add.self", (_d("add_self"),), ONE, "➕ переключатель обратно «для меня»", ADD, FRIEND),
+    _cl("cl.add.toggle_stale", (FRIEND,), ONE, "переключатель без диалога — приглашение заново"),
+    _cl("cl.add.full", (ADD,), vasya(["Телефон", "Ноутбук"], limit=2), "➕ при исчерпанном лимите — отказ"),
+    _cl("cl.add.cancel", (_x("main"),), ONE, "➕ «✖️ Отмена» — главная", ADD),
+    _cl("cl.add.cancel.devices", (_x("devices"),), ONE, "➕ из списка, «✖️ Отмена» — список", LIST, _d("add", 1)),
+    _cl("cl.add.name.empty", (text("   "),), ONE, "➕ имя пустое", ADD),
+    _cl("cl.add.name.done", (text("Ноутбук"),), ONE, "➕ себе — создано, ряд выдачи", ADD),
+    _cl("cl.add.name.done.capped", (text("Ноутбук"),), CAPPED,
+        "➕ себе — создано, трафик в пределах лимита профиля", ADD),
+    _cl("cl.add.friend.name", (MOM,), ONE, "➕ другу — лимит пресетами", ADD, FRIEND),
+    _cl("cl.add.friend.name.capped", (MOM,), CAPPED, "➕ другу — пресеты не выше лимита профиля", ADD, FRIEND),
+    _cl("cl.add.friend.preset", (_ps(0, 10),), ONE, "➕ другу — пресет: приглашение и завершитель", ADD, FRIEND, MOM),
+    _cl("cl.add.friend.other", (_ps(0, -1),), CAPPED, "➕ другу — своё число: приглашение", ADD, FRIEND, MOM),
+    _cl("cl.add.friend.other.over", (text("100"),), CAPPED, "➕ другу — своё число выше лимита профиля", ADD, FRIEND,
+        MOM, _ps(0, -1)),
+    _cl("cl.add.friend.other.done", (text("20"),), CAPPED, "➕ другу — своё число: приглашение и завершитель", ADD,
+        FRIEND, MOM, _ps(0, -1)),
     Shot("gst.link.dev", "guest", (start("dev-1"),), GST, "ссылка на устройство", me=P.GUEST),
     Shot("gst.link.dev.foreign", "guest", (start("dev-2"),), artyom(after=_gst_foreign),
          "ссылка на устройство владельца, не переданное гостю — главная", me=P.GUEST),

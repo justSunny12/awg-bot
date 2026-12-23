@@ -4,13 +4,6 @@
 # прочий чужой — client (пользователь или держатель). Перечень закрыт в обе стороны и только убывает; новая строка —
 # только кнопка в ещё не написанный раздел, в группу этого раздела (test_buttons_handled.py).
 
-== client.devices — «📱 Устройства» пользователя и гостя
-client d:add
-client d:edit_name
-client d:edit_traffic
-client d:reinvite
-client d:transfer
-
 == admin.broadcast — «Объявление»
 
 == admin.devices — устройства администратора

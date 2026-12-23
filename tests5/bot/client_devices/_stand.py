@@ -12,7 +12,7 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from aiogram.filters.callback_data import CallbackData
@@ -23,8 +23,10 @@ from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.blocks.model import Blocked, Closure, DeviceClosure
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import NO_DEVICE, Device, Held, Lent, Parties, Party, Removed, Seat
+from awgbot.agent.identity.model import Issued
+from awgbot.agent.people import api as people_api
 from awgbot.agent.traffic import api as traffic_api
-from awgbot.agent.traffic.model import DeviceUsage, Flow
+from awgbot.agent.traffic.model import OVER_PROFILE, DeviceUsage, Flow, LimitSet, Usage
 from awgbot.bot import routers
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Bytes, Moment, Page
@@ -67,6 +69,39 @@ class Devices:
     closures: dict[int, Closure] = field(default_factory=dict)
     seat: Seat = field(default_factory=lambda: Seat(profile=P, used=2, limit=5, free=True))
     fakes: dict[str, Any] = field(default_factory=dict)
+    limits: dict[int, int] = field(default_factory=dict)        # свой предел устройства, байт
+    cap: int = 0                                                # предел профиля, байт
+    codes: int = 0                                              # выпущено кодов передачи
+
+    def usage(self, n: int) -> DeviceUsage:
+        return DeviceUsage(device=self.get(n).id, limit=Bytes(self.limits.get(n, 0)), profile_limit=Bytes(self.cap),
+                           month=NIL, period=NIL, rf_month=NIL, last_handshake=None, online=False)
+
+    def month(self) -> Usage:
+        return Usage(profile=P, limit=Bytes(self.cap), bonus=Bytes(0), bonus_granted=False, month=NIL, period=NIL,
+                     rf_month=NIL, resets_at=Moment("2026-12-01T00:00:00+05:00"))
+
+    def put(self, n: int, limit: int) -> LimitSet:
+        self.get(n)
+        if self.cap and limit > self.cap:
+            raise ApiError("failed", {"why": OVER_PROFILE, "limit": self.cap})
+        self.limits[n] = limit
+        return LimitSet(limit=Bytes(limit), opened=False)
+
+    def add(self, name: str, limit: int = 0) -> Device:
+        n = max([*self.devices, 10]) + 1
+        self.devices[n] = device(n, name=name)
+        self.limits[n] = limit
+        return self.devices[n]
+
+    def rename(self, n: int, name: str) -> Device:
+        self.devices[n] = replace(self.get(n), name=name)
+        return self.devices[n]
+
+    def handover(self, n: int) -> Issued:
+        self.devices[n] = replace(self.get(n), handover=True)
+        self.codes += 1
+        return Issued(code=f"DUMMYCODE{self.codes}", expires_at=None)
 
     def get(self, n: int) -> Device:
         if n not in self.devices:
@@ -120,15 +155,25 @@ def _narrow(api: type, *names: str) -> type:
 
 async def section(s: Stand, devices: dict[int, Device] | None = None) -> Devices:
     w = Devices(devices=mine() if devices is None else devices)
-    dev = s.agent.module("devices", _narrow(devices_api.Api, "get", "parties", "seats", "held", "list", "lent", "remove"))
+    dev = s.agent.module("devices", _narrow(devices_api.Api, "get", "parties", "seats", "held", "list", "lent", "remove",
+                                            "rename", "add", "handover", "handover_regenerate"))
+    dev.answer_with("rename", lambda device, name: w.rename(device, name))
+    dev.answer_with("add", lambda profile, name, add_slot=False: w.add(name))
+    dev.answer_with("handover", lambda device: w.handover(device))
+    dev.answer_with("handover_regenerate", lambda device: w.handover(device))
+    people = s.agent.module("people", _narrow(people_api.Api, "device_limited"))
+    people.answer_with("device_limited", lambda profile, name, limit=0: w.add(name, int(limit)))
     dev.answer_with("get", lambda device: w.get(device)).answer_with("parties", lambda device: w.parties(device))
     dev.answer_with("seats", lambda profile: w.seat).answer_with("held", lambda holder: w.held())
     dev.answer_with("list", lambda profile, after=0, limit=50: Page(items=tuple(w.own()) if not after else ()))
     dev.answer_with("lent", lambda profile: [Lent(device=d, holder=party(int(d.holder or 0))) for d in w.own()
                                              if d.holder is not None])
     dev.answer_with("remove", lambda device: w.remove(device))
-    traffic = s.agent.module("traffic", _narrow(traffic_api.Api, "of_device", "of_devices", "of_held"))
-    traffic.answer_with("of_device", lambda device: usage(w.get(device).id))
+    traffic = s.agent.module("traffic", _narrow(traffic_api.Api, "of_device", "of_devices", "of_held",
+                                                "limit_device_put", "month"))
+    traffic.answer_with("of_device", lambda device: w.usage(device))
+    traffic.answer_with("limit_device_put", lambda device, limit: w.put(device, int(limit)))
+    traffic.answer_with("month", lambda profile: w.month())
     traffic.answer_with("of_devices", lambda profile: [usage(d.id) for d in w.own()])
     traffic.answer_with("of_held", lambda holder: [usage(h.device.id) for h in w.held()])
     blocks = s.agent.module("blocks", _narrow(blocks_api.Api, "device", "devices", "device_block", "device_unblock"))
@@ -137,7 +182,7 @@ async def section(s: Stand, devices: dict[int, Device] | None = None) -> Devices
                                                    for d in w.own() for c in [w.closures.get(d.id, OPEN)]])
     blocks.answer_with("device_block", lambda device, reason: w.block(device))
     blocks.answer_with("device_unblock", lambda device, reasons: w.unblock(device))
-    w.fakes = {"devices": dev, "traffic": traffic, "blocks": blocks}
+    w.fakes = {"devices": dev, "traffic": traffic, "blocks": blocks, "people": people}
     s.tg.on("editMessageText", ok(True))
     old = s.link.held()
     await s.agent.stop()
@@ -152,6 +197,14 @@ def dispatcher(s: Stand) -> Any:
 
 def fsm(s: Stand, dp: Any) -> FSMContext:
     return dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID)
+
+
+async def say(s: Stand, dp: Any, said: str) -> None:
+    await dp.feed_update(s.bot, s.says(UID, said))
+
+
+def sent(s: Stand) -> list[str]:
+    return [m.text for m in calls(s, "sendMessage")]
 
 
 async def press(s: Stand, dp: Any, data: CallbackData | str, mid: int = MID) -> None:
@@ -183,4 +236,4 @@ def ops(s: Stand, *names: str) -> list[str]:
 
 __all__ = ["FRIEND", "GUEST", "H", "HELD", "LENT", "ME", "MID", "MINE", "OPEN", "OWN", "P", "SECOND", "UID", "USER",
            "Devices", "answers", "calls", "device", "dispatcher", "edits", "fsm", "held_only", "mine", "ops", "party",
-           "press", "section", "stale_said", "usage"]
+           "press", "say", "section", "sent", "stale_said", "usage"]

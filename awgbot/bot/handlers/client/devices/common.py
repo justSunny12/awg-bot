@@ -10,19 +10,26 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Final, Literal
 
+from aiogram.types import Message
+
 from awgbot.agent.access.model import Who
+from awgbot.agent.identity.model import Issued
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.blocks.model import Closure
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import GATEWAY, NO_DEVICE, Device, Parties
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import DeviceUsage
-from awgbot.bot import reads, ui
+from awgbot.bot import errors, links, reads, show, ui
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import DeviceCB, FriendCB, Menu
 from awgbot.bot.devices import issue, read
 from awgbot.bot.keyboards import issue as issue_kb
+from awgbot.bot.keyboards.invite import invite_kb
+from awgbot.bot.middleware import CLIENT
+from awgbot.proto.errors import RemoteError
 from awgbot.render import issue as issue_words
+from awgbot.render.devices import invite as invite_words
 from awgbot.render.devices import terms
 from awgbot.render.textfmt.atoms import Toast
 
@@ -101,5 +108,30 @@ async def sides(link: Link, n: int, *more: Any) -> list[Any]:
     return reads.batch_ok(await link.batch(devices.get.call(n), devices.parties.call(n), *more), NO_DEVICE)
 
 
+def unsure(e: RemoteError) -> errors.Kind | None:
+    """Вид отказа добавочного действия, после которого исход неизвестен (ответа нет в срок, служба перезапустилась,
+    соединение закрылось, пока ждали ответа); исход известен — `None`. Правило то же, что у заведения устройства."""
+    kind = errors.kind_of(e)
+    if kind == "agent" and e.name == "unavailable" and e.data.get("why") == "closed":
+        return "timeout"
+    return kind if kind in ("timeout", "interrupted") else None
+
+
+async def invite(message: Message, db: Any, port: Any, name: str, issued: Issued) -> None:
+    """Приглашение другу на устройство `name` и завершитель под ним — в чат `message`. Оба — выданное содержимое:
+    уходят уборкой при возврате в меню; живое меню — завершитель, у приглашения кнопки пересылки остаются."""
+    bot = message.bot
+    called = links.bot_name(port) or (str((await bot.me()).username or "") if bot is not None else "")
+    if not called:
+        raise RuntimeError("bot without a username: the invite link cannot be built")
+    code = str(issued.code)
+    url = f"https://t.me/{called}?start={code}"
+    text = invite_words.invite(name, url, called, code)
+    markup = invite_kb(invite_words.plain(name, url, called, code), url)
+    await show.content_out(message, db, lambda: message.answer(text, reply_markup=markup,
+                                                               link_preview_options=show.NO_PREVIEW), live=False)
+    await show.content_finisher(message, db, invite_words.sent(name), CLIENT, issue_kb.finisher())
+
+
 __all__ = ["CARD", "GONE", "GUEST", "LIST", "OWN_BLOCK", "REFUSED", "Seen", "USER", "Whose", "card_cb", "gen_row", "guest",
-           "list_cb", "seen", "sides", "way", "whose"]
+           "invite", "list_cb", "seen", "sides", "unsure", "way", "whose"]

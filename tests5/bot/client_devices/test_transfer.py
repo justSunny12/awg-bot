@@ -1,0 +1,105 @@
+"""«👤 Передать другу» и «🔁 Приглашение»: подтверждение открывает диалог только у своего с ключом и без кода;
+передача — одним `devices.handover` из открытого подтверждения, нажатое уходит, приглашение с кодом и завершитель
+новыми сообщениями. Без диалога и вторым нажатием — устаревшая кнопка. Исход неизвестен — карточка со строкой
+отказа, диалог закрыт: повтор не выпускает второй код. Новый код — по нажатому сообщению один раз.
+
+Цена ошибки: два кода двойным нажатием (первый, уже отправленный другу, погашен); передача чужого или переданного;
+повтор после потерянного ответа выпускает второй код.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+
+from awgbot.bot.callbacks import DeviceCB
+from awgbot.proto.errors import ApiError
+from awgbot.render import chat
+from awgbot.render.devices import invite
+from awgbot.render.textfmt.atoms import Toast, toast_cap
+from awgbot.bot import errors
+from tests5.bot._entry import entry
+from tests5.bot.client_devices._stand import (HELD, LENT, OWN, USER, answers, calls, dispatcher, edits, fsm, press,
+                                              section, sent, stale_said)
+
+ASK, YES = DeviceCB(action="transfer", device_id=OWN), DeviceCB(action="transfer_yes", device_id=OWN)
+
+
+@pytest.mark.parametrize("n, change", [(LENT, {}), (HELD, {}), (OWN, {"keyed": False}), (OWN, {"handover": True})],
+                         ids=["lent", "held", "keyless", "pending"])
+async def test_only_your_own_keyed_device_without_a_code_is_handed_over(n, change, sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        w.devices[n] = replace(w.devices[n], **change)
+        dp = dispatcher(s)
+        s.tg.sent.clear()
+        await press(s, dp, DeviceCB(action="transfer", device_id=n))
+        assert answers(s) == [(toast_cap(Toast.no_device), True)] and edits(s) == []
+        assert await fsm(s, dp).get_state() is None
+
+
+async def test_handing_over_from_the_open_dialog_sends_the_invite_once(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        dp = dispatcher(s)
+        await press(s, dp, ASK)
+        s.tg.sent.clear()
+        await press(s, dp, YES)
+        assert w.calls("devices", "handover") == [{"device": OWN}]
+        got = sent(s)
+        assert len(got) == 2 and "DUMMYCODE1" in got[0] and got[1] == invite.sent("dev1"), "приглашение и завершитель"
+        assert len(calls(s, "deleteMessage")) == 1, "нажатое ушло"
+        s.tg.sent.clear()
+        await press(s, dp, YES)
+        assert len(w.calls("devices", "handover")) == 1 and stale_said(s)
+
+
+async def test_handing_over_without_the_dialog_is_a_stale_button(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        dp = dispatcher(s)
+        s.tg.sent.clear()
+        await press(s, dp, YES)
+        assert w.calls("devices", "handover") == [] and stale_said(s)
+
+
+async def test_an_unknown_outcome_shows_the_card_with_the_refusal_and_closes_the_dialog(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        w.fakes["devices"].reset("handover").raises("handover", ApiError("timeout", {}))
+        dp = dispatcher(s)
+        await press(s, dp, ASK)
+        s.tg.sent.clear()
+        await press(s, dp, YES)
+        assert edits(s)[0].startswith(errors.line("timeout") + "\n\n") and sent(s) == []
+        assert await fsm(s, dp).get_data() == {}
+        s.tg.sent.clear()
+        await press(s, dp, YES)
+        assert len(w.calls("devices", "handover")) == 1 and stale_said(s), "повтор не выпускает второй код"
+
+
+async def test_a_refusal_with_a_known_outcome_keeps_the_dialog(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        real = w.handover
+        w.fakes["devices"].reset("handover").raises("handover", ApiError("failed", {"why": "no_device"}))
+        w.fakes["devices"].answer_with("handover", lambda device: real(device))
+        dp = dispatcher(s)
+        await press(s, dp, ASK)
+        s.tg.sent.clear()
+        await press(s, dp, YES)
+        assert answers(s) == [(toast_cap(Toast.no_device), True)]
+        await press(s, dp, YES)
+        assert len(w.calls("devices", "handover")) == 2
+
+
+async def test_a_new_code_is_issued_once_per_pressed_message(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        w.devices[OWN] = replace(w.devices[OWN], handover=True)
+        dp = dispatcher(s)
+        s.tg.sent.clear()
+        await press(s, dp, DeviceCB(action="reinvite", device_id=OWN))
+        await press(s, dp, DeviceCB(action="reinvite", device_id=OWN))
+        assert w.calls("devices", "handover_regenerate") == [{"device": OWN}]
+        assert answers(s)[-1] == (chat.STALE_MENU, None)

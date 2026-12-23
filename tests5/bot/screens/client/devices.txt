@@ -619,3 +619,328 @@ VPN на нём перестанет работать. Добавишь снов
 VPN на нём перестанет работать. Добавишь снова — понадобится новая ссылка
   [⬅️ Отмена | d:open:2] [🗑 Удалить | dd:2:confirm | красная]
 ~ (пустой ответ)
+
+### cl.dev.rename — ✏️ Имя — приглашение
+> press d:edit_name:1
+= edit #1
+✏️ <b>Имя устройства</b> · сейчас «Телефон»
+
+Пришли новое имя
+  [✖️ Отмена | x:dev:1]
+~ (пустой ответ)
+
+### cl.dev.rename.empty — ✏️ Имя — пустое
+> text «   »
++ send #3
+⚠️ Имя пустое — пришли ещё раз
+
+### cl.dev.rename.done — ✏️ Имя — итог на карточке
+> text «Айфон»
+- delete #2
+- delete #1
++ send #3
+✅ Имя устройства: Телефон → Айфон
+
+🔴 <b>Айфон</b>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
+  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
+  [👤 Передать другу | d:transfer:1] [🔒 Заблокировать | bl:dev:menu_block:1::-1]
+  [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+
+### cl.dev.rename.cancel — ✏️ Имя — «✖️ Отмена»
+> press x:dev:1
+~ (пустой ответ)
+= edit #1
+🔴 <b>Телефон</b>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
+  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
+  [👤 Передать другу | d:transfer:1] [🔒 Заблокировать | bl:dev:menu_block:1::-1]
+  [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+
+### cl.dev.limit — ✏️ Лимит — пресеты, профиль без лимита
+> press d:edit_traffic:1
+= edit #1
+📊 <b>Лимит трафика</b> устройства «Телефон» · сейчас ∞
+  [10 ГБ | ps:devlimit:1:10] [50 ГБ | ps:devlimit:1:50] [100 ГБ | ps:devlimit:1:100]
+  [∞ Без лимита | ps:devlimit:1:0] [✏️ Другое | ps:devlimit:1:-1]
+  [⬅️ Назад | d:open:1]
+~ (пустой ответ)
+
+### cl.dev.limit.capped — ✏️ Лимит — пресеты не выше лимита профиля
+> press d:edit_traffic:1
+= edit #1
+📊 <b>Лимит трафика</b> устройства «Телефон» · сейчас как у профиля · не больше 50 ГБ
+  [10 ГБ | ps:devlimit:1:10] [50 ГБ | ps:devlimit:1:50]
+  [∞ Как у профиля | ps:devlimit:1:0] [✏️ Другое | ps:devlimit:1:-1]
+  [⬅️ Назад | d:open:1]
+~ (пустой ответ)
+
+### cl.dev.limit.preset — ✏️ Лимит — пресет, итог на карточке
+> press ps:devlimit:1:10
+= edit #1
+✅ Лимит трафика: ∞ → 10 ГБ
+
+🔴 <b>Телефон</b>
+Не подключался · 📊 0 из 10 ГБ (лимит устройства)
+  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
+  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
+  [👤 Передать другу | d:transfer:1] [🔒 Заблокировать | bl:dev:menu_block:1::-1]
+  [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### cl.dev.limit.preset_over — ✏️ Лимит — пресет выше лимита профиля (кнопка старого экрана)
+> press ps:devlimit:1:100
+~! ⚠️ Не больше 50 ГБ — лимита профиля
+
+### cl.dev.limit.other — ✏️ Лимит — своё число: приглашение
+> press ps:devlimit:1:-1
+= edit #1
+✏️ <b>Лимит трафика</b> · не больше 50 ГБ (лимит профиля)
+
+Пришли число ГБ; 0 — как у профиля
+  [✖️ Отмена | x:dev:1]
+~ (пустой ответ)
+
+### cl.dev.limit.other.bad — ✏️ Лимит — не число
+> text «много»
++ send #3
+⚠️ Нужно целое число ГБ
+
+### cl.dev.limit.other.over — ✏️ Лимит — выше лимита профиля
+> text «100»
++ send #3
+⚠️ Не больше 50 ГБ — лимита профиля
+
+### cl.dev.limit.other.done — ✏️ Лимит — своё число, итог на карточке
+> text «15»
+- delete #2
+- delete #1
++ send #3
+✅ Лимит трафика: ∞ → 15 ГБ
+
+🔴 <b>Телефон</b>
+Не подключался · 📊 0 из 15 ГБ (лимит устройства)
+  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
+  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
+  [👤 Передать другу | d:transfer:1] [🔒 Заблокировать | bl:dev:menu_block:1::-1]
+  [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+
+### cl.dev.transfer — 👤 Другу — подтверждение
+> press d:transfer:1
+= edit #1
+👤 Передать устройство «Телефон» другу?
+Друг получит приглашение и подключит это устройство у себя; у тебя VPN по нему работать перестанет — заведи себе новое. Устройство останется в твоём лимите
+  [⬅️ Отмена | d:open:1] [👤 Передать | d:transfer_yes:1]
+~ (пустой ответ)
+
+### cl.dev.transfer.yes — 👤 Другу — приглашение и завершитель
+> press d:transfer_yes:1
+- delete #1
++ send #2
+Твоё приглашение для устройства «Телефон» 👇
+https://t.me/test_bot?start=FTEST0000002
+или <a href="https://t.me/test_bot">в боте</a>: <code>/code FTEST0000002</code>
+  [📤 Отправить | https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DFTEST0000002&text=%D0%A2%D0%B2%D0%BE%D1%91%20%D0%BF%D1%80%D0%B8%D0%B3%D0%BB%D0%B0%D1%88%D0%B5%D0%BD%D0%B8%D0%B5%20%D0%B4%D0%BB%D1%8F%20%D1%83%D1%81%D1%82%D1%80%D0%BE%D0%B9%D1%81%D1%82%D0%B2%D0%B0%20%C2%AB%D0%A2%D0%B5%D0%BB%D0%B5%D1%84%D0%BE%D0%BD%C2%BB%3A%20https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DFTEST0000002%20%D0%B8%D0%BB%D0%B8%20%D0%B2%20Telegram-%D0%B1%D0%BE%D1%82%D0%B5%20%40test_bot%3A%20%2Fcode%20FTEST0000002] [📋 Скопировать | copy:Твоё приглашение для устройства «Телефон»: https://t.me/test_bot?start=FTEST0000002 или в Telegram-боте @test_bot: /code FTEST0000002]
++ send #3
+☝️ Отправь приглашение другу — он активирует и получит устройство «Телефон»
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.dev.reinvite — 🔁 Приглашение — новый код
+> press d:reinvite:4
+- delete #1
++ send #2
+Твоё приглашение для устройства «Часы» 👇
+https://t.me/test_bot?start=FTEST0000006
+или <a href="https://t.me/test_bot">в боте</a>: <code>/code FTEST0000006</code>
+  [📤 Отправить | https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DFTEST0000006&text=%D0%A2%D0%B2%D0%BE%D1%91%20%D0%BF%D1%80%D0%B8%D0%B3%D0%BB%D0%B0%D1%88%D0%B5%D0%BD%D0%B8%D0%B5%20%D0%B4%D0%BB%D1%8F%20%D1%83%D1%81%D1%82%D1%80%D0%BE%D0%B9%D1%81%D1%82%D0%B2%D0%B0%20%C2%AB%D0%A7%D0%B0%D1%81%D1%8B%C2%BB%3A%20https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DFTEST0000006%20%D0%B8%D0%BB%D0%B8%20%D0%B2%20Telegram-%D0%B1%D0%BE%D1%82%D0%B5%20%40test_bot%3A%20%2Fcode%20FTEST0000006] [📋 Скопировать | copy:Твоё приглашение для устройства «Часы»: https://t.me/test_bot?start=FTEST0000006 или в Telegram-боте @test_bot: /code FTEST0000006]
++ send #3
+☝️ Отправь приглашение другу — он активирует и получит устройство «Часы»
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.add — ➕ Устройство — имя, себе
+> press d:add:0
+= edit #1
+➕ <b>Новое устройство</b> · 1 из 3
+
+Как назвать? Например: «iPhone»
+  [👤 Это для друга | d:add_friend:0]
+  [✖️ Отмена | x:main:0]
+~ (пустой ответ)
+
+### cl.add.first — ➕ Устройство — первое
+> press d:add:0
+= edit #1
+➕ <b>Новое устройство</b> · 0 из 3
+
+Как назвать? Например: «iPhone»
+  [👤 Это для друга | d:add_friend:0]
+  [✖️ Отмена | x:main:0]
+~ (пустой ответ)
+
+### cl.add.unlimited — ➕ Устройство — без лимита
+> press d:add:0
+= edit #1
+➕ <b>Новое устройство</b>
+
+Как назвать? Например: «iPhone»
+  [👤 Это для друга | d:add_friend:0]
+  [✖️ Отмена | x:main:0]
+~ (пустой ответ)
+
+### cl.add.from_devices — ➕ Устройство из списка
+> press d:add:1
+= edit #1
+➕ <b>Новое устройство</b> · 1 из 3
+
+Как назвать? Например: «iPhone»
+  [👤 Это для друга | d:add_friend:0]
+  [✖️ Отмена | x:devices:0]
+~ (пустой ответ)
+
+### cl.add.friend — ➕ переключатель «для друга»
+> press d:add_friend:0
+= edit #1
+👤 <b>Устройство для друга</b> · 1 из 3 · займёт твой слот
+
+Как назвать? Имя увидит друг
+  [📱 Это для меня | d:add_self:0]
+  [✖️ Отмена | x:main:0]
+~ (пустой ответ)
+
+### cl.add.self — ➕ переключатель обратно «для меня»
+> press d:add_self:0
+= edit #1
+➕ <b>Новое устройство</b> · 1 из 3
+
+Как назвать? Например: «iPhone»
+  [👤 Это для друга | d:add_friend:0]
+  [✖️ Отмена | x:main:0]
+~ (пустой ответ)
+
+### cl.add.toggle_stale — переключатель без диалога — приглашение заново
+> press d:add_friend:0
+= edit #1
+➕ <b>Новое устройство</b> · 1 из 3
+
+Как назвать? Например: «iPhone»
+  [👤 Это для друга | d:add_friend:0]
+  [✖️ Отмена | x:main:0]
+~ (пустой ответ)
+
+### cl.add.full — ➕ при исчерпанном лимите — отказ
+> press d:add:0
+~! Лимит исчерпан: чтобы добавить новое, удали 1
+
+### cl.add.cancel — ➕ «✖️ Отмена» — главная
+> press x:main:0
+~ (пустой ответ)
+= edit #1
+👋 <b>Вася</b>
+
+🟢 Сервер доступен
+<a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27 11:50 (UTC+5)</a>
+
+📊 Потребление: 0 ГБ (безлимит)
+📱 Устройства: 1 из 3
+  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
+  [📱 Устройства | m:devices] [➕ Устройство | d:add:0]
+  [💳 Подписка | m:info] [❓ Как подключить | h:root]
+
+### cl.add.cancel.devices — ➕ из списка, «✖️ Отмена» — список
+> press x:devices:0
+~ (пустой ответ)
+= edit #1
+📱 <b>Устройства</b> · 1 из 3
+  [🔴 Телефон | d:open:1]
+  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+
+### cl.add.name.empty — ➕ имя пустое
+> text «   »
++ send #3
+⚠️ Имя пустое — пришли ещё раз
+
+### cl.add.name.done — ➕ себе — создано, ряд выдачи
+> text «Ноутбук»
+- delete #2
+- delete #1
++ send #3
+✅ Устройство «Ноутбук» создано
+  [🔗 Ссылка | d:gen_link:2] [🔳 QR | d:gen_qr:2] [📄 Файл | d:gen_file:2]
+  [❓ Как подключить | h:root] [⬅️ В меню | m:main]
+
+### cl.add.name.done.capped — ➕ себе — создано, трафик в пределах лимита профиля
+> text «Ноутбук»
+- delete #2
+- delete #1
++ send #3
+✅ Устройство «Ноутбук» создано · трафик в пределах 50 ГБ профиля
+  [🔗 Ссылка | d:gen_link:2] [🔳 QR | d:gen_qr:2] [📄 Файл | d:gen_file:2]
+  [❓ Как подключить | h:root] [⬅️ В меню | m:main]
+
+### cl.add.friend.name — ➕ другу — лимит пресетами
+> text «Телефон мамы»
+- delete #2
+- delete #1
++ send #3
+📊 <b>Лимит трафика</b> устройства «Телефон мамы»
+  [10 ГБ | ps:devlimit:0:10] [50 ГБ | ps:devlimit:0:50] [100 ГБ | ps:devlimit:0:100]
+  [∞ Без лимита | ps:devlimit:0:0] [✏️ Другое | ps:devlimit:0:-1]
+  [✖️ Отмена | x:main:0]
+
+### cl.add.friend.name.capped — ➕ другу — пресеты не выше лимита профиля
+> text «Телефон мамы»
+- delete #2
+- delete #1
++ send #3
+📊 <b>Лимит трафика</b> устройства «Телефон мамы» · не больше 50 ГБ профиля
+  [10 ГБ | ps:devlimit:0:10] [50 ГБ | ps:devlimit:0:50]
+  [∞ Как у профиля | ps:devlimit:0:0] [✏️ Другое | ps:devlimit:0:-1]
+  [✖️ Отмена | x:main:0]
+
+### cl.add.friend.preset — ➕ другу — пресет: приглашение и завершитель
+> press ps:devlimit:0:10
+- delete #1
++ send #2
+Твоё приглашение для устройства «Телефон мамы» 👇
+https://t.me/test_bot?start=FTEST0000002
+или <a href="https://t.me/test_bot">в боте</a>: <code>/code FTEST0000002</code>
+  [📤 Отправить | https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DFTEST0000002&text=%D0%A2%D0%B2%D0%BE%D1%91%20%D0%BF%D1%80%D0%B8%D0%B3%D0%BB%D0%B0%D1%88%D0%B5%D0%BD%D0%B8%D0%B5%20%D0%B4%D0%BB%D1%8F%20%D1%83%D1%81%D1%82%D1%80%D0%BE%D0%B9%D1%81%D1%82%D0%B2%D0%B0%20%C2%AB%D0%A2%D0%B5%D0%BB%D0%B5%D1%84%D0%BE%D0%BD%20%D0%BC%D0%B0%D0%BC%D1%8B%C2%BB%3A%20https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DFTEST0000002%20%D0%B8%D0%BB%D0%B8%20%D0%B2%20Telegram-%D0%B1%D0%BE%D1%82%D0%B5%20%40test_bot%3A%20%2Fcode%20FTEST0000002] [📋 Скопировать | copy:Твоё приглашение для устройства «Телефон мамы»: https://t.me/test_bot?start=FTEST0000002 или в Telegram-боте @test_bot: /code FTEST0000002]
++ send #3
+☝️ Отправь приглашение другу — он активирует и получит устройство «Телефон мамы»
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.add.friend.other — ➕ другу — своё число: приглашение
+> press ps:devlimit:0:-1
+= edit #1
+✏️ <b>Лимит трафика</b> · не больше 50 ГБ (лимит профиля)
+
+Пришли число ГБ; 0 — как у профиля
+  [✖️ Отмена | x:main:0]
+~ (пустой ответ)
+
+### cl.add.friend.other.over — ➕ другу — своё число выше лимита профиля
+> text «100»
++ send #3
+⚠️ Не больше 50 ГБ — лимита профиля
+
+### cl.add.friend.other.done — ➕ другу — своё число: приглашение и завершитель
+> text «20»
+- delete #2
+- delete #1
++ send #3
+Твоё приглашение для устройства «Телефон мамы» 👇
+https://t.me/test_bot?start=FTEST0000002
+или <a href="https://t.me/test_bot">в боте</a>: <code>/code FTEST0000002</code>
+  [📤 Отправить | https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DFTEST0000002&text=%D0%A2%D0%B2%D0%BE%D1%91%20%D0%BF%D1%80%D0%B8%D0%B3%D0%BB%D0%B0%D1%88%D0%B5%D0%BD%D0%B8%D0%B5%20%D0%B4%D0%BB%D1%8F%20%D1%83%D1%81%D1%82%D1%80%D0%BE%D0%B9%D1%81%D1%82%D0%B2%D0%B0%20%C2%AB%D0%A2%D0%B5%D0%BB%D0%B5%D1%84%D0%BE%D0%BD%20%D0%BC%D0%B0%D0%BC%D1%8B%C2%BB%3A%20https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DFTEST0000002%20%D0%B8%D0%BB%D0%B8%20%D0%B2%20Telegram-%D0%B1%D0%BE%D1%82%D0%B5%20%40test_bot%3A%20%2Fcode%20FTEST0000002] [📋 Скопировать | copy:Твоё приглашение для устройства «Телефон мамы»: https://t.me/test_bot?start=FTEST0000002 или в Telegram-боте @test_bot: /code FTEST0000002]
++ send #4
+☝️ Отправь приглашение другу — он активирует и получит устройство «Телефон мамы»
+  [⬅️ В меню | m:main]
