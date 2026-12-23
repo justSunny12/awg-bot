@@ -131,11 +131,11 @@ def _first(folder: pathlib.Path, name: str, *, waiting: bool = False) -> tuple[s
 def test_a_mismatch_fails_with_a_diff_and_leaves_the_files(folder, monkeypatch):
     monkeypatch.delenv(catalog.UPDATE_ENV, raising=False)
     before = _all(folder)
-    for waiting in (False, True):
-        sid, block = _first(folder, "client", waiting=waiting)
-        catalog.check("client", {sid: block}, folder)
+    for name, waiting in (("client", False), ("admin", True)):
+        sid, block = _first(folder, name, waiting=waiting)
+        catalog.check(name, {sid: block}, folder)
         with pytest.raises(AssertionError, match=r"(?s)разошлись.*\+ПРАВКА"):
-            catalog.check("client", {sid: block + "ПРАВКА\n"}, folder)
+            catalog.check(name, {sid: block + "ПРАВКА\n"}, folder)
     with pytest.raises(AssertionError, match="эталона нет"):
         catalog.check("client", {"cl.main.new": "### cl.main.new — новый\n> /start\n"}, folder)
     assert _all(folder) == before
@@ -155,17 +155,21 @@ def test_update_rewrites_only_the_named_blocks_of_their_sections(folder, monkeyp
     assert {k: v for k, v in got.items() if k in want and k != sid} == {k: v for k, v in want.items() if k != sid}
 
 
-def test_update_moves_a_waiting_block_to_the_file_of_its_section(folder, monkeypatch):
+def test_update_moves_a_waiting_block_to_the_file_of_its_section(tmp_path, monkeypatch):
+    """На своих файлах, а не на настоящих: ждущих блоков со временем не останется."""
     monkeypatch.setenv(catalog.UPDATE_ENV, "1")
-    waiting = catalog.part("client", waiting=True, folder=folder)
-    mine = [sid for sid in waiting if owners.owner("client", sid) == "guide"]
-    assert len(mine) > 1 and not (folder / "client/guide.txt").exists()
-    catalog.check("client", {mine[0]: waiting[mine[0]][1]}, folder)
-    assert list(catalog.part("client", waiting=False, folder=folder)).count(mine[0]) == 1
-    assert catalog.misplaced("client", scenarios.covered() | {mine[0]}, folder) == []
-    catalog.check("client", {sid: waiting[sid][1] for sid in mine}, folder)
-    assert not (folder / catalog.WAITING / "client/guide.txt").exists(), "ждущих нет — файл остался пустым"
-    assert {sid: b for sid, b in catalog.load("client", folder).items() if sid in mine} == {sid: waiting[sid] for sid in mine}
+    (tmp_path / "client").mkdir()
+    before, after = tmp_path / catalog.WAITING / "client/guide.txt", tmp_path / "client/guide.txt"
+    before.parent.mkdir(parents=True)
+    blocks = {sid: f"### {sid} — x\n> /start\n+ send #2\n{sid}\n" for sid in ("cl.guide.a", "cl.help", "cl.guide.b")}
+    before.write_text("\n".join(blocks.values()), encoding="utf-8")
+    catalog.check("client", {"cl.help": blocks["cl.help"]}, tmp_path)
+    assert list(catalog.part("client", waiting=False, folder=tmp_path)) == ["cl.help"]
+    assert list(catalog.part("client", waiting=True, folder=tmp_path)) == ["cl.guide.a", "cl.guide.b"]
+    assert catalog.misplaced("client", {"cl.help"}, tmp_path) == []
+    catalog.check("client", {sid: blocks[sid] for sid in ("cl.guide.a", "cl.guide.b")}, tmp_path)
+    assert not before.exists(), "ждущих нет — файл остался пустым"
+    assert {sid: b for sid, (_, b) in catalog.parse(after.read_text(encoding="utf-8")).items()} == blocks
 
 
 def test_update_needs_exactly_one(folder, monkeypatch):
@@ -183,8 +187,8 @@ def test_an_id_of_another_role_is_refused(folder):
 def test_a_lost_scenario_and_a_block_not_moved_are_both_seen(folder):
     covered = scenarios.covered()
     live, _ = _first(folder, "client")
-    waiting, _ = _first(folder, "client", waiting=True)
+    waiting, _ = _first(folder, "admin", waiting=True)
     lost = catalog.misplaced("client", covered - {live}, folder)
-    late = catalog.misplaced("client", covered | {waiting}, folder)
+    late = catalog.misplaced("admin", covered | {waiting}, folder)
     assert len(lost) == len(late) == 1
     assert lost[0].startswith(f"{live}: ") and late[0].startswith(f"{waiting}: ") and lost[0].split(": ")[1] != late[0].split(": ")[1]

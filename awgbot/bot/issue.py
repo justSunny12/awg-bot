@@ -2,8 +2,8 @@
 документом, QR — анимацией из той же ссылки.
 
 Конфиг приходит готовым (`configs.of_device`, секрет): здесь только как его прислать. С выходом (`finisher`) пояснение
-и «⬅️ В меню» едут в одном сообщении с содержимым, и оно становится живым меню чата; без выхода — голое содержимое
-с подписью по умолчанию (дальше ведёт инструкция). Присланное служебное в обоих случаях: возврат в меню его убирает,
+и «⬅️ В меню» едут в одном сообщении с содержимым, и оно становится живым меню чата; без выхода — то же содержимое с
+тем же пояснением, но без кнопок (дальше ведёт инструкция). Присланное служебное в обоих случаях: возврат в меню его убирает,
 чтобы чат не копил секреты. Прежнее живое меню гаснет после отправки (прежнее выданное — удаляется): сорвалась она —
 кнопки прежнего меню на месте.
 
@@ -64,17 +64,17 @@ async def send(target: Message, db: Db, cfg: Config, name: str, kind: str, *,
         raise ValueError(kind)
     live = finisher is not None
     if kind == "link":
-        text = f"<code>{cfg.vpn}</code>" + (f"\n\n{words.finish_link(name)}" if live else "")
+        text = f"<code>{cfg.vpn}</code>\n\n{words.finish_link(name)}"
         return await show.content_out(target, db, lambda: target.answer(
             text, reply_markup=finisher, link_preview_options=show.NO_PREVIEW), live=live, dim_after=True, issued=True)
     if kind == "file":
         doc = BufferedInputFile(str(cfg.conf).encode("utf-8"), filename=conf_name(name))
-        caption = words.finish_file(name) if live else words.FILE_CAPTION
+        caption = words.finish_file(name)
         return await show.content_out(target, db, lambda: target.answer_document(
             doc, caption=caption, reply_markup=finisher), live=live, dim_after=True, issued=True)
     gif = await asyncio.to_thread(qr.vpn_link_to_qr_gif, str(cfg.vpn))
     media = BufferedInputFile(gif, filename=QR_FILE)
-    caption = words.finish_qr(name) if live else words.QR_CAPTION
+    caption = words.finish_qr(name)
     return await show.content_out(target, db, lambda: target.answer_animation(
         media, caption=caption, reply_markup=finisher), live=live, dim_after=True, issued=True)
 

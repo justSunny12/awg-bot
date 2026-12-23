@@ -18,10 +18,6 @@ QR: Final = "🔳 QR"
 FILE: Final = "📄 Файл"
 _LABELS: Final = {"link": LINK, "qr": QR, "file": FILE}
 
-# подписи содержимого без пояснения (дальше ведёт инструкция, а не выход в меню)
-QR_CAPTION: Final = "🔳 QR-код для AmneziaVPN"
-FILE_CAPTION: Final = "📄 Файл конфигурации"
-
 # строка карточки устройства без закрытого ключа на сервере
 UNMANAGED_LINE: Final = "✳️ Добавлено не ботом — ссылки нет: удали и добавь заново"
 
@@ -53,5 +49,5 @@ def unmanaged(name: str) -> str:
     return f"✳️ Устройство «{html.escape(name)}» добавлено не ботом — ссылки нет: удали и добавь заново"
 
 
-__all__ = ["FILE", "FILE_CAPTION", "LINK", "NO_KEY", "QR", "QR_CAPTION", "UNMANAGED_LINE", "finish_file",
+__all__ = ["FILE", "LINK", "NO_KEY", "QR", "UNMANAGED_LINE", "finish_file",
            "finish_link", "finish_qr", "pick_header", "unmanaged"]

@@ -1,7 +1,7 @@
 """Выдача настроек пользователю и гостю (`bot/devices/issue.py`, `bot/devices/read.py`) — та же, что у администратора,
 кнопками раздела: под выдачу идут свои и переданные (гостю — только переданные), в выборе — свои, следом переданные, со
 значком по причинам, видимым человеку; чего у человека по ответу входа нет, о том агент не спрашивается; без выхода —
-голое содержимое, и раздел узнаёт, что выдача была; чужое устройство — «не найдено», а не «кнопка устарела».
+содержимое без кнопок, и раздел узнаёт, что выдача была; чужое устройство — «не найдено», а не «кнопка устарела».
 
 Цена ошибки: гость не получает настройки переданного или видит чужое; ключ, выданный внутри гайда, становится живым
 меню и исчезает со следующим шагом; раздел продолжает шаг, когда выдачи не было.
@@ -24,6 +24,7 @@ from awgbot.bot.store import content, nav
 from awgbot.proto.frame import MAX_BATCH
 from awgbot.render import chat as chat_words
 from awgbot.render import device_label
+from awgbot.render import issue as issue_words
 from awgbot.render.textfmt.atoms import Toast
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
@@ -138,7 +139,7 @@ async def test_without_an_exit_the_content_is_bare_not_the_live_menu_and_the_sec
         nav.set_live(s.db, HERE, 77)
         await press(s, dp, "one:3")
         (message,) = sent(s, "sendMessage")
-        assert message.text == f"<code>{VPN}</code>" and message.reply_markup is None
+        assert message.text == f"<code>{VPN}</code>\n\n{issue_words.finish_link('Phone')}" and message.reply_markup is None
         assert nav.live(s.db, HERE) == 77 and len(content.pop(s.db, HERE)) == 1, "ключ — служебное, а не меню"
         assert [int(d.id) for d in probe[1]] == [3]
 
