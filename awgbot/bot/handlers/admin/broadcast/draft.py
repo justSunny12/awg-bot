@@ -1,0 +1,157 @@
+"""draft.py — «📢 Текст для профилей»: приём черновика (текст, картинки альбомом) и превью «так увидят получатели».
+
+Новый текст заменяет прежний — так «не влезло, пришли заново» и правка опечатки работают сами; картинки копятся до
+альбома, лишние не принимаются. Текст — `html_text`, а не голая строка: форматирование живёт в сущностях сообщения;
+длина — по видимым знакам в единицах UTF-16, как считает Telegram; теги в счёт не идут.
+
+Превью пересобирается на каждый присланный кусок: прежнее (альбом и блок под ним) уходит уборкой служебных, новое —
+следом. Иначе в чате копились бы альбомы, неотличимые от разосланного, и по два живых блока подтверждения. Предел
+длины проверяется здесь, на итоговом черновике: картинка, добавленная после длинного текста, меняет предел задним
+числом. Отказ Telegram превью (разметка, длина) — ответом вместо превью: тот же текст провалил бы и рассылку.
+"""
+from __future__ import annotations
+
+import asyncio
+from typing import Any, Mapping, Sequence
+
+from aiogram import Router
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.fsm.context import FSMContext
+from aiogram.types import InlineKeyboardMarkup, Message
+
+from awgbot.bot import links, media, show
+from awgbot.bot.handlers.admin.broadcast import common
+from awgbot.bot.keyboards.broadcast import draft as kb
+from awgbot.bot.keyboards.broadcast.announcement import cancel
+from awgbot.bot.place import Place
+from awgbot.bot.states import Broadcast
+from awgbot.bot.store import Db, content
+from awgbot.bot.tg.pictures import ALBUM_MAX
+from awgbot.render.broadcast import announcement as notice
+from awgbot.render.broadcast import draft as words
+from awgbot.render.broadcast.announcement import Row
+from awgbot.render.textfmt.atoms import _u16
+
+LONG = "too long"                      # отказ Telegram по длине — своим именем, прочее — разметка
+
+
+def parts(rows: Sequence[Row], port: Any, got: Mapping[str, Any]) -> tuple[str, InlineKeyboardMarkup]:
+    """Приглашение прислать текст: кому и, с продлением, на сколько; пределы — за вычетом шапки продления."""
+    ext = bool(got.get(common.EXT))
+    days = int(got.get(common.DAYS) or 0) if ext else None
+    text = words.prompt(rows, links.bot_name(port), days, notice.limit(False, ext), notice.limit(True, ext), ALBUM_MAX)
+    return text, cancel()
+
+
+async def on_part(message: Message, state: FSMContext, db: Db, **data: Any) -> None:
+    chat = message.chat.id
+    # прежнее отложенное превью — до первого ожидания: иначе оно успело бы собраться, пока разбираем этот кусок
+    common.cancel_render(chat)
+    async with common.lock(chat):
+        got = await state.get_data()
+        photos = list(got.get(common.PHOTOS) or ())
+        draft: dict[str, Any] = {}
+        if message.photo:
+            if len(photos) >= ALBUM_MAX:
+                draft[common.DROPPED] = int(got.get(common.DROPPED) or 0) + 1
+            else:
+                # последний размер — оригинал: Telegram отдаёт лесенку превью
+                photos.append(message.photo[-1].file_id)
+                draft[common.PHOTOS] = photos
+        plain = (message.text or message.caption or "").strip()
+        if plain:
+            draft[common.TEXT], draft[common.TEXT_LEN] = (message.html_text or "").strip(), _u16(plain)
+        if not draft and not message.photo:
+            await show.keep_input(db, message)
+            await show.ask_tracked(message, db, words.EMPTY, reply_markup=cancel())
+            return
+        draft[common.INPUTS] = [*(got.get(common.INPUTS) or ()), message.message_id]
+        await state.update_data(draft)
+    # после картинки — с паузой: пачка альбома доезжает не одним тиком; после текста — сразу
+    if message.photo:
+        common.render_later(chat, _later(message, state, db, data))
+    else:
+        common.cancel_render(chat)
+        await preview(message, state, db, data)
+
+
+async def _later(message: Message, state: FSMContext, db: Db, data: dict[str, Any]) -> None:
+    await asyncio.sleep(common.SETTLE_S)
+    await preview(message, state, db, data)
+
+
+async def preview(message: Message, state: FSMContext, db: Db, data: dict[str, Any]) -> None:
+    """Собрать черновик, проверить и показать; отменили или отправили, пока превью ждало пачку, — ничего."""
+    bot, place = message.bot, Place.of(message)
+    if bot is None:
+        return
+    async with common.lock(place.chat):
+        got = await state.get_data()
+        picked = common.picked(got)
+        if not picked or await state.get_state() != Broadcast.text.state:
+            return
+        text, photos = str(got.get(common.TEXT) or ""), list(got.get(common.PHOTOS) or ())
+        if not text and not photos:
+            return
+        await show.cleanup_content(bot, db, place)
+        for mid in got.get(common.INPUTS) or ():
+            await db.run(content.add, place, int(mid))
+        kept: dict[str, Any] = {common.INPUTS: [], common.ALBUM: [], common.DROPPED: 0}
+        notes = [words.too_many(ALBUM_MAX)] if got.get(common.DROPPED) else []
+        ext = bool(got.get(common.EXT))
+        limit = notice.limit(bool(photos), ext)
+        length = int(got.get(common.TEXT_LEN) or 0) if text else 0
+        if length > limit:
+            notes.append(words.too_long(length, limit, bool(photos)))
+            await show.ask_tracked(message, db, "\n\n".join(notes), reply_markup=cancel())
+            await state.update_data(kept)
+            return
+        await state.update_data(kept)
+        block = await _block(data, got, picked, ext, photos, text)
+        if block is None:
+            await state.clear()
+            await message.answer(notice.NOBODY)
+            return
+        shown = notice.body(notice.HEADER_MASK, text) if ext else text
+        try:
+            if photos:
+                sent = await media.album(message, db, photos, shown)
+                await state.update_data({common.ALBUM: [m.message_id for m in sent]})
+            else:
+                block = block + f"\n\n{shown}"
+            if notes:
+                block = notes[0] + "\n\n" + block
+            await show.content_out(message, db, lambda: message.answer(block, reply_markup=kb.preview(),
+                                                                       link_preview_options=show.NO_PREVIEW))
+        except TelegramBadRequest as e:
+            await show.ask_tracked(message, db, words.refused(LONG in str(e)))
+
+
+async def _block(data: dict[str, Any], got: Mapping[str, Any], picked: list[int], ext: bool, photos: list[str],
+                 text: str) -> str | None:
+    """Шапка блока подтверждения; адресатов нет — `None`."""
+    link, clock = data["link"], data["clock"]
+    recipients = await common.people(link).recipients(picked, ext)
+    if not recipients:
+        return None
+    owners = common.chosen(await common.owners(link), picked)
+    rows = common.rows(owners)
+    friends = not ext and any(not r.owns for r in recipients)
+    bot = links.bot_name(data.get("port"))
+    if not ext:
+        return words.preview(clock, rows, len(recipients), friends, bot, photos=bool(photos), text=text)
+    days = int(got.get(common.DAYS) or 0)
+    plan = await common.subscription(link).days_plan(picked, days)
+    name = dict(rows)
+    paired = [((int(e.profile), name[int(e.profile)]), e) for e in plan if int(e.profile) in name]
+    return words.preview(clock, rows, len(recipients), False, bot, photos=bool(photos), text=text, days=days,
+                         plan=paired)
+
+
+def make_router() -> Router:
+    router = Router(name="admin.broadcast.draft")
+    router.message(Broadcast.text)(on_part)
+    return router
+
+
+__all__ = ["make_router", "parts", "preview"]

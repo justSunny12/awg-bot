@@ -21,7 +21,6 @@ client rt:panel
 guest rt:panel
 
 == admin.broadcast — «Объявление»
-admin bc:pick
 
 == admin.devices — устройства администратора
 admin as:add
