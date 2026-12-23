@@ -5,8 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Final
 
+from awgbot.render.events import plain
 from awgbot.render.panel.client import RF_NAME
 from awgbot.render.rfaccess.terms import SITES
+from awgbot.render.textfmt import TEXT_MAX, _u16
 from awgbot.render.textfmt.base import _e
 from awgbot.render.textfmt.tail import more_count
 from awgbot.render.units import plural_ru
@@ -61,8 +63,26 @@ def text(h: Head, f: Facts) -> str:
     if f.domains:
         shown = ", ".join(f"<code>{_e(d)}</code>" for d in f.domains[:SHOWN_DOMAINS])
         lines.append(f"Свои сайты: {shown}{more_count(len(f.domains) - SHOWN_DOMAINS)}")
-    lines += [f"Устройство «{_e(name)}» — у профиля {holder}, {RF_NAME}ом на нём управляет он" for name, holder in f.lent]
-    return "\n".join(lines)
+    return "\n".join([*lines, *_lent(lines, f.lent)])
+
+
+def _lent(above: list[str], lent: list[tuple[str, str]]) -> list[str]:
+    """Переданные другим — строкой на устройство, сколько влезает в сообщение под `above`; дальше — «… и ещё N»."""
+    out: list[str] = []
+    used = sum(_width(x) + 1 for x in above)
+    for i, (name, holder) in enumerate(lent):
+        line = f"Устройство «{_e(name)}» — у профиля {holder}, {RF_NAME}ом на нём управляет он"
+        more = f"… и ещё {len(lent) - i}"
+        last = i + 1 == len(lent)
+        if used + _width(line) + (0 if last else 1 + _width(more)) > TEXT_MAX:
+            return [*out, more]
+        out.append(line)
+        used += _width(line) + 1
+    return out
+
+
+def _width(marked: str) -> int:
+    return _u16(plain(marked))
 
 
 def device_label(name: str, foreign: bool) -> str:

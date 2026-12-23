@@ -4,7 +4,7 @@
 Адреса — как ввёл человек: разбирает и отвергает агент (`routing.domains_add`), бот режет сообщение по пробелам и
 строкам. Запись длиннее предела записи договора агенту не уходит — она отвергнута как слишком длинная тем же кодом.
 Добавление — под диалогом ввода: два сообщения подряд добавляют один раз, второе видит ввод уже взятым. Разрешение
-могли отозвать во время ввода — проверка та же, что на кнопках; тогда итог — на главной. Ответ потерян (`timeout`) —
+могли отозвать во время ввода — проверка та же, что на кнопках; тогда итог — на главной. Исход неизвестен (`errors.unsure`) —
 ввод закрыт: повтор того же сообщения добавил бы второй раз то, что, может быть, уже добавлено.
 """
 from __future__ import annotations
@@ -102,10 +102,12 @@ async def on_input(message: Message, state: FSMContext, who: Who, db: Db, link: 
         if errors.why(e) == NO_PROFILE:
             await show.gone(message, db, state, ctx)
             return
-        if errors.kind_of(e) == "timeout":
+        unsure = errors.unsure(e)
+        if unsure is not None:
+            errors.note(e, unsure)
             # добавление могло пройти: ввод заново не открывается — экран, откуда начат ввод, прочитанный заново
             await pick.clear_keep(state)
-            await show.back_to_context(message, db, before, note=errors.line("timeout"), state=state, **ctx)
+            await show.back_to_context(message, db, before, note=errors.line(unsure), state=state, **ctx)
             return
         if errors.why(e) != NOT_ALLOWED:
             raise

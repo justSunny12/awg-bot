@@ -9,21 +9,25 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 import pytest
 
 from awgbot.bot import errors
 from awgbot.bot.callbacks import RoutingCB
 from awgbot.bot.keyboards.common import entry_tag
+from awgbot.proto.frame import MAX_BATCH
+from awgbot.render.events import plain
 from awgbot.render.rfaccess import add as add_words
 from awgbot.render.rfaccess import clear as clear_words
 from awgbot.render.rfaccess import panel as panel_words
 from awgbot.render.rfaccess import sites as sites_words
 from awgbot.render.rfaccess.terms import NOT_ALLOWED_ADMIN, UNAVAILABLE
-from awgbot.render.textfmt.atoms import TEXT_MAX, Toast, toast, toast_cap
+from awgbot.render.textfmt.atoms import TEXT_MAX, Toast, _u16, toast, toast_cap
 from tests5.bot._entry import entry
-from tests5.bot.rfaccess._stand import (A, ADMIN, DOMAINS, GUEST, H, ME, OFF, P, USER, answers, dispatcher, edits,
-                                        press, say, section)
+from tests5.bot.rfaccess._stand import (A, ADMIN, DOMAINS, GUEST, H, ME, OFF, P, SUBJECT, USER, answers, dispatcher, edits,
+                                        press, say, section, switch)
+from tests5.bot.rfaccess._stand import device as device_of
 
 
 def _subjects(fakes) -> list[int]:
@@ -233,6 +237,52 @@ async def test_two_apply_presses_at_once_write_the_same_difference(sockdir):
         await asyncio.gather(*(press(s, dp, RoutingCB(action="apply", ref=P)) for _ in range(2)))
         put = {tuple((d.device, d.on) for d in c["changes"]) for c in fakes.rt.calls_of("subject_put")}
         assert put == {((21, False),)}
+
+
+async def test_more_devices_than_the_wire_takes_at_once_are_all_on_the_panel(sockdir, monkeypatch):
+    many = range(1000, 1000 + MAX_BATCH + 5)
+    async with entry(sockdir, USER) as s:
+        fakes = await section(s, subject=replace(SUBJECT, devices=[switch(n, True) for n in many], on=len(many),
+                                                 total=len(many)))
+        fakes.dev.reset("get").answer_with("get", lambda device: device_of(device, P, f"D{device}"))
+        await press(s, dispatcher(s), RoutingCB(action="panel", ref=P))
+        assert len(fakes.dev.calls_of("get")) == len(many) and len(edits(s)) == 1
+
+
+@pytest.mark.parametrize("n", [1, 60])
+def test_the_lent_lines_are_cut_by_the_place_and_the_rest_is_counted(n):
+    name = "🙂" * 32
+    said = panel_words.text(panel_words.Head(), panel_words.Facts(on=1, total=2, up=True, lent=[(name, "<b>x</b>")] * n))
+    lines = said.split("\n")
+    shown = [x for x in lines if name in x]
+    assert _u16(plain(said)) <= TEXT_MAX
+    if n == 1:
+        assert len(shown) == 1 and lines[-1] == shown[0]
+    else:
+        assert 10 < len(shown) < n and lines[-1].endswith(f" {n - len(shown)}")
+        assert _u16(plain(said)) + _u16(plain(shown[0])) + 1 > TEXT_MAX, "влезала ещё строка"
+
+
+def test_the_count_of_the_rest_never_pushes_the_text_over_the_limit():
+    """Длины имён — подряд: на какой-то последняя влезающая строка оставляет меньше места, чем нужно хвосту."""
+    for size in range(1, 65):
+        said = panel_words.text(panel_words.Head(), panel_words.Facts(on=1, total=2, up=True, lent=[("x" * size, "x")] * 90))
+        assert _u16(plain(said)) <= TEXT_MAX, size
+
+
+@pytest.mark.parametrize("why", ["closed", None])
+async def test_an_unknown_outcome_of_the_input_closes_it(sockdir, monkeypatch, why):
+    async with entry(sockdir, USER) as s:
+        fakes = await section(s)
+        dp = dispatcher(s)
+        await press(s, dp, RoutingCB(action="add", ref=P))
+        fakes.rt.reset("domains_add").refuse("domains_add", *(("unavailable", {"why": why}) if why else
+                                                              ("failed", {"why": "interrupted"})))
+        if why:
+            monkeypatch.setattr(errors, "kind_of", lambda e: "agent")   # своё закрытое соединение, а не отказ агента
+        await say(s, dp, "ya.ru")
+        await say(s, dp, "ya.ru")
+        assert len(fakes.rt.calls_of("domains_add")) == 1
 
 
 def test_the_panel_text_and_the_report_stay_within_the_message():

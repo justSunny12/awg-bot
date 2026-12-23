@@ -7,7 +7,9 @@ from __future__ import annotations
 import pytest
 
 from awgbot.bot import paging
+from awgbot.bot.lists import msgs
 from tests5.kit import netguard
+from tests5.bot.screens.kit import bot
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 
 
@@ -22,3 +24,9 @@ def _network_closed():
 @pytest.fixture(autouse=True)
 def _fresh_pages(monkeypatch) -> None:
     monkeypatch.setattr(paging, "_pages", {})
+
+
+@pytest.fixture(autouse=True)
+def _stand_now(monkeypatch) -> None:
+    """«Сейчас» показа — по часам стенда: по настоящим вид следа зависел бы от дня прогона."""
+    monkeypatch.setattr(msgs, "utc_now", bot.now)

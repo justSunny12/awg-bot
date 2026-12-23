@@ -346,3 +346,23 @@
   [➖ ozon.ru | rt:del:3:2:b22c3d8d]
   [➕ Сайт | rt:add:3:-1:] [🗑 Очистить | rt:clear:3:-1:]
   [⬅️ Назад | rt:panel:3:-1:back]
+
+### adm.snap.trace.sites — итог «➕ Сайт» над «📋 Свои сайты» — при новом меню ниже следом из итога и «Скрыть»
+> /start cl-3-n
+- delete #1
+= edit #2
+⚠️ Не добавлено: <code>bad00..ru</code>, <code>bad01..ru</code>, <code>bad02..ru</code>, <code>bad03..ru</code>, <code>bad04..ru</code> <a href="https://t.me/test_bot?start=list-snap-snapkey001-n">и ещё 35</a> — недопустимые символы в имени
+  [Скрыть | hd]
++ send #3
+👤 <a href="tg://user?id=2001">Ксюша</a> 🟢 онлайн
+
+💳 🟢 до 15.09.27 · 365 дн. · год, с 15.09
+⏸️ Дней паузы: 28 из 56
+📱 2 из 3 · 🇷🇺 вкл на всех
+📊 4,2 ГБ (↑3,5 ↓0,7)
+└ 🇷🇺 РФ-доступ: 0,6 ГБ
+  [⏱ Продлить | c:extend:3] [✏️ Изменить | c:edit:3]
+  [🇷🇺 РФ-доступ | rt:panel:3:-1:] [🔒 Заблокировать | bl:cli:menu_block:3::-1]
+  [🟢 Телефон | d:open:3]
+  [🔴 Ноутбук | d:open:4]
+  [➕ Устройство | c:add_device:3] [⬅️ Назад | m:clients]

@@ -30,7 +30,6 @@ from awgbot.bot import errors, reads
 from awgbot.bot.agent import Link
 from awgbot.bot.keyboards import device_row
 from awgbot.proto.errors import RemoteError
-from awgbot.proto.frame import MAX_BATCH
 from awgbot.render.textfmt.atoms import Toast
 
 GONE: Final = {NO_DEVICE: Toast.no_device}         # устройства нет — нажатию всплывашка
@@ -104,7 +103,7 @@ async def held_state(link: Link, holder: int, held: list[Held]) -> tuple[list[De
     устройству, пачками не больше предела провода; устройство, снятое между чтениями, — без причин."""
     blocks = link.of(blocks_api.Api, "blocks")
     calls = [link.of(traffic_api.Api, "traffic").of_held.call(holder), *(blocks.device.call(int(h.device.id)) for h in held)]
-    got = [one for at in range(0, len(calls), MAX_BATCH) for one in await link.batch(*calls[at:at + MAX_BATCH])]
+    got = await reads.batched(link, calls)
     failed = next((one for one in got if isinstance(one, RemoteError) and not gone(one)), None)
     if failed is not None:
         raise failed

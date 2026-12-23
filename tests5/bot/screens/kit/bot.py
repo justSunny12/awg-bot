@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +50,31 @@ ROUNDS = 50                          # предел кругов доставк�
 
 async def _no_sleep(_s: float) -> None:
     return None
+
+
+# часы последнего поднятого стенда: «сейчас» показа (`lists.msgs.utc_now`) берёт их же (`conftest.py`)
+_clock: list[FakeClock] = []
+
+
+def now() -> datetime:
+    return _clock[-1].now() if _clock else datetime.now(timezone.utc)
+
+
+class StandTg(Tg):
+    """Подставной Telegram стенда: дата сообщения — по часам стенда. Настоящая или постоянная разошлась бы с «сейчас»
+    показа, и «Скрыть» на свежем сообщении считалась бы отжившей."""
+
+    def __init__(self, clock: FakeClock) -> None:
+        self._stand = clock
+        super().__init__()
+
+    @property
+    def date(self) -> datetime:                               # type: ignore[override]
+        return self._stand.now()
+
+    @date.setter
+    def date(self, _: datetime) -> None:
+        return None
 
 
 @dataclass
@@ -129,7 +155,8 @@ class StandBot:
 async def connect(path: str, folder: Path, clock: FakeClock, *, token: str = TOKEN) -> StandBot:
     """Бот стенда на сокете агента `path`: соединение, пояс показа в хранилище, вход и диспетчер роли привета.
     `token` — токен бота (номер бота — из него)."""
-    tg = Tg()
+    _clock[:] = [clock]
+    tg = StandTg(clock)
     bot = process._bot(token, lambda: tg)
     assert bot is not None, "токен стенда не по форме"
     tg.bot = bot

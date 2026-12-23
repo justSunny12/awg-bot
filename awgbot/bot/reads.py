@@ -17,7 +17,9 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device
 from awgbot.bot.agent import Link
 from awgbot.bot.errors import why
+from awgbot.proto.client import Call
 from awgbot.proto.errors import RemoteError
+from awgbot.proto.frame import MAX_BATCH
 from awgbot.proto.types import Page
 
 TELEGRAM: Final = "telegram"          # поставщик привязки Telegram в договоре участника
@@ -46,6 +48,12 @@ def batch_ok(got: Sequence[Any], first: str) -> list[Any]:
     return list(got)
 
 
+async def batched(link: Link, calls: Sequence[Call]) -> list[Any]:
+    """Пачка чтений любой длины: провод берёт не больше `MAX_BATCH` вызовов разом. Отказы — на своих местах, как у
+    `link.batch`."""
+    return [one for at in range(0, len(calls), MAX_BATCH) for one in await link.batch(*calls[at:at + MAX_BATCH])]
+
+
 async def devices_all(link: Link, n: int, first: Page[Device] | None = None) -> list[Device]:
     """Все устройства владельца `n`; `first` — первая страница, если она уже пришла пачкой."""
     devices = link.of(devices_api.Api, "devices")
@@ -60,4 +68,4 @@ def telegram_of(bindings: Sequence[Any]) -> Any | None:
     return next((b for b in bindings if b.provider == TELEGRAM), None)
 
 
-__all__ = ["PAGE", "TELEGRAM", "batch_ok", "devices_all", "pages", "telegram_of"]
+__all__ = ["PAGE", "TELEGRAM", "batch_ok", "batched", "devices_all", "pages", "telegram_of"]

@@ -51,7 +51,7 @@ async def _devices(link: Link, ids: list[int], known: dict[int, Device]) -> dict
     need = [i for i in ids if i not in known]
     if need:
         dev = link.of(devices_api.Api, "devices")
-        for i, got in zip(need, await link.batch(*(dev.get.call(i) for i in need))):
+        for i, got in zip(need, await reads.batched(link, [dev.get.call(i) for i in need])):
             if isinstance(got, Device):
                 out[i] = got
     return out

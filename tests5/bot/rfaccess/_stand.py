@@ -108,5 +108,5 @@ def edits(s: Stand) -> list[str]:
 
 
 __all__ = ["A", "ADDED", "ADMIN", "DEVICES", "DOMAINS", "GUEST", "GUEST_SUBJECT", "H", "ME", "MID", "OFF", "P",
-           "SUBJECT", "Section", "UID", "USER", "answers", "calls", "dispatcher", "edits", "press", "say",
-           "section"]
+           "SUBJECT", "Section", "UID", "USER", "answers", "calls", "device", "dispatcher", "edits", "press", "say",
+           "section", "switch"]
