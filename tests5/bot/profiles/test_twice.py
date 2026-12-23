@@ -1,12 +1,13 @@
 """Действия раздела дважды и без ответа: два одновременных нажатия кнопки действия — один вызов агента (диалог берётся
-до вызова); подтверждение без открытого экрана (кнопка старого сообщения) — ни одного; продление и заведение профиля
-без ответа агента — диалог не возвращается, на месте нажатого — цель, прочитанная заново, с итогом «⚠️ …»;
-«🔁 Новое приглашение» — одно нажатое сообщение — один код; «⏱ Продлить» уведомления — экран продления новым живым
-меню, «Отмена» — в «Истекают»; профиля нет — всплывашка и главная.
+до вызова), два одновременных ввода имени, лимитов и даты окончания — одна запись; подтверждение без открытого
+экрана (кнопка старого сообщения) — ни одного; продление и заведение профиля без ответа агента — диалог не
+возвращается, на месте нажатого — цель, прочитанная заново, с итогом «⚠️ …»; «🔁 Новое приглашение» — одно нажатое
+сообщение — один код; «⏱ Продлить» уведомления — экран продления новым живым меню, «Отмена» — в «Истекают»; профиля
+нет — всплывашка и главная.
 
-Цена ошибки: двойной тап продлевает дважды, удаляет или блокирует повторно; кнопка из старого сообщения удаляет профиль
-без подтверждения; потерянный ответ и повтор срока заводят второй профиль или продлевают второй раз; второй код
-гасит уже показанный; кнопка уведомления отвечает «устарела».
+Цена ошибки: двойной тап или двойная отправка ввода продлевает или пишет дважды, удаляет или блокирует повторно;
+кнопка из старого сообщения удаляет профиль без подтверждения; потерянный ответ и повтор срока заводят второй
+профиль или продлевают второй раз; второй код гасит уже показанный; кнопка уведомления отвечает «устарела».
 """
 from __future__ import annotations
 
@@ -17,19 +18,23 @@ import pytest
 
 from awgbot.agent.users.model import NO_PROFILE
 from awgbot.bot import dialog, errors, routers
-from awgbot.bot.callbacks import ClientCB, Menu, NoteCB, PeriodCB
+from awgbot.bot.callbacks import ClientCB, Menu, NoteCB, PeriodCB, PresetCB
 from awgbot.bot.handlers.admin.profiles import create as create_handler
 from awgbot.bot.keyboards.profiles import extend as extend_kb
+from awgbot.bot.keyboards.profiles import period as period_kb
 from awgbot.proto.errors import ApiError
 from awgbot.render import chat
 from awgbot.render.profiles import create as create_words
+from awgbot.render.profiles import period as period_words
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
 from tests5.bot.profiles import test_after as after
 from tests5.bot.profiles import test_create as made
+from tests5.bot.profiles import test_edit as edit_t
 from tests5.bot.profiles import test_extend as ext
 from tests5.bot.profiles.test_after import ANEW, HERE, OPENED, P, UID, screens  # noqa: F401 — фикстура
+from tests5.bot.profiles.test_edit import mains  # noqa: F401 — фикстура
 
 # кнопка действия → вызов агента
 ACTS = {HERE["block"]: "people.block", HERE["unblock"]: "people.unblock", HERE["devs"]: "users.limit_put",
@@ -65,6 +70,52 @@ async def test_two_presses_at_once_are_one_call(sockdir, screens, data):
         await asyncio.gather(dp.feed_update(s.bot, s.presses(UID, data, mid=after.MID)),
                              dp.feed_update(s.bot, s.presses(UID, data, mid=after.MID)))
         assert _ops(s, ACTS[data]) == 1
+
+
+# ввод → (кнопки до приглашения, вызов агента)
+INPUTS = {"name": ([ClientCB(action="edit_name", client_id=P)], "users.name_put"),
+          "cli_devs": ([ClientCB(action="edit_limit", client_id=P), PresetCB(kind="cli_devs", ref=P, val=-1)],
+                       "users.limit_put"),
+          "cli_traffic": ([ClientCB(action="edit_traffic", client_id=P), PresetCB(kind="cli_traffic", ref=P, val=-1)],
+                          "traffic.limit_profile_put")}
+
+
+@pytest.mark.parametrize("kind", list(INPUTS))
+async def test_two_inputs_at_once_are_one_write(sockdir, mains, kind):
+    async with entry(sockdir) as s:
+        await edit_t._section(s)
+        dp = _dp(s)
+        presses, op = INPUTS[kind]
+        for data in presses:
+            await edit_t._press(s, dp, data)
+        said = "Ксения" if kind == "name" else "7"
+        await asyncio.gather(dp.feed_update(s.bot, s.says(UID, said)), dp.feed_update(s.bot, s.says(UID, said)))
+        assert _ops(s, op) == 1
+
+
+async def test_two_end_dates_at_once_are_one_write(sockdir, made_mains):
+    async with entry(sockdir) as s:
+        sub = await ext._section(s, [])
+        dp = _dp(s)
+        await ext._press(s, dp, ClientCB(action="edit_period", client_id=P))
+        await dp.feed_update(s.bot, s.says(UID, "01.09.2027 08:30"))
+        await asyncio.gather(dp.feed_update(s.bot, s.says(UID, "15.10.2027")),
+                             dp.feed_update(s.bot, s.says(UID, "15.10.2027")))
+        assert len(sub.calls_of("dates_put")) == 1
+
+
+async def test_two_end_buttons_at_once_are_one_write_and_no_second_outcome(sockdir, made_mains):
+    async with entry(sockdir) as s:
+        sub = await ext._section(s, [])
+        dp = _dp(s)
+        await ext._press(s, dp, ClientCB(action="edit_period", client_id=P))
+        await dp.feed_update(s.bot, s.says(UID, "01.09.2027 08:30"))
+        never = ClientCB(action=period_kb.action(period_kb.NEVER, period_kb.END), client_id=P)
+        await asyncio.gather(ext._press(s, dp, never), ext._press(s, dp, never))
+        assert len(sub.calls_of("dates_put")) == 1
+        # второе нажатие диалога уже не находит и молчит: ни главной вместо итога, ни слов «начало не задано»
+        texts = [getattr(m, "text", None) or "" for m in s.tg.sent]
+        assert made.SCREEN[0] not in texts and not [t for t in texts if period_words.PERIOD_NO_START in t]
 
 
 @pytest.mark.parametrize("data", CONFIRMS, ids=[ACTS[d] for d in CONFIRMS])

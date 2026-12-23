@@ -27,7 +27,7 @@ def test_the_date_prompts_carry_the_seconds_unless_they_are_zero():
     at37, at00 = Moment("2026-09-20T12:23:37+05:00"), Moment("2026-09-20T12:23:00+05:00")
     for prompt in (period.start_prompt, period.end_prompt):
         assert "12:23:37" in prompt(CLOCK, "A", at37)
-        assert CLOCK.dt(at00) in prompt(CLOCK, "A", at00)
+        assert CLOCK.fmt_input(at00) in prompt(CLOCK, "A", at00) and "12:23:00" not in prompt(CLOCK, "A", at00)
 
 
 def _hidden(text: str, shown: int, total: int) -> bool:

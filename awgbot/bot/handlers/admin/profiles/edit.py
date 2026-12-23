@@ -224,10 +224,13 @@ async def on_limit_input(message: Message, state: FSMContext, db: Db, link: Link
         return
     try:
         n = int(ref)
-        p = await common.profile(link, n)
-        seat: Seat = await _seats(link)(n)
-        new: Profile = await _users(link).limit_put(n, limit, bool(data.get(notify.KEY, True)))
-        await state.clear()          # диалог закрыт записью, а не до неё: отказ записи — повтор ввода
+        # взят до чтений: второе сообщение, пришедшее вместе с первым, — не вторая запись; отказ записи
+        # возвращает диалог — повтор ввода
+        async with dialog.acting(state, DEVS, n) as opened:
+            p = await common.profile(link, n)
+            seat: Seat = await _seats(link)(n)
+            new: Profile = await _users(link).limit_put(n, limit, bool(opened.get(notify.KEY, True)))
+        await state.clear()
     except RemoteError as e:
         if errors.why(e) != NO_PROFILE:
             raise
@@ -298,15 +301,16 @@ async def on_traffic_input(message: Message, state: FSMContext, db: Db, link: Li
         return
     try:
         n = int(ref)
-        before: Usage = await _month(link)(n)
-        await link.of(traffic_api.Api, "traffic").limit_profile_put(n, Bytes(value * GB),
-                                                                    bool(data.get(notify.KEY, True)))
+        async with dialog.acting(state, TRAFFIC, n) as opened:      # как у лимита устройств
+            before: Usage = await _month(link)(n)
+            await link.of(traffic_api.Api, "traffic").limit_profile_put(n, Bytes(value * GB),
+                                                                        bool(opened.get(notify.KEY, True)))
     except RemoteError as e:
         if errors.why(e) != NO_PROFILE:
             raise
         await show.gone(message, db, state, dict(ctx, link=link))
         return
-    await state.clear()              # диалог закрыт записью, а не до неё: отказ записи — повтор ввода
+    await state.clear()
     note = words.traffic_limit_note(int(before.limit), value * GB)
     await show.back_to_context(message, db, data, state=state, **dict(ctx, link=link), note=note)
 
