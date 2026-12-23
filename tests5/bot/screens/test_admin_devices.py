@@ -1,6 +1,7 @@
 """Карточка устройства у администратора и всё, что она делает, — эталоны по целевой карте экранов на стенде над
 собранной ролью сервера: карточка из списков, ссылкой и прежней кнопкой; имя, предел, перенос со слотом и без,
-блокировка с тумблером и снятие причин, удаление; «➕ Устройство» себе и профилю, «➕ Слот и добавить».
+блокировка с тумблером и снятие причин, удаление; «➕ Устройство» себе и профилю, «➕ Слот и добавить», место,
+занятое самим владельцем, пока вводилось имя, и уведомление владельцу о новом устройстве.
 
 Цена ошибки: администратор не видит причину закрытия или видит не того владельца; перенос или слот уходит дважды;
 удаление по кнопке старого сообщения; возврат после удаления — на экран, где устройство ещё числится.
@@ -15,7 +16,7 @@ from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world_devices as WD
 from tests5.bot.screens.kit import world_people as P
 from tests5.bot.screens.kit import world_profiles as WP
-from tests5.bot.screens.kit.shots import Shot, press, stand, start, take, text
+from tests5.bot.screens.kit.shots import Shot, elsewhere, press, stand, start, take, text
 from tests5.bot.screens.kit.world import ADMIN, World
 
 G = P.G
@@ -55,6 +56,19 @@ def _limits(profile_gb: int = 0, **devices: int):
         for key, gb in devices.items():
             await w.wire(w.admin, traffic_api.Api, "traffic", "limit_device_put", int(key[1:]), gb * G)
     return build
+
+
+async def _watch(w: World) -> None:
+    """У Ксюши третьим — «Часы» без трафика со своим пределом 50 ГБ (4.2.0: `_zero_limited` у устройства)."""
+    await WP.people(w)
+    watch = await P.device(w, WD.KS_TG, WD.KS, "Часы")
+    assert watch.id == 7, f"«Часы» — номер {watch.id}"
+    await P.device_limit(w, WD.KS_TG, watch, 50 * G)
+
+
+# Ксюша сама заводит «Часы» из своего чата, пока администратор вводит имя устройства ей
+_KS_ADDS = (elsewhere(WD.KS_TG, start("")), elsewhere(WD.KS_TG, press(DeviceCB(action="add").pack())),
+            elsewhere(WD.KS_TG, text("Часы")))
 
 
 def _adm(sid: str, steps: tuple, world, title: str, *ready: tuple[str, str]) -> Shot:
@@ -119,6 +133,12 @@ SHOTS = (
     _adm("adm.cl.add_device.done", (text("Планшет"),), WP.people, "устройство профилю: итог в карточке",
          _c("add_device", 3)),
     _adm("adm.cl.add_device.full", (_c("add_device", 4),), WP.people, "устройство профилю: лимит исчерпан"),
+    _adm("adm.dev.limit.zero", (_d("open", 7),), _watch, "карточка устройства: ноль при своём лимите"),
+    _adm("adm.cl.add_device.race", (text("Планшет"),), WP.people, "устройство профилю: слот заняли, пока вводилось имя",
+         _c("add_device", 3), *_KS_ADDS),
+    Shot("cl.note.added", "client", (elsewhere(ADMIN, text("Планшет")),), WP.people,
+         "уведомление: админ добавил устройство", me=WD.KS_TG,
+         ready=(elsewhere(ADMIN, MAIN), elsewhere(ADMIN, _c("add_device", 3)))),
     _adm("adm.cl.add_device.slot", (_c("add_device_slot", 4),), WP.people, "«➕ Слот и добавить»",
          _c("add_device", 4)),
 )

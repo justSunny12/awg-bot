@@ -125,8 +125,13 @@ async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContex
         return
     traffic = link.of(traffic_api.Api, "traffic")
     try:
-        u: DeviceUsage = await traffic.of_device(n)
-        await traffic.limit_device_put(n, Bytes(val * GB))
+        # пресет — вне диалога: двойное касание ждёт ответа первого молча, а не пишет предел второй раз
+        async with dialog.pressing(state, show.origin(cb)[2]):
+            u: DeviceUsage = await traffic.of_device(n)
+            await traffic.limit_device_put(n, Bytes(val * GB))
+    except dialog.Taken:
+        await cb.answer()
+        return
     except RemoteError as e:
         over = common.over(e)
         if over is None:

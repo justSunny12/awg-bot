@@ -4,7 +4,8 @@
 Куда можно — `devices.move_targets` (профили-владельцы, кроме нынешнего, порядком списка администратора); некуда —
 всплывашка. Экран выбора открывает диалог (метка — вид и номер устройства), он помнит имя, прежнего владельца и имена
 профилей выбора — итогу: между действием и показом бот агента не читает. Перенос исполняется только из диалога;
-мест нет — агент отказывает (`no_seat`), и экран спрашивает про слот, а диалог остаётся. «➕ Слот и перенести» —
+мест нет — агент отказывает (`no_seat`), и экран спрашивает про слот, а диалог остаётся. Исход неизвестен
+(`errors.unsure`) — карточка, прочитанная заново, с этой строкой; диалог закрыт. «➕ Слот и перенести» —
 одно действие: место прибавляет сам перенос под замком агента (`add_slot`), поэтому двойное касание и предел,
 изменённый между вопросом и ответом, второго места не добавят. Уведомления получателю, донору и держателю — агент.
 """
@@ -93,7 +94,16 @@ async def _move(cb: CallbackQuery, state: FSMContext, who: Who, db: Db, link: Li
         if errors.why(e) == NO_SEAT and not slot:
             await _slot(cb, db, link, port, n, p)
             return
-        await read.refused(cb, e, REFUSED)
+        unsure = errors.unsure(e)
+        if unsure is None:
+            await read.refused(cb, e, REFUSED)
+            return
+        # перенос мог пройти (и со слотом — поднять предел): повтор из того же диалога добавил бы место ещё раз,
+        # поэтому диалог закрыт, а карточка прочитана заново — в ней видно, чьё устройство сейчас
+        errors.note(e, unsure)
+        await state.clear()
+        await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n, port), data, note=errors.line(unsure),
+                                state=state, who=who, link=link, clock=clock)
         return
     await state.clear()
     to = dict(opened.get(TO) or {}).get(str(p), "")

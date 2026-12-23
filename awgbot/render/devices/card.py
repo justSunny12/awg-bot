@@ -17,7 +17,7 @@ from typing import AbstractSet, Final
 from awgbot.proto.types import Moment
 from awgbot.render import person
 from awgbot.render.blocks import device_reasons
-from awgbot.render.devices.terms import NO_OWNER, manual
+from awgbot.render.devices.terms import NO_OWNER
 from awgbot.render.panel.client import RF_NAME
 from awgbot.render.textfmt.base import sub_line, updown_brief
 from awgbot.render.clock import Clock
@@ -166,7 +166,7 @@ def _icon(f: AdminFacts) -> str:
         return "⏳ "
     if f.keyed and f.holder is not None:
         return "📲 "
-    return "📱 " if f.owner else "❓"
+    return "📱 " if f.owner else "❓ "
 
 
 def _usage(f: AdminFacts) -> str:
@@ -182,10 +182,8 @@ def _usage(f: AdminFacts) -> str:
 def _extra(f: AdminFacts) -> str:
     held = f"👤 Передано {person.link(f.holder)}" if f.holder is not None else ""
     if f.reasons:
-        # при переданном — автоматическая причина через двоеточие, ручная — словом «кем»
-        sep = ": " if f.holder is not None and not manual(f.reasons) else " "
         said = ", ".join(device_reasons(f.reasons, for_admin=True))
-        return _lines(f"⛔ Заблокировано{sep}{said}", held)
+        return _lines(f"⛔ Заблокировано: {said}", held)
     if not f.keyed:
         return UNMANAGED_ADMIN
     # держателя у кода в ожидании ещё нет: назвать некого

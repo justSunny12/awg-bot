@@ -78,7 +78,7 @@ async def on_self_name(message: Message, state: FSMContext, who: Who, db: Db, li
     await state.clear()
     if message.bot is not None:
         await show.cleanup_content(message.bot, db, Place.of(message))
-    await show.send_menu(message, db, creation.created(d.name or called), kb.created_kb(int(d.id)))
+    await show.send_menu(message, db, creation.created(d.name or called), kb.admin_created_kb(int(d.id)))
 
 
 async def _ask(cb: CallbackQuery, state: FSMContext, db: Db, port: Any, prof: Profile, used: int, limit: int) -> None:

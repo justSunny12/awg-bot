@@ -5,7 +5,8 @@
 
 Шаги: `start(payload)` — `/start` с параметром ссылки или без (параметр, который выписывает мир, — функцией без
 аргументов: её зовут перед шагом), `press(data)` — нажатие на живое меню (данные кнопки строкой; кнопка прежней
-версии — тоже строкой), `text(…)` — сообщение человека. Печатается последний шаг. `signs` снимка — подписи
+версии — тоже строкой), `text(…)` — сообщение человека, `elsewhere(чат, шаг)` — шаг человека другого чата.
+Печатается последний шаг. `signs` снимка — подписи
 аккаунтов людей по номеру чата (имя, короткое имя), как у мира: с ними человек пишет и нажимает. `ready` —
 шаги до начала ленты (меню, которое нажимает снимок, присылает сам бот, а не стенд); последний из них — нажатие:
 открытое им живое меню (приглашение к вводу) — #1 ленты, ввод под ним — #2; `zone` — пояс показа
@@ -40,6 +41,7 @@ Arg = str | Callable[[], str]
 Step = tuple[str, Arg]
 WorldFn = Callable[[World], Awaitable[None]]
 PEERS = {ADMIN: "админ"}               # подписи чужих чатов в ленте
+OTHER = "in:"                        # вид шага другого чата: «in:<чат>:<вид>»
 ZONE_LABELS = {ZONE: {"UTC+5"}, "Etc/UTC": {"UTC"}, "Asia/Kolkata": {"UTC+5:30"}}   # пояс показа стенда → метки времени эталонов
 
 
@@ -53,6 +55,12 @@ def press(data: str) -> Step:
 
 def text(said: str) -> Step:
     return ("text", said)
+
+
+def elsewhere(chat: int, step: Step) -> Step:
+    """Шаг человека другого чата (`chat`): его ответы в ленту снимка не идут, а то, что его действие выпустило в
+    чат снимка (уведомление), — идёт; в подготовке — мир, меняющийся, пока человек снимка вводит."""
+    return (f"{OTHER}{int(chat)}:{step[0]}", step[1])
 
 
 @dataclass(frozen=True)
@@ -96,6 +104,23 @@ async def stand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *
 
 async def _step(s: Stand, tape: Tape | None, chat: int, kind: str, given: Arg) -> None:
     """Шаг человека; без ленты — шаг до её начала (в ленту не пишется)."""
+    if kind.startswith(OTHER):
+        other, inner = kind[len(OTHER):].split(":", 1)
+        if tape is None:
+            await _step(s, None, int(other), inner, given)
+            return
+        said = given() if callable(given) else given
+        header = f"> {PEERS.get(int(other), f'tg {other}')}: {inner} {said}"
+        if inner != "text":
+            tape.step(header)
+            await _step(s, None, int(other), inner, given)
+            return
+        # сообщение человека другого чата берёт номер Tg не отправкой бота — лента должна его знать
+        msg = s.bot.message(int(other), said)
+        tape.step(header, person=msg.message_id)
+        await s.bot.send(msg)
+        await s.bot.deliver()
+        return
     arg = given() if callable(given) else given
     if kind == "press":
         mid = s.bot.live(chat)
@@ -176,11 +201,12 @@ async def run(shot: Shot, s: Stand) -> Record:
     await s.bot.deliver()
     await _prepared_seen(s)
     seen: int | None = None                       # меню, открытое последним нажатием подготовки, — как видит стенд
+    own = [kind for kind, _ in shot.ready if not kind.startswith(OTHER)]
     for kind, arg in shot.ready:
         await _step(s, None, shot.me, kind, arg)
         if kind == "press":
             seen = s.bot.live(shot.me)
-    last = shot.ready[-1][0] if shot.ready else None
+    last = own[-1] if own else None              # шаг другого чата меню снимка не открывает
     menu = seen if last == "press" else None
     known: tuple[int, ...] = ()
     if last == "text":
@@ -200,5 +226,5 @@ async def take(shot: Shot, s: Stand) -> str:
     return serialize(shot.id, shot.title, await run(shot, s))
 
 
-__all__ = ["Arg", "PEERS", "Shot", "Stand", "Step", "WorldFn", "ZONE_LABELS", "known_of", "notes_of", "press",
+__all__ = ["Arg", "OTHER", "PEERS", "Shot", "Stand", "Step", "WorldFn", "ZONE_LABELS", "elsewhere", "known_of", "notes_of", "press",
            "problems", "run", "stand", "start", "take", "text"]
