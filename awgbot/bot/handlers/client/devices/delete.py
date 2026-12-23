@@ -1,0 +1,110 @@
+"""delete.py — «🗑 Удалить устройство?» пользователя и гостя: подтверждение и удаление.
+
+Подтверждение открывает диалог (метка — вид и номер устройства), и он помнит, что сказать после: имя и сколько мест
+освободится. «🗑 Удалить» исполняется только из него: кнопка прежнего сообщения (`dd:…:confirm` 4.2.x), двойное
+нажатие и подтверждение после перезапуска уходят обработчику устаревшей кнопки. Отказ оставляет диалог живым.
+
+Сколько ещё можно добавить — по местам, прочитанным с подтверждением: между действием и показом бот агента не
+читает. Итог — первой строкой списка; устройств не осталось (у гостя — и переданных) — главной. Кому что сказать
+(держателю своего переданного, владельцу удалённого держателем) — агент событиями.
+"""
+from __future__ import annotations
+
+import dataclasses
+from typing import Any, Final
+
+from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
+from aiogram.types import CallbackQuery
+
+from awgbot.agent.access.model import Who
+from awgbot.agent.devices import api as devices_api
+from awgbot.agent.devices.model import Device, Held, Parties, Seat
+from awgbot.bot import dialog, show
+from awgbot.bot.agent import Link
+from awgbot.bot.callbacks import DelDeviceCB
+from awgbot.bot.devices import issue, read
+from awgbot.bot.handlers.client.devices import common, listing
+from awgbot.bot.handlers.client.main import party_owner
+from awgbot.bot.keyboards.devices import delete as kb
+from awgbot.bot.store import Db
+from awgbot.proto.errors import RemoteError
+from awgbot.render.devices import delete as words
+
+KIND: Final = "dev_delete"          # вид диалога подтверждения
+NAME: Final = "name"                # имя удаляемого — итогу
+FREE: Final = "free"                # сколько можно будет добавить после; `None` — хвоста нет
+
+
+def _whose(who: Who, d: Device, parties: Parties, seat: Seat | None, held: list[Held]) -> words.Whose:
+    whose = common.whose(who, d, parties)
+    if whose == "held":
+        return "held_only" if common.guest(who) and len(held) == 1 else "held"
+    if whose == "own" and seat is not None and int(seat.used) == 1:
+        return "only"
+    return whose
+
+
+def _free(whose: words.Whose, seat: Seat | None) -> int | None:
+    """Мест после удаления своего: при конечном пределе и свободном месте; чужое места не освобождает."""
+    if seat is None or whose in ("held", "held_only") or not int(seat.limit):
+        return None
+    free = int(seat.limit) - int(seat.used) + 1
+    return free if free > 0 else None
+
+
+async def on_ask(cb: CallbackQuery, callback_data: DelDeviceCB, state: FSMContext, who: Who, db: Db, link: Link,
+                 **_: Any) -> None:
+    """Подтверждение на месте карточки; места своего профиля (у гостя — переданное ему) — той же пачкой."""
+    n = callback_data.device_id
+    devices = link.of(devices_api.Api, "devices")
+    more = ([devices.held.call(int(who.holder or 0))] if common.guest(who)
+            else [devices.seats.call(int(who.profile or 0))])
+    try:
+        got = await common.sides(link, n, *more)
+    except RemoteError as e:
+        await read.refused(cb, e, common.GONE)
+        return
+    d: Device = got[0]
+    parties: Parties = got[1]
+    seat: Seat | None = None if common.guest(who) else got[2]
+    held: list[Held] = got[2] if common.guest(who) else []
+    whose = _whose(who, d, parties, seat, held)
+    other = parties.holder if whose == "lent" else parties.owner if whose in ("held", "held_only") else None
+    name = issue.title(d)
+    await state.clear()
+    await dialog.opened(state, KIND, n)
+    await state.update_data({NAME: name, FREE: _free(whose, seat)})
+    await show.edit(cb, db, words.ask(name, whose, None if other is None else party_owner(other)),
+                    kb.ask_kb(n, common.card_cb(who, n)))
+    await cb.answer()
+
+
+async def on_yes(cb: CallbackQuery, callback_data: DelDeviceCB, state: FSMContext, who: Who, db: Db, link: Link,
+                 **data: Any) -> None:
+    """«🗑 Удалить» из открытого подтверждения: итог первой строкой списка, не осталось ничего — главной."""
+    n = callback_data.device_id
+    try:
+        async with dialog.acting(state, KIND, n) as opened:
+            await link.of(devices_api.Api, "devices").remove(n)
+    except RemoteError as e:
+        await read.refused(cb, e, common.REFUSED)
+        return
+    await state.clear()
+    place = show.origin(cb)[1]
+    free = opened.get(FREE)
+    # вход прочитан до удаления: главная гостя по нему читала бы условия владельца, которые ему уже не открыты
+    who = dataclasses.replace(who, held=[h for h in who.held if int(h.device) != n])
+    await show.done_here(cb, db, lambda: listing.parts(link, who, place, keep_empty=False), data,
+                         note=words.removed(str(opened.get(NAME) or ""), None if free is None else int(free)),
+                         state=state, who=who, link=link)
+
+
+def make_router() -> Router:
+    router = Router(name="client.devices.delete")
+    router.callback_query(DelDeviceCB.filter(F.stage == "ask"))(on_ask)
+    router.callback_query(DelDeviceCB.filter(F.stage == "confirm"))(on_yes)
+    return router
+
+
+__all__ = ["make_router"]

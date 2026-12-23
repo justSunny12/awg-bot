@@ -1,0 +1,621 @@
+### cl.link.dev — ссылка на устройство
+> /start dev-1
+- delete #1
++ send #2
+🔴 <b>Телефон</b>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
+  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
+  [👤 Передать другу | d:transfer:1] [🔒 Заблокировать | bl:dev:menu_block:1::-1]
+  [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+
+### cl.link.dev_foreign — ссылка на чужое устройство
+> /start dev-99
+- delete #1
++ send #2
+👋 <b>Вася</b>
+
+🟢 Сервер доступен
+<a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27 11:50 (UTC+5)</a>
+
+📊 Потребление: 0 ГБ (безлимит)
+📱 Устройства: 1 из 3
+  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
+  [📱 Устройства | m:devices] [➕ Устройство | d:add:0]
+  [💳 Подписка | m:info] [❓ Как подключить | h:root]
+
+### cl.link.dev.held — ссылка на чужое в держании
+> /start dev-1
+- delete #1
++ send #2
+🔴 <b>Телефон Пети</b> · от профиля <a href="tg://user?id=3000">Петя</a>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
+  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+
+### cl.link.dev.foreign_existing — ссылка на существующее чужое устройство — главная
+> /start dev-2
+- delete #1
++ send #2
+👋 <b>Вася</b>
+
+🟢 Сервер доступен
+<a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27 11:50 (UTC+5)</a>
+
+📊 Потребление: 0 ГБ (безлимит)
+📱 Устройства: 1 из 3
+  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
+  [📱 Устройства | m:devices] [➕ Устройство | d:add:0]
+  [💳 Подписка | m:info] [❓ Как подключить | h:root]
+
+### cl.link.dev.new — ссылка на устройство из уведомления — новым сообщением, прежнее меню погашено
+> /start dev-1-n
+- delete #1
+- markup off #2
++ send #3
+🔴 <b>Телефон</b>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
+  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
+  [👤 Передать другу | d:transfer:1] [🔒 Заблокировать | bl:dev:menu_block:1::-1]
+  [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+
+### cl.note.added.link — 🔗 одного устройства (уведомление о добавленном)
+> press d:gen_link:1
+- delete #1
++ send #2
+<code>vpn://AAAHLHjanVXtbtowFH2VKH9HgSTQtUj9QTu2GNaOlk5dR6rIJKaEBieLHWiLkPYqe4VJe4_ujeavGCZ3UjtC8M05xwdf-zpe21GGKUwwKojdscZrG65uWbC2-xFrbLtm2f1FgrcxvK_ikaMjV0eejlpV5Gudr3W-1vlaB7QOaB3QOrDVtasohYSGLIFpwsdsrwNssU_Axh6w58AO7JqGWBLPgPDeAEeOCbkm5JlQy4B808s3vXzTyze9gOkFTC9geoFnvNoGBNM0W6E4THLCubHEJdesi6vR1HqJdzocksiNdorSBGEKYvkXH8-vpv3D5Lr1tnE6m3fni4Pz0WhFW2_6n3q9b93Bh8-36DLPwOAqOtoZjjRho5EuTrN-UHfqrqnIi2QZ3qEHqeu-b3hv979k-6duI_Ual5n39eJwNZ3PGuVjf3J9PIgvBsO7RTpH5Jl_y8vJ1up_By7KUVqMAaaomMII3QQB7sZxgQixjqwqm4bnMvzd2YhjdXHVWMAn22HEkKUGKRqgB8a_KrMA9yPWh7es7qsI3sto5KjWVa2n2pZsfcX7ivcV7yseKB4oHigeVHxbtuw7HiJU8OSH5SRNIpXKee_4hfeRmAZEZrBAsep9C05eePPeXVnXYMgnXhdyzRK1G-AejvMswZSRHf48ZC_ChFBWDQOEcpgmS8Qot73ntXlG23WeZYSewQUyNtKClqpm2Xrt4Ll2ZjWG8lB4S6W035FmBeVMc4uQu50if80MbF0JKpao-LvIX7UUbKdv-GuXD4-_b5viochoFmVpuOT5ZeKkcDlByglGNISy6jmsyl50owXEhBuFwoDTZZzbG0bpE4mDcIHRYwL32LHk2psbRsdoCsuUnvxTJTQkKpKcqvE8_Xj69fv700_-azlCgIk4bdSuU5ArIbH_OFStsThvNn8ABzj8iQ</code>
+
+☝️ Ссылка для устройства «Телефон» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.devices.one — 📱 Устройства: одно
+> press m:devices
+= edit #1
+📱 <b>Устройства</b> · 1 из 3
+  [🔴 Телефон | d:open:1]
+  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.devices.full — 📱 Устройства: лимит исчерпан
+> press m:devices
+= edit #1
+📱 <b>Устройства</b> · 2 из 2
+Лимит исчерпан: чтобы добавить новое, удали 1
+  [🔴 Телефон | d:open:1]
+  [🔴 Ноутбук | d:open:2]
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.devices.mixed — 📱 Устройства: переданное, приглашение, чужое
+> press m:devices
+= edit #1
+📱 <b>Устройства</b> · 4 из 5 (+1 от профиля <a href="tg://user?id=3000">Петя</a>)
+  [🔴 Телефон | d:open:1]
+  [🔴 Ноутбук | d:open:2]
+  [⏳ Часы | d:open:4]
+  [🔴 Планшет [Артём] | d:open:3]
+  [🔴 Телефон Пети · от профиля Петя | d:open:5]
+  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.devices.many — 📱 Устройства: первая страница
+> press m:devices
+= edit #1
+📱 <b>Устройства</b> · 12 из 15
+  [🔴 Устройство 1 | d:open:1]
+  [🔴 Устройство 2 | d:open:2]
+  [🔴 Устройство 3 | d:open:3]
+  [🔴 Устройство 4 | d:open:4]
+  [🔴 Устройство 5 | d:open:5]
+  [🔴 Устройство 6 | d:open:6]
+  [🔴 Устройство 7 | d:open:7]
+  [🔴 Устройство 8 | d:open:8]
+  [След. страница ▶️ | pg|devs|0|1|m:devices]
+  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.devices.page2 — 📱 Устройства: вторая страница
+> press pg|devs|0|1|m:devices
+= edit #1
+📱 <b>Устройства</b> · 12 из 15
+  [🔴 Устройство 9 | d:open:9]
+  [🔴 Устройство 10 | d:open:10]
+  [🔴 Устройство 11 | d:open:11]
+  [🔴 Устройство 12 | d:open:12]
+  [◀️ Пред. страница | pg|devs|0|0|m:devices]
+  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+~ (пустой ответ)
+~ (повторный ответ)
+
+### cl.devices.hidden — 📱 Устройства: тихая блокировка и скрытая пауза администратора не видны
+> press m:devices
+= edit #1
+📱 <b>Устройства</b> · 1 из 3
+  [🔴 Телефон | d:open:1]
+  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.dev.own — карточка своего
+> press d:open:1
+= edit #1
+🔴 <b>Телефон</b>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
+  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
+  [👤 Передать другу | d:transfer:1] [🔒 Заблокировать | bl:dev:menu_block:1::-1]
+  [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### cl.dev.own.usage — карточка своего: потребление и лимит профиля
+> press d:open:1
+= edit #1
+🔴 <b>Телефон</b>
+Не подключался · 📊 3,2 из 100 ГБ (лимит профиля)
+  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
+  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
+  [👤 Передать другу | d:transfer:1] [🔒 Заблокировать | bl:dev:menu_block:1::-1]
+  [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### cl.dev.own.blocked — карточка своего: заблокировано мной
+> press d:open:1
+= edit #1
+⛔ <b>Телефон</b>
+Не подключался · 📊 0 ГБ (безлимит)
+⛔ Заблокировано: тобой
+  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
+  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
+  [👤 Передать другу | d:transfer:1] [🔓 Разблокировать | bl:dev:menu_unblock:1::-1]
+  [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### cl.dev.own.rf_bytes — карточка своего: РФ-байты не видны
+> press d:open:1
+= edit #1
+🔴 <b>Телефон</b>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
+  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
+  [👤 Передать другу | d:transfer:1] [🔒 Заблокировать | bl:dev:menu_block:1::-1]
+  [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### cl.dev.own.hidden — карточка своего: тихая блокировка и скрытая пауза администратора не видны
+> press d:open:1
+= edit #1
+🔴 <b>Телефон</b>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
+  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
+  [👤 Передать другу | d:transfer:1] [🔒 Заблокировать | bl:dev:menu_block:1::-1]
+  [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### cl.dev.pending — карточка своего: приглашение не принято
+> press d:open:4
+= edit #1
+⏳ <b>Часы</b>
+Не подключался · 📊 0 ГБ (безлимит)
+⏳ приглашение другу ждёт активации
+  [🔗 Ссылка | d:gen_link:4] [🔳 QR | d:gen_qr:4] [📄 Файл | d:gen_file:4]
+  [✏️ Имя | d:edit_name:4] [✏️ Лимит трафика | d:edit_traffic:4]
+  [🔁 Приглашение | d:reinvite:4] [🔒 Заблокировать | bl:dev:menu_block:4::-1]
+  [🗑 Удалить | dd:4:ask]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### cl.dev.lent — карточка переданного
+> press d:open:3
+= edit #1
+🔴 <b>Планшет</b> · управляется профилем <a href="tg://user?id=2000">Артём</a>
+Не подключался · 📊 0 ГБ (безлимит)
+  [✏️ Имя | d:edit_name:3] [✏️ Лимит трафика | d:edit_traffic:3]
+  [🗑 Удалить | dd:3:ask]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### cl.dev.lent.capped — карточка переданного: лимит профиля
+> press d:open:1
+= edit #1
+🔴 <b>Ноут</b> · управляется профилем <a href="tg://user?id=2000">Артём</a>
+Не подключался · 📊 0 из 50 ГБ (лимит профиля)
+  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
+  [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### cl.dev.held — карточка чужого в держании
+> press d:open:5
+= edit #1
+🔴 <b>Телефон Пети</b> · от профиля <a href="tg://user?id=3000">Петя</a>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | d:gen_link:5] [🔳 QR | d:gen_qr:5] [📄 Файл | d:gen_file:5]
+  [🔒 Заблокировать | bl:dev:menu_block:5::-1] [🗑 Удалить | dd:5:ask]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### cl.dev.held.blocked — карточка чужого в держании: заблокировано мной — «тобой»
+> press d:open:1
+= edit #1
+⛔ <b>Телефон Пети</b> · от профиля <a href="tg://user?id=3000">Петя</a>
+Не подключался · 📊 0 ГБ (безлимит)
+⛔ Заблокировано: тобой
+  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
+  [🔓 Разблокировать | bl:dev:menu_unblock:1::-1] [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### cl.dev.lent.blocked — карточка переданного: заблокировал держатель
+> press d:open:1
+= edit #1
+⛔ <b>Ноут</b> · управляется профилем <a href="tg://user?id=2000">Артём</a>
+Не подключался · 📊 0 ГБ (безлимит)
+⛔ Заблокировано: профилем <a href="tg://user?id=2000">Артём</a>
+  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
+  [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### cl.dev.held.rf_bytes — карточка чужого в держании: РФ-байты владельца не видны
+> press d:open:1
+= edit #1
+🔴 <b>Телефон Пети</b> · от профиля <a href="tg://user?id=3000">Петя</a>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
+  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### cl.dev.connect_menu — «Данные для подключения» прежнего образца — карточка
+> press d:connect_menu:1
+= edit #1
+🔴 <b>Телефон</b>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
+  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
+  [👤 Передать другу | d:transfer:1] [🔒 Заблокировать | bl:dev:menu_block:1::-1]
+  [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### cl.dev.foreign — чужое устройство — отказ
+> press d:open:99
+~! Устройство не найдено
+
+### cl.dev.foreign.existing — существующее чужое устройство — отказ
+> press d:open:2
+~! Устройство не найдено
+
+### cl.dev.link — выдача: ссылка
+> press d:gen_link:1
+- delete #1
++ send #2
+<code>vpn://AAAJSXjadVZtbts4EL2Kod-pG0p2YgfIj2y6gJmghRB3-ycKDEZiWtYyJUhymjYIsFfZKyzQe6Q36rwh5VBZbxzYj2-e54MzNPUY5ZXtlLG6aaOT0fVjpL59JvAYXeT0ER1GB6PoYmMsFsIt1AMWMRZLAZgwjAEnDBPAKcMJ4BHggrXHDFk7Y8jaOUPWCg4pWSw4omS14ICS5YIjSqfnkHLKmGMutCp0kzZVp_POVPZSf2cjZ3FO5WrbpaoojP18Ru-QsJ1Tu9Jr_f3srtPNR7PRzM92PKhq2zE7d-xXijGQx5z_pda1Ks29Dr4SczXv1cNC2aL9otb6rOv0pu5atnJ9V2SqNh8bZUrXkSjmWt-ZVt2W-ryq1kY7nusuVdutqIV3Bl2LHjM7or-MupfROosOs-hgx1EbHSsGrHpwbBywS-G4JORix01CLnHcNOQmjjsKuIX3dxxy3t8s5Ly_ech5fyIsRnqHIqxFeo8iLEV6lyKsRfY-w2Lk1JNhNXumyavC-vaPlReGRQ_nywtmrwV-arx5PjAPJs53LtyZ16PnJeE-7ZtBLwt3bjiMXhDu4nAqvSDcUVWW1TddrEzN1mvHO9vhmF9vX3J3_MkJKMfc7DzlpaH9lYULUm9vw3qckaL0gzKejcU4_q-ibsz9at13EKs9bsh5oHkViY-aM11L6nlzp3J9k2WWet7oth2djvrwb5OY-HcfluDG_DoggKoFGVKKrjpN80R2l0pmL3JaHALQYcX3GKoHgnC2FAQSgJjABCAhMAWYEDgisIDmGACaGQA0c4AJp0dIQiTgXUIl4FxCJuBdsg7u5RQI_vecA5gQcf_ww4o0hhMPdtazfkLBzZkbzDZqRq6vBxo8Mt83xbChluHogkVdw3kFixrp_zrVukEX0-1taXJX2_LqU_rXH6en3CtNYRpdOEu6vGT6zI23TOFrN88HIx7hzP5pi7oyFgmfTBIRYxtTSse02K5dWchj-iaBNZi0L1XbfVD9CQ8Mm27b_6Adhz9B9c4zTa-uV-zbn0l2H0irhn8WOKkXtl2_zL0r8eUrrW7udTM8G7sNotP6hNsIfvkpAH6ZoHGp8qpc3SM5d8_yPddub63uVsodGnfv86nh27NrlG3hbMUOYN4WdfREpt3jCki1sfqHUW_omSWOnm7IXOg7tS278_9VsabNG1P39_7zP88_f_39_C_eR3xFF7Z1jx_u0HrKPYW44wuqbxDo6Ok3KOykTQ</code>
+
+☝️ Ссылка для устройства «Телефон» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.dev.qr — выдача: QR
+> press d:gen_qr:1
+- delete #1
++ animation #2
+🔳 QR для устройства «Телефон» — в AmneziaVPN «＋» → «Создать из QR-кода» и наведи камеру на этот код
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.dev.file — выдача: файл
+> press d:gen_file:1
+- delete #1
++ document #2
+📄 Файл для устройства «Телефон» — открой его в AmneziaVPN
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.dev.link.held — выдача: чужое в держании
+> press d:gen_link:5
+- delete #1
++ send #2
+<code>vpn://AAAJSXjadVbtTttIFH2VyL9pytgJJEj8YOlKGVAri3T7B6NosId2Gmds2Q6lRUj7KvsKK_U96Bv1njvjMGazgMKZc4_vx9w7GT9GeWU7Zaxu2uhkdP0YqW-fCTxGFzn9iw6jg1F0sTEWC-EW6gGLGIulAEwYxoAThgnglOEE8AhwwdpjhqydMWTtnCFrBYeULBYcUbJacEDJcsERpdNzSDllzDEXWhW6SZuq03lnKnupv7ORszincrXtUlUUxn4-o09I2M6pXem1_n521-nmo9lo5mc7HlS17ZidO_YrxRjIY87_UutaleZeB4_EXM179bBQtmi_qLU-6zq9qbuWrVzfFZmqzcdGmdJ1JIq51nemVbelPq-qtdGO57pL1XYrauGdQdeix8yO6Cej7mW0zqLDLDrYcdRGx4oBqx4cGwfsUjguCbnYcZOQSxw3DbmJ444CbuH9HYec9zcLOe9vHnLenwiLkd6hCGuR3qMIS5HepQhrkb3PsBg59WRYzZ5p8qqwvv1j5YVh0cP58oLZa4GfGm-eD8yDifOdC3fm9eh5SbhP-2bQy8KdGw6jF4S7OJxKLwh3VJVl9U0XK1Oz9drxznY45t-3L7k7_uQElGNudp7y0tD-ysIFqbe3YY-ckaL0gzKejcX46L-KujH3q3XfQaz2uCHngeZVJD5qznQtqefNncr1TZZZ6nmj23Z0OurDv01i4t99WIIb8-8BAVQtyJBSdNVpmieyu1Qye5HT4hCADiueY6geCMLZUhBIAGICE4CEAJ5cTggcEVhAcwwAzQwAmjnAhNMjJCES8C6hEnAuIRPwLlkH93IKBP97zgFMiLh_-GFFGsOJBzvrWT-h4ObMDWYbNSPX1wMNHpnvm2LYUMtwdMGiruG8gkWN9Hedat2gi-n2tjS5q2159Sn964_TU-6VpjCNLpwlXV4yfebGW6bwtZvngxGPcGb_tEVdGYuETyaJiLGNKaVjWmzXrizkMX2TwBpM2peq7T6o_oQHhk237b_QjsMRr3eeaXp1vWLf_kyy-0BaNfy1wEm9sO36Ze5diS-PtLq5183wbOw2iE7rE24j-OW3APhlgsalyqtydY_k3D3L91y7vbW6Wyl3aNy9z6eGb8-uUbaFsxU7gHlb1NETmXavKyDVxuofRr2hd5Y4erohc6Hv1Lbszv9XxZo2b0zd3_vP_zz__PX387_4HPEVXdjWvX64Q-sp9xbiji-ovkGgo6ffjTykZQ</code>
+
+☝️ Ссылка для устройства «Телефон Пети» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.finisher.menu — «⬅️ В меню» под выдачей — главная
+> press m:main
+~ (пустой ответ)
+= edit #1
+👋 <b>Вася</b>
+
+🟢 Сервер доступен
+<a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27 11:50 (UTC+5)</a>
+
+📊 Потребление: 0 ГБ (безлимит)
+📱 Устройства: 1 из 3
+  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
+  [📱 Устройства | m:devices] [➕ Устройство | d:add:0]
+  [💳 Подписка | m:info] [❓ Как подключить | h:root]
+
+### cl.gen.one — 🔗 с главной: одно устройство — сразу
+> press m:gen_link
+- delete #1
++ send #2
+<code>vpn://AAAJSXjadVZtbts4EL2Kod-pG0p2YgfIj2y6gJmghRB3-ycKDEZiWtYyJUhymjYIsFfZKyzQe6Q36rwh5VBZbxzYj2-e54MzNPUY5ZXtlLG6aaOT0fVjpL59JvAYXeT0ER1GB6PoYmMsFsIt1AMWMRZLAZgwjAEnDBPAKcMJ4BHggrXHDFk7Y8jaOUPWCg4pWSw4omS14ICS5YIjSqfnkHLKmGMutCp0kzZVp_POVPZSf2cjZ3FO5WrbpaoojP18Ru-QsJ1Tu9Jr_f3srtPNR7PRzM92PKhq2zE7d-xXijGQx5z_pda1Ks29Dr4SczXv1cNC2aL9otb6rOv0pu5atnJ9V2SqNh8bZUrXkSjmWt-ZVt2W-ryq1kY7nusuVdutqIV3Bl2LHjM7or-MupfROosOs-hgx1EbHSsGrHpwbBywS-G4JORix01CLnHcNOQmjjsKuIX3dxxy3t8s5Ly_ech5fyIsRnqHIqxFeo8iLEV6lyKsRfY-w2Lk1JNhNXumyavC-vaPlReGRQ_nywtmrwV-arx5PjAPJs53LtyZ16PnJeE-7ZtBLwt3bjiMXhDu4nAqvSDcUVWW1TddrEzN1mvHO9vhmF9vX3J3_MkJKMfc7DzlpaH9lYULUm9vw3qckaL0gzKejcU4_q-ibsz9at13EKs9bsh5oHkViY-aM11L6nlzp3J9k2WWet7oth2djvrwb5OY-HcfluDG_DoggKoFGVKKrjpN80R2l0pmL3JaHALQYcX3GKoHgnC2FAQSgJjABCAhMAWYEDgisIDmGACaGQA0c4AJp0dIQiTgXUIl4FxCJuBdsg7u5RQI_vecA5gQcf_ww4o0hhMPdtazfkLBzZkbzDZqRq6vBxo8Mt83xbChluHogkVdw3kFixrp_zrVukEX0-1taXJX2_LqU_rXH6en3CtNYRpdOEu6vGT6zI23TOFrN88HIx7hzP5pi7oyFgmfTBIRYxtTSse02K5dWchj-iaBNZi0L1XbfVD9CQ8Mm27b_6Adhz9B9c4zTa-uV-zbn0l2H0irhn8WOKkXtl2_zL0r8eUrrW7udTM8G7sNotP6hNsIfvkpAH6ZoHGp8qpc3SM5d8_yPddub63uVsodGnfv86nh27NrlG3hbMUOYN4WdfREpt3jCki1sfqHUW_omSWOnm7IXOg7tS278_9VsabNG1P39_7zP88_f_39_C_eR3xFF7Z1jx_u0HrKPYW44wuqbxDo6Ok3KOykTQ</code>
+
+☝️ Ссылка для устройства «Телефон» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.gen.one.qr — 🔳 с главной: одно устройство — сразу
+> press m:gen_qr
+- delete #1
++ animation #2
+🔳 QR для устройства «Телефон» — в AmneziaVPN «＋» → «Создать из QR-кода» и наведи камеру на этот код
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.gen.one.file — 📄 с главной: одно устройство — сразу
+> press m:gen_file
+- delete #1
++ document #2
+📄 Файл для устройства «Телефон» — открой его в AmneziaVPN
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.gen.pick — 🔗 с главной: выбор устройства
+> press m:gen_link
+= edit #1
+🔗 <b>Ссылка</b> — для какого устройства?
+  [🔴 Телефон | d:gen_link:1]
+  [🔴 Ноутбук | d:gen_link:2]
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.gen.pick.qr — 🔳 с главной: выбор
+> press m:gen_qr
+= edit #1
+🔳 <b>QR</b> — для какого устройства?
+  [🔴 Телефон | d:gen_qr:1]
+  [🔴 Ноутбук | d:gen_qr:2]
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.gen.pick.file — 📄 с главной: выбор
+> press m:gen_file
+= edit #1
+📄 <b>Файл</b> — для какого устройства?
+  [🔴 Телефон | d:gen_file:1]
+  [🔴 Ноутбук | d:gen_file:2]
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.gen.pick.done — 📄 выбор → файл
+> press d:gen_file:2
+- delete #1
++ document #2
+📄 Файл для устройства «Ноутбук» — открой его в AmneziaVPN
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.gen.none — выдача без устройств — отказ
+> press m:gen_link
+~! Сначала добавь устройство
+
+### cl.dev.block.ask — 🔒 Заблокировать — подтверждение
+> press bl:dev:menu_block:1::-1
+= edit #1
+🔒 Заблокировать устройство «Телефон»?
+VPN на нём перестанет работать, пока не разблокируешь
+⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен, и разблокировать будет нечем
+  [⬅️ Отмена | d:open:1] [🔒 Заблокировать | bl:dev:block:1:user:-1 | красная]
+~ (пустой ответ)
+
+### cl.dev.block.do — 🔒 Заблокировать — итог на карточке
+> press bl:dev:block:1:user:-1
+= edit #1
+⛔ <b>Телефон</b>
+Не подключался · 📊 0 ГБ (безлимит)
+⛔ Заблокировано: тобой
+  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
+  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
+  [👤 Передать другу | d:transfer:1] [🔓 Разблокировать | bl:dev:menu_unblock:1::-1]
+  [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+~ Заблокировано
+
+### cl.dev.unblock — разблокировать своё
+> press bl:dev:menu_unblock:1::-1
+= edit #1
+🔴 <b>Телефон</b>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
+  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
+  [👤 Передать другу | d:transfer:1] [🔒 Заблокировать | bl:dev:menu_block:1::-1]
+  [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | m:devices]
+~ Разблокировано
+
+### cl.dev.unblock.not_blocked — разблокировать не заблокированное мной — отказ
+> press bl:dev:menu_unblock:1::-1
+~! Ты не блокировал это устройство
+
+### cl.dev.unblock.hidden — разблокировать при тихой блокировке администратора — тот же отказ
+> press bl:dev:menu_unblock:1::-1
+~! Ты не блокировал это устройство
+
+### cl.dev.block.held — 🔒 чужое в держании — подтверждение
+> press bl:dev:menu_block:5::-1
+= edit #1
+🔒 Заблокировать устройство «Телефон Пети»?
+VPN на нём перестанет работать, пока не разблокируешь. Профиль <a href="tg://user?id=3000">Петя</a> получит уведомление
+⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен, и разблокировать будет нечем
+  [⬅️ Отмена | d:open:5] [🔒 Заблокировать | bl:dev:block:5:user:-1 | красная]
+~ (пустой ответ)
+
+### cl.dev.block.held.do — 🔒 чужое в держании — итог, владельцу уведомление
+> press bl:dev:block:5:user:-1
+= edit #1
+⛔ <b>Телефон Пети</b> · от профиля <a href="tg://user?id=3000">Петя</a>
+Не подключался · 📊 0 ГБ (безлимит)
+⛔ Заблокировано: тобой
+  [🔗 Ссылка | d:gen_link:5] [🔳 QR | d:gen_qr:5] [📄 Файл | d:gen_file:5]
+  [🔓 Разблокировать | bl:dev:menu_unblock:5::-1] [🗑 Удалить | dd:5:ask]
+  [⬅️ Назад | m:devices]
+~ Заблокировано
++ send #1 → чат tg 3000
+🔒 Профиль <a href="tg://user?id=1001">Вася</a> заблокировал устройство «Телефон Пети»
+  [Скрыть | hd]
+
+### cl.dev.block.lent — 🔒 переданное — не моё управление, отказ
+> press bl:dev:menu_block:3::-1
+~! Устройство не найдено
+
+### cl.dev.delete.ask — 🗑 Удалить — своё
+> press dd:1:ask
+= edit #1
+🗑 Удалить устройство «Телефон»?
+VPN на нём перестанет работать. Добавишь снова — понадобится новая ссылка
+  [⬅️ Отмена | d:open:1] [🗑 Удалить | dd:1:confirm | красная]
+~ (пустой ответ)
+
+### cl.dev.delete.ask.only — 🗑 Удалить — единственное
+> press dd:1:ask
+= edit #1
+⚠️ Удалить устройство «Телефон»? Оно у тебя единственное
+⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен, и добавить новое будет нечем
+  [⬅️ Отмена | d:open:1] [🗑 Удалить | dd:1:confirm | красная]
+~ (пустой ответ)
+
+### cl.dev.delete.ask.lent — 🗑 Удалить — переданное
+> press dd:3:ask
+= edit #1
+🗑 Удалить устройство «Планшет»?
+У профиля <a href="tg://user?id=2000">Артём</a> пропадёт доступ; новое устройство он получит только с новым приглашением от тебя
+  [⬅️ Отмена | d:open:3] [🗑 Удалить | dd:3:confirm | красная]
+~ (пустой ответ)
+
+### cl.dev.delete.ask.held — 🗑 Удалить — чужое в держании
+> press dd:5:ask
+= edit #1
+🗑 Удалить устройство «Телефон Пети»?
+Вернуть его можно будет только по новому приглашению от профиля <a href="tg://user?id=3000">Петя</a>
+  [⬅️ Отмена | d:open:5] [🗑 Удалить | dd:5:confirm | красная]
+~ (пустой ответ)
+
+### cl.dev.delete.yes — 🗑 удалено — итог на списке
+> press dd:1:confirm
+= edit #1
+🗑 Устройство «Телефон» удалено · можно добавить ещё 4
+
+📱 <b>Устройства</b> · 1 из 5
+  [🔴 Ноутбук | d:open:2]
+  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.dev.delete.yes.last — 🗑 удалено последнее — итог на главной
+> press dd:1:confirm
+= edit #1
+🗑 Устройство «Телефон» удалено · можно добавить ещё 3
+
+👋 <b>Вася</b>
+
+🟢 Сервер доступен
+<a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27 11:50 (UTC+5)</a>
+
+📊 Потребление: 0 ГБ (безлимит)
+📱 Устройств пока нет · можно добавить до 3
+  [➕ Устройство | d:add:0]
+  [💳 Подписка | m:info] [❓ Как подключить | h:root]
+~ (пустой ответ)
+
+### cl.dev.delete.yes.lent — 🗑 удалено переданное — держателю уведомление
+> press dd:3:confirm
+= edit #1
+🗑 Устройство «Планшет» удалено · можно добавить ещё 2
+
+📱 <b>Устройства</b> · 3 из 5 (+1 от профиля <a href="tg://user?id=3000">Петя</a>)
+  [🔴 Телефон | d:open:1]
+  [🔴 Ноутбук | d:open:2]
+  [⏳ Часы | d:open:4]
+  [🔴 Телефон Пети · от профиля Петя | d:open:5]
+  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+~ (пустой ответ)
++ send #1 → чат tg 2000
+🗑 Профиль <a href="tg://user?id=1001">Вася</a> удалил устройство «Планшет», которым ты пользовался, — VPN на нём больше не работает
+  [Скрыть | hd]
+
+### cl.dev.delete.yes.held — 🗑 удалено чужое — владельцу уведомление
+> press dd:5:confirm
+= edit #1
+🗑 Устройство «Телефон Пети» удалено
+
+📱 <b>Устройства</b> · 4 из 5
+  [🔴 Телефон | d:open:1]
+  [🔴 Ноутбук | d:open:2]
+  [⏳ Часы | d:open:4]
+  [🔴 Планшет [Артём] | d:open:3]
+  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+~ (пустой ответ)
++ send #1 → чат tg 3000
+🗑 Профиль <a href="tg://user?id=1001">Вася</a> удалил у себя устройство «Телефон Пети», которое ты ему передал.
+Место освободилось: можно добавить ещё 3
+  [Скрыть | hd]
+
+### cl.dev.unmanaged — карточка пира без ключа
+> press d:open:2
+= edit #1
+🔴 <b>Пир</b>
+Не подключался · 📊 0 ГБ (безлимит)
+✳️ Добавлено не ботом — ссылки нет: удали и добавь заново
+  [✏️ Имя | d:edit_name:2] [✏️ Лимит трафика | d:edit_traffic:2]
+  [🔒 Заблокировать | bl:dev:menu_block:2::-1]
+  [🗑 Удалить | dd:2:ask]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### cl.dev.connect_menu.unmanaged — «Данные для подключения» у пира без ключа
+> press d:connect_menu:2
+= edit #1
+🔴 <b>Пир</b>
+Не подключался · 📊 0 ГБ (безлимит)
+✳️ Добавлено не ботом — ссылки нет: удали и добавь заново
+  [✏️ Имя | d:edit_name:2] [✏️ Лимит трафика | d:edit_traffic:2]
+  [🔒 Заблокировать | bl:dev:menu_block:2::-1]
+  [🗑 Удалить | dd:2:ask]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### cl.gen.unmanaged — выдача пира без ключа — «удали»
+> press d:gen_link:2
+= edit #1
+✳️ Устройство «Пир» добавлено не ботом — ссылки нет: удали и добавь заново
+  [🗑 Удалить | dd:2:ask]
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.gen.unmanaged.qr — QR пиру без ключа — «удали», QR не уходит
+> press d:gen_qr:2
+= edit #1
+✳️ Устройство «Пир» добавлено не ботом — ссылки нет: удали и добавь заново
+  [🗑 Удалить | dd:2:ask]
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### cl.gen.unmanaged.delete — пир без ключа — 🗑 Удалить
+> press dd:2:ask
+= edit #1
+🗑 Удалить устройство «Пир»?
+VPN на нём перестанет работать. Добавишь снова — понадобится новая ссылка
+  [⬅️ Отмена | d:open:2] [🗑 Удалить | dd:2:confirm | красная]
+~ (пустой ответ)

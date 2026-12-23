@@ -6,14 +6,10 @@
 
 == client.devices — «📱 Устройства» пользователя и гостя
 client d:add
-client m:devices
-client m:gen_file
-client m:gen_link
-client m:gen_qr
-guest fr:gen_file
-guest fr:gen_link
-guest fr:gen_qr
-guest fr:list
+client d:edit_name
+client d:edit_traffic
+client d:reinvite
+client d:transfer
 
 == admin.broadcast — «Объявление»
 
