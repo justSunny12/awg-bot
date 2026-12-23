@@ -20,6 +20,7 @@ from awgbot.bot.roles import MAIN
 from awgbot.render import chat as words
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._entry import entry, who
+from tests5.bot.screens.kit.unhandled import listed
 
 UID = 7
 
@@ -41,7 +42,8 @@ async def test_two_dispatchers_build_in_one_process_with_paging_lists_and_hide_f
             assert dp.errors.handlers[0].callback is errors.on_error
             assert dp["gate"] is s.gate and dp["db"] is s.db and dp["link"] is s.link and dp["port"] is s.port
             assert dp["br"] is MAIN
-            assert names[5:-1] == ["admin.profiles", "admin.devices", "client.subscriptions"]
+            assert names[5:-1] == ["admin.profiles", "admin.devices", "admin.broadcast", "client.subscriptions",
+                                   "client.devices", "guide", "rfaccess"]
         ids = [id(r) for dp in (first, second) for r in dp.sub_routers]
         assert len(set(ids)) == len(ids), "маршрутизатор включён в два диспетчера"
 
@@ -64,11 +66,13 @@ def _tree(router: Router) -> list[Router]:
 
 
 def test_each_router_has_named_public_handlers():
-    """Узел раздела своих обработчиков не держит — только маршрутизаторы модулей; у каждого листа они есть."""
+    """Узел раздела своих обработчиков не держит — только маршрутизаторы модулей; у каждого листа они есть. Пустой —
+    только раздел, которого ещё нет: его кнопки ждут в `unhandled.txt`; сняты все — пустым он быть не может."""
+    awaited = {name for name, lines in listed().items() if lines}
     for word in ("server",):
         for router in (r for top in routers.routers_for(word, _main) for r in _tree(top)):
             handlers = [h.callback for obs in (router.message, router.callback_query) for h in obs.handlers]
-            assert router.name and (handlers or router.sub_routers), router.name
+            assert router.name and (handlers or router.sub_routers or router.name in awaited), router.name
             assert not [h.__name__ for h in handlers if h.__name__.startswith("_")]
 
 

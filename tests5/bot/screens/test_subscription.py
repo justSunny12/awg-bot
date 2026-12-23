@@ -76,10 +76,19 @@ ONE = vasya(["Телефон"])
 PHONE = ["Телефон"]
 
 
-def _sub(sid: str, world: WorldFn, title: str) -> Shot:
-    return Shot(sid, "client", (INFO,), world, title, ready=(MAIN,))
+def _sub(sid: str, world: WorldFn, title: str, times: frozenset[str] = frozenset()) -> Shot:
+    return Shot(sid, "client", (INFO,), world, title, ready=(MAIN,), times=times)
 
 
+def _halted(until: str) -> frozenset[str]:
+    """Статус и строка паузы: метка пояса стоит рядом, у конца срока, — второй раз экран её не ставит."""
+    return frozenset({f"на паузе до {until}", f"с 15.09 по {until}"})
+
+
+# экраны, которых в 4.2.0 не было
+ADDED = {"cl.sub.unlimited", "cl.sub.blocked", "cl.pause.resume.silent"}
+# накопленный трафик через шлюзы экран подписки больше не читает
+REMOVED = {"cl.sub.rf_bytes"}
 SHOTS = (
     _sub("cl.sub", ONE, "💳 Подписка: годовая активна"),
     _sub("cl.sub.month", vasya(PHONE, kind="month"), "💳 Подписка: ежемесячная"),
@@ -88,8 +97,8 @@ SHOTS = (
     _sub("cl.sub.capped", vasya(PHONE, traffic=50 * G), "💳 Подписка: лимит трафика"),
     _sub("cl.sub.unlimited", vasya(PHONE, limit=0), "💳 Подписка: устройств без лимита"),
     _sub("cl.sub.expiring", vasya(PHONE, after=_expiring), "💳 Подписка: истекает"),
-    _sub("cl.sub.expired", vasya(PHONE, after=_expired), "💳 Подписка: истекла"),
-    _sub("cl.sub.paused", vasya(PHONE, after=_paused), "💳 Подписка: своя пауза"),
+    _sub("cl.sub.expired", vasya(PHONE, after=_expired), "💳 Подписка: истекла", frozenset({"истекла 10.09 12:00"})),
+    _sub("cl.sub.paused", vasya(PHONE, after=_paused), "💳 Подписка: своя пауза", _halted("25.09 12:00")),
     _sub("cl.sub.admin_paused", vasya(PHONE, after=_admin_paused), "💳 Подписка: приостановлена администратором"),
     _sub("cl.sub.blocked", vasya(PHONE, after=_blocked), "💳 Подписка: заблокирована администратором без паузы"),
     _sub("cl.sub.no_days", year_credit(1, spent=True), "💳 Подписка: дней паузы нет"),
@@ -110,13 +119,14 @@ SHOTS = (
     Shot("cl.pause.ask.mail", "client", (ASK,), vasya(PHONE, after=_mail),
          "⏸️ Пауза: почтовый выход есть — без предупреждения", ready=(MAIN, INFO)),
     Shot("cl.pause.pick.mail", "client", (PICK,), vasya(PHONE, after=_mail),
-         "пауза на 7 дней — итог, аварийный код, подписка", ready=(MAIN, INFO, ASK)),
-    Shot("cl.pause.pick", "client", (PICK,), ONE, "пауза на 7 дней — итог и подписка", ready=(MAIN, INFO, ASK)),
+         "пауза на 7 дней — итог, аварийный код, подписка", ready=(MAIN, INFO, ASK), times=_halted("22.09 12:00")),
+    Shot("cl.pause.pick", "client", (PICK,), ONE, "пауза на 7 дней — итог и подписка", ready=(MAIN, INFO, ASK),
+         times=_halted("22.09 12:00")),
     Shot("cl.pause.other", "client", (OTHER,), ONE, "пауза: своё число — приглашение", ready=(MAIN, INFO, ASK)),
     Shot("cl.pause.other.bad", "client", (text("100"),), ONE, "пауза: своё число вне диапазона",
          ready=(MAIN, INFO, ASK, OTHER)),
     Shot("cl.pause.other.done", "client", (text("10"),), ONE, "пауза: своё число — итог",
-         ready=(MAIN, INFO, ASK, OTHER)),
+         ready=(MAIN, INFO, ASK, OTHER), times=_halted("25.09 12:00")),
     Shot("cl.pause.other.cancel", "client", (press(CancelCB(kind="sub").pack()),), ONE,
          "пауза: «✖️ Отмена» ввода — подписка", ready=(MAIN, INFO, ASK, OTHER)),
     Shot("cl.pause.cancel", "client", (press(PauseCB(action="cancel", ref=ME).pack()),), ONE,

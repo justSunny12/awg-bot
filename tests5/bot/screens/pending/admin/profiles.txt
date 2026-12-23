@@ -1,0 +1,12 @@
+### adm.note.extend — «Продлить» на уведомлении об истечении
+> press nt:extend:4
+- markup off #1
+~ (пустой ответ)
++ send #2
+⏱ <b>Продление:</b> <a href="https://t.me/test_bot?start=cl-4">Боря</a>
+Продлю от 17.09 12:00 (UTC+5) — остаток 2 дн. сохранится
+  [✅ Остаток: сохранить | p:keep_tgl:extend:4:0]
+  [✅ Уведомить | c:ntf_extend:4]
+  [День | p:day:extend:4:1] [Неделя | p:week:extend:4:1]
+  [Месяц | p:month:extend:4:1] [Год | p:year:extend:4:1]
+  [⬅️ Отмена | m:expiring]

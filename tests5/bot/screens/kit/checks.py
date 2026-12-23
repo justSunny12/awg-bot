@@ -3,13 +3,13 @@
 Цена ошибки: предел Telegram (4096 знаков, 64 байта колбэка, 200 знаков всплывашки) или битый HTML — отказ
 Bot API на живом экране, и человек остаётся без ответа; проверка, которая молчит, ставит печать «проверено» на
 экран, который Telegram отвергнет. Исключения — точечные, по id снимка; исключение, которое больше не нужно, —
-провал стенда (`long_labels`, сработавшие исключения меток пояса).
+провал стенда. Исключение объявляет сам снимок (`Shot.labels`, `Shot.times`), общего перечня нет.
 """
 from __future__ import annotations
 
 import html as _html
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection
 
 from aiogram.types import InlineKeyboardMarkup
 
@@ -21,33 +21,6 @@ CANCELS = ("⬅️ Отмена", "✖️ Отмена")       # под подт
 # кружок 🟢/🔴 на кнопке — состояние объекта (устройство или профиль на связи), тумблеры — ✅/☑️
 CIRCLE_OK_PREFIXES = ("d:open:", "d:gen_", "fr:open:", "fr:gen_", "c:open:")
 CIRCLE_ACTIONS: tuple[str, ...] = ()
-
-# Длинная подпись в ряду из 2+ разрешена макетом экрана — {id снимка: подписи}; длина — без селектора варианта.
-# «✅/☑️ Простой со звуком» — 19 знаков в ряду из двух, подпись тумблера принята такой.
-_LOUD_ON, _LOUD_OFF = frozenset({"✅ Простой со звуком"}), frozenset({"☑️ Простой со звуком"})
-LABEL_EXCEPTIONS: dict[str, frozenset[str]] = {
-    "adm.set.mon": _LOUD_ON, "adm.set.mon.edit.done": _LOUD_ON, "adm.set.mon.quiet": _LOUD_OFF,
-    "gw.set.mon": _LOUD_ON, "gw.set.mon.quiet": _LOUD_OFF, "gw.set.mon.toggle": _LOUD_OFF,
-    "gw.set.mon.edit.done": _LOUD_ON, "gw.set.mon.minutes.done": _LOUD_ON, "gw.set.mon.streak_one": _LOUD_ON,
-}
-
-# Строки, где время без метки пояса законно, — {id снимка: подстроки}: текст объявления пишет сам администратор;
-# на главной пользователя причина стоит под строкой подписки с меткой, на экране подписки статус и пауза — рядом с
-# концом срока с меткой: второй раз макет экрана её не ставит.
-_BC_TEXT = "В субботу с 02:00 до 03:00"
-TIME_LABEL_EXCEPTIONS: dict[str, frozenset[str]] = {
-    sid: frozenset({_BC_TEXT}) for sid in ("adm.bc.preview", "adm.bc.preview.one", "adm.bc.send",
-                                           "adm.bc.send.holders", "adm.bc.send.one", "adm.bc.send.undelivered")
-} | {
-    "cl.main.traffic_blocked": frozenset({"Обновится 01.10 в 00:00"}),
-    "cl.main.paused": frozenset({"На паузе до 25.09 12:00"}),
-    "cl.main.warned_paused": frozenset({"На паузе до 25.09 12:00"}),
-    "cl.sub.expired": frozenset({"истекла 10.09 12:00"}),
-} | {
-    sid: frozenset({f"на паузе до {until}", f"с 15.09 по {until}"}) for sid, until in (
-        ("cl.sub.paused", "25.09 12:00"), ("cl.pause.other.done", "25.09 12:00"),
-        ("cl.pause.pick", "22.09 12:00"), ("cl.pause.pick.mail", "22.09 12:00"))
-}
 
 ALLOWED = {"b": set(), "i": set(), "u": set(), "s": set(), "code": {"class"}, "pre": set(),
            "a": {"href"}, "blockquote": {"expandable"}, "tg-spoiler": set()}
@@ -117,11 +90,11 @@ def plain(text: str) -> str:
     return _html.unescape(_TAG.sub("", text))
 
 
-def problems(shot_id: str, rec: Record, label_exceptions: Mapping[str, Iterable[str]]) -> list[str]:
-    """Нарушения пределов Telegram и правил раскладки в записи снимка; label_exceptions — {id снимка:
-    подписи}, которым длинная подпись в ряду разрешена макетом."""
+def problems(shot_id: str, rec: Record, labels: Collection[str] = ()) -> list[str]:
+    """Нарушения пределов Telegram и правил раскладки в записи снимка; labels — подписи,
+    которым длинная подпись в ряду разрешена макетом."""
     out: list[str] = []
-    allowed_long = set(label_exceptions.get(shot_id, ()))
+    allowed_long = set(labels)
     for c in rec.calls:
         where = f"{shot_id} {c.head}"
         if c.toast is not None:
@@ -243,10 +216,10 @@ def time_problems_in(text: str, expected: set[str]) -> list[str]:
     return out
 
 
-def time_problems(shot_id: str, rec: Record, exceptions: Mapping[str, Iterable[str]],
+def time_problems(shot_id: str, rec: Record, times: Collection[str],
                   expected: set[str]) -> tuple[list[str], set[str]]:
-    """(нарушения, сработавшие исключения): строка с подстрокой из exceptions[shot_id] не считается."""
-    allowed = set(exceptions.get(shot_id, ()))
+    """(нарушения, сработавшие исключения): строка с подстрокой из `times` не считается."""
+    allowed = set(times)
     out: list[str] = []
     used: set[str] = set()
     for c in rec.calls:

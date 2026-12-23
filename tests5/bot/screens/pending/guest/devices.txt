@@ -1,0 +1,283 @@
+### gst.link.dev — ссылка на устройство
+> /start dev-1
+- delete #1
++ send #2
+🔴 <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
+  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | fr:list:0]
+
+### gst.link.dev.foreign — ссылка на устройство владельца, не переданное гостю — главная
+> /start dev-2
+- delete #1
++ send #2
+👋 <b>Артём</b>
+
+🟢 Сервер доступен
+💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
+  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
+  [📱 Устройства | fr:list:0]
+  [❓ Как подключить | fr:help:0]
+
+### gst.link.dev.new — ссылка на устройство из уведомления — новым сообщением
+> /start dev-1-n
+- delete #3
+- markup off #2
++ send #4
+🔴 <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
+  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | fr:list:0]
+
+### gst.devices — 📱 Устройства гостя
+> press fr:list:0
+= edit #1
+📱 <b>Устройства</b> · 1 · от профиля <a href="tg://user?id=1000">Вася</a>
+  [🔴 Телефон Артёма | fr:open:1]
+  [⬅️ В меню | fr:refresh:0]
+~ (пустой ответ)
+
+### gst.devices.many — 📱 Устройства гостя: несколько
+> press fr:list:0
+= edit #1
+📱 <b>Устройства</b> · 2 · от профиля <a href="tg://user?id=1000">Вася</a>
+  [🔴 Телефон Артёма | fr:open:1]
+  [🔴 Ноутбук Артёма | fr:open:2]
+  [⬅️ В меню | fr:refresh:0]
+~ (пустой ответ)
+
+### gst.dev — карточка гостя
+> press fr:open:1
+= edit #1
+🔴 <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
+  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | fr:list:0]
+~ (пустой ответ)
+
+### gst.dev.owner_limit — карточка гостя: лимит профиля владельца
+> press fr:open:1
+= edit #1
+🔴 <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
+Не подключался · 📊 0 из 100 ГБ (лимит профиля Вася)
+  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
+  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | fr:list:0]
+~ (пустой ответ)
+
+### gst.dev.rf_bytes — карточка гостя: РФ-байты владельца не видны
+> press fr:open:1
+= edit #1
+🔴 <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
+  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | fr:list:0]
+~ (пустой ответ)
+
+### gst.dev.blocked — карточка гостя: заблокировано
+> press fr:open:1
+= edit #1
+⛔ <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
+Не подключался · 📊 0 ГБ (безлимит)
+⛔ Заблокировано: тобой
+  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
+  [🔓 Разблокировать | bl:dev:menu_unblock:1::-1] [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | fr:list:0]
+~ (пустой ответ)
+
+### gst.dev.foreign — чужое устройство (существующее, не переданное гостю) — отказ
+> press fr:open:2
+~! Устройство не найдено
+
+### gst.dev.missing — устройства нет — отказ
+> press fr:open:99
+~! Устройство не найдено
+
+### gst.dev.connect_menu — кнопка прежнего образца — карточка
+> press fr:connect_menu:1
+= edit #1
+🔴 <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
+  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | fr:list:0]
+~ (пустой ответ)
+
+### gst.gen.one — 🔗 с главной: сразу
+> press fr:gen_link:0
+- delete #1
++ send #2
+<code>vpn://AAAJSXjadVZtbts4EL2Kod-pG0p2YgfIj2y6gJmghRB3-ycKDEZiWtYyJUhymjYIsFfZKyzQe6Q36rwh5VBZbxzYj2-e54MzNPUY5ZXtlLG6aaOT0fVjpL59JvAYXeT0ER1GB6PoYmMsFsIt1AMWMRZLAZgwjAEnDBPAKcMJ4BHggrXHDFk7Y8jaOUPWCg4pWSw4omS14ICS5YIjSqfnkHLKmGMutCp0kzZVp_POVPZSf2cjZ3FO5WrbpaoojP18Ru-QsJ1Tu9Jr_f3srtPNR7PRzM92PKhq2zE7d-xXijGQx5z_pda1Ks29Dr4SczXv1cNC2aL9otb6rOv0pu5atnJ9V2SqNh8bZUrXkSjmWt-ZVt2W-ryq1kY7nusuVdutqIV3Bl2LHjM7or-MupfROosOs-hgx1EbHSsGrHpwbBywS-G4JORix01CLnHcNOQmjjsKuIX3dxxy3t8s5Ly_ech5fyIsRnqHIqxFeo8iLEV6lyKsRfY-w2Lk1JNhNXumyavC-vaPlReGRQ_nywtmrwV-arx5PjAPJs53LtyZ16PnJeE-7ZtBLwt3bjiMXhDu4nAqvSDcUVWW1TddrEzN1mvHO9vhmF9vX3J3_MkJKMfc7DzlpaH9lYULUm9vw3qckaL0gzKejcU4_q-ibsz9at13EKs9bsh5oHkViY-aM11L6nlzp3J9k2WWet7oth2djvrwb5OY-HcfluDG_DoggKoFGVKKrjpN80R2l0pmL3JaHALQYcX3GKoHgnC2FAQSgJjABCAhMAWYEDgisIDmGACaGQA0c4AJp0dIQiTgXUIl4FxCJuBdsg7u5RQI_vecA5gQcf_ww4o0hhMPdtazfkLBzZkbzDZqRq6vBxo8Mt83xbChluHogkVdw3kFixrp_zrVukEX0-1taXJX2_LqU_rXH6en3CtNYRpdOEu6vGT6zI23TOFrN88HIx7hzP5pi7oyFgmfTBIRYxtTSse02K5dWchj-iaBNZi0L1XbfVD9CQ8Mm27b_6Adhz9B9c4zTa-uV-zbn0l2H0irhn8WOKkXtl2_zL0r8eUrrW7udTM8G7sNotP6hNsIfvkpAH6ZoHGp8qpc3SM5d8_yPddub63uVsodGnfv86nh27NrlG3hbMUOYN4WdfREpt3jCki1sfqHUW_omSWOnm7IXOg7tS278_9VsabNG1P39_7zP88_f_39_C_eR3xFF7Z1jx_u0HrKPYW44wuqbxDo6Ok3KOykTQ</code>
+
+☝️ Ссылка для устройства «Телефон Артёма» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
+  [⬅️ В меню | fr:refresh:0]
+~ (пустой ответ)
+
+### gst.gen.pick — 🔗 с главной: выбор
+> press fr:gen_link:0
+= edit #1
+🔗 <b>Ссылка</b> — для какого устройства?
+  [🔴 Телефон Артёма | fr:gen_link:1]
+  [🔴 Ноутбук Артёма | fr:gen_link:2]
+  [⬅️ В меню | fr:refresh:0]
+~ (пустой ответ)
+
+### gst.gen.pick.qr — 🔳 с главной: выбор
+> press fr:gen_qr:0
+= edit #1
+🔳 <b>QR</b> — для какого устройства?
+  [🔴 Телефон Артёма | fr:gen_qr:1]
+  [🔴 Ноутбук Артёма | fr:gen_qr:2]
+  [⬅️ В меню | fr:refresh:0]
+~ (пустой ответ)
+
+### gst.gen.pick.done — 🔳 выбор → QR
+> press fr:gen_qr:2
+- delete #1
++ animation #2
+🔳 QR для устройства «Ноутбук Артёма» — в AmneziaVPN «＋» → «Создать из QR-кода» и наведи камеру на этот код
+  [⬅️ В меню | fr:refresh:0]
+~ (пустой ответ)
+
+### gst.gen.none — выдача без устройств — отказ
+> press fr:gen_link:0
+~! Устройств нет — попроси у друга новое приглашение
+
+### gst.gen.fail — сервер не выдал конфиг — отказ и главная
+> press fr:gen_link:1
+- delete #1
++ send #2
+⚠️ Не удалось получить настройки: устройство не найдено
++ send #3
+👋 <b>Артём</b>
+
+🟢 Сервер доступен
+💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
+  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
+  [📱 Устройства | fr:list:0]
+  [❓ Как подключить | fr:help:0]
+~ (пустой ответ)
+
+### gst.dev.link — выдача: ссылка
+> press fr:gen_link:1
+- delete #1
++ send #2
+<code>vpn://AAAJSXjadVZtbts4EL2Kod-pG0p2YgfIj2y6gJmghRB3-ycKDEZiWtYyJUhymjYIsFfZKyzQe6Q36rwh5VBZbxzYj2-e54MzNPUY5ZXtlLG6aaOT0fVjpL59JvAYXeT0ER1GB6PoYmMsFsIt1AMWMRZLAZgwjAEnDBPAKcMJ4BHggrXHDFk7Y8jaOUPWCg4pWSw4omS14ICS5YIjSqfnkHLKmGMutCp0kzZVp_POVPZSf2cjZ3FO5WrbpaoojP18Ru-QsJ1Tu9Jr_f3srtPNR7PRzM92PKhq2zE7d-xXijGQx5z_pda1Ks29Dr4SczXv1cNC2aL9otb6rOv0pu5atnJ9V2SqNh8bZUrXkSjmWt-ZVt2W-ryq1kY7nusuVdutqIV3Bl2LHjM7or-MupfROosOs-hgx1EbHSsGrHpwbBywS-G4JORix01CLnHcNOQmjjsKuIX3dxxy3t8s5Ly_ech5fyIsRnqHIqxFeo8iLEV6lyKsRfY-w2Lk1JNhNXumyavC-vaPlReGRQ_nywtmrwV-arx5PjAPJs53LtyZ16PnJeE-7ZtBLwt3bjiMXhDu4nAqvSDcUVWW1TddrEzN1mvHO9vhmF9vX3J3_MkJKMfc7DzlpaH9lYULUm9vw3qckaL0gzKejcU4_q-ibsz9at13EKs9bsh5oHkViY-aM11L6nlzp3J9k2WWet7oth2djvrwb5OY-HcfluDG_DoggKoFGVKKrjpN80R2l0pmL3JaHALQYcX3GKoHgnC2FAQSgJjABCAhMAWYEDgisIDmGACaGQA0c4AJp0dIQiTgXUIl4FxCJuBdsg7u5RQI_vecA5gQcf_ww4o0hhMPdtazfkLBzZkbzDZqRq6vBxo8Mt83xbChluHogkVdw3kFixrp_zrVukEX0-1taXJX2_LqU_rXH6en3CtNYRpdOEu6vGT6zI23TOFrN88HIx7hzP5pi7oyFgmfTBIRYxtTSse02K5dWchj-iaBNZi0L1XbfVD9CQ8Mm27b_6Adhz9B9c4zTa-uV-zbn0l2H0irhn8WOKkXtl2_zL0r8eUrrW7udTM8G7sNotP6hNsIfvkpAH6ZoHGp8qpc3SM5d8_yPddub63uVsodGnfv86nh27NrlG3hbMUOYN4WdfREpt3jCki1sfqHUW_omSWOnm7IXOg7tS278_9VsabNG1P39_7zP88_f_39_C_eR3xFF7Z1jx_u0HrKPYW44wuqbxDo6Ok3KOykTQ</code>
+
+☝️ Ссылка для устройства «Телефон Артёма» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
+  [⬅️ В меню | fr:refresh:0]
+~ (пустой ответ)
+
+### gst.dev.file — выдача: файл
+> press fr:gen_file:1
+- delete #1
++ document #2
+📄 Файл для устройства «Телефон Артёма» — открой его в AmneziaVPN
+  [⬅️ В меню | fr:refresh:0]
+~ (пустой ответ)
+
+### gst.finisher.menu — «⬅️ В меню» под выдачей — главная
+> press fr:refresh:0
+= edit #2
+👋 <b>Артём</b>
+
+🟢 Сервер доступен
+💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
+  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
+  [📱 Устройства | fr:list:0]
+  [❓ Как подключить | fr:help:0]
+~ (пустой ответ)
+
+### gst.block.ask — 🛑 Заблокировать — подтверждение
+> press bl:dev:menu_block:1:user:-1
+= edit #1
+🔒 Заблокировать устройство «Телефон Артёма»?
+VPN на нём перестанет работать, пока не разблокируешь. Профиль <a href="tg://user?id=1000">Вася</a> получит уведомление
+⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен, и разблокировать будет нечем
+  [⬅️ Отмена | fr:open:1] [🔒 Заблокировать | bl:dev:block:1:user:-1 | красная]
+~ (пустой ответ)
+
+### gst.block.do — 🛑 Заблокировать — итог
+> press bl:dev:block:1:user:-1
++ send #1 → чат пользователь
+🔒 Профиль <a href="tg://user?id=2000">Артём</a> заблокировал устройство «Телефон Артёма»
+  [Скрыть | hd]
+= edit #1
+⛔ <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
+Не подключался · 📊 0 ГБ (безлимит)
+⛔ Заблокировано: тобой
+  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
+  [🔓 Разблокировать | bl:dev:menu_unblock:1::-1] [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | fr:list:0]
+~ Заблокировано
+
+### gst.block.cancel — 🛑 «⬅️ Отмена» — карточка
+> press fr:open:1
+= edit #1
+🔴 <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
+  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | fr:list:0]
+~ (пустой ответ)
+
+### gst.unblock — разблокировать
+> press bl:dev:menu_unblock:1:user:-1
++ send #1 → чат пользователь
+🔓 Профиль <a href="tg://user?id=2000">Артём</a> разблокировал устройство «Телефон Артёма»
+  [Скрыть | hd]
+= edit #1
+🔴 <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
+Не подключался · 📊 0 ГБ (безлимит)
+  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
+  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
+  [⬅️ Назад | fr:list:0]
+~ Разблокировано
+
+### gst.delete.ask — 🗑 Удалить — единственное: предупреждение
+> press dd:1:ask
+= edit #1
+⚠️ Удалить устройство «Телефон Артёма»? Оно у тебя единственное — следующее получишь только по новому приглашению от профиля <a href="tg://user?id=1000">Вася</a>
+⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен
+  [⬅️ Отмена | fr:open:1] [🗑 Удалить | dd:1:confirm | красная]
+~ (пустой ответ)
+
+### gst.delete.ask.many — 🗑 Удалить — одно из двух
+> press dd:2:ask
+= edit #1
+🗑 Удалить устройство «Ноутбук Артёма»?
+Вернуть его можно будет только по новому приглашению от профиля <a href="tg://user?id=1000">Вася</a>
+  [⬅️ Отмена | fr:open:2] [🗑 Удалить | dd:2:confirm | красная]
+~ (пустой ответ)
+
+### gst.delete.yes — 🗑 удалено последнее — главная без устройств
+> press dd:1:confirm
+~ (пустой ответ)
++ send #1 → чат пользователь
+🗑 Профиль <a href="tg://user?id=2000">Артём</a> удалил у себя устройство «Телефон Артёма», которое ты ему передал.
+Место освободилось: можно добавить ещё 5
+  [Скрыть | hd]
+= edit #1
+🗑 Устройство «Телефон Артёма» удалено
+
+👋 <b>Артём</b> · устройств нет
+Попроси у друга новое приглашение и открой ссылку из него
+  [❓ Как подключить | fr:help:0]
+
+### gst.delete.yes.many — 🗑 удалено одно из двух
+> press dd:2:confirm
+~ (пустой ответ)
++ send #1 → чат пользователь
+🗑 Профиль <a href="tg://user?id=2000">Артём</a> удалил у себя устройство «Ноутбук Артёма», которое ты ему передал.
+Место освободилось: можно добавить ещё 4
+  [Скрыть | hd]
+= edit #1
+🗑 Устройство «Ноутбук Артёма» удалено
+
+📱 <b>Устройства</b> · 1 · от профиля <a href="tg://user?id=1000">Вася</a>
+  [🔴 Телефон Артёма | fr:open:1]
+  [⬅️ В меню | fr:refresh:0]

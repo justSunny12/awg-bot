@@ -2,7 +2,8 @@
 
 Грамматика параметра (построение и разбор) — одна, в `awgbot/render/links.py`: по ней тексты строят ссылки,
 и по ней же бот их разбирает. Здесь — только «разобранный параметр → экран роли»: разборщики ссылок
-администратора (шапка главной, карточки, уведомления) и пользователя (подписка, РФ-доступ, устройство).
+администратора (шапка главной, карточки, уведомления), пользователя (подписка, РФ-доступ, устройство) и гостя
+(РФ-доступ, устройство).
 
 Метка «-n» — последней, у ссылок из уведомлений и следов событий: экран открывается новым сообщением внизу,
 а не на месте живого меню где-то выше («ничего не произошло»). Её ставит `mark_new` — точка отправки
@@ -73,6 +74,12 @@ def parse_client(payload: str) -> tuple[str, int] | None:
     return None
 
 
+def parse_guest(payload: str) -> tuple[str, int] | None:
+    """«rf», «dev-<id>» → (вид экрана, ref): те же экраны, что у пользователя, кроме подписки — её у гостя нет."""
+    screen = parse_client(payload)
+    return None if screen is not None and screen[0] == "sub" else screen
+
+
 def is_screen(payload: str) -> bool:
     """Ссылка на экран или экран «весь список» любой роли (без метки «-n»)."""
     return parse_admin(payload) is not None or parse_client(payload) is not None or grammar.is_list(payload)
@@ -105,4 +112,4 @@ def mark_new(text: str) -> str:
     return _HREF.sub(_mark, text)
 
 
-__all__ = ["NEW", "bot_name", "is_screen", "mark_new", "parse_admin", "parse_client", "strip_new"]
+__all__ = ["NEW", "bot_name", "is_screen", "mark_new", "parse_admin", "parse_client", "parse_guest", "strip_new"]

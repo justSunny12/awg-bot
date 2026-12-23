@@ -1,0 +1,220 @@
+### adm.unassigned — без профиля
+> press m:unassigned
+= edit #1
+📦 <b>Без профиля:</b> 1 — устройство добавлено не ботом
+  [✳️ app · 10.8.1.70 | d:open:6]
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### adm.unassigned.empty — без профиля, пусто
+> press m:unassigned
+= edit #1
+📦 <b>Без профиля:</b> никого
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### adm.devices — мои устройства
+> press m:devices
+= edit #1
+📱 <b>Мои устройства</b> · 2, без лимита
+  [🟢 iPhone | d:open:1]
+  [🔴 MacBook | d:open:2]
+  [➕ Устройство | as:add] [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### adm.devices.empty — мои устройства, пусто
+> press m:devices
+= edit #1
+📱 <b>Мои устройства</b>
+
+Устройств пока нет
+  [➕ Устройство | as:add] [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### adm.devices.page2 — листание: вторая страница
+> press pg|devices|0|1|m:devices
+= edit #1
+📱 <b>Мои устройства</b> · 12, без лимита
+  [🔴 ThinkPad | d:open:9]
+  [🔴 Steam Deck | d:open:10]
+  [🔴 Xbox | d:open:11]
+  [🔴 Роутер | d:open:12]
+  [◀️ Пред. страница | pg|devices|0|0|m:devices]
+  [➕ Устройство | as:add] [⬅️ В меню | m:main]
+~ (пустой ответ)
+~ (повторный ответ)
+
+### adm.gen.pick — ссылка с главной: выбор устройства
+> press m:gen_link
+= edit #1
+🔗 <b>Ссылка</b> — для какого устройства?
+  [🟢 iPhone | d:gen_link:1]
+  [🔴 MacBook | d:gen_link:2]
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### adm.gen.link — одно устройство: ссылка сразу
+> press m:gen_link
+- delete #1
++ send #2
+<code>vpn://RFVNTVktQ09ORklH</code>
+
+☝️ Ссылка для устройства «iPhone» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### adm.gen.qr — QR устройства
+> press d:gen_qr:1
+- delete #1
++ animation #2
+🔳 QR для устройства «iPhone» — в AmneziaVPN «＋» → «Создать из QR-кода» и наведи камеру на этот код
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### adm.gen.file — файл устройства профиля
+> press d:gen_file:3
+- delete #1
++ document #2
+📄 Файл для устройства «Телефон» — открой его в AmneziaVPN
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### adm.gen.unmanaged — выдача пиру без ключа
+> press d:gen_link:7
+= edit #1
+✳️ Устройство «Роутер» добавлено не ботом — ссылки нет: удали и добавь заново
+  [🗑 Удалить | dd:7:ask]
+  [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### adm.cl.devices — устройства профиля
+> press c:devices:3
+= edit #1
+📱 <b>Устройства профиля Ксюша</b> · 9 из 10
+  [🟢 Телефон | d:open:3]
+  [🔴 Ноутбук | d:open:4]
+  [🔴 Планшет | d:open:7]
+  [🔴 Часы | d:open:8]
+  [🔴 ТВ | d:open:9]
+  [🔴 Приставка | d:open:10]
+  [🔴 Рабочий | d:open:11]
+  [🔴 Ноут 2 | d:open:12]
+  [🔴 Колонка | d:open:13]
+  [➕ Устройство | c:add_device:3] [⬅️ Назад | c:open:3]
+~ (пустой ответ)
+
+### adm.link.unassigned — /start unassigned
+> /start unassigned
+- delete #1
++ send #2
+📦 <b>Без профиля:</b> 1 — устройство добавлено не ботом
+  [✳️ app · 10.8.1.70 | d:open:6]
+  [⬅️ В меню | m:main]
+
+### adm.devices.gw — мои устройства: шлюз со значком 🛰, без кружка
+> press m:devices
+= edit #1
+📱 <b>Мои устройства</b> · 4, без лимита
+  [🛰 NASPi [шлюз] | d:open:7]
+  [🔴 iPhone | d:open:1]
+  [🔴 MacBook | d:open:2]
+  [🔴 Pi4 | d:open:8]
+  [➕ Устройство | as:add] [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### adm.cl.devices.unlimited — устройства профиля без лимита — просто число
+> press c:devices:3
+= edit #1
+📱 <b>Устройства профиля Ксюша</b> · 9
+  [⏸️ Телефон | d:open:3]
+  [⏸️ Ноутбук | d:open:4]
+  [⏸️ Планшет | d:open:7]
+  [⏸️ Часы | d:open:8]
+  [⏸️ ТВ | d:open:9]
+  [⏸️ Приставка | d:open:10]
+  [⏸️ Рабочий | d:open:11]
+  [⏸️ Ноут 2 | d:open:12]
+  [⏸️ Колонка | d:open:13]
+  [➕ Устройство | c:add_device:3] [⬅️ Назад | c:open:3]
+~ (пустой ответ)
+
+### adm.self.gen_qr — кнопка старого образца «QR»: выбор своего устройства
+> press as:gen_qr
+= edit #1
+🔳 <b>QR</b> — для какого устройства?
+  [🟢 iPhone | d:gen_qr:1]
+  [🔴 MacBook | d:gen_qr:2]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### adm.self.gen_file — кнопка старого образца «Файл»: выбор своего устройства
+> press as:gen_file
+= edit #1
+📄 <b>Файл</b> — для какого устройства?
+  [🟢 iPhone | d:gen_file:1]
+  [🔴 MacBook | d:gen_file:2]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### adm.self.gen_link.gw_only — кнопка старого образца «Ссылка»: только шлюз — выдавать нечего
+> press as:gen_link
+~! Сначала добавь устройство
+
+### adm.self.gen_link.gw — кнопка старого образца «Ссылка»: шлюза в выборе нет
+> press as:gen_link
+= edit #1
+🔗 <b>Ссылка</b> — для какого устройства?
+  [🟢 iPhone | d:gen_link:1]
+  [🔴 MacBook | d:gen_link:2]
+  [🔴 Pi4 | d:gen_link:8]
+  [⬅️ Назад | m:devices]
+~ (пустой ответ)
+
+### adm.cl.gen_for.admin — старая «Выдать конфиг» у профиля админа — главная
+> press c:gen_for:2
+= edit #1
+🛠 <b>pi</b> 🟢 работает · 3 дн
+
+📈 CPU 12% · RAM 3 200/7 812 МБ
+       диск 10/200 ГБ
+
+🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
+└ 🇷🇺 РФ-доступ: 0,6 ГБ
+
+<i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
+  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
+  [📱 Мои устройства | m:devices] [🇷🇺 Мой РФ-доступ | rt:panel:2:-1:]
+  [👥 Профили | m:clients] [➕ Профиль | m:add_client]
+  [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
+  [⚙️ Настройки | set:root:open::]
+~ (пустой ответ)
+
+### adm.cl.gen_for — старая «Выдать конфиг» профиля — карточка с устройствами
+> press c:gen_for:3
+= edit #1
+👤 <a href="tg://user?id=2001">Ксюша</a> 🟢 онлайн
+
+💳 🟢 до 15.09.27 · 365 дн. · год, с 15.09
+⏸️ Дней паузы: 28 из 56
+📱 2 из 3 · 🇷🇺 вкл на всех
+📊 4,2 ГБ (↑3,5 ↓0,7)
+└ 🇷🇺 РФ-доступ: 0,6 ГБ
+  [⏱ Продлить | c:extend:3] [✏️ Изменить | c:edit:3]
+  [🇷🇺 РФ-доступ | rt:panel:3:-1:] [🔒 Заблокировать | bl:cli:menu_block:3::-1]
+  [🟢 Телефон | d:open:3]
+  [🔴 Ноутбук | d:open:4]
+  [➕ Устройство | c:add_device:3] [⬅️ Назад | m:clients]
+~ (пустой ответ)
+
+### adm.gen.link.client — ссылка устройства профиля
+> press d:gen_link:3
+- delete #1
++ send #2
+<code>vpn://RFVNTVktQ09ORklH</code>
+
+☝️ Ссылка для устройства «Телефон» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
+  [⬅️ В меню | m:main]
+~ (пустой ответ)

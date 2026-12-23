@@ -13,7 +13,7 @@ import pytest
 
 from awgbot.render.panel import admin as words
 
-SCREENS = Path(__file__).resolve().parents[1] / "bot" / "screens" / "admin.txt"
+SCREENS = Path(__file__).resolve().parents[1] / "bot" / "screens" / "admin" / "main.txt"
 USER = "test_bot"
 NASPI = words.Gw(slot=1, name="NASPi")
 PI4 = words.Gw(slot=2, name="Pi4")

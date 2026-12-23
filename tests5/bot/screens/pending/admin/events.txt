@@ -1,0 +1,329 @@
+### adm.ev.fleet.catchup — шлюз вышел на связь и обновлён — без звука
+> call догон
++ send #2
+✅ «<a href="https://t.me/test_bot?start=gw-2-n">Pi4</a>» (офис) вышел на связь и обновлён до v1.3.0
+  [Скрыть | hd]
+
+### adm.ev.fleet.catchup_failed — догон не удался — когда повтор
+> call догон
++ send #2
+⚠️ «<a href="https://t.me/test_bot?start=gw-2-n">Pi4</a>» (офис) вышел на связь, но не обновился до v1.3.0: GitHub не ответил — повторю через 30 минут
+  [🔁 Повторить | nt:gw_retry:2]
+  [Скрыть | hd]
+
+### adm.ev.fleet.catchup_given_up — последняя неудача догона — повторов больше нет
+> call догон
++ send #2
+⚠️ «<a href="https://t.me/test_bot?start=gw-2-n">Pi4</a>» (офис) не обновился до v1.3.0: GitHub не ответил — повторов больше не будет, «🔁 Повторить» — в разделе обновлений
+  [🔁 Повторить | nt:gw_retry:2]
+  [Скрыть | hd]
+
+### adm.ev.fleet.followed_up — сервер AWG обновили мимо кнопки — шлюз за ним вверх
+> call следование
++ send #2
+✅ «<a href="https://t.me/test_bot?start=gw-2-n">Pi4</a>» (офис) обновлён до v1.3.0 вслед за сервером AWG
+  [Скрыть | hd]
+
+### adm.ev.fleet.server_rolled_back — сторож вернул прежнюю версию сервера
+> call старт после отката
+= edit #1
+⚠️ <b>Обновление до v1.3.0 отменено</b> — сервер AWG и шлюзы вернулись на v1.2.3
+🟡 «<a href="https://t.me/test_bot?start=gw-2-n">Pi4</a>» (офис) — не на связи с 12.09, остался на v1.2.3
+⚠️ Сервер AWG — обновление не удалось, вернул v1.2.3: обновлённый сервер AWG не вышел на связь за 10 минут
+  [🔁 Повторить | upd:retry] [⬅️ В меню | upd:menu]
++ send #2
+⚠️ Обновление до v1.3.0 отменено: обновлённый сервер AWG не вышел на связь за 10 минут — вернул v1.2.3. Журнал: <code>journalctl -u awg-bot -o short-iso</code>
+  [Скрыть | hd]
+
+### adm.ev.fleet.tick — такт хода: ступень сервера — живое сообщение «обновляется»
+> call такт набора
+= edit #1
+⏳ <b>Обновление до v1.3.0</b>
+🟡 Сервер AWG — обновляется
+🟡 «<a href="https://t.me/test_bot?start=gw-1-n">NASPi</a>» — ждёт очереди
+🟡 «<a href="https://t.me/test_bot?start=gw-2-n">Pi4</a>» (офис) — не на связи с 12.09: обновится, когда выйдет на связь
+
+### adm.ev.gw_installed — A146: шлюз настроен
+> call bundle_installed
++ send #2
+✅ Шлюз <b>NASPi</b> успешно настроен 🎉
+<b>Бот шлюза:</b> <a href="https://t.me/naspi_gw_bot">NASPi</a>
+
+### adm.ev.upd_available — доступна новая версия
+> call notify_update_available
++ send #2
+⬆️ <b>Доступна v1.3.0</b> · сейчас v1.2.3
+<blockquote expandable>- исправлено одно
+- добавлено другое</blockquote>
+  [⬆️ Обновить | upd:install:v1.3.0] [🔕 Не уведомлять | upd:mute]
+  [Скрыть | hd]
+
+### adm.ev.upd_done — обновлён после рестарта
+> call report_update_result
++ send #2
+✅ Обновлено до v1.2.3
+<blockquote expandable>- исправлено одно
+- добавлено другое</blockquote>
+  [⬅️ В меню | upd:menu]
+
+### adm.ev.upd_failed — обновление не применилось
+> call report_update_result
++ send #2
+⚠️ Обновление до v1.3.0 не применилось, работает v1.2.3 — журнал: <code>journalctl -u awg-bot-selfupdate* -o short-iso</code>
+  [⬅️ В меню | upd:menu]
+
+### adm.ev.restarted — бот вернулся после перезапуска
+> call restore_panel_after_restart
+= edit #25
+✅ Бот успешно перезапущен
++ send #2
+🛠 <b>pi</b> 🟢 работает · 3 дн
+
+📈 CPU 12% · RAM 3 200/7 812 МБ
+       диск 10/200 ГБ
+
+🇷🇺 РФ-доступ: 🟢 работает
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
+└ 🇷🇺 РФ-доступ: 0,6 ГБ
+
+<i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
+  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
+  [📱 Мои устройства | m:devices] [🇷🇺 Мой РФ-доступ | rt:panel:2:-1:]
+  [👥 Профили | m:clients] [➕ Профиль | m:add_client]
+  [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
+  [⚙️ Настройки | set:root:open::]
+
+### adm.ev.restore_done — восстановление из копии завершено
+> call report_restore_result
++ send #2
+✅ Восстановлено из резервной копии от 01.09.26 03:00 (UTC+5)
+  [Скрыть | hd]
++ send #3
+🛠 <b>pi</b> 🟢 работает · 3 дн
+
+📈 CPU 12% · RAM 3 200/7 812 МБ
+       диск 10/200 ГБ
+
+🇷🇺 РФ-доступ: 🟢 работает
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
+└ 🇷🇺 РФ-доступ: 0,6 ГБ
+
+<i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
+  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
+  [📱 Мои устройства | m:devices] [🇷🇺 Мой РФ-доступ | rt:panel:2:-1:]
+  [👥 Профили | m:clients] [➕ Профиль | m:add_client]
+  [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
+  [⚙️ Настройки | set:root:open::]
+
+### adm.ev.restore_done.gw — восстановление: итог по каждому шлюзу, устройство не встало
+> call report_restore_result
++ send #2
+✅ Восстановлено из резервной копии от 05.10.26 16:00 (UTC+5)
+
+🛰 Шлюзы:
+• «<a href="https://t.me/test_bot?start=gw-1-n">NASPi</a>» — 🟡 жду выхода на связь
+• «<a href="https://t.me/test_bot?start=gw-2-n">Pi4</a>» (дача) — ключи линка оставлены текущие · 🟡 жду выхода на связь
+• «<a href="https://t.me/test_bot?start=gw-3-n">Pi3</a>» — в резервной копии было другое устройство — связь оставлена текущей · 🟡 жду выхода на связь
+• «Шлюз 4» — снят после создания резервной копии, она к нему не применена; устройство «Шлюз 4» осталось в твоём профиле — удали его, если не нужно
+• «<a href="https://t.me/test_bot?start=gw-5-n">Pi5</a>» — добавлен после создания резервной копии — оставлен как есть · 🟡 жду выхода на связь
+• «<a href="https://t.me/test_bot?start=gw-6-n">Pi6</a>» — устройство в переезде — оставлено текущим · 🟡 жду выхода на связь
+
+• устройство «Телефон» профиля Иван не восстановлено: его адрес <code>10.8.1.7</code> уже у устройства шлюза
+
+Свои списки шлюзов: добавленное после создания резервной копии сохранится, удалённое — вернётся
+  [Скрыть | hd]
++ send #3
+🛠 <b>pi</b> 🟢 работает · 3 дн
+
+📈 CPU 12% · RAM 3 200/7 812 МБ
+       диск 10/200 ГБ
+
+🇷🇺 РФ-доступ: 🟢 работает
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
+└ 🇷🇺 РФ-доступ: 0,6 ГБ
+
+<i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
+  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
+  [📱 Мои устройства | m:devices] [🇷🇺 Мой РФ-доступ | rt:panel:2:-1:]
+  [👥 Профили | m:clients] [➕ Профиль | m:add_client]
+  [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
+  [⚙️ Настройки | set:root:open::]
+
+### adm.ev.restore_failed — копия из чата не восстановлена — ничего не изменилось
+> call report_restore_result
++ send #2
+⚠️ Восстановление из резервной копии не удалось: бэкап не зашифрован
+  [Скрыть | hd]
++ send #3
+🛠 <b>pi</b> 🟢 работает · 3 дн
+
+📈 CPU 12% · RAM 3 200/7 812 МБ
+       диск 10/200 ГБ
+
+🇷🇺 РФ-доступ: 🟢 работает
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
+└ 🇷🇺 РФ-доступ: 0,6 ГБ
+
+<i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
+  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
+  [📱 Мои устройства | m:devices] [🇷🇺 Мой РФ-доступ | rt:panel:2:-1:]
+  [👥 Профили | m:clients] [➕ Профиль | m:add_client]
+  [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
+  [⚙️ Настройки | set:root:open::]
+
+### adm.ev.restore_done.release — восстановление с переходом на выпуск бэкапа
+> call report_restore_result
++ send #2
+✅ Восстановлено из резервной копии от 01.09.26 03:00 (UTC+5)
+Версия: v1.2.0 — как в резервной копии
+  [Скрыть | hd]
++ send #3
+🛠 <b>pi</b> 🟢 работает · 3 дн
+
+📈 CPU 12% · RAM 3 200/7 812 МБ
+       диск 10/200 ГБ
+
+🇷🇺 РФ-доступ: 🟢 работает
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
+└ 🇷🇺 РФ-доступ: 0,6 ГБ
+
+<i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
+  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
+  [📱 Мои устройства | m:devices] [🇷🇺 Мой РФ-доступ | rt:panel:2:-1:]
+  [👥 Профили | m:clients] [➕ Профиль | m:add_client]
+  [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
+  [⚙️ Настройки | set:root:open::]
+
+### adm.ev.restore_failed.release — переход на выпуск бэкапа не удался
+> call report_restore_result
++ send #2
+⚠️ Переход на v1.2.0 не удался: слияние базы не удалось — ничего не изменилось, работает v1.3.0
+  [Скрыть | hd]
++ send #3
+🛠 <b>pi</b> 🟢 работает · 3 дн
+
+📈 CPU 12% · RAM 3 200/7 812 МБ
+       диск 10/200 ГБ
+
+🇷🇺 РФ-доступ: 🟢 работает
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
+└ 🇷🇺 РФ-доступ: 0,6 ГБ
+
+<i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
+  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
+  [📱 Мои устройства | m:devices] [🇷🇺 Мой РФ-доступ | rt:panel:2:-1:]
+  [👥 Профили | m:clients] [➕ Профиль | m:add_client]
+  [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
+  [⚙️ Настройки | set:root:open::]
+
+### adm.ev.restore_back — шлюз на связи после восстановления
+> call restore_wait_hello
++ send #2
+🟢 «Pi4» (дача) на связи после восстановления
+  [Скрыть | hd]
+
+### adm.ev.restore_lost — шлюз не вышел на связь за 15 минут: непустой сервер
+> call restore_wait_tick
++ send #2
+⚠️ «Pi4» (дача) не вышел на связь за 15 минут после восстановления — связь с ним не менялась, загляни в «🩺 Здоровье» в чате бота шлюза
+  [Скрыть | hd]
+
+### adm.ev.restore_lost.empty — шлюз не вышел на связь за 15 минут: новый сервер
+> call restore_wait_tick
++ send #2
+⚠️ «Pi4» (дача) не вышел на связь за 15 минут после восстановления. Если на шлюзе ключи линка новее резервной копии — подключи его заново: карточка шлюза → «✏️ Изменить» → «🔁 Заменить» → «🔁 Настроить заново»
+  [Скрыть | hd]
+
+### adm.ev.expired — подписка истекла — «⏱ Продлить» админу
+> call check_expiry
++ send #1 → чат tg 2002
+🔴 Подписка истекла — доступ приостановлен
+  [💳 Подписка | nt:sub:0]
+  [Скрыть | hd]
++ send #2
+🔴 Профиль <a href="https://t.me/test_bot?start=cl-4-n">Боря</a>: подписка истекла — доступ приостановлен
+  [⏱ Продлить | nt:extend:4]
+  [Скрыть | hd]
+
+### adm.ev.grace_offer — подписка истекает — владельцу кнопка отсрочки
+> call check_expiry
++ send #1 → чат tg 2002
+🟡 Подписка истекает через 2 дня
+  [💳 Подписка | nt:sub:0]
+  [Скрыть | hd]
++ send #2
+⏳ Профиль <a href="https://t.me/test_bot?start=cl-4-n">Боря</a>: подписка истекает через 2 дня
+  [⏱ Продлить | nt:extend:4]
+  [Скрыть | hd]
++ send #1 → чат tg 2001
+🟡 Подписка истекает через 7 дней — можно взять отсрочку на 14 дней
+  [⏱ Отсрочка +14 дн. | gc:take:3]
+  [💳 Подписка | nt:sub:0]
+  [Скрыть | hd]
++ send #3
+⏳ Профиль <a href="https://t.me/test_bot?start=cl-3-n">Ксюша</a>: подписка истекает через 7 дней
+  [⏱ Продлить | nt:extend:3]
+  [Скрыть | hd]
+
+### adm.ev.added_by_admin — владельцу — новое устройство от админа
+> call notify_one
++ send #1 → чат tg 2001
+Администратор добавил в твой профиль устройство «Ноутбук».
+Теперь у тебя 2 из 3 устройств
+  [🔗 Ссылка | d:gen_link:4] [🔳 QR | d:gen_qr:4] [📄 Файл | d:gen_file:4]
+  [❓ Как подключить | h:root]
+  [Скрыть | hd]
+
+### adm.ev.generation_pending — новое поколение ядра: интерфейс под переезд не поднят
+> call notify_migration_needed
++ send #2
+🚚 Новое ядро AmneziaWG ждёт переезда профилей
+
+Для переезда нужен новый интерфейс на новых параметрах ядра — подниму его по кнопке, потом предложу начать переезд
+  [🚚 Подготовить переезд | set:mig_prep:do:go:]
+  [Скрыть | hd]
+
+### adm.ev.migration_needed — новое поколение ядра: нужен переезд
+> call notify_migration_needed
++ send #2
+🚚 Нужен переезд профилей
+
+Обновление привезло ядро AmneziaWG поколения 2 — конфигурации поколения 1 оно не обслуживает. Рядом со старым интерфейсом уже поднят новый: начни переезд — каждое устройство получит вторую конфигурацию на новых параметрах. Пользователи применят изменения, когда им будет удобно — прежние конфигурации продолжат работать до завершения переезда
+
+Пока переезд не завершён, обновления со следующей сменой ядра не встанут: переезд держит только два интерфейса сразу
+  [🚚 Начать переезд | set:mig:do:start:]
+  [Скрыть | hd]
+
+### adm.ev.private_dns_offer — предложение своего DNS-резолвера
+> call notify_private_dns_offer
++ send #2
+🔒 <b>Свой DNS-резолвер</b> сейчас публичный
+Свой — <code>10.8.1.1</code>: РФ-доступ у всех, запросы не уходят третьим лицам, защита от обхода через DoH. Цена — переезд профилей<blockquote expandable>Сервер умеет отвечать сам — dnsmasq на собственном адресе в туннеле — и это даёт три вещи:
+• РФ-доступ у всех, а не «через раз»: с публичным адресом Chrome и Edge молча уходят на DoH мимо сервера, список адресов РФ-доступа не наполняется, и у такого пользователя российские сайты не открываются;
+• DNS-запросы пользователей не уходят третьим лицам открытым текстом — резолвит сервер, наружу идёт уже от него, с кэшем;
+• защита от обхода через DoH и от DNS rebinding — сразу, без шлюза.
+Цена: адрес DNS вшит в каждую выданную ссылку, поэтому переход — это переезд профилей: рядом поднимется новый интерфейс, каждое устройство получит вторую конфигурацию — пользователи применят её, когда им будет удобно; прежние конфигурации продолжат работать до завершения переезда</blockquote>
+  [🚚 Переехать сейчас | set:dns:do:now:]
+  [📥 При переезде | set:dns:do:later:] [☑️ Не нужно | set:dns:do:never:]
+
+### adm.ev.gw_installed.label — шлюз слота 2 настроен — подпись слота и экранированное имя бота
+> call bundle_installed
++ send #2
+✅ Шлюз <b>Pi4 (дача 2)</b> успешно настроен 🎉
+<b>Бот шлюза:</b> <a href="https://t.me/pi2_gw_bot">Шлюз &lt;Pi2&gt;</a>
+
+### adm.ev.gw_installed.nobot — шлюз настроен, бот неизвестен — без строки бота
+> call bundle_installed
++ send #2
+✅ Шлюз <b>Pi4</b> успешно настроен 🎉
+
+### adm.ev.gw_installed.nofile — шлюз настроен, живое меню в чате — одно уведомление
+> call bundle_installed
++ send #2
+✅ Шлюз <b>Pi4</b> успешно настроен 🎉

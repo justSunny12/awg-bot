@@ -1,32 +1,47 @@
 # Кнопки эталонов под сценарием, которых пока не разбирает ни один маршрут роли чата, который их видит: ведут в ещё
-# не написанные разделы. Строка — «<роль чата> <префикс:действие>»: чат снимка — по файлу эталонов, чужой чат
-# «админ» — admin, прочий чужой — client (пользователь или держатель). Перечень закрыт в обе стороны и только убывает: порция
-# раздела снимает свои строки; новая — только кнопка в ещё не написанный раздел (test_buttons_handled.py).
-admin as:add
-admin bc:pick
-admin c:add_device
-# d:open — нажатие на устройство в списках: карточку устройства снимет её раздел
-admin d:open
-# dd:<устройство> — «🗑 Удалить» в диалоге выдачи устройству, добавленному не ботом: снимет раздел удаления устройства
-admin dd:7
-admin rt:panel
-admin set:root
-admin set:rt
+# не написанные разделы. Группа «== <маршрутизатор раздела> — …» — раздел-владелец; его порция снимает свои строки и
+# чужих не трогает. Строка — «<роль чата> <префикс:действие>»: чат снимка — по роли эталона, чужой чат «админ» — admin,
+# прочий чужой — client (пользователь или держатель). Перечень закрыт в обе стороны и только убывает; новая строка —
+# только кнопка в ещё не написанный раздел, в группу этого раздела (test_buttons_handled.py).
+
+== client.devices — «📱 Устройства» пользователя и гостя
 client d:add
+client m:devices
+client m:gen_file
+client m:gen_link
+client m:gen_qr
+guest fr:gen_file
+guest fr:gen_link
+guest fr:gen_qr
+guest fr:list
+
+== guide — «❓ Как подключить»
 client h:android
 client h:apple
 client h:mac
 client h:root
 client h:skip
 client h:windows
-client m:devices
-client m:gen_file
-client m:gen_link
-client m:gen_qr
-client rt:panel
-guest fr:gen_file
-guest fr:gen_link
-guest fr:gen_qr
 guest fr:help
-guest fr:list
+
+== rfaccess — «РФ-доступ» профиля
+admin rt:panel
+client rt:panel
 guest rt:panel
+
+== admin.broadcast — «Объявление»
+admin bc:pick
+
+== admin.devices — устройства администратора
+admin as:add
+admin c:add_device
+# d:open — нажатие на устройство в списках: карточка устройства
+admin d:open
+# dd:<устройство> — «🗑 Удалить» в диалоге выдачи устройству, добавленному не ботом
+admin dd:7
+
+== admin.settings — «⚙️ Настройки»
+admin set:root
+
+== admin.gateways — «Шлюзы»
+admin set:rt

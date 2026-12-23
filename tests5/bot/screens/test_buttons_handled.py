@@ -2,8 +2,8 @@
 маршрутов роли (кроме ответа на устаревшую кнопку), и фильтр роли этого маршрута — по цепочке маршрутизаторов —
 пропускает роль чата, который кнопку видит: чат снимка — роль файла эталонов; чужой чат «админ» — администратор;
 прочий чужой — пользователь или держатель (достаточно одного). Фильтры шага диалога считаются пройденными. Кроме
-закрытого перечня `unhandled.txt` — кнопок, ведущих в ещё не написанные разделы: перечень закрыт в обе стороны,
-и строка, чья кнопка уже обрабатывается, — тоже провал (перечень только убывает).
+закрытого перечня `unhandled.txt` — кнопок, ведущих в ещё не написанные разделы, по группам разделов-владельцев (имя
+группы — имя маршрутизатора раздела): перечень закрыт в обе стороны, и строка, чья кнопка уже обрабатывается, — тоже провал (перечень только убывает).
 
 Цена ошибки: на экране, который показан человеку, кнопка, которая отвечает «кнопка устарела» и не делает ничего, —
 в том числе кнопка, чей обработчик есть, но у другой роли (уведомление владельцу с кнопкой, которую разбирает только
@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator, Sequence
-from pathlib import Path
 from typing import Any
 
+import pytest
 from aiogram import F, Router
 from aiogram.filters.callback_data import CallbackQueryFilter
 from aiogram.types import CallbackQuery, User
@@ -24,12 +24,11 @@ from awgbot.bot import routers
 from awgbot.bot.callbacks import Menu
 from awgbot.bot.filters import RoleFilter
 from awgbot.bot.middleware import ADMIN, CLIENT, INVITED
-from tests5.bot.screens import test_catalog
-from tests5.bot.screens.kit import catalog
+from tests5.bot.screens.kit import catalog, scenarios
 from tests5.bot.screens.kit.shots import PEERS
+from tests5.bot.screens.kit.unhandled import listed
 from tests5.bot.screens.kit.world import ADMIN as ADMIN_TG
 
-LISTED = Path(__file__).with_name("unhandled.txt")
 WORD = {"admin": "server", "client": "server", "guest": "server"}
 FILE_ROLES = {"admin": (ADMIN,), "client": (CLIENT,), "guest": (INVITED,)}
 ADMIN_CHAT = PEERS[ADMIN_TG]                 # подпись чужого чата администратора в ленте
@@ -78,7 +77,7 @@ async def pressable(name: str, to: str, data: str, handlers: Sequence[Chain]) ->
 async def unhandled() -> set[str]:
     """«<роль чата> <префикс:действие>» кнопок эталонов под сценарием, которых не разбирает ни один маршрут роли
     чата, который их видит."""
-    covered = {s.id for m in test_catalog.SCENARIOS for s in m.SHOTS}
+    covered = scenarios.covered()
     out: set[str] = set()
     for name in catalog.FILES:
         handlers = [c for top in routers.routers_for(WORD[name]) if top.name != "stale" for c in chains(top)]
@@ -96,12 +95,20 @@ async def unhandled() -> set[str]:
     return out
 
 
-def _listed() -> set[str]:
-    return {line.strip() for line in LISTED.read_text().splitlines() if line.strip() and not line.startswith("#")}
-
-
 async def test_every_button_under_a_scenario_is_handled_but_the_listed_ones() -> None:
-    assert await unhandled() == _listed()
+    groups = listed()
+    lines = [line for group in groups.values() for line in group]
+    assert len(lines) == len(set(lines)), "строка в двух группах"
+    assert await unhandled() == set(lines)
+
+
+def test_the_groups_of_the_list_are_parsed_and_a_line_without_an_owner_is_refused(tmp_path) -> None:
+    path = tmp_path / "x.txt"
+    path.write_text("# слова\n\n== a.b — раздел\n# про строку\nadmin d:open\n\n== c — пустой\n")
+    assert listed(path) == {"a.b": ["admin d:open"], "c": []}
+    path.write_text("admin d:open\n== a — раздел\n")
+    with pytest.raises(AssertionError, match="до первой группы"):
+        listed(path)
 
 
 # ── сторож по роли чата ─────────────────────────────────────────────────────

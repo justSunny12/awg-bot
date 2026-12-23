@@ -66,6 +66,9 @@ class Shot:
     signs: tuple[tuple[int, str, str], ...] = ()  # (чат, имя, короткое имя) аккаунтов людей
     ready: tuple[Step, ...] = ()                # шаги до начала ленты
     zone: str = ZONE                            # пояс показа стенда
+    # законное по макету экрана: длинные подписи в ряду из двух и больше; строки со временем без метки пояса
+    labels: frozenset[str] = frozenset()
+    times: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -111,8 +114,12 @@ async def _step(s: Stand, tape: Tape | None, chat: int, kind: str, given: Arg) -
 
 
 def problems(shot: Shot, rec: Record) -> list[str]:
-    out = checks.problems(shot.id, rec, checks.LABEL_EXCEPTIONS)
-    out += checks.time_problems(shot.id, rec, checks.TIME_LABEL_EXCEPTIONS, ZONE_LABELS[shot.zone])[0]
+    out = checks.problems(shot.id, rec, shot.labels)
+    timed, used = checks.time_problems(shot.id, rec, shot.times, ZONE_LABELS[shot.zone])
+    out += timed
+    idle = sorted((shot.labels - checks.long_labels(rec)) | (shot.times - used))
+    if idle:
+        out.append(f"{shot.id}: исключение больше не нужно — {idle}")
     out += checks.listmsg_problems(shot.id, rec)
     stale = [c.head for c in rec.everything if c.toast == chat_words.STALE_MENU]
     if stale:

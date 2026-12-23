@@ -66,7 +66,8 @@ HANDLE_MAX: Final = 64
 MAINS: dict[str, Main] = {ADMIN: admin_panel.render, CLIENT: client_main.render, INVITED: friend.render}
 # слово → разбор ссылок на его экраны
 _SCREENS: dict[str, Callable[[str], tuple[str, int] | None]] = {ADMIN: screen_links.parse_admin,
-                                                                CLIENT: screen_links.parse_client}
+                                                                CLIENT: screen_links.parse_client,
+                                                                INVITED: screen_links.parse_guest}
 # слово главной → замер по ссылке «обновлено … 🔄»
 _REFRESH: dict[str, Callable[[Link], Awaitable[None]]] = {ADMIN: admin_panel.refresh}
 

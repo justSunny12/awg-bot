@@ -12,7 +12,7 @@ import ast
 from pathlib import Path
 
 from tests5.kit.arch import ROOT
-from tests5.kit.arch.sections import sections
+from tests5.kit.arch.sections import ROLES, sections
 
 
 def _reads(fn: ast.AsyncFunctionDef | ast.FunctionDef) -> list[int]:
@@ -47,7 +47,9 @@ def test_a_button_of_any_section_reads_the_dialog_only_through_the_alive_check()
 
 def test_the_guard_sees_the_sections_of_every_role():
     seen = {(s.role, s.name) for s in sections(ROOT)}
-    assert {("admin", "profiles"), ("admin", "devices")} <= seen
+    assert {("admin", "profiles"), ("admin", "devices"), ("client", "devices")} <= seen
+    assert {("", "guide"), ("", "rfaccess")} <= seen, "раздел нескольких ролей сторожу не виден"
+    assert {role for role, _ in seen} == {"", *ROLES}
 
 
 def test_the_guard_sees_a_bare_read(tmp_path):

@@ -357,6 +357,17 @@ async def test_an_admin_link_of_a_person_who_is_not_the_admin_is_the_main_anew(s
         assert card == [] and _texts(s) == ["main client"] and purged == [UID]
 
 
+async def test_a_link_of_a_guest_opens_his_screen_and_the_subscription_is_his_main(sockdir, mains, monkeypatch):
+    async def build(ref: int, **ctx: Any) -> tuple[str, Any]:
+        return f"dev {ref}", _menu("dev")
+    monkeypatch.setitem(screens._BUILDERS, ("dev", "invited"), build)
+    async with entry(sockdir, who(UID, "holder")) as s:
+        s.tg.on("deleteMessage", ok(True), ok(True))
+        for param in ("dev-5", "sub"):
+            await _dp(s).feed_update(s.bot, s.says(UID, f"/start {param}"))
+        assert _texts(s) == ["dev 5", "main invited"]
+
+
 async def test_an_unknown_parameter_of_the_admin_is_not_opened_and_the_command_stays(sockdir, mains, card):
     async with entry(sockdir) as s:
         said = s.says(UID, "/start zz-5").message

@@ -52,6 +52,12 @@ def test_each_client_parameter_opens_its_screen(word, want):
     assert links.parse_client(word) == want
 
 
+@pytest.mark.parametrize("word, want", [(grammar.RF, ("rf", 0)), (grammar.param(grammar.DEV, 7), ("dev", 7)),
+                                        (grammar.SUB, None), (grammar.ONLINE, None), ("CTEST0000001", None)])
+def test_a_guest_has_the_links_of_a_user_but_the_subscription(word, want):
+    assert links.parse_guest(word) == want
+
+
 def test_refresh_is_not_a_screen_link():
     """«обновлено … 🔄» перерисовывает на месте: экраном не открывается и метку не получает."""
     assert links.parse_admin(grammar.REFRESH) is None and links.parse_client(grammar.REFRESH) is None

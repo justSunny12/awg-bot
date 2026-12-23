@@ -112,6 +112,10 @@ async def stranger(w: World) -> None:
 
 
 ONE = vasya(["Телефон"])
+# экраны, которых в 4.2.0 не было
+ADDED = {"cl.list.held", "cl.main.rf_expired", "cl.main.warned_paused"}
+# причина стоит под строкой подписки, у которой метка пояса есть: второй раз экран её не ставит
+_SPENT, _HALTED = frozenset({"Обновится 01.10 в 00:00"}), frozenset({"На паузе до 25.09 12:00"})
 SHOTS = (
     Shot("cl.start.activate", "client", (start("CTEST0000001"),), stranger, "незнакомец: активация приглашения",
          signs=((PERSON, "Гена", ""),)),
@@ -133,12 +137,13 @@ SHOTS = (
     Shot("cl.main.expiring", "client", (start(""),), vasya(["Телефон"], after=_expiring), "главная: подписка истекает"),
     Shot("cl.main.traffic_blocked", "client", (start(""),),
          vasya(["Телефон"], traffic=10 * G, usage=((1, 8 * G, 2 * G),), bonus=False),
-         "главная: доступ приостановлен лимитом трафика"),
+         "главная: доступ приостановлен лимитом трафика", times=_SPENT),
     Shot("cl.main.lent_held", "client", (start(""),),
          vasya(["Телефон", "Ноутбук", "Планшет", "Часы"], limit=5, lend=(3,), pending=(4,), holds=True),
          "главная: переданное, приглашение и чужое в держании"),
     Shot("cl.main.expired", "client", (start(""),), vasya(["Телефон"], after=_expired), "главная: подписка истекла"),
-    Shot("cl.main.paused", "client", (start(""),), vasya(["Телефон"], after=_paused), "главная: своя пауза"),
+    Shot("cl.main.paused", "client", (start(""),), vasya(["Телефон"], after=_paused), "главная: своя пауза",
+         times=_HALTED),
     Shot("cl.main.admin_paused", "client", (start(""),), vasya(["Телефон"], after=_admin_paused),
          "главная: приостановлена администратором"),
     Shot("cl.main.never", "client", (start(""),), vasya(["Телефон"], kind="never"), "главная: бессрочная подписка"),
@@ -150,7 +155,7 @@ SHOTS = (
     Shot("cl.main.rf_expired", "client", (start(""),), vasya(["Телефон"], rf=True, after=_expired),
          "главная: подписка истекла, РФ-доступ выдан — кнопки доступа нет"),
     Shot("cl.main.warned_paused", "client", (start(""),), vasya(["Телефон"], after=_warned_paused),
-         "главная: пауза после предупреждения о сроке — «истекает» не пишется"),
+         "главная: пауза после предупреждения о сроке — «истекает» не пишется", times=_HALTED),
     Shot("cl.main.admin_silent", "client", (start(""),), vasya(["Телефон"], after=_admin_silent),
          "главная: тихая пауза администратора не видна"),
 )

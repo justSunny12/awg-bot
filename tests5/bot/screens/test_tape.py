@@ -128,7 +128,7 @@ async def test_an_edit_of_a_deleted_message_is_a_refusal_line_and_not_a_limit_pr
         await bot.edit_message_reply_markup(chat_id=CH, message_id=menu, reply_markup=None)
     rec = tape.record()
     assert heads(rec) == ["- delete #1", "! правка удалённого #1 — отказ", "! правка удалённого #1 — отказ"]
-    assert checks.problems("adm.x", rec, {}) == []
+    assert checks.problems("adm.x", rec) == []
 
 
 async def test_a_refusal_ordered_before_the_step_keeps_the_numbers(chat):

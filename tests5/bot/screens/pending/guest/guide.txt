@@ -1,0 +1,103 @@
+### gst.help — ❓ Как подключить
+> press fr:help:0
+= edit #1
+❓ <b>Как подключить</b> — какое у тебя устройство?
+  [🍎 iPhone / iPad | h:apple] [🤖 Android | h:android]
+  [🪟 Windows | h:windows] [🍏 Mac | h:mac]
+  [⬅️ В меню | fr:refresh:0]
+~ (пустой ответ)
+
+### gst.guide.android.0 — гайд Android у гостя, шаг 1
+> press h:android
+= edit #1
+🤖 <b>Настройка на Android</b>
+
+Самый простой способ — установить из Google Play:
+
+1. Открой Play Маркет.
+2. Найди <b>AmneziaVPN</b>.
+3. Нажми «Установить».
+  [✅ Установил | g:connect:0:0:] [Нет Google Play ➡️ | g:android:1:0:]
+  [⬅️ В меню | fr:refresh:0]
+~ (пустой ответ)
+
+### gst.guide.android.1 — гайд Android у гостя, последний шаг
+> press g:android:1:0:
+= edit #1
+<b>Если на телефоне нет Google Play</b>
+
+(бывает на некоторых телефонах, например Huawei)
+
+1. Открой в браузере: <a href="https://github.com/amnezia-vpn/amnezia-client/releases/latest">github.com/amnezia-vpn/amnezia-client/releases/latest</a>
+2. Пролистай вниз до раздела <b>Assets</b>.
+3. Скачай файл, в названии которого есть <b>android9+</b> (заканчивается на .apk).
+4. Открой скачанный файл и разреши установку, если телефон попросит.
+
+✅ Приложение установлено — дальше настройки
+  [⬅️ Назад | g:android:0:0:] [📶 Подключение | g:connect:0:0:]
+  [⬅️ В меню | fr:refresh:0]
+~ (пустой ответ)
+
+### gst.guide.apple.0 — гайд Apple у гостя, шаг 1 (скриншот)
+> press h:apple
+= edit #1
+🍎 <b>Настройка на iPhone / iPad</b>
+
+В российском App Store нужного приложения нет — временно переключим магазин на Казахстан.
+После установки можно будет вернуть обратно. Аккаунт и приложения не пострадают 👇
+  [Далее ➡️ | g:apple:1:0:]
+  [⬅️ В меню | fr:refresh:0]
+~ (пустой ответ)
+
+### gst.guide.connect.0 — подключение у гостя: устройства без ➕
+> press g:connect:0:0:
+= edit #1
+📶 <b>Получаем настройки</b>
+
+Для подключения нужны настройки — у каждого устройства свои.
+Выбери устройство, которое настраиваешь 👇
+  [🔴 Телефон Артёма | d:gen_guide:1]
+  [🔴 Ноутбук Артёма | d:gen_guide:2]
+  [⬅️ В меню | fr:refresh:0]
+~ (пустой ответ)
+
+### gst.guide.connect.0.none — подключение у гостя без устройств
+> press g:connect:0:0:
+= edit #1
+📶 <b>Получаем настройки</b>
+
+Для подключения нужны настройки — у каждого устройства свои.
+Устройств нет — попроси у друга новое приглашение
+  [⬅️ В меню | fr:refresh:0]
+~ (пустой ответ)
+
+### gst.guide.connect.pick — подключение у гостя: способ
+> press d:gen_guide:2
+- delete #1
++ send #2
+📶 <b>Настраиваем устройство «Ноутбук Артёма»</b>
+
+Настраиваешь устройство, с которого пишешь — нужна 🔗 ссылка, другое устройство — 🔳 QR, можно и 📄 файлом.
+Открой AmneziaVPN и вставь ссылку/файл или отсканируй QR-код
+  [🔗 Ссылка | g:connect:1:2:link] [🔳 QR | g:connect:1:2:qr] [📄 Файл | g:connect:1:2:file]
+  [⬅️ Назад | g:connect:0:0:]
+  [⬅️ В меню | fr:refresh:0]
+~ (пустой ответ)
+
+### gst.guide.connect.link — подключение у гостя: ссылка и «Подключаемся»
+> press g:connect:1:1:link
+- delete #1
++ send #2
+<code>vpn://AAAJSXjadVZtbts4EL2Kod-pG0p2YgfIj2y6gJmghRB3-ycKDEZiWtYyJUhymjYIsFfZKyzQe6Q36rwh5VBZbxzYj2-e54MzNPUY5ZXtlLG6aaOT0fVjpL59JvAYXeT0ER1GB6PoYmMsFsIt1AMWMRZLAZgwjAEnDBPAKcMJ4BHggrXHDFk7Y8jaOUPWCg4pWSw4omS14ICS5YIjSqfnkHLKmGMutCp0kzZVp_POVPZSf2cjZ3FO5WrbpaoojP18Ru-QsJ1Tu9Jr_f3srtPNR7PRzM92PKhq2zE7d-xXijGQx5z_pda1Ks29Dr4SczXv1cNC2aL9otb6rOv0pu5atnJ9V2SqNh8bZUrXkSjmWt-ZVt2W-ryq1kY7nusuVdutqIV3Bl2LHjM7or-MupfROosOs-hgx1EbHSsGrHpwbBywS-G4JORix01CLnHcNOQmjjsKuIX3dxxy3t8s5Ly_ech5fyIsRnqHIqxFeo8iLEV6lyKsRfY-w2Lk1JNhNXumyavC-vaPlReGRQ_nywtmrwV-arx5PjAPJs53LtyZ16PnJeE-7ZtBLwt3bjiMXhDu4nAqvSDcUVWW1TddrEzN1mvHO9vhmF9vX3J3_MkJKMfc7DzlpaH9lYULUm9vw3qckaL0gzKejcU4_q-ibsz9at13EKs9bsh5oHkViY-aM11L6nlzp3J9k2WWet7oth2djvrwb5OY-HcfluDG_DoggKoFGVKKrjpN80R2l0pmL3JaHALQYcX3GKoHgnC2FAQSgJjABCAhMAWYEDgisIDmGACaGQA0c4AJp0dIQiTgXUIl4FxCJuBdsg7u5RQI_vecA5gQcf_ww4o0hhMPdtazfkLBzZkbzDZqRq6vBxo8Mt83xbChluHogkVdw3kFixrp_zrVukEX0-1taXJX2_LqU_rXH6en3CtNYRpdOEu6vGT6zI23TOFrN88HIx7hzP5pi7oyFgmfTBIRYxtTSse02K5dWchj-iaBNZi0L1XbfVD9CQ8Mm27b_6Adhz9B9c4zTa-uV-zbn0l2H0irhn8WOKkXtl2_zL0r8eUrrW7udTM8G7sNotP6hNsIfvkpAH6ZoHGp8qpc3SM5d8_yPddub63uVsodGnfv86nh27NrlG3hbMUOYN4WdfREpt3jCki1sfqHUW_omSWOnm7IXOg7tS278_9VsabNG1P39_7zP88_f_39_C_eR3xFF7Z1jx_u0HrKPYW44wuqbxDo6Ok3KOykTQ</code>
+
+☝️ Ссылка для устройства «Телефон Артёма» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
++ send #3
+📶 <b>Подключаемся</b>
+
+1. Нажми большую кнопку подключения в приложении.
+2. Проверь: открой любой заблокированный сайт.
+
+Работает — значит всё готово! 🎉
+  [⬅️ Назад | g:connect:1:1:]
+  [⬅️ В меню | fr:refresh:0]
+~ (пустой ответ)

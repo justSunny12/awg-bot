@@ -30,6 +30,8 @@ def admin(*, people: bool = False, routing: bool = False, uptime: int = 3 * 8640
     return build
 
 
+# в 5.0 доступ через шлюзы без шлюзов не включить — главной «включён, а шлюзов нет» не бывает
+REMOVED = {"adm.main.rf_zero"}
 SHOTS = (
     Shot("adm.main.rt_disabled", "admin", (start(""),), admin(routing=True), "главная: РФ-доступ выключен, шлюзов нет",
          me=ADMIN),

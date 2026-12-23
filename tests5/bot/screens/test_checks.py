@@ -27,8 +27,8 @@ def rec(*calls: Call) -> Record:
     return Record(action="> press x", calls=list(calls))
 
 
-def found(*calls: Call, exc: dict[str, set[str]] | None = None) -> str:
-    return "\n".join(checks.problems("adm.x", rec(*calls), exc or {}))
+def found(*calls: Call, exc: set[str] | None = None) -> str:
+    return "\n".join(checks.problems("adm.x", rec(*calls), exc or ()))
 
 
 # ── HTML ─────────────────────────────────────────────────────────────────────
@@ -56,7 +56,7 @@ def test_broken_markup_is_caught(text, what):
 
 
 def test_unescaped_text_on_a_screen_fails_the_record():
-    out = checks.problems("adm.x", rec(Call("= edit #1", "👤 <b>Профиль</b> Вася <3")), {})
+    out = checks.problems("adm.x", rec(Call("= edit #1", "👤 <b>Профиль</b> Вася <3")))
     assert out and "неэкранированный «<»" in out[0], out
 
 
@@ -109,19 +109,22 @@ def test_a_label_in_a_row_of_two_is_up_to_18_visible_characters():
     assert found(alone) == "", "в ряду из одной кнопки предела нет"
 
 
-def test_a_label_exception_allows_only_the_named_label_on_the_named_shot():
+def test_a_label_exception_allows_only_the_named_label():
     r = rec(Call("= edit #1", "ok", markup=kb([("☑️ Длинная подпись кнопки", "m:a"), ("⬅️ Назад", "m:b")])),
             Call("= edit #1", "ok", markup=kb([("☑️ Другая длинная кнопка", "m:a"), ("⬅️ Назад", "m:b")])))
-    exc = {"gw.set.notify": {"☑️ Длинная подпись кнопки"}}
-    out = checks.problems("gw.set.notify", r, exc)
+    out = checks.problems("adm.x", r, {"☑️ Длинная подпись кнопки"})
     assert len(out) == 1 and "Другая длинная" in out[0], out
-    assert len(checks.problems("gw.set.mon", r, exc)) == 2, "исключение протекло на чужой снимок"
+    assert len(checks.problems("adm.x", r)) == 2
     assert checks.long_labels(r) == {"☑️ Длинная подпись кнопки", "☑️ Другая длинная кнопка"}
 
 
-def test_the_stand_label_exceptions_name_long_labels_of_their_role():
-    for sid, labels in checks.LABEL_EXCEPTIONS.items():
-        assert sid.startswith(("adm.", "gw.")) and all(checks.label_len(t) > checks.LABEL_MAX for t in labels), sid
+def test_an_exception_of_a_shot_that_nothing_needs_fails_the_shot():
+    long, plain = "☑️ Длинная подпись кнопки", "В субботу с 02:00 до 03:00"
+    r = rec(Call("= edit #1", plain, markup=kb([(long, "m:a"), ("⬅️ Назад", "m:b")])))
+    assert shots.problems(shots.Shot("adm.x", "admin", (), labels=frozenset({long}), times=frozenset({plain})), r) == []
+    idle = shots.problems(shots.Shot("adm.x", "admin", (), labels=frozenset({long, "нет такой"}),
+                               times=frozenset({plain, "в 05:00"})), r)
+    assert idle == ["adm.x: исключение больше не нужно — ['в 05:00', 'нет такой']"]
 
 
 def test_confirmation_is_cancel_first_and_cancel_is_never_red():
@@ -223,7 +226,7 @@ def test_time_without_its_label_is_caught(text, what):
 
 def test_a_time_label_exception_is_counted_as_used():
     r = rec(Call("+ send #1", "В субботу с 02:00 до 03:00 работы"), Call("~ в 09:00", toast="в 09:00"))
-    out, used = checks.time_problems("adm.bc.send", r, checks.TIME_LABEL_EXCEPTIONS, ZONE)
+    out, used = checks.time_problems("adm.bc.send", r, {"В субботу с 02:00 до 03:00"}, ZONE)
     assert used == {"В субботу с 02:00 до 03:00"}
     assert out == ["adm.bc.send ~ в 09:00 (всплывашка): время без метки пояса: в 09:00"]
 

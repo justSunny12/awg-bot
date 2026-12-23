@@ -1,0 +1,41 @@
+### cl.start.cold — незнакомец: /start без кода
+> /start
++ send #2
+👋 Не узнаю тебя. Пришёл по приглашению, а код не подхватился? Отправь: <code>/code КОД</code>
+
+### cl.start.bad_code — незнакомец: неверный код
+> /start CNOSUCHCODE1
++ send #2
+🤔 Такого кода нет — проверь его и отправь <code>/code КОД</code>
+
+### cl.start.bad_friend_code — незнакомец: неверный код друга
+> /start FNOSUCHCODE1
++ send #2
+🤔 Такого кода нет — проверь его и отправь <code>/code КОД</code>
+
+### cl.start.activate — незнакомец: активация приглашения
+> /start CTEST0000001
++ send #2
+🎉 Доступ открыт. Какое у тебя устройство?
+  [🍎 iPhone / iPad | h:apple] [🤖 Android | h:android]
+  [🪟 Windows | h:windows] [🍏 Mac | h:mac]
+  [✅ Настрою сам | h:skip]
++ send #1 → чат админ
+🎉 <a href="https://t.me/test_bot?start=cl-3-n">Гена</a>: доступ активирован (Гена)
+  [Скрыть | hd]
+
+### cl.code.activate — незнакомец: активация командой /code
+> text «/code CTEST0000001»
++ send #2
+🎉 Доступ открыт. Какое у тебя устройство?
+  [🍎 iPhone / iPad | h:apple] [🤖 Android | h:android]
+  [🪟 Windows | h:windows] [🍏 Mac | h:mac]
+  [✅ Настрою сам | h:skip]
++ send #1 → чат админ
+🎉 <a href="https://t.me/test_bot?start=cl-3-n">Гена</a>: доступ активирован (Гена)
+  [Скрыть | hd]
+
+### cl.start.list — незнакомец по ссылке на список — как холодный старт
+> /start list-gwnets-2
++ send #2
+👋 Не узнаю тебя. Пришёл по приглашению, а код не подхватился? Отправь: <code>/code КОД</code>

@@ -1,8 +1,10 @@
-"""Эталоны экранов: экраны 4.2.0 сервера без резерва (`TOTAL_4_2`) и добавленные в 5.0, сравнение с диффом,
-перезапись только по `AWG_UPDATE_SCREENS=1` и только блоков со сценарием, потолок «без сценария» только вниз.
+"""Эталоны экранов: экраны 4.2.0 сервера без резерва (`ids-420.txt`) с объявленными разделами расхождениями,
+сравнение с диффом, перезапись только по `AWG_UPDATE_SCREENS=1` и только блоков со сценарием; блок под сценарием — в
+файле своего раздела, ждущий — отдельно.
 
 Цена ошибки: разбор, который теряет пустую строку тела или порядок, переписывает чужие эталоны при первой
-перезаписи; сравнение, которое молча принимает расхождение, превращает эталон 4.2.0 в снимок нового поведения.
+перезаписи; сравнение, которое молча принимает расхождение, превращает эталон 4.2.0 в снимок нового поведения;
+пропавший сценарий или эталон, о котором никто не сказал, — экран без проверки.
 """
 from __future__ import annotations
 
@@ -11,56 +13,91 @@ import shutil
 
 import pytest
 
-from tests5.bot.screens import (test_admin_main, test_client_main, test_devices_gen, test_devices_lists,
-                                test_holder_main,
-                                test_profile_block, test_profile_card, test_profile_create, test_profile_edit,
-                                test_profile_expiring, test_profile_extend, test_profiles_list,
-                                test_start, test_subscription)
-from tests5.bot.screens import test_pair_admin, test_pair_people, test_pair_updates
-from tests5.bot.screens.kit import catalog
+from tests5.bot.screens.kit import catalog, owners, scenarios
 
-# без главной «доступ включён, а шлюзов нет»: в 5.0 включить его без шлюзов нельзя; без подписки с накопленным трафиком
-# через шлюзы: экран этот трафик не читает
-TOTAL_4_2 = 1198
-ADDED_5_0 = {"cl.list.held", "cl.main.rf_expired", "cl.main.warned_paused", "cl.sub.unlimited", "cl.sub.blocked",
-             "cl.pause.resume.silent"}
-SCENARIOS = (test_start, test_client_main, test_subscription, test_holder_main, test_admin_main,
-             test_profiles_list, test_profile_card, test_profile_edit, test_profile_extend, test_profile_expiring,
-             test_profile_create,
-             test_profile_block, test_pair_admin,
-             test_pair_people, test_pair_updates, test_devices_gen,
-             test_devices_lists)  # модули сценариев стенда: их `SHOTS` опускают потолок
+IDS_4_2 = catalog.HERE / "ids-420.txt"       # набор 4.2.0: не меняется никогда, расхождения — `ADDED`, `REMOVED`
 
 
 @pytest.fixture
 def folder(tmp_path: pathlib.Path) -> pathlib.Path:
     for name in catalog.FILES:
-        shutil.copy2(catalog.HERE / f"{name}.txt", tmp_path / f"{name}.txt")
+        shutil.copytree(catalog.HERE / name, tmp_path / name)
+    shutil.copytree(catalog.HERE / catalog.WAITING, tmp_path / catalog.WAITING)
     return tmp_path
 
 
-def test_the_reference_set_is_4_2_without_reserve():
-    files = {name: catalog.load(name) for name in catalog.FILES}
-    covered = {s.id for m in SCENARIOS for s in m.SHOTS}
-    assert ADDED_5_0 <= files["client"].keys() & covered
-    assert sum(len(blocks) for blocks in files.values()) - len(ADDED_5_0) == TOTAL_4_2
-    assert [p for name in catalog.FILES for p in catalog.pending_problems(name, covered)] == []
-    ids = [sid for b in files.values() for sid in b]
-    assert len(ids) == len(set(ids))
-    for name, blocks in files.items():
-        text = (catalog.HERE / f"{name}.txt").read_text(encoding="utf-8")
-        assert "adm.rsv" not in text and "tj4" not in text, name
+def _files() -> list[pathlib.Path]:
+    return sorted(p for name in catalog.FILES for top in (catalog.HERE, catalog.HERE / catalog.WAITING)
+                  for p in (top / name).glob("*.txt"))
+
+
+def test_the_reference_set_is_4_2_without_reserve_but_the_declared_difference():
+    ids = {sid for name in catalog.FILES for sid in catalog.load(name)}
+    was = set(IDS_4_2.read_text(encoding="utf-8").split())
+    added, removed = scenarios.added(), scenarios.removed()
+    assert len(was) == 1200
+    assert removed <= was and not added & was, "объявлено не то расхождение с 4.2.0"
+    assert ids - was == added and was - ids == removed
+    assert added <= scenarios.covered(), "новый экран без сценария"
+
+
+def test_every_reference_stands_where_its_scenario_says():
+    covered = scenarios.covered()
+    assert covered <= {sid for name in catalog.FILES for sid in catalog.load(name)}, "сценарий без эталона"
+    assert [p for name in catalog.FILES for p in catalog.misplaced(name, covered)] == []
+
+
+def test_every_reference_file_belongs_to_a_section_and_is_well_formed():
+    files = _files()
+    assert len(files) > 20
+    for path in files:
+        name, text = path.parent.name, path.read_text(encoding="utf-8")
+        assert path.stem in owners.OWNERS[name], path
+        assert "adm.rsv" not in text and "tj4" not in text, path
+        blocks = catalog.parse(text)
+        assert catalog.dump(blocks) == text, f"{path}: разбор и сборка — не байт в байт"
         for sid, (title, block) in blocks.items():
             first, second = block.split("\n")[:2]
             assert sid.startswith(catalog.PREFIX[name]) and title, sid
             assert first == f"### {sid} — {title}" and second.startswith("> "), sid
 
 
-@pytest.mark.parametrize("name", catalog.FILES)
-def test_parse_and_dump_are_byte_for_byte(name):
-    text = (catalog.HERE / f"{name}.txt").read_text(encoding="utf-8")
-    assert catalog.dump(catalog.parse(text)) == text
+# ── раздел-владелец ──────────────────────────────────────────────────────────
 
+TABLE: owners.Table = {"client": {"main": ("cl.link",), "rf": ("cl.link.rf",), "twin": ("cl.two",), "pair": ("cl.two",)}}
+
+
+def test_the_longest_family_owns_the_reference():
+    assert owners.owner("client", "cl.link", TABLE) == owners.owner("client", "cl.link.list.press", TABLE) == "main"
+    assert owners.owner("client", "cl.link.rf", TABLE) == owners.owner("client", "cl.link.rf.live", TABLE) == "rf"
+    assert owners.owner("client", "cl.link.rf_hidden", TABLE) == "main", "семейство — до точки, а не по началу слова"
+
+
+@pytest.mark.parametrize("sid, what", [("cl.x", "нет раздела"), ("cl.linked", "нет раздела"), ("cl.two.a", "у двух разделов")])
+def test_a_reference_of_nobody_or_of_two_is_refused(sid, what):
+    with pytest.raises(AssertionError, match=what):
+        owners.owner("client", sid, TABLE)
+
+
+def test_a_block_in_the_file_of_another_section_is_refused(folder):
+    path = folder / "client" / "start.txt"
+    path.write_text(path.read_text(encoding="utf-8") + "\n### cl.main.x — чужой\n> /start\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="cl.main.x — раздела main"):
+        catalog.load("client", folder)
+
+
+# ── сценарии ─────────────────────────────────────────────────────────────────
+
+def test_scenario_modules_are_found_by_their_shots(tmp_path):
+    (tmp_path / "test_a.py").write_text("SHOTS = ()\n")
+    (tmp_path / "test_b.py").write_text("SHOTS: tuple = ()\n")
+    (tmp_path / "test_c.py").write_text("from x import SHOTS\n\ndef f():\n    SHOTS = 1\n")
+    (tmp_path / "helper.py").write_text("SHOTS = ()\n")
+    assert scenarios.found(tmp_path) == ["test_a", "test_b"]
+    assert {"test_subscription", "test_profile_card", "test_pair_admin"} <= set(scenarios.found())
+
+
+# ── разбор ───────────────────────────────────────────────────────────────────
 
 def test_a_body_with_blank_lines_stays_one_block():
     text = "### cl.a — первый\n> /start\n+ send #2\nстрока\n\nпосле пустой\n\n### cl.b — второй\n> press m:x\n= edit #1\nx\n"
@@ -80,38 +117,60 @@ def test_a_malformed_file_is_refused(text, what):
         catalog.parse(text)
 
 
-def _one(folder: pathlib.Path, name: str) -> tuple[str, str]:
-    sid, (_, block) = next(iter(catalog.load(name, folder).items()))
+# ── сравнение и перезапись ───────────────────────────────────────────────────
+
+def _all(folder: pathlib.Path) -> dict[str, bytes]:
+    return {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*.txt")}
+
+
+def _first(folder: pathlib.Path, name: str, *, waiting: bool = False) -> tuple[str, str]:
+    sid, (_, block) = next(iter(catalog.part(name, waiting=waiting, folder=folder).items()))
     return sid, block
 
 
-def test_a_mismatch_fails_with_a_diff_and_leaves_the_file(folder, monkeypatch):
+def test_a_mismatch_fails_with_a_diff_and_leaves_the_files(folder, monkeypatch):
     monkeypatch.delenv(catalog.UPDATE_ENV, raising=False)
-    sid, block = _one(folder, "client")
-    before = (folder / "client.txt").read_bytes()
-    catalog.check("client", {sid: block}, folder)
-    with pytest.raises(AssertionError, match=r"(?s)разошлись.*\+ПРАВКА"):
-        catalog.check("client", {sid: block + "ПРАВКА\n"}, folder)
+    before = _all(folder)
+    for waiting in (False, True):
+        sid, block = _first(folder, "client", waiting=waiting)
+        catalog.check("client", {sid: block}, folder)
+        with pytest.raises(AssertionError, match=r"(?s)разошлись.*\+ПРАВКА"):
+            catalog.check("client", {sid: block + "ПРАВКА\n"}, folder)
     with pytest.raises(AssertionError, match="эталона нет"):
-        catalog.check("client", {"cl.new": "### cl.new — новый\n> /start\n"}, folder)
-    assert (folder / "client.txt").read_bytes() == before
+        catalog.check("client", {"cl.main.new": "### cl.main.new — новый\n> /start\n"}, folder)
+    assert _all(folder) == before
 
 
-def test_update_rewrites_only_blocks_with_a_scenario(folder, monkeypatch):
+def test_update_rewrites_only_the_named_blocks_of_their_sections(folder, monkeypatch):
     monkeypatch.setenv(catalog.UPDATE_ENV, "1")
-    sid, block = _one(folder, "guest")
-    want = catalog.load("guest", folder)
-    catalog.check("guest", {sid: block + "ПРАВКА\n", "gst.new": "### gst.new — новый\n> /start\n"}, folder)
-    got = catalog.load("guest", folder)
-    assert list(got) == [*want, "gst.new"], "порядок прежний, новый — в конец"
+    sid, block = _first(folder, "guest")
+    path = f"guest/{owners.owner('guest', sid)}.txt"
+    before, want = _all(folder), catalog.parse((folder / path).read_text(encoding="utf-8"))
+    new = {f"{sid}.new": f"### {sid}.new — новый\n> /start\n"}
+    catalog.check("guest", {sid: block + "ПРАВКА\n", **new}, folder)
+    after, got = _all(folder), catalog.parse((folder / path).read_text(encoding="utf-8"))
+    assert {p for p in before if before[p] != after[p]} == {path} and before.keys() == after.keys()
+    assert list(got) == [*want, f"{sid}.new"], "порядок прежний, новый — в конец"
     assert got[sid][1] == block + "ПРАВКА\n"
-    assert {k: v for k, v in got.items() if k not in (sid, "gst.new")} == \
-        {k: v for k, v in want.items() if k != sid}
+    assert {k: v for k, v in got.items() if k in want and k != sid} == {k: v for k, v in want.items() if k != sid}
+
+
+def test_update_moves_a_waiting_block_to_the_file_of_its_section(folder, monkeypatch):
+    monkeypatch.setenv(catalog.UPDATE_ENV, "1")
+    waiting = catalog.part("client", waiting=True, folder=folder)
+    mine = [sid for sid in waiting if owners.owner("client", sid) == "guide"]
+    assert len(mine) > 1 and not (folder / "client/guide.txt").exists()
+    catalog.check("client", {mine[0]: waiting[mine[0]][1]}, folder)
+    assert list(catalog.part("client", waiting=False, folder=folder)).count(mine[0]) == 1
+    assert catalog.misplaced("client", scenarios.covered() | {mine[0]}, folder) == []
+    catalog.check("client", {sid: waiting[sid][1] for sid in mine}, folder)
+    assert not (folder / catalog.WAITING / "client/guide.txt").exists(), "ждущих нет — файл остался пустым"
+    assert {sid: b for sid, b in catalog.load("client", folder).items() if sid in mine} == {sid: waiting[sid] for sid in mine}
 
 
 def test_update_needs_exactly_one(folder, monkeypatch):
     monkeypatch.setenv(catalog.UPDATE_ENV, "yes")
-    sid, block = _one(folder, "guest")
+    sid, block = _first(folder, "guest")
     with pytest.raises(AssertionError, match="разошлись"):
         catalog.check("guest", {sid: block + "x\n"}, folder)
 
@@ -121,13 +180,11 @@ def test_an_id_of_another_role_is_refused(folder):
         catalog.check("guest", {"cl.x": "### cl.x — x\n> /start\n"}, folder)
 
 
-def test_the_pending_ceiling_only_goes_down(folder):
-    name = "client"
-    sid, _ = _one(folder, name)
-    count = len(catalog.load(name, folder))
-    assert catalog.pending_problems(name, set(), folder, {name: count}) == []
-    below = catalog.pending_problems(name, {sid}, folder, {name: count})
-    above = catalog.pending_problems(name, set(), folder, {name: count - 1})
-    assert len(below) == len(above) == 1
-    assert f"{count - 1} < {count}" in below[0]
-    assert f"{count} > {count - 1}" in above[0]
+def test_a_lost_scenario_and_a_block_not_moved_are_both_seen(folder):
+    covered = scenarios.covered()
+    live, _ = _first(folder, "client")
+    waiting, _ = _first(folder, "client", waiting=True)
+    lost = catalog.misplaced("client", covered - {live}, folder)
+    late = catalog.misplaced("client", covered | {waiting}, folder)
+    assert len(lost) == len(late) == 1
+    assert lost[0].startswith(f"{live}: ") and late[0].startswith(f"{waiting}: ") and lost[0].split(": ")[1] != late[0].split(": ")[1]
