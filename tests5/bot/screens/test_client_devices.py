@@ -66,6 +66,12 @@ async def _own_blocked(w: World, cid: int, devs: list) -> None:
     await w.wire(PERSON, blocks_api.Api, "blocks", "device_block", devs[0].id, "user")
 
 
+def _admin_closed(reason: str):
+    async def after(w: World, cid: int, devs: list) -> None:
+        await w.wire(w.admin, blocks_api.Api, "blocks", "device_block", devs[0].id, reason)
+    return after
+
+
 async def _petya_own(w: World, cid: int, devs: list) -> None:
     """У второго владельца своё устройство, ничьё больше: номер 2."""
     pid = await P.owner(w, "Петя", P.OTHER)
@@ -139,7 +145,8 @@ def _gst(sid: str, steps: tuple, world, title: str, *ready: tuple[str, str]) -> 
 
 
 # экраны, которых в 4.2.0 не было
-ADDED = {"cl.dev.own.blocked.pending", "cl.dev.own.hidden", "cl.dev.transfer.blocked", "cl.dev.unblock.hidden",
+ADDED = {"cl.dev.own.blocked.pending", "cl.dev.own.hidden", "cl.dev.transfer.blocked", "cl.dev.transfer.closed",
+         "cl.dev.transfer.closed.silent", "cl.dev.unblock.hidden",
          "cl.devices.hidden"}
 # отказ выдачи — всплывашкой, меню на месте: отдельного сообщения «не удалось получить настройки» и главной следом
 # больше нет
@@ -251,6 +258,10 @@ SHOTS = (
     _cl("cl.dev.transfer", (_d("transfer", 1),), ONE, "👤 Другу — подтверждение", _open(1)),
     _cl("cl.dev.transfer.blocked", (_d("transfer", 1),), vasya(PHONE, after=_own_blocked),
         "👤 Другу заблокированное мной — подтверждение: разблокируется, когда примет", _open(1)),
+    _cl("cl.dev.transfer.closed", (_d("transfer", 1),), vasya(PHONE, after=_admin_closed("admin_notified")),
+        "👤 Другу закрытое администратором — отказ с причиной", _open(1)),
+    _cl("cl.dev.transfer.closed.silent", (_d("transfer_yes", 1),), vasya(PHONE, after=_admin_closed("admin_silent")),
+        "👤 Другу закрытое администратором тихо — отказ без причины", _open(1), _d("transfer", 1)),
     _cl("cl.dev.own.blocked.pending", (_open(1),), vasya(PHONE, after=_own_blocked),
         "карточка своего: заблокировано мной, приглашение ждёт активации", _d("transfer", 1), _d("transfer_yes", 1)),
     _cl("cl.dev.transfer.yes", (_d("transfer_yes", 1),), ONE, "👤 Другу — приглашение и завершитель", _open(1),

@@ -17,7 +17,7 @@ from awgbot.agent.identity.model import Issued
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.blocks.model import Closure
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import GATEWAY, NO_DEVICE, Device, Parties
+from awgbot.agent.devices.model import BLOCKED, GATEWAY, NO_DEVICE, WITHHELD, Device, Parties
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import OVER_PROFILE, DeviceUsage
 from awgbot.bot import errors, links, reads, show, ui
@@ -40,6 +40,7 @@ LIST: Final = "devices"
 
 GONE: Final = read.GONE                                         # устройства нет или оно не твоё
 REFUSED: Final = {**read.GONE, GATEWAY: terms.GATEWAY_LOCKED}   # действия над устройством
+UNSENT: Final = {**REFUSED, BLOCKED: terms.UNSENT_BLOCKED, WITHHELD: terms.UNSENT}     # передача и её код
 
 _GUEST_MENU: Final = FriendCB(action="refresh")
 USER: Final = issue.Way(button=lambda action, device: DeviceCB(action=action, device_id=device),
@@ -131,5 +132,5 @@ async def invite(message: Message, db: Any, port: Any, name: str, issued: Issued
     await show.content_finisher(message, db, invite_words.sent(name), CLIENT, issue_kb.finisher())
 
 
-__all__ = ["CARD", "GONE", "GUEST", "LIST", "OWN_BLOCK", "REFUSED", "Seen", "USER", "Whose", "card_cb", "gen_row", "guest",
-           "invite", "list_cb", "over", "seen", "sides", "way", "whose"]
+__all__ = ["CARD", "GONE", "GUEST", "LIST", "OWN_BLOCK", "REFUSED", "Seen", "UNSENT", "USER", "Whose", "card_cb", "gen_row",
+           "guest", "invite", "list_cb", "over", "seen", "sides", "way", "whose"]

@@ -17,7 +17,7 @@ from awgbot.agent.blocks.model import Closure
 from awgbot.bot.callbacks import DeviceCB
 from awgbot.proto.errors import ApiError
 from awgbot.render import chat
-from awgbot.render.devices import card, invite, transfer
+from awgbot.render.devices import card, invite, terms, transfer
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 from awgbot.bot import errors
 from tests5.bot._entry import entry
@@ -128,8 +128,8 @@ async def test_a_code_the_friend_has_already_used_is_said_over_the_fresh_card(so
         assert DeviceCB(action="reinvite", device_id=LENT).pack() not in shown
 
 
-@pytest.mark.parametrize("reasons, said", [(["user"], True), ([], False), (["admin_notified"], False)],
-                         ids=["mine", "open", "admin"])
+@pytest.mark.parametrize("reasons, said", [(["user"], True), ([], False), (["expiry"], False)],
+                         ids=["mine", "open", "expired"])
 async def test_the_confirmation_says_your_own_block_ends_with_the_invite_taken(reasons, said, sockdir):
     async with entry(sockdir, USER) as s:
         w = await section(s)
@@ -141,3 +141,31 @@ async def test_the_confirmation_says_your_own_block_ends_with_the_invite_taken(r
         w.devices[OWN] = replace(w.devices[OWN], handover=True)
         await press(s, dp, DeviceCB(action="open", device_id=OWN))
         assert (card.PENDING_BLOCKED in edits(s)[-1]) is said and card.PENDING_LINE in edits(s)[-1]
+
+
+async def test_a_device_closed_by_the_admin_opens_no_confirmation(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        w.closures[OWN] = Closure(reasons=["admin_notified", "user"], shown=["admin_notified", "user"])
+        dp = dispatcher(s)
+        s.tg.sent.clear()
+        await press(s, dp, ASK)
+        assert answers(s) == [(terms.UNSENT_BLOCKED, True)] and edits(s) == []
+        assert await fsm(s, dp).get_state() is None
+        w.devices[OWN] = replace(w.devices[OWN], handover=True)
+        await press(s, dp, DeviceCB(action="open", device_id=OWN))
+        assert card.PENDING_LINE in edits(s)[-1] and card.PENDING_BLOCKED not in edits(s)[-1], "не разблокируется"
+
+
+@pytest.mark.parametrize("why, said", [("blocked", terms.UNSENT_BLOCKED), ("withheld", terms.UNSENT)])
+@pytest.mark.parametrize("op, cb", [("handover", YES), ("handover_regenerate", DeviceCB(action="reinvite", device_id=OWN))],
+                         ids=["code", "new-code"])
+async def test_a_refusal_for_the_block_of_the_admin_says_only_what_the_owner_may_know(op, cb, why, said, sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        w.fakes["devices"].reset(op).refuse(op, "failed", {"why": why})
+        dp = dispatcher(s)
+        await press(s, dp, ASK)
+        s.tg.sent.clear()
+        await press(s, dp, cb)
+        assert answers(s) == [(said, True)] and edits(s) == [] and sent(s) == []

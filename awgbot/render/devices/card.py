@@ -115,7 +115,7 @@ def _lines(*lines: str) -> str:
 
 def own(clock: Clock, f: Facts) -> str:
     """Своё устройство у владельца."""
-    waits = PENDING_BLOCKED if "user" in f.reasons else PENDING_LINE
+    waits = PENDING_BLOCKED if "user" in f.reasons and "admin_notified" not in f.reasons else PENDING_LINE
     return _lines(_head(f), _state(clock, f), _blocked(f, BY_ME), waits if f.handover else "",
                   "" if f.keyed else UNMANAGED_LINE)
 

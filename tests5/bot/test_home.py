@@ -105,6 +105,14 @@ async def test_a_refused_code_is_one_and_the_same_words(sockdir, mains, why):
         assert claims[0]["adapter"] == f"telegram:{BOT_ID}"
 
 
+@pytest.mark.parametrize("why, said", [("blocked", words.TAKE_BLOCKED), ("withheld", words.TAKE_WITHHELD)])
+async def test_a_live_code_of_a_closed_device_is_not_called_unknown(sockdir, mains, why, said):
+    async with entry(sockdir, stranger(UID)) as s:
+        s.identity.refuse("claim", "failed", {"why": why})
+        await _dp(s).feed_update(s.bot, s.says(UID, "/start GOODCODE1"))
+        assert _texts(s) == [said] and not mains
+
+
 async def test_a_stranger_without_a_code_gets_the_hint(sockdir, mains):
     async with entry(sockdir, stranger(UID)) as s:
         for said in ("/start", "/code", "/start list-gwnets-2"):

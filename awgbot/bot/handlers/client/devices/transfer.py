@@ -32,6 +32,7 @@ from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render import chat
 from awgbot.render.clock import Clock
+from awgbot.render.devices import terms
 from awgbot.render.devices import transfer as words
 
 KIND: Final = "dev_transfer"        # вид диалога подтверждения
@@ -52,10 +53,13 @@ async def on_ask(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, 
     if common.whose(who, d, parties) != "own" or not d.keyed or d.handover:
         await errors.tell(cb, common.GONE[NO_DEVICE])
         return
+    closure: Closure = got[2]
+    if "admin_notified" in closure.reasons:
+        await errors.tell(cb, terms.UNSENT_BLOCKED)
+        return
     await state.clear()
     await dialog.opened(state, KIND, n)
     await state.update_data({TITLE: issue.title(d)})
-    closure: Closure = got[2]
     await show.edit(cb, db, words.ask(issue.title(d), blocked=common.OWN_BLOCK in closure.reasons), kb.ask_kb(n))
     await cb.answer()
 
@@ -79,7 +83,7 @@ async def on_yes(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, 
     except RemoteError as e:
         unsure = errors.unsure(e)
         if unsure is None:
-            await read.refused(cb, e, common.REFUSED)
+            await read.refused(cb, e, common.UNSENT)
             return
         errors.note(e, unsure)
         await state.clear()
@@ -107,7 +111,7 @@ async def on_reinvite(cb: CallbackQuery, callback_data: DeviceCB, state: FSMCont
             await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n), data, toast=words.CLAIMED, alert=True,
                                     trace=words.CLAIMED, state=state, who=who, link=link, clock=clock)
             return
-        await read.refused(cb, e, common.REFUSED)
+        await read.refused(cb, e, common.UNSENT)
         return
     await _out(cb, db, port, issue.title(d), issued)
 

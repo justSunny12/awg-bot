@@ -10,9 +10,12 @@ from typing import Final
 
 COLD_START: Final = ("👋 Не узнаю тебя. Пришёл по приглашению, а код не подхватился? "
                      "Отправь: <code>/code КОД</code>")
+# код живой, но устройство закрыл администратор; о тихой блокировке не говорится — причина не называется
+TAKE_BLOCKED: Final = "⛔ Не удалось принять устройство: оно заблокировано администратором"
+TAKE_WITHHELD: Final = "⛔ Не удалось принять устройство"
 CODE_INVALID: Final = "🤔 Такого кода нет — проверь его и отправь <code>/code КОД</code>"
 CODE_NO_ARG: Final = "Отправь код после команды: <code>/code КОД</code>"
 # одно сообщение: «доступ открыт» и сразу выбор устройства для настройки
 ACTIVATION_OK_HELP: Final = "🎉 Доступ открыт. Какое у тебя устройство?"
 
-__all__ = ["ACTIVATION_OK_HELP", "CODE_INVALID", "CODE_NO_ARG", "COLD_START"]
+__all__ = ["ACTIVATION_OK_HELP", "CODE_INVALID", "CODE_NO_ARG", "COLD_START", "TAKE_BLOCKED", "TAKE_WITHHELD"]

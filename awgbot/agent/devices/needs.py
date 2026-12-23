@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from awgbot.agent.access.model import DeviceId, ProfileId
-from awgbot.agent.devices.model import Lane, Moving, Relocating
+from awgbot.agent.devices.model import ByAdmin, Lane, Moving, Relocating
 from awgbot.proto.types import Addr4, IfName, WgKey, WgPriv
 
 
@@ -79,13 +79,16 @@ class Reserved(Protocol):
     def __call__(self) -> set[Addr4]: ...
 
 
-class Unblock(Protocol):
-    """Снять с устройства блокировку, которую на него поставил сам владелец, — порт к блокировкам (исполнение —
-    `blocks/serves.py`). Зовётся в транзакции принятого кода передачи: с этой минуты такая блокировка значит «держатель
-    закрыл», и оставшаяся от владельца приписалась бы другу. Прочие причины остаются; говорить о снятии некому: владелец
-    предупреждён подтверждением передачи."""
+class Blocking(Protocol):
+    """Ручные блокировки глазами передачи — порт к блокировкам (исполнение — `blocks/serves.py`). Зовётся в транзакции
+    передачи: блокировка, поставленная рядом, ждёт её конца."""
 
-    def __call__(self, device: DeviceId) -> None: ...
+    def by_admin(self, device: DeviceId) -> ByAdmin | None:
+        """Закрыл ли устройство администратор (само или вместе с профилем) и знает ли об этом владелец."""
+
+    def lift_own(self, device: DeviceId) -> None:
+        """Снять блокировку, которую поставил сам владелец: с принятым кодом такая блокировка значит «держатель закрыл»,
+        и оставшаяся приписалась бы другу. Прочие причины остаются; молча — владелец предупреждён подтверждением."""
 
 
-__all__ = ["Lifecycle", "Peering", "Relocation", "Reserved", "Unblock"]
+__all__ = ["Blocking", "Lifecycle", "Peering", "Relocation", "Reserved"]

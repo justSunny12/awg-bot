@@ -215,16 +215,42 @@ def test_the_block_of_the_owner_is_lifted_when_the_friend_takes_the_device(w):
     assert w.reasons(d) == [] and w.closed() == set()
 
 
-def test_the_block_of_the_admin_outlives_the_handover(w):
+@pytest.mark.parametrize("where", ["device", "profile"])
+@pytest.mark.parametrize("reason, said", [("admin_notified", "blocked"), ("admin_silent", "withheld")])
+def test_what_the_admin_closed_is_not_handed_over_at_any_step(w, where, reason, said):
     p = w.user(700)
     d = w.dev(p)
+
+    def refused(act, tg=700):
+        with pytest.raises(ApiError) as e, w.as_(tg):
+            act()
+        assert (e.value.name, e.value.data) == ("failed", {"why": said})
     with w.as_(700):
-        w.blocks.device_block(d, "user")
         code = w.devices.handover(d).code
-    w.blocks.device_block(d, "admin_silent")
+        w.blocks.device_block(d, "user")
+    if where == "device":
+        w.blocks.device_block(d, reason)
+    else:
+        w.blocks.profile_block(p, reason)
+    refused(lambda: w.devices.handover(d))
+    refused(lambda: w.devices.handover_regenerate(d))
+    refused(lambda: w.identity.claim(code, "", ""), 800)
+    assert w.devices.get(d).holder is None and w.reasons(d) == [reason, "user"], "отказ ничего не меняет"
+    if where == "device":
+        w.blocks.device_unblock(d, [reason])
+    else:
+        w.blocks.profile_unblock(p, [reason])
     with w.as_(800):
-        w.identity.claim(code, "", "")
-    assert w.reasons(d) == ["admin_silent"] and w.closed() == {w.addr(d)}
+        w.identity.claim(code, "", "")                   # открыли — тот же код принимается
+    assert w.devices.get(d).holder is not None and w.reasons(d) == []
+
+
+def test_the_admin_is_told_of_the_silent_block_as_it_is(w):
+    d = w.dev(w.user(700))
+    w.blocks.device_block(d, "admin_silent")
+    with pytest.raises(ApiError) as e:
+        w.devices.handover(d)
+    assert e.value.data == {"why": "blocked"}
 
 
 def test_a_refused_claim_leaves_the_block_of_the_owner(w):

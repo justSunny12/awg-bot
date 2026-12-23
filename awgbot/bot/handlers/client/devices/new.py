@@ -150,6 +150,8 @@ async def _give(state: FSMContext, link: Link, who: Who, gb: int) -> tuple[str, 
     try:
         issued: Issued = await link.of(devices_api.Api, "devices").handover(int(d.id))
     except RemoteError as e:
+        if (said := common.UNSENT.get(errors.why(e) or "")) is not None:
+            return called, d, None, fail(said)
         kind = errors.unsure(e) or errors.kind_of(e)
         errors.note(e, kind)
         return called, d, None, errors.line(kind)

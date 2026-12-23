@@ -37,8 +37,9 @@ from aiogram.types import CallbackQuery, Message
 from awgbot.agent.access import api as access_api
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.identity import api as identity_api
+from awgbot.agent.devices.model import BLOCKED, WITHHELD
 from awgbot.agent.identity.model import Code
-from awgbot.bot import links as screen_links
+from awgbot.bot import errors, links as screen_links
 from awgbot.bot import lists, media, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import FriendCB, Menu
@@ -180,6 +181,10 @@ async def on_code(message: Message, state: FSMContext, command: CommandObject, *
     await _claim(message, code, state=state, **data)
 
 
+# код живой, а устройство не отдают: «такого кода нет» было бы неправдой
+_TAKE_REFUSED: Final = {BLOCKED: words.TAKE_BLOCKED, WITHHELD: words.TAKE_WITHHELD}
+
+
 async def _claim(message: Message, code: str, *, link: Link, gate: Gate, actor: str, **data: Any) -> None:
     bot, user = _bot_of(message), message.from_user
     label = ((user.full_name or user.username or "") if user is not None else "").strip()[:LABEL_MAX]
@@ -194,7 +199,7 @@ async def _claim(message: Message, code: str, *, link: Link, gate: Gate, actor: 
     except RemoteError as e:
         if e.name != "failed":
             raise
-        await message.answer(words.CODE_INVALID)
+        await message.answer(_TAKE_REFUSED.get(errors.why(e) or "", words.CODE_INVALID))
         return
     gate.forget(actor)
     db: Db = data["db"]

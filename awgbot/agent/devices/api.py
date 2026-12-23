@@ -14,7 +14,7 @@
 `failed{other_donor}` с данными `Donor` (`profile` — тот владелец).
 
 Модулю выше устройств, которому нужен итог записи сразу, модуль отвечает портами (`Peering`,
-`Lifecycle`, `Relocation`, `Reserved`, `Unblock`); тому, чему итог не нужен сразу (наборы маршрутизации,
+`Lifecycle`, `Relocation`, `Reserved`, `Blocking`); тому, чему итог не нужен сразу (наборы маршрутизации,
 адреса администратора в фильтре входа, записи SMB, отметка копий), ничего не шлёт — такты верхних
 будятся его коммитом (`Job.wake`). Нижним модулям модуль отвечает исполнением их портов
 (`devices/serves.py`): `access.Owners` — `Owners`; `identity.Completes` назначения `holder` —
@@ -238,13 +238,15 @@ class Api(Protocol):
     @act
     @rule(USERS, owning="owned", arg="device", via=CHAT, target="device")
     def handover(self, device: DeviceId) -> Issued:
-        """Код передачи; прежний гаснет. `failed{held}`, `failed{no_key}`, `failed{gateway}`; устройство перевели после
+        """Код передачи; прежний гаснет. `failed{held}`, `failed{no_key}`, `failed{gateway}`; закрыто администратором —
+        `failed{blocked}`, тихо от владельца — `failed{withheld}`; устройство перевели после
         проверки права (владелец уже другой) — `stale`."""
 
     @act
     @rule(USERS, owning="owned", arg="device", via=CHAT, target="device")
     def handover_regenerate(self, device: DeviceId) -> Issued:
-        """Код передачи заново, пока прежний жив и устройство у владельца; иначе `failed{no_handover}`."""
+        """Код передачи заново, пока прежний жив и устройство у владельца; иначе `failed{no_handover}`. Закрыто
+        администратором — как у `handover`."""
 
     # ── для модулей агента ───────────────────────────────────────────────────
     @act

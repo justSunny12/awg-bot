@@ -7,7 +7,7 @@
 `identity.Completes` назначения `holder` — `Handovers`, `users.Dependents` — снятие держателя.
 
 Догадки (правятся здесь на стыке):
-- `devices/build.py::build(base, *, access, identity, users, peering, lifecycle, relocation, reserved, unblock)`;
+- `devices/build.py::build(base, *, access, identity, users, peering, lifecycle, relocation, reserved, blocking)`;
   места портов — `Bind`;
 - `devices/serves.py`: `Owners(devices_api)`, `Handovers(devices_api)`, `Dependents(devices_api)` (имя
   исполнения `users.Dependents`), конструкторы берут исполнителя `Api` модуля;
@@ -151,22 +151,29 @@ def build_devices(stack: Any) -> Any:
                                lifecycle=stack.bind("devices.lifecycle"),
                                relocation=_bound(stack, "devices.relocation", window.port),
                                reserved=_bound(stack, "devices.reserved", reserved),
-                               unblock=_bound(stack, "devices.unblock", _unblock(stack)))
+                               blocking=_bound(stack, "devices.blocking", _Blocking(stack)))
 
 
-def _unblock(stack: Any) -> Any:
-    """Порт `Unblock`: блокировки в стеке — их исполнение (они собираются позже — берутся при вызове), нет их —
-    подставной."""
-    alone = stack.ports.setdefault("unblock", fake_call(devices_needs.Unblock, "Unblock"))
-    alone.answer(None)
+class _Blocking:
+    """Порт `Blocking`: блокировки в стеке — их исполнение (они собираются позже — берутся при вызове), нет их —
+    подставной «не закрыто»."""
 
-    def call(device: Any) -> None:
-        if "blocks" not in getattr(stack, "names", ()):
-            alone(device)
-            return
+    def __init__(self, stack: Any) -> None:
+        self._stack = stack
+        self._alone = stack.ports.setdefault("blocking", fake(devices_needs.Blocking, "Blocking"))
+        self._alone.answer("by_admin", None).answer("lift_own", None)
+
+    def _port(self) -> Any:
+        if "blocks" not in getattr(self._stack, "names", ()):
+            return self._alone
         from awgbot.agent.blocks import serves as blocks_serves
-        blocks_serves.Unblock(stack.blocks)(device)
-    return call
+        return blocks_serves.Blocking(self._stack.blocks)
+
+    def by_admin(self, device: Any) -> Any:
+        return self._port().by_admin(device)
+
+    def lift_own(self, device: Any) -> None:
+        self._port().lift_own(device)
 
 
 def _bound(stack: Any, name: str, impl: Any) -> Any:

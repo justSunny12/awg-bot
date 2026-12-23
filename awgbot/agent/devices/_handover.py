@@ -4,7 +4,8 @@
 Код — у идентичности: этот модуль решает, что устройство можно передать, и просит выпустить код;
 предъявивший становится держателем в транзакции `identity.claim` (достройщик `holder`) — отказ
 откатывает её целиком, код остаётся живым. К хосту передача не ходит: пиры те же. Блокировка,
-которую поставил сам владелец, снимается с принятым кодом: друг получает работающее устройство.
+которую поставил сам владелец, снимается с принятым кодом: друг получает работающее устройство. Закрытое
+администратором не передаётся ни на одном шаге: ни кодом, ни его перевыпуском, ни принятием.
 
 Правило одного владельца: держать можно устройства только одного владельца — иначе после перевода
 «чьё это» у держателя не было бы ответа. Администратору не передают; своё не передают.
@@ -16,15 +17,27 @@
 """
 from __future__ import annotations
 
-from awgbot.agent.access.model import ADAPTERS, ADMINS, DeviceId, ProfileId
+from awgbot.agent.access.model import ADAPTERS, ADMINS, DeviceId, ProfileId, Who
 from awgbot.agent.devices._core import Core, failed
 from awgbot.agent.devices._say import ref
-from awgbot.agent.devices.model import ADMIN, GATEWAY, HELD, NO_HANDOVER, NO_KEY, OTHER_DONOR, OWN_DEVICE, TARGET_GONE
+from awgbot.agent.devices.model import (ADMIN, BLOCKED, GATEWAY, HELD, NO_HANDOVER, NO_KEY, OTHER_DONOR, OWN_DEVICE,
+                                        TARGET_GONE, WITHHELD)
 from awgbot.agent.identity.model import Claimed, Issued
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Actor
 
 NAME_MAX = 64                                            # как `users.model.Title`
+
+
+def _admin(who: Who | None) -> bool:
+    return who is None or bool(set(who.roles) & ADMINS)
+
+
+def _open(core: Core, device: DeviceId, *, full: bool) -> None:
+    """Закрытое администратором не передаётся; о тихой блокировке знает только администратор (`full`)."""
+    by = core.blocking.get().by_admin(device)
+    if by is not None:
+        raise failed(BLOCKED if full or by == "shown" else WITHHELD)
 
 
 def handover(core: Core, device: DeviceId) -> Issued:
@@ -43,6 +56,7 @@ def handover(core: Core, device: DeviceId) -> Issued:
             raise failed(NO_KEY)                         # держателю нечего было бы выдать
         if row["holder_client_id"] is not None:
             raise failed(HELD)
+        _open(core, device, full=_admin(who))
         return core.identity.code_issue("holder", device)
 
 
@@ -53,6 +67,7 @@ def regenerate(core: Core, device: DeviceId) -> Issued:
         row = core.must(device)
         if row["holder_client_id"] is not None or not core.identity.code_live("holder", device):
             raise failed(NO_HANDOVER)
+        _open(core, device, full=_admin(core.who()))
         return core.identity.code_issue("holder", device)
 
 
@@ -90,6 +105,7 @@ def claimed(core: Core, claimed: Claimed) -> None:
             held = core.store.held(mine, show_new)
             if held and int(held[0]["client_id"]) != owner:
                 raise failed(OTHER_DONOR, profile=int(held[0]["client_id"]))
+        _open(core, target, full=False)                  # закрыли, пока код ждал: он жив и пригодится, когда откроют
         label = _label(core, participant)
         if mine is None:
             # имя профиля-держателя — раз, при рождении: подпись привязки; нет её — пусто, назовёт показ
@@ -99,7 +115,7 @@ def claimed(core: Core, claimed: Claimed) -> None:
             name = owned.name
         for rec in core.pair(row):
             core.store.put(int(rec["id"]), {"holder_client_id": mine})
-        core.unblock.get()(target)
+        core.blocking.get().lift_own(target)
         core.say.handed_over(ref(int(row["id"]), str(row["name"])), core.say.person(owner),
                              ref(participant, label or name))
         actor = core.actor()

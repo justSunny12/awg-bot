@@ -170,8 +170,11 @@ class Relocating:
 
 Moving = Literal["moved", "rehomed"]                     # перевод администратором / держатель стал владельцем
 
+ByAdmin = Literal["shown", "hidden"]                     # блокировка администратора: с уведомлением / тихая
+
 Failed = Literal["no_device", "no_profile", "no_seat", "gateway", "no_key", "held", "no_handover",
-                 "address_busy", "pool_full", "holder", "own_device", "other_donor", "admin", "target_gone", "issued"]
+                 "address_busy", "pool_full", "holder", "own_device", "other_donor", "admin", "target_gone", "issued",
+                 "blocked", "withheld"]
 NO_DEVICE: Final = "no_device"
 NO_PROFILE: Final = "no_profile"
 NO_SEAT: Final = "no_seat"
@@ -186,6 +189,8 @@ OWN_DEVICE: Final = "own_device"                         # устройство 
 OTHER_DONOR: Final = "other_donor"                       # данные — `Donor`
 ADMIN: Final = "admin"
 TARGET_GONE: Final = "target_gone"                       # код `identity` (достройка кода передачи: устройства нет)
+BLOCKED: Final = "blocked"                               # закрыто администратором: передавать нельзя
+WITHHELD: Final = "withheld"                             # то же, но блокировка тихая: причину спросившему не называют
 ISSUED: Final = "issued"                                 # первое устройство администратора уже выдано
 # `busy{why}`: переезд завершён, служба ждёт перезапуска — пройдёт само (то же слово, что у переезда); до него
 # настройки — от уходящего интерфейса, и устройство родилось бы на нём
@@ -210,8 +215,8 @@ IP_HOST_START: Final = Setting("app.network.ip_host_start", 2, Limits("int", 1, 
 IP_HOST_END: Final = Setting("app.network.ip_host_end", 254, Limits("int", 1, 254), _NET, hot=False, restore="line")
 SETTINGS: Final = (IP_HOST_START, IP_HOST_END)
 
-__all__ = ["ADDRESS_BUSY", "ADMIN", "Addresses", "Device", "Donor", "Failed", "GATEWAY", "HELD", "HOLDER", "Held",
-           "IP_HOST_END", "IP_HOST_START", "ISSUED", "Lane", "Lent", "Moved", "Moving", "NO_DEVICE", "NO_HANDOVER", "NO_KEY",
-           "NO_PROFILE", "NO_SEAT", "Name", "Named", "OTHER_DONOR", "OWN_DEVICE", "Owners", "POOL_FULL", "PageLimit",
-           "Parties", "Party", "RESTART", "Relocating", "Removed", "SETTINGS", "Seat", "Secret", "TARGET_GONE",
-           "Target", "Wire"]
+__all__ = ["ADDRESS_BUSY", "ADMIN", "Addresses", "BLOCKED", "ByAdmin", "Device", "Donor", "Failed", "GATEWAY", "HELD",
+           "HOLDER", "Held", "IP_HOST_END", "IP_HOST_START", "ISSUED", "Lane", "Lent", "Moved", "Moving", "NO_DEVICE",
+           "NO_HANDOVER", "NO_KEY", "NO_PROFILE", "NO_SEAT", "Name", "Named", "OTHER_DONOR", "OWN_DEVICE", "Owners",
+           "POOL_FULL", "PageLimit", "Parties", "Party", "RESTART", "Relocating", "Removed", "SETTINGS", "Seat",
+           "Secret", "TARGET_GONE", "Target", "WITHHELD", "Wire"]

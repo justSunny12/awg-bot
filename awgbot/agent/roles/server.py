@@ -101,10 +101,10 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     lifecycle: Bind[tuple[devices_needs.Lifecycle, ...]] = Bind("devices.lifecycle")
     relocation: Bind[devices_needs.Relocation] = Bind("devices.relocation")
     reserved: Bind[devices_needs.Reserved] = Bind("devices.reserved")
-    unblock: Bind[devices_needs.Unblock] = Bind("devices.unblock")
+    blocking: Bind[devices_needs.Blocking] = Bind("devices.blocking")
     devices = devices_build.build(of("devices"), users=users.api, identity=identity.api, access=access.api,
                                   peering=peering, lifecycle=lifecycle, relocation=relocation, reserved=reserved,
-                                  unblock=unblock)
+                                  blocking=blocking)
     window: Bind[peers_needs.Window] = Bind("peers.window")
     peers = peers_build.build(of("peers"), host=peers_core.Core(host), devices=devices.api, window=window)
     resolver = resolver_build.build(of("resolver"), host=resolver_core.Core(host), peers=peers.api, net=Udp53())
@@ -172,7 +172,7 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
                    slots_serves.Lifecycle(slots.api), routing_serves.Lifecycle(routing.api)))
     relocation.put(migration_serves.Relocation(migration.api))
     reserved.put(slots_serves.Reserved(slots.api))
-    unblock.put(blocks_serves.Unblock(blocks.api))
+    blocking.put(blocks_serves.Blocking(blocks.api))
     sources.put(slots_serves.Sources(slots.api))
     window.put(migration_serves.Window(migration.api))
     lan.put(slots_serves.Lan(slots.api))

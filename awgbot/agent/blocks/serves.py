@@ -2,7 +2,7 @@
 
 Порты нижних (поверхность — ровно протокол нижнего; тела — `_life.py`):
 - `Lifecycle` — `devices.Lifecycle`: причины записи при рождении, смене владельца и снятии;
-- `Unblock` — `devices.Unblock`: блокировка владельца снята с принятым кодом передачи;
+- `Blocking` — `devices.Blocking`: закрыто ли администратором передаваемое, своя блокировка владельца — прочь;
 - `Dependents` — `users.Dependents`: эпизод блокировки уходящего профиля — в историю, причины прочь.
 Не отказывают из-за своих данных — убирают их. Строятся над `Api`, который отдала `blocks/build.py`:
 тела — части исполнителя этого модуля (запись, адрес после коммита).
@@ -11,10 +11,11 @@ from __future__ import annotations
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.blocks import _life
+from awgbot.agent.blocks._bits import reasons_of
 from awgbot.agent.blocks._core import Core
 from awgbot.agent.blocks.api import Api
 from awgbot.agent.blocks.ops import Blocks
-from awgbot.agent.devices.model import Moving
+from awgbot.agent.devices.model import ByAdmin, Moving
 from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.users.model import Leaving
 
@@ -39,13 +40,20 @@ class Lifecycle:
         _life.leaving(self._core, device, archive)
 
 
-class Unblock:
-    """`devices.Unblock`: блокировка самого владельца — молча."""
+class Blocking:
+    """`devices.Blocking`: ручные причины — как их видит владелец; своя снимается молча."""
 
     def __init__(self, blocks: Api) -> None:
         self._core = _core(blocks)
 
-    def __call__(self, device: DeviceId) -> None:
+    def by_admin(self, device: DeviceId) -> ByAdmin | None:
+        pair = self._core.pair(device)
+        reasons = reasons_of(self._core.store.device(pair[0].id)) if pair else []
+        if "admin_notified" in reasons:
+            return "shown"
+        return "hidden" if "admin_silent" in reasons else None
+
+    def lift_own(self, device: DeviceId) -> None:
         self._core.device_put(device, "user", False)
 
 
@@ -57,4 +65,4 @@ class Dependents:
         _life.profile_leaving(self._core, profile, why)
 
 
-__all__ = ["Dependents", "Lifecycle", "Unblock"]
+__all__ = ["Blocking", "Dependents", "Lifecycle"]

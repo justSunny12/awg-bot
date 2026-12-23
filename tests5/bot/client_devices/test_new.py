@@ -18,7 +18,7 @@ from awgbot.bot import errors
 from awgbot.bot.callbacks import DeviceCB, PresetCB
 from awgbot.bot.inputs import GB, TRAFFIC_GB_MAX
 from awgbot.proto.errors import ApiError
-from awgbot.render.devices import creation, invite, limit as limit_words
+from awgbot.render.devices import creation, invite, limit as limit_words, terms
 from awgbot.render.textfmt.atoms import fail, toast_cap
 from tests5.bot._entry import entry
 from tests5.bot.client_devices._stand import (P, USER, answers, dispatcher, edits, fsm, press, say, section, sent,
@@ -153,6 +153,17 @@ async def test_a_code_not_issued_shows_the_card_of_the_new_device(refusal, sockd
         assert 11 in w.devices and len(w.calls("people", "device_limited")) == 1
         assert edits(s)[0].startswith(errors.line("timeout") + "\n\n") and sent(s) == []
         assert MAIN not in edits(s)[0], "карточка нового устройства, а не главная"
+
+
+async def test_a_new_device_of_a_closed_profile_is_not_handed_over_and_the_card_says_so(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        w.fakes["devices"].reset("handover").refuse("handover", "failed", {"why": "withheld"})
+        dp = dispatcher(s)
+        await _friend_named(s, dp)
+        s.tg.sent.clear()
+        await press(s, dp, preset(10))
+        assert edits(s)[0].startswith(fail(terms.UNSENT) + "\n\n") and sent(s) == []
 
 
 async def test_a_number_above_the_profile_asks_again_and_a_number_adds(sockdir):

@@ -12,7 +12,7 @@
 - пять мест портов — берутся при каждом обращении, а не при сборке: `put` — после того, как
   собраны верхние, до первого вызова. `Peering` зовётся и в чтениях (имя основного интерфейса — у
   записей с пустым интерфейсом), `Relocation.state()` — в каждом чтении (какая запись пары видна),
-  `Reserved` — при выдаче адреса, `Unblock` — при принятом коде передачи. Перечень `Lifecycle` пуст — законно (строк по устройству ни у
+  `Reserved` — при выдаче адреса, `Blocking` — при передаче. Перечень `Lifecycle` пуст — законно (строк по устройству ни у
   кого нет);
 - из `base` модуль берёт ядро (таблицы `store/schema.py`, ключ состояния `st_devices` — отметку
   первого устройства администратора), часы (моменты заведения и снимков), настройки пула адресов
@@ -32,7 +32,7 @@ from awgbot.agent.devices import _merge
 from awgbot.agent.devices._core import Core
 from awgbot.agent.devices._say import Say
 from awgbot.agent.devices.api import Api
-from awgbot.agent.devices.needs import Lifecycle, Peering, Relocation, Reserved, Unblock
+from awgbot.agent.devices.needs import Blocking, Lifecycle, Peering, Relocation, Reserved
 from awgbot.agent.devices.ops import Devices
 from awgbot.agent.devices.store import MODULE, Store
 from awgbot.agent.identity import api as identity_api
@@ -42,10 +42,10 @@ from awgbot.agent.users import api as users_api
 
 def build(base: Base, *, users: users_api.Api, identity: identity_api.Api, access: access_api.Api,
           peering: Bind[Peering], lifecycle: Bind[tuple[Lifecycle, ...]], relocation: Bind[Relocation],
-          reserved: Bind[Reserved], unblock: Bind[Unblock]) -> Built[Api]:
+          reserved: Bind[Reserved], blocking: Bind[Blocking]) -> Built[Api]:
     core = Core(store=Store(base.kernel, strict=base.strict), clock=base.clock, conf=base.conf, users=users,
                 identity=identity, access=access, say=Say(events=base.events, users=users), actor=base.actor,
-                peering=peering, lifecycle=lifecycle, relocation=relocation, reserved=reserved, unblock=unblock)
+                peering=peering, lifecycle=lifecycle, relocation=relocation, reserved=reserved, blocking=blocking)
     return Built(name=MODULE, contract=Api, api=Devices(core), merge={"main": lambda m: _merge.step(core, m)})
 
 
