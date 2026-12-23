@@ -10,7 +10,8 @@
 вводу (`CancelCB`) — до разделов: её нажатие приходит, пока диалог раздела открыт, а возврат на
 экран-контекст — по реестру экранов, не по разделу.
 `/start`, `/code` и главная (`home`) — до разделов: команда начала разговора одна. Разделы
-администратора — «👥 Профили», «📱 Устройства и выдача», «Объявление»; пользователя — «💳 Подписка»; пользователя и
+администратора — «👥 Профили», «📱 Устройства и выдача», обзоры («📶 Онлайн», «📊 Трафик», «🚚 Переезд»),
+«Объявление»; пользователя — «💳 Подписка»; пользователя и
 гостя — «📱 Устройства», «❓ Как подключить»; всех трёх ролей — «РФ-доступ».
 Устаревшая кнопка — последней: туда падает
 любое нажатие, которое не разобрал никто раньше. Маршруты — фабрики: в одном процессе (тесты) строятся несколько
@@ -27,7 +28,7 @@ from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.bot import errors, paging, roles
 from awgbot.bot.agent import Link
 from awgbot.bot.handlers import cancel, guide, hide, home, rfaccess, stale
-from awgbot.bot.handlers.admin import broadcast, devices, profiles
+from awgbot.bot.handlers.admin import broadcast, devices, overview, profiles
 from awgbot.bot.handlers.client import devices as own_devices
 from awgbot.bot.handlers.client import subscriptions
 from awgbot.bot.lists import router as lists_router
@@ -37,7 +38,8 @@ from awgbot.bot.store import Db
 
 def _sections() -> list[Router]:
     """Маршруты разделов роли в порядке включения: вход в меню — первым."""
-    return [home.make_router(), profiles.make_router(), devices.make_router(), broadcast.make_router(),
+    return [home.make_router(), profiles.make_router(), devices.make_router(), overview.make_router(),
+            broadcast.make_router(),
             subscriptions.make_router(), own_devices.make_router(), guide.make_router(), rfaccess.make_router()]
 
 

@@ -1,5 +1,10 @@
-"""unassigned.py — «📦 Без профиля» у администратора: кнопка главной, листание и вид `unassigned` реестра экранов
-(ссылка `/start unassigned` со счётчика главной, «⬅️ Назад» карточки устройства без профиля).
+"""unassigned.py — «📦 Без профиля» у администратора: кнопка главной, листание, кнопка уведомления о пире без
+профиля и вид `unassigned` реестра экранов (ссылка `/start unassigned` со счётчика главной, «⬅️ Назад» карточки
+устройства без профиля).
+
+Кнопка уведомления: уведомление теряет кнопки, экран — новым живым меню, прежний диалог закрыт (приглашение к вводу
+гаснет вместе с прежним меню). Экран собирается раньше: отказ чтения оставляет уведомление с кнопкой — повтор
+нажатия возможен.
 
 Список — одним чтением, порядком агента (шлюзы, затем время заведения — как прежняя версия); кнопка — «✳️ имя ·
 адрес», без значка состояния. Чего бот не решает: кто «без профиля» — `devices.unassigned`.
@@ -9,13 +14,14 @@ from __future__ import annotations
 from typing import Any
 
 from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device
 from awgbot.bot import paging, screens, show
 from awgbot.bot.agent import Link
-from awgbot.bot.callbacks import Menu
+from awgbot.bot.callbacks import Menu, NoteCB
 from awgbot.bot.handlers.admin.devices import common
 from awgbot.bot.keyboards.devices import unassigned as kb
 from awgbot.bot.middleware import ADMIN
@@ -45,10 +51,21 @@ async def on_menu(cb: CallbackQuery, db: Db, link: Link, **_: Any) -> None:
     await cb.answer()
 
 
+async def on_note(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, **_: Any) -> None:
+    """«📦 Без профиля» уведомления (шапка модуля)."""
+    bot, place, mid = show.origin(cb)
+    shown = await parts(link, place)
+    await state.clear()
+    await show.dim(bot, place.chat, mid)
+    await cb.answer()
+    await show.send_menu_to(bot, db, place, *shown)
+
+
 def make_router() -> Router:
     router = Router(name="admin.devices.unassigned")
     router.callback_query(Menu.filter(F.action == kb.SCREEN))(on_menu)
+    router.callback_query(NoteCB.filter(F.kind == kb.SCREEN))(on_note)
     return router
 
 
-__all__ = ["make_router", "on_menu", "parts"]
+__all__ = ["make_router", "on_menu", "on_note", "parts"]
