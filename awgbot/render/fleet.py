@@ -7,8 +7,8 @@
 изменений; событие хода несёт только выпуск цели, шаг из скольких, шлюз
 текущего шага, шлюз, на котором ход не удался, и причину кодом
 (`updates.model.FleetWhy`), а после неудавшегося отката — перечень оставшихся на
-новой версии, каждый со своей причиной; у отменённого хода — шлюзы не на связи,
-которые вернутся позже. Сообщение строится из этого: строк по
+новой версии, каждый со своей причиной; у обоих итогов отката — шлюзы,
+которых он не застал на связи. Сообщение строится из этого: строк по
 узлам, прежнего выпуска и списка изменений в нём нет. Оставшийся и тот, на ком
 обновление не удалось, — разными строками, текст системы — под своим хостом.
 """
@@ -36,7 +36,8 @@ WHY: Final = {
     "server_no_prev": "прежней версии сервера AWG нет — откатывать некуда",
 }
 
-# оставшихся (и шлюзов не на связи) в сообщении поимённо — не больше: с причиной и текстом системы у каждого оно влезает в предел Telegram
+# хостов поимённо в итоге отката — оставшихся и бывших не на связи вместе — не больше: с причиной и текстом системы у
+# каждого оно влезает в предел Telegram
 STAYED_SHOWN: Final = 8
 # кто не справился, если шлюз не назван по имени: (в начале строки, в середине фразы)
 WHO: Final = {"server": ("Сервер AWG", "сервер AWG"), "gateway": ("Шлюз", "шлюз")}
@@ -118,36 +119,38 @@ def _done(s: Shown) -> str:
 
 @template(ev.evt_softwareUpdate_fleet_progress, variants=["rolled_back"])
 def _rolled_back(s: Shown) -> str:
-    return "\n".join([f"⚠️ <b>Обновление до {_tag(s)} отменено</b>", *_failure(s), *_absent(s)])
+    return "\n".join([f"⚠️ <b>Обновление до {_tag(s)} отменено</b>", *_failure(s),
+                      *_capped(_absent(s, "не на связи — вернётся на прежнюю версию, когда подключится"))])
 
 
-def _absent(s: Shown) -> list[str]:
-    """Шлюзы, которых откат не застал на связи, — по строке на каждый: ход отменён, а они ещё на новой версии."""
+def _absent(s: Shown, words: str) -> list[list[str]]:
+    """Шлюзы, которых откат не застал на связи, — по строке на каждый: они ещё на новой версии."""
     got = s.get("absent")
-    refs = [gw_ref(name, slot=slot) for slot, name in map(entity, got if isinstance(got, list) else []) if slot]
-    lines = [f"🟡 {ref} не на связи — вернётся на прежнюю версию, когда подключится" for ref in refs[:STAYED_SHOWN]]
-    return lines + ([_more(len(refs))] if len(refs) > STAYED_SHOWN else [])
+    return [[f"🟡 {gw_ref(name, slot=slot)} {words}"]
+            for slot, name in map(entity, got if isinstance(got, list) else []) if slot]
 
 
-def _more(total: int) -> str:
-    return f"… и ещё {total - STAYED_SHOWN} — в «⚙️ Настройки» → «⬆️ Обновления»"
+def _capped(hosts: list[list[str]]) -> list[str]:
+    """Строки хостов — не больше `STAYED_SHOWN` хостов на сообщение, остальные — числом."""
+    lines = [line for host in hosts[:STAYED_SHOWN] for line in host]
+    if len(hosts) > STAYED_SHOWN:
+        lines.append(f"… и ещё {len(hosts) - STAYED_SHOWN} — в «⚙️ Настройки» → «⬆️ Обновления»")
+    return lines
 
 
 @template(ev.evt_softwareUpdate_fleet_progress, variants=["rollback_failed"])
 def _rollback_failed(s: Shown) -> str:
-    """Один оставшийся — в заголовке, несколько — по строке на хост; затем — на ком обновление не удалось."""
+    """Один оставшийся — в заголовке, несколько — по строке на хост; следом — пропустившие откат без связи, затем — на
+    ком обновление не удалось."""
     stayed = s.get("stayed")
     items = [replace(s, fields={"tag": s.get("tag"), **x}) for x in (stayed if isinstance(stayed, list) else [])]
+    absent = _absent(s, f"был не на связи — остался на {_tag(s)}")
     head = "⚠️ <b>Откат не удался</b>"
     if len(items) == 1:
         first, *rest = _stay(items[0], inner=True)
-        lines = [f"{head}: {first}", *rest]
-    elif items:
-        lines = [f"{head}:", *[line for x in items[:STAYED_SHOWN] for line in _stay(x)]]
-        if len(items) > STAYED_SHOWN:
-            lines.append(_more(len(items)))
+        lines = _capped([[f"{head}: {first}", *rest], *absent])
     else:
-        lines = [head]
+        lines = [f"{head}:" if items else head, *_capped([*map(_stay, items), *absent])]
     return "\n".join([*lines, *_failure(s), "Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; "
                       f"журнал хоста: {AGENT_JOURNAL}"])
 

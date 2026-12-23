@@ -1353,7 +1353,9 @@ urgency = "normal"
 live_end = true
 actions = ["do:fleet_retry", "open:menu"]
 [evt_softwareUpdate_fleet_progress.variant.rollback_failed]
-fields = { stayed = "list<fleet_stay>" } # кто не вернулся, каждый со своей причиной; сервер AWG — первым
+# stayed — кто не вернулся, каждый со своей причиной; сервер AWG — первым. absent — обновлённые этим ходом шлюзы,
+# пропустившие откат без связи: до «повторить» остаются на новой версии
+fields = { stayed = "list<fleet_stay>", absent = "list<slot>?" }
 urgency = "normal"
 live_end = true
 actions = ["do:fleet_retry", "open:menu"]

@@ -128,13 +128,14 @@ def stayed(c: Ctx, r: Rec, slot: int) -> Rec | None:
 def absent(c: Ctx, r: Rec, rows: list[Rec]) -> list[int]:
     """Слоты шлюзов, которых откат хода `r` не застал: обновились этим ходом, держат прежнее и не на связи. После
     отменённого хода такой шлюз получает откат, как только выйдет на связь участником (`outside`), поэтому слот здесь —
-    пригодный и на опознанном выпуске. Пропавший посреди шага (`lost`) не входит: успел ли он обновиться, сервер не
-    знает."""
+    пригодный и на опознанном выпуске. После неудавшегося отката команд нет до «🔁 Повторить»: пропустивший свой шаг
+    остаётся на новой версии, даже если к итогу вернулся на связь, — он тоже здесь. Пропавший
+    посреди шага (`lost`) не входит: успел ли он обновиться, сервер не знает."""
     out = []
     for g in rows:
         st = gw(c, int(g["slot"]))
-        if not g["online"] and g["usable"] and g["release"] and st.get("run") == r.get("id") \
-                and st.get("state") == "done" and st.get("hold"):
+        if (not g["online"] or r.get("state") == ROLLBACK_FAILED) and g["usable"] and g["release"] \
+                and st.get("run") == r.get("id") and st.get("state") == "done" and st.get("hold"):
             out.append(int(g["slot"]))
     return out
 

@@ -172,6 +172,9 @@ def test_a_cancelled_run_names_each_gateway_it_did_not_find_connected():
                  absent=[SLOT, FAILED]).splitlines()
     assert got[:len(plain)] == plain and len(got) == len(plain) + 2
     assert [line.startswith(f"🟡 {who} ") for line, who in zip(got[-2:], (GW, FAILED_GW))] == [True, True]
+    failed = _fleet("rollback_failed", stayed=[_stay(SLOT, reason="gw_revert_no_answer")], absent=[FAILED])
+    missed = failed.splitlines()[1]
+    assert missed.startswith(f"🟡 {FAILED_GW} ") and missed.endswith("v5.0.1") and len(failed.splitlines()) == 3
     many = _fleet("rolled_back", absent=[SLOT] * (fleet.STAYED_SHOWN + 3)).splitlines()
     assert sum(GW in x for x in many) == fleet.STAYED_SHOWN and " 3 " in many[-1]
 
@@ -185,10 +188,12 @@ def test_an_event_without_the_list_is_still_drawn():
 def test_a_whole_fleet_that_stayed_fits_the_message():
     long = {"id": 3, "name": "Ш" * 64}
     stayed = [_stay(long, reason="gateway", code="host", os="x" * 500)] * 31
-    got = _fleet("rollback_failed", failed_slot=long, reason="gateway", code="install", os="y" * 500, stayed=stayed)
+    got = _fleet("rollback_failed", failed_slot=long, reason="gateway", code="install", os="y" * 500, stayed=stayed,
+                 absent=[long] * 31)
     assert len(got) <= updates.TG_LIMIT
     assert got.count("<code>x") == fleet.STAYED_SHOWN
-    assert f" {31 - fleet.STAYED_SHOWN} " in next(x for x in got.splitlines() if x.startswith("…"))
+    [more] = [x for x in got.splitlines() if x.startswith("…")]
+    assert f" {62 - fleet.STAYED_SHOWN} " in more, "не названные вместе с пропустившими откат не посчитаны"
 
 
 def _catchup(variant: str, **extra: object) -> str:

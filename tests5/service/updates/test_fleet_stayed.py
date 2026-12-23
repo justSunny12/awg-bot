@@ -280,12 +280,14 @@ def test_a_gateway_back_before_the_outcome_is_returned_and_not_called_absent(mak
     assert _revert(u)[0] == 2
 
 
-def test_the_failed_rollback_promises_no_return(make):
-    """После «откат не удался» команд шлюзам нет до «🔁 Повторить»: обещать возврат нельзя."""
+@pytest.mark.parametrize("back", [False, True], ids=["still_away", "back_before_the_outcome"])
+def test_the_failed_rollback_names_the_one_that_missed_it_and_returns_nobody(make, back):
+    """После «откат не удался» команд шлюзам нет до «🔁 Повторить»: пропустивший откат остался на новой версии."""
     u = _away_then_cancelled(make, 2)
+    u.p.fleet.gws[2].online = back
     _answer(u, "revert_failed", KEPT)
     [f] = _said(u, "rollback_failed")
-    assert "absent" not in f
+    assert f["absent"] == [_slot(2)] and [x["slot"]["id"] for x in f["stayed"]] == [1]
     u.p.fleet.gws[2].online, before = True, len(u.p.fleet.words("upd_revert"))
     rider(u.st).opened(2, NEWER)
     u.st.tick(JOB)
