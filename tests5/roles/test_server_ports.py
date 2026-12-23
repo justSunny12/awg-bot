@@ -52,6 +52,7 @@ TABLE: dict[str, tuple[type, ...]] = {
                           routing_serves.Lifecycle),
     "devices.relocation": (migration_serves.Relocation,),
     "devices.reserved": (slots_serves.Reserved,),
+    "devices.unblock": (blocks_serves.Unblock,),
     "peers.window": (migration_serves.Window,),
     "configs.lan": (slots_serves.Lan,),
     "configs.generation": (migration_serves.Generation,),

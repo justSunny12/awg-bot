@@ -13,10 +13,11 @@ from dataclasses import replace
 
 import pytest
 
+from awgbot.agent.blocks.model import Closure
 from awgbot.bot.callbacks import DeviceCB
 from awgbot.proto.errors import ApiError
 from awgbot.render import chat
-from awgbot.render.devices import invite, transfer
+from awgbot.render.devices import card, invite, transfer
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 from awgbot.bot import errors
 from tests5.bot._entry import entry
@@ -125,3 +126,18 @@ async def test_a_code_the_friend_has_already_used_is_said_over_the_fresh_card(so
         assert answers(s) == [(transfer.CLAIMED, True)] and len(edits(s)) == 1
         shown = [b.callback_data for row in calls(s, "editMessageText")[-1].reply_markup.inline_keyboard for b in row]
         assert DeviceCB(action="reinvite", device_id=LENT).pack() not in shown
+
+
+@pytest.mark.parametrize("reasons, said", [(["user"], True), ([], False), (["admin_notified"], False)],
+                         ids=["mine", "open", "admin"])
+async def test_the_confirmation_says_your_own_block_ends_with_the_invite_taken(reasons, said, sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        w.closures[OWN] = Closure(reasons=reasons, shown=reasons)
+        dp = dispatcher(s)
+        await press(s, dp, ASK)
+        assert (transfer.UNBLOCKS in edits(s)[-1]) is said
+        await press(s, dp, YES)
+        w.devices[OWN] = replace(w.devices[OWN], handover=True)
+        await press(s, dp, DeviceCB(action="open", device_id=OWN))
+        assert (card.PENDING_BLOCKED in edits(s)[-1]) is said and card.PENDING_LINE in edits(s)[-1]

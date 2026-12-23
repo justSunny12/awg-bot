@@ -7,7 +7,7 @@
 `identity.Completes` назначения `holder` — `Handovers`, `users.Dependents` — снятие держателя.
 
 Догадки (правятся здесь на стыке):
-- `devices/build.py::build(base, *, access, identity, users, peering, lifecycle, relocation, reserved)`;
+- `devices/build.py::build(base, *, access, identity, users, peering, lifecycle, relocation, reserved, unblock)`;
   места портов — `Bind`;
 - `devices/serves.py`: `Owners(devices_api)`, `Handovers(devices_api)`, `Dependents(devices_api)` (имя
   исполнения `users.Dependents`), конструкторы берут исполнителя `Api` модуля;
@@ -150,7 +150,23 @@ def build_devices(stack: Any) -> Any:
                                peering=_bound(stack, "devices.peering", wires.port),
                                lifecycle=stack.bind("devices.lifecycle"),
                                relocation=_bound(stack, "devices.relocation", window.port),
-                               reserved=_bound(stack, "devices.reserved", reserved))
+                               reserved=_bound(stack, "devices.reserved", reserved),
+                               unblock=_bound(stack, "devices.unblock", _unblock(stack)))
+
+
+def _unblock(stack: Any) -> Any:
+    """Порт `Unblock`: блокировки в стеке — их исполнение (они собираются позже — берутся при вызове), нет их —
+    подставной."""
+    alone = stack.ports.setdefault("unblock", fake_call(devices_needs.Unblock, "Unblock"))
+    alone.answer(None)
+
+    def call(device: Any) -> None:
+        if "blocks" not in getattr(stack, "names", ()):
+            alone(device)
+            return
+        from awgbot.agent.blocks import serves as blocks_serves
+        blocks_serves.Unblock(stack.blocks)(device)
+    return call
 
 
 def _bound(stack: Any, name: str, impl: Any) -> Any:

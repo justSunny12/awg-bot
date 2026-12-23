@@ -17,6 +17,8 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from awgbot.agent.access.model import Who
+from awgbot.agent.blocks import api as blocks_api
+from awgbot.agent.blocks.model import Closure
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import NO_DEVICE, NO_HANDOVER, Device, Parties
 from awgbot.agent.identity.model import Issued
@@ -41,7 +43,7 @@ async def on_ask(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, 
     """Подтверждение на месте карточки."""
     n = callback_data.device_id
     try:
-        got = await common.sides(link, n)
+        got = await common.sides(link, n, link.of(blocks_api.Api, "blocks").device.call(n))
     except RemoteError as e:
         await read.refused(cb, e, common.GONE)
         return
@@ -53,7 +55,8 @@ async def on_ask(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, 
     await state.clear()
     await dialog.opened(state, KIND, n)
     await state.update_data({TITLE: issue.title(d)})
-    await show.edit(cb, db, words.ask(issue.title(d)), kb.ask_kb(n))
+    closure: Closure = got[2]
+    await show.edit(cb, db, words.ask(issue.title(d), blocked=common.OWN_BLOCK in closure.reasons), kb.ask_kb(n))
     await cb.answer()
 
 

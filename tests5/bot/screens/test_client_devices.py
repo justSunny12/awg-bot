@@ -139,7 +139,8 @@ def _gst(sid: str, steps: tuple, world, title: str, *ready: tuple[str, str]) -> 
 
 
 # экраны, которых в 4.2.0 не было
-ADDED = {"cl.dev.own.hidden", "cl.devices.hidden", "cl.dev.unblock.hidden"}
+ADDED = {"cl.dev.own.blocked.pending", "cl.dev.own.hidden", "cl.dev.transfer.blocked", "cl.dev.unblock.hidden",
+         "cl.devices.hidden"}
 # отказ выдачи — всплывашкой, меню на месте: отдельного сообщения «не удалось получить настройки» и главной следом
 # больше нет
 REMOVED = {"cl.gen.fail", "gst.gen.fail"}
@@ -248,6 +249,10 @@ SHOTS = (
     _cl("cl.dev.limit.other.done", (text("15"),), CAPPED, "✏️ Лимит — своё число, итог на карточке", _open(1),
         _d("edit_traffic", 1), _ps(1, -1)),
     _cl("cl.dev.transfer", (_d("transfer", 1),), ONE, "👤 Другу — подтверждение", _open(1)),
+    _cl("cl.dev.transfer.blocked", (_d("transfer", 1),), vasya(PHONE, after=_own_blocked),
+        "👤 Другу заблокированное мной — подтверждение: разблокируется, когда примет", _open(1)),
+    _cl("cl.dev.own.blocked.pending", (_open(1),), vasya(PHONE, after=_own_blocked),
+        "карточка своего: заблокировано мной, приглашение ждёт активации", _d("transfer", 1), _d("transfer_yes", 1)),
     _cl("cl.dev.transfer.yes", (_d("transfer_yes", 1),), ONE, "👤 Другу — приглашение и завершитель", _open(1),
         _d("transfer", 1)),
     _cl("cl.dev.reinvite", (_d("reinvite", 4),), MIX, "🔁 Приглашение — новый код", _open(4)),

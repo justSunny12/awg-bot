@@ -7,6 +7,10 @@
 """
 from __future__ import annotations
 
+import pytest
+
+from awgbot.proto.errors import ApiError
+
 from ..users._make import key
 from ..devices._make import MAIN
 
@@ -195,3 +199,40 @@ def test_discard_of_a_closed_new_device_opens_its_address(w):
     d = w.dev(p)
     assert w.devices.discard(d) is True
     assert w.closed() == set()
+
+
+# ── принятый код передачи ────────────────────────────────────────────────────
+
+def test_the_block_of_the_owner_is_lifted_when_the_friend_takes_the_device(w):
+    p = w.user(700)
+    d = w.dev(p)
+    with w.as_(700):
+        w.blocks.device_block(d, "user")
+        code = w.devices.handover(d).code
+    assert w.reasons(d) == ["user"] and w.closed() == {w.addr(d)}, "код только выпущен — устройство ещё у владельца"
+    with w.as_(800):
+        w.identity.claim(code, "", "")
+    assert w.reasons(d) == [] and w.closed() == set()
+
+
+def test_the_block_of_the_admin_outlives_the_handover(w):
+    p = w.user(700)
+    d = w.dev(p)
+    with w.as_(700):
+        w.blocks.device_block(d, "user")
+        code = w.devices.handover(d).code
+    w.blocks.device_block(d, "admin_silent")
+    with w.as_(800):
+        w.identity.claim(code, "", "")
+    assert w.reasons(d) == ["admin_silent"] and w.closed() == {w.addr(d)}
+
+
+def test_a_refused_claim_leaves_the_block_of_the_owner(w):
+    p = w.user(700)
+    d = w.dev(p)
+    with w.as_(700):
+        w.blocks.device_block(d, "user")
+        code = w.devices.handover(d).code
+        with pytest.raises(ApiError):
+            w.identity.claim(code, "", "")               # своё устройство не передают
+    assert w.reasons(d) == ["user"]

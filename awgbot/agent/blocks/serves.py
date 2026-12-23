@@ -2,6 +2,7 @@
 
 Порты нижних (поверхность — ровно протокол нижнего; тела — `_life.py`):
 - `Lifecycle` — `devices.Lifecycle`: причины записи при рождении, смене владельца и снятии;
+- `Unblock` — `devices.Unblock`: блокировка владельца снята с принятым кодом передачи;
 - `Dependents` — `users.Dependents`: эпизод блокировки уходящего профиля — в историю, причины прочь.
 Не отказывают из-за своих данных — убирают их. Строятся над `Api`, который отдала `blocks/build.py`:
 тела — части исполнителя этого модуля (запись, адрес после коммита).
@@ -38,6 +39,16 @@ class Lifecycle:
         _life.leaving(self._core, device, archive)
 
 
+class Unblock:
+    """`devices.Unblock`: блокировка самого владельца — молча."""
+
+    def __init__(self, blocks: Api) -> None:
+        self._core = _core(blocks)
+
+    def __call__(self, device: DeviceId) -> None:
+        self._core.device_put(device, "user", False)
+
+
 class Dependents:
     def __init__(self, blocks: Api) -> None:
         self._core = _core(blocks)
@@ -46,4 +57,4 @@ class Dependents:
         _life.profile_leaving(self._core, profile, why)
 
 
-__all__ = ["Dependents", "Lifecycle"]
+__all__ = ["Dependents", "Lifecycle", "Unblock"]

@@ -79,4 +79,13 @@ class Reserved(Protocol):
     def __call__(self) -> set[Addr4]: ...
 
 
-__all__ = ["Lifecycle", "Peering", "Relocation", "Reserved"]
+class Unblock(Protocol):
+    """Снять с устройства блокировку, которую на него поставил сам владелец, — порт к блокировкам (исполнение —
+    `blocks/serves.py`). Зовётся в транзакции принятого кода передачи: с этой минуты такая блокировка значит «держатель
+    закрыл», и оставшаяся от владельца приписалась бы другу. Прочие причины остаются; говорить о снятии некому: владелец
+    предупреждён подтверждением передачи."""
+
+    def __call__(self, device: DeviceId) -> None: ...
+
+
+__all__ = ["Lifecycle", "Peering", "Relocation", "Reserved", "Unblock"]

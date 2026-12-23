@@ -31,6 +31,7 @@ UNBLOCKED: Final = "Разблокировано"
 NOT_BLOCKED: Final = "Ты не блокировал это устройство"
 
 PENDING_LINE: Final = "⏳ приглашение другу ждёт активации"
+PENDING_BLOCKED: Final = f"{PENDING_LINE} — когда примет, устройство разблокируется"
 BY_ME: Final = "тобой"
 _BLOCKED: Final = {
     "user": BY_ME,
@@ -114,7 +115,8 @@ def _lines(*lines: str) -> str:
 
 def own(clock: Clock, f: Facts) -> str:
     """Своё устройство у владельца."""
-    return _lines(_head(f), _state(clock, f), _blocked(f, BY_ME), PENDING_LINE if f.handover else "",
+    waits = PENDING_BLOCKED if "user" in f.reasons else PENDING_LINE
+    return _lines(_head(f), _state(clock, f), _blocked(f, BY_ME), waits if f.handover else "",
                   "" if f.keyed else UNMANAGED_LINE)
 
 
@@ -129,5 +131,5 @@ def held(clock: Clock, f: Facts, owner: Person) -> str:
     return _lines(_head(f, f" · от профиля {person.link(owner)}"), _state(clock, f, owner.name), _blocked(f, BY_ME))
 
 
-__all__ = ["BY_ME", "Facts", "NAME", "NOT_BLOCKED", "PENDING_LINE", "REINVITE", "TRAFFIC", "TRANSFER", "UNBLOCKED",
-           "ago", "held", "lent", "own", "reason"]
+__all__ = ["BY_ME", "Facts", "NAME", "NOT_BLOCKED", "PENDING_BLOCKED", "PENDING_LINE", "REINVITE", "TRAFFIC", "TRANSFER",
+           "UNBLOCKED", "ago", "held", "lent", "own", "reason"]

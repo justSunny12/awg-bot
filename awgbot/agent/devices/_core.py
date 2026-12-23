@@ -1,7 +1,7 @@
 """_core.py — общее частей модуля devices: что модуль получил от сборки, строка базы в типах договора,
 пара переезда, интерфейсы, кто действует.
 
-Порты верхних (`Peering`, `Lifecycle`, `Relocation`, `Reserved`) берутся при обращении: сборка ставит
+Порты верхних (`Peering`, `Lifecycle`, `Relocation`, `Reserved`, `Unblock`) берутся при обращении: сборка ставит
 их после того, как собраны верхние модули. Замок записи с пиром (выдача адреса, счёт мест, перевод,
 перевыпуск ключей) — свой у модуля и повторно входимый: заведение устройства в окне переезда рождает
 двойника тем же потоком.
@@ -15,7 +15,7 @@ from typing import Callable
 from awgbot.agent.access import api as access_api
 from awgbot.agent.access.model import DeviceId, ProfileId, Who
 from awgbot.agent.devices._say import Say
-from awgbot.agent.devices.needs import Lifecycle, Peering, Relocation, Reserved
+from awgbot.agent.devices.needs import Lifecycle, Peering, Relocation, Reserved, Unblock
 from awgbot.agent.devices.model import NO_DEVICE, Device, Lane, Relocating, Seat
 from awgbot.agent.devices.store import Row, Store
 from awgbot.agent.identity import api as identity_api
@@ -69,6 +69,7 @@ class Core:
     lifecycle: Bind[tuple[Lifecycle, ...]]
     relocation: Bind[Relocation]
     reserved: Bind[Reserved]
+    unblock: Bind[Unblock]
     lock: threading.RLock = field(default_factory=threading.RLock)
 
     # ── взгляд ───────────────────────────────────────────────────────────────
