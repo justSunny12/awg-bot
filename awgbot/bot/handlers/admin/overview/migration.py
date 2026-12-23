@@ -2,8 +2,10 @@
 профиля и вид `migration` реестра экранов (ссылка строки переезда на главной).
 
 Состав и «переехало ли» — `migration.members` (одна запись на устройство: пара переезда — одно устройство); профили
-— по составу, кроме профиля администратора (так в карте экрана). Профили, не переехавшие целиком, — сверху, по
-убыванию остатка, при равенстве — по имени; переехавшие — следом, по имени. Параметры окна — только когда второй
+— по составу, профиль администратора тоже: его устройства ждут переезда наравне со всеми, и без его записи обзор
+расходился бы со счётом главной. Устройства шлюзов в счёт профиля не идут — главная (`migration.progress`) считает
+их отдельно; профиль, у которого в составе только шлюз, записи не получает. Профили, не переехавшие целиком, —
+сверху, по убыванию остатка, при равенстве — по имени; переехавшие — следом, по имени. Параметры окна — только когда второй
 интерфейс заведён: порт и подсеть двух интерфейсов (`peers.ifaces_strict`), поколение AWG (`migration.generation`);
 не узнать службу хоста — отказ входу, а не шапка без параметров.
 """
@@ -38,10 +40,9 @@ async def _changes(link: Link, state: MigrationState) -> str:
     """Что меняется окном переезда; окна нет — пусто, службу хоста не спрашиваем."""
     if state.window is None:
         return ""
-    got = reads.batch_ok(await link.batch(link.of(peers_api.Api, "peers").ifaces_strict.call(),
-                                          link.of(migration_api.Api, "migration").generation.call()), "")
-    ifaces: list[Iface] = got[0]
-    gen: Generation = got[1]
+    # параметры интерфейсов служба хоста читает дольше простого чтения — в пачку их не взять
+    ifaces: list[Iface] = await link.of(peers_api.Api, "peers").ifaces_strict()
+    gen: Generation = await link.of(migration_api.Api, "migration").generation()
     old = next((i for i in ifaces if i.role == "main"), None)
     new = next((i for i in ifaces if i.name == state.window), None)
     port = subnet = None
@@ -55,9 +56,11 @@ async def _changes(link: Link, state: MigrationState) -> str:
 
 
 def _counts(members: list[Member]) -> dict[int, tuple[int, int]]:
-    """Профиль → (переехало, всего) по составу."""
+    """Профиль → (переехало, всего) по устройствам людей состава."""
     out: dict[int, tuple[int, int]] = {}
     for m in members:
+        if m.gateway:
+            continue
         done, total = out.get(int(m.profile), (0, 0))
         out[int(m.profile)] = (done + (1 if m.moved else 0), total + 1)
     return out
@@ -68,11 +71,10 @@ async def parts(link: Link, port: Any, place: Place | None) -> tuple[str, Inline
     mig = link.of(migration_api.Api, "migration")
     got = reads.batch_ok(await link.batch(mig.state.call(), mig.members.call()), NO_PROFILE)
     changes = await _changes(link, got[0])
-    members: list[Member] = got[1]
-    if not members:
+    counts = _counts(got[1])
+    if not counts:
         return words.header(changes, "") + SEP + words.EMPTY, kb.migration_kb(common.NONE)
-    counts = _counts(members)
-    people = [p for p in (await common.profiles(link, set(counts))).values() if not p.admin]
+    people = list((await common.profiles(link, set(counts))).values())
     # сортировка устойчивая: при равном остатке — порядок списка агента, по имени
     people.sort(key=lambda p: (counts[int(p.id)][0] == counts[int(p.id)][1],
                                counts[int(p.id)][0] - counts[int(p.id)][1]))

@@ -3,7 +3,8 @@
 
 Записи — замороженный состав профиля по порядку агента: переехало ли устройство и когда выходило на связь (у
 переехавшего — двойник, у прочих — прежняя запись; так отвечает `migration.members`). Счёт в шапке —
-`migration.progress` профиля: устройства людей, без шлюзов. Устройство, удалённое между чтениями, — без записи.
+`migration.progress` профиля: устройства людей, без шлюзов — и записей шлюзов нет, иначе строк было бы больше, чем
+в счёте. Устройство, удалённое между чтениями, — без записи.
 Профиля нет — всплывашка, сообщение на месте; по ссылке — главная.
 """
 from __future__ import annotations
@@ -42,7 +43,7 @@ async def parts(link: Link, clock: Clock, port: Any, place: Place | None, n: int
     got = reads.batch_ok(await link.batch(link.of(users_api.Api, "users").get.call(n), mig.members.call(n),
                                           mig.progress.call(n)), NO_PROFILE)
     p: Profile = got[0]
-    members: list[Member] = got[1]
+    members: list[Member] = [m for m in got[1] if not m.gateway]
     prog: Progress = got[2]
     devices = link.of(devices_api.Api, "devices")
     found = await reads.batched(link, [devices.get.call(m.device) for m in members])

@@ -1,10 +1,10 @@
 """Обзорные экраны администратора над подставным агентом: «📶 Онлайн», «📊 Трафик» и трафик профиля, «🚚 Переезд» и
 переезд профиля, кнопка уведомления «📦 Без профиля».
 
-Цена ошибки: страницы теряют или повторяют записи; профиль без трафика, удалённый профиль или профиль
-администратора попадают в список; отказ агента показан экраном с нулями («никого нет»); пропавший профиль роняет
-экран вместо всплывашки; шум «вне профилей» пугает администратора; переезд показывает шлюз или администратора
-строкой «ждёт»; уведомление остаётся с кнопкой рядом с новым меню.
+Цена ошибки: страницы теряют или повторяют записи; профиль без трафика или удалённый профиль попадают в
+список; профиль администратора выпадает из переезда, и обзор расходится со счётом главной; отказ агента показан
+экраном с нулями («никого нет»); пропавший профиль роняет экран вместо всплывашки; шум «вне профилей» пугает
+администратора; переезд считает шлюз устройством профиля; уведомление остаётся с кнопкой рядом с новым меню.
 """
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ from awgbot.bot import paging, routers, screens
 from awgbot.bot.callbacks import ClientCB, Menu, NoteCB
 from awgbot.bot.handlers.admin.overview import common
 from awgbot.bot.lists.page import visible
+from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Page
 from awgbot.render.overview import migration as migration_words
 from awgbot.render.overview import month, online as online_words, traffic as traffic_words
@@ -94,6 +95,15 @@ async def _press(s: Any, dp: Any, data: str) -> tuple[str, list[str]]:
 
 def _gb(n: float) -> Flow:
     return Flow(rx=int(n * G), tx=0)
+
+
+def _devices(s: Any, devices: dict[int, Device]) -> None:
+    """`devices.get` по номеру; устройства нет в словаре — его удалили между чтениями."""
+    def get(device: int) -> Device:
+        if device not in devices:
+            raise ApiError("failed", {"why": NO_DEVICE})
+        return devices[device]
+    s.agent.module("devices", _narrow(devices_api.Api, "get")).answer_with("get", get)
 
 
 # ── «📊 Трафик» ──────────────────────────────────────────────────────────────
@@ -213,18 +223,33 @@ def _member(device: int, profile: int, moved: bool, *, gateway: bool = False) ->
     return Member(device=device, profile=profile, gateway=gateway, moved=moved, seen=AT if moved else None)
 
 
-async def test_the_overview_puts_the_lagging_first_and_leaves_out_the_admin(sockdir, monkeypatch):
+async def test_the_overview_puts_the_lagging_first_counts_the_admin_and_not_the_gateways(sockdir, monkeypatch):
+    """Профиль администратора — на своём месте по остатку (при равенстве — по имени); шлюз в счёт не идёт: у
+    администратора 0 из 1, профиль с одним шлюзом в составе записи не получает."""
     monkeypatch.setattr(paging, "_pages", {})
-    members = [_member(1, ADM, False), _member(2, 3, True), _member(3, 4, False), _member(4, 4, False),
-               _member(5, 5, True), _member(6, 5, False)]
+    members = [_member(1, ADM, False), _member(7, ADM, True, gateway=True), _member(2, 3, True), _member(3, 4, False),
+               _member(4, 4, False), _member(5, 5, True), _member(6, 5, False), _member(8, 6, False, gateway=True)]
     async with entry(sockdir, admin(UID)) as s:
-        _people(s, [_profile(ADM, admin_=True), _profile(3), _profile(4), _profile(5)])
+        _people(s, [_profile(ADM, admin_=True), _profile(3), _profile(4), _profile(5), _profile(6)])
         s.agent.module("migration", _narrow(migration_api.Api, "state", "members")).answer(
             "state", MigrationState(stage="running", window=None)).answer("members", members)
         await _restart(s)
         text, _ = await _press(s, _dp(s), Menu(action="migration").pack())
-        assert re.findall(r"(P\d{3})(?:</a>)?:", text) == ["P004", "P005", "P003"]
-        assert re.findall(r"start=migration-(\d+)", text) == ["4", "5"]
+        assert re.findall(r"(P\d{3})(?:</a>)?:", text) == ["P004", "P002", "P005", "P003"]
+        assert re.findall(r"start=migration-(\d+)", text) == ["4", "2", "5"]
+        assert re.findall(r"P002</a>: (\d+) из (\d+) ", text) == [("0", "1")]
+
+
+async def test_only_gateways_in_the_move_is_nobody_to_move(sockdir, monkeypatch):
+    monkeypatch.setattr(paging, "_pages", {})
+    async with entry(sockdir, admin(UID)) as s:
+        _people(s, [_profile(ADM, admin_=True)])
+        s.agent.module("migration", _narrow(migration_api.Api, "state", "members")).answer(
+            "state", MigrationState(stage="running", window=None)).answer(
+            "members", [_member(7, ADM, False, gateway=True)])
+        await _restart(s)
+        text, _ = await _press(s, _dp(s), Menu(action="migration").pack())
+        assert text.endswith(migration_words.EMPTY)
 
 
 async def test_nobody_in_the_move_is_said(sockdir, monkeypatch):
@@ -252,12 +277,26 @@ async def test_a_member_device_gone_between_reads_has_no_row(sockdir, monkeypatc
             "members", [_member(1, 3, True), _member(2, 3, False)]).answer("progress", Progress(
                 profiles_done=0, profiles_total=1, devices_done=1, devices_total=2, gateways_done=0, gateways_total=0,
                 moved=1, complete=False))
-        fake = s.agent.module("devices", _narrow(devices_api.Api, "get"))
-        fake.answer_with("get", lambda device: _device(1))
+        _devices(s, {1: _device(1)})
         await _restart(s)
         dp = _dp(s)
         text, data = await _press(s, dp, ClientCB(action="mig", client_id=3).pack())
-        assert text.count("D001") == 2 and data == [Menu(action="migration").pack()]
+        assert re.findall(r"D\d{3}", text) == ["D001"] and data == [Menu(action="migration").pack()]
+
+
+async def test_the_move_of_a_profile_lists_no_gateway_beyond_its_count(sockdir, monkeypatch):
+    monkeypatch.setattr(paging, "_pages", {})
+    async with entry(sockdir, admin(UID)) as s:
+        _people(s, [_profile(ADM, admin_=True)])
+        s.agent.module("migration", _narrow(migration_api.Api, "members", "progress")).answer(
+            "members", [_member(1, ADM, False), _member(7, ADM, True, gateway=True)]).answer("progress", Progress(
+                profiles_done=0, profiles_total=1, devices_done=0, devices_total=1, gateways_done=1, gateways_total=1,
+                moved=0, complete=False))
+        s.agent.module("devices", _narrow(devices_api.Api, "get")).answer_with(
+            "get", lambda device: _device(device, profile=ADM))
+        await _restart(s)
+        text, _ = await _press(s, _dp(s), ClientCB(action="mig", client_id=ADM).pack())
+        assert "D001" in text and "D007" not in text
 
 
 # ── «📶 Онлайн» ──────────────────────────────────────────────────────────────
@@ -266,13 +305,7 @@ def _online(s: Any, rows: list[Online], devices: dict[int, Device]) -> None:
     s.agent.module("traffic", _narrow(traffic_api.Api, "online")).answer("online", rows)
     s.agent.module("slots", _narrow(slots_api.Api, "list", "links")).answer("list", []).answer("links", [])
     s.agent.module("health", _narrow(health_api.Api, "resources")).answer("resources", None)
-
-    def get(device: int) -> Device:
-        if device not in devices:
-            from awgbot.proto.errors import ApiError
-            raise ApiError("failed", {"why": NO_DEVICE})
-        return devices[device]
-    s.agent.module("devices", _narrow(devices_api.Api, "get")).answer_with("get", get)
+    _devices(s, devices)
 
 
 async def test_online_names_a_device_without_a_profile_and_drops_one_gone_between_reads(sockdir, monkeypatch):
