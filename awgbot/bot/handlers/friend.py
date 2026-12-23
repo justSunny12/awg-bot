@@ -30,8 +30,9 @@ from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import OwnerTerms
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import DeviceUsage
+from awgbot.bot import reads
 from awgbot.bot.agent import Link
-from awgbot.bot.handlers.client.main import party_owner, rf_state
+from awgbot.bot.handlers.client.main import rf_state
 from awgbot.bot.keyboards import friend as kb
 from awgbot.proto.errors import RemoteError
 from awgbot.render.panel import client as client_words
@@ -98,7 +99,7 @@ async def render(*, who: Who, link: Link, port: Any, **_: Any) -> tuple[str, Inl
     rf = rf_state(subject)
     # «не мерили» — ещё не «лежит»: красная строка только по замеру
     text = words.main_text(who.name, client_words.server_line(alive.ok is not False, rf), closed,
-                           party_owner(held[0].owner), words.status_only(pause, terms.status == "expired"),
+                           reads.person(held[0].owner), words.status_only(pause, terms.status == "expired"),
                            _usage(username, held, usage))
     return text, kb.holder_main(has_devices=True, rf_visible=bool(rf), profile=holder)
 

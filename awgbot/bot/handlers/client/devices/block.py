@@ -20,12 +20,11 @@ from aiogram.types import CallbackQuery
 from awgbot.agent.access.model import Who
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.devices.model import NO_DEVICE, Device, Parties
-from awgbot.bot import dialog, errors, outcome, show
+from awgbot.bot import dialog, errors, outcome, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import BlockCB
 from awgbot.bot.devices import issue, read
 from awgbot.bot.handlers.client.devices import card, common
-from awgbot.bot.handlers.client.main import party_owner
 from awgbot.bot.keyboards.devices import block as kb
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -52,7 +51,7 @@ async def on_ask(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext, w
         return
     await state.clear()
     await dialog.opened(state, KIND, n)
-    owner = party_owner(parties.owner) if whose == "held" else None
+    owner = reads.person(parties.owner) if whose == "held" else None
     await show.edit(cb, db, words.ask(issue.title(d), owner), kb.ask_kb(n, common.card_cb(who, n)))
     await cb.answer()
 

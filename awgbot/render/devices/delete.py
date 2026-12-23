@@ -9,16 +9,17 @@ from __future__ import annotations
 from html import escape
 from typing import Literal
 
-from awgbot.render.devices.terms import CUT_OFF, person
-from awgbot.render.panel.client import Owner
+from awgbot.render import person
+from awgbot.render.devices.terms import CUT_OFF
+from awgbot.render.person import Person
 
 Whose = Literal["own", "only", "lent", "held", "held_only"]
 
 
-def ask(name: str, whose: Whose, other: Owner | None) -> str:
+def ask(name: str, whose: Whose, other: Person | None) -> str:
     """`other` — держатель своего переданного или владелец устройства от друга."""
     n = escape(name)
-    who = person(other) if other is not None else ""
+    who = person.link(other) if other is not None else ""
     if whose == "only":
         return f"⚠️ Удалить устройство «{n}»? Оно у тебя единственное\n{CUT_OFF}, и добавить новое будет нечем"
     if whose == "held_only":

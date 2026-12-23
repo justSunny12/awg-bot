@@ -1,5 +1,5 @@
 """reads.py — чтения агента, общие для разделов бота: обход страниц списка курсором, ответы пачки чтений, все
-устройства профиля и привязка Telegram участника.
+устройства профиля, привязка Telegram участника и сам он — человеком на экране.
 
 Общие по природе, а не по первому разделу: страница списка — тип провода (`proto.types.Page`), привязка — поле
 договора участника; их берут и главная пользователя, и разделы администратора.
@@ -14,13 +14,14 @@ from __future__ import annotations
 from typing import Any, AsyncIterator, Awaitable, Callable, Final, Sequence, TypeVar
 
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import Device
+from awgbot.agent.devices.model import Device, Party
 from awgbot.bot.agent import Link
 from awgbot.bot.errors import why
 from awgbot.proto.client import Call
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.frame import MAX_BATCH
 from awgbot.proto.types import Page
+from awgbot.render.person import Person
 
 TELEGRAM: Final = "telegram"          # поставщик привязки Telegram в договоре участника
 PAGE: Final = 200                     # страница списков агента (`users.list`, `devices.list`): наибольшая по договору
@@ -68,4 +69,12 @@ def telegram_of(bindings: Sequence[Any]) -> Any | None:
     return next((b for b in bindings if b.provider == TELEGRAM), None)
 
 
-__all__ = ["PAGE", "TELEGRAM", "batch_ok", "batched", "devices_all", "pages", "telegram_of"]
+def person(party: Party) -> Person:
+    """Сторона передачи для ссылки на человека: подпись его аккаунта Telegram, иначе имя профиля."""
+    chat = telegram_of(party.bindings)
+    if chat is None:
+        return Person(party.name, "", "")
+    return Person(chat.label or party.name, chat.subject, chat.handle)
+
+
+__all__ = ["PAGE", "TELEGRAM", "batch_ok", "batched", "devices_all", "pages", "person", "telegram_of"]

@@ -15,10 +15,10 @@ from html import escape
 from typing import AbstractSet, Final
 
 from awgbot.proto.types import Moment
+from awgbot.render import person
 from awgbot.render.clock import Clock
-from awgbot.render.devices.terms import person
 from awgbot.render.issue import UNMANAGED_LINE
-from awgbot.render.panel.client import Owner
+from awgbot.render.person import Person
 from awgbot.render.units import amount, unit_for, volume
 
 NAME: Final = "✏️ Имя"
@@ -118,15 +118,15 @@ def own(clock: Clock, f: Facts) -> str:
                   "" if f.keyed else UNMANAGED_LINE)
 
 
-def lent(clock: Clock, f: Facts, holder: Owner) -> str:
+def lent(clock: Clock, f: Facts, holder: Person) -> str:
     """Своё устройство, переданное другу: им управляет держатель, его блокировка — «профилем …»."""
-    by = f"профилем {person(holder)}"
+    by = f"профилем {person.link(holder)}"
     return _lines(_head(f, f" · управляется {by}"), _state(clock, f), _blocked(f, by))
 
 
-def held(clock: Clock, f: Facts, owner: Owner) -> str:
+def held(clock: Clock, f: Facts, owner: Person) -> str:
     """Устройство от друга у держателя: предел профиля — владельца, по имени."""
-    return _lines(_head(f, f" · от профиля {person(owner)}"), _state(clock, f, owner.name), _blocked(f, BY_ME))
+    return _lines(_head(f, f" · от профиля {person.link(owner)}"), _state(clock, f, owner.name), _blocked(f, BY_ME))
 
 
 __all__ = ["BY_ME", "Facts", "NAME", "NOT_BLOCKED", "PENDING_LINE", "REINVITE", "TRAFFIC", "TRANSFER", "UNBLOCKED",

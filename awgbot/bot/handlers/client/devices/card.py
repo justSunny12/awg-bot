@@ -19,12 +19,11 @@ from aiogram.types import CallbackQuery
 from awgbot.agent.access.model import Who
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.blocks.model import Blocked
-from awgbot.bot import outcome, screens, show
+from awgbot.bot import outcome, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import BlockCB, DeviceCB, FriendCB
 from awgbot.bot.devices import issue, read
 from awgbot.bot.handlers.client.devices import common
-from awgbot.bot.handlers.client.main import party_owner
 from awgbot.bot.keyboards.devices import card as kb
 from awgbot.bot.middleware import CLIENT, INVITED
 from awgbot.bot.store import Db
@@ -55,8 +54,8 @@ async def parts(link: Link, clock: Clock, who: Who, n: int) -> screens.Parts:
     if whose == "own":
         return words.own(clock, f), kb.own_kb(n, keyed=d.keyed, handover=d.handover, unblock=mine)
     if whose == "lent" and s.parties.holder is not None:
-        return words.lent(clock, f, party_owner(s.parties.holder)), kb.lent_kb(n)
-    return (words.held(clock, f, party_owner(s.parties.owner)),
+        return words.lent(clock, f, reads.person(s.parties.holder)), kb.lent_kb(n)
+    return (words.held(clock, f, reads.person(s.parties.owner)),
             kb.held_kb(n, common.gen_row(who, n), unblock=mine, back=common.list_cb(who)))
 
 

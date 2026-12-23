@@ -20,12 +20,11 @@ from aiogram.types import CallbackQuery
 from awgbot.agent.access.model import Who
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device, Held, Parties, Seat
-from awgbot.bot import dialog, outcome, show
+from awgbot.bot import dialog, outcome, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import DelDeviceCB
 from awgbot.bot.devices import issue, read
 from awgbot.bot.handlers.client.devices import common, listing
-from awgbot.bot.handlers.client.main import party_owner
 from awgbot.bot.keyboards.devices import delete as kb
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -75,7 +74,7 @@ async def on_ask(cb: CallbackQuery, callback_data: DelDeviceCB, state: FSMContex
     await state.clear()
     await dialog.opened(state, KIND, n)
     await state.update_data({NAME: name, FREE: _free(whose, seat)})
-    await show.edit(cb, db, words.ask(name, whose, None if other is None else party_owner(other)),
+    await show.edit(cb, db, words.ask(name, whose, None if other is None else reads.person(other)),
                     kb.ask_kb(n, common.card_cb(who, n)))
     await cb.answer()
 

@@ -20,14 +20,13 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import GATEWAY, NO_DEVICE, Device, Parties
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import DeviceUsage
-from awgbot.bot import errors, links, reads, show, ui
+from awgbot.bot import links, reads, show, ui
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import DeviceCB, FriendCB, Menu
 from awgbot.bot.devices import issue, read
 from awgbot.bot.keyboards import issue as issue_kb
 from awgbot.bot.keyboards.invite import invite_kb
 from awgbot.bot.middleware import CLIENT
-from awgbot.proto.errors import RemoteError
 from awgbot.render import issue as issue_words
 from awgbot.render.devices import invite as invite_words
 from awgbot.render.devices import terms

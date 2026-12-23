@@ -8,10 +8,10 @@ from __future__ import annotations
 
 from typing import Final, Literal
 
-from awgbot.render import links
-from awgbot.render.panel.client import Owner
+from awgbot.render import links, person
+from awgbot.render.person import Person
 from awgbot.render.screen import head
-from awgbot.render.textfmt.base import _e, deep_link, tg_link, used_of_limit
+from awgbot.render.textfmt.base import _e, deep_link, used_of_limit
 from awgbot.render.units import volume
 
 NO_DEVICES_HINT: Final = "Попроси у друга новое приглашение и открой ссылку из него"
@@ -32,10 +32,6 @@ _CLOSED: Final[dict[str, str]] = {
 def greeting(device_name: str) -> str:
     """Первый экран после принятого кода передачи — сразу выбор платформы, как у пользователя."""
     return f"🎉 Тебе передали устройство «{_e(device_name)}». Где будешь его настраивать?"
-
-
-def owner_link(owner: Owner) -> str:
-    return tg_link(owner.name, owner.tg_id, owner.handle)
 
 
 def empty_main(name: str) -> str:
@@ -59,9 +55,9 @@ def usage_line(bot_username: str, device: int, name: str, used: int, limit: int)
     return f"📊 {deep_link(bot_username, f'{links.DEV}-{device}', name)}: {value}"
 
 
-def main_text(name: str, server: str, closed: Closed, owner: Owner, status: str, usage: list[str]) -> str:
+def main_text(name: str, server: str, closed: Closed, owner: Person, status: str, usage: list[str]) -> str:
     """Главная: имя, пустая строка, сервер; почему доступа нет; подписка владельца; расход по устройствам."""
-    who = owner_link(owner)
+    who = person.link(owner)
     lines = [head(f"👋 {_e(name)}"), "", server]
     if closed:
         lines.append(_CLOSED[closed].format(who=who))
@@ -70,5 +66,5 @@ def main_text(name: str, server: str, closed: Closed, owner: Owner, status: str,
     return "\n".join(lines)
 
 
-__all__ = ["Closed", "NO_DEVICES_HINT", "empty_main", "greeting", "main_text", "owner_link", "status_only",
+__all__ = ["Closed", "NO_DEVICES_HINT", "empty_main", "greeting", "main_text", "status_only",
            "usage_line"]

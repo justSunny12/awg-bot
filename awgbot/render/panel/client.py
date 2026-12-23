@@ -6,7 +6,6 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Final, Literal
 
 from awgbot.proto.types import Moment
@@ -36,14 +35,6 @@ HELP_SKIP: Final = "✅ Настрою сам"
 # почему доступа нет — от самой сильной причины; истёкшую подписку говорит её же строка
 Closed = Literal["", "admin", "traffic", "paused"]
 Rf = Literal["", "off", "down", "up"]    # доступ через шлюзы глазами профиля; пусто — профилю не выдан
-
-
-@dataclass(frozen=True)
-class Owner:
-    """Владелец переданного устройства на экране держателя: имя, номер в Telegram и короткое имя."""
-    name: str
-    tg_id: str
-    handle: str
 
 
 def server_line(ok: bool, rf: Rf) -> str:
@@ -125,6 +116,6 @@ def main_text(name: str, server: str, subscription: str, access: str, traffic: s
 
 
 __all__ = ["Closed", "DEVICES", "HELP", "HELP_ANDROID", "HELP_APPLE", "HELP_MAC", "HELP_SKIP", "HELP_WINDOWS",
-           "HELD_DEVICES", "HELD_EMPTY", "Owner", "RF_BUTTON", "RF_NAME", "Rf", "SUBSCRIPTION", "SUB_PAYLOAD",
+           "HELD_DEVICES", "HELD_EMPTY", "RF_BUTTON", "RF_NAME", "Rf", "SUBSCRIPTION", "SUB_PAYLOAD",
            "access_line", "devices_short", "held_row", "held_tail", "main_text", "server_line", "subscription_line",
            "traffic_line"]

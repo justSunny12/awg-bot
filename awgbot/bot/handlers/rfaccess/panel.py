@@ -27,14 +27,13 @@ from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import RoutingCB
 from awgbot.bot.devices import read
 from awgbot.bot.handlers import pick
-from awgbot.bot.handlers.client.main import party_owner
 from awgbot.bot.handlers.rfaccess import common
 from awgbot.bot.keyboards.rfaccess import panel as kb
 from awgbot.bot.middleware import ADMIN, CLIENT, INVITED
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
-from awgbot.render.panel.holder import owner_link
+from awgbot.render import person
 from awgbot.render.rfaccess import panel as words
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 from awgbot.render.textfmt.base import profile_link
@@ -93,13 +92,13 @@ async def parts(link: Link, port: Any, who: Who, role: str, profile: int, place:
         # имя — ссылкой на карточку; у профиля администратора карточки нет
         head = words.Head(profile=profile_link(str(owner.name), profile, username, admin=bool(owner.admin)))
     elif held and len({row.owner.profile for row in held}) == 1:
-        head = words.Head(donor=owner_link(party_owner(held[0].owner)))
+        head = words.Head(donor=person.link(reads.person(held[0].owner)))
     saved = _saved(subject)
     devices = await _devices(link, list(saved), {int(row.device.id): row.device for row in held})
     rows = [(i, words.device_label(str(devices[i].name), devices[i].foreign)) for i in saved if i in devices]
     marks = await pick.load(state, common.scope(profile), saved)
     facts = words.Facts(on=int(subject.on), total=int(subject.total), up=subject.state == "up", domains=got[1],
-                        lent=[(str(row.device.name), owner_link(party_owner(row.holder))) for row in lent])
+                        lent=[(str(row.device.name), person.link(reads.person(row.holder))) for row in lent])
     return words.text(head, facts), kb.panel_kb(
         profile, rows, marks, dirty=bool(pick.changed(marks, saved)), n_domains=len(got[1]), locked=_locked(subject, role),
         back=common.back(who, role, profile), page=paging.page_of(place, kb.SCREEN, profile))

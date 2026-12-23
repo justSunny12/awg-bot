@@ -28,7 +28,6 @@ from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import FriendCB, Menu
 from awgbot.bot.devices import read
 from awgbot.bot.handlers.client.devices import common
-from awgbot.bot.handlers.client.main import party_owner
 from awgbot.bot.keyboards import device_row
 from awgbot.bot.keyboards.devices import listing as kb
 from awgbot.bot.middleware import CLIENT, INVITED
@@ -42,14 +41,14 @@ async def _held_items(link: Link, holder: int, held: list[Held], *, whose: bool)
     """Ряды переданного; `whose` — с владельцем на кнопке: у пользователя они рядом со своими, у гостя все от одного
     владельца, и он назван в шапке."""
     usage, closures = await read.held_state(link, holder, held)
-    names = {int(h.device.id): party_owner(h.owner).name for h in held}
+    names = {int(h.device.id): reads.person(h.owner).name for h in held}
     rows = device_row.ordered(device_row.rows([h.device for h in held], usage, closures, []))
     return [(words.held_row(r.label, names[r.device]) if whose else r.label, r.device) for r in rows]
 
 
 def _owner(held: list[Held]) -> Any:
     """Владелец переданного, если он один (по профилю: одинаковые имена — ещё не один человек)."""
-    return party_owner(held[0].owner) if len({int(h.owner.profile) for h in held}) == 1 else None
+    return reads.person(held[0].owner) if len({int(h.owner.profile) for h in held}) == 1 else None
 
 
 async def _mine(link: Link, who: Who, place: Place | None, keep_empty: bool) -> screens.Parts | None:

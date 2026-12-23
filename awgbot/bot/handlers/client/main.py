@@ -16,7 +16,7 @@ from awgbot.agent.access.model import Who
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.blocks.model import Closure
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import Held, Party, Seat
+from awgbot.agent.devices.model import Held, Seat
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Alive
 from awgbot.agent.routing import api as routing_api
@@ -25,7 +25,7 @@ from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Sub
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Usage
-from awgbot.bot import lists, reads
+from awgbot.bot import lists
 from awgbot.bot.agent import Link
 from awgbot.bot.keyboards import client as kb
 from awgbot.bot.middleware import CLIENT
@@ -35,15 +35,6 @@ from awgbot.render import links
 from awgbot.render.clock import Clock
 from awgbot.render.panel import client as words
 from awgbot.render.screen import head
-
-
-def party_owner(party: Party) -> words.Owner:
-    """Владелец переданного устройства для ссылки на человека: подпись его аккаунта Telegram, иначе имя
-    профиля (общее с главной держателя)."""
-    chat = reads.telegram_of(party.bindings)
-    if chat is None:
-        return words.Owner(party.name, "", "")
-    return words.Owner(chat.label or party.name, chat.subject, chat.handle)
 
 
 async def _held_list(ref: int, key: str, chat: int, *, who: Who, link: Link, **_: Any) -> lists.View | None:
@@ -120,4 +111,4 @@ async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> 
     return text, markup
 
 
-__all__ = ["closed_by", "party_owner", "render", "rf_state"]
+__all__ = ["closed_by", "render", "rf_state"]
