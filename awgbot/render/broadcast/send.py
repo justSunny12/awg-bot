@@ -9,12 +9,20 @@ from awgbot.render.units import plural_ru
 from awgbot.render.words import days as days_word
 
 SENDING: Final = "📢 Рассылаю объявление…"
+CHANGED: Final = "Черновик изменился — дождись нового превью"
+# начислены ли дни, неизвестно; рассылки не было наверняка
+UNSURE: Final = "⚠️ Объявление не отправлено: ответа нет в срок. Начислены ли дни, неизвестно — проверь сроки в карточках"
 SENDING_TOAST: Final = "Рассылаю…"
 NOTHING: Final = "Нечего отправлять."
 COOLDOWN: Final = "Только что уже отправляли — подожди немного."
 AUDIENCE_TITLE: Final = "📢 Адресаты рассылки"
 UNDELIVERED_TITLE: Final = "⚠️ Не доставлено"
 UNDELIVERED_SHOWN: Final = 3               # недоставленных поимённо; дальше — «и ещё N»
+
+
+def sending(days: int | None) -> str:
+    """Ход рассылки; с продлением — и то, что дни уже начислены."""
+    return SENDING if days is None else f"{SENDING}\nПодписка уже продлена на {days_word(days)}"
 
 
 def too_long(actual: int, limit: int) -> str:
@@ -76,5 +84,5 @@ def tail(n: int, bot: str, param: str) -> str:
     return more_link(n, bot, param) if param else ""
 
 
-__all__ = ["AUDIENCE_TITLE", "COOLDOWN", "NOTHING", "SENDING", "SENDING_TOAST", "UNDELIVERED_SHOWN",
-           "UNDELIVERED_TITLE", "failed_rows", "owner_rows", "report", "rest", "tail", "too_long"]
+__all__ = ["AUDIENCE_TITLE", "CHANGED", "COOLDOWN", "NOTHING", "SENDING", "SENDING_TOAST", "UNDELIVERED_SHOWN",
+           "UNDELIVERED_TITLE", "UNSURE", "failed_rows", "owner_rows", "report", "rest", "sending", "tail", "too_long"]

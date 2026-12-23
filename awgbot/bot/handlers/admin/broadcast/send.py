@@ -15,7 +15,12 @@
 адресат в отчёте недоставленным. Отправка — через `tg/send` в едином темпе процесса: иначе 429 рассылки остановил бы
 доставку уведомлений всем. Пауза Telegram дольше той, что `tg/send` ждёт на месте, — адресат уходит в конец рассылки,
 там после своей паузы — один повтор; то же — со сбоем сети, со своим отступом: без повтора короткий обрыв записал бы
-людей в «заблокировали бота».
+людей в «заблокировали бота». Запрос, на который ответа не было, мог и дойти: второе объявление человеку лучше, чем ни
+одного (так же решает `tg.persist`). Канал лёг совсем (`DOWN_AFTER` отказов сети подряд) — остаток не ждёт по одному.
+
+После начисления рассылка доводится до отчёта при любом сбое: правка «Рассылаю…» и главная не роняют обработчик, отчёт
+шлётся с повторами. «Рассылаю…» с продлением говорит, что дни уже начислены: перезапуск бота посреди рассылки оставит в
+чате её, и повтор начислил бы их снова.
 
 Отчёт — только факт доставки: без картинок превью становится чистым текстом объявления (след), отчёт — следующим
 сообщением; с картинками след — альбом-превью, отчётом становится блок подтверждения. Главная — следующим сообщением.
@@ -23,6 +28,8 @@
 """
 from __future__ import annotations
 
+import logging
+from collections.abc import Awaitable
 from datetime import datetime
 from typing import Any, Final, Sequence
 
@@ -48,7 +55,10 @@ from awgbot.render.broadcast import send as words
 from awgbot.render.broadcast.announcement import Row
 from awgbot.render.clock import Clock
 
+log = logging.getLogger("awgbot.bot.broadcast")
+
 COOLDOWN_S: Final = 30
+DOWN_AFTER: Final = 3                  # отказов сети подряд — Telegram недоступен, а не один чат
 _last: dict[tuple[int, ...], datetime] = {}            # выборка → когда уходила
 
 
@@ -68,23 +78,37 @@ async def deliver(bot: Bot, places: dict[int, tuple[Place, ...] | None], texts: 
     """Разослать каждому участнику (`texts` — его текст) во все его чаты; ответ — кому доставлено хоть в один."""
     pace = tg_pace.of(bot)
     done: set[int] = set()
-    late: list[tuple[float, int, Place]] = []
     backoff = tg_pace.Backoff()
-    for who, text in texts.items():
-        for place in places.get(who) or ():
-            sent = await _one(bot, place, text, photos, pace)
-            if sent.outcome in ("later", "network"):
-                late.append((backoff.after(sent), who, place))
-            elif sent.done:
-                done.add(who)
-    slept = 0.0
-    for wait, who, place in sorted(late, key=lambda x: x[0]):
-        if wait > slept:
-            await pace.sleep(wait - slept)
-            slept = wait
-        if (await _one(bot, place, texts[who], photos, pace)).done:
+    late: list[tuple[float, int, Place]] = []              # (когда повторить, кому, куда)
+    for due, who, place, sent in await _round(bot, pace, [(0.0, w, p) for w in texts for p in places.get(w) or ()],
+                                              texts, photos, backoff):
+        if sent is None or sent.outcome in ("later", "network"):
+            late.append((due, who, place))
+        elif sent.done:
+            done.add(who)
+    for _due, who, _place, sent in await _round(bot, pace, sorted(late, key=lambda x: x[0]), texts, photos, backoff):
+        if sent is not None and sent.done:
             done.add(who)
     return done
+
+
+async def _round(bot: Bot, pace: tg_pace.Pace, queue: Sequence[tuple[float, int, Place]], texts: dict[int, str],
+                 photos: Sequence[str], backoff: tg_pace.Backoff) -> list[tuple[float, int, Place, tg.Sent | None]]:
+    """Один проход по адресатам, каждому — не раньше его срока; ответ — исход и срок повтора. Сеть отказала
+    `DOWN_AFTER` раз подряд — остаток прохода без запросов (`None`), срок повтора — общий."""
+    out: list[tuple[float, int, Place, tg.Sent | None]] = []
+    row, again = 0, 0.0
+    for due, who, place in queue:
+        if row >= DOWN_AFTER:
+            out.append((again, who, place, None))
+            continue
+        if due > pace.clock():
+            await pace.sleep(due - pace.clock())
+        sent = await _one(bot, place, texts[who], photos, pace)
+        row = row + 1 if sent.outcome == "network" else 0
+        again = pace.clock() + backoff.after(sent)
+        out.append((again, who, place, sent))
+    return out
 
 
 def _texts(recipients: Sequence[Recipient], text: str, clock: Clock, days: int | None,
@@ -134,6 +158,11 @@ async def on_send(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) -> 
         await state.clear()
         await cb.answer(words.NOTHING, show_alert=True)
         return
+    if not got.get(common.FRESH):
+        # кусок пришёл после превью: ушло бы то, чего человек в превью не видел
+        await dialog.reopen(state, got, common.KIND)
+        await cb.answer(words.CHANGED, show_alert=True)
+        return
     limit = notice.limit(bool(photos), ext)
     length = int(got.get(common.TEXT_LEN) or 0) if text else 0
     sel = tuple(sorted(picked))
@@ -163,10 +192,12 @@ async def on_send(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) -> 
         # начислено или нет — неизвестно: рассылки нет, черновик закрыт, экран — главная заново
         await state.clear()
         await show.cleanup_content(bot, db, place, keep=mid)
-        await errors.say(cb, unsure)
+        await cb.answer()
         shown = await common.main(data, place, db=db)
         if shown is not None:
-            await show.edit_nav(cb, db, *shown)
+            await show.edit_nav(cb, db, *shown, note=words.UNSURE)
+        else:
+            await show.edit(cb, db, words.UNSURE, None)
         return
     await state.clear()
     await cb.answer(words.SENDING_TOAST)
@@ -178,19 +209,30 @@ async def on_send(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) -> 
         await _main(cb, db, data, place, mid)
         return
     _last[sel] = clock.now
-    await show.edit(cb, db, words.SENDING, None)
+    await _calm(show.edit(cb, db, words.sending(days), None))
     plan = added.plan if added is not None else []
     done = await deliver(bot, places, _texts(recipients, text, clock, days, plan), photos)
     name = dict(owners)
     unlimited = [(int(e.profile), name[int(e.profile)]) for e in plan if e.unlimited and int(e.profile) in name]
     report = await _report(db, links.bot_name(data.get("port")), place.chat, clock, owners, recipients, done, days,
                            unlimited)
-    if photos:
-        await show.edit(cb, db, report, hide_only())
-    elif isinstance(cb.message, Message):
-        await show.edit(cb, db, notice.body(notice.HEADER_MASK, text) if ext else text, None)
-        await cb.message.answer(report, reply_markup=hide_only(), link_preview_options=show.NO_PREVIEW)
-    await _main(cb, db, data, place, mid)
+    if not photos:
+        await _calm(show.edit(cb, db, notice.body(notice.HEADER_MASK, text) if ext else text, None))
+    elif await _calm(show.edit(cb, db, report, hide_only())):
+        report = ""
+    if report:
+        await tg.persist(bot, place, report, hide_only(), pace=tg_pace.of(bot))
+    await _calm(_main(cb, db, data, place, mid))
+
+
+async def _calm(step: Awaitable[None]) -> bool:
+    """Шаг показа после начисления: сбой — строкой журнала, рассылка и отчёт идут дальше."""
+    try:
+        await step
+        return True
+    except Exception as e:                                 # noqa: BLE001 — дни начислены, отчёт важнее вида
+        log.warning("объявление: показ хода не удался (%s)", type(e).__name__)
+        return False
 
 
 async def _main(cb: CallbackQuery, db: Db, data: dict[str, Any], place: Place, mid: int) -> None:

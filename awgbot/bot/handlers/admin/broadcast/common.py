@@ -36,6 +36,7 @@ TEXT_LEN: Final = "text_len"           # видимых знаков текст�
 PHOTOS: Final = "photos"               # номера файлов картинок
 DROPPED: Final = "dropped"             # картинок сверх альбома, не принятых с прошлого превью
 SHOWN: Final = "shown"                 # превью на экране (альбом, блок или отказ): следующее превью удаляет его
+FRESH: Final = "fresh"                 # превью на экране — нынешнего черновика; кусок, присланный после, его снимает
 ALBUM: Final = "album"                 # альбом-превью: после рассылки он остаётся следом
 DAYS_MAX: Final = 365                  # своё число дней продления
 SETTLE_S: Final = 1.5                  # пауза перед превью после картинки
@@ -120,11 +121,18 @@ def render_later(chat: int, job: Coroutine[Any, Any, None]) -> None:
     _renders[int(chat)] = task
 
 
-def pending(chat: int) -> asyncio.Task[None] | None:
-    """Ожидающее превью чата — тесты ждут его, а не часы."""
-    return _renders.get(int(chat))
+async def settle() -> None:
+    """Дождаться хвоста пачки альбома."""
+    await asyncio.sleep(SETTLE_S)
 
 
-__all__ = ["ALBUM", "DAYS", "DAYS_MAX", "DROPPED", "EXT", "KIND", "PHOTOS", "PICKED", "SETTLE_S", "SHOWN", "TEXT",
-           "TEXT_LEN", "active", "cancel_render", "chosen", "lock", "main", "owners", "pending", "people", "picked",
-           "render_later", "rows", "subscription", "users"]
+def started(chat: int) -> None:
+    """Пауза кончилась, превью собирается: отменять его больше нельзя — отмена между ответом Telegram и записью номеров
+    оставила бы в чате альбом, которого никто не уберёт. Следующее превью дождётся замка и заменит это."""
+    if _renders.get(int(chat)) is asyncio.current_task():
+        del _renders[int(chat)]
+
+
+__all__ = ["ALBUM", "DAYS", "DAYS_MAX", "DROPPED", "EXT", "FRESH", "KIND", "PHOTOS", "PICKED", "SETTLE_S", "SHOWN", "TEXT",
+           "TEXT_LEN", "active", "cancel_render", "chosen", "lock", "main", "owners", "people", "picked",
+           "render_later", "rows", "settle", "started", "subscription", "users"]
