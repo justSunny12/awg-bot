@@ -28,8 +28,11 @@ from awgbot.proto.types import Moment
 from . import expiry, snaps
 from .db import Db
 
-# данные кнопки «Скрыть»: у кнопки нет полей, данные — один префикс
+# данные кнопки «Скрыть»: у кнопки нет полей, данные — один префикс; `KEEP_CB` — у сообщения, которое остаётся
+# в чате, когда кнопка отжила
 HIDE_CB = "hd"
+KEEP_CB = "hdk"
+HIDES = frozenset({HIDE_CB, KEEP_CB})
 
 _COLS = "chat_id, message_id, sent, kb, keys, html, note, cap, upd"
 
@@ -68,12 +71,17 @@ def _buttons(kb: str | None) -> list[dict[str, object]]:
 
 def kb_has_hide(kb: str | None) -> bool:
     """В клавиатуре есть «Скрыть»."""
-    return any(str(b.get("callback_data") or "") == HIDE_CB for b in _buttons(kb))
+    return any(str(b.get("callback_data") or "") in HIDES for b in _buttons(kb))
+
+
+def kb_keeps(kb: str | None) -> bool:
+    """«Скрыть» — у сообщения, которое такт не удаляет."""
+    return any(str(b.get("callback_data") or "") == KEEP_CB for b in _buttons(kb))
 
 
 def kb_has_action(kb: str | None) -> bool:
     """В клавиатуре есть кнопки кроме «Скрыть» (живое меню, «⏱ Продлить» и т. п.)."""
-    return any(str(b.get("callback_data") or "") != HIDE_CB for b in _buttons(kb))
+    return any(str(b.get("callback_data") or "") not in HIDES for b in _buttons(kb))
 
 
 def _row(r: tuple[Any, ...]) -> Msg:

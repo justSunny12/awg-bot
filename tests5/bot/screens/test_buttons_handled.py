@@ -24,6 +24,7 @@ from awgbot.bot import routers
 from awgbot.bot.callbacks import Menu
 from awgbot.bot.filters import RoleFilter
 from awgbot.bot.middleware import ADMIN, CLIENT, INVITED
+from awgbot.bot.store.msgs import HIDES
 from tests5.bot.screens.kit import catalog, scenarios
 from tests5.bot.screens.kit.shots import PEERS
 from tests5.bot.screens.kit.unhandled import listed
@@ -87,7 +88,7 @@ async def unhandled() -> set[str]:
                 continue
             for to, calls in catalog.streams(block)[1].items():
                 for data in (m.group(1) for call in calls for line in call for m in _BUTTON.finditer(line)):
-                    if data == "hd" or data.startswith(_NOT_PRESSES) or (to, data) in seen:
+                    if data in HIDES or data.startswith(_NOT_PRESSES) or (to, data) in seen:
                         continue
                     seen.add((to, data))
                     if not await pressable(name, to, data, handlers):

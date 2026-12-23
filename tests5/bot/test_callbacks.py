@@ -46,6 +46,8 @@ SCHEMA: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "PageCB": ("pg", "|", ("screen", "ref", "page", "back")),
     "ListCB": ("ls", ":", ("kind", "ref", "key", "new")),
 }
+# классы, которых в выпущенном боте не было: на его эталонах их кнопок нет
+ADDED: dict[str, tuple[str, str, tuple[str, ...]]] = {"HideKeepCB": ("hdk", ":", ())}
 
 
 def _classes() -> dict[str, type[CallbackData]]:
@@ -62,9 +64,9 @@ def _by_prefix() -> dict[str, type[CallbackData]]:
 
 
 def test_the_classes_are_those_of_the_release_without_the_reserve():
-    assert set(_classes()) == set(SCHEMA)
+    assert set(_classes()) == set(SCHEMA) | set(ADDED)
     for name, cls in _classes().items():
-        prefix, sep, fields = SCHEMA[name]
+        prefix, sep, fields = {**SCHEMA, **ADDED}[name]
         assert (cls.__prefix__, cls.__separator__, tuple(cls.model_fields)) == (prefix, sep, fields), name
     assert not {"rsv", "pa"} & set(_by_prefix())
 
@@ -80,7 +82,7 @@ def test_the_snapshot_is_not_empty_and_has_no_reserve_lines():
     assert not [ln for ln in lines if ln.startswith(("rsv:", "pa:"))]
     # каждый класс, чьи кнопки есть на эталонах, представлен в снимке
     seen = {re.split(r"[:|]", ln, maxsplit=1)[0] for ln in lines}
-    assert seen == set(_by_prefix()) - {"ls"}
+    assert seen == set(_by_prefix()) - {"ls"} - {prefix for prefix, *_ in ADDED.values()}
 
 
 def test_every_button_of_the_release_parses_and_packs_back_byte_for_byte():

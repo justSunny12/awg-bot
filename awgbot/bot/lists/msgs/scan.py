@@ -4,7 +4,7 @@ Telegram).
 Ссылка на снимок в тексте — `<a href="https://t.me/<бот>?start=list-snap-<ключ>[-n]">подпись</a>` (параметр —
 грамматика `render/links.py`, ссылка — `render/textfmt` `deep_link`). Снятие ссылки — подпись остаётся текстом:
 видимое не меняется, HTML лишь короче. Клавиатура — JSON `InlineKeyboardMarkup`, как хранит запись; «Скрыть» —
-данные кнопки `hd`.
+данные кнопки `hd` или `hdk` (`store.msgs.HIDES`).
 """
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ from awgbot.bot.store import msgs, snaps
 from awgbot.render import links
 
 SNAP = "snap"                   # вид экрана «весь список» для снимка события
-HIDE_CB = msgs.HIDE_CB
 
 _LINK = re.compile(r'<a href="https://t\.me/[A-Za-z0-9_]+\?start=' + re.escape(links.build(SNAP))
                    + r"-(?P<key>[a-z0-9]{%d})(?:-n)?\">(?P<label>.*?)</a>" % snaps.KEY_LEN, re.S)
@@ -77,7 +76,7 @@ def without_hide(kb: str | None) -> str:
     for row in rows or []:
         if not isinstance(row, list):
             continue
-        left = [b for b in row if isinstance(b, dict) and str(b.get("callback_data") or "") != HIDE_CB]
+        left = [b for b in row if isinstance(b, dict) and str(b.get("callback_data") or "") not in msgs.HIDES]
         if left:
             kept.append(left)
     if not kept:
@@ -93,4 +92,4 @@ def has_action(kb: str | None) -> bool:
     return msgs.kb_has_action(kb)
 
 
-__all__ = ["HIDE_CB", "SNAP", "has_action", "has_hide", "kb_json", "keys", "markup_from", "strip", "without_hide"]
+__all__ = ["SNAP", "has_action", "has_hide", "kb_json", "keys", "markup_from", "strip", "without_hide"]

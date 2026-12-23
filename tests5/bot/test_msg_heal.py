@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from awgbot.bot.keyboards.common import hide_kept
 from awgbot.bot.lists.msgs import heal
 from awgbot.bot.place import Place
 from awgbot.bot.store import expiry, nav
@@ -326,6 +327,15 @@ async def test_an_aged_message_leaves_the_chat_of_anyone_but_the_admin(rig):
     assert rig.rec(his, OTHER) is None and rig.row(key) is None
     assert rig.tg.has(CHAT, mine) and rig.kb(mine) is None
     assert (stats["deleted"], stats["hide"], stats["later"], ask.asked) == (1, 1, 0, 1)
+
+
+async def test_what_is_left_to_the_person_loses_only_the_button_in_any_chat(rig):
+    _aged(rig)
+    his, mine = await rig.send("Объявление", hide_kept(), OTHER), await rig.send("Объявление", hide_kept())
+    usual = await rig.send("✅ Готово", HIDE, OTHER)
+    stats = await _night(rig, admins=frozenset({CHAT}))
+    assert rig.tg.has(OTHER, his) and rig.kb(his, OTHER) is None and rig.kb(mine) is None
+    assert not rig.tg.has(OTHER, usual) and (stats["deleted"], stats["hide"]) == (1, 2)
 
 
 async def test_a_young_message_stays_with_its_button_and_nobody_asks_the_agent(rig):

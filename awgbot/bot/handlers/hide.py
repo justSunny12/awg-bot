@@ -12,7 +12,7 @@ from aiogram import Router
 from aiogram.types import CallbackQuery
 
 from awgbot.bot import show
-from awgbot.bot.callbacks import HideCB
+from awgbot.bot.callbacks import HideCB, HideKeepCB
 from awgbot.bot.lists.msgs.hide import on_hidden
 from awgbot.bot.store import Db
 
@@ -32,6 +32,7 @@ def make_router() -> Router:
     """Свой маршрутизатор на каждый диспетчер: один и тот же в два не включить."""
     router = Router(name="hide")
     router.callback_query(HideCB.filter())(on_hide)
+    router.callback_query(HideKeepCB.filter())(on_hide)
     return router
 
 

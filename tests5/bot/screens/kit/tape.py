@@ -22,6 +22,7 @@ from typing import Any, Sequence
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, ReplyKeyboardRemove
 
+from awgbot.bot.store.msgs import HIDES
 from tests5.bot._chat import NOT_FOUND_EDIT, Tg
 
 # методы, которые бот зовёт без следа для человека (имя бота на старте, меню команд): в ленту не пишутся
@@ -61,11 +62,11 @@ class UnknownMethod(AssertionError):
 
 
 def is_menu(markup: object) -> bool:
-    """Клавиатура живого меню: инлайн-кнопки кроме «Скрыть» (hd). Уведомление или след с одной «Скрыть»
+    """Клавиатура живого меню: инлайн-кнопки кроме «Скрыть» (hd, hdk). Уведомление или след с одной «Скрыть»
     меню не становится — нажатия идут в прежнее меню."""
     if not isinstance(markup, InlineKeyboardMarkup):
         return False
-    return any(b.callback_data != "hd" for row in markup.inline_keyboard for b in row)
+    return any(b.callback_data not in HIDES for row in markup.inline_keyboard for b in row)
 
 
 def _why(err: str | Exception) -> str:

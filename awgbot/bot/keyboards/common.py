@@ -9,7 +9,7 @@ from typing import Iterable, TypeVar
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardRemove
 
 from awgbot.bot import ui
-from awgbot.bot.callbacks import CancelCB, HideCB, Menu, PageCB
+from awgbot.bot.callbacks import CancelCB, HideCB, HideKeepCB, Menu, PageCB
 from awgbot.bot.lists.page import Page
 from awgbot.render import chat
 
@@ -54,6 +54,11 @@ def append_hide_row(markup: InlineKeyboardMarkup) -> InlineKeyboardMarkup:
 def hide_only() -> InlineKeyboardMarkup:
     """Клавиатура из одной кнопки «скрыть» — у уведомлений без своих кнопок действия."""
     return ui.rows((chat.HIDE, HideCB()))
+
+
+def hide_kept() -> InlineKeyboardMarkup:
+    """То же у сообщения, которое остаётся человеку, когда кнопка отживёт: объявление администратора."""
+    return ui.rows((chat.HIDE, HideKeepCB()))
 
 
 # ── листание длинных списков ────────────────────────────────────────────────
@@ -104,5 +109,5 @@ def page_nav(screen: str, ref: int, page: int, has_prev: bool, has_next: bool,
     return out
 
 
-__all__ = ["reply_hide", "cancel_input", "confirm", "notify_toggle", "to_menu","append_hide_row", "hide_only", "MAX_ROWS",
+__all__ = ["reply_hide", "cancel_input", "confirm", "notify_toggle", "to_menu","append_hide_row", "hide_kept", "hide_only", "MAX_ROWS",
            "entry_tag", "page_slice", "page_row", "page_nav"]

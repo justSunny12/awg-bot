@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from awgbot.bot.callbacks import HideCB
+from awgbot.bot.callbacks import HideCB, HideKeepCB
 from awgbot.bot.store import expiry, msgs, open_store, snaps
 
 UTC3 = timezone(timedelta(hours=3))
@@ -46,7 +46,7 @@ def shown_by(db, key, chat=1):
 
 
 def test_the_hide_data_is_the_hide_button_of_the_bot():
-    assert msgs.HIDE_CB == HideCB().pack()
+    assert (msgs.HIDE_CB, msgs.KEEP_CB) == (HideCB().pack(), HideKeepCB().pack())
 
 
 def test_buttons_are_told_apart_and_unreadable_keyboard_has_none():

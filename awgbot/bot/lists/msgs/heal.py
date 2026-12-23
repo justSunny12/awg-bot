@@ -2,7 +2,8 @@
 
 Одна правка на сообщение: мёртвые ключи — ссылки подписью (`scan.strip`), «Скрыть» старше суток — по чату
 (`Aged`): у администратора ряд прочь (`scan.without_hide`), сообщение остаётся; у остальных такт удаляет сообщение
-целиком, как нажатая «Скрыть» (`hide.on_hidden`), — иначе чат зарастает уведомлениями. Удалить нельзя (Telegram
+целиком, как нажатая «Скрыть» (`hide.on_hidden`), — иначе чат зарастает уведомлениями; кроме того, что человеку
+оставлено (`HideKeepCB`, объявление): там уходит только ряд. Удалить нельзя (Telegram
 даёт только первые 48 часов) — прочь только ряд. Чей чат, говорит агент; не узнать — «Скрыть» и сообщение остаются
 до повтора. В действии «Скрыть» не трогают: её срок — дело такта.
 
@@ -110,7 +111,7 @@ async def heal_one(bot: Bot, db: Db, chat: int, mid: int, *, now: datetime, tz: 
             if not rec.dead:
                 return "noop"
             rec = dataclasses.replace(rec, hide=False)
-        drop = rec.hide and aged == "message"
+        drop = rec.hide and aged == "message" and not msgs.kb_keeps(rec.kb)
         html2, kb2, text_changes = _plan(rec)
         dead = list(rec.dead)
         if not text_changes and not rec.hide:

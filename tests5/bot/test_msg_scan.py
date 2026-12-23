@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, KeyboardButton
 
 from awgbot.bot.lists.msgs import scan
+from awgbot.bot.store.msgs import HIDE_CB, KEEP_CB, kb_keeps
 from awgbot.render import links
 from awgbot.render.textfmt.base import deep_link
 from tests5.bot._msgs import EXTEND, HIDE, MENU, Rig, kb_json
@@ -66,7 +69,7 @@ def test_without_hide_keeps_the_action_row_above():
 
 
 def test_without_hide_keeps_the_menu_row_and_a_neighbour_in_the_same_row():
-    kb = _kb([("👥", "m:users")], [("⬅️", "m:main"), ("Скрыть", scan.HIDE_CB)])
+    kb = _kb([("👥", "m:users")], [("⬅️", "m:main"), ("Скрыть", HIDE_CB)])
     got = json.loads(scan.without_hide(kb))["inline_keyboard"]
     assert [[b["callback_data"] for b in r] for r in got] == [["m:users"], ["m:main"]]
 
@@ -87,5 +90,13 @@ def test_has_hide_and_has_action():
     assert scan.has_hide(kb_json(HIDE)) and not scan.has_action(kb_json(HIDE))
     assert scan.has_hide(kb_json(EXTEND)) and scan.has_action(kb_json(EXTEND))
     assert not scan.has_hide(kb_json(MENU)) and scan.has_action(kb_json(MENU))
-    one = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="x", callback_data=scan.HIDE_CB)]])
+    one = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="x", callback_data=HIDE_CB)]])
     assert scan.has_hide(kb_json(one))
+
+
+@pytest.mark.parametrize("data", [HIDE_CB, KEEP_CB])
+def test_both_hides_are_hides_and_only_one_keeps_the_message(data):
+    kb = _kb([("👥", "m:users")], [("Скрыть", data)])
+    assert scan.has_hide(kb) and scan.has_action(kb) and not scan.has_action(_kb([("Скрыть", data)]))
+    assert scan.without_hide(kb) == scan.without_hide(_kb([("👥", "m:users")]))
+    assert kb_keeps(kb) is (data == KEEP_CB)

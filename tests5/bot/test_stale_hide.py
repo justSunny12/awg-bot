@@ -16,7 +16,7 @@ from aiogram import Dispatcher, F, Router
 from aiogram.types import CallbackQuery, InaccessibleMessage, InlineKeyboardButton, InlineKeyboardMarkup
 
 from awgbot.bot import show
-from awgbot.bot.callbacks import HideCB
+from awgbot.bot.callbacks import HideCB, HideKeepCB
 from awgbot.bot.handlers import hide, stale
 from awgbot.bot.place import Place
 from awgbot.bot.store import nav, open_store
@@ -139,12 +139,13 @@ async def test_stale_router_takes_only_what_nobody_else_took(chat, db):
 
 # ── «Скрыть» ────────────────────────────────────────────────────────────
 
-async def test_hide_deletes_live_menu_and_forgets_pointer(chat, db):
+@pytest.mark.parametrize("button", [HideCB, HideKeepCB])
+async def test_hide_deletes_live_menu_and_forgets_pointer(chat, db, button):
     bot, tg = chat
     mid = await show.send_menu_to(bot, db, Place(CH), "m", menu())
     main = Main(db)
     dp, _ = dispatcher(main)
-    await dp.feed_update(bot, tg.update(CH, mid, HideCB().pack()), db=db)
+    await dp.feed_update(bot, tg.update(CH, mid, button().pack()), db=db)
     assert not tg.has(CH, mid) and nav.live(db, Place(CH)) is None
     assert tg.toasts == [None] and main.calls == []
 
