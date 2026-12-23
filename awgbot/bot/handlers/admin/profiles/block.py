@@ -26,7 +26,7 @@ from awgbot.agent.people import api as people_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Sub
 from awgbot.agent.users.model import Profile
-from awgbot.bot import errors, show
+from awgbot.bot import errors, outcome, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import BlockCB
 from awgbot.bot.handlers.admin.profiles import card, common
@@ -48,7 +48,7 @@ async def _done(cb: CallbackQuery, db: Db, link: Link, clock: Clock, p: Profile,
                 data: dict[str, Any]) -> None:
     """Действие удалось: карточка на месте экрана блокировки и всплывашка `said`; профиль пропал в ту же секунду
     — главная с той же всплывашкой; не собралось ничего — след словами всплывашки (помощник показа)."""
-    await show.done_here(cb, db, lambda: card.parts(link, clock, p), data, toast=toast(said),
+    await outcome.done_here(cb, db, lambda: card.parts(link, clock, p), data, toast=toast(said),
                          trace=escape(said, quote=False), link=link, clock=clock)
 
 

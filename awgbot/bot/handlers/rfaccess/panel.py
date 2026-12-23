@@ -22,7 +22,7 @@ from awgbot.agent.devices.model import Device, Held, Lent
 from awgbot.agent.routing.model import DeviceSwitch, Subject
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import errors, links, paging, reads, screens, show
+from awgbot.bot import errors, links, outcome, paging, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import RoutingCB
 from awgbot.bot.handlers import pick
@@ -262,7 +262,7 @@ async def on_apply(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContex
         return
     await pick.drop(state)
     said = words.applied([(called.get(k, ""), v) for k, v in changes.items()])
-    await show.done_here(cb, db, (common.PANEL, profile), data, toast=toast_cap(said), state=state, who=who,
+    await outcome.done_here(cb, db, (common.PANEL, profile), data, toast=toast_cap(said), state=state, who=who,
                          link=link, role=role)
 
 

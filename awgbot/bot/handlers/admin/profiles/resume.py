@@ -23,7 +23,7 @@ from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import NOT_PAUSED, Resumed, Sub
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import dialog, errors, links, reads, screens, show
+from awgbot.bot import dialog, errors, links, outcome, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common, notify
@@ -108,7 +108,7 @@ async def on_yes(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, 
         return
     await state.clear()
     # профиль пропал — вид `cl` отдаёт главную; пропал между чтениями карточки — главная помощником показа
-    await show.done_anew(cb, db, words.resumed_note(clock, _who(p, port), int(done.days), done.end), ("cl", n), data,
+    await outcome.done_anew(cb, db, words.resumed_note(clock, _who(p, port), int(done.days), done.end), ("cl", n), data,
                          toast=Toast.pause_lifted, **ctx)
 
 

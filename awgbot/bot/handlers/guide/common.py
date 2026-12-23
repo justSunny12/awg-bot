@@ -32,10 +32,10 @@ def mine(d: Device, who: Who, held: bool) -> bool:
     return who.profile is not None and d.profile == who.profile
 
 
-def way(held: bool) -> issue.Way:
+def way(who: Who, held: bool) -> issue.Way:
     return issue.Way(button=lambda _action, device: DeviceCB(action=route.PICK, device_id=device),
                      menu=route.menu(held), nothing=terms.NONE_HELD if held else Toast.add_device_first,
-                     held=held, finisher=None)
+                     held=held, finisher=None, mine=lambda d: mine(d, who, held))
 
 
 __all__ = ["NOT_FOUND", "VIEW", "guest", "mine", "way"]

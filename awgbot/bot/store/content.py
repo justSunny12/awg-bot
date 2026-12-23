@@ -37,6 +37,17 @@ def take(db: Db, chat: int, message: int) -> bool:
         return cur.rowcount > 0
 
 
+def take_keys(db: Db, place: Place, before: int) -> list[int]:
+    """Забыть выданные ключи, пришедшие раньше сообщения `before`, и вернуть их номера — одной транзакцией. Номера
+    сообщений чата растут: ключ, присланный после `before`, остаётся на учёте."""
+    with db.tx() as cur:
+        ids = [int(r[0]) for r in cur.execute(
+            "SELECT message_id FROM ui_content WHERE chat_id = ? AND issued = 1 AND message_id < ? ORDER BY rowid",
+            (place.chat, before))]
+        cur.execute("DELETE FROM ui_content WHERE chat_id = ? AND issued = 1 AND message_id < ?", (place.chat, before))
+    return ids
+
+
 def pop(db: Db, place: Place) -> list[int]:
     """Забрать служебные сообщения чата (в порядке выдачи) и очистить список одной транзакцией."""
     with db.tx() as cur:

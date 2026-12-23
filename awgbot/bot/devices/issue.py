@@ -7,7 +7,8 @@
 
 Выдача одного устройства: устройство без закрытого ключа на сервере — диалог «удали и добавь заново» на месте; иначе
 конфиг читается до того, как нажатое уходит: любой отказ — всплывашка с причиной, меню на месте, ничего не удалено.
-Удалось — нажатое прочь, содержимое — следом. С выходом (`Way.finisher`) присланное — живое меню; без него —
+Удалось — нажатое прочь, содержимое — следом; сорвалась отправка, а другого живого меню
+нет, — сообщение с выходом в меню. С выходом (`Way.finisher`) присланное — живое меню; без него —
 содержимое без кнопок, дальше ведёт раздел. Действий здесь нет.
 
 Секрет уходит на нажатие один раз: обновления чата разбираются параллельно, и нажатое берётся первым шагом, до чтений
@@ -29,12 +30,12 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from awgbot.agent.access.model import Who
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.configs.model import GATEWAY, NO_KEY
-from awgbot.agent.devices.model import Device
-from awgbot.bot import dialog, issue, paging, show, ui
+from awgbot.agent.devices.model import NO_DEVICE, Device
+from awgbot.bot import dialog, errors, issue, paging, show, ui
 from awgbot.bot.agent import Link
 from awgbot.bot.devices import read
 from awgbot.bot.keyboards import issue as kb
-from awgbot.bot.store import Db
+from awgbot.bot.store import Db, nav
 from awgbot.proto.errors import RemoteError
 from awgbot.render import chat as chat_words
 from awgbot.render import device_label
@@ -55,6 +56,7 @@ class Way:
     nothing: str                                        # всплывашка: под выдачу нет ни одного устройства
     held: bool = True                                   # под выдачу идут и переданные человеку
     finisher: InlineKeyboardMarkup | None = None        # выход под выданным; None — дальше ведёт раздел
+    mine: Callable[[Device], bool] | None = None        # чьи устройства выдаёт экран (`one`); None — решает агент
 
 
 def title(d: Device) -> str:
@@ -90,7 +92,16 @@ async def _give(cb: CallbackQuery, db: Db, link: Link, d: Device, action: str, w
     if not await issue.vacate(cb, db):
         await cb.answer(chat_words.STALE_MENU)
         return None
-    await issue.send(target, db, cfg, title(d), kb.kind(action), finisher=way.finisher)
+    try:
+        await issue.send(target, db, cfg, title(d), kb.kind(action), finisher=way.finisher)
+    except Exception as e:                                 # noqa: BLE001 — нажатого уже нет: без меню не оставить
+        bot, place, _mid = show.origin(cb)
+        if await db.run(nav.live, place) is not None:
+            raise                                          # живым было другое сообщение: его кнопки на месте
+        log.warning("выдача: содержимое не ушло (%s)", type(e).__name__)
+        await show.send_menu_to(bot, db, place, words.FAILED, ui.rows(ui.to_menu(way.menu)))
+        await cb.answer()
+        return None
     try:
         await cb.answer()
     except Exception as e:                                 # noqa: BLE001 — ключ уже в чате, раздел обязан это знать
@@ -139,7 +150,11 @@ async def one(cb: CallbackQuery, db: Db, state: FSMContext, link: Link, device: 
               way: Way) -> Device | None:
     """Выдача устройству `device`. Ответ — как у `start`."""
     async def work(taken: dialog.Press) -> Device | None:
-        return await _give(cb, db, link, await read.device(link, device), action, way, taken)
+        d = await read.device(link, device)
+        if way.mine is not None and not way.mine(d):
+            await errors.tell(cb, read.GONE[NO_DEVICE])
+            return None
+        return await _give(cb, db, link, d, action, way, taken)
     return await _once(cb, state, work)
 
 

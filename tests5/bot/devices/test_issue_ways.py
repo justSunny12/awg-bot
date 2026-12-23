@@ -28,8 +28,8 @@ from awgbot.render import issue as issue_words
 from awgbot.render.textfmt.atoms import Toast
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
-from tests5.bot.devices._gen import HOLDER, UID, VPN, device, lent, person, press, section, sent
-from tests5.kit.tg import bad
+from tests5.bot.devices._gen import HOLDER, UID, VPN, device, lent, message, person, press, section, sent
+from tests5.kit.tg import bad, ok
 
 MENU = FriendCB(action="refresh")
 NOTHING = "нечего"
@@ -142,6 +142,28 @@ async def test_without_an_exit_the_content_is_bare_not_the_live_menu_and_the_sec
         assert message.text == f"<code>{VPN}</code>\n\n{issue_words.finish_link('Phone')}" and message.reply_markup is None
         assert nav.live(s.db, HERE) == 77 and len(content.pop(s.db, HERE)) == 1, "ключ — служебное, а не меню"
         assert [int(d.id) for d in probe[1]] == [3]
+
+
+async def test_a_key_that_did_not_reach_telegram_leaves_a_way_to_the_main(sockdir, probe):
+    async with entry(sockdir, person()) as s:
+        dp, _ = await section(s, [device(3)])
+        s.tg.reset("sendMessage").on("sendMessage", bad("Bad Request: DUMMY"), ok(message(903)))
+        await press(s, dp, "one:3")
+        last = sent(s, "sendMessage")[-1]
+        assert last.text == issue_words.FAILED and [b.callback_data for r in last.reply_markup.inline_keyboard for b in r] == \
+            [MENU.pack()]
+        assert probe[1] == [None] and nav.live(s.db, HERE) == 903 and content.pop(s.db, HERE) == []
+
+
+async def test_a_screen_gives_only_the_devices_it_shows(sockdir, probe):
+    probe[0][0] = _way(mine=lambda d: int(d.id) != 3)
+    async with entry(sockdir, person()) as s:
+        dp, fakes = await section(s, [device(3), device(4)])
+        await press(s, dp, "one:3")
+        assert [(a.text, a.show_alert) for a in sent(s, "answerCallbackQuery")] == [(Toast.no_device, True)]
+        assert fakes.configs.calls_of("of_device") == [] and "deleteMessage" not in s.tg.names()
+        await press(s, dp, "one:4")
+        assert [d and int(d.id) for d in probe[1]] == [None, 4]
 
 
 async def test_a_refused_answer_to_the_press_does_not_hide_that_the_key_is_out(sockdir, probe):

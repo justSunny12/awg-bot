@@ -21,6 +21,9 @@ _LABELS: Final = {"link": LINK, "qr": QR, "file": FILE}
 # строка карточки устройства без закрытого ключа на сервере
 UNMANAGED_LINE: Final = "✳️ Добавлено не ботом — ссылки нет: удали и добавь заново"
 
+# содержимое не ушло в Telegram, а меню под ним уже убрано
+FAILED: Final = "⚠️ Не удалось прислать настройки — попробуй через минуту"
+
 # отказ выдачи: закрытого ключа нет (устройство пропало из ключей между чтениями)
 NO_KEY: Final = ("Это устройство создавал не бот — приватного ключа у него нет, выдать ссылку не из чего. "
                  "Удали его и добавь новое через бота.")
@@ -49,5 +52,5 @@ def unmanaged(name: str) -> str:
     return f"✳️ Устройство «{html.escape(name)}» добавлено не ботом — ссылки нет: удали и добавь заново"
 
 
-__all__ = ["FILE", "LINK", "NO_KEY", "QR", "UNMANAGED_LINE", "finish_file",
+__all__ = ["FAILED", "FILE", "LINK", "NO_KEY", "QR", "UNMANAGED_LINE", "finish_file",
            "finish_link", "finish_qr", "pick_header", "unmanaged"]

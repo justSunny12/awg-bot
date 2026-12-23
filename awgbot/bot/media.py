@@ -55,6 +55,7 @@ async def _live(bot: Bot, db: Db, place: Place, mid: int, was: int | None = None
     """Живое меню — `mid`; прежнее, если это не оно и не `was` (его убирает вызывающий), гаснет."""
     prev = await db.run(nav.touch, place, mid)
     if prev is not None and prev not in (mid, was):
+        await show.sweep_keys(bot, db, place, prev)
         await show.retire(bot, db, place.chat, prev)
 
 

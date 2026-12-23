@@ -27,7 +27,7 @@ from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.notify.mail.model import ResumeWhere
 from awgbot.agent.subscription.model import NO_PAUSE, Paused, Rules, Sub
 from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import dialog, errors, reads, show
+from awgbot.bot import dialog, errors, outcome, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import PauseCB
 from awgbot.bot.handlers.client.subscriptions import card, common
@@ -151,7 +151,7 @@ async def on_pick(cb: CallbackQuery, callback_data: PauseCB, state: FSMContext, 
             await _code(bot, place, link, profile, where, bool(opened.get(BY_MAIL)))
         return
     assert done is not None
-    await show.done_here(cb, db, (common.CARD, 0), data, toast=words.paused_toast(int(done.reserved_days)),
+    await outcome.done_here(cb, db, (common.CARD, 0), data, toast=words.paused_toast(int(done.reserved_days)),
                          note=words.paused_note(clock, done.until), **ctx)
     await _code(bot, place, link, profile, where, bool(opened.get(BY_MAIL)))
 

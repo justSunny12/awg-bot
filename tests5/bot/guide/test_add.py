@@ -8,6 +8,8 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 
+import pytest
+
 from awgbot.bot import errors, show
 from awgbot.bot.callbacks import GuideCB
 from awgbot.bot.devices import add
@@ -77,6 +79,20 @@ async def test_the_created_device_names_the_limit_of_the_profile(sockdir):
         s.tg.sent.clear()
         await say(s, dp, "Pad")
         assert calls(s, "sendMessage")[0].text == creation.created("Pad", 5 * GB) != creation.created("Pad")
+
+
+@pytest.mark.parametrize("op", ["add", "month"])
+async def test_what_was_surely_not_done_keeps_the_prompt_and_the_next_name_adds(sockdir, op):
+    async with entry(sockdir, person()) as s:
+        dp, f = await section(s, own=[device(1)])
+        module = f.devices if op == "add" else f.traffic
+        ready = device(NEW, "Pad") if op == "add" else replace(USAGE, profile=ADM)
+        module.reset(op).refuse(op, "busy", {"why": "restart"}).answer(op, ready)
+        await press(s, dp, ASK)
+        await say(s, dp, "Pad")
+        assert await fsm(s, dp).get_state() == AddDeviceGuide.name.state
+        await say(s, dp, "Pad")
+        assert [m.text for m in calls(s, "sendMessage")][-1] == setup.text("Pad")
 
 
 async def test_an_empty_name_asks_again_and_adds_nothing(sockdir):

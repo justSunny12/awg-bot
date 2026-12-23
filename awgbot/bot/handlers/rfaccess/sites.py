@@ -14,7 +14,7 @@ from aiogram.types import CallbackQuery
 
 from awgbot.agent.access.model import Who
 from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import errors, paging, screens, show
+from awgbot.bot import errors, outcome, paging, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import RoutingCB
 from awgbot.bot.handlers import pick
@@ -98,7 +98,7 @@ async def on_del(cb: CallbackQuery, callback_data: RoutingCB, who: Who, db: Db, 
     except RemoteError as e:
         await common.refused(cb, e, role)
         return
-    await show.done_here(cb, db, (common.SITES, profile), data, toast=toast(words.removed(gone)), who=who,
+    await outcome.done_here(cb, db, (common.SITES, profile), data, toast=toast(words.removed(gone)), who=who,
                          link=link, role=role)
 
 

@@ -21,7 +21,7 @@ from awgbot.agent.devices.model import Lent
 from awgbot.agent.people import api as people_api
 from awgbot.agent.people.model import Removed
 from awgbot.agent.users.model import SERVICE, Profile
-from awgbot.bot import errors, reads, show
+from awgbot.bot import errors, outcome, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common, listing
@@ -69,7 +69,7 @@ async def on_delete_yes(cb: CallbackQuery, callback_data: ClientCB, db: Db, link
         await cb.answer(toast_cap(words.DELETE_PARTIAL_TOAST), show_alert=True)
         return
     place = show.origin(cb)[1]
-    await show.done_anew(cb, db, words.deleted_note(p.name, len(removed.gone)), lambda: listing.parts(link, place),
+    await outcome.done_anew(cb, db, words.deleted_note(p.name, len(removed.gone)), lambda: listing.parts(link, place),
                          data, link=link)
 
 

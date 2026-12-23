@@ -34,7 +34,7 @@ from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Usage
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import dialog, errors, links, reads, screens, show
+from awgbot.bot import dialog, errors, links, outcome, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB, PresetCB
 from awgbot.bot.handlers.admin.profiles import common, notify
@@ -202,7 +202,7 @@ async def on_limit_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSM
         await errors.refused(cb, e, common.GONE)
         return
     old, limit, used = int(p.device_limit), int(new.device_limit), int(seat.used)
-    await show.done_here(cb, db, lambda: parts(link, clock, new), data, note=words.devs_limit_note(old, limit, used),
+    await outcome.done_here(cb, db, lambda: parts(link, clock, new), data, note=words.devs_limit_note(old, limit, used),
                          away=words.devs_limit_note(old, limit, used, _who(p, port)), state=state, link=link,
                          clock=clock, port=port)
 
@@ -271,7 +271,7 @@ async def on_traffic_preset(cb: CallbackQuery, callback_data: PresetCB, state: F
         await errors.refused(cb, e, common.GONE)
         return
     was = int(before.limit)
-    await show.done_here(cb, db, lambda: parts(link, clock, p), data, note=words.traffic_limit_note(was, new),
+    await outcome.done_here(cb, db, lambda: parts(link, clock, p), data, note=words.traffic_limit_note(was, new),
                          away=words.traffic_limit_note(was, new, _who(p, port)), state=state, link=link, clock=clock,
                          port=port)
 

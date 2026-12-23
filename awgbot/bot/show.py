@@ -108,6 +108,14 @@ async def retire(bot: Bot, db: Db, chat: int, mid: int) -> None:
     await retiring.retire(bot, db, chat, mid, now=tracked.utc_now())
 
 
+async def sweep_keys(bot: Bot, db: Db, place: Place, before: int) -> None:
+    """Ключи, выданные без выхода и лежащие выше прежнего меню `before`, — прочь: их держал шаг гайда под ними, и
+    с его уходом ключ остался бы в чате навсегда (через 48 ч Telegram его уже не удалит)."""
+    keys = await db.run(content.take_keys, place, before)
+    if keys:
+        await delete_many(bot, place.chat, keys)
+
+
 async def dim_previous(bot: Bot, db: Db, place: Place, keep: int | None = None) -> None:
     """Погасить живое меню чата перед показом нового; keep — сообщение, которое вызывающий уже
     превратил в след: гасить его повторно — гарантированный «без изменений». Живое меню — выданный ключ (QR,
@@ -115,7 +123,10 @@ async def dim_previous(bot: Bot, db: Db, place: Place, keep: int | None = None) 
     без кнопок до следующей уборки, а через 48 ч Telegram его уже не удалит. Прочее служебное (приглашение к вводу)
     гаснет, как всякое меню, и ждёт уборки на учёте."""
     prev = await db.run(nav.live, place)
-    if prev is None or prev == keep:
+    if prev is None:
+        return
+    await sweep_keys(bot, db, place, prev)
+    if prev == keep:
         return
     if await db.run(content.take, place.chat, prev):
         await drop(bot, place.chat, prev)
@@ -161,6 +172,7 @@ async def edit_nav(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardM
     # прежнее живое, новое живое и история — одной транзакцией хранилища
     prev = await db.run(nav.touch, place, mid)
     if prev is not None and prev != mid:
+        await sweep_keys(bot, db, place, prev)
         await retire(bot, db, place.chat, prev)
     await edit(cb, db, text, markup, note=note)
 
@@ -177,10 +189,10 @@ async def _send_menu(bot: Bot, db: Db, place: Place, text: str, markup: InlineKe
 
 
 async def send_menu_to(bot: Bot, db: Db, place: Place, text: str, markup: InlineKeyboardMarkup | None, *,
-                       note: str = "") -> int:
+                       note: str = "", keep: int | None = None) -> int:
     """Меню новым сообщением без входящего сообщения — по событию (старт процесса, уведомление);
-    прежнее живое гаснет. Номер нового сообщения."""
-    return await _send_menu(bot, db, place, noted(note, text), markup, note)
+    прежнее живое гаснет (keep — как у `dim_previous`). Номер нового сообщения."""
+    return await _send_menu(bot, db, place, noted(note, text), markup, note, keep=keep)
 
 
 async def send_menu(message: Message, db: Db, text: str, markup: InlineKeyboardMarkup | None,
@@ -287,75 +299,6 @@ async def gone(message: Message, db: Db, state: FSMContext, ctx: dict[str, Any])
     await back_to_context(message, db, {}, state=state, **ctx)
 
 
-# ── экран после действия ─────────────────────────────────────────────────────
-#
-# Действие удалось — дальше одно правило у всех разделов: исход говорится всегда, кнопок исполненного действия на
-# экране не остаётся; затем — экран-цель; не собрался — главная роли; не собралась и она — остаётся сказанный исход.
-# «Не собрался» — и «экрана нет» (объект пропал, список пуст), и отказ чтения: отказ — строкой журнала, входу не
-# поднимается — исход человеку уже сказан, а слова входа «не выполнено» были бы неправдой. Между действием и показом
-# обработчик сам агента не читает: слова исхода — из ответа действия и прочитанного до него, экран собирает цель.
-# Формы — по экрану, как в 4.2.0: «на месте» (`done_here`) — цель на месте нажатого, затем всплывашка исхода; при
-# полном отказе на месте нажатого остаётся след без кнопок — итог строкой, а у исхода только всплывашкой — её же
-# слова: всплывашка гаснет за секунды, и в чате осталось бы прежнее состояние; «след и новым» (`done_anew`) —
-# всплывашка исхода, нажатое — след итога без кнопок, цель новым сообщением ниже. После ввода — `back_to_context`
-# (та же цепочка). Итог, который на экране-цели понятен по нему самому (имя объекта в шапке), на главной и в следе
-# называет объект сам (`away`): там его не видно.
-
-# цель: сборщик (`None` — экрана нет) или вид реестра с параметром
-Target = Callable[[], Awaitable[screens.Parts | None]] | tuple[str, int]
-
-
-async def _target(target: Target, data: Mapping[str, Any], place: Place, extra: dict[str, Any]) -> screens.Parts | None:
-    """Экран-цель; не собрался — `None`."""
-    if isinstance(target, tuple):
-        return await screens.render(target[0], target[1], data, place=place, **extra)
-    try:
-        return await target()
-    except Exception as e:                                 # noqa: BLE001 — отмена задачи проходит мимо
-        log.warning("экран после действия в чате %d не собрался: %s", place.chat, type(e).__name__)
-        return None
-
-
-async def _main(data: Mapping[str, Any], place: Place, extra: dict[str, Any]) -> screens.Parts | None:
-    return await screens.render("main", 0, data, place=place, **extra)
-
-
-async def done_here(cb: CallbackQuery, db: Db, target: Target, data: Mapping[str, Any], *, toast: str = "",
-                    alert: bool = False, note: str = "", away: str = "", trace: str = "", **extra: Any) -> None:
-    """Действие удалось, форма «на месте»: цель (или главная) на месте нажатого с итогом первой строкой, затем
-    всплывашка `toast` (пусто — пустой ответ). Итог на цели — `note`; цель не собралась — `away` (пусто — `note`).
-    Не собралось ничего — итог строкой остаётся следом без кнопок; без итога строкой — след `trace` (слова
-    всплывашки, HTML), без него нажатое гаснет. `data` — данные обновления как есть, `extra` — что вызывающий
-    называет сам."""
-    bot, place, mid = origin(cb)
-    extra = dict(extra, db=db)
-    parts = await _target(target, data, place, extra)
-    if parts is None:
-        note = away or note
-        parts = await _main(data, place, extra)
-    if parts is not None:
-        await edit(cb, db, *parts, note=note)
-    elif note or trace:
-        await edit(cb, db, note or trace, None)
-    else:
-        await dim(bot, place.chat, mid)
-    await cb.answer(toast or None, show_alert=alert)
-
-
-async def done_anew(cb: CallbackQuery, db: Db, trace: str, target: Target, data: Mapping[str, Any], *,
-                    toast: str = "", alert: bool = False, **extra: Any) -> None:
-    """Действие удалось, форма «след и новым»: всплывашка `toast`, нажатое — след `trace` без кнопок, цель (или
-    главная) новым сообщением ниже; не собралось ничего — остаётся след."""
-    await cb.answer(toast or None, show_alert=alert)
-    await edit(cb, db, trace, None)
-    bot, place, mid = origin(cb)
-    extra = dict(extra, db=db)
-    parts = await _target(target, data, place, extra) or await _main(data, place, extra)
-    if parts is not None:
-        # след уже без кнопок — второй раз не гасить
-        await _send_menu(bot, db, place, *parts, "", keep=mid)
-
-
 async def show_screen(message: Message, db: Db, kind: str, ref: int = 0, *, new: bool = False,
                       **ctx: Any) -> bool:
     """Экран реестра по ссылке /start <параметр>: команда убирается из чата (она служебная — и
@@ -393,6 +336,7 @@ async def show_parts(message: Message, db: Db, text: str, markup: InlineKeyboard
             # приглашение к вводу было служебным, теперь это экран — уборка его не снесёт; запись —
             # вне попытки правки: её сбой не повод слать второе меню поверх правленого
             await db.run(content.remove, chat, live)
+            await sweep_keys(bot, db, place, live)
             await _remember(db, chat, live, answer, text, markup, note)
             return
     await _send_menu(bot, db, place, text, markup, note)
@@ -494,7 +438,7 @@ async def drop_message(cb: CallbackQuery, db: Db | None = None) -> None:
         await forget_nav_if(db, place, mid)
 
 
-__all__ = ["NO_PREVIEW", "Target", "ask_here", "ask_tracked", "back_to_context", "cleanup_content",
-           "content_finisher", "content_out", "delete_many", "dim", "dim_previous", "done_anew", "done_here",
-           "drop", "drop_message", "drop_pressed", "edit", "edit_nav", "forget_nav_if", "forget_secret", "gone", "keep_input", "noted",
-           "origin", "purge_menus", "retire", "send_menu", "send_menu_to", "show_parts", "show_screen"]
+__all__ = ["NO_PREVIEW", "ask_here", "ask_tracked", "back_to_context", "cleanup_content",
+           "content_finisher", "content_out", "delete_many", "dim", "dim_previous", "drop", "drop_message", "drop_pressed",
+           "edit", "edit_nav", "forget_nav_if", "forget_secret", "gone", "keep_input", "noted", "origin", "purge_menus",
+           "retire", "send_menu", "send_menu_to", "show_parts", "show_screen", "sweep_keys"]

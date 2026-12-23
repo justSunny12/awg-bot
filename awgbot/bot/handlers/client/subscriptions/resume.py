@@ -12,7 +12,7 @@ from aiogram.types import CallbackQuery
 
 from awgbot.agent.access.model import Who
 from awgbot.agent.subscription.model import ADMIN_PAUSE, NOT_PAUSED, Resumed
-from awgbot.bot import errors, show
+from awgbot.bot import errors, outcome
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import PauseCB
 from awgbot.bot.handlers.client.subscriptions import common
@@ -43,7 +43,7 @@ async def on_resume(cb: CallbackQuery, who: Who, db: Db, link: Link, clock: Cloc
             return
         await common.back_to_card(cb, db, said, data, **ctx)
         return
-    await show.done_here(cb, db, (common.CARD, 0), data, toast=Toast.pause_lifted,
+    await outcome.done_here(cb, db, (common.CARD, 0), data, toast=Toast.pause_lifted,
                          note=words.resumed_note(clock, int(done.days), done.end), **ctx)
 
 

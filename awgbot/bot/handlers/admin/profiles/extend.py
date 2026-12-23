@@ -26,7 +26,7 @@ from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import DEBT, FOREVER, KIND, UNLIMITED, Extended, KindLabel, Sub
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import dialog, errors, links, reads, screens, show
+from awgbot.bot import dialog, errors, links, outcome, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB, Menu, PeriodCB
 from awgbot.bot.handlers.admin.profiles import common, expiring, notify
@@ -191,7 +191,7 @@ async def on_chosen(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
 
     note = words.extended_note(clock, who, callback_data.kind, done.end, credit_kind=credit.kind,
                                reason=credit.reason, before=int(credit.before), after=int(credit.after))
-    await show.done_anew(cb, db, note, target, data, toast=words.extended_toast(clock, done.end), **ctx)
+    await outcome.done_anew(cb, db, note, target, data, toast=words.extended_toast(clock, done.end), **ctx)
 
 
 def make_router() -> Router:

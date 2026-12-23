@@ -1,6 +1,6 @@
 """setup.py — «📶 Настраиваем устройство» и выдача из него, за ней — «📶 Подключаемся».
 
-Выбор устройства: список уходит, шаг — новым сообщением (кнопки списка не висят над ключом). Номер устройства — из
+Выбор устройства: шаг — новым сообщением, список за ним уходит (кнопки списка не висят над ключом). Номер устройства — из
 кнопки: устройства уже нет или оно не того, кто смотрит, — «не найдено», сообщение на месте. «⬅️ Назад» с
 «Подключаемся» — тот же шаг на месте.
 
@@ -55,9 +55,10 @@ async def on_device(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContex
     if d is None:
         return
     await state.clear()
-    bot, place, _mid = show.origin(cb)
-    await show.drop_message(cb, db)
-    await show.send_menu_to(bot, db, place, *parts(d, route.CONNECT, guest=held))
+    bot, place, mid = show.origin(cb)
+    # шаг — раньше удаления списка: сорвалась отправка — человек остаётся со списком
+    await show.send_menu_to(bot, db, place, *parts(d, route.CONNECT, guest=held), keep=mid)
+    await show.drop(bot, place.chat, mid)
     await cb.answer()
 
 
@@ -72,10 +73,10 @@ async def on_back(cb: CallbackQuery, callback_data: GuideCB, state: FSMContext, 
     await cb.answer()
 
 
-async def on_issue(cb: CallbackQuery, callback_data: GuideCB, state: FSMContext, db: Db, link: Link,
+async def on_issue(cb: CallbackQuery, callback_data: GuideCB, state: FSMContext, who: Who, db: Db, link: Link,
                    role: str = "", **_: Any) -> None:
     held = common.guest(role)
-    d = await issue.one(cb, db, state, link, callback_data.dev, f"gen_{callback_data.kind}", common.way(held))
+    d = await issue.one(cb, db, state, link, callback_data.dev, f"gen_{callback_data.kind}", common.way(who, held))
     if d is None:
         return
     bot, place, _mid = show.origin(cb)

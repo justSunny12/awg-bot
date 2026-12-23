@@ -11,12 +11,14 @@ import asyncio
 import pytest
 
 from awgbot.agent.blocks.model import DeviceClosure
-from awgbot.bot.callbacks import DeviceCB, GuideCB
+from awgbot.agent.configs.model import Config
+from awgbot.bot.callbacks import DeviceCB, GuideCB, Menu
 from awgbot.render.guide import connected, setup
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 from tests5.bot._entry import entry
-from tests5.bot.devices._gen import MID, device, lent, person
-from tests5.bot.guide._stand import answers, buttons, calls, press, section
+from tests5.bot.devices._gen import CONF, MID, VPN, device, lent, message, person
+from tests5.bot.guide._stand import MAIN, answers, buttons, calls, press, section
+from tests5.kit.tg import ok
 
 LIST = GuideCB(guide="connect", step=0)
 
@@ -101,3 +103,44 @@ async def test_a_double_press_of_the_issue_gives_the_key_once(sockdir):
         await asyncio.gather(press(s, dp, data), press(s, dp, data))
         assert len(f.configs.calls_of("of_device")) == 1
         assert [m.text for m in calls(s, "sendMessage")].count(connected.TEXT) == 1
+
+
+@pytest.mark.parametrize("refusal", [("timeout", {}), ("failed", {"why": "no_key"}), ("failed", {"why": "gateway"}),
+                                     ("unavailable", {"via": "core"})], ids=["timeout", "no_key", "gateway", "host"])
+async def test_a_refused_config_leaves_the_step_and_the_repeat_gives_the_key(sockdir, refusal):
+    async with entry(sockdir, person()) as s:
+        dp, f = await section(s, own=[device(1)])
+        real = Config(device=1, conf=CONF, vpn=VPN)
+        f.configs.reset("of_device").refuse("of_device", *refusal).answer("of_device", real)
+        data = GuideCB(guide="connect", step=1, dev=1, kind="link")
+        await press(s, dp, data)
+        assert calls(s, "deleteMessage") == [] and calls(s, "sendMessage") == [] and answers(s)[-1][1] is True
+        await press(s, dp, data)
+        assert [m.text for m in calls(s, "sendMessage")].count(connected.TEXT) == 1
+
+
+async def test_a_device_without_a_key_is_the_dialog_in_place_of_the_step(sockdir):
+    async with entry(sockdir, person()) as s:
+        dp, f = await section(s, own=[device(1, keyed=False)])
+        await press(s, dp, GuideCB(guide="connect", step=1, dev=1, kind="link"))
+        assert buttons(calls(s, "editMessageText")[-1].reply_markup) == ["dd:1:ask", "m:main"]
+        assert calls(s, "sendMessage") == [] and f.configs.calls_of("of_device") == []
+
+
+async def test_the_guide_of_a_user_gives_no_key_of_a_lent_device(sockdir):
+    async with entry(sockdir, person(lent(4))) as s:
+        dp, f = await section(s, own=[device(1)], held=[lent(4)])
+        await press(s, dp, GuideCB(guide="connect", step=1, dev=4, kind="link"))
+        assert answers(s) == [(toast_cap(Toast.no_device), True)] and f.configs.calls_of("of_device") == []
+
+
+async def test_all_the_keys_of_the_guide_leave_with_the_exit_to_the_menu(sockdir):
+    async with entry(sockdir, person()) as s:
+        dp, _ = await section(s, own=[device(1)])
+        s.tg.reset("sendMessage").on("sendMessage", *(ok(message(n)) for n in (701, 702, 703, 704)))
+        for mid in (MID, 702):                               # выдача, «⬅️ Назад» на месте шага и ещё одна
+            await press(s, dp, GuideCB(guide="connect", step=1, dev=1, kind="link"), mid=mid)
+        s.tg.sent.clear()
+        await press(s, dp, Menu(action="main"), mid=704)
+        gone = [i for m in calls(s, "deleteMessages") for i in m.message_ids]
+        assert gone == [701, 703] and [m.text for m in calls(s, "editMessageText")] == [MAIN]

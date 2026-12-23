@@ -14,7 +14,7 @@ from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import BufferedInputFile, CallbackQuery, Chat, InaccessibleMessage, Message, User
 
-from awgbot.bot import live, paging, screens, show
+from awgbot.bot import live, outcome, paging, screens, show
 from awgbot.bot.events.compose import Note
 from awgbot.bot.handlers import stale
 from awgbot.bot.place import Place
@@ -93,7 +93,7 @@ async def test_the_target_below_the_trace_goes_to_the_tab_of_the_press(chat, db)
 
     async def target() -> Any:
         return "target", None
-    await show.done_anew(_press(bot, mid, **TOPIC), db, "trace", target, {})
+    await outcome.done_anew(_press(bot, mid, **TOPIC), db, "trace", target, {})
     assert _threads(tg) == [TAB]
 
 

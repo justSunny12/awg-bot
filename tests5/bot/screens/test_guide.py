@@ -11,7 +11,7 @@ from typing import Any, Callable
 
 import pytest
 
-from awgbot.bot.callbacks import CancelCB, DeviceCB, GuideCB, HelpCB
+from awgbot.bot.callbacks import CancelCB, DeviceCB, FriendCB, GuideCB, HelpCB, Menu
 from awgbot.bot.handlers.guide import steps
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
@@ -93,7 +93,8 @@ def _platform(g: str, n: int) -> list[Shot]:
     return out
 
 
-ADDED: set[str] = set()
+# выход из гайда после выдачи: ключ уходит из чата
+ADDED = {"cl.guide.connect.link.menu", "gst.guide.connect.link.menu"}
 REMOVED: set[str] = set()
 SHOTS = (
     Shot("cl.help.skip", "client", (press(HelpCB(platform="skip").pack()),), stranger,
@@ -115,6 +116,8 @@ SHOTS = (
         _g("connect_apple", 0)),
     _cl("cl.guide.connect.back", ONE, "подключение: «Назад» к способу", _dev(ONE_IDS, 1),
         _g("connect"), _pick(ONE_IDS, 1), _dev(ONE_IDS, 1, kind="link")),
+    _cl("cl.guide.connect.link.menu", ONE, "подключение: «⬅️ В меню» после выдачи — ключ убран",
+        press(Menu(action="main").pack()), _g("connect"), _pick(ONE_IDS, 1), _dev(ONE_IDS, 1, kind="link")),
     _cl("cl.guide.add", ONE, "подключение: ➕ имя", _g("connect", -1), _g("connect")),
     _cl("cl.guide.add.full", FULL, "подключение: ➕ при лимите — отказ", _g("connect", -1), _g("connect")),
     _cl("cl.guide.add.done", ONE, "подключение: ➕ создано — способ", text("Айпад"), _g("connect"), _g("connect", -1)),
@@ -132,6 +135,8 @@ SHOTS = (
     _gst("gst.guide.connect.pick", G2, "подключение у гостя: способ", _pick(G2_IDS, 2), _g("connect")),
     _gst("gst.guide.connect.link", G1, "подключение у гостя: ссылка и «Подключаемся»", _dev(G1_IDS, 1, kind="link"),
          _g("connect"), _pick(G1_IDS, 1)),
+    _gst("gst.guide.connect.link.menu", G1, "подключение у гостя: «⬅️ В меню» после выдачи — ключ убран",
+         press(FriendCB(action="refresh").pack()), _g("connect"), _pick(G1_IDS, 1), _dev(G1_IDS, 1, kind="link")),
 )
 
 

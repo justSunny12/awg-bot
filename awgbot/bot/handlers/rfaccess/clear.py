@@ -12,7 +12,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
 from awgbot.agent.access.model import Who
-from awgbot.bot import dialog, show
+from awgbot.bot import dialog, outcome, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import RoutingCB
 from awgbot.bot.handlers import pick
@@ -63,7 +63,7 @@ async def on_yes(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext,
         await common.refused(cb, e, role)
         return
     await pick.clear_keep(state)
-    await show.done_here(cb, db, (common.SITES, profile), data, toast=toast_cap(words.cleared(n)), state=state,
+    await outcome.done_here(cb, db, (common.SITES, profile), data, toast=toast_cap(words.cleared(n)), state=state,
                          who=who, link=link, role=role)
 
 
