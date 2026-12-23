@@ -15,7 +15,7 @@ from __future__ import annotations
 from aiogram import Router
 
 from awgbot.bot.filters import RoleFilter
-from awgbot.bot.handlers.admin.devices import gen, mine, of_profile, unassigned
+from awgbot.bot.handlers.admin.devices import block, card, delete, edit, gen, mine, new, of_profile, transfer, unassigned
 from awgbot.bot.middleware import ADMIN
 
 
@@ -23,7 +23,7 @@ def make_router() -> Router:
     router = Router(name="admin.devices")
     router.message.filter(RoleFilter(ADMIN))
     router.callback_query.filter(RoleFilter(ADMIN))
-    for part in (gen, mine, of_profile, unassigned):
+    for part in (gen, mine, of_profile, unassigned, card, block, delete, edit, transfer, new):
         router.include_router(part.make_router())
     return router
 

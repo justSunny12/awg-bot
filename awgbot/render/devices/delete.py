@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from html import escape
-from typing import Literal
+from typing import Final, Literal
 
 from awgbot.render import person
 from awgbot.render.devices.terms import CUT_OFF
@@ -40,4 +40,19 @@ def removed(name: str, free: int | None) -> str:
     return f"🗑 Устройство «{escape(name)}» удалено" + (f" · можно добавить ещё {free}" if free else "")
 
 
-__all__ = ["Whose", "ask", "removed"]
+ONLY_ADMIN: Final = ("⚠️ Это единственное устройство профиля. VPN выключится сразу; если владелец использует Telegram "
+                     "только через этот VPN, до бота он не достучится")
+MORE_ADMIN: Final = "VPN на устройстве перестанет работать; добавишь его снова — ссылка будет новой"
+
+
+def admin_ask(name: str, owner: str, *, only: bool) -> str:
+    """Подтверждение удаления администратором; `owner` — ссылка на профиль-владельца (своё и без профиля — пусто)."""
+    whose = f" ({owner})" if owner else ""
+    return f"🗑 Удалить устройство «{escape(name)}»{whose}?\n{ONLY_ADMIN if only else MORE_ADMIN}"
+
+
+def admin_removed(name: str) -> str:
+    return f"✅ Устройство «{escape(name)}» удалено"
+
+
+__all__ = ["MORE_ADMIN", "ONLY_ADMIN", "Whose", "admin_ask", "admin_removed", "ask", "removed"]

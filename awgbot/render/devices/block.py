@@ -21,4 +21,31 @@ def ask(name: str, owner: Person | None) -> str:
             f"{CUT_OFF}, и разблокировать будет нечем")
 
 
-__all__ = ["BLOCKED", "ask"]
+def _owned(name: str, owner: str) -> str:
+    return f"«{escape(name)}»</b>" + (f" ({owner})" if owner else "")
+
+
+def admin_ask(name: str, owner: str) -> str:
+    """Экран блокировки администратором; `owner` — ссылка на профиль-владельца (своё и без профиля — пусто)."""
+    return f"🔒 <b>Блокировка устройства {_owned(name, owner)}"
+
+
+def admin_unblock_ask(name: str, owner: str) -> str:
+    """Выбор, какую из ручных причин снять."""
+    return f"🔓 <b>Разблокировка устройства {_owned(name, owner)}\nКакую блокировку снять?"
+
+
+def _whose(name: str, owner: str) -> str:
+    return f"Устройство «{name}»" + (f" ({owner})" if owner else "")
+
+
+def blocked(name: str, owner: str, *, silent: bool) -> str:
+    """Всплывашка блокировки администратором; `owner` — имя профиля-владельца, текстом."""
+    return f"🔒 {_whose(name, owner)} заблокировано" + (" без уведомления" if silent else "")
+
+
+def unblocked(name: str, owner: str) -> str:
+    return f"🔓 {_whose(name, owner)} разблокировано"
+
+
+__all__ = ["BLOCKED", "admin_ask", "admin_unblock_ask", "ask", "blocked", "unblocked"]

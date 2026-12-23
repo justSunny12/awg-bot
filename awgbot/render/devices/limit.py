@@ -51,4 +51,12 @@ def changed(old: int, new: int, profile_limit: int) -> str:
     return f"✅ Лимит трафика: {_value(old, profile_limit, new=False)} → {_value(new, profile_limit, new=True)}"
 
 
-__all__ = ["AS_PROFILE", "BAD_NUMBER", "UNLIMITED", "changed", "new_screen", "prompt", "screen"]
+def admin_prompt(name: str, limit: int, profile_limit: int) -> str:
+    """Приглашение администратору прислать своё число ГБ: что сейчас и предел профиля, если он есть."""
+    now = volume(limit) if limit else UNLIMITED
+    tail = (f" · не больше {volume(profile_limit)} (лимит профиля)\n\nПришли число ГБ; 0 — {AS_PROFILE}"
+            if profile_limit else "\n\nПришли число ГБ; 0 — без лимита")
+    return f"✏️ <b>Лимит трафика</b> устройства «{escape(name)}» · сейчас {now}{tail}"
+
+
+__all__ = ["AS_PROFILE", "BAD_NUMBER", "UNLIMITED", "admin_prompt", "changed", "new_screen", "prompt", "screen"]

@@ -16,6 +16,10 @@ from typing import AbstractSet, Final
 
 from awgbot.proto.types import Moment
 from awgbot.render import person
+from awgbot.render.blocks import device_reasons
+from awgbot.render.devices.terms import NO_OWNER, manual
+from awgbot.render.panel.client import RF_NAME
+from awgbot.render.textfmt.base import sub_line, updown_brief
 from awgbot.render.clock import Clock
 from awgbot.render.issue import UNMANAGED_LINE
 from awgbot.render.person import Person
@@ -131,5 +135,76 @@ def held(clock: Clock, f: Facts, owner: Person) -> str:
     return _lines(_head(f, f" · от профиля {person.link(owner)}"), _state(clock, f, owner.name), _blocked(f, BY_ME))
 
 
-__all__ = ["BY_ME", "Facts", "NAME", "NOT_BLOCKED", "PENDING_BLOCKED", "PENDING_LINE", "REINVITE", "TRAFFIC", "TRANSFER",
-           "UNBLOCKED", "ago", "held", "lent", "own", "reason"]
+# ── карточка администратора: все причины, сторона передачи, строка доступа через шлюзы ──────────────────────────────
+MOVE: Final = "🔀 Передать"
+UNMANAGED_ADMIN: Final = "✳️ Добавлено не ботом — данных для подключения нет: удали и добавь заново"
+
+
+@dataclass(frozen=True)
+class AdminFacts:
+    """Что карточка администратора говорит об устройстве."""
+    name: str
+    address: str
+    owner: str                      # HTML: ссылка на карточку профиля или своё имя; пусто — без профиля
+    online: bool
+    seen: Moment | None
+    rx: int                         # за месяц, байт
+    tx: int
+    limit: int                      # свой предел устройства; 0 — нет
+    profile_limit: int              # предел профиля-владельца; 0 — нет
+    rf: int | None                  # трафик через шлюзы за месяц; `None` — строки нет
+    reasons: AbstractSet[str]       # все причины закрытия: администратору агент отдаёт и скрытые от владельца
+    holder: Person | None           # держатель переданного
+    handover: bool
+    keyed: bool
+
+
+def _icon(f: AdminFacts) -> str:
+    if f.reasons:
+        return "⏸️ " if set(f.reasons) == {"paused"} else "⛔ "
+    if f.keyed and f.handover:
+        return "⏳ "
+    if f.keyed and f.holder is not None:
+        return "📲 "
+    return "📱 " if f.owner else "❓"
+
+
+def _usage(f: AdminFacts) -> str:
+    used = f.rx + f.tx
+    arrows = f" {updown_brief(f.rx, f.tx)}" if used else ""
+    if f.limit:
+        return f"{amount(used, unit_for(f.limit)[1])} из {volume(f.limit)}{arrows}"
+    if f.profile_limit:
+        return f"{amount(used, unit_for(f.profile_limit)[1])} из {volume(f.profile_limit)}{arrows}, лимит профиля"
+    return f"{volume(used)}{arrows}" if used else "0 ГБ"
+
+
+def _extra(f: AdminFacts) -> str:
+    held = f"👤 Передано {person.link(f.holder)}" if f.holder is not None else ""
+    if f.reasons:
+        # при переданном — автоматическая причина через двоеточие, ручная — словом «кем»
+        sep = ": " if f.holder is not None and not manual(f.reasons) else " "
+        said = ", ".join(device_reasons(f.reasons, for_admin=True))
+        return _lines(f"⛔ Заблокировано{sep}{said}", held)
+    if not f.keyed:
+        return UNMANAGED_ADMIN
+    # держателя у кода в ожидании ещё нет: назвать некого
+    return PENDING_LINE if f.handover else held
+
+
+def admin(clock: Clock, f: AdminFacts) -> str:
+    """Карточка устройства у администратора."""
+    if f.online:
+        conn = "🟢 В сети"
+    elif f.seen is None:
+        conn = "🔴 Не подключался"
+    else:
+        conn = f"🔴 Был в сети {ago(clock, f.seen)}"
+    rf = sub_line(f"🇷🇺 {RF_NAME}: {volume(f.rf)}") if f.rf is not None else ""
+    extra = _extra(f)
+    return (_lines(f"{_icon(f)}<b>{escape(f.name)}</b> · <code>{f.address}</code> · {f.owner or NO_OWNER}",
+                   f"{conn}\n📊 {_usage(f)}", rf) + (f"\n\n{extra}" if extra else ""))
+
+
+__all__ = ["AdminFacts", "BY_ME", "Facts", "MOVE", "NAME", "NOT_BLOCKED", "PENDING_BLOCKED", "PENDING_LINE", "REINVITE",
+           "TRAFFIC", "TRANSFER", "UNBLOCKED", "UNMANAGED_ADMIN", "admin", "ago", "held", "lent", "own", "reason"]

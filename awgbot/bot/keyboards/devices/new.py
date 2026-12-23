@@ -5,7 +5,7 @@ from __future__ import annotations
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import ui
-from awgbot.bot.callbacks import CancelCB, DeviceCB, HelpCB, Menu
+from awgbot.bot.callbacks import CancelCB, ClientCB, DeviceCB, HelpCB, Menu
 from awgbot.bot.keyboards import issue
 from awgbot.render import chat
 from awgbot.render.devices import new as words
@@ -22,4 +22,10 @@ def created_kb(device: int) -> InlineKeyboardMarkup:
     return ui.rows(issue.device_row(device), [(panel.HELP, HelpCB(platform="root")), ui.to_menu(Menu(action="main"))])
 
 
-__all__ = ["created_kb", "prompt_kb"]
+def slot_kb(profile: int) -> InlineKeyboardMarkup:
+    """Мест у профиля нет: «⬅️ Отмена» — карточка профиля, «➕ Слот и добавить» — место и вопрос имени."""
+    return ui.rows([(chat.CONFIRM_CANCEL, ClientCB(action="open", client_id=profile)),
+                    (words.SLOT_ADD, ClientCB(action="add_device_slot", client_id=profile))])
+
+
+__all__ = ["created_kb", "prompt_kb", "slot_kb"]

@@ -52,4 +52,12 @@ def held_kb(device: int, gen: Sequence[ui.Button], *, unblock: bool, back: ui.Cb
     return ui.rows(list(gen), [_block(device, unblock), _delete(device)], ui.back(back))
 
 
-__all__ = ["held_kb", "lent_kb", "own_kb"]
+def admin_kb(device: int, *, gen: bool, unblock: bool, back: ui.Cb) -> InlineKeyboardMarkup:
+    """Карточка администратора: ряд выдачи (`gen` — ключ у сервера есть), правка, перенос и блокировка или её снятие
+    (`unblock` — стоит ручная причина), удаление, «⬅️ Назад» — туда, откуда устройство видно."""
+    return ui.rows(issue.device_row(device) if gen else None, _edit(device),
+                   [(words.MOVE, DeviceCB(action="reassign", device_id=device)), _block(device, unblock)],
+                   _delete(device), ui.back(back))
+
+
+__all__ = ["admin_kb", "held_kb", "lent_kb", "own_kb"]

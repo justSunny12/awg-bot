@@ -4,7 +4,7 @@
 блокировка, и удаление. Подсказка, называющая кнопку, собирается из этих подписей, а не повторяет их буквами."""
 from __future__ import annotations
 
-from typing import Final
+from typing import AbstractSet, Final
 
 ADD: Final = "➕ Устройство"
 DELETE: Final = "🗑 Удалить"
@@ -24,4 +24,20 @@ NOTHING_HELD: Final = "Устройств нет — попроси у друг�
 CUT_OFF: Final = "⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен"
 
 
-__all__ = ["ADD", "CUT_OFF", "DELETE", "GATEWAY_LOCKED", "NOTHING_HELD", "UNSENT", "UNSENT_BLOCKED"]
+NO_OWNER: Final = "без профиля"
+# переносить некуда: других профилей-владельцев нет
+NO_TARGETS: Final = "Нет других профилей"
+MANUAL: Final = ("admin_silent", "admin_notified", "user")     # ручные причины устройства, по порядку слов снятия
+
+
+def manual(reasons: AbstractSet[str]) -> list[str]:
+    """Ручные причины на устройстве, по порядку слов снятия: карточка решает по ним кнопку, снятие — что снимать."""
+    return [code for code in MANUAL if code in reasons]
+
+
+def slot_full(who: str, used: int, limit: int) -> str:
+    """Мест у профиля нет — добавить слот? (заведение профилю и перенос); `who` — ссылка на профиль."""
+    return f"📱 У профиля {who} исчерпан лимит устройств ({used} из {limit}) — добавить слот?"
+
+
+__all__ = ["MANUAL", "NO_OWNER", "NO_TARGETS", "manual", "ADD", "CUT_OFF", "DELETE", "GATEWAY_LOCKED", "NOTHING_HELD", "UNSENT", "UNSENT_BLOCKED", "slot_full"]
