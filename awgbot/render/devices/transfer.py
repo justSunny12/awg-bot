@@ -5,6 +5,8 @@ from html import escape
 from typing import Final
 
 DO: Final = "👤 Передать"
+# друг уже принял приглашение (или его нет): перевыдавать нечего
+CLAIMED: Final = "Перевыдать код можно только для неактивированного приглашения"
 
 
 def ask(name: str) -> str:
@@ -13,4 +15,4 @@ def ask(name: str) -> str:
             "заведи себе новое. Устройство останется в твоём лимите")
 
 
-__all__ = ["DO", "ask"]
+__all__ = ["CLAIMED", "DO", "ask"]

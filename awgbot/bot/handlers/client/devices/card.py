@@ -19,7 +19,7 @@ from aiogram.types import CallbackQuery
 from awgbot.agent.access.model import Who
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.blocks.model import Blocked
-from awgbot.bot import outcome, reads, screens, show
+from awgbot.bot import dialog, outcome, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import BlockCB, DeviceCB, FriendCB
 from awgbot.bot.devices import issue, read
@@ -98,19 +98,22 @@ async def on_friend(cb: CallbackQuery, callback_data: FriendCB, state: FSMContex
 
 async def on_unblock(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext, who: Who, db: Db, link: Link,
                      clock: Clock, **data: Any) -> None:
-    """«🔓 Разблокировать»: своя блокировка снята — карточка на месте и всплывашка; снимать нечего — отказ."""
+    """«🔓 Разблокировать»: своя блокировка снята — карточка на месте и всплывашка; снимать нечего — отказ. Второе
+    касание, пока идёт первое, молчит: оно сказало бы «ты не блокировал» поверх удачи."""
     n = callback_data.ref
     try:
-        done: Blocked = await link.of(blocks_api.Api, "blocks").device_unblock(n, [common.OWN_BLOCK])
+        async with dialog.pressing(state, show.origin(cb)[2]):
+            done: Blocked = await link.of(blocks_api.Api, "blocks").device_unblock(n, [common.OWN_BLOCK])
+            if not done.changed:
+                await cb.answer(words.NOT_BLOCKED, show_alert=True)
+                return
+            await outcome.done_here(cb, db, lambda: parts(link, clock, who, n), data, toast=words.UNBLOCKED,
+                                    trace=escape(words.UNBLOCKED, quote=False), state=state, who=who, link=link,
+                                    clock=clock)
+    except dialog.Taken:
+        await cb.answer()
     except RemoteError as e:
         await read.refused(cb, e, common.REFUSED)
-        return
-    if not done.changed:
-        await cb.answer(words.NOT_BLOCKED, show_alert=True)
-        return
-    await outcome.done_here(cb, db, lambda: parts(link, clock, who, n), data, toast=words.UNBLOCKED,
-                            trace=escape(words.UNBLOCKED, quote=False), state=state, who=who, link=link,
-                            clock=clock)
 
 
 def make_router() -> Router:

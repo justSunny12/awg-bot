@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from awgbot.bot.callbacks import BlockCB, DelDeviceCB, DeviceCB, FriendCB
@@ -84,6 +86,20 @@ async def test_unblocking_your_own_block_lifts_only_it_and_shows_the_card(who, n
                    for b in row]
         assert BlockCB(target="dev", action="menu_unblock", ref=n).pack() not in pressed, \
             "кнопки снятия на карточке больше нет"
+
+
+async def test_two_touches_of_unblock_do_not_say_there_was_nothing_to_lift(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        w.closures[OWN] = MINE
+        dp = dispatcher(s)
+        s.tg.sent.clear()
+        lift = BlockCB(target="dev", action="menu_unblock", ref=OWN)
+        await asyncio.gather(press(s, dp, lift), press(s, dp, lift))
+        assert sorted(answers(s), key=str) == sorted([(card_words.UNBLOCKED, False), (None, None)], key=str)
+        w.closures[OWN] = MINE                           # снова заблокировано — то же сообщение, снять можно
+        await press(s, dp, lift)
+        assert len(w.calls("blocks", "device_unblock")) == 2
 
 
 async def test_a_refusal_of_the_agent_on_unblock_is_said_and_the_card_stays(sockdir):

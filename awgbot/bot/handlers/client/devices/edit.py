@@ -19,27 +19,27 @@ from awgbot.agent.access.model import Who
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import NO_DEVICE, Device, Parties
 from awgbot.agent.traffic import api as traffic_api
-from awgbot.agent.traffic.model import OVER_PROFILE, DeviceUsage
+from awgbot.agent.traffic.model import DeviceUsage
 from awgbot.bot import dialog, errors, outcome, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import DeviceCB, PresetCB
 from awgbot.bot.devices import add, issue, read
 from awgbot.bot.handlers.client.devices import card, common
-from awgbot.bot.inputs import GB, parse_uint
+from awgbot.bot.inputs import GB, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards import presets
 from awgbot.bot.states import EditDeviceName, EditTrafficLimit
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Bytes
 from awgbot.render.clock import Clock
-from awgbot.render.devices import creation, limit as limit_words
+from awgbot.render.devices import limit as limit_words
 from awgbot.render.devices import edit as words
 from awgbot.render.textfmt.atoms import fail
 
 KIND_NAME: Final = "dev_name"       # вид диалога ввода имени
 KIND_LIMIT: Final = "dev_limit"     # вид диалога ввода своего числа ГБ
 WAS: Final = "was"                  # имя или предел до правки — итогу
-CAP: Final = "cap"                  # предел профиля-владельца, байт — переспросу
+CAP: Final = "cap"                  # предел профиля-владельца, байт — итогу: «как у профиля»; выше ли число, решает агент
 
 
 async def _own(cb: CallbackQuery, link: Link, who: Who, n: int) -> tuple[Device, DeviceUsage] | None:
@@ -55,11 +55,6 @@ async def _own(cb: CallbackQuery, link: Link, who: Who, n: int) -> tuple[Device,
         await errors.tell(cb, common.GONE[NO_DEVICE])
         return None
     return d, got[2]
-
-
-def _over(e: RemoteError) -> str | None:
-    """Строка «⚠️ Не больше … — лимита профиля» по отказу `over_profile`; иной отказ — `None`."""
-    return fail(creation.over(int(str(e.data["limit"])))) if errors.why(e) == OVER_PROFILE else None
 
 
 async def on_name(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, who: Who, db: Db, link: Link,
@@ -139,7 +134,7 @@ async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContex
         u: DeviceUsage = await traffic.of_device(n)
         await traffic.limit_device_put(n, Bytes(val * GB))
     except RemoteError as e:
-        over = _over(e)
+        over = common.over(e)
         if over is None:
             await read.refused(cb, e, common.REFUSED)
         else:
@@ -155,19 +150,18 @@ async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link:
                     **data: Any) -> None:
     """Своё число ГБ: не число или выше предела профиля — переспрос; иначе карточка новым сообщением с итогом."""
     n = int((await state.get_data()).get("ctx_ref") or 0)
-    shown = await dialog.alive(state, KIND_LIMIT, n)
+    await dialog.alive(state, KIND_LIMIT, n)
     await show.keep_input(db, message)
-    cap = int(shown.get(CAP) or 0)
-    gb = parse_uint(message.text)
-    if gb is None or (cap and gb * GB > cap):
-        await show.ask_tracked(message, db, fail(limit_words.BAD_NUMBER) if gb is None else fail(creation.over(cap)))
+    gb = parse_uint(message.text, 0, TRAFFIC_GB_MAX)
+    if gb is None:
+        await show.ask_tracked(message, db, fail(limit_words.BAD_NUMBER))
         return
     ctx = dict(data, who=who, link=link, clock=clock)
     try:
         async with dialog.acting(state, KIND_LIMIT, n) as opened:
             await link.of(traffic_api.Api, "traffic").limit_device_put(n, Bytes(gb * GB))
     except RemoteError as e:
-        over = _over(e)
+        over = common.over(e)
         if over is not None:
             await show.ask_tracked(message, db, over)
             return
@@ -177,7 +171,7 @@ async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link:
         return
     await state.clear()
     await show.back_to_context(message, db, opened, state=state,
-                               note=limit_words.changed(int(opened.get(WAS) or 0), gb * GB, cap), **ctx)
+                               note=limit_words.changed(int(opened.get(WAS) or 0), gb * GB, int(opened.get(CAP) or 0)), **ctx)
 
 
 def make_router() -> Router:

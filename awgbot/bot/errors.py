@@ -58,6 +58,7 @@ _WORDS: Final[dict[str, str]] = {
     "timeout": chat.TIMED_OUT,
     "interrupted": chat.INTERRUPTED,
     "shown": chat.SHOWN_ONCE,
+    "repeat": chat.TIMED_OUT,             # то же действие ещё идёт: чем кончится, скажет его первый ответ
     "internal": chat.INTERNAL,
 }
 

@@ -30,7 +30,7 @@ from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import CancelCB, DeviceCB, PresetCB
 from awgbot.bot.devices import add
 from awgbot.bot.handlers.client.devices import common
-from awgbot.bot.inputs import GB, parse_uint
+from awgbot.bot.inputs import GB, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards import presets
 from awgbot.bot.keyboards.devices import new as kb
 from awgbot.bot.place import Place
@@ -133,13 +133,16 @@ async def _clean(message: Message, db: Db) -> None:
 
 async def _give(state: FSMContext, link: Link, who: Who, gb: int) -> tuple[str, Device | None, Issued | None, str]:
     """Устройство другу с пределом `gb` ГБ и код передачи: (имя, устройство, код, итог строкой). Не заведено — без
-    устройства с отказом; заведено, а код не вышел — с устройством без кода."""
+    устройства с отказом; заведено, а код не вышел — с устройством без кода. Выше предела профиля — отказ наружу,
+    ввод жив: предел вызывающий переспросит."""
     profile = int(who.profile or 0)
     try:
         async with dialog.acting(state, KIND) as opened:
             called = str(opened.get(NEW_NAME) or "")
             d: Device = await add.add(link, profile, called, gb * GB)
     except RemoteError as e:
+        if common.over(e) is not None:
+            raise
         note = await add.refusal(link, profile, e)
         await state.clear()
         return "", None, None, note
@@ -147,7 +150,7 @@ async def _give(state: FSMContext, link: Link, who: Who, gb: int) -> tuple[str, 
     try:
         issued: Issued = await link.of(devices_api.Api, "devices").handover(int(d.id))
     except RemoteError as e:
-        kind = errors.kind_of(e)
+        kind = errors.unsure(e) or errors.kind_of(e)
         errors.note(e, kind)
         return called, d, None, errors.line(kind)
     return called, d, issued, ""
@@ -163,7 +166,13 @@ async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContex
         await show.ask_here(cb, db, state, limit_words.prompt(int(memo.get(PROFILE_CAP) or 0)), back)
         await cb.answer()
         return
-    called, d, issued, note = await _give(state, link, who, callback_data.val)
+    try:
+        called, d, issued, note = await _give(state, link, who, callback_data.val)
+    except RemoteError as e:
+        if (over := common.over(e)) is None:
+            raise
+        await cb.answer(over, show_alert=True)
+        return
     if d is None or issued is None:
         target = (MAIN, 0) if d is None else (common.CARD, int(d.id))
         await outcome.done_here(cb, db, target, data, note=note, state=state, who=who, link=link)
@@ -178,14 +187,19 @@ async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContex
 async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link: Link, port: Any = None,
                     **data: Any) -> None:
     """Своё число ГБ нового устройства другу: не число или выше предела профиля — переспрос; иначе как пресет."""
-    memo = await dialog.alive(state, KIND)
+    await dialog.alive(state, KIND)
     await show.keep_input(db, message)
-    cap = int(memo.get(PROFILE_CAP) or 0)
-    gb = parse_uint(message.text)
-    if gb is None or (cap and gb * GB > cap):
-        await show.ask_tracked(message, db, fail(limit_words.BAD_NUMBER) if gb is None else fail(creation.over(cap)))
+    gb = parse_uint(message.text, 0, TRAFFIC_GB_MAX)
+    if gb is None:
+        await show.ask_tracked(message, db, fail(limit_words.BAD_NUMBER))
         return
-    called, d, issued, note = await _give(state, link, who, gb)
+    try:
+        called, d, issued, note = await _give(state, link, who, gb)
+    except RemoteError as e:
+        if (over := common.over(e)) is None:
+            raise
+        await show.ask_tracked(message, db, over)
+        return
     if d is None or issued is None:
         back = {} if d is None else {"ctx_kind": common.CARD, "ctx_ref": int(d.id)}
         await show.back_to_context(message, db, back, note=note, state=state, **dict(data, who=who, link=link))

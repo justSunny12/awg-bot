@@ -19,18 +19,20 @@ from awgbot.agent.blocks.model import Closure
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import GATEWAY, NO_DEVICE, Device, Parties
 from awgbot.agent.traffic import api as traffic_api
-from awgbot.agent.traffic.model import DeviceUsage
-from awgbot.bot import links, reads, show, ui
+from awgbot.agent.traffic.model import OVER_PROFILE, DeviceUsage
+from awgbot.bot import errors, links, reads, show, ui
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import DeviceCB, FriendCB, Menu
 from awgbot.bot.devices import issue, read
 from awgbot.bot.keyboards import issue as issue_kb
 from awgbot.bot.keyboards.invite import invite_kb
 from awgbot.bot.middleware import CLIENT
+from awgbot.proto.errors import RemoteError
 from awgbot.render import issue as issue_words
+from awgbot.render.devices import creation
 from awgbot.render.devices import invite as invite_words
 from awgbot.render.devices import terms
-from awgbot.render.textfmt.atoms import Toast
+from awgbot.render.textfmt.atoms import Toast, fail
 
 # виды реестра экранов
 CARD: Final = "dev"
@@ -107,6 +109,12 @@ async def sides(link: Link, n: int, *more: Any) -> list[Any]:
     return reads.batch_ok(await link.batch(devices.get.call(n), devices.parties.call(n), *more), NO_DEVICE)
 
 
+def over(e: RemoteError) -> str | None:
+    """Строка «⚠️ Не больше … — лимита профиля» по отказу `over_profile`: предел — нынешний, из отказа; иной отказ —
+    `None`."""
+    return fail(creation.over(int(str(e.data["limit"])))) if errors.why(e) == OVER_PROFILE else None
+
+
 async def invite(message: Message, db: Any, port: Any, name: str, issued: Issued) -> None:
     """Приглашение другу на устройство `name` и завершитель под ним — в чат `message`. Оба — выданное содержимое:
     уходят уборкой при возврате в меню; живое меню — завершитель, у приглашения кнопки пересылки остаются."""
@@ -124,4 +132,4 @@ async def invite(message: Message, db: Any, port: Any, name: str, issued: Issued
 
 
 __all__ = ["CARD", "GONE", "GUEST", "LIST", "OWN_BLOCK", "REFUSED", "Seen", "USER", "Whose", "card_cb", "gen_row", "guest",
-           "invite", "list_cb", "seen", "sides", "way", "whose"]
+           "invite", "list_cb", "over", "seen", "sides", "way", "whose"]

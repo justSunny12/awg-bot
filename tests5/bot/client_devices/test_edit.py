@@ -13,7 +13,7 @@ import pytest
 from awgbot.bot import dialog
 from awgbot.bot.callbacks import DeviceCB, PresetCB
 from awgbot.bot.handlers.client.devices import edit
-from awgbot.bot.inputs import GB
+from awgbot.bot.inputs import GB, TRAFFIC_GB_MAX
 from awgbot.proto.errors import ApiError
 from awgbot.render.devices import creation, limit as limit_words
 from awgbot.render.devices import edit as words
@@ -116,7 +116,7 @@ async def test_a_preset_above_the_profile_says_the_limit_of_the_refusal(sockdir)
 
 
 @pytest.mark.parametrize("said, why", [("many", limit_words.BAD_NUMBER), ("-3", limit_words.BAD_NUMBER),
-                                       ("60", creation.over(50 * GB))], ids=["word", "negative", "over"])
+                                       (str(TRAFFIC_GB_MAX + 1), limit_words.BAD_NUMBER)], ids=["word", "negative", "slip"])
 async def test_a_wrong_number_asks_again_without_acting(said, why, sockdir):
     async with entry(sockdir, USER) as s:
         w = await section(s)
@@ -127,6 +127,21 @@ async def test_a_wrong_number_asks_again_without_acting(said, why, sockdir):
         await say(s, dp, said)
         assert sent(s) == [fail(why)] and w.calls("traffic", "limit_device_put") == []
         assert (await fsm(s, dp).get_data()).get(dialog.KEY) == f"{edit.KIND_LIMIT}:{OWN}"
+
+
+async def test_a_number_is_judged_by_the_limit_of_now_and_not_of_the_opening(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        w.cap = 50 * GB
+        dp = dispatcher(s)
+        await press(s, dp, preset(-1))
+        w.cap = 30 * GB
+        s.tg.sent.clear()
+        await say(s, dp, "40")
+        assert sent(s) == [fail(creation.over(30 * GB))] and w.limits.get(OWN, 0) == 0
+        w.cap = 0
+        await say(s, dp, "100")
+        assert w.limits[OWN] == 100 * GB, "предел сняли, пока человек вводил число"
 
 
 async def test_a_number_sets_the_limit_once(sockdir):

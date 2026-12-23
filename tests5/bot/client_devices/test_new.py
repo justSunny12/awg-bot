@@ -9,12 +9,14 @@
 """
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from awgbot.agent.devices.model import Seat
 from awgbot.bot import errors
 from awgbot.bot.callbacks import DeviceCB, PresetCB
-from awgbot.bot.inputs import GB
+from awgbot.bot.inputs import GB, TRAFFIC_GB_MAX
 from awgbot.proto.errors import ApiError
 from awgbot.render.devices import creation, invite, limit as limit_words
 from awgbot.render.textfmt.atoms import fail, toast_cap
@@ -54,6 +56,37 @@ async def test_a_name_for_yourself_adds_once_and_offers_the_settings(sockdir):
         assert sent(s) == [creation.created("tablet", 50 * GB)]
         buttons = [b.callback_data for row in s.tg.sent[-1].reply_markup.inline_keyboard for b in row]
         assert DeviceCB(action="gen_link", device_id=11).pack() in buttons
+
+
+@pytest.mark.parametrize("steps", [["tablet"], [FRIEND, "mom", preset(10)], [FRIEND, "mom", preset(-1), "10"]],
+                         ids=["self", "friend-preset", "friend-number"])
+async def test_two_touches_at_once_add_one_device(steps, sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        dp = dispatcher(s)
+
+        def go(x):
+            return say(s, dp, x) if isinstance(x, str) else press(s, dp, x)
+        await press(s, dp, ADD)
+        for x in steps[:-1]:
+            await go(x)
+        had = len(w.devices)
+        await asyncio.gather(go(steps[-1]), go(steps[-1]))
+        assert len(w.devices) == had + 1 and len(w.calls("devices", "handover")) == (1 if len(steps) > 1 else 0)
+
+
+async def test_a_limit_above_the_profile_keeps_the_way_to_a_friend(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        dp = dispatcher(s)
+        await _friend_named(s, dp)
+        w.cap = 30 * GB                                  # предел поставили, пока стоял экран пресетов
+        s.tg.sent.clear()
+        await press(s, dp, preset(50))
+        assert answers(s) == [(fail(creation.over(30 * GB)), True)] and edits(s) == [] and sent(s) == []
+        await press(s, dp, preset(10))
+        assert [c["name"] for c in w.calls("people", "device_limited")] == ["mom", "mom"]
+        assert len(w.calls("devices", "handover")) == 1
 
 
 @pytest.mark.parametrize("refusal, note", [(ApiError("timeout", {}), errors.line("timeout")),
@@ -105,10 +138,14 @@ async def test_a_preset_without_the_open_dialog_adds_nothing(sockdir):
         assert w.calls("people", "device_limited") == [] and stale_said(s)
 
 
-async def test_a_code_not_issued_shows_the_card_of_the_new_device(sockdir):
+@pytest.mark.parametrize("refusal", [ApiError("timeout", {}), ApiError("unavailable", {"why": "closed"})],
+                         ids=["timeout", "closed"])
+async def test_a_code_not_issued_shows_the_card_of_the_new_device(refusal, sockdir, monkeypatch):
     async with entry(sockdir, USER) as s:
         w = await section(s)
-        w.fakes["devices"].reset("handover").raises("handover", ApiError("timeout", {}))
+        w.fakes["devices"].reset("handover").raises("handover", refusal)
+        if refusal.name == "unavailable":
+            monkeypatch.setattr(errors, "kind_of", lambda e: "agent")   # своё закрытое соединение, а не отказ агента
         dp = dispatcher(s)
         await _friend_named(s, dp)
         s.tg.sent.clear()
@@ -126,10 +163,14 @@ async def test_a_number_above_the_profile_asks_again_and_a_number_adds(sockdir):
         await _friend_named(s, dp)
         await press(s, dp, preset(-1))
         s.tg.sent.clear()
+        await say(s, dp, str(TRAFFIC_GB_MAX + 1))
+        assert sent(s) == [fail(limit_words.BAD_NUMBER)] and w.calls("people", "device_limited") == []
+        s.tg.sent.clear()
         await say(s, dp, "60")
-        assert sent(s) == [fail(creation.over(50 * GB))] and w.calls("people", "device_limited") == []
+        assert sent(s) == [fail(creation.over(50 * GB))] and w.calls("devices", "handover") == []
         await say(s, dp, "20")
-        assert w.calls("people", "device_limited") == [{"profile": P, "name": "mom", "limit": 20 * GB}]
+        assert w.calls("people", "device_limited")[-1] == {"profile": P, "name": "mom", "limit": 20 * GB}
+        assert len(w.calls("devices", "handover")) == 1
 
 
 async def test_the_toggle_without_the_dialog_starts_over_for_yourself(sockdir):

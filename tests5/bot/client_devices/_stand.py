@@ -89,6 +89,8 @@ class Devices:
         return LimitSet(limit=Bytes(limit), opened=False)
 
     def add(self, name: str, limit: int = 0) -> Device:
+        if self.cap and limit > self.cap:
+            raise ApiError("failed", {"why": OVER_PROFILE, "limit": self.cap})
         n = max([*self.devices, 10]) + 1
         self.devices[n] = device(n, name=name)
         self.limits[n] = limit

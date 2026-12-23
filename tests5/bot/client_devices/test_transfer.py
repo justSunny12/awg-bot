@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 
 import pytest
@@ -15,7 +16,7 @@ import pytest
 from awgbot.bot.callbacks import DeviceCB
 from awgbot.proto.errors import ApiError
 from awgbot.render import chat
-from awgbot.render.devices import invite
+from awgbot.render.devices import invite, transfer
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 from awgbot.bot import errors
 from tests5.bot._entry import entry
@@ -52,6 +53,15 @@ async def test_handing_over_from_the_open_dialog_sends_the_invite_once(sockdir):
         s.tg.sent.clear()
         await press(s, dp, YES)
         assert len(w.calls("devices", "handover")) == 1 and stale_said(s)
+
+
+async def test_two_touches_at_once_issue_one_code(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        dp = dispatcher(s)
+        await press(s, dp, ASK)
+        await asyncio.gather(press(s, dp, YES), press(s, dp, YES))
+        assert len(w.calls("devices", "handover")) == 1
 
 
 async def test_handing_over_without_the_dialog_is_a_stale_button(sockdir):
@@ -103,3 +113,15 @@ async def test_a_new_code_is_issued_once_per_pressed_message(sockdir):
         await press(s, dp, DeviceCB(action="reinvite", device_id=OWN))
         assert w.calls("devices", "handover_regenerate") == [{"device": OWN}]
         assert answers(s)[-1] == (chat.STALE_MENU, None)
+
+
+async def test_a_code_the_friend_has_already_used_is_said_over_the_fresh_card(sockdir):
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        w.fakes["devices"].reset("handover_regenerate").refuse("handover_regenerate", "failed", {"why": "no_handover"})
+        dp = dispatcher(s)
+        s.tg.sent.clear()
+        await press(s, dp, DeviceCB(action="reinvite", device_id=LENT))
+        assert answers(s) == [(transfer.CLAIMED, True)] and len(edits(s)) == 1
+        shown = [b.callback_data for row in calls(s, "editMessageText")[-1].reply_markup.inline_keyboard for b in row]
+        assert DeviceCB(action="reinvite", device_id=LENT).pack() not in shown

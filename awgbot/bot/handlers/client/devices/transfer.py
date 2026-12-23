@@ -18,7 +18,7 @@ from aiogram.types import CallbackQuery, Message
 
 from awgbot.agent.access.model import Who
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import NO_DEVICE, Device, Parties
+from awgbot.agent.devices.model import NO_DEVICE, NO_HANDOVER, Device, Parties
 from awgbot.agent.identity.model import Issued
 from awgbot.bot import dialog, errors, outcome, show
 from awgbot.bot.agent import Link
@@ -87,9 +87,9 @@ async def on_yes(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, 
     await _out(cb, db, port, str(opened.get(TITLE) or ""), issued)
 
 
-async def on_reinvite(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, link: Link, db: Db,
-                      port: Any = None, **_: Any) -> None:
-    """«🔁 Приглашение»: новый код, прежний погашен агентом."""
+async def on_reinvite(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, who: Who, link: Link, db: Db,
+                      clock: Clock, port: Any = None, **data: Any) -> None:
+    """«🔁 Приглашение»: новый код, прежний погашен агентом; друг успел принять прежний — свежая карточка и почему."""
     n = callback_data.device_id
     try:
         async with dialog.pressing(state, show.origin(cb)[2]) as taken:
@@ -100,6 +100,10 @@ async def on_reinvite(cb: CallbackQuery, callback_data: DeviceCB, state: FSMCont
         await cb.answer(chat.STALE_MENU)
         return
     except RemoteError as e:
+        if errors.why(e) == NO_HANDOVER:
+            await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n), data, toast=words.CLAIMED, alert=True,
+                                    trace=words.CLAIMED, state=state, who=who, link=link, clock=clock)
+            return
         await read.refused(cb, e, common.REFUSED)
         return
     await _out(cb, db, port, issue.title(d), issued)
