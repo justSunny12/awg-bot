@@ -17,7 +17,7 @@ import pytest
 from aiogram.exceptions import TelegramBadRequest
 
 from awgbot.bot import qr
-from awgbot.bot.handlers.admin.devices import gen
+from awgbot.bot.devices import issue
 from awgbot.bot.lists import msgs as watch
 from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav
@@ -89,7 +89,7 @@ async def test_any_refusal_of_the_config_is_a_toast_and_the_menu_stays(sockdir, 
         answer = sent(s, "answerCallbackQuery")[0]
         assert answer.show_alert is True
         if name == "failed":
-            assert answer.text == toast_cap(gen.REFUSED[data["why"]])
+            assert answer.text == toast_cap(issue.REFUSED[data["why"]])
         assert await s.db.run(content.pop, Place(UID)) == []
 
 

@@ -140,6 +140,11 @@ async def refused(event: CallbackQuery | Message, e: BaseException, words: Mappi
     said = words.get(code) if code is not None else None
     if said is None:
         raise e
+    return await tell(event, said)
+
+
+async def tell(event: CallbackQuery | Message, said: str) -> str:
+    """Сказать отказ словами раздела: нажатию — всплывашка, вводу — ответ строкой «⚠️ …» (её покажет вызывающий)."""
     if isinstance(event, CallbackQuery):
         await event.answer(toast_cap(said), show_alert=True)
         return said
@@ -157,4 +162,4 @@ async def on_error(event: ErrorEvent) -> bool:
     return True
 
 
-__all__ = ["HOST", "Kind", "kind_of", "line", "note", "on_error", "refused", "say", "toast", "why"]
+__all__ = ["HOST", "Kind", "kind_of", "line", "note", "on_error", "refused", "say", "tell", "toast", "why"]

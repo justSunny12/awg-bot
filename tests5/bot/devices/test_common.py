@@ -21,6 +21,7 @@ import pytest
 
 from awgbot.agent.blocks.model import ManualDevice
 from awgbot.agent.devices.model import NO_DEVICE, Device
+from awgbot.bot.devices import read
 from awgbot.bot.handlers.admin.devices import common
 from awgbot.bot.keyboards import device_row
 from awgbot.proto.errors import RemoteError
@@ -42,7 +43,7 @@ def test_the_service_owner_goes_before_the_administrator():
 
 
 def test_the_table_of_a_gone_device_and_the_manual_reasons_are_the_contract_s():
-    assert common.GONE == {NO_DEVICE: Toast.no_device}
+    assert read.GONE == {NO_DEVICE: Toast.no_device}
     assert common.MANUAL == get_args(ManualDevice)
 
 
@@ -63,14 +64,14 @@ class Link:
 
 
 async def test_a_device_by_number_is_none_only_when_it_is_gone():
-    assert await common.device_of(Link("dev"), 4) == "dev"                                   # type: ignore[arg-type]
-    assert await common.device_of(Link(RemoteError("failed", {"why": NO_DEVICE})), 4) is None  # type: ignore[arg-type]
+    assert await read.device_of(Link("dev"), 4) == "dev"                                   # type: ignore[arg-type]
+    assert await read.device_of(Link(RemoteError("failed", {"why": NO_DEVICE})), 4) is None  # type: ignore[arg-type]
     other = RemoteError("timeout", {})
     with pytest.raises(RemoteError) as got:
-        await common.device_of(Link(other), 4)                                              # type: ignore[arg-type]
+        await read.device_of(Link(other), 4)                                              # type: ignore[arg-type]
     assert got.value is other
     with pytest.raises(RemoteError):
-        await common.device(Link(RemoteError("failed", {"why": NO_DEVICE})), 4)              # type: ignore[arg-type]
+        await read.device(Link(RemoteError("failed", {"why": NO_DEVICE})), 4)              # type: ignore[arg-type]
 
 
 def device(n: int, name: str = "", *, foreign: bool = False, gateway: bool = False, keyed: bool = True,

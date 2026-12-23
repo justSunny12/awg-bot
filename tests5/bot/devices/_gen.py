@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 import base64
+from dataclasses import replace
 from typing import Any, Sequence
 
 from aiogram import Dispatcher
 
-from awgbot.agent.access.model import Who
+from awgbot.agent.access.model import HeldRef, Who
 from awgbot.agent.blocks import api as blocks_api
-from awgbot.agent.blocks.model import DeviceClosure
+from awgbot.agent.blocks.model import Closure, DeviceClosure
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.configs.model import Config
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import NO_DEVICE, Device
+from awgbot.agent.devices.model import NO_DEVICE, Device, Held, Party
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
@@ -41,6 +42,22 @@ def device(n: int, name: str = "Phone", *, keyed: bool = True, gateway: bool = F
                   created_at="2026-01-01T00:00:00+00:00")
 
 
+OWNER, HOLDER = 11, 12                             # чужой владелец и профиль-держатель человека
+
+
+def lent(n: int, name: str = "Tablet", **kw: Any) -> Held:
+    """Устройство, переданное человеку чужим владельцем."""
+    return Held(device=replace(device(n, name, **kw), profile=OWNER, holder=HOLDER),
+                owner=Party(profile=OWNER, name="Bob", bindings=[]))
+
+
+def person(*held: Held, own: bool = True) -> Who:
+    """Пользователь со своим профилем `ADM` (`own`) и переданными ему устройствами; без своего — гость."""
+    return Who(actor=f"telegram:{UID}", participant=UID, roles=[*(["user"] if own else []), *(["holder"] if held else [])],
+               profile=ADM if own else None, holder=HOLDER if held else None,
+               held=[HeldRef(device=h.device.id, owner=OWNER) for h in held], name="", state="active" if own else "invited")
+
+
 def profile(n: int, *, admin: bool = False, service: bool = False) -> Profile:
     return Profile(id=n, name=f"P{n}", kind="owner", service=service, admin=admin, state="active",
                    participant=None if service else n, device_limit=3,
@@ -61,9 +78,12 @@ class Section:
     """Подставные модули раздела; `configs` — модуль конфига (его вызовы видит тест)."""
 
     def __init__(self, s: Any, devices: Sequence[Device], refuse: tuple[str, dict[str, Any]] | None,
-                 closures: Sequence[DeviceClosure], profiles: Sequence[Profile]) -> None:
+                 closures: Sequence[DeviceClosure], profiles: Sequence[Profile], held: Sequence[Held],
+                 held_closures: Sequence[DeviceClosure]) -> None:
         by_id = {int(d.id): d for d in devices}
+        by_id |= {int(h.device.id): h.device for h in held}
         by_n = {int(p.id): p for p in profiles}
+        shut = {int(c.device): Closure(reasons=c.reasons, shown=c.shown) for c in held_closures}
 
         def get_profile(profile: int) -> Profile:
             if profile not in by_n:
@@ -74,25 +94,29 @@ class Section:
             if device not in by_id:
                 raise ApiError("failed", {"why": NO_DEVICE})
             return by_id[device]
-        self.devices = s.agent.module("devices", narrow(devices_api.Api, "get", "list", "lent")) \
+        self.devices = s.agent.module("devices", narrow(devices_api.Api, "get", "list", "lent", "held")) \
             .answer_with("get", get) \
             .answer_with("list", lambda profile, after, limit: Page(items=tuple(devices), next=None)) \
-            .answer("lent", [])
+            .answer("lent", []).answer("held", list(held))
         self.configs = s.agent.module("configs", narrow(configs_api.Api, "of_device"))
         if refuse is not None:
             self.configs.refuse("of_device", *refuse)
         else:
             self.configs.answer_with("of_device", lambda device: Config(device=device, conf=CONF, vpn=VPN))  # type: ignore[arg-type]
-        s.agent.module("traffic", narrow(traffic_api.Api, "of_devices")).answer("of_devices", [])
-        s.agent.module("blocks", narrow(blocks_api.Api, "devices")).answer("devices", list(closures))
+        s.agent.module("traffic", narrow(traffic_api.Api, "of_devices", "of_held")) \
+            .answer("of_devices", []).answer("of_held", [])
+        self.blocks = s.agent.module("blocks", narrow(blocks_api.Api, "devices", "device")) \
+            .answer("devices", list(closures)) \
+            .answer_with("device", lambda device: shut.get(device, Closure(reasons=[], shown=[])))
         self.users = s.agent.module("users", narrow(users_api.Api, "get")).answer_with("get", get_profile)
 
 
 async def section(s: Any, devices: Sequence[Device], *, refuse: tuple[str, dict[str, Any]] | None = None,
                   closures: Sequence[DeviceClosure] = (),
-                  profiles: Sequence[Profile] = ()) -> tuple[Dispatcher, Section]:
+                  profiles: Sequence[Profile] = (), held: Sequence[Held] = (),
+                  held_closures: Sequence[DeviceClosure] = ()) -> tuple[Dispatcher, Section]:
     """Подставной агент раздела с нового подъёма и диспетчер роли сервера."""
-    got = Section(s, devices, refuse, closures, profiles)
+    got = Section(s, devices, refuse, closures, profiles, held, held_closures)
     s.tg.on("editMessageText", ok(True)).on("sendDocument", ok(message(901))).on("sendAnimation", ok(message(902)))
     old = s.link.held()
     await s.agent.stop()                              # модули подставного агента — с нового подъёма
@@ -110,5 +134,5 @@ def sent(s: Any, method: str) -> list[Any]:
     return [m for m in s.tg.sent if m.__api_method__ == method]
 
 
-__all__ = ["ADM", "CONF", "MID", "UID", "VPN", "Section", "device", "me", "message", "narrow", "press", "profile",
-           "section", "sent"]
+__all__ = ["ADM", "CONF", "HOLDER", "MID", "UID", "VPN", "Section", "device", "lent", "me", "message", "narrow", "person",
+           "press", "profile", "section", "sent"]
