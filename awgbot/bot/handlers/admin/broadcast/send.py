@@ -34,7 +34,7 @@ from awgbot.bot import dialog, errors, links, show
 from awgbot.bot.callbacks import BroadcastCB
 from awgbot.bot.events import rcpt
 from awgbot.bot.handlers.admin.broadcast import common
-from awgbot.bot.keyboards.common import hide_only
+from awgbot.bot.keyboards.common import hide_kept, hide_only
 from awgbot.bot.lists import snapshot
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db, content
@@ -58,7 +58,7 @@ def _cooling(sel: tuple[int, ...], now: datetime) -> bool:
 async def _one(bot: Bot, place: Place, text: str, photos: Sequence[str], pace: tg_pace.Pace) -> tg.Sent:
     if photos:
         return await tg.photos(bot, place, photos, text, silent=False, pace=pace)
-    return await tg.send(bot, place, text, hide_only(), silent=False, pace=pace)
+    return await tg.send(bot, place, text, hide_kept(), silent=False, pace=pace)
 
 
 async def deliver(bot: Bot, places: dict[int, tuple[Place, ...] | None], texts: dict[int, str],

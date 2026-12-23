@@ -73,7 +73,7 @@
 📢 <b>Текст для профилей:</b> <a href="https://t.me/test_bot?start=cl-4">Боря</a>, <a href="https://t.me/test_bot?start=cl-3">Ксюша</a> · продление на 7 дней
 
 Пришли текст или картинки — форматирование Telegram сохранится, картинок до 10
-<blockquote expandable>без картинок — до 4033 символов, с картинками — до 961</blockquote>
+<blockquote expandable>без картинок — до 4029 символов, с картинками — до 957</blockquote>
   [✖️ Отмена | bc:cancel:0]
 ~ (пустой ответ)
 
@@ -88,6 +88,7 @@
 
 ### adm.bc.preview — превью
 > text «В субботу с 02:00 до 03:00 — <b>работы на сервере</b>»
+- markup off #1
 + send #3
 👇 <b>Так увидят получатели</b> · 2 адресата, владельцы профилей: <a href="https://t.me/test_bot?start=cl-4">Боря</a>, <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
 
@@ -96,6 +97,7 @@
 
 ### adm.bc.preview.ext — превью с продлением
 > text «Неделя в подарок — спасибо, что с нами»
+- markup off #1
 + send #3
 👇 <b>Так увидят получатели</b> · 2 адресата · продление на <b>7 дней</b>:
 • <a href="https://t.me/test_bot?start=cl-4">Боря</a>: 17.09 → 24.09
@@ -116,6 +118,7 @@
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
@@ -129,7 +132,8 @@
 ~ (пустой ответ)
 
 ### adm.bc.preview.markup — превью с разметкой Telegram
-> text «В субботу — <b>работы на сервере</b>»
+> text «В субботу — работы на сервере»
+- markup off #1
 + send #3
 👇 <b>Так увидят получатели</b> · 2 адресата, владельцы профилей: <a href="https://t.me/test_bot?start=cl-4">Боря</a>, <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
 
@@ -139,15 +143,16 @@
 ### adm.bc.send — разослано: объявление и отчёт
 > press bc:send:0
 ~ Рассылаю…
+- delete #1
 - delete #2
 = edit #3
 📢 Рассылаю объявление…
 + send #1 → чат tg 2001
 В субботу с 02:00 до 03:00 — работы на сервере
-  [Скрыть | hd]
+  [Скрыть | hdk]
 + send #1 → чат tg 2002
 В субботу с 02:00 до 03:00 — работы на сервере
-  [Скрыть | hd]
+  [Скрыть | hdk]
 = edit #3
 В субботу с 02:00 до 03:00 — работы на сервере
 + send #4
@@ -160,6 +165,7 @@
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
@@ -174,6 +180,7 @@
 ### adm.bc.send.ext — разослано с продлением
 > press bc:send:0
 ~ Рассылаю…
+- delete #1
 - delete #2
 = edit #3
 📢 Рассылаю объявление…
@@ -182,13 +189,13 @@
 15.09.27 → 22.09.27</b>
 
 Неделя в подарок — спасибо, что с нами
-  [Скрыть | hd]
+  [Скрыть | hdk]
 + send #1 → чат tg 2002
 <b>Подписка продлена на 7 дней 🙂
 17.09 → 24.09</b>
 
 Неделя в подарок — спасибо, что с нами
-  [Скрыть | hd]
+  [Скрыть | hdk]
 = edit #3
 <b>Подписка продлена на {дней} 🙂
 {период подписки}</b>
@@ -204,6 +211,7 @@
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
@@ -267,6 +275,7 @@
 
 ### adm.bc.preview.one — превью одному профилю — адресат по имени
 > text «В субботу с 02:00 до 03:00 — работы на сервере»
+- markup off #1
 + send #3
 👇 <b>Так увидят получатели</b> · 1 адресат, владелец профиля: <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
 
@@ -276,12 +285,13 @@
 ### adm.bc.send.one — разослано одному профилю — отчёт
 > press bc:send:0
 ~ Рассылаю…
+- delete #1
 - delete #2
 = edit #3
 📢 Рассылаю объявление…
 + send #1 → чат tg 2001
 В субботу с 02:00 до 03:00 — работы на сервере
-  [Скрыть | hd]
+  [Скрыть | hdk]
 = edit #3
 В субботу с 02:00 до 03:00 — работы на сервере
 + send #4
@@ -294,6 +304,7 @@
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
@@ -308,15 +319,16 @@
 ### adm.bc.send.holders — разослано профилю и тем, с кем он делится устройствами
 > press bc:send:0
 ~ Рассылаю…
+- delete #1
 - delete #2
 = edit #3
 📢 Рассылаю объявление…
 + send #1 → чат tg 2001
 В субботу с 02:00 до 03:00 — работы на сервере
-  [Скрыть | hd]
+  [Скрыть | hdk]
 + send #1 → чат tg 2050
 В субботу с 02:00 до 03:00 — работы на сервере
-  [Скрыть | hd]
+  [Скрыть | hdk]
 = edit #3
 В субботу с 02:00 до 03:00 — работы на сервере
 + send #4
@@ -329,6 +341,7 @@
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
@@ -343,15 +356,16 @@
 ### adm.bc.send.undelivered — разослано всем, держателям тоже; одному не доставлено
 > press bc:send:0
 ~ Рассылаю…
+- delete #1
 - delete #2
 = edit #3
 📢 Рассылаю объявление…
 + send #1 → чат tg 2001
 В субботу с 02:00 до 03:00 — работы на сервере
-  [Скрыть | hd]
+  [Скрыть | hdk]
 + send #1 → чат tg 2050
 В субботу с 02:00 до 03:00 — работы на сервере
-  [Скрыть | hd]
+  [Скрыть | hdk]
 = edit #3
 В субботу с 02:00 до 03:00 — работы на сервере
 + send #4
@@ -365,6 +379,7 @@
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
@@ -398,7 +413,7 @@
 📢 <b>Текст для профиля:</b> <a href="https://t.me/test_bot?start=cl-3">Ксюша</a> · продление на 7 дней
 
 Пришли текст или картинки — форматирование Telegram сохранится, картинок до 10
-<blockquote expandable>без картинок — до 4033 символов, с картинками — до 961</blockquote>
+<blockquote expandable>без картинок — до 4029 символов, с картинками — до 957</blockquote>
   [✖️ Отмена | bc:cancel:0]
 ~ (пустой ответ)
 
@@ -410,17 +425,18 @@
 
 ### adm.bc.days.typed — свои дни продления — приглашение к тексту с кнопкой
 > text «10»
-- delete #1
 - delete #2
+- delete #1
 + send #3
 📢 <b>Текст для профиля:</b> <a href="https://t.me/test_bot?start=cl-3">Ксюша</a> · продление на 10 дней
 
 Пришли текст или картинки — форматирование Telegram сохранится, картинок до 10
-<blockquote expandable>без картинок — до 4033 символов, с картинками — до 961</blockquote>
+<blockquote expandable>без картинок — до 4029 символов, с картинками — до 957</blockquote>
   [✖️ Отмена | bc:cancel:0]
 
 ### adm.bc.preview.ext.one — превью с продлением одному профилю на свои дни
 > text «Спасибо за терпение»
+- markup off #3
 + send #5
 👇 <b>Так увидят получатели</b> · 1 адресат · продление на <b>10 дней</b>:
 • <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>: 15.09.27 → 25.09.27
@@ -434,6 +450,7 @@
 ### adm.bc.send.ext.marks — разослано с продлением: истёкшему — с текущей даты, бессрочному — без
 > press bc:send:0
 ~ Рассылаю…
+- delete #1
 - delete #2
 = edit #3
 📢 Рассылаю объявление…
@@ -442,16 +459,16 @@
 15.09.27 → 22.09.27</b>
 
 Спасибо за терпение
-  [Скрыть | hd]
+  [Скрыть | hdk]
 + send #1 → чат tg 2002
 <b>Подписка продлена на 7 дней 🙂
 с сегодняшнего дня — до 22.09</b>
 
 Спасибо за терпение
-  [Скрыть | hd]
+  [Скрыть | hdk]
 + send #1 → чат tg 2030
 Спасибо за терпение
-  [Скрыть | hd]
+  [Скрыть | hdk]
 = edit #3
 <b>Подписка продлена на {дней} 🙂
 {период подписки}</b>
@@ -467,6 +484,7 @@
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
@@ -481,15 +499,16 @@
 ### adm.snap.bc.report — 32 профиля, 30 не доставлено — оба хвоста ссылками с «-n»
 > press bc:send:0
 ~ Рассылаю…
+- delete #1
 - delete #2
 = edit #3
 📢 Рассылаю объявление…
 + send #1 → чат tg 2001
 Плановые работы на сервере
-  [Скрыть | hd]
+  [Скрыть | hdk]
 + send #1 → чат tg 2002
 Плановые работы на сервере
-  [Скрыть | hd]
+  [Скрыть | hdk]
 = edit #3
 Плановые работы на сервере
 + send #4
@@ -503,6 +522,7 @@
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
@@ -596,15 +616,16 @@
 ### adm.snap.bc.failed — снимки не записаны — адресаты «[+20]», недоставленные «и ещё 27» текстом
 > press bc:send:0
 ~ Рассылаю…
+- delete #1
 - delete #2
 = edit #3
 📢 Рассылаю объявление…
 + send #1 → чат tg 2001
 Плановые работы на сервере
-  [Скрыть | hd]
+  [Скрыть | hdk]
 + send #1 → чат tg 2002
 Плановые работы на сервере
-  [Скрыть | hd]
+  [Скрыть | hdk]
 = edit #3
 Плановые работы на сервере
 + send #4
@@ -618,6 +639,7 @@
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ

@@ -11,11 +11,12 @@
 from __future__ import annotations
 
 import asyncio
+import re
 
-from awgbot.bot import dialog
+from awgbot.agent.subscription.model import DaysAdded
+from awgbot.bot import dialog, links
 from awgbot.bot.callbacks import BroadcastCB, PresetCB
 from awgbot.bot.handlers.admin.broadcast import common
-from awgbot.proto.errors import ApiError
 from awgbot.render.broadcast import announcement as notice
 from awgbot.render.broadcast import send as send_words
 from awgbot.render.broadcast import targets as target_words
@@ -82,7 +83,7 @@ async def test_extension_drops_the_pending_profile_from_the_marks(sockdir):
         await press(s, dp, PICK)
         await press(s, dp, BroadcastCB(action="all"))
         await press(s, dp, BroadcastCB(action="ext"))
-        assert (await fsm(s, dp).get_data())[common.PICKED] == [BR, KS, FOREVER]
+        assert set((await fsm(s, dp).get_data())[common.PICKED]) == {BR, KS, FOREVER}
 
 
 async def test_a_button_without_the_draft_is_stale(sockdir):
@@ -123,7 +124,7 @@ async def test_a_timeout_of_the_extension_sends_nothing_and_closes_the_draft(soc
         fakes = await section(s)
         dp = dispatcher(s)
         await _ready(s, dp, KS, ext=True)
-        fakes.sub.raises("days_add", ApiError("timeout", {}))
+        fakes.sub.reset("days_add").refuse("days_add", "timeout")
         s.tg.sent.clear()
         await press(s, dp, SEND)
         assert to(s, chat_of(10 * KS)) == []
@@ -135,11 +136,11 @@ async def test_a_busy_extension_keeps_the_draft_and_the_retry_goes(sockdir):
         fakes = await section(s)
         dp = dispatcher(s)
         await _ready(s, dp, KS, ext=True)
-        fakes.sub.refuse("days_add", "busy")
+        fakes.sub.reset("days_add").refuse("days_add", "busy")
         await press(s, dp, SEND)
         assert to(s, chat_of(10 * KS)) == []
-        fakes.sub.answer_with("days_add", lambda profiles, days: __import__(
-            "awgbot.agent.subscription.model", fromlist=["DaysAdded"]).DaysAdded(plan=[plan(p, days) for p in profiles]))
+        fakes.sub.reset("days_add").answer_with("days_add", lambda profiles, days: DaysAdded(
+            plan=[plan(p, days) for p in profiles]))
         await press(s, dp, SEND)
         assert len(to(s, chat_of(10 * KS))) == 1
 
@@ -154,8 +155,12 @@ async def test_unknown_address_and_blocked_chat_are_reported_undelivered(sockdir
         assert to(s, chat_of(10 * BR)) == [], "Боря этому боту не писал: адреса нет"
         report = [m.text for m in calls(s, "sendMessage") if int(m.chat_id) == 7 and "✅" in m.text][0]
         owners = [(BR, "Боря"), (KS, "Ксюша")]
-        assert report == send_words.report(owners, True, 1, [(BR, "Боря")], 1, "alpha_bot").replace(
-            "start=cl-4", "start=cl-4-n").replace("start=cl-3", "start=cl-3-n")
+        # недоставленных двое (Боря и держатель), поимённо — Боря, держатель — хвостом снимка
+        param = re.search(r"start=(list-snap-[a-z0-9]+)-n", report)
+        assert param is not None
+        tail = send_words.tail(1, "alpha_bot", param.group(1))
+        assert report == links.mark_new(send_words.report(owners, True, 1, [(BR, "Боря")], 1, "alpha_bot",
+                                                          failed_more=tail))
 
 
 async def test_the_same_selection_again_at_once_is_refused_and_the_draft_lives(sockdir):

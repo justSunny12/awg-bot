@@ -35,7 +35,7 @@ TEXT: Final = "text"                   # текст с разметкой, ка�
 TEXT_LEN: Final = "text_len"           # видимых знаков текста: теги в счёт Telegram не идут
 PHOTOS: Final = "photos"               # номера файлов картинок
 DROPPED: Final = "dropped"             # картинок сверх альбома, не принятых с прошлого превью
-INPUTS: Final = "inputs"               # присланные куски, ещё не учтённые служебными
+SHOWN: Final = "shown"                 # превью на экране (альбом, блок или отказ): следующее превью удаляет его
 ALBUM: Final = "album"                 # альбом-превью: после рассылки он остаётся следом
 DAYS_MAX: Final = 365                  # своё число дней продления
 SETTLE_S: Final = 1.5                  # пауза перед превью после картинки
@@ -125,6 +125,6 @@ def pending(chat: int) -> asyncio.Task[None] | None:
     return _renders.get(int(chat))
 
 
-__all__ = ["ALBUM", "DAYS", "DAYS_MAX", "DROPPED", "EXT", "INPUTS", "KIND", "PHOTOS", "PICKED", "SETTLE_S", "TEXT",
+__all__ = ["ALBUM", "DAYS", "DAYS_MAX", "DROPPED", "EXT", "KIND", "PHOTOS", "PICKED", "SETTLE_S", "SHOWN", "TEXT",
            "TEXT_LEN", "active", "cancel_render", "chosen", "lock", "main", "owners", "pending", "people", "picked",
            "render_later", "rows", "subscription", "users"]

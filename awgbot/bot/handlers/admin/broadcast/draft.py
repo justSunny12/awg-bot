@@ -4,8 +4,10 @@
 альбома, лишние не принимаются. Текст — `html_text`, а не голая строка: форматирование живёт в сущностях сообщения;
 длина — по видимым знакам в единицах UTF-16, как считает Telegram; теги в счёт не идут.
 
-Превью пересобирается на каждый присланный кусок: прежнее (альбом и блок под ним) уходит уборкой служебных, новое —
-следом. Иначе в чате копились бы альбомы, неотличимые от разосланного, и по два живых блока подтверждения. Предел
+Превью пересобирается на каждый присланный кусок: прежнее (альбом и блок под ним) удаляется по своим номерам из
+данных диалога, новое — следом. Иначе в чате копились бы альбомы, неотличимые от разосланного, и по два живых блока
+подтверждения. Приглашение и присланные куски при этом остаются — до отправки или отмены: человек видит, что уже
+прислал. Всё это служебное, уборка при выходе забирает и превью. Предел
 длины проверяется здесь, на итоговом черновике: картинка, добавленная после длинного текста, меняет предел задним
 числом. Отказ Telegram превью (разметка, длина) — ответом вместо превью: тот же текст провалил бы и рассылку.
 """
@@ -14,10 +16,10 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Mapping, Sequence
 
-from aiogram import Router
+from aiogram import Bot, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
-from aiogram.types import InlineKeyboardMarkup, Message
+from aiogram.types import InlineKeyboardMarkup, Message, ReplyParameters
 
 from awgbot.bot import links, media, show
 from awgbot.bot.handlers.admin.broadcast import common
@@ -65,7 +67,7 @@ async def on_part(message: Message, state: FSMContext, db: Db, **data: Any) -> N
             await show.keep_input(db, message)
             await show.ask_tracked(message, db, words.EMPTY, reply_markup=cancel())
             return
-        draft[common.INPUTS] = [*(got.get(common.INPUTS) or ()), message.message_id]
+        await show.keep_input(db, message)
         await state.update_data(draft)
     # после картинки — с паузой: пачка альбома доезжает не одним тиком; после текста — сразу
     if message.photo:
@@ -93,38 +95,52 @@ async def preview(message: Message, state: FSMContext, db: Db, data: dict[str, A
         text, photos = str(got.get(common.TEXT) or ""), list(got.get(common.PHOTOS) or ())
         if not text and not photos:
             return
-        await show.cleanup_content(bot, db, place)
-        for mid in got.get(common.INPUTS) or ():
-            await db.run(content.add, place, int(mid))
-        kept: dict[str, Any] = {common.INPUTS: [], common.ALBUM: [], common.DROPPED: 0}
+        await _drop_shown(bot, db, place, got)
+        kept: dict[str, Any] = {common.SHOWN: [], common.ALBUM: [], common.DROPPED: 0}
         notes = [words.too_many(ALBUM_MAX)] if got.get(common.DROPPED) else []
         ext = bool(got.get(common.EXT))
         limit = notice.limit(bool(photos), ext)
         length = int(got.get(common.TEXT_LEN) or 0) if text else 0
         if length > limit:
             notes.append(words.too_long(length, limit, bool(photos)))
-            await show.ask_tracked(message, db, "\n\n".join(notes), reply_markup=cancel())
-            await state.update_data(kept)
+            said = await show.ask_tracked(message, db, "\n\n".join(notes), reply_markup=cancel())
+            await state.update_data({**kept, common.SHOWN: [said.message_id]})
             return
         await state.update_data(kept)
-        block = await _block(data, got, picked, ext, photos, text)
+        # с продлением в блоке — та же шапка-маска, что у альбома: даты у каждого свои
+        shown = notice.body(notice.HEADER_MASK, text) if ext else text
+        block = await _block(data, got, picked, ext, photos, shown)
         if block is None:
             await state.clear()
             await message.answer(notice.NOBODY)
             return
-        shown = notice.body(notice.HEADER_MASK, text) if ext else text
+        album: list[int] = []
         try:
             if photos:
-                sent = await media.album(message, db, photos, shown)
-                await state.update_data({common.ALBUM: [m.message_id for m in sent]})
-            else:
-                block = block + f"\n\n{shown}"
+                album = [m.message_id for m in await media.album(message, db, photos, shown)]
+                await state.update_data({common.ALBUM: album, common.SHOWN: album})
             if notes:
                 block = notes[0] + "\n\n" + block
-            await show.content_out(message, db, lambda: message.answer(block, reply_markup=kb.preview(),
-                                                                       link_preview_options=show.NO_PREVIEW))
+            out = await show.content_out(message, db, lambda: message.answer(block, reply_markup=kb.preview(),
+                                                                             link_preview_options=show.NO_PREVIEW))
+            await state.update_data({common.SHOWN: [*album, out.message_id]})
         except TelegramBadRequest as e:
-            await show.ask_tracked(message, db, words.refused(LONG in str(e)))
+            # отказ — ответом на черновик: тот же текст провалил бы и рассылку
+            said = await show.ask_tracked(message, db, words.refused(LONG in str(e)),
+                                          reply_parameters=ReplyParameters(message_id=message.message_id))
+            await state.update_data({common.SHOWN: [*album, said.message_id]})
+
+
+async def _drop_shown(bot: Bot, db: Db, place: Place, got: Mapping[str, Any]) -> None:
+    """Прежнее превью — альбом, блок, отказ — удаляется по своим номерам; с учёта служебных оно снимается тоже,
+    иначе уборка при выходе удаляла бы его второй раз."""
+    ids = [int(i) for i in got.get(common.SHOWN) or ()]
+    if not ids:
+        return
+    await show.delete_many(bot, place.chat, ids)
+    await show.forget_nav_if(db, place, ids)
+    for one in ids:
+        await db.run(content.remove, place.chat, one)
 
 
 async def _block(data: dict[str, Any], got: Mapping[str, Any], picked: list[int], ext: bool, photos: list[str],

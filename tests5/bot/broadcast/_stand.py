@@ -18,7 +18,6 @@ from aiogram.filters.callback_data import CallbackData
 from aiogram.fsm.context import FSMContext
 from aiogram.methods import TelegramMethod
 
-from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Binding, Participant
 from awgbot.agent.people import api as people_api
 from awgbot.agent.people.model import Recipient
@@ -119,8 +118,9 @@ async def section(s: Stand, *, blocked: frozenset[int] = frozenset()) -> Section
     sub.answer_with("days_add", lambda profiles, days: DaysAdded(plan=[plan(p, days) for p in profiles if p != PT]))
     people = s.agent.module("people", _narrow(people_api.Api, "recipients"))
     people.answer_with("recipients", recipients)
-    identity = s.agent.module("identity", _narrow(identity_api.Api, "get"))
-    identity.answer_with("get", lambda participant: Participant(id=participant, name="", roles=["user"],
+    # модуль `identity` стенд уже завёл (приветствие, метки): второй с теми же операциями диспетчер не примет
+    identity = s.identity
+    identity.answer_with("get", lambda participant: Participant(id=participant, name="", roles=[],
                                                                 bindings=[_binding(participant)], chat=None))
     for method in ("editMessageText", "deleteMessage", "deleteMessages", "editMessageReplyMarkup",
                    "answerCallbackQuery"):
