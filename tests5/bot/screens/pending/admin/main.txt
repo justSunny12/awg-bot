@@ -62,10 +62,6 @@
   [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
   [⚙️ Настройки | set:root:open::]
 
-### adm.list.press.foreign — кнопка вида агента у основного бота — молча, экран не меняется
-> press ls:tunaddr:0::0
-~ (пустой ответ)
-
 ### adm.snap.stale — снимок старше 30 дней — «больше не хранится», «⬅️ В меню»
 > /start list-snap-snapkey001
 - delete #3

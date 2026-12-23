@@ -547,3 +547,7 @@
   [👥 Профили | m:clients] [➕ Профиль | m:add_client]
   [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
   [⚙️ Настройки | set:root:open::]
+
+### adm.list.press.foreign — кнопка вида агента у основного бота — молча, экран не меняется
+> press ls:tunaddr:0::0
+~ (пустой ответ)

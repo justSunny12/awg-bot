@@ -13,6 +13,7 @@ from awgbot.proto import events as ev
 from awgbot.render import moment
 from awgbot.render.events import Shown, template
 from awgbot.render.profile import friend_blocked_text, friend_unblocked_text
+from awgbot.render.subscriptions.card import EXPIRED_HINT
 from awgbot.render.units import plural_ru
 from awgbot.render.words import at_of, days, esc, esc_q, link, name_of, num, text, when, when_or_none
 
@@ -138,12 +139,14 @@ def period_changed_notice(end: str | None) -> str:
 
 @template(ev.evt_subscription_expired, roles=["user"])
 def _expired_owner(s: Shown) -> str:
-    return TXT_EXPIRED_CLIENT
+    # продлевает только администратор: без второй строки пользователь ищет кнопку оплаты, которой нет
+    return f"{TXT_EXPIRED_CLIENT}\n{EXPIRED_HINT}"
 
 
 @template(ev.evt_subscription_expired, roles=["holder"])
 def _expired_holder(s: Shown) -> str:
-    return friend_blocked_text(_device(s), _profile(s))
+    # имя владельца — текстом: ссылка на карточку профиля открывается только у администратора
+    return friend_blocked_text(_device(s), esc(name_of(s.fields["profile"])))
 
 
 @template(ev.evt_subscription_expired, roles=["admin"])
