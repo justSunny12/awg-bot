@@ -15,6 +15,7 @@ import pytest
 
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.updates._fleet import order, plan
+from awgbot.agent.updates._fleet.outcome import RETRY_MAX
 from awgbot.agent.updates.store import RUN, Store
 from awgbot.proto import events as ev
 from awgbot.proto.errors import HostRefusal
@@ -239,7 +240,8 @@ def test_a_return_that_never_reached_the_gateway_does_not_change_the_number_of_t
     чужой он пропустит, и прежнее останется у него навсегда."""
     u, store = _record(make, version=NEWER, run_state="rolled_back")
     u.p.fleet.slots.reset("say").answer("say", False)
-    u.st.tick(JOB)
+    for _ in range(3):                                    # несданное слово такт повторяет, запись строится заново
+        u.st.tick(JOB)
     assert store.gw(1)["why"] == "back" and store.gw(1)["id"] != "c1" and store.gw(1)["pending"]
     u.p.fleet.slots.reset("say").answer_with("say", u.p.fleet._say)
     release_as(u.monkeypatch, NEWER)
@@ -259,6 +261,17 @@ def test_a_busy_gateway_knows_the_return_only_if_it_took_it(make, key, known):
     rider(u.st).opened(1, NEWER)
     u.st.tick(JOB)
     assert _commits(u) == [(1, {"id": "c1" if known else body["id"]})]
+
+
+def test_a_gateway_busy_with_its_own_command_to_the_end_keeps_the_known_number(make):
+    """Повторы кончились, а номера возврата шлюз так и не записал: прежний номер переживает и итог «не вернулся»."""
+    u, store, body = _led_down_again(make)
+    for _ in range(RETRY_MAX + 1):
+        upd_ack(u.st, 1, body, "revert_failed", version=NEWER, why={"c": "busy", "k": "v" + NEWEST})
+        u.st.clock.shift(hours=9)
+        u.st.tick(JOB)
+        body = u.p.fleet.words("upd_revert")[-1][1]
+    assert store.gw(1)["state"] == "revert_failed" and store.gw(1)["kept"] == "c1"
 
 
 def test_a_late_answer_after_the_commit_brings_no_hold_back(make):

@@ -14,9 +14,9 @@ import pytest
 from awgbot.agent.updates.store import RUN, Store
 from awgbot.proto import events as ev
 
-from ._make import NEWER, OLDER, VERSION, Gw, upd_ack
+from ._make import NEWER, OLDER, VERSION, Gw, rider, upd_ack
 from .test_fleet_back import _done, _step
-from .test_fleet_server_revert import STEP_MAX_S, _fail_second, _to_server_revert
+from .test_fleet_server_revert import STEP_MAX_S, _fail_second, _server_stepped, _to_server_revert, _up
 
 JOB = "updates.fleet"
 FETCH = {"c": "fetch"}
@@ -113,6 +113,24 @@ def test_the_server_that_stayed_goes_first_with_its_reason(make, why, gateway):
     assert f["stayed"][0] == {"version": NEWER, "reason": why}
     assert [x["slot"]["id"] for x in f["stayed"][1:]] == ([1] if gateway == "revert_failed" else [])
     assert f["reason"] == "gateway" and f["failed_slot"] == _slot(2)
+
+
+def test_the_server_goes_first_even_when_a_gateway_was_judged_before_it(make):
+    """Шлюз 2 обновился после ступени сервера: откат идёт с него, и не вернулся он раньше сервера."""
+    u = _server_stepped(make, Gw(1), Gw(2, online=False), Gw(3, online=False))
+    u.p.host.answer("update.commit", None)
+    u.p.host.answer("update.revert_ready", False)
+    _up(u)
+    for n in (2, 3):
+        u.p.fleet.gws[n].online = True
+        rider(u.st).opened(n, VERSION)
+    _done(u, 2, _step(u, 2))
+    upd_ack(u.st, 3, _step(u, 3), "failed", version=VERSION, why=FETCH)
+    u.st.tick(JOB)
+    assert _answer(u, "revert_failed", KEPT) == 2
+    assert _answer(u, "reverted") == 1
+    [f] = _said(u, "rollback_failed")
+    assert [x.get("slot", {}).get("id") for x in f["stayed"]] == [None, 2]
 
 
 # ── вердикт: кто остался к итогу хода ────────────────────────────────────────
