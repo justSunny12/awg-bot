@@ -92,13 +92,14 @@ def start(ctx: Ctx, cmd: Rec) -> Why | None:
         since = cur["busy_at"]
         with ctx.store.tx():
             ctx.store.put({**_bare(cur), "proc": ctx.proc, "applied_at": ctx.now(), "unsure": False})
-    log.info("набор: откат на %s — возвращаю прежнюю версию", to)
     try:
         ctx.updates.revert(ack.plain(to))
     except HostRefused as e:
         return _refused(ctx, cmd, e, since)
     except ApiError as e:
         end(ctx, cmd, Why("revert") if e.data.get("why") == "no_prev" else _host_why(e))
+        return None
+    log.info("набор: откат на %s — возвращаю прежнюю версию", to)
     return None
 
 

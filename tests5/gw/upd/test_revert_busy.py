@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from awgbot.agent.gw.upd import model as upd_model
@@ -66,6 +68,11 @@ def _polled(p, step: int = upd_model.BUSY_POLL_S) -> float:
     return sum(s for s in p.waiter.asked if s == step)
 
 
+def _returning(caplog) -> int:
+    """Строки самой попытки: ожидание и отказ пишет `_refused`."""
+    return sum(1 for r in caplog.records if r.name == revert.log.name and r.funcName == "start")
+
+
 def _new_process(w, version: str):
     installed_as(w.mp, w.scene, version)
     w.p = restart(w.st, w.scene, w.p)
@@ -94,6 +101,17 @@ def test_every_not_started_refusal_is_waited_out(w, err):
     _back(w.p)
     _once(w.p)
     assert _calls(w, "revert") == 2 and w.scene.acks() == []
+
+
+def test_the_journal_says_the_version_is_being_returned_once_and_only_of_a_started_revert(w, caplog):
+    caplog.set_level(logging.INFO, logger=revert.log.name)
+    said = []
+    _answers(w, "revert", BUSY, BUSY, None)
+    w.mp.setattr(revert, "_refused", lambda *a, _was=revert._refused: said.append(_returning(caplog)) or _was(*a))
+    _back(w.p)
+    _once(w.p)
+    assert said == [0, 0], "отказанная попытка записана возвратом"
+    assert _calls(w, "revert") == 3 and _returning(caplog) == 1
 
 
 def test_a_free_host_starts_the_revert_in_the_word_itself(w):
