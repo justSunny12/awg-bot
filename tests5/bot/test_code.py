@@ -1,6 +1,7 @@
 """Код знакомого человека (`bot/handlers/code.py`) над подставным агентом: `/start КОД` и `/code КОД` пользователя и
 гостя уходят агенту, ссылки на экраны — нет; исход судит агент — каждый отказ `identity.claim` из договора и его
-достройщиков имеет слова у каждой роли, кому он возможен, неизвестный исход — не «такого кода нет»; после
+достройщиков имеет слова у каждой роли, кому он возможен, неизвестный исход — слова «исход неизвестен» и главная
+по новому ответу агента, а не «такого кода нет»; принятый код без нового ответа агента — всё равно слова удачи; после
 принятого кода и «уже есть доступ» — главная по новому ответу агента, после прочих отказов — ничего; гость,
 ставший пользователем, получает главную пользователя и слова о перенесённом; `/code` посреди ввода раздела
 закрывает ввод; два сообщения с кодом разом — один вызов агента; администратор кодов не предъявляет.
@@ -27,8 +28,9 @@ from awgbot.agent.identity.model import Claimed
 from awgbot.agent.users import model as users_model
 from awgbot.bot import errors, routers
 from awgbot.bot.handlers import code, home
+from awgbot.proto.errors import ApiError
 from awgbot.render.panel import start as words
-from tests5.bot._agent import Agent, sockdir  # noqa: F401 — фикстура
+from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry, stranger, who
 
 UID = 7
@@ -176,12 +178,49 @@ async def test_every_refusal_of_the_contract_has_words_for_a_stranger(sockdir, m
         assert _texts(s) == [want.get(why, words.CODE_INVALID)] and not mains
 
 
-@pytest.mark.parametrize("name", ["unavailable", "timeout"])
-async def test_an_unknown_outcome_of_the_claim_is_not_called_a_wrong_code(sockdir, mains, devices, name):
-    async with entry(sockdir, user()) as s:
-        s.identity.refuse("claim", name, {"why": "closed"})
+# неизвестные исходы предъявления: (отказ, вид слов) — запрос мог исполниться, ответ потерян
+UNSURE = {"timeout": ("timeout", {}, "timeout"), "closed": ("unavailable", {"why": "closed"}, "timeout"),
+          "interrupted": ("failed", {"why": "interrupted"}, "interrupted")}
+
+
+@pytest.mark.parametrize("case", UNSURE)
+async def test_an_unknown_outcome_of_the_claim_is_said_so_and_the_main_follows_by_the_new_answer(sockdir, mains, devices,
+                                                                                                case):
+    """Слова «исход неизвестен», а не «такого кода нет» и не призыв повторить; главная — по новому ответу агента:
+    гость, чей код профиля всё же принят, видит главную пользователя."""
+    name, data, kind = UNSURE[case]
+    async with entry(sockdir, guest()) as s:
+        s.identity.refuse("claim", name, data)
+        _now(s, guest(), user())
         await _dp(s).feed_update(s.bot, s.says(UID, "/code CGOODCODE01"))
-        assert words.CODE_INVALID not in _texts(s) and not mains
+        assert _texts(s) == [errors.line(kind), "main client"]
+
+
+@pytest.mark.parametrize("became", [False, True], ids=["still-stranger", "became-user"])
+@pytest.mark.parametrize("case", UNSURE)
+async def test_an_unknown_outcome_of_the_claim_of_a_stranger_is_said_so(sockdir, mains, case, became):
+    name, data, kind = UNSURE[case]
+    async with entry(sockdir, stranger(UID)) as s:
+        s.identity.refuse("claim", name, data)
+        _now(s, stranger(UID), user() if became else stranger(UID))
+        await _dp(s).feed_update(s.bot, s.says(UID, "/start CGOODCODE01"))
+        assert _texts(s) == [errors.line(kind)] + (["main client"] if became else [])
+
+
+async def test_an_accepted_code_without_a_new_answer_still_says_it_was_accepted(sockdir, mains, devices):
+    async with entry(sockdir, user()) as s:
+        s.identity.answer("claim", Claimed(purpose="holder", participant=UID, fresh=False, target=5, change=None,
+                                           dropped=[]))
+        seen = iter([user()])
+
+        def whoami(*_: Any, **__: Any) -> Who:
+            got = next(seen, None)
+            if got is None:
+                raise ApiError("timeout", {})
+            return got
+        s.access.reset("whoami").answer_with("whoami", whoami)
+        await _dp(s).feed_update(s.bot, s.says(UID, "/code FGOODCODE01"))
+        assert _texts(s) == [words.added("Планшет", "Петя")] and not mains
 
 
 @pytest.mark.parametrize("role", ["user", "guest"])
@@ -238,7 +277,8 @@ async def test_two_messages_with_a_code_at_once_make_one_claim(sockdir, mains, d
 
         first = asyncio.ensure_future(say())
         second = asyncio.ensure_future(say())
-        await asyncio.sleep(0.2)
+        # одно у агента, другое уже пропущено — только тогда отпустить первое
+        await until(lambda: len(s.identity.calls_of("claim")) == 1 and (first.done() or second.done()))
         let_go.set()
         await asyncio.gather(first, second)
         assert len(s.identity.calls_of("claim")) == 1

@@ -20,24 +20,28 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import NO_DEVICE, Device
 from awgbot.agent.health import api as health_api
 from awgbot.agent.migration import api as migration_api
-from awgbot.agent.migration.model import Member, MigrationState, Progress
+from awgbot.agent.migration.model import Generation, Member, MigrationState, Progress
+from awgbot.agent.peers import api as peers_api
+from awgbot.agent.peers.model import Iface
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import DeviceUsage, Flow, Online, ProfileMonth, Total, Usage
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import links as screen_links
-from awgbot.bot import paging, routers, screens
+from awgbot.bot import errors, paging, routers, screens
 from awgbot.bot.callbacks import ClientCB, Menu, NoteCB
+from awgbot.bot.handlers import home
 from awgbot.bot.handlers.admin.overview import common
 from awgbot.bot.lists.page import visible
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Page
+from awgbot.render import chat, units
 from awgbot.render.overview import migration as migration_words
-from awgbot.render.overview import month, online as online_words, traffic as traffic_words
+from awgbot.render.overview import month, online as online_words, progress, traffic as traffic_words
 from awgbot.render.textfmt.atoms import toast_cap
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
-from tests5.bot._entry import admin, entry
+from tests5.bot._entry import admin, entry, who
 from tests5.kit.tg import ok
 
 UID, MID, ADM = 7, 500, 2
@@ -45,6 +49,7 @@ G = 1024 ** 3
 T0 = datetime.fromisoformat("2026-09-15T12:00:00+05:00")
 AT = Moment(T0.isoformat())
 ZERO = Flow(rx=0, tx=0)
+NETS = ("198.51.100.0/24", "203.0.113.0/24")
 
 
 def _profile(n: int, *, admin_: bool = False) -> Profile:
@@ -59,7 +64,9 @@ def _device(n: int, profile: int = 3, name: str | None = None) -> Device:
 
 
 def _narrow(api: type, *names: str) -> type:
-    return type(api.__name__, (), {"__module__": api.__module__, **{n: api.__dict__[n] for n in names}})
+    # операция может стоять в части протокола (`peers.Ifaces`): берётся по порядку разрешения имён
+    return type(api.__name__, (), {"__module__": api.__module__,
+                                   **{n: next(c.__dict__[n] for c in api.__mro__ if n in c.__dict__) for n in names}})
 
 
 def _people(s: Any, profiles: list[Profile]) -> None:
@@ -145,10 +152,12 @@ def test_outside_the_profiles_is_said_from_a_hundredth_of_a_gigabyte(outside, sa
     assert (len(head.splitlines()) == 3) is said and len(head.splitlines()) >= 2
 
 
-def test_the_split_is_in_the_unit_of_the_sum():
-    tb = 1024 ** 4
-    assert month.flow(tb, tb // 2) == "1,5 ТБ (↑1 ↓0,5)"
-    assert month.flow(int(5.75 * G), int(0.95 * G)) == "6,7 ГБ (↑5,75 ↓0,95)"
+@pytest.mark.parametrize(("rx", "tx"), [(1024 ** 4, 1024 ** 4 // 2), (int(5.75 * G), int(0.95 * G))])
+def test_the_split_is_in_the_unit_of_the_sum(rx, tx):
+    _, of_sum = units.unit_for(rx + tx)
+    assert month.flow(rx, tx) == f"{units.volume(rx + tx)} (↑{units.amount(rx, of_sum)} ↓{units.amount(tx, of_sum)})"
+    if rx + tx > 1024 ** 4:
+        assert units.unit_for(tx)[1] != of_sum, "доля сама по себе — в другой единице"
 
 
 async def test_sixty_one_profiles_page_without_a_lost_or_repeated_row_and_the_page_is_remembered(sockdir, monkeypatch):
@@ -237,7 +246,7 @@ async def test_the_overview_puts_the_lagging_first_counts_the_admin_and_not_the_
         text, _ = await _press(s, _dp(s), Menu(action="migration").pack())
         assert re.findall(r"(P\d{3})(?:</a>)?:", text) == ["P004", "P002", "P005", "P003"]
         assert re.findall(r"start=migration-(\d+)", text) == ["4", "2", "5"]
-        assert re.findall(r"P002</a>: (\d+) из (\d+) ", text) == [("0", "1")]
+        assert f"P002</a>: {progress.of(0, 1)}\n" in text + "\n"
 
 
 async def test_only_gateways_in_the_move_is_nobody_to_move(sockdir, monkeypatch):
@@ -265,8 +274,37 @@ async def test_nobody_in_the_move_is_said(sockdir, monkeypatch):
 
 def test_only_the_changing_parameters_are_named():
     assert migration_words.params(None, None, None) == ""
-    assert "порт" not in migration_words.params(None, ("10.8.1.0/24", "10.9.1.0/24"), None)
-    assert migration_words.params((1, 2), None, None).count("→") == 1
+    port, subnet = migration_words.params((1, 2), None, None), migration_words.params(None, NETS, None)
+    assert subnet and port not in subnet
+    assert port.count("→") == 1
+
+
+# (что отказало, отказ) — служба хоста не ответила, занята, ответа нет в срок
+HOST_REFUSED = {"ifaces-host": ("ifaces_strict", "unavailable", {"via": "core"}),
+                "ifaces-busy": ("ifaces_strict", "unavailable", {"via": "core", "code": "busy"}),
+                "generation-timeout": ("generation", "timeout", {})}
+
+
+@pytest.mark.parametrize("case", [None, *HOST_REFUSED], ids=["answered", *HOST_REFUSED])
+async def test_the_host_refusing_the_window_parameters_drops_only_them(sockdir, monkeypatch, case):
+    """Параметры окна — необязательная строка: отказ службы хоста убирает её, список отставших остаётся."""
+    monkeypatch.setattr(paging, "_pages", {})
+    async with entry(sockdir, admin(UID)) as s:
+        _people(s, [_profile(3), _profile(4)])
+        fakes = {"migration": s.agent.module("migration", _narrow(migration_api.Api, "state", "members", "generation"))
+                 .answer("state", MigrationState(stage="running", window="awg1"))
+                 .answer("members", [_member(1, 3, False), _member(2, 4, True)])
+                 .answer("generation", Generation(applied=2, target=2, pending=False)),
+                 "peers": s.agent.module("peers", _narrow(peers_api.Api, "ifaces_strict")).answer("ifaces_strict", [
+                     Iface(name="awg0", role="main", subnet=NETS[0], port=51820, declared=None),
+                     Iface(name="awg1", role="moving", subnet=NETS[0], port=51821, declared=None)])}
+        if case is not None:
+            op, name, data = HOST_REFUSED[case]
+            fakes["peers" if op == "ifaces_strict" else "migration"].reset(op).refuse(op, name, data)
+        await _restart(s)
+        text, _ = await _press(s, _dp(s), Menu(action="migration").pack())
+        assert re.findall(r"(P\d{3})(?:</a>)?:", text) == ["P003", "P004"]
+        assert (migration_words.params((51820, 51821), None, None) in text) is (case is None)
 
 
 async def test_a_member_device_gone_between_reads_has_no_row(sockdir, monkeypatch):
@@ -343,6 +381,30 @@ async def test_a_refused_read_shows_no_screen_of_zeros(sockdir):
             s.tg.sent.clear()
             await dp.feed_update(s.bot, s.presses(UID, data, mid=MID))
             assert not [m for m in s.tg.sent if m.__api_method__ == "editMessageText"]
+            # отказ сказан словами входа, а не потерян упавшим обработчиком
+            assert [m.text for m in s.tg.sent if m.__api_method__ == "answerCallbackQuery"] == [errors.toast("agent")]
+
+
+# нажатия раздела обзоров, которые человек без роли администратора может прислать из старого сообщения
+OTHERS_PRESSES = [Menu(action="online").pack(), Menu(action="traffic").pack(), Menu(action="traffic_local").pack(),
+                  Menu(action="migration").pack(), ClientCB(action="traffic", client_id=3).pack(),
+                  ClientCB(action="mig", client_id=3).pack(), NoteCB(kind="unassigned").pack(), "pg|online|0|1"]
+
+
+@pytest.mark.parametrize("role", ["client", "invited"])
+@pytest.mark.parametrize("data", OTHERS_PRESSES)
+async def test_a_press_of_the_overviews_by_another_role_is_a_stale_button_without_reads(sockdir, monkeypatch, role,
+                                                                                         data):
+    async def main(**_: Any) -> tuple[str, InlineKeyboardMarkup]:
+        return "main", InlineKeyboardMarkup(inline_keyboard=[])
+    monkeypatch.setattr(home, "MAINS", {role: main})
+    whom = who(UID, "user") if role == "client" else who(UID, "holder", state="invited")
+    async with entry(sockdir, whom) as s:
+        s.tg.on("editMessageReplyMarkup", ok(True))
+        await _restart(s)
+        await _dp(s).feed_update(s.bot, s.presses(UID, data, mid=MID))
+        assert not [op for op, _ in s.agent.actors if op.split(".")[0] in ("traffic", "migration", "devices", "users")]
+        assert [m.text for m in s.tg.sent if m.__api_method__ == "answerCallbackQuery"] == [chat.STALE_MENU]
 
 
 # ── кнопка уведомления и ссылки ──────────────────────────────────────────────

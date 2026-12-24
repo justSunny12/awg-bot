@@ -1,10 +1,13 @@
 """block.py — ручная блокировка устройства администратором: экран с тумблером «уведомить», блокировка, снятие
 одной ручной причины сразу с карточки, выбор причины, когда их несколько, и «✖️ Отмена».
 
-Состояние тумблера живёт в данных кнопок, как у блокировки профиля (`keyboards/blocks`): экран переживает
-перезапуск бота. Блокировка и снятие — перезаписи: повтор безвреден, но второе касание, пока идёт первое, молчит
-(взятие нажатого сообщения): иначе оно сказало бы итог поверх итога. После удачи — карточка на месте и всплывашка;
-уведомление второй стороне выпускает агент (тихая блокировка — молча).
+Состояние тумблера живёт в данных кнопок, как у блокировки профиля (`keyboards/blocks`). Экран блокировки и выбор
+причины — диалог (`bot/dialog.py`), как у профиля: «🔒 Заблокировать» и снятие выбранной причины действуют, только пока
+открыт экран, который их показал, — кнопка старого сообщения (в том числе прежней версии) отвечает как устаревшая и
+ничего не делает; диалог берётся до вызова агента, второе касание уходит мимо, отказ возвращает диалог. Снятие
+одной ручной причины сразу с карточки — не подтверждение: перезапись, второе касание, пока идёт первое, молчит
+(взятие нажатого сообщения). После удачи — карточка на месте и всплывашка; уведомление второй стороне выпускает
+агент (тихая блокировка — молча).
 """
 from __future__ import annotations
 
@@ -31,6 +34,8 @@ from awgbot.render.devices import block as words
 from awgbot.render.devices.terms import MANUAL, manual
 
 SILENT: Final = "silent"            # вид в данных кнопки: без уведомления
+BLOCK: Final = "adm_dev_block"      # вид диалога экрана блокировки
+UNBLOCK: Final = "adm_dev_unblock"  # вид диалога выбора причины
 
 
 def _reasons(kind: str) -> list[str]:
@@ -38,15 +43,18 @@ def _reasons(kind: str) -> list[str]:
     return list(MANUAL) if kind == "all" else [kind if kind == "user" else blocks_kb.ADMIN + kind]
 
 
-async def on_menu_block(cb: CallbackQuery, callback_data: BlockCB, who: Who, db: Db, link: Link, port: Any = None,
-                        **_: Any) -> None:
-    """Экран блокировки и тумблер на нём: «уведомить» включён, пока кнопка не сказала иного."""
+async def on_menu_block(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext, who: Who, db: Db, link: Link,
+                        port: Any = None, **_: Any) -> None:
+    """Экран блокировки и тумблер на нём: «уведомить» включён, пока кнопка не сказала иного; тумблер открывает
+    диалог заново — действует только «🔒 Заблокировать» его экрана."""
     n = callback_data.ref
     try:
         d, parties = await common.sides(link, n)
     except RemoteError as e:
         await read.refused(cb, e, read.GONE)
         return
+    await state.clear()
+    await dialog.opened(state, BLOCK, n)
     await show.edit(cb, db, words.admin_ask(issue.title(d), common.owner_link(port, who, d, parties)),
                     blocks_kb.block_kb("dev", n, pause=None, notify=callback_data.kind != SILENT))
     await cb.answer()
@@ -63,15 +71,15 @@ async def on_block(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext,
     """«🔒 Заблокировать»: причина — по тумблеру в данных кнопки; карточка на месте и всплывашка."""
     n, silent = callback_data.ref, callback_data.kind == SILENT
     try:
-        async with dialog.pressing(state, show.origin(cb)[2]):
-            d, parties = await common.sides(link, n)
+        d, parties = await common.sides(link, n)
+        async with dialog.acting(state, BLOCK, n):
             await link.of(blocks_api.Api, "blocks").device_block(n, blocks_kb.ADMIN + (SILENT if silent else "notified"))
-            said = words.blocked(issue.title(d), common.owner_name(who, d, parties), silent=silent)
-            await _done(cb, db, state, who, link, clock, port, n, said, data)
-    except dialog.Taken:
-        await cb.answer()
     except RemoteError as e:
         await read.refused(cb, e, common.REFUSED)
+        return
+    await state.clear()
+    said = words.blocked(issue.title(d), common.owner_name(who, d, parties), silent=silent)
+    await _done(cb, db, state, who, link, clock, port, n, said, data)
 
 
 async def on_menu_unblock(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext, who: Who, db: Db,
@@ -87,6 +95,8 @@ async def on_menu_unblock(cb: CallbackQuery, callback_data: BlockCB, state: FSMC
             closure: Closure = got[2]
             stands = manual(frozenset(closure.reasons))
             if len(stands) > 1:
+                await state.clear()
+                await dialog.opened(state, UNBLOCK, n)
                 await show.edit(cb, db, words.admin_unblock_ask(issue.title(d), common.owner_link(port, who, d, parties)),
                                 blocks_kb.block_unblock_reasons("dev", n, stands))
                 await cb.answer()
@@ -103,18 +113,18 @@ async def on_menu_unblock(cb: CallbackQuery, callback_data: BlockCB, state: FSMC
 
 async def on_unblock(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext, who: Who, db: Db, link: Link,
                      clock: Clock, port: Any = None, **data: Any) -> None:
-    """Выбранная причина или «🔓 Снять все» — одним вызовом; карточка на месте и всплывашка."""
+    """Выбранная причина или «🔓 Снять все» экрана выбора — одним вызовом; карточка на месте и всплывашка."""
     n = callback_data.ref
     try:
-        async with dialog.pressing(state, show.origin(cb)[2]):
-            d, parties = await common.sides(link, n)
+        d, parties = await common.sides(link, n)
+        async with dialog.acting(state, UNBLOCK, n):
             await link.of(blocks_api.Api, "blocks").device_unblock(n, _reasons(callback_data.kind))
-            said = words.unblocked(issue.title(d), common.owner_name(who, d, parties))
-            await _done(cb, db, state, who, link, clock, port, n, said, data)
-    except dialog.Taken:
-        await cb.answer()
     except RemoteError as e:
         await read.refused(cb, e, common.REFUSED)
+        return
+    await state.clear()
+    said = words.unblocked(issue.title(d), common.owner_name(who, d, parties))
+    await _done(cb, db, state, who, link, clock, port, n, said, data)
 
 
 async def on_cancel(cb: CallbackQuery, callback_data: BlockCB, who: Who, db: Db, link: Link, clock: Clock,

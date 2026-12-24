@@ -10,8 +10,9 @@
 Кнопка под приглашением прошлого диалога (другого профиля или уже закрытого) — ответ устаревшей кнопки
 (`bot/dialog.py`): чужую дату к открытому вводу не применяем. Шаг — в метке диалога и в данных кнопок: кнопка шага
 начала на шаге окончания (двойной тап «Не менять» начала) — устаревшая. Кнопка окончания закрывает диалог после
-чтения профиля и до записи — двойной тап пишет один раз, а отказ чтения диалог не закрывает. Тумблер «уведомить» —
-данные диалога, уходит аргументом `notify`.
+чтения профиля и до записи — двойной тап пишет один раз, а отказ чтения диалог не закрывает. Ввод окончания берёт
+диалог так же, до записи: второе сообщение, пришедшее вместе с первым, уходит мимо и не говорит ни «начала нет», ни
+главной поверх итога первого. Тумблер «уведомить» — данные диалога, уходит аргументом `notify`.
 """
 from __future__ import annotations
 
@@ -61,10 +62,12 @@ async def _read(link: Link, profile: int) -> tuple[Profile, Sub]:
     return p, sub
 
 
-async def _opened(message: Message, state: FSMContext, db: Db, link: Link,
-                  ctx: dict[str, Any]) -> tuple[Profile, Sub] | None:
-    """Профиль открытого диалога; пропал (или диалог без профиля) — диалог закрыт, главная, `None`."""
-    ref = (await state.get_data()).get("client_id")
+async def _opened(message: Message, state: FSMContext, db: Db, link: Link, ctx: dict[str, Any],
+                  ref: int | None = None) -> tuple[Profile, Sub] | None:
+    """Профиль открытого диалога (или `ref`, прочитанный вызывающим раньше); пропал (или диалог без профиля) —
+    диалог закрыт, главная, `None`."""
+    if ref is None:
+        ref = (await state.get_data()).get("client_id")
     try:
         if ref is not None:
             return await _read(link, int(ref))
@@ -151,10 +154,14 @@ async def on_start_input(message: Message, state: FSMContext, db: Db, link: Link
 
 
 async def on_end_input(message: Message, state: FSMContext, db: Db, link: Link, clock: Clock, **ctx: Any) -> None:
+    # профиль диалога — до первого ожидания: второе сообщение, пришедшее вместе с первым, иначе нашло бы данные уже
+    # стёртыми и сказало бы «начала нет» или прислало главную поверх итога
+    n = int((await state.get_data()).get("client_id") or 0)
+    await dialog.alive(state, _kind(kb.END), n)
     raw = (message.text or "").strip()
     await show.keep_input(db, message)
     full = dict(ctx, link=link, clock=clock)
-    read = await _opened(message, state, db, link, full)
+    read = await _opened(message, state, db, link, full, n)
     if read is None:
         return
     p, sub = read
@@ -167,6 +174,7 @@ async def on_end_input(message: Message, state: FSMContext, db: Db, link: Link, 
         if end is None:
             await show.ask_tracked(message, db, words.PERIOD_BAD)
             return
+    await dialog.claim(state, _kind(kb.END), n)             # как у кнопки окончания: закрыт до записи
     await _end_chosen(message, db, state, link, clock, p, end, full)
 
 

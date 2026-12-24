@@ -14,6 +14,12 @@
 Что было переданным до кода (имена и владелец), читается до вызова: перенесённое в свой профиль у прежнего
 владельца уже не найти. Администратор кодов не предъявляет — его `/start` с параметром ведёт на главную.
 
+Исход неизвестен (ответа нет в срок, предъявление прервано, соединение закрылось после отправки) — код мог быть
+принят: общими словами «исход неизвестен» без призыва повторить (повтор принятого кода сказал бы «такого кода нет»)
+и следом главная по новому ответу агента — она сама покажет, пришло ли устройство или профиль; незнакомцу, так и
+оставшемуся незнакомцем, — только слова. Новый ответ агента после принятого кода не получен — слова принятого кода
+всё равно (без числа переданных, его скажет главная), главной нет: меню у человека прежнее.
+
 Код — одно дело на чат за раз: второе сообщение с кодом, пока первое ждёт агента, молча пропускается — иначе
 второй вызов получил бы «такого кода нет» на код, который только что принят.
 """
@@ -138,6 +144,19 @@ async def _anew(link: Link, gate: Gate, actor: str) -> Who:
     return now
 
 
+async def _unsure(message: Message, show_main: ShowMain, kind: errors.Kind, *, link: Link, **data: Any) -> None:
+    """Исход предъявления неизвестен: слова об этом и главная по новому ответу агента; не получен и он — только
+    слова (вход назвал бы отказ агента и позвал повторить)."""
+    await message.answer(errors.line(kind))
+    try:
+        now = await _anew(link, data["gate"], data["actor"])
+    except RemoteError as e:
+        errors.note(e, errors.kind_of(e))
+        return
+    data.pop("who", None)
+    await _main_of(message, show_main, now, link=link, **data)
+
+
 async def _main_of(message: Message, show_main: ShowMain, now: Who, **data: Any) -> None:
     """Главная роли по ответу `now` новым сообщением; у его слова главной нет — ничего."""
     word = route(now)
@@ -151,6 +170,10 @@ async def _stranger(message: Message, code: str, show_main: ShowMain, *, link: L
     try:
         claimed = await _claimed(message, code, link)
     except RemoteError as e:
+        kind = errors.unsure(e)
+        if kind is not None:
+            await _unsure(message, show_main, kind, link=link, **data)
+            return
         if e.name != "failed":
             raise
         await message.answer(_TAKE_REFUSED.get(errors.why(e) or "", words.CODE_INVALID))
@@ -179,6 +202,10 @@ async def _known(message: Message, code: str, show_main: ShowMain, *, link: Link
     try:
         claimed = await _claimed(message, code, link)
     except RemoteError as e:
+        kind = errors.unsure(e)
+        if kind is not None:
+            await _unsure(message, show_main, kind, link=link, **data)
+            return
         if e.name != "failed":
             raise
         why = errors.why(e) or ""
@@ -190,7 +217,12 @@ async def _known(message: Message, code: str, show_main: ShowMain, *, link: Link
         else:
             await message.answer(_KNOWN_REFUSED.get(why, words.CODE_INVALID))
         return
-    now = await _anew(link, data["gate"], data["actor"])
+    now: Who | None = None
+    try:
+        now = await _anew(link, data["gate"], data["actor"])
+    except RemoteError as e:
+        # код принят, а нового ответа нет: удача всё равно сказана, главной нет — меню у человека прежнее
+        log.warning("code: accepted %s, whoami refused: %r", claimed.purpose, e)
     text = ""
     try:
         text = await _accepted(link, claimed, before, now)
@@ -199,19 +231,21 @@ async def _known(message: Message, code: str, show_main: ShowMain, *, link: Link
         log.warning("code: accepted %s, reply not built: %r", claimed.purpose, e)
     if text:
         await message.answer(text)
-    await _main_of(message, show_main, now, link=link, **data)
+    if now is not None:
+        await _main_of(message, show_main, now, link=link, **data)
 
 
-async def _accepted(link: Link, claimed: Claimed, before: list[Held], now: Who) -> str:
-    """Слова принятого кода знакомому: устройство от владельца (гостю — и сколько теперь переданных) или переезд
-    переданного в свой профиль; код администратора — без слов, главная скажет сама."""
+async def _accepted(link: Link, claimed: Claimed, before: list[Held], now: Who | None) -> str:
+    """Слова принятого кода знакомому: устройство от владельца (гостю — и сколько теперь переданных; нового ответа
+    агента нет — без числа) или переезд переданного в свой профиль; код администратора — без слов, главная скажет
+    сама."""
     devices = link.of(devices_api.Api, "devices")
     if claimed.purpose == "holder" and claimed.target is not None:
         got = reads.batch_ok(await link.batch(devices.get.call(claimed.target), devices.parties.call(claimed.target)),
                              "")
         device: Device = got[0]
         parties: Parties = got[1]
-        held = len(now.held) if route(now) == INVITED else None
+        held = len(now.held) if now is not None and route(now) == INVITED else None
         return words.added(device.name, person.link(reads.person(parties.owner)), held)
     if claimed.purpose == "profile" and claimed.target is not None:
         if not before:

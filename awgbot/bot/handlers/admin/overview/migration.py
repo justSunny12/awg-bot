@@ -6,8 +6,10 @@
 расходился бы со счётом главной. Устройства шлюзов в счёт профиля не идут — главная (`migration.progress`) считает
 их отдельно; профиль, у которого в составе только шлюз, записи не получает. Профили, не переехавшие целиком, —
 сверху, по убыванию остатка, при равенстве — по имени; переехавшие — следом, по имени. Параметры окна — только когда второй
-интерфейс заведён: порт и подсеть двух интерфейсов (`peers.ifaces_strict`), поколение AWG (`migration.generation`);
-не узнать службу хоста — отказ входу, а не шапка без параметров.
+интерфейс заведён: порт и подсеть двух интерфейсов (`peers.ifaces_strict`), поколение AWG (`migration.generation`).
+Оба чтения идут к службе хоста, а строка параметров — необязательная: служба хоста не ответила, занята или ответа нет
+в срок — шапка без параметров, список отставших остаётся (состав и «переехало ли» — чтения агента без службы хоста).
+Прочие отказы и отказы обязательных чтений — входу, как прежде.
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ from awgbot.agent.migration.model import Generation, Member, MigrationState
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Iface
 from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import reads, screens, show
+from awgbot.bot import errors, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu
 from awgbot.bot.handlers.admin.overview import common
@@ -30,19 +32,30 @@ from awgbot.bot.keyboards.overview import migration as kb
 from awgbot.bot.middleware import ADMIN
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
+from awgbot.proto.errors import RemoteError
 from awgbot.render import links, profile
 from awgbot.render.overview import migration as words
 from awgbot.render.overview.rows import SEP
 from awgbot.render.textfmt.base import deep_link
+
+# отказы чтений параметров окна, после которых строка параметров просто выпадает
+_OPTIONAL: frozenset[errors.Kind] = frozenset({"host", "host_busy", "timeout"})
 
 
 async def _changes(link: Link, state: MigrationState) -> str:
     """Что меняется окном переезда; окна нет — пусто, службу хоста не спрашиваем."""
     if state.window is None:
         return ""
-    # параметры интерфейсов служба хоста читает дольше простого чтения — в пачку их не взять
-    ifaces: list[Iface] = await link.of(peers_api.Api, "peers").ifaces_strict()
-    gen: Generation = await link.of(migration_api.Api, "migration").generation()
+    try:
+        # параметры интерфейсов служба хоста читает дольше простого чтения — в пачку их не взять
+        ifaces: list[Iface] = await link.of(peers_api.Api, "peers").ifaces_strict()
+        gen: Generation = await link.of(migration_api.Api, "migration").generation()
+    except RemoteError as e:
+        kind = errors.kind_of(e)
+        if kind not in _OPTIONAL:
+            raise
+        errors.note(e, kind)
+        return ""
     old = next((i for i in ifaces if i.role == "main"), None)
     new = next((i for i in ifaces if i.name == state.window), None)
     port = subnet = None
@@ -99,8 +112,9 @@ screens.register(kb.SCREEN, _screen, role=ADMIN)
 
 async def on_menu(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, port: Any = None, **_: Any) -> None:
     """Кнопка прежней версии, листание и «⬅️ Назад» переезда профиля: диалог сброшен, экран на месте сообщения."""
-    await state.clear()
-    await show.edit_nav(cb, db, *await parts(link, port, show.origin(cb)[1]))
+    shown = await parts(link, port, show.origin(cb)[1])
+    await state.clear()                 # после чтений: отказ не закрывает открытый ввод, экран же не открылся
+    await show.edit_nav(cb, db, *shown)
     await cb.answer()
 
 

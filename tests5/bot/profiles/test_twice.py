@@ -80,8 +80,12 @@ INPUTS = {"name": ([ClientCB(action="edit_name", client_id=P)], "users.name_put"
                           "traffic.limit_profile_put")}
 
 
+def _sends(s) -> list[str]:
+    return [m.text for m in s.tg.sent if m.__api_method__ == "sendMessage"]
+
+
 @pytest.mark.parametrize("kind", list(INPUTS))
-async def test_two_inputs_at_once_are_one_write(sockdir, mains, kind):
+async def test_two_inputs_at_once_are_one_write_and_one_outcome(sockdir, mains, kind):
     async with entry(sockdir) as s:
         await edit_t._section(s)
         dp = _dp(s)
@@ -89,19 +93,26 @@ async def test_two_inputs_at_once_are_one_write(sockdir, mains, kind):
         for data in presses:
             await edit_t._press(s, dp, data)
         said = "Ксения" if kind == "name" else "7"
+        s.tg.sent.clear()
         await asyncio.gather(dp.feed_update(s.bot, s.says(UID, said)), dp.feed_update(s.bot, s.says(UID, said)))
         assert _ops(s, op) == 1
+        # второе сообщение диалога уже не находит и молчит: ни главной поверх итога, ни второго экрана правки
+        assert len(_sends(s)) == 1 and not mains, _sends(s)
 
 
-async def test_two_end_dates_at_once_are_one_write(sockdir, made_mains):
+async def test_two_end_dates_at_once_are_one_write_and_no_second_outcome(sockdir, made_mains):
     async with entry(sockdir) as s:
         sub = await ext._section(s, [])
         dp = _dp(s)
         await ext._press(s, dp, ClientCB(action="edit_period", client_id=P))
         await dp.feed_update(s.bot, s.says(UID, "01.09.2027 08:30"))
+        s.tg.sent.clear()
         await asyncio.gather(dp.feed_update(s.bot, s.says(UID, "15.10.2027")),
                              dp.feed_update(s.bot, s.says(UID, "15.10.2027")))
         assert len(sub.calls_of("dates_put")) == 1
+        texts = _sends(s)
+        assert len(texts) == 1 and made.SCREEN[0] not in texts, texts
+        assert not [t for t in texts if period_words.PERIOD_NO_START in t]
 
 
 async def test_two_end_buttons_at_once_are_one_write_and_no_second_outcome(sockdir, made_mains):
@@ -201,6 +212,8 @@ async def test_two_reissues_of_one_message_at_once_are_one_code(sockdir, monkeyp
         regen = ClientCB(action="regen_invite", client_id=P)
         await asyncio.gather(made._press(s, dp, regen), made._press(s, dp, regen))
         assert len(users.calls_of("invite")) == 1
+        # второе касание молчит: меню не открывалось, «кнопка устарела» было бы неправдой
+        assert chat.STALE_MENU not in [m.text for m in _answers(s)]
 
 
 @pytest.mark.parametrize("refusal,kind", UNSURE, ids=["timeout", "interrupted", "closed"])

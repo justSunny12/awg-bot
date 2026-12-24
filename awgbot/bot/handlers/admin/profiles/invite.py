@@ -37,7 +37,6 @@ from awgbot.bot.keyboards.profiles.invite import invite_menu
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
-from awgbot.render import chat
 from awgbot.render.profiles import invite as words
 from awgbot.render.textfmt.atoms import toast_cap
 
@@ -80,7 +79,7 @@ async def on_regen(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext
             shown = await issue(link, clock, port, bot, p, new=False)
             taken.seal()
     except dialog.Taken:
-        await cb.answer(chat.STALE_MENU)
+        await cb.answer()                   # первое нажатие ещё выпускает код: оно и скажет исход
         return
     except RemoteError as e:
         unsure = errors.unsure(e)

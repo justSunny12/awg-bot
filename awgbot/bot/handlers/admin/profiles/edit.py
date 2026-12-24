@@ -8,7 +8,8 @@
 ввода лимита закрывается записью, а не до неё: отказ записи оставляет его открытым — человек повторяет ввод. Диалог
 имени закрывается до записи, как в 4.2.0: отказ записи имени — ответ входа, новое имя — снова через «✏️ Имя». Число
 и имя вне границ договора агенту не уходят (провод отверг бы их до операции, и вместо переспроса человек увидел бы
-внутреннюю ошибку) — переспрос. Экран лимита — диалог (`bot/dialog.py`): тумблер и пресеты закрытого или чужого
+внутреннюю ошибку) — переспрос. Ввод имени — диалог `cli_name`: взят до записи, второе сообщение, пришедшее вместе с
+первым, уходит мимо и не присылает главной поверх итога. Экран лимита — диалог (`bot/dialog.py`): тумблер и пресеты закрытого или чужого
 экрана отвечают как устаревшие, пресет закрывает диалог до записи — двойной тап пишет один раз, отказ записи
 оставляет экран живым.
 
@@ -55,6 +56,7 @@ PROFILE: Final = "client"                          # цель ввода лим�
 TOGGLES: Final = frozenset({"ntf_cli_devs", "ntf_cli_traffic"})
 DEVS: Final = "cli_devs"                           # вид диалога экрана лимита устройств
 TRAFFIC: Final = "cli_traffic"                     # вид диалога экрана лимита трафика
+NAME: Final = "cli_name"                           # вид диалога ввода имени
 
 
 def _users(link: Link) -> Any:
@@ -128,11 +130,16 @@ async def on_name(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext,
         return
     n = int(p.id)
     await state.set_state(EditName.value)
+    await dialog.opened(state, NAME, n)
     await show.ask_here(cb, db, state, words.name_prompt(p.name), "cl" if p.admin else "edit", n, client_id=n)
     await cb.answer()
 
 
 async def on_name_input(message: Message, state: FSMContext, db: Db, link: Link, **ctx: Any) -> None:
+    # профиль диалога — до первого ожидания: второе сообщение, пришедшее вместе с первым, иначе нашло бы данные уже
+    # стёртыми и прислало бы главную поверх итога
+    ref = int((await state.get_data()).get("client_id") or 0)
+    await dialog.alive(state, NAME, ref)
     name = (message.text or "").strip()
     await show.keep_input(db, message)
     if not name:
@@ -141,15 +148,11 @@ async def on_name_input(message: Message, state: FSMContext, db: Db, link: Link,
     if len(name) > NAME_MAX:
         await show.ask_tracked(message, db, chat_words.name_long(NAME_MAX))
         return
-    data = await state.get_data()
+    data = await dialog.claim(state, NAME, ref)       # закрыт до записи: второе сообщение — мимо
     await state.clear()
-    ref = data.get("client_id")
-    if ref is None:
-        await show.gone(message, db, state, dict(ctx, link=link))
-        return
     try:
-        old = await common.profile(link, int(ref))
-        await _users(link).name_put(int(ref), name)
+        old = await common.profile(link, ref)
+        await _users(link).name_put(ref, name)
     except RemoteError as e:
         if errors.why(e) != NO_PROFILE:
             # диалог имени закрыт до записи: отказ — итогом на экране правки, новое имя — снова через «✏️ Имя»

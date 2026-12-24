@@ -13,6 +13,8 @@ import re
 import pytest
 
 from awgbot.bot import paging
+from awgbot.render.overview import progress
+from awgbot.render.panel import admin as panel_admin
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_admin as A
@@ -180,9 +182,15 @@ async def test_the_move_overview_adds_up_to_the_move_line_of_the_main(world, nam
             main = await run(Shot("main", "admin", MAIN, me=ADMIN), p.server)
             over = await run(Shot("overview", "admin", (press("m:migration"),), me=ADMIN), p.server)
     shown = [[c.body for c in rec.calls if c.body][-1] for rec in (main, over)]
-    line = _numbers(re.findall(r"Переезд</a>: (\d+)/(\d+) профил", shown[0]))
-    rows = re.findall(r"^(🟢|⏳) .+?: (\d+) из (\d+) устройств", shown[1], re.M)
-    assert len(line) == 1 and rows, shown
+    rows = []
+    for sign, tail in re.findall(r"^(🟢|⏳) .+?: (\d+[^\d\n]+\d+[^\d\n]*)$", shown[1], re.M):
+        d, t = _numbers(re.findall(r"(\d+)\D+(\d+)", tail))[0]
+        assert tail == progress.of(d, t), tail
+        rows.append((sign, d, t))
+    assert rows, shown
     done = sum(1 for _, d, t in rows if d == t)
-    assert line[0] == (done, len(rows))
     assert done == sum(1 for sign, _, _ in rows if sign == "🟢")
+    # строка главной — словами главной с теми же числами: обзор и главная считают одно и то же
+    full = panel_admin.migration_line((done, len(rows), 0, 0, 0, 0), "x")
+    said = full[full.rindex(">", 0, full.index("</a>")) + 1:]
+    assert shown[0].count(said) == 1, (said, shown[0])

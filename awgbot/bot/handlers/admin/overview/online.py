@@ -90,8 +90,9 @@ screens.register(kb.SCREEN, _screen, role=ADMIN)
 async def on_menu(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, clock: Clock, port: Any = None,
                   **_: Any) -> None:
     """Кнопка прежней версии и листание: диалог сброшен, экран на месте сообщения."""
-    await state.clear()
-    await show.edit_nav(cb, db, *await parts(link, clock, port, show.origin(cb)[1]))
+    shown = await parts(link, clock, port, show.origin(cb)[1])
+    await state.clear()                 # после чтений: отказ не закрывает открытый ввод, экран же не открылся
+    await show.edit_nav(cb, db, *shown)
     await cb.answer()
 
 
