@@ -31,7 +31,7 @@ from awgbot.agent.people import api as people_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import KIND, KindLabel
 from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import dialog, errors, outcome, presses, screens, show
+from awgbot.bot import dialog, errors, outcome, presses, screens, show, tidy
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu, PeriodCB, PresetCB
 from awgbot.bot.handlers.admin.profiles import card, common, invite, listing
@@ -60,7 +60,7 @@ def _bot(message: Message) -> Bot:
 
 async def _next(message: Message, db: Db, text: str, markup: InlineKeyboardMarkup) -> None:
     """Следующий шаг мастера после ввода: приглашение и ввод прочь, шаг — новым сообщением."""
-    await show.cleanup_content(_bot(message), db, Place.of(message))
+    await tidy.cleanup_content(_bot(message), db, Place.of(message))
     await show.send_menu(message, db, text, markup)
 
 

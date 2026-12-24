@@ -25,7 +25,7 @@ from awgbot.agent.identity.model import Issued
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Usage
 from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import dialog, errors, outcome, reads, show
+from awgbot.bot import dialog, errors, outcome, reads, show, tidy
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import CancelCB, DeviceCB, PresetCB
 from awgbot.bot.devices import add
@@ -128,7 +128,7 @@ async def on_name(message: Message, state: FSMContext, who: Who, db: Db, link: L
 
 async def _clean(message: Message, db: Db) -> None:
     if message.bot is not None:
-        await show.cleanup_content(message.bot, db, Place.of(message))
+        await tidy.cleanup_content(message.bot, db, Place.of(message))
 
 
 async def _give(state: FSMContext, link: Link, who: Who, gb: int) -> tuple[str, Device | None, Issued | None, str]:

@@ -14,7 +14,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from awgbot.agent.subscription.model import DaysPlan
-from awgbot.bot import dialog, links, show
+from awgbot.bot import dialog, links, show, tidy
 from awgbot.bot.callbacks import PresetCB
 from awgbot.bot.handlers.admin.broadcast import common, draft
 from awgbot.bot.inputs import parse_uint
@@ -73,7 +73,7 @@ async def on_typed(message: Message, state: FSMContext, db: Db, **data: Any) -> 
     await state.set_state(Broadcast.text)
     place = Place.of(message)
     if message.bot is not None:
-        await show.cleanup_content(message.bot, db, place)
+        await tidy.cleanup_content(message.bot, db, place)
     await show.send_menu(message, db, *draft.parts(rows, data.get("port"), got))
     live = await db.run(nav.live, place)
     if live is not None:

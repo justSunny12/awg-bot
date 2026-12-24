@@ -18,7 +18,7 @@ from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
-from awgbot.bot import lists, presses, screens, show
+from awgbot.bot import lists, presses, screens, show, tidy
 from awgbot.bot.callbacks import GoCB
 from awgbot.bot.handlers import home
 from awgbot.bot.store import Db, nav
@@ -53,7 +53,7 @@ async def on_door(cb: CallbackQuery, callback_data: GoCB, state: FSMContext, db:
     if parts is None:
         parts = await home.render_main(**ctx)
     if parts is not None and live:
-        await show.cleanup_content(bot, db, place, keep=mid)
+        await tidy.cleanup_content(bot, db, place, keep=mid)
         await show.edit_nav(cb, db, *parts)
     elif parts is not None:
         await show.send_menu_to(bot, db, place, *parts)

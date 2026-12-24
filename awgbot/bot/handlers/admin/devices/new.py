@@ -21,7 +21,7 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import NO_SEAT, Device, Seat
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import dialog, errors, links, reads, show
+from awgbot.bot import dialog, errors, links, reads, show, tidy
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import AdminSelfCB, ClientCB
 from awgbot.bot.devices import add
@@ -77,7 +77,7 @@ async def on_self_name(message: Message, state: FSMContext, who: Who, db: Db, li
         return
     await state.clear()
     if message.bot is not None:
-        await show.cleanup_content(message.bot, db, Place.of(message))
+        await tidy.cleanup_content(message.bot, db, Place.of(message))
     await show.send_menu(message, db, creation.created(d.name or called), kb.admin_created_kb(int(d.id)))
 
 

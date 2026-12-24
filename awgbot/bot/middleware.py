@@ -24,6 +24,10 @@
 - нажатие без доступного сообщения до обработчика не идёт — экраны разбирают сообщение под кнопкой, а его нет.
   Под недоступным (Bot API не достал его ни из кэша, ни из Telegram) — сообщение уже удалено, новое меню, если
   нужно, уже есть: только снять спиннер. Вовсе без сообщения — как устаревшей кнопке (`stale.answer_stale`).
+Нажатие, на которое за `ANSWER_S` никто не ответил, вход отвечает сам («Выполняю…»): Telegram принимает ответ до
+10 секунд, к 15-й отвергает, а действие может идти дольше. Кто ответил первым — обработчик или сторож, — знает
+`tg/answers`; второго ответа после первого не уходит, исход тогда говорится без нажатия (`show.tell`). Сторож
+снимается с концом обработки, его сбой обработчику не мешает.
 Упавший обработчик и отказ агента вход разбирает сам (`errors.py`): агент не ответил — нажатию всплывашка,
 сообщению строка не чаще раза в минуту на чат (иначе каждое сообщение — та же строка); диалог и хранилище
 не трогаются. Агент не ответил на `whoami` того, кого нет в кэше, — строка только команде активации
@@ -31,6 +35,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import dataclasses
 import logging
@@ -50,7 +55,9 @@ from awgbot.bot import errors, presses, show
 from awgbot.bot.agent import Link, acting, pressed, written
 from awgbot.bot.handlers import stale
 from awgbot.bot.store import Db, meta
+from awgbot.bot.tg import answers
 from awgbot.common.clock import show_zone
+from awgbot.render import chat as chat_words
 from awgbot.render.clock import Clock
 
 log = logging.getLogger("awgbot.bot.middleware")
@@ -61,6 +68,7 @@ INVITED: Final = show.INVITED
 ACTIVATION: Final = "activation"          # незнакомец с командой активации
 OPEN: Final = frozenset({"/start", "/code"})   # что незнакомцу отвечают
 QUIET_S: Final = 60.0                     # «агент не отвечает» строкой — не чаще раза на чат
+ANSWER_S: Final = 7.0                     # сторож ответа: Telegram принимает 10 с — запас на сеть и сам ответ
 CACHE_CAP: Final = 4096                   # записей кэша `whoami`; поток незнакомцев не растит память без края
 # запасной пояс показа — своим объектом: «UTC+0» и «UTC-00:00» дают `timezone.utc` (в CPython нулевое
 # смещение без имени — тот же объект), и по нему одному не отличить «не найден» от найденного нуля
@@ -68,6 +76,7 @@ _UNKNOWN: Final = timezone(timedelta(0), "UTC")
 
 Handler = Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]]
 Now = Callable[[], datetime]
+Wait = Callable[[float], Awaitable[None]]
 
 
 def route(who: Who) -> str | None:
@@ -106,12 +115,13 @@ def _stored(db: Db) -> tuple[str | None, bool]:
 class Gate(BaseMiddleware):
     """Вход диспетчера. `link` — соединение с агентом, `port` — исполнитель порта интерфейса (номер своего
     бота — из его `identity`), `db` — хранилище показа, `show_main` — главная роли новым сообщением в чат
-    (для нажатия, у которого сменились права или нет сообщения); `now`/`mono` — часы показа и счёт пауз.
+    (для нажатия, у которого сменились права или нет сообщения); `now`/`mono` — часы показа и счёт пауз, `wait` —
+    пауза сторожа ответа.
     Нажатие под недоступным сообщением — только пустой ответ: сообщение уже удалено, новое меню, если нужно,
     уже есть — его показ и стёр прежнее."""
 
     def __init__(self, link: Link, port: telegram_api.Ui, db: Db, show_main: stale.ShowMain, *,
-                 now: Now = _utc_now, mono: Callable[[], float] = time.monotonic) -> None:
+                 now: Now = _utc_now, mono: Callable[[], float] = time.monotonic, wait: Wait = asyncio.sleep) -> None:
         self._access: Final = link.of(access_api.Api, "access")
         self._identity: Final = link.of(identity_api.Api, "identity")
         self._port: Final = port
@@ -119,6 +129,8 @@ class Gate(BaseMiddleware):
         self._main: Final = show_main
         self._now: Final = now
         self._mono: Final = mono
+        self._wait: Final = wait
+        self._said: set[asyncio.Task[None]] = set()           # ушедшие «Выполняю…»: снятие сторожа их не обрывает
         self._who: dict[str, Who] = {}
         self._gen = 0                                          # сбросы кэша: ответ старого поколения не кладётся
         self._tz: tzinfo | None = None                         # пояс показа; None — перечитать из хранилища
@@ -143,13 +155,17 @@ class Gate(BaseMiddleware):
             return None
         if chat is not None and chat.type != "private":
             return None
+        answers.arrived(event)
         actor = f"telegram:{user.id}"
         bot: Bot = data["bot"]
         number = self._number(bot)
         key = pressed(event.id) if isinstance(event, CallbackQuery) else written(number, event.chat.id, event.message_id)
         # отметка — с прихода, до первого чтения: порядок нажатий под одним сообщением — порядок их прихода
         mark = presses.running(event) if isinstance(event, CallbackQuery) else contextlib.nullcontext()
-        with acting(actor, key), mark:
+        # учёт ответа — и на разбор отказа: его всплывашка после сторожа была бы вторым ответом
+        once = answers.track(event) if isinstance(event, CallbackQuery) else contextlib.nullcontext()
+        watch: asyncio.Task[None] | None = None
+        with acting(actor, key), mark, once:
             try:
                 who = await self._whoami(actor)
             except Exception as e:                             # noqa: BLE001 — разбор отказа ниже
@@ -176,6 +192,9 @@ class Gate(BaseMiddleware):
                 if isinstance(event, CallbackQuery) and event.message is None:
                     await stale.answer_stale(event, self._main, **data)
                     return None
+                if isinstance(event, CallbackQuery):
+                    answers.guard(bot.session)
+                    watch = asyncio.ensure_future(self._watch(event))
                 return await handler(event, data)
             except (SkipHandler, CancelHandler):
                 raise
@@ -183,8 +202,26 @@ class Gate(BaseMiddleware):
                 await self._refuse(event, data, actor, e)
                 return None
             finally:
+                if watch is not None:
+                    watch.cancel()
                 if role == ACTIVATION:                         # активация меняет роль: следующее — по новому ответу
                     self.forget(actor)
+
+    async def _watch(self, cb: CallbackQuery) -> None:
+        """Сторож ответа: за `ANSWER_S` никто не ответил — «Выполняю…». Ответ — отдельной задачей: обработка,
+        кончившаяся сразу после, снимает сторожа, а не уже взятый ответ."""
+        await self._wait(ANSWER_S)
+        if answers.take(cb.id):
+            task = asyncio.ensure_future(self._working(cb))
+            self._said.add(task)
+            task.add_done_callback(self._said.discard)
+
+    @staticmethod
+    async def _working(cb: CallbackQuery) -> None:
+        try:
+            await cb.answer(chat_words.WORKING)
+        except Exception as e:                                 # noqa: BLE001 — сторож не важнее действия
+            log.info("ответ сторожа на нажатие не ушёл: %s", type(e).__name__)
 
     def _number(self, bot: Bot) -> int:
         """Номер своего бота: из `getMe`; не прошёл — из токена (Telegram даёт его тем же числом)."""
@@ -285,4 +322,4 @@ class Gate(BaseMiddleware):
         return True
 
 
-__all__ = ["ACTIVATION", "ADMIN", "CLIENT", "Gate", "INVITED", "OPEN", "QUIET_S", "clock_for", "opening", "route"]
+__all__ = ["ACTIVATION", "ADMIN", "ANSWER_S", "CLIENT", "Gate", "INVITED", "OPEN", "QUIET_S", "clock_for", "opening", "route"]

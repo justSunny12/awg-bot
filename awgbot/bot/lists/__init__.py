@@ -29,7 +29,7 @@ from typing import Any
 
 from aiogram.types import Message
 
-from awgbot.bot import paging, screens, show, ui
+from awgbot.bot import paging, screens, show, tidy, ui
 from awgbot.bot.callbacks import FriendCB, ListCB
 from awgbot.bot.keyboards import common as kb
 from awgbot.bot.lists import page as pages
@@ -186,7 +186,7 @@ async def open_link(message: Message, db: Db, ref: Link, *, role: str, br: BotRo
     с агентом `link`, как у обработчиков): команда убирается из чата (служебная — и когда вида нет), экран — на
     месте живого меню или, с меткой «-n», новым сообщением. По ссылке — первая страница (или страница группы
     якоря). False — вида у роли нет: вызывающий покажет главную."""
-    await show.forget_secret(message)
+    await tidy.forget_secret(message)
     parts = await first_page(ref, role=role, br=br, new=ref.new, place=Place.of(message), db=db, **ctx)
     if parts is None:
         return False

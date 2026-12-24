@@ -166,7 +166,7 @@ async def test_in_place_the_target_then_the_main_then_only_the_outcome(sockdir, 
 
 @pytest.mark.parametrize("place", list(ANEW))
 @pytest.mark.parametrize("built", ["target", "main", "nothing"])
-async def test_trace_and_new_the_target_then_the_main_then_only_the_trace(sockdir, screens, place, built):
+async def test_new_the_target_then_the_main_then_only_the_outcome(sockdir, screens, place, built):
     async with entry(sockdir) as s:
         await _section(s)
         if built != "target":
@@ -176,9 +176,10 @@ async def test_trace_and_new_the_target_then_the_main_then_only_the_trace(sockdi
                                                 show_main=s._show_main, gate=s.gate), ANEW[place])
         answers = _calls(s, "answerCallbackQuery")
         assert len(answers) == 1 and not answers[0].show_alert
-        assert bool(answers[0].text) is (place != "delete")
-        edits = _calls(s, "editMessageText")
-        assert len(edits) == 1 and edits[0].reply_markup is None and edits[0].text
+        assert answers[0].text
+        # следа нет: нажатое уведомление остаётся, без кнопок исполненного действия
+        dims = _calls(s, "editMessageReplyMarkup")
+        assert _calls(s, "editMessageText") == [] and len(dims) == 1 and dims[0].reply_markup is None
         sent = _calls(s, "sendMessage")
         if built == "nothing":
             assert sent == []
@@ -187,7 +188,7 @@ async def test_trace_and_new_the_target_then_the_main_then_only_the_trace(sockdi
             assert [m.text for m in sent] == [want]
 
 
-async def test_a_profile_gone_in_the_same_second_after_the_lift_is_the_main_with_the_trace(sockdir, screens):
+async def test_a_profile_gone_in_the_same_second_after_the_lift_is_the_main(sockdir, screens):
     """Карточку после снятия паузы собирает вид `cl`: профиля уже нет — вид отдаёт главную."""
     async with entry(sockdir) as s:
         users = await _section(s)
@@ -195,7 +196,7 @@ async def test_a_profile_gone_in_the_same_second_after_the_lift_is_the_main_with
         await _press(s, routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db,
                                                 show_main=s._show_main, gate=s.gate), ANEW["resume"])
         assert [m.text for m in _calls(s, "sendMessage")] == ["main"] and screens.built == ["main"]
-        assert _calls(s, "editMessageText")[0].reply_markup is None
+        assert _calls(s, "editMessageText") == [] and _calls(s, "editMessageReplyMarkup")[0].reply_markup is None
 
 
 async def test_from_expiring_the_list_first_and_without_it_the_card(sockdir, screens, monkeypatch):

@@ -42,7 +42,7 @@ from aiogram.types import CallbackQuery, Message
 
 from awgbot.agent.people.model import Recipient
 from awgbot.agent.subscription.model import DaysAdded, DaysPlan
-from awgbot.bot import dialog, errors, links, show
+from awgbot.bot import dialog, errors, links, show, tidy
 from awgbot.bot.callbacks import BroadcastCB
 from awgbot.bot.events import rcpt
 from awgbot.bot.handlers.admin.broadcast import common
@@ -212,7 +212,7 @@ async def on_send(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) -> 
         errors.note(e, unsure)
         # начислено или нет — неизвестно: рассылки нет, черновик закрыт, экран — главная заново
         await state.clear()
-        await show.cleanup_content(bot, db, place, keep=mid)
+        await tidy.cleanup_content(bot, db, place, keep=mid)
         await cb.answer()
         shown = await common.main(data, place, db=db)
         if shown is not None:
@@ -224,7 +224,7 @@ async def on_send(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) -> 
     await cb.answer(words.SENDING_TOAST)
     for one in got.get(common.ALBUM) or ():
         await db.run(content.remove, place.chat, int(one))
-    await show.cleanup_content(bot, db, place, keep=mid)
+    await tidy.cleanup_content(bot, db, place, keep=mid)
     if not recipients:
         await show.edit(cb, db, notice.NOBODY, None)
         await _main(cb, db, data, place, mid)

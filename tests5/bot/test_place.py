@@ -87,13 +87,13 @@ async def test_a_screen_that_cannot_be_edited_is_sent_anew_to_the_same_tab(chat,
     assert _threads(tg) == [TAB]
 
 
-async def test_the_target_below_the_trace_goes_to_the_tab_of_the_press(chat, db):
+async def test_the_target_below_goes_to_the_tab_of_the_press(chat, db):
     bot, tg = chat
     mid = tg.post(CH, "old")
 
     async def target() -> Any:
         return "target", None
-    await outcome.done_anew(_press(bot, mid, **TOPIC), db, "trace", target, {})
+    await outcome.done_anew(_press(bot, mid, **TOPIC), db, target, {})
     assert _threads(tg) == [TAB]
 
 

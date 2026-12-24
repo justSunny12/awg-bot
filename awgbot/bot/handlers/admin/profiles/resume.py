@@ -1,4 +1,4 @@
-"""resume.py — «▶️ Снять паузу» профиля администратором: подтверждение с тумблером «уведомить», снятие, след итога
+"""resume.py — «▶️ Снять паузу» профиля администратором: подтверждение с тумблером «уведомить», снятие, итог всплывашкой
 и карточка новым сообщением.
 
 Запасной выход для человека, который запер себя паузой (Telegram у него — только через этот VPN). Паузы уже нет
@@ -32,7 +32,7 @@ from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import resume as words
-from awgbot.render.textfmt.atoms import Toast
+from awgbot.render.textfmt.atoms import Toast, toast_cap
 from awgbot.render.textfmt.base import profile_link
 
 # паузы нет — особый путь (всплывашка и карточка), его ловит обработчик до таблицы
@@ -91,7 +91,7 @@ async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
 
 async def on_yes(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                  port: Any = None, **data: Any) -> None:
-    """Подтверждено — снятие с «уведомить» из данных диалога; всплывашка, след итога, карточка новым."""
+    """Подтверждено — снятие с «уведомить» из данных диалога; карточка новым, затем всплывашка итога."""
     n = callback_data.client_id
     ctx = dict(state=state, link=link, clock=clock, port=port)
     try:
@@ -108,8 +108,8 @@ async def on_yes(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, 
         return
     await state.clear()
     # профиль пропал — вид `cl` отдаёт главную; пропал между чтениями карточки — главная помощником показа
-    await outcome.done_anew(cb, db, words.resumed_note(clock, _who(p, port), int(done.days), done.end), ("cl", n), data,
-                         toast=Toast.pause_lifted, **ctx)
+    said = words.resumed_toast(clock, p.name, int(done.days), done.end)
+    await outcome.done_anew(cb, db, ("cl", n), data, toast=toast_cap(said), **ctx)
 
 
 def make_router() -> Router:

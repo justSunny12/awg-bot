@@ -13,6 +13,8 @@
 `TelegramNetworkError` без цепочки (`from None`), чтобы адрес с токеном не попал в трассировку; `original` —
 неочищенная ошибка aiohttp, поэтому в журнал от неё идёт только имя класса.
 
+Первый посредник сессии — один ответ на нажатие (`answers.Guard`).
+
 Сессия всегда прибита к IPv4 (проект только IPv4): v6-адрес API уходит мимо туннеля на шлюзе или в никуда на
 сервере. Выключателя нет — случая, где он нужен, у проекта нет.
 """
@@ -28,6 +30,7 @@ from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.exceptions import TelegramNetworkError
 from aiogram.methods.base import TelegramMethod, TelegramType
 
+from awgbot.bot.tg import answers
 from awgbot.common import timeouts
 
 if TYPE_CHECKING:
@@ -74,6 +77,8 @@ class RetryingSession(AiohttpSession):
         self._connector_init["connect_s"] = self.connect_s
         # проект только IPv4: v6-адрес API — мимо туннеля (шлюз) или в никуда (сервер), не тратить на него и паузу перебора
         self._connector_init["family"] = socket.AF_INET
+        # первым посредником: второй ответ на нажатие не доходит ни до кого (`answers`)
+        answers.guard(self)
 
     async def make_request(self, bot: Bot, method: TelegramMethod[TelegramType],
                            timeout: int | None = None) -> TelegramType:

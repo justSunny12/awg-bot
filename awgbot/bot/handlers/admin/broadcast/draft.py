@@ -20,7 +20,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import InlineKeyboardMarkup, Message, ReplyParameters
 
-from awgbot.bot import dialog, errors, links, media, show
+from awgbot.bot import dialog, errors, links, media, show, tidy
 from awgbot.bot.handlers.admin.broadcast import common
 from awgbot.bot.keyboards.broadcast import draft as kb
 from awgbot.bot.keyboards.broadcast.announcement import cancel
@@ -151,8 +151,8 @@ async def _drop_shown(bot: Bot, db: Db, place: Place, got: Mapping[str, Any]) ->
     ids = [int(i) for i in got.get(common.SHOWN) or ()]
     if not ids:
         return
-    await show.delete_many(bot, place.chat, ids)
-    await show.forget_nav_if(db, place, ids)
+    await tidy.delete_many(bot, place.chat, ids)
+    await tidy.forget_nav_if(db, place, ids)
     for one in ids:
         await db.run(content.remove, place.chat, one)
 

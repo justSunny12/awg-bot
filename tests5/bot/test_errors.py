@@ -129,7 +129,8 @@ async def test_a_denied_press_already_answered_by_the_handler_still_dims_and_sho
 
         s.act = act
         await s.feed(s.presses(UID, mid=555))
-        assert s.tg.names() == ["answerCallbackQuery", "answerCallbackQuery", "editMessageReplyMarkup"]
+        # ответ на нажатие — один: главная после смены прав второго не шлёт
+        assert s.tg.names() == ["answerCallbackQuery", "editMessageReplyMarkup"]
         assert len(s.main) == 1 and s.main[0][0] == Place(UID) and s.main[0][1]["role"] == "client"
 
 

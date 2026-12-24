@@ -20,7 +20,7 @@ from aiogram.types import CallbackQuery, Message
 from awgbot.agent.access.model import Who
 from awgbot.agent.devices.model import Device
 from awgbot.agent.traffic import api as traffic_api
-from awgbot.bot import dialog, errors, show
+from awgbot.bot import dialog, errors, show, tidy
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import GuideCB
 from awgbot.bot.devices import add, read
@@ -83,7 +83,7 @@ async def on_name(message: Message, state: FSMContext, who: Who, db: Db, link: L
     if message.bot is None:
         raise RuntimeError("message is not bound to a bot")
     variant = str(opened.get(VARIANT) or "")
-    await show.cleanup_content(message.bot, db, Place.of(message))
+    await tidy.cleanup_content(message.bot, db, Place.of(message))
     await message.answer(words.created(called, within))
     await show.send_menu(message, db, *setup.parts(made, variant if variant in route.VARIANTS else route.CONNECT,
                                                    guest=False))

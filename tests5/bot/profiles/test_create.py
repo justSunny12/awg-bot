@@ -241,9 +241,10 @@ async def test_a_delete_is_one_removal_by_the_admin_and_the_list_below(sockdir, 
         await _press(s, dp, ClientCB(action="delete_yes", client_id=P))
         assert [c["profile"] for c in people.calls_of("remove")] == [P]
         assert _acts(s) == [("people.remove", ME)] and len(s.agent.keys) == 1
-        assert [m.__api_method__ for m in s.tg.sent] == ["answerCallbackQuery", "editMessageText", "sendMessage"]
-        assert s.tg.sent[1].reply_markup is None and s.tg.sent[2].text == SCREEN[0]
-        assert {m.chat_id for m in s.tg.sent[1:]} == {UID}              # держателям говорит агент, не обработчик
+        # список новым меню, затем всплывашка; нажатое — не живое меню: остаётся без кнопок действия, следа нет
+        assert [m.__api_method__ for m in s.tg.sent] == ["sendMessage", "answerCallbackQuery", "editMessageReplyMarkup"]
+        assert s.tg.sent[2].reply_markup is None and s.tg.sent[0].text == SCREEN[0] and s.tg.sent[1].text
+        assert {s.tg.sent[0].chat_id, s.tg.sent[2].chat_id} == {UID}   # держателям говорит агент, не обработчик
 
 
 async def test_a_refused_issue_after_the_creation_puts_the_card_in_place_of_the_wizard(sockdir, monkeypatch):

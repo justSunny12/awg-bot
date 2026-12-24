@@ -13,7 +13,7 @@ from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
-from awgbot.bot import show
+from awgbot.bot import show, tidy
 from awgbot.bot.callbacks import BroadcastCB
 from awgbot.bot.handlers.admin.broadcast import common
 from awgbot.bot.store import Db
@@ -23,7 +23,7 @@ async def on_cancel(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) -
     bot, place, mid = show.origin(cb)
     common.cancel_render(place.chat)
     await state.clear()
-    await show.cleanup_content(bot, db, place, keep=mid)
+    await tidy.cleanup_content(bot, db, place, keep=mid)
     shown = await common.main(data, place, db=db)
     if shown is not None:
         await show.edit_nav(cb, db, *shown)

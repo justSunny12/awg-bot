@@ -3,8 +3,8 @@
 сроком.
 
 Срок срабатывает сразу, поэтому тумблеры стоят выше сроков: остаток — в колбэке (переживает перезапуск), «уведомить»
-— в данных диалога. После продления — всплывашка с новым концом, нажатое сообщение становится следом итога без
-кнопок, карточка профиля — новым сообщением ниже. Пришли из «Истекают» (кнопкой «⏱ Имя» или ссылкой) — «Отмена»
+— в данных диалога. После продления — карточка профиля новым меню ниже, затем всплывашка итога с новым концом
+и начисленными днями паузы; следа нет. Пришли из «Истекают» (кнопкой «⏱ Имя» или ссылкой) — «Отмена»
 ведёт туда же (`return_to` в данных диалога), итог — тоже, пока в списке кто-то есть. Умолчания экрана (остаток — сохранить, «уведомить» — включён, чужой диалог
 закрыт) ставит одна функция у всех путей открытия: нажатие из карточки, ссылка и кнопка уведомления; она же открывает
 диалог (`bot/dialog.py`) — кнопки закрытого или чужого диалога отвечают как устаревшие, срок продлевает один раз.
@@ -236,11 +236,10 @@ async def on_chosen(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
         await dialog.reopen(state, opened, kb.EXTEND, n)
         raise
     await state.clear()
-    who = profile_link(p.name, n, links.bot_name(port), admin=p.admin)
     credit = done.credit
-    note = words.extended_note(clock, who, callback_data.kind, done.end, credit_kind=credit.kind,
-                               reason=credit.reason, before=int(credit.before), after=int(credit.after))
-    await outcome.done_anew(cb, db, note, after, data, toast=words.extended_toast(clock, done.end), **ctx)
+    said = words.extended_toast(clock, p.name, callback_data.kind, done.end, credit_kind=credit.kind,
+                                reason=credit.reason, before=int(credit.before), after=int(credit.after))
+    await outcome.done_anew(cb, db, after, data, toast=toast_cap(said), **ctx)
 
 
 async def on_note(cb: CallbackQuery, callback_data: NoteCB, state: FSMContext, db: Db, link: Link, clock: Clock,

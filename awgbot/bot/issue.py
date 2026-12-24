@@ -19,7 +19,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup, Message
 
 from awgbot.agent.configs.model import Config
-from awgbot.bot import qr, show
+from awgbot.bot import qr, show, tidy
 from awgbot.bot.lists.msgs.retire import GONE
 from awgbot.bot.store import Db
 from awgbot.render import issue as words
@@ -43,14 +43,14 @@ async def vacate(cb: CallbackQuery, db: Db) -> bool:
         await bot.delete_message(chat_id=place.chat, message_id=mid)
     except TelegramBadRequest as e:
         if GONE in str(e):
-            await show.forget_nav_if(db, place, mid)
+            await tidy.forget_nav_if(db, place, mid)
             return False
         await show.mute(bot, db, place.chat, mid)
         return True
     except Exception:                                      # noqa: BLE001 — гасим, выдача важнее
         await show.mute(bot, db, place.chat, mid)
         return True
-    await show.forget_nav_if(db, place, mid)
+    await tidy.forget_nav_if(db, place, mid)
     return True
 
 

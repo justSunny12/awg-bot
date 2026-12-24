@@ -118,12 +118,12 @@ async def test_here_without_anything_leaves_the_outcome_line_as_a_trace(chat, db
     assert tg.alive(CH) == [] and _text(tg, mid) == "n" and tg.toasts == [None]
 
 
-async def test_anew_says_the_outcome_leaves_the_trace_and_sends_the_target(chat, db, mains):
+async def test_anew_sends_the_target_in_place_of_the_pressed_menu_and_says_the_outcome(chat, db, mains):
     bot, tg = chat
     cb, mid = await _pressed(bot, tg, db)
-    await outcome.done_anew(cb, db, "trace", _target, {}, toast=TOAST)
+    await outcome.done_anew(cb, db, _target, {}, toast=TOAST)
     live = nav.live(db, Place(CH))
-    assert tg.toasts == [TOAST] and _text(tg, mid) == "trace" and live != mid
+    assert tg.toasts == [TOAST] and not tg.has(CH, mid) and live != mid
     assert tg.alive(CH) == [live] and _text(tg, live) == "target" and mains == []
 
 
@@ -131,17 +131,17 @@ async def test_anew_says_the_outcome_leaves_the_trace_and_sends_the_target(chat,
 async def test_anew_without_the_target_sends_the_main(chat, db, mains, target):
     bot, tg = chat
     cb, mid = await _pressed(bot, tg, db)
-    await outcome.done_anew(cb, db, "trace", target, {"place": Place(1)}, toast=TOAST, role="admin")
+    await outcome.done_anew(cb, db, target, {"place": Place(1)}, toast=TOAST, role="admin")
     live = nav.live(db, Place(CH))
-    assert _text(tg, mid) == "trace" and tg.alive(CH) == [live] and _text(tg, live) == "main"
+    assert not tg.has(CH, mid) and tg.alive(CH) == [live] and _text(tg, live) == "main"
     assert mains == [{"role": "admin", "place": Place(CH), "db": db}] and tg.toasts == [TOAST]
 
 
-async def test_anew_without_anything_leaves_only_the_trace(chat, db, mains):
+async def test_anew_without_anything_says_the_outcome_and_dims_the_pressed_menu(chat, db, mains):
     bot, tg = chat
     cb, mid = await _pressed(bot, tg, db)
-    await outcome.done_anew(cb, db, "trace", _none, {"no_main": True}, toast=TOAST)
-    assert tg.alive(CH) == [] and list(tg.chats[CH]) == [mid] and _text(tg, mid) == "trace"
+    await outcome.done_anew(cb, db, _none, {"no_main": True}, toast=TOAST)
+    assert tg.alive(CH) == [] and list(tg.chats[CH]) == [mid] and _text(tg, mid) == "action"
     assert tg.toasts == [TOAST] and tg.names().count("sendMessage") == 1
 
 

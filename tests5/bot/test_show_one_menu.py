@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.bot import show
+from awgbot.bot import show, tidy
 from awgbot.bot.place import Place
 from awgbot.bot.store import nav
 from tests5.bot.test_show import CH, _no_screens, chat, db, live_menu, menu, one_live  # noqa: F401
@@ -21,7 +21,7 @@ async def test_start_with_an_undeletable_live_menu_leaves_exactly_one_menu(chat,
     tg.stuck.add((CH, ids[-1]))                                   # старше 48 ч: пачка пропустит его молча
     if batch == "refused":
         tg.fail["deleteMessages"] = [RuntimeError("DUMMY")]
-    await show.purge_menus(bot, db, Place(CH))
+    await tidy.purge_menus(bot, db, Place(CH))
     assert tg.has(CH, ids[-1]) and tg.chats[CH][ids[-1]]["kb"] is None and nav.live(db, Place(CH)) is None
     await show.send_menu(tg.says(CH), db, "m", menu("m"))
     one_live(tg, db)
@@ -37,7 +37,7 @@ async def test_cleanup_with_an_undeletable_live_finisher_leaves_exactly_one_menu
     tg.stuck.add((CH, fin))
     if batch == "refused":
         tg.fail["deleteMessages"] = [RuntimeError("DUMMY")]
-    await show.cleanup_content(bot, db, Place(CH))
+    await tidy.cleanup_content(bot, db, Place(CH))
     assert tg.has(CH, fin) and tg.chats[CH][fin]["kb"] is None and nav.live(db, Place(CH)) is None
     await show.send_menu(tg.says(CH), db, "m", menu("m"))
     one_live(tg, db)
@@ -47,10 +47,10 @@ async def test_delete_many_names_what_was_not_deleted_one_by_one_only(chat):
     bot, tg = chat
     ids = [tg.post(CH) for _ in range(3)]
     tg.stuck.add((CH, ids[0]))
-    assert await show.delete_many(bot, CH, ids) == []              # принятая пачка — удалена целиком
+    assert await tidy.delete_many(bot, CH, ids) == []              # принятая пачка — удалена целиком
     more = [tg.post(CH) for _ in range(2)]
     tg.fail["deleteMessages"] = [RuntimeError("DUMMY")]
-    assert await show.delete_many(bot, CH, [ids[0], *more]) == [ids[0]]
+    assert await tidy.delete_many(bot, CH, [ids[0], *more]) == [ids[0]]
     assert not any(tg.has(CH, m) for m in more)
 
 

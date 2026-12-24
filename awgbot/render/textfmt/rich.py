@@ -157,6 +157,15 @@ def reopened(html: str, was: str, data: str = "") -> str:
                      html)
 
 
+def marked(html: str, label: str) -> str:
+    """Тело с подсвеченным значением строки таблицы с подписью `label` (HTML подписи, как у `facts`) — итог без
+    всплывашки. Такой строки нет — тело как есть: подсветить нечего."""
+    if not label:
+        return html
+    cell = re.compile(rf'(<tr><td>{re.escape(label)}</td><td align="right">)(.*?)(</td></tr>)', re.S)
+    return cell.sub(lambda m: m[0] if m[2].startswith("<mark>") else m[1] + mark(m[2]) + m[3], html, count=1)
+
+
 def has_fold(html: str) -> bool:
     return "<details" in html
 
@@ -167,4 +176,4 @@ def mute(html: str) -> str:
 
 
 __all__ = ["COPY_MAX", "DATA_MAX", "GO", "HR", "NEST", "Style", "TIME_FORMATS", "button", "copy", "facts", "fold", "foot", "go", "has_fold",
-           "head", "is_page", "layered", "mark", "mute", "para", "pressable", "quote", "reopened", "row", "when", "word"]
+           "head", "is_page", "layered", "mark", "marked", "mute", "para", "pressable", "quote", "reopened", "row", "when", "word"]

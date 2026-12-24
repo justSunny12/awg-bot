@@ -1,4 +1,4 @@
-"""delete.py — слова удаления профиля у администратора: подтверждение с последствиями, след удаления, частичное
+"""delete.py — слова удаления профиля у администратора: подтверждение с последствиями, всплывашка удаления, частичное
 удаление; подписи кнопок.
 
 Перечни держателей переданного и оставшихся устройств предела числом не имеют: показываются все, сколько влезает
@@ -53,11 +53,12 @@ def delete_ask(name: str, n_devices: int, lent: Sequence[Lent], *, limit: int = 
     return "\n".join(lines)
 
 
-def deleted_note(name: str, n_devices: int) -> str:
+def deleted_toast(name: str, n_devices: int) -> str:
+    """Всплывашка удаления профиля — простой текст: в ней разметка не разбирается."""
     if not n_devices:
-        return f"🗑 Профиль {_e(name)} удалён"
+        return f"Профиль {name} удалён"
     word = plural_ru(n_devices, "устройством", "устройствами", "устройствами")
-    return f"🗑 Профиль {_e(name)} удалён вместе с {n_devices} {word}"
+    return f"Профиль {name} удалён вместе с {n_devices} {word}"
 
 
 def delete_partial(name: str, kept: Sequence[str], *, limit: int = TEXT_MAX) -> str:
@@ -98,4 +99,4 @@ def _fit(fixed: int, widths: Sequence[int], limit: int) -> int:
 
 
 __all__ = ["ADMIN_UNDELETABLE", "DELETE_DO", "DELETE_PARTIAL_TOAST", "Lent", "RETRY", "delete_ask", "delete_partial",
-           "deleted_note"]
+           "deleted_toast"]

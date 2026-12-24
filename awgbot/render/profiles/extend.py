@@ -1,5 +1,5 @@
 """extend.py — слова продления подписки профиля администратором: экран с точкой отсчёта и долгом отсрочки,
-всплывашки, след итога; подписи тумблера остатка (подписи сроков — `kinds`).
+всплывашки, итог продления; подписи тумблера остатка (подписи сроков — `kinds`).
 
 Точка отсчёта меняется вместе с тумблером остатка: с остатком — от конца периода, без него и у истёкшей — от
 «сейчас». Остаток — по готовым секундам агента (`Sub.left_s`), долг отсрочки — целыми днями. Бессрочную не
@@ -42,24 +42,20 @@ def extend_text(clock: Clock, who: str, *, end: Moment | None, expired: bool, le
     return "\n".join(lines)
 
 
-def extended_toast(clock: Clock, end: Moment | None) -> str:
-    """Всплывашка итога продления — с датой."""
-    return f"Продлено до {clock.end(end)}" if end is not None else "Подписка теперь бессрочная"
-
-
-def extended_note(clock: Clock, who: str, kind: str, end: Moment | None, *, credit_kind: str, reason: str,
-                  before: int, after: int) -> str:
-    """След продления одной строкой: «✅ [Ксюша]: подписка продлена на месяц, до 12.11 18:00 · дней паузы
-    +2 → 6»; счёт паузы не пополнился — «дни паузы не начислены, доступно N»."""
+def extended_toast(clock: Clock, name: str, kind: str, end: Moment | None, *, credit_kind: str, reason: str,
+                   before: int, after: int) -> str:
+    """Всплывашка итога продления, простой текст: «Ксюша: подписка продлена на месяц, до 12.11 18:00 · дней паузы
+    +2 → 6»; счёт паузы не пополнился — «дни паузы не начислены, доступно N». Начисленное больше нигде не видно —
+    поэтому оно здесь целиком."""
     if end is None:
-        return f"✅ {who}: подписка теперь бессрочная"
+        return f"{name}: подписка теперь бессрочная"
     tail = f"до {clock.end(end)}"
     if credit_kind in _CREDITED:
         if reason in _NOT_CREDITED:
             tail += f" · дни паузы не начислены, доступно {after}"
         else:
             tail += f" · дней паузы +{after - before} → {after}"
-    return f"✅ {who}: подписка продлена на {kinds.accusative(kind)}, {tail}"
+    return f"{name}: подписка продлена на {kinds.accusative(kind)}, {tail}"
 
 
-__all__ = ["EXTEND_FOREVER_TOAST", "KEEP_OFF", "KEEP_ON", "extend_text", "extended_note", "extended_toast"]
+__all__ = ["EXTEND_FOREVER_TOAST", "KEEP_OFF", "KEEP_ON", "extend_text", "extended_toast"]

@@ -67,7 +67,8 @@ def _bot_message(chat: int, mid: int) -> dict[str, Any]:
 
 
 class Stand:
-    def __init__(self, sockdir: str, whom: Who, *, named: int | None, token_id: int) -> None:
+    def __init__(self, sockdir: str, whom: Who, *, named: int | None, token_id: int,
+                 wait: Callable[[float], Awaitable[None]] = asyncio.sleep) -> None:
         self.agent = Agent(os.path.join(sockdir, "agent.sock"), caps=("server", "access", "identity"))
         self.access = self.agent.module("access", access_api.Api).answer("whoami", whom)
         self.identity = self.agent.module("identity", identity_api.Api).answer("seen", True) \
@@ -84,7 +85,8 @@ class Stand:
         self.got: list[dict[str, Any]] = []
         self.act: Callable[[dict[str, Any]], Awaitable[Any]] | None = None
         self.main: list[tuple[Place, dict[str, Any]]] = []
-        self.gate = Gate(self.link, self.port, self.db, self._show_main, now=lambda: WHEN, mono=lambda: self.t)
+        self.gate = Gate(self.link, self.port, self.db, self._show_main, now=lambda: WHEN, mono=lambda: self.t,
+                         wait=wait)
         self.dp = self._dispatcher()
         self._mid = 100
         self._upd = 0
@@ -152,8 +154,8 @@ class Stand:
 
 @contextlib.asynccontextmanager
 async def entry(sockdir: str, whom: Who | None = None, *, named: int | None = BOT_ID,
-                token_id: int = BOT_ID) -> AsyncIterator[Stand]:
-    s = Stand(sockdir, whom if whom is not None else admin(), named=named, token_id=token_id)
+                token_id: int = BOT_ID, wait: Callable[[float], Awaitable[None]] = asyncio.sleep) -> AsyncIterator[Stand]:
+    s = Stand(sockdir, whom if whom is not None else admin(), named=named, token_id=token_id, wait=wait)
     await s.agent.start()
     try:
         await s.link.start()

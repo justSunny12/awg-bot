@@ -27,7 +27,7 @@ from awgbot.agent.health.model import Resources
 from awgbot.agent.identity.model import Claimed
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Alive
-from awgbot.bot import routers, screens, show
+from awgbot.bot import routers, screens, tidy
 from awgbot.bot.callbacks import FriendCB, HelpCB, Menu
 from awgbot.bot.handlers import home
 from awgbot.bot.handlers.admin import panel as admin_panel
@@ -180,6 +180,8 @@ async def test_to_menu_edits_the_message_under_the_button_into_the_main(sockdir,
         dp = _dp(s)
         key = dp.fsm.resolve_context(s.bot, UID, UID)
         await key.set_state("asking")
+        s.tg.on("editMessageText", ok({"message_id": 610, "date": 1793534400, "chat": {"id": UID, "type": "private"},
+                                       "from": {"id": BOT_ID, "is_bot": True, "first_name": "Alpha"}, "text": "m"}))
         await dp.feed_update(s.bot, s.presses(UID, Menu(action="main").pack(), mid=610))
         (edited,) = [m for m in s.tg.sent if m.__api_method__ == "editMessageText"]
         assert edited.message_id == 610 and edited.text == "main client"
@@ -349,12 +351,12 @@ def card(monkeypatch) -> list[int]:
 @pytest.fixture
 def purged(monkeypatch) -> list[int]:
     calls: list[int] = []
-    real = show.purge_menus
+    real = tidy.purge_menus
 
     async def spy(bot: Any, db: Any, place: Place) -> None:
         calls.append(place.chat)
         await real(bot, db, place)
-    monkeypatch.setattr(show, "purge_menus", spy)
+    monkeypatch.setattr(tidy, "purge_menus", spy)
     return calls
 
 

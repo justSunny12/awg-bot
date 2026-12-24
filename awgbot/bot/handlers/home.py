@@ -33,7 +33,7 @@ from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
-from awgbot.bot import lists, media, screens, show
+from awgbot.bot import lists, media, screens, show, tidy
 from awgbot.bot import links as screen_links
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import FriendCB, Menu
@@ -126,7 +126,7 @@ async def _open(message: Message, payload: str, db: Db, data: dict[str, Any]) ->
         # ссылка своя, а экрана нет: команда уже убрана, служебное — тоже, главная новым меню (прежнее гаснет);
         # история меню остаётся — стирает её только «начать заново»
         bot, place = _bot_of(message), Place.of(message)
-        await show.cleanup_content(bot, db, place)
+        await tidy.cleanup_content(bot, db, place)
         await show_main(bot, place, db=db, **data)
         return True
     measure = measure_of(data)
@@ -136,7 +136,7 @@ async def _open(message: Message, payload: str, db: Db, data: dict[str, Any]) ->
     parts = await render_main(**screens.context(data, place=Place.of(message), db=db))
     if parts is None:
         return False
-    await show.forget_secret(message)
+    await tidy.forget_secret(message)
     await show.show_parts(message, db, *parts)
     return True
 
@@ -161,8 +161,8 @@ async def on_start(message: Message, state: FSMContext, db: Db, command: Command
         await code.claim(message, payload, show_main, state=state, db=db, **data)
         return
     bot, place = _bot_of(message), Place.of(message)
-    await show.purge_menus(bot, db, place)
-    await show.cleanup_content(bot, db, place)
+    await tidy.purge_menus(bot, db, place)
+    await tidy.cleanup_content(bot, db, place)
     await show_main(bot, place, state=state, db=db, **data)
 
 
@@ -194,7 +194,7 @@ async def _main_in_place(cb: CallbackQuery, state: FSMContext, db: Db, data: dic
     bot, place, mid = show.origin(cb)
     parts = await render_main(**screens.context(data, place=place, state=state, db=db))
     if parts is not None:
-        held = await show.cleanup_content(bot, db, place, keep=mid)    # сообщение под кнопкой становится главной
+        held = await tidy.cleanup_content(bot, db, place, keep=mid)    # сообщение под кнопкой становится главной
         if mid in held and _no_text(cb):
             # правка текстом у QR и файла не пройдёт: без удаления ключ остался бы в чате без кнопок
             await show.drop_pressed(cb, db)

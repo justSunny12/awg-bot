@@ -19,7 +19,7 @@ from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from awgbot.bot import screens, show
+from awgbot.bot import screens, show, tidy
 from awgbot.bot.keyboards import common as kb
 from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav, open_store
@@ -170,7 +170,7 @@ async def test_send_menu_to_returns_the_live_menu(chat, db):
 async def test_purge_menus_deletes_whole_history_and_forgets_live(chat, db):
     bot, tg = chat
     ids = [await live_menu(bot, tg, db, label=str(i)) for i in range(5)]
-    await show.purge_menus(bot, db, Place(CH))
+    await tidy.purge_menus(bot, db, Place(CH))
     assert not any(tg.has(CH, i) for i in ids)
     assert nav.live(db, Place(CH)) is None and nav.pop_history(db, Place(CH)) == []
 
@@ -183,7 +183,7 @@ async def test_purge_menus_deletes_live_menu_outside_history(chat, db):
     await show.content_finisher(tg.says(CH), db, "done", "admin")
     fin = nav.live(db, Place(CH))
     await show.show_parts(tg.says(CH), db, "screen", menu("s"))     # экран на месте завершителя
-    await show.purge_menus(bot, db, Place(CH))
+    await tidy.purge_menus(bot, db, Place(CH))
     assert not tg.has(CH, first) and not tg.has(CH, fin) and nav.live(db, Place(CH)) is None
     await show.send_menu(tg.says(CH), db, "m", menu("m"))
     one_live(tg, db)
@@ -194,7 +194,7 @@ async def test_purge_menus_deletes_the_live_menu_once(chat, db):
     bot, tg = chat
     ids = [await live_menu(bot, tg, db, label=str(i)) for i in range(2)]
     tg.calls.clear()
-    await show.purge_menus(bot, db, Place(CH))
+    await tidy.purge_menus(bot, db, Place(CH))
     assert [list(m.message_ids) for n, m in tg.calls if n == "deleteMessages"] == [ids[:1]]
     assert [m.message_id for n, m in tg.calls if n == "deleteMessage"] == [ids[1]]
     assert tg.names().index("deleteMessages") < tg.names().index("deleteMessage")
@@ -205,7 +205,7 @@ async def test_purge_menus_falls_back_to_one_by_one(chat, db):
     ids = [await live_menu(bot, tg, db, label=str(i)) for i in range(3)]
     tg.calls.clear()
     tg.fail["deleteMessages"] = ["Bad Request: message to delete not found"]
-    await show.purge_menus(bot, db, Place(CH))
+    await tidy.purge_menus(bot, db, Place(CH))
     assert not any(tg.has(CH, i) for i in ids) and nav.live(db, Place(CH)) is None
     assert tg.names().count("deleteMessage") == 3
 
@@ -213,7 +213,7 @@ async def test_purge_menus_falls_back_to_one_by_one(chat, db):
 async def test_delete_many_batches_by_hundred(chat):
     bot, tg = chat
     ids = [tg.post(CH) for _ in range(150)]
-    await show.delete_many(bot, CH, ids)
+    await tidy.delete_many(bot, CH, ids)
     batches = [len(m.message_ids) for n, m in tg.calls if n == "deleteMessages"]
     assert batches == [100, 50] and tg.chats[CH] == {}
 
@@ -222,7 +222,7 @@ async def test_delete_many_fallback_only_for_the_failed_batch(chat):
     bot, tg = chat
     ids = [tg.post(CH) for _ in range(150)]
     tg.fail["deleteMessages"] = [ConnectionError("down")]
-    await show.delete_many(bot, CH, ids + [0])
+    await tidy.delete_many(bot, CH, ids + [0])
     assert tg.names().count("deleteMessage") == 100 and tg.chats[CH] == {}
 
 
@@ -237,7 +237,7 @@ async def test_cleanup_removes_tracked_except_keep_and_forgets_deleted_live(chat
     fin = tg.post(CH, "f", menu("f"))
     await db.run(nav.set_live, Place(CH), fin)
     await db.run(content.add, Place(CH), fin)
-    await show.cleanup_content(bot, db, Place(CH), keep=b.message_id)
+    await tidy.cleanup_content(bot, db, Place(CH), keep=b.message_id)
     assert set(tg.chats[CH]) == {b.message_id}
     assert nav.live(db, Place(CH)) is None and content.pop(db, Place(CH)) == []
 
@@ -279,7 +279,7 @@ async def test_prompt_that_became_a_screen_survives_cleanup(chat, db):
     assert await st.get_data() == {"ctx_kind": "dev", "ctx_ref": 5, "step": 2}
     assert tg.chats[CH][mid]["kb"] == kb.cancel_input("dev", 5)
     await show.show_parts(tg.says(CH), db, "screen", menu("s"))
-    await show.cleanup_content(bot, db, Place(CH))
+    await tidy.cleanup_content(bot, db, Place(CH))
     assert tg.has(CH, mid) and nav.live(db, Place(CH)) == mid
     one_live(tg, db)
 
@@ -290,7 +290,7 @@ async def test_ask_here_prompt_is_cleaned_with_the_input(chat, db):
     await show.ask_here(tg.press(CH, mid), db, state(), "prompt", "dev")
     typed = tg.says(CH, "5")
     await db.run(content.add, Place(CH), typed.message_id)
-    await show.cleanup_content(bot, db, Place(CH))
+    await tidy.cleanup_content(bot, db, Place(CH))
     assert not tg.has(CH, mid) and not tg.has(CH, typed.message_id) and nav.live(db, Place(CH)) is None
 
 
@@ -401,9 +401,9 @@ async def test_content_finisher_of_invited_needs_markup(chat, db):
 async def test_forget_secret_deletes_and_failure_is_silent(chat):
     bot, tg = chat
     msg = tg.says(CH, "DUMMY")
-    await show.forget_secret(msg)
+    await tidy.forget_secret(msg)
     assert not tg.has(CH, msg.message_id)
-    await show.forget_secret(msg)                          # уже удалено — молча
+    await tidy.forget_secret(msg)                          # уже удалено — молча
 
 
 async def test_drop_message_deletes_and_forgets_live(chat, db):
@@ -423,9 +423,9 @@ async def test_drop_message_refused_dims_and_keeps_pointer(chat, db):
 
 async def test_forget_nav_if_takes_one_or_many(db):
     await db.run(nav.set_live, Place(CH), 9)
-    await show.forget_nav_if(db, Place(CH), [1, 2])
+    await tidy.forget_nav_if(db, Place(CH), [1, 2])
     assert nav.live(db, Place(CH)) == 9
-    await show.forget_nav_if(db, Place(CH), 9)
+    await tidy.forget_nav_if(db, Place(CH), 9)
     assert nav.live(db, Place(CH)) is None
 
 
@@ -455,14 +455,14 @@ async def test_exactly_one_live_menu_after_any_sequence(chat, db, seed):
         elif op == "ask" and live is not None:
             await show.ask_here(tg.press(CH, live), db, state(), f"q{step}", "dev")
         elif op == "back":
-            await show.cleanup_content(bot, db, Place(CH))
+            await tidy.cleanup_content(bot, db, Place(CH))
             await show.send_menu(tg.says(CH), db, f"b{step}", menu(f"b{step}"))
         elif op == "fin":
             await show.content_finisher(tg.says(CH), db, f"f{step}", "admin")
         elif op == "purge":
             # /start: история меню и живое меню вне её, затем уборка служебных
-            await show.purge_menus(bot, db, Place(CH))
-            await show.cleanup_content(bot, db, Place(CH))
+            await tidy.purge_menus(bot, db, Place(CH))
+            await tidy.cleanup_content(bot, db, Place(CH))
             await show.send_menu(tg.says(CH), db, f"m{step}", menu(f"m{step}"))
         one_live(tg, db)
 
