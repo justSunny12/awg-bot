@@ -8,18 +8,44 @@
 """
 from __future__ import annotations
 
+import sqlite3
+
 from awgbot.bot.place import Place
 
 from .db import Db
+
+
+def put(cur: sqlite3.Cursor, chat: int, message: int, issued: int) -> None:
+    """`add` внутри чужой транзакции."""
+    cur.execute("INSERT INTO ui_content (chat_id, message_id, issued) VALUES (?, ?, ?) "
+                "ON CONFLICT (chat_id, message_id) DO UPDATE SET issued = MAX(issued, excluded.issued)",
+                (chat, message, int(issued)))
+
+
+def take(cur: sqlite3.Cursor, chat: int, upto: int) -> list[int]:
+    """`take_keys` внутри чужой транзакции; выданного нет — без записи."""
+    ids = [int(r[0]) for r in cur.execute(
+        "SELECT message_id FROM ui_content WHERE chat_id = ? AND issued > 0 AND message_id <= ? ORDER BY rowid",
+        (chat, upto))]
+    if ids:
+        cur.execute("DELETE FROM ui_content WHERE chat_id = ? AND issued > 0 AND message_id <= ?", (chat, upto))
+    return ids
+
+
+def release(cur: sqlite3.Cursor, chat: int, message: int) -> list[int]:
+    """Сообщение `message` перестаёт быть служебным (стало экраном или уходит из чата) внутри чужой транзакции:
+    выданное не позже его забрано, его учёт снят. Ответ — номера забранного выданного, кроме самого `message`."""
+    keys = [k for k in take(cur, chat, message) if k != message]
+    if cur.execute("SELECT 1 FROM ui_content WHERE chat_id = ? AND message_id = ?", (chat, message)).fetchone():
+        cur.execute("DELETE FROM ui_content WHERE chat_id = ? AND message_id = ?", (chat, message))
+    return keys
 
 
 def add(db: Db, place: Place, message: int, *, issued: int = 0) -> None:
     """Запомнить служебное сообщение; повтор — без второй строки. `issued` — у выданного (ключ, код приглашения)
     момент выдачи, секунды; отметка не снимается."""
     with db.tx() as cur:
-        cur.execute("INSERT INTO ui_content (chat_id, message_id, issued) VALUES (?, ?, ?) "
-                    "ON CONFLICT (chat_id, message_id) DO UPDATE SET issued = MAX(issued, excluded.issued)",
-                    (place.chat, message, int(issued)))
+        put(cur, place.chat, message, issued)
 
 
 def remove(db: Db, chat: int, message: int) -> None:
@@ -30,14 +56,17 @@ def remove(db: Db, chat: int, message: int) -> None:
 
 
 def take_keys(db: Db, place: Place, upto: int) -> list[int]:
-    """Забыть выданное не позже сообщения `upto`, вместе с ним, и вернуть номера — одной транзакцией. Номера
+    """Забыть выданное не позже сообщения `upto`, вместе с ним, и вернуть номера — одной транзакцией: выданное,
+    пришедшее между чтением и снятием, не остаётся в чате мимо учёта. Выданного нет — без записи. Номера
     сообщений чата растут: присланное после `upto` остаётся на учёте."""
-    with db.tx() as cur:
-        ids = [int(r[0]) for r in cur.execute(
-            "SELECT message_id FROM ui_content WHERE chat_id = ? AND issued > 0 AND message_id <= ? ORDER BY rowid",
-            (place.chat, upto))]
-        cur.execute("DELETE FROM ui_content WHERE chat_id = ? AND issued > 0 AND message_id <= ?", (place.chat, upto))
-    return ids
+    with db.lazy() as cur:
+        return take(cur, place.chat, upto)
+
+
+def leave(db: Db, place: Place, message: int) -> list[int]:
+    """`release` одной транзакцией; менять нечего — без записи."""
+    with db.lazy() as cur:
+        return release(cur, place.chat, message)
 
 
 def issued(db: Db, until: int) -> list[tuple[int, int]]:
@@ -47,10 +76,16 @@ def issued(db: Db, until: int) -> list[tuple[int, int]]:
             "SELECT chat_id, message_id FROM ui_content WHERE issued > 0 AND issued <= ? ORDER BY rowid", (int(until),))]
 
 
+def drain(cur: sqlite3.Cursor, chat: int) -> list[int]:
+    """`pop` внутри чужой транзакции; служебных нет — без записи."""
+    ids = [int(r[0]) for r in cur.execute(
+        "SELECT message_id FROM ui_content WHERE chat_id = ? ORDER BY rowid", (chat,))]
+    if ids:
+        cur.execute("DELETE FROM ui_content WHERE chat_id = ?", (chat,))
+    return ids
+
+
 def pop(db: Db, place: Place) -> list[int]:
     """Забрать служебные сообщения чата (в порядке выдачи) и очистить список одной транзакцией."""
-    with db.tx() as cur:
-        ids = [int(r[0]) for r in cur.execute(
-            "SELECT message_id FROM ui_content WHERE chat_id = ? ORDER BY rowid", (place.chat,))]
-        cur.execute("DELETE FROM ui_content WHERE chat_id = ?", (place.chat,))
-    return ids
+    with db.lazy() as cur:
+        return drain(cur, place.chat)

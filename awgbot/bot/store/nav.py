@@ -9,6 +9,9 @@
 """
 from __future__ import annotations
 
+import sqlite3
+from collections.abc import Iterable
+
 from awgbot.bot.place import Place
 
 from .db import Db
@@ -17,11 +20,30 @@ from .db import Db
 HISTORY_CAP = 30
 
 
+def read(cur: sqlite3.Cursor, chat: int) -> int | None:
+    """Живое меню чата внутри чужой транзакции."""
+    row = cur.execute("SELECT message_id FROM ui_nav WHERE chat_id = ?", (chat,)).fetchone()
+    return int(row[0]) if row else None
+
+
+def point(cur: sqlite3.Cursor, chat: int, message: int) -> None:
+    """Живое меню — `message`, внутри чужой транзакции; история не трогается."""
+    cur.execute("INSERT INTO ui_nav (chat_id, message_id) VALUES (?, ?) "
+                "ON CONFLICT(chat_id) DO UPDATE SET message_id = excluded.message_id", (chat, message))
+
+
+def remember(cur: sqlite3.Cursor, chat: int, message: int) -> None:
+    """Дописать меню в историю внутри чужой транзакции: уже бывшее не переставляется, старше `HISTORY_CAP` — прочь."""
+    cur.execute("INSERT OR IGNORE INTO ui_nav_history (chat_id, message_id) VALUES (?, ?)", (chat, message))
+    cur.execute("DELETE FROM ui_nav_history WHERE chat_id = ? AND rowid NOT IN "
+                "(SELECT rowid FROM ui_nav_history WHERE chat_id = ? ORDER BY rowid DESC LIMIT ?)",
+                (chat, chat, HISTORY_CAP))
+
+
 def live(db: Db, place: Place) -> int | None:
     """Живое меню чата; None — его нет."""
     with db.read() as cur:
-        row = cur.execute("SELECT message_id FROM ui_nav WHERE chat_id = ?", (place.chat,)).fetchone()
-    return int(row[0]) if row else None
+        return read(cur, place.chat)
 
 
 def touch(db: Db, place: Place, message: int) -> int | None:
@@ -30,15 +52,10 @@ def touch(db: Db, place: Place, message: int) -> int | None:
     Прежнее читается под тем же замком, что и запись: два показа в один чат одновременно называют
     каждый своё прежнее, и живым остаётся последнее. Уже бывшее в истории сообщение не переставляется."""
     with db.tx() as cur:
-        row = cur.execute("SELECT message_id FROM ui_nav WHERE chat_id = ?", (place.chat,)).fetchone()
-        prev = int(row[0]) if row else None
+        prev = read(cur, place.chat)
         if prev != message:
-            cur.execute("INSERT INTO ui_nav (chat_id, message_id) VALUES (?, ?) "
-                        "ON CONFLICT(chat_id) DO UPDATE SET message_id = excluded.message_id", (place.chat, message))
-        cur.execute("INSERT OR IGNORE INTO ui_nav_history (chat_id, message_id) VALUES (?, ?)", (place.chat, message))
-        cur.execute("DELETE FROM ui_nav_history WHERE chat_id = ? AND rowid NOT IN "
-                    "(SELECT rowid FROM ui_nav_history WHERE chat_id = ? ORDER BY rowid DESC LIMIT ?)",
-                    (place.chat, place.chat, HISTORY_CAP))
+            point(cur, place.chat, message)
+        remember(cur, place.chat, message)
     return prev
 
 
@@ -48,8 +65,16 @@ def set_live(db: Db, place: Place, message: int | None) -> None:
         if message is None:
             cur.execute("DELETE FROM ui_nav WHERE chat_id = ?", (place.chat,))
         else:
-            cur.execute("INSERT INTO ui_nav (chat_id, message_id) VALUES (?, ?) "
-                        "ON CONFLICT(chat_id) DO UPDATE SET message_id = excluded.message_id", (place.chat, message))
+            point(cur, place.chat, message)
+
+
+def forget(db: Db, place: Place, deleted: Iterable[int]) -> None:
+    """Живое меню среди удалённых `deleted` — указатель прочь; иначе — без записи. Чтение и снятие — одной
+    транзакцией: указатель, ставший другим между ними, не снимается."""
+    gone = {int(i) for i in deleted}
+    with db.lazy() as cur:
+        if read(cur, place.chat) in gone:
+            cur.execute("DELETE FROM ui_nav WHERE chat_id = ?", (place.chat,))
 
 
 def drop_live(db: Db, chat: int, message: int) -> None:
@@ -58,10 +83,23 @@ def drop_live(db: Db, chat: int, message: int) -> None:
         cur.execute("DELETE FROM ui_nav WHERE chat_id = ? AND message_id = ?", (chat, message))
 
 
+def _take_history(cur: sqlite3.Cursor, chat: int) -> list[int]:
+    ids = [int(r[0]) for r in cur.execute(
+        "SELECT message_id FROM ui_nav_history WHERE chat_id = ? ORDER BY rowid", (chat,))]
+    if ids:
+        cur.execute("DELETE FROM ui_nav_history WHERE chat_id = ?", (chat,))
+    return ids
+
+
 def pop_history(db: Db, place: Place) -> list[int]:
     """Забрать историю меню чата (от старых к новым) и очистить её одной транзакцией."""
-    with db.tx() as cur:
-        ids = [int(r[0]) for r in cur.execute(
-            "SELECT message_id FROM ui_nav_history WHERE chat_id = ? ORDER BY rowid", (place.chat,))]
-        cur.execute("DELETE FROM ui_nav_history WHERE chat_id = ?", (place.chat,))
-    return ids
+    with db.lazy() as cur:
+        return _take_history(cur, place.chat)
+
+
+def purge(db: Db, place: Place) -> tuple[list[int], int | None]:
+    """`/start`: забрать историю меню чата (от старых к новым) и назвать живое меню — одной транзакцией; истории
+    нет — без записи. Указатель остаётся: его снимает вызывающий, когда живое меню ушло из чата, — иначе сбой между
+    ними оставил бы в чате меню с кнопками, о котором хранилище уже не знает."""
+    with db.lazy() as cur:
+        return _take_history(cur, place.chat), read(cur, place.chat)

@@ -10,6 +10,13 @@
   в базе только показ, потерять его — меньше, чем стоять; строка журнала называет отложенный файл;
 - сбой диска или замок (`OperationalError`: «database is locked», «unable to open») — отказ `io`: файл не
   чужой, и перезапуск может помочь.
+
+Журнал — WAL при `synchronous=FULL`. Журнал отката на каждый меняющий коммит заводил файл, синхронизировал его
+дважды, базу — ещё раз и удалял журнал; WAL дописывает кадры в один файл и синхронизирует его один раз. FULL, а не
+NORMAL: при NORMAL коммит в WAL до контрольной точки на диск не синхронизируется, и пропажа питания хоста теряет
+последние коммиты, а с ними отметку отправленного уведомления (`sent`) — после загрузки оно ушло бы второй раз.
+Рядом с базой живут её спутники `ui.db-wal` и `ui.db-shm`: sqlite заводит их с правами самой базы (0600), снимок
+данных и возврат версии берут их вместе с ней (`*.db-*`); журналы испорченного файла снимает sqlite (`_aside`).
 """
 from __future__ import annotations
 
@@ -30,6 +37,10 @@ from .schema import DDL, KIND, KIND_KEY
 FILE = "ui.db"
 FILE_MODE = 0o600
 DIR_MODE = 0o700
+# предел файла WAL после контрольной точки, байт: большой коммит (приём части копии, ночная уборка) раздувает
+# журнал, а sqlite переиспользует файл, не укорачивая его; 4 МиБ — столько же, сколько набирает журнал до
+# автоматической контрольной точки (1000 страниц по 4 КиБ)
+WAL_LIMIT = 4 * 1024 * 1024
 
 Why = Literal["foreign", "io"]
 
@@ -55,7 +66,8 @@ class Refused(Exception):
 
 class Db:
     """Соединение с `ui.db`. Соединение одно и общее для потоков: каждое обращение — под замком
-    процесса, запись — одной транзакцией `BEGIN IMMEDIATE`. Из цикла событий — только `run`."""
+    процесса, запись — одной транзакцией `BEGIN IMMEDIATE` (`tx`) или отложенной (`lazy`). Из цикла событий — только
+    `run`."""
 
     def __init__(self, con: sqlite3.Connection, path: Path) -> None:
         self._con = con
@@ -68,6 +80,21 @@ class Db:
         with self._lock:
             cur = self._con.cursor()
             cur.execute("BEGIN IMMEDIATE")
+            try:
+                yield cur
+            except BaseException:
+                cur.execute("ROLLBACK")
+                raise
+            cur.execute("COMMIT")
+
+    @contextmanager
+    def lazy(self) -> Iterator[sqlite3.Cursor]:
+        """Транзакция, которая пишет, только если есть что: `BEGIN` отложенный — замок записи и коммит на диск
+        появляются с первой записью внутри, без неё это чтение. Прочитанное до записи никто не сменит: соединение
+        у базы одно, обращения к нему — под замком процесса, а второго писателя у файла нет."""
+        with self._lock:
+            cur = self._con.cursor()
+            cur.execute("BEGIN")
             try:
                 yield cur
             except BaseException:
@@ -130,10 +157,23 @@ def _kind(con: sqlite3.Connection, path: Path) -> str | None:
 
 def _aside(path: Path, now: float) -> Path:
     """Отложить испорченный файл рядом под именем с моментом UTC; ответ — новое имя. Журналы sqlite при нём
-    (`-wal`, `-shm`) sqlite снимает сам, закрывая соединение, которое файл не прочло."""
+    (`-wal`, `-shm`, `-journal`) sqlite снимает сам, закрывая соединение, которое файл не прочло: переносить нечего,
+    и рядом с новой базой чужого журнала не остаётся. Имя отложенного не подходит ни под `*.db`, ни под `*.db-*`:
+    снимок данных его не берёт."""
     aside = path.with_name(f"{path.name}.broken-{time.strftime('%Y%m%d%H%M%S', time.gmtime(now))}")
     os.replace(path, aside)
     return aside
+
+
+def _journal(con: sqlite3.Connection, path: Path) -> None:
+    """Режим журнала и синхронизация (шапка модуля). Ставится после проверки вида: режим WAL пишется в заголовок
+    файла, а чужой файл остаётся нетронутым. WAL не встал (файловая система без общей памяти) — база работает с
+    журналом отката, как прежде, строкой журнала."""
+    mode = str(con.execute("PRAGMA journal_mode = WAL").fetchone()[0]).lower()
+    if mode != "wal":
+        log.warning("база бота %s осталась без журнала WAL (режим %s) — коммиты медленнее", path, mode)
+    con.execute("PRAGMA synchronous = FULL")
+    con.execute(f"PRAGMA journal_size_limit = {WAL_LIMIT}")
 
 
 def _open(path: Path, ddl: Sequence[str]) -> Db:
@@ -145,6 +185,7 @@ def _open(path: Path, ddl: Sequence[str]) -> Db:
         kind = None if fresh else _kind(con, path)
         if not fresh:
             _file(path)
+        _journal(con, path)
         cur = con.cursor()
         cur.execute("BEGIN IMMEDIATE")
         try:

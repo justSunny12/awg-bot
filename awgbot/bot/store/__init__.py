@@ -8,7 +8,7 @@
 «Скрыть», итог), `sent` (журнал строк очереди событий, отправленных до подтверждения), `live` (живые
 сообщения: ключ события в чате → сообщение), `report` (окна итогов обновления с живой «В меню»), `part` (часть
 интерфейса в резервной копии: снимок и приём), `expiry` (сроки снимков и «Скрыть»; пояс показа и «сейчас» —
-аргументами).
+аргументами), `shown` (смена экрана: живое меню и служебные одним заходом).
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from . import content, expiry, live, meta, msgs, nav, part, report, schema, sent, snaps
+from . import content, expiry, live, meta, msgs, nav, part, report, schema, sent, shown, snaps
 from .db import FILE, Db, DbError, Refused, open_db
 from .schema import KIND
 
@@ -39,4 +39,4 @@ def open_store(directory: Path, *, now: Callable[[], float] = time.time) -> Db:
 
 
 __all__ = ["DEFAULT_DIR", "FILE", "KIND", "Db", "DbError", "Refused", "content", "expiry", "live", "meta", "msgs", "nav",
-           "open_store", "part", "report", "schema", "sent", "snaps", "where"]
+           "open_store", "part", "report", "schema", "sent", "shown", "snaps", "where"]

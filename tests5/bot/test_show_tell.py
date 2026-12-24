@@ -40,7 +40,7 @@ def host(limit: str = "5") -> str:
 
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch):
-    monkeypatch.setattr(answers, "_answers", {})
+    monkeypatch.setattr(answers, "_presses", {})
     monkeypatch.setattr(answers, "_last", {})
 
 

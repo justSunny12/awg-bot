@@ -31,7 +31,7 @@ from awgbot.agent.access.model import Who
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.configs.model import GATEWAY, NO_KEY
 from awgbot.agent.devices.model import NO_DEVICE, Device
-from awgbot.bot import dialog, errors, issue, paging, show, ui
+from awgbot.bot import dialog, errors, issue, paging, show, tidy, ui
 from awgbot.bot.agent import Link
 from awgbot.bot.devices import read
 from awgbot.bot.keyboards import issue as kb
@@ -89,13 +89,16 @@ async def _give(cb: CallbackQuery, db: Db, link: Link, d: Device, action: str, w
     cfg = await link.of(configs_api.Api, "configs").of_device(int(d.id))
     # с запроса удаления Telegram мог нажатое уже убрать: повтор по срыву дальше прислал бы ключ второй раз
     taken.seal()
-    if not await issue.vacate(cb, db):
+    go, gone = await issue.vacate(cb, db)
+    if not go:
         await cb.answer(chat_words.STALE_MENU)
         return None
     try:
-        await issue.send(target, db, cfg, title(d), kb.kind(action), finisher=way.finisher)
+        await issue.send(target, db, cfg, title(d), kb.kind(action), finisher=way.finisher, gone=gone)
     except Exception as e:                                 # noqa: BLE001 — нажатого уже нет: без меню не оставить
         bot, place, _mid = show.origin(cb)
+        if gone is not None:
+            await tidy.forget_nav_if(db, place, gone)      # указатель на удалённое нажатое снимала бы выдача
         if await db.run(nav.live, place) is not None:
             raise                                          # живым было другое сообщение: его кнопки на месте
         log.warning("выдача: содержимое не ушло (%s)", type(e).__name__)

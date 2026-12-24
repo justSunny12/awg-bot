@@ -22,6 +22,7 @@ import contextlib
 import html
 import logging
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Final, cast
 
 from aiogram import Bot
@@ -43,60 +44,65 @@ CHATS_CAP: Final = 4096                     # чатов в памяти «кт�
 # окна, о которых сообщения после сторожа нет: устаревшая кнопка — экран и так уже другой
 QUIET: Final = frozenset({chat_words.STALE, toast_cap(chat_words.STALE), chat_words.STALE_MENU})
 
-_answers: Final[dict[str, int]] = {}
-_chats: Final[dict[str, int]] = {}          # нажатие на учёте → его чат: куда сказать отказ сообщением
-_told: Final[set[str]] = set()              # нажатия, чей отказ уже сказан сообщением
+@dataclass(slots=True)
+class _Press:
+    """Нажатие на учёте: состояние ответа, его чат (куда сказать отказ сообщением; None — без сообщения) и сказан
+    ли отказ сообщением. Одна запись на нажатие: заводится и снимается целиком, состояний вроде «сказано» у
+    нажатия не на учёте не бывает."""
+    state: int = OPEN
+    chat: int | None = None
+    told: bool = False
+
+
+_presses: Final[dict[str, _Press]] = {}
 _last: Final[dict[int, str]] = {}           # чат → последнее нажатие или сообщение человека
 
 
 @contextlib.contextmanager
 def track(cb: CallbackQuery) -> Iterator[None]:
     """Нажатие на учёте, пока обрабатывается: ответ на него — один."""
-    _answers[cb.id] = OPEN
-    if cb.message is not None:
-        _chats[cb.id] = cb.message.chat.id
+    _presses[cb.id] = _Press(chat=cb.message.chat.id if cb.message is not None else None)
     try:
         yield
     finally:
-        _answers.pop(cb.id, None)
-        _chats.pop(cb.id, None)
-        _told.discard(cb.id)
+        _presses.pop(cb.id, None)
 
 
 def take(qid: str) -> bool:
     """Взять ответ на нажатие: `True` — отвечать мне, никто другой уже не ответит. Нажатие не на учёте — `True`."""
-    got = _answers.get(qid)
+    got = _presses.get(qid)
     if got is None:
         return True
-    if got != OPEN:
+    if got.state != OPEN:
         return False
-    _answers[qid] = TAKEN
+    got.state = TAKEN
     return True
 
 
 def spent(qid: str) -> bool:
     """Ответ на нажатие уже взят или ушёл."""
-    return _answers.get(qid, OPEN) != OPEN
+    got = _presses.get(qid)
+    return got is not None and got.state != OPEN
 
 
 def _send(qid: str) -> bool:
-    got = _answers.get(qid)
+    got = _presses.get(qid)
     if got is None:
         return True
-    if got == SENT:
+    if got.state == SENT:
         return False
-    _answers[qid] = SENT
+    got.state = SENT
     return True
 
 
 async def late(bot: Bot, qid: str, text: str) -> None:
     """Отказ нажатию, ответ которого уже потрачен: сообщением «⚠️ …» со «Скрыть» в его чат, один раз на нажатие.
     Нажатие не на учёте или без чата — сказать негде."""
-    chat = _chats.get(qid)
-    if chat is None or qid in _told:
+    got = _presses.get(qid)
+    if got is None or got.chat is None or got.told:
         return
-    _told.add(qid)
-    await say(bot, chat, text)
+    got.told = True
+    await say(bot, got.chat, text)
 
 
 async def say(bot: Bot, chat: int, text: str) -> None:

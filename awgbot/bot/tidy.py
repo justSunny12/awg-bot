@@ -13,7 +13,7 @@ from aiogram.types import Message
 
 from awgbot.bot.lists.msgs.retire import drop
 from awgbot.bot.place import Place
-from awgbot.bot.store import Db, content, nav
+from awgbot.bot.store import Db, nav, shown
 
 # предел deleteMessages за один запрос
 DELETE_BATCH = 100
@@ -53,13 +53,13 @@ async def purge_menus(bot: Bot, db: Db, place: Place) -> None:
     (пусть и без кнопок) над новой заставляла бы листать историю ради одного живого экрана. Уходит
     и живое меню, ставшее живым мимо истории (завершитель, экран на его месте): иначе с новым меню
     в чате остались бы два сообщения с кнопками. Прошлое меню, которое Telegram удалить не даст (старше
-    48 ч), молча остаётся — оно и так погашено; такое живое меню гаснет (`drop`)."""
-    ids = await db.run(nav.pop_history, place)
-    live = await db.run(nav.live, place)
+    48 ч), молча остаётся — оно и так погашено; такое живое меню гаснет (`drop`). История и живое меню читаются
+    одним заходом, указатель снимается, когда живое меню ушло из чата."""
+    ids, live = await db.run(nav.purge, place)
     await delete_many(bot, place.chat, [i for i in ids if i != live])
     if live is not None:
         await drop(bot, db, place.chat, live)
-    await db.run(nav.set_live, place, None)
+        await db.run(nav.set_live, place, None)
 
 
 async def cleanup_content(bot: Bot, db: Db, place: Place, keep: int | None = None) -> list[int]:
@@ -67,23 +67,20 @@ async def cleanup_content(bot: Bot, db: Db, place: Place, keep: int | None = Non
     кнопкой: оно станет экраном, а не улетит (его учёт снимается тоже). Удалённое живое меню
     забывается — иначе следующий показ правил бы то, чего в чате нет; неудалённое — гаснет до того, как
     забыто (`drop`): потом его уже никто не погасит. Ответ — номера, бывшие на учёте, с keep: был ли он
-    служебным, знает только учёт."""
-    held = await db.run(content.pop, place)
+    служебным, знает только учёт. Учёт и живое меню читаются одним заходом; живое меню не среди убранного — больше
+    в базу не ходим."""
+    held, live = await db.run(shown.take_held, place)
     ids = [i for i in held if i != keep]
-    live = await db.run(nav.live, place)
     await delete_many(bot, place.chat, [i for i in ids if i != live])
     if live is not None and live in ids:
         await drop(bot, db, place.chat, live)
-    await forget_nav_if(db, place, ids)
+        await forget_nav_if(db, place, ids)
     return held
 
 
 async def forget_nav_if(db: Db, place: Place, deleted: int | Iterable[int]) -> None:
-    """Живое меню среди удалённых — указатель прочь."""
-    gone = {int(deleted)} if isinstance(deleted, int) else {int(i) for i in deleted}
-    live = await db.run(nav.live, place)
-    if live is not None and live in gone:
-        await db.run(nav.set_live, place, None)
+    """Живое меню среди удалённых — указатель прочь; одним заходом, а не среди удалённых — без записи."""
+    await db.run(nav.forget, place, (int(deleted),) if isinstance(deleted, int) else tuple(int(i) for i in deleted))
 
 
 async def forget_secret(message: Message) -> None:

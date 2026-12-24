@@ -34,47 +34,48 @@ def conf_name(name: str) -> str:
     return f"{safe}.conf"
 
 
-async def vacate(cb: CallbackQuery, db: Db) -> bool:
+async def vacate(cb: CallbackQuery, db: Db) -> tuple[bool, int | None]:
     """Нажатое уходит до выдачи (прежнее меню не висит над ключом); удалить нельзя (старше 48 ч) — гаснет, выдача
-    идёт. Telegram его не нашёл — `False`, выдачи нет: нажатие пришло к уже убранному сообщению (повторная доставка,
-    перезапуск стёр отметку взятия), и ключ по нему уже ушёл."""
+    идёт. Telegram его не нашёл — выдачи нет: нажатие пришло к уже убранному сообщению (повторная доставка,
+    перезапуск стёр отметку взятия), и ключ по нему уже ушёл. Ответ — (выдавать ли, удалённое нажатое). Указатель
+    живого меню на удалённое нажатое здесь не снимается: его снимет выдача (`send(gone=…)`) той же транзакцией, что
+    ставит на учёт присланное, — одна запись на выдачу; не дошла выдача до записи — снимает вызывающий."""
     bot, place, mid = show.origin(cb)
     try:
         await bot.delete_message(chat_id=place.chat, message_id=mid)
     except TelegramBadRequest as e:
         if GONE in str(e):
             await tidy.forget_nav_if(db, place, mid)
-            return False
+            return False, None
         await show.mute(bot, db, place.chat, mid)
-        return True
+        return True, None
     except Exception:                                      # noqa: BLE001 — гасим, выдача важнее
         await show.mute(bot, db, place.chat, mid)
-        return True
-    await tidy.forget_nav_if(db, place, mid)
-    return True
+        return True, None
+    return True, mid
 
 
 async def send(target: Message, db: Db, cfg: Config, name: str, kind: str, *,
-               finisher: InlineKeyboardMarkup | None) -> Message:
+               finisher: InlineKeyboardMarkup | None, gone: int | None = None) -> Message:
     """Прислать конфиг `cfg` устройства `name` в чат `target` видом `kind` (`link`, `qr`, `file`); ответ —
-    присланное сообщение."""
+    присланное сообщение. `gone` — нажатое, удалённое `vacate`."""
     if kind not in KINDS:
         raise ValueError(kind)
     live = finisher is not None
     if kind == "link":
         text = f"<code>{cfg.vpn}</code>\n\n{words.finish_link(name)}"
         return await show.content_out(target, db, lambda: target.answer(
-            text, reply_markup=finisher, link_preview_options=show.NO_PREVIEW), live=live, issued=True)
+            text, reply_markup=finisher, link_preview_options=show.NO_PREVIEW), live=live, issued=True, gone=gone)
     if kind == "file":
         doc = BufferedInputFile(str(cfg.conf).encode("utf-8"), filename=conf_name(name))
         caption = words.finish_file(name)
         return await show.content_out(target, db, lambda: target.answer_document(
-            doc, caption=caption, reply_markup=finisher), live=live, issued=True)
+            doc, caption=caption, reply_markup=finisher), live=live, issued=True, gone=gone)
     gif = await asyncio.to_thread(qr.vpn_link_to_qr_gif, str(cfg.vpn))
     media = BufferedInputFile(gif, filename=QR_FILE)
     caption = words.finish_qr(name)
     return await show.content_out(target, db, lambda: target.answer_animation(
-        media, caption=caption, reply_markup=finisher), live=live, issued=True)
+        media, caption=caption, reply_markup=finisher), live=live, issued=True, gone=gone)
 
 
 __all__ = ["KINDS", "QR_FILE", "conf_name", "send", "vacate"]

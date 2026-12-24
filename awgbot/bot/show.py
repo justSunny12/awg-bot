@@ -32,7 +32,7 @@ from awgbot.bot.callbacks import CancelCB
 from awgbot.bot.keyboards import common as kb
 from awgbot.bot.lists.msgs.retire import drop, mute
 from awgbot.bot.place import Place
-from awgbot.bot.store import Db, content, msgs, nav
+from awgbot.bot.store import Db, content, msgs, nav, shown
 from awgbot.bot.tg import answers, body
 from awgbot.bot.tg.body import NO_PREVIEW
 from awgbot.render import chat as chat_words
@@ -92,21 +92,17 @@ async def sweep_keys(bot: Bot, db: Db, place: Place, screen: int) -> None:
 
 async def leave(bot: Bot, db: Db, place: Place, prev: int) -> None:
     """Прежнее живое меню `prev` уходит из чата вместе с ключами выше него; служебное (выданный ключ, приглашение к
-    вводу) — и с учёта: уборке его больше не искать."""
-    await sweep_keys(bot, db, place, prev)
-    await db.run(content.remove, place.chat, prev)
-    await drop(bot, db, place.chat, prev)
+    вводу) — и с учёта: уборке его больше не искать. Учёт — одним заходом."""
+    await _gone(bot, db, place, prev, await db.run(content.leave, place, prev))
 
 
-async def drop_previous(bot: Bot, db: Db, place: Place, keep: int | None = None) -> None:
-    """Убрать живое меню чата перед показом нового; keep — сообщение, которое вызывающий уже превратил в след."""
-    prev = await db.run(nav.live, place)
-    if prev is None:
-        return
-    if prev == keep:
-        await sweep_keys(bot, db, place, prev)
-        return
-    await leave(bot, db, place, prev)
+async def _gone(bot: Bot, db: Db, place: Place, prev: int | None, keys: list[int], keep: int | None = None) -> None:
+    """Из чата — выданное `keys`, снятое с учёта, затем прежнее живое меню `prev`, если это не `keep` (его вызывающий
+    уже превратил в след)."""
+    if keys:
+        await tidy.delete_many(bot, place.chat, keys)
+    if prev is not None and prev != keep:
+        await drop(bot, db, place.chat, prev)
 
 
 async def _folds(db: Db, chat: int, mid: int, html: str, data: str) -> str:
@@ -130,20 +126,26 @@ async def edit(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarku
     bot, place, mid = origin(cb)
     chat = place.chat
     text = noted(note, text)
-    live = await db.run(nav.live, place) == mid
     try:
         await body.edit(bot, chat, mid, await _folds(db, chat, mid, text, cb.data or ""), markup)
     except TelegramBadRequest as e:
         if _not_modified(e):
             return
+        live = await db.run(nav.live, place) == mid
         sent = await body.send(bot, place, text, markup)
         if live:
             await db.run(nav.touch, place, sent.message_id)
         # сообщения нет — правка молча откажет; есть (подпись не правится текстом) — с кнопками оно было бы
         # вторым меню над присланным заново
         await drop(bot, db, chat, mid)
-    if live and not same:
-        await sweep_keys(bot, db, place, mid)
+        if live and not same:
+            await sweep_keys(bot, db, place, mid)
+        return
+    # правка прошла — живое ли это меню и выданное над ним узнаются одним заходом: обычное нажатие ходит в базу
+    # один раз, а «без изменений» — ни разу
+    keys = await db.run(shown.edited, place, mid, not same)
+    if keys:
+        await tidy.delete_many(bot, chat, keys)
 
 
 async def edit_nav(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarkup | None, *,
@@ -159,34 +161,37 @@ async def edit_nav(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardM
 
 
 async def _send_menu(bot: Bot, db: Db, place: Place, text: str, markup: InlineKeyboardMarkup | None,
-                     keep: int | None = None, silent: bool = False) -> Message:
+                     keep: int | None = None, silent: bool = False, issued: bool = False) -> Message:
     """Меню (текст уже с итогом) новым сообщением; ответ — оно. Прежнее живое уходит после отправки: сорвалась
-    она — человек остаётся с прежним меню, а не без всякого."""
+    она — человек остаётся с прежним меню, а не без всякого. Новое живое, история, учёт прежнего и выданного над
+    ним, а с `issued` — и учёт нового как выданного (`shown.turn`) — одним заходом и одной транзакцией сразу после
+    отправки; удаление из чата — после неё. keep — сообщение, которое вызывающий уже превратил в след: уходит
+    только выданное над ним."""
     sent = await body.send(bot, place, text, markup, silent=silent)
-    await drop_previous(bot, db, place, keep=keep)
-    await db.run(nav.touch, place, sent.message_id)
+    prev, keys = await db.run(shown.turn, place, sent.message_id, keep=keep, held=_moment(sent) if issued else None)
+    await _gone(bot, db, place, prev, keys, keep)
     return sent
 
 
 async def send_menu_to(bot: Bot, db: Db, place: Place, text: str, markup: InlineKeyboardMarkup | None, *,
                        note: str = "", keep: int | None = None, silent: bool = False) -> int:
     """Меню новым сообщением без входящего сообщения — по событию (старт процесса, уведомление);
-    прежнее живое уходит (keep — как у `drop_previous`). Номер нового сообщения."""
+    прежнее живое уходит (keep — как у `_send_menu`). Номер нового сообщения."""
     return (await _send_menu(bot, db, place, noted(note, text), markup, keep=keep, silent=silent)).message_id
 
 
 async def send_issued(bot: Bot, db: Db, place: Place, text: str, markup: InlineKeyboardMarkup | None) -> int:
     """Экран с секретом (код приглашения) новым меню: на учёте выданного, как ключ, — уходит со следующим же экраном
-    или ночью. Номер сообщения."""
-    sent = await _send_menu(bot, db, place, text, markup)
-    await db.run(content.add, place, sent.message_id, issued=_moment(sent))
+    или ночью. Номер сообщения. Отметка выдачи ложится той же транзакцией, что и новое живое меню, — до удаления
+    прежнего из чата."""
+    sent = await _send_menu(bot, db, place, text, markup, issued=True)
     return sent.message_id
 
 
 async def send_menu(message: Message, db: Db, text: str, markup: InlineKeyboardMarkup | None,
                     keep: int | None = None, *, note: str = "") -> None:
     """Меню новым сообщением на место входящего, прежнее живое уходит — единая точка показа, держит
-    «одно живое меню в чате». keep — как у `drop_previous`."""
+    «одно живое меню в чате». keep — как у `_send_menu`."""
     await _send_menu(_bot(message), db, Place.of(message), noted(note, text), markup, keep=keep)
 
 
@@ -363,10 +368,11 @@ async def show_parts(message: Message, db: Db, text: str, markup: InlineKeyboard
         except Exception:                                  # noqa: BLE001 — сообщение старое или удалено
             edited = False
         if edited:
-            # приглашение к вводу было служебным, теперь это экран — уборка его не снесёт; запись —
-            # вне попытки правки: её сбой не повод слать второе меню поверх правленого
-            await db.run(content.remove, chat, live)
-            await sweep_keys(bot, db, place, live)
+            # приглашение к вводу было служебным, теперь это экран — уборка его не снесёт, а выданное над ним
+            # уходит; запись — одним заходом вне попытки правки: её сбой не повод слать второе меню поверх правленого
+            keys = await db.run(content.leave, place, live)
+            if keys:
+                await tidy.delete_many(bot, chat, keys)
             return
     await _send_menu(bot, db, place, text, markup)
 
@@ -401,18 +407,21 @@ async def content_finisher(message: Message, db: Db, text: str, role: str,
 
 
 async def content_out(message: Message, db: Db, send: Callable[[], Awaitable[Message]], *,
-                      live: bool = True, issued: bool = False) -> Message:
+                      live: bool = True, issued: bool = False, gone: int | None = None) -> Message:
     """Присланное содержимое (ссылка, файл, QR, завершитель) в чат `message` — служебное: уходит уборкой при
     возврате в меню. С выходом (`live`) оно ещё и живое меню; прежнее уходит после отправки: выдача конфига может
     сорваться на ней, и тогда человек остаётся с прежним меню. `issued` — присланное несёт секрет (ключ,
-    код приглашения): он уходит со следующим же экраном (`sweep_keys`), а не дождался его — ночью. Ответ — присланное сообщение."""
+    код приглашения): он уходит со следующим же экраном (`sweep_keys`), а не дождался его — ночью. `gone` — нажатое,
+    которое вызывающий уже удалил (`issue.vacate`): указатель на него снимается здесь же. Новое живое, учёт
+    присланного с отметкой выдачи и учёт прежнего — одной транзакцией сразу после отправки, до удаления прежнего
+    из чата: падение между отправкой и записью теряет ключ из уборки на возможно короткое время. Ответ — присланное
+    сообщение."""
     bot, place = _bot(message), Place.of(message)
     sent = await send()
-    if live:
-        await drop_previous(bot, db, place)
-        # живым — без истории меню: выход под содержимым уходит уборкой служебных, а не повторным /start
-        await db.run(nav.set_live, place, sent.message_id)
-    await db.run(content.add, place, sent.message_id, issued=_moment(sent) if issued else 0)
+    # живым — без истории меню: выход под содержимым уходит уборкой служебных, а не повторным /start
+    prev, keys = await db.run(shown.turn, place, sent.message_id, live=live, history=False,
+                              held=_moment(sent) if issued else 0, gone=gone)
+    await _gone(bot, db, place, prev, keys)
     return sent
 
 
@@ -429,6 +438,6 @@ async def drop_message(cb: CallbackQuery, db: Db) -> None:
 
 
 __all__ = ["NO_PREVIEW", "ask_here", "ask_over", "ask_tracked", "back_to_context", "content_finisher", "content_out",
-           "dim", "drop_previous", "drop", "drop_message", "drop_pressed", "edit", "edit_nav", "gone", "keep_input",
+           "dim", "drop", "drop_message", "drop_pressed", "edit", "edit_nav", "gone", "keep_input",
            "leave", "mute", "noted", "origin", "over", "send_menu", "send_menu_to", "send_issued", "show_parts",
            "show_screen", "sweep_keys", "tell"]
