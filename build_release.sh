@@ -68,6 +68,12 @@ _count() { tar tzf "$1" | grep -vc '/$'; }
 
 # ── продукт: бот (единственный артефакт awg-bot.tgz, установщик внутри) ──────
 build_bot() {
+    # перечень библиотек с хешами — окружение установщик собирает только по нему: архив без него
+    # не поставит ни один хост
+    if [ ! -s "$ROOT/requirements.lock" ]; then
+        printf 'build_release.sh: нет перечня библиотек (requirements.lock) — по такой поставке окружение не собрать (docs/RELEASING.md §4)\n' >&2
+        exit 1
+    fi
     local s; s="$(mktemp -d)"
     # корень архива («./») — 0755, а не 0700 от mktemp: раскладка кода (cp -a корня) переносит его
     # режим на каталог установки, а код из него читают своими пользователями части awg-agent и awg-bot
@@ -96,6 +102,7 @@ build_bot() {
     install -m 0644 "$ROOT/install/gw-wg-allow.list" "$s/install/"   # белые списки конфигов канала: читают wgconf и скрипт обвязки
     install -m 0755 "$ROOT/awg-bot.sh" "$s/"                        # единый инструмент — в корне
     cp "$ROOT/requirements.txt" "$s/"
+    cp "$ROOT/requirements.lock" "$s/"
     cp "$ROOT/docs/README-bot.md" "$s/README.md"
     _targz "$s" "$OUT/awg-bot.tgz"; rm -rf "$s"
     log "awg-bot.tgz: $(_count "$OUT/awg-bot.tgz") файлов (установщик внутри: install/awg-bot-install.sh)"

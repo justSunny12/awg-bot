@@ -105,6 +105,7 @@ class _Box:
             "whose": (tag.encode(), 0o644),
             "awg-bot.sh": (self.script.encode(), 0o755),
             "install/awg.lock": (b"AWG_GENERATION=2\n", 0o644),
+            "requirements.lock": (b"DUMMY==1 --hash=sha256:DUMMY\n", 0o644),
             "install/awg-kernel-install.sh": (f'#!/bin/bash\necho "kernel $1 {tag}" >> "$CALLS"\n'.encode(), 0o755),
             # части скрипта — как в поставке: склейка их не читает, но исполнитель плана возврата копирует их
             **{f"install/lib/{part.name}": (part.read_bytes(), 0o644) for part in LIB_DIR.glob("*.sh")},

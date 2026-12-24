@@ -59,7 +59,7 @@ def _first_run(tmp_path: Path) -> tuple[subprocess.CompletedProcess, list[str], 
     inst = tmp_path / "opt"
     (inst / "awgbot").mkdir(parents=True)
     (inst / "awgbot" / "__main__.py").write_text("# main\n", encoding="utf-8")
-    (inst / "requirements.txt").write_text("aiohttp\n", encoding="utf-8")
+    (inst / "requirements.lock").write_text("aiohttp==3.14.5 --hash=sha256:DUMMY\n", encoding="utf-8")
     log, marker, bin_dir = tmp_path / "calls.log", tmp_path / "venv-module", tmp_path / "bin"
     bin_dir.mkdir()
     py = bin_dir / "python3.13"
@@ -78,7 +78,7 @@ def _first_run(tmp_path: Path) -> tuple[subprocess.CompletedProcess, list[str], 
         'sleep() { :; }; systemctl() { :; }; guard_wait() { :; }', steps,
         f'ensure_python() {{ PYBIN="{py}"; echo ensure_python >> "{log}"; }}',
         *(_func(src, n) for n in ("core_get", "install_role", "is_gateway_role", "bot_tool", "ensure_venv_ready",
-                                  "venv_build_next", "venv_switch", "build_venv", "core_first_up", "server_tail",
+                                  "venv_build_next", "venv_mark", "venv_switch", "build_venv", "core_first_up", "server_tail",
                                   "cmd_reconfigure")),
         GATE_OFF, "cmd_reconfigure --first-run",
     ])
@@ -96,7 +96,7 @@ def test_the_first_server_run_without_the_venv_module_installs_it_and_builds_the
     assert calls.index("ensure_python") < calls.index(apt[0]), "модуль ставится раньше, чем найден Python"
     made = [c for c in calls if c.startswith("venv ")]
     assert made and calls.index(apt[0]) < calls.index(made[0]), calls
-    assert any(c.startswith("pip ") and "install" in c and str(inst / "requirements.txt") in c for c in calls), calls
+    assert any(c.startswith("pip ") and "install" in c and str(inst / "requirements.lock") in c for c in calls), calls
     link = inst / "venv"
     assert link.is_symlink() and (link / "bin" / "python").is_file(), "окружение не собрано"
     assert calls.index(made[0]) < calls.index("install_unit"), calls

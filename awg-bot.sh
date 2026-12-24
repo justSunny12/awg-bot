@@ -960,33 +960,54 @@ ensure_venv_ready() {
 }
 
 # ── apply-runtime: venv + юнит + валидация (общее для first-run и update) ─────
-# venv — ссылка на каталог в .venvs/. Окружение собирается РЯДОМ с рабочим
-# (копия рабочего, если оно есть, — тогда pip докачивает только изменившееся),
+# venv — ссылка на каталог в .venvs/. Окружение собирается РЯДОМ с рабочим,
 # ссылка переключается на него, прежнее живёт до конца обновления: отказ
 # pip ничего не трогает, поздний отказ обновления возвращает и код, и
 # окружение (venv_rollback). Раньше pip апгрейдил живой venv на месте, и
 # упавшая сборка оставляла его полусобранным под новым кодом.
-venv_build_next() {  # → VENV_NEXT: каталог собранного окружения; 1 — не собралось (прежнее не тронуто)
-    VENV_NEXT="$INSTALL_DIR/.venvs/$(date +%Y%m%d-%H%M%S)-$$"
+# Библиотеки — ровно по перечню поставки (requirements.lock: версии и хеши каждого
+# файла): два хоста одной версии несут одно и то же, подменённый файл pip не ставит.
+# Окружение под новый перечень — всегда чистое: копия рабочего унесла бы пакеты
+# вне перечня. Тот же перечень (отметка .lock-sha256) при том же X.Y интерпретатора —
+# копия рабочего без pip: обновление без смены библиотек не ходит на PyPI. Именно копия,
+# а не то же окружение: прежнее остаётся откату (.venvs/.prev) до конца обновления.
+# Отметка называет и сам каталог: выпуск до перечня, вернувшийся откатом, копирует окружение
+# вместе с ней и доставляет пакеты поверх (pip --upgrade) — в чужом каталоге она не в счёт.
+venv_build_next() {  # venv_build_next [КОД [ПУТЬ]] → VENV_NEXT (ПУТЬ или новый в .venvs), VENV_WHY; 1 — не собралось (прежнее не тронуто)
+    local code="${1:-$INSTALL_DIR}" lock want="" cur="" out="" line
+    lock="$code/requirements.lock"
+    VENV_NEXT="${2:-$INSTALL_DIR/.venvs/$(date +%Y%m%d-%H%M%S)-$$}"; VENV_WHY=""
     mkdir -p "$INSTALL_DIR/.venvs"
-    local cur=""; cur="$(readlink -f "$INSTALL_DIR/venv" 2>/dev/null)" || cur=""
-    if [[ -n "$cur" && -x "$cur/bin/python" && "$("$cur/bin/python" -c 'import sys; print(sys.version_info[:2])' 2>/dev/null)" \
-          == "$("$PYBIN" -c 'import sys; print(sys.version_info[:2])' 2>/dev/null)" ]]; then
-        log "копирую рабочее окружение рядом…"
-        cp -a "$cur" "$VENV_NEXT" || { rm -rf "$VENV_NEXT"; return 1; }
-    else
-        log "создаю окружение ($PYBIN)…"
-        "$PYBIN" -m venv "$VENV_NEXT" || { rm -rf "$VENV_NEXT"; return 1; }
+    # отметки нет (sha256sum не нашёлся, перечня нет) — только чистая сборка: «не узнать» не значит «тот же»
+    want="$(sha256sum < "$lock" 2>/dev/null | awk '{print $1}')" || want=""
+    cur="$(readlink -f "$INSTALL_DIR/venv" 2>/dev/null)" || cur=""
+    if [[ -n "$want" && -n "$cur" && -x "$cur/bin/python" && "$(cat "$cur/.lock-sha256" 2>/dev/null)" == "$want $cur" \
+          && "$("$cur/bin/python" -c 'import sys; print(sys.version_info[:2])' 2>/dev/null)" \
+             == "$("$PYBIN" -c 'import sys; print(sys.version_info[:2])' 2>/dev/null)" ]]; then
+        log "перечень библиотек прежний — копирую рабочее окружение рядом…"
+        cp -a "$cur" "$VENV_NEXT" && venv_mark "$VENV_NEXT" "$want" || { rm -rf "$VENV_NEXT"; return 1; }
+        return 0
     fi
-    log "ставлю зависимости (pip install --upgrade -r requirements.txt)…"
-    # --upgrade: без него pip оставляет то, что стояло при первой установке, и
-    # окружение на хосте застывает во времени — данные таймзон, исправления в
-    # библиотеках. Верхние границы в requirements.txt держат мажоры на месте.
-    # Через python -m pip: консольные скрипты копии смотрят в прежний каталог.
-    if ! { "$VENV_NEXT/bin/python" -m pip install --quiet --no-cache-dir --upgrade pip \
-           && "$VENV_NEXT/bin/python" -m pip install --quiet --no-cache-dir --upgrade -r "$INSTALL_DIR/requirements.txt"; }; then
-        rm -rf "$VENV_NEXT"; return 1
+    log "создаю окружение ($PYBIN)…"
+    "$PYBIN" -m venv "$VENV_NEXT" || { rm -rf "$VENV_NEXT"; return 1; }
+    log "ставлю библиотеки по перечню выпуска (requirements.lock)…"
+    # pip — тот, что положил ensurepip: его обновление шло бы мимо перечня. Через python -m pip:
+    # консольные скрипты окружения могут смотреть не в тот каталог
+    if ! out="$("$VENV_NEXT/bin/python" -m pip install --quiet --no-cache-dir --timeout 10 --require-hashes \
+                --only-binary=:all: -r "$lock" 2>&1)"; then
+        rm -rf "$VENV_NEXT"
+        # первая строка с ошибкой, без неё — первая непустая: предупреждения о повторах идут раньше
+        line="$(printf '%s\n' "$out" | grep -m1 '^ERROR:' || true)"
+        [[ -n "$line" ]] || line="$(printf '%s\n' "$out" | grep -m1 . || true)"
+        VENV_WHY="${line:-pip закончил с отказом}"
+        [[ "$out" != *"DO NOT MATCH THE HASHES"* ]] || VENV_WHY="hash"
+        return 1
     fi
+    [[ -z "$want" ]] || venv_mark "$VENV_NEXT" "$want" || { rm -rf "$VENV_NEXT"; return 1; }
+}
+venv_mark() {  # venv_mark КАТАЛОГ SHA — отметка перечня, по которому собран КАТАЛОГ: «SHA путь» (путь — без ссылок, как у readlink -f)
+    local real; real="$(cd "$1" && pwd -P)" || return 1
+    printf '%s %s\n' "$2" "$real" > "$1/.lock-sha256"
 }
 venv_switch() {  # venv_switch DIR — ссылка venv на DIR; прежняя цель записана в .venvs/.prev
     local dir="$1" link="$INSTALL_DIR/venv" prev=""
@@ -1046,7 +1067,10 @@ build_venv() {
     # 0750/0640, и части не дошли бы до интерпретатора
     local um; um="$(umask)"
     umask 022
-    venv_build_next || die "окружение Python не собралось (pip) — рабочее не тронуто"
+    if ! venv_build_next; then
+        [[ "$VENV_WHY" != hash ]] || die "файл библиотеки не сошёлся с перечнем выпуска — окружение Python не собрано, рабочее не тронуто"
+        die "окружение Python не собралось: ${VENV_WHY:-без вывода pip} — рабочее не тронуто"
+    fi
     umask "$um"
     venv_switch "$VENV_NEXT"
     # вне обновления откатывать некуда и незачем: прежнее — сразу долой;

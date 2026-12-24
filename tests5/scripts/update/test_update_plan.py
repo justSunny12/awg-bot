@@ -361,6 +361,41 @@ def test_what_the_plan_needs_is_checked_before_the_stop(tmp_path, how):
     assert not box.journal().exists()
 
 
+def _reshaped(tgz: Path, *, earlier: bool) -> Path:
+    """Тот же архив без перечня библиотек; earlier — и код поставки прежнего вида, который перечня не знает."""
+    import io
+    import tarfile
+    buf = io.BytesIO()
+    with tarfile.open(tgz) as src, tarfile.open(fileobj=buf, mode="w:gz") as dst:
+        for m in src.getmembers():
+            if m.name == "awg-bot/requirements.lock":
+                continue
+            raw = src.extractfile(m).read() if m.isfile() else None
+            if raw is not None and earlier and m.name.endswith(".sh"):
+                raw = raw.replace(b"requirements.lock", b"requirements.txt"); m.size = len(raw)
+            dst.addfile(m, io.BytesIO(raw) if raw is not None else None)
+    tgz.write_bytes(buf.getvalue())
+    return tgz
+
+
+def test_an_archive_without_the_list_its_code_needs_is_refused_before_the_stop(tmp_path):
+    box, before = _stacked(tmp_path)
+    box.calls.write_text("", encoding="utf-8")
+    r = box.run("update", str(_reshaped(box.tgz("3.4.3", "fourth"), earlier=False)))
+    assert r.returncode != 0 and "в архиве нет перечня библиотек" in r.stderr and "код НЕ подменён" in r.stderr, r.stderr
+    assert not _stops(box.log())
+    assert not box.journal().exists() and _tree(box.inst, (".prev-code",)) == before["tree"]
+
+
+def test_an_archive_of_the_earlier_kind_goes_without_the_list(tmp_path):
+    """Поставка до перечня ставит библиотеки своим кодом по requirements.txt, и встретить её законно: шлюз
+    ведёт назад набором сервер, вернувшийся откатом по снимку. Первая половина её не отвергает."""
+    box, _ = _stacked(tmp_path)
+    r = box.run("update", str(_reshaped(box.tgz("3.4.3", "fourth"), earlier=True)))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (box.inst / "whose").read_text(encoding="utf-8") == "fourth"
+
+
 @pytest.mark.parametrize("line, value", [("DATA", "1"), ("ENV", "{inst}/.venvs/A"), ("CODE", "{inst}/.hold-code")])
 def test_a_plan_of_another_form_is_dropped_untouched(tmp_path, line, value):
     box, before = _stacked(tmp_path)

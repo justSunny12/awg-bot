@@ -30,7 +30,8 @@ S="{state}"
 case "$*" in
     "-m venv "*)  echo venv >> "$S/steps"; [ ! -e "$S/no-venv" ] || exit 1
                   mkdir -p "$3/bin"; cp "$0" "$3/bin/python"; cp "$0.body" "$3/bin/python.body"; exit ;;
-    "-m pip "*)   echo "pip $*" >> "$S/pip"; [ ! -e "$S/no-pip" ] || exit 1; exit 0 ;;
+    "-m pip "*)   echo "pip $*" >> "$S/pip"; [ ! -e "$S/no-pip" ] || exit 1
+                  [ ! -e "$S/bad-hash" ] || {{ echo "ERROR: THESE PACKAGES DO NOT MATCH THE HASHES" >&2; exit 1; }}; exit 0 ;;
 esac
 shift 3; echo "$1" >> "$S/steps"; echo "$0 $PWD $*" >> "$S/asked"
 if [ "$1" = move ]; then mkdir -p "$3"; echo "REPORT" > "$3/report.txt"; echo "slot_1=1" > "$3/counts"; fi
@@ -94,6 +95,7 @@ class Box:
         self.put("/etc/resolv.conf", "nameserver 192.0.2.53\n")
         (self.src / "awg-bot.sh").write_text("5.0.0")
         (self.src / "requirements.txt").write_text("x")
+        (self.src / "requirements.lock").write_text("x")
         (self.src / "awgbot" / "__version__.py").write_text('__version__ = "5.0.0"\n')
         self.say("role", role)
         self.say("copies", "2")
@@ -121,7 +123,8 @@ class Box:
         return subprocess.run([str(self.bin / "bash"), "-c", text], env=env, capture_output=True, text=True, timeout=60)
 
     def run(self) -> tuple[int, str]:
-        own = sh_func((ROOT / "awg-bot.sh").read_text(encoding="utf-8"), "venv_path_ok")
+        cli = (ROOT / "awg-bot.sh").read_text(encoding="utf-8")
+        own = sh_func(cli, "venv_path_ok") + "\n" + sh_func(cli, "venv_build_next") + "\n" + sh_func(cli, "venv_mark")
         got = self.bash(HARNESS.format(root=self.root, src=self.src, bin=self.bin, state=self.state, lib=self.lib, venv_path_ok=own))
         assert "unbound" not in got.stderr and "not found" not in got.stderr, got.stderr
         return got.returncode, got.stdout.replace(str(self.root), "")
@@ -174,7 +177,8 @@ def test_each_step_of_the_program_is_run_by_its_own_python(box):
     assert box.read("asked") == [f"/opt/awg-bot/venv/bin/python {src} inspect --facts {U42}/facts",
                                  f"{venv}/bin/python {CODE} move --out {U42}/stage",
                                  f"{venv}/bin/python {CODE} verify --out {U42}/stage"]
-    assert f"-r {CODE}/requirements.txt" in box.read("pip")[-1], "зависимости — новой версии"
+    assert box.read("pip") == [f"pip -m pip install --quiet --no-cache-dir --timeout 10 --require-hashes --only-binary=:all: "
+                               f"-r {CODE}/requirements.lock"], "библиотеки — по перечню новой версии, одним вызовом"
 
 
 def test_the_system_is_asked_what_the_admission_reads(box):
@@ -235,7 +239,8 @@ def test_an_empty_copy_is_a_refusal(box):
     _refused(box, "копию прежней версии не узнать")
 
 
-@pytest.mark.parametrize("what, word", [("no-venv", "окружение Python"), ("no-pip", "окружение Python"), ("no-nft", "no nft")])
+@pytest.mark.parametrize("what, word", [("no-venv", "окружение Python"), ("no-pip", "проверьте доступ к PyPI"),
+                                        ("bad-hash", "не сошёлся с перечнем выпуска"), ("no-nft", "no nft")])
 def test_what_is_missing_is_found_while_4_2_0_works(box, what, word):
     box.say(what)
     _refused(box, word)

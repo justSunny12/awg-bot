@@ -238,11 +238,16 @@ u42_env() {  # окружение 5.0.0 — сразу по конечному �
     U42_WHY="окружение Python для 5.0.0 не собралось — проверьте доступ к PyPI и повторите"
     # путь — на диск раньше каталога: убитый перенос оставил бы окружение, о котором никто не знает
     printf '%s\n' "$U42_ENV" > "$U42_DIR/env" || return 1
-    # читать его будут агент и бот, не root
-    ( umask 022
-      mkdir -p "$INSTALL_DIR/.venvs" && "$PYBIN" -m venv "$U42_ENV" \
-          && "$U42_ENV/bin/python" -m pip install --quiet --no-cache-dir --upgrade pip \
-          && "$U42_ENV/bin/python" -m pip install --quiet --no-cache-dir -r "$U42_CODE/requirements.txt" ) || return 1
+    # читать его будут агент и бот, не root; библиотеки — по перечню поставки 5.0.0, той же сборкой,
+    # что у обновления (окружения 4.2.0 без отметки перечня она не копирует)
+    local um rc=0; um="$(umask)"
+    umask 022
+    venv_build_next "$U42_CODE" "$U42_ENV" || rc=1
+    umask "$um"
+    if [[ "$rc" -ne 0 ]]; then
+        [[ "$VENV_WHY" != hash ]] || U42_WHY="файл библиотеки не сошёлся с перечнем выпуска — окружение Python для 5.0.0 не собрано"
+        return 1
+    fi
     U42_WHY=""
 }
 

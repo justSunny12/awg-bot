@@ -54,4 +54,6 @@ def test_built_package_contains_every_install_script(tmp_path):
     # реестр владения и каталог событий — данные пакета, а не код: их читают загрузчики
     # пакета
     data = {"./awgbot/proto/owners.toml", "./awgbot/proto/events.toml"}
+    # перечень библиотек — по нему, и только по нему, установщик собирает окружение
+    data |= {"./requirements.lock"}
     assert data <= set(names), f"не доехали до поставки: {sorted(data - set(names))}"
