@@ -593,3 +593,32 @@ async def test_sigterm_while_waiting_ends_with_code_0_and_the_journal_intact(soc
         assert sent_journal.chats(db, [key]) == {key: frozenset({77})}, "отправленное без исхода — в журнале"
     finally:
         db.close()
+
+
+def _stored_gateways(store: Path) -> bool:
+    db = open_store(store)
+    try:
+        return meta.gateways(db)
+    finally:
+        db.close()
+
+
+async def test_the_gateways_mark_is_read_once_per_hello_and_reaches_the_store(sockdir):
+    from awgbot.agent.slots import api as slots_api
+    from tests5.bot.test_admin_panel import _slot
+    s = Stand(sockdir, _tg(), caps=("server", "slots"))
+    slots = s.agent.module("slots", _narrow(slots_api.Api, "list")).answer("list", [_slot(1, "gw1")])
+    await s.agent.start()
+    try:
+        s.run()
+        await until(lambda: s.polls() >= 1 and len(s.agent.named) == 1)
+        assert len(slots.calls_of("list")) == 1 and _stored_gateways(s.store) is True, "до опроса — одно чтение"
+        slots.reset("list").answer("list", [])
+        await s.agent.stop()
+        await s.agent.start()
+        await until(lambda: _stored_gateways(s.store) is False)
+        assert len(slots.calls_of("list")) == 2
+    finally:
+        s.stop.set()
+        await asyncio.gather(*(t for t in [s.task] if t is not None), return_exceptions=True)
+        await s.agent.stop()

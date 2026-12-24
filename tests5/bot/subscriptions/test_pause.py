@@ -93,7 +93,7 @@ async def test_a_preset_pauses_once_the_own_profile_for_the_days_of_the_button(s
         assert fakes.sub.calls_of("pause") == [{"profile": P, "days": 14}]
         assert [a for op, a in s.agent.actors if op == "subscription.pause"] == [ME]
         assert len(s.agent.keys) == 1, "выход письмом выключен — второго действия (кода) нет"
-        clock = await s.gate._clock()
+        clock = (await s.gate._marks("client"))["clock"]
         shown, said = edits(s), answers(s)
         assert said == [(words.paused_toast(DONE.reserved_days), False)], "итог паузы — всплывашкой, не окном"
         assert shown == [show.noted(words.paused_note(clock, UNTIL), await card_now(s, dp))], \
@@ -232,7 +232,7 @@ async def test_a_good_number_pauses_once_and_the_card_comes_with_the_outcome(soc
         await _to_input(s, dp)
         await say(s, dp, "3")
         sent = [m.text for m in calls(s, "sendMessage")]
-        clock = await s.gate._clock()
+        clock = (await s.gate._marks("client"))["clock"]
         assert fakes.sub.calls_of("pause") == [{"profile": P, "days": 3}] and len(s.agent.keys) == 1
         assert sent == [show.noted(words.paused_note(clock, UNTIL), await card_now(s, dp))]
         assert await fsm(s, dp).get_state() is None and await fsm(s, dp).get_data() == {}, "ввод закрыт"
@@ -327,7 +327,7 @@ async def test_a_code_not_issued_is_said_and_the_pause_and_the_card_stay(sockdir
         s.tg.sent.clear()
         await press(s, dp, pick())
         sent, shown = calls(s, "sendMessage"), edits(s)
-        clock = await s.gate._clock()
+        clock = (await s.gate._marks("client"))["clock"]
         assert [(m.text, m.reply_markup) for m in sent] == [(words.CODE_FAILED, hide_only())]
         assert shown == [show.noted(words.paused_note(clock, UNTIL), await card_now(s, dp))], "экран с итогом паузы"
         assert len(fakes.sub.calls_of("pause")) == 1 and fakes.sub.calls_of("resume") == []

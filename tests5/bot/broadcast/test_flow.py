@@ -109,7 +109,7 @@ async def test_extension_adds_days_once_before_any_delivery_and_by_the_chat_pers
         assert len(s.agent.keys) == keys + 1, "одно действие на нажатие"
         assert [a for op, a in s.agent.actors if op == "subscription.days_add"] == [WHO.actor]
         sent = to(s, chat_of(10 * KS))
-        assert len(sent) == 1 and notice.header(await s.gate._clock(), 7, plan(KS, 7)) in sent[0].text
+        assert len(sent) == 1 and notice.header((await s.gate._marks("admin"))["clock"], 7, plan(KS, 7)) in sent[0].text
 
 
 async def test_a_double_press_of_send_adds_and_delivers_once(sockdir):

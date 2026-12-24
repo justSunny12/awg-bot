@@ -9,6 +9,8 @@
   аргументами, а «\\n» в них — ошибка;
 - данные кнопки берутся из атрибута как есть, `&amp;` в них не раскрывается: знаков разметки в данных быть не может;
 - кнопка в заголовке раскрываемого блока на телефоне — простой текст: заголовок без кнопок;
+- момент `<tg-time>` клиент рисует ссылкой с меню (копировать, календарь), по языку и поясу смотрящего; внутри
+  тега — текст для клиентов, которые тег не знают;
 - нажатие на `<code>` в богатом сообщении на телефоне текст не копирует, в отличие от обычного: то, что копируют, —
   кнопкой `copy`, а длиннее её предела — обычным сообщением.
 """
@@ -27,6 +29,7 @@ DATA_MAX: Final = 64                            # предел данных кн
 COPY_MAX: Final = 256                           # предел текста кнопки «скопировать»: ссылка `vpn://` в неё не входит
 NEST: Final = "\u2800\u2800"                    # отступ вложенной строки: обычные пробелы в начале ячейки телефон срезает
 HR: Final = "<hr>"
+TIME_FORMATS: Final = frozenset({"dt", "d", "r"})   # дата со временем, дата, живое «N назад» / «через N»
 _MARKUP: Final = re.compile(r"[&<>\"\s]")
 _PAGE: Final = re.compile(r"<(?:p|h3|table|details|footer|hr|tg-button-row|tg-button)\b")   # обычное сообщение таких тегов не знает
 _ROW: Final = re.compile(r"<tg-button-row>.*?</tg-button-row>", re.S)
@@ -62,6 +65,14 @@ def go(payload: str, label: str) -> str:
 def mark(text: str) -> str:
     """Подсвеченное новое значение — итог без всплывашки."""
     return f"<mark>{_line(text)}</mark>"
+
+
+def when(unix: int, fmt: str, text: str) -> str:
+    """Момент, который рисует сам Telegram (`TIME_FORMATS`); `text` — простой текст для клиентов без тега, его
+    экранирует атом. Негодный момент или формат Telegram отвергает вместе со всем сообщением."""
+    if isinstance(unix, bool) or not isinstance(unix, int) or unix <= 0 or fmt not in TIME_FORMATS or not text:
+        raise ValueError(f"rich: time {unix!r} {fmt!r} {text!r}")
+    return f'<tg-time unix="{unix}" format="{fmt}">{_e(_line(text))}</tg-time>'
 
 
 # ── кнопки ряда ──────────────────────────────────────────────────────────────
@@ -155,5 +166,5 @@ def mute(html: str) -> str:
     return _WORD.sub(r"\1", _ROW.sub("", html.partition(HR)[0]))
 
 
-__all__ = ["COPY_MAX", "DATA_MAX", "GO", "HR", "NEST", "Style", "button", "copy", "facts", "fold", "foot", "go", "has_fold",
-           "head", "is_page", "layered", "mark", "mute", "para", "pressable", "quote", "reopened", "row", "word"]
+__all__ = ["COPY_MAX", "DATA_MAX", "GO", "HR", "NEST", "Style", "TIME_FORMATS", "button", "copy", "facts", "fold", "foot", "go", "has_fold",
+           "head", "is_page", "layered", "mark", "mute", "para", "pressable", "quote", "reopened", "row", "when", "word"]

@@ -34,7 +34,7 @@ async def test_the_lift_is_one_action_of_the_chat_person_on_the_own_profile(sock
         await press(s, dp, PauseCB(action="resume", ref=99))
         assert [c["profile"] for c in fakes.sub.calls_of("resume")] == [P]
         assert [a for op, a in s.agent.actors if op == "subscription.resume"] == [ME] and len(s.agent.keys) == 1
-        clock = await s.gate._clock()
+        clock = (await s.gate._marks("client"))["clock"]
         got, shown = answers(s), edits(s)
         assert got == [(Toast.pause_lifted, False)]
         assert shown == [show.noted(words.resumed_note(clock, LIFTED.days, LIFTED.end), await card_now(s, dp))]
@@ -89,7 +89,7 @@ async def test_a_taken_grace_is_said_in_place_of_the_note_without_buttons(sockdi
     async with entry(sockdir, WHO) as s:
         fakes = await section(s)
         await press(s, dispatcher(s), GraceCB(action="take", ref=P))
-        clock = await s.gate._clock()
+        clock = (await s.gate._marks("client"))["clock"]
         assert fakes.sub.calls_of("grace_take") == [{"profile": P}]
         assert [(m.message_id, m.text, m.reply_markup) for m in calls(s, "editMessageText")] == [
             (MID, grace_words.taken(clock, GRACE.until, GRACE.days), None)]

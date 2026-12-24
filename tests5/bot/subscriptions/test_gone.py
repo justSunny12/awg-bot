@@ -81,7 +81,7 @@ async def test_a_pause_whose_card_is_not_built_after_it_is_still_said_on_the_mai
         await press(s, dp, PauseCB(action="ask", ref=P))
         s.tg.sent.clear()
         await press(s, dp, PauseCB(action="pick", ref=P, days=7))
-        clock = await s.gate._clock()
+        clock = (await s.gate._marks("client"))["clock"]
         assert len(fakes.sub.calls_of("pause")) == 1
         assert edits(s) == [show.noted(pause_words.paused_note(clock, UNTIL), MAIN)]
         assert answers(s) == [(pause_words.paused_toast(DONE.reserved_days), False)]
@@ -97,7 +97,7 @@ async def test_a_typed_pause_whose_card_is_not_built_after_it_is_still_said_on_t
         await press(s, dp, PauseCB(action="other", ref=P))
         s.tg.sent.clear()
         await say(s, dp, "3")
-        clock = await s.gate._clock()
+        clock = (await s.gate._marks("client"))["clock"]
         assert [m.text for m in calls(s, "sendMessage")] == [show.noted(pause_words.paused_note(clock, UNTIL), MAIN)]
 
 
@@ -107,7 +107,7 @@ async def test_a_lift_whose_card_is_not_built_after_it_is_still_said_on_the_main
         fakes.base = fakes.current()
         _gone_after(fakes, "resume")
         await press(s, dispatcher(s), PauseCB(action="resume", ref=P))
-        clock = await s.gate._clock()
+        clock = (await s.gate._marks("client"))["clock"]
         assert edits(s) == [show.noted(resume_words.resumed_note(clock, LIFTED.days, LIFTED.end), MAIN)]
         assert answers(s) == [(Toast.pause_lifted, False)]
 

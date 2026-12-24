@@ -10,6 +10,10 @@
 периодов (`add_period`, `remaining_seconds`, `ceil_days`) — правило `subscription`, бот получает готовые поля.
 Правила показа — проектные: год двумя цифрами и только если не текущий; секунды не показываются, если 00; ввод
 даты — `ДД.ММ.ГГГГ ЧЧ:ММ` (во вводимой части — всегда полностью).
+
+Даты богатых экранов (`tg_dt`, `tg_d`, `tg_r`) — рядом с прежними, а не вместо них: всплывашки, кнопки и подписи
+на клавиатуре пояса смотрящего не знают, им — прежний текст. Кому дату рисует сам Telegram (`viewer`), решает тот,
+кто создаёт часы события, а не экран.
 """
 from __future__ import annotations
 
@@ -20,9 +24,14 @@ from typing import Final
 
 from awgbot.proto.types import Moment
 from awgbot.render import moment as _m
+from awgbot.render.textfmt.rich import when
 from awgbot.render.timeutil.fmt import age_ago, fmt_remaining_short
 
 INFINITY: Final = "∞"                            # конец бессрочного периода
+TG_AHEAD_S: Final = 1098 * 86400                 # дальше этого вперёд Telegram момент не рисует — текстом
+# живое время моложе минуты Telegram считает секундами, а править сообщение по таймеру нельзя (правка закрывает
+# раскрытый блок): момент уходит на минуту назад — сразу «1 минуту назад», ценой до минуты вперёд
+FRESH_S: Final = 60
 # ввод — стенные часы пояса показа; секунды — только как их показывает `fmt_input` (ненулевые), хвост метки
 # пояса — как его копирует человек из приглашения вместе с вводимой частью, а приглашение даты без времени не
 # показывает; дата без времени — короткий ввод «с начала дня»; день, месяц и поля времени — одной или двумя цифрами,
@@ -34,6 +43,9 @@ _INPUT: Final = re.compile(r"(\d{1,2}\.\d{1,2}\.\d{4})(?: (\d{1,2}:\d{1,2}(?::\d
 class Clock:
     tz: tzinfo
     now: datetime                                # осведомлённый момент «сейчас» этого показа
+    # даты со временем и без рисует Telegram в поясе смотрящего; иначе — текст в поясе `tz` (администратор вводит
+    # и планирует в поясе сервера, ему даты — в нём)
+    viewer: bool = False
 
     def _at(self, at: Moment) -> datetime:
         return _m.parse_iso(at, self.tz)
@@ -70,6 +82,29 @@ class Clock:
         apart = a.year != b.year
         since = _m.fmt_date_yy(a, self.tz) if apart else self.date(start)
         return f"{since} → {_m.fmt_dt_ui(b, self.tz, self.now, year=apart)}"
+
+    def tg_dt(self, at: Moment) -> str:
+        """Дата со временем богатого экрана: в поясе смотрящего — тегом, иначе «12.10 18:00» в поясе показа."""
+        text = self.dt_bare(at)
+        return self._tg(at, "dt", text) if self.viewer else text
+
+    def tg_d(self, at: Moment) -> str:
+        """Дата без времени богатого экрана: в поясе смотрящего — тегом, иначе «12.10» в поясе показа."""
+        text = self.date(at)
+        return self._tg(at, "d", text) if self.viewer else text
+
+    def tg_r(self, at: Moment) -> str:
+        """Живое время богатого экрана — всем ролям: «2 часа назад», «через 3 дня»; Telegram обновляет его сам.
+        Моложе минуты в прошлом — минутой раньше."""
+        moment = self._at(at)
+        age = (self.now - moment).total_seconds()
+        return self._tg(at, "r", self.dt_bare(at), shift=FRESH_S if 0 <= age < FRESH_S else 0)
+
+    def _tg(self, at: Moment, fmt: str, text: str, *, shift: int = 0) -> str:
+        unix = int(self._at(at).timestamp()) - shift
+        if not 0 < unix <= self.now.timestamp() + TG_AHEAD_S:
+            return text
+        return when(unix, fmt, text)
 
     def ago(self, at: Moment) -> str:
         """Сколько прошло до «сейчас» — словами показа («5 мин назад»)."""
@@ -131,4 +166,4 @@ class Clock:
         return hour >= start_hour or hour < end_hour
 
 
-__all__ = ["Clock", "INFINITY"]
+__all__ = ["Clock", "FRESH_S", "INFINITY", "TG_AHEAD_S"]

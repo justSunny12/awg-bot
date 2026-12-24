@@ -21,7 +21,7 @@ from awgbot.agent.access.model import Who
 from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.bot import main as bot_main
 from awgbot.bot.place import Place
-from awgbot.bot.store import open_store
+from awgbot.bot.store import meta, open_store
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot.test_main import TOKEN, WHO, ZONE, Stand, _down, _queue, _sending
 from tests5.kit.tg import Tg
@@ -129,3 +129,55 @@ async def test_a_settings_signal_without_a_zone_comes_again(sockdir):
         await until(lambda: 1 in q.waits)
     finally:
         await _down(s)
+
+
+class _Slots:
+    """Перечень слотов агента: ответы по очереди, исключение — отказ."""
+
+    def __init__(self, *answers: Any) -> None:
+        self.answers = list(answers)
+
+    async def list(self) -> Any:
+        got = self.answers.pop(0)
+        if isinstance(got, Exception):
+            raise got
+        return got
+
+
+async def test_the_gateways_mark_follows_the_slot_list_and_a_refusal_keeps_the_last_known(tmp_path):
+    db = open_store(tmp_path)
+    try:
+        assert await bot_main._gateways(_Slots([]), db) is False and meta.gateways(db) is False
+        assert await bot_main._gateways(_Slots(["DUMMY-slot"]), db) is True and meta.gateways(db) is True
+        assert await bot_main._gateways(_Slots(["DUMMY-slot", "DUMMY-slot"]), db) is False, "не сменился"
+        assert await bot_main._gateways(_Slots(ConnectionError("DUMMY")), db) is False
+        assert meta.gateways(db) is True, "отказ чтения — остаётся последний известный"
+        assert await bot_main._gateways(_Slots([]), db) is True and meta.gateways(db) is False
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize("who, viewer", [(replace(WHO, roles=["admin"]), False),
+                                         (replace(WHO, roles=["user"], state="active"), True)], ids=["admin", "user"])
+async def test_the_restart_main_screen_gets_the_marks_of_the_entry(tmp_path, who, viewer):
+    got: list[dict[str, Any]] = []
+
+    class Access:
+        async def whoami(self) -> Who:
+            return who
+
+    class Link:
+        def of(self, api: Any, name: str) -> Access:
+            return Access()
+
+    async def main(bot: Any, place: Place, **data: Any) -> None:
+        got.append(data)
+    dp = Dispatcher()
+    dp["link"] = Link()
+    db = open_store(tmp_path)
+    try:
+        meta.set_gateways(db, True)
+        await bot_main._panel(dp, db, main)(Bot(TOKEN, session=Tg()), Place(77))
+        assert [(d["clock"].viewer, d["gateways"]) for d in got] == [(viewer, True)]
+    finally:
+        db.close()

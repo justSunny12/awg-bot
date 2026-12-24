@@ -16,8 +16,9 @@
    поставит новый, и служба хоста перезапустит бота с ним; выход здесь сделал бы «не принят» неотличимым от
    «бот не ответил». Telegram не ответил — `unreachable`, опрос всё равно;
 6. соединение с агентом и привет (агента нет — ждать с отступом); роль установки — слово привета;
-7. пояс показа (`settings.zone`) — в хранилище: показ после перезапуска бота не ждёт агента; на каждом новом
-   привете — снова (пока связи не было, пояс могли сменить);
+7. пояс показа (`settings.zone`) и признак «шлюзы есть» (перечень слотов, `slots.list`) — в хранилище: показ
+   после перезапуска бота не ждёт агента, а панель администратора не читает слоты на каждый показ; на каждом
+   новом привете — снова (пока связи не было, их могли сменить); не ответил — остаётся последнее известное;
 8. диспетчер роли и опрос (`tg/poll.py`), затем показ профиля бота (`display.py`) своей задачей — только когда
    Telegram назвал бота: без сети каждый запрос показа ждал бы своих попыток соединения, а опрос — их всех;
 9. суточные такты бота (`ticks.py`) своими задачами при опросе: снимки и «Скрыть» после полуночи, имена аккаунтов;
@@ -55,6 +56,7 @@ from typing import IO, TYPE_CHECKING, Any, Awaitable, Callable, Final, TypeVar
 
 from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.agent.settings import api as settings_api
+from awgbot.agent.slots import api as slots_api
 from awgbot.bot.agent import SELF, Link, acting
 from awgbot.bot.store import Db, Refused, meta, open_store, where
 from awgbot.common import timeouts, version
@@ -143,6 +145,21 @@ async def _zone(settings: Any, db: Db, *, strict: bool = False) -> bool:
     return True
 
 
+async def _gateways(slots: Any, db: Db) -> bool:
+    """Признак «шлюзы есть» по перечню слотов агента — в хранилище; `True` — сменился. Агент не ответил —
+    остаётся последний известный: устаревший признак панели вреда не делает."""
+    try:
+        with acting(SELF):
+            present = len(await slots.list()) > 0
+    except Exception as e:                                       # noqa: BLE001 — панель по последнему известному
+        log.warning("перечень шлюзов не получен от агента (%s) — панель по последнему известному", _why(e))
+        return False
+    if await db.run(meta.gateways) == present:
+        return False
+    await db.run(meta.set_gateways, present)
+    return True
+
+
 def _bot(token: str, sessions: Sessions) -> Bot | None:
     """Бот на этом токене; токен не по форме — `None`: Telegram его не примет. Разметка сообщений по умолчанию —
     HTML, превью ссылок выключены для всех сообщений: список ссылок в уведомлении — не повод для карточки."""
@@ -173,9 +190,8 @@ def _panel(dp: Any, db: Db, show_main: ShowMain | None) -> Any:
     from awgbot.agent.access import api as access_api
     from awgbot.bot.handlers import home
     from awgbot.bot.lists import msgs
-    from awgbot.bot.middleware import route
+    from awgbot.bot.middleware import clock_for, route
     from awgbot.bot.place import Place
-    from awgbot.render.clock import Clock
     main = show_main if show_main is not None else home.show_main
 
     async def panel(bot: Bot, place: Place, *, silent: bool = False) -> None:
@@ -185,9 +201,10 @@ def _panel(dp: Any, db: Db, show_main: ShowMain | None) -> Any:
             return
         # главная — новый вход, как `/start`: начатый до перезапуска диалог ждал бы ввода под новой главной
         await dp.fsm.get_context(bot, chat_id=place.chat, user_id=place.chat).clear()
-        clock = Clock(await msgs.zone(db), msgs.utc_now())
-        await main(bot, place, silent=silent, **{**dp.workflow_data, "actor": f"telegram:{place.chat}", "who": who, "role": role,
-                                 "clock": clock})
+        clock = clock_for(role, await msgs.zone(db), msgs.utc_now())
+        await main(bot, place, silent=silent, **{**dp.workflow_data, "actor": f"telegram:{place.chat}", "who": who,
+                                                 "role": role, "clock": clock,
+                                                 "gateways": await db.run(meta.gateways)})
     return panel
 
 
@@ -342,7 +359,9 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
         if not role:
             return 1
         settings = link.of(settings_api.Api, "settings")
+        slots = link.of(slots_api.Api, "slots")
         await _or_halt(_zone(settings, db), halt)
+        await _or_halt(_gateways(slots, db), halt)
         gate: Any = None
         queue: events_loop.Loop | None = None
         panel: restart.Panel | None = None
@@ -368,8 +387,9 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
         own = bot.id if bot is not None else None
 
         async def rezone() -> None:
-            if await _zone(settings, db) and gate is not None:
-                gate.forget(None)                                # пояс сменился: вход перечитает его
+            zoned = await _zone(settings, db)
+            if (await _gateways(slots, db) or zoned) and gate is not None:
+                gate.forget(None)                                # пояс или шлюзы сменились: вход перечитает их
 
         async def renewed() -> None:
             await rezone()

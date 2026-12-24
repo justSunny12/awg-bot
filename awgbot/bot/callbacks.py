@@ -21,7 +21,7 @@ from aiogram.filters.callback_data import CallbackData
 class Menu(CallbackData, prefix="m"):
     """Навигация по меню. action: main|info|refresh|devices|gen_link|gen_qr|
     gen_file|clients|add_client|add_device_choice|add_device_pick|unassigned|
-    expiring|traffic|traffic_local"""
+    expiring|traffic|traffic_local|here (текущий раздел панели в его корне)"""
     action: str
 
 

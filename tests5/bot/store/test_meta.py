@@ -181,3 +181,21 @@ def test_a_base_that_cannot_be_opened_is_refused_as_io_and_left_alone(tmp_path):
         open_store(tmp_path)
     assert e.value.why == "io" and e.value.found
     assert sorted(p.name for p in tmp_path.iterdir()) == [FILE] and (tmp_path / FILE).is_dir()
+
+
+def test_the_gateways_mark_is_no_until_written_and_survives_reopening(tmp_path):
+    d = open_store(tmp_path)
+    try:
+        assert meta.gateways(d) is False, "признака ещё не было — шлюзов нет"
+        meta.set_gateways(d, True)
+        assert meta.gateways(d) is True
+        meta.set_gateways(d, False)
+        assert meta.gateways(d) is False
+        meta.set_gateways(d, True)
+    finally:
+        d.close()
+    d = open_store(tmp_path)
+    try:
+        assert meta.gateways(d) is True and meta.zone(d) is None, "признак — своим ключом, пояс не тронут"
+    finally:
+        d.close()

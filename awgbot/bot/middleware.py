@@ -19,7 +19,8 @@
 - незнакомцу (ролей нет) — только `/start` и `/code` (и `/start@имя`) словом `activation`: иначе активация
   невозможна; прочее — молча, без ответа даже нажатию: бот незнакомцу себя не выдаёт;
 - в данные обновления: `actor`, `who`, `role`, `clock` (пояс — последний известный из хранилища: читается
-  раз и держится в памяти до `forget(None)`);
+  раз и держится в памяти до `forget(None)`; кому даты рисует Telegram — по роли, `clock_for`), `gateways`
+  (признак «шлюзы есть» для панели — оттуда же и так же: агент ради него на показ не читается);
 - нажатие без доступного сообщения до обработчика не идёт — экраны разбирают сообщение под кнопкой, а его нет.
   Под недоступным (Bot API не достал его ни из кэша, ни из Telegram) — сообщение уже удалено, новое меню, если
   нужно, уже есть: только снять спиннер. Вовсе без сообщения — как устаревшей кнопке (`stale.answer_stale`).
@@ -92,6 +93,16 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def clock_for(role: str, tz: tzinfo, now: datetime) -> Clock:
+    """Часы показа события роли — единственное место, где решается, кому даты рисует сам Telegram: всем, кроме
+    администратора, — в их поясе; администратору — в поясе сервера: он в нём вводит и по нему расписания."""
+    return Clock(tz, now, viewer=role != ADMIN)
+
+
+def _stored(db: Db) -> tuple[str | None, bool]:
+    return meta.zone(db), meta.gateways(db)
+
+
 class Gate(BaseMiddleware):
     """Вход диспетчера. `link` — соединение с агентом, `port` — исполнитель порта интерфейса (номер своего
     бота — из его `identity`), `db` — хранилище показа, `show_main` — главная роли новым сообщением в чат
@@ -111,16 +122,17 @@ class Gate(BaseMiddleware):
         self._who: dict[str, Who] = {}
         self._gen = 0                                          # сбросы кэша: ответ старого поколения не кладётся
         self._tz: tzinfo | None = None                         # пояс показа; None — перечитать из хранилища
+        self._gw: bool | None = None                           # шлюзы есть; None — перечитать вместе с поясом
         self._zones: dict[str, tzinfo] = {}                    # имя пояса → пояс (не найден — UTC), раз на имя
         self._told: dict[int, float] = {}                      # чат → когда сказали «агент не отвечает»
         link.on_connect(lambda: self.forget(None))
 
     def forget(self, actor: str | None = None) -> None:
-        """Сбросить кэш `whoami`: актора или всех (`None`, вместе с поясом показа)."""
+        """Сбросить кэш `whoami`: актора или всех (`None`, вместе с поясом показа и признаком шлюзов)."""
         self._gen += 1
         if actor is None:
             self._who.clear()
-            self._tz = None
+            self._tz = self._gw = None
         else:
             self._who.pop(actor, None)
 
@@ -154,7 +166,7 @@ class Gate(BaseMiddleware):
                     return None
                 role = ACTIVATION
             try:
-                data.update(actor=actor, who=who, role=role, clock=await self._clock())
+                data.update(actor=actor, who=who, role=role, **await self._marks(role))
                 if isinstance(event, CallbackQuery) and isinstance(event.message, InaccessibleMessage):
                     try:
                         await event.answer()
@@ -202,14 +214,16 @@ class Gate(BaseMiddleware):
         if not bound:                                          # привязки нет или чужая: права уже другие
             self.forget(actor)
 
-    async def _clock(self) -> Clock:
-        if self._tz is None:
+    async def _marks(self, role: str) -> dict[str, Any]:
+        """`clock` и `gateways` обновления: из памяти, после сброса — из хранилища одним заходом."""
+        tz, gw = self._tz, self._gw
+        if tz is None or gw is None:
             gen = self._gen
-            tz = self._zone(await self._db.run(meta.zone))
-            if gen != self._gen:                               # сброс посреди чтения — этот ответ не держать
-                return Clock(tz, self._now())
-            self._tz = tz
-        return Clock(self._tz, self._now())
+            name, gw = await self._db.run(_stored)
+            tz = self._zone(name)
+            if gen == self._gen:                               # сброс посреди чтения — этот ответ не держать
+                self._tz, self._gw = tz, gw
+        return {"clock": clock_for(role, tz, self._now()), "gateways": gw}
 
     def _zone(self, name: str | None) -> tzinfo:
         if not name:
@@ -250,8 +264,10 @@ class Gate(BaseMiddleware):
         if role is None:
             return False
         data.update(actor=actor, who=who, role=role)
-        if "clock" not in data:
-            data["clock"] = await self._clock()
+        marks = await self._marks(role)
+        if "clock" in data:                                    # момент обновления — прежний, роль — новая
+            marks["clock"] = clock_for(role, data["clock"].tz, data["clock"].now)
+        data.update(marks)
         try:
             await stale.answer_stale(cb, self._main, **data)
         except Exception as e:                                 # noqa: BLE001 — колбэк уже отвечен, главная не ушла
@@ -269,4 +285,4 @@ class Gate(BaseMiddleware):
         return True
 
 
-__all__ = ["ACTIVATION", "ADMIN", "CLIENT", "Gate", "INVITED", "OPEN", "QUIET_S", "opening", "route"]
+__all__ = ["ACTIVATION", "ADMIN", "CLIENT", "Gate", "INVITED", "OPEN", "QUIET_S", "clock_for", "opening", "route"]

@@ -365,3 +365,30 @@ def test_route_and_opening_rules():
 
 def _message(text):
     return Message.model_validate({"message_id": 1, "date": WHEN, "chat": {"id": UID, "type": "private"}, "text": text})
+
+
+@pytest.mark.parametrize("whom, viewer", [(admin(), False), (who(UID, "user"), True),
+                                          (who(UID, "holder", state="invited"), True), (stranger(), True)],
+                         ids=["admin", "user", "holder", "activation"])
+async def test_who_gets_the_dates_drawn_by_telegram_is_decided_by_the_role(sockdir, whom, viewer):
+    async with entry(sockdir, whom) as s:
+        await s.feed(s.says(UID, "/start"))
+        assert [d["clock"].viewer for d in s.got] == [viewer]
+
+
+async def test_the_gateways_mark_comes_from_the_store_held_till_forget_and_costs_no_agent_call(sockdir):
+    async with entry(sockdir) as s:
+        await s.feed(s.says(UID, "a"))
+        meta.set_gateways(s.db, True)
+        await s.feed(s.presses(UID))
+        s.gate.forget(None)
+        await s.feed(s.says(UID, "b"))
+        meta.set_gateways(s.db, False)
+        s.gate.forget(f"telegram:{UID}")
+        await s.feed(s.says(UID, "c"))
+        s.gate.forget(None)
+        await s.feed(s.says(UID, "d"))
+        assert [d["gateways"] for d in s.got] == [False, False, True, True, False], \
+            "признака не было — нет; держится до сброса всех, сброс актора его не трогает"
+        ops = {op for op, _ in s.agent.actors}
+        assert ops and all(op.endswith(("whoami", "seen")) for op in ops), f"показ читал агента ради признака: {ops}"

@@ -122,7 +122,7 @@ async def test_the_subscription_view_of_a_vanished_profile_is_no_screen_and_othe
     async with entry(sockdir, WHO) as s:
         fakes = await section(s)
         fakes.sub.reset("get").refuse("get", "failed", {"why": NO_PROFILE}).refuse("get", "busy", {})
-        clock = await s.gate._clock()
+        clock = (await s.gate._marks("client"))["clock"]
         with acting(WHO.actor):
             assert await card._screen(0, who=WHO, link=s.link, clock=clock) is None
             with pytest.raises(RemoteError):

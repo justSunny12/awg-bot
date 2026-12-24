@@ -41,6 +41,7 @@ from awgbot.bot.filters import RoleFilter
 from awgbot.bot.handlers import code, friend
 from awgbot.bot.handlers.admin import panel as admin_panel
 from awgbot.bot.handlers.client import main as client_main
+from awgbot.bot.keyboards import bar as bar_kb
 from awgbot.bot.middleware import ACTIVATION, ADMIN, CLIENT, INVITED
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
@@ -215,6 +216,12 @@ async def on_holder_main(cb: CallbackQuery, state: FSMContext, db: Db, **data: A
     await _main_in_place(cb, state, db, data, answer_first=False)
 
 
+async def on_here(cb: CallbackQuery, **_: Any) -> None:
+    """Текущий раздел панели в его корне: экран уже тот же, а правку тем же Telegram отвергает — только снять
+    спиннер."""
+    await cb.answer()
+
+
 def make_router() -> Router:
     """Свой маршрутизатор на каждый диспетчер."""
     router = Router(name="home")
@@ -222,10 +229,11 @@ def make_router() -> Router:
     router.message(Command("code"), RoleFilter(ACTIVATION, *code.TAKERS))(on_code)
     router.message(CommandStart(), RoleFilter(*KNOWN))(on_start)
     router.callback_query(Menu.filter(F.action == "main"), RoleFilter(*KNOWN))(on_menu_main)
+    router.callback_query(Menu.filter(F.action == bar_kb.HERE.action), RoleFilter(*KNOWN))(on_here)
     router.callback_query(Menu.filter(F.action == "refresh"), RoleFilter(ADMIN))(admin_panel.on_refresh)
     router.callback_query(FriendCB.filter(F.action == "refresh"), RoleFilter(INVITED))(on_holder_main)
     return router
 
 
-__all__ = ["KNOWN", "MAINS", "Main", "main_of", "make_router", "measure_of", "on_code", "on_holder_main",
-           "on_menu_main", "on_start", "on_start_stranger", "render_main", "screen_of", "show_main"]
+__all__ = ["KNOWN", "MAINS", "Main", "main_of", "make_router", "measure_of", "on_code", "on_here",
+           "on_holder_main", "on_menu_main", "on_start", "on_start_stranger", "render_main", "screen_of", "show_main"]
