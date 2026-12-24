@@ -147,8 +147,10 @@ async def on_unblock(cb: CallbackQuery, callback_data: BlockCB, state: FSMContex
     await _unblock(cb, db, link, clock, p, reasons, data, state)
 
 
-async def on_cancel(cb: CallbackQuery, callback_data: BlockCB, db: Db, link: Link, clock: Clock, **_: Any) -> None:
-    """«✖️ Отмена» экрана блокировки и «⬅️ Отмена» выбора причины — карточка."""
+async def on_cancel(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext, db: Db, link: Link, clock: Clock,
+                    **_: Any) -> None:
+    """«✖️ Отмена» экрана блокировки и «⬅️ Отмена» выбора причины — диалог закрыт, карточка."""
+    await state.clear()
     try:
         p = await common.profile(link, callback_data.ref)
         await show.edit(cb, db, *await card.parts(link, clock, p))

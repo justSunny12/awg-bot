@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+from html import escape
 from typing import Any, Final
 
 from aiogram import F, Router
@@ -62,8 +63,8 @@ async def on_menu_block(cb: CallbackQuery, callback_data: BlockCB, state: FSMCon
 
 async def _done(cb: CallbackQuery, db: Db, state: FSMContext, who: Who, link: Link, clock: Clock, port: Any, n: int,
                 toast: str, data: dict[str, Any]) -> None:
-    await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n, port), data, toast=toast, trace=toast,
-                            state=state, who=who, link=link, clock=clock)
+    await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n, port), data, toast=toast,
+                            trace=escape(toast, quote=False), state=state, who=who, link=link, clock=clock)
 
 
 async def on_block(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext, who: Who, db: Db, link: Link,
@@ -127,9 +128,10 @@ async def on_unblock(cb: CallbackQuery, callback_data: BlockCB, state: FSMContex
     await _done(cb, db, state, who, link, clock, port, n, said, data)
 
 
-async def on_cancel(cb: CallbackQuery, callback_data: BlockCB, who: Who, db: Db, link: Link, clock: Clock,
-                    port: Any = None, **_: Any) -> None:
-    """«✖️ Отмена» и «⬅️ Отмена»: карточка на месте."""
+async def on_cancel(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext, who: Who, db: Db, link: Link,
+                    clock: Clock, port: Any = None, **_: Any) -> None:
+    """«✖️ Отмена» и «⬅️ Отмена»: диалог закрыт, карточка на месте."""
+    await state.clear()
     try:
         shown = await card.parts(link, clock, who, callback_data.ref, port)
     except RemoteError as e:

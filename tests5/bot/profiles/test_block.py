@@ -199,3 +199,15 @@ async def test_the_device_target_is_not_taken_by_the_profiles(sockdir, cards, ma
             await _press(s, _dp(s), action, kind, target="dev")
         mine = {"users", "people", "blocks", "subscription"}
         assert [op for op, _ in s.agent.actors if op.split(".")[0] in mine] == [] and cards == []
+
+
+@pytest.mark.parametrize("menu,action,kind", [("menu_block", "block", "notified"), ("menu_unblock", "unblock", "all")])
+async def test_the_cancelled_screen_no_longer_acts(sockdir, cards, mains, menu, action, kind):
+    async with entry(sockdir) as s:
+        await _section(s, BOTH)
+        dp = _dp(s)
+        await _press(s, dp, menu)
+        await _press(s, dp, "cancel")
+        old = BlockCB(target="cli", action=action, ref=P, kind=kind).pack()
+        await dp.feed_update(s.bot, s.presses(UID, old, mid=MID))
+        assert cards and _acts(s) == []

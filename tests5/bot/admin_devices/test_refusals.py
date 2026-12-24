@@ -9,14 +9,18 @@
 """
 from __future__ import annotations
 
+from html import escape
+from typing import Any
+
 import pytest
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import NO_DEVICE
 from awgbot.agent.traffic import api as traffic_api
-from awgbot.bot import dialog, errors
+from awgbot.bot import dialog, errors, outcome
 from awgbot.bot.callbacks import AdminSelfCB, BlockCB, ClientCB, DelDeviceCB, DeviceCB, PresetCB, ReassignCB
 from awgbot.bot.devices.read import GONE
+from awgbot.bot.handlers.admin.devices import card
 from awgbot.proto.errors import ApiError
 from awgbot.render.devices import creation
 from awgbot.render.textfmt.atoms import fail
@@ -128,3 +132,19 @@ async def test_a_number_above_the_profile_asks_again_under_the_live_dialog(tmp_p
         assert fail(creation.over(30 * G)) in shown(s) and int((await usage(s, 3)).limit) == 0
         await say(s, "20")
         assert int((await usage(s, 3)).limit) == 20 * G
+
+
+async def test_a_block_with_nothing_built_leaves_the_escaped_words_of_the_toast(tmp_path, monkeypatch, sockdir):
+    """Блокировка исполнена, а ни карточка, ни главная не собрались: след — слова всплывашки, имя в них — текст."""
+    async def nothing(*_: Any, **__: Any) -> None:
+        return None
+
+    async with admin_on(tmp_path, monkeypatch, sockdir) as s:
+        await s.world.wire(ADMIN, devices_api.Api, "devices", "rename", 3, "Tom & <Jerry>")
+        await press(s, _bl("menu_block", 3))
+        monkeypatch.setattr(card, "parts", nothing)
+        monkeypatch.setattr(outcome, "_main", nothing)
+        s.bot.tg.calls.clear()
+        await press(s, _bl("block", 3, "notified"))
+        said = toasts(s)[0]
+        assert "Tom & <Jerry>" in said and shown(s)[0] == escape(said, quote=False)
