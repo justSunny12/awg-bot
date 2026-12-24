@@ -2,8 +2,8 @@
 
 Цена ошибки: удаление в окне переезда оставляет второй пир (устройство «удалено», а связь есть) или
 блокировку старого адреса, которая достаётся следующему устройству; переименование меняет только одну
-запись — после переезда у устройства прежнее имя; обе записи получают одни ключи; отмена или финал
-переезда оставляют строки соседей осиротевшими.
+запись — после переезда у устройства прежнее имя; обе записи получают одни ключи; финал
+переезда оставляет строки соседей осиротевшими.
 """
 from __future__ import annotations
 
@@ -97,15 +97,6 @@ def test_gateway_put_marks_both_records(w):
     assert [x.gateway for x in w.devices.pair(d)] == [True, True]
 
 
-def test_twin_drop_takes_only_the_twin(w):
-    _window(w)
-    d, twin = _original(w, w.dev(w.user(700)))
-    assert w.devices.twin_drop(d) is True
-    assert [x.id for x in w.devices.pair(d)] == [d] and w.wires.peers[NEXT] == {}
-    assert [a for n, a in w.life.of("device_leaving") if n == "blocks.Lifecycle"] == [(twin, True)]
-    assert w.devices.twin_drop(d) is False, "повтор отмены что-то снял"
-
-
 def test_twin_keep_leaves_the_twin_as_the_only_record(w):
     _window(w)
     d, twin = _original(w, w.dev(w.user(700)))
@@ -125,18 +116,6 @@ def test_twin_keep_before_the_promotion_keeps_the_twin_on_the_window_interface(w
     assert w.devices.twin_keep(d) is True
     assert w.devices.get(twin).iface == NEXT, "запись после финала пары указала на прежний основной интерфейс"
     assert [x.iface for x in w.devices.wire() if x.device == twin] == [NEXT]
-
-
-def test_a_code_issued_in_the_window_outlives_the_cancel(w):
-    """Код передачи, выданный в окне переезда, лежит на двойнике; отмена переезда его не гасит — он переходит
-    к исходной записи."""
-    _window(w)
-    d, twin = _original(w, w.dev(w.user(700)))
-    with w.as_(700):
-        w.devices.handover(twin)
-    assert w.identity.code_live("holder", twin)
-    assert w.devices.twin_drop(d) is True
-    assert w.identity.code_live("holder", d), "отмена переезда погасила код передачи"
 
 
 def test_a_code_issued_in_the_window_stays_after_the_finish(w):

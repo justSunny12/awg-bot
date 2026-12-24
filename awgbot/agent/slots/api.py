@@ -22,8 +22,8 @@
 хоста; `time="script"` — шаг линка (до 110 с).
 
 Уход записи устройства слота (исполнение порта `devices.Lifecycle.device_leaving`, в транзакции записи устройства):
-запись — половина пары переезда, а вторая остаётся (финал `devices.twin_keep` снимает исходную, отмена `twin_drop` —
-двойника), — слот переходит на остающуюся запись пары: шлюз тот же. Пары нет или уходят обе записи — строка и
+запись — половина пары переезда, а вторая остаётся (финал `devices.twin_keep` снимает исходную, `devices.forget` —
+одну запись), — слот переходит на остающуюся запись пары: шлюз тот же. Пары нет или уходят обе записи — строка и
 ключи слота снимаются без шагов службы хоста, а линк («хвост» номера) убирает такт
 `slots.links` после коммита; пока хвост не убран, номер новому слоту не выдаётся (`can_add`, `join_peek`). Линк
 обвязки (линк первого слота) хвостом не бывает: после снятия слота он остаётся на хосте на новых ключах, и номер
@@ -37,7 +37,7 @@ from typing import Annotated, Final, Mapping, Protocol
 from awgbot.agent.access.model import ADMINS, CHAT, DeviceId, internal, rule
 from awgbot.agent.slots.model import (CanAdd, Candidate, Cfg, Channel,
                                       ChannelPorts, Code, Drift, FeedsHeld, Issued, Join, JoinClosed, JoinId,
-                                      JoinKind, JoinPeek, JoinVerdict, JoinWait, Keep, KeepBlock, Label, Lan,
+                                      JoinKind, JoinPeek, JoinVerdict, Keep, KeepBlock, Label, Lan,
                                       FEED_NETS_MAX, FeedText, LanPut, LanText, Link, LinkFact, LinkState, OldUplink, OwnLists,
                                       PeerNets, Peers, Rekey, RekeyStarted, Removed, Slot, SlotId, Smb, SmbTunnel)
 from awgbot.agent.wire.gwchan.kinds import Json, Kind
@@ -325,11 +325,6 @@ class Api(Protocol):
     def join(self, slot: SlotId) -> Join | None:
         ...
 
-    @read
-    @rule(ADMINS)
-    def join_wait(self, slot: SlotId, join: JoinId) -> JoinWait:
-        """Можно ли вводить код к заявке."""
-
     @read(secret=True)
     @rule(ADMINS)
     def join_command(self, slot: SlotId, join: JoinId) -> str | None:
@@ -414,7 +409,7 @@ class Api(Protocol):
 _READS: Final = frozenset({"list", "get", "can_add", "base_link", "by_device", "links", "link", "link_state",
                            "rekey_state", "rekey_slots", "channels", "channel", "cfg", "drift", "snapshot",
                            "channel_alive", "lan", "lan_space", "lan_twins", "peers", "peer_nets", "feeds",
-                           "smb", "smb_tunnel", "own_lists", "keep", "keep_block", "joins", "join", "join_wait",
+                           "smb", "smb_tunnel", "own_lists", "keep", "keep_block", "joins", "join",
                            "join_command", "join_peek", "candidates", "old_uplink", "fw_links",
                            "channel_ports", "trusted_addresses"})
 _ACTS: Final = frozenset({"base_link_put", "label", "remove", "device_put", "ping", "rekey", "rekey_cancel", "channel_touch",

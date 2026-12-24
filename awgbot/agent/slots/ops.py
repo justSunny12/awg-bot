@@ -20,7 +20,7 @@ from awgbot.agent.slots import _numbers, _remove, _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.model import (FEED_NETS_MAX, CanAdd, Candidate, Cfg,
                                       Channel, ChannelPorts, Code, Drift, FeedsHeld, FeedText, Issued, Join,
-                                      JoinClosed, JoinId, JoinKind, JoinPeek, JoinVerdict, JoinWait, Keep, KeepBlock,
+                                      JoinClosed, JoinId, JoinKind, JoinPeek, JoinVerdict, Keep, KeepBlock,
                                       Label, Lan, LanPut, LanText, Link, LinkFact, LinkState, OldUplink, OwnLists,
                                       PeerNets, Peers, Rekey, RekeyStarted, Removed, Slot, SlotId, Smb, SmbTunnel)
 from awgbot.agent.wire.gwchan.kinds import Json, Kind
@@ -225,9 +225,6 @@ class Slots:
 
     def join(self, slot: SlotId) -> Join | None:
         return self._ctx.parts.join.join(slot)
-
-    def join_wait(self, slot: SlotId, join: JoinId) -> JoinWait:
-        return self._ctx.parts.join.join_wait(slot, join)
 
     def join_command(self, slot: SlotId, join: JoinId) -> str | None:
         return self._ctx.parts.join.join_command(slot, join)

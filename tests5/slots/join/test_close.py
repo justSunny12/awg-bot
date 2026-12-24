@@ -1,5 +1,5 @@
 """Заявка сопряжения без шлюза на связи: ввод кода до прихода шлюза, отмена, вышедший срок, неудачный возврат
-линка, перезапуск агента посреди сопряжения (`join_wait`, `join_code`, `join_cancel`,
+линка, перезапуск агента посреди сопряжения (`join_code`, `join_cancel`,
 такт `slots.terms`).
 
 Цена ошибки: код, введённый раньше прихода шлюза, сжигает попытку или «принимается»; отменённая заявка
@@ -26,7 +26,7 @@ def _progress(w, variant):
 
 def test_before_the_gateway_comes_the_code_waits_and_burns_no_try(w):
     j = w.issue().join
-    assert w.slots.join_wait(1, j.id) == "wait"
+    assert w.slots.join(1).state == "waiting"
     with w.acts():
         got = w.slots.join_code(1, j.id, "K7F-2QX")
     assert (got.result, got.left) == ("wait", m.JOIN_TRIES), "попытка сгорела без сессии шлюза"
@@ -45,8 +45,7 @@ def test_a_code_for_no_join_is_gone(w):
     with w.acts():
         got = w.slots.join_code(1, "f" * 16, "K7F-2QX")
     assert (got.result, got.join) == ("gone", None)
-    assert w.slots.join_wait(1, "f" * 16) == "gone"
-    assert w.slots.join_wait(2, "f" * 16) == "gone"
+    assert w.slots.join(1).id != "f" * 16 and w.slots.join(2) is None
 
 
 # ── отмена ───────────────────────────────────────────────────────────────────
@@ -158,15 +157,16 @@ def test_within_the_hour_the_tick_keeps_the_join(w):
     w.clock.shift(seconds=JOIN_TTL_S - 60)
     w.tick("slots.terms")
     assert [x.id for x in w.slots.joins()] == [j.id]
-    assert w.slots.join_wait(1, j.id) == "wait"
+    with w.acts():
+        assert w.slots.join_code(1, j.id, "K7F-2QX").result == "wait", "заявка в пределах часа не ждёт шлюза"
 
 
 def test_after_the_hour_the_tick_closes_the_join_and_takes_the_link_back(w):
-    j = w.issue().join
+    w.issue()
     w.trail.clear()
     w.clock.shift(seconds=JOIN_TTL_S + 60)
     w.tick("slots.terms")
-    assert w.slots.joins() == [] and w.slots.join_wait(1, j.id) == "gone"
+    assert w.slots.joins() == [] and w.slots.join(1) is None
     assert UNDO_NEW_FIRST in link_steps(w, link_name(1)), "линк просроченной заявки остался на ключах токена"
     closed = _progress(w, "closed")
     assert [e.fields["close"] for e in closed] == ["expired"]
@@ -203,17 +203,16 @@ def test_after_a_restart_the_code_waits_for_a_new_session(w):
     """Живая сессия сопряжения — в памяти процесса: после перезапуска код ждёт, пока шлюз придёт снова."""
     j = w.issue().join
     w2 = w.restart()
-    assert w2.slots.join_wait(1, j.id) == "wait"
     with w2.acts():
         assert w2.slots.join_code(1, j.id, "K7F-2QX").result == "wait"
 
 
 def test_after_a_restart_the_hour_still_ends_the_join(w):
-    j = w.issue().join
+    w.issue()
     w2 = w.restart()
     w2.clock.shift(seconds=JOIN_TTL_S + 60)
     w2.tick("slots.terms")
-    assert w2.slots.join_wait(1, j.id) == "gone"
+    assert w2.slots.joins() == [] and w2.slots.join(1) is None
 
 
 # ── история номера у маршрутизации при возврате ──────────────────────────────

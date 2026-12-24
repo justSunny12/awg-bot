@@ -36,7 +36,6 @@ JoinKind = Literal["new", "replace", "same"]             # новый слот /
 JoinState = Literal["waiting", "connected", "accepted", "linked", "closing"]
 JoinStep = Literal["issued", "connected", "reconnected", "two_hosts", "wrong_code", "accepted", "linked", "done",
                    "refused_release", "closed"]          # что случилось с заявкой (вариант события хода подключения)
-JoinWait = Literal["ask", "wait", "gone"]                # «ввести код»: можно / шлюз не подключился / заявки нет
 JoinResult = Literal["ok", "format", "wait", "wrong", "refused", "gone", "expired"]
 JoinClose = Literal["cancel", "code", "expired"]         # чем закрыта заявка
 RekeyStage = Literal["", "staged", "going", "switched", "declined"]

@@ -147,7 +147,7 @@ def test_a_new_command_of_the_slot_replaces_the_old_one(w):
     assert new.replaced == old.join.id and new.join.id != old.join.id
     assert [j.id for j in w.slots.joins()] == [new.join.id]
     assert w.slots.join_command(1, old.join.id) is None, "команда прежней заявки ещё действует"
-    assert w.slots.join_wait(1, old.join.id) == "gone"
+    assert w.slots.join(1).id == new.join.id
 
 
 def test_same_device_again(w):

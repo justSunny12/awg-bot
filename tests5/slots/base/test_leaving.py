@@ -1,6 +1,6 @@
 """Уход записи устройства слота (порт `devices.Lifecycle.device_leaving`; правило — шапка
-`slots/api.py`): запись — половина пары переезда, а вторая остаётся (`twin_keep` снимает исходную, `twin_drop` —
-двойника) — слот переходит на остающуюся запись; пары нет или уходят обе (откат устройства `devices.discard`) —
+`slots/api.py`): запись — половина пары переезда, а вторая остаётся (`twin_keep` снимает исходную, `forget` —
+одну запись) — слот переходит на остающуюся запись; пары нет или уходят обе (откат устройства `devices.discard`) —
 строка и ключи слота уходят в той же транзакции записи устройства, без шагов службы хоста; линк —
 тактом `slots.links` после коммита; номер с хвостом не выдаётся.
 
@@ -85,10 +85,10 @@ def test_the_final_of_the_window_moves_the_slot_onto_the_twin(w):
     assert w.trail.names() == [] and w.events("slots").kinds() == []
 
 
-def test_cancelling_the_window_moves_a_slot_on_the_twin_back(w):
-    """Слот уже на двойнике, окно отменили (`twin_drop`): двойник уходит, слот — на остающуюся исходную запись."""
+def test_a_twin_leaving_alone_moves_its_slot_back(w):
+    """Слот уже на двойнике, двойник уходит один (`forget`): слот — на остающуюся исходную запись."""
     d, twin = _paired(w, on_twin=True)
-    assert w.devices.twin_drop(d) is True
+    assert w.devices.forget(twin) is not None
     assert w.slots.get(1).device == d and w.slots.by_device(d) == 1
 
 
@@ -101,10 +101,10 @@ def test_a_slot_already_on_the_twin_stays_when_the_original_leaves(w):
     assert w.trail.names() == []
 
 
-def test_cancelling_the_window_drops_the_twin_and_keeps_the_slot(w):
+def test_a_twin_leaving_alone_keeps_the_slot(w):
     """Двойник окна переезда — не устройство слота: его уход слот не трогает."""
     d, twin = _paired(w)
-    assert w.devices.twin_drop(d) is True
+    assert w.devices.forget(twin) is not None
     assert w.slots.get(1).device == d
     assert w.slots.by_device(d) == 1 and w.trail.names() == []
 
@@ -136,7 +136,7 @@ def test_a_rolled_back_leaving_does_not_count_the_record_as_gone(make):
         w.devices.twin_keep(d)
     assert w.slots.get(1).device == twin and len(w.devices.pair(d)) == 2
     after.reset("device_leaving").answer("device_leaving", None)
-    assert w.devices.twin_drop(d) is True
+    assert w.devices.forget(twin) is not None
     assert w.slots.get(1).device == d, "откатившийся уход исходной записи снял слот вместо перевода на неё"
     assert w.slots.by_device(d) == 1
 

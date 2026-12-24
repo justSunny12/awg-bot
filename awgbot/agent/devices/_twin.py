@@ -1,4 +1,4 @@
-"""_twin.py — пара переезда: вторая запись устройства на интерфейсе окна переезда, её отмена и финал.
+"""_twin.py — пара переезда: вторая запись устройства на интерфейсе окна переезда и финал пары.
 
 Двойник — копия устройства по всему, кроме транспорта: свои ключи и адрес из подсети нового
 интерфейса, те же владелец, держатель, имя, признак слота. Каждая неперенесённая черта — молчаливая
@@ -7,7 +7,8 @@
 запись уходит, код, если он ещё у неё, переходит к двойнику — ссылка у человека прежняя.
 
 Порядок с хостом — как у заведения и снятия: двойник — запись, затем пир (не встал — запись прочь);
-отмена и финал — пир, затем записи со строками соседей (не снялся пир — записи остаются).
+финал — пир, затем записи со строками соседей (не снялся пир — записи остаются). Отмены пары здесь нет:
+отмена переезда двойников не снимает, а прячет (`migration`) — люди, уже подключившиеся к ним, остаются на связи.
 """
 from __future__ import annotations
 
@@ -67,23 +68,6 @@ def _unpeer(core: Core, rec: Row) -> None:
     peering.drop(core.iface(rec["iface"], tuple(peering.lanes())), WgKey(str(rec["public_key"])))
 
 
-def twin_drop(core: Core, device: DeviceId) -> bool:
-    found = _split(core, device)
-    if found is None:
-        return False
-    origin, twin = found
-    _unpeer(core, twin)
-    with core.store.tx(immediate=True):
-        if core.store.get(int(twin["id"])) is None:
-            return True
-        core.leaving(int(twin["id"]), archive=True)
-        # код передачи, выданный в окне, лежит на двойнике (человеку видна она): ссылка у человека не умирает
-        core.identity.code_retarget("holder", int(twin["id"]), int(origin["id"]))
-        core.store.archive(twin, core.clock.moment(), MIGRATION)
-        core.store.delete(int(twin["id"]))
-    return True
-
-
 def twin_keep(core: Core, device: DeviceId) -> bool:
     found = _split(core, device)
     if found is None:
@@ -113,4 +97,4 @@ def iface_promoted(core: Core, old: IfName, new: IfName) -> int:
         return core.store.iface_promoted(str(old), str(new))
 
 
-__all__ = ["MIGRATION", "iface_promoted", "twin_add", "twin_drop", "twin_keep"]
+__all__ = ["MIGRATION", "iface_promoted", "twin_add", "twin_keep"]

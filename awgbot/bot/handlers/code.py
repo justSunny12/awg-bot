@@ -20,6 +20,11 @@
 оставшемуся незнакомцем, — только слова. Новый ответ агента после принятого кода не получен — слова принятого кода
 всё равно (без числа переданных, его скажет главная), главной нет: меню у человека прежнее.
 
+Код администратора «заменить» снимает прочие аккаунты Telegram администратора (`Claimed.dropped`): событие им
+не адресуется — они уже ничьи, — и бот после ответа предъявившему пишет каждому одно сообщение со «скрыть» и
+убирает его живое меню: кнопки администратора там больше ничего не откроют. Не доставлено (бот заблокирован, чата
+нет) — строка журнала без номера аккаунта; ответу новому администратору это не мешает.
+
 Код — одно дело на чат за раз: второе сообщение с кодом, пока первое ждёт агента, молча пропускается — иначе
 второй вызов получил бы «такого кода нет» на код, который только что принят.
 """
@@ -30,6 +35,7 @@ import weakref
 from typing import Any, Awaitable, Callable, Final, get_args
 
 from aiogram import Bot
+from aiogram.exceptions import TelegramAPIError
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
@@ -42,11 +48,15 @@ from awgbot.agent.identity.model import BOUND_ELSEWHERE, HAS_ACCESS, Claimed, Co
 from awgbot.bot import errors, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.keyboards import client as client_kb
+from awgbot.bot.keyboards import common as common_kb
 from awgbot.bot.middleware import CLIENT, INVITED, Gate, route
 from awgbot.bot.place import Place
+from awgbot.bot.store import Db
+from awgbot.bot.tg import body
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Max, Min
 from awgbot.render import links, person
+from awgbot.render import service as service_words
 from awgbot.render.panel import holder as holder_words
 from awgbot.render.panel import start as words
 
@@ -121,11 +131,34 @@ async def claim(message: Message, code: str, show_main: ShowMain, *, state: FSMC
         return
     try:
         if takes(data):
-            await _known(message, code, show_main, state=state, **data)
+            got = await _known(message, code, show_main, state=state, **data)
         else:
-            await _stranger(message, code, show_main, state=state, **data)
+            got = await _stranger(message, code, show_main, state=state, **data)
+        if got is not None and got.dropped:
+            await _tell_dropped(message, got, data["db"], data["gate"])
     finally:
         _free(state)
+
+
+async def _tell_dropped(message: Message, claimed: Claimed, db: Db, gate: Gate) -> None:
+    """Каждому аккаунту Telegram, снятому кодом «заменить», — живое меню прочь и одно сообщение со «скрыть»;
+    предъявившему — нет: ему ответ операции."""
+    bot, user = _bot_of(message), message.from_user
+    own = str(user.id) if user is not None else ""
+    for b in claimed.dropped:
+        if b.provider != "telegram" or b.subject == own or not b.subject.isdigit():
+            continue
+        # кэш входа держал бы права администратора до своего срока
+        gate.forget(f"telegram:{b.subject}")
+        place = Place.account(int(b.subject))
+        try:
+            await show.drop_previous(bot, db, place)
+        except Exception as e:                             # noqa: BLE001 — меню не повод не сказать о снятии
+            log.warning("code: живое меню снятого аккаунта администратора не убрано (%s)", type(e).__name__)
+        try:
+            await body.send(bot, place, service_words.DROPPED, common_kb.hide_only(), silent=False)
+        except TelegramAPIError as e:
+            log.info("code: снятому аккаунту администратора не доставлено (%s)", type(e).__name__)
 
 
 async def _claimed(message: Message, code: str, link: Link) -> Claimed:
@@ -166,34 +199,36 @@ async def _main_of(message: Message, show_main: ShowMain, now: Who, **data: Any)
     await show_main(_bot_of(message), Place.of(message), **data)
 
 
-async def _stranger(message: Message, code: str, show_main: ShowMain, *, link: Link, **data: Any) -> None:
+async def _stranger(message: Message, code: str, show_main: ShowMain, *, link: Link, **data: Any) -> Claimed | None:
     try:
         claimed = await _claimed(message, code, link)
     except RemoteError as e:
         kind = errors.unsure(e)
         if kind is not None:
             await _unsure(message, show_main, kind, link=link, **data)
-            return
+            return None
         if e.name != "failed":
             raise
         await message.answer(_TAKE_REFUSED.get(errors.why(e) or "", words.CODE_INVALID))
-        return
+        return None
     bot, db, place = _bot_of(message), data["db"], Place.of(message)
     if claimed.purpose == "profile":
         data["gate"].forget(data["actor"])
         await show.send_menu_to(bot, db, place, words.ACTIVATION_OK_HELP, client_kb.help_menu(initial=True))
-        return
+        return claimed
     if claimed.purpose == "holder" and claimed.target is not None:
         data["gate"].forget(data["actor"])
         # цель кода передачи — устройство: его имя приветствие и называет
         device = await link.of(devices_api.Api, "devices").get(claimed.target)
         await show.send_menu_to(bot, db, place, holder_words.greeting(device.name),
                                 client_kb.help_menu(initial=True, guest=True))
-        return
+        return claimed
     await _main_of(message, show_main, await _anew(link, data["gate"], data["actor"]), link=link, **data)
+    return claimed
 
 
-async def _known(message: Message, code: str, show_main: ShowMain, *, link: Link, who: Who, **data: Any) -> None:
+async def _known(message: Message, code: str, show_main: ShowMain, *, link: Link, who: Who,
+                 **data: Any) -> Claimed | None:
     devices = link.of(devices_api.Api, "devices")
     # переданное до кода — гостю: код профиля перенесёт его в свой профиль, и прежнего владельца потом не найти
     before: list[Held] = []
@@ -205,7 +240,7 @@ async def _known(message: Message, code: str, show_main: ShowMain, *, link: Link
         kind = errors.unsure(e)
         if kind is not None:
             await _unsure(message, show_main, kind, link=link, **data)
-            return
+            return None
         if e.name != "failed":
             raise
         why = errors.why(e) or ""
@@ -216,7 +251,7 @@ async def _known(message: Message, code: str, show_main: ShowMain, *, link: Link
             await message.answer(await _other_donor(devices, who, before))
         else:
             await message.answer(_KNOWN_REFUSED.get(why, words.CODE_INVALID))
-        return
+        return None
     now: Who | None = None
     try:
         now = await _anew(link, data["gate"], data["actor"])
@@ -233,6 +268,7 @@ async def _known(message: Message, code: str, show_main: ShowMain, *, link: Link
         await message.answer(text)
     if now is not None:
         await _main_of(message, show_main, now, link=link, **data)
+    return claimed
 
 
 async def _accepted(link: Link, claimed: Claimed, before: list[Held], now: Who | None) -> str:

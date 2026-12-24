@@ -63,9 +63,9 @@ def test_a_label_is_up_to_32_signs():
                                       ("0123456789abcdef0", False)])
 def test_a_join_number_is_exactly_16_signs(join, ok):
     if ok:
-        assert _decode("join_wait", slot=1, join=join)["join"] == join
+        assert _decode("join_command", slot=1, join=join)["join"] == join
     else:
-        assert _refused("join_wait", slot=1, join=join) == "invalid", f"номер заявки длины {len(join)} прошёл"
+        assert _refused("join_command", slot=1, join=join) == "invalid", f"номер заявки длины {len(join)} прошёл"
 
 
 @pytest.mark.parametrize("code, ok", [("A", True), ("X" * 16, True), ("", False), ("X" * 17, False)])
@@ -105,7 +105,6 @@ def test_the_join_steps_are_the_variants_of_the_join_progress_event():
 @pytest.mark.parametrize("alias, values", [
     ("JoinKind", {"new", "replace", "same"}),
     ("JoinState", {"waiting", "connected", "accepted", "linked", "closing"}),
-    ("JoinWait", {"ask", "wait", "gone"}),
     ("JoinResult", {"ok", "format", "wait", "wrong", "refused", "gone", "expired"}),
     ("JoinClose", {"cancel", "code", "expired"}),
     ("RekeyStage", {"", "staged", "going", "switched", "declined"}),

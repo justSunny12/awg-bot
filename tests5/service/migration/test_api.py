@@ -129,13 +129,16 @@ def test_the_finish_plan_is_what_the_finish_does(w, case):
     keep, d = w.dev(p, "Phone"), w.dev(p, "X")
     if case == "gateway":
         w.devices.gateway_put(d, True)
-    w.started()
+    w.prepared()
+    if case == "twinless":
+        # двойнику не встал пир — запись без двойника (`Started.failed`), как и бывает при включении
+        err = w.wires.refuse("put")
+        w.wires.port.reset("put").answer_with("put", w.wires._put).raises("put", err).answer_with("put", w.wires._put)
+    with w.admin_as():
+        assert w.migration.start().failed == ([d] if case == "twinless" else [])
     t_keep, t_d = w.twin(keep), w.twin(d)
     if case == "moved":
         _moved(w, d)
-    if case == "twinless":
-        with w.admin_as():
-            assert w.devices.twin_drop(t_d)
     plan = w.migration.finish_plan()
     assert plan.dropped == [t_keep] + ([t_d] if case == "still" else []), "шлюз или переехавший — среди уронённых"
     assert plan.twinless == ([d] if case == "twinless" else [])

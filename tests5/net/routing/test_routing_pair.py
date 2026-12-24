@@ -53,15 +53,16 @@ def test_the_final_keeps_the_switch_of_the_twin_and_drops_the_source_row(make):
     assert [s.device for s in w.rt.subject(p).devices] == [twin]
 
 
-def test_the_cancel_keeps_the_switch_of_the_source_and_drops_the_twin_row(make):
+def test_a_twin_leaving_alone_keeps_the_switch_of_the_source_and_drops_its_row(make):
+    """Двойник уходит один (`devices.forget` — запись без пира): строка переключателя уходит только его."""
     w = make(settings=dict(ON))
     p, d = _source(w, False)
     twin = w.devices.twin_add(d, NEXT)
     with w.as_(700):
         w.rt.subject_put(p, [DeviceSwitch(device=d, on=True)])     # в окне — вместе с двойником
     assert (w.rt.device(d).on, w.rt.device(twin).on) == (True, True), "переключатель пары разошёлся"
-    assert w.devices.twin_drop(d) is True
-    assert w.rt.device(d).on is True, "отмена потеряла решение исходной записи"
+    assert w.devices.forget(twin) is not None
+    assert w.rt.device(d).on is True, "уход двойника потерял решение исходной записи"
     with pytest.raises(ApiError) as e:
         w.rt.device(twin)
     assert e.value.data.get("why") == "no_device"

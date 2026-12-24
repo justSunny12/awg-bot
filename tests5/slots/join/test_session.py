@@ -53,7 +53,7 @@ def test_the_server_answers_the_join_hello_with_its_release_line_and_term(w):
 def test_the_gateway_coming_is_a_step_and_the_code_can_be_asked(w):
     j, *_ = _connected(w)
     assert _variants(w)[-1] == "connected"
-    assert w.slots.join(1).state == "connected" and w.slots.join_wait(1, j.id) == "ask"
+    assert w.slots.join(1).state == "connected"
 
 
 def test_both_sides_get_one_code(w):

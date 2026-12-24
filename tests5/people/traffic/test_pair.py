@@ -77,14 +77,6 @@ def test_the_final_keeps_the_usage_of_the_pair_on_the_twin(w):
         w.traffic.of_device(d)
 
 
-def test_the_cancel_keeps_the_usage_of_the_pair_on_the_first_record(w):
-    _, d, twin = _pair(w)
-    _used(w, d, twin, 100, 50)
-    w.devices.twin_drop(d)
-    u = w.traffic.of_device(d)
-    assert (u.month.rx, u.period.rx) == (150, 150), "отмена унесла расход двойника"
-
-
 def _history(w) -> list[str]:
     return [str(r[0]) for r in w.kernel.conn().execute(
         "SELECT close_reason FROM device_quota_histories WHERE close_reason = 'deleted'")]
@@ -96,13 +88,6 @@ def test_the_final_writes_no_limit_history_for_the_leaving_half(w):
     w.devices.twin_keep(d)
     assert w.traffic.of_device(twin).limit == GB
     assert _history(w) == [], "уход первой записи пары записан как снятие предела устройства"
-
-
-def test_the_cancel_writes_no_limit_history_for_the_leaving_half(w):
-    _, d, twin = _pair(w, GB)
-    w.devices.twin_drop(d)
-    assert w.traffic.of_device(d).limit == GB
-    assert _history(w) == [], "уход двойника записан как снятие предела устройства"
 
 
 @pytest.mark.parametrize("by", ["first", "twin"])

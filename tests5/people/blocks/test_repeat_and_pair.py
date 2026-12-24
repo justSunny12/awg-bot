@@ -72,13 +72,6 @@ def test_the_final_of_a_move_writes_no_removal_history(w):
     assert _history(w) == [], "уход первой записи пары записан как снятие устройства"
 
 
-def test_the_cancel_of_a_move_writes_no_removal_history(w):
-    first, twin = _pair(w)
-    w.devices.twin_drop(first)
-    assert w.reasons(first) == ["user"]
-    assert _history(w) == []
-
-
 @pytest.mark.parametrize("by", ["first", "twin"])
 def test_a_device_removed_in_the_window_writes_one_history_row(w, by):
     """Снятие устройства целиком в окне — не уход половины пары: одна строка «снято» на устройство,

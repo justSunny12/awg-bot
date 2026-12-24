@@ -63,12 +63,12 @@ def test_a_join_hello_after_the_term_is_answered_expired(tmp_path):
 def test_a_refused_hello_does_not_evict_the_live_join_session(tmp_path):
     w = Stand(tmp_path)
     j, gw, s, _eph = _connected(w)
-    assert w.slots.join_wait(1, j.id) == "ask"
+    assert w.slots.join(1).state == "connected"
     other = again(gw)
     got = Session(w, other, 1).send(other.join_hello("f" * 16))      # чужой номер заявки с тем же токеном
     assert first_of(got, "join_refused").body["why"] == "gone"
     assert not s.conn.closed, "отказанное приветствие вытеснило живую сессию сопряжения"
-    assert w.slots.join_wait(1, j.id) == "ask", "код живой сессии погашен чужим приветствием"
+    assert w.slots.join(1).state == "connected", "заявка живой сессии сдвинута чужим приветствием"
 
 
 def test_the_code_of_the_live_session_still_works_after_a_refused_hello(tmp_path):

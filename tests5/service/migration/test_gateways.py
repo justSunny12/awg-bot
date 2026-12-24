@@ -29,6 +29,16 @@ def _moved(w, *devices) -> None:
     w.sched("migration").run_woken()
 
 
+def _tablet_unborn(w) -> None:
+    """Включение, при котором второму устройству (планшету) двойник не родился — пир не встал: так в окне и
+    бывает запись без двойника."""
+    w.prepared()
+    err = w.wires.refuse("put")
+    w.wires.port.reset("put").answer_with("put", w.wires._put).raises("put", err).answer_with("put", w.wires._put)
+    with w.admin_as():
+        assert len(w.migration.start().failed) == 1
+
+
 def _counts(p) -> tuple[int, int, int, int, int, int]:
     return (p.profiles_done, p.profiles_total, p.devices_done, p.devices_total, p.gateways_done, p.gateways_total)
 
@@ -198,9 +208,7 @@ def test_the_finish_and_its_plan_read_no_names(w, monkeypatch):
     p = w.user(700, "Ann")
     phone = w.dev(p, "Phone")
     tablet = w.dev(p, "Tablet")
-    w.started()
-    with w.admin_as():
-        assert w.devices.twin_drop(w.twin(tablet))
+    _tablet_unborn(w)
     reads: list[int] = []
     was = w.users.person
 

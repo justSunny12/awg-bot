@@ -284,9 +284,6 @@ class Devices:
     def twin_add(self, device: DeviceId, iface: IfName) -> DeviceId:
         return _twin.twin_add(self._core, device, iface)
 
-    def twin_drop(self, device: DeviceId) -> bool:
-        return _twin.twin_drop(self._core, device)
-
     def twin_keep(self, device: DeviceId) -> bool:
         return _twin.twin_keep(self._core, device)
 

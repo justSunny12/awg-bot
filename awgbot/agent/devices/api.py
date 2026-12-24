@@ -301,12 +301,6 @@ class Api(Protocol):
 
     @act
     @internal
-    def twin_drop(self, device: DeviceId) -> bool:
-        """Отмена: запись-двойник и её пир — прочь, исходная остаётся; живой код передачи двойника
-        (выдан в окне) переходит к исходной записи. `False` — двойника нет."""
-
-    @act
-    @internal
     def twin_keep(self, device: DeviceId) -> bool:
         """Финал: исходная запись и её пир — прочь, двойник становится единственной записью
         (перестаёт быть двойником; интерфейс записи остаётся названным — до повышения окна в основные
@@ -327,7 +321,7 @@ _ALL: Final = frozenset({"get", "list", "of_profile", "all", "held", "lent", "se
                          "owners", "parties", "move_targets", "wire", "pair", "secret", "by_pubkey", "admin_addresses",
                          "names", "add", "remove", "remove_with_profile", "discard", "forget", "rename", "rekey", "move",
                          "handover", "handover_regenerate", "rehome", "quarantine", "gateway_put",
-                         "admin_device", "twin_add", "twin_drop", "twin_keep", "iface_promoted"})
+                         "admin_device", "twin_add", "twin_keep", "iface_promoted"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
 __all__ = ["Api", "SERVED"]

@@ -29,5 +29,11 @@ class Place:
             return cls(message.chat.id)
         return cls(message.chat.id, getattr(message, "message_thread_id", None))
 
+    @classmethod
+    def account(cls, subject: int) -> Place:
+        """Личный чат аккаунта Telegram, которому пишут без его сообщения и нажатия (снятый аккаунт администратора):
+        вкладки, где человек сейчас, взять неоткуда — общая."""
+        return cls(subject)
+
 
 __all__ = ["Place"]

@@ -22,7 +22,7 @@ from awgbot.agent.slots.join import _accept, _close, _issue, _rec
 from awgbot.agent.slots.join._pairing import Pairing as PairingPart
 from awgbot.agent.slots.model import (DEVICE, FILTER, JOIN_TRIES, JOINED, NO_ADMIN, NO_SLOT, RELEASE,
                                       Candidate, Code, Issued, Join as JoinView, JoinClosed, JoinId, JoinKind,
-                                      JoinPeek, JoinResult, JoinVerdict, JoinWait, SlotId)
+                                      JoinPeek, JoinResult, JoinVerdict, SlotId)
 from awgbot.agent.wire import sas
 from awgbot.agent.wire.gwchan.kinds import Message
 from awgbot.core.link.model import SlotLink
@@ -54,12 +54,6 @@ class Join:
         c = self._ctx
         with c.store.snapshot():
             return _rec.view(c, _rec.get(c, slot))
-
-    def join_wait(self, slot: SlotId, join: JoinId) -> JoinWait:
-        rec = _rec.get(self._ctx, slot)
-        if rec.get("id") != join or rec.get("state") not in _rec.OPEN or _rec.expired(self._ctx, rec):
-            return "gone"
-        return "ask" if (self._mem.live.get(int(slot)) or {}).get("code") else "wait"
 
     def join_command(self, slot: SlotId, join: JoinId) -> str | None:
         """Команда — только до кода и до срока: после переключения стороны сервера «живая» шлюзовая сторона линка —

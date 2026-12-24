@@ -8,7 +8,7 @@ from typing import Protocol, Sequence
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.slots._ports import Out, Words
 from awgbot.agent.slots.model import (Candidate, Code, Issued, Join, JoinClosed, JoinId, JoinKind, JoinPeek,
-                                      JoinVerdict, JoinWait, SlotId)
+                                      JoinVerdict, SlotId)
 from awgbot.agent.wire.gwchan.kinds import Message
 from awgbot.proto.types import Addr4, IfName, Net4
 
@@ -59,8 +59,6 @@ class JoinPart(Protocol):
     def joins(self) -> list[Join]: ...
 
     def join(self, slot: SlotId) -> Join | None: ...
-
-    def join_wait(self, slot: SlotId, join: JoinId) -> JoinWait: ...
 
     def join_command(self, slot: SlotId, join: JoinId) -> str | None: ...
 
