@@ -32,6 +32,7 @@ from awgbot.bot.callbacks import FriendCB, HelpCB, Menu
 from awgbot.bot.handlers import home
 from awgbot.bot.handlers.admin import panel as admin_panel
 from awgbot.bot.lists import snapshot
+from awgbot.bot.middleware import ADMIN
 from awgbot.bot.place import Place
 from awgbot.bot.store import expiry
 from awgbot.bot.roles import MAIN
@@ -334,7 +335,7 @@ def card(monkeypatch) -> list[int]:
     async def build(ref: int, **ctx: Any) -> tuple[str, Any] | None:
         asked.append(ref)
         return ("card", _menu("card")) if ref == 5 else None
-    monkeypatch.setitem(screens._BUILDERS, ("cl", None), build)
+    monkeypatch.setitem(screens._BUILDERS, ("cl", ADMIN), build)
     return asked
 
 

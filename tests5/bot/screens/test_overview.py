@@ -167,8 +167,8 @@ async def _moving_late(p: Pair) -> None:
 @pytest.mark.parametrize("world", [None, _moving_late], ids=["moving", "moving_late"])
 async def test_the_move_overview_adds_up_to_the_move_line_of_the_main(world, named_host, tmp_path, monkeypatch,
                                                                       sockdir):
-    """Сколько профилей переехало целиком и сколько устройств из скольких — одно и то же на главной и в сумме
-    записей обзора: профиль администратора в обзоре есть, шлюзы — ни там, ни там."""
+    """Сколько профилей переехало целиком и из скольких — одно и то же на главной и по записям обзора: профиль
+    администратора в обзоре есть, шлюзы — ни там, ни там."""
     monkeypatch.setattr(paging, "_pages", {})
     releases = Releases()
     async with pair(tmp_path, monkeypatch, sockdir, server_host=A.HOST, nets={"updates": releases}) as p:
@@ -180,9 +180,9 @@ async def test_the_move_overview_adds_up_to_the_move_line_of_the_main(world, nam
             main = await run(Shot("main", "admin", MAIN, me=ADMIN), p.server)
             over = await run(Shot("overview", "admin", (press("m:migration"),), me=ADMIN), p.server)
     shown = [[c.body for c in rec.calls if c.body][-1] for rec in (main, over)]
-    line = _numbers(re.findall(r"Переезд</a>: (\d+) из (\d+) профил\w* · (\d+) из (\d+) устройств", shown[0]))
+    line = _numbers(re.findall(r"Переезд</a>: (\d+)/(\d+) профил", shown[0]))
     rows = re.findall(r"^(🟢|⏳) .+?: (\d+) из (\d+) устройств", shown[1], re.M)
     assert len(line) == 1 and rows, shown
     done = sum(1 for _, d, t in rows if d == t)
-    assert line[0] == (done, len(rows), sum(int(d) for _, d, _ in rows), sum(int(t) for _, _, t in rows))
+    assert line[0] == (done, len(rows))
     assert done == sum(1 for sign, _, _ in rows if sign == "🟢")

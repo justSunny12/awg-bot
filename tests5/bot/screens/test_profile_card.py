@@ -195,7 +195,7 @@ async def test_a_new_link_to_no_card_puts_the_main_below_and_dims_the_live_menu(
     assert block.split("\n")[1:5] == want and _after(block, "+ send #3") == main
 
 
-@pytest.mark.parametrize("payload", ["online", "online-n"], ids=["live", "new"])
+@pytest.mark.parametrize("payload", ["upd", "upd-n"], ids=["live", "new"])
 async def test_a_link_of_a_kind_without_a_screen_clears_the_service_and_sends_the_main_anew(payload, tmp_path,
                                                                                            monkeypatch, sockdir):
     """Вид ссылки бот узнаёт, а экрана у него нет: команда и служебное убраны, главная — новым меню, живое гаснет;
