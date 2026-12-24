@@ -371,7 +371,7 @@ def test_closing_the_listener_drops_the_connections_it_did_not_take():
 
 
 def test_a_line_over_the_limit_is_too_long():
-    from awgbot.agent.slots.channel.transport import TooLong
+    from awgbot.agent.wire.sockconn import TooLong
     pipe = Pipe(FakeClock())
     lis = pipe.listen("10.99.99.1", 8787)
     end = pipe.dial("10.99.99.1", 8787, "10.99.99.2")

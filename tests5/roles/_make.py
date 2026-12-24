@@ -348,6 +348,8 @@ def run_task(task: Any) -> tuple[list[str], bool, bool]:
             break
     looked = stop.looked.is_set()
     stop.set()
+    if getattr(task, "wake", None) is not None:              # как у ядра: побудка задачи на остановку
+        task.wake()
     t.join(LIMIT_S)
     return errors, looked, not t.is_alive()
 

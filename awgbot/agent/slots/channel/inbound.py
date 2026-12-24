@@ -30,9 +30,9 @@ from awgbot.agent.slots.channel.calls import Calls
 from awgbot.agent.slots.channel import record
 from awgbot.agent.slots.channel.registry import Registry
 from awgbot.agent.slots.channel.session import Ended, Sess
-from awgbot.agent.slots.channel.transport import TooLong
 from awgbot.agent.slots.model import SlotId
 from awgbot.agent.wire import envelope
+from awgbot.agent.wire.sockconn import TooLong
 from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.kinds import Json, Message
 from awgbot.proto.types import VERSION_MAX, Version

@@ -28,6 +28,9 @@
 адрес — не больше `RATE_BURST` за `RATE_WINDOW_S` (шлюз стучится в цикле); строка — не длиннее
 `envelope.MAX_LINE`. Лишнее закрывается сразу, без чтения. Остановка закрывает слушатели и сессии и ждёт потоки
 соединений не дольше `STOP_WAIT_S`.
+
+Ожидания без шага: задача ждёт слова «сверь состав» или побудки на остановку (`Task.wake` — `poke`), поток приёма —
+соединения или закрытия слушателя, поток сессии — строки или закрытия соединения; в простое канал процесс не будит.
 """
 from __future__ import annotations
 
@@ -42,11 +45,12 @@ from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.channel import inbound, join, line, record
 from awgbot.agent.slots.channel.calls import Calls
 from awgbot.agent.slots.channel.registry import Registry
-from awgbot.agent.slots.channel.session import LINE_LIMIT, Sess, seq_of
-from awgbot.agent.slots.channel.transport import Conn, Listener, TooLong, Transport
+from awgbot.agent.slots.channel.session import LINE_LIMIT, Sess
+from awgbot.agent.slots.channel.transport import Conn, Listener, Transport
 from awgbot.agent.slots.model import CHANNEL_PORT, SlotId
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire import envelope, keys
+from awgbot.agent.wire.sockconn import TooLong
 from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.kinds import First, Json
 from awgbot.agent.wire.gwchan.link import link_hosts
@@ -55,7 +59,6 @@ from awgbot.proto.types import IfName
 
 log = logging.getLogger("awgbot.agent.slots")
 
-ACCEPT_S: Final = 1.0                   # с — шаг ожидания соединения (остановка видна не позже)
 STOP_STEP_S: Final = 0.1                # с — шаг ожидания потоков соединений на остановке
 FIRST_LINE_S: Final = envelope.FIRST_LINE_S
 CONN_MAX: Final = 64
@@ -91,29 +94,25 @@ class Server:
 
     # ── долгая задача ────────────────────────────────────────────────────────
     def run(self, stop: threading.Event) -> None:
+        """Долгая задача; кончается по `stop` и побудке `poke` (её `Task.wake`: ядро зовёт её после `stop`)."""
         self._stop = stop
-        done = threading.Event()
-        # слово «сверь состав» и остановка будят одно ожидание: задача не просыпается по часам
-        threading.Thread(target=self._relay_stop, args=(stop, done), name="slots-listen-stop", daemon=True).start()
         record.reset(self._ctx)
         self._calls.start()
         try:
-            while not stop.is_set():
+            while True:
+                # слово «сверь состав» и остановка будят одно ожидание: задача не просыпается по часам; `stop`
+                # проверяется после сброса побудки — побудка, пришедшая между проверкой и сбросом, не теряется
                 self._wake.clear()
+                if stop.is_set():
+                    return
                 self._reconcile()
                 self._wake.wait()
         finally:
-            done.set()
             self._shutdown()
 
-    def _relay_stop(self, stop: threading.Event, done: threading.Event) -> None:
-        while not done.is_set():
-            if stop.wait(ACCEPT_S):
-                self._wake.set()
-                return
-
     def poke(self) -> None:
-        """Сверить состав слушателей (задача сделает это сразу; задача не идёт — ничего)."""
+        """Сверить состав слушателей (задача сделает это сразу; задача не идёт — ничего); после `stop` — побудка
+        задачи на остановку."""
         self._wake.set()
 
     def listening(self) -> list[Key]:
@@ -200,7 +199,7 @@ class Server:
                 if self._listeners.get(key) is not lis:
                     return
             try:
-                conn = lis.accept(ACCEPT_S)
+                conn = lis.accept(None)                   # будит соединение или закрытие слушателя
             except OSError as e:
                 self._say_once(f"accept:{key}", "канал — слушатель %s:%s: %s", key[0], key[1], e)
                 with self._lock:
@@ -383,7 +382,7 @@ class Server:
         # номер первого слова — начало счёта: повтор его же и всё, что не дальше, отсекает конверт
         if by == "join" and joined is not None:
             self._join_first(Sess(slot=joined, conn=conn, key=key, via=via, kind="join", live=ctx.live,
-                                  last_in=seq_of(got)), got, first)
+                                  last_in=envelope.seq_of(got)), got, first)
         elif row is not None:
             if self._barred(row):
                 # слот в сопряжении: ключ канала — из ключей токена, обычной сессии держателю токена нет
@@ -392,7 +391,7 @@ class Server:
                 conn.close()
                 return
             self._slot_first(Sess(slot=row.id, conn=conn, key=key, via=via, kind="slot", live=ctx.live,
-                                  last_in=seq_of(got)), row, got, first)
+                                  last_in=envelope.seq_of(got)), row, got, first)
 
     def _barred(self, row: SlotRow) -> bool:
         try:
@@ -486,5 +485,5 @@ class Server:
         join.run(ctx, self._reg, sess, hello, pairing)
 
 
-__all__ = ["ACCEPT_S", "CONN_MAX", "FIRST_LINE_S", "PENDING_MAX", "PENDING_PER_LINK", "RATE_BURST", "RATE_WINDOW_S", "STOP_STEP_S",
+__all__ = ["CONN_MAX", "FIRST_LINE_S", "PENDING_MAX", "PENDING_PER_LINK", "RATE_BURST", "RATE_WINDOW_S", "STOP_STEP_S",
            "STOP_WAIT_S", "Server"]

@@ -88,8 +88,9 @@ def jobs(ctx: Ctx, liveness: Callable[[], Moment | None]) -> tuple[Job, ...]:
             Job(REKEY_COMMIT, OnDemand(), rekey_commit, acts="host"))
 
 
-def tasks(listen: Callable[[threading.Event], None]) -> tuple[Task, ...]:
-    return (Task(CHANNEL, listen),)
+def tasks(listen: Callable[[threading.Event], None], wake: Callable[[], None]) -> tuple[Task, ...]:
+    """Слушатель канала ждёт своего слова, а не `stop`: остановка будит его побудкой задачи."""
+    return (Task(CHANNEL, listen, wake=wake),)
 
 
 __all__ = ["CHANNEL", "DELIVER", "DELIVER_WAKE", "DRIFT", "LANMAP", "LIVENESS", "LIVENESS_EVERY_S",

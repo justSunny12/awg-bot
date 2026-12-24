@@ -164,6 +164,17 @@ def unpack(key: bytes, line: bytes | str, *, last_seq: int | None = None, nonce:
     return data
 
 
+def seq_of(raw: Mapping[str, Json]) -> int:
+    """`seq` тела, принятого `unpack` (он число уже проверил тем же приведением): начало счёта повторов сессии."""
+    got = raw.get("seq")
+    if isinstance(got, bool) or not isinstance(got, (int, str)):
+        return 0
+    try:
+        return int(got or 0)
+    except ValueError:
+        return 0
+
+
 def split(blob: str, size: int = CHUNK) -> list[str]:
     """Длинное поле тела — частями не длиннее `size` знаков, не больше `MAX_CHUNKS` (больше —
     `ValueError`): так режутся фиды для шлюза (`lists_part`)."""

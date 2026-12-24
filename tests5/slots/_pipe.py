@@ -30,8 +30,8 @@ import threading
 import time
 from typing import Any, Callable, Final, Protocol
 
-from awgbot.agent.slots.channel.transport import TooLong
 from awgbot.agent.wire.gwchan import kinds
+from awgbot.agent.wire.sockconn import TooLong
 from tests5.kit import FakeClock
 
 from ._gw import Gw
@@ -397,9 +397,13 @@ class Runner:
             self.error = e
 
     def halt(self, timeout: float | None = None) -> bool:
-        """Остановка процесса: `stop` и ожидание не дольше `timeout` (по умолчанию — срок остановки ядра)."""
+        """Остановка процесса, как у ядра: `stop`, побудка задачи (`Task.wake`) и ожидание не дольше `timeout` (по
+        умолчанию — срок остановки ядра)."""
         from awgbot.agent.kernel.sched import TASK_STOP_S
         self.stop.set()
+        wake = getattr(self.task, "wake", None)
+        if wake is not None:
+            wake()
         self.thread.join(TASK_STOP_S if timeout is None else timeout)
         return not self.thread.is_alive()
 

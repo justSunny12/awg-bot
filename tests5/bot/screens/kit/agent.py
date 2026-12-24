@@ -102,6 +102,7 @@ class Body:
     stopped: bool = field(default=False, kw_only=True)
     _stop: threading.Event = field(default_factory=threading.Event, init=False, repr=False)
     _running: list[threading.Thread] = field(default_factory=list, init=False, repr=False)
+    _wakes: list[Callable[[], None]] = field(default_factory=list, init=False, repr=False)
 
     def api(self, module: str) -> Any:
         """Исполнитель модуля в процессе — для операций `@internal`, как их зовут такты и соседи."""
@@ -121,15 +122,19 @@ class Body:
         (имена задач пара называет общим перечнем, у каждой роли — свои)."""
         assert not self._running, "долгие задачи роли уже идут"
         self._stop = threading.Event()
-        self._running = [threading.Thread(target=t.run, args=(self._stop,), name=t.name, daemon=True)
-                         for m in self.rig.assembled.modules for t in m.tasks if t.name in names]
+        tasks = [t for m in self.rig.assembled.modules for t in m.tasks if t.name in names]
+        self._wakes = [t.wake for t in tasks if t.wake is not None]
+        self._running = [threading.Thread(target=t.run, args=(self._stop,), name=t.name, daemon=True) for t in tasks]
         for t in self._running:
             t.start()
         return [t.name for t in self._running]
 
     def halt(self) -> list[str]:
-        """Остановить долгие задачи; ответ — имена тех, что не кончились за `STOP_S`."""
+        """Остановить долгие задачи, как ядро (`stop` и побудки задач); ответ — имена тех, что не кончились за
+        `STOP_S`."""
         self._stop.set()
+        for wake in self._wakes:
+            wake()
         for t in self._running:
             t.join(STOP_S)
         alive = [t.name for t in self._running if t.is_alive()]

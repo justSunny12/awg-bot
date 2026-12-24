@@ -28,6 +28,7 @@ import pytest
 from awgbot.agent.slots.channel import transport
 from tests5.slots import _pipe
 from awgbot.agent.slots.channel.transport import Listener, Tcp
+from awgbot.agent.wire.sockconn import SockConn
 
 from ._make import free_port, listening, until
 
@@ -102,7 +103,7 @@ def _rebind(opened: list[object], *, session: bool) -> None:
     if session:                                        # закрытие слушателя принятую сессию не трогает
         gw.sendall(b"alive\n")
         got = acc.got[0]
-        assert isinstance(got, transport.SockConn)
+        assert isinstance(got, SockConn)
         assert got.readline(64, 5) == b"alive\n", "принятая прежним слушателем сессия оборвалась"
     gw2 = socket.create_connection((ADDR, port), timeout=5)
     opened.append(gw2)

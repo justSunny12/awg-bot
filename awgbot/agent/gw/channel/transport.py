@@ -6,27 +6,21 @@ TCP-сокет из процесса агента (соединение откр
 за любым NAT; ответы сервера входят в туннель по `ct state established` — нового правила файервола не нужно), TCP
 keepalive ядра на сокете. Полуоткрытую обычную сессию после жёсткого отказа сервера раньше закрывает проба такта
 `watch`; сессию сопряжения проба не меряет, а своего срока у неё на шлюзе нет — без keepalive она висела бы днями. Тесты
-подставляют свой транспорт сборкой (`build(…, transport=…)`): соединение — `SockConn` над любым соединённым сокетом
-либо соединение в памяти; вторая сторона — у теста.
+подставляют свой транспорт сборкой (`build(…, transport=…)`): соединение — `wire.sockconn.SockConn` над любым
+соединённым сокетом либо соединение в памяти; вторая сторона — у теста.
 
-Все ожидания — сроками ввода-вывода (`select`), а не часами: клиент не спит. Закрытие соединения из другого потока
-(`close`) будит читающий поток сразу: сокет сначала `shutdown`, потом `close`; читающий видит конец.
+Соединение — `wire.sockconn.SockConn`, то же, что у слушателя сервера: ожидания — `select` без шага (клиент не спит
+и в простое не просыпается), срок чтения строки — по монотонным часам соединения, закрытие из другого потока
+(`close`) будит читающий поток сразу; читающий видит конец.
 """
 from __future__ import annotations
 
-import select
 import socket
-import threading
-from typing import Final, Protocol
+import time
+from typing import Protocol
 
 from awgbot.agent.wire import envelope
-
-POLL_S: Final = 1.0                     # ожидание без срока — шагами: закрытие видно не позже шага
-_CHUNK: Final = 65536
-
-
-class TooLong(Exception):
-    """Строка длиннее предела — дальше читать нечего: сессия закрывается."""
+from awgbot.agent.wire.sockconn import SockConn
 
 
 class Conn(Protocol):
@@ -34,7 +28,8 @@ class Conn(Protocol):
 
     def readline(self, limit: int, timeout_s: float | None) -> bytes | None:
         """Следующая строка с переводом строки. `b""` — соединение кончилось (в том числе закрыто `close`); `None` —
-        за `timeout_s` строки нет (`None` в сроке — ждать до строки или конца); длиннее `limit` — `TooLong`."""
+        за `timeout_s` строки нет (`None` в сроке — ждать до строки или конца); длиннее `limit` —
+        `wire.sockconn.TooLong`."""
         ...
 
     def write(self, data: bytes, timeout_s: float) -> bool:
@@ -52,91 +47,6 @@ class Transport(Protocol):
         ...
 
 
-class SockConn:
-    """`Conn` над соединённым сокетом: неблокирующий сокет, ожидания — `select`."""
-
-    def __init__(self, sock: socket.socket) -> None:
-        self._sock: Final = sock
-        self._buf = bytearray()
-        self._closed = threading.Event()
-        self._wlock: Final = threading.Lock()
-        sock.setblocking(False)
-
-    def readline(self, limit: int, timeout_s: float | None) -> bytes | None:
-        left = timeout_s
-        while True:
-            nl = self._buf.find(b"\n")
-            if nl >= 0:
-                line = bytes(self._buf[:nl + 1])
-                del self._buf[:nl + 1]
-                if len(line) > limit:
-                    raise TooLong()
-                return line
-            if len(self._buf) > limit:
-                raise TooLong()
-            if self._closed.is_set():
-                return b""
-            step = POLL_S if left is None else min(POLL_S, max(left, 0.0))
-            try:
-                ready, _, _ = select.select([self._sock], [], [], step)
-            except (OSError, ValueError):
-                return b""
-            if not ready:
-                if left is not None:
-                    left -= step
-                    if left <= 0:
-                        return None
-                continue
-            try:
-                got = self._sock.recv(_CHUNK)
-            except BlockingIOError:
-                continue
-            except OSError:
-                return b""
-            if not got:
-                return b""
-            self._buf += got
-
-    def write(self, data: bytes, timeout_s: float) -> bool:
-        with self._wlock:
-            view = memoryview(data)
-            left = float(timeout_s)
-            while view:
-                if self._closed.is_set():
-                    return False
-                step = min(POLL_S, left)
-                try:
-                    _, ready, _ = select.select([], [self._sock], [], step)
-                except (OSError, ValueError):
-                    return False
-                if not ready:
-                    left -= step
-                    if left <= 0:
-                        return False
-                    continue
-                try:
-                    sent = self._sock.send(view)
-                except BlockingIOError:
-                    continue
-                except OSError:
-                    return False
-                view = view[sent:]
-            return True
-
-    def close(self) -> None:
-        if self._closed.is_set():
-            return
-        self._closed.set()
-        try:
-            self._sock.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
-        try:
-            self._sock.close()
-        except OSError:
-            pass
-
-
 class Tcp:
     """Транспорт по умолчанию: TCP из процесса агента, IPv4, срок соединения — аргументом."""
 
@@ -145,11 +55,11 @@ class Tcp:
         try:
             sock.settimeout(float(timeout_s))
             sock.connect((addr, int(port)))
+            envelope.tcp_keepalive(sock)
+            return SockConn(sock, clock=time.monotonic)
         except OSError:
             sock.close()
             raise
-        envelope.tcp_keepalive(sock)
-        return SockConn(sock)
 
 
-__all__ = ["Conn", "POLL_S", "SockConn", "Tcp", "TooLong", "Transport"]
+__all__ = ["Conn", "Tcp", "Transport"]

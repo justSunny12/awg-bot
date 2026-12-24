@@ -51,8 +51,9 @@ from awgbot.agent.gw.channel._ctx import Ctx
 from awgbot.agent.gw.channel.inbound import Inbound
 from awgbot.agent.gw.channel.model import SESSION_PAUSES_S
 from awgbot.agent.gw.channel.session import LINE_LIMIT, SEND_S
-from awgbot.agent.gw.channel.transport import Conn, TooLong
+from awgbot.agent.gw.channel.transport import Conn
 from awgbot.agent.wire import envelope
+from awgbot.agent.wire.sockconn import TooLong
 from awgbot.agent.wire.gwchan import kinds, wgconf
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.link import DEFAULT_PORT

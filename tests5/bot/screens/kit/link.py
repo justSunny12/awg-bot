@@ -18,12 +18,13 @@ import os
 import select
 import socket
 import stat
-import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
 from awgbot.agent.gw.channel import transport as gw_transport
 from awgbot.agent.slots.channel import transport as srv_transport
+from awgbot.agent.wire.sockconn import SockConn, Wake
 
 DIALED = ".dialed"                   # журнал набора шлюзов: строка «адрес порт» на каждое соединение
 
@@ -35,57 +36,50 @@ def other(addr: str) -> str:
 
 
 class _Listener:
-    """Слушатель сервера на файле адреса линка. Закрытие будит ждущий `accept` сразу — через свою пару сокетов:
-    закрытый из другого потока слушающий сокет `select` будит не везде (Linux ждёт до срока)."""
+    """Слушатель сервера на файле адреса линка. Закрытие будит ждущий `accept` сразу — побудкой соединений канала
+    (`wire.sockconn.Wake`): закрытый из другого потока слушающий сокет `select` будит не везде (Linux ждёт до срока),
+    а сторону пары, на которой поток ещё стоит в `select`, закрывать нельзя."""
 
     def __init__(self, sock: socket.socket, path: Path, addr: str) -> None:
         self._sock = sock
         self._path = path
         self._addr = addr
         self._ino = os.stat(path).st_ino
-        self._wake_r, self._wake_w = socket.socketpair()
-        self._closed = threading.Event()
-        self._lock = threading.Lock()
+        self._wake = Wake()
 
-    def accept(self, timeout_s: float) -> srv_transport.Conn | None:
-        if self._closed.is_set():
-            return None
-        try:
-            ready, _, _ = select.select([self._sock, self._wake_r], [], [], timeout_s)
-        except (OSError, ValueError):
-            return None
-        if self._closed.is_set() or self._sock not in ready:
+    def accept(self, timeout_s: float | None) -> srv_transport.Conn | None:
+        with self._wake.held() as wake:
+            if wake is None:
+                return None
+            try:
+                ready, _, _ = select.select([self._sock, wake], [], [], timeout_s)
+            except (OSError, ValueError):
+                return None
+        if self._wake.fired or self._sock not in ready:
             return None
         try:
             sock, _ = self._sock.accept()
         except (BlockingIOError, InterruptedError):
             return None
         except OSError as e:
-            if e.errno in (errno.EBADF, errno.EINVAL) or self._closed.is_set():
+            if e.errno in (errno.EBADF, errno.EINVAL) or self._wake.fired:
                 return None
             raise
-        return srv_transport.SockConn(sock, local=self._addr, peer=other(self._addr))
+        return SockConn(sock, clock=time.monotonic, local=self._addr, peer=other(self._addr))
 
     def close(self) -> None:
-        with self._lock:
-            if self._closed.is_set():
-                return
-            self._closed.set()
-        try:
-            self._wake_w.send(b"x")
-        except OSError:
-            pass
+        if not self._wake.fire():
+            return
         # файл снимается, только если это всё ещё наш сокет: после снятия адрес мог занять другой слушатель
         try:
             if os.stat(self._path).st_ino == self._ino:
                 os.unlink(self._path)
         except FileNotFoundError:
             pass
-        for s in (self._sock, self._wake_w, self._wake_r):
-            try:
-                s.close()
-            except OSError:
-                pass
+        try:
+            self._sock.close()
+        except OSError:
+            pass
 
 
 @dataclass(frozen=True)
@@ -127,7 +121,7 @@ class LinkDir:
         except OSError:
             sock.close()
             raise
-        return gw_transport.SockConn(sock)
+        return SockConn(sock, clock=time.monotonic)
 
     def listening(self) -> list[tuple[str, int]]:
         """Адреса и порты, которые сейчас слушают, по порядку."""

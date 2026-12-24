@@ -4,32 +4,26 @@
 канала, `Listener.accept(timeout_s)` — следующее соединение, `Conn` — строки конверта GL1 в обе стороны. Исполнение
 по умолчанию — `Tcp`: TCP-сокет на адресе своего линка, порт выше 1024, пространство хоста (сокет такого слушателя
 процесс агента открывает сам — это не назначение службы хоста). Тесты подставляют свой транспорт сборкой части
-(`channel.Part(ctx, transport=…)`, в сборке модуля — аргумент `transport`): соединение — `SockConn` над любым
-соединённым сокетом (например, одной стороной `socket.socketpair()`), вторая сторона — у теста.
+(`channel.Part(ctx, transport=…)`, в сборке модуля — аргумент `transport`): соединение — `wire.sockconn.SockConn`
+над любым соединённым сокетом (например, одной стороной `socket.socketpair()`), вторая сторона — у теста.
 
-Все ожидания — сроками ввода-вывода (`select`): слушатель не спит; срок чтения строки сверяется с монотонными
-часами соединения (`clock`, по умолчанию `time.monotonic`) на каждом шаге — и при данных, и без них. Закрытие соединения из другого
-потока (`close`) будит читающий поток сразу: сокет сначала `shutdown`, потом `close`; читающий видит конец. Так же
-закрывается слушатель: адрес свободен для нового слушателя сразу после `close`, даже пока поток приёма ещё в `select`.
+Все ожидания — `select` без шага: слушатель не спит и в простое не просыпается. Соединение — `wire.sockconn.SockConn`
+(срок чтения строки — по монотонным часам соединения, закрытие из другого потока будит читающий поток сразу). Так же
+закрывается слушатель: побудка (`wire.sockconn.Wake`) будит поток приёма, адрес свободен для нового слушателя сразу
+после `close`, даже пока поток приёма ещё в `select`.
 """
 from __future__ import annotations
 
 import errno
 import select
 import socket
-import threading
 import time
-from typing import Callable, Final, Protocol
+from typing import Final, Protocol
 
 from awgbot.agent.wire import envelope
+from awgbot.agent.wire.sockconn import SockConn, Wake
 
 BACKLOG: Final = 16                     # очередь соединений слушателя на адресе линка
-POLL_S: Final = 1.0                     # ожидание без срока — шагами: закрытие видно не позже шага
-_CHUNK: Final = 65536
-
-
-class TooLong(Exception):
-    """Строка длиннее предела — дальше читать нечего: сессия закрывается."""
 
 
 class Conn(Protocol):
@@ -40,7 +34,7 @@ class Conn(Protocol):
 
     def readline(self, limit: int, timeout_s: float | None) -> bytes | None:
         """Следующая строка с переводом строки. `b""` — соединение кончилось; `None` — за `timeout_s` строки нет
-        (`None` в сроке — ждать до строки или конца); длиннее `limit` — `TooLong`."""
+        (`None` в сроке — ждать до строки или конца); длиннее `limit` — `wire.sockconn.TooLong`."""
         ...
 
     def write(self, data: bytes, timeout_s: float) -> bool:
@@ -53,11 +47,14 @@ class Conn(Protocol):
 
 
 class Listener(Protocol):
-    def accept(self, timeout_s: float) -> Conn | None:
-        """Следующее соединение; `None` — за срок никого."""
+    def accept(self, timeout_s: float | None) -> Conn | None:
+        """Следующее соединение; `None` — за срок никого или слушатель закрыт (`None` в сроке — ждать до соединения
+        или закрытия)."""
         ...
 
-    def close(self) -> None: ...
+    def close(self) -> None:
+        """Закрыть (идемпотентно); поток в `accept` получает `None` сразу."""
+        ...
 
 
 class Transport(Protocol):
@@ -66,133 +63,47 @@ class Transport(Protocol):
         ...
 
 
-class SockConn:
-    """`Conn` над соединённым сокетом: неблокирующий сокет, ожидания — `select`."""
-
-    def __init__(self, sock: socket.socket, *, local: str, peer: str,
-                 clock: Callable[[], float] = time.monotonic) -> None:
-        self.local = local
-        self.peer = peer
-        self._clock: Final = clock
-        self._sock: Final = sock
-        self._buf = bytearray()
-        self._closed = threading.Event()
-        self._wlock: Final = threading.Lock()
-        sock.setblocking(False)
-
-    def readline(self, limit: int, timeout_s: float | None) -> bytes | None:
-        # срок — по часам, а не по пустым ожиданиям: соединение, капающее по байту без перевода строки, иначе
-        # жило бы до предела длины строки
-        deadline = None if timeout_s is None else self._clock() + timeout_s
-        while True:
-            nl = self._buf.find(b"\n")
-            if nl >= 0:
-                line = bytes(self._buf[:nl + 1])
-                del self._buf[:nl + 1]
-                if len(line) > limit:
-                    raise TooLong()
-                return line
-            if len(self._buf) > limit:
-                raise TooLong()
-            if self._closed.is_set():
-                return b""
-            left = None if deadline is None else deadline - self._clock()
-            if left is not None and left <= 0:
-                return None
-            step = POLL_S if left is None else min(POLL_S, left)
-            try:
-                ready, _, _ = select.select([self._sock], [], [], step)
-            except (OSError, ValueError):
-                return b""
-            if not ready:
-                continue
-            try:
-                got = self._sock.recv(_CHUNK)
-            except BlockingIOError:
-                continue
-            except OSError:
-                return b""
-            if not got:
-                return b""
-            self._buf += got
-
-    def write(self, data: bytes, timeout_s: float) -> bool:
-        with self._wlock:
-            view = memoryview(data)
-            left = float(timeout_s)
-            while view:
-                if self._closed.is_set():
-                    return False
-                step = min(POLL_S, left)
-                try:
-                    _, ready, _ = select.select([], [self._sock], [], step)
-                except (OSError, ValueError):
-                    return False
-                if not ready:
-                    left -= step
-                    if left <= 0:
-                        return False
-                    continue
-                try:
-                    sent = self._sock.send(view)
-                except BlockingIOError:
-                    continue
-                except OSError:
-                    return False
-                view = view[sent:]
-            return True
-
-    def close(self) -> None:
-        if self._closed.is_set():
-            return
-        self._closed.set()
-        try:
-            self._sock.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
-        try:
-            self._sock.close()
-        except OSError:
-            pass
-
-
 class _TcpListener:
     def __init__(self, sock: socket.socket) -> None:
         self._sock: Final = sock
-        self._closed = threading.Event()
+        self._wake: Final = Wake()
 
-    def accept(self, timeout_s: float) -> Conn | None:
-        if self._closed.is_set():
-            return None
-        try:
-            ready, _, _ = select.select([self._sock], [], [], timeout_s)
-        except (OSError, ValueError):
-            return None
-        if not ready:
+    def accept(self, timeout_s: float | None) -> Conn | None:
+        with self._wake.held() as wake:
+            if wake is None:
+                return None
+            try:
+                ready, _, _ = select.select([self._sock, wake], [], [], timeout_s)
+            except (OSError, ValueError):
+                return None
+        if self._wake.fired or self._sock not in ready:
             return None
         try:
             sock, peer = self._sock.accept()
         except (BlockingIOError, InterruptedError):
             return None
         except OSError as e:
-            if e.errno in (errno.EBADF, errno.EINVAL) or self._closed.is_set():
+            if e.errno in (errno.EBADF, errno.EINVAL) or self._wake.fired:
                 return None
             raise
-        local = sock.getsockname()
-        envelope.tcp_keepalive(sock)
-        return SockConn(sock, local=str(local[0]), peer=str(peer[0]))
+        try:
+            local = sock.getsockname()
+            envelope.tcp_keepalive(sock)
+            return SockConn(sock, clock=time.monotonic, local=str(local[0]), peer=str(peer[0]))
+        except OSError:
+            sock.close()                                  # побудка соединения не создана — сокет не остаётся висеть
+            raise
 
     def close(self) -> None:
-        # Сначала `shutdown`: поток приёма сидит в `select` по этому сокету, а ядро Linux держит файл сокета,
-        # пока `select` не вернётся (до шага приёма), — один `close` оставлял сокет в LISTEN, и новый слушатель на
-        # тот же адрес (слот сняли и сразу выдали снова) получал `EADDRINUSE` до следующей сверки состава.
-        # `shutdown` снимает LISTEN сразу, кто бы ни держал файл, и будит `select`; на macOS у слушающего сокета он
-        # отказывает (не соединён) — там адрес освобождает сам `close`.
+        # Поток приёма будит побудка: `shutdown` будит `select` только на Linux. `shutdown` всё равно нужен: поток
+        # приёма сидит в `select` по этому сокету, а ядро Linux держит файл сокета, пока `select` не вернётся, — один
+        # `close` оставлял сокет в LISTEN, и новый слушатель на тот же адрес (слот сняли и сразу выдали снова)
+        # получал `EADDRINUSE` до следующей сверки состава. `shutdown` снимает LISTEN сразу, кто бы ни держал файл; на
+        # macOS у слушающего сокета он отказывает (не соединён) — там адрес освобождает сам `close`.
         # Повторный вызов — ничего: `shutdown` берёт номер дескриптора, и второй вызов из другого потока мог бы
         # попасть в тот же номер, уже отданный новому слушателю на этом адресе.
-        if self._closed.is_set():
+        if not self._wake.fire():
             return
-        self._closed.set()
         try:
             self._sock.shutdown(socket.SHUT_RDWR)
         except OSError:
@@ -216,10 +127,10 @@ class Tcp:
             sock.bind((addr, int(port)))
             sock.listen(BACKLOG)
             sock.setblocking(False)
+            return _TcpListener(sock)
         except OSError:
             sock.close()
             raise
-        return _TcpListener(sock)
 
 
-__all__ = ["BACKLOG", "Conn", "Listener", "POLL_S", "SockConn", "Tcp", "TooLong", "Transport"]
+__all__ = ["BACKLOG", "Conn", "Listener", "Tcp", "Transport"]

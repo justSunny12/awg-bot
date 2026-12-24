@@ -19,24 +19,14 @@ from awgbot.agent.gw.channel import server as server_mod
 from awgbot.agent.gw.channel._ctx import WATCH_JOB, Ctx
 from awgbot.agent.gw.channel.model import Server
 from awgbot.agent.gw.channel.session import LINE_LIMIT, Sess, handle
-from awgbot.agent.gw.channel.transport import Conn, TooLong
+from awgbot.agent.gw.channel.transport import Conn
 from awgbot.agent.wire import envelope
+from awgbot.agent.wire.sockconn import TooLong
 from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.kinds import First, Json, Message
 from awgbot.proto import release as own_release
 
 log = logging.getLogger("awgbot.agent.gw.channel")
-
-
-def seq_of(raw: Mapping[str, Json]) -> int:
-    """`seq` принятого тела (конверт его уже проверил тем же приведением)."""
-    got = raw.get("seq")
-    if isinstance(got, bool) or not isinstance(got, (int, str)):
-        return 0
-    try:
-        return int(got or 0)
-    except ValueError:
-        return 0
 
 
 class Inbound:
@@ -70,7 +60,7 @@ class Inbound:
         if pairing and not joining:
             log.warning("канал линка: сервер ответил сопряжением на обычное приветствие — разрыв")
             return False
-        sess = Sess(conn=conn, key=key, cn=cn, sn=sn, last_in=seq_of(raw), joining=pairing, now=self._ctx.now,
+        sess = Sess(conn=conn, key=key, cn=cn, sn=sn, last_in=envelope.seq_of(raw), joining=pairing, now=self._ctx.now,
                     account=lambda rx, tx: self._ctx.live.account(rx=rx, tx=tx),
                     flush=lambda s: push.flush(self._ctx, s))
         self._session(sess, msg, table)
@@ -188,7 +178,7 @@ class Inbound:
             except envelope.EnvelopeError as e:
                 log.warning("канал линка: слово с сервера отвергнуто — %s", e.code)
                 return False
-            sess.last_in = seq_of(raw)
+            sess.last_in = envelope.seq_of(raw)
             ctx.live.heard = ctx.monotonic()              # только после конверта: чужая строка жизнь не доказывает
             self._take(sess, table, raw)
         return False
@@ -254,4 +244,4 @@ class Inbound:
         log.info("канал линка: сессия с сервером закрыта")
 
 
-__all__ = ["Inbound", "seq_of"]
+__all__ = ["Inbound"]

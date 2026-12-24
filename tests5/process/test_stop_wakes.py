@@ -1,5 +1,6 @@
 """Остановка процесса агента и вызов в полёте: остановка будит ожидание до срока, пул исполнителя после неё
-без потоков, мост при закрытом цикле отказывает сразу, выход процесса ждёт потоки не дольше своего предела.
+без потоков, мост при закрытом цикле отказывает по шагу-страховке, а не по сроку вызова, выход процесса ждёт
+потоки не дольше своего предела.
 
 Цена ошибки: вызов, ждущий ответа бота до минуты, держит выход процесса — интерпретатор ждёт поток исполнителя,
 и systemd добивает агента по сроку остановки юнита (обновление, откат и сторож висят до SIGKILL).
@@ -13,6 +14,7 @@ import time
 from awgbot.agent import main as agent_main
 from awgbot.agent.kernel.wiring import Halt
 from awgbot.proto.errors import RemoteError
+from awgbot.proto.transport import bridge as bridge_mod
 from awgbot.proto.transport.bridge import Bridge
 from awgbot.proto.workers import Workers
 
@@ -79,7 +81,10 @@ class _Never:
         return self._never()
 
 
-def test_a_call_waiting_on_a_loop_closed_under_it_is_unavailable_at_once_not_at_its_term():
+def test_a_call_waiting_on_a_loop_closed_under_it_is_unavailable_at_the_safety_step_not_at_its_term(monkeypatch):
+    """Цикл закрыт, не начав вызова: исхода у вызова нет, и ждущего ловит шаг-страховка моста, а не срок вызова
+    (шаг здесь короче — тест не ждёт его настоящих секунд)."""
+    monkeypatch.setattr(bridge_mod, "CLOSED_STEP_S", 0.05)
     loop = asyncio.new_event_loop()
     bridge = Bridge(_Never(), loop, via="bot")           # type: ignore[arg-type]
     got: list[BaseException] = []

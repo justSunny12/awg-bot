@@ -94,7 +94,7 @@ class Sess:
     # ── чтение ───────────────────────────────────────────────────────────────
     def recv(self, timeout_s: float | None) -> dict[str, Json] | None:
         """Следующее слово шлюза телом конверта (подпись нонсом сервера, `seq` растёт). `None` — за срок ничего;
-        конец — `Ended`; строка не принята — `envelope.EnvelopeError`; длиннее предела — `transport.TooLong`."""
+        конец — `Ended`; строка не принята — `envelope.EnvelopeError`; длиннее предела — `wire.sockconn.TooLong`."""
         if not self.alive:
             raise Ended()
         line = self.conn.readline(LINE_LIMIT, timeout_s)
@@ -104,23 +104,8 @@ class Sess:
             raise Ended()
         self.live.channel_add(self.slot, rx=len(line))
         raw = envelope.unpack(self.key, line, last_seq=self.last_in, nonce=self.sn)
-        self.last_in = _seq_of(raw)
+        self.last_in = envelope.seq_of(raw)
         return raw
 
 
-def _seq_of(raw: Mapping[str, Json]) -> int:
-    got = raw.get("seq")
-    if isinstance(got, bool) or not isinstance(got, (int, str)):
-        return 0
-    try:
-        return int(got or 0)                             # конверт число уже проверил тем же приведением
-    except ValueError:
-        return 0
-
-
-def seq_of(raw: Mapping[str, Json]) -> int:
-    """`seq` принятого тела (конверт его уже проверил)."""
-    return _seq_of(raw)
-
-
-__all__ = ["Ended", "LINE_LIMIT", "SEND_S", "Sess", "SessKind", "seq_of"]
+__all__ = ["Ended", "LINE_LIMIT", "SEND_S", "Sess", "SessKind"]

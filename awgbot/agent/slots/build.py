@@ -26,10 +26,11 @@
   (`_net.Dns()`); тестам — по протоколу `_net.Names` (`resolve(name) -> list[str]`, не ответил — `OSError`);
 - `transport` — откуда слушатель канала берёт соединения (`channel.transport.Transport`); без умолчания, как и
   `names`: сборка роли называет TCP на адресах линков (`channel.transport.Tcp()`). Тест подаёт соединение своим транспортом: `listen(addr, port)` —
-  слушатель с `accept(timeout_s)`, соединение — `channel.transport.Conn` (`local`, `peer`, `readline`, `write`,
-  `close`; срок `readline` транспорт вправе считать своими часами — тестовый транспорт в памяти считает его
-  по `monotonic` сборки); задачу `slots.channel` (`Built.tasks`) тест запускает сам — `run(stop)` в своём
-  потоке (пример — докстрока `channel/__init__.py`).
+  слушатель с `accept(timeout_s)` (`None` — без срока, до соединения или закрытия), соединение —
+  `channel.transport.Conn` (`local`, `peer`, `readline`, `write`, `close`; срок `readline` транспорт вправе считать
+  своими часами — тестовый транспорт в памяти считает его по `monotonic` сборки); задачу `slots.channel`
+  (`Built.tasks`) тест запускает сам — `run(stop)` в своём потоке, остановка — `stop` и побудка задачи `wake`
+  (пример — докстрока `channel/__init__.py`).
 Из `base`: ядро (таблица `store/schema.py`, состояние `st_slots`), часы, настройки `model.SETTINGS`, выпуск событий `events.EMITS`, роль.
 
 Модуль объявляет ядру: такт `slots.links` (основа, `starts.py`) и такты и задачу канала (`ChannelPart.jobs`,

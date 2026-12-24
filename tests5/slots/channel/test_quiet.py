@@ -14,7 +14,7 @@ import threading
 
 from awgbot.agent.kernel.errors import WriteBusy
 from awgbot.agent.slots.channel import record
-from awgbot.agent.slots.channel.transport import SockConn, TooLong
+from awgbot.agent.wire.sockconn import SockConn, TooLong
 from tests5.wire.gwchan import _make as words
 
 from ._make import again, until

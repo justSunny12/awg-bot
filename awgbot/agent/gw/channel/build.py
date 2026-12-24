@@ -21,7 +21,7 @@
   задаче (попытка подключения не идёт);
 - `transport` — шов соединения (`transport.Transport`: `connect(addr, port, timeout_s) -> Conn`, отказ — `OSError`;
   `Conn` — `readline(limit, timeout_s)` (`b""` — конец, `None` — за срок строки нет, длиннее `limit` —
-  `transport.TooLong`), `write(data, timeout_s) -> bool`, `close()` — будит читающий поток, тот видит конец); не
+  `wire.sockconn.TooLong`), `write(data, timeout_s) -> bool`, `close()` — будит читающий поток, тот видит конец); не
   назван — TCP (`transport.Tcp`). Срок `readline` первой строки клиент сверяет по `monotonic` (транспорт в памяти
   вправе считать срок по тем же часам); дальше клиент читает без срока, до строки или конца;
 - `monotonic` — монотонные часы: срок первой строки сервера (`envelope.FIRST_LINE_S`), «конфига линка нет с»

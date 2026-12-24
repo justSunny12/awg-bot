@@ -14,10 +14,11 @@
 **Как тест подаёт соединение слушателю.** Транспорт — аргумент сборки (`slots.build.build(…, transport=…)`, части —
 `Part(ctx, transport=…)`): объект с `listen(addr, port) -> Listener`, у `Listener` — `accept(timeout_s) -> Conn |
 None` и `close()`. Соединение — `transport.Conn`: `local` (адрес сервера в /30), `peer` (адрес шлюза), `readline`,
-`write`, `close`; годится `transport.SockConn` над одной стороной `socket.socketpair()` либо соединение в памяти.
-Вторая сторона — у теста: он пишет строки GL1 шлюза и читает ответы сервера (провод — `agent/wire`). Задачу
-слушателя тест запускает сам: `Built.tasks` — `Task("slots.channel", run)`, `run(stop)` в своём потоке; остановка —
-`stop.set()`. Срок первого слова считается монотонными часами сборки (`monotonic`).
+`write`, `close`; годится `wire.sockconn.SockConn` над одной стороной `socket.socketpair()` либо соединение в
+памяти. Вторая сторона — у теста: он пишет строки GL1 шлюза и читает ответы сервера (провод — `agent/wire`). Задачу
+слушателя тест запускает сам: `Built.tasks` — `Task("slots.channel", run, wake=…)`, `run(stop)` в своём потоке;
+остановка — `stop.set()` и побудка задачи `wake()`, как у ядра. Срок первого слова считается монотонными часами
+сборки (`monotonic`).
 
 Слушатель сверяет состав адресов на старте задачи, каждым тактом живости, при `drop` и по `relisten` (как в 4.2.0:
 старт, такт живости, ход сопряжения); адрес, на котором слушателя ещё нет, ждёт следующей сверки.
@@ -161,7 +162,7 @@ class Part:
         return slot_jobs.jobs(self._ctx, self.liveness)
 
     def tasks(self) -> tuple[Task, ...]:
-        return slot_jobs.tasks(self._server.run)
+        return slot_jobs.tasks(self._server.run, self._server.poke)
 
     # ── такт живости ─────────────────────────────────────────────────────────
     def liveness(self) -> Moment | None:

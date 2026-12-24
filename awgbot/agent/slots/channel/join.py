@@ -22,9 +22,9 @@ from awgbot.agent.slots._ports_join import Pairing
 from awgbot.agent.slots.channel.inbound import emit
 from awgbot.agent.slots.channel.registry import Registry
 from awgbot.agent.slots.channel.session import Ended, Sess
-from awgbot.agent.slots.channel.transport import TooLong
 from awgbot.agent.slots.model import SlotId
 from awgbot.agent.wire import envelope
+from awgbot.agent.wire.sockconn import TooLong
 from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.kinds import Message
 from awgbot.proto.types import Addr4

@@ -16,9 +16,9 @@ import time
 
 import pytest
 
-from awgbot.agent.slots.channel import transport as srv_transport
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.updates import api as updates_api
+from awgbot.agent.wire.sockconn import SockConn
 from tests5.bot._chat import BOT_ID
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_admin as WA
@@ -33,7 +33,7 @@ LINK_SRV = "10.9.0.1"                  # адрес сервера в /30 лин
 
 def test_the_server_side_connection_is_the_seam_of_the_slot_listener():
     a, b = socket.socketpair()
-    conn = srv_transport.SockConn(a, local=LINK_SRV, peer="10.9.0.2")
+    conn = SockConn(a, clock=time.monotonic, local=LINK_SRV, peer="10.9.0.2")
     try:
         assert isinstance(conn.local, str)
     finally:

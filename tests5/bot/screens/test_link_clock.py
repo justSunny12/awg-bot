@@ -15,8 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.agent.gw.channel import transport as gw_transport
-from awgbot.agent.slots.channel import transport as srv_transport
+from awgbot.agent.wire.sockconn import SockConn
 from tests5.bot.screens.kit.clockfile import RoleClock, WorldClock
 from tests5.bot.screens.kit.link import LinkDir
 from tests5.kit.clock import T0
@@ -47,7 +46,7 @@ def test_a_listener_gives_a_connected_pair_with_link_addresses(link):
     lis = link.listen(LINK_SRV, PORT)
     gw = link.connect(LINK_SRV, PORT, 1.0)
     srv = lis.accept(1.0)
-    assert isinstance(gw, gw_transport.SockConn) and isinstance(srv, srv_transport.SockConn)
+    assert isinstance(gw, SockConn) and isinstance(srv, SockConn)
     assert (srv.local, srv.peer) == (LINK_SRV, LINK_GW)
     try:
         assert gw.write(b"hello\n", 1.0) and srv.readline(LIMIT, 1.0) == b"hello\n"
