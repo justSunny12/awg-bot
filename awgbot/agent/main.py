@@ -67,7 +67,7 @@ from awgbot.common import log as reqlog, timeouts
 from awgbot.common.clock import show_zone
 from awgbot.proto import hello
 from awgbot.proto.errors import RemoteError
-from awgbot.proto.transport.local import CLOSE_S
+from awgbot.proto.transport.local import CLOSE_S, UnixServer
 from awgbot.proto.transport.sync import SyncClient
 
 log = logging.getLogger("awgbot.agent")
@@ -75,6 +75,7 @@ log = logging.getLogger("awgbot.agent")
 # (TimeoutStopSec, 90 с), иначе процесс добил бы systemd; последние `TAIL_S` — шагам стека после начатой работы
 EXIT_WORK_S: Final = 80.0
 TAIL_S: Final = 10.0
+ANSWER_S: Final = 1.0                            # готовым ответам — дойти от потока до сокета
 
 ROLES: Final[tuple[Role, ...]] = ("server", "gateway")
 CORE_SOCK: Final = "/run/awg-core/core.sock"
@@ -356,7 +357,7 @@ async def serve(conf: Settings, stop: asyncio.Event, *, signalled: _Signal | Non
                                         path=conf.sock, group=conf.sock_gid, flight=core.flight)
         await listener.start()
         later.push_async_callback(lambda: listener.close(_left(halt, CLOSE_S)))
-        later.push_async_callback(_drain, halt, core.flight)
+        later.push_async_callback(_drain, halt, core.flight, listener)
         later.callback(halt.set)                         # и при отказе ниже: ждущие вызовы отвечают до закрытия
         log.info("агент слушает %s", conf.sock)
         failed |= await _steps(built, after_listen=True)
@@ -388,12 +389,15 @@ def _left(halt: Halt, limit: float) -> float:
     return max(0.0, min(limit, _end(halt) - time.monotonic()))
 
 
-async def _drain(halt: Halt, flight: Flight) -> None:
+async def _drain(halt: Halt, flight: Flight, listener: UnixServer) -> None:
     """Работа, начатая до остановки, дорабатывает — до конца остановки без `TAIL_S` (они — шагам стека после неё):
     служба хоста начатое доделает и без агента, а ответ клиенту и запись агента должны лечь до закрытия
-    соединений и базы. Новой работы к этому времени нет: вход закрыт остановкой, планировщик остановлен."""
+    соединений и базы. Новой работы к этому времени нет: вход закрыт остановкой, планировщик остановлен. Работа
+    кончается в потоке, раньше, чем её ответ записан: его запись ждёт слушатель (`settle`)."""
     if not await asyncio.to_thread(flight.settle, _end(halt) - TAIL_S - time.monotonic()):
         log.warning("остановка: начатая работа не кончилась за %.0f с", EXIT_WORK_S - TAIL_S)
+        return
+    await listener.settle(_left(halt, ANSWER_S))
 
 
 @dataclass

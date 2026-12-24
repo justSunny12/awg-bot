@@ -25,6 +25,7 @@ from awgbot.agent.kernel.host import HostClient
 from awgbot.agent.kernel.schedrun import Scheduler
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.local import connect_unix
+from awgbot.proto.transport.peer import Peer
 from tests5.process._agent import Journal, conf_of, host_reached
 from tests5.process.test_main_life import _cores
 from tests5.process.test_main_start import _up
@@ -67,9 +68,17 @@ async def _terminal(path: str) -> tuple[Any, asyncio.Task[None]]:
     return peer, reading
 
 
+@pytest.mark.parametrize("late", [0.0, 0.1], ids=["at_once", "the_answer_is_still_on_its_way"])
 async def test_a_host_call_in_flight_at_the_signal_answers_the_terminal_and_the_exit_follows(tmp_path, sockdir,
-                                                                                            monkeypatch):
+                                                                                            monkeypatch, late):
+    """`late` — работа в потоке уже кончилась, а ответ до сокета ещё не дошёл: остановка его не обгоняет."""
     journal = Journal(monkeypatch)
+    real = Peer._send
+
+    async def send(peer: Peer, *a: Any, **kw: Any) -> None:
+        await asyncio.sleep(late)
+        await real(peer, *a, **kw)
+    monkeypatch.setattr(Peer, "_send", send)
     unit = _held(monkeypatch, journal)
     conf = conf_of(tmp_path, sockdir, "server", bot_uid=OTHER)
     stop, task = await _up(conf, journal)

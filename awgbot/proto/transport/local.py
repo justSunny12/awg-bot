@@ -353,6 +353,14 @@ class UnixServer:
     def peers(self) -> tuple[Peer, ...]:
         return tuple(self._peers)
 
+    async def settle(self, limit: float) -> None:
+        """Дождаться, пока запросы, принятые к этому моменту, ответят и ответы лягут в сокеты, — не дольше `limit`
+        секунд; соединения и приём остаются. Для остановки, чья работа уже кончилась: от потока до сокета ответ идёт
+        ещё несколько шагов цикла, а `close` рвёт соединения сразу."""
+        working = [task for peer in self._peers for task in peer.tasks()]
+        if working:
+            await asyncio.wait(working, timeout=max(0.0, limit))
+
     async def close(self, limit: float = CLOSE_S) -> None:
         """Снять сокет и соединения; начатые исполнения ждутся не дольше `limit` секунд."""
         self._closing = True

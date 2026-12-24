@@ -41,6 +41,13 @@ class _Slow:
         return "DUMMY-answer"
 
 
+class _Listener:
+    """Слушатель без соединений: дожидаться записи ответов не у кого."""
+
+    async def settle(self, limit: float) -> None:
+        return None
+
+
 def _host(slow: _Slow) -> HostClient:
     return HostClient(lambda module, api, waiting: slow, lambda: None)
 
@@ -52,7 +59,7 @@ async def test_a_host_call_in_flight_is_awaited_by_the_stop_and_gets_its_answer(
     caller.start()
     assert await asyncio.to_thread(slow.inside.wait, LIMIT_S)
     halt.set()
-    drain = asyncio.ensure_future(agent_main._drain(halt, host.flight))
+    drain = asyncio.ensure_future(agent_main._drain(halt, host.flight, _Listener()))
     await asyncio.sleep(0.05)
     assert not drain.done(), "остановка не дождалась вызова службы хоста в полёте"
     slow.go.set()
@@ -70,7 +77,7 @@ async def test_a_host_call_past_the_exit_limit_is_left_with_a_warning(monkeypatc
     assert await asyncio.to_thread(slow.inside.wait, LIMIT_S)
     halt.set()
     with caplog.at_level(logging.WARNING, logger="awgbot.agent"):
-        await asyncio.wait_for(agent_main._drain(halt, host.flight), LIMIT_S)
+        await asyncio.wait_for(agent_main._drain(halt, host.flight, _Listener()), LIMIT_S)
     assert any(r.levelno == logging.WARNING for r in caplog.records)
     slow.go.set()
 
