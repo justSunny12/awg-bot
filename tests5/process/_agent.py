@@ -46,8 +46,10 @@ async def until(fact: Callable[[], bool], what: str = "факт") -> None:
 
 
 def watchers_alive() -> list[threading.Thread]:
-    """Живые потоки библиотеки наблюдателя файлов."""
-    return [t for t in threading.enumerate() if type(t).__module__.startswith("watchdog") and t.is_alive()]
+    """Живые потоки наблюдателя файлов: исполнитель и читатели каталогов. Поток `InotifyFD` (Linux) не в счёт: он
+    один на процесс, общий всем наблюдателям, и библиотека его не останавливает — слежение снимает читатель каталога."""
+    return [t for t in threading.enumerate()
+            if type(t).__module__.startswith("watchdog") and type(t).__name__ != "InotifyFD" and t.is_alive()]
 
 
 class Journal:
