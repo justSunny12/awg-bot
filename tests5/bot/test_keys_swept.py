@@ -12,10 +12,12 @@ from typing import Any
 import pytest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from awgbot.bot import media, show
+from awgbot.agent.configs.model import Config
+from awgbot.bot import issue, media, show
 from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav, open_store
 from tests5.bot._chat import telegram
+from tests5.bot.devices._gen import VPN
 
 CH = 7
 HERE = Place(CH)
@@ -63,6 +65,23 @@ async def test_the_key_leaves_with_the_menu_that_stood_under_it(db, leave):
     await leave(bot, tg, db, step)
     assert not tg.has(CH, key) and tg.has(CH, other), "прочее служебное ждёт выхода в меню"
     assert content.pop(db, HERE) == [other]
+
+
+@pytest.mark.parametrize("finisher", [KB, None], ids=["exit", "bare"])
+@pytest.mark.parametrize("kind", issue.KINDS)
+async def test_every_way_of_issuing_a_device_puts_the_key_on_the_books(db, kind, finisher):
+    """Ссылка, QR и файл — на учёте выданного с моментом отправки (по нему убирает ночь). С выходом это само меню и
+    уходит со следующим; без выхода меню приходит под ним, и уходит оно с меню после него."""
+    bot, tg = telegram()
+    cfg = Config(device=3, conf="[Interface]\nPrivateKey = DUMMY\n", vpn=VPN)  # type: ignore[arg-type]
+    sent = await issue.send(tg.says(CH), db, cfg, "Phone", kind, finisher=finisher)
+    moment = int(sent.date.timestamp())
+    assert content.issued(db, moment) == [(CH, sent.message_id)] and content.issued(db, moment - 1) == []
+    if finisher is None:
+        await show.send_menu_to(bot, db, HERE, "step", KB)
+        assert tg.has(CH, sent.message_id), "шаг под ключом сам его убрал"
+    await show.send_menu_to(bot, db, HERE, "main", KB)
+    assert not tg.has(CH, sent.message_id) and content.pop(db, HERE) == []
 
 
 async def _edited(tg: Any, db: Any, step: int, same: bool) -> None:
