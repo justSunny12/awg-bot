@@ -20,7 +20,7 @@ from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.local import UnixServer, connect_unix
 from tests5.kit.core import assembly
 from tests5.kit.core.system import FakeSystem
-from tests5.process._agent import Journal, conf_of, until, watchers_alive
+from tests5.process._agent import Journal, conf_of, until
 from tests5.process.test_listener import FakeUi
 from tests5.roles import _make
 
@@ -96,4 +96,4 @@ async def test_the_agent_process_comes_up_over_the_host_service(role, tmp_path, 
         assembly.close(core)
     agent.result()
     assert not os.path.lexists(conf.sock), "сокет агента остался после остановки"
-    assert not watchers_alive()
+    assert not _make.watchers_alive()

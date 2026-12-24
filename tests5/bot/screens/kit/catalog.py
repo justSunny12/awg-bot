@@ -107,12 +107,28 @@ def _path(name: str, section: str, folder: pathlib.Path, *, waiting: bool) -> pa
     return (folder / WAITING / name if waiting else folder / name) / f"{section}.txt"
 
 
+# Разбор файла эталонов роли — на процесс: модули снимков зовут `load` при импорте, по разу на снимок, и каждый
+# рабочий процесс прогона разбирал каталог роли (0,9 МБ) сотни раз. Память — только для эталонов дерева и только без
+# перезаписи (`AWG_UPDATE_SCREENS=1` пишет их в том же процессе): ключ — путь, время правки и размер файла, запись
+# (`_write`) память сбрасывает. Каталоги тестов (`folder=`) читаются с диска всегда.
+_PARSED: dict[tuple[str, int, int], Blocks] = {}
+
+
 def _read(path: pathlib.Path) -> Blocks:
-    return parse(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if not path.exists():
+        return {}
+    if updating() or not path.is_relative_to(HERE):
+        return parse(path.read_text(encoding="utf-8"))
+    st = path.stat()
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    if key not in _PARSED:
+        _PARSED[key] = parse(path.read_text(encoding="utf-8"))
+    return dict(_PARSED[key])                         # своя копия: зовущий вправе её менять
 
 
 def _write(path: pathlib.Path, blocks: Blocks) -> None:
     """Файл раздела; блоков не осталось — файла нет."""
+    _PARSED.clear()
     if blocks:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(dump(blocks), encoding="utf-8")

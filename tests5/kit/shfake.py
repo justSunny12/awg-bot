@@ -21,12 +21,14 @@ from __future__ import annotations
 
 import fcntl
 import fnmatch
-import hashlib
 import json
 import os
-import subprocess
 import sys
 import time
+
+# `hashlib` и `subprocess` — по месту: они нужны редким вызовам (отметка конфига `awg-quick`, `awg pubkey` не своего
+# ключа, обёртки `timeout` и `ip netns exec`), а программа запускается на каждый вызов подставной — импорт на
+# каждый запуск стоил трети его цены
 
 EPOCH = 1800000000                    # постоянные часы хоста: 15.01.2027 08:00 UTC
 CALLS_MAX = 3000
@@ -79,6 +81,7 @@ def _sha(ctx: Ctx, path: str) -> str:
     t = _text(path)
     if t is None:
         return "absent"
+    import hashlib
     return hashlib.sha256(ctx.norm(t).encode("utf-8")).hexdigest()[:16]
 
 
@@ -196,6 +199,7 @@ def b_awg(ctx, st, args, stdin):
         priv = (stdin or "").strip()
         if priv.startswith("DUMMYkey"):
             return 0, ("DUMMYpub" + priv[8:]) + "\n", ""
+        import hashlib
         h = hashlib.sha256(priv.encode("utf-8")).hexdigest()
         body = "DUMMYpub" + "".join(c for c in h if c.isalnum())
         return 0, body[:43] + "=\n", ""
@@ -445,6 +449,7 @@ def main() -> int:
     if inner is not None:
         if not inner:
             return 0
+        import subprocess
         return subprocess.run(inner, env=os.environ).returncode
     sys.stdout.write(out)
     sys.stderr.write(err)

@@ -72,11 +72,12 @@ def test_a_join_begun_while_the_marked_copy_is_written_keeps_the_mark(ready, mon
     ready.w.server_host = "vpn2.example.org"
     ready.st.tick("backups.event")
     ready.st.clock.shift(minutes=11)
-    joins_while_writing(ready, monkeypatch)
-    ready.st.tick("backups.event")
-    assert done(ready) == [] and len(copies(ready)) == 1, "копия по отметке посреди подключения снята"
-    assert ready.api.state().event_at is not None, "отметка снята копией, которой нет"
-    monkeypatch.undo()
+    # своя подмена снимается одна: `undo()` снял бы и подмены стенда и автофикстур (дешёвое растяжение ключа)
+    with monkeypatch.context() as m:
+        joins_while_writing(ready, m)
+        ready.st.tick("backups.event")
+        assert done(ready) == [] and len(copies(ready)) == 1, "копия по отметке посреди подключения снята"
+        assert ready.api.state().event_at is not None, "отметка снята копией, которой нет"
     ready.w.joins = []
     ready.st.clock.shift(minutes=5)
     ready.st.tick("backups.event")

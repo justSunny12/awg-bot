@@ -354,5 +354,15 @@ def run_task(task: Any) -> tuple[list[str], bool, bool]:
     return errors, looked, not t.is_alive()
 
 
+def watchers_alive() -> list[threading.Thread]:
+    """Живые потоки наблюдателя файлов: исполнитель и читатели каталогов. Поток `InotifyFD` (Linux) не в счёт: он
+    один на процесс, общий всем наблюдателям, и библиотека его не останавливает — слежение снимает читатель каталога;
+    первый в процессе наблюдатель заводит его навсегда, и проверка «потоков не прибавилось» без этого зависела бы от
+    порядка тестов."""
+    return [t for t in threading.enumerate()
+            if type(t).__module__.startswith("watchdog") and type(t).__name__ != "InotifyFD" and t.is_alive()]
+
+
 __all__ = ["Down", "Engine", "LIMIT_S", "Quiet", "ROLE_MODULES", "Rig", "Stop", "Watched", "assemble", "bind_calls",
-           "down_host", "executors", "handed", "place", "rank", "register", "run_task", "sample", "watch_owners"]
+           "down_host", "executors", "handed", "place", "rank", "register", "run_task", "sample", "watch_owners",
+           "watchers_alive"]

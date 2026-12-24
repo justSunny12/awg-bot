@@ -73,9 +73,9 @@ def test_the_keys_are_a_secret_answer_and_nothing_else_is():
         assert not {"private_key", "preshared_key"} & set(cls.__dataclass_fields__), f"{cls.__name__} несёт ключ"
 
 
-def test_there_is_no_lost_peer_removal_and_no_mask():
-    """Стёртый руками пир сервер возвращает сам: снятия записи «пир пропал» нет."""
-    assert "lost" not in OPS and "mask_put" not in OPS and "claimed" not in OPS and "donor" not in OPS
+def test_the_device_carries_no_block_or_routing_fields():
+    """Блокировка и маршрутизация устройства — у своих модулей, не поля записи. Вернувшуюся снятую операцию (`lost`,
+    `mask_put`, `claimed`, `donor`) ловят сверка исполнителя роли (`tests5/roles/test_server.py`) и проверка типов."""
     assert not {"blocked", "routing", "block_reason"} & set(devices_model.Device.__dataclass_fields__)
 
 

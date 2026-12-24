@@ -93,12 +93,6 @@ def test_the_profile_limit_tells_by_default():
     assert inspect.signature(traffic_api.Api.limit_profile_put).parameters["notify"].default is True
 
 
-def test_the_lifecycle_and_leaving_are_ports_not_operations():
-    """`device_leaving`, `profile_leaving` — исполнение портов нижних, а не операции модуля."""
-    assert not set(ops_of(traffic_api.Api, "traffic")) & {"device_born", "device_moved", "device_leaving",
-                                                          "profile_leaving", "month_reset_direct", "owner_limit"}
-
-
 def test_the_links_port_names_the_accounting_composition():
     methods = sorted(n for n, _ in inspect.getmembers(traffic_needs.Links, inspect.isfunction) if not n.startswith("_"))
     assert methods == ["rf_links", "rf_on", "subnets"]
@@ -134,8 +128,8 @@ def test_there_are_no_other_refusal_codes():
 
 
 def test_the_bonus_is_not_parsed_by_the_agent_on_request():
-    """Разбор ввода добавки — у клиента; значение проверяет запись настройки (`Built.setting_checks`)."""
-    assert "bonus_parse" not in ops_of(traffic_api.Api, "traffic")
+    """Разбор ввода добавки — у клиента; значение проверяет запись настройки (`Built.setting_checks`). Операции
+    разбора нет — держит закрытый перечень операций выше."""
     assert not hasattr(traffic_model, "BonusText")
 
 

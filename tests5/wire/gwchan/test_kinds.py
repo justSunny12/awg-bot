@@ -99,6 +99,12 @@ def test_no_capability_flags_in_the_first_words():
 @pytest.mark.parametrize("kind", ALL)
 def test_every_word_builds_and_parses_back_with_all_fields(kind):
     body = M.body(kind)
+    # образец — ровно объявленные поля: поле без образца круговой проход ниже пропустил бы молча, поле образца вне
+    # словаря — слово, которого нет; вольные поля (`*`) — только у слова, которое их объявляет
+    declared = set(kinds.WORDS[kind].fields) - {"*"}
+    assert declared <= set(body), f"{kind}: у объявленных полей нет образца: {sorted(declared - set(body))}"
+    if "*" not in kinds.WORDS[kind].fields:
+        assert set(body) <= declared, f"{kind}: поля образца вне словаря: {sorted(set(body) - declared)}"
     built = kinds.build(kind, body)
     msg = kinds.parse(kinds.WORDS[kind].side, _raw(kind, built))
     assert isinstance(msg, kinds.Message) and msg.kind == kind

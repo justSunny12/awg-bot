@@ -178,11 +178,12 @@ def test_a_failed_emission_leaves_no_record_and_the_next_tick_makes_the_copy(b, 
 
     def boom(*a, **kw):
         raise RuntimeError("DUMMY")
-    monkeypatch.setattr(b.st.events, "emit", boom)
-    with pytest.raises(RuntimeError):
-        b.st.tick("backups.monthly")
-    assert waiting(b) == {}, "запись копии осталась без её события"
-    monkeypatch.undo()
+    # своя подмена снимается одна: `undo()` снял бы и подмены стенда и автофикстур (дешёвое растяжение ключа)
+    with monkeypatch.context() as m:
+        m.setattr(b.st.events, "emit", boom)
+        with pytest.raises(RuntimeError):
+            b.st.tick("backups.monthly")
+        assert waiting(b) == {}, "запись копии осталась без её события"
     b.st.tick("backups.monthly")
     assert len(done(b)) == 1 and waiting(b)["full"]["month"] == "2026-02"
 

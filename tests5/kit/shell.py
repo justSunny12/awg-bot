@@ -6,13 +6,16 @@ awg-bot.sh одним текстом: части из install/lib (их awg-bot.
 каталогах — без каталога lib рядом; склейка повторяет то, что видит bash."""
 from __future__ import annotations
 
+import collections
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
+from typing import Callable
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "awg-bot.sh"
@@ -25,22 +28,80 @@ OTHER_LIBS = frozenset({
     "upgrade42-switch.sh"})                               # перенос с 4.2.0: только его шаги, не каждый запуск awg-bot
 _SOURCE = re.compile(r'^\. "\$SELF_DIR/install/lib/([a-z_]+\.sh)"\n', re.M)
 
+# ── память текстов на процесс тестов ─────────────────────────────────────────
+# awg-bot.sh (226 КБ) и склейка (534 КБ) читались и разбирались на каждый вызов обвязки — десятки тысяч раз за
+# прогон. Текст файла помнится по его пути, времени правки и размеру: правка файла (и подмена пути) даёт новое
+# чтение. Функции и глобальные по тексту помнятся для самого переданного текста: тест, который правит свою копию
+# склейки, получает функции своей копии.
+
+def _stamp(path: Path) -> tuple[str, int, int]:
+    st = path.stat()
+    return str(path), st.st_mtime_ns, st.st_size
+
+
+_READ: dict[tuple[str, int, int], str] = {}
+
+
+def _read(path: Path) -> str:
+    key = _stamp(path)
+    text = _READ.get(key)
+    if text is None:
+        text = _READ[key] = path.read_text(encoding="utf-8")
+    return text
+
+
+def _parts() -> list[tuple[Path, str]]:
+    """Части install/lib (все `*.sh`) с текстами, в порядке имён."""
+    return [(p, _read(p)) for p in sorted(LIB_DIR.glob("*.sh"))]
+
+
+_FLAT: dict[tuple[tuple[str, int, int], ...], str] = {}
+
 
 def flat() -> str:
-    text = SCRIPT.read_text(encoding="utf-8")
-    out, n = _SOURCE.subn(lambda m: (LIB_DIR / m.group(1)).read_text(encoding="utf-8"), text)
-    libs = sorted(p.name for p in LIB_DIR.glob("*.sh") if p.name not in OTHER_LIBS)
-    assert n == len(libs), f"awg-bot.sh читает не все части install/lib: {libs}"
+    parts = _parts()
+    key = (_stamp(SCRIPT),) + tuple(_stamp(p) for p, _ in parts)
+    out = _FLAT.get(key)
+    if out is None:
+        bodies = {p.name: body for p, body in parts}
+        out, n = _SOURCE.subn(lambda m: bodies[m.group(1)], _read(SCRIPT))
+        libs = sorted(name for name in bodies if name not in OTHER_LIBS)
+        assert n == len(libs), f"awg-bot.sh читает не все части install/lib: {libs}"
+        _FLAT.clear()                                     # прежняя склейка правленых файлов не нужна
+        _FLAT[key] = out
     return out
+
+
+class _PerText:
+    """Ответы функции текста и имени — для нескольких последних текстов (тексты большие: держать все нельзя)."""
+
+    def __init__(self, fn: Callable[[str, str], str], keep: int = 8) -> None:
+        self._fn = fn
+        self._keep = keep
+        self._memo: collections.OrderedDict[int, tuple[str, dict[str, str]]] = collections.OrderedDict()
+        self._lock = threading.Lock()
+
+    def __call__(self, text: str, name: str) -> str:
+        with self._lock:
+            got = self._memo.get(id(text))
+            if got is None or got[0] is not text:          # тот же номер у другого текста — после ухода прежнего
+                got = (text, {})
+                self._memo[id(text)] = got
+                while len(self._memo) > self._keep:
+                    self._memo.popitem(last=False)
+            self._memo.move_to_end(id(text))
+            answers = got[1]
+            if name not in answers:
+                answers[name] = self._fn(text, name)
+            return answers[name]
 
 
 def unflat(text: str) -> str:
     """Обратное `flat()`: тексты частей на их местах — снова строками чтения. Обвязки правят в склейке
     только строки самого awg-bot.sh (глобальные, require_root, чтение подмен), части в ней — как в install/lib."""
-    for part in sorted(LIB_DIR.glob("*.sh")):
+    for part, body in _parts():
         if part.name in OTHER_LIBS:
             continue
-        body = part.read_text(encoding="utf-8")
         assert text.count(body) == 1, f"часть {part.name} в склейке не ровно один раз"
         text = text.replace(body, f'. "$SELF_DIR/install/lib/{part.name}"\n', 1)
     return text
@@ -79,11 +140,18 @@ def host_path(base: object, name: str) -> str:
     return f"{base}/host{core_value(name)}"
 
 
-def core_value(name: str) -> str:
-    """Значение глобальной core из awg-bot.sh, как оно записано."""
-    m = re.search(rf'^{name}="([^"]*)"', SCRIPT.read_text(encoding="utf-8"), re.M)
+def _value_in(text: str, name: str) -> str:
+    m = re.search(rf'^{name}="([^"]*)"', text, re.M)
     assert m, f"в awg-bot.sh нет глобальной {name}"
     return m.group(1)
+
+
+_values = _PerText(_value_in)
+
+
+def core_value(name: str) -> str:
+    """Значение глобальной core из awg-bot.sh, как оно записано."""
+    return _values(_read(SCRIPT), name)
 
 
 def core_globals(base: object) -> str:
@@ -124,11 +192,18 @@ def put_core_env(etc: str | os.PathLike[str], role: str | None = "server", **key
     return path
 
 
-def sh_func(text: str, name: str) -> str:
-    """Функция скрипта по тексту: от `имя() {` до `}` в первой колонке."""
+def _func_in(text: str, name: str) -> str:
     m = re.search(rf"^{re.escape(name)}\(\) \{{.*?^\}}$", text, re.S | re.M)
     assert m, f"нет функции {name}()"
     return m.group(0)
+
+
+_funcs = _PerText(_func_in)
+
+
+def sh_func(text: str, name: str) -> str:
+    """Функция скрипта по тексту: от `имя() {` до `}` в первой колонке."""
+    return _funcs(text, name)
 
 
 # жизненный цикл частей в обновлении, откате и стороже (install/lib/parts.sh) — для обвязок, которые берут
@@ -196,10 +271,17 @@ def core_paths_into(src: str, base: Path) -> str:
 _FAKE_RUNNER_TEXT = '#!/bin/sh\n# подмена команды в тестах: тело — рядом с именем вызова\n. "$0.body"\n'
 
 
+_RUNNER: list[Path] = []                  # прогретый в этом процессе
+
+
 def _fake_runner() -> Path:
     """Один прогретый исполняемый файл на пользователя — тела подмен он
     подключает через `.`, так что `$0`, `$@` и `exit` ведут себя как у
-    обычного скрипта."""
+    обычного скрипта. Прогрев — один раз на процесс тестов, пока файл на месте:
+    первый запуск проверяется, дальнейшие — нет."""
+    if _RUNNER and _RUNNER[0].is_file():
+        return _RUNNER[0]
+    _RUNNER.clear()
     d = Path(tempfile.gettempdir()) / f"awgbot-tests-{os.getuid()}"
     runner = d / "fake-run.sh"
     if not (runner.is_file() and runner.read_text(encoding="utf-8") == _FAKE_RUNNER_TEXT):
@@ -209,6 +291,7 @@ def _fake_runner() -> Path:
         (d / "fake-run.sh.body").write_text("exit 0\n", encoding="utf-8")
         os.replace(tmp, runner)
     subprocess.run([str(runner)], capture_output=True)             # прогрев — проверка один раз
+    _RUNNER.append(runner)
     return runner
 
 

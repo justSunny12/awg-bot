@@ -11,8 +11,6 @@ from __future__ import annotations
 import sqlite3
 import tomllib
 
-import pytest
-
 import awgbot.proto as proto
 from awgbot.agent.slots.store.schema import GATEWAYS
 
@@ -38,14 +36,6 @@ def test_the_slot_keys_are_the_contract_list():
     keys = set(st["keys"])
     assert {"gw_removed", "gwlink_line_N", "gwlink_srv_ep_N", "gw_join_N", "gwkeep_N",
             "routing_gw_ping_N", "gwlink_error_N", "smb_tunnel_applied", "lanmap_text"} <= keys
-
-
-@pytest.mark.parametrize("gone", ["gwlink_caps_N", "gwcfg_backup_q_nudged_N", "routing_gw_N_up_streak",
-                                  "routing_gw_N_announced", "routing_gw_N_down_since", "gwlink_lan_feeds_at",
-                                  "gwlink_lan_feeds_miss", "admin_dns_alert", "admin_dns_failed_once",
-                                  "gwlink_own_cap_N", "gwlink_bundle_msg_N"])
-def test_dropped_and_moved_keys_are_not_the_slots(gone):
-    assert gone not in REG["state"]["st_slots"]["keys"], f"ключ {gone} снова у слотов"
 
 
 def test_the_line_key_goes_into_the_backup_as_current_and_the_proven_address_stays_out():

@@ -16,7 +16,7 @@ import re
 import pytest
 
 from tests5.kit.shcases import host as H
-from tests5.kit.shkit import INSTALL, SNAP, rule, run_case
+from tests5.kit.shkit import INSTALL, SNAP, etalon, rule, run_case
 
 pytestmark = pytest.mark.unit
 
@@ -47,8 +47,8 @@ def test_no_etalon_of_the_script_calls_the_system_dnsmasq_service():
             assert bad == [], (p.name, bad)
 
 
-def test_without_a_resolver_of_users_the_intercept_address_lands_in_the_own_conf_dir(tmp_path):
-    snap = run_case(_case("apply.dummy"), tmp_path)
+def test_without_a_resolver_of_users_the_intercept_address_lands_in_the_own_conf_dir():
+    snap = etalon(_case("apply.dummy"))
     assert snap["rc"] == 0, snap["stderr"]
     assert "listen-address=10.255.53.1" in snap["tree"]["<R>" + H.INTERCEPT]["text"]
     assert "<R>/etc/awgbot-dns/dnsmasq.conf" in snap["tree"] and "<R>/etc/systemd/system/awgbot-dns.service" in snap["tree"]
@@ -56,19 +56,19 @@ def test_without_a_resolver_of_users_the_intercept_address_lands_in_the_own_conf
     assert "systemctl restart awgbot-dns" in [c["cmd"] for c in snap["calls"]]
 
 
-def test_with_a_resolver_of_users_there_is_no_intercept_file(tmp_path):
-    snap = run_case(_case("apply.resolver"), tmp_path)
+def test_with_a_resolver_of_users_there_is_no_intercept_file():
+    snap = etalon(_case("apply.resolver"))
     assert snap["rc"] == 0 and "<R>" + H.INTERCEPT not in snap["tree"], snap
 
 
-def test_rollback_drops_the_intercept_file_and_stops_an_instance_with_nothing_to_listen(tmp_path):
-    snap = run_case(_case("rollback"), tmp_path)
+def test_rollback_drops_the_intercept_file_and_stops_an_instance_with_nothing_to_listen():
+    snap = etalon(_case("rollback"))
     assert snap["rc"] == 0 and "<R>" + H.INTERCEPT in snap["gone"], snap
     assert "systemctl disable --now awgbot-dns" in [c["cmd"] for c in snap["calls"]]
 
 
-def test_the_intercept_alone_has_the_upstreams_of_the_old_releases_and_no_resolver_file(tmp_path):
-    snap = run_case(_case("apply.dummy"), tmp_path)
+def test_the_intercept_alone_has_the_upstreams_of_the_old_releases_and_no_resolver_file():
+    snap = etalon(_case("apply.dummy"))
     text = snap["tree"]["<R>" + H.INTERCEPT]["text"]
     assert [ln for ln in text if ln.startswith("server=")] == ["server=1.1.1.1", "server=9.9.9.9"], text
     assert "<R>" + H.RESOLVER not in snap["tree"], "файл резолвера без адресов пользователей заведён"
@@ -78,24 +78,24 @@ def _resolver_calls(snap):
     return [ln for ln in snap["stdout"] if "awg-resolver-setup.sh" in ln]
 
 
-def test_without_the_word_the_apply_does_not_disable_the_system_dnsmasq_and_fails(tmp_path):
-    snap = run_case(_case("apply.system-dnsmasq-no-word"), tmp_path)
+def test_without_the_word_the_apply_does_not_disable_the_system_dnsmasq_and_fails():
+    snap = etalon(_case("apply.system-dnsmasq-no-word"))
     cmds = [c["cmd"] for c in snap["calls"]]
     assert snap["rc"] != 0 and "systemctl disable --now dnsmasq.service" not in cmds, snap
     assert "ОШИБКА[dnsmasq_system]" in "\n".join(snap["stderr"]), snap["stderr"]
     assert not [ln for ln in _resolver_calls(snap) if "--takeover" in ln], _resolver_calls(snap)
 
 
-def test_the_word_goes_to_the_resolver_script_only_from_the_environment_of_the_apply(tmp_path):
-    snap = run_case(_case("apply.system-dnsmasq"), tmp_path)
+def test_the_word_goes_to_the_resolver_script_only_from_the_environment_of_the_apply():
+    snap = etalon(_case("apply.system-dnsmasq"))
     assert [ln for ln in _resolver_calls(snap) if "intercept --takeover 10.255.53.1" in ln], _resolver_calls(snap)
-    unit = run_case(_case("install-unit"), tmp_path / "unit")
+    unit = etalon(_case("install-unit"))
     text = "\n".join(unit["tree"]["<R>" + H.UNIT]["text"])
     assert "DNS_TAKEOVER" not in text and "--takeover" not in text, text
 
 
-def test_with_a_resolver_of_users_the_apply_drops_the_intercept_without_installing_anything(tmp_path):
-    snap = run_case(_case("apply.resolver"), tmp_path)
+def test_with_a_resolver_of_users_the_apply_drops_the_intercept_without_installing_anything():
+    snap = etalon(_case("apply.resolver"))
     calls = _resolver_calls(snap)
     assert [ln for ln in calls if ln.rstrip().endswith("unintercept")] and not [ln for ln in calls if " intercept" in ln]
 

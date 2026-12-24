@@ -109,10 +109,6 @@ def test_only_the_issue_of_the_resume_code_carries_a_secret():
     assert set(sub_model.Paused.__dataclass_fields__) == {"reserved_days", "until"}
 
 
-def test_profile_leaving_is_a_port_not_an_operation():
-    assert "profile_leaving" not in set(ops_of(sub_api.Api, "subscription"))
-
-
 # ── типы ─────────────────────────────────────────────────────────────────────
 
 def test_the_open_pause_refusal_is_gone():

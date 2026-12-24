@@ -26,9 +26,9 @@ from awgbot.proto import hello
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.fds import Cred
 from awgbot.proto.transport.local import connect_unix
-from tests5.process._agent import Journal, conf_of, exit_held, host_reached, until, watchers_alive
+from tests5.process._agent import Journal, conf_of, exit_held, host_reached, until
 from tests5.process.test_main_start import _refusing, _up
-from tests5.roles._make import LIMIT_S
+from tests5.roles._make import LIMIT_S, watchers_alive
 
 OTHER = os.getuid() + 1
 

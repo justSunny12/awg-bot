@@ -19,7 +19,7 @@ import ast
 from collections.abc import Iterator
 from pathlib import Path
 
-from tests5.kit.arch import ROOT
+from tests5.kit.arch import ROOT, product_trees
 from tests5.kit.arch.sections import SHARED, Section, mods, screens_by_name, sections
 
 GONE = frozenset({"no_profile", "no_device", "no_slot_device"})
@@ -74,13 +74,17 @@ def triad(root: Path) -> list[str]:
 
 
 def foreign_common(root: Path) -> list[str]:
+    # импорты каждого файла продукта — одним проходом на все разделы (у дерева репозитория — общий разбор процесса)
+    trees = product_trees() if root == ROOT else {
+        f.relative_to(root).as_posix(): ast.parse(f.read_text()) for f in sorted((root / "awgbot").rglob("*.py"))}
+    found = [(root / rel, list(_imports(tree))) for rel, tree in trees.items()]
     out = []
     for s in sections(root):
         mine = s.prefix["h"]
-        for f in sorted((root / "awgbot").rglob("*.py")):
+        for f, imports in found:
             if f.is_relative_to(s.packs["h"]):
                 continue
-            for mod, name in _imports(ast.parse(f.read_text())):
+            for mod, name in imports:
                 if mod == f"{mine}.common" or (mod == mine and name == "common"):
                     out.append(f"{f.relative_to(root)}: берёт {mine}.common")
     return out
@@ -170,3 +174,18 @@ def test_a_module_with_a_screen_of_another_role_is_not_a_subject_module(tmp_path
             (tmp_path / pack / f"{m}.py").write_text("")
     assert triad(tmp_path) == ["awgbot/bot/handlers/admin/devices/card.py: берёт awgbot.bot.keyboards.devices.mine — "
                                "модуль чужого экрана"]
+
+
+def test_the_common_helpers_guard_sees_a_planted_import_of_another_section_s_common(tmp_path):
+    """Сторож без самопроверки зелёный и тогда, когда ничего не видит: подложенный импорт чужого `common` — обеими
+    формами — назван, свой `common` внутри раздела — нет."""
+    for sec in ("devices", "profiles"):
+        d = tmp_path / "awgbot/bot/handlers/admin" / sec
+        d.mkdir(parents=True)
+        (d / "common.py").write_text("")
+    (tmp_path / "awgbot/bot/handlers/admin/devices/card.py").write_text(
+        "from awgbot.bot.handlers.admin.devices import common\n")
+    (tmp_path / "awgbot/bot/handlers/admin/profiles/card.py").write_text(
+        "from awgbot.bot.handlers.admin.devices import common\nimport awgbot.bot.handlers.admin.devices.common\n")
+    assert foreign_common(tmp_path) == [
+        "awgbot/bot/handlers/admin/profiles/card.py: берёт awgbot.bot.handlers.admin.devices.common"] * 2

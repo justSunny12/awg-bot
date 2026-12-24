@@ -115,8 +115,11 @@ def test_a_busy_lock_puts_the_judgement_off(tmp_path):
     real = scene._listening
 
     def slow() -> tuple[int, ...]:
-        entered.set()                            # шаг монитора под замком модуля читает порты sshd и медлит
-        release.wait(10)
+        # медлит только первое чтение — шаг монитора под замком модуля; чтения такта и самого теста идут сразу,
+        # иначе тест ждал бы свой же срок
+        if not entered.is_set():
+            entered.set()
+            release.wait(10)
         return real()
     scene.host.reset("host.sshd_listening").answer_with("host.sshd_listening",
                                                         scene._logged("host.sshd_listening", slow))

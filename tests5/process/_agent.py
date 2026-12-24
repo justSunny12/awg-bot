@@ -45,13 +45,6 @@ async def until(fact: Callable[[], bool], what: str = "факт") -> None:
     raise AssertionError(f"{what} не наступил")
 
 
-def watchers_alive() -> list[threading.Thread]:
-    """Живые потоки наблюдателя файлов: исполнитель и читатели каталогов. Поток `InotifyFD` (Linux) не в счёт: он
-    один на процесс, общий всем наблюдателям, и библиотека его не останавливает — слежение снимает читатель каталога."""
-    return [t for t in threading.enumerate()
-            if type(t).__module__.startswith("watchdog") and type(t).__name__ != "InotifyFD" and t.is_alive()]
-
-
 class Journal:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, *, jobs_run: bool = False) -> None:
         self.lines: list[tuple[str, str]] = []
@@ -162,4 +155,4 @@ def exit_held(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(main, "EXIT_WORK_S", 2.0)
 
 
-__all__ = ["Journal", "WATCH", "conf_of", "down_host", "exit_held", "host_reached", "until", "watchers_alive"]
+__all__ = ["Journal", "WATCH", "conf_of", "down_host", "exit_held", "host_reached", "until"]

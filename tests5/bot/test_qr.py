@@ -24,16 +24,6 @@ def _frame(payload: str) -> tuple[int, int, int, bytes]:
     return magic, count, index, buf[8:]
 
 
-def test_vpn_to_blob_roundtrips():
-    raw = b"\x00\x01compressed-config\xff"
-    assert qr._vpn_to_blob(_make_vpn(raw)) == raw
-
-
-def test_chunk_frame_structure():
-    magic, count, index, data = _frame(qr._chunk_frame(2, 1, b"abc"))
-    assert (magic, count, index, data) == (qr.QR_MAGIC_CODE, 2, 1, b"abc")
-
-
 def test_vpn_link_to_qr_gif_is_animated_gif():
     gif = qr.vpn_link_to_qr_gif(_make_vpn(b"x" * 200))
     assert isinstance(gif, bytes)

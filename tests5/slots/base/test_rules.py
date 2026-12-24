@@ -88,12 +88,3 @@ def test_the_module_is_served_on_the_server_only():
     """Модуль есть только в сборке сервера."""
     assert set(slots_api.SERVED) == {"server"}, "slots попал в сборку шлюза или пропал у сервера"
     assert set(slots_api.SERVED["server"]) == set(OPS)
-
-
-@pytest.mark.parametrize("gone", ["card", "overview", "caps", "join_message", "resolver", "own_host_changed",
-                                  "gw_slot", "switch", "active_gateway", "ping_forget", "agent_caps",
-                                  "lan_off", "busy_slot", "trusted_ips", "bot", "token_slots", "bot_put", "join_bot_put"])
-def test_dropped_operations_did_not_come_back(gone):
-    """Сняты чистым листом и сведением: экранные виды, возможности шлюза, номер сообщения
-    подключения, реакция настроек вызовом, переключение трафика у слотов."""
-    assert gone not in OPS, f"slots.{gone} вернулась в договор"

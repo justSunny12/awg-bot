@@ -19,7 +19,8 @@ from awgbot.agent.kernel.errors import WriteBusy
 from awgbot.agent.users import starts as users_starts
 from awgbot.common import timeouts
 from awgbot.proto.errors import RemoteError
-from tests5.process._agent import Journal, conf_of, exit_held, host_reached, until, watchers_alive
+from tests5.process._agent import Journal, conf_of, exit_held, host_reached, until
+from tests5.roles._make import watchers_alive
 
 ROLES = ("server", "gateway")
 SERVER_AT_START = ("routing.sync", "slots.lanmap", "slots.smb")

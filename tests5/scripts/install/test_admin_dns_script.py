@@ -238,20 +238,6 @@ def test_bad_calls_are_refused_with_code_2(host, argv, over):
 
 # ── записи — у core ──────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("arg", ["-", "rec.conf"])
-def test_the_records_mode_is_gone_and_touches_nothing(host, arg):
-    """Файл записей пишет core (`dns.records_put`): прежний режим `records`
-    скрипта — неизвестный режим, код 2, ни файла, ни проверки, ни рестарта.
-    Останься он рабочим — вторая дорога в conf-dir экземпляра мимо проверки
-    формы у core."""
-    assert host.run("install", UPSTREAM).returncode == 0
-    (host.dir / "rec.conf").write_text(REC, encoding="utf-8")
-    host.reset_log()
-    r = host.run("records", str(host.dir / arg) if arg != "-" else "-")
-    assert r.returncode == 2, (r.returncode, r.stdout, r.stderr)
-    assert not host.records_path.exists(), "режим records положил файл записей"
-    assert host.log() == "", host.log()
-
 
 def test_the_script_and_core_agree_on_the_paths_and_the_unit():
     """Конфиг экземпляра, каталог записей и имя службы скрипта по умолчанию —

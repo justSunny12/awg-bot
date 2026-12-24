@@ -388,3 +388,17 @@ def _short_key(m: re.Match) -> str:
 
 def dumps(snap: dict) -> str:
     return _DUMMY_KEY.sub(_short_key, json.dumps(snap, ensure_ascii=False, indent=1)) + "\n"
+
+
+def etalon(case: Case) -> dict:
+    """Снимок случая из его эталона — тем видом, каким его сверяет `test_shsnap` (ключи-заглушки укорочены). Свойство
+    неизменённого случая читается отсюда: прогон ради него повторял бы прогон эталона, а равенство прогона эталону
+    держит `test_shsnap`; эталон, переснятый вслепую, свойство нарушит."""
+    found: dict = json.loads(case.path.read_text(encoding="utf-8"))
+    return found
+
+
+def as_etalon(snap: dict) -> dict:
+    """Снимок прогона тем же видом, что `etalon` (для сравнения с ним)."""
+    found: dict = json.loads(dumps(snap))
+    return found

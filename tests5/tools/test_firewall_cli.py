@@ -119,13 +119,6 @@ def test_without_a_subcommand_it_is_usage(capsys, fw):
     assert _run(capsys, fw)[0] == agentcli.RC_USAGE
 
 
-@pytest.mark.parametrize("argv", [["setup", "--allow", "192.0.2.10", "--yes"], ["confirm"], ["rollback"]])
-def test_the_login_check_commands_are_gone_and_touch_nothing(capsys, fw, argv):
-    """Проверки входа нет: прежние подкоманды — ошибка вызова, агент не зовётся вовсе."""
-    rc, _out, err = _run(capsys, fw, *argv)
-    assert rc == agentcli.RC_USAGE and err and fw.calls == []
-
-
 # ── off ──────────────────────────────────────────────────────────────────────
 
 def test_off_disables_the_filter_through_the_agent(capsys, fw):

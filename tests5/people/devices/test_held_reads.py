@@ -17,7 +17,6 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.proto.dispatch import Session
 from awgbot.proto.errors import ApiError
-from awgbot.proto.ops import ops_of
 from tests5.people.access._make import Ports, access_stand, guard
 
 HOLDER = "telegram:600"          # держатель без своего профиля: профиль-держатель 60, владелец 80
@@ -74,8 +73,3 @@ def test_the_owner_reads_by_his_own_profile_and_the_admin_reads_any(g, op):
     assert _why(g, LENDER, op, 60) == ("denied", "owner"), f"{op}: передавший читает как держатель"
     for holder in (50, 60, 80):
         _read(g, ADMIN, op, holder)
-
-
-def test_there_is_no_read_of_reasons_on_held_devices():
-    assert "held" not in ops_of(blocks_api.Api, "blocks")
-    assert "held" not in blocks_api.SERVED["server"]

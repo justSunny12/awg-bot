@@ -13,7 +13,8 @@ on disk» на каждом прогоне. Файл sysctl с ключом ин
 (хватает all.rp_filter): ключ интерфейса может уронить «Применить» OMV.
 
 Прогон — настоящий скрипт целиком под подставными программами (tests5/kit/shkit.py),
-случаи — от случаев эталонов (tests5/kit/shcases/gw.py) с иным состоянием хоста.
+случаи — от случаев эталонов (tests5/kit/shcases/gw.py) с иным состоянием хоста; свойства
+неизменённого случая читаются из его эталона (`shkit.etalon`) — прогон эталона уже идёт в `test_shsnap`.
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ import pytest
 from awgbot.core.link.gw_state import status_of
 from tests5.kit.shcases import gw
 from tests5.kit.shell import SH
-from tests5.kit.shkit import Case, rule, run_case
+from tests5.kit.shkit import Case, etalon, rule, run_case
 
 pytestmark = pytest.mark.unit
 
@@ -57,6 +58,11 @@ def _case(name: str, *, seed: dict | None = None, rules: tuple = (), **over) -> 
                                rules=(*rules, *base.rules), **over)
 
 
+def _etalon(name: str) -> dict:
+    """Снимок неизменённого случая эталонов — без своего прогона."""
+    return etalon(next(c for c in gw.CASES if c.name == name))
+
+
 def _cmds(snap: dict) -> list[str]:
     return [c["cmd"] for c in snap["calls"]]
 
@@ -81,8 +87,8 @@ def _under(snap: dict, prefix: str) -> list[str]:
 
 # ── включение ────────────────────────────────────────────────────────────────
 
-def test_enabling_writes_only_its_own_dir_and_unit(tmp_path):
-    snap = run_case(_case("apply.lan"), tmp_path)
+def test_enabling_writes_only_its_own_dir_and_unit():
+    snap = _etalon("apply.lan")
     assert snap["rc"] == 0, snap["stderr"]
     cmds = _cmds(snap)
     assert not _system_dnsmasq(cmds), cmds
@@ -103,8 +109,8 @@ def test_enabling_writes_only_its_own_dir_and_unit(tmp_path):
     assert "LAN_HOLDER" not in _status(snap), "строки чужого слушателя без отказа «порт занят»"
 
 
-def test_the_uplink_hook_rereads_its_own_unit(tmp_path):
-    snap = run_case(_case("apply.lan"), tmp_path)
+def test_the_uplink_hook_rereads_its_own_unit():
+    snap = _etalon("apply.lan")
     hook = _lines(snap, "/etc/systemd/system/awg-quick@awg0.service.d/awg-gw.conf")
     assert "ExecStartPost=-/bin/systemctl --no-block try-restart awg-gw-dns.service" in hook, hook
 
@@ -118,8 +124,8 @@ def test_a_host_with_only_the_program_turns_transit_on(tmp_path):
     assert RESTART in _cmds(snap)
 
 
-def test_the_program_package_is_marked_as_installed_by_hand(tmp_path):
-    snap = run_case(_case("apply.lan"), tmp_path)
+def test_the_program_package_is_marked_as_installed_by_hand():
+    snap = _etalon("apply.lan")
     assert "apt-mark manual dnsmasq-base" in _cmds(snap), _cmds(snap)
 
 
@@ -158,8 +164,8 @@ def test_only_the_missing_dig_is_installed(tmp_path):
     assert "apt-mark manual dnsmasq-base" in _cmds(snap), "владелец стоящей программы не помечен"
 
 
-def test_a_missing_program_installs_the_program_package_only(tmp_path):
-    snap = run_case(_case("apply.lan-apt"), tmp_path)
+def test_a_missing_program_installs_the_program_package_only():
+    snap = _etalon("apply.lan-apt")
     apt = [c for c in _cmds(snap) if c.startswith("apt-get install")]
     assert any(c.endswith(" dnsmasq-base dnsutils") for c in apt), apt
     assert not [c for c in apt if re.search(r"\sdnsmasq(\s|$)", c)], "ставится пакет системной службы"
@@ -282,8 +288,8 @@ def test_a_first_enable_that_failed_leaves_nothing_of_its_own(tmp_path, rules, c
 
 # ── выключение и снятие ──────────────────────────────────────────────────────
 
-def test_disabling_stops_its_own_unit_and_keeps_foreign_files(tmp_path):
-    snap = run_case(_case("apply.lan-off"), tmp_path)
+def test_disabling_stops_its_own_unit_and_keeps_foreign_files():
+    snap = _etalon("apply.lan-off")
     assert snap["rc"] == 0, snap["stderr"]
     cmds = _cmds(snap)
     assert "systemctl disable --now awg-gw-dns.service" in cmds and not _system_dnsmasq(cmds), cmds
@@ -318,7 +324,7 @@ def test_a_first_enable_whose_unit_did_not_stop_keeps_the_unit_file(tmp_path):
 def test_disabling_keeps_the_unit_file_only_when_the_unit_did_not_stop(tmp_path):
     kept = run_case(_case("apply.lan-off", rules=(rule("systemctl disable --now awg-gw-dns.service", rc=1),)),
                     tmp_path / "kept")
-    gone = run_case(_case("apply.lan-off"), tmp_path / "gone")
+    gone = _etalon("apply.lan-off")
     assert f"<R>{UNIT}" in kept["tree"] and f"<R>{UNIT}" in gone["gone"]
 
 

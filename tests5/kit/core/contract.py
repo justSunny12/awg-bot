@@ -65,17 +65,29 @@ def secret(op: str) -> bool:
     return proto_ops.secret_of(op_fn(op))
 
 
+# разбор реестра — раз на процесс и на вид файла: сборка тестов зовёт `clients` по разу на операцию и класс (сотни
+# разборов на рабочий процесс); правка файла (время, размер) даёт новое чтение
+_PARSED: dict[tuple[str, int, int], dict[str, dict[str, Any]]] = {}
+
+
+def _ops(path: Path) -> dict[str, dict[str, Any]]:
+    st = path.stat()
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    if key not in _PARSED:
+        with open(path, "rb") as f:
+            data = tomllib.load(f)
+        _PARSED[key] = dict(data.get("op", {}))
+    return _PARSED[key]
+
+
 def registry_ops(path: Path = OWNERS) -> dict[str, dict[str, Any]]:
-    """Записи `[op.*]` реестра: имя операции → запись (`owner`, `clients`)."""
-    with open(path, "rb") as f:
-        data = tomllib.load(f)
-    found: dict[str, dict[str, Any]] = dict(data.get("op", {}))
-    return found
+    """Записи `[op.*]` реестра: имя операции → запись (`owner`, `clients`). Ответ — своя копия."""
+    return {op: dict(rec) for op, rec in _ops(path).items()}
 
 
 def clients(op: str, path: Path = OWNERS) -> frozenset[str]:
     """Классы клиентов, которым операция службы хоста открыта."""
-    rec = registry_ops(path).get(op)
+    rec = _ops(path).get(op)
     return PRIMARY if rec is None else frozenset(rec["clients"])
 
 

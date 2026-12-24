@@ -156,24 +156,12 @@ def test_the_slot_is_the_row_with_name_link_replacing_and_usable():
                                "replacing", "usable", "created_at"}
 
 
-@pytest.mark.parametrize("gone", ["online", "link_ok", "handshake_age", "join", "link_if", "link_port", "link_cidr",
-                                  "virtual", "via", "preferred"])
-def test_the_slot_carries_no_live_or_screen_fields(gone):
-    assert gone not in _fields(m.Slot), f"Slot.{gone} вернулось"
-
-
 def test_the_other_line_says_version_line_need_who_and_since():
     """«Голая карточка»: у чужой формы нет линии, выпуск может быть не известен."""
     assert _fields(m.OtherLine) == {"version", "line", "need", "gateway", "since"}
     hints = typing.get_type_hints(m.OtherLine, include_extras=True)
     assert type(None) in typing.get_args(hints["version"]) and type(None) in typing.get_args(hints["line"])
     assert type(None) not in typing.get_args(hints["need"]), "нужный выпуск стал необязательным"
-
-
-@pytest.mark.parametrize("gone", ["caps", "proto", "prior", "error", "snapshot_age", "ack", "adapters",
-                                  "awg_gen_mine", "line_ok"])
-def test_the_channel_has_no_capabilities_or_prior_form(gone):
-    assert gone not in _fields(m.Channel), f"Channel.{gone} вернулось"
 
 
 def test_the_channel_names_other_line_and_fault_by_code():

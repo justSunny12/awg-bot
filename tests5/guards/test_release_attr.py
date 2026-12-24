@@ -108,11 +108,11 @@ def test_the_guard_sees_every_form_of_a_copy(tmp_path, src, bad):
     assert bool(copies(tmp_path, pkg / "mod.py")) is bad
 
 
-@pytest.mark.parametrize("files", [
-    ["tests5/service/backups/test_ticks.py", "tests5/service/updates/test_apply.py"],
-    ["tests5/service/backups", "tests5/service/updates", "tests5/gw/upd"],
-], ids=["ticks-then-apply", "directories"])
-def test_a_release_set_by_the_backups_stand_does_not_outlive_its_test(files):
+def test_a_release_set_by_the_backups_stand_does_not_outlive_its_test():
+    """Пара файлов в порядке, при котором копия по имени роняла обновления. Прогон целых каталогов копий, обновлений и
+    обновлений шлюза тем же процессом ловил ту же копию (они идут и в обычном прогоне), а копию в модуле, который
+    грузят только они, ловит статический сторож выше — по любой из форм копии."""
+    files = ["tests5/service/backups/test_ticks.py", "tests5/service/updates/test_apply.py"]
     r = subprocess.run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-n0", "-q", *files],
                        cwd=ROOT, env=dict(os.environ), capture_output=True, text=True, timeout=600)
     assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-2000:]

@@ -16,6 +16,7 @@ import time
 
 import pytest
 
+from awgbot.core.iface import life
 from awgbot.core.iface.model import WATCH_MAX
 
 from tests5.core.iface import _make as mk
@@ -26,6 +27,13 @@ CONF = f"{mk.AWG_DIR}/awg0.conf"
 
 def _server(core_system):
     return mk.server(core_system, peers=[(mk.key(1), mk.PSK, "192.0.2.2/32")])
+
+
+def _quiet_scaled(core_scaled):
+    """Тишина после правки мимо службы хоста (`QUIET_S`) — под множителем сроков: путь запускает программы со
+    сроком чтения `life.READ_S`. Саму длину тишины держит `test_the_quiet_after_a_foreign_edit_is_two_seconds`, а
+    срок ожидания без правки — свой тест без множителя: он меряет секунду."""
+    core_scaled(life.READ_S)
 
 
 def _first(agent):
@@ -50,7 +58,8 @@ def test_an_own_write_is_known_and_not_foreign(core_system, core_as):
     assert got.rev != rev and (got.foreign, got.known) == (False, True), got
 
 
-def test_a_hand_edit_is_foreign_and_known(core_system, core_as):
+def test_a_hand_edit_is_foreign_and_known(core_system, core_as, core_scaled):
+    _quiet_scaled(core_scaled)
     _server(core_system)
     agent = core_as("agent")
     rev = _first(agent)
@@ -59,7 +68,8 @@ def test_a_hand_edit_is_foreign_and_known(core_system, core_as):
     assert got.rev != rev and (got.foreign, got.known) == (True, True), got
 
 
-def test_a_hand_edit_of_one_key_value_is_seen_too(core_system, core_as):
+def test_a_hand_edit_of_one_key_value_is_seen_too(core_system, core_as, core_scaled):
+    _quiet_scaled(core_scaled)
     _server(core_system)
     agent = core_as("agent")
     rev = _first(agent)
@@ -79,10 +89,11 @@ def test_without_an_edit_the_wait_ends_by_its_term_with_the_same_mark(core_syste
     assert got.rev == rev and (got.foreign, got.known) == (False, True), got
 
 
-def test_an_edit_during_the_wait_wakes_it_before_the_term(core_system, core_as, monkeypatch):
+def test_an_edit_during_the_wait_wakes_it_before_the_term(core_system, core_as, core_scaled, monkeypatch):
     """Ожидание будит событие каталога (и страховочная сверка), а не конец срока. Правка — после того,
     как длинное чтение дошло до ожидания: раньше она пришла бы сравнением на входе, а не побудкой."""
     import threading
+    _quiet_scaled(core_scaled)
     _server(core_system)
     agent = core_as("agent")
     rev = _first(agent)
@@ -107,7 +118,8 @@ def test_an_edit_during_the_wait_wakes_it_before_the_term(core_system, core_as, 
     assert box["at"] - edited_at < WATCH_MAX - 1, "правка не разбудила ожидание — ответ пришёл по сроку"
 
 
-def test_a_file_erased_by_hand_with_a_model_is_a_foreign_edit(core_system, core_as):
+def test_a_file_erased_by_hand_with_a_model_is_a_foreign_edit(core_system, core_as, core_scaled):
+    _quiet_scaled(core_scaled)
     _server(core_system)
     agent = core_as("agent")
     agent.call("iface.addrs", iface="awg0")              # модель заводит первая операция агента, не старт
@@ -123,9 +135,10 @@ def test_an_interface_with_neither_config_nor_model_is_invalid_unknown(core_syst
     outcome.assert_refusal(err, "invalid", "unknown")
 
 
-def test_a_config_gone_without_a_model_after_an_issued_mark_is_an_edit_and_the_wait_goes_on(core_system, core_as):
+def test_a_config_gone_without_a_model_after_an_issued_mark_is_an_edit_and_the_wait_goes_on(core_system, core_as, core_scaled):
     """Модели нет, файл пропал, а отметку служба хоста выдала: это замена файла (удалением и записью)
     или снос — правка, а не «интерфейса нет». Ответ «файла нет»; ожидание с ним ждёт появления файла."""
+    _quiet_scaled(core_scaled)
     _server(core_system)
     agent = core_as("agent")
     rev = _first(agent)
@@ -167,9 +180,10 @@ def test_a_mark_issued_before_a_service_restart_does_not_make_a_gone_config_know
         second.close()
 
 
-def test_a_rebuild_before_restart_is_an_own_write(core_system, core_as):
+def test_a_rebuild_before_restart_is_an_own_write(core_system, core_as, core_scaled):
     """Пересборка — своя запись: перезапуск интерфейса поверх ручной правки не даёт второго
     «правили руками»."""
+    _quiet_scaled(core_scaled)
     _server(core_system)
     agent = core_as("agent")
     rev = _first(agent)

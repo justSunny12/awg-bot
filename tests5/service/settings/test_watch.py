@@ -189,3 +189,60 @@ def test_the_files_are_stale_only_when_they_differ_from_what_the_last_sweep_read
     assert sweeper.stale() is False
     _make.path_of(st.root, MON).write_text("scheduler: [monitor_minutes: 6\n", encoding="utf-8")
     assert sweeper.stale() is True, "файл, сломанный после сверки, не замечен"
+
+
+class _Timers:
+    """Таймеры паузы наблюдателя по слову теста: заведённый ждёт, пока тест не скажет «пауза вышла» (`expire`)."""
+
+    def __init__(self) -> None:
+        self.made: list[_Timers.Timer] = []
+
+    class Timer:
+        def __init__(self, interval: float, function) -> None:
+            self.interval, self.function = interval, function
+            self.daemon = False
+            self.started = self.cancelled = False
+
+        def start(self) -> None:
+            self.started = True
+
+        def cancel(self) -> None:
+            self.cancelled = True
+
+    def __call__(self, interval: float, function) -> "_Timers.Timer":
+        t = _Timers.Timer(interval, function)
+        self.made.append(t)
+        return t
+
+    def expire(self) -> None:
+        """Паузы всех заведённых и не отменённых таймеров вышли — их сверки идут (по одной, как поток таймера)."""
+        for t in list(self.made):
+            if t.started and not t.cancelled:
+                t.cancelled = True                       # отработавший таймер второй раз не идёт
+                t.function()
+
+
+def test_a_series_of_events_of_one_edit_is_one_sweep_and_an_edit_after_it_is_another(monkeypatch):
+    """Редактор сохраняет файл в несколько шагов (временный файл, запись, переименование, атрибуты) — наблюдатель
+    получает серию событий. Серия до конца паузы — одна сверка: иначе каждое сохранение — столько разборов всех
+    файлов настроек и чтений каталога, сколько событий, а непринятая правка называлась бы по разу на событие.
+    Событие после сверки — новая сверка: схлопывается только серия. Время — таймерами по слову теста."""
+    import threading
+    import types
+
+    from awgbot.agent.settings import _watch
+    timers = _Timers()
+    monkeypatch.setattr(_watch, "threading", types.SimpleNamespace(Timer=timers, Lock=threading.Lock))
+    swept: list[int] = []
+    w = _watch.Watch((), lambda: swept.append(1), lambda: False)
+    for path in ("/etc/awg-bot/agent/.health.yaml.swp", "/etc/awg-bot/agent/health.yaml~",
+                 "/etc/awg-bot/agent/health.yaml", "/etc/awg-bot/agent/health.yaml",
+                 "/etc/awg-bot/agent/health.yaml"):
+        w.poke(path)
+    assert swept == [], "сверка пошла до конца паузы"
+    timers.expire()
+    assert swept == [1], f"серия событий одной правки дала {len(swept)} сверок вместо одной"
+    w.poke("/etc/awg-bot/agent/health.yaml")
+    timers.expire()
+    assert swept == [1, 1], "правка после сверки не дала своей сверки"
+    w.stop()

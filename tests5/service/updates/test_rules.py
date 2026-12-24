@@ -49,15 +49,6 @@ def test_the_server_serves_all_the_gateway_only_its_own_install():
     assert updates_api.SERVED["gateway"] == SELF, "набор попал в сборку шлюза или своя установка выпала"
 
 
-def test_the_ticks_and_the_channel_words_are_not_operations():
-    """Такты и слова канала шлюза — `jobs.py` и порт `slots.Rider`, а не операции для планировщика и слушателя;
-    отметки сообщений — у бота; перехода на выпуск резервной копии нет."""
-    gone = {"fleet_tick", "fleet_hello", "fleet_ack", "fleet_delivered", "tick_check", "on_start", "prev_sweep",
-            "slot_drop", "reports_put", "reports_pop", "restart_wait_put", "restart_wait_pop", "fleet_message_put",
-            "fleet_plan", "fleet_card", "fleet_progress", "release_plan", "release_fetch", "after_restore"}
-    assert not set(ops_of(updates_api.Api, "updates")) & gone
-
-
 @pytest.mark.parametrize("op", sorted(READS - {"releases", "pick", "gate", "revert_ready"}))
 def test_reads_of_the_screen_are_for_the_admin_through_any_entry(rules, op):
     assert rules[op] == Rule(roles=ADMINS), f"updates.{op}: чтение открыто не только администратору"

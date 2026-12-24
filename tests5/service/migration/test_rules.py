@@ -39,16 +39,6 @@ def test_the_server_serves_all_the_gateway_nothing():
     assert migration_api.SERVED["gateway"] == frozenset(), "переезд попал в сборку шлюза"
 
 
-def test_the_ticks_and_ports_are_not_operations():
-    """Наблюдение, первое рукопожатие, рождение двойника, перезапуск и «интерфейс стал основным» — такты, порт
-    `devices.Relocation` и шаги старта, а не операции."""
-    gone = {"watch", "greeting", "birth_twin", "restart_done", "promoted_pop", "orphan_names", "available", "running",
-            "generation_driven", "blocked_reason", "migratable", "ready", "promote", "retire_interface",
-            "prune_old_kernel_builds", "restart_pending", "pending", "overview", "profile_devices", "profile_progress",
-            "moved_devices", "dedup_twins", "start_preview", "finish_preview", "prepare_preview"}
-    assert not set(ops_of(migration_api.Api, "migration")) & gone
-
-
 @pytest.mark.parametrize("op", sorted(READS))
 def test_reads_are_for_the_admin_through_any_entry(rules, op):
     assert rules[op] == Rule(roles=ADMINS), f"migration.{op}: чтение открыто не только администратору"

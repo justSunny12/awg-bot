@@ -17,7 +17,7 @@ import re
 import pytest
 
 from tests5.kit.shcases import host as H
-from tests5.kit.shkit import INSTALL, ROOT, run_case
+from tests5.kit.shkit import INSTALL, ROOT, as_etalon, etalon, run_case
 
 pytestmark = pytest.mark.unit
 
@@ -44,9 +44,9 @@ def _intercept_set_up(cmds):
             and [c for c in cmds if c.startswith("iptables -t filter -I INPUT") and "-p tcp --dport 53" in c])
 
 
-def test_the_unit_copy_takes_the_resolver_script_from_the_install_dir(tmp_path):
+def test_the_unit_copy_takes_the_resolver_script_from_the_install_dir():
     """Опора: путь юнита как он есть — без журнала копия из /usr/local/sbin зовёт скрипт резолвера каталога установки."""
-    snap = run_case(_case("apply.sbin"), tmp_path)
+    snap = etalon(_case("apply.sbin"))
     assert snap["rc"] == 0, snap["stderr"]
     assert [ln for ln in _resolver_runs(snap) if "<R>/opt/awg-bot/install/awg-resolver-setup.sh intercept" in ln], \
         snap["stdout"]
@@ -60,8 +60,8 @@ def test_the_unit_copy_without_a_resolver_script_and_without_a_journal_still_fai
     assert snap["rc"] == 1 and "ОШИБКА[no_dnsmasq]" in "\n".join(snap["stdout"]), snap
 
 
-def test_with_the_journal_the_unit_copy_does_not_run_the_resolver_script_of_the_install_dir(tmp_path):
-    snap = run_case(_case("apply.sbin-held"), tmp_path)
+def test_with_the_journal_the_unit_copy_does_not_run_the_resolver_script_of_the_install_dir():
+    snap = etalon(_case("apply.sbin-held"))
     assert snap["rc"] == 0, snap
     assert "<R>" + H.RESOLVER_MARK not in snap["tree"], "скрипт резолвера из каталога установки исполнен"
     assert _resolver_runs(snap) == [], _resolver_runs(snap)
@@ -70,9 +70,9 @@ def test_with_the_journal_the_unit_copy_does_not_run_the_resolver_script_of_the_
     assert _intercept_set_up(_cmds(snap)), _cmds(snap)
 
 
-def test_with_the_journal_and_no_install_dir_the_unit_copy_does_not_fail(tmp_path):
+def test_with_the_journal_and_no_install_dir_the_unit_copy_does_not_fail():
     """Смесь без install/ (обрыв до его копирования): не отказ и не повтор каждые 10 с — перехват ставится."""
-    snap = run_case(_case("apply.sbin-held.no-install"), tmp_path)
+    snap = etalon(_case("apply.sbin-held.no-install"))
     assert snap["rc"] == 0, snap
     assert "ОШИБКА[" not in "\n".join(snap["stdout"] + snap["stderr"]), snap["stdout"]
     assert HELD_WORDS in "\n".join(snap["stdout"])
@@ -84,10 +84,9 @@ def test_the_copy_of_the_kit_ignores_the_journal(tmp_path):
     base = _case("apply.dummy")
     held = dataclasses.replace(base, name="apply.dummy-held",
                                seed={**base.seed, H.PREV_RETURN: H.HELD[H.PREV_RETURN]})
-    want = run_case(base, tmp_path / "plain")
-    got = run_case(held, tmp_path / "held")
+    got = run_case(held, tmp_path)
     assert got["tree"].pop("<R>" + H.PREV_RETURN) == {"mode": "0644", "text": "seed"}
-    assert got == want
+    assert as_etalon(got) == etalon(base), "журнал возврата изменил прогон копии из каталога поставки"
 
 
 def test_an_explicit_resolver_script_is_run_even_with_the_journal(tmp_path):
@@ -100,18 +99,18 @@ def test_an_explicit_resolver_script_is_run_even_with_the_journal(tmp_path):
     assert HELD_WORDS not in "\n".join(snap["stdout"])
 
 
-def test_the_rollback_with_the_journal_drops_the_intercept_by_hand(tmp_path):
+def test_the_rollback_with_the_journal_drops_the_intercept_by_hand():
     """Путь сноса установщиком при лежащем плане: откат обвязки зовётся до сноса каталога состояния с журналом
     (test_wipe_routing_units) — скрипт резолвера из каталога установки не исполняется, файл перехвата снят руками."""
-    snap = run_case(_case("rollback.sbin-held"), tmp_path)
+    snap = etalon(_case("rollback.sbin-held"))
     assert snap["rc"] == 0, snap
     assert "<R>" + H.RESOLVER_MARK not in snap["tree"] and _resolver_runs(snap) == [], snap["stdout"]
     assert "<R>" + H.INTERCEPT in snap["gone"], snap["gone"]
     assert "systemctl disable --now awgbot-dns" in _cmds(snap)
 
 
-def test_the_plan_with_the_journal_names_it_and_changes_nothing(tmp_path):
-    snap = run_case(_case("plan.sbin-held"), tmp_path)
+def test_the_plan_with_the_journal_names_it_and_changes_nothing():
+    snap = etalon(_case("plan.sbin-held"))
     out = "\n".join(snap["stdout"])
     assert snap["rc"] == 0 and PLAN_WORDS in out and HELD_WORDS in out, out
     assert "<R>" + H.RESOLVER_MARK not in snap["tree"]
