@@ -6,7 +6,8 @@
 старше 48 ч), поштучное удаление неудаляемого — отказ. Отказ по заказу — `fail[метод]`
 (очередь: строка — `TelegramBadRequest` с этим описанием, исключение — как есть, вызываемое — исключение по
 запросу) или `refuse(метод, отказ, mid=…)` — только запросу о сообщении `mid`. Сообщение с подписью (фото,
-файл) правится только правкой подписи, картинка — ещё и заменой; дата ответа — `date` в момент отправки (правка её не двигает);
+файл) правится только правкой подписи, картинка — ещё и заменой; у богатого сообщения `text` чата — его HTML,
+признак — `rich`, правка меняет и вид: обычное становится богатым и наоборот; дата ответа — `date` в момент отправки (правка её не двигает);
 `when` — показания `clock` на каждый запрос (подставные часы темпа). Человек подписан именем и коротким
 именем аккаунта своего чата (`sign`); не подписанный — «P» без короткого имени.
 """
@@ -90,10 +91,10 @@ class Tg(BaseSession):
 
     # ── чат ─────────────────────────────────────────────────────────────
     def post(self, chat: int, text: str = "x", markup: InlineKeyboardMarkup | None = None, *,
-             mine: bool = True, caption: bool = False) -> int:
+             mine: bool = True, caption: bool = False, rich: bool = False) -> int:
         self._mid += 1
         self.chats.setdefault(chat, {})[self._mid] = {"text": text, "kb": _kb(markup), "mine": mine,
-                                                      "date": self.date, "caption": caption}
+                                                      "date": self.date, "caption": caption, "rich": rich}
         return self._mid
 
     def refuse(self, name: str, err: Refusal, *, mid: int | None = None, times: int = 1) -> None:
@@ -123,7 +124,11 @@ class Tg(BaseSession):
         v = self.chats[chat][mid]
         sender = {"id": BOT_ID, "is_bot": True, "first_name": "B"} if v["mine"] else self.person(chat)
         body = {"message_id": mid, "date": v.get("date", WHEN), "chat": {"id": chat, "type": "private"},
-                "from": sender, "reply_markup": v["kb"], ("caption" if v.get("caption") else "text"): v["text"]}
+                "from": sender, "reply_markup": v["kb"]}
+        if v.get("rich"):                                 # обычного текста у такого сообщения нет; блоки боту не нужны
+            body["rich_message"] = {"blocks": []}
+        else:
+            body["caption" if v.get("caption") else "text"] = v["text"]
         if v.get("photo"):
             body["photo"] = [{"file_id": v["photo"], "file_unique_id": "u" + v["photo"], "width": 1, "height": 1}]
         return Message.model_validate(body, context={"bot": self.bot})
@@ -168,6 +173,9 @@ class Tg(BaseSession):
     def _sendMessage(self, m: Any) -> Message:
         return self._msg(m.chat_id, self.post(m.chat_id, m.text, m.reply_markup))
 
+    def _sendRichMessage(self, m: Any) -> Message:
+        return self._msg(m.chat_id, self.post(m.chat_id, m.rich_message.html, m.reply_markup, rich=True))
+
     def _media(self, m: Any) -> Message:
         return self._msg(m.chat_id, self.post(m.chat_id, m.caption or "", m.reply_markup, caption=True))
 
@@ -194,7 +202,8 @@ class Tg(BaseSession):
     def _editMessageMedia(self, m: Any) -> Message:
         """Картинка встаёт и на место картинки, и на место текста."""
         v = self._find(m, NOT_FOUND_EDIT)
-        new = {"text": m.media.caption or "", "kb": _kb(m.reply_markup), "caption": True, "photo": _file(m.media.media)}
+        new = {"text": m.media.caption or "", "kb": _kb(m.reply_markup), "caption": True, "rich": False,
+               "photo": _file(m.media.media)}
         if new == {k: v.get(k) for k in new}:
             raise TelegramBadRequest(m, NOT_MODIFIED)
         v.update(new)
@@ -204,9 +213,12 @@ class Tg(BaseSession):
         v = self._find(m, NOT_FOUND_EDIT)
         if v.get("caption"):
             raise TelegramBadRequest(m, NO_TEXT)
-        if v["text"] == m.text and v["kb"] == _kb(m.reply_markup):
+        rich = m.rich_message is not None
+        assert rich == (m.text is None), "у правки одно тело: обычное или богатое"
+        new = {"text": m.rich_message.html if rich else m.text, "kb": _kb(m.reply_markup), "rich": rich}
+        if new == {k: v.get(k) for k in new}:
             raise TelegramBadRequest(m, NOT_MODIFIED)
-        v.update(text=m.text, kb=_kb(m.reply_markup))
+        v.update(new)
         return self._msg(m.chat_id, m.message_id)
 
     def _editMessageReplyMarkup(self, m: Any) -> Message:

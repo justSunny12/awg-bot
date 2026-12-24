@@ -1,6 +1,6 @@
 """watch.py — часть пакета lists/msgs: посредник запросов сессии бота.
 
-Видит SendMessage, EditMessageText, отправки с подписью (SendPhoto, SendDocument, SendAnimation, SendVideo),
+Видит SendMessage, SendRichMessage, EditMessageText, отправки с подписью (SendPhoto, SendDocument, SendAnimation, SendVideo),
 EditMessageCaption, EditMessageMedia, EditMessageReplyMarkup и DeleteMessage (прочее пропускает без чтения базы); отказ Telegram
 уходит наверх как есть. У правки текста или подписи обработчиком (не heal) отказ «не изменено» запись не трогает;
 сообщения нет или править его нельзя (`_GONE`) — запись снимается и отпускает снимки: обработчик шлёт экран
@@ -16,7 +16,7 @@ EditMessageCaption, EditMessageMedia, EditMessageReplyMarkup и DeleteMessage (�
   правка клавиатуры         — `msgs.set_kb` (ключи и текст — прежние);
   удаление                  — запись и снимки сообщения прочь, без отметки.
 
-Запись — только при разметке HTML (по умолчанию у бота). Сбой записи — строкой журнала: отправка уже
+Запись — только при разметке HTML (по умолчанию у бота); у богатого сообщения — его HTML. Сбой записи — строкой журнала: отправка уже
 состоялась, ломать её нельзя. DeleteMessages (пачка) не учитывается: Telegram пропускает неудаляемые номера
 молча — разберутся правка ссылки и такт. Альбом (SendMediaGroup) не учитывается: у него нет клавиатуры, а подпись
 стоит у первого вложения из нескольких ответных сообщений. Момент отправки — `date` ответа Telegram: по нему
@@ -32,7 +32,8 @@ from aiogram.client.default import Default
 from aiogram.client.session.middlewares.base import BaseRequestMiddleware, NextRequestMiddlewareType
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import (DeleteMessage, EditMessageCaption, EditMessageMedia, EditMessageReplyMarkup, EditMessageText,
-                             Response, SendAnimation, SendDocument, SendMessage, SendPhoto, SendVideo, TelegramMethod)
+                             Response, SendAnimation, SendDocument, SendMessage, SendPhoto, SendRichMessage, SendVideo,
+                             TelegramMethod)
 from aiogram.methods.base import TelegramType
 from aiogram.types import Message
 
@@ -45,9 +46,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-_TEXT: Final = (SendMessage, EditMessageText)
+_TEXT: Final = (SendMessage, SendRichMessage, EditMessageText)
 _CAP: Final = (SendPhoto, SendDocument, SendAnimation, SendVideo, EditMessageCaption, EditMessageMedia)
-_SENDS: Final = (SendMessage, SendPhoto, SendDocument, SendAnimation, SendVideo)
+_SENDS: Final = (SendMessage, SendRichMessage, SendPhoto, SendDocument, SendAnimation, SendVideo)
 _EDITS: Final = (EditMessageText, EditMessageCaption, EditMessageMedia)
 _SEEN: Final = _TEXT + _CAP + (EditMessageReplyMarkup, DeleteMessage)
 # отказы правки, после которых сообщения нет или оно не правится никогда
@@ -68,7 +69,10 @@ def _html(method: object) -> bool:
 
 
 def _body(method: object) -> str:
-    """Текст запроса: у замены картинки подпись лежит в ней самой."""
+    """Текст запроса: у замены картинки подпись лежит в ней самой, у богатого сообщения — его HTML."""
+    rich = getattr(method, "rich_message", None)
+    if rich is not None:
+        return str(rich.html or "")
     if isinstance(method, EditMessageMedia):
         return str(getattr(method.media, "caption", None) or "")
     return str(getattr(method, "caption" if isinstance(method, _CAP) else "text", None) or "")

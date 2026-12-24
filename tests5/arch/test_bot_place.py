@@ -13,7 +13,7 @@ from tests5.kit.arch import ROOT
 
 BOT = ROOT / "awgbot" / "bot"
 WORD = "message_thread_id"
-FRAME = {"place.py", "show.py", "media.py", "tg/send.py", "tg/pictures.py"}
+FRAME = {"place.py", "show.py", "media.py", "tg/send.py", "tg/rich.py", "tg/pictures.py"}
 # разделы: обработчики и клавиатуры; `stale` — каркас: место нажатия без сообщения взять неоткуда, кроме человека
 SECTIONS = "handlers"
 FRAME_HANDLERS = {"handlers/stale.py"}

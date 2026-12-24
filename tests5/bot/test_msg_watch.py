@@ -21,6 +21,8 @@ from aiogram.types import InputMediaPhoto
 from awgbot.bot.lists import msgs
 from awgbot.bot.store import expiry, snaps
 from awgbot.bot.store import msgs as records
+from awgbot.bot.tg import rich
+from awgbot.render.textfmt import rich as blocks
 from tests5.bot import _chat
 from tests5.bot._msgs import CHAT, EXTEND, HIDE, MENU, OTHER, T0, Rig, kb_json
 
@@ -331,3 +333,29 @@ async def test_the_journal_carries_the_class_of_an_edit_refusal_not_its_text(rig
     with caplog.at_level(logging.INFO), pytest.raises(TelegramBadRequest):
         await rig.run(rig.bot.edit_message_text("<x>", chat_id=CHAT, message_id=a))
     assert "запись цела" in caplog.text and "DUMMY" not in caplog.text
+
+
+# ── богатое сообщение ──
+
+async def test_a_sent_rich_message_is_recorded_by_its_body_and_keyboard(rig):
+    key = rig.snap()
+    body = blocks.para(rig.door(key, new=True))
+    mid = await rig.send_rich(body)
+    rec = rig.rec(mid)
+    assert rec is not None and (rec.html, rec.keys, rec.kb, rec.cap) == (body, (key,), kb_json(HIDE), False)
+    assert rig.row(key) == (mid, "")
+
+
+async def test_a_rich_message_with_no_link_and_no_hide_leaves_no_record(rig):
+    await rig.send_rich(blocks.para(blocks.go("cl-7", "a")), MENU)
+    assert records.all(rig.db) == []
+
+
+async def test_a_rich_edit_moves_the_record_to_the_new_body(rig):
+    k1, k2 = rig.snap(), rig.snap()
+    mid = await rig.send_rich(blocks.para(rig.door(k1)), MENU)
+    body = blocks.para(rig.door(k2))
+    await rig.run(rich.edit(rig.bot, CHAT, mid, body, MENU))
+    assert (rig.rec(mid).html, rig.rec(mid).keys) == (body, (k2,)) and rig.row(k1) == (0, "")
+    await rig.run(rich.edit(rig.bot, CHAT, mid, blocks.para("a"), MENU))
+    assert rig.rec(mid) is None and rig.row(k2) == (0, "")

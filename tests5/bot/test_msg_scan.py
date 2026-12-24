@@ -15,6 +15,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeybo
 from awgbot.bot.lists.msgs import scan
 from awgbot.bot.store.msgs import HIDE_CB, KEEP_CB, kb_keeps
 from awgbot.render import links
+from awgbot.render.textfmt import rich as blocks
 from awgbot.render.textfmt.base import deep_link
 from tests5.bot._msgs import EXTEND, HIDE, MENU, Rig, kb_json
 
@@ -100,3 +101,22 @@ def test_both_hides_are_hides_and_only_one_keeps_the_message(data):
     assert scan.has_hide(kb) and scan.has_action(kb) and not scan.has_action(_kb([("Скрыть", data)]))
     assert scan.without_hide(kb) == scan.without_hide(_kb([("👥", "m:users")]))
     assert kb_keeps(kb) is (data == KEEP_CB)
+
+
+# ── богатое сообщение ──
+
+def test_a_door_to_a_snapshot_is_a_key_and_other_doors_are_not():
+    html = blocks.para(Rig.door(K2, new=True), Rig.door(K1), blocks.go(links.build("gwnets", ref=3), "a"),
+                       blocks.go(links.param(links.CL, 7), "b"), blocks.word("c", links.build(scan.SNAP, key="k" * 10)))
+    assert scan.keys(html) == [K2, K1]
+
+
+def test_strip_leaves_the_label_of_the_dead_door_and_the_other_buttons():
+    html = blocks.para(Rig.door(K1, "a <b> & c"), Rig.door(K2)) + blocks.row(blocks.button("d", "x"))
+    left = blocks.para("a &lt;b&gt; &amp; c", Rig.door(K2)) + blocks.row(blocks.button("d", "x"))
+    assert scan.strip(html, [K1]) == left and scan.strip(left, [K1]) == left
+
+
+def test_a_rich_body_is_told_from_a_plain_text_by_its_door():
+    assert scan.is_rich(blocks.para(Rig.door(K1)))
+    assert not scan.is_rich(Rig.link(K1, "<tg-button >")) and not scan.is_rich("") and not scan.is_rich(None)

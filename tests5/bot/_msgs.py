@@ -16,10 +16,13 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from awgbot.bot.keyboards.common import append_hide_row, hide_only
 from awgbot.bot.lists import msgs
 from awgbot.bot.lists.msgs import heal, scan
+from awgbot.bot.place import Place
 from awgbot.bot.store import meta, open_store, snaps
 from awgbot.bot.store import msgs as records
 from awgbot.bot.tg import pace as tg_pace
+from awgbot.bot.tg import rich
 from awgbot.render import links
+from awgbot.render.textfmt import rich as blocks
 from awgbot.render.textfmt.base import deep_link
 from tests5.bot._chat import telegram
 
@@ -147,6 +150,11 @@ class Rig:
     def link(key: str, label: str = "и ещё 5", new: bool = False) -> str:
         return deep_link(USERNAME, links.build(scan.SNAP, key=key, new=new), label)
 
+    @staticmethod
+    def door(key: str, label: str = "a", new: bool = False) -> str:
+        """Та же ссылка в богатом сообщении."""
+        return blocks.go(links.build(scan.SNAP, key=key, new=new), label)
+
     def rec(self, mid: int, chat: int = CHAT) -> records.Msg | None:
         return records.get(self.db, chat, mid)
 
@@ -162,6 +170,9 @@ class Rig:
 
     async def send(self, text: str, markup: InlineKeyboardMarkup | None = HIDE, chat: int = CHAT) -> int:
         return int((await self.run(self.bot.send_message(chat, text, reply_markup=markup))).message_id)
+
+    async def send_rich(self, html: str, markup: InlineKeyboardMarkup | None = HIDE, chat: int = CHAT) -> int:
+        return int((await self.run(rich.send(self.bot, Place(chat), html, markup))).message_id)
 
     async def evict_first(self) -> int:
         """Дополнить чат до 50 живых снимков и показать 51-й новым сообщением: самый ранний вытеснен."""

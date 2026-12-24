@@ -7,7 +7,8 @@
 даёт только первые 48 часов) — прочь только ряд. Чей чат, говорит агент; не узнать — «Скрыть» и сообщение остаются
 до повтора. В действии «Скрыть» не трогают: её срок — дело такта.
 
-Меняется текст — editMessageText с клавиатурой, какая сейчас (правка без reply_markup сняла бы её), подпись к фото
+Меняется текст — editMessageText с клавиатурой, какая сейчас (правка без reply_markup сняла бы её), у богатого
+сообщения — им же, богатым телом (`bot/tg/rich`), подпись к фото
 или файлу (запись с `cap`) — editMessageCaption, только кнопки — editMessageReplyMarkup.
 Удачная правка (и «message is not modified») обновляет запись сама: посредник (`watch`) видит свою же правку, но
 при «not modified» ответа нет.
@@ -36,6 +37,7 @@ from aiogram.types import LinkPreviewOptions
 
 from awgbot.bot.store import Db, msgs, snaps
 from awgbot.bot.tg import pace as tg_pace
+from awgbot.bot.tg import rich
 
 from . import OWN, Spawn, scan
 from .hide import on_hidden
@@ -79,6 +81,8 @@ async def _edit(bot: Bot, rec: msgs.Due, html2: str, kb2: str, text_changes: boo
     markup = scan.markup_from(kb2)
     if text_changes and rec.cap:
         await bot.edit_message_caption(chat_id=rec.chat, message_id=rec.mid, caption=html2, reply_markup=markup)
+    elif text_changes and scan.is_rich(rec.html):               # по тексту до правки: снятая ссылка могла быть последней кнопкой
+        await rich.edit(bot, rec.chat, rec.mid, html2, markup)
     elif text_changes:
         await bot.edit_message_text(text=html2, chat_id=rec.chat, message_id=rec.mid, reply_markup=markup,
                                     link_preview_options=_NO_PREVIEW)

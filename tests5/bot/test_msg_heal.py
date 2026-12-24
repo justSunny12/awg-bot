@@ -21,6 +21,7 @@ from awgbot.bot.place import Place
 from awgbot.bot.store import expiry, nav
 from awgbot.bot.store import msgs as records
 from awgbot.bot.tg import pace as tg_pace
+from awgbot.render.textfmt import rich as blocks
 from tests5.bot import _chat
 from tests5.bot._msgs import CHAT, EXTEND, HIDE, MENU, OTHER, T0, UTC3, Rig, kb_json
 
@@ -588,3 +589,22 @@ async def test_the_journal_carries_the_class_of_a_refusal_not_its_text(rig, err,
     with caplog.at_level(logging.INFO):
         await rig.evict_first()
     assert rig.rec(a) is None and "не поправить" in caplog.text and "DUMMY" not in caplog.text
+
+
+# ── богатое сообщение ──
+
+async def test_a_dead_door_of_a_rich_message_becomes_its_label_and_the_message_stays_rich(rig):
+    """Снятая ссылка — последняя кнопка в тексте: по новому телу богатое от обычного уже не отличить."""
+    key = rig.snap()
+    mid = await rig.send_rich(blocks.head("a") + blocks.para(rig.door(key, "b")), EXTEND)
+    await rig.evict_first()
+    assert rig.edits(mid) == [("editMessageText", mid)]
+    assert rig.text(mid) == blocks.head("a") + blocks.para("b") and rig.tg.chats[CHAT][mid]["rich"]
+    assert rig.kb(mid) == EXTEND
+
+
+async def test_a_plain_message_with_a_dead_link_stays_plain(rig):
+    key = rig.snap()
+    mid = await rig.send(rig.link(key, "b"), EXTEND)
+    await rig.evict_first()
+    assert rig.text(mid) == "b" and not rig.tg.chats[CHAT][mid]["rich"]
