@@ -243,7 +243,7 @@ def test_the_environment_is_open_to_the_parts_under_a_closed_umask(tmp_path):
     r = _bash("\n".join(["set -euo pipefail", f'INSTALL_DIR="{inst}"; PYBIN="{py}"',
                          'log() { :; }; die() { echo "DIE $*" >&2; exit 1; }; venv_prune() { :; }',
                          'venv_switch() { echo "$1" > "$INSTALL_DIR/next"; }',
-                         sh_func(SRC, "venv_build_next"), sh_func(SRC, "build_venv"),
+                         sh_func(SRC, "venv_build_next"), sh_func(SRC, "build_venv"), sh_func(SRC, "code_bytecode"),
                          "umask 077", "build_venv", 'echo "UMASK=$(umask)"']))
     assert r.returncode == 0, r.stderr
     assert "UMASK=0077" in r.stdout, "umask вызывающего не вернулся"

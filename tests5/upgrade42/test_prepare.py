@@ -15,7 +15,7 @@ import pytest
 from awgbot.upgrade42.admission import common, frame
 from awgbot.upgrade42.source import host
 from tests5.kit.arch import ROOT
-from tests5.kit.shell import brew_tool, fake_cmd, sh_func
+from tests5.kit.shell import brew_tool, fake_cmd, flat, sh_func
 from tests5.kit.shkit import rewrite
 
 LIB = ROOT / "install" / "lib"
@@ -32,6 +32,7 @@ case "$*" in
                   mkdir -p "$3/bin"; cp "$0" "$3/bin/python"; cp "$0.body" "$3/bin/python.body"; exit ;;
     "-m pip "*)   echo "pip $*" >> "$S/pip"; [ ! -e "$S/no-pip" ] || exit 1
                   [ ! -e "$S/bad-hash" ] || {{ echo "ERROR: THESE PACKAGES DO NOT MATCH THE HASHES" >&2; exit 1; }}; exit 0 ;;
+    "-I -m compileall "*) echo "$0 $*" >> "$S/bytecode"; exit ;;
 esac
 shift 3; echo "$1" >> "$S/steps"; echo "$0 $PWD $*" >> "$S/asked"
 if [ "$1" = move ]; then mkdir -p "$3"; echo "REPORT" > "$3/report.txt"; echo "slot_1=1" > "$3/counts"; fi
@@ -123,8 +124,8 @@ class Box:
         return subprocess.run([str(self.bin / "bash"), "-c", text], env=env, capture_output=True, text=True, timeout=60)
 
     def run(self) -> tuple[int, str]:
-        cli = (ROOT / "awg-bot.sh").read_text(encoding="utf-8")
-        own = sh_func(cli, "venv_path_ok") + "\n" + sh_func(cli, "venv_build_next") + "\n" + sh_func(cli, "venv_mark")
+        cli = flat()                                # байт-код — частью install/lib/updenv.sh
+        own = "\n".join(sh_func(cli, n) for n in ("venv_path_ok", "venv_build_next", "venv_mark", "code_bytecode"))
         got = self.bash(HARNESS.format(root=self.root, src=self.src, bin=self.bin, state=self.state, lib=self.lib, venv_path_ok=own))
         assert "unbound" not in got.stderr and "not found" not in got.stderr, got.stderr
         return got.returncode, got.stdout.replace(str(self.root), "")
@@ -177,8 +178,18 @@ def test_each_step_of_the_program_is_run_by_its_own_python(box):
     assert box.read("asked") == [f"/opt/awg-bot/venv/bin/python {src} inspect --facts {U42}/facts",
                                  f"{venv}/bin/python {CODE} move --out {U42}/stage",
                                  f"{venv}/bin/python {CODE} verify --out {U42}/stage"]
-    assert box.read("pip") == [f"pip -m pip install --quiet --no-cache-dir --timeout 10 --require-hashes --only-binary=:all: "
+    assert box.read("pip") == [f"pip -m pip install --quiet --no-cache-dir --timeout 10 --retries 1 --require-hashes --only-binary=:all: "
                                f"-r {CODE}/requirements.lock"], "библиотеки — по перечню новой версии, одним вызовом"
+
+
+def test_the_bytecode_of_5_0_0_is_made_by_its_own_python_for_the_install_path(box):
+    """Байт-код 5.0.0 — рядом с работающей 4.2.0, интерпретатором окружения 5.0.0 и под путь установки:
+    код переезжает туда переименованием, и модули агента и бота не компилируются на каждом старте."""
+    rc, out = box.run()
+    assert rc == 0, out
+    venv = box.at(f"{U42}/env").read_text().strip().replace(str(box.root), "")
+    assert box.read("bytecode") == [f"{venv}/bin/python -I -m compileall -q --invalidation-mode checked-hash "
+                                    f"-d /opt/awg-bot/awgbot {CODE}/awgbot"]
 
 
 def test_the_system_is_asked_what_the_admission_reads(box):

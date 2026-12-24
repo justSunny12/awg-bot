@@ -85,7 +85,7 @@ class _Box:
             + "ensure_fw_tools() { :; }\n"
             + 'confirm() { echo "ASKED $1" >> "$CALLS"; return 1; }\n'
             # pip — каталогом окружения; переключение ссылки venv — настоящее
-            + 'venv_build_next() { VENV_NEXT="$INSTALL_DIR/.venvs/v$RANDOM$$"; mkdir -p "$VENV_NEXT/bin"; '
+            + 'venv_build_next() { VENV_NEXT="${2:-$INSTALL_DIR/.venvs/v$RANDOM$$}"; mkdir -p "$VENV_NEXT/bin"; '
               ': > "$VENV_NEXT/bin/python"; chmod +x "$VENV_NEXT/bin/python"; }\n', encoding="utf-8")
         self.script = _patched(tmp, self.inst, self.etc, self.data, hook)
         self._tree(self.inst, "3.4.0", "old")

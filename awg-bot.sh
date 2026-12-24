@@ -116,11 +116,12 @@
 #                          (--no-same-owner, код — root), проверка состава и сборка
 #                          ядра — ДО остановки сервиса; прежний код отодвигается в
 #                          $INSTALL_DIR/.prev-code и при отказе подмены возвращается
-#                          ловушкой, сервис поднимается. Окружение Python вторая
-#                          половина собирает РЯДОМ с рабочим (копия в
-#                          $INSTALL_DIR/.venvs/ + pip) и переключает ссылкой venv;
-#                          отказ любого шага до старта сервиса возвращает и код
-#                          (.prev-code), и окружение (.venvs/.prev).
+#                          ловушкой, сервис поднимается. Окружение Python и
+#                          байт-код поставки первая половина готовит РЯДОМ с
+#                          рабочим (копия в $INSTALL_DIR/.venvs/ + pip) тоже до
+#                          остановки сервиса, вторая берёт его и переключает
+#                          ссылкой venv; отказ любого шага до старта сервиса
+#                          возвращает и код (.prev-code), и окружение (.venvs/.prev).
 #                          Подпись выпуска (<tgz>.sig рядом с архивом) — первой,
 #                          до распаковки и остановки сервиса; проверяет код
 #                          УСТАНОВЛЕННОЙ поставки: Python её окружения с -I,
@@ -992,8 +993,10 @@ venv_build_next() {  # venv_build_next [КОД [ПУТЬ]] → VENV_NEXT (ПУТ
     "$PYBIN" -m venv "$VENV_NEXT" || { rm -rf "$VENV_NEXT"; return 1; }
     log "ставлю библиотеки по перечню выпуска (requirements.lock)…"
     # pip — тот, что положил ensurepip: его обновление шло бы мимо перечня. Через python -m pip:
-    # консольные скрипты окружения могут смотреть не в тот каталог
-    if ! out="$("$VENV_NEXT/bin/python" -m pip install --quiet --no-cache-dir --timeout 10 --require-hashes \
+    # консольные скрипты окружения могут смотреть не в тот каталог. Попыток две (--retries 1), у имени
+    # PyPI четыре адреса, на каждый — до 10 с: молчащий PyPI — отказ примерно за 80 с, а не за четыре
+    # минуты шести попыток по умолчанию; одну оборванную загрузку повтор ещё прощает
+    if ! out="$("$VENV_NEXT/bin/python" -m pip install --quiet --no-cache-dir --timeout 10 --retries 1 --require-hashes \
                 --only-binary=:all: -r "$lock" 2>&1)"; then
         rm -rf "$VENV_NEXT"
         # первая строка с ошибкой, без неё — первая непустая: предупреждения о повторах идут раньше
@@ -1062,20 +1065,27 @@ venv_prune() {  # оставить окружение, на которое см�
     done
     [[ -n "$guarded" ]] || rm -f "$INSTALL_DIR/.venvs/.prev"
 }
-build_venv() {
+build_venv() {  # build_venv [КОД ПУТЬ] — окружение кода установки и ссылка venv на него; КОД ПУТЬ — первая половина обновления: окружение по перечню КОДА по ПУТИ и байт-код КОДА, ссылка не тронута
     # Окружение читают агент и бот, не root: под унаследованным umask (sudo с 027 или 077) оно легло бы
     # 0750/0640, и части не дошли бы до интерпретатора
     local um; um="$(umask)"
     umask 022
-    if ! venv_build_next; then
+    # вторая половина обновления берёт собранное первой до останова частей, если оно по её перечню (updenv.sh)
+    if [[ -z "${1:-}" && -n "${AWG_UPDATE_VENV:-}" ]] && venv_ready_take; then
+        :
+    elif ! venv_build_next "$@"; then
         [[ "$VENV_WHY" != hash ]] || die "файл библиотеки не сошёлся с перечнем выпуска — окружение Python не собрано, рабочее не тронуто"
         die "окружение Python не собралось: ${VENV_WHY:-без вывода pip} — рабочее не тронуто"
     fi
     umask "$um"
+    if [[ -n "${1:-}" ]]; then code_bytecode "$1" "$VENV_NEXT/bin/python"; return 0; fi
     venv_switch "$VENV_NEXT"
     # вне обновления откатывать некуда и незачем: прежнее — сразу долой;
-    # обновление чистит его само, когда довело дело до конца
-    [[ "${AWG_IN_UPDATE:-}" == "1" ]] || venv_prune
+    # обновление чистит его само, когда довело дело до конца. Байт-код в обновлении готовит первая
+    # половина, пока части работают; вторая под остановленными частями его не компилирует
+    [[ "${AWG_IN_UPDATE:-}" != "1" ]] || return 0
+    code_bytecode "$INSTALL_DIR" "$VENV_NEXT/bin/python"
+    venv_prune
 }
 core_stop() {  # core — стоп: под ним сейчас сменится код (обновление, откат, удаление); запуск агента поднимет его снова (Wants=)
     systemctl stop "$CORE_SERVICE" 2>/dev/null || true
@@ -1756,6 +1766,7 @@ trap 'trap - EXIT; exit 141' PIPE
 . "$SELF_DIR/install/lib/updpost.sh"
 . "$SELF_DIR/install/lib/updguard.sh"
 . "$SELF_DIR/install/lib/updhold.sh"
+. "$SELF_DIR/install/lib/updenv.sh"
 . "$SELF_DIR/install/lib/rollback.sh"
 . "$SELF_DIR/install/lib/release.sh"
 . "$SELF_DIR/install/lib/previfaces.sh"

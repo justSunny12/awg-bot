@@ -15,7 +15,7 @@ from tests5.kit.shell import flat, sh_func
 
 SRC = flat()
 LOCK = "x==1 \\\n    --hash=sha256:DUMMY\n"
-PIP = "install --quiet --no-cache-dir --timeout 10 --require-hashes --only-binary=:all: -r {lock}"
+PIP = "install --quiet --no-cache-dir --timeout 10 --retries 1 --require-hashes --only-binary=:all: -r {lock}"
 
 _PYTHON = r'''#!/bin/bash
 if [[ "$1 $2" == "-m venv" ]]; then mkdir -p "$3/bin"; cp "$0" "$3/bin/python"; echo "venv $3" >> "{log}"; exit 0; fi
