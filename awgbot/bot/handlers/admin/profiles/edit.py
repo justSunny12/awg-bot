@@ -221,14 +221,10 @@ async def on_limit_input(message: Message, state: FSMContext, db: Db, link: Link
         await show.ask_tracked(message, db, terms.NUMBER_BAD_LIMIT)
         return
     data = await state.get_data()
-    ref = data.get("client_id")
-    if ref is None:
-        await show.gone(message, db, state, dict(ctx, link=link))
-        return
+    n = int(data.get("client_id") or 0)
     try:
-        n = int(ref)
         # взят до чтений: второе сообщение, пришедшее вместе с первым, — не вторая запись; отказ записи
-        # возвращает диалог — повтор ввода
+        # возвращает диалог — повтор ввода. Диалога уже нет — его закрыло первое, исход скажет оно: второе — мимо
         async with dialog.acting(state, DEVS, n) as opened:
             p = await common.profile(link, n)
             seat: Seat = await _seats(link)(n)
@@ -298,12 +294,8 @@ async def on_traffic_input(message: Message, state: FSMContext, db: Db, link: Li
         await show.ask_tracked(message, db, terms.NUMBER_BAD_TRAFFIC)
         return
     data = await state.get_data()
-    ref = data.get("client_id")
-    if ref is None:
-        await show.gone(message, db, state, dict(ctx, link=link))
-        return
+    n = int(data.get("client_id") or 0)
     try:
-        n = int(ref)
         async with dialog.acting(state, TRAFFIC, n) as opened:      # как у лимита устройств
             before: Usage = await _month(link)(n)
             await link.of(traffic_api.Api, "traffic").limit_profile_put(n, Bytes(value * GB),

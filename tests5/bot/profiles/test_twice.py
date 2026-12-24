@@ -15,11 +15,13 @@ import asyncio
 from typing import Any
 
 import pytest
+from aiogram.dispatcher.event.bases import SkipHandler
 
 from awgbot.agent.users.model import NO_PROFILE
 from awgbot.bot import dialog, errors, routers
 from awgbot.bot.callbacks import ClientCB, Menu, NoteCB, PeriodCB, PresetCB
 from awgbot.bot.handlers.admin.profiles import create as create_handler
+from awgbot.bot.handlers.admin.profiles import edit as edit_handler
 from awgbot.bot.keyboards.profiles import extend as extend_kb
 from awgbot.bot.keyboards.profiles import period as period_kb
 from awgbot.proto.errors import ApiError
@@ -98,6 +100,18 @@ async def test_two_inputs_at_once_are_one_write_and_one_outcome(sockdir, mains, 
         assert _ops(s, op) == 1
         # второе сообщение диалога уже не находит и молчит: ни главной поверх итога, ни второго экрана правки
         assert len(_sends(s)) == 1 and not mains, _sends(s)
+
+
+@pytest.mark.parametrize("handler", [edit_handler.on_limit_input, edit_handler.on_traffic_input])
+async def test_an_input_let_in_before_the_first_one_closed_the_dialog_draws_no_main(sockdir, mains, handler):
+    """Маршрут видел диалог открытым, а к обработчику первое сообщение его уже закрыло, экран свой ещё не показав."""
+    async with entry(sockdir) as s:
+        await edit_t._section(s)
+        dp = _dp(s)
+        typed = s.says(UID, "7").message.as_(s.bot)
+        with pytest.raises(SkipHandler):
+            await handler(typed, _ctx(s, dp), s.db, s.link)
+        assert _sends(s) == [] and not mains
 
 
 async def test_two_end_dates_at_once_are_one_write_and_no_second_outcome(sockdir, made_mains):
