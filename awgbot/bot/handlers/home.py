@@ -59,6 +59,7 @@ _SCREENS: dict[str, Callable[[str], tuple[str, int] | None]] = {ADMIN: screen_li
 # слово главной → замер по ссылке «обновлено … 🔄»
 _REFRESH: dict[str, Callable[[Link], Awaitable[None]]] = {ADMIN: admin_panel.refresh}
 
+
 def _key(ctx: dict[str, Any]) -> str:
     return str(ctx.get("role") or "")
 
@@ -66,6 +67,18 @@ def _key(ctx: dict[str, Any]) -> str:
 def main_of(ctx: dict[str, Any]) -> Main | None:
     """Сборщик главной для данных обновления; `None` — у слова главной нет."""
     return MAINS.get(_key(ctx))
+
+
+def screen_of(ctx: dict[str, Any], payload: str) -> tuple[str, int] | None:
+    """(вид экрана, ref) по параметру ссылки без метки «-n» — у роли из данных обновления; `None` — у роли по нему
+    экрана нет."""
+    parse = _SCREENS.get(_key(ctx))
+    return None if parse is None else parse(payload)
+
+
+def measure_of(ctx: dict[str, Any]) -> Callable[[Link], Awaitable[None]] | None:
+    """Замер по «обновлено … 🔄» главной роли; `None` — у роли его нет."""
+    return _REFRESH.get(_key(ctx))
 
 
 async def render_main(**ctx: Any) -> screens.Parts | None:
@@ -102,10 +115,9 @@ async def _open(message: Message, payload: str, db: Db, data: dict[str, Any]) ->
     listed = links.parse(payload)
     if listed is not None:
         return await lists.open_link(message, db, listed, **data)
-    parse = _SCREENS.get(_key(data))
-    if parse is not None and payload != links.REFRESH:
+    if payload != links.REFRESH:
         bare, new = screen_links.strip_new(payload)
-        screen = parse(bare)
+        screen = screen_of(data, bare)
         if screen is None:
             return False
         if await show.show_screen(message, db, *screen, new=new, **data):
@@ -116,8 +128,8 @@ async def _open(message: Message, payload: str, db: Db, data: dict[str, Any]) ->
         await show.cleanup_content(bot, db, place)
         await show_main(bot, place, db=db, **data)
         return True
-    measure = _REFRESH.get(_key(data))
-    if payload != links.REFRESH or measure is None:
+    measure = measure_of(data)
+    if measure is None:
         return False
     await measure(data["link"])
     parts = await render_main(**screens.context(data, place=Place.of(message), db=db))
@@ -215,5 +227,5 @@ def make_router() -> Router:
     return router
 
 
-__all__ = ["KNOWN", "MAINS", "Main", "main_of", "make_router", "on_code", "on_holder_main",
-           "on_menu_main", "on_start", "on_start_stranger", "render_main", "show_main"]
+__all__ = ["KNOWN", "MAINS", "Main", "main_of", "make_router", "measure_of", "on_code", "on_holder_main",
+           "on_menu_main", "on_start", "on_start_stranger", "render_main", "screen_of", "show_main"]

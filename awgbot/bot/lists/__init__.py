@@ -170,23 +170,28 @@ def _menu(role: str, br: BotRole) -> ui.Button:
     return ui.to_menu(br.cb.menu())
 
 
+async def first_page(ref: Link, *, role: str, br: BotRole, new: bool, place: Place, **ctx: Any) -> screens.Parts | None:
+    """Экран вида по ссылке — с первой страницы или со страницы группы якоря; `new` — придёт новым сообщением.
+    None — вида у роли нет или он не собрался."""
+    k = kind_for(ref.kind, role, br)
+    if k is None:
+        return None
+    paging.forget(place, screen_name(ref.kind), ref.ref)
+    return await render(ref.kind, role=role, br=br, ref=ref.ref, key=ref.key, new=new, place=place,
+                        anchor=ref.ref if k.anchored else 0, **ctx)
+
+
 async def open_link(message: Message, db: Db, ref: Link, *, role: str, br: BotRole, **ctx: Any) -> bool:
     """Вход из `/start list-…` (`ref` — разобранная ссылка; `ctx` — данные обновления как есть, с соединением
     с агентом `link`, как у обработчиков): команда убирается из чата (служебная — и когда вида нет), экран — на
     месте живого меню или, с меткой «-n», новым сообщением. По ссылке — первая страница (или страница группы
     якоря). False — вида у роли нет: вызывающий покажет главную."""
     await show.forget_secret(message)
-    k = kind_for(ref.kind, role, br)
-    if k is None:
-        return False
-    place = Place.of(message)
-    paging.forget(place, screen_name(ref.kind), ref.ref)
-    parts = await render(ref.kind, role=role, br=br, ref=ref.ref, key=ref.key, new=ref.new, place=place,
-                         anchor=ref.ref if k.anchored else 0, db=db, **ctx)
+    parts = await first_page(ref, role=role, br=br, new=ref.new, place=Place.of(message), db=db, **ctx)
     if parts is None:
         return False
     await show.show_parts(message, db, *parts, new=ref.new)
     return True
 
 
-__all__ = ["ANY_BRANCH", "Build", "Kind", "View", "kind_for", "open_link", "register", "render", "screen_name"]
+__all__ = ["ANY_BRANCH", "Build", "Kind", "View", "first_page", "kind_for", "open_link", "register", "render", "screen_name"]

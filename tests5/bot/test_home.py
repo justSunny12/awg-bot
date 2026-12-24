@@ -230,7 +230,7 @@ async def test_the_main_is_the_screen_main_of_the_registry(mains):
 @pytest.mark.parametrize("word", ["server"])
 def test_home_stands_between_hide_and_stale(word):
     names = [r.name for r in routers.routers_for(word)]
-    assert names[:5] == ["paging", "lists", "hide", "cancel", "home"] and names[-1] == "stale", names
+    assert names[:6] == ["paging", "lists", "hide", "cancel", "door", "home"] and names[-1] == "stale", names
 
 
 @pytest.fixture

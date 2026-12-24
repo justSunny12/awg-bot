@@ -25,6 +25,12 @@ class Menu(CallbackData, prefix="m"):
     action: str
 
 
+class GoCB(CallbackData, prefix="go"):
+    """Дверь — слово в тексте богатого сообщения (`render/textfmt/rich` `go`): to — параметр, какой был бы у
+    `/start <параметр>`. Обработчик — `handlers/door`."""
+    to: str
+
+
 class CancelCB(CallbackData, prefix="x"):
     """«✖️ Отмена» под приглашением к вводу: сбросить диалог и вернуть экран,
     с которого пришли (kind, ref — экран реестра bot/screens.py)."""
