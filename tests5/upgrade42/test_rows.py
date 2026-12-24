@@ -34,11 +34,13 @@ DROPPED = {
     "device_friend_histories.friend_code": "текст кода в истории не хранится",
     "gateways.preferred": "предпочтительного слота нет",
     "devices.is_gateway": "считается по слотам: в 4.2.0 колонка пуста",
+    "traffic_samples.last_update": "момента смены базы опроса нет: дельту считают по счётчикам",
+    "rf_samples.last_update": "момента смены базы учёта через шлюзы нет",
 }
 NOT_HERE = {"ui_state", "reserve_peer", "reserve_traffic_monthly",
             "jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen"}
 SAME = {
-    "client_quota": (), "client_subscription": (), "client_grace": (), "client_pause": (), "rf_samples": (),
+    "client_quota": (), "client_subscription": (), "client_grace": (), "client_pause": (), "rf_samples": ("last_update",),
     "traffic_monthly": (), "server_traffic_monthly": (), "client_quota_histories": (), "client_subscription_histories": (),
     "client_grace_histories": (), "client_pause_histories": (), "migration_cohort": (),
     "device_traffic": ("missing_count",), "devices_histories": ("block_reason", "traffic_limit"),
@@ -136,10 +138,10 @@ def test_block_reasons_keep_their_bits_and_only_the_blocked_have_a_row(old420, m
 
 def test_a_sample_knows_the_key_it_was_taken_from(old420, move_all, ask):
     old = old420("full")
-    want = ask(old, "SELECT t.device_id, last_rx, last_tx, last_update, d.public_key FROM traffic_samples t "
+    want = ask(old, "SELECT t.device_id, last_rx, last_tx, d.public_key FROM traffic_samples t "
                     "JOIN devices d ON d.id = t.device_id ORDER BY 1")
     assert len(want) == 3
-    assert ask(move_all(old), "SELECT device_id, last_rx, last_tx, last_update, public_key FROM traffic_samples ORDER BY 1") == want
+    assert ask(move_all(old), "SELECT device_id, last_rx, last_tx, public_key FROM traffic_samples ORDER BY 1") == want
 
 
 def test_a_sample_of_a_lost_device_is_a_refusal(old420, edit, move_all, tmp_path):

@@ -105,7 +105,6 @@ CREATE TABLE ev_outbox (
     until      TEXT    NOT NULL DEFAULT '',      -- срок жизни; пусто — не протухает
     state      TEXT    NOT NULL DEFAULT 'new' CHECK (state IN ('new', 'acked', 'failed', 'expired', 'replaced')),
     acked_by   TEXT    NOT NULL DEFAULT '',      -- подписчик, чей исход записан
-    acked_at   TEXT    NOT NULL DEFAULT '',
     mailed     TEXT    NOT NULL DEFAULT '',      -- момент письма по событию
     flaw       TEXT    NOT NULL DEFAULT '',      -- чем событие не сошлось с каталогом
     owed       INTEGER NOT NULL DEFAULT 0 CHECK (owed IN (0, 1)),  -- действие владельца по исходу не исполнено

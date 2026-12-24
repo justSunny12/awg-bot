@@ -112,16 +112,14 @@ def _locked(ctx: Ctx) -> None:
         except HostRefused as e:
             fault = _rf.fault_of("read", e.refusal)
     boot = _boot(ctx)
-    polled = ctx.clock.now()
-    at = polled.timestamp()
-    stamp = ctx.clock.moment(polled)
+    at = ctx.clock.now().timestamp()
     with ctx.store.tx(counters=True):
         ctx.store.state_put(POLLED_AT, str(int(at)))
-        _counters(ctx, peers, wire, boot, stamp)
+        _counters(ctx, peers, wire, boot)
         if links and image is not None and boot:
             # загрузка хоста не прочитана — поколение таблицы не назвать: такт учёта через шлюзы пропускается
             # целиком (базы и поколение не переписываются), иначе всё показание счётчиков легло бы в месяц
-            _rf.accumulate(ctx.store, image, boot, _rf.counted(wire), stamp)
+            _rf.accumulate(ctx.store, image, boot, _rf.counted(wire))
     if links:
         # чтение отказало — состав не известен: писать вслепую поверх живой таблицы нельзя
         if fault is None:
@@ -135,7 +133,7 @@ def _hs(ctx: Ctx, p: Peer) -> int | None:
     return _time.unix(ctx.clock, p.handshake) if p.handshake else None
 
 
-def _counters(ctx: Ctx, peers: dict[str, Peer], wire: Sequence[Wire], boot: str, stamp: str) -> None:
+def _counters(ctx: Ctx, peers: dict[str, Peer], wire: Sequence[Wire], boot: str) -> None:
     """Дельты пиров и отметки связи."""
     store = ctx.store
     samples = store.samples()
@@ -183,7 +181,7 @@ def _counters(ctx: Ctx, peers: dict[str, Peer], wire: Sequence[Wire], boot: str,
     bases.extend((d, 0, 0, samples[d].public_key) for d in sorted(stale))
     store.add(deltas)
     store.handshakes_put(seen)
-    store.samples_put(bases, stamp)
+    store.samples_put(bases)
     if boot and boot != prev_boot:
         store.state_put(BOOT, boot)
 

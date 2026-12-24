@@ -145,6 +145,8 @@ SPOILT = [
     ("full", "DELETE FROM client_pause_histories", "V-15 client_pause_histories"),
     ("full", "UPDATE device_traffic SET rf_rx_month = rf_tx_month WHERE device_id = 2", "V-16 device_traffic.rf_rx_month"),
     ("full", "DELETE FROM migration_cohort", "V-16 migration_cohort"),
+    ("full", "UPDATE traffic_samples SET last_tx = last_tx + 1", "V-16 traffic_samples.last_tx"),
+    ("full", "UPDATE rf_samples SET last_dn = last_dn + 1", "V-16 rf_samples.last_dn"),
     ("full", "UPDATE traffic_samples SET public_key = ''", "V-17 traffic_samples.public_key"),
     ("gateways", "UPDATE gateways SET link_port = link_port + 1 WHERE id = 1", "V-18 gateways.link_port"),
     ("gateways", "UPDATE gateways SET created_at = '2020-01-01T00:00:00+03:00' WHERE id = 1", "V-18 gateways.created_at"),

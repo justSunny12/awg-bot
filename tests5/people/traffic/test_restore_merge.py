@@ -26,14 +26,11 @@ def test_a_moved_device_takes_the_live_counters_in_place_of_those_of_the_copy(tm
 
 def test_the_samples_of_the_poll_are_not_moved_and_those_of_the_copy_on_a_taken_place_are_dropped(tmp_path):
     def sample(copy, live):
-        C.write(live, "INSERT INTO traffic_samples (device_id, last_rx, last_tx, last_update) VALUES (2, 9, 9, ?)",
-                (S.NOW,))
-        C.write(copy, "INSERT INTO traffic_samples (device_id, last_rx, last_tx, last_update, public_key) "
-                "VALUES (10, 5, 5, ?, ?)", (S.NOW, S.key(10)))
-        C.write(copy, "INSERT INTO rf_samples (device_id, last_up, last_dn, last_update) VALUES (10, 5, 5, ?)",
-                (S.NOW,))
-        C.write(copy, "INSERT INTO traffic_samples (device_id, last_rx, last_tx, last_update) VALUES (3, 4, 4, ?)",
-                (S.NOW,))
+        C.write(live, "INSERT INTO traffic_samples (device_id, last_rx, last_tx) VALUES (2, 9, 9)")
+        C.write(copy, "INSERT INTO traffic_samples (device_id, last_rx, last_tx, public_key) VALUES (10, 5, 5, ?)",
+                (S.key(10),))
+        C.write(copy, "INSERT INTO rf_samples (device_id, last_up, last_dn) VALUES (10, 5, 5)")
+        C.write(copy, "INSERT INTO traffic_samples (device_id, last_rx, last_tx) VALUES (3, 4, 4)")
     got = C.merge(tmp_path, S.by_name("foreign_same"), before=sample)
     assert got.m.ids.pairs("device", "live") == [(2, 10)]
     assert C.rows(got.result, ("traffic_samples",), "SELECT device_id FROM traffic_samples") == [(3,)], \

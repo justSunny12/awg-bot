@@ -365,7 +365,7 @@ class Queue:
         failed = outcome == FAILED_OTHER
         try:
             with self._kernel.tx(immediate=True):
-                row = self._take(seq, channel, now, failed=failed)
+                row = self._take(seq, channel, failed=failed)
                 if row is None:
                     return False
                 run(self._ack_for(row, "fail" if failed else "ack"), row)
@@ -375,7 +375,7 @@ class Queue:
             self._debts.tell(seq)
             log.error("строка %d: действие после исхода %s отказало — исход принят, действие повторит такт писем",
                       seq, outcome, exc_info=e.__cause__)
-            row = self._take(seq, channel, now, failed=failed, owed=True)
+            row = self._take(seq, channel, failed=failed, owed=True)
             if row is None:
                 return False
         if failed:
@@ -385,11 +385,11 @@ class Queue:
             log.info("%s → %s: доставлено (%s)", _name(row.kind, row.variant), row.to.role, channel)
         return True
 
-    def _take(self, seq: int, channel: str, now: str, *, failed: bool, owed: bool = False) -> Row | None:
+    def _take(self, seq: int, channel: str, *, failed: bool, owed: bool = False) -> Row | None:
         if not failed:
-            return self._outbox.ack(seq, channel, now, owed=owed)
+            return self._outbox.ack(seq, channel, owed=owed)
         row = self._outbox.get(seq)
-        return row if row is not None and self._outbox.fail(seq, channel, now, owed=owed) else None
+        return row if row is not None and self._outbox.fail(seq, channel, owed=owed) else None
 
     def _ack_for(self, row: Row, which: str) -> Ack | None:
         """Действие владельца по исходу строки; у строки источника (`adopt`) действий нет — ни исходом, ни долгом."""

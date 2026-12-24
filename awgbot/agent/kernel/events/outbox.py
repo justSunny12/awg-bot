@@ -147,22 +147,22 @@ class Outbox:
             cur.execute(f"UPDATE ev_outbox SET state = ? WHERE {where}", (EXPIRED, NEW, now))
             return int(cur.rowcount)
 
-    def ack(self, seq: int, channel: str, now: str, *, owed: bool = False) -> Row | None:
+    def ack(self, seq: int, channel: str, *, owed: bool = False) -> Row | None:
         """Подтвердить ждущую строку; `owed` — с долгом действия. Ответ — она же до подтверждения, `None` — не
         ждала."""
         with self._kernel.tx(immediate=True, owner=self._owner) as cur:
             row = cur.execute(f"SELECT {_COLS} FROM ev_outbox WHERE seq = ? AND state = ?", (int(seq), NEW)).fetchone()
             if row is None:
                 return None
-            cur.execute("UPDATE ev_outbox SET state = ?, acked_by = ?, acked_at = ?, owed = ? WHERE seq = ?",
-                        (ACKED, channel, now, int(owed), int(seq)))
+            cur.execute("UPDATE ev_outbox SET state = ?, acked_by = ?, owed = ? WHERE seq = ?",
+                        (ACKED, channel, int(owed), int(seq)))
             return _row(row)
 
-    def fail(self, seq: int, channel: str, now: str, *, owed: bool = False) -> bool:
+    def fail(self, seq: int, channel: str, *, owed: bool = False) -> bool:
         """Адресату в канале не доставить: ждущая строка снята; `owed` — с долгом действия."""
         with self._kernel.tx(owner=self._owner) as cur:
-            cur.execute("UPDATE ev_outbox SET state = ?, acked_by = ?, acked_at = ?, owed = ? "
-                        "WHERE seq = ? AND state = ?", (FAILED, channel, now, int(owed), int(seq), NEW))
+            cur.execute("UPDATE ev_outbox SET state = ?, acked_by = ?, owed = ? WHERE seq = ? AND state = ?",
+                        (FAILED, channel, int(owed), int(seq), NEW))
             return int(cur.rowcount) > 0
 
     def owed(self) -> list[Row]:

@@ -9,7 +9,8 @@ from .frame import Diff, Line, Seen, table, whole
 
 # таблицы «как есть» и колонки, которых у 5.0.0 нет
 _AS_IS: Final = {"device_traffic": ("missing_count",), "traffic_monthly": (), "server_traffic_monthly": (), "client_quota": (),
-                 "client_subscription": (), "client_grace": (), "client_pause": (), "rf_samples": (), "migration_cohort": ()}
+                 "client_subscription": (), "client_grace": (), "client_pause": (), "rf_samples": ("last_update",),
+                 "migration_cohort": ()}
 _HISTORIES: Final = ("client_quota_histories", "client_subscription_histories", "client_grace_histories", "client_pause_histories")
 
 
@@ -54,7 +55,7 @@ def traffic(s: Seen) -> Iterator[Diff]:
     for name, dropped in _AS_IS.items():
         yield from whole(s, 16, name, *dropped)
     keys = {d["id"]: d["public_key"] for d in s.was("devices")}
-    samples = ("device_id", "last_rx", "last_tx", "last_update")
+    samples = ("device_id", "last_rx", "last_tx")          # момента смены базы у 5.0.0 нет
     yield from table(s, 16, "traffic_samples", samples, (tuple(r[c] for c in samples) for r in s.was("traffic_samples")))
     yield from table(s, 17, "traffic_samples", ("device_id", "public_key"),
                      ((r["device_id"], keys.get(r["device_id"])) for r in s.was("traffic_samples")))

@@ -43,7 +43,6 @@ CREATE TABLE traffic_samples (
     device_id           INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
     last_rx             INTEGER NOT NULL,
     last_tx             INTEGER NOT NULL,
-    last_update         TEXT    NOT NULL,             -- когда счётчики последний раз менялись
     public_key          TEXT    NOT NULL DEFAULT ''
 )""",))
 
@@ -53,8 +52,7 @@ RF_SAMPLES: Final = Table("rf_samples", ("""
 CREATE TABLE rf_samples (
     device_id           INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
     last_up             INTEGER NOT NULL,
-    last_dn             INTEGER NOT NULL,
-    last_update         TEXT    NOT NULL
+    last_dn             INTEGER NOT NULL
 )""",))
 
 CLIENT_QUOTA_HISTORIES: Final = Table("client_quota_histories", ("""

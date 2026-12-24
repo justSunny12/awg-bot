@@ -205,27 +205,25 @@ class Store:
         return {int(r[0]): Sample(int(r[1]), int(r[2]), str(r[3] or "")) for r in
                 self._q("SELECT device_id, last_rx, last_tx, public_key FROM traffic_samples")}
 
-    def samples_put(self, rows: Sequence[tuple[int, int, int, str]], at: str) -> None:
+    def samples_put(self, rows: Sequence[tuple[int, int, int, str]]) -> None:
         if not rows:
             return
         with self.tx():
-            self._many("INSERT INTO traffic_samples (device_id, last_rx, last_tx, last_update, public_key) "
-                       "VALUES (?, ?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET last_rx = excluded.last_rx, "
-                       "last_tx = excluded.last_tx, last_update = excluded.last_update, "
-                       "public_key = excluded.public_key", [(d, rx, tx, at, pk) for d, rx, tx, pk in rows])
+            self._many("INSERT INTO traffic_samples (device_id, last_rx, last_tx, public_key) "
+                       "VALUES (?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET last_rx = excluded.last_rx, "
+                       "last_tx = excluded.last_tx, public_key = excluded.public_key", rows)
 
     def rf_samples(self) -> dict[int, tuple[int, int]]:
         return {int(r[0]): (int(r[1]), int(r[2])) for r in
                 self._q("SELECT device_id, last_up, last_dn FROM rf_samples")}
 
-    def rf_samples_put(self, rows: Sequence[tuple[int, int, int]], at: str) -> None:
+    def rf_samples_put(self, rows: Sequence[tuple[int, int, int]]) -> None:
         if not rows:
             return
         with self.tx():
-            self._many("INSERT INTO rf_samples (device_id, last_up, last_dn, last_update) VALUES (?, ?, ?, ?) "
-                       "ON CONFLICT(device_id) DO UPDATE SET last_up = excluded.last_up, "
-                       "last_dn = excluded.last_dn, last_update = excluded.last_update",
-                       [(d, up, dn, at) for d, up, dn in rows])
+            self._many("INSERT INTO rf_samples (device_id, last_up, last_dn) VALUES (?, ?, ?) "
+                       "ON CONFLICT(device_id) DO UPDATE SET last_up = excluded.last_up, last_dn = excluded.last_dn",
+                       rows)
 
     # ── квота профиля ────────────────────────────────────────────────────────
 

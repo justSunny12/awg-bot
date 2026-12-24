@@ -78,8 +78,7 @@ def note(store: Store, got: RfFault | None) -> None:
 
 # ── дельты ───────────────────────────────────────────────────────────────────
 
-def accumulate(store: Store, image: AcctImage, boot: str, devices: Sequence[Wire],
-               at: str) -> None:
+def accumulate(store: Store, image: AcctImage, boot: str, devices: Sequence[Wire]) -> None:
     """Дельты показаний таблицы → итог сервера и месяц устройств (в транзакции опроса)."""
     gen = f"{boot}:{int(image.handle)}"
     prev_gen = store.state(GEN) or ""
@@ -110,7 +109,7 @@ def accumulate(store: Store, image: AcctImage, boot: str, devices: Sequence[Wire
         if s is None or (pu, pd) != (cu, cd):
             bases.append((int(w.device), cu, cd))
     store.rf_add([(d, du, dd) for d, (du, dd) in grown.items()])
-    store.rf_samples_put(bases, at)
+    store.rf_samples_put(bases)
     if prev_gen != gen:
         store.state_put(GEN, gen)
 
