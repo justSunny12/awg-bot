@@ -177,6 +177,14 @@ def test_addrs_all_gives_every_interface_with_its_v4_addresses_even_without_any(
     assert got == {"lo": ("127.0.0.1/8",), "eth0": ("198.51.100.10/24",), "eth1": (), "awg0": ("192.0.2.1/24",)}
 
 
+def test_addrs_all_is_served_to_the_server_too(core_system, core_as):
+    """Сервер сверяет с адресами хоста подсеть второго интерфейса переезда."""
+    k = mk.Kernel(core_system)
+    k.edit(links={"lo": ["127.0.0.1/8"], "docker0": ["172.17.0.1/16"]})
+    got = {a.name: a.addrs for a in core_as("agent").call("iface.addrs_all")}
+    assert got["docker0"] == ("172.17.0.1/16",)
+
+
 def test_addrs_all_that_cannot_be_read_is_a_refusal_not_no_interfaces(core_gateway, core_system, core_as):
     k = mk.Kernel(core_system)
     k.fail("ip", code=1, err="Cannot open netlink socket\n")

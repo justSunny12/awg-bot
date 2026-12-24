@@ -6,6 +6,8 @@ from typing import Final
 from awgbot.agent.kernel.host import HostClient
 from awgbot.core.host import api as host_api
 from awgbot.core.host.model import AwgGen, PruneHow
+from awgbot.core.iface import api as iface_api
+from awgbot.core.iface.model import LinkAddrs
 from awgbot.core.job import api as job_api
 from awgbot.core.model import Ran
 from awgbot.core.unit import api as unit_api
@@ -18,6 +20,7 @@ class Core:
         self._host: Final = host.of("host", host_api.Api)
         self._unit: Final = host.of("unit", unit_api.Api)
         self._job: Final = host.of("job", job_api.Api)
+        self._iface: Final = host.of("iface", iface_api.Api)
 
     def awg_gen(self) -> AwgGen:
         return self._host.awg_gen()
@@ -33,6 +36,9 @@ class Core:
 
     def defining(self) -> bool:
         return any(j.kind == "ifdefine" for j in self._job.running())
+
+    def addrs(self) -> tuple[LinkAddrs, ...]:
+        return tuple(self._iface.addrs_all())
 
 
 __all__ = ["AGENT_UNIT", "Core"]

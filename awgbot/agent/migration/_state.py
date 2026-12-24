@@ -18,13 +18,12 @@
 from __future__ import annotations
 
 import logging
-import re
 from datetime import timedelta
 from typing import Final, cast
 
 from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.agent.kernel.host.errors import host_part, job_kind
-from awgbot.agent.migration import _gen
+from awgbot.agent.migration import _gen, _subnet
 from awgbot.agent.migration._ctx import PREPARING, RESTART, Ctx, busy
 from awgbot.agent.migration._view import IF_CANDIDATES, failed, main, prefix_of, window_name
 from awgbot.agent.migration.model import (BLOCKED, NO_NAME, PORT, SCRIPT, SUBNET, TIMEOUT, UNAVAILABLE, Blocker,
@@ -38,7 +37,6 @@ from awgbot.proto.types import IfName, Moment, Port, sys_text
 
 log = logging.getLogger("awgbot.agent.migration")
 
-_PREFIX: Final = re.compile(r"(\d{1,3})\.(\d{1,3})\.(\d{1,3})")
 _STARTING: Final = ("activating", "reloading")            # юнит ещё поднимается — как идущее задание
 
 
@@ -126,32 +124,8 @@ def _free_name(c: Ctx, heads: list[Head]) -> str:
     return next((n for n in IF_CANDIDATES if n not in busy), "")
 
 
-def _used(c: Ctx, heads: list[Head]) -> set[str]:
-    """Префиксы подсетей, занятых конфигами каталога AWG и интерфейсами сервера — с прежним основным: его подсеть
-    занята, пока его строка стоит, и после гашения (конфиг ушёл из каталога, а записи на нём ещё не сняты)."""
-    out = {prefix_of(str(a)) for h in heads for a in h.addrs}
-    return out | {prefix_of(str(i.subnet)) for i in [*c.peers.ifaces(), *c.peers.former()]}
-
-
-def free_subnet(c: Ctx, heads: list[Head]) -> str:
-    """Первые три октета подсети, которой нет ни в одном конфиге AWG: следующая после основной."""
-    m = _PREFIX.fullmatch(prefix_of(str(main(c).subnet)))
-    if m is None:
-        return ""
-    a, b, d = (int(x) for x in m.groups())
-    used = _used(c, heads)
-    for step in range(1, 10):
-        if b + step > 255:
-            break
-        cand = f"{a}.{b + step}.{d}"
-        if cand not in used:
-            return cand
-    return ""
-
-
 def _prefix_ok(prefix: str) -> bool:
-    m = _PREFIX.fullmatch(prefix)
-    return m is not None and all(int(x) <= 255 for x in m.groups())
+    return _subnet.net_of(prefix) is not None
 
 
 def _ports(heads: list[Head], c: Ctx) -> set[int]:
@@ -175,12 +149,12 @@ def _port_taken(c: Ctx, heads: list[Head], port: int) -> bool:
     return not 1 <= port <= 65535 or port in _ports(heads, c) or _listened(c, port)
 
 
-def _subnet(c: Ctx, heads: list[Head], subnet_prefix: str) -> str:
-    """Подсеть подготовки: названная, если годна и свободна (иначе пусто — отказ `subnet`), а не названа — первая
-    свободная."""
+def _subnet_of(c: Ctx, heads: list[Head], subnet_prefix: str) -> str:
+    """Подсеть подготовки: названная — если годна и свободна (иначе отказ `subnet` с причиной, `_subnet.named`), а
+    не названа — первая свободная (не нашлась — пусто)."""
     if subnet_prefix:
-        return subnet_prefix if _prefix_ok(subnet_prefix) and subnet_prefix not in _used(c, heads) else ""
-    return free_subnet(c, heads)
+        return _subnet.named(c, heads, subnet_prefix)
+    return _subnet.free(c, heads)
 
 
 # ── цель поколения ───────────────────────────────────────────────────────────
@@ -435,9 +409,9 @@ def _fresh(c: Ctx, port: int | None, subnet_prefix: str) -> Prepared:
     name = _free_name(c, heads)
     if not name:
         raise _tried(c, failed(NO_NAME))
-    prefix = _subnet(c, heads, subnet_prefix)
+    prefix = _subnet_of(c, heads, subnet_prefix)
     if not prefix:
-        raise failed(SUBNET) if subnet_prefix else _tried(c, failed(SUBNET))
+        raise _tried(c, failed(SUBNET))
     g = _gen_read(c)
     c.prep.tried = True                         # подъём кнопкой — тоже попытка этой жизни: такт его не повторит
     c.store.prep_put(name)
@@ -464,6 +438,6 @@ def prepare(c: Ctx, port: int | None, subnet_prefix: str) -> Prepared:
         return held(c, port, subnet_prefix)
 
 
-__all__ = ["blocked", "driven", "driven_target", "free_subnet", "generation", "held", "host_of", "prepare",
+__all__ = ["blocked", "driven", "driven_target", "generation", "held", "host_of", "prepare",
            "preparing", "quiet", "reason", "refuse_blocked", "refused", "running", "settle", "state",
            "supply"]

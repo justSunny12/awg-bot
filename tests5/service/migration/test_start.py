@@ -38,9 +38,9 @@ def test_prepare_defines_the_window_interface_through_peers_and_needs_no_restart
 
 
 def test_prepare_passes_the_named_port_and_subnet(w):
-    _admin(w, w.migration.prepare, 51999, "203.0.113")
+    _admin(w, w.migration.prepare, 51999, "10.77.3")
     call = w.peers.api.calls_of("iface_define")[0]
-    assert (call["port"], call["subnet_prefix"]) == (51999, "203.0.113")
+    assert (call["port"], call["subnet_prefix"]) == (51999, "10.77.3")
 
 
 @pytest.mark.parametrize("prefix", ["192.0.2", "999.1.1", "10.8", "a.b.c"])

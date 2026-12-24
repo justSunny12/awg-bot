@@ -152,10 +152,11 @@ def _no_name(w):
 
 
 def _no_subnet(w):
+    # свободной нет нигде в частных диапазонах: перебор шире «следующей после основной» иначе нашёл бы её
     w.peers.api.reset("ifaces").answer("ifaces", [w.peers._iface(MAIN, "main")])
     w.peers.api.reset("heads").answer("heads", [
-        Head(name=f"wg{i}", port=None, table_off=False, joining=False, addrs=(f"192.{i}.2.1/24",))  # type: ignore[arg-type]
-        for i in range(1, 10)])
+        Head(name="wg1", port=None, table_off=False, joining=False,  # type: ignore[arg-type]
+             addrs=("10.0.0.1/8", "172.16.0.1/12", "192.168.0.1/16"))])
 
 
 @pytest.mark.parametrize("cut, why", [(_no_name, "no_name"), (_no_subnet, "subnet")])

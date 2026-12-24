@@ -144,7 +144,8 @@ class Api(Protocol):
     @read
     def addrs_all(self) -> Annotated[tuple[LinkAddrs, ...], Max(LINKS)]:
         """Все интерфейсы хоста с их адресами IPv4 со слов ядра (без адресов —
-        тоже): по ним ищут интерфейс локальной сети по её подсети. Интерфейсов
+        тоже): по ним шлюз ищет интерфейс локальной сети по её подсети, а сервер
+        сверяет с ними подсеть второго интерфейса переезда. Интерфейсов
         больше предела — первые по порядку ядра."""
 
     @read(time="apply")
@@ -254,7 +255,7 @@ class Api(Protocol):
 # терминала и операции без вызывающего — у роли, чей это ресурс. Служба хоста другой роли операции
 # не регистрирует (`unknown_op`): агент шлюза не поставит таблицу файервола сервера и не заведёт
 # интерфейс сервера, даже если его код или разводка ошиблись.
-_BOTH: Final = frozenset({"live_addrs", "params", "restart", "show"})
+_BOTH: Final = frozenset({"addrs_all", "live_addrs", "params", "restart", "show"})
 SERVED: Final = {"server": _BOTH | frozenset({"addrs", "allowed", "conf_peers", "conf_wait", "define", "define_result",
                                               "heads", "peer_del", "peer_put", "psk", "rebuild", "retire"}),
-                 "gateway": _BOTH | frozenset({"addrs_all", "handshake", "names", "peer_endpoint_live"})}
+                 "gateway": _BOTH | frozenset({"handshake", "names", "peer_endpoint_live"})}

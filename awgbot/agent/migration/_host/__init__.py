@@ -1,5 +1,6 @@
 """_host — сторона хоста модуля migration: поколение AmneziaWG хоста, перезапуск службы агента, уборка сборок
-ядра прежнего поколения, идущее задание подъёма интерфейса (сверка начатой подготовки).
+ядра прежнего поколения, идущее задание подъёма интерфейса (сверка начатой подготовки), адреса интерфейсов хоста
+(занятое для подсети второго интерфейса).
 
 Файл состояния поколения (`/etc/awg-bot/awg.state`) — файл хоста: его пишут установщик, подготовка (цель) и финал
 переезда (поколение основного интерфейса), агент сам его не трогает — читает и пишет операциями службы хоста (`host.awg_gen`, `host.awg_gen_put`). Интерфейсы и
@@ -12,6 +13,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from awgbot.core.host.model import AwgGen, PruneHow
+from awgbot.core.iface.model import LinkAddrs
 from awgbot.core.model import Ran
 
 
@@ -34,6 +36,10 @@ class Host(Protocol):
 
     def defining(self) -> bool:
         """Идёт задание подъёма интерфейса (`job.running`, вид `ifdefine`): оно переживает перезапуск агента."""
+        ...
+
+    def addrs(self) -> tuple[LinkAddrs, ...]:
+        """Все интерфейсы хоста с адресами IPv4 со слов ядра (`iface.addrs_all`); не прочитаны — отказ."""
         ...
 
 

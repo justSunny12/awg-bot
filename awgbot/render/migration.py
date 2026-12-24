@@ -1,13 +1,14 @@
 """migration.py — тексты событий переезда профилей: устройство подключилось по
 новым настройкам, переезд готов к завершению, нужен переезд (поставка привезла
-ядро нового поколения), новый интерфейс стал основным.
+ядро нового поколения), новый интерфейс стал основным; почему подсеть второго
+интерфейса не годится (отказ `migration.prepare{why: subnet}`).
 
 Слова те же, что у прежних функций текста (`domain/notices/migration`,
 `bot/texts/migration`): там они теперь берутся отсюда.
 """
 from __future__ import annotations
 
-from typing import Final
+from typing import Final, Mapping
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
@@ -21,6 +22,41 @@ _WHY: Final = {
     "timeout": "служба хоста не уложилась в срок",
     "unavailable": "служба хоста не отвечает",
 }
+
+
+def _gw(name: object, slot: object) -> str:
+    return f"«{esc_q(name)}»" if name else str(slot)
+
+
+def _taken_by(by: str, name: object, slot: object) -> str:
+    """Чем занята названная подсеть — `data.by` отказа (`agent.migration.model.TakenBy`); имя — интерфейса либо
+    шлюза, слот — номер шлюза; незнакомое — без слов о том, чем."""
+    if by == "iface":
+        return f"её пересекает подсеть интерфейса <code>{esc_q(name)}</code>"
+    if by == "link":
+        return (f"её пересекает линк шлюза {_gw(name, slot)}" if slot else
+                f"её пересекает линк сопряжения <code>{esc_q(name)}</code>")
+    if by == "host":
+        return f"она пересекает сеть сервера на интерфейсе <code>{esc_q(name)}</code>"
+    if by == "lan":
+        return f"её пересекает локальная сеть шлюза {_gw(name, slot)}"
+    if by == "resolver":
+        return "в ней адрес резолвера администратора"
+    if by == "space":
+        return "она пересекает адреса локальных сетей шлюзов в туннеле"
+    return "она пересекает занятую сеть"
+
+
+def subnet_refused(data: Mapping[str, object]) -> str:
+    """Почему подсеть второго интерфейса не годится — данные отказа `migration.prepare{why: subnet}`: названная не
+    частная или занята (и чем); причины нет — своей свободной подсети не нашлось."""
+    why = data.get("subnet")
+    if why == "private":
+        return "Подсеть не подходит: нужна частная подсеть /24 — 10.x.x, 172.16–31.x или 192.168.x"
+    if why != "taken":
+        return _WHY["subnet"].capitalize()
+    what = _taken_by(str(data.get("by") or ""), data.get("name") or "", data.get("slot") or "")
+    return f"Подсеть занята: {what}. Выбери другую"
 
 
 def migration_hello(device_name: str) -> str:

@@ -13,10 +13,11 @@
   ядра); `lock` — манифест поставки (`AWG_GENERATION`, `AWG_PROTOCOL_ID`; стенд кладёт его в каталог теста по
   `supply=`, `None` — манифеста нет); сторона хоста — `migration/_host/core.py::Core` над клиентом службы хоста
   (`host.awg_gen`, `host.awg_gen_put`, `host.awg_prune`, `unit.restart`, `job.running` — идёт ли задание подъёма
-  интерфейса, по умолчанию нет; `HostGen` — файл поколения: читается то, что записано);
+  интерфейса, по умолчанию нет; `iface.addrs_all` — адреса интерфейсов хоста, по умолчанию loopback и внешний с
+  публичным адресом; `HostGen` — файл поколения: читается то, что записано);
 - `peers` — `ifaces`, `heads` (конфиги каталога AWG: занятые порты и подсети), `params`, `iface_define`,
   `iface_promote`, `iface_retire`; `traffic` — `handshakes`, `poll_now`; `resolver` — `moving_start`, `moving_promote`,
-  `users`;
+  `users`, `admin_addr`; `slots` — `list`, `snapshot`, `lan_space` (занятое для подсети второго интерфейса);
 - исполнения портов нижних (`migration/serves.py`): `Relocation(migration_api)` — порт `devices.Relocation`,
   `Window(migration_api)` — порт `peers.Window`, `Generation(migration_api)` — порт `configs.Generation`;
 - такты `migration.watch` (`Every(WATCH_S)`, сдвиг 30 %, `wake=("traffic",)`, `wake_counters`, `acts="decision"`) и
@@ -48,12 +49,14 @@ from awgbot.agent.kernel.db import COUNTERS, DATA, Commit
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Defined, Head, Iface
 from awgbot.agent.resolver import api as resolver_api
-from awgbot.agent.resolver.model import Users
+from awgbot.agent.resolver.model import ADMIN_DEFAULT, Users
 from awgbot.agent.slots import api as slots_api
+from awgbot.agent.slots.lanmap.space import DEFAULT_SPACE
 from awgbot.agent.sshaccess import api as sshaccess_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Handshake
 from awgbot.core.host.model import AwgGen
+from awgbot.core.iface.model import LinkAddrs
 from awgbot.core.model import Ran
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, IfName, Moment, Net4
@@ -199,6 +202,7 @@ def resolver_fake() -> Any:
     r = fake(resolver_api.Api, "resolver.Api")
     r.answer("moving_start", DNS)
     r.answer("moving_promote", DNS)
+    r.answer("admin_addr", Addr4(ADMIN_DEFAULT))               # резолвер администратора: адрес по умолчанию
     # после повышения DNS пользователей — свой резолвер (адрес двойников): его называет «интерфейс стал основным»
     r.answer("users", Users(dns1=DNS, dns2=None, own=DNS, mode="private", decision="none", installed=True,
                             listen=[DNS], active=True))
@@ -211,6 +215,10 @@ def slots_fake() -> Any:
     s.answer("device_put", None)
     s.answer("keep_device_moved", None)
     s.answer("old_uplink", [])
+    # занятое для подсети второго интерфейса: слотов нет, пространство адресов в туннеле — по умолчанию
+    s.answer("list", [])
+    s.answer("snapshot", None)
+    s.answer("lan_space", Net4(DEFAULT_SPACE))
     return s
 
 
@@ -236,6 +244,9 @@ def host_fake(applied: int = 1, target: int | None = None) -> HostGen:
     host.answer("host.awg_prune", Ran(end="ok", how="nothing"))
     host.answer("unit.restart", None)
     host.answer("job.running", ())
+    # адреса интерфейсов хоста: loopback и внешний с публичным адресом — частного не занимают
+    host.answer("iface.addrs_all", (LinkAddrs(name="lo", addrs=("127.0.0.1/8",)),  # type: ignore[arg-type]
+                                    LinkAddrs(name="eth0", addrs=("203.0.113.10/24",))))  # type: ignore[arg-type]
     return host
 
 

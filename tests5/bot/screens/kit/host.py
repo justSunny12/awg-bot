@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, cast
 
 from awgbot.core.host.model import Boot, BootId, CpuTicks, DiskUse, HostPath, Metrics
-from awgbot.core.iface.model import ConfHead, Params, Peer, PeerState
+from awgbot.core.iface.model import ConfHead, LinkAddrs, Params, Peer, PeerState
 from awgbot.core.dns.model import UsersDns
 from awgbot.core.fw.model import DropImage, HostSpec
 from awgbot.core.job.model import Job, JobHow, JobId, JobKind, Started
@@ -46,6 +46,7 @@ ANSWERS: dict[str, str] = {
     "route.rules_put": "route_rules_put", "route.domains_put": "route_domains_put",
     "route.dst_ensure": "route_dst_ensure", "route.src_put": "route_src_put", "route.set_del": "route_set_del",
      "fw.host_accepted": "fw_accepted", "iface.live_addrs": "live_addrs",
+    "iface.addrs_all": "addrs_all",
 }
 
 
@@ -186,6 +187,11 @@ class ServerHost:
         if iface != IFACE:
             return self.links.link_addrs(iface)
         return (IfAddr4(f"{SUBNET}.1/24"),) if self.up else ()
+
+    def addrs_all(self) -> tuple[LinkAddrs, ...]:
+        """Адреса всех интерфейсов хоста: внешний и основной интерфейс AWG."""
+        return (LinkAddrs(name=IfName("eth0"), addrs=(IfAddr4("203.0.113.10/24"),)),
+                LinkAddrs(name=IfName(IFACE), addrs=self.live_addrs(IFACE)))
 
     def show(self, iface: str) -> tuple[PeerState, ...]:
         """`iface.show`: пиры со слов ядра; интерфейс опущен — отказ, как у настоящей службы."""

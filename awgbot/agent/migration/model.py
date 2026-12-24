@@ -172,7 +172,20 @@ SUPPLY: Final = "supply"
 NOT_PREPARED: Final = "not_prepared"                     # второго интерфейса нет: сначала `prepare`
 NOT_RUNNING: Final = "not_running"                       # переезд не идёт
 PORT: Final = "port"                                     # порт занят или не число 1…65535
-SUBNET: Final = "subnet"                                 # подсеть не по форме, занята или свободной нет
+SUBNET: Final = "subnet"                                 # подсеть не годна, занята или свободной нет
+# Названная подсеть не годна — `failed{why: subnet}` с `data.subnet` (`SubnetWhy`); при `taken` ещё `data.by`
+# (`TakenBy`), `data.name` и `data.slot` (`None`, где их нет). Своя подсеть агента не нашлась — `failed{why: subnet}`
+# без этих полей. Образец: {"why": "subnet", "subnet": "taken", "by": "lan", "name": "Phone", "slot": 2}
+SubnetWhy = Literal["private", "taken"]
+PRIVATE: Final = "private"                               # не частная /24 (10/8, 172.16/12, 192.168/16) или не по форме
+TAKEN: Final = "taken"                                   # пересекается с занятым (сети любых масок)
+# чем занята: iface — подсеть интерфейса AWG или строка `Address` конфига каталога (`name` — имя интерфейса); link —
+# линк шлюза (`slot`, `name` — имя устройства слота; заявка сопряжения — `slot` `None`, `name` — имя линка); lan —
+# локальная сеть за шлюзом — подсеть слота или названная шлюзом в снимке, с его адресом в ней (`slot`, `name` — имя
+# устройства слота); host — адрес другого интерфейса самого хоста с его маской: внешнего, моста контейнеров и
+# прочих (`name` — имя интерфейса); resolver — адрес резолвера администратора; space — пространство адресов в
+# туннеле, куда переводятся локальные сети шлюзов (`slots.lan_space`)
+TakenBy = Literal["iface", "link", "host", "lan", "resolver", "space"]
 # интерфейс не поднялся: `data.host` — отказ службы хоста `{op, code, why, detail}` (`kernel.host.host_part`) либо
 # `data.ran` — исход исполнителя `{end, why, detail}` (`core.model.Ran`)
 SCRIPT: Final = "script"

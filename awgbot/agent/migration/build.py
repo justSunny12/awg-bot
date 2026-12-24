@@ -11,12 +11,14 @@
 
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста; тестам — по протоколу `_host.Host`:
-  `awg_gen`, `awg_gen_put`, `restart`, `awg_prune`, `defining` — над `host.*`, `unit.restart`, `job.running`);
+  `awg_gen`, `awg_gen_put`, `restart`, `awg_prune`, `defining`, `addrs` — над `host.*`, `unit.restart`, `job.running`,
+  `iface.addrs_all`);
 - `peers` — `ifaces` (основной первым, затем окно переезда — роль `moving`), `former` (прежний основной — `old`),
   `iface_names`, `heads`, `params`, `iface_define`, `iface_promote`, `main_settle`, `iface_retire`, `iface_drop`; `devices` — `all`, `wire`,
   `of_profile`, `twin_add`, `twin_keep`, `forget`; `users` — `service`, `person`; `traffic` — `handshakes`, `poll_now`; `resolver` — `moving_start`,
-  `moving_promote`, `users`; `configs` — `protocol_put` (финал переезда сменой ядра); `slots` —
-  `by_device`, `device_put`, `keep_device_moved`; `identity` — `code_retarget`;
+  `moving_promote`, `users`, `admin_addr`; `configs` — `protocol_put` (финал переезда сменой ядра); `slots` —
+  `by_device`, `device_put`, `keep_device_moved`, `list`, `snapshot`, `lan_space` (занятое для подсети второго
+  интерфейса); `identity` — `code_retarget`;
 - `sshaccess` — `port_busy` (кто слушает названный порт на хосте: подготовка второго интерфейса занятый порт не
   берёт); без умолчания: забытый в сборке, он молча сузил бы проверку до портов конфигов AWG;
 - `lock` — манифест поставки (`install/awg.lock` рядом с кодом: поколение AmneziaWG и идентификатор протокола
