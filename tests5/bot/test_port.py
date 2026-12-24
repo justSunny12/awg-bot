@@ -21,7 +21,7 @@ from awgbot.bot.agent import Link
 from awgbot.bot.api import GETME_S, UNNAMED, UiPort, ask
 from awgbot.bot.place import Place
 from awgbot.bot.store import KIND, nav, open_store, part
-from awgbot.bot.uipart import fd_of, read
+from awgbot.proto.fdio import fd_of, read_fd as read
 from awgbot.common import timeouts
 from awgbot.proto.errors import ApiError, RemoteError
 from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура

@@ -101,16 +101,6 @@ class JoinHead:
     cidr: str
 
 
-def _loads(raw: str | None) -> Json:
-    if not raw:
-        return None
-    try:
-        out: Json = json.loads(raw)
-    except ValueError:
-        return None
-    return out
-
-
 def _dumps(value: Json) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
@@ -146,13 +136,11 @@ class State:
 
     def obj(self, name: SlotKey | CommonKey, slot: int | None = None) -> dict[str, Json]:
         """Объект JSON; нет, мусор или не объект — пустой (новой копией на каждый вызов)."""
-        got = _loads(self.text(name, slot))
-        return got if isinstance(got, dict) else {}
+        return self._seam.obj(self._key(name, slot))
 
     def arr(self, name: SlotKey | CommonKey, slot: int | None = None) -> list[Json]:
         """Список JSON; нет, мусор или не список — пустой."""
-        got = _loads(self.text(name, slot))
-        return got if isinstance(got, list) else []
+        return self._seam.arr(self._key(name, slot))
 
     def put_json(self, name: SlotKey | CommonKey, value: Json, slot: int | None = None) -> bool:
         """Записать значение JSON (ключи по порядку — то же значение не пишется); `None`, `{}`, `[]` — снять."""

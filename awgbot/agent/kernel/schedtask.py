@@ -7,9 +7,10 @@
 from __future__ import annotations
 
 import logging
-import random
 import threading
 from typing import Callable, Final, Iterable, Sequence
+
+from awgbot.common.backoff import jitter
 
 from .host.client import Flight
 from .sched import TASK_PAUSE_S, Every, Job, JobError, Task, When, task_problem
@@ -95,7 +96,7 @@ class Tasks:
                 away = away and self._mono() - began <= pause   # прожила дольше паузы: пропажа, если она, — новая
                 pause = self._pause(pause, began)
                 away = task_failed(task.name, e, pause, away)
-            if self._stop.wait(pause * random.uniform(0.7, 1.3)):
+            if self._stop.wait(jitter(pause, 0.3)):
                 return
             pause = min(float(TASK_PAUSE_S[1]), pause * 2)
 

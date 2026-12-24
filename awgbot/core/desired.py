@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Final, Iterator
 
-from awgbot.core.os.fileops import staged_name
+from awgbot.core.os import fileops
 from awgbot.core.os.gate import Gate
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import INT_MAX, Applied
@@ -141,34 +141,13 @@ class Desired:
                 path.unlink()
             except FileNotFoundError:
                 return False
-            self._sync_dir()
+            fileops.sync_dir(str(self._root))
             return True
 
     def _write(self, resource: str, path: Path, body: Any, gen: int) -> None:
         text = json.dumps({"gen": gen, "body": body}, ensure_ascii=False, sort_keys=True,
                           separators=(",", ":"), allow_nan=False).encode("utf-8")
-        # имя на запись: после перезагрузки номер процесса повторяется, и недописанное прежним процессом
-        # под тем же именем отказало бы каждой записи ресурса (остаток убирает старт службы хоста)
-        staged = path.with_name(staged_name(path.name))
-        fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        try:
-            with os.fdopen(fd, "wb") as out:
-                os.fchmod(out.fileno(), 0o600)                   # права — свои, umask не вмешивается
-                out.write(text)
-                out.flush()
-                os.fsync(out.fileno())
-            os.replace(staged, path)
-        except BaseException:
-            try:
-                os.unlink(staged)
-            except OSError:
-                pass
-            raise
-        self._sync_dir()
-
-    def _sync_dir(self) -> None:
-        fd = os.open(self._root, os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        # подменой с временным именем на запись: после перезагрузки номер процесса повторяется, и недописанное
+        # прежним процессом под тем же именем отказало бы каждой записи ресурса (остаток убирает старт службы
+        # хоста); права 0600 — свои, fsync файла и каталога образов
+        fileops.write(str(path), text, 0o600)

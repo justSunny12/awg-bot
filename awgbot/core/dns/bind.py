@@ -10,7 +10,6 @@
 """
 from __future__ import annotations
 
-import ipaddress
 import re
 import time
 from typing import Callable, Final
@@ -19,24 +18,19 @@ from awgbot.common import timeouts
 from awgbot.core.dns.model import LISTENERS, PROC, DnsBind, HolderGroup, PortHolder
 from awgbot.core.os import unitup
 from awgbot.core.os.host import Host
+from awgbot.core.os.ss53 import ALL, SYSTEM, listeners53
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4
 
 # до трёх программ в одном классе «чтение» (третья, `ip`, — только когда системная служба держит все адреса) — каждой
 # треть срока без запаса на ответ
 PROG_S: Final = (timeouts.LOCAL_READ - 1.0) / 3
-ALL: Final = "0.0.0.0"
 CGROUP_MAX: Final = 1 << 16
 RESOLV: Final = "/etc/resolv.conf"
 RESOLVED: Final = "/run/systemd/resolve/resolv.conf"     # серверы, которые спрашивает заглушка systemd-resolved
-# системный резолвер (systemd-resolved) на своих адресах петли адресам экземпляра не мешает
-_SYSTEM: Final = frozenset({"127.0.0.53", "127.0.0.54"})
 _ALIVE: Final = frozenset({"active", "reloading"})
 # запуск идёт или пауза перед перезапуском по `Restart=`: systemd переводит подсостояние `auto-restart` в `activating`
 _STARTING: Final = "activating"
-_PID: Final = re.compile(r"pid=(\d+)")
-_NAME: Final = re.compile(r'\(\("([^"]*)"')
-_PROC: Final = re.compile(r"[A-Za-z0-9._@:+-]{1,%d}" % PROC)
 # cgroup v2 (`0::/…`) и v1 (`N:контроллер:/…`); служба внутри контейнера (`/lxc.payload.c1/system.slice/…`) — не наша
 _GROUP: Final = re.compile(r"^[0-9]+:[^:\n]*:(/[^\n]*)$", re.M)
 _NS: Final = re.compile(r"^[ \t]*nameserver[ \t]+(\S+)", re.M)
@@ -70,27 +64,11 @@ def bind_of(out: str, main_pid: int | None
     own: list[Addr4] = []
     foreign: list[tuple[Addr4, str | None, tuple[int, ...]]] = []
     seen: set[tuple[str, str | None]] = set()
-    for line in out.splitlines():
-        cols = line.split()
-        if len(cols) < 4 or not cols[3].endswith(":53"):
-            continue
-        loc = cols[3][:-3].split("%", 1)[0]
-        if loc == "*":
-            loc = ALL
-        try:
-            ipaddress.IPv4Address(loc)
-        except ValueError:
-            continue
-        if loc in _SYSTEM:
-            continue
-        addr = Addr4(loc)
-        pids = tuple(dict.fromkeys(int(p) for p in _PID.findall(line)))
+    for addr, name, pids in listeners53(out, PROC):
         if main_pid is not None and main_pid in pids:
             if addr not in own:
                 own.append(addr)
             continue
-        m = _NAME.search(line)
-        name = m.group(1) if m is not None and _PROC.fullmatch(m.group(1)) else None
         if (addr, name) not in seen:
             seen.add((addr, name))
             foreign.append((addr, name, pids))
@@ -156,8 +134,8 @@ def host_dns(host: Host, addrs: list[str]) -> bool:
         return n in mine
 
     for n in names:
-        if n in _SYSTEM:
-            if any(is_her(m) for m in _servers(host, RESOLVED) if m not in _SYSTEM):
+        if n in SYSTEM:
+            if any(is_her(m) for m in _servers(host, RESOLVED) if m not in SYSTEM):
                 return True
             continue
         if is_her(n):
@@ -165,4 +143,4 @@ def host_dns(host: Host, addrs: list[str]) -> bool:
     return False
 
 
-__all__ = ["ALL", "PROG_S", "bind_of", "group_of", "host_dns", "resolver_bind"]
+__all__ = ["PROG_S", "bind_of", "group_of", "host_dns", "resolver_bind"]

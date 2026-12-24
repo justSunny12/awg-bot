@@ -10,13 +10,13 @@
 from __future__ import annotations
 
 import logging
+import random
 import threading
 from types import SimpleNamespace
 
 import pytest
 
 from awgbot.agent.kernel.host.errors import GONE, HostRefusal, HostRefused
-from awgbot.agent.peers import watch as watch_mod
 from awgbot.agent.peers.watch import Watcher
 
 MAIN = "awg0"
@@ -91,7 +91,7 @@ def _run(watcher: Watcher, stop: threading.Event) -> None:
 
 @pytest.fixture(autouse=True)
 def _no_shift(monkeypatch):
-    monkeypatch.setattr(watch_mod.random, "uniform", lambda a, b: 1.0)
+    monkeypatch.setattr(random, "uniform", lambda a, b: 1.0)       # разброс паузы — у общего помощника
 
 
 @pytest.mark.parametrize("why", sorted(GONE))

@@ -13,19 +13,11 @@ from typing import Callable, Final
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.sched import Every, Job, When
 from awgbot.agent.subscription.model import EXPIRY_MINUTES, MAIL_POLL_S
-from awgbot.proto.types import Moment
 
 EXPIRY_JOB: Final = "subscription.expiry"
 MAIL_JOB: Final = "subscription.mail_codes"
 JITTER_SHARE: Final = 0.3
 MAIL_FLOOR_S: Final = 60
-
-
-def _run(fn: Callable[[], None]) -> Callable[[], Moment | None]:
-    def run() -> Moment | None:
-        fn()
-        return None
-    return run
 
 
 def mail_period(conf: Conf) -> int:
@@ -42,8 +34,8 @@ def jobs(conf: Conf, *, expiry: Callable[[], None], mail: Callable[[], None]) ->
     # сдвиг считается от периода на момент сборки: регистрация сверяет его с периодом, а период не
     # короче `MAIL_FLOOR_S`
     jitter = int(mail_period(conf) * JITTER_SHARE)
-    return (Job(EXPIRY_JOB, expiry_when, _run(expiry), rethink=(EXPIRY_MINUTES,), at_start=True, acts="decision"),
-            Job(MAIL_JOB, mail_when, _run(mail), network=True, jitter=jitter, rethink=(MAIL_POLL_S,),
+    return (Job(EXPIRY_JOB, expiry_when, expiry, rethink=(EXPIRY_MINUTES,), at_start=True, acts="decision"),
+            Job(MAIL_JOB, mail_when, mail, network=True, jitter=jitter, rethink=(MAIL_POLL_S,),
                 wake=("notify.mail",), acts="decision"))
 
 

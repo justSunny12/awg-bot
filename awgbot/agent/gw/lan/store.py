@@ -66,43 +66,34 @@ class Store:
     def tx(self) -> ContextManager[object]:
         return self._kernel.tx(owner=MODULE)
 
-    def _obj(self, key: str) -> Rec:
-        with self._kernel.snapshot():
-            raw = self._state.get(key) or ""
-        try:
-            got = json.loads(raw) if raw else {}
-        except ValueError:
-            return {}
-        return got if isinstance(got, dict) else {}
-
     def _put(self, key: str, rec: Mapping[str, object] | None) -> None:
         self._state.put(key, json.dumps(dict(rec), ensure_ascii=False, sort_keys=True) if rec else "",
                         skip_same=True)
 
     # ── транзит последнего такта ─────────────────────────────────────────────
     def seen(self) -> Transit | None:
-        return transit_of(self._obj(SEEN))
+        return transit_of(self._state.obj(SEEN))
 
     def seen_put(self, t: Transit | None) -> None:
         self._put(SEEN, None if t is None else transit_rec(t))
 
     # ── счётчики с роутера ───────────────────────────────────────────────────
     def counters(self) -> Rec:
-        return self._obj(COUNTERS)
+        return self._state.obj(COUNTERS)
 
     def counters_put(self, rec: Mapping[str, object]) -> None:
         self._put(COUNTERS, rec)
 
     # ── провалы своей задачи ─────────────────────────────────────────────────
     def fails(self) -> Rec:
-        return self._obj(LISTS_FAILS)
+        return self._state.obj(LISTS_FAILS)
 
     def fails_put(self, rec: Mapping[str, object]) -> None:
         self._put(LISTS_FAILS, rec)
 
     # ── фиды из канала ───────────────────────────────────────────────────────
     def feeds(self) -> Rec:
-        return self._obj(FEEDS)
+        return self._state.obj(FEEDS)
 
     def feeds_put(self, rec: Mapping[str, object]) -> None:
         self._put(FEEDS, rec)

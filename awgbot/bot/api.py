@@ -33,10 +33,10 @@ from aiogram.exceptions import TelegramNotFound, TelegramUnauthorizedError
 from aiogram.utils.token import TokenValidationError
 
 from awgbot.agent.channels.telegram.model import TOKEN, AdapterInfo, AdapterWhy, BotIdentity, UiLoaded
-from awgbot.bot import uipart
 from awgbot.bot.agent import SERVED
 from awgbot.bot.store import Db, part as ui_part
 from awgbot.bot.tg import session as tg_session
+from awgbot.proto import fdio
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import BotToken, Fd
 
@@ -117,14 +117,16 @@ class UiPort:
             return None
 
     def ui_export(self) -> Fd:
-        return uipart.fd_of(ui_part.export(self._db, self._own()))
+        return fdio.fd_of(ui_part.export(self._db, self._own()))
 
     def ui_import(self, part: Fd) -> UiLoaded:
         try:
             bot = self._own()
-            data = uipart.read(part)
+            data = fdio.read_fd(part)
         finally:
             os.close(part)                               # дескриптор запроса передан методу: закрыть — его дело
+        if data is None:
+            raise ApiError("limit", {"why": "size", "max": fdio.PART_MAX})
         return ui_part.load(self._db, data, bot)
 
     def _own(self) -> int:

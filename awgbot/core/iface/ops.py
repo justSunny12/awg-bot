@@ -19,7 +19,7 @@ import re
 import time
 from typing import Any, Callable, Final
 
-from awgbot.core.iface import conf, life, store
+from awgbot.core.iface import conf, life, pubkey, store
 from awgbot.core.iface._res import PSK_NAME, WORDS
 from awgbot.core.iface.access import READ_S, Confs
 from awgbot.core.iface.edit import Edit
@@ -110,13 +110,11 @@ class Iface:
             opts = tuple(Opt(key, value) for key in conf.OBF_KEYS if (value := conf.param(text, key)) is not None)
         if not priv:
             raise ApiError("failed", {"why": "no_private_key"})
-        pub = self._c.secret(["awg", "pubkey"], READ_S, (priv + "\n").encode()).out.strip()
-        if not conf.is_key(pub):
-            raise ApiError("failed", {"why": "output", "program": "awg"})
+        pub = pubkey.pub_of(priv)
         if any(len(o.value) > OPT_VALUE for o in opts):
             # обрезанный параметр дал бы конфиг устройства, который молча не подключается
             raise ApiError("limit", {"why": "opt_value", "max": OPT_VALUE})
-        return Params(WgKey(pub), Port(port) if port is not None else None, opts)
+        return Params(pub, Port(port) if port is not None else None, opts)
 
     def conf_peers(self, iface: IfName) -> tuple[ConfPeer, ...]:
         return conf.peers_of(conf.split(self._c.text(iface))[1])

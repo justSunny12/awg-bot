@@ -57,11 +57,7 @@ class Store:
 
     def get_json(self, key: str) -> dict[str, Any]:
         """Ключ как JSON-объект; пусто, мусор или не объект — пустой словарь."""
-        try:
-            data = json.loads(self.get(key) or "null")
-        except ValueError:
-            return {}
-        return data if isinstance(data, dict) else {}
+        return self._state.obj(key)
 
     def put_json(self, key: str, value: dict[str, Any] | None) -> None:
         """Пустое — ключ прочь."""

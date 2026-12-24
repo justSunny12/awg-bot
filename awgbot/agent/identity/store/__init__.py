@@ -179,15 +179,7 @@ class Store:
     def misses(self) -> dict[str, list[str]]:
         """Актор → моменты его неверных кодов, как записаны. Запись, которую не разобрать,
         читается пустой: счёт начинается заново, а не роняет предъявление."""
-        raw = self._state.get(MISSES)
-        if not raw:
-            return {}
-        try:
-            found = json.loads(raw)
-        except ValueError:
-            return {}
-        if not isinstance(found, dict):
-            return {}
+        found = self._state.obj(MISSES)
         return {str(actor): [str(at) for at in seen] for actor, seen in found.items() if isinstance(seen, list)}
 
     def misses_put(self, seen: Mapping[str, Sequence[str]]) -> None:

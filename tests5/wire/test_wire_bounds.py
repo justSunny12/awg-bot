@@ -82,8 +82,9 @@ def test_wire_reads_no_clock(rel):
 
 @pytest.mark.parametrize("rel", sorted(FILES))
 def test_wire_does_not_import_agent_modules(rel):
+    # `common.srvaddr` — чистая форма адреса сервера без ввода-вывода: правило «куда можно стучаться» одно
     allowed = ("awgbot.proto.types", "awgbot.agent.wire", "awgbot.core.link.model", "awgbot.core.dns.model",
-               "awgbot.proto.release", "awgbot.proto.events_records")
+               "awgbot.proto.release", "awgbot.proto.events_records", "awgbot.common.srvaddr")
     for mod in _imports(WIRE / rel):
         if mod.startswith("awgbot"):
             assert mod.startswith(allowed), f"{rel}: провод импортирует {mod}"

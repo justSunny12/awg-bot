@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import time
@@ -51,6 +52,9 @@ READ_S: Final = timeouts.LOCAL_READ - 1.0
 WORK_S: Final = timeouts.LOCAL_APPLY * 2 / 3 - 2.0   # правке под замком — две трети класса: треть ушла на ожидание замка
 LEARNED_EVERY_S: Final = 300.0                  # не чаще — снимок наученных адресов на диск
 LEARNED_MAX_AGE_S: Final = 7 * 86400.0          # снимок старше — не возвращается: адреса за это время сменили хозяев
+# тот же состав на диск не переписывается (снимок — мегабайты, такт снимка — раз в пять минут): живой процесс
+# продлевает лишь момент `at`, и не реже раза в столько; остановка пишет снимок всегда
+LEARNED_REFRESH_S: Final = 86400.0
 LEARNED_MAX: Final = 65536                      # адресов одного набора в снимке
 LEARNED_TOTAL: Final = 262144                   # адресов в снимке всего: больше — самые большие наборы урезаются
 LEARNED_BYTES: Final = 8 << 20                  # предел чтения снимка: с запасом над LEARNED_TOTAL адресов (≈4,5 МиБ)
@@ -80,6 +84,7 @@ class Route:
         self._lock: Final = Gate("route")           # образ правится и ставится одним шагом
         self._image: Image | None = None            # принятый образ (читается с диска один раз)
         self._saved_at = 0.0
+        self._written: tuple[str, float] | None = None   # отпечаток состава и момент снимка, записанного этой жизнью
         self._returned = False                      # снимок наученного вернулся в наборы в этой жизни процесса
 
     # ── команды ──────────────────────────────────────────────────────────────
@@ -235,7 +240,7 @@ class Route:
             image = self._accepted()
             view = self._view(elems=True) if image != Image() else None
             if view is not None:
-                self._save(image, view)
+                self._save(image, view, stop=True)
 
     # ── образ ────────────────────────────────────────────────────────────────
     def _accepted(self) -> Image:
@@ -341,7 +346,12 @@ class Route:
         try:
             body: Any = self._kept if self._learned is None else \
                 json.loads(self._host.read(self._learned, limit=LEARNED_BYTES))
-            if body is None or self._clock() - float(body["at"]) > LEARNED_MAX_AGE_S:
+            if body is None:
+                return {}
+            # снимок живого процесса тот же состав подтверждал и после `at` — до LEARNED_REFRESH_S (момент
+            # продлевается раз в столько, обрыв питания застаёт его отставшим); снимок остановки подтверждён в `at`
+            seen = float(body["at"]) + (0.0 if body.get("stop") is True else LEARNED_REFRESH_S)
+            if self._clock() - seen > LEARNED_MAX_AGE_S:
                 return {}
             return {str(name): [str(a) for a in addrs] for name, addrs in body["sets"].items()
                     if table.is_name(str(name)) and isinstance(addrs, list)}
@@ -352,14 +362,16 @@ class Route:
             log.warning("снимок наученных адресов транзита не прочитан (%s) — наборы научит резолвер", type(e).__name__)
             return {}
 
-    def _save(self, image: Image, view: View) -> None:
+    def _save(self, image: Image, view: View, *, stop: bool = False) -> None:
         """Состав наборов ядра — в снимок. Снимок заменяется составом ядра, только когда в
         этой жизни процесса он вернулся в наборы целиком (старт или возврат всей таблицы) либо
         ядро его уже покрывает: иначе после неудачного возврата на старте (срок `nft`, отказ)
         первый же такт записал бы в снимок почти пустые наборы, и наученное до перезагрузки
         пропало бы насовсем. Пока снимок не вернулся — он остаётся как есть (и истекает по
         своему сроку). Вид без элементов (`bare`) снимок не пишет никогда: в нём наборы пусты не
-        потому, что пусты в ядре, — наученное было бы затёрто."""
+        потому, что пусты в ядре, — наученное было бы затёрто. Состав тот же, что у снимка, записанного
+        этой жизнью процесса, и снимок моложе `LEARNED_REFRESH_S` — диск не трогается; `stop` (остановка)
+        пишет всегда, с отметкой `stop`: момент такого снимка — точный."""
         if view.bare:
             return
         if not self._returned:
@@ -373,15 +385,31 @@ class Route:
             share = max(1, LEARNED_TOTAL // max(1, len(sets)))
             sets = {name: addrs[:share] for name, addrs in sets.items()}
             log.warning("наученных адресов транзита %d — в снимок идёт не больше %d на набор", total, share)
-        snap = {"at": self._clock(), "sets": sets}
+        mark = _composition(sets)
+        now = self._clock()
+        if not stop and self._written is not None and self._written[0] == mark \
+                and now - self._written[1] < LEARNED_REFRESH_S:
+            self._saved_at = now
+            return
+        snap: dict[str, Any] = {"at": now, "sets": sets}
+        if stop:
+            snap["stop"] = True
         try:
             if self._learned is None:
                 self._kept = snap
             else:
                 self._host.write(self._learned, json.dumps(snap, separators=(",", ":")).encode("ascii"), mode=0o600)
             self._saved_at = self._clock()
+            self._written = (mark, now)
         except (OSError, ApiError) as e:
             log.warning("наученные адреса транзита не сохранены: %s", e)
+
+
+def _composition(sets: dict[str, list[str]]) -> str:
+    """Отпечаток состава снимка: порядок адресов в выводе `nft` составом не считается. Отпечаток, а не копия:
+    наборы назначений — до сотен тысяч адресов."""
+    canon = json.dumps({name: sorted(addrs) for name, addrs in sets.items()}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canon.encode("ascii")).hexdigest()
 
 
 def _named(name: str) -> None:

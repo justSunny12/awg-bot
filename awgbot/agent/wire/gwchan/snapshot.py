@@ -8,7 +8,6 @@
 """
 from __future__ import annotations
 
-import ipaddress
 import re
 from dataclasses import dataclass
 from typing import Annotated, Final, Mapping
@@ -17,6 +16,7 @@ from awgbot.agent.wire.gwchan.doc import Print
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.link import clean_hex
 
+from awgbot.common.srvaddr import unicast
 from awgbot.proto.types import Max, Min
 
 BUNDLE_FIELDS: Final = ("admin_ips", "lan_subnets", "lan_mode", "resolver", "peer_lan_nets")   # = link.snap_field(BUNDLE_KEYS)
@@ -81,8 +81,8 @@ def sanitize(raw: Json) -> dict[str, Json]:
     if "srv_ep" in src:
         # адрес идёт в `Endpoint` документа слота: только одноадресный IPv4, прочее — как без поля
         ep = src["srv_ep"]
-        if _unicast(ep):
-            out["srv_ep"] = _unicast(ep)
+        if unicast(ep):
+            out["srv_ep"] = unicast(ep)
     if "egress_ok" in src:
         val = src["egress_ok"]
         out["egress_ok"] = val if isinstance(val, bool) else None
@@ -160,17 +160,3 @@ def _int(val: Json) -> int | None:
         return int(val) if isinstance(val, str) else None
     except ValueError:
         return None
-
-
-def _unicast(ip: Json) -> str:
-    """Одноадресный IPv4, куда можно стучаться; иначе пусто (не адрес, `0.0.0.0`, петля, многоадресный,
-    зарезервированный блок; частные сети годятся — сервер за NAT площадки живёт в них)."""
-    if not isinstance(ip, str):
-        return ""
-    try:
-        a = ipaddress.IPv4Address(ip.strip())
-    except ValueError:
-        return ""
-    if a.is_unspecified or a.is_loopback or a.is_multicast or a.is_reserved:
-        return ""
-    return str(a)

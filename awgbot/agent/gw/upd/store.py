@@ -35,13 +35,7 @@ class Store:
 
     def cmd(self) -> Rec:
         """Команда; нет — пусто."""
-        with self._kernel.snapshot():
-            raw = self._state.get(CMD) or ""
-        try:
-            got = json.loads(raw) if raw else None
-        except ValueError:
-            return {}
-        return got if isinstance(got, dict) else {}
+        return self._state.obj(CMD)
 
     def put(self, cmd: Rec) -> None:
         self._state.put(CMD, json.dumps(cmd, ensure_ascii=False, sort_keys=True) if cmd else "", skip_same=True)

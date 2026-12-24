@@ -31,8 +31,7 @@ class Store:
 
     def port_seen(self) -> str:
         """Порт sshd, о котором уже сказано; пусто — не говорили."""
-        with self._kernel.snapshot():
-            return self._state.get(PORT_SEEN) or ""
+        return self._state.get(PORT_SEEN) or ""
 
     def port_seen_put(self, port: int) -> None:
         self._state.put(PORT_SEEN, str(int(port)), skip_same=True)

@@ -16,6 +16,7 @@ import pytest
 
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.channels.telegram.model import UiLoaded, UiPart
+from awgbot.proto import fdio
 from awgbot.proto.types import UiPrint
 from awgbot.bot import uipart
 from awgbot.bot.agent import SELF, Link
@@ -66,7 +67,7 @@ class Rig:
             self.fail_take -= 1
             raise ApiError("unavailable", {"why": "DUMMY"})
         assert self.data is not None
-        return uipart.fd_of(self.data)
+        return fdio.fd_of(self.data)
 
     async def __aenter__(self) -> "Rig":
         await self.agent.start()

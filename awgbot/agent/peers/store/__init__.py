@@ -106,12 +106,8 @@ class Store:
     # ── приём модели интерфейса из файла ────────────────────────────────────
 
     def _told(self) -> dict[str, str]:
-        raw = self._state.get(LEFT_TOLD) or ""
-        try:
-            got = json.loads(raw) if raw else {}
-        except ValueError:
-            return {}                            # не прочитать — как не сказано: лишнее слово лучше молчания
-        return {k: v for k, v in got.items() if isinstance(v, str)} if isinstance(got, dict) else {}
+        got = self._state.obj(LEFT_TOLD)       # не прочитать — как не сказано: лишнее слово лучше молчания
+        return {k: v for k, v in got.items() if isinstance(v, str)}
 
     def left_told(self, iface: str) -> str | None:
         """Отметка приёма, о котором событие уже ушло; не уходило — `None`."""

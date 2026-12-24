@@ -34,13 +34,6 @@ _BOTH: Final = frozenset({"server", "gateway"})
 _SERVER: Final = frozenset({"server"})
 
 
-def _none(fn: Callable[[], object]) -> Callable[[], Moment | None]:
-    def run() -> Moment | None:
-        fn()
-        return None
-    return run
-
-
 def jobs(conf: Conf, *, check: Callable[[], None], check_start: Callable[[], None],
          fleet: Callable[[], Moment | None], prev_sweep: Callable[[], None]) -> tuple[Job, ...]:
     def check_when() -> When:
@@ -52,13 +45,13 @@ def jobs(conf: Conf, *, check: Callable[[], None], check_start: Callable[[], Non
             return Monthly(1, hour, minute)
         return Daily(hour, minute)
 
-    return (Job(CHECK_JOB, check_when, _none(check), network=True, jitter=CHECK_JITTER_S,
+    return (Job(CHECK_JOB, check_when, check, network=True, jitter=CHECK_JITTER_S,
                 rethink=(POLL_SCHEDULE, POLL_HOUR, POLL_MINUTE), acts="host", roles=_SERVER),
-            Job(CHECK_START_JOB, OnStart(), _none(check_start), network=True, jitter=START_JITTER_S, acts="host",
+            Job(CHECK_START_JOB, OnStart(), check_start, network=True, jitter=START_JITTER_S, acts="host",
                 roles=_SERVER),
             Job(FLEET_JOB, Every(FLEET_EVERY_S), fleet, jitter=FLEET_JITTER_S, wake=("slots",), at_start=True,
                 acts="host", roles=_SERVER),
-            Job(PREV_SWEEP_JOB, Daily(5, 15), _none(prev_sweep), jitter=CHECK_JITTER_S, roles=_BOTH))
+            Job(PREV_SWEEP_JOB, Daily(5, 15), prev_sweep, jitter=CHECK_JITTER_S, roles=_BOTH))
 
 
 __all__ = ["CHECK_JOB", "CHECK_START_JOB", "FLEET_JOB", "PREV_SWEEP_JOB", "jobs"]

@@ -27,22 +27,15 @@ PREPARE_JOB: Final = "migration.prepare"
 JITTER_SHARE: Final = 0.3
 
 
-def _run(fn: Callable[[], None]) -> Callable[[], Moment | None]:
-    def run() -> Moment | None:
-        fn()
-        return None
-    return run
-
-
 def jobs(conf: Conf, *, watch: Callable[[], None], restart: Callable[[], None],
          prepare: Callable[[], Moment | None]) -> tuple[Job, ...]:
     def watch_when() -> When:
         return Every(max(1, int(conf.get(WATCH_S))))
 
     period = max(1, int(conf.get(WATCH_S)))
-    return (Job(WATCH_JOB, watch_when, _run(watch), jitter=int(period * JITTER_SHARE), rethink=(WATCH_S,),
+    return (Job(WATCH_JOB, watch_when, watch, jitter=int(period * JITTER_SHARE), rethink=(WATCH_S,),
                 wake=("traffic",), wake_counters=True, acts="decision"),
-            Job(RESTART_JOB, OnDemand(), _run(restart)),
+            Job(RESTART_JOB, OnDemand(), restart),
             Job(PREPARE_JOB, OnStart(PREPARE_AFTER_S), prepare, acts="host"))
 
 

@@ -13,20 +13,12 @@ from typing import Callable, Final
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.sched import Every, Job, Monthly, When
 from awgbot.agent.traffic.model import POLL_MINUTES, RESET_DAY, RESET_HOUR
-from awgbot.proto.types import Moment
 
 POLL_JOB: Final = "traffic.poll"
 MONTH_JOB: Final = "traffic.month"
 CATCHUP_JOB: Final = "traffic.month_catchup"
 CATCHUP_EVERY_S: Final = 3600
 CATCHUP_JITTER_S: Final = 600
-
-
-def _run(fn: Callable[[], None]) -> Callable[[], Moment | None]:
-    def run() -> Moment | None:
-        fn()
-        return None
-    return run
 
 
 def jobs(conf: Conf, *, poll: Callable[[], None], month: Callable[[], None],
@@ -37,9 +29,9 @@ def jobs(conf: Conf, *, poll: Callable[[], None], month: Callable[[], None],
     def month_when() -> When:
         return Monthly(int(conf.get(RESET_DAY)), int(conf.get(RESET_HOUR)))
 
-    return (Job(POLL_JOB, poll_when, _run(poll), rethink=(POLL_MINUTES,), at_start=True),
-            Job(MONTH_JOB, month_when, _run(month), late="run", rethink=(RESET_DAY, RESET_HOUR), acts="decision"),
-            Job(CATCHUP_JOB, Every(CATCHUP_EVERY_S), _run(catchup), jitter=CATCHUP_JITTER_S, late="run",
+    return (Job(POLL_JOB, poll_when, poll, rethink=(POLL_MINUTES,), at_start=True),
+            Job(MONTH_JOB, month_when, month, late="run", rethink=(RESET_DAY, RESET_HOUR), acts="decision"),
+            Job(CATCHUP_JOB, Every(CATCHUP_EVERY_S), catchup, jitter=CATCHUP_JITTER_S, late="run",
                 at_start=True, acts="decision"))
 
 

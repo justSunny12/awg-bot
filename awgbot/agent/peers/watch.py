@@ -32,7 +32,6 @@
 from __future__ import annotations
 
 import logging
-import random
 import threading
 from typing import Final
 
@@ -43,6 +42,7 @@ from awgbot.agent.peers._host import Host
 from awgbot.agent.peers.lanes import Lanes, no_conf
 from awgbot.agent.peers.store import Store
 from awgbot.agent.peers.sweep import Sweeper
+from awgbot.common.backoff import jitter
 from awgbot.core.iface.model import WATCH_MAX, ConfChange, Left
 from awgbot.proto import events as ev
 from awgbot.proto.types import IfName
@@ -123,7 +123,7 @@ class Watcher:
                         if missed == 2:                   # одиночный отказ — миг замены файла: молча
                             log.warning("интерфейс %s: служба хоста не находит ни конфига, ни модели — жду конфиг",
                                         name)
-                    stop.wait(pause * random.uniform(0.7, 1.3))
+                    stop.wait(jitter(pause, 0.3))
                     pause = min(float(TASK_PAUSE_S[1]), pause * 2)
                     got = None
                 else:

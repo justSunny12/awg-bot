@@ -118,27 +118,18 @@ class Store:
     def tx(self) -> ContextManager[object]:
         return self._kernel.tx(owner=MODULE)
 
-    def _obj(self, key: str) -> Rec:
-        with self._kernel.snapshot():
-            raw = self._state.get(key) or ""
-        try:
-            got = json.loads(raw) if raw else {}
-        except ValueError:
-            return {}
-        return got if isinstance(got, dict) else {}
-
     def _put(self, key: str, rec: Mapping[str, object]) -> None:
         self._state.put(key, json.dumps(dict(rec), ensure_ascii=False, sort_keys=True), skip_same=True)
 
     # ── последний замер ──────────────────────────────────────────────────────
     def health(self) -> Health | None:
-        return health_of(self._obj(HEALTH))
+        return health_of(self._state.obj(HEALTH))
 
     def health_put(self, h: Health) -> bool:
         """Записать замер, если он отличается от лежащего чем-то кроме момента; ответ — записан ли. Читается и
         пишется в транзакции вызывающего."""
         rec = health_rec(h)
-        if _same(self._obj(HEALTH), json.loads(json.dumps(rec))):
+        if _same(self._state.obj(HEALTH), json.loads(json.dumps(rec))):
             return False
         self._put(HEALTH, rec)
         return True
@@ -146,7 +137,7 @@ class Store:
     # ── серии ────────────────────────────────────────────────────────────────
     def series(self, s: Series) -> tuple[Streak, bool]:
         """Счётчики серии и «взведено». Читается в транзакции вызывающего (на её соединении)."""
-        raw = self._obj(SERIES + s)
+        raw = self._state.obj(SERIES + s)
         return Streak(hi=_nat(raw.get("hi")) or 0, lo=_nat(raw.get("lo")) or 0), raw.get("armed") is True
 
     def series_put(self, s: Series, streak: Streak) -> None:

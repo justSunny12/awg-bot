@@ -37,17 +37,11 @@ class Store:
         return self._kernel.tx(owner=MODULE)
 
     def text(self, key: str) -> str:
-        with self._kernel.snapshot():
-            return self._state.get(key) or ""
+        return self._state.get(key) or ""
 
     def join(self) -> Rec:
         """Запись сопряжения; нет — пусто."""
-        raw = self.text(JOIN)
-        try:
-            got = json.loads(raw) if raw else None
-        except ValueError:
-            return {}
-        return got if isinstance(got, dict) else {}
+        return self._state.obj(JOIN)
 
     def join_put(self, rec: Rec) -> None:
         """Записать сопряжение; пустое — ключ очищается. То же значение не пишется."""

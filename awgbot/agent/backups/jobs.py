@@ -28,7 +28,6 @@ from typing import Callable, Final
 from awgbot.agent.backups.model import DAY, HOUR
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.sched import Every, Job, Monthly, OnStart, When
-from awgbot.proto.types import Moment
 
 MONTHLY: Final = "backups.monthly"
 CATCHUP: Final = "backups.catchup"
@@ -47,31 +46,24 @@ SWEEP_JITTER_S: Final = 60
 SERVER: Final = frozenset({"server"})
 
 
-def _run(fn: Callable[[], None]) -> Callable[[], Moment | None]:
-    def run() -> Moment | None:
-        fn()
-        return None
-    return run
-
-
 def jobs(conf: Conf, *, monthly: Callable[[], None], catchup: Callable[[], None], event: Callable[[], None],
          wait: Callable[[], None], sweep: Callable[[], None],
          provision: Callable[[], None] = lambda: None) -> tuple[Job, ...]:
     def month_when() -> When:
         return Monthly(int(conf.get(DAY)), int(conf.get(HOUR)))
 
-    return (Job(MONTHLY, month_when, _run(monthly), jitter=MONTHLY_JITTER_S, late="run", rethink=(DAY, HOUR),
+    return (Job(MONTHLY, month_when, monthly, jitter=MONTHLY_JITTER_S, late="run", rethink=(DAY, HOUR),
                 network=True, acts="host", roles=SERVER),
-            Job(CATCHUP, OnStart(), _run(catchup), jitter=CATCHUP_JITTER_S, late="run", network=True,
+            Job(CATCHUP, OnStart(), catchup, jitter=CATCHUP_JITTER_S, late="run", network=True,
                 acts="host", roles=SERVER),
-            Job(EVENT, Every(EVENT_EVERY_S), _run(event), jitter=EVENT_JITTER_S, wake=("slots", "peers", "configs"),
+            Job(EVENT, Every(EVENT_EVERY_S), event, jitter=EVENT_JITTER_S, wake=("slots", "peers", "configs"),
                 network=True, acts="host", roles=SERVER),
-            Job(WAIT, Every(WAIT_EVERY_S), _run(wait), jitter=WAIT_JITTER_S, wake=("slots",), wake_counters=True,
+            Job(WAIT, Every(WAIT_EVERY_S), wait, jitter=WAIT_JITTER_S, wake=("slots",), wake_counters=True,
                 roles=SERVER),
-            Job(SWEEP, Every(SWEEP_EVERY_S), _run(sweep), jitter=SWEEP_JITTER_S, roles=SERVER),
+            Job(SWEEP, Every(SWEEP_EVERY_S), sweep, jitter=SWEEP_JITTER_S, roles=SERVER),
             # после шагов старта: шаг итога восстановления просит развернуть обвязку, а развёртывание идёт
             # минутами — старт агента его не ждёт
-            Job(PROVISION, OnStart(), _run(provision), late="run", acts="host", roles=SERVER))
+            Job(PROVISION, OnStart(), provision, late="run", acts="host", roles=SERVER))
 
 
 __all__ = ["CATCHUP", "EVENT", "MONTHLY", "PROVISION", "SWEEP", "WAIT", "jobs"]

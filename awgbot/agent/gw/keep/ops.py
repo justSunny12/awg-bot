@@ -25,11 +25,13 @@ class Keep:
 
     def state(self) -> Kept:
         store = self._ctx.store
-        sent = store.sent()
-        acked, last = store.acked(), str(sent.get("hash") or "")
+        with store.snapshot():                      # четыре ключа — одно состояние базы
+            sent = store.sent()
+            acked, last = store.acked(), str(sent.get("hash") or "")
+            synced, fw_pending = store.synced(), store.fw_pending()
         at = sent.get("at")
-        return Kept(synced=store.synced(), acked=bool(acked) and (not last or last == acked),
-                    sent_at=Moment(at) if isinstance(at, str) and at else None, fw_pending=store.fw_pending())
+        return Kept(synced=synced, acked=bool(acked) and (not last or last == acked),
+                    sent_at=Moment(at) if isinstance(at, str) and at else None, fw_pending=fw_pending)
 
     def tick(self) -> None:
         ctx = self._ctx

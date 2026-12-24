@@ -51,39 +51,29 @@ class Store:
     def tx(self) -> ContextManager[object]:
         return self._kernel.tx(immediate=True, owner=MODULE)
 
-    def _json(self, key: str) -> dict[str, Json]:
-        raw = self._state.get(key)
-        if not raw:
-            return {}
-        try:
-            got = json.loads(raw)
-        except ValueError:
-            return {}
-        return got if isinstance(got, dict) else {}
-
     def _put(self, key: str, value: Mapping[str, Json]) -> None:
         self._state.put(key, json.dumps(dict(value), ensure_ascii=False, sort_keys=True) if value else "",
                         skip_same=True)
 
     # ── что сервер сказал о себе ─────────────────────────────────────────────
     def server(self) -> dict[str, Json]:
-        return self._json(SERVER)
+        return self._state.obj(SERVER)
 
     def server_put(self, facts: Mapping[str, Json], *, turn: bool = False) -> None:
         """Что сервер сказал о себе; `turn` — это открытие обычной сессии (счёт растёт: запись будет всегда)."""
         with self.tx():
-            n = _turn_of(self._json(SERVER))
+            n = _turn_of(self._state.obj(SERVER))
             self._put(SERVER, {**facts, "turn": n + 1 if turn else n})
 
     def turn(self) -> None:
         """Сервер попросил снимок: счёт растёт — коммит модуля будит такт снимка."""
         with self.tx():
-            cur = self._json(SERVER)
+            cur = self._state.obj(SERVER)
             self._put(SERVER, {**cur, "turn": _turn_of(cur) + 1})
 
     # ── очередь слов, которые обязаны дойти ──────────────────────────────────
     def _queue(self) -> tuple[int, list[Queued]]:
-        raw = self._json(QUEUE)
+        raw = self._state.obj(QUEUE)
         last = raw.get("n")
         items: list[Queued] = []
         got = raw.get("items")
@@ -130,7 +120,7 @@ class Store:
 
     # ── поломки доставок ─────────────────────────────────────────────────────
     def retry(self) -> dict[str, Json]:
-        return self._json(RETRY)
+        return self._state.obj(RETRY)
 
     def retry_put(self, value: Mapping[str, Json]) -> None:
         self._put(RETRY, value)

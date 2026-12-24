@@ -18,10 +18,11 @@
 from __future__ import annotations
 
 import functools
+import json
 import logging
 import sqlite3
 from dataclasses import dataclass
-from typing import Final, Iterable, Sequence
+from typing import Any, Final, Iterable, Sequence
 
 from awgbot.proto import owners
 
@@ -144,6 +145,29 @@ class State:
         rows = self._kernel.conn().execute(
             f"SELECT key, value FROM {table} WHERE substr(key, 1, {len(prefix)}) = ?", (prefix,)).fetchall()
         return {str(r[0]): str(r[1]) for r in rows}
+
+    def parsed(self, key: str) -> Any:
+        """Значение ключа как JSON; ключа нет, значение пусто или не разбирается — `None` (JSON-значение
+        `null` — тоже `None`): «не узнать», вид значения судит вызывающий. Чужой ключ и ключ без владельца —
+        как у `get`."""
+        raw = self.get(key)
+        if not raw:
+            return None
+        try:
+            return json.loads(raw)
+        except ValueError:
+            return None
+
+    def obj(self, key: str) -> dict[str, Any]:
+        """Объект JSON; нет, пусто, не разбирается или не объект — пустой. Каждый вызов — новый словарь:
+        вызывающие правят его на месте и пишут обратно."""
+        got = self.parsed(key)
+        return got if isinstance(got, dict) else {}
+
+    def arr(self, key: str) -> list[Any]:
+        """Список JSON; нет, пусто, не разбирается или не список — пустой."""
+        got = self.parsed(key)
+        return got if isinstance(got, list) else []
 
     # ── запись ───────────────────────────────────────────────────────────────
 

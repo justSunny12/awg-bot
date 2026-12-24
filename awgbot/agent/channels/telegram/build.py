@@ -33,7 +33,6 @@ from awgbot.agent.channels.telegram.ops import Telegram
 from awgbot.agent.channels.telegram.store import Store
 from awgbot.agent.kernel.sched import Job, Period
 from awgbot.agent.kernel.wiring import Base, Built, Plug, Start
-from awgbot.proto.types import Moment
 
 NAME = "channels.telegram"
 # имя каталога ждущих частей интерфейса в каталоге данных агента: путь собирает сборка роли из своего каталога
@@ -49,15 +48,8 @@ def build(base: Base, *, host: Host, ui: Plug[Ui], ui_dir: str | Path,
     adapters = Adapters(store=store, host=host, ui=ui, monotonic=monotonic, wait_s=name_wait_s, halt=base.halt)
     parts = Parts(store=store, ui=ui, root=Path(ui_dir))
     ops = Telegram(adapters=adapters, parts=parts)
-    return Built[Api](NAME, Api, ops, jobs=(Job(ASK_JOB, Period("monitor"), _none(adapters.ask)),),
+    return Built[Api](NAME, Api, ops, jobs=(Job(ASK_JOB, Period("monitor"), adapters.ask),),
                       starts=(Start(RECONCILE, adapters.reconcile),))
-
-
-def _none(step: Callable[[], None]) -> Callable[[], Moment | None]:
-    def run() -> Moment | None:
-        step()
-        return None
-    return run
 
 
 __all__ = ["ASK_JOB", "NAME", "RECONCILE", "UI_WAIT", "build"]

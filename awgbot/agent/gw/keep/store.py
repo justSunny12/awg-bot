@@ -36,17 +36,12 @@ class Store:
     def tx(self) -> ContextManager[object]:
         return self._kernel.tx(immediate=True, owner=MODULE)
 
-    def _text(self, key: str) -> str:
-        with self._kernel.snapshot():
-            return self._state.get(key) or ""
+    def snapshot(self) -> ContextManager[None]:
+        """Читающая транзакция на пачку чтений: одиночное чтение строки атомарно и без неё."""
+        return self._kernel.snapshot()
 
-    def _obj(self, key: str) -> Rec:
-        raw = self._text(key)
-        try:
-            got = json.loads(raw) if raw else {}
-        except ValueError:
-            return {}
-        return got if isinstance(got, dict) else {}
+    def _text(self, key: str) -> str:
+        return self._state.get(key) or ""
 
     def _put(self, key: str, value: str) -> None:
         self._state.put(key, value, skip_same=True)
@@ -73,7 +68,7 @@ class Store:
         self._put(ACKED, digest)
 
     def sent(self) -> Rec:
-        return self._obj(SENT)
+        return self._state.obj(SENT)
 
     def sent_put(self, rec: Mapping[str, object]) -> None:
         self._put_obj(SENT, rec)

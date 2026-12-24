@@ -19,34 +19,12 @@ from awgbot.agent.channels.telegram.model import NO_ADAPTER, NO_PART, UiLoaded, 
 from awgbot.agent.channels.telegram.store import UI, Store
 from awgbot.agent.kernel.wiring import Plug
 from awgbot.proto.errors import ApiError
+from awgbot.proto.fdio import PART_MAX, fd_of, read_fd
 from awgbot.proto.types import SHAPES, Fd, UiPrint
 
 log = logging.getLogger("awgbot.agent.telegram")
 
-PART_MAX: Final = 64 * 1024 * 1024
 PRINT_LEN: Final = 32
-
-
-def read_fd(fd: int, limit: int = PART_MAX) -> bytes:
-    """Содержимое дескриптора вызывающего (свой дубль: чужой дескриптор не закрывается)."""
-    with os.fdopen(os.dup(fd), "rb") as f:
-        try:
-            f.seek(0)
-        except OSError:
-            pass                                         # канал, а не файл: читаем с текущего места
-        data = f.read(limit + 1)
-    if len(data) > limit:
-        raise ApiError("limit", {"why": "size", "max": limit})
-    return data
-
-
-def fd_of(data: bytes) -> Fd:
-    """Дескриптор безымянного файла с содержимым, с начала."""
-    with tempfile.TemporaryFile() as tmp:
-        tmp.write(data)
-        tmp.flush()
-        tmp.seek(0)
-        return Fd(os.dup(tmp.fileno()))
 
 
 class Parts:
@@ -100,6 +78,8 @@ class Parts:
 
     def put(self, part: Fd) -> UiPart:
         data = read_fd(part)
+        if data is None:
+            raise ApiError("limit", {"why": "size", "max": PART_MAX})
         print = UiPrint(hashlib.sha256(data).hexdigest()[:PRINT_LEN])
         got = UiPart(print=print)
         if self._import(data):
@@ -173,4 +153,4 @@ class Parts:
             log.warning("файл части интерфейса %s не убран: %s", print, e)
 
 
-__all__ = ["Parts", "fd_of", "read_fd"]
+__all__ = ["Parts"]

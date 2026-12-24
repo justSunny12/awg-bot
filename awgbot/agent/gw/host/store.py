@@ -84,14 +84,6 @@ class Journal:
     pending: bool = False
 
 
-
-def _json(raw: str | None) -> object:
-    try:
-        return json.loads(raw) if raw else None
-    except ValueError:
-        return None
-
-
 class Store:
     def __init__(self, kernel: Kernel, *, strict: bool = False, clock: Clock | None = None) -> None:
         self._kernel: Final = kernel
@@ -106,7 +98,7 @@ class Store:
     # ── факты такта ─────────────────────────────────────────────────────────
     def seen(self) -> Seen | None:
         """Факты последнего такта; такта не было или запись не разбирается — `None`."""
-        raw = _json(self._state.get(SEEN))
+        raw = self._state.parsed(SEEN)
         if raw is None:
             return None
         try:
@@ -120,7 +112,7 @@ class Store:
         прочитаны: порт канала в выжимке остаётся прежним (не узнать — не «порт сменился»)."""
         self._state.put(SEEN, json.dumps(codec.encode(Seen, seen), ensure_ascii=False, sort_keys=True),
                         skip_same=True)
-        was = _json(self._state.get(CONF_SEEN))
+        was = self._state.parsed(CONF_SEEN)
         doc: dict[str, object] = {"contract": seen.plumbing.contract, "link_print": seen.plumbing.link_print}
         if env is not None:
             doc["channel_port"] = None if env.channel_port is None else int(env.channel_port)
@@ -132,7 +124,7 @@ class Store:
     def conf_seen(self) -> ConfSeen:
         """Выжимка `conf_seen` (см. шапку); записи нет — всё «не узнать». Поле не по форме — «не узнать» у него:
         порт, который не разобрать, — не «порт не назван» (тот повёл бы сессию на порт по умолчанию)."""
-        raw = _json(self._state.get(CONF_SEEN))
+        raw = self._state.parsed(CONF_SEEN)
         doc = raw if isinstance(raw, dict) else {}
 
         def text(name: str) -> str | None:
@@ -160,7 +152,7 @@ class Store:
     # ── живость линка ───────────────────────────────────────────────────────
     def alive(self) -> Alive:
         """Живость линка; записи нет или она не разбирается — «не мерили» (все поля `None`)."""
-        raw = _json(self._state.get(ALIVE))
+        raw = self._state.parsed(ALIVE)
         if raw is None:
             return Alive()
         try:
@@ -175,7 +167,7 @@ class Store:
 
     # ── месячный счёт ───────────────────────────────────────────────────────
     def month(self) -> dict[str, object]:
-        raw = _json(self._state.get(MONTH))
+        raw = self._state.parsed(MONTH)
         return dict(raw) if isinstance(raw, dict) else {}
 
     def month_put(self, acc: Mapping[str, object]) -> None:
@@ -200,7 +192,7 @@ class Store:
         нужен: транзакция начиналась)."""
         if not self._state.has(UPLINK_TXN):
             return None
-        raw = _json(self._state.get(UPLINK_TXN))
+        raw = self._state.parsed(UPLINK_TXN)
         src = raw if isinstance(raw, dict) else {}
 
         def key(name: str) -> str | None:

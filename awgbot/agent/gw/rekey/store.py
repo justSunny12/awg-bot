@@ -41,16 +41,10 @@ class Store:
 
     def rec(self) -> Rec:
         """Запись перехода; нет — пусто."""
-        raw = self.text(STATE)
-        try:
-            got = json.loads(raw) if raw else None
-        except ValueError:
-            return {}
-        return got if isinstance(got, dict) else {}
+        return self._state.obj(STATE)
 
     def text(self, key: str) -> str:
-        with self._kernel.snapshot():
-            return self._state.get(key) or ""
+        return self._state.get(key) or ""
 
     def put(self, rec: Rec) -> None:
         """Записать переход; пустой — ключ очищается. То же значение не пишется."""

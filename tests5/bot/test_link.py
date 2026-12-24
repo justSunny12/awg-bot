@@ -29,7 +29,7 @@ from awgbot.agent.updates import api as updates_api
 from awgbot.bot.agent import SELF, Link, acting, pressed, written
 from awgbot.bot.api import UiPort
 from awgbot.bot.store import KIND, open_store
-from awgbot.bot.uipart import read
+from awgbot.proto.fdio import read_fd as read
 from awgbot.common import timeouts
 from awgbot.proto.client import options
 from awgbot.proto.errors import RemoteError

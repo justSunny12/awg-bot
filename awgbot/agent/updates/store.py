@@ -56,11 +56,7 @@ class Store:
         return self._state.put(key, value, skip_same=True)
 
     def get_dict(self, key: str) -> dict[str, Any]:
-        try:
-            data = json.loads(self.get(key) or "null")
-        except json.JSONDecodeError:
-            return {}
-        return data if isinstance(data, dict) else {}
+        return self._state.obj(key)
 
     def put_dict(self, key: str, data: dict[str, Any]) -> None:
         self.put(key, json.dumps(data, ensure_ascii=False) if data else "")

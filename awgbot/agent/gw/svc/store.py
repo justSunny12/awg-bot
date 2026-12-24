@@ -34,21 +34,11 @@ class Store:
     def tx(self) -> ContextManager[object]:
         return self._kernel.tx(owner=MODULE)
 
-    def _raw(self, key: str) -> object:
-        with self._kernel.snapshot():
-            raw = self._state.get(key) or ""
-        try:
-            return json.loads(raw) if raw else None
-        except ValueError:
-            return None
-
     def obj(self, key: str) -> Rec:
-        got = self._raw(key)
-        return got if isinstance(got, dict) else {}
+        return self._state.obj(key)
 
     def arr(self, key: str) -> list[object]:
-        got = self._raw(key)
-        return got if isinstance(got, list) else []
+        return self._state.arr(key)
 
     def put(self, key: str, value: Mapping[str, object] | list[object] | None) -> None:
         """Записать значение JSON; `None` — ключ очищается. То же значение не пишется."""

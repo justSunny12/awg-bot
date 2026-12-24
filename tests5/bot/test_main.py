@@ -42,7 +42,7 @@ from awgbot.bot.lists.msgs import heal
 from awgbot.bot.lists.msgs.watch import Watch
 from awgbot.bot.place import Place
 from awgbot.bot.store import meta, open_store
-from awgbot.bot.uipart import read
+from awgbot.proto.fdio import read_fd as read
 from awgbot.proto.errors import RemoteError
 from awgbot.bot.tg.alive import Alive
 from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура

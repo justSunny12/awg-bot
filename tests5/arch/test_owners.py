@@ -47,7 +47,7 @@ BACKUP_OUT: tuple[str, ...] = (
 # Места, где ключ приходит параметром и разбор его не видит: «файл::функция». Новое такое место
 # без строки здесь — провал; строка без места — тоже.
 UNSEEN_LIST = HERE / "owners_unseen.txt"
-UNSEEN_MAX = 41
+UNSEEN_MAX = 35
 
 
 class _Many:

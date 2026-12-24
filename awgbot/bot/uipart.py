@@ -12,50 +12,21 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import tempfile
-from typing import Final
 
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.channels.telegram.model import UiLoaded
 from awgbot.bot.agent import SELF, Link, acting
 from awgbot.bot.store import Db, DbError, part
-from awgbot.proto.errors import ApiError, RemoteError
-from awgbot.proto.types import Fd
+from awgbot.proto.errors import RemoteError
+from awgbot.proto.fdio import PART_MAX, read_fd
 
 log = logging.getLogger("awgbot.bot.uipart")
 
-# тот же предел, что у агента, который держит часть файлом: больше он сам не принял бы
-PART_MAX: Final = 64 * 1024 * 1024
-
-
-def read(fd: int, limit: int = PART_MAX) -> bytes:
-    """Содержимое дескриптора — своим дублем (чужой дескриптор не закрывается), с начала файла; больше
-    `limit` — `limit{why: size}`."""
-    with os.fdopen(os.dup(fd), "rb") as f:
-        try:
-            f.seek(0)
-        except OSError:
-            pass                                         # канал, а не файл: читаем с текущего места
-        data = f.read(limit + 1)
-    if len(data) > limit:
-        raise ApiError("limit", {"why": "size", "max": limit})
-    return data
-
-
-def fd_of(data: bytes) -> Fd:
-    """Дескриптор безымянного файла с содержимым, с начала: файла на диске нет, закрыл последний — пропал."""
-    with tempfile.TemporaryFile() as tmp:
-        tmp.write(data)
-        tmp.flush()
-        tmp.seek(0)
-        return Fd(os.dup(tmp.fileno()))
-
 
 def _take(fd: int) -> bytes | None:
+    """Часть с дескриптора агента; сверх предела — `None`."""
     try:
-        return read(fd, PART_MAX)
-    except ApiError:
-        return None
+        return read_fd(fd, PART_MAX)
     finally:
         os.close(fd)
 
@@ -87,4 +58,4 @@ async def pull(link: Link, db: Db, bot: int | None) -> UiLoaded | None:
     return loaded
 
 
-__all__ = ["PART_MAX", "fd_of", "pull", "read"]
+__all__ = ["pull"]

@@ -39,29 +39,20 @@ class Store:
         и такт из потока монитора)."""
         return self._kernel.tx(immediate=True, owner=MODULE)
 
-    def _obj(self, key: str) -> Rec:
-        with self._kernel.snapshot():
-            raw = self._state.get(key) or ""
-        try:
-            got = json.loads(raw) if raw else {}
-        except ValueError:
-            return {}
-        return got if isinstance(got, dict) else {}
-
     def _put(self, key: str, rec: Mapping[str, object] | None) -> None:
         self._state.put(key, json.dumps(dict(rec), ensure_ascii=False, sort_keys=True) if rec else "",
                         skip_same=True)
 
     # ── документ ─────────────────────────────────────────────────────────────
     def doc(self) -> Rec:
-        return self._obj(DOC)
+        return self._state.obj(DOC)
 
     def doc_put(self, rec: Mapping[str, object]) -> None:
         self._put(DOC, rec)
 
     # ── присланный и не вставший аплинк ─────────────────────────────────────
     def held(self) -> Rec:
-        return self._obj(HELD)
+        return self._state.obj(HELD)
 
     def held_put(self, rec: Mapping[str, object] | None) -> None:
         self._put(HELD, rec)
