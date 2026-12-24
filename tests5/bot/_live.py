@@ -109,3 +109,9 @@ class Rig:
 
 
 __all__ = ["AT", "Clock", "Rig", "bot", "db", "line", "msg", "pace", "who"]
+
+
+def windows(db) -> list[tuple[int, int]]:
+    """Окна итогов с живой кнопкой (чат, сообщение), от давних к новым — как их помнит таблица `ui_report`."""
+    with db.read() as cur:
+        return [(int(c), int(m)) for c, m in cur.execute("SELECT chat, message FROM ui_report ORDER BY rowid")]

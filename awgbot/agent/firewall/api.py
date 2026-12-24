@@ -29,13 +29,13 @@
 """
 from __future__ import annotations
 
-from typing import Annotated, Final, Protocol
+from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, TERMINAL, internal, rule
-from awgbot.agent.firewall.model import (OPEN_PORTS, Added, Entries, Filter, HostTable, Off, Removed, Resolved, Rivals,
+from awgbot.agent.firewall.model import (Added, Entries, Filter, HostTable, Off, Removed, Resolved, Rivals,
                                          Synced)
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Max, Port
+from awgbot.proto.types import Port
 
 # каналы действий — `access.model`: `ON_HOST` — чат сервера и терминал хоста — у правки
 # списка и включения; `TERMINAL` — только терминал
@@ -124,13 +124,6 @@ class Table(Protocol):
         Зовут: такт, терминал, `slots` при выдаче команды подключения (порт «фильтр обновить»: карантин и порт
         линка — до команды)."""
 
-    @act
-    @rule(ADMINS, via=TERMINAL)
-    def open_ports_put(self, tcp: Annotated[list[Port], Max(OPEN_PORTS)],
-                       udp: Annotated[list[Port], Max(OPEN_PORTS)]) -> Synced:
-        """Прочие открытые порты хоста — оба списка целиком (свои настройки); таблица переставляется этим же
-        вызовом."""
-
 
 class Api(Inbound, Table, Protocol):
     """Договор `firewall` сервера."""
@@ -138,5 +131,5 @@ class Api(Inbound, Table, Protocol):
 
 _INBOUND: Final = frozenset({"filter", "enabled", "resolved", "rivals", "enable", "disable", "allow_add", "allow_remove",
                            "ssh_port_put"})
-_TABLE: Final = frozenset({"table", "sync", "open_ports_put"})
+_TABLE: Final = frozenset({"table", "sync"})
 SERVED: Final = {"server": _INBOUND | _TABLE, "gateway": _INBOUND}

@@ -180,8 +180,8 @@ async def _prepared_seen(s: Stand) -> None:
     (адресат ещё не писал боту — правило «диалог открыт»), администратор видел тогда же. Они закрываются
     подтверждением очереди до ленты, иначе кадр получил бы чужое ему сообщение."""
     q = s.world.inner("notify.eventq")
-    got = await asyncio.to_thread(q.pending)
-    seqs = [e.seq for e in got.items]
+    # все ждущие строки администратору, без правила «диалог открыт»: так их отдаёт только `forward`
+    seqs = [e.seq for e in await asyncio.to_thread(q.forward)]
     if seqs:
         await asyncio.to_thread(q.ack, "cli", seqs)
 

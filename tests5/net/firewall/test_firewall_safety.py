@@ -9,10 +9,6 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.firewall import api as firewall_api
-from awgbot.agent.firewall.model import OPEN_PORTS
-from awgbot.core.fw.model import HOST_PORTS
-from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError
 from tests5.kit import refused
 
@@ -113,14 +109,6 @@ def test_a_name_takes_only_its_ipv4_answers(tmp_path):
     assert got.unresolved == ["six.example.org"], "имя с одним AAAA сочтено разрешённым"
     tick(st)
     assert [str(n) for n in last_put(w).ssh_allow4] == ["198.51.100.4/32"]
-
-
-def test_open_ports_above_the_limit_are_invalid_before_the_body():
-    assert OPEN_PORTS == HOST_PORTS
-    codec = MethodCodec(firewall_api.Api.open_ports_put, owner=firewall_api.__name__)
-    with pytest.raises(ApiError) as e:
-        codec.decode_params({"tcp": list(range(1, OPEN_PORTS + 2)), "udp": []})
-    assert e.value.name == "invalid"
 
 
 def test_enable_builds_one_table_and_reads_the_sshd_ports_once(tmp_path):

@@ -24,7 +24,6 @@ INBOUND = {
 TABLE = {
     "table": Want("read", ADMINS),
     "sync": Want("act", ADMINS, TERMINAL),
-    "open_ports_put": Want("act", ADMINS, TERMINAL),
 }
 
 

@@ -18,8 +18,8 @@
 далее, файлом `kernel/steps/sNNN.py`; шаг, вошедший в выпущенную сборку, больше не правится. В 5.0.0
 `STEPS` пуст.
 
-Где зовётся `run`. Только на старте службы, до первого обращения к данным. Инструменты терминала шагов
-не исполняют (`require_current`: база с прежним номером — «сначала запусти сервис»).
+Где зовётся `run`. Только на старте службы, до первого обращения к данным. Инструменты терминала базу не
+открывают и шагов не исполняют.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Final, Mapping, Sequence
 
 from .db import Kernel
-from .errors import (MigrateError, SchemaAheadError, SchemaBehindError, SchemaForeignError, SchemaPartialError,
+from .errors import (MigrateError, SchemaAheadError, SchemaForeignError, SchemaPartialError,
                      SchemaRevError, StepFailedError, StepTableError, StepUnbalancedError)
 
 BASE: Final = 1                                         # номер схемы выпуска 5.0.0: её создаёт `schema.create`
@@ -252,13 +252,5 @@ def run(kernel: Kernel, steps: Sequence[Step] = STEPS, *, schema: Sequence[str] 
     return done
 
 
-def require_current(con: sqlite3.Connection, steps: Sequence[Step] = STEPS) -> None:
-    """Инструментам терминала: номер базы не последний — `SchemaBehindError` / `SchemaAheadError`;
-    база прежней линии — `SchemaForeignError`."""
-    behind = _behind(con, steps)
-    if behind:
-        raise SchemaBehindError(latest(steps) - behind, latest(steps))
-
-
-__all__ = ["ANCHOR_TABLE", "BASE", "Counts", "Ctx", "STEPS", "Step", "StepFn", "Tally", "latest", "require_current",
+__all__ = ["ANCHOR_TABLE", "BASE", "Counts", "Ctx", "STEPS", "Step", "StepFn", "Tally", "latest",
            "revision", "run", "stamp", "unbalanced", "user_version"]

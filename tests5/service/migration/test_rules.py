@@ -24,7 +24,7 @@ def rules() -> dict[str, Rule]:
     return {k.split(".", 1)[1]: v for k, v in table({"migration": migration_api.Api}).items()}
 
 
-READS = {"state", "generation", "progress", "members", "orphans", "prepare_plan", "start_plan", "finish_plan"}
+READS = {"state", "generation", "progress", "members", "orphans", "start_plan", "finish_plan"}
 ACTS = {"prepare", "start", "cancel", "finish"}
 
 
@@ -63,8 +63,7 @@ def test_the_lever_is_for_the_admin_from_the_chat(rules, op):
 def test_prepare_takes_an_optional_port_and_a_subnet_prefix():
     sig = inspect.signature(migration_api.Api.prepare)
     assert list(sig.parameters) == ["self", "port", "subnet_prefix"]
-    for op in (migration_api.Api.prepare, migration_api.Api.prepare_plan):
-        assert [p.default for p in list(inspect.signature(op).parameters.values())[1:]] == [None, None]
+    assert [p.default for p in list(sig.parameters.values())[1:]] == [None, None]
 
 
 def test_no_port_asks_about_a_pair_of_servers():
@@ -82,7 +81,6 @@ def test_the_state_names_the_window_interface_and_the_restart():
     f = migration_model.MigrationState.__dataclass_fields__
     assert {"stage", "window", "restart", "restart_at"} == set(f), "в состоянии — факт хоста или повтор стадии"
     assert not hasattr(migration_model, "Side")
-    assert "subnet_free" in migration_model.PreparePlan.__dataclass_fields__
     assert "aim" in migration_model.Generation.__dataclass_fields__
 
 

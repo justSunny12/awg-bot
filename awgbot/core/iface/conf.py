@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Final, Sequence
 
-from awgbot.core.iface.model import LINE_VALUE, ConfHead, ConfPeer, Peer
+from awgbot.core.iface.model import LINE_VALUE, ConfHead, ConfPeer
 from awgbot.proto.types import IfName, Net4, WgKey
 
 # Параметры протокола, которые нужны конфигам устройств. Читаются все известные
@@ -86,14 +86,6 @@ def build(header: str, blocks: Sequence[Block]) -> str:
     if not blocks:
         return header.rstrip() + "\n"
     return header.rstrip() + "\n\n" + "\n\n".join("\n".join(b.lines) for b in blocks) + "\n"
-
-
-def block_of(peer: Peer) -> Block:
-    lines = ["[Peer]", f"PublicKey = {peer.pub}"]
-    if peer.psk is not None:
-        lines.append(f"PresharedKey = {peer.psk}")
-    lines.append("AllowedIPs = " + ", ".join(peer.ips))
-    return Block(peer.pub, lines)
 
 
 def block_value(block: Block, key: str) -> str | None:

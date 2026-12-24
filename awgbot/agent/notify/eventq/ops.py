@@ -1,7 +1,7 @@
 """ops.py — исполнение договора модуля notify.eventq над очередью событий ядра.
 
 Очередь (`agent/kernel/events`) — общая для всех подписчиков; модуль ничего в ней не хранит сам:
-отдаёт подписчику ждущие строки и сигналы, рисует строкам терминала простую форму шаблона и
+отдаёт подписчику ждущие строки и сигналы и
 называет очереди исход доставки. Подтверждение терминала идёт тем же путём, что у других
 подписчиков: строка подтверждена подписчиком `cli`, в той же транзакции — действие «после
 доставки» события.
@@ -17,17 +17,14 @@ import time
 from typing import Callable, Collection, Final
 
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.events import Events, Row
+from awgbot.agent.kernel.events import Events
 from awgbot.agent.kernel.wiring import Halt
 from awgbot.agent.notify.eventq import _text
 from awgbot.agent.notify.eventq._held import Held
 from awgbot.agent.notify.eventq._quiet import Hours, quiet
-from awgbot.agent.notify.eventq.model import (AREA, CHANNEL, FORM, PAGE, Adopted, Area, Batch, Channel, Entry, Event,
-                                              FieldsJson, Kind, Last, Outcome, Seq, Slot, SourceKey, State, To, Variant,
-                                              Waiting)
+from awgbot.agent.notify.eventq.model import (CHANNEL, FORM, PAGE, Adopted, Batch, Channel, Event, FieldsJson, Kind,
+                                              Outcome, Seq, Slot, SourceKey, To, Variant)
 from awgbot.proto.errors import ApiError
-from awgbot.proto.events import AREAS
-from awgbot.proto.types import Moment
 
 ADMIN: Final = "admin"
 CLI: Final = "cli"
@@ -36,20 +33,12 @@ SERVER: Final = "server"
 CLI_ACTOR: Final = "cli:"
 
 
-def _prefix(area: str) -> str:
-    if area and area not in AREAS:
-        raise ApiError("failed", {"why": AREA})
-    return f"evt_{area}_" if area else ""
-
-
 class EventQ:
     def __init__(self, *, queue: Events, held: Held, hours: Hours, clock: Clock, actor: Callable[[], str | None],
-                 texts: Callable[[], Callable[[Row], str]], monotonic: Callable[[], float] = time.monotonic,
+                 monotonic: Callable[[], float] = time.monotonic,
                  halt: Halt | None = None, foreign: Collection[str] = ()) -> None:
         self._queue: Final = queue
         self._foreign: Final = frozenset(foreign)
-        # простая форма строк одного ответа (в поясе показа, с именем шлюза-источника — порт раз на слот за ответ)
-        self._texts: Final = texts
         self._held: Final = held
         self._hours: Final = hours
         self._clock: Final = clock
@@ -112,25 +101,7 @@ class EventQ:
     def _rule(self, channel: Channel) -> Callable[[To], bool] | None:
         return self._held.rule() if channel == TELEGRAM else None
 
-    # ── терминал ─────────────────────────────────────────────────────────────
-
-    def recent(self, last: Last = 20, area: Area = "", before: int = 0) -> list[Entry]:
-        _prefix(area)
-        now = self._clock.moment()
-        draw = self._texts()
-        return [self._entry(r, now, draw) for r in self._queue.recent(min(int(last), PAGE), area, int(before))]
-
-    def pending(self, area: Area = "") -> Waiting:
-        prefix = _prefix(area)
-        now = self._clock.moment()
-        rows = [r for r in self._queue.pending((ADMIN,)) if r.kind.startswith(prefix)]
-        draw = self._texts()
-        return Waiting(items=tuple(self._entry(r, now, draw) for r in rows[:PAGE]), more=max(0, len(rows) - PAGE))
-
     # ── модулям своего процесса ──────────────────────────────────────────────
-
-    def waiting_count(self) -> int:
-        return self._queue.waiting_count(ADMIN)
 
     def forward(self, after: int = 0, timeout_s: int = 0) -> list[Event]:
         deadline = self._mono() + max(0, int(timeout_s))
@@ -162,20 +133,6 @@ class EventQ:
             return self._queue.forget(slot)
         except ValueError:
             raise ApiError("invalid", {"why": FORM}) from None
-
-    # ── строка терминалу ─────────────────────────────────────────────────────
-
-    def _entry(self, row: Row, now: str, draw: Callable[[Row], str]) -> Entry:
-        """Моменты строки терминала — в поясе показа установки, как у письма."""
-        state: State = "expired" if _lapsed(row, now) else row.state
-        return Entry(seq=Seq(row.seq), at=Moment(row.at), kind=Kind(row.kind), variant=Variant(row.variant), to=row.to,
-                     urgency=row.urgency, state=state, by=row.acked_by[:32], mailed=bool(row.mailed),
-                     text=draw(row), slot=_text.slot(row.src))
-
-
-def _lapsed(row: Row, now: str) -> bool:
-    """Ждёт, а срок жизни вышел: моменты хранения одного пояса сравниваются строкой (как у очереди)."""
-    return row.state == "new" and bool(row.until) and row.until <= now
 
 
 __all__ = ["EventQ"]

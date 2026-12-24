@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final, Iterable, NoReturn
+from typing import Final, Iterable
 
 from awgbot.agent.devices.model import Device
 from awgbot.agent.migration._ctx import Ctx
@@ -27,10 +27,6 @@ IF_CANDIDATES: Final = tuple(f"awg{i}" for i in range(1, 10))   # имена в�
 
 def failed(why: str, **data: object) -> ApiError:
     return ApiError("failed", {"why": why, **data})
-
-
-def raise_failed(why: str, **data: object) -> NoReturn:
-    raise failed(why, **data)
 
 
 # ── интерфейсы ───────────────────────────────────────────────────────────────
@@ -139,5 +135,5 @@ def moved(p: Pairs, hs: dict[int, Moment | None], origin: int) -> bool:
 
 
 __all__ = ["CHUNK", "IF_CANDIDATES", "LIVE_DAYS", "Pairs", "failed", "handshakes", "live", "main", "migratable",
-           "moved", "moved_people", "on_former", "pairs", "prefix_of", "raise_failed", "shown", "window",
+           "moved", "moved_people", "on_former", "pairs", "prefix_of", "shown", "window",
            "window_name"]

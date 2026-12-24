@@ -36,7 +36,6 @@ READ_FAIL_BACKOFF_S: Final = 600           # I1 сервера не прочит
 WINDOW_S: Final = (30 * 60, 6 * 3600)      # первая попытка — в случайный момент окна (4.2.0)
 RETRY_S: Final = 24 * 3600                 # повтор после неудачи (4.2.0) …
 RETRY_JITTER: Final = 0.4                  # … со сдвигом ±40 %
-TRIES_WARN: Final = 3                      # столько неудач — строка карточки «не встало трижды» (4.2.0)
 RECHECK_S: Final = 3600                    # I1 линка, правленый руками мимо записей слота, такт заметит не позже
 _JOIN_LIVE: Final = frozenset({"waiting", "connected", "accepted", "closing"})
 
@@ -204,5 +203,5 @@ def _none_note(ctx: Ctx, want: str, bare: bool) -> None:
         ctx.events.emit(ev.evt_gateway_link_i1_missing, "", {})
 
 
-__all__ = ["READ_FAIL_BACKOFF_S", "RECHECK_S", "RETRY_JITTER", "RETRY_S", "TRIES_WARN", "WINDOW_S", "plan", "state",
+__all__ = ["READ_FAIL_BACKOFF_S", "RECHECK_S", "RETRY_JITTER", "RETRY_S", "WINDOW_S", "plan", "state",
            "tick"]

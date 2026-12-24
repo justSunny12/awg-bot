@@ -21,9 +21,6 @@ from .meta import REPORT
 
 CAP: Final = 20
 
-Window = tuple[int, int]
-
-
 def _moment(at: str | None) -> datetime | None:
     if not at:
         return None
@@ -61,10 +58,4 @@ def turn(db: Db, chat: int, keep: int | None, at: str, remember: bool = True) ->
     return [m for m in held if m != keep]
 
 
-def windows(db: Db) -> list[Window]:
-    """Окна с живой кнопкой (чат, сообщение), от давних к новым."""
-    with db.read() as cur:
-        return [(int(c), int(m)) for c, m in cur.execute("SELECT chat, message FROM ui_report ORDER BY rowid")]
-
-
-__all__ = ["CAP", "Window", "turn", "windows"]
+__all__ = ["CAP", "turn"]

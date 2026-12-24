@@ -67,10 +67,6 @@ def traffic_month(limit: int) -> str:
     return f"{volume(limit) if limit else '∞ ГБ'} в месяц"
 
 
-def _updown(rx: int, tx: int) -> str:
-    return f"(↑ {volume(rx)} | ↓ {volume(tx)})"
-
-
 # Разряды — узким неразрывным пробелом (как `textfmt.base.num`): `textfmt` сам берёт объёмы отсюда, импорт
 # обратно замкнул бы круг
 _THIN = " "

@@ -24,7 +24,6 @@ Endpoint = Annotated[str, Max(ENDPOINT)] # адрес второй сторон�
 SubnetPrefix = Annotated[str, Max(11)]   # первые три октета подсети интерфейса, `10.8.2`; форму проверяет служба хоста
 ConfStage = Literal["live", "next"]      # конфиг интерфейса или его новые ключи до смены (`<имя>.conf.next`)
 ConfRev = Annotated[str, Min(1), Max(64)]   # отметка состояния конфига: непрозрачна, сравнивается на равенство
-Mtu = Annotated[int, Min(576), Max(9000)]
 LEFT_KEYS: Final = 32                    # имён ключей вне модели в записи приёма: больше — первые по файлу
 KEY_NAME: Final = 32                     # знаков в имени ключа; длиннее — не имя ключа (в перечень не идёт)
 PATH: Final = 512                        # знаков в пути файла на хосте
@@ -133,6 +132,6 @@ DefineHow = Literal["created", "exists"]
 
 __all__ = ["PEER_NETS", "OPT_VALUE", "LINE_VALUE", "LINKS", "ENDPOINT", "IMAGE_PEERS", "CONFS",
            "WATCH_MAX", "QUIET_S", "DEFINE_S", "Endpoint", "SubnetPrefix", "ConfStage", "ConfRev",
-           "Mtu", "LEFT_KEYS", "KEY_NAME", "PATH", "Left", "ConfHead", "Handshake", "LinkAddrs", "PeerState",
+           "LEFT_KEYS", "KEY_NAME", "PATH", "Left", "ConfHead", "Handshake", "LinkAddrs", "PeerState",
            "Peer", "ConfPeer", "Opt", "Params",
            "ConfChange", "Defined", "DefineHow", "Started"]

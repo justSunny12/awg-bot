@@ -10,7 +10,7 @@
 номер среди приложенных к сообщению, сам дескриптор — рядом, `SCM_RIGHTS`).
 
 Инварианты значения. Замороженный dataclass вправе объявить метод
-`wire_problem(self) -> str | None` (протокол `Checked`): кодек зовёт его после
+`wire_problem(self) -> str | None`: кодек зовёт его после
 сборки значения на входе и перед отправкой на выходе. Непустой ответ — имя
 нарушенного правила: на входе — отказ `invalid{why: shape, path}`, на выходе —
 `internal` (договор нарушил исполнитель). Так держатся инварианты исхода
@@ -34,7 +34,7 @@ import ipaddress
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Callable, Final, Generic, NewType, Protocol, TypeVar
+from typing import Annotated, Callable, Final, Generic, NewType, TypeVar
 
 Moment = NewType("Moment", str)      # ISO 8601 до секунд со смещением, одна форма: «2026-11-05T14:05:00+03:00»
 Bytes = NewType("Bytes", int)        # число байт, ≥ 0
@@ -204,12 +204,6 @@ def sys_text(raw: object, limit: int = SYS_TEXT_MAX) -> str:
     или в событие (`OS_TEXT_MAX`)."""
     text = _BREAKS.sub(" ", str(raw)).strip()
     return text if len(text) <= limit else text[: max(0, limit - 1)] + "…"
-
-
-class Checked(Protocol):
-    """Значение со своими инвариантами: см. шапку."""
-
-    def wire_problem(self) -> str | None: ...
 
 
 @dataclass(frozen=True)

@@ -10,7 +10,7 @@ import hashlib
 from typing import Final, cast
 
 from awgbot.proto.eventq import (ACKED, DELIVERED, EXPIRED, FAILED, FAILED_NETWORK, FAILED_OTHER, NEW, OUTCOMES,
-                                 REPLACED, STATES, Channel, Outcome, Role, State, To, Urgency)
+                                 REPLACED, Channel, Outcome, Role, State, To, Urgency)
 
 ADMIN: Final = "admin"
 CRITICAL: Final = "critical"
@@ -60,5 +60,5 @@ def fold_key(key: str) -> str:
 
 __all__ = ["ACKED", "ADMIN", "CRITICAL", "Channel", "DELIVERED", "EXPIRED", "FAILED", "FAILED_NETWORK", "FAILED_OTHER",
            "FLAW_ACTIONS", "FLAW_FIELDS", "FLAW_KIND", "FLAW_TO", "FLAW_VARIANT", "KEY_MAX", "NEW", "OUTCOMES",
-           "Outcome", "REPLACED", "Role", "SOURCE_PREFIX", "SRC_KEY_MAX", "SRC_MAX", "STATES", "State", "To", "Urgency",
+           "Outcome", "REPLACED", "Role", "SOURCE_PREFIX", "SRC_KEY_MAX", "SRC_MAX", "State", "To", "Urgency",
            "fold_key", "of_source", "pid_of", "to_of"]

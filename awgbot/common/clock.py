@@ -10,8 +10,7 @@ clock.py — часовой пояс показа: из ключа timezone на
 юнит её не ставит — её ставят тесты) → ссылка /etc/localtime (имя — хвост
 цели ссылки после «zoneinfo/», как у timedatectl; полный путь — запасом) →
 /etc/localtime обычным файлом (правила из файла; имя — из /etc/timezone, если
-правила те же, иначе без имени) → /etc/timezone (нет /etc/localtime) → UTC
-с признаком «пояс хоста не определён» (host_known=False).
+правила те же, иначе без имени) → /etc/timezone (нет /etc/localtime) → UTC.
 
 Нераспознанный ключ — не отказ старта: бот — единственный канал управления,
 лежащий бот хуже сдвинутых меток. Берётся пояс хоста, источник — conf_bad,
@@ -39,7 +38,6 @@ class Zone:
     source: str         # "conf" — из ключа, "host" — пояс хоста, "conf_bad" — ключ не распознан
     host_name: str      # имя пояса хоста ("" — без имени)
     bad_value: str      # нераспознанное значение ключа ("" — ключ распознан или его нет)
-    host_known: bool = True   # False — пояс хоста не определился, взят UTC
 
 
 def load(name: str) -> Optional[tzinfo]:
@@ -137,11 +135,10 @@ def resolve(conf_value: str, env: Optional[Mapping[str, str]] = None, localtime:
     """Пояс бота: ключ timezone (пустая строка — ключа нет), иначе пояс хоста (`env`, пути — как у `host_zone`)."""
     # именами: подмена `host_zone` в тестах принимает только именованные
     host_tz, host_name = host_zone(env=env, localtime=localtime, timezone_file=timezone_file)
-    known = host_tz is not timezone.utc            # запасной UTC — единственный timezone.utc
     conf_value = (conf_value or "").strip()
     if not conf_value:
-        return Zone(host_tz, host_name, "host", host_name, "", known)
+        return Zone(host_tz, host_name, "host", host_name, "")
     tz = load(conf_value)
     if tz is None:
-        return Zone(host_tz, host_name, "conf_bad", host_name, conf_value, known)
-    return Zone(tz, conf_value, "conf", host_name, "", known)
+        return Zone(host_tz, host_name, "conf_bad", host_name, conf_value)
+    return Zone(tz, conf_value, "conf", host_name, "")

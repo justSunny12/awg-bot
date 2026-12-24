@@ -128,23 +128,7 @@ def test_what_did_not_get_put_is_not_a_refusal(core_gateway, core_system, core_a
     assert got == GwPolicy(False, True), got
 
 
-# ── пинг, зонд, факты ────────────────────────────────────────────────────────
-PING = ("PING 10.99.99.2 (10.99.99.2) 56(84) bytes of data.\n"
-        "64 bytes from 10.99.99.2: icmp_seq=1 ttl=64 time=31.2 ms\n"
-        "64 bytes from 10.99.99.2: icmp_seq=2 ttl=64 time=12.0 ms\n"
-        "64 bytes from 10.99.99.2: icmp_seq=3 ttl=64 time=18.9 ms\n")
-
-
-def test_ping_answers_the_median_rtt(core_system, core_as, ip):
-    core_system.program("ping", out=PING)
-    assert core_as("agent").call("route.ping", addr="10.99.99.2", count=3, timeout=2) in (18, 19)
-
-
-def test_ping_without_replies_is_none(core_system, core_as, ip):
-    core_system.program("ping", out="PING 10.99.99.2 (10.99.99.2) 56(84) bytes of data.\n", code=1)
-    assert core_as("agent").call("route.ping", addr="10.99.99.2", count=3, timeout=2) is None
-
-
+# ── зонд, факты ──────────────────────────────────────────────────────────────
 def test_a_probe_to_a_closed_port_does_not_pass(core_system, core_as, ip):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

@@ -62,7 +62,7 @@ def build(base: Base, *, queue: Queue, identity: identity_api.Api, mailer: Bind[
         return texts()(row)
 
     ops = EventQ(queue=queue, held=Held(identity, dialog), hours=Hours(base.conf, base.clock), clock=base.clock,
-                 actor=base.actor, texts=texts, monotonic=monotonic, halt=base.halt, foreign=foreign)
+                 actor=base.actor, monotonic=monotonic, halt=base.halt, foreign=foreign)
 
     def channel() -> None:
         if mailer is not None and mailer.bound:

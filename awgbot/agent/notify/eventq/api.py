@@ -8,8 +8,8 @@
 открыт» у нынешнего бота очередь интерфейсу не отдаёт — она ждёт по своему сроку (правило
 «диалог открыт», операция `wait`); решает очередь, интерфейс ничего не решает. Интерфейса может не быть вовсе
 (сервер без настроенного Telegram): события ждут по своим срокам, срочное уходит письмом по
-эскалации каталога — это не сбой. Терминал — тоже подписчик (`cli`): читает последние и ждущие
-события администратора и подтверждает показанные. Очередь, каталог и выпуск — техника ядра
+эскалации каталога — это не сбой. Терминал — подписчик `cli` операции `ack`: подтверждает строки
+администратора. Очередь, каталог и выпуск — техника ядра
 (`agent/kernel/events`); событие выпускает модуль-владелец. Имя модуля на проводе —
 `notify.eventq` (пакет `agent/notify/eventq/`). Очередь сервера принимает и события шлюзов — от модуля слотов,
 который держит сессию шлюза (`adopt`, `forget`); у шлюза этих операций нет. Очередь шлюза отдаёт свои события
@@ -19,9 +19,9 @@ from __future__ import annotations
 
 from typing import Annotated, Final, Protocol
 
-from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, ON_HOST, TERMINAL, internal, rule
-from awgbot.agent.notify.eventq.model import (PAGE, Adopted, Area, Batch, Channel, Event, Entry, FieldsJson, Kind,
-                                              Last, Outcome, Seq, Slot, SourceKey, To, Variant, Waiting)
+from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, ON_HOST, internal, rule
+from awgbot.agent.notify.eventq.model import (PAGE, Adopted, Batch, Channel, Event, FieldsJson, Kind, Outcome, Seq,
+                                              Slot, SourceKey, To, Variant)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Max, Min
 
@@ -79,27 +79,7 @@ class Api(Protocol):
         """Снять ждущие события нити у адресата: показывать по ней уже нечего (условие
         кончилось само). Ответ — сколько снято. Мгновенная."""
 
-    # ── терминал ─────────────────────────────────────────────────────────────
-    @read
-    @rule(ADMINS, via=TERMINAL)
-    def recent(self, last: Last = 20, area: Area = "", before: Annotated[int, Min(0)] = 0) -> list[Entry]:
-        """Последние `last` событий людям по порядку выпуска, с исходами доставки; `area` —
-        только этой области каталога (нет такой — `failed{why: area}`); `before` — только с
-        номером меньше. Мгновенная."""
-
-    @read
-    @rule(ADMINS, via=TERMINAL)
-    def pending(self, area: Area = "") -> Waiting:
-        """Ждущие события администратору — без сводки; срок которых вышел — не ждут.
-        Показанное терминал подтверждает операцией `ack` с подписчиком `cli`. Мгновенная."""
-
     # ── модулям своего процесса ──────────────────────────────────────────────
-    @read
-    @internal
-    def waiting_count(self) -> int:
-        """Сколько событий ждёт администратора, не дождавшись конца срока, — счётчик
-        непрочитанного (его несёт снимок шлюза серверу, `gw.mon`). Мгновенная."""
-
     @read(time="wait")
     @internal
     def forward(self, after: Annotated[int, Min(0)] = 0,
@@ -137,7 +117,7 @@ class Api(Protocol):
         1…64 — `invalid{why: form}`. Пишется в транзакции вызывающего. Мгновенная."""
 
 
-_ALL: Final = frozenset({"wait", "waiting", "ack", "withdraw", "recent", "pending", "waiting_count"})
+_ALL: Final = frozenset({"wait", "waiting", "ack", "withdraw"})
 # приём событий шлюза — только у очереди сервера; отдача их серверу — только у очереди шлюза
 SERVED: Final = {"server": _ALL | {"adopt", "forget"},
                  "gateway": (_ALL - {"wait", "waiting", "withdraw"}) | {"forward"}}

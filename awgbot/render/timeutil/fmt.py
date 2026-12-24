@@ -1,142 +1,17 @@
-"""fmt.py — часть пакета timeutil (см. __init__): форматтеры экранов — даты и
-время в поясе показа, возраст, остаток срока, склонения."""
+"""fmt.py — часть пакета timeutil (см. __init__): возраст и остаток срока из готовых секунд, склонения."""
 
 from __future__ import annotations
 
+import math
 import re
-from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any
 
-from awgbot.render import moment as _moment       # логика показа — общая у агента и бота
 from awgbot.render.units import plural_ru as _plural
-from awgbot.render import timeutil as pkg        # подменяемое тестами — через пакет
 
 
-# ── даты и время ─────────────────────────────────────────────────────────────
-
-def fmt_dt_ui(dt: datetime, ref: Optional[datetime] = None, *, seconds: bool = False,
-              label: bool = True, year: bool = False) -> str:
-    """Дата и время для экранов: «12.10 18:00 (UTC+5)». Год — двумя цифрами и
-    только когда он не текущий: «12.10.27 18:00 (UTC+5)»; year=True — всегда
-    (письма: лежат в ящике годами). Секунды — только по просьбе и только когда
-    не :00. Метка пояса — этого момента (label=False —
-    без неё)."""
-    # логика — общая с шаблонами событий (render/moment); пояс и «сейчас» — установки
-    return _moment.fmt_dt_ui(dt, pkg.TZ, ref or pkg.now(), seconds=seconds, label=label, year=year)
-
-
-def fmt_clock_ui(dt: datetime, *, seconds: bool = False, label: bool = True) -> str:
-    """Время без даты: «08:08 (UTC+5)», с секундами — всегда «08:08:14 (UTC+5)»
-    (строка «обновлено …»). Метка — этого момента."""
-    return _moment.fmt_clock_ui(dt, pkg.TZ, seconds=seconds, label=label)
-
-
-def fmt_hour_ui(hour: int, *, label: bool = True) -> str:
-    """Повторяющийся час (тихие часы, автобэкап): «20:00 (UTC+5)»; смещение —
-    текущее, кнопки зовут с label=False — «20:00»."""
-    return f"{int(hour):02d}:00" + (pkg.tz_tail() if label else "")
-
-
-def fmt_refreshed(at: datetime, ref: Optional[datetime] = None) -> str:
-    """Момент строки «обновлено 15.10 08:08:14 (UTC+5) 🔄»: «15.10 08:08:14
-    (UTC+5)» — дата, время с секундами, метка. Дата — всегда: на следующий день
-    строка без неё врала бы; год — только не текущий."""
-    at = at.astimezone(pkg.TZ)
-    return f"{fmt_date_ui(at, ref)} {fmt_clock_ui(at, seconds=True)}"
-
-
-def fmt_end_ui(dt: datetime, ref: Optional[datetime] = None) -> str:
-    """Дата ОКОНЧАНИЯ срока (подписка, пауза): со временем и меткой пояса только
-    в текущем месяце — «12.10 18:00 (UTC+5)»; дальше время не важно — «12.11»,
-    «12.10.27» (дата без метки). Исключение — срок завтра: на стыке месяцев час
-    отключения терять нельзя."""
-    return _moment.fmt_end_ui(dt, pkg.TZ, ref or pkg.now())
-
-
-def fmt_date_yy(dt: datetime) -> str:
-    """Дата с годом двумя цифрами всегда: «15.11.26» (сроки в строках журнала данных,
-    подпись копии — она же тело письма: там, где год нужен независимо от текущего;
-    на экранах — fmt_date_ui)."""
-    return _moment.fmt_date_yy(dt, pkg.TZ)
-
-
-# ── то же из ISO-строки (БД, состояние, линк) ────────────────────────────────
-# Текстам нужен момент, который лежит строкой и может быть пустым или битым:
-# тогда показывают fallback, а не падают («с …» просто не выводится).
-
-def iso_clock(iso: Any, fallback: str = "", **kw: Any) -> str:
-    """fmt_clock_ui по ISO-строке: «08:08 (UTC+5)»; пусто или не разобрать — fallback."""
-    return _moment.iso_clock(iso, pkg.TZ, fallback, **kw)
-
-
-def iso_dt(iso: Any, fallback: str = "", **kw: Any) -> str:
-    """fmt_dt_ui по ISO-строке: «12.10 18:00 (UTC+5)» (year=True — с годом);
-    пусто или не разобрать — fallback."""
-    try:
-        return fmt_dt_ui(pkg.parse_iso(iso), **kw)
-    except (ValueError, TypeError):
-        return fallback
-
-
-def iso_dt_input(iso: Any, fallback: str = "") -> str:
-    """fmt_dt_input по ISO-строке: «12.11.2026 18:00» — текущее значение в
-    приглашении к вводу даты; пусто или не разобрать — fallback."""
-    try:
-        return pkg.fmt_dt_input(pkg.parse_iso(iso))
-    except (ValueError, TypeError):
-        return fallback
-
-
-def iso_date_yy(iso: Any, fallback: str = "") -> str:
-    """fmt_date_yy по ISO-строке: «15.11.26» в поясе показа; пусто или не
-    разобрать — fallback."""
-    return _moment.iso_date_yy(iso, pkg.TZ, fallback)
-
-
-def fmt_date_ui(dt: datetime, ref: Optional[datetime] = None) -> str:
-    """Дата для экранов: «12.10», другой год — «12.10.27»."""
-    dt = dt.astimezone(pkg.TZ)
-    return _moment.fmt_date_ui(dt, pkg.TZ, ref or pkg.now())
-
-
-def iso_date_ui(iso: Any, fallback: str = "") -> str:
-    """fmt_date_ui по ISO-строке: «12.10», другой год — «12.10.27»; пусто или не
-    разобрать — fallback (битая отметка в базе не роняет экран)."""
-    try:
-        return fmt_date_ui(pkg.parse_iso(iso))
-    except (ValueError, TypeError):
-        return fallback
-
-
-def fmt_period_ui(start: datetime, end: datetime) -> str:
-    """«12.09 → 12.10» — начало и конец периода на экранах; границы в разных
-    годах — год у обеих: «12.10.25 → 12.10.26»."""
-    start, end = start.astimezone(pkg.TZ), end.astimezone(pkg.TZ)
-    if start.year != end.year:
-        return f"{start.strftime('%d.%m.%y')} → {end.strftime('%d.%m.%y')}"
-    return f"{fmt_date_ui(start)} → {fmt_date_ui(end)}"
-
-
-def first_of_next_month_str() -> str:
-    """Дата 1-го числа следующего месяца для экранов: «01.10», в декабре —
-    «01.01.27» (год — только не текущий). Используется для «доступ
-    приостановлен до …»: месячный сброс наступит именно тогда."""
-    n = pkg.now().astimezone(pkg.TZ)
-    year, month = (n.year + 1, 1) if n.month == 12 else (n.year, n.month + 1)
-    return fmt_date_ui(datetime(year, month, 1, tzinfo=pkg.TZ), n)
-
-
-def in_quiet_hours(start_hour: int, end_hour: int, moment: Optional[datetime] = None) -> bool:
-    """Попадает ли текущий час (пояс показа, стенные часы) в тихое окно. Окно
-    может пересекать полночь: если start > end, тихо когда час ≥ start ИЛИ
-    час < end (напр. 20→7 = с 20:00 до 07:00). Если start == end — окно пустое
-    (False)."""
-    h = (moment or pkg.now()).astimezone(pkg.TZ).hour
-    if start_hour == end_hour:
-        return False
-    if start_hour < end_hour:
-        return start_hour <= h < end_hour
-    return h >= start_hour or h < end_hour
+def ceil_days(delta_seconds: float) -> int:
+    """Секунды → целые дни, округление ВВЕРХ (ceil). 0 сек → 0 дней, 1 сек → 1."""
+    return int(math.ceil(delta_seconds / 86400.0))
 
 
 # ── возраст ──────────────────────────────────────────────────────────────────
@@ -168,61 +43,16 @@ def age_ago(seconds: Any) -> str:
     return age_short(v) + " назад"
 
 
-def fmt_ago(unix_ts: Optional[int], ref: Optional[datetime] = None, *, online: bool) -> str:
-    """Давность последнего подключения словами: «только что» (сейчас на связи:
-    `online` — ответ агента, порога здесь нет), «5 мин назад», «3 ч назад»,
-    «вчера», дальше — дата «12.09»."""
-    if not unix_ts:
-        return "никогда"
-    if online:
-        return "только что"
-    ref = ref or pkg.now()
-    age = int(ref.timestamp() - unix_ts)
-    if age < 3600:
-        return f"{max(1, age // 60)} мин назад"
-    if age < 86400:
-        return f"{age // 3600} ч назад"
-    if age < 2 * 86400:
-        return "вчера"
-    return fmt_date_ui(datetime.fromtimestamp(unix_ts, tz=timezone.utc), ref)
-
-
-# ── остаток срока ────────────────────────────────────────────────────────────
-
 def _plural_ru(n: int, forms: tuple[str, str, str]) -> str:
     """Русские склонения: forms=(1, 2-4, 5+). Напр. ('день','дня','дней')."""
     return _plural(n, forms[0], forms[1], forms[2])
-
-
-def fmt_remaining(end: datetime, ref: Optional[datetime] = None) -> str:
-    """«5 дней 3 часа 10 минут» — нулевые компоненты отбрасываются.
-
-    Истекло → «истекло». Меньше минуты, но не истекло → «меньше минуты».
-    """
-    secs = pkg.remaining_seconds(end, ref)
-    if secs <= 0:
-        return "истекло"
-    days, rem = divmod(secs, 86400)
-    hours, rem = divmod(rem, 3600)
-    minutes = rem // 60
-
-    parts: list[str] = []
-    if days:
-        parts.append(f"{days} {_plural_ru(days, ('день', 'дня', 'дней'))}")
-    if hours:
-        parts.append(f"{hours} {_plural_ru(hours, ('час', 'часа', 'часов'))}")
-    if minutes:
-        parts.append(f"{minutes} {_plural_ru(minutes, ('минута', 'минуты', 'минут'))}")
-    if not parts:
-        return "меньше минуты"
-    return " ".join(parts)
 
 
 def left_brief(seconds: int) -> str:
     """Остаток коротко по готовым секундам агента (`Sub.left_s`): «18 дн.» (дни — вверх), меньше суток — «11 ч»,
     меньше часа — «40 мин»."""
     if seconds >= 86400:
-        return f"{pkg.ceil_days(seconds)} дн."
+        return f"{ceil_days(seconds)} дн."
     if seconds >= 3600:
         return f"{seconds // 3600} ч"
     return f"{max(1, seconds // 60)} мин"

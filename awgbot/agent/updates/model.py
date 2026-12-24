@@ -36,7 +36,6 @@ Changes = Annotated[str, Max(125_000)]                   # тело выпуск
 Sha256 = Annotated[str, Min(64), Max(64)]                # sha256 строчными hex
 Digest = Annotated[str, Max(71)]                         # «sha256:<hex>» как в метке и в команде шлюзу; пусто — нет
 Url = Annotated[str, Max(2048)]
-SigText = Annotated[str, Max(1024)]                      # текст файла подписи выпуска; пусто — подписи у выпуска нет
 RunId = Annotated[str, Max(16)]                          # номер хода набора или команды шлюзу
 GuardMinutes = Annotated[int, Min(2), Max(60)]           # окно сторожа обновления
 # кто подтвердил жизнь нового процесса: telegram — первый ответ Telegram интерфейсу; channel — первое подписанное

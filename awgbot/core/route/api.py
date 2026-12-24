@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Annotated, Final, Protocol
 
 from awgbot.core.job.model import JobId, Started
-from awgbot.core.route.model import (DEFAULT_DEVS, LAN_ENTRIES, LAN_SLOT_MAX, LISTS, MEMBERS, PING_COUNT_MAX, PROBE_TARGETS,
+from awgbot.core.route.model import (DEFAULT_DEVS, LAN_ENTRIES, LAN_SLOT_MAX, LISTS, MEMBERS, PROBE_TARGETS,
                                      LINK_ROUTES, PROBE_TIMEOUT_MAX, RULES, SETS, SUBNETS, DefaultRoute, DomainList, Facts, GwPolicy, HostParams,
                                      LanEntry, LanPrefix, LinkKeepalive, Mark, Members, Net6, PolicyResult, PolicyState, Probe, ProbeTarget, Provisioned, Rule,
                                      SetName, SetSize, Slot, State, Table)
@@ -126,11 +126,6 @@ class Api(Protocol):
         меткой `mark` ко всем целям разом, первый успех — ответ с задержкой.
         Одна попытка; повторы — у вызывающего."""
 
-    @read(time="apply")
-    def ping(self, addr: Addr4, count: Annotated[int, Min(1), Max(PING_COUNT_MAX)],
-             timeout: Annotated[int, Min(1), Max(PROBE_TIMEOUT_MAX)]) -> int | None:
-        """Пинг адреса (шлюз в линке): медиана RTT в миллисекундах; не отвечает — None."""
-
     @read(time="apply")              # до десятка программ по сроку чтения
     def facts(self, link: IfName | None, subnets: Annotated[tuple[Net4, ...], Max(SUBNETS)]) -> Facts:
         """Обвязка транзита со слов хоста: `ip`, резолвер и его сборка, юнит
@@ -234,6 +229,6 @@ class Api(Protocol):
 # интерфейс сервера, даже если его код или разводка ошиблись.
 SERVED: Final = {"server": frozenset({"active_put", "clamp_add", "default_devs", "domains_put", "dst_ensure",
                                       "facts", "hooks_put", "host_put", "lanmap_present", "lanmap_put", "members",
-                                      "ping", "policy_state", "probe", "provision", "provision_result", "rule_put",
+                                      "policy_state", "probe", "provision", "provision_result", "rule_put",
                                       "rules_put", "set_del", "sizes", "slot_drop", "slot_put", "src_put", "state"}),
                  "gateway": frozenset({"default_route", "gw_policy", "gw_policy_put", "link_routes", "link_routes6"})}

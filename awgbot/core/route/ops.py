@@ -137,9 +137,6 @@ class Route:
     def probe(self, targets: tuple[ProbeTarget, ...], timeout: int, mark: int) -> Probe:
         return self._probes.probe(targets, timeout, mark)
 
-    def ping(self, addr: Addr4, count: int, timeout: int) -> int | None:
-        return self._probes.ping(addr, count, timeout)
-
     def facts(self, link: IfName | None, subnets: tuple[Net4, ...]) -> Facts:
         return self._probes.facts(link, subnets)
 

@@ -94,18 +94,6 @@ def open_in(folder: str, name: str, *, root: str = "/") -> int:
     return _open_in(folder, name, root)
 
 
-def tail_in(folder: str, name: str, n: int, *, root: str = "/") -> bytes:
-    """Последние `n` байт обычного файла `name` в каталоге чужого владельца (короче — весь
-    файл); путь — как у `read_in`."""
-    fd = _open_in(folder, name, root)
-    try:
-        size = os.fstat(fd).st_size
-        n = max(0, n)
-        return os.pread(fd, n, max(0, size - n))
-    finally:
-        os.close(fd)
-
-
 def _open_in(folder: str, name: str, root: str) -> int:
     """Обычный файл `name` в каталоге чужого владельца — дескриптором на чтение, без
     следования ссылкам на любом звене (как у `read_in`). Закрывает вызывающий."""
@@ -122,29 +110,6 @@ def _open_in(folder: str, name: str, root: str) -> int:
         os.close(fd)
         raise
     return fd
-
-
-def used_in(folder: str, name: str, *, ceil: int, root: str = "/") -> int:
-    """Место, которое занимает обычный файл `name` в каталоге чужого владельца: блоки на
-    диске, не больше длины и `ceil` — разреженный файл любой «длины» весит столько, сколько
-    в нём записано, а сам файл в память не читается. Путь — как у `read_in`; нет —
-    `FileNotFoundError`, ссылка или не обычный файл — `OSError`."""
-    fd = _open_in(folder, name, root)
-    try:
-        st = os.fstat(fd)
-    finally:
-        os.close(fd)
-    return max(0, min(st.st_size, st.st_blocks * 512, ceil))
-
-
-def head_in(folder: str, name: str, n: int, *, root: str = "/") -> bytes:
-    """Первые `n` байт обычного файла `name` в каталоге чужого владельца (короче — весь
-    файл); путь — как у `read_in`."""
-    fd = _open_in(folder, name, root)
-    try:
-        return os.pread(fd, max(0, n), 0)
-    finally:
-        os.close(fd)
 
 
 def write(path: str, data: bytes, mode: int = 0o600) -> None:

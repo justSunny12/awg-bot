@@ -220,9 +220,4 @@ class Firewall:
             return "ok"
         return "applied" if spec.filter else "nat"
 
-    def open_ports_put(self, tcp: list[Port], udp: list[Port]) -> Synced:
-        # как названы: числа вне портов и повторы таблица отбросит сама, в настройках они остаются
-        self._core.put(open_tcp=[int(p) for p in tcp], open_udp=[int(p) for p in udp])
-        return self.sync()
-
 __all__ = ["Firewall", "checked"]

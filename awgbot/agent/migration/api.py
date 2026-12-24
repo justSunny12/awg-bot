@@ -23,7 +23,7 @@ from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, DeviceId, ProfileId, rule
 from awgbot.agent.migration.model import (Finished, FinishPlan, Generation, Member, MigrationState, Prepared,
-                                          PreparePlan, Progress, Started, StartPlan)
+                                          Progress, Started, StartPlan)
 from awgbot.agent.peers.model import SubnetPrefix
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Port
@@ -61,12 +61,6 @@ class Api(Protocol):
     def orphans(self) -> list[DeviceId]:
         """Двойники, пережившие отмену, на которых успели подключиться: людям они скрыты, решать по каждому —
         администратору. Пока переезд идёт — пусто. Мгновенная."""
-
-    @read(time="apply")
-    @rule(ADMINS)
-    def prepare_plan(self, port: Port | None = None, subnet_prefix: SubnetPrefix | None = None) -> PreparePlan:
-        """Что возьмёт подготовка с теми же аргументами: имя второго интерфейса, подсеть и свободен ли порт.
-        Занятость порта — порты конфигов AWG (`peers.heads`) и слушатели хоста (`sshaccess.port_busy`). `subnet_free` ложно — подготовка откажет `subnet`."""
 
     @read
     @rule(ADMINS)
@@ -147,6 +141,6 @@ class Api(Protocol):
         `busy` (`data.why` — что идёт)."""
 
 
-_ALL: Final = frozenset({"state", "generation", "progress", "members", "orphans", "prepare_plan", "start_plan",
+_ALL: Final = frozenset({"state", "generation", "progress", "members", "orphans", "start_plan",
                          "finish_plan", "prepare", "start", "cancel", "finish"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}

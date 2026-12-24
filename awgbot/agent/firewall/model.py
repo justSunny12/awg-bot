@@ -21,7 +21,6 @@ from awgbot.proto.types import Addr4, Max, Min, Net4, Port
 
 Entry = Annotated[str, Min(1), Max(253)]                 # адрес, сеть или имя хоста
 Entries = Annotated[list[Entry], Max(64)]
-OPEN_PORTS: Final = 64                                   # портов в перечне (`core.fw.model.HOST_PORTS`)
 NetAny = Annotated[str, Max(49)]                         # сеть или адрес записью CIDR; в списке входа — только IPv4
 
 Synced = Literal["ok", "applied", "nat"]                 # таблица совпала / переставлена / стоит только NAT

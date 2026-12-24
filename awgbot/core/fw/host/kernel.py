@@ -64,9 +64,6 @@ class HostTable:
     def check(self, text: str) -> None:
         self._host.run(["nft", "-c", "-f", "-"], timeout=APPLY_S, stdin=text.encode("utf-8"))
 
-    def load(self, text: str) -> None:
-        self._host.run(["nft", "-f", "-"], timeout=APPLY_S, stdin=text.encode("utf-8"))
-
     def file_text(self) -> str | None:
         """Файл загрузки как записан; нет или не читается — `None` (сверка поставит его заново)."""
         try:

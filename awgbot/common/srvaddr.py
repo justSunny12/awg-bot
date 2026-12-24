@@ -8,23 +8,15 @@ srvaddr.py — адрес сервера AWG, по которому до нег�
 линка стало новее начала пробы.
 
 Здесь — то, что стороны обязаны считать одинаково: какой адрес годится (одноадресный IPv4),
-когда рукопожатие свежее, сколько длится проба и как часто один и тот же адрес пробуют
-снова, и подстановка хоста в строку `Endpoint` конфига (порт — прежний: порты линка и
-интерфейса пользователей вместе с адресом не меняются).
+как разобрать «хост:порт», когда рукопожатие свежее и сколько длится проба.
 """
 from __future__ import annotations
 
 import ipaddress
-import re
 from typing import Final
 
 FRESH_S: Final = 180              # рукопожатие свежее — тот же порог, что у аплинка шлюза
 PROBE_S: Final = 90               # сколько ждать рукопожатия на подсказанном адресе
-RETRY_S: Final = 600              # тот же адрес после неудачной пробы — не раньше
-HOUR_S: Final = 3600
-HOUR_MAX: Final = 3               # разных адресов на пробу за час — не больше
-
-_ENDPOINT: Final = re.compile(r"(?m)^(\s*Endpoint\s*=\s*)(\S+)[ \t]*$")
 
 
 def unicast(ip: object) -> str:
@@ -57,21 +49,3 @@ def fresh_host(endpoint: object, handshake: int | None, now: float) -> str:
         return ""
     return unicast(split(endpoint)[0])
 
-
-def conf_host(conf: str) -> str:
-    """Хост строки `Endpoint` конфига (первой); нет строки или не разобрать — пусто."""
-    m = _ENDPOINT.search(str(conf or ""))
-    return split(m.group(2))[0] if m else ""
-
-
-def with_host(conf: str, ip: str) -> str:
-    """Тот же конфиг с хостом `ip` в строке `Endpoint`, порт прежний. Адрес не годится, строки
-    нет или её не разобрать — конфиг как был: подстановка ничего не портит."""
-    addr = unicast(ip)
-    if not addr:
-        return conf
-
-    def put(m: "re.Match[str]") -> str:
-        host, port = split(m.group(2))
-        return f"{m.group(1)}{addr}:{port}" if host and port else m.group(0)
-    return _ENDPOINT.sub(put, str(conf or ""), count=1)

@@ -1,5 +1,5 @@
 """Часы показа `render.clock.Clock`: правила показа от переданных пояса и «сейчас», ввод даты по кругу, тихие часы,
-и те же строки, что у прежних форматтеров `render/timeutil` в поясе хоста."""
+и те же строки, что писали прежние форматтеры (образцы записаны с них в поясе с летним временем)."""
 from __future__ import annotations
 
 import re
@@ -10,10 +10,7 @@ import pytest
 
 from awgbot.proto.types import Moment
 from awgbot.render import moment as _m
-from awgbot.render import timeutil
 from awgbot.render.clock import INFINITY, Clock
-from awgbot.render.timeutil import fmt as old
-from awgbot.render.timeutil import zone as old_zone
 
 PLUS5 = timezone(timedelta(hours=5))
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=PLUS5)
@@ -155,30 +152,48 @@ def test_an_endless_period_ends_with_infinity():
 
 
 def test_ago_and_remaining_are_counted_from_now_of_the_clock():
-    assert C.ago(at(NOW - timedelta(minutes=5))) == old.age_ago(300)
-    assert C.ago(at(NOW)) == old.age_ago(0)
-    assert C.remaining(3 * 86400 + 7200) == old.fmt_remaining_short(3 * 86400 + 7200)
+    assert C.ago(at(NOW - timedelta(minutes=5))) == "5 мин назад"
+    assert C.ago(at(NOW)) == "только что"
+    assert C.remaining(3 * 86400 + 7200) == "3 дня 2 часа"
 
 
 HOST_REF = datetime(2026, 6, 15, 10, 0, tzinfo=timezone.utc)
-MOMENTS = [HOST_REF + timedelta(days=d, hours=h, seconds=s)
-           for d in (-400, -40, -1, 0, 1, 2, 17, 45, 200) for h in (0, 5, 23) for s in (0, 41)]
+BERLIN = ZoneInfo("Europe/Berlin")
+# момент; на экране, дата, время, конец срока, часть ввода (как скопирует человек), «назад» — строки прежних
+# форматтеров для пояса BERLIN и «сейчас» HOST_REF: прошлый год, зима и лето, завтра, этот и следующий месяц
+SAMPLES = [
+    ("2025-05-12T09:00:00+00:00", "12.05.25 11:00 (UTC+2)", "12.05.25", "11:00 (UTC+2)", "12.05.25 11:00 (UTC+2)",
+     "12.05.2025 11:00 (UTC+2)", "399 дн 1 ч назад"),
+    ("2026-05-06T15:00:41+00:00", "06.05 17:00 (UTC+2)", "06.05", "17:00 (UTC+2)", "06.05 17:00 (UTC+2)",
+     "06.05.2026 17:00:41 (UTC+2)", "39 дн 18 ч назад"),
+    ("2026-06-14T10:00:00+00:00", "14.06 12:00 (UTC+2)", "14.06", "12:00 (UTC+2)", "14.06 12:00 (UTC+2)",
+     "14.06.2026 12:00 (UTC+2)", "24 ч назад"),
+    ("2026-06-15T15:00:41+00:00", "15.06 17:00 (UTC+2)", "15.06", "17:00 (UTC+2)", "15.06 17:00 (UTC+2)",
+     "15.06.2026 17:00:41 (UTC+2)", None),
+    ("2026-06-16T10:00:00+00:00", "16.06 12:00 (UTC+2)", "16.06", "12:00 (UTC+2)", "16.06 12:00 (UTC+2)",
+     "16.06.2026 12:00 (UTC+2)", None),
+    ("2026-06-17T15:00:41+00:00", "17.06 17:00 (UTC+2)", "17.06", "17:00 (UTC+2)", "17.06 17:00 (UTC+2)",
+     "17.06.2026 17:00:41 (UTC+2)", None),
+    ("2026-07-03T09:00:00+00:00", "03.07 11:00 (UTC+2)", "03.07", "11:00 (UTC+2)", "03.07", "03.07.2026 11:00 (UTC+2)",
+     None),
+    ("2026-07-30T15:00:41+00:00", "30.07 17:00 (UTC+2)", "30.07", "17:00 (UTC+2)", "30.07",
+     "30.07.2026 17:00:41 (UTC+2)", None),
+    ("2027-01-01T10:00:00+00:00", "01.01.27 11:00 (UTC+1)", "01.01.27", "11:00 (UTC+1)", "01.01.27",
+     "01.01.2027 11:00 (UTC+1)", None),
+]
 
 
-def test_the_same_strings_as_the_old_formatters_in_the_zone_of_the_host():
-    tz = timeutil.TZ
-    ref = HOST_REF.astimezone(tz)
-    clock = Clock(tz, ref)
-    for dt in MOMENTS:
-        m = at(dt)
-        assert clock.dt(m) == old.fmt_dt_ui(dt, ref)
-        assert clock.date(m) == old.fmt_date_ui(dt, ref)
-        assert clock.clock(m) == old.fmt_clock_ui(dt)
-        assert clock.end(m) == old.fmt_end_ui(dt, ref)
-        assert copied(clock.fmt_input(m)) == timeutil.fmt_dt_input(dt) + old_zone.tz_tail(dt)
-        assert clock.parse_input(timeutil.fmt_dt_input(dt)) == timeutil.to_iso(dt)
-        if dt <= ref:
-            assert clock.ago(m) == old.age_ago(int((ref - dt).total_seconds()))
-    assert clock.label() == old_zone.tz_label(ref)
-    for start, end in ((20, 7), (1, 5), (9, 18), (6, 6)):
-        assert clock.quiet(start, end) == old.in_quiet_hours(start, end, ref)
+@pytest.mark.parametrize("iso, shown, date, clock_, end, typed, ago", SAMPLES)
+def test_the_same_strings_as_the_old_formatters(iso, shown, date, clock_, end, typed, ago):
+    clock = Clock(BERLIN, HOST_REF.astimezone(BERLIN))
+    m = at(datetime.fromisoformat(iso))
+    assert (clock.dt(m), clock.date(m), clock.clock(m), clock.end(m)) == (shown, date, clock_, end)
+    assert copied(clock.fmt_input(m)) == typed
+    assert clock.parse_input(typed.split(" (")[0]) == m
+    assert (clock.ago(m) if ago is not None else None) == ago
+
+
+def test_the_label_and_the_quiet_hours_as_the_old_formatters():
+    clock = Clock(BERLIN, HOST_REF.astimezone(BERLIN))
+    assert clock.label() == "UTC+2"
+    assert [clock.quiet(start, end) for start, end in ((20, 7), (1, 5), (9, 18), (6, 6))] == [False, False, True, False]

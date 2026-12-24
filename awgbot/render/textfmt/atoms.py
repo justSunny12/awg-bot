@@ -136,9 +136,3 @@ def clip(text: object, limit: int) -> str:
         cut = cut[:-1]
     return cut + "…"
 
-
-def note_budget(screen_text: str, reserve: int = 300) -> int:
-    """Сколько знаков остаётся под итог первой строкой экрана: 4096 минус
-    видимый текст экрана и запас на хвост и «…и ещё N строк»."""
-    visible = _html.unescape(_TAG.sub("", screen_text))
-    return max(400, TEXT_MAX - len(visible) - reserve)

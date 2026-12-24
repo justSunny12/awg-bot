@@ -25,7 +25,6 @@ log = logging.getLogger("awgbot.core")
 H = TypeVar("H")
 
 ERROR: Final = "ОШИБКА"           # слово причины отказа
-WARNING: Final = "ВНИМАНИЕ"       # слово предупреждения
 WHYS: Final[frozenset[str]] = frozenset(get_args(Why))
 WARN_CODES: Final[frozenset[str]] = frozenset(get_args(Warn))
 _CODE: Final = re.compile(r"(ОШИБКА|ВНИМАНИЕ|!)\[([a-z][a-z0-9_]{0,31})\]")

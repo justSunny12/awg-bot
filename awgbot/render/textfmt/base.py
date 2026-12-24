@@ -1,5 +1,5 @@
 """base.py — часть пакета textfmt (см. __init__): экранирование, ссылки на
-экраны, дерево вложенных строк, объёмы, ссылки на людей, склонения.
+экраны, дерево вложенных строк, объёмы, ссылка на человека, склонения.
 
 Ссылка на профиль — от простых значений: чей профиль — администратора, решает
 вызывающий по ответу агента. Строка состояния доступа — `render/profiles/card`,
@@ -8,15 +8,12 @@
 from __future__ import annotations
 
 import html
-import re
 from datetime import datetime
 from typing import Any, Iterable
 
 from awgbot.render.units import _BYTES_PER_GB, _num, amount, plural_ru, unit_for, volume
 from awgbot.render import links as _links
-from awgbot.render import timeutil
 from awgbot.render import screen as _screen
-from awgbot.render.words import days as _render_days
 
 
 def deep_link(bot_username: str, payload: str, label: str) -> str:
@@ -26,17 +23,6 @@ def deep_link(bot_username: str, payload: str, label: str) -> str:
     if not bot_username:
         return _e(label)
     return f'<a href="https://t.me/{bot_username}?start={payload}">{_e(label)}</a>'
-
-
-def refreshed_link(bot_username: str, payload: str, at: datetime | None = None) -> str:
-    """Последняя строка живого экрана: «<i>обновлено 15.10
-    08:08:14 (UTC+5) 🔄</i>» — ссылкой (/start payload, перерисовать экран)
-    дата и время с меткой и значком, «обновлено» — подписью. Дата и секунды —
-    всегда: «только что» и время без даты верны лишь в день получения; год —
-    только не текущий. at — момент снимка (None — сейчас); без имени бота —
-    просто текст."""
-    when = timeutil.fmt_refreshed(at or timeutil.now())
-    return f"<i>обновлено {deep_link(bot_username, payload, when + ' 🔄')}</i>"
 
 
 def profile_link(name: str, profile: int, bot_username: str, *, admin: bool) -> str:
@@ -74,36 +60,9 @@ def _e(s: object) -> str:
     return html.escape(str(s))
 
 
-class Markup(str):
-    """Строка, уже собранная разметкой HTML: имена в ней экранированы, ссылки готовы.
-    Сборщик сообщения из простых строк (замечания при запуске) её не экранирует второй
-    раз — иначе ссылка доходит до человека буквами `&lt;a href=…`."""
-    __slots__ = ()
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # Единицы
 # ─────────────────────────────────────────────────────────────────────────────
-
-def frac2(value: float) -> str:
-    """Число с двумя ЗНАЧАЩИМИ цифрами после запятой (правило проекта): целое —
-    без дробной части, иначе ведущие нули дроби не в счёт, хвостовые долой:
-    «1,5», «1,68», «0,0034», «8», «1,37» (из 1,368)."""
-    from decimal import Decimal, ROUND_HALF_UP
-    d = Decimal(repr(float(value)))
-    frac = abs(d) - int(abs(d))
-    if frac == 0:
-        return str(int(d))
-    places = 2
-    scaled = frac
-    while scaled * 10 < 1:                            # ведущие нули дроби
-        scaled *= 10
-        places += 1
-    q = d.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
-    s = f"{q:f}"
-    s = s.rstrip("0").rstrip(".") if "." in s else s
-    return s.replace(".", ",")
-
 
 def gb(num_bytes: int) -> str:
     """Гигабайты числом, без единицы. Одна шкала на все экраны: ноль — «0»,
@@ -157,15 +116,6 @@ def plain_ip(addr: str) -> str:
     return f"<code>{_e(str(addr or ''))}</code>"
 
 
-_ADDR4 = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?\b")
-
-
-def addr_codes(text: str) -> str:
-    """Текст с экранированием, адреса и подсети IPv4 в нём — моноширинным
-    (причины отказов и ошибок, собранные доменом без разметки)."""
-    return _ADDR4.sub(lambda m: f"<code>{m.group(0)}</code>", _e(str(text or "")))
-
-
 # ── Ссылки на людей ─────────────────────────────────────────────────────────
 
 def tg_link(name: str, tg_id: Any, username: str = "") -> str:
@@ -179,32 +129,6 @@ def tg_link(name: str, tg_id: Any, username: str = "") -> str:
     if tg_id:
         return f'<a href="tg://user?id={int(tg_id)}">{label}</a>'
     return label
-
-
-def client_link(c: Any) -> str:
-    """Ссылка на человека: имя его Telegram-аккаунта (профильное name — про
-    подписку, его задаёт админ), пока имени нет — профильное."""
-    return tg_link(getattr(c, "tg_name", "") or c.name, c.tg_id, getattr(c, "tg_username", ""))
-
-
-def owner_name(dev: Any) -> str:
-    """Как звать владельца устройства: имя его Telegram-аккаунта, пока нет —
-    профильное. Для кнопок (там ссылка невозможна) и для owner_link."""
-    name: str = dev.owner_tg_name or dev.owner_name
-    return name
-
-
-def holder_name(dev: Any) -> str:
-    name: str = dev.holder_tg_name or dev.holder_name
-    return name
-
-
-def owner_link(dev: Any) -> str:
-    return tg_link(owner_name(dev), dev.owner_tg_id, dev.owner_tg_username)
-
-
-def holder_link(dev: Any) -> str:
-    return tg_link(holder_name(dev), dev.holder_tg_id, dev.holder_tg_username)
 
 
 def _n_devices(n: int) -> str:
@@ -241,13 +165,6 @@ def more(items: Iterable[Any], shown: int = 12, code: bool = True, link: tuple[s
 def unlimited(used: int) -> str:
     """«3.2 ГБ (безлимит)» — и ноль тоже: «0 ГБ (безлимит)»."""
     return f"{volume(used)} (безлимит)"
-
-
-def _days_word(n: int) -> str:
-    return plural_ru(n, "день", "дня", "дней")
-
-
-_days = _render_days                 # «3 дня» — слова событий и экранов одни (render/words)
 
 
 MONTHS_RU = ("январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь",

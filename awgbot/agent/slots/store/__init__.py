@@ -44,10 +44,5 @@ class Store:
         """Строки слотов второй базы всеми колонками, по номеру."""
         return other.rows(("gateways",), "SELECT * FROM gateways ORDER BY id")
 
-    @staticmethod
-    def other_text(other: Ro, key: str) -> str | None:
-        """Значение ключа состояния второй базы; нет — `None`."""
-        return next((v for _t, k, v, _at in other.state_items() if k == key), None)
-
 
 __all__ = ["MODULE", "SlotRow", "Store"]

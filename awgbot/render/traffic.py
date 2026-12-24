@@ -49,10 +49,9 @@ def bonus_note(kind: str, pct: int, cap: int, given: int, limit_bytes: int) -> s
 
 # ── месячный сброс ───────────────────────────────────────────────────────────
 
-def reset_client_text(total_limit: int, device_lines: list[str]) -> str:
-    """Профилю: сброс и доступный объём профиля; устройства не перечисляются
-    (device_lines решает только, слать ли уведомление). total_limit>0 — строка
-    объёма."""
+def reset_client_text(total_limit: int) -> str:
+    """Профилю: сброс и доступный объём профиля; устройства не перечисляются.
+    total_limit>0 — строка объёма."""
     parts = ["Начался новый месяц — лимиты трафика обнулены 🙂"]
     if total_limit > 0:
         parts.append(f"Доступно на текущий месяц: {gb_limit(total_limit)}")
@@ -230,7 +229,7 @@ def _lines(s: Shown) -> list[str]:
 
 @template(ev.evt_traffic_month_reset, roles=["user"])
 def _reset(s: Shown) -> str:
-    return reset_client_text(num(s, "limit"), _lines(s))
+    return reset_client_text(num(s, "limit"))
 
 
 @template(ev.evt_traffic_month_reset, roles=["holder"])

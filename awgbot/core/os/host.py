@@ -74,13 +74,6 @@ class Host(Protocol):
     def read_in(self, folder: str, name: str, *, limit: int = READ_MAX) -> bytes:
         """Файл `name` из каталога, где пишет чужой владелец: путь — как у `place`, файл — без
         следования ссылке и только обычный (иначе `OSError`); нет — `FileNotFoundError`."""
-    def used_in(self, folder: str, name: str, *, ceil: int) -> int:
-        """Место, которое занимает обычный файл `name` из каталога чужого владельца (блоки,
-        не больше длины и `ceil`), без чтения файла; путь — как у `read_in`."""
-    def head_in(self, folder: str, name: str, n: int) -> bytes:
-        """Первые `n` байт обычного файла `name` из каталога чужого владельца; путь — как у `read_in`."""
-    def tail_in(self, folder: str, name: str, n: int) -> bytes:
-        """Последние `n` байт обычного файла `name` из каталога чужого владельца; путь — как у `read_in`."""
     def open_in(self, folder: str, name: str) -> int:
         """Обычный файл `name` из каталога чужого владельца — дескриптором на чтение (путь — как
         у `read_in`; канал на месте файла не держит открытие); закрывает вызывающий."""
@@ -280,15 +273,6 @@ class LinuxHost:
 
     def read_in(self, folder: str, name: str, *, limit: int = READ_MAX) -> bytes:
         return fileops.read_in(folder, name, limit, root=self._root)
-
-    def used_in(self, folder: str, name: str, *, ceil: int) -> int:
-        return fileops.used_in(folder, name, ceil=ceil, root=self._root)
-
-    def head_in(self, folder: str, name: str, n: int) -> bytes:
-        return fileops.head_in(folder, name, n, root=self._root)
-
-    def tail_in(self, folder: str, name: str, n: int) -> bytes:
-        return fileops.tail_in(folder, name, n, root=self._root)
 
     def open_in(self, folder: str, name: str) -> int:
         return fileops.open_in(folder, name, root=self._root)

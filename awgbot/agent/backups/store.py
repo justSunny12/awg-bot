@@ -41,11 +41,6 @@ class Store:
         self._kernel: Final = kernel
         self._state: Final = State(kernel, table_of(OWNER), owner=MODULE, strict=strict)
 
-    @property
-    def table(self) -> str:
-        """Таблица состояния модуля — оператору всей базы."""
-        return table_of(OWNER)
-
     def tx(self, *, immediate: bool = False) -> ContextManager[object]:
         """Транзакция под именем модуля: «прочитал — решил — записал»."""
         return self._kernel.tx(immediate=immediate, owner=MODULE)

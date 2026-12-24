@@ -200,17 +200,6 @@ def test_a_step_forward_that_did_not_stand_takes_the_setting_back_whatever_sshd_
     assert st.api.filter().ssh_port == 22, "шаг вперёд не встал, а настройка осталась на нём"
 
 
-def test_the_other_ports_go_to_the_table_by_the_same_call(tmp_path):
-    """Намеренное изменение: прочие открытые порты встают сразу этой же командой, а не наблюдателем настроек."""
-    st, w = fw_stand(tmp_path, settings=on("192.0.2.10"))
-    st.act_as(TERMINAL)
-    st.api.open_ports_put([8080, 443], [1194])
-    got = st.api.filter()
-    assert (sorted(got.open_tcp), got.open_udp) == ([443, 8080], [1194])
-    spec = last_put(w)
-    assert (set(spec.open_tcp), set(spec.open_udp)) == ({443, 8080}, {1194})
-
-
 def test_a_hand_edit_of_the_list_places_the_table_by_the_reaction(tmp_path):
     st, w = fw_stand(tmp_path, settings=on("192.0.2.10"))
     react = st.built.setting_reacts.get("app.firewall.ssh_allow")

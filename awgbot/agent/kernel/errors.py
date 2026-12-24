@@ -71,18 +71,6 @@ class SchemaAheadError(MigrateError):
         self.latest = latest
 
 
-class SchemaBehindError(MigrateError):
-    """Схема базы старше кода, а шаги здесь не исполняются: их исполняет только
-    старт службы — перед ним обновление берёт снимок данных для отката."""
-
-    why = "schema_behind"
-
-    def __init__(self, have: int, latest: int) -> None:
-        super().__init__(f"база прежней схемы — сначала запусти сервис (схема базы {have}, код ждёт {latest})")
-        self.have = have
-        self.latest = latest
-
-
 class SchemaRevError(MigrateError):
     """Номер схемы базы — последний, а редакция последнего шага не та, что у кода:
     шаг до выпуска дописывался, и базу переделала сборка с другой его редакцией.

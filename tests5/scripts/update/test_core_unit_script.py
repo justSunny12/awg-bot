@@ -456,8 +456,7 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
     """Сторож по тексту всего скрипта: systemctl с именем core — только в
     core_stop (стоп), install_unit (enable), снятии установки (disable --now) и
     статусе (is-active); откат из ExecStartPre службы хоста её саму не трогает
-    (останавливает и поднимает агента и бота); core_start — запуск перед инструментом, которому нужны руки
-    на хосте (сопряжение шлюза: бот ещё не запускался и core не поднимал); первый прогон установки —
+    (останавливает и поднимает агента и бота); первый прогон установки —
     запуск core и вопрос о нём для итоговой карты. core_stop зовут только пути смены кода. Новый
     `restart "$CORE_SERVICE"` где-то ещё — связанный жизненный цикл, который
     тесты выше по конкретным глаголам не увидят."""
@@ -465,7 +464,7 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
     # install_unit: enable — и try-restart, если текст юнита сменился (перенастройка поменяла окружение
     # core); try-restart остановленный core не поднимает, а работающий core под ним код не меняет
     allowed = {"core_stop": ["stop"], "install_unit": ["enable", "try-restart"], "cmd_uninstall": ["disable"],
-               "cmd_status": ["is-active"], "core_start": ["start"],
+               "cmd_status": ["is-active"],
                # обновление: службе хоста и агенту — автозагрузка, если её нет (запуска здесь нет)
                "ensure_host_autostart": ["enable", "is-enabled"],
                # первый прогон установки запускает core сам (бота без токена нет, а без core на хосте не
@@ -476,7 +475,7 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
                # восстановление из резервной копии меняет файлы под службой хоста: стоит ли она после
                # core_stop, и в ловушке — поднята ли перед подъёмом частей
                "cmd_restore_yes": ["is-active"], "restore_settle_up": ["is-active"],
-               # и её запуск после замены: отказ — откат из дублей, а не выход, как у core_start
+               # и её запуск после замены: отказ — откат из дублей, а не выход
                "restore_core_start": ["start"],
                # выход юнита установщика (ExecStopPost=): лежит план или отметка второй половины — перезапуск
                # (её запуск доводит возврат), иначе стоящая служба хоста — запуск, как после загрузки

@@ -54,7 +54,7 @@ def test_wait_gives_waiting_rows_in_issue_order_and_does_not_write(st):
     assert [e.seq for e in st.api.wait("telegram", timeout_s=0).events] == [a, b], \
         "взятое и не подтверждённое не отдано снова"
     st.act_as(_make.CLI)
-    states = {e.seq: e.state for e in st.api.recent(10)}
+    states = {r.seq: r.state for r in st.queue.recent(10)}
     assert states == {a: "new", b: "new"}, "чтение ждущих изменило строки"
 
 

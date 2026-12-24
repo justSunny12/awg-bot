@@ -13,8 +13,6 @@ from awgbot.render.events import Shown, template
 from awgbot.render.units import plural_ru
 from awgbot.render.words import esc, esc_q, items, link, name_of, num
 
-ACTIVATION_OK = "🎉 Доступ открыт"
-
 
 # ── держателю: доступ к устройству ───────────────────────────────────────────
 

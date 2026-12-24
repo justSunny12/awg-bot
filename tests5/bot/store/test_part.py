@@ -15,6 +15,7 @@ from awgbot.bot.store import content, live, meta, nav, part, report, schema, sen
 from awgbot.bot.store.db import open_db
 from awgbot.bot.store.sent import Row
 from tests5.bot._live import AT, db  # noqa: F401 — фикстура
+from tests5.bot._live import windows
 
 BOT = 4242
 T1 = "2026-11-05T14:00:00+03:00"
@@ -49,7 +50,7 @@ def test_the_part_brings_menus_history_and_service_messages_only(db, tmp_path):
         assert content.pop(other, Place(77)) == [13, 14]
         # живые записи, окна итогов и отметка момента чата остаются за хостом, где их вели
         assert (live.of(other, "fleet:5", 77), live.of(other, "join:2:9", 78)) == (None, None)
-        assert report.windows(other) == []
+        assert windows(other) == []
         assert _table(other, "SELECT key FROM ui_meta WHERE key LIKE 'report:%'") == []
     finally:
         other.close()
@@ -89,7 +90,7 @@ def test_the_own_part_replaces_what_was_there(db, tmp_path):
         part.load(other, part.export(db, BOT), BOT)
         assert nav.live(other, Place(99)) is None and nav.pop_history(other, Place(99)) == [] and content.pop(other, Place(99)) == []
         # живые записи и окна текущего хоста приём не трогает
-        assert live.of(other, "q:link", 99) == 502 and report.windows(other) == [(99, 503)]
+        assert live.of(other, "q:link", 99) == 502 and windows(other) == [(99, 503)]
         assert _table(other, "SELECT key FROM ui_meta WHERE key LIKE 'report:%'") == [(f"{meta.REPORT}:99",)]
     finally:
         other.close()

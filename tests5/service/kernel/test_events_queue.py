@@ -345,7 +345,7 @@ def test_events_wait_and_the_urgent_goes_by_mail_only_by_its_term(w):
     note, = w.ev.emit("evt_health_note", "", {"n": 1})
     alarm, = w.ev.emit("evt_health_alarm", "", {"n": 1})
     assert w.letters == [], "письмо при выпуске без своего канала"
-    assert {note, alarm} <= set(w.seqs()) and w.q.waiting_count() == 2, "без своего канала события не ждут"
+    assert {note, alarm} <= set(w.seqs()), "без своего канала события не ждут"
     w.clock.shift(hours=1)
     assert w.q.escalate() == 1 and len(w.letters) == 1, "срочное не ушло письмом по сроку эскалации"
 
@@ -421,15 +421,6 @@ def test_the_wait_ends_on_a_committed_event(w):
     w.ev.emit("evt_health_note", "", {"n": 1})
     waiter.join(timeout=5)
     assert got == [True], "выпуск не разбудил ожидание — оно ждёт срок"
-
-
-def test_the_waiting_count_skips_the_lapsed_and_the_other_roles(w):
-    w.ev.emit("evt_health_short")
-    w.ev.emit("evt_health_note", "", {"n": 1})
-    w.ev.emit("evt_health_people", "", {}, to=[To("user", 3)])
-    assert w.q.waiting_count() == 2
-    w.clock.shift(hours=2, minutes=1)
-    assert w.q.waiting_count() == 1, "вышедшее по сроку или чужой роли — в счёте"
 
 
 # ── что очереди называет вход процесса ───────────────────────────────────────

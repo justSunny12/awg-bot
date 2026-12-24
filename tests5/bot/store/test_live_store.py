@@ -10,6 +10,7 @@ import sqlite3
 
 from awgbot.bot.store import FILE, live, meta, open_store, report, schema
 from tests5.bot._live import AT, db  # noqa: F401 — фикстура
+from tests5.bot._live import windows
 
 T1 = "2026-11-05T14:00:00+03:00"
 T2 = "2026-11-05T14:10:00+03:00"
@@ -59,27 +60,27 @@ def test_the_restart_promise_is_one_shot_and_the_last_wins(db):
 def test_a_new_window_dismisses_all_previous_and_is_the_only_one_kept(db):
     assert report.turn(db, 77, 1, T1) == []
     assert report.turn(db, 77, 2, T2) == [1]
-    assert report.windows(db) == [(77, 2)]
+    assert windows(db) == [(77, 2)]
     assert report.turn(db, 77, 2, T2) == [], "окно не снимает кнопку с самого себя"
 
 
 def test_windows_and_the_mark_are_per_chat(db):
     report.turn(db, 77, 1, T2)
     assert report.turn(db, 78, 2, T1) == [], "окно чата 78 не запоздалое по отметке чата 77"
-    assert report.windows(db) == [(77, 1), (78, 2)]
+    assert windows(db) == [(77, 1), (78, 2)]
     assert meta._get(db, "report:77") == T2 and meta._get(db, "report:78") == T1
 
 
 def test_a_window_older_than_the_mark_loses_only_its_own_button(db):
     report.turn(db, 77, 2, T2)
     assert report.turn(db, 77, 1, T1) == [1]
-    assert report.windows(db) == [(77, 2)]
+    assert windows(db) == [(77, 2)]
 
 
 def test_an_announcement_without_its_own_button_dismisses_and_raises_the_mark(db):
     report.turn(db, 77, 1, T1)
     assert report.turn(db, 77, None, T2) == [1]
-    assert report.windows(db) == []
+    assert windows(db) == []
     assert report.turn(db, 77, 3, T1) == [3]
 
 
@@ -87,7 +88,7 @@ def test_a_pressed_window_clears_the_chat_and_raises_the_mark(db):
     report.turn(db, 77, 1, T1)
     report.turn(db, 77, 2, T2)
     assert report.turn(db, 77, 1, T1, remember=False) == [2], "нажатое окно не запоздалое"
-    assert report.windows(db) == []
+    assert windows(db) == []
     assert meta._get(db, "report:77") == T2, "отметка не опускается"
 
 
@@ -105,7 +106,7 @@ def test_an_unreadable_moment_is_not_late_and_keeps_the_mark(db):
 def test_at_most_cap_windows_are_kept(db):
     for n in range(report.CAP + 5):
         report.turn(db, 77, n, f"2026-11-05T14:{n:02d}:00+03:00")
-    assert len(report.windows(db)) <= report.CAP
+    assert len(windows(db)) <= report.CAP
 
 
 def test_the_tables_exist_in_the_schema(tmp_path):

@@ -15,7 +15,7 @@ from awgbot.agent.migration._ctx import Ctx
 from awgbot.agent.migration._view import failed, window
 from awgbot.agent.migration.jobs import PREPARE_JOB
 from awgbot.agent.migration.model import (NOT_PREPARED, PEER, PREPARE_AGAIN_S, Finished, FinishPlan, Generation, Member,
-                                          MigrationState, Prepared, PreparePlan, Progress, Started, StartPlan)
+                                          MigrationState, Prepared, Progress, Started, StartPlan)
 from awgbot.agent.peers.model import SubnetPrefix
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import IfName, Moment, Port
@@ -40,9 +40,6 @@ class Migration:
 
     def orphans(self) -> list[DeviceId]:
         return list(_exits.orphans(self._c))
-
-    def prepare_plan(self, port: Port | None = None, subnet_prefix: SubnetPrefix | None = None) -> PreparePlan:
-        return _state.prepare_plan(self._c, port, subnet_prefix or "")
 
     def start_plan(self) -> StartPlan:
         return _start.start_plan(self._c)

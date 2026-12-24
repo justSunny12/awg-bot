@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Final
 
 from awgbot.agent.access.model import OWNER, DeviceId, ProfileId, Who
-from awgbot.agent.blocks import _life, _sync
+from awgbot.agent.blocks import _sync
 from awgbot.agent.blocks._bits import BITS, reasons_of
 from awgbot.agent.blocks._core import Core, failed
 from awgbot.agent.blocks._say import By, Lent, Scene, ref

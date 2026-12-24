@@ -163,28 +163,17 @@ def test_the_start_plan_is_what_the_start_does(w):
                                                                          got.born) == (2, 2, 1, 4)
 
 
-def test_the_prepare_plan_names_what_the_prepare_takes(w):
-    plan = w.migration.prepare_plan()
-    assert (plan.interface, plan.port, plan.port_free, plan.subnet_free) == (NEXT, None, True, True)
-    assert plan.subnet_prefix
-    named = w.migration.prepare_plan(51999, "203.0.113")
-    assert (named.port, named.port_free, named.subnet_prefix, named.subnet_free) == (51999, True, "203.0.113", True)
-    taken = w.migration.prepare_plan(None, "192.0.2")
-    assert taken.subnet_free is False, "занятая подсеть названа свободной"
-    assert w.migration.prepare_plan(None, "192.0.2").subnet_prefix == plan.subnet_prefix, \
-        "занятая подсеть названа как та, что возьмёт подготовка"
+def test_the_prepare_refuses_a_busy_subnet_and_takes_a_free_one(w):
     with w.admin_as():
         e = _refused(w.migration.prepare, None, "192.0.2")
-    assert (e.name, e.data["why"]) == ("failed", "subnet"), "подготовка взяла негодную подсеть, которую план заменил"
+    assert (e.name, e.data["why"]) == ("failed", "subnet"), "подготовка взяла занятую подсеть"
     with w.admin_as():
         got = w.migration.prepare()
-    assert (got.interface, got.subnet_prefix) == (plan.interface, plan.subnet_prefix)
-    assert w.migration.prepare_plan().interface not in (None, got.interface), "занятое имя названо свободным"
+    assert got.interface == NEXT and got.subnet_prefix and got.subnet_prefix != "192.0.2"
 
 
-def test_a_listened_port_is_busy_for_the_plan_and_refused_by_the_prepare(w):
+def test_a_listened_port_is_refused_by_the_prepare(w):
     w.listeners.reset("port_busy").answer_with("port_busy", lambda port: object() if port == 52001 else None)
-    assert w.migration.prepare_plan(52001).port_free is False, "чужой слушатель не спрошен"
     with w.admin_as():
         e = _refused(w.migration.prepare, 52001, None)
     assert (e.name, e.data["why"]) == ("failed", "port")

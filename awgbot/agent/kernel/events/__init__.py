@@ -204,13 +204,7 @@ class Events(Protocol):
         уже не ждала — повторять нечего."""
         ...
 
-    def recent(self, last: int, area: str = "", before: int = 0) -> tuple[Row, ...]: ...
-
     def pending(self, roles: Sequence[str] = ("admin",)) -> tuple[Row, ...]: ...
-
-    def waiting_count(self, role: str = "admin") -> int:
-        """Сколько событий ждёт адресатов роли."""
-        ...
 
     def adopt(self, src: int, key: str, kind: str, variant: str = "", fields: Mapping[str, object] | None = None, *,
               age: float = 0, left: float | None = None, quiet: bool = False,

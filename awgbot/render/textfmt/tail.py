@@ -17,8 +17,3 @@ def more_link(n: int, bot_username: str, payload: str) -> str:
 def more_count(n: int) -> str:
     """« [+N]» — хвост без ссылки: полный список на кнопке или соседнем экране."""
     return f" [+{int(n)}]" if n > 0 else ""
-
-
-def more_line(n: int, bot_username: str, payload: str) -> str:
-    """Строка «… и ещё N» под списком строками — ссылкой."""
-    return f"… {deep_link(bot_username, payload, f'и ещё {int(n)}')}" if n > 0 else ""

@@ -3,8 +3,7 @@
 
 Пояс показа — настройка установки, а `render` настроек не читает: пояс
 приходит аргументом `tz`, «сейчас» (где нужен текущий год) — аргументом `ref`.
-Часы и форматтеры экранов (`render/timeutil`) берут пояс и «сейчас» сами и зовут эти функции:
-логика одна.
+Часы экранов (`render/clock.Clock`) зовут эти функции со своими поясом и «сейчас»: логика одна.
 
 Пояс хранения постоянный, UTC+3: наивные строки (наследие, без смещения) так
 и писались.
@@ -97,15 +96,6 @@ def fmt_date_yy(dt: datetime, tz: tzinfo) -> str:
 # ── то же из ISO-строки (БД, состояние, линк) ────────────────────────────────
 # Текстам нужен момент, который лежит строкой и может быть пустым или битым:
 # тогда показывают fallback, а не падают («с …» просто не выводится).
-
-def iso_clock(iso: Any, tz: tzinfo, fallback: str = "", **kw: bool) -> str:
-    """fmt_clock_ui по ISO-строке: «08:08 (UTC+5)»; пусто или не разобрать — fallback."""
-    try:
-        at = parse_iso(iso, tz)
-        return fmt_clock_ui(at, tz, **kw)
-    except (ValueError, TypeError):
-        return fallback
-
 
 def iso_dt(iso: Any, tz: tzinfo, ref: datetime | None, fallback: str = "", **kw: bool) -> str:
     """fmt_dt_ui по ISO-строке: «12.10 18:00 (UTC+5)»; пусто или не разобрать — fallback."""

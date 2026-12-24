@@ -242,41 +242,17 @@ def test_nothing_waits_under_the_same_generation(make):
     assert same.mig_events.of("evt_migration_needed") == []
 
 
-# ── экран подготовки ─────────────────────────────────────────────────────────
-
-def test_the_prepare_screen_tells_a_busy_port(w):
-    busy = w.migration.prepare_plan(51820)
-    assert (busy.port, busy.port_free) == (51820, False), "порт основного интерфейса показан свободным"
-    free = w.migration.prepare_plan(51999)
-    assert (free.port, free.port_free) == (51999, True)
-    main = next(i for i in w.peers.api.ifaces() if i.role == "main")
-    assert (free.interface, main.name, main.port, main.subnet) == (NEXT, MAIN, 51820, "192.0.2.0/24")
-    assert free.subnet_prefix and free.subnet_prefix != "192.0.2"
-    rnd = w.migration.prepare_plan(None)
-    assert (rnd.port, rnd.port_free) == (None, True), "порт не назван — его выберет служба хоста, числа на экране нет"
-    assert w.peers.api.calls_of("iface_define") == [], "предпросмотр поднял интерфейс"
-
+# ── подготовка ───────────────────────────────────────────────────────────────
 
 def test_a_port_another_program_listens_on_is_busy_and_is_not_taken(w):
-    """Порт, который на хосте слушает другая программа (не AWG), занят: экран подготовки говорит это заранее,
-    а подготовка его не берёт."""
+    """Порт, который на хосте слушает другая программа (не AWG), занят: подготовка его не берёт."""
     from awgbot.agent.sshaccess.model import Busy
 
     w.listeners.reset("port_busy").answer_with(
         "port_busy", lambda port: Busy(port=port, by="DUMMY") if port == 51999 else None)
-    assert w.migration.prepare_plan(51999).port_free is False, "порт чужого слушателя показан свободным"
-    assert w.migration.prepare_plan(52000).port_free is True
     got = refused(lambda: w.migration.prepare(51999, ""))
     assert (got.name, got.data.get("why")) == ("failed", "port")
     assert w.peers.api.calls_of("iface_define") == [], "подготовка пошла на занятый порт"
-
-
-def test_an_unknown_listener_state_leaves_the_word_to_the_host(w):
-    """Занятость порта слушателями не узнать — порт судится по конфигам AWG, последнее слово — за службой хоста."""
-    from awgbot.proto.errors import ApiError
-
-    w.listeners.reset("port_busy").raises("port_busy", ApiError("unavailable", {"via": "core", "op": "host.port_busy"}))
-    assert w.migration.prepare_plan(51999).port_free is True
 
 
 def test_a_busy_port_is_refused_by_prepare(w):

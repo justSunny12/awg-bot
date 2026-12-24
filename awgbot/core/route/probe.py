@@ -16,7 +16,6 @@ from __future__ import annotations
 import ipaddress
 import json
 import logging
-import re
 import socket
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -32,9 +31,7 @@ from awgbot.proto.types import SHAPES, Addr4, IfName, Net4
 log = logging.getLogger("awgbot.core")
 
 READ_S: Final = timeouts.LOCAL_READ - 1.0
-PING_GAP_S: Final = 0.3                       # `ping -i`: пауза между запросами
 SO_MARK: Final = getattr(socket, "SO_MARK", 36)
-_PING_TIME: Final = re.compile(r"time=([\d.]+) ms")
 
 
 # ── зонд: общие функции ──────────────────────────────────────────────────────
@@ -110,21 +107,6 @@ def probe_any(targets: Sequence[tuple[str, int]], timeout: float, mark: int) -> 
         pool.shutdown(wait=False, cancel_futures=True)
 
 
-def parse_ping(out: str) -> int | None:
-    """Медиана RTT по строкам `time=… ms`; ответов нет — None."""
-    vals = sorted(float(m) for m in _PING_TIME.findall(out))
-    return int(round(vals[len(vals) // 2])) if vals else None
-
-
-def ping_argv(addr: str, count: int, timeout: float) -> list[str]:
-    return ["ping", "-c", str(int(count)), "-i", str(PING_GAP_S), "-W", str(int(timeout)), addr]
-
-
-def ping_budget(count: int, timeout: float) -> float:
-    """Сколько ждать программу: запросы с паузой и ожидание последнего, с запасом."""
-    return int(count * (timeout + 0.5)) + 3
-
-
 def subnet_route_of(routes: list[Any]) -> SubnetRoute:
     """Маршрут подсети по ответу `ip -j route show <подсеть>`: первый явный
     маршрут (не по умолчанию): куда ведёт (линк, шлюз) и его строка словами."""
@@ -155,10 +137,6 @@ class Probes:
 
     def probe(self, targets: tuple[ProbeTarget, ...], timeout: int, mark: int) -> Probe:
         return probe_any([(t.host, int(t.port)) for t in targets], float(timeout), mark)
-
-    def ping(self, addr: Addr4, count: int, timeout: int) -> int | None:
-        done = self._host.run(ping_argv(str(addr), count, timeout), timeout=ping_budget(count, timeout), ok=range(256))
-        return parse_ping(done.out)
 
     def facts(self, link: IfName | None, subnets: tuple[Net4, ...]) -> Facts:
         ip_ok = self._ok(["ip", "-V"]) or self._ok(["ip", "--version"])

@@ -28,7 +28,7 @@ from awgbot.agent.migration import _gen
 from awgbot.agent.migration._ctx import PREPARING, RESTART, Ctx, busy
 from awgbot.agent.migration._view import IF_CANDIDATES, failed, main, prefix_of, window_name
 from awgbot.agent.migration.model import (BLOCKED, NO_NAME, PORT, SCRIPT, SUBNET, TIMEOUT, UNAVAILABLE, Blocker,
-                                          Generation, MigrationState, Prepared, PreparePlan, Stage)
+                                          Generation, MigrationState, Prepared, Stage)
 from awgbot.agent.peers.model import DOWN, Defined, Head
 from awgbot.common import version
 from awgbot.core.host.model import AwgGen
@@ -181,19 +181,6 @@ def _subnet(c: Ctx, heads: list[Head], subnet_prefix: str) -> str:
     if subnet_prefix:
         return subnet_prefix if _prefix_ok(subnet_prefix) and subnet_prefix not in _used(c, heads) else ""
     return free_subnet(c, heads)
-
-
-def prepare_plan(c: Ctx, port: int | None, subnet_prefix: str) -> PreparePlan:
-    """Тем же выбором, что подготовка (`_fresh`): иначе экран обещал бы одно имя, подсеть или свободный порт, а
-    подготовка взяла бы другое или отказала. Негодная названная подсеть — первая свободная: подготовка её отвергнет,
-    а экрану есть что предложить взамен."""
-    heads = c.peers.heads()
-    free = port is None or not _port_taken(c, heads, int(port))
-    named = _subnet(c, heads, subnet_prefix)
-    prefix = named or free_subnet(c, heads)
-    name = _free_name(c, heads)
-    return PreparePlan(interface=IfName(name) if name else None, port=None if port is None else Port(int(port)),
-                       port_free=free, subnet_prefix=prefix or None, subnet_free=not subnet_prefix or bool(named))
 
 
 # ── цель поколения ───────────────────────────────────────────────────────────
@@ -478,5 +465,5 @@ def prepare(c: Ctx, port: int | None, subnet_prefix: str) -> Prepared:
 
 
 __all__ = ["blocked", "driven", "driven_target", "free_subnet", "generation", "held", "host_of", "prepare",
-           "prepare_plan", "preparing", "quiet", "reason", "refuse_blocked", "refused", "running", "settle", "state",
+           "preparing", "quiet", "reason", "refuse_blocked", "refused", "running", "settle", "state",
            "supply"]

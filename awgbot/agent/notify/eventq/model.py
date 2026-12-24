@@ -1,7 +1,7 @@
 """model.py — типы договора модуля notify.eventq: события очереди глазами подписчика.
 
 Адресат, исходы доставки, состояния строки, подписчики — общие слова `proto/eventq.py` (их же
-берёт ядро очереди); здесь — строка очереди, сводка и пачка подписчику, строка для терминала, и
+берёт ядро очереди); здесь — строка очереди, сводка и пачка подписчику, и
 тихие часы уведомлений: ключи объявляет и исполняет очередь (признак `quiet` строки и сводки);
 читает и меняет их интерфейс — `settings.get` / `settings.set`.
 """
@@ -21,8 +21,6 @@ TEXT_MAX: Final = 4096
 Seq = Annotated[int, Min(1)]
 Kind = Annotated[str, Min(5), Max(48)]            # имя записи каталога (`evt_…` или `sig_…`)
 Variant = Annotated[str, Max(48)]
-Area = Annotated[str, Max(32)]
-Last = Annotated[int, Min(1), Max(PAGE)]           # сколько последних записей отдать (страница — не больше PAGE)
 Text = Annotated[str, Max(TEXT_MAX)]
 # источник события — слот шлюза, чьё событие приняла очередь сервера (потолок — как у номера слота `slots`; модуль
 # слотов здесь не импортируется); у событий этой установки источника нет
@@ -116,33 +114,7 @@ class Batch:
     signals: Annotated[tuple[Signal, ...], Max(256)] = ()
 
 
-@dataclass(frozen=True)
-class Entry:
-    """Строка очереди для терминала: без полей, словами — простая форма шаблона (`render.events`).
-    `by` — подписчик, подтвердивший доставку или назвавший адресата недоставимым; пусто — никто; `slot` —
-    событие шлюза этого слота (`Event.slot`)."""
-    seq: Seq
-    at: Moment
-    kind: Kind
-    variant: Variant
-    to: To
-    urgency: Urgency
-    state: State
-    by: Annotated[str, Max(32)]
-    mailed: bool
-    text: Text
-    slot: Slot | None = None
-
-
-@dataclass(frozen=True)
-class Waiting:
-    """Ждущие события администратора: первые `PAGE` и сколько ещё за ними."""
-    items: Annotated[tuple[Entry, ...], Max(PAGE)]
-    more: Annotated[int, Min(0)]
-
-
 # причины отказов
-AREA: Final = "area"                              # `failed{why}`: такой области в каталоге нет
 CHANNEL: Final = "channel"                        # `invalid{why}`: подписчик не того входа (бот назвал `cli` и наоборот)
 FORM: Final = "form"                              # `invalid{why}`: событие шлюза не по форме (`adopt`, `forget`)
 
@@ -157,6 +129,6 @@ QUIET_START: Final = Setting("quiet_hours.quiet_hours_start", 20, Limits("int", 
 QUIET_END: Final = Setting("quiet_hours.quiet_hours_end", 7, Limits("int", 0, 23), _NOTIF, settable=True)
 SETTINGS: Final = (QUIET_ON, QUIET_START, QUIET_END)
 
-__all__ = ["AREA", "Adopted", "Area", "Batch", "CHANNEL", "Channel", "Digest", "Entry", "Event", "FORM", "FieldsJson",
-           "FlawCode", "Group", "Kind", "Last", "Outcome", "PAGE", "QUIET_END", "QUIET_ON", "QUIET_START", "Role", "SETTINGS",
-           "Seq", "Signal", "Slot", "SourceKey", "State", "TEXT_MAX", "Text", "To", "Urgency", "Variant", "Waiting"]
+__all__ = ["Adopted", "Batch", "CHANNEL", "Channel", "Digest", "Event", "FORM", "FieldsJson",
+           "FlawCode", "Group", "Kind", "Outcome", "PAGE", "QUIET_END", "QUIET_ON", "QUIET_START", "Role", "SETTINGS",
+           "Seq", "Signal", "Slot", "SourceKey", "State", "TEXT_MAX", "Text", "To", "Urgency", "Variant"]

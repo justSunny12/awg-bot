@@ -124,13 +124,6 @@ def test_a_new_bot_holds_rows_to_those_who_wrote_only_to_the_previous_one(st):
     assert seq not in st.seqs(), "строка отдана новому боту, которому участник не писал"
 
 
-def test_the_terminal_is_not_under_the_rule(st):
-    st.people.add(_make.participant(1, None, roles=("admin",)), admin=True)
-    seq, = st.emit(CALM)
-    st.act_as(_make.CLI)
-    assert seq in [e.seq for e in st.api.pending().items], "терминалу придержана строка администратору"
-
-
 # ── положение интерфейса установки ───────────────────────────────────────────
 
 
@@ -143,7 +136,7 @@ def test_a_server_without_telegram_keeps_events_waiting_and_mails_the_urgent_aft
     st.clock.shift(minutes=16)
     st.escalate()
     assert len(st.letters.sent) == 1, "срочное на сервере без бота не ушло письмом через 15 минут"
-    assert calm in st.seqs() and st.api.waiting_count() == 2, "события сервера без бота не ждут"
+    assert calm in st.seqs() and len(st.queue.pending()) == 2, "события сервера без бота не ждут"
     st.kernel.close()
 
 
@@ -155,5 +148,5 @@ def test_a_gateway_without_dialog_or_mailer_keeps_events_for_server(tmp_path):
     st.escalate()
     assert st.letters.sent == []
     assert {e.seq for e in st.api.forward()} == {calm, alarm}
-    assert st.api.waiting_count() == 2
+    assert len(st.queue.pending()) == 2
     st.kernel.close()

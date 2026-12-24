@@ -335,9 +335,6 @@ class Queue:
         now = str(self._clock.moment())
         return tuple(self._mark(r) for r in self._outbox.waiting(now, roles))
 
-    def waiting_count(self, role: str = ADMIN) -> int:
-        return len(self._outbox.waiting(str(self._clock.moment()), (role,)))
-
     # ── исход доставки ───────────────────────────────────────────────────────
 
     def settle(self, channel: Channel, seqs: Sequence[int], outcome: Outcome) -> int:

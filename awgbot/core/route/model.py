@@ -33,7 +33,6 @@ LAN_SLOT_MAX: Final = 15                        # слотов с подсетя
 LAN_ENTRIES: Final = LAN_SLOT_MAX * 64          # подсетей в таблице адресов в туннеле: у каждого слота до 64 подсетей
 PROBE_TARGETS: Final = 8                        # целей зонда наружу за один вызов
 PROBE_TIMEOUT_MAX: Final = 10                   # с на одну попытку зонда
-PING_COUNT_MAX: Final = 5
 FACT_LINE: Final = 120                          # знаков в строке факта (версия резолвера, маршрут словами)
 LINK_ROUTES: Final = 64                         # подсетей маршрутов scope link одного интерфейса
 Net6 = Annotated[str, Max(43)]                  # IPv6-сеть в записи CIDR, без битов хоста

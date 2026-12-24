@@ -83,10 +83,6 @@ def test_a_base_of_the_former_line_is_refused_and_left_untouched(tmp_path):
         migrate.run(Kernel(path))
     assert e.value.why == "schema_foreign"
     assert look(path) == before, "база прежней линии изменена"
-    con = sqlite3.connect(path)
-    with pytest.raises(errors.SchemaForeignError):
-        migrate.require_current(con)
-    con.close()
 
 
 def test_a_base_started_but_not_created_is_refused(tmp_path):
@@ -206,20 +202,6 @@ def test_a_last_number_with_another_revision_is_refused(tmp_path):
     with pytest.raises(errors.SchemaRevError) as e:
         migrate.run(Kernel(path), (Step(BASE + 1, "5.0.1", "шаг", lambda con, ctx: {}, rev=2),))
     assert (e.value.have, e.value.want) == (1, 2)
-
-
-def test_terminal_tools_refuse_a_base_not_at_the_last_number(tmp_path):
-    path = tmp_path / "a.db"
-    base5(path)
-    steps = (Step(BASE + 1, "5.0.1", "шаг", lambda con, ctx: {}),)
-    con = sqlite3.connect(path)
-    with pytest.raises(errors.SchemaBehindError):
-        migrate.require_current(con, steps)
-    migrate.require_current(con)
-    con.execute(f"PRAGMA user_version = {BASE + 1}")
-    with pytest.raises(errors.SchemaAheadError):
-        migrate.require_current(con)
-    con.close()
 
 
 @pytest.mark.parametrize("err", [errors.SchemaAheadError(BASE + 3, BASE), errors.SchemaRevError(BASE, 1, 2)],

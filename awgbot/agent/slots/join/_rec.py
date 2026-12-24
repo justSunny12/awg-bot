@@ -32,8 +32,6 @@ NEW_NAME: Final = "Шлюз"            # имя устройства, кото�
 OPEN: Final = frozenset({"waiting", "connected"})                  # код ещё не введён
 PAIRING: Final = OPEN | {"accepted"}                               # сессия сопряжения возможна
 OPEN_OR_CLOSING: Final = OPEN | {"closing"}
-_KINDS: Final = ("new", "replace", "same")
-_STATES: Final = ("waiting", "connected", "accepted", "linked", "closing")
 
 Rec = dict[str, Json]
 
