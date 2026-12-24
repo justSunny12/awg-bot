@@ -93,14 +93,14 @@ async def _main_screen(ref: int, **ctx: Any) -> screens.Parts | None:
 screens.register("main", _main_screen)
 
 
-async def show_main(bot: Bot, place: Place, /, **data: Any) -> None:
+async def show_main(bot: Bot, place: Place, /, *, silent: bool = False, **data: Any) -> None:
     """Главная роли новым сообщением на место `place` (прежнее живое меню гаснет). `data` — данные обновления как есть
-    (служебные имена снимает `screens.context`); у слова без главной — ничего."""
+    (служебные имена снимает `screens.context`); у слова без главной — ничего. `silent` — без звука."""
     parts = await render_main(**screens.context(data, place=place))
     if parts is None:
         return
     db: Db = data["db"]
-    await show.send_menu_to(bot, db, place, *parts)
+    await show.send_menu_to(bot, db, place, *parts, silent=silent)
 
 
 def _bot_of(message: Message) -> Bot:

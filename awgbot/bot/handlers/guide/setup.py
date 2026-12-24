@@ -5,7 +5,8 @@
 «Подключаемся» — тот же шаг на месте.
 
 Выдача — общая у ролей (`devices/issue.one`) без выхода: отказ до ухода нажатого — всплывашка, шаг на месте; удалось —
-шаг ушёл, ключ в чате служебным, «📶 Подключаемся» — новым живым меню под ним. Двойное нажатие выдаёт один раз.
+шаг ушёл, ключ в чате служебным, «📶 Подключаемся» — новым живым меню под ним. Шаги гайда — один экран: ключ живёт,
+пока человек из гайда не вышел (`same` у показа), дальше — как всё выданное. Двойное нажатие выдаёт один раз.
 """
 from __future__ import annotations
 
@@ -69,7 +70,7 @@ async def on_back(cb: CallbackQuery, callback_data: GuideCB, state: FSMContext, 
     if d is None:
         return
     await state.clear()
-    await media.screen(cb, db, *parts(d, callback_data.guide, guest=held))
+    await media.screen(cb, db, *parts(d, callback_data.guide, guest=held), same=True)
     await cb.answer()
 
 

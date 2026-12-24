@@ -964,6 +964,7 @@ https://t.me/test_bot?start=FTEST0000002
   [🔁 Приглашение | d:reinvite:1] [🔓 Разблокировать | bl:dev:menu_unblock:1::-1]
   [🗑 Удалить | dd:1:ask]
   [⬅️ Назад | m:devices]
+- delete #2
 ~ (пустой ответ)
 
 ### cl.dev.transfer.closed.silent — 👤 Другу закрытое администратором тихо — отказ без причины

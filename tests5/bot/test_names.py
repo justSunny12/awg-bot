@@ -133,7 +133,7 @@ def test_the_names_tick_runs_at_start_and_at_0430_plus_up_to_30_minutes():
 
 
 def test_the_server_runs_the_names_tick():
-    got = main._ticks(object(), object(), object())                        # type: ignore[arg-type]
+    got = main._ticks(object(), object(), object(), object())                        # type: ignore[arg-type]
     assert [d.name for d in got] == ["listsnap", "tg_names"]
     snap = got[0]
     assert (snap.at, snap.spread_s, snap.startup) == ((0, 1), 300, (30.0, 120.0))

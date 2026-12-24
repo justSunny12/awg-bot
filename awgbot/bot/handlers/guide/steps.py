@@ -47,7 +47,8 @@ async def _show(cb: CallbackQuery, db: Db, role: str, guide: str, step: int) -> 
     if text is None:
         raise SkipHandler()
     bot = show.origin(cb)[0].id
-    sent = await media.screen(cb, db, text, step_kb(guide, step, guest=common.guest(role)), _photo(bot, guide, step))
+    sent = await media.screen(cb, db, text, step_kb(guide, step, guest=common.guest(role)), _photo(bot, guide, step),
+                              same=True)
     name = IMAGES.get((guide, step))
     if name is not None and sent is not None and sent.photo:
         _files[(bot, name)] = sent.photo[-1].file_id

@@ -219,7 +219,7 @@ async def on_period(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
     await state.clear()
     await cb.answer()
     await show.drop_message(cb, db)
-    await show.send_once(bot, db, place, *shown)
+    await show.send_issued(bot, db, place, *shown)
 
 
 def make_router() -> Router:

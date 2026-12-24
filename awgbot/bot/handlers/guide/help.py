@@ -20,7 +20,7 @@ from awgbot.render.guide import help as words
 async def on_help(cb: CallbackQuery, state: FSMContext, db: Db, role: str = "", **_: Any) -> None:
     """Выбор платформы на месте нажатого; прежний диалог закрыт."""
     await state.clear()
-    await media.screen(cb, db, words.HEAD, client_kb.help_menu(guest=common.guest(role)))
+    await media.screen(cb, db, words.HEAD, client_kb.help_menu(guest=common.guest(role)), same=True)
     await cb.answer()
 
 

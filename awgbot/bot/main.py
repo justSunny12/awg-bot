@@ -168,7 +168,7 @@ async def _pull(link: Link, db: Db, own: int | None) -> None:
 
 
 def _panel(dp: Any, db: Db, show_main: ShowMain | None) -> Any:
-    """Главная роли новым сообщением в чат вне обновления — для исполнения обещания перезапуска: роль и данные —
+    """Главная роли новым сообщением в чат вне обновления — для обещания перезапуска и ночной уборки выданного: роль и данные —
     как у входа (`whoami` от имени человека чата, пояс показа из хранилища). Незнакомцу главной нет."""
     from awgbot.agent.access import api as access_api
     from awgbot.bot.handlers import home
@@ -178,7 +178,7 @@ def _panel(dp: Any, db: Db, show_main: ShowMain | None) -> Any:
     from awgbot.render.clock import Clock
     main = show_main if show_main is not None else home.show_main
 
-    async def panel(bot: Bot, place: Place) -> None:
+    async def panel(bot: Bot, place: Place, *, silent: bool = False) -> None:
         who = await dp["link"].of(access_api.Api, "access").whoami()
         role = route(who)
         if role is None:
@@ -186,7 +186,7 @@ def _panel(dp: Any, db: Db, show_main: ShowMain | None) -> Any:
         # главная — новый вход, как `/start`: начатый до перезапуска диалог ждал бы ввода под новой главной
         await dp.fsm.get_context(bot, chat_id=place.chat, user_id=place.chat).clear()
         clock = Clock(await msgs.zone(db), msgs.utc_now())
-        await main(bot, place, **{**dp.workflow_data, "actor": f"telegram:{place.chat}", "who": who, "role": role,
+        await main(bot, place, silent=silent, **{**dp.workflow_data, "actor": f"telegram:{place.chat}", "who": who, "role": role,
                                  "clock": clock})
     return panel
 
@@ -254,14 +254,17 @@ def _deferred(stats: object) -> bool:
     return isinstance(stats, dict) and int(stats.get("later") or 0) > 0
 
 
-def _ticks(bot: Bot, db: Db, link: Link) -> list[Any]:
-    """Суточные такты установки: снимки и «Скрыть» (с одним повтором отложенного), имена аккаунтов (без повтора)."""
-    from awgbot.bot import names, ticks
+def _ticks(bot: Bot, db: Db, link: Link, panel: Any) -> list[Any]:
+    """Суточные такты установки: выданное, снимки и «Скрыть» (с одним повтором отложенного), имена аккаунтов (без повтора)."""
+    from awgbot.bot import issued, names, ticks
     from awgbot.bot.events import rcpt
     from awgbot.bot.lists.msgs import heal
 
     async def snaps(now: Any, tz: Any) -> dict[str, int]:
-        return await heal.nightly(bot, db, now=now, tz=tz, admins=lambda: rcpt.admins(link))
+        # выданное — первым и своим делом: сбой правки ссылок не оставляет ключ в чате ещё на сутки
+        left = await issued.sweep(bot, db, lambda b, place: panel(b, place, silent=True), now=now, tz=tz)
+        stats = await heal.nightly(bot, db, now=now, tz=tz, admins=lambda: rcpt.admins(link))
+        return {**stats, "later": stats["later"] + left}
     out = [ticks.Daily("listsnap", SNAP_AT, SNAP_SPREAD_S, SNAP_STARTUP, snaps, again=_deferred, retry=SNAP_RETRY)]
     out.append(names.tick(bot, link))
     return out
@@ -355,13 +358,13 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
             if info.ok:
                 aside(display.show(bot, db, display.read(conf or display.CONF_DIR), version.current(),
                                    info.bot_id))
-            for daily in _ticks(bot, db, link):
+            panel = _panel(dp, db, show_main)
+            for daily in _ticks(bot, db, link, panel):
                 aside(ticks.run(daily, zone=lambda: msgs.zone(db), now=msgs.utc_now))
             queue = events_loop.Loop(link, bot, db, pace=tg_pace.of(bot), forget=gate.forget,
                                      rezone=lambda: _zone(settings, db, strict=True), username=_last_name(port),
                                      now=msgs.utc_now, pause=pause, settle_s=step_s / 2)
             aside(queue.run())
-            panel = _panel(dp, db, show_main)
         own = bot.id if bot is not None else None
 
         async def rezone() -> None:

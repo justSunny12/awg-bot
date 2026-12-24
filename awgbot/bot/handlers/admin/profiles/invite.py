@@ -97,7 +97,7 @@ async def on_regen(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext
         return
     await cb.answer(words.REISSUED)
     await show.drop_message(cb, db)
-    await show.send_once(bot, db, place, *shown)
+    await show.send_issued(bot, db, place, *shown)
 
 
 def make_router() -> Router:

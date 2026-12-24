@@ -19,6 +19,7 @@ from tests5.bot._chat import telegram
 
 CH = 7
 HERE = Place(CH)
+AT = 1_790_000_000
 KB = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="a", callback_data="b")]])
 
 
@@ -32,7 +33,7 @@ def db(tmp_path):
 async def _given(bot: Any, tg: Any, db: Any) -> tuple[int, int, int]:
     """(ключ, прочее служебное, живой шаг под ними)."""
     key = tg.post(CH, "vpn://DUMMY")
-    content.add(db, HERE, key, issued=True)
+    content.add(db, HERE, key, issued=AT)
     other = tg.post(CH, "создано")
     content.add(db, HERE, other)
     return key, other, await show.send_menu_to(bot, db, HERE, "step", KB)
@@ -64,18 +65,53 @@ async def test_the_key_leaves_with_the_menu_that_stood_under_it(db, leave):
     assert content.pop(db, HERE) == [other]
 
 
-async def test_the_same_menu_edited_in_place_keeps_the_key(db):
+async def _edited(tg: Any, db: Any, step: int, same: bool) -> None:
+    await show.edit_nav(tg.press(CH, step), db, "back", KB, same=same)
+
+
+async def _pictured(tg: Any, db: Any, step: int, same: bool) -> None:
+    await media.screen(tg.press(CH, step), db, "back", KB, "f", same=same)
+
+
+async def _worded(tg: Any, db: Any, step: int, same: bool) -> None:
+    """С картинки на текст: правка не меняет, шаг приходит новым сообщением."""
+    tg.chats[CH][step].update(photo="f", caption=True)
+    await media.screen(tg.press(CH, step), db, "back", KB, same=same)
+
+
+@pytest.mark.parametrize("turn", [_edited, _pictured, _worded])
+@pytest.mark.parametrize("same", [False, True])
+async def test_the_next_screen_in_place_takes_the_key_unless_it_is_a_step_of_the_same_one(db, turn, same):
     bot, tg = telegram()
     key, _, step = await _given(bot, tg, db)
-    await show.edit_nav(tg.press(CH, step), db, "back", KB)
-    assert tg.has(CH, key)
+    await turn(tg, db, step, same)
+    assert tg.has(CH, key) is same
+
+
+async def test_a_screen_drawn_over_the_issued_message_is_no_longer_issued(db):
+    bot, tg = telegram()
+    mid = await show.send_issued(bot, db, HERE, "code DUMMY", KB)
+    assert content.issued(db, 1 << 40) == [(CH, mid)] and nav.live(db, HERE) == mid
+    await show.edit_nav(tg.press(CH, mid), db, "card", KB)
+    assert tg.has(CH, mid) and content.issued(db, 1 << 40) == [] and content.pop(db, HERE) == []
+
+
+async def test_a_notice_that_came_takes_nothing_and_a_press_on_another_message_does(db):
+    bot, tg = telegram()
+    mid = await show.send_issued(bot, db, HERE, "code DUMMY", KB)
+    note = tg.post(CH, "notice", KB)
+    assert tg.has(CH, mid)
+    await show.edit(tg.press(CH, note), db, "taken", None)
+    assert tg.has(CH, mid), "уведомление правится само: экран не сменился"
+    await show.send_menu_to(bot, db, HERE, "screen", KB)
+    assert not tg.has(CH, mid)
 
 
 async def test_a_key_that_came_after_the_previous_menu_stays(db):
     bot, tg = telegram()
     old, _, step = await _given(bot, tg, db)
     fresh = tg.post(CH, "vpn://DUMMY2")
-    content.add(db, HERE, fresh, issued=True)
+    content.add(db, HERE, fresh, issued=AT)
     await show.send_menu_to(bot, db, HERE, "step 2", KB)
     assert not tg.has(CH, old) and tg.has(CH, fresh)
     assert nav.live(db, HERE) not in (step, None)

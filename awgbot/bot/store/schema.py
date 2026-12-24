@@ -19,7 +19,7 @@ DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS ui_nav (chat_id INTEGER PRIMARY KEY, message_id INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS ui_nav_history (chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, "
     "UNIQUE (chat_id, message_id))",
-    # служебные сообщения; `issued` — 1 у выданного ключа (ссылка, QR, файл конфигурации)
+    # служебные сообщения; `issued` — момент выдачи (секунды) у ключа и кода приглашения, 0 — прочее
     "CREATE TABLE IF NOT EXISTS ui_content (chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, "
     "issued INTEGER NOT NULL DEFAULT 0, UNIQUE (chat_id, message_id))",
     # снимки и отметки «больше не хранится» (`gone`: '' — живой, 'expired' | 'evicted'); моменты — ISO 8601 до

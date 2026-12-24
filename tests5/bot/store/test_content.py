@@ -25,14 +25,14 @@ def test_add_keeps_order_without_repeats_and_pop_takes_all(db):
 
 
 def test_a_repeat_add_keeps_the_issued_mark_and_the_order(db):
-    content.add(db, Place(7), 5, issued=True)
+    content.add(db, Place(7), 5, issued=100)
     content.add(db, Place(7), 6)
     content.add(db, Place(7), 5)
-    content.add(db, Place(7), 6, issued=True)
+    content.add(db, Place(7), 6, issued=100)
     assert content.take_keys(db, Place(7), 9) == [5, 6]
     content.add(db, Place(7), 8)
     content.add(db, Place(7), 9)
-    content.add(db, Place(7), 8, issued=True)
+    content.add(db, Place(7), 8, issued=100)
     assert content.pop(db, Place(7)) == [8, 9]
 
 
@@ -102,3 +102,17 @@ def test_list_survives_reopening(tmp_path):
         assert content.pop(d, Place(7)) == [6]
     finally:
         d.close()
+
+
+def test_issued_is_named_by_its_moment_in_every_chat(db):
+    content.add(db, Place(7), 5, issued=100)
+    content.add(db, Place(8), 6, issued=200)
+    content.add(db, Place(7), 7)
+    assert content.issued(db, 99) == [] and content.issued(db, 100) == [(7, 5)]
+    assert content.issued(db, 200) == [(7, 5), (8, 6)]
+
+
+def test_keys_are_taken_up_to_the_named_message_with_it(db):
+    for mid in (5, 6, 7):
+        content.add(db, Place(7), mid, issued=100)
+    assert content.take_keys(db, Place(7), 6) == [5, 6] and content.pop(db, Place(7)) == [7]

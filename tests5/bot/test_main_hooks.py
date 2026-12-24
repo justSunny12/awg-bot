@@ -49,6 +49,7 @@ def test_links_keep_the_last_known_bot_name():
 
 async def test_the_restart_main_screen_clears_the_dialog_of_the_chat(tmp_path):
     shown: list[Place] = []
+    quiet: list[bool] = []
 
     class Access:
         async def whoami(self) -> Who:
@@ -58,8 +59,9 @@ async def test_the_restart_main_screen_clears_the_dialog_of_the_chat(tmp_path):
         def of(self, api: Any, name: str) -> Access:
             return Access()
 
-    async def main(bot: Any, place: Place, **data: Any) -> None:
+    async def main(bot: Any, place: Place, *, silent: bool, **data: Any) -> None:
         shown.append(place)
+        quiet.append(silent)
     dp = Dispatcher()
     dp["link"] = Link()
     db = open_store(tmp_path)
@@ -71,6 +73,8 @@ async def test_the_restart_main_screen_clears_the_dialog_of_the_chat(tmp_path):
         await bot_main._panel(dp, db, main)(bot, Place(77))
         assert shown == [Place(77)]
         assert await ctx.get_state() is None and await ctx.get_data() == {}, "главная — новый вход, как /start"
+        await bot_main._panel(dp, db, main)(bot, Place(77), silent=True)
+        assert quiet == [False, True]
     finally:
         db.close()
 

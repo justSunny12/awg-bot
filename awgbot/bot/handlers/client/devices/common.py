@@ -128,7 +128,7 @@ async def invite(message: Message, db: Any, port: Any, name: str, issued: Issued
     text = invite_words.invite(name, url, called, code)
     markup = invite_kb(invite_words.plain(name, url, called, code), url)
     await show.content_out(message, db, lambda: message.answer(text, reply_markup=markup,
-                                                               link_preview_options=show.NO_PREVIEW), live=False)
+                                                               link_preview_options=show.NO_PREVIEW), live=False, issued=True)
     await show.content_finisher(message, db, invite_words.sent(name), CLIENT, issue_kb.finisher())
 
 

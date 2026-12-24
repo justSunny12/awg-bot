@@ -23,18 +23,18 @@ from awgbot.bot.tg.pictures import Photo
 
 
 async def screen(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarkup | None,
-                 photo: Photo | None = None) -> Message | None:
+                 photo: Photo | None = None, *, same: bool = False) -> Message | None:
     """Экран на месте нажатого: с картинкой (`photo`, текст — подпись) или без неё. Ответ — сообщение с картинкой: по
     нему раздел узнаёт номер файла Telegram, чтобы не загружать его второй раз; `None` — картинки нет или экран уже
-    такой."""
+    такой. `same` — шаг того же экрана: выданное над ним остаётся (гайд целиком — один экран)."""
     bot, place, mid = show.origin(cb)
     pressed = cb.message
     if photo is None:
         if not (isinstance(pressed, Message) and pressed.photo):
-            await show.edit_nav(cb, db, text, markup)
+            await show.edit_nav(cb, db, text, markup, same=same)
             return None
         sent = await body.send(bot, place, text, markup)
-        await _replace(bot, db, place, mid, sent)
+        await _replace(bot, db, place, mid, sent, same)
         return None
     try:
         answer = await bot.edit_message_media(InputMediaPhoto(media=photo, caption=text), chat_id=place.chat,
@@ -43,23 +43,25 @@ async def screen(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMar
         if show.NOT_MODIFIED not in str(e):
             sent = await bot.send_photo(place.chat, photo, message_thread_id=place.thread, caption=text,
                                         reply_markup=markup)
-            await _replace(bot, db, place, mid, sent)
+            await _replace(bot, db, place, mid, sent, same)
             return sent
         answer = True
-    await _live(bot, db, place, mid)
+    await _live(bot, db, place, mid, same=same)
     return answer if isinstance(answer, Message) else None
 
 
-async def _live(bot: Bot, db: Db, place: Place, mid: int, was: int | None = None) -> None:
-    """Живое меню — `mid`; прежнее, если это не оно и не `was` (его убирает вызывающий), уходит."""
+async def _live(bot: Bot, db: Db, place: Place, mid: int, was: int | None = None, *, same: bool) -> None:
+    """Живое меню — `mid`; прежнее, если это не оно и не `was` (его убирает вызывающий), уходит, а с ним — выданное выше."""
     prev = await db.run(nav.touch, place, mid)
     if prev is not None and prev not in (mid, was):
         await show.leave(bot, db, place, prev)
+    if not same:
+        await show.sweep_keys(bot, db, place, mid)
 
 
-async def _replace(bot: Bot, db: Db, place: Place, was: int, sent: Message) -> None:
+async def _replace(bot: Bot, db: Db, place: Place, was: int, sent: Message, same: bool) -> None:
     """Присланное — на место нажатого `was`: оно живое, нажатое удалено, а удалить нельзя — погашено."""
-    await _live(bot, db, place, sent.message_id, was)
+    await _live(bot, db, place, sent.message_id, was, same=same)
     await show.drop(bot, db, place.chat, was)
 
 

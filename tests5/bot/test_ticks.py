@@ -293,6 +293,29 @@ async def test_a_deferred_run_is_retried_once_after_10_to_30_minutes(outcome):
 
 def test_the_snapshot_tick_retries_only_a_pass_that_deferred_work():
     from awgbot.bot import main
-    daily = main._ticks(None, None, None)[0]                           # type: ignore[arg-type]
+    daily = main._ticks(None, None, None, None)[0]                           # type: ignore[arg-type]
     assert daily.retry == (600.0, 1800.0) and daily.again is not None
     assert daily.again({"later": 2}) and not daily.again({"later": 0}) and not daily.again(None)
+
+
+async def test_the_night_pass_takes_the_issued_first_with_a_silent_main_and_adds_what_it_put_off(monkeypatch):
+    from awgbot.bot import issued, main
+    from awgbot.bot.lists.msgs import heal
+    asked, order = [], []
+
+    async def panel(bot, place, *, silent=False):
+        asked.append((bot, place, silent))
+
+    async def sweep(bot, db, show, *, now, tz):
+        order.append("issued")
+        await show(bot, "place")
+        return 2
+
+    async def nightly(bot, db, **_):
+        order.append("lists")
+        return {"later": 1, "hide": 5}
+    monkeypatch.setattr(issued, "sweep", sweep)
+    monkeypatch.setattr(heal, "nightly", nightly)
+    job = main._ticks("bot", "db", None, panel)[0].job                       # type: ignore[arg-type]
+    assert await job(None, None) == {"later": 3, "hide": 5}                  # type: ignore[arg-type]
+    assert order == ["issued", "lists"] and asked == [("bot", "place", True)]

@@ -55,6 +55,18 @@ def test_the_part_brings_menus_history_and_service_messages_only(db, tmp_path):
         other.close()
 
 
+def test_the_part_brings_the_moment_of_what_was_issued(db, tmp_path):
+    """Без него восстановленный бот не узнал бы ключ среди служебных, и ночь его не убрала бы."""
+    content.add(db, Place(77), 13, issued=1_790_000_000)
+    content.add(db, Place(77), 14)
+    other = open_db(tmp_path / "other")
+    try:
+        assert part.load(other, part.export(db, BOT), BOT).why == ""
+        assert content.issued(other, 1 << 40) == [(77, 13)]
+    finally:
+        other.close()
+
+
 def test_the_part_round_trips_unchanged(db, tmp_path):
     _fill(db)
     data = part.export(db, BOT)

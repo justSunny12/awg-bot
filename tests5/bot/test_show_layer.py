@@ -158,15 +158,3 @@ async def test_an_unreadable_record_shows_the_screen_with_the_folds_closed(rig, 
     monkeypatch.setattr(show.msgs, "get", broken)
     await rig.run(show.edit(rig.tg.press(CHAT, mid, EXTEND), rig.db, host(3), MENU))
     assert rig.text(mid) == host(3)
-
-
-# ── выданное один раз ────────────────────────────────────────────────────────
-async def test_what_is_shown_once_takes_the_place_of_the_menu_and_no_screen_takes_its_own(rig):
-    old = await shown(rig)
-    once = await rig.run(show.send_once(rig.bot, rig.db, HERE, "код DUMMY", MENU))
-    assert not rig.tg.has(CHAT, old) and nav.live(rig.db, HERE) is None
-    new = await shown(rig)
-    await rig.run(show.show_parts(rig.tg.says(CHAT), rig.db, host(3), MENU))
-    assert rig.text(once) == "код DUMMY" and rig.kb(once) == MENU and nav.live(rig.db, HERE) == new
-    await rig.run(show.purge_menus(rig.bot, rig.db, HERE))
-    assert not rig.tg.has(CHAT, once)

@@ -168,9 +168,9 @@ async def test_a_repeated_period_press_is_the_same_profile_and_no_second_code(so
         assert len(s.agent.keys) == 4 and s.agent.keys[:2] == s.agent.keys[2:]
         assert await _dialog(s, dp) == (None, {})
         again = s.tg.sent[before:]
-        # приглашение с кодом остаётся как есть: живым становится карточка на месте мастера
-        assert [m.__api_method__ for m in again] == ["editMessageText", "answerCallbackQuery"]
-        assert again[0].text == SCREEN[0] and again[1].show_alert
+        # приглашение с кодом — выданное: уходит со следующим экраном, живым становится карточка на месте мастера
+        assert [m.__api_method__ for m in again] == ["deleteMessage", "editMessageText", "answerCallbackQuery"]
+        assert again[1].text == SCREEN[0] and again[2].show_alert
         assert not any(m.__api_method__ == "sendMessage" for m in again)
 
 
@@ -295,8 +295,7 @@ async def test_a_repeated_press_with_the_wizard_message_gone_shows_one_live_card
         s.tg.sent.clear()
         await dp.feed_update(s.bot, update)
         assert await s.db.run(nav.live, Place(UID)) != MID                        # живое — карточка новым сообщением
-        # пропавший мастер не найден ни правкой, ни удалением; приглашение с кодом не трогает никто
-        assert {m.message_id for m in s.tg.sent if m.__api_method__ in ("editMessageReplyMarkup", "deleteMessage")} <= {MID}
+        assert MID in [m.message_id for m in s.tg.sent if m.__api_method__ == "deleteMessage"]
         assert [m.text for m in s.tg.sent if m.__api_method__ == "sendMessage"] == [SCREEN[0]]
 
 

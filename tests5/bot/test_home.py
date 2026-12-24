@@ -210,6 +210,13 @@ async def test_to_menu_of_a_word_without_a_main_is_the_stale_button(sockdir, mon
 
 
 
+async def test_the_main_has_sound_unless_asked_to_be_silent(sockdir, mains):
+    async with entry(sockdir) as s:
+        await home.show_main(s.bot, Place(UID), role="admin", br=MAIN, db=s.db)
+        await home.show_main(s.bot, Place(UID), role="admin", br=MAIN, db=s.db, silent=True)
+        assert [m.disable_notification for m in s.tg.sent if m.__api_method__ == "sendMessage"] == [False, True]
+
+
 async def test_show_main_picks_the_row_by_the_word_of_the_route(sockdir, mains):
     async with entry(sockdir) as s:
         _dp(s)

@@ -49,9 +49,9 @@ TABLES: Final[dict[str, _Table]] = {
     "ui_nav_history": _Table("SELECT chat_id, message_id FROM ui_nav_history ORDER BY rowid",
                              "INSERT INTO ui_nav_history (chat_id, message_id) VALUES (?, ?)",
                              "DELETE FROM ui_nav_history", (int, int)),
-    "ui_content": _Table("SELECT chat_id, message_id FROM ui_content ORDER BY rowid",
-                         "INSERT INTO ui_content (chat_id, message_id) VALUES (?, ?)", "DELETE FROM ui_content",
-                         (int, int)),
+    "ui_content": _Table("SELECT chat_id, message_id, issued FROM ui_content ORDER BY rowid",
+                         "INSERT INTO ui_content (chat_id, message_id, issued) VALUES (?, ?, ?)",
+                         "DELETE FROM ui_content", (int, int, int)),
 }
 
 

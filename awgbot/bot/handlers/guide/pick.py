@@ -54,7 +54,7 @@ async def on_pick(cb: CallbackQuery, callback_data: GuideCB, state: FSMContext, 
         await read.refused(cb, e)
         return
     await state.clear()
-    await media.screen(cb, db, *shown)
+    await media.screen(cb, db, *shown, same=True)
     await cb.answer()
 
 
