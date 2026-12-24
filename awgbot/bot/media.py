@@ -5,7 +5,7 @@
 не меняет — и отвергнутая правка, и этот случай кончаются новым сообщением, а прежнее удаляется. Новое — раньше
 удаления: сорвалась отправка — человек остаётся с прежними кнопками, а не без меню.
 
-Живым меню становится присланное (`store.nav`), иначе следующее меню гасило бы удалённое, а это осталось бы с кнопками.
+Живым меню становится присланное (`store.nav`), иначе следующее меню убирало бы удалённое, а это осталось бы с кнопками.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, InputMediaPhoto, 
 from awgbot.bot import show
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db, content, nav
-from awgbot.bot.tg import pictures
+from awgbot.bot.tg import body, pictures
 from awgbot.bot.tg.pictures import Photo
 
 
@@ -33,8 +33,7 @@ async def screen(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMar
         if not (isinstance(pressed, Message) and pressed.photo):
             await show.edit_nav(cb, db, text, markup)
             return None
-        sent = await bot.send_message(place.chat, text, message_thread_id=place.thread, reply_markup=markup,
-                                      link_preview_options=show.NO_PREVIEW)
+        sent = await body.send(bot, place, text, markup)
         await _replace(bot, db, place, mid, sent)
         return None
     try:
@@ -52,17 +51,16 @@ async def screen(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMar
 
 
 async def _live(bot: Bot, db: Db, place: Place, mid: int, was: int | None = None) -> None:
-    """Живое меню — `mid`; прежнее, если это не оно и не `was` (его убирает вызывающий), гаснет."""
+    """Живое меню — `mid`; прежнее, если это не оно и не `was` (его убирает вызывающий), уходит."""
     prev = await db.run(nav.touch, place, mid)
     if prev is not None and prev not in (mid, was):
-        await show.sweep_keys(bot, db, place, prev)
-        await show.retire(bot, db, place.chat, prev)
+        await show.leave(bot, db, place, prev)
 
 
 async def _replace(bot: Bot, db: Db, place: Place, was: int, sent: Message) -> None:
     """Присланное — на место нажатого `was`: оно живое, нажатое удалено, а удалить нельзя — погашено."""
     await _live(bot, db, place, sent.message_id, was)
-    await show.drop(bot, place.chat, was)
+    await show.drop(bot, db, place.chat, was)
 
 
 async def album(message: Message, db: Db, photos: Sequence[Photo], caption: str) -> list[Message]:

@@ -25,6 +25,8 @@ from awgbot.render.textfmt import rich as blocks
 from tests5.bot import _chat
 from tests5.bot._msgs import CHAT, EXTEND, HIDE, MENU, OTHER, T0, UTC3, Rig, kb_json
 
+DOOR = blocks.para(blocks.go("cl-3", "a"))
+
 
 @pytest.fixture
 def rig(tmp_path, monkeypatch):
@@ -202,23 +204,14 @@ async def test_a_handler_edit_during_the_heal_edit_is_not_overwritten(rig, monke
 
     def meanwhile(m):
         out = real(m)
-        records.put(rig.db, CHAT, mid, "", "📋 Свои сайты", kb_json(MENU), [], "✅ Сайт добавлен", now=rig.now)
+        records.put(rig.db, CHAT, mid, "", DOOR, kb_json(MENU), [], now=rig.now)
         return out
     monkeypatch.setattr(rig.tg, "_editMessageReplyMarkup", meanwhile)
     with caplog.at_level(logging.INFO):
         await _night(rig)
     rec = rig.rec(mid)
-    assert rec.kb == kb_json(MENU) and rec.note == "✅ Сайт добавлен"
+    assert rec.kb == kb_json(MENU) and rec.html == DOOR
     assert "запись изменилась во время правки" in caplog.text
-
-
-async def test_a_link_edit_strips_the_note_too(rig):
-    key = rig.snap()
-    mid = await rig.send("📋 <b>Свои сайты</b>", MENU)
-    note = "⚠️ Не добавлено: r0.example " + rig.link(key, "и ещё 7")
-    records.put(rig.db, CHAT, mid, expiry.iso(T0), note + "\n\n📋 <b>Свои сайты</b>", None, [key], note, now=rig.now)
-    await _night(rig, datetime(2026, 11, 27, 0, 2, tzinfo=UTC3))
-    assert "list-snap-" not in rig.text(mid) and rig.rec(mid).note == "⚠️ Не добавлено: r0.example и ещё 7"
 
 
 # ── проход такта ──
@@ -301,7 +294,7 @@ async def test_a_second_429_leaves_the_rest_of_the_chat_for_later_and_other_chat
 
 async def test_the_tick_sweeps_records_idle_for_90_days(rig, caplog):
     mid = await rig.send("✅ Готово")
-    records.drop_note(rig.db, CHAT, mid, now=rig.now)
+    records.set_kb(rig.db, CHAT, mid, expiry.iso(T0), kb_json(HIDE), now=rig.now)
     with caplog.at_level(logging.INFO):
         await _night(rig, T0 + timedelta(days=91))
     assert rig.rec(mid) is None and "снято записей сообщений без дела: 1" in caplog.text

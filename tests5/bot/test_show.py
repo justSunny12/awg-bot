@@ -2,7 +2,7 @@
 
 Свойства: после любой последовательности показов, переходов и сообщений в чате ровно одно сообщение с
 кнопками, и это живое меню хранилища; «без изменений» — ни одной отправки; отказ правки — новым
-сообщением, и если правилось живое меню, следующее меню гасит именно новое; /start удаляет всю
+сообщением, и если правилось живое меню, следующее меню убирает именно новое; /start удаляет всю
 историю меню пачками по 100 с откатом на поштучное и живое меню вне истории; служебные убираются при возврате, кроме
 названного; приглашение, ставшее экраном, уборкой не сносится; удалённое живое меню забывается.
 
@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import random
-from datetime import timedelta
 
 import pytest
 from aiogram.fsm.context import FSMContext
@@ -22,10 +21,9 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from awgbot.bot import screens, show
 from awgbot.bot.keyboards import common as kb
-from awgbot.bot.lists import msgs as tracked
 from awgbot.bot.place import Place
-from awgbot.bot.store import content, msgs, nav, open_store
-from tests5.bot._chat import BOT_ID, NOT_MODIFIED, WHEN, telegram
+from awgbot.bot.store import content, nav, open_store
+from tests5.bot._chat import BOT_ID, NOT_MODIFIED, telegram
 
 CH = 7
 
@@ -84,8 +82,7 @@ async def test_edit_refused_sends_anew_and_new_becomes_live(chat, db):
     assert new != mid and tg.chats[CH][new]["text"] == "n"
     tg.calls.clear()
     await show.send_menu_to(bot, db, Place(CH), "next", menu("c"))
-    dims = [m for n, m in tg.calls if n == "editMessageReplyMarkup"]
-    assert [m.message_id for m in dims] == [new]
+    assert [m.message_id for n, m in tg.calls if n == "deleteMessage"] == [new]
     one_live(tg, db)
 
 
@@ -105,17 +102,17 @@ async def test_edit_other_bad_request_is_not_swallowed_as_not_modified(chat, db)
     tg.fail["editMessageText"] = ["Bad Request: message can't be edited"]
     await show.edit(tg.press(CH, mid), db, "n", menu("b"))
     assert nav.live(db, Place(CH)) != mid and "sendMessage" in tg.names()
-    one_live(tg, db)                                       # прежнее, оставшееся в чате, погашено
+    one_live(tg, db)
+    assert not tg.has(CH, mid)
 
 
-async def test_edit_nav_makes_pressed_message_live_and_dims_previous(chat, db):
+async def test_edit_nav_makes_pressed_message_live_and_deletes_previous(chat, db):
     bot, tg = chat
-    first = await live_menu(bot, tg, db, label="a")
+    first = tg.post(CH, "note", menu("a"))                 # уведомление с кнопкой
     second = await live_menu(bot, tg, db, label="b")
-    tg.chats[CH][first]["kb"] = menu("a")                  # старое меню с кнопками (до гашения)
     await show.edit_nav(tg.press(CH, first), db, "f", menu("f"))
     assert nav.live(db, Place(CH)) == first and tg.alive(CH) == [first]
-    assert tg.chats[CH][second]["kb"] is None
+    assert not tg.has(CH, second)
 
 
 async def test_edit_nav_on_live_menu_does_not_dim_it(chat, db):
@@ -129,22 +126,34 @@ async def test_edit_nav_on_live_menu_does_not_dim_it(chat, db):
 
 # ── показ новым ─────────────────────────────────────────────────────────
 
-async def test_send_menu_dims_previous_and_keep_is_left_alone(chat, db):
+async def test_send_menu_deletes_previous_after_the_new_one_and_keep_is_left_alone(chat, db):
     bot, tg = chat
     prev = await live_menu(bot, tg, db)
     msg = tg.says(CH)
+    tg.calls.clear()
     await show.send_menu(msg, db, "x", menu("x"))
-    assert tg.chats[CH][prev]["kb"] is None
+    assert not tg.has(CH, prev) and tg.names() == ["sendMessage", "deleteMessage"]
     one_live(tg, db)
     trace = nav.live(db, Place(CH))
     tg.calls.clear()
     await show.send_menu(msg, db, "y", menu("y"), keep=trace)
-    assert "editMessageReplyMarkup" not in tg.names()
+    assert tg.names() == ["sendMessage"] and tg.has(CH, trace)
 
 
-async def test_dim_failure_does_not_stop_the_new_menu(chat, db):
+async def test_a_new_menu_that_did_not_go_out_leaves_the_previous_one(chat, db):
+    bot, tg = chat
+    mid = await live_menu(bot, tg, db)
+    tg.fail["sendMessage"] = [ConnectionError("down")]
+    with pytest.raises(ConnectionError):
+        await show.send_menu_to(bot, db, Place(CH), "x", menu("x"))
+    one_live(tg, db)
+    assert nav.live(db, Place(CH)) == mid
+
+
+async def test_a_failure_to_delete_or_dim_does_not_stop_the_new_menu(chat, db):
     bot, tg = chat
     await live_menu(bot, tg, db)
+    tg.fail["deleteMessage"] = [ConnectionError("down")]
     tg.fail["editMessageReplyMarkup"] = [ConnectionError("down")]
     mid = await show.send_menu_to(bot, db, Place(CH), "x", menu("x"))
     assert nav.live(db, Place(CH)) == mid
@@ -194,7 +203,7 @@ async def test_purge_menus_deletes_the_live_menu_once(chat, db):
 async def test_purge_menus_falls_back_to_one_by_one(chat, db):
     bot, tg = chat
     ids = [await live_menu(bot, tg, db, label=str(i)) for i in range(3)]
-    del tg.chats[CH][ids[1]]
+    tg.calls.clear()
     tg.fail["deleteMessages"] = ["Bad Request: message to delete not found"]
     await show.purge_menus(bot, db, Place(CH))
     assert not any(tg.has(CH, i) for i in ids) and nav.live(db, Place(CH)) is None
@@ -233,13 +242,13 @@ async def test_cleanup_removes_tracked_except_keep_and_forgets_deleted_live(chat
     assert nav.live(db, Place(CH)) is None and content.pop(db, Place(CH)) == []
 
 
-async def test_a_new_menu_dims_an_open_prompt_and_leaves_it_for_cleanup(chat, db):
+async def test_a_new_menu_deletes_an_open_prompt_and_takes_it_off_the_books(chat, db):
     bot, tg = chat
     mid = await live_menu(bot, tg, db)
     await show.ask_here(tg.press(CH, mid), db, state(), "prompt", "dev", 5)
     new = await show.send_menu_to(bot, db, Place(CH), "main", menu("m"))
-    assert tg.has(CH, mid) and tg.chats[CH][mid]["kb"] is None
-    assert nav.live(db, Place(CH)) == new and content.pop(db, Place(CH)) == [mid]
+    assert not tg.has(CH, mid)
+    assert nav.live(db, Place(CH)) == new and content.pop(db, Place(CH)) == []
     one_live(tg, db)
 
 
@@ -253,14 +262,13 @@ async def test_a_new_menu_deletes_a_live_issued_key(chat, db):
     one_live(tg, db)
 
 
-async def test_a_new_menu_dims_a_live_finisher_without_a_key(chat, db):
+async def test_a_new_menu_deletes_a_live_finisher_without_a_key(chat, db):
     bot, tg = chat
     await live_menu(bot, tg, db)
     msg = tg.says(CH)
     fin = await show.content_out(msg, db, lambda: msg.answer("fin", reply_markup=menu("f")))
     await show.send_menu_to(bot, db, Place(CH), "main", menu("m"))
-    assert tg.has(CH, fin.message_id) and tg.chats[CH][fin.message_id]["kb"] is None
-    assert content.pop(db, Place(CH)) == [fin.message_id]
+    assert not tg.has(CH, fin.message_id) and content.pop(db, Place(CH)) == []
 
 
 async def test_prompt_that_became_a_screen_survives_cleanup(chat, db):
@@ -286,11 +294,11 @@ async def test_ask_here_prompt_is_cleaned_with_the_input(chat, db):
     assert not tg.has(CH, mid) and not tg.has(CH, typed.message_id) and nav.live(db, Place(CH)) is None
 
 
-async def test_show_parts_new_sends_and_dims(chat, db):
+async def test_show_parts_new_sends_and_deletes(chat, db):
     bot, tg = chat
     mid = await live_menu(bot, tg, db)
     await show.show_parts(tg.says(CH), db, "s", menu("s"), new=True)
-    assert nav.live(db, Place(CH)) != mid and tg.chats[CH][mid]["kb"] is None
+    assert nav.live(db, Place(CH)) != mid and not tg.has(CH, mid)
     one_live(tg, db)
 
 
@@ -357,7 +365,6 @@ async def test_back_to_context_cleans_and_draws_context_or_main(chat, db):
     # итог клеит показ, сборщику экрана он не передаётся
     assert not tg.has(CH, typed.message_id) and calls == [("dev", 4, None)]
     assert tg.chats[CH][nav.live(db, Place(CH))]["text"] == "ok\n\ndev"
-    assert msgs.get(db, CH, nav.live(db, Place(CH))).note == "ok"                           # type: ignore[union-attr]
     await show.back_to_context(tg.says(CH), db, {"ctx_kind": "gone"})
     assert calls[-2:] == [("gone", 0, None), ("main", 0, None)]
     assert tg.chats[CH][nav.live(db, Place(CH))]["text"] == "main"
@@ -377,7 +384,7 @@ async def test_content_finisher_is_live_and_tracked(chat, db):
     prev = await live_menu(bot, tg, db)
     await show.content_finisher(tg.says(CH), db, "done", "admin")
     fin = nav.live(db, Place(CH))
-    assert fin != prev and tg.chats[CH][fin]["kb"] == kb.to_menu() and tg.chats[CH][prev]["kb"] is None
+    assert fin != prev and tg.chats[CH][fin]["kb"] == kb.to_menu() and not tg.has(CH, prev)
     assert content.pop(db, Place(CH)) == [fin]
     assert fin not in nav.pop_history(db, Place(CH))
 
@@ -462,55 +469,3 @@ async def test_exactly_one_live_menu_after_any_sequence(chat, db, seed):
 
 def test_not_modified_marker_matches_telegram_wording():
     assert show.NOT_MODIFIED in NOT_MODIFIED
-
-
-# ── итог первой строкой ─────────────────────────────────────────────────
-
-@pytest.fixture
-def clock(monkeypatch):
-    monkeypatch.setattr(tracked, "utc_now", lambda: WHEN + timedelta(hours=1))
-
-
-def note_of(db, mid):
-    rec = msgs.get(db, CH, mid)
-    return rec.note if rec is not None else ""
-
-
-async def test_the_note_is_in_the_record_exactly_of_the_message_it_heads(chat, db, clock):
-    bot, tg = chat
-    old = await show.send_menu_to(bot, db, Place(CH), "m", menu(), note="✅ ok")
-    assert tg.chats[CH][old]["text"] == "✅ ok\n\nm" and note_of(db, old) == "✅ ok"
-    new = await show.send_menu_to(bot, db, Place(CH), "n", menu("b"))
-    assert tg.chats[CH][old]["text"] == "✅ ok" and note_of(db, old) == "" and note_of(db, new) == ""
-    assert [m for m in tg.alive(CH) if tg.chats[CH][m]["kb"].inline_keyboard[0][0].callback_data != "hd"] == [new]
-
-
-async def test_start_drops_the_notes_of_all_deleted_menus_and_of_the_live_one_outside_history(chat, db, clock):
-    bot, tg = chat
-    ids = [await live_menu(bot, tg, db, f"m{i}", f"l{i}") for i in range(3)]
-    outside = tg.post(CH, "fin", menu("f"))
-    await db.run(nav.set_live, Place(CH), outside)
-    for mid in [*ids, outside]:
-        await db.run(msgs.put, CH, mid, "2026-11-01T00:00:00+00:00", "x", None, [], "✅ ok", now=WHEN)
-    tg.fail["deleteMessages"] = [RuntimeError("DUMMY")]
-    tg.rules.append(("deleteMessage", ids[0], "Bad Request: message can't be deleted"))
-    await show.purge_menus(bot, db, Place(CH))
-    assert all(note_of(db, m) == "" for m in [*ids, outside])
-    assert tg.has(CH, ids[0])                                    # Telegram не дал удалить — итога всё равно нет
-
-
-async def test_a_deleted_live_menu_loses_its_note(chat, db, clock):
-    bot, tg = chat
-    mid = await show.send_menu_to(bot, db, Place(CH), "m", menu(), note="✅ ok")
-    await show.forget_nav_if(db, Place(CH), mid)
-    assert nav.live(db, Place(CH)) is None and note_of(db, mid) == ""
-
-
-async def test_show_parts_and_edit_nav_put_the_note_after_telegram_answers(chat, db, clock):
-    bot, tg = chat
-    mid = await live_menu(bot, tg, db)
-    await show.show_parts(tg.says(CH, "/start x"), db, "card", menu("c"), note="✅ a")
-    assert tg.chats[CH][mid]["text"] == "✅ a\n\ncard" and note_of(db, mid) == "✅ a"
-    await show.edit_nav(tg.press(CH, mid), db, "card2", menu("d"), note="✅ b")
-    assert tg.chats[CH][mid]["text"] == "✅ b\n\ncard2" and note_of(db, mid) == "✅ b"
-

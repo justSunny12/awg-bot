@@ -30,7 +30,6 @@ _ENTITY = re.compile(r'&(?:lt|gt|amp|quot|#\d+|#x[0-9a-fA-F]+);')
 _START = re.compile(rf'href="https://t\.me/{BOT_USERNAME}\?start=([^"]*)"')
 # меню чата снимка погашено целиком (номер — по ленте); у строк чужого чата хвост « → чат …» — их номера из
 # другой нумерации и с итогами чата снимка не сверяются
-_MARKUP_OFF = re.compile(r"^- markup off #(\d+)$")
 _PAYLOAD = re.compile(r'[A-Za-z0-9_-]{1,64}')
 
 
@@ -147,8 +146,7 @@ def _layout(where: str, markup: InlineKeyboardMarkup, allowed_long: set[str]) ->
 
 def listmsg_problems(shot_id: str, rec: Record) -> list[str]:
     """Сообщение со ссылкой на снимок списка (`list-snap-`) несёт «Скрыть» или оно — живое меню: ссылка без
-    способа убрать сообщение висит до смерти снимка. Меню с итогом (у записи есть итог) не гаснет в
-    «- markup off» — оно становится следом из одного итога."""
+    способа убрать сообщение висит до смерти снимка."""
     out = []
     for c in rec.calls:
         if c.body and "list-snap-" in c.body and not c.head.startswith("~"):
@@ -156,10 +154,6 @@ def listmsg_problems(shot_id: str, rec: Record) -> list[str]:
                        if isinstance(c.markup, InlineKeyboardMarkup) else [])
             if not buttons:
                 out.append(f"{shot_id} {c.head}: ссылка на снимок без «Скрыть» и не на живом меню")
-    for c in rec.everything:
-        m = _MARKUP_OFF.match(c.head)
-        if m and int(m.group(1)) in rec.notes:
-            out.append(f"{shot_id} {c.head}: меню с итогом погашено целиком, а не следом из итога")
     return out
 
 

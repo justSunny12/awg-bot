@@ -136,7 +136,7 @@ async def preview(message: Message, state: FSMContext, db: Db, data: dict[str, A
                 album = [said.message_id]
                 block = "\n\n".join([*notes, await _block(data, got, picked, ext, True, shown) or ""])
             out = await show.content_out(message, db, lambda: message.answer(
-                block, reply_markup=kb.preview(), link_preview_options=show.NO_PREVIEW), dim_after=True)
+                block, reply_markup=kb.preview(), link_preview_options=show.NO_PREVIEW))
             await state.update_data({common.SHOWN: [*album, out.message_id]})
         except TelegramBadRequest as e:
             # отказ — ответом на черновик: тот же текст провалил бы и рассылку

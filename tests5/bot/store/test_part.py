@@ -153,8 +153,8 @@ def test_the_sent_log_the_restart_promise_zone_display_and_snapshots_stay_out(db
     with db.tx() as cur:
         cur.execute("INSERT INTO ui_snap (key, chat_id, at, exp, seq, title, n, rows, back) "
                     "VALUES ('snapDUMMY', 77, ?, ?, 1, 'DUMMY-title', 0, '[]', '')", (AT, AT))
-        cur.execute("INSERT INTO ui_msg (chat_id, message_id, sent, kb, keys, html, note, cap, upd) "
-                    "VALUES (77, 900, ?, '', '[]', 'DUMMY-html', '', 0, ?)", (AT, AT))
+        cur.execute("INSERT INTO ui_msg (chat_id, message_id, sent, kb, keys, html, cap, upd) "
+                    "VALUES (77, 900, ?, '', '[]', 'DUMMY-html', 0, ?)", (AT, AT))
     data = part.export(db, BOT)
     doc = json.loads(data)
     assert set(doc) == {"kind", "bot", "tables"} and doc["bot"] == BOT

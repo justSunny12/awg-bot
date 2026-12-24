@@ -20,6 +20,7 @@ from awgbot.bot.lists.msgs.watch import Watch
 from awgbot.bot.place import Place
 from awgbot.bot.store import content, msgs, nav
 from awgbot.bot.tg import send as tg_send
+from awgbot.render.textfmt import rich
 from tests5.bot import _live
 from tests5.bot._chat import CANT_EDIT, WHEN, telegram
 from tests5.bot._live import db  # noqa: F401 — фикстура
@@ -105,14 +106,13 @@ async def test_a_failed_send_leaves_the_pressed_menu_with_its_buttons(chat, db):
     assert tg.alive(CH) == [mid] and nav.live(db, HERE) == mid
 
 
-async def test_a_press_under_an_earlier_message_dims_the_live_menu_of_the_chat(chat, db):
+async def test_a_press_under_an_earlier_message_deletes_the_live_menu_of_the_chat(chat, db):
     bot, tg = chat
     old = await _menu(bot, db)
-    tg.chats[CH][old]["kb"] = KB
     live = tg.post(CH, "other", KB)
     nav.touch(db, HERE, live)
     await media.screen(tg.press(CH, old), db, "step", KB, "f")
-    assert nav.live(db, HERE) == old and tg.alive(CH) == [old]
+    assert nav.live(db, HERE) == old and tg.alive(CH) == [old] and not tg.has(CH, live)
 
 
 async def test_the_screen_that_comes_anew_stays_in_the_tab_of_the_press(chat, db):
@@ -155,14 +155,13 @@ async def test_pictures_telegram_refused_are_an_outcome_not_an_exception():
 # ── учёт ─────────────────────────────────────────────────────────────────────
 
 async def test_the_record_of_a_text_turned_into_a_picture_follows_it(chat, db):
-    """Итог меню, ставшего картинкой, следом больше не станет; запись с «Скрыть» правится дальше как подпись."""
+    """Запись меню, ставшего картинкой: текста с кнопками в нём больше нет; с «Скрыть» — правится дальше как подпись."""
     bot, tg = chat
     bot.session.middleware(Watch(db, spawn=lambda c: c.close(), now=lambda: WHEN))
-    noted = await show.send_menu_to(bot, db, HERE, "menu", KB, note="done")
-    assert (msgs.get(db, CH, noted) or pytest.fail("итог не записан")).note
+    noted = await show.send_menu_to(bot, db, HERE, rich.para(rich.go("cl-3", "a")), KB)
+    assert msgs.get(db, CH, noted) is not None
     await media.screen(tg.press(CH, noted), db, "step", KB, "f")
-    left = msgs.get(db, CH, noted)
-    assert left is None or not left.note
+    assert msgs.get(db, CH, noted) is None
     await media.screen(tg.press(CH, noted), db, "kept", hide_only(), "g")
     rec = msgs.get(db, CH, noted)
     assert rec is not None and rec.cap, "гашение и правка пойдут текстом, а его у картинки нет"

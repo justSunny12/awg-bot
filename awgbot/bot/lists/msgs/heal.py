@@ -38,6 +38,7 @@ from aiogram.types import LinkPreviewOptions
 from awgbot.bot.store import Db, msgs, snaps
 from awgbot.bot.tg import pace as tg_pace
 from awgbot.bot.tg import rich
+from awgbot.render.textfmt import rich as rich_text
 
 from . import OWN, Spawn, scan
 from .hide import on_hidden
@@ -81,7 +82,7 @@ async def _edit(bot: Bot, rec: msgs.Due, html2: str, kb2: str, text_changes: boo
     markup = scan.markup_from(kb2)
     if text_changes and rec.cap:
         await bot.edit_message_caption(chat_id=rec.chat, message_id=rec.mid, caption=html2, reply_markup=markup)
-    elif text_changes and scan.is_rich(rec.html):               # по тексту до правки: снятая ссылка могла быть последней кнопкой
+    elif text_changes and rich_text.is_page(rec.html):               # по тексту до правки: снятая ссылка могла быть последней кнопкой
         await rich.edit(bot, rec.chat, rec.mid, html2, markup)
     elif text_changes:
         await bot.edit_message_text(text=html2, chat_id=rec.chat, message_id=rec.mid, reply_markup=markup,
@@ -180,12 +181,10 @@ async def heal_one(bot: Bot, db: Db, chat: int, mid: int, *, now: datetime, tz: 
 async def _settle(db: Db, rec: msgs.Due, html2: str, kb2: str, now: datetime) -> None:
     """Запись — по новому виду сообщения (посредник при «not modified» ответа не видел)."""
     chat, mid, dead = rec.chat, rec.mid, list(rec.dead)
-    # итог живого меню тоже без мёртвых ссылок — иначе след вернул бы их в чат
-    note = scan.strip(rec.note, dead) if dead and rec.note else None
     # сверка с прочитанным и запись — одной транзакцией: обработчик поправил то же сообщение, пока шла правка
     # (его запись новее), или запись снята (удаление, «Скрыть», «not found» у его правки) — не писать
     if not await db.run(msgs.settle, chat, mid, rec, rec.sent, html2, kb2,
-                        [k for k in scan.keys(html2) if k not in dead], note, now=now):
+                        [k for k in scan.keys(html2) if k not in dead], now=now):
         log.info("lists: сообщение %d чата %d — запись изменилась во время правки, оставлена", mid, chat)
         return
     if dead:

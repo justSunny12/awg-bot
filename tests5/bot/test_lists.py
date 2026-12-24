@@ -255,8 +255,8 @@ async def test_open_link_with_the_mark_sends_a_new_message_below(db):
     cmd = tg.says(CH, "/start list-lnkn-n")
     assert await lists.open_link(cmd, db, Link(kind="lnkn", new=True), role="admin", br=MAIN) is True
     fresh = await db.run(nav.live, Place(CH))
-    assert fresh not in (None, live) and tg.chats[CH][live]["text"] == "menu"
-    assert tg.alive(CH) == [fresh], "прежнее меню не погасло"
+    assert fresh not in (None, live) and not tg.has(CH, live)
+    assert tg.alive(CH) == [fresh], "прежнее меню не ушло"
 
 
 @pytest.mark.parametrize("branch, roles, role, br", [("other", ("admin",), "admin", MAIN),

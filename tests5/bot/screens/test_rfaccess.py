@@ -230,7 +230,7 @@ CLIENT = (
     _c("cl.snap.sites.report", (text(BAD),), SITES3, "40 неадресов — «и ещё 35» ссылкой", *TO_SNAP[:-1]),
     _c("cl.snap.sites.open", (SNAP,), SITES3, "снимок отказов у пользователя", *TO_SNAP),
     _c("cl.snap.trace.sites", (start("list-snap-snapkey001-n"),), SITES3,
-       "итог «➕ Сайт» — по ссылке «-n» следом из итога и «Скрыть»", *TO_SNAP),
+       "итог «➕ Сайт» — снимок по ссылке «-n» новым меню, прежнее удалено", *TO_SNAP),
     _c("cl.snap.sites.back", (SITES,), SITES3, "«⬅️ Назад» — «📋 Свои сайты»", *TO_SNAP, SNAP),
 )
 
@@ -245,7 +245,7 @@ GUEST = (
        MAIN, PANEL),
     _g("gst.snap.sites.report", (text(BAD),), artem(), "гость: 40 неадресов — «и ещё 35» ссылкой", *TO_SNAP[:-1]),
     _g("gst.snap.trace.sites", (start("list-snap-snapkey001-n"),), artem(),
-       "гость: итог «➕ Сайт» — по ссылке «-n» следом из итога и «Скрыть»", *TO_SNAP),
+       "гость: итог «➕ Сайт» — снимок по ссылке «-n» новым меню, прежнее удалено", *TO_SNAP),
     _g("gst.snap.sites.open", (SNAP,), artem(), "гость: снимок отказов", *TO_SNAP),
 )
 
@@ -294,7 +294,7 @@ ADMINS = (
     _a("adm.snap.sites.p2", (press("pg|ls_snap|0|1|ls:snap:0:snapkey001:0"),), KS3, "снимок отказов, стр. 2",
        *KS_SNAP, SNAP),
     _a("adm.snap.trace.sites", (start(lambda: f"cl-{IDS['me']}-n"),), KS3,
-       "итог «➕ Сайт» над «📋 Свои сайты» — при новом меню ниже следом из итога и «Скрыть»", *KS_SNAP),
+       "итог «➕ Сайт» над «📋 Свои сайты» — при новом меню ниже удаляется", *KS_SNAP),
     _a("adm.snap.sites.back", (SITES,), KS3, "«⬅️ Назад» — «📋 Свои сайты» профиля", *KS_SNAP, SNAP),
     _a("adm.snap.sites.failed", (text(BAD),), KS3, "снимок не записан — итог тот же, «и ещё 35» текстом",
        *KS_SNAP[:-1]),

@@ -79,7 +79,7 @@ async def test_a_stale_button_deletes_the_issued_qr(sockdir, mains):
         await _gone(s, QR)
 
 
-async def test_a_stale_button_dims_an_open_prompt_as_before(sockdir, mains):
+async def test_a_stale_button_deletes_an_open_prompt(sockdir, mains):
     async with entry(sockdir, me()) as s:
         await section(s, [device(PHONE)])
         dp = _real(s)
@@ -89,8 +89,8 @@ async def test_a_stale_button_dims_an_open_prompt_as_before(sockdir, mains):
         s.tg.sent.clear()
         await dp.feed_update(s.bot, s.presses(UID, "zz:old", mid=OTHER))
         assert [m.text for m in sent(s, "sendMessage")] == ["main admin"]
-        assert prompt in _dimmed(s) and prompt not in _deleted(s)
-        assert await s.db.run(content.pop, Place(UID)) == [prompt]
+        assert prompt in _deleted(s) and prompt not in _dimmed(s)
+        assert await s.db.run(content.pop, Place(UID)) == []
 
 
 async def test_an_issue_from_another_message_deletes_the_earlier_qr(sockdir):

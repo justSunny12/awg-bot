@@ -9,7 +9,7 @@ import pytest
 from aiogram.exceptions import TelegramBadRequest
 
 from awgbot.bot.place import Place
-from awgbot.bot.tg import rich
+from awgbot.bot.tg import body, rich
 from awgbot.render.textfmt import rich as blocks
 from tests5.bot import _chat
 from tests5.bot._msgs import CHAT, MENU
@@ -47,3 +47,27 @@ async def test_a_refusal_goes_up_as_it_is():
     mid = (await rich.send(bot, Place(CHAT), BODY, MENU)).message_id
     with pytest.raises(TelegramBadRequest, match="not modified"):
         await rich.edit(bot, CHAT, mid, BODY, MENU)
+
+
+# ── вид узнаётся по телу (`tg/body`) ─────────────────────────────────────────
+PLAIN = "a\n<b>b</b>"
+
+
+@pytest.mark.parametrize("html, rich_kind", [(BODY, True), (PLAIN, False)])
+async def test_a_body_goes_out_in_its_own_kind(html, rich_kind):
+    bot, tg = _chat.telegram()
+    sent = await body.send(bot, Place(CHAT, 9), html, MENU, silent=True)
+    (name, m), = tg.calls
+    assert name == ("sendRichMessage" if rich_kind else "sendMessage")
+    assert (m.chat_id, m.message_thread_id, m.reply_markup, m.disable_notification) == (CHAT, 9, MENU, True)
+    assert rich_kind or m.link_preview_options.is_disabled
+    assert tg.chats[CHAT][sent.message_id]["text"] == html
+
+
+@pytest.mark.parametrize("was, now", [(BODY, PLAIN), (PLAIN, BODY), (PLAIN, "c"), (BODY, blocks.para("c"))])
+async def test_an_edit_changes_the_kind_with_the_body(was, now):
+    bot, tg = _chat.telegram()
+    mid = (await body.send(bot, Place(CHAT), was, None)).message_id
+    await body.edit(bot, CHAT, mid, now, MENU)
+    left = tg.chats[CHAT][mid]
+    assert (left["text"], left["rich"], left["kb"]) == (now, now.startswith("<"), MENU)

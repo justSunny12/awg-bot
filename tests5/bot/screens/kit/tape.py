@@ -53,7 +53,6 @@ class Record:
     action: str
     calls: list[Call] = field(default_factory=list)
     everything: list[Call] = field(default_factory=list)
-    notes: dict[int, str] = field(default_factory=dict)   # итоги записей сообщений чата снимка
 
 
 class UnknownMethod(AssertionError):

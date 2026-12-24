@@ -58,7 +58,7 @@ async def on_device(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContex
     bot, place, mid = show.origin(cb)
     # шаг — раньше удаления списка: сорвалась отправка — человек остаётся со списком
     await show.send_menu_to(bot, db, place, *parts(d, route.CONNECT, guest=held), keep=mid)
-    await show.drop(bot, place.chat, mid)
+    await show.drop(bot, db, place.chat, mid)
     await cb.answer()
 
 

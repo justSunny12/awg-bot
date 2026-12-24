@@ -172,8 +172,7 @@
 ### adm.link.dev.missing — устройства нет — главная
 > /start dev-99
 - delete #1
-- markup off #2
-+ send #3
++ send #2
 🛠 <b>AWG</b> 🟢 работает
 
 📈 Метрики: ещё нет замера
@@ -189,6 +188,7 @@
   [👥 Профили | m:clients] [➕ Профиль | m:add_client]
   [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
   [⚙️ Настройки | set:root:open::]
+- delete #3
 
 ### adm.dev.name — имя устройства: приглашение
 > press d:edit_name:3
@@ -202,8 +202,7 @@
 ### adm.dev.name.done — имя устройства: итог
 > text «Телефон Ксюши»
 - delete #2
-- delete #1
-+ send #3
+= edit #1
 ✅ Имя устройства: Телефон → Телефон Ксюши
 
 📱 <b>Телефон Ксюши</b> · <code>10.8.1.4</code> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
@@ -251,8 +250,7 @@
 ### adm.dev.limit.other.done — лимит своим числом
 > text «30»
 - delete #2
-- delete #1
-+ send #3
+= edit #1
 ✅ Лимит трафика: ∞ → 30 ГБ
 
 📱 <b>Телефон</b> · <code>10.8.1.4</code> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
@@ -471,8 +469,7 @@ VPN на устройстве перестанет работать; добав�
 ### adm.cl.add_device.done — устройство профилю: итог в карточке
 > text «Планшет»
 - delete #2
-- delete #1
-+ send #3
+= edit #1
 ✅ Устройство «Планшет» создано для профиля <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
 
 👤 <a href="tg://user?id=2001">Ксюша</a> 🟢 онлайн
@@ -529,8 +526,7 @@ VPN на устройстве перестанет работать; добав�
 ### adm.cl.add_device.race — устройство профилю: слот заняли, пока вводилось имя
 > text «Планшет»
 - delete #2
-- delete #1
-+ send #3
+= edit #1
 ⚠️ Достигнут лимит устройств, пока ты вводил имя: подними лимит в «✏️ Изменить» или удали лишнее
 
 👤 <a href="tg://user?id=2001">Ксюша</a> 🟢 онлайн

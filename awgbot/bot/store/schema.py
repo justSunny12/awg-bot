@@ -32,7 +32,7 @@ DDL: tuple[str, ...] = (
     # записи сообщений: `kb` — JSON клавиатуры ('' — нет), `keys` — JSON-список ключей снимков, `cap` — текст
     # записи — подпись
     "CREATE TABLE IF NOT EXISTS ui_msg (chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, "
-    "sent TEXT NOT NULL, kb TEXT NOT NULL, keys TEXT NOT NULL, html TEXT NOT NULL, note TEXT NOT NULL, "
+    "sent TEXT NOT NULL, kb TEXT NOT NULL, keys TEXT NOT NULL, html TEXT NOT NULL, "
     "cap INTEGER NOT NULL, upd TEXT NOT NULL, PRIMARY KEY (chat_id, message_id))",
     # журнал «отправлено, исход не назван»: строки очереди событий агента, ушедшие в Telegram до подтверждения, —
     # по паре (строка, чат): у строки с несколькими адресами каждый чат получает её один раз; текстов нет — номер

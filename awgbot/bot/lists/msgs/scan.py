@@ -21,7 +21,6 @@ from awgbot.render.textfmt import rich
 
 SNAP = "snap"                   # вид экрана «весь список» для снимка события
 
-_BUTTON = "<tg-button "         # кнопка в тексте: бывает только в богатом сообщении
 _LINK = re.compile(r'<(?:a href="https://t\.me/[A-Za-z0-9_]+\?start=|tg-button type="callback_data" style="link" data="'
                    + re.escape(rich.GO) + ")" + re.escape(links.build(SNAP))
                    + r"-(?P<key>[a-z0-9]{%d})(?:-n)?\">(?P<label>.*?)</(?:a|tg-button)>" % snaps.KEY_LEN, re.S)
@@ -35,11 +34,6 @@ def keys(html: str | None) -> list[str]:
         if k not in out:
             out.append(k)
     return out
-
-
-def is_rich(html: str | None) -> bool:
-    """Текст записи со ссылкой на снимок — тело богатого сообщения: его ссылка — кнопка в тексте."""
-    return _BUTTON in (html or "")
 
 
 def strip(html: str | None, dead: Iterable[str] | None) -> str:
@@ -101,4 +95,4 @@ def has_action(kb: str | None) -> bool:
     return msgs.kb_has_action(kb)
 
 
-__all__ = ["SNAP", "has_action", "has_hide", "is_rich", "kb_json", "keys", "markup_from", "strip", "without_hide"]
+__all__ = ["SNAP", "has_action", "has_hide", "kb_json", "keys", "markup_from", "strip", "without_hide"]

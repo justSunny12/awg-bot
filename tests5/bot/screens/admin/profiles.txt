@@ -201,8 +201,7 @@
 ### adm.cl.name.done — имя профиля: итог
 > text «Ксения»
 - delete #2
-- delete #1
-+ send #3
+= edit #1
 ✅ Имя профиля: Ксюша → Ксения
 
 ✏️ <b>Ксения</b> — изменить
@@ -264,13 +263,8 @@
 
 ### adm.cl.limit.other.done — лимит устройств своим числом
 > text «7»
-+ send #1 → чат tg 2001
-Лимит устройств изменён: 3 → 7
-  [💳 Подписка | nt:sub:0]
-  [Скрыть | hd]
 - delete #2
-- delete #1
-+ send #3
+= edit #1
 ✅ Лимит устройств: 3 → 7
 
 ✏️ <b>Ксюша</b> — изменить
@@ -279,6 +273,10 @@
   [✏️ Устройства | c:edit_limit:3] [✏️ Трафик | c:edit_traffic:3]
   [🗑 Удалить профиль | c:delete:3]
   [⬅️ Назад | c:open:3]
++ send #1 → чат tg 2001
+Лимит устройств изменён: 3 → 7
+  [💳 Подписка | nt:sub:0]
+  [Скрыть | hd]
 
 ### adm.cl.traffic — лимит трафика: пресеты
 > press c:edit_traffic:3
@@ -705,15 +703,10 @@ https://t.me/test_bot?start=CTEST0000004
 
 ### adm.cl.period.done — период: итог
 > text «15.10.2027»
-+ send #1 → чат tg 2001
-Срок подписки изменён: до 15.10.27
-  [💳 Подписка | nt:sub:0]
-  [Скрыть | hd]
 - delete #2
 - delete #3
 - delete #4
-- delete #1
-+ send #5
+= edit #1
 ✅ Период: с 15.09 12:00 (UTC+5) до 15.10.27
 
 ✏️ <b>Ксюша</b> — изменить
@@ -722,18 +715,17 @@ https://t.me/test_bot?start=CTEST0000004
   [✏️ Устройства | c:edit_limit:3] [✏️ Трафик | c:edit_traffic:3]
   [🗑 Удалить профиль | c:delete:3]
   [⬅️ Назад | c:open:3]
++ send #1 → чат tg 2001
+Срок подписки изменён: до 15.10.27
+  [💳 Подписка | nt:sub:0]
+  [Скрыть | hd]
 
 ### adm.cl.period.forever — период: бессрочно
 > text «0»
-+ send #1 → чат tg 2001
-Срок подписки изменён: подписка бессрочная
-  [💳 Подписка | nt:sub:0]
-  [Скрыть | hd]
 - delete #2
 - delete #3
 - delete #4
-- delete #1
-+ send #5
+= edit #1
 ✅ Период: с 15.09 12:00 (UTC+5), бессрочно
 
 ✏️ <b>Ксюша</b> — изменить
@@ -742,6 +734,10 @@ https://t.me/test_bot?start=CTEST0000004
   [✏️ Устройства | c:edit_limit:3] [✏️ Трафик | c:edit_traffic:3]
   [🗑 Удалить профиль | c:delete:3]
   [⬅️ Назад | c:open:3]
++ send #1 → чат tg 2001
+Срок подписки изменён: подписка бессрочная
+  [💳 Подписка | nt:sub:0]
+  [Скрыть | hd]
 
 ### adm.new.traffic — новый профиль: трафик
 > press ps:new_devs:0:3
@@ -1128,7 +1124,6 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.new.stale — срок нового профиля без диалога — главная
 > press p:month:create:0:1
 ~! Диалог устарел — открой создание профиля заново
-- markup off #1
 + send #2
 🛠 <b>pi</b> 🟢 работает · 3 дн
 
@@ -1149,6 +1144,7 @@ https://t.me/test_bot?start=CTEST0000004
   [👥 Профили | m:clients] [➕ Профиль | m:add_client]
   [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
   [⚙️ Настройки | set:root:open::]
+- delete #1
 
 ### adm.link.cl.admin — ссылка на карточку своего профиля — главная
 > /start cl-2
@@ -1220,13 +1216,8 @@ https://t.me/test_bot?start=CTEST0000004
 
 ### adm.cl.traffic.other.done — лимит трафика своим числом — итог в «✏️ Изменить»
 > text «70»
-+ send #1 → чат tg 2001
-Лимит трафика изменён: 50 → 70 ГБ в месяц
-  [💳 Подписка | nt:sub:0]
-  [Скрыть | hd]
 - delete #2
-- delete #1
-+ send #3
+= edit #1
 ✅ Лимит трафика: 50 → 70 ГБ в месяц
 
 ✏️ <b>Ксюша</b> — изменить
@@ -1235,6 +1226,10 @@ https://t.me/test_bot?start=CTEST0000004
   [✏️ Устройства | c:edit_limit:3] [✏️ Трафик | c:edit_traffic:3]
   [🗑 Удалить профиль | c:delete:3]
   [⬅️ Назад | c:open:3]
++ send #1 → чат tg 2001
+Лимит трафика изменён: 50 → 70 ГБ в месяц
+  [💳 Подписка | nt:sub:0]
+  [Скрыть | hd]
 
 ### adm.cl.extend.keep_on — продление: тумблер остатка включён обратно
 > press p:keep_tgl:extend:3:1
@@ -1365,7 +1360,6 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.link.cl.new — /start cl-N-n из уведомления — новым сообщением, прежнее меню погашено
 > /start cl-3-n
 - delete #3
-- markup off #2
 + send #4
 👤 <a href="tg://user?id=2001">Ксюша</a> 🟢 онлайн
 
@@ -1379,6 +1373,7 @@ https://t.me/test_bot?start=CTEST0000004
   [🟢 Телефон | d:open:3]
   [🔴 Ноутбук | d:open:4]
   [➕ Устройство | c:add_device:3] [⬅️ Назад | m:clients]
+- delete #2
 
 ### adm.paged.expiring.1 — истекает один — без листания
 > press m:expiring

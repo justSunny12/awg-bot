@@ -26,7 +26,7 @@ from typing import AsyncIterator, Awaitable, Callable, Sequence
 import pytest
 
 from awgbot.bot.place import Place
-from awgbot.bot.store import Db, msgs, nav
+from awgbot.bot.store import Db, nav
 from awgbot.render import chat as chat_words
 from tests5.kit import FakeClock
 
@@ -154,12 +154,6 @@ def problems(shot: Shot, rec: Record) -> list[str]:
     return out
 
 
-def notes_of(tape: Tape, db: Db, chat: int) -> dict[int, str]:
-    """Итоги записей сообщений чата снимка в конце — номерами ленты: по ним сторож видит меню с итогом,
-    погашенное целиком."""
-    return {tape.number(chat, r.mid): r.note for r in msgs.all(db, chat) if r.note}
-
-
 def _content(db: Db, chat: int) -> list[int]:
     """Служебные сообщения диалога, учтённые ботом, — в порядке выдачи (чтение, без снятия)."""
     with db.read() as cur:
@@ -215,7 +209,6 @@ async def run(shot: Shot, s: Stand) -> Record:
     for kind, arg in shot.steps:
         await _step(s, tape, shot.me, kind, arg)
     rec = tape.record()
-    rec.notes = notes_of(tape, s.bot.db, shot.me)
     found = problems(shot, rec)
     assert not found, "\n".join(found)
     return rec
@@ -226,5 +219,5 @@ async def take(shot: Shot, s: Stand) -> str:
     return serialize(shot.id, shot.title, await run(shot, s))
 
 
-__all__ = ["Arg", "OTHER", "PEERS", "Shot", "Stand", "Step", "WorldFn", "ZONE_LABELS", "elsewhere", "known_of", "notes_of", "press",
+__all__ = ["Arg", "OTHER", "PEERS", "Shot", "Stand", "Step", "WorldFn", "ZONE_LABELS", "elsewhere", "known_of", "press",
            "problems", "run", "stand", "start", "take", "text"]

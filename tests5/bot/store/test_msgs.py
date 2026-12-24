@@ -11,6 +11,7 @@ import pytest
 
 from awgbot.bot.callbacks import HideCB, HideKeepCB
 from awgbot.bot.store import expiry, msgs, open_store, snaps
+from awgbot.render.textfmt import rich
 
 UTC3 = timezone(timedelta(hours=3))
 NOW = datetime(2026, 11, 5, 14, 5, tzinfo=UTC3)
@@ -23,6 +24,8 @@ def kb(*data: str) -> str:
 
 HIDE = kb("hd")
 ACT = kb("pg|a|1")
+DOOR = rich.para(rich.go("cl-3", "Ксюша"))
+OTHER_DOOR = rich.para(rich.go("cl-4", "Артём"))
 
 
 @pytest.fixture
@@ -36,8 +39,8 @@ def snap(db, chat=1, now=NOW):
     return snaps.keep(db, chat, "T", ["a"], "", None, 0, lambda left, cut: "", now=now, tz=UTC3)
 
 
-def put(db, chat=1, mid=10, *, keys=(), html="<a>", kb=None, note=None, cap=None, sent=SENT, now=NOW):
-    return msgs.put(db, chat, mid, sent, html, kb, list(keys), note, cap, now=now)
+def put(db, chat=1, mid=10, *, keys=(), html="<a>", kb=None, cap=None, sent=SENT, now=NOW):
+    return msgs.put(db, chat, mid, sent, html, kb, list(keys), cap, now=now)
 
 
 def shown_by(db, key, chat=1):
@@ -58,7 +61,7 @@ def test_buttons_are_told_apart_and_unreadable_keyboard_has_none():
 def test_a_record_is_kept_only_for_a_reason(db):
     assert put(db, mid=1, kb=ACT) is False and msgs.get(db, 1, 1) is None
     put(db, mid=2, kb=HIDE)
-    put(db, mid=3, note="done")
+    put(db, mid=3, html=DOOR)
     key = snap(db)
     assert put(db, mid=4, keys=[key]) is True
     assert [m.mid for m in msgs.all(db, 1)] == [2, 3, 4]
@@ -66,10 +69,16 @@ def test_a_record_is_kept_only_for_a_reason(db):
     assert rec is not None and rec.keys == (key,) and rec.html == "<a>" and rec.sent == SENT
 
 
-def test_html_is_kept_only_with_bound_keys(db):
+def test_html_is_kept_only_with_bound_keys_or_buttons_in_it(db):
     put(db, mid=2, kb=HIDE, html="<b>t</b>")
     rec = msgs.get(db, 1, 2)
     assert rec is not None and rec.html == ""
+    put(db, mid=2, kb=HIDE, html=DOOR)
+    rec = msgs.get(db, 1, 2)
+    assert rec is not None and rec.html == DOOR
+    put(db, mid=3, html=DOOR)
+    put(db, mid=3, html="<p>t</p>")                            # кнопок в тексте не стало — причины нет
+    assert msgs.get(db, 1, 3) is None
 
 
 def test_only_an_own_live_unshown_snap_binds(db):
@@ -108,12 +117,12 @@ def test_a_link_gone_from_the_text_releases_the_snap_without_deleting(db):
 
 
 def test_none_fields_keep_their_values_and_sent_keeps_the_first(db):
-    put(db, kb=HIDE, note="n", cap=True)
+    put(db, kb=HIDE, cap=True)
     put(db, sent=expiry.iso(NOW + timedelta(hours=1)), now=NOW + timedelta(hours=1))
     rec = msgs.get(db, 1, 10)
-    assert rec is not None and (rec.kb, rec.note, rec.cap, rec.sent) == (HIDE, "n", True, SENT)
+    assert rec is not None and (rec.kb, rec.cap, rec.sent) == (HIDE, True, SENT)
     assert rec.upd == expiry.iso(NOW + timedelta(hours=1))
-    put(db, kb="", note="")
+    put(db, kb="")
     assert msgs.get(db, 1, 10) is None
 
 
@@ -159,7 +168,7 @@ def test_due_names_an_old_or_hopeless_hide(db):
     put(db, mid=1, kb=HIDE)
     put(db, mid=2, kb=HIDE, sent=expiry.iso(NOW - timedelta(seconds=expiry.HIDE_KEEP_S)))
     put(db, mid=3, kb=HIDE, sent="garbage")
-    put(db, mid=4, kb=ACT, note="n", sent="garbage")
+    put(db, mid=4, kb=ACT, html=DOOR, sent="garbage")
     got = msgs.due(db, now=NOW, tz=UTC3)
     assert [(d.mid, d.hide, d.dead) for d in got] == [(2, True, ()), (3, True, ())]
 
@@ -186,17 +195,6 @@ def test_set_kb_keeps_keys_and_text_and_drops_a_reasonless_record(db):
     assert msgs.get(db, 1, 2) is None
 
 
-def test_drop_note_removes_only_the_note(db):
-    put(db, mid=1, note="n")
-    put(db, mid=2, note="n", kb=HIDE)
-    put(db, mid=3, note="n")
-    msgs.drop_note(db, 1, 1, now=NOW)
-    assert msgs.get(db, 1, 1) is None
-    msgs.drop_notes(db, 1, [2, 3, 404], now=NOW)
-    rec = msgs.get(db, 1, 2)
-    assert rec is not None and rec.note == "" and rec.kb == HIDE and msgs.get(db, 1, 3) is None
-
-
 def test_sweep_drops_records_unchanged_for_90_days(db):
     put(db, mid=1, kb=HIDE, now=NOW - timedelta(days=91))
     put(db, mid=2, kb=HIDE, now=NOW - timedelta(days=89))
@@ -216,12 +214,12 @@ def test_a_failed_record_write_rolls_back_the_binding(db):
 
 def test_records_survive_reopening(tmp_path):
     d = open_store(tmp_path)
-    put(d, kb=HIDE, note="n", cap=True)
+    put(d, kb=HIDE, cap=True)
     d.close()
     d = open_store(tmp_path)
     try:
         rec = msgs.get(d, 1, 10)
-        assert rec is not None and (rec.kb, rec.note, rec.cap) == (HIDE, "n", True)
+        assert rec is not None and (rec.kb, rec.cap) == (HIDE, True)
     finally:
         d.close()
 
@@ -239,12 +237,12 @@ def test_settle_writes_when_the_record_is_the_same(db):
 
 
 def test_settle_writes_nothing_when_a_field_changed(db):
-    put(db, kb=HIDE, note="n")
+    put(db, kb=HIDE, html=DOOR)
     expect = msgs.get(db, 1, 10)
-    put(db, note="другой")
+    put(db, html=OTHER_DOOR)
     assert msgs.settle(db, 1, 10, expect, SENT, "", "", [], None, now=NOW) is False
     rec = msgs.get(db, 1, 10)
-    assert rec is not None and (rec.kb, rec.note) == (HIDE, "другой")
+    assert rec is not None and (rec.kb, rec.html) == (HIDE, OTHER_DOOR)
 
 
 def test_settle_writes_nothing_when_the_record_is_gone(db):
@@ -252,16 +250,16 @@ def test_settle_writes_nothing_when_the_record_is_gone(db):
     put(db, keys=[key])
     expect = msgs.get(db, 1, 10)
     msgs.forget(db, 1, 10, False)
-    assert msgs.settle(db, 1, 10, expect, SENT, "<a>", HIDE, [key], "n", now=NOW) is False
+    assert msgs.settle(db, 1, 10, expect, SENT, "<a>", HIDE, [key], now=NOW) is False
     assert msgs.get(db, 1, 10) is None and shown_by(db, key) == 0
 
 
 def test_settle_does_not_touch_a_record_of_another_chat_with_the_same_number(db):
     put(db, chat=1, kb=HIDE)
-    put(db, chat=2, kb=HIDE, note="n")
+    put(db, chat=2, kb=HIDE, html=DOOR)
     expect = msgs.get(db, 1, 10)
-    assert msgs.settle(db, 1, 10, expect, SENT, "", ACT, [], "готово", now=NOW) is True
+    assert msgs.settle(db, 1, 10, expect, SENT, OTHER_DOOR, ACT, [], now=NOW) is True
     mine = msgs.get(db, 1, 10)
-    assert mine is not None and (mine.kb, mine.note) == (ACT, "готово")
+    assert mine is not None and (mine.kb, mine.html) == (ACT, OTHER_DOOR)
     other = msgs.get(db, 2, 10)
-    assert other is not None and (other.kb, other.note) == (HIDE, "n")
+    assert other is not None and (other.kb, other.html) == (HIDE, DOOR)

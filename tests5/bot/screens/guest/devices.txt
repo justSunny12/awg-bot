@@ -1,13 +1,13 @@
 ### gst.link.dev.new — ссылка на устройство из уведомления — новым сообщением
 > /start dev-1-n
 - delete #1
-- markup off #2
-+ send #3
++ send #2
 🔴 <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
 Не подключался · 📊 0 ГБ (безлимит)
   [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
   [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
   [⬅️ Назад | fr:list:0]
+- delete #3
 
 ### gst.link.dev — ссылка на устройство
 > /start dev-1

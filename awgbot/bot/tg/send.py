@@ -34,11 +34,11 @@ from aiogram.exceptions import (
     TelegramServerError,
     TelegramUnauthorizedError,
 )
-from aiogram.types import InlineKeyboardMarkup, InputFile, LinkPreviewOptions, Message
+from aiogram.types import InlineKeyboardMarkup, InputFile, Message
 
 from awgbot.bot.place import Place
 
-from . import pictures
+from . import body, pictures
 from .pace import NET_HIGH_S, Backoff, Pace
 
 log = logging.getLogger("awgbot.bot.tg")
@@ -49,7 +49,6 @@ PERSIST_TRIES: Final = 4        # попыток сообщения, котор�
 Outcome = Literal["ok", "same", "gone", "other", "markup", "network", "later"]
 
 # превью ссылок в уведомлениях не нужно — как у экранов бота
-_NO_PREVIEW: Final = LinkPreviewOptions(is_disabled=True)
 
 # отказы 400 по описанию: текст описания у Telegram стабилен годами, кода у этих отказов нет
 _SAME: Final = ("message is not modified",)
@@ -142,8 +141,8 @@ def _number(result: Any, fallback: int | None) -> int | None:
 async def send(bot: Bot, place: Place, text: str, markup: InlineKeyboardMarkup | None, *,
                silent: bool, pace: Pace) -> Sent:
     """Новое сообщение на место `place`; `silent` — без звука, как решила очередь (сам `send` звук не выбирает)."""
-    result, refused = await _request(pace, place.chat, "sendMessage", lambda: bot.send_message(
-        place.chat, text, message_thread_id=place.thread, reply_markup=markup, disable_notification=silent, link_preview_options=_NO_PREVIEW))
+    result, refused = await _request(pace, place.chat, "sendMessage", lambda: body.send(
+        bot, place, text, markup, silent=silent))
     return refused or Sent("ok", message=_number(result, None))
 
 
@@ -164,8 +163,8 @@ async def persist(bot: Bot, place: Place, text: str, markup: InlineKeyboardMarku
 async def edit(bot: Bot, chat: int, message: int, text: str, markup: InlineKeyboardMarkup | None, *,
                pace: Pace) -> Sent:
     """Правка текста сообщения `message`; «без изменений» — `same`, сообщения нет или править нельзя — `gone`."""
-    result, refused = await _request(pace, chat, "editMessageText", lambda: bot.edit_message_text(
-        text=text, chat_id=chat, message_id=message, reply_markup=markup, link_preview_options=_NO_PREVIEW))
+    result, refused = await _request(pace, chat, "editMessageText", lambda: body.edit(
+        bot, chat, message, text, markup))
     return refused or Sent("ok", message=_number(result, message))
 
 

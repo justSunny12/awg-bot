@@ -8,8 +8,7 @@ EditMessageCaption, EditMessageMedia, EditMessageReplyMarkup и DeleteMessage (�
 на месте, запись цела, строка журнала: снятая запись лишала бы его «Скрыть» и правок ссылок. Живым меню
 присланное заново делает показ, не посредник. После удачного ответа:
 
-  отправка / правка текста  — ссылки на снимки (`scan.keys`), клавиатура → запись; итог записи снят (его кладёт
-                              показ); привязалась новая ссылка → правка чата сейчас (`heal.heal_chat`: сообщения
+  отправка / правка текста  — ссылки на снимки (`scan.keys`), клавиатура, кнопки в тексте → запись; привязалась новая ссылка → правка чата сейчас (`heal.heal_chat`: сообщения
                               с мёртвыми ключами — вытесненные);
   отправка / правка подписи — то же по подписи, и у текста, на место которого правкой встала картинка; запись с
                               признаком `cap` — правка и гашение идут editMessageCaption;
@@ -38,6 +37,7 @@ from aiogram.methods.base import TelegramType
 from aiogram.types import Message
 
 from awgbot.bot.store import Db, expiry, msgs
+from awgbot.render.textfmt import rich
 
 from . import OWN, Now, Spawn, heal, scan, zone
 
@@ -70,9 +70,9 @@ def _html(method: object) -> bool:
 
 def _body(method: object) -> str:
     """Текст запроса: у замены картинки подпись лежит в ней самой, у богатого сообщения — его HTML."""
-    rich = getattr(method, "rich_message", None)
-    if rich is not None:
-        return str(rich.html or "")
+    body = getattr(method, "rich_message", None)
+    if body is not None:
+        return str(body.html or "")
     if isinstance(method, EditMessageMedia):
         return str(getattr(method.media, "caption", None) or "")
     return str(getattr(method, "caption" if isinstance(method, _CAP) else "text", None) or "")
@@ -144,10 +144,10 @@ class Watch(BaseRequestMiddleware):
             cap = isinstance(method, _CAP)
             html = _body(method)
             keys = scan.keys(html)
-            if isinstance(method, _SENDS) and not keys and not scan.has_hide(kb):
+            if isinstance(method, _SENDS) and not keys and not rich.pressable(html) and not scan.has_hide(kb):
                 return                                           # причин нет — база не трогается
             sent = self._sent(result)
-            bound = await db.run(msgs.put, chat, mid, sent, html, kb, keys, "", cap, now=now)
+            bound = await db.run(msgs.put, chat, mid, sent, html, kb, keys, cap, now=now)
             if bound:
                 await heal.heal_chat(bot, db, chat, now=now, tz=await zone(db), spawn=self._spawn)
             if isinstance(method, _EDITS):

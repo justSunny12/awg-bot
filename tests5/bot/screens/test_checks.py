@@ -9,11 +9,8 @@ from __future__ import annotations
 import pytest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from awgbot.bot import show
-from awgbot.bot.store import msgs, open_store
-from tests5.bot._chat import WHEN, telegram
 from tests5.bot.screens.kit import checks, shots
-from tests5.bot.screens.kit.tape import Call, Record, Tape
+from tests5.bot.screens.kit.tape import Call, Record
 
 ZONE = {"UTC+5"}
 
@@ -163,44 +160,6 @@ def test_a_list_snapshot_link_needs_hide_or_a_live_menu():
     toast = Call("~ " + link, link, toast=link)
     out = checks.listmsg_problems("adm.x", rec(bare, hide, toast))
     assert out == ["adm.x + send #1 → чат пользователь: ссылка на снимок без «Скрыть» и не на живом меню"]
-
-
-def test_a_menu_with_a_note_is_not_dimmed_whole():
-    off = [Call("- markup off #2"), Call("- markup off #3")]
-    noted = Record(action="> press x", calls=[], everything=off, notes={2: "✅ ok"})
-    out = checks.listmsg_problems("adm.x", noted)
-    assert len(out) == 1 and out[0].startswith("adm.x - markup off #2:")
-    assert checks.listmsg_problems("adm.x", Record(action="> press x", everything=off)) == []
-
-
-def test_a_foreign_chat_line_is_not_taken_for_a_noted_menu_of_the_shot_chat():
-    foreign = Record(action="> press x", everything=[Call("- markup off #2 → чат админ")], notes={2: "✅ ok"})
-    assert checks.listmsg_problems("adm.x", foreign) == []
-
-
-@pytest.mark.parametrize("how", ["dim", "retire"])
-async def test_a_noted_menu_dimmed_instead_of_retired_is_caught_on_the_tape(tmp_path, how):
-    ch = 1000
-    db = open_store(tmp_path / "ui")
-    try:
-        bot, tg = telegram()
-        menu = tg.post(ch, "✅ ok\n\nm", kb([("a", "m:a")]))
-        msgs.put(db, ch, menu, "2026-11-01T00:00:00+00:00", "✅ ok\n\nm", None, [], "✅ ok", now=WHEN)
-        tape = Tape(tg, ch)
-        tape.step("> press m:a", pressed=menu)
-        if how == "dim":
-            await show.dim(bot, ch, menu)
-        else:
-            await show.retire(bot, db, ch, menu)
-        r = tape.record()
-        r.notes = shots.notes_of(tape, db, ch)
-        out = checks.listmsg_problems("adm.x", r)
-    finally:
-        db.close()
-    if how == "dim":
-        assert r.notes == {1: "✅ ok"} and len(out) == 1 and out[0].startswith("adm.x - markup off #1:")
-    else:
-        assert out == [] and [c.head for c in r.calls] == ["= edit #1"]
 
 
 # ── метки пояса ──────────────────────────────────────────────────────────────

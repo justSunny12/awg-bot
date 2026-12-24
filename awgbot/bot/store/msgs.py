@@ -1,8 +1,8 @@
 """Записи сообщений бота: что в сообщении пора править и чем.
 
-Одна запись на сообщение; причины держать её — ссылки на снимки (`keys`, тогда `html` — текст, по которому
-правится ссылка), кнопка «Скрыть» в клавиатуре (`kb`, живёт `HIDE_KEEP_S` — такт после полуночи её снимает),
-итог первой строкой живого меню (`note`). Ни одной причины — записи нет. Пишет посредник запросов сессии бота
+Одна запись на сообщение; причины держать её — ссылки на снимки (`keys`), кнопки в самом тексте богатого
+сообщения (по `html` правится ссылка, гаснут кнопки и узнаётся раскрытый кат), кнопка «Скрыть» в клавиатуре (`kb`,
+живёт `HIDE_KEEP_S` — такт после полуночи её снимает). Ни одной причины — записи нет. Пишет посредник запросов сессии бота
 после удачной отправки или правки; читает он же и такт после полуночи.
 
 Каждая функция — одна транзакция: привязка и отпуск снимков идут той же транзакцией, что и запись, — запись и
@@ -24,6 +24,7 @@ from datetime import datetime, tzinfo
 from typing import Any
 
 from awgbot.proto.types import Moment
+from awgbot.render.textfmt import rich
 
 from . import expiry, snaps
 from .db import Db
@@ -34,7 +35,7 @@ HIDE_CB = "hd"
 KEEP_CB = "hdk"
 HIDES = frozenset({HIDE_CB, KEEP_CB})
 
-_COLS = "chat_id, message_id, sent, kb, keys, html, note, cap, upd"
+_COLS = "chat_id, message_id, sent, kb, keys, html, cap, upd"
 
 
 @dataclass(frozen=True)
@@ -45,7 +46,6 @@ class Msg:
     kb: str
     keys: tuple[str, ...]
     html: str
-    note: str
     cap: bool
     upd: Moment
 
@@ -91,7 +91,7 @@ def _row(r: tuple[Any, ...]) -> Msg:
         keys = []
     keys = keys if isinstance(keys, list) else []
     return Msg(int(r[0]), int(r[1]), Moment(str(r[2])), str(r[3]), tuple(str(k) for k in keys), str(r[5]),
-               str(r[6]), bool(r[7]), Moment(str(r[8])))
+               bool(r[6]), Moment(str(r[7])))
 
 
 def _get(cur: sqlite3.Cursor, chat: int, mid: int) -> Msg | None:
@@ -121,7 +121,7 @@ def all(db: Db, chat: int | None = None) -> list[Msg]:    # noqa: A001 — им�
 
 
 def _put(cur: sqlite3.Cursor, chat: int, mid: int, sent: str, html: str, kb: str | None, keys: Iterable[str],
-         note: str | None, cap: bool | None, now: datetime) -> bool:
+         cap: bool | None, now: datetime) -> bool:
     rec = _get(cur, chat, mid)
     cap_now = (rec.cap if rec else False) if cap is None else bool(cap)
     old = list(rec.keys) if rec else []
@@ -140,35 +140,36 @@ def _put(cur: sqlite3.Cursor, chat: int, mid: int, sent: str, html: str, kb: str
         if k not in want:
             snaps.release(cur, k, mid)
     kb_now = (rec.kb if rec else "") if kb is None else str(kb or "")
-    note_now = (rec.note if rec else "") if note is None else str(note or "")
-    if not bound and not kb_has_hide(kb_now) and not note_now:
+    text = str(html or "")
+    held = text if bound or rich.pressable(text) else ""
+    if not held and not kb_has_hide(kb_now):
         cur.execute("DELETE FROM ui_msg WHERE chat_id = ? AND message_id = ?", (chat, mid))
         return new_bound
-    cur.execute(f"INSERT OR REPLACE INTO ui_msg ({_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    cur.execute(f"INSERT OR REPLACE INTO ui_msg ({_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (chat, mid, (rec.sent if rec and rec.sent else str(sent or "")), kb_now,
-                 json.dumps(bound, ensure_ascii=False), str(html or "") if bound else "", note_now, int(cap_now),
+                 json.dumps(bound, ensure_ascii=False), held, int(cap_now),
                  expiry.iso(now)))
     return new_bound
 
 
 def put(db: Db, chat: int, mid: int, sent: str, html: str, kb: str | None, keys: Iterable[str],
-        note: str | None, cap: bool | None = None, *, now: datetime) -> bool:
-    """Отправка или правка: поля — по новому виду сообщения; `kb`, `note`, `cap` None — не менялись. Ушедшие
+        cap: bool | None = None, *, now: datetime) -> bool:
+    """Отправка или правка: поля — по новому виду сообщения; `kb`, `cap` None — не менялись. Ушедшие
     ключи отпущены, новые ключи снимков этого чата, ещё не показанные, привязаны; причин держать запись нет —
     записи нет. Истина — привязалась новая ссылка (вызывающий правит чат: вытесненные — сейчас). Момент
     отправки — первый записанный: правка его не сдвигает."""
     with db.tx() as cur:
-        return _put(cur, int(chat), int(mid), sent, html, kb, keys, note, cap, now)
+        return _put(cur, int(chat), int(mid), sent, html, kb, keys, cap, now)
 
 
 def same(a: Msg, b: Msg) -> bool:
     """Запись не менялась: сравнивается целиком, а не по моменту изменения — правка обработчика в ту же секунду,
     что и чтение записи, момент не сдвигает."""
-    return (a.kb, a.keys, a.html, a.note, a.cap, a.upd) == (b.kb, b.keys, b.html, b.note, b.cap, b.upd)
+    return (a.kb, a.keys, a.html, a.cap, a.upd) == (b.kb, b.keys, b.html, b.cap, b.upd)
 
 
 def settle(db: Db, chat: int, mid: int, expect: Msg, sent: str, html: str, kb: str | None, keys: Iterable[str],
-           note: str | None, cap: bool | None = None, *, now: datetime) -> bool:
+           cap: bool | None = None, *, now: datetime) -> bool:
     """Запись по итогу своей правки — как `put`, но только если запись та же, что `expect` (`same`): сверка и
     запись одной транзакцией, иначе запись обработчика между ними была бы затёрта. Записи нет (сообщение удалено,
     «Скрыть», «not found» у правки обработчика) или она изменилась — не пишется ничего: запись по старому плану
@@ -178,7 +179,7 @@ def settle(db: Db, chat: int, mid: int, expect: Msg, sent: str, html: str, kb: s
         rec = _get(cur, chat, mid)
         if rec is None or not same(rec, expect):
             return False
-        _put(cur, chat, mid, sent, html, kb, keys, note, cap, now)
+        _put(cur, chat, mid, sent, html, kb, keys, cap, now)
     return True
 
 
@@ -187,8 +188,7 @@ def set_kb(db: Db, chat: int, mid: int, sent: str, kb: str, *, now: datetime) ->
     ушла и других причин нет — записи нет."""
     with db.tx() as cur:
         rec = _get(cur, chat, mid)
-        _put(cur, int(chat), int(mid), sent, rec.html if rec else "", kb, rec.keys if rec else (), None, None,
-             now)
+        _put(cur, int(chat), int(mid), sent, rec.html if rec else "", kb, rec.keys if rec else (), None, now)
 
 
 def forget(db: Db, chat: int, mid: int, drop_snaps: bool) -> list[str]:
@@ -219,7 +219,7 @@ def _due(cur: sqlite3.Cursor, rec: Msg, now: datetime, tz: tzinfo) -> Due | None
     hide = kb_has_hide(rec.kb) and expiry.hide_due(rec.sent, now=now, tz=tz)
     if not dead and not hide:
         return None
-    return Due(rec.chat, rec.mid, rec.sent, rec.kb, rec.keys, rec.html, rec.note, rec.cap, rec.upd, dead, hide)
+    return Due(rec.chat, rec.mid, rec.sent, rec.kb, rec.keys, rec.html, rec.cap, rec.upd, dead, hide)
 
 
 def due(db: Db, *, now: datetime, tz: tzinfo, chat: int | None = None) -> list[Due]:
@@ -233,25 +233,6 @@ def due_one(db: Db, chat: int, mid: int, *, now: datetime, tz: tzinfo) -> Due | 
     with db.read() as cur:
         rec = _get(cur, chat, mid)
         return _due(cur, rec, now, tz) if rec else None
-
-
-def _drop_note(cur: sqlite3.Cursor, chat: int, mid: int, now: datetime) -> None:
-    rec = _get(cur, chat, mid)
-    if rec and rec.note:
-        _put(cur, chat, mid, rec.sent, rec.html, None, rec.keys, "", None, now)
-
-
-def drop_note(db: Db, chat: int, mid: int, *, now: datetime) -> None:
-    """Указатель меню ушёл с сообщения мимо гашения (`/start`, человек удалил сам, правка до итога не
-    удалась): итог записи больше не нужен — снять; без других причин записи нет."""
-    with db.tx() as cur:
-        _drop_note(cur, int(chat), int(mid), now)
-
-
-def drop_notes(db: Db, chat: int, mids: Iterable[int], *, now: datetime) -> None:
-    with db.tx() as cur:
-        for mid in mids:
-            _drop_note(cur, int(chat), int(mid), now)
 
 
 def sweep(db: Db, *, now: datetime) -> int:

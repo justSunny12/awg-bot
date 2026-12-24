@@ -24,29 +24,12 @@ def test_add_keeps_order_without_repeats_and_pop_takes_all(db):
     assert content.pop(db, Place(7)) == []
 
 
-def test_take_forgets_one_and_says_whether_it_was_held(db):
-    for m in (5, 3, 9):
-        content.add(db, Place(7), m, issued=True)
-    content.add(db, Place(8), 3, issued=True)
-    assert content.take(db, 7, 3) is True and content.take(db, 7, 3) is False
-    assert content.take(db, 7, 404) is False
-    assert content.pop(db, Place(7)) == [5, 9] and content.pop(db, Place(8)) == [3]
-
-
-def test_take_leaves_what_is_not_an_issued_key_on_record(db):
-    content.add(db, Place(7), 5)                                   # приглашение к вводу
-    content.add(db, Place(7), 6, issued=True)
-    assert content.take(db, 7, 5) is False
-    assert content.take(db, 7, 6) is True
-    assert content.pop(db, Place(7)) == [5]
-
-
 def test_a_repeat_add_keeps_the_issued_mark_and_the_order(db):
     content.add(db, Place(7), 5, issued=True)
     content.add(db, Place(7), 6)
     content.add(db, Place(7), 5)
     content.add(db, Place(7), 6, issued=True)
-    assert content.take(db, 7, 5) is True and content.take(db, 7, 6) is True
+    assert content.take_keys(db, Place(7), 9) == [5, 6]
     content.add(db, Place(7), 8)
     content.add(db, Place(7), 9)
     content.add(db, Place(7), 8, issued=True)

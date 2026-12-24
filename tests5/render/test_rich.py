@@ -110,3 +110,61 @@ def test_copy_longer_than_telegram_takes_is_an_error():
     for value in ("", longest + "x"):
         with pytest.raises(ValueError):
             rich.copy("a", value)
+
+
+# ── готовое тело ─────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("html", [rich.para("a"), rich.head("a"), rich.facts([("a", "b")]), rich.fold("a", "b"), rich.foot("a"),
+                                  rich.row(rich.button("a", "x")), rich.HR + "a", "x " + rich.go("cl-3", "a")])
+def test_every_block_makes_a_page(html):
+    assert rich.is_page(html)
+
+
+@pytest.mark.parametrize("html", ["", "a\nb", "<b>a</b> <i>b</i> <code>c</code>", '<a href="https://t.me/x">a</a>', "<pre>a</pre>",
+                                  "<blockquote expandable>a</blockquote>", "<tg-spoiler>a</tg-spoiler>", "&lt;p&gt;a&lt;table&gt;"])
+def test_a_plain_text_is_no_page(html):
+    assert not rich.is_page(html) and not rich.pressable(html)
+
+
+def test_pressable_is_about_buttons_in_the_text():
+    assert not rich.pressable(rich.para("a")) and rich.pressable(rich.para(rich.go("cl-3", "a")))
+
+
+def test_mute_leaves_the_words_and_takes_the_buttons_and_the_layer():
+    body = rich.para("x " + rich.go("cl-3", "a & b"), rich.word("c", "x:c")) + rich.row(rich.button("d", "x:d"), rich.button("e", "x:e"))
+    want = rich.para("x a &amp; b", "c")
+    assert rich.mute(body) == want == rich.mute(want)
+    assert rich.mute(rich.layered(body, rich.quote("q"), rich.row(rich.button("f", "x:f")))) == want
+
+
+def test_a_page_takes_one_layer():
+    one = rich.layered(rich.para("a"), rich.quote("b"), rich.para("c"))
+    assert one == rich.para("a") + rich.HR + rich.quote("b") + rich.para("c")
+    with pytest.raises(ValueError):
+        rich.layered(one, rich.para("d"))
+
+
+def _folds(first: str, second: str, opened: str = "") -> str:
+    return (rich.fold(first, rich.para(rich.word("a", "x:a")), opened="1" in opened)
+            + rich.fold(second, rich.para(rich.word("b", "x:b")), opened="2" in opened))
+
+
+def test_a_fold_is_known_by_the_lasting_part_of_its_summary():
+    was, now = _folds("👥 A · 2 · 🟡 1", "📱 B"), _folds("👥 A · 3", "📱 B · 4")
+    assert rich.reopened(now, was, "x:a") == _folds("👥 A · 3", "📱 B · 4", "1")
+    assert rich.reopened(now, was, "x:b") == _folds("👥 A · 3", "📱 B · 4", "2")
+    assert rich.reopened(now, was, "x:") == now, "данные сверяются целиком"
+    assert rich.reopened(_folds("C", "D"), was, "x:a") == _folds("C", "D")
+
+
+def test_a_press_in_the_layer_and_an_input_keep_what_was_open_under_it():
+    layer = rich.row(rich.button("c", "x:c"))
+    was = rich.layered(_folds("A", "B", "2"), layer)
+    now = _folds("A", "B")
+    assert rich.reopened(now, was, "x:c") == rich.reopened(now, was) == _folds("A", "B", "2")
+    assert rich.reopened(now, was, "x:a") == _folds("A", "B", "1"), "нажали в хозяине — раскрыт тот, где нажали"
+    assert rich.reopened(now, _folds("A", "B", "2")) == now, "слоя не было — не ввод"
+
+
+def test_a_fold_the_screen_opened_itself_stays_open():
+    now = _folds("A", "B", "1")
+    assert rich.reopened(now, _folds("A", "B"), "x:a") == now

@@ -90,18 +90,6 @@ async def test_an_in_place_edit_without_link_drops_the_record_and_frees_the_snap
     assert isinstance(snaps.get(rig.db, key, CHAT, now=rig.now), snaps.Snap)
 
 
-async def test_a_text_edit_takes_the_old_note_off_and_a_keyboard_edit_keeps_it(rig):
-    """Итог кладёт показ, а не посредник: новый текст прежнего итога не несёт."""
-    a = await rig.send("экран", MENU)
-    b = await rig.send("экран", HIDE)
-    for mid in (a, b):
-        records.put(rig.db, CHAT, mid, expiry.iso(T0), "экран", None, [], "✅ Итог", now=rig.now)
-    await rig.run(rig.bot.edit_message_reply_markup(chat_id=CHAT, message_id=b, reply_markup=EXTEND))
-    assert rig.rec(b).note == "✅ Итог"
-    await rig.run(rig.bot.edit_message_text("экран 2", chat_id=CHAT, message_id=a, reply_markup=MENU))
-    assert rig.rec(a) is None
-
-
 async def test_a_keyboard_edit_updates_kb_and_hide_gone_without_other_reasons_drops_the_record(rig):
     key = rig.snap()
     a = await rig.send("Итог " + rig.link(key, new=True), EXTEND)
@@ -346,9 +334,13 @@ async def test_a_sent_rich_message_is_recorded_by_its_body_and_keyboard(rig):
     assert rig.row(key) == (mid, "")
 
 
-async def test_a_rich_message_with_no_link_and_no_hide_leaves_no_record(rig):
-    await rig.send_rich(blocks.para(blocks.go("cl-7", "a")), MENU)
-    assert records.all(rig.db) == []
+async def test_a_rich_message_is_recorded_while_there_are_buttons_in_its_text(rig):
+    """По записи меню гаснет текстом без кнопок и узнаётся блок, в котором нажали."""
+    body = blocks.para(blocks.go("cl-7", "a"))
+    mid = await rig.send_rich(body, MENU)
+    assert rig.rec(mid).html == body and rig.rec(mid).keys == ()
+    await rig.run(rich.edit(rig.bot, CHAT, mid, blocks.para("a"), MENU))
+    assert rig.rec(mid) is None
 
 
 async def test_a_rich_edit_moves_the_record_to_the_new_body(rig):

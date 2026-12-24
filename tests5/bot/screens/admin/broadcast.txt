@@ -93,7 +93,7 @@
 
 В субботу с 02:00 до 03:00 — &lt;b&gt;работы на сервере&lt;/b&gt;
   [⬅️ Отмена | bc:cancel:0] [📢 Отправить | bc:send:0]
-- markup off #1
+- delete #1
 
 ### adm.bc.preview.ext — превью с продлением
 > text «Неделя в подарок — спасибо, что с нами»
@@ -107,7 +107,7 @@
 
 Неделя в подарок — спасибо, что с нами
   [⬅️ Отмена | bc:cancel:0] [📢 Отправить | bc:send:0]
-- markup off #1
+- delete #1
 
 ### adm.bc.cancel — отмена — главная
 > press bc:cancel:0
@@ -140,12 +140,11 @@
 
 В субботу — <b>работы на сервере</b>
   [⬅️ Отмена | bc:cancel:0] [📢 Отправить | bc:send:0]
-- markup off #1
+- delete #1
 
 ### adm.bc.send — разослано: объявление и отчёт
 > press bc:send:0
 ~ Рассылаю…
-- delete #1
 - delete #2
 = edit #3
 📢 Рассылаю объявление…
@@ -184,7 +183,6 @@
 ### adm.bc.send.ext — разослано с продлением
 > press bc:send:0
 ~ Рассылаю…
-- delete #1
 - delete #2
 = edit #3
 📢 Рассылаю объявление…
@@ -287,12 +285,11 @@
 
 В субботу с 02:00 до 03:00 — работы на сервере
   [⬅️ Отмена | bc:cancel:0] [📢 Отправить | bc:send:0]
-- markup off #1
+- delete #1
 
 ### adm.bc.send.one — разослано одному профилю — отчёт
 > press bc:send:0
 ~ Рассылаю…
-- delete #1
 - delete #2
 = edit #3
 📢 Рассылаю объявление…
@@ -328,7 +325,6 @@
 ### adm.bc.send.holders — разослано профилю и тем, с кем он делится устройствами
 > press bc:send:0
 ~ Рассылаю…
-- delete #1
 - delete #2
 = edit #3
 📢 Рассылаю объявление…
@@ -367,7 +363,6 @@
 ### adm.bc.send.undelivered — разослано всем, держателям тоже; одному не доставлено
 > press bc:send:0
 ~ Рассылаю…
-- delete #1
 - delete #2
 = edit #3
 📢 Рассылаю объявление…
@@ -458,12 +453,11 @@
 
 Спасибо за терпение
   [⬅️ Отмена | bc:cancel:0] [📢 Отправить | bc:send:0]
-- markup off #3
+- delete #3
 
 ### adm.bc.send.ext.marks — разослано с продлением: истёкшему — с текущей даты, бессрочному — без
 > press bc:send:0
 ~ Рассылаю…
-- delete #1
 - delete #2
 = edit #3
 📢 Рассылаю объявление…
@@ -515,7 +509,6 @@
 ### adm.snap.bc.report — 32 профиля, 30 не доставлено — оба хвоста ссылками с «-n»
 > press bc:send:0
 ~ Рассылаю…
-- delete #1
 - delete #2
 = edit #3
 📢 Рассылаю объявление…
@@ -555,7 +548,6 @@
 ### adm.snap.bc.undelivered — снимок недоставленных — новым сообщением
 > /start list-snap-snapkey002-n
 - delete #6
-- markup off #5
 + send #7
 ⚠️ <b>Не дошло</b> · 30 · от 15.09 12:00 (UTC+5)
 
@@ -590,11 +582,11 @@
 профиль <a href="https://t.me/test_bot?start=cl-34">Подписчик 28</a>
 профиль <a href="https://t.me/test_bot?start=cl-35">Подписчик 29</a>
   [⬅️ В меню | m:main]
+- delete #5
 
 ### adm.snap.bc.audience — снимок адресатов рассылки — новым сообщением
 > /start list-snap-snapkey001-n
 - delete #6
-- markup off #5
 + send #7
 📢 <b>Адресаты рассылки</b> · 32 · стр. 1 из 2 · от 15.09 12:00 (UTC+5)
 
@@ -630,11 +622,11 @@
 профиль <a href="https://t.me/test_bot?start=cl-33">Подписчик 27</a>
   [След. страница ▶️ | pg|ls_snap|0|1|ls:snap:0:snapkey001:1]
   [⬅️ В меню | m:main]
+- delete #5
 
 ### adm.snap.bc.failed — снимки не записаны — адресаты «[+20]», недоставленные «и ещё 27» текстом
 > press bc:send:0
 ~ Рассылаю…
-- delete #1
 - delete #2
 = edit #3
 📢 Рассылаю объявление…

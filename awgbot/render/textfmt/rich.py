@@ -28,6 +28,11 @@ COPY_MAX: Final = 256                           # предел текста кн
 NEST: Final = "\u2800\u2800"                    # отступ вложенной строки: обычные пробелы в начале ячейки телефон срезает
 HR: Final = "<hr>"
 _MARKUP: Final = re.compile(r"[&<>\"\s]")
+_PAGE: Final = re.compile(r"<(?:p|h3|table|details|footer|hr|tg-button-row|tg-button)\b")   # обычное сообщение таких тегов не знает
+_ROW: Final = re.compile(r"<tg-button-row>.*?</tg-button-row>", re.S)
+_FOLD: Final = re.compile(r"<details(?P<open> open)?><summary>(?P<name>.*?)(?P<tail> · .*?)?</summary>(?P<body>.*?)</details>",
+                          re.S)
+_WORD: Final = re.compile(r"<tg-button\b[^>]*>(.*?)</tg-button>", re.S)
 
 
 def _line(text: str) -> str:
@@ -109,5 +114,46 @@ def foot(text: str) -> str:
     return f"<footer>{_line(text)}</footer>"
 
 
-__all__ = ["COPY_MAX", "DATA_MAX", "GO", "HR", "NEST", "Style", "button", "copy", "facts", "fold", "foot", "go", "head",
-           "mark", "para", "quote", "row", "word"]
+# ── готовое тело ─────────────────────────────────────────────────────────────
+def is_page(html: str) -> bool:
+    """Тело — богатое: в нём есть блоки или кнопки, которых обычное сообщение не знает."""
+    return _PAGE.search(html) is not None
+
+
+def pressable(html: str) -> bool:
+    """В самом тексте есть кнопки."""
+    return "<tg-button " in html
+
+
+def layered(host: str, *layer: str) -> str:
+    """Экран-хозяин со слоем: черта и блоки слоя последними. Черта в сообщении одна — по ней слой и узнаётся."""
+    if HR in host:
+        raise ValueError("rich: the host already has a layer")
+    return host + HR + "".join(layer)
+
+
+def reopened(html: str, was: str, data: str = "") -> str:
+    """Тело `html` на месте `was` после нажатия `data` (пусто — ввод текстом): раскрытым приходит блок, в котором
+    нажали; нажатое в слое и ввод оставляют раскрытым то, что было раскрыто под слоем. Блок узнаётся по
+    постоянной части заголовка — до « · »."""
+    host, _, layer = was.partition(HR)
+    of_layer = bool(layer) and (not data or f'data="{data}"' in layer)
+    names = {m["name"] for m in _FOLD.finditer(host)
+             if (m["open"] if of_layer else data and f'data="{data}"' in m["body"])}
+    if not names:
+        return html
+    return _FOLD.sub(lambda m: m[0] if m["open"] or m["name"] not in names else "<details open" + m[0][len("<details"):],
+                     html)
+
+
+def has_fold(html: str) -> bool:
+    return "<details" in html
+
+
+def mute(html: str) -> str:
+    """Тот же экран без кнопок: слой и ряды — прочь, слова-кнопки — своей подписью."""
+    return _WORD.sub(r"\1", _ROW.sub("", html.partition(HR)[0]))
+
+
+__all__ = ["COPY_MAX", "DATA_MAX", "GO", "HR", "NEST", "Style", "button", "copy", "facts", "fold", "foot", "go", "has_fold",
+           "head", "is_page", "layered", "mark", "mute", "para", "pressable", "quote", "reopened", "row", "word"]

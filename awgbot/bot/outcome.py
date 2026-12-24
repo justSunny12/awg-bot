@@ -63,7 +63,7 @@ async def done_here(cb: CallbackQuery, db: Db, target: Target, data: Mapping[str
     elif note or trace:
         await show.edit(cb, db, note or trace, None)
     else:
-        await show.dim(bot, place.chat, mid)
+        await show.mute(bot, db, place.chat, mid)
     await cb.answer(toast or None, show_alert=alert)
 
 

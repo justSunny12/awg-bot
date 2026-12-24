@@ -4,8 +4,7 @@
 Конфиг приходит готовым (`configs.of_device`, секрет): здесь только как его прислать. С выходом (`finisher`) пояснение
 и «⬅️ В меню» едут в одном сообщении с содержимым, и оно становится живым меню чата; без выхода — то же содержимое с
 тем же пояснением, но без кнопок (дальше ведёт инструкция). Присланное служебное в обоих случаях: возврат в меню его убирает,
-чтобы чат не копил секреты. Прежнее живое меню гаснет после отправки (прежнее выданное — удаляется): сорвалась она —
-кнопки прежнего меню на месте.
+чтобы чат не копил секреты. Прежнее живое меню уходит после отправки: сорвалась она — прежнее меню на месте.
 
 QR — анимированный GIF из двух кадров серии AmneziaVPN (`bot/qr.py`): Telegram проигрывает его в ленте, получателю
 не нужно открывать файл. Картинки рисуются в потоке: это сотни миллисекунд работы процессора, цикл бота в это время
@@ -21,13 +20,12 @@ from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup
 
 from awgbot.agent.configs.model import Config
 from awgbot.bot import qr, show
+from awgbot.bot.lists.msgs.retire import GONE
 from awgbot.bot.store import Db
 from awgbot.render import issue as words
 
 KINDS: Final = ("link", "qr", "file")
 QR_FILE: Final = "amnezia_qr.gif"
-# ответ Telegram на удаление сообщения, которого в чате нет
-GONE: Final = "message to delete not found"
 
 
 def conf_name(name: str) -> str:
@@ -47,10 +45,10 @@ async def vacate(cb: CallbackQuery, db: Db) -> bool:
         if GONE in str(e):
             await show.forget_nav_if(db, place, mid)
             return False
-        await show.dim(bot, place.chat, mid)
+        await show.mute(bot, db, place.chat, mid)
         return True
     except Exception:                                      # noqa: BLE001 — гасим, выдача важнее
-        await show.dim(bot, place.chat, mid)
+        await show.mute(bot, db, place.chat, mid)
         return True
     await show.forget_nav_if(db, place, mid)
     return True
@@ -66,17 +64,17 @@ async def send(target: Message, db: Db, cfg: Config, name: str, kind: str, *,
     if kind == "link":
         text = f"<code>{cfg.vpn}</code>\n\n{words.finish_link(name)}"
         return await show.content_out(target, db, lambda: target.answer(
-            text, reply_markup=finisher, link_preview_options=show.NO_PREVIEW), live=live, dim_after=True, issued=True)
+            text, reply_markup=finisher, link_preview_options=show.NO_PREVIEW), live=live, issued=True)
     if kind == "file":
         doc = BufferedInputFile(str(cfg.conf).encode("utf-8"), filename=conf_name(name))
         caption = words.finish_file(name)
         return await show.content_out(target, db, lambda: target.answer_document(
-            doc, caption=caption, reply_markup=finisher), live=live, dim_after=True, issued=True)
+            doc, caption=caption, reply_markup=finisher), live=live, issued=True)
     gif = await asyncio.to_thread(qr.vpn_link_to_qr_gif, str(cfg.vpn))
     media = BufferedInputFile(gif, filename=QR_FILE)
     caption = words.finish_qr(name)
     return await show.content_out(target, db, lambda: target.answer_animation(
-        media, caption=caption, reply_markup=finisher), live=live, dim_after=True, issued=True)
+        media, caption=caption, reply_markup=finisher), live=live, issued=True)
 
 
-__all__ = ["GONE", "KINDS", "QR_FILE", "conf_name", "send", "vacate"]
+__all__ = ["KINDS", "QR_FILE", "conf_name", "send", "vacate"]

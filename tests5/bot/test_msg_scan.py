@@ -115,8 +115,3 @@ def test_strip_leaves_the_label_of_the_dead_door_and_the_other_buttons():
     html = blocks.para(Rig.door(K1, "a <b> & c"), Rig.door(K2)) + blocks.row(blocks.button("d", "x"))
     left = blocks.para("a &lt;b&gt; &amp; c", Rig.door(K2)) + blocks.row(blocks.button("d", "x"))
     assert scan.strip(html, [K1]) == left and scan.strip(left, [K1]) == left
-
-
-def test_a_rich_body_is_told_from_a_plain_text_by_its_door():
-    assert scan.is_rich(blocks.para(Rig.door(K1)))
-    assert not scan.is_rich(Rig.link(K1, "<tg-button >")) and not scan.is_rich("") and not scan.is_rich(None)

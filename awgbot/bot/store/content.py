@@ -28,15 +28,6 @@ def remove(db: Db, chat: int, message: int) -> None:
         cur.execute("DELETE FROM ui_content WHERE chat_id = ? AND message_id = ?", (chat, message))
 
 
-def take(db: Db, chat: int, message: int) -> bool:
-    """Забыть одно, если это выданный ключ, и сказать, был ли, — одной транзакцией: ключ, который уходит при показе
-    нового меню, удаляется, а не гаснет, и решить это можно только по учёту. Прочее служебное остаётся на учёте:
-    оно гаснет и уходит уборкой при возврате в меню."""
-    with db.tx() as cur:
-        cur.execute("DELETE FROM ui_content WHERE chat_id = ? AND message_id = ? AND issued = 1", (chat, message))
-        return cur.rowcount > 0
-
-
 def take_keys(db: Db, place: Place, before: int) -> list[int]:
     """Забыть выданные ключи, пришедшие раньше сообщения `before`, и вернуть их номера — одной транзакцией. Номера
     сообщений чата растут: ключ, присланный после `before`, остаётся на учёте."""

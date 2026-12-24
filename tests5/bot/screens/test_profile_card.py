@@ -126,7 +126,7 @@ LINKS = (
     (Shot("adm.cl.expiring", "admin", (start(f"cl-{WP.BR}"),), WP.people, me=ADMIN, ready=READY),
      f"> /start cl-{WP.BR}\n- delete #1\n= edit #2\n"),
     (Shot("adm.cl.expiring", "admin", (start(f"cl-{WP.BR}-n"),), WP.people, me=ADMIN, ready=READY),
-     f"> /start cl-{WP.BR}-n\n- delete #1\n- markup off #2\n+ send #3\n"),
+     f"> /start cl-{WP.BR}-n\n- delete #1\n+ send #2\n"),
 )
 
 
@@ -187,18 +187,18 @@ async def test_a_link_to_no_card_puts_the_main_in_place_of_the_live_menu(payload
     assert block.split("\n")[1:4] == want and _after(block, "= edit #2") == main
 
 
-async def test_a_new_link_to_no_card_puts_the_main_below_and_dims_the_live_menu(tmp_path, monkeypatch, sockdir):
+async def test_a_new_link_to_no_card_puts_the_main_below_and_deletes_the_live_menu(tmp_path, monkeypatch, sockdir):
     main = await _main(tmp_path, monkeypatch, sockdir)
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         block = await take(Shot("adm.link.x", "admin", (start("cl-99-n"),), WP.people, me=ADMIN, ready=READY), s)
-    want = ["> /start cl-99-n", "- delete #1", "- markup off #2", "+ send #3"]
-    assert block.split("\n")[1:5] == want and _after(block, "+ send #3") == main
+    want = ["> /start cl-99-n", "- delete #1", "+ send #2"]
+    assert block.split("\n")[1:4] == want and _after(block, "+ send #2") == main and "- delete #3" in block
 
 
 @pytest.mark.parametrize("payload", ["upd", "upd-n"], ids=["live", "new"])
 async def test_a_link_of_a_kind_without_a_screen_clears_the_service_and_sends_the_main_anew(payload, tmp_path,
                                                                                            monkeypatch, sockdir):
-    """Вид ссылки бот узнаёт, а экрана у него нет: команда и служебное убраны, главная — новым меню, живое гаснет;
+    """Вид ссылки бот узнаёт, а экрана у него нет: команда и служебное убраны, главная — новым меню, живое уходит;
     метка «-n» тут ничего не меняет — экран ссылки и так внизу."""
     main = await _main(tmp_path, monkeypatch, sockdir)
     async with stand(tmp_path, monkeypatch, sockdir) as s:
@@ -214,8 +214,8 @@ async def test_a_link_of_a_kind_without_a_screen_clears_the_service_and_sends_th
         await s.bot.send(cmd)
         await s.bot.deliver()
         block = serialize("adm.link.x", "", tape.record())
-    want = [f"> /start {payload}", "- delete #1", "- delete #2", "- markup off #3", "+ send #4"]
-    assert block.split("\n")[1:6] == want and _after(block, "+ send #4") == main
+    want = [f"> /start {payload}", "- delete #1", "- delete #2", "+ send #3"]
+    assert block.split("\n")[1:5] == want and _after(block, "+ send #3") == main and "- delete #4" in block
 
 
 async def _keyless(w) -> None:
