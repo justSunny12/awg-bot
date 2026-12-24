@@ -18,8 +18,10 @@
 уходит шлюзу одной строкой провода — одним словом канала (`slots.relay`); срок — класс времени операций (чтение —
 5 с), без запаса `RELAY_SPARE_MS`: «ответа нет» клиент слышит от сервера, а не своим сроком. Отказы канала —
 `unavailable{via: gateway, why}` каждому запросу. Действие пишется в журнал действий сервера с целью `slot:N` и
-исходом из ответа шлюза (или отказа канала): своего исполнения у сервера нет, а «кто нажал» искать будут здесь. У
-шлюза крюка нет: запрос с адресатом — отказ `frame{why: to}`.
+исходом из ответа шлюза (или отказа канала): своего исполнения у сервера нет, а «кто что изменил на шлюзе» искать
+будут здесь. Действие без последствий для данных (`@act(journal=False)` договора шлюза: замер, обновление показа) —
+по тому же правилу, что у своих (`ops.journaled`): строкой только отказ `denied`. У шлюза крюка нет: запрос с
+адресатом — отказ `frame{why: to}`.
 """
 from __future__ import annotations
 
@@ -48,7 +50,7 @@ from awgbot.proto.dispatch import Dispatcher, Forward, Session
 from awgbot.proto.errors import ApiError, clip
 from awgbot.proto.frame import Meta, Request, Response
 from awgbot.proto.hello import Greeter
-from awgbot.proto.ops import OpKind, kind_of, local_of, ops_of, time_ms
+from awgbot.proto.ops import OpKind, journal_of, journaled, kind_of, local_of, ops_of, time_ms
 from awgbot.proto.transport.bridge import Bridge
 from awgbot.proto.transport.fds import Cred, close_all
 from awgbot.proto.transport.local import AGENT_SOCK, UnixServer
@@ -195,17 +197,18 @@ def _open(op: str, found: Rule | None, fn: object) -> frozenset[str]:
     return frozenset().union(*(VIA_CLASSES[v] for v in found.via))
 
 
-def gateway_ops() -> Mapping[str, tuple[OpKind, int]]:
-    """Операции роли шлюза, которые его диспетчер открывает серверу по каналу (класс `CHANNEL`): имя → вид и
-    потолок класса времени, мс. Из тех же объявлений, что собирают диспетчер шлюза (`roles.defs`, `SERVED`,
-    правила): операция не открыта — сервер её шлюзу не отдаёт."""
-    out: dict[str, tuple[OpKind, int]] = {}
+def gateway_ops() -> Mapping[str, tuple[OpKind, int, bool]]:
+    """Операции роли шлюза, которые его диспетчер открывает серверу по каналу (класс `CHANNEL`): имя → вид,
+    потолок класса времени, мс, и пишется ли исход в журнал действий (`ops.journal_of`). Из тех же объявлений,
+    что собирают диспетчер шлюза (`roles.defs`, `SERVED`, правила): операция не открыта — сервер её шлюзу не
+    отдаёт."""
+    out: dict[str, tuple[OpKind, int, bool]] = {}
     for found in defs("gateway"):
         served = found.api.SERVED.get("gateway", frozenset())
         for name, fn in ops_of(found.api.Api, found.name).items():
             op = f"{found.name}.{name}"
             if name in served and CHANNEL in _open(op, rule_of(fn), fn):
-                out[op] = (kind_of(fn), time_ms(fn))
+                out[op] = (kind_of(fn), time_ms(fn), journal_of(fn))
     return out
 
 
@@ -221,7 +224,7 @@ class _Relay:
     """Крюк `forward` диспетчера сервера: запросы с адресатом — агенту шлюза слота (шапка файла)."""
 
     def __init__(self, guard: access_api.Guard, slots: slots_api.Api, log: ActionLog,
-                 ops: Mapping[str, tuple[OpKind, int]]) -> None:
+                 ops: Mapping[str, tuple[OpKind, int, bool]]) -> None:
         self._guard: Final = guard
         self._slots: Final = slots
         self._log: Final = log
@@ -254,7 +257,7 @@ class _Relay:
         out = [got.get(r.id) or Response(r.id, error=ApiError("internal", {"via": "gateway", "why": "reply"}))
                for r in reqs]
         for r, resp in zip(reqs, out):
-            if r.id in acts:
+            if r.id in acts and journaled(self._ops[r.method][2], None if resp.error is None else resp.error.name):
                 self._logged(actor, r.method, slot, resp, rid)
         return out
 

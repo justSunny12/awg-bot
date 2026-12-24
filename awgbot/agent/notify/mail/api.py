@@ -36,7 +36,7 @@ class Api(Protocol):
     def forget(self) -> bool:
         """Убрать ящик вместе с отметкой проверки; `False` — его и не было. Мгновенная."""
 
-    @act(time="apply")
+    @act(time="apply", journal=False)
     @rule(ADMINS, via=CHAT)
     def check(self, draft: Draft | None = None) -> Checked:
         """Войти по IMAP и SMTP: `draft` — проверить ящик до записи, `None` — записанный (его
@@ -48,7 +48,7 @@ class Api(Protocol):
     def last_check(self) -> CheckMark:
         """Чем кончилась последняя проверка. Мгновенная."""
 
-    @act(time="apply")
+    @act(time="apply", journal=False)
     @rule(ADMINS, via=CHAT)
     def send_test(self) -> bool:
         """Тестовое письмо на сам ящик. Ящика нет — `failed{why: no_box}`; не ушло —

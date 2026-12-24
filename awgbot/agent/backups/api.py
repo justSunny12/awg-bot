@@ -70,7 +70,7 @@ class Api(Protocol):
         `host.path` — какой), копию отменяет, а не выпадает из неё молча. Ходит к службе хоста и в
         сеть (почта)."""
 
-    @act
+    @act(journal=False)
     @rule(ADMINS | ADAPTERS, via=CHAT)
     def delivered(self, made_at: Moment, refused: bool = False) -> None:
         """Копия, снятая в `made_at` (кнопкой или тактом), доставлена в чат администратора —

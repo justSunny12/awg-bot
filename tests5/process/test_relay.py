@@ -4,7 +4,8 @@
 каналу (`serve.gateway_ops`: те же, что диспетчер шлюза открывает классу «сервер по каналу»); прочие — `unknown_op`,
 как незнакомые. Запрос или пачка уходит шлюзу одной строкой провода — одним вызовом `slots.relay` — без адресата, с
 тем же актором, ключом и номером; срок — класс времени операций без запаса сервера. Действие — строка журнала
-действий сервера с целью `slot:N` и исходом ответа шлюза. У шлюза адресата нет: `frame{why: to}`.
+действий сервера с целью `slot:N` и исходом ответа шлюза; действие шлюза без последствий для данных (замер) —
+строкой только отказ в праве. У шлюза адресата нет: `frame{why: to}`.
 
 Канал слота здесь подставной (`slots.relay`); сам канал — `tests5/slots/channel/test_calls.py`.
 
@@ -32,7 +33,8 @@ from awgbot.proto.frame import Meta, Request
 from tests5.roles._make import Rig, assemble
 
 ADMIN = "telegram:5"
-READ, ACT = "firewall.filter", "health.measure"          # чтение есть и у сервера; действие открыто чату шлюза
+READ, ACT = "firewall.filter", "peers.restart"           # чтение есть и у сервера; действие открыто чату шлюза
+QUIET = "health.measure"                                  # действие шлюза без строки журнала (`journal=False`)
 SERVER_ONLY, CLOSED = "slots.list", "gw.join.begin"      # операция только сервера; операция шлюза только терминалу
 SLOT = 3
 
@@ -127,7 +129,8 @@ def test_the_operations_sent_are_the_ones_the_gateway_dispatcher_opens_to_the_se
     found = serve.dispatcher(gw.assembled, idem=DbIdem(gw.kernel), log=ActionLog(gw.kernel))
     opened = {name for name, op in found.ops.items() if CLASS in op.clients}
     assert set(serve.gateway_ops()) == opened
-    assert READ in opened and ACT in opened and CLOSED not in opened
+    assert READ in opened and ACT in opened and QUIET in opened and CLOSED not in opened
+    assert serve.gateway_ops()[ACT][2] and not serve.gateway_ops()[QUIET][2], "пометка журнала не дошла до сервера"
 
 
 # ── отправка ─────────────────────────────────────────────────────────────────
@@ -191,6 +194,25 @@ def test_a_refusal_of_the_gateway_reaches_the_client_as_is(srv, monkeypatch):
     resp, _ = found.handle(_session(), _req(ACT))
     assert _err(resp) == ("denied", "role")
     assert _log(srv) == [(ADMIN, ACT, f"slot:{SLOT}", "denied")]
+
+
+def test_a_quiet_action_of_the_gateway_is_not_written_but_its_refusal_in_right_is(srv, monkeypatch):
+    found, chan, _ = _disp(srv, monkeypatch)
+    resp, _ = found.handle(_session(), _req(QUIET, idem="cb:1:2"))
+    assert resp.error is None and chan.sent[0][2] is True, "замер ушёл шлюзу не действием"
+    chan.error = ApiError("unavailable", {"via": "gateway", "why": "offline"})
+    found.handle(_session(), _req(QUIET, 2))
+    assert _log(srv) == [], "замер на шлюзе попал в журнал действий сервера"
+
+    def refuse(slot: int, line: str, act: bool, wait_ms: int) -> str:
+        got = json.loads(line)
+        return json.dumps({"jsonrpc": "2.0", "id": got["id"], "error": {"code": -32011, "message": "denied",
+                                                                         "data": {"why": "role"}}})
+    monkeypatch.setattr(srv.assembled.of("slots").api, "relay", refuse)
+    found = serve.dispatcher(srv.assembled, idem=DbIdem(srv.kernel), log=ActionLog(srv.kernel))
+    resp, _ = found.handle(_session(), _req(QUIET, 3))
+    assert _err(resp) == ("denied", "role")
+    assert _log(srv) == [(ADMIN, QUIET, f"slot:{SLOT}", "denied")]
 
 
 def test_a_broken_answer_is_an_internal_refusal(srv, monkeypatch):

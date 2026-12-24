@@ -65,7 +65,7 @@ class Api(Protocol):
         называет поставщик сейчас), и принятый код с адаптером; никогда не сверенные (`seen_at`
         пуст) — первыми. Мгновенная."""
 
-    @act
+    @act(journal=False)
     @rule(ADAPTERS, via=VIA_CHAT)
     def label_refresh(self, provider: Provider, subject: Subject, label: Label, handle: Handle) -> bool:
         """Имя привязки, как его называет поставщик сейчас (суточный такт имён у бота), и отметка
@@ -185,7 +185,7 @@ class Api(Protocol):
         принятый вызов. С провода не открыта: на сервере администратора назначает только код
         (`admin_code` → `claim`)."""
 
-    @act
+    @act(journal=False)
     @rule(HANDS | ADAPTERS, via=VIA_CHAT)
     def seen(self, provider: Provider, subject: Subject, label: Label, handle: Handle, adapter: Adapter) -> bool:
         """Аккаунт написал адаптеру `adapter` (или адаптер доставил ему сообщение): имя привязки —

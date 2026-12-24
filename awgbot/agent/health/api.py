@@ -41,7 +41,7 @@ class Api(Protocol):
         """Последний замер ресурсов из состояния; `None` — ещё не мерили или запись не читается. `fresh` — замер
         не старше двух периодов такта (`monitor`). Мгновенная."""
 
-    @act
+    @act(journal=False)
     @rule(ADMINS, via=ON_HOST)
     def measure(self) -> Resources:
         """Снять ресурсы сейчас (`host.metrics`) и записать замер. Загрузка процессора — разницей с чтением

@@ -102,7 +102,7 @@ class Api(Protocol):
     def ui_take(self, print: UiPrint) -> Fd:
         """Сама ждущая часть — дескриптором. Отпечаток не тот — `failed{why: no_part}`."""
 
-    @act
+    @act(journal=False)
     @rule(ADAPTERS, via=CHAT)
     def ui_taken(self, print: UiPrint, loaded: UiLoaded) -> None:
         """Бот принял часть (или отверг: `loaded.why`): файл части убирается. Мгновенная."""

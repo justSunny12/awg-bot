@@ -136,7 +136,7 @@ class Api(Protocol):
     def rekey_slots(self) -> builtins.list[SlotId]:
         """Слоты, которым смену ключей можно предложить каналом: на устройстве, пригодны (`usable`)."""
 
-    @act
+    @act(journal=False)
     @rule(ADMINS, via=CHAT)
     def ping(self, slot: SlotId) -> int | None:
         """Замерить пинг с сервера до шлюза по линку сейчас, мс (медиана трёх, `link.slot_ping`; `None` — не

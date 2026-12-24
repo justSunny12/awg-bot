@@ -59,7 +59,7 @@ class Api(Protocol):
         живое меню, сверка после перезапуска интерфейса); правило «диалог открыт» — как у `wait`.
         Мгновенная."""
 
-    @act
+    @act(journal=False)
     @rule(ADAPTERS | ADMINS, via=ON_HOST)
     def ack(self, channel: Channel, seqs: Annotated[list[Seq], Min(1), Max(5000)],
             outcome: Outcome = "delivered") -> int:
@@ -73,7 +73,7 @@ class Api(Protocol):
         (прочие пропускаются); подписчик `server` — только модулю своего процесса (`gw.notes`; клиенту провода —
         тот же отказ); подписчик не того входа — `invalid{why: channel}`. Мгновенная."""
 
-    @act
+    @act(journal=False)
     @rule(ADAPTERS, via=CHAT)
     def withdraw(self, thread: Annotated[str, Min(1), Max(128)], to: To) -> int:
         """Снять ждущие события нити у адресата: показывать по ней уже нечего (условие

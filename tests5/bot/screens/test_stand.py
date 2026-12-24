@@ -36,7 +36,7 @@ async def test_the_role_answers_the_bot_by_its_socket_and_a_stranger_has_no_role
         assert who.participant is None and who.roles == [] and route(who) is None
 
 
-async def test_every_action_of_the_world_goes_through_the_wire_and_is_logged(tmp_path, monkeypatch, sockdir):
+async def test_every_action_of_the_world_goes_through_the_wire_and_a_change_is_logged(tmp_path, monkeypatch, sockdir):
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         started = len(s.agent.host.calls)             # шаги старта ходят к службе хоста сами
         await w.admin(s.world)
@@ -54,8 +54,7 @@ async def test_every_action_of_the_world_goes_through_the_wire_and_is_logged(tmp
     assert acts == [(f"telegram:{w.ADMIN}", "people.create", "ok"),
                     (f"telegram:{w.ADMIN}", "users.invite", "ok"),
                     (f"telegram:{w.PERSON}", "identity.claim", "ok"),
-                    (f"telegram:{w.ADMIN}", "subscription.dates_put", "ok"),
-                    (f"telegram:{w.ADMIN}", "health.measure", "ok")], acts
+                    (f"telegram:{w.ADMIN}", "subscription.dates_put", "ok")], acts     # замер не пишется
 
 
 async def test_a_stand_of_one_role_names_the_release_of_the_stand_as_installed(tmp_path, monkeypatch, sockdir):

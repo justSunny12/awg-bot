@@ -6,8 +6,8 @@
 клиенту его отказом (у агента: `WriteHeld` → отказ порта `Writes.held()`, `HostRefused` → `unavailable{via:
 core, …}`); прочее — `internal` с записью в журнал исполнителя.
 
-Метод `Api` объявляет вид декоратором: `@read` — чтение, `@act` — действие
-(меняет состояние: несёт ключ идемпотентности и попадает в журнал действий).
+Метод `Api` объявляет вид декоратором: `@read` — чтение, `@act` — действие (меняет состояние, несёт ключ
+идемпотентности; хук `on_act` зовётся, когда об исходе нужна строка журнала действий — `ops.journaled`).
 Публичный метод без декоратора — ошибка регистрации.
 
 Правило для авторов `Api`: под ключом идемпотентности хранится исход
@@ -49,7 +49,7 @@ from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError, RemoteError, clip
 from awgbot.proto.frame import Request, Response
 from awgbot.proto.hello import Greeter
-from awgbot.proto.ops import OpKind, kind_of, ops_of, same_signature, secret_of, time_ms
+from awgbot.proto.ops import OpKind, journal_of, journaled, kind_of, ops_of, same_signature, secret_of, time_ms
 from awgbot.proto.idem import IdemStore, MemoryIdem, Outcome, fingerprint
 from awgbot.proto.transport.fds import close_all, is_open
 from awgbot.proto.types import SHAPES, Actor
@@ -109,8 +109,7 @@ def current_call() -> Call:
 
 @dataclass(frozen=True)
 class Op:
-    """Зарегистрированная операция: имя, исполнитель, разбор, вид, классы клиентов, потолок класса времени, секрет на
-    один показ (под ключом не хранится)."""
+    """Зарегистрированная операция: имя, исполнитель, разбор, вид, классы клиентов, потолок класса времени."""
     name: str
     fn: Callable[..., Any]
     codec: MethodCodec
@@ -118,6 +117,7 @@ class Op:
     clients: frozenset[str]
     limit_ms: int                         # потолок по классу времени операции
     secret: bool = False                  # ответ — секрет на один показ: под ключом не хранится
+    journal: bool = True                  # исход действия — строкой журнала действий (`ops.journal_of`)
 
 
 SHOWN_ONCE: Final = "shown_once"          # причина `failed`: секрет действия уже показан — повтор его не отдаёт
@@ -221,7 +221,7 @@ class Dispatcher:
                 raise TypeError(f"{op_name}: у исполнителя нет класса {sorted(allowed - self._classes)}")
             codec = MethodCodec(fn, owner=module)
             self._ops[op_name] = Op(op_name, bound, codec, kind_of(fn), allowed, time_ms(fn),
-                                    secret_of(fn) or codec.secret_result)
+                                    secret_of(fn) or codec.secret_result, journal_of(fn))
         if grants:
             raise TypeError(f"{module}: классы заданы несуществующим операциям {sorted(grants)}")
 
@@ -440,7 +440,7 @@ class Dispatcher:
         if op.kind == "act":
             log.info("%s %s: %s, %d мс", op.name, actor or session.client,
                      outcome.error[0] if outcome.error is not None else "ok", took)
-            if self._on_act is not None:
+            if self._on_act is not None and journaled(op.journal, None if outcome.error is None else outcome.error[0]):
                 try:
                     self._on_act(call, kwargs, outcome)
                 except Exception:                                # noqa: BLE001 — действие уже исполнено
