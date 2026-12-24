@@ -19,7 +19,7 @@ from awgbot.bot import routers
 from awgbot.bot.handlers import home
 from awgbot.bot.keyboards import common as common_kb
 from awgbot.bot.place import Place
-from awgbot.bot.store import nav
+from awgbot.bot.store import content, nav
 from awgbot.render import service as service_words
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._entry import admin, entry, stranger
@@ -78,10 +78,11 @@ def _blocked(*chats: int):
     return reply
 
 
-async def test_the_replace_tells_each_dropped_account_once_and_takes_its_live_menu(sockdir, mains):
+async def test_the_replace_tells_each_dropped_account_once_and_takes_its_menu_and_what_was_issued(sockdir, mains):
     async with entry(sockdir, stranger(UID)) as s:
         s.identity.answer("claim", _claimed("replaced", _binding(OLD), _binding(OLDER)))
         _became_admin(s)
+        await s.db.run(lambda db: content.add(db, Place(OLD), 540, issued=1_790_000_000))
         await s.db.run(nav.touch, Place(OLD), 555)
         await _dp(s).feed_update(s.bot, s.says(UID, "/start AREPLACE01"))
         for chat in (OLD, OLDER):
@@ -90,7 +91,9 @@ async def test_the_replace_tells_each_dropped_account_once_and_takes_its_live_me
                 f"снятому аккаунту {chat} — не одно сообщение со «скрыть»"
         assert any(m.__api_method__ == "deleteMessage" and (m.chat_id, m.message_id) == (OLD, 555)
                    for m in s.tg.sent), "живое меню снятого аккаунта осталось в чате"
-        assert await s.db.run(nav.live, Place(OLD)) is None
+        assert any(m.__api_method__ == "deleteMessages" and (m.chat_id, list(m.message_ids)) == (OLD, [540])
+                   for m in s.tg.sent), "код приглашения, выданный снятому аккаунту, остался в чате"
+        assert await s.db.run(nav.live, Place(OLD)) is None and await s.db.run(content.pop, Place(OLD)) == []
         assert mains == ["admin"], "новый администратор не получил главную"
         assert all(m.text != service_words.DROPPED for m in _to(s, UID))
 

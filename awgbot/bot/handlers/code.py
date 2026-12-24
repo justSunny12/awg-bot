@@ -22,7 +22,7 @@
 
 Код администратора «заменить» снимает прочие аккаунты Telegram администратора (`Claimed.dropped`): событие им
 не адресуется — они уже ничьи, — и бот после ответа предъявившему пишет каждому одно сообщение со «скрыть» и
-убирает его живое меню: кнопки администратора там больше ничего не откроют. Не доставлено (бот заблокирован, чата
+убирает его меню и выданное ему: кнопки администратора там больше ничего не откроют. Не доставлено (бот заблокирован, чата
 нет) — строка журнала без номера аккаунта; ответу новому администратору это не мешает.
 
 Код — одно дело на чат за раз: второе сообщение с кодом, пока первое ждёт агента, молча пропускается — иначе
@@ -45,7 +45,7 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import ADMIN, BLOCKED, OTHER_DONOR, OWN_DEVICE, WITHHELD, Device, Held, Parties, Seat
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import BOUND_ELSEWHERE, HAS_ACCESS, Claimed, Code
-from awgbot.bot import errors, reads, show
+from awgbot.bot import errors, reads, show, tidy
 from awgbot.bot.agent import Link
 from awgbot.bot.keyboards import client as client_kb
 from awgbot.bot.keyboards import common as common_kb
@@ -141,8 +141,8 @@ async def claim(message: Message, code: str, show_main: ShowMain, *, state: FSMC
 
 
 async def _tell_dropped(message: Message, claimed: Claimed, db: Db, gate: Gate) -> None:
-    """Каждому аккаунту Telegram, снятому кодом «заменить», — живое меню прочь и одно сообщение со «скрыть»;
-    предъявившему — нет: ему ответ операции."""
+    """Каждому аккаунту Telegram, снятому кодом «заменить», — меню и выданное (ключи, коды) прочь, как при
+    `/start`, и одно сообщение со «скрыть»; предъявившему — нет: ему ответ операции."""
     bot, user = _bot_of(message), message.from_user
     own = str(user.id) if user is not None else ""
     for b in claimed.dropped:
@@ -152,7 +152,8 @@ async def _tell_dropped(message: Message, claimed: Claimed, db: Db, gate: Gate) 
         gate.forget(f"telegram:{b.subject}")
         place = Place.account(int(b.subject))
         try:
-            await show.drop_previous(bot, db, place)
+            await tidy.purge_menus(bot, db, place)
+            await tidy.cleanup_content(bot, db, place)
         except Exception as e:                             # noqa: BLE001 — меню не повод не сказать о снятии
             log.warning("code: живое меню снятого аккаунта администратора не убрано (%s)", type(e).__name__)
         try:
