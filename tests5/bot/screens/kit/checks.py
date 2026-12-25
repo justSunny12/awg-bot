@@ -4,15 +4,19 @@
 Bot API на живом экране, и человек остаётся без ответа; проверка, которая молчит, ставит печать «проверено» на
 экран, который Telegram отвергнет. Исключения — точечные, по id снимка; исключение, которое больше не нужно, —
 провал стенда. Исключение объявляет сам снимок (`Shot.labels`, `Shot.times`), общего перечня нет.
+Богатое сообщение судит `view.py`: у него свои теги, пределы и правила вида; здесь — общее (данные клавиатуры, баланс
+тегов) и обычное сообщение.
 """
 from __future__ import annotations
 
 import html as _html
 import re
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 
 from aiogram.types import InlineKeyboardMarkup
 
+from awgbot.render.textfmt import rich
+from tests5.bot.screens.kit import view
 from tests5.bot.screens.kit.tape import Record
 
 BOT_USERNAME = "test_bot"     # имя бота стенда: ссылки /start на него проверяются по грамматике payload
@@ -24,7 +28,7 @@ CIRCLE_ACTIONS: tuple[str, ...] = ()
 
 ALLOWED = {"b": set(), "i": set(), "u": set(), "s": set(), "code": {"class"}, "pre": set(),
            "a": {"href"}, "blockquote": {"expandable"}, "tg-spoiler": set()}
-_TAG = re.compile(r'<(/?)([a-z][a-z-]*)((?:\s+[a-z-]+(?:="[^"<>]*")?)*)\s*>')
+_TAG = re.compile(r'<(/?)([a-z][a-z0-9-]*)((?:\s+[a-z-]+(?:="[^"<>]*")?)*)\s*>')
 _ATTR = re.compile(r'([a-z-]+)(?:="[^"<>]*")?')
 _ENTITY = re.compile(r'&(?:lt|gt|amp|quot|#\d+|#x[0-9a-fA-F]+);')
 _START = re.compile(rf'href="https://t\.me/{BOT_USERNAME}\?start=([^"]*)"')
@@ -39,9 +43,10 @@ def label_len(text: str) -> int:
     return len(text.replace("️", ""))
 
 
-def html_problems(text: str) -> list[str]:
+def html_problems(text: str, allowed: Mapping[str, Collection[str]] = ALLOWED,
+                  void: Collection[str] = ()) -> list[str]:
     """Разметка, которую Telegram не примет: тег вне списка, атрибут вне списка, «<» или «&» не тегом и не
-    сущностью, несбалансированные теги."""
+    сущностью, несбалансированные теги (`void` — теги без пары)."""
     out: list[str] = []
     stack: list[str] = []
     i = 0
@@ -54,7 +59,7 @@ def html_problems(text: str) -> list[str]:
                 i += 1
                 continue
             closing, name, attrs = m.group(1), m.group(2), m.group(3)
-            if name not in ALLOWED:
+            if name not in allowed:
                 out.append(f"тег <{name}> вне разрешённых")
             elif closing:
                 if attrs.strip():
@@ -65,9 +70,10 @@ def html_problems(text: str) -> list[str]:
                     stack.pop()
             else:
                 for a in _ATTR.findall(attrs):
-                    if a not in ALLOWED[name]:
+                    if a not in allowed[name]:
                         out.append(f"атрибут {a} у <{name}>")
-                stack.append(name)
+                if name not in void:
+                    stack.append(name)
             i = m.end()
             continue
         if ch == "&":
@@ -102,6 +108,11 @@ def problems(shot_id: str, rec: Record, labels: Collection[str] = ()) -> list[st
                 out.append(f"{where}: всплывашка {n} > {TOAST_MAX}")
             if _TAG.search(c.toast) or _ENTITY.search(c.toast):
                 out.append(f"{where}: разметка во всплывашке (Telegram покажет её буквально)")
+        if c.body is not None and c.page:
+            out += [f"{where}: {p}" for p in html_problems(c.body, view.ALLOWED, view.VOID)]
+            if isinstance(c.markup, InlineKeyboardMarkup):
+                out += _limits(where, c.markup)
+            continue
         if c.body is not None:
             limit = CAPTION_MAX if c.caption else TEXT_MAX
             n = len(plain(c.body))
@@ -116,11 +127,18 @@ def problems(shot_id: str, rec: Record, labels: Collection[str] = ()) -> list[st
     return out
 
 
-def _layout(where: str, markup: InlineKeyboardMarkup, allowed_long: set[str]) -> list[str]:
-    out: list[str] = []
+def _limits(where: str, markup: InlineKeyboardMarkup) -> list[str]:
+    """Клавиатура любого сообщения: число рядов и длина данных кнопки."""
     rows = markup.inline_keyboard
-    if len(rows) > ROWS_MAX:
-        out.append(f"{where}: рядов {len(rows)} > {ROWS_MAX}")
+    out = [f"{where}: рядов {len(rows)} > {ROWS_MAX}"] if len(rows) > ROWS_MAX else []
+    return out + [f"{where}: callback_data {b.callback_data!r} — {len(b.callback_data.encode())} байт вне 1…{CB_MAX}"
+                  for row in rows for b in row
+                  if b.callback_data is not None and not 1 <= len(b.callback_data.encode()) <= CB_MAX]
+
+
+def _layout(where: str, markup: InlineKeyboardMarkup, allowed_long: set[str]) -> list[str]:
+    rows = markup.inline_keyboard
+    out = _limits(where, markup)
     texts_ = [b.text for b in rows[0]] if len(rows) == 1 else []
     if len(texts_) == 2 and "⬅️ Отмена" in texts_ and "✏️ Другое" not in texts_:
         # подтверждение: один ряд, «Отмена» первой, действие второй; пресеты с «✏️ Другое» — выбор, не оно
@@ -135,13 +153,19 @@ def _layout(where: str, markup: InlineKeyboardMarkup, allowed_long: set[str]) ->
             if (b.text.startswith(("🟢", "🔴")) and b.text not in CIRCLE_ACTIONS
                     and not (b.callback_data or "").startswith(CIRCLE_OK_PREFIXES)):
                 out.append(f"{where}: кружок вместо ✅/☑️ на кнопке «{b.text}»")
-            if b.callback_data is not None and not 1 <= len(b.callback_data.encode()) <= CB_MAX:
-                out.append(f"{where}: callback_data {b.callback_data!r} — "
-                           f"{len(b.callback_data.encode())} байт вне 1…{CB_MAX}")
             if len(row) >= 2 and label_len(b.text) > LABEL_MAX and b.text not in allowed_long:
                 out.append(f"{where}: подпись «{b.text}» ({label_len(b.text)}) длиннее "
                            f"{LABEL_MAX} в ряду из {len(row)}")
     return out
+
+
+def page_problems(shot_id: str, rec: Record, *, viewer: bool, times: Collection[str]) -> tuple[list[str], set[str]]:
+    """(нарушения богатых сообщений записи, сработавшие исключения `times`); `viewer` — чат снимка не знает пояса
+    смотрящего. В чужом чате пояс не судится: чей он, запись не говорит."""
+    used: set[str] = set()
+    out = [f"{shot_id} {c.head}: {p}" for c in rec.calls if c.page
+           for p in view.page_problems(c, viewer=viewer and " → чат " not in c.head, times=times, used=used)]
+    return out + [f"{shot_id}: {p}" for p in view.said_problems(rec.calls)], used
 
 
 def listmsg_problems(shot_id: str, rec: Record) -> list[str]:
@@ -152,7 +176,7 @@ def listmsg_problems(shot_id: str, rec: Record) -> list[str]:
         if c.body and "list-snap-" in c.body and not c.head.startswith("~"):
             buttons = ([b for row in c.markup.inline_keyboard for b in row]
                        if isinstance(c.markup, InlineKeyboardMarkup) else [])
-            if not buttons:
+            if not buttons and not (c.page and rich.HR in c.body):
                 out.append(f"{shot_id} {c.head}: ссылка на снимок без «Скрыть» и не на живом меню")
     return out
 
@@ -217,7 +241,8 @@ def time_problems(shot_id: str, rec: Record, times: Collection[str],
     out: list[str] = []
     used: set[str] = set()
     for c in rec.calls:
-        for what, text in (("текст", c.body), ("всплывашка", c.toast)):
+        # богатое тело — `page_problems`: пояса в нём нет вовсе
+        for what, text in (("текст", None if c.page else c.body), ("всплывашка", c.toast)):
             for p in time_problems_in(text or "", expected):
                 hit = {a for a in allowed if a in p}
                 if hit:

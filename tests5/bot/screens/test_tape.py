@@ -12,9 +12,12 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import GetChat, SetMyCommands
 from aiogram.types import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
 
+from awgbot.bot.place import Place
+from awgbot.bot.tg import rich as tg_rich
+from awgbot.render.textfmt import fit, rich
 from tests5.bot._chat import NOT_FOUND_EDIT, telegram
 from tests5.bot.screens.kit import checks
-from tests5.bot.screens.kit.tape import Call, Record, Tape, UnknownMethod, markup_lines, serialize
+from tests5.bot.screens.kit.tape import OVER, Call, Record, Tape, UnknownMethod, is_menu, markup_lines, page_lines, serialize
 
 CH, PEER = 1000, 7
 
@@ -262,3 +265,74 @@ async def test_after_an_input_under_an_open_dialog_the_live_menu_is_one_and_the_
     assert [tape.number(CH, m) for m in (prompt, said, second, step)] == [1, 2, 3, 4]
     pressed = Tape(tg, CH, menu=second)
     assert pressed.nav == second and pressed.number(CH, second) == 1
+
+
+# ── богатое сообщение ────────────────────────────────────────────────────────
+PATH = rich.path(fit.Step("Главная", "m:main"), fit.Step("Телефон"))
+HOST = PATH + rich.facts([("a", "1"), ("b", rich.word("2", "x:b"))]) + rich.fold("кат · 3", rich.para(rich.word("в", "x:f"))) \
+    + rich.row(rich.button("Имя", "x:n"))
+ASK = (rich.quote("<b>Удалить?</b>", "совсем"), rich.row(rich.button("🗑 Удалить", "x:y", "danger"), rich.button("✖️ Отмена", "x:c")))
+BAR = kb([("🏠", "m:main"), ("📱", "m:devices")])
+
+
+def printed(rec: Record) -> list[str]:
+    return serialize("cl.x", "", rec).split("\n")[2:-1]
+
+
+async def test_a_page_is_printed_by_blocks_and_the_lines_make_the_html_again(chat):
+    bot, tg, tape, menu = chat
+    tape.step("> press m:users", pressed=menu)
+    await tg_rich.edit(bot, CH, menu, HOST, BAR)
+    await tg_rich.send(bot, Place(CH), HOST, None)
+    rec = tape.record()
+    assert heads(rec) == ["= edit #1", "+ send #2"] and all(c.page for c in rec.calls)
+    lines = page_lines(HOST)
+    assert "".join(lines) == HOST and lines[0] == PATH and len([x for x in lines if x.startswith("<tr>")]) == 2
+    assert printed(rec) == ["= edit #1", *lines, *markup_lines(BAR), "+ send #2", *lines]
+
+
+async def test_a_layer_over_the_same_screen_names_the_host_and_prints_itself(chat):
+    bot, tg, tape, menu = chat
+    tape.step("> press m:users", pressed=menu)
+    await tg_rich.edit(bot, CH, menu, HOST, BAR)
+    tape.step("> press x:f", pressed=menu)
+    await tg_rich.edit(bot, CH, menu, rich.layered(rich.reopened(HOST, HOST, "x:f"), *ASK), None)
+    assert printed(tape.record()) == ["= edit #1", OVER + "Главная › Телефон · раскрыто: кат · 3", *page_lines("".join(ASK))]
+    assert tape.nav == menu, "слой — живое меню и без панели"
+
+
+async def test_a_layer_over_a_changed_screen_prints_the_whole_host(chat):
+    bot, tg, tape, menu = chat
+    tape.step("> press m:users", pressed=menu)
+    await tg_rich.edit(bot, CH, menu, HOST, BAR)
+    await tg_rich.edit(bot, CH, menu, rich.layered(HOST.replace(">1<", ">9<"), *ASK), None)
+    assert printed(tape.record())[-len(page_lines(HOST)) - 4:] \
+        == ["= edit #1", *page_lines(rich.layered(HOST.replace(">1<", ">9<"), *ASK))]
+
+
+async def test_a_layer_that_changes_over_the_same_host_keeps_the_host_short(chat):
+    bot, tg, tape, menu = chat
+    tape.step("> press m:users", pressed=menu)
+    await tg_rich.edit(bot, CH, menu, rich.layered(HOST, *ASK), None)
+    tape.step("> text «x»", person=tg.says(CH, "x").message_id)
+    await tg_rich.edit(bot, CH, menu, rich.layered(HOST, rich.para("⚠️"), *ASK), None)
+    assert printed(tape.record())[1] == OVER + "Главная › Телефон"
+
+
+async def test_a_host_that_stood_before_the_tape_is_known():
+    bot, tg = telegram()
+    menu = tg.post(CH, HOST, BAR, rich=True)
+    tape = Tape(tg, CH)
+    tape.step("> press x:n", pressed=menu)
+    await tg_rich.edit(bot, CH, menu, rich.layered(HOST, *ASK), None)
+    assert printed(tape.record())[1].startswith(OVER)
+
+
+def test_a_newline_in_a_page_is_a_fault_of_the_code():
+    with pytest.raises(AssertionError):
+        page_lines(rich.para("a") + "\n")
+
+
+def test_a_notification_with_a_door_is_no_menu():
+    assert not is_menu(kb([("Скрыть", "hd")]), rich.para(rich.go("cl-1", "a")))
+    assert is_menu(None, rich.layered(HOST, *ASK))

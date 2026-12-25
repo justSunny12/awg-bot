@@ -10,12 +10,19 @@
   в чате (очередь, поставленная внутри шага, — ошибка стенда, а не тихая путаница номеров);
 - правка удалённого: удаления помнятся с начала ленты, правка удалённого — отказ, как у чата;
 - повторный ответ на колбэк — по `callback_query_id` с начала ленты.
+- что стояло в сообщении до правки: тело слоя сверяется с прежним телом того же сообщения.
 Нумерация — своя в каждом чате: в чате снимка #1 — живое меню, открытое подготовкой (`menu`: человек пишет под
 приглашением, которое прислал бот до ленты), иначе нажатое меню или первое сообщение человека, новые — с #2;
 в чужих — с #1, адресат подписью из таблицы стенда (` → чат <подпись>`).
+
+Богатое сообщение печатается блоками, по строке на блок и на строку таблицы: переводов строк в его HTML нет, и
+склеенные строки — ровно то, что ушло. Слой — строкой `══ над слоем: …` и блоками слоя: хозяин под слоем уже снят
+своим эталоном. Но только когда тело над чертой — то самое, что стояло в сообщении (раскрытие блоков не в счёт, оно
+названо в строке); иначе хозяин печатается весь — изменившийся под слоем экран эталон покажет.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Sequence
@@ -23,6 +30,7 @@ from typing import Any, Sequence
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, ReplyKeyboardRemove
 
 from awgbot.bot.store.msgs import HIDES
+from awgbot.render.textfmt import rich
 from tests5.bot._chat import NOT_FOUND_EDIT, Tg
 
 # методы, которые бот зовёт без следа для человека (имя бота на старте, меню команд): в ленту не пишутся
@@ -31,7 +39,8 @@ _EDITS = frozenset({"editMessageText", "editMessageCaption", "editMessageMedia",
 # отправки файлов: строка `+ <вид> #N` с подписью и кнопками, как у текста (QR, файл конфигурации, резервная копия)
 _FILES = {"sendAnimation": "animation", "sendDocument": "document", "sendPhoto": "photo"}
 _ALBUM = "sendMediaGroup"            # одна отправка — несколько сообщений: строка `+ album #N…#M` с подписью первого
-_SENDS = frozenset({"sendMessage", _ALBUM, *_FILES})
+_TEXTS = frozenset({"sendMessage", "sendRichMessage"})
+_SENDS = frozenset({*_TEXTS, _ALBUM, *_FILES})
 _KNOWN = _EDITS | _SENDS | {"deleteMessage", "deleteMessages"}
 
 
@@ -44,6 +53,12 @@ class Call:
     caption: bool = False          # body — подпись файла (предел 1024), а не текст (4096)
     toast: str | None = None
     markup: object | None = None
+    before: str | None = None      # у правки — HTML, который стоял в сообщении; не богатый или неизвестен — нет
+
+    @property
+    def page(self) -> bool:
+        """Тело — богатое сообщение."""
+        return self.body is not None and not self.caption and rich.is_page(self.body)
 
 
 @dataclass
@@ -60,9 +75,11 @@ class UnknownMethod(AssertionError):
     а не молча выпасть из эталона."""
 
 
-def is_menu(markup: object) -> bool:
-    """Клавиатура живого меню: инлайн-кнопки кроме «Скрыть» (hd, hdk). Уведомление или след с одной «Скрыть»
-    меню не становится — нажатия идут в прежнее меню."""
+def is_menu(markup: object, html: str = "") -> bool:
+    """Живое меню: инлайн-кнопки кроме «Скрыть» (hd, hdk) или слой в тексте `html` (панели под ним нет). Уведомление
+    или след с одной «Скрыть» меню не становится — нажатия идут в прежнее меню."""
+    if rich.HR in html:
+        return True
     if not isinstance(markup, InlineKeyboardMarkup):
         return False
     return any(b.callback_data not in HIDES for row in markup.inline_keyboard for b in row)
@@ -93,6 +110,7 @@ class Tape:
             self._next = {self.chat: len(known) + 1}
         self._mine: set[int] = set()                  # номера Tg, взятые не отправкой бота
         self._deleted: set[tuple[int, int]] = set()
+        self._stood = {(c, mid): v["text"] for c, held in tg.chats.items() for mid, v in held.items() if v.get("rich")}
         self._answered: set[str] = set()
         self._top = max((m for c in tg.chats.values() for m in c), default=0)
         self._seen = len(tg.calls)
@@ -227,11 +245,13 @@ class Tape:
                 return [Call(f"+ album #{first}…#{last}{to}", m.media[0].caption or "", caption=True)]
             mid = mids[0]
             # файл с кнопками меню — тоже живое меню: под ним нажимают дальше
-            if chat == self.chat and is_menu(m.reply_markup):
+            html = _html_of(m)
+            if chat == self.chat and is_menu(m.reply_markup, html):
                 self.nav = mid
             n = self._numbered(chat, mid)
-            if name == "sendMessage":
-                return [Call(f"+ send #{n}{to}", m.text, markup=m.reply_markup)]
+            if name in _TEXTS:
+                self._stood[(chat, mid)] = html
+                return [Call(f"+ send #{n}{to}", html, markup=m.reply_markup)]
             return [Call(f"+ {_FILES[name]} #{n}{to}", m.caption, caption=True, markup=m.reply_markup)]
         if name in ("deleteMessage", "deleteMessages"):
             gone = [int(x) for x in m.message_ids] if name == "deleteMessages" else [int(m.message_id)]
@@ -249,10 +269,12 @@ class Tape:
             return Call(f"! правка удалённого #{n}{to} — отказ")
         if failed is not None:
             return Call(f"! {name} #{n}{to} — отказ: {failed}")
-        if chat == self.chat and is_menu(m.reply_markup):
+        html = _html_of(m)
+        if chat == self.chat and is_menu(m.reply_markup, html):
             self.nav = mid
         if name == "editMessageText":
-            return Call(f"= edit #{n}{to}", m.text, markup=m.reply_markup)
+            before, self._stood[(chat, mid)] = self._stood.get((chat, mid)), html
+            return Call(f"= edit #{n}{to}", html, markup=m.reply_markup, before=before)
         if name == "editMessageCaption":
             # подпись правится вместе с кнопками: без кнопок это след из итога, а не погашенное меню
             return Call(f"= caption #{n}{to}", m.caption or "", caption=True, markup=m.reply_markup)
@@ -271,7 +293,50 @@ class Tape:
         return Call(f"{mark} {text}" if text else f"{mark} (пустой ответ)", toast=text)
 
 
+def _html_of(m: Any) -> str:
+    """Тело отправки или правки: обычное или богатое; у файла — пусто."""
+    page = getattr(m, "rich_message", None)
+    return (page.html if page is not None else getattr(m, "text", None)) or ""
+
+
 # ── сериализация ─────────────────────────────────────────────────────────────
+# конец блока (и начало содержимого раскрываемого) — конец строки эталона
+_BREAK = re.compile(r"(</p>|</h3>|</tr>|</table>|</summary>|</details>|</tg-button-row>|</blockquote>|</footer>|<hr>"
+                    r"|<table compact striped>)(?=.)")
+OVER = "══ над слоем: "
+_FOLD_OPEN = re.compile(r"<details open><summary>(.*?)</summary>")
+
+
+def page_lines(html: str) -> list[str]:
+    """Богатое тело строками эталона: блок или строка таблицы — своей строкой; склеенные — исходный HTML."""
+    assert "\n" not in html, f"перевод строки в богатом сообщении Telegram читает пробелом: {html[:80]!r}"
+    return _BREAK.sub(r"\1\n", html).split("\n")
+
+
+def host_name(host: str) -> str:
+    """Имя экрана словами: первая строка (путь или заголовок) без разметки."""
+    return re.sub(r"<[^>]+>", "", re.split(r"</p>|</h3>|<br>", host, maxsplit=1)[0])
+
+
+def _closed(html: str) -> str:
+    return html.replace("<details open>", "<details>")
+
+
+def layer_lines(html: str, before: str | None) -> list[str]:
+    """Слой строками эталона: хозяин — именем, если над чертой то же, что стояло (`before`), иначе — весь."""
+    host, _, layer = html.partition(rich.HR)
+    if before is None or _closed(before.partition(rich.HR)[0]) != _closed(host):
+        return page_lines(html)
+    opened = [re.sub(r"<[^>]+>", "", name) for name in _FOLD_OPEN.findall(host)]
+    return [OVER + host_name(host) + (f" · раскрыто: {'; '.join(opened)}" if opened else ""), *page_lines(layer)]
+
+
+def body_lines(c: Call) -> list[str]:
+    assert c.body is not None
+    if not c.page:
+        return c.body.split("\n")
+    return layer_lines(c.body, c.before) if rich.HR in c.body else page_lines(c.body)
+
 
 def _button(b: InlineKeyboardButton) -> str:
     target: str
@@ -305,6 +370,6 @@ def serialize(shot_id: str, title: str, rec: Record) -> str:
     for c in rec.calls:
         out.append(c.head)
         if c.body is not None and not c.head.startswith("~"):
-            out.extend(c.body.split("\n"))
+            out.extend(body_lines(c))
         out.extend(markup_lines(c.markup))
     return "\n".join(out) + "\n"

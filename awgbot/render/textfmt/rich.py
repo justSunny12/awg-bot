@@ -16,10 +16,12 @@
 """
 from __future__ import annotations
 
+import html as _html
 import re
 from collections.abc import Iterable
 from typing import Final, Literal
 
+from . import fit
 from .base import _e
 
 Style = Literal["", "primary", "danger"]
@@ -29,6 +31,8 @@ DATA_MAX: Final = 64                            # предел данных кн
 COPY_MAX: Final = 256                           # предел текста кнопки «скопировать»: ссылка `vpn://` в неё не входит
 NEST: Final = "\u2800\u2800"                    # отступ вложенной строки: обычные пробелы в начале ячейки телефон срезает
 HR: Final = "<hr>"
+STEP: Final = " › "                             # между шагами пути
+MORE: Final = "…"                               # шаги, не вставшие в строку
 TIME_FORMATS: Final = frozenset({"dt", "d", "r"})   # дата со временем, дата, живое «N назад» / «через N»
 _MARKUP: Final = re.compile(r"[&<>\"\s]")
 _PAGE: Final = re.compile(r"<(?:p|h3|table|details|footer|hr|tg-button-row|tg-button)\b")   # обычное сообщение таких тегов не знает
@@ -104,8 +108,22 @@ def facts(rows: Iterable[tuple[str, str]]) -> str:
 
 
 def row(*buttons: str) -> str:
-    """Ряд кнопок внутри сообщения; кнопок нет — ряда нет."""
-    return f"<tg-button-row>{''.join(buttons)}</tg-button-row>" if buttons else ""
+    """Ряд кнопок внутри сообщения — то, что стоит рядом по смыслу; подпись, которую телефон срезал бы, уводит
+    лишние кнопки в следующий ряд (`fit.split_row`). Кнопок нет — ряда нет."""
+    rest, out = list(buttons), []
+    for n in fit.split_row([_html.unescape(_WORD.sub(r"\1", b)) for b in buttons]):
+        out.append(f"<tg-button-row>{''.join(rest[:n])}</tg-button-row>")
+        del rest[:n]
+    return "".join(out)
+
+
+def path(*steps: fit.Step, tail: str = "") -> str:
+    """Путь экрана первой строкой: шаги — ссылки, последний — жирный, за ним через « · » `tail` (счётчик, страница).
+    Что не встаёт в строку, свёрнуто в «…» (`fit.fold_path`)."""
+    *above, here = fit.fold_path(steps, tail)
+    assert here is not None                               # последний шаг не сворачивается
+    links = [MORE if s is None else word(s.label, s.data) for s in above]
+    return para(STEP.join([*links, f"<b>{_e(_line(here.label))}</b>"]) + (f" · {_e(_line(tail))}" if tail else ""))
 
 
 def fold(summary: str, *blocks: str, opened: bool = False) -> str:
@@ -175,5 +193,6 @@ def mute(html: str) -> str:
     return _WORD.sub(r"\1", _ROW.sub("", html.partition(HR)[0]))
 
 
-__all__ = ["COPY_MAX", "DATA_MAX", "GO", "HR", "NEST", "Style", "TIME_FORMATS", "button", "copy", "facts", "fold", "foot", "go", "has_fold",
-           "head", "is_page", "layered", "mark", "marked", "mute", "para", "pressable", "quote", "reopened", "row", "when", "word"]
+__all__ = ["COPY_MAX", "DATA_MAX", "GO", "HR", "MORE", "NEST", "STEP", "Style", "TIME_FORMATS", "button", "copy", "facts",
+           "fold", "foot", "go", "has_fold", "head", "is_page", "layered", "mark", "marked", "mute", "para", "path",
+           "pressable", "quote", "reopened", "row", "when", "word"]

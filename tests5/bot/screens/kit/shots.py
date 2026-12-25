@@ -141,8 +141,9 @@ async def _step(s: Stand, tape: Tape | None, chat: int, kind: str, given: Arg) -
 def problems(shot: Shot, rec: Record) -> list[str]:
     out = checks.problems(shot.id, rec, shot.labels)
     timed, used = checks.time_problems(shot.id, rec, shot.times, ZONE_LABELS[shot.zone])
-    out += timed
-    idle = sorted((shot.labels - checks.long_labels(rec)) | (shot.times - used))
+    paged, used_too = checks.page_problems(shot.id, rec, viewer=shot.role != "admin", times=shot.times)
+    out += timed + paged
+    idle = sorted((shot.labels - checks.long_labels(rec)) | (shot.times - used - used_too))
     if idle:
         out.append(f"{shot.id}: исключение больше не нужно — {idle}")
     out += checks.listmsg_problems(shot.id, rec)

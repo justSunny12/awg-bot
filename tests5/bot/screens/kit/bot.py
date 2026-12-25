@@ -118,7 +118,7 @@ class StandBot:
 
     def live(self, chat: int) -> int:
         """Живое меню чата: последнее сообщение бота с кнопками, кроме единственной «Скрыть»."""
-        found = [mid for mid, v in self.tg.chats.get(chat, {}).items() if v["mine"] and is_menu(v["kb"])]
+        found = [mid for mid, v in self.tg.chats.get(chat, {}).items() if v["mine"] and is_menu(v["kb"], v["text"])]
         assert found, f"в чате {chat} нет меню, которое можно нажать"
         return found[-1]
 
