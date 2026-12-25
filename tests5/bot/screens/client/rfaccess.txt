@@ -359,16 +359,16 @@
 > /start sub
 - delete #2
 = edit #1
-💳 <b>Подписка:</b> годовая · 🟢 активна
-📅 15.09.26 → 15.09.27 11:50 (UTC+5) · ост. 365 дн.
-
-⏸️ Приостановка: 28 дн. доступно
-<blockquote expandable>Дни приостановки копятся за продление подписки:
-на месяц вовремя — +2 дн. (макс. 24);
-на год — +28 дн. (макс. 56)</blockquote>
-
-В подписке: ∞ ГБ в месяц · до 3 устройств · 🇷🇺 РФ-доступ
-  [⏸️ Пауза | pz:ask:3:0] [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<table compact striped>
+<tr><td>Вид</td><td align="right">годовая</td></tr>
+<tr><td>Состояние</td><td align="right">🟢 активна · закончится <tg-time unix="1820991002" format="r">15.09.27 11:50</tg-time></td></tr>
+<tr><td>📅 Период</td><td align="right"><tg-time unix="1789455002" format="d">15.09</tg-time> → <tg-time unix="1820991002" format="dt">15.09.27 11:50</tg-time></td></tr>
+<tr><td>⏸️ Приостановка</td><td align="right">28 дн. доступно · <tg-button type="callback_data" style="link" data="pz:ask:3:0">взять паузу</tg-button></td></tr>
+<tr><td>В подписке</td><td align="right">∞ ГБ в месяц · до 3 устройств · 🇷🇺 РФ-доступ</td></tr>
+</table>
+<blockquote expandable>Дни приостановки копятся за продление подписки:<br>на месяц вовремя — +2 дн. (макс. 24);<br>на год — +28 дн. (макс. 56)</blockquote>
+  [🏠 | m:main] [•💳 Подписка | m:here] [📱 | m:devices]
 
 ### cl.rf.add.done — ➕ Сайт — итог на разделе
 > text «sber.ru https://www.ya.ru/path не домен»
