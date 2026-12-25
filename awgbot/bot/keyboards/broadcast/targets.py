@@ -1,31 +1,33 @@
-"""Клавиатура адресатов объявления: тумблер продления, «Все профили» по правилу массового выбора (☑️ пока не все, ✅
-когда все — нажатие снимает всех), профили с отметками и листанием, отмена и «Далее». Отмеченные живут в данных
-диалога: в данные кнопки (64 байта) набор не влезет."""
+"""targets.py — кнопки экрана «📢 Объявление» в его тексте: тумблер продления, имя профиля — отметка, «Все», «➡️ Продолжить»."""
 from __future__ import annotations
 
-from typing import AbstractSet, Final, Sequence
-
-from aiogram.types import InlineKeyboardMarkup
+from typing import Final
 
 from awgbot.bot import ui
 from awgbot.bot.callbacks import BroadcastCB
-from awgbot.render import chat
+from awgbot.bot.keyboards import common
+from awgbot.bot.keyboards.broadcast.terms import HERE
 from awgbot.render.broadcast import targets as words
 
-SCREEN: Final = "bcast"              # имя списка: у кнопок листания и памяти страниц — одно
+SCREEN: Final = "bctargets"          # имя списка у листания
 
 
-def targets(rows: Sequence[tuple[int, str, str]], picked: AbstractSet[int], ext: bool,
-            page: int = 0) -> InlineKeyboardMarkup:
-    """`rows` — (номер профиля, имя, пометка подписки) в порядке списка."""
-    ids = [r[0] for r in rows]
-    every = bool(ids) and all(i in picked for i in ids)
-    return ui.rows(
-        (words.toggle(ext, words.EXT), BroadcastCB(action="ext")),
-        (words.toggle(every, words.ALL), BroadcastCB(action="all")),
-        *ui.paged(rows, page, static=3, screen=SCREEN, ref=0, back=BroadcastCB(action="targets").pack(),
-                  button=lambda _i, r: (words.entry(r[0] in picked, r[1], r[2]), BroadcastCB(action="tgl", ref=r[0]))),
-        [(chat.CONFIRM_CANCEL, BroadcastCB(action="cancel")), (words.NEXT, BroadcastCB(action="next"))])
+def ext(on: bool) -> str:
+    return ui.word(words.TURN_OFF if on else words.TURN_ON, BroadcastCB(action="ext"))
 
 
-__all__ = ["SCREEN", "targets"]
+def entry(profile: int, name: str, on: bool) -> str:
+    return ui.word(words.entry(on, name), BroadcastCB(action="tgl", ref=profile))
+
+
+def turns(cur: int, total: int) -> str:
+    return common.turns(SCREEN, 0, cur, total, HERE)
+
+
+def actions(selected: int, every: bool) -> str:
+    """`every` — отмечены все: та же кнопка снимает."""
+    return (ui.row((words.entry(every, words.ALL), BroadcastCB(action="all")))
+            + ui.row((words.following(selected), BroadcastCB(action="next"), "primary")))
+
+
+__all__ = ["SCREEN", "actions", "entry", "ext", "turns"]

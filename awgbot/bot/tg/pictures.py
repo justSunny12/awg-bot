@@ -1,5 +1,5 @@
 """pictures.py — отправка картинок одним запросом: одна — фото, несколько — альбом. Ни темпа, ни учёта: их добавляют
-доставка (`send.photos`) и показ (`bot/media`)."""
+доставка (`send.photos`) и проверка объявления (`bot/broadcast/wizard`)."""
 from __future__ import annotations
 
 from collections.abc import Sequence

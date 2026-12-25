@@ -168,3 +168,24 @@ def test_a_press_in_the_layer_and_an_input_keep_what_was_open_under_it():
 def test_a_fold_the_screen_opened_itself_stays_open():
     now = _folds("A", "B", "1")
     assert rich.reopened(now, _folds("A", "B"), "x:a") == now
+
+
+# ── текст обычного сообщения блоками ─────────────────────────────────────────
+
+@pytest.mark.parametrize(("said", "want"), [
+    ("а\nб", "<p>а<br>б</p>"),
+    ("а\n\n  б", "<p>а<br><br>\u00a0\u00a0б</p>"),
+    ("<b>а\n<blockquote>ц\nц</blockquote>\nб</b> в", "<p><b>а</b></p><blockquote><b>ц<br>ц</b></blockquote><p><b>б</b> в</p>"),
+    ("а\n<pre>к\n  д</pre>\nб", "<p>а</p><pre>к\n  д</pre><p>б</p>"),
+    ('<pre><code class="language-python">к\nд</code></pre>', '<pre><code class="language-python">к\nд</code></pre>'),
+    ('<tg-emoji emoji-id="1">👍</tg-emoji>', '<p><tg-emoji emoji-id="1">👍</tg-emoji></p>'),
+    (" \n", ""), ("", "")],
+    ids=["break", "indent", "quote-in-bold", "pre", "code", "emoji", "blank", "empty"])
+def test_a_plain_message_becomes_blocks_of_the_same_look(said, want):
+    assert rich.letter(said) == want
+
+
+def test_a_kept_message_is_one_quote_without_paragraphs_inside():
+    got = rich.letter_quote("а\n<blockquote>ц</blockquote>\nб &lt;")
+    assert got == "<blockquote expandable>а<blockquote>ц</blockquote>б &lt;</blockquote>"
+    assert _Tree(got).words == "ацб <"

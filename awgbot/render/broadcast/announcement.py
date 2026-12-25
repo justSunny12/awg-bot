@@ -1,50 +1,42 @@
-"""announcement.py — слова самого объявления, общие у шагов раздела: имена адресатов, шапка продления, пределы длины.
+"""announcement.py — слова самого объявления, общие у шагов раздела: кому оно, шапка продления, пределы длины.
 
-Шапка объявления с продлением у каждого адресата своя (его даты); администратору в превью и в следе — маски вместо
+Шапка объявления с продлением у каждого адресата своя (его даты); администратору на проверке и в следе — маски вместо
 чисел. Пределы длины — Telegram (4096 у текста, 1024 у подписи к картинкам) за вычетом шапки: длину шапки считаем по
-самому длинному её виду, иначе объявление, принятое на превью, отверг бы Telegram у адресата.
+самому длинному её виду, иначе объявление, принятое на проверке, отверг бы Telegram у адресата.
 """
 from __future__ import annotations
 
 from typing import Any, Final, Sequence
 
+from awgbot.render import links
 from awgbot.render.clock import Clock
+from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import TEXT_MAX, _u16
-from awgbot.render.textfmt.base import profile_link
-from awgbot.render.textfmt.tail import more_count
+from awgbot.render.textfmt.base import _e
+from awgbot.render.units import plural_ru
 from awgbot.render.words import days as days_word
 
 CAPTION_MAX: Final = 1024                  # предел подписи к картинкам
-NAMES_SHOWN: Final = 12                    # имён адресатов поимённо; дальше — хвост
+NAMES_SHOWN: Final = 12                    # имён поимённо; дальше — хвост
 HEADER_MASK: Final = "<b>Подписка продлена на {дней} 🙂\n{период подписки}</b>"
-NOBODY: Final = "Некому отправлять — нет активных получателей."
+NOBODY: Final = "Некому отправлять — нет активных получателей"
 
 Row = tuple[int, str]                      # (номер профиля, имя)
 
 
-def link(row: Row, bot: str) -> str:
-    """Имя профиля — ссылкой на его карточку."""
-    return profile_link(row[1], row[0], bot, admin=False)
+def link(row: Row) -> str:
+    """Имя профиля — дверь в его карточку."""
+    return rich.go(links.param(links.CL, row[0]), row[1])
 
 
-def names(rows: Sequence[Row], bot: str, more: str = "") -> str:
-    """Имена ссылками, не больше `NAMES_SHOWN`; дальше — `more` (« и ещё <ссылка>») или « [+N]»."""
-    out = ", ".join(link(r, bot) for r in rows[:NAMES_SHOWN])
-    rest = len(rows) - NAMES_SHOWN
-    return out + ((more or more_count(rest)) if rest > 0 else "")
+def names(rows: Sequence[Row], most: int) -> str:
+    """Имена текстом, не больше `most`; дальше — « и ещё N»."""
+    rest = len(rows) - most
+    return ", ".join(_e(name) for _, name in rows[:most]) + (f" и ещё {rest}" if rest > 0 else "")
 
 
-def audience(rows: Sequence[Row], friends: bool, bot: str, more: str = "", *, dat: bool = False) -> str:
-    """«владельцы профилей: Ксюша, Петя и те, с кем они делятся устройствами»; `dat` — дательный падеж отчёта
-    («Разослано владельцам профилей: …»). Про тех, с кем делятся, — только когда они есть среди адресатов."""
-    who = names(rows, bot, more)
-    if len(rows) == 1:
-        head = ("владельцу профиля" if dat else "владелец профиля") + f": {who}"
-        tail = " и тому, с кем он делится устройствами" if dat else " и тот, с кем он делится устройствами"
-    else:
-        head = ("владельцам профилей" if dat else "владельцы профилей") + f": {who}"
-        tail = " и тем, с кем они делятся устройствами" if dat else " и те, с кем они делятся устройствами"
-    return head + (tail if friends else "")
+def people(n: int) -> str:
+    return f"{n} {plural_ru(n, 'адресат', 'адресата', 'адресатов')}"
 
 
 def _header(days: int, period: str) -> str:
@@ -84,5 +76,5 @@ def limit(photos: bool, ext: bool) -> int:
     return (CAPTION_MAX if photos else TEXT_MAX) - (reserve() if ext else 0)
 
 
-__all__ = ["CAPTION_MAX", "HEADER_MASK", "NAMES_SHOWN", "NOBODY", "Row", "audience", "body", "header", "limit",
-           "link", "names", "reserve"]
+__all__ = ["CAPTION_MAX", "HEADER_MASK", "NAMES_SHOWN", "NOBODY", "Row", "body", "header", "limit", "link", "names",
+           "people", "reserve"]

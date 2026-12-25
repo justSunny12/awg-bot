@@ -11,6 +11,8 @@
 - кнопка в заголовке раскрываемого блока на телефоне — простой текст: заголовок без кнопок;
 - момент `<tg-time>` клиент рисует ссылкой с меню (копировать, календарь), по языку и поясу смотрящего; внутри
   тега — текст для клиентов, которые тег не знают;
+- блок (`<blockquote>`, `<pre>`) внутри жирного Telegram выносит за него, и порядок слов рушится; в `<pre>` перевод
+  строки — как есть, а `<br>` там пропадает: чужой текст с разметкой — только через `letter`;
 - нажатие на `<code>` в богатом сообщении на телефоне текст не копирует, в отличие от обычного: то, что копируют, —
   кнопкой `copy`, а длиннее её предела — обычным сообщением.
 """
@@ -39,6 +41,8 @@ _PAGE: Final = re.compile(r"<(?:p|h3|table|details|footer|hr|tg-button-row|tg-bu
 _ROW: Final = re.compile(r"<tg-button-row>.*?</tg-button-row>", re.S)
 _FOLD: Final = re.compile(r"<details(?P<open> open)?><summary>(?P<name>.*?)(?P<tail> · .*?)?</summary>(?P<body>.*?)</details>",
                           re.S)
+_PIECE: Final = re.compile(r"<(?P<end>/?)(?P<tag>[a-z][a-z0-9-]*)[^>]*>|[^<]+")
+_OWN: Final = frozenset({"blockquote", "pre"})  # блоки обычного сообщения: в абзаце им не место
 _WORD: Final = re.compile(r"<tg-button\b[^>]*>(.*?)</tg-button>", re.S)
 
 
@@ -140,6 +144,61 @@ def quote(*lines: str, more: bool = False) -> str:
     return f"<blockquote{' expandable' if more else ''}>{'<br>'.join(map(_line, lines))}</blockquote>"
 
 
+def letter(html: str, *, inner: bool = False) -> str:
+    """Текст обычного сообщения (HTML Telegram, перевод строки — «\\n») блоками богатого — тем же видом: абзацы, цитаты и
+    код — своими блоками, строчная разметка вокруг блока закрыта перед ним и открыта заново. `inner` — внутрь цитаты:
+    строки без `<p>`."""
+    out: list[str] = []
+    inline: list[tuple[str, str]] = []                    # открытая строчная разметка: (тег, как открыт)
+    line, own = "", ""                                    # набранное и блок, внутри которого стоим
+    after = False                                         # блок только что кончился: перевод строки после него — его
+
+    def shut() -> str:
+        """Набранное с закрытой разметкой; одни переводы строк и пробелы — пусто."""
+        body = line.removesuffix("<br>")
+        if not re.sub(r"<(?!tg-emoji)[^>]*>", "", body).strip():
+            return ""
+        return body + "".join(f"</{tag}>" for tag, _ in reversed(inline))
+
+    def put() -> None:
+        if body := shut():
+            out.append(body if inner or own else f"<p>{body}</p>")
+
+    def again() -> str:
+        return "" if own == "pre" else "".join(opened for _, opened in inline)
+    for m in _PIECE.finditer(html):
+        tag = m["tag"] or ""
+        if tag in _OWN:
+            if own == "pre":
+                out.append(line)
+            else:
+                put()
+            out.append(m[0])
+            own = "" if m["end"] else tag
+            line, after = again(), bool(m["end"])
+        elif tag:
+            if own == "pre":
+                line += m[0]
+                continue
+            line += m[0]
+            if m["end"]:
+                inline.pop()
+            else:
+                inline.append((tag, m[0]))
+        elif own == "pre":
+            line += m[0]
+        else:
+            text = m[0].removeprefix("\n") if after else m[0]
+            line, after = line + re.sub(r"(?<=\s) ", "\u00a0", text).replace("\n", "<br>"), False
+    put()
+    return "".join(out)
+
+
+def letter_quote(html: str) -> str:
+    """Текст обычного сообщения раскрываемой цитатой."""
+    return f"<blockquote expandable>{letter(html, inner=True)}</blockquote>"
+
+
 def foot(text: str) -> str:
     return f"<footer>{_line(text)}</footer>"
 
@@ -195,5 +254,5 @@ def mute(html: str) -> str:
 
 
 __all__ = ["COPY_MAX", "DATA_MAX", "GO", "HR", "MORE", "NEST", "STEP", "Style", "TIME_FORMATS", "button", "copy", "facts",
-           "fold", "foot", "go", "has_fold", "head", "is_page", "layered", "mark", "marked", "mute", "para", "path",
-           "pressable", "quote", "reopened", "row", "when", "word"]
+           "fold", "foot", "go", "has_fold", "head", "is_page", "layered", "letter", "letter_quote", "mark", "marked", "mute", "para",
+           "path", "pressable", "quote", "reopened", "row", "when", "word"]

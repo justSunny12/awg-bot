@@ -26,15 +26,18 @@ from awgbot.agent.subscription.model import DaysAdded, DaysPlan, GraceState, Sub
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
 from awgbot.bot import routers
+from awgbot.bot.place import Place
+from awgbot.bot.store import nav
 from awgbot.proto.types import Moment, Page
 from awgbot.render import chat
+from awgbot.render.textfmt import rich
 from tests5.bot._agent import until
 from tests5.bot._entry import BOT_ID, Stand, admin
 from tests5.kit.tg import Tg, forbidden, ok
 
 UID, MID = 7, 500
 WHO = admin(UID)
-MAIN = "main admin"
+MAIN = rich.para("main admin")
 KS, BR, PT, GUEST, FOREVER = 3, 4, 5, 6, 7
 AT = Moment("2026-09-01T12:00:00+05:00")
 END = Moment("2026-12-15T12:00:00+05:00")
@@ -92,6 +95,7 @@ class Section:
     identity: Any
 
 
+SENDS = ("sendMessage", "sendRichMessage", "sendPhoto", "sendMediaGroup")
 _mids = itertools.count(9000)
 
 
@@ -125,8 +129,9 @@ async def section(s: Stand, *, blocked: frozenset[int] = frozenset()) -> Section
     for method in ("editMessageText", "deleteMessage", "deleteMessages", "editMessageReplyMarkup",
                    "answerCallbackQuery"):
         s.tg.on(method, ok(True))
-    for method in ("sendMessage", "sendPhoto", "sendMediaGroup"):
+    for method in SENDS:
         s.tg.reset(method).on(method, delivering(blocked))
+    await s.db.run(nav.touch, Place(UID), MID)            # нажимают живое меню: ввод правит его же
     old = s.link.held()
     await s.agent.stop()
     await s.agent.start()
@@ -154,6 +159,27 @@ def calls(s: Stand, method: str) -> list[Any]:
     return [m for m in s.tg.sent if m.__api_method__ == method]
 
 
+def body(m: Any) -> str:
+    """Тело сообщения или правки: богатое или обычное."""
+    page = getattr(m, "rich_message", None)
+    return str(page.html if page is not None else getattr(m, "text", "") or "")
+
+
+def shown(s: Stand) -> list[str]:
+    """Что видел администратор: тела сообщений и правок по порядку."""
+    return [body(m) for m in s.tg.sent if m.__api_method__ in ("sendMessage", "sendRichMessage", "editMessageText")
+            and int(getattr(m, "chat_id", 0)) == UID]
+
+
+async def live(s: Stand) -> int | None:
+    return await s.db.run(nav.live, Place(UID))
+
+
+def gone(s: Stand) -> list[int]:
+    """Удалённые сообщения."""
+    return [i for m in calls(s, "deleteMessages") for i in m.message_ids] + [m.message_id for m in calls(s, "deleteMessage")]
+
+
 def answers(s: Stand) -> list[tuple[str | None, bool | None]]:
     return [(m.text, m.show_alert) for m in calls(s, "answerCallbackQuery")]
 
@@ -167,5 +193,6 @@ def stale_said(s: Stand) -> bool:
     return chat.STALE_MENU in [t for t, _ in answers(s)]
 
 
-__all__ = ["BR", "END", "FOREVER", "GUEST", "KS", "MAIN", "MID", "NEW_END", "OWNERS", "PT", "UID", "WHO", "answers",
-           "calls", "chat_of", "dispatcher", "fsm", "plan", "press", "recipients", "say", "section", "stale_said", "to"]
+__all__ = ["BR", "END", "FOREVER", "GUEST", "KS", "MAIN", "MID", "NEW_END", "OWNERS", "PT", "SENDS", "UID", "WHO", "answers",
+           "body", "calls", "chat_of", "dispatcher", "fsm", "gone", "live", "plan", "press", "recipients", "say", "section", "shown",
+           "stale_said", "to"]

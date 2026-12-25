@@ -4,38 +4,47 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final, Sequence
 
-from awgbot.render.broadcast.announcement import Row, audience, link, names
-from awgbot.render.textfmt.tail import more_link
-from awgbot.render.units import plural_ru
+from awgbot.render.broadcast.announcement import NAMES_SHOWN, Row, link, people
+from awgbot.render.textfmt import rich
+from awgbot.render.textfmt.base import profile_link
 from awgbot.render.words import days as days_word
 
 SENDING: Final = "📢 Рассылаю объявление…"
-CHANGED: Final = "Черновик изменился — дождись нового превью"
+CHANGED: Final = "Черновик изменился — проверь его ещё раз"
 # начислены ли дни, неизвестно; рассылки не было наверняка
-UNSURE: Final = "⚠️ Объявление не отправлено: ответа нет в срок. Начислены ли дни, неизвестно — проверь сроки в карточках"
+UNSURE: Final = "Объявление не отправлено: ответа нет в срок. Начислены ли дни, неизвестно — проверь сроки в карточках"
 SENDING_TOAST: Final = "Рассылаю…"
-NOTHING: Final = "Нечего отправлять."
-COOLDOWN: Final = "Только что уже отправляли — подожди немного."
+NOTHING: Final = "Нечего отправлять"
+COOLDOWN: Final = "Только что уже отправляли — подожди немного"
 AUDIENCE_TITLE: Final = "📢 Адресаты рассылки"
 UNDELIVERED_TITLE: Final = "⚠️ Не доставлено"      # заблокировали бота или удалили аккаунт
 LOST_TITLE: Final = "⚠️ Не дошло"                  # связи не было или адрес неизвестен
 UNDELIVERED_SHOWN: Final = 3               # недоставленных поимённо; дальше — «и ещё N»
 
 
-def sending(days: int | None) -> str:
-    """Ход рассылки; с продлением — и то, что дни уже начислены."""
-    return SENDING if days is None else f"{SENDING}\nПодписка уже продлена на {days_word(days)}"
+def sending(days: int | None, trace: str) -> str:
+    """Ход рассылки; с продлением — и то, что дни уже начислены. `trace` — объявление (`kept`)."""
+    said = "" if days is None else rich.para(f"Подписка уже продлена на {days_word(days)}")
+    return rich.para(SENDING) + said + trace
 
 
-def too_long(actual: int, limit: int) -> str:
-    """Кнопка пережила превью, а черновик с тех пор вырос: уйди он в Telegram — каждый адресат вернул бы отказ, и
-    отчёт записал бы их в «заблокировали бота»."""
-    return (f"Не отправлено: {actual} символов при лимите {limit} (с картинками текст едет подписью). Сократи и "
-            "пришли заново.")
+def kept(shown: str) -> str:
+    """След объявления в сообщении рассылки."""
+    return rich.letter_quote(shown)
 
 
-def _who(n: int) -> str:
-    return f"{n} {plural_ru(n, 'адресат', 'адресата', 'адресатов')}"
+def _names(rows: Sequence[Row], more: str = "") -> str:
+    """Имена дверями, не больше `NAMES_SHOWN`; дальше — `more` или счёт остальных."""
+    rest = len(rows) - NAMES_SHOWN
+    return ", ".join(map(link, rows[:NAMES_SHOWN])) + ((more or f" и ещё {rest}") if rest > 0 else "")
+
+
+def _audience(rows: Sequence[Row], friends: bool, more: str) -> str:
+    """«владельцам профилей: Ксюша, Петя и тем, с кем они делятся устройствами»; про тех, с кем делятся, — только когда
+    они есть среди адресатов."""
+    one = len(rows) == 1
+    tail = " и тому, с кем он делится устройствами" if one else " и тем, с кем они делятся устройствами"
+    return f"{'владельцу профиля' if one else 'владельцам профилей'}: {_names(rows, more)}{tail if friends else ''}"
 
 
 @dataclass(frozen=True)
@@ -50,52 +59,53 @@ class Missed:
         без профиля — в отчёте только число)."""
         return len(self.named) + self.guests - min(len(self.named), UNDELIVERED_SHOWN) if self.named else 0
 
-    def who(self, bot: str) -> str:
+    def who(self) -> str:
         if not self.named:
             return str(self.guests) if self.guests else ""
         left = self.rest()
-        return (", ".join(link(r, bot) for r in self.named[:UNDELIVERED_SHOWN])
+        return (", ".join(link(r) for r in self.named[:UNDELIVERED_SHOWN])
                 + ((self.more or f" и ещё {left}") if left > 0 else ""))
 
 
-def report(owners: Sequence[Row], friends: bool, delivered: int, dead: Missed, lost: Missed, bot: str, *,
+def report(owners: Sequence[Row], friends: bool, delivered: int, dead: Missed, lost: Missed, trace: str = "", *,
            days: int | None = None, unlimited: Sequence[Row] = (), owners_more: str = "") -> str:
-    """Отчёт — только факт доставки: само объявление стоит в чате выше. Молчать о недоставленных нельзя —
-    «доставлено» стало бы неправдой. Причин две, и строки две: `dead` повторять бесполезно, `lost` — можно; с
+    """Отчёт — факт доставки и след объявления (`trace`; с картинками след — альбом выше). Молчать о недоставленных
+    нельзя — «доставлено» стало бы неправдой. Причин две, и строки две: `dead` повторять бесполезно, `lost` — можно; с
     продлением повтор начислил бы дни ещё раз — сказано повторять без него."""
     verb = "✅ Отправлено" if len(owners) == 1 else "✅ Разослано"
-    line = f"{verb} {audience(owners, friends, bot, owners_more, dat=True)} — доставлено: {_who(delivered)}"
+    line = f"{verb} {_audience(owners, friends, owners_more)} — доставлено: {people(delivered)}"
     if days is not None:
         line += f" · продлено на {days_word(days)}"
         if unlimited:
-            line += f" ({names(unlimited, bot)} — без продления)"
-    if who := dead.who(bot):
-        line += f"\n{UNDELIVERED_TITLE}: {who} — бот заблокирован или аккаунт удалён"
-        line += "; подписка всё равно продлена" if days is not None else ""
-    if who := lost.who(bot):
-        line += f"\n{LOST_TITLE}: {who} — нет связи или адрес неизвестен"
-        line += "; подписка всё равно продлена, повторить можно без продления" if days is not None else ", можно повторить"
-    return line
+            line += f" ({_names(unlimited)} — без продления)"
+    out = [rich.para(line)]
+    if who := dead.who():
+        out.append(rich.para(f"{UNDELIVERED_TITLE}: {who} — бот заблокирован или аккаунт удалён"
+                             + ("; подписка всё равно продлена" if days is not None else "")))
+    if who := lost.who():
+        out.append(rich.para(f"{LOST_TITLE}: {who} — нет связи или адрес неизвестен"
+                             + ("; подписка всё равно продлена, повторить можно без продления" if days is not None
+                                else ", можно повторить")))
+    return "".join(out) + trace
 
 
 def owner_rows(rows: Sequence[Row], bot: str) -> list[str]:
     """Строки снимка «📢 Адресаты рассылки»."""
-    return [f"профиль {link(r, bot)}" for r in rows]
+    return [f"профиль {profile_link(name, n, bot, admin=False)}" for n, name in rows]
 
 
 def missed_rows(missed: Missed, bot: str) -> list[str]:
     """Строки снимка недоставленных: профили и последней строкой — адресаты без профиля."""
     out = owner_rows(missed.named, bot)
     if missed.guests:
-        out.append(f"{_who(missed.guests)} без профиля — те, с кем делятся устройствами")
+        out.append(f"{people(missed.guests)} без профиля — те, с кем делятся устройствами")
     return out
 
 
-def tail(n: int, bot: str, param: str) -> str:
-    """« и ещё N» ссылкой на снимок; снимка нет — пусто (хвост останется текстом)."""
-    return more_link(n, bot, param) if param else ""
+def tail(n: int, param: str) -> str:
+    """« и ещё N» дверью в снимок; снимка нет — пусто (хвост останется текстом)."""
+    return f" {rich.go(param, f'и ещё {n}')}" if param else ""
 
 
 __all__ = ["AUDIENCE_TITLE", "CHANGED", "COOLDOWN", "LOST_TITLE", "Missed", "NOTHING", "SENDING", "SENDING_TOAST",
-           "UNDELIVERED_SHOWN", "UNDELIVERED_TITLE", "UNSURE", "missed_rows", "owner_rows", "report", "sending", "tail",
-           "too_long"]
+           "UNDELIVERED_SHOWN", "UNDELIVERED_TITLE", "UNSURE", "kept", "missed_rows", "owner_rows", "report", "sending", "tail"]

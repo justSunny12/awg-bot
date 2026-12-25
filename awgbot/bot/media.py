@@ -1,4 +1,4 @@
-"""media.py — экраны с картинкой: шаг гайда со скриншотом, объявление с картинками.
+"""media.py — экраны с картинкой: шаг гайда со скриншотом.
 
 Картинка — номер файла Telegram (строка) или файл с диска. Текст экрана с картинкой — подпись к ней: предел — 1024 знака
 вместо 4096. Картинку Telegram ставит правкой и на место картинки, и на место текста; обратно, картинку на текст, правка
@@ -9,16 +9,14 @@
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, InputMediaPhoto, Message
 
 from awgbot.bot import show
 from awgbot.bot.place import Place
-from awgbot.bot.store import Db, content, nav
-from awgbot.bot.tg import body, pictures
+from awgbot.bot.store import Db, nav
+from awgbot.bot.tg import body
 from awgbot.bot.tg.pictures import Photo
 
 
@@ -65,15 +63,4 @@ async def _replace(bot: Bot, db: Db, place: Place, was: int, sent: Message, same
     await show.drop(bot, db, place.chat, was)
 
 
-async def album(message: Message, db: Db, photos: Sequence[Photo], caption: str) -> list[Message]:
-    """Картинки на место входящего — служебными: уходят уборкой при возврате в меню или следующем превью."""
-    bot, place = message.bot, Place.of(message)
-    if bot is None:
-        raise RuntimeError("message is not bound to a bot")
-    sent = await pictures.post(bot, place, photos, caption)
-    for one in sent:
-        await db.run(content.add, place, one.message_id)
-    return sent
-
-
-__all__ = ["album", "screen"]
+__all__ = ["screen"]

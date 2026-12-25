@@ -1,116 +1,202 @@
 ### adm.bc — объявление: кому
 > press bc:pick:0
 = edit #1
-📢 <b>Объявление</b>
-Получат владельцы и те, с кем они делятся устройствами
-  [☑️ С продлением подписки | bc:ext:0]
-  [☑️ Все профили | bc:all:0]
-  [☑️ Боря | bc:tgl:4]
-  [☑️ Ксюша | bc:tgl:3]
-  [☑️ Петя | bc:tgl:5]
-  [⬅️ Отмена | bc:cancel:0] [➡️ Далее | bc:next:0]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Объявление</b></p>
+<p>Получат владельцы и те, с кем они делятся устройствами</p>
+<table compact striped>
+<tr><td>⏱ Продлить подписку</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="bc:ext:0">включить</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:4">☑️ Боря</tg-button></td><td align="right"></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:3">☑️ Ксюша</tg-button></td><td align="right"></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:5">☑️ Петя</tg-button></td><td align="right">⏳ ждёт активации</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="bc:all:0">☑️ Все</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" style="primary" data="bc:next:0">➡️ Продолжить</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.bc.empty — объявление: профилей нет
 > press bc:pick:0
 = edit #1
-📢 <b>Объявление</b>
+🛠 <b>AWG</b> 🟢 работает
 
-Профилей пока нет
-  [⬅️ В меню | m:main]
-~ (пустой ответ)
+📈 Метрики: ещё нет замера
+
+📶 Онлайн: 0
+
+📊 Трафик за сентябрь: 0 ГБ
+
+<i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
+  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
+  [📱 Мои устройства | m:devices]
+  [👥 Профили | m:clients] [➕ Профиль | m:add_client]
+  [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
+  [⚙️ Настройки | set:root:open::]
+~ Профилей пока нет — объявлять некому
 
 ### adm.bc.all — отмечены все
 > press bc:all:0
 = edit #1
-📢 <b>Объявление</b> · отмечено 3
-Получат владельцы и те, с кем они делятся устройствами
-  [☑️ С продлением подписки | bc:ext:0]
-  [✅ Все профили | bc:all:0]
-  [✅ Боря | bc:tgl:4]
-  [✅ Ксюша | bc:tgl:3]
-  [✅ Петя | bc:tgl:5]
-  [⬅️ Отмена | bc:cancel:0] [➡️ Далее | bc:next:0]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Объявление</b></p>
+<p>Получат владельцы и те, с кем они делятся устройствами</p>
+<table compact striped>
+<tr><td>⏱ Продлить подписку</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="bc:ext:0">включить</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:4">✅ Боря</tg-button></td><td align="right"></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:3">✅ Ксюша</tg-button></td><td align="right"></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:5">✅ Петя</tg-button></td><td align="right">⏳ ждёт активации</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="bc:all:0">✅ Все</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" style="primary" data="bc:next:0">➡️ Продолжить · 3</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.bc.ext — с продлением подписки
 > press bc:ext:0
 = edit #1
-📢 <b>Объявление с продлением</b>
-Получат только владельцы профилей с подпиской
-∞ — бессрочная, не продлится · 🔴 — истекла, продлится с сегодняшнего дня
-  [✅ С продлением подписки | bc:ext:0]
-  [☑️ Все профили | bc:all:0]
-  [☑️ Боря | bc:tgl:4]
-  [☑️ Ксюша | bc:tgl:3]
-  [⬅️ Отмена | bc:cancel:0] [➡️ Далее | bc:next:0]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Объявление</b></p>
+<p>Получат только владельцы. Подписка продлится от своего конца, истекшая 🔴 — с сегодняшнего дня, бессрочная ∞ не изменится</p>
+<table compact striped>
+<tr><td>⏱ Продлить подписку</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="bc:ext:0">выключить</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:4">☑️ Боря</tg-button></td><td align="right">до 17.09</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:3">☑️ Ксюша</tg-button></td><td align="right">до 15.09.27</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="bc:all:0">☑️ Все</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" style="primary" data="bc:next:0">➡️ Продолжить</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.bc.next — текст объявления: приглашение
 > press bc:next:0
 = edit #1
-📢 <b>Текст для профилей:</b> <a href="https://t.me/test_bot?start=cl-4">Боря</a>, <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-
-Пришли текст или картинки — форматирование Telegram сохранится, картинок до 10
-<blockquote expandable>без картинок — до 4096 символов, с картинками — до 1024</blockquote>
-  [✖️ Отмена | bc:cancel:0]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="bc:targets:0">Объявление</tg-button> › <b>Черновик</b></p>
+<table compact striped>
+<tr><td>👥 Кому</td><td align="right">Боря, Ксюша · <tg-button type="callback_data" style="link" data="bc:targets:0">изменить</tg-button></td></tr>
+</table>
+<hr>
+<p>✉️ <b>Что объявить?</b> · шаг 1 из 2</p>
+<p>Пришли текст или картинки, до 10. Форматирование Telegram сохранится</p>
+<blockquote expandable>Без картинок — до 4096 знаков, с картинками — до 1024</blockquote>
+<tg-button-row><tg-button type="callback_data" data="bc:targets:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### adm.bc.next.ext — с продлением: дни
 > press bc:next:0
 = edit #1
-📢 <b>Продление подписки:</b> <a href="https://t.me/test_bot?start=cl-4">Боря</a>, <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-
-На сколько дней продлеваем?
-  [1 дн. | ps:bc_days:0:1] [3 дн. | ps:bc_days:0:3] [7 дн. | ps:bc_days:0:7]
-  [✏️ Другое | ps:bc_days:0:-1]
-  [⬅️ Назад | bc:targets:0] [✖️ Отмена | bc:cancel:0]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="bc:targets:0">Объявление</tg-button> › <b>Черновик</b></p>
+<table compact striped>
+<tr><td>👥 Кому</td><td align="right">Боря, Ксюша · <tg-button type="callback_data" style="link" data="bc:targets:0">изменить</tg-button></td></tr>
+</table>
+<hr>
+<p>⏱ <b>На сколько дней продлить подписку?</b> · шаг 1 из 3</p>
+<p>Продлю при отправке — всем сразу</p>
+<tg-button-row><tg-button type="callback_data" data="ps:bc_days:0:1">1 дн.</tg-button><tg-button type="callback_data" data="ps:bc_days:0:3">3 дн.</tg-button><tg-button type="callback_data" data="ps:bc_days:0:7">7 дн.</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="ps:bc_days:0:-1">✏️ Другое</tg-button><tg-button type="callback_data" data="bc:targets:0">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### adm.bc.days — с продлением: текст
 > press ps:bc_days:0:7
 = edit #1
-📢 <b>Текст для профилей:</b> <a href="https://t.me/test_bot?start=cl-4">Боря</a>, <a href="https://t.me/test_bot?start=cl-3">Ксюша</a> · продление на 7 дней
-
-Пришли текст или картинки — форматирование Telegram сохранится, картинок до 10
-<blockquote expandable>без картинок — до 4029 символов, с картинками — до 957</blockquote>
-  [✖️ Отмена | bc:cancel:0]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="bc:targets:0">Объявление</tg-button> › <b>Черновик</b></p>
+<table compact striped>
+<tr><td>👥 Кому</td><td align="right">Боря, Ксюша · <tg-button type="callback_data" style="link" data="bc:targets:0">изменить</tg-button></td></tr>
+<tr><td>⏱ Продление</td><td align="right">на 7 дней · <tg-button type="callback_data" style="link" data="bc:days:0">изменить</tg-button></td></tr>
+</table>
+<hr>
+<p>✉️ <b>Что объявить?</b> · шаг 2 из 3</p>
+<p>Пришли текст или картинки, до 10. Форматирование Telegram сохранится</p>
+<blockquote expandable>Без картинок — до 4029 знаков, с картинками — до 957</blockquote>
+<tg-button-row><tg-button type="callback_data" data="bc:targets:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### adm.bc.days.other — с продлением: свои дни
 > press ps:bc_days:0:-1
 = edit #1
-✏️ <b>Продление, дней</b> · 1–365
-
-Пришли число
-  [✖️ Отмена | bc:cancel:0]
+══ над слоем: Главная › Объявление › Черновик
+<p>✏️ <b>На сколько дней продлить подписку?</b> · шаг 1 из 3</p>
+<p>Пришли число — от 1 до 365</p>
+<tg-button-row><tg-button type="callback_data" data="bc:targets:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
-### adm.bc.preview — превью
+### adm.bc.preview — проверка
 > text «В субботу с 02:00 до 03:00 — <b>работы на сервере</b>»
-+ send #3
-👇 <b>Так увидят получатели</b> · 2 адресата, владельцы профилей: <a href="https://t.me/test_bot?start=cl-4">Боря</a>, <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="bc:targets:0">Объявление</tg-button> › <b>Черновик</b></p>
+<table compact striped>
+<tr><td>👥 Кому</td><td align="right">Боря, Ксюша · <tg-button type="callback_data" style="link" data="bc:targets:0">изменить</tg-button></td></tr>
+<tr><td>✉️ Объявление</td><td align="right">текст · <tg-button type="callback_data" style="link" data="bc:text:0">изменить</tg-button></td></tr>
+</table>
+<hr>
+<p>📢 <b>Проверь и отправь</b> · шаг 2 из 2</p>
+<p>2 адресата — владельцы профилей</p>
+<p>👇 Так увидят получатели:</p>
+<p>В субботу с 02:00 до 03:00 — &lt;b&gt;работы на сервере&lt;/b&gt;</p>
+<tg-button-row><tg-button type="callback_data" style="primary" data="bc:send:0">📢 Отправить</tg-button><tg-button type="callback_data" data="bc:targets:0">Отмена</tg-button></tg-button-row>
+- delete #2
 
-В субботу с 02:00 до 03:00 — &lt;b&gt;работы на сервере&lt;/b&gt;
-  [⬅️ Отмена | bc:cancel:0] [📢 Отправить | bc:send:0]
-- delete #1
-
-### adm.bc.preview.ext — превью с продлением
+### adm.bc.preview.ext — проверка с продлением
 > text «Неделя в подарок — спасибо, что с нами»
-+ send #3
-👇 <b>Так увидят получатели</b> · 2 адресата · продление на <b>7 дней</b>:
-• <a href="https://t.me/test_bot?start=cl-4">Боря</a>: 17.09 → 24.09
-• <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>: 15.09.27 → 22.09.27
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="bc:targets:0">Объявление</tg-button> › <b>Черновик</b></p>
+<table compact striped>
+<tr><td>👥 Кому</td><td align="right">Боря, Ксюша · <tg-button type="callback_data" style="link" data="bc:targets:0">изменить</tg-button></td></tr>
+<tr><td>⏱ Продление</td><td align="right">на 7 дней · <tg-button type="callback_data" style="link" data="bc:days:0">изменить</tg-button></td></tr>
+<tr><td>✉️ Объявление</td><td align="right">текст · <tg-button type="callback_data" style="link" data="bc:text:0">изменить</tg-button></td></tr>
+</table>
+<hr>
+<p>📢 <b>Проверь и отправь</b> · шаг 3 из 3</p>
+<p>2 адресата — владельцы профилей</p>
+<p>👇 Так увидят получатели:</p>
+<p><b>Подписка продлена на {дней} 🙂<br>{период подписки}</b><br><br>Неделя в подарок — спасибо, что с нами</p>
+<details><summary>⏱ Новые сроки · на 7 дней</summary>
+<table compact striped>
+<tr><td>Боря</td><td align="right">17.09 → 24.09</td></tr>
+<tr><td>Ксюша</td><td align="right">15.09.27 → 22.09.27</td></tr>
+</table>
+</details>
+<tg-button-row><tg-button type="callback_data" style="primary" data="bc:send:0">📢 Отправить</tg-button><tg-button type="callback_data" data="bc:targets:0">Отмена</tg-button></tg-button-row>
+- delete #2
 
-<b>Подписка продлена на {дней} 🙂
-{период подписки}</b>
+### adm.bc.cancel — отмена черновика — отметки целы
+> press bc:targets:0
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Объявление</b></p>
+<p>Получат владельцы и те, с кем они делятся устройствами</p>
+<table compact striped>
+<tr><td>⏱ Продлить подписку</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="bc:ext:0">включить</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:4">✅ Боря</tg-button></td><td align="right"></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:3">✅ Ксюша</tg-button></td><td align="right"></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:5">✅ Петя</tg-button></td><td align="right">⏳ ждёт активации</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="bc:all:0">✅ Все</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" style="primary" data="bc:next:0">➡️ Продолжить · 3</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ (пустой ответ)
 
-Неделя в подарок — спасибо, что с нами
-  [⬅️ Отмена | bc:cancel:0] [📢 Отправить | bc:send:0]
-- delete #1
+### adm.bc.preview.markup — проверка с разметкой Telegram
+> text «В субботу — работы на сервере»
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="bc:targets:0">Объявление</tg-button> › <b>Черновик</b></p>
+<table compact striped>
+<tr><td>👥 Кому</td><td align="right">Боря, Ксюша · <tg-button type="callback_data" style="link" data="bc:targets:0">изменить</tg-button></td></tr>
+<tr><td>✉️ Объявление</td><td align="right">текст · <tg-button type="callback_data" style="link" data="bc:text:0">изменить</tg-button></td></tr>
+</table>
+<hr>
+<p>📢 <b>Проверь и отправь</b> · шаг 2 из 2</p>
+<p>2 адресата — владельцы профилей</p>
+<p>👇 Так увидят получатели:</p>
+<p>В субботу — <b>работы на сервере</b></p>
+<tg-button-row><tg-button type="callback_data" style="primary" data="bc:send:0">📢 Отправить</tg-button><tg-button type="callback_data" data="bc:targets:0">Отмена</tg-button></tg-button-row>
+- delete #2
 
-### adm.bc.cancel — отмена — главная
-> press bc:cancel:0
+### adm.bc.send — разослано: главная и отчёт под ней
+> press bc:send:0
 = edit #1
 🛠 <b>pi</b> 🟢 работает · 3 дн
 
@@ -131,23 +217,10 @@
   [👥 Профили | m:clients] [➕ Профиль | m:add_client]
   [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
   [⚙️ Настройки | set:root:open::]
-~ (пустой ответ)
-
-### adm.bc.preview.markup — превью с разметкой Telegram
-> text «В субботу — работы на сервере»
-+ send #3
-👇 <b>Так увидят получатели</b> · 2 адресата, владельцы профилей: <a href="https://t.me/test_bot?start=cl-4">Боря</a>, <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-
-В субботу — <b>работы на сервере</b>
-  [⬅️ Отмена | bc:cancel:0] [📢 Отправить | bc:send:0]
-- delete #1
-
-### adm.bc.send — разослано: объявление и отчёт
-> press bc:send:0
 ~ Рассылаю…
-- delete #2
-= edit #3
-📢 Рассылаю объявление…
++ send #3
+<p>📢 Рассылаю объявление…</p>
+<blockquote expandable>В субботу с 02:00 до 03:00 — работы на сервере</blockquote>
 + send #1 → чат tg 2001
 В субботу с 02:00 до 03:00 — работы на сервере
   [Скрыть | hdk]
@@ -155,59 +228,13 @@
 В субботу с 02:00 до 03:00 — работы на сервере
   [Скрыть | hdk]
 = edit #3
-В субботу с 02:00 до 03:00 — работы на сервере
-+ send #4
-✅ Разослано владельцам профилей: <a href="https://t.me/test_bot?start=cl-4-n">Боря</a>, <a href="https://t.me/test_bot?start=cl-3-n">Ксюша</a> — доставлено: 2 адресата
+<p>✅ Разослано владельцам профилей: <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-3">Ксюша</tg-button> — доставлено: 2 адресата</p>
+<blockquote expandable>В субботу с 02:00 до 03:00 — работы на сервере</blockquote>
   [Скрыть | hd]
-+ send #5
-🛠 <b>pi</b> 🟢 работает · 3 дн
-
-📈 CPU 12% · RAM 3 200/7 812 МБ
-       диск 10/200 ГБ
-
-🇷🇺 РФ-доступ: 🟢 работает
-       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
-🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
-
-📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
-└ 🇷🇺 РФ-доступ: 0,6 ГБ
-
-<i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
-  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
-  [📱 Мои устройства | m:devices] [🇷🇺 Мой РФ-доступ | rt:panel:2:-1:]
-  [👥 Профили | m:clients] [➕ Профиль | m:add_client]
-  [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
-  [⚙️ Настройки | set:root:open::]
 
 ### adm.bc.send.ext — разослано с продлением
 > press bc:send:0
-~ Рассылаю…
-- delete #2
-= edit #3
-📢 Рассылаю объявление…
-Подписка уже продлена на 7 дней
-+ send #1 → чат tg 2001
-<b>Подписка продлена на 7 дней 🙂
-15.09.27 → 22.09.27</b>
-
-Неделя в подарок — спасибо, что с нами
-  [Скрыть | hdk]
-+ send #1 → чат tg 2002
-<b>Подписка продлена на 7 дней 🙂
-17.09 → 24.09</b>
-
-Неделя в подарок — спасибо, что с нами
-  [Скрыть | hdk]
-= edit #3
-<b>Подписка продлена на {дней} 🙂
-{период подписки}</b>
-
-Неделя в подарок — спасибо, что с нами
-+ send #4
-✅ Разослано владельцам профилей: <a href="https://t.me/test_bot?start=cl-4-n">Боря</a>, <a href="https://t.me/test_bot?start=cl-3-n">Ксюша</a> — доставлено: 2 адресата · продлено на 7 дней
-  [Скрыть | hd]
-+ send #5
+= edit #1
 🛠 <b>pi</b> 🟢 работает · 3 дн
 
 📈 CPU 12% · RAM 3 200/7 812 МБ
@@ -227,81 +254,116 @@
   [👥 Профили | m:clients] [➕ Профиль | m:add_client]
   [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
   [⚙️ Настройки | set:root:open::]
+~ Рассылаю…
++ send #3
+<p>📢 Рассылаю объявление…</p>
+<p>Подписка уже продлена на 7 дней</p>
+<blockquote expandable><b>Подписка продлена на {дней} 🙂<br>{период подписки}</b><br><br>Неделя в подарок — спасибо, что с нами</blockquote>
++ send #1 → чат tg 2001
+<b>Подписка продлена на 7 дней 🙂
+15.09.27 → 22.09.27</b>
 
-### adm.bc.ext.marks — с продлением: пометки ∞ и 🟡 у адресатов
+Неделя в подарок — спасибо, что с нами
+  [Скрыть | hdk]
++ send #1 → чат tg 2002
+<b>Подписка продлена на 7 дней 🙂
+17.09 → 24.09</b>
+
+Неделя в подарок — спасибо, что с нами
+  [Скрыть | hdk]
+= edit #3
+<p>✅ Разослано владельцам профилей: <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-3">Ксюша</tg-button> — доставлено: 2 адресата · продлено на 7 дней</p>
+<blockquote expandable><b>Подписка продлена на {дней} 🙂<br>{период подписки}</b><br><br>Неделя в подарок — спасибо, что с нами</blockquote>
+  [Скрыть | hd]
+
+### adm.bc.ext.marks — с продлением: сроки у профилей
 > press bc:ext:0
 = edit #1
-📢 <b>Объявление с продлением</b>
-Получат только владельцы профилей с подпиской
-∞ — бессрочная, не продлится · 🔴 — истекла, продлится с сегодняшнего дня
-  [✅ С продлением подписки | bc:ext:0]
-  [☑️ Все профили | bc:all:0]
-  [☑️ Боря 🔴 14.09 | bc:tgl:4]
-  [☑️ Вечный ∞ | bc:tgl:6]
-  [☑️ Ксюша | bc:tgl:3]
-  [⬅️ Отмена | bc:cancel:0] [➡️ Далее | bc:next:0]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Объявление</b></p>
+<p>Получат только владельцы. Подписка продлится от своего конца, истекшая 🔴 — с сегодняшнего дня, бессрочная ∞ не изменится</p>
+<table compact striped>
+<tr><td>⏱ Продлить подписку</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="bc:ext:0">выключить</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:4">☑️ Боря</tg-button></td><td align="right">🔴 истекла 14.09</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:6">☑️ Вечный</tg-button></td><td align="right">∞ не продлится</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:3">☑️ Ксюша</tg-button></td><td align="right">до 15.09.27</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="bc:all:0">☑️ Все</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" style="primary" data="bc:next:0">➡️ Продолжить</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
-### adm.bc.partial — отмечены не все — «Выбрать все» остаётся ☑️
+### adm.bc.partial — отмечены не все — «Все» остаётся ☑️
 > press bc:tgl:3
 = edit #1
-📢 <b>Объявление</b> · отмечено 1
-Получат владельцы и те, с кем они делятся устройствами
-  [☑️ С продлением подписки | bc:ext:0]
-  [☑️ Все профили | bc:all:0]
-  [☑️ Боря | bc:tgl:4]
-  [✅ Ксюша | bc:tgl:3]
-  [☑️ Петя | bc:tgl:5]
-  [⬅️ Отмена | bc:cancel:0] [➡️ Далее | bc:next:0]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Объявление</b></p>
+<p>Получат владельцы и те, с кем они делятся устройствами</p>
+<table compact striped>
+<tr><td>⏱ Продлить подписку</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="bc:ext:0">включить</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:4">☑️ Боря</tg-button></td><td align="right"></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:3">✅ Ксюша</tg-button></td><td align="right"></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:5">☑️ Петя</tg-button></td><td align="right">⏳ ждёт активации</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="bc:all:0">☑️ Все</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" style="primary" data="bc:next:0">➡️ Продолжить · 1</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
-### adm.bc.by_hand — все отмечены по одному — «✅ Выбрать все»
+### adm.bc.by_hand — все отмечены по одному — «✅ Все»
 > press bc:tgl:5
 = edit #1
-📢 <b>Объявление</b> · отмечено 3
-Получат владельцы и те, с кем они делятся устройствами
-  [☑️ С продлением подписки | bc:ext:0]
-  [✅ Все профили | bc:all:0]
-  [✅ Боря | bc:tgl:4]
-  [✅ Ксюша | bc:tgl:3]
-  [✅ Петя | bc:tgl:5]
-  [⬅️ Отмена | bc:cancel:0] [➡️ Далее | bc:next:0]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Объявление</b></p>
+<p>Получат владельцы и те, с кем они делятся устройствами</p>
+<table compact striped>
+<tr><td>⏱ Продлить подписку</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="bc:ext:0">включить</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:4">✅ Боря</tg-button></td><td align="right"></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:3">✅ Ксюша</tg-button></td><td align="right"></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="bc:tgl:5">✅ Петя</tg-button></td><td align="right">⏳ ждёт активации</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="bc:all:0">✅ Все</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" style="primary" data="bc:next:0">➡️ Продолжить · 3</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
-### adm.bc.next.none — «Далее» без адресатов — всплывашка
+### adm.bc.next.none — «Продолжить» без адресатов — всплывашка
 > press bc:next:0
 ~! Никого не отметил — выбери хотя бы один профиль
 
 ### adm.bc.blank — пустое сообщение вместо объявления — переспрос с кнопкой
 > text «   »
-+ send #3
-⚠️ Пустое объявление — пришли текст или картинку
-  [✖️ Отмена | bc:cancel:0]
+= edit #1
+══ над слоем: Главная › Объявление › Черновик
+<p>⚠️ Пустое объявление — пришли текст или картинку</p>
+<p>✉️ <b>Что объявить?</b> · шаг 1 из 2</p>
+<p>Пришли текст или картинки, до 10. Форматирование Telegram сохранится</p>
+<blockquote expandable>Без картинок — до 4096 знаков, с картинками — до 1024</blockquote>
+<tg-button-row><tg-button type="callback_data" data="bc:targets:0">✖️ Отмена</tg-button></tg-button-row>
+- delete #2
 
-### adm.bc.preview.one — превью одному профилю — адресат по имени
+### adm.bc.preview.one — проверка: одному профилю
 > text «В субботу с 02:00 до 03:00 — работы на сервере»
-+ send #3
-👇 <b>Так увидят получатели</b> · 1 адресат, владелец профиля: <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-
-В субботу с 02:00 до 03:00 — работы на сервере
-  [⬅️ Отмена | bc:cancel:0] [📢 Отправить | bc:send:0]
-- delete #1
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="bc:targets:0">Объявление</tg-button> › <b>Черновик</b></p>
+<table compact striped>
+<tr><td>👥 Кому</td><td align="right">Ксюша · <tg-button type="callback_data" style="link" data="bc:targets:0">изменить</tg-button></td></tr>
+<tr><td>✉️ Объявление</td><td align="right">текст · <tg-button type="callback_data" style="link" data="bc:text:0">изменить</tg-button></td></tr>
+</table>
+<hr>
+<p>📢 <b>Проверь и отправь</b> · шаг 2 из 2</p>
+<p>1 адресат — владелец профиля</p>
+<p>👇 Так увидят получатели:</p>
+<p>В субботу с 02:00 до 03:00 — работы на сервере</p>
+<tg-button-row><tg-button type="callback_data" style="primary" data="bc:send:0">📢 Отправить</tg-button><tg-button type="callback_data" data="bc:targets:0">Отмена</tg-button></tg-button-row>
+- delete #2
 
 ### adm.bc.send.one — разослано одному профилю — отчёт
 > press bc:send:0
-~ Рассылаю…
-- delete #2
-= edit #3
-📢 Рассылаю объявление…
-+ send #1 → чат tg 2001
-В субботу с 02:00 до 03:00 — работы на сервере
-  [Скрыть | hdk]
-= edit #3
-В субботу с 02:00 до 03:00 — работы на сервере
-+ send #4
-✅ Отправлено владельцу профиля: <a href="https://t.me/test_bot?start=cl-3-n">Ксюша</a> — доставлено: 1 адресат
-  [Скрыть | hd]
-+ send #5
+= edit #1
 🛠 <b>pi</b> 🟢 работает · 3 дн
 
 📈 CPU 12% · RAM 3 200/7 812 МБ
@@ -321,25 +383,21 @@
   [👥 Профили | m:clients] [➕ Профиль | m:add_client]
   [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
   [⚙️ Настройки | set:root:open::]
+~ Рассылаю…
++ send #3
+<p>📢 Рассылаю объявление…</p>
+<blockquote expandable>В субботу с 02:00 до 03:00 — работы на сервере</blockquote>
++ send #1 → чат tg 2001
+В субботу с 02:00 до 03:00 — работы на сервере
+  [Скрыть | hdk]
+= edit #3
+<p>✅ Отправлено владельцу профиля: <tg-button type="callback_data" style="link" data="go:cl-3">Ксюша</tg-button> — доставлено: 1 адресат</p>
+<blockquote expandable>В субботу с 02:00 до 03:00 — работы на сервере</blockquote>
+  [Скрыть | hd]
 
 ### adm.bc.send.holders — разослано профилю и тем, с кем он делится устройствами
 > press bc:send:0
-~ Рассылаю…
-- delete #2
-= edit #3
-📢 Рассылаю объявление…
-+ send #1 → чат tg 2001
-В субботу с 02:00 до 03:00 — работы на сервере
-  [Скрыть | hdk]
-+ send #1 → чат tg 2050
-В субботу с 02:00 до 03:00 — работы на сервере
-  [Скрыть | hdk]
-= edit #3
-В субботу с 02:00 до 03:00 — работы на сервере
-+ send #4
-✅ Отправлено владельцу профиля: <a href="https://t.me/test_bot?start=cl-3-n">Ксюша</a> и тому, с кем он делится устройствами — доставлено: 2 адресата
-  [Скрыть | hd]
-+ send #5
+= edit #1
 🛠 <b>pi</b> 🟢 работает · 3 дн
 
 📈 CPU 12% · RAM 3 200/7 812 МБ
@@ -359,26 +417,24 @@
   [👥 Профили | m:clients] [➕ Профиль | m:add_client]
   [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
   [⚙️ Настройки | set:root:open::]
+~ Рассылаю…
++ send #3
+<p>📢 Рассылаю объявление…</p>
+<blockquote expandable>В субботу с 02:00 до 03:00 — работы на сервере</blockquote>
++ send #1 → чат tg 2001
+В субботу с 02:00 до 03:00 — работы на сервере
+  [Скрыть | hdk]
++ send #1 → чат tg 2050
+В субботу с 02:00 до 03:00 — работы на сервере
+  [Скрыть | hdk]
+= edit #3
+<p>✅ Отправлено владельцу профиля: <tg-button type="callback_data" style="link" data="go:cl-3">Ксюша</tg-button> и тому, с кем он делится устройствами — доставлено: 2 адресата</p>
+<blockquote expandable>В субботу с 02:00 до 03:00 — работы на сервере</blockquote>
+  [Скрыть | hd]
 
 ### adm.bc.send.undelivered — разослано всем, держателям тоже; одному не доставлено
 > press bc:send:0
-~ Рассылаю…
-- delete #2
-= edit #3
-📢 Рассылаю объявление…
-+ send #1 → чат tg 2001
-В субботу с 02:00 до 03:00 — работы на сервере
-  [Скрыть | hdk]
-+ send #1 → чат tg 2050
-В субботу с 02:00 до 03:00 — работы на сервере
-  [Скрыть | hdk]
-= edit #3
-В субботу с 02:00 до 03:00 — работы на сервере
-+ send #4
-✅ Разослано владельцам профилей: <a href="https://t.me/test_bot?start=cl-4-n">Боря</a>, <a href="https://t.me/test_bot?start=cl-3-n">Ксюша</a> и тем, с кем они делятся устройствами — доставлено: 2 адресата
-⚠️ Не дошло: <a href="https://t.me/test_bot?start=cl-4-n">Боря</a> — нет связи или адрес неизвестен, можно повторить
-  [Скрыть | hd]
-+ send #5
+= edit #1
 🛠 <b>pi</b> 🟢 работает · 3 дн
 
 📈 CPU 12% · RAM 3 200/7 812 МБ
@@ -398,70 +454,130 @@
   [👥 Профили | m:clients] [➕ Профиль | m:add_client]
   [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
   [⚙️ Настройки | set:root:open::]
+~ Рассылаю…
++ send #3
+<p>📢 Рассылаю объявление…</p>
+<blockquote expandable>В субботу с 02:00 до 03:00 — работы на сервере</blockquote>
++ send #1 → чат tg 2001
+В субботу с 02:00 до 03:00 — работы на сервере
+  [Скрыть | hdk]
++ send #1 → чат tg 2050
+В субботу с 02:00 до 03:00 — работы на сервере
+  [Скрыть | hdk]
+= edit #3
+<p>✅ Разослано владельцам профилей: <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-3">Ксюша</tg-button> и тем, с кем они делятся устройствами — доставлено: 2 адресата</p>
+<p>⚠️ Не дошло: <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button> — нет связи или адрес неизвестен, можно повторить</p>
+<blockquote expandable>В субботу с 02:00 до 03:00 — работы на сервере</blockquote>
+  [Скрыть | hd]
 
 ### adm.bc.next.unlimited — с продлением отмечены одни бессрочные — продлевать некого
 > press bc:next:0
-~! Продлевать некого: у всех отмеченных подписка бессрочная. Сними «✅ С продлением подписки» — уйдёт обычное объявление
+~! Продлевать некого: у всех отмеченных подписка бессрочная. Выключи продление — уйдёт обычное объявление
 
 ### adm.bc.next.ext.mixed — с продлением: дни, бессрочный — «без продления»
 > press bc:next:0
 = edit #1
-📢 <b>Продление подписки:</b> <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-Без продления (∞): <a href="https://t.me/test_bot?start=cl-6">Вечный</a>
-
-На сколько дней продлеваем?
-  [1 дн. | ps:bc_days:0:1] [3 дн. | ps:bc_days:0:3] [7 дн. | ps:bc_days:0:7]
-  [✏️ Другое | ps:bc_days:0:-1]
-  [⬅️ Назад | bc:targets:0] [✖️ Отмена | bc:cancel:0]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="bc:targets:0">Объявление</tg-button> › <b>Черновик</b></p>
+<table compact striped>
+<tr><td>👥 Кому</td><td align="right">Вечный, Ксюша · <tg-button type="callback_data" style="link" data="bc:targets:0">изменить</tg-button></td></tr>
+</table>
+<hr>
+<p>⏱ <b>На сколько дней продлить подписку?</b> · шаг 1 из 3</p>
+<p>Продлю при отправке — всем сразу</p>
+<p>∞ Не изменится: Вечный</p>
+<tg-button-row><tg-button type="callback_data" data="ps:bc_days:0:1">1 дн.</tg-button><tg-button type="callback_data" data="ps:bc_days:0:3">3 дн.</tg-button><tg-button type="callback_data" data="ps:bc_days:0:7">7 дн.</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="ps:bc_days:0:-1">✏️ Другое</tg-button><tg-button type="callback_data" data="bc:targets:0">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### adm.bc.days.one — с продлением одному профилю: приглашение к тексту
 > press ps:bc_days:0:7
 = edit #1
-📢 <b>Текст для профиля:</b> <a href="https://t.me/test_bot?start=cl-3">Ксюша</a> · продление на 7 дней
-
-Пришли текст или картинки — форматирование Telegram сохранится, картинок до 10
-<blockquote expandable>без картинок — до 4029 символов, с картинками — до 957</blockquote>
-  [✖️ Отмена | bc:cancel:0]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="bc:targets:0">Объявление</tg-button> › <b>Черновик</b></p>
+<table compact striped>
+<tr><td>👥 Кому</td><td align="right">Ксюша · <tg-button type="callback_data" style="link" data="bc:targets:0">изменить</tg-button></td></tr>
+<tr><td>⏱ Продление</td><td align="right">на 7 дней · <tg-button type="callback_data" style="link" data="bc:days:0">изменить</tg-button></td></tr>
+</table>
+<hr>
+<p>✉️ <b>Что объявить?</b> · шаг 2 из 3</p>
+<p>Пришли текст или картинки, до 10. Форматирование Telegram сохранится</p>
+<blockquote expandable>Без картинок — до 4029 знаков, с картинками — до 957</blockquote>
+<tg-button-row><tg-button type="callback_data" data="bc:targets:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### adm.bc.days.bad — свои дни продления вне границ — переспрос
 > text «400»
-+ send #3
-⚠️ Число дней — от 1 до 365, попробуй ещё раз
-  [✖️ Отмена | bc:cancel:0]
+= edit #1
+══ над слоем: Главная › Объявление › Черновик
+<p>⚠️ Число дней — от 1 до 365, попробуй ещё раз</p>
+<p>✏️ <b>На сколько дней продлить подписку?</b> · шаг 1 из 3</p>
+<p>Пришли число — от 1 до 365</p>
+<tg-button-row><tg-button type="callback_data" data="bc:targets:0">✖️ Отмена</tg-button></tg-button-row>
+- delete #2
 
 ### adm.bc.days.typed — свои дни продления — приглашение к тексту с кнопкой
 > text «10»
 - delete #2
-- delete #1
-+ send #3
-📢 <b>Текст для профиля:</b> <a href="https://t.me/test_bot?start=cl-3">Ксюша</a> · продление на 10 дней
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="bc:targets:0">Объявление</tg-button> › <b>Черновик</b></p>
+<table compact striped>
+<tr><td>👥 Кому</td><td align="right">Ксюша · <tg-button type="callback_data" style="link" data="bc:targets:0">изменить</tg-button></td></tr>
+<tr><td>⏱ Продление</td><td align="right">на 10 дней · <tg-button type="callback_data" style="link" data="bc:days:0">изменить</tg-button></td></tr>
+</table>
+<hr>
+<p>✉️ <b>Что объявить?</b> · шаг 2 из 3</p>
+<p>Пришли текст или картинки, до 10. Форматирование Telegram сохранится</p>
+<blockquote expandable>Без картинок — до 4029 знаков, с картинками — до 957</blockquote>
+<tg-button-row><tg-button type="callback_data" data="bc:targets:0">✖️ Отмена</tg-button></tg-button-row>
 
-Пришли текст или картинки — форматирование Telegram сохранится, картинок до 10
-<blockquote expandable>без картинок — до 4029 символов, с картинками — до 957</blockquote>
-  [✖️ Отмена | bc:cancel:0]
-
-### adm.bc.preview.ext.one — превью с продлением одному профилю на свои дни
+### adm.bc.preview.ext.one — проверка с продлением одному профилю на свои дни
 > text «Спасибо за терпение»
-+ send #5
-👇 <b>Так увидят получатели</b> · 1 адресат · продление на <b>10 дней</b>:
-• <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>: 15.09.27 → 25.09.27
-
-<b>Подписка продлена на {дней} 🙂
-{период подписки}</b>
-
-Спасибо за терпение
-  [⬅️ Отмена | bc:cancel:0] [📢 Отправить | bc:send:0]
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="bc:targets:0">Объявление</tg-button> › <b>Черновик</b></p>
+<table compact striped>
+<tr><td>👥 Кому</td><td align="right">Ксюша · <tg-button type="callback_data" style="link" data="bc:targets:0">изменить</tg-button></td></tr>
+<tr><td>⏱ Продление</td><td align="right">на 10 дней · <tg-button type="callback_data" style="link" data="bc:days:0">изменить</tg-button></td></tr>
+<tr><td>✉️ Объявление</td><td align="right">текст · <tg-button type="callback_data" style="link" data="bc:text:0">изменить</tg-button></td></tr>
+</table>
+<hr>
+<p>📢 <b>Проверь и отправь</b> · шаг 3 из 3</p>
+<p>1 адресат — владелец профиля</p>
+<p>👇 Так увидят получатели:</p>
+<p><b>Подписка продлена на {дней} 🙂<br>{период подписки}</b><br><br>Спасибо за терпение</p>
+<details><summary>⏱ Новые сроки · на 10 дней</summary>
+<table compact striped>
+<tr><td>Ксюша</td><td align="right">15.09.27 → 25.09.27</td></tr>
+</table>
+</details>
+<tg-button-row><tg-button type="callback_data" style="primary" data="bc:send:0">📢 Отправить</tg-button><tg-button type="callback_data" data="bc:targets:0">Отмена</tg-button></tg-button-row>
 - delete #3
 
 ### adm.bc.send.ext.marks — разослано с продлением: истёкшему — с текущей даты, бессрочному — без
 > press bc:send:0
+= edit #1
+🛠 <b>pi</b> 🟢 работает · 3 дн
+
+📈 CPU 12% · RAM 3 200/7 812 МБ
+       диск 10/200 ГБ
+
+🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
+🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+
+📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
+└ 🇷🇺 РФ-доступ: 0,6 ГБ
+
+<i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
+  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
+  [📱 Мои устройства | m:devices] [🇷🇺 Мой РФ-доступ | rt:panel:2:-1:]
+  [👥 Профили | m:clients] [➕ Профиль | m:add_client]
+  [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
+  [⚙️ Настройки | set:root:open::]
 ~ Рассылаю…
-- delete #2
-= edit #3
-📢 Рассылаю объявление…
-Подписка уже продлена на 7 дней
++ send #3
+<p>📢 Рассылаю объявление…</p>
+<p>Подписка уже продлена на 7 дней</p>
+<blockquote expandable><b>Подписка продлена на {дней} 🙂<br>{период подписки}</b><br><br>Спасибо за терпение</blockquote>
 + send #1 → чат tg 2001
 <b>Подписка продлена на 7 дней 🙂
 15.09.27 → 22.09.27</b>
@@ -478,14 +594,13 @@
 Спасибо за терпение
   [Скрыть | hdk]
 = edit #3
-<b>Подписка продлена на {дней} 🙂
-{период подписки}</b>
-
-Спасибо за терпение
-+ send #4
-✅ Разослано владельцам профилей: <a href="https://t.me/test_bot?start=cl-4-n">Боря</a>, <a href="https://t.me/test_bot?start=cl-6-n">Вечный</a>, <a href="https://t.me/test_bot?start=cl-3-n">Ксюша</a> — доставлено: 3 адресата · продлено на 7 дней (<a href="https://t.me/test_bot?start=cl-6-n">Вечный</a> — без продления)
+<p>✅ Разослано владельцам профилей: <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-6">Вечный</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-3">Ксюша</tg-button> — доставлено: 3 адресата · продлено на 7 дней (<tg-button type="callback_data" style="link" data="go:cl-6">Вечный</tg-button> — без продления)</p>
+<blockquote expandable><b>Подписка продлена на {дней} 🙂<br>{период подписки}</b><br><br>Спасибо за терпение</blockquote>
   [Скрыть | hd]
-+ send #5
+
+### adm.snap.bc.report — 32 профиля, 30 не доставлено — оба хвоста дверями в снимки
+> press bc:send:0
+= edit #1
 🛠 <b>pi</b> 🟢 работает · 3 дн
 
 📈 CPU 12% · RAM 3 200/7 812 МБ
@@ -505,13 +620,10 @@
   [👥 Профили | m:clients] [➕ Профиль | m:add_client]
   [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
   [⚙️ Настройки | set:root:open::]
-
-### adm.snap.bc.report — 32 профиля, 30 не доставлено — оба хвоста ссылками с «-n»
-> press bc:send:0
 ~ Рассылаю…
-- delete #2
-= edit #3
-📢 Рассылаю объявление…
++ send #3
+<p>📢 Рассылаю объявление…</p>
+<blockquote expandable>Плановые работы на сервере</blockquote>
 + send #1 → чат tg 2001
 Плановые работы на сервере
   [Скрыть | hdk]
@@ -519,36 +631,14 @@
 Плановые работы на сервере
   [Скрыть | hdk]
 = edit #3
-Плановые работы на сервере
-+ send #4
-✅ Разослано владельцам профилей: <a href="https://t.me/test_bot?start=cl-4-n">Боря</a>, <a href="https://t.me/test_bot?start=cl-3-n">Ксюша</a>, <a href="https://t.me/test_bot?start=cl-6-n">Подписчик 00</a>, <a href="https://t.me/test_bot?start=cl-7-n">Подписчик 01</a>, <a href="https://t.me/test_bot?start=cl-8-n">Подписчик 02</a>, <a href="https://t.me/test_bot?start=cl-9-n">Подписчик 03</a>, <a href="https://t.me/test_bot?start=cl-10-n">Подписчик 04</a>, <a href="https://t.me/test_bot?start=cl-11-n">Подписчик 05</a>, <a href="https://t.me/test_bot?start=cl-12-n">Подписчик 06</a>, <a href="https://t.me/test_bot?start=cl-13-n">Подписчик 07</a>, <a href="https://t.me/test_bot?start=cl-14-n">Подписчик 08</a>, <a href="https://t.me/test_bot?start=cl-15-n">Подписчик 09</a> <a href="https://t.me/test_bot?start=list-snap-snapkey001-n">и ещё 20</a> — доставлено: 2 адресата
-⚠️ Не дошло: <a href="https://t.me/test_bot?start=cl-6-n">Подписчик 00</a>, <a href="https://t.me/test_bot?start=cl-7-n">Подписчик 01</a>, <a href="https://t.me/test_bot?start=cl-8-n">Подписчик 02</a> <a href="https://t.me/test_bot?start=list-snap-snapkey002-n">и ещё 27</a> — нет связи или адрес неизвестен, можно повторить
+<p>✅ Разослано владельцам профилей: <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-3">Ксюша</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-6">Подписчик 00</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-7">Подписчик 01</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-8">Подписчик 02</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-9">Подписчик 03</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-10">Подписчик 04</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-11">Подписчик 05</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-12">Подписчик 06</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-13">Подписчик 07</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-14">Подписчик 08</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-15">Подписчик 09</tg-button> <tg-button type="callback_data" style="link" data="go:list-snap-snapkey001">и ещё 20</tg-button> — доставлено: 2 адресата</p>
+<p>⚠️ Не дошло: <tg-button type="callback_data" style="link" data="go:cl-6">Подписчик 00</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-7">Подписчик 01</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-8">Подписчик 02</tg-button> <tg-button type="callback_data" style="link" data="go:list-snap-snapkey002">и ещё 27</tg-button> — нет связи или адрес неизвестен, можно повторить</p>
+<blockquote expandable>Плановые работы на сервере</blockquote>
   [Скрыть | hd]
-+ send #5
-🛠 <b>pi</b> 🟢 работает · 3 дн
 
-📈 CPU 12% · RAM 3 200/7 812 МБ
-       диск 10/200 ГБ
-
-🇷🇺 РФ-доступ: 🟢 работает
-       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
-🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
-
-📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
-└ 🇷🇺 РФ-доступ: 0,6 ГБ
-
-<i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
-  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
-  [📱 Мои устройства | m:devices] [🇷🇺 Мой РФ-доступ | rt:panel:2:-1:]
-  [👥 Профили | m:clients] [➕ Профиль | m:add_client]
-  [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
-  [⚙️ Настройки | set:root:open::]
-
-### adm.snap.bc.undelivered — снимок недоставленных — новым сообщением
-> /start list-snap-snapkey002-n
-- delete #6
-+ send #7
+### adm.snap.bc.undelivered — снимок недоставленных
+> press go:list-snap-snapkey002
+= edit #1
 ⚠️ <b>Не дошло</b> · 30 · от 15.09 12:00 (UTC+5)
 
 профиль <a href="https://t.me/test_bot?start=cl-6">Подписчик 00</a>
@@ -582,12 +672,11 @@
 профиль <a href="https://t.me/test_bot?start=cl-34">Подписчик 28</a>
 профиль <a href="https://t.me/test_bot?start=cl-35">Подписчик 29</a>
   [⬅️ В меню | m:main]
-- delete #5
+~ (пустой ответ)
 
-### adm.snap.bc.audience — снимок адресатов рассылки — новым сообщением
-> /start list-snap-snapkey001-n
-- delete #6
-+ send #7
+### adm.snap.bc.audience — снимок адресатов рассылки
+> press go:list-snap-snapkey001
+= edit #1
 📢 <b>Адресаты рассылки</b> · 32 · стр. 1 из 2 · от 15.09 12:00 (UTC+5)
 
 профиль <a href="https://t.me/test_bot?start=cl-4">Боря</a>
@@ -620,29 +709,13 @@
 профиль <a href="https://t.me/test_bot?start=cl-31">Подписчик 25</a>
 профиль <a href="https://t.me/test_bot?start=cl-32">Подписчик 26</a>
 профиль <a href="https://t.me/test_bot?start=cl-33">Подписчик 27</a>
-  [След. страница ▶️ | pg|ls_snap|0|1|ls:snap:0:snapkey001:1]
+  [След. страница ▶️ | pg|ls_snap|0|1|ls:snap:0:snapkey001:0]
   [⬅️ В меню | m:main]
-- delete #5
+~ (пустой ответ)
 
-### adm.snap.bc.failed — снимки не записаны — адресаты «[+20]», недоставленные «и ещё 27» текстом
+### adm.snap.bc.failed — снимки не записаны — хвосты — счётом
 > press bc:send:0
-~ Рассылаю…
-- delete #2
-= edit #3
-📢 Рассылаю объявление…
-+ send #1 → чат tg 2001
-Плановые работы на сервере
-  [Скрыть | hdk]
-+ send #1 → чат tg 2002
-Плановые работы на сервере
-  [Скрыть | hdk]
-= edit #3
-Плановые работы на сервере
-+ send #4
-✅ Разослано владельцам профилей: <a href="https://t.me/test_bot?start=cl-4-n">Боря</a>, <a href="https://t.me/test_bot?start=cl-3-n">Ксюша</a>, <a href="https://t.me/test_bot?start=cl-6-n">Подписчик 00</a>, <a href="https://t.me/test_bot?start=cl-7-n">Подписчик 01</a>, <a href="https://t.me/test_bot?start=cl-8-n">Подписчик 02</a>, <a href="https://t.me/test_bot?start=cl-9-n">Подписчик 03</a>, <a href="https://t.me/test_bot?start=cl-10-n">Подписчик 04</a>, <a href="https://t.me/test_bot?start=cl-11-n">Подписчик 05</a>, <a href="https://t.me/test_bot?start=cl-12-n">Подписчик 06</a>, <a href="https://t.me/test_bot?start=cl-13-n">Подписчик 07</a>, <a href="https://t.me/test_bot?start=cl-14-n">Подписчик 08</a>, <a href="https://t.me/test_bot?start=cl-15-n">Подписчик 09</a> [+20] — доставлено: 2 адресата
-⚠️ Не дошло: <a href="https://t.me/test_bot?start=cl-6-n">Подписчик 00</a>, <a href="https://t.me/test_bot?start=cl-7-n">Подписчик 01</a>, <a href="https://t.me/test_bot?start=cl-8-n">Подписчик 02</a> и ещё 27 — нет связи или адрес неизвестен, можно повторить
-  [Скрыть | hd]
-+ send #5
+= edit #1
 🛠 <b>pi</b> 🟢 работает · 3 дн
 
 📈 CPU 12% · RAM 3 200/7 812 МБ
@@ -662,3 +735,54 @@
   [👥 Профили | m:clients] [➕ Профиль | m:add_client]
   [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
   [⚙️ Настройки | set:root:open::]
+~ Рассылаю…
++ send #3
+<p>📢 Рассылаю объявление…</p>
+<blockquote expandable>Плановые работы на сервере</blockquote>
++ send #1 → чат tg 2001
+Плановые работы на сервере
+  [Скрыть | hdk]
++ send #1 → чат tg 2002
+Плановые работы на сервере
+  [Скрыть | hdk]
+= edit #3
+<p>✅ Разослано владельцам профилей: <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-3">Ксюша</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-6">Подписчик 00</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-7">Подписчик 01</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-8">Подписчик 02</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-9">Подписчик 03</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-10">Подписчик 04</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-11">Подписчик 05</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-12">Подписчик 06</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-13">Подписчик 07</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-14">Подписчик 08</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-15">Подписчик 09</tg-button> и ещё 20 — доставлено: 2 адресата</p>
+<p>⚠️ Не дошло: <tg-button type="callback_data" style="link" data="go:cl-6">Подписчик 00</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-7">Подписчик 01</tg-button>, <tg-button type="callback_data" style="link" data="go:cl-8">Подписчик 02</tg-button> и ещё 27 — нет связи или адрес неизвестен, можно повторить</p>
+<blockquote expandable>Плановые работы на сервере</blockquote>
+  [Скрыть | hd]
+
+### adm.bc.change.text — «изменить» у объявления
+> press bc:text:0
+= edit #1
+══ над слоем: Главная › Объявление › Черновик
+<p>✉️ <b>Что объявить?</b> · шаг 2 из 3</p>
+<p>Пришли текст или картинки, до 10. Форматирование Telegram сохранится</p>
+<blockquote expandable>Без картинок — до 4029 знаков, с картинками — до 957</blockquote>
+<tg-button-row><tg-button type="callback_data" data="bc:targets:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.bc.long — длиннее предела — тот же шаг с причиной
+> text «жжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжж»
++ send #3
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="bc:targets:0">Объявление</tg-button> › <b>Черновик</b></p>
+<table compact striped>
+<tr><td>👥 Кому</td><td align="right">Боря, Ксюша · <tg-button type="callback_data" style="link" data="bc:targets:0">изменить</tg-button></td></tr>
+<tr><td>✉️ Объявление</td><td align="right">текст · <tg-button type="callback_data" style="link" data="bc:text:0">изменить</tg-button></td></tr>
+</table>
+<hr>
+<p>⚠️ Не подходит: 4100 знаков при пределе 4096, лишних 4. Сократи и пришли заново</p>
+<p>✉️ <b>Что объявить?</b> · шаг 1 из 2</p>
+<p>Пришли текст или картинки, до 10. Форматирование Telegram сохранится</p>
+<blockquote expandable>Без картинок — до 4096 знаков, с картинками — до 1024</blockquote>
+<tg-button-row><tg-button type="callback_data" data="bc:targets:0">✖️ Отмена</tg-button></tg-button-row>
+- delete #1
+
+### adm.bc.change.days — «изменить» у дней: ответы целы
+> press bc:days:0
+= edit #1
+══ над слоем: Главная › Объявление › Черновик
+<p>⏱ <b>На сколько дней продлить подписку?</b> · шаг 1 из 3</p>
+<p>Продлю при отправке — всем сразу</p>
+<tg-button-row><tg-button type="callback_data" data="ps:bc_days:0:1">1 дн.</tg-button><tg-button type="callback_data" data="ps:bc_days:0:3">3 дн.</tg-button><tg-button type="callback_data" data="ps:bc_days:0:7">7 дн.</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="ps:bc_days:0:-1">✏️ Другое</tg-button><tg-button type="callback_data" data="bc:targets:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)

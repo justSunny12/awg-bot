@@ -1,31 +1,32 @@
-"""days.py — слова шага «на сколько дней продлеваем»: кому продлится и кому нет, приглашение ввести своё число."""
+"""days.py — слова шага «на сколько дней продлить»: выбор и ввод своего числа."""
 from __future__ import annotations
 
-from typing import Sequence
+from typing import Final, Sequence
 
-from awgbot.render.broadcast.announcement import Row, names
-from awgbot.render.screen import head
+from awgbot.render.broadcast.announcement import NAMES_SHOWN, Row, names
+from awgbot.render.textfmt import rich
+
+_ASK: Final = "<b>На сколько дней продлить подписку?</b>"
 
 
-def prompt(extended: Sequence[Row], unlimited: Sequence[Row], bot: str) -> str:
-    """«📢 Продление подписки: [Ксюша], [Петя]» ⏎ «Без продления (∞): [Вечный]» ⏎ ⏎ «На сколько дней продлеваем?»."""
-    lines = [head("📢 Продление подписки", value=names(extended, bot))]
+def pick(step: str, unlimited: Sequence[Row]) -> tuple[str, ...]:
+    """`step` — « · шаг 1 из 3»; `unlimited` — отмеченные, у кого продлевать нечего."""
+    out = [rich.para(f"⏱ {_ASK}{step}"), rich.para("Продлю при отправке — всем сразу")]
     if unlimited:
-        lines.append(f"Без продления (∞): {names(unlimited, bot)}")
-    lines += ["", "На сколько дней продлеваем?"]
-    return "\n".join(lines)
+        out.append(rich.para(f"∞ Не изменится: {names(unlimited, NAMES_SHOWN)}"))
+    return tuple(out)
 
 
 def preset(days: int) -> str:
     return f"{days} дн."
 
 
-def other(hi: int) -> str:
-    return head("✏️ Продление, дней", meta=[f"1–{hi}"]) + "\n\nПришли число"
+def number(step: str, hi: int) -> tuple[str, ...]:
+    return rich.para(f"✏️ {_ASK}{step}"), rich.para(f"Пришли число — от 1 до {hi}")
 
 
 def bad(hi: int) -> str:
-    return f"⚠️ Число дней — от 1 до {hi}, попробуй ещё раз"
+    return f"Число дней — от 1 до {hi}, попробуй ещё раз"
 
 
-__all__ = ["bad", "other", "preset", "prompt"]
+__all__ = ["bad", "number", "pick", "preset"]

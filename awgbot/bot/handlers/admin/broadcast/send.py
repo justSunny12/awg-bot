@@ -1,15 +1,16 @@
 """send.py — «📢 Отправить»: начисление дней (с продлением), рассылка в общем темпе процесса и отчёт.
 
-Кнопка берёт диалог черновика до первого ожидания: второе нажатие, пока первое рассылает, видит диалог закрытым.
-Отказ проверки (пусто, длиннее предела, та же выборка только что) и отказ чтения или начисления возвращают диалог —
-повтор нажатия идёт с тем же черновиком. Рассылка — не действие агента: повтор доставки сообщения адресатам не
+Кнопка берёт диалог черновика до первого чтения: второе нажатие, пока первое рассылает, видит диалог закрытым.
+Отказ проверки (пусто, та же выборка только что) и отказ чтения или начисления возвращают диалог —
+повтор нажатия идёт с тем же черновиком. Кусок пришёл после проверки — вместо отправки она показывается заново.
+Рассылка — не действие агента: повтор доставки сообщения адресатам не
 узнаёт, поэтому та же выборка не уходит второй раз чаще `COOLDOWN_S` (замок по выборке, а не общий: объявить одно и то
 же двум разным наборам подряд — обычная работа).
 
 Начисление — одно действие на всех и первым, под ключом нажатия: человек читает «продлена» — к этому моменту это уже
 правда, а недоставка подарка не отменяет. Исход начисления неизвестен (`errors.unsure`) — не значит «не начислено»:
-черновик закрыт, рассылки нет (её
-шапка могла бы оказаться неправдой), экран — главная, а повтор — новым черновиком, как решит человек.
+черновик закрыт, рассылки нет (её шапка могла бы оказаться неправдой), экран — главная, а повтор — новым черновиком, как
+решит человек.
 
 Куда писать — правилом доставки событий (`events/rcpt.places`): привязки, писавшие этому боту. Не узнать или некуда —
 адресат в отчёте недоставленным. Отправка — через `tg/send` в едином темпе процесса: иначе 429 рассылки остановил бы
@@ -18,34 +19,34 @@
 людей в «заблокировали бота». Запрос, на который ответа не было, мог и дойти: второе объявление человеку лучше, чем ни
 одного (так же решает `tg.persist`). Канал лёг совсем (`DOWN_AFTER` отказов сети подряд) — остаток не ждёт по одному.
 
-После начисления рассылка доводится до отчёта при любом сбое: правка «Рассылаю…» и главная не роняют обработчик, отчёт
-шлётся с повторами. «Рассылаю…» с продлением говорит, что дни уже начислены: перезапуск бота посреди рассылки оставит в
-чате её, и повтор начислил бы их снова.
+Живое меню сразу становится главной, а ход рассылки — своим сообщением под ней: оно же правится в отчёт, не правится —
+отчёт приходит новым. Объявление остаётся в нём раскрываемой цитатой; с картинками след — альбом проверки выше. После
+начисления рассылка доводится до отчёта при любом сбое: показ главной и хода не роняют обработчик, отчёт
+шлётся с повторами. Ход с продлением говорит, что дни уже начислены: перезапуск бота посреди рассылки оставит в
+чате его, и повтор начислил бы их снова.
 
-Отчёт — только факт доставки: без картинок превью становится чистым текстом объявления (след), отчёт — следующим
-сообщением; с картинками след — альбом-превью, отчётом становится блок подтверждения. Главная — следующим сообщением.
-Хвосты отчёта сверх названных поимённо — снимками («весь список»), ссылки — с меткой «-n».
+Хвосты отчёта сверх названных поимённо — снимками («весь список»).
 """
 from __future__ import annotations
 
 import dataclasses
 import logging
 from collections import Counter
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final, Sequence
 
 from aiogram import Bot, F, Router
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery
 
 from awgbot.agent.people.model import Recipient
 from awgbot.agent.subscription.model import DaysAdded, DaysPlan
-from awgbot.bot import dialog, errors, links, show, tidy
+from awgbot.bot import dialog, errors, links, outcome, show
+from awgbot.bot.broadcast import memo, wizard
 from awgbot.bot.callbacks import BroadcastCB
 from awgbot.bot.events import rcpt
-from awgbot.bot.handlers.admin.broadcast import common
 from awgbot.bot.keyboards.common import hide_kept, hide_only
 from awgbot.bot.lists import snapshot
 from awgbot.bot.place import Place
@@ -57,6 +58,7 @@ from awgbot.render.broadcast import announcement as notice
 from awgbot.render.broadcast import send as words
 from awgbot.render.broadcast.announcement import Row
 from awgbot.render.clock import Clock
+from awgbot.render.textfmt.atoms import fail as fail_line
 
 log = logging.getLogger("awgbot.bot.broadcast")
 
@@ -146,12 +148,11 @@ def _texts(recipients: Sequence[Recipient], text: str, clock: Clock, days: int |
 async def _tail(db: Db, bot: str, chat: int, clock: Clock, title: str, rows: list[str], left: int, n: int) -> str:
     if left <= 0:
         return ""
-    param = await db.run(snapshot.keep, bot, chat, title, rows, "", n=n, now=clock.now, tz=clock.tz)
-    return words.tail(left, bot, param)
+    return words.tail(left, await db.run(snapshot.keep, bot, chat, title, rows, "", n=n, now=clock.now, tz=clock.tz))
 
 
 async def _report(db: Db, bot: str, chat: int, clock: Clock, owners: list[Row], recipients: Sequence[Recipient],
-                  sent: Delivery, days: int | None, unlimited: list[Row]) -> str:
+                  sent: Delivery, trace: str, days: int | None, unlimited: list[Row]) -> str:
     async def missed(title: str, those: list[Recipient], skip: set[int]) -> tuple[words.Missed, set[int]]:
         own = {int(p) for r in those for p in r.owns} - skip
         got = words.Missed([row for row in owners if row[0] in own], sum(1 for r in those if not r.owns))
@@ -164,103 +165,90 @@ async def _report(db: Db, bot: str, chat: int, clock: Clock, owners: list[Row], 
     lost, named = await missed(words.LOST_TITLE, [r for r in failed if int(r.participant) not in sent.dead], set())
     dead, _ = await missed(words.UNDELIVERED_TITLE, [r for r in failed if int(r.participant) in sent.dead], named)
     friends = days is None and any(not r.owns for r in recipients)
-    return links.mark_new(words.report(owners, friends, len(sent.done), dead, lost, bot, days=days, unlimited=unlimited,
-                                       owners_more=owners_more))
+    return words.report(owners, friends, len(sent.done), dead, lost, trace, days=days, unlimited=unlimited,
+                        owners_more=owners_more)
 
 
 async def on_send(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) -> None:
-    bot, place, mid = show.origin(cb)
-    common.cancel_render(place.chat)
+    bot, place, _ = show.origin(cb)
     link, clock = data["link"], data["clock"]
-    got = await dialog.claim(state, common.KIND)
-    text, photos = str(got.get(common.TEXT) or ""), [str(p) for p in got.get(common.PHOTOS) or ()]
-    picked, ext = common.picked(got), bool(got.get(common.EXT))
-    if not picked or (not text and not photos):
-        await state.clear()
-        await cb.answer(words.NOTHING, show_alert=True)
-        return
-    if not got.get(common.FRESH):
-        # кусок пришёл после превью: ушло бы то, чего человек в превью не видел
-        await dialog.reopen(state, got, common.KIND)
-        await cb.answer(words.CHANGED, show_alert=True)
-        return
-    limit = notice.limit(bool(photos), ext)
-    length = int(got.get(common.TEXT_LEN) or 0) if text else 0
+    async with memo.lock(place.chat):                      # кусок или проверка в пути — сначала они
+        got = await dialog.claim(state, memo.KIND)
+    text, photos, picked, ext = memo.text(got), memo.photos(got), memo.picked(got), memo.ext(got)
     sel = tuple(sorted(picked))
-    if length > limit or _cooling(sel, clock.now):
-        await dialog.reopen(state, got, common.KIND)
-        said = words.too_long(length, limit) if length > limit else words.COOLDOWN
-        await cb.answer(said, show_alert=True)
+    if not picked or not (text or photos):
+        await state.clear()
+        await errors.tell(cb, words.NOTHING)
         return
-    days = int(got.get(common.DAYS) or 0) if ext else None
+    if not got.get(memo.FRESH):
+        # кусок пришёл после проверки: ушло бы то, чего человек в ней не видел
+        await dialog.reopen(state, got, memo.KIND)
+        await errors.tell(cb, words.CHANGED)
+        memo.cancel_show(place.chat)
+        await wizard.onward(cb, state, db, data)
+        return
+    if _cooling(sel, clock.now):
+        await dialog.reopen(state, got, memo.KIND)
+        await errors.tell(cb, words.COOLDOWN)
+        return
+    days = memo.days(got) if ext else None
     try:
-        recipients: list[Recipient] = await common.people(link).recipients(picked, ext)
-        owners = common.rows(common.chosen(await common.owners(link), picked))
+        recipients: list[Recipient] = await memo.people(link).recipients(picked, ext)
         places = await rcpt.places(link, [int(r.participant) for r in recipients], bot.id) if recipients else {}
     except BaseException:                                  # чтения: не исполнено ничего — черновик жив
-        await dialog.reopen(state, got, common.KIND)
+        await dialog.reopen(state, got, memo.KIND)
         raise
+    if not recipients:
+        await dialog.reopen(state, got, memo.KIND)
+        await wizard.nobody(cb, state, db, data, got)
+        return
     added: DaysAdded | None = None
     try:
-        if recipients and days is not None:
-            added = await common.subscription(link).days_add(picked, days)
+        if days is not None:
+            added = await memo.subscription(link).days_add(picked, days)
     except RemoteError as e:
         unsure = errors.unsure(e)
         if unsure is None:
-            await dialog.reopen(state, got, common.KIND)
+            await dialog.reopen(state, got, memo.KIND)
             raise
         errors.note(e, unsure)
         # начислено или нет — неизвестно: рассылки нет, черновик закрыт, экран — главная заново
+        await wizard.swept(cb, db, state)
         await state.clear()
-        await tidy.cleanup_content(bot, db, place, keep=mid)
-        await cb.answer()
-        shown = await common.main(data, place, db=db)
-        if shown is not None:
-            await show.edit_nav(cb, db, *shown, note=words.UNSURE)
-        else:
-            await show.edit(cb, db, words.UNSURE, None)
-        return
-    await state.clear()
-    await cb.answer(words.SENDING_TOAST)
-    for one in got.get(common.ALBUM) or ():
-        await db.run(content.remove, place.chat, int(one))
-    await tidy.cleanup_content(bot, db, place, keep=mid)
-    if not recipients:
-        await show.edit(cb, db, notice.NOBODY, None)
-        await _main(cb, db, data, place, mid)
+        await outcome.done_here(cb, db, ("main", 0), data, fail=words.UNSURE, trace=fail_line(words.UNSURE), state=state)
         return
     _last[sel] = clock.now
-    await _calm(show.edit(cb, db, words.sending(days), None))
+    await _calm(_leave(cb, state, db, data, got))
+    trace = "" if photos else words.kept(wizard.announced(got))
+    pace = tg_pace.of(bot)
+    going = await tg.send(bot, place, words.sending(days, trace), None, silent=False, pace=pace)
     plan = added.plan if added is not None else []
     sent = await deliver(bot, places, _texts(recipients, text, clock, days, plan), photos)
+    owners = memo.reached(got, recipients)
     name = dict(owners)
     unlimited = [(int(e.profile), name[int(e.profile)]) for e in plan if e.unlimited and int(e.profile) in name]
-    report = await _report(db, links.bot_name(data.get("port")), place.chat, clock, owners, recipients, sent, days,
+    report = await _report(db, links.bot_name(data.get("port")), place.chat, clock, owners, recipients, sent, trace, days,
                            unlimited)
-    if not photos:
-        await _calm(show.edit(cb, db, notice.body(notice.HEADER_MASK, text) if ext else text, None))
-    elif await _calm(show.edit(cb, db, report, hide_only())):
-        report = ""
-    if report:
-        await tg.persist(bot, place, report, hide_only(), pace=tg_pace.of(bot))
-    await _calm(_main(cb, db, data, place, mid))
+    if going.message is None or not (await tg.edit(bot, place.chat, going.message, report, hide_only(), pace=pace)).done:
+        await tg.persist(bot, place, report, hide_only(), pace=pace)
 
 
-async def _calm(step: Awaitable[None]) -> bool:
+async def _leave(cb: CallbackQuery, state: FSMContext, db: Db, data: dict[str, Any], got: Mapping[str, Any]) -> None:
+    """Черновик закрыт, живое меню — главная; альбом проверки остаётся следом."""
+    chat = show.origin(cb)[1].chat
+    for one in got.get(memo.ALBUM) or ():
+        await db.run(content.remove, chat, int(one))
+    await wizard.swept(cb, db, state)
+    await state.clear()
+    await outcome.done_here(cb, db, ("main", 0), data, toast=words.SENDING_TOAST, trace=words.SENDING_TOAST, state=state)
+
+
+async def _calm(step: Awaitable[None]) -> None:
     """Шаг показа после начисления: сбой — строкой журнала, рассылка и отчёт идут дальше."""
     try:
         await step
-        return True
     except Exception as e:                                 # noqa: BLE001 — дни начислены, отчёт важнее вида
-        log.warning("объявление: показ хода не удался (%s)", type(e).__name__)
-        return False
-
-
-async def _main(cb: CallbackQuery, db: Db, data: dict[str, Any], place: Place, mid: int) -> None:
-    """Главная — следующим сообщением: нажатое уже след и гасить его второй раз незачем."""
-    shown = await common.main(data, place, db=db)
-    if shown is not None and isinstance(cb.message, Message):
-        await show.send_menu(cb.message, db, *shown, keep=mid)
+        log.warning("объявление: показ главной не удался (%s)", type(e).__name__)
 
 
 def make_router() -> Router:

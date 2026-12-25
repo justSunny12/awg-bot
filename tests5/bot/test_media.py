@@ -18,7 +18,7 @@ from awgbot.bot import media, show
 from awgbot.bot.keyboards.common import hide_only
 from awgbot.bot.lists.msgs.watch import Watch
 from awgbot.bot.place import Place
-from awgbot.bot.store import content, msgs, nav
+from awgbot.bot.store import msgs, nav
 from awgbot.bot.tg import send as tg_send
 from awgbot.render.textfmt import rich
 from tests5.bot import _live
@@ -123,15 +123,6 @@ async def test_the_screen_that_comes_anew_stays_in_the_tab_of_the_press(chat, db
     pictured = nav.live(db, Place(CH, TAB))
     await media.screen(_in_tab(tg.press(CH, pictured), bot), db, "text", KB)
     assert [m.message_thread_id for name, m in tg.calls[1:] if name.startswith("send")] == [TAB, TAB]
-
-
-async def test_an_album_is_service_content_with_the_caption_at_the_first(chat, db):
-    bot, tg = chat
-    sent = await media.album(tg.says(CH), db, ["a", "b", "c"], "caption")
-    assert [m.caption for m in sent] == ["caption", "", ""]
-    assert content.pop(db, HERE) == [m.message_id for m in sent]
-    (one,) = await media.album(tg.says(CH), db, ["a"], "")
-    assert _steps(tg) == ["sendMediaGroup", "sendPhoto"] and tg.calls[-1][1].caption is None and one.photo
 
 
 # ── доставка ─────────────────────────────────────────────────────────────────

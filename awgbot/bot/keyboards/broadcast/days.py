@@ -1,12 +1,11 @@
-"""Клавиатура дней продления: пресеты, «✏️ Другое» — ввод; «⬅️ Назад» — к адресатам, «✖️ Отмена» — из объявления."""
+"""days.py — кнопки шага «на сколько дней»: пресеты, «✏️ Другое» — ввод, «Отмена» — к отметкам."""
 from __future__ import annotations
 
 from typing import Final
 
-from aiogram.types import InlineKeyboardMarkup
-
 from awgbot.bot import ui
-from awgbot.bot.callbacks import BroadcastCB, PresetCB
+from awgbot.bot.callbacks import PresetCB
+from awgbot.bot.keyboards.broadcast.terms import HERE
 from awgbot.render import chat
 from awgbot.render.broadcast import days as words
 
@@ -15,11 +14,9 @@ OTHER: Final = -1                    # значение пресета «✏️ 
 PRESETS: Final = (1, 3, 7)
 
 
-def days() -> InlineKeyboardMarkup:
-    return ui.rows(
-        [(words.preset(d), PresetCB(kind=KIND, val=d)) for d in PRESETS],
-        (chat.PRESET_OTHER, PresetCB(kind=KIND, val=OTHER)),
-        [ui.back(BroadcastCB(action="targets")), (chat.CANCEL, BroadcastCB(action="cancel"))])
+def days() -> str:
+    return (ui.row(*((words.preset(n), PresetCB(kind=KIND, val=n)) for n in PRESETS))
+            + ui.row((chat.PRESET_OTHER, PresetCB(kind=KIND, val=OTHER)), (chat.NO, HERE)))
 
 
 __all__ = ["KIND", "OTHER", "PRESETS", "days"]
