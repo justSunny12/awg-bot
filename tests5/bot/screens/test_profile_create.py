@@ -40,9 +40,13 @@ async def laptop_stuck(w: World) -> None:
     w.agent.model.stuck.add(laptop.address)
 
 
+ADDED = {"adm.new.change": "«изменить» у устройств: прочие ответы целы", "adm.new.changed": "новое имя — сразу срок",
+         "adm.new.unlimited": "без лимитов: срок"}
+
+
 def _shot(sid: str, steps: tuple, world=WP.people, ready: tuple = READY) -> Shot:
     known = catalog.load("admin").get(sid)
-    return Shot(sid, "admin", steps, world, known[0] if known else "", me=ADMIN, ready=ready)
+    return Shot(sid, "admin", steps, world, known[0] if known else ADDED.get(sid, ""), me=ADMIN, ready=ready)
 
 
 # главная на экране — та же установка со шлюзом, что у главной администратора (замер, имя хоста, доступ через шлюзы)
@@ -61,6 +65,9 @@ SHOTS = MAINS + (
     _shot("adm.new.traffic.other", DEVS3 + (press("ps:new_traffic:0:-1"),), ready=NEW),
     _shot("adm.new.traffic.typed", DEVS3 + (press("ps:new_traffic:0:-1"), text("70")), ready=NEW),
     _shot("adm.new.period", TRAFFIC100, ready=NEW),
+    _shot("adm.new.change", TRAFFIC100 + (press("m:new_devs"),), ready=NEW),
+    _shot("adm.new.changed", TRAFFIC100 + (press("m:new_name"), text("Глаша")), ready=NEW),
+    _shot("adm.new.unlimited", NAMED + (press("ps:new_devs:0:0"), press("ps:new_traffic:0:0")), ready=NEW),
     _shot("adm.new.invite", TRAFFIC100 + (press("p:year:create:0:1"),), ready=NEW),
     _shot("adm.cl.regen", (press(f"c:regen_invite:{PT}"),)),
     _shot("adm.cl.delete", (press(f"c:delete:{KS}"),)),

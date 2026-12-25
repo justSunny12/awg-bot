@@ -15,6 +15,9 @@ Which = Literal["clients", "online", "expiring"]
 ALL: Final = "clients"
 ONLINE: Final = "online"
 EXPIRING: Final = "expiring"
+# «➕ Профиль»: действие называет, откуда начали, — туда ведёт «Отмена» мастера; `NEW` — с главной
+NEW: Final = "add_client"
+NEW_FROM: Final = {ALL: "add_client_all", ONLINE: "add_client_online", EXPIRING: "add_client_expiring"}
 
 
 def filters(here: Which, everyone: int, online: int, expiring: int) -> str:
@@ -37,10 +40,10 @@ def turns(which: Which, cur: int, total: int) -> str:
     return common.turns(which, 0, cur, total, Menu(action=which))
 
 
-def add(*, first: bool = False) -> str:
-    """«➕ Профиль»; `first` — единственное действие пустого списка."""
-    cb = Menu(action="add_client")
+def add(which: Which, *, first: bool = False) -> str:
+    """«➕ Профиль» под списком `which`; `first` — единственное действие пустого списка."""
+    cb = Menu(action=NEW_FROM[which])
     return ui.row((admin_words.ADD_PROFILE, cb, "primary") if first else (admin_words.ADD_PROFILE, cb))
 
 
-__all__ = ["ALL", "EXPIRING", "ONLINE", "Which", "add", "door", "extend", "filters", "turns"]
+__all__ = ["ALL", "EXPIRING", "NEW", "NEW_FROM", "ONLINE", "Which", "add", "door", "extend", "filters", "turns"]

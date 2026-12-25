@@ -14,7 +14,6 @@ from awgbot.render.clock import Clock
 from awgbot.render.textfmt import rich
 
 KEEP: Final = "➡️ Не менять"
-FOREVER: Final = "∞ Бессрочно"
 
 _HINT: Final = "Пришли дату и время в формате <code>ДД.ММ.ГГГГ ЧЧ:ММ</code>; без времени — начало суток"
 BAD: Final = "Не разобрал дату — формат ДД.ММ.ГГГГ ЧЧ:ММ, время можно опустить; попробуй ещё раз"
@@ -41,4 +40,4 @@ def changed_toast(clock: Clock, start: Moment, end: Moment | None) -> str:
     return f"{since}, бессрочно" if end is None else f"{since} до {_point(clock, end)}"
 
 
-__all__ = ["BAD", "FOREVER", "KEEP", "NO_START", "changed_toast", "end", "start"]
+__all__ = ["BAD", "KEEP", "NO_START", "changed_toast", "end", "start"]

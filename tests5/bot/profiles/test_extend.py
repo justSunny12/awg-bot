@@ -30,7 +30,7 @@ from awgbot.bot.handlers.admin.profiles import expiring, notify
 from awgbot.bot.keyboards.profiles import create as create_kb
 from awgbot.bot.keyboards.profiles import extend as kb
 from awgbot.bot.keyboards.profiles.roster import EXPIRING
-from awgbot.bot.keyboards.profiles.terms import CARD
+from awgbot.bot.keyboards.profiles.terms import CARD, MAIN
 from awgbot.bot.place import Place
 from awgbot.bot.states import EditPeriod
 from awgbot.bot.store import meta, nav
@@ -123,15 +123,12 @@ def _labels(pairs: list[tuple[str, str]]) -> dict[str, str]:
     return {PeriodCB.unpack(d).kind: t for d, t in pairs if d.startswith("p:") and PeriodCB.unpack(d).kind != kb.KEEP_TOGGLE}
 
 
-@pytest.mark.parametrize("host,ref", [(CARD, P), (EXPIRING, 0), (kb.MAIN, 0)])
+@pytest.mark.parametrize("host,ref", [(CARD, P), (EXPIRING, 0), (MAIN, 0)])
 def test_a_kind_has_one_label_on_the_wizard_and_the_extension_and_infinite_is_the_wizard_s_only(host, ref):
     pairs = [(k.kind, k.label) for k in KINDS]
-    wizard = create_kb.period_kb(pairs)
-    on_wizard = {PeriodCB.unpack(b.callback_data).kind: b.text for row in wizard.inline_keyboard for b in row
-                 if b.callback_data and b.callback_data.startswith("p:")}
+    on_wizard = _labels(_card.labels(create_kb.periods(pairs, host)))
     assert list(on_wizard) == ["year", "day", "month", "week", "never"]
-    assert "never" not in _labels([(b.callback_data or "", b.text) for row in create_kb.period_kb(
-        [p for p in pairs if p[0] != "never"]).inline_keyboard for b in row])
+    assert "never" not in _labels(_card.labels(create_kb.periods([p for p in pairs if p[0] != "never"], host)))
     extension = _card.labels(kb.rows(P, host, pairs, keep=True, has_remainder=True, notify=True))
     assert _labels(extension) == {k: v for k, v in on_wizard.items() if k != "never"}
     assert extension[-1][0] == CancelCB(kind=host, ref=ref).pack(), "«Отмена» — не на экран, где нажали"
@@ -293,13 +290,13 @@ class _Hosts:
             return _card.TEXT, None
 
         async def main(**_: Any) -> Any:
-            hosts.built.append(kb.MAIN)
+            hosts.built.append(MAIN)
             return _card.TEXT, None
         monkeypatch.setattr(expiring, "parts", listed)
         monkeypatch.setattr(home, "MAINS", {"admin": main})
 
 
-@pytest.mark.parametrize("action,host", [("extend", CARD), ("extend_exp", EXPIRING), ("extend_main", kb.MAIN)])
+@pytest.mark.parametrize("action,host", [("extend", CARD), ("extend_exp", EXPIRING), ("extend_main", MAIN)])
 async def test_the_extension_is_a_layer_over_where_it_was_pressed_and_comes_back_there(sockdir, monkeypatch, cards,
                                                                                        action, host):
     """Хозяин слоя — экран, где нажали «продлить»: слой над ним, «Отмена» — на него, итог — на нём же, всплывашкой."""
@@ -343,7 +340,7 @@ async def test_the_toggles_keep_the_host_of_the_layer(sockdir, monkeypatch, card
         await _press(s, dp, ClientCB(action="extend_main", client_id=P))
         await _press(s, dp, ClientCB(action=kb.TOGGLE, client_id=P))
         await _press(s, dp, PeriodCB(kind=kb.KEEP_TOGGLE, ctx=kb.EXTEND, ref=P, keep=0))
-        assert CancelCB(kind=kb.MAIN, ref=0).pack() in _card.datas(_layer(s))
+        assert CancelCB(kind=MAIN, ref=0).pack() in _card.datas(_layer(s))
         await _press(s, dp, PeriodCB(kind="month", ctx=kb.EXTEND, ref=P, keep=0))
         assert [(c["keep_remainder"], c["notify"]) for c in sub.calls_of("extend")] == [(False, False)]
-        assert hosts.built == [kb.MAIN] * 4 and cards.shown == []
+        assert hosts.built == [MAIN] * 4 and cards.shown == []

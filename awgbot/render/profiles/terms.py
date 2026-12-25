@@ -17,6 +17,7 @@ TRAFFIC: Final = "📊 Трафик"
 # правка у строки
 EXTEND: Final = "продлить"
 LIMIT: Final = "лимит"
+CHANGE: Final = "изменить"
 
 BAD_DEVICES: Final = "Лимит — целое число (0 — без лимита), попробуй ещё раз"
 BAD_TRAFFIC: Final = "Лимит — целое число ГБ (0 — без лимита), попробуй ещё раз"
@@ -27,4 +28,4 @@ def devices(limit: int) -> str:
     return _n_devices(limit) if limit else "∞ устройств"
 
 
-__all__ = ["BAD_DEVICES", "BAD_TRAFFIC", "EXTEND", "LIMIT", "PERIOD", "SEATS", "SUB", "TRAFFIC", "devices"]
+__all__ = ["BAD_DEVICES", "BAD_TRAFFIC", "CHANGE", "EXTEND", "LIMIT", "PERIOD", "SEATS", "SUB", "TRAFFIC", "devices"]

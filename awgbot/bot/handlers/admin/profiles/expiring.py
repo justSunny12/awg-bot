@@ -34,7 +34,8 @@ async def parts(link: Link, place: Place | None, *, empty: bool = True) -> tuple
         return None
     chunk, page = roster.cut(soon, place, kb.EXPIRING)
     table = rich.table((roster.door(r, p), words.ending(left, kb.extend(int(p.id)))) for p, left in chunk)
-    return roster.screen(r, kb.EXPIRING, page, table or rich.para(words.NONE_EXPIRING), kb.turns(kb.EXPIRING, *page), kb.add())
+    return roster.screen(r, kb.EXPIRING, page, table or rich.para(words.NONE_EXPIRING), kb.turns(kb.EXPIRING, *page),
+                         kb.add(kb.EXPIRING))
 
 
 async def _screen(ref: int, *, link: Link, place: Place | None = None, **_: Any) -> screens.Parts | None:

@@ -164,15 +164,14 @@ async def edit_nav(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardM
 
 
 async def _send_menu(bot: Bot, db: Db, place: Place, text: str, markup: InlineKeyboardMarkup | None,
-                     keep: int | None = None, silent: bool = False, issued: bool = False, same: bool = False) -> Message:
+                     keep: int | None = None, silent: bool = False, same: bool = False) -> Message:
     """Меню (текст уже с итогом) новым сообщением; ответ — оно. Прежнее живое уходит после отправки: сорвалась
     она — человек остаётся с прежним меню, а не без всякого. Новое живое, история, учёт прежнего и выданного над
-    ним, а с `issued` — и учёт нового как выданного (`shown.turn`) — одним заходом и одной транзакцией сразу после
+    ним (`shown.turn`) — одним заходом и одной транзакцией сразу после
     отправки; удаление из чата — после неё. keep — сообщение, которое вызывающий уже превратил в след: уходит
     только выданное над ним. same — шаг того же экрана (гайд): выданное остаётся."""
     sent = await body.send(bot, place, text, markup, silent=silent)
-    prev, keys = await db.run(shown.turn, place, sent.message_id, keep=keep, held=_moment(sent) if issued else None,
-                              same=same)
+    prev, keys = await db.run(shown.turn, place, sent.message_id, keep=keep, same=same)
     await _gone(bot, db, place, prev, keys, keep)
     return sent
 
@@ -182,14 +181,6 @@ async def send_menu_to(bot: Bot, db: Db, place: Place, text: str, markup: Inline
     """Меню новым сообщением без входящего сообщения — по событию (старт процесса, уведомление);
     прежнее живое уходит (keep, same — как у `_send_menu`). Номер нового сообщения."""
     return (await _send_menu(bot, db, place, noted(note, text), markup, keep=keep, silent=silent, same=same)).message_id
-
-
-async def send_issued(bot: Bot, db: Db, place: Place, text: str, markup: InlineKeyboardMarkup | None) -> int:
-    """Экран с секретом (код приглашения) новым меню: на учёте выданного, как ключ, — уходит со следующим же экраном
-    или ночью. Номер сообщения. Отметка выдачи ложится той же транзакцией, что и новое живое меню, — до удаления
-    прежнего из чата."""
-    sent = await _send_menu(bot, db, place, text, markup, issued=True)
-    return sent.message_id
 
 
 async def send_menu(message: Message, db: Db, text: str, markup: InlineKeyboardMarkup | None,
@@ -252,12 +243,13 @@ async def ask_over(cb: CallbackQuery, db: Db, state: FSMContext, prompt: Iterabl
 
 
 async def over_typed(message: Message, db: Db, kind: str, ref: int, layer: Iterable[str], data: Mapping[str, Any],
-                     **extra: Any) -> None:
+                     host: screens.Parts | None = None, **extra: Any) -> None:
     """Следующий шаг после ввода — выбор слоем (`over`) на месте приглашения; ввод человека и переспросы убраны. Сам
-    шаг не служебный: вводить в нём нечего. `data` — данные обновления как есть, `extra` — что вызывающий называет сам."""
+    шаг не служебный: вводить в нём нечего. `data` — данные обновления как есть, `extra` — что вызывающий называет сам;
+    `host` — как у `over`."""
     bot, place = _bot(message), Place.of(message)
     await tidy.cleanup_content(bot, db, place, keep=await db.run(nav.live, place))
-    parts = await screens.render(kind, ref, data, place=place, db=db, **extra)
+    parts = host if host is not None else await screens.render(kind, ref, data, place=place, db=db, **extra)
     await show_parts(message, db, _over(parts, layer), None)
 
 
@@ -282,17 +274,18 @@ async def ask_here(cb: CallbackQuery, db: Db, state: FSMContext, prompt: str, ki
 
 async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *, note: str = "",
                           mark: str | tuple[str, ...] = "", fail: str = "", again: Iterable[str] = (), state: FSMContext | None = None,
-                          **ctx: Any) -> None:
+                          host: screens.Parts | None = None, **ctx: Any) -> None:
     """После ввода: ввод человека и переспросы убраны, экран-контекст — на месте живого меню, где стояло
     приглашение, и исход на нём (`tell`: `mark`, `fail`, `again`; у экрана прежнего вида — `note` первой строкой).
     Отказ без `again` закрывает ввод (`state`); с ним ввод жив, приглашение снова служебное. Экрана нет (объект
     пропал, старый диалог) — главная роли; нет и её — приглашение убрано, один итог. Исход клеит показ, сборщику
-    экрана он не передаётся. `ctx` — данные обновления как есть: служебные имена снимает реестр."""
+    экрана он не передаётся. `host` — хозяин слоя, когда он не экран-контекст, а собран вызывающим (черновик мастера):
+    «Отмена» слоя ведёт в контекст. `ctx` — данные обновления как есть: служебные имена снимает реестр."""
     bot, place = _bot(message), Place.of(message)
     live = await db.run(nav.live, place)
     held = await tidy.cleanup_content(bot, db, place, keep=live)
     kind, ref = str(data.get("ctx_kind") or "main"), int(data.get("ctx_ref") or 0)
-    parts = await screens.render(kind, ref, ctx, place=place, state=state)
+    parts = host if host is not None else await screens.render(kind, ref, ctx, place=place, state=state)
     if parts is None:
         kind, ref, mark = "main", 0, ""
         parts = await screens.render("main", 0, ctx, place=place)
@@ -459,19 +452,7 @@ async def below(bot: Bot, db: Db, place: Place, *texts: tuple[str, InlineKeyboar
         await db.run(content.add, place, one.message_id, issued=0 if n else _moment(one))
 
 
-async def drop_message(cb: CallbackQuery, db: Db) -> None:
-    """Удалить сообщение под кнопкой (перед выдачей содержимого: прежнее меню не должно висеть над
-    ним) — и забыть, если оно было живым меню; удалить нельзя — хотя бы погасить."""
-    bot, place, mid = origin(cb)
-    try:
-        await bot.delete_message(chat_id=place.chat, message_id=mid)
-    except Exception:                                      # noqa: BLE001 — гасим ниже
-        await mute(bot, db, place.chat, mid)
-        return
-    await tidy.forget_nav_if(db, place, mid)
-
-
 __all__ = ["NO_PREVIEW", "ask_here", "ask_over", "ask_tracked", "ask_typed", "back_to_context", "below", "content_out",
-           "dim", "drop", "drop_message", "drop_pressed", "edit", "edit_nav", "gone", "keep_input",
-           "leave", "mute", "noted", "origin", "over", "over_typed", "send_menu", "send_menu_to", "send_issued", "show_parts",
+           "dim", "drop", "drop_pressed", "edit", "edit_nav", "gone", "keep_input",
+           "leave", "mute", "noted", "origin", "over", "over_typed", "send_menu", "send_menu_to", "show_parts",
            "show_screen", "sweep_keys", "tell"]

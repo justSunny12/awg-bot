@@ -28,13 +28,12 @@ from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import dialog, links, routers
 from awgbot.bot.callbacks import ClientCB, Menu, PeriodCB, PresetCB
 from awgbot.bot.handlers import home
-from awgbot.bot.handlers.admin.profiles import common, create, delete, listing
+from awgbot.bot.handlers.admin.profiles import common, delete, listing
 from awgbot.bot.inputs import DEVICES_MAX, NAME_MAX, TRAFFIC_GB_MAX
 from awgbot.bot.place import Place
 from awgbot.bot.store import nav
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Bytes, Moment, Page
-from awgbot.render.profiles import create as create_words
 from awgbot.render.textfmt.atoms import toast_cap
 from tests5.bot._chat import NOT_FOUND_EDIT
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
@@ -76,13 +75,14 @@ async def _section(s, monkeypatch) -> tuple[Any, Any]:
     people.answer("create", _profile()).answer("remove", Removed(done=True, kept=[], gone=[]))
     users = s.agent.module("users", _narrow(users_api.Api, "get", "invite"))
     users.answer("get", _profile()).answer("invite", Issued(code="CDUMMY0001", expires_at=None))
-    s.agent.module("subscription", _narrow(subscription_api.Api, "get", "kinds")).answer("get", SUB).answer(
-        "kinds", KINDS)
+    s.subs = s.agent.module("subscription", _narrow(subscription_api.Api, "get", "kinds"))
+    s.subs.answer("get", SUB).answer("kinds", KINDS)
     s.agent.module("traffic", _narrow(traffic_api.Api, "month")).answer("month", USAGE)
     s.agent.module("devices", _narrow(devices_api.Api, "list")).answer("list", Page(items=()))
     s.tg.on("editMessageText", ok(True))
     monkeypatch.setattr(listing, "parts", _screen)
     s.cards = _card.install(monkeypatch, screen=SCREEN)
+    await s.db.run(nav.touch, Place(UID), MID)               # нажатое в этих тестах — живое меню
     old = s.link.held()
     await s.agent.stop()
     await s.agent.start()
@@ -148,8 +148,11 @@ async def test_the_period_creates_then_issues_in_one_update_from_the_admin(sockd
         first, second = s.agent.keys
         assert first.endswith(":1") and second.endswith(":2") and first[:-2] == second[:-2]
         assert await _dialog(s, dp) == (None, {})
-        sent = [m.text for m in s.tg.sent if m.__api_method__ == "sendMessage"]
-        assert any("start=CDUMMY0001" in t for t in sent)
+        # приглашение — под карточкой: оно ушло первым, карточка встала на место мастера и осталась живым меню
+        assert [m.__api_method__ for m in s.tg.sent[-3:]] == ["sendMessage", "editMessageText", "answerCallbackQuery"]
+        invited, card, said = s.tg.sent[-3:]
+        assert "start=CDUMMY0001" in invited.text and card.text == SCREEN[0] and card.message_id == MID and said.text is None
+        assert s.cards.shown == [P] and await s.db.run(nav.live, Place(UID)) == MID
 
 
 async def test_a_repeated_period_press_is_the_same_profile_and_no_second_code(sockdir, monkeypatch):
@@ -169,9 +172,9 @@ async def test_a_repeated_period_press_is_the_same_profile_and_no_second_code(so
         assert len(s.agent.keys) == 4 and s.agent.keys[:2] == s.agent.keys[2:]
         assert await _dialog(s, dp) == (None, {})
         again = s.tg.sent[before:]
-        # приглашение с кодом — выданное: уходит со следующим экраном, живым становится карточка на месте мастера
-        assert [m.__api_method__ for m in again] == ["deleteMessage", "editMessageText", "answerCallbackQuery"]
-        assert again[1].text == SCREEN[0] and again[2].show_alert
+        # приглашение с кодом стоит ниже карточки и остаётся; второй раз кода не показать — причина окном
+        assert [m.__api_method__ for m in again] == ["editMessageText", "answerCallbackQuery"]
+        assert again[0].text == SCREEN[0] and again[1].show_alert
         assert not any(m.__api_method__ == "sendMessage" for m in again)
 
 
@@ -260,19 +263,18 @@ async def test_a_refused_issue_after_the_creation_puts_the_card_in_place_of_the_
         assert await s.db.run(nav.live, Place(UID)) == MID and len(_alerts(s)) == 1
 
 
-async def test_when_the_card_also_fails_the_next_period_press_issues_without_a_second_profile(sockdir, monkeypatch):
+async def test_a_profile_without_its_card_is_told_on_the_main_and_the_wizard_is_over(sockdir, monkeypatch, mains):
+    """Не собралась и карточка — главная с причиной; второе нажатие срока профиля не заводит."""
     async with entry(sockdir) as s:
         people, users = await _section(s, monkeypatch)
-        users.reset("invite").refuse("invite", "timeout", {}).answer("invite", Issued(code="CDUMMY0002",
-                                                                                      expires_at=None))
-        s.cards.plan.append(RemoteError("unavailable"))
+        users.reset("invite").refuse("invite", "timeout", {})
+        s.cards.always = RemoteError("unavailable")
         dp = _dp(s)
         await _wizard(s, dp)
         await _press(s, dp, PeriodCB(kind="year", ctx="create", ref=0, keep=1))
+        assert mains == [UID] and len(_alerts(s)) == 1 and await _dialog(s, dp) == (None, {})
         await _press(s, dp, PeriodCB(kind="year", ctx="create", ref=0, keep=1))
-        assert len(people.calls_of("create")) == 1 and len(users.calls_of("invite")) == 2
-        assert any("start=CDUMMY0002" in (m.text or "") for m in s.tg.sent if m.__api_method__ == "sendMessage")
-        assert await _dialog(s, dp) == (None, {})
+        assert len(people.calls_of("create")) == 1 and len(users.calls_of("invite")) == 1
 
 
 async def test_a_repeated_press_with_the_wizard_message_gone_shows_one_live_card(sockdir, monkeypatch):
@@ -316,25 +318,6 @@ async def test_no_bot_name_means_no_issue(sockdir, monkeypatch):
         await _wizard(s, dp)
         await _press(s, dp, PeriodCB(kind="year", ctx="create", ref=0, keep=1))
         assert users.calls_of("invite") == []
-
-
-async def test_a_created_profile_gone_before_the_issue_makes_the_wizard_stale(sockdir, monkeypatch, mains):
-    """Заведённый пропал, пока мастер ждал выпуска: слова устаревшего диалога, главная, диалог пуст, второго
-    заведения нет — а не всплывашка «профиля нет» на каждом следующем нажатии."""
-    async with entry(sockdir) as s:
-        people, users = await _section(s, monkeypatch)
-        users.reset("invite").refuse("invite", "timeout", {})
-        s.cards.always = RemoteError("unavailable")
-        dp = _dp(s)
-        await _wizard(s, dp)
-        await _press(s, dp, PeriodCB(kind="year", ctx="create", ref=0, keep=1))
-        assert (await _dialog(s, dp))[1].get(create.MADE) == P
-        users.reset("get").refuse("get", "failed", {"why": NO_PROFILE})
-        s.tg.sent.clear()
-        await _press(s, dp, PeriodCB(kind="year", ctx="create", ref=0, keep=1))
-        assert [m.text for m in _alerts(s)] == [toast_cap(create_words.STALE_DIALOG)]
-        assert mains == [UID] and await _dialog(s, dp) == (None, {})
-        assert len(people.calls_of("create")) == 1 and len(users.calls_of("invite")) == 1
 
 
 async def test_a_creation_refused_with_no_profile_is_the_toast_of_the_section(sockdir, monkeypatch):

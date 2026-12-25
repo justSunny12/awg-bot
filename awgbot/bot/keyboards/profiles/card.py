@@ -17,7 +17,7 @@ def _to(action: str, profile: int) -> ClientCB:
 def verbs(profile: int, *, forever: bool, lift: bool, rf: bool) -> words.Verbs:
     """`forever` — продлевать нечего, `lift` — паузу можно снять, `rf` — доступ через шлюзы профилю виден."""
     return words.Verbs(extend="" if forever else ui.word(terms.EXTEND, _to("extend", profile)),
-                       period=ui.word(words.CHANGE, _to("edit_period", profile)),
+                       period=ui.word(terms.CHANGE, _to("edit_period", profile)),
                        lift=ui.word(words.LIFT, _to("resume_pause", profile)) if lift else "",
                        seats=ui.word(terms.LIMIT, _to("edit_limit", profile)),
                        traffic=ui.word(terms.LIMIT, _to("edit_traffic", profile)),

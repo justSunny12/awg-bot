@@ -8,6 +8,7 @@ from awgbot.render import chat
 from awgbot.render.devices import terms as device_terms
 
 CARD: Final = "cl"                      # вид карточки в реестре экранов
+MAIN: Final = "main"                    # вид главной
 TARGET: Final = "cli"                   # цель кнопок блокировки — профиль
 
 
@@ -20,4 +21,4 @@ def cancel(profile: int) -> tuple[str, CancelCB]:
     return chat.NO, CancelCB(kind=CARD, ref=profile)
 
 
-__all__ = ["CARD", "TARGET", "add_device", "cancel"]
+__all__ = ["CARD", "MAIN", "TARGET", "add_device", "cancel"]

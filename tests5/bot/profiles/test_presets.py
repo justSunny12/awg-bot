@@ -37,8 +37,8 @@ def test_traffic_presets_without_the_toggle_go_back_by_the_given_callback():
 
 
 def test_without_zero_there_is_no_unlimited_button():
-    kb = presets_kb("new_devs", 0, (1, 2), "x:edit:0")
-    assert _data(kb)[-2] == [PresetCB(kind="new_devs", ref=0, val=-1).pack()]
+    kb = presets_kb("cli_devs", 3, (1, 2), "x:edit:0")
+    assert _data(kb)[-2] == [PresetCB(kind="cli_devs", ref=3, val=-1).pack()]
 
 
 @pytest.mark.parametrize(("profile", "want"), [

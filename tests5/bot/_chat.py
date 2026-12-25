@@ -262,10 +262,10 @@ class Tg(BaseSession):
         return None
 
 
-async def finish(tg: Any, db: Any, chat: int, text: str, markup: InlineKeyboardMarkup) -> int:
-    """Выданное с выходом под ним — служебное и живое меню; ответ — его номер."""
+async def finish(tg: Any, db: Any, chat: int, text: str, markup: InlineKeyboardMarkup, *, issued: bool = False) -> int:
+    """Выданное с выходом под ним — служебное и живое меню; `issued` — с секретом. Ответ — его номер."""
     message = tg.says(chat)
-    return (await show.content_out(message, db, lambda: message.answer(text, reply_markup=markup))).message_id
+    return (await show.content_out(message, db, lambda: message.answer(text, reply_markup=markup), issued=issued)).message_id
 
 
 def telegram() -> tuple[Bot, Tg]:

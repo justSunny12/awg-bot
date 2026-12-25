@@ -31,7 +31,6 @@ PAUSE: Final = "⏸️ Дней паузы"
 RF: Final = f"🇷🇺 {RF_NAME}"
 MIGRATION: Final = "🚚 Переезд"
 # правка у своей строки
-CHANGE: Final = "изменить"
 LIFT: Final = "снять"
 RF_SET: Final = "настроить"
 # ряды под таблицами
@@ -173,7 +172,7 @@ def more(n: int) -> str:
     return f"ещё {n}"
 
 
-__all__ = ["BLOCKED", "CHANGE", "DELETE", "EXPIRED", "LIFT", "MIGRATION", "NAME", "PAUSE", "PAUSED", 
+__all__ = ["BLOCKED", "DELETE", "EXPIRED", "LIFT", "MIGRATION", "NAME", "PAUSE", "PAUSED", 
            "REINVITE", "RF", "RF_SET", "SubFacts", "TRAFFIC_EXHAUSTED", "Verbs", "card",
            "closed_line", "head_line", "migration_value", "more", "pause_value", "period_value", "rf_past", "rf_value",
            "seats_value", "sub_value", "terms", "traffic_value"]

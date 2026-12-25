@@ -20,7 +20,6 @@ from aiogram.dispatcher.event.bases import SkipHandler
 
 from awgbot.bot import dialog, errors, routers
 from awgbot.bot.callbacks import CancelCB, ClientCB, NoteCB, PeriodCB, PresetCB
-from awgbot.bot.handlers.admin.profiles import create as create_handler
 from awgbot.bot.handlers.admin.profiles import edit as edit_handler
 from awgbot.bot.keyboards.profiles import extend as extend_kb
 from awgbot.bot.keyboards.profiles import period as period_kb
@@ -300,8 +299,7 @@ async def test_the_extend_button_of_a_notice_without_the_profile_is_one_toast(so
 def test_the_registry_views_of_the_section_are_the_admins_only():
     from awgbot.bot import screens as registry
     from awgbot.bot.middleware import ADMIN
-    for kind in ("cl", "expiring"):
+    for kind in ("cl", "clients", "online", "expiring"):
         assert (kind, ADMIN) in registry._BUILDERS and (kind, None) not in registry._BUILDERS, kind
     for gone in ("edit", "extend"):                 # прежние виды правки и продления — слои, своих видов нет
         assert not [k for k in registry._BUILDERS if k[0] == gone], gone
-    assert create_handler.MADE                  # модуль мастера загружен: его виды не мешают

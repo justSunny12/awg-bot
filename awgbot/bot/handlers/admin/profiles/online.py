@@ -80,7 +80,7 @@ async def parts(link: Link, clock: Clock, place: Place | None) -> tuple[str, Inl
     table, turns = rich.table(rows), kb.turns(kb.ONLINE, *page)
     fold = _fold(r, r.more[0], len(rows) + FRAME + bool(turns))
     return roster.screen(r, kb.ONLINE, page, table or ("" if fold else rich.para(words.NOBODY_ONLINE)),
-                         turns, fold, kb.add(), words.refreshed(clock, None if res is None else res.at))
+                         turns, fold, kb.add(kb.ONLINE), words.refreshed(clock, None if res is None else res.at))
 
 
 async def _screen(ref: int, *, link: Link, clock: Clock, place: Place | None = None, **_: Any) -> screens.Parts | None:

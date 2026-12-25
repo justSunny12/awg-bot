@@ -8,6 +8,7 @@ from typing import Final
 from awgbot.bot import ui
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.keyboards.common import notify_toggle
+from awgbot.render.profiles import kinds as kinds_words
 from awgbot.render.profiles import period as words
 
 START: Final = "start"
@@ -26,7 +27,7 @@ def row(profile: int, step: str, *, notify: bool) -> str:
     def to(what: str) -> ClientCB:
         return ClientCB(action=action(what, step), client_id=profile)
     return ui.row(notify_toggle(notify, ClientCB(action=TOGGLE, client_id=profile)), (words.KEEP, to(KEEP)),
-                  (words.FOREVER, to(NEVER)) if step == END else None)
+                  (kinds_words.FOREVER, to(NEVER)) if step == END else None)
 
 
 __all__ = ["END", "KEEP", "NEVER", "START", "TOGGLE", "action", "row"]

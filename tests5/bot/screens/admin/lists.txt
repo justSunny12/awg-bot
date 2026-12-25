@@ -267,7 +267,7 @@
 <tr><td><tg-button type="callback_data" style="link" data="go:dev-3">Телефон</tg-button></td><td align="right">Ксюша · <code>10.8.1.4</code></td></tr>
 </table>
 </details>
-<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="m:add_client_online">➕ Профиль</tg-button></tg-button-row>
 <footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
   [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
@@ -278,7 +278,7 @@
 <p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">• 🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">🟡 1</tg-button></tg-button-row>
 <p>Сейчас никто не подключён</p>
-<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="m:add_client_online">➕ Профиль</tg-button></tg-button-row>
 <footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
   [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
@@ -299,7 +299,7 @@
 <tr><td><tg-button type="callback_data" style="link" data="go:dev-3">Телефон</tg-button></td><td align="right">Ксюша · <code>10.8.1.4</code></td></tr>
 </table>
 </details>
-<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="m:add_client_online">➕ Профиль</tg-button></tg-button-row>
 <footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
   [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 
@@ -570,7 +570,7 @@
 <tr><td><tg-button type="callback_data" style="link" data="go:dev-1">Тел 00</tg-button></td><td align="right">Профиль 00 · <code>10.8.1.2</code></td></tr>
 </table>
 </details>
-<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="m:add_client_online">➕ Профиль</tg-button></tg-button-row>
 <footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
   [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
@@ -605,7 +605,7 @@
 <tr><td>ещё 18</td><td align="right"></td></tr>
 </table>
 </details>
-<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="m:add_client_online">➕ Профиль</tg-button></tg-button-row>
 <footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
   [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
@@ -640,7 +640,7 @@
 <tr><td>ещё 54</td><td align="right"></td></tr>
 </table>
 </details>
-<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="m:add_client_online">➕ Профиль</tg-button></tg-button-row>
 <footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
   [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
@@ -675,7 +675,7 @@
 <tr><td>ещё 54</td><td align="right"></td></tr>
 </table>
 </details>
-<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="m:add_client_online">➕ Профиль</tg-button></tg-button-row>
 <footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
   [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
@@ -711,7 +711,7 @@
 <tr><td>ещё 54</td><td align="right"></td></tr>
 </table>
 </details>
-<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="m:add_client_online">➕ Профиль</tg-button></tg-button-row>
 <footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
   [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
@@ -748,7 +748,7 @@
 <tr><td>ещё 54</td><td align="right"></td></tr>
 </table>
 </details>
-<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="m:add_client_online">➕ Профиль</tg-button></tg-button-row>
 <footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
   [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 

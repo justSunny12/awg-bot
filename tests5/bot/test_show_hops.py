@@ -170,20 +170,3 @@ async def test_a_key_is_on_the_books_before_the_previous_menu_leaves(rig, monkey
     key = await show.content_out(msg, db, lambda: msg.answer("DUMMY-key", reply_markup=menu("k")), issued=True)
     assert seen == [[(CH, key.message_id)]] and not tg.has(CH, prev)
     assert hops.writes() == 1 and nav.live(db, HERE) == key.message_id
-
-
-async def test_an_invitation_code_is_one_write_before_the_previous_menu_leaves(rig, monkeypatch):
-    db, bot, tg, hops = rig
-    await show.send_menu_to(bot, db, HERE, "card", menu())
-    seen: list[list[tuple[int, int]]] = []
-    real = tg._deleteMessage
-
-    def spy(m: Any) -> Any:
-        seen.append(content.issued(db, FAR))
-        return real(m)
-    monkeypatch.setattr(tg, "_deleteMessage", spy)
-    hops.clear()
-    mid = await show.send_issued(bot, db, HERE, "code DUMMY", menu("c"))
-    assert seen == [[(CH, mid)]] and hops.writes() == 1 and len(hops.runs) == 2
-    assert nav.live(db, HERE) == mid and mid in nav.pop_history(db, HERE)
-    one_live(tg, db)

@@ -1,44 +1,68 @@
-"""create.py — слова мастера нового профиля: имя → устройства → трафик → срок.
+"""create.py — слова мастера нового профиля: данные ответы таблицей и под ними вопрос — имя, лимит устройств, лимит трафика,
+срок подписки.
 
-Строки — из простых значений: имя, предел мест (0 — без предела), предел трафика в ГБ (0 — без предела). Подписи
-сроков и отказ «вида нет» — `kinds`, переспросы имени и чисел — `terms`: они общие с продлением и правкой.
+Строки — из простых значений: имя, предел мест, предел трафика в ГБ (0 — без предела; `None` — ещё не отвечено). Подписи
+сроков и отказ «вида нет» — `kinds`, переспросы чисел — `terms`: они общие с продлением и правкой.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Final
 
+from awgbot.render.clock import INFINITY
 from awgbot.render.profiles import terms
-from awgbot.render.screen import head
+from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
+from awgbot.render.textfmt.fit import Step
 
-NEW_NAME: Final = head("➕ Новый профиль") + " — как назвать?"
+NEW: Final = "Новый профиль"
+NAME: Final = "👤 Имя"                  # строка черновика; прочие — строки карточки (`terms`)
 # кнопка срока из мастера, данных которого уже нет (бот перезапускался, кнопка старого мастера)
 STALE_DIALOG: Final = "Диалог устарел — открой создание профиля заново"
 
 
-def new_devs(name: str) -> str:
-    return head(f"➕ {_e(name)}") + " — сколько устройств?"
+def _traffic(gb: int) -> str:
+    return f"{gb} ГБ в месяц" if gb else INFINITY
 
 
-def new_devs_other(name: str) -> str:
-    """«✏️ Другое» на шаге устройств."""
-    return head(f"✏️ {_e(name)}") + " — сколько устройств?\n\nПришли число; 0 — без лимита"
+def draft(steps: Sequence[Step], name: str | None, devices: int | None, gb: int | None,
+          to_name: str, to_devices: str, to_traffic: str) -> str:
+    """Черновик: только данные ответы, у каждого — слово-кнопка."""
+    facts = []
+    if name is not None:
+        facts.append((NAME, f"{_e(name)} · {to_name}"))
+    if devices is not None:
+        facts.append((terms.SEATS, f"{terms.devices(devices) if devices else INFINITY} · {to_devices}"))
+    if gb is not None:
+        facts.append((terms.TRAFFIC, f"{_traffic(gb)} · {to_traffic}"))
+    return rich.path(*steps) + rich.facts(facts)
 
 
-def new_traffic(name: str, devs: int) -> str:
-    return (head(f"➕ {_e(name)}", meta=[terms.devices(devs)])
-            + " — сколько трафика в месяц?\nЛимит общий на все устройства")
+def ask_name() -> tuple[str, ...]:
+    return rich.para("✏️ <b>Имя профиля</b>"), rich.para("Как назвать? Например: «Ксюша»")
 
 
-def new_traffic_other(name: str, devs: int) -> str:
-    """«✏️ Другое» на шаге трафика."""
-    return (head(f"✏️ {_e(name)}", meta=[terms.devices(devs)])
-            + " — сколько трафика в месяц?\n\nПришли число ГБ; 0 — без лимита")
+def pick_devices() -> tuple[str, ...]:
+    return (rich.para("📱 <b>Лимит устройств</b>"),)
 
 
-def new_period(name: str, devs: int, gb_limit: int) -> str:
-    t = f"{gb_limit} ГБ" if gb_limit else "∞ ГБ"
-    return head(f"➕ {_e(name)}", meta=[terms.devices(devs), t]) + " — срок подписки?"
+def ask_devices() -> tuple[str, ...]:
+    """«✏️ Другое» у устройств."""
+    return rich.para("✏️ <b>Лимит устройств</b>"), rich.para("Пришли число; 0 — без лимита")
 
 
-__all__ = ["NEW_NAME", "STALE_DIALOG", "new_devs", "new_devs_other", "new_period", "new_traffic", "new_traffic_other"]
+def pick_traffic() -> tuple[str, ...]:
+    return rich.para("📊 <b>Лимит трафика</b>, ГБ в месяц"), rich.para("Общий на все устройства профиля")
+
+
+def ask_traffic() -> tuple[str, ...]:
+    """«✏️ Другое» у трафика."""
+    return rich.para("✏️ <b>Лимит трафика</b>, ГБ в месяц"), rich.para("Пришли число ГБ; 0 — без лимита")
+
+
+def pick_term() -> tuple[str, ...]:
+    return rich.para("💳 <b>Срок подписки</b>"), rich.para("Выберешь — сразу создам профиль и пришлю приглашение")
+
+
+__all__ = ["NAME", "NEW", "STALE_DIALOG", "ask_devices", "ask_name", "ask_traffic", "draft", "pick_devices",
+           "pick_term", "pick_traffic"]

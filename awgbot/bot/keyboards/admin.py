@@ -5,6 +5,7 @@ from awgbot.bot import ui
 from awgbot.bot.callbacks import AdminSelfCB, BroadcastCB, ClientCB, DeviceCB, GwSlotCB, Menu, RoutingCB, SetCB, UpdateCB
 from awgbot.bot.keyboards import issue
 from awgbot.bot.keyboards.profiles.extend import FROM_MAIN
+from awgbot.bot.keyboards.profiles.roster import NEW
 from awgbot.render.devices import terms as device_terms
 from awgbot.render.panel import admin as words
 
@@ -19,7 +20,7 @@ def switch(slot: int) -> str:
 
 
 def profiles_row() -> str:
-    return ui.row((words.ALL_PROFILES, Menu(action="clients")), (words.ADD_PROFILE, Menu(action="add_client")),
+    return ui.row((words.ALL_PROFILES, Menu(action="clients")), (words.ADD_PROFILE, Menu(action=NEW)),
                   (words.BROADCAST, BroadcastCB(action="pick")))
 
 

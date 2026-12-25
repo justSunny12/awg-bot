@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Final
 
 SHORT: Final = {"day": "День", "week": "Неделя", "month": "Месяц", "year": "Год"}
-FOREVER: Final = "∞"                                 # срок «бессрочно» на кнопке нового профиля
+FOREVER: Final = "∞ Бессрочно"
 _NOMINATIVE: Final = {"day": "день", "week": "неделя", "month": "месяц", "year": "год"}
 _ACCUSATIVE: Final = {"day": "день", "week": "неделю", "month": "месяц", "year": "год"}
 

@@ -397,21 +397,6 @@ async def test_forget_secret_deletes_and_failure_is_silent(chat):
     await tidy.forget_secret(msg)                          # уже удалено — молча
 
 
-async def test_drop_message_deletes_and_forgets_live(chat, db):
-    bot, tg = chat
-    mid = await live_menu(bot, tg, db)
-    await show.drop_message(tg.press(CH, mid), db)
-    assert not tg.has(CH, mid) and nav.live(db, Place(CH)) is None
-
-
-async def test_drop_message_refused_dims_and_keeps_pointer(chat, db):
-    bot, tg = chat
-    mid = await live_menu(bot, tg, db)
-    tg.fail["deleteMessage"] = ["Bad Request: message can't be deleted"]
-    await show.drop_message(tg.press(CH, mid), db)
-    assert tg.has(CH, mid) and tg.chats[CH][mid]["kb"] is None and nav.live(db, Place(CH)) == mid
-
-
 async def test_forget_nav_if_takes_one_or_many(db):
     await db.run(nav.set_live, Place(CH), 9)
     await tidy.forget_nav_if(db, Place(CH), [1, 2])

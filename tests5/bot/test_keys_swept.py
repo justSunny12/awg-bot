@@ -16,7 +16,7 @@ from awgbot.agent.configs.model import Config
 from awgbot.bot import issue, media, show
 from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav, open_store
-from tests5.bot._chat import telegram
+from tests5.bot._chat import finish, telegram
 from tests5.bot.devices._gen import VPN
 
 CH = 7
@@ -121,7 +121,7 @@ async def test_a_step_sent_below_keeps_the_key_and_takes_the_previous_menu_off_t
 
 async def test_a_screen_drawn_over_the_issued_message_is_no_longer_issued(db):
     bot, tg = telegram()
-    mid = await show.send_issued(bot, db, HERE, "code DUMMY", KB)
+    mid = await finish(tg, db, CH, "code DUMMY", KB, issued=True)
     assert content.issued(db, 1 << 40) == [(CH, mid)] and nav.live(db, HERE) == mid
     await show.edit_nav(tg.press(CH, mid), db, "card", KB)
     assert tg.has(CH, mid) and content.issued(db, 1 << 40) == [] and content.pop(db, HERE) == []
@@ -129,7 +129,7 @@ async def test_a_screen_drawn_over_the_issued_message_is_no_longer_issued(db):
 
 async def test_a_notice_that_came_takes_nothing_and_a_press_on_another_message_does(db):
     bot, tg = telegram()
-    mid = await show.send_issued(bot, db, HERE, "code DUMMY", KB)
+    mid = await finish(tg, db, CH, "code DUMMY", KB, issued=True)
     note = tg.post(CH, "notice", KB)
     assert tg.has(CH, mid)
     await show.edit(tg.press(CH, note), db, "taken", None)

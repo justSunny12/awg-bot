@@ -14,7 +14,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Sub
-from awgbot.bot import show
+from awgbot.bot import screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu
 from awgbot.bot.keyboards.bar import bar, steps
@@ -34,7 +34,7 @@ async def parts(link: Link, place: Place | None) -> tuple[str, InlineKeyboardMar
     if not owners:                       # отбирать не из чего
         under = bar(ADMIN, "profiles", gateways=bool(r.slots), at_root=True)
         assert under is not None
-        return rich.path(*steps(ADMIN, "profiles")) + rich.para(words.EMPTY) + kb.add(first=True), under
+        return rich.path(*steps(ADMIN, "profiles")) + rich.para(words.EMPTY) + kb.add(kb.ALL, first=True), under
     subs: dict[int, Sub] = {int(s.profile): s for s in r.more[0]}
     soon = {int(e.profile) for e in r.expiring}
     chunk, page = roster.cut(owners, place, kb.ALL)
@@ -45,7 +45,15 @@ async def parts(link: Link, place: Place | None) -> tuple[str, InlineKeyboardMar
         term = "" if sub is None else words.term(expired=expired, forever=sub.end_shown is None, left_s=int(sub.left_s),
                                                  soon=int(p.id) in soon)
         rows.append((roster.door(r, p, expired=expired), roster.seats(r, p), term))
-    return roster.screen(r, kb.ALL, page, rich.table(rows), kb.turns(kb.ALL, *page), kb.add())
+    return roster.screen(r, kb.ALL, page, rich.table(rows), kb.turns(kb.ALL, *page), kb.add(kb.ALL))
+
+
+async def _screen(ref: int, *, link: Link, place: Place | None = None, **_: Any) -> screens.Parts | None:
+    """Вид `clients`: «Отмена» мастера нового профиля — на той странице, с которой его начали."""
+    return await parts(link, place)
+
+
+screens.register(kb.ALL, _screen, role=ADMIN)
 
 
 async def on_list(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, **_: Any) -> None:

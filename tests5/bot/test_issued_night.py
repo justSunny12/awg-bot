@@ -12,7 +12,7 @@ import pytest
 from awgbot.bot import issued, show
 from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav
-from tests5.bot._chat import CANT_DELETE, flood, forbidden, network
+from tests5.bot._chat import CANT_DELETE, finish, flood, forbidden, network
 from tests5.bot._msgs import CHAT, MENU, OTHER, UTC3, Rig
 
 HERE = Place(CHAT)
@@ -30,7 +30,7 @@ def rig(tmp_path, monkeypatch):
 async def given(rig: Rig, at: datetime, chat: int = CHAT) -> int:
     """Выданное с выходом — живое меню чата, как ссылка с главной."""
     rig.tg.date = at
-    return int(await rig.run(show.send_issued(rig.bot, rig.db, Place(chat), "vpn://DUMMY", MENU)))
+    return int(await rig.run(finish(rig.tg, rig.db, chat, "vpn://DUMMY", MENU, issued=True)))
 
 
 async def night(rig: Rig, now: datetime = NIGHT) -> tuple[int, list[int]]:

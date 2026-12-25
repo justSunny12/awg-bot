@@ -64,6 +64,11 @@ def device_limit_kb(ref: int, profile: int, cancel_cb: ui.Cb) -> InlineKeyboardM
                       none=chat.PRESET_AS_PROFILE if profile else chat.PRESET_NO_LIMIT)
 
 
+def bare(kind: str, ref: int, values: Iterable[int]) -> str:
+    """Ряд чисел слоя без единицы: её называет заголовок."""
+    return ui.row(*((chat.preset(v, gb=False), PresetCB(kind=kind, ref=ref, val=v)) for v in values))
+
+
 def device_limit_rows(ref: int, profile: int, cancel: ui.Cb) -> str:
     """То же слоем: ряд чисел, под ним «∞», «✏️ Другое» и «Отмена»."""
     def to(value: int) -> PresetCB:
@@ -73,5 +78,5 @@ def device_limit_rows(ref: int, profile: int, cancel: ui.Cb) -> str:
             + ui.row((none, to(0)), (chat.PRESET_OTHER, to(-1)), (chat.NO, cancel)))
 
 
-__all__ = ["DEVICE", "DEVICE_PRESETS", "DEVS_PRESETS", "TRAFFIC_PRESETS", "device_limit_kb", "device_limit_rows", "device_presets",
+__all__ = ["DEVICE", "DEVICE_PRESETS", "DEVS_PRESETS", "TRAFFIC_PRESETS", "bare", "device_limit_kb", "device_limit_rows", "device_presets",
            "presets_kb"]
