@@ -1,5 +1,5 @@
-"""mine.py — «📱 Мои устройства» администратора: кнопка главной, кнопка прежнего образца «свои устройства» и вид
-`devices` реестра экранов («Отмена» и отказ добавления, экран после удаления своего). Страница — `paging`.
+"""mine.py — «📱 Мои устройства» администратора: кнопка главной, кнопки прежнего образца («свои устройства», выдача
+с главной и из них) и вид `devices` реестра экранов («Отмена» и отказ добавления, экран после удаления своего). Страница — `paging`.
 
 Одна таблица: шлюзы — сверху, их открывает карточка шлюза; следом устройства со связью, переданное — у кого оно. Шлюзы —
 из перечня слотов, а не из устройств: дверь ведёт в слот.
@@ -31,6 +31,7 @@ from awgbot.bot.callbacks import AdminSelfCB, Menu
 from awgbot.bot.handlers.admin.devices import common
 from awgbot.bot.keyboards.bar import bar, steps
 from awgbot.bot.keyboards.devices import mine as kb
+from awgbot.bot.keyboards.issue import ACTIONS
 from awgbot.bot.middleware import ADMIN
 from awgbot.bot.place import Place
 from awgbot.bot.profiles import card
@@ -72,7 +73,7 @@ screens.register(common.MINE, _screen, role=ADMIN)
 
 
 async def on_open(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, who: Who, clock: Clock, **_: Any) -> None:
-    """«Все устройства» главной, листание и кнопка прежнего образца: список на месте сообщения, прежний диалог закрыт."""
+    """«Все устройства» главной, листание и кнопки прежнего образца: список на месте сообщения, прежний диалог закрыт."""
     shown = None if who.profile is None else await parts(link, clock, int(who.profile), show.origin(cb)[1])
     await state.clear()                  # после чтений: отказ не закрывает открытый ввод, экран же не открылся
     if shown is not None:
@@ -82,8 +83,8 @@ async def on_open(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, who:
 
 def make_router() -> Router:
     router = Router(name="admin.devices.mine")
-    router.callback_query(Menu.filter(F.action == kb.SCREEN))(on_open)
-    router.callback_query(AdminSelfCB.filter(F.action == "devices"))(on_open)
+    router.callback_query(Menu.filter(F.action.in_((kb.SCREEN, *ACTIONS))))(on_open)
+    router.callback_query(AdminSelfCB.filter(F.action.in_((kb.SCREEN, *ACTIONS))))(on_open)
     return router
 
 

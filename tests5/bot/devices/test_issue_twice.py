@@ -18,7 +18,6 @@ from awgbot.agent.configs.model import Config
 from awgbot.bot import qr, routers
 from awgbot.bot.place import Place
 from awgbot.bot.store import nav
-from awgbot.proto.types import Page
 from awgbot.render import chat
 from tests5.bot._agent import LIMIT_S, sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
@@ -38,8 +37,8 @@ def _real(s) -> Dispatcher:
     return routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db, gate=s.gate)
 
 
-@pytest.mark.parametrize(("button", "read"), [("m:gen_qr", "list"), (f"d:gen_qr:{PHONE}", "get")])
-async def test_to_menu_between_two_taps_does_not_free_the_second(sockdir, mains, button, read):
+async def test_to_menu_between_two_taps_does_not_free_the_second(sockdir, mains):
+    button = f"d:gen_qr:{PHONE}"
     async with entry(sockdir, me()) as s:
         dp, fakes = await section(s, [device(PHONE)])
         await press(s, dp, button)
@@ -48,8 +47,8 @@ async def test_to_menu_between_two_taps_does_not_free_the_second(sockdir, mains,
         def held(*args: object, **kw: object) -> object:
             entered.set()
             go.wait(LIMIT_S)
-            return Page(items=(device(PHONE),), next=None) if read == "list" else device(PHONE)
-        fakes.devices.reset(read).answer_with(read, held)
+            return device(PHONE)
+        fakes.devices.reset("get").answer_with("get", held)
         second = asyncio.ensure_future(press(s, dp, button))
         try:
             await until(lambda: entered.is_set() or second.done())

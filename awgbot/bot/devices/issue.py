@@ -1,5 +1,4 @@
-"""issue.py — выдача настроек по нажатию, одна на все роли: «🔗 Ссылка / 🔳 QR / 📄 Файл» с главной (`start`), выбор
-устройства (`choose`) и кнопки одного устройства (`one`) — из выбора, карточки, уведомления, шага гайда. Чем роли
+"""issue.py — выдача настроек по нажатию, одна на все роли: «🔗 Ссылка / 🔳 QR / 📄 Файл» с главной (`start`) и кнопки одного устройства (`one`) — из выбора, карточки, уведомления, шага гайда. Чем роли
 отличаются — экран выбора, куда выход, что вместо выдачи устройству без ключа, что сказать, когда выдавать нечего, —
 говорит раздел (`Way`).
 
@@ -140,18 +139,6 @@ async def start(cb: CallbackQuery, db: Db, state: FSMContext, link: Link, who: W
     return await _once(cb, state, work)
 
 
-async def choose(cb: CallbackQuery, db: Db, link: Link, who: Who, action: str, way: Way) -> None:
-    """Выбор всегда, и при одном устройстве."""
-    try:
-        found = await read.stock(link, who, held=way.held)
-        if not found.devices:
-            await cb.answer(way.nothing, show_alert=True)
-            return
-        await _choice(cb, db, found, action, way)
-    except RemoteError as e:
-        await read.refused(cb, e, REFUSED)
-
-
 async def one(cb: CallbackQuery, db: Db, state: FSMContext, link: Link, device: int, action: str,
               way: Way) -> Device | None:
     """Выдача устройству `device`. Ответ — как у `start`."""
@@ -164,4 +151,4 @@ async def one(cb: CallbackQuery, db: Db, state: FSMContext, link: Link, device: 
     return await _once(cb, state, work)
 
 
-__all__ = ["REFUSED", "Way", "choose", "one", "start", "title"]
+__all__ = ["REFUSED", "Way", "one", "start", "title"]

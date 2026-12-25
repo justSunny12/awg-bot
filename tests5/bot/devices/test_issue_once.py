@@ -96,7 +96,7 @@ async def test_to_menu_under_the_link_edits_it_into_the_main_as_before(sockdir, 
         assert edited.message_id == LINK and edited.text == "main admin"
 
 
-@pytest.mark.parametrize("button", ["m:gen_link", f"d:gen_qr:{PHONE}", f"d:gen_file:{PHONE}"])
+@pytest.mark.parametrize("button", [f"d:gen_link:{PHONE}", f"d:gen_qr:{PHONE}", f"d:gen_file:{PHONE}"])
 async def test_a_double_tap_issues_once_and_the_second_tap_is_stale(sockdir, button):
     async with entry(sockdir, me()) as s:
         dp, fakes = await section(s, [device(PHONE)])

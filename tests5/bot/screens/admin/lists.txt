@@ -56,20 +56,13 @@
 ### adm.gen.pick — ссылка с главной: выбор устройства
 > press m:gen_link
 = edit #1
-🔗 <b>Ссылка</b> — для какого устройства?
-  [🟢 iPhone | d:gen_link:1]
-  [🔴 MacBook | d:gen_link:2]
-  [⬅️ В меню | m:main]
-~ (пустой ответ)
-
-### adm.gen.link — одно устройство: ссылка сразу
-> press m:gen_link
-- delete #1
-+ send #2
-<code>vpn://AAAHLHjanVXrbpswGH2ViL9LUy6hqyL1R6_CydLSRtXUhSpywGlQiKHYJGmjSHuVvcKkvUf3RvMN08md1C4E_HHO8cGf-Yy3VpxjClOMSmL1WuOtBdcPLNha_Zg1ltVuWf1lipsYbup45OjI1ZGno24dBVoXaF2gdYHWAa0DWge0DjQ6v44ySOiEJTBL-ZitbYRb7BexsUfsPrIiq60hlsQbINwY4MgxIdeEPBPqGlBgegWmV2B6BaYXML2A6QVML_CGl29AMMvyNUomaUE4N5a45OyOOPZtrZd4r8chidxrpzhLEaYgkY_4VAyHcORfuYdhNZzOLj7bJbk5OLmb33iP4d3587fy-kt21XfvLvKjV8ORJmw00sWxO4cdp-OaiqJMV5MFepK66aI4C3MXoXzgL8CwOL1cr29vlxfpvE83t1_tag4HJ8TZf-xev_G0opo2Vv87cFGO0mIMMEXlDMboPorwcZKUiJDWUavOZt9zGX52OeJYRxxtFvDJdhgRstQgRQP0xPgPZRbhfsz68JbVfR3BjYxGjmpd1Xqq7co2UHyg-EDxgeKB4oHigeJBzfuyZf9xiFDJkw-raZbGMpXj6_OTd55HYhoQmcMSJar3Azh958l7H8u6BiGfeF3I7Zao3Qif46TIU0wZ2eP3IfsQpoSyahggVMAsXSFGuf6e5_OMmvc8zwm9hEtkLKQlrVTNep8PXuGFdmY1hoqJ8JZKaf9KmpeUM3aDkEVTmR-agcaVoHKFyr-L_EOvgq30Hf_s8uHx760tbsqc5nGeTVY8v1zsFC4nSDXFiE6grHoOq7IX3WgJMeFGE2HA6SoprB2j9I7EQbjE6DmFe2xbcq3dPaMTNINVRk__qRIaEpdpQdV4Xn68_Pr9_eUnv7YcIcBE7DZq1SnIlZBYfxyq37HYb3Z_AKGT_nc</code>
-
-☝️ Ссылка для устройства «iPhone» — скопируй и вставь в AmneziaVPN
-  [🏠 Главная | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Мои устройства</b> · 2</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:1">🟢 iPhone</tg-button></td><td align="right">в сети</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 MacBook</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="as:add_mine">➕ Устройство</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.gen.qr — QR устройства
@@ -91,9 +84,16 @@
 ### adm.gen.unmanaged — выдача пиру без ключа
 > press d:gen_link:7
 = edit #1
-✳️ Устройство «Роутер» добавлено не ботом — ссылки нет: удали и добавь заново
-  [🗑 Удалить | dd:7:ask]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Мои устройства</tg-button> › <b>Роутер</b></p>
+<p>📱 <b>Роутер</b> 🔴 не подключался</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.71</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">0 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:7">лимит</tg-button></td></tr>
+</table>
+<p>✳️ Добавлено не ботом — данных для подключения нет: удали и добавь заново</p>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:7">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:7">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:7::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:7:ask">🗑 Удалить</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.cl.devices — устройства профиля
@@ -162,33 +162,13 @@
 ### adm.self.gen_qr — кнопка старого образца «QR»: выбор своего устройства
 > press as:gen_qr
 = edit #1
-🔳 <b>QR</b> — для какого устройства?
-  [🟢 iPhone | d:gen_qr:1]
-  [🔴 MacBook | d:gen_qr:2]
-  [⬅️ Назад | m:devices]
-~ (пустой ответ)
-
-### adm.self.gen_file — кнопка старого образца «Файл»: выбор своего устройства
-> press as:gen_file
-= edit #1
-📄 <b>Файл</b> — для какого устройства?
-  [🟢 iPhone | d:gen_file:1]
-  [🔴 MacBook | d:gen_file:2]
-  [⬅️ Назад | m:devices]
-~ (пустой ответ)
-
-### adm.self.gen_link.gw_only — кнопка старого образца «Ссылка»: только шлюз — выдавать нечего
-> press as:gen_link
-~! Сначала добавь устройство
-
-### adm.self.gen_link.gw — кнопка старого образца «Ссылка»: шлюза в выборе нет
-> press as:gen_link
-= edit #1
-🔗 <b>Ссылка</b> — для какого устройства?
-  [🟢 iPhone | d:gen_link:1]
-  [🔴 MacBook | d:gen_link:2]
-  [🔴 Pi4 | d:gen_link:8]
-  [⬅️ Назад | m:devices]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Мои устройства</b> · 2</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:1">🟢 iPhone</tg-button></td><td align="right">в сети</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 MacBook</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="as:add_mine">➕ Устройство</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.cl.gen_for.admin — старая «Выдать конфиг» у профиля админа — главная

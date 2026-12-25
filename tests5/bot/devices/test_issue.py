@@ -74,7 +74,7 @@ async def test_the_qr_is_drawn_from_the_vpn_of_the_config(sockdir, monkeypatch):
 async def test_the_config_is_read_alone_and_not_in_a_batch(sockdir):
     async with entry(sockdir, me()) as s:
         dp, _ = await section(s, [device(PHONE)])
-        await press(s, dp, "m:gen_link")
+        await press(s, dp, f"d:gen_link:{PHONE}")
         assert [n for n in s.agent.batches if n > 1] == []
         assert ("configs.of_device", f"telegram:{UID}") in s.agent.actors
 
@@ -91,17 +91,6 @@ async def test_any_refusal_of_the_config_is_a_toast_and_the_menu_stays(sockdir, 
         if name == "failed":
             assert answer.text == toast_cap(issue.REFUSED[data["why"]])
         assert await s.db.run(content.pop, Place(UID)) == []
-
-
-async def test_a_device_without_a_key_is_the_dialog_in_place_and_the_config_is_not_asked(sockdir):
-    async with entry(sockdir, me()) as s:
-        dp, fakes = await section(s, [device(PHONE, keyed=False)])
-        await press(s, dp, f"d:gen_qr:{PHONE}")
-        assert s.tg.names() == ["editMessageText", "answerCallbackQuery"]
-        edit = sent(s, "editMessageText")[0]
-        assert edit.text == words.unmanaged("Phone")
-        assert [b.callback_data for row in edit.reply_markup.inline_keyboard for b in row] == [f"dd:{PHONE}:ask", "m:main"]
-        assert fakes.configs.calls_of("of_device") == []
 
 
 PREV = 400                                       # прежнее живое меню чата — не нажатое сообщение

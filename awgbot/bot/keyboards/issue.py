@@ -1,23 +1,17 @@
-"""Ряд выдачи конфига — общий у ролей: «🔗 Ссылка / 🔳 QR / 📄 Файл» главной (одно устройство — сразу выдача, иначе
-выбор), тот же ряд одного устройства (карточка, уведомление о новом устройстве), выбор устройства под выдачу, диалог
-устройства, добавленного не ботом, и выход под выданным содержимым.
-
-Выбор листается (`SCREEN` — имя списка у листания): кнопка листания несёт колбэк нажатой кнопки, и тот же обработчик
-рисует выбор с запомненной страницы. Ряды собирает `keyboards/device_row`, порядок — его же. Кнопку устройства и выход
-называет раздел: у держателя они свои.
+"""Ряд выдачи конфига — общий у ролей: «🔗 Ссылка / 🔳 QR / 📄 Файл» главной пользователя (одно устройство — сразу выдача,
+иначе выбор), тот же ряд одного устройства (карточка, уведомление о новом устройстве) и выход под выданным содержимым.
+`SCREEN` — имя списка выбора у листания; сам выбор рисует раздел.
 
 Ряд держателя строит его раздел сам — у него свои данные кнопок (`FriendCB`), подписи те же (`render/issue`)."""
 from __future__ import annotations
 
-from typing import Callable, Final, Sequence
+from typing import Final
 
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import ui
-from awgbot.bot.callbacks import DelDeviceCB, DeviceCB, HelpCB, Menu
-from awgbot.bot.keyboards.device_row import Row
+from awgbot.bot.callbacks import DeviceCB, HelpCB, Menu
 from awgbot.render import issue as words
-from awgbot.render.devices import terms
 from awgbot.render.panel.client import HELP
 
 BELOW: Final = "below"                                      # гайд новым сообщением: ключ над ним остаётся
@@ -48,17 +42,4 @@ def finisher(menu: ui.Cb, *, guide: bool) -> InlineKeyboardMarkup:
     return ui.rows((HELP, HelpCB(platform=BELOW)) if guide else None, ui.home(menu))
 
 
-def pick(rows: Sequence[Row], button: Callable[[int], ui.Cb], *, render: str, page: int,
-         exit_: ui.Button) -> InlineKeyboardMarkup:
-    """Выбор устройства под выдачу: по кнопке на устройство (`button` — её данные), листание, выход последним рядом.
-    `render` — колбэк, который рисует этот экран (у листания — «назад» на него же)."""
-    return ui.rows(*ui.paged(rows, page, static=1, screen=SCREEN, ref=0, back=render,
-                             button=lambda _i, r: (r.label, button(r.device))), exit_)
-
-
-def unmanaged(device: int, menu: ui.Cb) -> InlineKeyboardMarkup:
-    """Выдача устройству без ключа: удалить или в меню (пришли с главной) — рядами, не рядом."""
-    return ui.rows((terms.DELETE, DelDeviceCB(device_id=device, stage="ask")), ui.to_menu(menu))
-
-
-__all__ = ["ACTIONS", "BELOW", "SCREEN", "device_row", "finisher", "kind", "menu_pairs", "pick", "unmanaged"]
+__all__ = ["ACTIONS", "BELOW", "SCREEN", "device_row", "finisher", "kind", "menu_pairs"]
