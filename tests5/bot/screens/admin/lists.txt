@@ -20,31 +20,36 @@
 ### adm.devices — мои устройства
 > press m:devices
 = edit #1
-📱 <b>Мои устройства</b> · 2, без лимита
-  [🟢 iPhone | d:open:1]
-  [🔴 MacBook | d:open:2]
-  [➕ Устройство | as:add] [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Мои устройства</b> · 2</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:1">🟢 iPhone</tg-button></td><td align="right">в сети</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 MacBook</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="as:add_mine">➕ Устройство</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.devices.empty — мои устройства, пусто
 > press m:devices
 = edit #1
-📱 <b>Мои устройства</b>
-
-Устройств пока нет
-  [➕ Устройство | as:add] [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Мои устройства</b> · 0</p>
+<p>Устройств пока нет</p>
+<tg-button-row><tg-button type="callback_data" style="primary" data="as:add_mine">➕ Устройство</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.devices.page2 — листание: вторая страница
 > press pg|devices|0|1|m:devices
 = edit #1
-📱 <b>Мои устройства</b> · 12, без лимита
-  [🔴 ThinkPad | d:open:9]
-  [🔴 Steam Deck | d:open:10]
-  [🔴 Xbox | d:open:11]
-  [🔴 Роутер | d:open:12]
-  [◀️ Пред. страница | pg|devices|0|0|m:devices]
-  [➕ Устройство | as:add] [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · стр. 2 из 2</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:11">🔴 Xbox</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:12">🔴 Роутер</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:17">🔴 Часы</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|devices|0|0|m:devices">‹ Назад</tg-button><tg-button type="callback_data" data="pg|devices|0|0|m:devices">Дальше ›</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="as:add_mine">➕ Устройство</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 ~ (повторный ответ)
 
@@ -124,12 +129,15 @@
 ### adm.devices.gw — мои устройства: шлюз со значком 🛰, без кружка
 > press m:devices
 = edit #1
-📱 <b>Мои устройства</b> · 4, без лимита
-  [🛰 NASPi [шлюз] | d:open:7]
-  [🔴 iPhone | d:open:1]
-  [🔴 MacBook | d:open:2]
-  [🔴 Pi4 | d:open:8]
-  [➕ Устройство | as:add] [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Мои устройства</b> · 4</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="go:gw-1">🛰 NASPi</tg-button></td><td align="right">шлюз</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 iPhone</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 MacBook</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:8">🔴 Pi4</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="as:add_mine">➕ Устройство</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.cl.devices.unlimited — устройства профиля без лимита — просто число
@@ -1197,4 +1205,16 @@
 
 👤 <a href="https://t.me/test_bot?start=traffic-3">Ксюша</a>: 189,71 ГБ (↑189,1 ↓0,61)
   [⬅️ В меню | m:main]
+~ (пустой ответ)
+
+### adm.devices.full — мои устройства: лимит занят, приглашение другу ждёт
+> press m:devices
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Мои устройства</b> · 2 из 2</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:1">🟢 iPhone</tg-button></td><td align="right">в сети</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:2">⏳ MacBook</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<p>Лимит исчерпан: чтобы добавить новое, удали 1</p>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)

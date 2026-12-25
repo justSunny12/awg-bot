@@ -4,6 +4,7 @@ from __future__ import annotations
 from awgbot.bot import ui
 from awgbot.bot.callbacks import AdminSelfCB, BroadcastCB, ClientCB, DeviceCB, GwSlotCB, Menu, RoutingCB, SetCB, UpdateCB
 from awgbot.bot.keyboards import issue
+from awgbot.bot.keyboards.devices.terms import FROM_MAIN as ADD_DEVICE
 from awgbot.bot.keyboards.profiles.extend import FROM_MAIN
 from awgbot.bot.keyboards.profiles.roster import NEW
 from awgbot.render.devices import terms as device_terms
@@ -38,7 +39,7 @@ def issue_words(device: int) -> list[str]:
 def mine_row(*, more: bool, rf_profile: int | None) -> str:
     """`more` — на виду не все; `rf_profile` — чей доступ через шлюзы открыть (`None` — он не виден)."""
     return ui.row((words.ALL_DEVICES, Menu(action="devices")) if more else None,
-                  (device_terms.ADD, AdminSelfCB(action="add")),
+                  (device_terms.ADD, AdminSelfCB(action=ADD_DEVICE)),
                   None if rf_profile is None else (words.MY_RF, RoutingCB(action="panel", ref=rf_profile)))
 
 

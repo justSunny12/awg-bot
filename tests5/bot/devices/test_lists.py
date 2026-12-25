@@ -1,6 +1,6 @@
 """Списки устройств администратора над подставным агентом: свои устройства больше двух сотен читаются всеми
 страницами по курсору ответа и листаются до последней; «➕ Устройство» — только пока у профиля есть место;
-порядок — заведения, шлюзы вверху; «📦 Без владельца» — порядком агента, «✳️» у пира без ключа; профиля нет у
+порядок — заведения, шлюзы вверху и дверью в свою карточку; «📦 Без владельца» — порядком агента, «✳️» у пира без ключа; профиля нет у
 устройств профиля — одна всплывашка и ни одного экрана; экраны администратора чужой роли реестр не собирает;
 «📱 Мои устройства» (главная и кнопка прежнего образца) и устройства профиля сбрасывают открытый диалог: на них уходят
 и с карточки, под которой открыт ввод; «📦 Без владельца» — нет.
@@ -19,19 +19,21 @@ from typing import Any
 import pytest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
-from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device, Seat
 from awgbot.agent.slots import api as slots_api
+from awgbot.agent.slots.model import Slot
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import paging, routers, screens
 from awgbot.bot.callbacks import AdminSelfCB, ClientCB, Menu
 from awgbot.bot.handlers.admin.devices import common, mine, unassigned  # noqa: F401 — виды реестра
+from awgbot.bot.keyboards.devices.terms import FROM_LIST
 from awgbot.proto.types import Moment, Page
+from awgbot.render.devices import creation
 from awgbot.render.devices import unassigned as unassigned_words
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import toast_cap
@@ -53,12 +55,17 @@ def _device(n: int, *, at: int | None = None, gateway: bool = False, keyed: bool
                   created_at=Moment((T0 + timedelta(minutes=n if at is None else at)).isoformat()))
 
 
+def _slot(n: int, *, device: int, name: str) -> Slot:
+    return Slot(id=n, device=device, name=name, label="", link=f"awg-gw{n}", lan_mode=False, lan_subnets=[], replacing=False,
+                usable=True, created_at=Moment(T0.isoformat()))
+
+
 def _narrow(api: type, *names: str) -> type:
     return type(api.__name__, (), {"__module__": api.__module__, **{n: api.__dict__[n] for n in names}})
 
 
 async def _agent(s, pages: list[Page[Device]], *, seat: Seat | None = None,
-                 alien: list[Device] = ()) -> list[int]:
+                 alien: list[Device] = (), slots: list[Slot] = ()) -> list[int]:
     """Подставной агент: страницы `devices.list` по очереди, курсоры чтений — в ответе."""
     asked: list[int] = []
 
@@ -68,7 +75,7 @@ async def _agent(s, pages: list[Page[Device]], *, seat: Seat | None = None,
     s.agent.module("devices", _narrow(devices_api.Api, "seats", "list", "lent", "unassigned")).answer(
         "seats", seat or Seat(profile=ADM, used=0, limit=0, free=True)).answer_with("list", listed).answer(
         "lent", []).answer("unassigned", list(alien))
-    s.agent.module("slots", _narrow(slots_api.Api, "list")).answer("list", [])
+    s.agent.module("slots", _narrow(slots_api.Api, "list")).answer("list", list(slots))
     s.agent.module("users", _narrow(users_api.Api, "get")).answer("get", Profile(
         id=KS, name="P03", kind="owner", service=False, admin=False, state="active", participant=KS, device_limit=3,
         created_at=Moment(T0.isoformat())))
@@ -86,14 +93,12 @@ def _dp(s) -> Any:
     return routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db, show_main=s._show_main, gate=s.gate)
 
 
-def _shown(s) -> tuple[str, list[tuple[str, str]]]:
-    edit = [m for m in s.tg.sent if m.__api_method__ in ("editMessageText", "sendMessage")][-1]
-    assert isinstance(edit.reply_markup, InlineKeyboardMarkup)
-    return edit.text, [(b.text, str(b.callback_data)) for row in edit.reply_markup.inline_keyboard for b in row]
+def _html(s) -> str:
+    return _card.bodies(s)[-1]
 
 
 def _opened(s) -> list[int]:
-    return [int(d.split(":")[2]) for _t, d in _shown(s)[1] if d.startswith("d:open:")]
+    return [int(d.split(":")[2]) for d in _card.datas(_html(s)) if d.startswith("d:open:")]
 
 
 def _me() -> Any:
@@ -112,26 +117,31 @@ async def test_a_list_over_two_hundred_reads_every_page_by_the_cursor_and_turns_
         first = _opened(s)
         await dp.feed_update(s.bot, s.presses(UID, "pg|devices|0|31|m:devices", mid=MID))
         assert asked == [0, 200, 0, 200]
-        assert first == list(range(1, 9)) and _opened(s) == [249, 250]
+        assert first == list(range(1, 11)) and _opened(s) == list(range(241, 251))
 
 
 @pytest.mark.parametrize("free", [True, False])
 async def test_the_add_button_is_there_only_while_a_seat_is_free(sockdir, free):
+    """Мест нет — вместо кнопки строка, сколько удалить."""
     async with entry(sockdir, _me()) as s:
         await _agent(s, [Page(items=(_device(1),), next=None)],
                      seat=Seat(profile=ADM, used=1, limit=0 if free else 1, free=free))
         await _dp(s).feed_update(s.bot, s.presses(UID, AdminSelfCB(action="devices").pack(), mid=MID))
-        assert (AdminSelfCB(action="add").pack() in [d for _t, d in _shown(s)[1]]) is free
+        assert (AdminSelfCB(action=FROM_LIST).pack() in _card.datas(_html(s))) is free
+        assert (rich.para(creation.full(1, 1)) in _html(s)) is not free
 
 
-async def test_the_lists_go_in_creation_order_with_gateways_first(sockdir):
-    # номера — по возрастанию, как отдаёт договор; заведены — в обратном порядке (часы переводили назад)
+async def test_the_gateways_come_from_the_slots_first_and_the_rest_in_creation_order(sockdir):
+    """Устройство шлюза — одной строкой, дверью в карточку шлюза, а не устройства. Номера — по возрастанию, как отдаёт
+    договор; заведены — в обратном порядке (часы переводили назад)."""
     listed = (_device(1, at=30), _device(2, at=20), _device(3, at=25, gateway=True), _device(4, at=10),
               _device(5, at=10))
     async with entry(sockdir, _me()) as s:
-        await _agent(s, [Page(items=listed, next=None)])
+        await _agent(s, [Page(items=listed, next=None)], slots=[_slot(6, device=3, name="D003")])
         await _dp(s).feed_update(s.bot, s.presses(UID, Menu(action="devices").pack(), mid=MID))
-        assert _opened(s) == [3, 4, 5, 2, 1]
+        assert _opened(s) == [4, 5, 2, 1]
+        doors = [d for d in _card.datas(_html(s)) if d.startswith(("d:open:", "go:gw-"))]
+        assert doors[0] == "go:gw-6" and _html(s).count("D003") == 1
 
 
 async def test_unassigned_keeps_the_agent_order_and_marks_a_peer_without_a_key(sockdir):

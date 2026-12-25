@@ -1,10 +1,10 @@
 ### adm.self.add — своё устройство: имя
 > press as:add
 = edit #1
-➕ <b>Новое устройство</b>
-
-Как назвать? Например: «iPhone»
-  [✖️ Отмена | x:devices:0]
+══ над слоем: 🛠 AWG 🟢 работает
+<p>➕ <b>Новое устройство</b></p>
+<p>Как назвать? Например: «iPhone»</p>
+<tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### adm.self.add.done — своё устройство создано
@@ -14,7 +14,7 @@
 + send #3
 ✅ Устройство «iPad» создано
   [🔗 Ссылка | d:gen_link:7] [🔳 QR | d:gen_qr:7] [📄 Файл | d:gen_file:7]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 
 ### adm.self.add.full — своё устройство при занятом лимите — сколько удалить
 > press as:add
@@ -591,3 +591,22 @@ VPN на устройстве перестанет работать; добав�
 <hr>
 <p>⚠️ Лимит устройств исчерпан, пока ты вводил имя: подними его словом «лимит» в строке «Устройства» или удали лишнее</p>
 <tg-button-row><tg-button type="callback_data" data="x:cl:3">Закрыть</tg-button></tg-button-row>
+
+### adm.self.add.list — своё устройство из списка, лимит задан
+> press as:add_mine
+= edit #1
+══ над слоем: Главная › Мои устройства · 2 из 5
+<p>➕ <b>Новое устройство</b> · 2 из 5</p>
+<p>Как назвать? Например: «iPhone»</p>
+<tg-button-row><tg-button type="callback_data" data="x:devices:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.self.add.bad — своё устройство: имя длинное — тот же ввод
+> text «яяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяя»
+- delete #2
+= edit #1
+══ над слоем: 🛠 AWG 🟢 работает
+<p>⚠️ Имя длиннее 64 знаков — пришли короче</p>
+<p>➕ <b>Новое устройство</b></p>
+<p>Как назвать? Например: «iPhone»</p>
+<tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>

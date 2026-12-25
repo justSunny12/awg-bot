@@ -76,6 +76,12 @@ async def self_limited(w: World) -> None:
     await w.wire(w.admin, users_api.Api, "users", "limit_put", ADM, SELF_LIMIT, False)
 
 
+async def self_roomy(w: World) -> None:
+    """У профиля администратора предел пять мест, занято два."""
+    await A.people(w)
+    await w.wire(w.admin, users_api.Api, "users", "limit_put", ADM, 5, False)
+
+
 async def ks_friend_pending(w: World) -> None:
     """Ксюша отдала «Ноутбук» другу, тот ещё не принял приглашение (4.2.0: `_ks_friend_pending` —
     `make_device_friendly(LAPTOP)`)."""
@@ -99,4 +105,4 @@ async def dev_blocked_twice(w: World) -> None:
 
 __all__ = ["ALIEN", "ALIEN_NAME", "BR", "IPHONE", "KS_TG", "LAPTOP", "MAC", "MANY", "PHONE", "ROUTER", "SELF_LIMIT",
            "TABLET", "UNMANAGED", "admin_many", "admin_one", "dev_blocked", "dev_blocked_twice", "ks_friend_pending",
-           "people_devices", "self_limited", "unmanaged"]
+           "people_devices", "self_limited", "self_roomy", "unmanaged"]

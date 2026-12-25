@@ -91,6 +91,12 @@ def shown(s: Stand) -> list[str]:
     return [str(m.text) for name, m in s.bot.tg.calls if name in ("editMessageText", "sendMessage")]
 
 
+def bodies(s: Stand) -> list[str]:
+    """Тела показов по порядку: богатое — его HTML, прочее — текст."""
+    return [m.rich_message.html if getattr(m, "rich_message", None) is not None else str(getattr(m, "text", None) or "")
+            for name, m in s.bot.tg.calls if name in ("editMessageText", "sendMessage", "sendRichMessage")]
+
+
 async def device(s: Stand, n: int) -> Device:
     got: Device = await s.world.wire(ADMIN, devices_api.Api, "devices", "get", n)
     return got
@@ -112,5 +118,5 @@ async def dialog_of(s: Stand) -> Any:
     return await dp.fsm.get_context(bot=s.bot.bot, chat_id=ADMIN, user_id=ADMIN).get_data()
 
 
-__all__ = ["ADMIN", "admin_on", "device", "dialog_of", "press", "say", "seats", "shown", "spy", "toasts", "twice",
+__all__ = ["ADMIN", "admin_on", "bodies", "device", "dialog_of", "press", "say", "seats", "shown", "spy", "toasts", "twice",
            "twice_said", "usage"]

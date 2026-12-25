@@ -75,10 +75,14 @@ def _adm(sid: str, steps: tuple, world, title: str, *ready: tuple[str, str]) -> 
     return Shot(sid, "admin", steps, world, title, me=ADMIN, ready=(MAIN, *ready))
 
 
-ADDED: set[str] = set()
+ADDED = {"adm.self.add.list", "adm.self.add.bad"}
 REMOVED: set[str] = set()
 SHOTS = (
     _adm("adm.self.add", (press(AdminSelfCB(action="add").pack()),), WP.people, "своё устройство: имя"),
+    _adm("adm.self.add.list", (press(AdminSelfCB(action="add_mine").pack()),), WD.self_roomy,
+         "своё устройство из списка, лимит задан", press("m:devices")),
+    _adm("adm.self.add.bad", (text("я" * 65),), WP.people, "своё устройство: имя длинное — тот же ввод",
+         press(AdminSelfCB(action="add").pack())),
     _adm("adm.self.add.done", (text("iPad"),), WP.people, "своё устройство создано",
          press(AdminSelfCB(action="add").pack())),
     _adm("adm.self.add.full", (press(AdminSelfCB(action="add").pack()),), WD.self_limited,

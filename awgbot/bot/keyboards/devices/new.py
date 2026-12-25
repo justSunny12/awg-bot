@@ -24,7 +24,7 @@ def created_kb(device: int) -> InlineKeyboardMarkup:
 
 def admin_created_kb(device: int) -> InlineKeyboardMarkup:
     """«✅ Устройство создано» у администратора — без помощи: у него она никуда не ведёт."""
-    return ui.rows(issue.device_row(device), [ui.to_menu(Menu(action="main"))])
+    return ui.rows(issue.device_row(device), ui.home(Menu(action="main")))
 
 
 def slot(profile: int) -> str:

@@ -1,5 +1,5 @@
 """Списки устройств администратора — эталоны 4.2.0 на стенде над собранной ролью сервера: «📱 Мои устройства»
-(два устройства, пусто, вторая страница из двенадцати, шлюз вверху со своим значком — на стенде двух ролей со слотом
+(два устройства, пусто, лимит занят, вторая страница из тринадцати, шлюз вверху со своим значком — на стенде двух ролей со слотом
 «NASPi»), «📦 Без владельца» (пир, заведённый мимо бота, пусто, ссылка `/start unassigned`), устройства профиля с
 пределом мест и без него.
 
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.devices import api as devices_api
 from awgbot.agent.users import api as users_api
 from awgbot.bot import paging
 from tests5.bot.screens.kit import catalog
@@ -60,10 +61,24 @@ async def gw_online(p: Pair) -> None:
     await WPair.alive(p)
 
 
+async def _mine_many(w: World) -> None:
+    """Тринадцать своих устройств: двенадцать ещё помещаются на одну страницу."""
+    await WD.admin_many(w)
+    await P.device(w, w.admin, A.ADM, "Часы")
+
+
+async def _lent_full(w: World) -> None:
+    """Предел занят, одно из двух — у друга."""
+    await WD.self_limited(w)
+    await P.invite(w, w.admin, await w.wire(w.admin, devices_api.Api, "devices", "get", 2))
+
+
+ADDED = {"adm.devices.full": "мои устройства: лимит занят, приглашение другу ждёт"}
 ALONE = (
     _shot("adm.devices", (MINE,), WP.people),
     _shot("adm.devices.empty", (MINE,), WP.quiet),
-    _shot("adm.devices.page2", (MINE, press("pg|devices|0|1|m:devices")), WD.admin_many),
+    _shot("adm.devices.page2", (MINE, press("pg|devices|0|1|m:devices")), _mine_many),
+    Shot("adm.devices.full", "admin", (MINE,), _lent_full, ADDED["adm.devices.full"], me=ADMIN, ready=READY),
     _shot("adm.unassigned", (press("m:unassigned"),), WD.people_devices),
     _shot("adm.unassigned.empty", (press("m:unassigned"),), WP.quiet),
     _shot("adm.cl.devices", (press(f"c:devices:{A.KS}"),), ks_many(10)),

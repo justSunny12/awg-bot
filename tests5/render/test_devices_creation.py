@@ -1,4 +1,4 @@
-"""Слова заведения устройства (`render/devices/creation.py`): счёт мест и предел профиля — только когда они есть, имя
+"""Слова заведения устройства (`render/devices/creation.py`): предел профиля — только когда он есть, имя
 экранировано, «удали N» — столько, чтобы встало одно новое."""
 from __future__ import annotations
 
@@ -6,12 +6,6 @@ import pytest
 
 from awgbot.render.devices import creation as words
 from awgbot.render.units import volume
-
-
-def test_the_prompt_counts_the_seats_only_when_there_is_a_limit():
-    counted, plain = words.prompt(1, 3), words.prompt(1, 0)
-    assert "1" in counted.split("\n")[0] and "3" in counted.split("\n")[0]
-    assert not any(c.isdigit() for c in plain) and counted.split("\n")[1:] == plain.split("\n")[1:]
 
 
 def test_the_created_device_names_the_limit_of_the_profile_only_when_it_is():

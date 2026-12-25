@@ -208,7 +208,7 @@ class GuideCB(CallbackData, prefix="g"):
 
 class AdminSelfCB(CallbackData, prefix="as"):
     """Личные VPN-действия администратора над своей записью пользователя.
-    action: add | devices | gen_link | gen_qr | gen_file."""
+    action: add (с главной) | add_mine (из «📱 Мои устройства») | devices | gen_link | gen_qr | gen_file."""
     action: str
 
 
