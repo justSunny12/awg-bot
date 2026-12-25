@@ -1,11 +1,13 @@
 """issue.py — выдача настроек по нажатию, одна на все роли: «🔗 Ссылка / 🔳 QR / 📄 Файл» с главной (`start`), выбор
 устройства (`choose`) и кнопки одного устройства (`one`) — из выбора, карточки, уведомления, шага гайда. Чем роли
-отличаются — чьи кнопки, куда выход, что сказать, когда выдавать нечего, — говорит раздел (`Way`).
+отличаются — экран выбора, куда выход, что вместо выдачи устройству без ключа, что сказать, когда выдавать нечего, —
+говорит раздел (`Way`).
 
 С главной: под выдачу нет ничего — всплывашка; одно устройство — сразу выдача, подписи не читаются; несколько — выбор,
 подписи второй пачкой.
 
-Выдача одного устройства: устройство без закрытого ключа на сервере — диалог «удали и добавь заново» на месте; иначе
+Выдача одного устройства: у устройства без закрытого ключа на сервере — экран раздела с тем, что делать, на месте (нет
+его — всплывашка); иначе
 конфиг читается до того, как нажатое уходит: любой отказ — всплывашка с причиной, меню на месте, ничего не удалено.
 Удалось — нажатое прочь, содержимое — следом; сорвалась отправка, а другого живого меню
 нет, — сообщение с выходом в меню. С выходом (`Way.finisher`) присланное — живое меню; без него —
@@ -31,7 +33,7 @@ from awgbot.agent.access.model import Who
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.configs.model import GATEWAY, NO_KEY
 from awgbot.agent.devices.model import NO_DEVICE, Device
-from awgbot.bot import dialog, errors, issue, paging, show, tidy, ui
+from awgbot.bot import dialog, errors, issue, screens, show, tidy, ui
 from awgbot.bot.agent import Link
 from awgbot.bot.devices import read
 from awgbot.bot.keyboards import issue as kb
@@ -51,9 +53,10 @@ REFUSED: Final = {**read.GONE, GATEWAY: terms.GATEWAY_LOCKED, NO_KEY: words.NO_K
 @dataclass(frozen=True)
 class Way:
     """Выдача глазами раздела."""
-    button: Callable[[str, int], ui.Cb]                 # кнопка выдачи `действие` устройству — в выборе
-    menu: ui.Cb                                         # главная роли: выход выбора и диалога устройства без ключа
-    nothing: str                                        # всплывашка: под выдачу нет ни одного устройства
+    menu: ui.Cb                                         # главная роли: выход, когда содержимое не ушло
+    nothing: str = ""                                   # всплывашка: под выдачу нет ни одного устройства
+    pick: Callable[[read.Stock, str], Awaitable[screens.Parts]] | None = None    # выбор под действие; None — не с главной
+    keyless: Callable[[Device], Awaitable[screens.Parts]] | None = None          # вместо выдачи устройству без ключа
     held: bool = True                                   # под выдачу идут и переданные человеку
     finisher: InlineKeyboardMarkup | None = None        # выход под выданным; None — дальше ведёт раздел
     mine: Callable[[Device], bool] | None = None        # чьи устройства выдаёт экран (`one`); None — решает агент
@@ -80,7 +83,10 @@ async def _give(cb: CallbackQuery, db: Db, link: Link, d: Device, action: str, w
                 taken: dialog.Press) -> Device | None:
     """Выдача одного устройства. Отказ чтения конфига — наружу, до того как нажатое ушло."""
     if not d.keyed:
-        await show.edit(cb, db, words.unmanaged(title(d)), kb.unmanaged(int(d.id), way.menu))
+        if way.keyless is None:
+            await errors.tell(cb, words.NO_KEY)
+            return None
+        await show.edit(cb, db, *await way.keyless(d))
         await cb.answer()
         return None
     target = cb.message
@@ -102,7 +108,7 @@ async def _give(cb: CallbackQuery, db: Db, link: Link, d: Device, action: str, w
         if await db.run(nav.live, place) is not None:
             raise                                          # живым было другое сообщение: его кнопки на месте
         log.warning("выдача: содержимое не ушло (%s)", type(e).__name__)
-        await show.send_menu_to(bot, db, place, words.FAILED, ui.rows(ui.to_menu(way.menu)))
+        await show.send_menu_to(bot, db, place, words.FAILED, ui.rows(ui.home(way.menu)))
         await cb.answer()
         return None
     try:
@@ -112,13 +118,10 @@ async def _give(cb: CallbackQuery, db: Db, link: Link, d: Device, action: str, w
     return d
 
 
-async def _pick(cb: CallbackQuery, db: Db, link: Link, who: Who, found: read.Stock, action: str, way: Way,
-                exit_: ui.Button) -> None:
-    """Выбор устройства под выдачу."""
-    rows = await read.rows(link, who, found)
-    await show.edit(cb, db, words.pick_header(kb.kind(action)),
-                    kb.pick(rows, lambda device: way.button(action, device), render=str(cb.data or ""),
-                            page=paging.page_of(show.origin(cb)[1], kb.SCREEN), exit_=exit_))
+async def _choice(cb: CallbackQuery, db: Db, found: read.Stock, action: str, way: Way) -> None:
+    if way.pick is None:
+        raise ValueError("issue: the section has no picker")
+    await show.edit(cb, db, *await way.pick(found, action))
     await cb.answer()
 
 
@@ -132,19 +135,19 @@ async def start(cb: CallbackQuery, db: Db, state: FSMContext, link: Link, who: W
             return None
         if len(found.devices) == 1:
             return await _give(cb, db, link, found.devices[0], action, way, taken)
-        await _pick(cb, db, link, who, found, action, way, ui.to_menu(way.menu))
+        await _choice(cb, db, found, action, way)
         return None
     return await _once(cb, state, work)
 
 
-async def choose(cb: CallbackQuery, db: Db, link: Link, who: Who, action: str, way: Way, exit_: ui.Button) -> None:
-    """Выбор всегда, и при одном устройстве; `exit_` — выход выбора."""
+async def choose(cb: CallbackQuery, db: Db, link: Link, who: Who, action: str, way: Way) -> None:
+    """Выбор всегда, и при одном устройстве."""
     try:
         found = await read.stock(link, who, held=way.held)
         if not found.devices:
             await cb.answer(way.nothing, show_alert=True)
             return
-        await _pick(cb, db, link, who, found, action, way, exit_)
+        await _choice(cb, db, found, action, way)
     except RemoteError as e:
         await read.refused(cb, e, REFUSED)
 

@@ -1,13 +1,13 @@
-"""add.py — «➕ Устройство» внутри гайда (только пользователь): приглашение к имени на месте выбора, заведение, затем
-«📶 Настраиваем устройство» с тем же вариантом подключения.
+"""add.py — «➕ Устройство» внутри гайда (только пользователь): имя слоем над выбором устройства, заведение, затем
+«📶 Настраиваем устройство» на том же месте с тем же вариантом подключения; что устройство создано, говорит его имя в
+заголовке шага.
 
-Места нет (кнопка старого образца, место занято за время экрана) — всплывашка, сколько удалить. Приглашение — диалог
-(`dialog`): два имени подряд заводят одно устройство — второе видит диалог уже взятым. Заведение — добавочное
-действие: при любом отказе, который говорит общее заведение (мест нет, адреса нет, исход неизвестен), диалог закрыт и
-показана главная с итогом; приглашение заново не открывается — после потерянного ответа повтор завёл бы второе
-устройство, а заведённое видно в списке. Прочие отказы (не исполнено наверняка) — входу, диалог жив.
-
-Удалось — приглашение и ввод уходят, «✅ Устройство … создано» остаётся в чате, шаг — новым живым меню.
+Места нет (кнопка старого образца, место занято за время экрана) — всплывашка, сколько удалить. Ввод — диалог
+(`dialog`): два имени подряд заводят одно устройство — второе видит диалог уже взятым; негодное имя — тот же слой с
+причиной. Заведение — добавочное действие: при любом отказе, который говорит общее заведение (мест нет, адреса нет,
+исход неизвестен), диалог закрыт и показан список устройств с причиной; ввод заново не открывается — после потерянного
+ответа повтор завёл бы второе устройство, а заведённое видно в списке. Прочие отказы (не исполнено наверняка) — входу,
+диалог жив.
 """
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ from aiogram.types import CallbackQuery, Message
 
 from awgbot.agent.access.model import Who
 from awgbot.agent.devices.model import Device
-from awgbot.agent.traffic import api as traffic_api
 from awgbot.bot import dialog, errors, show, tidy
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import GuideCB
@@ -30,12 +29,12 @@ from awgbot.bot.keyboards.guide import route
 from awgbot.bot.middleware import CLIENT
 from awgbot.bot.place import Place
 from awgbot.bot.states import AddDeviceGuide
-from awgbot.bot.store import Db
+from awgbot.bot.store import Db, nav
 from awgbot.proto.errors import RemoteError
 from awgbot.render.devices import creation as words
+from awgbot.render.devices import new as new_words
 
 ADD: Final = "guide.add"
-VARIANT: Final = "guide"                             # вариант подключения в памяти диалога
 
 
 def _own(who: Who) -> int:
@@ -43,7 +42,7 @@ def _own(who: Who) -> int:
 
 
 async def on_ask(cb: CallbackQuery, callback_data: GuideCB, state: FSMContext, who: Who, db: Db, link: Link,
-                 **_: Any) -> None:
+                 **data: Any) -> None:
     profile = _own(who)
     try:
         seat = await add.seats(link, profile)
@@ -57,36 +56,38 @@ async def on_ask(cb: CallbackQuery, callback_data: GuideCB, state: FSMContext, w
     await state.clear()
     await dialog.opened(state, ADD, profile)
     await state.set_state(AddDeviceGuide.name)
-    await show.ask_here(cb, db, state, words.prompt(used, limit), common.VIEW, route.ref_of(callback_data.guide),
-                        **{VARIANT: callback_data.guide})
+    await show.ask_over(cb, db, state, new_words.name(used, limit, friend=False), common.VIEW,
+                        route.ref_of(callback_data.guide), dict(data, who=who, link=link),
+                        guide=callback_data.guide, used=used, seats=limit)
     await cb.answer()
 
 
 async def on_name(message: Message, state: FSMContext, who: Who, db: Db, link: Link, **data: Any) -> None:
     profile = _own(who)
     ctx = dict(data, who=who, link=link)
-    called = await add.name(message, db)
-    if called is None:
+    memo = await dialog.alive(state, ADD, profile)
+    await show.keep_input(db, message)
+    called, why = add.named(message.text)
+    if why:
+        await show.back_to_context(message, db, memo, fail=why, state=state, again=new_words.name(
+            int(memo["used"]), int(memo["seats"]), friend=False), **ctx)
         return
     made: Device | None = None
     refused = ""
-    async with dialog.acting(state, ADD, profile) as opened:
-        within = int((await link.of(traffic_api.Api, "traffic").month(profile)).limit)
+    async with dialog.acting(state, ADD, profile):
         try:
             made = await add.add(link, profile, called)
         except RemoteError as e:
             refused = await add.refusal(link, profile, e)
     await state.clear()
     if made is None:
-        await show.back_to_context(message, db, {}, fail=refused, state=state, **ctx)
+        await show.back_to_context(message, db, {"ctx_kind": common.DEVICES}, fail=refused, state=state, **ctx)
         return
     if message.bot is None:
         raise RuntimeError("message is not bound to a bot")
-    variant = str(opened.get(VARIANT) or "")
-    await tidy.cleanup_content(message.bot, db, Place.of(message))
-    await message.answer(words.created(called, within))
-    await show.send_menu(message, db, *setup.parts(made, variant if variant in route.VARIANTS else route.CONNECT,
-                                                   guest=False))
+    place = Place.of(message)
+    await tidy.cleanup_content(message.bot, db, place, keep=await db.run(nav.live, place))
+    await show.show_parts(message, db, *setup.parts(made, str(memo["guide"]), guest=False))
 
 
 def make_router() -> Router:

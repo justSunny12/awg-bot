@@ -14,10 +14,11 @@
 ### cl.help — ❓ Как подключить
 > press h:root
 = edit #1
-❓ <b>Как подключить</b> — какое у тебя устройство?
-  [🍎 iPhone / iPad | h:apple] [🤖 Android | h:android]
-  [🪟 Windows | h:windows] [🍏 Mac | h:mac]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Как подключить</b></p>
+<p>❓ <b>Как подключить</b> — какое у тебя устройство?</p>
+<tg-button-row><tg-button type="callback_data" data="h:apple">🍎 iPhone / iPad</tg-button><tg-button type="callback_data" data="h:android">🤖 Android</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="h:windows">🪟 Windows</tg-button><tg-button type="callback_data" data="h:mac">🍏 Mac</tg-button></tg-button-row>
+  [•🏠 | m:main] [💳 Подписка | m:info] [📱 | m:devices]
 ~ (пустой ответ)
 
 ### cl.guide.apple.0 — гайд apple, шаг 1
@@ -28,7 +29,7 @@
 В российском App Store нужного приложения нет — временно переключим магазин на Казахстан.
 После установки можно будет вернуть обратно. Аккаунт и приложения не пострадают 👇
   [Далее ➡️ | g:apple:1:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.apple.1 — гайд apple, шаг 2
@@ -41,7 +42,7 @@
 1.3. Выбери «Контент и покупки» → «Просмотреть».
 1.4. Нажми «Страна или регион».
   [⬅️ Назад | g:apple:0:0:] [Далее ➡️ | g:apple:2:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.apple.2 — гайд apple, шаг 3
@@ -53,7 +54,7 @@
 2.2. Выбери в списке «Казахстан».
 2.3. Согласись с условиями (кнопки «Продолжить», «Принять»).
   [⬅️ Назад | g:apple:1:0:] [Далее ➡️ | g:apple:3:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.apple.3 — гайд apple, шаг 4
@@ -72,7 +73,7 @@
 
 Нажми «Готово» в правом верхнем углу. Магазин теперь казахстанский.
   [⬅️ Назад | g:apple:2:0:] [Далее ➡️ | g:apple:4:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.apple.4 — гайд apple, шаг 5
@@ -85,7 +86,7 @@
 4.3. Установи приложение (значок — буква «A»).
 4.4. Дождись установки.
   [⬅️ Назад | g:apple:3:0:] [Далее ➡️ | g:apple:5:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 - delete #1
 ~ (пустой ответ)
 
@@ -100,7 +101,7 @@
 
 ✅ Приложение установлено — дальше настройки
   [⬅️ Назад | g:apple:4:0:] [📶 Подключение | g:connect_apple:0:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.android.0 — гайд android, шаг 1
@@ -114,7 +115,7 @@
 2. Найди <b>AmneziaVPN</b>.
 3. Нажми «Установить».
   [✅ Установил | g:connect:0:0:] [Нет Google Play ➡️ | g:android:1:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.android.1 — гайд android, шаг 2
@@ -131,7 +132,7 @@
 
 ✅ Приложение установлено — дальше настройки
   [⬅️ Назад | g:android:0:0:] [📶 Подключение | g:connect:0:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.windows.0 — гайд windows, шаг 1
@@ -142,7 +143,7 @@
 1. Открой в браузере: <a href="https://github.com/amnezia-vpn/amnezia-client/releases/latest">github.com/amnezia-vpn/amnezia-client/releases/latest</a>
 2. Пролистай до раздела <b>Assets</b>.
   [Далее ➡️ | g:windows:1:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.windows.1 — гайд windows, шаг 2
@@ -156,7 +157,7 @@
 
 ✅ Приложение установлено — дальше настройки
   [⬅️ Назад | g:windows:0:0:] [📶 Подключение | g:connect:0:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.mac.0 — гайд mac, шаг 1
@@ -168,7 +169,7 @@
 2. Пролистай до раздела <b>Assets</b>.
 3. Скачай файл, в названии которого есть <b>macos</b> (это .zip, внутри установщик .pkg).
   [Далее ➡️ | g:mac:1:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.mac.1 — гайд mac, шаг 2
@@ -183,7 +184,7 @@
 
 ✅ Приложение установлено — дальше настройки
   [⬅️ Назад | g:mac:0:0:] [📶 Подключение | g:connect:0:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.apple.back — гайд apple: «Назад» со скриншота на текст
@@ -194,56 +195,48 @@
 В российском App Store нужного приложения нет — временно переключим магазин на Казахстан.
 После установки можно будет вернуть обратно. Аккаунт и приложения не пострадают 👇
   [Далее ➡️ | g:apple:1:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 - delete #1
 ~ (пустой ответ)
 
 ### cl.guide.connect.0 — подключение, шаг 1: устройства
 > press g:connect:0:0:
 = edit #1
-📶 <b>Получаем настройки</b>
-
-Для подключения нужны настройки — у каждого устройства свои.
-Выбери устройство, которое настраиваешь, или добавь новое 👇
+<p>📶 <b>Получаем настройки</b></p>
+<p>Для подключения нужны настройки — у каждого устройства свои.<br>Выбери устройство, которое настраиваешь, или добавь новое 👇</p>
   [🔴 Телефон | d:gen_guide:1]
   [🔴 Ноутбук | d:gen_guide:2]
   [➕ Устройство | g:connect:-1:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.connect.0.none — подключение, шаг 1: устройств нет
 > press g:connect:0:0:
 = edit #1
-📶 <b>Получаем настройки</b>
-
-Для подключения нужны настройки — у каждого устройства свои.
-Сначала добавь устройство 👇
+<p>📶 <b>Получаем настройки</b></p>
+<p>Для подключения нужны настройки — у каждого устройства свои.<br>Сначала добавь устройство 👇</p>
   [➕ Устройство | g:connect:-1:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.connect.0.full — подключение, шаг 1: лимит — без ➕
 > press g:connect:0:0:
 = edit #1
-📶 <b>Получаем настройки</b>
-
-Для подключения нужны настройки — у каждого устройства свои.
-Выбери устройство, которое настраиваешь 👇
+<p>📶 <b>Получаем настройки</b></p>
+<p>Для подключения нужны настройки — у каждого устройства свои.<br>Выбери устройство, которое настраиваешь 👇</p>
   [🔴 Телефон | d:gen_guide:1]
   [🔴 Ноутбук | d:gen_guide:2]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.connect_apple.0 — подключение Apple, шаг 1
 > press g:connect_apple:0:0:
 = edit #1
-📶 <b>Получаем настройки</b>
-
-Для подключения нужны настройки — у каждого устройства свои.
-Выбери устройство, которое настраиваешь, или добавь новое 👇
+<p>📶 <b>Получаем настройки</b></p>
+<p>Для подключения нужны настройки — у каждого устройства свои.<br>Выбери устройство, которое настраиваешь, или добавь новое 👇</p>
   [🔴 Телефон | d:gen_guide:1]
   [➕ Устройство | g:connect_apple:-1:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.connect.pick — подключение: выбрано устройство — способ
@@ -255,7 +248,7 @@
 Открой AmneziaVPN и вставь ссылку/файл или отсканируй QR-код
   [🔗 Ссылка | g:connect:1:1:link] [🔳 QR | g:connect:1:1:qr] [📄 Файл | g:connect:1:1:file]
   [⬅️ Назад | g:connect:0:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 - delete #1
 ~ (пустой ответ)
 
@@ -263,9 +256,9 @@
 > press g:connect:1:1:link
 - delete #1
 + send #2
-<code>vpn://AAAHLHjanVXtTtswFH2VKn8pbT5aiirxo1CmGDZaFDGkNSgyiVMyUifETimrKu1V9gqT9h7sjeavOExmEqxp4ptzjk98net4a8UFpjDDqCLWuLPYWvBxyYKtdRazxrK6HetsleE2hpsmDhwduTrydDRoIl_rfK3ztc7XOqB1QOuA1oFWN2yiHBIasQTSjI_Z2oa4w34hG3vI7kMrtLoaYkm8AsKNAQaOCbkm5JnQwIB808s3vXzTyze9gOkFTC9geoFXvIYGBPO8eERJlJWEcwuJS87uiaNva73Ex2MOSeRGO8V5hjAFiXzE8fIjHpFZmVwU6Zf6egqW04fN5Tx42Niz4GvRH13TiftEhrP89OjFcKQJG410cezeYc_puaairLJ1dI-epC7f4LyIp_f0ar13l06v6vPa_bw3S08-9A8mAz-G-ac0GD0S7NmvPK2sb1ur_x24KEdpsQCYoiqFMboJQzxJkgoR0jnqNNn0PZfh04uAYz1xdFnAJ9thxJylBik6R0-Mf1dmIT6LWR_esrpvIriRUeCo1lWtp9qBbH3F-4r3Fe8rHigeKB4oHjT8ULbsv5gjVPHk5_VtnsUylcnl6fEbzyMxDYjcwQolqvcSnLzx5L0nsq7BnE-8LuRuR9RuiE9xUhYZpowc8_s5-xBmhLJqOEeohHm2Roxyh_vekGfUvue7gtALuELGQlrRWtWsNzp4gZfamdUYKiPhLZXS_oW0qChn7BYh921lvmsGWleCqjWq_i7yd70KttJ3_LPLh8e_t7a4qQpaxEUerXl-hdgpXE6Q-hYjGkFZ9RxWZS-60Qpiwo0iYcDpOimtHaP0jsRBuMLoWwb32bbkWrsbRicohXVOT_6pEhoSV1lJ1Xiefzz_-v39-Se_dhwhwETsNmrVKciVkFh_HGresdhvdn8AmVz_sw</code>
+<code>vpn://AAAHLHjanVXtTtswFH2VKr9Lm4-mjEr8KKVaDBIq7UBjDYpM4paI1AmxU1qqSnuVvcKkvQd7o_krDpOZBGua-Oac4xNf5zreWXGOKUwxKok1aM13FnxasmBnncWssax2yzpbpbiJ4aaOZ46OXB15OurVUaB1gdYFWhdoHdA6oHVA60Cj8-sog4RGLIFFysds7ULcYr-QjT1k96EVWm0NsSTeAOHGAGeOCbkm5JlQz4AC0yswvQLTKzC9gOkFTC9geoE3vHwDglmWP6EkSgvCubnEJWd3xNG1tV7igwGHJHKrneIsRZiCRD4CPx5uTp8X1fJiFJz20WOO_GU1GW2O6LR3GXxdr6f2eXo5sscn9vGr4UgTNhrp4tidTx2n45qKokzX0QPaSt3V9dbtpt50uY39x9Wo8LpHw5vsc_fb9Mrpb_pfyNNwARc318PxzRtPK6q7xup_By7KUVrMAaaoXMAY3YYhHiZJiQhpHbfqbLqey_DTixnHOuJos4BPtsOICUsNUnSOtoz_UGYhPotZH96yuq8juJHRzFGtq1pPtT3ZBooPFB8oPlA8UDxQPFA8qHlftuw_nyBU8uQn1V2WxjKV4eX45J3nsZgGRO5hiRLVewlG7zx576GsazDhE68Lud0StRviMU6KPMWUkQN-P2EfwpRQVg3nCBUwS9eIUa5_4Pk8o-Y93-eEXsAVMhbSilaqZr3D_iu80M6sxlARCW-plPavpHlJOWM3CHloKvNDM9C4ElSuUfl3kX_oVbCVvuefXT48_r21xU2Z0zzOs2jN88vFTuFyglR3GNEIyqrnsCp70Y2WEBNuFAkDTldJYe0ZpXckDsIVRs8pPGDbkmvtbxmdoAWsMjr6p0poSFymBVXjefnx8uv395ef_NpyhAATsduoVacgV0Ji_XGofsdiv9n_AYLg_Xs</code>
 
-☝️ Ссылка для устройства «Телефон» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
+☝️ Ссылка для устройства «Телефон» — скопируй и вставь в AmneziaVPN
 ~ (пустой ответ)
 + send #3
 📶 <b>Подключаемся</b>
@@ -275,7 +268,7 @@
 
 Работает — значит всё готово! 🎉
   [⬅️ Назад | g:connect:1:1:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 
 ### cl.guide.connect.file — подключение: файл и шаг «Подключаемся»
 > press g:connect:1:1:file
@@ -291,7 +284,7 @@
 
 Работает — значит всё готово! 🎉
   [⬅️ Назад | g:connect:1:1:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 
 ### cl.guide.connect_apple.qr — подключение Apple: QR и шаг со шторкой
 > press g:connect_apple:1:1:qr
@@ -308,7 +301,7 @@
 Работает — значит всё готово! 🎉
   [⬅️ Назад | g:connect_apple:1:1:]
   [🎛 VPN в шторку | g:toggle:0:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 
 ### cl.guide.connect.back — подключение: «Назад» к способу
 > press g:connect:1:1:
@@ -319,16 +312,16 @@
 Открой AmneziaVPN и вставь ссылку/файл или отсканируй QR-код
   [🔗 Ссылка | g:connect:1:1:link] [🔳 QR | g:connect:1:1:qr] [📄 Файл | g:connect:1:1:file]
   [⬅️ Назад | g:connect:0:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.add — подключение: ➕ имя
 > press g:connect:-1:0:
 = edit #1
-➕ <b>Новое устройство</b> · 1 из 3
-
-Как назвать? Например: «iPhone»
-  [✖️ Отмена | x:guide:0]
+══ над слоем: 📶 Получаем настройки
+<p>➕ <b>Новое устройство</b> · 1 из 3</p>
+<p>Как назвать? Например: «iPhone»</p>
+<tg-button-row><tg-button type="callback_data" data="x:guide:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### cl.guide.add.full — подключение: ➕ при лимите — отказ
@@ -338,34 +331,34 @@
 ### cl.guide.add.done — подключение: ➕ создано — способ
 > text «Айпад»
 - delete #2
-- delete #1
-+ send #3
-✅ Устройство «Айпад» создано
-+ send #4
+= edit #1
 📶 <b>Настраиваем устройство «Айпад»</b>
 
 Настраиваешь устройство, с которого пишешь — нужна 🔗 ссылка, другое устройство — 🔳 QR, можно и 📄 файлом.
 Открой AmneziaVPN и вставь ссылку/файл или отсканируй QR-код
   [🔗 Ссылка | g:connect:1:2:link] [🔳 QR | g:connect:1:2:qr] [📄 Файл | g:connect:1:2:file]
   [⬅️ Назад | g:connect:0:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 
 ### cl.guide.add.empty — подключение: ➕ имя пустое
 > text «   »
-+ send #3
-⚠️ Имя пустое — пришли ещё раз
+- delete #2
+= edit #1
+══ над слоем: 📶 Получаем настройки
+<p>⚠️ Имя пустое — пришли ещё раз</p>
+<p>➕ <b>Новое устройство</b> · 1 из 3</p>
+<p>Как назвать? Например: «iPhone»</p>
+<tg-button-row><tg-button type="callback_data" data="x:guide:0">✖️ Отмена</tg-button></tg-button-row>
 
 ### cl.guide.add.cancel — подключение: ➕ «✖️ Отмена» — тот же шаг
 > press x:guide:1
 ~ (пустой ответ)
 = edit #1
-📶 <b>Получаем настройки</b>
-
-Для подключения нужны настройки — у каждого устройства свои.
-Выбери устройство, которое настраиваешь, или добавь новое 👇
+<p>📶 <b>Получаем настройки</b></p>
+<p>Для подключения нужны настройки — у каждого устройства свои.<br>Выбери устройство, которое настраиваешь, или добавь новое 👇</p>
   [🔴 Телефон | d:gen_guide:1]
   [➕ Устройство | g:connect_apple:-1:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 
 ### cl.guide.toggle.0 — шторка, шаг 1
 > press g:toggle:0:0:
@@ -378,7 +371,7 @@
 2. Нажми «+» в левом верхнем углу.
 3. Нажми «Добавить элемент управления».
   [Далее ➡️ | g:toggle:1:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.toggle.1 — шторка, шаг 2
@@ -392,10 +385,35 @@
 
 Теперь VPN включается одним касанием из шторки 🎉
   [⬅️ Назад | g:toggle:0:0:]
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.guide.connect.link.menu — подключение: «⬅️ В меню» после выдачи — ключ убран
+> press m:main
+~ (пустой ответ)
+- delete #2
+= edit #1
+<h3>👋 <b>Вася</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>📊 Потребление</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>📱 Устройства</td><td align="right"><tg-button type="callback_data" style="link" data="m:devices">1 из 3</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:gen_link">🔗 Ссылка</tg-button><tg-button type="callback_data" data="m:gen_qr">🔳 QR</tg-button><tg-button type="callback_data" data="m:gen_file">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [💳 Подписка | m:info] [📱 | m:devices]
+
+### cl.help.below — ❓ Как подключить из-под ключа — ниже него, ключ без кнопок
+> press h:below
++ send #2
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Как подключить</b></p>
+<p>❓ <b>Как подключить</b> — какое у тебя устройство?</p>
+<tg-button-row><tg-button type="callback_data" data="h:apple">🍎 iPhone / iPad</tg-button><tg-button type="callback_data" data="h:android">🤖 Android</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="h:windows">🪟 Windows</tg-button><tg-button type="callback_data" data="h:mac">🍏 Mac</tg-button></tg-button-row>
+  [•🏠 | m:main] [💳 Подписка | m:info] [📱 | m:devices]
+- markup off #1
+~ (пустой ответ)
+
+### cl.help.below.menu — выход из гайда, открытого из-под ключа, — ключ убран
 > press m:main
 ~ (пустой ответ)
 - delete #2

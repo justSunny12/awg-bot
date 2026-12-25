@@ -57,10 +57,10 @@
 > press m:gen_link
 - delete #1
 + send #2
-<code>vpn://RFVNTVktQ09ORklH</code>
+<code>vpn://AAAHLHjanVXrbpswGH2ViL9LUy6hqyL1R6_CydLSRtXUhSpywGlQiKHYJGmjSHuVvcKkvUf3RvMN08md1C4E_HHO8cGf-Yy3VpxjClOMSmL1WuOtBdcPLNha_Zg1ltVuWf1lipsYbup45OjI1ZGno24dBVoXaF2gdYHWAa0DWge0DjQ6v44ySOiEJTBL-ZitbYRb7BexsUfsPrIiq60hlsQbINwY4MgxIdeEPBPqGlBgegWmV2B6BaYXML2A6QVML_CGl29AMMvyNUomaUE4N5a45OyOOPZtrZd4r8chidxrpzhLEaYgkY_4VAyHcORfuYdhNZzOLj7bJbk5OLmb33iP4d3587fy-kt21XfvLvKjV8ORJmw00sWxO4cdp-OaiqJMV5MFepK66aI4C3MXoXzgL8CwOL1cr29vlxfpvE83t1_tag4HJ8TZf-xev_G0opo2Vv87cFGO0mIMMEXlDMboPorwcZKUiJDWUavOZt9zGX52OeJYRxxtFvDJdhgRstQgRQP0xPgPZRbhfsz68JbVfR3BjYxGjmpd1Xqq7co2UHyg-EDxgeKB4oHigeJBzfuyZf9xiFDJkw-raZbGMpXj6_OTd55HYhoQmcMSJar3Azh958l7H8u6BiGfeF3I7Zao3Qif46TIU0wZ2eP3IfsQpoSyahggVMAsXSFGuf6e5_OMmvc8zwm9hEtkLKQlrVTNep8PXuGFdmY1hoqJ8JZKaf9KmpeUM3aDkEVTmR-agcaVoHKFyr-L_EOvgq30Hf_s8uHx760tbsqc5nGeTVY8v1zsFC4nSDXFiE6grHoOq7IX3WgJMeFGE2HA6SoprB2j9I7EQbjE6DmFe2xbcq3dPaMTNINVRk__qRIaEpdpQdV4Xn68_Pr9_eUnv7YcIcBE7DZq1SnIlZBYfxyq37HYb3Z_AKGT_nc</code>
 
-☝️ Ссылка для устройства «iPhone» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
-  [⬅️ В меню | m:main]
+☝️ Ссылка для устройства «iPhone» — скопируй и вставь в AmneziaVPN
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### adm.gen.qr — QR устройства
@@ -68,7 +68,7 @@
 - delete #1
 + animation #2
 🔳 QR для устройства «iPhone» — в AmneziaVPN «＋» → «Создать из QR-кода» и наведи камеру на этот код
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### adm.gen.file — файл устройства профиля
@@ -76,7 +76,7 @@
 - delete #1
 + document #2
 📄 Файл для устройства «Телефон» — открой его в AmneziaVPN
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### adm.gen.unmanaged — выдача пиру без ключа
@@ -215,10 +215,10 @@
 > press d:gen_link:3
 - delete #1
 + send #2
-<code>vpn://RFVNTVktQ09ORklH</code>
+<code>vpn://AAAHLHjanVXrbpswGH0VxO80CSTpJVJ_0Mtkt1VHFWlVFSrkgtOgEkOwSZNGkfYqe4VJe4_ujeYbppM7qV0I-OOc44M_8xlv3aQgDGUEV9QdO9Oti54febB1LxLeuG7HcS8WGWljtG7iiWci30QDEw2bCBgdMDpgdMDooNFBo4NGB1vdqIlyRFnME5hlYszuNiIO_0V87BG_j9zI7RiIJ_EOiNYWOPFsyLehgQ0NLQjYXsD2ArYXsL2g7QVtL2h7wXe8RhaE8rx4xmmclVRwU4Urrt-VR69v9AofjwWkkHvjlOQZJgym6hFFsDlZrCZHvcN5QJdfD-5urpdzLy9v08ejfInWV3gSIjirAOgfvxmOMuGjUS5ev3vY9bpDW1FW2Sp-whul6x0uvn3x64l3t__yHHxF-Gx5herT8i7D_u0MhfUVnh0cbYIRhO88rawfWqv_HbgsR2UxhYThaoYSfB9FJEjTClPqHDtNNr2Bz_Gz64nAuvLo8EBMtseJkKeGGL7EG85_KrOIXCS8j2h53TcRWqto4unW1-1At0PVAs0DzQPNA81DzUPNQ83Dhh-plv-nIcaVSD6sH_IsUakEN-cnHzyP5TRgOkcVTnXvR3j6wVP0DlRdw1BMvCnkjiNrNyLnJC2LjDBOjsV9yD-EGWW8Gi4xLlGerTCn_NHeYCQyat_zvKDsGi2wtZAWrNY1OzjYf4OXxpnXGC5j6a2Uyv6NtKiYYPotQp_ayvzUDLSuFFcrXP1d5J96FXyl78RnVwxPfG_78qYqWJEUebwS-RVyp_AFQesHglmMVNULWJe97MYqRKgwiqWBoOu0dHecMjuSANGC4JcM7fFtyXd395xO8QzVOTv9p0pqaFJlJdPjef3x-uv399ef4up4UkCo3G30qtOQryC5_gTUvGO53-z-AAtY_xk</code>
 
-☝️ Ссылка для устройства «Телефон» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
-  [⬅️ В меню | m:main]
+☝️ Ссылка для устройства «Телефон» — скопируй и вставь в AmneziaVPN
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### adm.online — онлайн

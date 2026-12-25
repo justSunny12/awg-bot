@@ -191,7 +191,7 @@ async def test_a_code_not_issued_shows_the_card_of_the_new_device(refusal, sockd
         await press(s, dp, preset(10))
         assert 11 in w.devices and len(w.calls("people", "device_limited")) == 1
         assert answers(s) == [(toast_cap(errors.said("timeout")), True)] and sent(s) == []
-        assert card.INVITED not in edits(s)[0] and "mom" in edits(s)[0], "карточка нового устройства, а не главная"
+        assert terms.INVITED not in edits(s)[0] and "mom" in edits(s)[0], "карточка нового устройства, а не главная"
 
 
 async def test_a_new_device_of_a_closed_profile_is_not_handed_over_and_the_card_says_so(sockdir):

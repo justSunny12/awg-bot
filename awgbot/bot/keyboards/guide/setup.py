@@ -14,7 +14,7 @@ def setup_kb(device: int, variant: str, *, guest: bool) -> InlineKeyboardMarkup:
     return ui.rows([(label, GuideCB(guide=variant, step=1, dev=device, kind=kind))
                     for label, kind in ((words.LINK, "link"), (words.QR, "qr"), (words.FILE, "file"))],
                    ui.back(GuideCB(guide=variant, step=0)),
-                   route.to_menu(guest))
+                   route.home(guest))
 
 
 __all__ = ["setup_kb"]

@@ -22,10 +22,6 @@ def lent(holder: str) -> str:
     return f"передано: {_e(holder)}"
 
 
-def of(owner: str) -> str:
-    return f"от профиля {_e(owner)}"
-
-
 def mine(steps: Sequence[Step], rows: Iterable[tuple[str, str]], turns: str, *, used: int, limit: int, full: bool,
          page: tuple[int, int], add: str) -> str:
     """Свои, переданные другу и полученные от друга — одной таблицей; в пути — свои места: «2 из 3», без предела — «2»."""
@@ -43,4 +39,4 @@ def guest(steps: Sequence[Step], rows: Iterable[tuple[str, str]], turns: str, *,
                     rich.facts(rows), turns])
 
 
-__all__ = ["NOTHING", "guest", "lent", "mine", "of"]
+__all__ = ["NOTHING", "guest", "lent", "mine"]

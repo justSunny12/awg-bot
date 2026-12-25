@@ -7,7 +7,7 @@
 а человеку это одно и то же (`gone`, `refused`).
 
 Под выдачу (`stock`) — устройства профиля без стоящих в слотах шлюзов (их конфиг едет только в конфигурации шлюза) и
-переданные человеку. Ряды выбора (`rows`) — свои, следом переданные; значок — по причинам закрытия, видимым владельцу
+без переданных другу (настройки им берёт держатель) и переданные человеку. Ряды выбора (`rows`) — свои, следом переданные; значок — по причинам закрытия, видимым владельцу
 (`DeviceClosure.shown`): выбор — экран выдачи, и тихая блокировка администратором значка на нём не даёт и ему самому.
 """
 from __future__ import annotations
@@ -77,9 +77,10 @@ class Stock:
 
 
 async def stock(link: Link, who: Who, *, held: bool = True) -> Stock:
-    """Что человек может получить: свои устройства без шлюзов и, с `held`, переданные ему. Чего у него по ответу входа
+    """Что человек может получить: свои устройства без шлюзов и отданных другу и, с `held`, переданные ему. Чего у него по ответу входа
     нет, о том агент не спрашивается."""
-    own = [] if who.profile is None else [d for d in await reads.devices_all(link, int(who.profile)) if not d.gateway]
+    own = [] if who.profile is None else [d for d in await reads.devices_all(link, int(who.profile))
+                                            if not d.gateway and d.holder is None]
     lent: list[Held] = []
     if held and who.held and who.holder is not None:
         lent = await link.of(devices_api.Api, "devices").held(int(who.holder))

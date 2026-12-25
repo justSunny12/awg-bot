@@ -37,7 +37,7 @@ def test_the_texts_fit_telegram():
         for step, said in enumerate(texts):
             cap = 1024 if (guide, step) in steps.IMAGES else 4096
             assert utf16_len(said) <= cap, (guide, step)
-    for said in (help.HEAD, connected.TEXT, setup.text("x" * 64),
+    for said in (help.ASK, connected.TEXT, setup.text("x" * 64),
                  pick.text(guest=False, has_devices=True, can_add=True)):
         assert utf16_len(said) <= 4096
 

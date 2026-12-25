@@ -15,6 +15,7 @@ from collections.abc import Callable, Collection, Mapping
 
 from aiogram.types import InlineKeyboardMarkup
 
+from awgbot.render import bar
 from awgbot.render.textfmt import rich
 from tests5.bot.screens.kit import view
 from tests5.bot.screens.kit.tape import Record
@@ -148,8 +149,8 @@ def _layout(where: str, markup: InlineKeyboardMarkup, allowed_long: set[str]) ->
         for b in row:
             if b.text in CANCELS and getattr(b, "style", None) is not None:
                 out.append(f"{where}: «{b.text}» красная")
-            if "🏠" in b.text:
-                out.append(f"{where}: «🏠» на кнопке «{b.text}» — для возврата «⬅️ В меню»")
+            if "🏠" in b.text and b.text != bar.EXIT:
+                out.append(f"{where}: «🏠» на кнопке «{b.text}» — выход зовётся «{bar.EXIT}»")
             if (b.text.startswith(("🟢", "🔴")) and b.text not in CIRCLE_ACTIONS
                     and not (b.callback_data or "").startswith(CIRCLE_OK_PREFIXES)):
                 out.append(f"{where}: кружок вместо ✅/☑️ на кнопке «{b.text}»")

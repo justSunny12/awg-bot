@@ -47,8 +47,8 @@ from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import BOUND_ELSEWHERE, HAS_ACCESS, Claimed, Code
 from awgbot.bot import errors, reads, show, tidy
 from awgbot.bot.agent import Link
-from awgbot.bot.keyboards import client as client_kb
 from awgbot.bot.keyboards import common as common_kb
+from awgbot.bot.keyboards.guide import help as help_kb
 from awgbot.bot.middleware import CLIENT, INVITED, Gate, route
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
@@ -215,14 +215,14 @@ async def _stranger(message: Message, code: str, show_main: ShowMain, *, link: L
     bot, db, place = _bot_of(message), data["db"], Place.of(message)
     if claimed.purpose == "profile":
         data["gate"].forget(data["actor"])
-        await show.send_menu_to(bot, db, place, words.ACTIVATION_OK_HELP, client_kb.help_menu(initial=True))
+        await show.send_menu_to(bot, db, place, words.ACTIVATION_OK_HELP, help_kb.initial_kb(guest=False))
         return claimed
     if claimed.purpose == "holder" and claimed.target is not None:
         data["gate"].forget(data["actor"])
         # цель кода передачи — устройство: его имя приветствие и называет
         device = await link.of(devices_api.Api, "devices").get(claimed.target)
         await show.send_menu_to(bot, db, place, holder_words.greeting(device.name),
-                                client_kb.help_menu(initial=True, guest=True))
+                                help_kb.initial_kb(guest=True))
         return claimed
     await _main_of(message, show_main, await _anew(link, data["gate"], data["actor"]), link=link, **data)
     return claimed

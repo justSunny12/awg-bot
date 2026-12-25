@@ -1,6 +1,7 @@
 """new.py — «➕ Устройство» пользователя: имя себе или другу; себе — «✅ Устройство создано» с рядом выдачи, другу —
-предел трафика пресетами или своим числом, затем заведение с пределом и приглашение другу. Шаги — слоями над экраном,
-откуда начали (главная или список): негодный ввод — тот же слой с причиной, «Отмена» — этот экран без слоя.
+предел трафика пресетами или своим числом, затем заведение с пределом. Шаги — слоями над экраном, откуда начали
+(главная или список): негодный ввод — тот же слой с причиной, «Отмена» — этот экран без слоя; он же остаётся после
+заведения другу, приглашение — под ним.
 
 Добавление — диалог (метка — вид): открывает его «➕ Устройство», если место есть, иначе всплывашка «удали N».
 Переключатель «для кого» меняет память диалога; без открытого диалога (кнопка прежнего сообщения) — добавление
@@ -187,11 +188,9 @@ async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContex
         target = (common.LIST, 0) if d is None else (common.CARD, int(d.id))
         await outcome.done_here(cb, db, target, data, fail=refused, state=state, who=who, link=link)
         return
-    pressed = cb.message
-    await show.drop_message(cb, db)
-    if isinstance(pressed, Message):
-        await common.invite(pressed, db, port, called, issued)
-    await cb.answer()
+    await outcome.done_here(cb, db, (back, 0), data, state=state, who=who, link=link)
+    if isinstance(cb.message, Message):
+        await common.invite(cb.message, db, port, called, issued)
 
 
 async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link: Link, port: Any = None,
@@ -220,7 +219,7 @@ async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link:
         back = {"ctx_kind": common.LIST} if d is None else {"ctx_kind": common.CARD, "ctx_ref": int(d.id)}
         await show.back_to_context(message, db, back, fail=refused, state=state, **ctx)
         return
-    await _clean(message, db)
+    await show.back_to_context(message, db, memo, state=state, **ctx)
     await common.invite(message, db, port, called, issued)
 
 

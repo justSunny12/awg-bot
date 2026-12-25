@@ -10,13 +10,12 @@ from typing import Final
 
 from awgbot.agent.access.model import Who
 from awgbot.agent.devices.model import Device
-from awgbot.bot.callbacks import DeviceCB
 from awgbot.bot.devices import issue
 from awgbot.bot.keyboards.guide import route
 from awgbot.bot.middleware import INVITED
-from awgbot.render.guide import terms
 from awgbot.render.textfmt.atoms import Toast
 
+DEVICES: Final = "devices"                          # вид реестра: «📱 Устройства» пользователя
 VIEW: Final = "guide"                               # вид реестра выбора; `ref` — вариант подключения
 NOT_FOUND: Final = Toast.no_device                  # устройства из кнопки нет или оно не смотрящего
 
@@ -33,9 +32,7 @@ def mine(d: Device, who: Who, held: bool) -> bool:
 
 
 def way(who: Who, held: bool) -> issue.Way:
-    return issue.Way(button=lambda _action, device: DeviceCB(action=route.PICK, device_id=device),
-                     menu=route.menu(held), nothing=terms.NONE_HELD if held else Toast.add_device_first,
-                     held=held, finisher=None, mine=lambda d: mine(d, who, held))
+    return issue.Way(menu=route.menu(held), held=held, mine=lambda d: mine(d, who, held))
 
 
-__all__ = ["NOT_FOUND", "VIEW", "guest", "mine", "way"]
+__all__ = ["DEVICES", "NOT_FOUND", "VIEW", "guest", "mine", "way"]

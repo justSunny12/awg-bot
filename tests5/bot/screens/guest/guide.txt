@@ -1,10 +1,11 @@
 ### gst.help — ❓ Как подключить
 > press fr:help:0
 = edit #1
-❓ <b>Как подключить</b> — какое у тебя устройство?
-  [🍎 iPhone / iPad | h:apple] [🤖 Android | h:android]
-  [🪟 Windows | h:windows] [🍏 Mac | h:mac]
-  [⬅️ В меню | fr:refresh:0]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <b>Как подключить</b></p>
+<p>❓ <b>Как подключить</b> — какое у тебя устройство?</p>
+<tg-button-row><tg-button type="callback_data" data="h:apple">🍎 iPhone / iPad</tg-button><tg-button type="callback_data" data="h:android">🤖 Android</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="h:windows">🪟 Windows</tg-button><tg-button type="callback_data" data="h:mac">🍏 Mac</tg-button></tg-button-row>
+  [•🏠 | fr:refresh:0] [📱 Устройства | fr:list:0]
 ~ (пустой ответ)
 
 ### gst.guide.android.0 — гайд Android у гостя, шаг 1
@@ -18,7 +19,7 @@
 2. Найди <b>AmneziaVPN</b>.
 3. Нажми «Установить».
   [✅ Установил | g:connect:0:0:] [Нет Google Play ➡️ | g:android:1:0:]
-  [⬅️ В меню | fr:refresh:0]
+  [🏠 Главная | fr:refresh:0]
 ~ (пустой ответ)
 
 ### gst.guide.android.1 — гайд Android у гостя, последний шаг
@@ -35,7 +36,7 @@
 
 ✅ Приложение установлено — дальше настройки
   [⬅️ Назад | g:android:0:0:] [📶 Подключение | g:connect:0:0:]
-  [⬅️ В меню | fr:refresh:0]
+  [🏠 Главная | fr:refresh:0]
 ~ (пустой ответ)
 
 ### gst.guide.apple.0 — гайд Apple у гостя, шаг 1 (скриншот)
@@ -46,29 +47,25 @@
 В российском App Store нужного приложения нет — временно переключим магазин на Казахстан.
 После установки можно будет вернуть обратно. Аккаунт и приложения не пострадают 👇
   [Далее ➡️ | g:apple:1:0:]
-  [⬅️ В меню | fr:refresh:0]
+  [🏠 Главная | fr:refresh:0]
 ~ (пустой ответ)
 
 ### gst.guide.connect.0 — подключение у гостя: устройства без ➕
 > press g:connect:0:0:
 = edit #1
-📶 <b>Получаем настройки</b>
-
-Для подключения нужны настройки — у каждого устройства свои.
-Выбери устройство, которое настраиваешь 👇
+<p>📶 <b>Получаем настройки</b></p>
+<p>Для подключения нужны настройки — у каждого устройства свои.<br>Выбери устройство, которое настраиваешь 👇</p>
   [🔴 Телефон Артёма | d:gen_guide:1]
   [🔴 Ноутбук Артёма | d:gen_guide:2]
-  [⬅️ В меню | fr:refresh:0]
+  [🏠 Главная | fr:refresh:0]
 ~ (пустой ответ)
 
 ### gst.guide.connect.0.none — подключение у гостя без устройств
 > press g:connect:0:0:
 = edit #1
-📶 <b>Получаем настройки</b>
-
-Для подключения нужны настройки — у каждого устройства свои.
-Устройств нет — попроси у друга новое приглашение
-  [⬅️ В меню | fr:refresh:0]
+<p>📶 <b>Получаем настройки</b></p>
+<p>Для подключения нужны настройки — у каждого устройства свои.<br>Устройств нет — попроси у друга новое приглашение</p>
+  [🏠 Главная | fr:refresh:0]
 ~ (пустой ответ)
 
 ### gst.guide.connect.pick — подключение у гостя: способ
@@ -80,7 +77,7 @@
 Открой AmneziaVPN и вставь ссылку/файл или отсканируй QR-код
   [🔗 Ссылка | g:connect:1:2:link] [🔳 QR | g:connect:1:2:qr] [📄 Файл | g:connect:1:2:file]
   [⬅️ Назад | g:connect:0:0:]
-  [⬅️ В меню | fr:refresh:0]
+  [🏠 Главная | fr:refresh:0]
 - delete #1
 ~ (пустой ответ)
 
@@ -88,9 +85,9 @@
 > press g:connect:1:1:link
 - delete #1
 + send #2
-<code>vpn://AAAHLHjanVXrTtswGH2VKH9XSpO0UCrxo-1gNiDWiwBtDYpMYiAjdULs9EJVaa-yV5i092BvNN_qMplJsKaJv5xzfOLP-Ryv3DgnDKUEl9TtOJOVi-Z3PFi5JzFvXLfmuCfTlGxjtNjEY89EvokCEzU3ETA6YHTA6IDRQaODRgeNDm51rU2UIcoinsBtKsbsrkLi8F_Ixx7y-9AN3ZqBeBKvgGhhgWPPhnwbCmyoaUHA9gK2F7C9gO0FbS9oe0HbC77i1bIglGX5HCdRWlDBTRSuuEZdHrsNo1d4pyMghVwbpzhLMWEwUY_49uXRT4ftg-Dscr8_n-_dt3o9-LkJk_HiOB9OB6OLUbt3TI-7F_DwxXCUCR-NcvEa9Xbdq_u2oijTWfSAl0r3BB_3U5BcIe_ya98fjkYMfOpWH84o8BePAdwL-k8HvdPlw1W7-8rTiupma_W_A5flqCwmkDBc3qIYX4ch6SZJiSl1Dp1NNruBz_GP52OB1eVR44GYbI8TA54aYvgULzn_rsxCchLzPqLldb-J0EJFY0-3vm4D3TZVCzQPNA80DzQPNQ81DzUPN3xLtfw_GWBciuQH1U2WxiqV7vCo98bzUE4DpveoxInufQf7bzxF766qazgQE28KuebI2g3JEUmKPCWMkx1xP-AfwpQyXg2nGBcoS2eYU35rJ2iJjLbv-T6n7BxNsbWQpqzSNRvs773AC-PMawwXkfRWSmX_QpqXTDCNLUIftpX5rhnYulJcznD5d5G_61Xwlb4Wn10xPPG9bcibMmd5nGfRTOSXy53CFwStbghmEVJVL2Bd9rIbKxGhwiiSBoKuksJdc8rsSAJEU4KfUrTDtyXfXV9zOsG3qMpY_58qqaFxmRZMj-f5x_Ov39-ff4qr40kBoXK30atOQ76C5PoT0OYdy_1m_QeX4fsp</code>
+<code>vpn://AAAHLHjanVXrTtswGH2VKL9Lm1tZVYkfHbDFXEpYB4I1qHITt4SlTuS4F1ZV2qvsFSbtPdgbzbc4TGYSrGniL-ccn_hzPsdbOykwhRlGpLL71nhrw_WcBVv7JGGNbbcs-2SR4SaGmzoeuTrydOTrKKijUOtCrQu1LtQ6oHVA64DWgUbXraMcVnTCEphlfMz2NsYW-8Vs7DG7j-3YbmmIJfECCDcGOHJNyDMh34QCAwpNr9D0Ck2v0PQCphcwvYDpBV7w6hoQzPNijdJJVlacG0tcck5bHB1H6yXe73NIInfaKckzhClI5SNmH3pX--H5_Ax2itF-2et1Iu_iYxYM1_B0NoiGD0MUrOdnt4PL84Nnw5EmbDTSxXXavbbb9kxFSbLV5Ct6lLrcXdxvbsiZcz6C19dXWTkMbjHZfDr6PIXXXx4Cf53czC86KHHmLzytXE4bq_8duChHaTEGmCIygwm6i2M8SFOCqso6sOpsOr7H8KPhiGNtcbRYwCfbZUTEUoMUnaJHxr8psxifJKwPb1nd1xHcyGjkqtZTra_aQLah4kPFh4oPFQ8UDxQPFA9qvitb9h9HCBGefLSc5lkiUxlcHr9_5XkgpgFV95CgVPWeg8NXnrz3QNY1iPjE60JuWaJ2Y3yM07LIMGVkn99H7EOYVZRVwylCJcyzFWKU193zuzyj5j3fFxUdwgUyFtKCLlXN-u_2n-GldmY1hsqJ8JZKaf9MWhDKGadBqq9NZb5pBhrXCpEVIn8X-ZteBVvpO_7Z5cPj31tH3JCCFkmRT1Y8v0LsFB4nquUUIzqBsuo5rMpedKME4oobTYQBp5dpae8YpXckDsIFRt8yuMe2Jc_e3TE6RTO4zOnhP1VCUyUkK6kaz9OPp1-_vz_95FfLFQJcid1GrToFeRIS649D9TsW-83uD30j_YE</code>
 
-☝️ Ссылка для устройства «Телефон Артёма» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
+☝️ Ссылка для устройства «Телефон Артёма» — скопируй и вставь в AmneziaVPN
 ~ (пустой ответ)
 + send #3
 📶 <b>Подключаемся</b>
@@ -100,7 +97,7 @@
 
 Работает — значит всё готово! 🎉
   [⬅️ Назад | g:connect:1:1:]
-  [⬅️ В меню | fr:refresh:0]
+  [🏠 Главная | fr:refresh:0]
 
 ### gst.guide.connect.link.menu — подключение у гостя: «⬅️ В меню» после выдачи — ключ убран
 > press fr:refresh:0

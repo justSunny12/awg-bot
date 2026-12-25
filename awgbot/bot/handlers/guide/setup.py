@@ -1,6 +1,7 @@
 """setup.py — «📶 Настраиваем устройство» и выдача из него, за ней — «📶 Подключаемся».
 
-Выбор устройства: шаг — новым сообщением, список за ним уходит (кнопки списка не висят над ключом). Номер устройства — из
+Выбор устройства: шаг — новым сообщением, список за ним уходит (кнопки списка не висят над ключом), ключ, из-под
+которого открыли гайд, остаётся. Номер устройства — из
 кнопки: устройства уже нет или оно не того, кто смотрит, — «не найдено», сообщение на месте. «⬅️ Назад» с
 «Подключаемся» — тот же шаг на месте.
 
@@ -58,7 +59,7 @@ async def on_device(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContex
     await state.clear()
     bot, place, mid = show.origin(cb)
     # шаг — раньше удаления списка: сорвалась отправка — человек остаётся со списком
-    await show.send_menu_to(bot, db, place, *parts(d, route.CONNECT, guest=held), keep=mid)
+    await show.send_menu_to(bot, db, place, *parts(d, route.CONNECT, guest=held), keep=mid, same=True)
     await show.drop(bot, db, place.chat, mid)
     await cb.answer()
 

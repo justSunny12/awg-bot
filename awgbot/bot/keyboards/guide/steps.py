@@ -23,7 +23,7 @@ def step_kb(guide: str, step: int, *, guest: bool) -> InlineKeyboardMarkup:
     else:
         forward = []
     return ui.rows([ui.back(GuideCB(guide=guide, step=step - 1)) if step > 0 else None, *forward],
-                   route.to_menu(guest))
+                   route.home(guest))
 
 
 __all__ = ["step_kb"]

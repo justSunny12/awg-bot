@@ -18,7 +18,7 @@ from typing import AbstractSet, Final
 from awgbot.proto.types import Moment
 from awgbot.render import device_label, person
 from awgbot.render.blocks import device_reasons
-from awgbot.render.devices.terms import CLOSED, NO_OWNER, USED
+from awgbot.render.devices.terms import CLOSED, INVITED, NO_OWNER, USED
 from awgbot.render.panel.client import RF_BUTTON, RF_NAME
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import sub_line, updown_brief
@@ -35,7 +35,6 @@ TRAFFIC: Final = "✏️ Лимит трафика"
 LIMIT: Final = "лимит"
 RF_ON, RF_OFF = "включить", "выключить"
 PAUSED: Final = "⏸️ Заблокировано"
-INVITED: Final = "⏳ Приглашение другу"
 AGAIN: Final = "новое"
 
 UNBLOCKED: Final = "Разблокировано"
@@ -224,6 +223,6 @@ def admin(clock: Clock, f: AdminFacts) -> str:
                    f"{conn}\n📊 {_usage(f)}", rf) + (f"\n\n{extra}" if extra else ""))
 
 
-__all__ = ["AGAIN", "AdminFacts", "BY_ME", "Facts", "INVITED", "LIMIT", "MOVE", "NAME", "NOT_BLOCKED",
+__all__ = ["AGAIN", "AdminFacts", "BY_ME", "Facts", "LIMIT", "MOVE", "NAME", "NOT_BLOCKED",
            "PENDING_LINE", "RF_OFF", "RF_ON", "TRAFFIC", "UNBLOCKED", "UNBLOCKS_THEN", "UNMANAGED_ADMIN", "admin", "ago",
            "held", "lent", "own", "reason", "rf_said"]

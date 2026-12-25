@@ -25,7 +25,7 @@ def edited(db: Db, place: Place, message: int, sweep: bool) -> list[int]:
 
 
 def turn(db: Db, place: Place, message: int, *, live: bool = True, history: bool = True, keep: int | None = None,
-         held: int | None = None, gone: int | None = None) -> tuple[int | None, list[int]]:
+         held: int | None = None, gone: int | None = None, same: bool = False) -> tuple[int | None, list[int]]:
     """Новое сообщение `message` в чате одной транзакцией.
 
     `live` — оно живое меню (`history` — и в истории меню; без неё — выход под содержимым, его уберёт уборка
@@ -34,7 +34,8 @@ def turn(db: Db, place: Place, message: int, *, live: bool = True, history: bool
     без нового живого.
 
     Прежнее живое (кроме самого `message` и `gone`): выданное не позже его забрано с учёта, а если это не `keep`
-    (его вызывающий превратил в след сам), снят и его собственный учёт. Ответ — (прежнее живое, номера забранного
+    (его вызывающий превратил в след сам), снят и его собственный учёт. `same` — новое сообщение продолжает тот же
+    экран (гайд): выданное, и само прежнее, если выдано им, остаётся на учёте до следующего экрана. Ответ — (прежнее живое, номера забранного
     выданного кроме прежнего); без `live` прежнее не трогается — (None, [])."""
     chat = place.chat
     with db.tx() as cur:
@@ -49,7 +50,10 @@ def turn(db: Db, place: Place, message: int, *, live: bool = True, history: bool
                 nav.point(cur, chat, message)
             if history:
                 nav.remember(cur, chat, message)
-            if prev is not None and prev != message:
+            if prev is not None and prev != message and same:
+                if prev != keep:
+                    content.forget(cur, chat, prev)
+            elif prev is not None and prev != message:
                 keys = content.release(cur, chat, prev) if prev != keep else \
                     [k for k in content.take(cur, chat, prev) if k != prev]
         if held is not None:

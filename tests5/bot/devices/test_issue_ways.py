@@ -1,6 +1,6 @@
 """Выдача настроек пользователю и гостю (`bot/devices/issue.py`, `bot/devices/read.py`) — та же, что у администратора,
-кнопками раздела: под выдачу идут свои и переданные (гостю — только переданные), в выборе — свои, следом переданные, со
-значком по причинам, видимым человеку; чего у человека по ответу входа нет, о том агент не спрашивается; без выхода —
+кнопками раздела: под выдачу идут свои и переданные (гостю — только переданные), выбор и экран устройства без
+ключа — раздела; чего у человека по ответу входа нет, о том агент не спрашивается; без выхода —
 содержимое без кнопок, и раздел узнаёт, что выдача была; чужое устройство — «не найдено», а не «кнопка устарела».
 
 Цена ошибки: гость не получает настройки переданного или видит чужое; ключ, выданный внутри гайда, становится живым
@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -15,17 +16,13 @@ from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 
-from awgbot.agent.blocks.model import DeviceClosure
 from awgbot.bot import routers, ui
 from awgbot.bot.callbacks import FriendCB, Menu
 from awgbot.bot.devices import issue
 from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav
-from awgbot.proto.frame import MAX_BATCH
-from awgbot.render import chat as chat_words
-from awgbot.render import device_label
 from awgbot.render import issue as issue_words
-from awgbot.render.textfmt.atoms import Toast
+from awgbot.render.textfmt.atoms import Toast, toast_cap
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
 from tests5.bot.devices._gen import HOLDER, UID, VPN, device, lent, message, person, press, section, sent
@@ -33,13 +30,21 @@ from tests5.kit.tg import bad, ok
 
 MENU = FriendCB(action="refresh")
 NOTHING = "нечего"
-FINISHER = ui.rows(ui.to_menu(MENU))
+FINISHER = ui.rows(ui.home(MENU))
 HERE = Place(UID)
 
 
+async def _pick(found: Any, action: str) -> Any:
+    """Выбор-проба: кнопка на устройство в порядке, в котором ядро их отдало."""
+    return "pick", ui.rows(*[(d.name, FriendCB(action=action, device_id=int(d.id))) for d in found.devices])
+
+
+async def _card(d: Any) -> Any:
+    return f"card {int(d.id)}", FINISHER
+
+
 def _way(**kw: Any) -> issue.Way:
-    return issue.Way(**{"button": lambda action, n: FriendCB(action=action, device_id=n), "menu": MENU, "nothing": NOTHING,
-                        "finisher": FINISHER, **kw})
+    return issue.Way(**{"menu": MENU, "nothing": NOTHING, "pick": _pick, "keyless": _card, "finisher": FINISHER, **kw})
 
 
 @pytest.fixture
@@ -78,17 +83,13 @@ def _button(n: int) -> str:
     return FriendCB(action="gen_link", device_id=n).pack()
 
 
-async def test_a_user_picks_among_his_own_and_then_the_lent_to_him_with_the_reasons_he_sees(sockdir, probe):
+async def test_a_user_picks_among_his_own_and_then_the_lent_to_him(sockdir, probe):
+    """Шлюз и отданное другу под выдачу не идут: настройки отданного берёт держатель."""
     held = [lent(20), lent(21, "Watch")]
-    shut = [DeviceClosure(device=21, reasons=["user"], shown=["user"])]
     async with entry(sockdir, person(*held)) as s:
-        dp, _ = await section(s, [device(1, "NAS", gateway=True), device(3)], held=held, held_closures=shut)
+        dp, _ = await section(s, [device(1, "NAS", gateway=True), device(3), replace(device(4), holder=77)], held=held)
         await press(s, dp, "go")
-        free = device_label.icon(gateway=False, reasons=frozenset(), handover=False, online=False)
-        closed = device_label.icon(gateway=False, reasons=frozenset({"user"}), handover=False, online=False)
-        assert free != closed
-        assert _keys(s) == [(f"{free} Phone", _button(3)), (f"{free} Tablet", _button(20)), (f"{closed} Watch", _button(21)),
-                            (chat_words.TO_MENU, MENU.pack())]
+        assert [data for _, data in _keys(s)] == [_button(3), _button(20), _button(21)]
         assert {a for op, a in s.agent.actors if op in _ops(s)} == {f"telegram:{UID}"} and s.agent.keys == []
         assert probe[1] == [None], "выбор — ещё не выдача"
 
@@ -110,8 +111,7 @@ async def test_a_guest_with_several_picks_among_the_lent_only(sockdir, probe):
     async with entry(sockdir, person(*held, own=False)) as s:
         dp, _ = await section(s, [], held=held)
         await press(s, dp, "go")
-        assert [data for _, data in _keys(s)] == [_button(20), _button(21), MENU.pack()]
-        assert _ops(s) == {"devices.held", "traffic.of_held", "blocks.device"}
+        assert [data for _, data in _keys(s)] == [_button(20), _button(21)] and _ops(s) == {"devices.held"}
 
 
 @pytest.mark.parametrize("asked", [False, True], ids=["nothing_lent", "way_without_the_lent"])
@@ -174,11 +174,20 @@ async def test_a_refused_answer_to_the_press_does_not_hide_that_the_key_is_out(s
         assert len(sent(s, "sendMessage")) == 1 and [int(d.id) for d in probe[1]] == [3]
 
 
-async def test_a_device_without_a_key_leads_to_the_main_of_the_role_and_is_not_an_issue(sockdir, probe):
+async def test_a_device_without_a_key_is_the_screen_of_the_section_and_not_an_issue(sockdir, probe):
     async with entry(sockdir, person()) as s:
         dp, _ = await section(s, [device(3, keyed=False)])
         await press(s, dp, "one:3")
-        assert [data for _, data in _keys(s)] == ["dd:3:ask", MENU.pack()] and probe[1] == [None]
+        assert sent(s, "editMessageText")[-1].text == "card 3" and probe[1] == [None]
+
+
+async def test_a_section_without_such_a_screen_says_there_is_no_key(sockdir, probe):
+    probe[0][0] = _way(keyless=None)
+    async with entry(sockdir, person()) as s:
+        dp, fakes = await section(s, [device(3, keyed=False)])
+        await press(s, dp, "one:3")
+        assert [(a.text, a.show_alert) for a in sent(s, "answerCallbackQuery")] == [(toast_cap(issue_words.NO_KEY), True)]
+        assert s.tg.names() == ["answerCallbackQuery"] and probe[1] == [None]
 
 
 @pytest.mark.parametrize(("name", "why"), [("denied", "owner"), ("failed", "no_device")])
@@ -197,14 +206,3 @@ async def test_another_denial_is_the_word_of_the_entry(sockdir, probe):
         fakes.devices.reset("get").refuse("get", "denied", {"why": "role"})
         await press(s, dp, "one:3")
         assert len(s.main) == 1 and Toast.no_device not in [a.text for a in sent(s, "answerCallbackQuery")]
-
-
-async def test_many_lent_devices_are_read_in_batches_the_wire_takes_and_a_gone_one_has_no_reasons(sockdir, probe):
-    held = [lent(100 + n, f"D{n}") for n in range(MAX_BATCH + 6)]
-    async with entry(sockdir, person(*held, own=False)) as s:
-        dp, fakes = await section(s, [], held=held)
-        fakes.blocks.reset("device").refuse("device", "denied", {"why": "owner"})
-        await press(s, dp, "go")
-        sizes = [n for n in s.agent.batches if n > 1]
-        assert sum(sizes) == len(held) + 1 and max(sizes) <= MAX_BATCH
-        assert _keys(s)[0][1] == _button(100), "снятое между чтениями роняет выбор"

@@ -1,12 +1,12 @@
 """transfer.py — «🔀 Передать» своего устройства (вопрос и выпуск кода передачи) и «новое» у приглашения —
-новый код для устройства, чей код ещё не предъявлен. Итог обоих — приглашение другу и завершитель новыми сообщениями,
-нажатое уходит.
+новый код для устройства, чей код ещё не предъявлен. Карточка остаётся на месте — со строкой «⏳ Приглашение другу», —
+приглашение и пояснение под ним приходят ниже (`common.invite`).
 
 Передача — добавочное действие, под диалогом (метка — вид и номер устройства): кнопка прежнего сообщения и двойное
 нажатие не исполняются. Исход неизвестен (ответа нет в срок) — карточка, прочитанная заново, с этим отказом: код мог
 выйти, и на карточке тогда «⏳ Приглашение другу». Передать можно своё с ключом сервера, ещё не переданное: иначе — слова
-«устройства нет», как у кнопки прежней карточки. Новый код — по кнопке сообщения, взятой до вызова агента: второе
-нажатие не выпускает второй код, погасив первый.
+«устройства нет», как у кнопки прежней карточки. Новый код — по кнопке сообщения, взятой, пока приглашение не ушло:
+второе нажатие за это время не выпускает второй код; позже — выпускает, и погашенное им приглашение из чата уходит.
 """
 from __future__ import annotations
 
@@ -61,15 +61,6 @@ async def on_ask(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, 
     await cb.answer()
 
 
-async def _out(cb: CallbackQuery, db: Db, port: Any, name: str, issued: Issued) -> None:
-    """Нажатое прочь, приглашение и завершитель новыми сообщениями."""
-    pressed = cb.message
-    await show.drop_message(cb, db)
-    if isinstance(pressed, Message):
-        await common.invite(pressed, db, port, name, issued)
-    await cb.answer()
-
-
 async def on_yes(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, who: Who, db: Db, link: Link,
                  clock: Clock, port: Any = None, **data: Any) -> None:
     """«🔀 Передать» из открытого подтверждения: код передачи и приглашение."""
@@ -88,7 +79,10 @@ async def on_yes(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, 
                                 state=state, who=who, link=link, clock=clock)
         return
     await state.clear()
-    await _out(cb, db, port, str(opened.get(TITLE) or ""), issued)
+    await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n), data, mark=terms.INVITED, state=state,
+                            who=who, link=link, clock=clock)
+    if isinstance(cb.message, Message):
+        await common.invite(cb.message, db, port, str(opened.get(TITLE) or ""), issued)
 
 
 async def on_reinvite(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, who: Who, link: Link, db: Db,
@@ -96,10 +90,11 @@ async def on_reinvite(cb: CallbackQuery, callback_data: DeviceCB, state: FSMCont
     """«новое»: новый код, прежний погашен агентом; друг успел принять прежний — свежая карточка и почему."""
     n = callback_data.device_id
     try:
-        async with dialog.pressing(state, show.origin(cb)[2]) as taken:
+        async with dialog.pressing(state, show.origin(cb)[2]):
             d = await read.device(link, n)
             issued: Issued = await link.of(devices_api.Api, "devices").handover_regenerate(n)
-            taken.seal()
+            if isinstance(cb.message, Message):
+                await common.invite(cb.message, db, port, issue.title(d), issued)
     except dialog.Taken:
         await cb.answer(chat.STALE_MENU)
         return
@@ -110,7 +105,7 @@ async def on_reinvite(cb: CallbackQuery, callback_data: DeviceCB, state: FSMCont
             return
         await read.refused(cb, e, common.UNSENT)
         return
-    await _out(cb, db, port, issue.title(d), issued)
+    await cb.answer()
 
 
 def make_router() -> Router:

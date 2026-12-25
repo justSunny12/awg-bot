@@ -22,7 +22,7 @@ def pick_kb(rows: Sequence[Row], variant: str, *, page: int, can_add: bool, gues
                              back=GuideCB(guide=variant, step=0).pack(),
                              button=lambda _i, r: (r.label, DeviceCB(action=route.PICK, device_id=r.device))),
                    (terms.ADD, GuideCB(guide=variant, step=-1)) if can_add else None,
-                   route.to_menu(guest))
+                   route.home(guest))
 
 
 __all__ = ["SCREEN", "pick_kb"]

@@ -13,12 +13,14 @@ import re
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
+from typing import Final
 
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import links
 from awgbot.render import bar
 from awgbot.render import chat as chat_words
+from awgbot.render.guide import pick
 from awgbot.render.textfmt import fit, rich
 
 from .tape import Call
@@ -214,11 +216,15 @@ def cell_problems(blocks: Collection[Node]) -> list[str]:
     return out
 
 
+# единственный хозяин слоя, который не место: шаг гайда с вводом имени — путь ему не положен
+GUIDE_STEP: Final = re.sub(r"<[^>]+>", "", pick.HEAD)
+
+
 def host_problems(blocks: list[Node]) -> list[str]:
     """Место или хозяин под слоем."""
     out = []
     first = blocks[0] if blocks else Node("")
-    if first.tag != "h3" and not (first.tag == "p" and rich.STEP in first.text):
+    if first.tag != "h3" and not (first.tag == "p" and (rich.STEP in first.text or first.text == GUIDE_STEP)):
         out.append(f"экран начинается не с пути и не с заголовка: «{first.text[:40]}»")
     elif first.tag == "p" and len(first.text) > fit.PATH_MAX:
         out.append(f"путь {len(first.text)} знаков > {fit.PATH_MAX}: «{first.text}»")

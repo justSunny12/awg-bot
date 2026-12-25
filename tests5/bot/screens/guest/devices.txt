@@ -146,28 +146,35 @@
 > press fr:gen_link:0
 - delete #1
 + send #2
-<code>vpn://AAAJSXjadVZtbts4EL2Kod-pG0p2YgfIj2y6gJmghRB3-ycKDEZiWtYyJUhymjYIsFfZKyzQe6Q36rwh5VBZbxzYj2-e54MzNPUY5ZXtlLG6aaOT0fVjpL59JvAYXeT0ER1GB6PoYmMsFsIt1AMWMRZLAZgwjAEnDBPAKcMJ4BHggrXHDFk7Y8jaOUPWCg4pWSw4omS14ICS5YIjSqfnkHLKmGMutCp0kzZVp_POVPZSf2cjZ3FO5WrbpaoojP18Ru-QsJ1Tu9Jr_f3srtPNR7PRzM92PKhq2zE7d-xXijGQx5z_pda1Ks29Dr4SczXv1cNC2aL9otb6rOv0pu5atnJ9V2SqNh8bZUrXkSjmWt-ZVt2W-ryq1kY7nusuVdutqIV3Bl2LHjM7or-MupfROosOs-hgx1EbHSsGrHpwbBywS-G4JORix01CLnHcNOQmjjsKuIX3dxxy3t8s5Ly_ech5fyIsRnqHIqxFeo8iLEV6lyKsRfY-w2Lk1JNhNXumyavC-vaPlReGRQ_nywtmrwV-arx5PjAPJs53LtyZ16PnJeE-7ZtBLwt3bjiMXhDu4nAqvSDcUVWW1TddrEzN1mvHO9vhmF9vX3J3_MkJKMfc7DzlpaH9lYULUm9vw3qckaL0gzKejcU4_q-ibsz9at13EKs9bsh5oHkViY-aM11L6nlzp3J9k2WWet7oth2djvrwb5OY-HcfluDG_DoggKoFGVKKrjpN80R2l0pmL3JaHALQYcX3GKoHgnC2FAQSgJjABCAhMAWYEDgisIDmGACaGQA0c4AJp0dIQiTgXUIl4FxCJuBdsg7u5RQI_vecA5gQcf_ww4o0hhMPdtazfkLBzZkbzDZqRq6vBxo8Mt83xbChluHogkVdw3kFixrp_zrVukEX0-1taXJX2_LqU_rXH6en3CtNYRpdOEu6vGT6zI23TOFrN88HIx7hzP5pi7oyFgmfTBIRYxtTSse02K5dWchj-iaBNZi0L1XbfVD9CQ8Mm27b_6Adhz9B9c4zTa-uV-zbn0l2H0irhn8WOKkXtl2_zL0r8eUrrW7udTM8G7sNotP6hNsIfvkpAH6ZoHGp8qpc3SM5d8_yPddub63uVsodGnfv86nh27NrlG3hbMUOYN4WdfREpt3jCki1sfqHUW_omSWOnm7IXOg7tS278_9VsabNG1P39_7zP88_f_39_C_eR3xFF7Z1jx_u0HrKPYW44wuqbxDo6Ok3KOykTQ</code>
+<code>vpn://AAAHLHjanVXtbtowFH0VlL-jlCSkdEj9wQpSTCWUFnWsJVVkEpdGJE4WG0pBSH2VvcKkvUf3RvMXTid3UjtC4ptzjk98net4Z8UFpjDFqCJWrzHbWfBxwYKdNYpZY1nNhjXKU1zHcHOIJ7aOHB25OuocIl_rfK3ztc7XOqB1QOuA1oFa5x2iDBIasQTuUz5maxfiBvuFbOwhuw-t0GpqiCXxBgg3BjixTcgxIdeEOgbkm16-6eWbXr7pBUwvYHoB0wu84eUZEMyy4hElUVoSzs0kLrl2SxzHba2XeK_HIYncaac4SxGmIJGP-HSCO3kAk7gzcMnN7dK73Eyug84CdK9GmzUqnx66wyuXboLp6dmr4UgTNhrpYrdbpy275ZiKskrX0RI9SV217S7c_te1_Xm6OV19Gy4HA6-spvltvNzejNPpdb51xt_ti-58-MbTytW8tvrfgYtylBYzgCmq7mGM7sIQ95OkQoQ0zhqHbI5dh-GD8YRjLXE0WcAn22ZEwFKDFF2gJ8Z_KLMQj2LWh7es7g8R3MhoYqvWUa2r2o5sfcX7ivcV7yseKB4oHigeHHhPtuw_CxCqePLBap6lsUylfzn88s7zTEwDIg-wQonqvQDn7zx5776saxDwideF3GyI2g3xECdlkWLKyB6_D9iHMCWUVcMFQiXM0jVilOMduR7PqH7PDwWhY5gjYyHldKVq1u2evMJL7cxqDJWR8JZKaf9KWlSUM-0aIcu6Mj80A7UrQdUaVX8X-YdeBVvpe_7Z5cPj39u2uKkKWsRFFq15foXYKRxOkNUcIxpBWfUcVmUvutEKYsKNImHA6VVSWntG6R2JgzDHaJvCI7YtOdb-jtEJuoerjJ7_UyU0JK7SkqrxvPx4-fX7-eUnvzZsIcBE7DZq1SnIkZBYfxw6vGOx3-z_AAlU_r0</code>
 
-☝️ Ссылка для устройства «Телефон Артёма» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
-  [⬅️ В меню | fr:refresh:0]
+☝️ Ссылка для устройства «Телефон Артёма» — скопируй и вставь в AmneziaVPN
+  [❓ Как подключить | h:below]
+  [🏠 Главная | fr:refresh:0]
 ~ (пустой ответ)
 
 ### gst.gen.pick — 🔗 с главной: выбор
 > press fr:gen_link:0
 = edit #1
-🔗 <b>Ссылка</b> — для какого устройства?
-  [🔴 Телефон Артёма | fr:gen_link:1]
-  [🔴 Ноутбук Артёма | fr:gen_link:2]
-  [⬅️ В меню | fr:refresh:0]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <b>🔗 Ссылка</b></p>
+<p>Для какого устройства?</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="fr:gen_link:1">🔴 Телефон Артёма</tg-button></td><td align="right">от профиля Вася</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="fr:gen_link:2">🔴 Ноутбук Артёма</tg-button></td><td align="right">от профиля Вася</td></tr>
+</table>
+  [•🏠 | fr:refresh:0] [📱 Устройства | fr:list:0]
 ~ (пустой ответ)
 
 ### gst.gen.pick.qr — 🔳 с главной: выбор
 > press fr:gen_qr:0
 = edit #1
-🔳 <b>QR</b> — для какого устройства?
-  [🔴 Телефон Артёма | fr:gen_qr:1]
-  [🔴 Ноутбук Артёма | fr:gen_qr:2]
-  [⬅️ В меню | fr:refresh:0]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <b>🔳 QR</b></p>
+<p>Для какого устройства?</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="fr:gen_qr:1">🔴 Телефон Артёма</tg-button></td><td align="right">от профиля Вася</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="fr:gen_qr:2">🔴 Ноутбук Артёма</tg-button></td><td align="right">от профиля Вася</td></tr>
+</table>
+  [•🏠 | fr:refresh:0] [📱 Устройства | fr:list:0]
 ~ (пустой ответ)
 
 ### gst.gen.pick.done — 🔳 выбор → QR
@@ -175,7 +182,8 @@
 - delete #1
 + animation #2
 🔳 QR для устройства «Ноутбук Артёма» — в AmneziaVPN «＋» → «Создать из QR-кода» и наведи камеру на этот код
-  [⬅️ В меню | fr:refresh:0]
+  [❓ Как подключить | h:below]
+  [🏠 Главная | fr:refresh:0]
 ~ (пустой ответ)
 
 ### gst.gen.none — выдача без устройств — отказ
@@ -186,10 +194,11 @@
 > press fr:gen_link:1
 - delete #1
 + send #2
-<code>vpn://AAAJSXjadVZtbts4EL2Kod-pG0p2YgfIj2y6gJmghRB3-ycKDEZiWtYyJUhymjYIsFfZKyzQe6Q36rwh5VBZbxzYj2-e54MzNPUY5ZXtlLG6aaOT0fVjpL59JvAYXeT0ER1GB6PoYmMsFsIt1AMWMRZLAZgwjAEnDBPAKcMJ4BHggrXHDFk7Y8jaOUPWCg4pWSw4omS14ICS5YIjSqfnkHLKmGMutCp0kzZVp_POVPZSf2cjZ3FO5WrbpaoojP18Ru-QsJ1Tu9Jr_f3srtPNR7PRzM92PKhq2zE7d-xXijGQx5z_pda1Ks29Dr4SczXv1cNC2aL9otb6rOv0pu5atnJ9V2SqNh8bZUrXkSjmWt-ZVt2W-ryq1kY7nusuVdutqIV3Bl2LHjM7or-MupfROosOs-hgx1EbHSsGrHpwbBywS-G4JORix01CLnHcNOQmjjsKuIX3dxxy3t8s5Ly_ech5fyIsRnqHIqxFeo8iLEV6lyKsRfY-w2Lk1JNhNXumyavC-vaPlReGRQ_nywtmrwV-arx5PjAPJs53LtyZ16PnJeE-7ZtBLwt3bjiMXhDu4nAqvSDcUVWW1TddrEzN1mvHO9vhmF9vX3J3_MkJKMfc7DzlpaH9lYULUm9vw3qckaL0gzKejcU4_q-ibsz9at13EKs9bsh5oHkViY-aM11L6nlzp3J9k2WWet7oth2djvrwb5OY-HcfluDG_DoggKoFGVKKrjpN80R2l0pmL3JaHALQYcX3GKoHgnC2FAQSgJjABCAhMAWYEDgisIDmGACaGQA0c4AJp0dIQiTgXUIl4FxCJuBdsg7u5RQI_vecA5gQcf_ww4o0hhMPdtazfkLBzZkbzDZqRq6vBxo8Mt83xbChluHogkVdw3kFixrp_zrVukEX0-1taXJX2_LqU_rXH6en3CtNYRpdOEu6vGT6zI23TOFrN88HIx7hzP5pi7oyFgmfTBIRYxtTSse02K5dWchj-iaBNZi0L1XbfVD9CQ8Mm27b_6Adhz9B9c4zTa-uV-zbn0l2H0irhn8WOKkXtl2_zL0r8eUrrW7udTM8G7sNotP6hNsIfvkpAH6ZoHGp8qpc3SM5d8_yPddub63uVsodGnfv86nh27NrlG3hbMUOYN4WdfREpt3jCki1sfqHUW_omSWOnm7IXOg7tS278_9VsabNG1P39_7zP88_f_39_C_eR3xFF7Z1jx_u0HrKPYW44wuqbxDo6Ok3KOykTQ</code>
+<code>vpn://AAAHLHjanVXrTtswGH2VKr9LaZJeWCV-FOhkgygZVSemBlUmMZCROpnt9KpKe5W9wqS9B3uj-VaXyUyCNU385ZzjE3_O53jjJQXhKCOYMq9Xm2w8tHgQwcY7T0TjefWadz7LyD5Gy1088m0U2Ci0UWsXAasDVgesDlgdtDpoddDq4F7X3kU5YnwqErjP5Ji9TUxq4heLscfiPvZir24hkcQrIFo64Mh3ocCFQhdqORBwvYDrBVwv4HpB1wu6XtD1gq94tR0I5XmxwOk0K5nkJhrXXLOhjsOm1Wu815OQRm6tU5JnmHCY6kd0O3icVKw7-wxb46JaDXh7cdX5Orxp084HdDlaDsATzcKjm8XD8YvhaBMxGu3iNxtHDb8RuIqSZvPpE15pXVaB5NuX6xDgcP3xGnSH3VE0PorQxapz1Yf9wUl5Nr8E5KpYj195Wlnd7a3-d-CqHLXFBBKO6T1K8G0ck36aUsxY7bi2y-YwDAR-NhxJrKGOugjkZPuCiERqiOMLvBL8uzKLyXki-shW1P0uQksdjXzTBqYNTdvSLTA8MDwwPDA8NDw0PDQ83PFt3Yr_JMKYyuSj6i7PEp1K_9Pg5I3nsZoGzB4Rxanp_QBP33jK3n1d1zCSE28LuV5TtRuTAUnLIiNckD15H4kPYca4qIYLjEuUZ3MsqKB9ELZlRvv3_FgwPkQz7CykGa9MzYbdzgu8tM6ixnA5Vd5aqe1fSAvKJdPcI-xpX5nvmoG9K8N0junfRf6uVyFW-lZ-duXw5Pe2qW5owYukyKdzmV-hdopAEqy6I5hPka56CZuyV904RYRJo6kykHSVlt5WUHZHkiCaEbzO0IHYlgJveyvoFN-jKuen_1QpDUtoVnIznucfz79-f3_-Ka81XwkIU7uNWXUGCjSk1p-Edu9Y7TfbP_xK_h0</code>
 
-☝️ Ссылка для устройства «Телефон Артёма» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
-  [⬅️ В меню | fr:refresh:0]
+☝️ Ссылка для устройства «Телефон Артёма» — скопируй и вставь в AmneziaVPN
+  [❓ Как подключить | h:below]
+  [🏠 Главная | fr:refresh:0]
 ~ (пустой ответ)
 
 ### gst.dev.file — выдача: файл
@@ -197,7 +206,8 @@
 - delete #1
 + document #2
 📄 Файл для устройства «Телефон Артёма» — открой его в AmneziaVPN
-  [⬅️ В меню | fr:refresh:0]
+  [❓ Как подключить | h:below]
+  [🏠 Главная | fr:refresh:0]
 ~ (пустой ответ)
 
 ### gst.finisher.menu — «⬅️ В меню» под выдачей — главная

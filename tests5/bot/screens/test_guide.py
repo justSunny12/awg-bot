@@ -71,6 +71,7 @@ NONE, _ = _user([])
 G1, G1_IDS = _holder(["Телефон Артёма"])
 G2, G2_IDS = _holder(["Телефон Артёма", "Ноутбук Артёма"])
 HELP = press(HelpCB(platform="root").pack())
+BELOW, KEY = press(HelpCB(platform="below").pack()), press(Menu(action="gen_link").pack())
 FR_HELP = press("fr:help:0")
 GUEST_MAIN = start("")
 
@@ -94,12 +95,15 @@ def _platform(g: str, n: int) -> list[Shot]:
 
 
 # выход из гайда после выдачи: ключ уходит из чата
-ADDED = {"cl.guide.connect.link.menu", "gst.guide.connect.link.menu"}
+ADDED = {"cl.help.below", "cl.help.below.menu", "cl.guide.connect.link.menu", "gst.guide.connect.link.menu"}
 REMOVED: set[str] = set()
 SHOTS = (
     Shot("cl.help.skip", "client", (press(HelpCB(platform="skip").pack()),), stranger,
          "после активации: «✅ Настрою сам»", ready=(start("CTEST0000001"),)),
     _cl("cl.help", ONE, "❓ Как подключить", HELP),
+    _cl("cl.help.below", ONE, "❓ Как подключить из-под ключа — ниже него, ключ без кнопок", BELOW, KEY),
+    _cl("cl.help.below.menu", ONE, "выход из гайда, открытого из-под ключа, — ключ убран", press(Menu(action="main").pack()),
+        KEY, BELOW),
     *_platform("apple", 6), *_platform("android", 2), *_platform("windows", 2), *_platform("mac", 2),
     _cl("cl.guide.apple.back", ONE, "гайд apple: «Назад» со скриншота на текст", _g("apple", 0), _g("apple", 1)),
     _cl("cl.guide.connect.0", TWO, "подключение, шаг 1: устройства", _g("connect")),

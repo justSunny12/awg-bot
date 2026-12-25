@@ -23,6 +23,8 @@ from aiogram.exceptions import (TelegramBadRequest, TelegramForbiddenError, Tele
                                 TelegramRetryAfter, TelegramServerError, TelegramUnauthorizedError)
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, Update
 
+from awgbot.bot import show
+
 BOT_ID = 42
 TOKEN = f"{BOT_ID}:DUMMY"
 WHEN = dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc)
@@ -258,6 +260,12 @@ class Tg(BaseSession):
 
     async def close(self) -> None:
         return None
+
+
+async def finish(tg: Any, db: Any, chat: int, text: str, markup: InlineKeyboardMarkup) -> int:
+    """Выданное с выходом под ним — служебное и живое меню; ответ — его номер."""
+    message = tg.says(chat)
+    return (await show.content_out(message, db, lambda: message.answer(text, reply_markup=markup))).message_id
 
 
 def telegram() -> tuple[Bot, Tg]:

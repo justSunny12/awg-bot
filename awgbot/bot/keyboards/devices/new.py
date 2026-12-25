@@ -1,4 +1,5 @@
-"""Кнопки добавления устройства пользователем: переключатель «для кого» в слое имени; «✅ Устройство создано» — ряд выдачи нового устройства, помощь (у пользователя) и «⬅️ В меню»."""
+"""Кнопки добавления устройства пользователем: переключатель «для кого» в слое имени; «✅ Устройство создано» — ряд
+выдачи нового устройства, гайд (у пользователя) и выход на главную."""
 from __future__ import annotations
 
 from aiogram.types import InlineKeyboardMarkup
@@ -18,7 +19,7 @@ def whom(*, friend: bool) -> str:
 
 
 def created_kb(device: int) -> InlineKeyboardMarkup:
-    return ui.rows(issue.device_row(device), [(panel.HELP, HelpCB(platform="root")), ui.to_menu(Menu(action="main"))])
+    return ui.rows(issue.device_row(device), (panel.HELP, HelpCB(platform="root")), ui.home(Menu(action="main")))
 
 
 def admin_created_kb(device: int) -> InlineKeyboardMarkup:

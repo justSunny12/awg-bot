@@ -6,11 +6,14 @@ from __future__ import annotations
 
 from typing import AbstractSet, Final
 
+from awgbot.render.textfmt.base import _e
+
 ADD: Final = "➕ Устройство"
 EMPTY: Final = "Устройств пока нет"
 # строки карточки, которые меняют слои над ней: их значение и подсвечивается
 USED: Final = "📊 Трафик"
 CLOSED: Final = "⛔ Заблокировано"
+INVITED: Final = "⏳ Приглашение другу"
 DELETE: Final = "🗑 Удалить"
 
 # отказ `gateway` — одни слова у всех операций над устройством в слоте шлюза (выдача, блокировка, удаление, перенос)
@@ -39,10 +42,15 @@ def manual(reasons: AbstractSet[str]) -> list[str]:
     return [code for code in MANUAL if code in reasons]
 
 
+def of(owner: str) -> str:
+    """Чьё переданное устройство — справа в таблице."""
+    return f"от профиля {_e(owner)}"
+
+
 def slot_full(who: str, used: int, limit: int) -> str:
     """Мест у профиля нет — добавить слот? (заведение профилю и перенос); `who` — ссылка на профиль."""
     return f"📱 У профиля {who} исчерпан лимит устройств ({used} из {limit}) — добавить слот?"
 
 
-__all__ = ["CLOSED", "MANUAL", "NO_OWNER", "NO_TARGETS", "manual", "ADD", "CUT_OFF", "DELETE", "EMPTY", "GATEWAY_LOCKED", "NOTHING_HELD", "UNSENT", "UNSENT_BLOCKED",
-           "USED", "slot_full"]
+__all__ = ["CLOSED", "INVITED", "MANUAL", "NO_OWNER", "NO_TARGETS", "manual", "ADD", "CUT_OFF", "DELETE", "EMPTY", "GATEWAY_LOCKED", "NOTHING_HELD", "UNSENT", "UNSENT_BLOCKED",
+           "USED", "of", "slot_full"]

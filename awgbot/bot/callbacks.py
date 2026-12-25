@@ -180,7 +180,8 @@ class ReassignCB(CallbackData, prefix="ra"):
 
 
 class HelpCB(CallbackData, prefix="h"):
-    """Меню помощи с настройкой. platform: apple|android|windows|mac|skip|root.
+    """Меню помощи с настройкой. platform: apple|android|windows|mac|skip|root;
+    below — то же, что root, но новым сообщением под нажатым: над гайдом остаётся ключ.
     У гостя те же кнопки: роутер гайдов принимает обе роли."""
     platform: str
 

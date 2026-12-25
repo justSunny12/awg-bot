@@ -16,7 +16,9 @@
 ### cl.start.activate — незнакомец: активация приглашения
 > /start CTEST0000001
 + send #2
-🎉 Доступ открыт. Нужна помощь с настройкой?
+🎉 <b>Доступ открыт</b>
+
+Нужна помощь с настройкой? Выбери своё устройство
   [🍎 iPhone / iPad | h:apple] [🤖 Android | h:android]
   [🪟 Windows | h:windows] [🍏 Mac | h:mac]
   [✅ Настрою сам | h:skip]
@@ -27,7 +29,9 @@
 ### cl.code.activate — незнакомец: активация командой /code
 > text «/code CTEST0000001»
 + send #2
-🎉 Доступ открыт. Нужна помощь с настройкой?
+🎉 <b>Доступ открыт</b>
+
+Нужна помощь с настройкой? Выбери своё устройство
   [🍎 iPhone / iPad | h:apple] [🤖 Android | h:android]
   [🪟 Windows | h:windows] [🍏 Mac | h:mac]
   [✅ Настрою сам | h:skip]

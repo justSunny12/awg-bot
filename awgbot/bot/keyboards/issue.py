@@ -14,12 +14,13 @@ from typing import Callable, Final, Sequence
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import ui
-from awgbot.bot.callbacks import DelDeviceCB, DeviceCB, Menu
-from awgbot.bot.keyboards import common
+from awgbot.bot.callbacks import DelDeviceCB, DeviceCB, HelpCB, Menu
 from awgbot.bot.keyboards.device_row import Row
 from awgbot.render import issue as words
 from awgbot.render.devices import terms
+from awgbot.render.panel.client import HELP
 
+BELOW: Final = "below"                                      # гайд новым сообщением: ключ над ним остаётся
 SCREEN: Final = "pick"                                      # имя списка выбора у листания
 ACTIONS: Final = ("gen_link", "gen_qr", "gen_file")         # действия кнопок выдачи, по порядку ряда
 _LABELS: Final = dict(zip(ACTIONS, (words.LINK, words.QR, words.FILE)))
@@ -46,9 +47,9 @@ def device_row(device: int) -> list[ui.Button]:
     return [(_LABELS[a], DeviceCB(action=a, device_id=device)) for a in ACTIONS]
 
 
-def finisher() -> InlineKeyboardMarkup:
-    """Выход под выданным содержимым — «⬅️ В меню»."""
-    return common.to_menu()
+def finisher(menu: ui.Cb, *, guide: bool) -> InlineKeyboardMarkup:
+    """Выход под выданным содержимым — на главную `menu`; `guide` — у кого есть гайд: он откроется ниже ключа."""
+    return ui.rows((HELP, HelpCB(platform=BELOW)) if guide else None, ui.home(menu))
 
 
 def pick(rows: Sequence[Row], button: Callable[[int], ui.Cb], *, render: str, page: int,
@@ -64,4 +65,4 @@ def unmanaged(device: int, menu: ui.Cb) -> InlineKeyboardMarkup:
     return ui.rows((terms.DELETE, DelDeviceCB(device_id=device, stage="ask")), ui.to_menu(menu))
 
 
-__all__ = ["ACTIONS", "SCREEN", "device_row", "finisher", "kind", "menu_row", "pick", "unmanaged"]
+__all__ = ["ACTIONS", "BELOW", "SCREEN", "device_row", "finisher", "kind", "menu_row", "pick", "unmanaged"]

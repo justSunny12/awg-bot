@@ -13,7 +13,7 @@ from awgbot.render.guide import connected as words
 def connected_kb(device: int, variant: str, *, guest: bool) -> InlineKeyboardMarkup:
     return ui.rows(ui.back(GuideCB(guide=variant, step=1, dev=device)),
                    (words.TOGGLE, GuideCB(guide=route.TOGGLE, step=0)) if variant == route.CONNECT_APPLE else None,
-                   route.to_menu(guest))
+                   route.home(guest))
 
 
 __all__ = ["connected_kb"]

@@ -71,10 +71,11 @@
 > press d:gen_link:1
 - delete #1
 + send #2
-<code>vpn://AAAHLHjanVXtbtowFH2VKH9HgSTQtUj9QTu2GNaOlk5dR6rIJKaEBieLHWiLkPYqe4VJe4_ujeavGCZ3UjtC8M05xwdf-zpe21GGKUwwKojdscZrG65uWbC2-xFrbLtm2f1FgrcxvK_ikaMjV0eejlpV5Gudr3W-1vlaB7QOaB3QOrDVtasohYSGLIFpwsdsrwNssU_Axh6w58AO7JqGWBLPgPDeAEeOCbkm5JlQy4B808s3vXzTyze9gOkFTC9geoFnvNoGBNM0W6E4THLCubHEJdesi6vR1HqJdzocksiNdorSBGEKYvkXH8-vpv3D5Lr1tnE6m3fni4Pz0WhFW2_6n3q9b93Bh8-36DLPwOAqOtoZjjRho5EuTrN-UHfqrqnIi2QZ3qEHqeu-b3hv979k-6duI_Ual5n39eJwNZ3PGuVjf3J9PIgvBsO7RTpH5Jl_y8vJ1up_By7KUVqMAaaomMII3QQB7sZxgQixjqwqm4bnMvzd2YhjdXHVWMAn22HEkKUGKRqgB8a_KrMA9yPWh7es7qsI3sto5KjWVa2n2pZsfcX7ivcV7yseKB4oHigeVHxbtuw7HiJU8OSH5SRNIpXKee_4hfeRmAZEZrBAsep9C05eePPeXVnXYMgnXhdyzRK1G-AejvMswZSRHf48ZC_ChFBWDQOEcpgmS8Qot73ntXlG23WeZYSewQUyNtKClqpm2Xrt4Ll2ZjWG8lB4S6W035FmBeVMc4uQu50if80MbF0JKpao-LvIX7UUbKdv-GuXD4-_b5viochoFmVpuOT5ZeKkcDlByglGNISy6jmsyl50owXEhBuFwoDTZZzbG0bpE4mDcIHRYwL32LHk2psbRsdoCsuUnvxTJTQkKpKcqvE8_Xj69fv700_-azlCgIk4bdSuU5ArIbH_OFStsThvNn8ABzj8iQ</code>
+<code>vpn://AAAHLHjanVXtbtowFH0VlL-jlCRlbEj9AV27GKY2E1unilTIJKakBCe1HaBFSHuVvcKkvUf3RvNXnE7upHaExDfnHJ_4OtfxzolzzGCKEaFOrzHZOXBzw4OdM4x54zjNhjNcpbiO4baKx66JPBP5JjqqosDoAqMLjC4wOmB0wOiA0YFa16miDFI25QnMUzFmZxfhBv9FfOwRv4-cyGkaiCfxDAi3Fjh2bcizId-GjiwosL0C2yuwvQLbC9hewPYCthd4xqtjQTDL8g1KpmlBBTdRuOLaLXkcto1e4b2egBRybZziLEWYgUQ94g249L9Q4l6NB6MNejjcMG94Fi5zNOjcDkaD_JJc0vJ0-2l9dnX8ZDjKhI9Gubjt1ruW2_JsRUHS9XSJ7pVulSyDm_48HOJRt3uR-WUcfhwR9-4C5IOHb-_TbXY3v50tut3F12eeVpSz2up_By7LUVlMAGaIzGGMrqMI95OEIEobx40qm0Pf4_iH87HAWvJo8kBMtsuJkKcGGRqhe86_KrMID2PeR7S87qsIblU0dnXr6dbX7ZFqA80Hmg80H2geaB5oHmgeVHxHtfw_CREiIvmwnGVprFLpfz4dvPA8ltOA6AISlOjeN-Dkhafo3Vd1DUIx8aaQmw1ZuxE-xUmRp5hxsifuQ_4hTCnj1TBCqIBZukac8joHfkdkVL_nRU7ZOVwhayGtWKlr1u--fYIXxpnXGCqm0lsplf0TaU6YYNo1Qpd1Zb5qBmpXisgakb-L_FWvgq_0vfjsiuGJ721b3pCc5XGeTdciv1zuFJ4gaDnDiE2hqnoB67KX3RiBmAqjqTQQdJkUzp5TZkcSIFxh9JDCA74tec7-mtMJmsMyYyf_VEkNjUlaMD2exx-Pv35_f_wprg1XCjCVu41edRryFCTXn4Cqdyz3m_0fFMQABg</code>
 
-☝️ Ссылка для устройства «Телефон» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
-  [⬅️ В меню | m:main]
+☝️ Ссылка для устройства «Телефон» — скопируй и вставь в AmneziaVPN
+  [❓ Как подключить | h:below]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.devices.one — 📱 Устройства: одно
@@ -360,10 +361,11 @@
 > press d:gen_link:1
 - delete #1
 + send #2
-<code>vpn://AAAJSXjadVZtbts4EL2Kod-pG0p2YgfIj2y6gJmghRB3-ycKDEZiWtYyJUhymjYIsFfZKyzQe6Q36rwh5VBZbxzYj2-e54MzNPUY5ZXtlLG6aaOT0fVjpL59JvAYXeT0ER1GB6PoYmMsFsIt1AMWMRZLAZgwjAEnDBPAKcMJ4BHggrXHDFk7Y8jaOUPWCg4pWSw4omS14ICS5YIjSqfnkHLKmGMutCp0kzZVp_POVPZSf2cjZ3FO5WrbpaoojP18Ru-QsJ1Tu9Jr_f3srtPNR7PRzM92PKhq2zE7d-xXijGQx5z_pda1Ks29Dr4SczXv1cNC2aL9otb6rOv0pu5atnJ9V2SqNh8bZUrXkSjmWt-ZVt2W-ryq1kY7nusuVdutqIV3Bl2LHjM7or-MupfROosOs-hgx1EbHSsGrHpwbBywS-G4JORix01CLnHcNOQmjjsKuIX3dxxy3t8s5Ly_ech5fyIsRnqHIqxFeo8iLEV6lyKsRfY-w2Lk1JNhNXumyavC-vaPlReGRQ_nywtmrwV-arx5PjAPJs53LtyZ16PnJeE-7ZtBLwt3bjiMXhDu4nAqvSDcUVWW1TddrEzN1mvHO9vhmF9vX3J3_MkJKMfc7DzlpaH9lYULUm9vw3qckaL0gzKejcU4_q-ibsz9at13EKs9bsh5oHkViY-aM11L6nlzp3J9k2WWet7oth2djvrwb5OY-HcfluDG_DoggKoFGVKKrjpN80R2l0pmL3JaHALQYcX3GKoHgnC2FAQSgJjABCAhMAWYEDgisIDmGACaGQA0c4AJp0dIQiTgXUIl4FxCJuBdsg7u5RQI_vecA5gQcf_ww4o0hhMPdtazfkLBzZkbzDZqRq6vBxo8Mt83xbChluHogkVdw3kFixrp_zrVukEX0-1taXJX2_LqU_rXH6en3CtNYRpdOEu6vGT6zI23TOFrN88HIx7hzP5pi7oyFgmfTBIRYxtTSse02K5dWchj-iaBNZi0L1XbfVD9CQ8Mm27b_6Adhz9B9c4zTa-uV-zbn0l2H0irhn8WOKkXtl2_zL0r8eUrrW7udTM8G7sNotP6hNsIfvkpAH6ZoHGp8qpc3SM5d8_yPddub63uVsodGnfv86nh27NrlG3hbMUOYN4WdfREpt3jCki1sfqHUW_omSWOnm7IXOg7tS278_9VsabNG1P39_7zP88_f_39_C_eR3xFF7Z1jx_u0HrKPYW44wuqbxDo6Ok3KOykTQ</code>
+<code>vpn://AAAHLHjanVXtbtowFH2VKL8phJC0G1J_sJYuDl1Lx1SmkioyiYGM4ESxoR8Iaa-yV5i09-jeaP6K6eROakdIfHPO8Ymvcx1v7aTAFGYYVcTuWpOtDe_mLNjaYcIa225YdrjK8D6G93U8auvI1VFHR14dBVoXaF2gdYHWAa0DWge0Dux1fh3lkNCYJTDL-JjtbYQt9ovY2CN2H9mR3dAQS-IFEN4b4KhtQq4JdUzIM6DA9ApMr8D0CkwvYHoB0wuYXuAFL9-AYJ4XdyiNs5JwbiJxyTlNcbQcrZd4t8shidxqpyTPEKYglY8o38-Dy2U57n_zzgf98AbhFC5ddA1v6MfHsXd2fbo4T04H0-nZ8vjZcKQJG410aTvNd8120zUVZZVt4iV6kLqv0Cvmbto6mn0i4XLkOVfT3sVn_7Ba9PEXFyLfcc9HYdgaj70Xnlaup3ur_x24KEdpMQGYomoGE3QbRbiXphUixDq26mxaHZfhpxcjjjXF0WABn-w2I4YsNUjRAD0w_k2ZRThMWB_esrqvI3gvo1Fbta5qO6r1ZBsoPlB8oPhA8UDxQPFA8aDmfdmy_2SIUMWTH66neZbIVHpX_Q-vPI_FNCCygBVKVe85OHnlyXv3ZF2DIZ94XcgNS9RuhPs4LYsMU0Z2-f2QfQgzQlk1DBAqYZ5tEKNc_6Dj84z273lREHoBV8hYSCu6VjXbOTp8hpfamdUYKmPhLZXS_pm0qChnnD1ClvvKfNMM7F0Jqjao-rvI3_Qq2Erf8c8uHx7_3jripipokRR5vOH5FWKncDlB1lOMaAxl1XNYlb3oRiuICTeKhQGn12lp7xildyQOwhVGjxk8YNuSa-9uGZ2iGVzn9OSfKqEhSZWVVI3n6cfTr9_fn37yq9UWAkzEbqNWnYJcCYn1x6H6HYv9ZvcHt1n8MQ</code>
 
-☝️ Ссылка для устройства «Телефон» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
-  [⬅️ В меню | m:main]
+☝️ Ссылка для устройства «Телефон» — скопируй и вставь в AmneziaVPN
+  [❓ Как подключить | h:below]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.dev.qr — выдача: QR
@@ -371,7 +373,8 @@
 - delete #1
 + animation #2
 🔳 QR для устройства «Телефон» — в AmneziaVPN «＋» → «Создать из QR-кода» и наведи камеру на этот код
-  [⬅️ В меню | m:main]
+  [❓ Как подключить | h:below]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.dev.file — выдача: файл
@@ -379,17 +382,19 @@
 - delete #1
 + document #2
 📄 Файл для устройства «Телефон» — открой его в AmneziaVPN
-  [⬅️ В меню | m:main]
+  [❓ Как подключить | h:below]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.dev.link.held — выдача: чужое в держании
 > press d:gen_link:5
 - delete #1
 + send #2
-<code>vpn://AAAJSXjadVbtTttIFH2VyL9pytgJJEj8YOlKGVAri3T7B6NosId2Gmds2Q6lRUj7KvsKK_U96Bv1njvjMGazgMKZc4_vx9w7GT9GeWU7Zaxu2uhkdP0YqW-fCTxGFzn9iw6jg1F0sTEWC-EW6gGLGIulAEwYxoAThgnglOEE8AhwwdpjhqydMWTtnCFrBYeULBYcUbJacEDJcsERpdNzSDllzDEXWhW6SZuq03lnKnupv7ORszincrXtUlUUxn4-o09I2M6pXem1_n521-nmo9lo5mc7HlS17ZidO_YrxRjIY87_UutaleZeB4_EXM179bBQtmi_qLU-6zq9qbuWrVzfFZmqzcdGmdJ1JIq51nemVbelPq-qtdGO57pL1XYrauGdQdeix8yO6Cej7mW0zqLDLDrYcdRGx4oBqx4cGwfsUjguCbnYcZOQSxw3DbmJ444CbuH9HYec9zcLOe9vHnLenwiLkd6hCGuR3qMIS5HepQhrkb3PsBg59WRYzZ5p8qqwvv1j5YVh0cP58oLZa4GfGm-eD8yDifOdC3fm9eh5SbhP-2bQy8KdGw6jF4S7OJxKLwh3VJVl9U0XK1Oz9drxznY45t-3L7k7_uQElGNudp7y0tD-ysIFqbe3YY-ckaL0gzKejcX46L-KujH3q3XfQaz2uCHngeZVJD5qznQtqefNncr1TZZZ6nmj23Z0OurDv01i4t99WIIb8-8BAVQtyJBSdNVpmieyu1Qye5HT4hCADiueY6geCMLZUhBIAGICE4CEAJ5cTggcEVhAcwwAzQwAmjnAhNMjJCES8C6hEnAuIRPwLlkH93IKBP97zgFMiLh_-GFFGsOJBzvrWT-h4ObMDWYbNSPX1wMNHpnvm2LYUMtwdMGiruG8gkWN9Hedat2gi-n2tjS5q2159Sn964_TU-6VpjCNLpwlXV4yfebGW6bwtZvngxGPcGb_tEVdGYuETyaJiLGNKaVjWmzXrizkMX2TwBpM2peq7T6o_oQHhk237b_QjsMRr3eeaXp1vWLf_kyy-0BaNfy1wEm9sO36Ze5diS-PtLq5183wbOw2iE7rE24j-OW3APhlgsalyqtydY_k3D3L91y7vbW6Wyl3aNy9z6eGb8-uUbaFsxU7gHlb1NETmXavKyDVxuofRr2hd5Y4erohc6Hv1Lbszv9XxZo2b0zd3_vP_zz__PX387_4HPEVXdjWvX64Q-sp9xbiji-ovkGgo6ffjTykZQ</code>
+<code>vpn://AAAHLHjanVXrbtowGH2VKH9HgYQyNqT-4NbZRauCmLR1pIpM4pa0wYlsc-kQ0l5lrzBp79G90XzDdHIntSMk_nLO8Yk_53O889OScJQTTJnf9WY7H21uRbDzL1LR-H7N8y-WOTnGaHuIp4GNQhu1bHR6iIDVAasDVgesDlodtDpodfCoax-iAjGeiARucjlmfxcTT_xiMfZY3Md-7NcsJJJ4BkRbB5wGLhS6UMuFTh0IuF7A9QKuF3C9oOsFXS_oesFnvNoOhIqi3OAsySsmuZnGNdesq6PRtHqNd7sS0si1dUqLHBMOM_2IER316bgzfkP5AgyuGn06_8CiNeBkuIToftLo3UVLdk57o6uzJ8PRJmI02iVo1t_Vg_pbV1HRfJ3c4wetGweNbHBeDkg0Hm5B58vnMe28D6eTq0UJJuHlmw7-NPz4dXvX32yeeVq1mh-t_nfgqhy1xQwSjukNSvF1HJNellHMmHfmHbJptEKBDy-nEquroyYCOdmBICKRGuJ4jB8E_6rMYnKRij6yFXV_iNBWR9PAtKFpW6Y91S0wPDA8MDwwPDQ8NDw0PDzwbd2K_yzCmMrko9W8yFOdSm8y6r_wPFPTgNkCUZyZ3rdw8MJT9u7puoaRnHhbyDVP1W5MRiSrypxwQXblfSQ-hDnjohrGGFeoyNdYUGH7pNWWGR3f86Jk_BItsbOQlnxlarbVeVqvlXUWNYarRHlrpbZ_Ii0pl0zziLD7Y2W-agaOrgzTNaZ_F_mrXoVY6Xv52ZXDk9_bprqhJS_TskjWMr9S7RShJNhqTjBPkK56CZuyV904RYRJo0QZSHqVVf5eUHZHkiBaEvwtRydiWwr9_bWgM3yDVgUf_FOlNCylecXNeB5_PP76_f3xp7x6gRIQpnYbs-oMFGpIrT8JHd6x2m_2fwBCQP0x</code>
 
-☝️ Ссылка для устройства «Телефон Пети» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
-  [⬅️ В меню | m:main]
+☝️ Ссылка для устройства «Телефон Пети» — скопируй и вставь в AmneziaVPN
+  [❓ Как подключить | h:below]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.finisher.menu — «⬅️ В меню» под выдачей — главная
@@ -409,10 +414,11 @@
 > press m:gen_link
 - delete #1
 + send #2
-<code>vpn://AAAJSXjadVZtbts4EL2Kod-pG0p2YgfIj2y6gJmghRB3-ycKDEZiWtYyJUhymjYIsFfZKyzQe6Q36rwh5VBZbxzYj2-e54MzNPUY5ZXtlLG6aaOT0fVjpL59JvAYXeT0ER1GB6PoYmMsFsIt1AMWMRZLAZgwjAEnDBPAKcMJ4BHggrXHDFk7Y8jaOUPWCg4pWSw4omS14ICS5YIjSqfnkHLKmGMutCp0kzZVp_POVPZSf2cjZ3FO5WrbpaoojP18Ru-QsJ1Tu9Jr_f3srtPNR7PRzM92PKhq2zE7d-xXijGQx5z_pda1Ks29Dr4SczXv1cNC2aL9otb6rOv0pu5atnJ9V2SqNh8bZUrXkSjmWt-ZVt2W-ryq1kY7nusuVdutqIV3Bl2LHjM7or-MupfROosOs-hgx1EbHSsGrHpwbBywS-G4JORix01CLnHcNOQmjjsKuIX3dxxy3t8s5Ly_ech5fyIsRnqHIqxFeo8iLEV6lyKsRfY-w2Lk1JNhNXumyavC-vaPlReGRQ_nywtmrwV-arx5PjAPJs53LtyZ16PnJeE-7ZtBLwt3bjiMXhDu4nAqvSDcUVWW1TddrEzN1mvHO9vhmF9vX3J3_MkJKMfc7DzlpaH9lYULUm9vw3qckaL0gzKejcU4_q-ibsz9at13EKs9bsh5oHkViY-aM11L6nlzp3J9k2WWet7oth2djvrwb5OY-HcfluDG_DoggKoFGVKKrjpN80R2l0pmL3JaHALQYcX3GKoHgnC2FAQSgJjABCAhMAWYEDgisIDmGACaGQA0c4AJp0dIQiTgXUIl4FxCJuBdsg7u5RQI_vecA5gQcf_ww4o0hhMPdtazfkLBzZkbzDZqRq6vBxo8Mt83xbChluHogkVdw3kFixrp_zrVukEX0-1taXJX2_LqU_rXH6en3CtNYRpdOEu6vGT6zI23TOFrN88HIx7hzP5pi7oyFgmfTBIRYxtTSse02K5dWchj-iaBNZi0L1XbfVD9CQ8Mm27b_6Adhz9B9c4zTa-uV-zbn0l2H0irhn8WOKkXtl2_zL0r8eUrrW7udTM8G7sNotP6hNsIfvkpAH6ZoHGp8qpc3SM5d8_yPddub63uVsodGnfv86nh27NrlG3hbMUOYN4WdfREpt3jCki1sfqHUW_omSWOnm7IXOg7tS278_9VsabNG1P39_7zP88_f_39_C_eR3xFF7Z1jx_u0HrKPYW44wuqbxDo6Ok3KOykTQ</code>
+<code>vpn://AAAHLHjanVXtbpswFH0VxN-maSAh6SL1B00r4WTKMiXqNIUKOeA0tMQgbGi6KNJeZa8wae_RvdH8hdPJndQuBHw55_jga67x3o5zTGGKUUnsobXc2_DxjgV7exyzxrZblj3epvgYw10Tzx0duTrq6qjXRIHWBVoXaF2gdUDrgNYBrQNHnddEGSQ0YgmsUz5mex9ii_1CNvaQ3Yd2aLc0xJJ4BYQ7A5w7JuSaUNeEegYUmF6B6RWYXoHpBUwvYHoB0wu84uUZEMyy_BElUVoQzi0lLrlOWxxnHa2X-HDIIYncaqc4SxGmIJGPmO5Wk34-G33q5_5ZMcgn_dHYPxks_O3jZe3Sol54YNDx77eXvYsXw5EmbDTSxem0z9tO2zUVRZnW0QN6krob56qb3Z_cIOzGCO3Ahyk6Lz72F5u4Ov8Ck3xDFuvk68KrY_-VpxXV6mj1vwMX5SgtlgBTVK5hjG7DEPtJUiJCrAuryeas6zL8ajrnWFscLRbwyXYYMWOpQYom6Inx78osxOOY9eEtq_smgjsZzR3VuqrtqrYn20DxgeIDxQeKB4oHigeKBw3vyZb9lzOESp78rFplaSxT8T9fX77xvBDTgMgGlihRve_A6I0n7-3LugYzPvG6kFuWqN0QX-OkyFNMGTnk9zP2IUwJZdUwQaiAWVojRrneadfjGR3f8yYndAq3yFhIW1qpmu0O-i_wQjuzGkNFJLylUtq_kOYl5UzniJCHY2W-awaOrgSVNSr_LvJ3vQq20g_8s8uHx7-3HXFT5jSP8yyqeX652ClcTpBqhRGNoKx6DquyF91oCTHhRpEw4HSVFPaBUXpH4iDcYvQthadsW3Ltwy2jE7SGVUZH_1QJDYnLtKBqPM8_nn_9_v78k18tRwgwEbuNWnUKciUk1h-Hmncs9pvDHyb9_O0</code>
 
-☝️ Ссылка для устройства «Телефон» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN
-  [⬅️ В меню | m:main]
+☝️ Ссылка для устройства «Телефон» — скопируй и вставь в AmneziaVPN
+  [❓ Как подключить | h:below]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.gen.one.qr — 🔳 с главной: одно устройство — сразу
@@ -420,7 +426,8 @@
 - delete #1
 + animation #2
 🔳 QR для устройства «Телефон» — в AmneziaVPN «＋» → «Создать из QR-кода» и наведи камеру на этот код
-  [⬅️ В меню | m:main]
+  [❓ Как подключить | h:below]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.gen.one.file — 📄 с главной: одно устройство — сразу
@@ -428,34 +435,44 @@
 - delete #1
 + document #2
 📄 Файл для устройства «Телефон» — открой его в AmneziaVPN
-  [⬅️ В меню | m:main]
+  [❓ Как подключить | h:below]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.gen.pick — 🔗 с главной: выбор устройства
 > press m:gen_link
 = edit #1
-🔗 <b>Ссылка</b> — для какого устройства?
-  [🔴 Телефон | d:gen_link:1]
-  [🔴 Ноутбук | d:gen_link:2]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>🔗 Ссылка</b></p>
+<p>Для какого устройства?</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:gen_link:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:gen_link:2">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+  [•🏠 | m:main] [💳 Подписка | m:info] [📱 | m:devices]
 ~ (пустой ответ)
 
 ### cl.gen.pick.qr — 🔳 с главной: выбор
 > press m:gen_qr
 = edit #1
-🔳 <b>QR</b> — для какого устройства?
-  [🔴 Телефон | d:gen_qr:1]
-  [🔴 Ноутбук | d:gen_qr:2]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>🔳 QR</b></p>
+<p>Для какого устройства?</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:gen_qr:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:gen_qr:2">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+  [•🏠 | m:main] [💳 Подписка | m:info] [📱 | m:devices]
 ~ (пустой ответ)
 
 ### cl.gen.pick.file — 📄 с главной: выбор
 > press m:gen_file
 = edit #1
-📄 <b>Файл</b> — для какого устройства?
-  [🔴 Телефон | d:gen_file:1]
-  [🔴 Ноутбук | d:gen_file:2]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>📄 Файл</b></p>
+<p>Для какого устройства?</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:gen_file:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:gen_file:2">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+  [•🏠 | m:main] [💳 Подписка | m:info] [📱 | m:devices]
 ~ (пустой ответ)
 
 ### cl.gen.pick.done — 📄 выбор → файл
@@ -463,7 +480,8 @@
 - delete #1
 + document #2
 📄 Файл для устройства «Ноутбук» — открой его в AmneziaVPN
-  [⬅️ В меню | m:main]
+  [❓ Как подключить | h:below]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.gen.none — выдача без устройств — отказ
@@ -669,21 +687,19 @@
 ### cl.gen.unmanaged — выдача пира без ключа — «удали»
 > press d:gen_link:2
 = edit #1
-✳️ Устройство «Пир» добавлено не ботом — ссылки нет: удали и добавь заново
-  [🗑 Удалить | dd:2:ask]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Пир</b></p>
+<p>🔴 <b>Пир</b> не подключался</p>
+<table compact striped>
+<tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:2">лимит</tg-button></td></tr>
+</table>
+<p>✳️ Добавлено не ботом — ссылки нет: удали и добавь заново</p>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:2">✏️ Имя</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:2::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:2:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:devices]
 ~ (пустой ответ)
 
 ### cl.gen.unmanaged.qr — QR пиру без ключа — «удали», QR не уходит
 > press d:gen_qr:2
-= edit #1
-✳️ Устройство «Пир» добавлено не ботом — ссылки нет: удали и добавь заново
-  [🗑 Удалить | dd:2:ask]
-  [⬅️ В меню | m:main]
-~ (пустой ответ)
-
-### cl.gen.unmanaged.delete — пир без ключа — 🗑 Удалить
-> press dd:2:ask
 = edit #1
 <p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Пир</b></p>
 <p>🔴 <b>Пир</b> не подключался</p>
@@ -693,7 +709,13 @@
 <p>✳️ Добавлено не ботом — ссылки нет: удали и добавь заново</p>
 <tg-button-row><tg-button type="callback_data" data="d:edit_name:2">✏️ Имя</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:2::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:2:ask">🗑 Удалить</tg-button></tg-button-row>
-<hr>
+  [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:devices]
+~ (пустой ответ)
+
+### cl.gen.unmanaged.delete — пир без ключа — 🗑 Удалить
+> press dd:2:ask
+= edit #1
+══ над слоем: Главная › Устройства › Пир
 <blockquote>🗑 <b>Удалить устройство «Пир»?</b><br>VPN на нём перестанет работать. Добавишь снова — понадобится новая ссылка</blockquote>
 <tg-button-row><tg-button type="callback_data" style="danger" data="dd:2:confirm">🗑 Удалить</tg-button><tg-button type="callback_data" data="x:dev:2">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -836,7 +858,18 @@
 
 ### cl.dev.transfer.yes — 🔀 Передать — приглашение и завершитель
 > press d:transfer_yes:1
-- delete #1
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p>⏳ <b>Телефон</b> не подключался</p>
+<table compact striped>
+<tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
+<tr><td>⏳ Приглашение другу</td><td align="right">ждёт активации · <tg-button type="callback_data" style="link" data="d:reinvite:1">новое</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:1">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:1">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:1">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:1">✏️ Имя</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:1::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:1:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:devices]
+~ (пустой ответ)
 + send #2
 Твоё приглашение для устройства «Телефон» 👇
 https://t.me/test_bot?start=FTEST0000002
@@ -844,12 +877,10 @@ https://t.me/test_bot?start=FTEST0000002
   [📤 Отправить | https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DFTEST0000002&text=%D0%A2%D0%B2%D0%BE%D1%91%20%D0%BF%D1%80%D0%B8%D0%B3%D0%BB%D0%B0%D1%88%D0%B5%D0%BD%D0%B8%D0%B5%20%D0%B4%D0%BB%D1%8F%20%D1%83%D1%81%D1%82%D1%80%D0%BE%D0%B9%D1%81%D1%82%D0%B2%D0%B0%20%C2%AB%D0%A2%D0%B5%D0%BB%D0%B5%D1%84%D0%BE%D0%BD%C2%BB%3A%20https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DFTEST0000002%20%D0%B8%D0%BB%D0%B8%20%D0%B2%20Telegram-%D0%B1%D0%BE%D1%82%D0%B5%20%40test_bot%3A%20%2Fcode%20FTEST0000002] [📋 Скопировать | copy:Твоё приглашение для устройства «Телефон»: https://t.me/test_bot?start=FTEST0000002 или в Telegram-боте @test_bot: /code FTEST0000002]
 + send #3
 ☝️ Отправь приглашение другу — он активирует и получит устройство «Телефон»
-  [⬅️ В меню | m:main]
-~ (пустой ответ)
+  [🏠 Главная | m:main]
 
 ### cl.dev.reinvite — ⏳ Приглашение — новый код
 > press d:reinvite:4
-- delete #1
 + send #2
 Твоё приглашение для устройства «Часы» 👇
 https://t.me/test_bot?start=FTEST0000006
@@ -857,7 +888,7 @@ https://t.me/test_bot?start=FTEST0000006
   [📤 Отправить | https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DFTEST0000006&text=%D0%A2%D0%B2%D0%BE%D1%91%20%D0%BF%D1%80%D0%B8%D0%B3%D0%BB%D0%B0%D1%88%D0%B5%D0%BD%D0%B8%D0%B5%20%D0%B4%D0%BB%D1%8F%20%D1%83%D1%81%D1%82%D1%80%D0%BE%D0%B9%D1%81%D1%82%D0%B2%D0%B0%20%C2%AB%D0%A7%D0%B0%D1%81%D1%8B%C2%BB%3A%20https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DFTEST0000006%20%D0%B8%D0%BB%D0%B8%20%D0%B2%20Telegram-%D0%B1%D0%BE%D1%82%D0%B5%20%40test_bot%3A%20%2Fcode%20FTEST0000006] [📋 Скопировать | copy:Твоё приглашение для устройства «Часы»: https://t.me/test_bot?start=FTEST0000006 или в Telegram-боте @test_bot: /code FTEST0000006]
 + send #3
 ☝️ Отправь приглашение другу — он активирует и получит устройство «Часы»
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 ~ (пустой ответ)
 
 ### cl.add — ➕ Устройство — имя, себе
@@ -976,7 +1007,8 @@ https://t.me/test_bot?start=FTEST0000006
 + send #3
 ✅ Устройство «Ноутбук» создано
   [🔗 Ссылка | d:gen_link:2] [🔳 QR | d:gen_qr:2] [📄 Файл | d:gen_file:2]
-  [❓ Как подключить | h:root] [⬅️ В меню | m:main]
+  [❓ Как подключить | h:root]
+  [🏠 Главная | m:main]
 
 ### cl.add.name.done.capped — ➕ себе — создано, трафик в пределах лимита профиля
 > text «Ноутбук»
@@ -985,7 +1017,8 @@ https://t.me/test_bot?start=FTEST0000006
 + send #3
 ✅ Устройство «Ноутбук» создано · трафик в пределах 50 ГБ профиля
   [🔗 Ссылка | d:gen_link:2] [🔳 QR | d:gen_qr:2] [📄 Файл | d:gen_file:2]
-  [❓ Как подключить | h:root] [⬅️ В меню | m:main]
+  [❓ Как подключить | h:root]
+  [🏠 Главная | m:main]
 
 ### cl.add.friend.name — ➕ другу — лимит пресетами
 > text «Телефон мамы»
@@ -1009,7 +1042,16 @@ https://t.me/test_bot?start=FTEST0000006
 
 ### cl.add.friend.preset — ➕ другу — пресет: приглашение и завершитель
 > press ps:devlimit:0:10
-- delete #1
+= edit #1
+<h3>👋 <b>Вася</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>📊 Потребление</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>📱 Устройства</td><td align="right"><tg-button type="callback_data" style="link" data="m:devices">2 из 3</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:gen_link">🔗 Ссылка</tg-button><tg-button type="callback_data" data="m:gen_qr">🔳 QR</tg-button><tg-button type="callback_data" data="m:gen_file">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [💳 Подписка | m:info] [📱 | m:devices]
+~ (пустой ответ)
 + send #2
 Твоё приглашение для устройства «Телефон мамы» 👇
 https://t.me/test_bot?start=FTEST0000002
@@ -1017,8 +1059,7 @@ https://t.me/test_bot?start=FTEST0000002
   [📤 Отправить | https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DFTEST0000002&text=%D0%A2%D0%B2%D0%BE%D1%91%20%D0%BF%D1%80%D0%B8%D0%B3%D0%BB%D0%B0%D1%88%D0%B5%D0%BD%D0%B8%D0%B5%20%D0%B4%D0%BB%D1%8F%20%D1%83%D1%81%D1%82%D1%80%D0%BE%D0%B9%D1%81%D1%82%D0%B2%D0%B0%20%C2%AB%D0%A2%D0%B5%D0%BB%D0%B5%D1%84%D0%BE%D0%BD%20%D0%BC%D0%B0%D0%BC%D1%8B%C2%BB%3A%20https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DFTEST0000002%20%D0%B8%D0%BB%D0%B8%20%D0%B2%20Telegram-%D0%B1%D0%BE%D1%82%D0%B5%20%40test_bot%3A%20%2Fcode%20FTEST0000002] [📋 Скопировать | copy:Твоё приглашение для устройства «Телефон мамы»: https://t.me/test_bot?start=FTEST0000002 или в Telegram-боте @test_bot: /code FTEST0000002]
 + send #3
 ☝️ Отправь приглашение другу — он активирует и получит устройство «Телефон мамы»
-  [⬅️ В меню | m:main]
-~ (пустой ответ)
+  [🏠 Главная | m:main]
 
 ### cl.add.friend.other — ➕ другу — своё число: приглашение
 > press ps:devlimit:0:-1
@@ -1042,7 +1083,15 @@ https://t.me/test_bot?start=FTEST0000002
 ### cl.add.friend.other.done — ➕ другу — своё число: приглашение и завершитель
 > text «20»
 - delete #2
-- delete #1
+= edit #1
+<h3>👋 <b>Вася</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>📊 Потребление</td><td align="right">0 из 50 ГБ</td></tr>
+<tr><td>📱 Устройства</td><td align="right"><tg-button type="callback_data" style="link" data="m:devices">2 из 3</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:gen_link">🔗 Ссылка</tg-button><tg-button type="callback_data" data="m:gen_qr">🔳 QR</tg-button><tg-button type="callback_data" data="m:gen_file">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [💳 Подписка | m:info] [📱 | m:devices]
 + send #3
 Твоё приглашение для устройства «Телефон мамы» 👇
 https://t.me/test_bot?start=FTEST0000002
@@ -1050,7 +1099,7 @@ https://t.me/test_bot?start=FTEST0000002
   [📤 Отправить | https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DFTEST0000002&text=%D0%A2%D0%B2%D0%BE%D1%91%20%D0%BF%D1%80%D0%B8%D0%B3%D0%BB%D0%B0%D1%88%D0%B5%D0%BD%D0%B8%D0%B5%20%D0%B4%D0%BB%D1%8F%20%D1%83%D1%81%D1%82%D1%80%D0%BE%D0%B9%D1%81%D1%82%D0%B2%D0%B0%20%C2%AB%D0%A2%D0%B5%D0%BB%D0%B5%D1%84%D0%BE%D0%BD%20%D0%BC%D0%B0%D0%BC%D1%8B%C2%BB%3A%20https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DFTEST0000002%20%D0%B8%D0%BB%D0%B8%20%D0%B2%20Telegram-%D0%B1%D0%BE%D1%82%D0%B5%20%40test_bot%3A%20%2Fcode%20FTEST0000002] [📋 Скопировать | copy:Твоё приглашение для устройства «Телефон мамы»: https://t.me/test_bot?start=FTEST0000002 или в Telegram-боте @test_bot: /code FTEST0000002]
 + send #4
 ☝️ Отправь приглашение другу — он активирует и получит устройство «Телефон мамы»
-  [⬅️ В меню | m:main]
+  [🏠 Главная | m:main]
 
 ### cl.dev.transfer.blocked — 🔀 Передать заблокированное мной — подтверждение: разблокируется, когда примет
 > press d:transfer:1
@@ -1076,7 +1125,6 @@ https://t.me/test_bot?start=FTEST0000002
 <tg-button-row><tg-button type="callback_data" data="bl:dev:menu_unblock:1::-1">🔓 Разблокировать</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" style="danger" data="dd:1:ask">🗑 Удалить</tg-button></tg-button-row>
   [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:devices]
-- delete #2
 ~ (пустой ответ)
 
 ### cl.dev.transfer.closed.silent — 🔀 Передать закрытое администратором тихо — отказ без причины

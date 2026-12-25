@@ -32,12 +32,17 @@ def take(cur: sqlite3.Cursor, chat: int, upto: int) -> list[int]:
     return ids
 
 
+def forget(cur: sqlite3.Cursor, chat: int, message: int) -> None:
+    """`remove` внутри чужой транзакции; на учёте его нет — без записи."""
+    if cur.execute("SELECT 1 FROM ui_content WHERE chat_id = ? AND message_id = ?", (chat, message)).fetchone():
+        cur.execute("DELETE FROM ui_content WHERE chat_id = ? AND message_id = ?", (chat, message))
+
+
 def release(cur: sqlite3.Cursor, chat: int, message: int) -> list[int]:
     """Сообщение `message` перестаёт быть служебным (стало экраном или уходит из чата) внутри чужой транзакции:
     выданное не позже его забрано, его учёт снят. Ответ — номера забранного выданного, кроме самого `message`."""
     keys = [k for k in take(cur, chat, message) if k != message]
-    if cur.execute("SELECT 1 FROM ui_content WHERE chat_id = ? AND message_id = ?", (chat, message)).fetchone():
-        cur.execute("DELETE FROM ui_content WHERE chat_id = ? AND message_id = ?", (chat, message))
+    forget(cur, chat, message)
     return keys
 
 

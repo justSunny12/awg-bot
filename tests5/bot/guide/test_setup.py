@@ -13,6 +13,7 @@ import pytest
 from awgbot.agent.blocks.model import DeviceClosure
 from awgbot.agent.configs.model import Config
 from awgbot.bot.callbacks import DeviceCB, GuideCB, Menu
+from awgbot.render import issue
 from awgbot.render.guide import connected, setup
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 from tests5.bot._entry import entry
@@ -55,7 +56,7 @@ async def test_hidden_reasons_give_the_same_pick_as_none(sockdir, reason):
             dp, _ = await section(s, own=[device(1)], closures=closures)
             await press(s, dp, LIST)
             (got,) = calls(s, "editMessageText")
-            shown.append((got.text, buttons(got.reply_markup), [b.text for r in got.reply_markup.inline_keyboard
+            shown.append((got.rich_message.html, buttons(got.reply_markup), [b.text for r in got.reply_markup.inline_keyboard
                                                                  for b in r]))
     assert shown[0] == shown[1]
 
@@ -119,11 +120,11 @@ async def test_a_refused_config_leaves_the_step_and_the_repeat_gives_the_key(soc
         assert [m.text for m in calls(s, "sendMessage")].count(connected.TEXT) == 1
 
 
-async def test_a_device_without_a_key_is_the_dialog_in_place_of_the_step(sockdir):
+async def test_a_device_without_a_key_is_an_alert_and_the_step_stays(sockdir):
     async with entry(sockdir, person()) as s:
         dp, f = await section(s, own=[device(1, keyed=False)])
         await press(s, dp, GuideCB(guide="connect", step=1, dev=1, kind="link"))
-        assert buttons(calls(s, "editMessageText")[-1].reply_markup) == ["dd:1:ask", "m:main"]
+        assert answers(s) == [(toast_cap(issue.NO_KEY), True)] and calls(s, "editMessageText") == []
         assert calls(s, "sendMessage") == [] and f.configs.calls_of("of_device") == []
 
 

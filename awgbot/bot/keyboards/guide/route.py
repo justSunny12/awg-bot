@@ -34,9 +34,9 @@ def menu(guest: bool) -> ui.Cb:
     return FriendCB(action="refresh") if guest else Menu(action="main")
 
 
-def to_menu(guest: bool) -> ui.Button:
-    return ui.to_menu(menu(guest))
+def home(guest: bool) -> ui.Button:
+    return ui.home(menu(guest))
 
 
-__all__ = ["CONNECT", "CONNECT_APPLE", "INSTALLED", "NEXT", "PICK", "PLATFORMS", "TOGGLE", "VARIANTS", "menu",
-           "ref_of", "to_menu", "variant_of"]
+__all__ = ["CONNECT", "CONNECT_APPLE", "INSTALLED", "NEXT", "PICK", "PLATFORMS", "TOGGLE", "VARIANTS", "home",
+           "menu", "ref_of", "variant_of"]

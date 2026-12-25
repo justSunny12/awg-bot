@@ -23,7 +23,7 @@ from awgbot.bot import screens, show, tidy
 from awgbot.bot.keyboards import common as kb
 from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav, open_store
-from tests5.bot._chat import BOT_ID, NOT_MODIFIED, telegram
+from tests5.bot._chat import BOT_ID, NOT_MODIFIED, finish, telegram
 
 CH = 7
 
@@ -180,7 +180,7 @@ async def test_purge_menus_deletes_live_menu_outside_history(chat, db):
     после /start в чате ровно одно живое меню — новое."""
     bot, tg = chat
     first = await live_menu(bot, tg, db)
-    await show.content_finisher(tg.says(CH), db, "done", "admin")
+    await finish(tg, db, CH, "done", kb.to_menu())
     fin = nav.live(db, Place(CH))
     await show.show_parts(tg.says(CH), db, "screen", menu("s"))     # экран на месте завершителя
     await tidy.purge_menus(bot, db, Place(CH))
@@ -379,23 +379,14 @@ async def test_back_to_context_without_any_screen_sends_nothing(chat, db):
 
 # ── завершитель, секрет, удаление под кнопкой ───────────────────────────
 
-async def test_content_finisher_is_live_and_tracked(chat, db):
+async def test_the_exit_under_the_content_is_live_and_tracked(chat, db):
     bot, tg = chat
     prev = await live_menu(bot, tg, db)
-    await show.content_finisher(tg.says(CH), db, "done", "admin")
+    await finish(tg, db, CH, "done", kb.to_menu())
     fin = nav.live(db, Place(CH))
     assert fin != prev and tg.chats[CH][fin]["kb"] == kb.to_menu() and not tg.has(CH, prev)
     assert content.pop(db, Place(CH)) == [fin]
     assert fin not in nav.pop_history(db, Place(CH))
-
-
-async def test_content_finisher_of_invited_needs_markup(chat, db):
-    bot, tg = chat
-    with pytest.raises(ValueError):
-        await show.content_finisher(tg.says(CH), db, "done", "invited")
-    assert "sendMessage" not in tg.names()
-    await show.content_finisher(tg.says(CH), db, "done", "invited", menu("fr"))
-    assert tg.chats[CH][nav.live(db, Place(CH))]["kb"] == menu("fr")
 
 
 async def test_forget_secret_deletes_and_failure_is_silent(chat):
@@ -458,7 +449,7 @@ async def test_exactly_one_live_menu_after_any_sequence(chat, db, seed):
             await tidy.cleanup_content(bot, db, Place(CH))
             await show.send_menu(tg.says(CH), db, f"b{step}", menu(f"b{step}"))
         elif op == "fin":
-            await show.content_finisher(tg.says(CH), db, f"f{step}", "admin")
+            await finish(tg, db, CH, f"f{step}", kb.to_menu())
         elif op == "purge":
             # /start: история меню и живое меню вне её, затем уборка служебных
             await tidy.purge_menus(bot, db, Place(CH))

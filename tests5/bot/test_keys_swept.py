@@ -107,6 +107,18 @@ async def test_the_next_screen_in_place_takes_the_key_unless_it_is_a_step_of_the
     assert tg.has(CH, key) is same
 
 
+@pytest.mark.parametrize("kept", [False, True], ids=["gone", "kept"])
+async def test_a_step_sent_below_keeps_the_key_and_takes_the_previous_menu_off_the_books(db, kept):
+    """Шаг того же экрана новым сообщением: ключ живёт; прежнее меню уходит и из учёта, а оставленное вызывающим (`keep`:
+    из-под самого ключа) — на учёте, иначе убрать его было бы некому."""
+    bot, tg = telegram()
+    key, other, step = await _given(bot, tg, db)
+    content.add(db, HERE, step)
+    await show.send_menu_to(bot, db, HERE, "next", KB, keep=step if kept else None, same=True)
+    assert tg.has(CH, key) and tg.has(CH, step) is kept
+    assert content.pop(db, HERE) == [key, other, *([step] if kept else [])]
+
+
 async def test_a_screen_drawn_over_the_issued_message_is_no_longer_issued(db):
     bot, tg = telegram()
     mid = await show.send_issued(bot, db, HERE, "code DUMMY", KB)

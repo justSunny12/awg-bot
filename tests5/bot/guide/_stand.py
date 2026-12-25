@@ -22,12 +22,13 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import NO_DEVICE, Device, Held, Seat
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.bot import routers
+from awgbot.bot.place import Place
+from awgbot.bot.store import nav
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Page
 from awgbot.render import chat
 from tests5.bot._agent import until
 from tests5.bot.devices._gen import ADM, CONF, MID, UID, VPN, device, message, narrow
-from tests5.bot.subscriptions._stand import USAGE
 from tests5.kit.tg import ok
 
 MAIN = "main of the role"
@@ -40,7 +41,6 @@ FULL = Seat(profile=ADM, used=3, limit=3, free=False)
 class Section:
     devices: Any
     configs: Any
-    traffic: Any
     blocks: Any
 
 
@@ -53,25 +53,26 @@ async def section(s: Any, *, own: Sequence[Device] = (), held: Sequence[Held] = 
         if device not in by_id:
             raise ApiError("failed", {"why": NO_DEVICE})
         return by_id[device]
-    devices = s.agent.module("devices", narrow(devices_api.Api, "get", "list", "held", "seats", "add")) \
+    devices = s.agent.module("devices", narrow(devices_api.Api, "get", "list", "lent", "held", "seats", "add")) \
         .answer_with("get", get) \
         .answer_with("list", lambda profile, after, limit: Page(items=tuple(own), next=None)) \
-        .answer("held", list(held)).answer_with("seats", lambda profile: seats()) \
+        .answer("lent", []).answer("held", list(held)).answer_with("seats", lambda profile: seats()) \
         .answer("add", dataclasses.replace(device(NEW, "Pad")))
     configs = s.agent.module("configs", narrow(configs_api.Api, "of_device")) \
         .answer_with("of_device", lambda device: Config(device=device, conf=CONF, vpn=VPN))  # type: ignore[arg-type]
-    traffic = s.agent.module("traffic", narrow(traffic_api.Api, "of_devices", "of_held", "month")) \
-        .answer("of_devices", []).answer("of_held", []).answer("month", dataclasses.replace(USAGE, profile=ADM))
+    s.agent.module("traffic", narrow(traffic_api.Api, "of_devices", "of_held")) \
+        .answer("of_devices", []).answer("of_held", [])
     blocks = s.agent.module("blocks", narrow(blocks_api.Api, "devices", "device")) \
         .answer("devices", list(closures)).answer_with("device", lambda device: Closure(reasons=[], shown=[]))
     s.tg.on("editMessageText", ok(True)).on("sendDocument", ok(message(901))).on("sendAnimation", ok(message(902))) \
         .on("deleteMessage", ok(True))
+    nav.set_live(s.db, Place(UID), MID)              # нажимают живое меню
     old = s.link.held()
     await s.agent.stop()
     await s.agent.start()
     await until(lambda: s.link.held() not in (None, old))
     dp = routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db, show_main=s._show_main, gate=s.gate)
-    return dp, Section(devices, configs, traffic, blocks)
+    return dp, Section(devices, configs, blocks)
 
 
 async def press(s: Any, dp: Dispatcher, data: CallbackData | str, mid: int = MID) -> None:
@@ -90,6 +91,13 @@ def calls(s: Any, method: str) -> list[Any]:
     return [m for m in s.tg.sent if m.__api_method__ == method]
 
 
+def screen(s: Any) -> str:
+    """Что стоит в меню сейчас: последняя правка или меню новым сообщением."""
+    last = [m for m in s.tg.sent if m.__api_method__ in ("editMessageText", "sendMessage", "sendRichMessage")][-1]
+    rich = getattr(last, "rich_message", None)
+    return last.text if rich is None else rich.html
+
+
 def answers(s: Any) -> list[tuple[str | None, bool | None]]:
     return [(m.text, m.show_alert) for m in calls(s, "answerCallbackQuery")]
 
@@ -102,5 +110,5 @@ def stale_said(s: Any) -> bool:
     return chat.STALE_MENU in [t for t, _ in answers(s)]
 
 
-__all__ = ["FREE", "FULL", "MAIN", "NEW", "Section", "answers", "buttons", "calls", "fsm", "press", "say", "section",
+__all__ = ["FREE", "FULL", "MAIN", "NEW", "Section", "answers", "buttons", "calls", "fsm", "press", "say", "screen", "section",
            "stale_said"]

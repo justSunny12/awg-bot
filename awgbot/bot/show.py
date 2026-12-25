@@ -43,11 +43,11 @@ log = logging.getLogger(__name__)
 # итог действия, которого человек не увидит: у богатого экрана строки итога нет, а всплывашки, подсветки и отказа
 # обработчик не назвал
 LOST = "outcome not told"
+# слово роли гостя: экраны и главная у него свои
+INVITED = "invited"
 
 # повторное нажатие той же кнопки: экран уже такой, второе меню под ним дублировало бы его
 NOT_MODIFIED = "message is not modified"
-# слово роли друга: его выход из выдачи — клавиатура раздела «Друг», общей у каркаса нет
-INVITED = "invited"
 
 
 def origin(cb: CallbackQuery) -> tuple[Bot, Place, int]:
@@ -164,23 +164,24 @@ async def edit_nav(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardM
 
 
 async def _send_menu(bot: Bot, db: Db, place: Place, text: str, markup: InlineKeyboardMarkup | None,
-                     keep: int | None = None, silent: bool = False, issued: bool = False) -> Message:
+                     keep: int | None = None, silent: bool = False, issued: bool = False, same: bool = False) -> Message:
     """Меню (текст уже с итогом) новым сообщением; ответ — оно. Прежнее живое уходит после отправки: сорвалась
     она — человек остаётся с прежним меню, а не без всякого. Новое живое, история, учёт прежнего и выданного над
     ним, а с `issued` — и учёт нового как выданного (`shown.turn`) — одним заходом и одной транзакцией сразу после
     отправки; удаление из чата — после неё. keep — сообщение, которое вызывающий уже превратил в след: уходит
-    только выданное над ним."""
+    только выданное над ним. same — шаг того же экрана (гайд): выданное остаётся."""
     sent = await body.send(bot, place, text, markup, silent=silent)
-    prev, keys = await db.run(shown.turn, place, sent.message_id, keep=keep, held=_moment(sent) if issued else None)
+    prev, keys = await db.run(shown.turn, place, sent.message_id, keep=keep, held=_moment(sent) if issued else None,
+                              same=same)
     await _gone(bot, db, place, prev, keys, keep)
     return sent
 
 
 async def send_menu_to(bot: Bot, db: Db, place: Place, text: str, markup: InlineKeyboardMarkup | None, *,
-                       note: str = "", keep: int | None = None, silent: bool = False) -> int:
+                       note: str = "", keep: int | None = None, silent: bool = False, same: bool = False) -> int:
     """Меню новым сообщением без входящего сообщения — по событию (старт процесса, уведомление);
-    прежнее живое уходит (keep — как у `_send_menu`). Номер нового сообщения."""
-    return (await _send_menu(bot, db, place, noted(note, text), markup, keep=keep, silent=silent)).message_id
+    прежнее живое уходит (keep, same — как у `_send_menu`). Номер нового сообщения."""
+    return (await _send_menu(bot, db, place, noted(note, text), markup, keep=keep, silent=silent, same=same)).message_id
 
 
 async def send_issued(bot: Bot, db: Db, place: Place, text: str, markup: InlineKeyboardMarkup | None) -> int:
@@ -411,21 +412,9 @@ async def drop_pressed(cb: CallbackQuery, db: Db) -> None:
     await tidy.forget_nav_if(db, place, mid)
 
 
-async def content_finisher(message: Message, db: Db, text: str, role: str,
-                           markup: InlineKeyboardMarkup | None = None) -> None:
-    """Завершитель под выданным содержимым: что выше и что делать, и выход. Становится живым меню
-    (прежнее уходит) и сам — служебным: убирается при возврате вместе с содержимым. Выход по
-    умолчанию — «в меню» роли; у друга выход свой (раздел «Друг»), поэтому markup обязателен."""
-    if markup is None:
-        if role == INVITED:
-            raise ValueError("invited: finisher markup is required")
-        markup = kb.to_menu()
-    await content_out(message, db, lambda: message.answer(text, reply_markup=markup))
-
-
 async def content_out(message: Message, db: Db, send: Callable[[], Awaitable[Message]], *,
                       live: bool = True, issued: bool = False, gone: int | None = None) -> Message:
-    """Присланное содержимое (ссылка, файл, QR, завершитель) в чат `message` — служебное: уходит уборкой при
+    """Присланное содержимое (ссылка, файл, QR, приглашение) в чат `message` — служебное: уходит уборкой при
     возврате в меню. С выходом (`live`) оно ещё и живое меню; прежнее уходит после отправки: выдача конфига может
     сорваться на ней, и тогда человек остаётся с прежним меню. `issued` — присланное несёт секрет (ключ,
     код приглашения): он уходит со следующим же экраном (`sweep_keys`), а не дождался его — ночью. `gone` — нажатое,
@@ -454,7 +443,7 @@ async def drop_message(cb: CallbackQuery, db: Db) -> None:
     await tidy.forget_nav_if(db, place, mid)
 
 
-__all__ = ["NO_PREVIEW", "ask_here", "ask_over", "ask_tracked", "back_to_context", "content_finisher", "content_out",
+__all__ = ["NO_PREVIEW", "ask_here", "ask_over", "ask_tracked", "back_to_context", "content_out",
            "dim", "drop", "drop_message", "drop_pressed", "edit", "edit_nav", "gone", "keep_input",
            "leave", "mute", "noted", "origin", "over", "over_typed", "send_menu", "send_menu_to", "send_issued", "show_parts",
            "show_screen", "sweep_keys", "tell"]

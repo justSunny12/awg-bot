@@ -9,6 +9,7 @@ from typing import Final
 
 HOME: Final = "🏠"                    # главная — всегда значком, без слова
 MAIN: Final = "Главная"               # она же первым шагом пути — словом
+EXIT: Final = f"{HOME} {MAIN}"        # выход сообщения без панели: ключ, шаг гайда, «создано»
 HERE: Final = "•"                     # текущий раздел — точкой вплотную к значку
 
 
@@ -26,4 +27,4 @@ def item(label: str, *, word: bool, here: bool) -> str:
     return (HERE if here else "") + (label if word else icon(label))
 
 
-__all__ = ["HERE", "HOME", "MAIN", "icon", "item", "name"]
+__all__ = ["EXIT", "HERE", "HOME", "MAIN", "icon", "item", "name"]

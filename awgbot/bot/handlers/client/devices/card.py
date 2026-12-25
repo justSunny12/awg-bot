@@ -57,7 +57,7 @@ async def parts(link: Link, clock: Clock, who: Who, n: int, s: common.Seen | Non
         s = await common.seen(link, who, n)
     f = _facts(s)
     mine = common.OWN_BLOCK in f.reasons
-    steps, under = common.steps(who), common.under(who, at_root=False)
+    steps, under = common.steps(who, "devices"), common.under(who, at_root=False)
     if s.whose == "own":
         rows = kb.own(n, common.gen_row(who, n) if f.keyed else [], transfer=f.keyed and not f.handover, unblock=mine)
         return words.own(steps, clock, f, rows, tune=kb.tune(n), switch=kb.switch(n, bool(f.rf)), again=kb.again(n)), under

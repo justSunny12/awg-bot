@@ -34,8 +34,16 @@ def pick_header(kind: str) -> str:
     return f"{head(_LABELS[kind])} — для какого устройства?"
 
 
+PICK: Final = "Для какого устройства?"           # под путём, где вид выдачи — последним шагом
+
+
+def label(kind: str) -> str:
+    """Подпись вида выдачи (`link`, `qr`, `file`)."""
+    return _LABELS[kind]
+
+
 def finish_link(name: str) -> str:
-    return f"☝️ Ссылка для устройства «{html.escape(name)}» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN"
+    return f"☝️ Ссылка для устройства «{html.escape(name)}» — скопируй и вставь в AmneziaVPN"
 
 
 def finish_qr(name: str) -> str:
@@ -52,5 +60,5 @@ def unmanaged(name: str) -> str:
     return f"✳️ Устройство «{html.escape(name)}» добавлено не ботом — ссылки нет: удали и добавь заново"
 
 
-__all__ = ["FAILED", "FILE", "LINK", "NO_KEY", "QR", "UNMANAGED_LINE", "finish_file",
-           "finish_link", "finish_qr", "pick_header", "unmanaged"]
+__all__ = ["FAILED", "FILE", "LINK", "NO_KEY", "PICK", "QR", "UNMANAGED_LINE", "finish_file",
+           "finish_link", "finish_qr", "label", "pick_header", "unmanaged"]

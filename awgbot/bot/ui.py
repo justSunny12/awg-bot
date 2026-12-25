@@ -16,7 +16,7 @@ from typing import Any, Callable, Iterable, Sequence, TypeVar
 from aiogram.filters.callback_data import CallbackData
 from aiogram.types import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
 
-from awgbot.render import chat
+from awgbot.render import bar, chat
 from awgbot.render.textfmt import rich
 
 # данные кнопки: упакованная строка или объект данных кнопки
@@ -106,6 +106,11 @@ def to_menu(cb: Cb, text: str = chat.TO_MENU) -> tuple[str, Cb]:
     return (text, cb)
 
 
+def home(cb: Cb) -> tuple[str, Cb]:
+    """Выход сообщения без панели — на главную роли cb."""
+    return (bar.EXIT, cb)
+
+
 def paged(items: Iterable[T], page: int | None, *, static: int, screen: str, ref: int, back: str,
           button: Callable[[int, T], Button]) -> list[list[Button]]:
     """Ряды списка с листанием: по кнопке на запись (button(index, item) — index по ПОЛНОМУ списку) и ряд
@@ -121,4 +126,4 @@ def paged(items: Iterable[T], page: int | None, *, static: int, screen: str, ref
     return out
 
 
-__all__ = ["Cb", "Button", "Row", "back", "btn", "grid", "paged", "row", "rows", "to_menu", "word"]
+__all__ = ["Cb", "Button", "Row", "back", "btn", "grid", "home", "paged", "row", "rows", "to_menu", "word"]

@@ -47,8 +47,8 @@ def _judged(s: Stand, why: str, caplog: pytest.LogCaptureFixture, *, host_is: st
 
 
 @pytest.mark.parametrize("ask, where", [
-    (DeviceCB(action="add"), {"host_is": LISTED, "kind": common.LIST}), (GuideCB(guide="connect", step=-1), {})],
-    ids=["device-list", "guide-main"])
+    (DeviceCB(action="add"), {"host_is": LISTED, "kind": common.LIST}), (GuideCB(guide="connect", step=-1), {"host_is": LISTED, "kind": common.LIST})],
+    ids=["device-list", "guide"])
 async def test_a_seat_taken_during_the_input_is_told_over_the_screen_it_leads_to(ask, where, tmp_path, monkeypatch, sockdir, caplog):
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         await vasya(["Телефон"], limit=2)(s.world)
