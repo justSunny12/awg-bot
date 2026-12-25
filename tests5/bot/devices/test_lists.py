@@ -1,6 +1,6 @@
 """Списки устройств администратора над подставным агентом: свои устройства больше двух сотен читаются всеми
 страницами по курсору ответа и листаются до последней; «➕ Устройство» — только пока у профиля есть место;
-порядок — заведения, шлюзы вверху; «📦 Без профиля» — порядком агента, «✳️» у пира без ключа; профиля нет у
+порядок — заведения, шлюзы вверху; «📦 Без владельца» — порядком агента, «✳️» у пира без ключа; профиля нет у
 устройств профиля — одна всплывашка и ни одного экрана; экраны администратора чужой роли реестр не собирает;
 «📱 Мои устройства» (главная и кнопка прежнего образца) сбрасывают открытый диалог, устройства профиля и «📦 Без
 профиля» — нет, как прежняя версия.
@@ -24,6 +24,7 @@ from aiogram.types import InlineKeyboardMarkup
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device, Seat
+from awgbot.agent.slots import api as slots_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
@@ -32,6 +33,7 @@ from awgbot.bot.callbacks import AdminSelfCB, ClientCB, Menu
 from awgbot.bot.handlers.admin.devices import common, mine, unassigned  # noqa: F401 — виды реестра
 from awgbot.proto.types import Moment, Page
 from awgbot.render.devices import unassigned as unassigned_words
+from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import toast_cap
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import admin, entry
@@ -65,6 +67,7 @@ async def _agent(s, pages: list[Page[Device]], *, seat: Seat | None = None,
     s.agent.module("devices", _narrow(devices_api.Api, "seats", "list", "lent", "unassigned")).answer(
         "seats", seat or Seat(profile=ADM, used=0, limit=0, free=True)).answer_with("list", listed).answer(
         "lent", []).answer("unassigned", list(alien))
+    s.agent.module("slots", _narrow(slots_api.Api, "list")).answer("list", [])
     s.agent.module("users", _narrow(users_api.Api, "get")).answer("get", Profile(
         id=KS, name="P03", kind="owner", service=False, admin=False, state="active", participant=KS, device_limit=3,
         created_at=Moment(T0.isoformat())))
@@ -135,8 +138,9 @@ async def test_unassigned_keeps_the_agent_order_and_marks_a_peer_without_a_key(s
     async with entry(sockdir) as s:
         await _agent(s, [], alien=alien)
         await _dp(s).feed_update(s.bot, s.presses(UID, Menu(action="unassigned").pack(), mid=MID))
-        got = [(t, d) for t, d in _shown(s)[1] if d.startswith("d:open:")]
-        assert got == [(unassigned_words.entry(d.name, d.address, keyed=d.keyed), f"d:open:{d.id}") for d in alien]
+        html = [m for m in s.tg.sent if m.__api_method__ == "editMessageText"][-1].rich_message.html
+        assert rich.table([(rich.word(unassigned_words.entry(d.name, d.address, keyed=d.keyed), f"d:open:{d.id}"),
+                            unassigned_words.address(d.address)) for d in alien]) in html
         assert unassigned_words.entry("", "192.0.2.5", keyed=False) != unassigned_words.entry("", "192.0.2.5",
                                                                                                keyed=True)
 
@@ -175,5 +179,5 @@ async def test_my_devices_drop_an_open_dialog_and_the_other_lists_keep_it(sockdi
         state = FSMContext(dp.storage, StorageKey(bot_id=s.bot.id, chat_id=UID, user_id=UID))
         await state.set_state("EditName:value")
         await dp.feed_update(s.bot, s.presses(UID, data, mid=MID))
-        _shown(s)
+        assert [m for m in s.tg.sent if m.__api_method__ == "editMessageText"]
         assert (await state.get_state() is None) is drops

@@ -1,62 +1,84 @@
 ### adm.expiring — истекают
 > press m:expiring
 = edit #1
-🟡 <b>Истекают:</b> 1
-
-<a href="https://t.me/test_bot?start=cl-4">Боря</a> — 2 дн., до 17.09 12:00 (UTC+5)
-  [⏱ Боря | c:extend_exp:4]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 1</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:4">🔴 Боря</tg-button></td><td align="right">2 дн. · <tg-button type="callback_data" style="link" data="c:extend_exp:4">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.expiring.empty — истекают, никого
 > press m:expiring
 = edit #1
-🟡 <b>Истекают:</b> 0
-
-Истекающих подписок нет
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 0</tg-button><tg-button type="callback_data" data="m:online">🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 0</tg-button></tg-button-row>
+<p>Истекающих подписок нет</p>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.clients — профили
 > press m:clients
-~ (пустой ответ)
 = edit #1
-👥 <b>Профили</b> · 3 · онлайн 1
-  [🔴 Боря | c:open:4]
-  [🟢 Ксюша | c:open:3]
-  [⏳ Петя | c:open:5]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">• Все 3</tg-button><tg-button type="callback_data" data="m:online">🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">🟡 1</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:4">🔴 Боря</tg-button></td><td align="right">📱 1 из 1</td><td align="right">🟡 2 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:3">🟢 Ксюша</tg-button></td><td align="right">📱 2 из 3</td><td align="right">365 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:5">⏳ Петя</tg-button></td><td align="right">📱 0 из 2</td><td align="right">365 дн.</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
+~ (пустой ответ)
 
 ### adm.clients.empty — профилей нет
 > press m:clients
-~ (пустой ответ)
 = edit #1
-👥 <b>Профили</b>
-
-Профилей пока нет
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p>Профилей пока нет</p>
+<tg-button-row><tg-button type="callback_data" style="primary" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
+~ (пустой ответ)
 
 ### adm.clients.states — значки: блок, ожидание, онлайн
 > press m:clients
-~ (пустой ответ)
 = edit #1
-👥 <b>Профили</b> · 3 · онлайн 1
-  [🔴 Боря | c:open:4]
-  [⛔ Ксюша | c:open:3]
-  [⏳ Петя | c:open:5]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">• Все 3</tg-button><tg-button type="callback_data" data="m:online">🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">🟡 1</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:4">🔴 Боря</tg-button></td><td align="right">📱 1 из 1</td><td align="right">🟡 2 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:3">⛔ Ксюша</tg-button></td><td align="right">📱 2 из 3</td><td align="right">365 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:5">⏳ Петя</tg-button></td><td align="right">📱 0 из 2</td><td align="right">365 дн.</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
+~ (пустой ответ)
 
-### adm.clients.page2 — листание профилей
+### adm.clients.page2 — двенадцать профилей — ещё без страниц
 > press pg|clients|0|1|m:clients
-~ (пустой ответ)
 = edit #1
-👥 <b>Профили</b> · 12 · онлайн 1
-  [🔴 Иван | c:open:13]
-  [🔴 Катя | c:open:14]
-  [🟢 Ксюша | c:open:3]
-  [⏳ Петя | c:open:5]
-  [◀️ Пред. страница | pg|clients|0|0|m:clients]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">• Все 12</tg-button><tg-button type="callback_data" data="m:online">🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">🟡 1</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:6">🔴 Аня</tg-button></td><td align="right">📱 0 из 3</td><td align="right">365 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:4">🔴 Боря</tg-button></td><td align="right">📱 1 из 1</td><td align="right">🟡 2 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:7">🔴 Вера</tg-button></td><td align="right">📱 0 из 3</td><td align="right">365 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:8">🔴 Гоша</tg-button></td><td align="right">📱 0 из 3</td><td align="right">365 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:9">🔴 Даша</tg-button></td><td align="right">📱 0 из 3</td><td align="right">365 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:10">🔴 Егор</tg-button></td><td align="right">📱 0 из 3</td><td align="right">365 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:11">🔴 Женя</tg-button></td><td align="right">📱 0 из 3</td><td align="right">365 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:12">🔴 Зоя</tg-button></td><td align="right">📱 0 из 3</td><td align="right">365 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:13">🔴 Иван</tg-button></td><td align="right">📱 0 из 3</td><td align="right">365 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:14">🔴 Катя</tg-button></td><td align="right">📱 0 из 3</td><td align="right">365 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:3">🟢 Ксюша</tg-button></td><td align="right">📱 2 из 3</td><td align="right">365 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:5">⏳ Петя</tg-button></td><td align="right">📱 0 из 2</td><td align="right">365 дн.</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
+~ (пустой ответ)
 ~ (повторный ответ)
 
 ### adm.cl — карточка: активен, РФ, устройства
@@ -424,7 +446,7 @@
   [🔴 Ноутбук | d:open:4]
   [➕ Устройство | c:add_device:3] [⬅️ Назад | m:clients]
 - delete #1
-~ Ксюша: подписка продлена на месяц, до 15.10.27 · дни паузы не начислены, доступно 28
+~! Ксюша: подписка продлена на месяц, до 15.10.27 · дни паузы не начислены, доступно 28
 + send #1 → чат tg 2001
 ✅ Подписка продлена до 15.10.27.
 ⏸️ Дни паузы не добавлены: на счёте уже не меньше максимума месячной подписки (24)
@@ -518,10 +540,14 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.delete.yes — профиль удалён — список
 > press c:delete_yes:3
 + send #2
-👥 <b>Профили</b> · 2 · онлайн 0
-  [🔴 Боря | c:open:4]
-  [⏳ Петя | c:open:5]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">• Все 2</tg-button><tg-button type="callback_data" data="m:online">🟢 1</tg-button><tg-button type="callback_data" data="m:expiring">🟡 1</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:4">🔴 Боря</tg-button></td><td align="right">📱 1 из 1</td><td align="right">🟡 2 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:5">⏳ Петя</tg-button></td><td align="right">📱 0 из 2</td><td align="right">365 дн.</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 - delete #1
 ~ Профиль Ксюша удалён вместе с 2 устройствами
 
@@ -651,11 +677,13 @@ https://t.me/test_bot?start=CTEST0000004
 > /start expiring
 - delete #1
 + send #2
-🟡 <b>Истекают:</b> 1
-
-<a href="https://t.me/test_bot?start=cl-4">Боря</a> — 2 дн., до 17.09 12:00 (UTC+5)
-  [⏱ Боря | c:extend_exp:4]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 1</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:4">🔴 Боря</tg-button></td><td align="right">2 дн. · <tg-button type="callback_data" style="link" data="c:extend_exp:4">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 
 ### adm.link.extend — продление по ссылке из «Истекают»
 > /start extend-4
@@ -847,25 +875,30 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.expiring.two — истекают двое: ближайший сверху
 > press m:expiring
 = edit #1
-🟡 <b>Истекают:</b> 2
-
-<a href="https://t.me/test_bot?start=cl-3">Ксюша</a> — 1 дн., до 16.09 12:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-4">Боря</a> — 2 дн., до 17.09 12:00 (UTC+5)
-  [⏱ Ксюша | c:extend_exp:3] [⏱ Боря | c:extend_exp:4]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 2</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:3">🟢 Ксюша</tg-button></td><td align="right">1 дн. · <tg-button type="callback_data" style="link" data="c:extend_exp:3">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:4">🔴 Боря</tg-button></td><td align="right">2 дн. · <tg-button type="callback_data" style="link" data="c:extend_exp:4">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.clients.icons — значки: истёкший онлайн, пауза, блок поверх паузы
 > press m:clients
-~ (пустой ответ)
 = edit #1
-👥 <b>Профили</b> · 4 · онлайн 2
-  [⛔ Аня | c:open:6]
-  [⛔ Боря | c:open:4]
-  [⏸️ Ксюша | c:open:3]
-  [⏳ Петя | c:open:5]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">• Все 4</tg-button><tg-button type="callback_data" data="m:online">🟢 3</tg-button><tg-button type="callback_data" data="m:expiring">🟡 0</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:6">⛔ Аня</tg-button></td><td align="right">📱 1 из 3</td><td align="right">372 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:4">⛔ Боря</tg-button></td><td align="right">📱 1 из 1</td><td align="right">истекла</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:3">⏸️ Ксюша</tg-button></td><td align="right">📱 2 из 3</td><td align="right">372 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:5">⏳ Петя</tg-button></td><td align="right">📱 0 из 2</td><td align="right">365 дн.</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
+~ (пустой ответ)
 
 ### adm.cl.admin — карточка своего профиля — главная
 > press c:open:2
@@ -1343,13 +1376,15 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.extend_exp.more — продлено из «Истекают» — в списке остался другой
 > press p:month:extend:3:1
 + send #2
-🟡 <b>Истекают:</b> 1
-
-<a href="https://t.me/test_bot?start=cl-4">Боря</a> — 2 дн., до 17.09 12:00 (UTC+5)
-  [⏱ Боря | c:extend_exp:4]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 1</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:4">🔴 Боря</tg-button></td><td align="right">2 дн. · <tg-button type="callback_data" style="link" data="c:extend_exp:4">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 - delete #1
-~ Ксюша: подписка продлена на месяц, до 16.10 · дни паузы не начислены, доступно 28
+~! Ксюша: подписка продлена на месяц, до 16.10 · дни паузы не начислены, доступно 28
 + send #1 → чат tg 2001
 ✅ Подписка продлена до 16.10.
 ⏸️ Дни паузы не добавлены: на счёте уже не меньше максимума месячной подписки (24)
@@ -1438,279 +1473,149 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.paged.expiring.1 — истекает один — без листания
 > press m:expiring
 = edit #1
-🟡 <b>Истекают:</b> 1
-
-<a href="https://t.me/test_bot?start=cl-3">Профиль 00</a> — 2 ч, до 15.09 14:00 (UTC+5)
-  [⏱ Профиль 00 | c:extend_exp:3]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 1</tg-button><tg-button type="callback_data" data="m:online">🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 1</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:3">🔴 Профиль 00</tg-button></td><td align="right">2 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:3">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
-### adm.paged.expiring.25 — истекают 25 — стр. 1 из 2: 16 строк и 16 кнопок «⏱» тех же профилей, десять рядов
+### adm.paged.expiring.25 — истекают 25 — стр. 1 из 3
 > press m:expiring
 = edit #1
-🟡 <b>Истекают:</b> 25 · стр. 1 из 2
-
-<a href="https://t.me/test_bot?start=cl-3">Профиль 00</a> — 2 ч, до 15.09 14:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-4">Профиль 01</a> — 2 ч, до 15.09 14:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-5">Профиль 02</a> — 3 ч, до 15.09 15:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-6">Профиль 03</a> — 3 ч, до 15.09 15:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-7">Профиль 04</a> — 4 ч, до 15.09 16:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-8">Профиль 05</a> — 4 ч, до 15.09 16:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-9">Профиль 06</a> — 5 ч, до 15.09 17:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-10">Профиль 07</a> — 5 ч, до 15.09 17:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-11">Профиль 08</a> — 6 ч, до 15.09 18:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-12">Профиль 09</a> — 6 ч, до 15.09 18:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-13">Профиль 10</a> — 7 ч, до 15.09 19:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-14">Профиль 11</a> — 7 ч, до 15.09 19:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-15">Профиль 12</a> — 8 ч, до 15.09 20:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-16">Профиль 13</a> — 8 ч, до 15.09 20:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-17">Профиль 14</a> — 9 ч, до 15.09 21:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-18">Профиль 15</a> — 9 ч, до 15.09 21:30 (UTC+5)
-  [⏱ Профиль 00 | c:extend_exp:3] [⏱ Профиль 01 | c:extend_exp:4]
-  [⏱ Профиль 02 | c:extend_exp:5] [⏱ Профиль 03 | c:extend_exp:6]
-  [⏱ Профиль 04 | c:extend_exp:7] [⏱ Профиль 05 | c:extend_exp:8]
-  [⏱ Профиль 06 | c:extend_exp:9] [⏱ Профиль 07 | c:extend_exp:10]
-  [⏱ Профиль 08 | c:extend_exp:11] [⏱ Профиль 09 | c:extend_exp:12]
-  [⏱ Профиль 10 | c:extend_exp:13] [⏱ Профиль 11 | c:extend_exp:14]
-  [⏱ Профиль 12 | c:extend_exp:15] [⏱ Профиль 13 | c:extend_exp:16]
-  [⏱ Профиль 14 | c:extend_exp:17] [⏱ Профиль 15 | c:extend_exp:18]
-  [След. страница ▶️ | pg|expiring|0|1|m:expiring]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 1 из 3</p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 25</tg-button><tg-button type="callback_data" data="m:online">🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 25</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:3">🔴 Профиль 00</tg-button></td><td align="right">2 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:3">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:4">🔴 Профиль 01</tg-button></td><td align="right">2 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:4">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:5">🔴 Профиль 02</tg-button></td><td align="right">3 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:5">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:6">🔴 Профиль 03</tg-button></td><td align="right">3 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:6">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:7">🔴 Профиль 04</tg-button></td><td align="right">4 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:7">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:8">🔴 Профиль 05</tg-button></td><td align="right">4 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:8">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:9">🔴 Профиль 06</tg-button></td><td align="right">5 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:9">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:10">🔴 Профиль 07</tg-button></td><td align="right">5 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:10">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:11">🔴 Профиль 08</tg-button></td><td align="right">6 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:11">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:12">🔴 Профиль 09</tg-button></td><td align="right">6 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:12">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|expiring|0|2|m:expiring">‹ Назад</tg-button><tg-button type="callback_data" data="pg|expiring|0|1|m:expiring">Дальше ›</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
-### adm.paged.expiring.25.p2 — стр. 2 из 2 — девять строк и девять «⏱» тех же профилей
+### adm.paged.expiring.25.p2 — листание — стр. 2 из 3
 > press pg|expiring|0|1|m:expiring
 = edit #1
-🟡 <b>Истекают:</b> 25 · стр. 2 из 2
-
-<a href="https://t.me/test_bot?start=cl-19">Профиль 16</a> — 10 ч, до 15.09 22:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-20">Профиль 17</a> — 10 ч, до 15.09 22:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-21">Профиль 18</a> — 11 ч, до 15.09 23:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-22">Профиль 19</a> — 11 ч, до 15.09 23:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-23">Профиль 20</a> — 12 ч, до 16.09 00:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-24">Профиль 21</a> — 12 ч, до 16.09 00:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-25">Профиль 22</a> — 13 ч, до 16.09 01:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-26">Профиль 23</a> — 13 ч, до 16.09 01:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-27">Профиль 24</a> — 14 ч, до 16.09 02:00 (UTC+5)
-  [⏱ Профиль 16 | c:extend_exp:19] [⏱ Профиль 17 | c:extend_exp:20]
-  [⏱ Профиль 18 | c:extend_exp:21] [⏱ Профиль 19 | c:extend_exp:22]
-  [⏱ Профиль 20 | c:extend_exp:23] [⏱ Профиль 21 | c:extend_exp:24]
-  [⏱ Профиль 22 | c:extend_exp:25] [⏱ Профиль 23 | c:extend_exp:26]
-  [⏱ Профиль 24 | c:extend_exp:27]
-  [◀️ Пред. страница | pg|expiring|0|0|m:expiring]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 2 из 3</p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 25</tg-button><tg-button type="callback_data" data="m:online">🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 25</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:13">🔴 Профиль 10</tg-button></td><td align="right">7 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:13">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:14">🔴 Профиль 11</tg-button></td><td align="right">7 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:14">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:15">🔴 Профиль 12</tg-button></td><td align="right">8 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:15">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:16">🔴 Профиль 13</tg-button></td><td align="right">8 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:16">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:17">🔴 Профиль 14</tg-button></td><td align="right">9 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:17">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:18">🔴 Профиль 15</tg-button></td><td align="right">9 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:18">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:19">🔴 Профиль 16</tg-button></td><td align="right">10 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:19">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:20">🔴 Профиль 17</tg-button></td><td align="right">10 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:20">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:21">🔴 Профиль 18</tg-button></td><td align="right">11 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:21">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:22">🔴 Профиль 19</tg-button></td><td align="right">11 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:22">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|expiring|0|0|m:expiring">‹ Назад</tg-button><tg-button type="callback_data" data="pg|expiring|0|2|m:expiring">Дальше ›</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 ~ (повторный ответ)
 
-### adm.paged.expiring.61 — истекают 61 — стр. 1 из 4
+### adm.paged.expiring.61 — истекают 61 — стр. 1 из 7
 > press m:expiring
 = edit #1
-🟡 <b>Истекают:</b> 61 · стр. 1 из 4
-
-<a href="https://t.me/test_bot?start=cl-3">Профиль 00</a> — 2 ч, до 15.09 14:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-4">Профиль 01</a> — 2 ч, до 15.09 14:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-5">Профиль 02</a> — 3 ч, до 15.09 15:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-6">Профиль 03</a> — 3 ч, до 15.09 15:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-7">Профиль 04</a> — 4 ч, до 15.09 16:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-8">Профиль 05</a> — 4 ч, до 15.09 16:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-9">Профиль 06</a> — 5 ч, до 15.09 17:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-10">Профиль 07</a> — 5 ч, до 15.09 17:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-11">Профиль 08</a> — 6 ч, до 15.09 18:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-12">Профиль 09</a> — 6 ч, до 15.09 18:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-13">Профиль 10</a> — 7 ч, до 15.09 19:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-14">Профиль 11</a> — 7 ч, до 15.09 19:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-15">Профиль 12</a> — 8 ч, до 15.09 20:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-16">Профиль 13</a> — 8 ч, до 15.09 20:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-17">Профиль 14</a> — 9 ч, до 15.09 21:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-18">Профиль 15</a> — 9 ч, до 15.09 21:30 (UTC+5)
-  [⏱ Профиль 00 | c:extend_exp:3] [⏱ Профиль 01 | c:extend_exp:4]
-  [⏱ Профиль 02 | c:extend_exp:5] [⏱ Профиль 03 | c:extend_exp:6]
-  [⏱ Профиль 04 | c:extend_exp:7] [⏱ Профиль 05 | c:extend_exp:8]
-  [⏱ Профиль 06 | c:extend_exp:9] [⏱ Профиль 07 | c:extend_exp:10]
-  [⏱ Профиль 08 | c:extend_exp:11] [⏱ Профиль 09 | c:extend_exp:12]
-  [⏱ Профиль 10 | c:extend_exp:13] [⏱ Профиль 11 | c:extend_exp:14]
-  [⏱ Профиль 12 | c:extend_exp:15] [⏱ Профиль 13 | c:extend_exp:16]
-  [⏱ Профиль 14 | c:extend_exp:17] [⏱ Профиль 15 | c:extend_exp:18]
-  [След. страница ▶️ | pg|expiring|0|1|m:expiring]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 1 из 7</p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 61</tg-button><tg-button type="callback_data" data="m:online">🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 61</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:3">🔴 Профиль 00</tg-button></td><td align="right">2 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:3">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:4">🔴 Профиль 01</tg-button></td><td align="right">2 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:4">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:5">🔴 Профиль 02</tg-button></td><td align="right">3 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:5">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:6">🔴 Профиль 03</tg-button></td><td align="right">3 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:6">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:7">🔴 Профиль 04</tg-button></td><td align="right">4 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:7">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:8">🔴 Профиль 05</tg-button></td><td align="right">4 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:8">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:9">🔴 Профиль 06</tg-button></td><td align="right">5 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:9">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:10">🔴 Профиль 07</tg-button></td><td align="right">5 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:10">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:11">🔴 Профиль 08</tg-button></td><td align="right">6 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:11">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:12">🔴 Профиль 09</tg-button></td><td align="right">6 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:12">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|expiring|0|6|m:expiring">‹ Назад</tg-button><tg-button type="callback_data" data="pg|expiring|0|1|m:expiring">Дальше ›</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
-### adm.paged.expiring.61.p2 — стр. 2 из 4 — кнопки «⏱» профилей 16–31, обе стрелки
+### adm.paged.expiring.61.p2 — листание — стр. 2 из 7
 > press pg|expiring|0|1|m:expiring
 = edit #1
-🟡 <b>Истекают:</b> 61 · стр. 2 из 4
-
-<a href="https://t.me/test_bot?start=cl-19">Профиль 16</a> — 10 ч, до 15.09 22:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-20">Профиль 17</a> — 10 ч, до 15.09 22:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-21">Профиль 18</a> — 11 ч, до 15.09 23:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-22">Профиль 19</a> — 11 ч, до 15.09 23:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-23">Профиль 20</a> — 12 ч, до 16.09 00:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-24">Профиль 21</a> — 12 ч, до 16.09 00:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-25">Профиль 22</a> — 13 ч, до 16.09 01:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-26">Профиль 23</a> — 13 ч, до 16.09 01:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-27">Профиль 24</a> — 14 ч, до 16.09 02:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-28">Профиль 25</a> — 14 ч, до 16.09 02:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-29">Профиль 26</a> — 15 ч, до 16.09 03:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-30">Профиль 27</a> — 15 ч, до 16.09 03:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-31">Профиль 28</a> — 16 ч, до 16.09 04:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-32">Профиль 29</a> — 16 ч, до 16.09 04:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-33">Профиль 30</a> — 17 ч, до 16.09 05:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-34">Профиль 31</a> — 17 ч, до 16.09 05:30 (UTC+5)
-  [⏱ Профиль 16 | c:extend_exp:19] [⏱ Профиль 17 | c:extend_exp:20]
-  [⏱ Профиль 18 | c:extend_exp:21] [⏱ Профиль 19 | c:extend_exp:22]
-  [⏱ Профиль 20 | c:extend_exp:23] [⏱ Профиль 21 | c:extend_exp:24]
-  [⏱ Профиль 22 | c:extend_exp:25] [⏱ Профиль 23 | c:extend_exp:26]
-  [⏱ Профиль 24 | c:extend_exp:27] [⏱ Профиль 25 | c:extend_exp:28]
-  [⏱ Профиль 26 | c:extend_exp:29] [⏱ Профиль 27 | c:extend_exp:30]
-  [⏱ Профиль 28 | c:extend_exp:31] [⏱ Профиль 29 | c:extend_exp:32]
-  [⏱ Профиль 30 | c:extend_exp:33] [⏱ Профиль 31 | c:extend_exp:34]
-  [◀️ Пред. страница | pg|expiring|0|0|m:expiring] [След. страница ▶️ | pg|expiring|0|2|m:expiring]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 2 из 7</p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 61</tg-button><tg-button type="callback_data" data="m:online">🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 61</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:13">🔴 Профиль 10</tg-button></td><td align="right">7 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:13">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:14">🔴 Профиль 11</tg-button></td><td align="right">7 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:14">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:15">🔴 Профиль 12</tg-button></td><td align="right">8 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:15">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:16">🔴 Профиль 13</tg-button></td><td align="right">8 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:16">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:17">🔴 Профиль 14</tg-button></td><td align="right">9 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:17">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:18">🔴 Профиль 15</tg-button></td><td align="right">9 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:18">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:19">🔴 Профиль 16</tg-button></td><td align="right">10 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:19">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:20">🔴 Профиль 17</tg-button></td><td align="right">10 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:20">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:21">🔴 Профиль 18</tg-button></td><td align="right">11 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:21">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:22">🔴 Профиль 19</tg-button></td><td align="right">11 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:22">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|expiring|0|0|m:expiring">‹ Назад</tg-button><tg-button type="callback_data" data="pg|expiring|0|2|m:expiring">Дальше ›</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 ~ (повторный ответ)
 
-### adm.paged.expiring.61.p4 — последняя страница — 13 строк и 13 «⏱»
+### adm.paged.expiring.61.p4 — листание — стр. 4 из 7
 > press pg|expiring|0|3|m:expiring
 = edit #1
-🟡 <b>Истекают:</b> 61 · стр. 4 из 4
-
-<a href="https://t.me/test_bot?start=cl-51">Профиль 48</a> — 2 дн., до 16.09 14:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-52">Профиль 49</a> — 2 дн., до 16.09 14:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-53">Профиль 50</a> — 2 дн., до 16.09 15:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-54">Профиль 51</a> — 2 дн., до 16.09 15:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-55">Профиль 52</a> — 2 дн., до 16.09 16:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-56">Профиль 53</a> — 2 дн., до 16.09 16:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-57">Профиль 54</a> — 2 дн., до 16.09 17:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-58">Профиль 55</a> — 2 дн., до 16.09 17:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-59">Профиль 56</a> — 2 дн., до 16.09 18:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-60">Профиль 57</a> — 2 дн., до 16.09 18:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-61">Профиль 58</a> — 2 дн., до 16.09 19:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-62">Профиль 59</a> — 2 дн., до 16.09 19:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-63">Профиль 60</a> — 2 дн., до 16.09 20:00 (UTC+5)
-  [⏱ Профиль 48 | c:extend_exp:51] [⏱ Профиль 49 | c:extend_exp:52]
-  [⏱ Профиль 50 | c:extend_exp:53] [⏱ Профиль 51 | c:extend_exp:54]
-  [⏱ Профиль 52 | c:extend_exp:55] [⏱ Профиль 53 | c:extend_exp:56]
-  [⏱ Профиль 54 | c:extend_exp:57] [⏱ Профиль 55 | c:extend_exp:58]
-  [⏱ Профиль 56 | c:extend_exp:59] [⏱ Профиль 57 | c:extend_exp:60]
-  [⏱ Профиль 58 | c:extend_exp:61] [⏱ Профиль 59 | c:extend_exp:62]
-  [⏱ Профиль 60 | c:extend_exp:63]
-  [◀️ Пред. страница | pg|expiring|0|2|m:expiring]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 4 из 7</p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 61</tg-button><tg-button type="callback_data" data="m:online">🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 61</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:33">🔴 Профиль 30</tg-button></td><td align="right">17 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:33">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:34">🔴 Профиль 31</tg-button></td><td align="right">17 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:34">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:35">🔴 Профиль 32</tg-button></td><td align="right">18 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:35">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:36">🔴 Профиль 33</tg-button></td><td align="right">18 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:36">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:37">🔴 Профиль 34</tg-button></td><td align="right">19 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:37">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:38">🔴 Профиль 35</tg-button></td><td align="right">19 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:38">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:39">🔴 Профиль 36</tg-button></td><td align="right">20 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:39">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:40">🔴 Профиль 37</tg-button></td><td align="right">20 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:40">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:41">🔴 Профиль 38</tg-button></td><td align="right">21 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:41">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:42">🔴 Профиль 39</tg-button></td><td align="right">21 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:42">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|expiring|0|2|m:expiring">‹ Назад</tg-button><tg-button type="callback_data" data="pg|expiring|0|4|m:expiring">Дальше ›</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 ~ (повторный ответ)
 
-### adm.paged.expiring.61.again — /start expiring после листания — та же стр. 2 из 4
+### adm.paged.expiring.61.again — /start expiring после листания — та же стр. 2 из 7
 > /start expiring
 - delete #2
 = edit #1
-🟡 <b>Истекают:</b> 61 · стр. 2 из 4
-
-<a href="https://t.me/test_bot?start=cl-19">Профиль 16</a> — 10 ч, до 15.09 22:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-20">Профиль 17</a> — 10 ч, до 15.09 22:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-21">Профиль 18</a> — 11 ч, до 15.09 23:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-22">Профиль 19</a> — 11 ч, до 15.09 23:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-23">Профиль 20</a> — 12 ч, до 16.09 00:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-24">Профиль 21</a> — 12 ч, до 16.09 00:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-25">Профиль 22</a> — 13 ч, до 16.09 01:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-26">Профиль 23</a> — 13 ч, до 16.09 01:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-27">Профиль 24</a> — 14 ч, до 16.09 02:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-28">Профиль 25</a> — 14 ч, до 16.09 02:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-29">Профиль 26</a> — 15 ч, до 16.09 03:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-30">Профиль 27</a> — 15 ч, до 16.09 03:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-31">Профиль 28</a> — 16 ч, до 16.09 04:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-32">Профиль 29</a> — 16 ч, до 16.09 04:30 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-33">Профиль 30</a> — 17 ч, до 16.09 05:00 (UTC+5)
-
-<a href="https://t.me/test_bot?start=cl-34">Профиль 31</a> — 17 ч, до 16.09 05:30 (UTC+5)
-  [⏱ Профиль 16 | c:extend_exp:19] [⏱ Профиль 17 | c:extend_exp:20]
-  [⏱ Профиль 18 | c:extend_exp:21] [⏱ Профиль 19 | c:extend_exp:22]
-  [⏱ Профиль 20 | c:extend_exp:23] [⏱ Профиль 21 | c:extend_exp:24]
-  [⏱ Профиль 22 | c:extend_exp:25] [⏱ Профиль 23 | c:extend_exp:26]
-  [⏱ Профиль 24 | c:extend_exp:27] [⏱ Профиль 25 | c:extend_exp:28]
-  [⏱ Профиль 26 | c:extend_exp:29] [⏱ Профиль 27 | c:extend_exp:30]
-  [⏱ Профиль 28 | c:extend_exp:31] [⏱ Профиль 29 | c:extend_exp:32]
-  [⏱ Профиль 30 | c:extend_exp:33] [⏱ Профиль 31 | c:extend_exp:34]
-  [◀️ Пред. страница | pg|expiring|0|0|m:expiring] [След. страница ▶️ | pg|expiring|0|2|m:expiring]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 2 из 7</p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 61</tg-button><tg-button type="callback_data" data="m:online">🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 61</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:13">🔴 Профиль 10</tg-button></td><td align="right">7 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:13">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:14">🔴 Профиль 11</tg-button></td><td align="right">7 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:14">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:15">🔴 Профиль 12</tg-button></td><td align="right">8 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:15">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:16">🔴 Профиль 13</tg-button></td><td align="right">8 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:16">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:17">🔴 Профиль 14</tg-button></td><td align="right">9 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:17">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:18">🔴 Профиль 15</tg-button></td><td align="right">9 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:18">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:19">🔴 Профиль 16</tg-button></td><td align="right">10 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:19">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:20">🔴 Профиль 17</tg-button></td><td align="right">10 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:20">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:21">🔴 Профиль 18</tg-button></td><td align="right">11 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:21">продлить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:22">🔴 Профиль 19</tg-button></td><td align="right">11 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:22">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|expiring|0|0|m:expiring">‹ Назад</tg-button><tg-button type="callback_data" data="pg|expiring|0|2|m:expiring">Дальше ›</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 
 ### adm.note.extend — «Продлить» на уведомлении об истечении
 > press nt:extend:4

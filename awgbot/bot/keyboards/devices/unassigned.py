@@ -1,22 +1,21 @@
-"""Клавиатура «📦 Без профиля»: кнопка на устройство по порядку списка, листание, «⬅️ В меню»."""
+"""Кнопки «📦 Без владельца» в тексте экрана: дверь в карточку устройства и листание."""
 from __future__ import annotations
 
-from typing import Final, Sequence
-
-from aiogram.types import InlineKeyboardMarkup
+from typing import Final
 
 from awgbot.bot import ui
 from awgbot.bot.callbacks import DeviceCB, Menu
+from awgbot.bot.keyboards import common
 
 SCREEN: Final = "unassigned"         # имя списка: у кнопок листания, памяти страниц и входа в список — одно
 
 
-def unassigned(rows: Sequence[tuple[int, str]], page: int) -> InlineKeyboardMarkup:
-    """`rows` — (номер устройства, подпись кнопки) в порядке списка."""
-    return ui.rows(
-        *ui.paged(rows, page, static=1, screen=SCREEN, ref=0, back=Menu(action=SCREEN).pack(),
-                  button=lambda _i, r: (r[1], DeviceCB(action="open", device_id=r[0]))),
-        ui.to_menu(Menu(action="main")))
+def door(device: int, label: str) -> str:
+    return ui.word(label, DeviceCB(action="open", device_id=device))
 
 
-__all__ = ["SCREEN", "unassigned"]
+def turns(cur: int, total: int) -> str:
+    return common.turns(SCREEN, 0, cur, total, Menu(action=SCREEN))
+
+
+__all__ = ["SCREEN", "door", "turns"]

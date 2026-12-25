@@ -22,7 +22,7 @@ SHOTS = (
     Shot("adm.clients.states", "admin", (OPEN,), WP.ks_blocked, "значки: блок, ожидание, онлайн", me=ADMIN,
          ready=(start(""),)),
     Shot("adm.clients.page2", "admin", (OPEN, press("pg|clients|0|1|m:clients")), WP.many_clients,
-         "листание профилей", me=ADMIN, ready=(start(""),)),
+         "двенадцать профилей — ещё без страниц", me=ADMIN, ready=(start(""),)),
     Shot("adm.clients.icons", "admin", (OPEN,), WP.clients_icons, "значки: истёкший онлайн, пауза, блок поверх паузы",
          me=ADMIN, ready=(start(""),)),
 )

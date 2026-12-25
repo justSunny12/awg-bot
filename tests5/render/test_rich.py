@@ -36,6 +36,12 @@ class _Tree(HTMLParser):
         return found[0]
 
 
+def test_table_keeps_the_first_cell_left_and_the_others_right():
+    got = _Tree(rich.table([("a", "b", "c"), ("d", "", "f")]))
+    assert [a for t, a in got.tags if t == "td"] == [{}, {"align": "right"}, {"align": "right"}] * 2
+    assert got.words == "abcdf" and rich.table([]) == ""
+
+
 def test_door_is_a_link_button_with_the_start_parameter():
     got = _Tree(rich.go("cl-7", "A & <B>"))
     assert got.one("tg-button") == {"type": "callback_data", "style": "link", "data": rich.GO + "cl-7"}

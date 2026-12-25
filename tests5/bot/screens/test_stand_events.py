@@ -35,7 +35,7 @@ async def test_a_step_without_events_adds_no_lines(tmp_path, monkeypatch, sockdi
     shot = _shot(test_profiles_list, "adm.clients")
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         rec = await run(shot, s)
-        assert [c.head for c in rec.calls] == ["~ (пустой ответ)", "= edit #1"]
+        assert [c.head for c in rec.calls] == ["= edit #1", "~ (пустой ответ)"]
         assert await s.bot.deliver() == 0
 
 

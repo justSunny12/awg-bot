@@ -1,10 +1,10 @@
 """«🟡 Истекают», продление из него и снятие паузы у администратора — эталоны 4.2.0 на стенде над собранной ролью
-сервера: список (один, двое — ближайший сверху, никого), ссылка `/start expiring`, листание (16 строк и 16 кнопок
-«⏱» тех же профилей на странице, обе стрелки, последняя страница, ссылка после листания — та же страница),
+сервера: список (один, двое — ближайший сверху, никого), ссылка `/start expiring`, листание (дверь и «продлить»
+строки — об одном профиле, последняя страница, ссылка после листания — та же страница),
 продление из списка («Отмена» — в список; после продления — список, пока в нём кто-то есть, иначе карточка),
 снятие паузы (подтверждение с тумблером; след, карточка, владельцу — уведомление от агента событием).
 
-Цена ошибки: строка и кнопка «⏱» страницы называют разных людей — продлевают не того; после продления
+Цена ошибки: имя и «продлить» одной строки называют разных людей — продлевают не того; после продления
 администратор теряет список; пауза снимается не тому или без следа.
 """
 from __future__ import annotations
@@ -15,6 +15,7 @@ from typing import Awaitable, Callable
 
 import pytest
 
+from awgbot.bot import paging
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_admin as A
@@ -123,14 +124,13 @@ def _buttons(block: str) -> list[str]:
 
 @pytest.mark.parametrize("page", [0, 1, 3])
 async def test_the_buttons_of_a_page_are_the_profiles_of_its_rows(page, tmp_path, monkeypatch, sockdir):
-    """Строки и кнопки «⏱» одной страницы — одни и те же профили, в том же порядке."""
+    """Дверь и «продлить» одной строки — об одном профиле."""
     steps = (press("m:expiring"),) + tuple(turn(n) for n in range(1, page + 1))
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         block = await take(_shot("adm.paged.expiring.61", steps, soon(61)), s)
     last = block.rsplit("= edit #1", 1)[1]
-    linked = [int(x) for x in re.findall(r"start=cl-(\d+)\"", last)]
-    pressed = [int(b.rsplit(":", 1)[1]) for b in _buttons(last) if b.startswith("c:extend_exp:")]
-    assert linked == pressed and len(linked) in (13, 16)
+    linked, pressed = (re.findall(rf'data="c:{action}:(\d+)', last) for action in ("open", "extend_exp"))
+    assert linked == pressed and len(linked) == paging.ROWS
 
 
 async def test_after_the_extension_from_expiring_cancel_and_the_toggles_keep_the_way_back(tmp_path, monkeypatch,

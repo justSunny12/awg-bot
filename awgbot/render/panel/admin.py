@@ -282,7 +282,7 @@ def tail_facts(t: Tail, update: str) -> list[tuple[str, str]]:
 
 def refreshed(clock: Clock, at: Moment | None) -> str:
     """«обновлено 2 минуты назад 🔄» — живым временем, 🔄 — перечитать; замера нет — «сейчас»."""
-    return rich.para(f"обновлено {clock.tg_r(Moment(clock.now.isoformat(timespec='seconds')) if at is None else at)} {rich.go(links.REFRESH, '🔄')}")
+    return rich.para(f"обновлено {clock.tg_r(clock.after(0) if at is None else at)} {rich.go(links.REFRESH, '🔄')}")
 
 
 __all__ = ["ADD_PROFILE", "ALL_DEVICES", "ALL_PROFILES", "BROADCAST", "EXTEND", "FILE", "GATEWAYS", "Gateways", "Gw",

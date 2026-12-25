@@ -7,7 +7,7 @@
   «💳 Подписка», «⏱ Продлить», у предложения отсрочки — «⏱ Отсрочка +N дн.»;
 - устройство, добавленное администратором (`evt_device_added`), — ряд выдачи и «❓ Как подключить» (слова
   главной пользователя, `render/panel/client`);
-- чужой пир в карантине (`evt_interface_foreign_peer_found`) — «📦 Без профиля»;
+- чужой пир в карантине (`evt_interface_foreign_peer_found`) — «📦 Без владельца»;
 - догон шлюза и откат хода набора обновлений — «🔁 Повторить»;
 - частный DNS (`evt_dns_private_offered`) — три решения;
 - новая версия (`evt_softwareUpdate_available`) — «⬆️ Обновить», «🔕 Не уведомлять»; итоги обновления —
@@ -22,7 +22,7 @@ from typing import Final
 
 SUBSCRIPTION: Final = "💳 Подписка"
 EXTEND: Final = "⏱ Продлить"
-UNASSIGNED: Final = "📦 Без профиля"
+UNASSIGNED: Final = "📦 Без владельца"
 RETRY: Final = "🔁 Повторить"
 DNS_NOW: Final = "🚚 Переехать сейчас"
 DNS_LATER: Final = "📥 При переезде"

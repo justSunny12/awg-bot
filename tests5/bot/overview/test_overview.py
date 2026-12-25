@@ -1,5 +1,5 @@
 """Обзорные экраны администратора над подставным агентом: «📶 Онлайн», «📊 Трафик» и трафик профиля, «🚚 Переезд» и
-переезд профиля, кнопка уведомления «📦 Без профиля».
+переезд профиля, кнопка уведомления «📦 Без владельца».
 
 Цена ошибки: страницы теряют или повторяют записи; профиль без трафика или удалённый профиль попадают в
 список; профиль администратора выпадает из переезда, и обзор расходится со счётом главной; отказ агента показан
@@ -18,14 +18,13 @@ from aiogram.types import InlineKeyboardMarkup
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import NO_DEVICE, Device
-from awgbot.agent.health import api as health_api
 from awgbot.agent.migration import api as migration_api
 from awgbot.agent.migration.model import Generation, Member, MigrationState, Progress
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Iface
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.traffic import api as traffic_api
-from awgbot.agent.traffic.model import DeviceUsage, Flow, Online, ProfileMonth, Total, Usage
+from awgbot.agent.traffic.model import DeviceUsage, Flow, ProfileMonth, Total, Usage
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import links as screen_links
@@ -38,7 +37,7 @@ from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Page
 from awgbot.render import chat, units
 from awgbot.render.overview import migration as migration_words
-from awgbot.render.overview import month, online as online_words, progress, traffic as traffic_words
+from awgbot.render.overview import month, progress, traffic as traffic_words
 from awgbot.render.textfmt.atoms import toast_cap
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import admin, entry, who
@@ -337,52 +336,16 @@ async def test_the_move_of_a_profile_lists_no_gateway_beyond_its_count(sockdir, 
         assert "D001" in text and "D007" not in text
 
 
-# ── «📶 Онлайн» ──────────────────────────────────────────────────────────────
-
-def _online(s: Any, rows: list[Online], devices: dict[int, Device]) -> None:
-    s.agent.module("traffic", _narrow(traffic_api.Api, "online")).answer("online", rows)
-    s.agent.module("slots", _narrow(slots_api.Api, "list", "links")).answer("list", []).answer("links", [])
-    s.agent.module("health", _narrow(health_api.Api, "resources")).answer("resources", None)
-    _devices(s, devices)
-
-
-async def test_online_names_a_device_without_a_profile_and_drops_one_gone_between_reads(sockdir, monkeypatch):
-    monkeypatch.setattr(paging, "_pages", {})
-    async with entry(sockdir, admin(UID)) as s:
-        _people(s, [_profile(3)])
-        _online(s, [Online(device=1, profile=3, last_handshake=AT), Online(device=2, profile=None, last_handshake=AT),
-                    Online(device=4, profile=3, last_handshake=AT)], {1: _device(1), 2: _device(2, profile=1)})
-        await _restart(s)
-        text, data = await _press(s, _dp(s), Menu(action="online").pack())
-        assert re.findall(r"start=dev-(\d+)", text) == ["1", "2"] and online_words.NOBODY in text
-        assert text.startswith(online_words.header(1, 2, "")) and data == [Menu(action="main").pack()]
-
-
-async def test_nobody_online_is_said_with_the_refresh_link(sockdir, monkeypatch):
-    monkeypatch.setattr(paging, "_pages", {})
-    async with entry(sockdir, admin(UID)) as s:
-        _people(s, [])
-        _online(s, [], {})
-        await _restart(s)
-        text, _ = await _press(s, _dp(s), Menu(action="online").pack())
-        assert online_words.EMPTY in text and "start=online" in text
-
-
 async def test_a_refused_read_shows_no_screen_of_zeros(sockdir):
     async with entry(sockdir, admin(UID)) as s:
-        s.agent.module("traffic", _narrow(traffic_api.Api, "online", "month_total", "months")).refuse(
-            "online", "unavailable", {"why": "closed"}).refuse("month_total", "unavailable", {"why": "closed"}).refuse(
-            "months", "unavailable", {"why": "closed"})
-        s.agent.module("slots", _narrow(slots_api.Api, "list", "links")).answer("list", []).answer("links", [])
-        s.agent.module("health", _narrow(health_api.Api, "resources")).answer("resources", None)
+        s.agent.module("traffic", _narrow(traffic_api.Api, "month_total", "months")).refuse(
+            "month_total", "unavailable", {"why": "closed"}).refuse("months", "unavailable", {"why": "closed"})
         await _restart(s)
         dp = _dp(s)
-        for data in (Menu(action="online").pack(), Menu(action="traffic").pack()):
-            s.tg.sent.clear()
-            await dp.feed_update(s.bot, s.presses(UID, data, mid=MID))
-            assert not [m for m in s.tg.sent if m.__api_method__ == "editMessageText"]
-            # отказ сказан словами входа, а не потерян упавшим обработчиком
-            assert [m.text for m in s.tg.sent if m.__api_method__ == "answerCallbackQuery"] == [errors.toast("agent")]
+        await dp.feed_update(s.bot, s.presses(UID, Menu(action="traffic").pack(), mid=MID))
+        assert not [m for m in s.tg.sent if m.__api_method__ == "editMessageText"]
+        # отказ сказан словами входа, а не потерян упавшим обработчиком
+        assert [m.text for m in s.tg.sent if m.__api_method__ == "answerCallbackQuery"] == [errors.toast("agent")]
 
 
 # нажатия раздела обзоров, которые человек без роли администратора может прислать из старого сообщения
@@ -413,11 +376,12 @@ async def test_the_notification_button_loses_its_keyboard_and_the_list_comes_as_
     monkeypatch.setattr(paging, "_pages", {})
     async with entry(sockdir, admin(UID)) as s:
         s.agent.module("devices", _narrow(devices_api.Api, "unassigned")).answer("unassigned", [])
+        s.agent.module("slots", _narrow(slots_api.Api, "list")).answer("list", [])
         s.tg.on("editMessageReplyMarkup", ok(True))
         await _restart(s)
         await _dp(s).feed_update(s.bot, s.presses(UID, NoteCB(kind="unassigned").pack(), mid=MID))
         assert [m.__api_method__ for m in s.tg.sent if m.__api_method__ != "answerCallbackQuery"][:2] == [
-            "editMessageReplyMarkup", "sendMessage"]
+            "editMessageReplyMarkup", "sendRichMessage"]
 
 
 @pytest.mark.parametrize(("payload", "kind", "ref"), [

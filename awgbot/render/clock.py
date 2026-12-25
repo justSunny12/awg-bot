@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone, tzinfo
+from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Final
 
 from awgbot.proto.types import Moment
@@ -82,6 +82,10 @@ class Clock:
         apart = a.year != b.year
         since = _m.fmt_date_yy(a, self.tz) if apart else self.date(start)
         return f"{since} → {_m.fmt_dt_ui(b, self.tz, self.now, year=apart)}"
+
+    def after(self, seconds: int) -> Moment:
+        """Момент через `seconds` секунд от «сейчас» этого показа."""
+        return Moment((self.now + timedelta(seconds=seconds)).isoformat(timespec="seconds"))
 
     def tg_dt(self, at: Moment) -> str:
         """Дата со временем богатого экрана: в поясе смотрящего — тегом, иначе «12.10 18:00» в поясе показа."""

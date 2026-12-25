@@ -39,6 +39,7 @@ from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB, Menu, NoteCB, PeriodCB
 from awgbot.bot.handlers.admin.profiles import common, expiring, notify
 from awgbot.bot.keyboards.profiles import extend as kb
+from awgbot.bot.keyboards.profiles.roster import EXPIRING
 from awgbot.bot.middleware import ADMIN
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
@@ -46,13 +47,12 @@ from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import extend as words
 from awgbot.render.profiles import kinds as kinds_words
-from awgbot.render.textfmt.atoms import Toast, toast_cap
+from awgbot.render.textfmt.atoms import Toast, is_long, toast_cap
 from awgbot.render.textfmt.base import profile_link
 
 DAY: Final = 86400
 KEEP: Final = "keep"
 RETURN_TO: Final = "return_to"
-EXPIRING: Final = "expiring"
 # «∞» и срок короче долга — кнопки прежнего сообщения: сейчас таких на экране нет
 FAILS: Final = {**common.GONE, FOREVER: Toast.stale, DEBT: Toast.stale, UNLIMITED: words.EXTEND_FOREVER_TOAST}
 # подписка изменилась, пока экран висел: сроки на нём уже не те — после всплывашки свежий экран
@@ -180,7 +180,7 @@ def _after(link: Link, clock: Clock, port: Any, n: int, listed: bool, data: dict
            state: FSMContext) -> Callable[[], Awaitable[tuple[str, InlineKeyboardMarkup] | None]]:
     """Цель после продления: из «Истекают» — туда же, пока в нём кто-то есть; иначе карточка."""
     async def target() -> tuple[str, InlineKeyboardMarkup] | None:
-        shown = await expiring.parts(link, clock, port, place, empty=False) if listed else None
+        shown = await expiring.parts(link, place, empty=False) if listed else None
         return shown or await screens.render("cl", n, data, place=place, db=db, state=state, link=link, clock=clock,
                                              port=port)
     return target
@@ -223,7 +223,7 @@ async def on_chosen(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
         if unsure is not None:
             errors.note(e, unsure)
             await dialog.settle(state, opened, {})
-            await outcome.done_here(cb, db, after, data, note=errors.line(unsure), **ctx)
+            await outcome.done_here(cb, db, after, data, fail=errors.said(unsure), note=errors.line(unsure), **ctx)
             return
         await dialog.reopen(state, opened, kb.EXTEND, n)
         code = errors.why(e)
@@ -239,7 +239,7 @@ async def on_chosen(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
     credit = done.credit
     said = words.extended_toast(clock, p.name, callback_data.kind, done.end, credit_kind=credit.kind,
                                 reason=credit.reason, before=int(credit.before), after=int(credit.after))
-    await outcome.done_anew(cb, db, after, data, toast=toast_cap(said), **ctx)
+    await outcome.done_anew(cb, db, after, data, toast=toast_cap(said), alert=is_long(said), **ctx)
 
 
 async def on_note(cb: CallbackQuery, callback_data: NoteCB, state: FSMContext, db: Db, link: Link, clock: Clock,

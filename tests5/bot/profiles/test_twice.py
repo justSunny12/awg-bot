@@ -176,7 +176,7 @@ async def test_an_extension_without_an_answer_is_the_target_with_the_line_and_no
         await ext._press(s, dp, term)
         edits = [m for m in s.tg.sent if m.__api_method__ == "editMessageText"]
         assert edits and edits[0].text.split("\n")[0] == errors.line(kind)
-        assert not _answers(s)[0].show_alert
+        assert _answers(s)[0].text == toast_cap(errors.toast(kind)) and _answers(s)[0].show_alert
         await ext._press(s, dp, term)                    # повтор срока — кнопка устарела, второго продления нет
         assert len(sub.calls_of("extend")) == 1 and chat.STALE_MENU in [m.text for m in _answers(s)]
 
@@ -193,7 +193,8 @@ async def test_a_creation_without_an_answer_is_the_list_with_the_line_and_no_wiz
         s.tg.sent.clear()
         await made._press(s, dp, term)
         edits = [m for m in s.tg.sent if m.__api_method__ == "editMessageText"]
-        assert edits and edits[0].text == errors.line(kind) + "\n\n" + made.SCREEN[0]
+        assert edits and edits[0].text == made.SCREEN[0]
+        assert _answers(s)[0].text == errors.toast(kind) and _answers(s)[0].show_alert
         assert await _ctx(s, dp).get_state() is None
         await made._press(s, dp, term)                   # мастера нет — второго профиля нет
         assert len(people.calls_of("create")) == 1

@@ -13,6 +13,7 @@ from .base import details as _details
 
 STATUS = {"ok": "🟢", "warn": "🟡", "bad": "🔴", "wait": "⏳"}   # ⚪ снят 15.10.2026: нет данных — 🔴, ждём первый тик — 🟡
 TOAST_MAX = 200                  # предел всплывашки Telegram
+TOAST_BRIEF = 64                 # две строки всплывашки без окна
 TEXT_MAX = 4096                  # предел текста сообщения
 
 _TAG = _re.compile(r"<[^>]+>")
@@ -105,6 +106,11 @@ class Toast:
 def _u16(text: str) -> int:
     """Длина, как её считает Telegram — в единицах UTF-16 (эмодзи — две)."""
     return len(text.encode("utf-16-le")) // 2
+
+
+def is_long(text: str) -> bool:
+    """Всплывашка длиннее двух строк: сама она погаснет раньше, чем её прочтут, — её место в окне."""
+    return _u16(text) > TOAST_BRIEF
 
 
 def toast_cap(text: object, limit: int = TOAST_MAX, *, html: bool = False) -> str:

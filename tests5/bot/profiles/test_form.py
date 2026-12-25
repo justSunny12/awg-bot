@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import dataclasses
+import re
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -23,6 +24,7 @@ from awgbot.agent.migration import api as migration_api
 from awgbot.agent.migration.model import MigrationState, Progress
 from awgbot.agent.people import api as people_api
 from awgbot.agent.routing import api as routing_api
+from awgbot.agent.slots import api as slots_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.users import api as users_api
@@ -37,7 +39,8 @@ from tests5.bot._entry import entry
 from tests5.kit.tg import ok
 
 UID, MID = 7, 500
-READS = {"users.list", "traffic.online", "blocks.profiles", "subscription.list"}
+READS = {"users.list", "traffic.online", "blocks.profiles", "subscription.list", "subscription.expiring", "devices.all",
+         "slots.list"}
 
 
 def _narrow(api: type, *names: str) -> type:
@@ -59,7 +62,10 @@ async def _section(s, pages: list[Page[Profile]]) -> list[int]:
     s.agent.module("users", _narrow(users_api.Api, "list")).answer_with("list", listed)
     s.agent.module("traffic", _narrow(traffic_api.Api, "online")).answer("online", [])
     s.agent.module("blocks", _narrow(blocks_api.Api, "profiles")).answer("profiles", [])
-    s.agent.module("subscription", _narrow(subscription_api.Api, "list")).answer("list", [])
+    s.agent.module("subscription", _narrow(subscription_api.Api, "list", "expiring")).answer("list", []).answer(
+        "expiring", [])
+    s.agent.module("devices", _narrow(devices_api.Api, "all")).answer("all", [])
+    s.agent.module("slots", _narrow(slots_api.Api, "list")).answer("list", [])
     s.tg.on("editMessageText", ok(True))
     old = s.link.held()
     await s.agent.stop()                              # модули подставного агента — с нового подъёма
@@ -82,12 +88,10 @@ async def test_the_list_reads_as_the_admin_pages_one_by_one_and_acts_nothing(soc
         mine = [(op, actor) for op, actor in s.agent.actors if op in READS]
         assert {op for op, _ in mine} == READS and {a for _, a in mine} == {f"telegram:{UID}"}
         assert s.agent.keys == []                     # ни одного действия
-        assert 3 in s.agent.batches                   # три чтения после страниц — одной пачкой
+        assert [n for n in s.agent.batches if n > 1] == [len(READS)]     # всё, кроме второй страницы, — одной пачкой
         edit = [m for m in s.tg.sent if m.__api_method__ == "editMessageText"][-1]
-        assert isinstance(edit.reply_markup, InlineKeyboardMarkup)
-        pressed = [b.callback_data for row in edit.reply_markup.inline_keyboard for b in row]
-        opened = [ClientCB(action="open", client_id=n).pack() for n in (2, 3, 4, 5)]
-        assert [d for d in pressed if d in opened] == opened[1::2]
+        # ни администратора, ни держателя
+        assert re.findall(r'data="c:open:(\d+)', edit.rich_message.html) == ["3", "5"]
 
 
 # чтения карточки после профиля — одной пачкой (модуль → операции)

@@ -1,16 +1,20 @@
-### adm.unassigned — без профиля
+### adm.unassigned — без владельца
 > press m:unassigned
 = edit #1
-📦 <b>Без профиля:</b> 1 — устройство добавлено не ботом
-  [✳️ app · 10.8.1.70 | d:open:6]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Без владельца</b> · 1</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:6">✳️ app</tg-button></td><td align="right"><code>10.8.1.70</code></td></tr>
+</table>
+<p>Добавлены не ботом. На карточке — передать в профиль или удалить</p>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
-### adm.unassigned.empty — без профиля, пусто
+### adm.unassigned.empty — без владельца, пусто
 > press m:unassigned
 = edit #1
-📦 <b>Без профиля:</b> никого
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Без владельца</b></p>
+<p>Устройств без владельца нет</p>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.devices — мои устройства
@@ -107,9 +111,12 @@
 > /start unassigned
 - delete #1
 + send #2
-📦 <b>Без профиля:</b> 1 — устройство добавлено не ботом
-  [✳️ app · 10.8.1.70 | d:open:6]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Без владельца</b> · 1</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:6">✳️ app</tg-button></td><td align="right"><code>10.8.1.70</code></td></tr>
+</table>
+<p>Добавлены не ботом. На карточке — передать в профиль или удалить</p>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 
 ### adm.devices.gw — мои устройства: шлюз со значком 🛰, без кружка
 > press m:devices
@@ -237,39 +244,53 @@
 ### adm.online — онлайн
 > press m:online
 = edit #1
-📶 <b>Онлайн:</b> 2 профиля, 2 устройства
-
-🟢 <a href="https://t.me/test_bot?start=dev-1">iPhone</a> · Администратор · <code>10.8.1.2</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-3">Телефон</a> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a> · <code>10.8.1.4</code>
-
-<i>обновлено <a href="https://t.me/test_bot?start=online">15.09 12:00:00 (UTC+5) 🔄</a></i>
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">• 🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">🟡 1</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="m:devices">🟢 Администратор</tg-button></td><td align="right">📱 2 из ∞</td><td align="right">2,2 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:3">🟢 Ксюша</tg-button></td><td align="right">📱 2 из 3</td><td align="right">4,2 ГБ из ∞</td></tr>
+</table>
+<details><summary>📱 Устройства на связи · 2</summary>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">iPhone</tg-button></td><td align="right">Администратор · <code>10.8.1.2</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-3">Телефон</tg-button></td><td align="right">Ксюша · <code>10.8.1.4</code></td></tr>
+</table>
+</details>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.online.empty — онлайн, никого
 > press m:online
 = edit #1
-📶 <b>Онлайн:</b> 0
-
-Сейчас никто не подключён
-
-<i>обновлено <a href="https://t.me/test_bot?start=online">15.09 12:00:00 (UTC+5) 🔄</a></i>
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">• 🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">🟡 1</tg-button></tg-button-row>
+<p>Сейчас никто не подключён</p>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.link.online — /start online
 > /start online
 - delete #1
 + send #2
-📶 <b>Онлайн:</b> 2 профиля, 2 устройства
-
-🟢 <a href="https://t.me/test_bot?start=dev-1">iPhone</a> · Администратор · <code>10.8.1.2</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-3">Телефон</a> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a> · <code>10.8.1.4</code>
-
-<i>обновлено <a href="https://t.me/test_bot?start=online">15.09 12:00:00 (UTC+5) 🔄</a></i>
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">• 🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">🟡 1</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="m:devices">🟢 Администратор</tg-button></td><td align="right">📱 2 из ∞</td><td align="right">2,2 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:3">🟢 Ксюша</tg-button></td><td align="right">📱 2 из 3</td><td align="right">4,2 ГБ из ∞</td></tr>
+</table>
+<details><summary>📱 Устройства на связи · 2</summary>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">iPhone</tg-button></td><td align="right">Администратор · <code>10.8.1.2</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-3">Телефон</tg-button></td><td align="right">Ксюша · <code>10.8.1.4</code></td></tr>
+</table>
+</details>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 
 ### adm.traffic.empty — трафик, пусто
 > press m:traffic
@@ -528,294 +549,197 @@
 ### adm.paged.online.1 — онлайн, одно устройство — без «стр.» и листания
 > press m:online
 = edit #1
-📶 <b>Онлайн:</b> 1 профиль, 1 устройство
-
-🟢 <a href="https://t.me/test_bot?start=dev-1">Тел 00</a> · <a href="https://t.me/test_bot?start=cl-3">Профиль 00</a> · <code>10.8.1.2</code>
-
-<i>обновлено <a href="https://t.me/test_bot?start=online">15.09 12:00:00 (UTC+5) 🔄</a></i>
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 1</tg-button><tg-button type="callback_data" data="m:online">• 🟢 1</tg-button><tg-button type="callback_data" data="m:expiring">🟡 0</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:3">🟢 Профиль 00</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+</table>
+<details><summary>📱 Устройства на связи · 1</summary>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">Тел 00</tg-button></td><td align="right">Профиль 00 · <code>10.8.1.2</code></td></tr>
+</table>
+</details>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
-### adm.paged.online.25 — онлайн, 25 — одна страница, хвоста «и ещё N» нет
+### adm.paged.online.25 — онлайн, 25 — стр. 1 из 3
 > press m:online
 = edit #1
-📶 <b>Онлайн:</b> 25 профилей, 25 устройств
-
-🟢 <a href="https://t.me/test_bot?start=dev-1">Тел 00</a> · <a href="https://t.me/test_bot?start=cl-3">Профиль 00</a> · <code>10.8.1.2</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-2">Тел 01</a> · <a href="https://t.me/test_bot?start=cl-4">Профиль 01</a> · <code>10.8.1.3</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-3">Тел 02</a> · <a href="https://t.me/test_bot?start=cl-5">Профиль 02</a> · <code>10.8.1.4</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-4">Тел 03</a> · <a href="https://t.me/test_bot?start=cl-6">Профиль 03</a> · <code>10.8.1.5</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-5">Тел 04</a> · <a href="https://t.me/test_bot?start=cl-7">Профиль 04</a> · <code>10.8.1.6</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-6">Тел 05</a> · <a href="https://t.me/test_bot?start=cl-8">Профиль 05</a> · <code>10.8.1.7</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-7">Тел 06</a> · <a href="https://t.me/test_bot?start=cl-9">Профиль 06</a> · <code>10.8.1.8</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-8">Тел 07</a> · <a href="https://t.me/test_bot?start=cl-10">Профиль 07</a> · <code>10.8.1.9</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-9">Тел 08</a> · <a href="https://t.me/test_bot?start=cl-11">Профиль 08</a> · <code>10.8.1.10</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-10">Тел 09</a> · <a href="https://t.me/test_bot?start=cl-12">Профиль 09</a> · <code>10.8.1.11</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-11">Тел 10</a> · <a href="https://t.me/test_bot?start=cl-13">Профиль 10</a> · <code>10.8.1.12</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-12">Тел 11</a> · <a href="https://t.me/test_bot?start=cl-14">Профиль 11</a> · <code>10.8.1.13</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-13">Тел 12</a> · <a href="https://t.me/test_bot?start=cl-15">Профиль 12</a> · <code>10.8.1.14</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-14">Тел 13</a> · <a href="https://t.me/test_bot?start=cl-16">Профиль 13</a> · <code>10.8.1.15</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-15">Тел 14</a> · <a href="https://t.me/test_bot?start=cl-17">Профиль 14</a> · <code>10.8.1.16</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-16">Тел 15</a> · <a href="https://t.me/test_bot?start=cl-18">Профиль 15</a> · <code>10.8.1.17</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-17">Тел 16</a> · <a href="https://t.me/test_bot?start=cl-19">Профиль 16</a> · <code>10.8.1.18</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-18">Тел 17</a> · <a href="https://t.me/test_bot?start=cl-20">Профиль 17</a> · <code>10.8.1.19</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-19">Тел 18</a> · <a href="https://t.me/test_bot?start=cl-21">Профиль 18</a> · <code>10.8.1.20</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-20">Тел 19</a> · <a href="https://t.me/test_bot?start=cl-22">Профиль 19</a> · <code>10.8.1.21</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-21">Тел 20</a> · <a href="https://t.me/test_bot?start=cl-23">Профиль 20</a> · <code>10.8.1.22</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-22">Тел 21</a> · <a href="https://t.me/test_bot?start=cl-24">Профиль 21</a> · <code>10.8.1.23</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-23">Тел 22</a> · <a href="https://t.me/test_bot?start=cl-25">Профиль 22</a> · <code>10.8.1.24</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-24">Тел 23</a> · <a href="https://t.me/test_bot?start=cl-26">Профиль 23</a> · <code>10.8.1.25</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-25">Тел 24</a> · <a href="https://t.me/test_bot?start=cl-27">Профиль 24</a> · <code>10.8.1.26</code>
-
-<i>обновлено <a href="https://t.me/test_bot?start=online">15.09 12:00:00 (UTC+5) 🔄</a></i>
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 1 из 3</p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 25</tg-button><tg-button type="callback_data" data="m:online">• 🟢 25</tg-button><tg-button type="callback_data" data="m:expiring">🟡 0</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:3">🟢 Профиль 00</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:4">🟢 Профиль 01</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:5">🟢 Профиль 02</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:6">🟢 Профиль 03</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:7">🟢 Профиль 04</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:8">🟢 Профиль 05</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:9">🟢 Профиль 06</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:10">🟢 Профиль 07</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:11">🟢 Профиль 08</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:12">🟢 Профиль 09</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|online|0|2|m:online">‹ Назад</tg-button><tg-button type="callback_data" data="pg|online|0|1|m:online">Дальше ›</tg-button></tg-button-row>
+<details><summary>📱 Устройства на связи · 25</summary>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">Тел 00</tg-button></td><td align="right">Профиль 00 · <code>10.8.1.2</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-2">Тел 01</tg-button></td><td align="right">Профиль 01 · <code>10.8.1.3</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-3">Тел 02</tg-button></td><td align="right">Профиль 02 · <code>10.8.1.4</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-4">Тел 03</tg-button></td><td align="right">Профиль 03 · <code>10.8.1.5</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-5">Тел 04</tg-button></td><td align="right">Профиль 04 · <code>10.8.1.6</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-6">Тел 05</tg-button></td><td align="right">Профиль 05 · <code>10.8.1.7</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-7">Тел 06</tg-button></td><td align="right">Профиль 06 · <code>10.8.1.8</code></td></tr>
+<tr><td>ещё 18</td><td align="right"></td></tr>
+</table>
+</details>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
-### adm.paged.online.61 — онлайн, 61 — стр. 1 из 3, «След. страница ▶️»
+### adm.paged.online.61 — онлайн, 61 — стр. 1 из 7
 > press m:online
 = edit #1
-📶 <b>Онлайн:</b> 61 профиль, 61 устройство · стр. 1 из 3
-
-🟢 <a href="https://t.me/test_bot?start=dev-1">Тел 00</a> · <a href="https://t.me/test_bot?start=cl-3">Профиль 00</a> · <code>10.8.1.2</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-2">Тел 01</a> · <a href="https://t.me/test_bot?start=cl-4">Профиль 01</a> · <code>10.8.1.3</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-3">Тел 02</a> · <a href="https://t.me/test_bot?start=cl-5">Профиль 02</a> · <code>10.8.1.4</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-4">Тел 03</a> · <a href="https://t.me/test_bot?start=cl-6">Профиль 03</a> · <code>10.8.1.5</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-5">Тел 04</a> · <a href="https://t.me/test_bot?start=cl-7">Профиль 04</a> · <code>10.8.1.6</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-6">Тел 05</a> · <a href="https://t.me/test_bot?start=cl-8">Профиль 05</a> · <code>10.8.1.7</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-7">Тел 06</a> · <a href="https://t.me/test_bot?start=cl-9">Профиль 06</a> · <code>10.8.1.8</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-8">Тел 07</a> · <a href="https://t.me/test_bot?start=cl-10">Профиль 07</a> · <code>10.8.1.9</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-9">Тел 08</a> · <a href="https://t.me/test_bot?start=cl-11">Профиль 08</a> · <code>10.8.1.10</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-10">Тел 09</a> · <a href="https://t.me/test_bot?start=cl-12">Профиль 09</a> · <code>10.8.1.11</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-11">Тел 10</a> · <a href="https://t.me/test_bot?start=cl-13">Профиль 10</a> · <code>10.8.1.12</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-12">Тел 11</a> · <a href="https://t.me/test_bot?start=cl-14">Профиль 11</a> · <code>10.8.1.13</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-13">Тел 12</a> · <a href="https://t.me/test_bot?start=cl-15">Профиль 12</a> · <code>10.8.1.14</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-14">Тел 13</a> · <a href="https://t.me/test_bot?start=cl-16">Профиль 13</a> · <code>10.8.1.15</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-15">Тел 14</a> · <a href="https://t.me/test_bot?start=cl-17">Профиль 14</a> · <code>10.8.1.16</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-16">Тел 15</a> · <a href="https://t.me/test_bot?start=cl-18">Профиль 15</a> · <code>10.8.1.17</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-17">Тел 16</a> · <a href="https://t.me/test_bot?start=cl-19">Профиль 16</a> · <code>10.8.1.18</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-18">Тел 17</a> · <a href="https://t.me/test_bot?start=cl-20">Профиль 17</a> · <code>10.8.1.19</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-19">Тел 18</a> · <a href="https://t.me/test_bot?start=cl-21">Профиль 18</a> · <code>10.8.1.20</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-20">Тел 19</a> · <a href="https://t.me/test_bot?start=cl-22">Профиль 19</a> · <code>10.8.1.21</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-21">Тел 20</a> · <a href="https://t.me/test_bot?start=cl-23">Профиль 20</a> · <code>10.8.1.22</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-22">Тел 21</a> · <a href="https://t.me/test_bot?start=cl-24">Профиль 21</a> · <code>10.8.1.23</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-23">Тел 22</a> · <a href="https://t.me/test_bot?start=cl-25">Профиль 22</a> · <code>10.8.1.24</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-24">Тел 23</a> · <a href="https://t.me/test_bot?start=cl-26">Профиль 23</a> · <code>10.8.1.25</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-25">Тел 24</a> · <a href="https://t.me/test_bot?start=cl-27">Профиль 24</a> · <code>10.8.1.26</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-26">Тел 25</a> · <a href="https://t.me/test_bot?start=cl-28">Профиль 25</a> · <code>10.8.1.27</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-27">Тел 26</a> · <a href="https://t.me/test_bot?start=cl-29">Профиль 26</a> · <code>10.8.1.28</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-28">Тел 27</a> · <a href="https://t.me/test_bot?start=cl-30">Профиль 27</a> · <code>10.8.1.29</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-29">Тел 28</a> · <a href="https://t.me/test_bot?start=cl-31">Профиль 28</a> · <code>10.8.1.30</code>
-
-<i>обновлено <a href="https://t.me/test_bot?start=online">15.09 12:00:00 (UTC+5) 🔄</a></i>
-  [След. страница ▶️ | pg|online|0|1|m:online]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 1 из 7</p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 61</tg-button><tg-button type="callback_data" data="m:online">• 🟢 61</tg-button><tg-button type="callback_data" data="m:expiring">🟡 0</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:3">🟢 Профиль 00</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:4">🟢 Профиль 01</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:5">🟢 Профиль 02</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:6">🟢 Профиль 03</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:7">🟢 Профиль 04</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:8">🟢 Профиль 05</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:9">🟢 Профиль 06</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:10">🟢 Профиль 07</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:11">🟢 Профиль 08</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:12">🟢 Профиль 09</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|online|0|6|m:online">‹ Назад</tg-button><tg-button type="callback_data" data="pg|online|0|1|m:online">Дальше ›</tg-button></tg-button-row>
+<details><summary>📱 Устройства на связи · 61</summary>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">Тел 00</tg-button></td><td align="right">Профиль 00 · <code>10.8.1.2</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-2">Тел 01</tg-button></td><td align="right">Профиль 01 · <code>10.8.1.3</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-3">Тел 02</tg-button></td><td align="right">Профиль 02 · <code>10.8.1.4</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-4">Тел 03</tg-button></td><td align="right">Профиль 03 · <code>10.8.1.5</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-5">Тел 04</tg-button></td><td align="right">Профиль 04 · <code>10.8.1.6</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-6">Тел 05</tg-button></td><td align="right">Профиль 05 · <code>10.8.1.7</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-7">Тел 06</tg-button></td><td align="right">Профиль 06 · <code>10.8.1.8</code></td></tr>
+<tr><td>ещё 54</td><td align="right"></td></tr>
+</table>
+</details>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
-### adm.paged.online.61.p2 — листание вперёд — стр. 2 из 3, обе стрелки
+### adm.paged.online.61.p2 — листание вперёд — стр. 2 из 7
 > press pg|online|0|1|m:online
 = edit #1
-📶 <b>Онлайн:</b> 61 профиль, 61 устройство · стр. 2 из 3
-
-🟢 <a href="https://t.me/test_bot?start=dev-30">Тел 29</a> · <a href="https://t.me/test_bot?start=cl-32">Профиль 29</a> · <code>10.8.1.31</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-31">Тел 30</a> · <a href="https://t.me/test_bot?start=cl-33">Профиль 30</a> · <code>10.8.1.32</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-32">Тел 31</a> · <a href="https://t.me/test_bot?start=cl-34">Профиль 31</a> · <code>10.8.1.33</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-33">Тел 32</a> · <a href="https://t.me/test_bot?start=cl-35">Профиль 32</a> · <code>10.8.1.34</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-34">Тел 33</a> · <a href="https://t.me/test_bot?start=cl-36">Профиль 33</a> · <code>10.8.1.35</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-35">Тел 34</a> · <a href="https://t.me/test_bot?start=cl-37">Профиль 34</a> · <code>10.8.1.36</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-36">Тел 35</a> · <a href="https://t.me/test_bot?start=cl-38">Профиль 35</a> · <code>10.8.1.37</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-37">Тел 36</a> · <a href="https://t.me/test_bot?start=cl-39">Профиль 36</a> · <code>10.8.1.38</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-38">Тел 37</a> · <a href="https://t.me/test_bot?start=cl-40">Профиль 37</a> · <code>10.8.1.39</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-39">Тел 38</a> · <a href="https://t.me/test_bot?start=cl-41">Профиль 38</a> · <code>10.8.1.40</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-40">Тел 39</a> · <a href="https://t.me/test_bot?start=cl-42">Профиль 39</a> · <code>10.8.1.41</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-41">Тел 40</a> · <a href="https://t.me/test_bot?start=cl-43">Профиль 40</a> · <code>10.8.1.42</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-42">Тел 41</a> · <a href="https://t.me/test_bot?start=cl-44">Профиль 41</a> · <code>10.8.1.43</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-43">Тел 42</a> · <a href="https://t.me/test_bot?start=cl-45">Профиль 42</a> · <code>10.8.1.44</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-44">Тел 43</a> · <a href="https://t.me/test_bot?start=cl-46">Профиль 43</a> · <code>10.8.1.45</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-45">Тел 44</a> · <a href="https://t.me/test_bot?start=cl-47">Профиль 44</a> · <code>10.8.1.46</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-46">Тел 45</a> · <a href="https://t.me/test_bot?start=cl-48">Профиль 45</a> · <code>10.8.1.47</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-47">Тел 46</a> · <a href="https://t.me/test_bot?start=cl-49">Профиль 46</a> · <code>10.8.1.48</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-48">Тел 47</a> · <a href="https://t.me/test_bot?start=cl-50">Профиль 47</a> · <code>10.8.1.49</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-49">Тел 48</a> · <a href="https://t.me/test_bot?start=cl-51">Профиль 48</a> · <code>10.8.1.50</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-50">Тел 49</a> · <a href="https://t.me/test_bot?start=cl-52">Профиль 49</a> · <code>10.8.1.51</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-51">Тел 50</a> · <a href="https://t.me/test_bot?start=cl-53">Профиль 50</a> · <code>10.8.1.52</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-52">Тел 51</a> · <a href="https://t.me/test_bot?start=cl-54">Профиль 51</a> · <code>10.8.1.53</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-53">Тел 52</a> · <a href="https://t.me/test_bot?start=cl-55">Профиль 52</a> · <code>10.8.1.54</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-54">Тел 53</a> · <a href="https://t.me/test_bot?start=cl-56">Профиль 53</a> · <code>10.8.1.55</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-55">Тел 54</a> · <a href="https://t.me/test_bot?start=cl-57">Профиль 54</a> · <code>10.8.1.56</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-56">Тел 55</a> · <a href="https://t.me/test_bot?start=cl-58">Профиль 55</a> · <code>10.8.1.57</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-57">Тел 56</a> · <a href="https://t.me/test_bot?start=cl-59">Профиль 56</a> · <code>10.8.1.58</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-58">Тел 57</a> · <a href="https://t.me/test_bot?start=cl-60">Профиль 57</a> · <code>10.8.1.59</code>
-
-<i>обновлено <a href="https://t.me/test_bot?start=online">15.09 12:00:00 (UTC+5) 🔄</a></i>
-  [◀️ Пред. страница | pg|online|0|0|m:online] [След. страница ▶️ | pg|online|0|2|m:online]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 2 из 7</p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 61</tg-button><tg-button type="callback_data" data="m:online">• 🟢 61</tg-button><tg-button type="callback_data" data="m:expiring">🟡 0</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:13">🟢 Профиль 10</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:14">🟢 Профиль 11</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:15">🟢 Профиль 12</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:16">🟢 Профиль 13</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:17">🟢 Профиль 14</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:18">🟢 Профиль 15</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:19">🟢 Профиль 16</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:20">🟢 Профиль 17</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:21">🟢 Профиль 18</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:22">🟢 Профиль 19</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|online|0|0|m:online">‹ Назад</tg-button><tg-button type="callback_data" data="pg|online|0|2|m:online">Дальше ›</tg-button></tg-button-row>
+<details><summary>📱 Устройства на связи · 61</summary>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">Тел 00</tg-button></td><td align="right">Профиль 00 · <code>10.8.1.2</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-2">Тел 01</tg-button></td><td align="right">Профиль 01 · <code>10.8.1.3</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-3">Тел 02</tg-button></td><td align="right">Профиль 02 · <code>10.8.1.4</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-4">Тел 03</tg-button></td><td align="right">Профиль 03 · <code>10.8.1.5</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-5">Тел 04</tg-button></td><td align="right">Профиль 04 · <code>10.8.1.6</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-6">Тел 05</tg-button></td><td align="right">Профиль 05 · <code>10.8.1.7</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-7">Тел 06</tg-button></td><td align="right">Профиль 06 · <code>10.8.1.8</code></td></tr>
+<tr><td>ещё 54</td><td align="right"></td></tr>
+</table>
+</details>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 ~ (повторный ответ)
 
-### adm.paged.online.61.p3 — последняя страница — одна запись, только «◀️ Пред. страница»
+### adm.paged.online.61.p3 — листание — стр. 3 из 7
 > press pg|online|0|2|m:online
 = edit #1
-📶 <b>Онлайн:</b> 61 профиль, 61 устройство · стр. 3 из 3
-
-🟢 <a href="https://t.me/test_bot?start=dev-59">Тел 58</a> · <a href="https://t.me/test_bot?start=cl-61">Профиль 58</a> · <code>10.8.1.60</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-60">Тел 59</a> · <a href="https://t.me/test_bot?start=cl-62">Профиль 59</a> · <code>10.8.1.61</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-61">Тел 60</a> · <a href="https://t.me/test_bot?start=cl-63">Профиль 60</a> · <code>10.8.1.62</code>
-
-<i>обновлено <a href="https://t.me/test_bot?start=online">15.09 12:00:00 (UTC+5) 🔄</a></i>
-  [◀️ Пред. страница | pg|online|0|1|m:online]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 3 из 7</p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 61</tg-button><tg-button type="callback_data" data="m:online">• 🟢 61</tg-button><tg-button type="callback_data" data="m:expiring">🟡 0</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:23">🟢 Профиль 20</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:24">🟢 Профиль 21</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:25">🟢 Профиль 22</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:26">🟢 Профиль 23</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:27">🟢 Профиль 24</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:28">🟢 Профиль 25</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:29">🟢 Профиль 26</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:30">🟢 Профиль 27</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:31">🟢 Профиль 28</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:32">🟢 Профиль 29</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|online|0|1|m:online">‹ Назад</tg-button><tg-button type="callback_data" data="pg|online|0|3|m:online">Дальше ›</tg-button></tg-button-row>
+<details><summary>📱 Устройства на связи · 61</summary>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">Тел 00</tg-button></td><td align="right">Профиль 00 · <code>10.8.1.2</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-2">Тел 01</tg-button></td><td align="right">Профиль 01 · <code>10.8.1.3</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-3">Тел 02</tg-button></td><td align="right">Профиль 02 · <code>10.8.1.4</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-4">Тел 03</tg-button></td><td align="right">Профиль 03 · <code>10.8.1.5</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-5">Тел 04</tg-button></td><td align="right">Профиль 04 · <code>10.8.1.6</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-6">Тел 05</tg-button></td><td align="right">Профиль 05 · <code>10.8.1.7</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-7">Тел 06</tg-button></td><td align="right">Профиль 06 · <code>10.8.1.8</code></td></tr>
+<tr><td>ещё 54</td><td align="right"></td></tr>
+</table>
+</details>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 ~ (повторный ответ)
 
-### adm.paged.online.61.again — /start online после листания — та же стр. 2 из 3
+### adm.paged.online.61.again — /start online после листания — та же стр. 2 из 7
 > /start online
 - delete #2
 = edit #1
-📶 <b>Онлайн:</b> 61 профиль, 61 устройство · стр. 2 из 3
-
-🟢 <a href="https://t.me/test_bot?start=dev-30">Тел 29</a> · <a href="https://t.me/test_bot?start=cl-32">Профиль 29</a> · <code>10.8.1.31</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-31">Тел 30</a> · <a href="https://t.me/test_bot?start=cl-33">Профиль 30</a> · <code>10.8.1.32</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-32">Тел 31</a> · <a href="https://t.me/test_bot?start=cl-34">Профиль 31</a> · <code>10.8.1.33</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-33">Тел 32</a> · <a href="https://t.me/test_bot?start=cl-35">Профиль 32</a> · <code>10.8.1.34</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-34">Тел 33</a> · <a href="https://t.me/test_bot?start=cl-36">Профиль 33</a> · <code>10.8.1.35</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-35">Тел 34</a> · <a href="https://t.me/test_bot?start=cl-37">Профиль 34</a> · <code>10.8.1.36</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-36">Тел 35</a> · <a href="https://t.me/test_bot?start=cl-38">Профиль 35</a> · <code>10.8.1.37</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-37">Тел 36</a> · <a href="https://t.me/test_bot?start=cl-39">Профиль 36</a> · <code>10.8.1.38</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-38">Тел 37</a> · <a href="https://t.me/test_bot?start=cl-40">Профиль 37</a> · <code>10.8.1.39</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-39">Тел 38</a> · <a href="https://t.me/test_bot?start=cl-41">Профиль 38</a> · <code>10.8.1.40</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-40">Тел 39</a> · <a href="https://t.me/test_bot?start=cl-42">Профиль 39</a> · <code>10.8.1.41</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-41">Тел 40</a> · <a href="https://t.me/test_bot?start=cl-43">Профиль 40</a> · <code>10.8.1.42</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-42">Тел 41</a> · <a href="https://t.me/test_bot?start=cl-44">Профиль 41</a> · <code>10.8.1.43</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-43">Тел 42</a> · <a href="https://t.me/test_bot?start=cl-45">Профиль 42</a> · <code>10.8.1.44</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-44">Тел 43</a> · <a href="https://t.me/test_bot?start=cl-46">Профиль 43</a> · <code>10.8.1.45</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-45">Тел 44</a> · <a href="https://t.me/test_bot?start=cl-47">Профиль 44</a> · <code>10.8.1.46</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-46">Тел 45</a> · <a href="https://t.me/test_bot?start=cl-48">Профиль 45</a> · <code>10.8.1.47</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-47">Тел 46</a> · <a href="https://t.me/test_bot?start=cl-49">Профиль 46</a> · <code>10.8.1.48</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-48">Тел 47</a> · <a href="https://t.me/test_bot?start=cl-50">Профиль 47</a> · <code>10.8.1.49</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-49">Тел 48</a> · <a href="https://t.me/test_bot?start=cl-51">Профиль 48</a> · <code>10.8.1.50</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-50">Тел 49</a> · <a href="https://t.me/test_bot?start=cl-52">Профиль 49</a> · <code>10.8.1.51</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-51">Тел 50</a> · <a href="https://t.me/test_bot?start=cl-53">Профиль 50</a> · <code>10.8.1.52</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-52">Тел 51</a> · <a href="https://t.me/test_bot?start=cl-54">Профиль 51</a> · <code>10.8.1.53</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-53">Тел 52</a> · <a href="https://t.me/test_bot?start=cl-55">Профиль 52</a> · <code>10.8.1.54</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-54">Тел 53</a> · <a href="https://t.me/test_bot?start=cl-56">Профиль 53</a> · <code>10.8.1.55</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-55">Тел 54</a> · <a href="https://t.me/test_bot?start=cl-57">Профиль 54</a> · <code>10.8.1.56</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-56">Тел 55</a> · <a href="https://t.me/test_bot?start=cl-58">Профиль 55</a> · <code>10.8.1.57</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-57">Тел 56</a> · <a href="https://t.me/test_bot?start=cl-59">Профиль 56</a> · <code>10.8.1.58</code>
-
-🟢 <a href="https://t.me/test_bot?start=dev-58">Тел 57</a> · <a href="https://t.me/test_bot?start=cl-60">Профиль 57</a> · <code>10.8.1.59</code>
-
-<i>обновлено <a href="https://t.me/test_bot?start=online">15.09 12:00:00 (UTC+5) 🔄</a></i>
-  [◀️ Пред. страница | pg|online|0|0|m:online] [След. страница ▶️ | pg|online|0|2|m:online]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 2 из 7</p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 61</tg-button><tg-button type="callback_data" data="m:online">• 🟢 61</tg-button><tg-button type="callback_data" data="m:expiring">🟡 0</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:13">🟢 Профиль 10</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:14">🟢 Профиль 11</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:15">🟢 Профиль 12</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:16">🟢 Профиль 13</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:17">🟢 Профиль 14</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:18">🟢 Профиль 15</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:19">🟢 Профиль 16</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:20">🟢 Профиль 17</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:21">🟢 Профиль 18</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:22">🟢 Профиль 19</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|online|0|0|m:online">‹ Назад</tg-button><tg-button type="callback_data" data="pg|online|0|2|m:online">Дальше ›</tg-button></tg-button-row>
+<details><summary>📱 Устройства на связи · 61</summary>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">Тел 00</tg-button></td><td align="right">Профиль 00 · <code>10.8.1.2</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-2">Тел 01</tg-button></td><td align="right">Профиль 01 · <code>10.8.1.3</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-3">Тел 02</tg-button></td><td align="right">Профиль 02 · <code>10.8.1.4</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-4">Тел 03</tg-button></td><td align="right">Профиль 03 · <code>10.8.1.5</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-5">Тел 04</tg-button></td><td align="right">Профиль 04 · <code>10.8.1.6</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-6">Тел 05</tg-button></td><td align="right">Профиль 05 · <code>10.8.1.7</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-7">Тел 06</tg-button></td><td align="right">Профиль 06 · <code>10.8.1.8</code></td></tr>
+<tr><td>ещё 54</td><td align="right"></td></tr>
+</table>
+</details>
+<tg-button-row><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
+  [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
 
 ### adm.paged.online.61.menu — «⬅️ В меню» со второй страницы — главная
 > press m:main

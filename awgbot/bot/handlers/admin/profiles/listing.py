@@ -1,10 +1,8 @@
-"""listing.py — список профилей администратора («👥 Профили»): число, «онлайн N» и кнопка на профиль со значком
-состояния; страница списка — `paging`.
+"""listing.py — «👥 Профили» администратора: таблица «профиль | места | срок подписки» с отбором, «➕ Профиль».
 
-Отбор показа — свой: `users.list` отдаёт и держателей, и профиль администратора первым, а список прежней версии —
-только владельцы без администратора (его устройства и доступ — на главной). Чего бот не решает: кто «на связи» —
-опорный момент опроса (`traffic.online`), истекла ли подписка — `Sub.status` (агент называет истёкшей и подписку,
-конец которой прошёл до такта сроков), закрыт ли профиль и чем — `blocks.profiles`.
+Показаны владельцы без администратора (его устройства и доступ — на главной). Истекла ли подписка — `Sub.status`
+(агент называет истёкшей и подписку, конец которой прошёл до такта сроков); конец — настоящий (`Sub.end_shown`): у
+открытой приостановки записанного нет, а бессрочной она от этого не стала.
 """
 from __future__ import annotations
 
@@ -14,67 +12,53 @@ from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 
-from awgbot.agent.blocks import api as blocks_api
-from awgbot.agent.blocks.model import ProfileClosure
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Sub
-from awgbot.agent.traffic import api as traffic_api
-from awgbot.agent.traffic.model import Online
-from awgbot.agent.users import api as users_api
-from awgbot.agent.users.model import Profile
-from awgbot.bot import paging, reads, show
+from awgbot.bot import show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu
-from awgbot.bot.keyboards.profiles import listing as kb
+from awgbot.bot.keyboards.bar import bar, steps
+from awgbot.bot.keyboards.profiles import roster as kb
+from awgbot.bot.middleware import ADMIN
 from awgbot.bot.place import Place
+from awgbot.bot.profiles import roster
 from awgbot.bot.store import Db
-from awgbot.proto.errors import RemoteError
-from awgbot.render.profiles import listing as words
-
-
-async def _owners(link: Link) -> list[Profile]:
-    """Владельцы без профиля администратора, в порядке списка агента."""
-    users = link.of(users_api.Api, "users")
-    out: list[Profile] = []
-    async for page in reads.pages(lambda after: users.list("name", after, reads.PAGE)):
-        out += [p for p in page.items if p.kind == "owner" and not p.admin]
-    return out
+from awgbot.render.profiles import roster as words
+from awgbot.render.textfmt import rich
 
 
 async def parts(link: Link, place: Place | None) -> tuple[str, InlineKeyboardMarkup]:
-    """(текст, клавиатура) списка профилей на запомненной странице чата."""
-    owners = await _owners(link)
-    got = await link.batch(link.of(traffic_api.Api, "traffic").online.call(),
-                           link.of(blocks_api.Api, "blocks").profiles.call(),
-                           link.of(subscription_api.Api, "subscription").list.call())
-    for one in got:
-        if isinstance(one, RemoteError):
-            raise one
-    online_rows: list[Online] = got[0]
-    closures: list[ProfileClosure] = got[1]
-    subs: list[Sub] = got[2]
-    online = {int(o.profile) for o in online_rows if o.profile is not None}
-    closed = {int(c.profile): frozenset(c.reasons) for c in closures}
-    expired = {int(s.profile) for s in subs if s.status == "expired"}
-    rows = [(int(p.id), words.entry(words.state_icon(reasons=closed.get(int(p.id), frozenset()),
-                                                     expired=int(p.id) in expired, pending=p.state == "pending",
-                                                     online=int(p.id) in online), p.name))
-            for p in owners]
-    text = words.header(len(owners), sum(1 for p in owners if int(p.id) in online))
-    return text, kb.admin_clients(rows, paging.page_of(place, kb.SCREEN))
+    """(текст, панель) списка профилей на запомненной странице чата."""
+    r = await roster.read(link, link.of(subscription_api.Api, "subscription").list.call())
+    owners = r.owners
+    if not owners:                       # отбирать не из чего
+        under = bar(ADMIN, "profiles", gateways=bool(r.slots), at_root=True)
+        assert under is not None
+        return rich.path(*steps(ADMIN, "profiles")) + rich.para(words.EMPTY) + kb.add(first=True), under
+    subs: dict[int, Sub] = {int(s.profile): s for s in r.more[0]}
+    soon = {int(e.profile) for e in r.expiring}
+    chunk, page = roster.cut(owners, place, kb.ALL)
+    rows = []
+    for p in chunk:
+        sub = subs.get(int(p.id))        # заведён между чтениями — срок ещё не прочитан
+        expired = sub is not None and sub.status == "expired"
+        term = "" if sub is None else words.term(expired=expired, forever=sub.end_shown is None, left_s=int(sub.left_s),
+                                                 soon=int(p.id) in soon)
+        rows.append((roster.door(r, p, expired=expired), roster.seats(r, p), term))
+    return roster.screen(r, kb.ALL, page, rich.table(rows), kb.turns(kb.ALL, *page), kb.add())
 
 
 async def on_list(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, **_: Any) -> None:
-    """«👥 Профили»: диалог сброшен, список на месте сообщения под кнопкой."""
-    await state.clear()
+    """Панель, «Все профили» главной, отбор, листание: список на месте сообщения, прежний диалог закрыт."""
+    shown = await parts(link, show.origin(cb)[1])
+    await state.clear()                  # после чтений: отказ не закрывает открытый ввод, экран же не открылся
+    await show.edit(cb, db, *shown)
     await cb.answer()
-    place = show.origin(cb)[1]
-    await show.edit(cb, db, *await parts(link, place))
 
 
 def make_router() -> Router:
     router = Router(name="admin.profiles.listing")
-    router.callback_query(Menu.filter(F.action == kb.SCREEN))(on_list)
+    router.callback_query(Menu.filter(F.action == kb.ALL))(on_list)
     return router
 
 

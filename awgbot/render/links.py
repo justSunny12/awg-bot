@@ -27,7 +27,7 @@ from typing import Final
 # Те же слова, что у выпущенного бота: ссылки в сообщениях, отправленных до обновления, открывают тот же экран.
 ONLINE: Final = "online"                # «📶 Онлайн» на главной администратора
 EXPIRING: Final = "expiring"            # «🟡 Истекают»
-UNASSIGNED: Final = "unassigned"        # «📦 Без профиля»
+UNASSIGNED: Final = "unassigned"        # «📦 Без владельца»
 UPD: Final = "upd"                      # раздел обновлений
 CHANGES: Final = "changes"              # что нового в доступной версии
 TRAFFIC: Final = "traffic"              # трафик за месяц; traffic-<id>[-t] — трафик профиля

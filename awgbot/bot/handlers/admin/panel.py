@@ -13,7 +13,6 @@
 """
 from __future__ import annotations
 
-from datetime import timedelta
 from typing import Any, Final
 
 from aiogram.fsm.context import FSMContext
@@ -50,10 +49,9 @@ from awgbot.bot.keyboards.bar import bar
 from awgbot.bot.middleware import ADMIN
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
-from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
 from awgbot.render.panel import admin as words
-from awgbot.render.profiles.listing import state_icon
+from awgbot.render.profiles.roster import state_icon
 from awgbot.render.textfmt import rich
 
 ROWS: Final = 5                         # истекающих и своих устройств на виду; прочие — на своих экранах
@@ -131,7 +129,7 @@ async def _soon(link: Link, clock: Clock, expiring: list[Expiring], online: set[
         if p is not None:
             icon = state_icon(reasons=closed.get(n, frozenset()), expired=False, pending=p.state == "pending",
                               online=n in online)
-            end = Moment((clock.now + timedelta(seconds=int(e.left_s))).isoformat(timespec="seconds"))
+            end = clock.after(int(e.left_s))
             out.append(words.Soon(icon=icon, profile=n, name=p.name, end=end))
     return out
 

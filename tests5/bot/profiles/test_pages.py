@@ -1,5 +1,5 @@
 """Обход страниц списков агента и имя списка у листания: страницы — курсором ответа, по одной, только пока их
-просят («Истекают», нашедшие всех на первой странице, второй не читают); кнопка листания списка профилей и память
+просят (обход, который нашёл своё на первой, второй не читает); кнопка листания списка профилей и память
 страницы называют список одним именем — нажали вторую страницу, и список рисует её; каждая ручная причина
 блокировки договора на профиле — кнопка снятия и строка блокировки на карточке (стенд над собранной ролью).
 
@@ -8,15 +8,17 @@
 """
 from __future__ import annotations
 
+import re
 from typing import Any, get_args
 
 import pytest
-from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.agent.blocks.model import ManualProfile
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Expiring, GraceState, Sub
 from awgbot.agent.blocks import api as blocks_api
+from awgbot.agent.devices import api as devices_api
+from awgbot.agent.slots import api as slots_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
@@ -25,6 +27,7 @@ from awgbot.bot.callbacks import BlockCB, Menu
 from awgbot.bot.handlers.admin.profiles import common
 from awgbot.proto.types import Moment, Page
 from awgbot.render.profiles import card as card_words
+from awgbot.render.profiles import roster as words
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
 from tests5.bot.screens.kit import world_people as P
@@ -89,6 +92,8 @@ async def _agent(s, profiles: list[Page[Profile]], *, expiring: list[int] = ()) 
     s.agent.module("users", _narrow(users_api.Api, "list")).answer_with("list", listed)
     s.agent.module("traffic", _narrow(traffic_api.Api, "online")).answer("online", [])
     s.agent.module("blocks", _narrow(blocks_api.Api, "profiles")).answer("profiles", [])
+    s.agent.module("devices", _narrow(devices_api.Api, "all")).answer("all", [])
+    s.agent.module("slots", _narrow(slots_api.Api, "list")).answer("list", [])
     s.agent.module("subscription", _narrow(subscription_api.Api, "list", "expiring")).answer(
         "list", [_sub(n) for n in expiring]).answer("expiring", [Expiring(profile=n, left_s=86400) for n in expiring])
     s.tg.on("editMessageText", ok(True))
@@ -103,18 +108,21 @@ def _dp(s) -> Any:
     return routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db, show_main=s._show_main, gate=s.gate)
 
 
-def _datas(s) -> list[str]:
-    edit = [m for m in s.tg.sent if m.__api_method__ in ("editMessageText", "sendMessage")][-1]
-    assert isinstance(edit.reply_markup, InlineKeyboardMarkup)
-    return [str(b.callback_data) for row in edit.reply_markup.inline_keyboard for b in row]
+def _html(s) -> str:
+    return [m for m in s.tg.sent if m.__api_method__ == "editMessageText"][-1].rich_message.html
 
 
-async def test_expiring_found_on_the_first_page_reads_the_list_once(sockdir):
+def _opened(s) -> list[str]:
+    return re.findall(r'data="c:open:(\d+)', _html(s))
+
+
+async def test_expiring_reads_every_page_to_count_them_all_and_keeps_the_agent_order(sockdir):
     async with entry(sockdir) as s:
         asked = await _agent(s, [Page(items=(_profile(3), _profile(4)), next=4), Page(items=(_profile(5),),
-                                                                                       next=None)], expiring=[4, 3])
+                                                                                       next=None)], expiring=[5, 3])
         await _dp(s).feed_update(s.bot, s.presses(UID, Menu(action="expiring").pack(), mid=MID))
-        assert asked == [0]
+        assert asked == [0, 4]
+        assert all(label in _html(s) for label in words.filters(3, 0, 2)) and _opened(s) == ["5", "3"]
 
 
 async def test_the_pager_of_the_profiles_turns_the_page_the_list_draws(sockdir, monkeypatch):
@@ -124,11 +132,11 @@ async def test_the_pager_of_the_profiles_turns_the_page_the_list_draws(sockdir, 
         await _agent(s, [page, page])
         dp = _dp(s)
         await dp.feed_update(s.bot, s.presses(UID, Menu(action="clients").pack(), mid=MID))
-        first = [d for d in _datas(s) if d.split(":")[:2] == ["c", "open"]]
-        turn = next(d for d in _datas(s) if d.startswith("pg|") and d.split("|")[3] == "1")
+        first = _opened(s)
+        turn = next(d for d in re.findall(r'data="(pg\|[^"]+)', _html(s)) if d.split("|")[3] == "1")
         await dp.feed_update(s.bot, s.presses(UID, turn, mid=MID))
-        second = [d for d in _datas(s) if d.split(":")[:2] == ["c", "open"]]
-        assert first and second and not set(first) & set(second)
+        second = _opened(s)
+        assert len(first) == len(second) == paging.ROWS and not set(first) & set(second)
 
 
 def _buttons(block: str) -> list[str]:

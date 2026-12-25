@@ -47,9 +47,10 @@ def forget(place: Place | None, screen: str, ref: int = 0) -> None:
     _pages.pop((place, screen, int(ref or 0)), None)
 
 
-def cut(rows: Sequence[T], page: int) -> tuple[Sequence[T], int, int]:
-    """(строки страницы таблицы, её номер после зажима, всего страниц): список мог сократиться между нажатиями."""
-    total = 1 if len(rows) <= WHOLE else -(-len(rows) // ROWS)
+def cut(rows: Sequence[T], page: int, whole: int = WHOLE) -> tuple[Sequence[T], int, int]:
+    """(строки страницы таблицы, её номер после зажима, всего страниц): список мог сократиться между нажатиями.
+    `whole` — сколько строк экран вмещает без страниц: у того, где под таблицей есть ещё блоки, — меньше."""
+    total = 1 if len(rows) <= whole else -(-len(rows) // ROWS)
     cur = min(max(page, 0), total - 1)
     return (rows if total == 1 else rows[cur * ROWS:(cur + 1) * ROWS]), cur, total
 

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import html as _html
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Final, Literal
 
 from . import fit
@@ -105,10 +105,16 @@ def para(*lines: str) -> str:
     return f"<p>{'<br>'.join(map(_line, lines))}</p>"
 
 
-def facts(rows: Iterable[tuple[str, str]]) -> str:
-    """Таблица «факт | значение»; вложенная строка — с `NEST` в начале факта. Строк нет — таблицы нет."""
-    body = "".join(f'<tr><td>{_line(k)}</td><td align="right">{_line(v)}</td></tr>' for k, v in rows)
+def table(rows: Iterable[Sequence[str]]) -> str:
+    """Таблица: первая ячейка строки — слева, прочие — справа. Строк нет — таблицы нет."""
+    body = "".join(f"<tr><td>{_line(first)}</td>{''.join(f'<td align="right">{_line(c)}</td>' for c in rest)}</tr>"
+                   for first, *rest in rows)
     return f"<table compact striped>{body}</table>" if body else ""
+
+
+def facts(rows: Iterable[tuple[str, str]]) -> str:
+    """Таблица «факт | значение»; вложенная строка — с `NEST` в начале факта."""
+    return table(rows)
 
 
 def row(*buttons: str) -> str:
@@ -255,4 +261,4 @@ def mute(html: str) -> str:
 
 __all__ = ["COPY_MAX", "DATA_MAX", "GO", "HR", "MORE", "NEST", "STEP", "Style", "TIME_FORMATS", "button", "copy", "facts",
            "fold", "foot", "go", "has_fold", "head", "is_page", "layered", "letter", "letter_quote", "mark", "marked", "mute", "para",
-           "path", "pressable", "quote", "reopened", "row", "when", "word"]
+           "path", "pressable", "quote", "reopened", "row", "table", "when", "word"]

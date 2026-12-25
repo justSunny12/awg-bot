@@ -186,12 +186,12 @@ async def on_period(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
         unsure = errors.unsure(e) if made is None else None
         if unsure is not None:
             # заведён ли профиль, неизвестно: мастер не возвращается (повтор срока завёл бы второй), на его месте —
-            # список профилей, прочитанный заново, с итогом «⚠️ …»: заведённый в нём виден
+            # список профилей, прочитанный заново, с отказом поверх: заведённый в нём виден
             errors.note(e, unsure)
             await dialog.settle(state, data, {})
             place = show.origin(cb)[1]
-            await outcome.done_here(cb, db, lambda: listing.parts(link, place), ctx, note=errors.line(unsure),
-                                    state=state, link=link, clock=clock, port=port)
+            await outcome.done_here(cb, db, lambda: listing.parts(link, place), ctx, fail=errors.said(unsure),
+                                    trace=errors.line(unsure), state=state, link=link, clock=clock, port=port)
             return
         await dialog.reopen(state, data, kb.CREATE)
         await errors.refused(cb, e, {**common.GONE, KIND: kinds_words.unknown(callback_data.kind)})     # диалог жив
