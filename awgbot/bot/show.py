@@ -29,7 +29,6 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from awgbot.bot import screens, tidy
 from awgbot.bot.callbacks import CancelCB
-from awgbot.bot.keyboards import common as kb
 from awgbot.bot.lists.msgs.retire import drop, mute
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db, content, msgs, nav, shown
@@ -244,7 +243,7 @@ async def ask_over(cb: CallbackQuery, db: Db, state: FSMContext, prompt: Iterabl
 
 async def over_typed(message: Message, db: Db, kind: str, ref: int, layer: Iterable[str], data: Mapping[str, Any],
                      host: screens.Parts | None = None, **extra: Any) -> None:
-    """Следующий шаг после ввода — выбор слоем (`over`) на месте приглашения; ввод человека и переспросы убраны. Сам
+    """Следующий шаг после ввода — выбор слоем (`over`) на месте приглашения; ввод человека убран. Сам
     шаг не служебный: вводить в нём нечего. `data` — данные обновления как есть, `extra` — что вызывающий называет сам;
     `host` — как у `over`."""
     bot, place = _bot(message), Place.of(message)
@@ -261,21 +260,10 @@ async def ask_typed(message: Message, db: Db, kind: str, ref: int, prompt: Itera
     await _asking(db, Place.of(message), None)
 
 
-async def ask_here(cb: CallbackQuery, db: Db, state: FSMContext, prompt: str, kind: str,
-                   ref: int = 0, **data: Any) -> None:
-    """Приглашение к вводу на месте экрана с «Отмена» — у экранов прежнего вида, без блоков. В память диалога
-    кладётся экран-контекст (kind, ref): после ввода или отмены он рисуется заново (`back_to_context`). Само
-    приглашение — служебное: убирается вместе с вводом человека."""
-    _, place, mid = origin(cb)
-    await state.update_data(ctx_kind=kind, ctx_ref=int(ref or 0), **data)
-    await edit(cb, db, prompt, kb.cancel_input(kind, ref))
-    await db.run(content.add, place, mid)
-
-
 async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *, note: str = "",
                           mark: str | tuple[str, ...] = "", fail: str = "", again: Iterable[str] = (), state: FSMContext | None = None,
                           host: screens.Parts | None = None, **ctx: Any) -> None:
-    """После ввода: ввод человека и переспросы убраны, экран-контекст — на месте живого меню, где стояло
+    """После ввода: ввод человека убран, экран-контекст — на месте живого меню, где стояло
     приглашение, и исход на нём (`tell`: `mark`, `fail`, `again`; у экрана прежнего вида — `note` первой строкой).
     Отказ без `again` закрывает ввод (`state`); с ним ввод жив, приглашение снова служебное. Экрана нет (объект
     пропал, старый диалог) — главная роли; нет и её — приглашение убрано, один итог. Исход клеит показ, сборщику
@@ -407,14 +395,6 @@ async def show_parts(message: Message, db: Db, text: str, markup: InlineKeyboard
     await _send_menu(bot, db, place, text, markup)
 
 
-async def ask_tracked(message: Message, db: Db, text: str, **kw: Any) -> Message:
-    """Промежуточное служебное сообщение (вопрос диалога, переспрос) — запоминается, при возврате
-    в меню его сотрёт `cleanup_content`. Итог действия так не шлётся: он остаётся следом."""
-    sent = await message.answer(text, **kw)
-    await db.run(content.add, Place.of(sent), sent.message_id)
-    return sent
-
-
 async def drop_pressed(cb: CallbackQuery, db: Db) -> None:
     """Служебное сообщение под нажатой кнопкой, которое экраном не станет (QR, файл: текста у них нет), уходит
     отдельным запросом; удалить нельзя — гаснет. Живым меню оно перестаёт быть в обоих случаях: погашенное уже не
@@ -452,7 +432,7 @@ async def below(bot: Bot, db: Db, place: Place, *texts: tuple[str, InlineKeyboar
         await db.run(content.add, place, one.message_id, issued=0 if n else _moment(one))
 
 
-__all__ = ["NO_PREVIEW", "ask_here", "ask_over", "ask_tracked", "ask_typed", "back_to_context", "below", "content_out",
+__all__ = ["NO_PREVIEW", "ask_over", "ask_typed", "back_to_context", "below", "content_out",
            "dim", "drop", "drop_pressed", "edit", "edit_nav", "gone", "keep_input",
            "leave", "mute", "noted", "origin", "over", "over_typed", "send_menu", "send_menu_to", "show_parts",
            "show_screen", "sweep_keys", "tell"]

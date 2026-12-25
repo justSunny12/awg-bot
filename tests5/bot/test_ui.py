@@ -14,7 +14,7 @@ from aiogram.types import InlineKeyboardButton, ReplyKeyboardRemove
 
 from awgbot.bot import keyboards as kb
 from awgbot.bot import ui
-from awgbot.bot.callbacks import CancelCB, HideCB, Menu
+from awgbot.bot.callbacks import HideCB, Menu
 from awgbot.render import chat
 
 
@@ -52,11 +52,6 @@ def test_rows_take_rows_as_they_are_and_drop_gaps():
     assert got == [[("a", "1", None)], [("b", "2", None), ("c", "3", "danger")], [("r", "r", None)]]
 
 
-def test_grid_splits_and_skips_none():
-    assert ui.grid([1, None, 2, 3, 4], 3) == [[1, 2, 3], [4]]
-    assert ui.grid([], 2) == []
-
-
 def test_tails_take_labels_from_render():
     assert ui.back("x") == (chat.BACK, "x")
     assert ui.to_menu("m:main") == (chat.TO_MENU, "m:main")
@@ -82,9 +77,7 @@ def test_hide_row_is_appended_last_and_keeps_rows():
     assert kb.hide_only().inline_keyboard == [[hide]]
 
 
-def test_cancel_input_menu_and_reply_hide():
-    (row,) = kb.cancel_input("set_notify", 7).inline_keyboard
-    assert (row[0].text, row[0].callback_data) == (chat.CANCEL, CancelCB(kind="set_notify", ref=7).pack())
+def test_menu_and_reply_hide():
     (row,) = kb.to_menu().inline_keyboard
     assert (row[0].text, row[0].callback_data) == (chat.TO_MENU, Menu(action="main").pack())
     assert isinstance(kb.reply_hide(), ReplyKeyboardRemove)

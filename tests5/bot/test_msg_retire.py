@@ -68,8 +68,8 @@ async def test_a_text_that_could_not_be_edited_still_loses_the_keyboard(rig):
     old = await shown(rig, RICH)
     rig.tg.refuse("deleteMessage", CANT_DELETE, mid=old)
     rig.tg.refuse("editMessageText", PARSE, mid=old)
-    new = await shown(rig, "main")
-    assert rig.tg.alive(CHAT) == [new]
+    await shown(rig, "main")
+    assert rig.tg.chats[CHAT][old]["kb"] is None and rig.text(old) == RICH      # кнопки в тексте без правки текста не снять
 
 
 async def test_a_menu_already_gone_from_the_chat_is_not_edited(rig):

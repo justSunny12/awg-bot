@@ -11,7 +11,7 @@ import pytest
 from awgbot.bot import show, tidy
 from awgbot.bot.place import Place
 from awgbot.bot.store import nav
-from tests5.bot._chat import finish
+from tests5.bot._chat import finish, service
 from tests5.bot.test_show import CH, _no_screens, chat, db, live_menu, menu, one_live  # noqa: F401
 
 
@@ -32,7 +32,7 @@ async def test_start_with_an_undeletable_live_menu_leaves_exactly_one_menu(chat,
 async def test_cleanup_with_an_undeletable_live_finisher_leaves_exactly_one_menu(chat, db, batch):
     bot, tg = chat
     await live_menu(bot, tg, db)
-    await show.ask_tracked(tg.says(CH), db, "q")
+    await service(tg, db, CH)
     await finish(tg, db, CH, "done", menu("fin"))
     fin = nav.live(db, Place(CH))
     tg.stuck.add((CH, fin))

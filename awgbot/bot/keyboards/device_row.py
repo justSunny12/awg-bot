@@ -1,8 +1,8 @@
-"""Кнопки устройств в списках (карточка профиля, устройства профиля, свои устройства): ряды из ответов агента,
-шлюзы — всегда вверху, подпись — от `render/device_label`, нажатие — карточка устройства.
+"""Ряды устройств в списках (карточка профиля, устройства профиля, свои устройства) из ответов агента: шлюзы — всегда
+вверху, подпись — от `render/device_label`.
 
 Ряды собираются здесь один раз для всех списков: значок и подпись у одного и того же устройства не расходятся между
-экранами. Держатель на кнопке — подпись его учётки Telegram, пока её нет — имя профиля.
+экранами. Держатель в подписи — имя его учётки Telegram, пока её нет — имя профиля.
 
 Порядок — тоже здесь, один для всех списков: шлюзы вверху, затем порядком заведения, заведённые в одну секунду — по
 номеру, как прежняя версия. Договор отдаёт устройства по номеру, а номер и время заведения расходятся, когда часы
@@ -17,7 +17,6 @@ from typing import Iterable, Sequence
 from awgbot.agent.blocks.model import DeviceClosure
 from awgbot.agent.devices.model import Device, Lent
 from awgbot.agent.traffic.model import DeviceUsage
-from awgbot.bot.callbacks import DeviceCB
 from awgbot.bot.reads import TELEGRAM
 from awgbot.render import device_label
 
@@ -57,8 +56,4 @@ def ordered(rows: Iterable[Row]) -> list[Row]:
     return sorted(rows, key=lambda r: (0 if r.gateway else 1, r.created, r.device))
 
 
-def button(row: Row) -> tuple[str, DeviceCB]:
-    return row.label, DeviceCB(action="open", device_id=row.device)
-
-
-__all__ = ["Row", "button", "holder", "ordered", "rows"]
+__all__ = ["Row", "holder", "ordered", "rows"]

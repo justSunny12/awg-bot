@@ -1,4 +1,4 @@
-"""page.py — страницы экрана «весь список» и экранов-списков (`paged`).
+"""page.py — страницы экрана «весь список».
 
 Строки целиком, жадно: страница — пока видимый текст (шапка, строки и разделители без тегов, с раскрытыми
 сущностями) не длиннее 3500 единиц UTF-16, строк не больше 30 и сущностей разметки (`<code>`, ссылки, `<b>`…)
@@ -9,10 +9,6 @@ from __future__ import annotations
 
 import html
 import re
-from dataclasses import dataclass
-from typing import Callable
-
-from awgbot.render.lists import page_label
 
 BUDGET = 3500
 MAX_ROWS = 30
@@ -77,40 +73,4 @@ def split(rows: list[str], head_len: int, sep: str = "\n", max_rows: int = MAX_R
     return pages
 
 
-@dataclass(frozen=True)
-class Page:
-    """Страница экрана-списка: текст, номер (после зажима), всего страниц и срез строк [start, stop) — для
-    кнопок той же страницы."""
-    text: str
-    cur: int
-    total: int
-    start: int
-    stop: int
-
-    @property
-    def has_prev(self) -> bool:
-        return self.cur > 0
-
-    @property
-    def has_next(self) -> bool:
-        return self.cur < self.total - 1
-
-
-def paged(rows: list[str], page: int | None, *, header: Callable[[str], str], sep: str = "\n",
-          gap: str = "\n\n", tail: str = "", max_rows: int = MAX_ROWS) -> Page:
-    """Экран, который сам список, — страницей на месте: header(метка страницы) → шапка, строки страницы через
-    sep, хвост экрана (строка «обновлено …»). Номер вне диапазона (список сократился между нажатиями) — к
-    последней."""
-    # место под самую длинную метку — заранее: строка, впритык влезшая без метки, переполнила бы страницу с ней
-    probe = header(page_label(98, 99))
-    chunks = split(list(rows), visible(probe) + visible(gap) + visible(tail), sep, max_rows,
-                   entities(probe) + entities(tail))
-    total = len(chunks)
-    cur = min(max(int(page or 0), 0), total - 1)
-    start = sum(len(c) for c in chunks[:cur])
-    body = sep.join(chunks[cur])
-    text = header(page_label(cur, total)) + (gap + body if body else "") + tail
-    return Page(text=text, cur=cur, total=total, start=start, stop=start + len(chunks[cur]))
-
-
-__all__ = ["BUDGET", "MAX_ENTITIES", "MAX_ROWS", "Page", "entities", "paged", "split", "visible"]
+__all__ = ["BUDGET", "MAX_ENTITIES", "MAX_ROWS", "entities", "split", "visible"]

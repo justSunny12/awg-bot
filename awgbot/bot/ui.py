@@ -1,8 +1,7 @@
 """ui.py — кнопки и ряды клавиатур, общие у экранов.
 
 Клавиатура пишется рядами как есть (`rows`): ряд — список кнопок, кнопка — `(подпись, данные[,
-"danger"])` или готовая кнопка `btn` (ссылка, копирование); хвосты `back` и `to_menu`, сетка
-`grid`. `InlineKeyboardBuilder` в коде экранов не используется: раскладку видно в одном выражении.
+"danger"])` или готовая кнопка `btn` (ссылка, копирование); хвосты `back` и `to_menu`. `InlineKeyboardBuilder` в коде экранов не используется: раскладку видно в одном выражении.
 
 Кнопки в тексте богатого экрана — `word` (слово в строке) и `row` (ряд): те же подписи и данные, но частью тела.
 
@@ -90,12 +89,6 @@ def row(*buttons: tuple[str, Cb] | tuple[str, Cb, rich.Style] | None) -> str:
     return rich.row(*out)
 
 
-def grid(buttons: Sequence[T | None], per: int) -> list[list[T]]:
-    """Плоский список кнопок — рядами по per (None пропускаются)."""
-    present = [b for b in buttons if b is not None]
-    return [present[i:i + per] for i in range(0, len(present), per)]
-
-
 def back(cb: Cb, text: str = chat.BACK) -> tuple[str, Cb]:
     """Хвост «назад» — на экран cb."""
     return (text, cb)
@@ -126,4 +119,4 @@ def paged(items: Iterable[T], page: int | None, *, static: int, screen: str, ref
     return out
 
 
-__all__ = ["Cb", "Button", "Row", "back", "btn", "grid", "home", "paged", "row", "rows", "to_menu", "word"]
+__all__ = ["Cb", "Button", "Row", "back", "btn", "home", "paged", "row", "rows", "to_menu", "word"]

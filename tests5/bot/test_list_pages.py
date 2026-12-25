@@ -1,5 +1,5 @@
-"""Страницы экрана «весь список» и экранов-списков (`bot/lists/page.py`): бюджет 3500 единиц UTF-16 видимого
-текста, не больше 30 строк и 90 сущностей разметки на страницу, метка «стр. k из m», зажим номера страницы;
+"""Страницы экрана «весь список» (`bot/lists/page.py`): бюджет 3500 единиц UTF-16 видимого
+текста, не больше 30 строк и 90 сущностей разметки на страницу, метка «стр. k из m»;
 упаковка колбэков экрана «весь список» и его листания в 64 байта.
 
 Слова (подписи листания, метка страницы) сверяются с исходником тега `v4.2.0` — читаются из тега.
@@ -25,7 +25,6 @@ from awgbot.bot.keyboards import common as kbm
 from awgbot.bot.lists import page as pages
 from awgbot.render import chat
 from awgbot.render.lists import page_label
-from awgbot.render.screen import head
 from tests5.kit.arch import ROOT
 
 TAG = "v4.2.0"
@@ -145,73 +144,6 @@ def test_an_empty_list_is_one_empty_page():
     assert pages.split([], 10) == [[]]
 
 
-# ── paged: экран, который сам список, — страницей на месте ──────────────────
-
-def _head(lbl: str) -> str:
-    return head("📶 Онлайн", value="61", meta=[lbl] if lbl else [])
-
-
-def test_paged_single_page_has_no_label_and_keeps_the_tail():
-    pg = pages.paged(["a", "b"], 0, header=_head, sep="\n\n", gap="\n\n", tail="\n\nend")
-    assert pg.text == _head("") + "\n\na\n\nb\n\nend", repr(pg.text)
-    assert (pg.cur, pg.total, pg.start, pg.stop, pg.has_prev, pg.has_next) == (0, 1, 0, 2, False, False)
-
-
-def test_paged_label_slice_and_tail_on_every_page():
-    """Три страницы: метка страницы в шапке, срез [start, stop) — ровно строки этой страницы, хвост экрана — на
-    каждой; страницы подряд — весь список."""
-    rows = [f"<code>r{i:02d}</code>" for i in range(61)]
-    seen: list[str] = []
-    for k in range(3):
-        pg = pages.paged(rows, k, header=_head, sep="\n", gap="\n\n", tail="\n\nend")
-        assert pg.text.splitlines()[0] == _head(page_label(k, 3)), pg.text.splitlines()[0]
-        assert pg.text.endswith("\n\nend")
-        body = pg.text.split("\n\n")[1].split("\n")
-        assert body == rows[pg.start:pg.stop]
-        assert (pg.has_prev, pg.has_next) == (k > 0, k < 2)
-        seen += body
-    assert seen == rows
-
-
-@pytest.mark.parametrize("asked, cur", [(99, 2), (3, 2), (-1, 0), (None, 0)])
-def test_paged_clamps_the_page_number(asked, cur):
-    """Список сократился между нажатиями — последняя страница; мусор — первая."""
-    pg = pages.paged([f"r{i}" for i in range(61)], asked, header=_head)
-    assert pg.cur == cur and pg.total == 3 and _head(page_label(cur, 3)) in pg.text
-
-
-def test_paged_counts_the_header_and_the_tail_into_the_budget():
-    rows = ["я" * 300 for _ in range(30)]
-    tail = "\n\n" + "х" * 600
-    for k in range(pages.paged(rows, 0, header=_head, tail=tail).total):
-        pg = pages.paged(rows, k, header=_head, tail=tail)
-        assert pages.visible(pg.text) <= pages.BUDGET, f"стр. {k + 1}: {pages.visible(pg.text)}"
-
-
-def test_paged_label_room_is_reserved_before_the_split():
-    """Метка «стр. 10 из 12» длиннее «стр. 1 из 2»: место под неё — заранее."""
-    rows = ["ж" * 119] * 400
-    first = pages.paged(rows, 0, header=_head, sep="\n")
-    assert first.total >= 10
-    for k in range(first.total):
-        pg = pages.paged(rows, k, header=_head, sep="\n")
-        assert pages.visible(pg.text) <= pages.BUDGET, f"стр. {k + 1}: {pages.visible(pg.text)}"
-
-
-# ── ряд листания страницы текста ────────────────────────────────────────────
-
-def test_page_row_points_to_the_neighbour_pages_with_the_screen_callback():
-    rows = [f"r{i}" for i in range(61)]
-    back = ListCB(kind="gwnets", ref=2)
-    pg = pages.paged(rows, 1, header=_head)
-    buttons = kbm.page_row("ls_gwnets", 2, pg, back)
-    assert [b.text for b in buttons] == [chat.PREV_PAGE, chat.NEXT_PAGE]
-    prev, nxt = (PageCB.unpack(b.callback_data or "") for b in buttons)
-    assert (prev.screen, prev.ref, prev.page, prev.back) == ("ls_gwnets", 2, 0, back.pack())
-    assert (nxt.page, nxt.back) == (2, back.pack())
-    assert kbm.page_row("ls_gwnets", 2, pages.paged(rows[:3], 0, header=_head), back.pack()) == []
-
-
 # ── колбэки экрана «весь список» — в 64 байтах ──────────────────────────────
 
 _LONGEST_KIND = "abcdefghij"          # вид — до 10 букв (грамматика ссылок)
@@ -229,9 +161,9 @@ def test_every_page_button_of_the_longest_list_fits_64_bytes_and_carries_its_lis
     """Самый длинный back (вид в 10 букв, слот 10⁶, ключ, метка) и трёхзначная страница: каждая кнопка листания
     ряда — в 64 байтах и несёт колбэк экрана целиком."""
     back = ListCB(kind=_LONGEST_KIND, ref=10 ** 6, key=_KEY, new=1)
-    pg = pages.paged([f"r{i}" for i in range(30 * 150)], 120, header=_head)
-    assert pg.has_prev and pg.has_next
-    for b in kbm.page_row(f"ls_{_LONGEST_KIND}", 10 ** 6, pg, back):
+    buttons = kbm.page_nav(f"ls_{_LONGEST_KIND}", 10 ** 6, 120, True, True, back.pack())
+    assert len(buttons) == 2
+    for b in buttons:
         data = b.callback_data or ""
         assert len(data.encode()) <= 64, data
         assert ListCB.unpack(PageCB.unpack(data).back) == back

@@ -19,7 +19,7 @@ from awgbot.bot import issue, show, tidy
 from awgbot.bot.lists import msgs
 from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav, open_store
-from tests5.bot._chat import finish, telegram
+from tests5.bot._chat import finish, service, telegram
 from tests5.bot._hops import Hops
 from tests5.bot.devices._gen import VPN
 
@@ -113,7 +113,7 @@ async def test_start_goes_to_the_base_five_times_with_four_writes(rig):
     db, bot, tg, hops = rig
     for i in range(3):
         await show.send_menu_to(bot, db, HERE, f"m{i}", menu(str(i)))
-    await show.ask_tracked(tg.says(CH), db, "q")
+    await service(tg, db, CH)
     await finish(tg, db, CH, "done", menu("fin"))
     hops.clear()
     await tidy.purge_menus(bot, db, HERE)

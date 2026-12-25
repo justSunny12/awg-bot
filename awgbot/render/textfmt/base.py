@@ -1,5 +1,5 @@
 """base.py — часть пакета textfmt (см. __init__): экранирование, ссылки на
-экраны, дерево вложенных строк, объёмы, ссылка на человека, склонения.
+экраны, объёмы, ссылка на человека, склонения.
 
 Ссылка на профиль — от простых значений: чей профиль — администратора, решает
 вызывающий по ответу агента. Строка состояния доступа — `render/profiles/card`,
@@ -11,7 +11,7 @@ import html
 from datetime import datetime
 from typing import Any, Iterable
 
-from awgbot.render.units import _BYTES_PER_GB, _num, amount, plural_ru, unit_for, volume
+from awgbot.render.units import amount, plural_ru, unit_for, volume
 from awgbot.render import links as _links
 from awgbot.render import screen as _screen
 
@@ -33,28 +33,6 @@ def profile_link(name: str, profile: int, bot_username: str, *, admin: bool) -> 
     return deep_link(bot_username, _links.param(_links.CL, int(profile)), name)
 
 
-def admin_device_link(dev: Any, bot_username: str) -> str:
-    """Имя устройства — ссылка на его карточку у админа (/start dev-<id>)."""
-    return deep_link(bot_username, _links.param(_links.DEV, int(dev.id)), dev.name)
-
-
-# ── вложенные строки ─────────────────────────────────────────────────────────
-# Экраны-списки — плоские: записи через пустую строку, вложенная строка под
-# записью — со знаком включения «└ » (то же в карточках и на главной).
-_SUB = "└ "
-
-
-def tree(rows: Iterable[tuple[str, Iterable[str]]]) -> str:
-    """rows — [(строка, [вложенные строки])]: записи через пустую строку,
-    вложенные — с «└ » сразу под своей записью."""
-    return "\n\n".join("\n".join([line] + [_SUB + x for x in subs]) for line, subs in rows)
-
-
-def sub_line(text: str) -> str:
-    """Одна вложенная строка под записью («└ 🇷🇺 РФ-доступ: …»)."""
-    return _SUB + text
-
-
 def _e(s: object) -> str:
     """Экранирование пользовательских строк (имён) для HTML parse_mode."""
     return html.escape(str(s))
@@ -63,15 +41,6 @@ def _e(s: object) -> str:
 # ─────────────────────────────────────────────────────────────────────────────
 # Единицы
 # ─────────────────────────────────────────────────────────────────────────────
-
-def gb(num_bytes: int) -> str:
-    """Гигабайты числом, без единицы. Одна шкала на все экраны: ноль — «0»,
-    любая ненулевая мелочь — «0,01», дальше — до сотых."""
-    n = int(num_bytes or 0)
-    if 0 < n < _BYTES_PER_GB // 100:
-        return "0,01"
-    return _num(n, _BYTES_PER_GB)
-
 
 # единица, объём и склонение — render/units (общие у агента и бота), здесь те же объекты
 
@@ -86,25 +55,10 @@ def used_of_limit(used: int, limit_bytes: int, note: str = "") -> str:
     return f"{amount(used, ub)} из {amount(limit_bytes, ub)} {unit}" + (f" ({note})" if note else "")
 
 
-def rf_value(rx: int, tx: int, *, arrows: bool = True) -> str:
-    """«7.1 ГБ (↑0.7 ↓6.4)» — объём РФ-части; без стрелок — только сумма."""
-    total = volume(int(rx) + int(tx))
-    return f"{total} {updown_brief(rx, tx)}" if arrows else total
-
-
-def updown_brief(rx: int, tx: int) -> str:
-    """«(↑1.2 ↓11.1)» — разбивка без единиц: единица уже стоит у суммы."""
-    return f"(↑{gb(rx)} ↓{gb(tx)})"
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # Трафик. Расход и лимит — volume (единица по величине: ГБ, от терабайта — ТБ).
 # Пользователь/друг видят СУММУ (up+down) без разбивки; админ — тотал + разбивку ↑↓.
 # ─────────────────────────────────────────────────────────────────────────────
-
-def _limit_devices_str(limit: int) -> str:
-    return "∞" if not limit else str(limit)
-
 
 details = _screen.details           # «подробнее» — общий с текстами событий (render/screen)
 

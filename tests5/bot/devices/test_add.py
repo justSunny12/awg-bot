@@ -18,38 +18,21 @@ from awgbot.bot import errors
 from awgbot.bot.agent import VIA, acting, pressed
 from awgbot.bot.devices import add
 from awgbot.bot.inputs import DEVICE_NAME_MAX, GB
-from awgbot.bot.place import Place
-from awgbot.bot.store import content, open_store
 from awgbot.proto.errors import RemoteError
 from awgbot.render import chat as chat_words
 from awgbot.render.devices import creation as words
-from awgbot.render.textfmt.atoms import fail
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._agent import until
-from tests5.bot._chat import telegram
 from tests5.bot._entry import entry
 from tests5.bot.devices._gen import ADM, UID, device, narrow
 
-CH = 7
 
-
-@pytest.fixture
-def db(tmp_path):
-    d = open_store(tmp_path / "ui")
-    yield d
-    d.close()
-
-
-@pytest.mark.parametrize(("said", "want", "asked"), [
-    ("  Phone ", "Phone", None), ("x" * DEVICE_NAME_MAX, "x" * DEVICE_NAME_MAX, None), ("  ", None, fail(chat_words.NAME_EMPTY)),
-    ("x" * (DEVICE_NAME_MAX + 1), None, fail(chat_words.name_long(DEVICE_NAME_MAX)))], ids=["trimmed", "longest", "empty", "long"])
-async def test_the_name_is_taken_or_asked_again_and_the_input_is_service(db, said, want, asked):
-    bot, tg = telegram()
-    message = tg.says(CH, said)
-    assert await add.name(message, db) == want
-    assert [m.text for name, m in tg.calls] == ([asked] if asked else [])
-    held = content.pop(db, Place(CH))
-    assert held[0] == message.message_id and len(held) == (2 if asked else 1)
+@pytest.mark.parametrize(("said", "want"), [
+    ("  Phone ", ("Phone", "")), ("x" * DEVICE_NAME_MAX, ("x" * DEVICE_NAME_MAX, "")), ("  ", ("", chat_words.NAME_EMPTY)),
+    (None, ("", chat_words.NAME_EMPTY)), ("x" * (DEVICE_NAME_MAX + 1), ("", chat_words.name_long(DEVICE_NAME_MAX)))],
+    ids=["trimmed", "longest", "empty", "no-text", "long"])
+def test_the_name_is_taken_or_the_reason_is_named(said, want):
+    assert add.named(said) == want
 
 
 async def _agent(s: Any, seat: Seat | None = None) -> Any:

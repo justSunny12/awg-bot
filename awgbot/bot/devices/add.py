@@ -10,21 +10,17 @@ from __future__ import annotations
 
 from typing import Final
 
-from aiogram.types import Message
-
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import ADDRESS_BUSY, NO_SEAT, POOL_FULL, Device, Seat
 from awgbot.agent.people import api as people_api
 from awgbot.agent.traffic.model import OVER_PROFILE
-from awgbot.bot import errors, show
+from awgbot.bot import errors
 from awgbot.bot.agent import Link
 from awgbot.bot.inputs import DEVICE_NAME_MAX
-from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Bytes
 from awgbot.render import chat as chat_words
 from awgbot.render.devices import creation as words
-from awgbot.render.textfmt.atoms import fail
 
 REFUSED: Final = {POOL_FULL: words.POOL_FULL, ADDRESS_BUSY: words.ADDRESS_BUSY}
 
@@ -37,17 +33,6 @@ def named(text: str | None) -> tuple[str, str]:
     if len(said) > DEVICE_NAME_MAX:
         return "", chat_words.name_long(DEVICE_NAME_MAX)
     return said, ""
-
-
-async def name(message: Message, db: Db) -> str | None:
-    """Имя устройства из ввода человека у экранов прежнего вида; не годится — переспрос отдельным сообщением и `None`.
-    Ввод в обоих случаях служебный: уходит уборкой."""
-    said, why = named(message.text)
-    await show.keep_input(db, message)
-    if why:
-        await show.ask_tracked(message, db, fail(why))
-        return None
-    return said
 
 
 async def seats(link: Link, profile: int) -> Seat:
@@ -93,4 +78,4 @@ async def refusal(link: Link, profile: int, e: RemoteError) -> str:
     return errors.said(unsure)
 
 
-__all__ = ["REFUSED", "add", "name", "named", "refusal", "seats"]
+__all__ = ["REFUSED", "add", "named", "refusal", "seats"]

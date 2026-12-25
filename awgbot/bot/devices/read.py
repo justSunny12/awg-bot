@@ -1,7 +1,6 @@
 """read.py — чтения устройства, общие у ролей.
 
-Устройство по номеру читается двумя способами: `device` — отказ наружу, его ловит обработчик своей таблицей;
-`device_of` — `None`, для вида реестра и развилки «нет — другой экран». Таблица «устройства нет» одна на всех (`GONE`):
+Устройство по номеру — `device`: отказ наружу, его ловит обработчик своей таблицей. Таблица «устройства нет» одна на всех (`GONE`):
 таблица модуля — только она и свои коды поверх, иначе одно и то же пропавшее устройство на одном экране говорит одно,
 на соседнем — другое. «Нет» — и отказ владения: не-администратору агент не говорит, пропало устройство или уже не его,
 а человеку это одно и то же (`gone`, `refused`).
@@ -40,16 +39,6 @@ async def device(link: Link, n: int) -> Device:
     """Устройство по номеру; нет его или оно не своё — отказ наружу (`gone`)."""
     got: Device = await link.of(devices_api.Api, "devices").get(n)
     return got
-
-
-async def device_of(link: Link, n: int) -> Device | None:
-    """Устройство по номеру; нет его или оно не своё — `None`."""
-    try:
-        return await device(link, n)
-    except RemoteError as e:
-        if gone(e):
-            return None
-        raise
 
 
 def gone(e: BaseException) -> bool:
@@ -126,4 +115,4 @@ async def rows(link: Link, who: Who, found: Stock) -> list[device_row.Row]:
     return out
 
 
-__all__ = ["GONE", "OWNER", "Stock", "device", "device_of", "gone", "held_state", "own_state", "refused", "rows", "stock"]
+__all__ = ["GONE", "OWNER", "Stock", "device", "gone", "held_state", "own_state", "refused", "rows", "stock"]

@@ -21,7 +21,7 @@ from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav
 from awgbot.render import chat as words
 from awgbot.render.textfmt import rich
-from tests5.bot._chat import BOT_ID
+from tests5.bot._chat import BOT_ID, service
 from tests5.bot._msgs import CHAT, MENU, Rig
 
 HERE = Place(CHAT)
@@ -109,7 +109,7 @@ async def test_after_the_input_the_same_message_is_the_host_again(rig):
     mid = await asked(rig, st)
     typed, again = rig.tg.says(CHAT, "Ксюша"), rig.tg.says(CHAT, "x")
     await rig.run(show.keep_input(rig.db, typed))
-    await rig.run(show.ask_tracked(again, rig.db, "ещё раз"))
+    await rig.run(service(rig.tg, rig.db, CHAT))
     rig.online = 3
     await rig.run(show.back_to_context(typed, rig.db, await st.get_data()))
     assert set(rig.tg.chats[CHAT]) == {mid, again.message_id}

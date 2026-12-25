@@ -1,7 +1,7 @@
-"""Общее раздела устройств администратора и ряды кнопок устройств: устройство по номеру двумя способами, таблица
+"""Общее раздела устройств администратора и ряды кнопок устройств: устройство по номеру, таблица
 «устройства нет», экран после удаления, ряды из ответов агента.
 
-Свойства: `device_of` — `None` только на «устройства нет», прочий отказ наружу; после удаления — экран, откуда устройство
+Свойства: отказ чтения устройства — наружу; после удаления — экран, откуда устройство
 видно: без владельца, свои устройства или карточка владельца; ряд — в порядке ответа, имя без имени — словами по умолчанию, значок — по причинам и связи,
 держатель — подписью учётки Telegram, без неё — именем профиля; порядок показа — шлюзы вверху, затем порядком
 заведения (время — с поясом), заведённые в одну секунду — по номеру.
@@ -59,13 +59,8 @@ class Link:
         return self.answer
 
 
-async def test_a_device_by_number_is_none_only_when_it_is_gone():
-    assert await read.device_of(Link("dev"), 4) == "dev"                                   # type: ignore[arg-type]
-    assert await read.device_of(Link(RemoteError("failed", {"why": NO_DEVICE})), 4) is None  # type: ignore[arg-type]
-    other = RemoteError("timeout", {})
-    with pytest.raises(RemoteError) as got:
-        await read.device_of(Link(other), 4)                                              # type: ignore[arg-type]
-    assert got.value is other
+async def test_a_device_by_number_or_the_refusal_as_it_is():
+    assert await read.device(Link("dev"), 4) == "dev"                                      # type: ignore[arg-type]
     with pytest.raises(RemoteError):
         await read.device(Link(RemoteError("failed", {"why": NO_DEVICE})), 4)              # type: ignore[arg-type]
 

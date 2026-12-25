@@ -20,10 +20,12 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from awgbot.bot import screens, show, tidy
+from awgbot.bot.callbacks import CancelCB
 from awgbot.bot.keyboards import common as kb
 from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav, open_store
-from tests5.bot._chat import BOT_ID, NOT_MODIFIED, finish, telegram
+from awgbot.render.textfmt import rich
+from tests5.bot._chat import BOT_ID, NOT_MODIFIED, finish, service, telegram
 
 CH = 7
 
@@ -55,6 +57,11 @@ def state() -> FSMContext:
 
 async def live_menu(bot, tg, db, text="m", label="a") -> int:
     return await show.send_menu_to(bot, db, Place(CH), text, menu(label))
+
+
+async def ask(cb, db, st, **keep) -> None:
+    """Приглашение к вводу слоем на месте живого меню."""
+    await show.ask_over(cb, db, st, (rich.para("prompt"),), "dev", 5, {}, host=(rich.para("host"), menu("h")), **keep)
 
 
 def one_live(tg, db) -> None:
@@ -231,7 +238,7 @@ async def test_delete_many_fallback_only_for_the_failed_batch(chat):
 async def test_cleanup_removes_tracked_except_keep_and_forgets_deleted_live(chat, db):
     bot, tg = chat
     a, b = tg.says(CH), tg.says(CH)
-    await show.ask_tracked(a, db, "q")
+    await service(tg, db, CH)
     for m in (a, b):
         await db.run(content.add, Place(CH), m.message_id)
     fin = tg.post(CH, "f", menu("f"))
@@ -245,7 +252,7 @@ async def test_cleanup_removes_tracked_except_keep_and_forgets_deleted_live(chat
 async def test_a_new_menu_deletes_an_open_prompt_and_takes_it_off_the_books(chat, db):
     bot, tg = chat
     mid = await live_menu(bot, tg, db)
-    await show.ask_here(tg.press(CH, mid), db, state(), "prompt", "dev", 5)
+    await ask(tg.press(CH, mid), db, state())
     new = await show.send_menu_to(bot, db, Place(CH), "main", menu("m"))
     assert not tg.has(CH, mid)
     assert nav.live(db, Place(CH)) == new and content.pop(db, Place(CH)) == []
@@ -275,19 +282,19 @@ async def test_prompt_that_became_a_screen_survives_cleanup(chat, db):
     bot, tg = chat
     mid = await live_menu(bot, tg, db)
     st = state()
-    await show.ask_here(tg.press(CH, mid), db, st, "prompt", "dev", 5, step=2)
+    await ask(tg.press(CH, mid), db, st, step=2)
     assert await st.get_data() == {"ctx_kind": "dev", "ctx_ref": 5, "step": 2}
-    assert tg.chats[CH][mid]["kb"] == kb.cancel_input("dev", 5)
+    assert CancelCB(kind="dev", ref=5).pack() in tg.chats[CH][mid]["text"]
     await show.show_parts(tg.says(CH), db, "screen", menu("s"))
     await tidy.cleanup_content(bot, db, Place(CH))
     assert tg.has(CH, mid) and nav.live(db, Place(CH)) == mid
     one_live(tg, db)
 
 
-async def test_ask_here_prompt_is_cleaned_with_the_input(chat, db):
+async def test_a_prompt_is_cleaned_with_the_input(chat, db):
     bot, tg = chat
     mid = await live_menu(bot, tg, db)
-    await show.ask_here(tg.press(CH, mid), db, state(), "prompt", "dev")
+    await ask(tg.press(CH, mid), db, state())
     typed = tg.says(CH, "5")
     await db.run(content.add, Place(CH), typed.message_id)
     await tidy.cleanup_content(bot, db, Place(CH))
@@ -429,7 +436,7 @@ async def test_exactly_one_live_menu_after_any_sequence(chat, db, seed):
         elif op in ("parts", "new"):
             await show.show_parts(tg.says(CH), db, f"p{step}", menu(f"p{step}"), new=op == "new")
         elif op == "ask" and live is not None:
-            await show.ask_here(tg.press(CH, live), db, state(), f"q{step}", "dev")
+            await ask(tg.press(CH, live), db, state())
         elif op == "back":
             await tidy.cleanup_content(bot, db, Place(CH))
             await show.send_menu(tg.says(CH), db, f"b{step}", menu(f"b{step}"))

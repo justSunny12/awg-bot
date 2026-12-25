@@ -12,16 +12,13 @@ build собрал, а parse не узнал, открывает главную 
 from __future__ import annotations
 
 import ast
-import html
 import re
 import subprocess
 from functools import cache
-from types import SimpleNamespace
 
 import pytest
 
 from awgbot.render import links
-from awgbot.render.textfmt import admin_device_link
 from tests5.kit.arch import ROOT
 
 TAG = "v4.2.0"
@@ -158,10 +155,3 @@ def test_a_plain_word_parses_as_a_word_without_an_id():
     """Слово без id разбирается словом: какое слово — экран, решает бот (коды приглашений тут же отсеиваются)."""
     assert links.parse_param("dev12") is None
     assert links.parse_param("whatever") == links.Param("whatever")
-
-
-def test_the_device_link_takes_its_word_from_the_grammar():
-    dev = SimpleNamespace(id=7, name="Тел &")
-    got = admin_device_link(dev, "alpha_bot")
-    assert f"?start={links.param(links.DEV, 7)}\"" in got and html.escape(dev.name) in got, got
-    assert links.parse_param(links.param(links.DEV, 7)) == links.Param(links.DEV, 7)

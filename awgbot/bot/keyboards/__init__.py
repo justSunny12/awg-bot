@@ -7,6 +7,6 @@
 """
 from __future__ import annotations
 
-from .common import append_hide_row, cancel_input, confirm, hide_only, reply_hide, to_menu
+from .common import append_hide_row, confirm, hide_only, reply_hide, to_menu
 
-__all__ = ["append_hide_row", "cancel_input", "confirm", "hide_only", "reply_hide", "to_menu"]
+__all__ = ["append_hide_row", "confirm", "hide_only", "reply_hide", "to_menu"]

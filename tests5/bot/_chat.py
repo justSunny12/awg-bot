@@ -24,6 +24,9 @@ from aiogram.exceptions import (TelegramBadRequest, TelegramForbiddenError, Tele
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, Update
 
 from awgbot.bot import show
+from awgbot.bot.place import Place
+from awgbot.bot.store import content
+from awgbot.render.textfmt import rich as rich_text
 
 BOT_ID = 42
 TOKEN = f"{BOT_ID}:DUMMY"
@@ -105,7 +108,8 @@ class Tg(BaseSession):
 
     def alive(self, chat: int) -> list[int]:
         """Сообщения чата с кнопками — то, что человек ещё может нажать."""
-        return [m for m, v in self.chats.get(chat, {}).items() if v["kb"] is not None]
+        return [m for m, v in self.chats.get(chat, {}).items()
+                if v["kb"] is not None or (v.get("rich") and rich_text.pressable(v["text"]))]
 
     def sign(self, chat: int, name: str, handle: str = "") -> None:
         """Подпись аккаунта человека в чате `chat`: имя и короткое имя (без «@»)."""
@@ -266,6 +270,13 @@ async def finish(tg: Any, db: Any, chat: int, text: str, markup: InlineKeyboardM
     """Выданное с выходом под ним — служебное и живое меню; `issued` — с секретом. Ответ — его номер."""
     message = tg.says(chat)
     return (await show.content_out(message, db, lambda: message.answer(text, reply_markup=markup), issued=issued)).message_id
+
+
+async def service(tg: Any, db: Any, chat: int) -> int:
+    """Служебное сообщение бота: уходит уборкой. Ответ — его номер."""
+    mid: int = tg.post(chat, "q")
+    await db.run(content.add, Place(chat), mid)
+    return mid
 
 
 def telegram() -> tuple[Bot, Tg]:

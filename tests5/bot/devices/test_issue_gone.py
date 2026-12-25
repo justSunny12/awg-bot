@@ -83,7 +83,7 @@ async def test_a_stale_button_deletes_an_open_prompt(sockdir, mains):
     async with entry(sockdir, me()) as s:
         await section(s, [device(PHONE)])
         dp = _real(s)
-        prompt = 700                                   # приглашение к вводу на месте живого меню (`show.ask_here`)
+        prompt = 700                                   # приглашение к вводу на месте живого меню (`show.ask_over`)
         await s.db.run(nav.set_live, Place(UID), prompt)
         await s.db.run(content.add, Place(UID), prompt)
         s.tg.sent.clear()
