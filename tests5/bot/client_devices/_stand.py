@@ -206,7 +206,9 @@ async def say(s: Stand, dp: Any, said: str) -> None:
 
 
 def sent(s: Stand) -> list[str]:
-    return [m.text for m in calls(s, "sendMessage")]
+    """Тела новых сообщений, обычных и богатых."""
+    return [m.text if m.__api_method__ == "sendMessage" else m.rich_message.html for m in s.tg.sent
+            if m.__api_method__ in ("sendMessage", "sendRichMessage")]
 
 
 async def press(s: Stand, dp: Any, data: CallbackData | str, mid: int = MID) -> None:
@@ -223,7 +225,8 @@ def answers(s: Stand) -> list[tuple[str | None, bool | None]]:
 
 
 def edits(s: Stand) -> list[str]:
-    return [m.text for m in calls(s, "editMessageText")]
+    """Тела правок: текст или HTML богатого сообщения."""
+    return [m.text if m.rich_message is None else m.rich_message.html for m in calls(s, "editMessageText")]
 
 
 def stale_said(s: Stand) -> bool:

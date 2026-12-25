@@ -1,7 +1,7 @@
 """«➕ Устройство» пользователя: без места — всплывашка «удали N» и диалог не открыт; себе — одно `devices.add` из
 открытого диалога и «✅ Устройство создано» с рядом выдачи; другу — имя, затем пресет или своё число: одно
 `people.device_limited` с пределом и `devices.handover` нового устройства, приглашение и завершитель. Пресет без
-открытого диалога и второй пресет — устаревшая кнопка. Отказ заведения — главная с итогом; исход неизвестен — тоже,
+открытого диалога и второй пресет — устаревшая кнопка. Отказ заведения — список устройств с причиной; исход неизвестен — тоже,
 диалог закрыт. Код не вышел — карточка нового устройства с отказом. Переключатель без диалога — добавление заново.
 
 Цена ошибки: второе устройство двойным нажатием или повтором после потерянного ответа; устройство другу без
@@ -19,6 +19,7 @@ from awgbot.bot.callbacks import DeviceCB, PresetCB
 from awgbot.bot.inputs import GB, TRAFFIC_GB_MAX
 from awgbot.proto.errors import ApiError
 from awgbot.render.devices import creation, invite, limit as limit_words, terms
+from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import fail, toast_cap
 from tests5.bot._entry import entry
 from tests5.bot.client_devices._stand import (P, USER, answers, dispatcher, edits, fsm, press, say, section, sent,
@@ -92,7 +93,7 @@ async def test_a_limit_above_the_profile_keeps_the_way_to_a_friend(sockdir):
 @pytest.mark.parametrize("refusal, note", [(ApiError("timeout", {}), errors.line("timeout")),
                                            (ApiError("failed", {"why": "no_seat"}), fail(creation.full(3, 3)))],
                          ids=["timeout", "no_seat"])
-async def test_a_refused_add_leads_to_the_main_with_the_outcome(refusal, note, mains, sockdir):
+async def test_a_refused_add_leads_to_the_devices_with_the_reason(refusal, note, sockdir):
     async with entry(sockdir, USER) as s:
         w = await section(s)
         dp = dispatcher(s)
@@ -101,8 +102,7 @@ async def test_a_refused_add_leads_to_the_main_with_the_outcome(refusal, note, m
         w.seat = Seat(profile=P, used=3, limit=3, free=False)
         s.tg.sent.clear()
         await say(s, dp, "tablet")
-        # подставная главная — без блоков: слою лечь некуда, и отказ — своим сообщением
-        assert sent(s) == [MAIN, note] and await fsm(s, dp).get_state() is None
+        assert len(got := sent(s)) == 1 and rich.HR + rich.para(note) in got[0] and await fsm(s, dp).get_state() is None
         assert len(w.calls("devices", "add")) == 1
 
 

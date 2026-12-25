@@ -3,6 +3,7 @@
 Состав — по роли и по тому, есть ли шлюзы: у администратора без шлюзов «🛰» нет (первый шлюз подключают из
 «Настроек», и экран шлюзов тогда стоит под ними); незнакомцу панели нет. Данные пунктов — прежние входы в разделы.
 Нажатие текущего раздела в его корне — тихий ответ (`HERE`): правку тем же экраном Telegram отвергает.
+Шаги пути над экраном (`steps`) — те же разделы и те же данные.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from awgbot.bot.middleware import ADMIN, CLIENT, INVITED
 from awgbot.render import bar as words
 from awgbot.render.panel import admin as admin_words
 from awgbot.render.panel import client as client_words
+from awgbot.render.textfmt.fit import Step
 
 Section = Literal["home", "profiles", "gateways", "settings", "subscription", "devices"]
 HERE: Final = Menu(action="here")
@@ -62,4 +64,11 @@ def bar(role: str | None, section: Section, *, gateways: bool, at_root: bool) ->
                      HERE if i.section == section and at_root else i.to) for i in items])
 
 
-__all__ = ["HERE", "Section", "bar"]
+def steps(role: str, *sections: Section) -> tuple[Step, ...]:
+    """Путь до корня раздела: главная роли и корни `sections`; у экрана глубже — его начало."""
+    items = {i.section: i for i in _ITEMS[role]}
+    return (Step(words.MAIN, items["home"].to.pack()),
+            *(Step(words.name(items[s].label), items[s].to.pack()) for s in sections))
+
+
+__all__ = ["HERE", "Section", "bar", "steps"]

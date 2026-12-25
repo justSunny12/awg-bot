@@ -3,7 +3,8 @@
 Правило одно на весь интерфейс: не больше десяти рядов кнопок на экране. Списки кнопок, которые в десятку не
 влезают, режутся на страницы (`keyboards.common.page_slice`; экраны собирают ряды списка и листания через
 `ui.paged`). Тем же механизмом листаются страницы текста — экраны-списки (`lists.page.paged` и
-`keyboards.common.page_row`) и экран «весь список». Страницу помнит этот модуль — по месту показа, имени списка и его
+`keyboards.common.page_row`) и экран «весь список». Таблица богатого экрана — `cut` и ряд `keyboards.common.turns`
+под ней. Страницу помнит этот модуль — по месту показа, имени списка и его
 параметру, в памяти процесса. Не в данных диалога намеренно: почти каждый обработчик начинает с их очистки, и
 страница сбрасывалась бы на каждом действии в списке.
 
@@ -14,11 +15,19 @@
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import Final, TypeVar
+
 from aiogram import Bot, Dispatcher, Router
 from aiogram.types import CallbackQuery, Update
 
 from awgbot.bot.callbacks import PageCB
 from awgbot.bot.place import Place
+
+T = TypeVar("T")
+
+ROWS: Final = 10                        # строк таблицы богатого экрана на странице
+WHOLE: Final = 12                       # столько строк — ещё без страниц
 
 _pages: dict[tuple[Place | None, str, int], int] = {}
 
@@ -35,6 +44,13 @@ def forget(place: Place | None, screen: str, ref: int = 0) -> None:
     """Список снова с первой страницы — записью не обзаводясь: ссылка `/start` несёт ref из ввода человека, и
     память на каждый из них не растёт."""
     _pages.pop((place, screen, int(ref or 0)), None)
+
+
+def cut(rows: Sequence[T], page: int) -> tuple[Sequence[T], int, int]:
+    """(строки страницы таблицы, её номер после зажима, всего страниц): список мог сократиться между нажатиями."""
+    total = 1 if len(rows) <= WHOLE else -(-len(rows) // ROWS)
+    cur = min(max(page, 0), total - 1)
+    return (rows if total == 1 else rows[cur * ROWS:(cur + 1) * ROWS]), cur, total
 
 
 async def turn_page(cb: CallbackQuery, callback_data: PageCB, dispatcher: Dispatcher, bot: Bot,
@@ -62,4 +78,4 @@ def make_router() -> Router:
     return router
 
 
-__all__ = ["forget", "make_router", "page_of", "remember", "turn_page"]
+__all__ = ["ROWS", "WHOLE", "cut", "forget", "make_router", "page_of", "remember", "turn_page"]

@@ -72,68 +72,86 @@
 ### cl.devices.one — 📱 Устройства: одно
 > press m:devices
 = edit #1
-📱 <b>Устройства</b> · 1 из 3
-  [🔴 Телефон | d:open:1]
-  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 1 из 3</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:add:1">➕ Устройство</tg-button></tg-button-row>
+  [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:here]
 ~ (пустой ответ)
 
 ### cl.devices.full — 📱 Устройства: лимит исчерпан
 > press m:devices
 = edit #1
-📱 <b>Устройства</b> · 2 из 2
-Лимит исчерпан: чтобы добавить новое, удали 1
-  [🔴 Телефон | d:open:1]
-  [🔴 Ноутбук | d:open:2]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 2 из 2</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<p>Лимит исчерпан: чтобы добавить новое, удали 1</p>
+  [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:here]
 ~ (пустой ответ)
 
 ### cl.devices.mixed — 📱 Устройства: переданное, приглашение, чужое
 > press m:devices
 = edit #1
-📱 <b>Устройства</b> · 4 из 5 (+1 от профиля <a href="tg://user?id=3000">Петя</a>)
-  [🔴 Телефон | d:open:1]
-  [🔴 Ноутбук | d:open:2]
-  [⏳ Часы | d:open:4]
-  [🔴 Планшет [Артём] | d:open:3]
-  [🔴 Телефон Пети · от профиля Петя | d:open:5]
-  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 4 из 5</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:4">⏳ Часы</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:3">🔴 Планшет</tg-button></td><td align="right">передано: Артём</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:5">🔴 Телефон Пети</tg-button></td><td align="right">от профиля Петя</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:add:1">➕ Устройство</tg-button></tg-button-row>
+  [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:here]
 ~ (пустой ответ)
 
 ### cl.devices.many — 📱 Устройства: первая страница
 > press m:devices
 = edit #1
-📱 <b>Устройства</b> · 12 из 15
-  [🔴 Устройство 1 | d:open:1]
-  [🔴 Устройство 2 | d:open:2]
-  [🔴 Устройство 3 | d:open:3]
-  [🔴 Устройство 4 | d:open:4]
-  [🔴 Устройство 5 | d:open:5]
-  [🔴 Устройство 6 | d:open:6]
-  [🔴 Устройство 7 | d:open:7]
-  [🔴 Устройство 8 | d:open:8]
-  [След. страница ▶️ | pg|devs|0|1|m:devices]
-  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · стр. 1 из 2</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 Устройство 1</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 Устройство 2</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:3">🔴 Устройство 3</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:4">🔴 Устройство 4</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:5">🔴 Устройство 5</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:6">🔴 Устройство 6</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:7">🔴 Устройство 7</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:8">🔴 Устройство 8</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:9">🔴 Устройство 9</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:10">🔴 Устройство 10</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|devs|0|1|m:devices">‹ Назад</tg-button><tg-button type="callback_data" data="pg|devs|0|1|m:devices">Дальше ›</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:add:1">➕ Устройство</tg-button></tg-button-row>
+  [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:here]
 ~ (пустой ответ)
 
 ### cl.devices.page2 — 📱 Устройства: вторая страница
 > press pg|devs|0|1|m:devices
 = edit #1
-📱 <b>Устройства</b> · 12 из 15
-  [🔴 Устройство 9 | d:open:9]
-  [🔴 Устройство 10 | d:open:10]
-  [🔴 Устройство 11 | d:open:11]
-  [🔴 Устройство 12 | d:open:12]
-  [◀️ Пред. страница | pg|devs|0|0|m:devices]
-  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · стр. 2 из 2</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:11">🔴 Устройство 11</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:12">🔴 Устройство 12</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:13">🔴 Устройство 13</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|devs|0|0|m:devices">‹ Назад</tg-button><tg-button type="callback_data" data="pg|devs|0|0|m:devices">Дальше ›</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:add:1">➕ Устройство</tg-button></tg-button-row>
+  [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:here]
 ~ (пустой ответ)
 ~ (повторный ответ)
 
 ### cl.devices.hidden — 📱 Устройства: тихая блокировка и скрытая пауза администратора не видны
 > press m:devices
 = edit #1
-📱 <b>Устройства</b> · 1 из 3
-  [🔴 Телефон | d:open:1]
-  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 1 из 3</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:add:1">➕ Устройство</tg-button></tg-button-row>
+  [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:here]
 ~ (пустой ответ)
 
 ### cl.dev.own — карточка своего
@@ -510,11 +528,12 @@ VPN на нём перестанет работать. Добавишь снов
 ### cl.dev.delete.yes — 🗑 удалено — итог на списке
 > press dd:1:confirm
 = edit #1
-🗑 Устройство «Телефон» удалено · можно добавить ещё 4
-
-📱 <b>Устройства</b> · 1 из 5
-  [🔴 Ноутбук | d:open:2]
-  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 1 из 5</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:add:1">➕ Устройство</tg-button></tg-button-row>
+  [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:here]
 ~ Устройство «Телефон» удалено · можно добавить ещё 4
 
 ### cl.dev.delete.yes.last — 🗑 удалено последнее — итог на главной
@@ -533,14 +552,15 @@ VPN на нём перестанет работать. Добавишь снов
 ### cl.dev.delete.yes.lent — 🗑 удалено переданное — держателю уведомление
 > press dd:3:confirm
 = edit #1
-🗑 Устройство «Планшет» удалено · можно добавить ещё 2
-
-📱 <b>Устройства</b> · 3 из 5 (+1 от профиля <a href="tg://user?id=3000">Петя</a>)
-  [🔴 Телефон | d:open:1]
-  [🔴 Ноутбук | d:open:2]
-  [⏳ Часы | d:open:4]
-  [🔴 Телефон Пети · от профиля Петя | d:open:5]
-  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 3 из 5</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:4">⏳ Часы</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:5">🔴 Телефон Пети</tg-button></td><td align="right">от профиля Петя</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:add:1">➕ Устройство</tg-button></tg-button-row>
+  [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:here]
 ~ Устройство «Планшет» удалено · можно добавить ещё 2
 + send #1 → чат tg 2000
 🗑 Профиль <a href="tg://user?id=1001">Вася</a> удалил устройство «Планшет», которым ты пользовался, — VPN на нём больше не работает
@@ -549,14 +569,15 @@ VPN на нём перестанет работать. Добавишь снов
 ### cl.dev.delete.yes.held — 🗑 удалено чужое — владельцу уведомление
 > press dd:5:confirm
 = edit #1
-🗑 Устройство «Телефон Пети» удалено
-
-📱 <b>Устройства</b> · 4 из 5
-  [🔴 Телефон | d:open:1]
-  [🔴 Ноутбук | d:open:2]
-  [⏳ Часы | d:open:4]
-  [🔴 Планшет [Артём] | d:open:3]
-  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 4 из 5</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:4">⏳ Часы</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:3">🔴 Планшет</tg-button></td><td align="right">передано: Артём</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:add:1">➕ Устройство</tg-button></tg-button-row>
+  [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:here]
 ~ Устройство «Телефон Пети» удалено
 + send #1 → чат tg 3000
 🗑 Профиль <a href="tg://user?id=1001">Вася</a> удалил у себя устройство «Телефон Пети», которое ты ему передал.
@@ -845,9 +866,12 @@ https://t.me/test_bot?start=FTEST0000006
 > press x:devices:0
 ~ (пустой ответ)
 = edit #1
-📱 <b>Устройства</b> · 1 из 3
-  [🔴 Телефон | d:open:1]
-  [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 1 из 3</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:add:1">➕ Устройство</tg-button></tg-button-row>
+  [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:here]
 
 ### cl.add.name.empty — ➕ имя пустое
 > text «   »
@@ -988,3 +1012,25 @@ https://t.me/test_bot?start=FTEST0000002
   [🔗 Ссылка | d:gen_link:7] [🔳 QR | d:gen_qr:7] [📄 Файл | d:gen_file:7]
   [❓ Как подключить | h:root]
   [Скрыть | hd]
+
+### cl.devices.links — 📱 Устройства: на связи, было, не подключалось
+> press m:devices
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 3 из 3</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:1">🟢 Телефон</tg-button></td><td align="right">в сети</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 Ноутбук</tg-button></td><td align="right">был в сети <tg-time unix="1789448400" format="r">15.09 10:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:3">🔴 Часы</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<p>Лимит исчерпан: чтобы добавить новое, удали 1</p>
+  [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:here]
+~ (пустой ответ)
+
+### cl.devices.empty — 📱 Устройства: ни одного
+> press m:devices
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 0 из 3</p>
+<p>Устройств пока нет</p>
+<tg-button-row><tg-button type="callback_data" style="primary" data="d:add:1">➕ Устройство</tg-button></tg-button-row>
+  [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:here]
+~ (пустой ответ)

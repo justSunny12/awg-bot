@@ -1,5 +1,5 @@
 """«🗑 Удалить» пользователя и гостя: подтверждение открывает диалог, удаление исполняется только из него — одним
-`devices.remove`, итог первой строкой списка, диалог закрыт. Сколько ещё можно добавить — по местам, прочитанным с
+`devices.remove`, список с итогом всплывашкой, диалог закрыт. Сколько ещё можно добавить — по местам, прочитанным с
 подтверждением (предел конечен и место освобождается), у удалённого чужого — без хвоста. Без открытого
 подтверждения и вторым нажатием — устаревшая кнопка без действия. Отказ агента (`busy`, `timeout`) оставляет
 подтверждение живым. Не осталось ничего — главная; у гостя она собирается входом без удалённого переданного.
@@ -15,12 +15,18 @@ from awgbot.agent.devices.model import Seat
 from awgbot.bot import dialog, show
 from awgbot.bot.callbacks import DelDeviceCB
 from awgbot.bot.handlers.client.devices import delete
+from awgbot.bot.keyboards.bar import steps
+from awgbot.bot.middleware import CLIENT
 from awgbot.proto.errors import ApiError
 from awgbot.render.devices import delete as words
+from awgbot.render.textfmt import rich
 from tests5.bot._entry import entry
 from tests5.bot.client_devices._stand import (GUEST, HELD, OWN, P, USER, answers, device, dispatcher, edits, fsm,
                                               press, section, stale_said)
 from tests5.bot.client_devices.conftest import MAIN
+
+
+LISTED = rich.path(*steps(CLIENT, "devices")).removesuffix("</p>")
 
 
 def ask(n: int) -> DelDeviceCB:
@@ -47,7 +53,8 @@ async def test_the_seats_said_after_deleting_are_those_read_with_the_confirmatio
         await press(s, dp, yes(OWN))
         assert w.calls("devices", "remove") == [{"device": OWN}]
         shown = edits(s)
-        assert len(shown) == 1 and shown[0].startswith(show.noted(words.removed("dev1", free), "")), shown
+        assert len(shown) == 1 and shown[0].startswith(LISTED) and "dev1" not in shown[0], shown
+        assert answers(s) == [(words.removed_toast("dev1", free), False)]
         assert await fsm(s, dp).get_data() == {}, "диалог закрыт"
 
 
@@ -58,7 +65,7 @@ async def test_deleting_a_device_of_a_friend_frees_no_seat(sockdir):
         await press(s, dp, ask(HELD))
         s.tg.sent.clear()
         await press(s, dp, yes(HELD))
-        assert edits(s)[0].startswith(show.noted(words.removed("dev4", None), ""))
+        assert edits(s)[0].startswith(LISTED) and answers(s) == [(words.removed_toast("dev4", None), False)]
 
 
 async def test_deleting_without_the_open_confirmation_is_a_stale_button(sockdir):

@@ -34,18 +34,24 @@
 ### gst.devices — 📱 Устройства гостя
 > press fr:list:0
 = edit #1
-📱 <b>Устройства</b> · 1 · от профиля <a href="tg://user?id=1000">Вася</a>
-  [🔴 Телефон Артёма | fr:open:1]
-  [⬅️ В меню | fr:refresh:0]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <b>Устройства</b> · 1</p>
+<p>От профиля <a href="tg://user?id=1000">Вася</a></p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="fr:open:1">🔴 Телефон Артёма</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+  [🏠 | fr:refresh:0] [•📱 Устройства | m:here]
 ~ (пустой ответ)
 
 ### gst.devices.many — 📱 Устройства гостя: несколько
 > press fr:list:0
 = edit #1
-📱 <b>Устройства</b> · 2 · от профиля <a href="tg://user?id=1000">Вася</a>
-  [🔴 Телефон Артёма | fr:open:1]
-  [🔴 Ноутбук Артёма | fr:open:2]
-  [⬅️ В меню | fr:refresh:0]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <b>Устройства</b> · 2</p>
+<p>От профиля <a href="tg://user?id=1000">Вася</a></p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="fr:open:1">🔴 Телефон Артёма</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="fr:open:2">🔴 Ноутбук Артёма</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+  [🏠 | fr:refresh:0] [•📱 Устройства | m:here]
 ~ (пустой ответ)
 
 ### gst.dev — карточка гостя
@@ -256,13 +262,22 @@ VPN на нём перестанет работать, пока не разбл�
 ### gst.delete.yes.many — 🗑 удалено одно из двух
 > press dd:2:confirm
 = edit #1
-🗑 Устройство «Ноутбук Артёма» удалено
-
-📱 <b>Устройства</b> · 1 · от профиля <a href="tg://user?id=1000">Вася</a>
-  [🔴 Телефон Артёма | fr:open:1]
-  [⬅️ В меню | fr:refresh:0]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <b>Устройства</b> · 1</p>
+<p>От профиля <a href="tg://user?id=1000">Вася</a></p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="fr:open:1">🔴 Телефон Артёма</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+  [🏠 | fr:refresh:0] [•📱 Устройства | m:here]
 ~ Устройство «Ноутбук Артёма» удалено
 + send #1 → чат tg 1000
 🗑 Профиль <a href="tg://user?id=2000">Артём</a> удалил у себя устройство «Ноутбук Артёма», которое ты ему передал.
 Место освободилось: можно добавить ещё 2
   [Скрыть | hd]
+
+### gst.devices.empty — 📱 Устройства гостя: ни одного
+> press fr:list:0
+= edit #1
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <b>Устройства</b></p>
+<p>Устройств нет — попроси у друга новое приглашение и открой ссылку из него</p>
+  [🏠 | fr:refresh:0] [•📱 Устройства | m:here]
+~ (пустой ответ)

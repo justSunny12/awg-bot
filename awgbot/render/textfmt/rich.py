@@ -117,9 +117,10 @@ def row(*buttons: str) -> str:
     return "".join(out)
 
 
-def path(*steps: fit.Step, tail: str = "") -> str:
-    """Путь экрана первой строкой: шаги — ссылки, последний — жирный, за ним через « · » `tail` (счётчик, страница).
-    Что не встаёт в строку, свёрнуто в «…» (`fit.fold_path`)."""
+def path(*steps: fit.Step, tail: str = "", page: str = "") -> str:
+    """Путь экрана первой строкой: шаги — ссылки, последний — жирный, за ним через « · » `tail` (счётчик) и `page`
+    (страница). Что не встаёт в строку, свёрнуто в «…» (`fit.fold_path`), а счётчик уступает странице."""
+    tail = fit.fold_tail(steps, tail, page)
     *above, here = fit.fold_path(steps, tail)
     assert here is not None                               # последний шаг не сворачивается
     links = [MORE if s is None else word(s.label, s.data) for s in above]

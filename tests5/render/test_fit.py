@@ -88,6 +88,14 @@ def test_the_path_block_links_all_but_the_last():
     assert rich.path(HOME, Step("A & <B>", "c:1", subject=True), LAST, tail="3 < 5") == want
 
 
+@pytest.mark.parametrize("count, page, tail", [("25", "стр. 3 из 3", "25 · стр. 3 из 3"), ("13 из 15", "стр. 1 из 2", "стр. 1 из 2"),
+                                               ("13 из 15", "", "13 из 15"), ("", "стр. 1 из 2", "стр. 1 из 2")])
+def test_the_count_gives_way_to_the_page_that_does_not_fit_beside_it(count, page, tail):
+    here = Step("Профили") if count == "25" else LAST
+    assert fit.fold_tail((HOME, here), count, page) == tail
+    assert rich.path(HOME, here, tail=count, page=page) == rich.path(HOME, here, tail=tail)
+
+
 def test_the_fold_mark_is_not_a_link():
     got = rich.path(HOME, ROOT, SUBJ, MENU, LAST)
     assert got.count("<tg-button ") == 2 and got.count(rich.MORE) == 2

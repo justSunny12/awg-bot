@@ -4,9 +4,9 @@
 Добавление — диалог (метка — вид): открывает его «➕ Устройство», если место есть, иначе всплывашка «удали N».
 Переключатель «для кого» меняет память диалога; без открытого диалога (кнопка прежнего сообщения) — добавление
 начинается заново. Счёт мест и предел профиля — прочитанные на входе. Заведение — добавочное действие, только из
-открытого диалога: второе имя или второй пресет второго устройства не заводят. Отказ заведения — главная с итогом
-(`bot/devices/add`: мест не стало за время ввода — со счётом сейчас; исход неизвестен — та же главная: устройство,
-если заведено, видно в списке). Другу пара «завести → выпустить код»: код не вышел — карточка нового устройства с
+открытого диалога: второе имя или второй пресет второго устройства не заводят. Отказ заведения — список устройств с причиной
+(`bot/devices/add`: мест не стало за время ввода — со счётом сейчас; исход неизвестен — тот же список: устройство,
+если заведено, в нём видно). Другу пара «завести → выпустить код»: код не вышел — карточка нового устройства с
 отказом строкой, «👤 Передать другу» на ней выпустит код заново.
 """
 from __future__ import annotations
@@ -119,7 +119,7 @@ async def on_name(message: Message, state: FSMContext, who: Who, db: Db, link: L
     except RemoteError as e:
         refused = await add.refusal(link, profile, e)
         await state.clear()
-        await show.back_to_context(message, db, {}, fail=refused, state=state, **dict(data, who=who, link=link))
+        await show.back_to_context(message, db, {"ctx_kind": common.LIST}, fail=refused, state=state, **dict(data, who=who, link=link))
         return
     await state.clear()
     await _clean(message, db)
@@ -176,7 +176,7 @@ async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContex
         await cb.answer(over, show_alert=True)
         return
     if d is None or issued is None:
-        target = (MAIN, 0) if d is None else (common.CARD, int(d.id))
+        target = (common.LIST, 0) if d is None else (common.CARD, int(d.id))
         await outcome.done_here(cb, db, target, data, fail=refused, note=fail(refused), state=state, who=who, link=link)
         return
     pressed = cb.message
@@ -203,7 +203,7 @@ async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link:
         await show.ask_tracked(message, db, over)
         return
     if d is None or issued is None:
-        back = {} if d is None else {"ctx_kind": common.CARD, "ctx_ref": int(d.id)}
+        back = {"ctx_kind": common.LIST} if d is None else {"ctx_kind": common.CARD, "ctx_ref": int(d.id)}
         await show.back_to_context(message, db, back, fail=refused, note=fail(refused), state=state, **dict(data, who=who, link=link))
         return
     await _clean(message, db)

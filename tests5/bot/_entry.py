@@ -74,7 +74,8 @@ class Stand:
         self.identity = self.agent.module("identity", identity_api.Api).answer("seen", True) \
             .answer("label_refresh", True)
         self.tg = Tg().on("answerCallbackQuery", ok(True)).on("editMessageReplyMarkup", ok(True)) \
-            .on("deleteMessage", ok(True)).on("sendMessage", ok(_bot_message(7, 900)))
+            .on("deleteMessage", ok(True)).on("sendMessage", ok(_bot_message(7, 900))) \
+            .on("sendRichMessage", ok(_bot_message(7, 901)))
         self.bot = Bot(f"{token_id}:" + "DUMMY" * 5, session=self.tg)
         self.db = open_store(Path(sockdir) / "ui")
         self.port = UiPort(asyncio.get_running_loop(), db=self.db, bot=token_id, sessions=Tg)

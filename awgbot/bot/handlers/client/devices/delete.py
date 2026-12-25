@@ -5,7 +5,7 @@
 нажатие и подтверждение после перезапуска уходят обработчику устаревшей кнопки. Отказ оставляет диалог живым.
 
 Сколько ещё можно добавить — по местам, прочитанным с подтверждением: между действием и показом бот агента не
-читает. Итог — первой строкой списка; устройств не осталось (у гостя — и переданных) — главной. Кому что сказать
+читает. Итог — всплывашкой на списке; устройств не осталось (у гостя — и переданных) — на главной. Кому что сказать
 (держателю своего переданного, владельцу удалённого держателем) — агент событиями.
 """
 from __future__ import annotations
@@ -28,6 +28,7 @@ from awgbot.bot.handlers.client.devices import common, listing
 from awgbot.bot.keyboards.devices import delete as kb
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
+from awgbot.render.clock import Clock
 from awgbot.render.devices import delete as words
 
 KIND: Final = "dev_delete"          # вид диалога подтверждения
@@ -80,8 +81,8 @@ async def on_ask(cb: CallbackQuery, callback_data: DelDeviceCB, state: FSMContex
 
 
 async def on_yes(cb: CallbackQuery, callback_data: DelDeviceCB, state: FSMContext, who: Who, db: Db, link: Link,
-                 **data: Any) -> None:
-    """«🗑 Удалить» из открытого подтверждения: итог первой строкой списка, не осталось ничего — главной."""
+                 clock: Clock, **data: Any) -> None:
+    """«🗑 Удалить» из открытого подтверждения: список с итогом, не осталось ничего — главная."""
     n = callback_data.device_id
     try:
         async with dialog.acting(state, KIND, n) as opened:
@@ -95,9 +96,9 @@ async def on_yes(cb: CallbackQuery, callback_data: DelDeviceCB, state: FSMContex
     name, free = str(opened.get(NAME) or ""), None if left is None else int(left)
     # вход прочитан до удаления: главная гостя по нему читала бы условия владельца, которые ему уже не открыты
     who = dataclasses.replace(who, held=[h for h in who.held if int(h.device) != n])
-    await outcome.done_here(cb, db, lambda: listing.parts(link, who, place, keep_empty=False), data,
+    await outcome.done_here(cb, db, lambda: listing.parts(link, clock, who, place, keep_empty=False), data,
                             toast=words.removed_toast(name, free), note=words.removed(name, free),
-                            state=state, who=who, link=link)
+                            state=state, who=who, link=link, clock=clock)
 
 
 def make_router() -> Router:

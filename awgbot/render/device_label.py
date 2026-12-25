@@ -18,6 +18,9 @@ from __future__ import annotations
 
 from typing import AbstractSet, Final
 
+from awgbot.proto.types import Moment
+from awgbot.render.clock import Clock
+
 PAUSED: Final = "paused"
 GATEWAY: Final = "🛰"
 GATEWAY_TAG: Final = "[шлюз]"           # метка шлюза вместо значка состояния и держателя
@@ -44,6 +47,13 @@ def icon(*, gateway: bool, reasons: AbstractSet[str], handover: bool, online: bo
     return "🟢" if online else "🔴"
 
 
+def seen(clock: Clock, *, online: bool, last: Moment | None) -> str:
+    """Связь словами богатого экрана: в сети, когда был (живым временем) или ни разу."""
+    if online:
+        return "в сети"
+    return "не подключался" if last is None else f"был в сети {clock.tg_r(last)}"
+
+
 def label(name: str, state: str, *, gateway: bool, keyless: bool, holder: str = "") -> str:
     """Подпись кнопки устройства: значок, имя, «✳️» без закрытого ключа на сервере, «[держатель]» у переданного."""
     if gateway:
@@ -51,4 +61,4 @@ def label(name: str, state: str, *, gateway: bool, keyless: bool, holder: str = 
     return f"{state} {name}" + (f" {KEYLESS}" if keyless else "") + (f" [{holder}]" if holder else "")
 
 
-__all__ = ["GATEWAY", "KEYLESS", "PAUSED", "icon", "label", "title"]
+__all__ = ["GATEWAY", "KEYLESS", "PAUSED", "icon", "label", "seen", "title"]

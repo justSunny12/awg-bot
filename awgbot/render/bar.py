@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Final
 
 HOME: Final = "🏠"                    # главная — всегда значком, без слова
+MAIN: Final = "Главная"               # она же первым шагом пути — словом
 HERE: Final = "•"                     # текущий раздел — точкой вплотную к значку
 
 
@@ -16,8 +17,13 @@ def icon(label: str) -> str:
     return label.split(" ", 1)[0]
 
 
+def name(label: str) -> str:
+    """Подпись раздела без значка — шаг пути."""
+    return label.split(" ", 1)[-1]
+
+
 def item(label: str, *, word: bool, here: bool) -> str:
     return (HERE if here else "") + (label if word else icon(label))
 
 
-__all__ = ["HERE", "HOME", "icon", "item"]
+__all__ = ["HERE", "HOME", "MAIN", "icon", "item", "name"]

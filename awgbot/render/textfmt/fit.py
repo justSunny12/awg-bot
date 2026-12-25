@@ -72,6 +72,17 @@ def shorten(name: str) -> str:
     return name if len(name) <= NAME_MAX else name[:NAME_MAX - 1] + "…"
 
 
+def _line_width(line: Sequence[Step | None], tail: str) -> int:
+    return sum(3 + (1 if s is None else len(s.label)) for s in line) - 3 + (3 + len(tail) if tail else 0)
+
+
+def fold_tail(steps: Sequence[Step], count: str, page: str) -> str:
+    """Хвост пути: счётчик и страница через « · »; вместе в строку не встают — одна страница: счётчик есть и там,
+    откуда пришли, а без номера страницы листают вслепую."""
+    both = " · ".join(filter(None, (count, page)))
+    return both if not page or _line_width(fold_path(steps, both), both) <= PATH_MAX else page
+
+
 def fold_path(steps: Sequence[Step], tail: str = "") -> list[Step | None]:
     """Шаги, которые встают в строку вместе с `tail`. Не встают — уходит корень раздела (он отмечен в панели), за ним
     прочие меню от начала; главная, ближайший предмет и последний шаг остаются всегда. Убранное подряд — один
@@ -84,15 +95,12 @@ def fold_path(steps: Sequence[Step], tail: str = "") -> list[Step | None]:
     def line() -> list[Step | None]:
         return [None if i in gone else s for i, s in enumerate(shown) if i not in gone or i - 1 not in gone]
 
-    def width() -> int:
-        return sum(3 + (1 if s is None else len(s.label)) for s in line()) - 3 + (3 + len(tail) if tail else 0)
-
     for i in range(1, last):
-        if width() <= PATH_MAX:
+        if _line_width(line(), tail) <= PATH_MAX:
             break
         if i != near:
             gone.add(i)
     return line()
 
 
-__all__ = ["NAME_MAX", "PATH_MAX", "Step", "fits", "fold_path", "label_fit", "label_width", "shorten", "split_row"]
+__all__ = ["NAME_MAX", "PATH_MAX", "Step", "fits", "fold_path", "fold_tail", "label_fit", "label_width", "shorten", "split_row"]

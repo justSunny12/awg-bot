@@ -109,5 +109,14 @@ def page_nav(screen: str, ref: int, page: int, has_prev: bool, has_next: bool,
     return out
 
 
+def turns(screen: str, ref: int, cur: int, total: int, back: ui.Cb) -> str:
+    """Ряд листания в тексте богатого экрана, под таблицей (`paging.cut`): по кругу; страница одна — ряда нет."""
+    if total < 2:
+        return ""
+    packed = back if isinstance(back, str) else back.pack()
+    return ui.row(*((label, PageCB(screen=screen, ref=ref, page=(cur + by) % total, back=packed))
+                    for label, by in ((chat.PREV, -1), (chat.NEXT, 1))))
+
+
 __all__ = ["reply_hide", "cancel_input", "confirm", "notify_toggle", "to_menu","append_hide_row", "hide_kept", "hide_only", "MAX_ROWS",
-           "entry_tag", "page_slice", "page_row", "page_nav"]
+           "entry_tag", "page_slice", "page_row", "page_nav", "turns"]

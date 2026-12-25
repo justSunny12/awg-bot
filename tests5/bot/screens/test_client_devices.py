@@ -11,8 +11,7 @@ import pytest
 
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.devices import api as devices_api
-from awgbot.bot.callbacks import BlockCB, CancelCB, DelDeviceCB, DeviceCB, FriendCB, Menu, PresetCB
-from awgbot.bot.keyboards.common import page_nav
+from awgbot.bot.callbacks import BlockCB, CancelCB, DelDeviceCB, DeviceCB, FriendCB, Menu, PageCB, PresetCB
 from awgbot.bot.keyboards.devices import listing
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world_admin as A
@@ -26,7 +25,7 @@ from tests5.bot.screens.test_holder_main import OWNER, artyom
 G = P.G
 MAIN = start("")
 PHONE = ["Телефон"]
-MANY = [f"Устройство {i}" for i in range(1, 13)]
+MANY = [f"Устройство {i}" for i in range(1, 14)]
 MIXED = ["Телефон", "Ноутбук", "Планшет", "Часы"]       # 3 — передано Артёму, 4 — приглашение не принято; 5 — Пети
 
 
@@ -106,6 +105,13 @@ async def _hidden(w: World, cid: int, devs: list) -> None:
     await _admin_silent(w, cid, devs)
 
 
+async def _links(w: World, cid: int, devs: list) -> None:
+    """Первое на связи, второе было два часа назад, третье — ни разу."""
+    for dev, ago in zip(devs, (0, 7200)):
+        w.agent.model.peer_of(dev.address).handshake = int(P.NOW.timestamp()) - ago
+    P.poll(w)
+
+
 async def _gst_foreign(w: World, cid: int, dev) -> None:
     await P.device(w, OWNER, cid, "Ноутбук")
 
@@ -129,7 +135,7 @@ MIX = vasya(MIXED, limit=5, pending=[4], holds=True, after=_to_artyom(3))
 HOLDS = vasya([], holds=True)
 GST = artyom()
 GST_TWO = artyom(after=_gst_second)
-_PAGE2 = str(page_nav(listing.SCREEN, 0, 0, False, True, Menu(action="devices").pack())[-1].callback_data)
+_PAGE2 = PageCB(screen=listing.SCREEN, ref=0, page=1, back=Menu(action="devices").pack()).pack()
 
 
 # подписи аккаунтов: уведомление второй стороне называет действующего по ним
@@ -147,7 +153,7 @@ def _gst(sid: str, steps: tuple, world, title: str, *ready: tuple[str, str]) -> 
 # экраны, которых в 4.2.0 не было
 ADDED = {"cl.dev.own.blocked.pending", "cl.dev.own.hidden", "cl.dev.transfer.blocked", "cl.dev.transfer.closed",
          "cl.dev.transfer.closed.silent", "cl.dev.unblock.hidden",
-         "cl.devices.hidden"}
+         "cl.devices.hidden", "cl.devices.links", "cl.devices.empty", "gst.devices.empty"}
 # отказ выдачи — всплывашкой, меню на месте: отдельного сообщения «не удалось получить настройки» и главной следом
 # больше нет
 REMOVED = {"cl.gen.fail", "gst.gen.fail"}
@@ -171,6 +177,9 @@ SHOTS = (
         "📱 Устройства: вторая страница", press(Menu(action="devices").pack())),
     _cl("cl.devices.hidden", (press(Menu(action="devices").pack()),), vasya(PHONE, after=_hidden),
         "📱 Устройства: тихая блокировка и скрытая пауза администратора не видны"),
+    _cl("cl.devices.links", (press(Menu(action="devices").pack()),), vasya(["Телефон", "Ноутбук", "Часы"], after=_links),
+        "📱 Устройства: на связи, было, не подключалось"),
+    _cl("cl.devices.empty", (press(Menu(action="devices").pack()),), vasya([]), "📱 Устройства: ни одного"),
     _cl("cl.dev.own", (_open(1),), ONE, "карточка своего"),
     _cl("cl.dev.own.usage", (_open(1),), vasya(PHONE, traffic=100 * G, usage=[(1, 2 * G, int(1.2 * G))]),
         "карточка своего: потребление и лимит профиля"),
@@ -295,6 +304,7 @@ SHOTS = (
     _gst("gst.link.dev.new", (start("dev-1-n"),), GST, "ссылка на устройство из уведомления — новым сообщением"),
     _gst("gst.devices", (_fr("list"),), GST, "📱 Устройства гостя"),
     _gst("gst.devices.many", (_fr("list"),), GST_TWO, "📱 Устройства гостя: несколько"),
+    _gst("gst.devices.empty", (_fr("list"),), artyom(gone=True), "📱 Устройства гостя: ни одного"),
     _gst("gst.dev", (_fr("open", 1),), GST, "карточка гостя"),
     _gst("gst.dev.owner_limit", (_fr("open", 1),), artyom(traffic=50 * G), "карточка гостя: лимит профиля владельца"),
     _gst("gst.dev.rf_bytes", (_fr("open", 1),), GST, "карточка гостя: РФ-байты владельца не видны"),
