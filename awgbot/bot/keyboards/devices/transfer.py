@@ -1,31 +1,38 @@
 """Ответы слоя передачи своего устройства другу («🔀 Передать» — не красная: устройство не пропадает, оно остаётся в
-лимите владельца) и клавиатуры переноса администратором."""
+лимите владельца) и кнопки переноса администратором."""
 from __future__ import annotations
 
-from typing import Sequence
-
-from aiogram.types import InlineKeyboardMarkup
+from typing import Final
 
 from awgbot.bot import ui
 from awgbot.bot.callbacks import DeviceCB, ReassignCB
+from awgbot.bot.keyboards import common
 from awgbot.render import chat
 from awgbot.render.devices import transfer as words
+
+
+SCREEN: Final = "move"               # имя списка профилей у листания и памяти страниц; параметр — номер устройства
+GO: Final = "go"                     # перенести; мест нет — вопрос про слот
+WITH_SLOT: Final = "slot_yes"        # перенести вместе с местом
 
 
 def answers(device: int, cancel: ui.Cb) -> str:
     return ui.row((words.DO, DeviceCB(action="transfer_yes", device_id=device)), (chat.NO, cancel))
 
 
-def move_kb(device: int, targets: Sequence[tuple[int, str]]) -> InlineKeyboardMarkup:
-    """Профили, куда устройство можно перенести, по одному в ряд; «⬅️ Назад» — карточка."""
-    return ui.rows(*[(name, ReassignCB(device_id=device, client_id=p, stage="go")) for p, name in targets],
-                   ui.back(DeviceCB(action="open", device_id=device)))
+def to(device: int, profile: int, name: str) -> str:
+    """Профиль, куда можно перенести."""
+    return ui.word(f"👤 {name}", ReassignCB(device_id=device, client_id=profile, stage=GO))
 
 
-def slot_kb(device: int, profile: int) -> InlineKeyboardMarkup:
-    """Мест у профиля нет: «⬅️ Отмена» — карточка, «➕ Слот и перенести» — перенос с местом."""
-    return ui.rows([(chat.CONFIRM_CANCEL, DeviceCB(action="open", device_id=device)),
-                    (words.SLOT_MOVE, ReassignCB(device_id=device, client_id=profile, stage="slot_yes"))])
+def turns(device: int, cur: int, total: int) -> str:
+    return common.turns(SCREEN, device, cur, total, DeviceCB(action="reassign", device_id=device))
 
 
-__all__ = ["answers", "move_kb", "slot_kb"]
+def slot(device: int, profile: int) -> str:
+    """Мест у профиля нет: перенос с местом или обратно к выбору."""
+    return ui.row((words.SLOT_MOVE, ReassignCB(device_id=device, client_id=profile, stage=WITH_SLOT)),
+                  (chat.NO, DeviceCB(action="reassign", device_id=device)))
+
+
+__all__ = ["GO", "SCREEN", "WITH_SLOT", "answers", "slot", "to", "turns"]

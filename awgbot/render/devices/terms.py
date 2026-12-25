@@ -31,7 +31,6 @@ NOTHING_HELD: Final = "Устройств нет — попроси у друг�
 CUT_OFF: Final = "⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен"
 
 
-NO_OWNER: Final = "без профиля"
 # переносить некуда: других профилей-владельцев нет
 NO_TARGETS: Final = "Нет других профилей"
 MANUAL: Final = ("admin_silent", "admin_notified", "user")     # ручные причины устройства, по порядку слов снятия
@@ -47,10 +46,5 @@ def of(owner: str) -> str:
     return f"от профиля {_e(owner)}"
 
 
-def slot_full(who: str, used: int, limit: int) -> str:
-    """Мест у профиля нет — добавить слот? (заведение профилю и перенос); `who` — ссылка на профиль."""
-    return f"📱 У профиля {who} исчерпан лимит устройств ({used} из {limit}) — добавить слот?"
-
-
-__all__ = ["CLOSED", "INVITED", "MANUAL", "NO_OWNER", "NO_TARGETS", "manual", "ADD", "CUT_OFF", "DELETE", "EMPTY", "GATEWAY_LOCKED", "NOTHING_HELD", "UNSENT", "UNSENT_BLOCKED",
-           "USED", "of", "slot_full"]
+__all__ = ["CLOSED", "INVITED", "MANUAL", "NO_TARGETS", "manual", "ADD", "CUT_OFF", "DELETE", "EMPTY", "GATEWAY_LOCKED", "NOTHING_HELD", "UNSENT", "UNSENT_BLOCKED",
+           "USED", "of"]

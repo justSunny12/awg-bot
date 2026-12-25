@@ -123,7 +123,7 @@ CONFIRMS = {
                   "devices.move"),
     "block": (WP.people, (_d("open", 3),), _bl("block", 3, "notified"), "blocks.device_block"),
     "block-420": (WP.people, (_d("open", 3),), "bl:dev:block:3:notified:-1", "blocks.device_block"),
-    "block-cancelled": (WP.people, (_bl("menu_block", 3), _bl("cancel", 3)), _bl("block", 3, "notified"),
+    "block-cancelled": (WP.people, (_bl("menu_block", 3), CancelCB(kind="dev", ref=3)), _bl("block", 3, "notified"),
                         "blocks.device_block"),
     "unblock-chosen": (WD.dev_blocked_twice, (_d("open", 3),), _bl("unblock", 3, "all"), "blocks.device_unblock"),
     "unblock-420": (WD.dev_blocked_twice, (_d("open", 3),), "bl:dev:unblock:3:all:-1", "blocks.device_unblock"),

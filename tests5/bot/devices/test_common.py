@@ -1,13 +1,12 @@
 """Общее раздела устройств администратора и ряды кнопок устройств: устройство по номеру двумя способами, таблица
-«устройства нет», цель «⬅️ Назад» по владельцу, ряды из ответов агента.
+«устройства нет», экран после удаления, ряды из ответов агента.
 
-Свойства: `device_of` — `None` только на «устройства нет», прочий отказ наружу; «⬅️ Назад» — служебный владелец (или
-владельца нет) ведёт к устройствам без профиля прежде прочих, профиль администратора — к своим устройствам, иначе — к
-карточке владельца; ряд — в порядке ответа, имя без имени — словами по умолчанию, значок — по причинам и связи,
+Свойства: `device_of` — `None` только на «устройства нет», прочий отказ наружу; после удаления — экран, откуда устройство
+видно: без владельца, свои устройства или карточка владельца; ряд — в порядке ответа, имя без имени — словами по умолчанию, значок — по причинам и связи,
 держатель — подписью учётки Telegram, без неё — именем профиля; порядок показа — шлюзы вверху, затем порядком
 заведения (время — с поясом), заведённые в одну секунду — по номеру.
 
-Цена ошибки: пропавшее устройство роняет экран вместо всплывашки; «Назад» уводит в чужой раздел; одно и то же
+Цена ошибки: пропавшее устройство роняет экран вместо всплывашки; удаление уводит в чужой раздел; одно и то же
 устройство на двух экранах подписано по-разному; после перевода часов порядок устройств
 расходится с прежней версией.
 """
@@ -28,18 +27,15 @@ from awgbot.proto.errors import RemoteError
 from awgbot.render import device_label
 from awgbot.render.textfmt.atoms import Toast
 
-ADMIN, SERVICE, OWNER = 1, 2, 7
+OWNER = 7
 MADE = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
 
-@pytest.mark.parametrize(("owner", "want"), [
-    (SERVICE, ("unassigned", 0)), (None, ("unassigned", 0)), (ADMIN, ("devices", 0)), (OWNER, ("cl", OWNER))])
-def test_back_leads_where_the_device_is_seen(owner, want):
-    assert common.back_of(owner, ADMIN, SERVICE) == want
-
-
-def test_the_service_owner_goes_before_the_administrator():
-    assert common.back_of(ADMIN, ADMIN, ADMIN) == ("unassigned", 0)
+@pytest.mark.parametrize(("whose", "want"), [
+    ("nobody", ("unassigned", 0)), ("mine", ("devices", 0)), ("profile", ("cl", OWNER))])
+def test_the_screen_after_a_removal_is_where_the_device_was_seen(whose, want):
+    seen = SimpleNamespace(whose=whose, parties=SimpleNamespace(owner=SimpleNamespace(profile=OWNER)))
+    assert common.back(seen) == want                                                       # type: ignore[arg-type]
 
 
 def test_the_table_of_a_gone_device_and_the_manual_reasons_are_the_contract_s():

@@ -36,13 +36,8 @@ _DEVICE: Final = {
 BLOCK: Final = "🔒 Заблокировать"
 UNBLOCK: Final = "🔓 Разблокировать"
 UNBLOCK_ALL: Final = "🔓 Снять все"
-# ручные причины на кнопках выбора, что снять; блокировка владельцем бывает только у устройства
-MANUAL_LABELS: Final = {
-    SILENT: "🔕 Блокировка без уведомления",
-    "admin_notified": "🔔 Блокировка с уведомлением",
-    "user": "👤 Блокировка владельцем",
-}
-# те же на кнопках слоя: вопрос уже назвал, что это блокировка
+# ручные причины на кнопках выбора, что снять, по порядку: вопрос уже назвал, что это блокировка; владельцем бывает только у
+# устройства
 MANUAL_SHORT: Final = {SILENT: "🔕 Без уведомления", "admin_notified": "🔔 С уведомлением", "user": "👤 Владельцем"}
 PAUSE_ON_BLOCK_LINE: Final = "Подписка встанет на паузу — дни паузы профиля не расходуются"
 
@@ -96,5 +91,5 @@ def one_lifted(reason: str) -> str:
     return f"Снята блокировка {'без уведомления' if reason == SILENT else 'с уведомлением'} — другая осталась"
 
 
-__all__ = ["BLOCK", "MANUAL_LABELS", "MANUAL_SHORT", "NOTIFIED", "PAUSE_ON_BLOCK_LINE", "SILENT", "UNBLOCK", "UNBLOCK_ALL", "UNBLOCK_PROFILE_ASK",
+__all__ = ["BLOCK", "MANUAL_SHORT", "NOTIFIED", "PAUSE_ON_BLOCK_LINE", "SILENT", "UNBLOCK", "UNBLOCK_ALL", "UNBLOCK_PROFILE_ASK",
            "block_profile_ask", "device_reasons", "one_lifted", "pause_toggle", "profile_blocked", "profile_reasons", "profile_unblocked"]

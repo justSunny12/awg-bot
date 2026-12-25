@@ -50,14 +50,9 @@ ONLY_ADMIN: Final = ("⚠️ Это единственное устройств�
 MORE_ADMIN: Final = "VPN на устройстве перестанет работать; добавишь его снова — ссылка будет новой"
 
 
-def admin_ask(name: str, owner: str, *, only: bool) -> str:
-    """Подтверждение удаления администратором; `owner` — ссылка на профиль-владельца (своё и без профиля — пусто)."""
-    whose = f" ({owner})" if owner else ""
-    return f"🗑 Удалить устройство «{escape(name)}»{whose}?\n{ONLY_ADMIN if only else MORE_ADMIN}"
+def admin_ask(name: str, *, only: bool) -> str:
+    """Вопрос администратору."""
+    return rich.para(f"🗑 <b>Удалить устройство «{escape(name)}»?</b>", ONLY_ADMIN if only else MORE_ADMIN)
 
 
-def admin_removed(name: str) -> str:
-    return f"✅ Устройство «{escape(name)}» удалено"
-
-
-__all__ = ["MORE_ADMIN", "ONLY_ADMIN", "Whose", "admin_ask", "admin_removed", "ask", "removed", "removed_toast"]
+__all__ = ["MORE_ADMIN", "ONLY_ADMIN", "Whose", "admin_ask", "ask", "removed", "removed_toast"]

@@ -1,91 +1,38 @@
-"""common.py — помощники раздела устройств администратора: таблица «профиля нет», ручные причины блокировки, цель
-«⬅️ Назад» по принадлежности устройства. Устройство по номеру и таблица «устройства нет» — общие у ролей
-(`bot/devices/read`).
+"""common.py — помощники раздела устройств администратора: таблица «профиля нет», ручные причины блокировки и экран
+после удаления. Устройство по номеру и таблица «устройства нет» — общие у ролей
+(`bot/devices/read`), карточка под слой — `bot/devices/card`.
 
 Профиля нет у заведения профилю и у переноса — теми же словами, что у нажатия на профиль в списке (`PROFILE_GONE`, поверх
 `GONE`).
-
-«⬅️ Назад» карточки устройства и экран после его удаления ведут туда, откуда устройство видно: без профиля (служебный
-владелец) — список устройств без профиля, своё — «📱 Мои устройства», иначе — карточка профиля-владельца.
 """
 from __future__ import annotations
 
-from html import escape
-from typing import Any, Final, get_args
+from typing import Final, get_args
 
-from awgbot.agent.access.model import Who
 from awgbot.agent.blocks.model import ManualDevice
-from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import GATEWAY, NO_DEVICE, Device, Parties
+from awgbot.agent.devices.model import GATEWAY
 from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import links, reads
-from awgbot.bot.agent import Link
+from awgbot.bot.devices import card
 from awgbot.bot.devices.read import GONE
-from awgbot.render import profile as profile_words
+from awgbot.bot.keyboards.devices.terms import CARD
 from awgbot.render.devices import terms
 from awgbot.render.textfmt.atoms import Toast
-from awgbot.render.textfmt.base import profile_link
 
 PROFILE_GONE: Final = {**GONE, NO_PROFILE: Toast.no_profile}   # заведение профилю и перенос
 MANUAL: Final[tuple[str, ...]] = get_args(ManualDevice)      # ручные причины блокировки устройства, по порядку договора
 DEVICE: Final = "dev"                               # цель кнопок блокировки — устройство
 
-# виды реестра экранов — цели «⬅️ Назад»
+# виды реестра экранов
 UNASSIGNED: Final = "unassigned"
 MINE: Final = "devices"
 PROFILE: Final = "cl"
-CARD: Final = "dev"
 
 REFUSED: Final = {**GONE, GATEWAY: terms.GATEWAY_LOCKED}       # действия над устройством
 
 
-def back_of(owner: int | None, admin: int | None, service: int | None) -> tuple[str, int]:
-    """Цель «⬅️ Назад» (вид реестра, номер) по владельцу устройства: служебный (или владельца нет) — без профиля,
-    профиль администратора — свои устройства, иначе — карточка владельца. Служебный проверяется первым, как в
-    прежней версии."""
-    if owner is None or owner == service:
-        return UNASSIGNED, 0
-    if owner == admin:
-        return MINE, 0
-    return PROFILE, int(owner)
+def back(s: card.Seen) -> tuple[str, int]:
+    """Вид реестра и номер экрана, откуда устройство видно: без владельца, свои устройства или карточка владельца."""
+    return {"nobody": (UNASSIGNED, 0), "mine": (MINE, 0), "profile": (PROFILE, int(s.parties.owner.profile))}[s.whose]
 
 
-def theirs(who: Who, d: Device) -> bool:
-    """Устройство чужого профиля: своё администратора и пир без профиля владельца не называют."""
-    return not d.foreign and int(d.profile) != int(who.profile or 0)
-
-
-def owner_link(port: Any, who: Who, d: Device, parties: Parties) -> str:
-    """Владелец в скобках экранов действий — ссылкой на карточку профиля; своё и без профиля — пусто."""
-    return profile_link(parties.owner.name, int(parties.owner.profile), links.bot_name(port), admin=False) \
-        if theirs(who, d) else ""
-
-
-def owner_name(who: Who, d: Device, parties: Parties) -> str:
-    """Владелец в скобках всплывашек — текстом; своё и без профиля — пусто."""
-    return str(parties.owner.name) if theirs(who, d) else ""
-
-
-def owner_head(port: Any, who: Who, d: Device, parties: Parties) -> str:
-    """Владелец в шапке карточки и в итоге переноса: ссылка на профиль, своё — имя; без профиля — пусто."""
-    if d.foreign:
-        return ""
-    # своё — именем профиля администратора, как его называют списки (у него самого имени может не быть)
-    return owner_link(port, who, d, parties) or escape(profile_words.title(parties.owner.name, admin=True))
-
-
-def back_view(who: Who, d: Device) -> tuple[str, int]:
-    """Вид реестра, откуда устройство видно: без профиля, свои устройства или карточка профиля-владельца."""
-    if d.foreign:
-        return UNASSIGNED, 0
-    return back_of(int(d.profile), who.profile, None)
-
-
-async def sides(link: Link, n: int, *more: Any) -> list[Any]:
-    """Устройство и его стороны, следом — чтения `more` той же пачкой; отказ — наружу."""
-    devices = link.of(devices_api.Api, "devices")
-    return reads.batch_ok(await link.batch(devices.get.call(n), devices.parties.call(n), *more), NO_DEVICE)
-
-
-__all__ = ["CARD", "DEVICE", "MANUAL", "MINE", "PROFILE", "PROFILE_GONE", "REFUSED", "UNASSIGNED", "back_of",
-           "back_view", "owner_head", "owner_link", "owner_name", "sides", "theirs"]
+__all__ = ["CARD", "DEVICE", "MANUAL", "MINE", "PROFILE", "PROFILE_GONE", "REFUSED", "UNASSIGNED", "back"]

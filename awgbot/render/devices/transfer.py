@@ -1,10 +1,14 @@
-"""transfer.py — слова передачи своего устройства другу: подтверждение и его кнопка. Имена экранируются здесь."""
+"""transfer.py — слова передачи устройства: другу (подтверждение и его кнопка) и, у администратора, в другой профиль — выбор,
+вопрос про слот и итог. Имена экранируются здесь."""
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from html import escape
 from typing import Final
 
+from awgbot.render.lists import page_label
 from awgbot.render.textfmt import rich
+from awgbot.render.textfmt.fit import Step
 
 DO: Final = "🔀 Передать"
 # друг уже принял приглашение (или его нет): перевыдавать нечего
@@ -22,21 +26,35 @@ def ask(name: str, *, blocked: bool = False) -> str:
         "Устройство останется в твоём лимите", UNBLOCKS if blocked else "")))
 
 
-MOVED: Final = "Перенесено"
-SLOT_MOVE: Final = "➕ Слот и перенести"
+# ── администратор: в другой профиль ──────────────────────────────────────────────────────────────────────────────────
+STEP: Final = "Передача"                 # шаг пути выбора
+SLOT_MOVE: Final = "➕ Слот и передать"
+FROM_MINE: Final = "мои"
+FROM_NOBODY: Final = "без владельца"
 # перенос в профиль, которому устройство уже принадлежит: экран устарел
 ALREADY_THERE: Final = "Устройство уже в этом профиле"
 
 
-def move_ask(name: str, owner: str) -> str:
-    """«В какой профиль?»; `owner` — ссылка на профиль-владельца (своё и без профиля — пусто)."""
-    whose = f" ({owner})" if owner else ""
-    return f"🔀 <b>Перенос устройства «{escape(name)}»</b>{whose} — в какой профиль?"
+def room(*, free: bool) -> str:
+    return "есть место" if free else "лимит исчерпан"
 
 
-def moved(name: str, was: str, now: str) -> str:
-    """Итог переноса; `was`, `now` — HTML: ссылки на профили или «без профиля»."""
-    return f"✅ Устройство «{escape(name)}» перенесено: {was} → {now}"
+def move(steps: Sequence[Step], now: str, rows: Iterable[tuple[str, str]], turns: str, *, at: tuple[int, int]) -> str:
+    """Выбор профиля; `now` — чьё устройство сейчас."""
+    return "".join([rich.path(*steps, page=page_label(*at)), rich.para(f"🔀 <b>В какой профиль передать?</b> · сейчас {escape(now)}"),
+                    rich.facts(rows), turns])
 
 
-__all__ = ["ALREADY_THERE", "CLAIMED", "DO", "MOVED", "SLOT_MOVE", "UNBLOCKS", "ask", "move_ask", "moved"]
+def slot(name: str, used: int, limit: int) -> str:
+    """Мест у профиля нет — добавить слот?"""
+    return rich.para(f"📱 <b>У профиля {escape(name)} исчерпан лимит устройств</b> · {used} из {limit}",
+                     "Добавить слот? Лимит вырастет на 1, пользователь получит уведомление")
+
+
+def moved(was: str, now: str) -> str:
+    """Всплывашкой: «Передано: Ксюша → Боря»."""
+    return f"Передано: {was} → {now}"
+
+
+__all__ = ["ALREADY_THERE", "CLAIMED", "DO", "FROM_MINE", "FROM_NOBODY", "SLOT_MOVE", "STEP", "UNBLOCKS", "ask", "move", "moved",
+           "room", "slot"]

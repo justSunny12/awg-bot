@@ -29,6 +29,7 @@ from awgbot.bot.callbacks import CancelCB, DeviceCB, FriendCB, Menu
 from awgbot.bot.devices import read
 from awgbot.bot.keyboards import bar
 from awgbot.bot.keyboards import issue as issue_kb
+from awgbot.bot.keyboards.devices.terms import CARD
 from awgbot.bot.keyboards.invite import invite_kb
 from awgbot.bot.middleware import CLIENT, INVITED
 from awgbot.bot.place import Place
@@ -39,7 +40,6 @@ from awgbot.render.devices import terms
 from awgbot.render.textfmt.fit import Step
 
 # виды реестра экранов
-CARD: Final = "dev"
 LIST: Final = "devices"
 
 GONE: Final = read.GONE                                         # устройства нет или оно не твоё

@@ -75,7 +75,8 @@ def _adm(sid: str, steps: tuple, world, title: str, *ready: tuple[str, str]) -> 
     return Shot(sid, "admin", steps, world, title, me=ADMIN, ready=(MAIN, *ready))
 
 
-ADDED = {"adm.self.add.list", "adm.self.add.bad"}
+ADDED = {"adm.self.add.list", "adm.self.add.bad", "adm.dev.name.bad", "adm.dev.limit.other.bad", "adm.dev.block.own",
+         "adm.dev.unblock.one", "adm.dev.unblock.all"}
 REMOVED: set[str] = set()
 SHOTS = (
     _adm("adm.self.add", (press(AdminSelfCB(action="add").pack()),), WP.people, "своё устройство: имя"),
@@ -109,6 +110,14 @@ SHOTS = (
     _adm("adm.dev.limit.other", (_ps(3, -1),), WP.people, "лимит: «✏️ Другое»", _d("edit_traffic", 3)),
     _adm("adm.dev.limit.other.done", (text("30"),), WP.people, "лимит своим числом", _d("edit_traffic", 3),
          _ps(3, -1)),
+    _adm("adm.dev.name.bad", (text("  "),), WP.people, "имя устройства: пустое — тот же ввод", _d("edit_name", 3)),
+    _adm("adm.dev.limit.other.bad", (text("много"),), _limits(100), "лимит: не число — тот же ввод", _d("edit_traffic", 3),
+         _ps(3, -1)),
+    _adm("adm.dev.block.own", (_bl("menu_block", 1),), WP.people, "блок своего: уведомлять некого"),
+    _adm("adm.dev.unblock.one", (_bl("unblock", 3, "user"),), WD.dev_blocked_twice, "разблок: снята одна из двух",
+         _d("open", 3), _bl("menu_unblock", 3)),
+    _adm("adm.dev.unblock.all", (_bl("unblock", 3, "all"),), WD.dev_blocked_twice, "разблок: сняты все",
+         _d("open", 3), _bl("menu_unblock", 3)),
     _adm("adm.dev.reassign", (_d("reassign", 6),), WD.people_devices, "перенос: в какой профиль"),
     _adm("adm.dev.reassign.go", (_ra(6, 3),), WD.people_devices, "перенос в профиль со свободным местом",
          _d("reassign", 6)),

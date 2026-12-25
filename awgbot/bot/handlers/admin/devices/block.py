@@ -1,13 +1,12 @@
-"""block.py — ручная блокировка устройства администратором: экран с тумблером «уведомить», блокировка, снятие
-одной ручной причины сразу с карточки, выбор причины, когда их несколько, и «✖️ Отмена».
+"""block.py — ручная блокировка устройства администратором и её снятие, слоями над карточкой.
 
-Состояние тумблера живёт в данных кнопок, как у блокировки профиля (`keyboards/blocks`). Экран блокировки и выбор
-причины — диалог (`bot/dialog.py`), как у профиля: «🔒 Заблокировать» и снятие выбранной причины действуют, только пока
-открыт экран, который их показал, — кнопка старого сообщения (в том числе прежней версии) отвечает как устаревшая и
-ничего не делает; диалог берётся до вызова агента, второе касание уходит мимо, отказ возвращает диалог. Снятие
-одной ручной причины сразу с карточки — не подтверждение: перезапись, второе касание, пока идёт первое, молчит
-(взятие нажатого сообщения). После удачи — карточка на месте и всплывашка; уведомление второй стороне выпускает
-агент (тихая блокировка — молча).
+Вопрос — с тумблером «уведомить», когда есть кого: у своего и у устройства без владельца его нет. Состояние тумблера — в
+данных кнопок: нажатие приходит сюда же с новым. Одна ручная причина снимается сразу с карточки: это перезапись, второе
+касание, пока идёт первое, молчит (взятие нажатого сообщения); несколько — выбор, какую снять, или «🔓 Снять все»; сняли не
+все — устройство остаётся закрытым, и всплывашка говорит об этом.
+
+Вопрос и выбор — диалог (`bot/dialog.py`): действуют, только пока открыты, берутся до вызова агента, отказ возвращает их.
+Уведомление второй стороне выпускает агент (тихая блокировка — молча).
 """
 from __future__ import annotations
 
@@ -20,92 +19,78 @@ from aiogram.types import CallbackQuery
 
 from awgbot.agent.access.model import Who
 from awgbot.agent.blocks import api as blocks_api
-from awgbot.agent.blocks.model import Closure
-from awgbot.agent.devices.model import Device, Parties
 from awgbot.bot import dialog, outcome, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import BlockCB
-from awgbot.bot.devices import card, issue, read
+from awgbot.bot.devices import card, read
 from awgbot.bot.handlers.admin.devices import common
 from awgbot.bot.keyboards import blocks as blocks_kb
+from awgbot.bot.keyboards.devices.terms import cancel
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
 from awgbot.render.devices import block as words
-from awgbot.render.devices.terms import MANUAL, manual
+from awgbot.render.devices.terms import manual
 
 SILENT: Final = "silent"            # вид в данных кнопки: без уведомления
-BLOCK: Final = "adm_dev_block"      # вид диалога экрана блокировки
+BLOCK: Final = "adm_dev_block"      # вид диалога вопроса блокировки
 UNBLOCK: Final = "adm_dev_unblock"  # вид диалога выбора причины
+STANDS: Final = "stands"            # сколько ручных причин стояло, когда выбор открыли
 
 
-def _reasons(kind: str) -> list[str]:
-    """Вид в данных кнопки → ручные причины агента; «all» — все три (снимаются стоящие)."""
-    return list(MANUAL) if kind == "all" else [kind if kind == "user" else blocks_kb.ADMIN + kind]
+async def _done(cb: CallbackQuery, db: Db, state: FSMContext, n: int, said: str, data: dict[str, Any], **ctx: Any) -> None:
+    await outcome.done_here(cb, db, (common.CARD, n), data, toast=said, trace=escape(said, quote=False), state=state, **ctx)
 
 
 async def on_menu_block(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext, who: Who, db: Db, link: Link,
-                        port: Any = None, **_: Any) -> None:
-    """Экран блокировки и тумблер на нём: «уведомить» включён, пока кнопка не сказала иного; тумблер открывает
-    диалог заново — действует только «🔒 Заблокировать» его экрана."""
-    n = callback_data.ref
-    try:
-        d, parties = await common.sides(link, n)
-    except RemoteError as e:
-        await read.refused(cb, e, read.GONE)
+                        clock: Clock, **data: Any) -> None:
+    """Вопрос; нажатие тумблера — он же с новым состоянием."""
+    s = await card.pressed(cb, link, who, callback_data.ref)
+    if s is None:
         return
+    notify = callback_data.kind != SILENT if s.whose == "profile" else None
     await state.clear()
-    await dialog.opened(state, BLOCK, n)
-    await show.edit(cb, db, words.admin_ask(issue.title(d), common.owner_link(port, who, d, parties)),
-                    blocks_kb.block_kb("dev", n, pause=None, notify=callback_data.kind != SILENT))
+    await dialog.opened(state, BLOCK, s.id)
+    await show.over(cb, db, common.CARD, s.id, (words.admin_ask(s.name), blocks_kb.block_rows(
+        common.DEVICE, s.id, cancel(s.id), pause=None, notify=notify)), data, card.parts(clock, s))
     await cb.answer()
 
 
-async def _done(cb: CallbackQuery, db: Db, state: FSMContext, who: Who, link: Link, clock: Clock, port: Any, n: int,
-                toast: str, data: dict[str, Any]) -> None:
-    await outcome.done_here(cb, db, (common.CARD, n), data, toast=toast,
-                            trace=escape(toast, quote=False), state=state, who=who, link=link, clock=clock)
-
-
 async def on_block(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext, who: Who, db: Db, link: Link,
-                   clock: Clock, port: Any = None, **data: Any) -> None:
-    """«🔒 Заблокировать»: причина — по тумблеру в данных кнопки; карточка на месте и всплывашка."""
+                   clock: Clock, **data: Any) -> None:
     n, silent = callback_data.ref, callback_data.kind == SILENT
     try:
-        d, parties = await common.sides(link, n)
         async with dialog.acting(state, BLOCK, n):
-            await link.of(blocks_api.Api, "blocks").device_block(n, blocks_kb.ADMIN + (SILENT if silent else "notified"))
+            await link.of(blocks_api.Api, "blocks").device_block(n, "admin_silent" if silent else "admin_notified")
     except RemoteError as e:
         await read.refused(cb, e, common.REFUSED)
         return
     await state.clear()
-    said = words.blocked(issue.title(d), common.owner_name(who, d, parties), silent=silent)
-    await _done(cb, db, state, who, link, clock, port, n, said, data)
+    await _done(cb, db, state, n, words.blocked(silent=silent), data, who=who, link=link, clock=clock)
 
 
 async def on_menu_unblock(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext, who: Who, db: Db,
-                          link: Link, clock: Clock, port: Any = None, **data: Any) -> None:
+                          link: Link, clock: Clock, **data: Any) -> None:
     """«🔓 Разблокировать»: одна ручная причина — снимается сразу; несколько — выбор; ни одной (сняли, пока карточка
     висела) — свежая карточка."""
-    n = callback_data.ref
     try:
         async with dialog.pressing(state, show.origin(cb)[2]):
-            got = await common.sides(link, n, link.of(blocks_api.Api, "blocks").device.call(n))
-            d: Device = got[0]
-            parties: Parties = got[1]
-            closure: Closure = got[2]
-            stands = manual(frozenset(closure.reasons))
+            s = await card.pressed(cb, link, who, callback_data.ref)
+            if s is None:
+                return
+            stands = manual(frozenset(s.closure.reasons))
             if len(stands) > 1:
                 await state.clear()
-                await dialog.opened(state, UNBLOCK, n)
-                await show.edit(cb, db, words.admin_unblock_ask(issue.title(d), common.owner_link(port, who, d, parties)),
-                                blocks_kb.block_unblock_reasons("dev", n, stands))
+                await dialog.opened(state, UNBLOCK, s.id)
+                await state.update_data({STANDS: len(stands)})
+                await show.over(cb, db, common.CARD, s.id, (words.UNBLOCK_ASK, blocks_kb.unblock_rows(
+                    common.DEVICE, s.id, stands, cancel(s.id))), data, card.parts(clock, s))
                 await cb.answer()
                 return
             if stands:
-                await link.of(blocks_api.Api, "blocks").device_unblock(n, stands)
-            said = words.unblocked(issue.title(d), common.owner_name(who, d, parties)) if stands else ""
-            await _done(cb, db, state, who, link, clock, port, n, said, data)
+                await link.of(blocks_api.Api, "blocks").device_unblock(s.id, stands)
+            said = words.unblocked(s.name, str(s.parties.owner.name) if s.whose == "profile" else "") if stands else ""
+            await _done(cb, db, state, s.id, said, data, who=who, link=link, clock=clock)
     except dialog.Taken:
         await cb.answer()
     except RemoteError as e:
@@ -113,41 +98,29 @@ async def on_menu_unblock(cb: CallbackQuery, callback_data: BlockCB, state: FSMC
 
 
 async def on_unblock(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext, who: Who, db: Db, link: Link,
-                     clock: Clock, port: Any = None, **data: Any) -> None:
-    """Выбранная причина или «🔓 Снять все» экрана выбора — одним вызовом; карточка на месте и всплывашка."""
-    n = callback_data.ref
+                     clock: Clock, **data: Any) -> None:
+    """Выбранная причина или «🔓 Снять все» — одним действием."""
+    n, kind = callback_data.ref, callback_data.kind
+    reasons = [r for r in common.MANUAL if kind in (blocks_kb.EVERY, blocks_kb.kind_of(r))]
     try:
-        d, parties = await common.sides(link, n)
-        async with dialog.acting(state, UNBLOCK, n):
-            await link.of(blocks_api.Api, "blocks").device_unblock(n, _reasons(callback_data.kind))
+        async with dialog.acting(state, UNBLOCK, n) as opened:
+            await link.of(blocks_api.Api, "blocks").device_unblock(n, reasons)
     except RemoteError as e:
         await read.refused(cb, e, common.REFUSED)
         return
     await state.clear()
-    said = words.unblocked(issue.title(d), common.owner_name(who, d, parties))
-    await _done(cb, db, state, who, link, clock, port, n, said, data)
-
-
-async def on_cancel(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext, who: Who, db: Db, link: Link,
-                    clock: Clock, port: Any = None, **_: Any) -> None:
-    """«✖️ Отмена» и «⬅️ Отмена»: диалог закрыт, карточка на месте."""
-    await state.clear()
-    s = await card.pressed(cb, link, who, callback_data.ref)
-    if s is None:
-        return
-    await show.edit(cb, db, *card.parts(clock, s))
-    await cb.answer()
+    said = words.lifted(reasons[0], int(opened.get(STANDS) or 2) - 1) if len(reasons) == 1 else words.UNBLOCKED
+    await _done(cb, db, state, n, said, data, who=who, link=link, clock=clock)
 
 
 def make_router() -> Router:
     router = Router(name="admin.devices.block")
-    dev = F.target == "dev"
+    dev = F.target == common.DEVICE
     router.callback_query(BlockCB.filter(dev & (F.action == "menu_block")))(on_menu_block)
     router.callback_query(BlockCB.filter(dev & (F.action == "block") & F.kind.in_((SILENT, "notified"))))(on_block)
     router.callback_query(BlockCB.filter(dev & (F.action == "menu_unblock")))(on_menu_unblock)
     router.callback_query(BlockCB.filter(dev & (F.action == "unblock") & F.kind.in_((SILENT, "notified", "user", "all"))))(
         on_unblock)
-    router.callback_query(BlockCB.filter(dev & (F.action == "cancel")))(on_cancel)
     return router
 
 

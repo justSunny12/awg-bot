@@ -136,20 +136,20 @@ async def test_a_number_above_the_profile_asks_again_under_the_live_dialog(tmp_p
         assert int((await usage(s, 3)).limit) == 20 * G
 
 
-async def test_a_block_with_nothing_built_leaves_the_escaped_words_of_the_toast(tmp_path, monkeypatch, sockdir):
-    """Блокировка исполнена, а ни карточка, ни главная не собрались: след — слова всплывашки, имя в них — текст."""
+async def test_an_unblock_with_nothing_built_leaves_the_escaped_words_of_the_toast(tmp_path, monkeypatch, sockdir):
+    """Блокировка снята, а ни карточка, ни главная не собрались: след — слова всплывашки, имя в них — текст."""
     async def nothing(*_: Any, **__: Any) -> None:
         return None
 
     def broken(*_: Any) -> None:
         raise RuntimeError
 
-    async with admin_on(tmp_path, monkeypatch, sockdir) as s:
+    async with admin_on(tmp_path, monkeypatch, sockdir, WD.dev_blocked) as s:
         await s.world.wire(ADMIN, devices_api.Api, "devices", "rename", 3, "Tom & <Jerry>")
-        await press(s, _bl("menu_block", 3))
+        await press(s, _d("open", 3))
         monkeypatch.setattr(card, "parts", broken)
         monkeypatch.setattr(outcome, "_main", nothing)
         s.bot.tg.calls.clear()
-        await press(s, _bl("block", 3, "notified"))
+        await press(s, _bl("menu_unblock", 3))
         said = toasts(s)[0]
         assert "Tom & <Jerry>" in said and shown(s)[0] == escape(said, quote=False)

@@ -312,12 +312,15 @@
 ### adm.dev.reassign — перенос: в какой профиль
 > press d:reassign:6
 = edit #1
-🔀 <b>Перенос устройства «app»</b> — в какой профиль?
-  [Администратор | ra:6:2:go]
-  [Боря | ra:6:4:go]
-  [Ксюша | ra:6:3:go]
-  [Петя | ra:6:5:go]
-  [⬅️ Назад | d:open:6]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="d:open:6">app</tg-button> › <b>Передача</b></p>
+<p>🔀 <b>В какой профиль передать?</b> · сейчас без владельца</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="ra:6:2:go">👤 Администратор</tg-button></td><td align="right">есть место</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="ra:6:4:go">👤 Боря</tg-button></td><td align="right">лимит исчерпан</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="ra:6:3:go">👤 Ксюша</tg-button></td><td align="right">есть место</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="ra:6:5:go">👤 Петя</tg-button></td><td align="right">есть место</td></tr>
+</table>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.dev.reassign.go — перенос в профиль со свободным местом
@@ -333,7 +336,7 @@
 <tg-button-row><tg-button type="callback_data" data="d:edit_name:6">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:6">🔀 Передать</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:6::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:6:ask">🗑 Удалить</tg-button></tg-button-row>
   [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
-~ Перенесено
+~ Передано: без владельца → Ксюша
 + send #1 → чат tg 2001
 Администратор добавил в твой профиль устройство «app».
 Теперь у тебя 3 из 3 устройств
@@ -342,8 +345,10 @@
 ### adm.dev.reassign.slot_ask — перенос: лимит исчерпан — добавить слот?
 > press ra:6:4:go
 = edit #1
-📱 У профиля <a href="https://t.me/test_bot?start=cl-4">Боря</a> исчерпан лимит устройств (1 из 1) — добавить слот?
-  [⬅️ Отмена | d:open:6] [➕ Слот и перенести | ra:6:4:slot_yes]
+══ над слоем: Главная › … › app › Передача
+<p>📱 <b>У профиля Боря исчерпан лимит устройств</b> · 1 из 1<br>Добавить слот? Лимит вырастет на 1, пользователь получит уведомление</p>
+<tg-button-row><tg-button type="callback_data" data="ra:6:4:slot_yes">➕ Слот и передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:reassign:6">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### adm.dev.reassign.slot_yes — перенос со слотом
@@ -359,7 +364,7 @@
 <tg-button-row><tg-button type="callback_data" data="d:edit_name:6">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:6">🔀 Передать</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:6::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:6:ask">🗑 Удалить</tg-button></tg-button-row>
   [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
-~ Перенесено
+~ Передано: без владельца → Боря
 + send #1 → чат tg 2002
 Администратор добавил в твой профиль устройство «app» и увеличил лимит устройств.
 Теперь у тебя 2 из 2 устройств
@@ -368,11 +373,14 @@
 ### adm.dev.reassign.owned — перенос устройства профиля: чьё оно
 > press d:reassign:4
 = edit #1
-🔀 <b>Перенос устройства «Ноутбук»</b> (<a href="https://t.me/test_bot?start=cl-3">Ксюша</a>) — в какой профиль?
-  [Администратор | ra:4:2:go]
-  [Боря | ra:4:4:go]
-  [Петя | ra:4:5:go]
-  [⬅️ Назад | d:open:4]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="d:open:4">Ноутбук</tg-button> › <b>Передача</b></p>
+<p>🔀 <b>В какой профиль передать?</b> · сейчас Ксюша</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="ra:4:2:go">👤 Администратор</tg-button></td><td align="right">есть место</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="ra:4:4:go">👤 Боря</tg-button></td><td align="right">лимит исчерпан</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="ra:4:5:go">👤 Петя</tg-button></td><td align="right">есть место</td></tr>
+</table>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.dev.reassign.owned.go — перенос между профилями: оба ссылками
@@ -388,7 +396,7 @@
 <tg-button-row><tg-button type="callback_data" data="d:edit_name:4">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:4">🔀 Передать</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:4::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:4:ask">🗑 Удалить</tg-button></tg-button-row>
   [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
-~ Перенесено
+~ Передано: Ксюша → Петя
 + send #1 → чат tg 2001
 Администратор перенёс устройство «Ноутбук» из твоего профиля в другой.
 Теперь у тебя 1 из 3 устройств
@@ -397,17 +405,28 @@
 ### adm.dev.block — блок устройства: экран с тумблером уведомления
 > press bl:dev:menu_block:3::-1
 = edit #1
-🔒 <b>Блокировка устройства «Телефон»</b> (<a href="https://t.me/test_bot?start=cl-3">Ксюша</a>)
-  [✅ Уведомить | bl:dev:menu_block:3:silent:-1]
-  [✖️ Отмена | bl:dev:cancel:3::-1] [🔒 Заблокировать | bl:dev:block:3:notified:-1]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p>📱 <b>Телефон</b> 🟢 в сети</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">3,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:3">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:3">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:3">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:3">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:3">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:3">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:3:ask">🗑 Удалить</tg-button></tg-button-row>
+<hr>
+<p>🔒 <b>Заблокировать устройство «Телефон»?</b><br>VPN на нём перестанет работать, пока не разблокируешь</p>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:3:silent:-1">✅ Уведомить</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:block:3:notified:-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" data="x:dev:3">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### adm.dev.block.notify_off — блок устройства: «☑️ Не уведомлять»
 > press bl:dev:menu_block:3:silent:-1
 = edit #1
-🔒 <b>Блокировка устройства «Телефон»</b> (<a href="https://t.me/test_bot?start=cl-3">Ксюша</a>)
-  [☑️ Не уведомлять | bl:dev:menu_block:3:notified:-1]
-  [✖️ Отмена | bl:dev:cancel:3::-1] [🔒 Заблокировать | bl:dev:block:3:silent:-1]
+══ над слоем: Главная › Профили › Ксюша › Телефон
+<p>🔒 <b>Заблокировать устройство «Телефон»?</b><br>VPN на нём перестанет работать, пока не разблокируешь</p>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:3:notified:-1">☑️ Не уведомлять</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:block:3:silent:-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" data="x:dev:3">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### adm.dev.block.do — блок с уведомлением
@@ -425,7 +444,7 @@
 <tg-button-row><tg-button type="callback_data" data="bl:dev:menu_unblock:3::-1">🔓 Разблокировать</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" style="danger" data="dd:3:ask">🗑 Удалить</tg-button></tg-button-row>
   [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
-~ 🔒 Устройство «Телефон» (Ксюша) заблокировано
+~ 🔒 Устройство заблокировано
 + send #1 → чат tg 2001
 🔒 Устройство «Телефон» заблокировано администратором
   [Скрыть | hd]
@@ -445,7 +464,7 @@
 <tg-button-row><tg-button type="callback_data" data="bl:dev:menu_unblock:3::-1">🔓 Разблокировать</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" style="danger" data="dd:3:ask">🗑 Удалить</tg-button></tg-button-row>
   [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
-~ 🔒 Устройство «Телефон» (Ксюша) заблокировано без уведомления
+~ 🔒 Устройство заблокировано без уведомления
 
 ### adm.dev.unblock — разблок одной причины — сразу
 > press bl:dev:menu_unblock:3::-1
@@ -468,28 +487,45 @@
 ### adm.dev.unblock.reasons — разблок: какую причину
 > press bl:dev:menu_unblock:3::-1
 = edit #1
-🔓 <b>Разблокировка устройства «Телефон»</b> (<a href="https://t.me/test_bot?start=cl-3">Ксюша</a>)
-Какую блокировку снять?
-  [🔔 Блокировка с уведомлением | bl:dev:unblock:3:notified:-1]
-  [👤 Блокировка владельцем | bl:dev:unblock:3:user:-1]
-  [🔓 Снять все | bl:dev:unblock:3:all:-1]
-  [⬅️ Отмена | bl:dev:cancel:3::-1]
+══ над слоем: Главная › Профили › Ксюша › Телефон
+<p>🔓 <b>Разблокировка устройства</b> — какую блокировку снять?</p>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:unblock:3:notified:-1">🔔 С уведомлением</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:unblock:3:user:-1">👤 Владельцем</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:unblock:3:all:-1">🔓 Снять все</tg-button><tg-button type="callback_data" data="x:dev:3">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### adm.dev.del — удалить устройство?
 > press dd:4:ask
 = edit #1
-🗑 Удалить устройство «Ноутбук» (<a href="https://t.me/test_bot?start=cl-3">Ксюша</a>)?
-VPN на устройстве перестанет работать; добавишь его снова — ссылка будет новой
-  [⬅️ Отмена | d:open:4] [🗑 Удалить | dd:4:confirm | красная]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Ноутбук</b></p>
+<p>📱 <b>Ноутбук</b> 🔴 не подключался</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.5</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">0,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:4">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:4">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:4">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:4">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:4">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:4">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:4::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:4:ask">🗑 Удалить</tg-button></tg-button-row>
+<hr>
+<p>🗑 <b>Удалить устройство «Ноутбук»?</b><br>VPN на устройстве перестанет работать; добавишь его снова — ссылка будет новой</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="dd:4:confirm">🗑 Удалить</tg-button><tg-button type="callback_data" data="x:dev:4">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### adm.dev.del.only — удалить единственное устройство профиля?
 > press dd:5:ask
 = edit #1
-🗑 Удалить устройство «Планшет» (<a href="https://t.me/test_bot?start=cl-4">Боря</a>)?
-⚠️ Это единственное устройство профиля. VPN выключится сразу; если владелец использует Telegram только через этот VPN, до бота он не достучится
-  [⬅️ Отмена | d:open:5] [🗑 Удалить | dd:5:confirm | красная]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:4">Боря</tg-button> › <b>Планшет</b></p>
+<p>📱 <b>Планшет</b> 🔴 не подключался</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.6</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">0,3 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:5">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:5">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:5">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:5">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:5">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:5">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:5::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:5:ask">🗑 Удалить</tg-button></tg-button-row>
+<hr>
+<p>🗑 <b>Удалить устройство «Планшет»?</b><br>⚠️ Это единственное устройство профиля. VPN выключится сразу; если владелец использует Telegram только через этот VPN, до бота он не достучится</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="dd:5:confirm">🗑 Удалить</tg-button><tg-button type="callback_data" data="x:dev:5">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### adm.dev.del.confirm — удалено — карточка профиля
@@ -654,3 +690,75 @@ VPN на устройстве перестанет работать; добав�
 <p>➕ <b>Новое устройство</b></p>
 <p>Как назвать? Например: «iPhone»</p>
 <tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.dev.name.bad — имя устройства: пустое — тот же ввод
+> text «  »
+- delete #2
+= edit #1
+══ над слоем: Главная › Профили › Ксюша › Телефон
+<p>⚠️ Имя пустое — пришли ещё раз</p>
+<p>✏️ <b>Имя устройства</b> · сейчас «Телефон»</p>
+<p>Пришли новое имя</p>
+<tg-button-row><tg-button type="callback_data" data="x:dev:3">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.dev.limit.other.bad — лимит: не число — тот же ввод
+> text «много»
+- delete #2
+= edit #1
+══ над слоем: Главная › Профили › Ксюша › Телефон
+<p>⚠️ Нужно целое число ГБ</p>
+<p>✏️ <b>Лимит трафика</b> · сейчас как у профиля, не больше 100 ГБ</p>
+<p>Пришли число ГБ; 0 — как у профиля</p>
+<tg-button-row><tg-button type="callback_data" data="x:dev:3">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.dev.block.own — блок своего: уведомлять некого
+> press bl:dev:menu_block:1::-1
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Мои устройства</tg-button> › <b>iPhone</b></p>
+<p>📱 <b>iPhone</b> 🟢 в сети</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.2</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">2,2 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:1">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:1">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:1">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:1">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:1">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:1::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:1:ask">🗑 Удалить</tg-button></tg-button-row>
+<hr>
+<p>🔒 <b>Заблокировать устройство «iPhone»?</b><br>VPN на нём перестанет работать, пока не разблокируешь</p>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:block:1:notified:-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" data="x:dev:1">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.dev.unblock.one — разблок: снята одна из двух
+> press bl:dev:unblock:3:user:-1
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p>⛔ <b>Телефон</b> 🟢 в сети</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">3,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:3">лимит</tg-button></td></tr>
+<tr><td>⛔ Заблокировано</td><td align="right">администратором</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:3">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:3">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:3">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:3">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:3">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_unblock:3::-1">🔓 Разблокировать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" style="danger" data="dd:3:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
+~ Снята блокировка владельцем — другая осталась
+
+### adm.dev.unblock.all — разблок: сняты все
+> press bl:dev:unblock:3:all:-1
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p>📱 <b>Телефон</b> 🟢 в сети</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">3,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:3">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:3">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:3">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:3">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:3">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:3">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:3:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
+~ 🔓 Устройство разблокировано
++ send #1 → чат tg 2001
+🔓 Устройство «Телефон» разблокировано
+  [Скрыть | hd]

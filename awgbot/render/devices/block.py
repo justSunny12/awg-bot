@@ -1,4 +1,5 @@
-"""block.py — слова «🔒 Заблокировать устройство?» владельца и держателя и всплывашка исхода.
+"""block.py — слова «🔒 Заблокировать устройство?» владельца, держателя и администратора, выбора причины снятия и
+всплывашки исхода.
 
 Держатель блокирует чужое устройство — владелец узнает об этом уведомлением, и экран это говорит."""
 from __future__ import annotations
@@ -22,31 +23,29 @@ def ask(name: str, owner: Person | None) -> str:
                       f"{CUT_OFF}, и разблокировать будет нечем")
 
 
-def _owned(name: str, owner: str) -> str:
-    return f"«{escape(name)}»</b>" + (f" ({owner})" if owner else "")
+def admin_ask(name: str) -> str:
+    """Вопрос администратору."""
+    return rich.para(f"🔒 <b>Заблокировать устройство «{escape(name)}»?</b>", "VPN на нём перестанет работать, пока не разблокируешь")
 
 
-def admin_ask(name: str, owner: str) -> str:
-    """Экран блокировки администратором; `owner` — ссылка на профиль-владельца (своё и без профиля — пусто)."""
-    return f"🔒 <b>Блокировка устройства {_owned(name, owner)}"
+UNBLOCK_ASK: Final = rich.para("🔓 <b>Разблокировка устройства</b> — какую блокировку снять?")
+UNBLOCKED: Final = "🔓 Устройство разблокировано"
+_LIFTED: Final = {"admin_silent": "без уведомления", "admin_notified": "с уведомлением", "user": "владельцем"}
 
 
-def admin_unblock_ask(name: str, owner: str) -> str:
-    """Выбор, какую из ручных причин снять."""
-    return f"🔓 <b>Разблокировка устройства {_owned(name, owner)}\nКакую блокировку снять?"
-
-
-def _whose(name: str, owner: str) -> str:
-    return f"Устройство «{name}»" + (f" ({owner})" if owner else "")
-
-
-def blocked(name: str, owner: str, *, silent: bool) -> str:
-    """Всплывашка блокировки администратором; `owner` — имя профиля-владельца, текстом."""
-    return f"🔒 {_whose(name, owner)} заблокировано" + (" без уведомления" if silent else "")
+def blocked(*, silent: bool) -> str:
+    """Всплывашка блокировки администратором."""
+    return "🔒 Устройство заблокировано" + (" без уведомления" if silent else "")
 
 
 def unblocked(name: str, owner: str) -> str:
-    return f"🔓 {_whose(name, owner)} разблокировано"
+    """Всплывашка снятия с карточки; `owner` — имя профиля-владельца, у своего и без владельца — пусто."""
+    return f"🔓 Устройство «{name}»" + (f" ({owner})" if owner else "") + " разблокировано"
 
 
-__all__ = ["BLOCKED", "admin_ask", "admin_unblock_ask", "ask", "blocked", "unblocked"]
+def lifted(reason: str, left: int) -> str:
+    """Снята одна ручная причина из нескольких, осталось `left`."""
+    return f"Снята блокировка {_LIFTED[reason]} — {'другая осталась' if left < 2 else 'другие остались'}"
+
+
+__all__ = ["BLOCKED", "UNBLOCKED", "UNBLOCK_ASK", "admin_ask", "ask", "blocked", "lifted", "unblocked"]

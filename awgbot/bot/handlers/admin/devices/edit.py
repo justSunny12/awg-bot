@@ -20,11 +20,12 @@ from awgbot.agent.devices.model import NO_DEVICE
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.bot import dialog, outcome, show
 from awgbot.bot.agent import Link
-from awgbot.bot.callbacks import CancelCB, DeviceCB, PresetCB
+from awgbot.bot.callbacks import DeviceCB, PresetCB
 from awgbot.bot.devices import add, card, limit, read
 from awgbot.bot.handlers.admin.devices import common
 from awgbot.bot.inputs import GB, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards import presets
+from awgbot.bot.keyboards.devices.terms import cancel
 from awgbot.bot.states import EditDeviceName, EditTrafficLimit
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -101,7 +102,7 @@ async def on_traffic(cb: CallbackQuery, callback_data: DeviceCB, state: FSMConte
     await dialog.opened(state, KIND_LIMIT, s.id)
     await state.update_data({WAS: own, CAP: cap})
     await show.over(cb, db, common.CARD, s.id, (limit_words.pick(own, cap), presets.device_limit_rows(
-        s.id, cap, CancelCB(kind=common.CARD, ref=s.id))), data, card.parts(clock, s))
+        s.id, cap, cancel(s.id)[1])), data, card.parts(clock, s))
     await cb.answer()
 
 
