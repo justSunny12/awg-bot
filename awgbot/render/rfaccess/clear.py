@@ -1,16 +1,16 @@
-"""clear.py — слова очистки своих сайтов: вопрос и итог всплывашкой."""
+"""clear.py — слова очистки своих сайтов: вопрос слоем над списком и итог всплывашкой."""
 from __future__ import annotations
 
 from typing import Final
 
-from awgbot.render.textfmt.atoms import confirm
+from awgbot.render.textfmt import rich
 
 DO: Final = "🗑 Удалить все"
 WAS_EMPTY: Final = "Список и так был пуст"
 
 
 def ask(n: int) -> str:
-    return confirm(f"🗑 Удалить все свои сайты ({n})?", "Общий список останется")
+    return rich.quote(f"🗑 <b>Удалить все свои сайты ({n})?</b>", "Общий список останется")
 
 
 def cleared(n: int) -> str:

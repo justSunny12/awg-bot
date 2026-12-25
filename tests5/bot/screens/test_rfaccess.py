@@ -1,6 +1,6 @@
 """«🇷🇺 РФ-доступ» профиля у трёх ролей — эталоны по целевой карте экранов на стенде двух ролей (сервер и шлюз,
-доступ через шлюзы развёрнут и выдан операциями администратора): панель отметок во всех состояниях доступа
-(работает, ещё не пропускает, обвязка сломана, закрыт), «✅ Применить», свои сайты, ввод пачкой с отказами и снимком
+доступ через шлюзы развёрнут и выдан операциями администратора): панель во всех состояниях доступа
+(работает, ещё не пропускает, обвязка сломана, закрыт), одно касание, свои сайты, ввод пачкой с отказами и снимком
 всех отказов, удаление по метке, очистка из вопроса; свой и чужой профиль у администратора, переданное у гостя.
 
 Цена ошибки: пользователь видит «вкл на всех», когда трафик через шлюз не идёт; узнаёт причину, скрытую
@@ -192,16 +192,12 @@ CLIENT = (
        "🇷🇺 РФ-доступ: переданное и чужое, свой адрес", MAIN),
     _c("cl.rf.panel.empty", (PANEL,), vasya(()), "🇷🇺 РФ-доступ: устройств нет", MAIN),
     _c("cl.rf.panel.hidden", (PANEL,), vasya(rf=False), "РФ-доступ не выдан — отказ", MAIN),
-    _c("cl.rf.dev", (rt("dev", "Ноутбук"),), TWO, "отметить устройство — ряд «✅ Применить»", MAIN, PANEL),
-    _c("cl.rf.dev.apply", (rt("apply"),), TWO, "отметка применена — всплывашка по имени, ряд снова «⬅️ Назад»",
-       MAIN, PANEL, rt("dev", "Ноутбук")),
-    _c("cl.rf.all.apply", (rt("apply"),), TWO, "«✅ Все устройства» снято и применено", MAIN, PANEL, rt("all")),
-    _c("cl.rf.all.off", (rt("all"),), TWO, "выключить все", MAIN, PANEL),
-    _c("cl.rf.all.on", (rt("all"),), vasya(("Телефон",), off=("Телефон",)), "включить все", MAIN, PANEL),
-    _c("cl.rf.all.none", (rt("all"),), vasya(()), "включить все без устройств", MAIN, PANEL),
-    _c("cl.rf.lent", (rt("lent", "Планшет"),), vasya(("Телефон", "Планшет"), lend=("Планшет",)),
-       "переданное в разделе — всплывашка", MAIN, PANEL),
-    _c("cl.rf.dev.lent", (rt("dev", "Планшет"),), vasya(("Телефон", "Планшет"), lend=("Планшет",)),
+    _c("cl.rf.dev", (rt("off", "Ноутбук"),), TWO, "«выключить» у устройства — сразу, всплывашка по имени", MAIN, PANEL),
+    _c("cl.rf.dev.old", (rt("dev", "Ноутбук"),), TWO, "отметка прежнего экрана — устаревшая", MAIN, PANEL),
+    _c("cl.rf.all.off", (rt("all_off"),), TWO, "выключить везде", MAIN, PANEL),
+    _c("cl.rf.all.on", (rt("all_on"),), vasya(("Телефон",), off=("Телефон",)), "включить на всех", MAIN, PANEL),
+    _c("cl.rf.all.none", (rt("all_on"),), vasya(()), "включить на всех без устройств", MAIN, PANEL),
+    _c("cl.rf.dev.lent", (rt("off", "Планшет"),), vasya(("Телефон", "Планшет"), lend=("Планшет",)),
        "переключить переданное старой кнопкой — отказ", MAIN, PANEL),
     _c("cl.rf.panel.held", (PANEL,), vasya(holds=True, after=_owner_allowed),
        "панель: и своё, и переданное другом с разрешённым доступом", MAIN),
@@ -238,7 +234,7 @@ GUEST = (
     _g("gst.link.rf", (start("rf"),), artem(("Телефон Артёма",)), "ссылка на РФ-доступ"),
     _g("gst.rf.panel", (PANEL,), artem(), "🇷🇺 РФ-доступ гостя", MAIN),
     _g("gst.rf.hidden", (PANEL,), artem(rf=False), "РФ-доступ не выдан — отказ", MAIN),
-    _g("gst.rf.dev", (rt("dev", "Телефон Артёма"),), artem(), "переключить устройство", MAIN, PANEL),
+    _g("gst.rf.dev", (rt("off", "Телефон Артёма"),), artem(), "переключить устройство", MAIN, PANEL),
     _g("gst.rf.sites", (SITES,), artem(), "📋 Сайты гостя", MAIN, PANEL),
     _g("gst.rf.add.done", (text("sber.ru"),), artem(), "➕ Сайт гостя — итог", MAIN, PANEL, SITES, ADD_S),
     _g("gst.rf.back", (press(FriendCB(action="refresh").pack()),), artem(), "«Назад» из раздела — главная гостя",
@@ -256,17 +252,9 @@ ADMINS = (
     _a("adm.rf.own.empty", (rt("panel", "own"),), admin_alone, "свой РФ-доступ без устройств", MAIN),
     _a("adm.rf.client", (PANEL,), KS, "РФ-доступ профиля из карточки", MAIN),
     _a("adm.rf.denied", (rt("panel", "borya"),), KS, "профилю РФ-доступ не выдан", MAIN),
-    _a("adm.rf.dev", (rt("dev", "Телефон"),), KS, "отметить устройство — ряд «✅ Применить»", *KS_PANEL),
-    _a("adm.rf.dev.apply", (rt("apply"),), KS, "отметка применена — всплывашка по имени, ряд снова «⬅️ Назад»",
-       *KS_PANEL, rt("dev", "Телефон")),
-    _a("adm.rf.dev.revert", (rt("dev", "Телефон"),), KS, "отметку вернули — «✅ Применить» ушла", *KS_PANEL,
-       rt("dev", "Телефон")),
-    _a("adm.rf.all", (rt("all"),), KS, "«✅ Все устройства» при всех включённых — снимает отметки, не применяет",
-       *KS_PANEL),
-    _a("adm.rf.all.apply", (rt("apply"),), KS, "снятые отметки применены — «РФ-доступ: выключен N»", *KS_PANEL,
-       rt("all")),
-    _a("adm.rf.apply.stale", (rt("apply"),), KS, "«✅ Применить» без отметок (кнопка из старого сообщения) — отказ",
-       MAIN),
+    _a("adm.rf.dev", (rt("off", "Телефон"),), KS, "«выключить» у устройства профиля — сразу", *KS_PANEL),
+    _a("adm.rf.all", (rt("all_off"),), KS, "«Выключить везде» у профиля", *KS_PANEL),
+    _a("adm.rf.apply.stale", (rt("apply"),), KS, "«✅ Применить» прежнего экрана — устаревшая", MAIN),
     _a("adm.rf.sites.empty", (SITES,), KS, "сайты, пусто", *KS_PANEL),
     _a("adm.rf.add", (ADD,), KS, "добавить сайты: приглашение", *KS_PANEL),
     _a("adm.rf.add.done", (text("kinopoisk.ru https://www.ozon.ru/catalog не домен"),), KS,
@@ -275,7 +263,7 @@ ADMINS = (
     _a("adm.rf.del", (rt("del", idx=1, entry="kinopoisk.ru"),), KS3, "убрать сайт", *KS_PANEL, SITES),
     _a("adm.rf.clear", (rt("clear"),), KS3, "очистить список?", *KS_PANEL, SITES),
     _a("adm.rf.clear.yes", (rt("clear_yes"),), KS3, "список очищен", *KS_PANEL, SITES, rt("clear")),
-    _a("adm.rf.all.denied", (rt("all", "borya"),), KS, "«все» у профиля без разрешения — отказ", MAIN),
+    _a("adm.rf.all.denied", (rt("all_on", "borya"),), KS, "«все» у профиля без разрешения — отказ", MAIN),
     _a("adm.rf.del.stale_idx", (rt("del", idx=9, entry="kinopoisk.ru"),), KS3,
        "убрать сайт: номер за концом списка — отказ", *KS_PANEL, SITES),
     _a("adm.rf.del.stale_tag", (rt("del", idx=1, tag="deadbeef"),), KS3, "убрать сайт: метка не та — отказ, сосед цел",
@@ -286,8 +274,8 @@ ADMINS = (
        "добавить сайт из «Сайтов» профиля — снова «Сайты», «Назад» в его раздел", *KS_PANEL, SITES, ADD_S),
     _a("adm.rf.devs", (rt("devs"),), ksyusha(off=("Ноутбук",)),
        "старое действие «устройства» — раздел профиля, одно устройство выключено", MAIN),
-    _a("adm.rf.dev.last", (rt("dev", "Ноутбук"),), ksyusha(off=("Ноутбук",)),
-       "включили вручную последнее — «✅ Выбрать все»", *KS_PANEL),
+    _a("adm.rf.dev.last", (rt("on", "Ноутбук"),), ksyusha(off=("Ноутбук",)),
+       "включили последнее — «включён на всех», ряд — только «Выключить везде»", *KS_PANEL),
     _a("adm.snap.sites.report", (text(BAD),), KS3, "40 неадресов — «и ещё 35» ссылкой на снимок всех отказов",
        *KS_SNAP[:-1]),
     _a("adm.snap.sites.open", (SNAP,), KS3, "снимок отказов: на месте живого меню, стр. 1 из 2", *KS_SNAP),
@@ -304,8 +292,8 @@ CASES = CLIENT + GUEST + ADMINS
 BY_ID = {c[0].id: c for c in CASES}
 SHOTS = tuple(c[0] for c in CASES)
 # экраны, которых в 4.2.0 не было: обвязка доступа сломана (самопроверка не прошла) — то же «временно недоступен»
-ADDED = {"cl.rf.panel.broken", "cl.rf.panel.held", "cl.rf.panel.sites"}
-REMOVED: set[str] = set()
+ADDED = {"cl.rf.dev.old", "cl.rf.panel.broken", "cl.rf.panel.held", "cl.rf.panel.sites"}
+REMOVED = {"cl.rf.dev.apply", "cl.rf.all.apply", "cl.rf.lent", "adm.rf.dev.apply", "adm.rf.dev.revert", "adm.rf.all.apply"}
 NO_SNAP = {"adm.snap.sites.failed"}           # снимок отказов не записался — хвост текстом
 
 
@@ -355,7 +343,7 @@ async def _silent_block_of_the_owner(w: World) -> None:
 
 HIDDEN = {
     "cl.rf.panel": lambda after: vasya(after=after),
-    "cl.rf.dev.apply": lambda after: vasya(after=after),
+    "cl.rf.dev": lambda after: vasya(after=after),
     "cl.rf.add.done": lambda after: vasya(after=after),
     "cl.rf.panel.hidden": lambda after: vasya(rf=False, after=after),
 }

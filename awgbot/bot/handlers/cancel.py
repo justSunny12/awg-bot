@@ -1,8 +1,7 @@
 """cancel.py — «✖️ Отмена» под приглашением к вводу.
 
 Диалог сброшен, экран-контекст (вид и `ref` из кнопки, реестр `screens`) — на месте приглашения, без сообщения-
-следа; экрана нет (объект пропал, у роли такого вида нет) — главная роли. Отметки отложенного выбора (`pick`) не
-применены — отмена их не теряет. Приглашение снова стало экраном: из служебных прочь, иначе уборка при возврате в
+следа; экрана нет (объект пропал, у роли такого вида нет) — главная роли. Приглашение снова стало экраном: из служебных прочь, иначе уборка при возврате в
 меню снесла бы живое меню.
 """
 from __future__ import annotations
@@ -15,12 +14,11 @@ from aiogram.types import CallbackQuery
 
 from awgbot.bot import screens, show
 from awgbot.bot.callbacks import CancelCB
-from awgbot.bot.handlers import pick
 from awgbot.bot.store import Db, content
 
 
 async def on_cancel(cb: CallbackQuery, callback_data: CancelCB, state: FSMContext, db: Db, **data: Any) -> None:
-    await pick.clear_keep(state)
+    await state.clear()
     _, place, mid = show.origin(cb)
     parts = await screens.render(callback_data.kind, callback_data.ref, data, place=place, state=state, db=db)
     if parts is None:

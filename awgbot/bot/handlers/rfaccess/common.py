@@ -1,4 +1,5 @@
-"""common.py — помощники раздела «РФ-доступ»: чей профиль на экране, видим ли раздел, отказы словами роли, выход.
+"""common.py — помощники раздела «РФ-доступ»: чей профиль на экране, видим ли раздел, отказы словами роли, путь и панель, чтения
+пачкой.
 
 Профиль — у администратора из кнопки (без номера — свой), у пользователя — свой из ответа входа, у гостя — профиль,
 которым он держит переданные устройства: номер в кнопке бывает из чужого или прежнего сообщения. Видим ли доступ
@@ -7,21 +8,26 @@
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Final
 
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from awgbot.agent.access.model import OWNER, Who
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import GATEWAY, NO_DEVICE, NOT_ALLOWED, Subject
+from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import errors, reads, ui
+from awgbot.bot import errors, reads
 from awgbot.bot.agent import Link
-from awgbot.bot.callbacks import ClientCB, FriendCB, Menu
+from awgbot.bot.callbacks import ClientCB, RoutingCB
+from awgbot.bot.keyboards import bar
 from awgbot.bot.middleware import ADMIN, INVITED
 from awgbot.proto.errors import RemoteError
+from awgbot.render.panel.client import RF_NAME
 from awgbot.render.rfaccess.terms import NOT_ALLOWED_ADMIN, UNAVAILABLE
 from awgbot.render.textfmt.atoms import Toast, toast_cap
+from awgbot.render.textfmt.fit import Step
 
 PANEL: Final = "rf"                               # вид панели в реестре (ссылка `/start rf`, возврат, «✖️ Отмена»)
 SITES: Final = "sites"                            # вид списка своих сайтов в реестре
@@ -41,13 +47,8 @@ def profile_of(who: Who, role: str, ref: int = 0) -> int | None:
 
 
 def foreign(who: Who, role: str, profile: int) -> bool:
-    """Администратор открыл чужой профиль: имя — в шапку, выход — в карточку, переподключается владелец."""
+    """Администратор открыл чужой профиль: путь — через его карточку, переподключается владелец."""
     return role == ADMIN and profile != who.profile
-
-
-def scope(profile: int) -> str:
-    """Область отметок экрана (`handlers/pick`): отметки другого профиля не считаются."""
-    return f"rf:{int(profile)}"
 
 
 def visible(subject: Subject) -> bool:
@@ -76,20 +77,38 @@ async def refused(event: CallbackQuery | Message, e: BaseException, role: str) -
     return await errors.refused(event, e, words(role))
 
 
-async def subject_and_domains(link: Link, profile: int) -> tuple[Subject, list[str]]:
-    got = reads.batch_ok(await link.batch(routing(link).subject.call(profile), routing(link).domains.call(profile)),
-                         NO_PROFILE)
-    return got[0], [str(d) for d in got[1]]
+@dataclass(frozen=True)
+class Seen:
+    """Раздел профиля: доступ, свои сайты, имя чужого профиля (свой — пусто) — его несёт путь."""
+    subject: Subject
+    domains: list[str]
+    name: str
+    more: list[Any]                 # чтения вызывающего
 
 
-def back(who: Who, role: str, profile: int) -> ui.Button:
-    """Выход панели: чужой профиль — «⬅️ Назад» в карточку, иначе «⬅️ В меню» своей главной."""
-    if foreign(who, role, profile):
-        return ui.back(ClientCB(action="open", client_id=profile))
-    if role == INVITED:
-        return ui.to_menu(FriendCB(action="refresh"))
-    return ui.to_menu(Menu(action="main"))
+async def seen(link: Link, who: Who, role: str, profile: int, *more: Any) -> Seen:
+    """Одной пачкой; профиля нет — отказ `no_profile` наружу."""
+    calls = [routing(link).subject.call(profile), routing(link).domains.call(profile), *more]
+    stranger = foreign(who, role, profile)
+    if stranger:
+        calls.append(link.of(users_api.Api, "users").get.call(profile))
+    got = reads.batch_ok(await link.batch(*calls), NO_PROFILE)
+    return Seen(got[0], [str(d) for d in got[1]], str(got[-1].name) if stranger else "", got[2:2 + len(more)])
 
 
-__all__ = ["GONE", "PANEL", "SITES", "back", "closed", "closed_words", "foreign", "profile_of", "refused",
-           "routing", "scope", "subject_and_domains", "visible", "words"]
+def steps(role: str, profile: int, name: str) -> tuple[Step, ...]:
+    """Путь до панели вместе с ней; чужой профиль (`name`) — через его карточку."""
+    above = (*bar.steps(role, "profiles"), Step(name, ClientCB(action="open", client_id=profile).pack(), subject=True)) if name \
+        else bar.steps(role)
+    return *above, Step(RF_NAME, RoutingCB(action="panel", ref=profile).pack())
+
+
+def under(role: str, name: str) -> InlineKeyboardMarkup:
+    """Панель разделов под экраном; открытый раздел у администратора значит, что шлюзы есть."""
+    got = bar.bar(role, "profiles" if name else "home", gateways=role == ADMIN, at_root=False)
+    assert got is not None                                 # раздел — у трёх ролей с панелью
+    return got
+
+
+__all__ = ["GONE", "PANEL", "SITES", "Seen", "closed", "closed_words", "foreign", "profile_of", "refused", "routing", "seen",
+           "steps", "under", "visible", "words"]

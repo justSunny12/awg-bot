@@ -1,8 +1,8 @@
 """«✖️ Отмена» под приглашением к вводу (`bot/handlers/cancel.py`) в диспетчере роли сервера: экран-контекст
-реестра с `ref` из кнопки, нет вида — главная; диалог сброшен, отметки отложенного выбора целы; приглашение снято
+реестра с `ref` из кнопки, нет вида — главная; диалог сброшен; приглашение снято
 из служебных.
 
-Цена ошибки: отмена уходит в «кнопка устарела», теряет неприменённый выбор или оставляет приглашение служебным —
+Цена ошибки: отмена уходит в «кнопка устарела» или оставляет приглашение служебным —
 и уборка при возврате в меню сносит живое меню.
 """
 from __future__ import annotations
@@ -16,7 +16,6 @@ from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import routers, screens
 from awgbot.bot.callbacks import CancelCB, Menu
-from awgbot.bot.handlers import pick
 from awgbot.bot.place import Place
 from awgbot.bot.store import content
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
@@ -46,12 +45,11 @@ async def _dialog(dp, s) -> FSMContext:
     state = FSMContext(dp.storage, StorageKey(bot_id=s.bot.id, chat_id=UID, user_id=UID))
     await state.set_state("EditName:value")
     await state.update_data(ctx_kind=KIND, ctx_ref=5, other=1)
-    await pick.store(state, "rf:5", {3: True})
     await s.db.run(content.add, Place(UID), MID)
     return state
 
 
-async def test_cancel_shows_the_context_screen_keeps_the_marks_and_drops_the_prompt_from_service_messages(sockdir):
+async def test_cancel_shows_the_context_screen_and_drops_the_prompt_from_service_messages(sockdir):
     async with entry(sockdir) as s:
         dp = _dp(s)
         state = await _dialog(dp, s)
@@ -60,7 +58,7 @@ async def test_cancel_shows_the_context_screen_keeps_the_marks_and_drops_the_pro
         assert [ref for ref, _ in SEEN] == [5]
         assert SEEN[0][1]["place"] == Place(UID) and SEEN[0][1]["role"] == "admin"
         assert await state.get_state() is None
-        assert await state.get_data() == {pick.KEY: {"scope": "rf:5", "marks": {"3": True}}}
+        assert await state.get_data() == {}
         assert await s.db.run(content.pop, Place(UID)) == []
         names = s.tg.names()
         assert "answerCallbackQuery" in names and names[-1] == "editMessageText"

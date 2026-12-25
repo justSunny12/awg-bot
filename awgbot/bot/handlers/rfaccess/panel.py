@@ -1,12 +1,13 @@
-"""panel.py — экран «🇷🇺 РФ-доступ» (вид `rf` реестра у трёх ролей): отметки устройств, «Все устройства»,
-«✅ Применить».
+"""panel.py — экран «🇷🇺 РФ-доступ» (вид `rf` реестра у трёх ролей): устройства профиля, у каждого глагол «включить» или
+«выключить», ряд «на всех», свои сайты.
 
-Отметки — выбор, а не состояние: живут в данных диалога (`handlers/pick`, область — профиль), тумблер ничего не
-включает; применяет «✅ Применить» одной операцией `routing.subject_put` (перезапись: повтор безвреден), выход уводит
-без сохранения. Конфиг устройства от переключения не меняется — ни перевыпуска ссылок, ни предупреждений.
+Касание действует сразу — одной операцией `routing.subject_put`; в кнопке — чего хотят, поэтому повтор безвреден
+(перезапись). Экран перечитывается на месте, исход — всплывашкой, а опоздавший — подсветкой строки. Конфиг устройства от
+переключения не меняется — ни перевыпуска ссылок, ни предупреждений.
 
-Администратор не управляет устройством, которое держит другой: им управляет держатель (как в 4.2.0 — по самому
-устройству, `Device.holder`). Чужое или пропавшее устройство в кнопке — отказ без причины.
+Переданным устройством управляет тот, кто его держит (по самому устройству, `Device.holder`): у администратора такая
+строка — без глагола, кнопка прежнего экрана — отказ. Чужое или пропавшее устройство в кнопке — отказ без причины.
+Отметок до «✅ Применить», как было в 4.2.x, нет: их кнопки — устаревшие.
 """
 from __future__ import annotations
 
@@ -19,14 +20,12 @@ from aiogram.types import CallbackQuery
 from awgbot.agent.access.model import Who
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device, Held, Lent
-from awgbot.agent.routing.model import DeviceSwitch, Subject
-from awgbot.agent.users import api as users_api
-from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import errors, links, outcome, paging, reads, screens, show
+from awgbot.agent.routing.model import DeviceSwitch, Subject, Switch
+from awgbot.agent.users.model import NO_PROFILE
+from awgbot.bot import errors, outcome, paging, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import RoutingCB
 from awgbot.bot.devices import read
-from awgbot.bot.handlers import pick
 from awgbot.bot.handlers.rfaccess import common
 from awgbot.bot.keyboards.rfaccess import panel as kb
 from awgbot.bot.middleware import ADMIN, CLIENT, INVITED
@@ -36,22 +35,22 @@ from awgbot.proto.errors import RemoteError
 from awgbot.render import person
 from awgbot.render.rfaccess import panel as words
 from awgbot.render.textfmt.atoms import Toast, toast_cap
-from awgbot.render.textfmt.base import profile_link
+
+OLD = ("dev", "all", "apply", "page", "lent")       # кнопки экрана с отметками
 
 
-def _saved(subject: Subject) -> dict[int, bool]:
-    """Сохранённое состояние отметок — по устройствам экрана (устройства в слотах шлюзов в доступе не участвуют)."""
-    return {int(s.device): bool(s.on) for s in subject.devices if not s.gateway}
+def _shown(subject: Subject) -> list[Switch]:
+    """Устройства экрана: стоящие в слотах шлюзов в доступе не участвуют."""
+    return [s for s in subject.devices if not s.gateway]
 
 
-def _locked(subject: Subject, role: str) -> set[int]:
-    """Устройства панели, которые нажимающий не отмечает ни одной кнопкой, ни «всеми»: переданным управляет держатель,
-    а не администратор."""
-    return {int(s.device) for s in subject.devices if s.held} if role == ADMIN else set()
+def _mine(s: Switch, role: str) -> bool:
+    """Устройством управляет смотрящий: переданным — держатель, а не администратор."""
+    return not (role == ADMIN and s.held)
 
 
 async def _devices(link: Link, ids: list[int], known: dict[int, Device]) -> dict[int, Device]:
-    """Устройства экрана по номерам переключателей: что уже пришло пачкой — как есть, прочее — одной пачкой
+    """Устройства страницы по номерам переключателей: что уже пришло пачкой — как есть, прочее — одной пачкой
     `devices.get`; пропавшее между чтениями — без строки."""
     out = {i: known[i] for i in ids if i in known}
     need = [i for i in ids if i not in known]
@@ -65,53 +64,43 @@ async def _devices(link: Link, ids: list[int], known: dict[int, Device]) -> dict
     return out
 
 
-async def names(link: Link, ids: list[int]) -> dict[int, str]:
-    """Имена устройств по номерам — словам итога «✅ Применить»."""
-    return {i: str(d.name) for i, d in (await _devices(link, ids, {})).items()}
+def _label(d: Device) -> str:
+    return words.device_label(str(d.name), d.foreign)
 
 
-async def parts(link: Link, port: Any, who: Who, role: str, profile: int, place: Place | None,
-                state: FSMContext | None) -> screens.Parts | None:
-    """(текст, клавиатура) панели; раздел профилю не виден — `None`; профиля нет — отказ `no_profile` наружу."""
-    rt, dev = common.routing(link), link.of(devices_api.Api, "devices")
-    foreign = common.foreign(who, role, profile)
-    calls = [rt.subject.call(profile), rt.domains.call(profile),
-             dev.held.call(profile) if role == INVITED else dev.lent.call(profile)]
-    if foreign:
-        calls.append(link.of(users_api.Api, "users").get.call(profile))
-    got: list[Any] = reads.batch_ok(await link.batch(*calls), NO_PROFILE)
-    subject: Subject = got[0]
-    if not common.visible(subject):
+async def parts(link: Link, who: Who, role: str, profile: int, place: Place | None) -> screens.Parts | None:
+    """(текст, панель); раздел профилю не виден — `None`; профиля нет — отказ `no_profile` наружу. Имена читаются
+    только у устройств страницы."""
+    dev = link.of(devices_api.Api, "devices")
+    s = await common.seen(link, who, role, profile, dev.held.call(profile) if role == INVITED else dev.lent.call(profile))
+    if not common.visible(s.subject):
         return None
-    username = links.bot_name(port)
-    held: list[Held] = got[2] if role == INVITED else []
-    lent: list[Lent] = [] if role == INVITED else [row for row in got[2] if row.device.id in subject.lent]
-    head = words.Head(own_admin=role == ADMIN and not foreign)
-    if foreign:
-        owner: Profile = got[3]
-        # имя — ссылкой на карточку; у профиля администратора карточки нет
-        head = words.Head(profile=profile_link(str(owner.name), profile, username, admin=bool(owner.admin)))
-    elif held and len({row.owner.profile for row in held}) == 1:
-        head = words.Head(donor=person.link(reads.person(held[0].owner)))
-    saved = _saved(subject)
-    devices = await _devices(link, list(saved), {int(row.device.id): row.device for row in held})
-    rows = [(i, words.device_label(str(devices[i].name), devices[i].foreign)) for i in saved if i in devices]
-    marks = await pick.load(state, common.scope(profile), saved)
-    facts = words.Facts(on=int(subject.on), total=int(subject.total), up=subject.state == "up", domains=got[1],
-                        lent=[(str(row.device.name), person.link(reads.person(row.holder))) for row in lent])
-    return words.text(head, facts), kb.panel_kb(
-        profile, rows, marks, dirty=bool(pick.changed(marks, saved)), n_domains=len(got[1]), locked=_locked(subject, role),
-        back=common.back(who, role, profile), page=paging.page_of(place, kb.SCREEN, profile))
+    held: list[Held] = s.more[0] if role == INVITED else []
+    lent: list[Lent] = [] if role == INVITED else [row for row in s.more[0] if row.device.id in s.subject.lent]
+    switches = _shown(s.subject)
+    chunk, cur, total = paging.cut(switches, paging.page_of(place, kb.SCREEN, profile))
+    devices = await _devices(link, [int(x.device) for x in chunk], {int(row.device.id): row.device for row in held})
+    rows = [(words.cell(_label(devices[int(x.device)])),
+             words.state(bool(x.on), kb.switch(int(x.device), bool(x.on)) if _mine(x, role) else ""))
+            for x in chunk if int(x.device) in devices]
+    own = [bool(x.on) for x in switches if _mine(x, role)]
+    one = bool(held) and len({int(row.owner.profile) for row in held}) == 1
+    facts = words.Facts(on=int(s.subject.on), total=int(s.subject.total), up=s.subject.state == "up", domains=s.domains,
+                        lent=[(str(row.device.name), person.link(reads.person(row.holder))) for row in lent],
+                        donor=person.link(reads.person(held[0].owner)) if one else "")
+    text = words.page(common.steps(role, profile, s.name), facts, rows, kb.turns(profile, cur, total),
+                      kb.every(profile, can_on=not all(own), can_off=any(own)), kb.sites(profile, some=bool(s.domains)),
+                      (cur, total))
+    return text, common.under(role, s.name)
 
 
-async def _screen(ref: int, *, who: Who, link: Link, role: str, port: Any = None, place: Place | None = None,
-                  state: FSMContext | None = None, **_: Any) -> screens.Parts | None:
+async def _screen(ref: int, *, who: Who, link: Link, role: str, place: Place | None = None, **_: Any) -> screens.Parts | None:
     """Вид `rf`: панель профиля `ref` (у администратора; прочим — свой); профиля нет или раздел закрыт — экрана нет."""
     profile = common.profile_of(who, role, ref)
     if profile is None:
         return None
     try:
-        return await parts(link, port, who, role, profile, place, state)
+        return await parts(link, who, role, profile, place)
     except RemoteError as e:
         if errors.why(e) != NO_PROFILE:
             raise
@@ -122,113 +111,71 @@ for _role in (ADMIN, CLIENT, INVITED):
     screens.register(common.PANEL, _screen, role=_role)
 
 
-async def redraw(cb: CallbackQuery, db: Db, state: FSMContext, who: Who, link: Link, role: str, port: Any,
-                 profile: int) -> bool:
-    """Панель на месте нажатого; раздел закрыт — всплывашка (`False`)."""
-    shown = await parts(link, port, who, role, profile, show.origin(cb)[1], state)
+async def on_open(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext, who: Who, db: Db, link: Link,
+                  role: str, **_: Any) -> None:
+    """Вход в раздел, листание, путь; прежний диалог закрыт. Прежнее действие «устройства» (`devs`) ведёт сюда же."""
+    profile = common.profile_of(who, role, callback_data.ref)
+    if profile is None:
+        await common.closed(cb, role)
+        return
+    try:
+        shown = await parts(link, who, role, profile, show.origin(cb)[1])
+    except RemoteError as e:
+        await common.refused(cb, e, role)
+        return
     if shown is None:
         await common.closed(cb, role)
-        return False
+        return
+    await state.clear()
     await show.edit(cb, db, *shown)
-    return True
-
-
-async def on_open(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext, who: Who, db: Db, link: Link,
-                  role: str, port: Any = None, **_: Any) -> None:
-    """Вход в раздел: отметки — с сохранённого (прежний диалог закрыт); возврат из вложенного экрана (`tag="back"`) —
-    с неприменёнными отметками. Прежнее действие «устройства» (`devs`) ведёт сюда же."""
-    profile = common.profile_of(who, role, callback_data.ref)
-    if profile is None:
-        await common.closed(cb, role)
-        return
-    if callback_data.tag == "back":
-        await pick.clear_keep(state)
-    else:
-        await state.clear()
-    try:
-        if not await redraw(cb, db, state, who, link, role, port, profile):
-            return
-    except RemoteError as e:
-        await common.refused(cb, e, role)
-        return
     await cb.answer()
 
 
-async def on_page(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext, who: Who, db: Db, link: Link,
-                  role: str, port: Any = None, **_: Any) -> None:
-    """Листание панели: тот же экран с отметками как есть."""
-    profile = common.profile_of(who, role, callback_data.ref)
-    if profile is None:
-        await common.closed(cb, role)
-        return
+async def _target(link: Link, who: Who, role: str, n: int) -> tuple[int, Device] | str:
+    """(профиль, устройство) касания или слова отказа. Профиль — у администратора по самому устройству, у прочих —
+    свой: держит устройство другой — управляет он."""
     try:
-        if not await redraw(cb, db, state, who, link, role, port, profile):
-            return
+        d = await read.device(link, n)
     except RemoteError as e:
-        await common.refused(cb, e, role)
-        return
-    await cb.answer()
-
-
-async def on_lent(cb: CallbackQuery, **_: Any) -> None:
-    """Ряд переданного устройства из прежнего сообщения: им управляет держатель."""
-    await cb.answer(toast_cap(Toast.held_by_other), show_alert=True)
-
-
-async def _subject_of_device(link: Link, who: Who, role: str, device: int) -> tuple[int, Subject] | str:
-    """(профиль, его доступ) для отметки устройства или слова отказа. Администратор — по самому устройству: переданным
-    управляет держатель, удалённого разрешать нечего; прочие — только свой субъект."""
-    if role == ADMIN:
-        try:
-            dev = await read.device(link, device)
-        except RemoteError as e:
-            if not read.gone(e):
-                raise
-            return Toast.list_changed
-        if dev.holder is not None:
-            return Toast.held_by_other
-        profile: int | None = int(dev.profile)
-    else:
-        profile = common.profile_of(who, role)
+        if not read.gone(e):
+            raise
+        return Toast.list_changed if role == ADMIN else common.closed_words(role)
+    if d.holder is not None and (role == ADMIN or d.holder not in (who.profile, who.holder)):
+        return Toast.held_by_other
+    profile = int(d.profile) if role == ADMIN else common.profile_of(who, role)
     if profile is None:
         return common.closed_words(role)
     subject: Subject = await common.routing(link).subject(profile)
     if not common.visible(subject):
         return common.closed_words(role)
-    if device not in _saved(subject) and role != ADMIN:
-        return common.closed_words(role)
-    return profile, subject
+    if n not in {int(s.device) for s in _shown(subject)}:
+        return Toast.list_changed if role == ADMIN else common.closed_words(role)
+    return profile, d
 
 
-async def on_dev(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext, who: Who, db: Db, link: Link,
-                 role: str, port: Any = None, **_: Any) -> None:
-    """Отметить одно устройство — только на экране; применит «✅ Применить»."""
-    device = int(callback_data.ref)
+async def on_switch(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext, who: Who, db: Db, link: Link,
+                    role: str, **data: Any) -> None:
+    """«включить» / «выключить» у устройства."""
+    on = callback_data.action == "on"
     try:
-        got = await _subject_of_device(link, who, role, device)
+        got = await _target(link, who, role, int(callback_data.ref))
         if isinstance(got, str):
-            await cb.answer(toast_cap(got), show_alert=True)
+            await errors.tell(cb, got)
             return
-        profile, subject = got
-        marks = await pick.load(state, common.scope(profile), _saved(subject))
-        listed = device in marks
-        if listed:
-            marks[device] = not marks[device]
-            await pick.store(state, common.scope(profile), marks)
-        if not await redraw(cb, db, state, who, link, role, port, profile):
-            return
-        if not listed:                                     # с панели ушло, пока она стояла
-            await cb.answer(toast_cap(Toast.list_changed), show_alert=True)
-            return
+        profile, d = got
+        await common.routing(link).subject_put(profile, [DeviceSwitch(device=int(d.id), on=on)])
     except RemoteError as e:
         await common.refused(cb, e, role)
         return
-    await cb.answer()
+    await state.clear()
+    await outcome.done_here(cb, db, (common.PANEL, profile), data, toast=words.said(_label(d), on), mark=words.cell(_label(d)),
+                            trace=words.said_all(on), state=state, who=who, link=link, role=role)
 
 
 async def on_all(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext, who: Who, db: Db, link: Link,
-                 role: str, port: Any = None, **_: Any) -> None:
-    """«Все устройства»: ☑️ — отметить все, ✅ (отмечены все) — снять все. Только отметки."""
+                 role: str, **data: Any) -> None:
+    """«Включить на всех» / «Выключить везде» — на тех, кем управляет нажавший."""
+    on = callback_data.action == "all_on"
     profile = common.profile_of(who, role, callback_data.ref)
     if profile is None:
         await common.closed(cb, role)
@@ -238,63 +185,32 @@ async def on_all(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext,
         if not common.visible(subject):
             await common.closed(cb, role)
             return
-        saved = _saved(subject)
-        if not saved:
-            await cb.answer(toast_cap(Toast.no_devices_yet), show_alert=True)
+        own = [s for s in _shown(subject) if _mine(s, role)]
+        if not own:
+            await errors.tell(cb, Toast.no_devices_yet)
             return
-        marks = await pick.load(state, common.scope(profile), saved)
-        locked = _locked(subject, role)
-        marks |= pick.toggle_all({k: v for k, v in marks.items() if k not in locked})
-        await pick.store(state, common.scope(profile), marks)
-        if not await redraw(cb, db, state, who, link, role, port, profile):
-            return
+        if changes := [DeviceSwitch(device=int(s.device), on=on) for s in own if bool(s.on) != on]:
+            await common.routing(link).subject_put(profile, changes)
     except RemoteError as e:
         await common.refused(cb, e, role)
         return
-    await cb.answer()
+    await state.clear()
+    await outcome.done_here(cb, db, (common.PANEL, profile), data, toast=toast_cap(words.said_all(on)), trace=words.said_all(on),
+                            state=state, who=who, link=link, role=role)
 
 
-async def on_apply(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext, who: Who, db: Db, link: Link,
-                   role: str, **data: Any) -> None:
-    """«✅ Применить» (перезапись): отличия отметок от сохранённого — одной операцией, итог всплывашкой, панель на
-    месте. Отметок своего экрана в диалоге нет (кнопка из прежнего сообщения) — отказ и панель как сохранено."""
-    port = data.get("port")
-    profile = common.profile_of(who, role, callback_data.ref)
-    if profile is None:
-        await common.closed(cb, role)
-        return
-    try:
-        subject: Subject = await common.routing(link).subject(profile)
-        if not common.visible(subject):
-            await common.closed(cb, role)
-            return
-        marks = await pick.pending(state, common.scope(profile))
-        changes = pick.changed(marks, _saved(subject)) if marks is not None else {}
-        if not changes:
-            await pick.drop(state)
-            if await redraw(cb, db, state, who, link, role, port, profile):
-                await cb.answer(toast_cap(Toast.stale), show_alert=True)
-            return
-        called = await names(link, list(changes))
-        await common.routing(link).subject_put(profile, [DeviceSwitch(device=k, on=v) for k, v in changes.items()])
-    except RemoteError as e:
-        await common.refused(cb, e, role)
-        return
-    await pick.drop(state)
-    said = words.applied([(called.get(k, ""), v) for k, v in changes.items()])
-    await outcome.done_here(cb, db, (common.PANEL, profile), data, toast=toast_cap(said), state=state, who=who,
-                         link=link, role=role)
+async def on_old(cb: CallbackQuery, **_: Any) -> None:
+    """Кнопка экрана с отметками из прежнего сообщения: ничего не меняет."""
+    await errors.tell(cb, Toast.stale)
 
 
 def make_router() -> Router:
     router = Router(name="rfaccess.panel")
     router.callback_query(RoutingCB.filter(F.action.in_(("panel", "devs"))))(on_open)
-    router.callback_query(RoutingCB.filter(F.action == "page"))(on_page)
-    router.callback_query(RoutingCB.filter(F.action == "lent"))(on_lent)
-    router.callback_query(RoutingCB.filter(F.action == "dev"))(on_dev)
-    router.callback_query(RoutingCB.filter(F.action == "all"))(on_all)
-    router.callback_query(RoutingCB.filter(F.action == "apply"))(on_apply)
+    router.callback_query(RoutingCB.filter(F.action.in_(("on", "off"))))(on_switch)
+    router.callback_query(RoutingCB.filter(F.action.in_(("all_on", "all_off"))))(on_all)
+    router.callback_query(RoutingCB.filter(F.action.in_(OLD)))(on_old)
     return router
 
 
-__all__ = ["make_router", "names", "parts", "redraw"]
+__all__ = ["make_router", "parts"]

@@ -1,4 +1,4 @@
-"""clear.py — «🗑 Очистить» своих сайтов: вопрос (диалог над профилем) и «🗑 Удалить все».
+"""clear.py — «🗑 Очистить» своих сайтов: вопрос слоем над списком (диалог над профилем) и «🗑 Удалить все».
 
 Очистка — только из открытого вопроса: «🗑 Удалить все» прежнего сообщения (после перезапуска, другого экрана) —
 устаревшая кнопка, а не очистка без вопроса. Двойной тап очищает один раз: второе нажатие видит вопрос уже взятым.
@@ -14,9 +14,8 @@ from aiogram.types import CallbackQuery
 from awgbot.agent.access.model import Who
 from awgbot.bot import dialog, outcome, show
 from awgbot.bot.agent import Link
-from awgbot.bot.callbacks import RoutingCB
-from awgbot.bot.handlers import pick
-from awgbot.bot.handlers.rfaccess import common
+from awgbot.bot.callbacks import CancelCB, RoutingCB
+from awgbot.bot.handlers.rfaccess import common, sites
 from awgbot.bot.keyboards.rfaccess import clear as kb
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -27,22 +26,24 @@ CLEAR: Final = "rf_clear"                 # вид диалога вопроса
 
 
 async def on_ask(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext, who: Who, db: Db, link: Link,
-                 role: str, **_: Any) -> None:
+                 role: str, **data: Any) -> None:
     profile = common.profile_of(who, role, callback_data.ref)
     if profile is None:
         await common.closed(cb, role)
         return
     try:
-        subject, domains = await common.subject_and_domains(link, profile)
+        s = await common.seen(link, who, role, profile)
+        host = await sites.parts(link, who, role, profile, show.origin(cb)[1], s)
     except RemoteError as e:
         await common.refused(cb, e, role)
         return
-    if not common.visible(subject):
+    if host is None:
         await common.closed(cb, role)
         return
-    await pick.clear_keep(state)
+    await state.clear()
     await dialog.opened(state, CLEAR, profile)
-    await show.edit(cb, db, words.ask(len(domains)), kb.clear_kb(profile))
+    await show.over(cb, db, common.SITES, profile, (words.ask(len(s.domains)), kb.answers(
+        profile, CancelCB(kind=common.SITES, ref=profile))), data, host=host)
     await cb.answer()
 
 
@@ -53,8 +54,8 @@ async def on_yes(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext,
         await common.closed(cb, role)
         return
     try:
-        subject, _ = await common.subject_and_domains(link, profile)
-        if not common.visible(subject):
+        s = await common.seen(link, who, role, profile)
+        if not common.visible(s.subject):
             await common.closed(cb, role)
             return
         async with dialog.acting(state, CLEAR, profile):
@@ -62,9 +63,9 @@ async def on_yes(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext,
     except RemoteError as e:
         await common.refused(cb, e, role)
         return
-    await pick.clear_keep(state)
-    await outcome.done_here(cb, db, (common.SITES, profile), data, toast=toast_cap(words.cleared(n)), state=state,
-                         who=who, link=link, role=role)
+    await state.clear()
+    await outcome.done_here(cb, db, (common.SITES, profile), data, toast=toast_cap(words.cleared(n)), trace=words.cleared(n),
+                            state=state, who=who, link=link, role=role)
 
 
 def make_router() -> Router:

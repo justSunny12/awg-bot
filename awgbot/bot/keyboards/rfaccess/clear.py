@@ -1,15 +1,14 @@
-"""clear.py — подтверждение очистки своих сайтов: «⬅️ Отмена» — в список, «🗑 Удалить все»."""
+"""clear.py — ответы вопроса об очистке своих сайтов."""
 from __future__ import annotations
 
-from aiogram.types import InlineKeyboardMarkup
-
+from awgbot.bot import ui
 from awgbot.bot.callbacks import RoutingCB
-from awgbot.bot.keyboards.common import confirm
+from awgbot.render import chat
 from awgbot.render.rfaccess import clear as words
 
 
-def clear_kb(profile: int) -> InlineKeyboardMarkup:
-    return confirm(RoutingCB(action="sites", ref=profile), words.DO, RoutingCB(action="clear_yes", ref=profile))
+def answers(profile: int, cancel: ui.Cb) -> str:
+    return ui.row((words.DO, RoutingCB(action="clear_yes", ref=profile), "danger"), (chat.NO, cancel))
 
 
-__all__ = ["clear_kb"]
+__all__ = ["answers"]

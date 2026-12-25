@@ -15,6 +15,8 @@ from awgbot.agent.routing.model import DomainsAdded, Subject, Switch
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
 from awgbot.bot import routers
+from awgbot.bot.place import Place
+from awgbot.bot.store import nav
 from awgbot.proto.types import Moment
 from tests5.bot._agent import until
 from tests5.bot._entry import Stand
@@ -76,6 +78,7 @@ async def section(s: Stand, *, subject: Subject = SUBJECT, domains: list[str] | 
     users.answer("get", Profile(id=P, name="Вася", kind="owner", service=False, admin=False, state="active",
                                 participant=9, device_limit=5, created_at=AT))
     s.tg.on("editMessageText", ok(True))
+    nav.set_live(s.db, Place(UID), MID)              # нажимают живое меню
     old = s.link.held()
     await s.agent.stop()
     await s.agent.start()
@@ -104,7 +107,8 @@ def answers(s: Stand) -> list[tuple[str | None, bool | None]]:
 
 
 def edits(s: Stand) -> list[str]:
-    return [m.text for m in calls(s, "editMessageText")]
+    """Тела правок: текст или HTML богатого сообщения."""
+    return [m.text if m.rich_message is None else m.rich_message.html for m in calls(s, "editMessageText")]
 
 
 __all__ = ["A", "ADDED", "ADMIN", "DEVICES", "DOMAINS", "GUEST", "GUEST_SUBJECT", "H", "ME", "MID", "OFF", "P",

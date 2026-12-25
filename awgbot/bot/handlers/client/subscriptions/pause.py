@@ -208,7 +208,7 @@ async def on_days(message: Message, state: FSMContext, who: Who, db: Db, link: L
         await show.gone(message, db, state, ctx)
         return
     await state.clear()
-    await show.back_to_context(message, db, opened, mark=terms.STATE, fail=why, state=state, **ctx)
+    await show.back_to_context(message, db, opened, mark="" if why else terms.STATE, fail=why, state=state, **ctx)
     if message.bot is not None and (done is not None or sub.can_resume):
         await _code(message.bot, Place.of(message), link, profile, where, bool(opened.get(BY_MAIL)))
 

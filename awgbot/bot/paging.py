@@ -28,6 +28,7 @@ T = TypeVar("T")
 
 ROWS: Final = 10                        # строк таблицы богатого экрана на странице
 WHOLE: Final = 12                       # столько строк — ещё без страниц
+LAST: Final = 1 << 20                   # последняя страница, сколько бы их ни было: лишнее `cut` зажмёт
 
 _pages: dict[tuple[Place | None, str, int], int] = {}
 
@@ -78,4 +79,4 @@ def make_router() -> Router:
     return router
 
 
-__all__ = ["ROWS", "WHOLE", "cut", "forget", "make_router", "page_of", "remember", "turn_page"]
+__all__ = ["LAST", "ROWS", "WHOLE", "cut", "forget", "make_router", "page_of", "remember", "turn_page"]

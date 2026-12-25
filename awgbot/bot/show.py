@@ -262,8 +262,8 @@ async def ask_here(cb: CallbackQuery, db: Db, state: FSMContext, prompt: str, ki
     await db.run(content.add, place, mid)
 
 
-async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *, note: str = "", mark: str = "",
-                          fail: str = "", again: Iterable[str] = (), state: FSMContext | None = None,
+async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *, note: str = "",
+                          mark: str | tuple[str, ...] = "", fail: str = "", again: Iterable[str] = (), state: FSMContext | None = None,
                           **ctx: Any) -> None:
     """После ввода: ввод человека и переспросы убраны, экран-контекст — на месте живого меню, где стояло
     приглашение, и исход на нём (`tell`: `mark`, `fail`, `again`; у экрана прежнего вида — `note` первой строкой).
@@ -304,12 +304,12 @@ def _refusal(words: str, again: tuple[str, ...], back: CancelCB) -> tuple[str, .
 
 
 async def tell(event: CallbackQuery | Message, db: Db, parts: screens.Parts, *, toast: str = "", alert: bool = False,
-               mark: str = "", fail: str = "", again: tuple[str, ...] = (), back: tuple[str, int] = ("main", 0),
+               mark: str | tuple[str, ...] = "", fail: str = "", again: tuple[str, ...] = (), back: tuple[str, int] = ("main", 0),
                note: str = "", new: bool = False) -> bool:
     """Исход на перечитанном хозяине `parts` — один способ на весь бот. Ответ на нажатие ещё свободен — хозяин как
     есть, затем всплывашка `toast`, отказ `fail` — окном. Ответ взят (сторож, `tg/answers`) или нажатия нет (ввод
-    текстом) — удача подсветкой значения строки с подписью `mark`, отказ — слоем на хозяине (`_refusal`; `back` —
-    хозяин для его кнопки). Человек после этого уже нажал или написал другое — без подсветки и слоя: они легли бы на
+    текстом) — удача подсветкой значения строки с подписью `mark` (их бывает несколько), отказ — слоем на хозяине
+    (`_refusal`; `back` — хозяин для его кнопки); удалось не всё — и то, и другое. Человек после этого уже нажал или написал другое — без подсветки и слоя: они легли бы на
     чужой экран. Отказ, который ни окном, ни слоем не сказан, — сообщением «⚠️ …» (`answers.late`, `answers.say`).
     Нажатое — на его месте, с `new` — новым меню внизу; после ввода — на месте живого меню. `note` — итог первой
     строкой у экрана прежнего вида (`noted`), и отказ он тогда говорит за `fail`. Ответ — слой положен."""
@@ -322,10 +322,11 @@ async def tell(event: CallbackQuery | Message, db: Db, parts: screens.Parts, *, 
         log.warning("%s: итог назван только строкой прежнего вида, а экран — новый", LOST)
     said = press is not None and answers.take(press.id)
     layer = bool(fail) and not said and rich.is_page(text) and answers.latest(event)
+    if not said and answers.latest(event):
+        for label in (mark,) if isinstance(mark, str) else mark:
+            text = rich.marked(text, label)
     if layer:
         text, markup = rich.layered(text, *_refusal(fail, again, CancelCB(kind=back[0], ref=back[1]))), None
-    elif not said and answers.latest(event):
-        text = rich.marked(text, mark)
     if press is None:
         await show_parts(cast(Message, event), db, text, markup, note=note)
     elif new:
