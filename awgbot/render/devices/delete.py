@@ -35,9 +35,14 @@ def ask(name: str, whose: Whose, other: Person | None) -> str:
     return f"🗑 Удалить устройство «{n}»?\n{tail}"
 
 
+def removed_toast(name: str, free: int | None) -> str:
+    """Всплывашкой: «Устройство «iPhone» удалено · можно добавить ещё 2»; без места или предела — без хвоста."""
+    return f"Устройство «{name}» удалено" + (f" · можно добавить ещё {free}" if free else "")
+
+
 def removed(name: str, free: int | None) -> str:
     """«🗑 Устройство «iPhone» удалено · можно добавить ещё 2»; места нет или предела нет — без хвоста."""
-    return f"🗑 Устройство «{escape(name)}» удалено" + (f" · можно добавить ещё {free}" if free else "")
+    return f"🗑 {escape(removed_toast(name, free), quote=False)}"
 
 
 ONLY_ADMIN: Final = ("⚠️ Это единственное устройство профиля. VPN выключится сразу; если владелец использует Telegram "
@@ -55,4 +60,4 @@ def admin_removed(name: str) -> str:
     return f"✅ Устройство «{escape(name)}» удалено"
 
 
-__all__ = ["MORE_ADMIN", "ONLY_ADMIN", "Whose", "admin_ask", "admin_removed", "ask", "removed"]
+__all__ = ["MORE_ADMIN", "ONLY_ADMIN", "Whose", "admin_ask", "admin_removed", "ask", "removed", "removed_toast"]

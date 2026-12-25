@@ -116,7 +116,7 @@ async def on_input(message: Message, state: FSMContext, who: Who, db: Db, link: 
         done = None
     await pick.clear_keep(state)
     if done is None:
-        await show.back_to_context(message, db, {}, note=fail(UNAVAILABLE), state=state, **ctx)
+        await show.back_to_context(message, db, {}, fail=UNAVAILABLE, note=fail(UNAVAILABLE), state=state, **ctx)
         return
     refused: list[tuple[str, DomainWhy]] = [(str(r.entry), r.why) for r in done.refused]
     o = words.Outcome(added=[str(d) for d in done.added], refused=refused,

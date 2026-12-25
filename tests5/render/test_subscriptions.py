@@ -15,7 +15,7 @@ import pytest
 
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
-from awgbot.render.panel.client import SUBSCRIPTION
+from awgbot.render.panel.client import RENEW, SUBSCRIPTION
 from awgbot.render.panel.holder import ADMIN_PAUSE_STATUS
 from awgbot.render.screen import head
 from awgbot.render.subscriptions import card as words
@@ -58,14 +58,14 @@ def test_a_pause_is_said_over_the_expired_status():
     """Срок на паузе заморожен: «истекла» на паузе была бы неправдой."""
     paused = _card(replace(ACTIVE, pausing=OWN, expired=True))
     assert paused[0] == _head(replace(ACTIVE, pausing=OWN)), "статус паузы, а не истёкшей"
-    assert words.EXPIRED_HINT not in paused
+    assert RENEW not in paused
     assert ADMIN_PAUSE_STATUS in _head(replace(ACTIVE, pausing=ADMIN, expired=True))
 
 
 def test_the_expired_status_hides_the_expiring_and_the_block_and_names_the_way_out():
     gone = replace(ACTIVE, expired=True, left_s=0)
     assert _head(replace(gone, warned=True, blocked=True)) == _head(gone), "истёкшая сильнее «истекает» и блокировки"
-    assert words.EXPIRED_HINT in _card(gone)
+    assert RENEW in _card(gone)
     assert CLOCK.dt_bare(END) in _head(gone), "истекла — когда"
     assert not any(x.startswith("📅") for x in _card(gone)), "конец назван в статусе — строки периода нет"
 

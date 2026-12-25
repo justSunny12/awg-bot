@@ -71,7 +71,7 @@ async def on_self_name(message: Message, state: FSMContext, who: Who, db: Db, li
         async with dialog.acting(state, KIND_SELF, p):
             d: Device = await add.add(link, p, called)
     except RemoteError as e:
-        line = await add.refusal(link, p, e)
+        line = fail(await add.refusal(link, p, e))
         await state.clear()
         await show.back_to_context(message, db, opened, state=state, note=line, who=who, link=link, clock=clock, **data)
         return
@@ -147,7 +147,7 @@ async def on_profile_name(message: Message, state: FSMContext, who: Who, db: Db,
         async with dialog.acting(state, KIND_PROFILE, p):
             d: Device = await add.add(link, p, called)
     except RemoteError as e:
-        line = fail(words.SEAT_TAKEN) if errors.why(e) == NO_SEAT else await add.refusal(link, p, e)
+        line = fail(words.SEAT_TAKEN if errors.why(e) == NO_SEAT else await add.refusal(link, p, e))
         await state.clear()
         await show.back_to_context(message, db, opened, state=state, note=line, who=who, link=link, clock=clock, **data)
         return

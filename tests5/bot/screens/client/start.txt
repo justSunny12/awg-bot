@@ -50,15 +50,14 @@
 + send #2
 ℹ️ У тебя уже есть доступ — меню ниже
 + send #3
-👋 <b>Вася</b>
-
-🟢 Сервер доступен
-<a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27 11:50 (UTC+5)</a>
-
-📊 Потребление: 0 ГБ (безлимит)
-📱 Устройств пока нет · можно добавить до 3
-  [➕ Устройство | d:add:0]
-  [💳 Подписка | m:info] [❓ Как подключить | h:root]
+<h3>👋 <b>Вася</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>📊 Потребление</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>📱 Устройства</td><td align="right">пока нет · можно добавить до 3</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" style="primary" data="d:add:0">➕ Устройство</tg-button></tg-button-row>
+  [•🏠 | m:here] [💳 Подписка | m:info] [📱 | m:devices]
 
 ### cl.code.own_device — код на своё же устройство
 > /start FTEST0000002
@@ -70,16 +69,14 @@
 + send #2
 ✅ Устройство «Телефон Пети» от профиля <a href="tg://user?id=3000">Петя</a> добавлено
 + send #3
-👋 <b>Вася</b>
-
-🟢 Сервер доступен
-<a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27 11:50 (UTC+5)</a>
-
-📊 Потребление: 0 ГБ (безлимит)
-📱 Устройства: 0 из 3 <a href="https://t.me/test_bot?start=list-held">(+1 от профиля Петя)</a>
-  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
-  [📱 Устройства | m:devices] [➕ Устройство | d:add:0]
-  [💳 Подписка | m:info] [❓ Как подключить | h:root]
+<h3>👋 <b>Вася</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>📊 Потребление</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>📱 Устройства</td><td align="right"><tg-button type="callback_data" style="link" data="m:devices">0 из 3 (+1 от профиля Петя)</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:gen_link">🔗 Ссылка</tg-button><tg-button type="callback_data" data="m:gen_qr">🔳 QR</tg-button><tg-button type="callback_data" data="m:gen_file">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [💳 Подписка | m:info] [📱 | m:devices]
 + send #1 → чат tg 3000
 👤 Профиль <a href="tg://user?id=1001">Вася</a> принял приглашение — устройство «Телефон Пети» теперь у него
   [Скрыть | hd]

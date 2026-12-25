@@ -101,7 +101,8 @@ async def test_a_refused_add_leads_to_the_main_with_the_outcome(refusal, note, m
         w.seat = Seat(profile=P, used=3, limit=3, free=False)
         s.tg.sent.clear()
         await say(s, dp, "tablet")
-        assert sent(s) == [f"{note}\n\n{MAIN}"] and await fsm(s, dp).get_state() is None
+        # подставная главная — без блоков: слою лечь некуда, и отказ — своим сообщением
+        assert sent(s) == [MAIN, note] and await fsm(s, dp).get_state() is None
         assert len(w.calls("devices", "add")) == 1
 
 

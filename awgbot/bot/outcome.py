@@ -25,6 +25,7 @@ from awgbot.bot import screens, show
 from awgbot.bot.callbacks import HideCB, HideKeepCB
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db, nav
+from awgbot.render.textfmt.atoms import toast_cap
 
 log = logging.getLogger(__name__)
 
@@ -49,10 +50,11 @@ async def _main(data: Mapping[str, Any], place: Place, extra: dict[str, Any]) ->
 
 
 async def done_here(cb: CallbackQuery, db: Db, target: Target, data: Mapping[str, Any], *, toast: str = "",
-                    alert: bool = False, mark: str = "", note: str = "", away: str = "", trace: str = "",
+                    alert: bool = False, mark: str = "", fail: str = "", note: str = "", away: str = "", trace: str = "",
                     **extra: Any) -> None:
     """Действие удалось, форма «на месте»: цель (или главная) на месте нажатого, затем исход — всплывашка `toast`
-    (пусто — пустой ответ) или подсветка значения строки `mark` цели. Прежний вид: итог на цели — `note`; цель не
+    (пусто — пустой ответ) или подсветка значения строки `mark` цели; `fail` — удалось не всё: отказ на той же цели
+    (`show.tell`). Прежний вид: итог на цели — `note`; цель не
     собралась — `away` (пусто — `note`); не собралось ничего — итог строкой остаётся следом без кнопок, без итога
     строкой — след `trace` (слова всплывашки, HTML), без него нажатое гаснет. `data` — данные обновления как есть,
     `extra` — что вызывающий называет сам."""
@@ -63,13 +65,13 @@ async def done_here(cb: CallbackQuery, db: Db, target: Target, data: Mapping[str
         note, mark = away or note, ""
         parts = await _main(data, place, extra)
     if parts is not None:
-        await show.tell(cb, db, parts, toast=toast, alert=alert, mark=mark, note=note)
+        await show.tell(cb, db, parts, toast=toast, alert=alert, mark=mark, fail=fail, note=note)
         return
     if note or trace:
         await show.edit(cb, db, note or trace, None)
     else:
         await show.mute(bot, db, place.chat, mid)
-    await cb.answer(toast or None, show_alert=alert)
+    await cb.answer(toast_cap(fail) if fail else toast or None, show_alert=alert or bool(fail))
 
 
 def _stays(markup: InlineKeyboardMarkup | None) -> InlineKeyboardMarkup | None:

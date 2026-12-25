@@ -1,4 +1,4 @@
-"""Заведение устройства — общее у ролей (`bot/devices/add.py`): имя из ввода, действие и отказ строкой итога.
+"""Заведение устройства — общее у ролей (`bot/devices/add.py`): имя из ввода, действие и слова отказа.
 
 Цена ошибки: пустое или слишком длинное имя уходит агенту и возвращается внутренней ошибкой; после «ответа нет в срок»
 человек заводит второе такое же устройство; «мест нет» не говорит, сколько удалить; отказ, который ничего не исполнил,
@@ -23,7 +23,6 @@ from awgbot.bot.store import content, open_store
 from awgbot.proto.errors import RemoteError
 from awgbot.render import chat as chat_words
 from awgbot.render.devices import creation as words
-from awgbot.render.textfmt.atoms import fail
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._agent import until
 from tests5.bot._chat import telegram
@@ -84,7 +83,7 @@ async def test_no_seat_says_how_many_to_delete_by_the_count_of_now(sockdir):
         link = await _agent(s, Seat(profile=ADM, used=4, limit=3, free=False))
         with acting(f"telegram:{UID}"):
             said = await add.refusal(link, ADM, _refused("failed", why=NO_SEAT))
-        assert said == fail(words.full(4, 3)) and words.full(4, 3) != words.full(3, 3)
+        assert said == words.full(4, 3) and words.full(4, 3) != words.full(3, 3)
 
 
 @pytest.mark.parametrize("seat", [None, Seat(profile=ADM, used=2, limit=3, free=True)], ids=["not_read", "freed"])
@@ -94,15 +93,15 @@ async def test_no_seat_stays_the_outcome_when_the_count_is_of_no_use(sockdir, se
         if seat is None:
             s.devices.refuse("seats", "timeout")
         with acting(f"telegram:{UID}"):
-            assert await add.refusal(link, ADM, _refused("failed", why=NO_SEAT)) == fail(words.NO_SEAT)
+            assert await add.refusal(link, ADM, _refused("failed", why=NO_SEAT)) == words.NO_SEAT
 
 
 @pytest.mark.parametrize(("e", "want"), [
-    (_refused("failed", why=POOL_FULL), fail(words.POOL_FULL)), (_refused("failed", why=ADDRESS_BUSY), fail(words.ADDRESS_BUSY)),
-    (_refused("failed", why=OVER_PROFILE, limit=5 * GB), fail(words.over(5 * GB))),
-    (_refused("unavailable", why="closed"), errors.line("timeout")), (_refused("timeout"), errors.line("timeout")), (_refused("failed", why="interrupted"), errors.line("interrupted"))],
+    (_refused("failed", why=POOL_FULL), words.POOL_FULL), (_refused("failed", why=ADDRESS_BUSY), words.ADDRESS_BUSY),
+    (_refused("failed", why=OVER_PROFILE, limit=5 * GB), words.over(5 * GB)),
+    (_refused("unavailable", why="closed"), errors.said("timeout")), (_refused("timeout"), errors.said("timeout")), (_refused("failed", why="interrupted"), errors.said("interrupted"))],
     ids=["pool", "address", "over", "closed", "timeout", "interrupted"])
-async def test_a_refusal_or_an_unknown_outcome_is_a_line_for_the_target_screen(e, want):
+async def test_a_refusal_or_an_unknown_outcome_is_said_without_a_mark(e, want):
     assert await add.refusal(None, ADM, e) == want  # type: ignore[arg-type]
 
 

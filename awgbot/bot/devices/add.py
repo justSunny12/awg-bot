@@ -24,7 +24,6 @@ from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Bytes
 from awgbot.render import chat as chat_words
 from awgbot.render.devices import creation as words
-from awgbot.render.textfmt.atoms import fail
 
 REFUSED: Final = {POOL_FULL: words.POOL_FULL, ADDRESS_BUSY: words.ADDRESS_BUSY}
 
@@ -71,19 +70,19 @@ async def _no_seat(link: Link, profile: int) -> str:
 
 
 async def refusal(link: Link, profile: int, e: RemoteError) -> str:
-    """Отказ заведения строкой итога «⚠️ …»; не отсюда — наружу."""
+    """Слова отказа заведения, без знака; не отсюда — наружу."""
     code = errors.why(e)
     if code == NO_SEAT:
-        return fail(await _no_seat(link, profile))
+        return await _no_seat(link, profile)
     if code == OVER_PROFILE:
-        return fail(words.over(int(str(e.data["limit"]))))
+        return words.over(int(str(e.data["limit"])))
     if code in REFUSED:
-        return fail(REFUSED[code])
+        return REFUSED[code]
     unsure = errors.unsure(e)
     if unsure is None:
         raise e
     errors.note(e, unsure)
-    return errors.line(unsure)
+    return errors.said(unsure)
 
 
 __all__ = ["REFUSED", "add", "name", "refusal", "seats"]

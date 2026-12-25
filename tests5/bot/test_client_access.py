@@ -12,13 +12,14 @@ from types import SimpleNamespace
 
 from awgbot.agent.routing.model import Subject, Switch
 from awgbot.bot.handlers.client import main
-from awgbot.bot.keyboards.client import client_main
+from awgbot.bot.keyboards import client as kb
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
 from awgbot.render.panel import client as words
+from awgbot.render.timeutil import left_brief
 
 
-CLOCK = Clock(timezone.utc, datetime(2026, 12, 15, 9, 0, tzinfo=timezone.utc))
+CLOCK = Clock(timezone.utc, datetime(2026, 12, 15, 9, 0, tzinfo=timezone.utc), viewer=True)
 RESET = Moment("2027-01-01T03:30:00+00:00")
 END = Moment("2026-12-20T18:05:00+00:00")
 
@@ -47,36 +48,48 @@ def test_the_line_says_when_the_access_returns_and_is_bold():
     assert _line("") == ""
     lines = {c: _line(c, END) for c in ("admin", "traffic", "paused")}
     assert len(set(lines.values())) == 3 and all(x.startswith("<b>") and x.endswith("</b>") for x in lines.values())
-    assert CLOCK.date(RESET) in lines["traffic"] and "03:30" in lines["traffic"]
-    assert CLOCK.dt_bare(END) in lines["paused"]
-    assert all("UTC" not in x for x in lines.values()), "метка пояса уже стоит строкой выше"
+    assert CLOCK.tg_dt(RESET) in lines["traffic"] and CLOCK.tg_dt(END) in lines["paused"]
 
 
 def test_a_pause_without_a_term_names_none():
     assert "None" not in _line("paused") and len(_line("paused")) < len(_line("paused", END))
 
 
-def _sub(**over: object) -> str:
-    said = {"paused": False, "expired": False, "end": END, "warned": False, **over}
-    return words.subscription_line(CLOCK, "test_bot", **said)
+def _sub(**over: object) -> SimpleNamespace:
+    return SimpleNamespace(**{"pause": None, "status": "active", "warned": False, "end_shown": END, **over})
 
 
-def test_the_subscription_line_says_how_it_ends():
-    plain, warned, gone, never = _sub(), _sub(warned=True), _sub(expired=True), _sub(end=None)
-    assert len({plain, warned, gone, never}) == 4
-    assert all(CLOCK.dt(END) in x for x in (plain, warned, gone)) and "UTC" in plain
-    assert _sub(paused=True, warned=True) == plain, "срок на паузе заморожен: «истекает» было бы неправдой"
-    assert _sub(paused=True, end=None) == never
-    assert _sub(expired=True, end=None) != never
+def test_the_main_speaks_of_the_subscription_only_when_it_asks_for_it():
+    own, admins = SimpleNamespace(mode="user"), SimpleNamespace(mode="admin_fixed")
+    assert main.ending(_sub()) == main.ending(_sub(end_shown=None)) == ""
+    assert main.ending(_sub(warned=True)) == "expiring" and main.ending(_sub(status="expired", warned=True)) == "expired"
+    assert main.ending(_sub(pause=own, warned=True)) == "paused", "срок на паузе заморожен: «истекает» было бы неправдой"
+    assert main.ending(_sub(pause=admins)) == "halted"
 
 
-def test_the_access_through_gateways_is_not_offered_after_the_end_of_the_subscription():
-    def pressed(**over: bool) -> list[list[str]]:
-        kb = client_main(**{"has_devices": True, "rf_visible": True, "expired": False, "can_add": True, **over}, profile=3)
-        return [[b.text for b in row] for row in kb.inline_keyboard]
-    assert pressed()[-2:] == [[words.RF_BUTTON, words.SUBSCRIPTION], [words.HELP]]
-    assert pressed(expired=True)[-2:] == [[words.SUBSCRIPTION], [words.HELP]]
-    assert pressed(rf_visible=False)[-1] == pressed(rf_visible=False, expired=True)[-1] == [words.SUBSCRIPTION, words.HELP]
+def _fold(ending: str, **over: object) -> str:
+    said = {"end": END, "balance": 7, "until": None, "frozen_s": 3 * 86400, **over}
+    return words.ending_fold(CLOCK, ending, **said)
+
+
+def test_the_block_of_the_subscription_says_how_it_ends():
+    assert _fold("") == ""
+    soon, gone, own, admins = _fold("expiring"), _fold("expired"), _fold("paused", until=RESET), _fold("halted")
+    assert len({soon, gone, own, admins}) == 4 and all(words.SUBSCRIPTION in x for x in (soon, gone, own, admins))
+    assert all(CLOCK.tg_r(END) in x and CLOCK.tg_dt(END) in x for x in (soon, gone))
+    assert (words.RENEW in gone) and not any(words.RENEW in x for x in (soon, own, admins))
+    assert CLOCK.tg_dt(RESET) in own and CLOCK.tg_dt(END) not in own, "замороженный конец — не дата, а остаток"
+    assert all(left_brief(3 * 86400) in x for x in (own, admins)) and "None" not in admins + own
+
+
+def test_a_subscription_that_ended_without_a_date_names_none():
+    assert "None" not in _fold("expired", end=None) and words.RENEW in _fold("expired", end=None)
+
+
+def test_the_row_of_the_main_gives_or_adds_the_first_device():
+    given, add, none = (kb.main_row(has_devices=h, can_add=c) for h, c in ((True, True), (False, True), (False, False)))
+    assert given == kb.main_row(has_devices=True, can_add=False) and given.count("<tg-button ") == 3
+    assert add.count("<tg-button ") == 1 and 'style="primary"' in add and none == ""
 
 
 def test_the_screens_of_the_user_and_the_holder_read_no_shown():

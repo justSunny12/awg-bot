@@ -16,7 +16,7 @@ import pytest
 from awgbot.agent.identity.model import BindingRef
 from awgbot.agent.settings import api as settings_api
 from awgbot.bot.callbacks import HelpCB
-from awgbot.render import links
+from awgbot.bot.keyboards.client import devices_door
 from awgbot.render.panel import client as client_words
 from awgbot.render.panel import start as start_words
 from tests5.bot.screens.kit import catalog
@@ -113,9 +113,7 @@ async def stranger(w: World) -> None:
 
 ONE = vasya(["Телефон"])
 # экраны, которых в 4.2.0 не было
-ADDED = {"cl.list.held", "cl.main.rf_expired", "cl.main.warned_paused"}
-# причина стоит под строкой подписки, у которой метка пояса есть: второй раз экран её не ставит
-_SPENT, _HALTED = frozenset({"Обновится 01.10 в 00:00"}), frozenset({"На паузе до 25.09 12:00"})
+ADDED = {"cl.main.rf_expired", "cl.main.warned_paused"}
 SHOTS = (
     Shot("cl.start.activate", "client", (start("CTEST0000001"),), stranger, "незнакомец: активация приглашения",
          signs=((PERSON, "Гена", ""),)),
@@ -137,25 +135,22 @@ SHOTS = (
     Shot("cl.main.expiring", "client", (start(""),), vasya(["Телефон"], after=_expiring), "главная: подписка истекает"),
     Shot("cl.main.traffic_blocked", "client", (start(""),),
          vasya(["Телефон"], traffic=10 * G, usage=((1, 8 * G, 2 * G),), bonus=False),
-         "главная: доступ приостановлен лимитом трафика", times=_SPENT),
+         "главная: доступ приостановлен лимитом трафика"),
     Shot("cl.main.lent_held", "client", (start(""),),
          vasya(["Телефон", "Ноутбук", "Планшет", "Часы"], limit=5, lend=(3,), pending=(4,), holds=True),
          "главная: переданное, приглашение и чужое в держании"),
     Shot("cl.main.expired", "client", (start(""),), vasya(["Телефон"], after=_expired), "главная: подписка истекла"),
-    Shot("cl.main.paused", "client", (start(""),), vasya(["Телефон"], after=_paused), "главная: своя пауза",
-         times=_HALTED),
+    Shot("cl.main.paused", "client", (start(""),), vasya(["Телефон"], after=_paused), "главная: своя пауза"),
     Shot("cl.main.admin_paused", "client", (start(""),), vasya(["Телефон"], after=_admin_paused),
          "главная: приостановлена администратором"),
     Shot("cl.main.never", "client", (start(""),), vasya(["Телефон"], kind="never"), "главная: бессрочная подписка"),
     Shot("cl.main.vpn_down", "client", (start(""),), vasya(["Телефон"], down=True), "главная: VPN не отвечает"),
     Shot("cl.main.held_only", "client", (start(""),), vasya(holds=True),
          "главная: своих нет, чужое в держании — ряд выдачи"),
-    Shot("cl.list.held", "client", (start(links.build(links.HELD)),), vasya(holds=True),
-         "переданные устройства и их владельцы"),
     Shot("cl.main.rf_expired", "client", (start(""),), vasya(["Телефон"], rf=True, after=_expired),
-         "главная: подписка истекла, РФ-доступ выдан — кнопки доступа нет"),
+         "главная: подписка истекла, РФ-доступ выдан — настроить нечем"),
     Shot("cl.main.warned_paused", "client", (start(""),), vasya(["Телефон"], after=_warned_paused),
-         "главная: пауза после предупреждения о сроке — «истекает» не пишется", times=_HALTED),
+         "главная: пауза после предупреждения о сроке — «истекает» не пишется"),
     Shot("cl.main.admin_silent", "client", (start(""),), vasya(["Телефон"], after=_admin_silent),
          "главная: тихая пауза администратора не видна"),
 )
@@ -169,7 +164,7 @@ async def test_the_user_main_is_the_one_of_the_target_map(shot, tmp_path, monkey
 
 
 @pytest.mark.parametrize("several", [False, True])
-async def test_the_held_tail_counts_owners_by_profile_in_one_read(several, tmp_path, monkeypatch, sockdir):
+async def test_the_count_of_given_devices_counts_owners_by_profile_in_one_read(several, tmp_path, monkeypatch, sockdir):
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         await vasya(holds=True)(s.world)
         batch = s.bot.link.batch
@@ -189,23 +184,9 @@ async def test_the_held_tail_counts_owners_by_profile_in_one_read(several, tmp_p
         monkeypatch.setattr(s.bot.link, "batch", with_two_devices)
         await s.bot.say(PERSON, "/start")
         (menu,) = [v for v in s.bot.tg.chats[PERSON].values() if v["mine"]]
-    tail = client_words.held_tail(2, None if several else "Петя", "test_bot")
-    other_tail = client_words.held_tail(2, "Петя" if several else None, "test_bot")
-    assert client_words.devices_short(0, 3, tail) in menu["text"]
-    assert other_tail not in menu["text"]
-    assert 'href="https://t.me/test_bot?start=list-held"' in menu["text"]
+    count, other = (client_words.devices_count(0, 3, 2, owner) for owner in ((None, "Петя") if several else ("Петя", None)))
+    assert devices_door(count) in menu["text"] and devices_door(other) not in menu["text"]
     assert held_reads == 1
-
-
-async def test_a_held_list_uses_the_recipient_of_the_current_chat(tmp_path, monkeypatch, sockdir):
-    async with stand(tmp_path, monkeypatch, sockdir) as s:
-        await vasya(holds=True)(s.world)
-        other = 4050
-        await P.owner(s.world, "Другой", other)
-        await s.bot.say(other, "/start list-held")
-        (menu,) = [v for v in s.bot.tg.chats[other].values() if v["mine"]]
-    assert client_words.HELD_EMPTY in menu["text"]
-    assert "Телефон Пети" not in menu["text"]
 
 
 @pytest.mark.parametrize("said", ["/start CTEST0000001", "/code CTEST0000001"])

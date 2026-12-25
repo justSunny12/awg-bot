@@ -12,13 +12,12 @@ from typing import Final, Literal
 
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
-from awgbot.render.panel.client import RF_NAME, SUBSCRIPTION
+from awgbot.render.panel.client import RENEW, RF_NAME, SUBSCRIPTION
 from awgbot.render.panel.holder import ADMIN_PAUSE_STATUS
 from awgbot.render.screen import details, head
 from awgbot.render.timeutil import left_brief
 from awgbot.render.units import plural_ru, traffic_month
 
-EXPIRED_HINT: Final = "Продлить — у администратора"
 _FOREVER: Final = "бессрочная"
 _KINDS: Final = {"day": "на день", "week": "на неделю", "month": "ежемесячная", "year": "годовая"}
 # потолок счёта: столько начислений держит счёт — двенадцать месячных или два годовых
@@ -113,11 +112,11 @@ def card(clock: Clock, f: Facts, *, month_days: int, year_days: int, terms: str)
     if period:
         lines.append(period)
     if now == "expired":
-        lines.append(EXPIRED_HINT)
+        lines.append(RENEW)
     pause = _pause(clock, f, now, month_days, year_days)
     if pause:
         lines += ["", *pause]
     return "\n".join([*lines, "", terms])
 
 
-__all__ = ["EXPIRED_HINT", "Facts", "Pausing", "State", "card", "state", "terms_line"]
+__all__ = ["Facts", "Pausing", "State", "card", "state", "terms_line"]

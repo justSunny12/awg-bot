@@ -40,6 +40,9 @@ from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import fail as fail_line, toast_cap
 
 log = logging.getLogger(__name__)
+# итог действия, которого человек не увидит: у богатого экрана строки итога нет, а всплывашки, подсветки и отказа
+# обработчик не назвал
+LOST = "outcome not told"
 
 # повторное нажатие той же кнопки: экран уже такой, второе меню под ним дублировало бы его
 NOT_MODIFIED = "message is not modified"
@@ -298,10 +301,14 @@ async def tell(event: CallbackQuery | Message, db: Db, parts: screens.Parts, *, 
     хозяин для его кнопки). Человек после этого уже нажал или написал другое — без подсветки и слоя: они легли бы на
     чужой экран. Отказ, который ни окном, ни слоем не сказан, — сообщением «⚠️ …» (`answers.late`, `answers.say`).
     Нажатое — на его месте, с `new` — новым меню внизу; после ввода — на месте живого меню. `note` — итог первой
-    строкой у экрана прежнего вида (`noted`). Ответ — слой положен."""
+    строкой у экрана прежнего вида (`noted`), и отказ он тогда говорит за `fail`. Ответ — слой положен."""
     text, markup = parts[0], cast("InlineKeyboardMarkup | None", parts[1])
     fail = fail[:1].upper() + fail[1:]                       # причины сервисы отдают со строчной, а отказ — предложение
     press = event if isinstance(event, CallbackQuery) else None
+    if note and not rich.is_page(text):
+        fail = ""                                            # прежний вид говорит отказ той же строкой итога
+    elif note and not (toast or mark or fail):
+        log.warning("%s: итог назван только строкой прежнего вида, а экран — новый", LOST)
     said = press is not None and answers.take(press.id)
     layer = bool(fail) and not said and rich.is_page(text) and answers.latest(event)
     if layer:

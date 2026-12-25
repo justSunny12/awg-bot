@@ -97,6 +97,11 @@ def toast(kind: Kind) -> str:
     return toast_cap(_WORDS[kind])
 
 
+def said(kind: Kind) -> str:
+    """Слова отказа без знака: вид им даёт показ (`show.tell`) — окном или слоем."""
+    return _WORDS[kind]
+
+
 def line(kind: Kind) -> str:
     """Строка отказа в сообщении: «⚠️ …» — действие не выполнено."""
     return fail(_WORDS[kind])
@@ -173,4 +178,4 @@ async def on_error(event: ErrorEvent) -> bool:
     return True
 
 
-__all__ = ["HOST", "Kind", "kind_of", "line", "note", "on_error", "refused", "say", "tell", "toast", "unsure", "why"]
+__all__ = ["HOST", "Kind", "kind_of", "line", "note", "on_error", "refused", "said", "say", "tell", "toast", "unsure", "why"]

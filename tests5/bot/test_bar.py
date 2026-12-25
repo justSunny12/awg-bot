@@ -11,7 +11,6 @@ from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import routers
 from awgbot.bot.keyboards import admin as admin_kb
-from awgbot.bot.keyboards import client as client_kb
 from awgbot.bot.keyboards import friend as friend_kb
 from awgbot.bot.keyboards.bar import HERE, bar
 from awgbot.bot.callbacks import FriendCB, Menu, SetCB
@@ -56,11 +55,10 @@ def test_the_items_follow_the_role_and_the_gateways_and_mark_the_section(role, g
 
 
 def test_the_items_lead_where_the_old_entries_of_the_sections_lead():
+    """У пользователя прежних входов уже нет: его разделы открывает только панель."""
     old = {b.callback_data for kb in (admin_kb.admin_main(rf_visible=False, profile=1),
-                                      client_kb.client_main(has_devices=True, rf_visible=False, expired=False,
-                                                            profile=1, can_add=True),
                                       friend_kb.holder_main(has_devices=True, rf_visible=False, profile=1))
-           for line in kb.inline_keyboard for b in line}
+           for line in kb.inline_keyboard for b in line} | {INFO.pack(), DEVICES.pack()}
     homes = {MAIN.pack(), HOLDER.pack()}                  # главная — прежним «⬅️ В меню» своей роли
     for role in (ADMIN, CLIENT, INVITED):
         for _, data in shown(bar(role, "home", gateways=True, at_root=False)):

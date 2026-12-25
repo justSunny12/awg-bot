@@ -10,7 +10,7 @@ from dataclasses import replace
 
 import pytest
 
-from awgbot.bot import errors, show
+from awgbot.bot import errors
 from awgbot.bot.callbacks import GuideCB
 from awgbot.bot.devices import add
 from awgbot.bot.inputs import GB
@@ -34,7 +34,8 @@ async def test_a_lost_answer_of_the_add_is_the_main_and_the_dialog_stays_closed(
         await press(s, dp, ASK)
         await say(s, dp, "Pad")
         assert await fsm(s, dp).get_state() is None, "после неизвестного исхода приглашение заново не открыто"
-        assert [m.text for m in calls(s, "sendMessage")][-1] == show.noted(errors.line("timeout"), MAIN)
+        # подставная главная — без блоков: слою лечь некуда, и отказ — своим сообщением
+        assert [m.text for m in calls(s, "sendMessage")][-2:] == [MAIN, errors.line("timeout")]
         await say(s, dp, "Pad")
         assert len(f.devices.calls_of("add")) == 1, "имя после потерянного ответа второго устройства не заводит"
 
@@ -46,7 +47,7 @@ async def test_no_seat_at_the_add_is_the_main_with_how_many_to_delete(sockdir):
         f.devices.reset("add").refuse("add", "failed", {"why": "no_seat"})
         await press(s, dp, ASK)
         await say(s, dp, "Pad")
-        assert [m.text for m in calls(s, "sendMessage")][-1] == show.noted(fail(creation.full(3, 3)), MAIN)
+        assert [m.text for m in calls(s, "sendMessage")][-2:] == [MAIN, fail(creation.full(3, 3))]
         assert await fsm(s, dp).get_state() is None
 
 

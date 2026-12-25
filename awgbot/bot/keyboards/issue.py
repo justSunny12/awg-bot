@@ -32,9 +32,13 @@ def kind(action: str) -> str:
     return action[len("gen_"):]
 
 
-def menu_row() -> list[ui.Button]:
+def menu_pairs() -> list[tuple[str, ui.Cb]]:
     """Ряд выдачи главной: своим устройствам."""
     return [(_LABELS[a], Menu(action=a)) for a in ACTIONS]
+
+
+def menu_row() -> list[ui.Button]:
+    return [*menu_pairs()]
 
 
 def device_row(device: int) -> list[ui.Button]:

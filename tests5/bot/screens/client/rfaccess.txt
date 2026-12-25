@@ -37,16 +37,14 @@
 > /start rf
 - delete #1
 + send #2
-👋 <b>Вася</b>
-
-🟢 Сервер доступен
-<a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27 11:50 (UTC+5)</a>
-
-📊 Потребление: 0 ГБ (безлимит)
-📱 Устройства: 1 из 3
-  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
-  [📱 Устройства | m:devices] [➕ Устройство | d:add:0]
-  [💳 Подписка | m:info] [❓ Как подключить | h:root]
+<h3>👋 <b>Вася</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>📊 Потребление</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>📱 Устройства</td><td align="right"><tg-button type="callback_data" style="link" data="m:devices">1 из 3</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:gen_link">🔗 Ссылка</tg-button><tg-button type="callback_data" data="m:gen_qr">🔳 QR</tg-button><tg-button type="callback_data" data="m:gen_file">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [💳 Подписка | m:info] [📱 | m:devices]
 
 ### cl.rf.all.on — включить все
 > press rt:all:3:-1:
@@ -187,17 +185,15 @@
 > press m:main
 ~ (пустой ответ)
 = edit #1
-👋 <b>Вася</b>
-
-🟢 Сервер доступен · 🇷🇺 РФ-доступ 🟢
-<a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27 11:50 (UTC+5)</a>
-
-📊 Потребление: 0 ГБ (безлимит)
-📱 Устройства: 1 из 3
-  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
-  [📱 Устройства | m:devices] [➕ Устройство | d:add:0]
-  [🇷🇺 РФ-доступ | rt:panel:3:-1:] [💳 Подписка | m:info]
-  [❓ Как подключить | h:root]
+<h3>👋 <b>Вася</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>🇷🇺 РФ-доступ</td><td align="right">🟢 работает · <tg-button type="callback_data" style="link" data="rt:panel:3:-1:">настроить</tg-button></td></tr>
+<tr><td>📊 Потребление</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>📱 Устройства</td><td align="right"><tg-button type="callback_data" style="link" data="m:devices">1 из 3</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:gen_link">🔗 Ссылка</tg-button><tg-button type="callback_data" data="m:gen_qr">🔳 QR</tg-button><tg-button type="callback_data" data="m:gen_file">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [💳 Подписка | m:info] [📱 | m:devices]
 
 ### cl.snap.sites.back — «⬅️ Назад» — «📋 Свои сайты»
 > press rt:sites:3:-1:
@@ -310,17 +306,15 @@
 - delete #1
 - delete #1
 + send #3
-👋 <b>Вася</b>
-
-🟢 Сервер доступен · 🇷🇺 РФ-доступ 🟢
-<a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27 11:50 (UTC+5)</a>
-
-📊 Потребление: 0 ГБ (безлимит)
-📱 Устройства: 1 из 3
-  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
-  [📱 Устройства | m:devices] [➕ Устройство | d:add:0]
-  [🇷🇺 РФ-доступ | rt:panel:3:-1:] [💳 Подписка | m:info]
-  [❓ Как подключить | h:root]
+<h3>👋 <b>Вася</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>🇷🇺 РФ-доступ</td><td align="right">🟢 работает · <tg-button type="callback_data" style="link" data="rt:panel:3:-1:">настроить</tg-button></td></tr>
+<tr><td>📊 Потребление</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>📱 Устройства</td><td align="right"><tg-button type="callback_data" style="link" data="m:devices">1 из 3</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:gen_link">🔗 Ссылка</tg-button><tg-button type="callback_data" data="m:gen_qr">🔳 QR</tg-button><tg-button type="callback_data" data="m:gen_file">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [💳 Подписка | m:info] [📱 | m:devices]
 
 ### cl.snap.sites.open — снимок отказов у пользователя
 > /start list-snap-snapkey001

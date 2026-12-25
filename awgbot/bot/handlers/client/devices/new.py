@@ -117,9 +117,9 @@ async def on_name(message: Message, state: FSMContext, who: Who, db: Db, link: L
         async with dialog.acting(state, KIND):
             d: Device = await add.add(link, profile, called)
     except RemoteError as e:
-        note = await add.refusal(link, profile, e)
+        refused = await add.refusal(link, profile, e)
         await state.clear()
-        await show.back_to_context(message, db, {}, note=note, state=state, **dict(data, who=who, link=link))
+        await show.back_to_context(message, db, {}, fail=refused, state=state, **dict(data, who=who, link=link))
         return
     await state.clear()
     await _clean(message, db)
@@ -132,7 +132,7 @@ async def _clean(message: Message, db: Db) -> None:
 
 
 async def _give(state: FSMContext, link: Link, who: Who, gb: int) -> tuple[str, Device | None, Issued | None, str]:
-    """Устройство другу с пределом `gb` ГБ и код передачи: (имя, устройство, код, итог строкой). Не заведено — без
+    """Устройство другу с пределом `gb` ГБ и код передачи: (имя, устройство, код, слова отказа). Не заведено — без
     устройства с отказом; заведено, а код не вышел — с устройством без кода. Выше предела профиля — отказ наружу,
     ввод жив: предел вызывающий переспросит."""
     profile = int(who.profile or 0)
@@ -143,18 +143,18 @@ async def _give(state: FSMContext, link: Link, who: Who, gb: int) -> tuple[str, 
     except RemoteError as e:
         if common.over(e) is not None:
             raise
-        note = await add.refusal(link, profile, e)
+        refused = await add.refusal(link, profile, e)
         await state.clear()
-        return "", None, None, note
+        return "", None, None, refused
     await state.clear()
     try:
         issued: Issued = await link.of(devices_api.Api, "devices").handover(int(d.id))
     except RemoteError as e:
         if (said := common.UNSENT.get(errors.why(e) or "")) is not None:
-            return called, d, None, fail(said)
+            return called, d, None, said
         kind = errors.unsure(e) or errors.kind_of(e)
         errors.note(e, kind)
-        return called, d, None, errors.line(kind)
+        return called, d, None, errors.said(kind)
     return called, d, issued, ""
 
 
@@ -169,7 +169,7 @@ async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContex
         await cb.answer()
         return
     try:
-        called, d, issued, note = await _give(state, link, who, callback_data.val)
+        called, d, issued, refused = await _give(state, link, who, callback_data.val)
     except RemoteError as e:
         if (over := common.over(e)) is None:
             raise
@@ -177,7 +177,7 @@ async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContex
         return
     if d is None or issued is None:
         target = (MAIN, 0) if d is None else (common.CARD, int(d.id))
-        await outcome.done_here(cb, db, target, data, note=note, state=state, who=who, link=link)
+        await outcome.done_here(cb, db, target, data, fail=refused, note=fail(refused), state=state, who=who, link=link)
         return
     pressed = cb.message
     await show.drop_message(cb, db)
@@ -196,7 +196,7 @@ async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link:
         await show.ask_tracked(message, db, fail(limit_words.BAD_NUMBER))
         return
     try:
-        called, d, issued, note = await _give(state, link, who, gb)
+        called, d, issued, refused = await _give(state, link, who, gb)
     except RemoteError as e:
         if (over := common.over(e)) is None:
             raise
@@ -204,7 +204,7 @@ async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link:
         return
     if d is None or issued is None:
         back = {} if d is None else {"ctx_kind": common.CARD, "ctx_ref": int(d.id)}
-        await show.back_to_context(message, db, back, note=note, state=state, **dict(data, who=who, link=link))
+        await show.back_to_context(message, db, back, fail=refused, note=fail(refused), state=state, **dict(data, who=who, link=link))
         return
     await _clean(message, db)
     await common.invite(message, db, port, called, issued)

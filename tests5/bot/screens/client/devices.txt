@@ -14,16 +14,14 @@
 > /start dev-99
 - delete #1
 + send #2
-👋 <b>Вася</b>
-
-🟢 Сервер доступен
-<a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27 11:50 (UTC+5)</a>
-
-📊 Потребление: 0 ГБ (безлимит)
-📱 Устройства: 1 из 3
-  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
-  [📱 Устройства | m:devices] [➕ Устройство | d:add:0]
-  [💳 Подписка | m:info] [❓ Как подключить | h:root]
+<h3>👋 <b>Вася</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>📊 Потребление</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>📱 Устройства</td><td align="right"><tg-button type="callback_data" style="link" data="m:devices">1 из 3</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:gen_link">🔗 Ссылка</tg-button><tg-button type="callback_data" data="m:gen_qr">🔳 QR</tg-button><tg-button type="callback_data" data="m:gen_file">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [💳 Подписка | m:info] [📱 | m:devices]
 
 ### cl.link.dev.held — ссылка на чужое в держании
 > /start dev-1
@@ -39,16 +37,14 @@
 > /start dev-2
 - delete #1
 + send #2
-👋 <b>Вася</b>
-
-🟢 Сервер доступен
-<a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27 11:50 (UTC+5)</a>
-
-📊 Потребление: 0 ГБ (безлимит)
-📱 Устройства: 1 из 3
-  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
-  [📱 Устройства | m:devices] [➕ Устройство | d:add:0]
-  [💳 Подписка | m:info] [❓ Как подключить | h:root]
+<h3>👋 <b>Вася</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>📊 Потребление</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>📱 Устройства</td><td align="right"><tg-button type="callback_data" style="link" data="m:devices">1 из 3</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:gen_link">🔗 Ссылка</tg-button><tg-button type="callback_data" data="m:gen_qr">🔳 QR</tg-button><tg-button type="callback_data" data="m:gen_file">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [💳 Подписка | m:info] [📱 | m:devices]
 
 ### cl.link.dev.new — ссылка на устройство из уведомления — новым сообщением, прежнее меню погашено
 > /start dev-1-n
@@ -336,16 +332,14 @@
 > press m:main
 ~ (пустой ответ)
 = edit #1
-👋 <b>Вася</b>
-
-🟢 Сервер доступен
-<a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27 11:50 (UTC+5)</a>
-
-📊 Потребление: 0 ГБ (безлимит)
-📱 Устройства: 1 из 3
-  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
-  [📱 Устройства | m:devices] [➕ Устройство | d:add:0]
-  [💳 Подписка | m:info] [❓ Как подключить | h:root]
+<h3>👋 <b>Вася</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>📊 Потребление</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>📱 Устройства</td><td align="right"><tg-button type="callback_data" style="link" data="m:devices">1 из 3</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:gen_link">🔗 Ссылка</tg-button><tg-button type="callback_data" data="m:gen_qr">🔳 QR</tg-button><tg-button type="callback_data" data="m:gen_file">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [💳 Подписка | m:info] [📱 | m:devices]
 
 ### cl.gen.one — 🔗 с главной: одно устройство — сразу
 > press m:gen_link
@@ -521,23 +515,20 @@ VPN на нём перестанет работать. Добавишь снов
 📱 <b>Устройства</b> · 1 из 5
   [🔴 Ноутбук | d:open:2]
   [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
-~ (пустой ответ)
+~ Устройство «Телефон» удалено · можно добавить ещё 4
 
 ### cl.dev.delete.yes.last — 🗑 удалено последнее — итог на главной
 > press dd:1:confirm
 = edit #1
-🗑 Устройство «Телефон» удалено · можно добавить ещё 3
-
-👋 <b>Вася</b>
-
-🟢 Сервер доступен
-<a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27 11:50 (UTC+5)</a>
-
-📊 Потребление: 0 ГБ (безлимит)
-📱 Устройств пока нет · можно добавить до 3
-  [➕ Устройство | d:add:0]
-  [💳 Подписка | m:info] [❓ Как подключить | h:root]
-~ (пустой ответ)
+<h3>👋 <b>Вася</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>📊 Потребление</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>📱 Устройства</td><td align="right">пока нет · можно добавить до 3</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" style="primary" data="d:add:0">➕ Устройство</tg-button></tg-button-row>
+  [•🏠 | m:here] [💳 Подписка | m:info] [📱 | m:devices]
+~ Устройство «Телефон» удалено · можно добавить ещё 3
 
 ### cl.dev.delete.yes.lent — 🗑 удалено переданное — держателю уведомление
 > press dd:3:confirm
@@ -550,7 +541,7 @@ VPN на нём перестанет работать. Добавишь снов
   [⏳ Часы | d:open:4]
   [🔴 Телефон Пети · от профиля Петя | d:open:5]
   [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
-~ (пустой ответ)
+~ Устройство «Планшет» удалено · можно добавить ещё 2
 + send #1 → чат tg 2000
 🗑 Профиль <a href="tg://user?id=1001">Вася</a> удалил устройство «Планшет», которым ты пользовался, — VPN на нём больше не работает
   [Скрыть | hd]
@@ -566,7 +557,7 @@ VPN на нём перестанет работать. Добавишь снов
   [⏳ Часы | d:open:4]
   [🔴 Планшет [Артём] | d:open:3]
   [➕ Устройство | d:add:1] [⬅️ В меню | m:main]
-~ (пустой ответ)
+~ Устройство «Телефон Пети» удалено
 + send #1 → чат tg 3000
 🗑 Профиль <a href="tg://user?id=1001">Вася</a> удалил у себя устройство «Телефон Пети», которое ты ему передал.
 Место освободилось: можно добавить ещё 3
@@ -841,16 +832,14 @@ https://t.me/test_bot?start=FTEST0000006
 > press x:main:0
 ~ (пустой ответ)
 = edit #1
-👋 <b>Вася</b>
-
-🟢 Сервер доступен
-<a href="https://t.me/test_bot?start=sub">💳 Подписка до 15.09.27 11:50 (UTC+5)</a>
-
-📊 Потребление: 0 ГБ (безлимит)
-📱 Устройства: 1 из 3
-  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
-  [📱 Устройства | m:devices] [➕ Устройство | d:add:0]
-  [💳 Подписка | m:info] [❓ Как подключить | h:root]
+<h3>👋 <b>Вася</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>📊 Потребление</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>📱 Устройства</td><td align="right"><tg-button type="callback_data" style="link" data="m:devices">1 из 3</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:gen_link">🔗 Ссылка</tg-button><tg-button type="callback_data" data="m:gen_qr">🔳 QR</tg-button><tg-button type="callback_data" data="m:gen_file">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [💳 Подписка | m:info] [📱 | m:devices]
 
 ### cl.add.cancel.devices — ➕ из списка, «✖️ Отмена» — список
 > press x:devices:0

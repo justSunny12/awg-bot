@@ -91,11 +91,12 @@ async def on_yes(cb: CallbackQuery, callback_data: DelDeviceCB, state: FSMContex
         return
     await state.clear()
     place = show.origin(cb)[1]
-    free = opened.get(FREE)
+    left = opened.get(FREE)
+    name, free = str(opened.get(NAME) or ""), None if left is None else int(left)
     # вход прочитан до удаления: главная гостя по нему читала бы условия владельца, которые ему уже не открыты
     who = dataclasses.replace(who, held=[h for h in who.held if int(h.device) != n])
     await outcome.done_here(cb, db, lambda: listing.parts(link, who, place, keep_empty=False), data,
-                            note=words.removed(str(opened.get(NAME) or ""), None if free is None else int(free)),
+                            toast=words.removed_toast(name, free), note=words.removed(name, free),
                             state=state, who=who, link=link)
 
 

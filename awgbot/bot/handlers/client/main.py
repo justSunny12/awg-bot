@@ -25,27 +25,13 @@ from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Sub
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Usage
-from awgbot.bot import lists
 from awgbot.bot.agent import Link
 from awgbot.bot.keyboards import client as kb
+from awgbot.bot.keyboards.bar import bar
 from awgbot.bot.middleware import CLIENT
-from awgbot.bot.roles import MAIN
 from awgbot.proto.errors import RemoteError
-from awgbot.render import links
 from awgbot.render.clock import Clock
 from awgbot.render.panel import client as words
-from awgbot.render.screen import head
-
-
-async def _held_list(ref: int, key: str, chat: int, *, who: Who, link: Link, **_: Any) -> lists.View | None:
-    if ref or key:
-        return None
-    held = await link.of(devices_api.Api, "devices").held(who.holder) if who.holder is not None else []
-    return lists.View(words.HELD_DEVICES, [words.held_row(row.device.name, row.owner.name) for row in held],
-                      empty=head(words.HELD_DEVICES) + "\n\n" + words.HELD_EMPTY)
-
-
-lists.register(lists.Kind(links.HELD, MAIN.name, (CLIENT,), _held_list))
 
 
 def rf_state(subject: Subject) -> words.Rf:
@@ -68,7 +54,17 @@ def closed_by(closure: Closure, sub: Sub) -> words.Closed:
     return "paused" if sub.pause is not None else ""
 
 
-async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> tuple[str, InlineKeyboardMarkup]:
+def ending(sub: Sub) -> words.Ending:
+    """О чём подписка просит сказать на главной: идёт пауза (её срок заморожен — «истекает» было бы неправдой),
+    истекла, скоро кончится; иначе — ни о чём."""
+    if sub.pause is not None:
+        return "paused" if sub.pause.mode == "user" else "halted"
+    if sub.status == "expired":
+        return "expired"
+    return "expiring" if sub.warned and sub.end_shown is not None else ""
+
+
+async def render(*, who: Who, link: Link, clock: Clock, **_: Any) -> tuple[str, InlineKeyboardMarkup]:
     """(текст, клавиатура) главной пользователя."""
     profile = who.profile
     assert profile is not None                    # слово маршрута `client` — только у участника со своим профилем
@@ -91,24 +87,25 @@ async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> 
     subject: Subject = got[4]
     alive: Alive = got[5]
     held: list[Held] = got[6] if who.holder is not None else []
-    username = port.identity().username or ""
     rf = rf_state(subject)
-    expired = sub.status == "expired"
-    subscription = words.subscription_line(clock, username, paused=sub.pause is not None, expired=expired,
-                                           end=sub.end_shown, warned=sub.warned)
     access = words.access_line(clock, closed_by(closure, sub), resets_at=usage.resets_at,
                                pause_until=None if sub.pause is None else sub.pause.until)
-    traffic = words.traffic_line(usage.month.rx + usage.month.tx, usage.limit, usage.bonus)
-    held_n = len(held)
-    held_owners_n = len({row.owner.profile for row in held})
-    held_owner = held[0].owner.name if held_owners_n == 1 else None
-    tail = words.held_tail(held_n, held_owner, username)
     # «не мерили» — ещё не «лежит»: красная строка только по замеру
-    text = words.main_text(who.name, words.server_line(alive.ok is not False, rf), subscription, access, traffic,
-                           words.devices_short(seat.used, seat.limit, tail))
-    markup = kb.client_main(has_devices=seat.used > 0 or bool(held), rf_visible=bool(rf), expired=expired,
-                            profile=profile, can_add=seat.free)
-    return text, markup
+    rows = [words.server_fact(alive.ok is not False)]
+    if rf:
+        rows.append(words.rf_fact(rf, "" if sub.status == "expired" else kb.rf_tune(profile)))
+    rows.append(words.traffic_fact(usage.month.rx + usage.month.tx, usage.limit, usage.bonus))
+    some = seat.used > 0 or bool(held)
+    owners = {row.owner.profile: row.owner.name for row in held}
+    count = words.devices_count(seat.used, seat.limit, len(held), next(iter(owners.values())) if len(owners) == 1 else None)
+    rows.append((words.DEVICES, kb.devices_door(count) if some else words.no_devices(seat.limit)))
+    pause = sub.pause
+    text = words.main_page(who.name, access, rows, words.ending_fold(
+        clock, ending(sub), end=sub.end_shown, balance=int(sub.pause_balance), until=None if pause is None else pause.until,
+        frozen_s=0 if pause is None else int(pause.frozen_s)), kb.main_row(has_devices=some, can_add=seat.free))
+    under = bar(CLIENT, "home", gateways=False, at_root=True)
+    assert under is not None
+    return text, under
 
 
-__all__ = ["closed_by", "render", "rf_state"]
+__all__ = ["closed_by", "ending", "render", "rf_state"]

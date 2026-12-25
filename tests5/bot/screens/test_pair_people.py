@@ -88,4 +88,5 @@ async def test_short_of_the_streak_the_access_is_not_yet_working(tmp_path, monke
     зонды прошли."""
     block = await _main(tmp_path, monkeypatch, sockdir, CASES[0], UP_STREAK - 1)
     seen = catalog.load("client")["cl.main.rf"][1]
-    assert block != seen and f"{client_words.RF_NAME} 🟢" not in block
+    working = client_words.rf_fact("up", "")[1]
+    assert block != seen and working in seen and working not in block

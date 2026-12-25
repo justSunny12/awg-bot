@@ -4,6 +4,8 @@
 "danger"])` или готовая кнопка `btn` (ссылка, копирование); хвосты `back` и `to_menu`, сетка
 `grid`. `InlineKeyboardBuilder` в коде экранов не используется: раскладку видно в одном выражении.
 
+Кнопки в тексте богатого экрана — `word` (слово в строке) и `row` (ряд): те же подписи и данные, но частью тела.
+
 Подписи — из `render.chat`, атомы текста экрана — из `render.textfmt` (обработчики берут их прямо,
 отсюда они не переэкспортируются).
 """
@@ -15,6 +17,7 @@ from aiogram.filters.callback_data import CallbackData
 from aiogram.types import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
 
 from awgbot.render import chat
+from awgbot.render.textfmt import rich
 
 # данные кнопки: упакованная строка или объект данных кнопки
 Cb = str | CallbackData
@@ -71,6 +74,22 @@ def rows(*spec: Row) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=out)
 
 
+def word(text: str, cb: Cb) -> str:
+    """Слово-кнопка в тексте богатого экрана."""
+    return rich.word(text, cb if isinstance(cb, str) else cb.pack())
+
+
+def row(*buttons: tuple[str, Cb] | tuple[str, Cb, rich.Style] | None) -> str:
+    """Ряд кнопок в тексте богатого экрана; стиль — третьим (`danger`, `primary`), None — пропуск. Кнопок нет — ряда
+    нет."""
+    out = []
+    for b in buttons:
+        if b is not None:
+            text, cb, *style = b
+            out.append(rich.button(text, cb if isinstance(cb, str) else cb.pack(), *style))
+    return rich.row(*out)
+
+
 def grid(buttons: Sequence[T | None], per: int) -> list[list[T]]:
     """Плоский список кнопок — рядами по per (None пропускаются)."""
     present = [b for b in buttons if b is not None]
@@ -102,4 +121,4 @@ def paged(items: Iterable[T], page: int | None, *, static: int, screen: str, ref
     return out
 
 
-__all__ = ["Cb", "Button", "Row", "btn", "rows", "grid", "back", "to_menu", "paged"]
+__all__ = ["Cb", "Button", "Row", "back", "btn", "grid", "paged", "row", "rows", "to_menu", "word"]

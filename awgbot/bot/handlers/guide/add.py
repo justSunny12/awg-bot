@@ -69,16 +69,16 @@ async def on_name(message: Message, state: FSMContext, who: Who, db: Db, link: L
     if called is None:
         return
     made: Device | None = None
-    note = ""
+    refused = ""
     async with dialog.acting(state, ADD, profile) as opened:
         within = int((await link.of(traffic_api.Api, "traffic").month(profile)).limit)
         try:
             made = await add.add(link, profile, called)
         except RemoteError as e:
-            note = await add.refusal(link, profile, e)
+            refused = await add.refusal(link, profile, e)
     await state.clear()
     if made is None:
-        await show.back_to_context(message, db, {}, note=note, state=state, **ctx)
+        await show.back_to_context(message, db, {}, fail=refused, state=state, **ctx)
         return
     if message.bot is None:
         raise RuntimeError("message is not bound to a bot")
