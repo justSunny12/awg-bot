@@ -498,6 +498,9 @@
 <p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Переезд</b></p>
 <p>Меняется: подсеть <code>10.8.1.0/24</code> → <code>10.9.1.0/24</code></p>
 <table compact striped>
+<tr><td>🛰 Шлюзы</td><td align="right">0 из 1</td></tr>
+</table>
+<table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:mig:2">⏳ Администратор</tg-button></td><td align="right">📱 0 из 1</td></tr>
 <tr><td><tg-button type="callback_data" style="link" data="c:mig:3">🟢 Ксюша</tg-button></td><td align="right">📱 1 из 1</td></tr>
 </table>
@@ -510,6 +513,9 @@
 + send #2
 <p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Переезд</b></p>
 <p>Меняется: подсеть <code>10.8.1.0/24</code> → <code>10.9.1.0/24</code></p>
+<table compact striped>
+<tr><td>🛰 Шлюзы</td><td align="right">0 из 1</td></tr>
+</table>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:mig:2">⏳ Администратор</tg-button></td><td align="right">📱 0 из 1</td></tr>
 <tr><td><tg-button type="callback_data" style="link" data="c:mig:3">🟢 Ксюша</tg-button></td><td align="right">📱 1 из 1</td></tr>

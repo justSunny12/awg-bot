@@ -235,8 +235,8 @@ def _member(device: int, profile: int, moved: bool, *, gateway: bool = False) ->
 
 
 async def test_the_overview_puts_the_lagging_first_counts_the_admin_and_not_the_gateways(sockdir, monkeypatch):
-    """Профиль администратора — на своём месте по остатку (при равенстве — по имени); шлюз в счёт не идёт: у
-    администратора 0 из 1, профиль с одним шлюзом в составе записи не получает."""
+    """Профиль администратора — на своём месте по остатку (при равенстве — по имени); шлюзы — своей
+    строкой: у администратора 0 из 1, профиль с одним шлюзом в составе строки не получает."""
     monkeypatch.setattr(paging, "_pages", {})
     members = [_member(1, ADM, False), _member(7, ADM, True, gateway=True), _member(2, 3, True), _member(3, 4, False),
                _member(4, 4, False), _member(5, 5, True), _member(6, 5, False), _member(8, 6, False, gateway=True)]
@@ -247,11 +247,11 @@ async def test_the_overview_puts_the_lagging_first_counts_the_admin_and_not_the_
         await _restart(s)
         html = await _press(s, _dp(s), Menu(action="migration").pack())
         assert _doors(html, "c:mig") == ["4", "2", "5", "3"]
-        assert _rows(html) == [[terms.moving(name, moved=done == total), migration_words.devices(done, total)]
+        assert _rows(html) == [[migration_words.GATEWAYS, terms.progress(1, 2)]] + [[terms.moving(name, moved=done == total), migration_words.devices(done, total)]
                                for name, done, total in (("P004", 0, 2), ("P002", 0, 1), ("P005", 1, 2), ("P003", 1, 1))]
 
 
-async def test_only_gateways_in_the_move_is_nobody_to_move(sockdir, monkeypatch):
+async def test_only_gateways_in_the_move_are_said_and_not_nobody(sockdir, monkeypatch):
     monkeypatch.setattr(paging, "_pages", {})
     async with entry(sockdir, admin(UID)) as s:
         _people(s, [_profile(ADM, admin_=True)])
@@ -260,7 +260,7 @@ async def test_only_gateways_in_the_move_is_nobody_to_move(sockdir, monkeypatch)
             "members", [_member(7, ADM, False, gateway=True)])
         await _restart(s)
         html = await _press(s, _dp(s), Menu(action="migration").pack())
-        assert migration_words.EMPTY in html and "<table" not in html
+        assert migration_words.EMPTY not in html and _rows(html) == [[migration_words.GATEWAYS, terms.progress(0, 1)]]
 
 
 async def test_nobody_in_the_move_is_said(sockdir, monkeypatch):
@@ -274,10 +274,11 @@ async def test_nobody_in_the_move_is_said(sockdir, monkeypatch):
         assert migration_words.EMPTY in html and "<table" not in html
 
 
-def test_the_longest_overview_without_pages_fits_the_screen():
+@pytest.mark.parametrize("gateways", [(0, 0), (1, 2)])
+def test_the_longest_overview_without_pages_fits_the_screen(gateways):
     changes = migration_words.params((51820, 51821), ("192.168.101.0/24", "192.168.102.0/24"), (1, 2))
-    rows = [(terms.moving("Администратор", moved=False), migration_words.devices(10, 12))] * paging.WHOLE
-    html = migration_words.page(steps("admin"), changes, rows, "", at=(0, 1))
+    rows = [(terms.moving("Администратор", moved=False), migration_words.devices(10, 12))] * (paging.WHOLE - bool(gateways[1]))
+    html = migration_words.page(steps("admin"), changes, gateways, rows, "", at=(0, 1))
     assert view.host_problems(view.tree(html).nodes) == []
 
 
@@ -314,6 +315,19 @@ async def test_the_host_refusing_the_window_parameters_drops_only_them(sockdir, 
         html = await _press(s, _dp(s), Menu(action="migration").pack())
         assert _doors(html, "c:mig") == ["3", "4"]
         assert (migration_words.params((51820, 51821), None, None) in html) is (case is None)
+
+
+async def test_another_refusal_of_the_window_parameters_is_said_and_shows_no_screen(sockdir, monkeypatch):
+    monkeypatch.setattr(paging, "_pages", {})
+    async with entry(sockdir, admin(UID)) as s:
+        _people(s, [_profile(3)])
+        s.agent.module("migration", _narrow(migration_api.Api, "state", "members")).answer(
+            "state", MigrationState(stage="running", window="awg1")).answer("members", [_member(1, 3, False)])
+        s.agent.module("peers", _narrow(peers_api.Api, "ifaces_strict")).refuse("ifaces_strict", "unavailable", {"why": "closed"})
+        await _restart(s)
+        await _dp(s).feed_update(s.bot, s.presses(UID, Menu(action="migration").pack(), mid=MID))
+        assert not [m for m in s.tg.sent if m.__api_method__ == "editMessageText"]
+        assert [m.text for m in s.tg.sent if m.__api_method__ == "answerCallbackQuery"] == [errors.toast("agent")]
 
 
 async def test_a_member_device_gone_between_reads_has_no_row(sockdir, monkeypatch):

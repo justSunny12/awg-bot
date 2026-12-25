@@ -220,11 +220,21 @@ async def _stranger(message: Message, code: str, show_main: ShowMain, *, link: L
     if claimed.purpose == "holder" and claimed.target is not None:
         data["gate"].forget(data["actor"])
         # цель кода передачи — устройство: его имя приветствие и называет
-        device = await link.of(devices_api.Api, "devices").get(claimed.target)
-        await show.send_menu_to(bot, db, place, holder_words.greeting(device.name),
-                                help_kb.initial_kb(guest=True))
+        name = ""
+        try:
+            name = (await link.of(devices_api.Api, "devices").get(claimed.target)).name
+        except RemoteError as e:
+            # код принят: отказ чтения словами входа позвал бы предъявить его ещё раз
+            log.warning("code: accepted %s, device not read: %r", claimed.purpose, e)
+        await show.send_menu_to(bot, db, place, holder_words.greeting(name), help_kb.initial_kb(guest=True))
         return claimed
-    await _main_of(message, show_main, await _anew(link, data["gate"], data["actor"]), link=link, **data)
+    try:
+        now = await _anew(link, data["gate"], data["actor"])
+    except RemoteError as e:
+        log.warning("code: accepted %s, whoami refused: %r", claimed.purpose, e)
+        await message.answer(words.TAKEN)
+        return claimed
+    await _main_of(message, show_main, now, link=link, **data)
     return claimed
 
 

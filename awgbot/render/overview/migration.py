@@ -14,6 +14,7 @@ from awgbot.render.textfmt.base import plain_ip
 from awgbot.render.textfmt.fit import Step
 
 EMPTY: Final = "Переезжать некому"
+GATEWAYS: Final = "🛰 Шлюзы"
 
 
 def params(port: tuple[int, int] | None, subnet: tuple[str, str] | None, generation: tuple[int, int] | None) -> str:
@@ -34,10 +35,13 @@ def devices(done: int, total: int) -> str:
     return f"📱 {terms.progress(done, total)}"
 
 
-def page(steps: Sequence[Step], changes: str, rows: Iterable[tuple[str, str]], turns: str, *, at: tuple[int, int]) -> str:
-    """Экран; `changes` — `params`, пусто — строки нет."""
+def page(steps: Sequence[Step], changes: str, gateways: tuple[int, int], rows: Iterable[tuple[str, str]], turns: str, *,
+         at: tuple[int, int]) -> str:
+    """Экран; `changes` — `params`, пусто — строки нет; `gateways` — сколько шлюзов переехало из скольких: завершение ждёт
+    и их, а в счёт профилей они не идут. В составе шлюзов нет — строки нет."""
+    own = rich.facts([(GATEWAYS, terms.progress(*gateways))] if gateways[1] else [])
     return "".join([rich.path(*steps, Step(terms.MIGRATION), page=page_label(*at)), rich.para(f"Меняется: {changes}") if changes else "",
-                    rich.table(rows) or rich.para(EMPTY), turns])
+                    own, rich.table(rows) or ("" if own else rich.para(EMPTY)), turns])
 
 
-__all__ = ["EMPTY", "devices", "page", "params"]
+__all__ = ["EMPTY", "GATEWAYS", "devices", "page", "params"]

@@ -29,6 +29,7 @@ from awgbot.agent.users import model as users_model
 from awgbot.bot import errors, routers
 from awgbot.bot.handlers import code, home
 from awgbot.proto.errors import ApiError
+from awgbot.render.panel import holder as holder_words
 from awgbot.render.panel import start as words
 from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry, stranger, who
@@ -205,6 +206,30 @@ async def test_an_unknown_outcome_of_the_claim_of_a_stranger_is_said_so(sockdir,
         _now(s, stranger(UID), user() if became else stranger(UID))
         await _dp(s).feed_update(s.bot, s.says(UID, "/start CGOODCODE01"))
         assert _texts(s) == [errors.line(kind)] + (["main client"] if became else [])
+
+
+async def test_a_stranger_whose_code_is_taken_is_greeted_when_the_device_is_not_read(sockdir, mains, devices):
+    """Код принят: отказ чтения имени не выдаётся за отказ кода."""
+    async with entry(sockdir, stranger(UID)) as s:
+        s.identity.answer("claim", Claimed(purpose="holder", participant=UID, fresh=True, target=5, change=None, dropped=[]))
+        devices[0].reset("get").refuse("get", "timeout", {})
+        await _dp(s).feed_update(s.bot, s.says(UID, "/start FGOODCODE01"))
+        assert _texts(s) == [holder_words.greeting("")] and "«" not in holder_words.greeting("")
+
+
+async def test_a_stranger_who_became_the_admin_is_told_so_when_his_rights_are_not_read(sockdir, mains):
+    async with entry(sockdir, stranger(UID)) as s:
+        s.identity.answer("claim", Claimed(purpose="admin", participant=UID, fresh=True, target=None, change=None, dropped=[]))
+        seen = iter([stranger(UID)])
+
+        def whoami(*_: Any, **__: Any) -> Who:
+            got = next(seen, None)
+            if got is None:
+                raise ApiError("timeout", {})
+            return got
+        s.access.reset("whoami").answer_with("whoami", whoami)
+        await _dp(s).feed_update(s.bot, s.says(UID, "/start AGOODCODE01"))
+        assert _texts(s) == [words.TAKEN] and not mains
 
 
 async def test_an_accepted_code_without_a_new_answer_still_says_it_was_accepted(sockdir, mains, devices):

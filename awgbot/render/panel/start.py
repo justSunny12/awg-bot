@@ -27,6 +27,8 @@ OWN_DEVICE: Final = "ℹ️ Это приглашение на твоё же у�
 ADMIN: Final = ("Ты администратор — принимать чужие устройства незачем: все устройства "
                 "сервера и так под твоим управлением 🙂")
 OPENED: Final = "🎉 Доступ открыт"
+# код принят, а главную собрать не по чему: сервис не ответил, что теперь доступно
+TAKEN: Final = "✅ Код принят. Меню — по команде /start"
 
 
 def added(device: str, owner: str, held: int | None = None) -> str:
@@ -66,4 +68,4 @@ def other_donor(names: list[str], owner: str) -> str:
 
 
 __all__ = ["ACTIVATION_OK_HELP", "ADMIN", "ALREADY", "CODE_INVALID", "CODE_NO_ARG", "COLD_START", "OPENED", "OWN_DEVICE",
-           "TAKE_BLOCKED", "TAKE_WITHHELD", "added", "moved", "other_donor"]
+           "TAKEN", "TAKE_BLOCKED", "TAKE_WITHHELD", "added", "moved", "other_donor"]

@@ -3,8 +3,8 @@
 
 Состав и «переехало ли» — `migration.members` (одна запись на устройство: пара переезда — одно устройство); профили
 — по составу, профиль администратора тоже: его устройства ждут переезда наравне со всеми, и без его строки обзор
-расходился бы со счётом главной. Устройства шлюзов в счёт профиля не идут — главная (`migration.progress`) считает
-их отдельно; профиль, у которого в составе только шлюз, строки не получает. Профили, не переехавшие целиком, —
+расходился бы со счётом главной. Устройства шлюзов в счёт профиля не идут — у них своя строка над таблицей, как и
+главная (`migration.progress`) считает их отдельно; профиль, у которого в составе только шлюз, строки не получает. Профили, не переехавшие целиком, —
 сверху, по убыванию остатка, при равенстве — по имени; переехавшие — следом, по имени. Параметры окна — только когда второй
 интерфейс заведён: порт и подсеть двух интерфейсов (`peers.ifaces_strict`), поколение AWG (`migration.generation`).
 Оба чтения идут к службе хоста, а строка параметров — необязательная: служба хоста не ответила, занята или ответа нет
@@ -92,12 +92,14 @@ async def parts(link: Link, place: Place | None) -> tuple[str, InlineKeyboardMar
     # сортировка устойчивая: при равном остатке — порядок списка агента, по имени
     people.sort(key=lambda p: (counts[int(p.id)][0] == counts[int(p.id)][1],
                                counts[int(p.id)][0] - counts[int(p.id)][1]))
-    chunk, cur, pages = paging.cut(people, paging.page_of(place, kb.SCREEN))
+    gateways = [m.moved for m in got[1] if m.gateway]
+    # строка шлюзов занимает место одной строки таблицы
+    chunk, cur, pages = paging.cut(people, paging.page_of(place, kb.SCREEN), paging.WHOLE - bool(gateways))
     rows = []
     for p in chunk:
         done, total = counts[int(p.id)]
         rows.append((kb.door(int(p.id), terms.moving(common.name(p), moved=done == total)), words.devices(done, total)))
-    return words.page(steps(ADMIN), changes, rows, kb.turns(cur, pages), at=(cur, pages)), common.under(got[3])
+    return words.page(steps(ADMIN), changes, (sum(gateways), len(gateways)), rows, kb.turns(cur, pages), at=(cur, pages)), common.under(got[3])
 
 
 async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
