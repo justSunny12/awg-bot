@@ -26,7 +26,7 @@ from awgbot.bot import dialog, errors, links, outcome, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import DeviceCB, ReassignCB
 from awgbot.bot.devices import issue, read
-from awgbot.bot.handlers.admin.devices import card, common
+from awgbot.bot.handlers.admin.devices import common
 from awgbot.bot.keyboards.devices import transfer as kb
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -102,13 +102,13 @@ async def _move(cb: CallbackQuery, state: FSMContext, who: Who, db: Db, link: Li
         # поэтому диалог закрыт, а карточка прочитана заново — в ней видно, чьё устройство сейчас
         errors.note(e, unsure)
         await state.clear()
-        await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n, port), data, note=errors.line(unsure),
+        await outcome.done_here(cb, db, (common.CARD, n), data, fail=errors.said(unsure),
                                 state=state, who=who, link=link, clock=clock)
         return
     await state.clear()
     to = dict(opened.get(TO) or {}).get(str(p), "")
     note = words.moved(str(opened.get(TITLE) or ""), str(opened.get(FROM) or ""), str(to))
-    await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n, port), data, toast=words.MOVED, note=note,
+    await outcome.done_here(cb, db, (common.CARD, n), data, toast=words.MOVED, note=note,
                             state=state, who=who, link=link, clock=clock)
 
 

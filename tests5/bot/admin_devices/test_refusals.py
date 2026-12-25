@@ -2,7 +2,7 @@
 заведение) — экран-цель, прочитанный заново, с отказом (у заведения — слоем над ним), и диалог закрыт: повтор той же кнопкой или тем же вводом агента не
 зовёт. Отказ `busy` перезаписи (имя) оставляет диалог живым — повтор ввода проходит. Устройство удалили, пока экран
 висел, — всплывашка «устройства нет» у каждого действия. Предел выше предела профиля — отказ с нынешним пределом
-профиля из отказа: пресету — всплывашкой, вводу — переспросом под живым диалогом.
+профиля из отказа: пресету — всплывашкой, вводу — тем же слоем с причиной.
 
 Цена ошибки: перенос со слотом или новое устройство повтором после потерянного ответа; потерянный ввод после
 занятости агента; «внутренняя ошибка» вместо «устройства нет»; предел, записанный выше предела профиля.
@@ -19,10 +19,11 @@ from awgbot.agent.devices.model import NO_DEVICE
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.bot import dialog, errors, outcome
 from awgbot.bot.callbacks import AdminSelfCB, BlockCB, ClientCB, DelDeviceCB, DeviceCB, PresetCB, ReassignCB
+from awgbot.bot.devices import card
 from awgbot.bot.devices.read import GONE
-from awgbot.bot.handlers.admin.devices import card
 from awgbot.proto.errors import ApiError
 from awgbot.render.devices import creation
+from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import fail
 from tests5.bot.admin_devices._stand import (ADMIN, admin_on, bodies, device, dialog_of, press, say, shown, spy, toasts,
                                              usage)
@@ -47,7 +48,7 @@ async def test_a_move_with_unknown_outcome_shows_the_card_anew_and_closes_the_di
         button = ReassignCB(device_id=6, client_id=to, stage="slot_yes" if slot else "go")
         s.bot.tg.calls.clear()
         await press(s, button)
-        assert shown(s)[0].startswith(errors.line("timeout") + "\n\n"), shown(s)
+        assert toasts(s) == [errors.said("timeout")] and rich.HR not in bodies(s)[-1], "карточка прочитана заново"
         assert dialog.KEY not in await dialog_of(s)
         await press(s, button)
         assert seen.count("devices.move") == 1, "повтор не зовёт агента"
@@ -130,7 +131,7 @@ async def test_a_number_above_the_profile_asks_again_under_the_live_dialog(tmp_p
         await _capped(s)
         s.bot.tg.calls.clear()
         await say(s, "50")
-        assert fail(creation.over(30 * G)) in shown(s) and int((await usage(s, 3)).limit) == 0
+        assert bodies(s)[-1].partition(rich.HR)[2].startswith(rich.para(fail(creation.over(30 * G)))) and int((await usage(s, 3)).limit) == 0
         await say(s, "20")
         assert int((await usage(s, 3)).limit) == 20 * G
 
@@ -140,10 +141,13 @@ async def test_a_block_with_nothing_built_leaves_the_escaped_words_of_the_toast(
     async def nothing(*_: Any, **__: Any) -> None:
         return None
 
+    def broken(*_: Any) -> None:
+        raise RuntimeError
+
     async with admin_on(tmp_path, monkeypatch, sockdir) as s:
         await s.world.wire(ADMIN, devices_api.Api, "devices", "rename", 3, "Tom & <Jerry>")
         await press(s, _bl("menu_block", 3))
-        monkeypatch.setattr(card, "parts", nothing)
+        monkeypatch.setattr(card, "parts", broken)
         monkeypatch.setattr(outcome, "_main", nothing)
         s.bot.tg.calls.clear()
         await press(s, _bl("block", 3, "notified"))

@@ -23,151 +23,170 @@
 ### adm.dev.own — карточка своего устройства
 > press d:open:1
 = edit #1
-📱 <b>iPhone</b> · <code>10.8.1.2</code> · Администратор
-🟢 В сети
-📊 2,2 ГБ (↑2 ↓0,2)
-  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
-  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
-  [🔀 Передать | d:reassign:1] [🔒 Заблокировать | bl:dev:menu_block:1::-1]
-  [🗑 Удалить | dd:1:ask]
-  [⬅️ Назад | m:devices]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Мои устройства</tg-button> › <b>iPhone</b></p>
+<p>📱 <b>iPhone</b> 🟢 в сети</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.2</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">2,2 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:1">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:1">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:1">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:1">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:1">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:1::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:1:ask">🗑 Удалить</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.dev.client — карточка устройства профиля
 > press d:open:3
 = edit #1
-📱 <b>Телефон</b> · <code>10.8.1.4</code> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-🟢 В сети
-📊 3,6 ГБ (↑3 ↓0,6)
-  [🔗 Ссылка | d:gen_link:3] [🔳 QR | d:gen_qr:3] [📄 Файл | d:gen_file:3]
-  [✏️ Имя | d:edit_name:3] [✏️ Лимит трафика | d:edit_traffic:3]
-  [🔀 Передать | d:reassign:3] [🔒 Заблокировать | bl:dev:menu_block:3::-1]
-  [🗑 Удалить | dd:3:ask]
-  [⬅️ Назад | c:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p>📱 <b>Телефон</b> 🟢 в сети</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">3,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:3">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:3">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:3">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:3">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:3">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:3">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:3:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.dev.blocked — карточка заблокированного
 > press d:open:3
 = edit #1
-⛔ <b>Телефон</b> · <code>10.8.1.4</code> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-🟢 В сети
-📊 3,6 ГБ (↑3 ↓0,6)
-
-⛔ Заблокировано: администратором
-  [🔗 Ссылка | d:gen_link:3] [🔳 QR | d:gen_qr:3] [📄 Файл | d:gen_file:3]
-  [✏️ Имя | d:edit_name:3] [✏️ Лимит трафика | d:edit_traffic:3]
-  [🔀 Передать | d:reassign:3] [🔓 Разблокировать | bl:dev:menu_unblock:3::-1]
-  [🗑 Удалить | dd:3:ask]
-  [⬅️ Назад | c:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p>⛔ <b>Телефон</b> 🟢 в сети</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">3,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:3">лимит</tg-button></td></tr>
+<tr><td>⛔ Заблокировано</td><td align="right">администратором</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:3">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:3">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:3">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:3">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:3">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_unblock:3::-1">🔓 Разблокировать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" style="danger" data="dd:3:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.dev.alien — карточка пира без профиля
 > press d:open:6
 = edit #1
-❓ <b>app</b> · <code>10.8.1.70</code> · без профиля
-🔴 Не подключался
-📊 0 ГБ
-
-✳️ Добавлено не ботом — данных для подключения нет: удали и добавь заново
-  [✏️ Имя | d:edit_name:6] [✏️ Лимит трафика | d:edit_traffic:6]
-  [🔀 Передать | d:reassign:6] [🔒 Заблокировать | bl:dev:menu_block:6::-1]
-  [🗑 Удалить | dd:6:ask]
-  [⬅️ Назад | m:unassigned]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:unassigned">Без владельца</tg-button> › <b>app</b></p>
+<p>❓ <b>app</b> 🔴 не подключался</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.70</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">0 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:6">лимит</tg-button></td></tr>
+</table>
+<p>✳️ Добавлено не ботом — данных для подключения нет: удали и добавь заново</p>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:6">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:6">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:6::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:6:ask">🗑 Удалить</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.dev.friend_pending — карточка устройства с приглашением другу
 > press d:open:4
 = edit #1
-⏳ <b>Ноутбук</b> · <code>10.8.1.5</code> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-🔴 Не подключался
-📊 0,6 ГБ (↑0,5 ↓0,1)
-
-⏳ приглашение другу ждёт активации
-  [🔗 Ссылка | d:gen_link:4] [🔳 QR | d:gen_qr:4] [📄 Файл | d:gen_file:4]
-  [✏️ Имя | d:edit_name:4] [✏️ Лимит трафика | d:edit_traffic:4]
-  [🔀 Передать | d:reassign:4] [🔒 Заблокировать | bl:dev:menu_block:4::-1]
-  [🗑 Удалить | dd:4:ask]
-  [⬅️ Назад | c:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Ноутбук</b></p>
+<p>⏳ <b>Ноутбук</b> 🔴 не подключался</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.5</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">0,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:4">лимит</tg-button></td></tr>
+<tr><td>⏳ Приглашение другу</td><td align="right">ждёт активации</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:4">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:4">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:4">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:4">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:4">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:4::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:4:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.dev.connect_menu — старая «Данные для подключения» — карточка
 > press d:connect_menu:3
 = edit #1
-📱 <b>Телефон</b> · <code>10.8.1.4</code> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-🟢 В сети
-📊 3,6 ГБ (↑3 ↓0,6)
-  [🔗 Ссылка | d:gen_link:3] [🔳 QR | d:gen_qr:3] [📄 Файл | d:gen_file:3]
-  [✏️ Имя | d:edit_name:3] [✏️ Лимит трафика | d:edit_traffic:3]
-  [🔀 Передать | d:reassign:3] [🔒 Заблокировать | bl:dev:menu_block:3::-1]
-  [🗑 Удалить | dd:3:ask]
-  [⬅️ Назад | c:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p>📱 <b>Телефон</b> 🟢 в сети</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">3,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:3">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:3">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:3">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:3">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:3">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:3">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:3:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.dev.connect_menu.unmanaged — старая «Данные для подключения» у пира без ключа
 > press d:connect_menu:6
 = edit #1
-❓ <b>app</b> · <code>10.8.1.70</code> · без профиля
-🔴 Не подключался
-📊 0 ГБ
-
-✳️ Добавлено не ботом — данных для подключения нет: удали и добавь заново
-  [✏️ Имя | d:edit_name:6] [✏️ Лимит трафика | d:edit_traffic:6]
-  [🔀 Передать | d:reassign:6] [🔒 Заблокировать | bl:dev:menu_block:6::-1]
-  [🗑 Удалить | dd:6:ask]
-  [⬅️ Назад | m:unassigned]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:unassigned">Без владельца</tg-button> › <b>app</b></p>
+<p>❓ <b>app</b> 🔴 не подключался</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.70</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">0 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:6">лимит</tg-button></td></tr>
+</table>
+<p>✳️ Добавлено не ботом — данных для подключения нет: удали и добавь заново</p>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:6">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:6">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:6::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:6:ask">🗑 Удалить</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.dev.limit.profile — карточка: лимит профиля
 > press d:open:4
 = edit #1
-📱 <b>Ноутбук</b> · <code>10.8.1.5</code> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-🔴 Не подключался
-📊 0,6 из 100 ГБ (↑0,5 ↓0,1), лимит профиля
-  [🔗 Ссылка | d:gen_link:4] [🔳 QR | d:gen_qr:4] [📄 Файл | d:gen_file:4]
-  [✏️ Имя | d:edit_name:4] [✏️ Лимит трафика | d:edit_traffic:4]
-  [🔀 Передать | d:reassign:4] [🔒 Заблокировать | bl:dev:menu_block:4::-1]
-  [🗑 Удалить | dd:4:ask]
-  [⬅️ Назад | c:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Ноутбук</b></p>
+<p>📱 <b>Ноутбук</b> 🔴 не подключался</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.5</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">0,6 из 100 ГБ, лимит профиля · <tg-button type="callback_data" style="link" data="d:edit_traffic:4">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:4">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:4">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:4">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:4">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:4">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:4::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:4:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.dev.limit.own — карточка: свой лимит важнее профильного
 > press d:open:4
 = edit #1
-📱 <b>Ноутбук</b> · <code>10.8.1.5</code> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-🔴 Не подключался
-📊 0,6 из 50 ГБ (↑0,5 ↓0,1)
-  [🔗 Ссылка | d:gen_link:4] [🔳 QR | d:gen_qr:4] [📄 Файл | d:gen_file:4]
-  [✏️ Имя | d:edit_name:4] [✏️ Лимит трафика | d:edit_traffic:4]
-  [🔀 Передать | d:reassign:4] [🔒 Заблокировать | bl:dev:menu_block:4::-1]
-  [🗑 Удалить | dd:4:ask]
-  [⬅️ Назад | c:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Ноутбук</b></p>
+<p>📱 <b>Ноутбук</b> 🔴 не подключался</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.5</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">0,6 из 50 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:4">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:4">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:4">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:4">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:4">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:4">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:4::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:4:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.dev.rf.off.1 — строка РФ в карточке устройства: функция выключена, РФ разрешён, за месяц 0 ГБ
 > press d:open:1
 = edit #1
-📱 <b>Телефон</b> · <code>10.8.1.2</code> · <a href="https://t.me/test_bot?start=cl-3">Аня</a>
-🔴 Не подключался
-📊 2 ГБ (↑1 ↓1)
-  [🔗 Ссылка | d:gen_link:1] [🔳 QR | d:gen_qr:1] [📄 Файл | d:gen_file:1]
-  [✏️ Имя | d:edit_name:1] [✏️ Лимит трафика | d:edit_traffic:1]
-  [🔀 Передать | d:reassign:1] [🔒 Заблокировать | bl:dev:menu_block:1::-1]
-  [🗑 Удалить | dd:1:ask]
-  [⬅️ Назад | c:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Аня</tg-button> › <b>Телефон</b></p>
+<p>📱 <b>Телефон</b> 🔴 не подключался</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.2</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">2 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:1">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:1">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:1">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:1">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:1">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:1::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:1:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.link.dev — карточка устройства по ссылке
 > /start dev-3
 - delete #1
 = edit #2
-📱 <b>Телефон</b> · <code>10.8.1.4</code> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-🟢 В сети
-📊 3,6 ГБ (↑3 ↓0,6)
-  [🔗 Ссылка | d:gen_link:3] [🔳 QR | d:gen_qr:3] [📄 Файл | d:gen_file:3]
-  [✏️ Имя | d:edit_name:3] [✏️ Лимит трафика | d:edit_traffic:3]
-  [🔀 Передать | d:reassign:3] [🔒 Заблокировать | bl:dev:menu_block:3::-1]
-  [🗑 Удалить | dd:3:ask]
-  [⬅️ Назад | c:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p>📱 <b>Телефон</b> 🟢 в сети</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">3,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:3">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:3">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:3">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:3">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:3">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:3">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:3:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 
 ### adm.link.dev.missing — устройства нет — главная
 > /start dev-99
@@ -202,74 +221,93 @@
 ### adm.dev.name — имя устройства: приглашение
 > press d:edit_name:3
 = edit #1
-✏️ <b>Имя устройства</b> · сейчас «Телефон»
-
-Пришли новое имя
-  [✖️ Отмена | x:dev:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p>📱 <b>Телефон</b> 🟢 в сети</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">3,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:3">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:3">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:3">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:3">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:3">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:3">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:3:ask">🗑 Удалить</tg-button></tg-button-row>
+<hr>
+<p>✏️ <b>Имя устройства</b> · сейчас «Телефон»</p>
+<p>Пришли новое имя</p>
+<tg-button-row><tg-button type="callback_data" data="x:dev:3">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### adm.dev.name.done — имя устройства: итог
 > text «Телефон Ксюши»
 - delete #2
 = edit #1
-✅ Имя устройства: Телефон → Телефон Ксюши
-
-📱 <b>Телефон Ксюши</b> · <code>10.8.1.4</code> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-🟢 В сети
-📊 3,6 ГБ (↑3 ↓0,6)
-  [🔗 Ссылка | d:gen_link:3] [🔳 QR | d:gen_qr:3] [📄 Файл | d:gen_file:3]
-  [✏️ Имя | d:edit_name:3] [✏️ Лимит трафика | d:edit_traffic:3]
-  [🔀 Передать | d:reassign:3] [🔒 Заблокировать | bl:dev:menu_block:3::-1]
-  [🗑 Удалить | dd:3:ask]
-  [⬅️ Назад | c:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон Ксюши</b></p>
+<p>📱 <b>Телефон Ксюши</b> 🟢 в сети</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">3,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:3">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:3">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:3">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:3">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:3">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:3">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:3:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 
 ### adm.dev.limit — лимит устройства: пресеты
 > press d:edit_traffic:3
 = edit #1
-📊 <b>Лимит трафика</b> устройства «Телефон» · сейчас ∞
-  [10 ГБ | ps:devlimit:3:10] [50 ГБ | ps:devlimit:3:50] [100 ГБ | ps:devlimit:3:100]
-  [∞ Без лимита | ps:devlimit:3:0] [✏️ Другое | ps:devlimit:3:-1]
-  [⬅️ Назад | d:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p>📱 <b>Телефон</b> 🟢 в сети</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">3,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:3">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:3">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:3">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:3">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:3">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:3">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:3:ask">🗑 Удалить</tg-button></tg-button-row>
+<hr>
+<p>📊 <b>Лимит трафика</b> · сейчас ∞</p>
+<tg-button-row><tg-button type="callback_data" data="ps:devlimit:3:10">10 ГБ</tg-button><tg-button type="callback_data" data="ps:devlimit:3:50">50 ГБ</tg-button><tg-button type="callback_data" data="ps:devlimit:3:100">100 ГБ</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="ps:devlimit:3:0">∞ Без лимита</tg-button><tg-button type="callback_data" data="ps:devlimit:3:-1">✏️ Другое</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:dev:3">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### adm.dev.limit.preset — лимит пресетом
 > press ps:devlimit:3:50
 = edit #1
-✅ Лимит трафика: ∞ → 50 ГБ
-
-📱 <b>Телефон</b> · <code>10.8.1.4</code> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-🟢 В сети
-📊 3,6 из 50 ГБ (↑3 ↓0,6)
-  [🔗 Ссылка | d:gen_link:3] [🔳 QR | d:gen_qr:3] [📄 Файл | d:gen_file:3]
-  [✏️ Имя | d:edit_name:3] [✏️ Лимит трафика | d:edit_traffic:3]
-  [🔀 Передать | d:reassign:3] [🔒 Заблокировать | bl:dev:menu_block:3::-1]
-  [🗑 Удалить | dd:3:ask]
-  [⬅️ Назад | c:open:3]
-~ (пустой ответ)
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p>📱 <b>Телефон</b> 🟢 в сети</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">3,6 из 50 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:3">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:3">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:3">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:3">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:3">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:3">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:3:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
+~ Лимит трафика: ∞ → 50 ГБ
 
 ### adm.dev.limit.other — лимит: «✏️ Другое»
 > press ps:devlimit:3:-1
 = edit #1
-✏️ <b>Лимит трафика</b> устройства «Телефон» · сейчас ∞
-
-Пришли число ГБ; 0 — без лимита
-  [✖️ Отмена | x:dev:3]
+══ над слоем: Главная › Профили › Ксюша › Телефон
+<p>✏️ <b>Лимит трафика</b> · сейчас ∞</p>
+<p>Пришли число ГБ; 0 — без лимита</p>
+<tg-button-row><tg-button type="callback_data" data="x:dev:3">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### adm.dev.limit.other.done — лимит своим числом
 > text «30»
 - delete #2
 = edit #1
-✅ Лимит трафика: ∞ → 30 ГБ
-
-📱 <b>Телефон</b> · <code>10.8.1.4</code> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-🟢 В сети
-📊 3,6 из 30 ГБ (↑3 ↓0,6)
-  [🔗 Ссылка | d:gen_link:3] [🔳 QR | d:gen_qr:3] [📄 Файл | d:gen_file:3]
-  [✏️ Имя | d:edit_name:3] [✏️ Лимит трафика | d:edit_traffic:3]
-  [🔀 Передать | d:reassign:3] [🔒 Заблокировать | bl:dev:menu_block:3::-1]
-  [🗑 Удалить | dd:3:ask]
-  [⬅️ Назад | c:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p>📱 <b>Телефон</b> 🟢 в сети</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right"><mark>3,6 из 30 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:3">лимит</tg-button></mark></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:3">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:3">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:3">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:3">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:3">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:3:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 
 ### adm.dev.reassign — перенос: в какой профиль
 > press d:reassign:6
@@ -285,17 +323,16 @@
 ### adm.dev.reassign.go — перенос в профиль со свободным местом
 > press ra:6:3:go
 = edit #1
-✅ Устройство «app» перенесено: без профиля → <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-
-📱 <b>app</b> · <code>10.8.1.70</code> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-🔴 Не подключался
-📊 0 ГБ
-
-✳️ Добавлено не ботом — данных для подключения нет: удали и добавь заново
-  [✏️ Имя | d:edit_name:6] [✏️ Лимит трафика | d:edit_traffic:6]
-  [🔀 Передать | d:reassign:6] [🔒 Заблокировать | bl:dev:menu_block:6::-1]
-  [🗑 Удалить | dd:6:ask]
-  [⬅️ Назад | c:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>app</b></p>
+<p>📱 <b>app</b> 🔴 не подключался</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.70</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">0 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:6">лимит</tg-button></td></tr>
+</table>
+<p>✳️ Добавлено не ботом — данных для подключения нет: удали и добавь заново</p>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:6">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:6">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:6::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:6:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ Перенесено
 + send #1 → чат tg 2001
 Администратор добавил в твой профиль устройство «app».
@@ -312,17 +349,16 @@
 ### adm.dev.reassign.slot_yes — перенос со слотом
 > press ra:6:4:slot_yes
 = edit #1
-✅ Устройство «app» перенесено: без профиля → <a href="https://t.me/test_bot?start=cl-4">Боря</a>
-
-📱 <b>app</b> · <code>10.8.1.70</code> · <a href="https://t.me/test_bot?start=cl-4">Боря</a>
-🔴 Не подключался
-📊 0 ГБ
-
-✳️ Добавлено не ботом — данных для подключения нет: удали и добавь заново
-  [✏️ Имя | d:edit_name:6] [✏️ Лимит трафика | d:edit_traffic:6]
-  [🔀 Передать | d:reassign:6] [🔒 Заблокировать | bl:dev:menu_block:6::-1]
-  [🗑 Удалить | dd:6:ask]
-  [⬅️ Назад | c:open:4]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:4">Боря</tg-button> › <b>app</b></p>
+<p>📱 <b>app</b> 🔴 не подключался</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.70</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">0 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:6">лимит</tg-button></td></tr>
+</table>
+<p>✳️ Добавлено не ботом — данных для подключения нет: удали и добавь заново</p>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:6">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:6">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:6::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:6:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ Перенесено
 + send #1 → чат tg 2002
 Администратор добавил в твой профиль устройство «app» и увеличил лимит устройств.
@@ -342,16 +378,16 @@
 ### adm.dev.reassign.owned.go — перенос между профилями: оба ссылками
 > press ra:4:5:go
 = edit #1
-✅ Устройство «Ноутбук» перенесено: <a href="https://t.me/test_bot?start=cl-3">Ксюша</a> → <a href="https://t.me/test_bot?start=cl-5">Петя</a>
-
-📱 <b>Ноутбук</b> · <code>10.8.1.5</code> · <a href="https://t.me/test_bot?start=cl-5">Петя</a>
-🔴 Не подключался
-📊 0,6 ГБ (↑0,5 ↓0,1)
-  [🔗 Ссылка | d:gen_link:4] [🔳 QR | d:gen_qr:4] [📄 Файл | d:gen_file:4]
-  [✏️ Имя | d:edit_name:4] [✏️ Лимит трафика | d:edit_traffic:4]
-  [🔀 Передать | d:reassign:4] [🔒 Заблокировать | bl:dev:menu_block:4::-1]
-  [🗑 Удалить | dd:4:ask]
-  [⬅️ Назад | c:open:5]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:5">Петя</tg-button> › <b>Ноутбук</b></p>
+<p>📱 <b>Ноутбук</b> 🔴 не подключался</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.5</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">0,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:4">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:4">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:4">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:4">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:4">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:4">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:4::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:4:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ Перенесено
 + send #1 → чат tg 2001
 Администратор перенёс устройство «Ноутбук» из твоего профиля в другой.
@@ -377,16 +413,18 @@
 ### adm.dev.block.do — блок с уведомлением
 > press bl:dev:block:3:notified:-1
 = edit #1
-⛔ <b>Телефон</b> · <code>10.8.1.4</code> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-🟢 В сети
-📊 3,6 ГБ (↑3 ↓0,6)
-
-⛔ Заблокировано: администратором
-  [🔗 Ссылка | d:gen_link:3] [🔳 QR | d:gen_qr:3] [📄 Файл | d:gen_file:3]
-  [✏️ Имя | d:edit_name:3] [✏️ Лимит трафика | d:edit_traffic:3]
-  [🔀 Передать | d:reassign:3] [🔓 Разблокировать | bl:dev:menu_unblock:3::-1]
-  [🗑 Удалить | dd:3:ask]
-  [⬅️ Назад | c:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p>⛔ <b>Телефон</b> 🟢 в сети</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">3,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:3">лимит</tg-button></td></tr>
+<tr><td>⛔ Заблокировано</td><td align="right">администратором</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:3">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:3">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:3">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:3">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:3">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_unblock:3::-1">🔓 Разблокировать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" style="danger" data="dd:3:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ 🔒 Устройство «Телефон» (Ксюша) заблокировано
 + send #1 → чат tg 2001
 🔒 Устройство «Телефон» заблокировано администратором
@@ -395,29 +433,33 @@
 ### adm.dev.block.silent — тихий блок устройства
 > press bl:dev:block:3:silent:-1
 = edit #1
-⛔ <b>Телефон</b> · <code>10.8.1.4</code> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-🟢 В сети
-📊 3,6 ГБ (↑3 ↓0,6)
-
-⛔ Заблокировано: администратором · без уведомления
-  [🔗 Ссылка | d:gen_link:3] [🔳 QR | d:gen_qr:3] [📄 Файл | d:gen_file:3]
-  [✏️ Имя | d:edit_name:3] [✏️ Лимит трафика | d:edit_traffic:3]
-  [🔀 Передать | d:reassign:3] [🔓 Разблокировать | bl:dev:menu_unblock:3::-1]
-  [🗑 Удалить | dd:3:ask]
-  [⬅️ Назад | c:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p>⛔ <b>Телефон</b> 🟢 в сети</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">3,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:3">лимит</tg-button></td></tr>
+<tr><td>⛔ Заблокировано</td><td align="right">администратором · без уведомления</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:3">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:3">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:3">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:3">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:3">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_unblock:3::-1">🔓 Разблокировать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" style="danger" data="dd:3:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ 🔒 Устройство «Телефон» (Ксюша) заблокировано без уведомления
 
 ### adm.dev.unblock — разблок одной причины — сразу
 > press bl:dev:menu_unblock:3::-1
 = edit #1
-📱 <b>Телефон</b> · <code>10.8.1.4</code> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-🟢 В сети
-📊 3,6 ГБ (↑3 ↓0,6)
-  [🔗 Ссылка | d:gen_link:3] [🔳 QR | d:gen_qr:3] [📄 Файл | d:gen_file:3]
-  [✏️ Имя | d:edit_name:3] [✏️ Лимит трафика | d:edit_traffic:3]
-  [🔀 Передать | d:reassign:3] [🔒 Заблокировать | bl:dev:menu_block:3::-1]
-  [🗑 Удалить | dd:3:ask]
-  [⬅️ Назад | c:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p>📱 <b>Телефон</b> 🟢 в сети</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">3,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:3">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:3">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:3">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:3">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:3">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:3">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:3:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ 🔓 Устройство «Телефон» (Ксюша) разблокировано
 + send #1 → чат tg 2001
 🔓 Устройство «Телефон» разблокировано
@@ -558,14 +600,16 @@ VPN на устройстве перестанет работать; добав�
 ### adm.dev.limit.zero — карточка устройства: ноль при своём лимите
 > press d:open:7
 = edit #1
-📱 <b>Часы</b> · <code>10.8.1.7</code> · <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-🔴 Не подключался
-📊 0 из 50 ГБ
-  [🔗 Ссылка | d:gen_link:7] [🔳 QR | d:gen_qr:7] [📄 Файл | d:gen_file:7]
-  [✏️ Имя | d:edit_name:7] [✏️ Лимит трафика | d:edit_traffic:7]
-  [🔀 Передать | d:reassign:7] [🔒 Заблокировать | bl:dev:menu_block:7::-1]
-  [🗑 Удалить | dd:7:ask]
-  [⬅️ Назад | c:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Часы</b></p>
+<p>📱 <b>Часы</b> 🔴 не подключался</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.7</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">0 из 50 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:7">лимит</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="d:gen_link:7">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:7">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:7">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="d:edit_name:7">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:7">🔀 Передать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:7::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:7:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.cl.add_device.race — устройство профилю: слот заняли, пока вводилось имя

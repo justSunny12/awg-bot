@@ -24,7 +24,7 @@ from awgbot.agent.traffic.model import DeviceUsage
 from awgbot.bot import dialog, errors, outcome, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import DeviceCB, PresetCB
-from awgbot.bot.devices import add, issue, read
+from awgbot.bot.devices import add, issue, limit, read
 from awgbot.bot.handlers.client.devices import card, common
 from awgbot.bot.inputs import GB, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards import presets
@@ -140,7 +140,7 @@ async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContex
         u: DeviceUsage = await traffic.of_device(n)
         await traffic.limit_device_put(n, Bytes(val * GB))
     except RemoteError as e:
-        over = common.over(e)
+        over = limit.over(e)
         if over is None:
             await read.refused(cb, e, common.REFUSED)
         else:
@@ -170,7 +170,7 @@ async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link:
         async with dialog.acting(state, KIND_LIMIT, n) as opened:
             await link.of(traffic_api.Api, "traffic").limit_device_put(n, Bytes(gb * GB))
     except RemoteError as e:
-        cap = common.cap(e)
+        cap = limit.cap(e)
         if cap is not None:                                # предел профиля понизили, пока вводили
             await state.update_data({CAP: cap})
             await again(creation.over(cap), cap)

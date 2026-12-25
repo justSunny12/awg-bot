@@ -1,13 +1,11 @@
-"""Кнопки карточки устройства: у пользователя и гостя — ряды и слова в тексте (своё, своё переданное, от друга), у
-администратора — клавиатура.
+"""Кнопки карточки устройства в тексте экрана: ряды и слова у своих строк — своё, своё переданное, от друга и у
+администратора.
 
 Кнопки, которыми карточка правит устройство, — те же данные, что в 4.2.x: кнопки уже показанных карточек остаются
 рабочими. Ряд выдачи у пользователя и гостя свой — его даёт раздел."""
 from __future__ import annotations
 
 from typing import Sequence
-
-from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import ui
 from awgbot.bot.callbacks import BlockCB, DelDeviceCB, DeviceCB
@@ -65,13 +63,17 @@ def held(device: int, gen: Sequence[Pair], *, unblock: bool) -> str:
     return ui.row(*gen) + ui.row(_block(device, unblock), (*_delete(device), "danger"))
 
 
-def admin_kb(device: int, *, gen: bool, unblock: bool, back: ui.Cb) -> InlineKeyboardMarkup:
-    """Карточка администратора: ряд выдачи (`gen` — ключ у сервера есть), правка, перенос и блокировка или её снятие
-    (`unblock` — стоит ручная причина), удаление, «⬅️ Назад» — туда, откуда устройство видно."""
-    return ui.rows(issue.device_row(device) if gen else None,
-                   [_name(device), (words.TRAFFIC, DeviceCB(action="edit_traffic", device_id=device))],
-                   [(words.MOVE, DeviceCB(action="reassign", device_id=device)), _block(device, unblock)],
-                   _delete(device), ui.back(back))
+def door(device: int) -> DeviceCB:
+    """Карточка — шаг пути у экранов под ней."""
+    return DeviceCB(action="open", device_id=device)
 
 
-__all__ = ["again", "admin_kb", "held", "lent", "own", "switch", "tune"]
+def admin(device: int, *, gen: bool, unblock: bool) -> str:
+    """У администратора: выдача (`gen` — ключ у сервера есть), имя и передача в другой профиль, блокировка или её снятие
+    (`unblock` — стоит ручная причина), удаление."""
+    return ((ui.row(*issue.device_row(device)) if gen else "")
+            + ui.row(_name(device), (words.MOVE, DeviceCB(action="reassign", device_id=device)))
+            + ui.row(_block(device, unblock), (*_delete(device), "danger")))
+
+
+__all__ = ["admin", "again", "door", "held", "lent", "own", "switch", "tune"]

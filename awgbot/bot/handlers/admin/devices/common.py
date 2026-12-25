@@ -17,16 +17,13 @@ from awgbot.agent.access.model import Who
 from awgbot.agent.blocks.model import ManualDevice
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import GATEWAY, NO_DEVICE, Device, Parties
-from awgbot.agent.traffic.model import OVER_PROFILE
 from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import errors, links, reads, ui
+from awgbot.bot import links, reads
 from awgbot.bot.agent import Link
-from awgbot.bot.callbacks import ClientCB, Menu
 from awgbot.bot.devices.read import GONE
-from awgbot.proto.errors import RemoteError
 from awgbot.render import profile as profile_words
-from awgbot.render.devices import creation, terms
-from awgbot.render.textfmt.atoms import Toast, fail
+from awgbot.render.devices import terms
+from awgbot.render.textfmt.atoms import Toast
 from awgbot.render.textfmt.base import profile_link
 
 PROFILE_GONE: Final = {**GONE, NO_PROFILE: Toast.no_profile}   # заведение профилю и перенос
@@ -77,12 +74,6 @@ def owner_head(port: Any, who: Who, d: Device, parties: Parties) -> str:
     return owner_link(port, who, d, parties) or escape(profile_words.title(parties.owner.name, admin=True))
 
 
-def back_cb(who: Who, d: Device) -> ui.Cb:
-    """«⬅️ Назад» карточки — туда, откуда устройство видно."""
-    kind, ref = back_view(who, d)
-    return ClientCB(action="open", client_id=ref) if kind == PROFILE else Menu(action=kind)
-
-
 def back_view(who: Who, d: Device) -> tuple[str, int]:
     """Вид реестра, откуда устройство видно: без профиля, свои устройства или карточка профиля-владельца."""
     if d.foreign:
@@ -96,10 +87,5 @@ async def sides(link: Link, n: int, *more: Any) -> list[Any]:
     return reads.batch_ok(await link.batch(devices.get.call(n), devices.parties.call(n), *more), NO_DEVICE)
 
 
-def over(e: RemoteError) -> str | None:
-    """«⚠️ Не больше … — лимита профиля» по отказу `over_profile`: предел — нынешний, из отказа."""
-    return fail(creation.over(int(str(e.data["limit"])))) if errors.why(e) == OVER_PROFILE else None
-
-
-__all__ = ["CARD", "DEVICE", "MANUAL", "MINE", "PROFILE", "PROFILE_GONE", "REFUSED", "UNASSIGNED", "back_cb", "back_of",
-           "back_view", "over", "owner_head", "owner_link", "owner_name", "sides", "theirs"]
+__all__ = ["CARD", "DEVICE", "MANUAL", "MINE", "PROFILE", "PROFILE_GONE", "REFUSED", "UNASSIGNED", "back_of",
+           "back_view", "owner_head", "owner_link", "owner_name", "sides", "theirs"]

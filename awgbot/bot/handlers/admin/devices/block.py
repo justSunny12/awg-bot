@@ -25,8 +25,8 @@ from awgbot.agent.devices.model import Device, Parties
 from awgbot.bot import dialog, outcome, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import BlockCB
-from awgbot.bot.devices import issue, read
-from awgbot.bot.handlers.admin.devices import card, common
+from awgbot.bot.devices import card, issue, read
+from awgbot.bot.handlers.admin.devices import common
 from awgbot.bot.keyboards import blocks as blocks_kb
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -63,7 +63,7 @@ async def on_menu_block(cb: CallbackQuery, callback_data: BlockCB, state: FSMCon
 
 async def _done(cb: CallbackQuery, db: Db, state: FSMContext, who: Who, link: Link, clock: Clock, port: Any, n: int,
                 toast: str, data: dict[str, Any]) -> None:
-    await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n, port), data, toast=toast,
+    await outcome.done_here(cb, db, (common.CARD, n), data, toast=toast,
                             trace=escape(toast, quote=False), state=state, who=who, link=link, clock=clock)
 
 
@@ -132,12 +132,10 @@ async def on_cancel(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext
                     clock: Clock, port: Any = None, **_: Any) -> None:
     """«✖️ Отмена» и «⬅️ Отмена»: диалог закрыт, карточка на месте."""
     await state.clear()
-    try:
-        shown = await card.parts(link, clock, who, callback_data.ref, port)
-    except RemoteError as e:
-        await read.refused(cb, e, read.GONE)
+    s = await card.pressed(cb, link, who, callback_data.ref)
+    if s is None:
         return
-    await show.edit(cb, db, *shown)
+    await show.edit(cb, db, *card.parts(clock, s))
     await cb.answer()
 
 

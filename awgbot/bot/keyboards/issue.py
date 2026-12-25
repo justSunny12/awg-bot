@@ -38,7 +38,7 @@ def menu_pairs() -> list[tuple[str, ui.Cb]]:
     return [(_LABELS[a], Menu(action=a)) for a in ACTIONS]
 
 
-def device_row(device: int) -> list[ui.Button]:
+def device_row(device: int) -> list[tuple[str, ui.Cb]]:
     """Ряд выдачи одного устройства."""
     return [(_LABELS[a], DeviceCB(action=a, device_id=device)) for a in ACTIONS]
 

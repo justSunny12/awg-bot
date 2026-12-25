@@ -45,7 +45,7 @@ def ident(fields: Mapping[str, Any], name: str) -> int:
 
 
 def _device(f: Mapping[str, Any]) -> list[Row]:
-    return [issue.device_row(ident(f, "device")), [(panel.HELP, HelpCB(platform="root"))]]
+    return [[*issue.device_row(ident(f, "device"))], [(panel.HELP, HelpCB(platform="root"))]]
 
 
 def _private_dns(_f: Mapping[str, Any]) -> list[Row]:

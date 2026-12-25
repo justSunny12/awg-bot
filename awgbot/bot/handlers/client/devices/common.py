@@ -22,8 +22,8 @@ from awgbot.agent.devices.model import BLOCKED, GATEWAY, NO_DEVICE, WITHHELD, De
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import Switch
 from awgbot.agent.traffic import api as traffic_api
-from awgbot.agent.traffic.model import OVER_PROFILE, DeviceUsage
-from awgbot.bot import errors, links, reads, show, ui
+from awgbot.agent.traffic.model import DeviceUsage
+from awgbot.bot import links, reads, show, ui
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import CancelCB, DeviceCB, FriendCB, Menu
 from awgbot.bot.devices import read
@@ -33,12 +33,9 @@ from awgbot.bot.keyboards.invite import invite_kb
 from awgbot.bot.middleware import CLIENT, INVITED
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
-from awgbot.proto.errors import RemoteError
 from awgbot.render import issue as issue_words
-from awgbot.render.devices import creation
 from awgbot.render.devices import invite as invite_words
 from awgbot.render.devices import terms
-from awgbot.render.textfmt.atoms import fail
 from awgbot.render.textfmt.fit import Step
 
 # виды реестра экранов
@@ -125,17 +122,6 @@ async def seen(link: Link, who: Who, n: int, *more: Any) -> Seen:
                 got[4:4 + len(more)])
 
 
-def cap(e: RemoteError) -> int | None:
-    """Предел профиля из отказа `over_profile` — нынешний; иной отказ — `None`."""
-    return int(str(e.data["limit"])) if errors.why(e) == OVER_PROFILE else None
-
-
-def over(e: RemoteError) -> str | None:
-    """«⚠️ Не больше … — лимита профиля» по отказу `over_profile`; иной отказ — `None`."""
-    limit = cap(e)
-    return None if limit is None else fail(creation.over(limit))
-
-
 async def invite(bot: Bot, db: Db, place: Place, port: Any, name: str, issued: Issued) -> None:
     """Приглашение другу на устройство `name` и пояснение с выходом под ним — под экраном, с которого передали: он
     остаётся живым меню и говорит, что приглашение ждёт."""
@@ -149,5 +135,5 @@ async def invite(bot: Bot, db: Db, place: Place, port: Any, name: str, issued: I
                      (invite_words.sent(name), ui.rows(ui.home(Menu(action="main")))))
 
 
-__all__ = ["CARD", "GONE", "LIST", "OWN_BLOCK", "REFUSED", "Seen", "UNSENT", "Whose", "cancel", "cap",
-           "gen", "gen_row", "guest", "home", "invite", "over", "seen", "steps", "under", "whose"]
+__all__ = ["CARD", "GONE", "LIST", "OWN_BLOCK", "REFUSED", "Seen", "UNSENT", "Whose", "cancel",
+           "gen", "gen_row", "guest", "home", "invite", "seen", "steps", "under", "whose"]

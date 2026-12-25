@@ -1,12 +1,11 @@
-"""limit.py — слова предела трафика устройства: у пользователя — слой выбора и слой своего числа (он же у нового
-устройства другу), у администратора — экран пресетов и приглашение прежним видом; переспрос и итог смены.
+"""limit.py — слова предела трафика устройства слоями: выбор и своё число (оно же у нового устройства другу; у
+администратора — с тем, что сейчас), переспрос и итог смены.
 
 Свой предел устройства 0 — нет своего: устройство живёт в пределе профиля, если он есть («как у профиля»), иначе без
-предела («∞»). Объёмы — `units.volume`, имена экранируются здесь.
+предела («∞»). Объёмы — `units.volume`.
 """
 from __future__ import annotations
 
-from html import escape
 from typing import Final
 
 from awgbot.render.textfmt import rich
@@ -15,34 +14,35 @@ from awgbot.render.units import volume
 AS_PROFILE: Final = "как у профиля"
 UNLIMITED: Final = "∞"
 BAD_NUMBER: Final = "Нужно целое число ГБ"
-_HEAD: Final = "📊 <b>Лимит трафика</b>"
-
-
-def _of(name: str) -> str:
-    return f"{_HEAD} устройства «{escape(name)}»"
-
-
-def screen(name: str, limit: int, profile_limit: int) -> str:
-    """«📊 Лимит трафика устройства «Телефон» · сейчас как у профиля · не больше 50 ГБ»."""
-    cap = f" · не больше {volume(profile_limit)}{' профиля' if limit else ''}" if profile_limit else ""
-    return f"{_of(name)} · сейчас {_now(limit, profile_limit)}{cap}"
 
 
 def _now(limit: int, profile_limit: int) -> str:
     return volume(limit) if limit else AS_PROFILE if profile_limit else UNLIMITED
 
 
+def _said(limit: int, profile_limit: int) -> str:
+    cap = f", не больше {volume(profile_limit)}" if profile_limit else ""
+    return f"<b>Лимит трафика</b> · сейчас {_now(limit, profile_limit)}{cap}"
+
+
 def pick(limit: int, profile_limit: int) -> str:
     """Слой выбора: «📊 Лимит трафика · сейчас как у профиля, не больше 50 ГБ»."""
-    cap = f", не больше {volume(profile_limit)}" if profile_limit else ""
-    return rich.para(f"{_HEAD} · сейчас {_now(limit, profile_limit)}{cap}")
+    return rich.para(f"📊 {_said(limit, profile_limit)}")
+
+
+def _send(profile_limit: int) -> str:
+    return rich.para(f"Пришли число ГБ; 0 — {AS_PROFILE if profile_limit else 'без лимита'}")
 
 
 def number(profile_limit: int) -> tuple[str, ...]:
     """Слой ввода своего числа ГБ; 0 — без своего предела."""
     cap = f" · не больше {volume(profile_limit)} (лимит профиля)" if profile_limit else ""
-    return (rich.para(f"✏️ <b>Лимит трафика</b>{cap}"),
-            rich.para(f"Пришли число ГБ; 0 — {AS_PROFILE if profile_limit else 'без лимита'}"))
+    return rich.para(f"✏️ <b>Лимит трафика</b>{cap}"), _send(profile_limit)
+
+
+def number_now(limit: int, profile_limit: int) -> tuple[str, ...]:
+    """То же у администратора: и что сейчас."""
+    return rich.para(f"✏️ {_said(limit, profile_limit)}"), _send(profile_limit)
 
 
 def changed_toast(old: int, new: int, profile_limit: int) -> str:
@@ -50,24 +50,4 @@ def changed_toast(old: int, new: int, profile_limit: int) -> str:
     return f"Лимит трафика: {_now(old, profile_limit)} → {_now(new, profile_limit)}"
 
 
-def _value(limit: int, profile_limit: int, *, new: bool) -> str:
-    if limit:
-        return volume(limit)
-    return f"{UNLIMITED} (не более {volume(profile_limit)} — лимит профиля)" if new and profile_limit else UNLIMITED
-
-
-def changed(old: int, new: int, profile_limit: int) -> str:
-    """«✅ Лимит трафика: ∞ → 10 ГБ»; без своего предела при пределе профиля — с ним в скобках."""
-    return f"✅ Лимит трафика: {_value(old, profile_limit, new=False)} → {_value(new, profile_limit, new=True)}"
-
-
-def admin_prompt(name: str, limit: int, profile_limit: int) -> str:
-    """Приглашение администратору прислать своё число ГБ: что сейчас и предел профиля, если он есть."""
-    now = volume(limit) if limit else UNLIMITED
-    tail = (f" · не больше {volume(profile_limit)} (лимит профиля)\n\nПришли число ГБ; 0 — {AS_PROFILE}"
-            if profile_limit else "\n\nПришли число ГБ; 0 — без лимита")
-    return f"✏️ <b>Лимит трафика</b> устройства «{escape(name)}» · сейчас {now}{tail}"
-
-
-__all__ = ["AS_PROFILE", "BAD_NUMBER", "UNLIMITED", "admin_prompt", "changed", "changed_toast", "number", "pick",
-           "screen"]
+__all__ = ["AS_PROFILE", "BAD_NUMBER", "UNLIMITED", "changed_toast", "number", "number_now", "pick"]

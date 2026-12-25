@@ -1,10 +1,10 @@
-"""edit.py — правка устройства администратором: «✏️ Имя» (приглашение к новому имени на месте карточки) и «✏️ Лимит
-трафика» (пресеты и своё число).
+"""edit.py — правка устройства администратором, слоями над карточкой: «✏️ Имя» и «лимит» трафика (пресеты и своё число).
 
-Имя и предел — перезаписи: повтор безвреден, отказ оставляет ввод живым. Ввод — диалог (метка — вид и номер
-устройства): второе сообщение после исполненного уходит мимо, «✖️ Отмена» возвращает карточку. Пресет — сразу, и с
-кнопки прежнего экрана: он ничего не заводит. Выше предела профиля — отказ агента (`over_profile`) с его нынешним
-пределом: предел профиля могли понизить, пока экран висел; местная сверка — только форма числа и потолок опечатки.
+Слой — диалог (`bot/dialog.py`, метка — вид и номер устройства): пресет закрытого или чужого слоя — устаревший, двойное
+касание и второе сообщение пишут один раз. Имя и предел — перезаписи, повтор безвреден: отказ оставляет слой живым.
+Прежний предел и предел профиля слой помнит с открытия — между нажатием и действием агента не читают. Выше предела
+профиля — отказ агента (`over_profile`) с его нынешним пределом; местная сверка — только форма числа и потолок опечатки.
+Итог — новое значение на карточке, пресету — ещё и всплывашкой. Устройства не стало — причина на главной.
 """
 from __future__ import annotations
 
@@ -16,13 +16,13 @@ from aiogram.types import CallbackQuery, Message
 
 from awgbot.agent.access.model import Who
 from awgbot.agent.devices import api as devices_api
+from awgbot.agent.devices.model import NO_DEVICE
 from awgbot.agent.traffic import api as traffic_api
-from awgbot.agent.traffic.model import DeviceUsage
 from awgbot.bot import dialog, outcome, show
 from awgbot.bot.agent import Link
-from awgbot.bot.callbacks import DeviceCB, PresetCB
-from awgbot.bot.devices import add, issue, read
-from awgbot.bot.handlers.admin.devices import card, common
+from awgbot.bot.callbacks import CancelCB, DeviceCB, PresetCB
+from awgbot.bot.devices import add, card, limit, read
+from awgbot.bot.handlers.admin.devices import common
 from awgbot.bot.inputs import GB, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards import presets
 from awgbot.bot.states import EditDeviceName, EditTrafficLimit
@@ -30,148 +30,144 @@ from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Bytes
 from awgbot.render.clock import Clock
+from awgbot.render.devices import creation, terms
 from awgbot.render.devices import edit as words
 from awgbot.render.devices import limit as limit_words
-from awgbot.render.textfmt.atoms import fail
 
 KIND_NAME: Final = "adm_dev_name"   # вид диалога ввода имени
-KIND_LIMIT: Final = "adm_dev_limit"  # вид диалога ввода своего числа ГБ
-WAS: Final = "was"                  # имя или предел до правки — итогу
-CAP: Final = "cap"                  # предел профиля-владельца, байт — итогу «как у профиля»
+KIND_LIMIT: Final = "adm_dev_limit"  # вид диалога предела: пресеты и своё число
+WAS: Final = "was"                  # имя или свой предел (байт) с открытия слоя
+CAP: Final = "cap"                  # предел профиля-владельца, байт
 
 
-async def _usage(cb: CallbackQuery, link: Link, n: int) -> tuple[str, DeviceUsage] | None:
-    """Имя устройства и его расход; нет его — всплывашка и `None`."""
-    try:
-        got = await common.sides(link, n, link.of(traffic_api.Api, "traffic").of_device.call(n))
-    except RemoteError as e:
-        await read.refused(cb, e, read.GONE)
-        return None
-    return issue.title(got[0]), got[2]
+async def _asked(state: FSMContext) -> int:
+    """Устройство открытого ввода. Читается до первого ожидания обработчика: второе сообщение, пришедшее вместе с первым,
+    иначе нашло бы данные уже стёртыми."""
+    return int((await state.get_data()).get("ctx_ref") or 0)
 
 
-async def on_name(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, db: Db, link: Link,
-                  **_: Any) -> None:
-    """«✏️ Имя»: приглашение на месте карточки."""
-    n = callback_data.device_id
-    try:
-        name = issue.title(await read.device(link, n))
-    except RemoteError as e:
-        await read.refused(cb, e, read.GONE)
+async def _lost(message: Message, db: Db, state: FSMContext, e: RemoteError, ctx: dict[str, Any]) -> None:
+    """Отказ записи после ввода: устройства не стало — ввод закрыт, причина на главной; иной — наружу, ввод жив."""
+    if not read.gone(e):
+        raise e
+    await state.clear()
+    await show.back_to_context(message, db, {}, fail=read.GONE[NO_DEVICE], state=state, **ctx)
+
+
+# ── имя ──────────────────────────────────────────────────────────────────────
+
+async def on_name(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, who: Who, db: Db, link: Link, clock: Clock,
+                  **data: Any) -> None:
+    s = await card.pressed(cb, link, who, callback_data.device_id)
+    if s is None:
         return
     await state.clear()
-    await dialog.opened(state, KIND_NAME, n)
+    await dialog.opened(state, KIND_NAME, s.id)
     await state.set_state(EditDeviceName.value)
-    await state.update_data({WAS: name})
-    await show.ask_here(cb, db, state, words.rename_prompt(name), common.CARD, n)
+    await show.ask_over(cb, db, state, words.rename(s.name), common.CARD, s.id, data, card.parts(clock, s), **{WAS: s.name})
     await cb.answer()
 
 
-async def on_rename(message: Message, state: FSMContext, who: Who, db: Db, link: Link, clock: Clock,
-                    **data: Any) -> None:
-    """Новое имя: пустое или длинное — переспрос; иначе карточка новым сообщением с итогом."""
-    n = int((await state.get_data()).get("ctx_ref") or 0)
-    await dialog.alive(state, KIND_NAME, n)
-    called = await add.name(message, db)
-    if called is None:
+async def on_rename(message: Message, state: FSMContext, db: Db, link: Link, **data: Any) -> None:
+    """Новое имя видно на карточке само — в пути и в шапке."""
+    n = await _asked(state)
+    memo = await dialog.alive(state, KIND_NAME, n)
+    ctx = dict(data, link=link)
+    await show.keep_input(db, message)
+    called, why = add.named(message.text)
+    if why:
+        await show.back_to_context(message, db, memo, fail=why, again=words.rename(str(memo.get(WAS) or "")), state=state, **ctx)
         return
-    ctx = dict(data, who=who, link=link, clock=clock)
     try:
-        async with dialog.acting(state, KIND_NAME, n) as opened:
+        async with dialog.acting(state, KIND_NAME, n):
             await link.of(devices_api.Api, "devices").rename(n, called)
     except RemoteError as e:
-        if not read.gone(e):
-            raise
-        await show.gone(message, db, state, ctx)
+        await _lost(message, db, state, e, ctx)
         return
     await state.clear()
-    await show.back_to_context(message, db, opened, state=state, note=words.renamed(str(opened.get(WAS) or ""), called),
-                               **ctx)
+    await show.back_to_context(message, db, memo, state=state, **ctx)
 
 
-async def on_traffic(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, db: Db, link: Link,
-                     **_: Any) -> None:
-    """«✏️ Лимит трафика»: пресеты на месте карточки."""
-    n = callback_data.device_id
-    got = await _usage(cb, link, n)
-    if got is None:
+# ── лимит трафика ────────────────────────────────────────────────────────────
+
+async def on_traffic(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, who: Who, db: Db, link: Link,
+                     clock: Clock, **data: Any) -> None:
+    """«лимит» у расхода: пресеты."""
+    s = await card.pressed(cb, link, who, callback_data.device_id)
+    if s is None:
         return
-    name, u = got
+    own, cap = int(s.usage.limit), int(s.usage.profile_limit)
     await state.clear()
-    await show.edit(cb, db, limit_words.screen(name, int(u.limit), int(u.profile_limit)),
-                    presets.device_limit_kb(n, int(u.profile_limit), DeviceCB(action="open", device_id=n)))
+    await dialog.opened(state, KIND_LIMIT, s.id)
+    await state.update_data({WAS: own, CAP: cap})
+    await show.over(cb, db, common.CARD, s.id, (limit_words.pick(own, cap), presets.device_limit_rows(
+        s.id, cap, CancelCB(kind=common.CARD, ref=s.id))), data, card.parts(clock, s))
     await cb.answer()
 
 
-async def _other(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, n: int) -> None:
-    got = await _usage(cb, link, n)
-    if got is None:
+async def _other(cb: CallbackQuery, state: FSMContext, who: Who, db: Db, link: Link, clock: Clock, n: int,
+                 data: dict[str, Any]) -> None:
+    """«✏️ Другое»: ввод числа на месте выбора."""
+    s = await card.pressed(cb, link, who, n)
+    if s is None:
         return
-    name, u = got
-    await state.clear()
-    await dialog.opened(state, KIND_LIMIT, n)
+    await dialog.alive(state, KIND_LIMIT, n)
     await state.set_state(EditTrafficLimit.value)
-    await state.update_data({WAS: int(u.limit), CAP: int(u.profile_limit)})
-    await show.ask_here(cb, db, state, limit_words.admin_prompt(name, int(u.limit), int(u.profile_limit)), common.CARD, n)
+    own, cap = int(s.usage.limit), int(s.usage.profile_limit)
+    await show.ask_over(cb, db, state, limit_words.number_now(own, cap), common.CARD, n, data, card.parts(clock, s),
+                        **{WAS: own, CAP: cap})
     await cb.answer()
 
 
 async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContext, who: Who, db: Db, link: Link,
-                    clock: Clock, port: Any = None, **data: Any) -> None:
-    """Пресет предела — сразу, карточка на месте с итогом; «✏️ Другое» — приглашение к числу."""
+                    clock: Clock, **data: Any) -> None:
     n, val = callback_data.ref, callback_data.val
     if val < 0:
-        await _other(cb, state, db, link, n)
+        await _other(cb, state, who, db, link, clock, n, data)
         return
-    traffic = link.of(traffic_api.Api, "traffic")
     try:
-        # пресет — вне диалога: двойное касание ждёт ответа первого молча, а не пишет предел второй раз
-        async with dialog.pressing(state, show.origin(cb)[2]):
-            u: DeviceUsage = await traffic.of_device(n)
-            await traffic.limit_device_put(n, Bytes(val * GB))
-    except dialog.Taken:
-        await cb.answer()
-        return
+        async with dialog.acting(state, KIND_LIMIT, n) as opened:
+            await link.of(traffic_api.Api, "traffic").limit_device_put(n, Bytes(val * GB))
     except RemoteError as e:
-        over = common.over(e)
+        over = limit.over(e)
         if over is None:
             await read.refused(cb, e, common.REFUSED)
         else:
             await cb.answer(over, show_alert=True)
         return
     await state.clear()
-    await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n, port), data,
-                            note=limit_words.changed(int(u.limit), val * GB, int(u.profile_limit)), state=state,
-                            who=who, link=link, clock=clock)
+    said = limit_words.changed_toast(int(opened.get(WAS) or 0), val * GB, int(opened.get(CAP) or 0))
+    await outcome.done_here(cb, db, (common.CARD, n), data, toast=said, mark=terms.USED, trace=said, state=state, who=who,
+                            link=link, clock=clock)
 
 
-async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link: Link, clock: Clock,
-                    **data: Any) -> None:
-    """Своё число ГБ: не число или выше предела профиля — переспрос; иначе карточка новым сообщением с итогом."""
-    n = int((await state.get_data()).get("ctx_ref") or 0)
-    await dialog.alive(state, KIND_LIMIT, n)
+async def on_number(message: Message, state: FSMContext, db: Db, link: Link, **data: Any) -> None:
+    """Своё число ГБ. Тот же шаг диалога бывает у предела профиля: чужой диалог уходит дальше."""
+    n = await _asked(state)
+    memo = await dialog.alive(state, KIND_LIMIT, n)
+    ctx = dict(data, link=link)
     await show.keep_input(db, message)
-    gb = parse_uint(message.text, 0, TRAFFIC_GB_MAX)
+
+    async def again(why: str, cap: int) -> None:
+        await show.back_to_context(message, db, memo, fail=why, again=limit_words.number_now(int(memo.get(WAS) or 0), cap),
+                                   state=state, **ctx)
+    gb = parse_uint((message.text or "").strip(), 0, TRAFFIC_GB_MAX)
     if gb is None:
-        await show.ask_tracked(message, db, fail(limit_words.BAD_NUMBER))
+        await again(limit_words.BAD_NUMBER, int(memo.get(CAP) or 0))
         return
-    ctx = dict(data, who=who, link=link, clock=clock)
     try:
-        async with dialog.acting(state, KIND_LIMIT, n) as opened:
+        async with dialog.acting(state, KIND_LIMIT, n):
             await link.of(traffic_api.Api, "traffic").limit_device_put(n, Bytes(gb * GB))
     except RemoteError as e:
-        over = common.over(e)
-        if over is not None:
-            await show.ask_tracked(message, db, over)
+        cap = limit.cap(e)
+        if cap is None:
+            await _lost(message, db, state, e, ctx)
             return
-        if not read.gone(e):
-            raise
-        await show.gone(message, db, state, ctx)
+        await state.update_data({CAP: cap})                 # предел профиля понизили, пока вводили
+        await again(creation.over(cap), cap)
         return
     await state.clear()
-    await show.back_to_context(message, db, opened, state=state,
-                               note=limit_words.changed(int(opened.get(WAS) or 0), gb * GB, int(opened.get(CAP) or 0)),
-                               **ctx)
+    await show.back_to_context(message, db, memo, mark=terms.USED, state=state, **ctx)
 
 
 def make_router() -> Router:

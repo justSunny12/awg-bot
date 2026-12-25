@@ -31,7 +31,7 @@ from awgbot.agent.users.model import NO_PROFILE
 from awgbot.bot import dialog, errors, outcome, reads, show, tidy
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import CancelCB, DeviceCB, PresetCB
-from awgbot.bot.devices import add
+from awgbot.bot.devices import add, limit
 from awgbot.bot.handlers.client.devices import common
 from awgbot.bot.inputs import GB, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards import presets
@@ -149,7 +149,7 @@ async def _give(state: FSMContext, link: Link, who: Who, gb: int) -> tuple[str, 
             called = str(opened.get(NEW_NAME) or "")
             d: Device = await add.add(link, profile, called, gb * GB)
     except RemoteError as e:
-        if common.over(e) is not None:
+        if limit.over(e) is not None:
             raise
         refused = await add.refusal(link, profile, e)
         await state.clear()
@@ -180,7 +180,7 @@ async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContex
     try:
         called, d, issued, refused = await _give(state, link, who, callback_data.val)
     except RemoteError as e:
-        if (over := common.over(e)) is None:
+        if (over := limit.over(e)) is None:
             raise
         await cb.answer(over, show_alert=True)
         return
@@ -210,7 +210,7 @@ async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link:
     try:
         called, d, issued, refused = await _give(state, link, who, gb)
     except RemoteError as e:
-        if (cap := common.cap(e)) is None:
+        if (cap := limit.cap(e)) is None:
             raise
         await state.update_data({PROFILE_CAP: cap})        # предел профиля понизили, пока вводили
         await again(creation.over(cap), cap)
