@@ -1,0 +1,471 @@
+### adm.set.root — корень настроек
+> press set:root:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Настройки</b> · v1.2.3</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="set:notify:open::">🔔 Уведомления</tg-button></td><td align="right">без тихих часов · алерты вкл</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:srv:open::">🖥 Сервер AWG</tg-button></td><td align="right">порт 43125 · свой DNS выкл</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:rt:open::">🛰 Шлюзы</tg-button></td><td align="right">не подключены</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:fw:open::">🛡 SSH-доступ</tg-button></td><td align="right">порт 22 · отовсюду</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:email:open::">✉️ E-mail</tg-button></td><td align="right">не подключена</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:subs:open::">💳 Подписки</tg-button></td><td align="right">отсрочка 14 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:backup:open::">💾 Бэкапы</tg-button></td><td align="right">1-го в 12:00 · ⚠️ нет ключевой фразы</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:mon:open::">🩺 Мониторинг</tg-button></td><td align="right">раз в 3 мин</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:svc:open::">🔧 Сервис</tg-button></td><td align="right"></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:upd:open::">⬆️ Обновления</tg-button></td><td align="right"></td></tr>
+</table>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | m:here]
+~ (пустой ответ)
+
+### adm.set.subs.bonus_pct_cap — подписки: бонус 10% лимита, не более 50 ГБ
+> press set:subs:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Подписки</b></p>
+<table compact striped>
+<tr><td>📈 Бонус</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">10% лимита, не более 50 ГБ</tg-button></td></tr>
+<tr><td>🙏 Отсрочка</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">14 дн.</tg-button></td></tr>
+<tr><td>⏸️ Пауза годовым</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
+<tr><td>⏸️ Пауза месячным</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
+</table>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; месячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее месячное продление дней не будет</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.subs.bonus_off — подписки: бонус выключен
+> press set:subs:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Подписки</b></p>
+<table compact striped>
+<tr><td>📈 Бонус</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">выкл</tg-button></td></tr>
+<tr><td>🙏 Отсрочка</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">14 дн.</tg-button></td></tr>
+<tr><td>⏸️ Пауза годовым</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
+<tr><td>⏸️ Пауза месячным</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
+</table>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; месячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее месячное продление дней не будет</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.notify.off — уведомления: тихие часы и алерты выключены
+> press set:notify:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Уведомления</b></p>
+<table compact striped>
+<tr><td>Тихие часы</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:quiet_hours.quiet_hours_enabled:on">включить</tg-button></td></tr>
+<tr><td>Алерты хоста</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:resource_alerts.enabled:on">включить</tg-button></td></tr>
+<tr><td>Аварии на e-mail</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:notifications.email_fallback:on">включить</tg-button></td></tr>
+<tr><td>👥 События профилей</td><td align="right"><tg-button type="callback_data" style="link" data="set:ncl:open::">открыть</tg-button></td></tr>
+</table>
+<blockquote expandable>В тихие часы уведомления приходят без звука, кроме аварий.<br>Аварии на e-mail — только когда Telegram недоступен: простой AWG, сбой шлюза, перегрузка сервера</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.srv.ip — сервер без домена, DNS публичный
+> press set:srv:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">203.0.113.10 — IP, домена нет</tg-button></td></tr>
+<tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
+<tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">1.1.1.1, 8.8.8.8</tg-button></td></tr>
+<tr><td>⠀⠀чей</td><td align="right">публичный · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
+<tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
+<tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
+<tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24 · <tg-button type="callback_data" style="link" data="set:mig_prep:open::">сменить</tg-button></td></tr>
+<tr><td>🧩 Модуль AWG</td><td align="right">3.1.20260812 · поколение 1</td></tr>
+</table>
+<blockquote expandable>Правки уходят только в новые ссылки: старые несут то, с чем их выдали.<br>Порт и подсеть меняются переездом: каждое устройство получит вторую конфигурацию, пользователи применят её, когда им будет удобно</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.notify.edit — начало тихих часов: приглашение
+> press set:notify:edit:quiet_hours.quiet_hours_start:
+= edit #1
+══ над слоем: Главная › Настройки › Уведомления
+<p>✏️ <b>Начало тихих часов</b> · сейчас <code>20:00</code></p>
+<p>Пришли час от 0 до 23</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_notify:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.ncl — события профилей
+> press set:ncl:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>События профилей</b></p>
+<p>О чём из жизни профилей сообщать</p>
+<table compact striped>
+<tr><td>Активация</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:ncl:toggle:notifications.client_events.activation:off">выключить</tg-button></td></tr>
+<tr><td>Отсрочка</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:ncl:toggle:notifications.client_events.grace:off">выключить</tg-button></td></tr>
+<tr><td>Лимит исчерпан</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:ncl:toggle:notifications.client_events.over_limit:off">выключить</tg-button></td></tr>
+<tr><td>Бонусный объём</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:ncl:toggle:notifications.client_events.bonus:off">выключить</tg-button></td></tr>
+</table>
+<blockquote expandable>Активация — по приглашению открыли профиль.<br>Отсрочка — профиль взял её после конца подписки.<br>Лимит исчерпан и бонусный объём — профиль упёрся в месячный лимит трафика и получил добавку</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.subs.edit — отсрочка: приглашение
+> press set:subs:edit:grace.grace_days:
+= edit #1
+══ над слоем: Главная › Настройки › Подписки
+<p>✏️ <b>Отсрочка</b> · сейчас <code>14</code> дн.</p>
+<p>Пришли число от 1 до 365 дн.</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_subs:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.notify.toggle — уведомления: тихие часы включены касанием
+> press set:notify:toggle:quiet_hours.quiet_hours_enabled:on
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Уведомления</b></p>
+<table compact striped>
+<tr><td>Тихие часы</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:quiet_hours.quiet_hours_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀начало</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:quiet_hours.quiet_hours_start:">20:00</tg-button></td></tr>
+<tr><td>⠀⠀конец</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:quiet_hours.quiet_hours_end:">07:00</tg-button></td></tr>
+<tr><td>Алерты хоста</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:resource_alerts.enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀CPU</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.cpu:">80%</tg-button></td></tr>
+<tr><td>⠀⠀RAM</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.ram:">80%</tg-button></td></tr>
+<tr><td>⠀⠀диск</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.disk:">80%</tg-button></td></tr>
+<tr><td>⠀⠀температура</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:app.gateway.temp_alert_c:">75 °C</tg-button></td></tr>
+<tr><td>Аварии на e-mail</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:notifications.email_fallback:on">включить</tg-button></td></tr>
+<tr><td>👥 События профилей</td><td align="right"><tg-button type="callback_data" style="link" data="set:ncl:open::">открыть</tg-button></td></tr>
+</table>
+<blockquote expandable>В тихие часы уведомления приходят без звука, кроме аварий.<br>Аварии на e-mail — только когда Telegram недоступен: простой AWG, сбой шлюза, перегрузка сервера</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ Тихие часы: вкл
+
+### adm.set.srv.host — домен: приглашение
+> press set:srv:edit:app.network.server_host:
+= edit #1
+══ над слоем: Главная › Настройки › Сервер AWG
+<p>✏️ <b>Адрес сервера</b> · сейчас <code>vpn.example.org</code></p>
+<p>Пришли домен или IP — попадёт в новые ссылки</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_srv:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.notify.edit.bad — начало тихих часов: не час — переспрос
+> text «25»
+- delete #2
+= edit #1
+══ над слоем: Главная › Настройки › Уведомления
+<p>⚠️ Начало тихих часов — час от 0 до 23, попробуй ещё раз</p>
+<p>✏️ <b>Начало тихих часов</b> · сейчас <code>20:00</code></p>
+<p>Пришли час от 0 до 23</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_notify:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.srv.dns — DNS: приглашение
+> press set:srv:edit:app.client_config.dns1:
+= edit #1
+══ над слоем: Главная › Настройки › Сервер AWG
+<p>✏️ <b>DNS пользователей</b> · сейчас <code>10.8.1.1</code></p>
+<p>Пришли один или два адреса через запятую</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_srv:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.dns.never — резолвер «☑️ Не нужно» — всплывашка и «🖥 Сервер AWG»
+> press set:dns:do:never:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
+<tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
+<tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">1.1.1.1, 1.0.0.1</tg-button></td></tr>
+<tr><td>⠀⠀чей</td><td align="right">публичный · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
+<tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
+<tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
+<tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24 · <tg-button type="callback_data" style="link" data="set:mig_prep:open::">сменить</tg-button></td></tr>
+<tr><td>🧩 Модуль AWG</td><td align="right">3.1.20260812 · поколение 1</td></tr>
+</table>
+<blockquote expandable>Правки уходят только в новые ссылки: старые несут то, с чем их выдали.<br>Порт и подсеть меняются переездом: каждое устройство получит вторую конфигурацию, пользователи применят её, когда им будет удобно</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ DNS пользователей остаётся публичным
+
+### adm.set.subs.bonus_pct — подписки: бонус 10% лимита
+> press set:subs:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Подписки</b></p>
+<table compact striped>
+<tr><td>📈 Бонус</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">10% лимита</tg-button></td></tr>
+<tr><td>🙏 Отсрочка</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">14 дн.</tg-button></td></tr>
+<tr><td>⏸️ Пауза годовым</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
+<tr><td>⏸️ Пауза месячным</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
+</table>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; месячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее месячное продление дней не будет</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.subs.bonus — бонус при исчерпании: приглашение
+> press set:subs:edit:limits.traffic_bonus_gb:
+= edit #1
+══ над слоем: Главная › Настройки › Подписки
+<p>✏️ <b>Бонус при исчерпании</b> · сейчас 100 ГБ</p>
+<p>Сколько добавить профилю разово, когда он упёрся в месячный лимит:<br>• <code>50</code> — 50 ГБ<br>• <code>10%</code> — 10% лимита профиля, с округлением вверх до целых ГБ, но не больше половины лимита<br>• <code>10% 50</code> — то же, но не больше 50 ГБ<br>• <code>0</code> — без бонуса: доступ приостановится сразу, как только лимит исчерпан; уведомление об этом может не дойти — у владельца профиля уже не будет доступа</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_subs:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.notify.quiet — уведомления: тихие часы включены — границы в тексте и «С»/«До», свой порог CPU
+> press set:notify:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Уведомления</b></p>
+<table compact striped>
+<tr><td>Тихие часы</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:quiet_hours.quiet_hours_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀начало</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:quiet_hours.quiet_hours_start:">20:00</tg-button></td></tr>
+<tr><td>⠀⠀конец</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:quiet_hours.quiet_hours_end:">07:00</tg-button></td></tr>
+<tr><td>Алерты хоста</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:resource_alerts.enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀CPU</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.cpu:">90%</tg-button></td></tr>
+<tr><td>⠀⠀RAM</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.ram:">80%</tg-button></td></tr>
+<tr><td>⠀⠀диск</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.disk:">80%</tg-button></td></tr>
+<tr><td>⠀⠀температура</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:app.gateway.temp_alert_c:">75 °C</tg-button></td></tr>
+<tr><td>Аварии на e-mail</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:notifications.email_fallback:on">включить</tg-button></td></tr>
+<tr><td>👥 События профилей</td><td align="right"><tg-button type="callback_data" style="link" data="set:ncl:open::">открыть</tg-button></td></tr>
+</table>
+<blockquote expandable>В тихие часы уведомления приходят без звука, кроме аварий.<br>Аварии на e-mail — только когда Telegram недоступен: простой AWG, сбой шлюза, перегрузка сервера</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.notify — уведомления
+> press set:notify:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Уведомления</b></p>
+<table compact striped>
+<tr><td>Тихие часы</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:quiet_hours.quiet_hours_enabled:on">включить</tg-button></td></tr>
+<tr><td>Алерты хоста</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:resource_alerts.enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀CPU</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.cpu:">80%</tg-button></td></tr>
+<tr><td>⠀⠀RAM</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.ram:">80%</tg-button></td></tr>
+<tr><td>⠀⠀диск</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.disk:">80%</tg-button></td></tr>
+<tr><td>⠀⠀температура</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:app.gateway.temp_alert_c:">75 °C</tg-button></td></tr>
+<tr><td>Аварии на e-mail</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:notifications.email_fallback:on">включить</tg-button></td></tr>
+<tr><td>👥 События профилей</td><td align="right"><tg-button type="callback_data" style="link" data="set:ncl:open::">открыть</tg-button></td></tr>
+</table>
+<blockquote expandable>В тихие часы уведомления приходят без звука, кроме аварий.<br>Аварии на e-mail — только когда Telegram недоступен: простой AWG, сбой шлюза, перегрузка сервера</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.subs — подписки
+> press set:subs:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Подписки</b></p>
+<table compact striped>
+<tr><td>📈 Бонус</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">100 ГБ</tg-button></td></tr>
+<tr><td>🙏 Отсрочка</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">14 дн.</tg-button></td></tr>
+<tr><td>⏸️ Пауза годовым</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
+<tr><td>⏸️ Пауза месячным</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
+</table>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; месячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее месячное продление дней не будет</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.srv.blocked — сервер: порт расходится, переезд недоступен
+> press set:srv:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
+<tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
+<tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">1.1.1.1, 1.0.0.1</tg-button></td></tr>
+<tr><td>⠀⠀чей</td><td align="right">публичный · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
+<tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
+<tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
+<tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24</td></tr>
+<tr><td>🧩 Модуль AWG</td><td align="right">3.1.20260812 · поколение 1</td></tr>
+</table>
+<p>🚚 Сменить порт или подсеть сейчас нельзя: переезд уже идёт</p>
+<blockquote expandable>Правки уходят только в новые ссылки: старые несут то, с чем их выдали.<br>Порт и подсеть меняются переездом: каждое устройство получит вторую конфигурацию, пользователи применят её, когда им будет удобно</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.srv — сервер AWG
+> press set:srv:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
+<tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
+<tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">10.8.1.1</tg-button></td></tr>
+<tr><td>⠀⠀чей</td><td align="right">свой резолвер</td></tr>
+<tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
+<tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
+<tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24 · <tg-button type="callback_data" style="link" data="set:mig_prep:open::">сменить</tg-button></td></tr>
+<tr><td>🧩 Модуль AWG</td><td align="right">3.1.20260812 · поколение 1</td></tr>
+</table>
+<blockquote expandable>Правки уходят только в новые ссылки: старые несут то, с чем их выдали.<br>Порт и подсеть меняются переездом: каждое устройство получит вторую конфигурацию, пользователи применят её, когда им будет удобно</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.notify.mail_off — аварии на e-mail без ящика
+> press set:notify:toggle:notifications.email_fallback:on
+= edit #1
+══ над слоем: Главная › Настройки › Уведомления
+<p>✉️ <b>Подключить почтовый ящик?</b></p>
+<p>Аварии на e-mail уходят только с подключённого ящика</p>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:setup:">✉️ Подключить ящик</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:set_notify:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.subs.edit.done — отсрочка: итог
+> text «21»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Подписки</b></p>
+<table compact striped>
+<tr><td>📈 Бонус</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">100 ГБ</tg-button></td></tr>
+<tr><td>🙏 Отсрочка</td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">21 дн.</tg-button></mark></td></tr>
+<tr><td>⏸️ Пауза годовым</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
+<tr><td>⏸️ Пауза месячным</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
+</table>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; месячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее месячное продление дней не будет</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.notify.edit.done — начало тихих часов: итог
+> text «22»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Уведомления</b></p>
+<table compact striped>
+<tr><td>Тихие часы</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:quiet_hours.quiet_hours_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀начало</td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:notify:edit:quiet_hours.quiet_hours_start:">22:00</tg-button></mark></td></tr>
+<tr><td>⠀⠀конец</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:quiet_hours.quiet_hours_end:">07:00</tg-button></td></tr>
+<tr><td>Алерты хоста</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:resource_alerts.enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀CPU</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.cpu:">80%</tg-button></td></tr>
+<tr><td>⠀⠀RAM</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.ram:">80%</tg-button></td></tr>
+<tr><td>⠀⠀диск</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.disk:">80%</tg-button></td></tr>
+<tr><td>⠀⠀температура</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:app.gateway.temp_alert_c:">75 °C</tg-button></td></tr>
+<tr><td>Аварии на e-mail</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:notifications.email_fallback:on">включить</tg-button></td></tr>
+<tr><td>👥 События профилей</td><td align="right"><tg-button type="callback_data" style="link" data="set:ncl:open::">открыть</tg-button></td></tr>
+</table>
+<blockquote expandable>В тихие часы уведомления приходят без звука, кроме аварий.<br>Аварии на e-mail — только когда Telegram недоступен: простой AWG, сбой шлюза, перегрузка сервера</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.notify.edit.cancel — ввод: «✖️ Отмена» — раздел
+> press x:set_notify:0
+~ (пустой ответ)
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Уведомления</b></p>
+<table compact striped>
+<tr><td>Тихие часы</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:quiet_hours.quiet_hours_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀начало</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:quiet_hours.quiet_hours_start:">20:00</tg-button></td></tr>
+<tr><td>⠀⠀конец</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:quiet_hours.quiet_hours_end:">07:00</tg-button></td></tr>
+<tr><td>Алерты хоста</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:resource_alerts.enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀CPU</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.cpu:">80%</tg-button></td></tr>
+<tr><td>⠀⠀RAM</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.ram:">80%</tg-button></td></tr>
+<tr><td>⠀⠀диск</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.disk:">80%</tg-button></td></tr>
+<tr><td>⠀⠀температура</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:app.gateway.temp_alert_c:">75 °C</tg-button></td></tr>
+<tr><td>Аварии на e-mail</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:notifications.email_fallback:on">включить</tg-button></td></tr>
+<tr><td>👥 События профилей</td><td align="right"><tg-button type="callback_data" style="link" data="set:ncl:open::">открыть</tg-button></td></tr>
+</table>
+<blockquote expandable>В тихие часы уведомления приходят без звука, кроме аварий.<br>Аварии на e-mail — только когда Telegram недоступен: простой AWG, сбой шлюза, перегрузка сервера</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.dns.later — резолвер «📥 При переезде» — всплывашка и «🖥 Сервер AWG»
+> press set:dns:do:later:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
+<tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
+<tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">1.1.1.1, 1.0.0.1</tg-button></td></tr>
+<tr><td>⠀⠀чей</td><td align="right">публичный, при переезде станет свой · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
+<tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
+<tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
+<tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24 · <tg-button type="callback_data" style="link" data="set:mig_prep:open::">сменить</tg-button></td></tr>
+<tr><td>🧩 Модуль AWG</td><td align="right">3.1.20260812 · поколение 1</td></tr>
+</table>
+<blockquote expandable>Правки уходят только в новые ссылки: старые несут то, с чем их выдали.<br>Порт и подсеть меняются переездом: каждое устройство получит вторую конфигурацию, пользователи применят её, когда им будет удобно</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ Свой резолвер — при следующем переезде
+
+### adm.set.mon — мониторинг
+> press set:mon:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Мониторинг</b></p>
+<table compact striped>
+<tr><td>⏱ Опрос</td><td align="right"><tg-button type="callback_data" style="link" data="set:mon:edit:app.scheduler.monitor_minutes:">раз в 3 мин</tg-button></td></tr>
+<tr><td>🔢 Алерт после</td><td align="right"><tg-button type="callback_data" style="link" data="set:mon:edit:app.monitoring.alert_streak:">5 плохих замеров</tg-button></td></tr>
+<tr><td>⏳ Простой AWG</td><td align="right"><tg-button type="callback_data" style="link" data="set:mon:edit:app.monitoring.service_failure_alert_minutes:">дольше 5 мин</tg-button></td></tr>
+<tr><td>⠀⠀со звуком</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:mon:toggle:app.monitoring.service_failure_alert_loud:off">выключить</tg-button></td></tr>
+</table>
+<blockquote expandable>Алерт приходит, когда столько замеров подряд хуже порога, — одиночный скачок не считается.<br>О простое AWG сообщу, когда он дольше порога. Со звуком — круглые сутки, без звука — по правилам тихих часов</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.subs.bonus.done — бонус при исчерпании: итог
+> text «10% 50»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Подписки</b></p>
+<table compact striped>
+<tr><td>📈 Бонус</td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">10% лимита, не более 50 ГБ</tg-button></mark></td></tr>
+<tr><td>🙏 Отсрочка</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">14 дн.</tg-button></td></tr>
+<tr><td>⏸️ Пауза годовым</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
+<tr><td>⏸️ Пауза месячным</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
+</table>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; месячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее месячное продление дней не будет</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.subs.bonus.bad — бонус при исчерпании: непонятный ввод — переспрос
+> text «много»
+- delete #2
+= edit #1
+══ над слоем: Главная › Настройки › Подписки
+<p>⚠️ Не понял. Пришли число ГБ (50), процент (10%) или оба (10% 50)</p>
+<p>✏️ <b>Бонус при исчерпании</b> · сейчас 100 ГБ</p>
+<p>Сколько добавить профилю разово, когда он упёрся в месячный лимит:<br>• <code>50</code> — 50 ГБ<br>• <code>10%</code> — 10% лимита профиля, с округлением вверх до целых ГБ, но не больше половины лимита<br>• <code>10% 50</code> — то же, но не больше 50 ГБ<br>• <code>0</code> — без бонуса: доступ приостановится сразу, как только лимит исчерпан; уведомление об этом может не дойти — у владельца профиля уже не будет доступа</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_subs:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.mon.edit.done — частота опроса: итог
+> text «5»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Мониторинг</b></p>
+<table compact striped>
+<tr><td>⏱ Опрос</td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:mon:edit:app.scheduler.monitor_minutes:">раз в 5 мин</tg-button></mark></td></tr>
+<tr><td>🔢 Алерт после</td><td align="right"><tg-button type="callback_data" style="link" data="set:mon:edit:app.monitoring.alert_streak:">5 плохих замеров</tg-button></td></tr>
+<tr><td>⏳ Простой AWG</td><td align="right"><tg-button type="callback_data" style="link" data="set:mon:edit:app.monitoring.service_failure_alert_minutes:">дольше 5 мин</tg-button></td></tr>
+<tr><td>⠀⠀со звуком</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:mon:toggle:app.monitoring.service_failure_alert_loud:off">выключить</tg-button></td></tr>
+</table>
+<blockquote expandable>Алерт приходит, когда столько замеров подряд хуже порога, — одиночный скачок не считается.<br>О простое AWG сообщу, когда он дольше порога. Со звуком — круглые сутки, без звука — по правилам тихих часов</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.dns — свой DNS-резолвер
+> press set:dns:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Свой резолвер</b></p>
+<p>Сейчас DNS пользователей публичный</p>
+<p>Свой, <code>10.8.1.1</code>: РФ-доступ у всех, запросы не уходят третьим лицам, защита от обхода через DoH. Цена — переезд профилей</p>
+<blockquote expandable>Сервер умеет отвечать сам, и это даёт три вещи:<br>• РФ-доступ у всех, а не «через раз»: с публичным адресом Chrome и Edge молча уходят на DoH мимо сервера, и российские сайты у такого пользователя не открываются;<br>• DNS-запросы пользователей не уходят третьим лицам открытым текстом;<br>• защита от обхода через DoH и от DNS rebinding — сразу, без шлюза.<br>Цена: адрес DNS вшит в каждую выданную ссылку, поэтому переход — это переезд профилей: каждое устройство получит вторую конфигурацию, прежние продолжат работать до завершения переезда</blockquote>
+<tg-button-row><tg-button type="callback_data" data="set:dns:do:now:">🚚 Переехать сейчас</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:dns:do:later:">📥 При переезде</tg-button><tg-button type="callback_data" data="set:dns:do:never:">☑️ Не нужно</tg-button></tg-button-row>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.srv.host.done — домен: итог
+> text «vpn2.example.org»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn2.example.org</tg-button></mark></td></tr>
+<tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
+<tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">10.8.1.1</tg-button></td></tr>
+<tr><td>⠀⠀чей</td><td align="right">свой резолвер</td></tr>
+<tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
+<tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
+<tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24 · <tg-button type="callback_data" style="link" data="set:mig_prep:open::">сменить</tg-button></td></tr>
+<tr><td>🧩 Модуль AWG</td><td align="right">3.1.20260812 · поколение 1</td></tr>
+</table>
+<blockquote expandable>Правки уходят только в новые ссылки: старые несут то, с чем их выдали.<br>Порт и подсеть меняются переездом: каждое устройство получит вторую конфигурацию, пользователи применят её, когда им будет удобно</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.srv.dns.done — DNS: итог
+> text «1.1.1.1, 8.8.8.8»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
+<tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
+<tr><td>🔒 DNS</td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">1.1.1.1, 8.8.8.8</tg-button></mark></td></tr>
+<tr><td>⠀⠀чей</td><td align="right">публичный · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
+<tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
+<tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
+<tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24 · <tg-button type="callback_data" style="link" data="set:mig_prep:open::">сменить</tg-button></td></tr>
+<tr><td>🧩 Модуль AWG</td><td align="right">3.1.20260812 · поколение 1</td></tr>
+</table>
+<blockquote expandable>Правки уходят только в новые ссылки: старые несут то, с чем их выдали.<br>Порт и подсеть меняются переездом: каждое устройство получит вторую конфигурацию, пользователи применят её, когда им будет удобно</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]

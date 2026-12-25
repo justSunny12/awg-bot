@@ -43,7 +43,7 @@ async def test_two_dispatchers_build_in_one_process_with_paging_lists_and_hide_f
             assert dp["gate"] is s.gate and dp["db"] is s.db and dp["link"] is s.link and dp["port"] is s.port
             assert dp["br"] is MAIN
             assert names[6:-1] == ["admin.profiles", "admin.devices", "admin.overview", "admin.broadcast",
-                                   "client.subscriptions",
+                                   "admin.settings", "client.subscriptions",
                                    "client.devices", "guide", "rfaccess"]
         ids = [id(r) for dp in (first, second) for r in dp.sub_routers]
         assert len(set(ids)) == len(ids), "маршрутизатор включён в два диспетчера"

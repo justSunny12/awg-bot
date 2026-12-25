@@ -7,13 +7,14 @@ from awgbot.bot import ui
 from awgbot.bot.callbacks import BroadcastCB
 from awgbot.bot.keyboards import common
 from awgbot.bot.keyboards.broadcast.terms import HERE
+from awgbot.render import toggle
 from awgbot.render.broadcast import targets as words
 
 SCREEN: Final = "bctargets"          # имя списка у листания
 
 
 def ext(on: bool) -> str:
-    return ui.word(words.TURN_OFF if on else words.TURN_ON, BroadcastCB(action="ext"))
+    return ui.word(toggle.TURN_OFF if on else toggle.TURN_ON, BroadcastCB(action="ext"))
 
 
 def entry(profile: int, name: str, on: bool) -> str:

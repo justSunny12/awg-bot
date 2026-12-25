@@ -225,7 +225,8 @@ class SetCB(CallbackData, prefix="set"):
     rt_users)/email/subs/svc/mon/backup/upd/mig/mig_prep/ncl/lk («🔑 Ключи линка»
     в «🔧 Сервис»: act=do, key pick|ask|yes, val — слот);
     act — действие (open/toggle/edit/pick/do); key — dotted-ключ настройки или
-    id действия; val — необязательное значение (для pick-выбора enum)."""
+    id действия; val — у toggle положение, которого хотят (on/off; у кнопок прежних
+    выпусков пусто — они устаревшие), у pick — выбранное значение."""
     sec: str
     act: str = "open"
     key: str = ""

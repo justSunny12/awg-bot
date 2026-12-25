@@ -32,7 +32,7 @@ from awgbot.bot.middleware import ADMIN, CLIENT, INVITED
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
-from awgbot.render import person
+from awgbot.render import person, toggle
 from awgbot.render.rfaccess import panel as words
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 
@@ -81,7 +81,7 @@ async def parts(link: Link, who: Who, role: str, profile: int, place: Place | No
     chunk, cur, total = paging.cut(switches, paging.page_of(place, kb.SCREEN, profile))
     devices = await _devices(link, [int(x.device) for x in chunk], {int(row.device.id): row.device for row in held})
     rows = [(words.cell(_label(devices[int(x.device)])),
-             words.state(bool(x.on), kb.switch(int(x.device), bool(x.on)) if _mine(x, role) else ""))
+             toggle.state(bool(x.on), kb.switch(int(x.device), bool(x.on)) if _mine(x, role) else ""))
             for x in chunk if int(x.device) in devices]
     own = [bool(x.on) for x in switches if _mine(x, role)]
     one = bool(held) and len({int(row.owner.profile) for row in held}) == 1

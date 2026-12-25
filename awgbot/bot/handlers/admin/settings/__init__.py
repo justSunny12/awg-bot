@@ -1,0 +1,29 @@
+"""settings/ — «⚙️ Настройки» администратора сервера: корень и разделы.
+
+Раздел объявляет себя модулем экрана (`bot/settings/section.py`): чтения, строки, тумблеры, поля ввода; открыть,
+переключить и записать введённое умеет один набор обработчиков на все разделы (`values.py`). Своё нажатие, которое не
+тумблер и не ввод, раздел разбирает сам (`resolver.py` — решения о своём резолвере).
+
+Раздел — только у администратора сервера: фильтр роли стоит на сообщениях и нажатиях узла. Фабрика: в одном процессе
+(тесты) строятся несколько диспетчеров.
+"""
+from __future__ import annotations
+
+from aiogram import Router
+
+from awgbot.bot.filters import RoleFilter
+from awgbot.bot.handlers.admin.settings import events, monitor, notify, root, server, subs  # noqa: F401 — разделы объявляют себя
+from awgbot.bot.handlers.admin.settings import resolver, values
+from awgbot.bot.middleware import ADMIN
+
+
+def make_router() -> Router:
+    router = Router(name="admin.settings")
+    router.message.filter(RoleFilter(ADMIN))
+    router.callback_query.filter(RoleFilter(ADMIN))
+    for part in (values, resolver):
+        router.include_router(part.make_router())
+    return router
+
+
+__all__ = ["make_router"]

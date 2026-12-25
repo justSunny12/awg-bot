@@ -24,6 +24,23 @@ _WHY: Final = {
 }
 
 
+# почему переезд сейчас не начать — коды `agent.migration.model.Blocker`
+_BLOCKED: Final = {
+    "running": "переезд уже идёт",
+    "prepared": "второй интерфейс уже поднят — начни переезд в «🔧 Сервис» или отмени его",
+    "preparing": "второй интерфейс как раз поднимается",
+    "restart": "переезд завершён, служба ждёт перезапуска",
+}
+
+
+def blocked(why: str, generation: int = 0) -> str:
+    """Почему переезд сейчас не начать, простым текстом; `generation` — поколение, на которое идёт переезд, начатый
+    сменой ядра."""
+    if why == "generation" and generation:
+        return f"идёт переезд на поколение {generation}: он начат сменой ядра и обязан завершиться первым"
+    return _BLOCKED.get(why, _BLOCKED["running"])
+
+
 def _gw(name: object, slot: object) -> str:
     return f"«{esc_q(name)}»" if name else str(slot)
 

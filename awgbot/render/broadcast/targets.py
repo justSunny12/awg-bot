@@ -13,8 +13,6 @@ NAME: Final = "Объявление"
 ALL: Final = "Все"
 NEXT: Final = "➡️ Продолжить"
 EXT: Final = "⏱ Продлить подписку"
-TURN_ON: Final = "включить"
-TURN_OFF: Final = "выключить"
 PENDING: Final = "⏳ ждёт активации"
 ABOUT: Final = "Получат владельцы и те, с кем они делятся устройствами"
 ABOUT_EXT: Final = ("Получат только владельцы. Подписка продлится от своего конца, истекшая 🔴 — с сегодняшнего дня, "
@@ -54,5 +52,5 @@ def page(steps: Sequence[Step], ext: bool, verb: str, rows: Iterable[tuple[str, 
                     rich.facts([(EXT, f"{check(ext)} {'вкл' if ext else 'выкл'} · {verb}")]), rich.facts(rows), turns, actions])
 
 
-__all__ = ["ALL", "ALL_UNLIMITED", "EXT", "NAME", "NEXT", "NO_PROFILES", "NO_TARGETS", "PENDING", "TURN_OFF", "TURN_ON",
+__all__ = ["ALL", "ALL_UNLIMITED", "EXT", "NAME", "NEXT", "NO_PROFILES", "NO_TARGETS", "PENDING",
            "check", "ends", "entry", "following", "page"]

@@ -1,0 +1,87 @@
+"""terms.py — слова, общие экранам настроек: разделы (строка корня, шаг пути), приглашения к вводу значения и отказы
+записи."""
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from typing import Final
+
+from awgbot.render.textfmt import rich
+from awgbot.render.textfmt.base import _e
+from awgbot.render.textfmt.fit import Step
+
+ROOT: Final = "Настройки"
+NOTIFY: Final = "🔔 Уведомления"
+SERVER: Final = "🖥 Сервер AWG"
+SSH: Final = "🛡 SSH-доступ"
+MAIL: Final = "✉️ E-mail"
+SUBS: Final = "💳 Подписки"
+BACKUPS: Final = "💾 Бэкапы"
+MONITOR: Final = "🩺 Мониторинг"
+SERVICE: Final = "🔧 Сервис"
+UPDATES: Final = "⬆️ Обновления"
+EVENTS: Final = "👥 События профилей"
+RESOLVER: Final = "🔒 Свой резолвер"
+WHOSE: Final = f"{rich.NEST}чей"            # строка «чей DNS»: её меняет и решение о своём резолвере
+
+UNWRITABLE: Final = "Не сохранено: файл настроек не разбирается для записи. Действуют прежние значения"
+EMPTY: Final = "Пусто — значение обязательно"
+
+
+def step(section: str) -> str:
+    """Имя раздела без значка — шаг пути."""
+    return section.split(" ", 1)[-1]
+
+
+def page(steps: Sequence[Step], here: str, rows: Iterable[tuple[str, str]], note: str, *, lead: str = "",
+         tail: str = "") -> str:
+    """Экран раздела: путь, таблица «значение и чем его менять», `tail` — что не так сейчас, пояснение словами."""
+    return "".join([rich.path(*steps, Step(step(here))), rich.para(lead) if lead else "", rich.facts(rows), tail,
+                    rich.quote(*note.split("\n"), more=True)])
+
+
+# ── ввод значения ────────────────────────────────────────────────────────────
+def ask(title: str, now: str, *hint: str) -> tuple[str, ...]:
+    """Приглашение: что вводят, что стоит сейчас (HTML; пусто — нечего назвать) и подсказка."""
+    return rich.para(f"✏️ <b>{title}</b>" + (f" · сейчас {now}" if now else "")), rich.para(*hint)
+
+
+def code(value: object, unit: str = "") -> str:
+    return f"<code>{_e(value)}</code>{unit}"
+
+
+def plain(value: object) -> str:
+    return _e(value)
+
+
+def ask_number(title: str, now: int, lo: int, hi: int, unit: str) -> tuple[str, ...]:
+    return ask(title, code(now, unit), f"Пришли число от {lo} до {hi}{unit}")
+
+
+def bad_number(title: str, lo: int, hi: int, unit: str) -> str:
+    return f"{title} — число от {lo} до {hi}{unit}, попробуй ещё раз"
+
+
+def hour(value: int) -> str:
+    return f"{value:02}:00"
+
+
+def every(minutes: int) -> str:
+    """Частота опроса: строка раздела в корне и у себя."""
+    return f"раз в {minutes} мин"
+
+
+def ask_hour(title: str, now: int) -> tuple[str, ...]:
+    return ask(title, code(hour(now)), "Пришли час от 0 до 23")
+
+
+def bad_hour(title: str) -> str:
+    return f"{title} — час от 0 до 23, попробуй ещё раз"
+
+
+def too_long(what: str, most: int) -> str:
+    return f"{what} длиннее {most} знаков — пришли короче"
+
+
+__all__ = ["BACKUPS", "EMPTY", "EVENTS", "MAIL", "MONITOR", "NOTIFY", "RESOLVER", "ROOT", "SERVER", "SERVICE", "SSH", "SUBS",
+           "UNWRITABLE", "UPDATES", "WHOSE", "ask", "ask_hour", "ask_number", "bad_hour", "bad_number", "code", "every", "hour",
+           "page", "plain", "step", "too_long"]

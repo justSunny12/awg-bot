@@ -22,6 +22,7 @@ from aiogram.types import InlineKeyboardMarkup
 from awgbot.bot import ui
 from awgbot.bot.callbacks import GraceCB, HelpCB, HideCB, NoteCB, SetCB, UpdateCB
 from awgbot.bot.keyboards import issue
+from awgbot.bot.keyboards.settings import resolver
 from awgbot.render import chat, notice
 from awgbot.render.panel import client as panel
 
@@ -49,9 +50,8 @@ def _device(f: Mapping[str, Any]) -> list[Row]:
 
 
 def _private_dns(_f: Mapping[str, Any]) -> list[Row]:
-    return [[(notice.DNS_NOW, SetCB(sec="dns", act="do", key="now"))],
-            [(notice.DNS_LATER, SetCB(sec="dns", act="do", key="later")),
-             (notice.DNS_NEVER, SetCB(sec="dns", act="do", key="never"))]]
+    return [[(notice.DNS_NOW, resolver.decide(resolver.NOW))],
+            [(notice.DNS_LATER, resolver.decide(resolver.LATER)), (notice.DNS_NEVER, resolver.decide(resolver.NEVER))]]
 
 
 def _grace(f: Mapping[str, Any]) -> list[Row]:

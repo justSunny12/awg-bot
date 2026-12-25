@@ -1,0 +1,166 @@
+"""section.py — раздел настроек: что он читает, как рисуется, какие у него тумблеры и поля ввода. Экран раздела объявляет
+себя (`declare`), а открыть, переключить и записать введённое умеют общие обработчики
+(`handlers/admin/settings/values.py`): правила одни на все разделы.
+
+Поле ввода проверяет слово дважды. Границы числа, пустоту и длину — здесь, по объявлению ключа: не прошедшее агенту не
+уходит. Форму слова (адрес, имя, добавка) — владелец ключа у агента: второй проверки в боте нет, его отказ — код, слова
+к нему — `Field.refused`.
+"""
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Final
+
+from awgbot.agent.settings.model import LONG, UNWRITABLE, Setting
+from awgbot.bot import screens
+from awgbot.bot.agent import Link
+from awgbot.bot.inputs import parse_uint
+from awgbot.bot.middleware import ADMIN
+from awgbot.bot.settings import values
+from awgbot.proto.errors import RemoteError
+from awgbot.render.settings import terms
+
+Blocks = tuple[str, ...]
+
+
+class Bad(ValueError):
+    """Введённое не годится; текст — слова переспроса."""
+
+
+@dataclass(frozen=True)
+class Toggle:
+    """Тумблер: `row` — подпись строки, `said` — чем его называет всплывашка (пусто — подписью), `asks` — отказ,
+    который не отказ, а вопрос: код → блоки слоя вместе с кнопками."""
+    setting: Setting[bool]
+    row: str
+    said: str = ""
+    asks: Mapping[str, Callable[[], Blocks]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Field:
+    """Поле ввода: `row` — подпись строки с новым значением, `ask` — приглашение по прочитанному разделом, `parse` —
+    введённое в значение (`Bad` — переспрос), `put` — запись, `refused` — отказы владельца ключа словами."""
+    setting: Setting[Any]
+    row: str
+    ask: Callable[[Any], Blocks]
+    parse: Callable[[str], Any]
+    put: Callable[[Link, Any], Awaitable[None]]
+    refused: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Section:
+    """`sec` — раздел в данных кнопок, `kind` — вид реестра экранов; `seen` — чтения раздела, `parts` — экран по
+    прочитанному и признаку «шлюзы есть»."""
+    sec: str
+    kind: str
+    seen: Callable[[Link], Awaitable[Any]]
+    parts: Callable[[Any, bool], screens.Parts]
+    toggles: tuple[Toggle, ...] = ()
+    fields: tuple[Field, ...] = ()
+
+
+_SECTIONS: Final[dict[str, Section]] = {}
+
+
+def declare(s: Section) -> Section:
+    """Раздел — в перечень и в реестр экранов: туда возвращаются ввод, отмена и исход действия."""
+    if s.sec in _SECTIONS:
+        raise ValueError(s.sec)
+
+    async def screen(_ref: int, *, link: Link, gateways: bool = False, **_: Any) -> screens.Parts:
+        return s.parts(await s.seen(link), gateways)
+
+    screens.register(s.kind, screen, role=ADMIN)
+    _SECTIONS[s.sec] = s
+    return s
+
+
+def of(sec: str) -> Section:
+    return _SECTIONS[sec]
+
+
+def known() -> frozenset[str]:
+    return frozenset(_SECTIONS)
+
+
+def toggle(sec: str, key: str) -> Toggle | None:
+    return next((t for t in of(sec).toggles if t.setting.key == key), None)
+
+
+def entry(sec: str, key: str) -> Field | None:
+    return next((f for f in of(sec).fields if f.setting.key == key), None)
+
+
+def refusal(e: RemoteError, words: Mapping[str, str]) -> str | None:
+    """Слова отказа записи; отказа среди известных нет — `None`: он уходит входу."""
+    if e.name not in ("invalid", "failed"):
+        return None
+    code = str(e.data.get("why") or "")
+    return terms.UNWRITABLE if code == UNWRITABLE else words.get(code)
+
+
+# ── виды полей ───────────────────────────────────────────────────────────────
+def _put(s: Setting[Any]) -> Callable[[Link, Any], Awaitable[None]]:
+    async def put(link: Link, word: Any) -> None:
+        await values.put(link, s, str(word))
+    return put
+
+
+def _bounds(s: Setting[int]) -> tuple[int, int]:
+    lo, hi = s.limits.lo, s.limits.hi
+    if lo is None or hi is None:
+        raise ValueError(s.key)
+    return lo, hi
+
+
+def stored(s: Setting[int]) -> Callable[[Any], int]:
+    """Нынешнее значение у раздела, который читает одни ключи (`Values`)."""
+    return lambda v: int(v.num(s))
+
+
+def number(s: Setting[int], row: str, title: str, unit: str, now: Callable[[Any], int]) -> Field:
+    """Целое в границах объявления; `now` — нынешнее значение из прочитанного разделом."""
+    lo, hi = _bounds(s)
+
+    def parse(text: str) -> int:
+        got = parse_uint(text, lo, hi)
+        if got is None:
+            raise Bad(terms.bad_number(title, lo, hi, unit))
+        return got
+    return Field(s, row, lambda seen: terms.ask_number(title, now(seen), lo, hi, unit), parse, _put(s))
+
+
+def hour(s: Setting[int], row: str, title: str, now: Callable[[Any], int]) -> Field:
+    """Час суток."""
+    lo, hi = _bounds(s)
+
+    def parse(text: str) -> int:
+        got = parse_uint(text, lo, hi)
+        if got is None:
+            raise Bad(terms.bad_hour(title))
+        return got
+    return Field(s, row, lambda seen: terms.ask_hour(title, now(seen)), parse, _put(s))
+
+
+def word(s: Setting[str], row: str, what: str, ask: Callable[[Any], Blocks], refused: Mapping[str, str]) -> Field:
+    """Слово не длиннее предела объявления; `what` — чем его называет переспрос о длине. Форму проверяет владелец
+    ключа."""
+    most = s.limits.max
+    if most is None:
+        raise ValueError(s.key)
+    long = terms.too_long(what, most)
+
+    def parse(text: str) -> str:
+        if not text:
+            raise Bad(terms.EMPTY)
+        if len(text) > most:
+            raise Bad(long)
+        return text
+    return Field(s, row, ask, parse, _put(s), {LONG: long, **refused})
+
+
+__all__ = ["Bad", "Blocks", "Field", "Section", "Toggle", "declare", "entry", "hour", "known", "number", "of", "refusal",
+           "stored", "toggle", "word"]

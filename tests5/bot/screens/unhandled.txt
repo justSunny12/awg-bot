@@ -9,7 +9,12 @@
 == admin.devices — устройства администратора
 
 == admin.settings — «⚙️ Настройки»
-admin set:root
+admin set:backup
+admin set:email
+admin set:fw
+admin set:mig_prep
+admin set:svc
+admin set:upd
 admin upd:install
 
 == admin.gateways — «Шлюзы»

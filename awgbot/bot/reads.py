@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 from typing import Any, AsyncIterator, Awaitable, Callable, Final, Sequence, TypeVar
 
 from awgbot.agent.devices import api as devices_api
@@ -57,6 +58,17 @@ async def batched(link: Link, calls: Sequence[Call]) -> list[Any]:
     return [one for at in range(0, len(calls), MAX_BATCH) for one in await link.batch(*calls[at:at + MAX_BATCH])]
 
 
+async def tried(call: Awaitable[T], limit: float | None = None) -> T | RemoteError:
+    """Чтение рядом с пачкой: долгому (ходит к службе хоста) в пачке не место. Отказ — на своём месте, как в пачке;
+    `limit` — сколько ждать, секунд: не дождались — отказ «ответа нет в срок»."""
+    try:
+        return await asyncio.wait_for(call, limit)
+    except RemoteError as e:
+        return e
+    except TimeoutError:
+        return RemoteError("timeout", {})
+
+
 async def devices_all(link: Link, n: int, first: Page[Device] | None = None) -> list[Device]:
     """Все устройства владельца `n`; `first` — первая страница, если она уже пришла пачкой."""
     devices = link.of(devices_api.Api, "devices")
@@ -94,4 +106,4 @@ def person(party: Party) -> Person:
     return Person(chat.label or party.name, chat.subject, chat.handle)
 
 
-__all__ = ["PAGE", "TELEGRAM", "batch_ok", "batched", "devices_all", "pages", "person", "profiles", "telegram_of"]
+__all__ = ["PAGE", "TELEGRAM", "batch_ok", "batched", "devices_all", "pages", "person", "profiles", "telegram_of", "tried"]

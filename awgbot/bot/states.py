@@ -62,8 +62,8 @@ class AdminSelfAddDevice(StatesGroup):
 
 
 class SettingsInput(StatesGroup):
-    """Ввод числового значения настройки. В FSM-data кладём dotted-ключ (key),
-    раздел для возврата (sec) и границы валидации (lo/hi)."""
+    """Ввод значения настройки любого раздела. В данных — раздел с ключом и блоки приглашения
+    (`handlers/admin/settings/values.py`)."""
     value = State()
 
 

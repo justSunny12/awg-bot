@@ -17,10 +17,6 @@ ABOUT: Final = ("Включишь — банки, госуслуги, марке
                 "через VPN. Ссылки менять не нужно")
 EMPTY: Final = f"Устройств пока нет — добавь устройство, и {RF_NAME} включится здесь"
 DOWN: Final = "🔴 временно недоступен — российские сайты пока открываются с зарубежного адреса"
-ON: Final = "✅ вкл"
-OFF: Final = "☑️ выкл"
-TURN_ON: Final = "включить"
-TURN_OFF: Final = "выключить"
 ALL_ON: Final = "✅ Включить на всех"
 ALL_OFF: Final = "☑️ Выключить везде"
 SITES_ADD: Final = "добавить"
@@ -47,11 +43,6 @@ def device_label(name: str, foreign: bool) -> str:
 def cell(label: str) -> str:
     """Устройство в таблице (HTML) — по нему же подсвечивается новое значение."""
     return f"📱 {_e(label)}"
-
-
-def state(on: bool, verb: str) -> str:
-    """Значение строки; `verb` — слово-кнопка, пусто — устройством управляет другой."""
-    return " · ".join(filter(None, (ON if on else OFF, verb)))
 
 
 def _sites(domains: Sequence[str], verb: str) -> tuple[str, str]:
@@ -94,5 +85,5 @@ def said_all(on: bool) -> str:
     return f"{RF_NAME} {'включён' if on else 'выключен'} на всех устройствах"
 
 
-__all__ = ["ABOUT", "ALL_OFF", "ALL_ON", "DOWN", "EMPTY", "Facts", "LENT_MAX", "SITES_ADD", "SITES_OPEN", "TURN_OFF", "TURN_ON",
-           "cell", "device_label", "page", "said", "said_all", "state"]
+__all__ = ["ABOUT", "ALL_OFF", "ALL_ON", "DOWN", "EMPTY", "Facts", "LENT_MAX", "SITES_ADD", "SITES_OPEN", "cell",
+           "device_label", "page", "said", "said_all"]

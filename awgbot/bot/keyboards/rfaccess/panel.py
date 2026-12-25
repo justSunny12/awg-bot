@@ -8,6 +8,7 @@ from awgbot.bot import ui
 from awgbot.bot.callbacks import RoutingCB
 from awgbot.bot.keyboards import common
 from awgbot.bot.keyboards.rfaccess.terms import FROM_PANEL
+from awgbot.render import toggle
 from awgbot.render.rfaccess import panel as words
 
 SCREEN: Final = "rtpanel"               # имя списка у листания
@@ -15,7 +16,7 @@ SCREEN: Final = "rtpanel"               # имя списка у листани�
 
 def switch(device: int, on: bool) -> str:
     """Глагол у устройства; `on` — как сейчас."""
-    return ui.word(words.TURN_OFF if on else words.TURN_ON, RoutingCB(action="off" if on else "on", ref=device))
+    return ui.word(toggle.TURN_OFF if on else toggle.TURN_ON, RoutingCB(action="off" if on else "on", ref=device))
 
 
 def every(profile: int, *, can_on: bool, can_off: bool) -> str:
