@@ -28,7 +28,7 @@ FOLDS_MAX, ROW_MAX, LAYER_MAX = 3, 8, 8
 CLOSED_MAX, OPEN_MAX = 16, 24                   # строк экрана: закрытым и с самым высоким раскрытым блоком
 SAID_MAX = 64                                   # всплывашка без окна: две строки
 WIDE, CELLS, TITLE = 38, 34, 28                 # знаков в строке: абзац, строка таблицы, заголовок
-CANCELS = (chat_words.CANCEL, chat_words.CLOSE)
+CANCELS = (chat_words.CANCEL, chat_words.NO, chat_words.CLOSE)
 ISSUE = ("d:gen_", "fr:gen_", "m:gen_")         # «ссылка · QR · файл» — единственный случай двух нажимаемых в ячейке
 
 INLINE = {"b", "i", "u", "s", "code", "pre", "a", "mark", "br", "tg-button", "tg-time", "tg-spoiler"}

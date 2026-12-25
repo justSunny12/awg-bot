@@ -212,13 +212,13 @@ def _over(parts: screens.Parts | None, layer: Iterable[str]) -> str:
 
 
 async def over(cb: CallbackQuery, db: Db, kind: str, ref: int, layer: Iterable[str], data: Mapping[str, Any],
-               **extra: Any) -> None:
+               host: screens.Parts | None = None, **extra: Any) -> None:
     """Слой (вопрос, выбор) поверх экрана-хозяина (`kind`, `ref`) реестра. Нажатое — живое меню: хозяин со слоем на
     его месте; иначе (кнопка уведомления) — новым живым меню внизу, уведомление остаётся как есть: оно не место.
     `layer` — блоки слоя вместе с его кнопками; `data` — данные обновления как есть, `extra` — что вызывающий
-    называет сам."""
+    называет сам. `host` — хозяин, уже собранный вызывающим по прочитанному для слоя: второй раз его не читают."""
     bot, place, mid = origin(cb)
-    parts = await screens.render(kind, ref, data, place=place, db=db, **extra)
+    parts = host if host is not None else await screens.render(kind, ref, data, place=place, db=db, **extra)
     text = _over(parts, layer)
     if await db.run(nav.live, place) == mid:
         await edit(cb, db, text, None)
@@ -227,14 +227,14 @@ async def over(cb: CallbackQuery, db: Db, kind: str, ref: int, layer: Iterable[s
 
 
 async def ask_over(cb: CallbackQuery, db: Db, state: FSMContext, prompt: Iterable[str], kind: str, ref: int,
-                   data: Mapping[str, Any], **keep: Any) -> None:
+                   data: Mapping[str, Any], host: screens.Parts | None = None, **keep: Any) -> None:
     """Ввод слоем поверх экрана-хозяина (`over`): блоки `prompt` и ряд «Отмена». В память диалога кладутся хозяин —
     после ввода или отмены он рисуется заново (`back_to_context`) — и `keep`. Нажатое в хозяине (шаг пути, панель)
     ввод отменяет."""
     ref = int(ref or 0)
     await state.update_data(ctx_kind=kind, ctx_ref=ref, **keep)
     cancel = rich.row(rich.button(chat_words.CANCEL, CancelCB(kind=kind, ref=ref).pack()))
-    await over(cb, db, kind, ref, (*prompt, cancel), data, state=state)
+    await over(cb, db, kind, ref, (*prompt, cancel), data, host, state=state)
     _, place, mid = origin(cb)
     live = await db.run(nav.live, place)
     await db.run(content.add, place, mid if live is None else live)

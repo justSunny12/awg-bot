@@ -19,12 +19,12 @@ from aiogram.types import CallbackQuery
 
 from awgbot.agent.access.model import Who
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import Device, Held, Parties, Seat
+from awgbot.agent.devices.model import Held, Seat
 from awgbot.bot import dialog, outcome, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import DelDeviceCB
 from awgbot.bot.devices import issue, read
-from awgbot.bot.handlers.client.devices import common, listing
+from awgbot.bot.handlers.client.devices import card, common, listing
 from awgbot.bot.keyboards.devices import delete as kb
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -36,8 +36,7 @@ NAME: Final = "name"                # имя удаляемого — итогу
 FREE: Final = "free"                # сколько можно будет добавить после; `None` — хвоста нет
 
 
-def _whose(who: Who, d: Device, parties: Parties, seat: Seat | None, held: list[Held]) -> words.Whose:
-    whose = common.whose(who, d, parties)
+def _whose(who: Who, whose: common.Whose, seat: Seat | None, held: list[Held]) -> words.Whose:
     if whose == "held":
         return "held_only" if common.guest(who) and len(held) == 1 else "held"
     if whose == "own" and seat is not None and int(seat.used) == 1:
@@ -54,29 +53,28 @@ def _free(whose: words.Whose, seat: Seat | None) -> int | None:
 
 
 async def on_ask(cb: CallbackQuery, callback_data: DelDeviceCB, state: FSMContext, who: Who, db: Db, link: Link,
-                 **_: Any) -> None:
-    """Подтверждение на месте карточки; места своего профиля (у гостя — переданное ему) — той же пачкой."""
+                 clock: Clock, **data: Any) -> None:
+    """Вопрос слоем над карточкой; места своего профиля (у гостя — переданное ему) — той же пачкой."""
     n = callback_data.device_id
     devices = link.of(devices_api.Api, "devices")
     more = ([devices.held.call(int(who.holder or 0))] if common.guest(who)
             else [devices.seats.call(int(who.profile or 0))])
     try:
-        got = await common.sides(link, n, *more)
+        s = await common.seen(link, who, n, *more)
     except RemoteError as e:
         await read.refused(cb, e, common.GONE)
         return
-    d: Device = got[0]
-    parties: Parties = got[1]
-    seat: Seat | None = None if common.guest(who) else got[2]
-    held: list[Held] = got[2] if common.guest(who) else []
-    whose = _whose(who, d, parties, seat, held)
+    seat: Seat | None = None if common.guest(who) else s.more[0]
+    held: list[Held] = s.more[0] if common.guest(who) else []
+    whose = _whose(who, s.whose, seat, held)
+    parties = s.parties
     other = parties.holder if whose == "lent" else parties.owner if whose in ("held", "held_only") else None
-    name = issue.title(d)
+    name = issue.title(s.device)
     await state.clear()
     await dialog.opened(state, KIND, n)
     await state.update_data({NAME: name, FREE: _free(whose, seat)})
-    await show.edit(cb, db, words.ask(name, whose, None if other is None else reads.person(other)),
-                    kb.ask_kb(n, common.card_cb(who, n)))
+    question = words.ask(name, whose, None if other is None else reads.person(other))
+    await show.over(cb, db, common.CARD, n, (question, kb.answers(n, common.cancel(n))), data, host=await card.parts(link, clock, who, n, s))
     await cb.answer()
 
 

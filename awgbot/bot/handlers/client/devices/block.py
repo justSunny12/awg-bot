@@ -19,7 +19,7 @@ from aiogram.types import CallbackQuery
 
 from awgbot.agent.access.model import Who
 from awgbot.agent.blocks import api as blocks_api
-from awgbot.agent.devices.model import NO_DEVICE, Device, Parties
+from awgbot.agent.devices.model import NO_DEVICE
 from awgbot.bot import dialog, errors, outcome, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import BlockCB
@@ -30,29 +30,28 @@ from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
 from awgbot.render.devices import block as words
+from awgbot.render.devices import terms
 
 KIND: Final = "dev_block"           # вид диалога подтверждения
 
 
 async def on_ask(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext, who: Who, db: Db, link: Link,
-                 **_: Any) -> None:
-    """Подтверждение на месте карточки; у устройства от друга — что владелец узнает."""
+                 clock: Clock, **data: Any) -> None:
+    """Вопрос слоем над карточкой; у устройства от друга — что владелец узнает."""
     n = callback_data.ref
     try:
-        got = await common.sides(link, n)
+        s = await common.seen(link, who, n)
     except RemoteError as e:
         await read.refused(cb, e, common.GONE)
         return
-    d: Device = got[0]
-    parties: Parties = got[1]
-    whose = common.whose(who, d, parties)
-    if whose == "lent":
+    if s.whose == "lent":
         await errors.tell(cb, common.GONE[NO_DEVICE])
         return
     await state.clear()
     await dialog.opened(state, KIND, n)
-    owner = reads.person(parties.owner) if whose == "held" else None
-    await show.edit(cb, db, words.ask(issue.title(d), owner), kb.ask_kb(n, common.card_cb(who, n)))
+    owner = reads.person(s.parties.owner) if s.whose == "held" else None
+    await show.over(cb, db, common.CARD, n, (words.ask(issue.title(s.device), owner), kb.answers(n, common.cancel(n))), data,
+                    host=await card.parts(link, clock, who, n, s))
     await cb.answer()
 
 
@@ -67,7 +66,7 @@ async def on_block(cb: CallbackQuery, callback_data: BlockCB, state: FSMContext,
         await read.refused(cb, e, common.REFUSED)
         return
     await state.clear()
-    await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n), data, toast=words.BLOCKED,
+    await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n), data, toast=words.BLOCKED, mark=terms.CLOSED,
                             trace=escape(words.BLOCKED, quote=False), state=state, who=who, link=link,
                             clock=clock)
 

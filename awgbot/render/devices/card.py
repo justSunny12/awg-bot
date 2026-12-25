@@ -1,25 +1,28 @@
-"""card.py — слова карточки устройства, общие у ролей: шапка со значком и стороной передачи, строка связи и расхода,
-видимая смотрящему причина закрытия, приглашение другу в ожидании, подписи кнопок карточки и всплывашки снятия своей
-блокировки.
+"""card.py — слова карточки устройства. У пользователя и гостя — путь, строка состояния и таблица фактов: расход, доступ
+через шлюзы, сторона передачи, видимая смотрящему причина закрытия, приглашение другу в ожидании; у администратора —
+прежним видом. Подписи кнопок карточки, глаголы строк и всплывашки. Слова-кнопки приходят готовыми.
 
 Причина на карточке одна — первая по порядку таблицы (`_BLOCKED`) из тех, что агент отдал смотрящему
 (`Closure.reasons`): тихую блокировку администратора владелец и держатель не видят, и слов у неё здесь нет. Расход
 меряется против своего предела устройства, без него — против предела профиля-владельца; обоих нет — «безлимит».
-Давность связи — по часам показа: до часа минутами, до суток часами, вторые сутки — «вчера», дальше дата. Имена
-экранируются здесь.
+Давность связи у администратора — по часам показа: до часа минутами, до суток часами, вторые сутки — «вчера», дальше
+дата. Имена экранируются здесь.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from html import escape
 from typing import AbstractSet, Final
 
 from awgbot.proto.types import Moment
-from awgbot.render import person
+from awgbot.render import device_label, person
 from awgbot.render.blocks import device_reasons
-from awgbot.render.devices.terms import NO_OWNER
-from awgbot.render.panel.client import RF_NAME
+from awgbot.render.devices.terms import CLOSED, NO_OWNER, USED
+from awgbot.render.panel.client import RF_BUTTON, RF_NAME
+from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import sub_line, updown_brief
+from awgbot.render.textfmt.fit import Step
 from awgbot.render.clock import Clock
 from awgbot.render.issue import UNMANAGED_LINE
 from awgbot.render.person import Person
@@ -27,15 +30,20 @@ from awgbot.render.units import amount, unit_for, volume
 
 NAME: Final = "✏️ Имя"
 TRAFFIC: Final = "✏️ Лимит трафика"
-TRANSFER: Final = "👤 Передать другу"
-REINVITE: Final = "🔁 Приглашение"
+
+# строки таблицы и глаголы в них
+LIMIT: Final = "лимит"
+RF_ON, RF_OFF = "включить", "выключить"
+PAUSED: Final = "⏸️ Заблокировано"
+INVITED: Final = "⏳ Приглашение другу"
+AGAIN: Final = "новое"
 
 UNBLOCKED: Final = "Разблокировано"
 # и своей блокировки нет, и осталась только скрытая от смотрящего: слова одни, иначе отказ выдал бы скрытую причину
 NOT_BLOCKED: Final = "Ты не блокировал это устройство"
 
 PENDING_LINE: Final = "⏳ приглашение другу ждёт активации"
-PENDING_BLOCKED: Final = f"{PENDING_LINE} — когда примет, устройство разблокируется"
+UNBLOCKS_THEN: Final = "🔓 Когда друг примет приглашение, устройство разблокируется"
 BY_ME: Final = "тобой"
 _BLOCKED: Final = {
     "user": BY_ME,
@@ -60,6 +68,8 @@ class Facts:
     reasons: AbstractSet[str]       # причины закрытия, видимые смотрящему
     handover: bool                  # код передачи выпущен и не предъявлен
     keyed: bool                     # закрытый ключ у сервера есть
+    rf: bool | None = None          # доступ через шлюзы включён; `None` — профилю не разрешён или устройство не своё
+    rf_used: int = 0                # из расхода — через шлюзы, байт
 
 
 def reason(reasons: AbstractSet[str]) -> str:
@@ -85,54 +95,60 @@ def _of(used: int, limit: int) -> str:
     return f"{amount(used, ub)} из {amount(limit, ub)} {unit}"
 
 
-def _state(clock: Clock, f: Facts, owner_name: str = "") -> str:
-    if f.online:
-        seen = "Был в сети только что"
-    elif f.seen is None:
-        seen = "Не подключался"
-    else:
-        seen = f"Был в сети {ago(clock, f.seen)}"
+def _and(value: str, verb: str) -> str:
+    return f"{value} · {verb}" if verb else value
+
+
+def _used(f: Facts, tune: str) -> tuple[str, str]:
     if f.limit:
-        usage = f"{_of(f.used, f.limit)} (лимит устройства)"
+        value = f"{_of(f.used, f.limit)} (лимит устройства)"
     elif f.profile_limit:
-        whose = f" {escape(owner_name)}" if owner_name else ""
-        usage = f"{_of(f.used, f.profile_limit)} (лимит профиля{whose})"
+        value = f"{_of(f.used, f.profile_limit)} (лимит профиля)"
     else:
-        usage = f"{volume(f.used)} (безлимит)"
-    return f"{seen} · 📊 {usage}"
+        value = f"{volume(f.used)} (безлимит)"
+    return USED, _and(value, tune)
 
 
-def _blocked(f: Facts, by_user: str) -> str:
+def rf_said(on: bool) -> str:
+    """Всплывашкой: «РФ-доступ: вкл»."""
+    return f"{RF_NAME}: {'вкл' if on else 'выкл'}"
+
+
+def _closed(f: Facts, by_user: str) -> list[tuple[str, str]]:
     code = reason(f.reasons)
     if not code:
-        return ""
-    return f"⛔ Заблокировано: {by_user if code == 'user' else _BLOCKED[code]}"
+        return []
+    return [(PAUSED if code == device_label.PAUSED else CLOSED, by_user if code == "user" else _BLOCKED[code])]
 
 
-def _head(f: Facts, tail: str = "") -> str:
-    return f"{f.icon} <b>{escape(f.name)}</b>{tail}"
+def _page(steps: Sequence[Step], clock: Clock, f: Facts, rows: Iterable[tuple[str, str]], *tail: str) -> str:
+    seen = device_label.seen(clock, online=f.online, last=f.seen)
+    return "".join([rich.path(*steps, Step(f.name, subject=True)), rich.para(f"{f.icon} <b>{escape(f.name)}</b> {seen}"),
+                    rich.facts(rows), *tail])
 
 
-def _lines(*lines: str) -> str:
-    return "\n".join(line for line in lines if line)
+def own(steps: Sequence[Step], clock: Clock, f: Facts, actions: str, *, tune: str, switch: str, again: str) -> str:
+    """Своё у владельца; `tune`, `switch`, `again` — слова-кнопки предела, доступа через шлюзы и нового приглашения."""
+    rows = [_used(f, tune)]
+    if f.rf is not None:
+        rows.append((RF_BUTTON, _and(f"{'вкл' if f.rf else 'выкл'} · {volume(f.rf_used)}", switch)))
+    rows += _closed(f, BY_ME)
+    if f.handover:
+        rows.append((INVITED, _and("ждёт активации", again)))
+    unblocks = f.handover and "user" in f.reasons and "admin_notified" not in f.reasons
+    return _page(steps, clock, f, rows, rich.para(UNBLOCKS_THEN) if unblocks else "",
+                 "" if f.keyed else rich.para(UNMANAGED_LINE), actions)
 
 
-def own(clock: Clock, f: Facts) -> str:
-    """Своё устройство у владельца."""
-    waits = PENDING_BLOCKED if "user" in f.reasons and "admin_notified" not in f.reasons else PENDING_LINE
-    return _lines(_head(f), _state(clock, f), _blocked(f, BY_ME), waits if f.handover else "",
-                  "" if f.keyed else UNMANAGED_LINE)
+def lent(steps: Sequence[Step], clock: Clock, f: Facts, actions: str, holder: Person, *, tune: str) -> str:
+    """Своё, переданное другу: им управляет держатель, его блокировка — «профилем …»."""
+    who = person.link(holder)
+    return _page(steps, clock, f, [_used(f, tune), ("👤 Передано", who), *_closed(f, f"профилем {who}")], actions)
 
 
-def lent(clock: Clock, f: Facts, holder: Person) -> str:
-    """Своё устройство, переданное другу: им управляет держатель, его блокировка — «профилем …»."""
-    by = f"профилем {person.link(holder)}"
-    return _lines(_head(f, f" · управляется {by}"), _state(clock, f), _blocked(f, by))
-
-
-def held(clock: Clock, f: Facts, owner: Person) -> str:
-    """Устройство от друга у держателя: предел профиля — владельца, по имени."""
-    return _lines(_head(f, f" · от профиля {person.link(owner)}"), _state(clock, f, owner.name), _blocked(f, BY_ME))
+def held(steps: Sequence[Step], clock: Clock, f: Facts, actions: str, owner: Person) -> str:
+    """От друга у держателя: предел профиля — владельца."""
+    return _page(steps, clock, f, [_used(f, ""), ("👤 От профиля", person.link(owner)), *_closed(f, BY_ME)], actions)
 
 
 # ── карточка администратора: все причины, сторона передачи, строка доступа через шлюзы ──────────────────────────────
@@ -190,6 +206,10 @@ def _extra(f: AdminFacts) -> str:
     return PENDING_LINE if f.handover else held
 
 
+def _lines(*lines: str) -> str:
+    return "\n".join(line for line in lines if line)
+
+
 def admin(clock: Clock, f: AdminFacts) -> str:
     """Карточка устройства у администратора."""
     if f.online:
@@ -204,5 +224,6 @@ def admin(clock: Clock, f: AdminFacts) -> str:
                    f"{conn}\n📊 {_usage(f)}", rf) + (f"\n\n{extra}" if extra else ""))
 
 
-__all__ = ["AdminFacts", "BY_ME", "Facts", "MOVE", "NAME", "NOT_BLOCKED", "PENDING_BLOCKED", "PENDING_LINE", "REINVITE",
-           "TRAFFIC", "TRANSFER", "UNBLOCKED", "UNMANAGED_ADMIN", "admin", "ago", "held", "lent", "own", "reason"]
+__all__ = ["AGAIN", "AdminFacts", "BY_ME", "Facts", "INVITED", "LIMIT", "MOVE", "NAME", "NOT_BLOCKED",
+           "PENDING_LINE", "RF_OFF", "RF_ON", "TRAFFIC", "UNBLOCKED", "UNBLOCKS_THEN", "UNMANAGED_ADMIN", "admin", "ago",
+           "held", "lent", "own", "reason", "rf_said"]

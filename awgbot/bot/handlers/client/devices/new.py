@@ -7,7 +7,7 @@
 открытого диалога: второе имя или второй пресет второго устройства не заводят. Отказ заведения — список устройств с причиной
 (`bot/devices/add`: мест не стало за время ввода — со счётом сейчас; исход неизвестен — тот же список: устройство,
 если заведено, в нём видно). Другу пара «завести → выпустить код»: код не вышел — карточка нового устройства с
-отказом строкой, «👤 Передать другу» на ней выпустит код заново.
+причиной слоем, «🔀 Передать» на ней выпустит код заново.
 """
 from __future__ import annotations
 
@@ -177,7 +177,7 @@ async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContex
         return
     if d is None or issued is None:
         target = (common.LIST, 0) if d is None else (common.CARD, int(d.id))
-        await outcome.done_here(cb, db, target, data, fail=refused, note=fail(refused), state=state, who=who, link=link)
+        await outcome.done_here(cb, db, target, data, fail=refused, state=state, who=who, link=link)
         return
     pressed = cb.message
     await show.drop_message(cb, db)
@@ -204,7 +204,7 @@ async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link:
         return
     if d is None or issued is None:
         back = {"ctx_kind": common.LIST} if d is None else {"ctx_kind": common.CARD, "ctx_ref": int(d.id)}
-        await show.back_to_context(message, db, back, fail=refused, note=fail(refused), state=state, **dict(data, who=who, link=link))
+        await show.back_to_context(message, db, back, fail=refused, state=state, **dict(data, who=who, link=link))
         return
     await _clean(message, db)
     await common.invite(message, db, port, called, issued)

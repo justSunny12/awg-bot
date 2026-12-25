@@ -47,7 +47,7 @@ from awgbot.render.clock import Clock
 from awgbot.render.profiles import create as words
 from awgbot.render.profiles import kinds as kinds_words
 from awgbot.render.profiles import terms
-from awgbot.render.textfmt.atoms import toast_cap
+from awgbot.render.textfmt.atoms import fail, toast_cap
 
 MADE: Final = "made"                  # номер заведённого профиля: мастер кончился, осталось выпустить код
 
@@ -81,10 +81,10 @@ async def on_name(message: Message, state: FSMContext, db: Db, **_: Any) -> None
     name = (message.text or "").strip()
     await show.keep_input(db, message)
     if not name:
-        await show.ask_tracked(message, db, chat_words.NAME_EMPTY)
+        await show.ask_tracked(message, db, fail(chat_words.NAME_EMPTY))
         return
     if len(name) > NAME_MAX:
-        await show.ask_tracked(message, db, chat_words.name_long(NAME_MAX))
+        await show.ask_tracked(message, db, fail(chat_words.name_long(NAME_MAX)))
         return
     await state.update_data(name=name)
     await state.set_state(CreateClient.limit)

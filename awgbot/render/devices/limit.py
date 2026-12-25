@@ -9,6 +9,7 @@ from __future__ import annotations
 from html import escape
 from typing import Final
 
+from awgbot.render.textfmt import rich
 from awgbot.render.units import volume
 
 AS_PROFILE: Final = "как у профиля"
@@ -23,9 +24,8 @@ def _of(name: str) -> str:
 
 def screen(name: str, limit: int, profile_limit: int) -> str:
     """«📊 Лимит трафика устройства «Телефон» · сейчас как у профиля · не больше 50 ГБ»."""
-    now = volume(limit) if limit else AS_PROFILE if profile_limit else UNLIMITED
     cap = f" · не больше {volume(profile_limit)}{' профиля' if limit else ''}" if profile_limit else ""
-    return f"{_of(name)} · сейчас {now}{cap}"
+    return f"{_of(name)} · сейчас {_now(limit, profile_limit)}{cap}"
 
 
 def new_screen(name: str, profile_limit: int) -> str:
@@ -33,11 +33,34 @@ def new_screen(name: str, profile_limit: int) -> str:
     return _of(name) + (f" · не больше {volume(profile_limit)} профиля" if profile_limit else "")
 
 
+def _number(profile_limit: int) -> tuple[str, str]:
+    cap = f" · не больше {volume(profile_limit)} (лимит профиля)" if profile_limit else ""
+    return f"✏️ <b>Лимит трафика</b>{cap}", f"Пришли число ГБ; 0 — {AS_PROFILE if profile_limit else 'без лимита'}"
+
+
 def prompt(profile_limit: int) -> str:
     """Приглашение прислать своё число ГБ; 0 — без своего предела."""
-    cap = f" · не больше {volume(profile_limit)} (лимит профиля)" if profile_limit else ""
-    zero = AS_PROFILE if profile_limit else "без лимита"
-    return f"✏️ <b>Лимит трафика</b>{cap}\n\nПришли число ГБ; 0 — {zero}"
+    return "\n\n".join(_number(profile_limit))
+
+
+def _now(limit: int, profile_limit: int) -> str:
+    return volume(limit) if limit else AS_PROFILE if profile_limit else UNLIMITED
+
+
+def pick(limit: int, profile_limit: int) -> str:
+    """Слой выбора: «📊 Лимит трафика · сейчас как у профиля, не больше 50 ГБ»."""
+    cap = f", не больше {volume(profile_limit)}" if profile_limit else ""
+    return rich.para(f"{_HEAD} · сейчас {_now(limit, profile_limit)}{cap}")
+
+
+def number(profile_limit: int) -> tuple[str, ...]:
+    """Слой ввода своего числа ГБ; 0 — без своего предела."""
+    return tuple(map(rich.para, _number(profile_limit)))
+
+
+def changed_toast(old: int, new: int, profile_limit: int) -> str:
+    """Всплывашкой: «Лимит трафика: как у профиля → 10 ГБ»."""
+    return f"Лимит трафика: {_now(old, profile_limit)} → {_now(new, profile_limit)}"
 
 
 def _value(limit: int, profile_limit: int, *, new: bool) -> str:
@@ -59,4 +82,5 @@ def admin_prompt(name: str, limit: int, profile_limit: int) -> str:
     return f"✏️ <b>Лимит трафика</b> устройства «{escape(name)}» · сейчас {now}{tail}"
 
 
-__all__ = ["AS_PROFILE", "BAD_NUMBER", "UNLIMITED", "admin_prompt", "changed", "new_screen", "prompt", "screen"]
+__all__ = ["AS_PROFILE", "BAD_NUMBER", "UNLIMITED", "admin_prompt", "changed", "changed_toast", "new_screen", "number",
+           "pick", "prompt", "screen"]

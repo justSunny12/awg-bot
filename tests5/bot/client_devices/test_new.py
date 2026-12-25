@@ -18,13 +18,12 @@ from awgbot.bot import errors
 from awgbot.bot.callbacks import DeviceCB, PresetCB
 from awgbot.bot.inputs import GB, TRAFFIC_GB_MAX
 from awgbot.proto.errors import ApiError
-from awgbot.render.devices import creation, invite, limit as limit_words, terms
+from awgbot.render.devices import card, creation, invite, limit as limit_words, terms
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import fail, toast_cap
 from tests5.bot._entry import entry
 from tests5.bot.client_devices._stand import (P, USER, answers, dispatcher, edits, fsm, press, say, section, sent,
                                               stale_said)
-from tests5.bot.client_devices.conftest import MAIN
 
 ADD, FRIEND = DeviceCB(action="add"), DeviceCB(action="add_friend")
 
@@ -102,7 +101,7 @@ async def test_a_refused_add_leads_to_the_devices_with_the_reason(refusal, note,
         w.seat = Seat(profile=P, used=3, limit=3, free=False)
         s.tg.sent.clear()
         await say(s, dp, "tablet")
-        assert len(got := sent(s)) == 1 and rich.HR + rich.para(note) in got[0] and await fsm(s, dp).get_state() is None
+        assert len(got := edits(s)) == 1 and rich.HR + rich.para(note) in got[0] and await fsm(s, dp).get_state() is None
         assert len(w.calls("devices", "add")) == 1
 
 
@@ -152,8 +151,8 @@ async def test_a_code_not_issued_shows_the_card_of_the_new_device(refusal, sockd
         s.tg.sent.clear()
         await press(s, dp, preset(10))
         assert 11 in w.devices and len(w.calls("people", "device_limited")) == 1
-        assert edits(s)[0].startswith(errors.line("timeout") + "\n\n") and sent(s) == []
-        assert MAIN not in edits(s)[0], "карточка нового устройства, а не главная"
+        assert answers(s) == [(toast_cap(errors.said("timeout")), True)] and sent(s) == []
+        assert card.INVITED not in edits(s)[0] and "mom" in edits(s)[0], "карточка нового устройства, а не главная"
 
 
 async def test_a_new_device_of_a_closed_profile_is_not_handed_over_and_the_card_says_so(sockdir):
@@ -164,7 +163,7 @@ async def test_a_new_device_of_a_closed_profile_is_not_handed_over_and_the_card_
         await _friend_named(s, dp)
         s.tg.sent.clear()
         await press(s, dp, preset(10))
-        assert edits(s)[0].startswith(fail(terms.UNSENT) + "\n\n") and sent(s) == []
+        assert answers(s) == [(toast_cap(terms.UNSENT), True)] and "mom" in edits(s)[0] and sent(s) == []
 
 
 async def test_a_number_above_the_profile_asks_again_and_a_number_adds(sockdir):

@@ -2,22 +2,30 @@
 > /start dev-1-n
 - delete #1
 + send #2
-🔴 <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
-Не подключался · 📊 0 ГБ (безлимит)
-  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
-  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
-  [⬅️ Назад | fr:list:0]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p>🔴 <b>Телефон Артёма</b> не подключался</p>
+<table compact striped>
+<tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>👤 От профиля</td><td align="right"><a href="tg://user?id=1000">Вася</a></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:1">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:1">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:1">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:1::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:1:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | fr:refresh:0] [•📱 Устройства | fr:list:0]
 - delete #3
 
 ### gst.link.dev — ссылка на устройство
 > /start dev-1
 - delete #1
 + send #2
-🔴 <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
-Не подключался · 📊 0 ГБ (безлимит)
-  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
-  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
-  [⬅️ Назад | fr:list:0]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p>🔴 <b>Телефон Артёма</b> не подключался</p>
+<table compact striped>
+<tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>👤 От профиля</td><td align="right"><a href="tg://user?id=1000">Вася</a></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:1">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:1">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:1">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:1::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:1:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | fr:refresh:0] [•📱 Устройства | fr:list:0]
 
 ### gst.link.dev.foreign — ссылка на устройство владельца, не переданное гостю — главная
 > /start dev-2
@@ -57,42 +65,59 @@
 ### gst.dev — карточка гостя
 > press fr:open:1
 = edit #1
-🔴 <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
-Не подключался · 📊 0 ГБ (безлимит)
-  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
-  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
-  [⬅️ Назад | fr:list:0]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p>🔴 <b>Телефон Артёма</b> не подключался</p>
+<table compact striped>
+<tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>👤 От профиля</td><td align="right"><a href="tg://user?id=1000">Вася</a></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:1">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:1">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:1">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:1::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:1:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | fr:refresh:0] [•📱 Устройства | fr:list:0]
 ~ (пустой ответ)
 
 ### gst.dev.owner_limit — карточка гостя: лимит профиля владельца
 > press fr:open:1
 = edit #1
-🔴 <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
-Не подключался · 📊 0 из 50 ГБ (лимит профиля Вася)
-  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
-  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
-  [⬅️ Назад | fr:list:0]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p>🔴 <b>Телефон Артёма</b> не подключался</p>
+<table compact striped>
+<tr><td>📊 Трафик</td><td align="right">0 из 50 ГБ (лимит профиля)</td></tr>
+<tr><td>👤 От профиля</td><td align="right"><a href="tg://user?id=1000">Вася</a></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:1">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:1">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:1">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:1::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:1:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | fr:refresh:0] [•📱 Устройства | fr:list:0]
 ~ (пустой ответ)
 
 ### gst.dev.rf_bytes — карточка гостя: РФ-байты владельца не видны
 > press fr:open:1
 = edit #1
-🔴 <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
-Не подключался · 📊 0 ГБ (безлимит)
-  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
-  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
-  [⬅️ Назад | fr:list:0]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p>🔴 <b>Телефон Артёма</b> не подключался</p>
+<table compact striped>
+<tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>👤 От профиля</td><td align="right"><a href="tg://user?id=1000">Вася</a></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:1">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:1">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:1">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:1::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:1:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | fr:refresh:0] [•📱 Устройства | fr:list:0]
 ~ (пустой ответ)
 
 ### gst.dev.blocked — карточка гостя: заблокировано
 > press fr:open:1
 = edit #1
-⛔ <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
-Не подключался · 📊 0 ГБ (безлимит)
-⛔ Заблокировано: тобой
-  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
-  [🔓 Разблокировать | bl:dev:menu_unblock:1::-1] [🗑 Удалить | dd:1:ask]
-  [⬅️ Назад | fr:list:0]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p>⛔ <b>Телефон Артёма</b> не подключался</p>
+<table compact striped>
+<tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>👤 От профиля</td><td align="right"><a href="tg://user?id=1000">Вася</a></td></tr>
+<tr><td>⛔ Заблокировано</td><td align="right">тобой</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:1">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:1">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:1">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_unblock:1::-1">🔓 Разблокировать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" style="danger" data="dd:1:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | fr:refresh:0] [•📱 Устройства | fr:list:0]
 ~ (пустой ответ)
 
 ### gst.dev.foreign — чужое устройство (существующее, не переданное гостю) — отказ
@@ -106,11 +131,15 @@
 ### gst.dev.connect_menu — кнопка прежнего образца — карточка
 > press fr:connect_menu:1
 = edit #1
-🔴 <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
-Не подключался · 📊 0 ГБ (безлимит)
-  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
-  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
-  [⬅️ Назад | fr:list:0]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p>🔴 <b>Телефон Артёма</b> не подключался</p>
+<table compact striped>
+<tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>👤 От профиля</td><td align="right"><a href="tg://user?id=1000">Вася</a></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:1">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:1">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:1">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:1::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:1:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | fr:refresh:0] [•📱 Устройства | fr:list:0]
 ~ (пустой ответ)
 
 ### gst.gen.one — 🔗 с главной: сразу
@@ -186,21 +215,25 @@
 ### gst.block.ask — 🔒 Заблокировать — подтверждение
 > press bl:dev:menu_block:1::-1
 = edit #1
-🔒 Заблокировать устройство «Телефон Артёма»?
-VPN на нём перестанет работать, пока не разблокируешь. Профиль <a href="tg://user?id=1000">Вася</a> получит уведомление
-⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен, и разблокировать будет нечем
-  [⬅️ Отмена | fr:open:1] [🔒 Заблокировать | bl:dev:block:1:user:-1 | красная]
+══ над слоем: Главная › Устройства › Телефон Артёма
+<blockquote>🔒 <b>Заблокировать устройство «Телефон Артёма»?</b><br>VPN на нём перестанет работать, пока не разблокируешь. Профиль <a href="tg://user?id=1000">Вася</a> получит уведомление<br>⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен, и разблокировать будет нечем</blockquote>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:block:1:user:-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" data="x:dev:1">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### gst.block.do — 🔒 Заблокировать — итог
 > press bl:dev:block:1:user:-1
 = edit #1
-⛔ <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
-Не подключался · 📊 0 ГБ (безлимит)
-⛔ Заблокировано: тобой
-  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
-  [🔓 Разблокировать | bl:dev:menu_unblock:1::-1] [🗑 Удалить | dd:1:ask]
-  [⬅️ Назад | fr:list:0]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p>⛔ <b>Телефон Артёма</b> не подключался</p>
+<table compact striped>
+<tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>👤 От профиля</td><td align="right"><a href="tg://user?id=1000">Вася</a></td></tr>
+<tr><td>⛔ Заблокировано</td><td align="right">тобой</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:1">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:1">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:1">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_unblock:1::-1">🔓 Разблокировать</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" style="danger" data="dd:1:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | fr:refresh:0] [•📱 Устройства | fr:list:0]
 ~ Заблокировано
 + send #1 → чат tg 1000
 🔒 Профиль <a href="tg://user?id=2000">Артём</a> заблокировал устройство «Телефон Артёма»
@@ -209,21 +242,29 @@ VPN на нём перестанет работать, пока не разбл�
 ### gst.block.cancel — 🔒 «⬅️ Отмена» — карточка
 > press fr:open:1
 = edit #1
-🔴 <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
-Не подключался · 📊 0 ГБ (безлимит)
-  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
-  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
-  [⬅️ Назад | fr:list:0]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p>🔴 <b>Телефон Артёма</b> не подключался</p>
+<table compact striped>
+<tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>👤 От профиля</td><td align="right"><a href="tg://user?id=1000">Вася</a></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:1">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:1">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:1">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:1::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:1:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | fr:refresh:0] [•📱 Устройства | fr:list:0]
 ~ (пустой ответ)
 
 ### gst.unblock — разблокировать
 > press bl:dev:menu_unblock:1::-1
 = edit #1
-🔴 <b>Телефон Артёма</b> · от профиля <a href="tg://user?id=1000">Вася</a>
-Не подключался · 📊 0 ГБ (безлимит)
-  [🔗 Ссылка | fr:gen_link:1] [🔳 QR | fr:gen_qr:1] [📄 Файл | fr:gen_file:1]
-  [🔒 Заблокировать | bl:dev:menu_block:1::-1] [🗑 Удалить | dd:1:ask]
-  [⬅️ Назад | fr:list:0]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p>🔴 <b>Телефон Артёма</b> не подключался</p>
+<table compact striped>
+<tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>👤 От профиля</td><td align="right"><a href="tg://user?id=1000">Вася</a></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:1">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:1">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:1">📄 Файл</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:1::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:1:ask">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | fr:refresh:0] [•📱 Устройства | fr:list:0]
 ~ Разблокировано
 + send #1 → чат tg 1000
 🔓 Профиль <a href="tg://user?id=2000">Артём</a> разблокировал устройство «Телефон Артёма»
@@ -232,17 +273,17 @@ VPN на нём перестанет работать, пока не разбл�
 ### gst.delete.ask — 🗑 Удалить — единственное: предупреждение
 > press dd:1:ask
 = edit #1
-⚠️ Удалить устройство «Телефон Артёма»? Оно у тебя единственное — следующее получишь только по новому приглашению от профиля <a href="tg://user?id=1000">Вася</a>
-⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен
-  [⬅️ Отмена | fr:open:1] [🗑 Удалить | dd:1:confirm | красная]
+══ над слоем: Главная › Устройства › Телефон Артёма
+<blockquote>🗑 <b>Удалить устройство «Телефон Артёма»?</b><br>Оно у тебя единственное — следующее получишь только по новому приглашению от профиля <a href="tg://user?id=1000">Вася</a><br>⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен</blockquote>
+<tg-button-row><tg-button type="callback_data" style="danger" data="dd:1:confirm">🗑 Удалить</tg-button><tg-button type="callback_data" data="x:dev:1">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### gst.delete.ask.many — 🗑 Удалить — одно из двух
 > press dd:2:ask
 = edit #1
-🗑 Удалить устройство «Ноутбук Артёма»?
-Вернуть его можно будет только по новому приглашению от профиля <a href="tg://user?id=1000">Вася</a>
-  [⬅️ Отмена | fr:open:2] [🗑 Удалить | dd:2:confirm | красная]
+══ над слоем: Главная › Устройства › Ноутбук Артёма
+<blockquote>🗑 <b>Удалить устройство «Ноутбук Артёма»?</b><br>Вернуть его можно будет только по новому приглашению от профиля <a href="tg://user?id=1000">Вася</a></blockquote>
+<tg-button-row><tg-button type="callback_data" style="danger" data="dd:2:confirm">🗑 Удалить</tg-button><tg-button type="callback_data" data="x:dev:2">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### gst.delete.yes — 🗑 удалено последнее — главная без устройств

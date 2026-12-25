@@ -8,6 +8,9 @@ from typing import AbstractSet, Final
 
 ADD: Final = "➕ Устройство"
 EMPTY: Final = "Устройств пока нет"
+# строки карточки, которые меняют слои над ней: их значение и подсвечивается
+USED: Final = "📊 Трафик"
+CLOSED: Final = "⛔ Заблокировано"
 DELETE: Final = "🗑 Удалить"
 
 # отказ `gateway` — одни слова у всех операций над устройством в слоте шлюза (выдача, блокировка, удаление, перенос)
@@ -41,4 +44,5 @@ def slot_full(who: str, used: int, limit: int) -> str:
     return f"📱 У профиля {who} исчерпан лимит устройств ({used} из {limit}) — добавить слот?"
 
 
-__all__ = ["MANUAL", "NO_OWNER", "NO_TARGETS", "manual", "ADD", "CUT_OFF", "DELETE", "EMPTY", "GATEWAY_LOCKED", "NOTHING_HELD", "UNSENT", "UNSENT_BLOCKED", "slot_full"]
+__all__ = ["CLOSED", "MANUAL", "NO_OWNER", "NO_TARGETS", "manual", "ADD", "CUT_OFF", "DELETE", "EMPTY", "GATEWAY_LOCKED", "NOTHING_HELD", "UNSENT", "UNSENT_BLOCKED",
+           "USED", "slot_full"]

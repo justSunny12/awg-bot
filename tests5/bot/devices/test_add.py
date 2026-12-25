@@ -23,6 +23,7 @@ from awgbot.bot.store import content, open_store
 from awgbot.proto.errors import RemoteError
 from awgbot.render import chat as chat_words
 from awgbot.render.devices import creation as words
+from awgbot.render.textfmt.atoms import fail
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._agent import until
 from tests5.bot._chat import telegram
@@ -40,8 +41,8 @@ def db(tmp_path):
 
 
 @pytest.mark.parametrize(("said", "want", "asked"), [
-    ("  Phone ", "Phone", None), ("x" * DEVICE_NAME_MAX, "x" * DEVICE_NAME_MAX, None), ("  ", None, chat_words.NAME_EMPTY),
-    ("x" * (DEVICE_NAME_MAX + 1), None, chat_words.name_long(DEVICE_NAME_MAX))], ids=["trimmed", "longest", "empty", "long"])
+    ("  Phone ", "Phone", None), ("x" * DEVICE_NAME_MAX, "x" * DEVICE_NAME_MAX, None), ("  ", None, fail(chat_words.NAME_EMPTY)),
+    ("x" * (DEVICE_NAME_MAX + 1), None, fail(chat_words.name_long(DEVICE_NAME_MAX)))], ids=["trimmed", "longest", "empty", "long"])
 async def test_the_name_is_taken_or_asked_again_and_the_input_is_service(db, said, want, asked):
     bot, tg = telegram()
     message = tg.says(CH, said)

@@ -25,9 +25,13 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import NO_DEVICE, Device, Held, Lent, Parties, Party, Removed, Seat
 from awgbot.agent.identity.model import Issued
 from awgbot.agent.people import api as people_api
+from awgbot.agent.routing import api as routing_api
+from awgbot.agent.routing.model import Switch
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import OVER_PROFILE, DeviceUsage, Flow, LimitSet, Usage
 from awgbot.bot import routers
+from awgbot.bot.place import Place
+from awgbot.bot.store import nav
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Bytes, Moment, Page
 from awgbot.render import chat
@@ -71,6 +75,8 @@ class Devices:
     fakes: dict[str, Any] = field(default_factory=dict)
     limits: dict[int, int] = field(default_factory=dict)        # свой предел устройства, байт
     cap: int = 0                                                # предел профиля, байт
+    rf_allowed: bool = False                                    # доступ через шлюзы разрешён профилю
+    rf: dict[int, bool] = field(default_factory=dict)           # и включён на устройстве
     codes: int = 0                                              # выпущено кодов передачи
 
     def usage(self, n: int) -> DeviceUsage:
@@ -136,6 +142,13 @@ class Devices:
         self.closures[n] = Closure(reasons=now, shown=now)
         return Blocked(reasons=now, changed=now != was)
 
+    def switch(self, changes: list[Any]) -> int:
+        """Как у агента: пропавшее пропускается, ответ — сколько изменилось."""
+        new = {int(c.device): bool(c.on) for c in changes if int(c.device) in self.devices}
+        changed = sum(1 for n, on in new.items() if self.rf.get(n, True) != on)
+        self.rf.update(new)
+        return changed
+
     def calls(self, module: str, op: str) -> list[Any]:
         return list(self.fakes[module].calls_of(op))
 
@@ -184,8 +197,13 @@ async def section(s: Stand, devices: dict[int, Device] | None = None) -> Devices
                                                    for d in w.own() for c in [w.closures.get(d.id, OPEN)]])
     blocks.answer_with("device_block", lambda device, reason: w.block(device))
     blocks.answer_with("device_unblock", lambda device, reasons: w.unblock(device))
-    w.fakes = {"devices": dev, "traffic": traffic, "blocks": blocks, "people": people}
+    routing = s.agent.module("routing", _narrow(routing_api.Api, "device", "subject_put"))
+    routing.answer_with("device", lambda device: Switch(device=device, on=w.rf.get(device, True), owner=P, held=False,
+                                                        allowed=w.rf_allowed, gateway=False))
+    routing.answer_with("subject_put", lambda profile, changes: w.switch(changes))
+    w.fakes = {"devices": dev, "routing": routing, "traffic": traffic, "blocks": blocks, "people": people}
     s.tg.on("editMessageText", ok(True))
+    nav.touch(s.db, Place(UID), MID)                            # нажимают живое меню: слой ложится на него, а не новым
     old = s.link.held()
     await s.agent.stop()
     await s.agent.start()

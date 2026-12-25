@@ -64,5 +64,14 @@ def device_limit_kb(ref: int, profile: int, cancel_cb: ui.Cb) -> InlineKeyboardM
                       none=chat.PRESET_AS_PROFILE if profile else chat.PRESET_NO_LIMIT)
 
 
-__all__ = ["DEVICE", "DEVICE_PRESETS", "DEVS_PRESETS", "TRAFFIC_PRESETS", "device_limit_kb", "device_presets",
+def device_limit_rows(ref: int, profile: int, cancel: ui.Cb) -> str:
+    """То же слоем: ряд чисел, под ним «∞», «✏️ Другое» и «Отмена»."""
+    def to(value: int) -> PresetCB:
+        return PresetCB(kind=DEVICE, ref=ref, val=value)
+    none = chat.PRESET_AS_PROFILE if profile else chat.PRESET_NO_LIMIT
+    return (ui.row(*((_label(DEVICE, v), to(v)) for v in device_presets(profile) if v))
+            + ui.row((none, to(0)), (chat.PRESET_OTHER, to(-1)), (chat.NO, cancel)))
+
+
+__all__ = ["DEVICE", "DEVICE_PRESETS", "DEVS_PRESETS", "TRAFFIC_PRESETS", "device_limit_kb", "device_limit_rows", "device_presets",
            "presets_kb"]

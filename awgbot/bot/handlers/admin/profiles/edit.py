@@ -51,6 +51,7 @@ from awgbot.render.clock import Clock
 from awgbot.render.profiles import edit as words
 from awgbot.render.profiles import terms
 from awgbot.render.textfmt.base import profile_link
+from awgbot.render.textfmt.atoms import fail
 
 PROFILE: Final = "client"                          # цель ввода лимита трафика: профиль (у устройства — свой путь)
 TOGGLES: Final = frozenset({"ntf_cli_devs", "ntf_cli_traffic"})
@@ -143,10 +144,10 @@ async def on_name_input(message: Message, state: FSMContext, db: Db, link: Link,
     name = (message.text or "").strip()
     await show.keep_input(db, message)
     if not name:
-        await show.ask_tracked(message, db, chat_words.NAME_EMPTY)
+        await show.ask_tracked(message, db, fail(chat_words.NAME_EMPTY))
         return
     if len(name) > NAME_MAX:
-        await show.ask_tracked(message, db, chat_words.name_long(NAME_MAX))
+        await show.ask_tracked(message, db, fail(chat_words.name_long(NAME_MAX)))
         return
     data = await dialog.claim(state, NAME, ref)       # закрыт до записи: второе сообщение — мимо
     await state.clear()

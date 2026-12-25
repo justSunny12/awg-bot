@@ -72,7 +72,8 @@ class ClientCB(CallbackData, prefix="c"):
 class DeviceCB(CallbackData, prefix="d"):
     """Действия над устройством. action: open|connect_menu|gen_link|gen_qr|
     gen_file|gen_guide|reassign|transfer|transfer_yes|reinvite|
-    edit_name|edit_traffic|add|add_self|add_friend (add_self/add_friend —
+    edit_name|edit_traffic|rf_on|rf_off (доступ через шлюзы: в данных — чего
+    хотят, а не «переключить»)|add|add_self|add_friend (add_self/add_friend —
     переключатель «для кого» на приглашении ввода имени)"""
     action: str
     device_id: int = 0

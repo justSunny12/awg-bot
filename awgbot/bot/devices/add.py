@@ -24,20 +24,28 @@ from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Bytes
 from awgbot.render import chat as chat_words
 from awgbot.render.devices import creation as words
+from awgbot.render.textfmt.atoms import fail
 
 REFUSED: Final = {POOL_FULL: words.POOL_FULL, ADDRESS_BUSY: words.ADDRESS_BUSY}
 
 
-async def name(message: Message, db: Db) -> str | None:
-    """Имя устройства из ввода человека; пустое или длиннее договора — переспрос отдельным сообщением и `None`. Ввод
-    в обоих случаях служебный: уходит уборкой."""
-    said = (message.text or "").strip()
-    await show.keep_input(db, message)
+def named(text: str | None) -> tuple[str, str]:
+    """(имя из ввода человека, почему оно не годится — без знака): одно из двух пусто."""
+    said = (text or "").strip()
     if not said:
-        await show.ask_tracked(message, db, chat_words.NAME_EMPTY)
-        return None
+        return "", chat_words.NAME_EMPTY
     if len(said) > DEVICE_NAME_MAX:
-        await show.ask_tracked(message, db, chat_words.name_long(DEVICE_NAME_MAX))
+        return "", chat_words.name_long(DEVICE_NAME_MAX)
+    return said, ""
+
+
+async def name(message: Message, db: Db) -> str | None:
+    """Имя устройства из ввода человека у экранов прежнего вида; не годится — переспрос отдельным сообщением и `None`.
+    Ввод в обоих случаях служебный: уходит уборкой."""
+    said, why = named(message.text)
+    await show.keep_input(db, message)
+    if why:
+        await show.ask_tracked(message, db, fail(why))
         return None
     return said
 
@@ -85,4 +93,4 @@ async def refusal(link: Link, profile: int, e: RemoteError) -> str:
     return errors.said(unsure)
 
 
-__all__ = ["REFUSED", "add", "name", "refusal", "seats"]
+__all__ = ["REFUSED", "add", "name", "named", "refusal", "seats"]

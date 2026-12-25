@@ -17,7 +17,7 @@ from typing import Any
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup
+from aiogram.types import CallbackQuery
 
 from awgbot.agent.access.model import Who
 from awgbot.agent.blocks import api as blocks_api
@@ -33,7 +33,6 @@ from awgbot.bot.callbacks import FriendCB, Menu
 from awgbot.bot.devices import read
 from awgbot.bot.handlers.client.devices import common
 from awgbot.bot.keyboards import device_row
-from awgbot.bot.keyboards.bar import bar, steps
 from awgbot.bot.keyboards.devices import listing as kb
 from awgbot.bot.middleware import CLIENT, INVITED
 from awgbot.bot.place import Place
@@ -107,9 +106,9 @@ async def _mine(link: Link, clock: Clock, who: Who, place: Place | None, keep_em
         lines += await _held_lines(link, clock, int(who.holder or 0), held, whose=True)
     rows, turns, page = _page(lines, place, guest=False)
     used, limit = int(seat.used), int(seat.limit)
-    text = words.mine(steps(CLIENT, "devices"), rows, turns, used=used, limit=limit, full=bool(limit) and not seat.free,
+    text = words.mine(common.steps(who), rows, turns, used=used, limit=limit, full=bool(limit) and not seat.free,
                       page=page, add=kb.add(first=not lines) if seat.free else "")
-    return text, _under(CLIENT)
+    return text, common.under(who, at_root=True)
 
 
 async def _guest(link: Link, clock: Clock, who: Who, place: Place | None, keep_empty: bool) -> screens.Parts | None:
@@ -120,13 +119,7 @@ async def _guest(link: Link, clock: Clock, who: Who, place: Place | None, keep_e
     owner = _owner(held) if held else None
     lines = await _held_lines(link, clock, holder, held, whose=owner is None) if held else []
     rows, turns, page = _page(lines, place, guest=True)
-    return words.guest(steps(INVITED, "devices"), rows, turns, n=len(held), owner=owner, page=page), _under(INVITED)
-
-
-def _under(role: str) -> InlineKeyboardMarkup:
-    under = bar(role, "devices", gateways=False, at_root=True)
-    assert under is not None
-    return under
+    return words.guest(common.steps(who), rows, turns, n=len(held), owner=owner, page=page), common.under(who, at_root=True)
 
 
 async def parts(link: Link, clock: Clock, who: Who, place: Place | None, *, keep_empty: bool = True) -> screens.Parts | None:

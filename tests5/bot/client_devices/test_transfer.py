@@ -1,7 +1,7 @@
-"""«👤 Передать другу» и «🔁 Приглашение»: подтверждение открывает диалог только у своего с ключом и без кода;
+"""«🔀 Передать» и «новое» у приглашения: вопрос открывает диалог только у своего с ключом и без кода;
 передача — одним `devices.handover` из открытого подтверждения, нажатое уходит, приглашение с кодом и завершитель
-новыми сообщениями. Без диалога и вторым нажатием — устаревшая кнопка. Исход неизвестен — карточка со строкой
-отказа, диалог закрыт: повтор не выпускает второй код. Новый код — по нажатому сообщению один раз.
+новыми сообщениями. Без диалога и вторым нажатием — устаревшая кнопка. Исход неизвестен — карточка и отказ
+окном, диалог закрыт: повтор не выпускает второй код. Новый код — по нажатому сообщению один раз.
 
 Цена ошибки: два кода двойным нажатием (первый, уже отправленный другу, погашен); передача чужого или переданного;
 повтор после потерянного ответа выпускает второй код.
@@ -18,6 +18,7 @@ from awgbot.bot.callbacks import DeviceCB
 from awgbot.proto.errors import ApiError
 from awgbot.render import chat
 from awgbot.render.devices import card, invite, terms, transfer
+from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 from awgbot.bot import errors
 from tests5.bot._entry import entry
@@ -82,7 +83,8 @@ async def test_an_unknown_outcome_shows_the_card_with_the_refusal_and_closes_the
         await press(s, dp, ASK)
         s.tg.sent.clear()
         await press(s, dp, YES)
-        assert edits(s)[0].startswith(errors.line("timeout") + "\n\n") and sent(s) == []
+        assert answers(s) == [(toast_cap(errors.said("timeout")), True)] and len(edits(s)) == 1 and sent(s) == []
+        assert rich.HR not in edits(s)[0], "карточка прочитана заново, вопроса нет"
         assert await fsm(s, dp).get_data() == {}
         s.tg.sent.clear()
         await press(s, dp, YES)
@@ -124,8 +126,7 @@ async def test_a_code_the_friend_has_already_used_is_said_over_the_fresh_card(so
         s.tg.sent.clear()
         await press(s, dp, DeviceCB(action="reinvite", device_id=LENT))
         assert answers(s) == [(transfer.CLAIMED, True)] and len(edits(s)) == 1
-        shown = [b.callback_data for row in calls(s, "editMessageText")[-1].reply_markup.inline_keyboard for b in row]
-        assert DeviceCB(action="reinvite", device_id=LENT).pack() not in shown
+        assert DeviceCB(action="reinvite", device_id=LENT).pack() not in edits(s)[-1]
 
 
 @pytest.mark.parametrize("reasons, said", [(["user"], True), ([], False), (["expiry"], False)],
@@ -140,7 +141,7 @@ async def test_the_confirmation_says_your_own_block_ends_with_the_invite_taken(r
         await press(s, dp, YES)
         w.devices[OWN] = replace(w.devices[OWN], handover=True)
         await press(s, dp, DeviceCB(action="open", device_id=OWN))
-        assert (card.PENDING_BLOCKED in edits(s)[-1]) is said and card.PENDING_LINE in edits(s)[-1]
+        assert (card.UNBLOCKS_THEN in edits(s)[-1]) is said and card.INVITED in edits(s)[-1]
 
 
 async def test_a_device_closed_by_the_admin_opens_no_confirmation(sockdir):
@@ -154,7 +155,7 @@ async def test_a_device_closed_by_the_admin_opens_no_confirmation(sockdir):
         assert await fsm(s, dp).get_state() is None
         w.devices[OWN] = replace(w.devices[OWN], handover=True)
         await press(s, dp, DeviceCB(action="open", device_id=OWN))
-        assert card.PENDING_LINE in edits(s)[-1] and card.PENDING_BLOCKED not in edits(s)[-1], "не разблокируется"
+        assert card.INVITED in edits(s)[-1] and card.UNBLOCKS_THEN not in edits(s)[-1], "не разблокируется"
 
 
 @pytest.mark.parametrize("why, said", [("blocked", terms.UNSENT_BLOCKED), ("withheld", terms.UNSENT)])

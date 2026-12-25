@@ -12,27 +12,27 @@ from typing import Final, Literal
 from awgbot.render import person
 from awgbot.render.devices.terms import CUT_OFF
 from awgbot.render.person import Person
+from awgbot.render.textfmt import rich
 
 Whose = Literal["own", "only", "lent", "held", "held_only"]
 
 
 def ask(name: str, whose: Whose, other: Person | None) -> str:
     """`other` — держатель своего переданного или владелец устройства от друга."""
-    n = escape(name)
     who = person.link(other) if other is not None else ""
+    warn = ""
     if whose == "only":
-        return f"⚠️ Удалить устройство «{n}»? Оно у тебя единственное\n{CUT_OFF}, и добавить новое будет нечем"
-    if whose == "held_only":
-        return (f"⚠️ Удалить устройство «{n}»? Оно у тебя единственное — следующее получишь только по новому "
-                f"приглашению от профиля {who}\n{CUT_OFF}")
-    if whose == "lent":
-        tail = (f"У профиля {who} пропадёт доступ; новое устройство он получит только с новым приглашением от "
-                "тебя")
+        said, warn = "Оно у тебя единственное: VPN перестанет работать", f"{CUT_OFF}, и добавить новое будет нечем"
+    elif whose == "held_only":
+        said = f"Оно у тебя единственное — следующее получишь только по новому приглашению от профиля {who}"
+        warn = CUT_OFF
+    elif whose == "lent":
+        said = f"У профиля {who} пропадёт доступ; новое устройство он получит только с новым приглашением от тебя"
     elif whose == "held":
-        tail = f"Вернуть его можно будет только по новому приглашению от профиля {who}"
+        said = f"Вернуть его можно будет только по новому приглашению от профиля {who}"
     else:
-        tail = "VPN на нём перестанет работать. Добавишь снова — понадобится новая ссылка"
-    return f"🗑 Удалить устройство «{n}»?\n{tail}"
+        said = "VPN на нём перестанет работать. Добавишь снова — понадобится новая ссылка"
+    return rich.quote(*filter(None, (f"🗑 <b>Удалить устройство «{escape(name)}»?</b>", said, warn)))
 
 
 def removed_toast(name: str, free: int | None) -> str:

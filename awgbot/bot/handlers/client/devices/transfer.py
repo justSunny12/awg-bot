@@ -1,10 +1,10 @@
-"""transfer.py — «👤 Передать другу» своего устройства (подтверждение и выпуск кода передачи) и «🔁 Приглашение» —
+"""transfer.py — «🔀 Передать» своего устройства (вопрос и выпуск кода передачи) и «новое» у приглашения —
 новый код для устройства, чей код ещё не предъявлен. Итог обоих — приглашение другу и завершитель новыми сообщениями,
 нажатое уходит.
 
 Передача — добавочное действие, под диалогом (метка — вид и номер устройства): кнопка прежнего сообщения и двойное
-нажатие не исполняются. Исход неизвестен (ответа нет в срок) — карточка, прочитанная заново, с этой строкой: код мог
-выйти, и на карточке тогда «🔁 Приглашение». Передать можно своё с ключом сервера, ещё не переданное: иначе — слова
+нажатие не исполняются. Исход неизвестен (ответа нет в срок) — карточка, прочитанная заново, с этим отказом: код мог
+выйти, и на карточке тогда «⏳ Приглашение другу». Передать можно своё с ключом сервера, ещё не переданное: иначе — слова
 «устройства нет», как у кнопки прежней карточки. Новый код — по кнопке сообщения, взятой до вызова агента: второе
 нажатие не выпускает второй код, погасив первый.
 """
@@ -17,10 +17,8 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from awgbot.agent.access.model import Who
-from awgbot.agent.blocks import api as blocks_api
-from awgbot.agent.blocks.model import Closure
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import NO_DEVICE, NO_HANDOVER, Device, Parties
+from awgbot.agent.devices.model import NO_DEVICE, NO_HANDOVER
 from awgbot.agent.identity.model import Issued
 from awgbot.bot import dialog, errors, outcome, show
 from awgbot.bot.agent import Link
@@ -40,27 +38,26 @@ TITLE: Final = "title"              # имя передаваемого — пр
 
 
 async def on_ask(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, who: Who, db: Db, link: Link,
-                 **_: Any) -> None:
-    """Подтверждение на месте карточки."""
+                 clock: Clock, **data: Any) -> None:
+    """Вопрос слоем над карточкой."""
     n = callback_data.device_id
     try:
-        got = await common.sides(link, n, link.of(blocks_api.Api, "blocks").device.call(n))
+        s = await common.seen(link, who, n)
     except RemoteError as e:
         await read.refused(cb, e, common.GONE)
         return
-    d: Device = got[0]
-    parties: Parties = got[1]
-    if common.whose(who, d, parties) != "own" or not d.keyed or d.handover:
+    d, reasons = s.device, s.closure.reasons
+    if s.whose != "own" or not d.keyed or d.handover:
         await errors.tell(cb, common.GONE[NO_DEVICE])
         return
-    closure: Closure = got[2]
-    if "admin_notified" in closure.reasons:
+    if "admin_notified" in reasons:
         await errors.tell(cb, terms.UNSENT_BLOCKED)
         return
     await state.clear()
     await dialog.opened(state, KIND, n)
     await state.update_data({TITLE: issue.title(d)})
-    await show.edit(cb, db, words.ask(issue.title(d), blocked=common.OWN_BLOCK in closure.reasons), kb.ask_kb(n))
+    await show.over(cb, db, common.CARD, n, (words.ask(issue.title(d), blocked=common.OWN_BLOCK in reasons),
+                                             kb.answers(n, common.cancel(n))), data, host=await card.parts(link, clock, who, n, s))
     await cb.answer()
 
 
@@ -75,7 +72,7 @@ async def _out(cb: CallbackQuery, db: Db, port: Any, name: str, issued: Issued) 
 
 async def on_yes(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, who: Who, db: Db, link: Link,
                  clock: Clock, port: Any = None, **data: Any) -> None:
-    """«👤 Передать» из открытого подтверждения: код передачи и приглашение."""
+    """«🔀 Передать» из открытого подтверждения: код передачи и приглашение."""
     n = callback_data.device_id
     try:
         async with dialog.acting(state, KIND, n) as opened:
@@ -87,7 +84,7 @@ async def on_yes(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, 
             return
         errors.note(e, unsure)
         await state.clear()
-        await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n), data, note=errors.line(unsure),
+        await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n), data, fail=errors.said(unsure),
                                 state=state, who=who, link=link, clock=clock)
         return
     await state.clear()
@@ -96,7 +93,7 @@ async def on_yes(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, 
 
 async def on_reinvite(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, who: Who, link: Link, db: Db,
                       clock: Clock, port: Any = None, **data: Any) -> None:
-    """«🔁 Приглашение»: новый код, прежний погашен агентом; друг успел принять прежний — свежая карточка и почему."""
+    """«новое»: новый код, прежний погашен агентом; друг успел принять прежний — свежая карточка и почему."""
     n = callback_data.device_id
     try:
         async with dialog.pressing(state, show.origin(cb)[2]) as taken:
