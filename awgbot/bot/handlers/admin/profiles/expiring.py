@@ -19,7 +19,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Expiring, Sub
 from awgbot.agent.users import api as users_api
-from awgbot.agent.users.model import NO_PROFILE, Profile
+from awgbot.agent.users.model import NO_PROFILE
 from awgbot.bot import links, paging, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu
@@ -33,18 +33,6 @@ from awgbot.render.profiles import expiring as words
 from awgbot.render.textfmt.base import profile_link
 
 _NONE: Final = pages.Page(text="", cur=0, total=1, start=0, stop=0)     # пустой список: ни кнопок, ни листания
-
-
-async def _names(link: Link, wanted: set[int], first: Any) -> dict[int, Profile]:
-    """Профили набора по номеру — страницами `users.list`, пока не нашлись все; `first` — первая страница,
-    пришедшая пачкой."""
-    users = link.of(users_api.Api, "users")
-    found: dict[int, Profile] = {}
-    async for page in reads.pages(lambda after: users.list("name", after, reads.PAGE), first):
-        found.update({int(p.id): p for p in page.items if int(p.id) in wanted})
-        if len(found) == len(wanted):
-            break
-    return found
 
 
 async def parts(link: Link, clock: Clock, port: Any, place: Place | None, *,
@@ -71,7 +59,7 @@ async def _rows(link: Link, clock: Clock, port: Any, soon: list[Expiring]) -> li
                                           link.of(users_api.Api, "users").list.call("name", 0, reads.PAGE)),
                          NO_PROFILE)
     subs: dict[int, Sub] = {int(s.profile): s for s in got[0]}
-    people = await _names(link, set(numbers), got[1])
+    people = await reads.profiles(link, set(numbers), got[1])
     bot = links.bot_name(port)
     shown: list[tuple[int, str, str]] = []           # профиль, имя, строка
     for e in soon:

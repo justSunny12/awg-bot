@@ -173,21 +173,30 @@
 > /start dev-99
 - delete #1
 + send #2
-🛠 <b>AWG</b> 🟢 работает
-
-📈 Метрики: ещё нет замера
-
-📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a>
-🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
-
-📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
-
-<i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
-  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
-  [📱 Мои устройства | m:devices]
-  [👥 Профили | m:clients] [➕ Профиль | m:add_client]
-  [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
-  [⚙️ Настройки | set:root:open::]
+<h3>🛠 <b>AWG</b> 🟢 работает</h3>
+<p>📈 Метрики: ещё нет замера</p>
+<details><summary>👥 Профили · онлайн 2 · 🟡 истекают 1 · без владельца 1</summary>
+<table compact striped>
+<tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
+<tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
+<tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
+</details>
+<details><summary>📱 Мои устройства · 2</summary>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">iPhone</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:1">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:1">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:1">файл</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-2">MacBook</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:2">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:2">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:2">файл</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="as:add">➕ Устройство</tg-button></tg-button-row>
+</details>
+<table compact striped>
+<tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
+</table>
+<p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
+  [•🏠 | m:here] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 - delete #3
 
 ### adm.dev.name — имя устройства: приглашение

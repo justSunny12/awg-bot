@@ -45,27 +45,27 @@ def changelog_block(body: str, header: str, tag: str = "", repo: str = "") -> st
     Тело экранируем целиком ДО обрезки (рвать нечего — тегов внутри нет), режем
     по границам строк под остаток бюджета. Обрезали — честный хвост. Возвращает
     готовую цитату (или пустую строку, если тела нет)."""
+    # бюджет под содержимое цитаты = лимит − шапка − теги
+    lines = changelog_lines(body, TG_LIMIT - len(header) - len("<blockquote expandable></blockquote>"), tag, repo)
+    return "<blockquote expandable>" + "\n".join(lines) + "</blockquote>" if lines else ""
+
+
+def changelog_lines(body: str, budget: int, tag: str = "", repo: str = "") -> list[str]:
+    """Список изменений строками HTML не длиннее `budget` знаков; не вошёл целиком — срез по строкам и ссылка на весь."""
     body = (body or "").strip()
     if not body:
-        return ""
-    tail = "\n…\n" + changelog_link(tag, repo)
-    # бюджет под содержимое цитаты = лимит − шапка − теги − запас на хвост
-    budget = TG_LIMIT - len(header) - len("<blockquote expandable></blockquote>") \
-        - len(tail) - 16
-    esc = esc_q(body)
-    if len(esc) <= budget:
-        inner = esc
-    else:
-        # режем исходный текст по строкам, затем экранируем срез
-        kept, used = [], 0
-        for line in body.split("\n"):
-            add = len(esc_q(line)) + 1
-            if used + add > budget:
-                break
-            kept.append(line)
-            used += add
-        inner = esc_q("\n".join(kept)) + tail
-    return f"<blockquote expandable>{inner}</blockquote>"
+        return []
+    lines = [esc_q(line) for line in body.split("\n")]
+    if sum(map(len, lines)) + len(lines) - 1 <= budget - len(changelog_link(tag, repo)) - 19:
+        return lines
+    left = budget - len(changelog_link(tag, repo)) - 19               # «…», переводы строк и запас
+    kept = []
+    for line in lines:
+        left -= len(line) + 1
+        if left < 0:
+            break
+        kept.append(line)
+    return [*kept, "…", changelog_link(tag, repo)]
 
 
 def available(tag: str, body: str, installed: str, repo: str = "") -> str:

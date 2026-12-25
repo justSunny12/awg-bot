@@ -1,26 +1,46 @@
-"""Клавиатуры администратора: главная."""
+"""Кнопки главной администратора: ряды блоков и слова-кнопки у своих строк."""
 from __future__ import annotations
 
-from aiogram.types import InlineKeyboardMarkup
-
 from awgbot.bot import ui
-from awgbot.bot.callbacks import BroadcastCB, Menu, RoutingCB, SetCB
+from awgbot.bot.callbacks import AdminSelfCB, BroadcastCB, ClientCB, DeviceCB, GwSlotCB, Menu, RoutingCB, SetCB, UpdateCB
 from awgbot.bot.keyboards import issue
+from awgbot.render.devices import terms as device_terms
 from awgbot.render.panel import admin as words
 
 
-def admin_main(*, rf_visible: bool, profile: int) -> InlineKeyboardMarkup:
-    """Выдача своим устройствам — первой строкой, как у пользователя; свои устройства и свой доступ через шлюзы
-    (когда он виден), профили и новый профиль, объявление и шлюзы, настройки последним рядом. «🛰 Шлюзы» — всегда:
-    это и вход к развёртыванию доступа через шлюзы, и к его включению, других входов нет. Перечитать замер —
-    ссылкой «обновлено … 🔄» в тексте, кнопки нет."""
-    return ui.rows(
-        issue.menu_row(),
-        [(words.MY_DEVICES, Menu(action="devices")),
-         (words.MY_RF, RoutingCB(action="panel", ref=profile)) if rf_visible else None],
-        [(words.PROFILES, Menu(action="clients")), (words.ADD_PROFILE, Menu(action="add_client"))],
-        [(words.BROADCAST, BroadcastCB(action="pick")), (words.GATEWAYS, SetCB(sec="rt"))],
-        (words.SETTINGS, SetCB(sec="root")))
+def rf_row() -> str:
+    return ui.row((words.WHO_HAS_RF, SetCB(sec="rt_users")), (words.RF_PARAMS, SetCB(sec="rt_params")))
 
 
-__all__ = ["admin_main"]
+def switch(slot: int) -> str:
+    """«переключить» — вопрос о переводе трафика на живой резерв."""
+    return ui.word(words.SWITCH, GwSlotCB(action="switch_ask", slot=slot, val="l"))
+
+
+def profiles_row() -> str:
+    return ui.row((words.ALL_PROFILES, Menu(action="clients")), (words.ADD_PROFILE, Menu(action="add_client")),
+                  (words.BROADCAST, BroadcastCB(action="pick")))
+
+
+def extend(profile: int) -> str:
+    return ui.word(words.EXTEND, ClientCB(action="extend", client_id=profile))
+
+
+def issue_words(device: int) -> list[str]:
+    """«ссылка», «QR», «файл» — выдача одного своего устройства."""
+    return [ui.word(label, DeviceCB(action=action, device_id=device))
+            for label, action in zip((words.LINK, words.QR, words.FILE), issue.ACTIONS)]
+
+
+def mine_row(*, more: bool, rf_profile: int | None) -> str:
+    """`more` — на виду не все; `rf_profile` — чей доступ через шлюзы открыть (`None` — он не виден)."""
+    return ui.row((words.ALL_DEVICES, Menu(action="devices")) if more else None,
+                  (device_terms.ADD, AdminSelfCB(action="add")),
+                  None if rf_profile is None else (words.MY_RF, RoutingCB(action="panel", ref=rf_profile)))
+
+
+def update(tag: str) -> str:
+    return ui.word(words.UPDATE, UpdateCB(action="install", tag=tag))
+
+
+__all__ = ["extend", "issue_words", "mine_row", "profiles_row", "rf_row", "switch", "update"]

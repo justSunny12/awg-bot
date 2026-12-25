@@ -1,10 +1,6 @@
-"""Строка трафика через шлюзы под трафиком месяца на главной администратора (`render/panel/admin.main_text`):
-правило показа — у клиента, агент отдаёт факты (`traffic.rf_state().enabled`, `traffic.month_total().rf_server`).
-Строка есть, когда доступ развёрнут и включён, и когда в месяце такой трафик был, хотя доступ уже выключили; без
-того и другого строки нет.
+"""Трафик месяца на главной администратора: строка через шлюзы и сбой её учёта (`render/panel/admin.traffic_facts`).
 
-Цена ошибки: администратор не видит трафика через шлюзы за месяц после выключения доступа или видит пустую строку
-при доступе, которого нет.
+Цена ошибки: трафик через шлюзы пропадает с главной, едва доступ выключили, или сбой учёта выглядит как тишина.
 """
 from __future__ import annotations
 
@@ -18,18 +14,20 @@ from awgbot.render.panel import admin as words
 CLOCK = Clock(tz=timezone.utc, now=datetime(2026, 9, 15, 7, tzinfo=timezone.utc))
 
 
-def _main(t: words.Traffic) -> str:
-    return words.main_text(CLOCK, "test_bot", host="pi", alive=True, uptime=None, metrics=None, rf="up",
-                           online=(0, 0), expiring=0, unassigned=0, traffic=t, tail=words.Tail(), at=None)
+def _rows(**kw) -> dict[str, str]:
+    return dict(words.traffic_facts(CLOCK, words.Traffic(**{"month": 10, "rf": 0, "rf_on": False, "rf_fault": False, **kw})))
 
 
 @pytest.mark.parametrize("rf, on, shown", [(0, False, False), (0, True, True), (5, False, True), (5, True, True)])
-def test_the_rf_line_is_shown_when_the_access_is_on_or_the_month_had_such_traffic(rf, on, shown):
-    t = words.Traffic(month=10, rf=rf, rf_on=on, rf_fault=False)
-    assert (words.rf_traffic_line(t) in _main(t).splitlines()) is shown
+def test_the_row_stands_while_the_access_is_on_or_the_month_has_its_traffic(rf, on, shown):
+    assert any(words.RF_ROW in k for k in _rows(rf=rf, rf_on=on)) is shown
 
 
-def test_a_fault_of_the_accounting_does_not_show_the_line_by_itself():
-    """Сбой учёта — хвост строки, а не повод показать её при выключенном доступе без трафика."""
-    t = words.Traffic(month=10, rf=0, rf_on=False, rf_fault=True)
-    assert words.rf_traffic_line(t) not in _main(t).splitlines()
+def test_a_fault_of_the_count_is_said_only_beside_the_row():
+    assert "учёт не идёт" in _rows(rf_on=True, rf_fault=True)[f"└ {words.RF_ROW}"]
+    assert "учёт не идёт" not in "".join(_rows(rf_fault=True).values())
+
+
+def test_the_month_is_a_door_only_when_there_is_something_behind_it():
+    assert "<tg-button" in _rows()["📊 Трафик за сентябрь"]
+    assert _rows(month=0)["📊 Трафик за сентябрь"] == "0 ГБ"

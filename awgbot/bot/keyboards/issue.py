@@ -38,10 +38,6 @@ def menu_pairs() -> list[tuple[str, ui.Cb]]:
     return [(_LABELS[a], Menu(action=a)) for a in ACTIONS]
 
 
-def menu_row() -> list[ui.Button]:
-    return [*menu_pairs()]
-
-
 def device_row(device: int) -> list[ui.Button]:
     """Ряд выдачи одного устройства."""
     return [(_LABELS[a], DeviceCB(action=a, device_id=device)) for a in ACTIONS]
@@ -65,4 +61,4 @@ def unmanaged(device: int, menu: ui.Cb) -> InlineKeyboardMarkup:
     return ui.rows((terms.DELETE, DelDeviceCB(device_id=device, stage="ask")), ui.to_menu(menu))
 
 
-__all__ = ["ACTIONS", "BELOW", "SCREEN", "device_row", "finisher", "kind", "menu_row", "pick", "unmanaged"]
+__all__ = ["ACTIONS", "BELOW", "SCREEN", "device_row", "finisher", "kind", "menu_pairs", "pick", "unmanaged"]

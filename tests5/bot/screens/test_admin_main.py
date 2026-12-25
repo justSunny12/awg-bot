@@ -57,12 +57,12 @@ def _seen(sid: str) -> str:
 
 
 async def test_the_zone_of_the_stand_is_the_zone_of_the_shot(named_host, tmp_path, monkeypatch, sockdir):
-    """Пояс показа задаёт снимок: та же главная в UTC — время замера на пять часов раньше, метка без смещения."""
+    """Пояс показа задаёт снимок: та же главная в UTC — подпись времени замера на пять часов раньше, сам момент тот же."""
     shot = Shot("adm.main.rt_disabled", "admin", (start(""),), admin(routing=True), SHOTS[0].title, me=ADMIN,
                 zone="Etc/UTC")
     async with stand(tmp_path, monkeypatch, sockdir, zone=shot.zone) as s:
         block = await take(shot, s)
-    assert block == _seen(shot.id).replace("15.09 12:00:00 (UTC+5)", "15.09 07:00:00 (UTC)")
+    assert block == _seen(shot.id).replace(">15.09 12:00<", ">15.09 07:00<")
 
 
 async def test_steps_before_the_tape_bring_the_menu_the_shot_presses(named_host, tmp_path, monkeypatch, sockdir):

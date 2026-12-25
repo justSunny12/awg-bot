@@ -39,7 +39,7 @@ async def parts(link: Link, clock: Clock, port: Any, place: Place | None) -> tup
     got = reads.batch_ok(await link.batch(traffic.month_total.call(), traffic.months.call()), NO_PROFILE)
     total: Total = got[0]
     used: list[ProfileMonth] = [m for m in got[1] if int(m.month.rx) + int(m.month.tx) > 0]
-    people = await common.profiles(link, {int(m.profile) for m in used})
+    people = await reads.profiles(link, {int(m.profile) for m in used})
     bot = common.bot_name(port)
     rows = []
     for m in used:

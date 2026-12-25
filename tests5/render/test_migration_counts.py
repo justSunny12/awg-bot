@@ -13,7 +13,7 @@ from awgbot.proto import events as ev
 from awgbot.proto.events_load import catalog
 from awgbot.render import events
 from awgbot.render.migration import gateways_tail, migration_ready
-from awgbot.render.panel.admin import migration_counts, migration_line
+from awgbot.render.panel.admin import migration_counts, migration_facts
 
 TZ = timezone(timedelta(hours=3))
 GW = "🛰"
@@ -32,12 +32,12 @@ def test_without_gateways_in_the_composition_there_is_no_tail():
 def test_a_composition_of_only_gateways_shows_only_the_tail():
     assert migration_counts((0, 0, 0, 0, 0, 1)) == gateways_tail(0, 1)
     assert re.findall(r"\d+", migration_counts((0, 0, 0, 0, 3, 7))) == ["3", "7"], "хвост — не «готово из всех»"
-    assert migration_line((0, 0, 0, 0, 0, 1), "alpha_bot") != ""
+    assert gateways_tail(0, 1) in migration_facts((0, 0, 0, 0, 0, 1))[0][1]
 
 
 def test_an_empty_composition_has_no_line():
-    assert migration_line((0, 0, 0, 0, 0, 0), "alpha_bot") == ""
-    assert migration_line(None, "alpha_bot") == ""
+    assert migration_facts((0, 0, 0, 0, 0, 0)) == []
+    assert migration_facts(None) == []
 
 
 def _ready(fields: dict) -> str:

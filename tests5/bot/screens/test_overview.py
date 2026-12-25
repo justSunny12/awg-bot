@@ -191,6 +191,5 @@ async def test_the_move_overview_adds_up_to_the_move_line_of_the_main(world, nam
     done = sum(1 for _, d, t in rows if d == t)
     assert done == sum(1 for sign, _, _ in rows if sign == "🟢")
     # строка главной — словами главной с теми же числами: обзор и главная считают одно и то же
-    full = panel_admin.migration_line((done, len(rows), 0, 0, 0, 0), "x")
-    said = full[full.rindex(">", 0, full.index("</a>")) + 1:]
+    [(_, said)] = panel_admin.migration_facts((done, len(rows), 0, 0, 0, 0))
     assert shown[0].count(said) == 1, (said, shown[0])

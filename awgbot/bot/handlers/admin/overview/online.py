@@ -66,7 +66,7 @@ async def parts(link: Link, clock: Clock, port: Any, place: Place | None) -> tup
     names = {int(s.id): str(s.name) for s in got[1]}
     rows = [words.gateway(deep_link(bot, links.param(links.GW, int(ln.slot)), names.get(int(ln.slot), "")),
                           str(ln.gateway_addr)) for ln in got[2] if ln.ok is True]
-    people = await common.profiles(link, {int(r.profile) for r, _ in shown if r.profile is not None})
+    people = await reads.profiles(link, {int(r.profile) for r, _ in shown if r.profile is not None})
     for r, d in shown:
         name = device_label.title(d.name, keyed=d.keyed, address=str(d.address))
         p = None if r.profile is None else people.get(int(r.profile))

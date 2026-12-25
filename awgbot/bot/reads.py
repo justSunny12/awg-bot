@@ -15,6 +15,8 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Final, Sequence, Typ
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device, Party
+from awgbot.agent.users import api as users_api
+from awgbot.agent.users.model import Profile
 from awgbot.bot.agent import Link
 from awgbot.bot.errors import why
 from awgbot.proto.client import Call
@@ -64,6 +66,21 @@ async def devices_all(link: Link, n: int, first: Page[Device] | None = None) -> 
     return out
 
 
+async def profiles(link: Link, wanted: set[int], first: Page[Profile] | None = None) -> dict[int, Profile]:
+    """Профили по номерам — страницами `users.list` в его порядке (по имени), пока не нашлись все: чтения «профили по
+    набору номеров» у агента нет. Не нашедшихся (пропали между чтениями) в ответе нет; `first` — первая страница, если
+    она уже пришла пачкой."""
+    found: dict[int, Profile] = {}
+    if not wanted:
+        return found
+    users = link.of(users_api.Api, "users")
+    async for page in pages(lambda after: users.list("name", after, PAGE), first):
+        found.update({int(p.id): p for p in page.items if int(p.id) in wanted})
+        if len(found) == len(wanted):
+            break
+    return found
+
+
 def telegram_of(bindings: Sequence[Any]) -> Any | None:
     """Привязка Telegram среди привязок участника — первая; нет её — `None`."""
     return next((b for b in bindings if b.provider == TELEGRAM), None)
@@ -77,4 +94,4 @@ def person(party: Party) -> Person:
     return Person(chat.label or party.name, chat.subject, chat.handle)
 
 
-__all__ = ["PAGE", "TELEGRAM", "batch_ok", "batched", "devices_all", "pages", "person", "telegram_of"]
+__all__ = ["PAGE", "TELEGRAM", "batch_ok", "batched", "devices_all", "pages", "person", "profiles", "telegram_of"]

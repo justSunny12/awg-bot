@@ -87,7 +87,7 @@ async def parts(link: Link, port: Any, place: Place | None) -> tuple[str, Inline
     counts = _counts(got[1])
     if not counts:
         return words.header(changes, "") + SEP + words.EMPTY, kb.migration_kb(common.NONE)
-    people = list((await common.profiles(link, set(counts))).values())
+    people = list((await reads.profiles(link, set(counts))).values())
     # сортировка устойчивая: при равном остатке — порядок списка агента, по имени
     people.sort(key=lambda p: (counts[int(p.id)][0] == counts[int(p.id)][1],
                                counts[int(p.id)][0] - counts[int(p.id)][1]))

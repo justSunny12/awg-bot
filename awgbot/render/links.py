@@ -29,6 +29,7 @@ ONLINE: Final = "online"                # «📶 Онлайн» на главн�
 EXPIRING: Final = "expiring"            # «🟡 Истекают»
 UNASSIGNED: Final = "unassigned"        # «📦 Без профиля»
 UPD: Final = "upd"                      # раздел обновлений
+CHANGES: Final = "changes"              # что нового в доступной версии
 TRAFFIC: Final = "traffic"              # трафик за месяц; traffic-<id>[-t] — трафик профиля
 TRAFFIC_LOCAL: Final = "traffic_local"  # прежние ссылки на экраны РФ — открывают трафик
 MIGRATION: Final = "migration"          # обзор переезда; migration-<id> — профиль в нём
@@ -110,6 +111,6 @@ def is_list(payload: str) -> bool:
     return parse(payload) is not None
 
 
-__all__ = ["CL", "DEV", "EXPIRING", "EXTEND", "GW", "Link", "MIGRATION", "ONLINE", "PREFIX", "Param", "REF_MAX",
-           "REFRESH", "RF", "SUB", "TRAFFIC", "TRAFFIC_LOCAL", "UNASSIGNED", "UPD", "build", "is_list", "param",
+__all__ = ["CHANGES", "CL", "DEV", "EXPIRING", "EXTEND", "GW", "Link", "MIGRATION", "ONLINE", "PREFIX", "Param",
+           "REF_MAX", "REFRESH", "RF", "SUB", "TRAFFIC", "TRAFFIC_LOCAL", "UNASSIGNED", "UPD", "build", "is_list", "param",
            "parse", "parse_param"]

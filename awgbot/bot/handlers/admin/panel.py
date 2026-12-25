@@ -1,23 +1,29 @@
-"""panel.py — главная администратора: одна пачка чтений агента и склейка экрана; «🔄 Обновить» прежних сообщений
-и ссылка «обновлено … 🔄» — замер сейчас и главная на месте.
+"""panel.py — главная администратора: пачка чтений агента и склейка экрана; «🔄 Обновить» прежних сообщений — замер
+сейчас и главная на месте.
 
-Что в прежней версии было решением о предмете, бот не повторяет: кто «на связи» — по опорному моменту опроса,
-только люди и пара переезда одним устройством (`traffic.online`; устройство без профиля — устройство, но не
-профиль), кому подписка «истекает» — `subscription.expiring`, кто в переезде человек, а кто шлюз —
-`migration.progress`, виден ли доступ через шлюзы и работает ли он — `routing.subject` профиля администратора,
-кто несёт трафик и жив ли резерв — `routing.active` и `routing.slots` по замерам такта, включён ли доступ через
-шлюзы и почему учёт его трафика не идёт — `traffic.rf_state`. Бот считает только показ: счётчики, порядок строк, ссылки. Уведомления по итогам замера идут
+Решения о предмете бот не повторяет: кто «на связи» — по опорному моменту опроса, только люди и пара переезда одним
+устройством (`traffic.online`; устройство без владельца — устройство, но не профиль), кому подписка «истекает» —
+`subscription.expiring`, кто в переезде человек, а кто шлюз — `migration.progress`, виден ли доступ через шлюзы и
+работает ли он — `routing.subject` профиля администратора, кто несёт трафик и жив ли резерв — `routing.active` и
+`routing.slots` по замерам такта, включён ли доступ через шлюзы и почему учёт его трафика не идёт —
+`traffic.rf_state`. Бот считает только показ: счётчики, порядок и число строк, двери. Уведомления по итогам замера идут
 очередью агента — здесь их не шлют.
+
+Имена и состояние истекающих — вторым заходом и только когда они есть: чаще всего их нет.
 """
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any, Final
 
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 
 from awgbot.agent.access.model import Who
+from awgbot.agent.blocks import api as blocks_api
+from awgbot.agent.blocks.model import ProfileClosure
 from awgbot.agent.devices import api as devices_api
+from awgbot.agent.devices.model import Device
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Resources
 from awgbot.agent.migration import api as migration_api
@@ -27,19 +33,30 @@ from awgbot.agent.peers.model import Alive
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import Active, SlotHealth, Standing, Subject
 from awgbot.agent.slots import api as slots_api
+from awgbot.agent.slots.model import Link as SlotLink
 from awgbot.agent.slots.model import Slot
 from awgbot.agent.subscription import api as subscription_api
+from awgbot.agent.subscription.model import Expiring
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Online, RfState, Total
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import Run, UpdatesState
-from awgbot.bot import screens, show
+from awgbot.agent.users import api as users_api
+from awgbot.bot import reads, screens, show
 from awgbot.bot.agent import Link
+from awgbot.bot.devices import issue
 from awgbot.bot.keyboards import admin as kb
+from awgbot.bot.keyboards.bar import bar
+from awgbot.bot.middleware import ADMIN
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
+from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
 from awgbot.render.panel import admin as words
+from awgbot.render.profiles.listing import state_icon
+from awgbot.render.textfmt import rich
+
+ROWS: Final = 5                         # истекающих и своих устройств на виду; прочие — на своих экранах
 
 
 def _metrics(r: Resources | None) -> words.Metrics | None:
@@ -52,7 +69,7 @@ def _metrics(r: Resources | None) -> words.Metrics | None:
 
 
 def _rf(subject: Subject | None) -> words.Rf:
-    """Доступ через шлюзы глазами администратора: «нет доступа» — строки и кнопки нет."""
+    """Доступ через шлюзы глазами администратора: «нет доступа» — блока и кнопки нет."""
     return "" if subject is None or subject.state == "off" else subject.state
 
 
@@ -61,17 +78,28 @@ _RESERVE: Final[dict[Standing, words.Reserve]] = {"alive": "alive", "unavailable
                                                    "unknown": "checking"}
 
 
-def _gateways(active: Active, health: list[SlotHealth], rows: list[Slot]) -> words.Gateways:
-    """Несущий трафик и резервные слоты выбора (по порядку замеров) с именами из перечня слотов."""
-    named = {int(s.id): words.Gw(slot=int(s.id), name=str(s.name), label=str(s.label)) for s in rows}
+def _gateways(active: Active, health: list[SlotHealth], rows: list[Slot], links: list[SlotLink]) -> words.Gateways:
+    """Несущий трафик и резервные слоты выбора (по порядку замеров) с именами из перечня слотов и ответом линка."""
+    named = {int(s.id): s for s in rows}
+    pings = {int(ln.slot): int(ln.ping.ms) for ln in links if ln.ping is not None}
+    bad = {int(h.slot): int(h.bad_for) for h in health}
 
     def gw(slot: int) -> words.Gw:
-        return named.get(slot) or words.Gw(slot=slot)
+        s = named.get(slot)
+        return words.Gw(slot=slot, name="" if s is None else str(s.name), label="" if s is None else str(s.label),
+                        ping=pings.get(slot), bad_for=bad.get(slot, 0))
 
     carrying = None if active.slot is None else gw(int(active.slot))
     standby = [(gw(int(h.slot)), _RESERVE[h.standing]) for h in health
                if carrying is None or int(h.slot) != carrying.slot]
     return words.Gateways(active=carrying, standby=standby)
+
+
+def _switch(rf: words.Rf, gateways: words.Gateways) -> str:
+    """«переключить» на живой резерв — когда несущий лежит."""
+    if rf != "down" or gateways.active is None:
+        return ""
+    return next((kb.switch(g.slot) for g, st in gateways.standby if st == "alive"), "")
 
 
 def _tail(upd: UpdatesState, run: Run | None, mig: MigrationState, progress: Progress) -> words.Tail:
@@ -83,21 +111,55 @@ def _tail(upd: UpdatesState, run: Run | None, mig: MigrationState, progress: Pro
                       migration=moving)
 
 
-async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> tuple[str, InlineKeyboardMarkup]:
+async def _soon(link: Link, clock: Clock, expiring: list[Expiring], online: set[int]) -> list[words.Soon]:
+    """Первые истекающие по порядку агента; профиль, пропавший между чтениями, — без строки."""
+    head = expiring[:ROWS]
+    if not head:
+        return []
+    got = await link.batch(link.of(users_api.Api, "users").list.call("name", 0, reads.PAGE),
+                           link.of(blocks_api.Api, "blocks").profiles.call())
+    for one in got:
+        if isinstance(one, RemoteError):
+            raise one
+    found = await reads.profiles(link, {int(e.profile) for e in head}, got[0])
+    closures: list[ProfileClosure] = got[1]
+    closed = {int(c.profile): frozenset(c.reasons) for c in closures}
+    out = []
+    for e in head:
+        n = int(e.profile)
+        p = found.get(n)
+        if p is not None:
+            icon = state_icon(reasons=closed.get(n, frozenset()), expired=False, pending=p.state == "pending",
+                              online=n in online)
+            end = Moment((clock.now + timedelta(seconds=int(e.left_s))).isoformat(timespec="seconds"))
+            out.append(words.Soon(icon=icon, profile=n, name=p.name, end=end))
+    return out
+
+
+def _mine(devices: list[Device], rf_profile: int | None) -> str:
+    """Свои устройства: на виду — первые, кому настройки выдаются (не шлюз, не отдано другу, ключ у сервера есть)."""
+    seen = [d for d in devices if not d.gateway and d.holder is None and d.keyed][:ROWS]
+    return words.mine_fold(len(devices), [(int(d.id), issue.title(d), kb.issue_words(int(d.id))) for d in seen],
+                           kb.mine_row(more=len(seen) < len(devices), rf_profile=rf_profile))
+
+
+async def render(*, who: Who, link: Link, clock: Clock, **_: Any) -> tuple[str, InlineKeyboardMarkup]:
     """(текст, клавиатура) главной администратора."""
     traffic = link.of(traffic_api.Api, "traffic")
     migration = link.of(migration_api.Api, "migration")
     updates = link.of(updates_api.Api, "updates")
     routing = link.of(routing_api.Api, "routing")
+    devices = link.of(devices_api.Api, "devices")
+    slots = link.of(slots_api.Api, "slots")
     calls = [link.of(peers_api.Service, "peers").alive.call(), link.of(health_api.Api, "health").resources.call(),
              traffic.online.call(), link.of(subscription_api.Api, "subscription").expiring.call(),
-             link.of(devices_api.Api, "devices").unassigned_count.call(), traffic.month_total.call(),
+             devices.unassigned_count.call(), traffic.month_total.call(),
              traffic.rf_state.call(), updates.state.call(), updates.run.call(), migration.state.call(),
-             migration.progress.call(), routing.active.call(), routing.slots.call(),
-             link.of(slots_api.Api, "slots").list.call()]
+             migration.progress.call(), routing.active.call(), routing.slots.call(), slots.list.call(),
+             slots.links.call()]
     profile = who.profile
     if profile is not None:
-        calls.append(routing.subject.call(profile))
+        calls += [routing.subject.call(profile), devices.list.call(profile, 0, reads.PAGE)]
     got = await link.batch(*calls)
     for one in got:
         if isinstance(one, RemoteError):
@@ -105,29 +167,35 @@ async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> 
     alive: Alive = got[0]
     res: Resources | None = got[1]
     online: list[Online] = got[2]
+    expiring: list[Expiring] = got[3]
     total: Total = got[5]
     shown: RfState = got[6]
-    subject: Subject | None = got[14] if profile is not None else None
-    # профилей — без устройств без профиля: у них `profile` — `None`
-    people = len({o.profile for o in online if o.profile is not None})
+    slot_rows: list[Slot] = got[13]
+    subject: Subject | None = got[15] if profile is not None else None
+    # профилей — без устройств без владельца: у них `profile` — `None`
+    people = {int(o.profile) for o in online if o.profile is not None}
     rf = _rf(subject)
+    gateways = _gateways(got[11], got[12], slot_rows, got[14])
+    mine = "" if profile is None else _mine(await reads.devices_all(link, int(profile), got[16]),
+                                            int(profile) if rf else None)
+    soon = await _soon(link, clock, expiring, people)
     t = words.Traffic(month=int(total.month.rx) + int(total.month.tx),
                       rf=int(total.rf_server.rx) + int(total.rf_server.tx), rf_on=shown.enabled,
                       rf_fault=shown.fault is not None)
-    text = words.main_text(clock, port.identity().username or "",
-                           host=None if res is None else res.hostname,
-                           alive=alive.ok,
-                           uptime=None if res is None else res.uptime,
-                           metrics=_metrics(res),
-                           rf=rf,
-                           online=(people, len(online)),
-                           expiring=len(got[3]),
-                           unassigned=int(got[4]),
-                           traffic=t,
-                           tail=_tail(got[7], got[8], got[9], got[10]),
-                           at=None if res is None else res.at,
-                           gateways=_gateways(got[11], got[12], got[13]))
-    return text, kb.admin_main(rf_visible=bool(rf), profile=int(profile or 0))
+    tail = _tail(got[7], got[8], got[9], got[10])
+    text = "".join([
+        words.host_head(None if res is None else res.hostname, alive.ok, None if res is None else res.uptime),
+        words.metrics_para(_metrics(res)),
+        words.rf_fold(rf, gateways, _switch(rf, gateways), kb.rf_row()),
+        words.profiles_fold(clock, online=(len(people), len(online)), expiring=len(expiring), unassigned=int(got[4]),
+                            soon=[(p, kb.extend(p.profile)) for p in soon], actions=kb.profiles_row()),
+        mine,
+        rich.facts([*words.traffic_facts(clock, t),
+                    *words.tail_facts(tail, kb.update(tail.available) if tail.available else "")]),
+        words.refreshed(clock, None if res is None else res.at)])
+    under = bar(ADMIN, "home", gateways=bool(slot_rows), at_root=True)
+    assert under is not None
+    return text, under
 
 
 async def refresh(link: Link) -> None:
@@ -144,4 +212,4 @@ async def on_refresh(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) 
     await show.edit_nav(cb, db, *await render(**screens.context(data, place=place, state=state, db=db)))
 
 
-__all__ = ["on_refresh", "refresh", "render"]
+__all__ = ["ROWS", "on_refresh", "refresh", "render"]

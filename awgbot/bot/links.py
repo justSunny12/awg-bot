@@ -26,6 +26,7 @@ _ADMIN_WORDS = {
     grammar.EXPIRING: "expiring",
     grammar.UNASSIGNED: "unassigned",
     grammar.UPD: "upd",
+    grammar.CHANGES: "changes",
     grammar.TRAFFIC: "traffic",
     grammar.TRAFFIC_LOCAL: "traffic",
     grammar.MIGRATION: "migration",

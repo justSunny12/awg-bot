@@ -10,6 +10,10 @@
 
 == admin.settings — «⚙️ Настройки»
 admin set:root
+admin upd:install
 
 == admin.gateways — «Шлюзы»
 admin set:rt
+admin set:rt_params
+admin set:rt_users
+admin gws:switch_ask
