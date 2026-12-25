@@ -1,42 +1,40 @@
-"""month.py — общее слов «📊 Трафик» и трафика профиля: заголовок месяца, объём с разбивкой ↑↓ и строка трафика
-через шлюзы под записью.
-
-Разбивка — числами без единицы, в единице суммы (она стоит у суммы один раз): у суммы от терабайта и разбивка в
-терабайтах, иначе «1,5 ТБ (↑1200 ↓336)» читалось бы как терабайты.
-"""
+"""month.py — общее слов «Трафик» и трафика профиля: месяц в пути, итог месяца и его часть через шлюзы таблицей фактов,
+строки «чей | объём | через шлюзы»."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Final
 
 from awgbot.render.clock import Clock
-from awgbot.render.textfmt.base import month_name, sub_line
-from awgbot.render.units import amount, unit_for, volume
+from awgbot.render.panel.client import RF_NAME
+from awgbot.render.textfmt import rich
+from awgbot.render.textfmt.base import month_name
+from awgbot.render.units import volume
 
-ZERO: Final = "0 ГБ"
+TOTAL: Final = "📊 Всего"
+RF: Final = f"└ 🇷🇺 {RF_NAME}"
 EMPTY: Final = "Трафика за месяц ещё нет"
-RF: Final = "🇷🇺 РФ-доступ"
+
+Row = tuple[str, str, str]              # дверь, объём, часть через шлюзы (не было — пусто)
 
 
-def title(clock: Clock) -> str:
-    """«📊 Трафик за сентябрь» — месяц пояса показа; год не пишется: месяц всегда текущий."""
-    return f"📊 Трафик за {month_name(clock.now.astimezone(clock.tz))}"
+def label(clock: Clock) -> str:
+    """«сентябрь» — текущий месяц пояса показа; год не пишется: месяц всегда текущий."""
+    return month_name(clock.now.astimezone(clock.tz))
 
 
-def flow(rx: int, tx: int) -> str:
-    """«6,7 ГБ (↑5,75 ↓0,95)»."""
-    total = int(rx) + int(tx)
-    _unit, ub = unit_for(total)
-    return f"{volume(total)} (↑{amount(rx, ub)} ↓{amount(tx, ub)})"
+def facts(used: int, rf: int) -> list[tuple[str, str]]:
+    """Итог месяца; через шлюзы — когда он был."""
+    return [(TOTAL, volume(used)), *([(RF, volume(rf))] if rf else [])]
 
 
-def total(rx: int, tx: int) -> str:
-    """Итог в шапке: с разбивкой; трафика нет — «0 ГБ» без неё."""
-    return flow(rx, tx) if int(rx) + int(tx) else ZERO
+def row(door: str, used: int, rf: int) -> Row:
+    return door, volume(used), f"🇷🇺 {volume(rf)}" if rf else ""
 
 
-def rf(rx: int, tx: int, *, arrows: bool) -> str:
-    """«└ 🇷🇺 РФ-доступ: 0,6 ГБ (↑0,5 ↓0,1)» под итогом; под записью списка — без разбивки."""
-    return sub_line(f"{RF}: {flow(rx, tx) if arrows else volume(int(rx) + int(tx))}")
+def table(rows: Sequence[Row]) -> str:
+    """Таблица; через шлюзы не ходил никто из показанных — без третьей колонки."""
+    return rich.table(rows if any(r[2] for r in rows) else [r[:2] for r in rows])
 
 
-__all__ = ["EMPTY", "RF", "ZERO", "flow", "rf", "title", "total"]
+__all__ = ["EMPTY", "RF", "Row", "TOTAL", "facts", "label", "row", "table"]

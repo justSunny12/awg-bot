@@ -1,36 +1,42 @@
-"""traffic.py — слова «📊 Трафик за месяц»: шапка с итогом сервера, строки трафика через шлюзы под ней, запись
-профиля.
+"""traffic.py — слова «Трафик» за месяц: путь с месяцем, итог сервера, трафик через шлюзы вне профилей раскрываемым
+блоком, таблица профилей.
 
-«Вне профилей» — от 0,01 ГБ: меньшее — шум счётчиков (разница итога сервера и суммы устройств), строкой его не
-показываем.
+«Вне профилей» — от 0,01 ГБ: меньшее — шум счётчиков (разница итога сервера и суммы устройств), его не показываем.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Final
 
 from awgbot.render.clock import Clock
-from awgbot.render.overview import month
-from awgbot.render.screen import head
-from awgbot.render.textfmt.base import sub_line
+from awgbot.render.lists import page_label
+from awgbot.render.overview import month, terms
+from awgbot.render.panel.client import RF_NAME
+from awgbot.render.textfmt import rich
+from awgbot.render.textfmt.fit import Step
 from awgbot.render.units import volume
 
 OUTSIDE_MIN: Final = 10737418                   # 0,01 ГБ в байтах
+OUTSIDE: Final = f"🧐 {RF_NAME} вне профилей"
+OUTSIDE_WHY: Final = "Удалённые устройства и первые минуты новых"
 
 
-def header(clock: Clock, rx: int, tx: int, label: str, rf_rx: int, rf_tx: int, outside: int) -> str:
-    """Шапка с итогом и, под ней, трафиком через шлюзы и «вне профилей» — на каждой странице."""
-    lines = [head(month.title(clock), meta=[label], value=month.total(rx, tx))]
-    if int(rf_rx) + int(rf_tx) > 0 or outside >= OUTSIDE_MIN:
-        lines.append(month.rf(rf_rx, rf_tx, arrows=True))
-    if outside >= OUTSIDE_MIN:
-        lines.append(sub_line(f"🧐 Из них вне профилей: {volume(outside)} — удалённые устройства и первые минуты новых"))
-    return "\n".join(lines)
+def entry(name: str) -> str:
+    """Подпись двери профиля."""
+    return f"👤 {name}"
 
 
-def row(who: str, rx: int, tx: int, rf_rx: int, rf_tx: int) -> str:
-    """«👤 Ксюша: 4,2 ГБ (↑3,5 ↓0,7)» и под ней трафик через шлюзы, если он был; `who` — готовая разметка."""
-    line = f"👤 {who}: {month.flow(rx, tx)}"
-    return line + ("\n" + month.rf(rf_rx, rf_tx, arrows=False) if int(rf_rx) + int(rf_tx) > 0 else "")
+def outside(used: int) -> str:
+    """Сколько прошло через шлюзы вне профилей; внутри — что это."""
+    return rich.fold(f"{OUTSIDE} · {volume(used)}", rich.para(OUTSIDE_WHY)) if used >= OUTSIDE_MIN else ""
 
 
-__all__ = ["OUTSIDE_MIN", "header", "row"]
+def page(steps: Sequence[Step], clock: Clock, rows: Sequence[month.Row], turns: str, *, used: int, rf: int, beyond: int,
+         at: tuple[int, int]) -> str:
+    """Экран; `used`, `rf`, `beyond` — итог сервера, через шлюзы и из них вне профилей."""
+    return "".join([rich.path(*steps, Step(terms.TRAFFIC), tail=month.label(clock), page=page_label(*at)),
+                    rich.facts(month.facts(used, rf)), outside(beyond), month.table(rows), turns,
+                    "" if used else rich.para(month.EMPTY)])
+
+
+__all__ = ["OUTSIDE", "OUTSIDE_MIN", "OUTSIDE_WHY", "entry", "outside", "page"]

@@ -1,22 +1,23 @@
-"""migration_of.py — слова переезда профиля: шапка со счётом его устройств, запись устройства — переехало ли и
-когда выходило на связь."""
+"""migration_of.py — слова переезда профиля: путь со счётом его устройств, дверь в карточку профиля, таблица «устройство |
+когда выходило на связь»."""
 from __future__ import annotations
 
-from awgbot.render.overview import progress
-from awgbot.render.screen import head
-from awgbot.render.textfmt.base import _e
+from collections.abc import Iterable, Sequence
+from typing import Final
+
+from awgbot.render.lists import page_label
+from awgbot.render.overview import terms
+from awgbot.render.textfmt import rich
+from awgbot.render.textfmt.fit import Step
+
+EMPTY: Final = "Устройств нет"
 
 
-def header(who: str, done: int, total: int, label: str) -> str:
-    """«🚚 Переезд: Ксюша, 1 из 2 устройств»; `who` — готовая разметка."""
-    return head(progress.TITLE, meta=[label], value=f"{who}, {progress.of(done, total)}")
+def page(steps: Sequence[Step], who: str, rows: Iterable[tuple[str, str]], turns: str, *, done: int, total: int,
+         at: tuple[int, int]) -> str:
+    """Экран; `who` — дверь в карточку профиля."""
+    return "".join([rich.path(*steps, tail=terms.progress(done, total), page=page_label(*at)), rich.facts([(terms.PROFILE, who)]),
+                    rich.table(rows) or rich.para(EMPTY), turns])
 
 
-def row(name: str, moved: bool, seen: str) -> str:
-    """«🟢 Телефон — последнее подключение: 15.09 12:00 (UTC+5)»; ни разу — «⏳ MacBook — ещё не подключалось»;
-    `seen` — момент словами показа, пусто — ни разу."""
-    tail = f"последнее подключение: {seen}" if seen else "ещё не подключалось"
-    return f"{'🟢' if moved else '⏳'} {_e(name)} — {tail}"
-
-
-__all__ = ["header", "row"]
+__all__ = ["EMPTY", "page"]

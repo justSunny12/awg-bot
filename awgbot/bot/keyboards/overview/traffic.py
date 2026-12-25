@@ -1,21 +1,23 @@
-"""Клавиатура «📊 Трафик»: листание и «⬅️ В меню»."""
+"""Кнопки «Трафика» в тексте экрана: дверь в трафик профиля и листание."""
 from __future__ import annotations
 
 from typing import Final
 
-from aiogram.types import InlineKeyboardMarkup
-
 from awgbot.bot import ui
-from awgbot.bot.callbacks import Menu
-from awgbot.bot.keyboards.common import page_row
-from awgbot.bot.lists.page import Page
+from awgbot.bot.callbacks import ClientCB, Menu
+from awgbot.bot.keyboards import common
+from awgbot.bot.keyboards.overview import terms
 
-SCREEN: Final = "traffic"            # имя списка у листания и памяти страниц — как у кнопок прежней версии
+SCREEN: Final = terms.TRAFFIC        # имя списка: у кнопок листания, памяти страниц и входа в список — одно
 OLD: Final = "traffic_local"         # «⬅️ Назад» прежнего экрана РФ-доступа — тот же экран
 
 
-def traffic_kb(pg: Page) -> InlineKeyboardMarkup:
-    return ui.rows(page_row(SCREEN, 0, pg, Menu(action=SCREEN)) or None, ui.to_menu(Menu(action="main")))
+def door(profile: int, label: str) -> str:
+    return ui.word(label, ClientCB(action=terms.TRAFFIC_OF, client_id=profile))
 
 
-__all__ = ["OLD", "SCREEN", "traffic_kb"]
+def turns(cur: int, total: int) -> str:
+    return common.turns(SCREEN, 0, cur, total, Menu(action=SCREEN))
+
+
+__all__ = ["OLD", "SCREEN", "door", "turns"]

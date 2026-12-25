@@ -1,5 +1,5 @@
-"""Обзоры администратора — эталоны 4.2.0 на стенде над собранной ролью сервера: «📶 Онлайн», «📊 Трафик» и трафик
-профиля, «🚚 Переезд» и переезд профиля — кнопкой главной, ссылкой без живого меню и при живой главной, ссылкой на
+"""Обзоры администратора — эталоны на стенде над собранной ролью сервера: «🟢» списка профилей, «Трафик» и трафик
+профиля, «Переезд» и переезд профиля — кнопкой главной, ссылкой без живого меню и при живой главной, ссылкой на
 профиль, которого нет; счёт обзора переезда против строки переезда главной.
 
 Цена ошибки: администратор видит на связи не тех, трафик месяца без РФ-строки или с чужими профилями, обзор
@@ -13,7 +13,7 @@ import re
 import pytest
 
 from awgbot.bot import paging
-from awgbot.render.overview import progress
+from awgbot.render.overview import migration as words
 from awgbot.render.panel import admin as panel_admin
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
@@ -152,10 +152,6 @@ async def test_the_overviews_with_a_gateway_are_what_the_admin_saw(case, named_h
     catalog.check(shot.role, {shot.id: block})
 
 
-def _numbers(found: list[tuple[str, ...]]) -> list[tuple[int, ...]]:
-    return [tuple(int(x) for x in row) for row in found]
-
-
 async def _moving_late(p: Pair) -> None:
     """Переезд, где ждут и устройства администратора, и ноутбук Ксюши (рукопожался сутки назад — в составе, но не
     переехал): в обзоре два профиля «⏳», ни одного «🟢»."""
@@ -183,10 +179,9 @@ async def test_the_move_overview_adds_up_to_the_move_line_of_the_main(world, nam
             over = await run(Shot("overview", "admin", (press("m:migration"),), me=ADMIN), p.server)
     shown = [[c.body for c in rec.calls if c.body][-1] for rec in (main, over)]
     rows = []
-    for sign, tail in re.findall(r"^(🟢|⏳) .+?: (\d+[^\d\n]+\d+[^\d\n]*)$", shown[1], re.M):
-        d, t = _numbers(re.findall(r"(\d+)\D+(\d+)", tail))[0]
-        assert tail == progress.of(d, t), tail
-        rows.append((sign, d, t))
+    for sign, d, t in re.findall(r">(🟢|⏳) [^<]+</tg-button></td><td align=\"right\">📱 (\d+) из (\d+)</td>", shown[1]):
+        rows.append((sign, int(d), int(t)))
+        assert words.devices(int(d), int(t)) in shown[1]
     assert rows, shown
     done = sum(1 for _, d, t in rows if d == t)
     assert done == sum(1 for sign, _, _ in rows if sign == "🟢")

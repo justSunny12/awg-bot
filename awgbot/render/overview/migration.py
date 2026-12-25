@@ -1,15 +1,17 @@
-"""migration.py — слова обзора «🚚 Переезд»: шапка с меняющимися параметрами, запись профиля.
+"""migration.py — слова обзора «Переезд»: что меняется, таблица «профиль | сколько его устройств переехало».
 
 Параметры — только те, что меняются («было → стало»): порт, подсеть, поколение AWG; одинаковые не называем.
-Профиль, переехавший целиком, — текстом: смотреть в нём нечего.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from typing import Final
 
-from awgbot.render.overview import progress
-from awgbot.render.screen import head
+from awgbot.render.lists import page_label
+from awgbot.render.overview import terms
+from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import plain_ip
+from awgbot.render.textfmt.fit import Step
 
 EMPTY: Final = "Переезжать некому"
 
@@ -27,15 +29,15 @@ def params(port: tuple[int, int] | None, subnet: tuple[str, str] | None, generat
     return " · ".join(parts)
 
 
-def header(changes: str, label: str) -> str:
-    """«🚚 Переезд · порт … · стр. 1 из 3»."""
-    return head(progress.TITLE, meta=[changes, label])
+def devices(done: int, total: int) -> str:
+    """«📱 1 из 3» — устройства профиля в таблице."""
+    return f"📱 {terms.progress(done, total)}"
 
 
-def row(who: str, done: int, total: int) -> str:
-    """«⏳ Ксюша: 1 из 2 устройств» (имя — ссылкой на переезд профиля) или «🟢 Боря: 1 из 1 устройства»; `who` —
-    готовая разметка."""
-    return f"{'🟢' if done == total else '⏳'} {who}: {progress.of(done, total)}"
+def page(steps: Sequence[Step], changes: str, rows: Iterable[tuple[str, str]], turns: str, *, at: tuple[int, int]) -> str:
+    """Экран; `changes` — `params`, пусто — строки нет."""
+    return "".join([rich.path(*steps, Step(terms.MIGRATION), page=page_label(*at)), rich.para(f"Меняется: {changes}") if changes else "",
+                    rich.table(rows) or rich.para(EMPTY), turns])
 
 
-__all__ = ["EMPTY", "header", "params", "row"]
+__all__ = ["EMPTY", "devices", "page", "params"]

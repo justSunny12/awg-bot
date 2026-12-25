@@ -1,5 +1,5 @@
-"""Обзорные экраны администратора над подставным агентом: «📶 Онлайн», «📊 Трафик» и трафик профиля, «🚚 Переезд» и
-переезд профиля, кнопка уведомления «📦 Без владельца».
+"""Обзорные экраны администратора над подставным агентом: «Трафик» и трафик профиля, «Переезд» и переезд профиля,
+кнопка уведомления «📦 Без владельца».
 
 Цена ошибки: страницы теряют или повторяют записи; профиль без трафика или удалённый профиль попадают в
 список; профиль администратора выпадает из переезда, и обзор расходится со счётом главной; отказ агента показан
@@ -32,15 +32,18 @@ from awgbot.bot import errors, paging, routers, screens
 from awgbot.bot.callbacks import ClientCB, Menu, NoteCB
 from awgbot.bot.handlers import home
 from awgbot.bot.handlers.admin.overview import common
-from awgbot.bot.lists.page import visible
+from awgbot.bot.keyboards.bar import steps
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Page
-from awgbot.render import chat, units
+from awgbot.render import chat
+from awgbot.render.lists import page_label
 from awgbot.render.overview import migration as migration_words
-from awgbot.render.overview import month, progress, traffic as traffic_words
+from awgbot.render.overview import migration_of as migration_of_words
+from awgbot.render.overview import month, terms, traffic as traffic_words
 from awgbot.render.textfmt.atoms import toast_cap
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import admin, entry, who
+from tests5.bot.screens.kit import view
 from tests5.kit.tg import ok
 
 UID, MID, ADM = 7, 500, 2
@@ -72,6 +75,7 @@ def _people(s: Any, profiles: list[Profile]) -> None:
     s.agent.module("users", _narrow(users_api.Api, "list", "get")).answer(
         "list", Page(items=tuple(profiles), next=None)).answer_with(
         "get", lambda profile: next(p for p in profiles if int(p.id) == profile))
+    s.agent.module("slots", _narrow(slots_api.Api, "list")).answer("list", [])
 
 
 async def _restart(s: Any) -> None:
@@ -86,15 +90,25 @@ def _dp(s: Any) -> Any:
     return routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db, show_main=s._show_main, gate=s.gate)
 
 
-def _shown(s: Any) -> tuple[str, list[str]]:
-    sent = [m for m in s.tg.sent if m.__api_method__ in ("editMessageText", "sendMessage")]
+def _shown(s: Any) -> str:
+    """Тело последнего показанного экрана."""
+    sent = [m for m in s.tg.sent if m.__api_method__ in ("editMessageText", "sendRichMessage")]
     assert sent, [m.__api_method__ for m in s.tg.sent]
-    last = sent[-1]
-    assert isinstance(last.reply_markup, InlineKeyboardMarkup)
-    return last.text, [str(b.callback_data) for row in last.reply_markup.inline_keyboard for b in row]
+    return sent[-1].rich_message.html
 
 
-async def _press(s: Any, dp: Any, data: str) -> tuple[str, list[str]]:
+def _doors(html: str, action: str) -> list[str]:
+    """Номера в данных кнопок `action` («c:traffic») по порядку."""
+    return re.findall(rf'data="{action}:(\d+)"', html.partition("<table")[2])
+
+
+def _rows(html: str) -> list[list[str]]:
+    """Ячейки строк всех таблиц без разметки."""
+    return [[re.sub(r"<[^>]+>", "", c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row)]
+            for row in re.findall(r"<tr>(.*?)</tr>", html)]
+
+
+async def _press(s: Any, dp: Any, data: str) -> str:
     await dp.feed_update(s.bot, s.presses(UID, data, mid=MID))
     return _shown(s)
 
@@ -128,8 +142,7 @@ async def test_a_profile_without_traffic_and_a_gone_profile_have_no_row(sockdir,
                      ProfileMonth(profile=4, month=ZERO, rf_month=ZERO)],
                  Total(month=_gb(3), rf_devices=ZERO, rf_server=ZERO, rf_outside=0))
         await _restart(s)
-        text, _ = await _press(s, _dp(s), Menu(action="traffic").pack())
-        assert re.findall(r"start=traffic-(\d+)", text) == ["3"]
+        assert _doors(await _press(s, _dp(s), Menu(action="traffic").pack()), "c:traffic") == ["3"]
 
 
 async def test_no_traffic_this_month_is_said_and_not_listed(sockdir, monkeypatch):
@@ -138,25 +151,19 @@ async def test_no_traffic_this_month_is_said_and_not_listed(sockdir, monkeypatch
         _people(s, [_profile(3)])
         _traffic(s, [], Total(month=ZERO, rf_devices=ZERO, rf_server=ZERO, rf_outside=0))
         await _restart(s)
-        text, data = await _press(s, _dp(s), Menu(action="traffic_local").pack())
-        assert text.endswith(month.EMPTY) and data == [Menu(action="main").pack()]
+        html = await _press(s, _dp(s), Menu(action="traffic_local").pack())
+        assert month.EMPTY in html and _rows(html) == [[month.TOTAL, "0 ГБ"]]
 
 
-@pytest.mark.parametrize(("outside", "said"), [(traffic_words.OUTSIDE_MIN - 1, False), (traffic_words.OUTSIDE_MIN, True)])
-def test_outside_the_profiles_is_said_from_a_hundredth_of_a_gigabyte(outside, said):
-    class _C:
-        tz = T0.tzinfo
-        now = T0
-    head = traffic_words.header(_C(), G, 0, "", G, 0, outside)        # type: ignore[arg-type]
-    assert (len(head.splitlines()) == 3) is said and len(head.splitlines()) >= 2
+def test_outside_the_profiles_is_said_from_a_hundredth_of_a_gigabyte():
+    assert traffic_words.outside(traffic_words.OUTSIDE_MIN - 1) == ""
+    assert traffic_words.OUTSIDE_WHY in traffic_words.outside(traffic_words.OUTSIDE_MIN)
 
 
-@pytest.mark.parametrize(("rx", "tx"), [(1024 ** 4, 1024 ** 4 // 2), (int(5.75 * G), int(0.95 * G))])
-def test_the_split_is_in_the_unit_of_the_sum(rx, tx):
-    _, of_sum = units.unit_for(rx + tx)
-    assert month.flow(rx, tx) == f"{units.volume(rx + tx)} (↑{units.amount(rx, of_sum)} ↓{units.amount(tx, of_sum)})"
-    if rx + tx > 1024 ** 4:
-        assert units.unit_for(tx)[1] != of_sum, "доля сама по себе — в другой единице"
+def test_the_column_of_the_gateways_is_there_only_when_somebody_used_them():
+    idle, used = month.row("A", 2 * G, 0), month.row("B", G, G)
+    assert _rows(month.table([idle, used])) == [["A", "2 ГБ", ""], ["B", "1 ГБ", "🇷🇺 1 ГБ"]]
+    assert _rows(month.table([idle])) == [["A", "2 ГБ"]]
 
 
 async def test_sixty_one_profiles_page_without_a_lost_or_repeated_row_and_the_page_is_remembered(sockdir, monkeypatch):
@@ -169,21 +176,17 @@ async def test_sixty_one_profiles_page_without_a_lost_or_repeated_row_and_the_pa
         await _restart(s)
         dp = _dp(s)
         seen: list[str] = []
-        text, data = await _press(s, dp, Menu(action="traffic").pack())
-        pages = 1
-        while True:
-            assert len(text.encode("utf-16-le")) // 2 <= 4096 and visible(text) <= 4096
-            seen += re.findall(r"start=traffic-(\d+)", text)
-            turn = [d for d in data if d.startswith("pg|traffic|0|") and int(d.split("|")[3]) == pages]
-            if not turn:
-                break
-            text, data = await _press(s, dp, turn[0])
-            pages += 1
-        assert seen == [str(p.id) for p in people] and pages > 1
+        html = await _press(s, dp, Menu(action="traffic").pack())
+        for page in range(1, 8):
+            got = _doors(html, "c:traffic")
+            assert 0 < len(got) <= paging.ROWS and page_label(page - 1, 7) in html
+            assert view.host_problems(view.tree(html).nodes) == []
+            seen += got
+            html = await _press(s, dp, f"pg|traffic|0|{page % 7}|m:traffic")
+        assert seen == [str(p.id) for p in people]
+        last = await _press(s, dp, "pg|traffic|0|6|m:traffic")
         # та же кнопка экрана после листания — та же, последняя страница
-        last = text
-        text, _ = await _press(s, dp, Menu(action="traffic").pack())
-        assert text == last
+        assert await _press(s, dp, Menu(action="traffic").pack()) == last
 
 
 # ── трафик профиля ───────────────────────────────────────────────────────────
@@ -193,7 +196,7 @@ async def test_a_gone_profile_is_one_toast_and_the_link_shows_no_screen(sockdir)
         s.agent.module("users", _narrow(users_api.Api, "get")).refuse("get", "failed", {"why": NO_PROFILE})
         for module, api, ops in (("traffic", traffic_api.Api, ("month", "of_devices")),
                                  ("blocks", blocks_api.Api, ("devices",)), ("devices", devices_api.Api, ("list",)),
-                                 ("migration", migration_api.Api, ("members", "progress"))):
+                                 ("migration", migration_api.Api, ("members", "progress")), ("slots", slots_api.Api, ("list",))):
             fake = s.agent.module(module, _narrow(api, *ops))
             for op in ops:
                 fake.refuse(op, "failed", {"why": NO_PROFILE})
@@ -220,9 +223,9 @@ async def test_the_devices_of_a_profile_go_by_traffic_and_idle_ones_drop_out(soc
         s.agent.module("blocks", _narrow(blocks_api.Api, "devices")).answer("devices", [])
         s.agent.module("devices", _narrow(devices_api.Api, "list")).answer("list", Page(items=tuple(devs), next=None))
         await _restart(s)
-        text, data = await _press(s, _dp(s), ClientCB(action="traffic", client_id=3).pack())
-        assert re.findall(r"(D\d{3}):", text) == ["D002", "D001"]
-        assert data == [Menu(action="traffic").pack()]
+        html = await _press(s, _dp(s), ClientCB(action="traffic", client_id=3).pack())
+        assert _doors(html, "d:open") == ["2", "1"]
+        assert Menu(action="traffic").pack() in html and ClientCB(action="open", client_id=3).pack() in html
 
 
 # ── «🚚 Переезд» ─────────────────────────────────────────────────────────────
@@ -242,10 +245,10 @@ async def test_the_overview_puts_the_lagging_first_counts_the_admin_and_not_the_
         s.agent.module("migration", _narrow(migration_api.Api, "state", "members")).answer(
             "state", MigrationState(stage="running", window=None)).answer("members", members)
         await _restart(s)
-        text, _ = await _press(s, _dp(s), Menu(action="migration").pack())
-        assert re.findall(r"(P\d{3})(?:</a>)?:", text) == ["P004", "P002", "P005", "P003"]
-        assert re.findall(r"start=migration-(\d+)", text) == ["4", "2", "5"]
-        assert f"P002</a>: {progress.of(0, 1)}\n" in text + "\n"
+        html = await _press(s, _dp(s), Menu(action="migration").pack())
+        assert _doors(html, "c:mig") == ["4", "2", "5", "3"]
+        assert _rows(html) == [[terms.moving(name, moved=done == total), migration_words.devices(done, total)]
+                               for name, done, total in (("P004", 0, 2), ("P002", 0, 1), ("P005", 1, 2), ("P003", 1, 1))]
 
 
 async def test_only_gateways_in_the_move_is_nobody_to_move(sockdir, monkeypatch):
@@ -256,8 +259,8 @@ async def test_only_gateways_in_the_move_is_nobody_to_move(sockdir, monkeypatch)
             "state", MigrationState(stage="running", window=None)).answer(
             "members", [_member(7, ADM, False, gateway=True)])
         await _restart(s)
-        text, _ = await _press(s, _dp(s), Menu(action="migration").pack())
-        assert text.endswith(migration_words.EMPTY)
+        html = await _press(s, _dp(s), Menu(action="migration").pack())
+        assert migration_words.EMPTY in html and "<table" not in html
 
 
 async def test_nobody_in_the_move_is_said(sockdir, monkeypatch):
@@ -267,8 +270,15 @@ async def test_nobody_in_the_move_is_said(sockdir, monkeypatch):
         s.agent.module("migration", _narrow(migration_api.Api, "state", "members")).answer(
             "state", MigrationState(stage="off", window=None)).answer("members", [])
         await _restart(s)
-        text, _ = await _press(s, _dp(s), Menu(action="migration").pack())
-        assert text.endswith(migration_words.EMPTY)
+        html = await _press(s, _dp(s), Menu(action="migration").pack())
+        assert migration_words.EMPTY in html and "<table" not in html
+
+
+def test_the_longest_overview_without_pages_fits_the_screen():
+    changes = migration_words.params((51820, 51821), ("192.168.101.0/24", "192.168.102.0/24"), (1, 2))
+    rows = [(terms.moving("Администратор", moved=False), migration_words.devices(10, 12))] * paging.WHOLE
+    html = migration_words.page(steps("admin"), changes, rows, "", at=(0, 1))
+    assert view.host_problems(view.tree(html).nodes) == []
 
 
 def test_only_the_changing_parameters_are_named():
@@ -301,9 +311,9 @@ async def test_the_host_refusing_the_window_parameters_drops_only_them(sockdir, 
             op, name, data = HOST_REFUSED[case]
             fakes["peers" if op == "ifaces_strict" else "migration"].reset(op).refuse(op, name, data)
         await _restart(s)
-        text, _ = await _press(s, _dp(s), Menu(action="migration").pack())
-        assert re.findall(r"(P\d{3})(?:</a>)?:", text) == ["P003", "P004"]
-        assert (migration_words.params((51820, 51821), None, None) in text) is (case is None)
+        html = await _press(s, _dp(s), Menu(action="migration").pack())
+        assert _doors(html, "c:mig") == ["3", "4"]
+        assert (migration_words.params((51820, 51821), None, None) in html) is (case is None)
 
 
 async def test_a_member_device_gone_between_reads_has_no_row(sockdir, monkeypatch):
@@ -317,8 +327,8 @@ async def test_a_member_device_gone_between_reads_has_no_row(sockdir, monkeypatc
         _devices(s, {1: _device(1)})
         await _restart(s)
         dp = _dp(s)
-        text, data = await _press(s, dp, ClientCB(action="mig", client_id=3).pack())
-        assert re.findall(r"D\d{3}", text) == ["D001"] and data == [Menu(action="migration").pack()]
+        html = await _press(s, dp, ClientCB(action="mig", client_id=3).pack())
+        assert _doors(html, "d:open") == ["1"] and Menu(action="migration").pack() in html
 
 
 async def test_the_move_of_a_profile_lists_no_gateway_beyond_its_count(sockdir, monkeypatch):
@@ -332,12 +342,39 @@ async def test_the_move_of_a_profile_lists_no_gateway_beyond_its_count(sockdir, 
         s.agent.module("devices", _narrow(devices_api.Api, "get")).answer_with(
             "get", lambda device: _device(device, profile=ADM))
         await _restart(s)
-        text, _ = await _press(s, _dp(s), ClientCB(action="mig", client_id=ADM).pack())
-        assert "D001" in text and "D007" not in text
+        html = await _press(s, _dp(s), ClientCB(action="mig", client_id=ADM).pack())
+        assert _doors(html, "d:open") == ["1"] and Menu(action="devices").pack() in html     # карточки у администратора нет
+
+
+async def test_the_devices_of_a_moving_profile_are_read_for_the_page_on_screen(sockdir, monkeypatch):
+    monkeypatch.setattr(paging, "_pages", {})
+    async with entry(sockdir, admin(UID)) as s:
+        _people(s, [_profile(3)])
+        s.agent.module("migration", _narrow(migration_api.Api, "members", "progress")).answer(
+            "members", [_member(n, 3, False) for n in range(1, 26)]).answer("progress", Progress(
+                profiles_done=0, profiles_total=1, devices_done=0, devices_total=25, gateways_done=0, gateways_total=0,
+                moved=0, complete=False))
+        _devices(s, {n: _device(n) for n in range(1, 26)})
+        await _restart(s)
+        html = await _press(s, _dp(s), "pg|migration_cl|3|2|c:mig:3")
+        assert _doors(html, "d:open") == [str(n) for n in range(21, 26)]
+        assert [op for op, _ in s.agent.actors].count("devices.get") == 5
+
+
+async def test_a_profile_without_a_device_in_the_move_is_said(sockdir, monkeypatch):
+    monkeypatch.setattr(paging, "_pages", {})
+    async with entry(sockdir, admin(UID)) as s:
+        _people(s, [_profile(3)])
+        s.agent.module("migration", _narrow(migration_api.Api, "members", "progress")).answer("members", []).answer(
+            "progress", Progress(profiles_done=0, profiles_total=0, devices_done=0, devices_total=0, gateways_done=0,
+                                 gateways_total=0, moved=0, complete=False))
+        await _restart(s)
+        assert migration_of_words.EMPTY in await _press(s, _dp(s), ClientCB(action="mig", client_id=3).pack())
 
 
 async def test_a_refused_read_shows_no_screen_of_zeros(sockdir):
     async with entry(sockdir, admin(UID)) as s:
+        _people(s, [])
         s.agent.module("traffic", _narrow(traffic_api.Api, "month_total", "months")).refuse(
             "month_total", "unavailable", {"why": "closed"}).refuse("months", "unavailable", {"why": "closed"})
         await _restart(s)

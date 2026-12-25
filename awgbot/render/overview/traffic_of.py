@@ -1,23 +1,27 @@
-"""traffic_of.py — слова трафика профиля за месяц: шапка с итогом профиля и его именем, трафик через шлюзы под
-ней, запись устройства со значком состояния."""
+"""traffic_of.py — слова трафика профиля за месяц: путь с именем и месяцем, дверь в карточку профиля и его итог,
+таблица устройств со значком состояния."""
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from awgbot.render.clock import Clock
-from awgbot.render.overview import month
-from awgbot.render.screen import head
-from awgbot.render.textfmt.base import _e
+from awgbot.render.lists import page_label
+from awgbot.render.overview import month, terms
+from awgbot.render.textfmt import rich
+from awgbot.render.textfmt.fit import Step
 
 
-def header(clock: Clock, rx: int, tx: int, who: str, label: str, rf_rx: int, rf_tx: int) -> str:
-    """«📊 Трафик за сентябрь: 4,2 ГБ (↑3,5 ↓0,7) · профиль Ксюша»; `who` — готовая разметка."""
-    top = head(month.title(clock), meta=[f"профиль {who}", label], value=month.total(rx, tx))
-    return top + ("\n" + month.rf(rf_rx, rf_tx, arrows=True) if int(rf_rx) + int(rf_tx) > 0 else "")
+def entry(icon: str, name: str) -> str:
+    """Подпись двери устройства."""
+    return f"{icon} {name}"
 
 
-def row(icon: str, name: str, rx: int, tx: int, rf_rx: int, rf_tx: int) -> str:
-    """«🟢 Телефон: 3,6 ГБ (↑3 ↓0,6)» и под ней трафик через шлюзы, если он был."""
-    line = f"{icon} {_e(name)}: {month.flow(rx, tx)}"
-    return line + ("\n" + month.rf(rf_rx, rf_tx, arrows=False) if int(rf_rx) + int(rf_tx) > 0 else "")
+def page(steps: Sequence[Step], clock: Clock, who: str, rows: Sequence[month.Row], turns: str, *, used: int, rf: int,
+         at: tuple[int, int]) -> str:
+    """Экран; `who` — дверь в карточку профиля."""
+    return "".join([rich.path(*steps, tail=month.label(clock), page=page_label(*at)),
+                    rich.facts([(terms.PROFILE, who), *month.facts(used, rf)]), month.table(rows), turns,
+                    "" if used else rich.para(month.EMPTY)])
 
 
-__all__ = ["header", "row"]
+__all__ = ["entry", "page"]

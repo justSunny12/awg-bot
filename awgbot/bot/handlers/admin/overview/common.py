@@ -1,27 +1,41 @@
-"""common.py — помощники обзорных экранов: таблица «профиля нет», имя бота для ссылок, страница текста."""
+"""common.py — помощники обзорных экранов: таблица «профиля нет», дверь в карточку профиля и панель под экраном."""
 from __future__ import annotations
 
-from typing import Any, Callable, Final, Sequence
+from collections.abc import Sequence
+from typing import Final
 
-from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import links, paging
-from awgbot.bot.lists import page as pages
-from awgbot.bot.place import Place
+from aiogram.types import InlineKeyboardMarkup
+
+from awgbot.agent.slots.model import Slot
+from awgbot.agent.traffic.model import Flow
+from awgbot.agent.users.model import NO_PROFILE, Profile
+from awgbot.bot.keyboards.bar import bar
+from awgbot.bot.keyboards.profiles import roster
+from awgbot.bot.middleware import ADMIN
+from awgbot.render import profile
 from awgbot.render.textfmt.atoms import Toast
 
 GONE: Final = {NO_PROFILE: Toast.no_profile}       # экран профиля, которого нет: всплывашка, сообщение на месте
-NONE: Final = pages.Page(text="", cur=0, total=1, start=0, stop=0)   # пустой список: листания нет
 
 
-def bot_name(port: Any) -> str:
-    """Имя своего бота для ссылок; порта нет — ссылки текстом."""
-    return "" if port is None else links.bot_name(port)
+def flow(f: Flow) -> int:
+    return int(f.rx) + int(f.tx)
 
 
-def paged(rows: Sequence[str], place: Place | None, screen: str, ref: int, header: Callable[[str], str], sep: str,
-          tail: str = "") -> pages.Page:
-    """Страница экрана-списка на запомненном месте: записи — целиком, шапка — на каждой странице."""
-    return pages.paged(list(rows), paging.page_of(place, screen, ref), header=header, sep=sep, gap="\n\n", tail=tail)
+def name(p: Profile) -> str:
+    return profile.title(p.name, admin=p.admin)
 
 
-__all__ = ["GONE", "NONE", "bot_name", "paged"]
+def card(p: Profile) -> str:
+    """Имя дверью в карточку; у администратора — в его устройства."""
+    return roster.door(int(p.id), name(p), admin=p.admin)
+
+
+def under(slots: Sequence[Slot]) -> InlineKeyboardMarkup:
+    """Обзоры открывает главная: в панели отмечена она."""
+    got = bar(ADMIN, "home", gateways=bool(slots), at_root=False)
+    assert got is not None
+    return got
+
+
+__all__ = ["GONE", "card", "flow", "name", "under"]

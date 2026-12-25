@@ -15,6 +15,7 @@ from awgbot.proto.types import Moment
 from awgbot.render import links
 from awgbot.render.clock import Clock
 from awgbot.render.migration import gateways_tail
+from awgbot.render.overview import month
 from awgbot.render.panel.client import RF_NAME
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
@@ -44,9 +45,6 @@ FILE: Final = "файл"
 REFRESHING: Final = "Обновляю…"          # всплывашка «🔄 Обновить» прежних сообщений
 HOST_UNKNOWN: Final = "AWG"              # имя хоста не узнать
 RF_ROW: Final = f"🇷🇺 {RF_NAME}"
-
-_MONTHS: Final = ("январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь",
-                  "ноябрь", "декабрь")
 
 # доступ через шлюзы глазами администратора: broken — самопроверка обвязки не прошла; пусто — строки нет
 Rf = Literal["", "up", "down", "broken"]
@@ -109,11 +107,6 @@ class Tail:
     available: str = ""
     run: tuple[str, int, int] | None = None
     migration: tuple[int, int, int, int, int, int] | None = None
-
-
-def month_label(clock: Clock) -> str:
-    """«сентябрь» — текущий месяц пояса показа в строке трафика; год не пишется: месяц всегда текущий."""
-    return _MONTHS[clock.now.astimezone(clock.tz).month - 1]
 
 
 # ── заголовок и замер ───────────────────────────────────────────────────────
@@ -235,7 +228,7 @@ def mine_fold(total: int, devices: Iterable[tuple[int, str, Sequence[str]]], act
 def traffic_facts(clock: Clock, t: Traffic) -> list[tuple[str, str]]:
     """Трафик месяца — дверью; строка через шлюзы — при включённом доступе и при трафике месяца, хотя бы доступ уже
     выключили; сбой учёта — хвостом без слов ядра."""
-    rows = [(f"📊 Трафик за {month_label(clock)}",
+    rows = [(f"📊 Трафик за {month.label(clock)}",
              rich.go(links.TRAFFIC, volume(t.month)) if t.month else volume(t.month))]
     if t.rf or t.rf_on:
         rows.append((f"└ {RF_ROW}", volume(t.rf) + (" · ⚠️ учёт не идёт" if t.rf_fault else "")))
@@ -289,4 +282,4 @@ __all__ = ["ADD_PROFILE", "ALL_DEVICES", "ALL_PROFILES", "BROADCAST", "EXTEND", 
            "HOST_UNKNOWN", "LINK", "MY_DEVICES", "MY_RF", "Metrics", "PROFILES", "QR", "REFRESHING", "RF_PARAMS",
            "RF_ROW", "Reserve", "Rf", "SETTINGS", "SWITCH", "Soon", "Tail", "Traffic", "UPDATE", "WHO_HAS_RF",
            "gateway_facts", "host_head", "metrics_para", "migration_counts", "migration_facts", "mine_fold",
-           "month_label", "profiles_fold", "refreshed", "rf_fold", "rf_state", "tail_facts", "traffic_facts"]
+           "profiles_fold", "refreshed", "rf_fold", "rf_state", "tail_facts", "traffic_facts"]
