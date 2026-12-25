@@ -161,9 +161,9 @@ def test_outside_the_profiles_is_said_from_a_hundredth_of_a_gigabyte():
 
 
 def test_the_column_of_the_gateways_is_there_only_when_somebody_used_them():
-    idle, used = month.row("A", 2 * G, 0), month.row("B", G, G)
-    assert _rows(month.table([idle, used])) == [["A", "2 ГБ", ""], ["B", "1 ГБ", "🇷🇺 1 ГБ"]]
-    assert _rows(month.table([idle])) == [["A", "2 ГБ"]]
+    idle, used = month.row("A", 3 * G, 0), month.row("B", 2 * G, 2 * G)
+    assert _rows(month.table([idle, used])) == [["A", "3 ГБ", ""], ["B", "2 ГБ", "🇷🇺 2 ГБ"]]
+    assert _rows(month.table([idle])) == [["A", "3 ГБ"]]
 
 
 async def test_sixty_one_profiles_page_without_a_lost_or_repeated_row_and_the_page_is_remembered(sockdir, monkeypatch):

@@ -20,7 +20,7 @@ from awgbot.render.panel.client import RF_NAME
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
 from awgbot.render.timeutil.fmt import age_short, brief_units, fmt_remaining_short
-from awgbot.render.units import disk_lines, online_value, plural_ru, ram_pair, volume
+from awgbot.render.units import disk_lines, online_value, pair, plural_ru, volume
 from awgbot.render.words import ver
 
 # ── подписи кнопок главной ──────────────────────────────────────────────────
@@ -126,10 +126,10 @@ def _pct(v: float | None) -> str:
 
 
 def metrics_para(m: Metrics | None) -> str:
-    """«📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ»; носителей несколько — своими строками."""
+    """«📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10/200 ГБ»; носителей несколько — своими строками."""
     if m is None:
         return rich.para("📈 Метрики: ещё нет замера")
-    ram = ram_pair(m.ram_used, m.ram_total) if m.ram_used is not None and m.ram_total else _pct(m.ram)
+    ram = pair(m.ram_used, m.ram_total) if m.ram_used is not None and m.ram_total else _pct(m.ram)
     line = f"📈 CPU {_pct(m.cpu)} · RAM {ram}"
     disks = [x.strip() for x in disk_lines(m.disks)]
     return rich.para(f"{line} · {disks[0]}") if len(m.disks) == 1 else rich.para(line, *disks)

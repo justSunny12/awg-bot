@@ -18,7 +18,7 @@ from awgbot.render import events, moment
 from awgbot.render.events import Template, TemplateError
 from awgbot.render.subscription import period_changed_notice
 from awgbot.render.traffic import traffic_limit_changed_notice
-from awgbot.render.units import _BYTES_PER_GB
+from awgbot.render.units import GIB
 
 TZ = timezone(timedelta(hours=5))
 PROFILE = {"id": 7, "name": "Ксюша"}
@@ -70,8 +70,8 @@ def test_a_failed_load_leaves_no_half_registry_and_repeats_with_the_same_refusal
         events.template(ev.evt_device_removed, variants=["by_owner"], roles=["holder"])(lambda s: "")
 
 
-@pytest.mark.parametrize("before, after", [(0, 100 * _BYTES_PER_GB), (50 * _BYTES_PER_GB, 0),
-                                           (50 * _BYTES_PER_GB, 75 * _BYTES_PER_GB)])
+@pytest.mark.parametrize("before, after", [(0, 100 * GIB), (50 * GIB, 0),
+                                           (50 * GIB, 75 * GIB)])
 def test_the_traffic_limit_change_reads_as_before(before, after):
     fields = {"profile": PROFILE, "before": before, "after": after}
     got = _registered(ev.evt_traffic_limit_changed).marked(fields, TZ)

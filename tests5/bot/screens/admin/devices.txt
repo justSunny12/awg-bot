@@ -89,7 +89,7 @@
 <p>⏳ <b>Ноутбук</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.5</code></td></tr>
-<tr><td>📊 Трафик</td><td align="right">0,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:4">лимит</tg-button></td></tr>
+<tr><td>📊 Трафик</td><td align="right">614 МБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:4">лимит</tg-button></td></tr>
 <tr><td>⏳ Приглашение другу</td><td align="right">ждёт активации</td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="d:gen_link:4">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:4">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:4">📄 Файл</tg-button></tg-button-row>
@@ -390,7 +390,7 @@
 <p>📱 <b>Ноутбук</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.5</code></td></tr>
-<tr><td>📊 Трафик</td><td align="right">0,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:4">лимит</tg-button></td></tr>
+<tr><td>📊 Трафик</td><td align="right">614 МБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:4">лимит</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="d:gen_link:4">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:4">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:4">📄 Файл</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="d:edit_name:4">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:4">🔀 Передать</tg-button></tg-button-row>
@@ -501,7 +501,7 @@
 <p>📱 <b>Ноутбук</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.5</code></td></tr>
-<tr><td>📊 Трафик</td><td align="right">0,6 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:4">лимит</tg-button></td></tr>
+<tr><td>📊 Трафик</td><td align="right">614 МБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:4">лимит</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="d:gen_link:4">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:4">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:4">📄 Файл</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="d:edit_name:4">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:4">🔀 Передать</tg-button></tg-button-row>
@@ -518,7 +518,7 @@
 <p>📱 <b>Планшет</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.6</code></td></tr>
-<tr><td>📊 Трафик</td><td align="right">0,3 ГБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:5">лимит</tg-button></td></tr>
+<tr><td>📊 Трафик</td><td align="right">307 МБ · <tg-button type="callback_data" style="link" data="d:edit_traffic:5">лимит</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="d:gen_link:5">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:5">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:5">📄 Файл</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="d:edit_name:5">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:5">🔀 Передать</tg-button></tg-button-row>
@@ -610,7 +610,7 @@
 <tr><td>Период</td><td align="right">18.08 → 17.09 12:00 · месяц · <tg-button type="callback_data" style="link" data="c:edit_period:4">изменить</tg-button></td></tr>
 <tr><td>⏸️ Дней паузы</td><td align="right">2 из 24</td></tr>
 <tr><td>📱 Устройства</td><td align="right">1 из 1 · <tg-button type="callback_data" style="link" data="c:edit_limit:4">лимит</tg-button></td></tr>
-<tr><td>📊 Трафик</td><td align="right">0,3 ГБ из ∞ · <tg-button type="callback_data" style="link" data="c:edit_traffic:4">лимит</tg-button></td></tr>
+<tr><td>📊 Трафик</td><td align="right">307 МБ из ∞ · <tg-button type="callback_data" style="link" data="c:edit_traffic:4">лимит</tg-button></td></tr>
 </table>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:5">🔴 Планшет</tg-button></td><td align="right">не подключался</td></tr>

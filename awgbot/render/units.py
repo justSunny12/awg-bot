@@ -1,5 +1,5 @@
 """units.py — числа в словах, общие у агента и бота: склонение по числу и
-объём трафика с единицей («8,99 ГБ», «1,5 ТБ», «(↑ … | ↓ …)»).
+объём с единицей («548 МБ», «8,99 ГБ», «1,5 ТБ», «(↑ … | ↓ …)»).
 
 Одна логика на весь проект: форматтеры экранов (`render/textfmt`, `render/timeutil`)
 отдают эти же объекты или зовут их.
@@ -8,10 +8,13 @@ from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal
 
-# Дубль services.BYTES_PER_GB — НАМЕРЕННО: физическая константа (разойтись не
-# может), а импорт services сюда тащил бы весь сервис-слой в текст-слой.
-_BYTES_PER_GB = 1024 ** 3
-_BYTES_PER_TB = 1024 ** 4
+_MIB = 1024 ** 2
+GIB = 1024 ** 3
+_TIB = 1024 ** 4
+_MIB_TOP = 1025 * _MIB          # меньше — в мегабайтах: «1 024 МБ», а не «1 ГБ»
+# Разряды — узким неразрывным пробелом (как `textfmt.base.num`): `textfmt` сам берёт объёмы отсюда, импорт
+# обратно замкнул бы круг
+_THIN = "\u202f"
 
 
 def plural_ru(n: int, one: str, few: str, many: str) -> str:
@@ -41,23 +44,30 @@ def _num(value: int | float | str | None, unit_bytes: int) -> str:
 
 
 def unit_for(*values: int) -> tuple[str, int]:
-    """Единица по большему из значений: от терабайта — «ТБ», иначе «ГБ»; в
-    паре «использовано из лимита» единица одна на оба числа."""
-    if max((int(v or 0) for v in values), default=0) >= _BYTES_PER_TB:
-        return "ТБ", _BYTES_PER_TB
-    return "ГБ", _BYTES_PER_GB
+    """Единица по большему из значений: меньше 1025 МБ — «МБ», до терабайта — «ГБ», дальше — «ТБ»; в паре
+    «использовано из лимита» единица одна на оба числа. Одни нули величины не имеют — «ГБ»."""
+    top = max((int(v or 0) for v in values), default=0)
+    if top >= _TIB:
+        return "ТБ", _TIB
+    if 0 < top < _MIB_TOP:
+        return "МБ", _MIB
+    return "ГБ", GIB
 
 
 def amount(num_bytes: int, unit_bytes: int) -> str:
-    """Число в единице без подписи: ноль — «0», ненулевая мелочь — «0,01»."""
+    """Число в единице без подписи. Мегабайты — целыми, разряды узким пробелом; остальное — до сотых. Ноль — «0»,
+    ненулевая мелочь нулём не показывается: «1» в мегабайтах, «0,01» в остальных."""
     n = int(num_bytes or 0)
+    if unit_bytes == _MIB:
+        whole = int((Decimal(n) / _MIB).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+        return f"{max(whole, 1 if n > 0 else 0):,}".replace(",", _THIN)
     if 0 < n < unit_bytes // 100:
         return "0,01"
     return _num(n, unit_bytes)
 
 
 def volume(num_bytes: int) -> str:
-    """Объём с единицей: «0 ГБ», «0,01 ГБ», «8,99 ГБ», «1,5 ТБ»."""
+    """Объём с единицей: «0 ГБ», «548 МБ», «8,99 ГБ», «1,5 ТБ»."""
     unit, ub = unit_for(num_bytes)
     return f"{amount(num_bytes, ub)} {unit}"
 
@@ -67,48 +77,20 @@ def traffic_month(limit: int) -> str:
     return f"{volume(limit) if limit else '∞ ГБ'} в месяц"
 
 
-# Разряды — узким неразрывным пробелом (как `textfmt.base.num`): `textfmt` сам берёт объёмы отсюда, импорт
-# обратно замкнул бы круг
-_THIN = " "
-_MIB = 1024 ** 2
 DISK_INDENT = " " * 7           # строки носителей — под строкой «📈 …»: «диск» встаёт под «CPU» (подобрано по экрану)
 
 
-def _frac2(value: float) -> str:
-    """Две значащие цифры дроби, хвостовые нули долой: «1,68», «1,5», «2»."""
-    s = f"{value:.2f}".rstrip("0").rstrip(".")
-    return s.replace(".", ",")
-
-
-def ram_pair(used: int, total: int) -> str:
-    """«3 200/7 812 МБ» — занято/всего, всегда в МБ, единица только у последнего числа (смешение МБ и ГБ в одной
-    паре читалось плохо). Аргументы — байты."""
-    def mb(n: int) -> str:
-        return f"{int(n) // _MIB:,}".replace(",", _THIN)
-    return f"{mb(used)}/{mb(total)} МБ"
-
-
-def _gb_size(gb: float) -> str:
-    """Объём: ГБ — целыми, ТБ — с двумя значащими знаками (1024 ГБ = 1 ТБ)."""
-    if gb >= 1024:
-        return _frac2(round(gb / 1024, 2)) + " ТБ"
-    return f"{round(gb)} ГБ"
-
-
-def disk_pair(used: int, total: int) -> str:
-    """«10/200 ГБ», «100 ГБ/1,68 ТБ», «1,2/1,68 ТБ» — занято/всего; аргументы — байты."""
-    used_gb, total_gb = used / _BYTES_PER_GB, total / _BYTES_PER_GB
-    if total_gb < 1024:
-        return f"{round(used_gb)}/{round(total_gb)} ГБ"
-    if used_gb < 1024:
-        return f"{round(used_gb)} ГБ/{_gb_size(total_gb)}"
-    return _frac2(round(used_gb / 1024, 2)) + f"/{_gb_size(total_gb)}"
+def pair(used: int, total: int) -> str:
+    """Память или носитель, занято/всего: «548/1 000 МБ», «3,13/7,63 ГБ», «0,1/1,68 ТБ» — единица одна, в конце.
+    Аргументы — байты."""
+    unit, ub = unit_for(used, total)
+    return f"{amount(used, ub)}/{amount(total, ub)} {unit}"
 
 
 def disk_lines(disks: list[tuple[int, int]]) -> list[str]:
     """Строки носителей для панели: один — «диск 10/200 ГБ»; несколько — по два в строку, с номерами: «диск 1 -
-    10/200 ГБ · диск 2 - 100 ГБ/1,68 ТБ». `disks` — [(занято, всего)] в байтах."""
-    pairs = [disk_pair(used, total) for used, total in disks]
+    10/200 ГБ · диск 2 - 0,1/1,68 ТБ». `disks` — [(занято, всего)] в байтах."""
+    pairs = [pair(used, total) for used, total in disks]
     if not pairs:
         return []
     if len(pairs) == 1:

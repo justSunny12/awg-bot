@@ -15,23 +15,10 @@ from typing import cast
 from awgbot.proto import events as ev
 from awgbot.render import moment
 from awgbot.render.events import Shown, template
-from awgbot.render.units import _BYTES_PER_GB, amount
+from awgbot.render.units import GIB, volume
 from awgbot.render.words import at_of, esc, items, link, name_of, num, text, when
 
 # ── объёмы ───────────────────────────────────────────────────────────────────
-
-def gb_limit(num_bytes: int) -> str:
-    """Лимит в целых ГБ для уведомлений: «500 ГБ». 0 = безлимит (в перечислениях
-    такие не показываем, но на всякий)."""
-    return f"{int(round(num_bytes / _BYTES_PER_GB))} ГБ"
-
-
-def gb_text(num_bytes: int) -> str:
-    """«10 ГБ», «0,5 ГБ», «0,25 ГБ» — до сотых, без хвостовых нулей."""
-    gb = round(num_bytes / _BYTES_PER_GB, 2)
-    s = f"{gb:.2f}".rstrip("0").rstrip(".")
-    return s.replace(".", ",") + " ГБ"
-
 
 def bonus_note(kind: str, pct: int, cap: int, given: int, limit_bytes: int) -> str:
     """Скобка в уведомлении админу: у процентов — откуда число («10% лимита»);
@@ -39,10 +26,10 @@ def bonus_note(kind: str, pct: int, cap: int, given: int, limit_bytes: int) -> s
     «N% M» — «10% лимита, не более 50 ГБ»; у «ГБ» — пусто."""
     if kind == "pct":
         # упёрлись в половину лимита (маленький лимит, округление вверх) — так и сказать
-        halved = given >= limit_bytes // 2 and math.ceil(limit_bytes * pct / 100 / _BYTES_PER_GB) * _BYTES_PER_GB > given
+        halved = given >= limit_bytes // 2 and math.ceil(limit_bytes * pct / 100 / GIB) * GIB > given
         return f"{pct}% лимита, не более половины" if halved else f"{pct}% лимита"
     if kind == "pct_cap":
-        capped = given >= cap * _BYTES_PER_GB and limit_bytes * pct / 100 > given
+        capped = given >= cap * GIB and limit_bytes * pct / 100 > given
         return f"{pct}% лимита, не более {cap} ГБ" if capped else f"{pct}% лимита"
     return ""
 
@@ -54,7 +41,7 @@ def reset_client_text(total_limit: int) -> str:
     total_limit>0 — строка объёма."""
     parts = ["Начался новый месяц — лимиты трафика обнулены 🙂"]
     if total_limit > 0:
-        parts.append(f"Доступно на текущий месяц: {gb_limit(total_limit)}")
+        parts.append(f"Доступно на текущий месяц: {volume(total_limit)}")
     return "\n".join(parts)
 
 
@@ -66,7 +53,7 @@ def reset_friend_text(device_lines: list[str]) -> str:
 
 def reset_line(device_name: str, limit: int) -> str:
     """Строка устройства в уведомлении о сбросе: «имя — 50 ГБ»."""
-    return f"{esc(device_name)} — {gb_limit(limit)}"
+    return f"{esc(device_name)} — {volume(limit)}"
 
 
 # ── потребление ──────────────────────────────────────────────────────────────
@@ -92,7 +79,7 @@ def cli_warn_text(pct: int) -> str:
 
 
 def cli_bonus_text(amount: str, until: str) -> str:
-    """amount — «10 ГБ» / «0,5 ГБ» (gb_text)."""
+    """amount — «10 ГБ» / «512 МБ» (volume)."""
     return (f"📈 Месячный лимит исчерпан. Добавлено {amount} до конца месяца — "
             f"разово, больше в этом месяце квота не вырастет. Лимит сбросится {until}")
 
@@ -147,11 +134,8 @@ def _until(s: Shown) -> str:
 
 def traffic_limit_changed_notice(old_b: int, new_b: int) -> str:
     """«Лимит трафика изменён: ∞ → 100 ГБ в месяц»."""
-    def _f(b: int) -> str:
-        return amount(b, _BYTES_PER_GB) if b else "∞"
-    tail = " ГБ в месяц" if new_b else " в месяц"
-    return f"Лимит трафика изменён: {_f(old_b)} → {_f(new_b)}{tail}"
-
+    old, new = (volume(b) if b else "∞" for b in (old_b, new_b))
+    return f"Лимит трафика изменён: {old} → {new} в месяц"
 
 
 @template(ev.evt_traffic_quota_exceeded, variants=["admin_device"], roles=["admin"])
@@ -211,14 +195,14 @@ def _profile_warn(s: Shown) -> str:
 
 @template(ev.evt_traffic_bonus_granted, roles=["user"])
 def _bonus(s: Shown) -> str:
-    return cli_bonus_text(gb_text(num(s, "amount")), _until(s))
+    return cli_bonus_text(volume(num(s, "amount")), _until(s))
 
 
 @template(ev.evt_traffic_bonus_granted, roles=["admin"])
 def _bonus_admin(s: Shown) -> str:
     note = bonus_note(text(s, "bonus_kind"), num(s, "bonus_pct"), num(s, "bonus_cap"), num(s, "amount"),
                       num(s, "limit"))
-    return cli_bonus_admin_text(_profile(s), gb_text(num(s, "amount")), note)
+    return cli_bonus_admin_text(_profile(s), volume(num(s, "amount")), note)
 
 
 def _lines(s: Shown) -> list[str]:

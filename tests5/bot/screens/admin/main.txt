@@ -2,7 +2,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟢 работает · NASPi</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -31,7 +31,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟢 работает · NASPi</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -58,7 +58,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -67,7 +67,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟢 работает · NASPi</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -94,7 +94,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 07:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -104,7 +104,7 @@
 ~ Обновляю…
 = edit #1
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟢 работает · NASPi</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -131,7 +131,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -141,7 +141,7 @@
 - delete #1
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟢 работает · NASPi</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -168,7 +168,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -177,7 +177,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟢 работает · NASPi · резерв проверяется</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -205,7 +205,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 <tr><td>🟡 Обновление до v1.3.0</td><td align="right"><tg-button type="callback_data" style="link" data="go:upd">2 из 2</tg-button></td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
@@ -215,7 +215,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟢 работает · NASPi · резерв жив</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -243,7 +243,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -252,7 +252,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🔴 не удалось развернуть</summary>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:open::">👥 Кому доступен</tg-button><tg-button type="callback_data" data="set:rt_params:open::">⚙️ Параметры</tg-button></tg-button-row>
 </details>
@@ -276,7 +276,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -285,7 +285,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟢 работает · NASPi</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -312,7 +312,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 <tr><td>🚚 Переезд</td><td align="right"><tg-button type="callback_data" style="link" data="go:migration">1 из 2 профилей</tg-button></td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
@@ -322,7 +322,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>👥 Профили · онлайн 0</summary>
 <table compact striped>
 <tr><td>📶 Онлайн</td><td align="right">0</td></tr>
@@ -343,7 +343,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 12 дн 4 ч</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟢 работает · NASPi</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -370,7 +370,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -379,7 +379,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟢 работает · NASPi</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -406,7 +406,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 <tr><td>⬆️ Доступна <tg-button type="callback_data" style="link" data="go:changes">v1.3.0</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="upd:install:v1.3.0">обновить</tg-button></td></tr>
 <tr><td>🚚 Переезд</td><td align="right"><tg-button type="callback_data" style="link" data="go:migration">1 из 2 профилей</tg-button></td></tr>
 </table>
@@ -417,7 +417,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🔴 AWG не отвечает</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🔴 недоступен · NASPi не отвечает</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🔴 активен, не отвечает 2 мин</td></tr>
@@ -444,7 +444,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -454,7 +454,7 @@
 ~ (пустой ответ)
 = edit #1
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟢 работает · NASPi</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -481,7 +481,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -490,7 +490,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>👥 Профили · онлайн 2 · 🟡 истекают 1 · без владельца 1</summary>
 <table compact striped>
 <tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
@@ -510,7 +510,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -519,7 +519,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟢 работает · NASPi</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -546,7 +546,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ · ⚠️ учёт не идёт</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ · ⚠️ учёт не идёт</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -555,7 +555,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟢 работает · NASPi</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -575,7 +575,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">1 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">1 024 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -584,7 +584,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟢 работает · NASPi</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -611,7 +611,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -620,7 +620,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟢 работает · NASPi (офис)</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi (офис)</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -647,7 +647,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -656,7 +656,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟢 работает · NASPi · резерв проверяется</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -684,7 +684,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -693,7 +693,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟡 работает · NASPi · резерв не отвечает</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -721,7 +721,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -730,7 +730,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🔴 недоступен · не отвечают оба шлюза</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🔴 активен, не отвечает 2 мин</td></tr>
@@ -758,7 +758,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -767,7 +767,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🔴 недоступен · NASPi не отвечает, резерв жив</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🔴 активен, не отвечает 2 мин</td></tr>
@@ -795,7 +795,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -804,7 +804,7 @@
 > /start
 + send #2
 <h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3 200/7 812 МБ · диск 10/200 ГБ</p>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
 <details><summary>🇷🇺 РФ-доступ · 🟢 работает · Pi4 · резерв проверяется</summary>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -832,7 +832,7 @@
 </details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0,6 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]

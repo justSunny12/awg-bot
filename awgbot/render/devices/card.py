@@ -74,8 +74,8 @@ def reason(reasons: AbstractSet[str]) -> str:
 
 
 def _of(used: int, limit: int) -> str:
-    """«3,2 из 10 ГБ» — единица по пределу."""
-    unit, ub = unit_for(limit)
+    """«3,2 из 10 ГБ» — единица одна на оба числа."""
+    unit, ub = unit_for(used, limit)
     return f"{amount(used, ub)} из {amount(limit, ub)} {unit}"
 
 
@@ -177,7 +177,7 @@ def _usage(f: AdminFacts) -> str:
         return _of(f.used, f.limit)
     if f.profile_limit:
         return f"{_of(f.used, f.profile_limit)}, лимит профиля"
-    return volume(f.used) if f.used else "0 ГБ"
+    return volume(f.used)
 
 
 def admin(steps: Sequence[Step], clock: Clock, f: AdminFacts, actions: str, *, tune: str) -> str:
