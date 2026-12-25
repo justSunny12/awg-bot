@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.devices.model import Seat
-from awgbot.bot import dialog, show
+from awgbot.bot import dialog
 from awgbot.bot.callbacks import DelDeviceCB
 from awgbot.bot.handlers.client.devices import delete
 from awgbot.bot.keyboards.bar import steps
@@ -23,7 +23,7 @@ from awgbot.render.textfmt import rich
 from tests5.bot._entry import entry
 from tests5.bot.client_devices._stand import (GUEST, HELD, OWN, P, USER, answers, device, dispatcher, edits, fsm,
                                               press, section, stale_said)
-from tests5.bot.client_devices.conftest import MAIN
+from tests5.bot.client_devices.conftest import HOME
 
 
 LISTED = rich.path(*steps(CLIENT, "devices")).removesuffix("</p>")
@@ -115,7 +115,7 @@ async def test_the_guest_deleting_his_last_device_gets_the_main_without_it(mains
         mains.clear()
         await press(s, dp, yes(HELD))
         assert w.devices == {}
-        assert edits(s) == [show.noted(words.removed("dev4", None), MAIN)], "итог на главной"
+        assert edits(s) == [HOME] and answers(s)[-1][0] == words.removed_toast("dev4", None)
         assert [m.held for m in mains] == [[]], "главная гостя — входом без удалённого"
 
 
@@ -127,4 +127,4 @@ async def test_the_guest_with_another_device_left_gets_his_list(mains, sockdir):
         s.tg.sent.clear()
         mains.clear()
         await press(s, dp, yes(HELD))
-        assert mains == [] and len(edits(s)) == 1 and MAIN not in edits(s)[0], "список, а не главная"
+        assert mains == [] and len(edits(s)) == 1 and HOME not in edits(s)[0], "список, а не главная"

@@ -95,7 +95,7 @@ async def on_yes(cb: CallbackQuery, callback_data: DelDeviceCB, state: FSMContex
     # вход прочитан до удаления: главная гостя по нему читала бы условия владельца, которые ему уже не открыты
     who = dataclasses.replace(who, held=[h for h in who.held if int(h.device) != n])
     await outcome.done_here(cb, db, lambda: listing.parts(link, clock, who, place, keep_empty=False), data,
-                            toast=words.removed_toast(name, free), note=words.removed(name, free),
+                            toast=words.removed_toast(name, free), trace=words.removed(name, free),
                             state=state, who=who, link=link, clock=clock)
 
 

@@ -38,16 +38,6 @@ Closed = Literal["", "admin", "traffic", "paused"]
 Rf = Literal["", "off", "down", "up"]    # доступ через шлюзы глазами профиля; пусто — профилю не выдан
 
 
-def server_line(ok: bool, rf: Rf) -> str:
-    """Строка сервера — про сервер, а не про доступ человека; рядом — доступ через шлюзы, если он выдан."""
-    line = "🟢 Сервер доступен" if ok else "🔴 Сервер не отвечает"
-    if not rf:
-        return line
-    label = f"🇷🇺 {RF_NAME}"
-    word = {"off": f"{label} выкл", "up": f"{label} 🟢", "down": f"{label} 🔴 недоступен"}[rf]
-    return f"{line} · {word}"
-
-
 def main_page(name: str, access: str, rows: Iterable[tuple[str, str]], ending: str, *actions: str) -> str:
     """Главная: имя, почему доступа нет, факты, подписка — раскрываемым блоком, пока о ней есть что сказать, и ряды
     кнопок."""
@@ -133,4 +123,4 @@ def ending_fold(clock: Clock, ending: Ending, *, end: Moment | None, balance: in
 
 __all__ = ["Closed", "DEVICES", "Ending", "HELP", "HELP_ANDROID", "HELP_APPLE", "HELP_MAC", "HELP_SKIP", "HELP_WINDOWS",
            "RF_BUTTON", "RF_NAME", "RF_TUNE", "RENEW", "Rf", "SUBSCRIPTION", "TRAFFIC", "access_line", "devices_count",
-           "ending_fold", "main_page", "no_devices", "rf_fact", "server_fact", "server_line", "traffic_fact"]
+           "ending_fold", "main_page", "no_devices", "rf_fact", "server_fact", "traffic_fact"]

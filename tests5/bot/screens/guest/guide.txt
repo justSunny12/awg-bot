@@ -103,11 +103,11 @@
 > press fr:refresh:0
 - delete #2
 = edit #1
-👋 <b>Артём</b>
-
-🟢 Сервер доступен
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">🟢 активна</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 ~ (пустой ответ)

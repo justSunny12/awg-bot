@@ -1,13 +1,13 @@
 ### gst.start.activate.skip — после активации: «✅ Настрою сам» — главная гостя
 > press fr:refresh:0
 = edit #2
-👋 <b>Гена</b>
-
-🟢 Сервер доступен
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Гена</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">🟢 активна</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 ~ (пустой ответ)
 
 ### gst.start.activate — незнакомец: код друга — гость
@@ -29,13 +29,13 @@
 ✅ Устройство «Приставка» от профиля <a href="tg://user?id=1000">Вася</a> добавлено.
 Теперь у тебя 2 устройства
 + send #3
-👋 <b>Артём</b>
-
-🟢 Сервер доступен
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">🟢 активна</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 + send #1 → чат tg 1000
 👤 Профиль <a href="tg://user?id=2000">Артём</a> принял приглашение — устройство «Приставка» теперь у него
   [Скрыть | hd]

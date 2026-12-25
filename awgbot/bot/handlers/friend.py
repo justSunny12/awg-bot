@@ -33,7 +33,9 @@ from awgbot.agent.traffic.model import DeviceUsage
 from awgbot.bot import reads
 from awgbot.bot.agent import Link
 from awgbot.bot.handlers.client.main import rf_state
-from awgbot.bot.keyboards import friend as kb
+from awgbot.bot.keyboards import client as kb
+from awgbot.bot.keyboards.bar import bar
+from awgbot.bot.middleware import INVITED
 from awgbot.proto.errors import RemoteError
 from awgbot.render.panel import client as client_words
 from awgbot.render.panel import holder as words
@@ -61,25 +63,27 @@ def _closed(closure: Closure, terms: OwnerTerms) -> tuple[words.Closed, str | No
     return "", pause
 
 
-def _usage(username: str, held: list[Held], usage: list[DeviceUsage]) -> list[str]:
+def _usage(held: list[Held], usage: list[DeviceUsage]) -> list[tuple[str, str]]:
     """Расход по каждому переданному — против предела устройства, иначе профиля владельца; без предела и без
     расхода — строки нет."""
-    out = []
-    for one, u in zip(held, usage):
-        used = u.month.rx + u.month.tx
-        limit = u.limit or u.profile_limit
-        if not limit and not used:
-            continue
-        out.append(words.usage_line(username, one.device.id, one.device.name, used, limit))
-    return out
+    rows = [(int(one.device.id), str(one.device.name), int(u.month.rx + u.month.tx), int(u.limit or u.profile_limit))
+            for one, u in zip(held, usage)]
+    rows = [r for r in rows if r[2] or r[3]]
+    return words.usage_facts(rows, kb.held_door(len(rows) - words.USAGE_SHOWN))
 
 
-async def render(*, who: Who, link: Link, port: Any, **_: Any) -> tuple[str, InlineKeyboardMarkup]:
-    """(текст, клавиатура) главной держателя."""
+def _page(text: str) -> tuple[str, InlineKeyboardMarkup]:
+    under = bar(INVITED, "home", gateways=False, at_root=True)
+    assert under is not None
+    return text, under
+
+
+async def render(*, who: Who, link: Link, **_: Any) -> tuple[str, InlineKeyboardMarkup]:
+    """(текст, панель) главной держателя."""
     holder = who.holder
     assert holder is not None                     # слово маршрута `invited` — только у держателя
     if not who.held:
-        return words.empty_main(who.name), kb.holder_main(has_devices=False, rf_visible=False, profile=holder)
+        return _page(words.empty_main(who.name))
     owner = who.held[0].owner                     # у держателя один владелец: устройства принимаются от одного
     got = _batch(await link.batch(
         link.of(routing_api.Api, "routing").subject.call(holder), link.of(peers_api.Service, "peers").alive.call(),
@@ -93,15 +97,16 @@ async def render(*, who: Who, link: Link, port: Any, **_: Any) -> tuple[str, Inl
     held: list[Held] = got[4]
     usage: list[DeviceUsage] = got[5]
     if not held:                                  # всё переданное снято между входом и чтением
-        return words.empty_main(who.name), kb.holder_main(has_devices=False, rf_visible=False, profile=holder)
-    username = port.identity().username or ""
+        return _page(words.empty_main(who.name))
     closed, pause = _closed(closure, terms)
-    rf = rf_state(subject)
+    giver = reads.person(held[0].owner)
     # «не мерили» — ещё не «лежит»: красная строка только по замеру
-    text = words.main_text(who.name, client_words.server_line(alive.ok is not False, rf), closed,
-                           reads.person(held[0].owner), words.status_only(pause, terms.status == "expired"),
-                           _usage(username, held, usage))
-    return text, kb.holder_main(has_devices=True, rf_visible=bool(rf), profile=holder)
+    rows = [client_words.server_fact(alive.ok is not False)]
+    if rf := rf_state(subject):
+        rows.append(client_words.rf_fact(rf, kb.rf_tune(holder)))
+    rows.append(words.terms_fact(giver, words.status_only(pause, terms.status == "expired")))
+    rows += _usage(held, usage)
+    return _page(client_words.main_page(who.name, words.closed_line(closed, giver), rows, "", kb.guest_row()))
 
 
 __all__ = ["render"]

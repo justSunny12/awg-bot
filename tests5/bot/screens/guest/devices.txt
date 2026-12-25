@@ -31,13 +31,13 @@
 > /start dev-2
 - delete #1
 + send #2
-👋 <b>Артём</b>
-
-🟢 Сервер доступен
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">🟢 активна</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 
 ### gst.devices — 📱 Устройства гостя
 > press fr:list:0
@@ -213,13 +213,13 @@
 ### gst.finisher.menu — «⬅️ В меню» под выдачей — главная
 > press fr:refresh:0
 = edit #1
-👋 <b>Артём</b>
-
-🟢 Сервер доступен
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">🟢 активна</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 ~ (пустой ответ)
 
 ### gst.block.ask — 🔒 Заблокировать — подтверждение
@@ -299,11 +299,9 @@
 ### gst.delete.yes — 🗑 удалено последнее — главная без устройств
 > press dd:1:confirm
 = edit #1
-🗑 Устройство «Телефон Артёма» удалено
-
-👋 <b>Артём</b> · устройств нет
-Попроси у друга новое приглашение и открой ссылку из него
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b> · устройств нет</h3>
+<p>Попроси у друга новое приглашение и открой ссылку из него</p>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 ~ Устройство «Телефон Артёма» удалено
 + send #1 → чат tg 1000
 🗑 Профиль <a href="tg://user?id=2000">Артём</a> удалил у себя устройство «Телефон Артёма», которое ты ему передал.

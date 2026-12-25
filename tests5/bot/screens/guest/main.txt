@@ -1,163 +1,164 @@
 ### gst.main.one — главная гостя: одно устройство
 > /start
 + send #2
-👋 <b>Артём</b>
-
-🟢 Сервер доступен
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">🟢 активна</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 
 ### gst.main.rf — главная гостя: РФ-доступ
 > /start
 + send #2
-👋 <b>Артём</b>
-
-🟢 Сервер доступен · 🇷🇺 РФ-доступ 🟢
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0] [🇷🇺 РФ-доступ | rt:panel:4:-1:]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>🇷🇺 РФ-доступ</td><td align="right">🟢 работает · <tg-button type="callback_data" style="link" data="rt:panel:4:-1:">настроить</tg-button></td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">🟢 активна</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 
 ### gst.main.none — главная гостя: устройств нет
 > /start
 + send #2
-👋 <b>Артём</b> · устройств нет
-Попроси у друга новое приглашение и открой ссылку из него
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b> · устройств нет</h3>
+<p>Попроси у друга новое приглашение и открой ссылку из него</p>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 
 ### gst.main.owner_expired — главная гостя: у владельца подписка истекла
 > /start
 + send #2
-👋 <b>Артём</b>
-
-🟢 Сервер доступен
-🔴 У профиля <a href="tg://user?id=1000">Вася</a> истекла подписка — доступ приостановлен
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🔴 истекла
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b></h3>
+<p><b>🔴 У профиля <a href="tg://user?id=1000">Вася</a> истекла подписка — доступ приостановлен</b></p>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">🔴 истекла</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 
 ### gst.main.owner_paused — главная гостя: владелец на паузе
 > /start
 + send #2
-👋 <b>Артём</b>
-
-🟢 Сервер доступен
-⏸️ Подписка профиля <a href="tg://user?id=1000">Вася</a> на паузе — доступ приостановлен
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: ⏸️ на паузе
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b></h3>
+<p><b>⏸️ Подписка профиля <a href="tg://user?id=1000">Вася</a> на паузе — доступ приостановлен</b></p>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">⏸️ на паузе</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 
 ### gst.main.owner_admin_paused — главная гостя: владельца поставил на паузу администратор
 > /start
 + send #2
-👋 <b>Артём</b>
-
-🟢 Сервер доступен
-⏸️ Подписка профиля <a href="tg://user?id=1000">Вася</a> на паузе — доступ приостановлен
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: ⏸️ на паузе (поставил администратор)
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b></h3>
+<p><b>⏸️ Подписка профиля <a href="tg://user?id=1000">Вася</a> на паузе — доступ приостановлен</b></p>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">⏸️ на паузе (поставил администратор)</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 
 ### gst.main.owner_admin_silent — главная гостя: тихая пауза администратора у владельца не видна
 > /start
 + send #2
-👋 <b>Артём</b>
-
-🟢 Сервер доступен
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">🟢 активна</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 
 ### gst.main.owner_traffic_blocked — главная гостя: у владельца исчерпан лимит трафика
 > /start
 + send #2
-👋 <b>Артём</b>
-
-🟢 Сервер доступен
-⛔ У профиля <a href="tg://user?id=1000">Вася</a> исчерпан лимит трафика — доступ приостановлен
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
-📊 <a href="https://t.me/test_bot?start=dev-1">Телефон Артёма</a>: 10 из 10 ГБ
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b></h3>
+<p><b>⛔ У профиля <a href="tg://user?id=1000">Вася</a> исчерпан лимит трафика — доступ приостановлен</b></p>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">🟢 активна</td></tr>
+<tr><td>📊 <tg-button type="callback_data" style="link" data="go:dev-1">Телефон Артёма</tg-button></td><td align="right">10 из 10 ГБ</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 
 ### gst.main.owner_blocked — главная гостя: владелец заблокирован администратором
 > /start
 + send #2
-👋 <b>Артём</b>
-
-🟢 Сервер доступен
-⛔ Профиль <a href="tg://user?id=1000">Вася</a> заблокирован — доступ приостановлен
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b></h3>
+<p><b>⛔ Профиль <a href="tg://user?id=1000">Вася</a> заблокирован — доступ приостановлен</b></p>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">🟢 активна</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 
 ### gst.main.usage — главная гостя: потребление
 > /start
 + send #2
-👋 <b>Артём</b>
-
-🟢 Сервер доступен
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
-📊 <a href="https://t.me/test_bot?start=dev-1">Телефон Артёма</a>: 4 ГБ (безлимит)
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">🟢 активна</td></tr>
+<tr><td>📊 <tg-button type="callback_data" style="link" data="go:dev-1">Телефон Артёма</tg-button></td><td align="right">4 ГБ (безлимит)</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 
 ### gst.main.owner_limit — главная гостя: лимит профиля владельца, срок владельца не виден
 > /start
 + send #2
-👋 <b>Артём</b>
-
-🟢 Сервер доступен
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
-📊 <a href="https://t.me/test_bot?start=dev-1">Телефон Артёма</a>: 24,1 из 50 ГБ
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">🟢 активна</td></tr>
+<tr><td>📊 <tg-button type="callback_data" style="link" data="go:dev-1">Телефон Артёма</tg-button></td><td align="right">24,1 из 50 ГБ</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 
 ### gst.main.device_limit — главная гостя: свой лимит устройства
 > /start
 + send #2
-👋 <b>Артём</b>
-
-🟢 Сервер доступен
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
-📊 <a href="https://t.me/test_bot?start=dev-1">Телефон Артёма</a>: 24,1 из 30 ГБ
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">🟢 активна</td></tr>
+<tr><td>📊 <tg-button type="callback_data" style="link" data="go:dev-1">Телефон Артёма</tg-button></td><td align="right">24,1 из 30 ГБ</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 
 ### gst.refresh — «В меню» из устройств — главная на месте
 > press fr:refresh:0
 = edit #1
-👋 <b>Артём</b>
-
-🟢 Сервер доступен
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">🟢 активна</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 ~ (пустой ответ)
 
 ### gst.link.list — ссылка на список админа — главная гостя, без «Такого кода нет»
 > /start list-gwnets-2
 - delete #1
 + send #2
-👋 <b>Артём</b>
-
-🟢 Сервер доступен
-💳 Подписка профиля <a href="tg://user?id=1000">Вася</a>: 🟢 активна
-  [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
-  [📱 Устройства | fr:list:0]
-  [❓ Как подключить | fr:help:0]
+<h3>👋 <b>Артём</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>💳 Подписка профиля <a href="tg://user?id=1000">Вася</a></td><td align="right">🟢 активна</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="fr:gen_link:0">🔗 Ссылка</tg-button><tg-button type="callback_data" data="fr:gen_qr:0">🔳 QR</tg-button><tg-button type="callback_data" data="fr:gen_file:0">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [📱 Устройства | fr:list:0]
 
 ### gst.link.list.press — упакованная кнопка списка админа — молча
 > press ls:drift:1::0

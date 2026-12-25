@@ -14,8 +14,7 @@ from awgbot.render.textfmt import rich
 from tests5.bot import _agent
 
 sockdir = _agent.sockdir
-MAIN = "main"                        # главная гостя — ещё прежнего вида
-HOME = rich.para("main")             # пользователя — богатая, как настоящая
+HOME = rich.para("main")             # богатая, как настоящая
 
 
 @pytest.fixture(autouse=True)
@@ -25,6 +24,6 @@ def mains(monkeypatch) -> list[Who]:
 
     async def main(**ctx: Any) -> tuple[str, InlineKeyboardMarkup]:
         seen.append(ctx["who"])
-        return (MAIN if ctx["who"].profile is None else HOME), InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="m", callback_data="x:m")]])
+        return HOME, InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="m", callback_data="x:m")]])
     monkeypatch.setattr(home, "MAINS", {CLIENT: main, INVITED: main})
     return seen
