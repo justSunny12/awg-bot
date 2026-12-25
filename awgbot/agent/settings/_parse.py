@@ -297,5 +297,5 @@ def value_of(key: str, found: bool, held: object, *, refused: bool = False) -> V
     return Value(key=Key(key), kind=kind, text=text, refused=refused)
 
 
-__all__ = ["Bad", "flaw_of", "from_file", "invalid_key", "key_ok", "parse", "parse_bool", "shaped", "toggle",
+__all__ = ["FORMAT", "Bad", "flaw_of", "from_file", "invalid_key", "key_ok", "parse", "parse_bool", "shaped", "toggle",
            "toggle_over", "value_of", "word_of"]

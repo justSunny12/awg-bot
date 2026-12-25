@@ -207,7 +207,8 @@ def _open(conf: Settings) -> _Core:
     queue = Queue(kernel, clock=clock, owner=QUEUE_OWNER)
     sched = Scheduler(_Engine(lambda: show_zone(files.tz(), STORE_TZ)), files,
                       grace_every=settings_model.GRACE_INTERVAL_S, grace_cron=settings_model.GRACE_CRON_S,
-                      monitor=settings_model.MONITOR_MINUTES, role=conf.role, clock=clock, flight=flight)
+                      monitor=settings_model.MONITOR_MINUTES, zone=settings_model.TIMEZONE, role=conf.role,
+                      clock=clock, flight=flight)
     sched.layers(roles.ORDER[conf.role])
     # ключи ядра объявляет модуль `settings` своими — их владелец он же
     sched.key_owners({s.key: d.name for d in found for s in getattr(d.model, "SETTINGS", ())})

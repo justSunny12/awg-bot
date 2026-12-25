@@ -29,6 +29,16 @@ def test_a_hand_edit_is_picked_up_without_restart_and_the_owner_reacts(tmp_path)
     assert any(MON.key in s.fields["keys"] for s in st.events.signalled if s.name == CHANGED)
 
 
+def test_a_zone_edited_by_hand_is_in_force_without_restart(tmp_path):
+    zone = settings_model.TIMEZONE
+    st = _make.stand(tmp_path, values={zone: "Europe/Berlin"})
+    st.watch()
+    _make.write(st.root, {zone: "UTC+7"})
+    assert st.wait_changed(zone.key)
+    assert (st.files.tz(), st.api.zone().name) == ("UTC+7", "UTC+7"), "пояс из файла ждёт перезапуска"
+    assert zone.key in st.planned, "планировщик не узнал о новом поясе"
+
+
 def test_a_hand_edit_out_of_the_rules_keeps_the_previous_accepted_value_and_is_named(tmp_path):
     st = _make.stand(tmp_path, values={MON: 5})
     st.watch()

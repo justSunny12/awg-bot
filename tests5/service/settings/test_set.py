@@ -217,3 +217,19 @@ def test_a_second_write_of_the_same_value_changes_nothing(st):
     st.api.set(MON.key, "7")
     assert _make.path_of(st.root, MON).read_text(encoding="utf-8") == text
     assert st.files.get(MON) == 7
+
+
+def test_a_zone_is_written_in_its_plain_form_and_goes_into_force_at_once(st):
+    zone = settings_model.TIMEZONE.key
+    assert st.api.set(zone, "UTC+07:00").text == "UTC+7"
+    assert (st.api.zone().name, st.files.tz()) == ("UTC+7", "UTC+7"), "новый пояс ждёт перезапуска"
+    assert st.api.set(zone, "").text == "" and st.api.zone().source == "host"
+
+
+def test_a_word_that_is_no_zone_is_refused_and_the_zone_stays(st):
+    zone = settings_model.TIMEZONE.key
+    st.api.set(zone, "Europe/Berlin")
+    with pytest.raises(ApiError) as e:
+        st.api.set(zone, "Mars/Olympus")
+    assert (e.value.name, e.value.data["why"]) == ("invalid", "format")
+    assert st.api.zone().name == "Europe/Berlin"

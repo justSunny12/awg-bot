@@ -3,8 +3,9 @@ clock.py — часовой пояс показа: из ключа timezone на
 
 Пояс показа — пояс хоста, на котором работает роль (то же, что `timedatectl`);
 ключ `timezone` (`agent/schedule.yaml`) — явное переопределение. Значение ключа
-читает вызывающий и передаёт строкой; смена пояса хоста вступает после
-перезапуска процесса. Пояс хранения от этого не зависит — он постоянный, UTC+3.
+читает вызывающий и передаёт строкой: имя базы поясов или сдвиг «UTC+3».
+Смена ключа действует сразу, смена пояса хоста — после перезапуска процесса.
+Пояс хранения от этого не зависит — он постоянный, UTC+3.
 
 Порядок определения пояса хоста: переменная окружения TZ (без ведущего «:»;
 юнит её не ставит — её ставят тесты) → ссылка /etc/localtime (имя — хвост
@@ -34,7 +35,7 @@ TIMEZONE_FILE = "/etc/timezone"
 @dataclass(frozen=True)
 class Zone:
     tz: tzinfo          # пояс показа
-    name: str           # «Asia/Yekaterinburg»; "" — пояс хоста без имени
+    name: str           # «Asia/Yekaterinburg», «UTC+3»; "" — пояс хоста без имени
     source: str         # "conf" — из ключа, "host" — пояс хоста, "conf_bad" — ключ не распознан
     host_name: str      # имя пояса хоста ("" — без имени)
     bad_value: str      # нераспознанное значение ключа ("" — ключ распознан или его нет)
@@ -54,11 +55,9 @@ def load(name: str) -> Optional[tzinfo]:
 _OFFSET = re.compile(r"UTC([+-])(\d{1,2})(?::(\d{2}))?")
 
 
-def show_zone(name: str, fallback: tzinfo) -> tzinfo:
-    """Пояс показа по имени из настроек установки (база поясов или «UTC±Ч[:ММ]», «UTC»); не разобрать
-    — `fallback`, который называет вызывающий (у агента — пояс хранения): нераспознанное имя — не
-    отказ, лежащий такт хуже сдвинутой на час границы суток. Смещение вне суток («UTC+25») — тоже
-    `fallback`: `timezone()` его не берёт."""
+def named(name: str) -> Optional[tzinfo]:
+    """Пояс по имени базы поясов или сдвигу «UTC±Ч[:ММ]», «UTC»; не разобрать — None. Сдвиг вне суток
+    («UTC+25») — тоже None: `timezone()` его не берёт."""
     found = load(name)
     if found is not None:
         return found
@@ -68,8 +67,35 @@ def show_zone(name: str, fallback: tzinfo) -> tzinfo:
         try:
             return timezone(sign * timedelta(hours=int(offset.group(2)), minutes=int(offset.group(3) or 0)))
         except ValueError:
-            return fallback
-    return timezone.utc if name.strip() == "UTC" else fallback
+            return None
+    return timezone.utc if name.strip() == "UTC" else None
+
+
+def show_zone(name: str, fallback: tzinfo) -> tzinfo:
+    """Пояс показа по имени из настроек установки (`named`); не разобрать — `fallback`, который называет
+    вызывающий (у агента — пояс хранения): нераспознанное имя — не отказ, лежащий такт хуже сдвинутой на
+    час границы суток."""
+    found = named(name)
+    return fallback if found is None else found
+
+
+OFFSET_FROM, OFFSET_TO = timedelta(hours=-12), timedelta(hours=14)      # поясов вне этих сдвигов на Земле нет
+
+
+def written(text: str) -> Optional[str]:
+    """Введённый человеком пояс → слово ключа: имя базы поясов — как есть, сдвиг «UTC+3», «UTC-3:30» — от −12 до
+    +14 часов, без лишних нулей; пустое — пусто («как у хоста»). Не пояс — None."""
+    name = text.strip()
+    if not name or load(name) is not None:
+        return name
+    offset, tz = _OFFSET.fullmatch(name), named(name)
+    if offset is None or tz is None or int(offset.group(3) or 0) > 59:
+        return None
+    shift = tz.utcoffset(None) or timedelta(0)
+    if not OFFSET_FROM <= shift <= OFFSET_TO:
+        return None
+    hours, minutes = int(offset.group(2)), int(offset.group(3) or 0)
+    return "UTC" if not shift else f"UTC{offset.group(1)}{hours}" + (f":{minutes:02d}" if minutes else "")
 
 
 def _name_from_path(path: str) -> str:
@@ -138,7 +164,7 @@ def resolve(conf_value: str, env: Optional[Mapping[str, str]] = None, localtime:
     conf_value = (conf_value or "").strip()
     if not conf_value:
         return Zone(host_tz, host_name, "host", host_name, "")
-    tz = load(conf_value)
+    tz = named(conf_value)
     if tz is None:
         return Zone(host_tz, host_name, "conf_bad", host_name, conf_value)
     return Zone(tz, conf_value, "conf", host_name, "")

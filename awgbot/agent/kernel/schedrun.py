@@ -17,7 +17,9 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any, Callable, Final, Mapping, Sequence
 
-from .clock import Clock
+from awgbot.common.clock import show_zone
+
+from .clock import STORE_TZ, Clock
 from .conf import Conf, Declared
 from .db import COUNTERS, Commit
 from .errors import WriteHeld
@@ -34,7 +36,8 @@ log = logging.getLogger("awgbot.kernel.sched")
 
 MONITOR_JITTER: Final = 0.2                 # сдвиг периода `monitor` — доля периода
 MONITOR_ID: Final = "kernel.monitor"        # одно задание исполнителя на все такты периода `monitor`
-_ENGINE_KINDS: Final = (Every, Daily, Weekly, Monthly)     # расписания, которые стоят заданием исполнителя
+_CRON_KINDS: Final = (Daily, Weekly, Monthly)              # расписания по часам — в поясе показа
+_ENGINE_KINDS: Final = (Every, *_CRON_KINDS)               # расписания, которые стоят заданием исполнителя
 
 
 class Scheduler:
@@ -49,6 +52,8 @@ class Scheduler:
       `app.scheduler.monitor_minutes`): допуск опоздания периодического и суточного такта (у такта
       `late="run"` допуска нет) и период `monitor`. Читаются при постановке расписания; не названы
       или не читаются — умолчания `GRACE_EVERY_S`, `GRACE_DAILY_S` и 3 минуты;
+    - `zone` — объявление пояса показа (`app.timezone`): суточные, недельные и месячные такты стоят в поясе
+      `Conf.tz()`, и правка этого ключа ставит их заново; не названо — пояс такта берётся лишь при постановке;
     - `role` — роль процесса: такт и задача с `roles`, где её нет, не регистрируются (пусто — все);
     - `monotonic` — часы сроков запусков вне расписания (тестам — свои; по ним же схлопываются
       поводы «разбудить такт»);
@@ -63,13 +68,14 @@ class Scheduler:
 
     def __init__(self, engine: Engine, conf: Conf, *, grace_every: Declared[int] | None = None,
                  grace_cron: Declared[int] | None = None, monitor: Declared[int] | None = None,
-                 role: str = "", monotonic: Callable[[], float] = time.monotonic,
+                 zone: Declared[str] | None = None, role: str = "", monotonic: Callable[[], float] = time.monotonic,
                  clock: Clock | None = None, flight: Flight | None = None) -> None:
         self._mono: Final = monotonic
         self._clock: Final = clock if clock is not None else Clock()
         self._engine: Final = engine
         self._conf: Final = conf
         self._decl: Final = (grace_every, grace_cron, monitor)
+        self._zone: Final = zone
         self._lock: Final = threading.Lock()
         self._cond: Final = threading.Condition(self._lock)
         self._slots: dict[str, _Slot] = {}
@@ -149,18 +155,18 @@ class Scheduler:
         late_every = None if job.late == "run" else self._grace(0, GRACE_EVERY_S)
         late_cron = None if job.late == "run" else self._grace(1, GRACE_DAILY_S)
         fire = self._fire(job.name)
+        if isinstance(when, _CRON_KINDS):
+            common.update(timezone=show_zone(self._conf.tz(), STORE_TZ), misfire_grace_time=late_cron)
         if isinstance(when, Every):
             grace = None if late_every is None else min(late_every, when.seconds)
             self._engine.add_job(fire, "interval", seconds=when.seconds, misfire_grace_time=grace, **common)
         elif isinstance(when, Daily):
-            self._engine.add_job(fire, "cron", hour=when.hour, minute=when.minute, misfire_grace_time=late_cron,
-                                 **common)
+            self._engine.add_job(fire, "cron", hour=when.hour, minute=when.minute, **common)
         elif isinstance(when, Weekly):
             self._engine.add_job(fire, "cron", day_of_week=when.weekday, hour=when.hour, minute=when.minute,
-                                 misfire_grace_time=late_cron, **common)
+                                 **common)
         elif isinstance(when, Monthly):
-            self._engine.add_job(fire, "cron", day=when.day, hour=when.hour, minute=when.minute,
-                                 misfire_grace_time=late_cron, **common)
+            self._engine.add_job(fire, "cron", day=when.day, hour=when.hour, minute=when.minute, **common)
         elif isinstance(when, Period) and monitor:
             self._monitor_job()
 
@@ -318,9 +324,10 @@ class Scheduler:
     def setting_changed(self, keys: Sequence[str]) -> None:
         changed = set(keys)
         owners = {self._key_owner[k] for k in changed if k in self._key_owner}
+        rezoned = self._zone is not None and self._zone.key in changed
         for slot in self._listed():
             job = slot.job
-            if job.rethink and changed & {d.key for d in job.rethink}:
+            if (rezoned and isinstance(slot.when, _CRON_KINDS)) or changed & {d.key for d in job.rethink}:
                 try:
                     self._rethink(slot)
                 except Exception:                        # noqa: BLE001 — прежнее расписание остаётся

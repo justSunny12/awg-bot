@@ -210,7 +210,7 @@ GRACE_EXPIRY_S: Final = Setting("app.misfire_grace.expiry_seconds", 300, Limits(
 GRACE_CRON_S: Final = Setting("app.misfire_grace.cron_seconds", 3600, Limits("int", 0), _SCH, hot=False)
 RETENTION_YEARS: Final = Setting("app.history.retention_years", 2, Limits("int", 1), _SCH)
 ACTION_LOG_DAYS: Final = Setting("app.history.action_log_days", 730, Limits("int", 1), _SCH)
-TIMEZONE: Final = Setting("app.timezone", "", Limits("str", max=64), _SCH, hot=False)
+TIMEZONE: Final = Setting("app.timezone", "", Limits("str", max=64), _SCH, settable=True)
 KERNEL_SETTINGS: Final = (MONITOR_MINUTES, GRACE_INTERVAL_S, GRACE_EXPIRY_S, GRACE_CRON_S, RETENTION_YEARS,
                           ACTION_LOG_DAYS, TIMEZONE)
 SETTINGS: Final = KERNEL_SETTINGS

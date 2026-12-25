@@ -112,8 +112,8 @@ class Settings:
                         restart=not decl.hot)
 
     def zone(self) -> Zone:
-        """Пояс считается один раз на значение ключа (ключ — `hot=False`): смена пояса хоста, как и
-        прежде, действует после перезапуска; планировщик и письма спрашивают пояс часто."""
+        """Пояс считается один раз на значение ключа: смена ключа действует сразу, смена пояса хоста — после
+        перезапуска; планировщик и письма спрашивают пояс часто."""
         value = str(self._conf.get(TIMEZONE) or "")
         with self._zone_lock:
             if self._zone is not None and self._zone[0] == value:
@@ -157,6 +157,8 @@ class Settings:
                 checked = self._owners().checked(decl.key, text)
                 return stored if checked is None else _parse.from_file(decl, checked)
             _parse.shaped(decl, text)
+            if decl.key == TIMEZONE.key:
+                text = _zone_word(text)
             checked = self._owners().checked(decl.key, text)
             if checked is None:
                 return _parse.parse(decl, text)
@@ -253,6 +255,16 @@ class Settings:
 
 
 _BAD: Final = object()
+
+
+def _zone_word(text: str) -> str:
+    """Пояс, который пишет человек, — только настоящий: его опечатка — отказ записи. Лежащее в файле и
+    присланное сервером AWG так не проверяется: там нераспознанный пояс — пояс хоста и строка о нём
+    (`zone().bad`), а не отказ."""
+    word = zones.written(text)
+    if word is None:
+        raise _parse.Bad(_parse.FORMAT)
+    return word
 
 
 def _plain(value: object) -> object:
