@@ -1,7 +1,7 @@
 """«▶️ Снять паузу» и «⏱ Отсрочка» пользователя над подставным агентом.
 
 Снятие: одно действие `subscription.resume` от человека чата по своему профилю (номер в кнопке не в счёт), экран
-подписки на месте с итогом первой строкой; отказ `not_paused` и `denied{admin_pause}` — свои слова окном и нынешний
+подписки на месте и всплывашка с числом прошедших дней; отказ `not_paused` и `denied{admin_pause}` — свои слова окном и нынешний
 экран подписки на месте; прочий `denied` — слова входа (права перечитаны, главная, как у устаревшей кнопки), не
 «паузу поставил администратор». Отсрочка: кнопка чужого профиля — «предложение неактуально» без действия;
 `no_offer` — те же слова и кнопки уведомления прочь; удача — итог на месте уведомления без кнопок.
@@ -15,7 +15,6 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.subscription.model import ADMIN_PAUSE, NO_OFFER, NOT_PAUSED
-from awgbot.bot import show
 from awgbot.bot.callbacks import GraceCB, PauseCB
 from awgbot.render.subscriptions import grace as grace_words
 from awgbot.render.subscriptions import resume as words
@@ -34,10 +33,9 @@ async def test_the_lift_is_one_action_of_the_chat_person_on_the_own_profile(sock
         await press(s, dp, PauseCB(action="resume", ref=99))
         assert [c["profile"] for c in fakes.sub.calls_of("resume")] == [P]
         assert [a for op, a in s.agent.actors if op == "subscription.resume"] == [ME] and len(s.agent.keys) == 1
-        clock = (await s.gate._marks("client"))["clock"]
         got, shown = answers(s), edits(s)
-        assert got == [(Toast.pause_lifted, False)]
-        assert shown == [show.noted(words.resumed_note(clock, LIFTED.days, LIFTED.end), await card_now(s, dp))]
+        assert got == [(words.resumed(LIFTED.days), False)]
+        assert shown == [await card_now(s, dp)]
 
 
 @pytest.mark.parametrize("name, data, said", [

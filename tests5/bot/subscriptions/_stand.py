@@ -32,8 +32,13 @@ from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Flow, Usage
 from awgbot.bot import routers
 from awgbot.bot.callbacks import Menu
+from awgbot.bot.handlers.client.subscriptions import common
+from awgbot.bot.place import Place
+from awgbot.bot.store import nav
 from awgbot.proto.types import Bytes, Moment
 from awgbot.render import chat
+from awgbot.render.textfmt import rich
+from awgbot.render.textfmt.atoms import fail
 from tests5.bot._agent import until
 from tests5.bot._entry import Stand
 from tests5.kit.tg import ok
@@ -93,6 +98,7 @@ async def section(s: Stand, *, where: ResumeWhere = WHERE_OFF) -> Section:
     got.others["blocks"] = s.agent.module("blocks", _narrow(blocks_api.Api, "profile")).answer("profile", CLOSURE)
     got.others["routing"] = s.agent.module("routing", _narrow(routing_api.Api, "subject")).answer("subject", SUBJECT)
     s.tg.on("editMessageText", ok(True))
+    nav.touch(s.db, Place(UID), MID)                            # нажимают живое меню: слой ложится на него, а не новым
     old = s.link.held()
     await s.agent.stop()
     await s.agent.start()
@@ -125,8 +131,24 @@ def answers(s: Stand) -> list[tuple[str | None, bool | None]]:
     return [(m.text, m.show_alert) for m in calls(s, "answerCallbackQuery")]
 
 
+def _html(m: Any) -> str:
+    return m.text if getattr(m, "rich_message", None) is None else m.rich_message.html
+
+
 def edits(s: Stand) -> list[str]:
-    return [m.text for m in calls(s, "editMessageText")]
+    """Тела правок: текст или HTML богатого сообщения."""
+    return [_html(m) for m in calls(s, "editMessageText")]
+
+
+def sent(s: Stand) -> list[str]:
+    """Тела новых сообщений, обычных и богатых, по порядку."""
+    return [_html(m) for m in s.tg.sent if m.__api_method__ in ("sendMessage", "sendRichMessage")]
+
+
+def refused(card: str, why: str, *again: str) -> str:
+    """Экран подписки с отказом слоем: с подсказкой `again` ввод жив, без неё — «Закрыть»."""
+    label = chat.CANCEL if again else chat.CLOSE
+    return rich.layered(card, rich.para(fail(why)), *again, rich.row(rich.button(label, common.CANCEL.pack())))
 
 
 def stale_said(s: Stand) -> bool:
@@ -135,13 +157,13 @@ def stale_said(s: Stand) -> bool:
 
 
 async def card_now(s: Stand, dp: Any) -> str:
-    """Экран подписки, каким его сейчас показывает «💳 Подписка» главной; журнал Telegram после — чистый. Нажатие
+    """Экран подписки, каким его сейчас показывает «💳 Подписка» панели; журнал Telegram после — чистый. Нажатие
     закрывает диалог — память диалога возвращается прежней, чтобы проверки после видели её такой, какой её оставил
     проверяемый обработчик."""
     ctx = fsm(s, dp)
     kept_state, kept_data = await ctx.get_state(), await ctx.get_data()
     s.tg.sent.clear()
-    await press(s, dp, Menu(action="info"), mid=MID + 1)
+    await press(s, dp, Menu(action="info"))
     shown = edits(s)
     assert len(shown) == 1, f"«💳 Подписка» главной должна нарисовать экран: {shown}"
     s.tg.sent.clear()
@@ -157,5 +179,5 @@ def ops(s: Stand, *names: str) -> list[str]:
 
 __all__ = ["BOX", "CLOSURE", "CODE", "DONE", "END", "GRACE", "LIFTED", "MAIN", "ME", "MID", "OPEN", "P",
            "PAUSED_SUB", "RULES", "START", "Section", "UID", "UNTIL", "USAGE", "WHERE_OFF", "WHERE_ON", "WHO",
-           "answers", "calls", "card_now", "dispatcher", "edits", "fsm", "ops", "press", "say", "section",
-           "stale_said"]
+           "answers", "calls", "card_now", "dispatcher", "edits", "fsm", "ops", "press", "refused", "say", "section",
+           "sent", "stale_said"]

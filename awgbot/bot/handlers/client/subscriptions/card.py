@@ -1,5 +1,4 @@
-"""card.py — экран «💳 Подписка» (вид `sub` реестра экранов): кнопка главной, ссылка `/start sub` и кнопка
-уведомления.
+"""card.py — экран «💳 Подписка» (вид `sub` реестра экранов): панель, ссылка `/start sub` и кнопка уведомления.
 
 Что считается решением о предмете, бот не повторяет: истекла ли, предупреждали ли, можно ли поставить и снять паузу —
 `subscription.get` (скрытую от пользователя паузу администратора агент не отдаёт), блокировка с уведомлением — среди
@@ -11,24 +10,17 @@ from typing import Any
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup
+from aiogram.types import CallbackQuery
 
 from awgbot.agent.access.model import Who
-from awgbot.agent.blocks import api as blocks_api
-from awgbot.agent.blocks.model import Closure
-from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import Seat
-from awgbot.agent.routing import api as routing_api
-from awgbot.agent.routing.model import Subject
-from awgbot.agent.subscription.model import Pause, Rules, Sub
-from awgbot.agent.traffic import api as traffic_api
-from awgbot.agent.traffic.model import Usage
+from awgbot.agent.subscription.model import Pause
 from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import errors, reads, screens, show
+from awgbot.bot import errors, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu, NoteCB
 from awgbot.bot.handlers.client.main import rf_state
 from awgbot.bot.handlers.client.subscriptions import common
+from awgbot.bot.keyboards.bar import bar, steps
 from awgbot.bot.keyboards.subscriptions import card as kb
 from awgbot.bot.middleware import CLIENT
 from awgbot.bot.store import Db
@@ -46,26 +38,20 @@ def _pausing(clock: Clock, pause: Pause | None) -> words.Pausing | None:
                          used=min(max(0, ceil_days(clock.elapsed(pause.since))), reserved), reserved=reserved)
 
 
-async def parts(link: Link, clock: Clock, profile: int) -> tuple[str, InlineKeyboardMarkup]:
-    """(текст, клавиатура) экрана; профиля нет — отказ `no_profile` наружу."""
-    sub_api = common.api(link)
-    got: list[Any] = reads.batch_ok(await link.batch(
-        sub_api.get.call(profile), sub_api.rules.call(), link.of(traffic_api.Api, "traffic").month.call(profile),
-        link.of(devices_api.Api, "devices").seats.call(profile),
-        link.of(blocks_api.Api, "blocks").profile.call(profile),
-        link.of(routing_api.Api, "routing").subject.call(profile)), NO_PROFILE)
-    sub: Sub = got[0]
-    rules: Rules = got[1]
-    usage: Usage = got[2]
-    seat: Seat = got[3]
-    closure: Closure = got[4]
-    subject: Subject = got[5]
+async def parts(link: Link, clock: Clock, profile: int, s: common.Seen | None = None) -> screens.Parts:
+    """(тело, панель) экрана; `s` — уже прочитанное для слоя над ним. Профиля нет — отказ `no_profile` наружу."""
+    s = s or await common.seen(link, profile)
+    sub = s.sub
     facts = words.Facts(kind=sub.kind, start=sub.start, end=sub.end_shown, expired=sub.status == "expired",
-                        left_s=int(sub.left_s), warned=sub.warned, pausing=_pausing(clock, sub.pause),
-                        balance=int(sub.pause_balance), blocked="admin_notified" in closure.reasons)
-    text = words.card(clock, facts, month_days=int(rules.pause_month_days), year_days=int(rules.pause_total_days),
-                      terms=words.terms_line(int(usage.limit), int(seat.limit), bool(rf_state(subject))))
-    return text, kb.card_kb(profile, can_pause=sub.can_pause, can_resume=sub.can_resume)
+                        warned=sub.warned, pausing=_pausing(clock, sub.pause), balance=int(sub.pause_balance),
+                        blocked="admin_notified" in s.closure.reasons)
+    text = words.card(steps(CLIENT, "subscription"), clock, facts, month_days=int(s.rules.pause_month_days),
+                      year_days=int(s.rules.pause_total_days),
+                      terms=words.terms(int(s.usage.limit), int(s.seat.limit), bool(rf_state(s.subject))),
+                      act=kb.act(profile, can_pause=sub.can_pause, can_resume=sub.can_resume))
+    under = bar(CLIENT, "subscription", gateways=False, at_root=True)
+    assert under is not None
+    return text, under
 
 
 async def _screen(ref: int, *, who: Who, link: Link, clock: Clock, **_: Any) -> screens.Parts | None:

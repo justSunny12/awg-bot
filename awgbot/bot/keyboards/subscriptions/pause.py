@@ -1,9 +1,7 @@
-"""Клавиатура выбора числа дней паузы."""
+"""Ряды слоя «⏸️ Пауза — на сколько дней?»."""
 from __future__ import annotations
 
 from typing import Final
-
-from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import ui
 from awgbot.bot.callbacks import PauseCB
@@ -13,14 +11,12 @@ from awgbot.render.subscriptions import pause as words
 PRESETS: Final = (7, 14)
 
 
-def pause_kb(profile: int, available: int) -> InlineKeyboardMarkup:
+def days_rows(profile: int, available: int, cancel: ui.Cb) -> str:
     """Нажатие ставит паузу сразу: пресеты не длиннее доступного и весь остаток последним; выбирать не из чего (один
     день) — «✏️ Другое» нет."""
     days = [d for d in PRESETS if d < available] + [available]
-    return ui.rows(
-        [(words.preset(d), PauseCB(action="pick", ref=profile, days=d)) for d in days],
-        [(chat.PRESET_OTHER, PauseCB(action="other", ref=profile)) if available > 1 else None,
-         (chat.CONFIRM_CANCEL, PauseCB(action="cancel", ref=profile))])
+    return (ui.row(*((words.preset(d), PauseCB(action="pick", ref=profile, days=d)) for d in days))
+            + ui.row((chat.PRESET_OTHER, PauseCB(action="other", ref=profile)) if available > 1 else None, (chat.NO, cancel)))
 
 
-__all__ = ["PRESETS", "pause_kb"]
+__all__ = ["PRESETS", "days_rows"]

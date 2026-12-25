@@ -1,4 +1,4 @@
-"""resume.py — «▶️ Снять паузу» пользователя: сразу, без вопроса, итог первой строкой экрана подписки.
+"""resume.py — «снять» у приостановки: своя пауза снимается сразу, без вопроса; итог — всплывашкой.
 
 Чью паузу можно снять, решает агент: нет никакой — `not_paused`, стоит пауза администратора — `denied{admin_pause}`;
 кнопка тогда из прежнего сообщения, и на её месте — нынешний экран.
@@ -20,6 +20,7 @@ from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
 from awgbot.render.subscriptions import resume as words
+from awgbot.render.subscriptions import terms
 from awgbot.render.textfmt.atoms import Toast
 
 
@@ -43,8 +44,8 @@ async def on_resume(cb: CallbackQuery, who: Who, db: Db, link: Link, clock: Cloc
             return
         await common.back_to_card(cb, db, said, data, **ctx)
         return
-    await outcome.done_here(cb, db, (common.CARD, 0), data, toast=Toast.pause_lifted,
-                         note=words.resumed_note(clock, int(done.days), done.end), **ctx)
+    await outcome.done_here(cb, db, (common.CARD, 0), data, toast=words.resumed(int(done.days)), mark=terms.STATE,
+                            trace=words.resumed(int(done.days)), **ctx)
 
 
 def make_router() -> Router:

@@ -1,22 +1,16 @@
-"""Клавиатура экрана «💳 Подписка» пользователя."""
+"""Слово-кнопка экрана «💳 Подписка» пользователя — у строки приостановки."""
 from __future__ import annotations
 
-from aiogram.types import InlineKeyboardMarkup
-
 from awgbot.bot import ui
-from awgbot.bot.callbacks import Menu, PauseCB
-from awgbot.render import chat
-from awgbot.render.subscriptions import terms
+from awgbot.bot.callbacks import PauseCB
+from awgbot.render.subscriptions import card as words
 
 
-def card_kb(profile: int, *, can_pause: bool, can_resume: bool) -> InlineKeyboardMarkup:
-    """Пауза, пока её можно поставить, или снятие своей; «⬅️ В меню» — всегда."""
-    act: ui.Button | None = None
+def act(profile: int, *, can_pause: bool, can_resume: bool) -> str:
+    """Снять свою паузу или взять, пока её можно поставить; ни то ни другое — пусто."""
     if can_resume:
-        act = (chat.RESUME_PAUSE, PauseCB(action="resume", ref=profile))
-    elif can_pause:
-        act = (terms.PAUSE, PauseCB(action="ask", ref=profile))
-    return ui.rows([act, ui.to_menu(Menu(action="main"))])
+        return ui.word(words.LIFT, PauseCB(action="resume", ref=profile))
+    return ui.word(words.TAKE, PauseCB(action="ask", ref=profile)) if can_pause else ""
 
 
-__all__ = ["card_kb"]
+__all__ = ["act"]

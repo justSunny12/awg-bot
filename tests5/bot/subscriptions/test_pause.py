@@ -4,10 +4,9 @@
 из кнопки; удача закрывает диалог выбора — второе нажатие пресета — ответ устаревшей кнопки без второго действия, а
 пришедшее, пока первое ждёт агента, — молча, без главной рядом с итогом первого; отказ агента (`busy`, `timeout`) оставляет диалог живым — повтор проходит.
 Пресет и «✏️ Другое» без открытого выбора дней — устаревшая кнопка. Отказ `no_pause`: слова — по подписке,
-прочитанной после отказа (истекла; дней нет — у годовой окном, у прочих всплывашкой; иначе кнопка устарела), затем
-экран подписки на месте; у ввода числом — итог «⚠️ …» первой строкой экрана подписки, с числами правил. «⏸️ Пауза»,
-когда поставить нельзя, — всплывашка, экран и диалог прежние. Ввод: не число, 0, больше счёта — переспрос без
-действия, диалог жив; верное число — одно действие, диалог закрыт. Аварийный код: выход письмом выключен — код не
+прочитанной после отказа (истекла; дней нет; иначе кнопка устарела), окном, затем экран подписки на месте; у ввода
+числом — отказ слоем на экране подписки, с числами правил. «взять паузу», когда поставить нельзя, — отказ окном, экран
+и диалог прежние. Ввод: не число, 0, больше счёта — тот же ввод с причиной, без действия, диалог жив; верное число — одно действие, диалог закрыт. Аварийный код: выход письмом выключен — код не
 выпускается; включён — после паузы, отдельным сообщением с адресом, кодом и одной «Скрыть»; не выпустился — об этом
 сообщение (при любом отказе), пауза и экран остаются; выключили, пока человек выбирал дни, — то же сообщение; Telegram
 недоступен — сообщение с кодом повторяется, код второй раз не выпускается; отказ чтения выхода письмом до паузы — паузы нет. Ответ о паузе
@@ -33,19 +32,21 @@ from awgbot.agent.subscription.model import NO_PAUSE, Sub
 from awgbot.agent.users.model import NO_PROFILE
 from awgbot.bot.handlers.client.subscriptions import common
 from awgbot.proto.errors import ApiError
-from awgbot.bot import dialog, show
+from awgbot.bot import dialog
 from awgbot.bot.callbacks import PauseCB
 from awgbot.bot.handlers.client.subscriptions import pause
 from awgbot.bot.keyboards.common import hide_only
 from awgbot.bot.states import PauseDays
 from awgbot.bot.tg import pace
 from awgbot.render.subscriptions import pause as words
-from awgbot.render.textfmt.atoms import Toast, fail, toast_cap
+from awgbot.render.subscriptions import terms
+from awgbot.render.textfmt import rich
+from awgbot.render.textfmt.atoms import Toast, toast_cap
 from tests5.bot._agent import LIMIT_S, until
 from tests5.bot._entry import entry
-from tests5.bot.subscriptions._stand import (BOX, CODE, DONE, ME, OPEN, P, PAUSED_SUB, RULES, UNTIL, WHERE_OFF, WHERE_ON,
+from tests5.bot.subscriptions._stand import (BOX, CODE, DONE, ME, OPEN, P, PAUSED_SUB, RULES, WHERE_OFF, WHERE_ON,
                                              WHO, answers, calls, card_now, dispatcher, edits, fsm,
-                                             ops, press, say, section, stale_said)
+                                             ops, press, refused, say, section, stale_said)
 from tests5.kit.tg import net, ok
 
 ASK = PauseCB(action="ask", ref=P)
@@ -54,20 +55,20 @@ EXPIRED = replace(OPEN, status="expired", left_s=0, can_pause=False)
 SPENT_YEAR = replace(OPEN, kind="year", pause_balance=0, can_pause=False)
 SPENT_MONTH = replace(OPEN, pause_balance=0, can_pause=False)
 FOREVER = replace(OPEN, kind="never", end=None, end_shown=None, left_s=0, can_pause=False)
-# (подписка после отказа, слова всплывашки, окном ли)
-WHY: dict[str, tuple[Sub, str, bool]] = {
-    "expired": (EXPIRED, words.EXPIRED, True),
-    "no_days_year": (SPENT_YEAR, words.NO_DAYS_YEAR, True),
-    "no_days_month": (SPENT_MONTH, words.NO_DAYS, False),
-    "running": (PAUSED_SUB, Toast.stale, True),
-    "forever": (FOREVER, Toast.stale, True),
+# подписка после отказа и слова окна
+WHY: dict[str, tuple[Sub, str]] = {
+    "expired": (EXPIRED, words.EXPIRED),
+    "no_days_year": (SPENT_YEAR, words.NO_DAYS_YEAR),
+    "no_days_month": (SPENT_MONTH, words.NO_DAYS),
+    "running": (PAUSED_SUB, Toast.stale),
+    "forever": (FOREVER, Toast.stale),
 }
-# (подписка после отказа, итог ввода)
-WHY_NOTE: dict[str, tuple[Sub, str]] = {
-    "expired": (EXPIRED, fail(words.EXPIRED)),
-    "no_days_year": (SPENT_YEAR, fail(words.no_days(RULES.pause_month_days, RULES.pause_total_days))),
-    "no_days_month": (SPENT_MONTH, fail(words.no_days(RULES.pause_month_days, RULES.pause_total_days))),
-    "running": (PAUSED_SUB, fail(words.UNAVAILABLE)),
+# подписка после отказа и отказ ввода
+WHY_TYPED: dict[str, tuple[Sub, str]] = {
+    "expired": (EXPIRED, words.EXPIRED),
+    "no_days_year": (SPENT_YEAR, words.no_days(RULES.pause_month_days, RULES.pause_total_days)),
+    "no_days_month": (SPENT_MONTH, words.no_days(RULES.pause_month_days, RULES.pause_total_days)),
+    "running": (PAUSED_SUB, words.UNAVAILABLE),
 }
 
 
@@ -93,11 +94,9 @@ async def test_a_preset_pauses_once_the_own_profile_for_the_days_of_the_button(s
         assert fakes.sub.calls_of("pause") == [{"profile": P, "days": 14}]
         assert [a for op, a in s.agent.actors if op == "subscription.pause"] == [ME]
         assert len(s.agent.keys) == 1, "выход письмом выключен — второго действия (кода) нет"
-        clock = (await s.gate._marks("client"))["clock"]
         shown, said = edits(s), answers(s)
-        assert said == [(words.paused_toast(DONE.reserved_days), False)], "итог паузы — всплывашкой, не окном"
-        assert shown == [show.noted(words.paused_note(clock, UNTIL), await card_now(s, dp))], \
-            "экран подписки на месте с итогом первой строкой"
+        assert said == [(words.paused(DONE.reserved_days), False)], "итог паузы — всплывашкой, не окном"
+        assert shown == [await card_now(s, dp)], "экран подписки на месте, слоя нет"
         assert await fsm(s, dp).get_data() == {}, "диалог выбора закрыт"
 
 
@@ -165,10 +164,27 @@ async def test_a_preset_or_other_without_the_open_choice_is_stale_and_acts_nothi
         assert await fsm(s, dp).get_state() is None
 
 
+async def test_the_choice_and_the_input_are_layers_over_the_card_read_once(sockdir):
+    """Слой и экран под ним — по одним и тем же чтениям; «Отмена» возвращает экран и закрывает диалог."""
+    async with entry(sockdir, WHO) as s:
+        fakes = await section(s)
+        dp = dispatcher(s)
+        host = await card_now(s, dp)
+        reads = len(fakes.sub.calls_of("get"))
+        await press(s, dp, ASK)
+        await press(s, dp, OTHER)
+        assert len(fakes.sub.calls_of("get")) == reads + 2, "по одному чтению подписки на слой"
+        assert [e.partition(rich.HR)[0] for e in edits(s)] == [host, host], "под слоем — экран подписки как есть"
+        s.tg.sent.clear()
+        await press(s, dp, common.CANCEL)
+        assert edits(s) == [host] and await fsm(s, dp).get_state() is None
+        assert await fsm(s, dp).get_data() == {}, "после «Отмены» пресет прежнего слоя — устаревшая кнопка"
+
+
 # ── нельзя поставить ───────────────────────────────────────────────────────
 @pytest.mark.parametrize("case", sorted(WHY))
 async def test_no_pause_from_the_agent_is_said_by_the_subscription_read_after_it(sockdir, case):
-    after, said, alert = WHY[case]
+    after, said = WHY[case]
     async with entry(sockdir, WHO) as s:
         fakes = await section(s)
         fakes.sub.reset("pause").refuse("pause", "failed", {"why": NO_PAUSE})
@@ -178,15 +194,15 @@ async def test_no_pause_from_the_agent_is_said_by_the_subscription_read_after_it
         s.tg.sent.clear()
         await press(s, dp, pick())
         got, shown = answers(s), edits(s)
-        assert got == [(toast_cap(said), alert)], f"{case}: слова и окно — по подписке после отказа"
+        assert got == [(toast_cap(said), True)], f"{case}: слова — по подписке после отказа, окном"
         assert shown == [await card_now(s, dp)], "на месте выбора — нынешний экран подписки"
         assert len(fakes.sub.calls_of("pause")) == 1 and await fsm(s, dp).get_data() == {}
 
 
 @pytest.mark.parametrize("case", ["expired", "no_days_year", "no_days_month", "running"])
-async def test_the_pause_button_when_it_cannot_pause_is_a_toast_and_nothing_changes(sockdir, case):
-    """Кнопка с прежнего экрана: всплывашка почему, экран и открытый диалог другого экрана — прежние."""
-    now, said, alert = WHY[case]
+async def test_the_pause_word_when_it_cannot_pause_is_a_refusal_and_nothing_changes(sockdir, case):
+    """Слово с прежнего экрана: окном почему, экран и открытый диалог другого экрана — прежние."""
+    now, said = WHY[case]
     async with entry(sockdir, WHO) as s:
         fakes = await section(s)
         fakes.current = lambda: now
@@ -194,7 +210,7 @@ async def test_the_pause_button_when_it_cannot_pause_is_a_toast_and_nothing_chan
         await dialog.opened(fsm(s, dp), "other", 5)
         before = await fsm(s, dp).get_data()
         await press(s, dp, ASK)
-        assert answers(s) == [(toast_cap(said), alert)]
+        assert answers(s) == [(toast_cap(said), True)]
         assert edits(s) == [] and calls(s, "sendMessage") == []
         assert await fsm(s, dp).get_data() == before, "диалог другого экрана не погашен"
 
@@ -214,7 +230,9 @@ async def test_a_bad_number_asks_again_and_acts_nothing(sockdir, typed):
         dp = dispatcher(s)
         await _to_input(s, dp)
         await say(s, dp, typed)
-        assert [m.text for m in calls(s, "sendMessage")] == [words.bad_days(OPEN.pause_balance)]
+        most = OPEN.pause_balance
+        got = edits(s)
+        assert got == [refused(await card_now(s, dp), words.bad_days(most), *words.number(most))], "тот же ввод с причиной"
         assert fakes.sub.calls_of("pause") == [] and s.agent.keys == []
         assert await fsm(s, dp).get_state() == PauseDays.value.state, "ввод ждёт дальше"
         assert (await fsm(s, dp).get_data()).get(dialog.KEY) == f"{pause.PAUSE}:{P}", "переспрос оставил диалог живым"
@@ -231,18 +249,18 @@ async def test_a_good_number_pauses_once_and_the_card_comes_with_the_outcome(soc
         dp = dispatcher(s)
         await _to_input(s, dp)
         await say(s, dp, "3")
-        sent = [m.text for m in calls(s, "sendMessage")]
-        clock = (await s.gate._marks("client"))["clock"]
+        shown = edits(s)
         assert fakes.sub.calls_of("pause") == [{"profile": P, "days": 3}] and len(s.agent.keys) == 1
-        assert sent == [show.noted(words.paused_note(clock, UNTIL), await card_now(s, dp))]
+        host = await card_now(s, dp)
+        assert shown == [rich.marked(host, terms.STATE)] != [host], "новое состояние подсвечено"
         assert await fsm(s, dp).get_state() is None and await fsm(s, dp).get_data() == {}, "ввод закрыт"
         await say(s, dp, "3")
         assert len(fakes.sub.calls_of("pause")) == 1, "диалог закрыт: второе число паузу не ставит"
 
 
-@pytest.mark.parametrize("case", sorted(WHY_NOTE))
-async def test_no_pause_on_input_is_the_warning_first_line_of_the_card(sockdir, case):
-    after, note = WHY_NOTE[case]
+@pytest.mark.parametrize("case", sorted(WHY_TYPED))
+async def test_no_pause_on_input_is_a_refusal_over_the_card(sockdir, case):
+    after, said = WHY_TYPED[case]
     async with entry(sockdir, WHO) as s:
         fakes = await section(s)
         fakes.sub.reset("pause").refuse("pause", "failed", {"why": NO_PAUSE})
@@ -250,13 +268,13 @@ async def test_no_pause_on_input_is_the_warning_first_line_of_the_card(sockdir, 
         dp = dispatcher(s)
         await _to_input(s, dp)
         await say(s, dp, "3")
-        sent = [m.text for m in calls(s, "sendMessage")]
-        assert sent == [show.noted(note, await card_now(s, dp))], f"{case}: итог «⚠️» по подписке после отказа"
+        shown = edits(s)
+        assert shown == [refused(await card_now(s, dp), said)], f"{case}: отказ — по подписке после него"
         assert await fsm(s, dp).get_state() is None
 
 
 async def test_no_pause_already_at_the_input_read_says_why_without_an_action(sockdir):
-    """Пока шёл ввод, подписка истекла: действия нет, итог — почему."""
+    """Пока шёл ввод, подписка истекла: действия нет, слоем — почему."""
     async with entry(sockdir, WHO) as s:
         fakes = await section(s)
         dp = dispatcher(s)
@@ -264,7 +282,8 @@ async def test_no_pause_already_at_the_input_read_says_why_without_an_action(soc
         fakes.current = lambda: EXPIRED
         await say(s, dp, "3")
         assert fakes.sub.calls_of("pause") == []
-        assert [m.text for m in calls(s, "sendMessage")] == [show.noted(fail(words.EXPIRED), await card_now(s, dp))]
+        shown = edits(s)
+        assert shown == [refused(await card_now(s, dp), words.EXPIRED)]
 
 
 async def test_no_days_on_input_takes_the_numbers_from_the_rules(sockdir):
@@ -276,9 +295,8 @@ async def test_no_days_on_input_takes_the_numbers_from_the_rules(sockdir):
         await _to_input(s, dp)
         fakes.current = lambda: SPENT_MONTH
         await say(s, dp, "3")
-        first = calls(s, "sendMessage")[0].text.split("\n")[0]
-        assert first == fail(words.no_days(5, 40)) != fail(words.no_days(RULES.pause_month_days,
-                                                                         RULES.pause_total_days))
+        shown = edits(s)
+        assert shown == [refused(await card_now(s, dp), words.no_days(5, 40))]
 
 
 # ── аварийный код ───────────────────────────────────────────────────────────
@@ -327,15 +345,14 @@ async def test_a_code_not_issued_is_said_and_the_pause_and_the_card_stay(sockdir
         s.tg.sent.clear()
         await press(s, dp, pick())
         sent, shown = calls(s, "sendMessage"), edits(s)
-        clock = (await s.gate._marks("client"))["clock"]
         assert [(m.text, m.reply_markup) for m in sent] == [(words.CODE_FAILED, hide_only())]
-        assert shown == [show.noted(words.paused_note(clock, UNTIL), await card_now(s, dp))], "экран с итогом паузы"
+        assert shown == [await card_now(s, dp)], "экран с идущей паузой"
         assert len(fakes.sub.calls_of("pause")) == 1 and fakes.sub.calls_of("resume") == []
 
 
 @pytest.mark.parametrize("typed", [False, True], ids=["preset", "typed"])
 async def test_the_mail_exit_turned_off_after_the_choice_was_shown_is_said(sockdir, typed):
-    """Экран выбора обещал выход письмом и о Telegram не предупреждал — молчать о его пропаже нельзя."""
+    """Слой выбора обещал выход письмом и о Telegram не предупреждал — молчать о его пропаже нельзя."""
     async with entry(sockdir, WHO) as s:
         fakes = await section(s, where=WHERE_ON)
         dp = dispatcher(s)
@@ -406,8 +423,9 @@ async def test_a_lost_pause_answer_on_input_issues_the_code_too(sockdir, after, 
         dp = dispatcher(s)
         await _to_input(s, dp)
         await say(s, dp, "3")
-        sent = [m.text for m in calls(s, "sendMessage")]
-        assert sent[0].split("\n")[0].startswith(fail("")), "итог «⚠️» первой строкой экрана"
+        sent, shown = [m.text for m in calls(s, "sendMessage")], edits(s)
+        why = words.UNAVAILABLE if issued else words.EXPIRED
+        assert shown == [refused(await card_now(s, dp), why)]
         assert (words.emergency_code(BOX, CODE) in sent) is issued
         assert len(fakes.sub.calls_of("resume_code")) == int(issued)
 

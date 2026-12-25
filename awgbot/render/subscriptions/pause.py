@@ -1,4 +1,4 @@
-"""pause.py — слова паузы подписки пользователем: выбор числа дней, ввод своего числа, итог, отказы и аварийный код.
+"""pause.py — слова паузы подписки пользователем: слои выбора числа дней и ввода своего, всплывашка, отказы и аварийный код.
 
 Сколько дней доступно и до какого момента встала пауза — ответы агента. Предупреждение «бот станет недоступен»
 стоит, только пока выйти письмом нельзя.
@@ -7,10 +7,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from awgbot.proto.types import Moment
-from awgbot.render.clock import Clock
-from awgbot.render.screen import head
-from awgbot.render.subscriptions.terms import PAUSE
+from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import fail
 from awgbot.render.textfmt.base import _e
 from awgbot.render.units import plural_ru
@@ -32,29 +29,25 @@ def preset(days: int) -> str:
 
 
 def ask(available: int, *, by_mail: bool) -> str:
-    """«На сколько дней?» и цена выбора; `by_mail` — выйти из паузы можно и письмом."""
-    lines = [f"{head(PAUSE)} — на сколько дней? · доступно {available} дн.",
+    """Слой выбора: «На сколько дней?» и цена выбора; `by_mail` — выйти из паузы можно и письмом."""
+    lines = [f"⏸️ <b>Пауза</b> — на сколько дней? · доступно {available} дн.",
              "VPN выключится, а срок подписки сдвинется на дни паузы. "
              "Снимешь раньше — неизрасходованные дни вернутся на счёт"]
-    return "\n".join(lines if by_mail else [*lines, TELEGRAM_RISK])
+    return "".join(map(rich.para, lines if by_mail else [*lines, TELEGRAM_RISK]))
 
 
-def other(available: int) -> str:
-    """Приглашение прислать своё число дней."""
-    return f"{head('✏️ Пауза')} · доступно {available} дн.\n\nПришли число дней, от 1 до {available}"
+def number(available: int) -> tuple[str, ...]:
+    """Слой ввода своего числа дней."""
+    return rich.para(f"✏️ <b>Пауза</b> · доступно {available} дн."), rich.para(f"Пришли число дней, от 1 до {available}")
 
 
 def bad_days(available: int) -> str:
-    return fail(f"Нужно целое число от 1 до {available}")
+    return f"Нужно целое число от 1 до {available}"
 
 
-def paused_toast(days: int) -> str:
-    return f"Пауза: {days} дн."
-
-
-def paused_note(clock: Clock, until: Moment) -> str:
-    """Итог первой строкой экрана подписки."""
-    return f"✅ Подписка на паузе до {clock.dt(until)}"
+def paused(days: int) -> str:
+    """Всплывашкой."""
+    return f"Подписка на паузе: {days} дн."
 
 
 def no_days(month_days: int, year_days: int) -> str:
@@ -70,4 +63,4 @@ def emergency_code(address: str, code: str) -> str:
 
 
 __all__ = ["CODE_FAILED", "EXPIRED", "NO_DAYS", "NO_DAYS_YEAR", "TELEGRAM_RISK", "UNAVAILABLE", "ask", "bad_days",
-           "emergency_code", "no_days", "other", "paused_note", "paused_toast", "preset"]
+           "emergency_code", "no_days", "number", "paused", "preset"]

@@ -27,8 +27,8 @@ from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
 from awgbot.render.textfmt.atoms import toast_cap
 from tests5.bot._entry import entry
-from tests5.bot.subscriptions._stand import (MAIN, MID, OPEN, P, UID, WHO, calls, card_now, dispatcher,
-                                             fsm, press, say, section)
+from tests5.bot.subscriptions._stand import (MAIN, MID, OPEN, P, UID, WHO, calls, card_now, dispatcher, edits,
+                                             fsm, press, say, section, sent)
 from tests5.kit.tg import ok
 
 
@@ -40,7 +40,7 @@ async def test_the_note_button_dims_the_note_and_shows_the_card_as_a_new_menu(so
         await dp.feed_update(s.bot, s.presses(UID, NoteCB(kind="sub").pack(), mid=MID))
         dimmed = calls(s, "editMessageReplyMarkup")
         assert [(m.message_id, m.reply_markup) for m in dimmed] == [(MID, None)], "кнопки уведомления гаснут"
-        assert [m.text for m in calls(s, "sendMessage")] == [want], "экран подписки — новым живым меню"
+        assert sent(s) == [want], "экран подписки — новым живым меню"
         assert calls(s, "editMessageText") == [], "текст уведомления остаётся как был"
         assert {c["profile"] for c in fakes.sub.calls_of("get")} == {P}
 
@@ -57,7 +57,7 @@ async def test_a_refused_read_keeps_the_note_buttons_for_a_repeat(sockdir, refus
             fakes.sub.refuse("get", "busy", {})
         dp = dispatcher(s)
         await dp.feed_update(s.bot, s.presses(UID, NoteCB(kind="sub").pack(), mid=MID))
-        assert calls(s, "editMessageReplyMarkup") == [] and calls(s, "sendMessage") == []
+        assert calls(s, "editMessageReplyMarkup") == [] and sent(s) == []
         said = [(m.text, m.show_alert) for m in calls(s, "answerCallbackQuery")]
         assert len(said) == 1, f"на нажатие — один ответ: {said}"
         if refusal == "no_profile":
@@ -102,7 +102,9 @@ async def test_the_link_of_the_user_opens_the_subscription(sockdir, payload):
         want = await card_now(s, dp)
         cmd = s.says(UID, f"/start {payload}")
         await dp.feed_update(s.bot, cmd)
-        assert [m.text for m in calls(s, "sendMessage")] == [want], "по ссылке — экран подписки, не главная"
+        # ссылка из уведомления — новым сообщением: живое меню может быть далеко выше
+        shown = (edits(s), sent(s))
+        assert shown == (([want], []) if payload == "sub" else ([], [want])), "по ссылке — экран подписки, не главная"
         assert cmd.message.message_id in [m.message_id for m in calls(s, "deleteMessage")], "команда убрана"
 
 
@@ -113,7 +115,7 @@ async def test_the_link_of_a_vanished_profile_is_the_main(sockdir):
         fakes = await section(s)
         fakes.sub.reset("get").refuse("get", "failed", {"why": NO_PROFILE})
         await say(s, dispatcher(s), "/start sub")
-        assert [m.text for m in calls(s, "sendMessage")] == [MAIN]
+        assert sent(s) == [MAIN]
 
 
 async def test_the_subscription_view_of_a_vanished_profile_is_no_screen_and_other_refusals_go_up(sockdir):
@@ -142,7 +144,7 @@ async def test_an_admin_link_of_a_user_opens_no_admin_screen(sockdir, monkeypatc
         s.tg.on("deleteMessage", ok(True))
         await section(s)
         await say(s, dispatcher(s), "/start cl-3")
-        assert [m.text for m in calls(s, "sendMessage")] == [MAIN]
+        assert sent(s) == [MAIN]
         assert built == [], "экран администратора у пользователя не собирается"
 
 
