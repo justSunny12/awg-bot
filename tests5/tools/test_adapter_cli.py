@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import pty
+import select
 import sys
 from pathlib import Path
 
@@ -253,7 +254,10 @@ def test_a_real_terminal_opens_and_answers(monkeypatch):
         assert term is not None, "настоящий терминал не открылся"
         os.write(master, b" y \n")
         assert term.line("DUMMY?") == "y"
-        assert b"DUMMY?" in os.read(master, 1024), "вопрос не ушёл на терминал"
+        said = b""                                       # эхо ввода и вопрос ядро отдаёт и одним чтением, и двумя
+        while b"DUMMY?" not in said and select.select([master], [], [], 5)[0]:
+            said += os.read(master, 1024)
+        assert b"DUMMY?" in said, "вопрос не ушёл на терминал"
         monkeypatch.setattr(cli.getpass, "getpass", lambda prompt: "DUMMY-SECRET")
         assert term.secret("DUMMY") == "DUMMY-SECRET"
     finally:
