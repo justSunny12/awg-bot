@@ -590,7 +590,7 @@
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 395 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
 <tr><td>Период</td><td align="right">15.09 → 15.10.27 · месяц · <tg-button type="callback_data" style="link" data="c:edit_period:3">изменить</tg-button></td></tr>
-<tr><td>⏸️ Дней паузы</td><td align="right">28 (максимум месячной подписки — 24)</td></tr>
+<tr><td>⏸️ Дней паузы</td><td align="right">28 (максимум ежемесячной подписки — 24)</td></tr>
 <tr><td>📱 Устройства</td><td align="right">2 из 3 · <tg-button type="callback_data" style="link" data="c:edit_limit:3">лимит</tg-button></td></tr>
 <tr><td>📊 Трафик</td><td align="right">4,2 ГБ из ∞ · <tg-button type="callback_data" style="link" data="c:edit_traffic:3">лимит</tg-button></td></tr>
 <tr><td>🇷🇺 РФ-доступ</td><td align="right">вкл на всех · 614 МБ · <tg-button type="callback_data" style="link" data="rt:panel:3:-1:">настроить</tg-button></td></tr>
@@ -605,7 +605,7 @@
 ~! Ксюша: подписка продлена на месяц, до 15.10.27 · дни паузы не начислены, доступно 28
 + send #1 → чат tg 2001
 ✅ Подписка продлена до 15.10.27.
-⏸️ Дни паузы не добавлены: на счёте уже не меньше максимума месячной подписки (24)
+⏸️ Дни паузы не добавлены: на счёте уже не меньше максимума ежемесячной подписки (24)
   [Скрыть | hd]
 
 ### adm.cl.extend_exp — продление из «Истекают»
@@ -1846,7 +1846,7 @@ https://t.me/test_bot?start=CTEST0000004
 ~! Ксюша: подписка продлена на месяц, до 16.10 · дни паузы не начислены, доступно 28
 + send #1 → чат tg 2001
 ✅ Подписка продлена до 16.10.
-⏸️ Дни паузы не добавлены: на счёте уже не меньше максимума месячной подписки (24)
+⏸️ Дни паузы не добавлены: на счёте уже не меньше максимума ежемесячной подписки (24)
   [Скрыть | hd]
 
 ### adm.cl.block.notify_off — блок профиля: «☑️ Не уведомлять»

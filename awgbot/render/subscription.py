@@ -52,7 +52,7 @@ def extended_text(end: str | None, credit: str) -> str:
 # ── счёт дней приостановки ───────────────────────────────────────────────────
 
 def pause_kind_ru(kind: str) -> str:
-    return "годовой" if kind == "year" else "месячной"
+    return "годовой" if kind == "year" else "ежемесячной"
 
 
 def credit_line(kind: str, reason: str, before: int, after: int, cap: int, full: int) -> str:
@@ -72,7 +72,7 @@ def credit_line(kind: str, reason: str, before: int, after: int, cap: int, full:
     partial = added < full
     note = ("" if not partial
             else " (максимум)" if kind == "year"
-            else " (максимум для месячной подписки)")
+            else " (максимум для ежемесячной подписки)")
     return f"⏸️ Дней паузы +{added} → {after}{note}"
 
 

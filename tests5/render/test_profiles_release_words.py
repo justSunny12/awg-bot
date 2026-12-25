@@ -64,14 +64,15 @@ def test_an_empty_pause_count_without_a_cap_is_no_line_unlike_the_release(kind):
 @pytest.mark.parametrize("bal", [0, 4, 24, 30])
 def test_the_pause_count_against_the_cap_is_the_release_line(kind, bal):
     """«Дней паузы | значение» в таблице — та же строка, что выпущенный бот писал одной строкой «подпись: значение»;
-    счёт сверх потолка называет вид теми же словами."""
+    счёт сверх потолка называет вид теми же словами. Намеренное отличие: подписка «ежемесячная», а не «месячная»."""
     fn = _fn("_pause_of")
     lines = [n.value for n in ast.walk(fn) if isinstance(n, ast.Return) and isinstance(n.value, ast.JoinedStr)]
     over = next(js for js in lines if any(isinstance(n, ast.Name) and n.id == "kind_ru" for n in ast.walk(js)))
     within = next(js for js in lines if js is not over)
     named = next(n for n in ast.walk(fn) if isinstance(n, ast.IfExp))
     assert isinstance(named.body, ast.Constant) and isinstance(named.orelse, ast.Constant)
-    kind_ru = named.body.value if kind == "year" else named.orelse.value
+    assert named.orelse.value == "месячной"
+    kind_ru = named.body.value if kind == "year" else "ежемесячной"
     release = _fill(over if bal > 24 else within, {"bal": bal, "cap": 24, "kind_ru": kind_ru})
     assert release == f"{card_words.PAUSE}: {card_words.pause_value(bal, 24, kind, lifting=False)}"
 

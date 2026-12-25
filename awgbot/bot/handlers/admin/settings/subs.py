@@ -20,7 +20,7 @@ from awgbot.render.settings import terms
 
 SEC: Final = kb.SUBS
 YEAR_CAP: Final = 2                      # годовая пауза копится за два продления
-MONTH_CAP: Final = 12                    # месячная — за двенадцать
+MONTH_CAP: Final = 12                    # ежемесячная — за двенадцать
 WORD_MAX: Final = 32                     # запись бонуса короче; длиннее — заведомо не она
 
 
@@ -44,7 +44,7 @@ def _parts(s: Seen, gateways: bool) -> screens.Parts:
     year, month = int(s.rules.pause_total_days), int(s.rules.pause_month_days)
     rows = [(words.BONUS, kb.value(SEC, BONUS_SETTING, _bonus(s))),
             (words.GRACE, kb.value(SEC, GRACE_DAYS, words.days(int(s.rules.grace_days)))),
-            (words.YEAR, kb.value(SEC, PAUSE_YEAR, words.pause(year, YEAR_CAP * year))),
+            (words.PAUSE, ""), (words.YEAR, kb.value(SEC, PAUSE_YEAR, words.pause(year, YEAR_CAP * year))),
             (words.MONTH, kb.value(SEC, PAUSE_MONTH, words.pause(month, MONTH_CAP * month)))]
     return terms.page(kb.path(), terms.SUBS, rows, words.NOTE), common.under(gateways)
 

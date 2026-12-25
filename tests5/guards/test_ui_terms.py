@@ -37,6 +37,10 @@ TERMS = {
     "малина": re.compile(r"малин", re.I),          # железо шлюза — любое; термин — «шлюз»
 }
 
+# Слова интерфейса: судится только `render` — у агента эти слова стоят в строках журнала, человеку их не показывают.
+# Вид подписки — «ежемесячная»; лимит — «лимит трафика», без «месячный»
+RENDER_TERMS = {"месячный": re.compile(r"(?<!еже)месячн", re.I)}
+
 # Прежние имена функций и разделов в текстах, которые видит человек:
 # «VPN за шлюзом» вместо «За шлюзом — без VPN» / «Локальная сеть без VPN»,
 # «Связь подсетей» вместо «Доступ между подсетями», «🛡 SSH-доступ» вместо
@@ -91,6 +95,18 @@ def _hits():
 def test_ui_literals_use_the_agreed_terms():
     bad = [f"{rel}:{line} «{term}»: {value[:90]!r}" for rel, term, value, line in _hits()]
     assert not bad, "термины не по канону:\n" + "\n".join(bad)
+
+
+def test_the_screens_say_monthly_the_agreed_way():
+    bad = [f"{_rel(p)}:{line} «{term}»: {value[:90]!r}" for p in FILES if _rel(p).startswith("awgbot/render/")
+           for value, line in _literals(p) for term, rx in RENDER_TERMS.items() if rx.search(value)]
+    assert not bad, "термины не по канону:\n" + "\n".join(bad)
+
+
+@pytest.mark.parametrize("text, hit", [("Пауза месячным", True), ("Месячный лимит", True), ("ежемесячная", False),
+                                       ("Ежемесячным", False), ("за месяц", False)])
+def test_the_word_monthly_is_told_from_the_agreed_one(text, hit):
+    assert bool(RENDER_TERMS["месячный"].search(text)) is hit
 
 
 def test_the_scan_actually_sees_literals(tmp_path):

@@ -61,11 +61,11 @@ def reset_line(device_name: str, limit: int) -> str:
 # (готовая разметка)
 
 def dev_warn_text(link_: str, pct: int) -> str:
-    return f"⚠️ Устройство {link_}: израсходовано ~{pct}% месячного лимита"
+    return f"⚠️ Устройство {link_}: израсходовано ~{pct}% лимита трафика"
 
 
 def dev_over_text(link_: str, until: str) -> str:
-    return (f"🔴 Устройство {link_}: месячный лимит исчерпан. "
+    return (f"🔴 Устройство {link_}: лимит трафика исчерпан. "
             f"Доступ приостановлен до {until} или пока лимит не увеличат")
 
 
@@ -75,12 +75,12 @@ def friend_dev_over_host_text(link_: str, until: str) -> str:
 
 
 def cli_warn_text(pct: int) -> str:
-    return f"⚠️ Израсходовано ~{pct}% месячного лимита профиля (суммарный на все устройства)"
+    return f"⚠️ Израсходовано ~{pct}% лимита трафика профиля (суммарный на все устройства)"
 
 
 def cli_bonus_text(amount: str, until: str) -> str:
     """amount — «10 ГБ» / «512 МБ» (volume)."""
-    return (f"📈 Месячный лимит исчерпан. Добавлено {amount} до конца месяца — "
+    return (f"📈 Лимит трафика исчерпан. Добавлено {amount} до конца месяца — "
             f"разово, больше в этом месяце квота не вырастет. Лимит сбросится {until}")
 
 
@@ -92,7 +92,7 @@ def cli_bonus_admin_text(name: str, amount: str, note: str = "") -> str:
 
 def cli_limit_off_text(until: str) -> str:
     """Бонус выключен (0): лимит исчерпан — доступ сразу приостановлен."""
-    return f"🔴 Месячный лимит исчерпан. Доступ всех устройств приостановлен до {until}"
+    return f"🔴 Лимит трафика исчерпан. Доступ всех устройств приостановлен до {until}"
 
 
 def cli_limit_off_admin_text(name: str) -> str:
@@ -108,11 +108,11 @@ def cli_over_admin_text(name: str) -> str:
 
 
 def admin_self_over_text() -> str:
-    return "🔴 Твой месячный лимит исчерпан (уведомление, доступ не тронут)"
+    return "🔴 Твой лимит трафика исчерпан (уведомление, доступ не тронут)"
 
 
 def admin_dev_over_text(link_: str) -> str:
-    return f"🔴 Устройство {link_}: месячный лимит исчерпан (уведомление, доступ не тронут)"
+    return f"🔴 Устройство {link_}: лимит трафика исчерпан (уведомление, доступ не тронут)"
 
 
 # ── шаблоны ──────────────────────────────────────────────────────────────────

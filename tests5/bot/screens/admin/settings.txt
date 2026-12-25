@@ -24,10 +24,11 @@
 <table compact striped>
 <tr><td>📈 Бонус</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">10% лимита, не более 50 ГБ</tg-button></td></tr>
 <tr><td>🙏 Отсрочка</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">14 дн.</tg-button></td></tr>
-<tr><td>⏸️ Пауза годовым</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
-<tr><td>⏸️ Пауза месячным</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
+<tr><td>⏸️ Дни паузы:</td><td align="right"></td></tr>
+<tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
+<tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; месячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее месячное продление дней не будет</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; ежемесячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее ежемесячное продление дней не будет</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -38,10 +39,11 @@
 <table compact striped>
 <tr><td>📈 Бонус</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">выкл</tg-button></td></tr>
 <tr><td>🙏 Отсрочка</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">14 дн.</tg-button></td></tr>
-<tr><td>⏸️ Пауза годовым</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
-<tr><td>⏸️ Пауза месячным</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
+<tr><td>⏸️ Дни паузы:</td><td align="right"></td></tr>
+<tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
+<tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; месячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее месячное продление дней не будет</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; ежемесячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее ежемесячное продление дней не будет</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -67,7 +69,7 @@
 <tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">203.0.113.10 — IP, домена нет</tg-button></td></tr>
 <tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
 <tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">1.1.1.1, 8.8.8.8</tg-button></td></tr>
-<tr><td>⠀⠀чей</td><td align="right">публичный · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
+<tr><td>⠀⠀</td><td align="right">публичный · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
 <tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
 <tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
 <tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24 · <tg-button type="callback_data" style="link" data="set:mig_prep:open::">сменить</tg-button></td></tr>
@@ -97,7 +99,7 @@
 <tr><td>Лимит исчерпан</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:ncl:toggle:notifications.client_events.over_limit:off">выключить</tg-button></td></tr>
 <tr><td>Бонусный объём</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:ncl:toggle:notifications.client_events.bonus:off">выключить</tg-button></td></tr>
 </table>
-<blockquote expandable>Активация — по приглашению открыли профиль.<br>Отсрочка — профиль взял её после конца подписки.<br>Лимит исчерпан и бонусный объём — профиль упёрся в месячный лимит трафика и получил добавку</blockquote>
+<blockquote expandable>Активация — по приглашению открыли профиль.<br>Отсрочка — профиль взял её после конца подписки.<br>Лимит исчерпан и бонусный объём — профиль упёрся в лимит трафика и получил добавку</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -166,7 +168,7 @@
 <tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
 <tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
 <tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">1.1.1.1, 1.0.0.1</tg-button></td></tr>
-<tr><td>⠀⠀чей</td><td align="right">публичный · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
+<tr><td>⠀⠀</td><td align="right">публичный · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
 <tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
 <tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
 <tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24 · <tg-button type="callback_data" style="link" data="set:mig_prep:open::">сменить</tg-button></td></tr>
@@ -183,10 +185,11 @@
 <table compact striped>
 <tr><td>📈 Бонус</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">10% лимита</tg-button></td></tr>
 <tr><td>🙏 Отсрочка</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">14 дн.</tg-button></td></tr>
-<tr><td>⏸️ Пауза годовым</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
-<tr><td>⏸️ Пауза месячным</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
+<tr><td>⏸️ Дни паузы:</td><td align="right"></td></tr>
+<tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
+<tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; месячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее месячное продление дней не будет</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; ежемесячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее ежемесячное продление дней не будет</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -195,7 +198,7 @@
 = edit #1
 ══ над слоем: Главная › Настройки › Подписки
 <p>✏️ <b>Бонус при исчерпании</b> · сейчас 100 ГБ</p>
-<p>Сколько добавить профилю разово, когда он упёрся в месячный лимит:<br>• <code>50</code> — 50 ГБ<br>• <code>10%</code> — 10% лимита профиля, с округлением вверх до целых ГБ, но не больше половины лимита<br>• <code>10% 50</code> — то же, но не больше 50 ГБ<br>• <code>0</code> — без бонуса: доступ приостановится сразу, как только лимит исчерпан; уведомление об этом может не дойти — у владельца профиля уже не будет доступа</p>
+<p>Сколько добавить профилю разово, когда он упёрся в лимит трафика:<br>• <code>50</code> — 50 ГБ<br>• <code>10%</code> — 10% лимита профиля, с округлением вверх до целых ГБ, но не больше половины лимита<br>• <code>10% 50</code> — то же, но не больше 50 ГБ<br>• <code>0</code> — без бонуса: доступ приостановится сразу, как только лимит исчерпан; уведомление об этом может не дойти — у владельца профиля уже не будет доступа</p>
 <tg-button-row><tg-button type="callback_data" data="x:set_subs:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
@@ -244,10 +247,11 @@
 <table compact striped>
 <tr><td>📈 Бонус</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">100 ГБ</tg-button></td></tr>
 <tr><td>🙏 Отсрочка</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">14 дн.</tg-button></td></tr>
-<tr><td>⏸️ Пауза годовым</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
-<tr><td>⏸️ Пауза месячным</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
+<tr><td>⏸️ Дни паузы:</td><td align="right"></td></tr>
+<tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
+<tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; месячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее месячное продление дней не будет</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; ежемесячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее ежемесячное продление дней не будет</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -259,7 +263,7 @@
 <tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
 <tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
 <tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">1.1.1.1, 1.0.0.1</tg-button></td></tr>
-<tr><td>⠀⠀чей</td><td align="right">публичный · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
+<tr><td>⠀⠀</td><td align="right">публичный · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
 <tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
 <tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
 <tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24</td></tr>
@@ -278,7 +282,7 @@
 <tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
 <tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
 <tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">10.8.1.1</tg-button></td></tr>
-<tr><td>⠀⠀чей</td><td align="right">свой резолвер</td></tr>
+<tr><td>⠀⠀</td><td align="right">свой резолвер</td></tr>
 <tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
 <tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
 <tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24 · <tg-button type="callback_data" style="link" data="set:mig_prep:open::">сменить</tg-button></td></tr>
@@ -306,10 +310,11 @@
 <table compact striped>
 <tr><td>📈 Бонус</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">100 ГБ</tg-button></td></tr>
 <tr><td>🙏 Отсрочка</td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">21 дн.</tg-button></mark></td></tr>
-<tr><td>⏸️ Пауза годовым</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
-<tr><td>⏸️ Пауза месячным</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
+<tr><td>⏸️ Дни паузы:</td><td align="right"></td></tr>
+<tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
+<tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; месячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее месячное продление дней не будет</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; ежемесячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее ежемесячное продление дней не будет</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.set.notify.edit.done — начало тихих часов: итог
@@ -360,7 +365,7 @@
 <tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
 <tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
 <tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">1.1.1.1, 1.0.0.1</tg-button></td></tr>
-<tr><td>⠀⠀чей</td><td align="right">публичный, при переезде станет свой · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
+<tr><td>⠀⠀</td><td align="right">публичный, при переезде станет свой · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
 <tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
 <tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
 <tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24 · <tg-button type="callback_data" style="link" data="set:mig_prep:open::">сменить</tg-button></td></tr>
@@ -392,10 +397,11 @@
 <table compact striped>
 <tr><td>📈 Бонус</td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">10% лимита, не более 50 ГБ</tg-button></mark></td></tr>
 <tr><td>🙏 Отсрочка</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">14 дн.</tg-button></td></tr>
-<tr><td>⏸️ Пауза годовым</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
-<tr><td>⏸️ Пауза месячным</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
+<tr><td>⏸️ Дни паузы:</td><td align="right"></td></tr>
+<tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
+<tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; месячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее месячное продление дней не будет</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; ежемесячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее ежемесячное продление дней не будет</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.set.subs.bonus.bad — бонус при исчерпании: непонятный ввод — переспрос
@@ -405,7 +411,7 @@
 ══ над слоем: Главная › Настройки › Подписки
 <p>⚠️ Не понял. Пришли число ГБ (50), процент (10%) или оба (10% 50)</p>
 <p>✏️ <b>Бонус при исчерпании</b> · сейчас 100 ГБ</p>
-<p>Сколько добавить профилю разово, когда он упёрся в месячный лимит:<br>• <code>50</code> — 50 ГБ<br>• <code>10%</code> — 10% лимита профиля, с округлением вверх до целых ГБ, но не больше половины лимита<br>• <code>10% 50</code> — то же, но не больше 50 ГБ<br>• <code>0</code> — без бонуса: доступ приостановится сразу, как только лимит исчерпан; уведомление об этом может не дойти — у владельца профиля уже не будет доступа</p>
+<p>Сколько добавить профилю разово, когда он упёрся в лимит трафика:<br>• <code>50</code> — 50 ГБ<br>• <code>10%</code> — 10% лимита профиля, с округлением вверх до целых ГБ, но не больше половины лимита<br>• <code>10% 50</code> — то же, но не больше 50 ГБ<br>• <code>0</code> — без бонуса: доступ приостановится сразу, как только лимит исчерпан; уведомление об этом может не дойти — у владельца профиля уже не будет доступа</p>
 <tg-button-row><tg-button type="callback_data" data="x:set_subs:0">✖️ Отмена</tg-button></tg-button-row>
 
 ### adm.set.mon.edit.done — частота опроса: итог
@@ -443,7 +449,7 @@
 <tr><td>🌐 Адрес</td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn2.example.org</tg-button></mark></td></tr>
 <tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
 <tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">10.8.1.1</tg-button></td></tr>
-<tr><td>⠀⠀чей</td><td align="right">свой резолвер</td></tr>
+<tr><td>⠀⠀</td><td align="right">свой резолвер</td></tr>
 <tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
 <tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
 <tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24 · <tg-button type="callback_data" style="link" data="set:mig_prep:open::">сменить</tg-button></td></tr>
@@ -461,7 +467,7 @@
 <tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
 <tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
 <tr><td>🔒 DNS</td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">1.1.1.1, 8.8.8.8</tg-button></mark></td></tr>
-<tr><td>⠀⠀чей</td><td align="right">публичный · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
+<tr><td>⠀⠀</td><td align="right">публичный · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
 <tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
 <tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
 <tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24 · <tg-button type="callback_data" style="link" data="set:mig_prep:open::">сменить</tg-button></td></tr>

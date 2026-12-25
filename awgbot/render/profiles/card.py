@@ -45,7 +45,7 @@ EXPIRED: Final = "🔴 Подписка истекла — доступа нет
 BLOCKED: Final = "⛔ Заблокирован"             # закрыть профиль может только администратор
 _WHY: Final = {"traffic_profile": TRAFFIC_EXHAUSTED, "paused": PAUSED, "expiry": EXPIRED}
 
-_KIND_OF_CAP: Final = {"year": "годовой", "month": "месячной"}    # счёт паузы бывает только у них
+_KIND_OF_CAP: Final = {"year": "годовой", "month": "ежемесячной"}    # счёт паузы бывает только у них
 
 
 @dataclass(frozen=True)
@@ -118,7 +118,7 @@ def period_value(clock: Clock, s: SubFacts) -> str:
 
 def pause_value(balance: int, cap: int, kind: str | None, *, lifting: bool) -> str:
     """«4 из 24»; счёт, доставшийся от прежнего вида подписки, больше потолка — «30 (максимум …)». Счёт бывает только у
-    годовой и месячной: у прочих строки нет. Потолок выключен настройкой (ноль): пустой счёт — строки нет, оставшийся —
+    годовой и ежемесячной: у прочих строки нет. Потолок выключен настройкой (ноль): пустой счёт — строки нет, оставшийся —
     одно число: «из 0» читалось бы как ошибка. Паузу можно снять (`lifting`) — строка есть всегда: кнопка — в ней."""
     if kind not in _KIND_OF_CAP or cap == 0:
         return str(balance) if lifting or (balance and kind in _KIND_OF_CAP) else ""
