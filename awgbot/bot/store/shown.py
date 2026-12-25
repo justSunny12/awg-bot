@@ -16,12 +16,12 @@ from .db import Db
 
 def edited(db: Db, place: Place, message: int, sweep: bool) -> list[int]:
     """Сообщение `message` правкой стало новым экраном. Было живым меню и `sweep` — выданное не позже его забрано с
-    учёта (оно само, если было выданным, теперь экран); ответ — номера забранного, кроме него, — их убрать из чата.
-    Не было живым или `sweep` ложно — пусто, без записи."""
+    учёта, и само оно (выданное или приглашение к вводу, из которого вышли кнопкой) больше не служебное; ответ — номера
+    забранного, кроме него, — их убрать из чата. Не было живым или `sweep` ложно — пусто; менять нечего — без записи."""
     with db.lazy() as cur:
         if not sweep or nav.read(cur, place.chat) != message:
             return []
-        return [k for k in content.take(cur, place.chat, message) if k != message]
+        return content.release(cur, place.chat, message)
 
 
 def turn(db: Db, place: Place, message: int, *, live: bool = True, history: bool = True, keep: int | None = None,

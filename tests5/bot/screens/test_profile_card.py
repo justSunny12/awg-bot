@@ -117,7 +117,7 @@ def _card() -> tuple[str, str]:
     """(заголовок, текст с кнопками) карточки Бори из эталона нажатия — ссылка показывает ту же карточку."""
     block = catalog.load("admin")["adm.cl.expiring"][1]
     title, _step, _edit, rest = block.split("\n", 3)
-    return title, rest.replace("~ (пустой ответ)\n", "")
+    return title, rest.split("~ (пустой ответ)")[0].rstrip("\n")
 
 
 LINKS = (
@@ -226,12 +226,12 @@ async def _keyless(w) -> None:
     await w.wire(w.admin, devices_api.Api, "devices", "rename", dev, "Роутер")
 
 
-async def test_a_device_without_a_key_on_the_server_is_marked_on_its_button(tmp_path, monkeypatch, sockdir):
+async def test_a_device_without_a_key_on_the_server_is_marked_on_its_door(tmp_path, monkeypatch, sockdir):
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         block = await take(Shot("adm.cl.x", "admin", _open(WP.KS), _keyless, me=ADMIN, ready=READY), s)
     router = device_label.label("Роутер", "🔴", gateway=False, keyless=True)
     phone = device_label.label("Телефон", "🟢", gateway=False, keyless=False)
-    assert f"[{router} | d:open:" in block and f"[{phone} | d:open:3]" in block
+    assert (f">{router}</tg-button>" in block and f'data="d:open:3">{phone}</tg-button>' in block)
 
 
 LENDER, HOLDER = 5000, 4000                       # держатель стал участником раньше владельца — номер меньше

@@ -94,17 +94,20 @@
 ### adm.cl.devices — устройства профиля
 > press c:devices:3
 = edit #1
-📱 <b>Устройства профиля Ксюша</b> · 9 из 10
-  [🟢 Телефон | d:open:3]
-  [🔴 Ноутбук | d:open:4]
-  [🔴 Планшет | d:open:7]
-  [🔴 Часы | d:open:8]
-  [🔴 ТВ | d:open:9]
-  [🔴 Приставка | d:open:10]
-  [🔴 Рабочий | d:open:11]
-  [🔴 Ноут 2 | d:open:12]
-  [🔴 Колонка | d:open:13]
-  [➕ Устройство | c:add_device:3] [⬅️ Назад | c:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Устройства</b> · 9</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:3">🟢 Телефон</tg-button></td><td align="right">в сети</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:4">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:7">🔴 Планшет</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:8">🔴 Часы</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:9">🔴 ТВ</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:10">🔴 Приставка</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:11">🔴 Рабочий</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:12">🔴 Ноут 2</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:13">🔴 Колонка</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="c:add_device:3">➕ Устройство</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.link.unassigned — /start unassigned
@@ -132,17 +135,20 @@
 ### adm.cl.devices.unlimited — устройства профиля без лимита — просто число
 > press c:devices:3
 = edit #1
-📱 <b>Устройства профиля Ксюша</b> · 9
-  [⏸️ Телефон | d:open:3]
-  [⏸️ Ноутбук | d:open:4]
-  [⏸️ Планшет | d:open:7]
-  [⏸️ Часы | d:open:8]
-  [⏸️ ТВ | d:open:9]
-  [⏸️ Приставка | d:open:10]
-  [⏸️ Рабочий | d:open:11]
-  [⏸️ Ноут 2 | d:open:12]
-  [⏸️ Колонка | d:open:13]
-  [➕ Устройство | c:add_device:3] [⬅️ Назад | c:open:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Устройства</b> · 9</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:3">⏸️ Телефон</tg-button></td><td align="right">в сети</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:4">⏸️ Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:7">⏸️ Планшет</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:8">⏸️ Часы</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:9">⏸️ ТВ</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:10">⏸️ Приставка</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:11">⏸️ Рабочий</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:12">⏸️ Ноут 2</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:13">⏸️ Колонка</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="c:add_device:3">➕ Устройство</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.self.gen_qr — кнопка старого образца «QR»: выбор своего устройства
@@ -193,7 +199,7 @@
 <tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
 <tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
 <tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
-<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
@@ -217,18 +223,23 @@
 ### adm.cl.gen_for — старая «Выдать конфиг» профиля — карточка с устройствами
 > press c:gen_for:3
 = edit #1
-👤 <a href="tg://user?id=2001">Ксюша</a> 🟢 онлайн
-
-💳 🟢 до 15.09.27 · 365 дн. · год, с 15.09
-⏸️ Дней паузы: 28 из 56
-📱 2 из 3 · 🇷🇺 вкл на всех
-📊 4,2 ГБ (↑3,5 ↓0,7)
-└ 🇷🇺 РФ-доступ: 0,6 ГБ
-  [⏱ Продлить | c:extend:3] [✏️ Изменить | c:edit:3]
-  [🇷🇺 РФ-доступ | rt:panel:3:-1:] [🔒 Заблокировать | bl:cli:menu_block:3::-1]
-  [🟢 Телефон | d:open:3]
-  [🔴 Ноутбук | d:open:4]
-  [➕ Устройство | c:add_device:3] [⬅️ Назад | m:clients]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
+<table compact striped>
+<tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
+<tr><td>Период</td><td align="right">15.09 → 15.09.27 · год · <tg-button type="callback_data" style="link" data="c:edit_period:3">изменить</tg-button></td></tr>
+<tr><td>⏸️ Дней паузы</td><td align="right">28 из 56</td></tr>
+<tr><td>📱 Устройства</td><td align="right">2 из 3 · <tg-button type="callback_data" style="link" data="c:edit_limit:3">лимит</tg-button></td></tr>
+<tr><td>📊 Трафик</td><td align="right">4,2 ГБ из ∞ · <tg-button type="callback_data" style="link" data="c:edit_traffic:3">лимит</tg-button></td></tr>
+<tr><td>🇷🇺 РФ-доступ</td><td align="right">вкл на всех · 0,6 ГБ · <tg-button type="callback_data" style="link" data="rt:panel:3:-1:">настроить</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:3">🟢 Телефон</tg-button></td><td align="right">в сети</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:4">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="c:add_device:3">➕ Устройство</tg-button><tg-button type="callback_data" data="c:edit_name:3">✏️ Имя</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:cli:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="c:delete:3">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.gen.link.client — ссылка устройства профиля
@@ -457,7 +468,7 @@
 <tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
 <tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
 <tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
-<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
@@ -525,7 +536,7 @@
 <tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
 <tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
 <tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
-<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>

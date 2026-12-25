@@ -60,11 +60,11 @@ class NoteCB(CallbackData, prefix="nt"):
 
 
 class ClientCB(CallbackData, prefix="c"):
-    """Действия над пользователем (администратор). action: open|edit (подменю «✏️
-    Изменить»)|devices|add_device|edit_name|edit_limit|edit_traffic|
-    edit_period|extend|extend_exp (из списка истекающих)|resume_pause|delete|delete_yes|
-    regen_invite|gen_for|traffic (трафик профиля по устройствам) и mig (переезд профиля) — для
-    листания страниц"""
+    """Действия над пользователем (администратор). action: open|devices|add_device|add_device_slot|
+    edit_name|edit_limit|edit_traffic|edit_period|period_keep_<шаг>|period_never_<шаг>|
+    extend (с карточки)|extend_exp (из «🟡»)|extend_main (с главной)|resume_pause|resume_pause_yes|
+    delete|delete_yes|regen_invite|ntf_<слой> (тумблер «уведомить»)|gen_for|traffic (трафик профиля по
+    устройствам) и mig (переезд профиля) — для листания страниц"""
     action: str
     client_id: int = 0
 

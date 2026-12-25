@@ -1,22 +1,21 @@
-"""invite.py — приглашение профиля у администратора: экран со ссылкой `t.me/<бот>?start=<код>` новым сообщением и
-«🔁 Новое приглашение» из карточки ждущего профиля.
+"""invite.py — приглашение профиля у администратора: выпуск кода со ссылкой `t.me/<бот>?start=<код>` и «🔁 Новое
+приглашение» карточки ждущего профиля.
 
 Код выпускает только `users.invite` — и для только что заведённого профиля, и для перевыпуска (прежний гаснет).
 Код второй раз не показать: повтор доставки нажатия получает «код уже выдан» — слова входа, карточка остаётся;
 сам бот не перевыпускает (прежний код, скорее всего, уже в чате). Всё, что нужно экрану, берётся до выпуска —
 предел трафика, конец подписки и имя бота (нет его у порта — у самого бота, ответ `getMe` aiogram держит у себя):
 отказ после выпуска потерял бы показанный один раз код, а ссылка без имени бота его бы не донесла. Ждёт ли
-профиль приглашения — решает агент (`failed{active}`), бот лишь переводит отказ в слова; карточка, с которой нажали,
-устарела (профиль уже вошёл) — после всплывашки на её месте свежая, без «🔁».
+профиль приглашения — решает агент (`failed{active}`): карточка, с которой нажали, устарела — свежая и почему.
 
-Перевыпуск гасит прежний код: два нажатия выпустили бы два, и показанный первым был бы мёртв. Поэтому нажатое
-сообщение берётся до чтений (`dialog.pressing`): второе нажатие того же сообщения — ответ устаревшей кнопки. Ответа
-на выпуск нет (нет в срок, оборвано) — вышел ли код, неизвестно: на месте нажатого — карточка, прочитанная заново, с
-итогом «⚠️ …»; её «🔁» выпустит новый.
+Перевыпуск: карточка остаётся живым меню, приглашение — под ней, прежнее приглашение чата уходит: его код погашен. Два
+нажатия выпустили бы два кода, и показанный первым был бы мёртв, поэтому нажатое сообщение берётся до чтений
+(`dialog.pressing`). Ответа на выпуск нет — вышел ли код, неизвестно: карточка, прочитанная заново, с отказом; её «🔁»
+выпустит новый.
 """
 from __future__ import annotations
 
-from typing import Any, Final
+from typing import Any
 
 from aiogram import Bot, F, Router
 from aiogram.fsm.context import FSMContext
@@ -29,18 +28,16 @@ from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Usage
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import ACTIVE, NO_PROFILE, Profile
-from awgbot.bot import dialog, errors, links, outcome, reads, screens, show
+from awgbot.bot import dialog, errors, links, outcome, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common
 from awgbot.bot.keyboards.profiles.invite import invite_menu
+from awgbot.bot.keyboards.profiles.terms import CARD
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import invite as words
-from awgbot.render.textfmt.atoms import toast_cap
-
-WORDS: Final = {**common.GONE, ACTIVE: words.ACTIVE}
 
 
 async def _name(port: Any, bot: Bot) -> str:
@@ -69,15 +66,13 @@ async def issue(link: Link, clock: Clock, port: Any, bot: Bot, p: Profile, *,
 
 async def on_regen(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                    port: Any, **data: Any) -> None:
-    """«🔁 Новое приглашение»: всплывашка, нажатое прочь, приглашение новым сообщением внизу."""
-    bot, place, pressed = show.origin(cb)
+    """«🔁 Новое приглашение»: приглашение под карточкой и всплывашка."""
+    bot, place, mid = show.origin(cb)
     n = callback_data.client_id
     ctx = dict(state=state, link=link, clock=clock, port=port)
     try:
-        async with dialog.pressing(state, pressed) as taken:
-            p = await common.profile(link, n)
-            shown = await issue(link, clock, port, bot, p, new=False)
-            taken.seal()
+        async with dialog.pressing(state, mid):
+            await show.below(bot, db, place, await issue(link, clock, port, bot, await common.profile(link, n), new=False))
     except dialog.Taken:
         await cb.answer()                   # первое нажатие ещё выпускает код: оно и скажет исход
         return
@@ -85,19 +80,13 @@ async def on_regen(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext
         unsure = errors.unsure(e)
         if unsure is not None:
             errors.note(e, unsure)
-            await outcome.done_here(cb, db, ("cl", n), data, note=errors.line(unsure), **ctx)
-            return
-        if errors.why(e) == ACTIVE:
-            await cb.answer(toast_cap(words.ACTIVE), show_alert=True)
-            fresh = await screens.render("cl", n, data, place=place, db=db, **ctx)
-            if fresh is not None:
-                await show.edit(cb, db, *fresh)
-            return
-        await errors.refused(cb, e, WORDS)
+            await outcome.done_here(cb, db, (CARD, n), data, fail=errors.said(unsure), **ctx)
+        elif errors.why(e) == ACTIVE:
+            await outcome.done_here(cb, db, (CARD, n), data, fail=words.ACTIVE, **ctx)
+        else:
+            await errors.refused(cb, e, common.GONE)
         return
     await cb.answer(words.REISSUED)
-    await show.drop_message(cb, db)
-    await show.send_issued(bot, db, place, *shown)
 
 
 def make_router() -> Router:

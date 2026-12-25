@@ -43,7 +43,7 @@ CASES = (
     _shot("adm.cl.block.notify_off", f"bl:cli:menu_block:{KS}:silent:0", WP.carried_late),
     _shot("adm.cl.block.do", f"bl:cli:block:{KS}:notified:0", WP.carried_late, OPEN),
     _shot("adm.cl.block.silent", f"bl:cli:block:{KS}:silent:-1", WP.carried_late, OPEN),
-    _shot("adm.cl.block.cancel", f"bl:cli:cancel:{KS}::-1", WP.carried_late),
+    _shot("adm.cl.block.cancel", f"x:cl:{KS}", WP.carried_late, OPEN),
     _shot("adm.cl.unblock.reasons", f"bl:cli:menu_unblock:{KS}::-1", ks_blocked_twice),
     _shot("adm.cl.unblock.one", f"bl:cli:menu_unblock:{KS}::-1", WP.ks_blocked_carried),
 )

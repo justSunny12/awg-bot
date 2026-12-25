@@ -8,6 +8,7 @@ from awgbot.bot.callbacks import ClientCB, Menu
 from awgbot.bot.keyboards import common
 from awgbot.render.panel import admin as admin_words
 from awgbot.render.profiles import roster as words
+from awgbot.render.profiles import terms
 
 # имя списка — одно у входа, листания и памяти страниц
 Which = Literal["clients", "online", "expiring"]
@@ -29,7 +30,7 @@ def door(profile: int, label: str, *, admin: bool = False) -> str:
 
 def extend(profile: int) -> str:
     """«продлить» из «🟡»: «Отмена» и итог — туда же."""
-    return ui.word(words.EXTEND, ClientCB(action="extend_exp", client_id=profile))
+    return ui.word(terms.EXTEND, ClientCB(action="extend_exp", client_id=profile))
 
 
 def turns(which: Which, cur: int, total: int) -> str:

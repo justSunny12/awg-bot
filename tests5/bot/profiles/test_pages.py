@@ -24,7 +24,6 @@ from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
 from awgbot.bot import paging, reads, routers
 from awgbot.bot.callbacks import BlockCB, Menu
-from awgbot.bot.handlers.admin.profiles import common
 from awgbot.proto.types import Moment, Page
 from awgbot.render.profiles import card as card_words
 from awgbot.render.profiles import roster as words
@@ -139,11 +138,6 @@ async def test_the_pager_of_the_profiles_turns_the_page_the_list_draws(sockdir, 
         assert len(first) == len(second) == paging.ROWS and not set(first) & set(second)
 
 
-def _buttons(block: str) -> list[str]:
-    return [cell.rsplit(" | ", 1)[1] for line in block.splitlines() if line.startswith("  [")
-            for cell in line.strip()[1:-1].split("] [")]
-
-
 @pytest.mark.parametrize("reason", get_args(ManualProfile))
 async def test_every_manual_reason_on_the_profile_is_the_unblock_button_and_the_block_line(reason, tmp_path,
                                                                                          monkeypatch, sockdir):
@@ -154,6 +148,7 @@ async def test_every_manual_reason_on_the_profile_is_the_unblock_button_and_the_
     shot = Shot("adm.cl", "admin", (press(f"c:open:{WP.KS}"),), world, me=ADMIN, ready=(start(""),))
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         block = await take(shot, s)
-    assert BlockCB(target="cli", action="menu_unblock", ref=WP.KS).pack() in _buttons(block)
-    line = card_words.manual_line(frozenset({reason}), common.MANUAL)
+    # кнопки карточки — в её тексте
+    assert f'data="{BlockCB(target="cli", action="menu_unblock", ref=WP.KS).pack()}"' in block
+    line = card_words.closed_line(frozenset({reason}))
     assert line and line in block

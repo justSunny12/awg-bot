@@ -1,12 +1,12 @@
-"""Экран после удавшегося действия в разделе профилей — над подставным агентом: блокировка и снятие, оба пресета —
-«на месте»; продление (из карточки и из «Истекают»), снятие паузы, удаление — «след и новым». Цель не собралась
-(профиль пропал в ту же секунду, отказ чтения) — главная, исход сказан; не собралась и главная — остаётся только
-исход, кнопок исполненного действия нет; у исхода только всплывашкой след на месте нажатого — её слова. Итог пресета
-на главной называет профиль, на экране правки — прежний. Занятые места для итога пресета читаются до действия, после
-действия агент не читается; удаление устройств не читает вовсе — имена оставшихся называет ответ агента.
+"""Экран после удавшегося действия в разделе профилей — над подставным агентом: блокировка и снятие, оба пресета,
+продление, снятие паузы — итог на свежей карточке на месте нажатого, всплывашкой; удаление — список профилей. Цель не
+собралась (профиль пропал в ту же секунду, отказ чтения) — главная, исход сказан; не собралась и главная — остаётся
+только исход: след словами всплывашки без кнопок, а у действий без следа — погасшее меню. Нового меню ниже нет ни у
+одного. Частичное удаление — окно со словами о том, что осталось, на свежей карточке, вопрос закрыт; имена оставшихся
+— из ответа агента, устройства не читаются ни до, ни после.
 
 Цена ошибки: действие выполнено, а человек видит «Профиль не найден» или внутреннюю ошибку и повторяет его; кнопка
-исполненного действия остаётся под следом.
+исполненного действия остаётся под следом; в чате два меню; частично удалённый профиль выглядит удалённым.
 """
 from __future__ import annotations
 
@@ -15,38 +15,39 @@ from typing import Any
 import pytest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.blocks.model import Blocked
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import Device, Seat
+from awgbot.agent.devices.model import Device
 from awgbot.agent.people import api as people_api
 from awgbot.agent.people.model import Kept, Removed
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Credit, Extended, Resumed
 from awgbot.agent.traffic import api as traffic_api
-from awgbot.agent.traffic.model import Flow, LimitSet, Usage
+from awgbot.agent.traffic.model import LimitSet
 from awgbot.agent.users import api as users_api
-from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import dialog, links, routers
+from awgbot.bot import dialog, routers
 from awgbot.bot.callbacks import BlockCB, ClientCB, PeriodCB, PresetCB
 from awgbot.bot.handlers import home
-from awgbot.bot.handlers.admin.profiles import block, card, delete, edit, expiring, extend, listing, resume
+from awgbot.bot.handlers.admin.profiles import block, delete, listing, resume
+from awgbot.bot.keyboards.profiles import edit as edit_kb
 from awgbot.bot.keyboards.profiles import extend as extend_kb
+from awgbot.bot.place import Place
+from awgbot.bot.store import nav
 from awgbot.proto.types import Bytes, Moment, Page
-from awgbot.render.profiles import edit as edit_words
-from awgbot.render.textfmt.base import profile_link
+from awgbot.render.profiles import delete as delete_words
+from awgbot.render.textfmt.atoms import toast_cap
+from awgbot.render.textfmt import rich
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
+from tests5.bot.profiles import _card
 from tests5.kit.tg import ok
 
-UID, MID, P = 7, 500, 3
-END = Moment("2027-09-15T12:00:00+05:00")
-PROFILE = Profile(id=P, name="A", kind="owner", service=False, admin=False, state="active", participant=P,
-                  device_limit=3, created_at="2026-09-01T12:00:00+05:00")
-NIL = Flow(rx=Bytes(0), tx=Bytes(0))
-USAGE = Usage(profile=P, limit=Bytes(0), bonus=Bytes(0), bonus_granted=False, month=NIL, period=NIL, rf_month=NIL,
-              resets_at=Moment("2027-10-01T00:00:00+05:00"))
+UID, MID, P = 7, 500, _card.P
+END = _card.END
+PROFILE = _card.PROFILE
 MARKUP = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="x", callback_data="x:x")]])
+MAIN = rich.para("main")
+LIST = rich.para("list")
 
 
 def _narrow(api: type, *names: str) -> type:
@@ -54,178 +55,110 @@ def _narrow(api: type, *names: str) -> type:
 
 
 class Screens:
-    """Сборщики целей и главной — заглушками: `fail` — цели, которые не собираются (отказ чтения), `main` —
-    собирается ли главная; что собрали — по порядку."""
+    """Цели и главная — заглушками: карточка (`cards`), список профилей и главная; `fail` — цели, которые не
+    собираются, `main` — собирается ли главная; что собрали — по порядку."""
 
-    def __init__(self) -> None:
+    def __init__(self, cards: _card.Cards) -> None:
+        self.cards = cards
         self.fail: set[str] = set()
         self.main = True
         self.built: list[str] = []
 
-    def target(self, name: str, error: BaseException | None = None) -> Any:
-        async def build(*_: Any, **__: Any) -> Any:
-            if name in self.fail:
-                raise error or RuntimeError(name)
-            self.built.append(name)
-            return name, MARKUP
-        return build
-
 
 @pytest.fixture
 def screens(monkeypatch) -> Screens:
-    got = Screens()
-    from awgbot.proto.errors import RemoteError
-    gone = RemoteError("failed", {"why": NO_PROFILE})
-    monkeypatch.setattr(card, "parts", got.target("card", gone))
-    monkeypatch.setattr(edit, "parts", got.target("edit", gone))
-    monkeypatch.setattr(listing, "parts", got.target("list"))
-    monkeypatch.setattr(expiring, "parts", got.target("expiring"))
+    got = Screens(_card.install(monkeypatch))
+
+    async def listed(*_: Any, **__: Any) -> Any:
+        if "list" in got.fail:
+            raise RuntimeError("list")
+        got.built.append("list")
+        return LIST, MARKUP
 
     async def main(**_: Any) -> Any:
         if not got.main:
             return None
         got.built.append("main")
-        return "main", MARKUP
+        return MAIN, MARKUP
+    monkeypatch.setattr(listing, "parts", listed)
     monkeypatch.setattr(home, "MAINS", {"admin": main})
     return got
 
 
-async def _section(s) -> Any:
+async def _section(s) -> dict[str, Any]:
     users = s.agent.module("users", _narrow(users_api.Api, "get", "limit_put"))
     users.answer("get", PROFILE).answer("limit_put", PROFILE)
-    s.agent.module("people", _narrow(people_api.Api, "block", "unblock", "remove")).answer(
-        "block", Blocked(reasons=["admin_notified"], changed=True)).answer(
+    people = s.agent.module("people", _narrow(people_api.Api, "block", "unblock", "remove"))
+    people.answer("block", Blocked(reasons=["admin_notified"], changed=True)).answer(
         "unblock", Blocked(reasons=[], changed=True)).answer("remove", Removed(done=True, kept=[], gone=[]))
-    s.agent.module("blocks", _narrow(blocks_api.Api, "profile"))
     s.agent.module("subscription", _narrow(subscription_api.Api, "resume", "extend")).answer(
         "resume", Resumed(profile=P, days=0, end=END)).answer(
         "extend", Extended(end=END, credit=Credit(kind="month", before=0, after=0, cap=0, reason="none")))
-    s.agent.module("devices", _narrow(devices_api.Api, "seats", "list")).answer(
-        "seats", Seat(profile=P, used=1, limit=3, free=True)).answer("list", Page(items=()))
-    s.agent.module("traffic", _narrow(traffic_api.Api, "month", "limit_profile_put")).answer(
-        "month", USAGE).answer("limit_profile_put", LimitSet(limit=Bytes(0), opened=False))
+    devices = s.agent.module("devices", _narrow(devices_api.Api, "list")).answer("list", Page(items=()))
+    s.agent.module("traffic", _narrow(traffic_api.Api, "limit_profile_put")).answer(
+        "limit_profile_put", LimitSet(limit=Bytes(0), opened=False))
     s.tg.on("editMessageText", ok(True))
+    await s.db.run(nav.touch, Place(UID), MID)
     old = s.link.held()
     await s.agent.stop()
     await s.agent.start()
     await until(lambda: s.link.held() not in (None, old))
-    return users
+    return {"people": people, "devices": devices}
 
 
-async def _press(s, dp, data: str) -> None:
-    """Кнопка действия экрана-диалога нажимается в живом диалоге: экран открыт (метка диалога — как у открытия)."""
-    if data in OPENED:
-        await dialog.opened(dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID), OPENED[data], P)
+# кнопка действия → слой, который её показал
+ACTS = {"block": (BlockCB(target="cli", action="block", ref=P, kind="notified", days=0).pack(), block.BLOCK),
+        "unblock": (BlockCB(target="cli", action="unblock", ref=P, kind="all").pack(), block.UNBLOCK),
+        "devs": (PresetCB(kind=edit_kb.DEVICES, ref=P, val=5).pack(), edit_kb.DEVICES),
+        "traffic": (PresetCB(kind=edit_kb.TRAFFIC, ref=P, val=50).pack(), edit_kb.TRAFFIC),
+        "extend": (PeriodCB(kind="month", ctx=extend_kb.EXTEND, ref=P, keep=1).pack(), extend_kb.EXTEND),
+        "resume": (ClientCB(action="resume_pause_yes", client_id=P).pack(), resume.LIFT),
+        "delete": (ClientCB(action="delete_yes", client_id=P).pack(), delete.DELETE)}
+TARGET = {name: "list" if name == "delete" else "card" for name in ACTS}
+TRACED = frozenset({"block", "unblock", "devs", "traffic", "resume"})      # не собралось ничего — след словами итога
+
+
+def _dp(s) -> Any:
+    return routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db, show_main=s._show_main, gate=s.gate)
+
+
+async def _press(s, dp, name: str) -> None:
+    data, kind = ACTS[name]
+    await dialog.opened(dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID), kind, P)
     await dp.feed_update(s.bot, s.presses(UID, data, mid=MID))
-
-
-HERE = {"block": BlockCB(target="cli", action="block", ref=P, kind="notified", days=0).pack(),
-        "unblock": BlockCB(target="cli", action="unblock", ref=P, kind="all").pack(),
-        "devs": PresetCB(kind="cli_devs", ref=P, val=5).pack(),
-        "traffic": PresetCB(kind="cli_traffic", ref=P, val=50).pack()}
-TARGET = {"block": "card", "unblock": "card", "devs": "edit", "traffic": "edit"}
-ANEW = {"extend": PeriodCB(kind="month", ctx=extend_kb.EXTEND, ref=P, keep=1).pack(),
-        "resume": ClientCB(action="resume_pause_yes", client_id=P).pack(),
-        "delete": ClientCB(action="delete_yes", client_id=P).pack()}
-ANEW_TARGET = {"extend": "card", "resume": "card", "delete": "list"}
-OPENED = {HERE["devs"]: edit.DEVS, HERE["traffic"]: edit.TRAFFIC, ANEW["extend"]: extend_kb.EXTEND,
-          ANEW["resume"]: resume.LIFT, HERE["block"]: block.BLOCK, HERE["unblock"]: block.UNBLOCK,
-          ANEW["delete"]: delete.DELETE}
 
 
 def _calls(s, name: str) -> list[Any]:
     return [m for m in s.tg.sent if m.__api_method__ == name]
 
 
-@pytest.mark.parametrize("place", list(HERE))
+@pytest.mark.parametrize("place", list(ACTS))
 @pytest.mark.parametrize("built", ["target", "main", "nothing"])
 async def test_in_place_the_target_then_the_main_then_only_the_outcome(sockdir, screens, place, built):
     async with entry(sockdir) as s:
         await _section(s)
         if built != "target":
             screens.fail.add(TARGET[place])
+            screens.cards.always = _card.GONE                # профиль пропал в ту же секунду
         screens.main = built != "nothing"
-        await _press(s, routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db,
-                                                show_main=s._show_main, gate=s.gate), HERE[place])
-        edits = _calls(s, "editMessageText")
+        await _press(s, _dp(s), place)
         answers = _calls(s, "answerCallbackQuery")
-        assert len(answers) == 1 and not answers[0].show_alert
-        said = answers[0].text if place in ("block", "unblock") else None
-        assert said or place in ("devs", "traffic")
-        if built == "nothing":
-            # кнопок исполненного действия нет: нажатое гаснет, итог строкой — следом без кнопок
-            gone = edits + _calls(s, "editMessageReplyMarkup")
-            assert len(gone) == 1 and gone[0].reply_markup is None
-            assert len(edits) == 1
+        assert len(answers) == 1 and not answers[0].show_alert and answers[0].text, "исход не сказан всплывашкой"
+        assert not [m for m in s.tg.sent if m.__api_method__.startswith("send")], "новое меню ниже"
+        shown = _card.bodies(s)
+        if built == "target":
+            want = LIST if place == "delete" else _card.TEXT
+            assert shown == [want] and (screens.built == ["list"] if place == "delete" else screens.cards.shown == [P])
+        elif built == "main":
+            assert shown == [MAIN] and screens.built == ["main"]
+        elif place in TRACED:
+            # кнопок исполненного действия нет: след словами итога без кнопок
+            assert len(shown) == 1 and shown[0] not in (_card.TEXT, MAIN) and _calls(s, "editMessageText")[0].reply_markup is None
         else:
-            assert screens.built == [TARGET[place] if built == "target" else "main"]
-            assert len(edits) == 1 and edits[0].text.endswith(screens.built[0])
-            assert (edits[0].text != screens.built[0]) is (place in ("devs", "traffic"))     # итог первой строкой
+            # следа нет — меню гаснет: без кнопок, а не с кнопками исполненного действия
+            gone = _calls(s, "editMessageText") + _calls(s, "editMessageReplyMarkup")
+            assert gone and all(m.reply_markup is None for m in gone) and MAIN not in shown
         assert s.tg.names()[-1] == "answerCallbackQuery"
-
-
-@pytest.mark.parametrize("place", list(ANEW))
-@pytest.mark.parametrize("built", ["target", "main", "nothing"])
-async def test_new_the_target_then_the_main_then_only_the_outcome(sockdir, screens, place, built):
-    async with entry(sockdir) as s:
-        await _section(s)
-        if built != "target":
-            screens.fail.add(ANEW_TARGET[place])
-        screens.main = built != "nothing"
-        await _press(s, routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db,
-                                                show_main=s._show_main, gate=s.gate), ANEW[place])
-        answers = _calls(s, "answerCallbackQuery")
-        assert len(answers) == 1 and not answers[0].show_alert
-        assert answers[0].text
-        # следа нет: нажатое уведомление остаётся, без кнопок исполненного действия
-        dims = _calls(s, "editMessageReplyMarkup")
-        assert _calls(s, "editMessageText") == [] and len(dims) == 1 and dims[0].reply_markup is None
-        sent = _calls(s, "sendMessage")
-        if built == "nothing":
-            assert sent == []
-        else:
-            want = ANEW_TARGET[place] if built == "target" else "main"
-            assert [m.text for m in sent] == [want]
-
-
-async def test_a_profile_gone_in_the_same_second_after_the_lift_is_the_main(sockdir, screens):
-    """Карточку после снятия паузы собирает вид `cl`: профиля уже нет — вид отдаёт главную."""
-    async with entry(sockdir) as s:
-        users = await _section(s)
-        users.reset("get").answer("get", PROFILE).refuse("get", "failed", {"why": NO_PROFILE})
-        await _press(s, routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db,
-                                                show_main=s._show_main, gate=s.gate), ANEW["resume"])
-        assert [m.text for m in _calls(s, "sendMessage")] == ["main"] and screens.built == ["main"]
-        assert _calls(s, "editMessageText") == [] and _calls(s, "editMessageReplyMarkup")[0].reply_markup is None
-
-
-async def test_from_expiring_the_list_first_and_without_it_the_card(sockdir, screens, monkeypatch):
-    """Список пуст — его сборщик говорит «экрана нет», цель — карточка; отказ чтения списка — главная, как у любой
-    цели."""
-    async def empty(*_: Any, **__: Any) -> None:
-        return None
-
-    async with entry(sockdir) as s:
-        await _section(s)
-        dp = routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db, show_main=s._show_main,
-                                     gate=s.gate)
-        dialog = dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID)
-        for _ in range(3):
-            await dialog.update_data({extend.RETURN_TO: extend.EXPIRING})
-            await _press(s, dp, ANEW["extend"])
-            if screens.fail:
-                monkeypatch.setattr(expiring, "parts", empty)
-            screens.fail.add("expiring")
-        assert [m.text for m in _calls(s, "sendMessage")] == ["expiring", "main", "card"]
-
-
-async def test_the_seats_of_the_outcome_are_read_before_the_action(sockdir, screens):
-    async with entry(sockdir) as s:
-        await _section(s)
-        await _press(s, routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db,
-                                                show_main=s._show_main, gate=s.gate), HERE["devs"])
-        ops = [op for op, _ in s.agent.actors if op in ("devices.seats", "users.limit_put")]
-        assert ops == ["devices.seats", "users.limit_put"]
 
 
 def _device(n: int, name: str) -> Device:
@@ -234,83 +167,33 @@ def _device(n: int, name: str) -> Device:
                   created_at=Moment("2026-09-01T12:00:00+05:00"))
 
 
-@pytest.mark.parametrize("place", ["block", "unblock"])
-async def test_a_lock_with_nothing_built_leaves_the_toast_words_as_a_trace(sockdir, screens, place):
-    """Не собрались ни карточка, ни главная: на месте нажатого — след словами всплывашки без кнопок, а не погасшее
-    сообщение со старым состоянием."""
+async def test_a_partial_delete_is_the_window_on_a_fresh_card_with_the_kept_from_the_answer(sockdir, screens):
+    """Имена оставшихся — из ответа `people.remove` и в его порядке: устройства не читаются ни до действия, ни после.
+    Список устройств здесь подложен с другими именами — прочти его бот, в окне было бы не то. Вопрос закрыт: повтор
+    — устаревшая кнопка."""
     async with entry(sockdir) as s:
-        await _section(s)
-        screens.fail.add("card")
-        screens.main = False
-        await _press(s, routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db,
-                                                show_main=s._show_main, gate=s.gate), HERE[place])
-        said = _calls(s, "answerCallbackQuery")[0].text
-        edits = _calls(s, "editMessageText")
-        assert said and [(m.text, m.reply_markup) for m in edits] == [(said, None)]
-        assert _calls(s, "editMessageReplyMarkup") == []
-
-
-@pytest.mark.parametrize("place", ["devs", "traffic"])
-@pytest.mark.parametrize("built", ["target", "main", "nothing"])
-async def test_a_preset_outcome_names_the_profile_only_away_from_the_edit_screen(sockdir, screens, place, built):
-    """Экран правки называет профиль шапкой — итог на нём прежний; на главной и в следе итог сам называет профиль
-    ссылкой на его карточку."""
-    async with entry(sockdir) as s:
-        await _section(s)
-        if built != "target":
-            screens.fail.add("edit")
-        screens.main = built != "nothing"
-        await _press(s, routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db,
-                                                show_main=s._show_main, gate=s.gate), HERE[place])
-        who = profile_link(PROFILE.name, P, links.bot_name(s.port), admin=False)
-        plain = (edit_words.devs_limit_note(3, 3, 1) if place == "devs"
-                 else edit_words.traffic_limit_note(0, 50 * 1024 ** 3))
-        named = (edit_words.devs_limit_note(3, 3, 1, who) if place == "devs"
-                 else edit_words.traffic_limit_note(0, 50 * 1024 ** 3, who))
-        assert "cl-" in who and who in named and who not in plain
-        first = _calls(s, "editMessageText")[0].text.split("\n")[0]
-        assert first == (plain if built == "target" else named)
-
-
-async def test_a_partial_delete_names_the_kept_devices_from_the_answer(sockdir, screens):
-    """Имена оставшихся — из ответа `people.remove`: устройства не читаются ни до действия, ни после. Список
-    устройств здесь подложен с другими именами — прочти его бот, на экране было бы не то."""
-    async with entry(sockdir) as s:
-        await _section(s)
-        fakes = {name: found for name, _, found in s.agent._modules}
+        fakes = await _section(s)
         fakes["devices"].reset("list").answer("list", Page(items=(_device(1, "listed-one"), _device(2, "gone-two"))))
-        fakes["people"].reset("remove").answer("remove", Removed(done=False, kept=[Kept(device=1, name="keep-one")],
-                                                                 gone=[]))
-        await _press(s, routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db,
-                                                show_main=s._show_main, gate=s.gate), ANEW["delete"])
+        kept = [Kept(device=2, name="zeta-two"), Kept(device=1, name="alpha-one")]
+        fakes["people"].reset("remove").answer("remove", Removed(done=False, kept=kept, gone=[]))
+        dp = _dp(s)
+        await dialog.opened(dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID), delete.DELETE, P)
+        await dp.feed_update(s.bot, s.presses(UID, ACTS["delete"][0], mid=MID))
         ops = [op for op, _ in s.agent.actors]
         assert "people.remove" in ops and "devices.list" not in ops
-        assert ops[ops.index("people.remove") + 1:] == []
-        edits = _calls(s, "editMessageText")
-        assert len(edits) == 1 and "keep-one" in edits[0].text
-        assert "listed-one" not in edits[0].text and "gone-two" not in edits[0].text
-        assert edits[0].reply_markup is not None and _calls(s, "answerCallbackQuery")[0].show_alert
-
-
-async def test_a_partial_delete_keeps_the_order_of_the_answer(sockdir, screens):
-    """Порядок оставшихся — свойство ответа (по номерам): бот выводит имена как пришли, сам не сортирует."""
-    async with entry(sockdir) as s:
-        await _section(s)
-        fakes = {name: found for name, _, found in s.agent._modules}
-        kept = [Kept(device=1, name="zeta-one"), Kept(device=2, name="alpha-two")]
-        fakes["people"].reset("remove").answer("remove", Removed(done=False, kept=kept, gone=[]))
-        await _press(s, routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db,
-                                                show_main=s._show_main, gate=s.gate), ANEW["delete"])
-        text = _calls(s, "editMessageText")[0].text
-        assert 0 <= text.index("zeta-one") < text.index("alpha-two")
+        answers = _calls(s, "answerCallbackQuery")
+        assert [(a.text, a.show_alert) for a in answers] == [
+            (toast_cap(delete_words.kept("", ["zeta-two", "alpha-one"])), True)]
+        assert _card.bodies(s) == [_card.TEXT] and screens.cards.shown == [P] and screens.built == []
+        data = await dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID).get_data()
+        assert dialog.KEY not in data or not str(data[dialog.KEY]).startswith(delete.DELETE), "вопрос удаления жив"
 
 
 async def test_a_whole_delete_reads_no_devices(sockdir, screens):
     """Удачное удаление называет только профиль и число снятых: устройства не читаются вовсе."""
     async with entry(sockdir) as s:
         await _section(s)
-        await _press(s, routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db,
-                                                show_main=s._show_main, gate=s.gate), ANEW["delete"])
+        await _press(s, _dp(s), "delete")
         ops = [op for op, _ in s.agent.actors]
-        assert "devices.list" not in ops and ops[-2:] == ["users.get", "people.remove"]
-        assert [m.text for m in _calls(s, "sendMessage")] == ["list"]
+        assert "devices.list" not in ops and ops[-1:] == ["people.remove"]
+        assert screens.built == ["list"]

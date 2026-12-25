@@ -1,7 +1,8 @@
-"""Снятие паузы администратором: кнопка карточки есть у приостановки со сроком и нет у приостановки «до снятия»
-(стенд над собранной ролью); над подставным агентом — паузы нет до подтверждения или отказ `not_paused` самого
-снятия — всплывашка «не на паузе» без действия; «уведомить» уходит аргументом из тумблера, действие одно — от
-администратора чата.
+"""Снятие паузы администратором: слово «снять» на карточке есть у приостановки со сроком и нет у приостановки «до
+снятия» (стенд над собранной ролью); над подставным агентом — вопрос слоем над карточкой; паузы нет до вопроса — окно
+«не на паузе» и свежая карточка без действия; отказ `not_paused` самого снятия — окно на свежей карточке, слой закрыт;
+«уведомить» уходит аргументом из тумблера и снова включён на новом слое, действие одно — от администратора чата;
+итог — всплывашкой на карточке, нового меню нет.
 
 Цена ошибки: пауза снимается молча вопреки тумблеру или не тому профилю; старая кнопка при снятой паузе
 показывает подтверждение и зовёт снятие ещё раз.
@@ -16,16 +17,18 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import NOT_PAUSED, GraceState, Pause, Resumed, Sub
-from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
 from awgbot.bot import routers
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers import home
+from awgbot.bot.place import Place
+from awgbot.bot.store import nav
 from awgbot.bot.handlers.admin.profiles import notify
 from awgbot.proto.types import Moment
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
+from tests5.bot.profiles import _card
 from tests5.bot.screens.kit import world_people as P
 from tests5.bot.screens.kit import world_profiles as WP
 from tests5.bot.screens.kit.shots import Shot, press, stand, start, take
@@ -48,12 +51,18 @@ def _narrow(api: type, *names: str) -> type:
     return type(api.__name__, (), {"__module__": api.__module__, **{n: api.__dict__[n] for n in names}})
 
 
-async def _section(s, got: Sub = PAUSED) -> Any:
-    """Подставной агент снятия паузы: чтения профиля и подписки, само снятие."""
-    s.agent.module("users", _narrow(users_api.Api, "get")).answer("get", PROFILE)
-    sub = s.agent.module("subscription", _narrow(subscription_api.Api, "get", "resume"))
-    sub.answer("get", got).answer("resume", Resumed(profile=P_ID, days=0, end=END))
+@pytest.fixture
+def cards(monkeypatch) -> _card.Cards:
+    return _card.install(monkeypatch)
+
+
+async def _section(s, cards: _card.Cards, got: Sub = PAUSED) -> Any:
+    """Подставной агент снятия паузы: само снятие; карточка — заглушкой с подпиской `got`."""
+    cards.seen = replace(_card.SEEN, sub=got)
+    sub = s.agent.module("subscription", _narrow(subscription_api.Api, "resume"))
+    sub.answer("resume", Resumed(profile=P_ID, days=0, end=END))
     s.tg.on("editMessageText", ok(True))
+    await s.db.run(nav.touch, Place(UID), MID)          # нажатое — живое меню: слой ложится на его место
     old = s.link.held()
     await s.agent.stop()
     await s.agent.start()
@@ -81,9 +90,9 @@ def _alerts(s) -> list[str]:
     return [m.text for m in s.tg.sent if m.__api_method__ == "answerCallbackQuery" and m.show_alert]
 
 
-async def test_the_lift_takes_notify_from_the_toggle_in_one_action_of_the_chat_admin(sockdir):
+async def test_the_lift_takes_notify_from_the_toggle_in_one_action_of_the_chat_admin(sockdir, cards):
     async with entry(sockdir) as s:
-        sub = await _section(s)
+        sub = await _section(s, cards)
         dp = _dp(s)
         await _press(s, dp, "resume_pause")
         await _press(s, dp, "ntf_resume")
@@ -91,11 +100,14 @@ async def test_the_lift_takes_notify_from_the_toggle_in_one_action_of_the_chat_a
         assert sub.calls_of("resume") == [{"profile": P_ID, "notify": False}]
         assert [a for op, a in s.agent.actors if op == "subscription.resume"] == [ME]
         assert len(s.agent.keys) == 1
+        answers = [m for m in s.tg.sent if m.__api_method__ == "answerCallbackQuery"]
+        assert answers[-1].text and not answers[-1].show_alert, "итог снятия — не всплывашкой"
+        assert not [m for m in s.tg.sent if m.__api_method__.startswith("send")], "итог — новым меню"
 
 
-async def test_the_toggle_is_back_on_when_the_confirmation_opens_again(sockdir):
+async def test_the_toggle_is_back_on_when_the_confirmation_opens_again(sockdir, cards):
     async with entry(sockdir) as s:
-        sub = await _section(s)
+        sub = await _section(s, cards)
         dp = _dp(s)
         await _press(s, dp, "resume_pause")
         await _press(s, dp, "ntf_resume")
@@ -104,17 +116,18 @@ async def test_the_toggle_is_back_on_when_the_confirmation_opens_again(sockdir):
         assert [c["notify"] for c in sub.calls_of("resume")] == [True]
 
 
-async def test_no_pause_before_the_confirmation_is_the_toast_and_no_action(sockdir):
+async def test_no_pause_before_the_question_is_the_window_on_a_fresh_card_and_no_action(sockdir, cards):
     async with entry(sockdir) as s:
-        sub = await _section(s, SUB)
+        sub = await _section(s, cards, SUB)
         await _press(s, _dp(s), "resume_pause")
         assert _alerts(s) == [toast_cap(Toast.not_paused)]
-        assert sub.calls_of("resume") == []
+        assert sub.calls_of("resume") == [] and cards.shown == [P_ID]
+        assert _card.bodies(s) == [_card.TEXT], "вместо свежей карточки — вопрос"
 
 
-async def test_a_refused_lift_not_paused_is_the_toast_and_the_dialog_is_closed(sockdir):
+async def test_a_refused_lift_not_paused_is_the_toast_and_the_dialog_is_closed(sockdir, cards):
     async with entry(sockdir) as s:
-        sub = await _section(s)
+        sub = await _section(s, cards)
         sub.reset("resume").refuse("resume", "failed", {"why": NOT_PAUSED})
         dp = _dp(s)
         await _press(s, dp, "resume_pause")
@@ -123,13 +136,14 @@ async def test_a_refused_lift_not_paused_is_the_toast_and_the_dialog_is_closed(s
         assert _alerts(s) == [toast_cap(Toast.not_paused)]
         ctx = dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID)
         assert await ctx.get_data() == {}
+        assert _card.bodies(s) == [_card.TEXT], "отказ не на свежей карточке"
 
 
 @pytest.mark.parametrize("refusal", ["busy", "timeout"])
-async def test_a_refused_lift_keeps_the_toggle_and_the_repeat_goes_with_it(sockdir, refusal):
+async def test_a_refused_lift_keeps_the_toggle_and_the_repeat_goes_with_it(sockdir, cards, refusal):
     """Отказ снятия оставляет подтверждение на месте — и тумблер в диалоге тем, что на экране."""
     async with entry(sockdir) as s:
-        sub = await _section(s)
+        sub = await _section(s, cards)
         sub.reset("resume").refuse("resume", refusal, {}).answer("resume", Resumed(profile=P_ID, days=0, end=END))
         dp = _dp(s)
         await _press(s, dp, "resume_pause")
@@ -140,11 +154,6 @@ async def test_a_refused_lift_keeps_the_toggle_and_the_repeat_goes_with_it(sockd
         await _press(s, dp, "resume_pause_yes")
         assert [c["notify"] for c in sub.calls_of("resume")] == [False, False]
         assert await ctx.get_data() == {}
-
-
-def _buttons(block: str) -> list[str]:
-    return [cell.rsplit(" | ", 1)[1] for line in block.splitlines() if line.startswith("  [")
-            for cell in line.strip()[1:-1].split("] [")]
 
 
 @pytest.mark.parametrize("days,offered", [(0, False), (7, True)])
@@ -159,4 +168,4 @@ async def test_the_card_offers_the_lift_of_an_admin_pause_only_with_a_term(days,
     shot = Shot("adm.cl", "admin", (press(f"c:open:{WP.KS}"),), world, me=ADMIN, ready=(start(""),))
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         block = await take(shot, s)
-    assert (f"c:resume_pause:{WP.KS}" in _buttons(block)) is offered
+    assert (f'data="c:resume_pause:{WP.KS}"' in block) is offered

@@ -1,102 +1,52 @@
-"""delete.py — слова удаления профиля у администратора: подтверждение с последствиями, всплывашка удаления, частичное
-удаление; подписи кнопок.
-
-Перечни держателей переданного и оставшихся устройств предела числом не имеют: показываются все, сколько влезает
-в сообщение (`TEXT_MAX` видимых знаков в единицах UTF-16, как считает Telegram: эмодзи — две), остальное —
-«и ещё N». Иначе у профиля с сотнями устройств экран не дошёл бы вовсе.
-"""
+"""delete.py — слова удаления профиля у администратора: вопрос слоем с последствиями, всплывашка удаления и отказ, когда
+AWG снял не всё. Имена экранируются здесь; во всплывашках разметки нет."""
 from __future__ import annotations
 
-from typing import Final, Sequence
+from collections.abc import Sequence
+from typing import Final
 
-from awgbot.render.events import plain
-from awgbot.render.textfmt import TEXT_MAX, _u16
-from awgbot.render.textfmt.base import _e, tg_link
+from awgbot.render import person
+from awgbot.render.person import Person
+from awgbot.render.textfmt import rich
+from awgbot.render.textfmt.base import _e
 from awgbot.render.units import plural_ru
 
 DELETE_DO: Final = "🗑 Удалить"
-RETRY: Final = "🔁 Повторить"
 ADMIN_UNDELETABLE: Final = "Профиль администратора нельзя удалить"
-DELETE_PARTIAL_TOAST: Final = "AWG не ответил — профиль не удалён"
-
-# переданное устройство: (имя держателя, номер его аккаунта Telegram — 0, если нет, короткое имя, имя устройства)
-Lent = tuple[str, int, str, str]
+LENT_MAX: Final = 5                     # строк о переданных; больше — на одну меньше и счёт остальных
 
 
-def _more(n: int) -> str:
-    return f"и ещё {n}"
+def _with(n: int) -> str:
+    return f"{n} {plural_ru(n, 'устройством', 'устройствами', 'устройствами')}"
 
 
-def _size(lines: Sequence[str]) -> int:
-    return _width("\n".join(lines))
-
-
-def _width(marked: str) -> int:
-    return _u16(plain(marked))
-
-
-def delete_ask(name: str, n_devices: int, lent: Sequence[Lent], *, limit: int = TEXT_MAX) -> str:
-    """«🗑 Удалить профиль Ксюша?» и последствия: ссылки устройств и держатели переданных."""
-    lines = [f"🗑 Удалить профиль {_e(name)}?"]
+def ask(name: str, n_devices: int, lent: Sequence[tuple[Person, str]]) -> str:
+    """«🗑 Удалить профиль Ксюша?»: чьи ссылки перестанут работать и кто потеряет переданное ((держатель, устройство))."""
+    lines = [f"🗑 <b>Удалить профиль {_e(name)}?</b>"]
     if n_devices:
-        word = plural_ru(n_devices, "устройством", "устройствами", "устройствами")
         them = "его ссылка перестанет" if n_devices == 1 else "их ссылки перестанут"
-        lines.append(f"Вместе с {n_devices} {word} — {them} работать" + (";" if lent else ""))
-    for i, (holder, tg_id, handle, device) in enumerate(lent):
-        line = f"профиль {tg_link(holder, tg_id, handle)} потеряет доступ к переданному устройству «{_e(device)}»"
-        rest = len(lent) - i - 1
-        if _size(lines + [line] + ([_more(rest)] if rest else [])) <= limit:
-            lines.append(line)
-            continue
-        lines.append(_more(len(lent) - i))
-        break
-    return "\n".join(lines)
+        lines.append(f"Вместе с {_with(n_devices)} — {them} работать" + (";" if lent else ""))
+    shown = lent if len(lent) <= LENT_MAX else lent[:LENT_MAX - 1]
+    lines += [f"профиль {person.link(holder)} потеряет доступ к переданному устройству «{_e(device)}»"
+              for holder, device in shown]
+    if len(shown) < len(lent):
+        lines.append(f"и ещё {len(lent) - len(shown)}")
+    return rich.para(*lines)
 
 
 def deleted_toast(name: str, n_devices: int) -> str:
-    """Всплывашка удаления профиля — простой текст: в ней разметка не разбирается."""
-    if not n_devices:
-        return f"Профиль {name} удалён"
-    word = plural_ru(n_devices, "устройством", "устройствами", "устройствами")
-    return f"Профиль {name} удалён вместе с {n_devices} {word}"
+    return f"Профиль {name} удалён" + (f" вместе с {_with(n_devices)}" if n_devices else "")
 
 
-def delete_partial(name: str, kept: Sequence[str], *, limit: int = TEXT_MAX) -> str:
-    """Профиль не удалён: AWG не снял часть устройств — без этого доступ по ним остался бы."""
-    word = "устройство" if len(kept) == 1 else "устройства"
-    them = "нему" if len(kept) == 1 else "ним"
-
-    head = f"⚠️ Профиль {_e(name)} не удалён: AWG не снял {word} "
-    tail = (f" — без этого доступ по {them} остался бы. Проверь, отвечает ли AWG («🔁 Перезапуск AWG» в «🔧 Сервис»), "
-            "и повтори")
-    shown = [f"«{_e(x)}»" for x in kept]
-    k = _fit(_width(head + tail), [_width(x) for x in shown], limit)
-    names = ", ".join(shown[:k])
-    rest = len(kept) - k
-    if rest:
-        names = f"{names} {_more(rest)}" if names else _more(rest)
-    if not names:                       # имён не узнать (устройства пропали после удаления) — без пустого места
-        return head.rstrip() + tail
-    return head + names + tail
+def kept(name: str, devices: Sequence[str]) -> str:
+    """Профиль не удалён: AWG не снял часть устройств — удали его, и доступ по ним остался бы. Устройства пропали после
+    удаления — имён нет, и назвать нечего."""
+    if len(devices) == 1:
+        what = f"устройство «{devices[0]}», доступ по нему остался бы"
+    else:
+        n = len(devices)
+        what = (f"{n} {plural_ru(n, 'устройство', 'устройства', 'устройств')}" if n else "часть устройств") + ", доступ по ним остался бы"
+    return f"Профиль {name} не удалён: AWG не снял {what}. Проверь AWG в «🔧 Сервис» и повтори"
 
 
-def _fit(fixed: int, widths: Sequence[int], limit: int) -> int:
-    """Сколько имён показать: все, если влезают; иначе — больше всех, при котором влезает и хвост «и ещё N».
-    Длина копится по именам, текст целиком не пересобирается: при тысячах устройств пересборка на каждом шаге
-    стоила бы секунды, а обработчик держит цикл бота. Разметка имён — только экранирование, тегов в ней нет,
-    поэтому видимая длина текста — сумма видимых длин частей. С хвостом длина растёт с каждым именем (имя с
-    разделителем длиннее, чем укорачивается число в хвосте), поэтому первое переполнение кончает подбор; весь
-    перечень без хвоста бывает короче перечня без последнего имени с хвостом — его проверка отдельная."""
-    if fixed + sum(widths) + 2 * max(len(widths) - 1, 0) <= limit:
-        return len(widths)
-    used, best = 0, 0
-    for k in range(len(widths)):
-        if fixed + used + (1 if k else 0) + _u16(_more(len(widths) - k)) > limit:
-            break
-        best = k
-        used += widths[k] + (2 if k else 0)
-    return best
-
-
-__all__ = ["ADMIN_UNDELETABLE", "DELETE_DO", "DELETE_PARTIAL_TOAST", "Lent", "RETRY", "delete_ask", "delete_partial",
-           "deleted_toast"]
+__all__ = ["ADMIN_UNDELETABLE", "DELETE_DO", "LENT_MAX", "ask", "deleted_toast", "kept"]

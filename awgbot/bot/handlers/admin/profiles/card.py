@@ -1,172 +1,61 @@
-"""card.py — карточка профиля у администратора: нажатие на профиль в списке и вид `cl` реестра экранов (ссылка
-`/start cl-<n>`, возврат после ввода, «✖️ Отмена»).
-
-Сначала профиль одним чтением: у профиля администратора карточки нет — его устройства и доступ через шлюзы на
-главной, и туда нажатие и ссылка ведут (ссылка на служебный — тоже: карточки у него нет); профиля нет (и тогда,
-когда он пропал между чтениями) — нажатию всплывашка, единственный ответ (иначе она теряется), ссылке — главная. Дальше
-— чтения карточки одной пачкой и, где нужно, второй: счёт приостановки зависит от вида подписки, ход переезда —
-от того, идёт ли он. Действий карточка не зовёт.
-
-Чего бот не решает сам: виден ли профилю доступ через шлюзы — `routing.subject(...).state`; потолок счёта
-приостановки — `Credit.cap`; на связи ли устройство — `DeviceUsage.online`. Строка трафика через шлюзы — правило
-показа из полей ответа: был такой трафик за месяц — строка есть; нет — только при развёрнутом и включённом доступе
-и разрешении профилю.
+"""card.py — карточка профиля у администратора (вид `cl` реестра экранов): дверь в списках, ссылка `/start cl-<n>`, возврат
+после слоёв правки. Чтения и склейка — `bot/profiles/card`. Профиля или карточки у него нет — нажатию всплывашка или
+главная, ссылке — главная.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Final
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup
+from aiogram.types import CallbackQuery
 
-from awgbot.agent.blocks import api as blocks_api
-from awgbot.agent.blocks.model import Closure, DeviceClosure
-from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import Lent
-from awgbot.agent.migration import api as migration_api
-from awgbot.agent.migration.model import MigrationState, Progress
-from awgbot.agent.people import api as people_api
-from awgbot.agent.people.model import Recipient
-from awgbot.agent.routing import api as routing_api
-from awgbot.agent.routing.model import Grant, Subject
-from awgbot.agent.subscription import api as subscription_api
-from awgbot.agent.subscription.model import Credit, Sub
-from awgbot.agent.traffic import api as traffic_api
-from awgbot.agent.traffic.model import DeviceUsage, RfState, Usage
-from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import errors, reads, screens, show
+from awgbot.agent.users.model import NO_PROFILE
+from awgbot.bot import errors, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers import home
-from awgbot.bot.handlers.admin.profiles import common
-from awgbot.bot.keyboards import device_row
-from awgbot.bot.keyboards.profiles import card as kb
+from awgbot.bot.keyboards.profiles.terms import CARD
 from awgbot.bot.middleware import ADMIN
+from awgbot.bot.profiles import card
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
-from awgbot.render.profiles import card as words
-from awgbot.render.textfmt.base import tg_link
 
 
-def _name(p: Profile, people: list[Recipient]) -> str:
-    """Имя профиля ссылкой на учётку Telegram его участника; привязки нет — просто имя."""
-    for r in people:
-        b = reads.telegram_of(r.bindings)
-        if b is not None:
-            return tg_link(p.name, b.subject, b.handle)
-    return tg_link(p.name, 0)
+OPEN: Final = frozenset({"open", "gen_for"})        # второе — «Выдать конфиг» прежнего сообщения
 
 
-async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboardMarkup]:
-    """(текст, клавиатура) карточки профиля `p` — не администратора."""
-    n = int(p.id)
-    sub_api = link.of(subscription_api.Api, "subscription")
-    traffic = link.of(traffic_api.Api, "traffic")
-    blocks = link.of(blocks_api.Api, "blocks")
-    routing = link.of(routing_api.Api, "routing")
-    got = reads.batch_ok(await link.batch(
-        link.of(people_api.Api, "people").recipients.call([n], True), link.of(devices_api.Api, "devices").list.call(n, 0, reads.PAGE),
-        link.of(devices_api.Api, "devices").lent.call(n), sub_api.get.call(n), traffic.month.call(n),
-        traffic.of_devices.call(n), traffic.rf_state.call(), blocks.profile.call(n), blocks.devices.call(n),
-        routing.subject.call(n), routing.grant.call(n), link.of(migration_api.Api, "migration").state.call()),
-        NO_PROFILE)
-    people: list[Recipient] = got[0]
-    devices = await reads.devices_all(link, n, got[1])
-    lent: list[Lent] = got[2]
-    sub: Sub = got[3]
-    usage: Usage = got[4]
-    per_device: list[DeviceUsage] = got[5]
-    shown: RfState = got[6]
-    closure: Closure = got[7]
-    closed: list[DeviceClosure] = got[8]
-    subject: Subject = got[9]
-    grant: Grant = got[10]
-    mig: MigrationState = got[11]
-    more = []
-    if sub.kind is not None:
-        more.append(sub_api.credit_for.call(n, sub.kind))
-    if mig.stage == "running":
-        more.append(link.of(migration_api.Api, "migration").progress.call(n))
-    tail = reads.batch_ok(await link.batch(*more), NO_PROFILE) if more else []
-    credit: Credit | None = tail.pop(0) if sub.kind is not None else None
-    progress: Progress | None = tail.pop(0) if tail else None
-
-    online = {int(u.device) for u in per_device if u.online}
-    rows = device_row.rows(devices, per_device, closed, lent)
-    reasons = frozenset(closure.reasons)
-    pause = sub.pause
-    facts = words.SubFacts(kind=sub.kind, start=sub.start, end=sub.end, end_shown=sub.end_shown,
-                           expired=sub.status == "expired", left_s=int(sub.left_s), warned=sub.warned,
-                           pause_mode=None if pause is None else pause.mode,
-                           pause_until=None if pause is None else pause.until)
-    visible = subject.state != "off"
-    rf = usage.rf_month
-    rf_line_on = rf.rx + rf.tx > 0 or (shown.enabled and (grant.allowed or grant.implied))
-    text = words.card(
-        head=words.head_line(_name(p, people), pending=p.state == "pending", online=bool(online)),
-        reasons=reasons, admin_pause=pause is not None and pause.mode != "user",
-        sub=words.sub_text(clock, facts),
-        pause=words.pause_line(int(sub.pause_balance), credit.cap, sub.kind) if credit and sub.end else "",
-        seats=words.seats_line(len(devices), int(p.device_limit),
-                               (int(subject.on), int(subject.total)) if visible else None),
-        traffic=words.traffic_line(int(usage.month.rx), int(usage.month.tx), int(usage.limit), int(usage.bonus)),
-        rf=words.rf_line(int(rf.rx), int(rf.tx)) if rf_line_on else "",
-        migration=words.migration_line(int(progress.devices_done), int(progress.devices_total))
-        if progress and progress.devices_total else "", manual=common.MANUAL)
-    markup = kb.admin_client_actions(n, rows, resume=pause is not None and pause.mode != "admin_open",
-                                     reinvite=p.state == "pending", rf=visible,
-                                     blocked=bool(reasons & frozenset(common.MANUAL)))
-    return text, markup
-
-
-async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
-    """Вид `cl`: профиля нет, он администратора или служебный — экраном вида служит главная: ссылка правит живое
-    меню на месте, с меткой «-n» — новое внизу, как у любого экрана; история меню не стирается. Профиль пропал
-    между чтениями — экрана нет (вызывающий покажет главную), а не упавший сборщик."""
-    link: Link = ctx["link"]
-    p = await common.profile_of(link, ref)
-    if p is None or p.admin or p.service:
-        return await home.render_main(**ctx)
+async def _screen(ref: int, **ctx: Any) -> screens.Parts | None:
+    """Вид `cl`; профиля или карточки у него нет — экраном вида служит главная: ссылка правит живое меню на месте, с
+    меткой «-n» — новое внизу, как у любого экрана."""
     try:
-        return await parts(link, ctx["clock"], p)
+        s = await card.seen(ctx["link"], ref)
     except RemoteError as e:
         if errors.why(e) != NO_PROFILE:
             raise
-        return None
+        s = None
+    return await home.render_main(**ctx) if s is None else card.parts(ctx["clock"], s)
 
 
-screens.register("cl", _screen, role=ADMIN)
+screens.register(CARD, _screen, role=ADMIN)
 
 
 async def on_open(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                   **data: Any) -> None:
-    """Профиль в списке: диалог сброшен, карточка на месте сообщения под кнопкой."""
+    """Имя в списке, шаг пути, «👤 В карточку» под приглашением: карточка на месте нажатого, прежний диалог закрыт."""
+    s = await card.pressed(cb, callback_data.client_id, state, db, link, clock, data)
+    if s is None:
+        return
     await state.clear()
-    try:
-        p = await common.profile(link, callback_data.client_id)
-        # профиль удалили между первым чтением и пачкой — как если бы его не было с начала
-        shown = None if p.admin else await parts(link, clock, p)
-    except RemoteError as e:
-        await errors.refused(cb, e, common.GONE)
-        return
-    if shown is None:
-        place = show.origin(cb)[1]
-        main = await home.render_main(**screens.context(data, place=place, state=state, db=db, link=link,
-                                                        clock=clock))
-        if main is not None:
-            await show.edit(cb, db, *main)
-        await cb.answer()
-        return
-    await show.edit(cb, db, *shown)
+    await show.edit_nav(cb, db, *card.parts(clock, s))
     await cb.answer()
 
 
 def make_router() -> Router:
     router = Router(name="admin.profiles.card")
-    router.callback_query(ClientCB.filter(F.action == "open"))(on_open)
+    router.callback_query(ClientCB.filter(F.action.in_(OPEN)))(on_open)
     return router
 
 
-__all__ = ["make_router", "on_open", "parts"]
+__all__ = ["make_router", "on_open"]

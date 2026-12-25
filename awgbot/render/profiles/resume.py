@@ -1,29 +1,25 @@
-"""resume.py — слова снятия паузы профиля администратором: подтверждение, всплывашка итога (подпись кнопки — у карточки
-и у подтверждения одна, `chat.RESUME_PAUSE`).
+"""resume.py — слова снятия паузы профиля администратором: вопрос слоем и всплывашка итога (подпись кнопки —
+`chat.RESUME_PAUSE`).
 
 Снятие — запасной выход для человека, который запер себя паузой (Telegram у него — только через этот VPN).
 Сколько дней пауза шла по факту и новый конец — ответ агента (`Resumed.days`, `Resumed.end`).
 """
 from __future__ import annotations
 
+from typing import Final
 
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
-from awgbot.render.textfmt.atoms import confirm
+from awgbot.render.textfmt import rich
+
+ASK: Final = rich.para("▶️ <b>Снять паузу профиля?</b>",
+                       "Подписка продолжится с этого момента; неиспользованные дни паузы вернутся на счёт")
 
 
-def resume_ask(who: str) -> str:
-    """«▶️ Снять паузу профиля [Ксюша]?» и что будет с подпиской; `who` — имя ссылкой, уже экранировано."""
-    return confirm(f"▶️ Снять паузу профиля {who}?",
-                   "Подписка продолжится с этого момента; неиспользованные дни паузы вернутся на счёт")
-
-
-def resumed_toast(clock: Clock, name: str, days: int, end: Moment | None) -> str:
-    """Всплывашка снятия, простой текст: «▶️ Ксюша: пауза снята · списано 3 дн. · подписка до 15.09.27»; пауза не
-    шла ни дня — без «списано»."""
-    sub = f"подписка до {clock.end(end)}" if end is not None else "подписка бессрочная"
+def resumed_toast(clock: Clock, days: int, end: Moment | None) -> str:
+    """«Пауза снята · списано 3 дн. · до 15.09.27»; пауза не шла ни дня — без «списано»."""
     spent = f" · списано {days} дн." if days else ""
-    return f"▶️ {name}: пауза снята{spent} · {sub}"
+    return f"Пауза снята{spent} · {'бессрочно' if end is None else f'до {clock.end_bare(end)}'}"
 
 
-__all__ = ["resume_ask", "resumed_toast"]
+__all__ = ["ASK", "resumed_toast"]

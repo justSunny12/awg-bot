@@ -74,15 +74,15 @@ def fmt_dt_ui(dt: datetime, tz: tzinfo, ref: datetime | None, *, seconds: bool =
     return f"{date} {clock}" + (tz_tail(dt, tz) if label else "")
 
 
-def fmt_end_ui(dt: datetime, tz: tzinfo, ref: datetime) -> str:
+def fmt_end_ui(dt: datetime, tz: tzinfo, ref: datetime, *, label: bool = True) -> str:
     """Дата ОКОНЧАНИЯ срока (подписка, пауза): со временем и меткой пояса только
     в месяце ref — «12.10 18:00 (UTC+5)»; дальше время не важно — «12.11»,
     «12.10.27» (дата без метки). Исключение — срок на следующий за ref день: на
-    стыке месяцев час отключения терять нельзя."""
+    стыке месяцев час отключения терять нельзя. `label` — с меткой пояса."""
     dt = dt.astimezone(tz)
     ref = ref.astimezone(tz)
     if (dt.year, dt.month) == (ref.year, ref.month) or dt.date() <= (ref + timedelta(days=1)).date():
-        return fmt_dt_ui(dt, tz, ref)
+        return fmt_dt_ui(dt, tz, ref, label=label)
     return fmt_date_ui(dt, tz, ref)
 
 

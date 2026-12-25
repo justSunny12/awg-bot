@@ -1,43 +1,42 @@
-"""Клавиатура карточки профиля: условные ряды (снять паузу, новое приглашение), затем «⏱ Продлить» и «✏️ Изменить»,
-«🇷🇺 РФ-доступ» и кнопка блокировки, устройства по одному, пока влезают в десять рядов, иначе «📱 Устройства: N», и
-последним рядом «➕ Устройство» с «⬅️ Назад» к списку профилей."""
+"""Кнопки карточки профиля в её тексте: слово-правка у своей строки, дверь к прочим устройствам и ряды под
+таблицами — «➕ Устройство», «✏️ Имя», новое приглашение ждущему, блокировка и удаление."""
 from __future__ import annotations
 
-from typing import Any, Sequence
-
-from aiogram.types import InlineKeyboardMarkup
-
 from awgbot.bot import ui
-from awgbot.bot.callbacks import BlockCB, ClientCB, Menu, RoutingCB
-from awgbot.bot.keyboards import device_row
-from awgbot.bot.keyboards.common import MAX_ROWS
+from awgbot.bot.callbacks import BlockCB, ClientCB, RoutingCB
+from awgbot.bot.keyboards.profiles.terms import TARGET, add_device
 from awgbot.render import blocks as block_words
-from awgbot.render import chat
-from awgbot.render.devices import terms as device_terms
 from awgbot.render.profiles import card as words
 from awgbot.render.profiles import terms
 
 
-def admin_client_actions(profile: int, devices: Sequence[device_row.Row], *, resume: bool, reinvite: bool,
-                         rf: bool, blocked: bool) -> InlineKeyboardMarkup:
-    """`resume` — идёт приостановка, которую можно снять (не блокировкой «до снятия»); `reinvite` — приглашение
-    не принято; `rf` — доступ через шлюзы профилю виден; `blocked` — есть ручные причины на профиле."""
-    head: list[Any] = []
-    if resume:
-        head.append((chat.RESUME_PAUSE, ClientCB(action="resume_pause", client_id=profile)))
-    if reinvite:
-        head.append((words.REINVITE, ClientCB(action="regen_invite", client_id=profile)))
-    head.append([(words.EXTEND, ClientCB(action="extend", client_id=profile)),
-                 (terms.EDIT, ClientCB(action="edit", client_id=profile))])
-    block = ((block_words.UNBLOCK, BlockCB(target="cli", action="menu_unblock", ref=profile)) if blocked
-             else (block_words.BLOCK, BlockCB(target="cli", action="menu_block", ref=profile)))
-    head.append([(words.RF, RoutingCB(action="panel", ref=profile)) if rf else None, block])
-    rows = device_row.ordered(devices)
-    room = MAX_ROWS - (len(head) + 1)          # ряды: уже собранные плюс «➕ Устройство / ⬅️ Назад»
-    body: list[Any] = ([device_row.button(r) for r in rows] if len(rows) <= room
-                       else [(words.devices_button(len(rows)), ClientCB(action="devices", client_id=profile))])
-    return ui.rows(*head, *body,
-                   [(device_terms.ADD, ClientCB(action="add_device", client_id=profile)), ui.back(Menu(action="clients"))])
+def _to(action: str, profile: int) -> ClientCB:
+    return ClientCB(action=action, client_id=profile)
 
 
-__all__ = ["admin_client_actions"]
+def verbs(profile: int, *, forever: bool, lift: bool, rf: bool) -> words.Verbs:
+    """`forever` — продлевать нечего, `lift` — паузу можно снять, `rf` — доступ через шлюзы профилю виден."""
+    return words.Verbs(extend="" if forever else ui.word(terms.EXTEND, _to("extend", profile)),
+                       period=ui.word(words.CHANGE, _to("edit_period", profile)),
+                       lift=ui.word(words.LIFT, _to("resume_pause", profile)) if lift else "",
+                       seats=ui.word(terms.LIMIT, _to("edit_limit", profile)),
+                       traffic=ui.word(terms.LIMIT, _to("edit_traffic", profile)),
+                       rf=ui.word(words.RF_SET, RoutingCB(action="panel", ref=profile)) if rf else "")
+
+
+def rest(profile: int, n: int) -> str:
+    """Дверь в «Устройства» профиля: столько на карточку не вошло."""
+    return ui.word(words.more(n), _to("devices", profile))
+
+
+def actions(profile: int, *, reinvite: bool, blocked: bool) -> str:
+    """`reinvite` — приглашение не принято, `blocked` — есть ручные причины."""
+    block = ((block_words.UNBLOCK, BlockCB(target=TARGET, action="menu_unblock", ref=profile)) if blocked
+             else (block_words.BLOCK, BlockCB(target=TARGET, action="menu_block", ref=profile)))
+    return (ui.row(add_device(profile),
+                   (words.NAME, _to("edit_name", profile)),
+                   (words.REINVITE, _to("regen_invite", profile)) if reinvite else None)
+            + ui.row(block, (words.DELETE, _to("delete", profile), "danger")))
+
+
+__all__ = ["actions", "rest", "verbs"]

@@ -1,27 +1,37 @@
-"""notify.py — тумблер «уведомить пользователя» на экранах правки условий профиля администратором.
+"""notify.py — тумблер «уведомить пользователя» в слоях правки условий профиля администратором.
 
 Один тумблер на все правки условий (лимит устройств, лимит трафика, период, продление, снятие паузы), по умолчанию
 включён. Состояние живёт в данных диалога: колбэки пресетов и приглашения к вводу своего места под него не имеют;
-нажатие тумблера перерисовывает тот же экран. Значение уходит аргументом `notify` операции — кому и что сказать,
+нажатие тумблера перерисовывает тот же слой. Значение уходит аргументом `notify` операции — кому и что сказать,
 решает агент.
 """
 from __future__ import annotations
 
-from typing import Final
+from collections.abc import Mapping
+from typing import Any, Final
 
 from aiogram.fsm.context import FSMContext
+
+from awgbot.bot import dialog
 
 KEY: Final = "notify"
 
 
-async def notify_on(state: FSMContext) -> bool:
-    """Состояние тумблера; по умолчанию уведомляем."""
-    return bool((await state.get_data()).get(KEY, True))
+def of(memo: Mapping[str, Any]) -> bool:
+    """Состояние тумблера в данных диалога; по умолчанию уведомляем."""
+    return bool(memo.get(KEY, True))
 
 
 async def reset_notify(state: FSMContext) -> None:
-    """Новый экран правки — тумблер в умолчание."""
+    """Новый слой правки — тумблер в умолчание."""
     await state.update_data({KEY: True})
 
 
-__all__ = ["KEY", "notify_on", "reset_notify"]
+async def flipped(state: FSMContext, kind: str, ref: int) -> bool:
+    """Перевернуть тумблер живого диалога `kind`/`ref`; закрыт или чужой — нажатие уходит устаревшей кнопке."""
+    on = not of(await dialog.alive(state, kind, ref))
+    await state.update_data({KEY: on})
+    return on
+
+
+__all__ = ["KEY", "flipped", "of", "reset_notify"]

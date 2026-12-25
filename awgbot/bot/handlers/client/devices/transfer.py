@@ -14,7 +14,7 @@ from typing import Any, Final
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery
 
 from awgbot.agent.access.model import Who
 from awgbot.agent.devices import api as devices_api
@@ -81,8 +81,8 @@ async def on_yes(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, 
     await state.clear()
     await outcome.done_here(cb, db, lambda: card.parts(link, clock, who, n), data, mark=terms.INVITED, state=state,
                             who=who, link=link, clock=clock)
-    if isinstance(cb.message, Message):
-        await common.invite(cb.message, db, port, str(opened.get(TITLE) or ""), issued)
+    bot, place, _ = show.origin(cb)
+    await common.invite(bot, db, place, port, str(opened.get(TITLE) or ""), issued)
 
 
 async def on_reinvite(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, who: Who, link: Link, db: Db,
@@ -93,8 +93,8 @@ async def on_reinvite(cb: CallbackQuery, callback_data: DeviceCB, state: FSMCont
         async with dialog.pressing(state, show.origin(cb)[2]):
             d = await read.device(link, n)
             issued: Issued = await link.of(devices_api.Api, "devices").handover_regenerate(n)
-            if isinstance(cb.message, Message):
-                await common.invite(cb.message, db, port, issue.title(d), issued)
+            bot, place, _ = show.origin(cb)
+            await common.invite(bot, db, place, port, issue.title(d), issued)
     except dialog.Taken:
         await cb.answer(chat.STALE_MENU)
         return

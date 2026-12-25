@@ -1,12 +1,9 @@
 """gen.py — выдача настроек администратором: ряд «🔗 Ссылка / 🔳 QR / 📄 Файл» главной (свои устройства), те же кнопки
 старого образца из «📱 Мои устройства», кнопки выдачи одного устройства (выбор, карточка, уведомление о новом
-устройстве) и старая «Выдать конфиг» профиля. Сама выдача — общая у ролей (`bot/devices/issue`).
+устройстве). Сама выдача — общая у ролей (`bot/devices/issue`).
 
 Под выдачу администратору идут только свои устройства. Кнопка старого образца показывает выбор всегда, с «⬅️ Назад» в
 «📱 Мои устройства».
-
-Старая «Выдать конфиг» профиля — как нажатие на профиль в списке: профиля нет (и тогда, когда он пропал между
-чтениями) — всплывашка, сообщение на месте; профиль администратора или служебный — главная; иначе — карточка профиля.
 """
 from __future__ import annotations
 
@@ -18,19 +15,13 @@ from aiogram.types import CallbackQuery
 
 from awgbot.agent.access.model import Who
 from awgbot.agent.devices.model import Device
-from awgbot.agent.users import api as users_api
-from awgbot.bot import errors, paging, screens, show, ui
+from awgbot.bot import paging, screens, show, ui
 from awgbot.bot.agent import Link
-from awgbot.bot.callbacks import AdminSelfCB, ClientCB, DeviceCB, Menu
+from awgbot.bot.callbacks import AdminSelfCB, DeviceCB, Menu
 from awgbot.bot.devices import issue, read
-from awgbot.bot.handlers import home
-from awgbot.bot.handlers.admin.devices import common
-from awgbot.bot.handlers.admin.profiles import card as profile_card
 from awgbot.bot.keyboards import issue as issue_kb
 from awgbot.bot.store import Db
-from awgbot.proto.errors import RemoteError
 from awgbot.render import issue as words
-from awgbot.render.clock import Clock
 from awgbot.render.textfmt.atoms import Toast
 
 MAIN = Menu(action="main")
@@ -67,33 +58,12 @@ async def on_device(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContex
     await issue.one(cb, db, state, link, callback_data.device_id, callback_data.action, way(cb, link, who))
 
 
-async def on_gen_for(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link,
-                     clock: Clock, **data: Any) -> None:
-    """Старая «Выдать конфиг» профиля — как нажатие на профиль в списке (шапка модуля)."""
-    await state.clear()
-    try:
-        p = await link.of(users_api.Api, "users").get(callback_data.client_id)
-        # профиль удалили между первым чтением и пачкой карточки — как если бы его не было с начала
-        shown = None if p.admin or p.service else await profile_card.parts(link, clock, p)
-    except RemoteError as e:
-        await errors.refused(cb, e, common.PROFILE_GONE)
-        return
-    if shown is None:
-        place = show.origin(cb)[1]
-        shown = await home.render_main(**screens.context(data, place=place, state=state, db=db, link=link,
-                                                         clock=clock))
-    if shown is not None:
-        await show.edit(cb, db, *shown)
-    await cb.answer()
-
-
 def make_router() -> Router:
     router = Router(name="admin.devices.gen")
     router.callback_query(Menu.filter(F.action.in_(issue_kb.ACTIONS)))(on_menu)
     router.callback_query(AdminSelfCB.filter(F.action.in_(issue_kb.ACTIONS)))(on_self)
     router.callback_query(DeviceCB.filter(F.action.in_(issue_kb.ACTIONS)))(on_device)
-    router.callback_query(ClientCB.filter(F.action == "gen_for"))(on_gen_for)
     return router
 
 
-__all__ = ["make_router", "on_device", "on_gen_for", "on_menu", "on_self", "way"]
+__all__ = ["make_router", "on_device", "on_menu", "on_self", "way"]

@@ -1,5 +1,5 @@
 """Отказы агента действиям карточки устройства администратора. Исход неизвестен у добавочного действия (перенос,
-заведение) — экран-цель, прочитанный заново, и диалог закрыт: повтор той же кнопкой или тем же вводом агента не
+заведение) — экран-цель, прочитанный заново, с отказом (у заведения профилю — слоем над карточкой), и диалог закрыт: повтор той же кнопкой или тем же вводом агента не
 зовёт. Отказ `busy` перезаписи (имя) оставляет диалог живым — повтор ввода проходит. Устройство удалили, пока экран
 висел, — всплывашка «устройства нет» у каждого действия. Предел выше предела профиля — отказ с нынешним пределом
 профиля из отказа: пресету — всплывашкой, вводу — переспросом под живым диалогом.
@@ -62,7 +62,11 @@ async def test_an_add_with_unknown_outcome_closes_the_dialog(ready, tmp_path, mo
         seen = spy(monkeypatch, {"devices.add": [ApiError("timeout", {})]})
         s.bot.tg.calls.clear()
         await say(s, "iPad")
-        assert any(t.startswith(errors.line("timeout")) for t in shown(s)), shown(s)
+        # себе — строкой над экраном прежнего вида; профилю — слоем отказа над карточкой (богатое сообщение)
+        rich = [m.rich_message.html for name, m in s.bot.tg.calls if getattr(m, "rich_message", None) is not None]
+        line = errors.line("timeout")
+        assert any(t.startswith(line) for t in shown(s)) or any(escape(line, quote=False) in h for h in rich), (
+            shown(s), rich)
         await say(s, "iPad")
         assert seen.count("devices.add") == 1
 

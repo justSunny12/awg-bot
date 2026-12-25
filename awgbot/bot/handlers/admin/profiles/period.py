@@ -1,18 +1,13 @@
-"""period.py — «✏️ Период» профиля у администратора: дата начала, затем окончания, запись дат как есть.
+"""period.py — период профиля у администратора: дата начала, затем окончания, слоями над карточкой; запись дат как есть.
 
-Магических значений ввода нет: «➡️ Не менять» и «∞ Бессрочно» — кнопки под приглашением; «-» (оставить) и «0»
-(бессрочно) текстом принимаются молча — прежняя привычка. Дата — стенные часы пояса показа (`Clock.parse_input`),
-агенту уходит момент. Нынешнее окончание — конец, каким его показывает карточка (`Sub.end_shown`): у открытой
-приостановки администратора записанного конца нет, а «не менять» не должно делать подписку бессрочной.
+«➡️ Не менять» и «∞ Бессрочно» — кнопки слоя; «-» (оставить) и «0» (бессрочно) текстом принимаются молча. Дата — стенные
+часы пояса показа (`Clock.parse_input`), агенту уходит момент. Нынешнее окончание — конец, каким его показывает карточка
+(`Sub.end_shown`): у открытой приостановки администратора записанного конца нет, а «не менять» не должно делать подписку
+бессрочной.
 
-Приглашения — служебные сообщения диалога: после записи они и ввод убираются, экран правки — новым сообщением с
-итогом первой строкой. Диалог закрывается до записи, как прежде: отказ записи — строкой итога на экране-контексте.
-Кнопка под приглашением прошлого диалога (другого профиля или уже закрытого) — ответ устаревшей кнопки
-(`bot/dialog.py`): чужую дату к открытому вводу не применяем. Шаг — в метке диалога и в данных кнопок: кнопка шага
-начала на шаге окончания (двойной тап «Не менять» начала) — устаревшая. Кнопка окончания закрывает диалог после
-чтения профиля и до записи — двойной тап пишет один раз, а отказ чтения диалог не закрывает. Ввод окончания берёт
-диалог так же, до записи: второе сообщение, пришедшее вместе с первым, уходит мимо и не говорит ни «начала нет», ни
-главной поверх итога первого. Тумблер «уведомить» — данные диалога, уходит аргументом `notify`.
+Слой — диалог (`bot/dialog.py`), его метка несёт шаг: кнопка прежнего шага, другого профиля или закрытого слоя —
+устаревшая. Окончание берёт диалог до записи: двойное касание и второе сообщение, пришедшее вместе с первым, пишут один
+раз. Даты — перезапись, повтор безвреден: отказ записи оставляет слой живым. Тумблер «уведомить» — данные диалога.
 """
 from __future__ import annotations
 
@@ -25,20 +20,21 @@ from aiogram.types import CallbackQuery, Message
 
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import DatesSet, Sub
-from awgbot.agent.users import api as users_api
-from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import dialog, errors, reads, show
+from awgbot.bot import dialog, errors, outcome, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common, notify
 from awgbot.bot.keyboards.profiles import period as kb
+from awgbot.bot.keyboards.profiles.terms import CARD
+from awgbot.bot.profiles import card
 from awgbot.bot.states import EditPeriod
-from awgbot.bot.store import Db, content
+from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
+from awgbot.render.profiles import terms
 from awgbot.render.profiles import period as words
-from awgbot.render.textfmt.atoms import Toast, toast_cap
+from awgbot.render.textfmt.atoms import toast_cap
 
 KEEP_TEXT: Final = "-"
 NEVER_TEXT: Final = "0"
@@ -46,192 +42,168 @@ NEW_START: Final = "new_start"
 # кнопка → шаг, на котором она стоит
 BUTTONS: Final = {kb.action(kb.KEEP, kb.START): kb.START, kb.action(kb.KEEP, kb.END): kb.END,
                   kb.action(kb.NEVER, kb.END): kb.END}
-STEPS: Final = {kb.START: EditPeriod.start.state, kb.END: EditPeriod.end.state}
+STEPS: Final = {kb.START: EditPeriod.start, kb.END: EditPeriod.end}
 
 
 def _kind(step: str) -> str:
-    """Вид диалога дат на шаге `step`: метка меняется с шагом, кнопки прежнего шага гаснут."""
+    """Вид диалога на шаге `step`: метка меняется с шагом, кнопки прежнего шага гаснут."""
     return f"period:{step}"
 
 
-async def _read(link: Link, profile: int) -> tuple[Profile, Sub]:
-    """Профиль и его подписка одной пачкой; нет профиля — отказ `no_profile` наружу."""
-    p, sub = reads.batch_ok(await link.batch(link.of(users_api.Api, "users").get.call(profile),
-                                             link.of(subscription_api.Api, "subscription").get.call(profile)),
-                            NO_PROFILE)
-    return p, sub
+def _layer(clock: Clock, n: int, sub: Sub, step: str, *, on: bool) -> tuple[str, ...]:
+    said = words.start(clock, sub.start) if step == kb.START else words.end(clock, sub.end_shown)
+    return *said, kb.row(n, step, notify=on)
 
 
-async def _opened(message: Message, state: FSMContext, db: Db, link: Link, ctx: dict[str, Any],
-                  ref: int | None = None) -> tuple[Profile, Sub] | None:
-    """Профиль открытого диалога (или `ref`, прочитанный вызывающим раньше); пропал (или диалог без профиля) —
-    диалог закрыт, главная, `None`."""
-    if ref is None:
-        ref = (await state.get_data()).get("client_id")
-    try:
-        if ref is not None:
-            return await _read(link, int(ref))
-    except RemoteError as e:
-        if errors.why(e) != NO_PROFILE:
-            raise
-    await show.gone(message, db, state, ctx)
-    return None
+def _sub(link: Link) -> Any:
+    return link.of(subscription_api.Api, "subscription")
+
+
+async def _step(state: FSMContext) -> str:
+    """Шаг открытого слоя; открыт не он — нажатие и ввод уходят дальше."""
+    now = await state.get_state()
+    found = next((step for step, at in STEPS.items() if at.state == now), None)
+    if found is None:
+        raise SkipHandler()
+    return found
+
+
+async def _to(state: FSMContext, step: str, n: int) -> None:
+    await state.set_state(STEPS[step])
+    await dialog.opened(state, _kind(step), n)
 
 
 async def on_period(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
-                    **_: Any) -> None:
-    """Приглашение к дате начала на месте экрана правки; экран-контекст — он же."""
-    n = callback_data.client_id
-    try:
-        p, sub = await _read(link, n)
-    except RemoteError as e:
-        await errors.refused(cb, e, common.GONE)
+                    **data: Any) -> None:
+    """«изменить» у строки «Период» и «✏️ Период» бессрочной: шаг начала."""
+    s = await card.pressed(cb, callback_data.client_id, state, db, link, clock, data)
+    if s is None:
         return
     await state.clear()
-    await state.set_state(EditPeriod.start)
-    await state.update_data({"ctx_kind": "edit", "ctx_ref": n, "client_id": n, notify.KEY: True})
-    await dialog.opened(state, _kind(kb.START), n)
-    place, mid = show.origin(cb)[1:]
-    await show.edit(cb, db, words.start_prompt(clock, p.name, sub.start), kb.period_input_kb(n, end=False))
-    await db.run(content.add, place, mid)
+    await notify.reset_notify(state)
+    await _to(state, kb.START, s.id)
+    await show.ask_over(cb, db, state, _layer(clock, s.id, s.sub, kb.START, on=True), CARD, s.id, data,
+                        card.parts(clock, s))
     await cb.answer()
-
-
-async def _start_chosen(message: Message, db: Db, state: FSMContext, clock: Clock, p: Profile, sub: Sub,
-                        start: Moment, via: CallbackQuery | None = None) -> None:
-    """Начало принято — приглашение к окончанию: на месте кнопки или новым сообщением после ввода."""
-    await state.update_data({NEW_START: start})
-    await state.set_state(EditPeriod.end)
-    n = int(p.id)
-    await dialog.opened(state, _kind(kb.END), n)
-    prompt = words.end_prompt(clock, p.name, sub.end_shown)
-    markup = kb.period_input_kb(n, end=True, notify=await notify.notify_on(state))
-    if via is not None:
-        await show.edit(via, db, prompt, markup)
-        return
-    await show.ask_tracked(message, db, prompt, reply_markup=markup)
-
-
-async def _end_chosen(message: Message, db: Db, state: FSMContext, link: Link, clock: Clock, p: Profile,
-                      end: Moment | None, ctx: dict[str, Any]) -> None:
-    data = await state.get_data()
-    await state.clear()
-    start = data.get(NEW_START)
-    if start is None:
-        await show.back_to_context(message, db, data, state=state, **ctx, note=words.PERIOD_NO_START)
-        return
-    try:
-        got: DatesSet = await link.of(subscription_api.Api, "subscription").dates_put(
-            int(p.id), Moment(str(start)), end, bool(data.get(notify.KEY, True)))
-    except RemoteError as e:
-        said = await errors.refused(message, e, common.GONE) if errors.why(e) in common.GONE else common.refusal_line(e)
-        await show.back_to_context(message, db, data, state=state, **ctx, note=said)
-        return
-    await show.back_to_context(message, db, data, state=state, **ctx,
-                               note=words.changed_note(clock, got.start, got.end))
-
-
-async def on_start_input(message: Message, state: FSMContext, db: Db, link: Link, clock: Clock,
-                         **ctx: Any) -> None:
-    raw = (message.text or "").strip()
-    await show.keep_input(db, message)
-    read = await _opened(message, state, db, link, dict(ctx, link=link, clock=clock))
-    if read is None:
-        return
-    p, sub = read
-    if raw == KEEP_TEXT:
-        if sub.start is None:
-            await show.ask_tracked(message, db, words.PERIOD_NO_START)
-            return
-        start = sub.start
-    else:
-        parsed = clock.parse_input(raw)
-        if parsed is None:
-            await show.ask_tracked(message, db, words.PERIOD_BAD)
-            return
-        start = parsed
-    await _start_chosen(message, db, state, clock, p, sub, start)
-
-
-async def on_end_input(message: Message, state: FSMContext, db: Db, link: Link, clock: Clock, **ctx: Any) -> None:
-    # профиль диалога — до первого ожидания: второе сообщение, пришедшее вместе с первым, иначе нашло бы данные уже
-    # стёртыми и сказало бы «начала нет» или прислало главную поверх итога
-    n = int((await state.get_data()).get("client_id") or 0)
-    await dialog.alive(state, _kind(kb.END), n)
-    raw = (message.text or "").strip()
-    await show.keep_input(db, message)
-    full = dict(ctx, link=link, clock=clock)
-    read = await _opened(message, state, db, link, full, n)
-    if read is None:
-        return
-    p, sub = read
-    if raw == KEEP_TEXT:
-        end = sub.end_shown
-    elif raw == NEVER_TEXT:
-        end = None
-    else:
-        end = clock.parse_input(raw)
-        if end is None:
-            await show.ask_tracked(message, db, words.PERIOD_BAD)
-            return
-    await dialog.claim(state, _kind(kb.END), n)             # как у кнопки окончания: закрыт до записи
-    await _end_chosen(message, db, state, link, clock, p, end, full)
-
-
-async def on_button(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
-                    **ctx: Any) -> None:
-    """«➡️ Не менять» / «∞ Бессрочно» под приглашением даты — вместо ввода. Кнопка под приглашением другого профиля
-    (прошлое приглашение живёт в чате до конца ввода) или другого шага — диалог чужой."""
-    n = callback_data.client_id
-    step = BUTTONS[callback_data.action]
-    if await state.get_state() not in STEPS.values():
-        raise SkipHandler()             # шаг другого диалога, а метка периода от него осталась
-    await dialog.alive(state, _kind(step), n)
-    try:
-        p, sub = await _read(link, n)
-    except RemoteError as e:
-        await errors.refused(cb, e, common.GONE)
-        await state.clear()
-        return
-    message = cb.message
-    if not isinstance(message, Message):
-        await cb.answer(Toast.stale, show_alert=True)
-        return
-    if step == kb.START:
-        if sub.start is None:
-            await cb.answer(toast_cap(words.PERIOD_NO_START), show_alert=True)
-            return
-        await _start_chosen(message, db, state, clock, p, sub, sub.start, via=cb)
-        await cb.answer()
-        return
-    await dialog.claim(state, _kind(kb.END), n)        # окончание пишет: диалог закрыт до записи
-    end = None if callback_data.action == kb.action(kb.NEVER, kb.END) else sub.end_shown
-    await cb.answer()
-    await _end_chosen(message, db, state, link, clock, p, end, dict(ctx, link=link, clock=clock))
 
 
 async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
-                    **_: Any) -> None:
-    """Перевернуть тумблер и перерисовать приглашение, на котором он стоит."""
+                    **data: Any) -> None:
     n = callback_data.client_id
+    step = await _step(state)
+    s = await card.pressed(cb, n, state, db, link, clock, data)
+    if s is None:
+        return
+    on = await notify.flipped(state, _kind(step), n)
+    await show.ask_over(cb, db, state, _layer(clock, n, s.sub, step, on=on), CARD, n, data, card.parts(clock, s))
+    await cb.answer()
+
+
+async def on_button(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
+                    **data: Any) -> None:
+    """«➡️ Не менять» и «∞ Бессрочно» — вместо ввода."""
+    n, step = callback_data.client_id, BUTTONS[callback_data.action]
+    if await _step(state) != step:
+        raise SkipHandler()
+    await dialog.alive(state, _kind(step), n)
+    s = await card.pressed(cb, n, state, db, link, clock, data)
+    if s is None:
+        return
+    if step == kb.END:
+        never = callback_data.action == kb.action(kb.NEVER, kb.END)
+        await _pressed_end(cb, n, None if never else s.sub.end_shown, state, db, link, clock, data)
+        return
+    if s.sub.start is None:
+        await cb.answer(toast_cap(words.NO_START), show_alert=True)
+        return
+    memo = await dialog.claim(state, _kind(kb.START), n)
+    await state.update_data({NEW_START: s.sub.start})
+    await _to(state, kb.END, n)
+    await show.ask_over(cb, db, state, _layer(clock, n, s.sub, kb.END, on=notify.of(memo)), CARD, n, data,
+                        card.parts(clock, s))
+    await cb.answer()
+
+
+async def _put(link: Link, n: int, end: Moment | None, opened: dict[str, Any]) -> DatesSet:
+    got: DatesSet = await _sub(link).dates_put(n, Moment(str(opened[NEW_START])), end, notify.of(opened))
+    return got
+
+
+async def _pressed_end(cb: CallbackQuery, n: int, end: Moment | None, state: FSMContext, db: Db, link: Link, clock: Clock,
+                       data: dict[str, Any]) -> None:
     try:
-        p, sub = await _read(link, n)
+        async with dialog.acting(state, _kind(kb.END), n) as opened:
+            got = await _put(link, n, end, opened)
     except RemoteError as e:
         await errors.refused(cb, e, common.GONE)
         return
-    end = await state.get_state() == EditPeriod.end.state
-    on = not bool((await dialog.alive(state, _kind(kb.END if end else kb.START), n)).get(notify.KEY, True))
-    prompt = words.end_prompt(clock, p.name, sub.end_shown) if end else words.start_prompt(clock, p.name, sub.start)
-    await state.update_data({notify.KEY: on})
-    await show.edit(cb, db, prompt, kb.period_input_kb(n, end=end, notify=on))
-    await cb.answer()
+    await state.clear()
+    said = words.changed_toast(clock, got.start, got.end)
+    await outcome.done_here(cb, db, (CARD, n), data, toast=said, mark=terms.PERIOD, trace=said, state=state,
+                            link=link, clock=clock)
+
+
+async def _typed(message: Message, step: str, state: FSMContext, db: Db, link: Link,
+                 ctx: dict[str, Any]) -> tuple[int, dict[str, Any], Sub] | None:
+    """Ввод шага `step`: (профиль, данные диалога, подписка); чужой диалог — дальше, профиля не стало — причина на
+    главной и `None`."""
+    n = await common.asked(state)
+    memo = await dialog.alive(state, _kind(step), n)
+    await show.keep_input(db, message)
+    try:
+        sub: Sub = await _sub(link).get(n)
+    except RemoteError as e:
+        await common.lost(message, db, state, e, ctx)
+        return None
+    return n, memo, sub
+
+
+async def on_start_input(message: Message, state: FSMContext, db: Db, link: Link, clock: Clock, **ctx: Any) -> None:
+    full = dict(ctx, link=link, clock=clock)
+    read = await _typed(message, kb.START, state, db, link, full)
+    if read is None:
+        return
+    n, memo, sub = read
+    raw = (message.text or "").strip()
+    start = sub.start if raw == KEEP_TEXT else clock.parse_input(raw)
+    if start is None:
+        await show.back_to_context(message, db, memo, fail=words.NO_START if raw == KEEP_TEXT else words.BAD,
+                                   again=_layer(clock, n, sub, kb.START, on=notify.of(memo)), state=state, **full)
+        return
+    await dialog.claim(state, _kind(kb.START), n)
+    await state.update_data({NEW_START: start})
+    await _to(state, kb.END, n)
+    await show.ask_typed(message, db, CARD, n, _layer(clock, n, sub, kb.END, on=notify.of(memo)), full, state=state)
+
+
+async def on_end_input(message: Message, state: FSMContext, db: Db, link: Link, clock: Clock, **ctx: Any) -> None:
+    full = dict(ctx, link=link, clock=clock)
+    read = await _typed(message, kb.END, state, db, link, full)
+    if read is None:
+        return
+    n, memo, sub = read
+    raw = (message.text or "").strip()
+    never = raw == NEVER_TEXT
+    end = None if never else sub.end_shown if raw == KEEP_TEXT else clock.parse_input(raw)
+    if end is None and not never and raw != KEEP_TEXT:
+        await show.back_to_context(message, db, memo, fail=words.BAD,
+                                   again=_layer(clock, n, sub, kb.END, on=notify.of(memo)), state=state, **full)
+        return
+    try:
+        async with dialog.acting(state, _kind(kb.END), n) as opened:
+            await _put(link, n, end, opened)
+    except RemoteError as e:
+        await common.lost(message, db, state, e, full)
+        return
+    await state.clear()
+    await show.back_to_context(message, db, memo, mark=terms.PERIOD, state=state, **full)
 
 
 def make_router() -> Router:
     router = Router(name="admin.profiles.period")
     router.callback_query(ClientCB.filter(F.action == "edit_period"))(on_period)
     router.callback_query(ClientCB.filter(F.action.in_(frozenset(BUTTONS))))(on_button)
-    router.callback_query(ClientCB.filter(F.action == "ntf_period"))(on_toggle)
+    router.callback_query(ClientCB.filter(F.action == kb.TOGGLE))(on_toggle)
     router.message(EditPeriod.start)(on_start_input)
     router.message(EditPeriod.end)(on_end_input)
     return router

@@ -214,7 +214,7 @@
 <tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
 <tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
 <tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
-<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
@@ -404,7 +404,7 @@
 <tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
 <tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
 <tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
-<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
@@ -451,7 +451,7 @@
 <tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
 <tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
 <tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
-<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
@@ -501,7 +501,7 @@
 <tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
 <tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
 <tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
-<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
@@ -633,7 +633,7 @@
 <tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
 <tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
 <tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
-<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1790060400" format="r">22.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1790060400" format="r">22.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
@@ -693,7 +693,7 @@
 <tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
 <tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
 <tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
-<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
@@ -821,7 +821,7 @@
 <tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
 <tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
 <tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
-<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>

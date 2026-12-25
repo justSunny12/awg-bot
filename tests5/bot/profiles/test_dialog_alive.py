@@ -1,7 +1,7 @@
-"""Кнопки экранов-диалогов раздела «Профили» действуют, только пока жив диалог, который их показал: двойной тап по
-сроку продления, по «Снять паузу» и по пресету лимита — одно действие у агента, второе нажатие — ответ устаревшей
-кнопки (кнопки прочь, главная новым сообщением); второе нажатие, пришедшее, пока первое ещё ждёт агента, — молча:
-гаснет спиннер, меню не трогается — его перерисует первое;
+"""Кнопки слоёв над карточкой раздела «Профили» действуют, только пока жив слой (диалог), который их показал: двойной
+тап по сроку продления, по «снять» паузы и по пресету лимита — одно действие у агента, второе нажатие — ответ
+устаревшей кнопки (кнопки прочь, главная новым сообщением); второе нажатие, пришедшее, пока первое ещё ждёт агента, —
+молча: гаснет спиннер, меню не трогается — его перерисует первое;
 выключенный тумблер «уведомить» не превращается в умолчание ни в одном вызове. Отказ агента оставляет диалог живым —
 повтор проходит.
 
@@ -19,8 +19,6 @@ from typing import Any
 import pytest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import Seat
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Credit, Extended, GraceState, KindLabel, Pause, Resumed, Sub
 from awgbot.agent.traffic import api as traffic_api
@@ -34,6 +32,7 @@ from awgbot.proto.types import Bytes, Moment
 from awgbot.render import chat
 from tests5.bot._agent import LIMIT_S, sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
+from tests5.bot.profiles import _card
 from tests5.kit.tg import ok
 
 UID, MID, P = 7, 500, 3
@@ -70,6 +69,12 @@ def _narrow(api: type, *names: str) -> type:
 
 
 @pytest.fixture(autouse=True)
+def cards(monkeypatch) -> _card.Cards:
+    """Карточка-хозяин — заглушкой; подписка — на паузе пользователя: «снять» есть."""
+    return _card.install(monkeypatch, seen=replace(_card.SEEN, sub=SUB))
+
+
+@pytest.fixture(autouse=True)
 def mains(monkeypatch) -> None:
     """Главная администратора — заглушкой: карточка из подставного агента не собирается."""
     async def main(**ctx: Any) -> tuple[str, InlineKeyboardMarkup]:
@@ -82,14 +87,11 @@ async def _section(s) -> dict[str, Any]:
     users = s.agent.module("users", _narrow(users_api.Api, "get", "limit_put"))
     users.answer("get", PROFILE).answer_with("limit_put", lambda profile, device_limit, notify: replace(
         PROFILE, device_limit=device_limit))
-    s.agent.module("devices", _narrow(devices_api.Api, "seats")).answer(
-        "seats", Seat(profile=P, used=2, limit=3, free=True))
-    sub = s.agent.module("subscription", _narrow(subscription_api.Api, "get", "extend_kinds", "kinds", "extend",
-                                                  "resume"))
-    sub.answer("get", SUB).answer("extend_kinds", ["month"]).answer("kinds", [KindLabel("month", "Месяц")])
+    sub = s.agent.module("subscription", _narrow(subscription_api.Api, "extend_kinds", "kinds", "extend", "resume"))
+    sub.answer("extend_kinds", ["month"]).answer("kinds", [KindLabel("month", "Месяц")])
     sub.answer("extend", DONE).answer("resume", LIFTED)
-    traffic = s.agent.module("traffic", _narrow(traffic_api.Api, "month", "limit_profile_put"))
-    traffic.answer("month", USAGE).answer("limit_profile_put", LimitSet(limit=Bytes(0), opened=False))
+    traffic = s.agent.module("traffic", _narrow(traffic_api.Api, "limit_profile_put"))
+    traffic.answer("limit_profile_put", LimitSet(limit=Bytes(0), opened=False))
     s.tg.on("editMessageText", ok(True))
     old = s.link.held()
     await s.agent.stop()

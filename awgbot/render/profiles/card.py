@@ -1,53 +1,60 @@
-"""card.py — слова карточки профиля у администратора и подписи её кнопок.
+"""card.py — слова карточки профиля у администратора: путь, шапка (имя ссылкой на учётку Telegram и связь), почему нет
+доступа, таблица условий с правкой у своей строки, таблица устройств.
 
-Строки собираются из простых значений, которые обработчик берёт из ответов агента: шапка (имя ссылкой на учётку
-Telegram и «онлайн / офлайн / ждёт активации»), ручная блокировка, строка состояния доступа, подписка, счёт
-приостановки, места и доступ через шлюзы, трафик месяца, трафик через шлюзы и ход переезда — последним, отдельным
-абзацем: это временное.
+Строки собираются из простых значений, которые обработчик берёт из ответов агента; слова-кнопки, двери и ряды приходят
+готовыми, имена — экранированными.
 
-Строка состояния доступа есть, только когда доступа нет, и говорит почему: исчерпан предел трафика, приостановка,
-подписка истекла (причина, которую поставил такт сроков; конец, прошедший до такта, говорит строка подписки).
-Ручная блокировка — не здесь, своей строкой «⛔ Заблокирован …». Приостановка на время блокировки — часть
-блокировки: о ней говорит строка подписки, третья строка про тот же факт лишняя.
+Почему нет доступа — одной строкой под шапкой: ручная блокировка, иначе исчерпан предел трафика, пауза или подписка истекла
+(причину поставил такт сроков; конец, прошедший до такта, говорит строка подписки). Прочее, чем профиль закрыт заодно, видно
+значком у своей строки таблицы: карточка с двумя причинами не выше карточки с одной.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import AbstractSet, Collection, Final
+from typing import AbstractSet, Final
 
-from awgbot.render.blocks import profile_reasons
 from awgbot.proto.types import Moment
-from awgbot.render.clock import Clock
-from awgbot.render.profiles import kinds
+from awgbot.render.blocks import NOTIFIED, SILENT
+from awgbot.render.clock import INFINITY, Clock
 from awgbot.render.panel.client import RF_NAME
-from awgbot.render.textfmt.base import gb, rf_value, sub_line, updown_brief
+from awgbot.render.profiles import kinds
+from awgbot.render.profiles.roster import spent
+from awgbot.render.profiles.terms import PERIOD, SEATS, SUB, TRAFFIC
+from awgbot.render.textfmt import rich
+from awgbot.render.textfmt.fit import Step
 from awgbot.render.timeutil import left_brief
 from awgbot.render.units import volume
 
-_KIND_OF_CAP: Final = {"year": "годовой", "month": "месячной"}
-
-# почему доступа нет — строка состояния доступа
-TRAFFIC_EXHAUSTED: Final = "⛔ Лимит трафика за месяц исчерпан — доступ приостановлен"
-PAUSED: Final = "⏸️ Подписка на паузе — доступ приостановлен"
-EXPIRED: Final = "🔴 Подписка истекла — доступ приостановлен"
-
-REINVITE: Final = "🔁 Новое приглашение"
-EXTEND: Final = "⏱ Продлить"
+# строки таблицы сверх общих разделу (`terms`)
+PAUSE: Final = "⏸️ Дней паузы"
 RF: Final = f"🇷🇺 {RF_NAME}"
+MIGRATION: Final = "🚚 Переезд"
+# правка у своей строки
+CHANGE: Final = "изменить"
+LIFT: Final = "снять"
+RF_SET: Final = "настроить"
+# ряды под таблицами
+NAME: Final = "✏️ Имя"
+REINVITE: Final = "🔁 Новое приглашение"
+DELETE: Final = "🗑 Удалить"
 
+# почему доступа нет
+TRAFFIC_EXHAUSTED: Final = "⛔ Лимит трафика исчерпан — доступа нет"
+PAUSED: Final = "⏸️ Подписка на паузе — доступа нет"
+EXPIRED: Final = "🔴 Подписка истекла — доступа нет"
+BLOCKED: Final = "⛔ Заблокирован"             # закрыть профиль может только администратор
+_WHY: Final = {"traffic_profile": TRAFFIC_EXHAUSTED, "paused": PAUSED, "expiry": EXPIRED}
 
-def devices_button(n: int) -> str:
-    """«📱 Устройства: 9» — когда устройства в карточку не влезли."""
-    return f"📱 Устройства: {n}"
+_KIND_OF_CAP: Final = {"year": "годовой", "month": "месячной"}    # счёт паузы бывает только у них
 
 
 @dataclass(frozen=True)
 class SubFacts:
-    """Подписка профиля для строки «💳»: поля `Sub` и вид идущей приостановки."""
+    """Подписка профиля: поля `Sub` и идущая приостановка."""
     kind: str | None
     start: Moment | None
-    end: Moment | None                 # как записан: `None` — без срока либо открытая приостановка
-    end_shown: Moment | None
+    end: Moment | None                 # конец, каким он показан; `None` — бессрочная
     expired: bool
     left_s: int
     warned: bool
@@ -55,108 +62,118 @@ class SubFacts:
     pause_until: Moment | None
 
 
-def head_line(name_html: str, *, pending: bool, online: bool) -> str:
-    """«👤 Имя 🟢 онлайн»; ни разу не входил — «ждёт активации»: «офлайн» вводил бы в заблуждение."""
+@dataclass(frozen=True)
+class Verbs:
+    """Слова-кнопки у строк; пусто — кнопки у строки нет."""
+    extend: str
+    period: str
+    lift: str
+    seats: str
+    traffic: str
+    rf: str
+
+
+def _said(value: str, verb: str) -> str:
+    return f"{value} · {verb}" if verb else value
+
+
+def head_line(name: str, *, pending: bool, online: bool) -> str:
+    """«👤 Имя 🟢 онлайн» (`name` — ссылкой, уже экранировано); ни разу не входил — «ждёт активации»: «офлайн» вводил бы
+    в заблуждение."""
     state = "⏳ ждёт активации" if pending else "🟢 онлайн" if online else "🔴 офлайн"
-    return f"👤 {name_html} {state}"
+    return f"👤 <b>{name}</b> {state}"
 
 
-def manual_line(reasons: AbstractSet[str], manual: Collection[str]) -> str:
-    """«⛔ Заблокирован администратором · без уведомления»; ручных причин (`manual` — их перечень по договору) нет —
-    пусто."""
-    words = profile_reasons(reasons & frozenset(manual), for_admin=True)
-    return "⛔ Заблокирован " + ", ".join(words) if words else ""
+def closed_line(reasons: AbstractSet[str]) -> str:
+    """Почему доступа нет, жирным; доступ есть — пусто."""
+    silent, told = SILENT in reasons, NOTIFIED in reasons
+    if silent or told:
+        said = f"{BLOCKED} · {'с уведомлением и без' if silent and told else 'без уведомления' if silent else 'с уведомлением'}"
+    else:
+        said = next((line for code, line in _WHY.items() if code in reasons), "")
+    return f"<b>{said}</b>" if said else ""
 
 
-def access_line(reasons: AbstractSet[str]) -> str:
-    """Почему доступа нет — по причинам на профиле; доступ есть — пусто."""
-    if "traffic_profile" in reasons:
-        return TRAFFIC_EXHAUSTED
-    if "paused" in reasons:
-        return PAUSED
-    if "expiry" in reasons:
-        return EXPIRED
-    return ""
-
-
-def sub_text(clock: Clock, s: SubFacts) -> str:
-    """«💳 🟢 до 12.10 18:00 (UTC+5) · 18 дн. · месяц, с 12.09» и варианты: бессрочная, истекла, истекает, своя
-    приостановка, приостановка на время блокировки."""
+def sub_value(clock: Clock, s: SubFacts) -> str:
+    """«🟢 18 дн.», «🟡 2 дн.» — истекает, «🔴 истекла», «🟢 бессрочная», «⏸️ до 22.09». Дату конца говорит следующая
+    строка — «Период»: повторять её здесь — лишняя строка экрана."""
     if s.pause_mode == "user":
-        return "💳 ⏸️ на паузе" + (f" до {clock.date(s.pause_until)}" if s.pause_until else "")
+        return "⏸️ " + (f"до {clock.date(s.pause_until)}" if s.pause_until else "на паузе")
     if s.pause_mode is not None:
-        return "💳 ⏸️ на паузе на время блокировки"
-    if s.end_shown is None:
-        return "💳 🟢 бессрочная"
-    kind = kinds.nominative(s.kind)
-    since = f", с {clock.date(s.start)}" if s.start else ""
-    tail = f" · {kind}{since}" if kind else (f" · {since[2:]}" if since else "")
+        return "⏸️ на паузе"
+    if s.end is None:
+        return "🟢 бессрочная"
     if s.expired:
-        return f"💳 🔴 истекла {clock.date(s.end_shown)}{tail}"
-    dot = "🟡 истекает" if s.warned else "🟢 до"
-    return f"💳 {dot} {clock.end(s.end_shown)} · {left_brief(s.left_s)}{tail}"
+        return "🔴 истекла"
+    return f"{'🟡' if s.warned else '🟢'} {left_brief(s.left_s)}"
 
 
-def pause_line(balance: int, cap: int, kind: str | None) -> str:
-    """«⏸️ Дней паузы: 4 из 24»; счёт, доставшийся от прежнего вида подписки, больше потолка — «(максимум …)».
-    Счёт паузы бывает только у годовой и месячной подписки — у прочих видов строки нет. Потолок выключен
-    настройкой (ноль): пустой счёт — строки нет, оставшийся — одно число, без потолка и правил начисления: их
-    сейчас нет, а «из 0» и «(максимум … — 0)» читались бы как ошибка."""
-    if kind not in _KIND_OF_CAP:
-        return ""
-    if cap == 0:
-        return f"⏸️ Дней паузы: {balance}" if balance else ""
+def period_value(clock: Clock, s: SubFacts) -> str:
+    """«15.09 → 15.10 · месяц», в последний месяц — со временем конца; начала нет — «до 15.10 · месяц»; конца нет — «бессрочно»."""
+    if s.end is None:
+        return "бессрочно"
+    end = clock.date(s.end) if s.expired else clock.end_bare(s.end)
+    span = f"до {end}" if s.start is None else f"{clock.date(s.start)} → {end}"
+    return _said(span, kinds.nominative(s.kind))
+
+
+def pause_value(balance: int, cap: int, kind: str | None, *, lifting: bool) -> str:
+    """«4 из 24»; счёт, доставшийся от прежнего вида подписки, больше потолка — «30 (максимум …)». Счёт бывает только у
+    годовой и месячной: у прочих строки нет. Потолок выключен настройкой (ноль): пустой счёт — строки нет, оставшийся —
+    одно число: «из 0» читалось бы как ошибка. Паузу можно снять (`lifting`) — строка есть всегда: кнопка — в ней."""
+    if kind not in _KIND_OF_CAP or cap == 0:
+        return str(balance) if lifting or (balance and kind in _KIND_OF_CAP) else ""
     if balance > cap:
-        return f"⏸️ Дней паузы: {balance} (максимум {_KIND_OF_CAP.get(kind or '', '')} подписки — {cap})"
-    return f"⏸️ Дней паузы: {balance} из {cap}"
+        return f"{balance} (максимум {_KIND_OF_CAP[kind]} подписки — {cap})"
+    return f"{balance} из {cap}"
 
 
-def seats_line(n: int, limit: int, rf: tuple[int, int] | None) -> str:
-    """«📱 2 из 3 · 🇷🇺 вкл на всех»; `rf` — (включено, всего) у видимого доступа через шлюзы, иначе `None`."""
-    line = f"📱 {n}" + (f" из {limit}" if limit else "")
-    if rf is None:
-        return line
-    on, total = rf
-    if not total or not on:
-        return line + " · 🇷🇺 выкл"
-    return line + (" · 🇷🇺 вкл на всех" if on >= total else f" · 🇷🇺 вкл на {on} из {total}")
+def seats_value(used: int, limit: int) -> str:
+    """«2 из 3», «2 из ∞»; занято больше предела — предупреждением."""
+    if limit and used > limit:
+        return f"⚠️ {used} из {limit}, новое не добавить"
+    return f"{used} из {limit or INFINITY}"
 
 
-def traffic_line(rx: int, tx: int, limit: int, bonus: int) -> str:
-    """«📊 4,2 из 100(+5) ГБ (↑3,5 ↓0,7)»; без предела — объём, без трафика — «0 ГБ (безлимит)»."""
-    arrows = f" {updown_brief(rx, tx)}" if rx + tx else ""
-    if limit:
-        extra = f"(+{gb(bonus)})" if bonus else ""
-        return f"📊 {gb(rx + tx)} из {gb(limit)}{extra} ГБ{arrows}"
-    if rx + tx:
-        return f"📊 {volume(rx + tx)}{arrows}"
-    return "📊 0 ГБ (безлимит)"
+def traffic_value(used: int, limit: int, bonus: int, *, over: bool) -> str:
+    """Расход месяца из предела; `over` — им профиль и закрыт."""
+    return ("⛔ " if over else "") + spent(used, limit, bonus)
 
 
-def rf_line(rx: int, tx: int) -> str:
-    """«└ 🇷🇺 РФ-доступ: 0,6 ГБ» — ноль при включённом доступе тоже: видно, что учёт не идёт."""
-    return sub_line(f"🇷🇺 {RF_NAME}: {rf_value(rx, tx, arrows=False)}")
+def rf_value(on: int, total: int, used: int) -> str:
+    """«вкл на 2 из 3 · 2,1 ГБ» — ноль тоже: видно, что учёт не идёт."""
+    state = "выкл" if not on else "вкл на всех" if on >= total else f"вкл на {on} из {total}"
+    return f"{state} · {volume(used)}"
 
 
-def migration_line(moved: int, live: int) -> str:
-    return f"🚚 Переезд: {moved} из {live} недавно активных устройств"
+def rf_past(used: int, *, allowed: bool) -> str:
+    """Доступа у профиля сейчас нет, а расход за месяц есть: не разрешён или выключен весь."""
+    return f"{'выкл' if allowed else 'не разрешён'} · {volume(used)}"
 
 
-def card(*, head: str, reasons: AbstractSet[str], admin_pause: bool, sub: str, pause: str, seats: str,
-         traffic: str, rf: str, migration: str, manual: Collection[str]) -> str:
-    """Карточка целиком: пустые строки частей пропускаются, переезд — отдельным абзацем; `manual` — ручные
-    причины блокировки по договору."""
-    blocked = manual_line(reasons, manual)
-    lines = [head, ""] + ([blocked] if blocked else [])
-    access = access_line(reasons)
-    if access and not (blocked and admin_pause and "paused" in reasons and "traffic_profile" not in reasons):
-        lines.append(access)
-    lines += [sub] + ([pause] if pause else []) + [seats, traffic] + ([rf] if rf else [])
-    if migration:
-        lines += ["", migration]
-    return "\n".join(lines)
+def migration_value(moved: int, live: int) -> str:
+    return f"{moved} из {live} недавно активных устройств"
 
 
-__all__ = ["EXTEND", "REINVITE", "RF", "SubFacts", "access_line", "card",
-           "devices_button", "head_line", "manual_line", "migration_line", "pause_line", "rf_line", "seats_line",
-           "sub_text", "traffic_line"]
+def terms(verbs: Verbs, *, sub: str, period: str, pause: str, seats: str, traffic: str, rf: str, migration: str) -> str:
+    """Таблица условий; пустое значение — строки нет."""
+    rows = ((SUB, sub, verbs.extend), (PERIOD, period, verbs.period), (PAUSE, pause, verbs.lift),
+            (SEATS, seats, verbs.seats), (TRAFFIC, traffic, verbs.traffic), (RF, rf, verbs.rf), (MIGRATION, migration, ""))
+    return rich.facts((label, _said(value, verb)) for label, value, verb in rows if value)
+
+
+def card(steps: Sequence[Step], head: str, closed: str, terms: str, devices: Iterable[tuple[str, str]],
+         actions: str) -> str:
+    """Карточка целиком; `devices` — строки «дверь | связь или у кого», `actions` — ряды под ними."""
+    return "".join([rich.path(*steps), rich.para(head, *filter(None, [closed])), terms, rich.facts(devices), actions])
+
+
+def more(n: int) -> str:
+    """Устройств сверх показанных."""
+    return f"ещё {n}"
+
+
+__all__ = ["BLOCKED", "CHANGE", "DELETE", "EXPIRED", "LIFT", "MIGRATION", "NAME", "PAUSE", "PAUSED", 
+           "REINVITE", "RF", "RF_SET", "SubFacts", "TRAFFIC_EXHAUSTED", "Verbs", "card",
+           "closed_line", "head_line", "migration_value", "more", "pause_value", "period_value", "rf_past", "rf_value",
+           "seats_value", "sub_value", "terms", "traffic_value"]

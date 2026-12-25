@@ -1,58 +1,45 @@
-"""of_profile.py — устройства профиля у администратора отдельным экраном: «📱 Устройства: N» карточки профиля,
-когда в неё они не влезли, и листание этого списка (страница — своя у каждого профиля).
+"""of_profile.py — «Устройства» профиля у администратора отдельным экраном: «Все устройства» карточки профиля, когда на неё
+они не уместились, и листание (страница — своя у каждого профиля). «➕ Устройство» открывает слой над карточкой.
 
-Профиль, места, первая страница устройств и подписи кнопок — одной пачкой; профиля нет (и тогда, когда он пропал
-между чтениями) — одна всплывашка, экран на месте. Чего бот не решает: занято и предел мест — `Seat`.
+Чтение — то же, что у карточки (`card.pressed`): профиля нет — всплывашка, экран на месте.
 """
 from __future__ import annotations
 
 from typing import Any
 
 from aiogram import F, Router
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup
+from aiogram.fsm.context import FSMContext
+from aiogram.types import CallbackQuery
 
-from awgbot.agent.blocks import api as blocks_api
-from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import Seat
-from awgbot.agent.traffic import api as traffic_api
-from awgbot.agent.users import api as users_api
-from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import errors, paging, reads, show
+from awgbot.bot import paging, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
-from awgbot.bot.handlers.admin.devices import common
-from awgbot.bot.keyboards import device_row
+from awgbot.bot.keyboards.bar import bar
 from awgbot.bot.keyboards.devices import of_profile as kb
+from awgbot.bot.middleware import ADMIN
 from awgbot.bot.place import Place
+from awgbot.bot.profiles import card
 from awgbot.bot.store import Db
-from awgbot.proto.errors import RemoteError
-from awgbot.render import profile as profile_words
+from awgbot.render.clock import Clock
 from awgbot.render.devices import of_profile as words
 
 
-async def parts(link: Link, n: int, place: Place | None) -> tuple[str, InlineKeyboardMarkup]:
-    """(текст, клавиатура) устройств профиля `n` на запомненной странице чата; профиля нет — отказ наружу."""
-    devices = link.of(devices_api.Api, "devices")
-    got = reads.batch_ok(await link.batch(
-        link.of(users_api.Api, "users").get.call(n), devices.seats.call(n), devices.list.call(n, 0, reads.PAGE),
-        devices.lent.call(n), link.of(traffic_api.Api, "traffic").of_devices.call(n),
-        link.of(blocks_api.Api, "blocks").devices.call(n)), NO_PROFILE)
-    p: Profile = got[0]
-    seat: Seat = got[1]
-    listed = await reads.devices_all(link, n, got[2])
-    rows = device_row.rows(listed, got[4], got[5], got[3])
-    return (words.header(profile_words.title(p.name, admin=p.admin), int(seat.used), int(seat.limit)),
-            kb.of_profile(n, rows, paging.page_of(place, kb.SCREEN, n)))
+def parts(clock: Clock, s: card.Seen, place: Place | None) -> screens.Parts:
+    """(текст, панель) на запомненной странице чата."""
+    rows = card.rows(clock, s.devices, s.per_device, s.closed, s.lent)
+    chunk, cur, total = paging.cut(rows, paging.page_of(place, kb.SCREEN, s.id))
+    under = bar(ADMIN, "profiles", gateways=bool(s.slots), at_root=False)
+    assert under is not None
+    return words.page(card.above(s), chunk, kb.turns(s.id, cur, total), kb.add(s.id), used=int(s.seat.used), at=(cur, total)), under
 
 
-async def on_open(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Link, **_: Any) -> None:
-    """«📱 Устройства: N» и листание: список на месте сообщения под кнопкой."""
-    try:
-        shown = await parts(link, callback_data.client_id, show.origin(cb)[1])
-    except RemoteError as e:
-        await errors.refused(cb, e, common.PROFILE_GONE)
+async def on_open(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
+                  **data: Any) -> None:
+    s = await card.pressed(cb, callback_data.client_id, state, db, link, clock, data)
+    if s is None:
         return
-    await show.edit(cb, db, *shown)
+    await state.clear()
+    await show.edit_nav(cb, db, *parts(clock, s, show.origin(cb)[1]))
     await cb.answer()
 
 

@@ -3,7 +3,7 @@
 заведение отвечает прежним профилем (второго нет), выпуск — «код уже выдан», диалог закрыт, на месте мастера —
 карточка, всплывашка; вида периода нет в настройках — отказ, диалог жив и следующий срок заводит; мастера нет —
 ни одного вызова агента, главная; ввод вне границ договора — переспрос без шага; отказы удаления и перевыпуска —
-всплывашкой, удаление одно на нажатие.
+всплывашкой, удаление одно на нажатие и итог — списком на месте нажатого.
 
 Цена ошибки: повтор доставки Telegram заводит второй профиль или молча гасит показанный код; отказ срока теряет
 мастер; кнопка старого мастера заводит профиль без имени; число не по форме договора — «внутренняя ошибка».
@@ -28,7 +28,7 @@ from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import dialog, links, routers
 from awgbot.bot.callbacks import ClientCB, Menu, PeriodCB, PresetCB
 from awgbot.bot.handlers import home
-from awgbot.bot.handlers.admin.profiles import card, common, create, delete, listing
+from awgbot.bot.handlers.admin.profiles import common, create, delete, listing
 from awgbot.bot.inputs import DEVICES_MAX, NAME_MAX, TRAFFIC_GB_MAX
 from awgbot.bot.place import Place
 from awgbot.bot.store import nav
@@ -39,6 +39,7 @@ from awgbot.render.textfmt.atoms import toast_cap
 from tests5.bot._chat import NOT_FOUND_EDIT
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
+from tests5.bot.profiles import _card
 from tests5.kit.tg import ME as BOT_ME
 from tests5.kit.tg import bad, ok
 
@@ -80,8 +81,8 @@ async def _section(s, monkeypatch) -> tuple[Any, Any]:
     s.agent.module("traffic", _narrow(traffic_api.Api, "month")).answer("month", USAGE)
     s.agent.module("devices", _narrow(devices_api.Api, "list")).answer("list", Page(items=()))
     s.tg.on("editMessageText", ok(True))
-    for module in (card, listing):
-        monkeypatch.setattr(module, "parts", _screen)
+    monkeypatch.setattr(listing, "parts", _screen)
+    s.cards = _card.install(monkeypatch, screen=SCREEN)
     old = s.link.held()
     await s.agent.stop()
     await s.agent.start()
@@ -227,13 +228,13 @@ async def test_a_refused_delete_or_reissue_is_one_toast(sockdir, monkeypatch, op
         if op == "remove":
             await dialog.opened(dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID), delete.DELETE, P)
         await _press(s, dp, ClientCB(action="delete_yes" if op == "remove" else "regen_invite", client_id=P))
-        # приглашение уже не нужно — карточка устарела: после всплывашки свежая на её месте
+        # приглашение уже не нужно — карточка устарела: на её месте свежая, отказ — окном
         fresh = ["editMessageText"] if why == "active" else []
-        assert [m.__api_method__ for m in s.tg.sent] == ["answerCallbackQuery", *fresh] and s.tg.sent[0].show_alert
+        assert [m.__api_method__ for m in s.tg.sent] == [*fresh, "answerCallbackQuery"] and s.tg.sent[-1].show_alert
         assert len(fake.calls_of(op)) == 1
 
 
-async def test_a_delete_is_one_removal_by_the_admin_and_the_list_below(sockdir, monkeypatch):
+async def test_a_delete_is_one_removal_by_the_admin_and_the_list_in_place(sockdir, monkeypatch):
     async with entry(sockdir) as s:
         people, _ = await _section(s, monkeypatch)
         dp = _dp(s)
@@ -241,10 +242,10 @@ async def test_a_delete_is_one_removal_by_the_admin_and_the_list_below(sockdir, 
         await _press(s, dp, ClientCB(action="delete_yes", client_id=P))
         assert [c["profile"] for c in people.calls_of("remove")] == [P]
         assert _acts(s) == [("people.remove", ME)] and len(s.agent.keys) == 1
-        # список новым меню, затем всплывашка; нажатое — не живое меню: остаётся без кнопок действия, следа нет
-        assert [m.__api_method__ for m in s.tg.sent] == ["sendMessage", "answerCallbackQuery", "editMessageReplyMarkup"]
-        assert s.tg.sent[2].reply_markup is None and s.tg.sent[0].text == SCREEN[0] and s.tg.sent[1].text
-        assert {s.tg.sent[0].chat_id, s.tg.sent[2].chat_id} == {UID}   # держателям говорит агент, не обработчик
+        # список на месте нажатого, затем всплывашка; нового меню ниже нет
+        assert [m.__api_method__ for m in s.tg.sent] == ["editMessageText", "answerCallbackQuery"]
+        assert s.tg.sent[0].text == SCREEN[0] and s.tg.sent[1].text
+        assert {s.tg.sent[0].chat_id} == {UID}                       # держателям говорит агент, не обработчик
 
 
 async def test_a_refused_issue_after_the_creation_puts_the_card_in_place_of_the_wizard(sockdir, monkeypatch):
@@ -264,14 +265,7 @@ async def test_when_the_card_also_fails_the_next_period_press_issues_without_a_s
         people, users = await _section(s, monkeypatch)
         users.reset("invite").refuse("invite", "timeout", {}).answer("invite", Issued(code="CDUMMY0002",
                                                                                       expires_at=None))
-        failed: list[int] = []
-
-        async def once(*_: Any, **__: Any) -> tuple[str, InlineKeyboardMarkup]:
-            if not failed:
-                failed.append(1)
-                raise RemoteError("unavailable")
-            return SCREEN
-        monkeypatch.setattr(card, "parts", once)
+        s.cards.plan.append(RemoteError("unavailable"))
         dp = _dp(s)
         await _wizard(s, dp)
         await _press(s, dp, PeriodCB(kind="year", ctx="create", ref=0, keep=1))
@@ -330,10 +324,7 @@ async def test_a_created_profile_gone_before_the_issue_makes_the_wizard_stale(so
     async with entry(sockdir) as s:
         people, users = await _section(s, monkeypatch)
         users.reset("invite").refuse("invite", "timeout", {})
-
-        async def broken(*_: Any, **__: Any) -> tuple[str, InlineKeyboardMarkup]:
-            raise RemoteError("unavailable")
-        monkeypatch.setattr(card, "parts", broken)
+        s.cards.always = RemoteError("unavailable")
         dp = _dp(s)
         await _wizard(s, dp)
         await _press(s, dp, PeriodCB(kind="year", ctx="create", ref=0, keep=1))

@@ -16,7 +16,6 @@ from awgbot.render.textfmt.base import _e
 from awgbot.render.timeutil import left_brief
 from awgbot.render.units import amount, unit_for, volume
 
-EXTEND: Final = "продлить"
 EMPTY: Final = "Профилей пока нет"
 NOBODY_ONLINE: Final = "Сейчас никто не подключён"
 NONE_EXPIRING: Final = "Истекающих подписок нет"
@@ -70,12 +69,14 @@ def term(*, expired: bool, forever: bool, left_s: int, soon: bool) -> str:
     return (f"{SOON} " if soon else "") + left_brief(left_s)
 
 
-def spent(used: int, limit: int) -> str:
-    """Расход за месяц: «8,99 из 50 ГБ», единица — одна на оба числа; без предела — «8,99 ГБ из ∞»."""
+def spent(used: int, limit: int, bonus: int = 0) -> str:
+    """Расход за месяц: «8,99 из 50 ГБ», с добавкой этого месяца — «8,99 из 50(+5) ГБ», единица — одна на все числа; без
+    предела — «8,99 ГБ из ∞»."""
     if not limit:
         return f"{volume(used)} из {INFINITY}"
     unit, size = unit_for(used, limit)
-    return f"{amount(used, size)} из {amount(limit, size)} {unit}"
+    extra = f"(+{amount(bonus, size)})" if bonus else ""
+    return f"{amount(used, size)} из {amount(limit, size)}{extra} {unit}"
 
 
 def ending(left_s: int, extend: str) -> str:
@@ -110,6 +111,6 @@ def refreshed(clock: Clock, at: Moment | None) -> str:
     return rich.foot(f"обновлено {clock.tg_r(clock.after(0) if at is None else at)} {rich.go(links.ONLINE, '🔄')}")
 
 
-__all__ = ["EMPTY", "EXPIRED", "EXTEND", "FOREVER", "NOBODY_ONLINE", "NONE_EXPIRING", "NO_OWNER", "OPEN_LINES", "device",
+__all__ = ["EMPTY", "EXPIRED", "FOREVER", "NOBODY_ONLINE", "NONE_EXPIRING", "NO_OWNER", "OPEN_LINES", "device",
            "devices_fold", "ending", "entry", "filters", "gateway", "picked", "refreshed", "seats", "spent", "state_icon",
            "term"]

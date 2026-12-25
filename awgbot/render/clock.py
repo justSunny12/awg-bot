@@ -76,6 +76,10 @@ class Clock:
             return INFINITY
         return _m.fmt_end_ui(self._at(at), self.tz, self.now)
 
+    def end_bare(self, at: Moment) -> str:
+        """То же без метки пояса."""
+        return _m.fmt_end_ui(self._at(at), self.tz, self.now, label=False)
+
     def period(self, start: Moment, end: Moment) -> str:
         """«15.09 → 15.10 12:00 (UTC+5)» — период со временем конца; границы в разных годах — год у обеих."""
         a, b = self._at(start), self._at(end)
@@ -127,14 +131,13 @@ class Clock:
         return _m.tz_label(self.now, self.tz)
 
     def fmt_input(self, at: Moment | None) -> str:
-        """Вводимая часть приглашения: «`15.09.2026 12:00` (UTC+5)» — моноширинно, чтобы скопировать и
-        отправить обратно; секунды — только ненулевые (`parse_input` вернёт тот же момент). `None` — пусто:
-        текущего значения нет."""
+        """Вводимая часть приглашения: «`15.09.2026 12:00`» — в форме ввода; секунды — только ненулевые (`parse_input`
+        вернёт тот же момент). `None` — пусто: текущего значения нет."""
         if at is None:
             return ""
         wall = self._at(at)
         text = wall.strftime("%d.%m.%Y %H:%M") + (wall.strftime(":%S") if wall.second else "")
-        return f"<code>{text}</code>" + _m.tz_tail(wall, self.tz)
+        return f"<code>{text}</code>"
 
     def parse_input(self, text: str) -> Moment | None:
         """Ввод в поясе показа → момент; не по форме — `None`. Три формы: `ДД.ММ.ГГГГ ЧЧ:ММ:СС`,

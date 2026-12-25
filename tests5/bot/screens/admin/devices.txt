@@ -180,7 +180,7 @@
 <tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
 <tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
 <tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
-<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
@@ -453,46 +453,68 @@ VPN на устройстве перестанет работать; добав�
 ### adm.dev.del.confirm — удалено — карточка профиля
 > press dd:4:confirm
 = edit #1
-✅ Устройство «Ноутбук» удалено
-
-👤 <a href="tg://user?id=2001">Ксюша</a> 🟢 онлайн
-
-💳 🟢 до 15.09.27 · 365 дн. · год, с 15.09
-⏸️ Дней паузы: 28 из 56
-📱 1 из 3
-📊 3,6 ГБ (↑3 ↓0,6)
-  [⏱ Продлить | c:extend:3] [✏️ Изменить | c:edit:3]
-  [🔒 Заблокировать | bl:cli:menu_block:3::-1]
-  [🟢 Телефон | d:open:3]
-  [➕ Устройство | c:add_device:3] [⬅️ Назад | m:clients]
-~ (пустой ответ)
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
+<table compact striped>
+<tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
+<tr><td>Период</td><td align="right">15.09 → 15.09.27 · год · <tg-button type="callback_data" style="link" data="c:edit_period:3">изменить</tg-button></td></tr>
+<tr><td>⏸️ Дней паузы</td><td align="right">28 из 56</td></tr>
+<tr><td>📱 Устройства</td><td align="right">1 из 3 · <tg-button type="callback_data" style="link" data="c:edit_limit:3">лимит</tg-button></td></tr>
+<tr><td>📊 Трафик</td><td align="right">3,6 ГБ из ∞ · <tg-button type="callback_data" style="link" data="c:edit_traffic:3">лимит</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:3">🟢 Телефон</tg-button></td><td align="right">в сети</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="c:add_device:3">➕ Устройство</tg-button><tg-button type="callback_data" data="c:edit_name:3">✏️ Имя</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:cli:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="c:delete:3">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
+~ Устройство «Ноутбук» удалено
 
 ### adm.cl.add_device — устройство профилю: имя
 > press c:add_device:3
 = edit #1
-➕ <b>Устройство профилю Ксюша</b> · 2 из 3
-Как назвать?
-  [✖️ Отмена | x:cl:3]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
+<table compact striped>
+<tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
+<tr><td>Период</td><td align="right">15.09 → 15.09.27 · год · <tg-button type="callback_data" style="link" data="c:edit_period:3">изменить</tg-button></td></tr>
+<tr><td>⏸️ Дней паузы</td><td align="right">28 из 56</td></tr>
+<tr><td>📱 Устройства</td><td align="right">2 из 3 · <tg-button type="callback_data" style="link" data="c:edit_limit:3">лимит</tg-button></td></tr>
+<tr><td>📊 Трафик</td><td align="right">4,2 ГБ из ∞ · <tg-button type="callback_data" style="link" data="c:edit_traffic:3">лимит</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:3">🟢 Телефон</tg-button></td><td align="right">в сети</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:4">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="c:add_device:3">➕ Устройство</tg-button><tg-button type="callback_data" data="c:edit_name:3">✏️ Имя</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:cli:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="c:delete:3">🗑 Удалить</tg-button></tg-button-row>
+<hr>
+<p>➕ <b>Устройство профилю</b> · 2 из 3</p>
+<p>Как назвать? Например: «iPhone»</p>
+<tg-button-row><tg-button type="callback_data" data="x:cl:3">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### adm.cl.add_device.done — устройство профилю: итог в карточке
 > text «Планшет»
 - delete #2
 = edit #1
-✅ Устройство «Планшет» создано для профиля <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-
-👤 <a href="tg://user?id=2001">Ксюша</a> 🟢 онлайн
-
-💳 🟢 до 15.09.27 · 365 дн. · год, с 15.09
-⏸️ Дней паузы: 28 из 56
-📱 3 из 3
-📊 4,2 ГБ (↑3,5 ↓0,7)
-  [⏱ Продлить | c:extend:3] [✏️ Изменить | c:edit:3]
-  [🔒 Заблокировать | bl:cli:menu_block:3::-1]
-  [🟢 Телефон | d:open:3]
-  [🔴 Ноутбук | d:open:4]
-  [🔴 Планшет | d:open:7]
-  [➕ Устройство | c:add_device:3] [⬅️ Назад | m:clients]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
+<table compact striped>
+<tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
+<tr><td>Период</td><td align="right">15.09 → 15.09.27 · год · <tg-button type="callback_data" style="link" data="c:edit_period:3">изменить</tg-button></td></tr>
+<tr><td>⏸️ Дней паузы</td><td align="right">28 из 56</td></tr>
+<tr><td>📱 Устройства</td><td align="right"><mark>3 из 3 · <tg-button type="callback_data" style="link" data="c:edit_limit:3">лимит</tg-button></mark></td></tr>
+<tr><td>📊 Трафик</td><td align="right">4,2 ГБ из ∞ · <tg-button type="callback_data" style="link" data="c:edit_traffic:3">лимит</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:3">🟢 Телефон</tg-button></td><td align="right">в сети</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:4">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:7">🔴 Планшет</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="c:add_device:3">➕ Устройство</tg-button><tg-button type="callback_data" data="c:edit_name:3">✏️ Имя</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:cli:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="c:delete:3">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 + send #1 → чат tg 2001
 Администратор добавил в твой профиль устройство «Планшет».
 Теперь у тебя 3 из 3 устройств
@@ -503,21 +525,35 @@ VPN на устройстве перестанет работать; добав�
 ### adm.cl.add_device.full — устройство профилю: лимит исчерпан
 > press c:add_device:4
 = edit #1
-📱 У профиля <a href="https://t.me/test_bot?start=cl-4">Боря</a> исчерпан лимит устройств (1 из 1) — добавить слот?
-  [⬅️ Отмена | c:open:4] [➕ Слот и добавить | c:add_device_slot:4]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
+<p>👤 <b><a href="tg://user?id=2002">Боря</a></b> 🔴 офлайн</p>
+<table compact striped>
+<tr><td>💳 Подписка</td><td align="right">🟢 2 дн. · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
+<tr><td>Период</td><td align="right">18.08 → 17.09 12:00 · месяц · <tg-button type="callback_data" style="link" data="c:edit_period:4">изменить</tg-button></td></tr>
+<tr><td>⏸️ Дней паузы</td><td align="right">2 из 24</td></tr>
+<tr><td>📱 Устройства</td><td align="right">1 из 1 · <tg-button type="callback_data" style="link" data="c:edit_limit:4">лимит</tg-button></td></tr>
+<tr><td>📊 Трафик</td><td align="right">0,3 ГБ из ∞ · <tg-button type="callback_data" style="link" data="c:edit_traffic:4">лимит</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:5">🔴 Планшет</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="c:add_device:4">➕ Устройство</tg-button><tg-button type="callback_data" data="c:edit_name:4">✏️ Имя</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:cli:menu_block:4::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="c:delete:4">🗑 Удалить</tg-button></tg-button-row>
+<hr>
+<p>📱 <b>Лимит устройств исчерпан</b> · 1 из 1<br>Добавить слот? Лимит вырастет на 1, пользователь получит уведомление</p>
+<tg-button-row><tg-button type="callback_data" data="c:add_device_slot:4">➕ Слот и добавить</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:cl:4">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### adm.cl.add_device.slot — «➕ Слот и добавить»
 > press c:add_device_slot:4
 = edit #1
-➕ <b>Устройство профилю Боря</b> · 1 из 2
-Как назвать?
-  [✖️ Отмена | x:cl:4]
+══ над слоем: Главная › Профили › Боря
+<p>➕ <b>Устройство профилю</b> · 1 из 1</p>
+<p>Как назвать? Например: «iPhone»</p>
+<p>Лимит вырастет на 1, когда устройство будет создано</p>
+<tg-button-row><tg-button type="callback_data" data="x:cl:4">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
-+ send #1 → чат tg 2002
-Лимит устройств изменён: 1 → 2
-  [💳 Подписка | nt:sub:0]
-  [Скрыть | hd]
 
 ### adm.dev.limit.zero — карточка устройства: ноль при своём лимите
 > press d:open:7
@@ -536,17 +572,22 @@ VPN на устройстве перестанет работать; добав�
 > text «Планшет»
 - delete #2
 = edit #1
-⚠️ Достигнут лимит устройств, пока ты вводил имя: подними лимит в «✏️ Изменить» или удали лишнее
-
-👤 <a href="tg://user?id=2001">Ксюша</a> 🟢 онлайн
-
-💳 🟢 до 15.09.27 · 365 дн. · год, с 15.09
-⏸️ Дней паузы: 28 из 56
-📱 3 из 3
-📊 4,2 ГБ (↑3,5 ↓0,7)
-  [⏱ Продлить | c:extend:3] [✏️ Изменить | c:edit:3]
-  [🔒 Заблокировать | bl:cli:menu_block:3::-1]
-  [🟢 Телефон | d:open:3]
-  [🔴 Ноутбук | d:open:4]
-  [🔴 Часы | d:open:7]
-  [➕ Устройство | c:add_device:3] [⬅️ Назад | m:clients]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
+<table compact striped>
+<tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
+<tr><td>Период</td><td align="right">15.09 → 15.09.27 · год · <tg-button type="callback_data" style="link" data="c:edit_period:3">изменить</tg-button></td></tr>
+<tr><td>⏸️ Дней паузы</td><td align="right">28 из 56</td></tr>
+<tr><td>📱 Устройства</td><td align="right">3 из 3 · <tg-button type="callback_data" style="link" data="c:edit_limit:3">лимит</tg-button></td></tr>
+<tr><td>📊 Трафик</td><td align="right">4,2 ГБ из ∞ · <tg-button type="callback_data" style="link" data="c:edit_traffic:3">лимит</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:3">🟢 Телефон</tg-button></td><td align="right">в сети</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:4">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:7">🔴 Часы</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="c:add_device:3">➕ Устройство</tg-button><tg-button type="callback_data" data="c:edit_name:3">✏️ Имя</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:cli:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="c:delete:3">🗑 Удалить</tg-button></tg-button-row>
+<hr>
+<p>⚠️ Лимит устройств исчерпан, пока ты вводил имя: подними его словом «лимит» в строке «Устройства» или удали лишнее</p>
+<tg-button-row><tg-button type="callback_data" data="x:cl:3">Закрыть</tg-button></tg-button-row>

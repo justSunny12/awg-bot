@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 
 import pytest
@@ -35,9 +36,11 @@ async def _clock_back(w: World) -> None:
 
 
 def _opened(block: str, action: str) -> list[int]:
-    """Номера устройств на кнопках `d:<action>:<номер>` по порядку показа."""
+    """Номера устройств на кнопках `d:<action>:<номер>` по порядку показа: в тексте богатого сообщения или в рядах под
+    прежним."""
     cells = [cell.rsplit(" | ", 1)[1] for line in block.splitlines() if line.startswith("  [")
              for cell in line.strip()[1:-1].split("] [")]
+    cells = re.findall(r'data="([^"]+)"', block) + cells
     return [int(c.split(":")[2]) for c in cells if c.startswith(f"d:{action}:")]
 
 

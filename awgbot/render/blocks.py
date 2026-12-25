@@ -9,10 +9,11 @@ from __future__ import annotations
 
 from typing import Final, Iterable
 
-from awgbot.render.screen import head
+from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
 
 SILENT: Final = "admin_silent"
+NOTIFIED: Final = "admin_notified"
 
 _PROFILE: Final = {
     "expiry": "подписка истекла",
@@ -41,7 +42,9 @@ MANUAL_LABELS: Final = {
     "admin_notified": "🔔 Блокировка с уведомлением",
     "user": "👤 Блокировка владельцем",
 }
-PAUSE_ON_BLOCK_LINE: Final = "Подписка на время блокировки встанет на паузу — дни паузы профиля не расходуются"
+# те же на кнопках слоя: вопрос уже назвал, что это блокировка
+MANUAL_SHORT: Final = {SILENT: "🔕 Без уведомления", "admin_notified": "🔔 С уведомлением", "user": "👤 Владельцем"}
+PAUSE_ON_BLOCK_LINE: Final = "Подписка встанет на паузу — дни паузы профиля не расходуются"
 
 
 def _words(table: dict[str, str], reasons: Iterable[str], for_admin: bool) -> list[str]:
@@ -66,14 +69,16 @@ def pause_toggle(on: bool) -> str:
     return f"⏸️ Пауза: {'вкл' if on else 'выкл'}"
 
 
-def block_profile_ask(name: str, *, pause: bool) -> str:
-    """Экран блокировки профиля: заголовок и строка о приостановке, пока её тумблер включён."""
-    return head(f"🔒 Блокировка профиля {_e(name)}") + (f"\n{PAUSE_ON_BLOCK_LINE}" if pause else "")
+def block_profile_ask(name: str, *, pause: bool | None) -> str:
+    """Вопрос слоем; `pause` — тумблер приостановки (`None` — подписка без срока: останавливать нечего)."""
+    lines = [f"🔒 <b>Заблокировать профиль {_e(name)}?</b>",
+             "VPN на всех его устройствах перестанет работать, пока не разблокируешь"]
+    if pause is not None:
+        lines.append(PAUSE_ON_BLOCK_LINE if pause else "Срок подписки продолжит идти")
+    return rich.para(*lines)
 
 
-def unblock_profile_ask(name: str) -> str:
-    """Выбор, какую из нескольких ручных блокировок профиля снять."""
-    return head(f"🔓 Разблокировка профиля {_e(name)}") + "\nКакую блокировку снять?"
+UNBLOCK_PROFILE_ASK: Final = rich.para("🔓 <b>Разблокировка профиля</b> — какую блокировку снять?")
 
 
 def profile_blocked(name: str, *, silent: bool) -> str:
@@ -86,6 +91,10 @@ def profile_unblocked(name: str) -> str:
     return f"🔓 Профиль {name} разблокирован"
 
 
-__all__ = ["BLOCK", "MANUAL_LABELS", "PAUSE_ON_BLOCK_LINE", "SILENT", "UNBLOCK", "UNBLOCK_ALL", "block_profile_ask",
-           "device_reasons", "pause_toggle", "profile_blocked", "profile_reasons", "profile_unblocked",
-           "unblock_profile_ask"]
+def one_lifted(reason: str) -> str:
+    """Снята одна ручная причина из двух: профиль остаётся закрытым."""
+    return f"Снята блокировка {'без уведомления' if reason == SILENT else 'с уведомлением'} — другая осталась"
+
+
+__all__ = ["BLOCK", "MANUAL_LABELS", "MANUAL_SHORT", "NOTIFIED", "PAUSE_ON_BLOCK_LINE", "SILENT", "UNBLOCK", "UNBLOCK_ALL", "UNBLOCK_PROFILE_ASK",
+           "block_profile_ask", "device_reasons", "one_lifted", "pause_toggle", "profile_blocked", "profile_reasons", "profile_unblocked"]

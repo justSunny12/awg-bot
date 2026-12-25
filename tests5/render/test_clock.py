@@ -1,5 +1,6 @@
-"""Часы показа `render.clock.Clock`: правила показа от переданных пояса и «сейчас», ввод даты по кругу, тихие часы,
-и те же строки, что писали прежние форматтеры (образцы записаны с них в поясе с летним временем)."""
+"""Часы показа `render.clock.Clock`: правила показа от переданных пояса и «сейчас», ввод даты по кругу (вводимая часть —
+без метки пояса, секунды — только ненулевые), конец срока без метки (`end_bare`), тихие часы, и те же строки, что писали
+прежние форматтеры (образцы записаны с них в поясе с летним временем)."""
 from __future__ import annotations
 
 import re
@@ -39,8 +40,8 @@ def test_no_seconds_on_the_screen_and_in_the_input_only_when_not_zero():
     even = at(datetime(2026, 10, 12, 18, 0, tzinfo=PLUS5))
     odd = at(datetime(2026, 10, 12, 18, 0, 37, tzinfo=PLUS5))
     assert C.dt(even) == C.dt(odd) and C.clock(even) == C.clock(odd)
-    assert copied(C.fmt_input(even)).split(" (")[0].count(":") == 1
-    assert copied(C.fmt_input(odd)).split(" (")[0].count(":") == 2
+    assert copied(C.fmt_input(even)).count(":") == 1
+    assert copied(C.fmt_input(odd)).count(":") == 2
 
 
 @pytest.mark.parametrize("tz, label", [(PLUS5, "UTC+5"), (timezone(timedelta(hours=-3, minutes=-30)), "UTC-3:30"),
@@ -48,7 +49,8 @@ def test_no_seconds_on_the_screen_and_in_the_input_only_when_not_zero():
 def test_the_label_is_the_offset_of_the_zone_of_the_display(tz, label):
     clock = Clock(tz, NOW)
     assert clock.label() == label
-    assert C.dt(at(NOW)).endswith(f"({C.label()})") and C.fmt_input(at(NOW)).endswith(f"({C.label()})")
+    assert clock.dt(at(NOW)).endswith(f"({label})"), "на экране момент — с меткой пояса показа"
+    assert "(" not in copied(clock.fmt_input(at(NOW))), "вводимая часть — только то, что принимает ввод, без метки"
 
 
 def test_the_label_follows_summer_time_of_the_moment():
@@ -71,7 +73,6 @@ def test_the_input_part_read_back_is_the_same_moment(tz):
         m = at(dt)
         shown = copied(clock.fmt_input(m))
         assert clock.parse_input(shown) == m, shown
-        assert clock.parse_input(shown.split(" (")[0]) == m
 
 
 def test_the_repeated_autumn_hour_is_read_as_the_first_of_two():
@@ -147,6 +148,18 @@ def test_quiet_hours_are_by_the_zone_of_the_display_not_by_the_offset_of_now():
     assert Clock(PLUS5, now).quiet(1, 5) and not Clock(timezone.utc, now).quiet(1, 5)
 
 
+@pytest.mark.parametrize("tz", [PLUS5, ZoneInfo("Europe/Berlin")])
+def test_the_bare_end_is_the_end_without_its_label_and_nothing_else(tz):
+    """Конец срока без метки пояса — в строке «Период» карточки и во всплывашках итога: срок в последний месяц
+    обязан нести время отключения, как и `end`, без метки — потеряли бы час отключения на стыке месяцев."""
+    clock = Clock(tz, NOW)
+    for dt in CIRCLE:
+        m = at(dt)
+        full, bare = clock.end(m), clock.end_bare(m)
+        assert "(" not in bare, bare
+        assert full in (bare, f"{bare} ({_m.tz_label(dt, tz)})"), (full, bare)
+
+
 def test_an_endless_period_ends_with_infinity():
     assert C.end(None) == INFINITY
 
@@ -163,23 +176,23 @@ BERLIN = ZoneInfo("Europe/Berlin")
 # форматтеров для пояса BERLIN и «сейчас» HOST_REF: прошлый год, зима и лето, завтра, этот и следующий месяц
 SAMPLES = [
     ("2025-05-12T09:00:00+00:00", "12.05.25 11:00 (UTC+2)", "12.05.25", "11:00 (UTC+2)", "12.05.25 11:00 (UTC+2)",
-     "12.05.2025 11:00 (UTC+2)", "399 дн 1 ч назад"),
+     "12.05.2025 11:00", "399 дн 1 ч назад"),
     ("2026-05-06T15:00:41+00:00", "06.05 17:00 (UTC+2)", "06.05", "17:00 (UTC+2)", "06.05 17:00 (UTC+2)",
-     "06.05.2026 17:00:41 (UTC+2)", "39 дн 18 ч назад"),
+     "06.05.2026 17:00:41", "39 дн 18 ч назад"),
     ("2026-06-14T10:00:00+00:00", "14.06 12:00 (UTC+2)", "14.06", "12:00 (UTC+2)", "14.06 12:00 (UTC+2)",
-     "14.06.2026 12:00 (UTC+2)", "24 ч назад"),
+     "14.06.2026 12:00", "24 ч назад"),
     ("2026-06-15T15:00:41+00:00", "15.06 17:00 (UTC+2)", "15.06", "17:00 (UTC+2)", "15.06 17:00 (UTC+2)",
-     "15.06.2026 17:00:41 (UTC+2)", None),
+     "15.06.2026 17:00:41", None),
     ("2026-06-16T10:00:00+00:00", "16.06 12:00 (UTC+2)", "16.06", "12:00 (UTC+2)", "16.06 12:00 (UTC+2)",
-     "16.06.2026 12:00 (UTC+2)", None),
+     "16.06.2026 12:00", None),
     ("2026-06-17T15:00:41+00:00", "17.06 17:00 (UTC+2)", "17.06", "17:00 (UTC+2)", "17.06 17:00 (UTC+2)",
-     "17.06.2026 17:00:41 (UTC+2)", None),
-    ("2026-07-03T09:00:00+00:00", "03.07 11:00 (UTC+2)", "03.07", "11:00 (UTC+2)", "03.07", "03.07.2026 11:00 (UTC+2)",
+     "17.06.2026 17:00:41", None),
+    ("2026-07-03T09:00:00+00:00", "03.07 11:00 (UTC+2)", "03.07", "11:00 (UTC+2)", "03.07", "03.07.2026 11:00",
      None),
     ("2026-07-30T15:00:41+00:00", "30.07 17:00 (UTC+2)", "30.07", "17:00 (UTC+2)", "30.07",
-     "30.07.2026 17:00:41 (UTC+2)", None),
+     "30.07.2026 17:00:41", None),
     ("2027-01-01T10:00:00+00:00", "01.01.27 11:00 (UTC+1)", "01.01.27", "11:00 (UTC+1)", "01.01.27",
-     "01.01.2027 11:00 (UTC+1)", None),
+     "01.01.2027 11:00", None),
 ]
 
 
@@ -189,7 +202,8 @@ def test_the_same_strings_as_the_old_formatters(iso, shown, date, clock_, end, t
     m = at(datetime.fromisoformat(iso))
     assert (clock.dt(m), clock.date(m), clock.clock(m), clock.end(m)) == (shown, date, clock_, end)
     assert copied(clock.fmt_input(m)) == typed
-    assert clock.parse_input(typed.split(" (")[0]) == m
+    assert clock.parse_input(typed) == m
+    assert clock.end_bare(m) == end.split(" (")[0], "конец без метки — тот же конец, только без неё"
     assert (clock.ago(m) if ago is not None else None) == ago
 
 

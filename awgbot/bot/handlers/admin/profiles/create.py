@@ -34,10 +34,11 @@ from awgbot.agent.users.model import NO_PROFILE
 from awgbot.bot import dialog, errors, outcome, presses, screens, show, tidy
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu, PeriodCB, PresetCB
-from awgbot.bot.handlers.admin.profiles import card, common, invite, listing
+from awgbot.bot.handlers.admin.profiles import common, invite, listing
 from awgbot.bot.inputs import DEVICES_MAX, GB, NAME_MAX, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards.profiles import create as kb
 from awgbot.bot.place import Place
+from awgbot.bot.profiles import card
 from awgbot.bot.states import CreateClient
 from awgbot.bot.store import Db, nav
 from awgbot.proto.errors import RemoteError
@@ -109,7 +110,7 @@ async def on_limit_input(message: Message, state: FSMContext, db: Db, **_: Any) 
     limit = parse_uint((message.text or "").strip(), 0, DEVICES_MAX)
     await show.keep_input(db, message)
     if limit is None:
-        await show.ask_tracked(message, db, terms.NUMBER_BAD_LIMIT)
+        await show.ask_tracked(message, db, fail(terms.BAD_DEVICES))
         return
     name = str((await state.get_data()).get("name") or "")
     await state.update_data(limit=limit)
@@ -135,7 +136,7 @@ async def on_traffic_input(message: Message, state: FSMContext, db: Db, link: Li
     gb = parse_uint((message.text or "").strip(), 0, TRAFFIC_GB_MAX)
     await show.keep_input(db, message)
     if gb is None:
-        await show.ask_tracked(message, db, terms.NUMBER_BAD_TRAFFIC)
+        await show.ask_tracked(message, db, fail(terms.BAD_TRAFFIC))
         return
     data = await state.get_data()
     name, limit = str(data.get("name") or ""), int(data.get("limit") or 0)
@@ -207,7 +208,9 @@ async def on_period(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
         # мастер кончился: на его месте — карточка живым меню; не собралась и она — `MADE` остаётся, диалог снова жив,
         # и следующее нажатие срока выпускает код тому же профилю
         try:
-            await show.edit_nav(cb, db, *await card.parts(link, clock, p))
+            s = await card.seen(link, int(p.id))
+            if s is not None:
+                await show.edit_nav(cb, db, *card.parts(clock, s))
         except BaseException:
             await dialog.reopen(state, data, kb.CREATE)
             raise

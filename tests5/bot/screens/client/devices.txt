@@ -1139,20 +1139,23 @@ https://t.me/test_bot?start=FTEST0000002
 > админ: text Планшет
 - delete #1 → чат админ
 = edit #2 → чат админ
-✅ Устройство «Планшет» создано для профиля <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-
-👤 <a href="tg://user?id=2001">Ксюша</a> 🟢 онлайн
-
-💳 🟢 до 15.09.27 · 365 дн. · год, с 15.09
-⏸️ Дней паузы: 28 из 56
-📱 3 из 3
-📊 4,2 ГБ (↑3,5 ↓0,7)
-  [⏱ Продлить | c:extend:3] [✏️ Изменить | c:edit:3]
-  [🔒 Заблокировать | bl:cli:menu_block:3::-1]
-  [🟢 Телефон | d:open:3]
-  [🔴 Ноутбук | d:open:4]
-  [🔴 Планшет | d:open:7]
-  [➕ Устройство | c:add_device:3] [⬅️ Назад | m:clients]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
+<table compact striped>
+<tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
+<tr><td>Период</td><td align="right">15.09 → 15.09.27 · год · <tg-button type="callback_data" style="link" data="c:edit_period:3">изменить</tg-button></td></tr>
+<tr><td>⏸️ Дней паузы</td><td align="right">28 из 56</td></tr>
+<tr><td>📱 Устройства</td><td align="right"><mark>3 из 3 · <tg-button type="callback_data" style="link" data="c:edit_limit:3">лимит</tg-button></mark></td></tr>
+<tr><td>📊 Трафик</td><td align="right">4,2 ГБ из ∞ · <tg-button type="callback_data" style="link" data="c:edit_traffic:3">лимит</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:3">🟢 Телефон</tg-button></td><td align="right">в сети</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:4">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:7">🔴 Планшет</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="c:add_device:3">➕ Устройство</tg-button><tg-button type="callback_data" data="c:edit_name:3">✏️ Имя</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bl:cli:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="c:delete:3">🗑 Удалить</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 + send #2
 Администратор добавил в твой профиль устройство «Планшет».
 Теперь у тебя 3 из 3 устройств

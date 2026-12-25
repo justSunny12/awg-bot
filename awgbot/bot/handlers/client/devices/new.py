@@ -189,8 +189,8 @@ async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContex
         await outcome.done_here(cb, db, target, data, fail=refused, state=state, who=who, link=link)
         return
     await outcome.done_here(cb, db, (back, 0), data, state=state, who=who, link=link)
-    if isinstance(cb.message, Message):
-        await common.invite(cb.message, db, port, called, issued)
+    bot, place, _ = show.origin(cb)
+    await common.invite(bot, db, place, port, called, issued)
 
 
 async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link: Link, port: Any = None,
@@ -220,7 +220,8 @@ async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link:
         await show.back_to_context(message, db, back, fail=refused, state=state, **ctx)
         return
     await show.back_to_context(message, db, memo, state=state, **ctx)
-    await common.invite(message, db, port, called, issued)
+    if message.bot is not None:
+        await common.invite(message.bot, db, Place.of(message), port, called, issued)
 
 
 def make_router() -> Router:

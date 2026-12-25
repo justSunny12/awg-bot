@@ -227,6 +227,18 @@ async def over(cb: CallbackQuery, db: Db, kind: str, ref: int, layer: Iterable[s
         await _send_menu(bot, db, place, text, None)
 
 
+def _cancel(kind: str, ref: int) -> str:
+    return rich.row(rich.button(chat_words.CANCEL, CancelCB(kind=kind, ref=ref).pack()))
+
+
+async def _asking(db: Db, place: Place, mid: int | None) -> None:
+    """Живое меню (нет его — сообщение `mid`) стало приглашением к вводу — служебное, пока ввод не кончится."""
+    live = await db.run(nav.live, place)
+    asked = mid if live is None else live
+    if asked is not None:
+        await db.run(content.add, place, asked)
+
+
 async def ask_over(cb: CallbackQuery, db: Db, state: FSMContext, prompt: Iterable[str], kind: str, ref: int,
                    data: Mapping[str, Any], host: screens.Parts | None = None, **keep: Any) -> None:
     """Ввод слоем поверх экрана-хозяина (`over`): блоки `prompt` и ряд «Отмена». В память диалога кладутся хозяин —
@@ -234,11 +246,9 @@ async def ask_over(cb: CallbackQuery, db: Db, state: FSMContext, prompt: Iterabl
     ввод отменяет."""
     ref = int(ref or 0)
     await state.update_data(ctx_kind=kind, ctx_ref=ref, **keep)
-    cancel = rich.row(rich.button(chat_words.CANCEL, CancelCB(kind=kind, ref=ref).pack()))
-    await over(cb, db, kind, ref, (*prompt, cancel), data, host, state=state)
+    await over(cb, db, kind, ref, (*prompt, _cancel(kind, ref)), data, host, state=state)
     _, place, mid = origin(cb)
-    live = await db.run(nav.live, place)
-    await db.run(content.add, place, mid if live is None else live)
+    await _asking(db, place, mid)
 
 
 async def over_typed(message: Message, db: Db, kind: str, ref: int, layer: Iterable[str], data: Mapping[str, Any],
@@ -249,6 +259,14 @@ async def over_typed(message: Message, db: Db, kind: str, ref: int, layer: Itera
     await tidy.cleanup_content(bot, db, place, keep=await db.run(nav.live, place))
     parts = await screens.render(kind, ref, data, place=place, db=db, **extra)
     await show_parts(message, db, _over(parts, layer), None)
+
+
+async def ask_typed(message: Message, db: Db, kind: str, ref: int, prompt: Iterable[str], data: Mapping[str, Any],
+                    **extra: Any) -> None:
+    """Следующий шаг после ввода — снова ввод: слой `prompt` с «Отмена» на месте прежнего приглашения. Хозяин слоя в
+    памяти диалога — с первого шага (`ask_over`)."""
+    await over_typed(message, db, kind, ref, (*prompt, _cancel(kind, ref)), data, **extra)
+    await _asking(db, Place.of(message), None)
 
 
 async def ask_here(cb: CallbackQuery, db: Db, state: FSMContext, prompt: str, kind: str,
@@ -432,6 +450,15 @@ async def content_out(message: Message, db: Db, send: Callable[[], Awaitable[Mes
     return sent
 
 
+async def below(bot: Bot, db: Db, place: Place, *texts: tuple[str, InlineKeyboardMarkup | None]) -> None:
+    """Выданное с кодом и пояснения к нему — под живым меню, которое остаётся: первым идёт код. Прежние служебные чата (код
+    в них мог быть погашен) уходят после отправки нового: сорвалась она — чат остаётся как был."""
+    sent = [await body.send(bot, place, text, markup) for text, markup in texts]
+    await tidy.cleanup_content(bot, db, place, keep=await db.run(nav.live, place))
+    for n, one in enumerate(sent):
+        await db.run(content.add, place, one.message_id, issued=0 if n else _moment(one))
+
+
 async def drop_message(cb: CallbackQuery, db: Db) -> None:
     """Удалить сообщение под кнопкой (перед выдачей содержимого: прежнее меню не должно висеть над
     ним) — и забыть, если оно было живым меню; удалить нельзя — хотя бы погасить."""
@@ -444,7 +471,7 @@ async def drop_message(cb: CallbackQuery, db: Db) -> None:
     await tidy.forget_nav_if(db, place, mid)
 
 
-__all__ = ["NO_PREVIEW", "ask_here", "ask_over", "ask_tracked", "back_to_context", "content_out",
+__all__ = ["NO_PREVIEW", "ask_here", "ask_over", "ask_tracked", "ask_typed", "back_to_context", "below", "content_out",
            "dim", "drop", "drop_message", "drop_pressed", "edit", "edit_nav", "gone", "keep_input",
            "leave", "mute", "noted", "origin", "over", "over_typed", "send_menu", "send_menu_to", "send_issued", "show_parts",
            "show_screen", "sweep_keys", "tell"]

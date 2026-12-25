@@ -1,8 +1,8 @@
 """Взятый диалог и шаги периода: отказ агента возвращает метку только своему диалогу — открытый или закрытый за время
-ожидания диалог остаётся как есть, кнопки старого — устаревшие; отказ чтения на кнопке окончания периода диалог не
-закрывает — повтор пишет даты один раз; кнопка шага начала на шаге окончания и кнопка периода под шагом другого
+ожидания диалог остаётся как есть, кнопки старого — устаревшие; отказ чтения карточки на кнопке окончания периода слой
+не закрывает — повтор пишет даты один раз; кнопка шага начала на шаге окончания и кнопка периода под шагом другого
 диалога — устаревшие; тумблер остатка закрытого экрана продления в срок не проваливается; тумблер «уведомить»
-пропавшего профиля — «профиля нет».
+пропавшего профиля — «профиля нет», и у живого слоя, и у закрытого: «объекта нет» говорится прежде «кнопка устарела».
 
 Цена ошибки: отказ агента гасит кнопки нового экрана и оживляет кнопки старого с данными по умолчанию; повтор
 «Бессрочно» после сбоя чтения отвечает «устарела», а ввод даты всё равно пишет; двойной тап «Не менять» начала пишет
@@ -18,12 +18,13 @@ import pytest
 
 from awgbot.bot.callbacks import ClientCB, PeriodCB
 from awgbot.bot.handlers.admin.profiles import common
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.render import chat
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 from tests5.bot._agent import LIMIT_S, sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
-from tests5.bot.profiles.test_extend import SUB, UID, P, _dp, _press, _section, mains  # noqa: F401 — фикстура
+from tests5.bot.profiles import _card
+from tests5.bot.profiles.test_extend import UID, P, _dp, _press, _section, cards, mains  # noqa: F401 — фикстура
 
 EXTEND = ClientCB(action="extend", client_id=P)
 TERM = PeriodCB(kind="month", ctx="extend", ref=P, keep=1)
@@ -78,13 +79,13 @@ async def test_a_refusal_after_the_dialog_changed_meanwhile_leaves_the_label_of_
 
 
 @pytest.mark.parametrize("button", ["period_never_end", "period_keep_end"])
-async def test_a_refused_read_at_the_end_keeps_the_dialog_and_the_repeat_writes_once(sockdir, button):
+async def test_a_refused_read_at_the_end_keeps_the_dialog_and_the_repeat_writes_once(sockdir, cards, button):
     async with entry(sockdir) as s:
         sub = await _section(s, [])
         dp = _dp(s)
         await _press(s, dp, PERIOD)
         await _press(s, dp, KEEP_START)
-        sub.reset("get").refuse("get", "busy", {}).answer("get", SUB)
+        cards.plan.append(RemoteError("busy", {}))
         end = ClientCB(action=button, client_id=P)
         await _press(s, dp, end)
         assert sub.calls_of("dates_put") == []
@@ -137,13 +138,12 @@ async def test_the_remainder_toggle_of_a_closed_screen_is_stale_and_never_reache
         assert read == [] and sub.calls_of("extend") == []
 
 
-async def test_the_notify_toggle_of_a_vanished_profile_says_there_is_no_profile(sockdir):
+async def test_the_notify_toggle_of_a_vanished_profile_says_there_is_no_profile(sockdir, cards):
     async with entry(sockdir) as s:
-        sub = await _section(s, ["month"])
+        await _section(s, ["month"])
         dp = _dp(s)
         await _press(s, dp, EXTEND)
-        await _ctx(s, dp).clear()
-        sub.reset("get").refuse("get", "failed", {"why": "no_profile"})
+        cards.always = _card.GONE
         s.tg.sent.clear()
         await _press(s, dp, NOTIFY)
         assert _said(s) == [toast_cap(Toast.no_profile)]

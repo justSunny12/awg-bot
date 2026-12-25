@@ -1,17 +1,12 @@
-"""delete.py — удаление профиля у администратора: подтверждение с последствиями и само удаление.
+"""delete.py — удаление профиля у администратора: вопрос слоем над карточкой и само удаление.
 
-Подтверждение называет, сколько устройств уйдёт вместе с профилем и кто из держателей потеряет переданное. Можно
-ли удалить — решает агент (профиль администратора и служебный — `failed{service}`), бот лишь переводит отказ в
-слова. Удаление не одной транзакцией: устройство, которое AWG не снял, остаётся, и с ним — профиль (`done` нет);
-тогда экран называет оставшиеся устройства и предлагает повторить. Их имена — из ответа агента: до действия читается
-только профиль (его имя — в словах), устройства не читаются ни до, ни после — чтение до было бы лишним на каждом
-удачном удалении, а отказ чтения после сказал бы «не выполнено» о частично выполненном. Удалён — список профилей новым
-меню, затем всплывашка итога; следа нет. Держателям снятых устройств говорит агент — и при частичном
-удалении.
+Вопрос называет, сколько устройств уйдёт вместе с профилем и кто из держателей потеряет переданное. Можно ли удалить —
+решает агент, бот лишь переводит отказ в слова. Удаление не одной транзакцией: устройство, которое AWG не снял, остаётся, и
+с ним — профиль (`done` нет); тогда отказ — окном на карточке, прочитанной заново: что осталось, видно на ней. Удалён —
+список профилей и всплывашка. Держателям снятых устройств говорит агент — и при частичном удалении.
 
-Подтверждение — диалог (`bot/dialog.py`): «🗑 Удалить» действует, только пока открыт экран, который его показал, — кнопка
-из старого сообщения (и после перезапуска) отвечает как устаревшая; диалог берётся до вызова агента — двойной тап
-удаляет один раз. Отказ оставляет диалог живым; частичное удаление — тоже: «🔁 Повторить» — то же подтверждение.
+Вопрос — диалог (`bot/dialog.py`): «🗑 Удалить» действует, только пока он открыт, и берёт его до вызова агента — двойное
+касание удаляет один раз. Отказ оставляет слой живым.
 """
 from __future__ import annotations
 
@@ -21,69 +16,57 @@ from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
-from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import Lent
 from awgbot.agent.people import api as people_api
 from awgbot.agent.people.model import Removed
-from awgbot.agent.users.model import SERVICE, Profile
+from awgbot.agent.users.model import SERVICE
 from awgbot.bot import dialog, errors, outcome, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common, listing
 from awgbot.bot.keyboards.profiles import delete as kb
+from awgbot.bot.keyboards.profiles.terms import CARD
+from awgbot.bot.profiles import card
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
+from awgbot.render.clock import Clock
 from awgbot.render.profiles import delete as words
 from awgbot.render.textfmt.atoms import toast_cap
 
-WORDS: Final = {**common.GONE, SERVICE: words.ADMIN_UNDELETABLE}
-DELETE: Final = "delete"            # вид диалога подтверждения
+FAILS: Final = {**common.GONE, SERVICE: words.ADMIN_UNDELETABLE}
+DELETE: Final = "delete"            # вид диалога вопроса
 
 
-def _lent(x: Lent) -> words.Lent:
-    """Держатель переданного устройства: подпись и аккаунт его Telegram, пока их нет — имя профиля."""
-    b = reads.telegram_of(x.holder.bindings)
-    if b is not None:
-        return b.label or x.holder.name, int(b.subject), b.handle or "", x.device.name
-    return x.holder.name, 0, "", x.device.name
-
-
-async def on_delete(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link,
-                    **_: Any) -> None:
-    n = callback_data.client_id
-    try:
-        p = await common.profile(link, n)
-        devices = await reads.devices_all(link, n)
-        lent: list[Lent] = await link.of(devices_api.Api, "devices").lent(n)
-    except RemoteError as e:
-        await errors.refused(cb, e, common.GONE)
+async def on_delete(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
+                    **data: Any) -> None:
+    s = await card.pressed(cb, callback_data.client_id, state, db, link, clock, data)
+    if s is None:
         return
     await state.clear()
-    await dialog.opened(state, DELETE, n)
-    await show.edit(cb, db, words.delete_ask(p.name, len(devices), [_lent(x) for x in lent]),
-                    kb.client_delete_confirm(n))
+    await state.update_data({common.NAME: s.p.name})
+    await dialog.opened(state, DELETE, s.id)
+    question = words.ask(s.p.name, len(s.devices), [(reads.person(x.holder), x.device.name) for x in s.lent])
+    await show.over(cb, db, CARD, s.id, (question, kb.answers(s.id)), data, card.parts(clock, s))
     await cb.answer()
 
 
-async def on_delete_yes(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link,
+async def on_delete_yes(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                         **data: Any) -> None:
     n = callback_data.client_id
     try:
-        p: Profile = await common.profile(link, n)
-        async with dialog.acting(state, DELETE, n) as taken:
+        async with dialog.acting(state, DELETE, n) as opened:
             removed: Removed = await link.of(people_api.Api, "people").remove(n)
     except RemoteError as e:
-        await errors.refused(cb, e, WORDS)
-        return
-    if not removed.done:
-        await dialog.reopen(state, taken, DELETE, n)
-        await show.edit(cb, db, words.delete_partial(p.name, [k.name for k in removed.kept]), kb.client_delete_retry(n))
-        await cb.answer(toast_cap(words.DELETE_PARTIAL_TOAST), show_alert=True)
+        await errors.refused(cb, e, FAILS)
         return
     await state.clear()
+    name = str(opened.get(common.NAME) or "")
+    ctx: dict[str, Any] = dict(state=state, link=link, clock=clock)
+    if not removed.done:
+        await outcome.done_here(cb, db, (CARD, n), data, fail=words.kept(name, [k.name for k in removed.kept]), **ctx)
+        return
     place = show.origin(cb)[1]
-    await outcome.done_anew(cb, db, lambda: listing.parts(link, place), data,
-                            toast=toast_cap(words.deleted_toast(p.name, len(removed.gone))), link=link)
+    said = toast_cap(words.deleted_toast(name, len(removed.gone)))
+    await outcome.done_here(cb, db, lambda: listing.parts(link, place), data, toast=said, **ctx)
 
 
 def make_router() -> Router:

@@ -35,7 +35,7 @@ _ADMIN_WORDS = {
 _ADMIN_HEADS = {
     grammar.TRAFFIC: "traffic_dev",
     grammar.TRAFFIC_LOCAL: "traffic_dev",
-    grammar.EXTEND: "extend",
+    grammar.EXTEND: "cl",                              # «продлить» — в карточке
     grammar.GW: "gw",
     grammar.CL: "cl",
     grammar.DEV: "dev",

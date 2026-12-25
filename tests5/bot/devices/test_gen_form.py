@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from aiogram.types import InlineKeyboardMarkup
@@ -19,11 +20,12 @@ from awgbot.agent.blocks.model import DeviceClosure
 from awgbot.agent.users import api as users_api
 from awgbot.bot.callbacks import DeviceCB
 from awgbot.bot.handlers import home
-from awgbot.bot.handlers.admin.profiles import card as profile_card
+from awgbot.bot.profiles import card as profile_card
 from awgbot.render import device_label
 from awgbot.render.textfmt.atoms import Toast
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
+from tests5.bot.profiles import _card
 from tests5.bot.devices._gen import ADM, UID, device, me, press, profile, section, sent
 
 LABELS = {"traffic.of_devices", "blocks.devices"}
@@ -103,21 +105,29 @@ async def test_the_pick_shows_the_reasons_the_owner_sees_and_no_holder(sockdir):
 
 
 def _cards(monkeypatch: Any) -> list[str]:
-    """Карточка и главная — подставные сборщики: здесь проверяется развилка, не их экраны. Карточка профиля 6 —
-    профиль пропал между первым чтением и пачкой: сборщик получает «профиля нет» от агента."""
+    """Чтения карточки и главная — подставные: здесь проверяется развилка, не их экраны. Профиль читается у агента
+    (нет его — «профиля нет»); профиль 6 пропал между профилем и прочими чтениями пачки — тот же отказ."""
     seen: list[str] = []
 
-    async def parts(link: Any, clock: Any, p: Any) -> Any:
-        seen.append(f"cl{int(p.id)}")
-        if int(p.id) == 6:
-            await link.of(users_api.Api, "users").get(99)
+    async def read(link: Any, n: int, *extra: Any) -> Any:
+        p = await link.of(users_api.Api, "users").get(n)
+        if p.admin or p.service:
+            return None
+        seen.append(f"cl{n}")
+        if n == 6:
+            raise _card.gone()
+        return replace(_card.SEEN, p=p)
+
+    def parts(clock: Any, got: Any) -> Any:
         return "card", InlineKeyboardMarkup(inline_keyboard=[])
 
     async def render_main(**ctx: Any) -> Any:
         seen.append("main")
         return "main", InlineKeyboardMarkup(inline_keyboard=[])
+    monkeypatch.setattr(profile_card, "seen", read)
     monkeypatch.setattr(profile_card, "parts", parts)
     monkeypatch.setattr(home, "render_main", render_main)
+    monkeypatch.setitem(home.MAINS, "admin", render_main)
     return seen
 
 

@@ -68,7 +68,8 @@ async def on_yes(cb: CallbackQuery, callback_data: DelDeviceCB, state: FSMContex
         return
     await state.clear()
     kind, ref = opened.get(BACK) or (common.MINE, 0)
-    await outcome.done_here(cb, db, (str(kind), int(ref)), data, note=words.admin_removed(str(opened.get(NAME) or "")),
+    name = str(opened.get(NAME) or "")
+    await outcome.done_here(cb, db, (str(kind), int(ref)), data, toast=words.removed_toast(name, None), note=words.admin_removed(name),
                             state=state, who=who, link=link)
 
 

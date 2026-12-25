@@ -38,7 +38,8 @@ def test_each_admin_word_opens_its_screen(word, kind):
 
 
 @pytest.mark.parametrize("head, kind", [
-    (grammar.TRAFFIC, "traffic_dev"), (grammar.TRAFFIC_LOCAL, "traffic_dev"), (grammar.EXTEND, "extend"),
+    # продление — слой над карточкой, своего вида нет: ссылка продления открывает карточку профиля
+    (grammar.TRAFFIC, "traffic_dev"), (grammar.TRAFFIC_LOCAL, "traffic_dev"), (grammar.EXTEND, "cl"),
     (grammar.GW, "gw"), (grammar.CL, "cl"), (grammar.DEV, "dev"), (grammar.MIGRATION, "migration_cl"),
 ])
 @pytest.mark.parametrize("t", [False, True])
@@ -72,7 +73,7 @@ def test_refresh_is_not_a_screen_link():
     ("migration", ("migration", 0)),
     ("traffic-3", ("traffic_dev", 3)), ("traffic-3-t", ("traffic_dev", 3)), ("traffic_local-4-t", ("traffic_dev", 4)),
     ("traffic_local-4", ("traffic_dev", 4)),
-    ("extend-4", ("extend", 4)), ("gw-2", ("gw", 2)), ("cl-5", ("cl", 5)), ("dev-7", ("dev", 7)),
+    ("extend-4", ("cl", 4)), ("gw-2", ("gw", 2)), ("cl-5", ("cl", 5)), ("dev-7", ("dev", 7)),
     ("migration-3", ("migration_cl", 3)),
     ("cl-x", None), ("gw-", None), ("whatever", None), ("refresh", None), ("list-drift-2", None), ("sub", None),
     ("cl-", None), ("dev-5-x", None), ("Cabcdefghijk", None), ("", None), ("rsv", None), ("rsv-c9", None),

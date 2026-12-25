@@ -34,7 +34,7 @@ def confirm(cancel_cb: ui.Cb, do_text: str, do_cb: ui.Cb, *, danger: bool = True
     return ui.rows([(chat.CONFIRM_CANCEL, cancel_cb), do])
 
 
-def notify_toggle(on: bool, cb: ui.Cb) -> ui.Button:
+def notify_toggle(on: bool, cb: ui.Cb) -> tuple[str, ui.Cb]:
     """Тумблер «уведомить пользователя» на экранах правки условий администратором (лимиты, период, продление,
     блокировка, снятие паузы): нажатие переключает и перерисовывает экран."""
     return (chat.NOTIFY_ON if on else chat.NOTIFY_OFF, cb)

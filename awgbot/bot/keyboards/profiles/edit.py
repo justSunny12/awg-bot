@@ -1,32 +1,32 @@
-"""Клавиатуры экрана «✏️ Изменить» профиля: что править, «🗑 Удалить профиль» и «⬅️ Назад» в карточку; пресеты
-лимита устройств и трафика с тумблером «уведомить пользователя» первым рядом и «⬅️ Назад» на экран правки."""
+"""Ряды слоёв «лимит» профиля: числа, под ними тумблер «уведомить», «✏️ Другое» и «Отмена»."""
 from __future__ import annotations
 
-from aiogram.types import InlineKeyboardMarkup
+from typing import Final
 
 from awgbot.bot import ui
-from awgbot.bot.callbacks import ClientCB
-from awgbot.bot.keyboards.presets import DEVS_PRESETS, TRAFFIC_PRESETS, presets_kb
-from awgbot.render.profiles import edit as words
-from awgbot.render.profiles import terms
+from awgbot.bot.callbacks import ClientCB, PresetCB
+from awgbot.bot.keyboards.common import notify_toggle
+from awgbot.bot.keyboards.presets import DEVS_PRESETS, TRAFFIC_PRESETS
+from awgbot.bot.keyboards.profiles.terms import cancel
+from awgbot.render import chat
+
+DEVICES: Final = "cli_devs"             # вид пресета и диалога лимита устройств
+TRAFFIC: Final = "cli_traffic"          # то же у лимита трафика
+_VALUES: Final = {DEVICES: DEVS_PRESETS, TRAFFIC: TRAFFIC_PRESETS}
 
 
-def client_edit_kb(profile: int) -> InlineKeyboardMarkup:
-    return ui.rows(
-        [(words.EDIT_NAME, ClientCB(action="edit_name", client_id=profile)),
-         (terms.EDIT_PERIOD, ClientCB(action="edit_period", client_id=profile))],
-        [(words.EDIT_DEVICES, ClientCB(action="edit_limit", client_id=profile)),
-         (words.EDIT_TRAFFIC, ClientCB(action="edit_traffic", client_id=profile))],
-        (words.DELETE, ClientCB(action="delete", client_id=profile)),
-        ui.back(ClientCB(action="open", client_id=profile)))
+def toggle(kind: str) -> str:
+    """Действие тумблера «уведомить» в слое `kind`."""
+    return f"ntf_{kind}"
 
 
-def devs_limit_kb(profile: int, notify: bool = True) -> InlineKeyboardMarkup:
-    return presets_kb("cli_devs", profile, DEVS_PRESETS, ClientCB(action="edit", client_id=profile), notify)
+def rows(kind: str, profile: int, *, notify: bool) -> str:
+    """Единицу чисел называет заголовок слоя."""
+    def to(value: int) -> PresetCB:
+        return PresetCB(kind=kind, ref=profile, val=value)
+    return (ui.row(*((chat.preset(v, gb=False), to(v)) for v in _VALUES[kind]))
+            + ui.row(notify_toggle(notify, ClientCB(action=toggle(kind), client_id=profile)), (chat.PRESET_OTHER, to(-1)),
+                     cancel(profile)))
 
 
-def traffic_limit_kb(profile: int, notify: bool = True) -> InlineKeyboardMarkup:
-    return presets_kb("cli_traffic", profile, TRAFFIC_PRESETS, ClientCB(action="edit", client_id=profile), notify)
-
-
-__all__ = ["client_edit_kb", "devs_limit_kb", "traffic_limit_kb"]
+__all__ = ["DEVICES", "TRAFFIC", "rows", "toggle"]

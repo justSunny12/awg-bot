@@ -1,36 +1,40 @@
-"""common.py — помощники раздела профилей: профиль по номеру, таблица «профиля нет», ручные причины блокировки.
+"""common.py — помощники раздела профилей: профиль по номеру, таблица «профиля нет», ручные причины блокировки, ввод слоем
+над карточкой.
 
-Профиль по номеру читается двумя способами, оба здесь: `profile` — отказ «профиля нет» наружу, его ловит обработчик
-своей таблицей; `profile_of` — `None`, для вида реестра и развилки «нет — другой экран». Таблица «профиля нет» одна
-на раздел (`GONE`): таблица модуля — только она и свои коды поверх, иначе один и тот же пропавший профиль на одном
-экране говорит одно, на соседнем — другое.
-
-Общее у разделов — в каркасе: отказ словами (`errors.why`, `errors.refused`), пачка чтений и все устройства профиля
-(`reads.batch_ok` — «профиля нет» прежде прочих, `reads.devices_all`, `reads.PAGE`), диалоги ввода (`show.keep_input`,
-`show.gone`, `show.back_to_context`), имя бота для ссылок (`links.bot_name`).
+Таблица «профиля нет» одна на раздел (`GONE`, она же у карточки): таблица модуля — только она и свои коды поверх, иначе
+один и тот же пропавший профиль на одном экране говорит одно, на соседнем — другое. Профиль с карточкой под слой —
+`bot/profiles/card.pressed`.
 """
 from __future__ import annotations
 
-from typing import Final, get_args
+from typing import Any, Final
 
-from awgbot.agent.blocks.model import ManualProfile
+from aiogram.fsm.context import FSMContext
+from aiogram.types import Message
+
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import errors
+from awgbot.bot import errors, show
 from awgbot.bot.agent import Link
+from awgbot.bot.profiles.card import GONE, MANUAL
+from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
-from awgbot.render.textfmt.atoms import Toast
 
-GONE: Final = {NO_PROFILE: Toast.no_profile}       # профиля нет — нажатию всплывашка
-MANUAL: Final[tuple[str, ...]] = get_args(ManualProfile)     # ручные причины блокировки профиля, по порядку договора
+NAME: Final = "name"                    # имя профиля в данных диалога — итогу
 
 
-def refusal_line(e: BaseException) -> str:
-    """Итог «⚠️ …» отказа записи после ввода (диалог уже закрыт): исход неизвестен — словами «нет ответа», прочее —
-    словами входа; строка журнала — здесь, наверх отказ не поднимается: экран-контекст с итогом его и говорит."""
-    kind = errors.unsure(e) or errors.kind_of(e)
-    errors.note(e, kind)
-    return errors.line(kind)
+async def asked(state: FSMContext) -> int:
+    """Профиль открытого ввода — хозяин слоя. Читается до первого ожидания обработчика: второе сообщение, пришедшее вместе
+    с первым, иначе нашло бы данные уже стёртыми."""
+    return int((await state.get_data()).get("ctx_ref") or 0)
+
+
+async def lost(message: Message, db: Db, state: FSMContext, e: RemoteError, ctx: dict[str, Any]) -> None:
+    """Отказ записи после ввода: профиля не стало — ввод закрыт, причина на главной; иной — наружу, ввод жив."""
+    if errors.why(e) != NO_PROFILE:
+        raise e
+    await state.clear()
+    await show.back_to_context(message, db, {}, fail=GONE[NO_PROFILE], state=state, **ctx)
 
 
 async def profile(link: Link, n: int) -> Profile:
@@ -39,14 +43,4 @@ async def profile(link: Link, n: int) -> Profile:
     return got
 
 
-async def profile_of(link: Link, n: int) -> Profile | None:
-    """Профиль по номеру; нет его — `None`."""
-    try:
-        return await profile(link, n)
-    except RemoteError as e:
-        if errors.why(e) == NO_PROFILE:
-            return None
-        raise
-
-
-__all__ = ["GONE", "MANUAL", "profile", "profile_of", "refusal_line"]
+__all__ = ["GONE", "MANUAL", "NAME", "asked", "lost", "profile"]

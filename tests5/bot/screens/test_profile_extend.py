@@ -56,20 +56,16 @@ async def ks_dated(w: World) -> None:
     await P.dates(w, KS, P.NOW, P.NOW + timedelta(days=365))
 
 
-# нынешняя дата приглашения — в форме ввода, моноширинным (копируется), метка пояса — сразу за ним
-PROMPT = frozenset({"периода профиля"})
-
-
-def _shot(sid: str, steps: tuple, world=WP.people, ready: tuple = READY, times: frozenset[str] = frozenset()) -> Shot:
+def _shot(sid: str, steps: tuple, world=WP.people, ready: tuple = READY) -> Shot:
     known = catalog.load("admin").get(sid)
-    return Shot(sid, "admin", steps, world, known[0] if known else "", me=ADMIN, ready=ready, times=times)
+    return Shot(sid, "admin", steps, world, known[0] if known else "", me=ADMIN, ready=ready)
 
 
 ALONE = (
-    _shot("adm.cl.period", (press(f"c:edit_period:{KS}"),), ks_dated, times=PROMPT),
-    _shot("adm.cl.period.start", (text("-"),), ks_dated, ready=PERIOD, times=PROMPT),
-    _shot("adm.cl.period.keep", (press(f"c:period_keep_start:{KS}"),), ks_dated, ready=PERIOD, times=PROMPT),
-    _shot("adm.cl.period.notify_off", (press(f"c:ntf_period:{KS}"),), ks_dated, ready=PERIOD, times=PROMPT),
+    _shot("adm.cl.period", (press(f"c:edit_period:{KS}"),), ks_dated),
+    _shot("adm.cl.period.start", (text("-"),), ks_dated, ready=PERIOD),
+    _shot("adm.cl.period.keep", (press(f"c:period_keep_start:{KS}"),), ks_dated, ready=PERIOD),
+    _shot("adm.cl.period.notify_off", (press(f"c:ntf_period:{KS}"),), ks_dated, ready=PERIOD),
     _shot("adm.cl.period.bad", (text("вчера"),), ks_dated, ready=PERIOD),
     _shot("adm.cl.period.done", (text("15.10.2027"),), ks_dated, ready=PERIOD_END),
     _shot("adm.cl.period.forever", (text("0"),), ks_dated, ready=PERIOD_END),

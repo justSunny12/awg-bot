@@ -4,6 +4,7 @@ from __future__ import annotations
 from awgbot.bot import ui
 from awgbot.bot.callbacks import AdminSelfCB, BroadcastCB, ClientCB, DeviceCB, GwSlotCB, Menu, RoutingCB, SetCB, UpdateCB
 from awgbot.bot.keyboards import issue
+from awgbot.bot.keyboards.profiles.extend import FROM_MAIN
 from awgbot.render.devices import terms as device_terms
 from awgbot.render.panel import admin as words
 
@@ -23,7 +24,8 @@ def profiles_row() -> str:
 
 
 def extend(profile: int) -> str:
-    return ui.word(words.EXTEND, ClientCB(action="extend", client_id=profile))
+    """«продлить» с главной: «Отмена» и итог — на ней же."""
+    return ui.word(words.EXTEND, ClientCB(action=FROM_MAIN, client_id=profile))
 
 
 def issue_words(device: int) -> list[str]:

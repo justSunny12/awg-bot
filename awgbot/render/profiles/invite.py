@@ -34,7 +34,7 @@ def invite_screen(clock: Clock, link: str, name: str, *, device_limit: int, traf
                   end: Moment | None, new: bool) -> str:
     """Приглашение одним сообщением: текст для пересылки, черта, чьё оно — имя без ссылки (в карточку ведёт
     кнопка), пределы и срок. `new` — только что заведённый профиль; иначе — перевыпуск, прежний код погашен."""
-    till = f"до {clock.date(end)}" if end is not None else "бессрочно"
+    till = f"до {clock.end_bare(end)}" if end is not None else "бессрочно"
     who = _e(name)
     said = (f"☝️ Отправь приглашение владельцу профиля {who} — по нему откроется профиль:" if new
             else f"☝️ Новое приглашение для профиля {who} — отправь его владельцу, прежнее больше не работает:")

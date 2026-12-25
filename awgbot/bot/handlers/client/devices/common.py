@@ -10,7 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Final, Literal
 
-from aiogram.types import InlineKeyboardMarkup, Message
+from aiogram import Bot
+from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.agent.access.model import Who
 from awgbot.agent.identity.model import Issued
@@ -22,7 +23,7 @@ from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import Switch
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import OVER_PROFILE, DeviceUsage
-from awgbot.bot import errors, links, reads, show, tidy, ui
+from awgbot.bot import errors, links, reads, show, ui
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import CancelCB, DeviceCB, FriendCB, Menu
 from awgbot.bot.devices import read
@@ -31,7 +32,7 @@ from awgbot.bot.keyboards import issue as issue_kb
 from awgbot.bot.keyboards.invite import invite_kb
 from awgbot.bot.middleware import CLIENT, INVITED
 from awgbot.bot.place import Place
-from awgbot.bot.store import Db, nav
+from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render import issue as issue_words
 from awgbot.render.devices import creation
@@ -135,26 +136,17 @@ def over(e: RemoteError) -> str | None:
     return None if limit is None else fail(creation.over(limit))
 
 
-async def invite(message: Message, db: Db, port: Any, name: str, issued: Issued) -> None:
-    """Приглашение другу на устройство `name` и пояснение с выходом под ним — в чат `message`, под экраном, с которого
-    передали: он остаётся живым меню и говорит, что приглашение ждёт. Оба служебные — уходят уборкой при возврате в
-    меню; прежнее приглашение чата — сейчас: его код мог быть погашен новым."""
-    bot = message.bot
-    if bot is None:
-        raise RuntimeError("message is not bound to a bot")
+async def invite(bot: Bot, db: Db, place: Place, port: Any, name: str, issued: Issued) -> None:
+    """Приглашение другу на устройство `name` и пояснение с выходом под ним — под экраном, с которого передали: он
+    остаётся живым меню и говорит, что приглашение ждёт."""
     called = links.bot_name(port) or str((await bot.me()).username or "")
     if not called:
         raise RuntimeError("bot without a username: the invite link cannot be built")
-    place = Place.of(message)
-    await tidy.cleanup_content(bot, db, place, keep=await db.run(nav.live, place))
     code = str(issued.code)
     url = f"https://t.me/{called}?start={code}"
-    text = invite_words.invite(name, url, called, code)
-    markup = invite_kb(invite_words.plain(name, url, called, code), url)
-    await show.content_out(message, db, lambda: message.answer(text, reply_markup=markup,
-                                                               link_preview_options=show.NO_PREVIEW), live=False, issued=True)
-    await show.content_out(message, db, lambda: message.answer(invite_words.sent(name), reply_markup=ui.rows(
-        ui.home(Menu(action="main")))), live=False)
+    await show.below(bot, db, place, (invite_words.invite(name, url, called, code),
+                                      invite_kb(invite_words.plain(name, url, called, code), url)),
+                     (invite_words.sent(name), ui.rows(ui.home(Menu(action="main")))))
 
 
 __all__ = ["CARD", "GONE", "LIST", "OWN_BLOCK", "REFUSED", "Seen", "UNSENT", "Whose", "cancel", "cap",

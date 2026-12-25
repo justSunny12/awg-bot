@@ -2,8 +2,8 @@
 страницами по курсору ответа и листаются до последней; «➕ Устройство» — только пока у профиля есть место;
 порядок — заведения, шлюзы вверху; «📦 Без владельца» — порядком агента, «✳️» у пира без ключа; профиля нет у
 устройств профиля — одна всплывашка и ни одного экрана; экраны администратора чужой роли реестр не собирает;
-«📱 Мои устройства» (главная и кнопка прежнего образца) сбрасывают открытый диалог, устройства профиля и «📦 Без
-профиля» — нет, как прежняя версия.
+«📱 Мои устройства» (главная и кнопка прежнего образца) и устройства профиля сбрасывают открытый диалог: на них уходят
+и с карточки, под которой открыт ввод; «📦 Без владельца» — нет.
 
 Цена ошибки: устройства после двухсотого пропадают; кнопка добавления ведёт в отказ «мест нет»; после перевода
 часов порядок устройств расходится с прежней версией; пропавший профиль роняет экран вместо всплывашки; «✖️ Отмена»
@@ -36,6 +36,7 @@ from awgbot.render.devices import unassigned as unassigned_words
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import toast_cap
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
+from tests5.bot.profiles import _card
 from tests5.bot._entry import admin, entry
 from tests5.kit.tg import ok
 
@@ -171,8 +172,9 @@ async def test_the_admin_list_screens_are_not_built_for_another_role(kind):
 
 @pytest.mark.parametrize(("data", "drops"), [
     (Menu(action="devices").pack(), True), (AdminSelfCB(action="devices").pack(), True),
-    (ClientCB(action="devices", client_id=KS).pack(), False), (Menu(action="unassigned").pack(), False)])
-async def test_my_devices_drop_an_open_dialog_and_the_other_lists_keep_it(sockdir, data, drops):
+    (ClientCB(action="devices", client_id=KS).pack(), True), (Menu(action="unassigned").pack(), False)])
+async def test_lists_of_devices_drop_an_open_dialog_and_the_unassigned_keep_it(sockdir, monkeypatch, data, drops):
+    _card.install(monkeypatch)                  # «Устройства» профиля читает то же, что карточка: здесь — заглушкой
     async with entry(sockdir, _me()) as s:
         await _agent(s, [Page(items=(_device(1),), next=None)])
         dp = _dp(s)

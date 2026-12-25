@@ -16,6 +16,8 @@ from typing import Awaitable, Callable
 import pytest
 
 from awgbot.bot import paging
+from awgbot.bot.callbacks import CancelCB
+from awgbot.bot.keyboards.profiles.roster import EXPIRING
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_admin as A
@@ -55,8 +57,13 @@ def soon(n: int) -> Callable[[World], Awaitable[None]]:
     return build
 
 
+TITLES = {"adm.cl.extend_main": "продление с главной — слой над ней", "adm.cl.extend_main.done": "продлено с главной — главная"}
+ADDED = set(TITLES)
+
+
 def _shot(sid: str, steps: tuple, world=WP.people, ready: tuple = READY) -> Shot:
-    return Shot(sid, "admin", steps, world, catalog.load("admin")[sid][0], me=ADMIN, ready=ready)
+    known = catalog.load("admin").get(sid)
+    return Shot(sid, "admin", steps, world, known[0] if known else TITLES[sid], me=ADMIN, ready=ready)
 
 
 ALONE = (
@@ -67,6 +74,8 @@ ALONE = (
     _shot("adm.cl.extend_exp.done", (press(f"p:month:extend:{BR}:1"),), ready=READY + (press(f"c:extend_exp:{BR}"),)),
     _shot("adm.cl.extend_exp.more", (press(f"p:month:extend:{KS}:1"),), two_expiring,
           ready=READY + (press(f"c:extend_exp:{KS}"),)),
+    _shot("adm.cl.extend_main", (press(f"c:extend_main:{BR}"),)),
+    _shot("adm.cl.extend_main.done", (press(f"p:month:extend:{BR}:1"),), ready=READY + (press(f"c:extend_main:{BR}"),)),
     _shot("adm.paged.expiring.1", (press("m:expiring"),), soon(1)),
     _shot("adm.paged.expiring.25", (press("m:expiring"),), soon(25)),
     _shot("adm.paged.expiring.25.p2", (turn(1),), soon(25), ready=LIST),
@@ -117,9 +126,8 @@ async def test_lifting_the_pause_is_what_the_admin_saw_in_the_previous_version(c
 
 
 def _buttons(block: str) -> list[str]:
-    """Данные кнопок ленты снимка по порядку (`[подпись | данные]`)."""
-    return [cell.rsplit(" | ", 1)[1] for line in block.splitlines() if line.startswith("  [")
-            for cell in line.strip()[1:-1].split("] [")]
+    """Данные кнопок в тексте экрана по порядку."""
+    return re.findall(r'<tg-button type="callback_data"[^>]* data="([^"]*)"', block)
 
 
 @pytest.mark.parametrize("page", [0, 1, 3])
@@ -140,4 +148,4 @@ async def test_after_the_extension_from_expiring_cancel_and_the_toggles_keep_the
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         block = await take(_shot("adm.cl.extend_exp", steps), s)
     last = block.rsplit("= edit #1", 1)[1]
-    assert _buttons(last)[-1] == "m:expiring"
+    assert _buttons(last)[-1] == CancelCB(kind=EXPIRING).pack()

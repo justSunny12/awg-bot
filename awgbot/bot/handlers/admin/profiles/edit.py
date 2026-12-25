@@ -1,23 +1,13 @@
-"""edit.py — «✏️ Изменить» профиля у администратора: экран правки (вид `edit` реестра экранов — возврат после ввода
-и «✖️ Отмена» под приглашением), имя, лимит устройств и лимит трафика профиля, тумблер «уведомить» на экранах
-лимитов.
+"""edit.py — правка условий профиля администратором, слоями над карточкой: «✏️ Имя», лимит устройств и лимит трафика
+(пресеты и своё число) с тумблером «уведомить».
 
-Пресет применяется сразу, без подтверждения: экран правки на месте нажатого с итогом первой строкой; экран правки
-не собрался — главная, и итог на ней называет профиль ссылкой (на главной не видно, чей лимит). «✏️ Другое» —
-приглашение к вводу; после записи приглашение и ввод убираются, экран правки — новым сообщением с итогом. Диалог
-ввода лимита закрывается записью, а не до неё: отказ записи оставляет его открытым — человек повторяет ввод. Диалог
-имени закрывается до записи, как в 4.2.0: отказ записи имени — ответ входа, новое имя — снова через «✏️ Имя». Число
-и имя вне границ договора агенту не уходят (провод отверг бы их до операции, и вместо переспроса человек увидел бы
-внутреннюю ошибку) — переспрос. Ввод имени — диалог `cli_name`: взят до записи, второе сообщение, пришедшее вместе с
-первым, уходит мимо и не присылает главной поверх итога. Экран лимита — диалог (`bot/dialog.py`): тумблер и пресеты закрытого или чужого
-экрана отвечают как устаревшие, пресет закрывает диалог до записи — двойной тап пишет один раз, отказ записи
-оставляет экран живым.
+Пресет действует сразу: карточка с новым значением и всплывашка «было → стало»; прежнее значение слой помнит с открытия —
+между нажатием и действием агента не читают. Слой — диалог (`bot/dialog.py`): тумблер и пресеты закрытого или чужого
+слоя — устаревшие, двойное касание пишет один раз, отказ записи оставляет слой живым. Ввод берёт диалог так же: второе
+сообщение, пришедшее вместе с первым, уходит мимо. Имя и лимит — перезаписи, повтор безвреден: ввод после любого отказа
+жив. Число и имя вне границ договора агенту не уходят — тот же слой с причиной. Профиля не стало — причина на главной.
 
-Чего бот не решает: кому и что сказать о правке — агент по аргументу `notify` (тумблер — данные диалога, на
-каждом новом экране лимита снова «уведомить»); можно ли добавить устройство при пределе ниже занятого — места
-(`devices.seats`) лишь показываются в итоге. Прежнее значение для итога «3 → 5» — чтением до действия: ответ
-действия его не несёт; занятые места — тоже до действия, одной пачкой с профилем: между действием и экраном после
-него обработчик агента не читает (экран собирает помощник показа).
+Чего бот не решает: кому и что сказать о правке — агент по аргументу `notify` (на каждом новом слое — снова «уведомить»).
 """
 from __future__ import annotations
 
@@ -25,23 +15,18 @@ from typing import Any, Final
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, Message
 
-from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import Seat
-from awgbot.agent.subscription import api as subscription_api
-from awgbot.agent.subscription.model import Sub
 from awgbot.agent.traffic import api as traffic_api
-from awgbot.agent.traffic.model import Usage
 from awgbot.agent.users import api as users_api
-from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import dialog, errors, links, outcome, reads, screens, show
+from awgbot.bot import dialog, errors, outcome, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB, PresetCB
 from awgbot.bot.handlers.admin.profiles import common, notify
 from awgbot.bot.inputs import DEVICES_MAX, GB, NAME_MAX, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards.profiles import edit as kb
-from awgbot.bot.middleware import ADMIN
+from awgbot.bot.keyboards.profiles.terms import CARD
+from awgbot.bot.profiles import card
 from awgbot.bot.states import EditLimit, EditName, EditTrafficLimit
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -50,305 +35,174 @@ from awgbot.render import chat as chat_words
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import edit as words
 from awgbot.render.profiles import terms
-from awgbot.render.textfmt.base import profile_link
-from awgbot.render.textfmt.atoms import fail
 
-PROFILE: Final = "client"                          # цель ввода лимита трафика: профиль (у устройства — свой путь)
-TOGGLES: Final = frozenset({"ntf_cli_devs", "ntf_cli_traffic"})
-DEVS: Final = "cli_devs"                           # вид диалога экрана лимита устройств
-TRAFFIC: Final = "cli_traffic"                     # вид диалога экрана лимита трафика
 NAME: Final = "cli_name"                           # вид диалога ввода имени
+WAS: Final = "was"                                 # значение до правки: имя, лимит устройств, лимит трафика в байтах
 
 
-def _users(link: Link) -> Any:
-    return link.of(users_api.Api, "users")
+# ── имя ──────────────────────────────────────────────────────────────────────
 
-
-def _seats(link: Link) -> Any:
-    return link.of(devices_api.Api, "devices").seats
-
-
-def _month(link: Link) -> Any:
-    return link.of(traffic_api.Api, "traffic").month
-
-
-async def _terms(link: Link, profile: int, *more: Any) -> list[Any]:
-    """Подписка и трафик профиля (и `more`) одной пачкой — по правилу пачки раздела (`reads.batch_ok`)."""
-    return reads.batch_ok(await link.batch(link.of(subscription_api.Api, "subscription").get.call(profile),
-                                           _month(link).call(profile), *more), NO_PROFILE)
-
-
-def _text(clock: Clock, p: Profile, sub: Sub, usage: Usage) -> str:
-    return words.edit_text(clock, p.name, start=sub.start, end=sub.end_shown, device_limit=int(p.device_limit),
-                           traffic_limit=int(usage.limit))
-
-
-async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboardMarkup]:
-    """(текст, клавиатура) экрана правки профиля `p`."""
-    sub, usage = await _terms(link, int(p.id))
-    return _text(clock, p, sub, usage), kb.client_edit_kb(int(p.id))
-
-
-async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
-    """Вид `edit`: профиля нет, и тогда, когда он пропал между чтениями, — экрана нет (вызывающий покажет главную),
-    а не упавший сборщик."""
-    link: Link = ctx["link"]
-    p = await common.profile_of(link, ref)
-    if p is None:
-        return None
-    try:
-        return await parts(link, ctx["clock"], p)
-    except RemoteError as e:
-        if errors.why(e) != NO_PROFILE:
-            raise
-        return None
-
-
-screens.register("edit", _screen, role=ADMIN)
-
-
-# ── экран правки и имя ───────────────────────────────────────────────────────
-
-async def on_edit(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
-                  **_: Any) -> None:
+async def on_name(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
+                  **data: Any) -> None:
+    s = await card.pressed(cb, callback_data.client_id, state, db, link, clock, data)
+    if s is None:
+        return
     await state.clear()
-    try:
-        shown = await parts(link, clock, await common.profile(link, callback_data.client_id))
-    except RemoteError as e:
-        await errors.refused(cb, e, common.GONE)
-        return
-    await show.edit(cb, db, *shown)
-    await cb.answer()
-
-
-async def on_name(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link,
-                  **_: Any) -> None:
-    """Приглашение к имени; у профиля администратора экран-контекст — карточка (она ведёт на главную)."""
-    try:
-        p = await common.profile(link, callback_data.client_id)
-    except RemoteError as e:
-        await errors.refused(cb, e, common.GONE)
-        return
-    n = int(p.id)
     await state.set_state(EditName.value)
-    await dialog.opened(state, NAME, n)
-    await show.ask_here(cb, db, state, words.name_prompt(p.name), "cl" if p.admin else "edit", n, client_id=n)
+    await dialog.opened(state, NAME, s.id)
+    await show.ask_over(cb, db, state, words.name(s.p.name), CARD, s.id, data, card.parts(clock, s), **{WAS: s.p.name})
     await cb.answer()
 
 
 async def on_name_input(message: Message, state: FSMContext, db: Db, link: Link, **ctx: Any) -> None:
-    # профиль диалога — до первого ожидания: второе сообщение, пришедшее вместе с первым, иначе нашло бы данные уже
-    # стёртыми и прислало бы главную поверх итога
-    ref = int((await state.get_data()).get("client_id") or 0)
-    await dialog.alive(state, NAME, ref)
+    """Новое имя видно на карточке само — в пути и в шапке."""
+    n = await common.asked(state)
+    memo = await dialog.alive(state, NAME, n)
+    ctx = dict(ctx, link=link)
+    await show.keep_input(db, message)
     name = (message.text or "").strip()
-    await show.keep_input(db, message)
-    if not name:
-        await show.ask_tracked(message, db, fail(chat_words.NAME_EMPTY))
+    why = chat_words.NAME_EMPTY if not name else chat_words.name_long(NAME_MAX) if len(name) > NAME_MAX else ""
+    if why:
+        await show.back_to_context(message, db, memo, fail=why, again=words.name(str(memo.get(WAS) or "")), state=state, **ctx)
         return
-    if len(name) > NAME_MAX:
-        await show.ask_tracked(message, db, fail(chat_words.name_long(NAME_MAX)))
-        return
-    data = await dialog.claim(state, NAME, ref)       # закрыт до записи: второе сообщение — мимо
-    await state.clear()
     try:
-        old = await common.profile(link, ref)
-        await _users(link).name_put(ref, name)
+        async with dialog.acting(state, NAME, n):
+            await link.of(users_api.Api, "users").name_put(n, name)
     except RemoteError as e:
-        if errors.why(e) != NO_PROFILE:
-            # диалог имени закрыт до записи: отказ — итогом на экране правки, новое имя — снова через «✏️ Имя»
-            await show.back_to_context(message, db, data, state=state, **dict(ctx, link=link),
-                                       note=common.refusal_line(e))
-            return
-        await show.gone(message, db, state, dict(ctx, link=link))
-        return
-    await show.back_to_context(message, db, data, state=state, **dict(ctx, link=link),
-                               note=words.name_note(old.name, name))
-
-
-# ── лимит устройств ──────────────────────────────────────────────────────────
-
-async def on_limit(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link,
-                   **_: Any) -> None:
-    n = callback_data.client_id
-    try:
-        p = await common.profile(link, n)
-        seat: Seat = await _seats(link)(n)
-    except RemoteError as e:
-        await errors.refused(cb, e, common.GONE)
+        await common.lost(message, db, state, e, ctx)
         return
     await state.clear()
-    await notify.reset_notify(state)
-    await dialog.opened(state, DEVS, n)
-    await show.edit(cb, db, words.devs_limit_prompt(p.name, int(p.device_limit), int(seat.used)), kb.devs_limit_kb(n))
-    await cb.answer()
+    await show.back_to_context(message, db, memo, state=state, **ctx)
 
 
-def _who(p: Profile, port: Any) -> str:
-    return profile_link(p.name, int(p.id), links.bot_name(port), admin=p.admin)
+# ── лимиты ───────────────────────────────────────────────────────────────────
+
+def _now(kind: str, s: card.Seen) -> int:
+    return int(s.p.device_limit) if kind == kb.DEVICES else int(s.usage.limit)
 
 
-async def on_limit_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContext, db: Db, link: Link,
-                          clock: Clock, port: Any = None, **data: Any) -> None:
-    """Пресет — сразу запись и экран правки с итогом (профиль пропал в ту же секунду — главная с итогом, который
-    называет профиль); «✏️ Другое» — приглашение к вводу, тумблер — в данные диалога."""
-    n = callback_data.ref
-    try:
-        if callback_data.val < 0:
-            p = await common.profile(link, n)
-            on = bool((await dialog.alive(state, DEVS, n)).get(notify.KEY, True))
-            await state.set_state(EditLimit.value)
-            await show.ask_here(cb, db, state, words.devs_limit_other_prompt(p.name, int(p.device_limit)), "edit", n,
-                                client_id=n, notify=on)
-            await cb.answer()
-            return
-        got = reads.batch_ok(await link.batch(_users(link).get.call(n), _seats(link).call(n)), NO_PROFILE)
-        p, seat = got[0], got[1]
-        async with dialog.acting(state, DEVS, n) as opened:
-            new: Profile = await _users(link).limit_put(n, int(callback_data.val), bool(opened.get(notify.KEY, True)))
-    except RemoteError as e:
-        await errors.refused(cb, e, common.GONE)
-        return
-    old, limit, used = int(p.device_limit), int(new.device_limit), int(seat.used)
-    await outcome.done_here(cb, db, lambda: parts(link, clock, new), data, note=words.devs_limit_note(old, limit, used),
-                         away=words.devs_limit_note(old, limit, used, _who(p, port)), state=state, link=link,
-                         clock=clock, port=port)
+def _pick(kind: str, s: card.Seen, *, on: bool) -> tuple[str, str]:
+    """Слой выбора: что сейчас и ряды."""
+    said = words.devices_pick(_now(kind, s), int(s.seat.used)) if kind == kb.DEVICES else words.traffic_pick(_now(kind, s))
+    return said, kb.rows(kind, s.id, notify=on)
 
 
-async def on_limit_input(message: Message, state: FSMContext, db: Db, link: Link, **ctx: Any) -> None:
-    limit = parse_uint((message.text or "").strip(), 0, DEVICES_MAX)
-    await show.keep_input(db, message)
-    if limit is None:
-        await show.ask_tracked(message, db, terms.NUMBER_BAD_LIMIT)
-        return
-    data = await state.get_data()
-    n = int(data.get("client_id") or 0)
-    try:
-        # взят до чтений: второе сообщение, пришедшее вместе с первым, — не вторая запись; отказ записи
-        # возвращает диалог — повтор ввода. Диалога уже нет — его закрыло первое, исход скажет оно: второе — мимо
-        async with dialog.acting(state, DEVS, n) as opened:
-            p = await common.profile(link, n)
-            seat: Seat = await _seats(link)(n)
-            new: Profile = await _users(link).limit_put(n, limit, bool(opened.get(notify.KEY, True)))
-        await state.clear()
-    except RemoteError as e:
-        if errors.why(e) != NO_PROFILE:
-            raise
-        await show.gone(message, db, state, dict(ctx, link=link))
-        return
-    note = words.devs_limit_note(int(p.device_limit), int(new.device_limit), int(seat.used))
-    await show.back_to_context(message, db, data, state=state, **dict(ctx, link=link), note=note)
+def _number(kind: str, now: int) -> tuple[str, ...]:
+    return words.devices_number(now) if kind == kb.DEVICES else words.traffic_number(now)
 
 
-# ── лимит трафика профиля ────────────────────────────────────────────────────
+async def _put(link: Link, kind: str, n: int, value: int, on: bool) -> None:
+    """`value` — мест или байт."""
+    if kind == kb.DEVICES:
+        await link.of(users_api.Api, "users").limit_put(n, value, on)
+    else:
+        await link.of(traffic_api.Api, "traffic").limit_profile_put(n, Bytes(value), on)
 
-async def on_traffic(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link,
-                     **_: Any) -> None:
-    n = callback_data.client_id
-    try:
-        p = await common.profile(link, n)
-        usage: Usage = await _month(link)(n)
-    except RemoteError as e:
-        await errors.refused(cb, e, common.GONE)
+
+ACTIONS: Final = {"edit_limit": kb.DEVICES, "edit_traffic": kb.TRAFFIC}
+TOGGLES: Final = {kb.toggle(kind): kind for kind in ACTIONS.values()}
+ROW: Final = {kb.DEVICES: terms.SEATS, kb.TRAFFIC: terms.TRAFFIC}       # строка карточки с новым значением
+
+
+async def on_limit(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
+                   **data: Any) -> None:
+    """«лимит» у строки карточки."""
+    kind = ACTIONS[callback_data.action]
+    s = await card.pressed(cb, callback_data.client_id, state, db, link, clock, data)
+    if s is None:
         return
     await state.clear()
     await notify.reset_notify(state)
-    await dialog.opened(state, TRAFFIC, n)
-    await show.edit(cb, db, words.traffic_limit_prompt(p.name, int(usage.limit)), kb.traffic_limit_kb(n))
+    await state.update_data({WAS: _now(kind, s)})
+    await dialog.opened(state, kind, s.id)
+    await show.over(cb, db, CARD, s.id, _pick(kind, s, on=True), data, card.parts(clock, s))
     await cb.answer()
 
 
-async def on_traffic_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContext, db: Db, link: Link,
-                            clock: Clock, port: Any = None, **data: Any) -> None:
-    n = callback_data.ref
+async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
+                    **data: Any) -> None:
+    kind = TOGGLES[callback_data.action]
+    s = await card.pressed(cb, callback_data.client_id, state, db, link, clock, data)
+    if s is None:
+        return
+    on = await notify.flipped(state, kind, s.id)
+    await show.over(cb, db, CARD, s.id, _pick(kind, s, on=on), data, card.parts(clock, s))
+    await cb.answer()
+
+
+async def _other(cb: CallbackQuery, kind: str, n: int, state: FSMContext, db: Db, link: Link, clock: Clock,
+                 data: dict[str, Any]) -> None:
+    """«✏️ Другое»: ввод числа на месте выбора; тумблер остаётся, каким был."""
+    s = await card.pressed(cb, n, state, db, link, clock, data)
+    if s is None:
+        return
+    await dialog.alive(state, kind, n)
+    await state.set_state(EditLimit.value if kind == kb.DEVICES else EditTrafficLimit.value)
+    now = _now(kind, s)
+    await show.ask_over(cb, db, state, _number(kind, now), CARD, n, data, card.parts(clock, s), **{WAS: now})
+    await cb.answer()
+
+
+async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContext, db: Db, link: Link, clock: Clock,
+                    **data: Any) -> None:
+    kind, n, val = callback_data.kind, callback_data.ref, callback_data.val
+    if val < 0:
+        await _other(cb, kind, n, state, db, link, clock, data)
+        return
+    new = val if kind == kb.DEVICES else val * GB
     try:
-        p = await common.profile(link, n)
-        before: Usage = await _month(link)(n)
-        if callback_data.val < 0:
-            on = bool((await dialog.alive(state, TRAFFIC, n)).get(notify.KEY, True))
-            await state.set_state(EditTrafficLimit.value)
-            await show.ask_here(cb, db, state, words.traffic_limit_other_prompt(p.name, int(before.limit)), "edit", n,
-                                target=PROFILE, client_id=n, notify=on)
-            await cb.answer()
-            return
-        new = int(callback_data.val) * GB
-        async with dialog.acting(state, TRAFFIC, n) as opened:
-            await link.of(traffic_api.Api, "traffic").limit_profile_put(n, Bytes(new), bool(opened.get(notify.KEY, True)))
+        async with dialog.acting(state, kind, n) as opened:
+            await _put(link, kind, n, new, notify.of(opened))
     except RemoteError as e:
         await errors.refused(cb, e, common.GONE)
         return
-    was = int(before.limit)
-    await outcome.done_here(cb, db, lambda: parts(link, clock, p), data, note=words.traffic_limit_note(was, new),
-                         away=words.traffic_limit_note(was, new, _who(p, port)), state=state, link=link, clock=clock,
-                         port=port)
+    await state.clear()
+    was = int(opened.get(WAS) or 0)
+    said = words.devices_toast(was, new) if kind == kb.DEVICES else words.traffic_toast(was, new)
+    await outcome.done_here(cb, db, (CARD, n), data, toast=said, mark=ROW[kind], trace=said, state=state, link=link,
+                            clock=clock)
 
 
-async def _for_profile(message: Message, state: FSMContext) -> bool:
-    """Ввод лимита трафика профиля, а не устройства: тот же шаг диалога у предела устройства — не этого раздела."""
-    return (await state.get_data()).get("target") == PROFILE
+async def _typed(message: Message, kind: str, state: FSMContext, db: Db, link: Link, ctx: dict[str, Any]) -> None:
+    n = await common.asked(state)
+    memo = await dialog.alive(state, kind, n)
+    ctx = dict(ctx, link=link)
+    await show.keep_input(db, message)
+    devices = kind == kb.DEVICES
+    value = parse_uint((message.text or "").strip(), 0, DEVICES_MAX if devices else TRAFFIC_GB_MAX)
+    if value is None:
+        await show.back_to_context(message, db, memo, fail=terms.BAD_DEVICES if devices else terms.BAD_TRAFFIC,
+                                   again=_number(kind, int(memo.get(WAS) or 0)), state=state, **ctx)
+        return
+    try:
+        async with dialog.acting(state, kind, n) as opened:
+            await _put(link, kind, n, value if devices else value * GB, notify.of(opened))
+    except RemoteError as e:
+        await common.lost(message, db, state, e, ctx)
+        return
+    await state.clear()
+    await show.back_to_context(message, db, memo, mark=ROW[kind], state=state, **ctx)
+
+
+async def on_devices_input(message: Message, state: FSMContext, db: Db, link: Link, **ctx: Any) -> None:
+    await _typed(message, kb.DEVICES, state, db, link, ctx)
 
 
 async def on_traffic_input(message: Message, state: FSMContext, db: Db, link: Link, **ctx: Any) -> None:
-    value = parse_uint((message.text or "").strip(), 0, TRAFFIC_GB_MAX)
-    await show.keep_input(db, message)
-    if value is None:
-        await show.ask_tracked(message, db, terms.NUMBER_BAD_TRAFFIC)
-        return
-    data = await state.get_data()
-    n = int(data.get("client_id") or 0)
-    try:
-        async with dialog.acting(state, TRAFFIC, n) as opened:      # как у лимита устройств
-            before: Usage = await _month(link)(n)
-            await link.of(traffic_api.Api, "traffic").limit_profile_put(n, Bytes(value * GB),
-                                                                        bool(opened.get(notify.KEY, True)))
-    except RemoteError as e:
-        if errors.why(e) != NO_PROFILE:
-            raise
-        await show.gone(message, db, state, dict(ctx, link=link))
-        return
-    await state.clear()
-    note = words.traffic_limit_note(int(before.limit), value * GB)
-    await show.back_to_context(message, db, data, state=state, **dict(ctx, link=link), note=note)
-
-
-# ── тумблер «уведомить» на экранах лимитов ───────────────────────────────────
-
-async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link,
-                    **_: Any) -> None:
-    """Перевернуть тумблер и перерисовать экран, на котором он стоит."""
-    n = callback_data.client_id
-    devs = callback_data.action == "ntf_cli_devs"
-    try:
-        p = await common.profile(link, n)
-        if devs:
-            seat: Seat = await _seats(link)(n)
-            text = words.devs_limit_prompt(p.name, int(p.device_limit), int(seat.used))
-        else:
-            usage: Usage = await _month(link)(n)
-            text = words.traffic_limit_prompt(p.name, int(usage.limit))
-    except RemoteError as e:
-        await errors.refused(cb, e, common.GONE)
-        return
-    on = not bool((await dialog.alive(state, DEVS if devs else TRAFFIC, n)).get(notify.KEY, True))
-    markup = kb.devs_limit_kb(n, on) if devs else kb.traffic_limit_kb(n, on)
-    await state.update_data({notify.KEY: on})
-    await show.edit(cb, db, text, markup)
-    await cb.answer()
+    """Тот же шаг диалога бывает у предела устройства: чужой диалог уходит дальше."""
+    await _typed(message, kb.TRAFFIC, state, db, link, ctx)
 
 
 def make_router() -> Router:
     router = Router(name="admin.profiles.edit")
-    router.callback_query(ClientCB.filter(F.action == "edit"))(on_edit)
     router.callback_query(ClientCB.filter(F.action == "edit_name"))(on_name)
-    router.callback_query(ClientCB.filter(F.action == "edit_limit"))(on_limit)
-    router.callback_query(ClientCB.filter(F.action == "edit_traffic"))(on_traffic)
-    router.callback_query(ClientCB.filter(F.action.in_(TOGGLES)))(on_toggle)
-    router.callback_query(PresetCB.filter(F.kind == "cli_devs"))(on_limit_preset)
-    router.callback_query(PresetCB.filter(F.kind == "cli_traffic"))(on_traffic_preset)
+    router.callback_query(ClientCB.filter(F.action.in_(frozenset(ACTIONS))))(on_limit)
+    router.callback_query(ClientCB.filter(F.action.in_(frozenset(TOGGLES))))(on_toggle)
+    router.callback_query(PresetCB.filter(F.kind.in_(frozenset(ROW))))(on_preset)
     router.message(EditName.value)(on_name_input)
-    router.message(EditLimit.value)(on_limit_input)
-    router.message(EditTrafficLimit.value, _for_profile)(on_traffic_input)
+    router.message(EditLimit.value)(on_devices_input)
+    router.message(EditTrafficLimit.value)(on_traffic_input)
     return router
 
 
-__all__ = ["make_router", "parts"]
+__all__ = ["make_router"]
