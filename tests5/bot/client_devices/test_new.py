@@ -1,4 +1,5 @@
-"""«➕ Устройство» пользователя: без места — всплывашка «удали N» и диалог не открыт; себе — одно `devices.add` из
+"""«➕ Устройство» пользователя: шаги — слоями над экраном, откуда начали; негодный ввод — тот же слой с причиной, без
+действия; без места — всплывашка «удали N» и диалог не открыт; себе — одно `devices.add` из
 открытого диалога и «✅ Устройство создано» с рядом выдачи; другу — имя, затем пресет или своё число: одно
 `people.device_limited` с пределом и `devices.handover` нового устройства, приглашение и завершитель. Пресет без
 открытого диалога и второй пресет — устаревшая кнопка. Отказ заведения — список устройств с причиной; исход неизвестен — тоже,
@@ -15,10 +16,15 @@ import pytest
 
 from awgbot.agent.devices.model import Seat
 from awgbot.bot import errors
-from awgbot.bot.callbacks import DeviceCB, PresetCB
+from awgbot.bot.callbacks import CancelCB, DeviceCB, PresetCB
+from awgbot.bot.handlers.client.devices import new
 from awgbot.bot.inputs import GB, TRAFFIC_GB_MAX
+from awgbot.bot.keyboards import presets
+from awgbot.bot.keyboards.devices import new as kb
 from awgbot.proto.errors import ApiError
+from awgbot.render import chat as chat_words
 from awgbot.render.devices import card, creation, invite, limit as limit_words, terms
+from awgbot.render.devices import new as words
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import fail, toast_cap
 from tests5.bot._entry import entry
@@ -30,6 +36,40 @@ ADD, FRIEND = DeviceCB(action="add"), DeviceCB(action="add_friend")
 
 def preset(val: int) -> PresetCB:
     return PresetCB(kind="devlimit", ref=0, val=val)
+
+
+def _layer(s) -> str:
+    """Слой последней правки — под чертой; без хозяина — тело целиком."""
+    host, line, layer = edits(s)[-1].partition(rich.HR)
+    return layer if line else host
+
+
+def _asked(*blocks: str, why: str = "", back: str = "main") -> str:
+    """Слой ввода: причина отказа, подсказка и «Отмена» туда, откуда начали."""
+    cancel = rich.row(rich.button(chat_words.CANCEL, CancelCB(kind=back).pack()))
+    return "".join([rich.para(fail(why)) if why else "", *blocks, cancel])
+
+
+def _name(*, friend: bool = False) -> tuple[str, ...]:
+    return *words.name(2, 5, friend=friend), kb.whom(friend=friend)
+
+
+@pytest.mark.parametrize("start, back", [(ADD, "main"), (DeviceCB(action="add", device_id=1), "devices")], ids=["main", "list"])
+async def test_the_name_is_asked_over_the_screen_it_was_started_from(start, back, sockdir):
+    """Переключатель меняет слова слоя и адресата, а не место; негодное имя — тот же слой и тот же адресат."""
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        dp = dispatcher(s)
+        await press(s, dp, start)
+        assert _layer(s) == _asked(*_name(), back=back)
+        await press(s, dp, FRIEND)
+        assert _layer(s) == _asked(*_name(friend=True), back=back)
+        await say(s, dp, "   ")
+        assert _layer(s) == _asked(*_name(friend=True), why=chat_words.NAME_EMPTY, back=back)
+        assert (await fsm(s, dp).get_data())[new.WHOM] == new.FRIEND
+        await say(s, dp, "mom")
+        assert _layer(s) == words.friend_limit("mom", 0) + presets.device_limit_rows(0, 0, CancelCB(kind=back))
+        assert len(w.devices) == 4 and sent(s) == [], "ничего не заведено, всё — на месте одного меню"
 
 
 async def test_no_seat_is_an_alert_and_no_dialog(sockdir):
@@ -116,7 +156,6 @@ async def test_a_preset_for_a_friend_adds_with_the_limit_and_sends_the_invite_on
         w = await section(s)
         dp = dispatcher(s)
         await _friend_named(s, dp)
-        assert sent(s)[-1] == limit_words.new_screen("mom", 0)
         assert w.calls("devices", "add") == [] and w.calls("people", "device_limited") == []
         s.tg.sent.clear()
         await press(s, dp, preset(10))
@@ -175,10 +214,12 @@ async def test_a_number_above_the_profile_asks_again_and_a_number_adds(sockdir):
         await press(s, dp, preset(-1))
         s.tg.sent.clear()
         await say(s, dp, str(TRAFFIC_GB_MAX + 1))
-        assert sent(s) == [fail(limit_words.BAD_NUMBER)] and w.calls("people", "device_limited") == []
-        s.tg.sent.clear()
+        assert _layer(s) == _asked(*limit_words.number(50 * GB), why=limit_words.BAD_NUMBER)
+        assert w.calls("people", "device_limited") == []
+        w.cap = 40 * GB                                  # предел профиля понизили, пока вводили
         await say(s, dp, "60")
-        assert sent(s) == [fail(creation.over(50 * GB))] and w.calls("devices", "handover") == []
+        assert _layer(s) == _asked(*limit_words.number(40 * GB), why=creation.over(40 * GB))
+        assert sent(s) == [] and w.calls("devices", "handover") == []
         await say(s, dp, "20")
         assert w.calls("people", "device_limited")[-1] == {"profile": P, "name": "mom", "limit": 20 * GB}
         assert len(w.calls("devices", "handover")) == 1
@@ -190,4 +231,4 @@ async def test_the_toggle_without_the_dialog_starts_over_for_yourself(sockdir):
         dp = dispatcher(s)
         s.tg.sent.clear()
         await press(s, dp, FRIEND)
-        assert edits(s) == [creation.prompt(2, 5)]
+        assert _layer(s) == _asked(*_name())

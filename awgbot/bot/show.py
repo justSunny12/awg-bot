@@ -240,6 +240,16 @@ async def ask_over(cb: CallbackQuery, db: Db, state: FSMContext, prompt: Iterabl
     await db.run(content.add, place, mid if live is None else live)
 
 
+async def over_typed(message: Message, db: Db, kind: str, ref: int, layer: Iterable[str], data: Mapping[str, Any],
+                     **extra: Any) -> None:
+    """Следующий шаг после ввода — выбор слоем (`over`) на месте приглашения; ввод человека и переспросы убраны. Сам
+    шаг не служебный: вводить в нём нечего. `data` — данные обновления как есть, `extra` — что вызывающий называет сам."""
+    bot, place = _bot(message), Place.of(message)
+    await tidy.cleanup_content(bot, db, place, keep=await db.run(nav.live, place))
+    parts = await screens.render(kind, ref, data, place=place, db=db, **extra)
+    await show_parts(message, db, _over(parts, layer), None)
+
+
 async def ask_here(cb: CallbackQuery, db: Db, state: FSMContext, prompt: str, kind: str,
                    ref: int = 0, **data: Any) -> None:
     """Приглашение к вводу на месте экрана с «Отмена» — у экранов прежнего вида, без блоков. В память диалога
@@ -446,5 +456,5 @@ async def drop_message(cb: CallbackQuery, db: Db) -> None:
 
 __all__ = ["NO_PREVIEW", "ask_here", "ask_over", "ask_tracked", "back_to_context", "content_finisher", "content_out",
            "dim", "drop", "drop_message", "drop_pressed", "edit", "edit_nav", "gone", "keep_input",
-           "leave", "mute", "noted", "origin", "over", "send_menu", "send_menu_to", "send_issued", "show_parts",
+           "leave", "mute", "noted", "origin", "over", "over_typed", "send_menu", "send_menu_to", "send_issued", "show_parts",
            "show_screen", "sweep_keys", "tell"]

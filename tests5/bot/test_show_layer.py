@@ -117,6 +117,18 @@ async def test_after_the_input_the_same_message_is_the_host_again(rig):
     assert nav.live(rig.db, HERE) == mid and content.pop(rig.db, HERE) == []
 
 
+async def test_the_next_step_after_the_input_is_a_layer_in_the_place_of_the_prompt(rig):
+    """Ввод человека убран, меню — то же сообщение; шаг не служебный: уборка его не снесёт."""
+    st = state()
+    mid = await asked(rig, st, REFRESH)
+    typed = rig.tg.says(CHAT, "мама")
+    await rig.run(show.keep_input(rig.db, typed))
+    await rig.run(show.over_typed(typed, rig.db, "main", 3, ASK, {"role": "admin"}, state=st))
+    assert rig.text(mid) == rich.layered(host(), *ASK) and rig.kb(mid) is None
+    assert list(rig.tg.chats[CHAT]) == [mid] == [nav.live(rig.db, HERE)]
+    assert content.pop(rig.db, HERE) == [] and rig.seen[-1][0] == 3
+
+
 async def test_an_input_asked_from_a_note_keeps_the_new_menu_on_the_books_not_the_note(rig):
     note = await rig.send_rich(rich.para("истекает"), MENU)
     await rig.run(show.ask_over(rig.tg.press(CHAT, note), rig.db, state(), (rich.para("Имя"),), "main", 0, {}))

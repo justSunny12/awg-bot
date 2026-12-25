@@ -49,7 +49,7 @@ WHO = Who(actor=ME, participant=UID, roles=["user"], profile=P, holder=None, hel
 START = Moment("2026-10-15T12:00:00+05:00")
 END = Moment("2026-12-15T12:00:00+05:00")
 UNTIL = Moment("2026-11-08T17:00:00+05:00")
-MAIN = "main client"
+MAIN = rich.para("main client")
 # можно поставить паузу: срок идёт, на счету 20 дней
 OPEN = Sub(profile=P, kind="month", start=START, end=END, end_shown=END, status="active", left_s=86400 * 44,
            warned=False, grace=GraceState(used=False, debt_s=0, offer_days=0), pause=None, pause_balance=20,

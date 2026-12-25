@@ -1,5 +1,5 @@
-"""limit.py — слова предела трафика устройства, общие у правки своего устройства и у нового устройства другу: экран
-пресетов, приглашение к своему числу, переспросы и итог смены.
+"""limit.py — слова предела трафика устройства: у пользователя — слой выбора и слой своего числа (он же у нового
+устройства другу), у администратора — экран пресетов и приглашение прежним видом; переспрос и итог смены.
 
 Свой предел устройства 0 — нет своего: устройство живёт в пределе профиля, если он есть («как у профиля»), иначе без
 предела («∞»). Объёмы — `units.volume`, имена экранируются здесь.
@@ -28,21 +28,6 @@ def screen(name: str, limit: int, profile_limit: int) -> str:
     return f"{_of(name)} · сейчас {_now(limit, profile_limit)}{cap}"
 
 
-def new_screen(name: str, profile_limit: int) -> str:
-    """Предел ещё не заведённого устройства другу: «… устройства «Телефон мамы» · не больше 50 ГБ профиля»."""
-    return _of(name) + (f" · не больше {volume(profile_limit)} профиля" if profile_limit else "")
-
-
-def _number(profile_limit: int) -> tuple[str, str]:
-    cap = f" · не больше {volume(profile_limit)} (лимит профиля)" if profile_limit else ""
-    return f"✏️ <b>Лимит трафика</b>{cap}", f"Пришли число ГБ; 0 — {AS_PROFILE if profile_limit else 'без лимита'}"
-
-
-def prompt(profile_limit: int) -> str:
-    """Приглашение прислать своё число ГБ; 0 — без своего предела."""
-    return "\n\n".join(_number(profile_limit))
-
-
 def _now(limit: int, profile_limit: int) -> str:
     return volume(limit) if limit else AS_PROFILE if profile_limit else UNLIMITED
 
@@ -55,7 +40,9 @@ def pick(limit: int, profile_limit: int) -> str:
 
 def number(profile_limit: int) -> tuple[str, ...]:
     """Слой ввода своего числа ГБ; 0 — без своего предела."""
-    return tuple(map(rich.para, _number(profile_limit)))
+    cap = f" · не больше {volume(profile_limit)} (лимит профиля)" if profile_limit else ""
+    return (rich.para(f"✏️ <b>Лимит трафика</b>{cap}"),
+            rich.para(f"Пришли число ГБ; 0 — {AS_PROFILE if profile_limit else 'без лимита'}"))
 
 
 def changed_toast(old: int, new: int, profile_limit: int) -> str:
@@ -82,5 +69,5 @@ def admin_prompt(name: str, limit: int, profile_limit: int) -> str:
     return f"✏️ <b>Лимит трафика</b> устройства «{escape(name)}» · сейчас {now}{tail}"
 
 
-__all__ = ["AS_PROFILE", "BAD_NUMBER", "UNLIMITED", "admin_prompt", "changed", "changed_toast", "new_screen", "number",
-           "pick", "prompt", "screen"]
+__all__ = ["AS_PROFILE", "BAD_NUMBER", "UNLIMITED", "admin_prompt", "changed", "changed_toast", "number", "pick",
+           "screen"]

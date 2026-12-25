@@ -863,71 +863,71 @@ https://t.me/test_bot?start=FTEST0000006
 ### cl.add — ➕ Устройство — имя, себе
 > press d:add:0
 = edit #1
-➕ <b>Новое устройство</b> · 1 из 3
-
-Как назвать? Например: «iPhone»
-  [👤 Это для друга | d:add_friend:0]
-  [✖️ Отмена | x:main:0]
+══ над слоем: 👋 Вася
+<p>➕ <b>Новое устройство</b> · 1 из 3</p>
+<p>Как назвать? Например: «iPhone»</p>
+<tg-button-row><tg-button type="callback_data" data="d:add_friend:0">👤 Это для друга</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### cl.add.first — ➕ Устройство — первое
 > press d:add:0
 = edit #1
-➕ <b>Новое устройство</b> · 0 из 3
-
-Как назвать? Например: «iPhone»
-  [👤 Это для друга | d:add_friend:0]
-  [✖️ Отмена | x:main:0]
+══ над слоем: 👋 Вася
+<p>➕ <b>Новое устройство</b> · 0 из 3</p>
+<p>Как назвать? Например: «iPhone»</p>
+<tg-button-row><tg-button type="callback_data" data="d:add_friend:0">👤 Это для друга</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### cl.add.unlimited — ➕ Устройство — без лимита
 > press d:add:0
 = edit #1
-➕ <b>Новое устройство</b>
-
-Как назвать? Например: «iPhone»
-  [👤 Это для друга | d:add_friend:0]
-  [✖️ Отмена | x:main:0]
+══ над слоем: 👋 Вася
+<p>➕ <b>Новое устройство</b></p>
+<p>Как назвать? Например: «iPhone»</p>
+<tg-button-row><tg-button type="callback_data" data="d:add_friend:0">👤 Это для друга</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### cl.add.from_devices — ➕ Устройство из списка
 > press d:add:1
 = edit #1
-➕ <b>Новое устройство</b> · 1 из 3
-
-Как назвать? Например: «iPhone»
-  [👤 Это для друга | d:add_friend:0]
-  [✖️ Отмена | x:devices:0]
+══ над слоем: Главная › Устройства · 1 из 3
+<p>➕ <b>Новое устройство</b> · 1 из 3</p>
+<p>Как назвать? Например: «iPhone»</p>
+<tg-button-row><tg-button type="callback_data" data="d:add_friend:0">👤 Это для друга</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:devices:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### cl.add.friend — ➕ переключатель «для друга»
 > press d:add_friend:0
 = edit #1
-👤 <b>Устройство для друга</b> · 1 из 3 · займёт твой слот
-
-Как назвать? Имя увидит друг
-  [📱 Это для меня | d:add_self:0]
-  [✖️ Отмена | x:main:0]
+══ над слоем: 👋 Вася
+<p>👤 <b>Устройство для друга</b> · 1 из 3 · займёт твой слот</p>
+<p>Как назвать? Имя увидит друг</p>
+<tg-button-row><tg-button type="callback_data" data="d:add_self:0">📱 Это для меня</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### cl.add.self — ➕ переключатель обратно «для меня»
 > press d:add_self:0
 = edit #1
-➕ <b>Новое устройство</b> · 1 из 3
-
-Как назвать? Например: «iPhone»
-  [👤 Это для друга | d:add_friend:0]
-  [✖️ Отмена | x:main:0]
+══ над слоем: 👋 Вася
+<p>➕ <b>Новое устройство</b> · 1 из 3</p>
+<p>Как назвать? Например: «iPhone»</p>
+<tg-button-row><tg-button type="callback_data" data="d:add_friend:0">👤 Это для друга</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### cl.add.toggle_stale — переключатель без диалога — приглашение заново
 > press d:add_friend:0
 = edit #1
-➕ <b>Новое устройство</b> · 1 из 3
-
-Как назвать? Например: «iPhone»
-  [👤 Это для друга | d:add_friend:0]
-  [✖️ Отмена | x:main:0]
+══ над слоем: 👋 Вася
+<p>➕ <b>Новое устройство</b> · 1 из 3</p>
+<p>Как назвать? Например: «iPhone»</p>
+<tg-button-row><tg-button type="callback_data" data="d:add_friend:0">👤 Это для друга</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### cl.add.full — ➕ при исчерпанном лимите — отказ
@@ -960,8 +960,14 @@ https://t.me/test_bot?start=FTEST0000006
 
 ### cl.add.name.empty — ➕ имя пустое
 > text «   »
-+ send #3
-⚠️ Имя пустое — пришли ещё раз
+- delete #2
+= edit #1
+══ над слоем: 👋 Вася
+<p>⚠️ Имя пустое — пришли ещё раз</p>
+<p>➕ <b>Новое устройство</b> · 1 из 3</p>
+<p>Как назвать? Например: «iPhone»</p>
+<tg-button-row><tg-button type="callback_data" data="d:add_friend:0">👤 Это для друга</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 
 ### cl.add.name.done — ➕ себе — создано, ряд выдачи
 > text «Ноутбук»
@@ -984,22 +990,22 @@ https://t.me/test_bot?start=FTEST0000006
 ### cl.add.friend.name — ➕ другу — лимит пресетами
 > text «Телефон мамы»
 - delete #2
-- delete #1
-+ send #3
-📊 <b>Лимит трафика</b> устройства «Телефон мамы»
-  [10 ГБ | ps:devlimit:0:10] [50 ГБ | ps:devlimit:0:50] [100 ГБ | ps:devlimit:0:100]
-  [∞ Без лимита | ps:devlimit:0:0] [✏️ Другое | ps:devlimit:0:-1]
-  [✖️ Отмена | x:main:0]
+= edit #1
+══ над слоем: 👋 Вася
+<p>👤 <b>«Телефон мамы» для друга</b> — какой лимит трафика?</p>
+<tg-button-row><tg-button type="callback_data" data="ps:devlimit:0:10">10 ГБ</tg-button><tg-button type="callback_data" data="ps:devlimit:0:50">50 ГБ</tg-button><tg-button type="callback_data" data="ps:devlimit:0:100">100 ГБ</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="ps:devlimit:0:0">∞ Без лимита</tg-button><tg-button type="callback_data" data="ps:devlimit:0:-1">✏️ Другое</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:main:0">Отмена</tg-button></tg-button-row>
 
 ### cl.add.friend.name.capped — ➕ другу — пресеты не выше лимита профиля
 > text «Телефон мамы»
 - delete #2
-- delete #1
-+ send #3
-📊 <b>Лимит трафика</b> устройства «Телефон мамы» · не больше 50 ГБ профиля
-  [10 ГБ | ps:devlimit:0:10] [50 ГБ | ps:devlimit:0:50]
-  [∞ Как у профиля | ps:devlimit:0:0] [✏️ Другое | ps:devlimit:0:-1]
-  [✖️ Отмена | x:main:0]
+= edit #1
+══ над слоем: 👋 Вася
+<p>👤 <b>«Телефон мамы» для друга</b> — какой лимит трафика? Не больше 50 ГБ</p>
+<tg-button-row><tg-button type="callback_data" data="ps:devlimit:0:10">10 ГБ</tg-button><tg-button type="callback_data" data="ps:devlimit:0:50">50 ГБ</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="ps:devlimit:0:0">∞ Как у профиля</tg-button><tg-button type="callback_data" data="ps:devlimit:0:-1">✏️ Другое</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:main:0">Отмена</tg-button></tg-button-row>
 
 ### cl.add.friend.preset — ➕ другу — пресет: приглашение и завершитель
 > press ps:devlimit:0:10
@@ -1017,16 +1023,21 @@ https://t.me/test_bot?start=FTEST0000002
 ### cl.add.friend.other — ➕ другу — своё число: приглашение
 > press ps:devlimit:0:-1
 = edit #1
-✏️ <b>Лимит трафика</b> · не больше 50 ГБ (лимит профиля)
-
-Пришли число ГБ; 0 — как у профиля
-  [✖️ Отмена | x:main:0]
+══ над слоем: 👋 Вася
+<p>✏️ <b>Лимит трафика</b> · не больше 50 ГБ (лимит профиля)</p>
+<p>Пришли число ГБ; 0 — как у профиля</p>
+<tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
 ### cl.add.friend.other.over — ➕ другу — своё число выше лимита профиля
 > text «100»
-+ send #3
-⚠️ Не больше 50 ГБ — лимита профиля
+- delete #2
+= edit #1
+══ над слоем: 👋 Вася
+<p>⚠️ Не больше 50 ГБ — лимита профиля</p>
+<p>✏️ <b>Лимит трафика</b> · не больше 50 ГБ (лимит профиля)</p>
+<p>Пришли число ГБ; 0 — как у профиля</p>
+<tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 
 ### cl.add.friend.other.done — ➕ другу — своё число: приглашение и завершитель
 > text «20»

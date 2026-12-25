@@ -1,5 +1,6 @@
 """new.py — «➕ Устройство» пользователя: имя себе или другу; себе — «✅ Устройство создано» с рядом выдачи, другу —
-предел трафика пресетами или своим числом, затем заведение с пределом и приглашение другу.
+предел трафика пресетами или своим числом, затем заведение с пределом и приглашение другу. Шаги — слоями над экраном,
+откуда начали (главная или список): негодный ввод — тот же слой с причиной, «Отмена» — этот экран без слоя.
 
 Добавление — диалог (метка — вид): открывает его «➕ Устройство», если место есть, иначе всплывашка «удали N».
 Переключатель «для кого» меняет память диалога; без открытого диалога (кнопка прежнего сообщения) — добавление
@@ -11,6 +12,7 @@
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, Final
 
 from aiogram import F, Router
@@ -35,11 +37,10 @@ from awgbot.bot.keyboards import presets
 from awgbot.bot.keyboards.devices import new as kb
 from awgbot.bot.place import Place
 from awgbot.bot.states import AddDevice
-from awgbot.bot.store import Db, content
+from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.devices import creation, limit as limit_words
 from awgbot.render.devices import new as words
-from awgbot.render.textfmt.atoms import fail
 
 KIND: Final = "dev_add"             # вид диалога добавления
 WHOM: Final = "whom"                # для кого: `FRIEND` или нет
@@ -52,20 +53,20 @@ SEATS: Final = "seats"              # предел мест; 0 — без пре
 MAIN: Final = "main"
 
 
-async def _ask(cb: CallbackQuery, db: Db, state: FSMContext, memo: dict[str, Any]) -> None:
-    """Приглашение к имени на месте экрана; оно служебное — уходит вместе с вводом."""
-    _, place, mid = show.origin(cb)
+def _prompt(memo: Mapping[str, Any]) -> tuple[str, ...]:
+    """Слой имени по памяти диалога: слова и переключатель «для кого»."""
     friend = memo[WHOM] == FRIEND
-    used, seats = int(memo[USED]), int(memo[SEATS])
+    return *words.name(int(memo[USED]), int(memo[SEATS]), friend=friend), kb.whom(friend=friend)
+
+
+async def _ask(cb: CallbackQuery, db: Db, state: FSMContext, memo: dict[str, Any], ctx: dict[str, Any]) -> None:
+    """Ввод имени слоем над экраном, откуда начали."""
     await state.set_state(AddDevice.name)
-    await state.update_data(ctx_kind=memo[BACK], ctx_ref=0, **memo)
-    await show.edit(cb, db, words.friend_prompt(used, seats) if friend else creation.prompt(used, seats),
-                    kb.prompt_kb(friend=friend, back=CancelCB(kind=str(memo[BACK]))))
-    await db.run(content.add, place, mid)
+    await show.ask_over(cb, db, state, _prompt(memo), str(memo[BACK]), 0, ctx, **memo)
     await cb.answer()
 
 
-async def _open(cb: CallbackQuery, state: FSMContext, who: Who, db: Db, link: Link, back: str) -> None:
+async def _open(cb: CallbackQuery, state: FSMContext, who: Who, db: Db, link: Link, back: str, ctx: dict[str, Any]) -> None:
     profile = int(who.profile or 0)
     got = reads.batch_ok(await link.batch(link.of(devices_api.Api, "devices").seats.call(profile),
                                           link.of(traffic_api.Api, "traffic").month.call(profile)), NO_PROFILE)
@@ -77,40 +78,46 @@ async def _open(cb: CallbackQuery, state: FSMContext, who: Who, db: Db, link: Li
         return
     await state.clear()
     await dialog.opened(state, KIND)
-    await _ask(cb, db, state, {WHOM: "", BACK: back, PROFILE_CAP: int(usage.limit), USED: used, SEATS: seats})
+    await _ask(cb, db, state, {WHOM: "", BACK: back, PROFILE_CAP: int(usage.limit), USED: used, SEATS: seats}, ctx)
 
 
 async def on_add(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, who: Who, db: Db, link: Link,
-                 **_: Any) -> None:
+                 **data: Any) -> None:
     """«➕ Устройство» главной (номер 0) или списка (номер 1)."""
-    await _open(cb, state, who, db, link, common.LIST if callback_data.device_id else MAIN)
+    await _open(cb, state, who, db, link, common.LIST if callback_data.device_id else MAIN,
+                dict(data, who=who, link=link))
 
 
 async def on_toggle(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, who: Who, db: Db, link: Link,
-                    **_: Any) -> None:
+                    **data: Any) -> None:
     """«👤 Это для друга» / «📱 Это для меня»: тот же диалог другим адресатом; диалога нет — добавление заново."""
+    ctx = dict(data, who=who, link=link)
     try:
         memo = await dialog.alive(state, KIND)
     except SkipHandler:
-        await _open(cb, state, who, db, link, MAIN)
+        await _open(cb, state, who, db, link, MAIN, ctx)
         return
     keep = {k: memo[k] for k in (BACK, PROFILE_CAP, USED, SEATS)}
-    await _ask(cb, db, state, {**keep, WHOM: FRIEND if callback_data.action == "add_friend" else ""})
+    await _ask(cb, db, state, {**keep, WHOM: FRIEND if callback_data.action == "add_friend" else ""}, ctx)
 
 
 async def on_name(message: Message, state: FSMContext, who: Who, db: Db, link: Link, **data: Any) -> None:
-    """Имя: себе — заведение и «✅ Устройство создано»; другу — экран предела новым сообщением."""
+    """Имя: себе — заведение и «✅ Устройство создано»; другу — выбор предела на месте ввода; не годится — тот же ввод
+    с причиной."""
     memo = await dialog.alive(state, KIND)
-    called = await add.name(message, db)
-    if called is None:
+    ctx = dict(data, who=who, link=link)
+    await show.keep_input(db, message)
+    called, why = add.named(message.text)
+    if why:
+        await show.back_to_context(message, db, memo, fail=why, again=_prompt(memo), state=state, **ctx)
         return
     cap = int(memo.get(PROFILE_CAP) or 0)
     if memo.get(WHOM) == FRIEND:
         await state.set_state(None)
         await state.update_data({NEW_NAME: called})
-        await _clean(message, db)
-        await show.send_menu(message, db, limit_words.new_screen(called, cap),
-                             presets.device_limit_kb(0, cap, CancelCB(kind=str(memo.get(BACK) or MAIN))))
+        back = str(memo.get(BACK) or MAIN)
+        await show.over_typed(message, db, back, 0, (words.friend_limit(called, cap),
+                                                     presets.device_limit_rows(0, cap, CancelCB(kind=back))), ctx, state=state)
         return
     profile = int(who.profile or 0)
     try:
@@ -119,7 +126,7 @@ async def on_name(message: Message, state: FSMContext, who: Who, db: Db, link: L
     except RemoteError as e:
         refused = await add.refusal(link, profile, e)
         await state.clear()
-        await show.back_to_context(message, db, {"ctx_kind": common.LIST}, fail=refused, state=state, **dict(data, who=who, link=link))
+        await show.back_to_context(message, db, {"ctx_kind": common.LIST}, fail=refused, state=state, **ctx)
         return
     await state.clear()
     await _clean(message, db)
@@ -160,12 +167,13 @@ async def _give(state: FSMContext, link: Link, who: Who, gb: int) -> tuple[str, 
 
 async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContext, who: Who, db: Db, link: Link,
                     port: Any = None, **data: Any) -> None:
-    """Предел нового устройства другу: пресет заводит его и выпускает приглашение; «✏️ Другое» — приглашение к числу."""
+    """Предел нового устройства другу: пресет заводит его и выпускает приглашение; «✏️ Другое» — ввод числа слоем."""
     memo = await dialog.alive(state, KIND)
     back = str(memo.get(BACK) or MAIN)
     if callback_data.val < 0:
         await state.set_state(AddDevice.traffic)
-        await show.ask_here(cb, db, state, limit_words.prompt(int(memo.get(PROFILE_CAP) or 0)), back)
+        await show.ask_over(cb, db, state, limit_words.number(int(memo.get(PROFILE_CAP) or 0)), back, 0,
+                            dict(data, who=who, link=link))
         await cb.answer()
         return
     try:
@@ -188,23 +196,29 @@ async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContex
 
 async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link: Link, port: Any = None,
                     **data: Any) -> None:
-    """Своё число ГБ нового устройства другу: не число или выше предела профиля — переспрос; иначе как пресет."""
-    await dialog.alive(state, KIND)
+    """Своё число ГБ нового устройства другу: не число или выше предела профиля — тот же ввод с причиной; иначе
+    как пресет."""
+    memo = await dialog.alive(state, KIND)
+    ctx = dict(data, who=who, link=link)
     await show.keep_input(db, message)
+
+    async def again(why: str, cap: int) -> None:
+        await show.back_to_context(message, db, memo, fail=why, again=limit_words.number(cap), state=state, **ctx)
     gb = parse_uint(message.text, 0, TRAFFIC_GB_MAX)
     if gb is None:
-        await show.ask_tracked(message, db, fail(limit_words.BAD_NUMBER))
+        await again(limit_words.BAD_NUMBER, int(memo.get(PROFILE_CAP) or 0))
         return
     try:
         called, d, issued, refused = await _give(state, link, who, gb)
     except RemoteError as e:
-        if (over := common.over(e)) is None:
+        if (cap := common.cap(e)) is None:
             raise
-        await show.ask_tracked(message, db, over)
+        await state.update_data({PROFILE_CAP: cap})        # предел профиля понизили, пока вводили
+        await again(creation.over(cap), cap)
         return
     if d is None or issued is None:
         back = {"ctx_kind": common.LIST} if d is None else {"ctx_kind": common.CARD, "ctx_ref": int(d.id)}
-        await show.back_to_context(message, db, back, fail=refused, state=state, **dict(data, who=who, link=link))
+        await show.back_to_context(message, db, back, fail=refused, state=state, **ctx)
         return
     await _clean(message, db)
     await common.invite(message, db, port, called, issued)
