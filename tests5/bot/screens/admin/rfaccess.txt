@@ -236,20 +236,18 @@
 ### adm.snap.sites.p2 — снимок отказов, стр. 2
 > press pg|ls_snap|0|1|ls:snap:0:snapkey001:0
 = edit #1
-⚠️ <b>Не добавлено</b> · 40 · стр. 2 из 2 · от 15.09 12:02 (UTC+5)
-
-<code>bad30..ru</code> — недопустимые символы в имени
-<code>bad31..ru</code> — недопустимые символы в имени
-<code>bad32..ru</code> — недопустимые символы в имени
-<code>bad33..ru</code> — недопустимые символы в имени
-<code>bad34..ru</code> — недопустимые символы в имени
-<code>bad35..ru</code> — недопустимые символы в имени
-<code>bad36..ru</code> — недопустимые символы в имени
-<code>bad37..ru</code> — недопустимые символы в имени
-<code>bad38..ru</code> — недопустимые символы в имени
-<code>bad39..ru</code> — недопустимые символы в имени
-  [◀️ Пред. страница | pg|ls_snap|0|0|ls:snap:0:snapkey001:0]
-  [⬅️ Назад | rt:sites:3:-1:]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Список</b> · стр. 2 из 7</p>
+<p>⚠️ <b>Не добавлено</b> · 40 · от 15.09 12:02</p>
+<table compact striped>
+<tr><td><code>bad06..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad07..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad08..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad09..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad10..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad11..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|ls_snap|0|0|ls:snap:0:snapkey001:0">‹ Назад</tg-button><tg-button type="callback_data" data="pg|ls_snap|0|2|ls:snap:0:snapkey001:0">Дальше ›</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 ~ (повторный ответ)
 
@@ -257,40 +255,18 @@
 > /start list-snap-snapkey001
 - delete #2
 = edit #1
-⚠️ <b>Не добавлено</b> · 40 · стр. 1 из 2 · от 15.09 12:02 (UTC+5)
-
-<code>bad00..ru</code> — недопустимые символы в имени
-<code>bad01..ru</code> — недопустимые символы в имени
-<code>bad02..ru</code> — недопустимые символы в имени
-<code>bad03..ru</code> — недопустимые символы в имени
-<code>bad04..ru</code> — недопустимые символы в имени
-<code>bad05..ru</code> — недопустимые символы в имени
-<code>bad06..ru</code> — недопустимые символы в имени
-<code>bad07..ru</code> — недопустимые символы в имени
-<code>bad08..ru</code> — недопустимые символы в имени
-<code>bad09..ru</code> — недопустимые символы в имени
-<code>bad10..ru</code> — недопустимые символы в имени
-<code>bad11..ru</code> — недопустимые символы в имени
-<code>bad12..ru</code> — недопустимые символы в имени
-<code>bad13..ru</code> — недопустимые символы в имени
-<code>bad14..ru</code> — недопустимые символы в имени
-<code>bad15..ru</code> — недопустимые символы в имени
-<code>bad16..ru</code> — недопустимые символы в имени
-<code>bad17..ru</code> — недопустимые символы в имени
-<code>bad18..ru</code> — недопустимые символы в имени
-<code>bad19..ru</code> — недопустимые символы в имени
-<code>bad20..ru</code> — недопустимые символы в имени
-<code>bad21..ru</code> — недопустимые символы в имени
-<code>bad22..ru</code> — недопустимые символы в имени
-<code>bad23..ru</code> — недопустимые символы в имени
-<code>bad24..ru</code> — недопустимые символы в имени
-<code>bad25..ru</code> — недопустимые символы в имени
-<code>bad26..ru</code> — недопустимые символы в имени
-<code>bad27..ru</code> — недопустимые символы в имени
-<code>bad28..ru</code> — недопустимые символы в имени
-<code>bad29..ru</code> — недопустимые символы в имени
-  [След. страница ▶️ | pg|ls_snap|0|1|ls:snap:0:snapkey001:0]
-  [⬅️ Назад | rt:sites:3:-1:]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Список</b> · стр. 1 из 7</p>
+<p>⚠️ <b>Не добавлено</b> · 40 · от 15.09 12:02</p>
+<table compact striped>
+<tr><td><code>bad00..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad01..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad02..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad03..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad04..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad05..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|ls_snap|0|6|ls:snap:0:snapkey001:0">‹ Назад</tg-button><tg-button type="callback_data" data="pg|ls_snap|0|1|ls:snap:0:snapkey001:0">Дальше ›</tg-button></tg-button-row>
+  [🏠 | m:main] [•👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
 
 ### adm.snap.sites.back — «⬅️ Назад» — «📋 Свои сайты» профиля
 > press rt:sites:3:-1:

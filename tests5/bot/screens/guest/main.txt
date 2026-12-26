@@ -163,3 +163,16 @@
 ### gst.link.list.press — упакованная кнопка списка админа — молча
 > press ls:drift:1::0
 ~ (пустой ответ)
+
+### gst.snap.menu — гость: снимок без источника — «⬅️ В меню» на главную гостя
+> /start list-snap-snapkey001
+- delete #1
+= edit #2
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <b>Список</b></p>
+<p>⚠️ <b>Не добавлено</b> · 3 · от <tg-time unix="1789455600" format="dt">15.09 12:00</tg-time></p>
+<table compact striped>
+<tr><td><code>bad00..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad01..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad02..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+</table>
+  [•🏠 | fr:refresh:0] [📱 Устройства | fr:list:0]

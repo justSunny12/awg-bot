@@ -7,8 +7,8 @@ None`; `ctx` — данные обновления (`who`, `role`, `clock`, `db`
 реестра экранов: туда возвращается ввод, у которого экрана-контекста нет.
 
 `/start` знакомого — «начать заново»: память диалога, все прошлые меню и служебные сообщения прочь, главная
-новым сообщением; параметр ссылки, которого никто не разобрал, ведёт туда же. Ссылка на список (`list-…`) — экран
-вида на месте живого меню, если вид у роли есть; `refresh` администратора сервера («обновлено … 🔄») — замер сейчас
+новым сообщением; параметр ссылки, которого никто не разобрал, ведёт туда же. Ссылка на список (`list-…`) — снимок
+на месте живого меню, если он у роли есть; `refresh` администратора сервера («обновлено … 🔄») — замер сейчас
 и главная на месте живого меню; команда убирается
 из чата. Ссылка на экран администратора сервера (`cl-<n>`), пользователя (`sub`) или гостя (`dev-<n>`; с меткой «-n» из уведомления —
 новым сообщением внизу) — экран вида реестра на месте живого меню; экрана нет — служебное убрано и главная новым меню, история меню
@@ -33,7 +33,7 @@ from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
-from awgbot.bot import lists, media, screens, show, tidy
+from awgbot.bot import media, screens, show, tidy
 from awgbot.bot import links as screen_links
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import FriendCB, Menu
@@ -42,6 +42,7 @@ from awgbot.bot.handlers import code, friend
 from awgbot.bot.handlers.admin import panel as admin_panel
 from awgbot.bot.handlers.client import main as client_main
 from awgbot.bot.keyboards import bar as bar_kb
+from awgbot.bot.lists import snap
 from awgbot.bot.middleware import ACTIVATION, ADMIN, CLIENT, INVITED
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
@@ -116,7 +117,7 @@ async def _open(message: Message, payload: str, db: Db, data: dict[str, Any]) ->
     listed = links.parse(payload)
     # список, ставший экраном раздела, открывает реестр экранов (ниже), а не рамка «всего списка»
     if listed is not None and screen_of(data, screen_links.strip_new(payload)[0]) is None:
-        return await lists.open_link(message, db, listed, **data)
+        return await snap.open_link(message, db, listed, **data)
     if payload != links.REFRESH:
         bare, new = screen_links.strip_new(payload)
         screen = screen_of(data, bare)

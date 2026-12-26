@@ -328,10 +328,10 @@ class PageCB(CallbackData, prefix="pg", sep="|"):
 
 
 class ListCB(CallbackData, prefix="ls"):
-    """Экран «весь список» (bot/lists): kind — вид, ref — слот (0 — без него),
-    key — ключ снимка события, new — открыт из уведомления или следа (шапка
-    живого вида — «· сейчас»). Листание — PageCB со screen="ls_<вид>" и back
-    этим колбэком."""
+    """Снимок списка события (bot/lists/snap): kind — вид (`snap`; прежние виды
+    кнопок старых сообщений — пустой ответ), key — ключ снимка; ref и new —
+    поля кнопок прежних выпусков, снимок их не читает. Листание — PageCB со
+    screen="ls_snap" и back этим колбэком."""
     kind: str
     ref: int = 0
     key: str = ""

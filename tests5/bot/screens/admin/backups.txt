@@ -238,17 +238,11 @@
 > /start list-snap-snapkey001-n
 - delete #1
 + send #2
-⚠️ <b>Не восстановлено из резервной копии</b> · 8 · от 15.09 12:00 (UTC+5)
-
-устройство «Телефон 0» профиля <a href="https://t.me/test_bot?start=cl-6">Профиль &lt;0&gt;</a> не восстановлено: его адрес <code>10.8.1.50</code> уже у устройства шлюза
-устройство «Телефон 1» профиля <a href="https://t.me/test_bot?start=cl-7">Профиль &lt;1&gt;</a> не восстановлено: его адрес <code>10.8.1.51</code> уже у устройства шлюза
-устройство «Телефон 2» профиля <a href="https://t.me/test_bot?start=cl-8">Профиль &lt;2&gt;</a> не восстановлено: его адрес <code>10.8.1.52</code> уже у устройства шлюза
-устройство «Телефон 3» профиля <a href="https://t.me/test_bot?start=cl-9">Профиль &lt;3&gt;</a> не восстановлено: его адрес <code>10.8.1.53</code> уже у устройства шлюза
-устройство «Телефон 4» профиля <a href="https://t.me/test_bot?start=cl-10">Профиль &lt;4&gt;</a> не восстановлено: его адрес <code>10.8.1.54</code> уже у устройства шлюза
-устройство «Телефон 5» профиля <a href="https://t.me/test_bot?start=cl-11">Профиль &lt;5&gt;</a> не восстановлено: его адрес <code>10.8.1.55</code> уже у устройства шлюза
-устройство «Телефон 6» профиля <a href="https://t.me/test_bot?start=cl-12">Профиль &lt;6&gt;</a> не восстановлено: его адрес <code>10.8.1.56</code> уже у устройства шлюза
-устройство «Телефон 7» профиля <a href="https://t.me/test_bot?start=cl-13">Профиль &lt;7&gt;</a> не восстановлено: его адрес <code>10.8.1.57</code> уже у устройства шлюза
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Список</b> · стр. 1 из 2</p>
+<p>⚠️ <b>Не восстановлено из резервной копии</b> · 8 · от 15.09 12:00</p>
+<p>устройство «Телефон 0» профиля <tg-button type="callback_data" style="link" data="go:cl-6">Профиль &lt;0&gt;</tg-button> не восстановлено: его адрес <code>10.8.1.50</code> уже у устройства шлюза<br>устройство «Телефон 1» профиля <tg-button type="callback_data" style="link" data="go:cl-7">Профиль &lt;1&gt;</tg-button> не восстановлено: его адрес <code>10.8.1.51</code> уже у устройства шлюза<br>устройство «Телефон 2» профиля <tg-button type="callback_data" style="link" data="go:cl-8">Профиль &lt;2&gt;</tg-button> не восстановлено: его адрес <code>10.8.1.52</code> уже у устройства шлюза<br>устройство «Телефон 3» профиля <tg-button type="callback_data" style="link" data="go:cl-9">Профиль &lt;3&gt;</tg-button> не восстановлено: его адрес <code>10.8.1.53</code> уже у устройства шлюза</p>
+<tg-button-row><tg-button type="callback_data" data="pg|ls_snap|0|1|ls:snap:0:snapkey001:0">‹ Назад</tg-button><tg-button type="callback_data" data="pg|ls_snap|0|1|ls:snap:0:snapkey001:0">Дальше ›</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 - delete #3
 
 ### adm.restore.junk — не резервная копия: ни имя, ни содержимое не бэкапа — отказ, файл остаётся в чате

@@ -92,40 +92,18 @@
 > /start list-snap-snapkey001
 - delete #2
 = edit #1
-⚠️ <b>Не добавлено</b> · 40 · стр. 1 из 2 · от 15.09 12:00 (UTC+5)
-
-<code>bad00..ru</code> — недопустимые символы в имени
-<code>bad01..ru</code> — недопустимые символы в имени
-<code>bad02..ru</code> — недопустимые символы в имени
-<code>bad03..ru</code> — недопустимые символы в имени
-<code>bad04..ru</code> — недопустимые символы в имени
-<code>bad05..ru</code> — недопустимые символы в имени
-<code>bad06..ru</code> — недопустимые символы в имени
-<code>bad07..ru</code> — недопустимые символы в имени
-<code>bad08..ru</code> — недопустимые символы в имени
-<code>bad09..ru</code> — недопустимые символы в имени
-<code>bad10..ru</code> — недопустимые символы в имени
-<code>bad11..ru</code> — недопустимые символы в имени
-<code>bad12..ru</code> — недопустимые символы в имени
-<code>bad13..ru</code> — недопустимые символы в имени
-<code>bad14..ru</code> — недопустимые символы в имени
-<code>bad15..ru</code> — недопустимые символы в имени
-<code>bad16..ru</code> — недопустимые символы в имени
-<code>bad17..ru</code> — недопустимые символы в имени
-<code>bad18..ru</code> — недопустимые символы в имени
-<code>bad19..ru</code> — недопустимые символы в имени
-<code>bad20..ru</code> — недопустимые символы в имени
-<code>bad21..ru</code> — недопустимые символы в имени
-<code>bad22..ru</code> — недопустимые символы в имени
-<code>bad23..ru</code> — недопустимые символы в имени
-<code>bad24..ru</code> — недопустимые символы в имени
-<code>bad25..ru</code> — недопустимые символы в имени
-<code>bad26..ru</code> — недопустимые символы в имени
-<code>bad27..ru</code> — недопустимые символы в имени
-<code>bad28..ru</code> — недопустимые символы в имени
-<code>bad29..ru</code> — недопустимые символы в имени
-  [След. страница ▶️ | pg|ls_snap|0|1|ls:snap:0:snapkey001:0]
-  [⬅️ Назад | rt:sites:4:-1:]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › … › <b>Список</b> · стр. 1 из 7</p>
+<p>⚠️ <b>Не добавлено</b> · 40 · от <tg-time unix="1789455600" format="dt">15.09 12:00</tg-time></p>
+<table compact striped>
+<tr><td><code>bad00..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad01..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad02..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad03..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad04..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad05..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|ls_snap|0|6|ls:snap:0:snapkey001:0">‹ Назад</tg-button><tg-button type="callback_data" data="pg|ls_snap|0|1|ls:snap:0:snapkey001:0">Дальше ›</tg-button></tg-button-row>
+  [•🏠 | fr:refresh:0] [📱 Устройства | fr:list:0]
 
 ### gst.snap.sites.report — гость: 40 неадресов — «и ещё 35» ссылкой
 > text «bad00..ru bad01..ru bad02..ru bad03..ru bad04..ru bad05..ru bad06..ru bad07..ru bad08..ru bad09..ru bad10..ru bad11..ru bad12..ru bad13..ru bad14..ru bad15..ru bad16..ru bad17..ru bad18..ru bad19..ru bad20..ru bad21..ru bad22..ru bad23..ru bad24..ru bad25..ru bad26..ru bad27..ru bad28..ru bad29..ru bad30..ru bad31..ru bad32..ru bad33..ru bad34..ru bad35..ru bad36..ru bad37..ru bad38..ru bad39..ru»
@@ -142,38 +120,16 @@
 > /start list-snap-snapkey001-n
 - delete #2
 + send #3
-⚠️ <b>Не добавлено</b> · 40 · стр. 1 из 2 · от 15.09 12:00 (UTC+5)
-
-<code>bad00..ru</code> — недопустимые символы в имени
-<code>bad01..ru</code> — недопустимые символы в имени
-<code>bad02..ru</code> — недопустимые символы в имени
-<code>bad03..ru</code> — недопустимые символы в имени
-<code>bad04..ru</code> — недопустимые символы в имени
-<code>bad05..ru</code> — недопустимые символы в имени
-<code>bad06..ru</code> — недопустимые символы в имени
-<code>bad07..ru</code> — недопустимые символы в имени
-<code>bad08..ru</code> — недопустимые символы в имени
-<code>bad09..ru</code> — недопустимые символы в имени
-<code>bad10..ru</code> — недопустимые символы в имени
-<code>bad11..ru</code> — недопустимые символы в имени
-<code>bad12..ru</code> — недопустимые символы в имени
-<code>bad13..ru</code> — недопустимые символы в имени
-<code>bad14..ru</code> — недопустимые символы в имени
-<code>bad15..ru</code> — недопустимые символы в имени
-<code>bad16..ru</code> — недопустимые символы в имени
-<code>bad17..ru</code> — недопустимые символы в имени
-<code>bad18..ru</code> — недопустимые символы в имени
-<code>bad19..ru</code> — недопустимые символы в имени
-<code>bad20..ru</code> — недопустимые символы в имени
-<code>bad21..ru</code> — недопустимые символы в имени
-<code>bad22..ru</code> — недопустимые символы в имени
-<code>bad23..ru</code> — недопустимые символы в имени
-<code>bad24..ru</code> — недопустимые символы в имени
-<code>bad25..ru</code> — недопустимые символы в имени
-<code>bad26..ru</code> — недопустимые символы в имени
-<code>bad27..ru</code> — недопустимые символы в имени
-<code>bad28..ru</code> — недопустимые символы в имени
-<code>bad29..ru</code> — недопустимые символы в имени
-  [След. страница ▶️ | pg|ls_snap|0|1|ls:snap:0:snapkey001:1]
-  [⬅️ Назад | rt:sites:4:-1:]
+<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › … › <b>Список</b> · стр. 1 из 7</p>
+<p>⚠️ <b>Не добавлено</b> · 40 · от <tg-time unix="1789455600" format="dt">15.09 12:00</tg-time></p>
+<table compact striped>
+<tr><td><code>bad00..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad01..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad02..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad03..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad04..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+<tr><td><code>bad05..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|ls_snap|0|6|ls:snap:0:snapkey001:0">‹ Назад</tg-button><tg-button type="callback_data" data="pg|ls_snap|0|1|ls:snap:0:snapkey001:0">Дальше ›</tg-button></tg-button-row>
+  [•🏠 | fr:refresh:0] [📱 Устройства | fr:list:0]
 - delete #1

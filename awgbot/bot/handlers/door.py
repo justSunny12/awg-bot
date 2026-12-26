@@ -1,7 +1,7 @@
 """door.py — нажатие двери: слово в тексте богатого сообщения, ведущее на экран (`GoCB`, данные — `go:<параметр>`).
 
 Параметр — тот же, что у `/start <параметр>`, и таблица «параметр → экран» одна (`home.screen_of`, виды
-списков — `lists`); отличается место. Дверь в живом меню открывает экран на его месте: диалог сброшен, служебное
+списков — снимок `lists.snap`); отличается место. Дверь в живом меню открывает экран на его месте: диалог сброшен, служебное
 (приглашение, ввод, выданное) убрано — шаг пути над вводом и есть отмена. Дверь в прочем сообщении (уведомление)
 открывает экран новым меню внизу, а само сообщение остаётся как есть; второе касание, пока первое ещё открывает, —
 молча, иначе живых меню стало бы два.
@@ -18,9 +18,10 @@ from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
-from awgbot.bot import lists, presses, screens, show, tidy
+from awgbot.bot import presses, screens, show, tidy
 from awgbot.bot.callbacks import GoCB
 from awgbot.bot.handlers import home
+from awgbot.bot.lists import snap
 from awgbot.bot.store import Db, nav
 from awgbot.render import chat, links
 from awgbot.render.panel import admin as words
@@ -31,7 +32,7 @@ async def on_door(cb: CallbackQuery, callback_data: GoCB, state: FSMContext, db:
     screen = None if to == links.REFRESH else home.screen_of(data, to)
     listed = None if screen is not None else links.parse(to)     # список, ставший экраном раздела, — экран реестра
     measure = home.measure_of(data) if to == links.REFRESH else None
-    known = listed is not None and lists.kind_for(listed.kind, data["role"], data["br"]) is not None
+    known = listed is not None and snap.known(listed.kind, data["role"])
     if screen is None and measure is None and not known:
         raise SkipHandler()
     bot, place, mid = show.origin(cb)
@@ -46,7 +47,7 @@ async def on_door(cb: CallbackQuery, callback_data: GoCB, state: FSMContext, db:
         await cb.answer(words.REFRESHING)
         await measure(data["link"])
     elif listed is not None:
-        parts = await lists.first_page(listed, new=not live, **ctx)
+        parts = await snap.first_page(listed, **ctx)
     elif screen is not None:
         parts = await screens.render(*screen, data, place=place, state=state, db=db)
     found = parts is not None

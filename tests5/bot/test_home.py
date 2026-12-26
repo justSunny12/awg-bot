@@ -305,6 +305,11 @@ async def test_refresh_link_of_a_person_who_is_not_the_admin_is_the_main_anew(so
         assert _texts(s) == ["main client"] and _done(measured) == (0, 0)
 
 
+def _rich(s) -> list[str]:
+    """Тела показанных снимков: снимок — богатый экран, новым сообщением — своим методом."""
+    return [m.rich_message.html for m in s.tg.sent if m.__api_method__ in ("sendRichMessage", "editMessageText")]
+
+
 def _snap(s, now: dt.datetime) -> str:
     return snapshot.keep(s.db, "test_bot", UID, "Addresses", ["<code>192.0.2.1</code>", "<code>192.0.2.2</code>"],
                          now=now, tz=dt.timezone.utc)
@@ -315,8 +320,8 @@ async def test_a_list_link_opens_the_kept_snapshot_in_place_of_the_live_menu(soc
         s.tg.on("deleteMessage", ok(True))
         cmd = s.says(UID, f"/start {_snap(s, WHEN)}")
         await _dp(s).feed_update(s.bot, cmd)
-        (shown,) = [m for m in s.tg.sent if m.__api_method__ in ("sendMessage", "editMessageText")]
-        assert "192.0.2.1" in shown.text and "192.0.2.2" in shown.text and not mains
+        (shown,) = _rich(s)
+        assert "192.0.2.1" in shown and "192.0.2.2" in shown and not mains
         assert cmd.message.message_id in [m.message_id for m in s.tg.sent if m.__api_method__ == "deleteMessage"]
 
 
@@ -325,8 +330,8 @@ async def test_an_expired_snapshot_is_its_own_screen_not_the_main(sockdir, mains
     async with entry(sockdir, who(UID, "admin")) as s:
         s.tg.on("deleteMessage", ok(True))
         await _dp(s).feed_update(s.bot, s.says(UID, f"/start {_snap(s, old)}"))
-        (shown,) = [m for m in s.tg.sent if m.__api_method__ in ("sendMessage", "editMessageText")]
-        assert "192.0.2.1" not in shown.text and not mains
+        (shown,) = _rich(s)
+        assert "192.0.2.1" not in shown and not mains
 
 
 async def test_a_list_link_of_a_kind_nobody_has_is_the_main(sockdir, mains):

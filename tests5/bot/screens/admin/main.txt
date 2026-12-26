@@ -840,3 +840,35 @@
 ### adm.list.press.foreign — кнопка вида агента у основного бота — молча, экран не меняется
 > press ls:tunaddr:0::0
 ~ (пустой ответ)
+
+### adm.snap.foreign — снимок чужого чата — так же, как нет
+> /start list-snap-snapkey001
+- delete #1
+= edit #2
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Список</b></p>
+<p>Этого списка больше нет</p>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+
+### adm.snap.stale — снимок старше 30 дней — «больше не хранится», «⬅️ В меню»
+> /start list-snap-snapkey001
+- delete #1
+= edit #2
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Список</b></p>
+<p>Список от 15.08 12:00 больше не хранится: списки событий бот хранит 30 дней</p>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+
+### adm.snap.evicted — 51-й снимок чата вытеснил первый — «бот держит 50 последних списков чата», «⬅️ В меню»
+> /start list-snap-snapkey001
+- delete #1
+= edit #2
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Список</b></p>
+<p>Список от 15.09 12:00 больше не хранится: бот держит 50 последних списков чата</p>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+
+### adm.snap.gone — снимка нет — «Этого списка больше нет»
+> /start list-snap-zzzzzzzzzz
+- delete #1
+= edit #2
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Список</b></p>
+<p>Этого списка больше нет</p>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]

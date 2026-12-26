@@ -174,3 +174,19 @@ def test_the_documented_widest_snapshot_page_fits():
     assert back == "ls:snap:0:k3x9a2bq7d:1", back
     page = PageCB(screen="ls_snap", ref=0, page=1, back=back).pack()
     assert page == "pg|ls_snap|0|1|ls:snap:0:k3x9a2bq7d:1" and len(page.encode()) <= 64, page
+
+
+# ── высота страницы богатого экрана ─────────────────────────────────────────
+
+def test_a_page_closes_when_its_rows_would_be_taller_than_the_lines_left():
+    rows = ["x" * 76] * 5                                   # две строки телефона на строку абзаца
+    assert [len(c) for c in pages.split(rows, 0, lines=5)] == [2, 2, 1]
+
+
+def test_a_row_taller_than_the_lines_left_stands_alone_on_its_page():
+    tall = "y" * 1000
+    assert pages.split(["a", tall, "b"], 0, lines=4) == [["a"], [tall], ["b"]]
+
+
+def test_without_lines_the_height_does_not_count():
+    assert pages.split(["x" * 76] * 5, 0) == [["x" * 76] * 5]

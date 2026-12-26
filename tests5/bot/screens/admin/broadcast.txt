@@ -731,78 +731,21 @@
 ### adm.snap.bc.undelivered — снимок недоставленных
 > press go:list-snap-snapkey002
 = edit #1
-⚠️ <b>Не дошло</b> · 30 · от 15.09 12:00 (UTC+5)
-
-профиль <a href="https://t.me/test_bot?start=cl-6">Подписчик 00</a>
-профиль <a href="https://t.me/test_bot?start=cl-7">Подписчик 01</a>
-профиль <a href="https://t.me/test_bot?start=cl-8">Подписчик 02</a>
-профиль <a href="https://t.me/test_bot?start=cl-9">Подписчик 03</a>
-профиль <a href="https://t.me/test_bot?start=cl-10">Подписчик 04</a>
-профиль <a href="https://t.me/test_bot?start=cl-11">Подписчик 05</a>
-профиль <a href="https://t.me/test_bot?start=cl-12">Подписчик 06</a>
-профиль <a href="https://t.me/test_bot?start=cl-13">Подписчик 07</a>
-профиль <a href="https://t.me/test_bot?start=cl-14">Подписчик 08</a>
-профиль <a href="https://t.me/test_bot?start=cl-15">Подписчик 09</a>
-профиль <a href="https://t.me/test_bot?start=cl-16">Подписчик 10</a>
-профиль <a href="https://t.me/test_bot?start=cl-17">Подписчик 11</a>
-профиль <a href="https://t.me/test_bot?start=cl-18">Подписчик 12</a>
-профиль <a href="https://t.me/test_bot?start=cl-19">Подписчик 13</a>
-профиль <a href="https://t.me/test_bot?start=cl-20">Подписчик 14</a>
-профиль <a href="https://t.me/test_bot?start=cl-21">Подписчик 15</a>
-профиль <a href="https://t.me/test_bot?start=cl-22">Подписчик 16</a>
-профиль <a href="https://t.me/test_bot?start=cl-23">Подписчик 17</a>
-профиль <a href="https://t.me/test_bot?start=cl-24">Подписчик 18</a>
-профиль <a href="https://t.me/test_bot?start=cl-25">Подписчик 19</a>
-профиль <a href="https://t.me/test_bot?start=cl-26">Подписчик 20</a>
-профиль <a href="https://t.me/test_bot?start=cl-27">Подписчик 21</a>
-профиль <a href="https://t.me/test_bot?start=cl-28">Подписчик 22</a>
-профиль <a href="https://t.me/test_bot?start=cl-29">Подписчик 23</a>
-профиль <a href="https://t.me/test_bot?start=cl-30">Подписчик 24</a>
-профиль <a href="https://t.me/test_bot?start=cl-31">Подписчик 25</a>
-профиль <a href="https://t.me/test_bot?start=cl-32">Подписчик 26</a>
-профиль <a href="https://t.me/test_bot?start=cl-33">Подписчик 27</a>
-профиль <a href="https://t.me/test_bot?start=cl-34">Подписчик 28</a>
-профиль <a href="https://t.me/test_bot?start=cl-35">Подписчик 29</a>
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Список</b> · стр. 1 из 3</p>
+<p>⚠️ <b>Не дошло</b> · 30 · от 15.09 12:00</p>
+<p>профиль <tg-button type="callback_data" style="link" data="go:cl-6">Подписчик 00</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-7">Подписчик 01</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-8">Подписчик 02</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-9">Подписчик 03</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-10">Подписчик 04</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-11">Подписчик 05</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-12">Подписчик 06</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-13">Подписчик 07</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-14">Подписчик 08</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-15">Подписчик 09</tg-button></p>
+<tg-button-row><tg-button type="callback_data" data="pg|ls_snap|0|2|ls:snap:0:snapkey002:0">‹ Назад</tg-button><tg-button type="callback_data" data="pg|ls_snap|0|1|ls:snap:0:snapkey002:0">Дальше ›</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.snap.bc.audience — снимок адресатов рассылки
 > press go:list-snap-snapkey001
 = edit #1
-📢 <b>Адресаты рассылки</b> · 32 · стр. 1 из 2 · от 15.09 12:00 (UTC+5)
-
-профиль <a href="https://t.me/test_bot?start=cl-4">Боря</a>
-профиль <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>
-профиль <a href="https://t.me/test_bot?start=cl-6">Подписчик 00</a>
-профиль <a href="https://t.me/test_bot?start=cl-7">Подписчик 01</a>
-профиль <a href="https://t.me/test_bot?start=cl-8">Подписчик 02</a>
-профиль <a href="https://t.me/test_bot?start=cl-9">Подписчик 03</a>
-профиль <a href="https://t.me/test_bot?start=cl-10">Подписчик 04</a>
-профиль <a href="https://t.me/test_bot?start=cl-11">Подписчик 05</a>
-профиль <a href="https://t.me/test_bot?start=cl-12">Подписчик 06</a>
-профиль <a href="https://t.me/test_bot?start=cl-13">Подписчик 07</a>
-профиль <a href="https://t.me/test_bot?start=cl-14">Подписчик 08</a>
-профиль <a href="https://t.me/test_bot?start=cl-15">Подписчик 09</a>
-профиль <a href="https://t.me/test_bot?start=cl-16">Подписчик 10</a>
-профиль <a href="https://t.me/test_bot?start=cl-17">Подписчик 11</a>
-профиль <a href="https://t.me/test_bot?start=cl-18">Подписчик 12</a>
-профиль <a href="https://t.me/test_bot?start=cl-19">Подписчик 13</a>
-профиль <a href="https://t.me/test_bot?start=cl-20">Подписчик 14</a>
-профиль <a href="https://t.me/test_bot?start=cl-21">Подписчик 15</a>
-профиль <a href="https://t.me/test_bot?start=cl-22">Подписчик 16</a>
-профиль <a href="https://t.me/test_bot?start=cl-23">Подписчик 17</a>
-профиль <a href="https://t.me/test_bot?start=cl-24">Подписчик 18</a>
-профиль <a href="https://t.me/test_bot?start=cl-25">Подписчик 19</a>
-профиль <a href="https://t.me/test_bot?start=cl-26">Подписчик 20</a>
-профиль <a href="https://t.me/test_bot?start=cl-27">Подписчик 21</a>
-профиль <a href="https://t.me/test_bot?start=cl-28">Подписчик 22</a>
-профиль <a href="https://t.me/test_bot?start=cl-29">Подписчик 23</a>
-профиль <a href="https://t.me/test_bot?start=cl-30">Подписчик 24</a>
-профиль <a href="https://t.me/test_bot?start=cl-31">Подписчик 25</a>
-профиль <a href="https://t.me/test_bot?start=cl-32">Подписчик 26</a>
-профиль <a href="https://t.me/test_bot?start=cl-33">Подписчик 27</a>
-  [След. страница ▶️ | pg|ls_snap|0|1|ls:snap:0:snapkey001:0]
-  [⬅️ В меню | m:main]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Список</b> · стр. 1 из 4</p>
+<p>📢 <b>Адресаты рассылки</b> · 32 · от 15.09 12:00</p>
+<p>профиль <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-3">Ксюша</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-6">Подписчик 00</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-7">Подписчик 01</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-8">Подписчик 02</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-9">Подписчик 03</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-10">Подписчик 04</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-11">Подписчик 05</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-12">Подписчик 06</tg-button><br>профиль <tg-button type="callback_data" style="link" data="go:cl-13">Подписчик 07</tg-button></p>
+<tg-button-row><tg-button type="callback_data" data="pg|ls_snap|0|3|ls:snap:0:snapkey001:0">‹ Назад</tg-button><tg-button type="callback_data" data="pg|ls_snap|0|1|ls:snap:0:snapkey001:0">Дальше ›</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.snap.bc.failed — снимки не записаны — хвосты — счётом

@@ -16,7 +16,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from awgbot.bot import lists, routers, screens
+from awgbot.bot import routers, screens
 from awgbot.bot.callbacks import GoCB
 from awgbot.bot.handlers import home
 from awgbot.bot.lists import snapshot
@@ -171,20 +171,14 @@ async def test_a_door_the_role_does_not_have_is_a_stale_button(sockdir, seen, to
 
 
 @pytest.mark.parametrize("live", [True, False])
-async def test_a_door_to_a_kept_list_opens_it(sockdir, seen, live, monkeypatch):
-    news: list[bool] = []
-    real = lists.first_page
-
-    async def spy(*a: Any, new: bool, **kw: Any) -> screens.Parts | None:
-        news.append(new)
-        return await real(*a, new=new, **kw)
-    monkeypatch.setattr(lists, "first_page", spy)
+async def test_a_door_to_a_kept_list_opens_it(sockdir, seen, live):
     async with entry(sockdir) as s:
         to = snapshot.keep(s.db, "test_bot", UID, "a", ["row-1", "row-2"], now=WHEN, tz=dt.timezone.utc)
         if live:
             await _live(s)
         await _dp(s).feed_update(s.bot, _go(s, to))
-        (way, _, text), = _shown(s)
-        assert way == ("editMessageText" if live else "sendMessage")
-        assert news == [not live]                                # шапка списка из уведомления говорит, что он — на сейчас
+        # снимок — богатый экран: новым сообщением он уходит своим методом, правкой — с телом богатого сообщения
+        (way, text), = [(m.__api_method__, m.rich_message.html) for m in s.tg.sent
+                        if m.__api_method__ in ("sendRichMessage", "editMessageText")]
+        assert way == ("editMessageText" if live else "sendRichMessage")
         assert "row-1" in text and "row-2" in text and seen == [] and _toasts(s) == [None]
