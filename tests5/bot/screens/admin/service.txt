@@ -53,7 +53,7 @@
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -68,7 +68,7 @@
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь; у сервера — Europe/London. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь; у сервера — Europe/London. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -84,7 +84,7 @@
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -100,7 +100,7 @@
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:mig:do:start:">🚚 Начать переезд</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -119,7 +119,7 @@
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:mig:do:finish:">✅ Завершить переезд</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:mig:do:cancel:">↩️ Отменить переезд</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -143,7 +143,7 @@
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ AWG перезапущен
 
@@ -158,7 +158,7 @@
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~! AWG не перезапущен: awg-quick: интерфейс не поднялся
 
@@ -198,7 +198,7 @@
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — UTC+3, задан здесь; у сервера — Asia/Yekaterinburg. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — UTC+3, задан здесь; у сервера — Asia/Yekaterinburg. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ Часовой пояс: как у сервера → UTC+3
 
@@ -223,7 +223,7 @@
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — UTC+4, задан здесь; у сервера — Asia/Yekaterinburg. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — UTC+4, задан здесь; у сервера — Asia/Yekaterinburg. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.set.svc.zone.edit.bad — сервис: такого пояса нет — переспрос
@@ -472,7 +472,7 @@
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ ↑ и ↓ у трафика: вкл
 
@@ -487,7 +487,7 @@
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ ↑ и ↓ у трафика: выкл
 
@@ -578,7 +578,7 @@
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:mig:do:start:">🚚 Начать переезд</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 + send #2
@@ -604,7 +604,7 @@
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:mig:do:finish:">✅ Завершить переезд</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:mig:do:cancel:">↩️ Отменить переезд</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.set.mig.finish — завершить переезд?
@@ -632,7 +632,7 @@
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:mig:do:finish:">✅ Завершить переезд</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:mig:do:cancel:">↩️ Отменить переезд</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 + send #2
@@ -653,7 +653,7 @@
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.set.mig.cancel — отменить переезд?
@@ -681,7 +681,7 @@
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:mig:do:finish:">✅ Завершить переезд</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:mig:do:cancel:">↩️ Отменить переезд</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 + send #2
@@ -701,7 +701,7 @@
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:mig:do:start:">🚚 Начать переезд</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.list.migdrop.confirm — «🚚 Завершить переезд?» — длинные имена: сколько влезает и «и ещё N» ссылкой на список
@@ -728,7 +728,7 @@
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:mig:do:finish:">✅ Завершить переезд</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:mig:do:cancel:">↩️ Отменить переезд</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 + send #2
@@ -749,7 +749,7 @@
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.snap.mig.open — снимок потерявших связь — «профиль — устройство», «⬅️ В меню»
@@ -804,7 +804,7 @@
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 

@@ -384,7 +384,7 @@
 <tr><td>⏳ Простой AWG</td><td align="right"><tg-button type="callback_data" style="link" data="set:mon:edit:app.monitoring.service_failure_alert_minutes:">дольше 5 мин</tg-button></td></tr>
 <tr><td>⠀⠀со звуком</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:mon:toggle:app.monitoring.service_failure_alert_loud:off">выключить</tg-button></td></tr>
 </table>
-<blockquote expandable>Алерт приходит, когда столько замеров подряд хуже порога, — одиночный скачок не считается.<br>О простое AWG сообщу, когда он дольше порога. Со звуком — круглые сутки, без звука — по правилам тихих часов</blockquote>
+<blockquote expandable>Алерт приходит, когда заданное количество замеров подряд хуже порога, — одиночный скачок не считается.<br>О простое AWG сообщу, когда он дольше порога. Со звуком — круглые сутки, без звука — по правилам тихих часов</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -424,7 +424,7 @@
 <tr><td>⏳ Простой AWG</td><td align="right"><tg-button type="callback_data" style="link" data="set:mon:edit:app.monitoring.service_failure_alert_minutes:">дольше 5 мин</tg-button></td></tr>
 <tr><td>⠀⠀со звуком</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:mon:toggle:app.monitoring.service_failure_alert_loud:off">выключить</tg-button></td></tr>
 </table>
-<blockquote expandable>Алерт приходит, когда столько замеров подряд хуже порога, — одиночный скачок не считается.<br>О простое AWG сообщу, когда он дольше порога. Со звуком — круглые сутки, без звука — по правилам тихих часов</blockquote>
+<blockquote expandable>Алерт приходит, когда заданное количество замеров подряд хуже порога, — одиночный скачок не считается.<br>О простое AWG сообщу, когда он дольше порога. Со звуком — круглые сутки, без звука — по правилам тихих часов</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.set.dns — свой DNS-резолвер
@@ -485,7 +485,7 @@
 <tr><td>⏳ Простой AWG</td><td align="right"><tg-button type="callback_data" style="link" data="set:mon:edit:app.monitoring.service_failure_alert_minutes:">дольше 5 мин</tg-button></td></tr>
 <tr><td>⠀⠀со звуком</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:mon:toggle:app.monitoring.service_failure_alert_loud:on">включить</tg-button></td></tr>
 </table>
-<blockquote expandable>Алерт приходит, когда столько замеров подряд хуже порога, — одиночный скачок не считается.<br>О простое AWG сообщу, когда он дольше порога. Со звуком — круглые сутки, без звука — по правилам тихих часов</blockquote>
+<blockquote expandable>Алерт приходит, когда заданное количество замеров подряд хуже порога, — одиночный скачок не считается.<br>О простое AWG сообщу, когда он дольше порога. Со звуком — круглые сутки, без звука — по правилам тихих часов</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
