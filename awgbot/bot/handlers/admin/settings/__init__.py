@@ -17,6 +17,7 @@ from awgbot.bot.handlers.admin.settings import backup, events, monitor, notify, 
 from awgbot.bot.handlers.admin.settings import (
     backup_phrase,
     mail,
+    move_lists,
     resolver,
     values,
 )
@@ -32,6 +33,7 @@ def make_router() -> Router:
             resolver,
             mail,
             backup_phrase,
+            move_lists,
     ):
         router.include_router(part.make_router())
     return router

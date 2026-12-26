@@ -14,11 +14,12 @@ from typing import Any
 
 from awgbot.agent.backups import api as backups_api
 from awgbot.agent.backups.model import BackupsState
+from awgbot.agent.devices import api as devices_api
 from awgbot.agent.firewall import api as firewall_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import AwgModule
 from awgbot.agent.migration import api as migration_api
-from awgbot.agent.migration.model import Generation, MigrationState
+from awgbot.agent.migration.model import FinishPlan, Generation, MigrationState
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.notify.mail.model import Box, CheckMark, ResumeWhere
 from awgbot.agent.peers import api as peers_api
@@ -33,10 +34,12 @@ from awgbot.agent.subscription.model import Rules
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Bonus
 from awgbot.agent.updates import api as updates_api
+from awgbot.agent.users import api as users_api
 from awgbot.proto.types import Port
 from awgbot.bot import routers
 from awgbot.bot.place import Place
 from awgbot.bot.store import nav
+from awgbot.proto.types import Page
 from tests5.bot._agent import until
 from tests5.bot._entry import entry
 from tests5.bot.profiles import _card
@@ -50,6 +53,8 @@ MAILBOX = Box(login="admin@example.org", imap_host="imap.example.org", imap_port
 MAIN = Iface(name="awg0", role="main", subnet="10.8.1.0/24", port=43125, declared=None)
 COPIES = BackupsState(encryption=True, channel="telegram", has_slots=False, last_month="", slots=[], busy=None,
                       event_at=None)
+MIGRATION = ("state", "generation", "members", "orphans", "finish_plan")
+NO_PLAN = FinishPlan(pairs=0, dropped=[], twinless=[], stay=[])
 
 
 def narrow(api: type, *names: str) -> type:
@@ -97,11 +102,14 @@ async def stand(sockdir: str, **stored: str) -> AsyncIterator[Held]:
             "settings": make("settings", narrow(settings_api.Api, "get", "set")),
             "resolver": make("resolver", narrow(resolver_api.Api, "users", "decision_put")).answer("users", PUBLIC).answer(
                 "decision_put"),
-            "migration": make("migration", narrow(migration_api.Api, "state", "generation")).answer(
+            "migration": make("migration", narrow(migration_api.Api, *MIGRATION)).answer(
                 "state", MigrationState(stage="off")).answer("generation", Generation(applied=1, target=1, pending=False)),
+            "devices": make("devices", narrow(devices_api.Api, "all")).answer("all", []),
+            "users": make("users", narrow(users_api.Api, "list")).answer("list", Page(items=())),
             "peers": make("peers", narrow(peers_api.Api, "ifaces_strict")).answer("ifaces_strict", [MAIN]),
             "health": make("health", narrow(health_api.Api, "awg_module")).answer("awg_module", AwgModule("3.1", "s")),
-            "traffic": make("traffic", narrow(traffic_api.Api, "bonus")).answer("bonus", Bonus("gb", gb=100)),
+            "traffic": make("traffic", narrow(traffic_api.Api, "bonus", "poll_now")).answer("bonus", Bonus("gb", gb=100)
+                                                                               ).answer("poll_now"),
             "subscription": make("subscription", narrow(subscription_api.Api, "rules")).answer(
                 "rules", Rules(pause_month_days=2, pause_total_days=28, grace_days=14)),
             "updates": make("updates", narrow(updates_api.Api, "installed", "state")),
@@ -113,6 +121,7 @@ async def stand(sockdir: str, **stored: str) -> AsyncIterator[Held]:
                 "phrase_set"),
             "slots": make("slots", narrow(slots_api.Api, "list", "channel")),
         }
+        mods["migration"].answer("members", []).answer("orphans", []).answer("finish_plan", NO_PLAN)
         h = Held(s, None, mods["settings"], mods, dict(stored))
 
         def value(key: str) -> Value:
@@ -134,4 +143,4 @@ async def stand(sockdir: str, **stored: str) -> AsyncIterator[Held]:
         yield h
 
 
-__all__ = ["COPIES", "Held", "MAILBOX", "MAIN", "MID", "PUBLIC", "UID", "narrow", "stand"]
+__all__ = ["COPIES", "Held", "MAILBOX", "MAIN", "MID", "NO_PLAN", "PUBLIC", "UID", "narrow", "stand"]

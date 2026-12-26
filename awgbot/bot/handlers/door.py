@@ -28,8 +28,8 @@ from awgbot.render.panel import admin as words
 
 async def on_door(cb: CallbackQuery, callback_data: GoCB, state: FSMContext, db: Db, **data: Any) -> None:
     to = callback_data.to
-    listed = links.parse(to)
-    screen = None if listed is not None or to == links.REFRESH else home.screen_of(data, to)
+    screen = None if to == links.REFRESH else home.screen_of(data, to)
+    listed = None if screen is not None else links.parse(to)     # список, ставший экраном раздела, — экран реестра
     measure = home.measure_of(data) if to == links.REFRESH else None
     known = listed is not None and lists.kind_for(listed.kind, data["role"], data["br"]) is not None
     if screen is None and measure is None and not known:

@@ -1,0 +1,43 @@
+### adm.list.migdrop.idle — кто потеряет связь — ссылкой, а переезд не идёт
+> /start list-migdrop
+- delete #1
++ send #2
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Потеряют связь</b></p>
+<p>Переезд сейчас не идёт</p>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.mig.pending — кто ещё не переехал — двери в карточки
+> press set:mig:do:pending:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Ещё не переехали</b> · 1</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:7">iPhone</tg-button></td><td align="right">Администратор</td></tr>
+</table>
+<p>Каждому нужно заново получить конфигурацию — ссылкой, QR или файлом — и импортировать её; прежняя работает до завершения переезда</p>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.mig.orphans — успели переехать до отмены — без дверей
+> press set:mig:do:orphans:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Успели переехать</b> · 1</p>
+<table compact striped>
+<tr><td>Телефон</td><td align="right">Ксюша</td></tr>
+</table>
+<p>Они работают через новый интерфейс, а выдаются снова прежние конфигурации. Прежде чем снимать новый интерфейс, перенастрой их на старый</p>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.list.migdrop — кто потеряет связь — ссылкой, на месте меню
+> /start list-migdrop
+- delete #1
+= edit #2
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Потеряют связь</b> · 4</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:7">iPhone</tg-button></td><td align="right">Администратор</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:8">MacBook</tg-button></td><td align="right">Администратор</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:10">Ноутбук</tg-button></td><td align="right">Ксюша</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:11">Планшет</tg-button></td><td align="right">Боря</td></tr>
+</table>
+<p>После завершения переезда эти устройства останутся без доступа, пока их не настроят заново</p>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]

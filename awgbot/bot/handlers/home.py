@@ -111,10 +111,11 @@ def _bot_of(message: Message) -> Bot:
 
 
 async def _open(message: Message, payload: str, db: Db, data: dict[str, Any]) -> bool:
-    """Ссылка, у которой есть свой экран: список — вид роли; `refresh` администратора сервера — замер и
-    главная на месте живого меню. `False` — ссылку никто не разобрал."""
+    """Ссылка, у которой есть свой экран: список — вид роли (ставший экраном раздела — экран реестра); `refresh`
+    администратора сервера — замер и главная на месте живого меню. `False` — ссылку никто не разобрал."""
     listed = links.parse(payload)
-    if listed is not None:
+    # список, ставший экраном раздела, открывает реестр экранов (ниже), а не рамка «всего списка»
+    if listed is not None and screen_of(data, screen_links.strip_new(payload)[0]) is None:
         return await lists.open_link(message, db, listed, **data)
     if payload != links.REFRESH:
         bare, new = screen_links.strip_new(payload)

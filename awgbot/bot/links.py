@@ -42,6 +42,9 @@ _ADMIN_HEADS = {
     grammar.MIGRATION: "migration_cl",
 }
 _CLIENT_WORDS = {grammar.SUB: "sub", grammar.RF: "rf"}
+# вид «весь список», ставший экраном раздела → вид экрана администратора: ссылка та же, что в отправленных сообщениях,
+# а рамки «всего списка» у экрана нет
+_ADMIN_LISTS = {grammar.MIGDROP: "mig_dropping"}
 
 
 def bot_name(port: Any) -> str:
@@ -51,7 +54,12 @@ def bot_name(port: Any) -> str:
 
 
 def parse_admin(payload: str) -> tuple[str, int] | None:
-    """Ссылка шапки, карточек и уведомлений администратора → (вид экрана реестра, ref) или None."""
+    """Ссылка шапки, карточек и уведомлений администратора → (вид экрана реестра, ref) или None. Ссылка на список — только
+    на тот, что стал экраном раздела; прочие списки открывает `bot/lists`."""
+    listed = grammar.parse(payload)
+    if listed is not None:
+        kind = _ADMIN_LISTS.get(listed.kind)
+        return None if kind is None or listed.ref or listed.key else (kind, 0)
     p = grammar.parse_param(payload)
     if p is None:
         return None

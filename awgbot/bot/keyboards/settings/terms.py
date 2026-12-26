@@ -23,6 +23,7 @@ EVENTS: Final = "ncl"
 SERVER: Final = "srv"
 RESOLVER: Final = "dns"
 MOVE: Final = "mig_prep"
+MIG: Final = "mig"                       # идущий переезд под «Сервисом»: действия и списки
 SSH: Final = "fw"
 MAIL: Final = "email"
 SUBS: Final = "subs"
@@ -72,6 +73,6 @@ def path(*above: tuple[str, str]) -> tuple[Step, ...]:
     return *steps(ADMIN, "settings"), *(Step(words.step(label), SetCB(sec=sec).pack()) for sec, label in above)
 
 
-__all__ = ["BACKUPS", "EVENTS", "GATEWAYS", "MAIL", "MONITOR", "MOVE", "NONE", "NOTIFY", "OFF", "ON", "RESOLVER", "ROOT", "SERVER",
+__all__ = ["BACKUPS", "EVENTS", "GATEWAYS", "MAIL", "MIG", "MONITOR", "MOVE", "NONE", "NOTIFY", "OFF", "ON", "RESOLVER", "ROOT", "SERVER",
            "SERVICE", "SSH", "SUBS", "UPDATES", "choice", "door", "kind", "path", "picks", "switch",
            "value"]
