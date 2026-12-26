@@ -12,6 +12,8 @@
 с новыми отпечатками стоящего и временный отказ шлюза («повтори») снимают отметку. Шлюз применил раздел `env` —
 фиды, записи соседей и свои списки будятся заново (`GwPart.resend(slot)`), один раз на отпечаток
 документа: VPN-транзит мог включиться этим документом. Слоту чужой линии документ не собирается и не уходит.
+Пока идёт замена устройства, не уходит тоже: у линка ключи новой команды, а живая сессия — ещё прежнего шлюза, и он
+отверг бы их как чужие; новому шлюзу документ уйдёт его первой обычной сессией, прежнему после отмены — тактом.
 """
 from __future__ import annotations
 
@@ -81,6 +83,8 @@ class Part:
                 self._step(f"доставка документа слоту {row.id}", functools.partial(self._deliver, row))
 
     def _deliver(self, row: SlotRow, settled: tuple[desired.Want, int] | None = None) -> None:
+        if _slot.replacing(self._ctx, row.id):
+            return
         body = doc.due(self._ctx, row, settled)
         if body is None:
             return

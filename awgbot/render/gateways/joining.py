@@ -22,6 +22,8 @@ GONE: Final = "Подключение больше не действует"
 EARLY: Final = "Шлюз ещё не подключился — код появится на его экране в конце установки"
 JOINED: Final = "Код уже принят — подключение не отменить"
 FORMAT: Final = "Код — 6 букв и цифр, например K7F-2QX"
+# адреса шлюза сервер не узнал
+CONNECTED: Final = "🟢 Шлюз подключился — введи код с экрана шлюза"
 SUPERSEDED: Final = rich.para("ℹ️ Не актуально: выпущена новая команда — эта больше не действует")
 # отказы выдачи команды (`slots.join_issue`): команда не выпущена, ничего не тронуто
 ISSUE_REFUSED: Final[dict[str, str]] = {
@@ -67,8 +69,14 @@ def waiting(until: str) -> str:
 
 def page(name: str, replace: bool, kit: bool, version: str, command: str, step: str) -> str:
     """Сообщение с командой без кнопок: заголовок, как поставить, команда, строка хода (готовый HTML)."""
-    return "".join((rich.para(head(name, replace)), rich.para(how(kit, version)), rich.para(f"<code>{esc_q(command)}</code>"),
+    return "".join((rich.head(head(name, replace)), rich.para(how(kit, version)), rich.para(f"<code>{esc_q(command)}</code>"),
                     rich.para(step)))
+
+
+def brief(name: str, replace: bool, step: str) -> str:
+    """То же сообщение под слоем ввода или вопроса: заголовок и строка хода. Команды здесь нет: она уже выполнена, а с нею
+    слой ушёл бы за край экрана телефона."""
+    return rich.head(head(name, replace)) + rich.para(step)
 
 
 def prompt() -> tuple[str, ...]:
@@ -105,6 +113,15 @@ def accepted(name: str, slot: int) -> str:
     return rich.para(notes.accepted(_named(name, slot)))
 
 
+def done(name: str, slot: int, version: str) -> str:
+    return rich.para(notes.done(_named(name, slot), version))
+
+
+def closed(name: str, slot: int) -> str:
+    """Закрыто не отменой, не кодом и не сроком: подробности — отдельным уведомлением."""
+    return rich.para(notes.closed(_named(name, slot)))
+
+
 def cancelled(name: str, slot: int) -> str:
     """Подключение отменено; `slot` здесь и в прочих итогах — шлюз, который остался (замена), 0 — нового шлюза нет."""
     if slot:
@@ -135,6 +152,7 @@ def revert_failed(name: str, slot: int, why: str) -> str:
                      "через минуту")
 
 
-__all__ = ["ADDRESS_BUSY", "CANCEL", "CANCEL_REPLACE", "CODE", "DEVICE", "EARLY", "FORMAT", "GONE", "ISSUE_REFUSED", "JOINED",
-           "PREPARING", "RESTART", "SUPERSEDED", "accepted", "ask_cancel", "cancelled", "expired", "head", "how", "page",
-           "prompt", "refused", "revert_failed", "waiting", "warned", "wrong"]
+__all__ = ["ADDRESS_BUSY", "CANCEL", "CANCEL_REPLACE", "CODE", "CONNECTED", "DEVICE", "EARLY", "FORMAT", "GONE",
+           "ISSUE_REFUSED", "JOINED", "PREPARING", "RESTART", "SUPERSEDED", "accepted", "ask_cancel",
+           "brief", "cancelled", "closed", "done", "expired", "head", "how", "page", "prompt", "refused",
+           "revert_failed", "waiting", "warned", "wrong"]

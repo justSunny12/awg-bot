@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.slots import _slot
 from awgbot.agent.wire.gwchan import doc
 from awgbot.proto.errors import ApiError
 
@@ -171,3 +172,18 @@ def test_cfg_of_a_missing_slot_is_no_slot(w):
     with pytest.raises(ApiError) as e:
         w.slots.cfg(3)
     assert why(e) == ("failed", "no_slot")
+
+
+def test_a_gateway_being_replaced_gets_no_document_until_the_replacement_ends(w, monkeypatch):
+    """У линка ключи новой команды, а сессия ещё прежнего шлюза: он отверг бы их как чужие, и администратору пришло бы
+    «конфигурация не прошла проверку». После отмены документ уходит сразу."""
+    w.usable_slot(1)
+    s = Sess(w, 1)
+    first_doc(s)
+    s.close()
+    monkeypatch.setattr(_slot, "replacing", lambda _ctx, slot: int(slot) == 1)
+    s2 = Sess(w, 1)
+    assert _cfgs(s2.settle()) == [], "документ ушёл прежнему шлюзу посреди замены"
+    monkeypatch.undo()
+    w.slots.channel_touch(1)
+    assert len(_cfgs(s2.settle())) == 1

@@ -97,10 +97,10 @@ async def parts(link: Link, clock: Clock, slot: int, *, arrows: bool, pinged: Pi
               words.network(twins, None if ln.ext_ip is None else str(ln.ext_ip),
                             None if res is None else [(int(d.used), int(d.total)) for d in res.disks],
                             (int(smb.own), int(smb.peer)), kb.nets(words.ALL, slot)),
-              kb.actions(slot, activate=carries is False,
-                         repair=bool(s.usable) and state in (words.HEALTH_BAD, words.HEALTH_SMART)),
+              kb.actions(slot, activate=carries is False and not s.replacing,
+                         repair=bool(s.usable) and not s.replacing and state in (words.HEALTH_BAD, words.HEALTH_SMART)),
               words.foot(clock, None if res is None else res.at, kb.refresh(slot))]
-    top = words.head(gw.path(), terms.name(slot, str(s.name), str(s.label)), ln.ok, carries)
+    top = words.head(gw.path(), terms.name(slot, str(s.name), str(s.label)), ln.ok, carries, bool(s.replacing))
     return words.page(top, () if s.usable else (words.other_line(),), rows, *blocks), common.under()
 
 

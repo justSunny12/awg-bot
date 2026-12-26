@@ -31,6 +31,7 @@ DISKS: Final = "Диски"
 TUNNEL: Final = "🗺 Из туннеля"
 CARRIES: Final = "несёт трафик"
 STANDBY: Final = "в резерве"
+REPLACING: Final = "🔁 идёт замена устройства"
 NO_HANDSHAKE: Final = "хендшейка нет"
 PING_SILENT: Final = "нет ответа 🔄"
 PING_ASK: Final = "проверить 🔄"
@@ -50,12 +51,15 @@ TWINS_SHOWN: Final = 6                       # адресов в туннеле 
 _DOT: Final = {True: "🟢", False: "🔴", None: "🟡"}
 
 
-def head(steps: Sequence[Step], name: str, link_ok: bool | None, carries: bool | None) -> str:
+def head(steps: Sequence[Step], name: str, link_ok: bool | None, carries: bool | None,
+         replacing: bool = False) -> str:
     """Путь до шлюза (`name` — простой текст), под ним состояние линка и роль: хвостом пути они не встают в строку
     телефона. Роли нет (`None`) — шлюз чужой линии выпусков: маршрутизация его не берёт, и «в резерве» было бы
-    неправдой."""
+    неправдой. Идёт замена устройства — сказано это: линк на ключах новой команды, и его состояние о прежнем шлюзе не
+    говорит."""
     role = "" if carries is None else f" {CARRIES if carries else STANDBY}"
-    return rich.path(*steps, Step(name, subject=True)) + rich.para(f"{_DOT[link_ok]}{role}")
+    said = REPLACING if replacing else f"{_DOT[link_ok]}{role}"
+    return rich.path(*steps, Step(name, subject=True)) + rich.para(said)
 
 
 def other_line() -> str:

@@ -138,7 +138,10 @@ async def test_the_progress_redraws_the_command_read_again_and_loses_it_after_th
         assert reads[-1] == {"slot": 2, "join": JID}
         held["join"], held["cmd"] = _join("accepted"), None
         await _deliver(h, "accepted")
-        assert _on(h)[-1] == "tpl-accepted"
+        accepted_ = _on(h)[-1]
+        assert words.accepted("Вега", 2)[:20] in _on(h)[-1] and "tpl-" not in _on(h)[-1]
+        await _deliver(h, "reconnected")
+        assert _on(h)[-1] == accepted_, "шлюз пришёл заново после кода: вводить нечего"
         held["join"] = _join(jid=OLD)
         await _deliver(h, "connected")
         assert _on(h)[-1] == "tpl-connected", "заявку сменила новая — команды старой в сообщении нет"
@@ -146,7 +149,7 @@ async def test_the_progress_redraws_the_command_read_again_and_loses_it_after_th
 
 @pytest.mark.parametrize("row, now, close, want", [
     (True, None, "cancel", words.cancelled(NAME, 2)),
-    (False, None, "cancel", "tpl-closed"),
+    (False, None, "cancel", words.cancelled("", 0)),
     (True, _join(jid=OLD), "", words.SUPERSEDED),
 ], ids=["replace", "new", "superseded"])
 async def test_a_closed_join_is_named_by_its_kind(sockdir, held, row, now, close, want):
@@ -182,7 +185,7 @@ async def test_a_code_button_before_the_gateway_came_or_of_another_join_only_tel
 async def test_the_code_is_asked_on_the_message_and_the_typed_code_leaves_the_chat(sockdir, held):
     async with stand(sockdir, served=SERVED) as h:
         await _asked(h, held)
-        assert await h.waiting() and words.prompt()[0] in _on(h)[-1] and CMD in _on(h)[-1]
+        assert await h.waiting() and words.prompt()[0] in _on(h)[-1] and CMD not in _on(h)[-1]
         held["join"] = _join("connected", hosts=1, left=2)
         h.modules["slots"].answer("join_code", JoinVerdict(result="wrong", left=2, join=held["join"], revert=None))
         typed = await _typed(h, " k7f-2qx ")
@@ -266,7 +269,7 @@ async def test_a_replacement_is_cancelled_only_after_the_question(sockdir, held,
         h.modules["slots"].answer("join_cancel", JoinClosed(join=held["join"], revert=revert))
         await h.press(GwJoinCB(action="cancel", slot=2, jid=JID), mid=NOTE_MID)
         asked = _on(h)[-1]
-        assert h.modules["slots"].calls_of("join_cancel") == [] and words.ask_cancel(NAME)[1] in asked and CMD in asked
+        assert h.modules["slots"].calls_of("join_cancel") == [] and words.ask_cancel(NAME)[1] in asked and CMD not in asked
         assert GwJoinCB(action="cancel_yes", slot=2, jid=JID).pack() in datas(asked)
         await h.press(GwJoinCB(action="cancel_yes", slot=2, jid=JID), mid=NOTE_MID)
         await h.press(GwJoinCB(action="cancel_yes", slot=2, jid=JID), mid=NOTE_MID)

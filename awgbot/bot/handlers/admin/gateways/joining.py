@@ -29,6 +29,7 @@ from awgbot.bot.states import GatewayJoinCode
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
+from awgbot.render.gateway.server import revert_why
 from awgbot.render.gateways import joining as words
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import toast_cap
@@ -54,12 +55,12 @@ async def _mine(link: Link, slot: int, jid: str) -> Join | None:
 
 
 async def _layered(link: Link, join: Join, clock: Clock, *layer: str) -> str | None:
-    """Сообщение с командой и слоем; команды больше нет — `None`."""
-    said = await joining.command(link, int(join.slot), join.id)
-    if said is None:
-        return None
+    """Сообщение со слоем — без команды; без слоя — с командой и кнопками, а команды больше нет — `None`."""
     line = joining.step(join, clock.tz, clock.now)
-    return rich.layered(joining.body(join, said, line), *layer) if layer else joining.drawn(join, said, line)
+    if layer:
+        return rich.layered(joining.brief(join, line), *layer)
+    said = await joining.command(link, int(join.slot), join.id)
+    return None if said is None else joining.drawn(join, said, line)
 
 
 async def on_code(cb: CallbackQuery, callback_data: GwJoinCB, state: FSMContext, link: Link, clock: Clock,
@@ -115,7 +116,7 @@ def _closed(verdict: JoinVerdict, join: Join) -> str:
     if verdict.result == "ok":
         return words.accepted(name, slot)
     close = "code" if verdict.result == "refused" else "expired"
-    return joining.ended(close, name, slot if joining.replacing(join) else 0) or words.warned(words.GONE)
+    return joining.ended(close, name, slot if joining.replacing(join) else 0)
 
 
 async def on_typed(message: Message, state: FSMContext, db: Db, link: Link, clock: Clock, **data: Any) -> None:
@@ -227,7 +228,7 @@ async def _cancel(cb: CallbackQuery, link: Link, join: Join) -> None:
     if closed.revert.ok:
         text = words.cancelled(join.name, slot if replace else 0)
     else:
-        text = words.revert_failed(join.name, slot if replace else 0, closed.revert.text or closed.revert.why or closed.revert.end)
+        text = words.revert_failed(join.name, slot if replace else 0, revert_why(closed.revert.text, closed.revert.why))
     await joining.put(cb.bot, show.origin(cb)[1].chat, _mid(cb), text)
     await cb.answer()
 

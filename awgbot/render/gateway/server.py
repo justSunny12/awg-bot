@@ -150,6 +150,17 @@ def join_stale(name: str) -> str:
             "доведено. Проверь шлюз: <code>sudo awg-bot status</code>")
 
 
+# чем кончился шаг возврата линка, когда служба хоста не прислала своего текста: код человеку ничего не говорит
+_REVERT: Final = {"busy": "служба хоста занята", "unavailable": "служба хоста не ответила",
+                  "timeout": "служба хоста не уложилась в срок"}
+_REVERT_REFUSED: Final = "служба хоста отказала"
+
+
+def revert_why(text: str, code: str) -> str:
+    """Почему линк не вернулся: текст системы, а нет его — словами по коду."""
+    return text.strip() or _REVERT.get(code, _REVERT_REFUSED)
+
+
 def join_revert_failed(name: str, err: str) -> str:
     """Возврат линка (отмена, срок, код) не удался — честно; такт повторит."""
     return (f"⚠️ Линк {name} не вернулся: {esc_q(err)}. Команда больше не действует; повторю возврат "
@@ -298,7 +309,7 @@ def _join_stale(s: Shown) -> str:
 
 @template(ev.evt_gateway_join_failed, variants=["revert_failed"])
 def _join_revert_failed(s: Shown) -> str:
-    return join_revert_failed(_join_name(s), text(s, "reason"))
+    return join_revert_failed(_join_name(s), revert_why(text(s, "os"), text(s, "reason")))
 
 
 @template(ev.evt_gateway_silent, variants=["link", "link_calm"])

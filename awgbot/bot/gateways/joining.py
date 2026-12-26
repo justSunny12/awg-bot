@@ -7,7 +7,7 @@
 Команда — секрет (в ней закрытый ключ шлюзовой стороны линка): её нет ни в журнале, ни в данных диалога, ни в базе бота.
 Каждая перерисовка читает её заново (`slots.join_command`) от имени того, кому показ; ответа нет — команды в сообщении
 больше нет, и после верного кода, отмены и срока сообщение её теряет. Второй администратор видит то же сообщение своим
-правом. Строка хода без команды (код верный, итог) — словами уведомления, как есть.
+правом. Нажатие и строка хода рисуют одно и то же: правка следом за нажатием вида не меняет.
 
 Вид заявки (новый шлюз или замена) событие не несёт: пока заявка открыта, он — в ней; закрытая заявка нового слота
 строки слота не оставляет, а замены — оставляет, по ней итог и называется. Закрытие без причины при новой заявке того же
@@ -81,7 +81,9 @@ def step(join: Join, tz: tzinfo, ref: datetime | None, variant: str = "", fields
     if variant == "wrong_code":
         left = f.get("left")
         return notes.code_wrong(int(left) if isinstance(left, int) else int(join.left))
-    if join.state == "waiting" or not hosts:
+    if join.state != "waiting" and not hosts:
+        return words.CONNECTED
+    if join.state == "waiting":
         return words.waiting(moment.fmt_dt_ui(moment.parse_iso(str(join.expires_at), tz), tz, ref, label=False))
     if len(hosts) > 1:
         return notes.two_hosts(hosts[-2], hosts[-1])
@@ -93,21 +95,25 @@ def body(join: Join, said: str, line: str) -> str:
     return words.page(join.name, replacing(join), join.kit, str(join.version), said, line)
 
 
+def brief(join: Join, line: str) -> str:
+    """Сообщение под слоем: без команды и кнопок."""
+    return words.brief(join.name, replacing(join), line)
+
+
 def drawn(join: Join, said: str, line: str) -> str:
     """Сообщение с командой и кнопками заявки."""
     return body(join, said, line) + kb.main(int(join.slot), join.id, replacing(join))
 
 
-def ended(close: str, name: str, slot: int) -> str | None:
-    """Итог закрытой заявки: `slot` — шлюз, который остался (замена), 0 — нового шлюза нет; причины нет — `None` (словами
-    уведомления)."""
+def ended(close: str, name: str, slot: int) -> str:
+    """Итог закрытой заявки: `slot` — шлюз, который остался (замена), 0 — нового шлюза нет; причины нет — «закрыто»."""
     if close == "cancel":
         return words.cancelled(name, slot)
     if close == "code":
         return words.refused(name, slot)
     if close == "expired":
         return words.expired(name, slot)
-    return None
+    return words.closed(name, slot)
 
 
 async def put(bot: Any, chat: int, message: int, text: str) -> bool:
@@ -162,6 +168,7 @@ async def issue(cb: CallbackQuery, db: Db, link: Link, state: FSMContext, data: 
 @dataclass(frozen=True)
 class _Ref:
     slot: int
+    name: str
     jid: str
     fields: dict[str, Any]
 
@@ -173,7 +180,8 @@ def _ref(event: Event) -> _Ref | None:
     raw = fields.get("slot")
     slot = raw.get("id") if isinstance(raw, dict) else raw
     try:
-        return _Ref(int(slot or 0), str(fields.get("join") or ""), fields)
+        name = str(raw.get("name") or "") if isinstance(raw, dict) else ""
+        return _Ref(int(slot or 0), name, str(fields.get("join") or ""), fields)
     except (TypeError, ValueError):
         return None
 
@@ -182,11 +190,10 @@ async def _closed(link: Link, ref: _Ref, note: Note) -> Note:
     now, row = await link.batch(slots(link).join.call(ref.slot), slots(link).get.call(ref.slot))
     close = str(ref.fields.get("close") or "")
     if not close and isinstance(now, Join) and now.id != ref.jid:
-        return Note(words.SUPERSEDED, None, note.silent)
-    if isinstance(row, RemoteError):
-        return note                                         # строки слота нет — новый шлюз: слова уведомления
-    said = ended(close, row.name, ref.slot)
-    return note if said is None else Note(said, None, note.silent)
+        return Note(words.SUPERSEDED, note.markup, note.silent)
+    # строки слота нет — новый шлюз: карточки у него нет, и имя — текстом, а не дверью в никуда
+    said = ended(close, ref.name, 0) if isinstance(row, RemoteError) else ended(close, row.name, ref.slot)
+    return Note(said, note.markup, note.silent)
 
 
 async def build(link: Link, chat: int, event: Event, note: Note) -> Note:
@@ -198,12 +205,16 @@ async def build(link: Link, chat: int, event: Event, note: Note) -> Note:
     variant = str(event.variant)
     if variant == "closed":
         return await _closed(link, ref, note)
-    if variant not in _WITH_COMMAND:
-        return note
+    if variant == "done":
+        return Note(words.done(ref.name, ref.slot, str(ref.fields.get("version") or "")), note.markup, note.silent)
+    if variant not in _WITH_COMMAND:                        # код принят, линк на постоянных ключах — ещё не итог
+        return Note(words.accepted(ref.name, ref.slot), None, note.silent)
     join, zone = reads.batch_ok(await link.batch(slots(link).join.call(ref.slot),
                                                  link.of(settings_api.Api, "settings").zone.call()), "")
-    if join is None or join.id != ref.jid or join.state not in OPEN:
+    if join is None or join.id != ref.jid:
         return note
+    if join.state not in OPEN:                              # шлюз пришёл заново уже после кода: вводить нечего
+        return Note(words.accepted(ref.name, ref.slot), None, note.silent)
     said = await command(link, ref.slot, ref.jid)
     if said is None:
         return note
