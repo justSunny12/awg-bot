@@ -48,7 +48,6 @@ from awgbot.render.textfmt.fit import Step
 
 ASK: Final = "gw_join_ask"                 # диалог вопроса; объект — слот
 WHAT, CARRY = "gwjoin_what", "gwjoin_carry"
-PER: Final = 10
 Ask = Literal["", "dev", "new", "same"]
 
 
@@ -114,7 +113,7 @@ def _steps(s: Seen) -> tuple[Step, ...]:
 
 def _parts(s: Seen, page: int) -> screens.Parts:
     ref = 0 if s.slot is None else int(s.slot.id)
-    chunk, cur, total = paging.cut(s.cands, page, PER, PER)
+    chunk, cur, total = paging.cut(s.cands, page, paging.ROWS, paging.ROWS)
     rows = [(keys.device(str(c.name), ref, int(c.id)), words.address(str(c.address))) for c in chunk]
     body = "".join([rich.path(*_steps(s)), words.head(s.mode, s.gw), words.lead(s.mode, s.gw, s.active),
                     rich.table(rows) if rows else rich.para(words.NONE), keys.under(ref, cur, total),

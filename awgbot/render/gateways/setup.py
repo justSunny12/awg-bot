@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from typing import Final
 
 from awgbot.render.gateways import terms
+from awgbot.render.gateways.terms import REPLACE
 from awgbot.render.settings.terms import ask, too_long
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
@@ -22,7 +23,6 @@ NO_NETS: Final = "не заданы"
 SSH_WHAT: Final = "порт, адреса"
 # шлюз на другой линии выпусков: его агент команд сервера не примет
 UPDATE_FIRST: Final = "сначала обнови шлюз"
-REPLACE: Final = "🔁 Заменить"
 REMOVE: Final = "➖ Снять"
 IN_ROW: Final = 2                           # подсетей в строке экрана; прочие — счётом
 IN_ASK: Final = 6                           # и в приглашении

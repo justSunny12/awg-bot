@@ -122,7 +122,7 @@ async def test_a_replacement_names_the_gateway_its_role_and_offers_the_same_agai
         await h.press(OPEN_1)
         assert words.head("replace", "Орион") in h.shown and words.lead("replace", "Орион", True) in h.shown
         assert words.note() in h.shown and at(keys.SAME, 1) in _datas(h) and at(keys.FRESH, 1) in _datas(h)
-        assert at(kb.SETUP, 1) in _datas(h), "путь — через настройки шлюза"
+        assert at(kb.CARD, 1) in _datas(h), "путь — через шлюз: в длинном он остаётся, меню вокруг сворачиваются"
         assert [dict(c) for c in h.modules["slots"].calls_of("candidates")] == [{"slot": 1}]
         await h.press(at(kb.JOIN, 2))
         assert words.lead("replace", "Вега (дача)", False) in h.shown

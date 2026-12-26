@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Final, Literal
 
+from awgbot.render.gateways.terms import REPLACE
 from awgbot.render.textfmt import rich
 from awgbot.render.words import esc, esc_q
 
@@ -20,7 +21,6 @@ STEP: Final[dict[str, str]] = {"new": "Подключение", "standby": "Ре
 NEW_DEVICE: Final = "➕ Новое устройство"
 SAME: Final = "🔁 Это же заново"
 CONNECT: Final = "🛰 Подключить"
-REPLACE: Final = "🔁 Заменить"
 AGAIN: Final = "🔁 Подключить заново"
 NONE: Final = "Подходящих своих устройств нет"
 NOTE: Final = ("До ввода кода замену можно отменить — линк вернётся прежнему устройству; через час без подключения она "

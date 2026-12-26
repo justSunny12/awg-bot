@@ -46,7 +46,6 @@ from awgbot.render.gateways import vpn as vw
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.fit import Step
 
-PER: Final = 10                          # строк своих доменов на странице
 TUNNEL_SHOWN: Final = 2                  # адресов в туннеле поимённо; больше — первый и дверь к остальным
 
 
@@ -124,7 +123,7 @@ def _listing(slot: int, f: Far, page: int) -> str:
     """Свои домены одной таблицей страницами и «➕» под ней; не прочитаны — так и сказано."""
     if f.items is None:
         return rich.para(dw.ITEMS_UNREAD) + owned.under(slot, 0, 1)
-    chunk, cur, total = paging.cut(list(enumerate(owned.ordered(f.items))), page, PER, PER)
+    chunk, cur, total = paging.cut(list(enumerate(owned.ordered(f.items))), page, paging.ROWS, paging.ROWS)
     rows = [(dw.row(i.kind, i.domain), f"{dw.where(i.kind)} · {owned.remove(slot, n, i)}") for n, i in chunk]
     return rich.facts(rows) + owned.under(slot, cur, total)
 
