@@ -951,3 +951,82 @@
 <footer>обновлено <tg-time unix="1789455480" format="r">15.09 11:58</tg-time> <tg-button type="callback_data" style="link" data="gws:card:1:">🔄</tg-button></footer>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
+
+### adm.gw.vpn — VPN за шлюзом: выключен, подсетей нет — «включить» окном
+> press gws:vpn:1:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
+<table compact striped>
+<tr><td>Режим</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="gws:vpn:1:nonets">включить</tg-button></td></tr>
+<tr><td>Свои домены</td><td align="right">нет</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="gws:own_vpn:1:">➕ 🌍 В туннель</tg-button><tg-button type="callback_data" data="gws:own_ru:1:">➕ 🇷🇺 Напрямую</tg-button></tg-button-row>
+<details><summary>🔎 Подробности</summary>
+<table compact striped>
+<tr><td>В туннеле</td><td align="right">адресов нет</td></tr>
+<tr><td>🗂 SMB</td><td align="right">обновляю…</td></tr>
+</table>
+</details>
+<blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.gw.vpn.on — VPN за шлюзом: включён, свои домены «напрямую» и «в туннель»
+> press gws:vpn:1:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
+<table compact striped>
+<tr><td>Режим</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="gws:lan_ask:1:off">выключить</tg-button></td></tr>
+<tr><td>Состояние</td><td align="right">🟢 работает</td></tr>
+<tr><td>🛜 Роутер</td><td align="right">команды · <tg-button type="callback_data" style="link" data="gws:router:1:">открыть</tg-button></td></tr>
+<tr><td>📋 Общие списки</td><td align="right">120 доменов, 40 подсетей · <tg-time unix="1768467600" format="r">15.01 14:00</tg-time></td></tr>
+<tr><td>Свои домены</td><td align="right">1 напрямую, 2 в туннель</td></tr>
+</table>
+<table compact striped>
+<tr><td>🇷🇺 sberbank.ru</td><td align="right">напрямую · <tg-button type="callback_data" style="link" data="gws:own_del:1:0.f58750f5">убрать</tg-button></td></tr>
+<tr><td>🌍 chatgpt.com</td><td align="right">в туннель · <tg-button type="callback_data" style="link" data="gws:own_del:1:1.6cbe1c1a">убрать</tg-button></td></tr>
+<tr><td>🌍 youtube.com</td><td align="right">в туннель · <tg-button type="callback_data" style="link" data="gws:own_del:1:2.06ed030b">убрать</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="gws:own_vpn:1:">➕ 🌍 В туннель</tg-button><tg-button type="callback_data" data="gws:own_ru:1:">➕ 🇷🇺 Напрямую</tg-button></tg-button-row>
+<details><summary>🔎 Подробности</summary>
+<table compact striped>
+<tr><td>Интерфейс</td><td align="right"><code>eth0</code> · <code>192.0.2.20</code></td></tr>
+<tr><td>С роутера</td><td align="right">0 пакетов</td></tr>
+<tr><td>В туннеле</td><td align="right"><code>10.240.88.0/24</code></td></tr>
+<tr><td>DNS</td><td align="right">не узнать через <code>awgup</code></td></tr>
+<tr><td>🗂 SMB</td><td align="right">обновляю…</td></tr>
+</table>
+</details>
+<blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».<br>Свои списки общие для всех шлюзов: правка уходит остальным сразу, а кто не на связи — при подключении</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.gw.vpn.add.bad — свои домены: не домены названы, ввод жив
+> text «sber ozon_ru 192.0.2.10»
+- delete #2
+= edit #1
+══ над слоем: Главная › … › NASPi › VPN за шлюзом
+<p>⚠️ Не добавлено:</p>
+<p>• <code>sber</code> — не домен<br>• <code>ozon_ru</code> — не домен<br>• <code>192.0.2.10</code> — не домен</p>
+<p>➕ <b>🌍 В туннель</b></p>
+<p>Пришли домены через пробел, запятую или с новой строки — пойдут в туннель, через сервер AWG. <code>example.com</code> действует и на поддомены</p>
+<tg-button-row><tg-button type="callback_data" data="x:gw_vpn:1">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.gw.vpn.offline — VPN за шлюзом: шлюз не на связи — режим есть, прочее «нет связи»
+> press gws:vpn:1:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
+<table compact striped>
+<tr><td>Режим</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="gws:vpn:1:nonets">включить</tg-button></td></tr>
+<tr><td>📋 Общие списки</td><td align="right">нет связи со шлюзом</td></tr>
+<tr><td>Свои домены</td><td align="right">нет связи со шлюзом</td></tr>
+</table>
+<details><summary>🔎 Подробности</summary>
+<table compact striped>
+<tr><td>В туннеле</td><td align="right">нет связи со шлюзом</td></tr>
+<tr><td>🗂 SMB</td><td align="right">обновляю…</td></tr>
+</table>
+</details>
+<blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ (пустой ответ)

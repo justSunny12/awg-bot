@@ -18,6 +18,8 @@ admin set:rt
 admin set:rt_users
 admin gws:card
 admin gws:join
+admin gws:lan_ask
+admin gws:router
 admin gws:switch_ask
 admin gws:edit
 admin gws:health
