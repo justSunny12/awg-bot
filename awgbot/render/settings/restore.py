@@ -8,9 +8,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, Final
 
+from awgbot.proto.types import Moment
 from awgbot.render import restore as plan_words
 from awgbot.render.clock import Clock
-from awgbot.render.moment import iso_dt
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
 
@@ -34,8 +34,13 @@ def not_taken(why: str) -> str:
 
 
 def when(created_at: str, clock: Clock) -> str:
-    """Момент копии в поясе показа; метка копии чужая и формы не обещает — не разобрать, показан как записан."""
-    return iso_dt(created_at, clock.tz, clock.now, _e(created_at))
+    """Момент копии датой богатого экрана: пояса в его тексте нет — дату рисует Telegram в поясе смотрящего, а тому,
+    чей пояс бот знает, она написана в поясе показа без метки. Метка копии чужая и формы не обещает — не разобрать,
+    показан как записан."""
+    try:
+        return clock.tg_dt(Moment(created_at))
+    except (TypeError, ValueError):
+        return _e(created_at)
 
 
 def _block(text: str, first: bool) -> str:

@@ -9,7 +9,8 @@
 файл) правится только правкой подписи, картинка — ещё и заменой; у богатого сообщения `text` чата — его HTML,
 признак — `rich`, правка меняет и вид: обычное становится богатым и наоборот; дата ответа — `date` в момент отправки (правка её не двигает);
 `when` — показания `clock` на каждый запрос (подставные часы темпа). Человек подписан именем и коротким
-именем аккаунта своего чата (`sign`); не подписанный — «P» без короткого имени.
+именем аккаунта своего чата (`sign`); не подписанный — «P» без короткого имени. Файл от человека — `sends`: сообщение
+с документом, его `getFile` и скачивание по `file_path` отдают присланные байты; скачанное — `downloads`.
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ from aiogram import Bot
 from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import (TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError,
                                 TelegramRetryAfter, TelegramServerError, TelegramUnauthorizedError)
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, Update
+from aiogram.types import CallbackQuery, File, InlineKeyboardMarkup, Message, Update
 
 from awgbot.bot import show
 from awgbot.bot.place import Place
@@ -93,6 +94,8 @@ class Tg(BaseSession):
         self.signs: dict[int, tuple[str, str]] = {}       # чат → (имя, короткое имя) аккаунта человека
         self._mid = 100
         self._upd = 0
+        self.files: dict[str, bytes] = {}                 # file_path → байты файла, присланного человеком
+        self.downloads: list[str] = []                    # скачанные file_path по порядку
 
     # ── чат ─────────────────────────────────────────────────────────────
     def post(self, chat: int, text: str = "x", markup: InlineKeyboardMarkup | None = None, *,
@@ -133,6 +136,8 @@ class Tg(BaseSession):
                 "from": sender, "reply_markup": v["kb"]}
         if v.get("rich"):                                 # обычного текста у такого сообщения нет; блоки боту не нужны
             body["rich_message"] = {"blocks": []}
+        elif v.get("document"):                           # файл без подписи: текста у сообщения нет
+            body["document"] = v["document"]
         else:
             body["caption" if v.get("caption") else "text"] = v["text"]
         if v.get("photo"):
@@ -142,6 +147,15 @@ class Tg(BaseSession):
     def says(self, chat: int, text: str = "t") -> Message:
         """Сообщение человека в чат."""
         return self._msg(chat, self.post(chat, text, mine=False))
+
+    def sends(self, chat: int, name: str, data: bytes) -> Message:
+        """Файл `name` с байтами `data` от человека в чат: размер в сообщении — настоящий, как его называет Telegram."""
+        mid = self.post(chat, "", mine=False)
+        fid = f"doc{mid}"
+        self.files[f"documents/{fid}"] = data
+        self.chats[chat][mid]["document"] = {"file_id": fid, "file_unique_id": "u" + fid, "file_name": name,
+                                             "file_size": len(data)}
+        return self._msg(chat, mid)
 
     def _cb(self, chat: int, mid: int, data: str) -> dict[str, Any]:
         msg = self._msg(chat, mid).model_dump(by_alias=True, exclude_none=True)
@@ -251,6 +265,12 @@ class Tg(BaseSession):
         self.toasts.append(m.text)
         return True
 
+    def _getFile(self, m: Any) -> File:
+        path = f"documents/{m.file_id}"
+        if path not in self.files:
+            raise TelegramBadRequest(m, "Bad Request: invalid file_id")
+        return File(file_id=m.file_id, file_unique_id="u" + m.file_id, file_size=len(self.files[path]), file_path=path)
+
     def _find(self, m: Any, why: str) -> dict[str, Any]:
         v = self.chats.get(m.chat_id, {}).get(m.message_id)
         if v is None:
@@ -259,8 +279,13 @@ class Tg(BaseSession):
 
     async def stream_content(self, url: str, headers: dict[str, Any] | None = None, timeout: int = 30,
                              chunk_size: int = 65536, raise_for_status: bool = True) -> AsyncGenerator[bytes, None]:
-        raise NotImplementedError
-        yield b""
+        path = next((p for p in self.files if url.endswith("/" + p)), None)
+        if path is None:
+            raise NotImplementedError(f"файла {url.rsplit('/', 1)[-1]} человек не присылал")
+        self.downloads.append(path)
+        got = self.files[path]
+        for i in range(0, len(got), chunk_size):
+            yield got[i:i + chunk_size]
 
     async def close(self) -> None:
         return None

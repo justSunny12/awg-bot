@@ -5,7 +5,9 @@
 
 Шаги: `start(payload)` — `/start` с параметром ссылки или без (параметр, который выписывает мир, — функцией без
 аргументов: её зовут перед шагом), `press(data)` — нажатие на живое меню (данные кнопки строкой; кнопка прежней
-версии — тоже строкой), `text(…)` — сообщение человека, `elsewhere(чат, шаг)` — шаг человека другого чата.
+версии — тоже строкой), `text(…)` — сообщение человека, `file(имя, байты)` — файл от человека (байты, которые
+выпишет мир, — функцией без аргументов: её зовут перед шагом), `call(заголовок, мир)` — то, что случается без человека
+(итог работы вне бота: маркер на диске и шаг старта роли), `elsewhere(чат, шаг)` — шаг человека другого чата.
 Печатается последний шаг. `signs` снимка — подписи
 аккаунтов людей по номеру чата (имя, короткое имя), как у мира: с ними человек пишет и нажимает. `ready` —
 шаги до начала ленты (меню, которое нажимает снимок, присылает сам бот, а не стенд); последний из них — нажатие:
@@ -40,8 +42,24 @@ from .tape import Record, Tape, serialize
 from .world import ADMIN, PERSON, World
 
 Arg = str | Callable[[], str]
-Step = tuple[str, Arg]
 WorldFn = Callable[[World], Awaitable[None]]
+
+
+@dataclass(frozen=True)
+class Doc:
+    """Файл от человека: имя, как его показывает Telegram, и байты."""
+    name: str
+    body: bytes | Callable[[], bytes]
+
+
+@dataclass(frozen=True)
+class Act:
+    """Событие без человека: заголовок шага ленты и действие мира."""
+    title: str
+    run: WorldFn
+
+
+Step = tuple[str, Arg | Doc | Act]
 PEERS = {ADMIN: "админ"}               # подписи чужих чатов в ленте
 OTHER = "in:"                        # вид шага другого чата: «in:<чат>:<вид>»
 ZONE_LABELS = {ZONE: {"UTC+5"}, "Etc/UTC": {"UTC"}, "Asia/Kolkata": {"UTC+5:30"}}   # пояс показа стенда → метки времени эталонов
@@ -51,12 +69,20 @@ def start(payload: Arg = "") -> Step:
     return ("start", payload)
 
 
-def press(data: str) -> Step:
+def press(data: Arg) -> Step:
     return ("press", data)
 
 
 def text(said: str) -> Step:
     return ("text", said)
+
+
+def file(name: str, body: bytes | Callable[[], bytes]) -> Step:
+    return ("file", Doc(name, body))
+
+
+def call(title: str, run: WorldFn) -> Step:
+    return ("call", Act(title, run))
 
 
 def elsewhere(chat: int, step: Step) -> Step:
@@ -106,8 +132,21 @@ async def stand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *
         await down(agent)
 
 
-async def _step(s: Stand, tape: Tape | None, chat: int, kind: str, given: Arg) -> None:
+async def _step(s: Stand, tape: Tape | None, chat: int, kind: str, given: Arg | Doc | Act) -> None:
     """Шаг человека; без ленты — шаг до её начала (в ленту не пишется)."""
+    if isinstance(given, Act):
+        if tape is not None:
+            tape.step(f"> call {given.title}")
+        await given.run(s.world)
+        await s.bot.deliver()
+        return
+    if isinstance(given, Doc):
+        msg = s.bot.tg.sends(chat, given.name, given.body() if callable(given.body) else given.body)
+        if tape is not None:
+            tape.step(f"> file {given.name}", person=msg.message_id)
+        await s.bot.send(msg)
+        await s.bot.deliver()
+        return
     if kind.startswith(OTHER):
         other, inner = kind[len(OTHER):].split(":", 1)
         if tape is None:
@@ -238,5 +277,5 @@ async def take(shot: Shot, s: Stand) -> str:
     return serialize(shot.id, shot.title, await run(shot, s))
 
 
-__all__ = ["Arg", "OTHER", "PEERS", "Shot", "Stand", "Step", "WorldFn", "ZONE_LABELS", "elsewhere", "known_of", "press",
-           "problems", "run", "stand", "start", "take", "text"]
+__all__ = ["Act", "Arg", "Doc", "OTHER", "PEERS", "Shot", "Stand", "Step", "WorldFn", "ZONE_LABELS", "call", "elsewhere",
+           "file", "known_of", "press", "problems", "run", "stand", "start", "take", "text"]

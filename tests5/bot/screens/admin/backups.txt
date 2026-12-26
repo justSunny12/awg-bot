@@ -179,3 +179,350 @@
 <blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
+
+### adm.restore.admin — бэкап другого админа
+> file awg-bot-backup-main-20261005_140000.tgz.enc
++ send #3
+⚠️ Файл не принят: резервная копия другого администратора — из чата её не восстановить; на сервере: sudo awg-bot restore &lt;файл&gt;
+  [Скрыть | hd]
+
+### adm.restore.open — бэкап не зашифрован
+> file awg-bot-backup-main-20261005_140000.tgz.enc
+- delete #2
++ send #3
+⚠️ Файл не принят: резервная копия не зашифрована — восстанавливаются только шифрованные резервные копии (.tgz.enc)
+  [Скрыть | hd]
+
+### adm.restore.old — бэкап версии до 4.0.0
+> file awg-bot-backup-main-20261005_140000.tgz.enc
++ send #3
+⚠️ Файл не принят: резервная копия снята версией 0.9.0 — резервные копии версий до 1.0.0 не применяются
+  [Скрыть | hd]
+
+### adm.restore.newer — отказ: бэкап другой версии со сборки не из выпуска
+> file awg-bot-backup-main-20261005_140000.tgz.enc
++ send #3
+⚠️ Файл не принят: резервная копия снята промежуточной сборкой — её база этой версии не подходит
+  [Скрыть | hd]
+
+### adm.snap.restore — отчёт восстановления — пять устройств и «… и ещё 3» ссылкой с «-n»
+> call отчёт восстановления
++ send #2
+✅ Восстановлено из резервной копии от 01.09 03:00 (UTC+5)
+
+• устройство «Телефон 0» профиля <a href="https://t.me/test_bot?start=cl-6-n">Профиль &lt;0&gt;</a> не восстановлено: его адрес <code>10.8.1.50</code> уже у устройства шлюза
+• устройство «Телефон 1» профиля <a href="https://t.me/test_bot?start=cl-7-n">Профиль &lt;1&gt;</a> не восстановлено: его адрес <code>10.8.1.51</code> уже у устройства шлюза
+• устройство «Телефон 2» профиля <a href="https://t.me/test_bot?start=cl-8-n">Профиль &lt;2&gt;</a> не восстановлено: его адрес <code>10.8.1.52</code> уже у устройства шлюза
+• устройство «Телефон 3» профиля <a href="https://t.me/test_bot?start=cl-9-n">Профиль &lt;3&gt;</a> не восстановлено: его адрес <code>10.8.1.53</code> уже у устройства шлюза
+• устройство «Телефон 4» профиля <a href="https://t.me/test_bot?start=cl-10-n">Профиль &lt;4&gt;</a> не восстановлено: его адрес <code>10.8.1.54</code> уже у устройства шлюза
+… <a href="https://t.me/test_bot?start=list-snap-snapkey001-n">и ещё 3</a>
+  [Скрыть | hd]
+
+### adm.restore.drop — файл отброшен
+> press set:backup:do:restore_drop:0123456789ab
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<table compact striped>
+<tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
+<tr><td>⠀⠀куда</td><td align="right">в этот чат · <tg-button type="callback_data" style="link" data="set:backup:pick:app.scheduler.backup_channel:email">на e-mail</tg-button></td></tr>
+<tr><td>🔐 Ключевая фраза</td><td align="right">задана · <tg-button type="callback_data" style="link" data="set:backup:do:phrase:">сменить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:backup:do:now:">💾 Сделать сейчас</tg-button></tg-button-row>
+<p>Восстановить — пришли сюда файл копии (.tgz.enc)</p>
+<blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.snap.restore.open — снимок не вставших устройств
+> /start list-snap-snapkey001-n
+- delete #1
++ send #2
+⚠️ <b>Не восстановлено из резервной копии</b> · 8 · от 15.09 12:00 (UTC+5)
+
+устройство «Телефон 0» профиля <a href="https://t.me/test_bot?start=cl-6">Профиль &lt;0&gt;</a> не восстановлено: его адрес <code>10.8.1.50</code> уже у устройства шлюза
+устройство «Телефон 1» профиля <a href="https://t.me/test_bot?start=cl-7">Профиль &lt;1&gt;</a> не восстановлено: его адрес <code>10.8.1.51</code> уже у устройства шлюза
+устройство «Телефон 2» профиля <a href="https://t.me/test_bot?start=cl-8">Профиль &lt;2&gt;</a> не восстановлено: его адрес <code>10.8.1.52</code> уже у устройства шлюза
+устройство «Телефон 3» профиля <a href="https://t.me/test_bot?start=cl-9">Профиль &lt;3&gt;</a> не восстановлено: его адрес <code>10.8.1.53</code> уже у устройства шлюза
+устройство «Телефон 4» профиля <a href="https://t.me/test_bot?start=cl-10">Профиль &lt;4&gt;</a> не восстановлено: его адрес <code>10.8.1.54</code> уже у устройства шлюза
+устройство «Телефон 5» профиля <a href="https://t.me/test_bot?start=cl-11">Профиль &lt;5&gt;</a> не восстановлено: его адрес <code>10.8.1.55</code> уже у устройства шлюза
+устройство «Телефон 6» профиля <a href="https://t.me/test_bot?start=cl-12">Профиль &lt;6&gt;</a> не восстановлено: его адрес <code>10.8.1.56</code> уже у устройства шлюза
+устройство «Телефон 7» профиля <a href="https://t.me/test_bot?start=cl-13">Профиль &lt;7&gt;</a> не восстановлено: его адрес <code>10.8.1.57</code> уже у устройства шлюза
+  [⬅️ В меню | m:main]
+- delete #3
+
+### adm.restore.junk — не резервная копия: ни имя, ни содержимое не бэкапа — отказ, файл остаётся в чате
+> file photos.tgz
++ send #3
+⚠️ Файл не принят: не похоже на резервную копию сервера AWG
+  [Скрыть | hd]
+
+### adm.restore.yes — восстановление запущено
+> press set:backup:do:restore:0123456789ab
+= edit #1
+♻️ Восстанавливаю из резервной копии — бот перезапустится и через несколько секунд пришлёт отчёт
+~ (пустой ответ)
+
+### adm.set.backup.now.email — копия сейчас — письмом на ящик
+> press set:backup:do:now:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<table compact striped>
+<tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
+<tr><td>⠀⠀куда</td><td align="right">на e-mail · <tg-button type="callback_data" style="link" data="set:backup:pick:app.scheduler.backup_channel:telegram">в этот чат</tg-button></td></tr>
+<tr><td>🔐 Ключевая фраза</td><td align="right">задана · <tg-button type="callback_data" style="link" data="set:backup:do:phrase:">сменить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:backup:do:now:">💾 Сделать сейчас</tg-button></tg-button-row>
+<p>Восстановить — пришли сюда файл копии (.tgz.enc)</p>
+<blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
++ send #2
+💾 Снимаю резервную копию…
+= edit #2
+📨 Резервная копия отправлена на <code>admin@example.org</code>
+  [Скрыть | hd]
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<table compact striped>
+<tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
+<tr><td>⠀⠀куда</td><td align="right">на e-mail · <tg-button type="callback_data" style="link" data="set:backup:pick:app.scheduler.backup_channel:telegram">в этот чат</tg-button></td></tr>
+<tr><td>🔐 Ключевая фраза</td><td align="right">задана · <tg-button type="callback_data" style="link" data="set:backup:do:phrase:">сменить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:backup:do:now:">💾 Сделать сейчас</tg-button></tg-button-row>
+<p>Восстановить — пришли сюда файл копии (.tgz.enc)</p>
+<blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.backup.now — копия сейчас — файлом в чат
+> press set:backup:do:now:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<table compact striped>
+<tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
+<tr><td>⠀⠀куда</td><td align="right">в этот чат · <tg-button type="callback_data" style="link" data="set:backup:pick:app.scheduler.backup_channel:email">на e-mail</tg-button></td></tr>
+<tr><td>🔐 Ключевая фраза</td><td align="right">задана · <tg-button type="callback_data" style="link" data="set:backup:do:phrase:">сменить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:backup:do:now:">💾 Сделать сейчас</tg-button></tg-button-row>
+<p>Восстановить — пришли сюда файл копии (.tgz.enc)</p>
+<blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
++ send #2
+💾 Снимаю резервную копию…
++ document #3
+💾 Резервная копия сервера AWG от 15.09.26 12:00 (UTC+5)
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<table compact striped>
+<tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
+<tr><td>⠀⠀куда</td><td align="right">в этот чат · <tg-button type="callback_data" style="link" data="set:backup:pick:app.scheduler.backup_channel:email">на e-mail</tg-button></td></tr>
+<tr><td>🔐 Ключевая фраза</td><td align="right">задана · <tg-button type="callback_data" style="link" data="set:backup:do:phrase:">сменить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:backup:do:now:">💾 Сделать сейчас</tg-button></tg-button-row>
+<p>Восстановить — пришли сюда файл копии (.tgz.enc)</p>
+<blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.backup.now.rekey — копия сейчас во время смены ключей линка
+> press set:backup:do:now:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<table compact striped>
+<tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
+<tr><td>⠀⠀куда</td><td align="right">в этот чат · <tg-button type="callback_data" style="link" data="set:backup:pick:app.scheduler.backup_channel:email">на e-mail</tg-button></td></tr>
+<tr><td>🔐 Ключевая фраза</td><td align="right">задана · <tg-button type="callback_data" style="link" data="set:backup:do:phrase:">сменить</tg-button></td></tr>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button></td><td align="right">🟡 не на связи с 15.09 11:51, в копии настройки на 15.09 11:50</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:backup:do:now:">💾 Сделать сейчас</tg-button></tg-button-row>
+<p>Восстановить — пришли сюда файл копии (.tgz.enc)</p>
+<blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
++ send #2
+💾 Снимаю резервную копию…
+= edit #2
+⚠️ Резервная копия не сделана: идёт смена ключей линка «NASPi» — нажми ещё раз, когда она закончится
+  [Скрыть | hd]
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<table compact striped>
+<tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
+<tr><td>⠀⠀куда</td><td align="right">в этот чат · <tg-button type="callback_data" style="link" data="set:backup:pick:app.scheduler.backup_channel:email">на e-mail</tg-button></td></tr>
+<tr><td>🔐 Ключевая фраза</td><td align="right">задана · <tg-button type="callback_data" style="link" data="set:backup:do:phrase:">сменить</tg-button></td></tr>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button></td><td align="right">🟡 не на связи с 15.09 11:51, в копии настройки на 15.09 11:50</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:backup:do:now:">💾 Сделать сейчас</tg-button></tg-button-row>
+<p>Восстановить — пришли сюда файл копии (.tgz.enc)</p>
+<blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.restore.clean.same_host — новый сервер с тем же адресом: адрес назван, предупреждения о другом адресе нет
+> file awg-bot-backup-main-20261005_140000.tgz.enc
++ send #3
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<table compact striped>
+<tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
+<tr><td>⠀⠀куда</td><td align="right">в этот чат · <tg-button type="callback_data" style="link" data="set:backup:pick:app.scheduler.backup_channel:email">на e-mail</tg-button></td></tr>
+<tr><td>🔐 Ключевая фраза</td><td align="right">задана · <tg-button type="callback_data" style="link" data="set:backup:do:phrase:">сменить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:backup:do:now:">💾 Сделать сейчас</tg-button></tg-button-row>
+<p>Восстановить — пришли сюда файл копии (.tgz.enc)</p>
+<blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
+<hr>
+<p><b>♻️ Восстановить резервную копию от 05.09 16:00 (v1.2.3)?</b></p>
+<p>🆕 Сервер AWG новый: всё — из резервной копии, включая ключ сервера, порт и подсеть пользователей, — устройства и шлюзы подключатся со своими прежними конфигами</p>
+<p>🛰 Шлюзы из резервной копии вернутся: «NASPi». Они найдут сервер по адресу vpn.example.org — если сервер AWG переехал, этот адрес должен вести сюда. Линки поднимутся, если ключи на шлюзах те же, что в резервной копии: после восстановления проверю каждый</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:backup:do:restore:0123456789ab">♻️ Восстановить</tg-button><tg-button type="callback_data" data="set:backup:do:restore_drop:0123456789ab">Отмена</tg-button></tg-button-row>
+- delete #1
+
+### adm.restore.foreign — бэкап другого сервера на сервер со своими данными
+> file awg-bot-backup-main-20261005_140000.tgz.enc
++ send #3
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<table compact striped>
+<tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
+<tr><td>⠀⠀куда</td><td align="right">в этот чат · <tg-button type="callback_data" style="link" data="set:backup:pick:app.scheduler.backup_channel:email">на e-mail</tg-button></td></tr>
+<tr><td>🔐 Ключевая фраза</td><td align="right">задана · <tg-button type="callback_data" style="link" data="set:backup:do:phrase:">сменить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:backup:do:now:">💾 Сделать сейчас</tg-button></tg-button-row>
+<p>Восстановить — пришли сюда файл копии (.tgz.enc)</p>
+<blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
+<hr>
+<p><b>♻️ Восстановить резервную копию от 05.09 16:00 (v1.2.3)?</b></p>
+<p>⚠️ Резервная копия снята на другом сервере: текущие профили (12) и устройства (31) будут удалены и потеряют доступ, их место займут профили и устройства из резервной копии. Шлюзы этого сервера останутся как есть</p>
+<p>🛰 Шлюзы — связь с сервером AWG останется текущей:<br>• «<tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button>» — добавлен после создания резервной копии — останется как есть<br>• «Pi4» — снят после создания резервной копии — она к нему не применится</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:backup:do:restore:0123456789ab">♻️ Восстановить</tg-button><tg-button type="callback_data" data="set:backup:do:restore_drop:0123456789ab">Отмена</tg-button></tg-button-row>
+- delete #1
+
+### adm.restore.host — адрес сервера отличается от бэкапа
+> file awg-bot-backup-main-20261005_140000.tgz.enc
++ send #3
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<table compact striped>
+<tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
+<tr><td>⠀⠀куда</td><td align="right">в этот чат · <tg-button type="callback_data" style="link" data="set:backup:pick:app.scheduler.backup_channel:email">на e-mail</tg-button></td></tr>
+<tr><td>🔐 Ключевая фраза</td><td align="right">задана · <tg-button type="callback_data" style="link" data="set:backup:do:phrase:">сменить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:backup:do:now:">💾 Сделать сейчас</tg-button></tg-button-row>
+<p>Восстановить — пришли сюда файл копии (.tgz.enc)</p>
+<blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
+<hr>
+<p><b>♻️ Восстановить резервную копию от 05.09 16:00 (v1.2.3)?</b><br>Вернутся к тому моменту настройки профилей, устройств и сервера; профили и устройства, созданные или удалённые после создания резервной копии, останутся как сейчас.<br>Статистика расхода трафика сохранится.</p>
+<p>Не откатятся: сроки и блокировки — истёкшее и заблокированное останется таким; бонусы и отметки сброса трафика</p>
+<p>🛰 Шлюзы — связь с сервером AWG останется текущей:<br>• «<tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button>» — без изменений</p>
+<p>⚠️ В резервной копии адрес сервера old.example.org, сейчас — vpn.example.org. Устройства и шлюзы ищут сервер по прежнему: пока он не ведёт сюда, они не подключатся. Шлюзам новый адрес придёт сам, как только они выйдут на связь; устройствам — только с перевыпущенным конфигом</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:backup:do:restore:0123456789ab">♻️ Восстановить</tg-button><tg-button type="callback_data" data="set:backup:do:restore_drop:0123456789ab">Отмена</tg-button></tg-button-row>
+- delete #1
+
+### adm.restore — присланная копия этого сервера: вопрос слоем над «💾 Бэкапы»
+> file awg-bot-backup-main-20261005_140000.tgz.enc
++ send #3
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<table compact striped>
+<tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
+<tr><td>⠀⠀куда</td><td align="right">в этот чат · <tg-button type="callback_data" style="link" data="set:backup:pick:app.scheduler.backup_channel:email">на e-mail</tg-button></td></tr>
+<tr><td>🔐 Ключевая фраза</td><td align="right">задана · <tg-button type="callback_data" style="link" data="set:backup:do:phrase:">сменить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:backup:do:now:">💾 Сделать сейчас</tg-button></tg-button-row>
+<p>Восстановить — пришли сюда файл копии (.tgz.enc)</p>
+<blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
+<hr>
+<p><b>♻️ Восстановить резервную копию от 15.09 12:00 (v1.2.3)?</b><br>Вернутся к тому моменту настройки профилей, устройств и сервера; профили и устройства, созданные или удалённые после создания резервной копии, останутся как сейчас.<br>Статистика расхода трафика сохранится.</p>
+<p>Не откатятся: сроки и блокировки — истёкшее и заблокированное останется таким; бонусы и отметки сброса трафика</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:backup:do:restore:0123456789ab">♻️ Восстановить</tg-button><tg-button type="callback_data" data="set:backup:do:restore_drop:0123456789ab">Отмена</tg-button></tg-button-row>
+- delete #1
+
+### adm.restore.slots — та же линия: шлюзы по каждому случаю
+> file awg-bot-backup-main-20261005_140000.tgz.enc
++ send #3
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<table compact striped>
+<tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
+<tr><td>⠀⠀куда</td><td align="right">в этот чат · <tg-button type="callback_data" style="link" data="set:backup:pick:app.scheduler.backup_channel:email">на e-mail</tg-button></td></tr>
+<tr><td>🔐 Ключевая фраза</td><td align="right">задана · <tg-button type="callback_data" style="link" data="set:backup:do:phrase:">сменить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:backup:do:now:">💾 Сделать сейчас</tg-button></tg-button-row>
+<p>Восстановить — пришли сюда файл копии (.tgz.enc)</p>
+<blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
+<hr>
+<p><b>♻️ Восстановить резервную копию от 05.09 16:00 (v1.2.3)?</b><br>Вернутся к тому моменту настройки профилей, устройств и сервера; профили и устройства, созданные или удалённые после создания резервной копии, останутся как сейчас.<br>Статистика расхода трафика сохранится.</p>
+<p>Не откатятся: сроки и блокировки — истёкшее и заблокированное останется таким; бонусы и отметки сброса трафика</p>
+<p>🛰 Шлюзы — связь с сервером AWG останется текущей:</p>
+<blockquote expandable>• «<tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button>» — без изменений<br>• «<tg-button type="callback_data" style="link" data="gws:card:2:">Pi4</tg-button>» — ключи линка сменились после создания резервной копии — останутся текущие<br>• «<tg-button type="callback_data" style="link" data="gws:card:3:">Pi3</tg-button>» — в резервной копии другое устройство — связь останется текущей<br>• «Шлюз 4» — снят после создания резервной копии — она к нему не применится<br>• «<tg-button type="callback_data" style="link" data="gws:card:5:">Pi5</tg-button>» — добавлен после создания резервной копии — останется как есть<br>• «<tg-button type="callback_data" style="link" data="gws:card:6:">Pi6</tg-button>» — устройство в переезде — останется текущим</blockquote>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:backup:do:restore:0123456789ab">♻️ Восстановить</tg-button><tg-button type="callback_data" data="set:backup:do:restore_drop:0123456789ab">Отмена</tg-button></tg-button-row>
+- delete #1
+
+### adm.restore.many — лимит Telegram: 15 шлюзов в вопросе
+> file awg-bot-backup-main-20261005_140000.tgz.enc
++ send #3
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<table compact striped>
+<tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
+<tr><td>⠀⠀куда</td><td align="right">в этот чат · <tg-button type="callback_data" style="link" data="set:backup:pick:app.scheduler.backup_channel:email">на e-mail</tg-button></td></tr>
+<tr><td>🔐 Ключевая фраза</td><td align="right">задана · <tg-button type="callback_data" style="link" data="set:backup:do:phrase:">сменить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:backup:do:now:">💾 Сделать сейчас</tg-button></tg-button-row>
+<p>Восстановить — пришли сюда файл копии (.tgz.enc)</p>
+<blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
+<hr>
+<p><b>♻️ Восстановить резервную копию от 05.09 16:00 (v1.2.3)?</b><br>Вернутся к тому моменту настройки профилей, устройств и сервера; профили и устройства, созданные или удалённые после создания резервной копии, останутся как сейчас.<br>Статистика расхода трафика сохранится.</p>
+<p>Не откатятся: сроки и блокировки — истёкшее и заблокированное останется таким; бонусы и отметки сброса трафика</p>
+<p>🛰 Шлюзы — связь с сервером AWG останется текущей:</p>
+<blockquote expandable>• «<tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз с длинным именем 1</tg-button>» — ключи линка сменились после создания резервной копии — останутся текущие<br>• «<tg-button type="callback_data" style="link" data="gws:card:2:">Шлюз с длинным именем 2</tg-button>» — в резервной копии другое устройство — связь останется текущей<br>• «Шлюз с длинным именем 3» — снят после создания резервной копии — она к нему не применится<br>• «<tg-button type="callback_data" style="link" data="gws:card:4:">Шлюз с длинным именем 4</tg-button>» — добавлен после создания резервной копии — останется как есть<br>• «<tg-button type="callback_data" style="link" data="gws:card:5:">Шлюз с длинным именем 5</tg-button>» — устройство в переезде — останется текущим<br>• «<tg-button type="callback_data" style="link" data="gws:card:6:">Шлюз с длинным именем 6</tg-button>» — без изменений<br>• «<tg-button type="callback_data" style="link" data="gws:card:7:">Шлюз с длинным именем 7</tg-button>» — ключи линка сменились после создания резервной копии — останутся текущие<br>• «<tg-button type="callback_data" style="link" data="gws:card:8:">Шлюз с длинным именем 8</tg-button>» — в резервной копии другое устройство — связь останется текущей<br>• «Шлюз с длинным именем 9» — снят после создания резервной копии — она к нему не применится<br>• «<tg-button type="callback_data" style="link" data="gws:card:10:">Шлюз с длинным именем 10</tg-button>» — добавлен после создания резервной копии — останется как есть<br>• «<tg-button type="callback_data" style="link" data="gws:card:11:">Шлюз с длинным именем 11</tg-button>» — устройство в переезде — останется текущим<br>• «<tg-button type="callback_data" style="link" data="gws:card:12:">Шлюз с длинным именем 12</tg-button>» — без изменений<br>• «<tg-button type="callback_data" style="link" data="gws:card:13:">Шлюз с длинным именем 13</tg-button>» — ключи линка сменились после создания резервной копии — останутся текущие<br>• «<tg-button type="callback_data" style="link" data="gws:card:14:">Шлюз с длинным именем 14</tg-button>» — в резервной копии другое устройство — связь останется текущей<br>• «Шлюз с длинным именем 15» — снят после создания резервной копии — она к нему не применится</blockquote>
+<p>⚠️ В резервной копии адрес сервера old-server-name.example.org, сейчас — new-server-name.example.org. Устройства и шлюзы ищут сервер по прежнему: пока он не ведёт сюда, они не подключатся. Шлюзам новый адрес придёт сам, как только они выйдут на связь; устройствам — только с перевыпущенным конфигом</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:backup:do:restore:0123456789ab">♻️ Восстановить</tg-button><tg-button type="callback_data" data="set:backup:do:restore_drop:0123456789ab">Отмена</tg-button></tg-button-row>
+- delete #1
+
+### adm.restore.unreadable — текущая база не читается: шлюзы по файлам линков
+> file awg-bot-backup-main-20261005_140000.tgz.enc
++ send #3
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<table compact striped>
+<tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
+<tr><td>⠀⠀куда</td><td align="right">в этот чат · <tg-button type="callback_data" style="link" data="set:backup:pick:app.scheduler.backup_channel:email">на e-mail</tg-button></td></tr>
+<tr><td>🔐 Ключевая фраза</td><td align="right">задана · <tg-button type="callback_data" style="link" data="set:backup:do:phrase:">сменить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:backup:do:now:">💾 Сделать сейчас</tg-button></tg-button-row>
+<p>Восстановить — пришли сюда файл копии (.tgz.enc)</p>
+<blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
+<hr>
+<p><b>♻️ Восстановить резервную копию от 05.09 16:00 (v1.2.3)?</b></p>
+<p>⚠️ Текущая база не читается — сопоставлять не с чем: всё возьму из резервной копии. Шлюзы — по файлам линков на сервере: «<tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button>», «<tg-button type="callback_data" style="link" data="gws:card:2:">Pi4</tg-button>» останутся на текущих ключах; «<tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button>» мог быть снят после создания резервной копии — тогда он вернётся, сними его снова</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:backup:do:restore:0123456789ab">♻️ Восстановить</tg-button><tg-button type="callback_data" data="set:backup:do:restore_drop:0123456789ab">Отмена</tg-button></tg-button-row>
+- delete #1
+
+### adm.restore.clean — новый сервер: шлюзы из бэкапа, подписки истекли за время без сервера
+> file awg-bot-backup-main-20261005_140000.tgz.enc
++ send #3
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<table compact striped>
+<tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
+<tr><td>⠀⠀куда</td><td align="right">в этот чат · <tg-button type="callback_data" style="link" data="set:backup:pick:app.scheduler.backup_channel:email">на e-mail</tg-button></td></tr>
+<tr><td>🔐 Ключевая фраза</td><td align="right">задана · <tg-button type="callback_data" style="link" data="set:backup:do:phrase:">сменить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:backup:do:now:">💾 Сделать сейчас</tg-button></tg-button-row>
+<p>Восстановить — пришли сюда файл копии (.tgz.enc)</p>
+<blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
+<hr>
+<p><b>♻️ Восстановить резервную копию от 05.09 16:00 (v1.2.3)?</b></p>
+<p>🆕 Сервер AWG новый: всё — из резервной копии, включая ключ сервера, порт и подсеть пользователей, — устройства и шлюзы подключатся со своими прежними конфигами</p>
+<p>Подписки, истёкшие после создания резервной копии (3), сразу станут истёкшими — доступа у них не будет ни минуты</p>
+<p>🛰 Шлюзы из резервной копии вернутся: «NASPi», «Pi4». Они найдут сервер по адресу vpn.example.org — если сервер AWG переехал, этот адрес должен вести сюда. Линки поднимутся, если ключи на шлюзах те же, что в резервной копии: после восстановления проверю каждый</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:backup:do:restore:0123456789ab">♻️ Восстановить</tg-button><tg-button type="callback_data" data="set:backup:do:restore_drop:0123456789ab">Отмена</tg-button></tg-button-row>
+- delete #1
