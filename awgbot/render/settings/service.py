@@ -20,7 +20,6 @@ AWG: Final = "🖥 AWG"
 ZONE: Final = "🕒 Часовой пояс"
 MOVE: Final = "🚚 Переезд"
 ORPHANS: Final = "⚠️ Переехали до отмены"
-CHANGE: Final = "изменить"
 PENDING: Final = "кто не переехал"
 DOWN: Final = "🔴 не отвечает"
 UNMEASURED: Final = "ещё не мерили"
@@ -106,7 +105,7 @@ def bot_failed(why: str) -> str:
 
 
 __all__ = ["AS_SERVER", "AWG", "AWG_ASK", "AWG_COST", "AWG_DONE", "BOT_ASK", "BOT_COST", "BOT_GOING", "CANCEL",
-           "CHANGE", "DOWN", "FINISH", "KEYS", "LIKE_SERVER", "MOVE", "MOVING", "MOVING_EMPTY", "NOTE",
+           "DOWN", "FINISH", "KEYS", "LIKE_SERVER", "MOVE", "MOVING", "MOVING_EMPTY", "NOTE",
            "NO_SUCH_ZONE", "ORPHANS", "OTHER", "PENDING", "RESTART", "RESTART_AWG", "RESTART_BOT", "SAME_CLOCK",
            "SET_HERE", "START", "UNMEASURED", "ZONE", "ZONE_HINT", "ZONE_TITLE", "ZONE_TO_SERVER", "alive",
            "awg_failed", "bad_zone", "bot_failed", "offset", "progress", "zone", "zone_layer", "zone_note",

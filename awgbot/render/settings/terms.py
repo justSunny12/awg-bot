@@ -22,6 +22,7 @@ UPDATES: Final = "⬆️ Обновления"
 EVENTS: Final = "👥 События профилей"
 RESOLVER: Final = "🔒 Свой резолвер"
 UNREAD: Final = "не определены"         # порт и подсеть: служба хоста не ответила
+EDIT: Final = "изменить"                   # глагол строки, значение которой вводят или выбирают слоем
 CHANGE: Final = "сменить"                  # глагол строки, значение которой меняет другой экран
 WHOSE: Final = rich.NEST                   # строка под адресом DNS — чей он; подписи нет, по отступу она и подсвечивается
 
@@ -84,6 +85,6 @@ def too_long(what: str, most: int) -> str:
     return f"{what} длиннее {most} знаков — пришли короче"
 
 
-__all__ = ["BACKUPS", "CHANGE", "EMPTY", "EVENTS", "MAIL", "MONITOR", "NOTIFY", "RESOLVER", "ROOT", "SERVER", "SERVICE", "SSH", "SUBS",
+__all__ = ["BACKUPS", "CHANGE", "EDIT", "EMPTY", "EVENTS", "MAIL", "MONITOR", "NOTIFY", "RESOLVER", "ROOT", "SERVER", "SERVICE", "SSH", "SUBS",
            "UNREAD", "UNWRITABLE", "UPDATES", "WHOSE", "ask", "ask_hour", "ask_number", "bad_hour", "bad_number", "code", "every", "hour",
            "page", "plain", "step", "too_long"]

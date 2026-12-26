@@ -95,7 +95,7 @@ def _port(s: Seen) -> str:
     if p.change is not None:
         return words.changing(int(p.change.before), int(p.change.after))
     if _kind(s) == "none":                 # менять отсюда — только когда конфиг sshd ведёт бот и это известно
-        return f"{p.table} · {kb.value(SEC, SSH_PORT, words.CHANGE)}"
+        return f"{p.table} · {kb.value(SEC, SSH_PORT, terms.EDIT)}"
     return words.port(int(p.table), _kind(s))
 
 

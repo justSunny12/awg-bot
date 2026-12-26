@@ -14,7 +14,6 @@ TUNNEL: Final = "🔀 Из туннеля"
 FILTER: Final = "🛡 Фильтр снаружи"
 FILTER_SAID: Final = "Фильтр снаружи"
 LETS: Final = f"{rich.NEST}пускает"
-CHANGE: Final = "изменить"
 REMOVE: Final = "убрать"
 ADD: Final = "➕ Адрес"
 UNRESOLVED: Final = "⚠️ не резолвится"
@@ -167,7 +166,7 @@ def ipv6(value: str) -> str:
     return f"«{value}» — IPv6 не поддерживается, нужен IPv4"
 
 
-__all__ = ["ADD", "ADD_ASK", "ADMINS_ANY", "BUSY", "CHANGE", "ENTRY_WHAT", "FILTER", "FILTER_SAID", "FIREWALLD", "FOREIGN",
+__all__ = ["ADD", "ADD_ASK", "ADMINS_ANY", "BUSY", "ENTRY_WHAT", "FILTER", "FILTER_SAID", "FIREWALLD", "FOREIGN",
            "LAST_ADDRESS", "LETS", "LETS_ALL", "LETS_EMPTY", "LETS_ONLY", "LETS_UNRES", "LIST", "NO_ADDRESS", "NO_ADMINS",
            "NO_LIST", "NOTE", "OFF_LATER", "OMV", "OWNED", "OWNER_UNKNOWN", "PORT", "PORT_ASK", "PORT_HINT", "PORT_WHAT",
            "REBUILT", "REMOVE", "SSHD_BLIND", "SSHD_DOWN", "SSHD_UNKNOWN", "TUNNEL", "UFW", "UNRESOLVED", "admins",

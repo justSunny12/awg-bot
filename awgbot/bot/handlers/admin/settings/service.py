@@ -90,7 +90,7 @@ def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
     other = z.source == "conf" and z.name != z.host
     rows = [(words.AWG, _awg(s, clock)),
             (words.ZONE, f"{words.zone(clock.label(), words.offset(z.host, clock) if other else '')} · "
-                         f"{sections.picks(SEC, TIMEZONE, words.CHANGE)}")]
+                         f"{sections.picks(SEC, TIMEZONE, terms.EDIT)}")]
     if stage == "running":
         p = s.progress
         done = (words.progress((p.profiles_done, p.profiles_total), (p.devices_done, p.devices_total))
