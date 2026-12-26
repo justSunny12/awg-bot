@@ -165,6 +165,28 @@ async def test_gateway_rows_say_what_is_known(sockdir):
         assert words.OFFLINE_LATER in shown and len(h.modules["slots"].calls_of("channels")) >= 1
 
 
+@pytest.mark.parametrize("fleet_, late", [
+    ((gw(1), gw(2)), 0), ((gw(1), gw(2, "4.9.0", online=False)), 1), ((gw(1, "4.9.0"), gw(2, "4.9.0")), 2),
+    ((gw(1), gw(2, "")), 0), ((gw(1, "5.0.1"), gw(2)), 0), ((gw(1), gw(60, "4.9.0")), 0)],
+    ids=["all-new", "one-away", "both", "unknown", "newer", "removed"])
+@pytest.mark.parametrize("failed", [False, True])
+async def test_gateways_behind_the_server_are_told_instead_of_up_to_date(sockdir, fleet_, late, failed):
+    """«Версия актуальна» над отставшим шлюзом — неправда: администратор закрыл бы экран, не дочитав до строки шлюза."""
+    async with stand(sockdir, served=SERVED, answers=answers(fleet=fleet_, checked=Checked(target=None, failed=failed))) as h:
+        await h.press(OPEN)
+        shown = h.shown
+    assert (words.OK in shown) is (not late and not failed) and (words.FAILED in shown) is failed
+    assert all((words.late(n) in shown) is (n == late) for n in (1, 2))
+
+
+@pytest.mark.parametrize("the_run, state, plan", [(None, FOUND, AIM), (run("running"), FOUND, AIM), (run("rollback_failed"), IDLE, PLAN)],
+                         ids=["target", "running", "rollback-failed"])
+async def test_a_target_or_a_run_is_told_first(sockdir, the_run, state, plan):
+    async with stand(sockdir, served=SERVED, answers=answers(state=state, plan=plan, the_run=the_run, fleet=(gw(1, "4.9.0"),))) as h:
+        await h.press(OPEN)
+        assert words.late(1) not in h.shown
+
+
 async def test_channels_are_not_read_when_every_gateway_is_online(sockdir):
     async with stand(sockdir, served=SERVED, answers=answers(state=FOUND, plan=AIM, fleet=[gw(1), gw(2)])) as h:
         await h.press(OPEN)

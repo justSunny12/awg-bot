@@ -106,8 +106,13 @@ def _want(s: Seen) -> str:
     return str(s.plan.tag) if s.plan is not None and s.plan.tag else str(s.state.available)
 
 
+def _late(s: Seen) -> int:
+    """Сколько шлюзов старше сервера; снятый между чтениями слот не в счёт."""
+    return sum(int(g.slot) in s.slots and hosts.behind(str(g.version), str(s.installed.version)) for g in s.fleet)
+
+
 def _lead(s: Seen, st: str) -> str:
-    run = s.run
+    run, late = s.run, _late(s) if st == "ok" else 0
     if st == "running" and run is not None:
         line = words.running(str(run.tag))
     elif st == "rbfail":
@@ -118,11 +123,14 @@ def _lead(s: Seen, st: str) -> str:
         why = "" if r is None else fleet_words.why_words(r.why, r.code, r.key, int(r.n))
         line = words.back(str(run.tag), who, host_words.returned(many), host_words.prior(hosts.back_to(run, s.fleet), many), why,
                           _want(s) if st == "back_newer" else "")
+    elif st == "avail":
+        line = words.available(_want(s))
     else:
-        line = words.available(_want(s)) if st == "avail" else words.OK
+        line = words.late(late) if late else words.OK
     if not s.failed:
         return line
-    return words.FAILED if st in ("ok", "avail") else f"{words.FAILED}<br>{line}"
+    # выпусков не узнать — ни «актуальна», ни «доступна» не сказать, а отставший шлюз виден и так
+    return words.FAILED if st in ("ok", "avail") and not late else f"{words.FAILED}<br>{line}"
 
 
 def _gw_said(g: FleetGw, st: hosts.Gw, s: Seen, clock: Clock) -> str:

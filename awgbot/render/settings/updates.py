@@ -61,6 +61,11 @@ def more(n: int) -> str:
     return f"и ещё {n}"
 
 
+def late(n: int) -> str:
+    """Обновлять больше нечего, а `n` шлюзов старше сервера: версия сервера — строкой ниже."""
+    return f"🟡 {n} {plural_ru(n, 'шлюз не обновлён', 'шлюза не обновлены', 'шлюзов не обновлены')}"
+
+
 def running(tag: str) -> str:
     return f"⏳ Идёт обновление до {_v(tag)}"
 
@@ -136,5 +141,5 @@ def schedule_layer(word: str) -> str:
 
 __all__ = ["CHECKING", "EVERY", "FAILED", "LAST", "MORE", "NEVER", "NOTIFY", "NOTIFY_SAID", "OFFLINE_LATER", "OK",
            "ORDER", "PICKS", "ROLLBACK_FAILED", "SCHEDULE", "SKIPPED_SHOWN", "UNKNOWN", "arrow", "available", "back",
-           "blocked", "changes", "every", "gateway", "more", "order", "other_build", "running", "schedule_layer",
+           "blocked", "changes", "every", "gateway", "late", "more", "order", "other_build", "running", "schedule_layer",
            "schedule_said", "skipped", "start", "unknown", "version", "visible"]
