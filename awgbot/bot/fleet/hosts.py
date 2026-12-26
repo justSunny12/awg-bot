@@ -25,9 +25,9 @@ from awgbot.proto.types import Moment
 GwState = Literal["", "done", "updating", "queue", "lost", "lost_back", "outside", "offline", "stayed", "absent", "reverting", "reverted",
                   "failed", "rfailed", "retry", "given_up", "old"]
 # next, last, turn — сервер ещё на новой версии и вернётся следующим, последним, в свою очередь; wait — ход стоит
-# (`Plan.wait`)
+# (`Plan.wait`); failed — новая версия стояла, и её вернули; kept — не вставала: сервер прежней не покидал
 ServerState = Literal["done", "updating", "wait", "queue", "reverting", "reverted", "next", "last", "turn", "failed",
-                      "rfailed", "old"]
+                      "kept", "rfailed", "old"]
 
 _FAILED: Final = frozenset({"failed", "rolled_back", "refused"})
 _GOING: Final = frozenset({"sent", "accepted"})
@@ -164,7 +164,7 @@ def server(run: Run, plan: Plan) -> Server:
     if run.revert_failed_main:
         return Server("rfailed", run.reason_main)
     if run.failed_main:
-        return Server("failed", run.reason)
+        return Server("failed" if _guarded(run) or steps else "kept", run.reason)
     return Server("reverted" if steps else "old")
 
 
@@ -179,6 +179,11 @@ def _turn(run: Run) -> ServerState:
     return "turn" if any(s.slot is not None for s in left[:mine[-1]]) else "last"
 
 
+def _guarded(run: Run) -> bool:
+    """Новую версию сервера вернул сторож: шага сервера в ходе уже нет, а версия менялась."""
+    return run.failed_main and run.reason is not None and run.reason.why == "server_silent"
+
+
 def touched(run: Run, without: Container[int] = (), *, main: bool = True) -> tuple[bool, int]:
     """Кого ход обновлял: (сервер AWG, сколько шлюзов) — и того, на ком он не удался: прежнюю версию тот вернул сам, шагом
     хода не став. `without`, `main=False` — кроме названных: так узнают, кто вернулся."""
@@ -186,10 +191,8 @@ def touched(run: Run, without: Container[int] = (), *, main: bool = True) -> tup
     if run.failed_slot is not None:
         tried.add(int(run.failed_slot))
     slots = {n for n in tried if n not in without}
-    # ступень не запустилась или не применилась — сервер не менялся, и возвращаться ему неоткуда; вернул его сторож —
-    # шага в ходе уже нет, а версия менялась
-    guarded = run.failed_main and run.reason is not None and run.reason.why == "server_silent"
-    server_too = main and (guarded or any(s.slot is None for s in run.steps))
+    # ступень не запустилась или не применилась — сервер не менялся, и возвращаться ему неоткуда
+    server_too = main and (_guarded(run) or any(s.slot is None for s in run.steps))
     return server_too, len(slots)
 
 

@@ -167,9 +167,9 @@ async def test_a_new_gateway_joining_holds_back_the_spare_button(sockdir):
     assert kb.at(kb.JOIN, 0).pack() not in _card.datas(shown)
 
 
-async def test_failover_off_warns_and_the_note_says_switch_by_hand(sockdir):
+async def test_failover_off_warns_that_the_switch_is_by_hand(sockdir):
     shown = await _shown(sockdir, **{FAILOVER.key: "false"})
-    assert rich.para(words.AUTO_OFF) in shown and words.NOTE_HAND.split("\n")[1] in shown
+    assert rich.para(words.AUTO_OFF) in shown
     assert SetCB(sec=kb.ROOT, act="toggle", key=FAILOVER.key, val=kb.ON).pack() in _card.datas(shown)
 
 

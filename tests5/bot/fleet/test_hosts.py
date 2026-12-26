@@ -121,7 +121,8 @@ def test_the_reason_and_the_retry_moment_come_with_the_state():
     (run("rolling_back", steps=[None, None]), plan(NEW), "next"),           # две ступени возвращаются одним откатом
     (run("rolling_back", steps=[1, None], server_step="revert", main_undone=True), plan(NEW), "reverting"),
     (run("rolling_back", steps=[1, None], main_undone=True, undo=1), plan(), "reverted"),
-    (run("rolling_back", steps=[1], failed_main=True), plan(), "failed"),   # сторож вернул сам: шага уже нет
+    (run("rolling_back", steps=[1], failed_main=True, reason=Reason(why="server_silent")), plan(), "failed"),    # сторож вернул
+    (run("rolling_back", steps=[1], failed_main=True, reason=Reason(why="server_apply_failed")), plan(), "kept"),
     (run("rolled_back", steps=[1, None], main_undone=True, undo=0), plan(), "reverted"),
     (run("rollback_failed", steps=[1, None], main_undone=True, undo=0, revert_failed_main=True), plan(NEW), "rfailed"),
 ])

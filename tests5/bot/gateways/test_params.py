@@ -69,12 +69,11 @@ async def test_the_automaton_numbers_are_the_agents_and_the_screen_reads_once(so
         assert REFRESH in _datas(h) and ASK in _datas(h)
 
 
-async def test_a_zero_period_gets_no_sentence_of_its_own(sockdir):
+async def test_the_note_names_the_least_time_before_the_next_switch_of_the_agent(sockdir):
     async with stand(sockdir, **ON) as h:
-        h.modules["routing"].reset("monitor").answer("monitor", dataclasses.replace(MONITOR, idle_probe=0, standby_probe=0))
+        h.modules["routing"].reset("monitor").answer("monitor", dataclasses.replace(MONITOR, min_interval=1800))
         await h.press(OPEN)
-        full, short = (words.note(5, 600, idle, idle, 2).split("\n") for idle in (300, 0))
-        assert all(line in h.shown for line in short) and full[1] not in h.shown and len(short) == len(full) - 1
+        assert "30 мин" in words.note(1800) and all(line in h.shown for line in words.note(1800).split("\n"))
 
 
 async def test_access_switched_off_is_one_line_without_actions(sockdir):

@@ -70,7 +70,7 @@ def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
             (words.LIMIT, f"{words.limit(s.v.num(MIN_AVAIL), int(m.need), window)} · {keys.change(MIN_AVAIL)}"),
             (words.LISTS_EVERY, f"{words.every_hours(s.v.num(LISTS_HOURS))} · {keys.change(LISTS_HOURS)}"),
             (words.LISTS, f"{words.lists(clock, int(lists.count), lists.updated_at)} · {keys.refresh()}")]
-    note = words.note(int(m.need), int(m.min_interval), int(m.idle_probe), int(m.standby_probe), len(lists.sources))
+    note = words.note(int(m.min_interval))
     return terms.page(steps, words.TITLE, rows, note, tail=keys.off()), common.under(gateways)
 
 

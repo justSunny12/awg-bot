@@ -20,7 +20,7 @@
 <tr><td>📋 Списки</td><td align="right">3 · <tg-time unix="1789454942" format="r">15.09 11:50</tg-time> · <tg-button type="callback_data" style="link" data="set:rt_params:do:lists:">обновить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" style="danger" data="set:rt_params:do:off:">☑️ Выключить РФ-доступ</tg-button></tg-button-row>
-<blockquote expandable>Неудач в окне 5 и больше — трафик переходит на резерв; повторно бот переключит не раньше чем через 10 мин<br>Пока через шлюз идёт трафик пользователей, он сам подтверждает, что путь жив; без трафика проверка реже, чтобы не выглядеть маячком. Резерв проверяется раз в 5 мин<br>Окно хранится в памяти: после перезапуска набирается заново<br>Списки — из 2 источников</blockquote>
+<blockquote expandable>Такт, окно и порог — параметры, определяющие чувствительность функции автопереключения шлюзов.<br>При достижении порога неудачных проверок в заданном окне трафик переходит на резерв; повторное автопереключение — не ранее чем через 10 мин</blockquote>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ Списки обновлены: 3 записи
 
@@ -36,7 +36,7 @@
 <tr><td>📋 Списки</td><td align="right">ещё не обновлялись · <tg-button type="callback_data" style="link" data="set:rt_params:do:lists:">обновить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" style="danger" data="set:rt_params:do:off:">☑️ Выключить РФ-доступ</tg-button></tg-button-row>
-<blockquote expandable>Неудач в окне 10 и больше — трафик переходит на резерв; повторно бот переключит не раньше чем через 10 мин<br>Пока через шлюз идёт трафик пользователей, он сам подтверждает, что путь жив; без трафика проверка реже, чтобы не выглядеть маячком. Резерв проверяется раз в 5 мин<br>Окно хранится в памяти: после перезапуска набирается заново<br>Списки — из 2 источников</blockquote>
+<blockquote expandable>Такт, окно и порог — параметры, определяющие чувствительность функции автопереключения шлюзов.<br>При достижении порога неудачных проверок в заданном окне трафик переходит на резерв; повторное автопереключение — не ранее чем через 10 мин</blockquote>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ Окно: 20
 
@@ -52,7 +52,7 @@
 <tr><td>📋 Списки</td><td align="right">ещё не обновлялись · <tg-button type="callback_data" style="link" data="set:rt_params:do:lists:">обновить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" style="danger" data="set:rt_params:do:off:">☑️ Выключить РФ-доступ</tg-button></tg-button-row>
-<blockquote expandable>Неудач в окне 5 и больше — трафик переходит на резерв; повторно бот переключит не раньше чем через 10 мин<br>Пока через шлюз идёт трафик пользователей, он сам подтверждает, что путь жив; без трафика проверка реже, чтобы не выглядеть маячком. Резерв проверяется раз в 5 мин<br>Окно хранится в памяти: после перезапуска набирается заново<br>Списки — из 2 источников</blockquote>
+<blockquote expandable>Такт, окно и порог — параметры, определяющие чувствительность функции автопереключения шлюзов.<br>При достижении порога неудачных проверок в заданном окне трафик переходит на резерв; повторное автопереключение — не ранее чем через 10 мин</blockquote>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -1011,7 +1011,6 @@
 </table>
 <p>🔗 Связь подсетей появится, когда VPN за шлюзом будет включён хотя бы у двух шлюзов</p>
 </details>
-<blockquote expandable>Трафик несёт один шлюз, второй ждёт в резерве.<br>Перестал отвечать активный, а резерв жив — бот переключит трафик на резерв и останется на нём.<br>Вернуть — словом «переключить» у резерва</blockquote>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:open::">👥 Кому доступен</tg-button><tg-button type="callback_data" data="set:rt_params:open::">⚙️ Параметры</tg-button></tg-button-row>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
@@ -1032,7 +1031,6 @@
 </table>
 <p>🔗 Связь подсетей появится, когда VPN за шлюзом будет включён хотя бы у двух шлюзов</p>
 </details>
-<blockquote expandable>Трафик несёт один шлюз, второй ждёт в резерве.<br>Перестал отвечать активный, а резерв жив — бот переключит трафик на резерв и останется на нём.<br>Вернуть — словом «переключить» у резерва</blockquote>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:open::">👥 Кому доступен</tg-button><tg-button type="callback_data" data="set:rt_params:open::">⚙️ Параметры</tg-button></tg-button-row>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
@@ -1054,7 +1052,6 @@
 </table>
 <p>🔗 Связь подсетей появится, когда VPN за шлюзом будет включён хотя бы у двух шлюзов</p>
 </details>
-<blockquote expandable>Трафик несёт один шлюз, второй ждёт в резерве.<br>Переключить вручную — словом «переключить» у резерва</blockquote>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:open::">👥 Кому доступен</tg-button><tg-button type="callback_data" data="set:rt_params:open::">⚙️ Параметры</tg-button></tg-button-row>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
 ~ Автопереключение: выкл
@@ -1075,7 +1072,6 @@
 </table>
 <p>🔗 Связь подсетей появится, когда VPN за шлюзом будет включён хотя бы у двух шлюзов</p>
 </details>
-<blockquote expandable>Трафик несёт один шлюз, второй ждёт в резерве.<br>Перестал отвечать активный, а резерв жив — бот переключит трафик на резерв и останется на нём.<br>Вернуть — словом «переключить» у резерва</blockquote>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:open::">👥 Кому доступен</tg-button><tg-button type="callback_data" data="set:rt_params:open::">⚙️ Параметры</tg-button></tg-button-row>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
 ~ Автопереключение: вкл
@@ -1116,7 +1112,6 @@
 <tr><td>🔗 Pi4</td><td align="right"><code>10.241.1.0/24</code></td></tr>
 </table>
 </details>
-<blockquote expandable>Трафик несёт один шлюз, второй ждёт в резерве.<br>Перестал отвечать активный, а резерв жив — бот переключит трафик на резерв и останется на нём.<br>Вернуть — словом «переключить» у резерва</blockquote>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:open::">👥 Кому доступен</tg-button><tg-button type="callback_data" data="set:rt_params:open::">⚙️ Параметры</tg-button></tg-button-row>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
@@ -1132,7 +1127,6 @@
 <tr><td>👤 Петя</td><td align="right">☑️ нет · <tg-button type="callback_data" style="link" data="set:rt_users:do:5:on">разрешить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:do:all:on">✅ Разрешить всем</tg-button></tg-button-row>
-<blockquote expandable>Разрешённым РФ-доступ включается на всех их устройствах; выключить его у себя они могут сами</blockquote>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -1148,7 +1142,6 @@
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:do:all:on">✅ Разрешить всем</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:do:all:off">☑️ Запретить всем</tg-button></tg-button-row>
-<blockquote expandable>Разрешённым РФ-доступ включается на всех их устройствах; выключить его у себя они могут сами</blockquote>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ Боря: РФ-доступ разрешён
 
@@ -1167,7 +1160,6 @@
 <tr><td>👤 Петя</td><td align="right">✅ разрешён · <tg-button type="callback_data" style="link" data="set:rt_users:do:5:off">запретить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:do:all:off">☑️ Запретить всем</tg-button></tg-button-row>
-<blockquote expandable>Разрешённым РФ-доступ включается на всех их устройствах; выключить его у себя они могут сами</blockquote>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ РФ-доступ разрешён всем
 
@@ -1182,7 +1174,6 @@
 <tr><td>👤 Петя</td><td align="right">☑️ нет · <tg-button type="callback_data" style="link" data="set:rt_users:do:5:on">разрешить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:do:all:on">✅ Разрешить всем</tg-button></tg-button-row>
-<blockquote expandable>Разрешённым РФ-доступ включается на всех их устройствах; выключить его у себя они могут сами</blockquote>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ РФ-доступ запрещён всем
 
@@ -1192,7 +1183,6 @@
 <p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Кому доступен РФ-доступ</b></p>
 <p>Профилей пока нет</p>
 <tg-button-row><tg-button type="callback_data" style="primary" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
-<blockquote expandable>Разрешённым РФ-доступ включается на всех их устройствах; выключить его у себя они могут сами</blockquote>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -1935,7 +1925,6 @@
 </table>
 <p>🔗 Связь подсетей появится, когда VPN за шлюзом будет включён хотя бы у двух шлюзов</p>
 </details>
-<blockquote expandable>Трафик несёт один шлюз, второй ждёт в резерве.<br>Перестал отвечать активный, а резерв жив — бот переключит трафик на резерв и останется на нём.<br>Вернуть — словом «переключить» у резерва</blockquote>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:open::">👥 Кому доступен</tg-button><tg-button type="callback_data" data="set:rt_params:open::">⚙️ Параметры</tg-button></tg-button-row>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
 ~ Трафик идёт через Pi4

@@ -56,11 +56,6 @@ PEERS_SHOWN: Final = 6                       # адресов шлюза на в
 PEERS_OFF: Final = "🔗 Связь подсетей недоступна: нет адресов в туннеле — см. карточку шлюза"
 PEERS_FEW: Final = "🔗 Связь подсетей появится, когда VPN за шлюзом будет включён хотя бы у двух шлюзов"
 
-NOTE_AUTO: Final = ("Трафик несёт один шлюз, второй ждёт в резерве.\n"
-                    "Перестал отвечать активный, а резерв жив — бот переключит трафик на резерв и останется на нём.\n"
-                    "Вернуть — словом «переключить» у резерва")
-NOTE_HAND: Final = "Трафик несёт один шлюз, второй ждёт в резерве.\nПереключить вручную — словом «переключить» у резерва"
-
 DEPLOY: Final = "🚀 Развернуть"
 RESTART: Final = "🔁 Перезапустить сейчас"
 ENABLE: Final = "✅ Включить"
@@ -141,17 +136,13 @@ def more(n: int) -> str:
     return f"и ещё {n}"
 
 
-def note(auto: bool) -> str:
-    return rich.quote(*(NOTE_AUTO if auto else NOTE_HAND).split("\n"), more=True)
-
-
 def page(steps: Sequence[Step], *blocks: str) -> str:
     """Экран: путь (последний шаг — сам корень) и блоки по порядку; пустые пропускаются."""
     return rich.path(*steps) + "".join(blocks)
 
 
 __all__ = ["ABOUT", "ASLEEP", "ASLEEP_HINT", "AUTO", "AUTO_OFF", "CLOSING", "CODE", "DEPLOY", "DEPLOYING", "DEPLOY_HINT",
-           "ENABLE", "Fn", "JOIN", "LINKING", "LISTS_AND_PEERS", "NOTE_AUTO", "NOTE_HAND", "NOT_DEPLOYED",
+           "ENABLE", "Fn", "JOIN", "LINKING", "LISTS_AND_PEERS", "NOT_DEPLOYED",
            "NO_GATEWAY", "NO_SLOTS", "OFF", "OTHER_LINE", "OTHER_LINES", "PEERS_FEW", "PEERS_OFF", "PEERS_SHOWN", "RESTART",
            "RF", "RF_SAID", "SPARE", "SWITCHED", "State", "UNKNOWN", "WORKING", "alone", "broken", "head", "lists_title",
-           "lists_value", "more", "new_join", "note", "page", "peer_label", "standing", "twins", "verb"]
+           "lists_value", "more", "new_join", "page", "peer_label", "standing", "twins", "verb"]

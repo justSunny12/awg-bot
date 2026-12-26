@@ -228,4 +228,4 @@ __all__ = ["APPLYING", "BUSY", "CHECK_POWER", "DISK", "EARLY", "FAILED", "GOING"
            "NOTES", "NOT_MEASURED", "POWER", "POWER_OK", "RAM", "REFRESH", "REPAIR", "REPAIRED", "REPLACE_DISK",
            "SMART_FAIL", "SMART_OK", "TITLE", "UNANSWERED", "UNSURE", "ask", "disk_free",
            "failed_why", "foot", "head", "lines", "module", "not_repaired", "note", "power_bad", "power_was",
-           "problems", "ram_free", "throttle"]
+           "problems", "ram_free"]

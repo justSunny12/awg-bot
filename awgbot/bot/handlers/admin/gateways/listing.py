@@ -180,8 +180,6 @@ def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
     blocks.append(rich.facts(rows))
     if on and count:
         blocks.append(_lists(s, two, clock))
-    if on and two:
-        blocks.append(words.note(s.auto))
     blocks += [kb.deploy() if fn == "unprov" else "", kb.restart() if fn == "sleep" else "",
                kb.enable() if fn == "off" and count else ""]
     if fn in ("on", "off") and not count:

@@ -75,6 +75,8 @@ def server(state: str, *, tag: str, prev: str, reason: str = "", wait: str = "")
         return f"🟡 {_v(tag)}, вернётся {_TURNS[state]}"
     if state == "failed":
         return f"⚠️ не обновился, вернул {_v(prev)}{_why(reason)}"
+    if state == "kept":
+        return f"⚠️ не обновился, остался на {_v(prev)}{_why(reason)}"
     if state == "rfailed":
         return f"⚠️ не вернулся на {_v(prev)}{_why(reason)}"
     if state == "old":

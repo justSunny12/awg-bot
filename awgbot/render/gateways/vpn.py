@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from typing import Final, Mapping
+from typing import Final
 
 from awgbot.render.gateways import checks
 from awgbot.render.gateways.terms import NETS_FIRST, NEVER, SMB, TURN_OFF, TURN_ON

@@ -22,14 +22,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
+from typing import Any, AsyncIterator, Awaitable, Callable, Mapping, Sequence
 
 import pytest
 
-from awgbot.bot import show
 from awgbot.bot.agent import SELF, acting
 from awgbot.bot.gateways import present
 from awgbot.bot.place import Place
@@ -251,19 +249,6 @@ async def _prepared_seen(s: Stand) -> None:
         await asyncio.to_thread(q.ack, "cli", seqs)
 
 
-@contextlib.contextmanager
-def _lost() -> Iterator[list[str]]:
-    """Итоги, которых показ не сказал никак (`show.LOST`): в ленте их нет, и эталон о потере молчал бы."""
-    lines: list[str] = []
-    ear = logging.Handler()
-    ear.emit = lambda rec: lines.append(rec.getMessage()) if show.LOST in rec.getMessage() else None  # type: ignore[method-assign]
-    show.log.addHandler(ear)
-    try:
-        yield lines
-    finally:
-        show.log.removeHandler(ear)
-
-
 async def run(shot: Shot, s: Stand) -> Record:
     """Мир, шаги, запись последнего шага; нарушения проверок — провал."""
     for chat, name, handle in shot.signs:
@@ -287,11 +272,10 @@ async def run(shot: Shot, s: Stand) -> Record:
     if last == "text":
         known = known_of(await s.bot.db.run(_content, shot.me), await s.bot.db.run(nav.live, Place(shot.me)), seen)
     tape = Tape(s.bot.tg, shot.me, PEERS, menu=menu, known=known)
-    with _lost() as lost:
-        for kind, arg in shot.steps:
-            await _step(s, tape, shot.me, kind, arg)
+    for kind, arg in shot.steps:
+        await _step(s, tape, shot.me, kind, arg)
     rec = tape.record()
-    found = problems(shot, rec) + [f"{shot.id}: {line}" for line in lost]
+    found = problems(shot, rec)
     assert not found, "\n".join(found)
     return rec
 

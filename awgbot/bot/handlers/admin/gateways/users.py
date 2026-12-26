@@ -87,12 +87,12 @@ def _parts(s: Seen, gateways: bool, page: int) -> screens.Parts:
     if not s.on:
         return terms.page(steps, words.TITLE, (), lead=words.OFF_LINE), under
     if not s.rows:
-        return terms.page(steps, words.TITLE, (), words.NOTE, lead=words.NOBODY, tail=keys.add()), under
+        return terms.page(steps, words.TITLE, (), lead=words.NOBODY, tail=keys.add()), under
     chunk, cur, total = paging.cut(s.rows, page, paging.ROWS, paging.ROWS)
     rows = [(words.cell(r.name), words.state(r.allowed, keys.verb(r.profile, r.allowed))) for r in chunk]
     allowed = sum(r.allowed for r in s.rows)
     tail = keys.turns(cur, total) + keys.every(allowed < len(s.rows), allowed > 0)
-    return terms.page(steps, words.TITLE, rows, words.NOTE, lead=words.YOU if s.you else "", tail=tail), under
+    return terms.page(steps, words.TITLE, rows, lead=words.YOU if s.you else "", tail=tail), under
 
 
 section.declare(section.Section(kb.USERS, keys.KIND, _seen, _parts, page=kb.USERS))
