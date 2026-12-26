@@ -74,12 +74,13 @@ async def run(cb: CallbackQuery, db: Db, host: tuple[str, int], data: Mapping[st
     elif note.message is None or not (await tg.edit(bot, place.chat, note.message, text, hide_only(), pace=pace)).done:
         await tg.persist(bot, place, text, hide_only(), pace=pace)
     if answers.latest(cb):
-        await _calm(_again(cb, db, host, data, extra, new=new))
+        await _calm(again(cb, db, host, data, extra, new=new))
     return got
 
 
-async def _again(cb: CallbackQuery, db: Db, host: tuple[str, int], data: Mapping[str, Any], extra: Mapping[str, Any], *,
-                 new: bool) -> None:
+async def again(cb: CallbackQuery, db: Db, host: tuple[str, int], data: Mapping[str, Any], extra: Mapping[str, Any], *,
+                new: bool = False) -> None:
+    """Экран под сообщением хода — перечитанным на своём месте, если человек за это время не ушёл с него."""
     bot, place, _ = show.origin(cb)
     live = await db.run(nav.live, place) if new else None
     if new and live is None:
@@ -93,4 +94,4 @@ async def _again(cb: CallbackQuery, db: Db, host: tuple[str, int], data: Mapping
         await body.edit(bot, place.chat, live, *parts)
 
 
-__all__ = ["run"]
+__all__ = ["again", "run"]

@@ -27,12 +27,13 @@ from awgbot.agent.notify.eventq.model import Event
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import Join, JoinKind
-from awgbot.bot import errors, live, outcome, reads, show
+from awgbot.bot import errors, live, ongoing, outcome, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.events import compose
 from awgbot.bot.events.compose import Note
 from awgbot.bot.keyboards.gateways import joining as kb
 from awgbot.bot.store import Db
+from awgbot.bot.tg import answers
 from awgbot.bot.tg import pace as tg_pace
 from awgbot.bot.tg import send as tg
 from awgbot.common.clock import show_zone
@@ -165,6 +166,8 @@ async def issue(cb: CallbackQuery, db: Db, link: Link, state: FSMContext, data: 
         await live.bind(db, key(join.slot, join.id), place.chat, mid, at=(now or datetime.now(timezone.utc)).isoformat())
     else:                                                   # сообщения нет вовсе: ожидание не должно достаться чужой заявке
         live.cancel(db, place.chat, PREFIX)
+    if answers.latest(cb):                                  # список нарисован до выдачи: заявки в нём ещё нет
+        await ongoing.again(cb, db, host, data, {"state": state})
 
 
 @dataclass(frozen=True)
