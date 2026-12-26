@@ -57,6 +57,7 @@ from typing import IO, TYPE_CHECKING, Any, Awaitable, Callable, Final, TypeVar
 from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.slots import api as slots_api
+from awgbot.bot import zone
 from awgbot.bot.agent import SELF, Link, acting
 from awgbot.bot.store import Db, Refused, meta, open_store, where
 from awgbot.common import timeouts, version
@@ -125,24 +126,6 @@ async def _start(link: Link) -> str:
         return await link.start()
     except SystemExit:
         return ""
-
-
-async def _zone(settings: Any, db: Db, *, strict: bool = False) -> bool:
-    """Пояс показа от агента — в хранилище; `True` — сменился. Агент не ответил — остаётся последний известный;
-    `strict` — исключение наверх (циклу очереди: номер сигнала не поднимается, сигнал придёт снова)."""
-    try:
-        with acting(SELF):
-            got = await settings.zone()
-    except Exception as e:                                       # noqa: BLE001 — показ по последнему известному
-        if strict:
-            log.warning("пояс показа не получен от агента (%s) — сигнал придёт снова", _why(e))
-            raise
-        log.warning("пояс показа не получен от агента (%s) — показ по последнему известному", _why(e))
-        return False
-    if await db.run(meta.zone) == got.name:
-        return False
-    await db.run(meta.set_zone, got.name)
-    return True
 
 
 async def _gateways(slots: Any, db: Db) -> bool:
@@ -360,7 +343,7 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
             return 1
         settings = link.of(settings_api.Api, "settings")
         slots = link.of(slots_api.Api, "slots")
-        await _or_halt(_zone(settings, db), halt)
+        await _or_halt(zone.pull(settings, db), halt)
         await _or_halt(_gateways(slots, db), halt)
         gate: Any = None
         queue: events_loop.Loop | None = None
@@ -381,14 +364,15 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
             for daily in _ticks(bot, db, link, panel):
                 aside(ticks.run(daily, zone=lambda: msgs.zone(db), now=msgs.utc_now))
             queue = events_loop.Loop(link, bot, db, pace=tg_pace.of(bot), forget=gate.forget,
-                                     rezone=lambda: _zone(settings, db, strict=True), username=_last_name(port),
+                                     rezone=lambda: zone.renew(settings, db, gate.forget, strict=True),
+                                     username=_last_name(port),
                                      now=msgs.utc_now, pause=pause, settle_s=step_s / 2)
             aside(queue.run())
         own = bot.id if bot is not None else None
 
         async def rezone() -> None:
-            zoned = await _zone(settings, db)
-            if (await _gateways(slots, db) or zoned) and gate is not None:
+            zoned = await zone.pull(settings, db)
+            if (await _gateways(slots, db) or (zoned is not None and zoned[1])) and gate is not None:
                 gate.forget(None)                                # пояс или шлюзы сменились: вход перечитает их
 
         async def renewed() -> None:

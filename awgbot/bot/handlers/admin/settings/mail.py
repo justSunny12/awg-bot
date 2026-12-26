@@ -79,7 +79,7 @@ def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
     return terms.page(sections.path(), terms.MAIL, rows, words.NOTE, tail=kb.actions()), common.under(gateways)
 
 
-def _address_ask(s: Seen) -> section.Blocks:
+def _address_ask(s: Seen, _clock: Clock) -> section.Blocks:
     return (*terms.ask(words.ADDRESS_ASK, terms.code(s.where.address), words.ADDRESS_HINT), kb.self_box())
 
 
@@ -88,9 +88,9 @@ section.declare(section.Section(
     toggles=(section.Toggle(RESUME_ON, words.RESUME, words.RESUME_SAID),),
     fields=(section.word(RESUME_ADDRESS, words.ADDRESS, words.ADDRESS_LONG, _address_ask, {ADDRESS: words.NOT_MAIL}),),
     picks=(section.Pick(MAIL_POLL_S, words.POLL, frozenset(str(n) for n in kb.POLLS), words.poll_said,
-                        layer=lambda s: (*words.poll_ask(s.v.num(MAIL_POLL_S)), kb.polls())),
+                        layer=lambda s, _clock: (*words.poll_ask(s.v.num(MAIL_POLL_S)), kb.polls())),
            section.Pick(CODE_LEN, words.CODE, frozenset(str(n) for n in kb.CODES), words.code_said,
-                        layer=lambda s: (*words.code_ask(s.v.num(CODE_LEN)), kb.codes())))))
+                        layer=lambda s, _clock: (*words.code_ask(s.v.num(CODE_LEN)), kb.codes())))))
 
 
 # ── свои нажатия ─────────────────────────────────────────────────────────────

@@ -94,7 +94,7 @@ async def on_pick(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db
         seen = await s.seen(link)
         await state.clear()
         host = section.draw(s, seen, gateways, data.get("clock"))
-        await show.over(cb, db, s.kind, 0, p.layer(seen), data, host, link=link, state=state)
+        await show.over(cb, db, s.kind, 0, section.layer(s, p, seen, data.get("clock")), data, host, link=link, state=state)
         await cb.answer()
         return
     before = str((await stored.read(link, p.setting)).text(p.setting))
@@ -105,7 +105,7 @@ async def on_pick(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db
         await _refused(cb, e, s, p.asks, p.refused, state, db, link, data)
         return
     if p.after is not None:
-        data.update(await p.after(data))
+        data.update(await p.after(dict(data, db=db, link=link)))
     await state.clear()
     toast = p.said(before, word)
     await outcome.done_here(cb, db, (s.kind, 0), data, toast=toast, mark=p.row, trace=toast, state=state, link=link)
@@ -119,7 +119,7 @@ async def on_edit(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db
         await errors.tell(cb, Toast.stale)
         return
     seen = await s.seen(link)
-    prompt = f.ask(seen)
+    prompt = section.prompt(s, f, seen, data.get("clock"))
     await state.clear()
     await state.set_state(SettingsInput.value)
     await dialog.opened(state, VALUE)
@@ -155,7 +155,7 @@ async def on_input(message: Message, state: FSMContext, db: Db, link: Link, **ct
         await again(said)
         return
     if f.after is not None:
-        ctx.update(await f.after(ctx))
+        ctx.update(await f.after(dict(ctx, db=db)))
     await state.clear()
     await show.back_to_context(message, db, memo, mark=marks or f.row, state=state, **ctx)
 

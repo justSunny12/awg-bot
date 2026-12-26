@@ -59,81 +59,6 @@
   [🚚 Поднять интерфейс | set:mig_prep:do:go:51820]
   [✏️ Свой порт | set:mig_prep:edit:port:] [⬅️ Отмена | set:srv:open::]
 
-### adm.set.svc — сервис
-> press set:svc:open::
-= edit #1
-🔧 <b>Сервис</b>
-Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей
-<blockquote expandable>Часовой пояс — Asia/Yekaterinburg (UTC+5), пояс сервера. Сменить: <code>sudo timedatectl set-timezone &lt;пояс&gt;</code> и «🔁 Перезапуск бота»</blockquote>
-  [🔁 Перезапуск AWG | set:svc:do:awg:] [🔁 Перезапуск бота | set:svc:do:bot:]
-  [⬅️ Назад | set:root:open::]
-~ (пустой ответ)
-
-### adm.set.svc.zone_conf — сервис: пояс задан ключом timezone и отличается от пояса сервера
-> press set:svc:open::
-= edit #1
-🔧 <b>Сервис</b>
-Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей
-<blockquote expandable>Часовой пояс — Europe/Moscow (UTC+3), задан ключом <code>timezone</code> в app.yaml; у сервера — Europe/London (UTC+1). Перейти на пояс сервера: убери ключ и перезапусти бота</blockquote>
-  [🔁 Перезапуск AWG | set:svc:do:awg:] [🔁 Перезапуск бота | set:svc:do:bot:]
-  [⬅️ Назад | set:root:open::]
-~ (пустой ответ)
-
-### adm.set.svc.zone_bad — сервис: ключ timezone не распознан — открытая строка ⚠️, пояс сервера
-> press set:svc:open::
-= edit #1
-🔧 <b>Сервис</b>
-Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей
-⚠️ Часовой пояс <code>Europe/Moskva</code> из app.yaml не распознан — взят пояс сервера Europe/London (UTC+1). Исправь ключ <code>timezone</code> и перезапусти бота
-  [🔁 Перезапуск AWG | set:svc:do:awg:] [🔁 Перезапуск бота | set:svc:do:bot:]
-  [⬅️ Назад | set:root:open::]
-~ (пустой ответ)
-
-### adm.set.svc.awg — перезапустить AWG?
-> press set:svc:do:awg:
-= edit #1
-🔁 Перезапустить AWG?
-Все соединения оборвутся на несколько секунд и поднимутся сами
-  [⬅️ Отмена | set:svc:open::] [🔁 Перезапустить | set:svc:do:awg!: | красная]
-~ (пустой ответ)
-
-### adm.set.svc.awg.yes — AWG перезапущен
-> press set:svc:do:awg!:
-~ Перезапускаю AWG…
-= edit #1
-✅ AWG перезапущен
-
-🔧 <b>Сервис</b>
-Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей
-<blockquote expandable>Часовой пояс — Asia/Yekaterinburg (UTC+5), пояс сервера. Сменить: <code>sudo timedatectl set-timezone &lt;пояс&gt;</code> и «🔁 Перезапуск бота»</blockquote>
-  [🔁 Перезапуск AWG | set:svc:do:awg:] [🔁 Перезапуск бота | set:svc:do:bot:]
-  [⬅️ Назад | set:root:open::]
-
-### adm.set.svc.bot — перезапустить бота?
-> press set:svc:do:bot:
-= edit #1
-🔁 Перезапустить бота?
-Вернётся через несколько секунд; сервер и соединения не трогаются
-  [⬅️ Отмена | set:svc:open::] [🔁 Перезапустить | set:svc:do:bot!: | красная]
-~ (пустой ответ)
-
-### adm.set.svc.bot.yes — бот перезапускается
-> press set:svc:do:bot!:
-~ Перезапускаю бота…
-= edit #1
-🔁 Бот перезапускается — вернётся через несколько секунд
-
-### adm.set.svc.mig — сервис: переезд настроен
-> press set:svc:open::
-= edit #1
-🔧 <b>Сервис</b>
-Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей
-<blockquote expandable>Часовой пояс — Asia/Yekaterinburg (UTC+5), пояс сервера. Сменить: <code>sudo timedatectl set-timezone &lt;пояс&gt;</code> и «🔁 Перезапуск бота»</blockquote>
-  [🔁 Перезапуск AWG | set:svc:do:awg:] [🔁 Перезапуск бота | set:svc:do:bot:]
-  [🚚 Начать переезд | set:mig:do:start:]
-  [⬅️ Назад | set:root:open::]
-~ (пустой ответ)
-
 ### adm.set.mig.start — начать переезд?
 > press set:mig:do:start:
 = edit #1
@@ -161,19 +86,6 @@
   [👥 Кто не переехал | set:mig:do:pending:]
   [✅ Завершить | set:mig:do:finish:] [↩️ Отменить | set:mig:do:cancel:]
   [⬅️ Назад | set:root:open::]
-
-### adm.set.svc.running — сервис: переезд идёт
-> press set:svc:open::
-= edit #1
-🔧 <b>Сервис</b>
-Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей
-🚚 Переезд идёт: переехали 1 из 2 профилей · 1 из 2 устройств · выдаются только новые конфигурации
-<blockquote expandable>Часовой пояс — Asia/Yekaterinburg (UTC+5), пояс сервера. Сменить: <code>sudo timedatectl set-timezone &lt;пояс&gt;</code> и «🔁 Перезапуск бота»</blockquote>
-  [🔁 Перезапуск AWG | set:svc:do:awg:] [🔁 Перезапуск бота | set:svc:do:bot:]
-  [👥 Кто не переехал | set:mig:do:pending:]
-  [✅ Завершить | set:mig:do:finish:] [↩️ Отменить | set:mig:do:cancel:]
-  [⬅️ Назад | set:root:open::]
-~ (пустой ответ)
 
 ### adm.set.mig.finish — завершить переезд?
 > press set:mig:do:finish:
@@ -277,18 +189,6 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 Ничего не изменилось: конфиг бота не тронут, старый интерфейс работает как прежде
   [⬅️ Назад | set:srv:open::]
 
-### adm.set.svc.awg.fail — AWG не перезапущен — первой строкой раздела
-> press set:svc:do:awg!:
-~ Перезапускаю AWG…
-= edit #1
-⚠️ AWG не перезапущен: awg-quick: интерфейс не поднялся
-
-🔧 <b>Сервис</b>
-Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей
-<blockquote expandable>Часовой пояс — Asia/Yekaterinburg (UTC+5), пояс сервера. Сменить: <code>sudo timedatectl set-timezone &lt;пояс&gt;</code> и «🔁 Перезапуск бота»</blockquote>
-  [🔁 Перезапуск AWG | set:svc:do:awg:] [🔁 Перезапуск бота | set:svc:do:bot:]
-  [⬅️ Назад | set:root:open::]
-
 ### adm.set.svc.keys — «🔧 Сервис» при шлюзе, умеющем смену каналом — «🔑 Ключи линка» последним рядом
 > press set:svc:open::
 = edit #1
@@ -318,17 +218,6 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 Прежние конфигурации будут отключены, статистика трафика объединится.
 ⚠️ NASPi ещё на прежнем аплинке: после завершения бот шлюза потеряет Telegram. Подтверди новый аплинк в чате бота шлюза, затем заверши переезд
   [⬅️ Отмена | set:svc:open::] [✅ Завершить | set:mig:do:finish!: | красная]
-~ (пустой ответ)
-
-### adm.set.svc.token — «🔧 Сервис», агент умеет и ключи, и токен — «🔑 Ключи линка» и «🤖 Токен бота» одним рядом
-> press set:svc:open::
-= edit #1
-🔧 <b>Сервис</b>
-Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей
-<blockquote expandable>Часовой пояс — Asia/Yekaterinburg (UTC+5), пояс сервера. Сменить: <code>sudo timedatectl set-timezone &lt;пояс&gt;</code> и «🔁 Перезапуск бота»</blockquote>
-  [🔁 Перезапуск AWG | set:svc:do:awg:] [🔁 Перезапуск бота | set:svc:do:bot:]
-  [🔑 Ключи линка | set:lk:do:pick:] [🤖 Токен шлюза | set:gtk:do:pick:]
-  [⬅️ Назад | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.list.migdrop.confirm — «🚚 Завершить переезд?» — 20 имён и «и ещё 5» ссылкой

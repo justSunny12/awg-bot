@@ -29,7 +29,7 @@ from aiogram.types import Message, Update
 from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.settings import api as settings_api
-from awgbot.bot import main as process, routers
+from awgbot.bot import main as process, routers, zone
 from awgbot.bot.agent import SELF, Link, acting
 from awgbot.bot.events import loop as events_loop
 from awgbot.bot.api import UiPort
@@ -167,11 +167,12 @@ async def connect(path: str, folder: Path, clock: FakeClock, *, token: str = TOK
     link = Link(ui, path=path, pause=PAUSE, ride=RIDE)
     try:
         role = await link.start()
-        await process._zone(link.of(settings_api.Api, "settings"), db)
+        await zone.pull(link.of(settings_api.Api, "settings"), db)
         gate = Gate(link, ui, db, home.show_main, now=clock.now)
         dp = routers.make_dispatcher(role, link=link, port=ui, db=db, gate=gate)
         queue = events_loop.Loop(link, bot, db, pace=Pace(sleep=_no_sleep), forget=gate.forget,
-                                 rezone=lambda: process._zone(link.of(settings_api.Api, "settings"), db, strict=True),
+                                 rezone=lambda: zone.renew(link.of(settings_api.Api, "settings"), db, gate.forget,
+                                                           strict=True),
                                  username=lambda: BOT_USERNAME, now=clock.now, sleep=_no_sleep)
     except BaseException:
         await link.close()

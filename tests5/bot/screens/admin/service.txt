@@ -41,3 +41,197 @@
 </table>
 <p>После завершения переезда эти устройства останутся без доступа, пока их не настроят заново</p>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.svc — сервис
+> press set:svc:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+</table>
+<p>Все даты и время в боте — по этому часовому поясу; расписания — тоже, с момента смены</p>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.svc.zone_conf — сервис: пояс задан ключом timezone и отличается от пояса сервера
+> press set:svc:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 (у сервера UTC+1) · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+</table>
+<p>Все даты и время в боте — по этому часовому поясу; расписания — тоже, с момента смены</p>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь; у сервера — Europe/London</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.svc.zone_bad — сервис: ключ timezone не распознан — открытая строка ⚠️, пояс сервера
+> press set:svc:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p>⚠️ Часовой пояс <code>Europe/Moskva</code> не распознан — взят пояс сервера</p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+</table>
+<p>Все даты и время в боте — по этому часовому поясу; расписания — тоже, с момента смены</p>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.svc.mig — сервис: переезд настроен
+> press set:svc:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+</table>
+<p>Все даты и время в боте — по этому часовому поясу; расписания — тоже, с момента смены</p>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:mig:do:start:">🚚 Начать переезд</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.svc.running — сервис: переезд идёт
+> press set:svc:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+<tr><td>🚚 Переезд</td><td align="right">1 из 2 профилей · 1 из 2 устройств · <tg-button type="callback_data" style="link" data="set:mig:do:pending:">кто не переехал</tg-button></td></tr>
+</table>
+<p>Все даты и время в боте — по этому часовому поясу; расписания — тоже, с момента смены</p>
+<p>🚚 Пока идёт переезд, выдаются только новые конфигурации</p>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:mig:do:finish:">✅ Завершить переезд</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:mig:do:cancel:">↩️ Отменить переезд</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.svc.awg — перезапустить AWG?
+> press set:svc:do:awg:
+= edit #1
+══ над слоем: Главная › Настройки › Сервис
+<p>🔁 <b>Перезапустить AWG?</b></p>
+<p>Все соединения оборвутся на несколько секунд и поднимутся сами</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:svc:do:awg!:">🔁 Перезапустить</tg-button><tg-button type="callback_data" data="x:set_svc:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.svc.awg.yes — AWG перезапущен
+> press set:svc:do:awg!:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+</table>
+<p>Все даты и время в боте — по этому часовому поясу; расписания — тоже, с момента смены</p>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ AWG перезапущен
+
+### adm.set.svc.awg.fail — AWG не перезапущен — первой строкой раздела
+> press set:svc:do:awg!:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+</table>
+<p>Все даты и время в боте — по этому часовому поясу; расписания — тоже, с момента смены</p>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~! AWG не перезапущен: awg-quick: интерфейс не поднялся
+
+### adm.set.svc.bot — перезапустить бота?
+> press set:svc:do:bot:
+= edit #1
+══ над слоем: Главная › Настройки › Сервис
+<p>🔁 <b>Перезапустить бота?</b></p>
+<p>Вернётся через несколько секунд; сервер и соединения не трогаются</p>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot!:">🔁 Перезапустить</tg-button><tg-button type="callback_data" data="x:set_svc:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.svc.bot.yes — бот перезапускается
+> press set:svc:do:bot!:
+= edit #1
+🔁 Бот перезапускается — вернётся через несколько секунд
+~ (пустой ответ)
+
+### adm.set.svc.zone — сервис: выбор часового пояса
+> press set:svc:pick:app.timezone:
+= edit #1
+══ над слоем: Главная › Настройки › Сервис
+<p>🕒 <b>Часовой пояс</b> · сейчас UTC+5</p>
+<tg-button-row><tg-button type="callback_data" data="set:svc:pick:app.timezone:UTC+2">+2</tg-button><tg-button type="callback_data" data="set:svc:pick:app.timezone:UTC+3">+3</tg-button><tg-button type="callback_data" data="set:svc:pick:app.timezone:UTC+4">+4</tg-button><tg-button type="callback_data" data="set:svc:pick:app.timezone:UTC+5">+5</tg-button><tg-button type="callback_data" data="set:svc:pick:app.timezone:UTC+6">+6</tg-button><tg-button type="callback_data" data="set:svc:pick:app.timezone:UTC+7">+7</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:pick:app.timezone:none">Как у сервера</tg-button><tg-button type="callback_data" data="set:svc:edit:app.timezone:">✏️ Другой</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:set_svc:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.svc.zone.done — сервис: пояс выбран касанием — экран уже в нём
+> press set:svc:pick:app.timezone:UTC+3
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 10:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+3 (у сервера UTC+5) · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+</table>
+<p>Все даты и время в боте — по этому часовому поясу; расписания — тоже, с момента смены</p>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — UTC+3, задан здесь; у сервера — Asia/Yekaterinburg</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ Часовой пояс: как у сервера → UTC+3
+
+### adm.set.svc.zone.edit — сервис: свой часовой пояс — приглашение
+> press set:svc:edit:app.timezone:
+= edit #1
+══ над слоем: Главная › Настройки › Сервис
+<p>✏️ <b>Часовой пояс</b> · сейчас UTC+5</p>
+<p>Пришли сдвиг или имя пояса, например <code>+3</code> или <code>Europe/Berlin</code></p>
+<tg-button-row><tg-button type="callback_data" data="x:set_svc:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.svc.zone.edit.done — сервис: свой сдвиг без «UTC» — записан словом ключа
+> text «4»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right"><mark>UTC+4 (у сервера UTC+5) · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></mark></td></tr>
+</table>
+<p>Все даты и время в боте — по этому часовому поясу; расписания — тоже, с момента смены</p>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — UTC+4, задан здесь; у сервера — Asia/Yekaterinburg</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.svc.zone.edit.bad — сервис: такого пояса нет — переспрос
+> text «Mars/Base»
+- delete #2
+= edit #1
+══ над слоем: Главная › Настройки › Сервис
+<p>⚠️ Такого пояса нет — нужен сдвиг, например +3, или имя вида Europe/Berlin</p>
+<p>✏️ <b>Часовой пояс</b> · сейчас UTC+5</p>
+<p>Пришли сдвиг или имя пояса, например <code>+3</code> или <code>Europe/Berlin</code></p>
+<tg-button-row><tg-button type="callback_data" data="x:set_svc:0">✖️ Отмена</tg-button></tg-button-row>

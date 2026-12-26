@@ -12,8 +12,8 @@
 admin set:backup
 admin set:email
 admin set:fw
+admin set:mig
 admin set:mig_prep
-admin set:svc
 admin set:upd
 admin upd:install
 

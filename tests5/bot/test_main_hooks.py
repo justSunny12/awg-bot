@@ -20,6 +20,7 @@ from aiogram import Bot, Dispatcher
 from awgbot.agent.access.model import Who
 from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.bot import main as bot_main
+from awgbot.bot import zone as bot_zone
 from awgbot.bot.place import Place
 from awgbot.bot.store import meta, open_store
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
@@ -107,9 +108,9 @@ async def test_the_zone_for_the_loop_raises_and_elsewhere_keeps_the_last_known(t
             raise ConnectionError("DUMMY")
     db = open_store(tmp_path)
     try:
-        assert await bot_main._zone(Settings(), db) is False
+        assert await bot_zone.pull(Settings(), db) is None
         with pytest.raises(ConnectionError):
-            await bot_main._zone(Settings(), db, strict=True)
+            await bot_zone.pull(Settings(), db, strict=True)
     finally:
         db.close()
 

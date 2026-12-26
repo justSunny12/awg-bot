@@ -19,6 +19,7 @@ from awgbot.bot.handlers.admin.settings import (
     mail,
     move_lists,
     resolver,
+    service,
     values,
 )
 from awgbot.bot.middleware import ADMIN
@@ -34,6 +35,7 @@ def make_router() -> Router:
             mail,
             backup_phrase,
             move_lists,
+            service,
     ):
         router.include_router(part.make_router())
     return router

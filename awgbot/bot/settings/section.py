@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Final
+from typing import Any, Final, TypeVar
 
 from awgbot.agent.settings.model import LONG, UNWRITABLE, Setting
 from awgbot.bot import screens
@@ -26,6 +26,7 @@ from awgbot.render.clock import Clock
 from awgbot.render.settings import terms
 
 Blocks = tuple[str, ...]
+T = TypeVar("T")
 
 
 class Bad(ValueError):
@@ -38,7 +39,8 @@ class Shut(Bad):
 
 # отказы записи словами: код `why` → слова, а где словам нужны данные отказа — разбор самого отказа (`None` — своих нет)
 Refused = Mapping[str, str] | Callable[[RemoteError], str | None]
-# что изменилось для показа вместе с записью (пояс): дополнение к данным обновления, с которым рисуется экран
+# что изменилось для показа вместе с записью (пояс): по данным обновления (с `db` и `link`) — дополнение к ним, с которым
+# рисуется экран
 After = Callable[[Mapping[str, Any]], Awaitable[Mapping[str, Any]]]
 Marks = str | tuple[str, ...] | None
 
@@ -63,7 +65,7 @@ class Field:
     подписи строк, которые подсветить вместо `row`. `refused` — отказы владельца ключа словами."""
     setting: Setting[Any]
     row: str
-    ask: Callable[[Any], Blocks]
+    ask: Callable[..., Blocks]
     parse: Callable[[str], Any]
     put: Callable[[Link, Any], Awaitable[Marks]]
     refused: Refused = field(default_factory=dict)
@@ -79,7 +81,7 @@ class Pick:
     row: str
     words: frozenset[str]
     said: Callable[[str, str], str]
-    layer: Callable[[Any], Blocks] | None = None
+    layer: Callable[..., Blocks] | None = None
     asks: Mapping[str, Callable[[], Blocks]] = field(default_factory=dict)
     refused: Refused = field(default_factory=dict)
     after: After | None = None
@@ -89,7 +91,8 @@ class Pick:
 class Section:
     """`sec` — раздел в данных кнопок, `kind` — вид реестра экранов; `seen` — чтения раздела, `parts` — экран по
     прочитанному и признаку «шлюзы есть», а у раздела с давностью (`dated`) — ещё и по часам показа события: «сколько
-    назад» считается от момента нажатия, а не от часов процесса."""
+    назад» считается от момента нажатия, а не от часов процесса. Слой выбора и приглашение такого раздела часы получают
+    тоже: метка пояса в них — та же, что на экране."""
     sec: str
     kind: str
     seen: Callable[[Link], Awaitable[Any]]
@@ -100,12 +103,27 @@ class Section:
     dated: bool = False
 
 
+def _dated(s: Section, fn: Callable[..., T], clock: Clock | None, *args: Any) -> T:
+    if not s.dated:
+        return fn(*args)
+    assert clock is not None
+    return fn(*args, clock)
+
+
 def draw(s: Section, seen: Any, gateways: bool, clock: Clock | None) -> screens.Parts:
     """Экран раздела по прочитанному; часы — из данных обновления (их кладёт вход)."""
-    if not s.dated:
-        return s.parts(seen, gateways)
-    assert clock is not None
-    return s.parts(seen, gateways, clock)
+    return _dated(s, s.parts, clock, seen, gateways)
+
+
+def layer(s: Section, p: Pick, seen: Any, clock: Clock | None) -> Blocks:
+    """Слой выбора по прочитанному (и часам — у раздела с давностью)."""
+    assert p.layer is not None
+    return _dated(s, p.layer, clock, seen)
+
+
+def prompt(s: Section, f: Field, seen: Any, clock: Clock | None) -> Blocks:
+    """Приглашение к вводу по прочитанному (и часам — у раздела с давностью)."""
+    return _dated(s, f.ask, clock, seen)
 
 
 _SECTIONS: Final[dict[str, Section]] = {}
@@ -201,7 +219,7 @@ def hour(s: Setting[int], row: str, title: str, now: Callable[[Any], int]) -> Fi
     return Field(s, row, lambda seen: terms.ask_hour(title, now(seen)), parse, _put(s))
 
 
-def word(s: Setting[str], row: str, what: str, ask: Callable[[Any], Blocks], refused: Mapping[str, str]) -> Field:
+def word(s: Setting[str], row: str, what: str, ask: Callable[..., Blocks], refused: Mapping[str, str]) -> Field:
     """Слово не длиннее предела объявления; `what` — чем его называет переспрос о длине. Форму проверяет владелец
     ключа."""
     most = s.limits.max
@@ -219,4 +237,4 @@ def word(s: Setting[str], row: str, what: str, ask: Callable[[Any], Blocks], ref
 
 
 __all__ = ["After", "Bad", "Blocks", "Field", "Marks", "Pick", "Refused", "Section", "Shut", "Toggle", "declare", "draw",
-           "entry", "hour", "known", "number", "of", "pick", "refusal", "stored", "toggle", "word"]
+           "entry", "hour", "known", "layer", "number", "of", "pick", "prompt", "refusal", "stored", "toggle", "word"]

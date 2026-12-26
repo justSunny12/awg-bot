@@ -138,7 +138,7 @@ def _no_mailbox() -> section.Blocks:
 section.declare(section.Section(
     SEC, sections.kind(SEC), _seen, _parts, dated=True,
     toggles=(section.Toggle(ENABLED, words.AUTO, said=words.AUTO_SAID),),
-    fields=(section.Field(DAY, words.WHEN, lambda s: terms.ask(words.WHEN_ASK, words.when(s.v.num(DAY), s.v.num(HOUR)),
-                                                               words.WHEN_HINT), _when, _put_when),),
+    fields=(section.Field(DAY, words.WHEN, lambda s, _clock: terms.ask(words.WHEN_ASK, words.when(s.v.num(DAY), s.v.num(HOUR)),
+                                                                       words.WHEN_HINT), _when, _put_when),),
     picks=(section.Pick(CHANNEL, words.WHERE, CHANNELS, lambda _was, now: words.channel_said(now),
                         asks={NO_MAILBOX: _no_mailbox}),)))

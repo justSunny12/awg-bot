@@ -7,6 +7,9 @@
 кнопок и шлёт главную роли новым сообщением в тот же чат. Сообщения уже нет — правка молча пропускается, главная
 приходит всё равно: остаться без меню человек не должен. Правка — одна попытка: любой отказ (и пауза 429) её
 пропускает, главная не ждёт. Главная читается от имени человека этого чата.
+
+Приказ перезапуска отказан — обещание снимается (`withdraw`): иначе следующий возврат агента, по любой причине,
+объявил бы перезапуск, которого не было.
 """
 from __future__ import annotations
 
@@ -33,6 +36,11 @@ async def promise(db: Db, chat: int, message: int) -> None:
     await db.run(meta.set_restart, chat, message)
 
 
+async def withdraw(db: Db) -> None:
+    """Снять обещание: перезапуска не будет."""
+    await db.run(meta.pop_restart)
+
+
 async def fulfil(bot: Bot, db: Db, panel: Panel, *, pace: tg_pace.Pace | None = None) -> int | None:
     """Исполнить обещание, если оно есть; ответ — чат, где исполнено (None — обещания не было)."""
     held = await db.run(meta.pop_restart)
@@ -50,4 +58,4 @@ async def fulfil(bot: Bot, db: Db, panel: Panel, *, pace: tg_pace.Pace | None = 
     return chat
 
 
-__all__ = ["Panel", "fulfil", "promise"]
+__all__ = ["Panel", "fulfil", "promise", "withdraw"]

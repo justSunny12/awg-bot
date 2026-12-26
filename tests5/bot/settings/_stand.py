@@ -19,15 +19,15 @@ from awgbot.agent.firewall import api as firewall_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import AwgModule
 from awgbot.agent.migration import api as migration_api
-from awgbot.agent.migration.model import FinishPlan, Generation, MigrationState
+from awgbot.agent.migration.model import FinishPlan, Generation, MigrationState, Progress, StartPlan
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.notify.mail.model import Box, CheckMark, ResumeWhere
 from awgbot.agent.peers import api as peers_api
-from awgbot.agent.peers.model import Iface
+from awgbot.agent.peers.model import Alive, Iface
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.resolver.model import Users
 from awgbot.agent.settings import api as settings_api
-from awgbot.agent.settings.model import Value
+from awgbot.agent.settings.model import Value, Zone
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Rules
@@ -53,8 +53,46 @@ MAILBOX = Box(login="admin@example.org", imap_host="imap.example.org", imap_port
 MAIN = Iface(name="awg0", role="main", subnet="10.8.1.0/24", port=43125, declared=None)
 COPIES = BackupsState(encryption=True, channel="telegram", has_slots=False, last_month="", slots=[], busy=None,
                       event_at=None)
-MIGRATION = ("state", "generation", "members", "orphans", "finish_plan")
 NO_PLAN = FinishPlan(pairs=0, dropped=[], twinless=[], stay=[])
+PLAN = StartPlan(profiles=2, devices=3, gateways=0, create=3)
+HOST_ZONE = Zone(name="Etc/UTC", source="host", host="Etc/UTC")
+NOT_MOVING = Progress(0, 0, 0, 0, 0, 0, 0, True)
+MEASURED = Alive(ok=True, at="2026-11-01T11:58:00+00:00", down_since=None)
+# модуль → договор и операции, которые экраны раздела зовут; операция не отвечена — её отвечает тест
+SERVED: dict[str, tuple[type, tuple[str, ...]]] = {
+    "settings": (settings_api.Api, ("get", "set", "zone")),
+    "resolver": (resolver_api.Api, ("users", "decision_put")),
+    "migration": (migration_api.Api, ("state", "generation", "progress", "members", "orphans", "start_plan", "finish_plan",
+                                      "prepare")),
+    "devices": (devices_api.Api, ("all",)),
+    "users": (users_api.Api, ("list",)),
+    "peers": (peers_api.Api, ("ifaces_strict", "alive", "alive_refresh", "restart")),
+    "slots": (slots_api.Api, ("list", "channel", "rekey_slots")),
+    "health": (health_api.Api, ("awg_module",)),
+    "traffic": (traffic_api.Api, ("bonus", "poll_now")),
+    "subscription": (subscription_api.Api, ("rules",)),
+    "updates": (updates_api.Api, ("installed", "state", "restart")),
+    "firewall": (firewall_api.Api, ("filter",)),
+    "notify.mail": (mail_api.Api, ("box", "last_check", "resume_where", "check", "send_test", "forget")),
+    "backups": (backups_api.Api, ("state", "phrase_set")),
+}
+# чем отвечает операция, пока тест не сказал иного
+ANSWERS: dict[str, dict[str, Any]] = {
+    "settings": {"zone": HOST_ZONE},
+    "resolver": {"users": PUBLIC, "decision_put": None},
+    "migration": {"state": MigrationState(stage="off"), "generation": Generation(applied=1, target=1, pending=False),
+                  "progress": NOT_MOVING, "members": [], "orphans": [], "start_plan": PLAN, "finish_plan": NO_PLAN},
+    "devices": {"all": []},
+    "users": {"list": Page(items=())},
+    "peers": {"ifaces_strict": [MAIN], "alive": MEASURED, "alive_refresh": MEASURED, "restart": None},
+    "slots": {"rekey_slots": []},
+    "health": {"awg_module": AwgModule("3.1", "s")},
+    "traffic": {"bonus": Bonus("gb", gb=100), "poll_now": None},
+    "subscription": {"rules": Rules(pause_month_days=2, pause_total_days=28, grace_days=14)},
+    "updates": {"restart": None},
+    "notify.mail": {"box": MAILBOX, "last_check": CheckMark("none", None, ""), "resume_where": ResumeWhere(False, "")},
+    "backups": {"state": COPIES, "phrase_set": None},
+}
 
 
 def narrow(api: type, *names: str) -> type:
@@ -97,31 +135,10 @@ class Held:
 @contextlib.asynccontextmanager
 async def stand(sockdir: str, **stored: str) -> AsyncIterator[Held]:
     async with entry(sockdir) as s:
-        make = s.agent.module
-        mods = {
-            "settings": make("settings", narrow(settings_api.Api, "get", "set")),
-            "resolver": make("resolver", narrow(resolver_api.Api, "users", "decision_put")).answer("users", PUBLIC).answer(
-                "decision_put"),
-            "migration": make("migration", narrow(migration_api.Api, *MIGRATION)).answer(
-                "state", MigrationState(stage="off")).answer("generation", Generation(applied=1, target=1, pending=False)),
-            "devices": make("devices", narrow(devices_api.Api, "all")).answer("all", []),
-            "users": make("users", narrow(users_api.Api, "list")).answer("list", Page(items=())),
-            "peers": make("peers", narrow(peers_api.Api, "ifaces_strict")).answer("ifaces_strict", [MAIN]),
-            "health": make("health", narrow(health_api.Api, "awg_module")).answer("awg_module", AwgModule("3.1", "s")),
-            "traffic": make("traffic", narrow(traffic_api.Api, "bonus", "poll_now")).answer("bonus", Bonus("gb", gb=100)
-                                                                               ).answer("poll_now"),
-            "subscription": make("subscription", narrow(subscription_api.Api, "rules")).answer(
-                "rules", Rules(pause_month_days=2, pause_total_days=28, grace_days=14)),
-            "updates": make("updates", narrow(updates_api.Api, "installed", "state")),
-            "firewall": make("firewall", narrow(firewall_api.Api, "filter")),
-            "notify.mail": make("notify.mail", narrow(mail_api.Api, "box", "last_check", "resume_where", "check", "send_test",
-                                                      "forget")).answer("box", MAILBOX).answer(
-                "last_check", CheckMark("none", None, "")).answer("resume_where", ResumeWhere(False, "")),
-            "backups": make("backups", narrow(backups_api.Api, "state", "phrase_set")).answer("state", COPIES).answer(
-                "phrase_set"),
-            "slots": make("slots", narrow(slots_api.Api, "list", "channel")),
-        }
-        mods["migration"].answer("members", []).answer("orphans", []).answer("finish_plan", NO_PLAN)
+        mods = {name: s.agent.module(name, narrow(api, *ops)) for name, (api, ops) in SERVED.items()}
+        for name, answers in ANSWERS.items():
+            for op, value_ in answers.items():
+                mods[name].answer(op, value_)
         h = Held(s, None, mods["settings"], mods, dict(stored))
 
         def value(key: str) -> Value:
@@ -143,4 +160,5 @@ async def stand(sockdir: str, **stored: str) -> AsyncIterator[Held]:
         yield h
 
 
-__all__ = ["COPIES", "Held", "MAILBOX", "MAIN", "MID", "NO_PLAN", "PUBLIC", "UID", "narrow", "stand"]
+__all__ = ["COPIES", "HOST_ZONE", "Held", "MAILBOX", "MAIN", "MEASURED", "MID", "NOT_MOVING", "NO_PLAN", "PLAN", "PUBLIC", "UID",
+           "narrow", "stand"]
