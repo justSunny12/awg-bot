@@ -14,6 +14,8 @@ from __future__ import annotations
 from aiogram import Router
 
 from awgbot.bot.filters import RoleFilter
+# разделы без своих нажатий: объявляют себя импортом — до того, как общие обработчики настроек соберут перечень разделов
+from awgbot.bot.handlers.admin.gateways import listing  # noqa: F401
 from awgbot.bot.handlers.admin.gateways import (
     access,
     card,
@@ -22,6 +24,7 @@ from awgbot.bot.handlers.admin.gateways import (
     joining,
     own,
     params,
+    peers,
     setup,
     vpn,
 )
@@ -40,6 +43,7 @@ def make_router() -> Router:
             joining,
             own,
             params,
+            peers,
             setup,
             vpn,
     ):

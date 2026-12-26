@@ -44,7 +44,7 @@ _ADMIN_HEADS = {
 _CLIENT_WORDS = {grammar.SUB: "sub", grammar.RF: "rf"}
 # вид «весь список», ставший экраном раздела → вид экрана администратора: ссылка та же, что в отправленных сообщениях,
 # а рамки «всего списка» у экрана нет
-_ADMIN_LISTS = {grammar.MIGDROP: "mig_dropping"}
+_ADMIN_LISTS = {grammar.MIGDROP: "mig_dropping", grammar.PEERNETS: "gw_peers"}
 
 
 def bot_name(port: Any) -> str:

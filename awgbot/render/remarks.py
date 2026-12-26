@@ -228,6 +228,12 @@ def _plain(fn: Callable[[Data], str]) -> Callable[[Data], str]:
     return lambda d: remark_line(fn(d))
 
 
+def routing_layer(layer: str, net: str = "") -> str:
+    """Слой самопроверки обвязки словами экрана (простой текст): незнакомый — как «проверка не удалась», подсети нет —
+    «подсети пользователей»."""
+    return _LAYER.get(layer, _LAYER["unknown"]).format(net=net or "подсети пользователей")
+
+
 def _routing_down(d: Data) -> str:
     layer = _s(d, "layer")
     words = _LAYER.get(layer)

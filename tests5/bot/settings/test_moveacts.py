@@ -290,7 +290,7 @@ async def test_a_gateway_on_the_old_uplink_is_named_in_the_finish_question(sockd
         _world(h, RUNNING)
         _plan(h)
         h.modules["slots"].reset("old_uplink").answer("old_uplink", [OldUplink(slot=2)])
-        h.modules["slots"].answer("list", [_slot(1, "Другой"), _slot(2, "NAS <1>")])
+        h.modules["slots"].reset("list").answer("list", [_slot(1, "Другой"), _slot(2, "NAS <1>")])
         await h.press(ask("finish"))
         assert "NAS &lt;1&gt;" in h.shown and "Другой" not in h.shown
 

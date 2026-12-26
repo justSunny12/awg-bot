@@ -29,6 +29,8 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Iterator, Mapping, S
 import pytest
 
 from awgbot.bot import show
+from awgbot.bot.agent import SELF, acting
+from awgbot.bot.gateways import present
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db, nav
 from awgbot.render import chat as chat_words
@@ -249,6 +251,9 @@ async def run(shot: Shot, s: Stand) -> Record:
         s.bot.sign(chat, name, handle)
     if shot.world is not None:
         await shot.world(s.world)
+    with acting(SELF):                            # шлюзы мира появились мимо бота: он узнал бы о них на привете агента
+        await present.look(s.bot.link, s.bot.db)
+    s.bot.gate.forget()
     await s.bot.deliver()
     await _prepared_seen(s)
     seen: int | None = None                       # меню, открытое последним нажатием подготовки, — как видит стенд

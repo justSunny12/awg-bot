@@ -181,7 +181,7 @@ async def test_a_busy_link_names_the_gateway_read_only_then(sockdir, kind):
     async with stand(sockdir) as h:
         backups = _ready(h, None, None)
         backups.refuse("make", "busy", {"why": kind, "slot": 3})
-        h.modules["slots"].answer("list", [_slot(2, "other"), _slot(3, "<i>NAS</i>")])
+        h.modules["slots"].reset("list").answer("list", [_slot(2, "other"), _slot(3, "<i>NAS</i>")])
         await h.press(NOW)
         assert _own(h)[-1] == ("editMessageText", words.held(kind, "<i>NAS</i>", 3))
         slots = h.modules["slots"]
@@ -192,7 +192,7 @@ async def test_a_busy_link_without_the_gateway_list_is_still_said(sockdir):
     async with stand(sockdir) as h:
         backups = _ready(h, None, None)
         backups.refuse("make", "busy", {"why": "rekey", "slot": 3})
-        h.modules["slots"].refuse("list", "unavailable", {})
+        h.modules["slots"].reset("list").refuse("list", "unavailable", {})
         await h.press(NOW)
         assert _own(h)[-1] == ("editMessageText", words.held("rekey", "", 3))
 

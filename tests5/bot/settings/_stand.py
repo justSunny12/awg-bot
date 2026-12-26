@@ -27,12 +27,13 @@ from awgbot.agent.notify.mail.model import Box, CheckMark, ResumeWhere
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Alive, Iface
 from awgbot.agent.resolver import api as resolver_api
-from awgbot.agent.routing import api as routing_api
-from awgbot.agent.routing.model import Lists, Monitor, Source
 from awgbot.agent.resolver.model import Users
+from awgbot.agent.routing import api as routing_api
+from awgbot.agent.routing.model import Active, Engine, Lists, Monitor, SlotHealth, Source
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.settings.model import Value, Zone
 from awgbot.agent.slots import api as slots_api
+from awgbot.agent.slots.model import PeerNets, Slot
 from awgbot.agent.sshaccess import api as sshaccess_api
 from awgbot.agent.sshaccess.model import PortFact, SshdOwner
 from awgbot.agent.subscription import api as subscription_api
@@ -74,6 +75,10 @@ OWNER = SshdOwner(kind="none", port=Port(22), files=[], effective=[Port(22)])
 MONITOR = Monitor(probe=30, window=10, need=5, auto=True, min_interval=600, standby_probe=300, idle_probe=300)
 FEEDS = ("https://lists.example.org/a.lst", "https://lists.example.org/b.lst")
 NO_LISTS = Lists(count=0, updated_at=None, sources=[Source(url=u, count=0, bad=None) for u in FEEDS])
+# доступ через шлюзы развёрнут и работает на двух шлюзах: корень «🛰 Шлюзы» показывает все свои строки и тумблеры
+GATEWAYS = [Slot(id=n, device=10 + n, name=f"gw{n}", label="", link=f"awg-link-gw{n}", lan_mode=False, lan_subnets=[],
+                 replacing=False, usable=True, created_at="2026-11-01T11:58:00+00:00") for n in (1, 2)]
+ROUTING = Engine(provisioned=True, awake=True, enabled=True, working=True, why=None, layer=None, net=None, passing=True)
 # модуль → договор и операции, которые экраны раздела зовут; операция не отвечена — её отвечает тест
 SERVED: dict[str, tuple[type, tuple[str, ...]]] = {
     "settings": (settings_api.Api, ("get", "set", "zone")),
@@ -83,7 +88,8 @@ SERVED: dict[str, tuple[type, tuple[str, ...]]] = {
     "devices": (devices_api.Api, ("all",)),
     "users": (users_api.Api, ("list",)),
     "peers": (peers_api.Api, ("ifaces_strict", "alive", "alive_refresh", "restart")),
-    "slots": (slots_api.Api, ("list", "channel", "rekey_slots", "old_uplink")),
+    "slots": (slots_api.Api, ("list", "channel", "rekey_slots", "old_uplink", "joins", "links", "peer_nets")),
+    "routing": (routing_api.Api, ("engine", "active", "slots", "monitor", "lists", "lists_refresh", "enabled_put")),
     "health": (health_api.Api, ("awg_module",)),
     "traffic": (traffic_api.Api, ("bonus", "poll_now")),
     "subscription": (subscription_api.Api, ("rules",)),
@@ -94,7 +100,6 @@ SERVED: dict[str, tuple[type, tuple[str, ...]]] = {
                                     "provider")),
     "backups": (backups_api.Api, ("state", "phrase_set", "make", "open", "delivered", "inspect", "restore_ready", "restore",
                                   "restore_drop")),
-    "routing": (routing_api.Api, ("monitor", "lists", "lists_refresh", "enabled_put")),
 }
 # чем отвечает операция, пока тест не сказал иного
 ANSWERS: dict[str, dict[str, Any]] = {
@@ -105,7 +110,12 @@ ANSWERS: dict[str, dict[str, Any]] = {
     "devices": {"all": []},
     "users": {"list": Page(items=())},
     "peers": {"ifaces_strict": [MAIN], "alive": MEASURED, "alive_refresh": MEASURED, "restart": None},
-    "slots": {"rekey_slots": [], "old_uplink": []},
+    "slots": {"rekey_slots": [], "old_uplink": [], "list": GATEWAYS, "joins": [], "links": [],
+              "peer_nets": PeerNets(state="few", slots=[])},
+    "routing": {"engine": ROUTING, "active": Active(slot=1, switched_at=None, hold=None), "enabled_put": ROUTING,
+                "slots": [SlotHealth(slot=n, standing="alive", verdict="ok", bad_for=0, down_since=None, up_streak=9,
+                                     stable=True) for n in (1, 2)],
+                "monitor": MONITOR, "lists": NO_LISTS},
     "health": {"awg_module": AwgModule("3.1", "s")},
     "traffic": {"bonus": Bonus("gb", gb=100), "poll_now": None},
     "subscription": {"rules": Rules(pause_month_days=2, pause_total_days=28, grace_days=14)},
@@ -115,7 +125,6 @@ ANSWERS: dict[str, dict[str, Any]] = {
     "sshaccess": {"port": PORT, "owner": OWNER, "port_change": PORT},
     "notify.mail": {"box": MAILBOX, "last_check": CheckMark("none", None, ""), "resume_where": ResumeWhere(False, "")},
     "backups": {"state": COPIES, "phrase_set": None},
-    "routing": {"monitor": MONITOR, "lists": NO_LISTS},
 }
 
 
@@ -165,10 +174,10 @@ async def stand(sockdir: str, *, served: Mapping[str, tuple[type, tuple[str, ...
         for name, (api, names) in served.items():
             ops.setdefault(name, (api, {}))[1].update(dict.fromkeys(names))
         mods = {name: s.agent.module(name, narrow(api, *names)) for name, (api, names) in ops.items()}
-        for given in (ANSWERS, answers):
-            for name, said in given.items():
-                for op, value_ in said.items():
-                    mods[name].answer(op, value_)
+        # ответ, названный вызывающим, заменяет общий: иначе он встал бы в очередь за ним
+        for name in dict.fromkeys((*ANSWERS, *answers)):
+            for op, value_ in {**ANSWERS.get(name, {}), **answers.get(name, {})}.items():
+                mods[name].answer(op, value_)
         mods["firewall"].answer_with("allow_add", lambda entries: Added(entries=list(entries), applied=True)).answer_with(
             "allow_remove", lambda entries: Removed(allow=[], applied=True))
         h = Held(s, None, mods["settings"], mods, dict(stored))
@@ -192,6 +201,6 @@ async def stand(sockdir: str, *, served: Mapping[str, tuple[type, tuple[str, ...
         yield h
 
 
-__all__ = ["COPIES", "FEEDS", "FILTER", "HOST_ZONE", "Held", "MAILBOX", "MAIN", "MEASURED", "MID", "MONITOR", "NOT_MOVING",
-           "NO_LISTS", "NO_PLAN", "OWNER",
-           "PLAN", "PORT", "PUBLIC", "RESOLVED", "TABLE", "UID", "narrow", "stand"]
+__all__ = ["COPIES", "FEEDS", "FILTER", "GATEWAYS", "HOST_ZONE", "Held", "MAILBOX", "MAIN", "MEASURED", "MID",
+           "MONITOR", "NOT_MOVING", "NO_LISTS", "NO_PLAN", "OWNER", "PLAN", "PORT", "PUBLIC", "RESOLVED",
+           "ROUTING", "TABLE", "UID", "narrow", "stand"]

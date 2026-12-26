@@ -133,7 +133,7 @@ async def test_gateway_rows_are_only_the_deviant_ones_and_only_offline_ones_read
                                           SlotRow(slot=2, state="outdated", keep_at=None),
                                           SlotRow(slot=3, state="waiting", keep_at=None)])
         listed = [_slot(1, "<b>NAS</b>", "да&ча"), _slot(2, "Pi4"), _slot(3, "Pi3"), _slot(4, "Pi5")]
-        h.modules["slots"].answer("list", listed)
+        h.modules["slots"].reset("list").answer("list", listed)
         h.modules["slots"].answer("channel", _channel(1, Moment("2026-11-20T08:30:00+05:00")))
         await h.press(OPEN)
         assert [c["slot"] for c in h.modules["slots"].calls_of("channel")] == [1]
@@ -152,7 +152,7 @@ async def test_without_deviant_gateways_the_slots_are_not_read(sockdir):
 async def test_an_offline_gateway_that_never_was_seen_is_named_without_a_date(sockdir):
     async with stand(sockdir) as h:
         _state(h, has_slots=True, slots=[SlotRow(slot=1, state="offline", keep_at=None)])
-        h.modules["slots"].answer("list", [_slot(1, "NAS")]).answer("channel", _channel(1, None))
+        h.modules["slots"].reset("list").answer("list", [_slot(1, "NAS")]).answer("channel", _channel(1, None))
         await h.press(OPEN)
         assert f"{words.offline('', '')}</td>" in h.shown
 

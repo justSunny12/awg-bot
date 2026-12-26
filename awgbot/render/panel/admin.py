@@ -14,13 +14,14 @@ from typing import Final, Literal
 from awgbot.proto.types import Moment
 from awgbot.render import links
 from awgbot.render.clock import Clock
+from awgbot.render.gateways import terms as gw_words
 from awgbot.render.gateways.terms import name as gateway_name
 from awgbot.render.migration import gateways_tail
 from awgbot.render.overview import month
 from awgbot.render.panel.client import RF_NAME
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
-from awgbot.render.timeutil.fmt import age_short, brief_units, fmt_remaining_short
+from awgbot.render.timeutil.fmt import brief_units, fmt_remaining_short
 from awgbot.render.units import disk_lines, online_value, pair, plural_ru, volume
 from awgbot.render.words import ver
 
@@ -168,11 +169,11 @@ def _door(g: Gw) -> str:
 
 
 def _ping(g: Gw) -> str:
-    return "" if g.ping is None else f" · {g.ping} мс"
+    return gw_words.ping(g.ping)
 
 
 def _silent(g: Gw) -> str:
-    return "не отвечает" + (f" {age_short(g.bad_for)}" if g.bad_for else "")
+    return gw_words.silent(g.bad_for)
 
 
 def gateway_facts(rf: Rf, gateways: Gateways, switch: str) -> list[tuple[str, str]]:
@@ -181,10 +182,11 @@ def gateway_facts(rf: Rf, gateways: Gateways, switch: str) -> list[tuple[str, st
     active = gateways.active
     rows = []
     if active is not None:
-        rows.append((_door(active), f"🟢 активен{_ping(active)}" if rf == "up" else f"🔴 активен, {_silent(active)}"))
+        rows.append((_door(active), f"🟢 {gw_words.ACTIVE}{_ping(active)}" if rf == "up"
+                     else f"🔴 {gw_words.ACTIVE}, {_silent(active)}"))
     for g, st in gateways.standby:
-        said = {"alive": f"🟢 резерв{_ping(g)}", "checking": "🟡 резерв, проверка связи",
-                "silent": f"🔴 резерв, {_silent(g)}"}[st]
+        said = {"alive": f"🟢 {gw_words.STANDBY}{_ping(g)}", "checking": f"🟡 {gw_words.STANDBY}, {gw_words.CHECKING}",
+                "silent": f"🔴 {gw_words.STANDBY}, {_silent(g)}"}[st]
         rows.append((_door(g), f"{said} · {switch}" if switch and st == "alive" else said))
     return rows
 

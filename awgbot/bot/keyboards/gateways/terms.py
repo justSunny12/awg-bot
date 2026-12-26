@@ -49,6 +49,7 @@ IN_TUNNEL: Final = "own_vpn"               # свои домены: в тунн�
 IN_DIRECT: Final = "own_ru"                # и напрямую
 # откуда спросили о переводе трафика (`val`): из списка шлюзов и с главной; иначе — с карточки
 FROM_LIST: Final = "l"
+PROVISION: Final = "provision"             # «🚀 Развернуть» корня: `do(ROOT, PROVISION)`
 
 # виды реестра экранов; параметр — слот
 LIST_KIND: Final = section_kind(ROOT)      # слота нет
@@ -58,6 +59,7 @@ HEALTH_KIND: Final = "gw_health"
 SSH_KIND: Final = "gw_ssh"
 SSH_INSIDE_KIND: Final = "gw_ssh_from"
 VPN_KIND: Final = "gw_vpn"
+PEERS_KIND: Final = "gw_peers"             # слота нет; тем же видом ссылку `list-peernets` открывает `bot/links.py`
 
 
 def at(action: str, slot: int, val: str = "") -> GwSlotCB:
@@ -94,8 +96,7 @@ def path_of(slot: int, name: str, *above: tuple[str, str]) -> tuple[Step, ...]:
 
 
 __all__ = ["CARD", "CARD_KIND", "DRIFT", "FROM_LIST", "HEALTH", "HEALTH_KIND", "IN_ADDRESS", "IN_DIRECT", "IN_LABEL",
-           "IN_NAME", "IN_NETS", "IN_PORT", "IN_TUNNEL", "JOIN", "LIST_KIND", "NETS", "OFF", "ON", "PARAMS", "PEERS",
-           "REPAIR", "ROOT", "ROUTER", "SETUP", "SETUP_KIND", "SSH", "SSH_KIND", "SWITCH_ASK",
-           "SSH_INSIDE", "SSH_INSIDE_KIND",
-           "TRANSIT_ASK", "TUNNEL", "USERS", "VPN", "VPN_KIND", "at", "do", "path", "path_of", "root",
-           "word"]
+           "IN_NAME", "IN_NETS", "IN_PORT", "IN_TUNNEL", "JOIN", "LIST_KIND", "NETS", "OFF", "ON", "PARAMS",
+           "PEERS", "PEERS_KIND", "PROVISION", "REPAIR", "ROOT", "ROUTER", "SETUP", "SETUP_KIND", "SSH",
+           "SSH_INSIDE", "SSH_INSIDE_KIND", "SSH_KIND", "SWITCH_ASK", "TRANSIT_ASK", "TUNNEL", "USERS",
+           "VPN", "VPN_KIND", "at", "do", "path", "path_of", "root", "word"]
