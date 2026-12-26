@@ -21,6 +21,7 @@ from typing import Any, Callable
 import pytest
 
 from awgbot.agent.gw.channel import build as gwchannel_build
+from awgbot.agent.gw.join import build as gwjoin_build
 from awgbot.agent.gw.mon import build as mon_build
 from awgbot.agent.gw.upd import build as gwupd_build
 from awgbot.agent.health import build as health_build
@@ -114,6 +115,8 @@ class Role:
         _through(mp, gwchannel_build, transport=self.links, wait=_pause)
         _through(mp, gwupd_build, wait=_pause)
         mp.setattr(health_build, "build", functools.partial(health_build.build, hostname=lambda: job.name))
+        # имя хоста в приветствии сопряжения — имя роли стенда, а не машины, где идёт прогон
+        _through(mp, gwjoin_build, hostname=lambda: job.name)
         clock = RoleClock(job.clock_file)
         if "dial" in job.ports:
             # срок пробы выхода наружу в простое — по часам мира и без случайного сдвига: счёт работы роли за

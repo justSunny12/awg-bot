@@ -5,7 +5,8 @@
 
 Шаги: `start(payload)` — `/start` с параметром ссылки или без (параметр, который выписывает мир, — функцией без
 аргументов: её зовут перед шагом), `press(data)` — нажатие на живое меню (данные кнопки строкой; кнопка прежней
-версии — тоже строкой), `text(…)` — сообщение человека, `file(имя, байты)` — файл от человека (байты, которые
+версии — тоже строкой), `press_on(data, under)` — нажатие под сообщением бота, которое не живое меню (сообщение с
+кнопками в теле, которое правит ход действия: `under(stand)` — его номер Tg), `text(…)` — сообщение человека, `file(имя, байты)` — файл от человека (байты, которые
 выпишет мир, — функцией без аргументов: её зовут перед шагом), `call(заголовок, мир)` — то, что случается без человека
 (итог работы вне бота: маркер на диске и шаг старта роли), `elsewhere(чат, шаг)` — шаг человека другого чата.
 Печатается последний шаг. `signs` снимка — подписи
@@ -61,7 +62,14 @@ class Act:
     run: WorldFn
 
 
-Step = tuple[str, Arg | Doc | Act]
+@dataclass(frozen=True)
+class On:
+    """Нажатие под сообщением бота, которое не живое меню: данные кнопки и номер Tg сообщения — по стенду."""
+    data: Arg
+    under: Callable[["Stand"], int]
+
+
+Step = tuple[str, Arg | Doc | Act | On]
 PEERS = {ADMIN: "админ"}               # подписи чужих чатов в ленте
 OTHER = "in:"                        # вид шага другого чата: «in:<чат>:<вид>»
 ZONE_LABELS = {ZONE: {"UTC+5"}, "Etc/UTC": {"UTC"}, "Asia/Kolkata": {"UTC+5:30"}}   # пояс показа стенда → метки времени эталонов
@@ -75,7 +83,11 @@ def press(data: Arg) -> Step:
     return ("press", data)
 
 
-def text(said: str) -> Step:
+def press_on(data: Arg, under: Callable[["Stand"], int]) -> Step:
+    return ("press", On(data, under))
+
+
+def text(said: Arg) -> Step:
     return ("text", said)
 
 
@@ -134,8 +146,15 @@ async def stand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *
         await down(agent)
 
 
-async def _step(s: Stand, tape: Tape | None, chat: int, kind: str, given: Arg | Doc | Act) -> None:
+async def _step(s: Stand, tape: Tape | None, chat: int, kind: str, given: Arg | Doc | Act | On) -> None:
     """Шаг человека; без ленты — шаг до её начала (в ленту не пишется)."""
+    if isinstance(given, On):
+        data, mid = given.data() if callable(given.data) else given.data, given.under(s)
+        if tape is not None:
+            tape.step(f"> press {data}", pressed=mid)
+        await s.bot.press(chat, data, mid)
+        await s.bot.deliver()
+        return
     if isinstance(given, Act):
         if tape is not None:
             tape.step(f"> call {given.title}")
@@ -282,5 +301,5 @@ async def take(shot: Shot, s: Stand) -> str:
     return serialize(shot.id, shot.title, await run(shot, s))
 
 
-__all__ = ["Act", "Arg", "Doc", "OTHER", "PEERS", "Shot", "Stand", "Step", "WorldFn", "ZONE_LABELS", "call", "elsewhere",
-           "file", "known_of", "press", "problems", "run", "stand", "start", "take", "text"]
+__all__ = ["Act", "Arg", "Doc", "OTHER", "On", "PEERS", "Shot", "Stand", "Step", "WorldFn", "ZONE_LABELS", "call", "elsewhere",
+           "file", "known_of", "press", "press_on", "problems", "run", "stand", "start", "take", "text"]
