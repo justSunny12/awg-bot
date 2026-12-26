@@ -301,7 +301,7 @@ class GwSlotCB(CallbackData, prefix="gws"):
       lan_nets|label — ввод локальных подсетей / подписи (FSM);
       remove_ask|remove_yes — убрать слот;
       failover — тумблер автопереключения;
-      lan_ask|lan_yes — «🔀 VPN-транзит» с подтверждением;
+      lan_ask|lan_yes — «🔀 VPN за шлюзом» с подтверждением;
       router — рецепт роутера (val — вкладка: mt|ow);
       edit — подэкран «✏️ Изменить»."""
     action: str

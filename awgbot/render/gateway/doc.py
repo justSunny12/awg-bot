@@ -27,7 +27,7 @@ from awgbot.render.words import OS_SHOWN, esc, items, lines, os_line, text
 # показывается как есть.
 HUMAN: Final[dict[str, str]] = {
     "admin_ips": "устройства администратора", "lan_subnets": "локальные подсети",
-    "lan_mode": "VPN-транзит", "resolver": "резолвер",
+    "lan_mode": "VPN за шлюзом", "resolver": "резолвер",
     "peer_lan_nets": "локальные подсети других шлюзов",
     "client_subnet": "подсеть пользователей",
     "link_channel_port": "порт канала конфигурации",

@@ -42,13 +42,14 @@ TERMS = {
 RENDER_TERMS = {"месячный": re.compile(r"(?<!еже)месячн", re.I)}
 
 # Прежние имена функций и разделов в текстах, которые видит человек:
-# «VPN за шлюзом» вместо «За шлюзом — без VPN» / «Локальная сеть без VPN»,
+# «VPN за шлюзом» вместо «За шлюзом — без VPN» / «Локальная сеть без VPN» / «VPN-транзит»,
 # «Связь подсетей» вместо «Доступ между подсетями», «🛡 SSH-доступ» вместо
 # «Доступ по SSH», «🚑 Восстановить» вместо «Мастер восстановления», «🩺
 # Здоровье» вместо «Монитор здоровья»; «Обслуживания» нет ни у одной роли.
 # Обе роли переименованы целиком.
 OLD_NAMES = {
     "без VPN": re.compile(r"без VPN", re.I),
+    "VPN-транзит": re.compile(r"VPN-транзит", re.I),
     "За шлюзом": re.compile(r"(?<!VPN )за шлюзом", re.I),
     "между подсетями": re.compile(r"между подсетями", re.I),
     "Доступ по SSH": re.compile(r"доступ по ssh", re.I),
@@ -191,7 +192,7 @@ def test_terminal_strings_of_scripts_follow_the_terms():
         for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if line.lstrip().startswith("#") or not _SAY.match(line):
                 continue
-            for name, rx in TERMS.items():
+            for name, rx in {**TERMS, "VPN-транзит": OLD_NAMES["VPN-транзит"]}.items():
                 if rx.search(line):
                     found.append((path.name, i, name, line.strip()[:80]))
     assert found == [], found

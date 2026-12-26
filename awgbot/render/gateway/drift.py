@@ -25,7 +25,7 @@ DRIFT_MAX_LINES: Final = 20                  # строк на группу ус
 ENV_KEYS: Final = {
     "admin_ips": ("ADMIN_IPS", "устройства администратора"),
     "lan_subnets": ("LAN_SUBNETS", "локальные подсети"),
-    "lan_mode": ("LAN_MODE", "VPN-транзит"),
+    "lan_mode": ("LAN_MODE", "VPN за шлюзом"),
     "resolver": ("RESOLVER", "резолвер"),
     "peer_lan_nets": ("PEER_LAN_NETS", "локальные подсети других шлюзов"),
 }

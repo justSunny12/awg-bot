@@ -68,7 +68,7 @@
   "── 4. Автозапуск",
   "  $ systemctl daemon-reload",
   "",
-  "── 5. VPN-транзит",
+  "── 5. VPN за шлюзом",
   "  выключено — снимаю своё",
   "  $ rm -f <R>/etc/systemd/system/awg-gw-dns.service",
   "  $ systemctl daemon-reload 2>/dev/null || true",

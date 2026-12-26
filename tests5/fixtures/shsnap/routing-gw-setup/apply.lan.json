@@ -71,7 +71,7 @@
   "── 4. Автозапуск",
   "  $ systemctl daemon-reload",
   "",
-  "── 5. VPN-транзит",
+  "── 5. VPN за шлюзом",
   "  локальная сеть 192.168.1.0/24: интерфейс eth0, адрес шлюза 192.168.1.10",
   "  $ mkdir -p <R>/etc/awg-gw/dns/conf.d <R>/var/lib/awg-gw",
   "  $ nft -f <R>/etc/awg-gw/lan.nft",

@@ -1,5 +1,5 @@
 """own.py — часть пакета gateway (см. __init__): тревоги монитора шлюза
-(линк, выход наружу, обвязка, VPN-транзит) и их отбой, перевыставленная политика,
+(линк, выход наружу, обвязка, VPN за шлюзом) и их отбой, перевыставленная политика,
 списки локальной сети, смена ключей линка
 на стороне шлюза.
 
@@ -39,11 +39,11 @@ def plumbing_broken(checks: Iterable[str]) -> str:
 
 
 def transit_broken(checks: Iterable[str]) -> str:
-    return "⚠️ VPN-транзит: " + _checks(checks)
+    return "⚠️ VPN за шлюзом: " + _checks(checks)
 
 
 def transit_check(c: object) -> str:
-    """Проверка VPN-транзита из поля события (вид `gw_check`). Порт 53 занят чужим процессом — его имя и адрес
+    """Проверка «VPN за шлюзом» из поля события (вид `gw_check`). Порт 53 занят чужим процессом — его имя и адрес
     словами (что из них узнано): без них администратору нечего освобождать; иное — как прежде."""
     if isinstance(c, Mapping) and c.get("note") == "failed":
         names = [n.strip() for n in str(c.get("names") or "").split(",")]
@@ -57,7 +57,7 @@ def transit_check(c: object) -> str:
 
 def transit_restored(host: str, subnet: str = "") -> str:
     shown = esc(subnet or "")
-    return f"✅ VPN-транзит ({esc(host)}" + (f", <code>{shown}</code>" if shown else "") + ") снова в порядке"
+    return f"✅ VPN за шлюзом ({esc(host)}" + (f", <code>{shown}</code>" if shown else "") + ") снова в порядке"
 
 
 def tg_route_healed(rules: Iterable[str]) -> str:

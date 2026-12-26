@@ -127,7 +127,7 @@ def take(ctx: Ctx, *, alerts: bool, walk: Walk | None = None) -> Taken:
             try:
                 transit, lan = near.lan.observe(probe)
             except (HostRefused, ApiError) as e:
-                _step("VPN-транзит", e)
+                _step("VPN за шлюзом", e)
                 lan_read = False
             svc: tuple[Check, ...] = ()
             try:

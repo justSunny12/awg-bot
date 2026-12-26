@@ -908,7 +908,7 @@ ensure_resolver_sets() {
         opts=" $(dnsmasq --version 2>/dev/null | sed -n 's/^Compile time options: //p') "
         case "$opts" in
             *" no-nftset "*) die "dnsmasq этой системы собран без поддержки nftset (dnsmasq --version) — резолвер не сможет
-  класть адреса в наборы nftables, VPN-транзит не поднимется. Нужен Debian 12+ или Ubuntu 24.04+ (их dnsmasq собран с nftset)" ;;
+  класть адреса в наборы nftables, VPN за шлюзом не поднимется. Нужен Debian 12+ или Ubuntu 24.04+ (их dnsmasq собран с nftset)" ;;
             *" nftset "*) return 0 ;;
             *) warn "dnsmasq --version не назвал сборку — поддержку nftset проверит самопроверка транзита"; return 0 ;;
         esac
@@ -917,9 +917,9 @@ ensure_resolver_sets() {
     ver="$(. /etc/os-release 2>/dev/null; printf '%s' "${VERSION_ID:-}")"
     case "$id" in
         ubuntu) low="$(printf '%s\n' 24.04 "$ver" | sort -V)"; [[ "${low%%$'\n'*}" == "24.04" ]] \
-                    || die "Ubuntu $ver: её dnsmasq собран без поддержки nftset — VPN-транзит не поднимется. Нужна Ubuntu 24.04+ или Debian 12+" ;;
+                    || die "Ubuntu $ver: её dnsmasq собран без поддержки nftset — VPN за шлюзом не поднимется. Нужна Ubuntu 24.04+ или Debian 12+" ;;
         debian) [[ "${ver%%.*}" =~ ^[0-9]+$ && "${ver%%.*}" -ge 12 ]] \
-                    || die "Debian $ver: её dnsmasq собран без поддержки nftset — VPN-транзит не поднимется. Нужен Debian 12+ или Ubuntu 24.04+" ;;
+                    || die "Debian $ver: её dnsmasq собран без поддержки nftset — VPN за шлюзом не поднимется. Нужен Debian 12+ или Ubuntu 24.04+" ;;
         *) ;;   # иная система: сборку dnsmasq проверим, когда он появится, и самопроверка транзита скажет словами
     esac
 }
