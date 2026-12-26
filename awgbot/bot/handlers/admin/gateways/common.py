@@ -1,5 +1,5 @@
-"""common.py — общее экранов шлюзов: панель, открыть экран шлюза, шлюза больше нет, ответ шлюза, без которого экран всё
-равно открывается."""
+"""common.py — общее экранов шлюзов: панель, открыть экран шлюза, шлюза или профиля больше нет, ответ шлюза, без
+которого экран всё равно открывается."""
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
@@ -57,6 +57,13 @@ async def lost(cb: CallbackQuery, db: Db, e: RemoteError, state: FSMContext, dat
     await outcome.done_here(cb, db, LIST, data, fail=Toast.no_slot, state=state)
 
 
+async def no_profile(cb: CallbackQuery, db: Db, target: outcome.Target, data: Mapping[str, Any], state: FSMContext,
+                     **extra: Any) -> None:
+    """Профиля, по которому нажали, уже нет: диалог закрыт, экран `target` перечитан, и это сказано."""
+    await state.clear()
+    await outcome.done_here(cb, db, target, data, fail=Toast.no_profile, state=state, **extra)
+
+
 async def lost_typed(message: Message, db: Db, state: FSMContext, ctx: Mapping[str, Any]) -> None:
     """Шлюз сняли, пока шёл ввод: диалог закрыт, на месте приглашения — список шлюзов, и это сказано."""
     await state.clear()
@@ -76,4 +83,4 @@ async def opened(cb: CallbackQuery, db: Db, state: FSMContext, data: Mapping[str
     await cb.answer()
 
 
-__all__ = ["LIST", "NO_DEVICE", "SLOW_READ", "far", "gone", "lost", "lost_typed", "opened", "under"]
+__all__ = ["LIST", "NO_DEVICE", "SLOW_READ", "far", "gone", "lost", "lost_typed", "no_profile", "opened", "under"]

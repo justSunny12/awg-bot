@@ -26,6 +26,7 @@ from awgbot.bot.handlers.admin.gateways import (
     params,
     peers,
     setup,
+    users,
     vpn,
 )
 from awgbot.bot.middleware import ADMIN
@@ -45,6 +46,7 @@ def make_router() -> Router:
             params,
             peers,
             setup,
+            users,
             vpn,
     ):
         router.include_router(part.make_router())

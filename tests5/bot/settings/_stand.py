@@ -100,6 +100,7 @@ SERVED: dict[str, tuple[type, tuple[str, ...]]] = {
                                     "provider")),
     "backups": (backups_api.Api, ("state", "phrase_set", "make", "open", "delivered", "inspect", "restore_ready", "restore",
                                   "restore_drop")),
+    "routing": (routing_api.Api, ("monitor", "lists", "lists_refresh", "enabled_put", "grants")),
 }
 # чем отвечает операция, пока тест не сказал иного
 ANSWERS: dict[str, dict[str, Any]] = {
@@ -125,6 +126,7 @@ ANSWERS: dict[str, dict[str, Any]] = {
     "sshaccess": {"port": PORT, "owner": OWNER, "port_change": PORT},
     "notify.mail": {"box": MAILBOX, "last_check": CheckMark("none", None, ""), "resume_where": ResumeWhere(False, "")},
     "backups": {"state": COPIES, "phrase_set": None},
+    "routing": {"monitor": MONITOR, "lists": NO_LISTS, "grants": []},
 }
 
 

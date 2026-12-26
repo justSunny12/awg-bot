@@ -76,10 +76,23 @@
 ### adm.rt.disable.yes — РФ-доступ выключен
 > press set:rt_params:do:off!:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
-<p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
-<tg-button-row><tg-button type="callback_data" data="set:rt:toggle:app.routing.enabled:on">✅ Включить</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+<h3>🛠 <b>AWG</b> 🟢 работает</h3>
+<p>📈 Метрики: ещё нет замера</p>
+<details><summary>👥 Профили · онлайн 0</summary>
+<table compact striped>
+<tr><td>📶 Онлайн</td><td align="right">0</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
+</details>
+<details><summary>📱 Мои устройства · 1</summary>
+<tg-button-row><tg-button type="callback_data" data="m:devices">Все устройства</tg-button><tg-button type="callback_data" data="as:add">➕ Устройство</tg-button></tg-button-row>
+</details>
+<table compact striped>
+<tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
+</table>
+<p>обновлено <tg-time unix="1789454942" format="r">15.09 11:50</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
+  [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ РФ-доступ выключен
 
 ### adm.gw.lan_nets — локальные подсети: приглашение
@@ -1119,4 +1132,87 @@
 <blockquote expandable>Трафик несёт один шлюз, второй ждёт в резерве.<br>Перестал отвечать активный, а резерв жив — бот переключит трафик на резерв и останется на нём.<br>Вернуть — словом «переключить» у резерва</blockquote>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:open::">👥 Кому доступен</tg-button><tg-button type="callback_data" data="set:rt_params:open::">⚙️ Параметры</tg-button></tg-button-row>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.rt.users — кому доступен: никому не разрешён — у каждого «разрешить»
+> press set:rt_users:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Кому доступен РФ-доступ</b></p>
+<p>Тебе доступен всегда</p>
+<table compact striped>
+<tr><td>👤 Боря</td><td align="right">☑️ нет · <tg-button type="callback_data" style="link" data="set:rt_users:do:4:on">разрешить</tg-button></td></tr>
+<tr><td>👤 Ксюша</td><td align="right">☑️ нет · <tg-button type="callback_data" style="link" data="set:rt_users:do:3:on">разрешить</tg-button></td></tr>
+<tr><td>👤 Петя</td><td align="right">☑️ нет · <tg-button type="callback_data" style="link" data="set:rt_users:do:5:on">разрешить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:rt_users:do:all:on">✅ Разрешить всем</tg-button></tg-button-row>
+<blockquote expandable>Разрешённым РФ-доступ включается на всех их устройствах; выключить его у себя они могут сами</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.rt.users.allow — разрешить профилю — одно касание, строка меняется на месте
+> press set:rt_users:do:4:on
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Кому доступен РФ-доступ</b></p>
+<p>Тебе доступен всегда</p>
+<table compact striped>
+<tr><td>👤 Боря</td><td align="right">✅ разрешён · <tg-button type="callback_data" style="link" data="set:rt_users:do:4:off">запретить</tg-button></td></tr>
+<tr><td>👤 Ксюша</td><td align="right">☑️ нет · <tg-button type="callback_data" style="link" data="set:rt_users:do:3:on">разрешить</tg-button></td></tr>
+<tr><td>👤 Петя</td><td align="right">☑️ нет · <tg-button type="callback_data" style="link" data="set:rt_users:do:5:on">разрешить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:rt_users:do:all:on">✅ Разрешить всем</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:rt_users:do:all:off">☑️ Запретить всем</tg-button></tg-button-row>
+<blockquote expandable>Разрешённым РФ-доступ включается на всех их устройствах; выключить его у себя они могут сами</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ Боря: РФ-доступ разрешён
+
+### adm.rt.users.apply.stale — «✅ Применить» сообщения прежнего выпуска — кнопка устарела
+> press set:rt:do:allow_apply:
+~! Кнопка устарела — открой раздел заново
+
+### adm.rt.users.all — «✅ Разрешить всем» — одной записью, остаётся «☑️ Запретить всем»
+> press set:rt_users:do:all:on
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Кому доступен РФ-доступ</b></p>
+<p>Тебе доступен всегда</p>
+<table compact striped>
+<tr><td>👤 Боря</td><td align="right">✅ разрешён · <tg-button type="callback_data" style="link" data="set:rt_users:do:4:off">запретить</tg-button></td></tr>
+<tr><td>👤 Ксюша</td><td align="right">✅ разрешён · <tg-button type="callback_data" style="link" data="set:rt_users:do:3:off">запретить</tg-button></td></tr>
+<tr><td>👤 Петя</td><td align="right">✅ разрешён · <tg-button type="callback_data" style="link" data="set:rt_users:do:5:off">запретить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:rt_users:do:all:off">☑️ Запретить всем</tg-button></tg-button-row>
+<blockquote expandable>Разрешённым РФ-доступ включается на всех их устройствах; выключить его у себя они могут сами</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ РФ-доступ разрешён всем
+
+### adm.rt.users.all.off — «☑️ Запретить всем» после разрешённого всем
+> press set:rt_users:do:all:off
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Кому доступен РФ-доступ</b></p>
+<p>Тебе доступен всегда</p>
+<table compact striped>
+<tr><td>👤 Боря</td><td align="right">☑️ нет · <tg-button type="callback_data" style="link" data="set:rt_users:do:4:on">разрешить</tg-button></td></tr>
+<tr><td>👤 Ксюша</td><td align="right">☑️ нет · <tg-button type="callback_data" style="link" data="set:rt_users:do:3:on">разрешить</tg-button></td></tr>
+<tr><td>👤 Петя</td><td align="right">☑️ нет · <tg-button type="callback_data" style="link" data="set:rt_users:do:5:on">разрешить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:rt_users:do:all:on">✅ Разрешить всем</tg-button></tg-button-row>
+<blockquote expandable>Разрешённым РФ-доступ включается на всех их устройствах; выключить его у себя они могут сами</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ РФ-доступ запрещён всем
+
+### adm.rt.users.none — кому доступен: профилей, кроме администратора, нет — «➕ Профиль»
+> press set:rt_users:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Кому доступен РФ-доступ</b></p>
+<p>Профилей пока нет</p>
+<tg-button-row><tg-button type="callback_data" style="primary" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<blockquote expandable>Разрешённым РФ-доступ включается на всех их устройствах; выключить его у себя они могут сами</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.rt.users.off — кому доступен при выключенном РФ-доступе — одна строка
+> press set:rt_users:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Кому доступен РФ-доступ</b></p>
+<p>РФ-доступ выключен — разрешать нечего, пока он не включён</p>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
