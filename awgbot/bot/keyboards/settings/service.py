@@ -20,7 +20,6 @@ AWG: Final = "awg"
 BOT: Final = "bot"
 ARROWS: Final = "arrows"                                          # тумблер «↑ и ↓ у трафика»: настройка показа бота
 YES: Final = "!"
-START, FINISH, CANCEL = "start", "finish", "cancel"
 OFFSETS: Final = tuple(f"UTC+{h}" for h in range(2, 8))           # пояса, которые выбирают одним касанием
 
 
@@ -38,12 +37,12 @@ def restarts() -> str:
 
 def start() -> str:
     """Переезд подготовлен: второй интерфейс поднят."""
-    return ui.row((words.START, terms.mig(START)))
+    return ui.row((words.START, terms.mig(terms.START)))
 
 
 def running() -> str:
     """Переезд идёт: завершить или отменить."""
-    return ui.row((words.FINISH, terms.mig(FINISH)), (words.CANCEL, terms.mig(CANCEL)))
+    return ui.row((words.FINISH, terms.mig(terms.FINISH)), (words.CANCEL, terms.mig(terms.CANCEL)))
 
 
 def link_keys(offered: bool) -> str:
@@ -63,5 +62,5 @@ def zones() -> str:
             + ui.row(_cancel()))
 
 
-__all__ = ["ARROWS", "AWG", "BOT", "CANCEL", "FINISH", "LINK_KEYS", "OFFSETS", "SEC", "START", "YES",
-           "ask", "do", "link_keys", "restarts", "running", "start", "zones"]
+__all__ = ["ARROWS", "AWG", "BOT", "LINK_KEYS", "OFFSETS", "SEC", "YES", "ask", "do", "link_keys", "restarts",
+           "running", "start", "zones"]

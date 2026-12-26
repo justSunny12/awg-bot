@@ -27,6 +27,10 @@ MIG: Final = "mig"                       # идущий переезд под «
 # списки переезда: двери на них — у «Сервиса»
 PENDING: Final = "pending"
 ORPHANS: Final = "orphans"
+# действия переезда: кнопки — у «Сервиса», вопросы и действия — у своего модуля
+START: Final = "start"
+FINISH: Final = "finish"
+CANCEL: Final = "cancel"
 SSH: Final = "fw"
 MAIL: Final = "email"
 SUBS: Final = "subs"
@@ -91,6 +95,6 @@ def path(*above: tuple[str, str]) -> tuple[Step, ...]:
     return *steps(ADMIN, "settings"), *(Step(words.step(label), SetCB(sec=sec).pack()) for sec, label in above)
 
 
-__all__ = ["BACKUPS", "BACKUP_NOW", "EVENTS", "GATEWAYS", "MAIL", "MIG", "MONITOR", "MOVE", "NONE", "NOTIFY", "OFF",
-           "ON", "ORPHANS", "PENDING", "RESOLVER", "ROOT", "SERVER", "SERVICE", "SSH", "SUBS", "UPDATES", "choice",
-           "door", "kind", "lever", "mig", "path", "picks", "switch", "value"]
+__all__ = ["BACKUPS", "BACKUP_NOW", "CANCEL", "EVENTS", "FINISH", "GATEWAYS", "MAIL", "MIG", "MONITOR", "MOVE", "NONE",
+           "NOTIFY", "OFF", "ON", "ORPHANS", "PENDING", "RESOLVER", "ROOT", "SERVER", "SERVICE", "SSH", "START",
+           "SUBS", "UPDATES", "choice", "door", "kind", "lever", "mig", "path", "picks", "switch", "value"]

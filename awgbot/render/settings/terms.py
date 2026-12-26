@@ -28,6 +28,9 @@ WHOSE: Final = rich.NEST                   # строка под адресом 
 # строки, которые подсвечивает и мастер ящика, вернувшись туда, откуда начат: «Уведомления» и «Бэкапы»
 ALERTS_MAIL: Final = "Аварии на e-mail"
 COPIES_WHERE: Final = rich.NEST + "куда"
+# переезд кончился, пока экран переезда под «Сервисом» висел: списки, вопросы и их кнопки говорят одно
+MIG_IDLE: Final = "Переезд сейчас не идёт"
+MIG_STALE: Final = f"{MIG_IDLE} — экран устарел"
 
 UNWRITABLE: Final = "Не сохранено: файл настроек не разбирается для записи. Действуют прежние значения"
 EMPTY: Final = "Пусто — значение обязательно"
@@ -88,7 +91,7 @@ def too_long(what: str, most: int) -> str:
     return f"{what} длиннее {most} знаков — пришли короче"
 
 
-__all__ = ["ALERTS_MAIL", "BACKUPS", "CHANGE", "COPIES_WHERE", "EDIT", "EMPTY", "EVENTS", "MAIL", "MONITOR", "NOTIFY",
-           "RESOLVER", "ROOT", "SERVER", "SERVICE", "SSH", "SUBS", "UNREAD", "UNWRITABLE", "UPDATES", "WHOSE", "ask",
-           "ask_hour", "ask_number", "bad_hour", "bad_number", "code", "every", "hour", "page", "plain", "step",
-           "too_long"]
+__all__ = ["ALERTS_MAIL", "BACKUPS", "CHANGE", "COPIES_WHERE", "EDIT", "EMPTY", "EVENTS", "MAIL", "MIG_IDLE",
+           "MIG_STALE", "MONITOR", "NOTIFY", "RESOLVER", "ROOT", "SERVER", "SERVICE", "SSH", "SUBS", "UNREAD",
+           "UNWRITABLE", "UPDATES", "WHOSE", "ask", "ask_hour", "ask_number", "bad_hour", "bad_number", "code",
+           "every", "hour", "page", "plain", "step", "too_long"]

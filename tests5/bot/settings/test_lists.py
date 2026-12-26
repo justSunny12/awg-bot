@@ -16,6 +16,7 @@ from awgbot.render import device_label
 from awgbot.render.lists import page_label
 from awgbot.render.profiles.roster import NO_OWNER
 from awgbot.render.settings import move_lists as words
+from awgbot.render.settings.terms import MIG_IDLE, MIG_STALE
 from tests5.bot.profiles import _card
 from tests5.bot.settings._stand import stand
 
@@ -100,7 +101,7 @@ async def test_a_press_after_the_migration_ended_says_the_screen_is_stale(sockdi
         shown = len(_card.bodies(h.s))
         for key in ("pending", "dropping"):
             await h.press(SetCB(sec="mig", act="do", key=key))
-        assert h.answers == [(words.STALE, True)] * 2 and len(_card.bodies(h.s)) == shown
+        assert h.answers == [(MIG_STALE, True)] * 2 and len(_card.bodies(h.s)) == shown
         assert h.modules["migration"].calls_of("finish_plan") == []
 
 
@@ -135,10 +136,10 @@ async def test_the_link_opens_who_loses_access_and_says_when_nothing_is_moving(s
     async with stand(sockdir) as h:
         _world(h, state=MigrationState(stage="off"))
         await h.say("/start list-migdrop")
-        assert words.IDLE in h.shown and h.modules["migration"].calls_of("finish_plan") == []
+        assert MIG_IDLE in h.shown and h.modules["migration"].calls_of("finish_plan") == []
         _world(h, dropped=[11], devices=[_device(11, ODD)])
         await h.say("/start list-migdrop")
-        assert _door(11) in _card.datas(h.shown) and words.IDLE not in h.shown
+        assert _door(11) in _card.datas(h.shown) and MIG_IDLE not in h.shown
 
 
 async def test_pages_are_turned_and_remembered(sockdir):

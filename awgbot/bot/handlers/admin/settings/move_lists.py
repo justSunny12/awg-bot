@@ -40,14 +40,14 @@ from awgbot.bot.keyboards.settings import move_lists as kb
 from awgbot.bot.keyboards.settings import terms as sections
 from awgbot.bot.middleware import ADMIN
 from awgbot.bot.place import Place
+from awgbot.bot.settings import moving
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render import device_label
 from awgbot.render import profile as profile_words
 from awgbot.render.settings import move_lists as words
+from awgbot.render.settings.terms import MIG_STALE
 
-# отказы опроса перед планом, после которых план читается по прежним отметкам
-_SILENT: frozenset[errors.Kind] = frozenset({"host", "host_busy", "timeout"})
 # список → (шаг пути, пояснение под строками, слова пустого списка)
 _WORDS: Final = {sections.PENDING: (words.PENDING, words.PENDING_NOTE, words.ALL_MOVED),
                  sections.ORPHANS: (words.ORPHANS, words.ORPHANS_NOTE, words.NO_ORPHANS),
@@ -64,15 +64,6 @@ class Row:
 class Seen:
     rows: list[Row]
     owners: dict[int, Profile]
-
-
-def _silent(e: RemoteError) -> None:
-    """Опрос перед планом не удался: служба хоста молчит — план по прежним отметкам, списку есть что показать; иной
-    отказ — наружу."""
-    kind = errors.kind_of(e)
-    if kind not in _SILENT:
-        raise e
-    errors.note(e, kind)
 
 
 async def _seen(link: Link, key: str) -> Seen | None:
@@ -95,7 +86,7 @@ async def _seen(link: Link, key: str) -> Seen | None:
         try:                            # план судит, кто переехал, по отметкам последнего опроса, а сам их не освежает
             await link.of(traffic_api.Api, "traffic").poll_now()
         except RemoteError as e:
-            _silent(e)
+            moving.quiet(e)
         wanted = [(int(n), None) for n in (await mig.finish_plan()).dropped]
     devices: dict[int, Device] = {int(d.id): d for d in got[1]}
     rows = [Row(d, d.gateway if gw is None else gw) for n, gw in wanted if (d := devices.get(n)) is not None]
@@ -134,7 +125,7 @@ async def on_open(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db
     key = callback_data.key
     seen = await _seen(link, key)
     if seen is None:
-        await errors.tell(cb, words.STALE)
+        await errors.tell(cb, MIG_STALE)
         return
     shown = _parts(key, seen, show.origin(cb)[1], gateways)
     await state.clear()                 # после чтений: отказ не закрывает открытый ввод, экран же не открылся

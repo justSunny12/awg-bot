@@ -554,3 +554,259 @@
 </table>
   [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
+
+### adm.set.mig.start — начать переезд?
+> press set:mig:do:start:
+= edit #1
+══ над слоем: Главная › Настройки › Сервис
+<p>🚚 <b>Начать переезд?</b></p>
+<p>Для всех устройств будут созданы новые конфигурации — и с этой секунды выдаваться будут только они. Прежние конфигурации продолжат работать до завершения переезда</p>
+<tg-button-row><tg-button type="callback_data" data="set:mig:do:start!:">🚚 Начать</tg-button><tg-button type="callback_data" data="x:set_svc:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.mig.start.yes — переезд начат — след и раздел
+> press set:mig:do:start!:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+<tr><td>📊 ↑ и ↓ у трафика</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:svc:do:arrows:on">включить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:mig:do:start:">🚚 Начать переезд</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
++ send #2
+Создаю новые конфигурации…
+= edit #2
+🚚 Переезд начат
+Новых конфигураций создано: 5
+Готовность к завершению переезда считаем по списку: 2 профиля, 2 устройства
+
+Теперь выдаются только новые конфигурации. Проверь на своём устройстве, прежде чем звать остальных: если не заработает — «🔧 Сервис» → «↩️ Отменить переезд», и никто, кроме тебя, ничего не заметит
+  [Скрыть | hd]
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+<tr><td>📊 ↑ и ↓ у трафика</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:svc:do:arrows:on">включить</tg-button></td></tr>
+<tr><td>🚚 Переезд</td><td align="right">0 из 2 профилей · 0 из 2 устройств · <tg-button type="callback_data" style="link" data="set:mig:do:pending:">кто не переехал</tg-button></td></tr>
+</table>
+<p>🚚 Пока идёт переезд, выдаются только новые конфигурации</p>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:mig:do:finish:">✅ Завершить переезд</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:mig:do:cancel:">↩️ Отменить переезд</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.mig.finish — завершить переезд?
+> press set:mig:do:finish:
+= edit #1
+══ над слоем: Главная › Настройки › Сервис
+<p>🚚 <b>Завершить переезд?</b></p>
+<p><b>Потеряют связь после завершения (4):</b> Администратор — iPhone, Администратор — MacBook, Ксюша — Ноутбук, Боря — Планшет. Чтобы восстановить доступ, потребуется обновить настройки на устройстве.<br>Прежние конфигурации будут отключены, статистика трафика объединится.</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:mig:do:finish!:">✅ Завершить</tg-button><tg-button type="callback_data" data="x:set_svc:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.mig.finish.yes — переезд завершён — след, раздел, перезапуск
+> press set:mig:do:finish!:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+<tr><td>📊 ↑ и ↓ у трафика</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:svc:do:arrows:on">включить</tg-button></td></tr>
+<tr><td>🚚 Переезд</td><td align="right">1 из 2 профилей · 1 из 2 устройств · <tg-button type="callback_data" style="link" data="set:mig:do:pending:">кто не переехал</tg-button></td></tr>
+</table>
+<p>🚚 Пока идёт переезд, выдаются только новые конфигурации</p>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:mig:do:finish:">✅ Завершить переезд</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:mig:do:cancel:">↩️ Отменить переезд</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
++ send #2
+Завершаю…
+= edit #2
+✅ Переезд завершён · снято 5 прежних конфигураций
+⚠️ Потеряли связь (4): Администратор — iPhone, Администратор — MacBook, Ксюша — Ноутбук, Боря — Планшет — вернуть можно повторной настройкой устройства
+Служба перезапустится сама через минуту — до этого новые устройства не выдаются
+<blockquote expandable>Меняли подсеть — проверь правила, которые писал сам: <code>Match Address</code> в <code>sshd_config</code>, свой DNAT. Старая подсеть могла остаться в них — бот чужих правил не трогает</blockquote>
+  [Скрыть | hd]
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+<tr><td>📊 ↑ и ↓ у трафика</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:svc:do:arrows:on">включить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.mig.cancel — отменить переезд?
+> press set:mig:do:cancel:
+= edit #1
+══ над слоем: Главная › Настройки › Сервис
+<p>↩️ <b>Отменить переезд?</b></p>
+<p>Уже переехали: 1 устройство — соединение не оборвётся, но при следующей настройке ему выдадут прежнюю конфигурацию. Список переехавших будет в разделе «🔧 Сервис»</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:mig:do:cancel!:">↩️ Отменить переезд</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:set_svc:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.mig.cancel.yes — переезд отменён — след и раздел
+> press set:mig:do:cancel!:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+<tr><td>📊 ↑ и ↓ у трафика</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:svc:do:arrows:on">включить</tg-button></td></tr>
+<tr><td>🚚 Переезд</td><td align="right">1 из 2 профилей · 1 из 2 устройств · <tg-button type="callback_data" style="link" data="set:mig:do:pending:">кто не переехал</tg-button></td></tr>
+</table>
+<p>🚚 Пока идёт переезд, выдаются только новые конфигурации</p>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:mig:do:finish:">✅ Завершить переезд</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:mig:do:cancel:">↩️ Отменить переезд</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
++ send #2
+Отменяю…
+= edit #2
+↩️ Переезд отменён: выдаются прежние конфигурации. Уже переехали: 1 устройство; список переехавших — в разделе «🔧 Сервис»
+  [Скрыть | hd]
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+<tr><td>📊 ↑ и ↓ у трафика</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:svc:do:arrows:on">включить</tg-button></td></tr>
+<tr><td>⚠️ Переехали до отмены</td><td align="right"><tg-button type="callback_data" style="link" data="set:mig:do:orphans:">1</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:mig:do:start:">🚚 Начать переезд</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.list.migdrop.confirm — «🚚 Завершить переезд?» — длинные имена: сколько влезает и «и ещё N» ссылкой на список
+> press set:mig:do:finish:
+= edit #1
+══ над слоем: Главная › Настройки › Сервис
+<p>🚚 <b>Завершить переезд?</b></p>
+<p><b>Потеряют связь после завершения (25):</b> Ксюша — iPhone 0 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё, Ксюша — iPhone 1 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё, Ксюша — iPhone 2 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё, Ксюша — iPhone 3 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё, Ксюша — iPhone 4 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё, Ксюша — iPhone 5 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё, Ксюша — iPhone 6 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё, Ксюша — iPhone 7 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё, Ксюша — iPhone 8 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё <tg-button type="callback_data" style="link" data="go:list-migdrop">и ещё 16</tg-button>. Чтобы восстановить доступ, потребуется обновить настройки на устройстве.<br>Прежние конфигурации будут отключены, статистика трафика объединится.</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:mig:do:finish!:">✅ Завершить</tg-button><tg-button type="callback_data" data="x:set_svc:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.snap.mig.finish — переезд завершён, 50 потеряли связь — «и ещё 30» ссылкой с «-n»
+> press set:mig:do:finish!:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+<tr><td>📊 ↑ и ↓ у трафика</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:svc:do:arrows:on">включить</tg-button></td></tr>
+<tr><td>🚚 Переезд</td><td align="right">0 из 50 профилей · 0 из 50 устройств · <tg-button type="callback_data" style="link" data="set:mig:do:pending:">кто не переехал</tg-button></td></tr>
+</table>
+<p>🚚 Пока идёт переезд, выдаются только новые конфигурации</p>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:mig:do:finish:">✅ Завершить переезд</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:mig:do:cancel:">↩️ Отменить переезд</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
++ send #2
+Завершаю…
+= edit #2
+✅ Переезд завершён · снято 50 прежних конфигураций
+⚠️ Потеряли связь (50): Профиль 00 — Тел 00, Профиль 01 — Тел 01, Профиль 02 — Тел 02, Профиль 03 — Тел 03, Профиль 04 — Тел 04, Профиль 05 — Тел 05, Профиль 06 — Тел 06, Профиль 07 — Тел 07, Профиль 08 — Тел 08, Профиль 09 — Тел 09, Профиль 10 — Тел 10, Профиль 11 — Тел 11, Профиль 12 — Тел 12, Профиль 13 — Тел 13, Профиль 14 — Тел 14, Профиль 15 — Тел 15, Профиль 16 — Тел 16, Профиль 17 — Тел 17, Профиль 18 — Тел 18, Профиль 19 — Тел 19 <a href="https://t.me/test_bot?start=list-snap-snapkey001-n">и ещё 30</a> — вернуть можно повторной настройкой устройства
+Служба перезапустится сама через минуту — до этого новые устройства не выдаются
+<blockquote expandable>Меняли подсеть — проверь правила, которые писал сам: <code>Match Address</code> в <code>sshd_config</code>, свой DNAT. Старая подсеть могла остаться в них — бот чужих правил не трогает</blockquote>
+  [Скрыть | hd]
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+<tr><td>📊 ↑ и ↓ у трафика</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:svc:do:arrows:on">включить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.snap.mig.open — снимок потерявших связь — «профиль — устройство», «⬅️ В меню»
+> /start list-snap-snapkey001-n
+- delete #2
++ send #3
+⚠️ <b>Потеряли связь при завершении переезда</b> · 50 · стр. 1 из 2 · от 15.09 12:00 (UTC+5)
+
+Профиль 00 — Тел 00
+Профиль 01 — Тел 01
+Профиль 02 — Тел 02
+Профиль 03 — Тел 03
+Профиль 04 — Тел 04
+Профиль 05 — Тел 05
+Профиль 06 — Тел 06
+Профиль 07 — Тел 07
+Профиль 08 — Тел 08
+Профиль 09 — Тел 09
+Профиль 10 — Тел 10
+Профиль 11 — Тел 11
+Профиль 12 — Тел 12
+Профиль 13 — Тел 13
+Профиль 14 — Тел 14
+Профиль 15 — Тел 15
+Профиль 16 — Тел 16
+Профиль 17 — Тел 17
+Профиль 18 — Тел 18
+Профиль 19 — Тел 19
+Профиль 20 — Тел 20
+Профиль 21 — Тел 21
+Профиль 22 — Тел 22
+Профиль 23 — Тел 23
+Профиль 24 — Тел 24
+Профиль 25 — Тел 25
+Профиль 26 — Тел 26
+Профиль 27 — Тел 27
+Профиль 28 — Тел 28
+Профиль 29 — Тел 29
+  [След. страница ▶️ | pg|ls_snap|0|1|ls:snap:0:snapkey001:1]
+  [⬅️ В меню | m:main]
+- delete #1
+
+### adm.set.svc.keys — «🔧 Сервис» при шлюзе, умеющем смену каналом — «🔑 Ключи линка» последним рядом
+> press set:svc:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+<tr><td>📊 ↑ и ↓ у трафика</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:svc:do:arrows:on">включить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.mig.finish.old_uplink — завершить переезд? шлюз на прежнем аплинке
+> press set:mig:do:finish:
+= edit #1
+══ над слоем: Главная › Настройки › Сервис
+<p>🚚 <b>Завершить переезд?</b></p>
+<p><b>Потеряют связь после завершения (4):</b> Администратор — iPhone, Администратор — MacBook, Ксюша — Ноутбук, Боря — Планшет. Чтобы восстановить доступ, потребуется обновить настройки на устройстве.<br>Прежние конфигурации будут отключены, статистика трафика объединится.</p>
+<p>⚠️ NASPi ещё на прежнем аплинке: после завершения он потеряет связь с сервером AWG. Шлюз перейдёт на новый аплинк сам, как только будет на связи, — дождись, затем заверши переезд</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:mig:do:finish!:">✅ Завершить</tg-button><tg-button type="callback_data" data="x:set_svc:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)

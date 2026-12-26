@@ -8,6 +8,7 @@ from typing import Final
 from awgbot.render import device_label
 from awgbot.render.lists import page_label
 from awgbot.render.profiles.roster import NO_OWNER
+from awgbot.render.settings import terms
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
 from awgbot.render.textfmt.fit import Step
@@ -23,8 +24,6 @@ ORPHANS_NOTE: Final = ("Они работают через новый интер
 DROPPING_NOTE: Final = "После завершения переезда эти устройства останутся без доступа, пока их не настроят заново"
 ALL_MOVED: Final = "Все недавно активные устройства уже на новом интерфейсе"
 NO_ORPHANS: Final = "Переехавших до отмены нет"
-IDLE: Final = "Переезд сейчас не идёт"
-STALE: Final = f"{IDLE} — экран устарел"
 
 
 def device(name: str, *, gateway: bool) -> str:
@@ -51,8 +50,8 @@ def page(steps: Sequence[Step], here: str, rows: Iterable[tuple[str, str]], turn
 
 def idle(steps: Sequence[Step]) -> str:
     """«Потеряют связь» по ссылке, когда переезд уже не идёт."""
-    return rich.path(*steps, Step(DROPPING)) + rich.para(IDLE)
+    return rich.path(*steps, Step(DROPPING)) + rich.para(terms.MIG_IDLE)
 
 
-__all__ = ["ALL_MOVED", "DROPPING", "DROPPING_NOTE", "IDLE", "NO_ORPHANS", "ORPHANS", "ORPHANS_NOTE", "PENDING",
-           "PENDING_NOTE", "STALE", "device", "idle", "owner", "page", "plain"]
+__all__ = ["ALL_MOVED", "DROPPING", "DROPPING_NOTE", "NO_ORPHANS", "ORPHANS", "ORPHANS_NOTE", "PENDING", "PENDING_NOTE",
+           "device", "idle", "owner", "page", "plain"]

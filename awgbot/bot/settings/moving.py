@@ -1,17 +1,22 @@
 """moving.py — можно ли сейчас начать переезд: экраны, которые его предлагают, говорят причину заранее, а не отказом; и
 что можно назвать новому интерфейсу — порт и подсеть. Форму подсети и частный диапазон бот проверяет сам, до агента;
-занята ли она, решает подъём."""
+занята ли она, решает подъём. И какие отказы внеочередного опроса трафика перед планом завершения не мешают читать
+план: он судит, кто переехал, по отметкам последнего опроса, а сам их не освежает."""
 from __future__ import annotations
 
 import ipaddress
 from typing import Final
 
 from awgbot.agent.migration.model import Generation, MigrationState
+from awgbot.bot import errors
 from awgbot.bot.inputs import parse_uint
 from awgbot.bot.settings.section import Bad
+from awgbot.proto.errors import RemoteError
 from awgbot.render import migration as words
 from awgbot.render.settings import move
 
+# отказы опроса перед планом, после которых план читается по прежним отметкам
+_SILENT: frozenset[errors.Kind] = frozenset({"host", "host_busy", "timeout"})
 PRIVATE: Final = tuple(ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 
 
@@ -48,4 +53,13 @@ def subnet(text: str) -> str:
     return prefix
 
 
-__all__ = ["PRIVATE", "blocked", "port", "subnet"]
+def quiet(e: RemoteError) -> None:
+    """Опрос перед планом не удался: служба хоста молчит или не уложилась — план по прежним отметкам, показать есть
+    что; иной отказ — наружу."""
+    kind = errors.kind_of(e)
+    if kind not in _SILENT:
+        raise e
+    errors.note(e, kind)
+
+
+__all__ = ["PRIVATE", "blocked", "port", "quiet", "subnet"]
