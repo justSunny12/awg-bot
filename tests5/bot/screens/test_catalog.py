@@ -22,7 +22,9 @@ IDS_4_2 = catalog.HERE / "ids-420.txt"       # набор 4.2.0: не меняе
 def folder(tmp_path: pathlib.Path) -> pathlib.Path:
     for name in catalog.FILES:
         shutil.copytree(catalog.HERE / name, tmp_path / name)
-    shutil.copytree(catalog.HERE / catalog.WAITING, tmp_path / catalog.WAITING)
+    waiting = tmp_path / catalog.WAITING / "admin/main.txt"      # свой ждущий блок: настоящих больше нет
+    waiting.parent.mkdir(parents=True)
+    waiting.write_text("### adm.main.zz-wait — ждущий\n> /start\n+ send #2\nx\n", encoding="utf-8")
     return tmp_path
 
 
