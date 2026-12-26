@@ -22,7 +22,7 @@ from awgbot.agent.slots.model import Join, JoinVerdict
 from awgbot.bot import dialog, errors, show, tidy
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import GwJoinCB
-from awgbot.bot.gateways import joining
+from awgbot.bot.gateways import joining, present
 from awgbot.bot.keyboards.gateways import joining as kb
 from awgbot.bot.place import Place
 from awgbot.bot.states import GatewayJoinCode
@@ -118,7 +118,7 @@ def _closed(verdict: JoinVerdict, join: Join) -> str:
     return joining.ended(close, name, slot if joining.replacing(join) else 0) or words.warned(words.GONE)
 
 
-async def on_typed(message: Message, state: FSMContext, db: Db, link: Link, clock: Clock, **_: Any) -> None:
+async def on_typed(message: Message, state: FSMContext, db: Db, link: Link, clock: Clock, **data: Any) -> None:
     memo = await state.get_data()
     slot, jid, mid = int(memo.get(SLOT) or 0), str(memo.get(JID) or ""), int(memo.get(MID) or 0)
     if message.bot is not None:
@@ -151,6 +151,8 @@ async def on_typed(message: Message, state: FSMContext, db: Db, link: Link, cloc
         await dialog.reopen(state, taken, CODE_KIND, slot)
         await _over(message, link, clock, join, mid, said)
         return
+    if verdict.result == "ok":
+        await present.changed(link, db, data)
     await _verdict(message, state, taken, link, clock, verdict, join, mid)
 
 

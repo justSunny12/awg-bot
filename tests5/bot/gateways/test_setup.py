@@ -18,16 +18,18 @@ from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import (LAN_NEEDED, LAN_REFUSED, NO_DEVICE, NO_SLOT, SWITCH, Delivery, Lan, LanPut,
                                       LanRefused, Peer, Peers, Removed, Space)
 from awgbot.bot import screens
-from awgbot.bot.callbacks import GwSlotCB
+from awgbot.bot.callbacks import GwSlotCB, SetCB
 from awgbot.bot.handlers.admin.gateways import common
 from awgbot.bot.handlers.admin.gateways.setup import LABEL_KEEP, NAME_MOST
 from awgbot.bot.keyboards.gateways import terms as kb
 from awgbot.bot.middleware import ADMIN
+from awgbot.bot.store import meta
 from awgbot.render import chat
 from awgbot.render.gateways import setup as words
 from awgbot.render.gateways import terms as gw
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import Toast, toast_cap
+from awgbot.render.textfmt.fit import Step
 from tests5.bot.gateways._stand import ORION, VEGA, relayed, stand
 from tests5.bot.profiles import _card
 
@@ -48,6 +50,12 @@ ANSWERS = {"slots": {"lan": LAN, "label": None, "peers": Peers(off="few", peers=
 
 def _here(sockdir, **slots):
     return stand(sockdir, served=SERVED, answers={**ANSWERS, "slots": {**ANSWERS["slots"], **slots}})
+
+
+def _under(h) -> list[str]:
+    """Данные кнопок под последним показанным экраном."""
+    shown = next(m for m in reversed(h.s.tg.sent) if m.__api_method__ == "editMessageText")
+    return [b.callback_data for row in shown.reply_markup.inline_keyboard for b in row]
 
 
 @pytest.fixture(autouse=True)
@@ -233,3 +241,30 @@ async def test_a_refused_removal_says_what_became_of_the_gateway(sockdir, refusa
         assert _said(h)[-1] == (toast_cap(said), alert)
         assert ("gw-list" in h.shown) is listed_ and (VEGA.name in h.shown) is not listed_
         assert not await h.waiting()
+
+
+async def test_the_last_gateway_takes_its_tab_away_at_once(sockdir):
+    """Вкладка снятого последнего шлюза вела бы на пустой экран до перезапуска бота."""
+    async with _here(sockdir, list=[VEGA]) as h:
+        await h.s.db.run(meta.set_gateways, True)
+        h.s.gate.forget()
+        tab = kb.root().pack()
+        await h.press(OPEN)
+        assert tab in _under(h)
+        await h.press(ASK)
+        h.modules["slots"].reset("list").answer("list", [])
+        await h.press(YES)
+        assert await h.s.db.run(meta.gateways) is False
+        await h.press(SetCB(sec="notify"))
+        assert tab not in _under(h), "память входа держит прежний признак"
+
+
+def test_with_a_third_gateway_the_question_does_not_promise_the_end_of_the_reserve():
+    alone, among = (words.remove_ask("standby", "Вега", other)[1] for other in ("Орион", ""))
+    assert "Орион" in alone and "Резерва не останется" not in among and "упадёт" not in among
+    assert "другой шлюз" in words.remove_ask("active", "Вега", "")[1]
+
+
+def test_a_long_path_keeps_the_gateway():
+    steps = kb.path_of(2, "Вега (дача)", (kb.SETUP, gw.SETUP_STEP))
+    assert "Вега (дача)" in rich.path(*steps, Step(gw.step(gw.SSH)))

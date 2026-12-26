@@ -12,6 +12,7 @@ import gc
 import json
 import logging
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -145,15 +146,20 @@ class _Slots:
         return got
 
 
+def _at(slots: _Slots) -> Any:
+    """Соединение, за которым один модуль слотов."""
+    return SimpleNamespace(of=lambda _api, _name: slots)
+
+
 async def test_the_gateways_mark_follows_the_slot_list_and_a_refusal_keeps_the_last_known(tmp_path):
     db = open_store(tmp_path)
     try:
-        assert await bot_main._gateways(_Slots([]), db) is False and meta.gateways(db) is False
-        assert await bot_main._gateways(_Slots(["DUMMY-slot"]), db) is True and meta.gateways(db) is True
-        assert await bot_main._gateways(_Slots(["DUMMY-slot", "DUMMY-slot"]), db) is False, "не сменился"
-        assert await bot_main._gateways(_Slots(ConnectionError("DUMMY")), db) is False
+        assert await bot_main._gateways(_at(_Slots([])), db) is False and meta.gateways(db) is False
+        assert await bot_main._gateways(_at(_Slots(["DUMMY-slot"])), db) is True and meta.gateways(db) is True
+        assert await bot_main._gateways(_at(_Slots(["DUMMY-slot", "DUMMY-slot"])), db) is False, "не сменился"
+        assert await bot_main._gateways(_at(_Slots(ConnectionError("DUMMY"))), db) is False
         assert meta.gateways(db) is True, "отказ чтения — остаётся последний известный"
-        assert await bot_main._gateways(_Slots([]), db) is True and meta.gateways(db) is False
+        assert await bot_main._gateways(_at(_Slots([])), db) is True and meta.gateways(db) is False
     finally:
         db.close()
 

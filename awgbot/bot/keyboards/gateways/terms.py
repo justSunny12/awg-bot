@@ -85,8 +85,9 @@ def path(gateways: bool = True) -> tuple[Step, ...]:
 
 
 def path_of(slot: int, name: str, *above: tuple[str, str]) -> tuple[Step, ...]:
-    """Путь до экрана шлюза: «Шлюзы», сам шлюз (`name` — простой текст) и экраны над нынешним — (действие, подпись)."""
-    return *path(), Step(name, at(CARD, slot).pack()), *(Step(label, at(action, slot).pack()) for action, label in above)
+    """Путь до экрана шлюза: «Шлюзы», сам шлюз (`name` — простой текст) и экраны над нынешним — (действие, подпись).
+    Шлюз — предмет пути: в длинном сворачиваются меню вокруг него, а не он."""
+    return *path(), Step(name, at(CARD, slot).pack(), True), *(Step(label, at(action, slot).pack()) for action, label in above)
 
 
 __all__ = ["CARD", "CARD_KIND", "DRIFT", "FROM_LIST", "HEALTH", "HEALTH_KIND", "IN_ADDRESS", "IN_DIRECT", "IN_LABEL",

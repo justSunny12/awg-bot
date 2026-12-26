@@ -29,7 +29,7 @@ from awgbot.agent.slots.model import LAN_NEEDED, LAN_REFUSED, LAN_SUBNETS_MAX, N
 from awgbot.bot import dialog, errors, outcome, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import GwSlotCB
-from awgbot.bot.gateways import entry
+from awgbot.bot.gateways import entry, present
 from awgbot.bot.handlers.admin.gateways import common
 from awgbot.bot.keyboards.gateways import setup as kb
 from awgbot.bot.keyboards.gateways import terms
@@ -191,7 +191,8 @@ async def on_ask(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, 
     others = [s for s in listed if int(s.id) != slot]
     carried = isinstance(active, Active) and active.slot is not None and int(active.slot) == slot
     kind = "last" if not others else "active" if carried else "standby"
-    other = gw.name(int(others[0].id), str(others[0].name)) if others else ""
+    # кто остаётся: единственный другой — по имени; их несколько — куда уйдёт трафик, решит агент, и резерв ещё есть
+    other = gw.name(int(others[0].id), str(others[0].name)) if len(others) == 1 else ""
     await state.clear()
     await dialog.opened(state, REMOVING, slot)
     await state.update_data({LAST: kind == "last"})
@@ -208,6 +209,7 @@ async def on_remove(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContex
     except RemoteError as e:
         await _refused(cb, db, state, ctx, slot, held, e)
         return
+    await present.changed(link, db, ctx)
     await state.clear()
     said = words.removed(str(gone.name), bool(held.get(LAST)))
     await outcome.done_here(cb, db, common.LIST, ctx, toast=said, trace=_e(said), state=state)

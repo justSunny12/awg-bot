@@ -56,9 +56,9 @@ from typing import IO, TYPE_CHECKING, Any, Awaitable, Callable, Final, TypeVar
 
 from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.agent.settings import api as settings_api
-from awgbot.agent.slots import api as slots_api
 from awgbot.bot import zone
 from awgbot.bot.agent import SELF, Link, acting
+from awgbot.bot.gateways import present
 from awgbot.bot.store import Db, Refused, meta, open_store, where
 from awgbot.common import timeouts, version
 from awgbot.common import log as reqlog
@@ -128,19 +128,10 @@ async def _start(link: Link) -> str:
         return ""
 
 
-async def _gateways(slots: Any, db: Db) -> bool:
-    """Признак «шлюзы есть» по перечню слотов агента — в хранилище; `True` — сменился. Агент не ответил —
-    остаётся последний известный: устаревший признак панели вреда не делает."""
-    try:
-        with acting(SELF):
-            present = len(await slots.list()) > 0
-    except Exception as e:                                       # noqa: BLE001 — панель по последнему известному
-        log.warning("перечень шлюзов не получен от агента (%s) — панель по последнему известному", _why(e))
-        return False
-    if await db.run(meta.gateways) == present:
-        return False
-    await db.run(meta.set_gateways, present)
-    return True
+async def _gateways(link: Link, db: Db) -> bool:
+    """Признак «шлюзы есть» — от имени самого бота: сверка на привете, а не чьё-то нажатие."""
+    with acting(SELF):
+        return await present.look(link, db)
 
 
 def _bot(token: str, sessions: Sessions) -> Bot | None:
@@ -343,9 +334,8 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
         if not role:
             return 1
         settings = link.of(settings_api.Api, "settings")
-        slots = link.of(slots_api.Api, "slots")
         await _or_halt(zone.pull(settings, db), halt)
-        await _or_halt(_gateways(slots, db), halt)
+        await _or_halt(_gateways(link, db), halt)
         gate: Any = None
         queue: events_loop.Loop | None = None
         panel: restart.Panel | None = None
@@ -373,7 +363,7 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
 
         async def rezone() -> None:
             zoned = await zone.pull(settings, db)
-            if (await _gateways(slots, db) or (zoned is not None and zoned[1])) and gate is not None:
+            if (await _gateways(link, db) or (zoned is not None and zoned[1])) and gate is not None:
                 gate.forget(None)                                # пояс или шлюзы сменились: вход перечитает их
 
         async def renewed() -> None:
