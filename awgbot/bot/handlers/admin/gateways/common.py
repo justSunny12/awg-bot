@@ -21,6 +21,8 @@ LIST: Final = (kb.LIST_KIND, 0)
 # отказы, после которых экран всё равно рисуется: до шлюза не достучались, служба хоста его или сервера молчит
 _AWAY: Final = frozenset({"gateway", "gateway_line", "timeout", "host", "host_busy"})
 NO_DEVICE: Final = Toast.no_slot_device    # у слота нет устройства: имени не задать
+# с: чтение шлюзу со службой его хоста (`time="script"`, `"apply"`) — рядом с пачкой; зависший шлюз экран не держит
+SLOW_READ: Final = 5.0
 
 
 def under(gateways: bool = True, *, at_root: bool = False) -> InlineKeyboardMarkup:
@@ -74,4 +76,4 @@ async def opened(cb: CallbackQuery, db: Db, state: FSMContext, data: Mapping[str
     await cb.answer()
 
 
-__all__ = ["LIST", "NO_DEVICE", "far", "gone", "lost", "lost_typed", "opened", "under"]
+__all__ = ["LIST", "NO_DEVICE", "SLOW_READ", "far", "gone", "lost", "lost_typed", "opened", "under"]

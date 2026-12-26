@@ -27,6 +27,7 @@ CARD: Final = "card"
 SETUP: Final = "edit"
 HEALTH: Final = "health"
 SSH: Final = "ssh"
+SSH_INSIDE: Final = "ssh_from"             # подсети, которым SSH шлюза открыт мимо фильтра
 VPN: Final = "vpn"
 ROUTER: Final = "router"
 NETS: Final = "nets"                       # адреса подсетей в туннеле списком
@@ -55,6 +56,7 @@ CARD_KIND: Final = "gw"                    # на него же ведут сс�
 SETUP_KIND: Final = "gw_setup"
 HEALTH_KIND: Final = "gw_health"
 SSH_KIND: Final = "gw_ssh"
+SSH_INSIDE_KIND: Final = "gw_ssh_from"
 VPN_KIND: Final = "gw_vpn"
 
 
@@ -93,5 +95,6 @@ def path_of(slot: int, name: str, *above: tuple[str, str]) -> tuple[Step, ...]:
 __all__ = ["CARD", "CARD_KIND", "DRIFT", "FROM_LIST", "HEALTH", "HEALTH_KIND", "IN_ADDRESS", "IN_DIRECT", "IN_LABEL",
            "IN_NAME", "IN_NETS", "IN_PORT", "IN_TUNNEL", "JOIN", "LIST_KIND", "NETS", "OFF", "ON", "PARAMS", "PEERS",
            "REPAIR", "ROOT", "ROUTER", "SETUP", "SETUP_KIND", "SSH", "SSH_KIND", "SWITCH_ASK",
+           "SSH_INSIDE", "SSH_INSIDE_KIND",
            "TRANSIT_ASK", "TUNNEL", "USERS", "VPN", "VPN_KIND", "at", "do", "path", "path_of", "root",
            "word"]

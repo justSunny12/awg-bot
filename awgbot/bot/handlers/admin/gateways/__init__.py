@@ -15,10 +15,12 @@ from aiogram import Router
 
 from awgbot.bot.filters import RoleFilter
 from awgbot.bot.handlers.admin.gateways import (
+    access,
     entry,
     joining,
     params,
     setup,
+    inside,
 )
 from awgbot.bot.middleware import ADMIN
 
@@ -32,6 +34,9 @@ def make_router() -> Router:
             setup,
             entry,
             params,
+            access,
+            entry,
+            inside,
     ):
         router.include_router(part.make_router())
     return router

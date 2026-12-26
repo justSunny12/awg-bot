@@ -67,6 +67,17 @@ def entry_tag(text: object) -> str:
     return hashlib.sha1(str(text).encode()).hexdigest()[:8]
 
 
+def entry_key(n: int, entry: object) -> str:
+    """Данные кнопки записи списка: «<номер>.<метка>» — номер по полному списку, метка от самой записи."""
+    return f"{n}.{entry_tag(entry)}"
+
+
+def entry_at(val: str) -> tuple[int, str]:
+    """Номер и метка из данных `entry_key`; не по форме — номер -1: такой записи нет ни в каком списке."""
+    at, _, tag = val.partition(".")
+    return (int(at) if at.isdigit() else -1), tag
+
+
 def page_slice(items: Iterable[T], page: int | None, static: int) -> tuple[list[tuple[int, T]], int, bool, bool]:
     """(кнопки этой страницы, страница после зажима, есть ли назад, есть ли вперёд). static — сколько постоянных
     РЯДОВ на экране, кроме списка и листания. Помещается целиком — страницы нет. Элементы — (index, item): номер
@@ -104,4 +115,4 @@ def turns(screen: str, ref: int, cur: int, total: int, back: ui.Cb, *also: tuple
 
 
 __all__ = ["reply_hide", "confirm", "notify_toggle", "to_menu","append_hide_row", "hide_kept", "hide_only", "MAX_ROWS",
-           "entry_tag", "page_slice", "page_nav", "turns"]
+           "entry_at", "entry_key", "entry_tag", "page_slice", "page_nav", "turns"]

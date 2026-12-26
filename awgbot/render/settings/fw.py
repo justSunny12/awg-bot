@@ -1,6 +1,7 @@
 """fw.py — слова «🛡 SSH-доступ»: порт входа, кому открыт вход из туннеля и снаружи, список адресов и почему чего-то сейчас не
-сменить. Слова о порте, фильтре и списке — без «сервера»: тот же вход есть у шлюза. Чего не узнать, сказано словами: «не
-узнать» не выглядит как «всё хорошо». Отказы — простым текстом: экранирует их показ."""
+сменить. Слова о порте, фильтре и списке — без «сервера»: тот же вход есть у шлюза (`bot/inbound.py`), и его отказы —
+здесь же. Чего не узнать, сказано словами: «не узнать» не выглядит как «всё хорошо». Отказы — простым текстом:
+экранирует их показ."""
 from __future__ import annotations
 
 from typing import Final
@@ -45,6 +46,12 @@ SSHD_BLIND: Final = "Фильтр не включён: какой порт сл�
 OFF_LATER: Final = "Фильтр снаружи выключен, а таблица файервола ещё прежняя — бот поставит её при следующей сверке"
 ADDED_LATER: Final = "Список дополнен, а таблица файервола ещё прежняя — бот поставит её при следующей сверке"
 FOREIGN: Final = "Порт не изменён: файлом sshd_config управляет другая программа"
+# отказы, которые даёт только шлюз: фильтр включается перевыставлением обвязки, смена порта кончается в вызове
+OLD_PLUMBING: Final = "Фильтр появится после «🚑 Восстановить»: обвязка шлюза старого образца"
+NO_PLUMBING: Final = "Фильтр появится после «🚑 Восстановить»: обвязки на шлюзе нет"
+APPLYING: Final = "Шлюз применяет настройки — попробуй через минуту"
+SSHD_REFUSED: Final = "Порт не изменён: sshd не принял новый порт, вход — на прежнем"
+SSHD_STOPPED: Final = "Порт не изменён: sshd не запущен"
 
 # ── ввод ─────────────────────────────────────────────────────────────────────
 PORT_ASK: Final = "Порт SSH"
@@ -136,6 +143,11 @@ def drift_refused(listening: object, table: object) -> str:
     return f"Фильтр не включён: sshd слушает порт {listening}, а фильтр держал бы {table} — вход закрылся бы"
 
 
+def timed_out(on: bool) -> str:
+    """Перевыставление обвязки шлюза не уложилось в срок: файл записан, фильтр сменится, когда она доработает."""
+    return f"Обвязка шлюза ещё перевыставляется — фильтр {'включится' if on else 'выключится'}, когда она доработает"
+
+
 def removed(value: str) -> str:
     return f"{value} убран"
 
@@ -164,9 +176,10 @@ def ipv6(value: str) -> str:
     return f"«{value}» — IPv6 не поддерживается, нужен IPv4"
 
 
-__all__ = ["ADD", "ADDED_LATER", "ADD_ASK", "ADMINS_ANY", "BUSY", "ENTRY_WHAT", "FILTER", "FILTER_SAID", "FIREWALLD", "FOREIGN",
-           "LAST_ADDRESS", "LETS", "LETS_ALL", "LETS_EMPTY", "LETS_ONLY", "LETS_UNRES", "LIST", "NO_ADDRESS", "NO_ADMINS",
-           "NO_LIST", "OFF_LATER", "OMV", "OWNED", "OWNER_UNKNOWN", "PORT", "PORT_ASK", "PORT_HINT", "PORT_WHAT",
-           "REBUILT", "REMOVE", "SSHD_BLIND", "SSHD_DOWN", "SSHD_UNKNOWN", "TUNNEL", "UFW", "UNRESOLVED", "admins",
-           "changing", "drift_refused", "entry", "entry_verb", "ipv6", "lets", "listing", "not_entry", "owner", "port",
-           "removed", "removed_later", "rivals", "same", "sshd", "taken", "too_many"]
+__all__ = ["ADD", "ADDED_LATER", "ADD_ASK", "ADMINS_ANY", "APPLYING", "BUSY", "ENTRY_WHAT", "FILTER", "FILTER_SAID",
+           "FIREWALLD", "FOREIGN", "LAST_ADDRESS", "LETS", "LETS_ALL", "LETS_EMPTY", "LETS_ONLY", "LETS_UNRES", "LIST",
+           "NO_ADDRESS", "NO_ADMINS", "NO_LIST", "NO_PLUMBING", "OFF_LATER", "OLD_PLUMBING", "OMV", "OWNED",
+           "OWNER_UNKNOWN", "PORT", "PORT_ASK", "PORT_HINT", "PORT_WHAT", "REBUILT", "REMOVE", "SSHD_BLIND", "SSHD_DOWN",
+           "SSHD_REFUSED", "SSHD_STOPPED", "SSHD_UNKNOWN", "TUNNEL", "UFW", "UNRESOLVED", "admins", "changing",
+           "drift_refused", "entry", "entry_verb", "ipv6", "lets", "listing", "not_entry", "owner", "port", "removed",
+           "removed_later", "rivals", "same", "sshd", "taken", "timed_out", "too_many"]

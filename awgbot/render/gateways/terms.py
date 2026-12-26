@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Final
 
+from awgbot.render import chat
 from awgbot.render.textfmt import rich
 
 HERE: Final = "Шлюзы"                       # корень раздела — шаг пути
@@ -22,6 +23,7 @@ OPEN: Final = "открыть"
 REMOVE: Final = "убрать"
 # показания шлюза спрашиваются в момент показа; связи нет — так и сказано, а не «всё хорошо»
 NO_LINK: Final = "нет связи со шлюзом"
+OTHER_LINE: Final = chat.GATEWAY_LINE         # шлюз другой линии выпусков: экран говорит только это, действий нет
 NOT_ADDED: Final = "Не добавлено:"
 NOT_TAKEN: Final = "Не принято:"
 SHOWN: Final = 5                            # не принятого поимённо; прочее — дверью в список
@@ -52,5 +54,5 @@ def rejected(rows: Sequence[str], more: str) -> str:
     return rich.para(*lines)
 
 
-__all__ = ["EDIT", "HEALTH", "HERE", "NETS", "NOT_ADDED", "NOT_TAKEN", "NO_LINK", "OPEN", "REMOVE", "ROUTER", "SETUP",
-           "SETUP_STEP", "SET_UP", "SHOWN", "SSH", "SWITCH", "VPN", "name", "rejected", "rest", "step"]
+__all__ = ["EDIT", "HEALTH", "HERE", "NETS", "NOT_ADDED", "NOT_TAKEN", "NO_LINK", "OPEN", "OTHER_LINE", "REMOVE", "ROUTER",
+           "SETUP", "SETUP_STEP", "SET_UP", "SHOWN", "SSH", "SWITCH", "VPN", "name", "rejected", "rest", "step"]

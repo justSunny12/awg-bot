@@ -467,3 +467,93 @@
 <p>Резерва не останется: упадёт NASPi — российские сервисы станут открываться с зарубежного адреса. Линк снимется, Pi4 станет обычным устройством</p>
 <tg-button-row><tg-button type="callback_data" style="danger" data="gws:remove_yes:2:">➖ Снять</tg-button><tg-button type="callback_data" data="x:gw_setup:2">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
+
+### adm.gw.ssh.offline — SSH-доступ шлюза: шлюз не на связи — одна строка, без кнопок
+> press gws:ssh:1:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>SSH-доступ</b></p>
+<p>⚠️ Нет связи со шлюзом</p>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.gw.ssh.omv — SSH-доступ шлюза: sshd_config ведёт OMV — порт меняют там
+> press gws:ssh:1:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>Порт</td><td align="right">22 · ведёт OMV</td></tr>
+<tr><td>Из туннеля</td><td align="right">открыт: твои устройства (1) и сервер AWG</td></tr>
+<tr><td>Из локальной сети</td><td align="right">открыт · <code>192.0.2.0/24</code></td></tr>
+<tr><td>От других шлюзов</td><td align="right">откроется, когда подсети свяжутся</td></tr>
+<tr><td>🌐 Снаружи</td><td align="right">фильтр выкл — открыт всем · <tg-button type="callback_data" style="link" data="gws:ssh_filter:1:on">включить</tg-button></td></tr>
+</table>
+<p>Порт меняй в OMV: Службы → SSH → «Порт», затем «Применить». Новый порт бот увидит сам и переведёт на него фильтр</p>
+<tg-button-row><tg-button type="callback_data" data="gws:address:1:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Снаружи — это через проброс порта на роутере. Текущие сеансы при смене порта и фильтра не рвутся: проверь вход новым подключением. Роутер подменяет адрес при пробросе — фильтр по адресам не сработает</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.gw.ssh.on — SSH-доступ шлюза: фильтр включён — только адреса списка
+> press gws:ssh:1:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="gws:port:1:">изменить</tg-button></td></tr>
+<tr><td>Из туннеля</td><td align="right">открыт: твои устройства (1) и сервер AWG</td></tr>
+<tr><td>Из локальной сети</td><td align="right">открыт · <code>192.0.2.0/24</code></td></tr>
+<tr><td>От других шлюзов</td><td align="right">откроется, когда подсети свяжутся</td></tr>
+<tr><td>🌐 Снаружи</td><td align="right">🟢 фильтр вкл — только адреса ниже · <tg-button type="callback_data" style="link" data="gws:ssh_filter:1:off">выключить</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><code>203.0.113.5</code></td><td align="right"><tg-button type="callback_data" style="link" data="gws:ssh_del:1:0.8910e4e3">убрать</tg-button></td></tr>
+<tr><td><code>198.51.100.0/24</code></td><td align="right"><tg-button type="callback_data" style="link" data="gws:ssh_del:1:1.b991faee">убрать</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="gws:address:1:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Снаружи — это через проброс порта на роутере. Текущие сеансы при смене порта и фильтра не рвутся: проверь вход новым подключением. Роутер подменяет адрес при пробросе — фильтр по адресам не сработает</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.gw.ssh.add — SSH-доступ шлюза: адреса — приглашение
+> press gws:address:1:
+= edit #1
+══ над слоем: Главная › Шлюзы › Шлюз › SSH-доступ
+<p>➕ <b>Адреса для SSH-доступа</b></p>
+<p>Пришли IP, подсеть или доменное имя через пробел, запятую или с новой строки. IPv6 не подойдёт — список принимает только IPv4; адрес по имени буду обновлять сам</p>
+<tg-button-row><tg-button type="callback_data" data="x:gw_ssh:1">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.gw.ssh — SSH-доступ шлюза: фильтр выключен — снаружи открыт всем
+> press gws:ssh:1:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="gws:port:1:">изменить</tg-button></td></tr>
+<tr><td>Из туннеля</td><td align="right">открыт: твои устройства (1) и сервер AWG</td></tr>
+<tr><td>Из локальной сети</td><td align="right">открыт · <code>192.0.2.0/24</code></td></tr>
+<tr><td>От других шлюзов</td><td align="right">откроется, когда подсети свяжутся</td></tr>
+<tr><td>🌐 Снаружи</td><td align="right">фильтр выкл — открыт всем · <tg-button type="callback_data" style="link" data="gws:ssh_filter:1:on">включить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="gws:address:1:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Снаружи — это через проброс порта на роутере. Текущие сеансы при смене порта и фильтра не рвутся: проверь вход новым подключением. Роутер подменяет адрес при пробросе — фильтр по адресам не сработает</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.gw.ssh.add.bad — SSH-доступ шлюза: адрес — не адрес, ввод жив
+> text «мусор»
+- delete #2
+= edit #1
+══ над слоем: Главная › Шлюзы › Шлюз › SSH-доступ
+<p>⚠️ «мусор» — не адрес, не подсеть и не имя</p>
+<p>➕ <b>Адреса для SSH-доступа</b></p>
+<p>Пришли IP, подсеть или доменное имя через пробел, запятую или с новой строки. IPv6 не подойдёт — список принимает только IPv4; адрес по имени буду обновлять сам</p>
+<tg-button-row><tg-button type="callback_data" data="x:gw_ssh:1">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.gw.ssh.port — SSH-доступ шлюза: порт — приглашение
+> press gws:port:1:
+= edit #1
+══ над слоем: Главная › Шлюзы › Шлюз › SSH-доступ
+<p>🅿️ <b>Порт SSH</b> · сейчас <code>22</code></p>
+<p>Пришли номер порта 1–65535. Текущие сеансы не рвутся — потом проверь вход новым подключением</p>
+<p>Проброс на роутере, если он есть, поправь сам: снаружи любой порт → шлюз, новый порт</p>
+<tg-button-row><tg-button type="callback_data" data="x:gw_ssh:1">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)

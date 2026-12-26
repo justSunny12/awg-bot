@@ -11,17 +11,11 @@ from awgbot.bot.keyboards import common
 from awgbot.bot.keyboards.settings import terms
 from awgbot.render.settings import fw as words
 
-DEL: Final = "del"                       # действие «убрать адрес»; данные — «<номер>.<метка>»
+DEL: Final = "del"                       # действие «убрать адрес»; данные — `common.entry_key`
 
 
 def remove(n: int, entry: str) -> str:
-    return ui.word(words.REMOVE, SetCB(sec=terms.SSH, act="do", key=DEL, val=f"{n}.{common.entry_tag(entry)}"))
-
-
-def removing(val: str) -> tuple[int, str]:
-    """Номер и метка из данных «убрать»; не по форме — номер -1: такой записи нет ни в каком списке."""
-    at, _, tag = val.partition(".")
-    return (int(at) if at.isdigit() else -1), tag
+    return ui.word(words.REMOVE, SetCB(sec=terms.SSH, act="do", key=DEL, val=common.entry_key(n, entry)))
 
 
 def under(s: Setting[Any], cur: int, total: int) -> str:
@@ -30,4 +24,4 @@ def under(s: Setting[Any], cur: int, total: int) -> str:
     return common.turns(terms.SSH, 0, cur, total, SetCB(sec=terms.SSH), add)
 
 
-__all__ = ["DEL", "remove", "removing", "under"]
+__all__ = ["DEL", "remove", "under"]
