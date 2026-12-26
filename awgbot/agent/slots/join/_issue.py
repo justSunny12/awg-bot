@@ -68,7 +68,7 @@ def check_installing(ctx: Ctx) -> None:
 
 def pending_new(ctx: Ctx) -> list[_rec.Rec]:
     """Заявки новых слотов до строки (после кода строка есть, и запись номер второй раз не занимает)."""
-    return [r for r in _rec.all_recs(ctx) if r.get("kind") == "new" and r.get("state") in _rec.OPEN_OR_CLOSING
+    return [r for r in _rec.all_recs(ctx) if _rec.origin(r).get("kind") == "new" and r.get("state") in _rec.OPEN_OR_CLOSING
             and ctx.store.rows.get(_rec.num(r, "slot")) is None]
 
 

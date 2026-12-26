@@ -59,3 +59,18 @@ def test_a_lift_alone_still_opens_the_address(w):
     assert w.addr(d) in w.closed()
     w.blocks.device_put(d, "user", False)
     assert w.closed() == set()
+
+
+def test_a_sync_waiting_for_the_lock_does_not_open_an_address_closed_meanwhile(w):
+    """Сверка решает по базе, прочитанной под замком: причина легла, пока она ждала, — адрес остаётся закрытым."""
+    p = w.user(700)
+    d = w.dev(p)
+    gate = w.blocks._core.gate
+    spy = FirstWaits(gate._lock)
+    gate._lock = spy
+    out, done = run(lambda: w.blocks.sync(prune=True))
+    assert spy.entered.wait(10), "сверка не дошла до замка списка"
+    w.blocks.device_put(d, "user", True)
+    spy.go.set()
+    assert done.wait(10) and "err" not in out
+    assert w.addr(d) in w.closed(), "сверка открыла адрес при записанной причине"

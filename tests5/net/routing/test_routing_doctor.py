@@ -36,7 +36,6 @@ def _ready(make) -> World:
         w.tick("routing.liveness")
         w.clock.shift(seconds=31)
     w.tick("routing.sync")
-    w.route.clamps.add("awg-gw")
     w.route.dst_count["vpn_base"] = 12
     w.peers.reset("live_addrs").answer("live_addrs", ["198.51.100.1/30"])
     w.route.acct = _acct(1000, 3000)
@@ -119,7 +118,7 @@ def test_a_missing_rule_of_the_mark(make):
 def test_a_missing_clamp(make):
     w = _ready(make)
     w.route.clamps.clear()
-    assert _run(w)["clamp"] == ("fail", "missing", {}, {"link": "awg-gw"})
+    assert _run(w)["clamp"] == ("fail", "missing", {}, {"link": "awg-gw1"})
 
 
 def test_a_slow_probe_is_a_warning(make):

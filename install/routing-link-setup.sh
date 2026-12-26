@@ -495,6 +495,9 @@ if [ "$MODE" = "rekey-stage" ]; then
     fi
     [ -n "$_ep" ] && [ -n "$_port" ] || { say "ОШИБКА[conf_incomplete]: в конфигах линка нет Endpoint или ListenPort"; exit 1; }
     LINK_PORT="$_port"
+    # смена начинается, когда прежняя закончена: оставшийся .prev — от неё, и возврат этой смены до переключения
+    # поставил бы ключи позапрошлой поверх живых
+    rm -f "$CONF.prev" "$GW_CONF_OUT.prev"
     gen_keys
     write_vps_conf "$CONF.next"
     write_gw_conf "$GW_CONF_OUT.next" "$_ep"
@@ -544,8 +547,9 @@ if [ "$MODE" = "join-revert" ]; then
     [ -f "$CONF.join-prev" ] || { say "join: nothing"; exit 0; }
     install -m 600 "$CONF.join-prev" "$CONF"
     [ -f "$GW_CONF_OUT.join-prev" ] && install -m 600 "$GW_CONF_OUT.join-prev" "$GW_CONF_OUT"
-    rm -f "$CONF.join-prev" "$GW_CONF_OUT.join-prev"
+    # отложенное — прочь только после подъёма: повтор возврата иначе ответил бы «нечего» при лежащем линке
     link_restart || { say "ОШИБКА[link_down_prev]: линк на прежних ключах не поднялся"; exit 1; }
+    rm -f "$CONF.join-prev" "$GW_CONF_OUT.join-prev"
     say "join: reverted"
     exit 0
 fi
@@ -644,8 +648,13 @@ if [ "$JOIN" = "1" ]; then
     [ -n "$JOIN_ID" ] || { say "ОШИБКА[arg_missing]: нет JOIN_ID — сопряжение без id не ставлю"; exit 1; }
     step "0. Линк слота на ключах токена"
     umask 077
-    if [ "${JOIN_PREV:-0}" = "1" ] && [ -f "$CONF" ] && [ ! -f "$CONF.join-prev" ]; then
-        # замена устройства: прежние ключи — на случай отмены, только раз за сопряжение
+    if [ "${JOIN_PREV:-0}" != "1" ]; then
+        # новый слот: отложенное прежним владельцем номера не его — отмена вернула бы ключи снятого шлюза
+        rm -f "$CONF.join-prev" "$GW_CONF_OUT.join-prev"
+    elif [ -f "$CONF" ] && ! grep -q '^# awg-bot: сопряжение ' "$CONF"; then
+        # замена устройства: прежние ключи — на случай отмены. Штамп — линк уже на ключах токена прежней команды:
+        # настоящие отложены ею; штампа нет — настоящие сейчас живые, а отложенное раньше устарело
+        rm -f "$GW_CONF_OUT.join-prev"
         cp -p "$CONF" "$CONF.join-prev"
         [ -f "$GW_CONF_OUT" ] && cp -p "$GW_CONF_OUT" "$GW_CONF_OUT.join-prev"
     fi
@@ -662,7 +671,9 @@ if [ "$REKEY" = "1" ] && [ -f "$CONF" ]; then
     say "  прежний конфиг линка снимается, ключи генерируются заново"
     CONF_WAS="$(cat "$CONF")"
     run_quiet awg-quick down "$LINK_IF"
-    run rm -f "$CONF"
+    # отложенное заменой и переходом — ключи шлюза, которого у линка больше нет (как при --rollback)
+    run rm -f "$CONF" "$CONF.join-prev" "$GW_CONF_OUT.join-prev" \
+        "$CONF.next" "$CONF.prev" "$GW_CONF_OUT.next" "$GW_CONF_OUT.prev"
 fi
 if [ -f "$CONF" ] && [ "$MODE" = "apply" ]; then
     say ""

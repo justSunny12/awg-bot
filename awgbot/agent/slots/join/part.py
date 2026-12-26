@@ -106,6 +106,10 @@ class Join:
             old = _rec.get(c, n)
             replaced = str(old["id"]) if old.get("id") else None
             jid = _issue.new_id()
+            if old.get("state") == "accepted" and c.parts.rekey.committed(SlotId(n)):
+                _accept.linked(c, n)                      # сервер уже на постоянных ключах: слот — у нового устройства
+                old = _rec.get(c, n)
+            undo = _rec.undo(old)
             if real != "new":
                 c.parts.rekey.abort(SlotId(n))            # смена ключей каналом, если шла, — снята
             mem.live.pop(n, None)                         # сессия прежней команды больше ничего не значит
@@ -115,13 +119,13 @@ class Join:
             except HostRefused as e:
                 if unsure(e.refusal):
                     # вызов ушёл, ответа нет: шаг мог исполниться — линк назад, иначе штамп без заявки ждал бы такта
-                    self._unstage(real, n, link)
+                    self._unstage(real, n, link, old)
                 raise                                     # прочие отказы: шаг не исполнялся — возвращать нечего
             except BaseException:
-                self._unstage(real, n, link)              # исход шага не узнан — линк назад, как при отмене
+                self._unstage(real, n, link, old)         # исход шага не узнан — линк назад, как при отмене
                 raise
             if ran.end != "ok":
-                self._unstage(real, n, link)              # отказ на полпути — линк назад, как при отмене
+                self._unstage(real, n, link, old)         # отказ на полпути — линк назад, как при отмене
                 _keylink.ran_ok("link.slot_join", ran)
             try:
                 now = c.clock.now()
@@ -137,11 +141,13 @@ class Join:
                     "hosts": {}, "state": "waiting"}
                 if real == "replace":
                     rec["carry_keep"] = bool(carry_keep)  # исполняется верным кодом: «нет» — настройки блока прочь
+                if undo is not None:
+                    rec["undo"] = undo                    # прежняя команда не доведена: возврат — и за неё
                 token = _issue.token(c, rec)              # выпуск в токене — тот же, что в записи
                 _rec.put(c, n, rec)
             except BaseException:
                 # линк на ключах токена без записи заявки такт сроков не видит — назад сейчас, что бы ни прервало
-                self._unstage(real, n, link)
+                self._unstage(real, n, link, old)
                 raise
         # слушатель на адресе линка заявки — сейчас: шлюз, выполнивший команду сразу, не должен получить отказ
         _slot.later("слушатель канала", c.parts.channel.relisten)
@@ -161,10 +167,15 @@ class Join:
         assert view is not None                           # запись только что записана
         return Issued(command=_issue.command(token, str(release.repo)), join=view, replaced=replaced)
 
-    def _unstage(self, kind: str, slot: int, link: SlotLink) -> None:
+    def _unstage(self, kind: str, slot: int, link: SlotLink, old: _rec.Rec) -> None:
         """Линк — назад после отказа на выдаче: замена — прежние ключи; новый первый слот — новые случайные; новый
-        следующий — снят. Отказ и здесь — строка журнала: записи нет, повтора нет."""
+        следующий — снят. Отказ и здесь — строка журнала: записи нет, повтора нет. Линк был на ключах токена прежней
+        команды слота (`old` не доведена) — она закрывается целиком: её токен больше ничего не открывает, а возврат,
+        который не удался, повторит такт."""
         c = self._ctx
+        if old.get("state") in _rec.UNDONE:
+            _close.revert(c, self._mem, slot, "cancel")
+            return
         try:
             if kind != "new":
                 _keylink.ran_ok("link.slot_join", c.host.slot_join(link, "revert"))

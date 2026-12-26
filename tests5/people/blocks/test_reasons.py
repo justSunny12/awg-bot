@@ -128,3 +128,15 @@ def test_profile_reads_refuse_a_missing_profile(w):
     with pytest.raises(ApiError) as e:
         w.blocks.profile(4242)
     assert why(e) == ("failed", "no_profile")
+
+
+def test_a_closed_device_that_becomes_a_gateway_is_opened(w):
+    """Шлюз не блокируется ни одной причиной; закрытый раньше адрес сверка у шлюза не открыла бы никогда."""
+    p = w.user(700)
+    d = w.dev(p)
+    w.blocks.device_put(d, "user", True)
+    w.blocks.device_put(d, "expiry", True)
+    w.devices.gateway_put(d, True)
+    assert w.reasons(d) == [] and w.closed() == set()
+    w.devices.gateway_put(d, False)
+    assert w.reasons(d) == []

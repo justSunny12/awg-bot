@@ -161,7 +161,7 @@ class _Blocking:
     def __init__(self, stack: Any) -> None:
         self._stack = stack
         self._alone = stack.ports.setdefault("blocking", fake(devices_needs.Blocking, "Blocking"))
-        self._alone.answer("by_admin", None).answer("lift_own", None)
+        self._alone.answer("by_admin", None).answer("lift_own", None).answer("lift_all", None)
 
     def _port(self) -> Any:
         if "blocks" not in getattr(self._stack, "names", ()):
@@ -174,6 +174,9 @@ class _Blocking:
 
     def lift_own(self, device: Any) -> None:
         self._port().lift_own(device)
+
+    def lift_all(self, device: Any) -> None:
+        self._port().lift_all(device)
 
 
 def _bound(stack: Any, name: str, impl: Any) -> Any:

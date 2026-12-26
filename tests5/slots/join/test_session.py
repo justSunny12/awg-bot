@@ -21,7 +21,7 @@ from awgbot.proto.release import LINE, VERSION
 
 from .._make import link_name, why
 from .._pipe import wait
-from ._make import (JOIN_TTL_S, SESSIONS_MAX, UNDO_NEW_FIRST, Session, code_for, expires_moment, fields, first_of,
+from ._make import (JOIN_TTL_S, SESSIONS_MAX, UNDO_NEW_FIRST, UNDO_REPLACE, Session, code_for, expires_moment, fields, first_of,
                     link_steps,
                     pair_key, wrong_code)
 
@@ -368,3 +368,38 @@ def test_the_join_link_is_listened_at_once_after_the_command(w):
     with w.acts():
         w.slots.join_cancel(1, j.id)
     assert w.pipe.wait_listening(w.srv_side(1), w.port, up=False), "слушатель отменённой заявки остался"
+
+
+def test_a_break_between_the_fixed_keys_and_the_end_of_the_join_is_finished_by_the_next_hello(w, monkeypatch):
+    """Агент упал на конце заявки, когда ключи уже встали: запись смены на месте — следующий `hello` доводит, а не
+    срок «ключи не встали», который снял бы подключённый шлюз."""
+    part = w.built.api._ctx.parts.join
+    real = type(part).linked
+
+    def broken(self, slot):
+        raise RuntimeError("DUMMY")
+
+    _, gw, _ = _finished(w, before_hello=lambda: monkeypatch.setattr(type(part), "linked", broken))
+    assert w.slots.join(1).state == "accepted"
+    monkeypatch.setattr(type(part), "linked", real)
+    Session(w, gw, 1).send(gw.hello())
+    assert w.slots.join(1).state == "linked", "заявка ждёт срока, который снимет подключённый шлюз"
+    w.clock.shift(seconds=JOIN_TTL_S + 60)
+    w.tick("slots.terms")
+    assert [s.id for s in w.slots.list()] == [1]
+
+
+def test_a_new_command_after_the_switch_of_the_keys_owes_nothing_to_the_first(w):
+    """Сервер уже на постоянных ключах нового шлюза: отмена следующей команды возвращает его, а не убирает слот."""
+    j, gw, s, eph = _connected(w)
+    with w.acts():
+        w.slots.join_code(1, j.id, code_for(gw, eph, j.id))
+    nxt = first_of(s.read(), "link_next")
+    s.send(gw.word("link_ack", {"id": nxt.body["id"], "state": "ready"}))
+    w.due()
+    device = w.slots.get(1).device
+    again = w.issue("same", 1).join
+    with w.acts():
+        w.slots.join_cancel(1, again.id)
+    assert w.slots.get(1).device == device
+    assert link_steps(w, link_name(1))[-1] == UNDO_REPLACE

@@ -165,3 +165,54 @@ def test_rollback_takes_the_old_keys_of_a_replacement_too(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     left = {f.name for d in (vps.conf_dir, vps.root) for f in d.iterdir()}
     assert not any("join-prev" in n for n in left) and not vps.conf.exists(), left
+
+
+# ── отложенное прежним владельцем номера ─────────────────────────────────────
+OTHER_VPS = VPS_LIVE.replace("PrivateKey = ", "PrivateKey = OTHER")
+OTHER_GW = GW_LIVE.replace("PrivateKey = ", "PrivateKey = OTHER")
+
+
+def _left(vps) -> list[str]:
+    return sorted(p.name for d in (vps.conf_dir, vps.root) for p in d.iterdir()
+                  if p.name.endswith((".join-prev", ".next", ".prev")))
+
+
+def test_rekey_of_a_removed_slot_takes_the_set_aside_keys_away(tmp_path):
+    """Слот снят при открытой замене: ключи снятого шлюза на хосте не остаются."""
+    vps = _Vps(tmp_path, live=True)
+    assert vps.run("--join-stage", JOIN_ID=JID, JOIN_PREV="1").returncode == 0
+    for path in (vps.conf, vps.gw):
+        for suffix in (".next", ".prev"):
+            vps.p(path, suffix).write_text("DUMMY", encoding="utf-8")
+    r = vps.run("--rekey")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert _left(vps) == []
+
+
+def test_join_stage_of_a_new_slot_takes_the_set_aside_keys_away(tmp_path):
+    vps = _Vps(tmp_path, live=True)
+    vps.p(vps.conf, ".join-prev").write_text(OTHER_VPS, encoding="utf-8")
+    vps.p(vps.gw, ".join-prev").write_text(OTHER_GW, encoding="utf-8")
+    assert vps.run("--join-stage", JOIN_ID=JID).returncode == 0
+    assert _left(vps) == []
+
+
+def test_a_replacement_over_real_keys_sets_them_aside_over_the_stale_ones(tmp_path):
+    """Отложенное осталось от давней замены: отмена новой возвращает нынешний шлюз, а не тот."""
+    vps = _Vps(tmp_path, live=True)
+    vps.p(vps.conf, ".join-prev").write_text(OTHER_VPS, encoding="utf-8")
+    vps.p(vps.gw, ".join-prev").write_text(OTHER_GW, encoding="utf-8")
+    assert vps.run("--join-stage", JOIN_ID=JID, JOIN_PREV="1").returncode == 0
+    assert vps.run("--join-revert").returncode == 0
+    assert vps.conf.read_text(encoding="utf-8") == VPS_LIVE and vps.gw.read_text(encoding="utf-8") == GW_LIVE
+
+
+def test_a_revert_that_cannot_raise_the_link_is_repeated_not_nothing(tmp_path):
+    vps = _Vps(tmp_path, live=True)
+    assert vps.run("--join-stage", JOIN_ID=JID, JOIN_PREV="1").returncode == 0
+    fake_cmd(vps.bin / "awg-quick", f'echo "awg-quick $*" >> {vps.log}\n[ "$1" = up ] && exit 1\nexit 0\n')
+    assert vps.run("--join-revert").returncode != 0
+    fake_cmd(vps.bin / "awg-quick", f'echo "awg-quick $*" >> {vps.log}\nexit 0\n')
+    r = vps.run("--join-revert")
+    assert (r.returncode, _last(r)) == (0, "join: reverted"), "линк лежит, а возврат отвечает «нечего»"
+    assert "awg-quick up awglink" in vps.calls() and _left(vps) == []

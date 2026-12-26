@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Final
 
 from awgbot.agent.access.model import DeviceId, ProfileId
-from awgbot.agent.blocks._bits import PAUSED, mask_of
+from awgbot.agent.blocks._bits import ALL, PAUSED, mask_of
 from awgbot.agent.blocks._core import FOLLOW, MANUAL_PROFILE, OWED, Core
 from awgbot.agent.blocks.model import FROM_OWNER
 from awgbot.agent.devices.model import Moving
@@ -62,6 +62,13 @@ def moved(core: Core, device: DeviceId, donor: ProfileId, why: Moving) -> None:
         core.record(rec, wanted, drop)
 
 
+def gateway(core: Core, device: DeviceId) -> None:
+    """Устройство стало шлюзом: причины прочь у обеих записей пары, адреса открываются после коммита."""
+    with core.store.tx():
+        for rec in core.pair(device):
+            core.record(rec, 0, ALL)
+
+
 def leaving(core: Core, device: DeviceId, archive: bool) -> None:
     """Запись снимается (пир уже снят): причины — в историю и прочь; адрес открывается после коммита.
     `archive=False` — устройства не было: причины прочь без строки истории. Уходит половина пары переезда
@@ -88,4 +95,4 @@ def profile_leaving(core: Core, profile: ProfileId, why: Leaving) -> None:
         core.store.profile_drop(profile)
 
 
-__all__ = ["DELETED", "born", "leaving", "moved", "profile_leaving"]
+__all__ = ["DELETED", "born", "gateway", "leaving", "moved", "profile_leaving"]

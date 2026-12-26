@@ -4,7 +4,8 @@
 сразу: новый слот — линк линка обвязки на новые случайные ключи (`link.slot_reset`), прочих — снят
 (`link.slot_rollback`); строка слота и устройство, заведённые верным кодом, — прочь (история номера у маршрутизации —
 той же транзакцией, портом `Traffic.forget`: номер снова свободен); замена — отложенные прежние
-конфиги на место (`link.slot_join(revert)`), слот — прежнему устройству. Ничего не остаётся. Возврат не удался —
+конфиги на место (`link.slot_join(revert)`), слот — прежнему устройству. Команда, выданная поверх недоведённой
+(код принят, ключи не встали), возвращает и её (`_rec.undo`): слот — как до первой из них. Ничего не остаётся. Возврат не удался —
 запись остаётся `closing`, такт повторяет его; человеку — честно, один раз на запись (`err_told`): в ответе операции
 или событием `evt_gateway_join_failed{revert_failed}`, если неудачу заметил такт или закрытие сессии.
 """
@@ -88,8 +89,12 @@ def mark(ctx: Ctx, rec: Mapping[str, Json], why: str) -> bool:
 def _drop_made(ctx: Ctx, rec: Mapping[str, Json]) -> None:
     """Устройство «Шлюз N», заведённое верным кодом, — прочь вместе с недоведённым сопряжением (в списке
     администратора не остаётся пира-сироты): откат составного действия. Не снялось — строка журнала: линк важнее."""
-    made = _rec.num(rec, "made")
-    if not made or ctx.store.rows.of_devices((made,)) is not None:
+    for made in _rec.made(rec):
+        _drop_device(ctx, made)
+
+
+def _drop_device(ctx: Ctx, made: int) -> None:
+    if ctx.store.rows.of_devices((made,)) is not None:
         return
     try:
         ctx.devices.get(DeviceId(made))
@@ -123,7 +128,8 @@ def _drop_new_row(ctx: Ctx, slot: int, rec: Mapping[str, Json]) -> None:
 def _steps(ctx: Ctx, slot: int, rec: Mapping[str, Json]) -> None:
     link_if, port, cidr = str(rec.get("link_if") or ""), _rec.num(rec, "port"), str(rec.get("cidr") or "")
     link = _keylink.slot_link(ctx, slot, link_if, port, cidr)
-    if rec.get("kind") == "new":
+    was = _rec.origin(rec)
+    if was.get("kind") == "new":
         _drop_new_row(ctx, slot, rec)
         _drop_made(ctx, rec)
         if link_if == _slot.base_link(ctx):
@@ -135,7 +141,7 @@ def _steps(ctx: Ctx, slot: int, rec: Mapping[str, Json]) -> None:
         ctx.parts.rekey.abort(SlotId(int(slot)))          # смена после кода — снята
     _run("link.slot_join", ctx.host.slot_join(link, "revert"))
     row = ctx.store.rows.get(int(slot))
-    prev = _rec.num(rec, "prev_device")
+    prev = _rec.num(was, "prev_device")
     if row is not None and prev and row.device != prev and _alive(ctx, prev):
         # код был верный (устройство уже заменено), а ключи не встали: линк — прежнему устройству, слот — ему же
         with ctx.store.tx():

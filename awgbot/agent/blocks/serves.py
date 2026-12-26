@@ -2,7 +2,8 @@
 
 Порты нижних (поверхность — ровно протокол нижнего; тела — `_life.py`):
 - `Lifecycle` — `devices.Lifecycle`: причины записи при рождении, смене владельца и снятии;
-- `Blocking` — `devices.Blocking`: закрыто ли администратором передаваемое, своя блокировка владельца — прочь;
+- `Blocking` — `devices.Blocking`: закрыто ли администратором передаваемое, своя блокировка владельца — прочь,
+  у ставшего шлюзом — все причины прочь;
 - `Dependents` — `users.Dependents`: эпизод блокировки уходящего профиля — в историю, причины прочь.
 Не отказывают из-за своих данных — убирают их. Строятся над `Api`, который отдала `blocks/build.py`:
 тела — части исполнителя этого модуля (запись, адрес после коммита).
@@ -55,6 +56,9 @@ class Blocking:
 
     def lift_own(self, device: DeviceId) -> None:
         self._core.device_put(device, "user", False)
+
+    def lift_all(self, device: DeviceId) -> None:
+        _life.gateway(self._core, device)
 
 
 class Dependents:

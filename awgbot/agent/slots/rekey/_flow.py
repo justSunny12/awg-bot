@@ -373,13 +373,15 @@ def fix(ctx: Ctx, slot: int) -> bool:
         if current is None or current != ctx.parts.channel.session_key(SlotId(int(slot))):
             return False                                  # ключ сессии прочитан до подмены конфига — прежний
         step_quiet(ctx, row, "drop")
+        if rec.get("auto") == "join":
+            # сопряжение: карантин снят, отложенное прочь. До снятия записи смены: обрыв между ними оставил бы заявку
+            # «ключи не встали», и час спустя срок снял бы подключённый шлюз; с записью следующий `hello` доведёт
+            ctx.parts.join.linked(SlotId(int(slot)))
         _rec.put(ctx, slot, None)
     finally:
         ctx.live.lock.release()
     log.info("slots: ключи линка слота %s — на новых ключах", slot)
-    if rec.get("auto") == "join":
-        ctx.parts.join.linked(SlotId(int(slot)))          # сопряжение: карантин снят, отложенное прочь
-    else:
+    if rec.get("auto") != "join":
         with ctx.store.tx():
             _rec.emit(ctx, ev.evt_gateway_rekey_done, "", rec, slot, done=True)
     return True

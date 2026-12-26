@@ -117,3 +117,21 @@ def test_the_rights_are_asked_only_under_an_admin_pause_and_once(w, monkeypatch)
         assert w.subscription.get(p).pause is None
         assert w.subscription.owner_terms(p).pause is None
     assert len(asked) == 2, "модуль прав спрошен дважды за чтение"
+
+
+def test_a_hidden_fixed_pause_does_not_move_the_end_and_the_rest(w):
+    """Срок, выросший в день тихой блокировки, выдал бы её: владельцу и держателю — конец до приостановки."""
+    p = subscribed(w, 700, "year")
+    d = w.dev(p)
+    w.hand(d, 700, 800)
+    with w.as_(700):
+        before = w.subscription.get(p)
+    w.blocks.profile_block(p, "admin_silent")
+    w.subscription.pause_admin(p, 5)
+    with w.as_(700):
+        got = w.subscription.get(p)
+    assert (got.end, got.end_shown, got.left_s) == (before.end, before.end_shown, before.left_s)
+    with w.as_(800):
+        assert w.subscription.owner_terms(p).end == before.end
+    with w.as_(1):
+        assert w.subscription.get(p).end != before.end, "администратору — записанный, сдвинутый конец"

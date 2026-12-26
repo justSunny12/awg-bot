@@ -23,6 +23,7 @@ from typing import Callable, TypeVar
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.routing import engine
 from awgbot.agent.routing._core import Core
+from awgbot.agent.routing.live import active as act_mod
 from awgbot.agent.routing.live import probes
 from awgbot.agent.routing.model import (DOCTOR_PAUSE_S, DOCTOR_PORT, DOCTOR_SLOW_MS, DOCTOR_STALE_S, DOCTOR_TARGET,
                                         PROBE_TRY_S, Check, CheckCode, CheckNames, CheckNums, CheckOutcome, CheckWhy,
@@ -59,8 +60,9 @@ def _check(code: CheckCode, outcome: CheckOutcome, why: CheckWhy | None = None, 
 
 
 class _Run:
-    def __init__(self, c: Core, link: str) -> None:
-        self.c, self.link = c, link
+    def __init__(self, c: Core, link: str, path: str) -> None:
+        """`link` — линк обвязки (есть ли она), `path` — линк слота, несущего трафик: им ходит зонд, о нём и речь."""
+        self.c, self.link, self.path = c, link, path
         self.out: list[Check] = []
 
     def add(self, check: Check) -> None:
@@ -101,8 +103,8 @@ def _peer(addrs: list[str]) -> str | None:
 
 def _handshake(r: _Run) -> None:
     c = r.c
-    live = r.ask("handshake", lambda: c.peers.link_live(IfName(r.link)))
-    addrs = r.ask("handshake", lambda: c.peers.live_addrs(IfName(r.link)))
+    live = r.ask("handshake", lambda: c.peers.link_live(IfName(r.path)))
+    addrs = r.ask("handshake", lambda: c.peers.live_addrs(IfName(r.path)))
     age = _age(c, live.handshake)
     peer = _peer([str(a) for a in addrs])
     names = CheckNames(peer=peer or None)
@@ -116,14 +118,14 @@ def _handshake(r: _Run) -> None:
 
 def _probe(r: _Run) -> tuple[Verdict, int | None]:
     """Зонд наружу с меткой доступа — тем путём, которым ходят пользователи; не прошёл — где чинить, уточняет
-    рукопожатие линка обвязки (свежее — шлюз отвечает, а наружу нет)."""
+    рукопожатие линка несущего слота (свежее — шлюз отвечает, а наружу нет)."""
     c = r.c
     target = [ProbeTarget(host=DOCTOR_TARGET, port=Port(DOCTOR_PORT))]
     for _ in range(probes.ATTEMPTS):
         got = r.ask("probe", lambda: c.host.probe(target, PROBE_TRY_S, c.fwmark()))
         if got.ok:
             return "ok", None if got.ms is None else int(got.ms)
-    live = r.ask("probe", lambda: c.peers.link_live(IfName(r.link)))
+    live = r.ask("probe", lambda: c.peers.link_live(IfName(r.path)))
     age = _age(c, live.handshake)
     return ("path" if age is not None and age <= probes.HANDSHAKE_MAX_S else "down"), None
 
@@ -138,8 +140,8 @@ def _policy(r: _Run) -> tuple[bool, bool]:
     r.add(_check("rule", "ok" if rule else "fail", None if rule else "missing",
                  nums=CheckNums(table=c.table(), mark=c.fwmark())))
     st = r.ask("clamp", c.host.state)
-    clamp = r.link in {str(x) for x in st.clamps}
-    r.add(_check("clamp", "ok" if clamp else "fail", None if clamp else "missing", names=CheckNames(link=r.link)))
+    clamp = r.path in {str(x) for x in st.clamps}
+    r.add(_check("clamp", "ok" if clamp else "fail", None if clamp else "missing", names=CheckNames(link=r.path)))
     return bool(route), rule
 
 
@@ -152,7 +154,7 @@ def _outward(r: _Run, route: bool, rule: bool) -> None:
     elif not (route and rule):
         r.add(_check("probe", "warn", "no_policy", names=names))
     elif verdict == "path":
-        addrs = r.ask("probe", lambda: r.c.peers.live_addrs(IfName(r.link)))
+        addrs = r.ask("probe", lambda: r.c.peers.live_addrs(IfName(r.path)))
         src = str(addrs[0]).split("/")[0] if addrs else ""
         r.add(_check("probe", "fail", "path", names=replace(names, source=src or None)))
     else:
@@ -207,7 +209,8 @@ def doctor(c: Core) -> Doctor:
     link = c.slots.base_link()
     if link is None:
         return Doctor(checks=[_check("link", "warn", "asleep")])
-    r = _Run(c, str(link))
+    act = act_mod.active(c, act_mod.cands(c))
+    r = _Run(c, str(link), str(link) if act is None else act.link)
     r.add(_check("link", "ok", names=CheckNames(link=r.link)))
     try:
         ok, layer, net = r.ask("selfcheck", lambda: engine.selfcheck(c, force=True))

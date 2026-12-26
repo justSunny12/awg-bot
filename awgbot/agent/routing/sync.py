@@ -76,6 +76,21 @@ def _stand_down(c: Core) -> None:
     c.host.rules_put((), c.fwmark())
 
 
+def _dim(c: Core) -> None:
+    """Доступ выключен, а самопроверка обвязки не прошла: стоящее гасится и при ней, иначе размеченный трафик шёл бы
+    в таблицу доступа, пока обвязку не починят. Таблица не прочитана — ничего: на хосте без неё гасить нечего, а
+    служба хоста, которая молчит, ответит следующему такту."""
+    if c.on() or c.slots.base_link() is None:
+        return
+    try:
+        with c.mutation:
+            st = c.host.state()
+            if st.hooks or st.rules:
+                _stand_down(c)
+    except HostRefused as e:
+        log.info("routing: выключенный доступ при непрошедшей самопроверке не погашен: %s", e)
+
+
 def _apply(c: Core, r: Roster) -> None:
     addrs = addresses(r)
     domains = c.store.by_profile()
@@ -120,8 +135,10 @@ def _apply(c: Core, r: Roster) -> None:
 
 
 def reconcile(c: Core) -> None:
-    """Привести хост к базе. Идемпотентно; обвязки нет — трогать нечего."""
+    """Привести хост к базе. Идемпотентно; обвязки нет — трогать нечего, самопроверка не прошла — только погасить
+    выключенный доступ (`_dim`)."""
     if not engine.available(c):
+        _dim(c)
         return
     try:
         with c.mutation:
@@ -188,10 +205,9 @@ def tick(c: Core) -> None:
     """Такт `routing.sync`: доступ без слотов — выключить; строки новых устройств — и без обвязки (чтение без строки
     отдаёт то же значение), затем сверка хоста и слова."""
     idle_off(c)
-    if engine.available(c):
-        reconcile(c)
-    else:
+    if not engine.available(c):
         rows(c, load(c))
+    reconcile(c)
     told(c)
 
 

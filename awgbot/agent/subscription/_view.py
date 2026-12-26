@@ -91,12 +91,25 @@ def _hidden(ctx: Ctx, profile: ProfileId, mode: PauseMode | None, admin: Callabl
     return not ctx.blocks.pause_shown(profile)
 
 
+def _end_before(ctx: Ctx, st: State) -> Moment | None:
+    """Конец, каким он был до приостановки: у открытой — сохранённый, у срочной записан уже сдвинутый. Его и видит тот,
+    кому приостановка не видна: выросший в день блокировки срок выдал бы её."""
+    end = st.effective_end
+    if end and st.paused and _mode(st.pause_mode) == "admin_fixed":
+        end = time(ctx).days(end, -max(0, st.pause_reserved))
+    return Moment(end) if end else None
+
+
 def get(ctx: Ctx, profile: ProfileId, admin: Callable[[], bool]) -> Sub:
     with ctx.store.snapshot():
-        got = sub(ctx, profile, must(ctx, profile))
-        if not _hidden(ctx, profile, None if got.pause is None else got.pause.mode, admin):
+        st = must(ctx, profile)
+        got = sub(ctx, profile, st)
+        if st is None or not _hidden(ctx, profile, None if got.pause is None else got.pause.mode, admin):
             return got
-    return replace(got, pause=None, end=got.end_shown)
+    end = _end_before(ctx, st)
+    t = time(ctx)
+    left = max(0, int(seconds(t.now(), t.local(end)))) if end and got.status == "active" else 0
+    return replace(got, pause=None, end=end, end_shown=end, left_s=left)
 
 
 def owner_terms(ctx: Ctx, profile: ProfileId, admin: Callable[[], bool]) -> OwnerTerms:
@@ -106,10 +119,9 @@ def owner_terms(ctx: Ctx, profile: ProfileId, admin: Callable[[], bool]) -> Owne
             return OwnerTerms(profile=profile, status="active", end=None, pause=None)
         terms = OwnerTerms(profile=profile, status=_status(ctx, st), end=Moment(st.end) if st.end else None,
                            pause=_mode(st.pause_mode) if st.paused else None)
-        end = Moment(st.effective_end) if st.effective_end else None
         if not _hidden(ctx, profile, terms.pause, admin):
             return terms
-    return replace(terms, pause=None, end=end)
+    return replace(terms, pause=None, end=_end_before(ctx, st))
 
 
 def many(ctx: Ctx, profiles: Sequence[ProfileId] | None) -> list[Sub]:

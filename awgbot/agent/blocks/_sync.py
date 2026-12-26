@@ -19,18 +19,18 @@ log = logging.getLogger("awgbot.agent")
 
 
 def sync(core: Core, prune: bool) -> int:
-    # строки записей одним запросом: такту нужны номер, адрес и признак слота, а не карточки с кодами передачи
-    # и окном переезда
-    records = core.devices.wire()
-    masks = core.store.devices()
-    known = {str(d.address) for d in records}
-    skip = {str(d.address) for d in records if d.gateway}
-    wanted = {str(d.address) for d in records if not d.gateway and masks.get(int(d.device), 0)}
-    wanted -= skip
-    lift = (known - skip - wanted) if prune else set()
     diff: list[int] = [0]
 
     def change(image: Image) -> frozenset[str]:
+        # база читается под замком списка, как в `_gate`: решение, принятое до него, открыло бы адрес, который
+        # закрыли, пока сверка ждала. Строки — одним запросом: такту нужны номер, адрес и признак слота, а не
+        # карточки с кодами передачи и окном переезда
+        records = core.devices.wire()
+        masks = core.store.devices()
+        known = {str(d.address) for d in records}
+        skip = {str(d.address) for d in records if d.gateway}
+        wanted = {str(d.address) for d in records if not d.gateway and masks.get(int(d.device), 0)} - skip
+        lift = (known - skip - wanted) if prune else set()
         want = frozenset((image.addrs - lift) | wanted)
         diff[0] = len(want ^ image.addrs)
         return want

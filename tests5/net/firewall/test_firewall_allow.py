@@ -8,12 +8,15 @@
 from __future__ import annotations
 
 import ipaddress
+import socket
 import threading
 
 import pytest
 
-from awgbot.agent.firewall.spec.allow import allowed
+from awgbot.agent.firewall._net import Dns
+from awgbot.agent.firewall.spec.allow import allowed, shape
 from awgbot.agent.firewall.spec.resolve import Remembered
+from awgbot.common.nets import classify
 
 MAIN, MOVING = "10.8.0.0/24", "10.8.1.0/24"
 WAIT_S = 5                                                  # предохранитель: без него сломанный тест висел бы
@@ -88,3 +91,23 @@ def test_a_refusal_of_the_resolver_goes_up_as_before():
 
     with pytest.raises(RuntimeError):
         allowed(["a.example.org", "b.example.org"], _many(resolve), _held, [MAIN])
+
+
+@pytest.mark.parametrize("name", ["home..example.org", ".example.org", "a" * 64 + ".example.org"])
+def test_a_name_with_a_bad_label_is_not_an_entry(name):
+    """Кодек имён отвергает такое имя исключением не вида `OSError`: принятая запись роняла бы каждую сборку таблицы."""
+    with pytest.raises(ValueError):
+        classify(name)
+    assert shape(name) == "host"
+
+
+def test_a_name_with_a_final_dot_is_still_an_entry():
+    assert classify("Home.Example.org.") == ("host", "home.example.org.")
+
+
+def test_a_name_the_codec_refuses_is_an_unresolved_name_not_a_crash(monkeypatch):
+    """Мимо проверки записи имя приходит из прежней версии и правки файла: порт отвечает «не разрешилось»."""
+    monkeypatch.setattr(socket, "getaddrinfo", lambda name, *a: name.encode("idna"))   # кодек — как у настоящего
+    with pytest.raises(OSError):
+        Dns().resolve("home..example.org")
+    assert Remembered(Dns(), monotonic=lambda: 0.0).resolve_many(["home..example.org"]) == {"home..example.org": []}

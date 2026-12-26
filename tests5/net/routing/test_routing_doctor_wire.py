@@ -90,7 +90,7 @@ def plain(doctor: Doctor) -> str:
 
 # снято на словарях `nums`/`names` до перевода данных проверки на поля записей — тот же текст и после
 _HEAD = ("link ok - link=awg-gw\nselfcheck ok -\nhandshake ok - age=0 peer=198.51.100.2\n")
-_POLICY = ("table_route ok - table=100 link=awg-gw1\nrule ok - mark=1 table=100\nclamp ok - link=awg-gw\n")
+_POLICY = ("table_route ok - table=100 link=awg-gw1\nrule ok - mark=1 table=100\nclamp ok - link=awg-gw1\n")
 _TAIL = "hook ok -\nset ok - count=12 set=vpn_base\n"
 PLAIN: dict[str, str] = {
     "all_ok": _HEAD + _POLICY + "probe ok - ms=20 target=77.88.8.8\n" + _TAIL

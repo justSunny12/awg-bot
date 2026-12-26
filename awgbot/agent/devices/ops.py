@@ -274,6 +274,8 @@ class Devices:
             row = core.store.get(device)
             if row is None:
                 raise failed(NO_DEVICE)
+            if on:
+                core.blocking.get().lift_all(device)
             for rec in core.pair(row):
                 if bool(rec["is_gateway"]) != on:
                     core.store.put(int(rec["id"]), {"is_gateway": 1 if on else 0})

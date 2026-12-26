@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from typing import Any, Sequence
+from typing import Any, Final, Sequence
+
+LABEL_MAX: Final = 63                                   # знаков в метке имени DNS
 
 
 def is_ip(host: str) -> bool:
@@ -45,7 +47,8 @@ def classify(entry: object) -> tuple[str, str]:
         return ("4" if net.version == 4 else "6"), str(net)
     except ValueError:
         pass
-    if re.fullmatch(r"[A-Za-z0-9.-]{1,253}", e) and "." in e and not e[0].isdigit():
+    if re.fullmatch(r"[A-Za-z0-9.-]{1,253}", e) and "." in e and not e[0].isdigit() \
+            and all(0 < len(label) <= LABEL_MAX for label in e.removesuffix(".").split(".")):
         return "host", e.lower()
     raise ValueError(f"не IP, не CIDR и не имя хоста: {e!r}")
 

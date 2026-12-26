@@ -1,5 +1,5 @@
 """announce.py — слова такта живости администратору: в том же такте, что и действие, отметка «сказано»
-(`routing_slot.announced`) и событие — одной записью.
+(`routing_slot.announced`) и событие — одной записью; переключение — записью самого решения (`switched`).
 
 Переложили на запасной путь — люди с российским адресом, это не авария; критичны только отказы, оставившие
 людей без доступа (`unavailable`). Разные причины — разный ремонт: «шлюз молчит» чинят на линке, «за шлюзом
@@ -64,6 +64,18 @@ def line(c: Core, rows: list[Slot], carried: int | None) -> None:
         c.events.emit(ev.evt_regionalRouting_unavailable, "line", fields)
 
 
+def switched(c: Core, r: Round, rows: list[Slot]) -> None:
+    """Автомат переключил слот — событие в транзакции решения: отказ рубильника или обрыв сразу после записи оставили
+    бы переключение без слова, а прежний несущий потом сказал бы «снова в строю, в резерве» ни о чём."""
+    if r.switched_to is None:
+        return
+    fields: dict[str, Any] = {"to": act_mod.ref(r.switched_to), "reason": r.why or "down"}
+    src = r.prev if r.why != "line" else next((act_mod.cand_of(s) for s in rows if int(s.id) == r.line), None)
+    if src is not None:
+        fields["from"] = act_mod.ref(src)
+    c.events.emit(ev.evt_regionalRouting_gateway_switched, "", fields)
+
+
 def announce(c: Core, r: Round, rows: list[Slot]) -> None:
     found, act = r.found, r.act
     if r.line is not None and r.switched_to is None:
@@ -74,18 +86,12 @@ def announce(c: Core, r: Round, rows: list[Slot]) -> None:
     akey = act.slot
     announced = c.store.slot(akey).announced
     others = [g for g in found if g.slot != akey]
-    if r.switched_to is not None:
-        fields: dict[str, Any] = {"to": act_mod.ref(r.switched_to), "reason": r.why or "down"}
-        src = r.prev if r.why != "line" else next((act_mod.cand_of(s) for s in rows if int(s.id) == r.line), None)
-        if src is not None:
-            fields["from"] = act_mod.ref(src)
-        c.events.emit(ev.evt_regionalRouting_gateway_switched, "", fields)
-    elif r.ok:
+    if r.switched_to is None and r.ok:                   # о переключении сказала запись решения (`switched`)
         if announced:
             with c.store.tx():
                 c.store.slot_put(akey, announced=False)
                 c.events.emit(ev.evt_regionalRouting_restored, "gateway_up", {"slot": act_mod.ref(act)})
-    elif not announced and window.unavailable(c, act):
+    elif r.switched_to is None and not announced and window.unavailable(c, act):
         dead: list[Cand] = []
         if r.refused:
             why = "switch_refused"
@@ -113,4 +119,4 @@ def announce(c: Core, r: Round, rows: list[Slot]) -> None:
                                                                         "window": max(0, int(span))})
 
 
-__all__ = ["announce", "line", "refused_minutes"]
+__all__ = ["announce", "line", "refused_minutes", "switched"]

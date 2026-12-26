@@ -49,7 +49,7 @@ from awgbot.agent.routing import engine
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.live import active as act_mod
 from awgbot.agent.routing.live import probes, window
-from awgbot.agent.routing.live.announce import announce
+from awgbot.agent.routing.live.announce import announce, switched
 from awgbot.agent.routing.live.decide import Round, decide
 from awgbot.agent.routing.live.window import Cand
 from awgbot.agent.routing.store import ACTIVE, LINK_OK
@@ -224,6 +224,7 @@ def tick(c: Core) -> Moment | None:
             if carried is None and not found and rows:
                 r.line = next((int(s.id) for s in rows if not s.usable), None)
             decide(c, r, engaged=engaged, was_on=was_on, hand_moved=hand_moved)
+            switched(c, r, rows)
         c.mem.verdicts = dict(results)
         if r.switched_to is not None:
             route(c, f"переключение на слот {r.switched_to.slot}", r.switched_to)

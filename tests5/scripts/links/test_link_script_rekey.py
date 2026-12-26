@@ -391,3 +391,13 @@ def test_drop_after_stage_removes_the_staged_keys(vps):
     assert r.returncode == 0 and _last(r) == "rekey: dropped"
     assert vps.files() == {"awglink.conf", "gw-awglink.conf"}
     assert vps.conf.read_text(encoding="utf-8") == VPS_LIVE
+
+
+def test_a_stale_prev_of_the_last_rekey_does_not_come_back_with_a_new_one(vps):
+    """Прежние ключи прошлой смены не убраны (отказ `--rekey-drop`): возврат новой смены до переключения их не ставит."""
+    for path, text in ((vps.conf, "DUMMY-OLD-VPS"), (vps.gw, "DUMMY-OLD-GW")):
+        path.with_name(path.name + ".prev").write_text(text, encoding="utf-8")
+    live = vps.conf.read_text(encoding="utf-8"), vps.gw.read_text(encoding="utf-8")
+    assert vps.run("--rekey-stage").returncode == 0
+    assert vps.run("--rekey-revert").returncode == 0
+    assert (vps.conf.read_text(encoding="utf-8"), vps.gw.read_text(encoding="utf-8")) == live

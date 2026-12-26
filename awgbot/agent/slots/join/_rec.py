@@ -4,7 +4,8 @@
 Запись: `{id (16 hex), kind (new | replace | same), slot, link_if, port, cidr, device (номер | "new"),
 prev_device, name, version, kit, repo, issued, expires, sessions, attempts, endpoints, hosts {адрес: имя хоста},
 state (waiting | connected | accepted | linked | closing), made, eph, accepted_at, linked_at, why, err_told,
-carry_keep}`; `carry_keep` — только у `replace`: переносить ли настройки SSH-доступа из копии
+carry_keep, undo {kind, prev_device, made}}`; `undo` — команда выдана поверх недоведённой (код принят, ключи не встали): что
+возвращать за неё; `carry_keep` — только у `replace`: переносить ли настройки SSH-доступа из копии
 прежнего устройства (верный код при `false` снимает их из блока `gwkeep_N`; поля нет — блок не трогается); `closing` — возврат линка начат (срок, отмена, код)
 и не удался или ещё не сделан: такт его повторяет. Эфемерные ключи, код и ключ сопряжения в базу не пишутся — только в памяти процесса:
 перезапуск сервера рвёт сессию, шлюз переподключается, новая сессия даёт новый код (заявка и команда живы).
@@ -32,6 +33,7 @@ NEW_NAME: Final = "Шлюз"            # имя устройства, кото�
 OPEN: Final = frozenset({"waiting", "connected"})                  # код ещё не введён
 PAIRING: Final = OPEN | {"accepted"}                               # сессия сопряжения возможна
 OPEN_OR_CLOSING: Final = OPEN | {"closing"}
+UNDONE: Final = PAIRING | OPEN_OR_CLOSING                           # линк ещё не на постоянных ключах
 
 Rec = dict[str, Json]
 
@@ -71,6 +73,33 @@ def all_recs(ctx: Ctx) -> list[Rec]:
 def num(rec: Mapping[str, Json], key: str) -> int:
     v = rec.get(key)
     return v if isinstance(v, int) and not isinstance(v, bool) else 0
+
+
+def undo(old: Mapping[str, Json]) -> dict[str, Json] | None:
+    """Что возвращать, если новая команда слота не доведена, — от прежней `old`, тоже не доведённой: вид, прежнее
+    устройство и устройства, заведённые её кодом. До кода прежняя слота не меняла — только её собственный долг."""
+    if old.get("state") not in UNDONE:
+        return None
+    if not old.get("accepted_at"):
+        owed = old.get("undo")
+        return dict(owed) if isinstance(owed, dict) else None
+    base = origin(old)
+    return {"kind": base.get("kind"), "prev_device": num(base, "prev_device"), "made": list(made(old))}
+
+
+def origin(rec: Mapping[str, Json]) -> Mapping[str, Json]:
+    """Запись, по которой идёт возврат: первая недоведённая команда слота (`undo`) либо сама заявка."""
+    got = rec.get("undo")
+    return got if isinstance(got, dict) else rec
+
+
+def made(rec: Mapping[str, Json]) -> tuple[int, ...]:
+    """Устройства, заведённые кодами этой заявки и недоведённых до неё."""
+    got = rec.get("undo")
+    owed = got.get("made") if isinstance(got, dict) else None
+    out = [v for v in (owed if isinstance(owed, list) else []) if isinstance(v, int) and not isinstance(v, bool)]
+    own = num(rec, "made")
+    return tuple(dict.fromkeys([*out, *([own] if own else [])]))
 
 
 def expired(ctx: Ctx, rec: Mapping[str, Json]) -> bool:
@@ -154,5 +183,5 @@ def failed(ctx: Ctx, variant: str, rec: Mapping[str, Json], **extra: object) -> 
 
 
 __all__ = ["HOSTS_KEEP", "JOIN_TTL", "MAX_SESSIONS", "Mem", "NEW_NAME", "OPEN", "OPEN_OR_CLOSING", "PAIRING", "Rec",
-           "STALE_LINKED_S", "all_recs", "expired", "failed", "get", "hosts", "left", "new_name", "num", "older",
-           "progress", "put", "ref", "view"]
+           "STALE_LINKED_S", "UNDONE", "all_recs", "expired", "failed", "get", "hosts", "left", "made", "new_name", "num", "older",
+           "origin", "progress", "put", "ref", "undo", "view"]
