@@ -37,8 +37,10 @@ CANCELLING: Final = "Отменяю…"
 FAILED_TITLE: Final = "⚠️ Не создано новых конфигураций"
 DROPPED_TITLE: Final = "⚠️ Потеряли связь при завершении переезда"
 KEPT_TITLE: Final = "⚠️ Не снято прежних конфигураций"
+STAY_TITLE: Final = "⚠️ Останутся на прежнем интерфейсе"
 TWINLESS_TITLE: Final = "⚠️ Нет новой конфигурации"
 
+NAMELESS: Final = "устройство без имени"      # запись пропала между планом и чтением имён
 _MERGED: Final = "Прежние конфигурации будут отключены, статистика трафика объединится."
 _ALL_MOVED: Final = "Все недавно активные устройства уже переведены на новый интерфейс."
 _BUSY: Final = {"starting": "Идёт включение переезда", "finishing": "Идёт завершение переезда",
@@ -96,10 +98,11 @@ def start_layer() -> tuple[str, ...]:
     return rich.para(START_ASK), rich.para(START_COST)
 
 
-def finish_layer(dropped: Sequence[str], dropped_more: str, twinless: Sequence[str], twinless_more: str, *,
-                 dropped_n: int, twinless_n: int, gateways: Sequence[str]) -> tuple[str, ...]:
+def finish_layer(dropped: Sequence[str], dropped_more: str, twinless: Sequence[str], twinless_more: str,
+                 stay: Sequence[str], stay_more: str, *, dropped_n: int, twinless_n: int, stay_n: int,
+                 gateways: Sequence[str]) -> tuple[str, ...]:
     """Вопрос завершения: кто потеряет связь (`dropped` — показанные, всего `dropped_n`), у кого нет новой конфигурации,
-    какие шлюзы на прежнем аплинке (имена — простым текстом)."""
+    кому она не положена (`stay`: без ключа у сервера, без владельца — уйдут с прежним интерфейсом), какие шлюзы на прежнем аплинке (имена — простым текстом)."""
     if dropped_n:
         drop = rich.para(f"<b>Потеряют связь после завершения ({dropped_n}):</b> {', '.join(dropped)}{dropped_more}. "
                          "Чтобы восстановить доступ, потребуется обновить настройки на устройстве.", _MERGED)
@@ -110,6 +113,9 @@ def finish_layer(dropped: Sequence[str], dropped_more: str, twinless: Sequence[s
         out.append(rich.para(f"⚠️ <b>Без новой конфигурации ({twinless_n}):</b> {', '.join(twinless)}{twinless_more}.",
                              "Новые конфигурации будут созданы для них автоматически. В случае сбоя процесс остановится, "
                              "а прежние настройки останутся активными"))
+    if stay_n:
+        out.append(rich.para(f"⚠️ <b>Новой конфигурации не будет ({stay_n}):</b> {', '.join(stay)}{stay_more}. У этих записей нет "
+                             "ключа на сервере или владельца — они отключатся вместе с прежним интерфейсом"))
     if gateways:
         who = ", ".join(_e(g) for g in gateways)
         out.append(rich.para(
@@ -237,7 +243,7 @@ def not_running() -> str:
 
 
 __all__ = ["CANCELLING", "CANCEL_ASK", "CANCEL_GO", "DROPPED_TITLE", "FAILED_TITLE", "FINISHING", "FINISH_ASK", "FINISH_GO",
-           "KEPT_TITLE", "NO_PLAN", "RUNNING_STALE", "STARTING", "START_ASK", "START_COST", "START_GO", "TWINLESS_TITLE",
+           "KEPT_TITLE", "NAMELESS", "NO_PLAN", "RUNNING_STALE", "STARTING", "START_ASK", "START_COST", "START_GO", "STAY_TITLE", "TWINLESS_TITLE",
            "busy", "cancel_layer", "cancel_refused", "cancelled", "finish_layer", "finished", "fit",
            "more", "more_go", "name", "not_running", "not_started", "partial", "start_layer", "start_refused", "start_why",
            "started", "unpromoted"]

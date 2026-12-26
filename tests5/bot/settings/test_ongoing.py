@@ -13,7 +13,7 @@ from aiogram import Router
 
 from awgbot.bot import errors, ongoing, screens
 from awgbot.bot.agent import VIA
-from awgbot.bot.callbacks import SetCB
+from awgbot.bot.callbacks import HideCB, SetCB
 from awgbot.bot.handlers.admin import settings as settings_screens
 from awgbot.bot.keyboards.settings import terms as kb
 from awgbot.bot.middleware import ADMIN
@@ -95,6 +95,13 @@ async def test_the_menu_is_free_at_once_and_the_outcome_replaces_the_progress(so
         work.gate.set()
         await press
         assert _own(h)[1:] == [("editMessageText", DONE)] and f"{HOST} 2" in _menu(h)
+
+
+async def test_the_progress_can_be_hidden_from_the_start(sockdir, work):
+    async with stand(sockdir) as h:
+        await h.press(GO)
+        sent = next(m for m in h.s.tg.sent if getattr(m, "text", None) == GOING)
+        assert [b.callback_data for row in sent.reply_markup.inline_keyboard for b in row] == [HideCB().pack()]
 
 
 async def test_a_person_who_moved_on_keeps_the_screen_they_opened(sockdir, work):

@@ -10,7 +10,8 @@
 
 Имена — одной пачкой: все записи устройств (`devices.all`: двойник людям скрыт, среди видимых записей его нет) и
 профили страницами, а не чтение на строку. Для итога записи читаются до действия: после завершения двойников, которых
-оно назвало, может уже не быть. Пропавшее между чтениями — без имени. Имён больше, чем помещается, — хвост «и ещё N»:
+оно назвало, может уже не быть, а для вопроса — после плана: устройство, заведённое за время опроса, в плане уже есть.
+Сколько теряет связь, говорит план, а не число найденных имён: записи не нашлось — «устройство без имени». Имён больше, чем помещается, — хвост «и ещё N»:
 в вопросе — дверью на «Потеряют связь» или снимком, в итоге — снимком (`lists/snapshot`).
 
 «🚚 Начать переезд» стоит и на уведомлении «Нужен переезд профилей»: вопрос приходит новым меню «Сервис», уведомление
@@ -61,30 +62,34 @@ _STAGE: Final = {sections.START: "prepared", sections.FINISH: "running", section
 SHOWN: Final = 20                      # имён в итоге и в вопросе, дальше — хвост
 SHOWN_NONE: Final = 5                  # имён у «не начат»
 ROOM: Final = 600                      # знаков имён в вопросе завершения: слой не выше экрана
+ROOM_STAY: Final = 200                 # и тех, кому новая конфигурация не положена
 Named = tuple[int, Sequence[str], str]                          # сколько, показанные имена, хвост
 
 
 @dataclass(frozen=True)
 class Names:
-    """Записи всех устройств и первая страница профилей — пачкой, до действия."""
+    """Записи всех устройств и первая страница профилей — одной пачкой."""
     devices: dict[int, Device]
     first: Page[Profile]
 
 
-async def _before(link: Link, *more: Any) -> tuple[MigrationState, Names, list[Any]]:
-    """Стадия, все записи устройств, первая страница профилей и `more` — одной пачкой."""
-    state, devices, first, *rest = reads.batch_ok(await link.batch(
-        link.of(migration_api.Api, "migration").state.call(), link.of(devices_api.Api, "devices").all.call(),
-        link.of(users_api.Api, "users").list.call("name", 0, reads.PAGE), *more), "")
-    return state, Names({int(d.id): d for d in devices}, first), rest
+async def _read(link: Link, *more: Any) -> tuple[Names, list[Any]]:
+    """Все записи устройств, первая страница профилей и `more` — одной пачкой."""
+    devices, first, *rest = reads.batch_ok(await link.batch(
+        link.of(devices_api.Api, "devices").all.call(), link.of(users_api.Api, "users").list.call("name", 0, reads.PAGE),
+        *more), "")
+    return Names({int(d.id): d for d in devices}, first), rest
 
 
 async def _names(link: Link, names: Names, ids: Sequence[Any]) -> list[str]:
-    """«Профиль — устройство» по номерам `ids`, по порядку; записи, пропавшей между чтениями, — нет."""
-    rows = [d for n in ids if (d := names.devices.get(int(n))) is not None]
-    owners = await reads.profiles(link, {int(d.profile) for d in rows}, names.first)
+    """«Профиль — устройство» по номерам `ids`, по порядку и столько же, сколько номеров: записи нет — без имени."""
+    rows = [names.devices.get(int(n)) for n in ids]
+    owners = await reads.profiles(link, {int(d.profile) for d in rows if d is not None}, names.first)
     out = []
     for d in rows:
+        if d is None:
+            out.append(words.NAMELESS)
+            continue
         p = owners.get(int(d.profile))
         out.append(words.name(None if p is None else profile_words.title(p.name, admin=p.admin),
                               device_label.title(d.name, keyed=d.keyed, address=str(d.address)), gateway=d.gateway))
@@ -154,7 +159,8 @@ async def _gateways(link: Link, old: Sequence[Any]) -> list[str]:
 
 
 async def on_finish(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db: Db, link: Link, **data: Any) -> None:
-    got, names, (old,) = await _before(link, link.of(slots_api.Api, "slots").old_uplink.call())
+    mig = link.of(migration_api.Api, "migration")
+    got, old = reads.batch_ok(await link.batch(mig.state.call(), link.of(slots_api.Api, "slots").old_uplink.call()), "")
     said = _stale(sections.FINISH, got)
     if said:
         await _say_stale(cb, db, said, state, link, data)
@@ -164,7 +170,7 @@ async def on_finish(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, 
     except RemoteError as e:
         moving.quiet(e)
     try:
-        plan = await link.of(migration_api.Api, "migration").finish_plan()
+        plan = await mig.finish_plan()
     except RemoteError as e:            # не узнать, кто потеряет связь, — необратимое без имён не предлагается
         kind = errors.kind_of(e)
         if kind == "denied":
@@ -172,13 +178,19 @@ async def on_finish(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, 
         errors.note(e, kind)
         await errors.tell(cb, words.NO_PLAN)
         return
+    names, _ = await _read(link)
     dropped, twinless = await _names(link, names, plan.dropped), await _names(link, names, plan.twinless)
+    stay = await _names(link, names, plan.stay)
     drop_n, twin_n = words.fit(dropped, SHOWN, ROOM), words.fit(twinless, SHOWN, ROOM)
     drop_more = (words.more_go(len(dropped) - drop_n, grammar.build(grammar.MIGDROP)) if len(dropped) > drop_n else "")
     param = await _snap(db, data, cb, words.TWINLESS_TITLE, twinless, twin_n)
     twin_more = words.more_go(len(twinless) - twin_n, param) if len(twinless) > twin_n else ""
-    layer = words.finish_layer(dropped[:drop_n], drop_more, twinless[:twin_n], twin_more, dropped_n=len(dropped),
-                               twinless_n=len(twinless), gateways=await _gateways(link, old))
+    stay_n = words.fit(stay, SHOWN, ROOM_STAY)
+    param = await _snap(db, data, cb, words.STAY_TITLE, stay, stay_n)
+    stay_more = words.more_go(len(stay) - stay_n, param) if len(stay) > stay_n else ""
+    layer = words.finish_layer(dropped[:drop_n], drop_more, twinless[:twin_n], twin_more, stay[:stay_n], stay_more,
+                               dropped_n=len(dropped), twinless_n=len(twinless), stay_n=len(stay),
+                               gateways=await _gateways(link, old))
     await _ask(cb, sections.FINISH, (*layer, kb.finish()), state, db, link, data)
 
 
@@ -232,7 +244,7 @@ async def on_yes(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db:
         if key == sections.CANCEL:                      # итог отмены имён не называет
             got = await mig.state()
         else:
-            got, names, _ = await _before(link)
+            names, (got,) = await _read(link, mig.state.call())
     await state.clear()
     said = _stale(key, got)
     if said:

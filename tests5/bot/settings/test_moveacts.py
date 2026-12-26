@@ -69,9 +69,9 @@ def _world(h, state: MigrationState = RUNNING, devices=(), *, moved: int = 0) ->
     h.modules["users"].reset("list").answer("list", Page(items=(_profile(KS, "Ксюша <i>"),)))
 
 
-def _plan(h, dropped=(), twinless=()) -> None:
+def _plan(h, dropped=(), twinless=(), stay=()) -> None:
     h.modules["migration"].reset("finish_plan").answer(
-        "finish_plan", FinishPlan(pairs=3, dropped=list(dropped), twinless=list(twinless), stay=[]))
+        "finish_plan", FinishPlan(pairs=3, dropped=list(dropped), twinless=list(twinless), stay=list(stay)))
 
 
 def _notes(h) -> list[str]:
@@ -230,9 +230,38 @@ async def test_the_finish_question_names_who_loses_access_after_a_poll(sockdir):
         await h.press(ask("finish"))
         shown = h.shown
         assert words.FINISH_ASK in shown and ODD_SHOWN in shown and "Ксюша &lt;i&gt;" in shown and "<i>" not in shown
-        assert "(1):" in shown and "Планшет" in shown and yes("finish").pack() in _card.datas(shown)
+        assert "(2):" in shown and words.NAMELESS in shown and "Планшет" in shown and yes("finish").pack() in _card.datas(shown)
         assert len(h.modules["traffic"].calls_of("poll_now")) == 1 and _calls(h, "finish_plan") == 1
         assert len(h.modules["devices"].calls_of("all")) == 1 and h.modules["slots"].calls_of("list") == []
+
+
+async def test_a_device_born_during_the_poll_is_named_in_the_finish_question(sockdir):
+    async with stand(sockdir) as h:
+        _world(h)
+        _plan(h, [11])
+
+        def born() -> None:                                 # опрос идёт секунды: за это время завели устройство
+            h.modules["devices"].reset("all").answer("all", [_device(11, "Новое")])
+        h.modules["traffic"].reset("poll_now").answer_with("poll_now", born)
+        await h.press(ask("finish"))
+        assert words.name("Ксюша <i>", "Новое", gateway=False) in h.shown
+
+
+async def test_who_loses_access_is_counted_by_the_plan_even_without_a_record(sockdir):
+    async with stand(sockdir) as h:
+        _world(h, devices=[_device(11, "Телефон")])
+        _plan(h, [11, 12], [13], [14])
+        await h.press(ask("finish"))
+        assert h.shown.count(words.NAMELESS) == 3 and "(2):" in h.shown and h.shown.count("(1):") == 2
+        assert yes("finish").pack() in _card.datas(h.shown)
+
+
+async def test_those_who_get_no_new_configuration_are_named(sockdir):
+    async with stand(sockdir) as h:
+        _world(h, devices=[_device(14, ODD)])
+        _plan(h, stay=[14])
+        await h.press(ask("finish"))
+        assert ODD_SHOWN in h.shown and "(1)" in h.shown
 
 
 async def test_more_than_twenty_are_tailed_to_the_list_and_to_a_snapshot(sockdir):

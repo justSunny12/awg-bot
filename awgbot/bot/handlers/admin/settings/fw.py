@@ -160,8 +160,11 @@ def _entries(text: str) -> list[str]:
 
 
 async def _put_entries(link: Link, entries: list[str]) -> section.Marks:
-    """Подсвечены названные записи, что стоят в списке, — и уже бывшие в нём: добавить их ещё раз не ошибка."""
-    now = set((await _fw(link).allow_add(entries)).entries)
+    """Таблица по новому списку не встала — так и сказано: вход с нового адреса ещё закрыт. Подсвечены названные записи, что стоят в списке, — и уже бывшие в нём: добавить их ещё раз не ошибка."""
+    added = await _fw(link).allow_add(entries)
+    if not added.applied:
+        raise section.Shut(words.ADDED_LATER)
+    now = set(added.entries)
     return tuple(words.entry(e) for e in entries if e in now) or None
 
 

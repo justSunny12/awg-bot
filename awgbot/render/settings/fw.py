@@ -46,6 +46,7 @@ LAST_ADDRESS: Final = "Последний адрес не убрать: филь
 BUSY: Final = "Идёт смена порта SSH — попробуй через минуту"
 SSHD_BLIND: Final = "Фильтр не включён: какой порт слушает sshd, не узнать — вход мог бы закрыться"
 OFF_LATER: Final = "Фильтр снаружи выключен, а таблица файервола ещё прежняя — бот поставит её при следующей сверке"
+ADDED_LATER: Final = "Список дополнен, а таблица файервола ещё прежняя — бот поставит её при следующей сверке"
 FOREIGN: Final = "Порт не изменён: файлом sshd_config управляет другая программа"
 
 # ── ввод ─────────────────────────────────────────────────────────────────────
@@ -166,7 +167,7 @@ def ipv6(value: str) -> str:
     return f"«{value}» — IPv6 не поддерживается, нужен IPv4"
 
 
-__all__ = ["ADD", "ADD_ASK", "ADMINS_ANY", "BUSY", "ENTRY_WHAT", "FILTER", "FILTER_SAID", "FIREWALLD", "FOREIGN",
+__all__ = ["ADD", "ADDED_LATER", "ADD_ASK", "ADMINS_ANY", "BUSY", "ENTRY_WHAT", "FILTER", "FILTER_SAID", "FIREWALLD", "FOREIGN",
            "LAST_ADDRESS", "LETS", "LETS_ALL", "LETS_EMPTY", "LETS_ONLY", "LETS_UNRES", "LIST", "NO_ADDRESS", "NO_ADMINS",
            "NO_LIST", "NOTE", "OFF_LATER", "OMV", "OWNED", "OWNER_UNKNOWN", "PORT", "PORT_ASK", "PORT_HINT", "PORT_WHAT",
            "REBUILT", "REMOVE", "SSHD_BLIND", "SSHD_DOWN", "SSHD_UNKNOWN", "TUNNEL", "UFW", "UNRESOLVED", "admins",

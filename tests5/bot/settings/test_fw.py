@@ -172,6 +172,14 @@ async def test_entries_go_to_the_agent_split_and_once_and_the_named_rows_are_mar
         assert not await h.waiting()
 
 
+async def test_an_address_the_table_has_not_caught_up_with_is_said(sockdir):
+    async with stand(sockdir) as h:
+        h.modules["firewall"].reset("allow_add").answer("allow_add", Added(entries=[A], applied=False))
+        await h.press(SetCB(sec=FW, act="edit", key=ALLOW))
+        await h.say(A)
+        assert words.ADDED_LATER[1:] in h.shown and not await h.waiting() and "<mark>" not in h.shown
+
+
 @pytest.mark.parametrize("said,why", [(" , ", terms.EMPTY),
                                       (" ".join(f"198.51.100.{n}" for n in range(65)), words.too_many(64)),
                                       ("a" * 254, terms.too_long(words.ENTRY_WHAT, 253))])

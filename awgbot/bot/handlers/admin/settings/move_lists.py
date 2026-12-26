@@ -66,9 +66,9 @@ class Seen:
     owners: dict[int, Profile]
 
 
-async def _seen(link: Link, key: str) -> Seen | None:
+async def _seen(link: Link, key: str, *, fresh: bool = True) -> Seen | None:
     """Строки списка `key`; `None` — переезд не идёт, а список есть только у идущего (двойники, пережившие отмену, — после
-    него)."""
+    него). `fresh` — опросить хост перед планом: на входе в список, а не на каждой его странице."""
     mig = link.of(migration_api.Api, "migration")
     users = link.of(users_api.Api, "users")
     own = {sections.PENDING: (mig.members.call(),), sections.ORPHANS: (mig.orphans.call(),)}.get(key, ())
@@ -83,10 +83,11 @@ async def _seen(link: Link, key: str) -> Seen | None:
     elif key == sections.ORPHANS:
         wanted = [(int(n), None) for n in got[3]]
     else:
-        try:                            # план судит, кто переехал, по отметкам последнего опроса, а сам их не освежает
-            await link.of(traffic_api.Api, "traffic").poll_now()
-        except RemoteError as e:
-            moving.quiet(e)
+        if fresh:
+            try:                        # план судит, кто переехал, по отметкам последнего опроса, а сам их не освежает
+                await link.of(traffic_api.Api, "traffic").poll_now()
+            except RemoteError as e:
+                moving.quiet(e)
         wanted = [(int(n), None) for n in (await mig.finish_plan()).dropped]
     devices: dict[int, Device] = {int(d.id): d for d in got[1]}
     rows = [Row(d, d.gateway if gw is None else gw) for n, gw in wanted if (d := devices.get(n)) is not None]
@@ -123,7 +124,7 @@ async def on_open(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db
                   **_: Any) -> None:
     """Вход из «Сервиса» и листание: список на месте сообщения; переезд кончился — окно, экран как был."""
     key = callback_data.key
-    seen = await _seen(link, key)
+    seen = await _seen(link, key, fresh=callback_data.val != kb.TURN)
     if seen is None:
         await errors.tell(cb, MIG_STALE)
         return

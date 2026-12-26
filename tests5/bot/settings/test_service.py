@@ -18,6 +18,7 @@ from awgbot.agent.migration.model import MigrationState
 from awgbot.agent.settings.model import Zone
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.store import meta
+from awgbot.proto.errors import ApiError
 from awgbot.render.settings import service as words
 from awgbot.render.textfmt.atoms import toast_cap
 from tests5.bot.profiles import _card
@@ -206,6 +207,17 @@ async def test_a_refused_bot_restart_withdraws_the_promise_and_brings_the_sectio
         assert await h.s.db.run(meta.pop_restart) is None
         said, alert = h.answers[-1]
         assert "set:svc:do:bot:" in _card.datas(h.shown) and alert and words.bot_failed("").partition(":")[0] in said
+
+
+async def test_a_refused_restart_leaves_the_promise_of_another_chat(sockdir):
+    async with stand(sockdir) as h:
+        def taken() -> None:                                # приказ соседа принят раньше: обещание уже его
+            meta.set_restart(h.s.db, UID + 1, MID)
+            raise ApiError("busy", {"why": "restart"})
+        h.modules["updates"].reset("restart").answer_with("restart", taken)
+        await h.press(_do("bot"))
+        await h.press(_do("bot!"))
+        assert await h.s.db.run(meta.pop_restart) == (UID + 1, MID)
 
 
 async def test_a_button_of_an_earlier_release_restarts_nothing(sockdir):

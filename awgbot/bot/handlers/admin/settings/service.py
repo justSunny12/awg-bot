@@ -208,7 +208,7 @@ async def on_bot(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db:
         if _unsure(e) is None:
             kind = errors.kind_of(e)
             errors.note(e, kind)
-            await restart.withdraw(db)
+            await restart.withdraw(db, place.chat, mid)
             await outcome.done_here(cb, db, HOME, data, fail=words.bot_failed(_why(e, kind)), state=state, link=link)
             return
     await cb.answer()

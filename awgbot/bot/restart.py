@@ -36,9 +36,9 @@ async def promise(db: Db, chat: int, message: int) -> None:
     await db.run(meta.set_restart, chat, message)
 
 
-async def withdraw(db: Db) -> None:
-    """Снять обещание: перезапуска не будет."""
-    await db.run(meta.pop_restart)
+async def withdraw(db: Db, chat: int, message: int) -> None:
+    """Снять обещание этого сообщения: перезапуска не будет. Обещание соседнего чата, чей приказ принят, остаётся."""
+    await db.run(meta.drop_restart, chat, message)
 
 
 async def fulfil(bot: Bot, db: Db, panel: Panel, *, pace: tg_pace.Pace | None = None) -> int | None:

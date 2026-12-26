@@ -112,7 +112,7 @@ async def on_probe(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, d
             raise
     await state.clear()
     await outcome.done_here(cb, db, (KIND, 0), data, toast=toast, mark=words.LOGIN if toast or fail else "", fail=fail,
-                            trace=toast, state=state, link=link)
+                            trace=terms.plain(toast), state=state, link=link)
 
 
 async def on_forget(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db: Db, link: Link, **data: Any) -> None:

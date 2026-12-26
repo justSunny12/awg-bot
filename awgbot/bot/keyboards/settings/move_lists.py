@@ -12,6 +12,7 @@ from awgbot.render.textfmt.fit import Step
 
 SEC: Final = terms.MIG
 # списки — ключами нажатия; те же ключи у кнопок прежних выпусков
+TURN: Final = "p"
 DROPPING: Final = "dropping"
 KEYS: Final = frozenset({terms.PENDING, terms.ORPHANS, DROPPING})
 
@@ -25,17 +26,22 @@ def opens(key: str) -> SetCB:
     return terms.mig(key)
 
 
+def turned(key: str) -> SetCB:
+    """Листание открытого списка: тот же список без внеочередного опроса (`TURN`)."""
+    return SetCB(sec=SEC, act="do", key=key, val=TURN)
+
+
 def door(label: str, device: int) -> str:
     """Дверь в карточку устройства администратора."""
     return listing.door(label, device, guest=False)
 
 
 def turns(key: str, cur: int, total: int) -> str:
-    return common.turns(screen(key), 0, cur, total, opens(key))
+    return common.turns(screen(key), 0, cur, total, turned(key))
 
 
 def path() -> tuple[Step, ...]:
     return terms.path((terms.SERVICE, words.SERVICE))
 
 
-__all__ = ["DROPPING", "KEYS", "SEC", "door", "opens", "path", "screen", "turns"]
+__all__ = ["DROPPING", "KEYS", "SEC", "TURN", "door", "opens", "path", "screen", "turned", "turns"]

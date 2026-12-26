@@ -114,6 +114,18 @@ async def test_who_loses_access_is_read_from_the_finish_plan_after_a_poll(sockdi
         assert len(h.modules["migration"].calls_of("finish_plan")) == 1
 
 
+async def test_turning_a_page_does_not_poll_the_host_again(sockdir):
+    async with stand(sockdir) as h:
+        devices = [_device(n, f"Устройство {n}") for n in range(20, 45)]
+        _world(h, dropped=[d.id for d in devices], devices=devices)
+        await h.press(SetCB(sec="mig", act="do", key="dropping"))
+        turn = [d for d in _card.datas(h.shown) if d.startswith("pg|")][-1]              # «Дальше»
+        await h.press(turn)
+        assert "Устройство 30" in h.shown and "Устройство 20" not in h.shown
+        assert len(h.modules["traffic"].calls_of("poll_now")) == 1
+        assert len(h.modules["migration"].calls_of("finish_plan")) == 2
+
+
 async def test_a_silent_host_service_leaves_the_plan_by_the_last_poll(sockdir):
     """Опрос не удался — план по прежним отметкам: администратору есть что показать."""
     async with stand(sockdir) as h:

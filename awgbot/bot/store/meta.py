@@ -73,6 +73,12 @@ def set_restart(db: Db, chat: int, message: int) -> None:
     _put(db, RESTART, f"{int(chat)}:{int(message)}")
 
 
+def drop_restart(db: Db, chat: int, message: int) -> None:
+    """Забыть обещание, если оно на этом сообщении; чужое не трогается."""
+    with db.tx() as cur:
+        cur.execute("DELETE FROM ui_meta WHERE key = ? AND value = ?", (RESTART, f"{int(chat)}:{int(message)}"))
+
+
 def pop_restart(db: Db) -> tuple[int, int] | None:
     """Забрать обещание (чат, сообщение) одной транзакцией; нет или не разобрать — None. Одноразово: следующий
     возврат агента не должен переписывать давно исполненное сообщение."""
