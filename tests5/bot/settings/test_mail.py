@@ -11,6 +11,7 @@ from dataclasses import replace
 
 import pytest
 
+from awgbot.agent.backups.model import CHANNEL
 from awgbot.agent.notify.mail.model import Box, CheckMark, Checked, ResumeWhere
 from awgbot.bot import errors
 from awgbot.bot.callbacks import CancelCB, SetCB
@@ -220,3 +221,13 @@ async def test_the_way_out_switches_by_the_word_it_carries(sockdir):
         boxed(h)
         await h.press(SetCB(sec="email", act="toggle", key="email.resume_enabled", val="off"))
         assert h.written == [("email.resume_enabled", "false")] and h.answers == [("Выход из паузы письмом: выкл", False)]
+
+
+@pytest.mark.parametrize("was,written", [("email", [(CHANNEL.key, "telegram")]), ("telegram", [])])
+async def test_forgetting_the_box_turns_the_copies_back_to_the_chat(sockdir, was, written):
+    async with stand(sockdir, **{CHANNEL.key: was}) as h:
+        boxed(h)
+        h.modules["notify.mail"].answer("forget", True)
+        await h.press(do("forget"))
+        await h.press(do("forget!"))
+        assert h.written == written

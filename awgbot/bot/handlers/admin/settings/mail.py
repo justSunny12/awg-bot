@@ -20,6 +20,7 @@ from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
+from awgbot.agent.backups.model import CHANNEL
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.notify.mail.model import NO_BOX, RESUME_ADDRESS, RESUME_ON, SEND, Box, CheckMark, ResumeWhere
 from awgbot.agent.settings.model import ADDRESS
@@ -124,6 +125,9 @@ async def on_forget(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, 
 
 async def on_forget_yes(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db: Db, link: Link, **data: Any) -> None:
     async with dialog.acting(state, FORGET):
+        # копии на почту — в чат, пока ящик ещё есть: без него сверка файлов назвала бы настройку непринятой правкой
+        if (await values.read(link, CHANNEL)).text(CHANNEL) == "email":
+            await values.put(link, CHANNEL, "telegram")
         await _mail(link).forget()
     await state.clear()
     await outcome.done_here(cb, db, (KIND, 0), data, toast=words.FORGOTTEN, trace=words.FORGOTTEN, state=state, link=link)

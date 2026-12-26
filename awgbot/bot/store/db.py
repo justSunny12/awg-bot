@@ -64,6 +64,17 @@ class Refused(Exception):
         self.found = found
 
 
+def _commit(cur: sqlite3.Cursor) -> None:
+    """Коммит; отказал (место на диске кончилось) — откат: соединение одно, и оставшаяся открытой транзакция не дала бы
+    начать следующую до перезапуска бота."""
+    try:
+        cur.execute("COMMIT")
+    except BaseException:
+        if cur.connection.in_transaction:
+            cur.execute("ROLLBACK")
+        raise
+
+
 class Db:
     """Соединение с `ui.db`. Соединение одно и общее для потоков: каждое обращение — под замком
     процесса, запись — одной транзакцией `BEGIN IMMEDIATE` (`tx`) или отложенной (`lazy`). Из цикла событий — только
@@ -85,7 +96,7 @@ class Db:
             except BaseException:
                 cur.execute("ROLLBACK")
                 raise
-            cur.execute("COMMIT")
+            _commit(cur)
 
     @contextmanager
     def lazy(self) -> Iterator[sqlite3.Cursor]:
@@ -100,7 +111,7 @@ class Db:
             except BaseException:
                 cur.execute("ROLLBACK")
                 raise
-            cur.execute("COMMIT")
+            _commit(cur)
 
     @contextmanager
     def read(self) -> Iterator[sqlite3.Cursor]:
@@ -173,6 +184,7 @@ def _journal(con: sqlite3.Connection, path: Path) -> None:
     if mode != "wal":
         log.warning("база бота %s осталась без журнала WAL (режим %s) — коммиты медленнее", path, mode)
     con.execute("PRAGMA synchronous = FULL")
+    con.execute("PRAGMA secure_delete = ON")            # снятое из базы не остаётся в её файле и в снимке данных
     con.execute(f"PRAGMA journal_size_limit = {WAL_LIMIT}")
 
 

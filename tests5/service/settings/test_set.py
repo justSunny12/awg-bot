@@ -11,6 +11,8 @@ import pytest
 
 from awgbot.agent.notify.mail import model as mail_model
 from awgbot.agent.settings import model as settings_model
+from awgbot.agent.settings import _parse
+from awgbot.agent.settings.model import Limits, Setting
 from awgbot.proto.errors import ApiError
 
 from . import _make
@@ -233,3 +235,15 @@ def test_a_word_that_is_no_zone_is_refused_and_the_zone_stays(st):
         st.api.set(zone, "Mars/Olympus")
     assert (e.value.name, e.value.data["why"]) == ("invalid", "format")
     assert st.api.zone().name == "Europe/Berlin"
+
+
+@pytest.mark.parametrize("text,ok", [("email", True), (" Email ", True), ("emial", False)])
+def test_a_custom_key_with_choices_keeps_to_them(text, ok):
+    """Вид `custom` разбирает владелец, но опечатка в ряду объявления не принимается ни записью, ни из файла."""
+    decl = Setting("app.health.where", "telegram", Limits("custom", choices=("telegram", "email")), "agent/health.yaml")
+    for read in (_parse.parse, _parse.from_file):
+        if ok:
+            assert read(decl, text) == text
+        else:
+            with pytest.raises(_parse.Bad):
+                read(decl, text)

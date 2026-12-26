@@ -184,6 +184,11 @@ async def deliver(link: Link, bot: Bot, db: Db, place: Place, event: Event, note
     if sent.outcome == "markup":
         log.warning("live: %s — Telegram не разобрал разметку, запасная строка", prefix)
         sent = await _put(bot, place, held, compose.fallback(event), note.silent, pace)
+    if sent.outcome == "gone" and held is not None and event.live_end:
+        # сообщение хода скрыли или удалили, а это итог: правкой он не пришёл бы никому, хотя строка считалась бы
+        # доставленной
+        sent = await _put(bot, place, None, shown, note.silent, pace)
+        held = None
     if sent.outcome == "gone" and held is not None:
         log.info("live: сообщение %s в чате %d не правится — строка доставлена, запись остаётся", prefix, chat)
         sent = Sent("ok", message=held)

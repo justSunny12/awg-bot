@@ -10,7 +10,8 @@ from __future__ import annotations
 from aiogram.methods import EditMessageText
 
 from awgbot.bot import restart
-from awgbot.bot.store import open_store
+from awgbot.bot.place import Place
+from awgbot.bot.store import nav, open_store
 from awgbot.render import chat as words
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._live import Rig, bot, db, msg, pace, who  # noqa: F401 — фикстура db
@@ -103,3 +104,15 @@ async def test_a_refused_edit_is_not_waited_for_and_the_main_screen_follows(db):
         assert tg.names() == ["editMessageText"], "правка обещания не повторяется"
         assert p.clock() < 5, "паузу 429 не ждём"
         assert panel.calls == [77]
+
+
+async def test_the_report_is_no_longer_the_live_menu_when_the_main_screen_comes(db):
+    """Главная новым сообщением удаляет прежнее живое меню: отчёт на его месте пропал бы сразу после правки."""
+    nav.set_live(db, Place(77), 4242)
+    seen: list[object] = []
+
+    async def panel(_bot, place):
+        seen.append(nav.live(db, place))
+    await restart.promise(db, 77, 4242)
+    await restart.fulfil(bot(_tg()), db, panel, pace=pace())
+    assert seen == [None]

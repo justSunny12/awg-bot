@@ -102,13 +102,14 @@ class _Item:
     digest: Digest | None = None
     got: dict[int, str] = field(default_factory=dict)
 
-    def outcome(self) -> str | None:
+    def outcome(self, down: bool = False) -> str | None:
+        """`down` — в этом круге сеть до Telegram легла: до строки очередь не дошла по той же причине."""
         found = [self.got.get(c) for c in self.chats if c not in self.done]
         reached = bool(self.done) or "ok" in found
         paused = any(x in _PAUSING for x in found)
         if None in found:
             # дошла до одного, а до другого очередь не дошла — ждать; не дошла никуда, а сеть легла — назвать сразу
-            return "failed_network" if paused and not reached else None
+            return "failed_network" if (paused or down) and not reached else None
         if reached:
             return "delivered"
         return "failed_network" if paused else "failed_other"
@@ -187,6 +188,8 @@ class Loop:
         self._broken: set[tuple[int, str]] = set()
         self._faults: set[tuple[tuple[int, ...], str]] = set()
         self._hold = 0.0                 # пауза круга после сети или 429
+        self._down = False               # в этом круге сеть до Telegram отказала
+        self._unreached: set[tuple[int, ...]] = set()    # строки за отказавшей, чей отказ сети уже назван агенту
         self._tz: tzinfo = timezone.utc
 
     def connected(self) -> None:
@@ -314,7 +317,7 @@ class Loop:
             for chat in item.chats:
                 if chat not in item.done:
                     queues.setdefault(chat, []).append(item)
-        self._hold = 0.0
+        self._hold, self._down = 0.0, False
         zone = await self._db.run(meta.zone)
         self._tz = show_zone(zone, timezone.utc) if zone else timezone.utc
         for result in await self._pace.window(list(queues.items()), lambda q: self._chat(q[0], q[1])):
@@ -322,9 +325,14 @@ class Loop:
                 log.warning("events: доставка прервана: %s", type(result).__name__)
         moved = failed = False
         for item in items:
-            outcome = item.outcome()
+            outcome = item.outcome(self._down)
             if outcome is None:
                 continue
+            if outcome == "failed_network" and not item.got:
+                # строке, до которой очередь не дошла, отказ сети называется один раз: срочной агент пишет письмо сразу
+                if item.seqs in self._unreached:
+                    continue
+                self._unreached.add(item.seqs)
             try:
                 moved = await self._ack(item, outcome) or moved
             except Exception as e:                       # noqa: BLE001 — исход назовёт следующий круг
@@ -343,6 +351,8 @@ class Loop:
         # непринятая строка уже не ждёт (отказ действия — долг агента); повторно её не отдадут
         await self._db.run(journal.drop, item.seqs)
         self._faults.difference_update({f for f in self._faults if f[0] == item.seqs})
+        if item.got:
+            self._unreached.discard(item.seqs)
         return True
 
     async def _chat(self, chat: int, items: list[_Item]) -> None:
@@ -356,6 +366,7 @@ class Loop:
                 return
             cls, sent, noted = got
             item.got[chat] = cls
+            self._down = self._down or cls == "network"
             self._broken.difference_update({b for b in self._broken if b[0] == chat})
             if sent is not None:
                 self._hold = max(self._hold, self._net.after(sent))

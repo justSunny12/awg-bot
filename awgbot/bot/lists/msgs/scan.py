@@ -26,6 +26,15 @@ _LINK = re.compile(r'<(?:a href="https://t\.me/[A-Za-z0-9_]+\?start=|tg-button t
                    + r"-(?P<key>[a-z0-9]{%d})(?:-n)?\">(?P<label>.*?)</(?:a|tg-button)>" % snaps.KEY_LEN, re.S)
 
 
+# токен команды подключения шлюза (`agent.wire.gwchan.jointoken.PREFIX`) со знаком тела: в нём закрытый ключ линка
+_SECRET = re.compile(r"AWGJ1\.[A-Za-z0-9_-]")
+
+
+def secret(html: str | None) -> bool:
+    """В тексте — секрет, которому не место в базе бота."""
+    return _SECRET.search(html or "") is not None
+
+
 def keys(html: str | None) -> list[str]:
     """Ключи снимков, на которые ссылается текст, по порядку, без повторов."""
     out: list[str] = []
@@ -95,4 +104,4 @@ def has_action(kb: str | None) -> bool:
     return msgs.kb_has_action(kb)
 
 
-__all__ = ["SNAP", "has_action", "has_hide", "kb_json", "keys", "markup_from", "strip", "without_hide"]
+__all__ = ["SNAP", "has_action", "has_hide", "kb_json", "keys", "markup_from", "secret", "strip", "without_hide"]

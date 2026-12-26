@@ -21,7 +21,7 @@ from aiogram import Bot
 from awgbot.bot.agent import acting
 from awgbot.bot.live import UNEDITED
 from awgbot.bot.place import Place
-from awgbot.bot.store import Db, meta
+from awgbot.bot.store import Db, meta, nav
 from awgbot.bot.tg import pace as tg_pace
 from awgbot.render import chat as words
 
@@ -53,6 +53,8 @@ async def fulfil(bot: Bot, db: Db, panel: Panel, *, pace: tg_pace.Pace | None = 
         await bot.edit_message_text(words.BOT_RESTARTED, chat_id=chat, message_id=message, reply_markup=None)
     except UNEDITED as e:
         log.info("restart: обещание в чате %d не исправлено (%s) — главная всё равно", chat, type(e).__name__)
+    # отчёт остаётся в чате: с указателем живого меню главная удалила бы его как прежнее меню
+    await db.run(nav.drop_live, chat, message)
     with acting(f"telegram:{chat}"):
         await panel(bot, Place(chat))
     return chat

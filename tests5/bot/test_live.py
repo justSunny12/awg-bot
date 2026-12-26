@@ -317,3 +317,14 @@ async def test_a_kind_without_a_run_number_takes_a_second_run_into_its_own_messa
         assert records.of(db, "tonce", 77) == message
         await _go(tg, db, line("tonce", n, end=True))
     assert [m.message_id for m in tg.sent] == [300, 310]
+
+
+async def test_the_end_of_a_run_comes_anew_when_its_message_is_gone(db):
+    """Сообщение хода скрыли, а итог (откат не удался) — последнее, что о нём скажут: правкой он не пришёл бы."""
+    tg = Tg().on("sendMessage", ok(msg(500)), ok(msg(501))) \
+        .on("editMessageText", bad("Bad Request: message to edit not found"))
+    await _go(tg, db, line("fleet:5", 1))
+    sent = await _go(tg, db, line("fleet:5", 2, end=True))
+    assert tg.names() == ["sendMessage", "editMessageText", "sendMessage"]
+    assert isinstance(sent, Sent) and sent.done and sent.message == 501
+    assert records.of(db, "fleet:5", 77) is None

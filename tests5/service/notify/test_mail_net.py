@@ -225,3 +225,26 @@ def test_a_failed_mark_on_a_later_letter_keeps_it_and_the_ones_before(log):
     _Conn.folders = {"INBOX": [("CODE-DUMMY1", "a@example.org"), ("CODE-DUMMY2", "b@example.org")]}
     _Conn.fail_store = {("INBOX", 2): TimeoutError("timed out")}
     assert _net.Smtp().unread(box(), 10) == [("CODE-DUMMY1", "a@example.org"), ("CODE-DUMMY2", "b@example.org")]
+
+
+@pytest.mark.parametrize("subject", ["=?unknown-8bit?B?3O3u4w==?=", "=?utf-8?b?a?="], ids=["codec", "base64"])
+def test_a_letter_with_an_unreadable_subject_does_not_stop_the_round(log, subject):
+    """Чужое письмо первым в ящике: оно отмечается прочитанным, и письмо с кодом за ним читается — иначе каждый
+    следующий обход упирался бы в него, и выхода из приостановки письмом не было бы ни у кого."""
+    _Conn.folders = {"INBOX": [(subject, "x@example.org"), ("CODE-DUMMY1", "a@example.org")]}
+    got = _net.Smtp().unread(box(), 10)
+    assert got[-1] == ("CODE-DUMMY1", "a@example.org") and len(got) == 2
+    assert ("seen", "INBOX", 1) in log and ("seen", "INBOX", 2) in log
+
+
+def test_a_broken_connection_is_not_a_missing_folder(log):
+    _Conn.folders = {"INBOX": [("CODE-DUMMY1", "a@example.org")]}
+    _Conn.fail_select = {"INBOX": imaplib.IMAP4.abort("socket error: EOF")}
+    with pytest.raises(_net.NetError) as e:
+        _net.Smtp().unread(box(), 10)
+    assert e.value.why == "unreachable", "обрыв назван отказом входа"
+
+
+def test_a_folder_name_with_a_space_is_quoted(log):
+    _Conn.folders = {'"Junk E-mail"': [("CODE-DUMMY2", "b@example.org")]}
+    assert _net.Smtp().unread(box(), 10) == [("CODE-DUMMY2", "b@example.org")]

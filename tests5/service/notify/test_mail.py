@@ -370,3 +370,11 @@ def test_the_contract_does_not_expose_mailbox_credentials():
     assert not hasattr(mail_api.Api, "secret")
     assert "notify.mail.secret" not in ops_of(mail_api.Api, "notify.mail")
     assert all("secret" not in served for served in mail_api.SERVED.values())
+
+
+def test_forget_switches_the_mail_fallback_off_with_the_box(tmp_path, net):
+    """Оставшийся тумблер сверка файлов назвала бы правкой, которую не приняла, — и повторяла бы на каждом старте."""
+    st = _make.mail_stand(tmp_path, net=net, settings={mail_model.FALLBACK.key: True})
+    st.api.put(draft())
+    st.api.forget()
+    assert (mail_model.FALLBACK.key, False) in st.conf.puts

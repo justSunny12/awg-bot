@@ -25,6 +25,7 @@ import imaplib
 import logging
 import smtplib
 import ssl
+from email.errors import HeaderParseError
 from email.header import decode_header
 from email.message import EmailMessage
 from typing import Any, Final, Protocol, Sequence
@@ -80,6 +81,8 @@ def _said(e: BaseException) -> str:
 def _why(e: BaseException) -> CheckWhy:
     """Код причины: имя или пароль не приняты — `login`; TLS — `tls`; до сервера не дойти —
     `unreachable`; сервер отказал иначе — `refused`."""
+    if isinstance(e, imaplib.IMAP4.abort):                # обрыв соединения — тоже `IMAP4.error`, но не отказ входа
+        return "unreachable"
     if isinstance(e, (imaplib.IMAP4.error, smtplib.SMTPAuthenticationError)):
         return "login"
     if isinstance(e, ssl.SSLError):
@@ -130,13 +133,35 @@ def _logout(conn: imaplib.IMAP4) -> None:
 
 
 def _subject(raw: str) -> str:
-    """Тема с учётом MIME-кодирования заголовка."""
+    """Тема с учётом MIME-кодирования заголовка. Кодировку называет отправитель: незнакомая — как UTF-8, а заголовок,
+    который не разобрать, — сырым текстом: письмо с такой темой не должно останавливать обход ящика."""
     if not raw:
         return ""
+    try:
+        chunks = decode_header(raw)
+    except (ValueError, HeaderParseError):
+        return raw.strip()
     parts: list[str] = []
-    for chunk, enc in decode_header(raw):
-        parts.append(chunk.decode(enc or "utf-8", errors="replace") if isinstance(chunk, bytes) else chunk)
+    for chunk, enc in chunks:
+        if not isinstance(chunk, bytes):
+            parts.append(chunk)
+            continue
+        try:
+            parts.append(chunk.decode(enc or "utf-8", errors="replace"))
+        except (LookupError, ValueError):
+            parts.append(chunk.decode("utf-8", errors="replace"))
     return "".join(parts).strip()
+
+
+def _letter(head: bytes) -> tuple[str, str]:
+    """(тема, отправитель) письма по заголовку; не разобрать — пусто: письмо чужое, его код всё равно не наш."""
+    try:
+        hdr = email.message_from_bytes(head)
+        return (_subject(str(hdr.get("Subject", "")))[:SUBJECT_MAX],
+                email.utils.parseaddr(str(hdr.get("From", "")))[1][:SENDER_MAX])
+    except Exception as e:                               # noqa: BLE001 — разбор чужого ввода стандартной библиотекой
+        log.info("письмо ящика не разобрано: %s", type(e).__name__)
+        return "", ""
 
 
 class Smtp:
@@ -186,7 +211,10 @@ class Smtp:
                 if len(out) >= limit:
                     break
                 try:
-                    typ, _ = conn.select(folder)
+                    # имя с пробелом imaplib сам в кавычки не берёт
+                    typ, _ = conn.select(f'"{folder}"' if " " in folder else folder)
+                except imaplib.IMAP4.abort:
+                    raise                                # соединения больше нет — это не «папки нет»
                 except imaplib.IMAP4.error:
                     continue                             # папки нет — пропускаем
                 if typ == "OK":
@@ -213,11 +241,8 @@ def _scan(conn: imaplib.IMAP4, limit: int, out: list[tuple[str, str]]) -> None:
         head: Any = fetched[0] if typ == "OK" and fetched else None
         if not isinstance(head, tuple) or len(head) < 2 or not isinstance(head[1], bytes):
             continue
-        hdr = email.message_from_bytes(head[1])
-        subject = _subject(str(hdr.get("Subject", "")))[:SUBJECT_MAX]
-        sender = email.utils.parseaddr(str(hdr.get("From", "")))[1][:SENDER_MAX]
         # в выдачу — до отметки: сервер мог отметку применить, а ответ не прислать в срок
-        out.append((subject, sender))
+        out.append(_letter(head[1]))
         conn.store(num, "+FLAGS", "\\Seen")              # обработано в любом случае
 
 

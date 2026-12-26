@@ -142,7 +142,8 @@ class Watch(BaseRequestMiddleware):
             if not _html(method):
                 return
             cap = isinstance(method, _CAP)
-            html = _body(method)
+            # в базу — без текста с командой подключения шлюза: в ней ключ линка, а файл базы уезжает в снимок данных
+            html = "" if scan.secret(_body(method)) else _body(method)
             keys = scan.keys(html)
             if isinstance(method, _SENDS) and not keys and not rich.pressable(html) and not scan.has_hide(kb):
                 return                                           # причин нет — база не трогается

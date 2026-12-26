@@ -19,7 +19,7 @@ import os
 import secrets
 import threading
 from pathlib import Path
-from typing import Final, Sequence
+from typing import Any, Final, Sequence
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
@@ -30,6 +30,7 @@ from awgbot.agent.notify.mail.model import (FALLBACK, IMAP_HOST, IMAP_PORT, NO_B
                                             Body, Box, CheckMark, Checked, Draft, FilePath, Letter, LetterKind,
                                             Provider, ResumeWhere, Subject)
 from awgbot.agent.notify.mail.store import Store
+from awgbot.agent.settings.model import Setting
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Port, SysText, sys_text
 
@@ -108,9 +109,13 @@ class Mail:
         with self._store.tx(immediate=True):
             was = bool(self._store.login() or self._store.password())
             self._store.forget()
-        for decl in (IMAP_HOST, SMTP_HOST):
+        # аварии на e-mail без ящика не живут: сверка файлов назвала бы оставшийся тумблер непринятой правкой
+        blank: tuple[tuple[Setting[Any], object], ...] = ((FALLBACK, False), (IMAP_HOST, ""), (SMTP_HOST, ""))
+        for decl, value in blank:
+            if decl is FALLBACK and not self._conf.get(FALLBACK):
+                continue
             try:
-                self._conf.put(decl, "")
+                self._conf.put(decl, value)
             except OSError:
                 pass                                     # не записалось — не беда: без логина ящика нет
         return was

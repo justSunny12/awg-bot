@@ -115,3 +115,40 @@ def test_a_lazy_transaction_rolls_back_on_failure(tmp_path, fail):
     finally:
         d.close()
 
+
+
+def test_a_refused_commit_does_not_leave_the_base_in_a_transaction(tmp_path):
+    """Место на диске кончилось на коммите: следующая запись идёт, как только место появилось, а не после перезапуска."""
+    d = open_store(tmp_path)
+    try:
+        real = d._con
+
+        class Cur:
+            def __init__(self, cur):
+                self._cur, self.connection = cur, real
+
+            def execute(self, sql, *a):
+                if sql == "COMMIT":
+                    raise sqlite3.OperationalError("database or disk is full")
+                return self._cur.execute(sql, *a)
+
+        class Con:
+            def cursor(self):
+                return Cur(real.cursor())
+        d._con = Con()
+        with pytest.raises(sqlite3.OperationalError):
+            meta.set_zone(d, "UTC+3")
+        d._con = real
+        meta.set_zone(d, "UTC+5")
+        assert meta.zone(d) == "UTC+5"
+    finally:
+        d.close()
+
+
+def test_what_is_taken_out_of_the_base_does_not_stay_in_its_file(tmp_path):
+    d = open_store(tmp_path)
+    try:
+        with d.read() as cur:
+            assert cur.execute("PRAGMA secure_delete").fetchone()[0] == 1
+    finally:
+        d.close()

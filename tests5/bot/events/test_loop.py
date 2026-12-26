@@ -314,3 +314,21 @@ async def test_the_end_of_a_gateway_join_looks_again_whether_there_are_gateways(
         r.start()
         await until(lambda: len(r.queue.acks) == 2)
         assert r.relooked == 1
+
+
+async def test_a_row_behind_the_one_the_network_refused_is_named_once(sockdir, tmp_path):
+    """Срочной строке агент пишет письмо по этому слову: за головной строкой чата она ждала бы его 15 минут."""
+    async with Rig(sockdir, tmp_path, _tg(net(connect=True))) as r:
+        r.queue.put(line(1), line(2))
+        r.start()
+        await until(lambda: len([a for a in r.queue.acks if a[0] == (1,)]) >= 3)
+        assert [a for a in r.queue.acks if a[0] == (2,)] == [((2,), "failed_network")]
+        assert r.queue.acks.index(((2,), "failed_network")) == 1, "второй строке отказ назван не в первом круге"
+
+
+async def test_a_pause_of_429_is_not_an_absent_network_for_the_rest(sockdir, tmp_path):
+    async with Rig(sockdir, tmp_path, _tg(retry(120))) as r:
+        r.queue.put(line(1), line(2))
+        r.start()
+        await until(lambda: len(r.queue.acks) >= 2)
+        assert not [a for a in r.queue.acks if a[0] == (2,)]

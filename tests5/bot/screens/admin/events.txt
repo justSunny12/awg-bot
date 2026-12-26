@@ -156,7 +156,6 @@
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 Профили | m:clients] [⚙️ | set:root:open::]
-- delete #2
 
 ### adm.ev.restore_failed — копия из чата не восстановлена — ничего не изменилось
 > call итог восстановления

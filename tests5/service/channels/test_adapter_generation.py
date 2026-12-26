@@ -161,3 +161,17 @@ def test_the_hello_does_not_take_the_token_change_lock(tmp_path):
     t.join(10)
     assert done and done[0].number == BOT_ID, "смена токена с ожиданием не получила слова бота"
     assert [c["accepted"] for c in h.calls_of("unit.adapter_settle")] == [True]
+
+
+def test_the_server_tick_does_not_ask_while_the_token_is_being_changed(tmp_path):
+    """Прежний процесс бота ещё на связи и отвечает «токен не принят» — это не итог нового токена."""
+    ui = bot(info(BOT_ID))
+    st = _make.stand_tg(tmp_path, ui=ui)
+    st.api.adapter_up()
+    asked = len(ui.calls_of("identity"))
+    adapter = st.api._adapters
+    with adapter._put_lock:
+        adapter.ask()
+    assert len(ui.calls_of("identity")) == asked
+    adapter.ask()
+    assert len(ui.calls_of("identity")) == asked + 1

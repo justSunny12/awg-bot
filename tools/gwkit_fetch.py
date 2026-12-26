@@ -48,7 +48,7 @@ class Response(Protocol):
     @property
     def status(self) -> int: ...
     def getheader(self, name: str) -> str | None: ...
-    def read(self, amt: int | None = None) -> bytes: ...
+    def read1(self, amt: int, /) -> bytes: ...
 
 
 class Conn(Protocol):
@@ -112,8 +112,10 @@ def _body(resp: Response, clock: Clock) -> bytes:
     got = bytearray()
     since, mark = clock(), 0
     while True:
-        chunk = resp.read(CHUNK)
+        chunk = resp.read1(CHUNK)                     # что пришло: `read` ждал бы весь кусок, и сторож скорости с ним
         if not chunk:
+            if getattr(resp, "length", None):
+                raise _Again("соединение оборвалось посреди файла")
             return bytes(got)
         got += chunk
         if len(got) > SIZE_MAX:

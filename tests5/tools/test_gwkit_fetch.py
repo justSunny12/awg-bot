@@ -29,7 +29,7 @@ class Resp:
     def getheader(self, name: str) -> str | None:
         return self._loc if name == "Location" else None
 
-    def read(self, amt: int | None = None) -> bytes:
+    def read1(self, amt: int = -1) -> bytes:
         if self._stall:
             raise socket.timeout("timed out")
         out, self._body = self._body[:amt], self._body[amt:]
@@ -177,3 +177,23 @@ def test_a_trickling_download_is_cut_by_the_speed_floor(monkeypatch):
     with pytest.raises(net.FetchError):
         net.fetch(URL, connect=plan.connect, sleep=plan.sleeps.append, clock=lambda: float(next(ticks)))
     assert len(plan.sleeps) == net.TRIES - 1, "медленная отдача — сбой, который повторяют"
+
+
+class Trickle(Resp):
+    """Отдача по байту раз в `step` секунд; `length` — сколько тела не дошло (как у `HTTPResponse`)."""
+
+    def __init__(self, body: bytes, clock: list[float], step: float, length: int = 0) -> None:
+        super().__init__(200, body)
+        self._clock, self._step, self.length = clock, step, length
+
+    def read1(self, amt: int = -1) -> bytes:
+        self._clock[0] += self._step
+        return super().read1(1)
+
+
+@pytest.mark.parametrize("bad", [lambda c: Trickle(b"D" * 64, c, net.SPEED_S / 2), lambda c: Trickle(b"DUM", c, 0.0, 2)],
+                         ids=["trickle", "cut"])
+def test_a_trickle_and_a_cut_file_are_retried(bad):
+    clock = [0.0]
+    plan = Plan(bad(clock), Resp(200, b"DUMMY"))
+    assert net.fetch(URL, connect=plan.connect, sleep=plan.sleeps.append, clock=lambda: clock[0]) == b"DUMMY"

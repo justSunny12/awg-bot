@@ -351,3 +351,15 @@ async def test_a_rich_edit_moves_the_record_to_the_new_body(rig):
     assert (rig.rec(mid).html, rig.rec(mid).keys) == (body, (k2,)) and rig.row(k1) == (0, "")
     await rig.run(rich.edit(rig.bot, CHAT, mid, blocks.para("a"), MENU))
     assert rig.rec(mid) is None and rig.row(k2) == (0, "")
+
+
+async def test_the_command_that_connects_a_gateway_never_reaches_the_base(rig):
+    """В команде — закрытый ключ линка: ни в записи, ни в байтах файла базы (он уезжает в снимок данных обновления)."""
+    secret = "AWGJ1.DUMMYDUMMYDUMMY"
+    text = f'<pre>curl … --join {secret}</pre><tg-button type="callback_data" data="x">Отмена</tg-button>'
+    mid = await rig.send_rich(text, None)
+    await rig.run(rich.edit(rig.bot, CHAT, mid, text + "<p>строка хода</p>", None))
+    rec = rig.rec(mid)
+    assert rec is None or secret not in rec.html
+    files = [p for p in rig.db.path.parent.iterdir() if p.is_file()]
+    assert files and not [p.name for p in files if secret.encode() in p.read_bytes()]

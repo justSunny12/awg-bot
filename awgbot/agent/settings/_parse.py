@@ -18,7 +18,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
-from typing import Final, Literal
+from typing import Final, Literal, TypeVar
 
 from awgbot.agent.settings.model import (ADDRESS, CHOICE, EMPTY, FORMAT, HOST, IP_TYPO, KEY, LONG, NOT_TOGGLE, RANGE,
                                          FlawWhy, Key, Kind, Limits, Setting, Value)
@@ -146,9 +146,20 @@ def _str(limits: Limits, text: str) -> str:
     return text
 
 
+V = TypeVar("V")
+
+
+def _custom(limits: Limits, held: V) -> V:
+    """Вид `custom`: разбирает проверка владельца, но ряд объявления сверяется и у него (регистр и пробелы по краям —
+    дело владельца)."""
+    if limits.choices and str(held).strip().lower() not in {str(c).lower() for c in limits.choices}:
+        raise Bad(CHOICE, choices=[str(c) for c in limits.choices])
+    return held
+
+
 def parse(decl: Setting[object], text: str) -> object:
     """Слово записи → значение файла по объявлению; не прошло — `Bad`. Вид `custom` — слово как
-    есть: его разбирает проверка владельца."""
+    есть, только в ряду объявления: его разбирает проверка владельца."""
     kind = decl.limits.kind
     if kind == "bool":
         return parse_bool(text)
@@ -168,7 +179,7 @@ def parse(decl: Setting[object], text: str) -> object:
         if not isinstance(got, list if kind == "list" else dict):
             raise Bad(FORMAT)
         return got
-    return text
+    return _custom(decl.limits, text)
 
 
 def shaped(decl: Setting[object], text: str) -> None:
@@ -262,7 +273,7 @@ def from_file(decl: Setting[object], held: object) -> object:
         if not isinstance(held, dict):
             raise Bad(FORMAT)
         return held
-    return held
+    return _custom(limits, held)
 
 
 def word_of(held: object) -> str:
