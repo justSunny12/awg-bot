@@ -1,11 +1,3 @@
-### adm.ev.fleet.tick — такт хода: ступень сервера — живое сообщение «обновляется»
-> call такт набора
-= edit #1
-⏳ <b>Обновление до v1.3.0</b>
-🟡 Сервер AWG — обновляется
-🟡 «<a href="https://t.me/test_bot?start=gw-1-n">NASPi</a>» — ждёт очереди
-🟡 «<a href="https://t.me/test_bot?start=gw-2-n">Pi4</a>» (офис) — не на связи с 12.09: обновится, когда выйдет на связь
-
 ### adm.ev.gw_installed — A146: шлюз настроен
 > call bundle_installed
 + send #2

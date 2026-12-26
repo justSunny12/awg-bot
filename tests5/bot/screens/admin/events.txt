@@ -198,3 +198,13 @@
 🔴 Профиль <a href="https://t.me/test_bot?start=cl-4-n">Боря</a>: подписка истекла — доступ приостановлен
   [⏱ Продлить | nt:extend:4]
   [Скрыть | hd]
+
+### adm.ev.fleet.tick — такт хода: ступень сервера — живое сообщение «обновляется»
+> call такт набора
+= edit #2
+<p>⏳ <b>Обновление до v1.3.0</b></p>
+<table compact striped>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">✅ v1.3.0</td></tr>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">🟡 не на связи с 15.09 12:00, обновится позже</td></tr>
+<tr><td>🖥 Сервер AWG</td><td align="right">🟡 обновляется</td></tr>
+</table>
