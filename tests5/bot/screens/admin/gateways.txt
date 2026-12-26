@@ -2052,3 +2052,244 @@
 <p>Конфигурация актуальна — расхождений сейчас нет</p>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 - delete #3
+
+### adm.gw.lan_ask — включить VPN за шлюзом? — свой резолвер не задан
+> press gws:lan_ask:1:on
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
+<table compact striped>
+<tr><td>Режим</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="gws:lan_ask:1:on">включить</tg-button></td></tr>
+<tr><td>Свои домены</td><td align="right">нет</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="gws:own_vpn:1:">➕ 🌍 В туннель</tg-button><tg-button type="callback_data" data="gws:own_ru:1:">➕ 🇷🇺 Напрямую</tg-button></tg-button-row>
+<details><summary>🔎 Подробности</summary>
+<table compact striped>
+<tr><td>В туннеле</td><td align="right"><code>10.240.88.0/24</code></td></tr>
+<tr><td>🗂 SMB</td><td align="right">обновляю…</td></tr>
+</table>
+</details>
+<blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».</blockquote>
+<hr>
+<p>🔀 <b>Включить VPN за шлюзом NASPi?</b></p>
+<p>Роутер отдаёт шлюзу весь трафик локальной сети: заблокированное уйдёт в туннель, остальное — напрямую. VPN на устройствах этой сети станет не нужен.<br>Роутер настроишь сам — покажу, что именно.<br>⚠️ Шлюз станет точкой отказа: упадёт — локальная сеть без интернета, резерв не поможет</p>
+<p>⚠️ Свой резолвер не задан: шлюз пойдёт на <code>1.1.1.1</code> через туннель, без защиты от DoH — лучше задать свой в «<tg-button type="callback_data" style="link" data="set:dns:open::">⚙️ Настройки</tg-button>»</p>
+<tg-button-row><tg-button type="callback_data" data="gws:lan_yes:1:on">✅ Включить</tg-button><tg-button type="callback_data" data="x:gw_vpn:1">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.gw.lan_ask.off — выключить VPN за шлюзом?
+> press gws:lan_ask:1:off
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
+<table compact striped>
+<tr><td>Режим</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="gws:lan_ask:1:off">выключить</tg-button></td></tr>
+<tr><td>Состояние</td><td align="right">🟡 не проверено</td></tr>
+<tr><td>🛜 Роутер</td><td align="right">команды · <tg-button type="callback_data" style="link" data="gws:router:1:">открыть</tg-button></td></tr>
+<tr><td>📋 Общие списки</td><td align="right">120 доменов, 40 подсетей · <tg-time unix="1768467600" format="r">15.01 14:00</tg-time></td></tr>
+<tr><td>Свои домены</td><td align="right">нет</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="gws:own_vpn:1:">➕ 🌍 В туннель</tg-button><tg-button type="callback_data" data="gws:own_ru:1:">➕ 🇷🇺 Напрямую</tg-button></tg-button-row>
+<details><summary>🔎 Подробности</summary>
+<table compact striped>
+<tr><td>Интерфейс</td><td align="right"><code>eth0</code> · <code>192.0.2.20</code></td></tr>
+<tr><td>С роутера</td><td align="right">0 пакетов</td></tr>
+<tr><td>В туннеле</td><td align="right"><code>10.240.88.0/24</code></td></tr>
+<tr><td>DNS</td><td align="right">не узнать через <code>awgup</code></td></tr>
+<tr><td>🗂 SMB</td><td align="right">обновляю…</td></tr>
+</table>
+</details>
+<blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».<br>Свои списки общие для всех шлюзов: правка уходит остальным сразу, а кто не на связи — при подключении</blockquote>
+<hr>
+<p>🔀 <b>Выключить VPN за шлюзом NASPi?</b></p>
+<p>⚠️ Сначала убери на роутере маршрутизацию всего трафика на шлюз — иначе локальная сеть останется без интернета.<br>Свои списки сохранятся</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="gws:lan_yes:1:off">☑️ Выключить</tg-button><tg-button type="callback_data" data="x:gw_vpn:1">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.gw.lan_yes — включён без связи со шлюзом — применит, когда появится; команды с заглушкой
+> press gws:lan_yes:1:on
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Роутер</b></p>
+<table compact striped>
+<tr><td>Локальная сеть</td><td align="right"><code>192.168.88.0/24</code></td></tr>
+<tr><td>Адрес шлюза</td><td align="right">нет связи со шлюзом — в командах <code>АДРЕС_ШЛЮЗА</code></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="gws:router:1:mt">• MikroTik</tg-button><tg-button type="callback_data" data="gws:router:1:ow">OpenWrt</tg-button></tg-button-row>
+<blockquote expandable>весь трафик локальной сети, кроме самого шлюза и трафика внутри сети, — на адрес шлюза (policy-based routing);<br>разрешён асимметричный путь: ответ от шлюза к устройству идёт мимо роутера — правило выше <code>drop invalid</code>;<br>аппаратное ускорение (fasttrack, flow offloading) выключено;<br>DHCP раздаёт адрес шлюза как DNS; у шлюза статический адрес;<br>IPv6 в локальной сети выключен (RA/DHCPv6): резолвер шлюза AAAA не отдаёт, но IPv6-адрес от роутера увёл бы трафик мимо туннеля</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~! VPN за шлюзом включён — шлюз не на связи: применит, когда появится
++ send #2
+<b>MikroTik RouterOS 7</b>
+<pre>/routing table add disabled=no fib name=antiblock
+/ip firewall mangle
+add action=accept chain=prerouting comment=anti-loop src-address=АДРЕС_ШЛЮЗА
+add action=mark-routing chain=prerouting comment=all-LAN-via-gw \
+    new-routing-mark=antiblock passthrough=no src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
+/ip route add dst-address=0.0.0.0/0 gateway=АДРЕС_ШЛЮЗА routing-table=antiblock
+/ip firewall filter
+add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
+/ip dhcp-server network set [find] dns-server=АДРЕС_ШЛЮЗА</pre>
+Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить
+
+### adm.gw.lan_yes.router — включён — шлюз применит сам; сразу «🛜 Настройка роутера»
+> press gws:lan_yes:1:on
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Роутер</b></p>
+<table compact striped>
+<tr><td>Локальная сеть</td><td align="right"><code>192.168.88.0/24</code></td></tr>
+<tr><td>Адрес шлюза</td><td align="right">неизвестен — в командах <code>АДРЕС_ШЛЮЗА</code></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="gws:router:1:mt">• MikroTik</tg-button><tg-button type="callback_data" data="gws:router:1:ow">OpenWrt</tg-button></tg-button-row>
+<blockquote expandable>весь трафик локальной сети, кроме самого шлюза и трафика внутри сети, — на адрес шлюза (policy-based routing);<br>разрешён асимметричный путь: ответ от шлюза к устройству идёт мимо роутера — правило выше <code>drop invalid</code>;<br>аппаратное ускорение (fasttrack, flow offloading) выключено;<br>DHCP раздаёт адрес шлюза как DNS; у шлюза статический адрес;<br>IPv6 в локальной сети выключен (RA/DHCPv6): резолвер шлюза AAAA не отдаёт, но IPv6-адрес от роутера увёл бы трафик мимо туннеля</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ VPN за шлюзом включён — шлюз применит сам
++ send #2
+<b>MikroTik RouterOS 7</b>
+<pre>/routing table add disabled=no fib name=antiblock
+/ip firewall mangle
+add action=accept chain=prerouting comment=anti-loop src-address=АДРЕС_ШЛЮЗА
+add action=mark-routing chain=prerouting comment=all-LAN-via-gw \
+    new-routing-mark=antiblock passthrough=no src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
+/ip route add dst-address=0.0.0.0/0 gateway=АДРЕС_ШЛЮЗА routing-table=antiblock
+/ip firewall filter
+add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
+/ip dhcp-server network set [find] dns-server=АДРЕС_ШЛЮЗА</pre>
+Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить
++ send #3
+⚙️ Сервер AWG прислал конфигурацию шлюза — применено: VPN-транзит
+  [Скрыть | hd]
+
+### adm.gw.lan_yes.off — выключен — шлюз применит сам; экран VPN за шлюзом
+> press gws:lan_yes:1:off
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
+<table compact striped>
+<tr><td>Режим</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="gws:lan_ask:1:on">включить</tg-button></td></tr>
+<tr><td>📋 Общие списки</td><td align="right">120 доменов, 40 подсетей · <tg-time unix="1768467600" format="r">15.01 14:00</tg-time></td></tr>
+<tr><td>Свои домены</td><td align="right">нет</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="gws:own_vpn:1:">➕ 🌍 В туннель</tg-button><tg-button type="callback_data" data="gws:own_ru:1:">➕ 🇷🇺 Напрямую</tg-button></tg-button-row>
+<details><summary>🔎 Подробности</summary>
+<table compact striped>
+<tr><td>Интерфейс</td><td align="right"><code>eth0</code> · <code>192.0.2.20</code></td></tr>
+<tr><td>С роутера</td><td align="right">0 пакетов</td></tr>
+<tr><td>В туннеле</td><td align="right"><code>10.240.88.0/24</code></td></tr>
+<tr><td>DNS</td><td align="right">не узнать через <code>awgup</code></td></tr>
+<tr><td>🗂 SMB</td><td align="right">обновляю…</td></tr>
+</table>
+</details>
+<blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».<br>Свои списки общие для всех шлюзов: правка уходит остальным сразу, а кто не на связи — при подключении</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ VPN за шлюзом выключен — шлюз применит сам
++ send #2
+⚙️ Сервер AWG прислал конфигурацию шлюза — применено: VPN-транзит
+  [Скрыть | hd]
+
+### adm.gw.lan_yes.again — «включить» прежнего экрана при включённом — «Уже включён», вопроса нет
+> press gws:lan_ask:1:on
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
+<table compact striped>
+<tr><td>Режим</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="gws:lan_ask:1:off">выключить</tg-button></td></tr>
+<tr><td>Состояние</td><td align="right">🟡 не проверено</td></tr>
+<tr><td>🛜 Роутер</td><td align="right">команды · <tg-button type="callback_data" style="link" data="gws:router:1:">открыть</tg-button></td></tr>
+<tr><td>📋 Общие списки</td><td align="right">120 доменов, 40 подсетей · <tg-time unix="1768467600" format="r">15.01 14:00</tg-time></td></tr>
+<tr><td>Свои домены</td><td align="right">нет</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="gws:own_vpn:1:">➕ 🌍 В туннель</tg-button><tg-button type="callback_data" data="gws:own_ru:1:">➕ 🇷🇺 Напрямую</tg-button></tg-button-row>
+<details><summary>🔎 Подробности</summary>
+<table compact striped>
+<tr><td>Интерфейс</td><td align="right"><code>eth0</code> · <code>192.0.2.20</code></td></tr>
+<tr><td>С роутера</td><td align="right">0 пакетов</td></tr>
+<tr><td>В туннеле</td><td align="right"><code>10.240.88.0/24</code></td></tr>
+<tr><td>DNS</td><td align="right">не узнать через <code>awgup</code></td></tr>
+<tr><td>🗂 SMB</td><td align="right">обновляю…</td></tr>
+</table>
+</details>
+<blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».<br>Свои списки общие для всех шлюзов: правка уходит остальным сразу, а кто не на связи — при подключении</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ Уже включён
+
+### adm.gw.router — настройка роутера: MikroTik, шлюз не на связи — адрес заглушкой
+> press gws:router:1:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Роутер</b></p>
+<table compact striped>
+<tr><td>Локальная сеть</td><td align="right"><code>192.168.88.0/24</code></td></tr>
+<tr><td>Адрес шлюза</td><td align="right">нет связи со шлюзом — в командах <code>АДРЕС_ШЛЮЗА</code></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="gws:router:1:mt">• MikroTik</tg-button><tg-button type="callback_data" data="gws:router:1:ow">OpenWrt</tg-button></tg-button-row>
+<blockquote expandable>весь трафик локальной сети, кроме самого шлюза и трафика внутри сети, — на адрес шлюза (policy-based routing);<br>разрешён асимметричный путь: ответ от шлюза к устройству идёт мимо роутера — правило выше <code>drop invalid</code>;<br>аппаратное ускорение (fasttrack, flow offloading) выключено;<br>DHCP раздаёт адрес шлюза как DNS; у шлюза статический адрес;<br>IPv6 в локальной сети выключен (RA/DHCPv6): резолвер шлюза AAAA не отдаёт, но IPv6-адрес от роутера увёл бы трафик мимо туннеля</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
++ send #2
+<b>MikroTik RouterOS 7</b>
+<pre>/routing table add disabled=no fib name=antiblock
+/ip firewall mangle
+add action=accept chain=prerouting comment=anti-loop src-address=АДРЕС_ШЛЮЗА
+add action=mark-routing chain=prerouting comment=all-LAN-via-gw \
+    new-routing-mark=antiblock passthrough=no src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
+/ip route add dst-address=0.0.0.0/0 gateway=АДРЕС_ШЛЮЗА routing-table=antiblock
+/ip firewall filter
+add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
+/ip dhcp-server network set [find] dns-server=АДРЕС_ШЛЮЗА</pre>
+Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить
+~ (пустой ответ)
+
+### adm.gw.router.ow — настройка роутера: OpenWrt
+> press gws:router:1:ow
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Роутер</b></p>
+<table compact striped>
+<tr><td>Локальная сеть</td><td align="right"><code>192.168.88.0/24</code></td></tr>
+<tr><td>Адрес шлюза</td><td align="right"><code>192.0.2.20</code></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="gws:router:1:mt.192.0.2.20">MikroTik</tg-button><tg-button type="callback_data" data="gws:router:1:ow.192.0.2.20">• OpenWrt</tg-button></tg-button-row>
+<blockquote expandable>весь трафик локальной сети, кроме самого шлюза и трафика внутри сети, — на адрес шлюза (policy-based routing);<br>разрешён асимметричный путь: ответ от шлюза к устройству идёт мимо роутера — правило выше <code>drop invalid</code>;<br>аппаратное ускорение (fasttrack, flow offloading) выключено;<br>DHCP раздаёт адрес шлюза как DNS; у шлюза статический адрес;<br>IPv6 в локальной сети выключен (RA/DHCPv6): резолвер шлюза AAAA не отдаёт, но IPv6-адрес от роутера увёл бы трафик мимо туннеля</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
++ send #2
+<b>OpenWrt</b>
+<pre>echo '200 vpn' &gt;&gt; /etc/iproute2/rt_tables
+ip route add default via 192.0.2.20 table vpn
+ip rule add from 192.0.2.20 priority 100 lookup main
+ip rule add from 192.168.88.0/24 to 192.168.88.0/24 priority 110 lookup main
+ip rule add from 192.168.88.0/24 priority 120 lookup vpn
+iptables -I FORWARD 1 -s 192.168.88.0/24 ! -d 192.168.88.0/24 -j ACCEPT
+uci set firewall.@defaults[0].flow_offloading_hw='0'
+uci set firewall.@defaults[0].flow_offloading='0'
+uci add_list dhcp.lan.dhcp_option='6,192.0.2.20'
+uci commit</pre>
+Порядок важен: сначала исключается сам шлюз, затем трафик внутри сети, потом всё остальное уходит на шлюз. Чтобы правила пережили перезагрузку: <code>ip rule</code>/<code>ip route</code> — в <code>/etc/rc.local</code>, <code>iptables</code> — в <code>/etc/firewall.user</code>
+~ (пустой ответ)
+
+### adm.gw.router.addr — настройка роутера: MikroTik с адресом шлюза
+> press gws:router:1:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Роутер</b></p>
+<table compact striped>
+<tr><td>Локальная сеть</td><td align="right"><code>192.168.88.0/24</code></td></tr>
+<tr><td>Адрес шлюза</td><td align="right"><code>192.0.2.20</code></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="gws:router:1:mt.192.0.2.20">• MikroTik</tg-button><tg-button type="callback_data" data="gws:router:1:ow.192.0.2.20">OpenWrt</tg-button></tg-button-row>
+<blockquote expandable>весь трафик локальной сети, кроме самого шлюза и трафика внутри сети, — на адрес шлюза (policy-based routing);<br>разрешён асимметричный путь: ответ от шлюза к устройству идёт мимо роутера — правило выше <code>drop invalid</code>;<br>аппаратное ускорение (fasttrack, flow offloading) выключено;<br>DHCP раздаёт адрес шлюза как DNS; у шлюза статический адрес;<br>IPv6 в локальной сети выключен (RA/DHCPv6): резолвер шлюза AAAA не отдаёт, но IPv6-адрес от роутера увёл бы трафик мимо туннеля</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
++ send #2
+<b>MikroTik RouterOS 7</b>
+<pre>/routing table add disabled=no fib name=antiblock
+/ip firewall mangle
+add action=accept chain=prerouting comment=anti-loop src-address=192.0.2.20
+add action=mark-routing chain=prerouting comment=all-LAN-via-gw \
+    new-routing-mark=antiblock passthrough=no src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
+/ip route add dst-address=0.0.0.0/0 gateway=192.0.2.20 routing-table=antiblock
+/ip firewall filter
+add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
+/ip dhcp-server network set [find] dns-server=192.0.2.20</pre>
+Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить
+~ (пустой ответ)
+
+### adm.gw.tunnel — адреса в туннеле, какими их знает шлюз
+> press gws:tunnel:1:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>В туннеле</b> · 1</p>
+<table compact striped>
+<tr><td><code>10.240.88.0/24</code></td></tr>
+</table>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ (пустой ответ)

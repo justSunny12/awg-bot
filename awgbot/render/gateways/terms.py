@@ -33,6 +33,8 @@ SMB: Final = "🗂 SMB"
 # показания шлюза спрашиваются в момент показа; связи нет — так и сказано, а не «всё хорошо»
 NO_LINK: Final = "нет связи со шлюзом"
 OTHER_LINE: Final = f"⚠️ {chat.GATEWAY_LINE}"   # шлюз другой линии выпусков: экран говорит только это, действий нет
+# VPN за шлюзом без подсетей некуда пускать: и «включить» экрана, и отказ включения
+NETS_FIRST: Final = "Сначала задай подсети в настройках шлюза"
 NOT_ADDED: Final = "Не добавлено:"
 NOT_TAKEN: Final = "Не принято:"
 SHOWN: Final = 5                            # не принятого поимённо; прочее — дверью в список
@@ -77,7 +79,7 @@ def rejected(rows: Sequence[str], more: str) -> str:
     return rich.para(*lines)
 
 
-__all__ = ["ACTIVE", "CHECKING", "EDIT", "HEALTH", "HERE", "LISTS", "NETS", "NEVER", "NOT_ADDED", "NOT_TAKEN", "NO_LINK",
-           "OPEN", "OTHER_LINE", "REFRESH", "REMOVE", "REPAIR", "REPLACE", "ROUTER", "SETUP", "SETUP_STEP", "SET_UP", "SHOWN", "SMB", "SSH",
-           "STANDBY", "SWITCH", "TURN_OFF", "TURN_ON", "VPN", "name", "ping", "rejected", "rest", "silent",
-           "step"]
+__all__ = ["ACTIVE", "CHECKING", "EDIT", "HEALTH", "HERE", "LISTS", "NETS", "NETS_FIRST", "NEVER", "NOT_ADDED",
+           "NOT_TAKEN", "NO_LINK", "OPEN", "OTHER_LINE", "REFRESH", "REMOVE", "REPAIR", "REPLACE", "ROUTER", "SETUP",
+           "SETUP_STEP", "SET_UP", "SHOWN", "SMB", "SSH", "STANDBY", "SWITCH", "TURN_OFF", "TURN_ON", "VPN", "name",
+           "ping", "rejected", "rest", "silent", "step"]

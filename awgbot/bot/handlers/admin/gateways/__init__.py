@@ -30,8 +30,11 @@ from awgbot.bot.handlers.admin.gateways import (
     params,
     peers,
     provision,
+    router,
     setup,
     switch,
+    transit,
+    tunnel,
     users,
     vpn,
 )
@@ -39,9 +42,10 @@ from awgbot.bot.middleware import ADMIN
 
 
 def make_router() -> Router:
-    router = Router(name="admin.gateways")
-    router.message.filter(RoleFilter(ADMIN))
-    router.callback_query.filter(RoleFilter(ADMIN))
+    # не `router`: так зовётся модуль экрана «Настройка роутера» из перечня ниже
+    node = Router(name="admin.gateways")
+    node.message.filter(RoleFilter(ADMIN))
+    node.callback_query.filter(RoleFilter(ADMIN))
     for part in (
             access,
             card,
@@ -56,13 +60,16 @@ def make_router() -> Router:
             params,
             peers,
             provision,
+            router,
             setup,
             switch,
+            transit,
+            tunnel,
             users,
             vpn,
     ):
-        router.include_router(part.make_router())
-    return router
+        node.include_router(part.make_router())
+    return node
 
 
 __all__ = ["make_router"]

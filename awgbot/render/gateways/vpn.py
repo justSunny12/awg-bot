@@ -9,14 +9,13 @@ from collections.abc import Iterable, Sequence
 from typing import Final, Mapping
 
 from awgbot.render.gateways import checks
-from awgbot.render.gateways.terms import NEVER, SMB, TURN_OFF, TURN_ON
+from awgbot.render.gateways.terms import NETS_FIRST, NEVER, SMB, TURN_OFF, TURN_ON
 from awgbot.render.textfmt.base import _e, num
 from awgbot.render.units import plural_ru
 
 MODE: Final = "Режим"
 ON: Final = "✅ вкл"
 OFF: Final = "☑️ выкл"
-NETS_FIRST: Final = "Сначала задай подсети в настройках шлюза"
 
 STATE: Final = "Состояние"
 WORKS: Final = "🟢 работает"
