@@ -369,6 +369,31 @@ def test_without_a_standing_uplink_its_only_copy_is_left(scripts, core_as):
     assert scripts.exists(f"{AWG_DIR}/awg0.conf.before"), "единственная копия аплинка убрана"
 
 
+def test_a_first_uplink_mark_left_by_an_earlier_transaction_is_gone_after_the_next_begin(scripts, core_as):
+    """Отметка «прежнего не было» (`.first`) от прежней транзакции, которую итог не убрал, при стоящем аплинке:
+    начало новой убирает её — иначе отказ проверки конфига и откат агента сняли бы стоящий аплинк целиком (шлюз
+    без связи с ботом)."""
+    from tests5.kit.core.system import AWG_DIR
+    scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
+    scripts.file(f"{AWG_DIR}/awg0.conf", "[Interface]\n# стоящий\n")
+    scripts.file(f"{AWG_DIR}/awg0.conf.first", "")
+    mk.answer(scripts, mk.GW, err="ОШИБКА[conf_rejected]: слова\n", code=1)
+    outcome.assert_ran(core_as("agent").call("link.gw_uplink_begin", conf=mk.conf("uplink"), uplink_if="awg0",
+                                             keys=KEYS, wait=5), "refused", why="conf_rejected")
+    assert not scripts.exists(f"{AWG_DIR}/awg0.conf.first"), "давняя отметка пережила начало новой транзакции"
+    assert scripts.read(f"{AWG_DIR}/awg0.conf") == "[Interface]\n# стоящий\n".encode()
+
+
+def test_without_a_standing_uplink_the_first_uplink_mark_is_left(scripts, core_as):
+    """Конфига аплинка нет — отметка единственная правда о том, что откату снимать: она остаётся."""
+    from tests5.kit.core.system import AWG_DIR
+    scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
+    scripts.file(f"{AWG_DIR}/awg0.conf.first", "")
+    mk.answer(scripts, mk.GW, out="uplink: installed\n")
+    core_as("agent").call("link.gw_uplink_begin", conf=mk.conf("uplink"), uplink_if="awg0", keys=KEYS, wait=5)
+    assert scripts.exists(f"{AWG_DIR}/awg0.conf.first"), "отметка «прежнего не было» убрана без стоящего аплинка"
+
+
 # ── прогоны скрипта при идущей транзакции аплинка ───────────────────────────
 def _begun(scripts, agent):
     """Транзакция аплинка начата: замок обвязки у службы хоста до её итога."""

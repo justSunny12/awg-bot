@@ -400,3 +400,22 @@ def test_doh_lists_are_the_same_in_the_resolver_and_the_gateway():
         lists[name] = sorted(set(_re.findall(r"^address=/([^/]+)/$", text, _re.M)))
     assert lists["awg-resolver-setup.sh"] == lists["routing-gw-setup.sh"] and lists["awg-resolver-setup.sh"], lists
     assert lists["routing-host-setup.sh"] == [], "у обвязки сервера снова свой список DoH — второй владелец защит"
+
+
+@pytest.mark.parametrize("how", ["bare", "dot-slash", "full"])
+def test_the_port_part_is_found_however_the_script_is_named_from_its_directory(tmp_path, how):
+    """Часть `lib/dnsport.sh` ищется рядом с самим скриптом, а не по `$0`: запуск голым именем из каталога поставки
+    (`bash awg-resolver-setup.sh …` в терминале) падал на подключении части, не дойдя ни до одного режима."""
+    import shutil
+    home = tmp_path / "install"
+    (home / "lib").mkdir(parents=True)
+    shutil.copy(SCRIPT, home / S)
+    shutil.copy(ROOT / "install" / "lib" / "dnsport.sh", home / "lib" / "dnsport.sh")
+    name = {"bare": S, "dot-slash": f"./{S}", "full": str(home / S)}[how]
+    r = subprocess.run(["bash", name, "--help"], cwd=home, capture_output=True, text=True, timeout=20,
+                       env={"PATH": "/usr/bin:/bin"})
+    assert r.returncode == 0 and r.stderr == "", (r.returncode, r.stderr)
+    assert f"\n# {S} " in r.stdout, r.stdout[:200]
+    r = subprocess.run(["bash", name, "nonsense"], cwd=home, capture_output=True, text=True, timeout=20,
+                       env={"PATH": "/usr/bin:/bin"})
+    assert r.returncode == 2 and "[resolver:ОШИБКА[usage]]" in r.stderr, (r.returncode, r.stderr)

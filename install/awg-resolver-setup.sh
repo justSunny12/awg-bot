@@ -126,7 +126,7 @@ would() { printf '  would: %s\n' "$*"; }
 # месте вызова, строку плана там пишет would.
 run()  { if [[ "$PLAN" -eq 1 ]]; then would "$@"; else "$@"; fi; }
 # shellcheck source=install/lib/dnsport.sh
-. "${0%/*}/lib/dnsport.sh"
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/dnsport.sh"
 # Снос системной службы — только вместе с удачей своего экземпляра: выход после сноса мимо undo (отказ программы
 # под set -e, срез по сроку) возвращает и службу, и свои прежние файлы.
 on_exit() { [[ "$SYS_OFF" -eq 1 ]] || return 0; undo 1; }

@@ -320,6 +320,9 @@ while [[ "${1:-}" == --* ]]; do
     esac
 done
 
+# опечатка в роли — отказ здесь, а не после сноса: проверки ниже сравнивают роль со словом gateway
+case "$ROLE" in server|gateway) ;; *) die "--role: server или gateway (а не «$ROLE») — ничего не изменено" ;; esac
+
 PASS_ARGS=()                   # ORIG_ARGS без токена: его несёт AWG_JOIN_TOKEN
 for __a in ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}; do
     [[ -n "$JOIN_TOKEN" && "$__a" == "$JOIN_TOKEN" ]] || PASS_ARGS+=("$__a")
@@ -418,6 +421,14 @@ fi
 # Первая строка вывода — не конвейером в head: под pipefail head, вышедший на первой строке,
 # роняет писателя SIGPIPE (141), и конвейер «падает», когда строк больше одной
 ver_of() { local v; v="$(sed -nE 's/^__version__ *= *"([^"]+)".*/\1/p' "$1" 2>/dev/null)" || return; [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"; }
+old_line_db() {   # old_line_db ФАЙЛ — 0: база прежней линии (до 5.0): номера схемы нет (у 5.x он с первого запуска), а таблицы уже созданы
+    # Номер — в заголовке файла SQLite (байты 60–63, старший первым): ни Python, ни sqlite3 до установки может не быть
+    local a b c d
+    [[ -s "$1" ]] || return 1
+    read -r a b c d < <(od -An -tu1 -j60 -N4 "$1" 2>/dev/null) || return 1
+    [[ -n "${d:-}" ]] || return 1
+    (( a + b + c + d == 0 )) && grep -aqE 'CREATE TABLE (IF NOT EXISTS )?"?clients' "$1"
+}
 installed_role() {   # роль прошлой установки (AWG_CORE_ROLE в core.env); файла нет — пусто и строка об этом
     # проверка до конвейера: под pipefail упавший sed молча ронял установщик кодом 2
     local f="$ETC_DIR/core/core.env" r
@@ -754,6 +765,16 @@ if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
             upgrade42_run
         fi
     fi
+elif [[ ! -f "$ETC_DIR/core/core.env" ]]; then
+    # Прежняя линия с неработающим окружением Python (его снесло обновление ОС) — не остаток: уборка стёрла бы
+    # её код, а перенос без него невозможен. То же — её данные без кода: 5.x такую базу не открывает
+    prev_ver="$(ver_of "$INSTALL_DIR/awgbot/__version__.py")" || prev_ver=""
+    if [[ -n "$prev_ver" ]] && ver_lt "$prev_ver" "5.0.0"; then
+        die "здесь стоит awg-bot v$prev_ver, а его окружение Python не работает ($INSTALL_DIR/venv/bin/python): перенос на новую версию опирается на него. Почините прежнюю версию (python3 системы и окружение) и запустите установщик снова — ничего не изменено"
+    fi
+    if old_line_db "$DATA_DIR/bot.db"; then
+        die "в $DATA_DIR лежат данные прежней версии awg-bot (до 5.0), а её кода нет: эта версия их не прочтёт. Верните прежнюю версию и перенесите её этим установщиком, либо уберите $DATA_DIR и $ETC_DIR сами, если данные не нужны, — ничего не изменено"
+    fi
 fi
 if [[ -n "${JOIN_TOKEN:-}" && "$INSTALLED" -eq 1 ]]; then
     # Агент уже стоит — меню нет (повтор той же команды не ставит заново
@@ -762,7 +783,7 @@ if [[ -n "${JOIN_TOKEN:-}" && "$INSTALLED" -eq 1 ]]; then
     inst_role="$(installed_role)"
     [[ "${inst_role:-server}" == "gateway" ]] \
         || die "здесь установлен сервер AWG, а команда подключения — для шлюза"
-    have_ver="$(ver_of "$INSTALL_DIR/awgbot/__version__.py")"
+    have_ver="$(ver_of "$INSTALL_DIR/awgbot/__version__.py")" || have_ver=""
     # Номер идущего сопряжения — у агента (`__join --going`): пусто — сопряжения нет или отказано; агент не
     # ответил — тоже пусто, и вопрос задаётся, как при чужой команде. Его слова об отказе здесь не нужны: вопрос
     # говорит сам за себя. Вход — не труба установщика (её читает bash, а не агент)
@@ -825,9 +846,9 @@ if [[ "$INSTALLED" -eq 1 ]]; then
     # который будет снесён. Так же выбирает wipe_previous.
     inst_role="$(installed_role)"
     inst_role="${inst_role:-server}"
-    have_ver="$(ver_of "$INSTALL_DIR/awgbot/__version__.py")"
+    have_ver="$(ver_of "$INSTALL_DIR/awgbot/__version__.py")" || have_ver=""
     if [[ -n "$SRC_ROOT" ]]; then
-        new_ver="$(ver_of "$SRC_ROOT/awgbot/__version__.py")"
+        new_ver="$(ver_of "$SRC_ROOT/awgbot/__version__.py")" || new_ver=""
     else
         new_ver="$(tar -xzOf "$TGZ" --wildcards '*awgbot/__version__.py' 2>/dev/null \
                    | sed -nE 's/^__version__ *= *"([^"]+)".*/\1/p')"

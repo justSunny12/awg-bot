@@ -107,6 +107,43 @@ def test_without_a_link_subnet_only_the_user_subnet_counts():
     assert _inside(("10.8.1.7", "10.99.99.1"), "10.8.1.0/24 ") == ["10.8.1.7"]
 
 
+
+def _ipv4_list(*words: str) -> list[str]:
+    out = _run(_fn("ipv4_list") + "ipv4_list " + " ".join(f"'{w}'" for w in words) + "\n")
+    assert len(out) <= 1, out
+    return [e.strip() for e in out[0].split(",")] if out else []
+
+
+def _overlaps(entries: list[str]) -> list[tuple[str, str]]:
+    nets = [ipaddress.ip_network(e, strict=False) for e in entries]
+    return [(str(a), str(b)) for i, a in enumerate(nets) for b in nets[i + 1:] if a.overlaps(b)]
+
+
+@pytest.mark.parametrize("words, want", [
+    (("10.8.1.5", "10.8.1.6", "10.8.1.0/28"), ["10.8.1.0/28"]),                 # адреса внутри подсети после неё
+    (("10.8.1.0/28", "10.8.1.5"), ["10.8.1.0/28"]),                             # и перед ней
+    (("10.8.1.0/28", "10.8.1.0/24"), ["10.8.1.0/24"]),                          # подсеть внутри подсети
+    (("10.8.1.0/24", "10.8.1.7/24"), ["10.8.1.0/24"]),                          # та же сеть другим письмом — первая
+    (("10.8.1.2", "10.8.1.2", "10.8.1.3"), ["10.8.1.2", "10.8.1.3"]),           # точные повторы — как прежде
+    (("0.0.0.0/0", "203.0.113.7"), ["0.0.0.0/0"]),
+], ids=["addrs-then-net", "net-then-addr", "net-in-net", "same-net", "dups", "everything"])
+def test_ipv4_list_drops_entries_inside_other_entries(words, want):
+    """Набор с интервалами без auto-merge и пересечением nft не принимает: вся таблица защиты не встала бы, прогон
+    вышел бы до юнита и VPN-транзита, а юнит перезапускался бы каждую минуту."""
+    got = _ipv4_list(*words)
+    assert got == want, got
+    assert _overlaps(got) == [], got
+
+
+def test_ipv4_list_keeps_disjoint_entries_in_their_order_and_drops_what_is_not_ipv4():
+    words = ("203.0.113.9", "10.8.1.0/28", "phone.example.org", "192.168.1.20", "10.8.1.16/28", "2001:db8::1",
+             "198.51.100.0/24", "10.8.1.15", "")
+    assert _ipv4_list(*words) == ["203.0.113.9", "10.8.1.0/28", "192.168.1.20", "10.8.1.16/28", "198.51.100.0/24"]
+
+
+def test_ipv4_list_of_nothing_is_empty():
+    assert _ipv4_list() == [] and _ipv4_list("", "x") == []
+
 # ── таблица целиком ─────────────────────────────────────────────────────────
 def _sets(guard: str) -> dict[str, set[str]]:
     out: dict[str, set[str]] = {}
@@ -198,3 +235,23 @@ def test_the_guard_notices_a_set_dropped_from_the_template():
     cut = re.sub(r"    set lan6 \{\n.*?\n    \}\n", "", text, count=1, flags=re.S)
     assert cut != text
     assert "lan6" not in guard_template_sets(cut)
+
+
+def test_admin_addresses_inside_the_extra_subnet_give_a_table_nft_takes(tmp_path):
+    """ADMIN_IPS — с сервера (адреса устройств администратора), ADMIN_IPS_EXTRA — из настроек шлюза: подсеть туннеля в
+    дополнении и адрес нового устройства администратора внутри неё. Раньше admin4 нёс оба, и nft не принимал таблицу."""
+    import os
+    from pathlib import Path
+    from tests5.kit.shcases.gw import GWE, HC, HOST, IN, UNIT_ENV, link_conf, uplink_conf
+    from tests5.kit.shkit import Case, run_case
+    fw_env = 'ADMIN_IPS_EXTRA="10.8.1.0/28 192.168.1.20"\nSSH_PORT=2222\nSSH_FILTER=1\n'
+    seed = {IN: link_conf(), f"{HC}/awg0.conf": (uplink_conf(), 0o600), f"{GWE}/firewall.env": fw_env}
+    snap = run_case(Case("routing-gw-setup.sh", "admin-overlap", ("--apply", IN),
+                         env={**UNIT_ENV, "ADMIN_IPS": "10.8.1.2 10.8.1.3"}, seed=seed,
+                         links=("awg0", "awglink", "eth0"), rules=HOST), tmp_path / "sh")
+    assert snap["rc"] == 0, snap["stdout"] + snap["stderr"]
+    guard = (Path(os.path.realpath(tmp_path / "sh")) / "fs" / GWE.lstrip("/") / "guard.nft").read_text("utf-8")
+    assert _sets(guard)["admin4"] == {"10.8.1.0/28", "192.168.1.20"}, _sets(guard)["admin4"]
+    table = guard_model(guard)                  # пересечение — отказ подставного ядра, как у nft
+    for src in ("10.8.1.2", "10.8.1.9"):
+        assert verdict(table, Packet(src, 2222, iif="awglink")) == "accept", f"устройство администратора {src} не пущено"

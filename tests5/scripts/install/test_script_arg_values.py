@@ -42,6 +42,33 @@ def test_the_installer_refuses_a_role_without_a_value_in_words():
     assert r.returncode == 0 and "ROLE=gateway" in r.stdout, r.stderr
 
 
+
+def _role_parse(*args: str, env_role: str | None = None) -> subprocess.CompletedProcess:
+    """Разбор ключей установщика и всё, что идёт за ним до первого шага: отказ после конца разбора уже поздно —
+    дальше роль сравнивают только со словом gateway, и опечатка шла по ветке сервера."""
+    frag = INSTALLER[INSTALLER.index('ROLE="${AWG_BOT_ROLE:-server}"'):INSTALLER.index("PASS_ARGS=()")]
+    prog = "set -euo pipefail\n" + _DIE + 'JOIN_TOKEN=""; ASSUME_YES=0\n' + frag + 'echo "ROLE=$ROLE"\n'
+    env = {"PATH": "/usr/bin:/bin", **({"AWG_BOT_ROLE": env_role} if env_role is not None else {})}
+    return subprocess.run(["bash", "-c", prog, "t", *args], capture_output=True, text=True, timeout=20, env=env)
+
+
+@pytest.mark.parametrize("args, env_role", [(("--role", "gw"), None), ((), "gatway"), ((), "Gateway"),
+                                            (("--role", "server "), None)],
+                         ids=["key-gw", "env-typo", "env-case", "key-space"])
+def test_a_role_outside_the_two_words_is_refused_at_parsing(args, env_role):
+    """`--role gw` проходил защиту «шлюз без команды подключения — отказ до сноса», пункт 2 меню сносил установку
+    шлюза, а `reconfigure --first-run --role gw` отказывал уже потом — хост без агента."""
+    r = _role_parse(*args, env_role=env_role)
+    assert r.returncode != 0 and "DIE --role:" in r.stderr, (r.returncode, r.stdout, r.stderr)
+    assert "ROLE=" not in r.stdout, "после неверной роли установщик пошёл дальше"
+
+
+@pytest.mark.parametrize("args, env_role, want", [((), None, "server"), (("--role", "gateway"), None, "gateway"),
+                                                  ((), "gateway", "gateway"), (("--role", "server"), "gateway", "server")])
+def test_the_two_role_words_and_the_default_pass(args, env_role, want):
+    r = _role_parse(*args, env_role=env_role)
+    assert r.returncode == 0 and f"ROLE={want}" in r.stdout, (r.returncode, r.stdout, r.stderr)
+
 def _dotted_tmp_path(target: Path) -> str:
     """Путь к `target`, который начинается с /tmp/ и проходит через «..»."""
     real = os.path.realpath(target)

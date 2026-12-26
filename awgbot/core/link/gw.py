@@ -177,17 +177,18 @@ class GwLink:
         скриптом ведут агента к откату, и `--uplink-revert` ставит эту давнюю копию поверх стоящего конфига.
         Своя копия транзакции появляется только после скрипта этого начала; журнал агента к началу уже
         разобран (откат прерванной идёт до новой транзакции под теми же замками). Стоящего конфига нет —
-        копия единственная, не трогаем."""
+        копия единственная, не трогаем. То же — отметка «прежнего не было» (`.first`): по давней откат снял бы
+        стоящий аплинк."""
         conf = f"{self._conf_dir}/{uplink_if}.conf"
-        before = f"{conf}.before"
-        try:
-            if not (self._host.exists(before) and self._host.exists(conf)):
-                return
-            self._host.remove(before)
-        except OSError as e:
-            log.warning("копия прежнего аплинка %s не убрана перед транзакцией: %s", before, e)
-            return
-        log.warning("копия прежнего аплинка %s от прежней транзакции убрана перед новой", before)
+        for left in (f"{conf}.before", f"{conf}.first"):
+            try:
+                if not (self._host.exists(left) and self._host.exists(conf)):
+                    continue
+                self._host.remove(left)
+            except OSError as e:
+                log.warning("след прежней транзакции аплинка %s не убран перед новой: %s", left, e)
+                continue
+            log.warning("след прежней транзакции аплинка %s убран перед новой", left)
 
     def uplink_end(self, uplink_if: str, commit: bool, restore: UplinkKeys | None) -> Ran[GwUplinkEndHow]:
         """Конец транзакции. `restore` — прежние ключи признания: при откате они возвращаются

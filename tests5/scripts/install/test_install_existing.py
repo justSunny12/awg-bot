@@ -628,6 +628,29 @@ def test_a_journal_of_another_kind_is_not_called_an_interrupted_update(host):
     assert host.changes() == [], host.calls()
 
 
+
+def test_an_install_without_its_version_file_under_an_update_plan_says_so_instead_of_exiting_silently(tmp_path):
+    """Обрыв обновления после переноса кода в копию прежнего: в каталоге установки нет `__version__.py`, план
+    возврата лежит. Чтение версии без запасного пустого значения роняло установщик под `set -e` без единого слова
+    — человек не узнавал, что лечит запуск службы хоста. Строка — та же, что при прочитанной версии."""
+    lines = {}
+    for case in ("version", "no-version"):
+        (tmp_path / case).mkdir()
+        host = _Host(tmp_path / case)
+        host.installed("5.0.0", "server")
+        state = host.root / "var" / "lib" / "awg-core"
+        state.mkdir(parents=True)
+        (state / "prev-return").write_text("WHO=update\n", encoding="utf-8")
+        if case == "no-version":
+            (host.install / "awgbot" / "__version__.py").unlink()
+        r = host.run(["3"], tgz=host.archive("5.0.1"))
+        assert r.returncode == 0, f"{case}: установщик вышел кодом {r.returncode}: {r.stdout + r.stderr}"
+        hint = [ln for ln in r.stderr.splitlines() if "sudo systemctl start awg-core" in ln]
+        assert len(hint) == 1 and "  1) " in r.stderr, f"{case}: нет строки о прерванном обновлении или меню: {r.stderr}"
+        lines[case] = hint[0]
+        assert host.changes() == [], host.calls()
+    assert lines["no-version"] == lines["version"], lines
+
 def _layout_fragment() -> str:
     """Раскладка кода новой установки — от каталогов до ссылки на скрипт."""
     src = INSTALLER.read_text(encoding="utf-8")

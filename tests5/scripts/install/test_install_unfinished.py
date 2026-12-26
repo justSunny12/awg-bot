@@ -120,3 +120,111 @@ def test_a_gateway_is_not_joined_in_the_middle_of_a_move(host):
     _marks(host, "armed")
     r = host.run([], tgz=host.archive("5.0.0"), src_root=_mover(host), join="DUMMY")
     assert r.returncode == 1 and "не закончен перенос" in r.stderr and "MOVE" not in r.stdout, r.stdout + r.stderr
+
+
+# ── прежняя линия без рабочего окружения Python и её данные без кода ────────
+
+def _through_remainder_yes() -> str:
+    return _through_remainder().replace("ASSUME_YES=0\n", "ASSUME_YES=1\n", 1)
+
+
+def _old_line_db(path, *, version: int = 0, table: str = "clients") -> None:
+    """База SQLite: номер схемы (`PRAGMA user_version`) и одна таблица. У прежней линии номера нет (0), а таблица
+    профилей — `clients`; у 5.x номер ставится с первого запуска."""
+    import sqlite3
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path)
+    try:
+        con.execute(f"CREATE TABLE {table} (id INTEGER PRIMARY KEY, name TEXT)")
+        con.execute(f"INSERT INTO {table} (name) VALUES ('DUMMY')")
+        con.execute(f"PRAGMA user_version = {int(version)}")
+        con.commit()
+    finally:
+        con.close()
+
+
+def _broken_venv(host) -> None:
+    """Окружение Python прежней линии не исполняется: интерпретатор системы снят обновлением ОС, ссылка висит."""
+    py = host.install / "venv" / "bin" / "python"
+    py.unlink()
+    py.symlink_to(host.tmp / "нет" / "python3.12")
+
+
+@pytest.mark.parametrize("how", ["tty", "no-tty", "yes"])
+def test_the_previous_line_with_a_dead_python_is_refused_in_words_and_its_code_stays(host, monkeypatch, how):
+    """4.2.x, у которой окружение Python не исполняется, — не остаток: ветка остатка без терминала и с --yes
+    отвечала «да» сама, стирала код прежней версии и клала 5.x поверх её настроек и данных. Агент такую базу не
+    открывает, а перенос без кода прежней версии уже невозможен — хост без пути вперёд, кроме сноса с данными."""
+    if how == "yes":
+        monkeypatch.setattr(existing, "_existing_install_fragment", _through_remainder_yes)
+    existing._previous_line(host, "server")
+    _broken_venv(host)
+    _old_line_db(host.data / "bot.db")
+    before = host.snapshot()
+    r = host.run(["y"], tgz=host.archive("5.0.0"), tty=how == "tty")
+    assert r.returncode == 1 and r.stderr.startswith("[install:ОШИБКА]"), r.stdout + r.stderr
+    assert "v4.2.0" in r.stderr and str(host.install / "venv" / "bin" / "python") in r.stderr, \
+        f"отказ не называет версию и окружение, которое чинить: {r.stderr}"
+    assert "CONTINUE_FRESH_INSTALL" not in r.stdout, "установка пошла поверх прежней линии"
+    assert host.snapshot() == before and host.changes() == [], f"отказ что-то изменил: {host.calls()}"
+    assert (host.install / "awgbot" / "__version__.py").is_file(), "код прежней версии стёрт"
+
+
+@pytest.mark.parametrize("code", ["none", "remainder"], ids=["no-code", "code-without-version"])
+@pytest.mark.parametrize("how", ["tty", "no-tty", "yes"])
+def test_data_of_the_previous_line_without_its_code_is_refused_before_anything(host, monkeypatch, code, how):
+    """4.2 сняли с сохранением данных (или от кода остался каталог без версии): чистая установка 5.x поверх её
+    базы ставила ядро AWG, резолвер и юниты, а агент затем отказывал на базе — перенос больше не предлагался."""
+    import shutil
+    if how == "yes":
+        monkeypatch.setattr(existing, "_existing_install_fragment", _through_remainder_yes)
+    existing._previous_line(host, "server")
+    shutil.rmtree(host.install)
+    if code == "remainder":
+        (host.install / "awgbot").mkdir(parents=True)
+        (host.install / "awgbot" / "__main__.py").write_text("# остаток\n", encoding="utf-8")
+    _old_line_db(host.data / "bot.db")
+    before = host.snapshot()
+    r = host.run(["y"], tgz=host.archive("5.0.0"), tty=how == "tty")
+    assert r.returncode == 1 and r.stderr.startswith("[install:ОШИБКА]"), r.stdout + r.stderr
+    assert str(host.data) in r.stderr, f"отказ не называет каталог данных: {r.stderr}"
+    assert "CONTINUE_FRESH_INSTALL" not in r.stdout, "чистая установка пошла поверх данных прежней линии"
+    assert host.snapshot() == before and host.changes() == [], f"отказ что-то изменил: {host.calls()}"
+
+
+@pytest.mark.parametrize("db", ["new-line", "empty", "foreign", "none"])
+def test_data_that_is_not_of_the_previous_line_does_not_stop_a_fresh_install(host, db):
+    """База 5.x (номер схемы есть, таблица профилей та же), пустой файл, чужая база без номера — не прежняя линия:
+    установка идёт, как шла. Ложный отказ оставил бы без установки хост, где 5.x снесли без данных, или чужой
+    файл с тем же именем."""
+    import shutil
+    host.installed("5.0.0", "server")
+    shutil.rmtree(host.install)
+    shutil.rmtree(host.etc / "core")
+    target = host.data / "bot.db"
+    if db == "new-line":
+        _old_line_db(target, version=7)
+    elif db == "empty":
+        target.write_bytes(b"")
+    elif db == "foreign":
+        _old_line_db(target, table="notes")
+    r = host.run([], tgz=host.archive("5.0.0"))
+    assert r.returncode == 0 and "ОШИБКА" not in r.stderr, r.stdout + r.stderr
+    assert "CONTINUE_FRESH_INSTALL" in r.stdout, f"установка не пошла: {r.stdout + r.stderr}"
+    assert host.updates() == [], host.calls()
+
+
+@pytest.mark.parametrize("how", ["no-tty", "yes"])
+def test_a_remainder_of_the_new_line_without_its_python_is_cleaned_as_before(host, monkeypatch, how):
+    """Остаток первой установки 5.x (код новой линии, окружение не собралось, роли нет) — ветка остатка, как
+    раньше: без терминала и с --yes убирается без вопроса, данные и настройки на месте, установка идёт."""
+    if how == "yes":
+        monkeypatch.setattr(existing, "_existing_install_fragment", _through_remainder_yes)
+    _unfinished(host, "5.0.0")
+    _broken_venv(host)
+    _old_line_db(host.data / "bot.db", version=7)
+    r = host.run([], tgz=host.archive("5.0.0"), tty=False)
+    assert r.returncode == 0 and "ОШИБКА" not in r.stderr, r.stdout + r.stderr
+    assert "CONTINUE_FRESH_INSTALL" in r.stdout, r.stdout
+    assert not host.install.exists(), "остаток кода не убран — установка не пойдёт с нуля"
+    assert (host.data / "bot.db").is_file() and host.etc.is_dir(), "ветка остатка тронула данные или настройки"

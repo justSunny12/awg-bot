@@ -386,6 +386,10 @@ case "${1:-}" in -h|--help) awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0 ;; esac
 UNIT_ENV_KEYS="CLIENT_SUBNET LINK_IF ADMIN_IPS LAN_MODE LAN_SUBNETS RESOLVER PEER_LAN_NETS LINK_CHANNEL_PORT GATEWAY_PUBKEY GATEWAY_PREV_PUBKEY"
 UNIT_ENV0="$(for _k in $UNIT_ENV_KEYS; do eval "printf '%s=%s\n' \"\$_k\" \"\${$_k-}\""; done)"
 
+# снятие зовут без окружения: имя линка — из юнита, иначе снялась бы таблица защиты, а линк с другим именем остался поднятым
+if [ "${1:-}" = "--rollback" ] && [ -z "${LINK_IF:-}" ]; then
+    LINK_IF="$(sed -n 's/^Environment="\{0,1\}LINK_IF=\([^"]*\)"\{0,1\}$/\1/p' /etc/systemd/system/awg-link-gw.service 2>/dev/null | head -n 1)"
+fi
 LINK_IF="$(printf '%s' "${LINK_IF:-awglink}" | tr -cd 'A-Za-z0-9_.-' | cut -c1-15)"
 # Боевое значение приезжает с ВПС (первый полный прогон — от агента из конфига
 # линка после кода, дальше — документом конфигурации) и закрепляется в
@@ -1569,7 +1573,21 @@ ipv4_list() {
             *[!0-9./]*|"") ;;
             *) printf '%s\n' "$t" ;;
         esac
-    done | awk '!seen[$0]++' | paste -sd, - | sed 's/,/, /g'
+    done | awk '
+        # Подсеть или адрес внутри другой записи уходит: набор с пересечением nft не примет — и всей таблицы не было бы.
+        # Подсети бывают только вложенными или раздельными, поэтому хватает уборки вложенных
+        seen[$0]++ { next }
+        { n++; T[n] = $0; P[n] = -1
+          k = split($0, q, "[./]")
+          if ((k == 4 || k == 5) && (k == 4 || q[5] + 0 <= 32)) {
+              P[n] = (k == 5) ? q[5] + 0 : 32
+              A[n] = ((q[1] * 256 + q[2]) * 256 + q[3]) * 256 + q[4] } }
+        END { for (i = 1; i <= n; i++) {
+                  keep = 1
+                  for (j = 1; j <= n && keep && P[i] >= 0; j++)
+                      if (j != i && P[j] >= 0 && P[j] <= P[i] && (P[j] < P[i] || j < i)) {
+                          s = 2 ^ (32 - P[j]); if (int(A[i] / s) == int(A[j] / s)) keep = 0 }
+                  if (keep) print T[i] } }' | paste -sd, - | sed 's/,/, /g'
 }
 
 # Адрес сервера снаружи — хост Endpoint из конфига линка: IP как есть, имя —
@@ -1837,12 +1855,22 @@ if [ "$MODE" = "uplink-revert" ] || [ "$MODE" = "uplink-commit" ]; then
     _dst="$HOST_CONF_DIR/$UPLINK_IF.conf"
     _before="$_dst.before"
     if [ "$MODE" = "uplink-commit" ]; then
-        rm -f "$_before"
+        rm -f "$_before" "$_dst.first"
         say "uplink: committed"
         exit 0
     fi
     # Прежний конфиг — файл с этого же диска, а не данные из канала: назад
     # без проверки белым списком (стоящий мог её и не проходить), байт в байт.
+    if [ ! -f "$_before" ] && [ -f "$_dst.first" ]; then
+        # Прежнего не было: этот аплинк — первый. Назад — значит без него: оставленный поднятым, он вёл бы
+        # Telegram и GitHub самого шлюза в туннель, который не отвечает
+        run_t '2>/dev/null || true' systemctl disable --now "awg-quick@$UPLINK_IF" 2>/dev/null || true
+        run_t '2>/dev/null || true' "$AWG_QUICK" down "$UPLINK_IF" 2>/dev/null || true
+        run rm -f "$_dst" || { say "ОШИБКА[uplink_prev_write]: конфиг первого аплинка не убран"; exit 1; }
+        run rm -f "$_dst.first"
+        say "uplink: reverted"
+        exit 0
+    fi
     if [ ! -f "$_before" ]; then
         say "uplink: unchanged"
         exit 0
@@ -1861,7 +1889,8 @@ WAN_IF="$(detect_wan)"
 case "$WAN_IF" in
     *[!A-Za-z0-9_.-]*|[!A-Za-z0-9]*|????????????????*) say "ОШИБКА[arg_shape]: интерфейс выхода не по форме имени"; exit 2 ;;
 esac
-[ -n "$WAN_IF" ] || { say "ОШИБКА[wan_unknown]: не определил интерфейс выхода. Укажи: WAN_IF=eth0 $0 ..."; exit 1; }
+# снятию выход не нужен: без маршрута по умолчанию обвязка всё равно снимается
+[ -n "$WAN_IF" ] || [ "$MODE" = "rollback" ] || { say "ОШИБКА[wan_unknown]: не определил интерфейс выхода. Укажи: WAN_IF=eth0 $0 ..."; exit 1; }
 VIA4="$(detect_via)"
 ROUTER4="$(detect_router "$VIA4")"
 
@@ -2100,7 +2129,9 @@ if [ "$MODE" = "link-apply" ]; then
     if [ "$_light" = "1" ]; then
         # syncconf: ключи и Endpoint те же — линк не перезапускается, сессия
         # канала переживает применение; маршруты AllowedIPs ставит/снимает сам
-        _strip="$(mktemp)"
+        # в срезе — ключи линка: рядом с прочими временными копиями и под той же ловушкой, а не в /tmp
+        _strip="$(umask 077; mktemp "$GW_ETC/.conf-in.XXXXXX")"
+        trap 'rm -f "$_strip" ${SRC_TAKEN:+"$SRC_TAKEN"}' EXIT
         if "$AWG_QUICK" strip "$LINK_IF" > "$_strip" 2>/dev/null && "$AWG_BIN" syncconf "$LINK_IF" "$_strip"; then
             rm -f "$_strip"
         else
@@ -2198,8 +2229,11 @@ if [ "$MODE" = "uplink" ]; then
     # копия прежнего — одна, .before: живёт до итога пробы агента
     # (--uplink-commit убирает, --uplink-revert ставит назад байт в байт)
     _before="$HOST_CONF_DIR/$UPLINK_IF.conf.before"
-    rm -f "$_before"
+    # прежнего нет — отметка об этом (.first): откату нечего ставить назад, он снимает сам аплинк
+    rm -f "$_before" "$HOST_CONF_DIR/$UPLINK_IF.conf.first"
+    [ -f "$HOST_CONF_DIR/$UPLINK_IF.conf" ] || : > "$HOST_CONF_DIR/$UPLINK_IF.conf.first"
     if ! uplink_install "$_tmp" "$_before"; then
+        [ "$UPLINK_STATE" != "refused" ] || rm -f "$HOST_CONF_DIR/$UPLINK_IF.conf.first"
         [ "$UPLINK_STATE" = "refused" ] && say "uplink: refused"
         exit 1
     fi
@@ -2432,6 +2466,8 @@ else
     if [ -f "$GUARD_FILE" ]; then
         run_t "|| echo '  прежняя таблица защиты не загрузилась — свежая встанет после подъёма'" nft -f "$GUARD_FILE" || echo '  прежняя таблица защиты не загрузилась — свежая встанет после подъёма'
     fi
+    # карантин сопряжения — тоже до подъёма: линк на ключах токена иначе секунды стоял бы без него
+    [ ! -f "$GW_ETC/join.nft" ] || [ "${JOIN_FINISH:-}" = "1" ] || run_t '|| true' nft -f "$GW_ETC/join.nft" || true
     run "$AWG_QUICK" up "$LINK_IF"
 fi
 
