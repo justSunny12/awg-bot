@@ -128,10 +128,16 @@ async def test_one_button_at_most(sockdir, the_run, state, want):
                         "go": [UpdateCB(action=fleet.BEGIN, tag="v5.0.1").pack()], "": []}[want])
 
 
-async def test_a_gateway_that_gave_up_asks_for_a_retry_instead_of_a_run(sockdir):
-    async with stand(sockdir, served=SERVED, answers=answers(state=FOUND, plan=AIM, fleet=[gw(1), gave_up(2)])) as h:
+@pytest.mark.parametrize("state, plan, want", [
+    (FOUND, AIM, UpdateCB(action=fleet.BEGIN, tag="v5.0.1").pack()),     # ход к новому выпуску берёт и отставший шлюз
+    (IDLE, PLAN, UpdateCB(action=fleet.RETRY).pack()),                    # обновляться не на что — догнать шлюз
+])
+async def test_a_gateway_that_gave_up_asks_for_a_retry_only_when_there_is_nothing_to_move_to(sockdir, state, plan, want):
+    """Шлюз не догнал парк. Есть выпуск, на который можно встать, — кнопка хода: «Повторить» на её месте спрятал бы
+    новый выпуск. Выпуска нет — «Повторить», иначе отставший шлюз так и остался бы на прежней версии без кнопки."""
+    async with stand(sockdir, served=SERVED, answers=answers(state=state, plan=plan, fleet=[gw(1), gave_up(2)])) as h:
         await h.press(OPEN)
-        assert [d for d in _datas(h) if d.startswith("upd:")] == [UpdateCB(action=fleet.RETRY).pack()]
+        assert [d for d in _datas(h) if d.startswith("upd:")] == [want], "у экрана одна кнопка, и та, что нужна"
 
 
 async def test_a_blocked_target_has_no_button_and_an_unknown_one_is_named(sockdir):
