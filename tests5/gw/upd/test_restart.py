@@ -86,3 +86,14 @@ def test_the_same_command_after_done_gets_done_and_no_second_install(w):
     p2.run()
     p2.halt()
     assert w.scene.acks(UPD_ID)[-1][1] == "done" and len(w.scene.applies()) == 1
+
+
+def test_a_stale_rollback_mark_does_not_turn_a_standing_step_into_a_rollback(w):
+    """Метка прежнего отката осталась лежать: ступень стоит и сторож снят — это «готово», иначе сервер откатил бы весь
+    набор с исправного шлюза."""
+    w.scene.rolled = Rolled(version=TARGET_V, prev=STAND, minutes=10, at=w.st.clock.moment())
+    p2 = _new_process(w, TARGET_V)
+    p2.part.opened(SERVER)
+    assert _told(w, p2, "done"), w.scene.acks(UPD_ID)
+    p2.halt()
+    assert w.scene.rolled is None, "метка осталась ждать следующей ступени"

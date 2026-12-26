@@ -169,7 +169,7 @@ def check(ctx: Ctx, stop: threading.Event) -> None:
         if not _same(ctx, cmd, "accepted"):
             return
     cur = ctx.store.cmd()
-    if cur.get("id") == cmd.get("id") and cur.get("state") == "applying" and cur.get("unsure"):
+    if cur.get("id") == cmd.get("id") and cur.get("state") == "applying":
         _settle_same(ctx, stop, cur)
 
 
@@ -230,8 +230,9 @@ def _undecided(ctx: Ctx, cmd: Rec, e: HostRefused, unknown: bool) -> Why | None:
 
 
 def _settle_same(ctx: Ctx, stop: threading.Event, cmd: Rec) -> None:
-    """Исход ступени или отката не узнан: тот же суд, что у переподключившейся сессии того же процесса, — опросом, не
-    дожидаясь сессии; установщик пошёл — он остановит процесс, итог скажет новый."""
+    """Ступень отдана установщику или исход запуска (ступени, отката) не узнан: тот же суд, что у переподключившейся
+    сессии того же процесса, — опросом, не дожидаясь сессии. Установщик пошёл — он остановит процесс, итог скажет
+    новый; отказал до остановки служб — агент не перезапускается, и без опроса сервер ждал бы ответа весь свой срок."""
     while not _same_process(ctx, cmd):
         if ctx.wait(stop, BUSY_POLL_S):
             return
@@ -363,7 +364,10 @@ def _applied(ctx: Ctx, cmd: Rec) -> None:
         cur = ctx.store.cmd()
         if cur.get("id") != cmd.get("id") or cur.get("state") != "applying":
             return
-        if inst and inst == step and not rolled:
+        if inst and inst == step:
+            if rolled:
+                # сторож снят, а ступень стоит: метка — от прежнего отката, который эта запись не застала
+                log.info("набор: метка отката — не этой ступени %s, снята", cur.get("step"))
             if step == numbers(cur.get("target")):
                 ack.record(ctx, cur, "done")
                 return

@@ -213,12 +213,13 @@ class Ctx:
         return Around(tunnel=tunnel, server=server, plumbing=plumbing)
 
     def server4(self, host: str) -> list[str] | None:
-        """Адреса IPv4 сервера для набора `server4`; хост не узнать — `None` (набор не трогается)."""
+        """Адреса IPv4 сервера для набора `server4`; хост не узнать или имя не разрешилось — `None` (набор не
+        трогается: молчащий DNS закрыл бы серверу вход снаружи)."""
         if not host:
             return None
         if nets.is_literal(host):
             return nets.v4([host])
-        return nets.v4(self.names.resolve(host.lower()))
+        return nets.v4(self.names.resolve(host.lower())) or None
 
     # ── перевыставление обвязки ──────────────────────────────────────────────
     def reassert(self, why: ReassertWhy, *, throttled: bool = False) -> Reasserted:

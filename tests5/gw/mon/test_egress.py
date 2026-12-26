@@ -258,3 +258,19 @@ def test_an_unread_first_tick_is_measured_by_a_probe(tmp_path):
     tick(st, scene)
     got = _state(st)
     assert scene.net.rounds() == 1 and (got.egress_ok, _by(got)) == (False, "none")
+
+
+def test_a_tick_without_link_counters_does_not_move_the_alarm(tmp_path):
+    """Прежний вердикт — не новый замер: один плохой такт и один непрочитанный — ещё не серия из двух."""
+    st, scene = mon_stand(tmp_path, settings={"app.gateway.egress_idle_multiplier": 0,
+                                              "app.gateway.egress_alert_streak": 2})
+    scene.rx = scene.tx = 10 * STEP
+    tick(st, scene)
+    scene.net.ok = False
+    tick(st, scene)
+    _unread_link(scene)
+    tick(st, scene)
+    assert st.events.of("evt_gateway_uplink_down") == [], "тревога по одному настоящему замеру"
+    _read_link(scene)
+    tick(st, scene)
+    assert len(st.events.of("evt_gateway_uplink_down")) == 1

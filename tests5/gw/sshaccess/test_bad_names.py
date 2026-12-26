@@ -112,3 +112,13 @@ def test_a_live_peer_still_wins(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
     st.api.follow(scene.probe(table(ports=(22,))))
     assert nets(scene.set_puts("server4")[-1]) == nets([SERVER])
+
+
+def test_an_unresolved_server_name_leaves_the_server_set_alone(tmp_path):
+    """DNS молчит, памяти ответов нет: «не узнать» — не «адресов нет», сервер остаётся в наборе."""
+    scene = Scene(file={"ssh_port": 22})
+    _no_peer_addr(scene)
+    scene.link_host = "vpn.example.org"
+    st, scene, _ = gw_ssh_stand(tmp_path, scene, names=Names())
+    st.api.follow(scene.probe(table(ports=(22,))))
+    assert scene.set_puts("server4") == [], "молчащий DNS опустошил набор сервера"

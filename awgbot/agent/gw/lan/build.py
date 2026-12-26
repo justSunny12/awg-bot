@@ -8,6 +8,7 @@
   `core.lan.model.LISTS_S`, `lan.lists_state`, `lan.feed_put` (содержимое — временным файлом, дескриптором),
   `fw.gw_lan_table`, `iface.addrs_all`, `dns.upstreams`, `lan.resolver_bind`; у `Core` есть
   `monotonic` — часы срока ожидания задания; тестам — по протоколу `_host.Host`);
+- `monotonic` — часы, против которых такт узнаёт шаг часов хоста (возраст молчания роутера);
 - `gwhost` — договор `gw.host`: `env()` (режим VPN-транзита, подсети, резолвер), `plumbing()` (адрес шлюза в
   локальной сети — рецепт роутера), `reassert("repair", throttled=True)` — интерфейс переехал или таблицы
   `awg_lan` нет. Интерфейс локальной сети, причину неприменённого раздела и адрес шлюза такт `observe(probe)` берёт
@@ -26,7 +27,8 @@
 from __future__ import annotations
 
 import logging
-from typing import Final
+import time
+from typing import Callable, Final
 
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.host import api as gwhost_api
@@ -53,10 +55,11 @@ FIRST_S: Final = 120                             # первый поход за 
 FIRST_JITTER_S: Final = 180                      #   и не позже 5 мин
 
 
-def build(base: Base, *, host: Host, gwhost: gwhost_api.Api, channel: channel_api.Api) -> Built[Api]:
+def build(base: Base, *, host: Host, gwhost: gwhost_api.Api, channel: channel_api.Api,
+          monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
     ctx = Ctx(host=host, gwhost=gwhost, channel=channel, store=Store(base.kernel, clock=base.clock,
                                                                       strict=base.strict),
-              events=base.events, clock=base.clock)
+              events=base.events, clock=base.clock, monotonic=monotonic)
 
     def tick() -> Moment | None:
         try:

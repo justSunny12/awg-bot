@@ -112,3 +112,12 @@ def test_an_unknown_outcome_waits_while_the_installer_runs(w):
     assert w.scene.acks(UPD_ID)[-1][1:] == ("failed", "not_applied")
     waited = sum(s for s in w.p.waiter.asked[at[0]:] if s == upd_model.BUSY_POLL_S)
     assert waited >= upd_run.APPLY_MAX_S - upd_model.BUSY_POLL_S, "при живом установщике итог сказан раньше срока"
+
+
+def test_an_installer_that_gave_up_before_the_restart_is_answered_without_a_session(w):
+    """Установщик принял ступень и отказал в первой половине: агент не перезапущен, сессия жива — серверу «не встала»
+    сразу после окна запуска, а не молчание до его срока."""
+    w.p.word("upd", upd_word())
+    assert w.p.until(_terminal(w)), "отказавший установщик оставил команду без ответа"
+    w.p.halt()
+    assert w.scene.acks(UPD_ID)[-1][1:] == ("failed", "not_applied")

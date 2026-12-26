@@ -72,7 +72,7 @@ def after(ctx: Ctx, stale: Stale | None, lan_mode: bool | None) -> None:
     for name, step in (("свои списки", own), ("документ", near.cfg.tick), ("копия настроек", near.keep.tick)):
         try:
             step()
-        except (HostRefused, ApiError) as e:
+        except Exception as e:                            # noqa: BLE001 — и занятая база не отменяет следующих шагов
             log.warning("шлюз: шаг «%s» после такта монитора не прошёл: %s", name, e)
 
 

@@ -269,7 +269,8 @@ def lan_stand(tmp_path: str | Path, scene: Scene | None = None, *,
     scene = scene or Scene(clock)
     Path(tmp_path).mkdir(parents=True, exist_ok=True)
     st = stand(lan_build.build, "gw.lan", tmp_path, role="gateway", clock=clock,
-               host=_host_side("awgbot.agent.gw.lan", scene.host, clock), gwhost=scene.gw_host, channel=scene.channel)
+               host=_host_side("awgbot.agent.gw.lan", scene.host, clock), gwhost=scene.gw_host, channel=scene.channel,
+               monotonic=clock.monotonic)
     return st, scene, lan_serves.Part(st.api)
 
 

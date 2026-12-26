@@ -169,7 +169,8 @@ def apply(ctx: Ctx, body: Body, mode: bool | None = None) -> Outcome:
                 edits.add_events(ctx, sorted(files.items()), init=True)
             log.info("свои списки: первая синхронизация — %s доменов уходят серверу", len(files))
             return Outcome(hash=digest, ok=False, skipped="init")
-        if any(p.get("run") != up_run or _int(e[0]) > up_n for e in events):
+        # правка файлов мимо агента после последнего такта — тоже правка: канон стёр бы её без следа
+        if edits.reconcile_on(ctx, on) or any(p.get("run") != up_run or _int(e[0]) > up_n for e in events):
             return Outcome(hash=digest, ok=False, skipped="pending")
         helper = _own_sync(ctx)
         if helper is None:

@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass, field
+from typing import Callable
 
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.host import api as gwhost_api
@@ -33,6 +35,8 @@ class Ctx:
     store: Store
     events: Emitter
     clock: Clock
+    monotonic: Callable[[], float] = time.monotonic
+    clock_base: float | None = None                # часы хоста минус монотонные на прошлом такте: шаг часов
     lists_lock: threading.Lock = field(default_factory=threading.Lock)
     upstream_prev: tuple[int, int] | None = None   # (отправлено, без ответа) прошлого такта
     upstream_ok: bool | None = None                # последний вердикт апстрима; тишина его держит

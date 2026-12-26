@@ -142,12 +142,13 @@ def take(ctx: Ctx, *, alerts: bool, walk: Walk | None = None) -> Taken:
             got = hw.read(near.health, ctx.static, hostname=ctx.hostname(), at=ctx.clock.moment())
             checks += [hw.module_check(got), *lan, *svc, *own]
             ok, ms, by = _measure_egress(ctx, link)
+            blind = link.handshake == "unknown" and by == "cache"     # прежний вердикт — не новый замер: серия стоит
             health = _health(ctx, checks, ok, ms, by)
             # запись монитора — последней и одной транзакцией: все чтения службы хоста и сети уже позади
             with ctx.store.tx():
                 ctx.store.health_put(health)
                 if alerts:
-                    series.run(ctx, series.Seen(checks=health.checks, egress_ok=ok, hw=got, transit=transit,
+                    series.run(ctx, series.Seen(checks=health.checks, egress_ok=None if blind else ok, hw=got, transit=transit,
                                                 lan_read=lan_read, unit=probe.plumbing.unit))
             # память — после фиксации: откаченный замер не отдаётся `state()` свежим
             ctx.mem.last, ctx.mem.hw = health, got.shown

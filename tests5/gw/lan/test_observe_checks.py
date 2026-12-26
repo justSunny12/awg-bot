@@ -118,3 +118,20 @@ def test_silence_counts_from_the_last_growth_not_from_the_last_tick(tmp_path):
         st.clock.shift(hours=1)
         last = _verdicts(st, "lan_traffic")["lan_traffic"]
     assert last.ok is False, "тишина, набранная частыми тактами, не названа отказом"
+
+
+def test_a_step_of_the_clock_after_the_boot_is_not_the_silence_of_the_router(tmp_path):
+    """Шлюз без часов реального времени простоял двое суток: первый такт — по отставшим часам, затем синхронизация.
+    Простой — не молчание роутера; настоящая тишина после шага считается как всегда."""
+    st, scene, _ = lan_stand(tmp_path)
+    ctx, mono = st.api._ctx, [100.0]
+    ctx.monotonic = lambda: mono[0]
+    scene.packets(lan=10, dns=5)
+    _verdicts(st, "lan_traffic")
+    st.clock.shift(seconds=2 * ROUTER_SILENT_S)           # шаг часов: монотонные прошли пять минут
+    mono[0] += 300
+    got = _verdicts(st, "lan_traffic", "lan_dns")
+    assert got["lan_traffic"].ok is True and got["lan_dns"].ok is True, f"шаг часов назван молчанием: {got}"
+    st.clock.shift(seconds=ROUTER_SILENT_S)
+    mono[0] += ROUTER_SILENT_S
+    assert _verdicts(st, "lan_traffic")["lan_traffic"].ok is False

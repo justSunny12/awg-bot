@@ -224,3 +224,17 @@ def test_only_non_domains_carry_no_unfilled_mark(tmp_path):
     st, scene, _ = own_stand(tmp_path, scene)
     assert st.api.edit("add", ("bad domain!",)).unfilled is False
     assert scene.calls("lan.domain_edit") == []
+
+
+def test_a_hand_edit_of_the_files_before_the_canon_is_not_lost(tmp_path):
+    """Домен дописан в файл руками после последнего такта, и тут пришёл канон: правка уходит серверу, файл цел."""
+    st, scene, part = own_stand(tmp_path)
+    synced(st, scene, part, {"a.example.org": "vpn"})
+    st.api.tick(True)
+    scene.vpn.add("hand.example.org")
+    run = st.api._ctx.run_id()
+    n = len(scene.calls("lan.domain_sync"))
+    handler(part, "own_set")(own_set({"a.example.org": "vpn", "b.example.org": "vpn"}, ver=5, upto=(run, 0)))
+    assert "hand.example.org" in scene.vpn, "канон стёр правку, о которой никто не узнал"
+    assert len(scene.calls("lan.domain_sync")) == n
+    assert [d for _, _, d, _ in scene.events()][-1:] == ["hand.example.org"], "правка не ушла серверу"

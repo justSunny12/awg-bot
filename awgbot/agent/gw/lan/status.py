@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import ipaddress
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Final, Sequence
 
 from awgbot.agent.gw.host.model import Plumbing, Probe
@@ -45,6 +45,7 @@ from awgbot.proto.types import Addr4, IfName, Moment, Net4
 log = logging.getLogger("awgbot.agent.gw.lan")
 
 RESOLVER: Final = "awg-gw-dns.service"
+CLOCK_STEP_S: Final = 60.0                          # расхождение часов хоста с монотонными за такт больше — шаг часов
 ALL: Final = "0.0.0.0"                               # слушатель на всех адресах
 LOOPBACK: Final = "127.0.0.1"                        # адрес, на котором резолвер спрашивают с самого шлюза
 LAN_TABLE: Final = "awg_lan"
@@ -176,9 +177,19 @@ def _port53(proc: str | None, addr: str | None) -> tuple[str, ...]:
     return ("lan_port53", proc or "") + (() if addr is None else (addr,))
 
 
+def _stepped(ctx: Ctx, now: datetime) -> timedelta:
+    """На сколько часы хоста шагнули с прошлого такта против монотонных (синхронизация после загрузки): на столько
+    сдвигаются записанные до шага моменты — иначе простой шлюза сошёл бы за молчание роутера."""
+    base = now.timestamp() - ctx.monotonic()
+    was, ctx.clock_base = ctx.clock_base, base
+    step = 0.0 if was is None else base - was
+    return timedelta(seconds=step) if abs(step) > CLOCK_STEP_S else timedelta(0)
+
+
 def _counters(ctx: Ctx, table: GwLanTable) -> tuple[dict[str, object], list[Check]]:
     last = ctx.store.counters()
     now = ctx.clock.now()
+    step = _stepped(ctx, now)
     cur = {"lan": int(table.lan_pkts), "dns": int(table.dns_pkts)}
     out: dict[str, object] = dict(last)
     checks: list[Check] = []
@@ -188,6 +199,11 @@ def _counters(ctx: Ctx, table: GwLanTable) -> tuple[dict[str, object], list[Chec
         prev = raw_prev if isinstance(raw_prev, int) and not isinstance(raw_prev, bool) else -1
         at_raw = last.get(f"{key}_at")
         at = at_raw if isinstance(at_raw, str) else ""
+        if at and step:
+            try:
+                at = str(ctx.clock.moment(ctx.clock.parse(at) + step))
+            except ValueError:
+                at = ""
         if prev < 0 or cur[key] != prev:              # первый такт / рост / сброс
             at = str(ctx.clock.moment(now))
             checks.append(_check(code, True) if prev >= 0 else _check(code, None, Note("first_tick")))

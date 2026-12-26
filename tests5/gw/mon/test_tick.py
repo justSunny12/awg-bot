@@ -479,3 +479,11 @@ def test_the_lists_step_after_the_tick_gets_the_mode_of_the_walk(tmp_path, read,
     scene.lan_mode, scene.env_read = False, read
     tick(st, scene)
     assert scene.args_of("gw.own", "tick") == [{"lan_mode": mode}]
+
+
+def test_a_busy_base_in_one_step_does_not_cancel_the_next_ones(tmp_path):
+    from awgbot.agent.kernel.errors import WriteBusy
+    st, scene = mon_stand(tmp_path)
+    scene.own.reset("tick").raises("tick", WriteBusy())
+    tick(st, scene)
+    assert [o for o in scene.ops() if o in ("gw.cfg.tick", "gw.keep.tick")] == ["gw.cfg.tick", "gw.keep.tick"]
