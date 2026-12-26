@@ -1,0 +1,383 @@
+### adm.set.fw.add.bad — адрес: не адрес — отказ, ввод открыт
+> text «мусор»
+- delete #2
+= edit #1
+══ над слоем: Главная › Настройки › SSH-доступ
+<p>⚠️ «мусор» — не адрес, не подсеть и не имя</p>
+<p>➕ <b>Адреса для SSH-доступа</b></p>
+<p>Пришли через пробел IP, подсети или доменные имена; имена буду резолвить сам. IPv6 не поддерживается</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_fw:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.fw.del — адрес убран
+> press set:fw:do:del:0.8910e4e3
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="set:fw:edit:app.network.ssh_port:">изменить</tg-button></td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора (2)</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:on">включить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">всех, только по SSH-ключам</td></tr>
+</table>
+<p>📋 Адреса для входа снаружи</p>
+<table compact striped>
+<tr><td><code>198.51.100.0/24</code></td><td align="right"><tg-button type="callback_data" style="link" data="set:fw:do:del:0.b991faee">убрать</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:fw:edit:app.firewall.ssh_allow:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Включил фильтр или сменил порт — проверь вход новым подключением, не закрывая этого: текущие сеансы не рвутся.<br>Из туннеля устройства администратора входят всегда. Имена бот резолвит сам и следит за сменой адреса</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ 203.0.113.5 убран
+
+### adm.set.fw.unknown — неизвестное действие раздела — кнопка устарела
+> press set:fw:do:чего-то-нет:
+~! Кнопка устарела — открой раздел заново
+
+### adm.set.fw.add — адрес: приглашение
+> press set:fw:edit:app.firewall.ssh_allow:
+= edit #1
+══ над слоем: Главная › Настройки › SSH-доступ
+<p>➕ <b>Адреса для SSH-доступа</b></p>
+<p>Пришли через пробел IP, подсети или доменные имена; имена буду резолвить сам. IPv6 не поддерживается</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_fw:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.fw.add.done — адрес добавлен
+> text «203.0.113.5»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="set:fw:edit:app.network.ssh_port:">изменить</tg-button></td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора (2)</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:on">включить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">всех, только по SSH-ключам</td></tr>
+</table>
+<p>📋 Адреса для входа снаружи</p>
+<table compact striped>
+<tr><td><code>203.0.113.5</code></td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:fw:do:del:0.8910e4e3">убрать</tg-button></mark></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:fw:edit:app.firewall.ssh_allow:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Включил фильтр или сменил порт — проверь вход новым подключением, не закрывая этого: текущие сеансы не рвутся.<br>Из туннеля устройства администратора входят всегда. Имена бот резолвит сам и следит за сменой адреса</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.snap.fw.add — 15 адресов добавлены — первая страница списка, добавленные подсвечены
+> text «198.51.100.1 198.51.100.2 198.51.100.3 198.51.100.4 198.51.100.5 198.51.100.6 198.51.100.7 198.51.100.8 198.51.100.9 198.51.100.10 198.51.100.11 198.51.100.12 198.51.100.13 198.51.100.14 198.51.100.15»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="set:fw:edit:app.network.ssh_port:">изменить</tg-button></td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора (2)</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:on">включить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">всех, только по SSH-ключам</td></tr>
+</table>
+<p>📋 Адреса для входа снаружи</p>
+<table compact striped>
+<tr><td><code>198.51.100.1</code></td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:fw:do:del:0.5b51acf5">убрать</tg-button></mark></td></tr>
+<tr><td><code>198.51.100.2</code></td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:fw:do:del:1.4f7c140a">убрать</tg-button></mark></td></tr>
+<tr><td><code>198.51.100.3</code></td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:fw:do:del:2.1c3e1a12">убрать</tg-button></mark></td></tr>
+<tr><td><code>198.51.100.4</code></td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:fw:do:del:3.c73061ae">убрать</tg-button></mark></td></tr>
+<tr><td><code>198.51.100.5</code></td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:fw:do:del:4.ff830559">убрать</tg-button></mark></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|fw|0|2|set:fw:open::">‹ Назад</tg-button><tg-button type="callback_data" data="pg|fw|0|1|set:fw:open::">Дальше ›</tg-button><tg-button type="callback_data" data="set:fw:edit:app.firewall.ssh_allow:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Включил фильтр или сменил порт — проверь вход новым подключением, не закрывая этого: текущие сеансы не рвутся.<br>Из туннеля устройства администратора входят всегда. Имена бот резолвит сам и следит за сменой адреса</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.fw.allow — SSH-доступ: адреса есть, фильтр выключен
+> press set:fw:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="set:fw:edit:app.network.ssh_port:">изменить</tg-button></td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора (2)</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:on">включить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">всех, только по SSH-ключам</td></tr>
+</table>
+<p>📋 Адреса для входа снаружи</p>
+<table compact striped>
+<tr><td><code>203.0.113.5</code></td><td align="right"><tg-button type="callback_data" style="link" data="set:fw:do:del:0.8910e4e3">убрать</tg-button></td></tr>
+<tr><td><code>198.51.100.0/24</code></td><td align="right"><tg-button type="callback_data" style="link" data="set:fw:do:del:1.b991faee">убрать</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:fw:edit:app.firewall.ssh_allow:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Включил фильтр или сменил порт — проверь вход новым подключением, не закрывая этого: текущие сеансы не рвутся.<br>Из туннеля устройства администратора входят всегда. Имена бот резолвит сам и следит за сменой адреса</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.fw.on.do — фильтр включён
+> press set:fw:toggle:app.firewall.enabled:on
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="set:fw:edit:app.network.ssh_port:">изменить</tg-button></td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора (2)</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">🟢 только адреса из списка</td></tr>
+</table>
+<p>📋 Адреса для входа снаружи</p>
+<table compact striped>
+<tr><td><code>203.0.113.5</code></td><td align="right"><tg-button type="callback_data" style="link" data="set:fw:do:del:0.8910e4e3">убрать</tg-button></td></tr>
+<tr><td><code>198.51.100.0/24</code></td><td align="right"><tg-button type="callback_data" style="link" data="set:fw:do:del:1.b991faee">убрать</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:fw:edit:app.firewall.ssh_allow:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Включил фильтр или сменил порт — проверь вход новым подключением, не закрывая этого: текущие сеансы не рвутся.<br>Из туннеля устройства администратора входят всегда. Имена бот резолвит сам и следит за сменой адреса</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ Фильтр снаружи: вкл
+
+### adm.set.fw.on.empty — SSH-доступ: фильтр включён, адресов нет — выключить можно
+> press set:fw:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="set:fw:edit:app.network.ssh_port:">изменить</tg-button></td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора (2)</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">⚠️ всех: список адресов пуст</td></tr>
+</table>
+<p>Адресов нет — фильтр включать не с чем</p>
+<tg-button-row><tg-button type="callback_data" data="set:fw:edit:app.firewall.ssh_allow:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Включил фильтр или сменил порт — проверь вход новым подключением, не закрывая этого: текущие сеансы не рвутся.<br>Из туннеля устройства администратора входят всегда. Имена бот резолвит сам и следит за сменой адреса</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.fw.add.many — адрес: приглашение над семью адресами
+> press set:fw:edit:app.firewall.ssh_allow:
+= edit #1
+══ над слоем: Главная › Настройки › SSH-доступ
+<p>➕ <b>Адреса для SSH-доступа</b></p>
+<p>Пришли через пробел IP, подсети или доменные имена; имена буду резолвить сам. IPv6 не поддерживается</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_fw:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.fw.on — SSH-доступ: фильтр включён
+> press set:fw:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="set:fw:edit:app.network.ssh_port:">изменить</tg-button></td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора (2)</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">🟢 только адреса из списка</td></tr>
+</table>
+<p>📋 Адреса для входа снаружи</p>
+<table compact striped>
+<tr><td><code>203.0.113.5</code></td><td align="right"><tg-button type="callback_data" style="link" data="set:fw:do:del:0.8910e4e3">убрать</tg-button></td></tr>
+<tr><td><code>198.51.100.0/24</code></td><td align="right"><tg-button type="callback_data" style="link" data="set:fw:do:del:1.b991faee">убрать</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:fw:edit:app.firewall.ssh_allow:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Включил фильтр или сменил порт — проверь вход новым подключением, не закрывая этого: текущие сеансы не рвутся.<br>Из туннеля устройства администратора входят всегда. Имена бот резолвит сам и следит за сменой адреса</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.fw.del.stale — убрать адрес: список изменился — номер вне списка
+> press set:fw:do:del:5
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="set:fw:edit:app.network.ssh_port:">изменить</tg-button></td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора (2)</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:on">включить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">всех, только по SSH-ключам</td></tr>
+</table>
+<p>📋 Адреса для входа снаружи</p>
+<table compact striped>
+<tr><td><code>203.0.113.5</code></td><td align="right"><tg-button type="callback_data" style="link" data="set:fw:do:del:0.8910e4e3">убрать</tg-button></td></tr>
+<tr><td><code>198.51.100.0/24</code></td><td align="right"><tg-button type="callback_data" style="link" data="set:fw:do:del:1.b991faee">убрать</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:fw:edit:app.firewall.ssh_allow:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Включил фильтр или сменил порт — проверь вход новым подключением, не закрывая этого: текущие сеансы не рвутся.<br>Из туннеля устройства администратора входят всегда. Имена бот резолвит сам и следит за сменой адреса</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~! Список изменился — открой раздел заново
+
+### adm.set.fw.on.fail — включить фильтр: служба хоста таблицу не поставила — раздел прежний
+> press set:fw:toggle:app.firewall.enabled:on
+~! Служба хоста не ответила
+
+### adm.set.fw — SSH-доступ: адресов нет
+> press set:fw:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="set:fw:edit:app.network.ssh_port:">изменить</tg-button></td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора (2)</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:on">включить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">всех, только по SSH-ключам</td></tr>
+</table>
+<p>Адресов нет — фильтр включать не с чем</p>
+<tg-button-row><tg-button type="callback_data" data="set:fw:edit:app.firewall.ssh_allow:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Включил фильтр или сменил порт — проверь вход новым подключением, не закрывая этого: текущие сеансы не рвутся.<br>Из туннеля устройства администратора входят всегда. Имена бот резолвит сам и следит за сменой адреса</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.fw.silent — SSH-доступ: служба хоста молчит — порт и список есть, чего не узнать, сказано
+> press set:fw:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right">22</td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:on">включить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">всех, только по SSH-ключам</td></tr>
+</table>
+<p>⚠️ Какой порт слушает sshd — не узнать</p>
+<p>Кто ведёт sshd_config, не узнать — порт отсюда не меняю</p>
+<p>📋 Адреса для входа снаружи</p>
+<table compact striped>
+<tr><td><code>203.0.113.5</code></td><td align="right"><tg-button type="callback_data" style="link" data="set:fw:do:del:0.8910e4e3">убрать</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:fw:edit:app.firewall.ssh_allow:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Включил фильтр или сменил порт — проверь вход новым подключением, не закрывая этого: текущие сеансы не рвутся.<br>Из туннеля устройства администратора входят всегда. Имена бот резолвит сам и следит за сменой адреса</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.fw.drift.off — SSH-доступ: фильтр выключен, sshd слушает не тот порт, что в настройках
+> press set:fw:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="set:fw:edit:app.network.ssh_port:">изменить</tg-button></td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора (2)</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:on">включить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">всех, только по SSH-ключам</td></tr>
+</table>
+<p>⚠️ sshd слушает порт 2222, а в настройках бота — 22. Смени порт здесь на 2222 или верни sshd на 22</p>
+<p>Адресов нет — фильтр включать не с чем</p>
+<tg-button-row><tg-button type="callback_data" data="set:fw:edit:app.firewall.ssh_allow:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Включил фильтр или сменил порт — проверь вход новым подключением, не закрывая этого: текущие сеансы не рвутся.<br>Из туннеля устройства администратора входят всегда. Имена бот резолвит сам и следит за сменой адреса</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.fw.port.owner — SSH-доступ: sshd_config ведёт OMV — порт меняют там
+> press set:fw:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right">22 — ведёт OMV</td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора (2)</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:on">включить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">всех, только по SSH-ключам</td></tr>
+</table>
+<p>Порт меняй в OMV: Службы → SSH → «Порт», затем «Применить». Новый порт бот увидит сам и переведёт на него фильтр</p>
+<p>Адресов нет — фильтр включать не с чем</p>
+<tg-button-row><tg-button type="callback_data" data="set:fw:edit:app.firewall.ssh_allow:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Включил фильтр или сменил порт — проверь вход новым подключением, не закрывая этого: текущие сеансы не рвутся.<br>Из туннеля устройства администратора входят всегда. Имена бот резолвит сам и следит за сменой адреса</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.fw.port.busy.unknown — порт SSH занят, имя процесса не видно
+> text «8443»
+- delete #2
+= edit #1
+══ над слоем: Главная › Настройки › SSH-доступ
+<p>⚠️ Порт 8443 занят — пришли другой</p>
+<p>✏️ <b>Порт SSH</b> · сейчас <code>22</code></p>
+<p>Пришли номер от 1 до 65535. Занятый порт не возьму. В файерволе провайдера, ufw или fail2ban открой новый порт сам</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_fw:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.fw.owner — SSH-доступ: конфигом sshd владеет другой процесс
+> press set:fw:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right">22 — ведёт другая программа</td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора (2)</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:on">включить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">всех, только по SSH-ключам</td></tr>
+</table>
+<p>В <code>/etc/ssh/sshd_config</code> сказано: «<i>managed by ansible</i>». Порт меняй там, откуда файл собирается: бот увидит новый и переведёт на него фильтр</p>
+<p>Адресов нет — фильтр включать не с чем</p>
+<tg-button-row><tg-button type="callback_data" data="set:fw:edit:app.firewall.ssh_allow:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Включил фильтр или сменил порт — проверь вход новым подключением, не закрывая этого: текущие сеансы не рвутся.<br>Из туннеля устройства администратора входят всегда. Имена бот резолвит сам и следит за сменой адреса</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.fw.firewalld — SSH-доступ: firewalld активен
+> press set:fw:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="set:fw:edit:app.network.ssh_port:">изменить</tg-button></td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора (2)</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:on">включить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">всех, только по SSH-ключам</td></tr>
+</table>
+<p>⚠️ firewalld активен: второй владелец правил, новый порт открывай и в нём или выключи его</p>
+<p>Адресов нет — фильтр включать не с чем</p>
+<tg-button-row><tg-button type="callback_data" data="set:fw:edit:app.firewall.ssh_allow:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Включил фильтр или сменил порт — проверь вход новым подключением, не закрывая этого: текущие сеансы не рвутся.<br>Из туннеля устройства администратора входят всегда. Имена бот резолвит сам и следит за сменой адреса</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.fw.port.same — порт SSH: тот же
+> text «22»
+- delete #2
+= edit #1
+══ над слоем: Главная › Настройки › SSH-доступ
+<p>⚠️ Порт уже 22 — пришли другой</p>
+<p>✏️ <b>Порт SSH</b> · сейчас <code>22</code></p>
+<p>Пришли номер от 1 до 65535. Занятый порт не возьму. В файерволе провайдера, ufw или fail2ban открой новый порт сам</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_fw:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.fw.port.done — порт SSH: смена принята — в строке порта «меняю»
+> text «2222»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right"><mark>22 · меняю на 2222</mark></td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора (2)</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:on">включить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">всех, только по SSH-ключам</td></tr>
+</table>
+<p>Адресов нет — фильтр включать не с чем</p>
+<tg-button-row><tg-button type="callback_data" data="set:fw:edit:app.firewall.ssh_allow:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Включил фильтр или сменил порт — проверь вход новым подключением, не закрывая этого: текущие сеансы не рвутся.<br>Из туннеля устройства администратора входят всегда. Имена бот резолвит сам и следит за сменой адреса</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.fw.port.busy — порт SSH: занят
+> text «8080»
+- delete #2
+= edit #1
+══ над слоем: Главная › Настройки › SSH-доступ
+<p>⚠️ Порт 8080 занят процессом nginx — пришли другой</p>
+<p>✏️ <b>Порт SSH</b> · сейчас <code>22</code></p>
+<p>Пришли номер от 1 до 65535. Занятый порт не возьму. В файерволе провайдера, ufw или fail2ban открой новый порт сам</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_fw:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.fw.drift — SSH-доступ: sshd слушает не тот порт, что держит фильтр
+> press set:fw:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="set:fw:edit:app.network.ssh_port:">изменить</tg-button></td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора (2)</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">🟢 только адреса из списка</td></tr>
+</table>
+<p>⚠️ sshd слушает порт 2222, а фильтр держит 22 — вход закрыт. Смени порт здесь на 2222 или верни sshd на 22</p>
+<p>📋 Адреса для входа снаружи</p>
+<table compact striped>
+<tr><td><code>203.0.113.5</code></td><td align="right"><tg-button type="callback_data" style="link" data="set:fw:do:del:0.8910e4e3">убрать</tg-button></td></tr>
+<tr><td><code>198.51.100.0/24</code></td><td align="right"><tg-button type="callback_data" style="link" data="set:fw:do:del:1.b991faee">убрать</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:fw:edit:app.firewall.ssh_allow:">➕ Адрес</tg-button></tg-button-row>
+<blockquote expandable>Включил фильтр или сменил порт — проверь вход новым подключением, не закрывая этого: текущие сеансы не рвутся.<br>Из туннеля устройства администратора входят всегда. Имена бот резолвит сам и следит за сменой адреса</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.fw.port.range — порт SSH вне 1–65535 — переспрос
+> text «70000»
+- delete #2
+= edit #1
+══ над слоем: Главная › Настройки › SSH-доступ
+<p>⚠️ Порт — число от 1 до 65535, попробуй ещё раз</p>
+<p>✏️ <b>Порт SSH</b> · сейчас <code>22</code></p>
+<p>Пришли номер от 1 до 65535. Занятый порт не возьму. В файерволе провайдера, ufw или fail2ban открой новый порт сам</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_fw:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.fw.port — порт SSH: приглашение
+> press set:fw:edit:app.network.ssh_port:
+= edit #1
+══ над слоем: Главная › Настройки › SSH-доступ
+<p>✏️ <b>Порт SSH</b> · сейчас <code>22</code></p>
+<p>Пришли номер от 1 до 65535. Занятый порт не возьму. В файерволе провайдера, ufw или fail2ban открой новый порт сам</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_fw:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)

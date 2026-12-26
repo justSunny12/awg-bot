@@ -30,7 +30,8 @@ HOST, NAME = "app.network.server_host", "app.client_config.server_name"
 SECTIONS = [section.of(sec) for sec in sorted(section.known())]
 
 
-@pytest.mark.parametrize("sec,key", [(s.sec, t.setting.key) for s in SECTIONS for t in s.toggles])
+# тумблер со своей операцией (`put`) пишет не ключ — его правило проверяет файл раздела
+@pytest.mark.parametrize("sec,key", [(s.sec, t.setting.key) for s in SECTIONS for t in s.toggles if t.put is None])
 async def test_the_button_writes_the_position_it_names_and_the_screen_offers_the_other(sockdir, sec, key):
     async with stand(sockdir) as h:
         await h.press(SetCB(sec=sec, act="toggle", key=key, val=kb.OFF))

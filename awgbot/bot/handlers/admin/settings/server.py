@@ -15,7 +15,7 @@ import ipaddress
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Final
 
 from awgbot.agent.configs.model import KEEPALIVE, MTU, SERVER_HOST, SERVER_NAME
 from awgbot.agent.health import api as health_api
@@ -52,17 +52,6 @@ class Seen:
     generation: Generation | None
 
 
-def _host(got: Any) -> Any:
-    """Ответ о хосте; служба хоста не ответила или занята — `None`, иной отказ — наружу."""
-    if not isinstance(got, RemoteError):
-        return got
-    kind = errors.kind_of(got)
-    if kind not in ("host", "host_busy"):
-        raise got
-    errors.note(got, kind)
-    return None
-
-
 async def _seen(link: Link) -> Seen:
     migration = link.of(migration_api.Api, "migration")
     got, ifaces, module = await asyncio.gather(
@@ -72,7 +61,7 @@ async def _seen(link: Link) -> Seen:
         reads.tried(link.of(peers_api.Api, "peers").ifaces_strict()),
         reads.tried(link.of(health_api.Api, "health").awg_module()))
     v, users, state = reads.batch_ok(got[:3], "")
-    return Seen(Values(v), users, state, _host(ifaces), _host(module), _host(got[3]))
+    return Seen(Values(v), users, state, common.host(ifaces), common.host(module), common.host(got[3]))
 
 
 def _pair(u: Users) -> tuple[str, ...]:

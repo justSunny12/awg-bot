@@ -16,6 +16,7 @@ from awgbot.bot.filters import RoleFilter
 from awgbot.bot.handlers.admin.settings import backup, events, monitor, notify, root, server, subs  # noqa: F401
 from awgbot.bot.handlers.admin.settings import (
     backup_phrase,
+    fw,
     mail,
     move,
     move_lists,
@@ -38,6 +39,7 @@ def make_router() -> Router:
             move,
             move_lists,
             service,
+            fw,
     ):
         router.include_router(part.make_router())
     return router

@@ -11,7 +11,6 @@
 == admin.settings — «⚙️ Настройки»
 admin set:backup
 admin set:email
-admin set:fw
 admin set:mig
 admin set:upd
 admin upd:install

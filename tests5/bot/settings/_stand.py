@@ -16,6 +16,7 @@ from awgbot.agent.backups import api as backups_api
 from awgbot.agent.backups.model import BackupsState
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.firewall import api as firewall_api
+from awgbot.agent.firewall.model import Added, Filter, HostTable, Off, Removed, Resolved, Rivals
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import AwgModule
 from awgbot.agent.migration import api as migration_api
@@ -29,17 +30,18 @@ from awgbot.agent.resolver.model import Users
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.settings.model import Value, Zone
 from awgbot.agent.slots import api as slots_api
+from awgbot.agent.sshaccess import api as sshaccess_api
+from awgbot.agent.sshaccess.model import PortFact, SshdOwner
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Rules
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Bonus
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.users import api as users_api
-from awgbot.proto.types import Port
 from awgbot.bot import routers
 from awgbot.bot.place import Place
 from awgbot.bot.store import nav
-from awgbot.proto.types import Page
+from awgbot.proto.types import Addr4, Net4, Page, Port
 from tests5.bot._agent import until
 from tests5.bot._entry import entry
 from tests5.bot.profiles import _card
@@ -58,6 +60,13 @@ PLAN = StartPlan(profiles=2, devices=3, gateways=0, create=3)
 HOST_ZONE = Zone(name="Etc/UTC", source="host", host="Etc/UTC")
 NOT_MOVING = Progress(0, 0, 0, 0, 0, 0, 0, True)
 MEASURED = Alive(ok=True, at="2026-11-01T11:58:00+00:00", down_since=None)
+# вход на хост: фильтр выключен, список пуст, sshd слушает порт таблицы, конфиг sshd ведёт бот, одно устройство администратора
+FILTER = Filter(enabled=False, allow=[], ssh_port=Port(22), open_tcp=[], open_udp=[])
+RESOLVED = Resolved(allow4=[], tunnel4=[], unresolved=[], held=[], open_to_all=False)
+TABLE = HostTable(present=True, current=True, in_file=True, nat=True, admins=[Addr4("10.8.1.2")], admins_live=None, tunnel4=[],
+                  tunnel_ports=[Port(22)], tunnel_nets4=[Net4("10.8.1.0/24")], udp_ports=[])
+PORT = PortFact(table=Port(22), sshd="listening", listening=[Port(22)], why=None, drift=False)
+OWNER = SshdOwner(kind="none", port=Port(22), files=[], effective=[Port(22)])
 # модуль → договор и операции, которые экраны раздела зовут; операция не отвечена — её отвечает тест
 SERVED: dict[str, tuple[type, tuple[str, ...]]] = {
     "settings": (settings_api.Api, ("get", "set", "zone")),
@@ -72,7 +81,8 @@ SERVED: dict[str, tuple[type, tuple[str, ...]]] = {
     "traffic": (traffic_api.Api, ("bonus", "poll_now")),
     "subscription": (subscription_api.Api, ("rules",)),
     "updates": (updates_api.Api, ("installed", "state", "restart")),
-    "firewall": (firewall_api.Api, ("filter",)),
+    "firewall": (firewall_api.Api, ("filter", "resolved", "rivals", "table", "enable", "disable", "allow_add", "allow_remove")),
+    "sshaccess": (sshaccess_api.Api, ("port", "owner", "port_change")),
     "notify.mail": (mail_api.Api, ("box", "last_check", "resume_where", "check", "send_test", "forget")),
     "backups": (backups_api.Api, ("state", "phrase_set")),
 }
@@ -90,6 +100,9 @@ ANSWERS: dict[str, dict[str, Any]] = {
     "traffic": {"bonus": Bonus("gb", gb=100), "poll_now": None},
     "subscription": {"rules": Rules(pause_month_days=2, pause_total_days=28, grace_days=14)},
     "updates": {"restart": None},
+    "firewall": {"filter": FILTER, "resolved": RESOLVED, "rivals": Rivals(ufw=False, firewalld=False), "table": TABLE,
+                 "enable": None, "disable": Off(applied=True)},
+    "sshaccess": {"port": PORT, "owner": OWNER, "port_change": PORT},
     "notify.mail": {"box": MAILBOX, "last_check": CheckMark("none", None, ""), "resume_where": ResumeWhere(False, "")},
     "backups": {"state": COPIES, "phrase_set": None},
 }
@@ -139,6 +152,8 @@ async def stand(sockdir: str, **stored: str) -> AsyncIterator[Held]:
         for name, answers in ANSWERS.items():
             for op, value_ in answers.items():
                 mods[name].answer(op, value_)
+        mods["firewall"].answer_with("allow_add", lambda entries: Added(entries=list(entries), applied=True)).answer_with(
+            "allow_remove", lambda entries: Removed(allow=[], applied=True))
         h = Held(s, None, mods["settings"], mods, dict(stored))
 
         def value(key: str) -> Value:
@@ -160,5 +175,5 @@ async def stand(sockdir: str, **stored: str) -> AsyncIterator[Held]:
         yield h
 
 
-__all__ = ["COPIES", "HOST_ZONE", "Held", "MAILBOX", "MAIN", "MEASURED", "MID", "NOT_MOVING", "NO_PLAN", "PLAN", "PUBLIC", "UID",
-           "narrow", "stand"]
+__all__ = ["COPIES", "FILTER", "HOST_ZONE", "Held", "MAILBOX", "MAIN", "MEASURED", "MID", "NOT_MOVING", "NO_PLAN", "OWNER",
+           "PLAN", "PORT", "PUBLIC", "RESOLVED", "TABLE", "UID", "narrow", "stand"]

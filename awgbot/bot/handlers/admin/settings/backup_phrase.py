@@ -73,7 +73,7 @@ async def on_phrase(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, 
                     clock: Clock | None = None, **data: Any) -> None:
     """«🔑 Задать ключевую фразу» и «сменить»: первый шаг слоем над разделом."""
     s = section.of(sections.BACKUPS)
-    host = section.draw(s, await s.seen(link), gateways, clock)
+    host = section.draw(s, await s.seen(link), gateways, clock, show.origin(cb)[1])
     await state.clear()
     await _first(state)
     await show.ask_over(cb, db, state, words.ask(PHRASE_MIN), KIND, 0, data, host)

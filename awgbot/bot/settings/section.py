@@ -13,13 +13,15 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Final, TypeVar
 
 from awgbot.agent.settings.model import LONG, UNWRITABLE, Setting
-from awgbot.bot import screens
+from awgbot.bot import paging, screens
 from awgbot.bot.agent import Link
 from awgbot.bot.inputs import parse_uint
 from awgbot.bot.middleware import ADMIN
+from awgbot.bot.place import Place
 from awgbot.bot.settings import values
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
@@ -49,12 +51,13 @@ Marks = str | tuple[str, ...] | None
 class Toggle:
     """Тумблер: `row` — подпись строки, `said` — чем его называет всплывашка (пусто — подписью), `asks` — отказ,
     который не отказ, а вопрос: код → блоки слоя вместе с кнопками; `put` — своя запись вместо ключа, `refused` — её
-    отказы словами."""
+    отказы словами. Ответ `put` — слова исхода окном вместо всплывашки положения (записано, но не всё стоит, как
+    сказано), `None` — исход обычный."""
     setting: Setting[bool]
     row: str
     said: str = ""
     asks: Mapping[str, Callable[[], Blocks]] = field(default_factory=dict)
-    put: Callable[[Link, bool], Awaitable[None]] | None = None
+    put: Callable[[Link, bool], Awaitable[str | None]] | None = None
     refused: Refused = field(default_factory=dict)
 
 
@@ -92,7 +95,8 @@ class Section:
     """`sec` — раздел в данных кнопок, `kind` — вид реестра экранов; `seen` — чтения раздела, `parts` — экран по
     прочитанному и признаку «шлюзы есть», а у раздела с давностью (`dated`) — ещё и по часам показа события: «сколько
     назад» считается от момента нажатия, а не от часов процесса. Слой выбора и приглашение такого раздела часы получают
-    тоже: метка пояса в них — та же, что на экране."""
+    тоже: метка пояса в них — та же, что на экране. Раздел со списком (`page` — имя списка у `paging`) получает
+    номер запомненной страницы именем `page`."""
     sec: str
     kind: str
     seen: Callable[[Link], Awaitable[Any]]
@@ -101,6 +105,7 @@ class Section:
     fields: tuple[Field, ...] = ()
     picks: tuple[Pick, ...] = ()
     dated: bool = False
+    page: str = ""
 
 
 def _dated(s: Section, fn: Callable[..., T], clock: Clock | None, *args: Any) -> T:
@@ -110,9 +115,11 @@ def _dated(s: Section, fn: Callable[..., T], clock: Clock | None, *args: Any) ->
     return fn(*args, clock)
 
 
-def draw(s: Section, seen: Any, gateways: bool, clock: Clock | None) -> screens.Parts:
-    """Экран раздела по прочитанному; часы — из данных обновления (их кладёт вход)."""
-    return _dated(s, s.parts, clock, seen, gateways)
+def draw(s: Section, seen: Any, gateways: bool, clock: Clock | None, place: Place | None) -> screens.Parts:
+    """Экран раздела по прочитанному; часы — из данных обновления (их кладёт вход), список — с той страницы, что
+    запомнена для места показа."""
+    parts = s.parts if not s.page else partial(s.parts, page=paging.page_of(place, s.page))
+    return _dated(s, parts, clock, seen, gateways)
 
 
 def layer(s: Section, p: Pick, seen: Any, clock: Clock | None) -> Blocks:
@@ -135,8 +142,8 @@ def declare(s: Section) -> Section:
         raise ValueError(s.sec)
 
     async def screen(_ref: int, *, link: Link, gateways: bool = False, clock: Clock | None = None,
-                     **_: Any) -> screens.Parts:
-        return draw(s, await s.seen(link), gateways, clock)
+                     place: Place | None = None, **_: Any) -> screens.Parts:
+        return draw(s, await s.seen(link), gateways, clock, place)
 
     screens.register(s.kind, screen, role=ADMIN)
     _SECTIONS[s.sec] = s

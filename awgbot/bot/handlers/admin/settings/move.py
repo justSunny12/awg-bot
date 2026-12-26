@@ -65,17 +65,6 @@ class Seen:
     server: Any = None
 
 
-def _host(got: Any) -> Any:
-    """Ответ о хосте; служба хоста не ответила или занята — `None`, иной отказ — наружу."""
-    if not isinstance(got, RemoteError):
-        return got
-    kind = errors.kind_of(got)
-    if kind not in ("host", "host_busy"):
-        raise got
-    errors.note(got, kind)
-    return None
-
-
 async def _seen(link: Link) -> Seen:
     """Интерфейсы спрашиваются у службы хоста, только когда экран и правда будет: иначе их прочтёт «Сервер AWG»."""
     migration = link.of(migration_api.Api, "migration")
@@ -83,7 +72,7 @@ async def _seen(link: Link) -> Seen:
         migration.state.call(), migration.start_plan.call(), link.of(resolver_api.Api, "resolver").users.call()), "")
     if moving.blocked(state, None):
         return Seen(server=await section.of(sections.SERVER).seen(link))
-    return Seen(plan, users, _host(await reads.tried(link.of(peers_api.Api, "peers").ifaces_strict())))
+    return Seen(plan, users, common.host(await reads.tried(link.of(peers_api.Api, "peers").ifaces_strict())))
 
 
 def _parts(s: Seen, draft: Draft, gateways: bool) -> screens.Parts:
