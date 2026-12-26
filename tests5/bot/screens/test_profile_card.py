@@ -18,6 +18,8 @@ from typing import Awaitable, Callable
 import pytest
 
 from awgbot.agent.devices import api as devices_api
+from awgbot.bot import screens
+from awgbot.bot.middleware import ADMIN as ADMIN_ROLE
 from awgbot.bot.place import Place
 from awgbot.bot.store import content
 from awgbot.proto.types import WgKey, WgPriv
@@ -198,9 +200,10 @@ async def test_a_new_link_to_no_card_puts_the_main_below_and_deletes_the_live_me
 @pytest.mark.parametrize("payload", ["upd", "upd-n"], ids=["live", "new"])
 async def test_a_link_of_a_kind_without_a_screen_clears_the_service_and_sends_the_main_anew(payload, tmp_path,
                                                                                            monkeypatch, sockdir):
-    """Вид ссылки бот узнаёт, а экрана у него нет: команда и служебное убраны, главная — новым меню, живое уходит;
+    """Вид ссылки бот узнаёт, а экрана у него нет (сборщик не зарегистрирован): команда и служебное убраны, главная — новым меню, живое уходит;
     метка «-n» тут ничего не меняет — экран ссылки и так внизу."""
     main = await _main(tmp_path, monkeypatch, sockdir)
+    monkeypatch.delitem(screens._BUILDERS, ("set_upd", ADMIN_ROLE))
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         await WP.people(s.world)
         await s.bot.deliver()

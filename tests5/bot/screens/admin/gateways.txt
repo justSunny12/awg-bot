@@ -1817,6 +1817,7 @@
 <p>✅ Шлюз «<tg-button type="callback_data" style="link" data="go:gw-1">MacBook</tg-button>» подключён</p>
   [Скрыть | hd]
 + send #3
+Шлюз «<a href="https://t.me/test_bot?start=gw-1-n">MacBook</a>»:
 ⚙️ Сервер AWG прислал конфигурацию шлюза — применено: имя сервера, подсеть пользователей, устройства администратора, локальные подсети других шлюзов, порт канала конфигурации, конфиг линка, конфиг аплинка
   [Скрыть | hd]
 
@@ -2238,6 +2239,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 /ip dhcp-server network set [find] dns-server=АДРЕС_ШЛЮЗА</pre>
 Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить
 + send #3
+Шлюз «<a href="https://t.me/test_bot?start=gw-1-n">NASPi</a>»:
 ⚙️ Сервер AWG прислал конфигурацию шлюза — применено: VPN-транзит
   [Скрыть | hd]
 
@@ -2264,6 +2266,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ VPN за шлюзом выключен — шлюз применит сам
 + send #2
+Шлюз «<a href="https://t.me/test_bot?start=gw-1-n">NASPi</a>»:
 ⚙️ Сервер AWG прислал конфигурацию шлюза — применено: VPN-транзит
   [Скрыть | hd]
 

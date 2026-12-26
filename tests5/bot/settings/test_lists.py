@@ -13,7 +13,6 @@ from awgbot.agent.users.model import Profile
 from awgbot.bot.callbacks import DeviceCB, PageCB, SetCB
 from awgbot.proto.types import Page
 from awgbot.render import device_label
-from awgbot.render.lists import page_label
 from awgbot.render.profiles.roster import NO_OWNER
 from awgbot.render.settings import move_lists as words
 from awgbot.render.settings.terms import MIG_IDLE, MIG_STALE
@@ -160,11 +159,11 @@ async def test_pages_are_turned_and_remembered(sockdir):
         _world(h, members=[_member(n) for n in many], devices=[_device(n, f"Устройство {n}") for n in many])
         opens = SetCB(sec="mig", act="do", key="pending")
         await h.press(opens)
-        assert page_label(0, 2) in h.shown and _door(42) not in _card.datas(h.shown)
+        assert "· 1/2" in h.shown and _door(42) not in _card.datas(h.shown)
         await h.press(PageCB(screen="mig_pending", ref=0, page=1, back=opens.pack()))
-        assert page_label(1, 2) in h.shown and _door(42) in _card.datas(h.shown)
+        assert "· 2/2" in h.shown and _door(42) in _card.datas(h.shown)
         await h.press(opens)
-        assert page_label(1, 2) in h.shown
+        assert "· 2/2" in h.shown
         h.modules["migration"].reset("members").answer("members", [])         # список сократился — страница зажата
         await h.press(opens)
         assert words.ALL_MOVED in h.shown
