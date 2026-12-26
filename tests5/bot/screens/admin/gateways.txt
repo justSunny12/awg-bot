@@ -1216,3 +1216,83 @@
 <p>РФ-доступ выключен — разрешать нечего, пока он не включён</p>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
+
+### adm.gw.health — здоровье шлюза: проблем нет
+> press gws:health:1:
+~ Проверяю…
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Здоровье</b></p>
+<table compact striped>
+<tr><td>🩺 <b>pi</b></td><td align="right">🟢 проблем нет</td></tr>
+</table>
+<table compact striped>
+<tr><td>RAM</td><td align="right">свободно 2 345 МБ</td></tr>
+<tr><td>Диск</td><td align="right">свободно 88 ГБ</td></tr>
+<tr><td>Питание</td><td align="right">в порядке</td></tr>
+<tr><td>Модуль awg</td><td align="right">1.0.20250101 · для всех ядер (2)</td></tr>
+</table>
+<footer>замер <tg-time unix="1789455032" format="r">15.09 11:51</tg-time> <tg-button type="callback_data" style="link" data="gws:health:1:">🔄</tg-button></footer>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+
+### adm.gw.health.bad — здоровье шлюза: выход наружу, SMART и питание
+> press gws:health:1:
+~ Проверяю…
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Здоровье</b></p>
+<table compact striped>
+<tr><td>🩺 <b>pi</b></td><td align="right">🔴 проблем: 2</td></tr>
+</table>
+<table compact striped>
+<tr><td>🔴 Выход наружу</td><td align="right"></td></tr>
+</table>
+<table compact striped>
+<tr><td>RAM</td><td align="right">свободно 2 345 МБ</td></tr>
+<tr><td>Диск</td><td align="right">свободно 88 ГБ · 🔴 SMART сообщает о сбое</td></tr>
+<tr><td>Питание</td><td align="right">⚠️ недонапряжение</td></tr>
+<tr><td>Модуль awg</td><td align="right">1.0.20250101 · для всех ядер (2)</td></tr>
+</table>
+<p>Замени носитель: настройки шлюза сохраняются в резервную копию сервера AWG</p>
+<p>Проверь блок питания</p>
+<tg-button-row><tg-button type="callback_data" data="gws:repair:1:health">🚑 Восстановить</tg-button></tg-button-row>
+<footer>замер <tg-time unix="1789455032" format="r">15.09 11:51</tg-time> <tg-button type="callback_data" style="link" data="gws:health:1:">🔄</tg-button></footer>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+
+### adm.gw.health.nolink — здоровье шлюза без связи — одна строка
+> press gws:health:1:
+~ Проверяю…
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Здоровье</b></p>
+<p>нет связи со шлюзом</p>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+
+### adm.gw.repair — восстановить шлюз, несущий трафик? — вопрос над «Здоровьем»
+> press gws:repair:1:health
+= edit #1
+══ над слоем: Главная › Шлюзы › Шлюз › Здоровье
+<p>🚑 <b>Восстановить Шлюз?</b></p>
+<p>Переставлю правила шлюза и переподниму линк — РФ-доступ у всех прервётся на секунды</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="gws:repair_yes:1:health">🚑 Восстановить</tg-button><tg-button type="callback_data" data="x:gw_health:1">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.gw.repair.yes — шлюз восстановлен
+> press gws:repair_yes:1:health
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Здоровье</b></p>
+<table compact striped>
+<tr><td>🩺 <b>pi</b></td><td align="right">🔴 проблем: 2</td></tr>
+</table>
+<table compact striped>
+<tr><td>🔴 Выход наружу</td><td align="right"></td></tr>
+</table>
+<table compact striped>
+<tr><td>RAM</td><td align="right">свободно 2 345 МБ</td></tr>
+<tr><td>Диск</td><td align="right">свободно 88 ГБ · 🔴 SMART сообщает о сбое</td></tr>
+<tr><td>Питание</td><td align="right">⚠️ недонапряжение</td></tr>
+<tr><td>Модуль awg</td><td align="right">1.0.20250101 · для всех ядер (2)</td></tr>
+</table>
+<p>Замени носитель: настройки шлюза сохраняются в резервную копию сервера AWG</p>
+<p>Проверь блок питания</p>
+<tg-button-row><tg-button type="callback_data" data="gws:repair:1:health">🚑 Восстановить</tg-button></tg-button-row>
+<footer>замер <tg-time unix="1789455032" format="r">15.09 11:51</tg-time> <tg-button type="callback_data" style="link" data="gws:health:1:">🔄</tg-button></footer>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ Шлюз восстановлен
