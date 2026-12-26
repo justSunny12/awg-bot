@@ -235,3 +235,226 @@
 <p>✏️ <b>Часовой пояс</b> · сейчас UTC+5</p>
 <p>Пришли сдвиг или имя пояса, например <code>+3</code> или <code>Europe/Berlin</code></p>
 <tg-button-row><tg-button type="callback_data" data="x:set_svc:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.dns.now.blocked — «Переехать сейчас», когда идёт переезд — объяснение
+> press set:dns:do:now:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
+<tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
+<tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">1.1.1.1, 1.0.0.1</tg-button></td></tr>
+<tr><td>⠀⠀</td><td align="right">публичный, при переезде станет свой · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
+<tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
+<tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
+<tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24</td></tr>
+<tr><td>🧩 Модуль AWG</td><td align="right">3.1.20260812 · поколение 1</td></tr>
+</table>
+<p>🚚 Сменить порт или подсеть сейчас нельзя: переезд уже идёт</p>
+<blockquote expandable>Правки уходят только в новые ссылки: старые несут то, с чем их выдали.<br>Порт и подсеть меняются переездом: каждое устройство получит вторую конфигурацию, пользователи применят её, когда им будет удобно</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~! Переехать сейчас нельзя: переезд уже идёт. Решение записано — при следующем переезде
+
+### adm.set.mig_prep.go.fail — подготовка переезда: отказ — ничего не тронуто
+> press set:mig_prep:do:go:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
+<tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
+<tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">1.1.1.1, 1.0.0.1</tg-button></td></tr>
+<tr><td>⠀⠀</td><td align="right">публичный · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
+<tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
+<tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
+<tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24 · <tg-button type="callback_data" style="link" data="set:mig_prep:open::">сменить</tg-button></td></tr>
+<tr><td>🧩 Модуль AWG</td><td align="right">3.1.20260812 · поколение 1</td></tr>
+</table>
+<blockquote expandable>Правки уходят только в новые ссылки: старые несут то, с чем их выдали.<br>Порт и подсеть меняются переездом: каждое устройство получит вторую конфигурацию, пользователи применят её, когда им будет удобно</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
++ send #2
+🚚 Поднимаю новый интерфейс: ключи, порт, обфускация, автозагрузка — несколько секунд
+= edit #2
+⚠️ <b>Новый интерфейс не поднят</b>
+
+Подсеть занята: её пересекает подсеть интерфейса <code>awg0</code>. Выбери другую
+
+Ничего не изменилось: прежний интерфейс работает как работал
+  [Скрыть | hd]
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
+<tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
+<tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">1.1.1.1, 1.0.0.1</tg-button></td></tr>
+<tr><td>⠀⠀</td><td align="right">публичный · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
+<tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
+<tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
+<tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24 · <tg-button type="callback_data" style="link" data="set:mig_prep:open::">сменить</tg-button></td></tr>
+<tr><td>🧩 Модуль AWG</td><td align="right">3.1.20260812 · поколение 1</td></tr>
+</table>
+<blockquote expandable>Правки уходят только в новые ссылки: старые несут то, с чем их выдали.<br>Порт и подсеть меняются переездом: каждое устройство получит вторую конфигурацию, пользователи применят её, когда им будет удобно</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.mig_prep.go — подготовка переезда: интерфейс поднят на своём порту в своей подсети
+> press set:mig_prep:do:go:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
+<tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
+<tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">1.1.1.1, 1.0.0.1</tg-button></td></tr>
+<tr><td>⠀⠀</td><td align="right">публичный · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
+<tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
+<tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
+<tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24 · <tg-button type="callback_data" style="link" data="set:mig_prep:open::">сменить</tg-button></td></tr>
+<tr><td>🧩 Модуль AWG</td><td align="right">3.1.20260812 · поколение 1</td></tr>
+</table>
+<blockquote expandable>Правки уходят только в новые ссылки: старые несут то, с чем их выдали.<br>Порт и подсеть меняются переездом: каждое устройство получит вторую конфигурацию, пользователи применят её, когда им будет удобно</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
++ send #2
+🚚 Поднимаю новый интерфейс: ключи, порт, обфускация, автозагрузка — несколько секунд
+= edit #2
+✅ Новый интерфейс поднят: <code>awg1</code>, порт 443, <code>10.20.30.0/24</code>
+
+Прежний работает как работал. Дальше — переезд: каждое устройство получит вторую конфигурацию
+  [Скрыть | hd]
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
+<tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
+<tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">1.1.1.1, 1.0.0.1</tg-button></td></tr>
+<tr><td>⠀⠀</td><td align="right">публичный · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
+<tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
+<tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
+<tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24</td></tr>
+<tr><td>🧩 Модуль AWG</td><td align="right">3.1.20260812 · поколение 1</td></tr>
+</table>
+<p>🚚 Сменить порт или подсеть сейчас нельзя: второй интерфейс уже поднят — начни переезд в «🔧 Сервис» или отмени его</p>
+<blockquote expandable>Правки уходят только в новые ссылки: старые несут то, с чем их выдали.<br>Порт и подсеть меняются переездом: каждое устройство получит вторую конфигурацию, пользователи применят её, когда им будет удобно</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.dns.now — резолвер — переехать сейчас
+> press set:dns:do:now:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Порт или подсеть</b></p>
+<table compact striped>
+<tr><td>Сейчас</td><td align="right">порт 43125, 10.8.1.0/24</td></tr>
+<tr><td>Новый порт</td><td align="right"><tg-button type="callback_data" style="link" data="set:mig_prep:edit:port:">случайный высокий</tg-button></td></tr>
+<tr><td>Новая подсеть</td><td align="right"><tg-button type="callback_data" style="link" data="set:mig_prep:edit:subnet:">первая свободная</tg-button></td></tr>
+<tr><td>DNS</td><td align="right">станет свой резолвер</td></tr>
+</table>
+<p>Вторую конфигурацию получат все устройства, но готовность к завершению переезда считаем по 2 устройствам у 2 профилей — тем, что были онлайн за последние две недели</p>
+<p>⚠️ При завершении переезда устройства, не применившие новую конфигурацию, потеряют доступ — но перевыпуск конфигурации по ним останется доступен</p>
+<blockquote expandable>Порт и подсеть вшиты в ссылки, поэтому меняются только переездом;<br>прежние конфигурации работают до завершения — переходят, когда удобно;<br>отменить переезд можно в любой момент — без последствий;<br>кого отключит завершение, бот назовёт поимённо до подтверждения</blockquote>
+<tg-button-row><tg-button type="callback_data" data="set:mig_prep:do:go:">🚚 Поднять интерфейс</tg-button></tg-button-row>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.mig_prep — смена порта или подсети
+> press set:mig_prep:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Порт или подсеть</b></p>
+<table compact striped>
+<tr><td>Сейчас</td><td align="right">порт 43125, 10.8.1.0/24</td></tr>
+<tr><td>Новый порт</td><td align="right"><tg-button type="callback_data" style="link" data="set:mig_prep:edit:port:">случайный высокий</tg-button></td></tr>
+<tr><td>Новая подсеть</td><td align="right"><tg-button type="callback_data" style="link" data="set:mig_prep:edit:subnet:">первая свободная</tg-button></td></tr>
+</table>
+<p>Вторую конфигурацию получат все устройства, но готовность к завершению переезда считаем по 2 устройствам у 2 профилей — тем, что были онлайн за последние две недели</p>
+<p>⚠️ При завершении переезда устройства, не применившие новую конфигурацию, потеряют доступ — но перевыпуск конфигурации по ним останется доступен</p>
+<blockquote expandable>Порт и подсеть вшиты в ссылки, поэтому меняются только переездом;<br>прежние конфигурации работают до завершения — переходят, когда удобно;<br>отменить переезд можно в любой момент — без последствий;<br>кого отключит завершение, бот назовёт поимённо до подтверждения</blockquote>
+<tg-button-row><tg-button type="callback_data" data="set:mig_prep:do:go:">🚚 Поднять интерфейс</tg-button></tg-button-row>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.mig_prep.port.bad — свой порт: буквы — не порт
+> text «abc»
+- delete #2
+= edit #1
+══ над слоем: Главная › … › Порт или подсеть
+<p>⚠️ Порт — число от 1 до 65535, попробуй ещё раз</p>
+<p>✏️ <b>Новый порт</b> · 1–65535</p>
+<p>Пришли номер порта. 443 подойдёт, если на сервере его никто не слушает: UDP на 443 похож на QUIC. Занятый порт не возьму</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_mig_prep:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.mig_prep.subnet.public — своя подсеть: не частная — переспрос
+> text «203.0.113.0/24»
+- delete #2
+= edit #1
+══ над слоем: Главная › … › Порт или подсеть
+<p>⚠️ Подойдёт только частная подсеть: 10.x, 172.16–172.31 или 192.168.x</p>
+<p>✏️ <b>Новая подсеть</b> · например, <code>10.20.30.0/24</code></p>
+<p>Занятую сервером, шлюзами или их локальными сетями не возьму. 192.168.0.0 и 192.168.1.0 лучше не брать: они стоят у большинства роутеров, и устройство с такой же локальной сетью потеряет связь с ней</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_mig_prep:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.mig_prep.port — свой порт: приглашение
+> press set:mig_prep:edit:port:
+= edit #1
+══ над слоем: Главная › … › Порт или подсеть
+<p>✏️ <b>Новый порт</b> · 1–65535</p>
+<p>Пришли номер порта. 443 подойдёт, если на сервере его никто не слушает: UDP на 443 похож на QUIC. Занятый порт не возьму</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_mig_prep:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.mig_prep.port.done — свой порт: экран с портом
+> text «443»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Порт или подсеть</b></p>
+<table compact striped>
+<tr><td>Сейчас</td><td align="right">порт 43125, 10.8.1.0/24</td></tr>
+<tr><td>Новый порт</td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:mig_prep:edit:port:">443</tg-button></mark></td></tr>
+<tr><td>Новая подсеть</td><td align="right"><tg-button type="callback_data" style="link" data="set:mig_prep:edit:subnet:">первая свободная</tg-button></td></tr>
+</table>
+<p>Вторую конфигурацию получат все устройства, но готовность к завершению переезда считаем по 2 устройствам у 2 профилей — тем, что были онлайн за последние две недели</p>
+<p>⚠️ При завершении переезда устройства, не применившие новую конфигурацию, потеряют доступ — но перевыпуск конфигурации по ним останется доступен</p>
+<blockquote expandable>Порт и подсеть вшиты в ссылки, поэтому меняются только переездом;<br>прежние конфигурации работают до завершения — переходят, когда удобно;<br>отменить переезд можно в любой момент — без последствий;<br>кого отключит завершение, бот назовёт поимённо до подтверждения</blockquote>
+<tg-button-row><tg-button type="callback_data" data="set:mig_prep:do:go:">🚚 Поднять интерфейс</tg-button></tg-button-row>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.mig_prep.subnet.done — своя подсеть: экран с портом и подсетью
+> text «10.20.30»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Порт или подсеть</b></p>
+<table compact striped>
+<tr><td>Сейчас</td><td align="right">порт 43125, 10.8.1.0/24</td></tr>
+<tr><td>Новый порт</td><td align="right"><tg-button type="callback_data" style="link" data="set:mig_prep:edit:port:">443</tg-button></td></tr>
+<tr><td>Новая подсеть</td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:mig_prep:edit:subnet:">10.20.30.0/24</tg-button></mark></td></tr>
+</table>
+<p>Вторую конфигурацию получат все устройства, но готовность к завершению переезда считаем по 2 устройствам у 2 профилей — тем, что были онлайн за последние две недели</p>
+<p>⚠️ При завершении переезда устройства, не применившие новую конфигурацию, потеряют доступ — но перевыпуск конфигурации по ним останется доступен</p>
+<blockquote expandable>Порт и подсеть вшиты в ссылки, поэтому меняются только переездом;<br>прежние конфигурации работают до завершения — переходят, когда удобно;<br>отменить переезд можно в любой момент — без последствий;<br>кого отключит завершение, бот назовёт поимённо до подтверждения</blockquote>
+<tg-button-row><tg-button type="callback_data" data="set:mig_prep:do:go:">🚚 Поднять интерфейс</tg-button></tg-button-row>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.mig_prep.subnet.bad — своя подсеть: маска не /24 — переспрос
+> text «10.20.30.0/16»
+- delete #2
+= edit #1
+══ над слоем: Главная › … › Порт или подсеть
+<p>⚠️ Подсеть — вида 10.20.30.0/24, попробуй ещё раз</p>
+<p>✏️ <b>Новая подсеть</b> · например, <code>10.20.30.0/24</code></p>
+<p>Занятую сервером, шлюзами или их локальными сетями не возьму. 192.168.0.0 и 192.168.1.0 лучше не брать: они стоят у большинства роутеров, и устройство с такой же локальной сетью потеряет связь с ней</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_mig_prep:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.mig_prep.subnet — своя подсеть: приглашение, введённый порт остаётся
+> press set:mig_prep:edit:subnet:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Порт или подсеть</b></p>
+<table compact striped>
+<tr><td>Сейчас</td><td align="right">порт 43125, 10.8.1.0/24</td></tr>
+<tr><td>Новый порт</td><td align="right"><tg-button type="callback_data" style="link" data="set:mig_prep:edit:port:">443</tg-button></td></tr>
+<tr><td>Новая подсеть</td><td align="right"><tg-button type="callback_data" style="link" data="set:mig_prep:edit:subnet:">первая свободная</tg-button></td></tr>
+</table>
+<p>Вторую конфигурацию получат все устройства, но готовность к завершению переезда считаем по 2 устройствам у 2 профилей — тем, что были онлайн за последние две недели</p>
+<p>⚠️ При завершении переезда устройства, не применившие новую конфигурацию, потеряют доступ — но перевыпуск конфигурации по ним останется доступен</p>
+<blockquote expandable>Порт и подсеть вшиты в ссылки, поэтому меняются только переездом;<br>прежние конфигурации работают до завершения — переходят, когда удобно;<br>отменить переезд можно в любой момент — без последствий;<br>кого отключит завершение, бот назовёт поимённо до подтверждения</blockquote>
+<tg-button-row><tg-button type="callback_data" data="set:mig_prep:do:go:">🚚 Поднять интерфейс</tg-button></tg-button-row>
+<hr>
+<p>✏️ <b>Новая подсеть</b> · например, <code>10.20.30.0/24</code></p>
+<p>Занятую сервером, шлюзами или их локальными сетями не возьму. 192.168.0.0 и 192.168.1.0 лучше не брать: они стоят у большинства роутеров, и устройство с такой же локальной сетью потеряет связь с ней</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_mig_prep:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)

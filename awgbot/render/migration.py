@@ -41,6 +41,11 @@ def blocked(why: str, generation: int = 0) -> str:
     return _BLOCKED.get(why, _BLOCKED["running"])
 
 
+def why(code: str) -> str:
+    """Почему второй интерфейс не поднялся — код причины словами; незнакомый — пусто."""
+    return _WHY.get(code, "")
+
+
 def _gw(name: object, slot: object) -> str:
     return f"«{esc_q(name)}»" if name else str(slot)
 

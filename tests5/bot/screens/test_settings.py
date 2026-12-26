@@ -36,6 +36,7 @@ def host(w: World) -> None:
         return replace(got, port=Port(43125)) if iface == "awg0" else got
     w.agent.host.answer_with("dns.users_state", model.users_state)
     w.agent.host.answer_with("iface.params", params)
+    w.agent.host.answer_with("host.port_busy", lambda port: None)
     w.agent.host.answer_with("host.awg_module", lambda: AwgModule("3.1.20260812", "s"))
 
 

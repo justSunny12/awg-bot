@@ -90,7 +90,7 @@ def _parts(s: Seen, gateways: bool) -> screens.Parts:
     v = s.v
     main = next((i for i in s.ifaces or () if i.role == "main"), None)
     reason = moving.blocked(s.moving, s.generation)
-    port = words.UNREAD if main is None else words.port(main.port, str(main.subnet))
+    port = terms.UNREAD if main is None else words.port(main.port, str(main.subnet))
     rows = [(words.ADDRESS, kb.value(SEC, SERVER_HOST, words.address(v.text(SERVER_HOST)))),
             (words.NAME, kb.value(SEC, SERVER_NAME, v.text(SERVER_NAME))),
             (words.DNS, kb.value(SEC, DNS1, ", ".join(_pair(s.users)))), (terms.WHOSE, _whose(s.users)),

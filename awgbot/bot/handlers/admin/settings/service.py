@@ -37,7 +37,6 @@ from awgbot.bot import dialog, errors, outcome, restart, screens, show, ui, zone
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.handlers.admin.settings import common
-from awgbot.bot.keyboards.settings import move_lists
 from awgbot.bot.keyboards.settings import service as kb
 from awgbot.bot.keyboards.settings import terms as sections
 from awgbot.bot.reads import batch_ok
@@ -96,9 +95,9 @@ def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
         p = s.progress
         done = (words.progress((p.profiles_done, p.profiles_total), (p.devices_done, p.devices_total))
                 if p.devices_total else words.MOVING_EMPTY)
-        rows.append((words.MOVE, f"{done} · {ui.word(words.PENDING, move_lists.opens(move_lists.PENDING))}"))
+        rows.append((words.MOVE, f"{done} · {ui.word(words.PENDING, sections.mig(sections.PENDING))}"))
     if stage == "prepared" and s.orphans:
-        rows.append((words.ORPHANS, ui.word(str(len(s.orphans)), move_lists.opens(move_lists.ORPHANS))))
+        rows.append((words.ORPHANS, ui.word(str(len(s.orphans)), sections.mig(sections.ORPHANS))))
     tail = (rich.para(words.SAME_CLOCK) + (rich.para(words.MOVING) if stage == "running" else "") + kb.restarts()
             + (kb.start() if stage == "prepared" else kb.running() if stage == "running" else "")
             + kb.link_keys(bool(s.rekey)))

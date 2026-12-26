@@ -1,8 +1,18 @@
-"""moving.py — можно ли сейчас начать переезд: экраны, которые его предлагают, говорят причину заранее, а не отказом."""
+"""moving.py — можно ли сейчас начать переезд: экраны, которые его предлагают, говорят причину заранее, а не отказом; и
+что можно назвать новому интерфейсу — порт и подсеть. Форму подсети и частный диапазон бот проверяет сам, до агента;
+занята ли она, решает подъём."""
 from __future__ import annotations
 
+import ipaddress
+from typing import Final
+
 from awgbot.agent.migration.model import Generation, MigrationState
+from awgbot.bot.inputs import parse_uint
+from awgbot.bot.settings.section import Bad
 from awgbot.render import migration as words
+from awgbot.render.settings import move
+
+PRIVATE: Final = tuple(ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 
 
 def blocked(state: MigrationState, generation: Generation | None) -> str:
@@ -16,4 +26,26 @@ def blocked(state: MigrationState, generation: Generation | None) -> str:
     return words.blocked("restart") if state.restart is not None else ""
 
 
-__all__ = ["blocked"]
+def port(text: str) -> int:
+    got = parse_uint(text, 1, 65535)
+    if got is None:
+        raise Bad(move.BAD_PORT)
+    return got
+
+
+def subnet(text: str) -> str:
+    """Первые три октета частной /24: «10.20.30.0/24», «10.20.30.0», «10.20.30/24» и «10.20.30» — одно и то же."""
+    word = text.removesuffix("/24")
+    octets = word.split(".")
+    if len(octets) == 4 and octets[3] == "0":
+        octets = octets[:3]
+    if len(octets) != 3 or not all(o.isascii() and o.isdigit() and len(o) <= 3 and int(o) <= 255 for o in octets):
+        raise Bad(move.BAD_SUBNET)
+    prefix = ".".join(str(int(o)) for o in octets)
+    net = ipaddress.IPv4Network(f"{prefix}.0/24")
+    if not any(net.subnet_of(p) for p in PRIVATE):
+        raise Bad(move.NOT_PRIVATE)
+    return prefix
+
+
+__all__ = ["PRIVATE", "blocked", "port", "subnet"]

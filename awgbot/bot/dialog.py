@@ -44,6 +44,8 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import BaseStorage, StorageKey
 
 KEY: Final = "dialog"
+# вид экрана, который сам — черновик в данных диалога: «Отмена» ввода поверх него снимает только шаг, введённое цело
+DRAFT: Final = "draft_of"
 PRESSED_MAX: Final = 16
 
 # замок проверки-и-снятия на чат: хранилище диалогов может уступать цикл между чтением и записью; замков столько,
@@ -163,5 +165,5 @@ async def pressing(state: FSMContext, mid: int) -> AsyncIterator[Press]:
             held.remove(mid)
 
 
-__all__ = ["KEY", "PRESSED_MAX", "Press", "Taken", "acting", "alive", "claim", "opened", "pressing", "reopen",
+__all__ = ["DRAFT", "KEY", "PRESSED_MAX", "Press", "Taken", "acting", "alive", "claim", "opened", "pressing", "reopen",
            "settle", "take"]

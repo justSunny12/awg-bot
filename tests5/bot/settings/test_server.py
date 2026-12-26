@@ -19,6 +19,7 @@ from awgbot.bot.middleware import ADMIN
 from awgbot.render.panel import admin as panel_words
 from awgbot.render.settings import resolver as words
 from awgbot.render.settings import server as server_words
+from awgbot.render.settings import terms
 from tests5.bot.profiles import _card
 from tests5.bot.settings._stand import MAIN, MID, PUBLIC, stand
 
@@ -66,7 +67,7 @@ async def test_a_silent_host_service_leaves_the_server_screen_open(sockdir):
         h.modules["health"].reset("awg_module").refuse("awg_module", *HOST_DOWN)
         h.modules["migration"].reset("generation").refuse("generation", *HOST_DOWN)
         await h.press(SetCB(sec="srv"))
-        assert server_words.UNREAD in h.shown and server_words.UNKNOWN in h.shown
+        assert terms.UNREAD in h.shown and server_words.UNKNOWN in h.shown
         assert f"set:srv:edit:{DNS1}:" in _card.datas(h.shown)
 
 

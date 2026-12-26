@@ -27,10 +27,6 @@ def do(key: str) -> SetCB:
     return SetCB(sec=SEC, act="do", key=key)
 
 
-def mig(key: str) -> SetCB:
-    return SetCB(sec=terms.MIG, act="do", key=key)
-
-
 def _cancel() -> tuple[str, CancelCB]:
     return chat.NO, CancelCB(kind=terms.kind(SEC))
 
@@ -41,12 +37,12 @@ def restarts() -> str:
 
 def start() -> str:
     """Переезд подготовлен: второй интерфейс поднят."""
-    return ui.row((words.START, mig(START)))
+    return ui.row((words.START, terms.mig(START)))
 
 
 def running() -> str:
     """Переезд идёт: завершить или отменить."""
-    return ui.row((words.FINISH, mig(FINISH)), (words.CANCEL, mig(CANCEL)))
+    return ui.row((words.FINISH, terms.mig(FINISH)), (words.CANCEL, terms.mig(CANCEL)))
 
 
 def link_keys(offered: bool) -> str:
@@ -67,4 +63,4 @@ def zones() -> str:
 
 
 __all__ = ["AWG", "BOT", "CANCEL", "FINISH", "LINK_KEYS", "OFFSETS", "SEC", "START", "YES",
-           "ask", "do", "link_keys", "mig", "restarts", "running", "start", "zones"]
+           "ask", "do", "link_keys", "restarts", "running", "start", "zones"]

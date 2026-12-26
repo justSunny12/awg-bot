@@ -19,6 +19,7 @@ from awgbot.bot.keyboards.settings import terms as kb
 from awgbot.bot.middleware import ADMIN
 from awgbot.proto.errors import RemoteError
 from awgbot.render.textfmt import rich
+from tests5.bot.profiles import _card
 from tests5.bot.settings._stand import MID, stand
 from tests5.kit.tg import bad
 
@@ -34,6 +35,7 @@ def work(monkeypatch):
         said: str | None = DONE
         fails: RemoteError | None = None
         words: str | None = None
+        new = False
         reads = 0
     w = Work()
     w.gate, w.started = asyncio.Event(), asyncio.Event()
@@ -55,7 +57,8 @@ def work(monkeypatch):
         return w.said
 
     async def on_go(cb, state, db, **data):
-        await ongoing.run(cb, db, ("probe", 0), data, going=GOING, act=act, said=words, refused=lambda e: w.words, state=state)
+        await ongoing.run(cb, db, ("probe", 0), data, going=GOING, act=act, said=words, refused=lambda e: w.words, new=w.new,
+                          state=state)
     make = settings_screens.make_router
 
     def with_probe():
@@ -128,3 +131,16 @@ async def test_a_refusal_is_told_in_the_same_message(sockdir, work, words):
         await h.press(GO)
         assert _own(h)[-1] == ("editMessageText", words or errors.line(errors.kind_of(work.fails)))
         assert f"{HOST} 2" in _menu(h)
+
+
+async def test_a_press_off_the_menu_brings_the_host_anew_and_rereads_it_there(sockdir, work):
+    """Кнопка уведомления: хозяин — новым меню ниже, уведомление теряет кнопку, перечитанный хозяин — в новое меню."""
+    work.new = True
+    async with stand(sockdir) as h:
+        await h.press(GO, mid=MID + 1)
+        sent = h.s.tg.sent
+        assert any(m.__api_method__ == "editMessageReplyMarkup" and m.message_id == MID + 1 for m in sent)
+        assert not any(m.__api_method__ == "editMessageText" and m.message_id in (MID, MID + 1) for m in sent)
+        assert any(m.__api_method__ == "sendRichMessage" and f"{HOST} 1" in _card.body(m) for m in sent)
+        assert any(m.__api_method__ == "editMessageText" and f"{HOST} 2" in _card.body(m) for m in sent)
+        assert _own(h)[-1] == ("editMessageText", DONE) and work.reads == 2

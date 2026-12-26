@@ -6,6 +6,9 @@
 новым сообщением, с повторами: действие исполнено, и промолчать о нём нельзя. Итог без слов (`None`) — сообщение хода
 уходит: всё сказано иначе (файлом копии).
 
+Нажатие не из меню (кнопка уведомления) — хозяин приходит новым меню ниже, а уведомление теряет кнопки исполненного
+действия (`outcome.done_anew`); перечитанный хозяин ложится в это новое меню, а не на уведомление.
+
 После итога хозяин перечитывается на своём месте — если человек за это время ничего не нажал и не написал: иначе он
 лёг бы на экран, который тот уже открыл.
 
@@ -22,8 +25,8 @@ from aiogram.types import CallbackQuery
 
 from awgbot.bot import errors, outcome, screens, show, tidy
 from awgbot.bot.keyboards.common import hide_only
-from awgbot.bot.store import Db
-from awgbot.bot.tg import answers
+from awgbot.bot.store import Db, nav
+from awgbot.bot.tg import answers, body
 from awgbot.bot.tg import pace as tg_pace
 from awgbot.bot.tg import send as tg
 from awgbot.proto.errors import RemoteError
@@ -43,12 +46,13 @@ async def _calm(step: Awaitable[Any]) -> None:
 
 async def run(cb: CallbackQuery, db: Db, host: tuple[str, int], data: Mapping[str, Any], *, going: str,
               act: Callable[[], Awaitable[T]], said: Callable[[T], Awaitable[str | None]],
-              refused: Callable[[RemoteError], str | None], **extra: Any) -> T | None:
+              refused: Callable[[RemoteError], str | None], new: bool = False, **extra: Any) -> T | None:
     """`going` — слова хода, `act` — действие агента, `said` — итог словами по его ответу, `refused` — отказ словами
-    раздела целиком (`None` — своих нет: общие слова отказа). `host` — экран под меню, `data` — данные обновления как
-    есть, `extra` — что вызывающий называет сам. Ответ — ответ действия; отказано — `None`."""
+    раздела целиком (`None` — своих нет: общие слова отказа). `host` — экран под меню, `new` — он приходит новым меню
+    (нажатие не из меню), `data` — данные обновления как есть, `extra` — что вызывающий называет сам. Ответ — ответ
+    действия; отказано — `None`."""
     bot, place, _ = show.origin(cb)
-    await _calm(outcome.done_here(cb, db, host, data, **extra))
+    await _calm((outcome.done_anew if new else outcome.done_here)(cb, db, host, data, **extra))
     pace = tg_pace.of(bot)
     note = await tg.send(bot, place, going, None, silent=False, pace=pace)
     got: T | None = None
@@ -69,15 +73,23 @@ async def run(cb: CallbackQuery, db: Db, host: tuple[str, int], data: Mapping[st
     elif note.message is None or not (await tg.edit(bot, place.chat, note.message, text, hide_only(), pace=pace)).done:
         await tg.persist(bot, place, text, hide_only(), pace=pace)
     if answers.latest(cb):
-        await _calm(_again(cb, db, host, data, extra))
+        await _calm(_again(cb, db, host, data, extra, new=new))
     return got
 
 
-async def _again(cb: CallbackQuery, db: Db, host: tuple[str, int], data: Mapping[str, Any], extra: Mapping[str, Any]) -> None:
-    _, place, _ = show.origin(cb)
+async def _again(cb: CallbackQuery, db: Db, host: tuple[str, int], data: Mapping[str, Any], extra: Mapping[str, Any], *,
+                 new: bool) -> None:
+    bot, place, _ = show.origin(cb)
+    live = await db.run(nav.live, place) if new else None
+    if new and live is None:
+        return
     parts = await screens.render(host[0], host[1], data, place=place, db=db, **extra)
-    if parts is not None and answers.latest(cb):           # чтение хозяина тоже ждёт: человек мог уйти за это время
+    if parts is None or not answers.latest(cb):            # чтение хозяина тоже ждёт: человек мог уйти за это время
+        return
+    if live is None:
         await show.edit(cb, db, *parts)
+    else:
+        await body.edit(bot, place.chat, live, *parts)
 
 
 __all__ = ["run"]

@@ -17,7 +17,6 @@ MODULE: Final = "🧩 Модуль AWG"
 SET_UP: Final = "настроить"
 NO_ADDRESS: Final = "⚠️ не задан"
 UNKNOWN: Final = "не определён"
-UNREAD: Final = "не определены"
 OWN: Final = "свой резолвер"
 PUBLIC: Final = "публичный"
 WILL_BE_OWN: Final = "публичный, при переезде станет свой"
@@ -79,4 +78,4 @@ def blocked(reason: str) -> str:
 
 __all__ = ["ADDRESS", "ADDRESS_ASK", "ADDRESS_HINT", "DNS", "DNS_ASK", "DNS_COUNT", "DNS_HINT", "IP_TYPO", "KEEPALIVE",
            "MODULE", "MTU", "MTU_ASK", "NAME", "NAME_ASK", "NAME_HINT", "NOTE", "NOT_HOST", "LONG_ADDRESS",
-           "LONG_NAME", "OWN", "PORT", "PUBLIC", "SET_UP", "UNREAD", "WILL_BE_OWN", "address", "blocked", "keepalive", "module", "not_ip", "port", "port_differs"]
+           "LONG_NAME", "OWN", "PORT", "PUBLIC", "SET_UP", "WILL_BE_OWN", "address", "blocked", "keepalive", "module", "not_ip", "port", "port_differs"]

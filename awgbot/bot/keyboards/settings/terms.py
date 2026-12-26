@@ -24,6 +24,9 @@ SERVER: Final = "srv"
 RESOLVER: Final = "dns"
 MOVE: Final = "mig_prep"
 MIG: Final = "mig"                       # идущий переезд под «Сервисом»: действия и списки
+# списки переезда: двери на них — у «Сервиса»
+PENDING: Final = "pending"
+ORPHANS: Final = "orphans"
 SSH: Final = "fw"
 MAIL: Final = "email"
 SUBS: Final = "subs"
@@ -68,11 +71,16 @@ def choice(sec: str, s: Setting[Any], word: str = "") -> SetCB:
     return SetCB(sec=sec, act="pick", key=s.key, val=word)
 
 
+def mig(key: str) -> SetCB:
+    """Переезд профилей под «Сервисом»: действие или список по ключу."""
+    return SetCB(sec=MIG, act="do", key=key)
+
+
 def path(*above: tuple[str, str]) -> tuple[Step, ...]:
     """Путь до экрана раздела: «Настройки» и разделы над ним — (раздел, его подпись)."""
     return *steps(ADMIN, "settings"), *(Step(words.step(label), SetCB(sec=sec).pack()) for sec, label in above)
 
 
-__all__ = ["BACKUPS", "EVENTS", "GATEWAYS", "MAIL", "MIG", "MONITOR", "MOVE", "NONE", "NOTIFY", "OFF", "ON", "RESOLVER", "ROOT", "SERVER",
-           "SERVICE", "SSH", "SUBS", "UPDATES", "choice", "door", "kind", "path", "picks", "switch",
-           "value"]
+__all__ = ["BACKUPS", "EVENTS", "GATEWAYS", "MAIL", "MIG", "MONITOR", "MOVE", "NONE", "NOTIFY", "OFF", "ON", "ORPHANS",
+           "PENDING", "RESOLVER", "ROOT", "SERVER", "SERVICE", "SSH", "SUBS", "UPDATES", "choice", "door", "kind",
+           "mig", "path", "picks", "switch", "value"]

@@ -37,6 +37,7 @@ from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.handlers.admin.settings import common
 from awgbot.bot.keyboards.settings import move_lists as kb
+from awgbot.bot.keyboards.settings import terms as sections
 from awgbot.bot.middleware import ADMIN
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
@@ -48,8 +49,8 @@ from awgbot.render.settings import move_lists as words
 # отказы опроса перед планом, после которых план читается по прежним отметкам
 _SILENT: frozenset[errors.Kind] = frozenset({"host", "host_busy", "timeout"})
 # список → (шаг пути, пояснение под строками, слова пустого списка)
-_WORDS: Final = {kb.PENDING: (words.PENDING, words.PENDING_NOTE, words.ALL_MOVED),
-                 kb.ORPHANS: (words.ORPHANS, words.ORPHANS_NOTE, words.NO_ORPHANS),
+_WORDS: Final = {sections.PENDING: (words.PENDING, words.PENDING_NOTE, words.ALL_MOVED),
+                 sections.ORPHANS: (words.ORPHANS, words.ORPHANS_NOTE, words.NO_ORPHANS),
                  kb.DROPPING: (words.DROPPING, words.DROPPING_NOTE, words.ALL_MOVED)}
 
 
@@ -79,16 +80,16 @@ async def _seen(link: Link, key: str) -> Seen | None:
     него)."""
     mig = link.of(migration_api.Api, "migration")
     users = link.of(users_api.Api, "users")
-    own = {kb.PENDING: (mig.members.call(),), kb.ORPHANS: (mig.orphans.call(),)}.get(key, ())
+    own = {sections.PENDING: (mig.members.call(),), sections.ORPHANS: (mig.orphans.call(),)}.get(key, ())
     got = reads.batch_ok(await link.batch(mig.state.call(), link.of(devices_api.Api, "devices").all.call(),
                                           users.list.call("name", 0, reads.PAGE), *own), "")
-    if key != kb.ORPHANS and got[0].stage != "running":
+    if key != sections.ORPHANS and got[0].stage != "running":
         return None
     wanted: Sequence[tuple[int, bool | None]]
-    if key == kb.PENDING:
+    if key == sections.PENDING:
         members: list[Member] = got[3]
         wanted = [(int(m.device), m.gateway) for m in members if not m.moved]
-    elif key == kb.ORPHANS:
+    elif key == sections.ORPHANS:
         wanted = [(int(n), None) for n in got[3]]
     else:
         try:                            # план судит, кто переехал, по отметкам последнего опроса, а сам их не освежает
@@ -105,7 +106,7 @@ def _cells(key: str, s: Seen, r: Row) -> tuple[str, str]:
     d = r.device
     label = words.device(device_label.title(d.name, keyed=d.keyed, address=str(d.address)), gateway=r.gateway)
     p = s.owners.get(int(d.profile))
-    return (words.plain(label) if key == kb.ORPHANS else kb.door(label, int(d.id)),
+    return (words.plain(label) if key == sections.ORPHANS else kb.door(label, int(d.id)),
             words.owner(None if p is None else profile_words.title(p.name, admin=p.admin)))
 
 
