@@ -11,11 +11,13 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from awgbot.bot.handlers.hide import on_hide
 from awgbot.bot.lists.msgs import scan
 from awgbot.bot.store import expiry, open_store, snaps
 from awgbot.bot.store import msgs as records
+from awgbot.render import chat
 from tests5.bot._chat import telegram
 from tests5.bot._msgs import CHAT, HIDE, T0, UTC3, Rig
 
@@ -54,13 +56,29 @@ async def test_the_handler_removes_them_itself_without_the_watch(tmp_path):
         db.close()
 
 
+async def test_a_delete_refused_for_age_is_told_and_the_button_goes(rig):
+    """Телеграм не удалит старше двух суток никогда: «Скрыть», которая молчит, жали бы снова и снова."""
+    mid = await rig.send("a", InlineKeyboardMarkup(inline_keyboard=[*HIDE.inline_keyboard, [InlineKeyboardButton(text="s", url="https://a.example")]]))
+    rig.tg.refuse("deleteMessage", NO_DELETE, mid=mid)
+    await rig.run(on_hide(rig.tg.press(CHAT, mid, "hd"), rig.db))
+    left = [b for row in rig.tg.chats[CHAT][mid]["kb"].inline_keyboard for b in row]
+    assert [b.text for b in left] == ["s"] and rig.tg.toasts == [chat.TOO_OLD]
+
+
+async def test_a_delete_refused_otherwise_is_silent(rig):
+    mid = await rig.send("a", HIDE)
+    rig.tg.refuse("deleteMessage", "Bad Request: message to delete not found", mid=mid)
+    await rig.run(on_hide(rig.tg.press(CHAT, mid, "hd"), rig.db))
+    assert rig.tg.toasts == [None]
+
+
 async def test_a_refused_delete_removes_nothing(rig):
     k1 = rig.snap()
     mid = await rig.send(f"a {rig.link(k1)}", HIDE)
     rig.tg.refuse("deleteMessage", NO_DELETE, mid=mid)
     await rig.run(on_hide(rig.tg.press(CHAT, mid, "hd"), rig.db))
     assert rig.tg.has(CHAT, mid) and rig.rec(mid) is not None and rig.row(k1) == (mid, "")
-    assert rig.tg.toasts == [None]
+    assert rig.tg.toasts == [chat.TOO_OLD]
 
 
 async def test_a_message_deleted_by_hand_loses_its_snapshot_when_the_link_edit_finds_nothing(rig):

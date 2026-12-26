@@ -19,6 +19,7 @@ from awgbot.agent.subscription._period import expire, time
 from awgbot.agent.subscription._time import DAY_S, seconds
 from awgbot.agent.subscription.model import GRACE_DAYS, THRESHOLDS, Expiring
 from awgbot.proto import events as ev
+from awgbot.proto.types import Moment
 
 # Месяцу порог «30 дней» не показывается никогда: месяц в 31 день получал «истекает через 30 дней»
 # назавтра после продления.
@@ -53,7 +54,7 @@ def expiring(ctx: Ctx) -> list[Expiring]:
         length_days = int(seconds(t.local(st.start), end) // DAY_S) if st.start else 0
         limit = limit_days(length_days)
         if limit is None or secs <= limit * DAY_S:
-            out.append(Expiring(profile=prof.id, left_s=secs))
+            out.append(Expiring(profile=prof.id, left_s=secs, end=Moment(st.end)))
     out.sort(key=lambda e: e.left_s)
     return out
 

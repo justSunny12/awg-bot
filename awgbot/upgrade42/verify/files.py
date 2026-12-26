@@ -28,7 +28,7 @@ _NO_SUCH: Final = (f"{ETC}/agent/secrets.env", f"{ETC}/bot/display.yaml")
 # чего на местах 5.0.0 быть не должно: прежнее окружение с токеном и настройки; журналы прежней базы SQLite применил бы к новой
 _LEFT: Final = {f"{DB}-wal": 1, f"{DB}-shm": 1, f"{DB}-journal": 1, f"{ETC}/env": 28, f"{ETC}/conf": 28, **dict.fromkeys(_NO_SUCH, 28)}
 _DNS: Final = ("app.client_config.dns1", "app.client_config.dns2")
-_BY_DEFAULT: Final = frozenset({"app.awg.protocol_id", *(f"app.routing.{x}" for x in ("lists_home_urls", "link_ports", "link_cidrs"))})
+_BY_DEFAULT: Final = frozenset({"app.awg.protocol_id", "app.network.self_host", "app.network.server_host", *(f"app.routing.{x}" for x in ("lists_home_urls", "link_ports", "link_cidrs"))})
 # у 5.0.0 такой настройки нет или место ей другое, хотя раздел над ней объявлен
 _GONE: Final = re.compile(r"app\.gateway\.(quorum|rf_block_minutes|guest_channel_port|reserve_probe_seconds|reserve_suspect_seconds|"
                           r"ipv4_only|link_alert_streak|link_alert_loud|conf_dir|unit|link_interface|client_subnet)(\..*)?")

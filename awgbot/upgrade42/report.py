@@ -93,7 +93,7 @@ class Report:
         if self.dns_off:
             out.append(DNS_OFF)
         if self.role == "gateway":
-            return [*out, "  шлюзом теперь управляют из бота сервера и из терминала"]
+            return [*out, "  шлюзом теперь управляют из бота сервера и из терминала; прежний бот шлюза больше не отвечает — чат с ним можно удалить"]
         if not self.admin_had_profile:
             out.append("  своего профиля у администратора не было — заведена только его учётная запись")
         if self.slots:

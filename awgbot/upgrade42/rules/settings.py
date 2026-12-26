@@ -35,6 +35,8 @@ _DNS: Final = ("app.client_config.dns1", "app.client_config.dns2")
 _ALLOW: Final = "app.firewall.ssh_allow"
 # пустое значение 4.2.0 читала как умолчание, а 5.0.0 — как «ничего»: листа нет — умолчание то же
 _EMPTY: Final = ("app.routing.lists_home_urls", "app.routing.link_ports", "app.routing.link_cidrs", "app.awg.protocol_id")
+# адрес не задан: 5.0.0 пустое за адрес не берёт и предупреждала бы о нём на каждом старте, а листа нет — тоже «не задан»
+_BLANK: Final = ("app.network.self_host", "app.network.server_host")
 
 
 class Settings(NamedTuple):
@@ -110,7 +112,7 @@ def settings(conf: Conf, role: Role) -> Settings:
     fates: dict[str, Fate] = {}
     closed = False
     for leaf, value in conf.leaves.items():
-        if _under(leaf, _LEFT):
+        if _under(leaf, _LEFT) or leaf in _BLANK and not value:
             fates[leaf] = "left"
         elif _under(leaf, _HOST):
             fates[leaf] = "host"

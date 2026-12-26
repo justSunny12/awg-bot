@@ -14,14 +14,23 @@ from . import content, nav
 from .db import Db
 
 
-def edited(db: Db, place: Place, message: int, sweep: bool) -> list[int]:
+def edited(db: Db, place: Place, message: int, sweep: bool, menu: bool = False) -> tuple[int | None, list[int]]:
     """Сообщение `message` правкой стало новым экраном. Было живым меню и `sweep` — выданное не позже его забрано с
     учёта, и само оно (выданное или приглашение к вводу, из которого вышли кнопкой) больше не служебное; ответ — номера
-    забранного, кроме него, — их убрать из чата. Не было живым или `sweep` ложно — пусто; менять нечего — без записи."""
+    забранного, кроме него, — их убрать из чата. Не было живым, а стало местом (`menu`: экран с панелью) — живое теперь
+    оно, прежнее и выданное им — первым и вторым в ответе: двух меню в чате не бывает. Иначе — (None, []); менять
+    нечего — без записи."""
+    chat = place.chat
     with db.lazy() as cur:
-        if not sweep or nav.read(cur, place.chat) != message:
-            return []
-        return content.release(cur, place.chat, message)
+        prev = nav.read(cur, chat)
+        if prev == message:
+            return None, content.release(cur, chat, message) if sweep else []
+        if not menu:
+            return None, []
+        nav.point(cur, chat, message)
+        nav.remember(cur, chat, message)
+        content.forget(cur, chat, message)
+        return prev, [] if prev is None else content.release(cur, chat, prev)
 
 
 def turn(db: Db, place: Place, message: int, *, live: bool = True, history: bool = True, keep: int | None = None,

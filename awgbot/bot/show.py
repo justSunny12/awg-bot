@@ -34,6 +34,7 @@ from awgbot.bot.place import Place
 from awgbot.bot.store import Db, content, msgs, nav, shown
 from awgbot.bot.tg import answers, body
 from awgbot.bot.tg.body import NO_PREVIEW
+from awgbot.render import bar as bar_words
 from awgbot.render import chat as chat_words
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import fail as fail_line, toast_cap
@@ -110,13 +111,19 @@ async def _folds(db: Db, chat: int, mid: int, html: str, data: str) -> str:
     return html if rec is None else rich.reopened(html, rec.html, data)
 
 
+def _is_menu(markup: InlineKeyboardMarkup | None) -> bool:
+    """Экран — место: под ним панель разделов, текущий отмечен точкой."""
+    return markup is not None and any(b.text.startswith(bar_words.HERE) for row in markup.inline_keyboard for b in row)
+
+
 async def edit(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarkup | None = None, *,
                same: bool = False) -> None:
     """Правка сообщения под нажатой кнопкой; «без изменений» — молча, иная отвергнутая — новым
-    сообщением (а было живым меню — живым становится новое), прежнее уходит. `same` — шаг того же экрана (гайд):
-    выданное над ним остаётся."""
+    сообщением (а было живым меню или стало местом — живым становится новое), прежнее уходит. Место (экран с панелью) на
+    сообщении, которое живым меню не было, — кнопка старого сообщения: живое теперь оно, прежнее уходит. `same` — шаг того
+    же экрана (гайд): выданное над ним остаётся."""
     bot, place, mid = origin(cb)
-    chat = place.chat
+    chat, menu = place.chat, _is_menu(markup)
     try:
         await body.edit(bot, chat, mid, await _folds(db, chat, mid, text, cb.data or ""), markup)
     except TelegramBadRequest as e:
@@ -124,8 +131,10 @@ async def edit(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarku
             return
         live = await db.run(nav.live, place) == mid
         sent = await body.send(bot, place, text, markup)
-        if live:
-            await db.run(nav.touch, place, sent.message_id)
+        if live or menu:
+            prev = await db.run(nav.touch, place, sent.message_id)
+            if prev is not None and prev not in (mid, sent.message_id):
+                await leave(bot, db, place, prev)
         # сообщения нет — правка молча откажет; есть (подпись не правится текстом) — с кнопками оно было бы
         # вторым меню над присланным заново
         await drop(bot, db, chat, mid)
@@ -134,9 +143,8 @@ async def edit(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarku
         return
     # правка прошла — живое ли это меню и выданное над ним узнаются одним заходом: обычное нажатие ходит в базу
     # один раз, а «без изменений» — ни разу
-    keys = await db.run(shown.edited, place, mid, not same)
-    if keys:
-        await tidy.delete_many(bot, chat, keys)
+    prev, keys = await db.run(shown.edited, place, mid, not same, menu)
+    await _gone(bot, db, place, prev, keys)
 
 
 async def edit_nav(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarkup | None, *,

@@ -129,8 +129,7 @@ async def _soon(link: Link, clock: Clock, expiring: list[Expiring], online: set[
         if p is not None:
             icon = state_icon(reasons=closed.get(n, frozenset()), expired=False, pending=p.state == "pending",
                               online=n in online)
-            end = clock.after(int(e.left_s))
-            out.append(words.Soon(icon=icon, profile=n, name=p.name, end=end))
+            out.append(words.Soon(icon=icon, profile=n, name=p.name, end=e.end))
     return out
 
 

@@ -82,7 +82,7 @@ async def _agent(s: Any, *, people: list[Profile], devices: list[Device] = (), o
         "online", [Online(device=d, profile=p, last_handshake=AT) for d, p in online]).answer_with("month", month)
     s.agent.module("blocks", _narrow(blocks_api.Api, "profiles")).answer("profiles", [])
     s.agent.module("subscription", _narrow(subscription_api.Api, "list", "expiring")).answer("list", list(subs)).answer(
-        "expiring", [Expiring(profile=n, left_s=86400) for n in expiring])
+        "expiring", [Expiring(profile=n, left_s=86400, end="2026-11-02T12:00:00+05:00") for n in expiring])
     s.agent.module("devices", _narrow(devices_api.Api, "all")).answer("all", list(devices))
     s.agent.module("slots", _narrow(slots_api.Api, "list", "links")).answer("list", []).answer("links", [])
     s.agent.module("health", _narrow(health_api.Api, "resources")).answer("resources", None)

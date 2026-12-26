@@ -152,6 +152,7 @@ class Resumed:
 class Expiring:
     profile: ProfileId
     left_s: Annotated[int, Min(0)]
+    end: Moment                                          # сам срок: из остатка его не собрать — секунды усечены
 
 
 Failed = Literal["no_profile", "kind", "unlimited", "forever", "debt", "no_offer", "no_pause", "not_paused"]

@@ -94,7 +94,7 @@ async def _agent(s, profiles: list[Page[Profile]], *, expiring: list[int] = ()) 
     s.agent.module("devices", _narrow(devices_api.Api, "all")).answer("all", [])
     s.agent.module("slots", _narrow(slots_api.Api, "list")).answer("list", [])
     s.agent.module("subscription", _narrow(subscription_api.Api, "list", "expiring")).answer(
-        "list", [_sub(n) for n in expiring]).answer("expiring", [Expiring(profile=n, left_s=86400) for n in expiring])
+        "list", [_sub(n) for n in expiring]).answer("expiring", [Expiring(profile=n, left_s=86400, end="2026-11-02T12:00:00+05:00") for n in expiring])
     s.tg.on("editMessageText", ok(True))
     old = s.link.held()
     await s.agent.stop()

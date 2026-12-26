@@ -83,6 +83,11 @@ def _gateway(site: Site, base: Base, new: NewBase, at: str, report: Report) -> t
     return files.links(site.tree, (ifaces.link.path,) if ifaces.link else ())
 
 
+def _said(now: datetime | None) -> str:
+    """Момент переноса для человека — по часам хоста, а не в поясе хранения."""
+    return (now or datetime.now(timezone.utc)).astimezone().strftime("%d.%m.%Y %H:%M")
+
+
 def run(site: Site, out: Path, now: datetime | None = None) -> Report:
     """Собрать выход; любой отказ оставляет каталог без отметки `done`."""
     at = moment(now or datetime.now(timezone.utc))
@@ -95,7 +100,7 @@ def run(site: Site, out: Path, now: datetime | None = None) -> Report:
         outs += [files.bot(site.env), *(x for x in (feeds, files.awg_state(site.tree, bool(site.window.name))) if x)]
     else:
         outs += files.own_lists(site.tree)
-    report = Report(role=site.role, at=at, settings=found, env=site.env, strangers=files.strangers(site.tree, site.role))
+    report = Report(role=site.role, at=_said(now), settings=found, env=site.env, strangers=files.strangers(site.tree, site.role))
     root = out / ROOT
     root.mkdir(mode=0o700)
     put(root, outs)

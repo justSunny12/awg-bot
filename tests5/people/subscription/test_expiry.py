@@ -190,6 +190,8 @@ def test_expiring_lists_the_closest_first(w):
     got = w.subscription.expiring()
     ids = [x.profile for x in got]
     assert near in ids and (far not in ids or ids.index(near) < ids.index(far))
+    # срок — тот же, что в карточке: собранный из остатка, он уходил на минуту назад
+    assert next(x.end for x in got if x.profile == near) == w.subscription.get(near).end
 
 
 def test_the_expiry_job_is_local_at_start_and_writes_decisions(make):

@@ -240,23 +240,24 @@ async def _open(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, gatewa
         errors.note(got, errors.kind_of(got))
     failed = isinstance(got, RemoteError) or got.failed
     if answers.latest(cb):
-        await _again(cb, db, link, gateways, clock, failed=failed, new=new)
+        await _again(cb, db, link, gateways, clock, failed=failed)
 
 
-async def _again(cb: CallbackQuery, db: Db, link: Link, gateways: bool, clock: Clock | None, *, failed: bool,
-                 new: bool) -> None:
+async def _again(cb: CallbackQuery, db: Db, link: Link, gateways: bool, clock: Clock | None, *,
+                 failed: bool) -> None:
     """Экран после проверки — на своём месте, если человек за это время не ушёл с него; сбой показа — строкой журнала:
     экран по памяти уже стоит."""
-    bot, place, _ = show.origin(cb)
+    bot, place, pressed = show.origin(cb)
     try:
-        live = await db.run(nav.live, place) if new else None
-        if new and live is None:
+        # экран мог встать не на место нажатого: новым меню или потому, что того сообщения уже нет
+        live = await db.run(nav.live, place)
+        if live is None:
             return
         seen = replace(await _seen(link), failed=failed)
         if not answers.latest(cb):                          # чтение тоже ждёт: человек мог уйти за это время
             return
         parts = section.draw(section.of(kb.SEC), seen, gateways, clock, place)
-        if live is None:
+        if live == pressed:
             await show.edit(cb, db, *parts)
         else:
             await body.edit(bot, place.chat, live, *parts)

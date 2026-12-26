@@ -1125,6 +1125,7 @@ https://t.me/test_bot?start=FTEST0000002
 <tg-button-row><tg-button type="callback_data" data="bl:dev:menu_unblock:1::-1">🔓 Разблокировать</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" style="danger" data="dd:1:ask">🗑 Удалить</tg-button></tg-button-row>
   [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:devices]
+- delete #2
 ~ (пустой ответ)
 
 ### cl.dev.transfer.closed.silent — 🔀 Передать закрытое администратором тихо — отказ без причины

@@ -158,12 +158,12 @@ async def test_hide_of_notice_keeps_live_menu(chat, db):
     assert not tg.has(CH, notice) and nav.live(db, Place(CH)) == live and tg.toasts == [None]
 
 
-async def test_hide_refused_is_silent_and_answered(chat, db):
+async def test_hide_refused_for_age_is_told_and_the_menu_stays(chat, db):
     bot, tg = chat
     mid = await show.send_menu_to(bot, db, Place(CH), "m", menu())
     tg.fail["deleteMessage"] = ["Bad Request: message can't be deleted"]
     await hide.on_hide(tg.press(CH, mid, HideCB().pack()), db)
-    assert tg.has(CH, mid) and nav.live(db, Place(CH)) == mid and tg.toasts == [None]
+    assert tg.has(CH, mid) and nav.live(db, Place(CH)) == mid and tg.toasts == [words.TOO_OLD]
 
 
 async def test_routers_are_fresh_per_dispatcher(db):

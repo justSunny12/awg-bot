@@ -76,7 +76,7 @@ def _flat(value: object):
 
 @pytest.mark.parametrize("value", ["on", "1e3", "0o17", "12:30", "a: b # c", "", "'", "имя", None, True, 0, 1.5, [], ["no", 1], [{"a": "yes"}], "a\nb"])
 def test_a_value_keeps_its_kind(value):
-    got = at(seen(settings(conf({"app.network.server_name": value, "app.network.server_host": value}), "server")), "app.network.server_host")
+    got = at(seen(settings(conf({"app.network.server_name": value, "app.client_config.keepalive_seconds": value}), "server")), "app.client_config.keepalive_seconds")
     assert got == value and type(got) is type(value)
 
 
@@ -128,6 +128,15 @@ def test_an_empty_value_that_meant_the_default_is_left_to_the_default(leaf, empt
     assert got.files == () and got.fates == {leaf: "changed"}
     kept = settings(conf({leaf: own}), "server")
     assert at(seen(kept), leaf) == own and kept.fates == {leaf: "moved"}
+
+
+@pytest.mark.parametrize("leaf", ["app.network.self_host", "app.network.server_host"])
+def test_an_address_that_was_not_set_is_not_carried_and_not_reported(leaf):
+    """Пустое 5.0.0 сочла бы негодным адресом и предупреждала бы о нём администратора на каждом старте."""
+    got = settings(conf({leaf: ""}), "server")
+    assert got.files == () and got.fates == {leaf: "left"}
+    kept = settings(conf({leaf: "vpn.example.org"}), "server")
+    assert at(seen(kept), leaf) == "vpn.example.org" and kept.fates == {leaf: "moved"}
 
 
 @pytest.mark.parametrize("leaf", ["app.client_config.dns1", "app.client_config.dns2"])

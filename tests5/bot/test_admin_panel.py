@@ -252,6 +252,9 @@ async def test_the_move_line_carries_the_gateways_of_the_composition(sockdir):
 
 
 # ── истекающие ───────────────────────────────────────────────────────────────
+SOON = "2026-11-02T12:00:00+05:00"
+
+
 def _profile(n: int, name: str) -> Profile:
     return Profile(id=n, name=name, kind="owner", admin=False, service=False, state="active", device_limit=3,
                    participant=None, created_at="2026-09-01T12:00:00+05:00")
@@ -259,7 +262,7 @@ def _profile(n: int, name: str) -> Profile:
 
 async def test_five_of_the_expiring_are_in_sight_and_the_count_is_of_all(sockdir):
     async with stand(sockdir) as s:
-        s.subscription.reset("expiring").answer("expiring", [Expiring(profile=n, left_s=3600 * n) for n in range(10, 17)])
+        s.subscription.reset("expiring").answer("expiring", [Expiring(profile=n, left_s=3600 * n, end=SOON) for n in range(10, 17)])
         s.users.answer("list", Page(items=tuple([_profile(n, f"Имя{n}") for n in range(10, 17)]), next=None))
         s.blocks.reset("profiles").answer("profiles", [ProfileClosure(profile=11, reasons=["traffic_profile"],
                                                                       shown=["traffic_profile"])])
@@ -272,7 +275,7 @@ async def test_five_of_the_expiring_are_in_sight_and_the_count_is_of_all(sockdir
 
 async def test_a_profile_gone_between_the_reads_has_no_row(sockdir):
     async with stand(sockdir) as s:
-        s.subscription.reset("expiring").answer("expiring", [Expiring(profile=10, left_s=60), Expiring(profile=11, left_s=90)])
+        s.subscription.reset("expiring").answer("expiring", [Expiring(profile=10, left_s=60, end=SOON), Expiring(profile=11, left_s=90, end=SOON)])
         s.users.answer("list", Page(items=tuple([_profile(11, "Есть")]), next=None))
         text = await s.main()
     assert text.count(f">{words.EXTEND}<") == 1 and "Есть" in text
