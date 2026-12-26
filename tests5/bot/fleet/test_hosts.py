@@ -1,0 +1,150 @@
+"""Что с каждым хостом при обновлении парка: состояние шлюза и сервера AWG по фактам хода.
+
+Цена ошибки: «обновлён» о хосте на прежней версии или «возвращается» о том, кто вернулся; администратор повторит ход,
+который повторять не надо, либо решит, что всё в порядке, когда шлюз остался на новой версии.
+"""
+from __future__ import annotations
+
+import pytest
+
+from awgbot.agent.updates.model import FleetGw, GwStep, Plan, Reason, Run, RunStep, Wait
+from awgbot.bot.fleet import hosts
+from awgbot.proto.types import Moment
+from awgbot.render import hosts as words
+
+OLD, NEW, RUN = "v5.0.0", "v5.0.1", "a1b2"
+WHY = Reason(why="gateway", code="busy")
+AT = Moment("2026-12-26T12:00:00+05:00")
+
+
+def step(state, *, run=RUN, why="fleet", target=NEW, prev=OLD, error=None, next_at=None, final=False):
+    return GwStep(run=run, target=target, prev=prev, state=state, step="", error=error, why=why, hold=False, tries=0,
+                  next_at=next_at, final=final)
+
+
+def gw(st=None, *, slot=1, version=OLD, online=True, participant=None):
+    return FleetGw(slot=slot, version=version, online=online, active=False, release=True,
+                   participant=online if participant is None else participant, step=st)
+
+
+def run(state="running", steps=(), *, undo=None, server_step=None, **kw):
+    made = [RunStep(slot=s, tag=NEW) for s in steps]
+    base = dict(id=RUN, tag=NEW, prev=OLD, state=state, at=None, steps=made, undo=len(made) if undo is None else undo, n=0,
+                total=0, failed_main=False, failed_slot=None, reason=None, revert_failed_main=False, revert_failed=[],
+                reason_main=None, main_undone=False, server_step=server_step)
+    return Run(**{**base, **kw})
+
+
+def plan(server=OLD, *, settled=True, wait=None):
+    return Plan(release=OLD, tag=NEW, body="", server=server, settled=settled, wait=wait, expect=None, blocked=None)
+
+
+@pytest.mark.parametrize("state, g, want", [
+    ("running", gw(), "queue"),
+    ("running", gw(step("queued")), "queue"),
+    ("running", gw(step("sent")), "updating"),
+    ("running", gw(step("accepted")), "updating"),
+    ("running", gw(step("accepted"), online=False), "updating"),            # перезагружается посреди установки
+    ("running", gw(step("done"), version=NEW), "done"),
+    ("running", gw(step("lost"), online=False), "lost"),
+    ("running", gw(step("sent", run="", why="catchup")), "outside"),
+    ("running", gw(step("done", run="old")), "queue"),                      # запись прежнего хода о нынешнем не судит
+    ("running", gw(online=False), "offline"),
+    ("running", gw(version=NEW), "old"),
+    ("running", gw(version=NEW, online=False), "old"),
+    ("running", gw(participant=False), ""),                                 # чужая линия или сборка не из выпуска
+    ("running", gw(version="", participant=False), ""),
+    ("rolling_back", gw(step("done"), version=NEW), "done"),                # до него откат ещё не дошёл
+    ("rolling_back", gw(step("done"), version=NEW, online=False), "absent"),
+    ("rolling_back", gw(step("reverting"), version=NEW), "reverting"),
+    ("rolling_back", gw(step("reverted")), "reverted"),
+    ("rolling_back", gw(step("failed", error=WHY)), "failed"),
+    ("rolling_back", gw(), "old"),                                          # очереди больше нет
+    ("rolling_back", gw(online=False), "stayed"),
+    ("rolled_back", gw(step("rolled_back", error=WHY)), "failed"),
+    ("rolled_back", gw(step("refused", error=WHY)), "failed"),
+    ("rolled_back", gw(online=False), "stayed"),
+    ("rollback_failed", gw(step("revert_failed", error=WHY), version=NEW), "rfailed"),
+    ("done", gw(online=False), "offline"),
+])
+def test_a_gateway_in_the_run(state, g, want):
+    assert hosts.gateway(g, run(state), NEW).state == want
+
+
+@pytest.mark.parametrize("g, want", [
+    (gw(), ""),                                                             # отстал, но на связи: дойдёт очередь — скажет
+    (gw(online=False), "offline"),
+    (gw(version=NEW, online=False), ""),
+    (gw(version="", online=False), ""),                                     # версии не знаем — «отстаёт» не говорим
+    (gw(step("accepted", run="", why="catchup")), "updating"),
+    (gw(step("lost", run="", why="follow"), online=False), "lost"),
+    (gw(step("failed", run="", error=WHY, next_at=AT)), "retry"),
+    (gw(step("failed", run="", error=WHY, final=True)), "given_up"),
+    (gw(step("failed", run="", error=WHY, final=True), version=NEW), ""),   # обновили руками
+    (gw(step("failed", run=RUN, error=WHY)), ""),                           # итог кончившегося хода — слова самого хода
+    (gw(step("revert_failed", error=WHY), version=NEW), "rfailed"),
+    (gw(step("revert_failed", error=WHY), version=OLD), ""),                # вернули руками
+])
+def test_a_gateway_outside_a_run(g, want):
+    assert hosts.gateway(g, None, NEW).state == want
+
+
+def test_a_gateway_following_the_server_back_names_where_it_goes():
+    # у возврата вслед за сервером цель — прежний выпуск, а стоит шлюз на более новом
+    for state in ("reverting", "revert_failed"):
+        got = hosts.gateway(gw(step(state, run="", why="back", target=OLD, prev=NEW, error=WHY), version=NEW), None, OLD)
+        assert (got.tag, got.prev) == (NEW, OLD)
+
+
+def test_the_reason_and_the_retry_moment_come_with_the_state():
+    assert hosts.gateway(gw(step("failed", error=WHY)), run("rolled_back"), NEW).reason is WHY
+    got = hosts.gateway(gw(step("failed", run="", error=WHY, next_at=AT)), None, NEW)
+    assert (got.reason, got.next_at) == (WHY, AT)
+
+
+@pytest.mark.parametrize("r, p, want", [
+    (run(), plan(), "queue"),
+    (run(), plan(wait=Wait(why="reconnect")), "wait"),
+    (run(steps=[None], server_step="apply"), plan(), "updating"),
+    (run(steps=[None]), plan(), "updating"),                                # ступень отдана, версия ещё прежняя
+    (run(steps=[None]), plan(NEW, settled=False), "updating"),              # новая версия ещё не подтвердила жизнь
+    (run(steps=[1, None]), plan(NEW), "done"),
+    (run(steps=[1]), plan(NEW), "done"),                                    # сервер уже стоял на выпуске
+    (run("done", steps=[1, None]), plan(NEW), "done"),
+    (run("rolling_back", steps=[1]), plan(), "old"),                        # сервера ход не касался
+    (run("rolling_back", steps=[1, None]), plan(NEW), "next"),
+    (run("rolling_back", steps=[1, None, 2]), plan(NEW), "turn"),
+    (run("rolling_back", steps=[None, 2]), plan(NEW), "last"),
+    (run("rolling_back", steps=[None, None]), plan(NEW), "next"),           # две ступени возвращаются одним откатом
+    (run("rolling_back", steps=[1, None], server_step="revert", main_undone=True), plan(NEW), "reverting"),
+    (run("rolling_back", steps=[1, None], main_undone=True, undo=1), plan(), "reverted"),
+    (run("rolling_back", steps=[1], failed_main=True), plan(), "failed"),   # сторож вернул сам: шага уже нет
+    (run("rolled_back", steps=[1, None], main_undone=True, undo=0), plan(), "reverted"),
+    (run("rollback_failed", steps=[1, None], main_undone=True, undo=0, revert_failed_main=True), plan(NEW), "rfailed"),
+])
+def test_the_server_in_the_run(r, p, want):
+    assert hosts.server(r, p).state == want
+
+
+def test_a_server_on_an_intermediate_release_is_still_updating():
+    r = run(steps=[1, None], tag="v5.0.2")
+    assert hosts.server(r, plan(NEW)).state == "updating"
+
+
+def test_who_was_touched_counts_the_gateway_the_run_broke_on_and_drops_the_named():
+    assert hosts.touched(run(steps=[1, None])) == (True, 1)
+    assert hosts.touched(run(steps=[], failed_slot=2)) == (False, 1)
+    assert hosts.touched(run(steps=[1, 2, None]), without={2}, main=False) == (False, 1)
+    assert hosts.touched(run(steps=[1], failed_main=True)) == (True, 1)
+
+
+def test_every_state_has_words_and_the_empty_one_has_none():
+    from typing import get_args
+    for state in get_args(hosts.GwState):
+        assert bool(words.gateway(state, tag=NEW, prev=OLD)) == bool(state)
+    for state in get_args(hosts.ServerState):
+        assert words.server(state, tag=NEW, prev=OLD)
+
+
+def test_versions_and_labels_from_outside_are_escaped():
+    assert "<b>" not in words.gateway("done", tag="<b>") + words.server("done", tag="<b>", prev="")
