@@ -19,3 +19,7 @@ admin set:rt_users
 admin gws:card
 admin gws:join
 admin gws:switch_ask
+admin gws:edit
+admin gws:health
+admin gws:router
+admin gws:vpn

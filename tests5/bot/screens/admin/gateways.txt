@@ -557,3 +557,397 @@
 <p>Проброс на роутере, если он есть, поправь сам: снаружи любой порт → шлюз, новый порт</p>
 <tg-button-row><tg-button type="callback_data" data="x:gw_ssh:1">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
+
+### adm.link.gw.missing — слота нет
+> /start gw-9
+- delete #1
++ send #2
+<h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
+<details><summary>👥 Профили · онлайн 2 · 🟡 истекают 1 · без владельца 1</summary>
+<table compact striped>
+<tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
+<tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
+<tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
+</details>
+<details><summary>📱 Мои устройства · 2</summary>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">iPhone</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:1">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:1">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:1">файл</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-2">MacBook</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:2">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:2">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:2">файл</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="as:add">➕ Устройство</tg-button></tg-button-row>
+</details>
+<table compact striped>
+<tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
+</table>
+<p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
+  [•🏠 | m:here] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+- delete #3
+
+### adm.gw.card.missing — слота нет
+> press gws:card:9:
+= edit #1
+<h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
+<details><summary>👥 Профили · онлайн 2 · 🟡 истекают 1 · без владельца 1</summary>
+<table compact striped>
+<tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
+<tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
+<tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
+</details>
+<details><summary>📱 Мои устройства · 2</summary>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">iPhone</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:1">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:1">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:1">файл</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-2">MacBook</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:2">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:2">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:2">файл</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="as:add">➕ Устройство</tg-button></tg-button-row>
+</details>
+<table compact striped>
+<tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
+</table>
+<p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
+  [•🏠 | m:here] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+~! Такого шлюза нет — его сняли
+
+### adm.link.gw.new.missing — /start gw-9-n — слота нет
+> /start gw-9-n
+- delete #1
++ send #2
+<h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
+<details><summary>👥 Профили · онлайн 2 · 🟡 истекают 1 · без владельца 1</summary>
+<table compact striped>
+<tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
+<tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
+<tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
+</details>
+<details><summary>📱 Мои устройства · 2</summary>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">iPhone</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:1">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:1">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:1">файл</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-2">MacBook</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:2">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:2">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:2">файл</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="as:add">➕ Устройство</tg-button></tg-button-row>
+</details>
+<table compact striped>
+<tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
+</table>
+<p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
+  [•🏠 | m:here] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+- delete #3
+
+### adm.link.gw.garbage — gw-abc — обычный /start
+> /start gw-abc
+- delete #2
++ send #3
+<h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
+<details><summary>👥 Профили · онлайн 2 · 🟡 истекают 1 · без владельца 1</summary>
+<table compact striped>
+<tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
+<tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
+<tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
+</details>
+<details><summary>📱 Мои устройства · 2</summary>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">iPhone</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:1">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:1">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:1">файл</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-2">MacBook</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:2">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:2">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:2">файл</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="as:add">➕ Устройство</tg-button></tg-button-row>
+</details>
+<table compact striped>
+<tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
+</table>
+<p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
+  [•🏠 | m:here] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+
+### adm.link.gw.zero — gw-0 — слот снят
+> /start gw-0
+- delete #1
++ send #2
+<h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
+<details><summary>👥 Профили · онлайн 2 · 🟡 истекают 1 · без владельца 1</summary>
+<table compact striped>
+<tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
+<tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
+<tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
+</details>
+<details><summary>📱 Мои устройства · 2</summary>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">iPhone</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:1">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:1">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:1">файл</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-2">MacBook</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:2">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:2">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:2">файл</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="as:add">➕ Устройство</tg-button></tg-button-row>
+</details>
+<table compact striped>
+<tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
+</table>
+<p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
+  [•🏠 | m:here] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+- delete #3
+
+### adm.link.gwcfg — «Перевыпусти» из уведомления до 3.3.1 — устаревшая ссылка, главная
+> /start gwcfg-1
+- delete #2
++ send #3
+<h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
+<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
+<details><summary>👥 Профили · онлайн 2 · 🟡 истекают 1 · без владельца 1</summary>
+<table compact striped>
+<tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
+<tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
+<tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
+<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
+</details>
+<details><summary>📱 Мои устройства · 2</summary>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">iPhone</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:1">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:1">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:1">файл</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-2">MacBook</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:2">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:2">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:2">файл</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="as:add">➕ Устройство</tg-button></tg-button-row>
+</details>
+<table compact striped>
+<tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
+</table>
+<p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
+  [•🏠 | m:here] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+
+### adm.gw.card — карточка слота
+> press gws:card:1:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
+<p>🟢 несёт трафик</p>
+<table compact striped>
+<tr><td>📡 Линк</td><td align="right"><code>awglink:443</code> · хендшейк 2 мин</td></tr>
+<tr><td>Пинг</td><td align="right"><tg-button type="callback_data" style="link" data="gws:ping:1:">проверить 🔄</tg-button></td></tr>
+<tr><td>📈 Нагрузка</td><td align="right">CPU 12% | 48 °C · RAM 1,59/3,88 ГБ</td></tr>
+<tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
+<tr><td>🩺 Здоровье</td><td align="right"><tg-button type="callback_data" style="link" data="gws:health:1:">🟢 в порядке</tg-button></td></tr>
+<tr><td>🔀 VPN за шлюзом</td><td align="right">выкл · <tg-button type="callback_data" style="link" data="gws:vpn:1:">настроить</tg-button></td></tr>
+<tr><td>⚙️ Настройки шлюза</td><td align="right"><tg-button type="callback_data" style="link" data="gws:edit:1:">открыть</tg-button></td></tr>
+</table>
+<details><summary>🗺 Сеть и диск · подсетей 0</summary>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right">адрес не определён</td></tr>
+<tr><td>Диски</td><td align="right">диск 1 - 26/114 ГБ · диск 2 - 1,08/1,68 ТБ</td></tr>
+<tr><td>⠀⠀</td><td align="right">диск 3 - 0/932 ГБ</td></tr>
+<tr><td>🗂 SMB</td><td align="right">свои — 0, внешние — 0</td></tr>
+</table>
+<p>🗺 Адресов в туннеле пока нет</p>
+</details>
+<footer>обновлено <tg-time unix="1789455480" format="r">15.09 11:58</tg-time> <tg-button type="callback_data" style="link" data="gws:card:1:">🔄</tg-button></footer>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.gw.card.lan — карточка: VPN за шлюзом включён — «🛜 Настройка роутера»
+> press gws:card:1:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
+<p>🟢 несёт трафик</p>
+<table compact striped>
+<tr><td>📡 Линк</td><td align="right"><code>awglink:443</code> · хендшейк 2 мин</td></tr>
+<tr><td>Пинг</td><td align="right"><tg-button type="callback_data" style="link" data="gws:ping:1:">проверить 🔄</tg-button></td></tr>
+<tr><td>📈 Нагрузка</td><td align="right">CPU 12% | 48 °C · RAM 1,59/3,88 ГБ</td></tr>
+<tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
+<tr><td>🩺 Здоровье</td><td align="right"><tg-button type="callback_data" style="link" data="gws:health:1:">🟢 в порядке</tg-button></td></tr>
+<tr><td>🔀 VPN за шлюзом</td><td align="right">вкл · <tg-button type="callback_data" style="link" data="gws:vpn:1:">настроить</tg-button></td></tr>
+<tr><td>🛜 Настройка роутера</td><td align="right"><tg-button type="callback_data" style="link" data="gws:router:1:">открыть</tg-button></td></tr>
+<tr><td>⚙️ Настройки шлюза</td><td align="right"><tg-button type="callback_data" style="link" data="gws:edit:1:">открыть</tg-button></td></tr>
+</table>
+<details><summary>🗺 Сеть и диск · подсетей 1</summary>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right">адрес не определён</td></tr>
+<tr><td>Диски</td><td align="right">диск 1 - 26/114 ГБ · диск 2 - 1,08/1,68 ТБ</td></tr>
+<tr><td>⠀⠀</td><td align="right">диск 3 - 0/932 ГБ</td></tr>
+<tr><td>🗺 Из туннеля</td><td align="right"><code>192.168.88.0/24</code> → <code>10.240.88.0/24</code></td></tr>
+<tr><td>🗂 SMB</td><td align="right">свои — 0, внешние — 0</td></tr>
+</table>
+</details>
+<footer>обновлено <tg-time unix="1789455480" format="r">15.09 11:58</tg-time> <tg-button type="callback_data" style="link" data="gws:card:1:">🔄</tg-button></footer>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.gw.ping — пинг — замер сейчас, карточка на месте
+> press gws:ping:1:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
+<p>🟢 несёт трафик</p>
+<table compact striped>
+<tr><td>📡 Линк</td><td align="right"><code>awglink:443</code> · хендшейк 2 мин</td></tr>
+<tr><td>Пинг</td><td align="right"><tg-button type="callback_data" style="link" data="gws:ping:1:">4 мс 🔄</tg-button></td></tr>
+<tr><td>📈 Нагрузка</td><td align="right">CPU 12% | 48 °C · RAM 1,59/3,88 ГБ</td></tr>
+<tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
+<tr><td>🩺 Здоровье</td><td align="right"><tg-button type="callback_data" style="link" data="gws:health:1:">🟢 в порядке</tg-button></td></tr>
+<tr><td>🔀 VPN за шлюзом</td><td align="right">выкл · <tg-button type="callback_data" style="link" data="gws:vpn:1:">настроить</tg-button></td></tr>
+<tr><td>⚙️ Настройки шлюза</td><td align="right"><tg-button type="callback_data" style="link" data="gws:edit:1:">открыть</tg-button></td></tr>
+</table>
+<details><summary>🗺 Сеть и диск · подсетей 0</summary>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right">адрес не определён</td></tr>
+<tr><td>Диски</td><td align="right">диск 1 - 26/114 ГБ · диск 2 - 1,08/1,68 ТБ</td></tr>
+<tr><td>⠀⠀</td><td align="right">диск 3 - 0/932 ГБ</td></tr>
+<tr><td>🗂 SMB</td><td align="right">свои — 0, внешние — 0</td></tr>
+</table>
+<p>🗺 Адресов в туннеле пока нет</p>
+</details>
+<footer>обновлено <tg-time unix="1789455480" format="r">15.09 11:58</tg-time> <tg-button type="callback_data" style="link" data="gws:card:1:">🔄</tg-button></footer>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.gw.card.standby — карточка резервного
+> press gws:card:2:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз 2</b></p>
+<p>🟢 в резерве</p>
+<table compact striped>
+<tr><td>📡 Линк</td><td align="right"><code>awglink2:8443</code> · хендшейк 2 мин</td></tr>
+<tr><td>Пинг</td><td align="right"><tg-button type="callback_data" style="link" data="gws:ping:2:">проверить 🔄</tg-button></td></tr>
+<tr><td>📈 Нагрузка</td><td align="right">CPU 12% | 48 °C · RAM 1,59/3,88 ГБ</td></tr>
+<tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
+<tr><td>🩺 Здоровье</td><td align="right"><tg-button type="callback_data" style="link" data="gws:health:2:">🟢 в порядке</tg-button></td></tr>
+<tr><td>🔀 VPN за шлюзом</td><td align="right">выкл · <tg-button type="callback_data" style="link" data="gws:vpn:2:">настроить</tg-button></td></tr>
+<tr><td>⚙️ Настройки шлюза</td><td align="right"><tg-button type="callback_data" style="link" data="gws:edit:2:">открыть</tg-button></td></tr>
+</table>
+<details><summary>🗺 Сеть и диск · подсетей 0</summary>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right">адрес не определён</td></tr>
+<tr><td>Диски</td><td align="right">диск 1 - 26/114 ГБ · диск 2 - 1,08/1,68 ТБ</td></tr>
+<tr><td>⠀⠀</td><td align="right">диск 3 - 0/932 ГБ</td></tr>
+<tr><td>🗂 SMB</td><td align="right">свои — 0, внешние — 0</td></tr>
+</table>
+<p>🗺 Адресов в туннеле пока нет</p>
+</details>
+<tg-button-row><tg-button type="callback_data" data="gws:switch_ask:2:">▶️ Сделать активным</tg-button></tg-button-row>
+<footer>обновлено <tg-time unix="1789455480" format="r">15.09 11:58</tg-time> <tg-button type="callback_data" style="link" data="gws:card:2:">🔄</tg-button></footer>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.link.gw — карточка слота с главной
+> /start gw-1
+- delete #1
+= edit #2
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
+<p>🟢 несёт трафик</p>
+<table compact striped>
+<tr><td>📡 Линк</td><td align="right"><code>awglink:443</code> · хендшейк 2 мин</td></tr>
+<tr><td>Пинг</td><td align="right"><tg-button type="callback_data" style="link" data="gws:ping:1:">проверить 🔄</tg-button></td></tr>
+<tr><td>📈 Нагрузка</td><td align="right">CPU 12% | 48 °C · RAM 1,59/3,88 ГБ</td></tr>
+<tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
+<tr><td>🩺 Здоровье</td><td align="right"><tg-button type="callback_data" style="link" data="gws:health:1:">🟢 в порядке</tg-button></td></tr>
+<tr><td>🔀 VPN за шлюзом</td><td align="right">выкл · <tg-button type="callback_data" style="link" data="gws:vpn:1:">настроить</tg-button></td></tr>
+<tr><td>⚙️ Настройки шлюза</td><td align="right"><tg-button type="callback_data" style="link" data="gws:edit:1:">открыть</tg-button></td></tr>
+</table>
+<details><summary>🗺 Сеть и диск · подсетей 0</summary>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right">адрес не определён</td></tr>
+<tr><td>Диски</td><td align="right">диск 1 - 26/114 ГБ · диск 2 - 1,08/1,68 ТБ</td></tr>
+<tr><td>⠀⠀</td><td align="right">диск 3 - 0/932 ГБ</td></tr>
+<tr><td>🗂 SMB</td><td align="right">свои — 0, внешние — 0</td></tr>
+</table>
+<p>🗺 Адресов в туннеле пока нет</p>
+</details>
+<footer>обновлено <tg-time unix="1789455480" format="r">15.09 11:58</tg-time> <tg-button type="callback_data" style="link" data="gws:card:1:">🔄</tg-button></footer>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+
+### adm.gw.card.nolink — карточка: шлюз не на связи — нагрузки и здоровья не узнать, остальное со слов сервера
+> press gws:card:1:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
+<p>🟢 несёт трафик</p>
+<table compact striped>
+<tr><td>📡 Линк</td><td align="right"><code>awglink:443</code> · хендшейк 2 мин</td></tr>
+<tr><td>Пинг</td><td align="right"><tg-button type="callback_data" style="link" data="gws:ping:1:">проверить 🔄</tg-button></td></tr>
+<tr><td>📈 Нагрузка</td><td align="right">нет связи со шлюзом</td></tr>
+<tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
+<tr><td>🩺 Здоровье</td><td align="right"><tg-button type="callback_data" style="link" data="gws:health:1:">нет связи со шлюзом</tg-button></td></tr>
+<tr><td>🔀 VPN за шлюзом</td><td align="right">выкл · <tg-button type="callback_data" style="link" data="gws:vpn:1:">настроить</tg-button></td></tr>
+<tr><td>⚙️ Настройки шлюза</td><td align="right"><tg-button type="callback_data" style="link" data="gws:edit:1:">открыть</tg-button></td></tr>
+</table>
+<details><summary>🗺 Сеть и диск · подсетей 0</summary>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right">адрес не определён</td></tr>
+<tr><td>🗂 SMB</td><td align="right">свои — 0, внешние — 0</td></tr>
+</table>
+<p>🗺 Адресов в туннеле пока нет</p>
+</details>
+<footer><tg-button type="callback_data" style="link" data="gws:card:1:">🔄</tg-button></footer>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.link.gw.new — /start gw-1-n — карточка новым сообщением
+> /start gw-1-n
+- delete #1
++ send #2
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
+<p>🟢 несёт трафик</p>
+<table compact striped>
+<tr><td>📡 Линк</td><td align="right"><code>awglink:443</code> · хендшейк 2 мин</td></tr>
+<tr><td>Пинг</td><td align="right"><tg-button type="callback_data" style="link" data="gws:ping:1:">проверить 🔄</tg-button></td></tr>
+<tr><td>📈 Нагрузка</td><td align="right">CPU 12% | 48 °C · RAM 1,59/3,88 ГБ</td></tr>
+<tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
+<tr><td>🩺 Здоровье</td><td align="right"><tg-button type="callback_data" style="link" data="gws:health:1:">🟢 в порядке</tg-button></td></tr>
+<tr><td>🔀 VPN за шлюзом</td><td align="right">выкл · <tg-button type="callback_data" style="link" data="gws:vpn:1:">настроить</tg-button></td></tr>
+<tr><td>⚙️ Настройки шлюза</td><td align="right"><tg-button type="callback_data" style="link" data="gws:edit:1:">открыть</tg-button></td></tr>
+</table>
+<details><summary>🗺 Сеть и диск · подсетей 0</summary>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right">адрес не определён</td></tr>
+<tr><td>Диски</td><td align="right">диск 1 - 26/114 ГБ · диск 2 - 1,08/1,68 ТБ</td></tr>
+<tr><td>⠀⠀</td><td align="right">диск 3 - 0/932 ГБ</td></tr>
+<tr><td>🗂 SMB</td><td align="right">свои — 0, внешние — 0</td></tr>
+</table>
+<p>🗺 Адресов в туннеле пока нет</p>
+</details>
+<footer>обновлено <tg-time unix="1789455480" format="r">15.09 11:58</tg-time> <tg-button type="callback_data" style="link" data="gws:card:1:">🔄</tg-button></footer>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+- delete #3
+
+### adm.gw.card.label — карточка: подпись слота в заголовке
+> press gws:card:1:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз (дача)</b></p>
+<p>🟢 несёт трафик</p>
+<table compact striped>
+<tr><td>📡 Линк</td><td align="right"><code>awglink:443</code> · хендшейк 2 мин</td></tr>
+<tr><td>Пинг</td><td align="right"><tg-button type="callback_data" style="link" data="gws:ping:1:">проверить 🔄</tg-button></td></tr>
+<tr><td>📈 Нагрузка</td><td align="right">CPU 12% | 48 °C · RAM 1,59/3,88 ГБ</td></tr>
+<tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
+<tr><td>🩺 Здоровье</td><td align="right"><tg-button type="callback_data" style="link" data="gws:health:1:">🟢 в порядке</tg-button></td></tr>
+<tr><td>🔀 VPN за шлюзом</td><td align="right">выкл · <tg-button type="callback_data" style="link" data="gws:vpn:1:">настроить</tg-button></td></tr>
+<tr><td>⚙️ Настройки шлюза</td><td align="right"><tg-button type="callback_data" style="link" data="gws:edit:1:">открыть</tg-button></td></tr>
+</table>
+<details><summary>🗺 Сеть и диск · подсетей 0</summary>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right">адрес не определён</td></tr>
+<tr><td>Диски</td><td align="right">диск 1 - 26/114 ГБ · диск 2 - 1,08/1,68 ТБ</td></tr>
+<tr><td>⠀⠀</td><td align="right">диск 3 - 0/932 ГБ</td></tr>
+<tr><td>🗂 SMB</td><td align="right">свои — 0, внешние — 0</td></tr>
+</table>
+<p>🗺 Адресов в туннеле пока нет</p>
+</details>
+<footer>обновлено <tg-time unix="1789455480" format="r">15.09 11:58</tg-time> <tg-button type="callback_data" style="link" data="gws:card:1:">🔄</tg-button></footer>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ (пустой ответ)

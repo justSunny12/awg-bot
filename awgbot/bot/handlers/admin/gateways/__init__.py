@@ -16,6 +16,7 @@ from aiogram import Router
 from awgbot.bot.filters import RoleFilter
 from awgbot.bot.handlers.admin.gateways import (
     access,
+    card,
     entry,
     joining,
     params,
@@ -32,6 +33,7 @@ def make_router() -> Router:
     for part in (
             joining,
             setup,
+            card,
             entry,
             params,
             access,

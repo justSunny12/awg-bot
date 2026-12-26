@@ -19,7 +19,7 @@ from awgbot.agent.devices.model import Device, Party
 from awgbot.agent.traffic.model import Flow
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
-from awgbot.bot.agent import Link
+from awgbot.bot.agent import VIA, Link
 from awgbot.bot.errors import why
 from awgbot.proto.client import Call
 from awgbot.proto.errors import RemoteError
@@ -68,7 +68,7 @@ async def tried(call: Awaitable[T], limit: float | None = None) -> T | RemoteErr
     except RemoteError as e:
         return e
     except TimeoutError:
-        return RemoteError("timeout", {})
+        return RemoteError("timeout", {}, via=VIA)     # агент не ответил в срок: вид отказа — его, а не «внутренняя»
 
 
 async def devices_all(link: Link, n: int, first: Page[Device] | None = None) -> list[Device]:
