@@ -12,7 +12,7 @@ ALERTS: Final = "Алерты хоста"
 CPU: Final = f"{NEST}CPU"
 RAM: Final = f"{NEST}RAM"
 DISK: Final = f"{NEST}диск"
-TEMP: Final = f"{NEST}температура"
+TEMP: Final = "Температура шлюза"             # порог шлюзов: алерты хоста им не управляют
 OPEN: Final = "открыть"
 
 START_ASK: Final = "Начало тихих часов"
@@ -20,7 +20,7 @@ END_ASK: Final = "Конец тихих часов"
 CPU_ASK: Final = "Порог CPU"
 RAM_ASK: Final = "Порог RAM"
 DISK_ASK: Final = "Порог диска"
-TEMP_ASK: Final = "Порог температуры"
+TEMP_ASK: Final = "Порог температуры шлюза"
 PCT: Final = "%"
 CELSIUS: Final = " °C"
 

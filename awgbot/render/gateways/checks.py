@@ -17,7 +17,7 @@ CHECKS: Final[Mapping[str, str]] = {
     "peer_nets": "Подсети других шлюзов", "link": "Линк", "module": "Модуль AWG", "egress": "Выход наружу",
     "lists_script": "Скрипт списков", "transit": "VPN за шлюзом", "resolver": "Резолвер", "upstream": "Вышестоящий DNS",
     "lan_table": "Таблица локальной сети", "lists": "Списки локальной сети", "lan_traffic": "Трафик из локальной сети",
-    "lan_dns": "DNS из локальной сети", "own_lists": "Свои списки", "smb_own": "SMB: свои", "smb_peers": "SMB: внешние",
+    "lan_dns": "DNS из локальной сети", "own_lists": "Свои домены", "smb_own": "SMB: свои", "smb_peers": "SMB: внешние",
     "ssh_port": "Порт SSH", "ssh_filter": "Фильтр SSH",
 }
 THROTTLE: Final[Mapping[str, str]] = {

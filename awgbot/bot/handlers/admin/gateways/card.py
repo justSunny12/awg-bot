@@ -25,7 +25,7 @@ from awgbot.agent.routing import api as routing_api
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import NO_SLOT
 from awgbot.agent.traffic import api as traffic_api
-from awgbot.bot import dialog, outcome, reads, screens, show
+from awgbot.bot import dialog, errors, outcome, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import GwSlotCB
 from awgbot.bot.handlers.admin.gateways import common
@@ -53,22 +53,31 @@ def _gw(got: Any, n: int) -> tuple[bool, list[Any]]:
     return any(not isinstance(one, RemoteError) for one in items), [common.far(one) for one in items]
 
 
-async def _read(link: Link, slot: int) -> tuple[list[Any], Any, Any]:
-    """Пачка сервера, пачка шлюза, проверки шлюза — разом; пачка сервера — как есть, без отказов."""
+async def _read(link: Link, slot: int) -> tuple[list[Any], Any, Any, Any]:
+    """Пачка сервера, пачка шлюза, проверки шлюза, документ настроек слота — разом; пачка сервера — как есть, без
+    отказов. Документ — рядом с пачкой: сервер собирает его чтением службы хоста."""
     slots = link.of(slots_api.Api, "slots")
     mon = link.of(mon_api.Api, "gw.mon", to=slot)
-    server, own, checks = await asyncio.gather(
+    server, own, checks, cfg = await asyncio.gather(
         link.batch(slots.get.call(slot), link.of(routing_api.Api, "routing").active.call(), slots.link.call(slot),
                    slots.lan.call(slot), slots.smb.call(slot), link.of(traffic_api.Api, "traffic").of_gateways.call()),
         reads.tried(link.batch(link.of(health_api.Api, "health", to=slot).resources.call(), mon.hardware.call(), to=slot),
                     common.SLOW_READ),
-        reads.tried(mon.state(), common.SLOW_READ))
-    return reads.batch_ok(server, NO_SLOT), own, checks
+        reads.tried(mon.state(), common.SLOW_READ), reads.tried(slots.cfg(slot), common.SLOW_READ))
+    return reads.batch_ok(server, NO_SLOT), own, checks, cfg
+
+
+def _unbuilt(cfg: Any) -> str:
+    """Почему сервер не собрал настройки шлюзу; собрал или не узнать — пусто: карточка без этого полна."""
+    if isinstance(cfg, RemoteError):
+        errors.note(cfg, errors.kind_of(cfg))
+        return ""
+    return next((str(e) for e in (cfg.env_err, cfg.link_err, cfg.uplink_err) if e), "")
 
 
 async def parts(link: Link, clock: Clock, slot: int, *, arrows: bool, pinged: Pinged | None = None) -> screens.Parts:
     """(текст, панель) карточки; слота нет — отказ «слота нет» наружу. `pinged` — замер, только что сделанный."""
-    (s, active, ln, lan, smb, usage), own, checks = await _read(link, slot)
+    (s, active, ln, lan, smb, usage), own, checks, cfg = await _read(link, slot)
     heard, (res, hw) = _gw(own, 2)
     told, (health,) = _gw([checks], 1)
     smart_failed = hw is not None and hw.smart == "fail"
@@ -101,7 +110,9 @@ async def parts(link: Link, clock: Clock, slot: int, *, arrows: bool, pinged: Pi
                          repair=bool(s.usable) and not s.replacing and state in (words.HEALTH_BAD, words.HEALTH_SMART)),
               words.foot(clock, None if res is None else res.at, kb.refresh(slot))]
     top = words.head(gw.path(), terms.name(slot, str(s.name), str(s.label)), ln.ok, carries, bool(s.replacing))
-    return words.page(top, () if s.usable else (words.other_line(),), rows, *blocks), common.under()
+    why = _unbuilt(cfg) if s.usable else ""
+    notes = [words.unbuilt(why)] if why else [] if s.usable else [words.other_line()]
+    return words.page(top, notes, rows, *blocks), common.under()
 
 
 def _ram(res: Any) -> tuple[int, int] | None:

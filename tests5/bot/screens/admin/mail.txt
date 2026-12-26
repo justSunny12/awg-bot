@@ -510,7 +510,6 @@
 <tr><td>⠀⠀CPU</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.cpu:">80%</tg-button></td></tr>
 <tr><td>⠀⠀RAM</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.ram:">80%</tg-button></td></tr>
 <tr><td>⠀⠀диск</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.disk:">80%</tg-button></td></tr>
-<tr><td>⠀⠀температура</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:app.gateway.temp_alert_c:">75 °C</tg-button></td></tr>
 <tr><td>Аварии на e-mail</td><td align="right"><mark>✅ вкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:notifications.email_fallback:off">выключить</tg-button></mark></td></tr>
 <tr><td>👥 События профилей</td><td align="right"><tg-button type="callback_data" style="link" data="set:ncl:open::">открыть</tg-button></td></tr>
 </table>

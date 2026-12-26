@@ -30,9 +30,6 @@ LIFT: Final = "снять"
 
 _FOREVER: Final = "бессрочная"
 _KINDS: Final = {"day": "на день", "week": "на неделю", "month": "ежемесячная", "year": "годовая"}
-# потолок счёта: столько начислений держит счёт — двенадцать ежемесячных или два годовых
-_MONTH_CAP: Final = 12
-_YEAR_CAP: Final = 2
 _MOVES: Final = "конец сдвинется на дни паузы"
 RETURNS: Final = "При снятии неизрасходованные дни вернутся на счёт"
 
@@ -107,15 +104,16 @@ def _pause(clock: Clock, f: Facts, now: State, act: str) -> str:
     return f"{said} · {act}" if act else said
 
 
-def _note(now: State, month_days: int, year_days: int) -> str:
-    """Пояснение раскрываемой цитатой: что будет с днями паузы или откуда они берутся."""
+def _note(now: State, month: tuple[int, int], year: tuple[int, int]) -> str:
+    """Пояснение раскрываемой цитатой: что будет с днями паузы или откуда они берутся; `month`, `year` — (дней за
+    продление, сколько таких продлений держит счёт)."""
     if now == "pause_user":
         return rich.quote(RETURNS, more=True)
     if now not in ("active", "expiring"):
         return ""
     return rich.quote("Дни приостановки копятся за продление подписки:",
-                      f"на месяц вовремя — +{month_days} дн. (макс. {_MONTH_CAP * month_days});",
-                      f"на год — +{year_days} дн. (макс. {_YEAR_CAP * year_days})", more=True)
+                      f"на месяц вовремя — +{month[0]} дн. (макс. {month[0] * month[1]});",
+                      f"на год — +{year[0]} дн. (макс. {year[0] * year[1]})", more=True)
 
 
 def terms(traffic: int, devices: int, rf: bool) -> str:
@@ -124,14 +122,15 @@ def terms(traffic: int, devices: int, rf: bool) -> str:
     return " · ".join([traffic_month(traffic), seats] + ([RF_BUTTON] if rf else []))
 
 
-def card(steps: Sequence[Step], clock: Clock, f: Facts, *, month_days: int, year_days: int, terms: str, act: str) -> str:
+def card(steps: Sequence[Step], clock: Clock, f: Facts, *, month: tuple[int, int], year: tuple[int, int], terms: str,
+         act: str) -> str:
     """`act` — слово-кнопка у приостановки: взять паузу или снять свою; нечего — пусто."""
     now = state(f)
     kind = _FOREVER if f.end is None and not f.expired else _KINDS.get(f.kind or "", "")
     rows = [(KIND, kind), (STATE, _state(clock, f, now)), (PERIOD, _period(clock, f)), (PAUSE, _pause(clock, f, now, act)),
             (TERMS, terms)]
     return "".join([rich.path(*steps), rich.facts(r for r in rows if r[1]), rich.para(RENEW) if now == "expired" else "",
-                    _note(now, month_days, year_days)])
+                    _note(now, month, year)])
 
 
 __all__ = ["Facts", "KIND", "LIFT", "PAUSE", "PERIOD", "Pausing", "RETURNS", "State", "TAKE", "TERMS", "card", "state", "terms"]

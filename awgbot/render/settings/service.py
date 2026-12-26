@@ -81,7 +81,7 @@ def zone_note(name: str, whose: str, host: str = "") -> str:
     """Строка пояснения: имя действующего пояса, чей он и что по нему идёт; `host` — имя пояса сервера, когда задан
     другой."""
     return (f"Часовой пояс — {_e(name)}, {whose}" + (f"; у сервера — {_e(host)}" if host else "")
-            + ". По нему — все даты в боте, а с момента смены и расписания")
+            + ". По нему — даты здесь, а с момента смены и расписания")
 
 
 def progress(profiles: tuple[int, int], devices: tuple[int, int]) -> str:

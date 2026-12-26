@@ -20,7 +20,7 @@ from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Disk, Load, Resources
 from awgbot.agent.routing.model import Active
 from awgbot.agent.slots import api as slots_api
-from awgbot.agent.slots.model import (I1, NO_SLOT, Delivery, Lan, LanIssue, Link, Ping, Rekey, Smb, Space, Twin)
+from awgbot.agent.slots.model import (I1, NO_SLOT, Cfg, Delivery, Lan, LanIssue, Link, Ping, Rekey, Smb, Space, Twin)
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import DeviceUsage, Flow
 from awgbot.bot import screens
@@ -47,6 +47,7 @@ SPACE = Space(problem=None, table_error="", issues=[])
 LAN = Lan(slot=1, nets=[], twins=[], addr=None, space=SPACE, resolver=None, peer_nets=[], peer_links=[], lists=NONE_SENT,
           peer_ack=None)
 SMB = Smb(slot=1, own=2, peer=1, delivery=NONE_SENT, tunnel=False)
+BUILT = Cfg(slot=1, gen=4, gen_gateway=4, due=[], failed=[], applied_at=AT, retry=False, env_err=None, link_err=None, uplink_err=None)
 USED = DeviceUsage(device=11, limit=0, profile_limit=0, month=Flow(rx=3 * GIB, tx=GIB), period=Flow(rx=0, tx=0),
                    rf_month=Flow(rx=0, tx=0), last_handshake=None, online=True)
 RES = Resources(cpu=Load(shown=12, centi=1200), ram=Load(shown=37, centi=3700), disk=Load(shown=5, centi=500),
@@ -56,9 +57,9 @@ RES = Resources(cpu=Load(shown=12, centi=1200), ram=Load(shown=37, centi=3700), 
 HW = Hardware(hostname="gw", temp_mc=48500, power=Power(now=(), ever=()), smart="ok", kernels_total=1, kernels_missing=(),
               module=Module(version="", srcversion="", tag=""), at=AT, fresh=True)
 FINE = Health(fresh=True, checks=(Check(code="guard", ok=True),), egress_ok=True, problems=0, at=AT)
-SERVED = {"slots": (slots_api.Api, ("link", "lan", "smb", "ping")), "traffic": (traffic_api.Api, ("of_gateways",)),
+SERVED = {"slots": (slots_api.Api, ("link", "lan", "smb", "ping", "cfg")), "traffic": (traffic_api.Api, ("of_gateways",)),
           "health": (health_api.Api, ("resources",)), "gw.mon": (mon_api.Api, ("state", "hardware"))}
-ANSWERS = {"slots": {"link": LINKED, "lan": LAN, "smb": SMB, "ping": 43}, "traffic": {"of_gateways": [USED]},
+ANSWERS = {"slots": {"link": LINKED, "lan": LAN, "smb": SMB, "ping": 43, "cfg": BUILT}, "traffic": {"of_gateways": [USED]},
            "health": {"resources": RES}, "gw.mon": {"state": FINE, "hardware": HW}}
 GATEWAY_OPS = (("health", "resources"), ("gw.mon", "hardware"), ("gw.mon", "state"))
 OFFLINE = ("unavailable", {"via": "gateway", "why": "offline"})
@@ -136,6 +137,41 @@ async def test_a_gateway_of_another_line_is_told_and_offered_no_action(sockdir):
     assert chat.GATEWAY_LINE in shown and words.HEALTH_BAD in shown
     for absent in (words.STANDBY, words.CARRIES, gw.at(gw.SWITCH_ASK, 2).pack(), gw.at(gw.REPAIR, 2, gw.CARD).pack()):
         assert absent not in shown
+
+
+@pytest.mark.parametrize("where, code", [("env_err", "admin"), ("env_err", "wide_net"), ("link_err", "conf"), ("uplink_err", "conf"),
+                                         ("link_err", "host")])
+async def test_settings_the_server_could_not_build_are_told_on_the_card(sockdir, where, code):
+    """Правки сервера до шлюза не дойдут: без этой строки администратор узнал бы об этом только из журнала."""
+    async with _stand(sockdir, slots={"cfg": dataclasses.replace(BUILT, **{where: code})}) as h:
+        await h.press(CARD1)
+        shown = h.shown
+    assert words.unbuilt(code) in shown and words.CARRIES in shown
+
+
+async def test_built_settings_are_not_mentioned(sockdir):
+    async with _stand(sockdir) as h:
+        await h.press(CARD1)
+        shown = h.shown
+    assert not any(words.unbuilt(code) in shown for code in ("env", "admin", "wide_net", "host", "conf"))
+
+
+async def test_the_card_opens_when_the_settings_are_not_read(sockdir):
+    async with _stand(sockdir) as h:
+        _set(h, "slots", "cfg", refuse=("timeout", {}))
+        await h.press(CARD1)
+        shown = h.shown
+    assert words.CARRIES in shown and words.HEALTH_OK in shown
+    assert not any(words.unbuilt(code) in shown for code in ("admin", "wide_net", "host", "conf"))
+
+
+async def test_a_gateway_of_another_line_is_not_told_about_settings(sockdir):
+    """Чужой линии выпусков документ не едет вовсе: сказано одно — обновить."""
+    async with _stand(sockdir, slots={"cfg": dataclasses.replace(BUILT, link_err="conf")}) as h:
+        h.modules["slots"].reset("get").answer_with("get", lambda slot: dataclasses.replace(ORION, usable=False))
+        await h.press(CARD1)
+        shown = h.shown
+    assert chat.GATEWAY_LINE in shown and words.unbuilt("conf") not in shown
 
 
 async def test_no_link_to_the_gateway_says_so_and_keeps_what_the_server_knows(sockdir):

@@ -915,7 +915,7 @@
 <tr><td>🗂 SMB</td><td align="right">обновляю…</td></tr>
 </table>
 </details>
-<blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».<br>Свои списки общие для всех шлюзов: правка уходит остальным сразу, а кто не на связи — при подключении</blockquote>
+<blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».<br>Свои домены общие для всех шлюзов: правка уходит остальным сразу, а кто не на связи — при подключении</blockquote>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -2109,10 +2109,10 @@
 <tr><td>🗂 SMB</td><td align="right">обновляю…</td></tr>
 </table>
 </details>
-<blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».<br>Свои списки общие для всех шлюзов: правка уходит остальным сразу, а кто не на связи — при подключении</blockquote>
+<blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».<br>Свои домены общие для всех шлюзов: правка уходит остальным сразу, а кто не на связи — при подключении</blockquote>
 <hr>
 <p>🔀 <b>Выключить VPN за шлюзом NASPi?</b></p>
-<p>⚠️ Сначала убери на роутере маршрутизацию всего трафика на шлюз — иначе локальная сеть останется без интернета.<br>Свои списки сохранятся</p>
+<p>⚠️ Сначала убери на роутере маршрутизацию всего трафика на шлюз — иначе локальная сеть останется без интернета.<br>Свои домены сохранятся</p>
 <tg-button-row><tg-button type="callback_data" style="danger" data="gws:lan_yes:1:off">☑️ Выключить</tg-button><tg-button type="callback_data" data="x:gw_vpn:1">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
@@ -2189,7 +2189,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 <tr><td>🗂 SMB</td><td align="right">обновляю…</td></tr>
 </table>
 </details>
-<blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».<br>Свои списки общие для всех шлюзов: правка уходит остальным сразу, а кто не на связи — при подключении</blockquote>
+<blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».<br>Свои домены общие для всех шлюзов: правка уходит остальным сразу, а кто не на связи — при подключении</blockquote>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ VPN за шлюзом выключен — шлюз применит сам
 + send #2
@@ -2218,7 +2218,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 <tr><td>🗂 SMB</td><td align="right">обновляю…</td></tr>
 </table>
 </details>
-<blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».<br>Свои списки общие для всех шлюзов: правка уходит остальным сразу, а кто не на связи — при подключении</blockquote>
+<blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».<br>Свои домены общие для всех шлюзов: правка уходит остальным сразу, а кто не на связи — при подключении</blockquote>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ Уже включён
 
@@ -2320,7 +2320,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — даты на экранах администратора, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
 <hr>
 <p>🔑 <b>Сменить ключи линка NASPi?</b></p>
 <p>Шлюз примет их сам; РФ-доступ прервётся на секунды. Не поднимется — обе стороны вернут прежние</p>
@@ -2376,7 +2376,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — даты на экранах администратора, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -2432,7 +2432,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — даты на экранах администратора, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [•⚙️ | set:root:open::]
 ~ Новые ключи записаны — уйдут, когда шлюз появится
 
@@ -2448,7 +2448,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — даты на экранах администратора, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [•⚙️ | set:root:open::]
 ~ Новые ключи ушли шлюзу
 
@@ -2464,7 +2464,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — даты на экранах администратора, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
 <hr>
 <p>🔑 <b>Сменить ключи линка NASPi (север)?</b></p>
 <p>Шлюз примет их сам; РФ-доступ прервётся на секунды. Не поднимется — обе стороны вернут прежние</p>

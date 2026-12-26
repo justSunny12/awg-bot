@@ -262,7 +262,7 @@ def report(when: str, slots: Sequence[tuple[str, str, str]], rows: Sequence[str]
             out.append(more or f"… и ещё {rest}")
         parts.append("\n".join(out))
     if any(case != "removed" for case, _gw, _dev in slots):
-        parts.append("Свои списки шлюзов: добавленное после создания резервной копии сохранится, удалённое — вернётся")
+        parts.append("Свои домены шлюзов: добавленное после создания резервной копии сохранится, удалённое — вернётся")
     return "\n\n".join(parts)
 
 

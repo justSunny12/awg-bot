@@ -28,7 +28,7 @@
 <tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
 <tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — у годовой, раз за период: сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -43,7 +43,7 @@
 <tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
 <tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — у годовой, раз за период: сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -123,7 +123,6 @@
 <tr><td>⠀⠀CPU</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.cpu:">80%</tg-button></td></tr>
 <tr><td>⠀⠀RAM</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.ram:">80%</tg-button></td></tr>
 <tr><td>⠀⠀диск</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.disk:">80%</tg-button></td></tr>
-<tr><td>⠀⠀температура</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:app.gateway.temp_alert_c:">75 °C</tg-button></td></tr>
 <tr><td>Аварии на e-mail</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:notifications.email_fallback:on">включить</tg-button></td></tr>
 <tr><td>👥 События профилей</td><td align="right"><tg-button type="callback_data" style="link" data="set:ncl:open::">открыть</tg-button></td></tr>
 </table>
@@ -188,7 +187,7 @@
 <tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
 <tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — у годовой, раз за период: сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -213,7 +212,6 @@
 <tr><td>⠀⠀CPU</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.cpu:">90%</tg-button></td></tr>
 <tr><td>⠀⠀RAM</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.ram:">80%</tg-button></td></tr>
 <tr><td>⠀⠀диск</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.disk:">80%</tg-button></td></tr>
-<tr><td>⠀⠀температура</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:app.gateway.temp_alert_c:">75 °C</tg-button></td></tr>
 <tr><td>Аварии на e-mail</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:notifications.email_fallback:on">включить</tg-button></td></tr>
 <tr><td>👥 События профилей</td><td align="right"><tg-button type="callback_data" style="link" data="set:ncl:open::">открыть</tg-button></td></tr>
 </table>
@@ -231,7 +229,6 @@
 <tr><td>⠀⠀CPU</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.cpu:">80%</tg-button></td></tr>
 <tr><td>⠀⠀RAM</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.ram:">80%</tg-button></td></tr>
 <tr><td>⠀⠀диск</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.disk:">80%</tg-button></td></tr>
-<tr><td>⠀⠀температура</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:app.gateway.temp_alert_c:">75 °C</tg-button></td></tr>
 <tr><td>Аварии на e-mail</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:notifications.email_fallback:on">включить</tg-button></td></tr>
 <tr><td>👥 События профилей</td><td align="right"><tg-button type="callback_data" style="link" data="set:ncl:open::">открыть</tg-button></td></tr>
 </table>
@@ -250,7 +247,7 @@
 <tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
 <tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — у годовой, раз за период: сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -313,7 +310,7 @@
 <tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
 <tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — у годовой, раз за период: сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.set.notify.edit.done — начало тихих часов: итог
@@ -329,7 +326,6 @@
 <tr><td>⠀⠀CPU</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.cpu:">80%</tg-button></td></tr>
 <tr><td>⠀⠀RAM</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.ram:">80%</tg-button></td></tr>
 <tr><td>⠀⠀диск</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.disk:">80%</tg-button></td></tr>
-<tr><td>⠀⠀температура</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:app.gateway.temp_alert_c:">75 °C</tg-button></td></tr>
 <tr><td>Аварии на e-mail</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:notifications.email_fallback:on">включить</tg-button></td></tr>
 <tr><td>👥 События профилей</td><td align="right"><tg-button type="callback_data" style="link" data="set:ncl:open::">открыть</tg-button></td></tr>
 </table>
@@ -349,7 +345,6 @@
 <tr><td>⠀⠀CPU</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.cpu:">80%</tg-button></td></tr>
 <tr><td>⠀⠀RAM</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.ram:">80%</tg-button></td></tr>
 <tr><td>⠀⠀диск</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.disk:">80%</tg-button></td></tr>
-<tr><td>⠀⠀температура</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:app.gateway.temp_alert_c:">75 °C</tg-button></td></tr>
 <tr><td>Аварии на e-mail</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:notifications.email_fallback:on">включить</tg-button></td></tr>
 <tr><td>👥 События профилей</td><td align="right"><tg-button type="callback_data" style="link" data="set:ncl:open::">открыть</tg-button></td></tr>
 </table>
@@ -400,7 +395,7 @@
 <tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
 <tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — у годовой, раз за период: сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.set.subs.bonus.bad — бонус при исчерпании: непонятный ввод — переспрос

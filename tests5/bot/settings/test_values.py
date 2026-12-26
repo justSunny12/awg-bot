@@ -18,6 +18,7 @@ from awgbot.bot.callbacks import SetCB
 from awgbot.bot.handlers.admin import settings as _  # noqa: F401 — разделы объявлены
 from awgbot.bot.keyboards.settings import terms as kb
 from awgbot.bot.settings import section
+from awgbot.bot.store import meta
 from awgbot.render.settings import mailbox, subs, terms
 from awgbot.render.settings import server as server_words
 from awgbot.render.textfmt.atoms import Toast, toast_cap
@@ -66,6 +67,7 @@ async def test_every_field_asks_over_its_section_and_cancel_brings_the_section_b
     ("srv", NAME, ("", "я" * 65), "я" * 64), ("srv", HOST, ("", "a" * 254), "vpn.example.org")])
 async def test_input_beyond_the_declaration_is_asked_again_and_never_reaches_the_agent(sockdir, sec, key, bad, good):
     async with stand(sockdir, **{QUIET: "true"}) as h:      # часы видны, пока тумблер включён: подсвечивается их строка
+        await h.s.db.run(meta.set_gateways, True)           # порог температуры — строка шлюзов
         await h.press(SetCB(sec=sec, act="edit", key=key))
         for said in bad:
             await h.say(said)
@@ -138,5 +140,6 @@ async def test_a_value_the_agent_did_not_take_or_that_is_absent_is_shown_by_its_
         h.settings.reset("get")
         h.settings.answer_with("get", lambda keys: [Value(k, "str", "мусор", refused=True) if "cpu" in k else
                                                     Value(k, "null", "") for k in keys])
+        await h.s.db.run(meta.set_gateways, True)          # порог температуры — строка шлюзов
         await h.press(SetCB(sec="notify"))
         assert ">80%</tg-button>" in h.shown and ">75 °C</tg-button>" in h.shown

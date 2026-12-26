@@ -19,9 +19,9 @@ NAMES_SHOWN = 5                    # имён в «фильтр открыт в�
 
 def server_port_followed(conf: object, listening: object, owner: str) -> str:
     """Сервер: порт sshd сменила другая программа — фильтр перешёл на него."""
-    who = "OMV" if owner == "omv" else "другой процесс"
+    who = "OMV" if owner == "omv" else "другая программа"
     return (f"🛡 Порт SSH на сервере изменился: <code>{conf}</code> → <code>{listening}</code> "
-            f"(задал {who}). Фильтр переведён на новый порт. Если снаружи стоит "
+            f"({'задал' if owner == 'omv' else 'задала'} {who}). Фильтр переведён на новый порт. Если снаружи стоит "
             "файервол провайдера — открой в нём новый порт")
 
 
@@ -36,8 +36,9 @@ def server_port_unchanged(reason: str) -> str:
 
 def server_port_locked(listening: object, conf: object) -> str:
     return (f"⚠️ <code>sshd</code> слушает порт <code>{listening}</code>, а фильтр держит "
-            f"<code>{conf}</code> — вход снаружи и из туннеля закрыт. Нажми «🅿️ Изменить порт» → "
-            f"<code>{listening}</code> или верни <code>sshd</code> на <code>{conf}</code>")
+            f"<code>{conf}</code> — вход снаружи закрыт, из туннеля — устройствам администратора — открыт. "
+            f"⚙️ Настройки → 🛡 SSH-доступ → «🅿️ Порт»: укажи <code>{listening}</code> — или верни <code>sshd</code> на "
+            f"<code>{conf}</code>")
 
 
 def open_to_all(bad: list[str]) -> str:
@@ -53,7 +54,7 @@ def open_to_all(bad: list[str]) -> str:
 GW_WHO: dict[str, str] = {
     "none": " — <code>sshd_config</code> правили мимо бота",
     "omv": " (задал OMV)",
-    "generator": " (задал другой процесс)",
+    "generator": " (задала другая программа)",
 }
 
 

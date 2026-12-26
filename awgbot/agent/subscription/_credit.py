@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from awgbot.agent.kernel.conf import Conf
-from awgbot.agent.subscription.model import PAUSE_MONTH, PAUSE_YEAR, Credit, Kind
+from awgbot.agent.subscription.model import MONTHS_HELD, PAUSE_MONTH, PAUSE_YEAR, YEARS_HELD, Credit, Kind
 from awgbot.agent.subscription.store import State
 
 
@@ -20,9 +20,9 @@ def credit(conf: Conf, state: State | None, kind: Kind, balance: int | None = No
     bal = balance if balance is not None else (state.pause_balance if state is not None else 0)
     year, month = int(conf.get(PAUSE_YEAR)), int(conf.get(PAUSE_MONTH))
     if kind == "year":
-        add, cap = year, 2 * year
+        add, cap = year, YEARS_HELD * year
     elif kind == "month":
-        add, cap = month, 12 * month
+        add, cap = month, MONTHS_HELD * month
         if state is not None and state.status == "expired":
             return Credit(kind=kind, before=bal, after=bal, cap=cap, reason="expired")
         if state is not None and state.grace_used:

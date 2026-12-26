@@ -13,7 +13,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
 from awgbot.agent.access.model import Who
-from awgbot.agent.subscription.model import Pause
+from awgbot.agent.subscription.model import MONTHS_HELD, YEARS_HELD, Pause
 from awgbot.agent.users.model import NO_PROFILE
 from awgbot.bot import errors, screens, show
 from awgbot.bot.agent import Link
@@ -45,8 +45,8 @@ async def parts(link: Link, clock: Clock, profile: int, s: common.Seen | None = 
     facts = words.Facts(kind=sub.kind, start=sub.start, end=sub.end_shown, expired=sub.status == "expired",
                         warned=sub.warned, pausing=_pausing(clock, sub.pause), balance=int(sub.pause_balance),
                         blocked="admin_notified" in s.closure.reasons)
-    text = words.card(steps(CLIENT, "subscription"), clock, facts, month_days=int(s.rules.pause_month_days),
-                      year_days=int(s.rules.pause_total_days),
+    text = words.card(steps(CLIENT, "subscription"), clock, facts, month=(int(s.rules.pause_month_days), MONTHS_HELD),
+                      year=(int(s.rules.pause_total_days), YEARS_HELD),
                       terms=words.terms(int(s.usage.limit), int(s.seat.limit), bool(rf_state(s.subject))),
                       act=kb.act(profile, can_pause=sub.can_pause, can_resume=sub.can_resume))
     under = bar(CLIENT, "subscription", gateways=False, at_root=True)

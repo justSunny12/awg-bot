@@ -149,7 +149,9 @@ def _link(ctx: Ctx, row: SlotRow, env: Mapping[EnvKey, str]) -> tuple[LinkConf |
         return None, "host"
     try:
         conf = wgconf.parse(wgconf.from_lines(side))
-    except wgconf.WgConfError:
+    except wgconf.WgConfError as e:
+        if ctx.live.tell_once(f"{row.id}:cfg_link:{type(e).__name__}"):
+            log.warning("slots: документ слота %s — шлюзовая сторона линка не разобрана: %s", row.id, type(e).__name__)
         return None, "conf"
     conf.comments = []                                    # пояснения источника в документ не идут
     try:
@@ -166,6 +168,8 @@ def _link(ctx: Ctx, row: SlotRow, env: Mapping[EnvKey, str]) -> tuple[LinkConf |
         # то же правило, что проверяет шлюз: желаемого, которое он заведомо отвергнет, сервер не шлёт
         check_conf.check_link(LinkConf(conf=text), env, link_cidr=row.link_cidr, allowed=_allowed)
     except check.CfgRefused as e:
+        if ctx.live.tell_once(f"{row.id}:cfg_link_refused:{e.code}"):
+            log.warning("slots: документ слота %s — конфиг линка не прошёл проверку: %s", row.id, e.code)
         return None, "wide_net" if e.code == "link_allowed_ips" else "conf"
     return LinkConf(conf=text), None
 

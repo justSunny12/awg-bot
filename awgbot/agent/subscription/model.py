@@ -198,6 +198,9 @@ PAUSE_YEAR: Final = Setting("pause.pause_max_total_days", 28, Limits("int", 1, 3
                             settable=True)
 PAUSE_MONTH: Final = Setting("pause.monthly_pause_days", 2, Limits("int", 0, 31, unit="d"), "agent/pause.yaml",
                              settable=True)
+# потолок счёта дней приостановки — столько начислений: годовых и ежемесячных
+YEARS_HELD: Final = 2
+MONTHS_HELD: Final = 12
 CODE_LEN: Final = Setting("email.resume_code_len", 8, Limits("int", 6, 16), "agent/mail.yaml", settable=True)
 # период такта писем с кодом выхода (`subscription.mail_codes`): свойство такта, а не ящика — ключ объявлен здесь, файл
 # — почты (`agent/mail.yaml`); ящик (`notify.mail`) его не читает
@@ -215,6 +218,6 @@ SETTINGS: Final = (KINDS, KIND_LABELS, THRESHOLDS, GRACE_DAYS, PAUSE_YEAR, PAUSE
 __all__ = ["ADMIN_PAUSE", "AdminDays", "CODE_LEN", "Credit", "CreditReason", "DEBT", "DatesSet", "Days", "DaysAdded",
            "DaysPlan", "Debt", "Denied", "EXPIRY_MINUTES", "Expiring", "Extended", "FOREVER", "Failed", "GRACE_DAYS",
            "GraceState", "GraceTaken", "KIND", "KINDS", "KIND_LABELS", "KIND_MIN_DAYS", "Kind", "KindData", "KindLabel",
-           "KindText", "MAIL_POLL_S", "NOT_PAUSED", "NO_OFFER", "NO_PAUSE", "NO_PROFILE", "OwnerTerms", "PAUSE_MONTH",
+           "KindText", "MAIL_POLL_S", "MONTHS_HELD", "NOT_PAUSED", "NO_OFFER", "NO_PAUSE", "NO_PROFILE", "OwnerTerms", "PAUSE_MONTH",
            "PAUSE_YEAR", "Pause", "PauseMode", "Paused", "ResumeCode", "Resumed", "Rules", "Sub", "Status", "TELL_GRACE",
-           "THRESHOLDS", "UNLIMITED"]
+           "THRESHOLDS", "UNLIMITED", "YEARS_HELD"]

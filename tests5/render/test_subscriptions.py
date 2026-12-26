@@ -38,7 +38,7 @@ _ROW = re.compile(r'<tr><td>(.*?)</td><td align="right">(.*?)</td></tr>')
 
 
 def _card(f: words.Facts, month: int = 3, year: int = 30, act: str = ACT) -> str:
-    return words.card(STEPS, CLOCK, f, month_days=month, year_days=year, terms=TERMS, act=act)
+    return words.card(STEPS, CLOCK, f, month=(month, 12), year=(year, 2), terms=TERMS, act=act)
 
 
 def _rows(f: words.Facts, act: str = ACT) -> dict[str, str]:

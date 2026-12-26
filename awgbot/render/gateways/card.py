@@ -67,6 +67,20 @@ def other_line() -> str:
     return rich.para(terms.OTHER_LINE)
 
 
+# почему сервер не собрал настройки для шлюза (коды `slots.model.Unbuilt`)
+_UNBUILT: Final = {
+    "wide_net": "подсеть за одним из шлюзов слишком широкая, пересекается с другой, или подсетей слишком много",
+    "admin": "слишком много устройств администратора",
+    "host": "служба хоста сервера AWG не ответила",
+    "conf": "конфигурация не прошла проверку"}
+
+
+def unbuilt(code: str) -> str:
+    """Сервер собрал шлюзу настройки не полностью: несобранное до него не дойдёт, и на шлюзе остаётся прежнее."""
+    return rich.para(f"⚠️ Настройки для шлюза не собраны: {_UNBUILT.get(code, _UNBUILT['conf'])}. На шлюзе остаются прежние. "
+                     "Подробности — <code>journalctl -u awg-agent</code> на сервере AWG")
+
+
 def link(iface: str, port: int, handshake_s: float | None) -> str:
     """«`awg-link-gw:51821` · хендшейк 40 с»; рукопожатия не было — так и сказано."""
     seen = NO_HANDSHAKE if handshake_s is None else f"хендшейк {age_short(handshake_s)}"
@@ -176,4 +190,4 @@ __all__ = ["ADDRESS", "ALL", "CARRIES", "DISKS", "HEALTH_ASK", "HEALTH_BAD", "HE
            "MAKE_ACTIVE", "NOT_MEASURED", "NO_ADDRESS", "NO_DATA", "NO_HANDSHAKE", "OFF", "ON", "PING", "PING_ASK",
            "PING_SILENT", "POWER", "REFRESH", "REPAIR", "SMB", "STANDBY", "TUNNEL", "TWINS_SHOWN", "UNSEEN", "address",
            "foot", "head", "health", "link", "load", "network", "other_line", "page", "ping", "power", "smb", "switch",
-           "traffic", "traffic_label", "unseen"]
+           "traffic", "traffic_label", "unbuilt", "unseen"]
