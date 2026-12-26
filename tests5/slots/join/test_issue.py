@@ -336,5 +336,16 @@ def test_candidates_are_admin_devices_without_a_slot(w):
     assert got == [m.Candidate(id=d2, name="Pi2", address=dev2.address)], "кандидат — устройство слота или чужое"
 
 
+def test_a_device_being_handed_to_a_friend_is_no_candidate(w):
+    """Передаваемое или переданное другу устройство шлюзом не становится: смена ключей молча отняла бы его у друга."""
+    d1, d2 = w.admin_device("Pi1"), w.admin_device("Pi2")
+    with w.acts():
+        w.devices.handover(d1)
+    assert [c.id for c in w.slots.candidates()] == [d2]
+    with w.acts(), pytest.raises(ApiError) as e:
+        w.slots.join_issue("new", None, d1)
+    assert why(e) == ("failed", m.DEVICE) and e.value.data.get("device") == "busy"
+
+
 def test_no_devices_no_candidates(w):
     assert w.slots.candidates() == []

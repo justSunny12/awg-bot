@@ -50,6 +50,15 @@ def test_the_server_answers_the_join_hello_with_its_release_line_and_term(w):
     assert not eph.body.get("accepted")
 
 
+def test_a_key_that_gives_no_secret_is_refused_by_a_word(w):
+    """Эфемерный ключ малого порядка: шлюз получает отказ словом, а не молча закрытую сбоем сессию."""
+    j = w.issue().join
+    gw = w.gws[j.slot]
+    gw.eph_pub = bytes(32)
+    assert first_of(Session(w, gw, j.slot).send(gw.join_hello(j.id)), "join_refused").body["why"] == "bad"
+    assert w.slots.join(j.slot).state != "connected"
+
+
 def test_the_gateway_coming_is_a_step_and_the_code_can_be_asked(w):
     j, *_ = _connected(w)
     assert _variants(w)[-1] == "connected"

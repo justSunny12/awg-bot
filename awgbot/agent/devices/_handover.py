@@ -57,6 +57,9 @@ def handover(core: Core, device: DeviceId) -> Issued:
         if row["holder_client_id"] is not None:
             raise failed(HELD)
         _open(core, device, full=_admin(who))
+        # в окне переезда код мог быть выпущен второй записи пары (или перенесён на неё): код у устройства один
+        for rec in core.pair(row)[1:]:
+            core.identity.code_drop("holder", DeviceId(int(rec["id"])))
         return core.identity.code_issue("holder", device)
 
 
@@ -90,7 +93,8 @@ def claimed(core: Core, claimed: Claimed) -> None:
     participant = int(claimed.participant)
     with core.store.tx(immediate=True):
         row = core.store.get(target)
-        if row is None:
+        # пока код ждал, устройство мог принять другой или его поставили в слот шлюза: передавать нечего
+        if row is None or row["holder_client_id"] is not None or row["is_gateway"]:
             raise failed(TARGET_GONE)
         admin = core.identity.admin()
         if admin is not None and int(admin.id) == participant:

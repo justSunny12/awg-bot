@@ -134,3 +134,11 @@ def test_a_box_that_opens_to_not_a_dict_is_form_refusal():
     with pytest.raises(sas.SealError) as e:
         sas.unseal(key, blob)
     assert e.value.why == "form"
+
+
+@pytest.mark.parametrize("point", [bytes(32), b"\x01" + bytes(31), bytes(31), bytes(33)], ids=["zero", "one", "short", "long"])
+def test_a_key_that_gives_no_secret_is_a_value_error(point):
+    """Точка малого порядка дала бы общий секрет, известный заранее; отказ — той же формой, что у ключа не по длине."""
+    priv, _pub = sas.new_pair()
+    with pytest.raises(ValueError):
+        sas.shared(priv, point)

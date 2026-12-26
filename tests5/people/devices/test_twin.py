@@ -203,3 +203,37 @@ def test_twin_add_names_the_twin_by_the_roles_inside_the_birth_transaction(w):
     t = w.devices.twin_add(d, NEXT)
     got = {x.device: x for x in w.devices.wire()}[t]
     assert (got.iface, got.main) == (NEXT, True), "двойник назван по чтению полос до повышения"
+
+
+def test_a_code_for_one_record_of_the_pair_puts_out_the_code_of_the_other(w):
+    """Код выпущен по карточке с номером прежней записи, пока у двойника жив свой: живи оба, второй предъявивший молча
+    вытеснил бы первого."""
+    _window(w)
+    d = w.dev(w.user(700))
+    first, twin = _original(w, d)
+    with w.as_(700):
+        old = w.devices.handover(twin).code
+        new = w.devices.handover(first).code
+    with w.as_(900), pytest.raises(ApiError) as e:
+        w.identity.claim(old, "", "")
+    assert e.value.data.get("why") == "code_unknown", "у устройства два живых кода передачи"
+    with w.as_(800):
+        w.identity.claim(new, "", "")
+    assert w.devices.get(first).holder == w.devices.get(twin).holder is not None
+
+
+def test_a_device_already_taken_is_not_taken_over_by_a_second_code(w):
+    """Второй живой код, откуда бы он ни взялся, держателя не сменяет."""
+    _window(w)
+    d = w.dev(w.user(700))
+    first, twin = _original(w, d)
+    with w.as_(700):
+        code = w.devices.handover(first).code
+        with w.kernel.tx(immediate=True):
+            other = w.identity.code_issue("holder", twin).code
+    with w.as_(800):
+        w.identity.claim(code, "", "")
+    was = w.devices.get(first).holder
+    with w.as_(900), pytest.raises(ApiError) as e:
+        w.identity.claim(other, "", "")
+    assert e.value.data.get("why") == "target_gone" and w.devices.get(first).holder == was

@@ -164,6 +164,18 @@ def test_a_gateway_or_keyless_device_is_not_handed_over(w):
     assert why(e) == ("failed", "no_key")
 
 
+def test_a_device_put_into_a_slot_while_its_code_waited_is_not_taken(w):
+    """Код выпущен, а устройство стало шлюзом: у друга осталось бы устройство, которое нельзя ни получить, ни снять."""
+    p = w.user(700)
+    d = w.dev(p)
+    with w.as_(700):
+        code = w.devices.handover(d).code
+    w.devices.gateway_put(d, True)
+    with w.as_(800), pytest.raises(ApiError) as e:
+        w.identity.claim(code, "", "")
+    assert why(e) == ("failed", "target_gone") and w.devices.get(d).holder is None
+
+
 # ── стороны ──────────────────────────────────────────────────────────────────
 
 def test_held_lent_and_parties_name_both_sides(w):

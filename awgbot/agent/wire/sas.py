@@ -50,10 +50,14 @@ def new_pair() -> tuple[bytes, bytes]:
 
 
 def shared(priv: bytes, peer_pub: bytes) -> bytes:
-    """K = X25519(свой закрытый, чужой открытый); ключ не 32 байта — `ValueError`."""
+    """K = X25519(свой закрытый, чужой открытый); ключ не 32 байта или точка малого порядка
+    (общий секрет вышел бы известным заранее) — `ValueError`."""
     if len(priv) != 32 or len(peer_pub) != 32:
         raise ValueError("key")
-    return bytes(bindings.crypto_scalarmult(priv, peer_pub))
+    try:
+        return bytes(bindings.crypto_scalarmult(priv, peer_pub))
+    except CryptoError:
+        raise ValueError("key") from None
 
 
 def code(join_id: str, slot: int | None, gw_eph: bytes, srv_eph: bytes, k: bytes, tag: bytes = JOIN_SAS_TAG) -> str:

@@ -115,7 +115,10 @@ class Pairing:
                 g_eph = envelope.unb64u(str(body.get("eph") or ""))
             except ValueError:
                 g_eph = b""
-            if len(g_eph) != 32:
+            s_priv, s_pub = sas.new_pair()
+            try:
+                k = sas.shared(s_priv, g_eph)
+            except ValueError:                            # не 32 байта или точка малого порядка
                 return _refused("bad")
             eph_print = hashlib.sha256(g_eph).hexdigest()
             if state == "accepted" and not hmac.compare_digest(str(rec.get("eph") or ""), eph_print):
@@ -132,8 +135,6 @@ class Pairing:
             if addr and host:
                 names = rec.get("hosts")
                 rec["hosts"] = {**(names if isinstance(names, dict) else {}), addr: host}
-            s_priv, s_pub = sas.new_pair()
-            k = sas.shared(s_priv, g_eph)
             join = str(rec["id"])
             mem.live[int(slot)] = {"sid": secrets.token_hex(4), "kp": sas.pair_key(join, k), "addr": addr,
                                    "eph": eph_print, "code": sas.code(join, int(slot), g_eph, s_pub, k)}

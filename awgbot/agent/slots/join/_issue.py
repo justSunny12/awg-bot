@@ -121,6 +121,8 @@ def device_bad(ctx: Ctx, device: int, slot: int | None) -> DeviceBad | None:
         return "no_key"                                   # устройство заводил не бот — конфига шлюзу не выдать
     if dev.twin_of is not None:
         return "twin"                                     # двойник окна переезда — не отдельное устройство
+    if dev.holder is not None or dev.handover:
+        return "busy"                                     # передано или передаётся другу: шлюз забрал бы его молча
     ids = [int(d.id) for d in ctx.devices.pair(dev.id)] or [int(dev.id)]
     other = ctx.store.rows.of_devices(ids)
     if other is not None and other.id != slot:
@@ -138,7 +140,8 @@ def candidates(ctx: Ctx, slot: int | None = None) -> list[Candidate]:
         return []
     joined = joined_devices(ctx, slot)
     return [Candidate(id=d.id, name=str(d.name)[:64], address=d.address) for d in ctx.devices.of_profile(admin.id)
-            if d.keyed and not d.gateway and d.twin_of is None and int(d.id) not in joined]
+            if d.keyed and not d.gateway and d.twin_of is None and d.holder is None and not d.handover
+            and int(d.id) not in joined]
 
 
 def name_of(ctx: Ctx, slot: int, row_device: int | None, device: int | None) -> str:
