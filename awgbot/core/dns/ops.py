@@ -35,6 +35,7 @@ from awgbot.core.dns.state import Resolvers
 from awgbot.core.job.model import Started
 from awgbot.core.model import Ran
 from awgbot.core.os import gate
+from awgbot.core.os.base import each
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
 from awgbot.core.os.nftread import listed
@@ -161,8 +162,11 @@ class Dns:
 
     def check(self) -> None:
         """Обвязка закреплена, а таблицы нет (или она не встала по новым значениям) — поставить;
-        файл записей резолвера администратора разошёлся с принятым — вернуть."""
-        self._records.check()
+        файл записей резолвера администратора разошёлся с принятым — вернуть. Отказ одной части не
+        отменяет другую; первый поднимается, когда отработали обе."""
+        each(self._records.check, self._check_table)()
+
+    def _check_table(self) -> None:
         with self._lock.idle() as free:              # занят командой — она и ставит таблицу
             if not free or not self._host.exists(ROUTING_PINNED):
                 return

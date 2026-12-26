@@ -163,7 +163,7 @@ FailedWhy = Literal[
 # invalid — вход не прошёл проверку службы хоста (`data.path` — место, `data.why` — что не так)
 InvalidWhy = Literal[
     "shape", "unknown", "twice", "duplicate", "empty", "enum", "extra", "missing", "required", "range",
-    "absent", "in_use", "ips", "link", "mismatch", "name", "set", "domain", "whitelist",
+    "absent", "in_use", "ips", "link", "name", "set", "domain", "whitelist",
     "no_exec",
     "fd_kind",        # дескриптор не обычного файла (канал, сокет, устройство: чтение могло бы не кончиться)
 ]

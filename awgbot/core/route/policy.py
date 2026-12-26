@@ -98,10 +98,12 @@ class PolicyOps:
     # иначе ждала бы замок и могла получить `busy` вместо `invalid` — и агент повторил бы её.
     def rule_put(self, table: int, mark: int) -> PolicyResult:
         _span_clear(table)
+        self._moved(table)
         return self._edit(lambda before: replace(self._based(before, table), mark=mark))
 
     def active_put(self, table: int, link: IfName | None) -> PolicyResult:
         _span_clear(table)
+        self._moved(table)
         if link is None:
             return self._unroute(table)
         return self._edit(lambda before: replace(self._based(before, table), active=str(link)))
@@ -113,8 +115,6 @@ class PolicyOps:
         нужна), а ядро всё равно проверяется: снятие, не дошедшее до ядра прошлым вызовом, доводит повтор."""
         with self._lock:
             before = self._accepted()
-            if before.table != 0 and before.table != table:
-                raise invalid("table", "mismatch")
             if before.table == 0 or before.active is None:
                 budget, out = _Budget(APPLY_S, self._clock), _Out()
                 self._route_del(table, budget, out)
@@ -128,6 +128,7 @@ class PolicyOps:
         этого образ качался бы между ними каждую сверку. Другой линк — `via`
         тот, что назван."""
         _span_clear(table)
+        self._moved(table)
 
         def change(before: Image) -> Image:
             image = self._based(before, table)
@@ -139,10 +140,9 @@ class PolicyOps:
 
     def slot_drop(self, table: int, slot: int) -> PolicyResult:
         _span_clear(table)                       # снятие слота очищает таблицу `table + slot` — до замка и до ядра
+        self._moved(table)
         with self._lock:
             before = self._accepted()
-            if before.table != 0 and before.table != table:
-                raise invalid("table", "mismatch")
             if before.table == 0 or all(s[0] != slot for s in before.slots):
                 # слота в образе нет (или образа нет), а в ядре он мог остаться от прежней жизни:
                 # снять его правило и очистить таблицу; образ не меняется
@@ -210,13 +210,35 @@ class PolicyOps:
         return self._image
 
     def _based(self, before: Image, table: int) -> Image:
-        """Образ, в котором правится часть: есть — он (таблица обязана совпасть),
+        """Образ, в котором правится часть: есть — он (его таблица — уже `table`, `_moved`),
         нет — образ, принятый из ядра (`_adopt`)."""
-        if before.table == 0:
-            return self._adopt(table)
-        if before.table != table:
-            raise invalid("table", "mismatch")
-        return before
+        return self._adopt(table) if before.table == 0 else before
+
+    def _moved(self, table: int) -> None:
+        """Номер таблицы в настройках сменили: образ целиком переезжает на новый. Прежние правила и маршруты
+        снимаются первыми: номера таблиц слотов (`table + slot`) прежней и новой могут перекрыться, и уборка
+        после постановки сняла бы новое. Не снятое называет журнал, такт о прежних таблицах уже не судит."""
+        with self._lock:
+            before = self._accepted()
+            if before.table in (0, table):
+                return
+            log.warning("политика маршрутизации: таблица %d сменена на %d — переношу", before.table, table)
+            budget, out = _Budget(APPLY_S / 2, self._clock), _Out()
+            try:
+                have = self._rules(budget)
+            except ApiError as e:
+                if e.name == "unavailable":
+                    raise
+                out.add("rule", None, text=_detail(e))
+                have = []
+            self._drop_rules([r for r in have if any(matches(w, r) for w in before.rules())], before.table, budget, out)
+            if before.active is not None:
+                self._route_del(before.table, budget, out)
+            for slot, _link, _via in before.slots:
+                self._flush(before.table + slot, slot, budget, out)
+            if out.missed:
+                log.warning("политика маршрутизации: прежняя таблица %d снята не целиком: %s", before.table, _said(out.missed))
+        self._edit(lambda image: replace(image, table=table))
 
     def _adopt(self, table: int) -> Image:
         """Первый образ — из того, что уже стоит в ядре нашей формы: правило фичи
@@ -257,8 +279,8 @@ class PolicyOps:
         with self._lock:
             before = self._accepted()
             after = change(before)
-            if after == before:
-                return PolicyResult(False, ())
+            if after == before:                     # образ тот же, а прошлая постановка могла не дойти: сверить с ядром
+                return PolicyResult(False, tuple(self._apply(after, None)))
             held = self._desired.get(RESOURCE)
             missed: list[PolicyMiss] = []
             self._desired.put(RESOURCE, after.body(), (held.gen if held is not None else 0) + 1,

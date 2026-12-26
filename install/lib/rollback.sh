@@ -847,21 +847,37 @@ sweep_days() {  # sweep_days АРГУМЕНТЫ… → SWEEP_DAYS; не по ф�
     esac
 }
 
+prev_data_orphan() {  # prev_data_orphan ДНЕЙ — 0: снимок не зафиксирован, решать его некому (ни сторожа, ни удержания, ни отметок хода) и он старше срока
+    local at f
+    for f in "$UPDATE_GUARD" "$UPDATE_HOLD_FILE" "$UPDATE_POST" "$PREV_RETURN"; do
+        if [[ -e "$f" ]]; then return 1; fi
+    done
+    at="$(prev_data_get AT)"
+    [[ "$at" =~ ^[0-9]{1,12}$ ]] || return 1
+    (( $(prev_data_now) - at >= $1 * 86400 ))
+}
+
 cmd_prev_data_sweep() {  # __prev_data_sweep [--far] — уборка по сроку (--far — по дальнему пределу); итог одной строкой в stdout, код 0
-    # Зовёт такт: none — снимка нет; pending ВЕРСИЯ — обновление не зафиксировано;
+    # Зовёт такт: none — снимка нет; pending ВЕРСИЯ — обновление не зафиксировано
+    # (и срок снимка, который решать некому, не вышел);
     # kept ВЕРСИЯ ДО — хранится до секунды эпохи ДО; dropped ВЕРСИЯ — убран по
     # сроку; busy — идёт обновление, фиксация или откат (в следующий раз).
     require_root
     sweep_days "$@" || return 1
     if [[ ! -d "$PREV_DATA" ]]; then echo "none"; return 0; fi
     local prev done_at; prev="$(prev_data_get PREV)"; done_at="$(prev_data_get DONE)"
-    if ! prev_data_sealed; then echo "pending ${prev:-?}"; return 0; fi
-    if ! prev_data_expired "$SWEEP_DAYS"; then
+    if ! prev_data_sealed; then
+        # обычно его ещё решит фиксация или откат; решать некому и срок вышел — убирается, как зафиксированный:
+        # в снимке база, токен и ключи, бессрочно они рядом с кодом не лежат
+        if ! prev_data_orphan "$SWEEP_DAYS"; then echo "pending ${prev:-?}"; return 0; fi
+    elif ! prev_data_expired "$SWEEP_DAYS"; then
         [[ "$done_at" =~ ^[0-9]{1,12}$ ]] || done_at=0
         echo "kept ${prev:-?} $(( done_at + SWEEP_DAYS * 86400 ))"
         return 0
     fi
     if ! update_lock -n; then echo "busy"; return 0; fi
+    # пока замок не взят, снимок мог смениться или уйти под чужим действием
+    if ! prev_data_sealed && ! prev_data_orphan "$SWEEP_DAYS"; then update_unlock; echo "busy"; return 0; fi
     # живой журнал возврата — снимок нужен его доводке: в следующий раз
     if [[ -f "$PREV_RETURN" ]]; then update_unlock; echo "busy"; return 0; fi
     prev_data_gone

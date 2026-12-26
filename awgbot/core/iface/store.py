@@ -89,7 +89,7 @@ def peer_ip(nets: tuple[ipaddress.IPv4Network, ...], ips: tuple[str, ...]) -> st
 
 def of_text(text: str) -> tuple[Model | None, int]:
     """Модель из текста конфига и число пиров, не прошедших правило. Нет закрытого ключа или
-    первая строка `Address` не по форме — модели нет (`None`)."""
+    первая строка `Address` либо порт не по форме — модели нет (`None`)."""
     header, blocks = conf.split(text)
     priv = conf.param(header, "PrivateKey", commented=False)
     addrs = conf.addr_lines(header)
@@ -97,6 +97,8 @@ def of_text(text: str) -> tuple[Model | None, int]:
         return None, 0
     port_text = conf.param(header, "ListenPort", commented=False) or ""
     port = int(port_text) if port_text.isascii() and port_text.isdigit() and 0 < int(port_text) < 65536 else None
+    if port is None and port_text not in ("", "0"):
+        return None, 0                               # порт назван, а не прочитан: собранный без него файл сменил бы порт всем
     mtu_text = conf.param(header, "MTU", commented=False) or ""
     mtu = int(mtu_text) if mtu_text.isascii() and mtu_text.isdigit() and MTU_MIN <= int(mtu_text) <= MTU_MAX else None
     opts: list[Opt] = []

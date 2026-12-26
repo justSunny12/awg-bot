@@ -1053,15 +1053,18 @@ venv_rollback() {  # ссылка venv — обратно на прежнее о
     rm -f "$INSTALL_DIR/.venvs/.prev"
 }
 venv_prune() {  # оставить окружение, на которое смотрит ссылка (и то, что держат шаг набора и сторож)
-    local cur="" keep="" guarded="" snap="" d
+    local cur="" keep="" guarded="" snap="" d n
     cur="$(readlink -f "$INSTALL_DIR/venv" 2>/dev/null)" || return 0
     keep="$(hold_get ENV 2>/dev/null)" || keep=""
     # окружение прежней версии под зафиксированным снимком данных — им вернётся `awg-bot rollback`
     snap="$(prev_data_get ENV 2>/dev/null)" || snap=""
     # взведённый сторож откатит на .venvs/.prev — его окружение не трогаем
     [[ -f "${UPDATE_GUARD:-}" ]] && guarded="$(cat "$INSTALL_DIR/.venvs/.prev" 2>/dev/null || true)"
+    # Сверка — по имени внутри .venvs: цель ссылки приходит без символических ссылок, а каталог установки
+    # может лежать за ссылкой (/opt на другом диске) — полные пути не сошлись бы, и ушло бы рабочее
     for d in "$INSTALL_DIR/.venvs"/*; do
-        [[ -d "$d" && "$d" != "$cur" && "$d" != "$keep" && "$d" != "$guarded" && "$d" != "$snap" ]] && rm -rf "$d"
+        n="${d##*/}"
+        [[ -d "$d" && "$n" != "${cur##*/}" && "$n" != "${keep##*/}" && "$n" != "${guarded##*/}" && "$n" != "${snap##*/}" ]] && rm -rf "$d"
     done
     [[ -n "$guarded" ]] || rm -f "$INSTALL_DIR/.venvs/.prev"
 }
@@ -1225,7 +1228,14 @@ configure_topology() {
     # меняются. При reconfigure текущее имя предлагается как дефолт (Enter — оставить).
     local srv_name cur_name
     cur_name="$(yaml_get "$app" server_name)"; [[ -n "$cur_name" ]] || cur_name="Сервер 1"
-    ask srv_name "Имя сервера в ссылках (видно пользователю в приложении)" "$cur_name"
+    while :; do
+        ask srv_name "Имя сервера в ссылках (видно пользователю в приложении)" "$cur_name"
+        # имя ложится в файл настроек в двойных кавычках: своя кавычка или обратная косая ломает весь файл,
+        # и агент взял бы умолчания вместо порта, подсети и адреса
+        [[ "$srv_name" == *[\"\\]* ]] || break
+        warn "в имени сервера нельзя \" и \\ — повтори"
+        [[ "$cur_name" != *[\"\\]* ]] || cur_name="Сервер 1"
+    done
     yaml_set "$app" server_name "\"$srv_name\""
 
     # Порт awg и VPN-подсеть: приоритет — текущее значение из настроек (так

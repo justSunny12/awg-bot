@@ -193,15 +193,16 @@ prev_link_put() {  # после возврата базы и настроек: �
     [[ -n "$PD_LINK" && -f "$DATA_DIR/bot.db" ]] || return 0
     local out="" rc=0
     if is_gateway_role; then
-        prev_code_py_agent -c 'import json, sqlite3, sys
+        # в записи шлюза — ключи линка: окружением, а не аргументом (аргументы видны всем в ps)
+        AWG_PREV_LINK="$PD_LINK" prev_code_py_agent -c 'import json, os, sqlite3, sys
 from awgbot.agent.kernel import state
-rec = json.loads(sys.argv[2])
+rec = json.loads(os.environ.pop("AWG_PREV_LINK"))
 con = sqlite3.connect(sys.argv[1], timeout=5)
 try:
     state.keep_put(con, rec.get("state") or {})
     con.commit()
 finally:
-    con.close()' "$DATA_DIR/bot.db" "$PD_LINK" >/dev/null 2>&1 || rc=$?
+    con.close()' "$DATA_DIR/bot.db" >/dev/null 2>&1 || rc=$?
     else
         out="$(prev_code_py_agent -m awgbot.agent.slots.store.linkkeep put "$DATA_DIR/bot.db" "$ETC_DIR" "$PD_LINK" 2>/dev/null)" || rc=$?
     fi

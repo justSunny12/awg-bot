@@ -228,7 +228,9 @@ class Route:
                 # набор назначений, которого в ядре не было (снесли таблицу или его одного), встал пустым —
                 # наученное в него из снимка
                 lost = [n for n in image.dst if view is None or n not in view.sets]
-                if self._warm(lost) and set(lost) == set(image.dst):
+                if not self._warm(lost):
+                    self._returned = False              # не вернулось — снимок бережёт `_covered`, как после старта
+                elif set(lost) == set(image.dst):
                     self._returned = True               # снимок целиком вернулся в наборы
                 return
             if due:
@@ -276,8 +278,8 @@ class Route:
             # набор (команда его только что завела) наполняет вызывающий: `dst_ensure`
             lost = [n for n in before.dst if n in after.dst and (view is None or n not in view.sets)]
             warm = [*lost, *(n for n in fresh if n not in lost)]
-            if warm:
-                self._warm(warm, deadline)
+            if warm and not self._warm(warm, deadline) and lost:
+                self._returned = False                  # как в `_check_table`: снимок не затирать пустыми наборами
             return True
 
     # ── хост ─────────────────────────────────────────────────────────────────

@@ -79,6 +79,8 @@ update_lock() {  # update_lock -n | -w СЕК — замок установки 
     # Взят — pid в update-running: бот видит, что апдейтер ещё жив (шаг набора
     # ждёт его факта, а не запускает второй); exec сохраняет pid
     ( umask 077; mkdir -p "$UPDATE_ROOT_DIR" ) 2>/dev/null || true
+    # свой замок второй раз не берётся: новое открытие fd 9 отпустило бы его на миг ждущему
+    if [[ "${UPDATE_LOCK_MINE:-0}" == "1" ]]; then return 0; fi
     if command -v flock >/dev/null 2>&1; then
         exec 9>"$UPDATE_LOCK"
         flock "$@" 9 || return 1
@@ -268,7 +270,12 @@ cmd_update_guard() {  # __update_guard [--alive|--start] — фиксация п
     fi
     # одно решение за раз; откат держит замок и запускает сервис — проверка
     # его старта не ждёт замка (ждала бы сама себя), решает тот, кто держит
-    if [[ "$mode" == "--start" ]]; then update_lock -n || return 0; else update_lock -w 120 || return 0; fi
+    if [[ "$mode" == "--start" ]]; then update_lock -n || return 0; elif ! update_lock -w 120; then
+        # замок держит другое действие дольше срока: таймер разовый и уже отработал — без перевзвода новую
+        # версию, не вышедшую на связь, некому было бы откатить до перезапуска службы хоста
+        [[ -n "$mode" ]] || update_guard_arm 1 || true
+        return 0
+    fi
     # сторож по таймеру: прерванный возврат (его же или чужой) — сначала довести; со старта службы хоста это уже сделано
     if [[ -z "$mode" ]]; then prev_return_settle; fi
     [[ -f "$UPDATE_GUARD" ]] || return 0

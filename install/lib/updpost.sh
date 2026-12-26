@@ -268,7 +268,7 @@ update_done() {  # обновление доведено: прежние код 
 # сходятся с кодом на диске) — прочь без действий. Уведомления нет: итог называет
 # прежний процесс по отметке ожидания итога («не обновился до …») и шаг набора
 # («сервер не применил ступень»).
-UPDATE_POST="$UPDATE_ROOT_DIR/update-post"       # вторая половина идёт: VERSION=, PREV=, AT=
+UPDATE_POST="$UPDATE_ROOT_DIR/update-post"       # вторая половина идёт: VERSION=, PREV=, AT=, SNAP= (AT снимка, лежавшего до прогона)
 
 post_get() { local v=""; [[ -f "$UPDATE_POST" ]] && v="$(sed -nE "s/^$1=(.*)$/\1/p" "$UPDATE_POST")" || true; [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"; }
 
@@ -279,8 +279,8 @@ update_post_mark() {  # отметка «вторая половина идёт�
     [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]] || return 0
     ( umask 077; mkdir -p "$UPDATE_ROOT_DIR" ) 2>/dev/null || true
     if ( umask 077
-         printf 'VERSION=%s\nPREV=%s\nAT=%s\n' "$(tree_version "$INSTALL_DIR")" "$(tree_version "$AWG_UPDATE_PREV")" \
-             "$(date +%s)" > "$UPDATE_POST.part" ) 2>/dev/null \
+         printf 'VERSION=%s\nPREV=%s\nAT=%s\nSNAP=%s\n' "$(tree_version "$INSTALL_DIR")" "$(tree_version "$AWG_UPDATE_PREV")" \
+             "$(date +%s)" "$(prev_data_get AT)" > "$UPDATE_POST.part" ) 2>/dev/null \
        && restore_sync -- "$UPDATE_POST.part" && mv -f "$UPDATE_POST.part" "$UPDATE_POST" 2>/dev/null; then
         return 0
     fi
@@ -308,7 +308,8 @@ update_post_return() {  # старт службы с отметкой второ
     ( umask 077; : > "$PARTS_PAUSE_FILE" ) 2>/dev/null || true
     # снимок без meta — недоснятый: снимком не считается, а секреты в нём лежат
     if [[ -d "$PREV_DATA" && ! -f "$PREV_DATA/meta" ]]; then prev_data_gone; fi
-    if prev_data_for "$prev" && ! prev_data_sealed; then
+    # снимок, лежавший до этого прогона (SNAP= отметки), — чужой: его данные старше нынешних
+    if prev_data_for "$prev" && ! prev_data_sealed && [[ "$(prev_data_get AT)" != "$(post_get SNAP)" ]]; then
         with_data=1
         if ! prev_data_verify; then
             warn "снимок данных v$prev повреждён (не сошёлся с записанным sha256: $PD_BAD) — откат невозможен, новая версия оставлена"

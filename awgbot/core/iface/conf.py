@@ -34,10 +34,12 @@ JOIN_STAMP_LINES: Final = 5                     # в стольких первы
 HEAD_NOTE: Final = ("# Собран службой хоста awg-bot из её параметров — руками не править: правка уйдёт при пересборке",
                     "# Свои команды — отдельным юнитом systemd, не в этом файле")
 _KEY: Final = re.compile(r"[A-Za-z0-9+/]{43}=")
-_ADDRESS: Final = re.compile(r"^[ \t]*Address[ \t]*=[ \t]*(.*)$", re.MULTILINE)
-_LISTEN: Final = re.compile(r"(?m)^\s*ListenPort\s*=\s*(\d+)")
+# Имена секций и ключей — без учёта регистра, хвост «# …» строки — не значение: так читают конфиг awg и
+# awg-quick, и принятый как есть файл обязан значить здесь то же, что в ядре
+_ADDRESS: Final = re.compile(r"^[ \t]*Address[ \t]*=[ \t]*(.*)$", re.MULTILINE | re.IGNORECASE)
+_LISTEN: Final = re.compile(r"(?mi)^\s*ListenPort\s*=\s*(\d+)")
 _DIGITS: Final = 18                      # знаков числа порта: длиннее — не порт и не целое провода
-_TABLE_OFF: Final = re.compile(r"(?m)^\s*Table\s*=\s*off\b")
+_TABLE_OFF: Final = re.compile(r"(?mi)^\s*Table\s*=\s*off\b")
 
 
 @dataclass
@@ -52,21 +54,37 @@ def param(text: str, key: str, *, commented: bool = True) -> str | None:
     строка тоже считается (`I1`–`I5` в конфиге сервера бывают закомментированы,
     а конфигам устройств нужны) — кроме случая `commented=False`."""
     lead = r"#?[ \t]*" if commented else ""
-    found = re.search(rf"^[ \t]*{lead}{re.escape(key)}[ \t]*=[ \t]*(.*)$", text, re.MULTILINE)
-    return None if found is None else found.group(1).strip()
+    found = re.search(rf"^[ \t]*{lead}{re.escape(key)}[ \t]*=[ \t]*(.*)$", text,
+                      re.MULTILINE | re.IGNORECASE)
+    return None if found is None else bare_value(found.group(1))
+
+
+def bare_value(value: str) -> str:
+    """Значение строки без хвостового комментария и пробелов по краям."""
+    return value.split("#", 1)[0].strip()
+
+
+def section(line: str) -> str:
+    """Имя секции строчными (`[interface]`, `[peer]`); строка не секция — пусто."""
+    name = bare_value(line).lower()
+    return name if name.startswith("[") and name.endswith("]") else ""
+
+
+def _is(name: str, key: str) -> bool:
+    return name.strip().lower() == key.lower()
 
 
 def split(text: str) -> tuple[str, list[Block]]:
     """Конфиг → заголовок и блоки пиров. Пустые строки внутри блоков и между
     ними отбрасываются."""
     lines = text.splitlines()
-    first = next((i for i, line in enumerate(lines) if line.strip() == "[Peer]"), len(lines))
+    first = next((i for i, line in enumerate(lines) if section(line) == "[peer]"), len(lines))
     header = "\n".join(lines[:first]).rstrip()
     blocks: list[Block] = []
     cur: Block | None = None
     for line in lines[first:]:
         bare = line.strip()
-        if bare == "[Peer]":
+        if section(line) == "[peer]":
             if cur is not None:
                 blocks.append(cur)
             cur = Block(None, ["[Peer]"])
@@ -74,8 +92,9 @@ def split(text: str) -> tuple[str, list[Block]]:
             if bare == "":
                 continue
             cur.lines.append(line.rstrip())
-            if bare.startswith("PublicKey") and "=" in bare:
-                cur.pub = bare.split("=", 1)[1].strip()
+            name, sep, value = bare.partition("=")
+            if sep and _is(name, "PublicKey"):
+                cur.pub = bare_value(value)
     if cur is not None:
         blocks.append(cur)
     return header, blocks
@@ -92,8 +111,8 @@ def block_value(block: Block, key: str) -> str | None:
     """Значение первой строки `key = …` блока пира; нет — `None`."""
     for line in block.lines:
         name, sep, value = line.partition("=")
-        if sep and name.strip() == key:
-            return value.strip()
+        if sep and _is(name, key):
+            return bare_value(value)
     return None
 
 
@@ -108,7 +127,7 @@ def peers_of(blocks: Sequence[Block]) -> tuple[ConfPeer, ...]:
         raw: list[str] = []
         for line in block.lines:
             name, _, value = line.partition("=")
-            if name.strip() != "AllowedIPs":
+            if not _is(name, "AllowedIPs"):
                 continue
             raw.append(value.strip()[:LINE_VALUE])
             for item in value.split("#", 1)[0].split(","):
@@ -127,7 +146,7 @@ def allowed_lines(blocks: Sequence[Block]) -> tuple[str, ...]:
     for block in blocks:
         for line in block.lines:
             name, _, value = line.partition("=")
-            if name.strip() == "AllowedIPs":
+            if _is(name, "AllowedIPs"):
                 out.append(value.strip()[:LINE_VALUE])
     return tuple(out)
 

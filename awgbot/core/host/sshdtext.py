@@ -143,6 +143,8 @@ def rewrite_port(text: str, port: int, primary: bool) -> str:
     if primary and not done:
         at = 0
         for i, ln in enumerate(out):
+            if re.match(r"^\s*Match\b", ln, re.IGNORECASE):
+                break                                # дальше — условные блоки: `Port` в них sshd не примет
             if re.match(r"^\s*Include\b", ln, re.IGNORECASE):
                 at = i + 1
         out.insert(at, f"Port {port}")

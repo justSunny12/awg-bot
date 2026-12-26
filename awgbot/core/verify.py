@@ -219,6 +219,8 @@ def verify(archive: IO[bytes], sig_raw: bytes, keys: Mapping[str, tuple[str, Ver
     sha = sha256_of(archive)
     if sha != sig.sha256:
         raise Refused("sha_mismatch") if _signed(sig, held) else Refused("bad_signature")
+    if not _signed(sig, held):
+        raise Refused("bad_signature")               # до разбора: неподписанный архив от root не читается tar'ом
     archive.seek(0)
     version = archive_version(archive)
     return Verified(version, sha, check(sig, sha, version, held))

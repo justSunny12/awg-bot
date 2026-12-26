@@ -106,10 +106,14 @@ def test_a_link_after_none_routes_again(core_system, core_as, core_tick, ip):
     assert ip.default_dev(T) == "awggw2"
 
 
-def test_none_for_another_table_is_invalid(core_system, core_as, ip):
+def test_none_for_another_table_moves_the_image_and_leaves_no_route(core_system, core_as, ip):
+    """Номер таблицы сменили в настройках: «маршрута нет» переносит образ, маршрута нет ни в прежней таблице, ни в
+    новой, правило метки — на новой."""
     agent = _routed(core_as)
-    assert agent.refused("route.active_put", table=T + 1, link=None).name == "invalid"
-    assert ip.default_dev(T) == "awggw1"
+    got = agent.call("route.active_put", table=T + 1, link=None)
+    assert got.missed == (), got
+    assert (ip.default_dev(T), ip.default_dev(T + 1)) == (None, None), "маршрут остался"
+    assert [t for _m, t in ip.fwmark_tables()] == [str(T + 1)], ip.rules()
 
 
 def test_none_for_a_table_reaching_the_kernel_tables_touches_nothing(core_system, core_as, ip):

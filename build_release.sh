@@ -40,7 +40,7 @@ log() { printf '\033[0;36m[build]\033[0m %s\n' "$*"; }
 _stage_copy() {  # _stage_copy SRC DEST_DIR — копия без питон-кэша
     local src="$1" dest="$2"; mkdir -p "$dest"; cp -r "$ROOT/$src" "$dest/"
     find "$dest" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
-    find "$dest" -name '*.pyc' -delete 2>/dev/null || true
+    find "$dest" \( -name '*.pyc' -o -name '.DS_Store' -o -name '.env' -o -name '*.db' -o -name '*.db-*' \) -delete 2>/dev/null || true
 }
 # Сборка на macOS кладёт в архив расширенные атрибуты (com.apple.provenance и
 # т.п.), а GNU tar на целевом Linux их не понимает и сыплет «Ignoring unknown
@@ -68,6 +68,13 @@ _count() { tar tzf "$1" | grep -vc '/$'; }
 
 # ── продукт: бот (единственный артефакт awg-bot.tgz, установщик внутри) ──────
 build_bot() {
+    # поставка — копия каталогов дерева: файл, которого git не знает, уехал бы в публичный архив под подписью,
+    # а забытый в индексе — не доехал бы в сборке с другой машины. Дерево без git собирается как есть
+    local extra
+    if extra="$(git -C "$ROOT" ls-files --others --exclude-standard -- awgbot tools conf install 2>/dev/null)" && [ -n "$extra" ]; then
+        printf 'build_release.sh: в каталогах поставки файлы вне git — добавь их или убери:\n%s\n' "$extra" >&2
+        exit 1
+    fi
     # перечень библиотек с хешами — окружение установщик собирает только по нему: архив без него
     # не поставит ни один хост
     if [ ! -s "$ROOT/requirements.lock" ]; then

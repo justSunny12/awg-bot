@@ -34,14 +34,6 @@ def test_the_feature_rule_sends_the_mark_to_the_feature_table(core_system, core_
     assert len([r for r in ip.rules() if r.get("table") == str(T) and "fwmark" in r]) == 1, "правило поставлено дважды"
 
 
-def test_another_table_is_invalid(core_system, core_as, ip):
-    agent = core_as("agent")
-    agent.call("route.rule_put", table=T, mark=MARK)
-    before = ip.rules()
-    assert agent.refused("route.active_put", table=T + 1, link="awggw1").name == "invalid"
-    assert ip.rules() == before
-
-
 def test_switching_the_active_link_is_one_edit_and_the_rule_stays(core_system, core_as, ip):
     agent = core_as("agent")
     agent.call("route.rule_put", table=T, mark=MARK)

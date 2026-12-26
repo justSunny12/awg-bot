@@ -117,7 +117,7 @@ def test_the_restore_codes_know_newer_and_no_release_switch():
     assert "newer" in codes and "busy" in codes
     assert not codes & {"step_failed", "release", "github_down", "no_release", "kernel", "code_swap",
                         "fetch_failed"}, "вернулись коды перехода на выпуск копии"
-    assert codes == {"", "busy", "open", "decrypt", "unpack", "not_backup", "label", "newer", "plan", "awg_dir",
+    assert codes == {"", "busy", "open", "decrypt", "unpack", "not_backup", "label", "newer", "plan", "old_os", "awg_dir",
                      "stop", "copy_lost", "merge", "prepare", "blocks", "swap", "aborted"}, \
         "состав кодов восстановления не тот (код занятости парой вернулся?)"
 

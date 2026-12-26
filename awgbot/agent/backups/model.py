@@ -267,11 +267,11 @@ def conf_names() -> tuple[str, ...]:
 # до остановки службы — busy (хост занят: идёт обновление, фиксация или откат, либо задание службы
 # хоста), open (копия не зашифрована), decrypt (не расшифровалась), unpack (не распаковалась), not_backup (нет метки),
 # label (метка не прошла сторожа), newer (копия снята на выпуске новее установленного), plan (план не
-# построен), awg_dir (каталог конфигов AWG не по форме), stop (служба не остановилась); после остановки — copy_lost (распакованная копия потерялась), merge (слияние), prepare
+# построен), old_os (systemd хоста старше 253), awg_dir (каталог конфигов AWG не по форме), stop (служба не остановилась); после остановки — copy_lost (распакованная копия потерялась), merge (слияние), prepare
 # (подготовка файлов), blocks (блокировки не наложены), swap (замена файлов); aborted — операция прервана
 # без названной причины
 RestoreCode = Literal["", "busy", "open", "decrypt", "unpack", "not_backup", "label", "newer", "plan",
-                      "awg_dir", "stop", "copy_lost", "merge", "prepare", "blocks", "swap",
+                      "old_os", "awg_dir", "stop", "copy_lost", "merge", "prepare", "blocks", "swap",
                       "aborted"]
 
 

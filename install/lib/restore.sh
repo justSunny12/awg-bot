@@ -41,7 +41,7 @@ RESTORE_WORK_PREFIX="awg-core-restore-"
 RESTORE_NEW=".restore-new"
 RESTORE_OLD=".restore-old"
 RESTORE_ENTRY_UNIT="awg-bot-restore-entry"         # вход слияния: один на хост (восстановление — под замком установки)
-RESTORE_KNOWN=" busy open decrypt unpack not_backup label newer plan awg_dir stop copy_lost merge prepare blocks swap aborted "
+RESTORE_KNOWN=" busy open decrypt unpack not_backup label newer plan old_os awg_dir stop copy_lost merge prepare blocks swap aborted "
 RESTORE_RESULT="$UPDATE_ROOT_DIR/restore-result"   # итог для хода в терминале: «<юнит> <код|ok>»
 RESTORE_SWAP="$UPDATE_ROOT_DIR/restore-swap"       # журнал восстановления (формат — у restore_journal_load)
 RESTORE_KEEP="$UPDATE_ROOT_DIR/restore-data"       # данные довершения у журнала: итог слияния, now/ — состояние интерфейсов до замены
@@ -335,6 +335,13 @@ restore_exit() {  # ловушка сценария: по журналу — о�
     return "$rc"
 }
 
+restore_systemd_ok() {  # 0 — systemd умеет OpenFile= (с 253): им копия и план приходят входу слияния; версия не прочитана — не отказ
+    local v
+    v="$(systemctl --version 2>/dev/null)" || return 0
+    [[ "$v" =~ ^systemd\ ([0-9]{1,5}) ]] || return 0
+    (( BASH_REMATCH[1] >= 253 ))
+}
+
 cmd_restore_yes() {  # awg-bot restore --yes <копия> — сценарий восстановления (временный юнит службы хоста)
     local awg
     [[ $# -eq 1 ]] || die "usage: awg-bot restore --yes <копия> — только из запуска службы хоста"
@@ -345,6 +352,7 @@ cmd_restore_yes() {  # awg-bot restore --yes <копия> — сценарий �
     update_lock -n || restore_fail busy "уже идёт обновление, фиксация или откат — ничего не изменилось"
     # задание службы хоста — то же «занято, ничего не тронуто»: словарь маркера не растёт
     jobs_probe "ничего не изменилось" || restore_fail busy "$JOBS_WHY"
+    restore_systemd_ok || restore_fail old_os "восстановлению нужен systemd 253 или новее (Debian 13, Ubuntu 24.04) — ничего не изменилось"
     awg="$(prev_data_awg_dir)" || restore_fail awg_dir "каталог конфигов AWG в $CORE_ENV не по форме — ничего не изменилось"
     if [[ -f "$RESTORE_SWAP" ]]; then
         warn "прежнее восстановление не доведено — довожу по его журналу"
