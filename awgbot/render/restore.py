@@ -52,12 +52,16 @@ def _plain(value: str) -> str:
     return value
 
 
-def plan_lines(plan: Any, when: str, *, quote: Callable[[str], str] = _plain) -> list[str]:
+def plan_lines(plan: Any, when: str, *, quote: Callable[[str], str] = _plain,
+               gateway: Callable[[Any, str], str] | None = None) -> list[str]:
     """План восстановления (`backups.RestorePlan`) абзацами вопроса: `when` — момент копии готовыми
     словами, `quote` — как показать имя и адрес (бот экранирует разметку, терминал вычищает
-    управляющие знаки). Что вернётся, что останется текущим, что будет со шлюзами; нули не выводятся."""
+    управляющие знаки), `gateway` — как назвать шлюз плана по его слоту и имени без кавычек (бот — дверью на
+    карточку; пусто — именем через `quote`). Что вернётся, что останется текущим, что будет со шлюзами; нули не
+    выводятся."""
     def name(s: Any) -> str:
-        return f"«{quote(str(s.name or s.label or s.slot))}»"
+        shown = str(s.name or s.label or s.slot)
+        return f"«{gateway(s, shown) if gateway is not None else quote(shown)}»"
 
     version = f" (v{quote(str(plan.version))})" if plan.version else ""
     head = f"♻️ Восстановить резервную копию от {when}{version}?"
@@ -124,7 +128,7 @@ INSPECT_WHY: Final = {
     "busy": OCCUPIED,
 }
 _BY_INPUT: Final = {          # (из чата, с терминала)
-    "no_phrase": ("резервная копия зашифрована, а ключевая фраза здесь не задана — задай её в «🔐 Шифрование» "
+    "no_phrase": ("резервная копия зашифрована, а ключевая фраза здесь не задана — задай её в «💾 Бэкапы» "
                   "и пришли файл снова",
                   "ключевая фраза резервных копий на этом сервере не задана — введи фразу, которой зашифрована "
                   "резервная копия"),
@@ -136,9 +140,15 @@ _BY_INPUT: Final = {          # (из чата, с терминала)
                     "резервная копия другого администратора"),
     "no_file": ("резервная копия больше не отложена (срок вышел) — пришли файл снова",
                 "резервная копия больше не отложена (срок вышел) — запусти восстановление заново"),
+    # из чата больше предела бот файл не скачивает: выход — терминал
+    "too_big": (f"резервная копия больше {COPY_IN_MB} МБ — из чата бот её не скачает; восстанови в терминале "
+                "сервера: sudo awg-bot restore <файл>", INSPECT_WHY["too_big"]),
 }
 # юнит сценария ставится с `--collect` и после выхода из перечня юнитов уходит, а журнал его остаётся
 UNKNOWN_LAUNCH: Final = "исход запуска неизвестен — проверь: journalctl -u 'awg-bot-restore-*' -o cat"
+# в чате журнала юнита не прочесть: исход скажет перезапуск бота с отчётом, а его нет — повтор присланным заново
+UNKNOWN_LAUNCH_CHAT: Final = ("служба хоста не ответила на запуск — восстановление могло начаться: если бот не "
+                              "перезапустится и не пришлёт отчёт за несколько минут, пришли файл снова")
 # причина отказа службы хоста при запуске (`data.host.why`) → слова
 _LAUNCH_WHY: Final = {
     "copy": "файл восстановления не принят",
@@ -165,9 +175,11 @@ def inspect_why(why: str, data: Mapping[str, Any] | None = None, *, terminal: bo
         raw = d.get("host")
         host: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
         if host.get("code") in ("timeout", "unavailable"):
-            return UNKNOWN_LAUNCH
+            return UNKNOWN_LAUNCH if terminal else UNKNOWN_LAUNCH_CHAT
         cause = _LAUNCH_WHY.get(str(host.get("why") or ""), quote(str(host.get("why") or host.get("code") or WHY_UNNAMED)))
-        return f"служба хоста не запустила восстановление: {cause} — ничего не изменилось"
+        # отказ запуска убирает и отложенную копию: из чата повтор — только присланным заново
+        again = "" if terminal else ", пришли файл снова"
+        return f"служба хоста не запустила восстановление: {cause} — ничего не изменилось{again}"
     if why in _BY_INPUT:
         return _BY_INPUT[why][1 if terminal else 0]
     return INSPECT_WHY.get(why, "")

@@ -252,6 +252,12 @@ async def over_typed(message: Message, db: Db, kind: str, ref: int, layer: Itera
     await show_parts(message, db, _over(parts, layer), None)
 
 
+async def over_new(message: Message, db: Db, layer: Iterable[str], host: screens.Parts | None) -> None:
+    """Слой над хозяином, собранным вызывающим, — новым живым меню внизу на присланное человеком (файл), прежнее
+    живое уходит. Хозяин не собрался (`None`) — один слой: второй раз его не читают."""
+    await _send_menu(_bot(message), db, Place.of(message), _over(host, layer), None)
+
+
 async def ask_typed(message: Message, db: Db, kind: str, ref: int, prompt: Iterable[str], data: Mapping[str, Any],
                     **extra: Any) -> None:
     """Следующий шаг после ввода — снова ввод: слой `prompt` с «Отмена» на месте прежнего приглашения. Хозяин слоя в
@@ -434,5 +440,5 @@ async def below(bot: Bot, db: Db, place: Place, *texts: tuple[str, InlineKeyboar
 
 __all__ = ["NO_PREVIEW", "ask_over", "ask_typed", "back_to_context", "below", "content_out",
            "dim", "drop", "drop_pressed", "edit", "edit_nav", "gone", "keep_input",
-           "leave", "mute", "noted", "origin", "over", "over_typed", "send_menu", "send_menu_to", "show_parts",
+           "leave", "mute", "noted", "origin", "over", "over_new", "over_typed", "send_menu", "send_menu_to", "show_parts",
            "show_screen", "sweep_keys", "tell"]

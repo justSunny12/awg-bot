@@ -274,13 +274,14 @@ def test_every_refusal_of_inspect_and_restore_has_words():
 
 
 def test_words_by_input_and_versions():
-    assert "🔐" in words.inspect_why("no_phrase") and "🔐" not in words.inspect_why("no_phrase", terminal=True)
+    assert "💾" in words.inspect_why("no_phrase") and "💾" not in words.inspect_why("no_phrase", terminal=True)
     assert "sudo awg-bot restore" in words.inspect_why("other_admin")
     assert "4.2.0" in words.inspect_why("too_old", {"version": "4.2.0"})
     got = words.inspect_why("newer", {"version": "5.1.0", "installed": "5.0.0"})
     assert "5.1.0" in got and "5.0.0" in got
-    assert words.inspect_why("launch", {"host": {"code": "timeout"}}) == words.UNKNOWN_LAUNCH
-    assert words.inspect_why("launch", {"host": {"code": "unavailable"}}) == words.UNKNOWN_LAUNCH
+    assert words.inspect_why("launch", {"host": {"code": "timeout"}}, terminal=True) == words.UNKNOWN_LAUNCH
+    assert words.inspect_why("launch", {"host": {"code": "unavailable"}}, terminal=True) == words.UNKNOWN_LAUNCH
+    assert words.inspect_why("launch", {"host": {"code": "timeout"}}) == words.UNKNOWN_LAUNCH_CHAT
     assert "ничего не изменилось" in words.inspect_why("launch", {"host": {"code": "denied", "why": "copy"}})
 
 

@@ -21,6 +21,7 @@ from awgbot.bot.handlers.admin.settings import (
     move,
     move_lists,
     resolver,
+    restore,
     service,
     values,
 )
@@ -40,6 +41,7 @@ def make_router() -> Router:
             move_lists,
             service,
             fw,
+            restore,
     ):
         router.include_router(part.make_router())
     return router

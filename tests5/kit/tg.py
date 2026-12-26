@@ -24,6 +24,8 @@
   deserialize object»), JSON ошибки Bot API — исключение по коду; `migrate(chat)` — 400 с `migrate_to_chat_id`
   (`TelegramMigrateToChat`); `conflict()` — 409 (`TelegramConflictError`);
 - `raises(error)` — вызов поднимает это исключение как есть (не из разбора ответа: голый срок, сбой сокета).
+Файлы для скачивания (`bot.download`) — `file(file_path, содержимое)` рядом с ответом `getFile`; отказ скачивания —
+`file(file_path, raises(…))`; скачанное с его сроком — `downloads`.
 Ответы ошибкой Bot API проходят разбор ответа самой aiogram (`check_response`): исключение — то, что код бота
 получит от настоящего Telegram. Метода без ответа в таблице — `AssertionError`: тест не задал, что ответит
 Telegram.
@@ -151,6 +153,8 @@ class Tg(BaseSession):
         self.timeouts: list[int | None] = []
         self.closed = 0
         self._table: dict[str, list[Reply]] = {}
+        self.files: dict[str, bytes | Reply] = {}
+        self.downloads: list[tuple[str, int]] = []               # скачанное: (file_path, срок запроса, с)
 
     def on(self, method: str, *replies: Reply) -> Tg:
         """Ответы на метод Bot API (`getMe`, `sendMessage`) — по порядку, последний остаётся."""
@@ -174,10 +178,23 @@ class Tg(BaseSession):
         reply = replies.pop(0) if len(replies) > 1 else replies[0]
         return await reply(self, bot, method)
 
+    def file(self, path: str, content: bytes | Reply) -> Tg:
+        """Файл Telegram по его `file_path` (ответ `getFile`) для скачивания: содержимое или отказ (`net`, `raises`)."""
+        self.files[path] = content
+        return self
+
     async def stream_content(self, url: str, headers: dict[str, Any] | None = None, timeout: int = 30,
                              chunk_size: int = 65536, raise_for_status: bool = True) -> AsyncGenerator[bytes, None]:
-        raise AssertionError("Tg: no file downloads")
-        yield b""                                                # noqa: unreachable — генератор по подписи
+        path = next((p for p in self.files if url.endswith("/" + p)), None)
+        if path is None:
+            raise AssertionError(f"Tg: no file for {url.rsplit('/', 1)[-1]}")
+        self.downloads.append((path, timeout))
+        got = self.files[path]
+        if not isinstance(got, bytes):
+            await got(self, None, None)                          # type: ignore[arg-type] — отказ без метода Bot API
+            return
+        for i in range(0, len(got), chunk_size):
+            yield got[i:i + chunk_size]
 
     async def close(self) -> None:
         self.closed += 1
