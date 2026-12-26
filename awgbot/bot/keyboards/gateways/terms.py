@@ -11,7 +11,7 @@ from typing import Final
 from awgbot.bot import ui
 from awgbot.bot.callbacks import GwSlotCB, SetCB
 from awgbot.bot.keyboards.bar import steps
-from awgbot.bot.keyboards.settings.terms import GATEWAYS
+from awgbot.bot.keyboards.settings.terms import GATEWAYS, OFF, ON
 from awgbot.bot.keyboards.settings.terms import kind as section_kind
 from awgbot.bot.middleware import ADMIN
 from awgbot.render.gateways import terms as words
@@ -33,6 +33,19 @@ NETS: Final = "nets"                       # адреса подсетей в т
 DRIFT: Final = "drift"
 PEERS: Final = "peers"                     # связь подсетей всех шлюзов; слота нет
 SWITCH_ASK: Final = "switch_ask"
+# действия и вопросы, кнопки которых стоят на чужих экранах; прежние имена — у кнопок сообщений до обновления
+JOIN: Final = "join"                       # выбор устройства: слот 0 — новый шлюз, иначе замена его устройства
+REPAIR: Final = "repair"                   # вопрос «Восстановить?»; `val` — экран, куда вернуться (`CARD`, `HEALTH`)
+TRANSIT_ASK: Final = "lan_ask"             # включить или выключить VPN за шлюзом; `val` — чего хотят: `ON`, `OFF`
+TUNNEL: Final = "tunnel"                   # адреса в туннеле, какими их знает шлюз
+# поля ввода (`bot/gateways/entry.py`): имя — действие кнопки
+IN_NAME: Final = "name"
+IN_LABEL: Final = "label"
+IN_NETS: Final = "lan_nets"
+IN_PORT: Final = "port"
+IN_ADDRESS: Final = "address"
+IN_TUNNEL: Final = "own_vpn"               # свои домены: в туннель
+IN_DIRECT: Final = "own_ru"                # и напрямую
 # откуда спросили о переводе трафика (`val`): из списка шлюзов и с главной; иначе — с карточки
 FROM_LIST: Final = "l"
 
@@ -59,6 +72,11 @@ def root() -> SetCB:
     return SetCB(sec=ROOT)
 
 
+def do(sec: str, key: str, val: str = "") -> SetCB:
+    """Своё действие раздела доступа (`ROOT`, `PARAMS`, `USERS`)."""
+    return SetCB(sec=sec, act="do", key=key, val=val)
+
+
 def path(gateways: bool = True) -> tuple[Step, ...]:
     """Путь до экранов под «Шлюзами». Шлюзов нет — их корень стоит под «Настройками», как и в панели."""
     if gateways:
@@ -71,6 +89,8 @@ def path_of(slot: int, name: str, *above: tuple[str, str]) -> tuple[Step, ...]:
     return *path(), Step(name, at(CARD, slot).pack()), *(Step(label, at(action, slot).pack()) for action, label in above)
 
 
-__all__ = ["CARD", "CARD_KIND", "DRIFT", "FROM_LIST", "HEALTH", "HEALTH_KIND", "LIST_KIND", "NETS", "PARAMS", "PEERS", "ROOT",
-           "ROUTER", "SETUP", "SETUP_KIND", "SSH", "SSH_KIND", "SWITCH_ASK", "USERS", "VPN", "VPN_KIND", "at", "path",
-           "path_of", "root", "word"]
+__all__ = ["CARD", "CARD_KIND", "DRIFT", "FROM_LIST", "HEALTH", "HEALTH_KIND", "IN_ADDRESS", "IN_DIRECT", "IN_LABEL",
+           "IN_NAME", "IN_NETS", "IN_PORT", "IN_TUNNEL", "JOIN", "LIST_KIND", "NETS", "OFF", "ON", "PARAMS", "PEERS",
+           "REPAIR", "ROOT", "ROUTER", "SETUP", "SETUP_KIND", "SSH", "SSH_KIND", "SWITCH_ASK",
+           "TRANSIT_ASK", "TUNNEL", "USERS", "VPN", "VPN_KIND", "at", "do", "path", "path_of", "root",
+           "word"]
