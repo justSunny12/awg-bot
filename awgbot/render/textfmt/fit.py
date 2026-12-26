@@ -90,33 +90,48 @@ def fold_tail(steps: Sequence[Step], count: str, page: str) -> str:
     return page if stands(page) else "/".join(re.findall(r"\d+", page))
 
 
+def _from(steps: Sequence[Step], first: int) -> list[Step | None]:
+    """Путь с шага `first`; срезанное начало — «…» (`None`)."""
+    return [*([None] if first else []), *steps[first:]]
+
+
+def _named(steps: Sequence[Step]) -> list[Step]:
+    """Шаги с укороченными именами предметов."""
+    return [Step(shorten(s.label), s.data, True) if s.subject else s for s in steps]
+
+
+def _last_cut(steps: Sequence[Step]) -> int:
+    """До какого шага срезается начало, пока имена целы: до ближайшего предмета над нынешним экраном (чьё это — должно
+    быть видно), а без него — до предыдущего экрана."""
+    prev = max(len(steps) - 2, 0)
+    return max((i for i in range(prev + 1) if steps[i].subject), default=prev)
+
+
 def _folded(steps: Sequence[Step], tail: str) -> list[Step | None]:
-    """Шаги, которые встают в строку вместе с `tail`. Не встают — уходит корень раздела (он отмечен в панели), за ним
-    прочие меню от начала; главная, ближайший предмет и последний шаг остаются всегда. Убранное подряд — один
-    `None` («…»). Имена предметов — уже укороченные."""
-    shown = [Step(shorten(s.label), s.data, True) if s.subject else s for s in steps]
-    last = len(shown) - 1
-    near = max((i for i in range(1, last) if shown[i].subject), default=0)
-    gone: set[int] = set()
+    """Шаги, которые встают в строку вместе с `tail`: не встают — срезается начало, но не дальше `_last_cut`."""
+    shown = _named(steps)
+    most = _last_cut(shown)
+    lines = (_from(shown, first) for first in range(most + 1))
+    return next((line for line in lines if _line_width(line, tail) <= PATH_MAX), _from(shown, most))
 
-    def line() -> list[Step | None]:
-        return [None if i in gone else s for i, s in enumerate(shown) if i not in gone or i - 1 not in gone]
 
-    for i in range(1, last):
-        if _line_width(line(), tail) <= PATH_MAX:
-            break
-        if i != near:
-            gone.add(i)
-    return line()
+def _squeezed(line: Sequence[Step | None], tail: str) -> list[Step | None]:
+    """Имена предметов под остаток строки, не короче `NAME_MIN`: сперва тех, что выше, последним — нынешнего."""
+    out = list(line)
+    for i, s in enumerate(out):
+        over = _line_width(out, tail) - PATH_MAX
+        if over > 0 and s is not None and s.subject:
+            out[i] = Step(shorten(s.label, max(NAME_MIN, len(s.label) - over)), s.data, True)
+    return out
 
 
 def fold_path(steps: Sequence[Step], tail: str = "") -> list[Step | None]:
-    """`_folded`; всё равно не встаёт — имя последнего шага режется под остаток."""
-    line = _folded(steps, tail)
-    here, over = line[-1], _line_width(line, tail) - PATH_MAX
-    if over > 0 and here is not None and here.subject:
-        line[-1] = Step(shorten(here.label, max(NAME_MIN, len(here.label) - over)), here.data, True)
-    return line
+    """Путь в одну строку: срезается начало — откуда пришли, видно всегда. Не встаёт и так — режутся имена, затем
+    уходит и предмет. Предыдущий экран и нынешний остаются в любом случае, пусть и второй строкой."""
+    line = _squeezed(_folded(steps, tail), tail)
+    if _line_width(line, tail) <= PATH_MAX:
+        return line
+    return _squeezed(_from(_named(steps), max(len(steps) - 2, 0)), tail)
 
 
 __all__ = ["NAME_MAX", "NAME_MIN", "PATH_MAX", "Step", "fits", "fold_path", "fold_tail", "label_fit", "label_width", "shorten", "split_row"]

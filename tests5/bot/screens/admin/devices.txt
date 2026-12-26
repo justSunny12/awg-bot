@@ -38,7 +38,7 @@
 ### adm.dev.client — карточка устройства профиля
 > press d:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
 <p>📱 <b>Телефон</b> 🟢 в сети</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
@@ -53,7 +53,7 @@
 ### adm.dev.blocked — карточка заблокированного
 > press d:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
 <p>⛔ <b>Телефон</b> 🟢 в сети</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
@@ -85,7 +85,7 @@
 ### adm.dev.friend_pending — карточка устройства с приглашением другу
 > press d:open:4
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Ноутбук</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Ноутбук</b></p>
 <p>⏳ <b>Ноутбук</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.5</code></td></tr>
@@ -101,7 +101,7 @@
 ### adm.dev.connect_menu — старая «Данные для подключения» — карточка
 > press d:connect_menu:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
 <p>📱 <b>Телефон</b> 🟢 в сети</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
@@ -131,7 +131,7 @@
 ### adm.dev.limit.profile — карточка: лимит профиля
 > press d:open:4
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Ноутбук</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Ноутбук</b></p>
 <p>📱 <b>Ноутбук</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.5</code></td></tr>
@@ -146,7 +146,7 @@
 ### adm.dev.limit.own — карточка: свой лимит важнее профильного
 > press d:open:4
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Ноутбук</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Ноутбук</b></p>
 <p>📱 <b>Ноутбук</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.5</code></td></tr>
@@ -161,7 +161,7 @@
 ### adm.dev.rf.off.1 — строка РФ в карточке устройства: функция выключена, РФ разрешён, за месяц 0 ГБ
 > press d:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Аня</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Аня</tg-button> › <b>Телефон</b></p>
 <p>📱 <b>Телефон</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.2</code></td></tr>
@@ -177,7 +177,7 @@
 > /start dev-3
 - delete #1
 = edit #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
 <p>📱 <b>Телефон</b> 🟢 в сети</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
@@ -221,7 +221,7 @@
 ### adm.dev.name — имя устройства: приглашение
 > press d:edit_name:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
 <p>📱 <b>Телефон</b> 🟢 в сети</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
@@ -240,7 +240,7 @@
 > text «Телефон Ксюши»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон Ксюши</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон Ксюши</b></p>
 <p>📱 <b>Телефон Ксюши</b> 🟢 в сети</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
@@ -254,7 +254,7 @@
 ### adm.dev.limit — лимит устройства: пресеты
 > press d:edit_traffic:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
 <p>📱 <b>Телефон</b> 🟢 в сети</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
@@ -273,7 +273,7 @@
 ### adm.dev.limit.preset — лимит пресетом
 > press ps:devlimit:3:50
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
 <p>📱 <b>Телефон</b> 🟢 в сети</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
@@ -288,7 +288,7 @@
 ### adm.dev.limit.other — лимит: «✏️ Другое»
 > press ps:devlimit:3:-1
 = edit #1
-══ над слоем: Главная › Профили › Ксюша › Телефон
+══ над слоем: Профили › Ксюша › Телефон
 <p>✏️ <b>Лимит трафика</b> · сейчас ∞</p>
 <p>Пришли число ГБ; 0 — без лимита</p>
 <tg-button-row><tg-button type="callback_data" data="x:dev:3">✖️ Отмена</tg-button></tg-button-row>
@@ -298,7 +298,7 @@
 > text «30»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
 <p>📱 <b>Телефон</b> 🟢 в сети</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
@@ -312,7 +312,7 @@
 ### adm.dev.reassign — перенос: в какой профиль
 > press d:reassign:6
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="d:open:6">app</tg-button> › <b>Передача</b></p>
+<p>… › <tg-button type="callback_data" style="link" data="m:unassigned">Без владельца</tg-button> › <tg-button type="callback_data" style="link" data="d:open:6">app</tg-button> › <b>Передача</b></p>
 <p>🔀 <b>В какой профиль передать?</b> · сейчас без владельца</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="ra:6:2:go">👤 Администратор</tg-button></td><td align="right">есть место</td></tr>
@@ -326,7 +326,7 @@
 ### adm.dev.reassign.go — перенос в профиль со свободным местом
 > press ra:6:3:go
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>app</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>app</b></p>
 <p>📱 <b>app</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.70</code></td></tr>
@@ -345,7 +345,7 @@
 ### adm.dev.reassign.slot_ask — перенос: лимит исчерпан — добавить слот?
 > press ra:6:4:go
 = edit #1
-══ над слоем: Главная › … › app › Передача
+══ над слоем: … › Без владельца › app › Передача
 <p>📱 <b>У профиля Боря исчерпан лимит устройств</b> · 1 из 1<br>Добавить слот? Лимит вырастет на 1, пользователь получит уведомление</p>
 <tg-button-row><tg-button type="callback_data" data="ra:6:4:slot_yes">➕ Слот и передать</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="d:reassign:6">Отмена</tg-button></tg-button-row>
@@ -354,7 +354,7 @@
 ### adm.dev.reassign.slot_yes — перенос со слотом
 > press ra:6:4:slot_yes
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:4">Боря</tg-button> › <b>app</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:4">Боря</tg-button> › <b>app</b></p>
 <p>📱 <b>app</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.70</code></td></tr>
@@ -373,7 +373,7 @@
 ### adm.dev.reassign.owned — перенос устройства профиля: чьё оно
 > press d:reassign:4
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="d:open:4">Ноутбук</tg-button> › <b>Передача</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <tg-button type="callback_data" style="link" data="d:open:4">Ноутбук</tg-button> › <b>Передача</b></p>
 <p>🔀 <b>В какой профиль передать?</b> · сейчас Ксюша</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="ra:4:2:go">👤 Администратор</tg-button></td><td align="right">есть место</td></tr>
@@ -386,7 +386,7 @@
 ### adm.dev.reassign.owned.go — перенос между профилями: оба ссылками
 > press ra:4:5:go
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:5">Петя</tg-button> › <b>Ноутбук</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:5">Петя</tg-button> › <b>Ноутбук</b></p>
 <p>📱 <b>Ноутбук</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.5</code></td></tr>
@@ -405,7 +405,7 @@
 ### adm.dev.block — блок устройства: экран с тумблером уведомления
 > press bl:dev:menu_block:3::-1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
 <p>📱 <b>Телефон</b> 🟢 в сети</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
@@ -423,7 +423,7 @@
 ### adm.dev.block.notify_off — блок устройства: «☑️ Не уведомлять»
 > press bl:dev:menu_block:3:silent:-1
 = edit #1
-══ над слоем: Главная › Профили › Ксюша › Телефон
+══ над слоем: Профили › Ксюша › Телефон
 <p>🔒 <b>Заблокировать устройство «Телефон»?</b><br>VPN на нём перестанет работать, пока не разблокируешь</p>
 <tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:3:notified:-1">☑️ Не уведомлять</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bl:dev:block:3:silent:-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" data="x:dev:3">Отмена</tg-button></tg-button-row>
@@ -432,7 +432,7 @@
 ### adm.dev.block.do — блок с уведомлением
 > press bl:dev:block:3:notified:-1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
 <p>⛔ <b>Телефон</b> 🟢 в сети</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
@@ -452,7 +452,7 @@
 ### adm.dev.block.silent — тихий блок устройства
 > press bl:dev:block:3:silent:-1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
 <p>⛔ <b>Телефон</b> 🟢 в сети</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
@@ -469,7 +469,7 @@
 ### adm.dev.unblock — разблок одной причины — сразу
 > press bl:dev:menu_unblock:3::-1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
 <p>📱 <b>Телефон</b> 🟢 в сети</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
@@ -487,7 +487,7 @@
 ### adm.dev.unblock.reasons — разблок: какую причину
 > press bl:dev:menu_unblock:3::-1
 = edit #1
-══ над слоем: Главная › Профили › Ксюша › Телефон
+══ над слоем: Профили › Ксюша › Телефон
 <p>🔓 <b>Разблокировка устройства</b> — какую блокировку снять?</p>
 <tg-button-row><tg-button type="callback_data" data="bl:dev:unblock:3:notified:-1">🔔 С уведомлением</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bl:dev:unblock:3:user:-1">👤 Владельцем</tg-button></tg-button-row>
@@ -497,7 +497,7 @@
 ### adm.dev.del — удалить устройство?
 > press dd:4:ask
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Ноутбук</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Ноутбук</b></p>
 <p>📱 <b>Ноутбук</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.5</code></td></tr>
@@ -514,7 +514,7 @@
 ### adm.dev.del.only — удалить единственное устройство профиля?
 > press dd:5:ask
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:4">Боря</tg-button> › <b>Планшет</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:4">Боря</tg-button> › <b>Планшет</b></p>
 <p>📱 <b>Планшет</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.6</code></td></tr>
@@ -531,7 +531,7 @@
 ### adm.dev.del.confirm — удалено — карточка профиля
 > press dd:4:confirm
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -551,7 +551,7 @@
 ### adm.cl.add_device — устройство профилю: имя
 > press c:add_device:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -576,7 +576,7 @@
 > text «Планшет»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -603,7 +603,7 @@
 ### adm.cl.add_device.full — устройство профилю: лимит исчерпан
 > press c:add_device:4
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
 <p>👤 <b><a href="tg://user?id=2002">Боря</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 2 дн. · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
@@ -626,7 +626,7 @@
 ### adm.cl.add_device.slot — «➕ Слот и добавить»
 > press c:add_device_slot:4
 = edit #1
-══ над слоем: Главная › Профили › Боря
+══ над слоем: Профили › Боря
 <p>➕ <b>Устройство профилю</b> · 1 из 1</p>
 <p>Как назвать? Например: «iPhone»</p>
 <p>Лимит вырастет на 1, когда устройство будет создано</p>
@@ -636,7 +636,7 @@
 ### adm.dev.limit.zero — карточка устройства: ноль при своём лимите
 > press d:open:7
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Часы</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Часы</b></p>
 <p>📱 <b>Часы</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.7</code></td></tr>
@@ -652,7 +652,7 @@
 > text «Планшет»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -695,7 +695,7 @@
 > text «  »
 - delete #2
 = edit #1
-══ над слоем: Главная › Профили › Ксюша › Телефон
+══ над слоем: Профили › Ксюша › Телефон
 <p>⚠️ Имя пустое — пришли ещё раз</p>
 <p>✏️ <b>Имя устройства</b> · сейчас «Телефон»</p>
 <p>Пришли новое имя</p>
@@ -705,7 +705,7 @@
 > text «много»
 - delete #2
 = edit #1
-══ над слоем: Главная › Профили › Ксюша › Телефон
+══ над слоем: Профили › Ксюша › Телефон
 <p>⚠️ Нужно целое число ГБ</p>
 <p>✏️ <b>Лимит трафика</b> · сейчас как у профиля, не больше 100 ГБ</p>
 <p>Пришли число ГБ; 0 — как у профиля</p>
@@ -731,7 +731,7 @@
 ### adm.dev.unblock.one — разблок: снята одна из двух
 > press bl:dev:unblock:3:user:-1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
 <p>⛔ <b>Телефон</b> 🟢 в сети</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
@@ -748,7 +748,7 @@
 ### adm.dev.unblock.all — разблок: сняты все
 > press bl:dev:unblock:3:all:-1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
 <p>📱 <b>Телефон</b> 🟢 в сети</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
@@ -782,7 +782,7 @@
 ### adm.dev.rf.on.1 — строка РФ в карточке устройства: функция включена, РФ разрешён, за месяц 0 ГБ
 > press d:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Аня</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Аня</tg-button> › <b>Телефон</b></p>
 <p>📱 <b>Телефон</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.2</code></td></tr>
@@ -798,7 +798,7 @@
 ### adm.dev.rf.on.3 — строка РФ в карточке устройства: функция включена, РФ не разрешён, за месяц 4 ГБ
 > press d:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:5">Вера</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:5">Вера</tg-button> › <b>Телефон</b></p>
 <p>📱 <b>Телефон</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
@@ -814,7 +814,7 @@
 ### adm.dev.rf.on.2 — строка РФ в карточке устройства: функция включена, РФ не разрешён, за месяц 0 ГБ
 > press d:open:2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:4">Боря</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:4">Боря</tg-button> › <b>Телефон</b></p>
 <p>📱 <b>Телефон</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.3</code></td></tr>
@@ -829,7 +829,7 @@
 ### adm.dev.rf.selfcheck — строка РФ в карточке устройства: самопроверка обвязки не прошла — «0 ГБ» остаётся
 > press d:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Аня</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Аня</tg-button> › <b>Телефон</b></p>
 <p>📱 <b>Телефон</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.2</code></td></tr>
@@ -845,7 +845,7 @@
 ### adm.dev.rf.off.4 — строка РФ в карточке устройства: функция выключена, РФ разрешён, за месяц 4 ГБ
 > press d:open:4
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:6">Гоша</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:6">Гоша</tg-button> › <b>Телефон</b></p>
 <p>📱 <b>Телефон</b> 🔴 не подключался</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.5</code></td></tr>

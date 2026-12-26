@@ -32,7 +32,7 @@
 ### adm.rf.dev — «выключить» у устройства профиля — сразу
 > press rt:off:3:-1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>РФ-доступ</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>РФ-доступ</b></p>
 <p><b>Включён на 1 из 2</b></p>
 <table compact striped>
 <tr><td>📱 Телефон</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="rt:on:3:-1:">включить</tg-button></td></tr>
@@ -49,7 +49,7 @@
 ### adm.rf.client — РФ-доступ профиля из карточки
 > press rt:panel:3:-1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>РФ-доступ</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>РФ-доступ</b></p>
 <p><b>Включён на всех устройствах</b></p>
 <table compact striped>
 <tr><td>📱 Телефон</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="rt:off:3:-1:">выключить</tg-button></td></tr>
@@ -69,7 +69,7 @@
 ### adm.rf.add — добавить сайты: приглашение
 > press rt:add:3:-1:panel
 = edit #1
-══ над слоем: Главная › Профили › Ксюша › РФ-доступ
+══ над слоем: Профили › Ксюша › РФ-доступ
 <p>➕ <b>Свои сайты</b></p>
 <p>Пришли адреса через пробел, запятую или с новой строки, можно ссылками. Добавляй те, что пишут «вы не из России»</p>
 <tg-button-row><tg-button type="callback_data" data="x:rf:3">✖️ Отмена</tg-button></tg-button-row>
@@ -78,7 +78,7 @@
 ### adm.rf.sites.empty — сайты, пусто
 > press rt:sites:3:-1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › … › <b>Сайты</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <tg-button type="callback_data" style="link" data="rt:panel:3:-1:">РФ-доступ</tg-button> › <b>Сайты</b></p>
 <p>Своих сайтов пока нет. Банки, госуслуги, маркетплейсы — уже в общем списке; добавляй те, что пишут «вы не из России»</p>
 <tg-button-row><tg-button type="callback_data" style="primary" data="rt:add:3:-1:">➕ Сайт</tg-button></tg-button-row>
   [🏠 | m:main] [•👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -87,7 +87,7 @@
 ### adm.rf.all — «Выключить везде» у профиля
 > press rt:all_off:3:-1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>РФ-доступ</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>РФ-доступ</b></p>
 <p>Включишь — банки, госуслуги, маркетплейсы будут открываться с российского адреса, заблокированное — через VPN. Ссылки менять не нужно</p>
 <table compact striped>
 <tr><td>📱 Телефон</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="rt:on:3:-1:">включить</tg-button></td></tr>
@@ -103,7 +103,7 @@
 ### adm.rf.sites — сайты списком
 > press rt:sites:3:-1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › … › <b>Сайты</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <tg-button type="callback_data" style="link" data="rt:panel:3:-1:">РФ-доступ</tg-button> › <b>Сайты</b></p>
 <p><b>Открываются с российского адреса</b> · 3</p>
 <table compact striped>
 <tr><td><code>gosuslugi.ru</code></td><td align="right">свой · <tg-button type="callback_data" style="link" data="rt:del:3:0:e753a0ae">убрать</tg-button></td></tr>
@@ -118,7 +118,7 @@
 ### adm.rf.del — убрать сайт
 > press rt:del:3:1:689f23ef
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › … › <b>Сайты</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <tg-button type="callback_data" style="link" data="rt:panel:3:-1:">РФ-доступ</tg-button> › <b>Сайты</b></p>
 <p><b>Открываются с российского адреса</b> · 2</p>
 <table compact striped>
 <tr><td><code>gosuslugi.ru</code></td><td align="right">свой · <tg-button type="callback_data" style="link" data="rt:del:3:0:e753a0ae">убрать</tg-button></td></tr>
@@ -132,7 +132,7 @@
 ### adm.rf.clear.yes — список очищен
 > press rt:clear_yes:3:-1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › … › <b>Сайты</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <tg-button type="callback_data" style="link" data="rt:panel:3:-1:">РФ-доступ</tg-button> › <b>Сайты</b></p>
 <p>Своих сайтов пока нет. Банки, госуслуги, маркетплейсы — уже в общем списке; добавляй те, что пишут «вы не из России»</p>
 <tg-button-row><tg-button type="callback_data" style="primary" data="rt:add:3:-1:">➕ Сайт</tg-button></tg-button-row>
   [🏠 | m:main] [•👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -145,7 +145,7 @@
 ### adm.rf.clear — очистить список?
 > press rt:clear:3:-1:
 = edit #1
-══ над слоем: Главная › … › Ксюша › … › Сайты
+══ над слоем: Профили › Ксюша › РФ-доступ › Сайты
 <blockquote>🗑 <b>Удалить все свои сайты (3)?</b><br>Общий список останется</blockquote>
 <tg-button-row><tg-button type="callback_data" style="danger" data="rt:clear_yes:3:-1:">🗑 Удалить все</tg-button><tg-button type="callback_data" data="x:sites:3">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -158,7 +158,7 @@
 > press rt:del:3:1:deadbeef
 ~! Список изменился — открой раздел заново
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › … › <b>Сайты</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <tg-button type="callback_data" style="link" data="rt:panel:3:-1:">РФ-доступ</tg-button> › <b>Сайты</b></p>
 <p><b>Открываются с российского адреса</b> · 3</p>
 <table compact striped>
 <tr><td><code>gosuslugi.ru</code></td><td align="right">свой · <tg-button type="callback_data" style="link" data="rt:del:3:0:e753a0ae">убрать</tg-button></td></tr>
@@ -173,7 +173,7 @@
 > press rt:del:3:9:689f23ef
 ~! Список изменился — открой раздел заново
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › … › <b>Сайты</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <tg-button type="callback_data" style="link" data="rt:panel:3:-1:">РФ-доступ</tg-button> › <b>Сайты</b></p>
 <p><b>Открываются с российского адреса</b> · 3</p>
 <table compact striped>
 <tr><td><code>gosuslugi.ru</code></td><td align="right">свой · <tg-button type="callback_data" style="link" data="rt:del:3:0:e753a0ae">убрать</tg-button></td></tr>
@@ -187,7 +187,7 @@
 ### adm.rf.devs — старое действие «устройства» — раздел профиля, одно устройство выключено
 > press rt:devs:3:-1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>РФ-доступ</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>РФ-доступ</b></p>
 <p><b>Включён на 1 из 2</b></p>
 <table compact striped>
 <tr><td>📱 Телефон</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="rt:off:3:-1:">выключить</tg-button></td></tr>
@@ -204,7 +204,7 @@
 ### adm.rf.dev.last — включили последнее — «включён на всех», ряд — только «Выключить везде»
 > press rt:on:4:-1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>РФ-доступ</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>РФ-доступ</b></p>
 <p><b>Включён на всех устройствах</b></p>
 <table compact striped>
 <tr><td>📱 Телефон</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="rt:off:3:-1:">выключить</tg-button></td></tr>
@@ -221,7 +221,7 @@
 > text «z.ru»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › … › <b>Сайты</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <tg-button type="callback_data" style="link" data="rt:panel:3:-1:">РФ-доступ</tg-button> › <b>Сайты</b></p>
 <p><b>Открываются с российского адреса</b> · 4</p>
 <table compact striped>
 <tr><td><code>gosuslugi.ru</code></td><td align="right">свой · <tg-button type="callback_data" style="link" data="rt:del:3:0:e753a0ae">убрать</tg-button></td></tr>
@@ -236,7 +236,7 @@
 ### adm.snap.sites.p2 — снимок отказов, стр. 2
 > press pg|ls_snap|0|1|ls:snap:0:snapkey001:0
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Список</b> · стр. 2 из 7</p>
+<p>… › <tg-button type="callback_data" style="link" data="rt:sites:3:-1:">Свои сайты</tg-button> › <b>Список</b> · стр. 2 из 7</p>
 <p>⚠️ <b>Не добавлено</b> · 40 · от 15.09 12:02</p>
 <table compact striped>
 <tr><td><code>bad06..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
@@ -255,7 +255,7 @@
 > /start list-snap-snapkey001
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Список</b> · стр. 1 из 7</p>
+<p>… › <tg-button type="callback_data" style="link" data="rt:sites:3:-1:">Свои сайты</tg-button> › <b>Список</b> · стр. 1 из 7</p>
 <p>⚠️ <b>Не добавлено</b> · 40 · от 15.09 12:02</p>
 <table compact striped>
 <tr><td><code>bad00..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
@@ -271,7 +271,7 @@
 ### adm.snap.sites.back — «⬅️ Назад» — «📋 Свои сайты» профиля
 > press rt:sites:3:-1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › … › <b>Сайты</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <tg-button type="callback_data" style="link" data="rt:panel:3:-1:">РФ-доступ</tg-button> › <b>Сайты</b></p>
 <p><b>Открываются с российского адреса</b> · 3</p>
 <table compact striped>
 <tr><td><code>gosuslugi.ru</code></td><td align="right">свой · <tg-button type="callback_data" style="link" data="rt:del:3:0:e753a0ae">убрать</tg-button></td></tr>
@@ -287,7 +287,7 @@
 > text «kinopoisk.ru https://www.ozon.ru/catalog не домен»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>РФ-доступ</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>РФ-доступ</b></p>
 <p><b>Включён на всех устройствах</b></p>
 <table compact striped>
 <tr><td>📱 Телефон</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="rt:off:3:-1:">выключить</tg-button></td></tr>
@@ -308,7 +308,7 @@
 > text «bad00..ru bad01..ru bad02..ru bad03..ru bad04..ru bad05..ru bad06..ru bad07..ru bad08..ru bad09..ru bad10..ru bad11..ru bad12..ru bad13..ru bad14..ru bad15..ru bad16..ru bad17..ru bad18..ru bad19..ru bad20..ru bad21..ru bad22..ru bad23..ru bad24..ru bad25..ru bad26..ru bad27..ru bad28..ru bad29..ru bad30..ru bad31..ru bad32..ru bad33..ru bad34..ru bad35..ru bad36..ru bad37..ru bad38..ru bad39..ru»
 - delete #2
 = edit #1
-══ над слоем: Главная › … › Ксюша › … › Сайты
+══ над слоем: Профили › Ксюша › РФ-доступ › Сайты
 <p>⚠️ Не добавлено:</p>
 <p>• <code>bad00..ru</code> — недопустимые символы в имени<br>• <code>bad01..ru</code> — недопустимые символы в имени<br>• <code>bad02..ru</code> — недопустимые символы в имени<br>• <code>bad03..ru</code> — недопустимые символы в имени<br>• <code>bad04..ru</code> — недопустимые символы в имени<br>• и ещё 35</p>
 <p>➕ <b>Свои сайты</b></p>
@@ -319,7 +319,7 @@
 > text «bad00..ru bad01..ru bad02..ru bad03..ru bad04..ru bad05..ru bad06..ru bad07..ru bad08..ru bad09..ru bad10..ru bad11..ru bad12..ru bad13..ru bad14..ru bad15..ru bad16..ru bad17..ru bad18..ru bad19..ru bad20..ru bad21..ru bad22..ru bad23..ru bad24..ru bad25..ru bad26..ru bad27..ru bad28..ru bad29..ru bad30..ru bad31..ru bad32..ru bad33..ru bad34..ru bad35..ru bad36..ru bad37..ru bad38..ru bad39..ru»
 - delete #2
 = edit #1
-══ над слоем: Главная › … › Ксюша › … › Сайты
+══ над слоем: Профили › Ксюша › РФ-доступ › Сайты
 <p>⚠️ Не добавлено:</p>
 <p>• <code>bad00..ru</code> — недопустимые символы в имени<br>• <code>bad01..ru</code> — недопустимые символы в имени<br>• <code>bad02..ru</code> — недопустимые символы в имени<br>• <code>bad03..ru</code> — недопустимые символы в имени<br>• <code>bad04..ru</code> — недопустимые символы в имени<br>• <tg-button type="callback_data" style="link" data="go:list-snap-snapkey001">и ещё 35</tg-button></p>
 <p>➕ <b>Свои сайты</b></p>
@@ -330,7 +330,7 @@
 > /start cl-3-n
 - delete #2
 + send #3
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>

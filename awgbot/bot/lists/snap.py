@@ -2,8 +2,8 @@
 хранилища бота (`store.snaps`).
 
 Есть у администратора, пользователя и гостя; незнакомцу его нет. Открыть снимок можно только из чата, где он создан:
-это правило о сообщениях самого бота, а не о предмете. Вид — богатый экран: путь (главная роли, экран-источник, если
-снимок его знает, — `source`), шапка снимка с моментом события, строки страницами в тексте, листание по кругу, панель
+это правило о сообщениях самого бота, а не о предмете. Вид — богатый экран: путь (корень раздела-источника и сам
+экран-источник, если снимок его знает, — `source`), шапка снимка с моментом события, строки страницами в тексте, листание по кругу, панель
 роли. Кнопок «назад» и «в меню» нет: туда ведут путь и панель. Протух, вытеснен, нет или чужой — путь, почему, панель.
 
 Страница — не больше строк, чем у таблицы богатого экрана (`paging`), и не выше экрана телефона (`page`); номер
@@ -24,6 +24,7 @@ from awgbot.bot import links, paging, screens, show, tidy
 from awgbot.bot.callbacks import ListCB
 from awgbot.bot.keyboards import bar
 from awgbot.bot.keyboards import common as kb
+from awgbot.bot.keyboards.gateways import terms as gw
 from awgbot.bot.lists import page as pages
 from awgbot.bot.lists import snapshot, source
 from awgbot.bot.middleware import ADMIN, CLIENT, INVITED
@@ -49,6 +50,11 @@ def _under(role: str, section: bar.Section, gateways: bool) -> InlineKeyboardMar
     got = bar.bar(role, section, gateways=gateways, at_root=False)
     assert got is not None                               # у ролей снимка панель есть
     return got
+
+
+def _above(role: str, section: bar.Section, gateways: bool) -> tuple[Step, ...]:
+    """Начало пути — корень раздела-источника, отмеченного в панели; шлюзов нет — их корень под «Настройками»."""
+    return gw.path(gateways) if section == "gateways" else bar.steps(role, section)
 
 
 def _door(param: str) -> str | None:
@@ -84,13 +90,12 @@ async def render(key: str, *, role: str, place: Place, db: Db, clock: Clock, pag
     if role not in ROLES:
         return None
     found = await db.run(snaps.get, key, place.chat, now=clock.now) if key else None
-    home = bar.steps(role)
     if not isinstance(found, snaps.Snap):
         said = words.SNAP_GONE if found is None else words.snap_stale(
             words.when(clock, found.at), found.why, snaps.PER_CHAT, expiry.TTL_S // 86400)
-        return words.snap_gone(home, said), _under(role, "home", gateways)
+        return words.snap_gone(bar.steps(role), said), _under(role, "home", gateways)
     src = source.of(found.back, role, None if who is None or who.profile is None else int(who.profile))
-    steps = (*home, *src.steps)
+    steps = (*_above(role, src.section, gateways), *src.steps)
     rows = [words.doors(r, _door) for r in found.rows]
     table = words.tabled(rows)
     top = words.snap_head(found.title, found.n or len(found.rows), words.when(clock, found.at))

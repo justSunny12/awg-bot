@@ -2,7 +2,7 @@
 > /start dev-1
 - delete #1
 + send #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>🔴 <b>Телефон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -29,7 +29,7 @@
 > /start dev-1
 - delete #1
 + send #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон Пети</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон Пети</b></p>
 <p>🔴 <b>Телефон Пети</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
@@ -56,7 +56,7 @@
 > /start dev-1-n
 - delete #1
 + send #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>🔴 <b>Телефон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -81,7 +81,7 @@
 ### cl.devices.one — 📱 Устройства: одно
 > press m:devices
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 1 из 3</p>
+<p><b>Устройства</b> · 1 из 3</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
 </table>
@@ -92,7 +92,7 @@
 ### cl.devices.full — 📱 Устройства: лимит исчерпан
 > press m:devices
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 2 из 2</p>
+<p><b>Устройства</b> · 2 из 2</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
@@ -104,7 +104,7 @@
 ### cl.devices.mixed — 📱 Устройства: переданное, приглашение, чужое
 > press m:devices
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 4 из 5</p>
+<p><b>Устройства</b> · 4 из 5</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
@@ -119,7 +119,7 @@
 ### cl.devices.many — 📱 Устройства: первая страница
 > press m:devices
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · стр. 1 из 2</p>
+<p><b>Устройства</b> · 13 из 15 · стр. 1 из 2</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 Устройство 1</tg-button></td><td align="right">не подключался</td></tr>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 Устройство 2</tg-button></td><td align="right">не подключался</td></tr>
@@ -140,7 +140,7 @@
 ### cl.devices.page2 — 📱 Устройства: вторая страница
 > press pg|devs|0|1|m:devices
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · стр. 2 из 2</p>
+<p><b>Устройства</b> · 13 из 15 · стр. 2 из 2</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:11">🔴 Устройство 11</tg-button></td><td align="right">не подключался</td></tr>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:12">🔴 Устройство 12</tg-button></td><td align="right">не подключался</td></tr>
@@ -155,7 +155,7 @@
 ### cl.devices.hidden — 📱 Устройства: тихая блокировка и скрытая пауза администратора не видны
 > press m:devices
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 1 из 3</p>
+<p><b>Устройства</b> · 1 из 3</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
 </table>
@@ -166,7 +166,7 @@
 ### cl.dev.own — карточка своего
 > press d:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>🔴 <b>Телефон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -180,7 +180,7 @@
 ### cl.dev.own.usage — карточка своего: потребление и лимит профиля
 > press d:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>🔴 <b>Телефон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">3,2 из 100 ГБ (лимит профиля) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -194,7 +194,7 @@
 ### cl.dev.own.blocked — карточка своего: заблокировано мной
 > press d:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>⛔ <b>Телефон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -210,7 +210,7 @@
 ### cl.dev.own.rf_bytes — карточка своего: доступ через шлюзы включён
 > press d:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>🔴 <b>Телефон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -225,7 +225,7 @@
 ### cl.dev.own.hidden — карточка своего: тихая блокировка и скрытая пауза администратора не видны
 > press d:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>🔴 <b>Телефон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -239,7 +239,7 @@
 ### cl.dev.pending — карточка своего: приглашение не принято
 > press d:open:4
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Часы</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Часы</b></p>
 <p>⏳ <b>Часы</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:4">лимит</tg-button></td></tr>
@@ -254,7 +254,7 @@
 ### cl.dev.lent — карточка переданного
 > press d:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Планшет</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Планшет</b></p>
 <p>🔴 <b>Планшет</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:3">лимит</tg-button></td></tr>
@@ -267,7 +267,7 @@
 ### cl.dev.lent.capped — карточка переданного: лимит профиля
 > press d:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Ноут</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Ноут</b></p>
 <p>🔴 <b>Ноут</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 из 50 ГБ (лимит профиля) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -280,7 +280,7 @@
 ### cl.dev.held — карточка чужого в держании
 > press d:open:5
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон Пети</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон Пети</b></p>
 <p>🔴 <b>Телефон Пети</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
@@ -294,7 +294,7 @@
 ### cl.dev.held.blocked — карточка чужого в держании: заблокировано мной — «тобой»
 > press d:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон Пети</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон Пети</b></p>
 <p>⛔ <b>Телефон Пети</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
@@ -310,7 +310,7 @@
 ### cl.dev.lent.blocked — карточка переданного: заблокировал держатель
 > press d:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Ноут</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Ноут</b></p>
 <p>⛔ <b>Ноут</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -324,7 +324,7 @@
 ### cl.dev.held.rf_bytes — карточка чужого в держании: РФ-байты владельца не видны
 > press d:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон Пети</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон Пети</b></p>
 <p>🔴 <b>Телефон Пети</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
@@ -338,7 +338,7 @@
 ### cl.dev.connect_menu — «Данные для подключения» прежнего образца — карточка
 > press d:connect_menu:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>🔴 <b>Телефон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -491,7 +491,7 @@
 ### cl.dev.block.ask — 🔒 Заблокировать — подтверждение
 > press bl:dev:menu_block:1::-1
 = edit #1
-══ над слоем: Главная › Устройства › Телефон
+══ над слоем: Устройства › Телефон
 <blockquote>🔒 <b>Заблокировать устройство «Телефон»?</b><br>VPN на нём перестанет работать, пока не разблокируешь<br>⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен, и разблокировать будет нечем</blockquote>
 <tg-button-row><tg-button type="callback_data" data="bl:dev:block:1:user:-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" data="x:dev:1">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -499,7 +499,7 @@
 ### cl.dev.block.do — 🔒 Заблокировать — итог на карточке
 > press bl:dev:block:1:user:-1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>⛔ <b>Телефон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -515,7 +515,7 @@
 ### cl.dev.unblock — разблокировать своё
 > press bl:dev:menu_unblock:1::-1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>🔴 <b>Телефон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -537,7 +537,7 @@
 ### cl.dev.block.held — 🔒 чужое в держании — подтверждение
 > press bl:dev:menu_block:5::-1
 = edit #1
-══ над слоем: Главная › Устройства › Телефон Пети
+══ над слоем: Устройства › Телефон Пети
 <blockquote>🔒 <b>Заблокировать устройство «Телефон Пети»?</b><br>VPN на нём перестанет работать, пока не разблокируешь. Профиль <a href="tg://user?id=3000">Петя</a> получит уведомление<br>⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен, и разблокировать будет нечем</blockquote>
 <tg-button-row><tg-button type="callback_data" data="bl:dev:block:5:user:-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" data="x:dev:5">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -545,7 +545,7 @@
 ### cl.dev.block.held.do — 🔒 чужое в держании — итог, владельцу уведомление
 > press bl:dev:block:5:user:-1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон Пети</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон Пети</b></p>
 <p>⛔ <b>Телефон Пети</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
@@ -568,7 +568,7 @@
 ### cl.dev.delete.ask — 🗑 Удалить — своё
 > press dd:1:ask
 = edit #1
-══ над слоем: Главная › Устройства › Телефон
+══ над слоем: Устройства › Телефон
 <blockquote>🗑 <b>Удалить устройство «Телефон»?</b><br>VPN на нём перестанет работать. Добавишь снова — понадобится новая ссылка</blockquote>
 <tg-button-row><tg-button type="callback_data" style="danger" data="dd:1:confirm">🗑 Удалить</tg-button><tg-button type="callback_data" data="x:dev:1">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -576,7 +576,7 @@
 ### cl.dev.delete.ask.only — 🗑 Удалить — единственное
 > press dd:1:ask
 = edit #1
-══ над слоем: Главная › Устройства › Телефон
+══ над слоем: Устройства › Телефон
 <blockquote>🗑 <b>Удалить устройство «Телефон»?</b><br>Оно у тебя единственное: VPN перестанет работать<br>⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен, и добавить новое будет нечем</blockquote>
 <tg-button-row><tg-button type="callback_data" style="danger" data="dd:1:confirm">🗑 Удалить</tg-button><tg-button type="callback_data" data="x:dev:1">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -584,7 +584,7 @@
 ### cl.dev.delete.ask.lent — 🗑 Удалить — переданное
 > press dd:3:ask
 = edit #1
-══ над слоем: Главная › Устройства › Планшет
+══ над слоем: Устройства › Планшет
 <blockquote>🗑 <b>Удалить устройство «Планшет»?</b><br>У профиля <a href="tg://user?id=2000">Артём</a> пропадёт доступ; новое устройство он получит только с новым приглашением от тебя</blockquote>
 <tg-button-row><tg-button type="callback_data" style="danger" data="dd:3:confirm">🗑 Удалить</tg-button><tg-button type="callback_data" data="x:dev:3">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -592,7 +592,7 @@
 ### cl.dev.delete.ask.held — 🗑 Удалить — чужое в держании
 > press dd:5:ask
 = edit #1
-══ над слоем: Главная › Устройства › Телефон Пети
+══ над слоем: Устройства › Телефон Пети
 <blockquote>🗑 <b>Удалить устройство «Телефон Пети»?</b><br>Вернуть его можно будет только по новому приглашению от профиля <a href="tg://user?id=3000">Петя</a></blockquote>
 <tg-button-row><tg-button type="callback_data" style="danger" data="dd:5:confirm">🗑 Удалить</tg-button><tg-button type="callback_data" data="x:dev:5">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -600,7 +600,7 @@
 ### cl.dev.delete.yes — 🗑 удалено — итог на списке
 > press dd:1:confirm
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 1 из 5</p>
+<p><b>Устройства</b> · 1 из 5</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
 </table>
@@ -624,7 +624,7 @@
 ### cl.dev.delete.yes.lent — 🗑 удалено переданное — держателю уведомление
 > press dd:3:confirm
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 3 из 5</p>
+<p><b>Устройства</b> · 3 из 5</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
@@ -641,7 +641,7 @@
 ### cl.dev.delete.yes.held — 🗑 удалено чужое — владельцу уведомление
 > press dd:5:confirm
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 4 из 5</p>
+<p><b>Устройства</b> · 4 из 5</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
@@ -659,7 +659,7 @@
 ### cl.dev.unmanaged — карточка пира без ключа
 > press d:open:2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Пир</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Пир</b></p>
 <p>🔴 <b>Пир</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:2">лимит</tg-button></td></tr>
@@ -673,7 +673,7 @@
 ### cl.dev.connect_menu.unmanaged — «Данные для подключения» у пира без ключа
 > press d:connect_menu:2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Пир</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Пир</b></p>
 <p>🔴 <b>Пир</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:2">лимит</tg-button></td></tr>
@@ -687,7 +687,7 @@
 ### cl.gen.unmanaged — выдача пира без ключа — «удали»
 > press d:gen_link:2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Пир</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Пир</b></p>
 <p>🔴 <b>Пир</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:2">лимит</tg-button></td></tr>
@@ -701,7 +701,7 @@
 ### cl.gen.unmanaged.qr — QR пиру без ключа — «удали», QR не уходит
 > press d:gen_qr:2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Пир</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Пир</b></p>
 <p>🔴 <b>Пир</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:2">лимит</tg-button></td></tr>
@@ -715,7 +715,7 @@
 ### cl.gen.unmanaged.delete — пир без ключа — 🗑 Удалить
 > press dd:2:ask
 = edit #1
-══ над слоем: Главная › Устройства › Пир
+══ над слоем: Устройства › Пир
 <blockquote>🗑 <b>Удалить устройство «Пир»?</b><br>VPN на нём перестанет работать. Добавишь снова — понадобится новая ссылка</blockquote>
 <tg-button-row><tg-button type="callback_data" style="danger" data="dd:2:confirm">🗑 Удалить</tg-button><tg-button type="callback_data" data="x:dev:2">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -723,7 +723,7 @@
 ### cl.dev.rename — ✏️ Имя — приглашение
 > press d:edit_name:1
 = edit #1
-══ над слоем: Главная › Устройства › Телефон
+══ над слоем: Устройства › Телефон
 <p>✏️ <b>Имя устройства</b> · сейчас «Телефон»</p>
 <p>Пришли новое имя</p>
 <tg-button-row><tg-button type="callback_data" data="x:dev:1">✖️ Отмена</tg-button></tg-button-row>
@@ -733,7 +733,7 @@
 > text «   »
 - delete #2
 = edit #1
-══ над слоем: Главная › Устройства › Телефон
+══ над слоем: Устройства › Телефон
 <p>⚠️ Имя пустое — пришли ещё раз</p>
 <p>✏️ <b>Имя устройства</b> · сейчас «Телефон»</p>
 <p>Пришли новое имя</p>
@@ -743,7 +743,7 @@
 > text «Айфон»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Айфон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Айфон</b></p>
 <p>🔴 <b>Айфон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -757,7 +757,7 @@
 > press x:dev:1
 ~ (пустой ответ)
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>🔴 <b>Телефон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -770,7 +770,7 @@
 ### cl.dev.limit — ✏️ Лимит — пресеты, профиль без лимита
 > press d:edit_traffic:1
 = edit #1
-══ над слоем: Главная › Устройства › Телефон
+══ над слоем: Устройства › Телефон
 <p>📊 <b>Лимит трафика</b> · сейчас ∞</p>
 <tg-button-row><tg-button type="callback_data" data="ps:devlimit:1:10">10 ГБ</tg-button><tg-button type="callback_data" data="ps:devlimit:1:50">50 ГБ</tg-button><tg-button type="callback_data" data="ps:devlimit:1:100">100 ГБ</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="ps:devlimit:1:0">∞ Без лимита</tg-button><tg-button type="callback_data" data="ps:devlimit:1:-1">✏️ Другое</tg-button></tg-button-row>
@@ -780,7 +780,7 @@
 ### cl.dev.limit.capped — ✏️ Лимит — пресеты не выше лимита профиля
 > press d:edit_traffic:1
 = edit #1
-══ над слоем: Главная › Устройства › Телефон
+══ над слоем: Устройства › Телефон
 <p>📊 <b>Лимит трафика</b> · сейчас как у профиля, не больше 50 ГБ</p>
 <tg-button-row><tg-button type="callback_data" data="ps:devlimit:1:10">10 ГБ</tg-button><tg-button type="callback_data" data="ps:devlimit:1:50">50 ГБ</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="ps:devlimit:1:0">∞ Как у профиля</tg-button><tg-button type="callback_data" data="ps:devlimit:1:-1">✏️ Другое</tg-button></tg-button-row>
@@ -790,7 +790,7 @@
 ### cl.dev.limit.preset — ✏️ Лимит — пресет, итог на карточке
 > press ps:devlimit:1:10
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>🔴 <b>Телефон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 из 10 ГБ (лимит устройства) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -808,7 +808,7 @@
 ### cl.dev.limit.other — ✏️ Лимит — своё число: приглашение
 > press ps:devlimit:1:-1
 = edit #1
-══ над слоем: Главная › Устройства › Телефон
+══ над слоем: Устройства › Телефон
 <p>✏️ <b>Лимит трафика</b> · не больше 50 ГБ (лимит профиля)</p>
 <p>Пришли число ГБ; 0 — как у профиля</p>
 <tg-button-row><tg-button type="callback_data" data="x:dev:1">✖️ Отмена</tg-button></tg-button-row>
@@ -818,7 +818,7 @@
 > text «много»
 - delete #2
 = edit #1
-══ над слоем: Главная › Устройства › Телефон
+══ над слоем: Устройства › Телефон
 <p>⚠️ Нужно целое число ГБ</p>
 <p>✏️ <b>Лимит трафика</b> · не больше 50 ГБ (лимит профиля)</p>
 <p>Пришли число ГБ; 0 — как у профиля</p>
@@ -828,7 +828,7 @@
 > text «100»
 - delete #2
 = edit #1
-══ над слоем: Главная › Устройства › Телефон
+══ над слоем: Устройства › Телефон
 <p>⚠️ Не больше 50 ГБ — лимита профиля</p>
 <p>✏️ <b>Лимит трафика</b> · не больше 50 ГБ (лимит профиля)</p>
 <p>Пришли число ГБ; 0 — как у профиля</p>
@@ -838,7 +838,7 @@
 > text «15»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>🔴 <b>Телефон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right"><mark>0 из 15 ГБ (лимит устройства) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></mark></td></tr>
@@ -851,7 +851,7 @@
 ### cl.dev.transfer — 🔀 Передать — вопрос
 > press d:transfer:1
 = edit #1
-══ над слоем: Главная › Устройства › Телефон
+══ над слоем: Устройства › Телефон
 <blockquote>🔀 <b>Передать устройство «Телефон» другу?</b><br>Друг получит приглашение и подключит это устройство у себя; у тебя VPN по нему работать перестанет — заведи себе новое<br>Устройство останется в твоём лимите</blockquote>
 <tg-button-row><tg-button type="callback_data" data="d:transfer_yes:1">🔀 Передать</tg-button><tg-button type="callback_data" data="x:dev:1">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -859,7 +859,7 @@
 ### cl.dev.transfer.yes — 🔀 Передать — приглашение и завершитель
 > press d:transfer_yes:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>⏳ <b>Телефон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -924,7 +924,7 @@ https://t.me/test_bot?start=FTEST0000006
 ### cl.add.from_devices — ➕ Устройство из списка
 > press d:add:1
 = edit #1
-══ над слоем: Главная › Устройства · 1 из 3
+══ над слоем: Устройства · 1 из 3
 <p>➕ <b>Новое устройство</b> · 1 из 3</p>
 <p>Как назвать? Например: «iPhone»</p>
 <tg-button-row><tg-button type="callback_data" data="d:add_friend:0">👤 Это для друга</tg-button></tg-button-row>
@@ -982,7 +982,7 @@ https://t.me/test_bot?start=FTEST0000006
 > press x:devices:0
 ~ (пустой ответ)
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 1 из 3</p>
+<p><b>Устройства</b> · 1 из 3</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
 </table>
@@ -1104,7 +1104,7 @@ https://t.me/test_bot?start=FTEST0000002
 ### cl.dev.transfer.blocked — 🔀 Передать заблокированное мной — подтверждение: разблокируется, когда примет
 > press d:transfer:1
 = edit #1
-══ над слоем: Главная › Устройства › Телефон
+══ над слоем: Устройства › Телефон
 <blockquote>🔀 <b>Передать устройство «Телефон» другу?</b><br>Друг получит приглашение и подключит это устройство у себя; у тебя VPN по нему работать перестанет — заведи себе новое<br>Устройство останется в твоём лимите<br>🔓 Сейчас устройство заблокировано тобой — разблокируется, когда друг примет приглашение</blockquote>
 <tg-button-row><tg-button type="callback_data" data="d:transfer_yes:1">🔀 Передать</tg-button><tg-button type="callback_data" data="x:dev:1">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -1112,7 +1112,7 @@ https://t.me/test_bot?start=FTEST0000002
 ### cl.dev.own.blocked.pending — карточка своего: заблокировано мной, приглашение ждёт активации
 > press d:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>⛔ <b>Телефон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -1139,7 +1139,7 @@ https://t.me/test_bot?start=FTEST0000002
 > админ: text Планшет
 - delete #1 → чат админ
 = edit #2 → чат админ
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1166,7 +1166,7 @@ https://t.me/test_bot?start=FTEST0000002
 ### cl.devices.links — 📱 Устройства: на связи, было, не подключалось
 > press m:devices
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 3 из 3</p>
+<p><b>Устройства</b> · 3 из 3</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:1">🟢 Телефон</tg-button></td><td align="right">в сети</td></tr>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:2">🔴 Ноутбук</tg-button></td><td align="right">был в сети <tg-time unix="1789448400" format="r">15.09 10:00</tg-time></td></tr>
@@ -1179,7 +1179,7 @@ https://t.me/test_bot?start=FTEST0000002
 ### cl.devices.empty — 📱 Устройства: ни одного
 > press m:devices
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Устройства</b> · 0 из 3</p>
+<p><b>Устройства</b> · 0 из 3</p>
 <p>Устройств пока нет</p>
 <tg-button-row><tg-button type="callback_data" style="primary" data="d:add:1">➕ Устройство</tg-button></tg-button-row>
   [🏠 | m:main] [💳 Подписка | m:info] [•📱 | m:here]
@@ -1188,7 +1188,7 @@ https://t.me/test_bot?start=FTEST0000002
 ### cl.dev.own.rf_off — карточка своего: доступ через шлюзы выключен
 > press d:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>🔴 <b>Телефон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -1203,7 +1203,7 @@ https://t.me/test_bot?start=FTEST0000002
 ### cl.dev.own.rf_switch — доступ через шлюзы — «выключить»
 > press d:rf_off:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>🔴 <b>Телефон</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>
@@ -1218,7 +1218,7 @@ https://t.me/test_bot?start=FTEST0000002
 ### cl.dev.own.online — карточка своего: в сети
 > press d:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:devices">Устройства</tg-button> › <b>Телефон</b></p>
 <p>🟢 <b>Телефон</b> в сети</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит) · <tg-button type="callback_data" style="link" data="d:edit_traffic:1">лимит</tg-button></td></tr>

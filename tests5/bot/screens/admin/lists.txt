@@ -99,7 +99,7 @@
 ### adm.cl.devices — устройства профиля
 > press c:devices:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Устройства</b> · 9</p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Устройства</b> · 9</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:3">🟢 Телефон</tg-button></td><td align="right">в сети</td></tr>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:4">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
@@ -143,7 +143,7 @@
 ### adm.cl.devices.unlimited — устройства профиля без лимита — просто число
 > press c:devices:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Устройства</b> · 9</p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Устройства</b> · 9</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:3">⏸️ Телефон</tg-button></td><td align="right">в сети</td></tr>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:4">⏸️ Ноутбук</tg-button></td><td align="right">не подключался</td></tr>
@@ -211,7 +211,7 @@
 ### adm.cl.gen_for — старая «Выдать конфиг» профиля — карточка с устройствами
 > press c:gen_for:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -243,7 +243,7 @@
 ### adm.online — онлайн
 > press m:online
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">• 🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">🟡 1</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="m:devices">🟢 Администратор</tg-button></td><td align="right">📱 2 из ∞</td><td align="right">2,2 ГБ из ∞</td></tr>
@@ -263,7 +263,7 @@
 ### adm.online.empty — онлайн, никого
 > press m:online
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">• 🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">🟡 1</tg-button></tg-button-row>
 <p>Сейчас никто не подключён</p>
 <tg-button-row><tg-button type="callback_data" data="m:add_client_online">➕ Профиль</tg-button></tg-button-row>
@@ -275,7 +275,7 @@
 > /start online
 - delete #1
 + send #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">• 🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">🟡 1</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="m:devices">🟢 Администратор</tg-button></td><td align="right">📱 2 из ∞</td><td align="right">2,2 ГБ из ∞</td></tr>
@@ -576,7 +576,7 @@
 ### adm.paged.online.1 — онлайн, одно устройство — без «стр.» и листания
 > press m:online
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 1</tg-button><tg-button type="callback_data" data="m:online">• 🟢 1</tg-button><tg-button type="callback_data" data="m:expiring">🟡 0</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:3">🟢 Профиль 00</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
@@ -594,7 +594,7 @@
 ### adm.paged.online.25 — онлайн, 25 — стр. 1 из 3
 > press m:online
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 1 из 3</p>
+<p><b>Профили</b> · стр. 1 из 3</p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 25</tg-button><tg-button type="callback_data" data="m:online">• 🟢 25</tg-button><tg-button type="callback_data" data="m:expiring">🟡 0</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:3">🟢 Профиль 00</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
@@ -629,7 +629,7 @@
 ### adm.paged.online.61 — онлайн, 61 — стр. 1 из 7
 > press m:online
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 1 из 7</p>
+<p><b>Профили</b> · стр. 1 из 7</p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 61</tg-button><tg-button type="callback_data" data="m:online">• 🟢 61</tg-button><tg-button type="callback_data" data="m:expiring">🟡 0</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:3">🟢 Профиль 00</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
@@ -664,7 +664,7 @@
 ### adm.paged.online.61.p2 — листание вперёд — стр. 2 из 7
 > press pg|online|0|1|m:online
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 2 из 7</p>
+<p><b>Профили</b> · стр. 2 из 7</p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 61</tg-button><tg-button type="callback_data" data="m:online">• 🟢 61</tg-button><tg-button type="callback_data" data="m:expiring">🟡 0</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:13">🟢 Профиль 10</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
@@ -700,7 +700,7 @@
 ### adm.paged.online.61.p3 — листание — стр. 3 из 7
 > press pg|online|0|2|m:online
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 3 из 7</p>
+<p><b>Профили</b> · стр. 3 из 7</p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 61</tg-button><tg-button type="callback_data" data="m:online">• 🟢 61</tg-button><tg-button type="callback_data" data="m:expiring">🟡 0</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:23">🟢 Профиль 20</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
@@ -737,7 +737,7 @@
 > /start online
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 2 из 7</p>
+<p><b>Профили</b> · стр. 2 из 7</p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 61</tg-button><tg-button type="callback_data" data="m:online">• 🟢 61</tg-button><tg-button type="callback_data" data="m:expiring">🟡 0</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:13">🟢 Профиль 10</tg-button></td><td align="right">📱 1 из 3</td><td align="right">0 ГБ из ∞</td></tr>
@@ -914,7 +914,7 @@
 > /start traffic-3
 - delete #1
 + send #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Ксюша</b> · стр. 1 из 3</p>
+<p>… › <tg-button type="callback_data" style="link" data="m:traffic">Трафик</tg-button> › <b>Ксюша</b> · стр. 1 из 3</p>
 <table compact striped>
 <tr><td>👤 Профиль</td><td align="right"><tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button></td></tr>
 <tr><td>📊 Всего</td><td align="right">32,75 ГБ</td></tr>
@@ -938,7 +938,7 @@
 > /start traffic-3
 - delete #3
 = edit #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Ксюша</b> · стр. 1 из 7</p>
+<p>… › <tg-button type="callback_data" style="link" data="m:traffic">Трафик</tg-button> › <b>Ксюша</b> · стр. 1 из 7</p>
 <table compact striped>
 <tr><td>👤 Профиль</td><td align="right"><tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button></td></tr>
 <tr><td>📊 Всего</td><td align="right">189,71 ГБ</td></tr>
@@ -961,7 +961,7 @@
 ### adm.paged.trdev.61.p2 — листание вперёд — стр. 2 из 7, профиль в пути
 > press pg|traffic_dev|3|1|c:traffic:3
 = edit #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Ксюша</b> · стр. 2 из 7</p>
+<p>… › <tg-button type="callback_data" style="link" data="m:traffic">Трафик</tg-button> › <b>Ксюша</b> · стр. 2 из 7</p>
 <table compact striped>
 <tr><td>👤 Профиль</td><td align="right"><tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button></td></tr>
 <tr><td>📊 Всего</td><td align="right">189,71 ГБ</td></tr>
@@ -1025,7 +1025,7 @@
 > /start migration-3
 - delete #1
 = edit #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Ксюша</b> · стр. 1 из 7</p>
+<p>… › <tg-button type="callback_data" style="link" data="m:migration">Переезд</tg-button> › <b>Ксюша</b> · стр. 1 из 7</p>
 <table compact striped>
 <tr><td>👤 Профиль</td><td align="right"><tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button></td></tr>
 </table>
@@ -1068,7 +1068,7 @@
 ### adm.paged.migcl.61.p2 — листание вперёд — стр. 2 из 7, счёт профиля в шапке
 > press pg|migration_cl|3|1|c:mig:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Ксюша</b> · стр. 2 из 7</p>
+<p>… › <tg-button type="callback_data" style="link" data="m:migration">Переезд</tg-button> › <b>Ксюша</b> · стр. 2 из 7</p>
 <table compact striped>
 <tr><td>👤 Профиль</td><td align="right"><tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button></td></tr>
 </table>
@@ -1106,7 +1106,7 @@
 > /start migration-2
 - delete #1
 + send #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Администратор</b> · 0 из 2</p>
+<p>… › <tg-button type="callback_data" style="link" data="m:migration">Переезд</tg-button> › <b>Администратор</b> · 0 из 2</p>
 <table compact striped>
 <tr><td>👤 Профиль</td><td align="right"><tg-button type="callback_data" style="link" data="m:devices">Администратор</tg-button></td></tr>
 </table>
@@ -1119,7 +1119,7 @@
 ### adm.online.gw — онлайн: шлюз на связи — в блоке устройств, в счёт не входит
 > press m:online
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">• 🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">🟡 1</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="m:devices">🟢 Администратор</tg-button></td><td align="right">📱 3 из ∞</td><td align="right">2,2 ГБ из ∞</td></tr>
@@ -1169,7 +1169,7 @@
 > /start traffic-2
 - delete #1
 + send #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Администрат…</b> · сентябрь</p>
+<p>… › <tg-button type="callback_data" style="link" data="m:traffic">Трафик</tg-button> › <b>Администратор</b> · сентябрь</p>
 <table compact striped>
 <tr><td>👤 Профиль</td><td align="right"><tg-button type="callback_data" style="link" data="m:devices">Администратор</tg-button></td></tr>
 <tr><td>📊 Всего</td><td align="right">2,2 ГБ</td></tr>
@@ -1182,7 +1182,7 @@
 ### adm.paged.pending.61 — не переехали 61 — стр. 1 из 8, пояснение под списком
 > press set:mig:do:pending:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Ещё не переехали</b> · 1/8</p>
+<p>… › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Ещё не переехали</b> · 1/8</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:62">Тел 00</tg-button></td><td align="right">Профиль 00</td></tr>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:63">Тел 01</tg-button></td><td align="right">Профиль 01</td></tr>
@@ -1201,7 +1201,7 @@
 ### adm.paged.pending.61.p3 — последняя страница, 8 из 8 — пояснение то же
 > press pg|mig_pending|0|7|set:mig:do:pending:p
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Ещё не переехали</b> · 8/8</p>
+<p>… › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Ещё не переехали</b> · 8/8</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:118">Тел 56</tg-button></td><td align="right">Профиль 56</td></tr>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:119">Тел 57</tg-button></td><td align="right">Профиль 57</td></tr>
@@ -1218,7 +1218,7 @@
 ### adm.paged.orphans.61 — успели переехать 61 — стр. 1 из 8
 > press set:mig:do:orphans:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Успели переехать</b> · 1/8</p>
+<p>… › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Успели переехать</b> · 1/8</p>
 <table compact striped>
 <tr><td>Тел 00</td><td align="right">Профиль 00</td></tr>
 <tr><td>Тел 01</td><td align="right">Профиль 01</td></tr>
@@ -1237,7 +1237,7 @@
 ### adm.paged.orphans.61.p2 — листание вперёд — стр. 2 из 8
 > press pg|mig_orphans|0|1|set:mig:do:orphans:p
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Успели переехать</b> · 2/8</p>
+<p>… › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Успели переехать</b> · 2/8</p>
 <table compact striped>
 <tr><td>Тел 08</td><td align="right">Профиль 08</td></tr>
 <tr><td>Тел 09</td><td align="right">Профиль 09</td></tr>

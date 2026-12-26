@@ -30,9 +30,7 @@ from awgbot.agent.updates.model import Installed, UpdatesState
 from awgbot.bot import errors, reads, screens
 from awgbot.bot.agent import Link
 from awgbot.bot.handlers.admin.settings import common
-from awgbot.bot.keyboards.bar import steps
 from awgbot.bot.keyboards.settings import terms as kb
-from awgbot.bot.middleware import ADMIN
 from awgbot.bot.settings import section, values
 from awgbot.proto.errors import RemoteError
 from awgbot.render.panel import admin as panel_words
@@ -110,7 +108,7 @@ def _rows(s: Seen, gateways: bool) -> list[tuple[str, str]]:
 
 def _parts(s: Seen, gateways: bool) -> screens.Parts:
     version = "" if s.installed is None else str(s.installed.version)
-    return words.page(steps(ADMIN), version, _rows(s, gateways)), common.under(gateways, at_root=True)
+    return words.page(version, _rows(s, gateways)), common.under(gateways, at_root=True)
 
 
 section.declare(section.Section(kb.ROOT, kb.kind(kb.ROOT), _seen, _parts))

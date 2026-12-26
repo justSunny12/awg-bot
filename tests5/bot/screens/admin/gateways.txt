@@ -1,7 +1,7 @@
 ### adm.rt.params.cycle — окно: слой выбора — все значения настройки
 > press set:rt_params:pick:app.routing.failover.window_samples:
 = edit #1
-══ над слоем: Главная › … › Параметры РФ-доступа
+══ над слоем: Шлюзы › Параметры РФ-доступа
 <p><b>🪟 Окно</b> · сейчас 10</p>
 <p>По скольким последним проверкам судить</p>
 <tg-button-row><tg-button type="callback_data" data="set:rt_params:pick:app.routing.failover.window_samples:5">5</tg-button><tg-button type="callback_data" data="set:rt_params:pick:app.routing.failover.window_samples:10">10</tg-button><tg-button type="callback_data" data="set:rt_params:pick:app.routing.failover.window_samples:20">20</tg-button></tg-button-row>
@@ -11,7 +11,7 @@
 ### adm.rt.params.lists — списки обновлены из двух источников — строка «Списки» с числом и временем
 > press set:rt_params:do:lists:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Параметры РФ-доступа</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Параметры РФ-доступа</b></p>
 <table compact striped>
 <tr><td>Такт проверки</td><td align="right">30 с · <tg-button type="callback_data" style="link" data="set:rt_params:pick:app.routing.probe_seconds:">изменить</tg-button></td></tr>
 <tr><td>Окно</td><td align="right">10 проверок · <tg-button type="callback_data" style="link" data="set:rt_params:pick:app.routing.failover.window_samples:">изменить</tg-button></td></tr>
@@ -27,7 +27,7 @@
 ### adm.rt.params.cycle.window — окно выбрано — порог пересчитан агентом от окна
 > press set:rt_params:pick:app.routing.failover.window_samples:20
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Параметры РФ-доступа</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Параметры РФ-доступа</b></p>
 <table compact striped>
 <tr><td>Такт проверки</td><td align="right">30 с · <tg-button type="callback_data" style="link" data="set:rt_params:pick:app.routing.probe_seconds:">изменить</tg-button></td></tr>
 <tr><td>Окно</td><td align="right">20 проверок · <tg-button type="callback_data" style="link" data="set:rt_params:pick:app.routing.failover.window_samples:">изменить</tg-button></td></tr>
@@ -43,7 +43,7 @@
 ### adm.rt.params — параметры: списки ещё не обновлялись
 > press set:rt_params:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Параметры РФ-доступа</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Параметры РФ-доступа</b></p>
 <table compact striped>
 <tr><td>Такт проверки</td><td align="right">30 с · <tg-button type="callback_data" style="link" data="set:rt_params:pick:app.routing.probe_seconds:">изменить</tg-button></td></tr>
 <tr><td>Окно</td><td align="right">10 проверок · <tg-button type="callback_data" style="link" data="set:rt_params:pick:app.routing.failover.window_samples:">изменить</tg-button></td></tr>
@@ -59,7 +59,7 @@
 ### adm.rt.disable — выключить РФ-доступ для всех? — вопрос слоем
 > press set:rt_params:do:off:
 = edit #1
-══ над слоем: Главная › … › Параметры РФ-доступа
+══ над слоем: Шлюзы › Параметры РФ-доступа
 <p>☑️ <b>Выключить РФ-доступ для всех?</b></p>
 <p>Российские сервисы снова будут ругаться на VPN; разрешения и списки сохранятся</p>
 <tg-button-row><tg-button type="callback_data" style="danger" data="set:rt_params:do:off!:">☑️ Выключить</tg-button><tg-button type="callback_data" data="x:set_rt_params:0">Отмена</tg-button></tg-button-row>
@@ -68,7 +68,7 @@
 ### adm.rt.params.off — параметры при выключенном РФ-доступе — одна строка
 > press set:rt_params:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Параметры РФ-доступа</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Параметры РФ-доступа</b></p>
 <p>РФ-доступ выключен — менять нечего, пока он не включён</p>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
@@ -76,7 +76,7 @@
 ### adm.rt.disable.yes — РФ-доступ выключен
 > press set:rt_params:do:off!:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
 <tg-button-row><tg-button type="callback_data" data="set:rt:toggle:app.routing.enabled:on">✅ Включить</tg-button></tg-button-row>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
@@ -85,7 +85,7 @@
 ### adm.gw.lan_nets — локальные подсети: приглашение
 > press gws:lan_nets:1:
 = edit #1
-══ над слоем: Главная › Шлюзы › NASPi › Настройки
+══ над слоем: Шлюзы › NASPi › Настройки
 <p>🗺 <b>Подсети</b> · сейчас не заданы</p>
 <p>Пришли все подсети через пробел, например <code>192.168.1.0/24</code> — список заменится целиком; «-» — убрать все</p>
 <blockquote expandable>Из туннеля сеть открывается по своим адресам в туннеле: два последних октета — те же, что в реальных. Доступ — только твоим устройствам.<br>Если сеть, где сейчас твоё устройство, сама в <code>10.240.0.0/12</code>, эти адреса из неё не откроются</blockquote>
@@ -95,7 +95,7 @@
 ### adm.gw.label — подпись: приглашение
 > press gws:label:1:
 = edit #1
-══ над слоем: Главная › Шлюзы › NASPi › Настройки
+══ над слоем: Шлюзы › NASPi › Настройки
 <p>✏️ <b>Подпись NASPi</b> · сейчас не задана</p>
 <p>Где стоит шлюз, одним-двумя словами: «дача», «офис». До 20 символов; «-» — убрать</p>
 <tg-button-row><tg-button type="callback_data" data="x:gw_setup:1">✖️ Отмена</tg-button></tg-button-row>
@@ -105,7 +105,7 @@
 > text «192.168.1.0/24 мусор»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
 <table compact striped>
 <tr><td>Имя</td><td align="right">NASPi · <tg-button type="callback_data" style="link" data="gws:name:1:">изменить</tg-button></td></tr>
 <tr><td>Подпись</td><td align="right">не задана · <tg-button type="callback_data" style="link" data="gws:label:1:">изменить</tg-button></td></tr>
@@ -124,7 +124,7 @@
 ### adm.gw.name — имя устройства слота: приглашение
 > press gws:name:1:
 = edit #1
-══ над слоем: Главная › Шлюзы › NASPi › Настройки
+══ над слоем: Шлюзы › NASPi › Настройки
 <p>✏️ <b>Имя шлюза</b> · сейчас «NASPi»</p>
 <p>Пришли новое имя</p>
 <tg-button-row><tg-button type="callback_data" data="x:gw_setup:1">✖️ Отмена</tg-button></tg-button-row>
@@ -133,7 +133,7 @@
 ### adm.gw.edit — «✏️ Изменить» слота
 > press gws:edit:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
 <table compact striped>
 <tr><td>Имя</td><td align="right">NASPi · <tg-button type="callback_data" style="link" data="gws:name:1:">изменить</tg-button></td></tr>
 <tr><td>Подпись</td><td align="right">не задана · <tg-button type="callback_data" style="link" data="gws:label:1:">изменить</tg-button></td></tr>
@@ -148,7 +148,7 @@
 > text «—»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
 <table compact striped>
 <tr><td>Имя</td><td align="right">NASPi · <tg-button type="callback_data" style="link" data="gws:name:1:">изменить</tg-button></td></tr>
 <tr><td>Подпись</td><td align="right"><mark>не задана · <tg-button type="callback_data" style="link" data="gws:label:1:">изменить</tg-button></mark></td></tr>
@@ -162,7 +162,7 @@
 > text «192.168.0.0/22 10.0.2.0/24 10.241.0.0/24 172.16.0.0/15»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
 <table compact striped>
 <tr><td>Имя</td><td align="right">NASPi · <tg-button type="callback_data" style="link" data="gws:name:1:">изменить</tg-button></td></tr>
 <tr><td>Подпись</td><td align="right">не задана · <tg-button type="callback_data" style="link" data="gws:label:1:">изменить</tg-button></td></tr>
@@ -182,7 +182,7 @@
 > /start list-snap-snapkey001
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Список</b> · стр. 1 из 3</p>
+<p>… › <tg-button type="callback_data" style="link" data="gws:edit:1:">Настройки</tg-button> › <b>Список</b> · стр. 1 из 3</p>
 <p>Подсети: <b>не принято</b> · 10 · от 15.09 11:50</p>
 <table compact striped>
 <tr><td><code>10.241.0.0/24</code></td><td align="right">в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть</td></tr>
@@ -197,7 +197,7 @@
 > text «192.168.1.0/24»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
 <table compact striped>
 <tr><td>Имя</td><td align="right">NASPi · <tg-button type="callback_data" style="link" data="gws:name:1:">изменить</tg-button></td></tr>
 <tr><td>Подпись</td><td align="right">не задана · <tg-button type="callback_data" style="link" data="gws:label:1:">изменить</tg-button></td></tr>
@@ -211,7 +211,7 @@
 > text «дача»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
 <table compact striped>
 <tr><td>Имя</td><td align="right">NASPi · <tg-button type="callback_data" style="link" data="gws:name:1:">изменить</tg-button></td></tr>
 <tr><td>Подпись</td><td align="right"><mark>дача · <tg-button type="callback_data" style="link" data="gws:label:1:">изменить</tg-button></mark></td></tr>
@@ -225,7 +225,7 @@
 > text «NAS»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NAS</tg-button> › <b>Настройки</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NAS</tg-button> › <b>Настройки</b></p>
 <table compact striped>
 <tr><td>Имя</td><td align="right"><mark>NAS · <tg-button type="callback_data" style="link" data="gws:name:1:">изменить</tg-button></mark></td></tr>
 <tr><td>Подпись</td><td align="right">не задана · <tg-button type="callback_data" style="link" data="gws:label:1:">изменить</tg-button></td></tr>
@@ -239,7 +239,7 @@
 > text «192.168.1.0/24 10.241.0.0/24 10.241.1.0/24 10.241.2.0/24 10.241.3.0/24 10.241.4.0/24 10.241.5.0/24 10.241.6.0/24 10.241.7.0/24 10.241.8.0/24 10.241.9.0/24»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
 <table compact striped>
 <tr><td>Имя</td><td align="right">NASPi · <tg-button type="callback_data" style="link" data="gws:name:1:">изменить</tg-button></td></tr>
 <tr><td>Подпись</td><td align="right">не задана · <tg-button type="callback_data" style="link" data="gws:label:1:">изменить</tg-button></td></tr>
@@ -258,7 +258,7 @@
 ### adm.gw.lan_nets.pairs — подсети: приглашение при VPN за шлюзом — «-» не предлагается
 > press gws:lan_nets:1:
 = edit #1
-══ над слоем: Главная › Шлюзы › NASPi › Настройки
+══ над слоем: Шлюзы › NASPi › Настройки
 <p>🗺 <b>Подсети</b> · сейчас <code>192.168.1.0/24</code></p>
 <p>Пришли все подсети через пробел, например <code>192.168.1.0/24</code> — список заменится целиком<br>VPN за шлюзом работает для первой подсети в списке</p>
 <blockquote expandable>Из туннеля сеть открывается по своим адресам в туннеле: два последних октета — те же, что в реальных. Доступ — только твоим устройствам.<br>Если сеть, где сейчас твоё устройство, сама в <code>10.240.0.0/12</code>, эти адреса из неё не откроются</blockquote>
@@ -268,7 +268,7 @@
 ### adm.snap.lan.back — «⬅️ Назад» снимка — настройки шлюза
 > press gws:edit:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
 <table compact striped>
 <tr><td>Имя</td><td align="right">NASPi · <tg-button type="callback_data" style="link" data="gws:name:1:">изменить</tg-button></td></tr>
 <tr><td>Подпись</td><td align="right">не задана · <tg-button type="callback_data" style="link" data="gws:label:1:">изменить</tg-button></td></tr>
@@ -282,7 +282,7 @@
 ### adm.gw.edit.two — настройки второго шлюза — подпись задана
 > press gws:edit:2:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:2:">Pi4</tg-button> › <b>Настройки</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:2:">Pi4</tg-button> › <b>Настройки</b></p>
 <table compact striped>
 <tr><td>Имя</td><td align="right">Pi4 · <tg-button type="callback_data" style="link" data="gws:name:2:">изменить</tg-button></td></tr>
 <tr><td>Подпись</td><td align="right">не задана · <tg-button type="callback_data" style="link" data="gws:label:2:">изменить</tg-button></td></tr>
@@ -297,7 +297,7 @@
 > text «дача 2»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <p>Резерва нет: упадёт Pi4 — российские сервисы станут открываться с зарубежного адреса</p>
 <table compact striped>
@@ -317,7 +317,7 @@
 ### adm.gw.remove_yes.last — последний шлюз снят — РФ-доступ выключен до назначения
 > press gws:remove_yes:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">🛰 Подключить шлюз</tg-button></tg-button-row>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
@@ -327,7 +327,7 @@
 > text «192.168.1.0/24 10.241.0.0/24 10.241.1.0/24 10.241.2.0/24 10.241.3.0/24 10.241.4.0/24 10.241.5.0/24 10.241.6.0/24 10.241.7.0/24 10.241.8.0/24 10.241.9.0/24»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
 <table compact striped>
 <tr><td>Имя</td><td align="right">NASPi · <tg-button type="callback_data" style="link" data="gws:name:1:">изменить</tg-button></td></tr>
 <tr><td>Подпись</td><td align="right">не задана · <tg-button type="callback_data" style="link" data="gws:label:1:">изменить</tg-button></td></tr>
@@ -346,7 +346,7 @@
 ### adm.gw.remove_ask — снять единственный шлюз?
 > press gws:remove_ask:1:
 = edit #1
-══ над слоем: Главная › Шлюзы › NASPi › Настройки
+══ над слоем: Шлюзы › NASPi › Настройки
 <p>➖ <b>Снять NASPi с роли шлюза?</b></p>
 <p>РФ-доступ выключится: чтобы вернуть, включи его и подключи новый шлюз. Линк снимется, NASPi станет обычным устройством</p>
 <tg-button-row><tg-button type="callback_data" style="danger" data="gws:remove_yes:1:">➖ Снять</tg-button><tg-button type="callback_data" data="x:gw_setup:1">Отмена</tg-button></tg-button-row>
@@ -356,7 +356,7 @@
 > /start list-snap-snapkey001-n
 - delete #2
 + send #3
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Список</b> · стр. 1 из 3</p>
+<p>… › <tg-button type="callback_data" style="link" data="gws:edit:1:">Настройки</tg-button> › <b>Список</b> · стр. 1 из 3</p>
 <p>Подсети: <b>не принято</b> · 10 · от 15.09 11:50</p>
 <table compact striped>
 <tr><td><code>10.241.0.0/24</code></td><td align="right">в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть</td></tr>
@@ -371,7 +371,7 @@
 ### adm.gw.remove_yes — резервный снят
 > press gws:remove_yes:2:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <p>Резерва нет: упадёт NASPi — российские сервисы станут открываться с зарубежного адреса</p>
 <table compact striped>
@@ -390,7 +390,7 @@
 ### adm.gw.remove_ask.active — снять активный при живом резерве?
 > press gws:remove_ask:1:
 = edit #1
-══ над слоем: Главная › Шлюзы › NASPi › Настройки
+══ над слоем: Шлюзы › NASPi › Настройки
 <p>➖ <b>Снять NASPi с роли шлюза?</b></p>
 <p>Трафик сразу перейдёт на Pi4 — российские сервисы начнут открываться с адреса его сети, приложения могут попросить войти заново. Линк снимется, NASPi станет обычным устройством</p>
 <tg-button-row><tg-button type="callback_data" style="danger" data="gws:remove_yes:1:">➖ Снять</tg-button><tg-button type="callback_data" data="x:gw_setup:1">Отмена</tg-button></tg-button-row>
@@ -399,7 +399,7 @@
 ### adm.gw.remove_ask.standby — снять резервный?
 > press gws:remove_ask:2:
 = edit #1
-══ над слоем: Главная › Шлюзы › Pi4 › Настройки
+══ над слоем: Шлюзы › Pi4 › Настройки
 <p>➖ <b>Снять Pi4 с резерва?</b></p>
 <p>Резерва не останется: упадёт NASPi — российские сервисы станут открываться с зарубежного адреса. Линк снимется, Pi4 станет обычным устройством</p>
 <tg-button-row><tg-button type="callback_data" style="danger" data="gws:remove_yes:2:">➖ Снять</tg-button><tg-button type="callback_data" data="x:gw_setup:2">Отмена</tg-button></tg-button-row>
@@ -408,7 +408,7 @@
 ### adm.gw.ssh.offline — SSH-доступ шлюза: шлюз не на связи — одна строка, без кнопок
 > press gws:ssh:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>SSH-доступ</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>SSH-доступ</b></p>
 <p>⚠️ Нет связи со шлюзом</p>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
@@ -416,7 +416,7 @@
 ### adm.gw.ssh.omv — SSH-доступ шлюза: sshd_config ведёт OMV — порт меняют там
 > press gws:ssh:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>SSH-доступ</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>SSH-доступ</b></p>
 <table compact striped>
 <tr><td>Порт</td><td align="right">22 · ведёт OMV</td></tr>
 <tr><td>Из туннеля</td><td align="right">открыт: твои устройства (1) и сервер AWG</td></tr>
@@ -433,7 +433,7 @@
 ### adm.gw.ssh.on — SSH-доступ шлюза: фильтр включён — только адреса списка
 > press gws:ssh:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>SSH-доступ</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>SSH-доступ</b></p>
 <table compact striped>
 <tr><td>Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="gws:port:1:">изменить</tg-button></td></tr>
 <tr><td>Из туннеля</td><td align="right">открыт: твои устройства (1) и сервер AWG</td></tr>
@@ -453,7 +453,7 @@
 ### adm.gw.ssh.add — SSH-доступ шлюза: адреса — приглашение
 > press gws:address:1:
 = edit #1
-══ над слоем: Главная › Шлюзы › Шлюз › SSH-доступ
+══ над слоем: Шлюзы › Шлюз › SSH-доступ
 <p>➕ <b>Адреса для SSH-доступа</b></p>
 <p>Пришли IP, подсеть или доменное имя через пробел, запятую или с новой строки. IPv6 не подойдёт — список принимает только IPv4; адрес по имени буду обновлять сам</p>
 <tg-button-row><tg-button type="callback_data" data="x:gw_ssh:1">✖️ Отмена</tg-button></tg-button-row>
@@ -462,7 +462,7 @@
 ### adm.gw.ssh — SSH-доступ шлюза: фильтр выключен — снаружи открыт всем
 > press gws:ssh:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>SSH-доступ</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>SSH-доступ</b></p>
 <table compact striped>
 <tr><td>Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="gws:port:1:">изменить</tg-button></td></tr>
 <tr><td>Из туннеля</td><td align="right">открыт: твои устройства (1) и сервер AWG</td></tr>
@@ -479,7 +479,7 @@
 > text «мусор»
 - delete #2
 = edit #1
-══ над слоем: Главная › Шлюзы › Шлюз › SSH-доступ
+══ над слоем: Шлюзы › Шлюз › SSH-доступ
 <p>⚠️ «мусор» — не адрес, не подсеть и не имя</p>
 <p>➕ <b>Адреса для SSH-доступа</b></p>
 <p>Пришли IP, подсеть или доменное имя через пробел, запятую или с новой строки. IPv6 не подойдёт — список принимает только IPv4; адрес по имени буду обновлять сам</p>
@@ -488,7 +488,7 @@
 ### adm.gw.ssh.port — SSH-доступ шлюза: порт — приглашение
 > press gws:port:1:
 = edit #1
-══ над слоем: Главная › Шлюзы › Шлюз › SSH-доступ
+══ над слоем: Шлюзы › Шлюз › SSH-доступ
 <p>🅿️ <b>Порт SSH</b> · сейчас <code>22</code></p>
 <p>Пришли номер порта 1–65535. Текущие сеансы не рвутся — потом проверь вход новым подключением</p>
 <p>Проброс на роутере, если он есть, поправь сам: снаружи любой порт → шлюз, новый порт</p>
@@ -528,7 +528,7 @@
 ### adm.gw.card.missing — слота нет
 > press gws:card:9:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ не развёрнут</p>
 <p>«🚀 Развернуть» поставит на сервер AWG dnsmasq, перехват DNS пользователей, NAT, маршруты и линк до будущего шлюза — займёт до минуты. Шлюз подключишь следующим шагом.</p>
 <tg-button-row><tg-button type="callback_data" data="set:rt:do:provision:">🚀 Развернуть</tg-button></tg-button-row>
@@ -656,7 +656,7 @@
 ### adm.gw.card — карточка слота
 > press gws:card:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
 <p>🟢 несёт трафик</p>
 <table compact striped>
 <tr><td>📡 Линк</td><td align="right"><code>awglink:443</code> · хендшейк 2 мин</td></tr>
@@ -683,7 +683,7 @@
 ### adm.gw.card.lan — карточка: VPN за шлюзом включён — «🛜 Настройка роутера»
 > press gws:card:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
 <p>🟢 несёт трафик</p>
 <table compact striped>
 <tr><td>📡 Линк</td><td align="right"><code>awglink:443</code> · хендшейк 2 мин</td></tr>
@@ -711,7 +711,7 @@
 ### adm.gw.ping — пинг — замер сейчас, карточка на месте
 > press gws:ping:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
 <p>🟢 несёт трафик</p>
 <table compact striped>
 <tr><td>📡 Линк</td><td align="right"><code>awglink:443</code> · хендшейк 2 мин</td></tr>
@@ -738,7 +738,7 @@
 ### adm.gw.card.standby — карточка резервного
 > press gws:card:2:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз 2</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз 2</b></p>
 <p>🟢 в резерве</p>
 <table compact striped>
 <tr><td>📡 Линк</td><td align="right"><code>awglink2:8443</code> · хендшейк 2 мин</td></tr>
@@ -767,7 +767,7 @@
 > /start gw-1
 - delete #1
 = edit #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
 <p>🟢 несёт трафик</p>
 <table compact striped>
 <tr><td>📡 Линк</td><td align="right"><code>awglink:443</code> · хендшейк 2 мин</td></tr>
@@ -793,7 +793,7 @@
 ### adm.gw.card.nolink — карточка: шлюз не на связи — нагрузки и здоровья не узнать, остальное со слов сервера
 > press gws:card:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
 <p>🟢 несёт трафик</p>
 <table compact striped>
 <tr><td>📡 Линк</td><td align="right"><code>awglink:443</code> · хендшейк 2 мин</td></tr>
@@ -819,7 +819,7 @@
 > /start gw-1-n
 - delete #1
 + send #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
 <p>🟢 несёт трафик</p>
 <table compact striped>
 <tr><td>📡 Линк</td><td align="right"><code>awglink:443</code> · хендшейк 2 мин</td></tr>
@@ -846,7 +846,7 @@
 ### adm.gw.card.label — карточка: подпись слота в заголовке
 > press gws:card:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз (дача)</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз (дача)</b></p>
 <p>🟢 несёт трафик</p>
 <table compact striped>
 <tr><td>📡 Линк</td><td align="right"><code>awglink:443</code> · хендшейк 2 мин</td></tr>
@@ -873,7 +873,7 @@
 ### adm.gw.vpn — VPN за шлюзом: выключен, подсетей нет — «включить» окном
 > press gws:vpn:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
 <table compact striped>
 <tr><td>Режим</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="gws:vpn:1:nonets">включить</tg-button></td></tr>
 <tr><td>Свои домены</td><td align="right">нет</td></tr>
@@ -892,7 +892,7 @@
 ### adm.gw.vpn.on — VPN за шлюзом: включён, свои домены «напрямую» и «в туннель»
 > press gws:vpn:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
 <table compact striped>
 <tr><td>Режим</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="gws:lan_ask:1:off">выключить</tg-button></td></tr>
 <tr><td>Состояние</td><td align="right">🟢 работает</td></tr>
@@ -923,7 +923,7 @@
 > text «sber ozon_ru 192.0.2.10»
 - delete #2
 = edit #1
-══ над слоем: Главная › … › NASPi › VPN за шлюзом
+══ над слоем: Шлюзы › NASPi › VPN за шлюзом
 <p>⚠️ Не добавлено:</p>
 <p>• <code>sber</code> — не домен<br>• <code>ozon_ru</code> — не домен<br>• <code>192.0.2.10</code> — не домен</p>
 <p>➕ <b>🌍 В туннель</b></p>
@@ -933,7 +933,7 @@
 ### adm.gw.vpn.offline — VPN за шлюзом: шлюз не на связи — режим есть, прочее «нет связи»
 > press gws:vpn:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
 <table compact striped>
 <tr><td>Режим</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="gws:vpn:1:nonets">включить</tg-button></td></tr>
 <tr><td>📋 Общие списки</td><td align="right">нет связи со шлюзом</td></tr>
@@ -952,7 +952,7 @@
 ### adm.rt.provision — РФ-доступ не развёрнут
 > press set:rt:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ не развёрнут</p>
 <p>«🚀 Развернуть» поставит на сервер AWG dnsmasq, перехват DNS пользователей, NAT, маршруты и линк до будущего шлюза — займёт до минуты. Шлюз подключишь следующим шагом.</p>
 <tg-button-row><tg-button type="callback_data" data="set:rt:do:provision:">🚀 Развернуть</tg-button></tg-button-row>
@@ -962,7 +962,7 @@
 ### adm.rt.off — РФ-доступ развёрнут и выключен: шлюзов нет — подключить
 > press set:rt:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">🛰 Подключить шлюз</tg-button></tg-button-row>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
@@ -972,14 +972,14 @@
 > /start list-peernets
 - delete #1
 = edit #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Связь подсетей</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Связь подсетей</b></p>
 <p>Связь подсетей появится, когда VPN за шлюзом будет включён хотя бы у двух шлюзов</p>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.rt.one — один шлюз
 > press set:rt:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <p>Резерва нет: упадёт NASPi — российские сервисы станут открываться с зарубежного адреса</p>
 <table compact striped>
@@ -998,7 +998,7 @@
 ### adm.rt.two — два шлюза, резерв жив
 > press set:rt:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -1018,7 +1018,7 @@
 ### adm.rt.two.label — «Шлюзы»: подпись слота в скобках
 > press set:rt:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="gws:card:1:">NASPi (дача)</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -1038,7 +1038,7 @@
 ### adm.gw.failover.off — автопереключение выключено — тумблер ☑️ и последствия строкой
 > press set:rt:toggle:app.routing.failover.enabled:off
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <p>⚠️ Автопереключение выключено: упадёт активный шлюз — российские сервисы станут открываться с зарубежного адреса, пока не переключишь на резерв вручную</p>
 <table compact striped>
@@ -1059,7 +1059,7 @@
 ### adm.gw.failover — автопереключение снова включено
 > press set:rt:toggle:app.routing.failover.enabled:on
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -1079,7 +1079,7 @@
 ### adm.rt.enable — включить РФ-доступ
 > press set:rt:toggle:app.routing.enabled:on
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <p>Резерва нет: упадёт NASPi — российские сервисы станут открываться с зарубежного адреса</p>
 <table compact striped>
@@ -1098,7 +1098,7 @@
 ### adm.rt.peers.ok — связь подсетей работает — парами
 > press set:rt:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
@@ -1119,7 +1119,7 @@
 ### adm.rt.users — кому доступен: никому не разрешён — у каждого «разрешить»
 > press set:rt_users:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Кому доступен РФ-доступ</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Кому доступен РФ-доступ</b></p>
 <p>Тебе доступен всегда</p>
 <table compact striped>
 <tr><td>👤 Боря</td><td align="right">☑️ нет · <tg-button type="callback_data" style="link" data="set:rt_users:do:4:on">разрешить</tg-button></td></tr>
@@ -1133,7 +1133,7 @@
 ### adm.rt.users.allow — разрешить профилю — одно касание, строка меняется на месте
 > press set:rt_users:do:4:on
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Кому доступен РФ-доступ</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Кому доступен РФ-доступ</b></p>
 <p>Тебе доступен всегда</p>
 <table compact striped>
 <tr><td>👤 Боря</td><td align="right">✅ разрешён · <tg-button type="callback_data" style="link" data="set:rt_users:do:4:off">запретить</tg-button></td></tr>
@@ -1152,7 +1152,7 @@
 ### adm.rt.users.all — «✅ Разрешить всем» — одной записью, остаётся «☑️ Запретить всем»
 > press set:rt_users:do:all:on
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Кому доступен РФ-доступ</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Кому доступен РФ-доступ</b></p>
 <p>Тебе доступен всегда</p>
 <table compact striped>
 <tr><td>👤 Боря</td><td align="right">✅ разрешён · <tg-button type="callback_data" style="link" data="set:rt_users:do:4:off">запретить</tg-button></td></tr>
@@ -1166,7 +1166,7 @@
 ### adm.rt.users.all.off — «☑️ Запретить всем» после разрешённого всем
 > press set:rt_users:do:all:off
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Кому доступен РФ-доступ</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Кому доступен РФ-доступ</b></p>
 <p>Тебе доступен всегда</p>
 <table compact striped>
 <tr><td>👤 Боря</td><td align="right">☑️ нет · <tg-button type="callback_data" style="link" data="set:rt_users:do:4:on">разрешить</tg-button></td></tr>
@@ -1180,7 +1180,7 @@
 ### adm.rt.users.none — кому доступен: профилей, кроме администратора, нет — «➕ Профиль»
 > press set:rt_users:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Кому доступен РФ-доступ</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Кому доступен РФ-доступ</b></p>
 <p>Профилей пока нет</p>
 <tg-button-row><tg-button type="callback_data" style="primary" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
@@ -1189,7 +1189,7 @@
 ### adm.rt.users.off — кому доступен при выключенном РФ-доступе — одна строка
 > press set:rt_users:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Кому доступен РФ-доступ</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Кому доступен РФ-доступ</b></p>
 <p>РФ-доступ выключен — разрешать нечего, пока он не включён</p>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
@@ -1198,7 +1198,7 @@
 > press gws:health:1:
 ~ Проверяю…
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Здоровье</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Здоровье</b></p>
 <table compact striped>
 <tr><td>🩺 <b>pi</b></td><td align="right">🟢 проблем нет</td></tr>
 </table>
@@ -1215,7 +1215,7 @@
 > press gws:health:1:
 ~ Проверяю…
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Здоровье</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Здоровье</b></p>
 <table compact striped>
 <tr><td>🩺 <b>pi</b></td><td align="right">🔴 проблем: 2</td></tr>
 </table>
@@ -1238,14 +1238,14 @@
 > press gws:health:1:
 ~ Проверяю…
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Здоровье</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Здоровье</b></p>
 <p>нет связи со шлюзом</p>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 
 ### adm.gw.repair — восстановить шлюз, несущий трафик? — вопрос над «Здоровьем»
 > press gws:repair:1:health
 = edit #1
-══ над слоем: Главная › Шлюзы › Шлюз › Здоровье
+══ над слоем: Шлюзы › Шлюз › Здоровье
 <p>🚑 <b>Восстановить Шлюз?</b></p>
 <p>Переставлю правила шлюза и переподниму линк — РФ-доступ у всех прервётся на секунды</p>
 <tg-button-row><tg-button type="callback_data" style="danger" data="gws:repair_yes:1:health">🚑 Восстановить</tg-button><tg-button type="callback_data" data="x:gw_health:1">Отмена</tg-button></tg-button-row>
@@ -1254,7 +1254,7 @@
 ### adm.gw.repair.yes — шлюз восстановлен
 > press gws:repair_yes:1:health
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Здоровье</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Здоровье</b></p>
 <table compact striped>
 <tr><td>🩺 <b>pi</b></td><td align="right">🔴 проблем: 2</td></tr>
 </table>
@@ -1277,7 +1277,7 @@
 ### adm.rt.gw — первый шлюз: свои устройства списком
 > press gws:join:0:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Подключение</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Подключение</b></p>
 <p>🛰 <b>Какое устройство станет шлюзом?</b></p>
 <p>Выбери своё устройство или создай новое — пришлю команду, которую надо выполнить на нём</p>
 <table compact striped>
@@ -1291,7 +1291,7 @@
 ### adm.rt.gw.standby — резервный шлюз: свои устройства списком
 > press gws:join:0:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Резерв</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Резерв</b></p>
 <p>🛰 <b>Какое устройство станет резервным шлюзом?</b></p>
 <p>Перестанет отвечать активный шлюз — РФ-доступ пойдёт через резервный. Пришлю команду, которую надо выполнить на устройстве</p>
 <table compact striped>
@@ -1305,7 +1305,7 @@
 ### adm.rt.gw.replace — замена устройства шлюза: активный, это же заново
 > press gws:join:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › … › <b>Замена</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <tg-button type="callback_data" style="link" data="gws:edit:1:">Настройки</tg-button> › <b>Замена</b></p>
 <p>🔁 <b>Чем заменить Шлюз?</b></p>
 <p>Линк сразу перейдёт на ключи новой команды, прежнее устройство отключится. Шлюз сейчас активный: трафик уйдёт на резерв, если он жив</p>
 <table compact striped>
@@ -1321,7 +1321,7 @@
 ### adm.rt.pick — назначить шлюзом?
 > press gws:join_dev:0:2
 = edit #1
-══ над слоем: Главная › … › Шлюзы › Подключение
+══ над слоем: Настройки › Шлюзы › Подключение
 <p>🛰 <b>Сделать «MacBook» шлюзом?</b></p>
 <p>Оно перестанет считаться в лимите устройств; удалить, заблокировать и выдать ссылку будет нельзя</p>
 <tg-button-row><tg-button type="callback_data" data="gws:join_yes:0:2">🛰 Подключить</tg-button><tg-button type="callback_data" data="x:gw_join:0">Отмена</tg-button></tg-button-row>
@@ -1330,7 +1330,7 @@
 ### adm.rt.pick.standby — резерв из моих: станет резервным?
 > press gws:join_dev:0:2
 = edit #1
-══ над слоем: Главная › Шлюзы › Резерв
+══ над слоем: Шлюзы › Резерв
 <p>🛰 <b>Сделать «MacBook» шлюзом?</b></p>
 <p>Оно перестанет считаться в лимите устройств; удалить, заблокировать и выдать ссылку будет нельзя</p>
 <p>Станет резервным: трафик пойдёт через него, только если активный не отвечает</p>
@@ -1340,7 +1340,7 @@
 ### adm.rt.pick.replace — заменить машину на эту?
 > press gws:join_dev:1:2
 = edit #1
-══ над слоем: Главная › … › Шлюз › … › Замена
+══ над слоем: Шлюзы › Шлюз › Настройки › Замена
 <p>🛰 <b>Сделать «MacBook» шлюзом вместо Шлюз?</b></p>
 <p>Оно перестанет считаться в лимите устройств; удалить, заблокировать и выдать ссылку будет нельзя</p>
 <p>Шлюз отключится сразу. Шлюз сейчас активный: трафик уйдёт на резерв, если он жив</p>
@@ -1353,7 +1353,7 @@
 ### adm.rt.new_ask.replace — новое устройство вместо прежнего?
 > press gws:join_new:1:
 = edit #1
-══ над слоем: Главная › … › Шлюз › … › Замена
+══ над слоем: Шлюзы › Шлюз › Настройки › Замена
 <p>🔁 <b>Заменить Шлюз новым устройством?</b></p>
 <p>Создам в твоём профиле устройство «Шлюз 2» и пришлю команду для него. Шлюз отключится сразу</p>
 <p>Шлюз сейчас активный: трафик уйдёт на резерв, если он жив</p>
@@ -1366,7 +1366,7 @@
 ### adm.rt.same_ask — «🔁 Настроить заново»: подтверждение
 > press gws:join_same:1:
 = edit #1
-══ над слоем: Главная › … › Шлюз › … › Замена
+══ над слоем: Шлюзы › Шлюз › Настройки › Замена
 <p>🔁 <b>Подключить Шлюз заново?</b></p>
 <p>Пришлю новую команду для этого же устройства; линк сразу перейдёт на её ключи и простоит, пока шлюз не подключится. Настройки шлюза вернутся сами</p>
 <p>Шлюз сейчас активный: трафик уйдёт на резерв, если он жив</p>
@@ -1386,7 +1386,7 @@
 ### adm.rt.new_ask — первый шлюз новым устройством — команда сразу, без вопроса
 > press gws:join_new:0:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">🛰 Подключить шлюз</tg-button></tg-button-row>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
@@ -1400,7 +1400,7 @@
 <p>В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «✏️ Ввести код». Команда действует до 15.09 12:50 и только для этого слота</p>
 <tg-button-row><tg-button type="callback_data" data="gwj:code:1:0000000000000001">✏️ Ввести код</tg-button><tg-button type="callback_data" data="gwj:cancel:1:0000000000000001">⬅️ Отменить</tg-button></tg-button-row>
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
 <table compact striped>
 <tr><td>🛰 Шлюз</td><td align="right">🟡 подключение: жду шлюз до 15.09 12:50</td></tr>
@@ -1411,7 +1411,7 @@
 ### adm.join.replace — замена устройства — команда, «↩️ Отменить замену»
 > press gws:join_yes:1:2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <p>Резерва нет: упадёт Шлюз — российские сервисы станут открываться с зарубежного адреса</p>
 <table compact striped>
@@ -1436,7 +1436,7 @@
 <tg-button-row><tg-button type="callback_data" data="gwj:code:1:0000000000000001">✏️ Ввести код</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="gwj:cancel:1:0000000000000001">↩️ Отменить замену</tg-button></tg-button-row>
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <p>Резерва нет: упадёт Шлюз — российские сервисы станут открываться с зарубежного адреса</p>
 <table compact striped>
@@ -1463,7 +1463,7 @@
 ### adm.rt.mark_yes.standby — резерв из своих устройств — команда подключения
 > press gws:join_yes:0:2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <p>Резерва нет: упадёт Шлюз — российские сервисы станут открываться с зарубежного адреса</p>
 <table compact striped>
@@ -1487,7 +1487,7 @@
 <p>В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «✏️ Ввести код». Команда действует до 15.09 12:50 и только для этого слота</p>
 <tg-button-row><tg-button type="callback_data" data="gwj:code:2:0000000000000001">✏️ Ввести код</tg-button><tg-button type="callback_data" data="gwj:cancel:2:0000000000000001">⬅️ Отменить</tg-button></tg-button-row>
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <p>Резерва нет: упадёт Шлюз — российские сервисы станут открываться с зарубежного адреса</p>
 <table compact striped>
@@ -1505,7 +1505,7 @@
 ### adm.join.wait — команда подключения первого шлюза, жду шлюз
 > press gws:join_yes:0:2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">🛰 Подключить шлюз</tg-button></tg-button-row>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
@@ -1519,7 +1519,7 @@
 <p>В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «✏️ Ввести код». Команда действует до 15.09 12:50 и только для этого слота</p>
 <tg-button-row><tg-button type="callback_data" data="gwj:code:1:0000000000000001">✏️ Ввести код</tg-button><tg-button type="callback_data" data="gwj:cancel:1:0000000000000001">⬅️ Отменить</tg-button></tg-button-row>
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
 <table compact striped>
 <tr><td>🛰 MacBook</td><td align="right">🟡 подключение: жду шлюз до 15.09 12:50</td></tr>
@@ -1549,7 +1549,7 @@
 ### adm.join.kit — сервер не из выпуска — шлюз ставится китом
 > press gws:join_yes:0:2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">🛰 Подключить шлюз</tg-button></tg-button-row>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
@@ -1563,7 +1563,7 @@
 <p>В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «✏️ Ввести код». Команда действует до 15.09 12:50 и только для этого слота</p>
 <tg-button-row><tg-button type="callback_data" data="gwj:code:1:0000000000000001">✏️ Ввести код</tg-button><tg-button type="callback_data" data="gwj:cancel:1:0000000000000001">⬅️ Отменить</tg-button></tg-button-row>
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
 <table compact striped>
 <tr><td>🛰 MacBook</td><td align="right">🟡 подключение: жду шлюз до 15.09 12:50</td></tr>
@@ -1574,7 +1574,7 @@
 ### adm.rt.same_yes — «🔁 Настроить заново»: команда для того же устройства
 > press gws:join_yes:1:same
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <p>Резерва нет: упадёт Шлюз — российские сервисы станут открываться с зарубежного адреса</p>
 <table compact striped>
@@ -1599,7 +1599,7 @@
 <tg-button-row><tg-button type="callback_data" data="gwj:code:1:0000000000000001">✏️ Ввести код</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="gwj:cancel:1:0000000000000001">↩️ Отменить замену</tg-button></tg-button-row>
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <p>Резерва нет: упадёт Шлюз — российские сервисы станут открываться с зарубежного адреса</p>
 <table compact striped>
@@ -1661,7 +1661,7 @@
 ### adm.join.list — «Шлюзы» — новый шлюз в подключении строкой
 > press set:rt:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <p>Резерва нет: упадёт Шлюз — российские сервисы станут открываться с зарубежного адреса</p>
 <table compact striped>
@@ -1680,7 +1680,7 @@
 ### adm.join.list.cancel — «Шлюзы» после отмены подключения — без строки
 > press set:rt:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <p>Резерва нет: упадёт Шлюз — российские сервисы станут открываться с зарубежного адреса</p>
 <table compact striped>
@@ -1719,7 +1719,7 @@
 ### adm.join.replace.card — карточка слота в замене устройства
 > press gws:card:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Шлюз</b></p>
 <p>🔁 идёт замена устройства</p>
 <table compact striped>
 <tr><td>📡 Линк</td><td align="right"><code>awglink:443</code> · хендшейк 0 с</td></tr>
@@ -1774,7 +1774,7 @@
 ### adm.join.stale — новая команда того же слота — прежняя «Не актуально»
 > press gws:join_yes:1:2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <p>Резерва нет: упадёт Шлюз — российские сервисы станут открываться с зарубежного адреса</p>
 <table compact striped>
@@ -1887,7 +1887,7 @@
 ### adm.gw.switch_yes — трафик переключён
 > press gws:switch_yes:2:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Pi4</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Pi4</b></p>
 <p>🔴 несёт трафик</p>
 <table compact striped>
 <tr><td>📡 Линк</td><td align="right"><code>awglink2:8443</code> · хендшейк 8 мин</td></tr>
@@ -1912,7 +1912,7 @@
 ### adm.gw.switch_yes.list — переключено со списка — снова «Шлюзы»
 > press gws:switch_yes:2:l
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="gws:card:2:">Pi4</tg-button></td><td align="right">🟡 активен, проверка связи</td></tr>
@@ -1932,7 +1932,7 @@
 ### adm.gw.switch_ask — переключить трафик?
 > press gws:switch_ask:2:
 = edit #1
-══ над слоем: Главная › Шлюзы › Pi4
+══ над слоем: Шлюзы › Pi4
 <p>▶️ <b>Переключить трафик на Pi4?</b></p>
 <p>Российские сервисы у всех станут открываться с адреса сети Pi4, приложения могут попросить войти заново. NASPi останется в резерве; обратно бот сам не переключит</p>
 <tg-button-row><tg-button type="callback_data" data="gws:switch_yes:2:">▶️ Переключить</tg-button><tg-button type="callback_data" data="x:gw:2">Отмена</tg-button></tg-button-row>
@@ -1941,7 +1941,7 @@
 ### adm.gw.switch_ask.list — переключить со списка — «Отмена» обратно в «Шлюзы»
 > press gws:switch_ask:2:l
 = edit #1
-══ над слоем: Главная › Шлюзы
+══ над слоем: Шлюзы
 <p>▶️ <b>Переключить трафик на Pi4?</b></p>
 <p>Российские сервисы у всех станут открываться с адреса сети Pi4, приложения могут попросить войти заново. NASPi останется в резерве; обратно бот сам не переключит</p>
 <tg-button-row><tg-button type="callback_data" data="gws:switch_yes:2:l">▶️ Переключить</tg-button><tg-button type="callback_data" data="x:set_rt:0">Отмена</tg-button></tg-button-row>
@@ -1950,7 +1950,7 @@
 ### adm.gw.switch_ask.down — переключить на лежащий?
 > press gws:switch_ask:2:
 = edit #1
-══ над слоем: Главная › Шлюзы › Pi4
+══ над слоем: Шлюзы › Pi4
 <p>⚠️ <b>Pi4 не отвечает 2 мин — точно переключить?</b></p>
 <p>Российские сервисы у всех перестанут работать, пока он не оживёт</p>
 <tg-button-row><tg-button type="callback_data" style="danger" data="gws:switch_yes:2:">▶️ Переключить</tg-button><tg-button type="callback_data" data="x:gw:2">Отмена</tg-button></tg-button-row>
@@ -1964,7 +1964,7 @@
 До минуты: dnsmasq, NAT, маршруты, линк
   [Скрыть | hd]
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ разворачиваю…</p>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
@@ -2032,7 +2032,7 @@
 > /start list-gwnets-1
 - delete #1
 = edit #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Подсети</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Подсети</b></p>
 <p>Подсети не заданы — без них сеть шлюза из туннеля не открыть. Задать — в настройках шлюза</p>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 
@@ -2040,7 +2040,7 @@
 > /start list-gwnets-1
 - delete #1
 = edit #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Подсети</b> · 1</p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Подсети</b> · 1</p>
 <table compact striped>
 <tr><td><code>192.168.88.0/24</code></td><td align="right">в туннеле <code>10.240.88.0/24</code></td></tr>
 </table>
@@ -2050,7 +2050,7 @@
 > /start list-gwpeers-1
 - delete #1
 = edit #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Подсети</b> · 1</p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Подсети</b> · 1</p>
 <table compact striped>
 <tr><td><code>192.168.88.0/24</code></td><td align="right">в туннеле <code>10.240.88.0/24</code></td></tr>
 </table>
@@ -2060,7 +2060,7 @@
 > /start list-drift-1-n
 - delete #1
 + send #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Расхождения</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>Расхождения</b></p>
 <p>Конфигурация актуальна — расхождений сейчас нет</p>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 - delete #3
@@ -2068,7 +2068,7 @@
 ### adm.gw.lan_ask — включить VPN за шлюзом? — свой резолвер не задан
 > press gws:lan_ask:1:on
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
 <table compact striped>
 <tr><td>Режим</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="gws:lan_ask:1:on">включить</tg-button></td></tr>
 <tr><td>Свои домены</td><td align="right">нет</td></tr>
@@ -2091,7 +2091,7 @@
 ### adm.gw.lan_ask.off — выключить VPN за шлюзом?
 > press gws:lan_ask:1:off
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
 <table compact striped>
 <tr><td>Режим</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="gws:lan_ask:1:off">выключить</tg-button></td></tr>
 <tr><td>Состояние</td><td align="right">🟡 не проверено</td></tr>
@@ -2119,7 +2119,7 @@
 ### adm.gw.lan_yes — включён без связи со шлюзом — применит, когда появится; команды с заглушкой
 > press gws:lan_yes:1:on
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Роутер</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Роутер</b></p>
 <table compact striped>
 <tr><td>Локальная сеть</td><td align="right"><code>192.168.88.0/24</code></td></tr>
 <tr><td>Адрес шлюза</td><td align="right">нет связи со шлюзом — в командах <code>АДРЕС_ШЛЮЗА</code></td></tr>
@@ -2144,7 +2144,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 ### adm.gw.lan_yes.router — включён — шлюз применит сам; сразу «🛜 Настройка роутера»
 > press gws:lan_yes:1:on
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Роутер</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Роутер</b></p>
 <table compact striped>
 <tr><td>Локальная сеть</td><td align="right"><code>192.168.88.0/24</code></td></tr>
 <tr><td>Адрес шлюза</td><td align="right">неизвестен — в командах <code>АДРЕС_ШЛЮЗА</code></td></tr>
@@ -2173,7 +2173,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 ### adm.gw.lan_yes.off — выключен — шлюз применит сам; экран VPN за шлюзом
 > press gws:lan_yes:1:off
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
 <table compact striped>
 <tr><td>Режим</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="gws:lan_ask:1:on">включить</tg-button></td></tr>
 <tr><td>📋 Общие списки</td><td align="right">120 доменов, 40 подсетей · <tg-time unix="1768467600" format="r">15.01 14:00</tg-time></td></tr>
@@ -2200,7 +2200,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 ### adm.gw.lan_yes.again — «включить» прежнего экрана при включённом — «Уже включён», вопроса нет
 > press gws:lan_ask:1:on
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
 <table compact striped>
 <tr><td>Режим</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="gws:lan_ask:1:off">выключить</tg-button></td></tr>
 <tr><td>Состояние</td><td align="right">🟡 не проверено</td></tr>
@@ -2225,7 +2225,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 ### adm.gw.router — настройка роутера: MikroTik, шлюз не на связи — адрес заглушкой
 > press gws:router:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Роутер</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Роутер</b></p>
 <table compact striped>
 <tr><td>Локальная сеть</td><td align="right"><code>192.168.88.0/24</code></td></tr>
 <tr><td>Адрес шлюза</td><td align="right">нет связи со шлюзом — в командах <code>АДРЕС_ШЛЮЗА</code></td></tr>
@@ -2250,7 +2250,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 ### adm.gw.router.ow — настройка роутера: OpenWrt
 > press gws:router:1:ow
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Роутер</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Роутер</b></p>
 <table compact striped>
 <tr><td>Локальная сеть</td><td align="right"><code>192.168.88.0/24</code></td></tr>
 <tr><td>Адрес шлюза</td><td align="right"><code>192.0.2.20</code></td></tr>
@@ -2276,7 +2276,7 @@ uci commit</pre>
 ### adm.gw.router.addr — настройка роутера: MikroTik с адресом шлюза
 > press gws:router:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Роутер</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Роутер</b></p>
 <table compact striped>
 <tr><td>Локальная сеть</td><td align="right"><code>192.168.88.0/24</code></td></tr>
 <tr><td>Адрес шлюза</td><td align="right"><code>192.0.2.20</code></td></tr>
@@ -2301,7 +2301,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 ### adm.gw.tunnel — адреса в туннеле, какими их знает шлюз
 > press gws:tunnel:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>В туннеле</b> · 1</p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>В туннеле</b> · 1</p>
 <table compact striped>
 <tr><td><code>10.240.88.0/24</code></td></tr>
 </table>
@@ -2311,7 +2311,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 ### adm.lk.pick.one — один шлюз — сразу вопрос над «🔧 Сервис»
 > press set:lk:do:pick:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1768467600" format="r">15.01 14:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -2320,7 +2320,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — даты на экранах администратора, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — даты здесь, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
 <hr>
 <p>🔑 <b>Сменить ключи линка NASPi?</b></p>
 <p>Шлюз примет их сам; РФ-доступ прервётся на секунды. Не поднимется — обе стороны вернут прежние</p>
@@ -2330,7 +2330,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 ### adm.lk.ask — смена ключей единственного шлюза — РФ-доступ прервётся
 > press set:lk:do:ask:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Ключи линка</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Ключи линка</b></p>
 <p>У какого шлюза сменить ключи линка?</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="set:lk:do:ask:1">🛰 NASPi</tg-button></td><td align="right"></td></tr>
@@ -2358,7 +2358,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 ### adm.lk.ask.standby_down — активный слот, резерв лежит — совета нет
 > press set:lk:do:ask:1
 = edit #1
-══ над слоем: Главная › … › Сервис › Ключи линка
+══ над слоем: Настройки › Сервис › Ключи линка
 <p>🔑 <b>Сменить ключи линка NASPi?</b></p>
 <p>Шлюз примет их сам; РФ-доступ прервётся на секунды. Не поднимется — обе стороны вернут прежние</p>
 <tg-button-row><tg-button type="callback_data" style="danger" data="set:lk:do:yes:1">🔑 Сменить</tg-button><tg-button type="callback_data" data="x:gw_rekey:0">Отмена</tg-button></tg-button-row>
@@ -2367,7 +2367,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 ### adm.lk.pick.two.back — шаг пути «Сервис» с выбора — в «🔧 Сервис»
 > press set:svc:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1768467600" format="r">15.01 14:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -2376,7 +2376,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — даты на экранах администратора, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — даты здесь, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -2387,7 +2387,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 ### adm.lk.ask.reserve — резервный слот с экрана выбора — без «РФ-доступ прервётся»
 > press set:lk:do:ask:2
 = edit #1
-══ над слоем: Главная › … › Сервис › Ключи линка
+══ над слоем: Настройки › Сервис › Ключи линка
 <p>🔑 <b>Сменить ключи линка Pi4?</b></p>
 <p>Шлюз примет их сам. Не поднимется — обе стороны вернут прежние</p>
 <tg-button-row><tg-button type="callback_data" data="set:lk:do:yes:2">🔑 Сменить</tg-button><tg-button type="callback_data" data="x:gw_rekey:0">Отмена</tg-button></tg-button-row>
@@ -2396,7 +2396,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 ### adm.lk.pick.two — два шлюза — выбор, подпись места второй колонкой
 > press set:lk:do:pick:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Ключи линка</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Ключи линка</b></p>
 <p>У какого шлюза сменить ключи линка?</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="set:lk:do:ask:1">🛰 NASPi</tg-button></td><td align="right">дача</td></tr>
@@ -2409,7 +2409,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 ### adm.lk.ask.live — активный шлюз при живом резерве — совет сначала сделать активным резерв
 > press set:lk:do:ask:1
 = edit #1
-══ над слоем: Главная › … › Сервис › Ключи линка
+══ над слоем: Настройки › Сервис › Ключи линка
 <p>🔑 <b>Сменить ключи линка NASPi?</b></p>
 <p>Шлюз примет их сам; РФ-доступ прервётся на секунды. Не поднимется — обе стороны вернут прежние</p>
 <p>Есть живой резерв: сначала сделай его активным — смена пройдёт без обрыва</p>
@@ -2423,7 +2423,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 ### adm.lk.yes.offline — «🔑 Сменить», шлюза нет на связи — ключи уйдут, когда он появится
 > press set:lk:do:yes:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1768467600" format="r">15.01 14:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -2432,14 +2432,14 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — даты на экранах администратора, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — даты здесь, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [•⚙️ | set:root:open::]
 ~ Новые ключи записаны — уйдут, когда шлюз появится
 
 ### adm.lk.yes — «🔑 Сменить», шлюз на связи — «🔧 Сервис» и окно
 > press set:lk:do:yes:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1768467600" format="r">15.01 14:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -2448,14 +2448,14 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — даты на экранах администратора, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — даты здесь, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
   [🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [•⚙️ | set:root:open::]
 ~ Новые ключи ушли шлюзу
 
 ### adm.lk.ask.label — у шлюза подпись места — она в вопросе
 > press set:lk:do:pick:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1768467600" format="r">15.01 14:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -2464,7 +2464,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
-<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — даты на экранах администратора, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — даты здесь, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
 <hr>
 <p>🔑 <b>Сменить ключи линка NASPi (север)?</b></p>
 <p>Шлюз примет их сам; РФ-доступ прервётся на секунды. Не поднимется — обе стороны вернут прежние</p>
@@ -2475,7 +2475,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 > press x:gw_rekey:0
 ~ (пустой ответ)
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Ключи линка</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Ключи линка</b></p>
 <p>У какого шлюза сменить ключи линка?</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="set:lk:do:ask:1">🛰 NASPi</tg-button></td><td align="right"></td></tr>

@@ -224,7 +224,10 @@ def host_problems(blocks: list[Node]) -> list[str]:
     """Место или хозяин под слоем."""
     out = []
     first = blocks[0] if blocks else Node("")
-    if first.tag != "h3" and not (first.tag == "p" and (rich.STEP in first.text or first.text == GUIDE_STEP)):
+    # корень раздела панели — путь из одного шага: он жирный и стоит первым
+    root = next((b.text for b in first.all("b")), "")
+    path = rich.STEP in first.text or bool(root) and first.text.startswith(root) or first.text == GUIDE_STEP
+    if first.tag != "h3" and not (first.tag == "p" and path):
         out.append(f"экран начинается не с пути и не с заголовка: «{first.text[:40]}»")
     elif first.tag == "p" and len(first.text) > fit.PATH_MAX:
         out.append(f"путь {len(first.text)} знаков > {fit.PATH_MAX}: «{first.text}»")

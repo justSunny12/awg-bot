@@ -2,7 +2,7 @@
 > /start dev-1-n
 - delete #1
 + send #2
-<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p><tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
 <p>🔴 <b>Телефон Артёма</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
@@ -17,7 +17,7 @@
 > /start dev-1
 - delete #1
 + send #2
-<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p><tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
 <p>🔴 <b>Телефон Артёма</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
@@ -42,7 +42,7 @@
 ### gst.devices — 📱 Устройства гостя
 > press fr:list:0
 = edit #1
-<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <b>Устройства</b> · 1</p>
+<p><b>Устройства</b> · 1</p>
 <p>От профиля <a href="tg://user?id=1000">Вася</a></p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="fr:open:1">🔴 Телефон Артёма</tg-button></td><td align="right">не подключался</td></tr>
@@ -53,7 +53,7 @@
 ### gst.devices.many — 📱 Устройства гостя: несколько
 > press fr:list:0
 = edit #1
-<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <b>Устройства</b> · 2</p>
+<p><b>Устройства</b> · 2</p>
 <p>От профиля <a href="tg://user?id=1000">Вася</a></p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="fr:open:1">🔴 Телефон Артёма</tg-button></td><td align="right">не подключался</td></tr>
@@ -65,7 +65,7 @@
 ### gst.dev — карточка гостя
 > press fr:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p><tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
 <p>🔴 <b>Телефон Артёма</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
@@ -79,7 +79,7 @@
 ### gst.dev.owner_limit — карточка гостя: лимит профиля владельца
 > press fr:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p><tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
 <p>🔴 <b>Телефон Артёма</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 из 50 ГБ (лимит профиля)</td></tr>
@@ -93,7 +93,7 @@
 ### gst.dev.rf_bytes — карточка гостя: РФ-байты владельца не видны
 > press fr:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p><tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
 <p>🔴 <b>Телефон Артёма</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
@@ -107,7 +107,7 @@
 ### gst.dev.blocked — карточка гостя: заблокировано
 > press fr:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p><tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
 <p>⛔ <b>Телефон Артёма</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
@@ -131,7 +131,7 @@
 ### gst.dev.connect_menu — кнопка прежнего образца — карточка
 > press fr:connect_menu:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p><tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
 <p>🔴 <b>Телефон Артёма</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
@@ -225,7 +225,7 @@
 ### gst.block.ask — 🔒 Заблокировать — подтверждение
 > press bl:dev:menu_block:1::-1
 = edit #1
-══ над слоем: Главная › Устройства › Телефон Артёма
+══ над слоем: Устройства › Телефон Артёма
 <blockquote>🔒 <b>Заблокировать устройство «Телефон Артёма»?</b><br>VPN на нём перестанет работать, пока не разблокируешь. Профиль <a href="tg://user?id=1000">Вася</a> получит уведомление<br>⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен, и разблокировать будет нечем</blockquote>
 <tg-button-row><tg-button type="callback_data" data="bl:dev:block:1:user:-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" data="x:dev:1">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -233,7 +233,7 @@
 ### gst.block.do — 🔒 Заблокировать — итог
 > press bl:dev:block:1:user:-1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p><tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
 <p>⛔ <b>Телефон Артёма</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
@@ -252,7 +252,7 @@
 ### gst.block.cancel — 🔒 «⬅️ Отмена» — карточка
 > press fr:open:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p><tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
 <p>🔴 <b>Телефон Артёма</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
@@ -266,7 +266,7 @@
 ### gst.unblock — разблокировать
 > press bl:dev:menu_unblock:1::-1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
+<p><tg-button type="callback_data" style="link" data="fr:list:0">Устройства</tg-button> › <b>Телефон Артёма</b></p>
 <p>🔴 <b>Телефон Артёма</b> не подключался</p>
 <table compact striped>
 <tr><td>📊 Трафик</td><td align="right">0 ГБ (безлимит)</td></tr>
@@ -283,7 +283,7 @@
 ### gst.delete.ask — 🗑 Удалить — единственное: предупреждение
 > press dd:1:ask
 = edit #1
-══ над слоем: Главная › Устройства › Телефон Артёма
+══ над слоем: Устройства › Телефон Артёма
 <blockquote>🗑 <b>Удалить устройство «Телефон Артёма»?</b><br>Оно у тебя единственное — следующее получишь только по новому приглашению от профиля <a href="tg://user?id=1000">Вася</a><br>⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен</blockquote>
 <tg-button-row><tg-button type="callback_data" style="danger" data="dd:1:confirm">🗑 Удалить</tg-button><tg-button type="callback_data" data="x:dev:1">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -291,7 +291,7 @@
 ### gst.delete.ask.many — 🗑 Удалить — одно из двух
 > press dd:2:ask
 = edit #1
-══ над слоем: Главная › Устройства › Ноутбук Артёма
+══ над слоем: Устройства › Ноутбук Артёма
 <blockquote>🗑 <b>Удалить устройство «Ноутбук Артёма»?</b><br>Вернуть его можно будет только по новому приглашению от профиля <a href="tg://user?id=1000">Вася</a></blockquote>
 <tg-button-row><tg-button type="callback_data" style="danger" data="dd:2:confirm">🗑 Удалить</tg-button><tg-button type="callback_data" data="x:dev:2">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -311,7 +311,7 @@
 ### gst.delete.yes.many — 🗑 удалено одно из двух
 > press dd:2:confirm
 = edit #1
-<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <b>Устройства</b> · 1</p>
+<p><b>Устройства</b> · 1</p>
 <p>От профиля <a href="tg://user?id=1000">Вася</a></p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="fr:open:1">🔴 Телефон Артёма</tg-button></td><td align="right">не подключался</td></tr>
@@ -326,7 +326,7 @@
 ### gst.devices.empty — 📱 Устройства гостя: ни одного
 > press fr:list:0
 = edit #1
-<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › <b>Устройства</b></p>
+<p><b>Устройства</b></p>
 <p>Устройств нет — попроси у друга новое приглашение и открой ссылку из него</p>
   [🏠 | fr:refresh:0] [•📱 Устройства | m:here]
 ~ (пустой ответ)

@@ -92,7 +92,7 @@
 > /start list-snap-snapkey001
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › … › <b>Список</b> · стр. 1 из 7</p>
+<p>… › <tg-button type="callback_data" style="link" data="rt:sites:4:-1:">Свои сайты</tg-button> › <b>Список</b> · стр. 1 из 7</p>
 <p>⚠️ <b>Не добавлено</b> · 40 · от <tg-time unix="1789455600" format="dt">15.09 12:00</tg-time></p>
 <table compact striped>
 <tr><td><code>bad00..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
@@ -120,7 +120,7 @@
 > /start list-snap-snapkey001-n
 - delete #2
 + send #3
-<p><tg-button type="callback_data" style="link" data="fr:refresh:0">Главная</tg-button> › … › <b>Список</b> · стр. 1 из 7</p>
+<p>… › <tg-button type="callback_data" style="link" data="rt:sites:4:-1:">Свои сайты</tg-button> › <b>Список</b> · стр. 1 из 7</p>
 <p>⚠️ <b>Не добавлено</b> · 40 · от <tg-time unix="1789455600" format="dt">15.09 12:00</tg-time></p>
 <table compact striped>
 <tr><td><code>bad00..ru</code></td><td align="right">недопустимые символы в имени</td></tr>

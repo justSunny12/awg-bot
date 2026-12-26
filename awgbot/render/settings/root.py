@@ -2,7 +2,7 @@
 (`None`), того в строке нет: дверь раздела остаётся."""
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from typing import Final
 
 from awgbot.render.settings import terms
@@ -60,8 +60,8 @@ def updates(available: str) -> str:
     return f"доступна {_e(ver(available))}" if available else ""
 
 
-def page(steps: Sequence[Step], version: str, rows: Iterable[tuple[str, str]]) -> str:
-    return rich.path(*steps, Step(terms.ROOT), tail=ver(version) if version else "") + rich.facts(rows)
+def page(version: str, rows: Iterable[tuple[str, str]]) -> str:
+    return rich.path(Step(terms.ROOT), tail=ver(version) if version else "") + rich.facts(rows)
 
 
 __all__ = ["NO_GATEWAYS", "backups", "mail", "notify", "page", "phrase", "server", "ssh", "subs", "updates"]

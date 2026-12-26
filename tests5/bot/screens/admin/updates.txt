@@ -1,7 +1,7 @@
 ### adm.set.upd — обновления: набор актуален — сервер на выпуске поставки, шлюзов нет
 > press set:upd:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>🟢 Версия актуальна</p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3</td></tr>
@@ -12,7 +12,7 @@
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>🟢 Версия актуальна</p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3</td></tr>
@@ -25,7 +25,7 @@
 ### adm.set.upd.failed — обновления: проверка не удалась — найденный прежде выпуск по памяти
 > press set:upd:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>⬆️ <b>Доступна v1.3.0</b></p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
@@ -43,7 +43,7 @@
 ### adm.set.upd.skipped — обновления: цель есть, v1.4.0 пропущен — метаданные не прочитаны
 > press set:upd:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>🟢 Версия актуальна</p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3</td></tr>
@@ -54,7 +54,7 @@
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>⬆️ <b>Доступна v1.3.0</b></p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
@@ -72,7 +72,7 @@
 ### adm.set.upd.huge — обновления: список изменений обрезан со ссылкой на релиз
 > press set:upd:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>🟢 Версия актуальна</p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3</td></tr>
@@ -83,7 +83,7 @@
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>⬆️ <b>Доступна v1.3.0</b></p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
@@ -100,7 +100,7 @@
 ### adm.set.upd.notify — уведомления об обновлениях выключены
 > press set:upd:do:mute:off
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>🟢 Версия актуальна</p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3</td></tr>
@@ -114,7 +114,7 @@
 ### adm.set.upd.cycle — расписание проверки
 > press set:upd:pick:updates.poll_schedule:
 = edit #1
-══ над слоем: Главная › Настройки › Обновления
+══ над слоем: Настройки › Обновления
 <p>📅 <b>Проверка выпусков</b> · сейчас раз в день</p>
 <tg-button-row><tg-button type="callback_data" data="set:upd:pick:updates.poll_schedule:day">День</tg-button><tg-button type="callback_data" data="set:upd:pick:updates.poll_schedule:week">Неделя</tg-button><tg-button type="callback_data" data="set:upd:pick:updates.poll_schedule:month">Месяц</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="x:set_upd:0">Отмена</tg-button></tg-button-row>
@@ -123,7 +123,7 @@
 ### adm.set.upd.cycle.week — расписание проверки: выбрана неделя — раздел со сроком в строке
 > press set:upd:pick:updates.poll_schedule:week
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>🟢 Версия актуальна</p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3</td></tr>
@@ -137,7 +137,7 @@
 ### adm.upd.install — «⬆️ Обновить до v1.3.0» главной — экран «⬆️ Обновления» на месте меню
 > press upd:install:v1.3.0
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>⬆️ <b>Доступна v1.3.0</b></p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
@@ -155,7 +155,7 @@
 ### adm.upd.install.old_button — «⬆️ Обновить» прежнего образца без тега — тот же экран «⬆️ Обновления»
 > press upd:install
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>⬆️ <b>Доступна v1.3.0</b></p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
@@ -174,7 +174,7 @@
 > /start upd
 - delete #1
 = edit #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>⬆️ <b>Доступна v1.3.0</b></p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
@@ -191,7 +191,7 @@
 ### adm.set.upd.running — обновления: идёт ход — кнопки обновления нет
 > press set:upd:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>⏳ Идёт обновление до v1.3.0</p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
@@ -205,7 +205,7 @@
 ### adm.set.upd.found — обновления: доступна v1.3.0 — строки хостов, шлюз не на связи, список изменений
 > press set:upd:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>🟢 Версия актуальна</p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3</td></tr>
@@ -218,7 +218,7 @@
   [🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>⬆️ <b>Доступна v1.3.0</b></p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
@@ -242,7 +242,7 @@
 ⏳ Запускаю обновление…
   [Скрыть | hd]
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>⏳ Идёт обновление до v1.3.0</p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
@@ -307,7 +307,7 @@
   [Скрыть | hd]
 ~ (пустой ответ)
 + send #3
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>⏳ Идёт обновление до v1.3.0</p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
@@ -376,7 +376,7 @@
   [Скрыть | hd]
 ~ (пустой ответ)
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
 <p>⏳ Идёт обновление до v1.3.0</p>
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>

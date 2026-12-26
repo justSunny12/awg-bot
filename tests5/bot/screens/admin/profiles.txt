@@ -1,7 +1,7 @@
 ### adm.expiring — истекают
 > press m:expiring
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 1</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:4">🔴 Боря</tg-button></td><td align="right">2 дн. · <tg-button type="callback_data" style="link" data="c:extend_exp:4">продлить</tg-button></td></tr>
@@ -13,7 +13,7 @@
 ### adm.expiring.empty — истекают, никого
 > press m:expiring
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 0</tg-button><tg-button type="callback_data" data="m:online">🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 0</tg-button></tg-button-row>
 <p>Истекающих подписок нет</p>
 <tg-button-row><tg-button type="callback_data" data="m:add_client_expiring">➕ Профиль</tg-button></tg-button-row>
@@ -23,7 +23,7 @@
 ### adm.clients — профили
 > press m:clients
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">• Все 3</tg-button><tg-button type="callback_data" data="m:online">🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">🟡 1</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:4">🔴 Боря</tg-button></td><td align="right">📱 1 из 1</td><td align="right">🟡 2 дн.</td></tr>
@@ -37,7 +37,7 @@
 ### adm.clients.empty — профилей нет
 > press m:clients
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <p>Профилей пока нет</p>
 <tg-button-row><tg-button type="callback_data" style="primary" data="m:add_client_all">➕ Профиль</tg-button></tg-button-row>
   [🏠 | m:main] [•👥 Профили | m:here] [⚙️ | set:root:open::]
@@ -46,7 +46,7 @@
 ### adm.clients.states — значки: блок, ожидание, онлайн
 > press m:clients
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">• Все 3</tg-button><tg-button type="callback_data" data="m:online">🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">🟡 1</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:4">🔴 Боря</tg-button></td><td align="right">📱 1 из 1</td><td align="right">🟡 2 дн.</td></tr>
@@ -60,7 +60,7 @@
 ### adm.clients.page2 — двенадцать профилей — ещё без страниц
 > press pg|clients|0|1|m:clients
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">• Все 12</tg-button><tg-button type="callback_data" data="m:online">🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">🟡 1</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:6">🔴 Аня</tg-button></td><td align="right">📱 0 из 3</td><td align="right">365 дн.</td></tr>
@@ -84,7 +84,7 @@
 ### adm.cl — карточка: активен, РФ, устройства
 > press c:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -106,7 +106,7 @@
 ### adm.cl.pending — карточка: приглашение не принято
 > press c:open:5
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Петя</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Петя</b></p>
 <p>👤 <b>Петя</b> ⏳ ждёт активации</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:5">продлить</tg-button></td></tr>
@@ -124,7 +124,7 @@
 ### adm.cl.expiring — карточка: истекает, лимит исчерпан
 > press c:open:4
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
 <p>👤 <b><a href="tg://user?id=2002">Боря</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 2 дн. · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
@@ -144,7 +144,7 @@
 ### adm.cl.expired — карточка: подписка истекла
 > press c:open:4
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
 <p>👤 <b><a href="tg://user?id=2002">Боря</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🔴 истекла · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
@@ -164,7 +164,7 @@
 ### adm.cl.paused — карточка: на паузе
 > press c:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн<br><b>⏸️ Подписка на паузе — доступа нет</b></p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">⏸️ до 22.09 · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -186,7 +186,7 @@
 ### adm.cl.blocked — карточка: тихий админ-блок
 > press c:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн<br><b>⛔ Заблокирован · без уведомления</b></p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -209,7 +209,7 @@
 ### adm.cl.many — карточка: устройства не влезли
 > press c:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -236,7 +236,7 @@
 ### adm.cl.name — имя профиля: приглашение
 > press c:edit_name:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -261,7 +261,7 @@
 > text «Ксения»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксения</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксения</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксения</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -281,7 +281,7 @@
 ### adm.cl.limit — лимит устройств: пресеты
 > press c:edit_limit:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -306,7 +306,7 @@
 ### adm.cl.limit.preset — лимит устройств пресетом
 > press ps:cli_devs:3:5
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -331,7 +331,7 @@
 ### adm.cl.limit.other — лимит устройств: «✏️ Другое»
 > press ps:cli_devs:3:-1
 = edit #1
-══ над слоем: Главная › Профили › Ксюша
+══ над слоем: Профили › Ксюша
 <p>✏️ <b>Лимит устройств</b> · сейчас 3</p>
 <p>Пришли число; 0 — без лимита</p>
 <tg-button-row><tg-button type="callback_data" data="x:cl:3">✖️ Отмена</tg-button></tg-button-row>
@@ -340,7 +340,7 @@
 ### adm.cl.limit.notify_off — лимит устройств с «☑️ Не уведомлять» — пользователю ничего
 > press ps:cli_devs:3:5
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -362,7 +362,7 @@
 > text «7»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -386,7 +386,7 @@
 ### adm.cl.traffic — лимит трафика: пресеты
 > press c:edit_traffic:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -411,7 +411,7 @@
 ### adm.cl.traffic.preset — лимит трафика пресетом — пользователю уведомление с «💳 Подписка»
 > press ps:cli_traffic:3:100
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -436,7 +436,7 @@
 ### adm.cl.traffic.notify_tgl — лимит трафика: тумблер уведомления переключён
 > press c:ntf_cli_traffic:3
 = edit #1
-══ над слоем: Главная › Профили › Ксюша
+══ над слоем: Профили › Ксюша
 <p>📊 <b>Лимит трафика</b> · сейчас ∞ в месяц</p>
 <tg-button-row><tg-button type="callback_data" data="ps:cli_traffic:3:50">50</tg-button><tg-button type="callback_data" data="ps:cli_traffic:3:100">100</tg-button><tg-button type="callback_data" data="ps:cli_traffic:3:200">200</tg-button><tg-button type="callback_data" data="ps:cli_traffic:3:500">500</tg-button><tg-button type="callback_data" data="ps:cli_traffic:3:0">∞</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="c:ntf_cli_traffic:3">☑️ Не уведомлять</tg-button><tg-button type="callback_data" data="ps:cli_traffic:3:-1">✏️ Другое</tg-button></tg-button-row>
@@ -446,7 +446,7 @@
 ### adm.cl.period — период: дата начала — с «➡️ Не менять» и тумблером уведомления
 > press c:edit_period:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -472,7 +472,7 @@
 > text «-»
 - delete #2
 = edit #1
-══ над слоем: Главная › Профили › Ксюша
+══ над слоем: Профили › Ксюша
 <p>📅 <b>Окончание периода</b> · сейчас <code>15.09.2027 12:00</code></p>
 <p>Пришли дату и время в формате <code>ДД.ММ.ГГГГ ЧЧ:ММ</code>; без времени — начало суток</p>
 <tg-button-row><tg-button type="callback_data" data="c:ntf_period:3">✅ Уведомить</tg-button><tg-button type="callback_data" data="c:period_keep_end:3">➡️ Не менять</tg-button></tg-button-row>
@@ -482,7 +482,7 @@
 ### adm.cl.period.keep — период: «➡️ Не менять» начало — окончание на месте, с «∞ Бессрочно»
 > press c:period_keep_start:3
 = edit #1
-══ над слоем: Главная › Профили › Ксюша
+══ над слоем: Профили › Ксюша
 <p>📅 <b>Окончание периода</b> · сейчас <code>15.09.2027 12:00</code></p>
 <p>Пришли дату и время в формате <code>ДД.ММ.ГГГГ ЧЧ:ММ</code>; без времени — начало суток</p>
 <tg-button-row><tg-button type="callback_data" data="c:ntf_period:3">✅ Уведомить</tg-button><tg-button type="callback_data" data="c:period_keep_end:3">➡️ Не менять</tg-button></tg-button-row>
@@ -493,7 +493,7 @@
 ### adm.cl.period.notify_off — период: тумблер «☑️ Не уведомлять» на приглашении
 > press c:ntf_period:3
 = edit #1
-══ над слоем: Главная › Профили › Ксюша
+══ над слоем: Профили › Ксюша
 <p>📅 <b>Начало периода</b> · сейчас <code>15.09.2026 12:00</code></p>
 <p>Пришли дату и время в формате <code>ДД.ММ.ГГГГ ЧЧ:ММ</code>; без времени — начало суток</p>
 <tg-button-row><tg-button type="callback_data" data="c:ntf_period:3">☑️ Не уведомлять</tg-button><tg-button type="callback_data" data="c:period_keep_start:3">➡️ Не менять</tg-button></tg-button-row>
@@ -503,7 +503,7 @@
 ### adm.cl.extend — продление с остатком
 > press c:extend:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -528,7 +528,7 @@
 ### adm.cl.extend.keep_off — продление: остаток не сохранять
 > press p:keep_tgl:extend:3:0
 = edit #1
-══ над слоем: Главная › Профили › Ксюша
+══ над слоем: Профили › Ксюша
 <p>⏱ <b>Продление:</b> Ксюша<br>Продлю от сегодня — остаток 365 дн. сгорит</p>
 <tg-button-row><tg-button type="callback_data" data="p:day:extend:3:0">День</tg-button><tg-button type="callback_data" data="p:week:extend:3:0">Неделя</tg-button><tg-button type="callback_data" data="p:month:extend:3:0">Месяц</tg-button><tg-button type="callback_data" data="p:year:extend:3:0">Год</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="p:keep_tgl:extend:3:1">☑️ Остаток: сжечь</tg-button><tg-button type="callback_data" data="c:ntf_extend:3">✅ Уведомить</tg-button></tg-button-row>
@@ -538,7 +538,7 @@
 ### adm.cl.extend.expired — продление истёкшей — остатка нет
 > press c:extend:4
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
 <p>👤 <b><a href="tg://user?id=2002">Боря</a></b> 🔴 офлайн<br><b>🔴 Подписка истекла — доступа нет</b></p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🔴 истекла · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
@@ -561,7 +561,7 @@
 ### adm.cl.extend.grace — продление после отсрочки
 > press c:extend:4
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
 <p>👤 <b><a href="tg://user?id=2002">Боря</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 2 дн. · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
@@ -585,7 +585,7 @@
 ### adm.cl.extend.done — продлено — след и карточка
 > press p:month:extend:3:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 395 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -611,7 +611,7 @@
 ### adm.cl.extend_exp — продление из «Истекают»
 > press c:extend_exp:4
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 1</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:4">🔴 Боря</tg-button></td><td align="right">2 дн. · <tg-button type="callback_data" style="link" data="c:extend_exp:4">продлить</tg-button></td></tr>
@@ -627,7 +627,7 @@
 ### adm.cl.extend_exp.done — продлено из «Истекают» — список опустел, карточка
 > press p:month:extend:4:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
 <p>👤 <b><a href="tg://user?id=2002">Боря</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 32 дн. · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
@@ -651,7 +651,7 @@
 ### adm.cl.resume — снять паузу: подтверждение с тумблером уведомления
 > press c:resume_pause:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн<br><b>⏸️ Подписка на паузе — доступа нет</b></p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">⏸️ до 22.09 · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -676,7 +676,7 @@
 ### adm.cl.resume.yes — пауза снята — след, карточка, пользователю уведомление
 > press c:resume_pause_yes:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -715,7 +715,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.delete — удалить профиль?
 > press c:delete:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -738,7 +738,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.delete.yes — профиль удалён — список
 > press c:delete_yes:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">• Все 2</tg-button><tg-button type="callback_data" data="m:online">🟢 1</tg-button><tg-button type="callback_data" data="m:expiring">🟡 1</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:4">🔴 Боря</tg-button></td><td align="right">📱 1 из 1</td><td align="right">🟡 2 дн.</td></tr>
@@ -751,7 +751,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.block — блок профиля: один экран, тумблеры паузы и уведомления
 > press bl:cli:menu_block:3::-1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -776,7 +776,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.block.pause_off — блок профиля: «⏸️ Пауза: выкл» — строка про паузу пропадает
 > press bl:cli:menu_block:3:notified:-1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -801,7 +801,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.block.do — профиль заблокирован с паузой
 > press bl:cli:block:3:notified:0
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн<br><b>⛔ Заблокирован · с уведомлением</b></p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">⏸️ на паузе · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -827,7 +827,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.unblock.reasons — разблок профиля: какую причину
 > press bl:cli:menu_unblock:3::-1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн<br><b>⛔ Заблокирован · с уведомлением и без</b></p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -854,7 +854,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.unblock.one — разблок профиля с одной причиной — сразу, всплывашка парой к блоку
 > press bl:cli:menu_unblock:3::-1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -876,7 +876,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.new — новый профиль: имя
 > press m:add_client
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новый профиль</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новый профиль</b></p>
 <hr>
 <p>✏️ <b>Имя профиля</b></p>
 <p>Как назвать? Например: «Ксюша»</p>
@@ -887,7 +887,7 @@ https://t.me/test_bot?start=CTEST0000004
 > text «Маша»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новый профиль</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новый профиль</b></p>
 <table compact striped>
 <tr><td>👤 Имя</td><td align="right">Маша · <tg-button type="callback_data" style="link" data="m:new_name">изменить</tg-button></td></tr>
 </table>
@@ -937,7 +937,7 @@ https://t.me/test_bot?start=CTEST0000004
 > /start expiring
 - delete #1
 + send #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 1</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:4">🔴 Боря</tg-button></td><td align="right">2 дн. · <tg-button type="callback_data" style="link" data="c:extend_exp:4">продлить</tg-button></td></tr>
@@ -949,7 +949,7 @@ https://t.me/test_bot?start=CTEST0000004
 > /start extend-4
 - delete #1
 + send #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
 <p>👤 <b><a href="tg://user?id=2002">Боря</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 2 дн. · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
@@ -969,7 +969,7 @@ https://t.me/test_bot?start=CTEST0000004
 > /start cl-3
 - delete #1
 + send #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1028,7 +1028,7 @@ https://t.me/test_bot?start=CTEST0000004
 > text «15.10.2027»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 395 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1053,7 +1053,7 @@ https://t.me/test_bot?start=CTEST0000004
 > text «0»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 бессрочная</td></tr>
@@ -1076,7 +1076,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.new.traffic — новый профиль: трафик
 > press ps:new_devs:0:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новый профиль</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новый профиль</b></p>
 <table compact striped>
 <tr><td>👤 Имя</td><td align="right">Маша · <tg-button type="callback_data" style="link" data="m:new_name">изменить</tg-button></td></tr>
 <tr><td>📱 Устройства</td><td align="right">3 устройства · <tg-button type="callback_data" style="link" data="m:new_devs">изменить</tg-button></td></tr>
@@ -1091,7 +1091,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.new.devs.ask — новый профиль: «✏️ Другое» — приглашение к числу устройств
 > press ps:new_devs:0:-1
 = edit #1
-══ над слоем: Главная › Профили › Новый профиль
+══ над слоем: Профили › Новый профиль
 <p>✏️ <b>Лимит устройств</b></p>
 <p>Пришли число; 0 — без лимита</p>
 <tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
@@ -1101,7 +1101,7 @@ https://t.me/test_bot?start=CTEST0000004
 > text «4»
 - delete #3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новый профиль</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новый профиль</b></p>
 <table compact striped>
 <tr><td>👤 Имя</td><td align="right">Маша · <tg-button type="callback_data" style="link" data="m:new_name">изменить</tg-button></td></tr>
 <tr><td>📱 Устройства</td><td align="right">4 устройства · <tg-button type="callback_data" style="link" data="m:new_devs">изменить</tg-button></td></tr>
@@ -1115,7 +1115,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.new.traffic.other — новый профиль: «✏️ Другое» — приглашение к трафику
 > press ps:new_traffic:0:-1
 = edit #1
-══ над слоем: Главная › Профили › Новый профиль
+══ над слоем: Профили › Новый профиль
 <p>✏️ <b>Лимит трафика</b>, ГБ в месяц</p>
 <p>Пришли число ГБ; 0 — без лимита</p>
 <tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
@@ -1125,7 +1125,7 @@ https://t.me/test_bot?start=CTEST0000004
 > text «70»
 - delete #3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новый профиль</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новый профиль</b></p>
 <table compact striped>
 <tr><td>👤 Имя</td><td align="right">Маша · <tg-button type="callback_data" style="link" data="m:new_name">изменить</tg-button></td></tr>
 <tr><td>📱 Устройства</td><td align="right">3 устройства · <tg-button type="callback_data" style="link" data="m:new_devs">изменить</tg-button></td></tr>
@@ -1140,7 +1140,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.new.period — новый профиль: срок
 > press ps:new_traffic:0:100
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новый профиль</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новый профиль</b></p>
 <table compact striped>
 <tr><td>👤 Имя</td><td align="right">Маша · <tg-button type="callback_data" style="link" data="m:new_name">изменить</tg-button></td></tr>
 <tr><td>📱 Устройства</td><td align="right">3 устройства · <tg-button type="callback_data" style="link" data="m:new_devs">изменить</tg-button></td></tr>
@@ -1165,7 +1165,7 @@ https://t.me/test_bot?start=CTEST0000004
   [📤 Отправить | https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DCTEST0000004&text=%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82%21%20%D0%A2%D0%B5%D0%B1%D0%B5%20%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D1%82%20%D0%B4%D0%BE%D1%81%D1%82%D1%83%D0%BF%20%D0%B2%20%D1%81%D0%B2%D0%BE%D0%B1%D0%BE%D0%B4%D0%BD%D1%8B%D0%B9%20%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D0%BD%D0%B5%D1%82%20%F0%9F%8E%89%0A%D0%96%D0%BC%D0%B8%20%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D1%83%20%D0%B8%20%C2%AB%D0%97%D0%B0%D0%BF%D1%83%D1%81%D1%82%D0%B8%D1%82%D1%8C%C2%BB%20%E2%80%94%20%D0%B4%D0%B0%D0%BB%D1%8C%D1%88%D0%B5%20%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B6%D1%83%0Ahttps%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DCTEST0000004] [📋 Скопировать | copy:Привет! Тебе открыт доступ в свободный интернет 🎉\nЖми ссылку и «Запустить» — дальше подскажу\nhttps://t.me/test_bot?start=CTEST0000004]
   [👤 В карточку | c:open:6]
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Маша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Маша</b></p>
 <p>👤 <b>Маша</b> ⏳ ждёт активации</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:6">продлить</tg-button></td></tr>
@@ -1183,7 +1183,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.delete.partial — удаление профиля: AWG не снял часть устройств — «🔁 Повторить»
 > press c:delete_yes:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1203,7 +1203,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.expiring.two — истекают двое: ближайший сверху
 > press m:expiring
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 2</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:3">🟢 Ксюша</tg-button></td><td align="right">1 дн. · <tg-button type="callback_data" style="link" data="c:extend_exp:3">продлить</tg-button></td></tr>
@@ -1216,7 +1216,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.clients.icons — значки: истёкший онлайн, пауза, блок поверх паузы
 > press m:clients
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">• Все 4</tg-button><tg-button type="callback_data" data="m:online">🟢 3</tg-button><tg-button type="callback_data" data="m:expiring">🟡 0</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:6">⛔ Аня</tg-button></td><td align="right">📱 1 из 3</td><td align="right">372 дн.</td></tr>
@@ -1268,7 +1268,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.rf.on.3 — строка РФ в карточке профиля: функция включена, РФ разрешён, за месяц 0 ГБ
 > press c:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Аня</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Аня</b></p>
 <p>👤 <b><a href="tg://user?id=2020">Аня</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1289,7 +1289,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.rf.on.4 — строка РФ в карточке профиля: функция включена, РФ не разрешён, за месяц 0 ГБ
 > press c:open:4
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
 <p>👤 <b><a href="tg://user?id=2021">Боря</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
@@ -1309,7 +1309,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.rf.on.5 — строка РФ в карточке профиля: функция включена, РФ не разрешён, за месяц 4 ГБ
 > press c:open:5
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Вера</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Вера</b></p>
 <p>👤 <b><a href="tg://user?id=2022">Вера</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:5">продлить</tg-button></td></tr>
@@ -1330,7 +1330,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.rf.off.3 — строка РФ в карточке профиля: функция выключена, РФ разрешён, за месяц 0 ГБ
 > press c:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Аня</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Аня</b></p>
 <p>👤 <b><a href="tg://user?id=2020">Аня</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1350,7 +1350,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.rf.off.6 — строка РФ в карточке профиля: функция выключена, РФ разрешён, за месяц 4 ГБ
 > press c:open:6
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Гоша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Гоша</b></p>
 <p>👤 <b><a href="tg://user?id=2023">Гоша</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:6">продлить</tg-button></td></tr>
@@ -1371,7 +1371,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.rf.selfcheck — строка РФ в карточке профиля: самопроверка обвязки не прошла — «0 ГБ» остаётся
 > press c:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Аня</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Аня</b></p>
 <p>👤 <b><a href="tg://user?id=2020">Аня</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1392,7 +1392,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.traffic_limit — карточка: трафик против лимита профиля
 > press c:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1414,7 +1414,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.traffic_blocked — карточка: ручной блок и исчерпанный трафик — разными строками
 > press c:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн<br><b>⛔ Заблокирован · с уведомлением</b></p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1437,7 +1437,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.traffic_out — карточка: трафик исчерпан, ручного блока нет
 > press c:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн<br><b>⛔ Лимит трафика исчерпан — доступа нет</b></p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1459,7 +1459,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.zero_limited — карточка: ноль трафика при лимите
 > press c:open:6
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новенькая</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новенькая</b></p>
 <p>👤 <b><a href="tg://user?id=2031">Новенькая</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:6">продлить</tg-button></td></tr>
@@ -1476,7 +1476,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.expired.status — карточка: истёкшая, доступ приостановлен
 > press c:open:4
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
 <p>👤 <b><a href="tg://user?id=2002">Боря</a></b> 🔴 офлайн<br><b>🔴 Подписка истекла — доступа нет</b></p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🔴 истекла · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
@@ -1496,7 +1496,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.many.paused — карточка: пауза и РФ — устройства всё равно свёрнуты
 > press c:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн<br><b>⏸️ Подписка на паузе — доступа нет</b></p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">⏸️ до 22.09 · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1519,7 +1519,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.migration — карточка во время переезда — строка последней
 > press c:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1543,7 +1543,7 @@ https://t.me/test_bot?start=CTEST0000004
 > text «  »
 - delete #2
 = edit #1
-══ над слоем: Главная › Профили › Ксюша
+══ над слоем: Профили › Ксюша
 <p>⚠️ Имя пустое — пришли ещё раз</p>
 <p>✏️ <b>Имя профиля</b> · сейчас Ксюша</p>
 <p>Пришли новое имя</p>
@@ -1553,7 +1553,7 @@ https://t.me/test_bot?start=CTEST0000004
 > press x:cl:3
 ~ (пустой ответ)
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1574,7 +1574,7 @@ https://t.me/test_bot?start=CTEST0000004
 > text «вчера»
 - delete #2
 = edit #1
-══ над слоем: Главная › Профили › Ксюша
+══ над слоем: Профили › Ксюша
 <p>⚠️ Не разобрал дату — формат ДД.ММ.ГГГГ ЧЧ:ММ, время можно опустить; попробуй ещё раз</p>
 <p>📅 <b>Начало периода</b> · сейчас <code>15.09.2026 12:00</code></p>
 <p>Пришли дату и время в формате <code>ДД.ММ.ГГГГ ЧЧ:ММ</code>; без времени — начало суток</p>
@@ -1585,7 +1585,7 @@ https://t.me/test_bot?start=CTEST0000004
 > text «семь»
 - delete #3
 = edit #1
-══ над слоем: Главная › Профили › Новый профиль
+══ над слоем: Профили › Новый профиль
 <p>⚠️ Лимит — целое число (0 — без лимита), попробуй ещё раз</p>
 <p>✏️ <b>Лимит устройств</b></p>
 <p>Пришли число; 0 — без лимита</p>
@@ -1669,7 +1669,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.delete.one — удалить профиль с одним устройством?
 > press c:delete:4
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
 <p>👤 <b><a href="tg://user?id=2002">Боря</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 2 дн. · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
@@ -1691,7 +1691,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.limit.preset.low — лимит устройств пресетом ниже занятого — сразу, с ⚠️
 > press ps:cli_devs:3:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1717,7 +1717,7 @@ https://t.me/test_bot?start=CTEST0000004
 > text «много»
 - delete #2
 = edit #1
-══ над слоем: Главная › Профили › Ксюша
+══ над слоем: Профили › Ксюша
 <p>⚠️ Лимит — целое число (0 — без лимита), попробуй ещё раз</p>
 <p>✏️ <b>Лимит устройств</b> · сейчас 3</p>
 <p>Пришли число; 0 — без лимита</p>
@@ -1727,7 +1727,7 @@ https://t.me/test_bot?start=CTEST0000004
 > text «   »
 - delete #2
 = edit #1
-══ над слоем: Главная › Профили › Новый профиль
+══ над слоем: Профили › Новый профиль
 <p>⚠️ Имя пустое — пришли ещё раз</p>
 <p>✏️ <b>Имя профиля</b></p>
 <p>Как назвать? Например: «Ксюша»</p>
@@ -1736,7 +1736,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.traffic.other — лимит трафика: «✏️ Другое» — приглашение
 > press ps:cli_traffic:3:-1
 = edit #1
-══ над слоем: Главная › Профили › Ксюша
+══ над слоем: Профили › Ксюша
 <p>✏️ <b>Лимит трафика</b> · сейчас 50 ГБ в месяц</p>
 <p>Пришли число ГБ; 0 — без лимита</p>
 <tg-button-row><tg-button type="callback_data" data="x:cl:3">✖️ Отмена</tg-button></tg-button-row>
@@ -1746,7 +1746,7 @@ https://t.me/test_bot?start=CTEST0000004
 > text «70»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1770,7 +1770,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.extend.keep_on — продление: тумблер остатка включён обратно
 > press p:keep_tgl:extend:3:1
 = edit #1
-══ над слоем: Главная › Профили › Ксюша
+══ над слоем: Профили › Ксюша
 <p>⏱ <b>Продление:</b> Ксюша<br>Продлю от 15.09.27 — остаток 365 дн. сохранится</p>
 <tg-button-row><tg-button type="callback_data" data="p:day:extend:3:1">День</tg-button><tg-button type="callback_data" data="p:week:extend:3:1">Неделя</tg-button><tg-button type="callback_data" data="p:month:extend:3:1">Месяц</tg-button><tg-button type="callback_data" data="p:year:extend:3:1">Год</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="p:keep_tgl:extend:3:0">✅ Остаток: сохранить</tg-button></tg-button-row>
@@ -1780,7 +1780,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.extend.forever — продление бессрочной — кнопок срока нет, срок задаётся в «✏️ Изменить»
 > press c:extend:6
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Вечный</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Вечный</b></p>
 <p>👤 <b><a href="tg://user?id=2030">Вечный</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 бессрочная</td></tr>
@@ -1802,7 +1802,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.extend.notify_off — продление: «☑️ Не уведомлять» под тумблером остатка
 > press c:ntf_extend:3
 = edit #1
-══ над слоем: Главная › Профили › Ксюша
+══ над слоем: Профили › Ксюша
 <p>⏱ <b>Продление:</b> Ксюша<br>Продлю от 15.09.27 — остаток 365 дн. сохранится</p>
 <tg-button-row><tg-button type="callback_data" data="p:day:extend:3:1">День</tg-button><tg-button type="callback_data" data="p:week:extend:3:1">Неделя</tg-button><tg-button type="callback_data" data="p:month:extend:3:1">Месяц</tg-button><tg-button type="callback_data" data="p:year:extend:3:1">Год</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="p:keep_tgl:extend:3:0">✅ Остаток: сохранить</tg-button></tg-button-row>
@@ -1812,7 +1812,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.extend.grace_week — продление при долге отсрочки в неделю — «Недели» нет
 > press c:extend:4
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
 <p>👤 <b><a href="tg://user?id=2002">Боря</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 2 дн. · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
@@ -1836,7 +1836,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.extend_exp.more — продлено из «Истекают» — в списке остался другой
 > press p:month:extend:3:1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 1</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:4">🔴 Боря</tg-button></td><td align="right">2 дн. · <tg-button type="callback_data" style="link" data="c:extend_exp:4">продлить</tg-button></td></tr>
@@ -1852,7 +1852,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.block.notify_off — блок профиля: «☑️ Не уведомлять»
 > press bl:cli:menu_block:3:silent:0
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1877,7 +1877,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.block.silent — профиль заблокирован тихо, без паузы
 > press bl:cli:block:3:silent:-1
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн<br><b>⛔ Заблокирован · без уведомления</b></p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1901,7 +1901,7 @@ https://t.me/test_bot?start=CTEST0000004
 > press x:cl:3
 ~ (пустой ответ)
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1923,7 +1923,7 @@ https://t.me/test_bot?start=CTEST0000004
 > /start cl-3
 - delete #3
 = edit #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1945,7 +1945,7 @@ https://t.me/test_bot?start=CTEST0000004
 > /start cl-3-n
 - delete #3
 + send #4
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -1967,7 +1967,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.paged.expiring.1 — истекает один — без листания
 > press m:expiring
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<p><b>Профили</b></p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 1</tg-button><tg-button type="callback_data" data="m:online">🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 1</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:3">🔴 Профиль 00</tg-button></td><td align="right">2 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:3">продлить</tg-button></td></tr>
@@ -1979,7 +1979,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.paged.expiring.25 — истекают 25 — стр. 1 из 3
 > press m:expiring
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 1 из 3</p>
+<p><b>Профили</b> · стр. 1 из 3</p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 25</tg-button><tg-button type="callback_data" data="m:online">🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 25</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:3">🔴 Профиль 00</tg-button></td><td align="right">2 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:3">продлить</tg-button></td></tr>
@@ -2001,7 +2001,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.paged.expiring.25.p2 — листание — стр. 2 из 3
 > press pg|expiring|0|1|m:expiring
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 2 из 3</p>
+<p><b>Профили</b> · стр. 2 из 3</p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 25</tg-button><tg-button type="callback_data" data="m:online">🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 25</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:13">🔴 Профиль 10</tg-button></td><td align="right">7 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:13">продлить</tg-button></td></tr>
@@ -2024,7 +2024,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.paged.expiring.61 — истекают 61 — стр. 1 из 7
 > press m:expiring
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 1 из 7</p>
+<p><b>Профили</b> · стр. 1 из 7</p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 61</tg-button><tg-button type="callback_data" data="m:online">🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 61</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:3">🔴 Профиль 00</tg-button></td><td align="right">2 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:3">продлить</tg-button></td></tr>
@@ -2046,7 +2046,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.paged.expiring.61.p2 — листание — стр. 2 из 7
 > press pg|expiring|0|1|m:expiring
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 2 из 7</p>
+<p><b>Профили</b> · стр. 2 из 7</p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 61</tg-button><tg-button type="callback_data" data="m:online">🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 61</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:13">🔴 Профиль 10</tg-button></td><td align="right">7 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:13">продлить</tg-button></td></tr>
@@ -2069,7 +2069,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.paged.expiring.61.p4 — листание — стр. 4 из 7
 > press pg|expiring|0|3|m:expiring
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 4 из 7</p>
+<p><b>Профили</b> · стр. 4 из 7</p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 61</tg-button><tg-button type="callback_data" data="m:online">🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 61</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:33">🔴 Профиль 30</tg-button></td><td align="right">17 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:33">продлить</tg-button></td></tr>
@@ -2093,7 +2093,7 @@ https://t.me/test_bot?start=CTEST0000004
 > /start expiring
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b> · стр. 2 из 7</p>
+<p><b>Профили</b> · стр. 2 из 7</p>
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все 61</tg-button><tg-button type="callback_data" data="m:online">🟢 0</tg-button><tg-button type="callback_data" data="m:expiring">• 🟡 61</tg-button></tg-button-row>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="c:open:13">🔴 Профиль 10</tg-button></td><td align="right">7 ч · <tg-button type="callback_data" style="link" data="c:extend_exp:13">продлить</tg-button></td></tr>
@@ -2114,7 +2114,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.note.extend — «Продлить» на уведомлении об истечении
 > press nt:extend:4
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Боря</b></p>
 <p>👤 <b><a href="tg://user?id=2002">Боря</a></b> 🔴 офлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 2 дн. · <tg-button type="callback_data" style="link" data="c:extend:4">продлить</tg-button></td></tr>
@@ -2179,7 +2179,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.new.change — «изменить» у устройств: прочие ответы целы
 > press m:new_devs
 = edit #1
-══ над слоем: Главная › Профили › Новый профиль
+══ над слоем: Профили › Новый профиль
 <p>📱 <b>Лимит устройств</b></p>
 <tg-button-row><tg-button type="callback_data" data="ps:new_devs:0:1">1</tg-button><tg-button type="callback_data" data="ps:new_devs:0:2">2</tg-button><tg-button type="callback_data" data="ps:new_devs:0:3">3</tg-button><tg-button type="callback_data" data="ps:new_devs:0:5">5</tg-button><tg-button type="callback_data" data="ps:new_devs:0:10">10</tg-button><tg-button type="callback_data" data="ps:new_devs:0:0">∞</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="ps:new_devs:0:-1">✏️ Другое</tg-button><tg-button type="callback_data" data="x:main:0">Отмена</tg-button></tg-button-row>
@@ -2189,7 +2189,7 @@ https://t.me/test_bot?start=CTEST0000004
 > text «Глаша»
 - delete #3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новый профиль</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новый профиль</b></p>
 <table compact striped>
 <tr><td>👤 Имя</td><td align="right">Глаша · <tg-button type="callback_data" style="link" data="m:new_name">изменить</tg-button></td></tr>
 <tr><td>📱 Устройства</td><td align="right">3 устройства · <tg-button type="callback_data" style="link" data="m:new_devs">изменить</tg-button></td></tr>
@@ -2204,7 +2204,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.new.unlimited — без лимитов: срок
 > press ps:new_traffic:0:0
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новый профиль</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новый профиль</b></p>
 <table compact striped>
 <tr><td>👤 Имя</td><td align="right">Маша · <tg-button type="callback_data" style="link" data="m:new_name">изменить</tg-button></td></tr>
 <tr><td>📱 Устройства</td><td align="right">∞ · <tg-button type="callback_data" style="link" data="m:new_devs">изменить</tg-button></td></tr>

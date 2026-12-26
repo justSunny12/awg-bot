@@ -31,7 +31,7 @@ _GW: Final = {gw.CARD: CARD_STEP, gw.SETUP: gw_words.SETUP_STEP, gw.HEALTH: bare
 
 @dataclass(frozen=True)
 class Source:
-    """Шаги пути между главной и снимком и раздел, отмеченный в панели."""
+    """Шаги пути между корнем раздела и снимком и раздел, отмеченный в панели."""
     steps: tuple[Step, ...] = ()
     section: Section = "home"
 

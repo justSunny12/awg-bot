@@ -2,14 +2,14 @@
 > /start list-migdrop
 - delete #1
 + send #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Потеряют связь</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Потеряют связь</b></p>
 <p>Переезд сейчас не идёт</p>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.set.mig.pending — кто ещё не переехал — двери в карточки
 > press set:mig:do:pending:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Ещё не переехали</b> · 1</p>
+<p>… › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Ещё не переехали</b> · 1</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:7">iPhone</tg-button></td><td align="right">Администратор</td></tr>
 </table>
@@ -20,7 +20,7 @@
 ### adm.set.mig.orphans — успели переехать до отмены — без дверей
 > press set:mig:do:orphans:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Успели переехать</b> · 1</p>
+<p>… › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Успели переехать</b> · 1</p>
 <table compact striped>
 <tr><td>Телефон</td><td align="right">Ксюша</td></tr>
 </table>
@@ -32,7 +32,7 @@
 > /start list-migdrop
 - delete #1
 = edit #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Потеряют связь</b> · 4</p>
+<p>… › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Потеряют связь</b> · 4</p>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:7">iPhone</tg-button></td><td align="right">Администратор</td></tr>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:8">MacBook</tg-button></td><td align="right">Администратор</td></tr>
@@ -45,7 +45,7 @@
 ### adm.set.svc — сервис
 > press set:svc:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -60,7 +60,7 @@
 ### adm.set.svc.zone_conf — сервис: пояс задан ключом timezone и отличается от пояса сервера
 > press set:svc:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 (у сервера UTC+1) · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -75,7 +75,7 @@
 ### adm.set.svc.zone_bad — сервис: ключ timezone не распознан — открытая строка ⚠️, пояс сервера
 > press set:svc:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <p>⚠️ Часовой пояс <code>Europe/Moskva</code> не распознан — взят пояс сервера</p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
@@ -91,7 +91,7 @@
 ### adm.set.svc.mig — сервис: переезд настроен
 > press set:svc:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -107,7 +107,7 @@
 ### adm.set.svc.running — сервис: переезд идёт
 > press set:svc:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -126,7 +126,7 @@
 ### adm.set.svc.awg — перезапустить AWG?
 > press set:svc:do:awg:
 = edit #1
-══ над слоем: Главная › Настройки › Сервис
+══ над слоем: Настройки › Сервис
 <p>🔁 <b>Перезапустить AWG?</b></p>
 <p>Все соединения оборвутся на несколько секунд и поднимутся сами</p>
 <tg-button-row><tg-button type="callback_data" style="danger" data="set:svc:do:awg!:">🔁 Перезапустить</tg-button><tg-button type="callback_data" data="x:set_svc:0">Отмена</tg-button></tg-button-row>
@@ -135,7 +135,7 @@
 ### adm.set.svc.awg.yes — AWG перезапущен
 > press set:svc:do:awg!:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -150,7 +150,7 @@
 ### adm.set.svc.awg.fail — AWG не перезапущен — первой строкой раздела
 > press set:svc:do:awg!:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -165,7 +165,7 @@
 ### adm.set.svc.bot — перезапустить бота?
 > press set:svc:do:bot:
 = edit #1
-══ над слоем: Главная › Настройки › Сервис
+══ над слоем: Настройки › Сервис
 <p>🔁 <b>Перезапустить бота?</b></p>
 <p>Вернётся через несколько секунд; сервер и соединения не трогаются</p>
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot!:">🔁 Перезапустить</tg-button><tg-button type="callback_data" data="x:set_svc:0">Отмена</tg-button></tg-button-row>
@@ -180,7 +180,7 @@
 ### adm.set.svc.zone — сервис: выбор часового пояса
 > press set:svc:pick:app.timezone:
 = edit #1
-══ над слоем: Главная › Настройки › Сервис
+══ над слоем: Настройки › Сервис
 <p>🕒 <b>Часовой пояс</b> · сейчас UTC+5</p>
 <tg-button-row><tg-button type="callback_data" data="set:svc:pick:app.timezone:UTC+2">+2</tg-button><tg-button type="callback_data" data="set:svc:pick:app.timezone:UTC+3">+3</tg-button><tg-button type="callback_data" data="set:svc:pick:app.timezone:UTC+4">+4</tg-button><tg-button type="callback_data" data="set:svc:pick:app.timezone:UTC+5">+5</tg-button><tg-button type="callback_data" data="set:svc:pick:app.timezone:UTC+6">+6</tg-button><tg-button type="callback_data" data="set:svc:pick:app.timezone:UTC+7">+7</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:svc:pick:app.timezone:none">Как у сервера</tg-button><tg-button type="callback_data" data="set:svc:edit:app.timezone:">✏️ Другой</tg-button></tg-button-row>
@@ -190,7 +190,7 @@
 ### adm.set.svc.zone.done — сервис: пояс выбран касанием — экран уже в нём
 > press set:svc:pick:app.timezone:UTC+3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 10:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+3 (у сервера UTC+5) · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -205,7 +205,7 @@
 ### adm.set.svc.zone.edit — сервис: свой часовой пояс — приглашение
 > press set:svc:edit:app.timezone:
 = edit #1
-══ над слоем: Главная › Настройки › Сервис
+══ над слоем: Настройки › Сервис
 <p>✏️ <b>Часовой пояс</b> · сейчас UTC+5</p>
 <p>Пришли сдвиг или имя пояса, например <code>+3</code> или <code>Europe/Berlin</code></p>
 <tg-button-row><tg-button type="callback_data" data="x:set_svc:0">✖️ Отмена</tg-button></tg-button-row>
@@ -215,7 +215,7 @@
 > text «4»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 11:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right"><mark>UTC+4 (у сервера UTC+5) · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></mark></td></tr>
@@ -230,7 +230,7 @@
 > text «Mars/Base»
 - delete #2
 = edit #1
-══ над слоем: Главная › Настройки › Сервис
+══ над слоем: Настройки › Сервис
 <p>⚠️ Такого пояса нет — нужен сдвиг, например +3, или имя вида Europe/Berlin</p>
 <p>✏️ <b>Часовой пояс</b> · сейчас UTC+5</p>
 <p>Пришли сдвиг или имя пояса, например <code>+3</code> или <code>Europe/Berlin</code></p>
@@ -239,7 +239,7 @@
 ### adm.set.dns.now.blocked — «Переехать сейчас», когда идёт переезд — объяснение
 > press set:dns:do:now:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
 <table compact striped>
 <tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
 <tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
@@ -258,7 +258,7 @@
 ### adm.set.mig_prep.go.fail — подготовка переезда: отказ — ничего не тронуто
 > press set:mig_prep:do:go:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
 <table compact striped>
 <tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
 <tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
@@ -286,7 +286,7 @@
 ### adm.set.mig_prep.go — подготовка переезда: интерфейс поднят на своём порту в своей подсети
 > press set:mig_prep:do:go:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
 <table compact striped>
 <tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
 <tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
@@ -309,7 +309,7 @@
 Прежний работает как работал. Дальше — переезд: каждое устройство получит вторую конфигурацию
   [Скрыть | hd]
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
 <table compact striped>
 <tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
 <tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
@@ -327,7 +327,7 @@
 ### adm.set.dns.now — резолвер — переехать сейчас
 > press set:dns:do:now:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Порт или подсеть</b></p>
+<p>… › <tg-button type="callback_data" style="link" data="set:srv:open::">Сервер AWG</tg-button> › <b>Порт или подсеть</b></p>
 <table compact striped>
 <tr><td>Сейчас</td><td align="right">порт 43125, 10.8.1.0/24</td></tr>
 <tr><td>Новый порт</td><td align="right"><tg-button type="callback_data" style="link" data="set:mig_prep:edit:port:">случайный высокий</tg-button></td></tr>
@@ -344,7 +344,7 @@
 ### adm.set.mig_prep — смена порта или подсети
 > press set:mig_prep:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Порт или подсеть</b></p>
+<p>… › <tg-button type="callback_data" style="link" data="set:srv:open::">Сервер AWG</tg-button> › <b>Порт или подсеть</b></p>
 <table compact striped>
 <tr><td>Сейчас</td><td align="right">порт 43125, 10.8.1.0/24</td></tr>
 <tr><td>Новый порт</td><td align="right"><tg-button type="callback_data" style="link" data="set:mig_prep:edit:port:">случайный высокий</tg-button></td></tr>
@@ -361,7 +361,7 @@
 > text «abc»
 - delete #2
 = edit #1
-══ над слоем: Главная › … › Порт или подсеть
+══ над слоем: … › Сервер AWG › Порт или подсеть
 <p>⚠️ Порт — число от 1 до 65535, попробуй ещё раз</p>
 <p>✏️ <b>Новый порт</b> · 1–65535</p>
 <p>Пришли номер порта. 443 подойдёт, если на сервере его никто не слушает: UDP на 443 похож на QUIC. Занятый порт не возьму</p>
@@ -371,7 +371,7 @@
 > text «203.0.113.0/24»
 - delete #2
 = edit #1
-══ над слоем: Главная › … › Порт или подсеть
+══ над слоем: … › Сервер AWG › Порт или подсеть
 <p>⚠️ Подойдёт только частная подсеть: 10.x, 172.16–172.31 или 192.168.x</p>
 <p>✏️ <b>Новая подсеть</b> · например, <code>10.20.30.0/24</code></p>
 <p>Занятую сервером, шлюзами или их локальными сетями не возьму. 192.168.0.0 и 192.168.1.0 лучше не брать: они стоят у большинства роутеров, и устройство с такой же локальной сетью потеряет связь с ней</p>
@@ -380,7 +380,7 @@
 ### adm.set.mig_prep.port — свой порт: приглашение
 > press set:mig_prep:edit:port:
 = edit #1
-══ над слоем: Главная › … › Порт или подсеть
+══ над слоем: … › Сервер AWG › Порт или подсеть
 <p>✏️ <b>Новый порт</b> · 1–65535</p>
 <p>Пришли номер порта. 443 подойдёт, если на сервере его никто не слушает: UDP на 443 похож на QUIC. Занятый порт не возьму</p>
 <tg-button-row><tg-button type="callback_data" data="x:set_mig_prep:0">✖️ Отмена</tg-button></tg-button-row>
@@ -390,7 +390,7 @@
 > text «443»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Порт или подсеть</b></p>
+<p>… › <tg-button type="callback_data" style="link" data="set:srv:open::">Сервер AWG</tg-button> › <b>Порт или подсеть</b></p>
 <table compact striped>
 <tr><td>Сейчас</td><td align="right">порт 43125, 10.8.1.0/24</td></tr>
 <tr><td>Новый порт</td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:mig_prep:edit:port:">443</tg-button></mark></td></tr>
@@ -406,7 +406,7 @@
 > text «10.20.30»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Порт или подсеть</b></p>
+<p>… › <tg-button type="callback_data" style="link" data="set:srv:open::">Сервер AWG</tg-button> › <b>Порт или подсеть</b></p>
 <table compact striped>
 <tr><td>Сейчас</td><td align="right">порт 43125, 10.8.1.0/24</td></tr>
 <tr><td>Новый порт</td><td align="right"><tg-button type="callback_data" style="link" data="set:mig_prep:edit:port:">443</tg-button></td></tr>
@@ -422,7 +422,7 @@
 > text «10.20.30.0/16»
 - delete #2
 = edit #1
-══ над слоем: Главная › … › Порт или подсеть
+══ над слоем: … › Сервер AWG › Порт или подсеть
 <p>⚠️ Подсеть — вида 10.20.30.0/24, попробуй ещё раз</p>
 <p>✏️ <b>Новая подсеть</b> · например, <code>10.20.30.0/24</code></p>
 <p>Занятую сервером, шлюзами или их локальными сетями не возьму. 192.168.0.0 и 192.168.1.0 лучше не брать: они стоят у большинства роутеров, и устройство с такой же локальной сетью потеряет связь с ней</p>
@@ -431,7 +431,7 @@
 ### adm.set.mig_prep.subnet — своя подсеть: приглашение, введённый порт остаётся
 > press set:mig_prep:edit:subnet:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Порт или подсеть</b></p>
+<p>… › <tg-button type="callback_data" style="link" data="set:srv:open::">Сервер AWG</tg-button> › <b>Порт или подсеть</b></p>
 <table compact striped>
 <tr><td>Сейчас</td><td align="right">порт 43125, 10.8.1.0/24</td></tr>
 <tr><td>Новый порт</td><td align="right"><tg-button type="callback_data" style="link" data="set:mig_prep:edit:port:">443</tg-button></td></tr>
@@ -450,7 +450,7 @@
 ### adm.set.svc.arrows — сервис: ↑ и ↓ у трафика включены
 > press set:svc:do:arrows:on
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -465,7 +465,7 @@
 ### adm.set.svc.arrows.off — сервис: ↑ и ↓ у трафика выключены обратно
 > press set:svc:do:arrows:off
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -480,7 +480,7 @@
 ### adm.set.svc.arrows.cl — карточка профиля: трафик с ↑ и ↓
 > press c:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Ксюша</b></p>
 <p>👤 <b><a href="tg://user?id=2001">Ксюша</a></b> 🟢 онлайн</p>
 <table compact striped>
 <tr><td>💳 Подписка</td><td align="right">🟢 365 дн. · <tg-button type="callback_data" style="link" data="c:extend:3">продлить</tg-button></td></tr>
@@ -501,7 +501,7 @@
 ### adm.set.svc.arrows.dev — карточка устройства: трафик с ↑ и ↓
 > press d:open:3
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
+<p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button> › <b>Телефон</b></p>
 <p>📱 <b>Телефон</b> 🟢 в сети</p>
 <table compact striped>
 <tr><td>Адрес</td><td align="right"><code>10.8.1.4</code></td></tr>
@@ -546,7 +546,7 @@
 ### adm.set.mig.start — начать переезд?
 > press set:mig:do:start:
 = edit #1
-══ над слоем: Главная › Настройки › Сервис
+══ над слоем: Настройки › Сервис
 <p>🚚 <b>Начать переезд?</b></p>
 <p>Для всех устройств будут созданы новые конфигурации — и с этой секунды выдаваться будут только они. Прежние конфигурации продолжат работать до завершения переезда</p>
 <tg-button-row><tg-button type="callback_data" data="set:mig:do:start!:">🚚 Начать</tg-button><tg-button type="callback_data" data="x:set_svc:0">Отмена</tg-button></tg-button-row>
@@ -555,7 +555,7 @@
 ### adm.set.mig.start.yes — переезд начат — след и раздел
 > press set:mig:do:start!:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -578,7 +578,7 @@
 Теперь выдаются только новые конфигурации. Проверь на своём устройстве, прежде чем звать остальных: если не заработает — «🔧 Сервис» → «↩️ Отменить переезд», и никто, кроме тебя, ничего не заметит
   [Скрыть | hd]
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -596,7 +596,7 @@
 ### adm.set.mig.finish — завершить переезд?
 > press set:mig:do:finish:
 = edit #1
-══ над слоем: Главная › Настройки › Сервис
+══ над слоем: Настройки › Сервис
 <p>🚚 <b>Завершить переезд?</b></p>
 <p><b>Потеряют связь после завершения (4):</b> Администратор — iPhone, Администратор — MacBook, Ксюша — Ноутбук, Боря — Планшет. Чтобы восстановить доступ, потребуется обновить настройки на устройстве.<br>Прежние конфигурации будут отключены, статистика трафика объединится.</p>
 <p>⚠️ <b>Новой конфигурации не будет (1):</b> без владельца — Неизвестный пир 10.8.1.70. У этих записей нет ключа на сервере или владельца — они отключатся вместе с прежним интерфейсом</p>
@@ -606,7 +606,7 @@
 ### adm.set.mig.finish.yes — переезд завершён — след, раздел, перезапуск
 > press set:mig:do:finish!:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -631,7 +631,7 @@
 <blockquote expandable>Меняли подсеть — проверь правила, которые писал сам: <code>Match Address</code> в <code>sshd_config</code>, свой DNAT. Старая подсеть могла остаться в них — бот чужих правил не трогает</blockquote>
   [Скрыть | hd]
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -645,7 +645,7 @@
 ### adm.set.mig.cancel — отменить переезд?
 > press set:mig:do:cancel:
 = edit #1
-══ над слоем: Главная › Настройки › Сервис
+══ над слоем: Настройки › Сервис
 <p>↩️ <b>Отменить переезд?</b></p>
 <p>Уже переехали: 1 устройство — соединение не оборвётся, но при следующей настройке ему выдадут прежнюю конфигурацию. Список переехавших будет в разделе «🔧 Сервис»</p>
 <tg-button-row><tg-button type="callback_data" style="danger" data="set:mig:do:cancel!:">↩️ Отменить переезд</tg-button></tg-button-row>
@@ -655,7 +655,7 @@
 ### adm.set.mig.cancel.yes — переезд отменён — след и раздел
 > press set:mig:do:cancel!:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -677,7 +677,7 @@
 ↩️ Переезд отменён: выдаются прежние конфигурации. Уже переехали: 1 устройство; список переехавших — в разделе «🔧 Сервис»
   [Скрыть | hd]
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -693,7 +693,7 @@
 ### adm.list.migdrop.confirm — «🚚 Завершить переезд?» — длинные имена: сколько влезает и «и ещё N» ссылкой на список
 > press set:mig:do:finish:
 = edit #1
-══ над слоем: Главная › Настройки › Сервис
+══ над слоем: Настройки › Сервис
 <p>🚚 <b>Завершить переезд?</b></p>
 <p><b>Потеряют связь после завершения (25):</b> Ксюша — iPhone 0 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё, Ксюша — iPhone 1 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё, Ксюша — iPhone 2 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё, Ксюша — iPhone 3 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё, Ксюша — iPhone 4 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё, Ксюша — iPhone 5 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё, Ксюша — iPhone 6 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё, Ксюша — iPhone 7 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё, Ксюша — iPhone 8 &lt;дача&gt; &amp; «гараж» ёёёёёёёёёёёёёёё <tg-button type="callback_data" style="link" data="go:list-migdrop">и ещё 16</tg-button>. Чтобы восстановить доступ, потребуется обновить настройки на устройстве.<br>Прежние конфигурации будут отключены, статистика трафика объединится.</p>
 <tg-button-row><tg-button type="callback_data" style="danger" data="set:mig:do:finish!:">✅ Завершить</tg-button><tg-button type="callback_data" data="x:set_svc:0">Отмена</tg-button></tg-button-row>
@@ -702,7 +702,7 @@
 ### adm.snap.mig.finish — переезд завершён, 50 потеряли связь — «и ещё 30» ссылкой с «-n»
 > press set:mig:do:finish!:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -727,7 +727,7 @@
 <blockquote expandable>Меняли подсеть — проверь правила, которые писал сам: <code>Match Address</code> в <code>sshd_config</code>, свой DNAT. Старая подсеть могла остаться в них — бот чужих правил не трогает</blockquote>
   [Скрыть | hd]
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -752,7 +752,7 @@
 ### adm.set.svc.keys — «🔧 Сервис» при шлюзе, умеющем смену каналом — «🔑 Ключи линка» последним рядом
 > press set:svc:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
 <table compact striped>
 <tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 <tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
@@ -768,7 +768,7 @@
 ### adm.set.mig.finish.old_uplink — завершить переезд? шлюз на прежнем аплинке
 > press set:mig:do:finish:
 = edit #1
-══ над слоем: Главная › Настройки › Сервис
+══ над слоем: Настройки › Сервис
 <p>🚚 <b>Завершить переезд?</b></p>
 <p><b>Потеряют связь после завершения (4):</b> Администратор — iPhone, Администратор — MacBook, Ксюша — Ноутбук, Боря — Планшет. Чтобы восстановить доступ, потребуется обновить настройки на устройстве.<br>Прежние конфигурации будут отключены, статистика трафика объединится.</p>
 <p>⚠️ <b>Новой конфигурации не будет (1):</b> без владельца — Неизвестный пир 10.8.1.70. У этих записей нет ключа на сервере или владельца — они отключатся вместе с прежним интерфейсом</p>

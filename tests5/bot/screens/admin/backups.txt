@@ -1,7 +1,7 @@
 ### adm.set.backup — бэкапы: фразы нет — только «🔑 Задать ключевую фразу»
 > press set:backup:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <p>⚠️ <b>Ключевая фраза не задана — копии не делаются</b><br>В копии ключи устройств, без шифрования она не уходит</p>
 <tg-button-row><tg-button type="callback_data" style="primary" data="set:backup:do:phrase:">🔑 Задать ключевую фразу</tg-button></tg-button-row>
 <blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
@@ -11,7 +11,7 @@
 ### adm.set.backup.phrase — бэкапы: фраза задана
 > press set:backup:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
 <tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
@@ -27,7 +27,7 @@
 ### adm.set.backup.off — бэкапы выключены
 > press set:backup:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:on">включить</tg-button></td></tr>
 <tr><td>🔐 Ключевая фраза</td><td align="right">задана · <tg-button type="callback_data" style="link" data="set:backup:do:phrase:">сменить</tg-button></td></tr>
@@ -41,7 +41,7 @@
 ### adm.set.backup.email — бэкапы на e-mail
 > press set:backup:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
 <tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
@@ -57,7 +57,7 @@
 ### adm.set.backup.channel — канал на e-mail без ящика
 > press set:backup:pick:app.scheduler.backup_channel:email
 = edit #1
-══ над слоем: Главная › Настройки › Бэкапы
+══ над слоем: Настройки › Бэкапы
 <p>✉️ <b>Подключить почтовый ящик?</b></p>
 <p>Копии на e-mail уходят только с подключённого ящика</p>
 <tg-button-row><tg-button type="callback_data" data="set:email:do:setup:backup">✉️ Подключить ящик</tg-button></tg-button-row>
@@ -67,7 +67,7 @@
 ### adm.set.backup.when — день и час: приглашение
 > press set:backup:edit:app.scheduler.backup_day:
 = edit #1
-══ над слоем: Главная › Настройки › Бэкапы
+══ над слоем: Настройки › Бэкапы
 <p>✏️ <b>День и час автокопии</b> · сейчас 1-е число, 12:00</p>
 <p>Пришли день месяца (1–28) и час (0–23) через пробел, например <code>5 3</code> — 5-е число, 03:00</p>
 <tg-button-row><tg-button type="callback_data" data="x:set_backup:0">✖️ Отмена</tg-button></tg-button-row>
@@ -77,7 +77,7 @@
 > text «5 3»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
 <tr><td>⠀⠀день и час</td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">5-е число, 03:00</tg-button></mark></td></tr>
@@ -93,7 +93,7 @@
 > text «31 12»
 - delete #2
 = edit #1
-══ над слоем: Главная › Настройки › Бэкапы
+══ над слоем: Настройки › Бэкапы
 <p>⚠️ Нужны два числа: день 1–28 и час 0–23, например 1 12</p>
 <p>✏️ <b>День и час автокопии</b> · сейчас 1-е число, 12:00</p>
 <p>Пришли день месяца (1–28) и час (0–23) через пробел, например <code>5 3</code> — 5-е число, 03:00</p>
@@ -102,7 +102,7 @@
 ### adm.set.backup.enc_set — фраза: первый ввод
 > press set:backup:do:phrase:
 = edit #1
-══ над слоем: Главная › Настройки › Бэкапы
+══ над слоем: Настройки › Бэкапы
 <p>🔐 <b>Ключевая фраза</b></p>
 <p>Пришли фразу не короче 8 знаков — сообщение удалю сразу. Храни её вне сервера</p>
 <tg-button-row><tg-button type="callback_data" data="x:set_backup:0">✖️ Отмена</tg-button></tg-button-row>
@@ -112,7 +112,7 @@
 > text «DUMMY-passphrase-1234»
 - delete #2
 = edit #1
-══ над слоем: Главная › Настройки › Бэкапы
+══ над слоем: Настройки › Бэкапы
 <p>🔐 <b>Ключевая фраза ещё раз</b></p>
 <p>Повтори её — так исключим опечатку</p>
 <tg-button-row><tg-button type="callback_data" data="x:set_backup:0">✖️ Отмена</tg-button></tg-button-row>
@@ -121,7 +121,7 @@
 > text «DUMMY-passphrase-1234»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
 <tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
@@ -137,7 +137,7 @@
 > text «DUMMY-passphrase-9999»
 - delete #2
 = edit #1
-══ над слоем: Главная › Настройки › Бэкапы
+══ над слоем: Настройки › Бэкапы
 <p>⚠️ Фразы не совпали — начнём заново</p>
 <p>🔐 <b>Ключевая фраза</b></p>
 <p>Пришли фразу не короче 8 знаков — сообщение удалю сразу. Храни её вне сервера</p>
@@ -147,7 +147,7 @@
 > text «DUMMY12»
 - delete #2
 = edit #1
-══ над слоем: Главная › Настройки › Бэкапы
+══ над слоем: Настройки › Бэкапы
 <p>⚠️ Фраза короче 8 знаков — пришли другую</p>
 <p>🔐 <b>Ключевая фраза</b></p>
 <p>Пришли фразу не короче 8 знаков — сообщение удалю сразу. Храни её вне сервера</p>
@@ -156,7 +156,7 @@
 ### adm.set.backup.nokey_gw — бэкапы: фразы нет, шлюзы есть (ключи линков)
 > press set:backup:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <p>⚠️ <b>Ключевая фраза не задана — копии не делаются</b><br>В копии ключи устройств и линков шлюзов, без шифрования она не уходит</p>
 <tg-button-row><tg-button type="callback_data" style="primary" data="set:backup:do:phrase:">🔑 Задать ключевую фразу</tg-button></tg-button-row>
 <blockquote expandable>Ключевую фразу знаешь только ты: храни её вне сервера — без неё копию не открыть. Бот её не показывает.<br>Смена фразы не перешифровывает старые копии: из чата открываются только копии с нынешней фразой, с прежней — в терминале сервера, <code>sudo awg-bot restore &lt;файл&gt;</code>. Не теряй прежнюю фразу, пока такие копии нужны.<br>Настройки и ключи линков шлюзов — в той же копии</blockquote>
@@ -166,7 +166,7 @@
 ### adm.set.backup.gw — бэкапы со шлюзом: шлюз не на связи — его настройки в копии на дату последней связи
 > press set:backup:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
 <tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
@@ -221,7 +221,7 @@
 ### adm.restore.drop — файл отброшен
 > press set:backup:do:restore_drop:0123456789ab
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
 <tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
@@ -260,7 +260,7 @@
 ### adm.set.backup.now.email — копия сейчас — письмом на ящик
 > press set:backup:do:now:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
 <tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
@@ -282,7 +282,7 @@
 ### adm.set.backup.now — копия сейчас — файлом в чат
 > press set:backup:do:now:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
 <tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
@@ -304,7 +304,7 @@
 ### adm.set.backup.now.rekey — копия сейчас во время смены ключей линка
 > press set:backup:do:now:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
 <tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
@@ -327,7 +327,7 @@
 ### adm.restore.clean.same_host — новый сервер с тем же адресом: адрес назван, предупреждения о другом адресе нет
 > file awg-bot-backup-main-20261005_140000.tgz.enc
 + send #3
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
 <tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
@@ -347,7 +347,7 @@
 ### adm.restore.foreign — бэкап другого сервера на сервер со своими данными
 > file awg-bot-backup-main-20261005_140000.tgz.enc
 + send #3
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
 <tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
@@ -367,7 +367,7 @@
 ### adm.restore.host — адрес сервера отличается от бэкапа
 > file awg-bot-backup-main-20261005_140000.tgz.enc
 + send #3
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
 <tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
@@ -388,7 +388,7 @@
 ### adm.restore — присланная копия этого сервера: вопрос слоем над «💾 Бэкапы»
 > file awg-bot-backup-main-20261005_140000.tgz.enc
 + send #3
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
 <tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
@@ -407,7 +407,7 @@
 ### adm.restore.slots — та же линия: шлюзы по каждому случаю
 > file awg-bot-backup-main-20261005_140000.tgz.enc
 + send #3
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
 <tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
@@ -428,7 +428,7 @@
 ### adm.restore.many — лимит Telegram: 15 шлюзов в вопросе
 > file awg-bot-backup-main-20261005_140000.tgz.enc
 + send #3
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
 <tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
@@ -450,7 +450,7 @@
 ### adm.restore.unreadable — текущая база не читается: шлюзы по файлам линков
 > file awg-bot-backup-main-20261005_140000.tgz.enc
 + send #3
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
 <tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>
@@ -469,7 +469,7 @@
 ### adm.restore.clean — новый сервер: шлюзы из бэкапа, подписки истекли за время без сервера
 > file awg-bot-backup-main-20261005_140000.tgz.enc
 + send #3
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Бэкапы</b></p>
 <table compact striped>
 <tr><td>💾 Автокопия</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:backup:toggle:app.scheduler.backup_enabled:off">выключить</tg-button></td></tr>
 <tr><td>⠀⠀день и час</td><td align="right"><tg-button type="callback_data" style="link" data="set:backup:edit:app.scheduler.backup_day:">1-е число, 12:00</tg-button></td></tr>

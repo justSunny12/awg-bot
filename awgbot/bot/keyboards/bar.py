@@ -48,7 +48,7 @@ _ITEMS: Final[dict[str, tuple[_Item, ...]]] = {
 
 
 def bar(role: str | None, section: Section, *, gateways: bool, at_root: bool) -> InlineKeyboardMarkup | None:
-    """Панель роли `role` под экраном раздела `section` (раздел, чей корень стоит в пути вторым; иначе `home`);
+    """Панель роли `role` под экраном раздела `section` (раздел, с чьего корня начинается путь);
     `at_root` — экран и есть корень раздела. Роли без панели — `None`; раздела у роли нет — `ValueError`."""
     items = _ITEMS.get(role or "")
     if items is None:
@@ -65,10 +65,11 @@ def bar(role: str | None, section: Section, *, gateways: bool, at_root: bool) ->
 
 
 def steps(role: str, *sections: Section) -> tuple[Step, ...]:
-    """Путь до корня раздела: главная роли и корни `sections`; у экрана глубже — его начало."""
+    """Начало пути: корень раздела, отмеченного в панели; `sections` не названы — главная роли. Главной над другим
+    разделом в пути нет: она — соседний пункт той же панели."""
     items = {i.section: i for i in _ITEMS[role]}
-    return (Step(words.MAIN, items["home"].to.pack()),
-            *(Step(words.name(items[s].label), items[s].to.pack()) for s in sections))
+    return tuple(Step(words.MAIN if s == "home" else words.name(items[s].label), items[s].to.pack())
+                 for s in sections or ("home",))
 
 
 __all__ = ["HERE", "Section", "bar", "steps"]

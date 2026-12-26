@@ -2,7 +2,7 @@
 > /start sub
 - delete #1
 + send #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🟢 активна · закончится <tg-time unix="1820991000" format="r">15.09.27 11:50</tg-time></td></tr>
@@ -17,7 +17,7 @@
 > /start sub
 - delete #1
 = edit #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🟢 активна · закончится <tg-time unix="1820991000" format="r">15.09.27 11:50</tg-time></td></tr>
@@ -32,7 +32,7 @@
 > /start sub-n
 - delete #1
 + send #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🟢 активна · закончится <tg-time unix="1820991000" format="r">15.09.27 11:50</tg-time></td></tr>
@@ -47,7 +47,7 @@
 ### cl.sub — 💳 Подписка: годовая активна
 > press m:info
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🟢 активна · закончится <tg-time unix="1820991000" format="r">15.09.27 11:50</tg-time></td></tr>
@@ -62,7 +62,7 @@
 ### cl.sub.month — 💳 Подписка: ежемесячная
 > press m:info
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">ежемесячная</td></tr>
 <tr><td>Состояние</td><td align="right">🟢 активна · закончится <tg-time unix="1792047000" format="r">15.10 11:50</tg-time></td></tr>
@@ -77,7 +77,7 @@
 ### cl.sub.never — 💳 Подписка: бессрочная
 > press m:info
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">бессрочная</td></tr>
 <tr><td>Состояние</td><td align="right">🟢 активна</td></tr>
@@ -89,7 +89,7 @@
 ### cl.sub.rf — 💳 Подписка: с РФ-доступом
 > press m:info
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🟢 активна · закончится <tg-time unix="1820991000" format="r">15.09.27 11:50</tg-time></td></tr>
@@ -104,7 +104,7 @@
 ### cl.sub.capped — 💳 Подписка: лимит трафика
 > press m:info
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🟢 активна · закончится <tg-time unix="1820991000" format="r">15.09.27 11:50</tg-time></td></tr>
@@ -119,7 +119,7 @@
 ### cl.sub.expiring — 💳 Подписка: истекает
 > press m:info
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🟡 истекает <tg-time unix="1789714800" format="r">18.09 12:00</tg-time></td></tr>
@@ -134,7 +134,7 @@
 ### cl.sub.expired — 💳 Подписка: истекла
 > press m:info
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🔴 истекла <tg-time unix="1789023600" format="dt">10.09 12:00</tg-time></td></tr>
@@ -148,7 +148,7 @@
 ### cl.sub.paused — 💳 Подписка: своя пауза
 > press m:info
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">⏸️ на паузе до <tg-time unix="1790319600" format="dt">25.09 12:00</tg-time></td></tr>
@@ -163,7 +163,7 @@
 ### cl.sub.admin_paused — 💳 Подписка: приостановлена администратором
 > press m:info
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">⏸️ на паузе (поставил администратор)</td></tr>
@@ -176,7 +176,7 @@
 ### cl.sub.no_days — 💳 Подписка: дней паузы нет
 > press m:info
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🟢 активна · закончится <tg-time unix="1820905200" format="r">14.09.27 12:00</tg-time></td></tr>
@@ -191,7 +191,7 @@
 ### cl.sub.admin_silent — 💳 Подписка: тихая пауза администратора не видна
 > press m:info
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🟢 активна · закончится <tg-time unix="1820991000" format="r">15.09.27 11:50</tg-time></td></tr>
@@ -206,7 +206,7 @@
 ### cl.pause.ask — ⏸️ Пауза: пресеты дней
 > press pz:ask:3:0
 = edit #1
-══ над слоем: Главная › Подписка
+══ над слоем: Подписка
 <p>⏸️ <b>Пауза</b> — на сколько дней? · доступно 28 дн.</p>
 <p>VPN выключится, а срок подписки сдвинется на дни паузы. Снимешь раньше — неизрасходованные дни вернутся на счёт</p>
 <p>⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен, и снять паузу будет нечем</p>
@@ -217,7 +217,7 @@
 ### cl.pause.ask.few — ⏸️ Пауза: дней меньше пресета
 > press pz:ask:3:0
 = edit #1
-══ над слоем: Главная › Подписка
+══ над слоем: Подписка
 <p>⏸️ <b>Пауза</b> — на сколько дней? · доступно 5 дн.</p>
 <p>VPN выключится, а срок подписки сдвинется на дни паузы. Снимешь раньше — неизрасходованные дни вернутся на счёт</p>
 <p>⚠️ Если Telegram у тебя открывается только через этот VPN — бот станет недоступен, и снять паузу будет нечем</p>
@@ -232,7 +232,7 @@
 ### cl.pause.ask.mail — ⏸️ Пауза: почтовый выход есть — без предупреждения
 > press pz:ask:3:0
 = edit #1
-══ над слоем: Главная › Подписка
+══ над слоем: Подписка
 <p>⏸️ <b>Пауза</b> — на сколько дней? · доступно 28 дн.</p>
 <p>VPN выключится, а срок подписки сдвинется на дни паузы. Снимешь раньше — неизрасходованные дни вернутся на счёт</p>
 <tg-button-row><tg-button type="callback_data" data="pz:pick:3:7">7 дн.</tg-button><tg-button type="callback_data" data="pz:pick:3:14">14 дн.</tg-button><tg-button type="callback_data" data="pz:pick:3:28">28 дн.</tg-button></tg-button-row>
@@ -242,7 +242,7 @@
 ### cl.pause.pick.mail — пауза на 7 дней — итог, аварийный код, подписка
 > press pz:pick:3:7
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">⏸️ на паузе до <tg-time unix="1790060400" format="dt">22.09 12:00</tg-time></td></tr>
@@ -260,7 +260,7 @@
 ### cl.pause.pick — пауза на 7 дней — итог и подписка
 > press pz:pick:3:7
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">⏸️ на паузе до <tg-time unix="1790060400" format="dt">22.09 12:00</tg-time></td></tr>
@@ -275,7 +275,7 @@
 ### cl.pause.other — пауза: своё число — приглашение
 > press pz:other:3:0
 = edit #1
-══ над слоем: Главная › Подписка
+══ над слоем: Подписка
 <p>✏️ <b>Пауза</b> · доступно 28 дн.</p>
 <p>Пришли число дней, от 1 до 28</p>
 <tg-button-row><tg-button type="callback_data" data="x:sub:0">✖️ Отмена</tg-button></tg-button-row>
@@ -285,7 +285,7 @@
 > text «100»
 - delete #2
 = edit #1
-══ над слоем: Главная › Подписка
+══ над слоем: Подписка
 <p>⚠️ Нужно целое число от 1 до 28</p>
 <p>✏️ <b>Пауза</b> · доступно 28 дн.</p>
 <p>Пришли число дней, от 1 до 28</p>
@@ -295,7 +295,7 @@
 > text «10»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right"><mark>⏸️ на паузе до <tg-time unix="1790319600" format="dt">25.09 12:00</tg-time></mark></td></tr>
@@ -310,7 +310,7 @@
 > press x:sub:0
 ~ (пустой ответ)
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🟢 активна · закончится <tg-time unix="1820991000" format="r">15.09.27 11:50</tg-time></td></tr>
@@ -325,7 +325,7 @@
 > press x:sub:0
 ~ (пустой ответ)
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🟢 активна · закончится <tg-time unix="1820991000" format="r">15.09.27 11:50</tg-time></td></tr>
@@ -339,7 +339,7 @@
 ### cl.pause.resume — приостановка: «снять»
 > press pz:resume:3:0
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🟢 активна · закончится <tg-time unix="1820991000" format="r">15.09.27 11:50</tg-time></td></tr>
@@ -355,7 +355,7 @@
 > press pz:resume:3:0
 ~! Эту паузу поставил администратор — снять её может только он
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">⏸️ на паузе (поставил администратор)</td></tr>
@@ -368,7 +368,7 @@
 > press pz:resume:3:0
 ~! Подписка не на паузе
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🟢 активна · закончится <tg-time unix="1820991000" format="r">15.09.27 11:50</tg-time></td></tr>
@@ -402,7 +402,7 @@
 - markup off #1
 ~ (пустой ответ)
 + send #2
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🟡 истекает <tg-time unix="1790060400" format="r">22.09 12:00</tg-time></td></tr>
@@ -416,7 +416,7 @@
 ### cl.sub.unlimited — 💳 Подписка: устройств без лимита
 > press m:info
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🟢 активна · закончится <tg-time unix="1820991000" format="r">15.09.27 11:50</tg-time></td></tr>
@@ -431,7 +431,7 @@
 ### cl.sub.blocked — 💳 Подписка: заблокирована администратором без паузы
 > press m:info
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🔴 приостановлена</td></tr>
@@ -447,7 +447,7 @@
 > press pz:resume:3:0
 ~! Подписка не на паузе
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Подписка</b></p>
+<p><b>Подписка</b></p>
 <table compact striped>
 <tr><td>Вид</td><td align="right">годовая</td></tr>
 <tr><td>Состояние</td><td align="right">🟢 активна · закончится <tg-time unix="1820991000" format="r">15.09.27 11:50</tg-time></td></tr>

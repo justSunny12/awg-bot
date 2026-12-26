@@ -52,8 +52,8 @@ def test_a_single_page_has_no_turns():
 def test_the_path_leads_where_the_bar_leads(role, section):
     under = bar(role, section, gateways=True, at_root=False)
     assert under is not None
-    datas = [b.callback_data for b in under.inline_keyboard[0]]
-    home, root = steps(role, section)
-    assert (home.data, root.data) == (datas[0], next(b.callback_data for b in under.inline_keyboard[0]
-                                                     if b.text.startswith("•")))
+    (root,) = steps(role, section)                          # главная — соседний пункт панели, а не шаг над разделом
+    assert root.data == next(b.callback_data for b in under.inline_keyboard[0] if b.text.startswith("•"))
     assert root.label and " " not in root.label
+    (home,) = steps(role)
+    assert home.data == under.inline_keyboard[0][0].callback_data
