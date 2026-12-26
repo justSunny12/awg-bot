@@ -11,16 +11,12 @@
 """
 from __future__ import annotations
 
-import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
 from aiogram import F, Router
-from aiogram.filters.callback_data import CallbackQueryFilter
-from aiogram.types import CallbackQuery, User
 
-from awgbot.bot import links, routers
 from awgbot.bot.callbacks import Menu
 from awgbot.bot.filters import RoleFilter
 from awgbot.bot.handlers import door
@@ -29,6 +25,7 @@ from awgbot.bot.store.msgs import HIDES
 from awgbot.render import links as grammar
 from awgbot.render.textfmt import rich
 from tests5.bot.screens.kit import catalog, scenarios
+from tests5.bot.screens.kit.presses import BUTTON, NOT_PRESSES, Chain, chains, handlers as role_handlers, taken
 from tests5.bot.screens.kit.shots import PEERS
 from tests5.bot.screens.kit.unhandled import listed
 from tests5.bot.screens.kit.world import ADMIN as ADMIN_TG
@@ -36,42 +33,6 @@ from tests5.bot.screens.kit.world import ADMIN as ADMIN_TG
 WORD = {"admin": "server", "client": "server", "guest": "server"}
 FILE_ROLES = {"admin": (ADMIN,), "client": (CLIENT,), "guest": (INVITED,)}
 ADMIN_CHAT = PEERS[ADMIN_TG]                 # подпись чужого чата администратора в ленте
-_BUTTON = re.compile(r"\[[^\[\]|]* \| ([^\]\s]+)\]|<tg-button [^<>]*\bdata=\"([^\"]+)\"")    # под сообщением и в тексте
-_DOORS = {ADMIN: links.parse_admin, CLIENT: links.parse_client, INVITED: links.parse_guest}
-_NOT_PRESSES = ("http", "tg:", "copy")
-
-Chain = tuple[Any, ...]                      # фильтры маршрутизаторов сверху вниз и фильтры обработчика
-
-
-def chains(r: Router, above: Chain = ()) -> Iterator[Chain]:
-    """Цепочки фильтров нажатий: фильтр роли может стоять на любом маршрутизаторе выше обработчика."""
-    own = above + tuple(f.callback for f in (r.callback_query._handler.filters or []))
-    for h in r.callback_query.handlers:
-        yield own + tuple(f.callback for f in (h.filters or []))
-    for sub in r.sub_routers:
-        yield from chains(sub, own)
-
-
-def leads(data: str, role: str) -> bool:
-    """Дверь `go:<параметр>` ведёт у роли на экран: маршрут у дверей один на всех, и сам по себе он не говорит ничего."""
-    to = data.removeprefix(rich.GO)
-    return grammar.is_list(to) or to == grammar.REFRESH and role == ADMIN or _DOORS[role](to) is not None
-
-
-async def taken(data: str, handlers: Sequence[Chain], role: str) -> bool:
-    """Нажатие с данными `data` в чате роли `role` разбирает хоть одна цепочка, а дверь ещё и ведёт на экран."""
-    if data.startswith(rich.GO) and not leads(data, role):
-        return False
-    cb = CallbackQuery(id="1", from_user=User(id=1, is_bot=False, first_name="a"), chat_instance="x", data=data)
-    for chain in handlers:
-        datas = [f for f in chain if isinstance(f, CallbackQueryFilter)]
-        if not datas:
-            continue
-        if any(isinstance(f, RoleFilter) and role not in f.roles for f in chain):
-            continue
-        if all([await f(cb) for f in datas]):
-            return True
-    return False
 
 
 def chat_role(name: str, to: str) -> tuple[str, tuple[str, ...]]:
@@ -93,14 +54,14 @@ async def unhandled() -> set[str]:
     covered = scenarios.covered()
     out: set[str] = set()
     for name in catalog.FILES:
-        handlers = [c for top in routers.routers_for(WORD[name]) if top.name != "stale" for c in chains(top)]
+        handlers = role_handlers(WORD[name])
         seen: set[tuple[str, str]] = set()
         for sid, (_, block) in catalog.load(name).items():
             if sid not in covered:
                 continue
             for to, calls in catalog.streams(block)[1].items():
-                for data in (m.group(1) or m.group(2) for call in calls for line in call for m in _BUTTON.finditer(line)):
-                    if data in HIDES or data.startswith(_NOT_PRESSES) or (to, data) in seen:
+                for data in (m.group(1) or m.group(2) for call in calls for line in call for m in BUTTON.finditer(line)):
+                    if data in HIDES or data.startswith(NOT_PRESSES) or (to, data) in seen:
                         continue
                     seen.add((to, data))
                     if not await pressable(name, to, data, handlers):
@@ -124,7 +85,7 @@ async def test_a_door_counts_only_where_its_screen_is() -> None:
 
 def test_the_buttons_are_found_under_the_message_and_in_its_text() -> None:
     line = f"  [⬅️ Меню | m:main] {rich.word('a', 'm:info')}{rich.button('b', 'dd:1:ask', 'danger')}{rich.copy('c', 'data=x')}"
-    assert [m.group(1) or m.group(2) for m in _BUTTON.finditer(line)] == ["m:main", "m:info", "dd:1:ask"]
+    assert [m.group(1) or m.group(2) for m in BUTTON.finditer(line)] == ["m:main", "m:info", "dd:1:ask"]
 
 
 def test_the_groups_of_the_list_are_parsed_and_a_line_without_an_owner_is_refused(tmp_path) -> None:
