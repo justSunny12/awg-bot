@@ -16,9 +16,9 @@ from typing import Any, Final
 
 from awgbot.proto import events as ev
 from awgbot.render import fleet, moment as _moment, notice
-from awgbot.render.events import Shown, ref, template
+from awgbot.render.events import Shown, template
 from awgbot.render.gateway.why import rekey_why
-from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_ref, lines, now, os_line, text, ver
+from awgbot.render.words import entity, esc_q, gw_link, gw_ref, lines, now, os_line, text, ver
 
 # повторы догона: через сколько — словами (в тексте)
 RETRY_WORDS: Final = ("30 минут", "2 часа", "6 часов")
@@ -111,21 +111,21 @@ def uplink_unreverted(link: str, os: str = "") -> str:
 
 
 def installed(display: str) -> str:
-    """Шлюз вышел на связь: агент стоит, канал поднят."""
-    return f"✅ Шлюз <b>{esc_q(display)}</b> успешно настроен 🎉"
+    """Шлюз вышел на связь: агент стоит, канал поднят. Имени нет — без пустого выделения."""
+    name = f" <b>{esc_q(display)}</b>" if display else ""
+    return f"✅ Шлюз{name} успешно настроен 🎉"
 
 
 # ── подключение командой ─────────────────────────────────────────────────────
 
 def until(iso: Any, tz: tzinfo, ref_at: datetime | None) -> str:
-    """«13:07 (UTC+3)»; срок не сегодня — с датой; не разобрать — пусто."""
+    """«15.01 13:07» — дата и время без метки пояса, как у прочих уведомлений; год — только не текущий; не
+    разобрать — пусто."""
     try:
         dt = _moment.parse_iso(iso, tz)
     except (ValueError, TypeError):
         return ""
-    if dt.astimezone(tz).date() == (ref_at or now(tz)).astimezone(tz).date():
-        return _moment.fmt_clock_ui(dt, tz)
-    return _moment.fmt_dt_ui(dt, tz, ref_at)
+    return _moment.fmt_dt_ui(dt, tz, ref_at, label=False)
 
 
 def join_expired(name: str, when: str, replace: bool) -> str:
@@ -188,9 +188,15 @@ def heard(gw: str) -> str:
 # ── шаблоны ──────────────────────────────────────────────────────────────────
 
 def _link(s: Shown) -> str:
-    """Имя слота, как на экранах, — меткой ссылки на карточку."""
+    """Имя слота, как на экранах, — меткой ссылки на карточку; имени нет — «Шлюз N» без ссылки."""
     slot, name = entity(s.get("slot"))
-    return ref("slot", slot, esc(name))
+    return gw_link(name, slot)
+
+
+def _quoted(s: Shown) -> str:
+    """Имя слота в кавычках меткой ссылки на карточку; имени нет — «Шлюз N» без ссылки и без пустых кавычек."""
+    slot, name = entity(s.get("slot"))
+    return gw_ref(name, slot=slot) if name else gw_link(name, slot)
 
 
 def _gw(s: Shown) -> str:
@@ -315,14 +321,14 @@ def _join_revert_failed(s: Shown) -> str:
 
 @template(ev.evt_gateway_silent, variants=["link", "link_calm"])
 def _silent_link(s: Shown) -> str:
-    return silent_link(_link(s))
+    return silent_link(_quoted(s))
 
 
 @template(ev.evt_gateway_silent, variants=["agent", "agent_calm"])
 def _silent_agent(s: Shown) -> str:
-    return silent_agent(_link(s))
+    return silent_agent(_quoted(s))
 
 
 @template(ev.evt_gateway_heard)
 def _heard(s: Shown) -> str:
-    return heard(_link(s))
+    return heard(_quoted(s))

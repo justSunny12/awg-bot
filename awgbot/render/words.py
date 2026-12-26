@@ -147,6 +147,14 @@ def said_by(slot: int, name: str = "", label: str = "", gone: bool = False) -> s
     return f"Шлюз {gw_ref(name, label, slot=slot)}:\n" if name else f"Шлюз {int(slot)}:\n"
 
 
+def gw_link(name: str, slot: int) -> str:
+    """Имя слота меткой ссылки на карточку; имени в событии нет (строки слота уже нет или имя не прочиталось) —
+    «Шлюз N» без ссылки: пустая ссылка в тексте не видна, и фраза осталась бы без подлежащего."""
+    if not name:
+        return f"Шлюз {int(slot)}" if slot else "Шлюз"
+    return ref("slot", int(slot), esc_blank(name))
+
+
 def t_me(bot_username: str = "", chats: dict[str, Any] | None = None) -> Callable[[str, int], str | None]:
     """Адреса меток ссылок по прежнему правилу: экраны бота сервера —
     `https://t.me/<бот>?start=<параметр>` (без имени бота — без ссылки); чаты ботов

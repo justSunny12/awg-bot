@@ -19,7 +19,7 @@ from awgbot.render.moment import fmt_dt_ui, iso_dt
 from awgbot.render.events import Shown, plain, template
 from awgbot.render.textfmt.atoms import _u16
 from awgbot.render.units import plural_ru
-from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_ref, items, now, nth, text
+from awgbot.render.words import entity, esc_blank as esc, gw_ref, items, lines, now, nth, os_line, text
 
 _e = esc
 
@@ -169,19 +169,33 @@ def _wait_ref(s: Shown) -> str:
 
 # ── сторона шлюза: настройки из копии на сервере AWG ─────────────────────────
 
+# группы настроек из копии (`KeepGroup` канала шлюза) словами; код без слов не показывается — человеку он ничего не
+# говорит, и тогда называется всё целиком
+KEEP_GROUPS: Final = {"ssh_tunnel": "SSH-доступ из туннеля", "ssh_filter": "фильтр SSH-доступа снаружи",
+                      "ssh_allow": "адреса SSH-доступа снаружи"}
+KEEP_ALL: Final = "настройки шлюза"
+# почему настройки из копии не встали (`gw.keep.model.NotReturned`); код без слов — общей фразой, не кодом
+KEEP_WHY: Final = {"ssh": "правила SSH-доступа не записались"}
+KEEP_WHY_UNKNOWN: Final = "причина не названа"
+
+
 def keep_received(groups: Sequence[str], at_iso: str, *, tz: tzinfo, ref_at: Any = None) -> str:
     """Переустановка того же устройства: настройки шлюза из копии на сервере
-    AWG применены молча — что именно и на какую дату."""
-    when = iso_dt(at_iso, tz, ref_at, "?")                  # год — только не текущий
-    what = ", ".join(groups) if groups else "настройки шлюза"
-    return f"💾 Настройки шлюза получены с сервера AWG: {esc_q(what)} — как на {when}"
+    AWG применены молча — что именно и на какую дату (без метки пояса, год —
+    только не текущий; даты нет — без неё)."""
+    when = iso_dt(at_iso, tz, ref_at, "", label=False)
+    named = [KEEP_GROUPS[g] for g in groups if g in KEEP_GROUPS]
+    what = ", ".join(named) if named else KEEP_ALL
+    return f"💾 Настройки шлюза получены с сервера AWG: {what}" + (f" — как на {when}" if when else "")
 
 
-def keep_failed(why: str) -> str:
+def keep_failed(why: str, os: str = "") -> str:
     """Переустановка того же устройства: настройки с сервера AWG не встали —
-    ничего не изменилось, копия на сервере цела, повтор при следующем подключении."""
-    return (f"⚠️ Настройки шлюза с сервера AWG не применены: {esc_q(why)} — остались текущие, копия на "
-            "сервере цела; повторю при следующем подключении к серверу")
+    ничего не изменилось, копия на сервере цела, повтор при следующем подключении;
+    `os` — строка текста системы (разметка)."""
+    said = KEEP_WHY.get(why, KEEP_WHY_UNKNOWN)
+    return lines(f"⚠️ Настройки шлюза с сервера AWG не применены: {said} — остались текущие, копия на "
+                 "сервере цела; повторю при следующем подключении к серверу", os)
 
 
 # ── шаблоны ──────────────────────────────────────────────────────────────────
@@ -228,4 +242,4 @@ def _keep_received(s: Shown) -> str:
 
 @template(ev.evt_backup_gateway_settings_not_returned)
 def _keep_failed(s: Shown) -> str:
-    return keep_failed(text(s, "reason"))
+    return keep_failed(text(s, "reason"), os_line(s))

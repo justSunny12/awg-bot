@@ -16,7 +16,7 @@ from awgbot.proto import events as ev
 from awgbot.render.events import Shown, ref, template
 from awgbot.render.gateway.doc import unreverted_left
 from awgbot.render.gateway.why import cfg_why
-from awgbot.render.words import entity, esc_blank as esc, items, num, os_line, text
+from awgbot.render.words import entity, gw_link, items, num, os_line, text
 
 ALL_LIST: Final = "весь список"                # метка ссылки на полный список расхождений
 DRIFT_MAX_LINES: Final = 20                  # строк на группу устройств в уведомлении; дальше «…и ещё N»
@@ -162,5 +162,5 @@ def _drift(s: Shown) -> str:
     back = [UNREVERTED[str(i["kind"])][1] for i in found if i.get("kind") in UNREVERTED]
     reason = text(s, "reason")
     why = cfg_why(reason, text(s, "key"), num(s, "n")) if reason else ""
-    return drift_text(ref("slot", slot, esc(name)), _rows(found), why, admin,
+    return drift_text(gw_link(name, slot), _rows(found), why, admin,
                       ref("drift", slot, ALL_LIST) if s.get("cut") else "", back, os_line(s), bool(reason))

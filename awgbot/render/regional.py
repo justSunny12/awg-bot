@@ -13,7 +13,7 @@ from typing import Any, Final, Sequence
 from awgbot.proto import events as ev
 from awgbot.render import routing as _access
 from awgbot.render.events import Shown, ref, template
-from awgbot.render.words import entity, esc_blank as esc, esc_q, items, os_line, text
+from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_link, items, lines, os_line, text
 
 # вердикт замера «шлюз отвечает, наружу не пройти» — слово фасада зондов
 PROBE_NO_PATH: Final = "path"
@@ -68,23 +68,26 @@ def effect_line() -> str:
 
 
 def standby_also_down(links: Sequence[str]) -> str:
-    return f"Резервный {', '.join(links)} тоже не отвечает."
+    return f"Резервный {', '.join(links)} тоже не отвечает"
+
+
+def _unavailable(verdict: str, link: str | None, also: Sequence[str]) -> str:
+    """Несущий шлюз не проходит замер, переложить некуда: те же слова, что у замера при включении доступа (замер
+    видит одно и то же — трафик наружу не проходит); резервные, которые тоже лежат, — второй строкой: они
+    объясняют, почему трафик не переложен."""
+    head = _access.gateway_warning(verdict, at_start=False, gw=link or "", ok="ok", no_path=PROBE_NO_PATH)
+    return lines(head, standby_also_down(also) if also else "")
 
 
 def gw_down(link: str | None, *, also: Sequence[str] = ()) -> str:
-    """Активный шлюз не отвечает. `link` — его имя готовой разметкой (`None` — не
-    назван); `also` — резервные, которые тоже лежат: их строка идёт сразу за
-    первой фразой, до объяснения эффекта."""
-    who = f" {link}" if link is not None else ""
-    tail = (" " + standby_also_down(also)) if also else ""
-    return f"🔴 Шлюз{who} не отвечает.{tail}\n" + effect_line()
+    """Активный шлюз не пропускает трафик наружу. `link` — его имя готовой разметкой (`None` — не назван: «Шлюз
+    РФ-доступа»); `also` — резервные, которые тоже лежат."""
+    return _unavailable("down", link, also)
 
 
 def gw_no_path(link: str | None, *, also: Sequence[str] = ()) -> str:
-    who = f" {link}" if link is not None else ""
-    tail = (" " + standby_also_down(also)) if also else ""
-    return (f"🔴 Шлюз{who} отвечает, но интернета за ним нет "
-            f"— проверь аплинк и NAT на самом шлюзе.{tail}\n" + effect_line())
+    """Активный шлюз отвечает, а интернета за ним нет — чинить на самом шлюзе."""
+    return _unavailable(PROBE_NO_PATH, link, also)
 
 
 def gw_line(link: str | None, *, also: Sequence[str] = ()) -> str:
@@ -137,7 +140,7 @@ def standby_up(link: str, active_name: str | None) -> str:
 
 def _link(value: Any) -> str:
     slot, name = entity(value)
-    return ref("slot", slot, esc(name))
+    return gw_link(name, slot)
 
 
 def _name(value: Any) -> str:
@@ -154,8 +157,10 @@ def _maybe(s: Shown, field: str) -> Any:
 
 
 def _named(value: Any) -> str | None:
-    """Активный шлюз ссылкой; слота нет (номер 0 — обвязка без строки слота) — шлюз не назван."""
-    return _link(value) if entity(value)[0] else None
+    """Активный шлюз ссылкой; слота нет (номер 0 — обвязка без строки слота) или имени нет (слот снят) — шлюз не
+    назван."""
+    slot, name = entity(value)
+    return gw_link(name, slot) if slot and name else None
 
 
 @template(ev.evt_regionalRouting_unavailable, variants=["gateway_down"])

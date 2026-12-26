@@ -250,8 +250,14 @@ ROOT = press("set:rt:open::")
 HOUR = call("час вышел", _hour)
 
 
+# срок команды в уведомлении «не завершилось за час» — дата и время без метки пояса, как у прочих уведомлений
+UNTIL = frozenset({"за час, до "})
+
+
 def _shot(sid: str, steps: tuple[Step, ...], ready: tuple[Step, ...] = (), title: str = "") -> Shot:
-    return Shot(sid, "admin", steps, None, title or catalog.load("admin")[sid][0], me=ADMIN, ready=(start(""), *ready))
+    times = UNTIL if sid.endswith(".expired") else frozenset()
+    return Shot(sid, "admin", steps, None, title or catalog.load("admin")[sid][0], me=ADMIN, ready=(start(""), *ready),
+                times=times)
 
 
 ADDED: set[str] = set()
