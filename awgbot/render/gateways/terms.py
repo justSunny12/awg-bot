@@ -21,9 +21,13 @@ EDIT: Final = "изменить"
 SET_UP: Final = "настроить"
 OPEN: Final = "открыть"
 REMOVE: Final = "убрать"
+TURN_ON: Final = "включить"
+TURN_OFF: Final = "выключить"
+NEVER: Final = "ещё не обновлялись"         # общие списки
+SMB: Final = "🗂 SMB"
 # показания шлюза спрашиваются в момент показа; связи нет — так и сказано, а не «всё хорошо»
 NO_LINK: Final = "нет связи со шлюзом"
-OTHER_LINE: Final = chat.GATEWAY_LINE         # шлюз другой линии выпусков: экран говорит только это, действий нет
+OTHER_LINE: Final = f"⚠️ {chat.GATEWAY_LINE}"   # шлюз другой линии выпусков: экран говорит только это, действий нет
 NOT_ADDED: Final = "Не добавлено:"
 NOT_TAKEN: Final = "Не принято:"
 SHOWN: Final = 5                            # не принятого поимённо; прочее — дверью в список
@@ -55,4 +59,4 @@ def rejected(rows: Sequence[str], more: str) -> str:
 
 
 __all__ = ["EDIT", "HEALTH", "HERE", "NETS", "NOT_ADDED", "NOT_TAKEN", "NO_LINK", "OPEN", "OTHER_LINE", "REMOVE", "ROUTER",
-           "SETUP", "SETUP_STEP", "SET_UP", "SHOWN", "SSH", "SWITCH", "VPN", "name", "rejected", "rest", "step"]
+           "NEVER", "SETUP", "SETUP_STEP", "SMB", "TURN_OFF", "TURN_ON", "SET_UP", "SHOWN", "SSH", "SWITCH", "VPN", "name", "rejected", "rest", "step"]

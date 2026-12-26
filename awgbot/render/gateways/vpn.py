@@ -8,16 +8,14 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import Final, Mapping
 
+from awgbot.render.gateways.terms import NEVER, SMB, TURN_OFF, TURN_ON
 from awgbot.render.textfmt.base import _e, num
 from awgbot.render.units import plural_ru
 
 MODE: Final = "Режим"
 ON: Final = "✅ вкл"
 OFF: Final = "☑️ выкл"
-TURN_ON: Final = "включить"
-TURN_OFF: Final = "выключить"
 NETS_FIRST: Final = "Сначала задай подсети в настройках шлюза"
-OTHER_LINE: Final = "⚠️ Шлюз на другой версии — сначала обнови его"
 
 STATE: Final = "Состояние"
 WORKS: Final = "🟢 работает"
@@ -33,7 +31,6 @@ OTHER_CHECK: Final = "другая проверка"
 ROUTER: Final = "🛜 Роутер"
 COMMANDS: Final = "команды"
 SHARED: Final = "📋 Общие списки"
-NEVER: Final = "ещё не обновлялись"
 COUNTS_UNREAD: Final = "счёт не прочитан"
 
 DETAILS: Final = "🔎 Подробности"
@@ -41,7 +38,6 @@ IFACE: Final = "Интерфейс"
 FROM_ROUTER: Final = "С роутера"
 IN_TUNNEL: Final = "В туннеле"
 DNS: Final = "DNS"
-SMB: Final = "🗂 SMB"
 NOT_KNOWN: Final = "не узнать"
 NO_ADDRS: Final = "адресов нет"
 UPLINK: Final = "аплинк"
@@ -106,6 +102,6 @@ def note(shared_on: bool) -> tuple[str, ...]:
 
 
 __all__ = ["CHECKS", "COMMANDS", "COUNTS_UNREAD", "DETAILS", "DNS", "FROM_ROUTER", "IFACE", "IN_TUNNEL", "MODE", "NETS_FIRST",
-           "NEVER", "NOTE", "NOTE_SHARED", "NOT_KNOWN", "NO_ADDRS", "OFF", "ON", "OTHER_CHECK", "OTHER_LINE", "ROUTER",
+           "NEVER", "NOTE", "NOTE_SHARED", "NOT_KNOWN", "NO_ADDRS", "OFF", "ON", "OTHER_CHECK", "ROUTER",
            "SHARED", "SMB", "SMB_NONE", "SMB_WAIT", "STATE", "TURN_OFF", "TURN_ON", "UNCHECKED", "UNKNOWN", "UPLINK",
            "WORKS", "broken", "code", "dns", "iface", "note", "packets", "rest", "shared", "smb", "virtual"]

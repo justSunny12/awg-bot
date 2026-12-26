@@ -179,7 +179,7 @@ async def test_a_gateway_of_another_line_is_offered_nothing(sockdir):
     async with _stand(sockdir, replace(ON, usable=False)) as h:
         await h.press(OPEN)
         datas = _card.datas(h.shown)
-        assert vw.OTHER_LINE in h.shown and vw.ON in h.shown
+        assert words.OTHER_LINE in h.shown and vw.ON in h.shown
         assert not any(f":{a}:" in d for d in datas for a in (kb.TRANSIT_ASK, owned.DEL, kb.IN_TUNNEL, kb.IN_DIRECT))
 
 

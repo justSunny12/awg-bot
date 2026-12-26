@@ -10,8 +10,7 @@
 страницы помнит `paging` по месту показа. Ссылка открывает снимок с первой страницы; с меткой «-n» (из уведомления
 или следа) — новым сообщением внизу, листание — на месте. Данные — на момент события, поэтому «сейчас» в шапке нет.
 
-Администратору список шлюзов читается для панели (и имени шлюза в пути); не узнать — панель без шлюзов и шаг без
-шлюза: снимок лежит у бота и открывается и тогда, когда агент молчит.
+Агент для снимка не нужен: всё, что показано, лежит у бота, а есть ли шлюзы, панель знает из данных обновления.
 """
 from __future__ import annotations
 
@@ -21,10 +20,7 @@ from typing import Any, Final
 from aiogram.types import InlineKeyboardMarkup, Message
 
 from awgbot.agent.access.model import Who
-from awgbot.agent.slots import api as slots_api
-from awgbot.agent.slots.model import Slot
-from awgbot.bot import links, paging, reads, screens, show, tidy
-from awgbot.bot.agent import Link
+from awgbot.bot import links, paging, screens, show, tidy
 from awgbot.bot.callbacks import ListCB
 from awgbot.bot.keyboards import bar
 from awgbot.bot.keyboards import common as kb
@@ -41,7 +37,6 @@ from awgbot.render.textfmt.fit import Step
 KIND: Final = snapshot.KIND
 ROLES: Final = (ADMIN, CLIENT, INVITED)
 SCREEN: Final = f"ls_{KIND}"            # имя списка для памяти страниц и листания (`PageCB.screen`)
-SLOTS_S: Final = 5.0                    # чтение шлюзов для панели: зависший агент не держит экран
 _PROBE: Final = ListCB(kind=KIND, key="k" * snaps.KEY_LEN)
 
 
@@ -50,15 +45,8 @@ def known(kind: str, role: str) -> bool:
     return kind == KIND and role in ROLES
 
 
-async def _slots(link: Link | None) -> Sequence[Slot] | None:
-    if link is None:
-        return None
-    got = await reads.tried(link.of(slots_api.Api, "slots").list(), limit=SLOTS_S)
-    return None if isinstance(got, Exception) else list(got)
-
-
-def _under(role: str, section: bar.Section, slots: Sequence[Slot] | None) -> InlineKeyboardMarkup:
-    got = bar.bar(role, section, gateways=bool(slots), at_root=False)
+def _under(role: str, section: bar.Section, gateways: bool) -> InlineKeyboardMarkup:
+    got = bar.bar(role, section, gateways=gateways, at_root=False)
     assert got is not None                               # у ролей снимка панель есть
     return got
 
@@ -90,19 +78,18 @@ def _pages(rows: list[str], table: bool, steps: Sequence[Step], top: str) -> lis
     return pages.split(rows, head_len, "\n", paging.ROWS, ents, lines=room - 1, height=high)
 
 
-async def render(key: str, *, role: str, place: Place, db: Db, clock: Clock, page: int = 0, link: Link | None = None,
-                 who: Who | None = None, **_: Any) -> screens.Parts | None:
+async def render(key: str, *, role: str, place: Place, db: Db, clock: Clock, page: int = 0,
+                 who: Who | None = None, gateways: bool = False, **_: Any) -> screens.Parts | None:
     """(текст, панель) снимка `key` на странице `page` (зажимается) или None — роли снимка нет."""
     if role not in ROLES:
         return None
     found = await db.run(snaps.get, key, place.chat, now=clock.now) if key else None
-    slots = await _slots(link) if role == ADMIN else None
     home = bar.steps(role)
     if not isinstance(found, snaps.Snap):
         said = words.SNAP_GONE if found is None else words.snap_stale(
             words.when(clock, found.at), found.why, snaps.PER_CHAT, expiry.TTL_S // 86400)
-        return words.snap_gone(home, said), _under(role, "home", slots)
-    src = source.of(found.back, role, slots, None if who is None or who.profile is None else int(who.profile))
+        return words.snap_gone(home, said), _under(role, "home", gateways)
+    src = source.of(found.back, role, None if who is None or who.profile is None else int(who.profile))
     steps = (*home, *src.steps)
     rows = [words.doors(r, _door) for r in found.rows]
     table = words.tabled(rows)
@@ -111,7 +98,7 @@ async def render(key: str, *, role: str, place: Place, db: Db, clock: Clock, pag
     cur = min(max(int(page or 0), 0), len(chunks) - 1)
     turns = kb.turns(SCREEN, 0, cur, len(chunks), ListCB(kind=KIND, key=found.key))
     text = words.snap_page(steps, top, words.snap_rows(chunks[cur], table), turns, words.page_label(cur, len(chunks)))
-    return text, _under(role, src.section, slots)
+    return text, _under(role, src.section, gateways)
 
 
 async def first_page(ref: Param, *, role: str, place: Place, **ctx: Any) -> screens.Parts | None:

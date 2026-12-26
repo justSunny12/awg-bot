@@ -11,6 +11,7 @@ from typing import Final
 
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
+from awgbot.render.gateways.terms import NEVER
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import num
 from awgbot.render.units import plural_ru
@@ -23,7 +24,6 @@ WINDOW: Final = "Окно"
 LIMIT: Final = "Порог"
 LISTS_EVERY: Final = "Обновление списков"
 LISTS: Final = "📋 Списки"
-NEVER: Final = "ещё не обновлялись"
 REFRESH: Final = "обновить"
 # слой выбора: заголовок и что значение решает
 PROBE_HEAD: Final = "⏱ Такт проверки"

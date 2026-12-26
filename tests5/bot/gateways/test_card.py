@@ -25,7 +25,7 @@ from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import DeviceUsage, Flow
 from awgbot.bot import screens
 from awgbot.bot.callbacks import GwSlotCB, SetCB
-from awgbot.bot.handlers.admin.gateways import card
+from awgbot.bot.handlers.admin.gateways import card, common
 from awgbot.bot.keyboards.gateways import card as kb
 from awgbot.bot.keyboards.gateways import terms as gw
 from awgbot.bot.middleware import ADMIN
@@ -162,7 +162,7 @@ async def test_a_silent_host_service_of_the_gateway_is_not_a_measurement(sockdir
 
 
 async def test_a_hung_gateway_does_not_hold_the_card(sockdir, monkeypatch):
-    monkeypatch.setattr(card, "GW_WAIT_S", 0.3)
+    monkeypatch.setattr(common, "SLOW_READ", 0.3)
     hold = threading.Event()
 
     def hung(value):
@@ -316,7 +316,6 @@ async def test_a_link_from_a_message_opens_the_card(sockdir):
 
 async def test_a_reading_past_its_limit_is_an_agent_timeout_and_unknown_to_the_card():
     from awgbot.bot import errors, reads
-    from awgbot.bot.handlers.admin.gateways import common
 
     got = await reads.tried(asyncio.Event().wait(), 0.01)
     assert errors.kind_of(got) == "timeout" and common.far(got) is None

@@ -195,19 +195,16 @@
 > /start list-snap-snapkey001
 - delete #2
 = edit #1
-Подсети: <b>не принято</b> · 10 · от 15.09 11:50 (UTC+5)
-
-<code>10.241.0.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.1.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.2.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.3.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.4.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.5.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.6.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.7.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.8.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.9.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-  [⬅️ Назад | gws:edit:1:]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Список</b> · стр. 1 из 3</p>
+<p>Подсети: <b>не принято</b> · 10 · от 15.09 11:50</p>
+<table compact striped>
+<tr><td><code>10.241.0.0/24</code></td><td align="right">в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть</td></tr>
+<tr><td><code>10.241.1.0/24</code></td><td align="right">в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть</td></tr>
+<tr><td><code>10.241.2.0/24</code></td><td align="right">в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть</td></tr>
+<tr><td><code>10.241.3.0/24</code></td><td align="right">в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|ls_snap|0|2|ls:snap:0:snapkey001:0">‹ Назад</tg-button><tg-button type="callback_data" data="pg|ls_snap|0|1|ls:snap:0:snapkey001:0">Дальше ›</tg-button></tg-button-row>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.gw.lan_nets.done — локальные подсети: итог
 > text «192.168.1.0/24»
@@ -227,7 +224,7 @@
 > text «дача»
 - delete #2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Настройки</b></p>
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>Настройки</b></p>
 <table compact striped>
 <tr><td>Имя</td><td align="right">NASPi · <tg-button type="callback_data" style="link" data="gws:name:1:">изменить</tg-button></td></tr>
 <tr><td>Подпись</td><td align="right"><mark>дача · <tg-button type="callback_data" style="link" data="gws:label:1:">изменить</tg-button></mark></td></tr>
@@ -402,19 +399,16 @@
 > /start list-snap-snapkey001-n
 - delete #2
 + send #3
-Подсети: <b>не принято</b> · 10 · от 15.09 11:50 (UTC+5)
-
-<code>10.241.0.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.1.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.2.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.3.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.4.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.5.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.6.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.7.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.8.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-<code>10.241.9.0/24</code> — в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть
-  [⬅️ Назад | gws:edit:1:]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Список</b> · стр. 1 из 3</p>
+<p>Подсети: <b>не принято</b> · 10 · от 15.09 11:50</p>
+<table compact striped>
+<tr><td><code>10.241.0.0/24</code></td><td align="right">в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть</td></tr>
+<tr><td><code>10.241.1.0/24</code></td><td align="right">в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть</td></tr>
+<tr><td><code>10.241.2.0/24</code></td><td align="right">в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть</td></tr>
+<tr><td><code>10.241.3.0/24</code></td><td align="right">в служебном пространстве сервера AWG (<code>10.240.0.0/12</code>): выбери другую подсеть</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|ls_snap|0|2|ls:snap:0:snapkey001:0">‹ Назад</tg-button><tg-button type="callback_data" data="pg|ls_snap|0|1|ls:snap:0:snapkey001:0">Дальше ›</tg-button></tg-button-row>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 - delete #1
 
 ### adm.gw.remove_yes — резервный снят

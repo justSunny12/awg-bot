@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from awgbot.render.gateways.terms import NO_LINK
+from awgbot.render.gateways.terms import NO_LINK, TURN_OFF, TURN_ON
 from awgbot.render.settings.terms import code
 from awgbot.render.textfmt import rich
 
@@ -19,8 +19,6 @@ LAN: Final = "Из локальной сети"
 PEERS: Final = "От других шлюзов"
 OUTSIDE: Final = "🌐 Снаружи"
 ADD: Final = "➕ Адрес"
-TURN_ON: Final = "включить"
-TURN_OFF: Final = "выключить"
 OPEN: Final = "открыт"
 PEERS_LATER: Final = "откроется, когда подсети свяжутся"
 NETS_UNKNOWN: Final = "подсети не узнать"

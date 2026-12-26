@@ -18,11 +18,11 @@ from awgbot.bot.handlers.admin.gateways import (
     access,
     card,
     entry,
+    inside,
     joining,
+    own,
     params,
     setup,
-    inside,
-    own,
     vpn,
 )
 from awgbot.bot.middleware import ADMIN
@@ -33,15 +33,14 @@ def make_router() -> Router:
     router.message.filter(RoleFilter(ADMIN))
     router.callback_query.filter(RoleFilter(ADMIN))
     for part in (
-            joining,
-            setup,
+            access,
             card,
             entry,
-            params,
-            access,
-            entry,
             inside,
+            joining,
             own,
+            params,
+            setup,
             vpn,
     ):
         router.include_router(part.make_router())

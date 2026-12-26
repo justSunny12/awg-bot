@@ -25,6 +25,7 @@ from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.fit import Step
 
 STEP: Final = Step("Список")          # последний шаг пути снимка: его заголовок — в шапке, в пути он не встаёт
+CARD_STEP: Final = "Шлюз"                 # шаг к карточке шлюза: имени в пути снимка нет
 SNAP_GONE: Final = "Этого списка больше нет"
 # хвост снимка после «… и ещё N — »: отрезанное хранилищем — в журнале; чего источник не дал — нигде
 _TAIL_IN_LOG: Final = "полный список в журнале бота"
@@ -126,5 +127,5 @@ def snap_gone(steps: Sequence[Step], said: str) -> str:
     return rich.path(*steps, STEP) + rich.para(said)
 
 
-__all__ = ["SNAP_GONE", "STEP", "bare", "doors", "page_label", "pair", "snap_gone", "snap_head", "snap_page", "snap_rows",
+__all__ = ["CARD_STEP", "SNAP_GONE", "STEP", "bare", "doors", "page_label", "pair", "snap_gone", "snap_head", "snap_page", "snap_rows",
            "snap_stale", "snap_tail", "tabled", "when"]

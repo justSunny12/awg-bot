@@ -38,7 +38,6 @@ from awgbot.render.clock import Clock
 from awgbot.render.gateways import card as words
 from awgbot.render.gateways import terms
 
-GW_WAIT_S: Final = 5.0                 # предел ответа агента шлюза: зависший шлюз не держит экран
 
 
 @dataclass(frozen=True)
@@ -62,8 +61,8 @@ async def _read(link: Link, slot: int) -> tuple[list[Any], Any, Any]:
         link.batch(slots.get.call(slot), link.of(routing_api.Api, "routing").active.call(), slots.link.call(slot),
                    slots.lan.call(slot), slots.smb.call(slot), link.of(traffic_api.Api, "traffic").of_gateways.call()),
         reads.tried(link.batch(link.of(health_api.Api, "health", to=slot).resources.call(), mon.hardware.call(), to=slot),
-                    GW_WAIT_S),
-        reads.tried(mon.state(), GW_WAIT_S))
+                    common.SLOW_READ),
+        reads.tried(mon.state(), common.SLOW_READ))
     return reads.batch_ok(server, NO_SLOT), own, checks
 
 
@@ -159,4 +158,4 @@ def make_router() -> Router:
     return router
 
 
-__all__ = ["GW_WAIT_S", "Pinged", "make_router", "parts"]
+__all__ = ["Pinged", "make_router", "parts"]

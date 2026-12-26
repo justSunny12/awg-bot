@@ -24,7 +24,6 @@ from awgbot.bot.lists import snap, snapshot
 from awgbot.bot.middleware import ADMIN, CLIENT, INVITED
 from awgbot.bot.place import Place
 from awgbot.bot.store import expiry, open_store, snaps
-from awgbot.proto.errors import RemoteError
 from awgbot.render import links
 from awgbot.render import lists as words
 from awgbot.render.clock import Clock
@@ -92,30 +91,10 @@ def test_rows_of_are_escaped_code_rows_and_keep_rows_writes_only_what_did_not_fi
 
 # ── экран снимка ─────────────────────────────────────────────────────────────
 
-class Slots:
-    """Подставной список шлюзов агента: `got` — ответ или отказ; `calls` — сколько раз спросили."""
-
-    def __init__(self, got: Any) -> None:
-        self.got, self.calls = got, 0
-
-    def of(self, api: type, module: str, **_: Any) -> "Slots":
-        assert module == "slots"
-        return self
-
-    async def list(self) -> Any:
-        self.calls += 1
-        if isinstance(self.got, BaseException):
-            raise self.got
-        return self.got
-
-
-GW3 = [SimpleNamespace(id=3, name="gw<1>")]
-
-
-async def show(db, key: str, chat: int = CH, *, role: str = ADMIN, clock: Clock = CLOCK, link: Any = None,
+async def show(db, key: str, chat: int = CH, *, role: str = ADMIN, clock: Clock = CLOCK, gateways: bool = False,
                own: int | None = None):
     who = SimpleNamespace(profile=own)
-    got = await snap.render(key, role=role, place=Place(chat), db=db, clock=clock, link=link, who=who)
+    got = await snap.render(key, role=role, place=Place(chat), db=db, clock=clock, gateways=gateways, who=who)
     assert got is not None
     return got
 
@@ -144,47 +123,31 @@ async def test_a_snap_shows_its_rows_count_moment_and_the_way_to_the_source(db):
 
 async def test_sites_of_another_profile_mark_profiles_in_the_panel(db):
     key = key_of(put(db, back=BACK))
-    _text, mine = await show(db, key, link=Slots(GW3), own=5)
-    _text, other = await show(db, key, link=Slots(GW3), own=9)
+    _text, mine = await show(db, key, gateways=True, own=5)
+    _text, other = await show(db, key, gateways=True, own=9)
     assert same(mine, ADMIN, "home", True) and same(other, ADMIN, "profiles", True)
 
 
-@pytest.mark.parametrize("action, last", [(gw.SETUP, True), (gw.CARD, False)])
-async def test_a_gateway_screen_is_named_by_the_gateway_and_marks_gateways(db, action, last):
+@pytest.mark.parametrize("action", [gw.SETUP, gw.CARD, gw.SSH, gw.VPN])
+async def test_a_gateway_screen_is_one_step_and_marks_gateways(db, action):
     back = GwSlotCB(action=action, slot=3).pack()
     key = key_of(put(db, back=back))
-    text, markup = await show(db, key, link=Slots(GW3))
-    path = path_of(text)
-    assert "gw&lt;1&gt;" in path and f'data="{gw.at(gw.CARD, 3).pack()}"' in path and f'data="{back}"' in path
-    assert path.count("<tg-button") == (3 if last else 2)
+    text, markup = await show(db, key, gateways=True)
+    assert f'data="{back}"' in path_of(text) and path_of(text).count("<tg-button") == 2
     assert same(markup, ADMIN, "gateways", True)
 
 
-@pytest.mark.parametrize("back, slots", [
-    (GwSlotCB(action=gw.SETUP, slot=4).pack(), GW3),                          # шлюз сняли
-    (GwSlotCB(action="remove_ask", slot=3).pack(), GW3),                      # не экран
-    ("set:fw:open::", GW3),                                                   # прежний выпуск: никто не разбирает
-    ("zz:broken", GW3),
+@pytest.mark.parametrize("back, role", [
+    (GwSlotCB(action="remove_ask", slot=3).pack(), ADMIN),                    # не экран
+    ("set:fw:open::", ADMIN),                                                 # прежний выпуск: никто не разбирает
+    ("zz:broken", ADMIN),
+    (GwSlotCB(action=gw.SETUP, slot=3).pack(), CLIENT),                       # экран шлюза — не для него
 ])
-async def test_a_source_the_bot_does_not_open_now_gives_no_step(db, back, slots):
+async def test_a_source_the_bot_does_not_open_now_gives_no_step(db, back, role):
     key = key_of(put(db, back=back))
-    text, markup = await show(db, key, link=Slots(slots))
+    text, markup = await show(db, key, role=role, gateways=True)
     assert path_of(text).count("<tg-button") == 1 and back not in text
-    assert same(markup, ADMIN, "home", True)
-
-
-async def test_a_gateway_source_is_not_offered_to_a_client_and_his_snap_reads_no_gateways(db):
-    key = key_of(put(db, back=GwSlotCB(action=gw.SETUP, slot=3).pack()))
-    slots = Slots(GW3)
-    text, _markup = await show(db, key, role=CLIENT, link=slots)
-    assert path_of(text).count("<tg-button") == 1 and slots.calls == 0
-
-
-async def test_a_silent_agent_leaves_the_snap_with_a_panel_without_gateways(db):
-    key = key_of(put(db, back=GwSlotCB(action=gw.SETUP, slot=3).pack()))
-    text, markup = await show(db, key, link=Slots(RemoteError("unavailable", {})))
-    assert "<code>192.0.2.1</code>" in text and path_of(text).count("<tg-button") == 1
-    assert same(markup, ADMIN, "home", False)
+    assert same(markup, role, "home", True)
 
 
 async def test_code_and_reason_rows_are_a_table_and_the_tail_is_a_row_of_it(db):

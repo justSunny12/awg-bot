@@ -12,9 +12,9 @@ from collections.abc import Sequence
 from typing import Final
 
 from awgbot.proto.types import Moment
-from awgbot.render import chat
 from awgbot.render.clock import Clock
 from awgbot.render.gateways import terms
+from awgbot.render.gateways.terms import SMB
 from awgbot.render.overview import month
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
@@ -29,7 +29,6 @@ POWER: Final = "🔌 Питание"
 ADDRESS: Final = "🌐 Адрес"
 DISKS: Final = "Диски"
 TUNNEL: Final = "🗺 Из туннеля"
-SMB: Final = "🗂 SMB"
 CARRIES: Final = "несёт трафик"
 STANDBY: Final = "в резерве"
 NO_HANDSHAKE: Final = "хендшейка нет"
@@ -66,7 +65,7 @@ def head(steps: Sequence[Step], name: str, link_ok: bool | None, carries: bool |
 
 def other_line() -> str:
     """Шлюз на другой линии выпусков: что с этим делать — сразу под путём."""
-    return rich.para(f"⚠️ {_e(chat.GATEWAY_LINE)}")
+    return rich.para(terms.OTHER_LINE)
 
 
 def link(iface: str, port: int, handshake_s: float | None) -> str:

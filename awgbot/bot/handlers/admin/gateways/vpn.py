@@ -46,7 +46,6 @@ from awgbot.render.gateways import vpn as vw
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.fit import Step
 
-LIMIT: Final = 5.0                       # с — чтение через службу хоста шлюза рядом с пачкой
 PER: Final = 10                          # строк своих доменов на странице
 TUNNEL_SHOWN: Final = 2                  # адресов в туннеле поимённо; больше — первый и дверь к остальным
 
@@ -77,8 +76,8 @@ async def _seen(link: Link, slot: int) -> Seen:
         link.batch(slots.get.call(slot), slots.lan.call(slot), slots.smb.call(slot)),
         link.batch(link.of(lan_api.Api, "gw.lan", to=slot).state.call(), own.state.call(),
                    link.of(channel_api.Api, "gw.channel", to=slot).server.call(), to=slot),
-        reads.tried(own.items(), limit=LIMIT),
-        reads.tried(link.of(mon_api.Api, "gw.mon", to=slot).state(), limit=LIMIT))
+        reads.tried(own.items(), limit=common.SLOW_READ),
+        reads.tried(link.of(mon_api.Api, "gw.mon", to=slot).state(), limit=common.SLOW_READ))
     row, lan, smb = reads.batch_ok(here, NO_SLOT)
     got = [common.far(one) for one in there]
     far = None if any(one is None for one in got[1:]) else Far(got[0], got[1], got[2], common.far(items), common.far(health))
@@ -152,11 +151,11 @@ def _details(s: Seen) -> str:
 
 def _parts(s: Seen, page: int, clock: Clock) -> screens.Parts:
     slot, f = int(s.slot.id), s.far
-    name = words.name(slot, s.slot.name, s.slot.label)
+    name = words.name(slot, s.slot.name)
     blocks = [rich.path(*kb.path_of(slot, name), Step(words.step(words.VPN), kb.at(kb.VPN, slot).pack())),
               rich.facts(_rows(s, clock))]
     if not s.slot.usable:
-        blocks.append(rich.para(vw.OTHER_LINE))
+        blocks.append(rich.para(words.OTHER_LINE))
     elif f is not None:
         o = f.own
         if o.active:
