@@ -8,7 +8,8 @@
   владения; снимок не снялся — базы в копии нет, копия частичная (и в метке, и в имени файла);
 - `state/ui.json` — следы интерфейса бота байтами от бота (`channels.telegram.ui_export()`), без
   разбора; бота нет или не ответил — копия без этого файла (не частичная и не отказ);
-- файлы настроек агента под их именем в каталоге частей (`agent/<файл>.yaml`);
+- файлы настроек агента под их именем в каталоге частей (`agent/<файл>.yaml`); файл есть, а не прочитан, — копии нет,
+  как у файлов службы хоста;
 - файлы набора `backup` службы хоста под их именами (`awg/<интерфейс>.conf`, `root/gw-<линк>.conf`,
   файлы каталога части бота). Файл набора есть, а не прочитан, — служба хоста отказывает всей выгрузкой,
   и копии нет (`HostRefused` уходит вызывающему).
@@ -19,6 +20,7 @@
 """
 from __future__ import annotations
 
+import errno
 import io
 import json
 import logging
@@ -36,9 +38,11 @@ from awgbot.agent.backups.plan import DB_LINE
 from awgbot.agent.backups.store import PHRASE
 from awgbot.agent.kernel.clock import STORE_TZ
 from awgbot.agent.kernel.errors import DbFileError
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.wholedb import Ro, copy_out, open_ro
 from awgbot.common.clock import show_zone
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, HostRefusal
+from awgbot.proto.types import sys_text
 
 log = logging.getLogger("awgbot.agent.backups")
 
@@ -138,12 +142,14 @@ def _confs(ctx: Ctx) -> list[tuple[str, bytes]]:
     out = []
     for name in conf_names():
         path = root / name
-        if not path.exists():
-            continue
         try:
             out.append((name, _files.read(path)))
+        except FileNotFoundError:
+            continue
         except OSError as e:
-            log.warning("копия: файл настроек %s не прочитан: %s", name, e)
+            # тот же отказ, что у файлов службы хоста: копия без него выглядела бы полной
+            raise HostRefused(HostRefusal(op="files.export", code="failed", why="read", path=str(path),
+                                          detail=sys_text(errno.errorcode.get(e.errno or 0, type(e).__name__)))) from e
     return out
 
 
@@ -152,6 +158,7 @@ def archive(ctx: Ctx) -> tuple[bytes, bool, _prints.Prints]:
     `partial`."""
     slots = ctx.slots.list()
     files = host_files(ctx, [str(s.link) for s in slots])         # отказ службы хоста — до снимка базы
+    confs = _confs(ctx)                                           # и непрочитанный файл настроек — тоже
     prints = _prints.current(ctx)
     snap = _snapshot(ctx)
     raw_db = snap.raw
@@ -169,7 +176,7 @@ def archive(ctx: Ctx) -> tuple[bytes, bool, _prints.Prints]:
         ui = _ui(ctx)
         if ui is not None:
             add(UI_NAME, ui)
-        for name, raw in _confs(ctx):
+        for name, raw in confs:
             add(name, raw, 0o644)
         for name, raw in files:
             add(name, raw)

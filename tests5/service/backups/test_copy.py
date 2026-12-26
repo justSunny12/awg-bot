@@ -17,6 +17,7 @@ import tarfile
 
 import pytest
 
+from awgbot.agent.backups.model import conf_names
 from awgbot.agent.peers.model import Iface
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import IfName, Net4
@@ -284,3 +285,16 @@ def test_the_state_names_the_channel_and_no_gateways(make):
     assert (s.channel, s.has_slots, s.slots, s.busy) == ("telegram", False, [], None)
     assert s.last_month == "" and s.event_at is None, "свежий сервер говорит о месячной копии или изменении"
 
+
+
+def test_an_unread_settings_file_refuses_the_copy_and_names_it(ready):
+    """Файл настроек агента есть, а не читается: копия без него звалась бы полной, и восстановление на новом сервере
+    пошло бы с умолчаниями молча."""
+    path = ready.w.tmp / "etc" / conf_names()[0]
+    path.mkdir(parents=True)                              # каталог на месте файла не читается и под root
+    before = ready.files()
+    with pytest.raises(ApiError) as e:
+        ready.api.make()
+    assert why(e) == ("failed", "host")
+    assert (e.value.data["host"]["why"], e.value.data["host"]["path"]) == ("read", str(path))
+    assert ready.files() == before
