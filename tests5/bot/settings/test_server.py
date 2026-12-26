@@ -135,7 +135,7 @@ async def test_the_root_opens_without_what_could_not_be_read(sockdir, monkeypatc
     async with stand(sockdir) as h:
         for name, ops in (("updates", ("installed", "state")), ("firewall", ("filter",)), ("backups", ("state",))):
             for op in ops:
-                h.modules[name].refuse(op, "failed", {"why": "script"})
+                h.modules[name].reset(op).refuse(op, "failed", {"why": "script"})
         h.modules["notify.mail"].reset("box").refuse("box", "failed", {"why": "script"})
 
         def hang():
@@ -156,7 +156,7 @@ async def test_the_root_says_there_are_no_gateways_only_while_there_are_none(soc
     async with stand(sockdir) as h:
         for name, ops in (("updates", ("installed", "state")), ("firewall", ("filter",)), ("backups", ("state",))):
             for op in ops:
-                h.modules[name].refuse(op, "failed", {"why": "script"})
+                h.modules[name].reset(op).refuse(op, "failed", {"why": "script"})
         await h.press(SetCB(sec="root"))
         assert panel_words.GATEWAYS in h.shown
         await h.s.db.run(meta.set_gateways, True)

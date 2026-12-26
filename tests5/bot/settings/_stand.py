@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from awgbot.agent.backups import api as backups_api
+from awgbot.agent.backups.model import BackupsState
 from awgbot.agent.firewall import api as firewall_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import AwgModule
@@ -26,6 +27,7 @@ from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.resolver.model import Users
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.settings.model import Value
+from awgbot.agent.slots import api as slots_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Rules
 from awgbot.agent.traffic import api as traffic_api
@@ -46,6 +48,8 @@ PUBLIC = Users(dns1="1.1.1.1", dns2="1.0.0.1", own="10.8.1.1", mode="public", de
 MAILBOX = Box(login="admin@example.org", imap_host="imap.example.org", imap_port=Port(993), smtp_host="smtp.example.org",
               smtp_port=Port(465))
 MAIN = Iface(name="awg0", role="main", subnet="10.8.1.0/24", port=43125, declared=None)
+COPIES = BackupsState(encryption=True, channel="telegram", has_slots=False, last_month="", slots=[], busy=None,
+                      event_at=None)
 
 
 def narrow(api: type, *names: str) -> type:
@@ -105,7 +109,9 @@ async def stand(sockdir: str, **stored: str) -> AsyncIterator[Held]:
             "notify.mail": make("notify.mail", narrow(mail_api.Api, "box", "last_check", "resume_where", "check", "send_test",
                                                       "forget")).answer("box", MAILBOX).answer(
                 "last_check", CheckMark("none", None, "")).answer("resume_where", ResumeWhere(False, "")),
-            "backups": make("backups", narrow(backups_api.Api, "state")),
+            "backups": make("backups", narrow(backups_api.Api, "state", "phrase_set")).answer("state", COPIES).answer(
+                "phrase_set"),
+            "slots": make("slots", narrow(slots_api.Api, "list", "channel")),
         }
         h = Held(s, None, mods["settings"], mods, dict(stored))
 
@@ -128,4 +134,4 @@ async def stand(sockdir: str, **stored: str) -> AsyncIterator[Held]:
         yield h
 
 
-__all__ = ["Held", "MAILBOX", "MAIN", "MID", "PUBLIC", "UID", "narrow", "stand"]
+__all__ = ["COPIES", "Held", "MAILBOX", "MAIN", "MID", "PUBLIC", "UID", "narrow", "stand"]

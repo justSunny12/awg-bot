@@ -136,6 +136,6 @@ class EmailSetup(StatesGroup):
 
 
 class BackupPassphrase(StatesGroup):
-    """Парольная фраза шифрования бэкапов — дважды, сообщения удаляются."""
+    """Ключевая фраза копий — дважды, сообщения удаляются (`handlers/admin/settings/backup_phrase.py`)."""
     first = State()
     second = State()
