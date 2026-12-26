@@ -113,7 +113,7 @@ def _parts(s: Seen, gateways: bool, page: int) -> screens.Parts:
                                 str(s.owner.detail) if s.owner else ""),
                     words.rivals(s.rivals.ufw, s.rivals.firewalld),
                     words.listing(listed, fwkb.under(ALLOW, cur, total))])
-    return terms.page(kb.path(), terms.SSH, rows, words.NOTE, tail=tail), common.under(gateways)
+    return terms.page(kb.path(), terms.SSH, rows, tail=tail), common.under(gateways)
 
 
 # ── фильтр ───────────────────────────────────────────────────────────────────

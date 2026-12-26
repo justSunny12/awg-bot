@@ -25,7 +25,7 @@ async def _seen(link: Link) -> Values:
 
 def _parts(v: Values, gateways: bool) -> screens.Parts:
     rows = [(label, kb.switch(SEC, s, v.on(s))) for s, label in TOLD]
-    return (terms.page(kb.path((kb.NOTIFY, terms.NOTIFY)), terms.EVENTS, rows, words.NOTE, lead=words.LEAD),
+    return (terms.page(kb.path((kb.NOTIFY, terms.NOTIFY)), terms.EVENTS, rows, lead=words.LEAD),
             common.under(gateways))
 
 

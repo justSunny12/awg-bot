@@ -4,7 +4,7 @@
 <p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
 <p>Ящик не подключён</p>
 <tg-button-row><tg-button type="callback_data" style="primary" data="set:email:do:setup:email">✉️ Подключить ящик</tg-button></tg-button-row>
-<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -23,7 +23,7 @@
 <tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
-<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -39,7 +39,7 @@
 <tr><td>🆘 Выход из паузы</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:email:toggle:email.resume_enabled:on">включить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
-<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -58,7 +58,7 @@
 <tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
-<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -77,7 +77,7 @@
 <tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
-<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ Вход по IMAP и SMTP прошёл
 
@@ -96,7 +96,7 @@
 <tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
-<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ Письмо ушло — проверь входящие
 
@@ -115,7 +115,7 @@
 <p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
 <p>Ящик не подключён</p>
 <tg-button-row><tg-button type="callback_data" style="primary" data="set:email:do:setup:email">✉️ Подключить ящик</tg-button></tg-button-row>
-<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ ✅ Почта отключена
 
@@ -131,7 +131,7 @@
 <tr><td>🆘 Выход из паузы</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:email:toggle:email.resume_enabled:on">включить</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
-<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ Выход из паузы письмом: выкл
 
@@ -161,7 +161,7 @@
 <tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
-<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.set.email.resume_addr.bad — адрес для кода: не адрес почты — переспрос
@@ -190,7 +190,7 @@
 <tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
-<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ Адрес для кода — сам ящик
 
@@ -209,7 +209,7 @@
 <tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
-<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ Код и так приходит на сам ящик
 
@@ -237,7 +237,7 @@
 <tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
-<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ Опрос ящика: раз в 1 мин → раз в 5 мин
 
@@ -265,7 +265,7 @@
 <tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">12 символов</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
-<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ Длина кода: 8 → 12
 
@@ -284,7 +284,7 @@
 <tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
-<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ ⚠️ Вход не прошёл: IMAP: [AUTHENTICATIONFAILED] Invalid
 
@@ -303,7 +303,7 @@
 <tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
-<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~! Тест-письмо не ушло: SMTP 535 bad credentials
 
@@ -466,7 +466,7 @@
 <tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
-<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.set.email.refused — мастер почты: вход не прошёл
@@ -496,7 +496,7 @@
 <tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
-<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.set.email.setup.notify — мастер почты из «Уведомлений»: ящик подключён, аварии на e-mail включены

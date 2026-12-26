@@ -35,7 +35,8 @@ from tests5.bot._chat import NOT_FOUND_EDIT, Tg
 
 # методы, которые бот зовёт без следа для человека (имя бота на старте, меню команд, адрес присланного файла перед
 # скачиванием): в ленту не пишутся
-SILENT = frozenset({"getMe", "setMyCommands", "deleteMyCommands", "setChatMenuButton", "getFile"})
+SILENT = frozenset({"getMe", "setMyCommands", "deleteMyCommands", "setChatMenuButton", "getFile",
+                    "sendChatAction"})
 _EDITS = frozenset({"editMessageText", "editMessageCaption", "editMessageMedia", "editMessageReplyMarkup"})
 # отправки файлов: строка `+ <вид> #N` с подписью и кнопками, как у текста (QR, файл конфигурации, резервная копия)
 _FILES = {"sendAnimation": "animation", "sendDocument": "document", "sendPhoto": "photo"}

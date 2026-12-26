@@ -41,11 +41,12 @@ def step(section: str) -> str:
     return section.split(" ", 1)[-1]
 
 
-def page(steps: Sequence[Step], here: str, rows: Iterable[tuple[str, str]], note: str, *, lead: str = "",
+def page(steps: Sequence[Step], here: str, rows: Iterable[tuple[str, str]], note: str = "", *, lead: str = "",
          tail: str = "") -> str:
-    """Экран раздела: путь, таблица «значение и чем его менять», `tail` — что не так сейчас, пояснение словами."""
+    """Экран раздела: путь, таблица «значение и чем его менять», `tail` — что не так сейчас, `note` — пояснение словами
+    (экрану, который говорит за себя, оно не нужно)."""
     return "".join([rich.path(*steps, Step(step(here))), rich.para(lead) if lead else "", rich.facts(rows), tail,
-                    rich.quote(*note.split("\n"), more=True)])
+                    rich.quote(*note.split("\n"), more=True) if note else ""])
 
 
 # ── ввод значения ────────────────────────────────────────────────────────────

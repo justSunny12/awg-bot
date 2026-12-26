@@ -7,8 +7,8 @@
 вопрос тем же.
 
 Пароль: сообщение с ним удаляется первым делом, и негодное тоже; в данные диалога, журнал и показ он не попадает.
-Проверка ходит в сеть до ~20 с; на это время приглашение остаётся как есть: слой без кнопок «Отмена» или «Закрыть» не
-кладётся, а «Отмена» посреди проверки не остановила бы запись. Проверку и запись берёт диалог: второе сообщение,
+Проверка ходит в сеть до ~20 с; на это время приглашение остаётся как есть («Отмена» посреди проверки не остановила бы
+запись), а в шапке чата стоит «печатает…» (`tg/typing.py`). Проверку и запись берёт диалог: второе сообщение,
 пришедшее во время проверки, уходит мимо — двух проверок нет. Вход не прошёл — ничего не записано, ввод пароля жив, причина над подсказкой. Прошёл — ящик записан, и
 только тогда второе, ради чего начинали: аварии на e-mail или копии на e-mail. Оно не вышло — ящик всё равно подключён, и
 слой говорит обе вещи. Исход проверки или записи неизвестен — слов «не прошёл» нет: приглашение на месте, отказ
@@ -37,6 +37,7 @@ from awgbot.bot.settings import mailsetup as wizard
 from awgbot.bot.settings import section, values
 from awgbot.bot.states import EmailSetup
 from awgbot.bot.store import Db
+from awgbot.bot.tg.typing import typing
 from awgbot.proto.errors import RemoteError
 from awgbot.render.settings import mailbox as mailbox_words
 from awgbot.render.settings import mailsetup as words
@@ -186,7 +187,8 @@ async def on_password(message: Message, state: FSMContext, db: Db, link: Link, *
         return
     box, mail = wizard.draft(got, password), _mail(link)
     try:
-        async with dialog.acting(state, wizard.KIND):
+        assert message.bot is not None
+        async with dialog.acting(state, wizard.KIND), typing(message.bot, message.chat.id):
             checked = await mail.check(box)
             if not checked.ok:
                 raise _Out(checked)

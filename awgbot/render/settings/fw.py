@@ -36,9 +36,6 @@ REBUILT: Final = "Порт меняй там, откуда файл собира
 OWNER_UNKNOWN: Final = "Кто ведёт sshd_config, не узнать — порт отсюда не меняю"
 UFW: Final = "⚠️ ufw активен: второй владелец правил, лучше выключить (<code>ufw disable</code>)"
 FIREWALLD: Final = "⚠️ firewalld активен: второй владелец правил, новый порт открывай и в нём или выключи его"
-NOTE: Final = ("Включил фильтр или сменил порт — проверь вход новым подключением, не закрывая этого: текущие сеансы не "
-               "рвутся.\nИз туннеля устройства администратора входят всегда. Имена бот резолвит сам и следит за сменой "
-               "адреса")
 
 # ── отказы и исходы ──────────────────────────────────────────────────────────
 NO_ADDRESS: Final = "Сначала добавь адрес: с пустым списком фильтр включать не с чем"
@@ -169,7 +166,7 @@ def ipv6(value: str) -> str:
 
 __all__ = ["ADD", "ADDED_LATER", "ADD_ASK", "ADMINS_ANY", "BUSY", "ENTRY_WHAT", "FILTER", "FILTER_SAID", "FIREWALLD", "FOREIGN",
            "LAST_ADDRESS", "LETS", "LETS_ALL", "LETS_EMPTY", "LETS_ONLY", "LETS_UNRES", "LIST", "NO_ADDRESS", "NO_ADMINS",
-           "NO_LIST", "NOTE", "OFF_LATER", "OMV", "OWNED", "OWNER_UNKNOWN", "PORT", "PORT_ASK", "PORT_HINT", "PORT_WHAT",
+           "NO_LIST", "OFF_LATER", "OMV", "OWNED", "OWNER_UNKNOWN", "PORT", "PORT_ASK", "PORT_HINT", "PORT_WHAT",
            "REBUILT", "REMOVE", "SSHD_BLIND", "SSHD_DOWN", "SSHD_UNKNOWN", "TUNNEL", "UFW", "UNRESOLVED", "admins",
            "changing", "drift_refused", "entry", "entry_verb", "ipv6", "lets", "listing", "not_entry", "owner", "port",
            "removed", "removed_later", "rivals", "same", "sshd", "taken", "too_many"]

@@ -24,11 +24,11 @@
 <table compact striped>
 <tr><td>📈 Бонус</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">10% лимита, не более 50 ГБ</tg-button></td></tr>
 <tr><td>🙏 Отсрочка</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">14 дн.</tg-button></td></tr>
-<tr><td>⏸️ Дни паузы:</td><td align="right"></td></tr>
+<tr><td>⏸️ Дни приостановки:</td><td align="right"></td></tr>
 <tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
 <tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; ежемесячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее ежемесячное продление дней не будет</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -39,11 +39,11 @@
 <table compact striped>
 <tr><td>📈 Бонус</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">выкл</tg-button></td></tr>
 <tr><td>🙏 Отсрочка</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">14 дн.</tg-button></td></tr>
-<tr><td>⏸️ Дни паузы:</td><td align="right"></td></tr>
+<tr><td>⏸️ Дни приостановки:</td><td align="right"></td></tr>
 <tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
 <tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; ежемесячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее ежемесячное продление дней не будет</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -99,7 +99,6 @@
 <tr><td>Лимит исчерпан</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:ncl:toggle:notifications.client_events.over_limit:off">выключить</tg-button></td></tr>
 <tr><td>Бонусный объём</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:ncl:toggle:notifications.client_events.bonus:off">выключить</tg-button></td></tr>
 </table>
-<blockquote expandable>Активация — по приглашению открыли профиль.<br>Отсрочка — профиль взял её после конца подписки.<br>Лимит исчерпан и бонусный объём — профиль упёрся в лимит трафика и получил добавку</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -185,11 +184,11 @@
 <table compact striped>
 <tr><td>📈 Бонус</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">10% лимита</tg-button></td></tr>
 <tr><td>🙏 Отсрочка</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">14 дн.</tg-button></td></tr>
-<tr><td>⏸️ Дни паузы:</td><td align="right"></td></tr>
+<tr><td>⏸️ Дни приостановки:</td><td align="right"></td></tr>
 <tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
 <tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; ежемесячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее ежемесячное продление дней не будет</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -247,11 +246,11 @@
 <table compact striped>
 <tr><td>📈 Бонус</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">100 ГБ</tg-button></td></tr>
 <tr><td>🙏 Отсрочка</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">14 дн.</tg-button></td></tr>
-<tr><td>⏸️ Дни паузы:</td><td align="right"></td></tr>
+<tr><td>⏸️ Дни приостановки:</td><td align="right"></td></tr>
 <tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
 <tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; ежемесячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее ежемесячное продление дней не будет</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -310,11 +309,11 @@
 <table compact striped>
 <tr><td>📈 Бонус</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">100 ГБ</tg-button></td></tr>
 <tr><td>🙏 Отсрочка</td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">21 дн.</tg-button></mark></td></tr>
-<tr><td>⏸️ Дни паузы:</td><td align="right"></td></tr>
+<tr><td>⏸️ Дни приостановки:</td><td align="right"></td></tr>
 <tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
 <tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; ежемесячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее ежемесячное продление дней не будет</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.set.notify.edit.done — начало тихих часов: итог
@@ -397,11 +396,11 @@
 <table compact striped>
 <tr><td>📈 Бонус</td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:subs:edit:limits.traffic_bonus_gb:">10% лимита, не более 50 ГБ</tg-button></mark></td></tr>
 <tr><td>🙏 Отсрочка</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:grace.grace_days:">14 дн.</tg-button></td></tr>
-<tr><td>⏸️ Дни паузы:</td><td align="right"></td></tr>
+<tr><td>⏸️ Дни приостановки:</td><td align="right"></td></tr>
 <tr><td>⠀⠀• годовые</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.pause_max_total_days:">+28 дн., копится до 56</tg-button></td></tr>
 <tr><td>⠀⠀• ежемесячные</td><td align="right"><tg-button type="callback_data" style="link" data="set:subs:edit:pause.monthly_pause_days:">+2 дн., копится до 24</tg-button></td></tr>
 </table>
-<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Пауза останавливает срок подписки, неиспользованные дни возвращаются в конце. Годовым — за каждое продление, копятся за два; ежемесячным — за продление вовремя, копятся за 12; после истечения или отсрочки за следующее ежемесячное продление дней не будет</blockquote>
+<blockquote expandable>Действуют с момента правки и на уже выданные подписки<br>• Бонус — разовая добавка трафика, когда профиль упёрся в лимит; 0 — доступ приостановится сразу<br>• Отсрочка — сколько дней профиль ещё работает после конца подписки<br>• Неиспользованные дни приостановки возвращаются при её досрочном снятии.<br>Накопление: годовым — за каждое продление, но не более, чем за два;<br>ежемесячным — за <i>своевременное</i> продление, но не более, чем за 12</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.set.subs.bonus.bad — бонус при исчерпании: непонятный ввод — переспрос
