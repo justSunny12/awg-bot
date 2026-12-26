@@ -9,13 +9,13 @@ from typing import Final
 from awgbot.agent.subscription.model import CODE_LEN, MAIL_POLL_S
 from awgbot.bot import ui
 from awgbot.bot.callbacks import CancelCB, SetCB
+from awgbot.bot.keyboards.settings import mailbox as box
 from awgbot.bot.keyboards.settings import terms
 from awgbot.render import chat
 from awgbot.render.settings import mail as words
 from awgbot.render.settings import mailbox
 from awgbot.render.settings import terms as common
 
-SETUP: Final = "setup"
 CHECK: Final = "check"
 TEST: Final = "test"
 FORGET: Final = "forget"
@@ -30,7 +30,7 @@ def do(key: str, val: str = "") -> SetCB:
 
 
 def change() -> str:
-    return ui.word(common.CHANGE, do(SETUP, terms.MAIL))
+    return ui.word(common.CHANGE, do(box.SETUP, terms.MAIL))
 
 
 def check() -> str:
@@ -38,7 +38,7 @@ def check() -> str:
 
 
 def connect() -> str:
-    return ui.row((mailbox.CONNECT, do(SETUP, terms.MAIL), "primary"))
+    return ui.row((mailbox.CONNECT, do(box.SETUP, terms.MAIL), "primary"))
 
 
 def actions() -> str:
@@ -66,5 +66,5 @@ def codes() -> str:
     return ui.row(*((str(n), terms.choice(terms.MAIL, CODE_LEN, str(n))) for n in CODES)) + ui.row(_no())
 
 
-__all__ = ["CHECK", "CODES", "FORGET", "FORGET_YES", "POLLS", "SELF", "SETUP", "TEST", "actions", "change", "check", "codes",
+__all__ = ["CHECK", "CODES", "FORGET", "FORGET_YES", "POLLS", "SELF", "TEST", "actions", "change", "check", "codes",
            "connect", "do", "forget_answers", "polls", "self_box"]

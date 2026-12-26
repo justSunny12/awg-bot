@@ -13,7 +13,6 @@ from awgbot.render.textfmt.base import _e
 AUTO: Final = "💾 Автокопия"
 AUTO_SAID: Final = "Автокопия"           # всплывашка тумблера: «Автокопия: вкл»
 WHEN: Final = rich.NEST + "день и час"
-WHERE: Final = rich.NEST + "куда"
 TO_CHAT: Final = "в этот чат"
 TO_MAIL: Final = "на e-mail"
 MAKE_NOW: Final = "💾 Сделать сейчас"
@@ -62,4 +61,4 @@ def offline(seen: str, keep: str) -> str:
 
 
 __all__ = ["AUTO", "AUTO_SAID", "MAKE_NOW", "NOTE", "OUTDATED", "RESTORE", "TO_CHAT", "TO_MAIL", "WAITING", "WHEN",
-           "WHEN_ASK", "WHEN_BAD", "WHEN_HINT", "WHERE", "channel_said", "gateway", "no_phrase", "offline", "when"]
+           "WHEN_ASK", "WHEN_BAD", "WHEN_HINT", "channel_said", "gateway", "no_phrase", "offline", "when"]

@@ -13,7 +13,10 @@
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
+import secrets
 import threading
 from pathlib import Path
 from typing import Final, Sequence
@@ -57,6 +60,8 @@ class Mail:
         self._words: Final = words
         self._copies: Final = copies
         self._lock: Final = threading.Lock()
+        self._key: Final = secrets.token_bytes(32)
+        self._passed: tuple[bytes, Moment] | None = None    # ящик, чей вход прошёл до записи: отпечаток и когда
         self._last: tuple[Letter, ...] = ()           # последняя выдача `unread_take`: на неё отвечает `reply`
 
     # ── ящик ─────────────────────────────────────────────────────────────────
@@ -76,7 +81,9 @@ class Mail:
         `reply` отвечают `no_box`, `unread_take` — пусто.
 
         Адрес для писем с кодом заполняется логином, только если пуст: заданный адрес смена ящика не
-        трогает. Записанный ящик ещё не проверялся — отметка проверки сбрасывается."""
+        трогает. Отметка проверки — о записанном ящике: этот самый ящик только что прошёл проверку до записи — она
+        и есть его отметка, моментом той проверки; иначе ящик ещё не проверялся, и отметка сбрасывается."""
+        passed = self._passed
         login = draft.login.strip()
         with self._store.tx():
             self._store.creds_put(login, "")
@@ -90,7 +97,11 @@ class Mail:
             self._conf.put(RESUME_ADDRESS, login)
         with self._store.tx():
             self._store.creds_put(login, draft.password)
-            self._store.check_drop()
+            if passed is not None and hmac.compare_digest(passed[0], self._print(draft)):
+                self._store.check_put(True, passed[1], "")
+            else:
+                self._store.check_drop()
+        self._passed = None
         return box
 
     def forget(self) -> bool:
@@ -115,7 +126,14 @@ class Mail:
             out = Checked(ok=False, why=e.why, said=hide(e.said, box.password))
         if draft is None:
             self._mark(out.ok, out.said)
+        else:
+            self._passed = (self._print(draft), self._clock.moment()) if out.ok else None
         return out
+
+    def _print(self, d: Draft) -> bytes:
+        """Отпечаток ящика на ключе процесса: самих данных входа между вызовами модуль не держит."""
+        parts = (d.login, d.password, d.imap_host, str(int(d.imap_port)), d.smtp_host, str(int(d.smtp_port)))
+        return hmac.new(self._key, "\0".join(parts).encode(), hashlib.sha256).digest()
 
     def last_check(self) -> CheckMark:
         with self._store.snapshot():

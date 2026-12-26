@@ -25,6 +25,9 @@ UNREAD: Final = "не определены"         # порт и подсеть
 EDIT: Final = "изменить"                   # глагол строки, значение которой вводят или выбирают слоем
 CHANGE: Final = "сменить"                  # глагол строки, значение которой меняет другой экран
 WHOSE: Final = rich.NEST                   # строка под адресом DNS — чей он; подписи нет, по отступу она и подсвечивается
+# строки, которые подсвечивает и мастер ящика, вернувшись туда, откуда начат: «Уведомления» и «Бэкапы»
+ALERTS_MAIL: Final = "Аварии на e-mail"
+COPIES_WHERE: Final = rich.NEST + "куда"
 
 UNWRITABLE: Final = "Не сохранено: файл настроек не разбирается для записи. Действуют прежние значения"
 EMPTY: Final = "Пусто — значение обязательно"
@@ -85,6 +88,7 @@ def too_long(what: str, most: int) -> str:
     return f"{what} длиннее {most} знаков — пришли короче"
 
 
-__all__ = ["BACKUPS", "CHANGE", "EDIT", "EMPTY", "EVENTS", "MAIL", "MONITOR", "NOTIFY", "RESOLVER", "ROOT", "SERVER", "SERVICE", "SSH", "SUBS",
-           "UNREAD", "UNWRITABLE", "UPDATES", "WHOSE", "ask", "ask_hour", "ask_number", "bad_hour", "bad_number", "code", "every", "hour",
-           "page", "plain", "step", "too_long"]
+__all__ = ["ALERTS_MAIL", "BACKUPS", "CHANGE", "COPIES_WHERE", "EDIT", "EMPTY", "EVENTS", "MAIL", "MONITOR", "NOTIFY",
+           "RESOLVER", "ROOT", "SERVER", "SERVICE", "SSH", "SUBS", "UNREAD", "UNWRITABLE", "UPDATES", "WHOSE", "ask",
+           "ask_hour", "ask_number", "bad_hour", "bad_number", "code", "every", "hour", "page", "plain", "step",
+           "too_long"]

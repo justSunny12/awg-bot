@@ -13,7 +13,6 @@ CPU: Final = f"{NEST}CPU"
 RAM: Final = f"{NEST}RAM"
 DISK: Final = f"{NEST}диск"
 TEMP: Final = f"{NEST}температура"
-MAIL: Final = "Аварии на e-mail"
 OPEN: Final = "открыть"
 
 START_ASK: Final = "Начало тихих часов"
@@ -28,5 +27,5 @@ CELSIUS: Final = " °C"
 NOTE: Final = ("В тихие часы уведомления приходят без звука, кроме аварий.\n"
                "Аварии на e-mail — только когда Telegram недоступен: простой AWG, сбой шлюза, перегрузка сервера")
 
-__all__ = ["ALERTS", "CELSIUS", "CPU", "CPU_ASK", "DISK", "DISK_ASK", "END", "END_ASK", "MAIL", "NOTE", "OPEN", "PCT", "QUIET",
+__all__ = ["ALERTS", "CELSIUS", "CPU", "CPU_ASK", "DISK", "DISK_ASK", "END", "END_ASK", "NOTE", "OPEN", "PCT", "QUIET",
            "RAM", "RAM_ASK", "START", "START_ASK", "TEMP", "TEMP_ASK"]

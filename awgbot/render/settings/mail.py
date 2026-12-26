@@ -17,7 +17,6 @@ from awgbot.render.textfmt.rich import NEST
 from awgbot.render.units import plural_ru
 
 NONE: Final = "Ящик не подключён"
-BOX: Final = "✉️ Ящик"
 LOGIN: Final = f"{NEST}вход"
 IMAP: Final = f"{NEST}IMAP"
 SMTP: Final = f"{NEST}SMTP"
@@ -42,8 +41,6 @@ SELF_DONE: Final = "Адрес для кода — сам ящик"
 ADDRESS_ASK: Final = "Адрес для кода"
 ADDRESS_HINT: Final = "Пришли адрес почты. Обычно это сам ящик или его второй адрес: письма с кодом бот читает из ящика"
 ADDRESS_LONG: Final = "Адрес"             # переспрос о длине: чем названо введённое
-# переспрос — простым текстом: слой отказа экранирует свои слова
-NOT_MAIL: Final = "Не похоже на адрес почты — нужен вида box@example.com"
 
 NOTE: Final = ("С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не "
                "открывает — сам ходит на почтовый сервер.\n"
@@ -59,10 +56,6 @@ def entered(clock: Clock, state: str, at: Moment | None, said: str) -> str:
     if state == "fail":
         return f"🔴 {_e(mail_failed(said))}"
     return NEW
-
-
-def server(host: str, port: int) -> str:
-    return f"<code>{_e(host)}:{int(port)}</code>"
 
 
 def every(seconds: int) -> str:
@@ -121,7 +114,7 @@ def forget_ask() -> tuple[str, ...]:
                       "e-mail уходить не будут"))
 
 
-__all__ = ["ADDRESS", "ADDRESS_ASK", "ADDRESS_HINT", "ADDRESS_LONG", "BOX", "CHECK", "CHECKED", "CODE", "FORGET",
-           "FORGOTTEN", "IMAP", "LOGIN", "NEW", "NONE", "NOTE", "NOT_MAIL", "OK", "POLL", "RESUME", "RESUME_SAID", "SELF",
+__all__ = ["ADDRESS", "ADDRESS_ASK", "ADDRESS_HINT", "ADDRESS_LONG", "CHECK", "CHECKED", "CODE", "FORGET",
+           "FORGOTTEN", "IMAP", "LOGIN", "NEW", "NONE", "NOTE", "OK", "POLL", "RESUME", "RESUME_SAID", "SELF",
            "SELF_ALREADY", "SELF_DONE", "SENT", "SMTP", "TEST", "check_failed", "code_ask", "code_said", "entered", "every",
-           "forget_ask", "minutes", "poll_ask", "poll_said", "server", "symbols", "test_failed"]
+           "forget_ask", "minutes", "poll_ask", "poll_said", "symbols", "test_failed"]

@@ -306,3 +306,213 @@
 <blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~! Тест-письмо не ушло: SMTP 535 bad credentials
+
+### adm.set.email.setup — мастер почты: адрес
+> press set:email:do:setup:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="set:email:open::">E-mail</tg-button> › <b>Почтовый ящик</b></p>
+<hr>
+<p>✉️ <b>Адрес ящика</b></p>
+<p>Пришли адрес, например <code>box@icloud.com</code>: с него бот будет слать и читать почту</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_email:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.email.change — сменить ящик: адрес
+> press set:email:do:setup:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="set:email:open::">E-mail</tg-button> › <b>Почтовый ящик</b></p>
+<hr>
+<p>✉️ <b>Адрес ящика</b></p>
+<p>Пришли адрес, например <code>box@icloud.com</code>: с него бот будет слать и читать почту<br>Сейчас подключён <code>admin@example.org</code> — он работает, пока новый не пройдёт проверку</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_email:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.email.setup.known — мастер почты: известный провайдер — пароль
+> text «admin@gmail.com»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="set:email:open::">E-mail</tg-button> › <b>Почтовый ящик</b></p>
+<table compact striped>
+<tr><td>✉️ Адрес</td><td align="right"><code>admin@gmail.com</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup_redo:address">изменить</tg-button></td></tr>
+<tr><td>IMAP</td><td align="right"><code>imap.gmail.com:993</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup_redo:imap">изменить</tg-button></td></tr>
+<tr><td>SMTP</td><td align="right"><code>smtp.gmail.com:587</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup_redo:smtp">изменить</tg-button></td></tr>
+</table>
+<hr>
+<p>🔑 <b>Пароль ящика</b></p>
+<p>⚠️ нужен «пароль приложения» (Google Account → Security → 2-Step Verification → App passwords); он доступен только при включённой двухэтапной проверке и не выдаётся аккаунтам Workspace и Advanced Protection. Обычный пароль Gmail для IMAP не подходит</p>
+<p>Пришли пароль — сообщение с ним удалю сразу. Проверю вход и только тогда подключу ящик</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_email:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.email.setup.icloud — мастер почты: iCloud — пароль приложения
+> text «box@icloud.com»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="set:email:open::">E-mail</tg-button> › <b>Почтовый ящик</b></p>
+<table compact striped>
+<tr><td>✉️ Адрес</td><td align="right"><code>box@icloud.com</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup_redo:address">изменить</tg-button></td></tr>
+<tr><td>IMAP</td><td align="right"><code>imap.mail.me.com:993</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup_redo:imap">изменить</tg-button></td></tr>
+<tr><td>SMTP</td><td align="right"><code>smtp.mail.me.com:587</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup_redo:smtp">изменить</tg-button></td></tr>
+</table>
+<hr>
+<p>🔑 <b>Пароль ящика</b></p>
+<p>⚠️ нужен «пароль для приложения» (account.apple.com → Sign-In and Security → App-Specific Passwords); показывается один раз</p>
+<p>Пришли пароль — сообщение с ним удалю сразу. Проверю вход и только тогда подключу ящик</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_email:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.email.setup.unknown — мастер почты: свой сервер — IMAP
+> text «admin@example.org»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="set:email:open::">E-mail</tg-button> › <b>Почтовый ящик</b></p>
+<table compact striped>
+<tr><td>✉️ Адрес</td><td align="right"><code>admin@example.org</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup_redo:address">изменить</tg-button></td></tr>
+</table>
+<hr>
+<p>📥 <b>IMAP</b>, сервер и порт</p>
+<p>Пришли одной строкой, например <code>imap.example.com:993</code></p>
+<tg-button-row><tg-button type="callback_data" data="x:set_email:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.email.bad_host — мастер почты: негодный порт в «сервер:порт» — переспрос
+> text «imap.corp.example:0»
+- delete #2
+= edit #1
+══ над слоем: Главная › … › E-mail › Почтовый ящик
+<p>⚠️ Нужны сервер и порт от 1 до 65535, например imap.example.com:993</p>
+<p>📥 <b>IMAP</b>, сервер и порт</p>
+<p>Пришли одной строкой, например <code>imap.example.com:993</code></p>
+<tg-button-row><tg-button type="callback_data" data="x:set_email:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.email.bare_host — мастер почты: голое имя сервера — шаг порта
+> text «imap.corp.example»
+- delete #2
+= edit #1
+══ над слоем: Главная › … › E-mail › Почтовый ящик
+<p>📥 <b>Порт IMAP</b></p>
+<p>Пришли порт (SSL/TLS), обычно 993</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_email:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.email.port.bad — мастер почты: порт IMAP вне диапазона — переспрос
+> text «99999»
+- delete #2
+= edit #1
+══ над слоем: Главная › … › E-mail › Почтовый ящик
+<p>⚠️ Порт — число от 1 до 65535, попробуй ещё раз</p>
+<p>📥 <b>Порт IMAP</b></p>
+<p>Пришли порт (SSL/TLS), обычно 993</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_email:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.email.smtp — мастер почты: SMTP-сервер
+> text «imap.example.org:993»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="set:email:open::">E-mail</tg-button> › <b>Почтовый ящик</b></p>
+<table compact striped>
+<tr><td>✉️ Адрес</td><td align="right"><code>admin@example.org</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup_redo:address">изменить</tg-button></td></tr>
+<tr><td>IMAP</td><td align="right"><code>imap.example.org:993</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup_redo:imap">изменить</tg-button></td></tr>
+</table>
+<hr>
+<p>📤 <b>SMTP</b>, сервер и порт</p>
+<p>Пришли одной строкой, например <code>smtp.example.com:587</code></p>
+<tg-button-row><tg-button type="callback_data" data="x:set_email:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.email.password — мастер почты: пароль своего сервера
+> text «smtp.example.org:465»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="set:email:open::">E-mail</tg-button> › <b>Почтовый ящик</b></p>
+<table compact striped>
+<tr><td>✉️ Адрес</td><td align="right"><code>admin@example.org</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup_redo:address">изменить</tg-button></td></tr>
+<tr><td>IMAP</td><td align="right"><code>imap.example.org:993</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup_redo:imap">изменить</tg-button></td></tr>
+<tr><td>SMTP</td><td align="right"><code>smtp.example.org:465</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup_redo:smtp">изменить</tg-button></td></tr>
+</table>
+<hr>
+<p>🔑 <b>Пароль ящика</b></p>
+<p>Пришли пароль — сообщение с ним удалю сразу. Проверю вход и только тогда подключу ящик</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_email:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.email.password.empty — мастер почты: пароль пустой — переспрос
+> text « »
+- delete #2
+= edit #1
+══ над слоем: Главная › … › E-mail › Почтовый ящик
+<p>⚠️ Пароль пустой — пришли ещё раз</p>
+<p>🔑 <b>Пароль ящика</b></p>
+<p>⚠️ нужен «пароль приложения» (Google Account → Security → 2-Step Verification → App passwords); он доступен только при включённой двухэтапной проверке и не выдаётся аккаунтам Workspace и Advanced Protection. Обычный пароль Gmail для IMAP не подходит</p>
+<p>Пришли пароль — сообщение с ним удалю сразу. Проверю вход и только тогда подключу ящик</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_email:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.email.setup.redo — мастер почты: «изменить» у IMAP — тот же вопрос
+> press set:email:do:setup_redo:imap
+= edit #1
+══ над слоем: Главная › … › E-mail › Почтовый ящик
+<p>📥 <b>IMAP</b>, сервер и порт</p>
+<p>Пришли одной строкой, например <code>imap.example.com:993</code></p>
+<tg-button-row><tg-button type="callback_data" data="x:set_email:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.email.saved — мастер почты: ящик подключён
+> text «DUMMY-app-password»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
+<table compact striped>
+<tr><td>✉️ Ящик</td><td align="right"><mark><code>admin@gmail.com</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup:email">сменить</tg-button></mark></td></tr>
+<tr><td>⠀⠀вход</td><td align="right">🟢 проверен <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="set:email:do:check:">проверить</tg-button></td></tr>
+<tr><td>⠀⠀IMAP</td><td align="right"><code>imap.gmail.com:993</code></td></tr>
+<tr><td>⠀⠀SMTP</td><td align="right"><code>smtp.gmail.com:587</code></td></tr>
+<tr><td>🆘 Выход из паузы</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:email:toggle:email.resume_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀адрес для кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:edit:email.resume_address:">admin@gmail.com</tg-button></td></tr>
+<tr><td>⠀⠀опрос ящика</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.poll_interval_sec:">раз в 1 мин</tg-button></td></tr>
+<tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.email.refused — мастер почты: вход не прошёл
+> text «DUMMY-app-password»
+- delete #2
+= edit #1
+══ над слоем: Главная › … › E-mail › Почтовый ящик
+<p>⚠️ Вход не прошёл: IMAP: [AUTHENTICATIONFAILED] Invalid credentials. Пришли пароль ещё раз или поправь ответы выше</p>
+<p>🔑 <b>Пароль ящика</b></p>
+<p>⚠️ нужен «пароль приложения» (Google Account → Security → 2-Step Verification → App passwords); он доступен только при включённой двухэтапной проверке и не выдаётся аккаунтам Workspace и Advanced Protection. Обычный пароль Gmail для IMAP не подходит</p>
+<p>Пришли пароль — сообщение с ним удалю сразу. Проверю вход и только тогда подключу ящик</p>
+<tg-button-row><tg-button type="callback_data" data="x:set_email:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.email.own.saved — мастер почты: свой сервер подключён
+> text «DUMMY-password»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
+<table compact striped>
+<tr><td>✉️ Ящик</td><td align="right"><mark><code>admin@example.org</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup:email">сменить</tg-button></mark></td></tr>
+<tr><td>⠀⠀вход</td><td align="right">🟢 проверен <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="set:email:do:check:">проверить</tg-button></td></tr>
+<tr><td>⠀⠀IMAP</td><td align="right"><code>imap.example.org:993</code></td></tr>
+<tr><td>⠀⠀SMTP</td><td align="right"><code>smtp.example.org:465</code></td></tr>
+<tr><td>🆘 Выход из паузы</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:email:toggle:email.resume_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀адрес для кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:edit:email.resume_address:">admin@example.org</tg-button></td></tr>
+<tr><td>⠀⠀опрос ящика</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.poll_interval_sec:">раз в 1 мин</tg-button></td></tr>
+<tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.email.setup.notify — мастер почты из «Уведомлений»: ящик подключён, аварии на e-mail включены
+> text «DUMMY-app-password»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Уведомления</b></p>
+<table compact striped>
+<tr><td>Тихие часы</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:quiet_hours.quiet_hours_enabled:on">включить</tg-button></td></tr>
+<tr><td>Алерты хоста</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:resource_alerts.enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀CPU</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.cpu:">80%</tg-button></td></tr>
+<tr><td>⠀⠀RAM</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.ram:">80%</tg-button></td></tr>
+<tr><td>⠀⠀диск</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:resource_alerts.thresholds_percent.disk:">80%</tg-button></td></tr>
+<tr><td>⠀⠀температура</td><td align="right"><tg-button type="callback_data" style="link" data="set:notify:edit:app.gateway.temp_alert_c:">75 °C</tg-button></td></tr>
+<tr><td>Аварии на e-mail</td><td align="right"><mark>✅ вкл · <tg-button type="callback_data" style="link" data="set:notify:toggle:notifications.email_fallback:off">выключить</tg-button></mark></td></tr>
+<tr><td>👥 События профилей</td><td align="right"><tg-button type="callback_data" style="link" data="set:ncl:open::">открыть</tg-button></td></tr>
+</table>
+<blockquote expandable>В тихие часы уведомления приходят без звука, кроме аварий.<br>Аварии на e-mail — только когда Telegram недоступен: простой AWG, сбой шлюза, перегрузка сервера</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]

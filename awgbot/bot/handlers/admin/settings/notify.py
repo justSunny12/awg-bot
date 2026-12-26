@@ -37,7 +37,7 @@ def _parts(v: Values, gateways: bool) -> screens.Parts:
     rows.append((words.ALERTS, kb.switch(SEC, ALERTS_ON, v.on(ALERTS_ON))))
     if v.on(ALERTS_ON):
         rows += [(label, kb.value(SEC, s, f"{v.num(s)}{unit}")) for s, label, _, unit in THRESHOLDS]
-    rows += [(words.MAIL, kb.switch(SEC, FALLBACK, v.on(FALLBACK))), (terms.EVENTS, kb.door(kb.EVENTS, words.OPEN))]
+    rows += [(terms.ALERTS_MAIL, kb.switch(SEC, FALLBACK, v.on(FALLBACK))), (terms.EVENTS, kb.door(kb.EVENTS, words.OPEN))]
     return terms.page(kb.path(), terms.NOTIFY, rows, words.NOTE), common.under(gateways)
 
 
@@ -48,6 +48,6 @@ def _no_mailbox() -> section.Blocks:
 section.declare(section.Section(
     SEC, kb.kind(SEC), _seen, _parts,
     toggles=(section.Toggle(QUIET_ON, words.QUIET), section.Toggle(ALERTS_ON, words.ALERTS),
-             section.Toggle(FALLBACK, words.MAIL, asks={NO_MAILBOX: _no_mailbox})),
+             section.Toggle(FALLBACK, terms.ALERTS_MAIL, asks={NO_MAILBOX: _no_mailbox})),
     fields=(*(section.hour(s, label, title, section.stored(s)) for s, label, title in HOURS),
             *(section.number(s, label, title, unit, section.stored(s)) for s, label, title, unit in THRESHOLDS))))

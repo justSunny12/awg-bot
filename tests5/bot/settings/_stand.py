@@ -83,7 +83,8 @@ SERVED: dict[str, tuple[type, tuple[str, ...]]] = {
     "updates": (updates_api.Api, ("installed", "state", "restart")),
     "firewall": (firewall_api.Api, ("filter", "resolved", "rivals", "table", "enable", "disable", "allow_add", "allow_remove")),
     "sshaccess": (sshaccess_api.Api, ("port", "owner", "port_change")),
-    "notify.mail": (mail_api.Api, ("box", "last_check", "resume_where", "check", "send_test", "forget")),
+    "notify.mail": (mail_api.Api, ("box", "last_check", "resume_where", "check", "send_test", "forget", "put",
+                                    "provider")),
     "backups": (backups_api.Api, ("state", "phrase_set", "make", "open", "delivered", "inspect", "restore_ready", "restore",
                                   "restore_drop")),
 }

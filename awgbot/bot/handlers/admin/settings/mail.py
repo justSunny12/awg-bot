@@ -37,6 +37,7 @@ from awgbot.bot.store import Db, content
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
 from awgbot.render.settings import mail as words
+from awgbot.render.settings import mailbox
 from awgbot.render.settings import terms
 
 SEC: Final = sections.MAIL
@@ -68,9 +69,9 @@ def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
         page = terms.page(sections.path(), terms.MAIL, (), words.NOTE, lead=words.NONE, tail=kb.connect())
         return page, common.under(gateways)
     b, m = s.box, s.mark
-    rows = [(words.BOX, f"{terms.code(b.login)} · {kb.change()}"),
+    rows = [(mailbox.BOX, f"{terms.code(b.login)} · {kb.change()}"),
             (words.LOGIN, f"{words.entered(clock, m.state, m.at, str(m.said))} · {kb.check()}"),
-            (words.IMAP, words.server(b.imap_host, b.imap_port)), (words.SMTP, words.server(b.smtp_host, b.smtp_port)),
+            (words.IMAP, mailbox.server(b.imap_host, b.imap_port)), (words.SMTP, mailbox.server(b.smtp_host, b.smtp_port)),
             (words.RESUME, sections.switch(SEC, RESUME_ON, s.where.enabled))]
     if s.where.enabled:
         rows += [(words.ADDRESS, sections.value(SEC, RESUME_ADDRESS, s.where.address)),
@@ -86,7 +87,7 @@ def _address_ask(s: Seen, _clock: Clock) -> section.Blocks:
 section.declare(section.Section(
     SEC, KIND, _seen, _parts, dated=True,
     toggles=(section.Toggle(RESUME_ON, words.RESUME, words.RESUME_SAID),),
-    fields=(section.word(RESUME_ADDRESS, words.ADDRESS, words.ADDRESS_LONG, _address_ask, {ADDRESS: words.NOT_MAIL}),),
+    fields=(section.word(RESUME_ADDRESS, words.ADDRESS, words.ADDRESS_LONG, _address_ask, {ADDRESS: mailbox.NOT_MAIL}),),
     picks=(section.Pick(MAIL_POLL_S, words.POLL, frozenset(str(n) for n in kb.POLLS), words.poll_said,
                         layer=lambda s, _clock: (*words.poll_ask(s.v.num(MAIL_POLL_S)), kb.polls())),
            section.Pick(CODE_LEN, words.CODE, frozenset(str(n) for n in kb.CODES), words.code_said,

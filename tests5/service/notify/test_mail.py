@@ -88,6 +88,23 @@ def test_put_resets_the_check_mark(st, net):
     assert st.api.last_check().state == "none", "запись ящика не сбросила отметку проверки"
 
 
+def test_the_box_that_passed_the_check_just_now_is_stored_as_checked(st):
+    st.api.check(draft())
+    assert st.api.last_check().state == "none", "проверка до записи — не о записанном ящике"
+    st.api.put(draft())
+    mark = st.api.last_check()
+    assert mark.state == "ok" and mark.at is not None
+    st.api.put(draft())
+    assert st.api.last_check().state == "none", "одна проверка — одна запись"
+
+
+@pytest.mark.parametrize("other", [{"password": "DUMMY-other-word"}, {"smtp_port": 465}, {"login": "other@example.org"}])
+def test_a_check_of_another_box_does_not_vouch_for_the_stored_one(st, other):
+    st.api.check(draft())
+    st.api.put(draft(**other))
+    assert st.api.last_check().state == "none"
+
+
 def test_a_settings_failure_midway_leaves_no_password_at_the_old_servers(st, net):
     """Серверы — файл настроек, учётная запись — база: запись настроек отказала посередине — ящик без
     пароля, а не новый пароль при прежних серверах (письмо понесло бы его прежнему провайдеру)."""

@@ -94,7 +94,7 @@ def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
         mail = s.state.channel == "email"
         other = sections.picks(SEC, CHANNEL, *((words.TO_CHAT, "telegram") if mail else (words.TO_MAIL, "email")))
         where = f"{words.TO_MAIL if mail else words.TO_CHAT} · {other}"
-        rows += [(words.WHEN, sections.value(SEC, DAY, words.when(v.num(DAY), v.num(HOUR)))), (words.WHERE, where)]
+        rows += [(words.WHEN, sections.value(SEC, DAY, words.when(v.num(DAY), v.num(HOUR)))), (terms.COPIES_WHERE, where)]
     rows.append((phrase_words.PHRASE, f"{phrase_words.PHRASE_SET} · {phrase.door(terms.CHANGE)}"))
     rows += [one for one in (_gateway(s, r, clock) for r in s.state.slots) if one is not None]
     return (terms.page(sections.path(), terms.BACKUPS, rows, words.NOTE, tail=kb.make_now() + words.RESTORE),
@@ -140,5 +140,5 @@ section.declare(section.Section(
     toggles=(section.Toggle(ENABLED, words.AUTO, said=words.AUTO_SAID),),
     fields=(section.Field(DAY, words.WHEN, lambda s, _clock: terms.ask(words.WHEN_ASK, words.when(s.v.num(DAY), s.v.num(HOUR)),
                                                                        words.WHEN_HINT), _when, _put_when),),
-    picks=(section.Pick(CHANNEL, words.WHERE, CHANNELS, lambda _was, now: words.channel_said(now),
+    picks=(section.Pick(CHANNEL, terms.COPIES_WHERE, CHANNELS, lambda _was, now: words.channel_said(now),
                         asks={NO_MAILBOX: _no_mailbox}),)))
