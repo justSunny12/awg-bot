@@ -1,6 +1,7 @@
 """Код знакомого человека — эталоны по целевой карте экранов на стенде над собранной ролью сервера: ещё одно
 устройство пользователю и гостю, «уже есть доступ», свой код, код от другого владельца, неверный код и `/code` без кода; код друга, которым незнакомец
-становится гостем.
+становится гостем; код профиля, которым гость становится пользователем, — и когда переданного больше, чем мест в его
+подписке.
 
 Цена ошибки: человек с доступом отправляет код друга — и остаётся на главной без ответа, а устройство так и не
 приходит; гость, ставший пользователем, не знает, что переданное ему теперь в его профиле и не требует настройки.
@@ -63,6 +64,19 @@ def _lent(*names: str, offer: str = "", donor: bool = False) -> Build:
     return artyom(after=after)
 
 
+def _upgrade(sid: str, *names: str, limit: int, title: str) -> Shot:
+    """Гость «Артём» держит «Телефон Артёма» и `names` от «Васи»; администратор завёл ему профиль на `limit` устройств и
+    писал боту — гость сам предъявляет код приглашения (номер — следующий за кодами передачи, как у эталона)."""
+    issued: dict[str, str] = {}
+
+    async def after(w: World, cid: int, dev: Device) -> None:
+        for name in names:
+            await P.lend(w, OWNER, await P.device(w, OWNER, cid, name), P.GUEST)
+        issued["code"] = (await W.profile(w, "Артём", limit)).invite.code
+        await W.seen(w, w.admin, "Admin")              # администратору — что гость стал пользователем
+    return _gst(sid, (start(lambda: issued["code"]),), artyom(after=after), title)
+
+
 def _cl(sid: str, said: tuple, world: Build | None, title: str) -> Shot:
     return Shot(sid, "client", said, world, title, signs=((PERSON, "Вася", ""),))
 
@@ -91,10 +105,11 @@ SHOTS = (
          "код от другого владельца у гостя с двумя устройствами — отказ"),
     _gst("gst.code.no_arg", (text("/code"),), _lent(), "/code без кода"),
     _gst("gst.code.invalid", (text("/code FNOSUCHCODE1"),), _lent(), "/code с неверным кодом"),
+    # после шага чат снимка — пользователя: сторож кнопок судит их по его новой роли (`test_buttons_handled.BECOMES`)
+    _upgrade("gst.code.upgrade", limit=3, title="код пользователя — гость становится владельцем"),
+    _upgrade("gst.code.upgrade.over", "Ноутбук Артёма", "Планшет Артёма", limit=2,
+             title="код пользователя: перенесено больше лимита подписки"),
 )
-# Повышение гостя до пользователя (`gst.code.upgrade`, `.over`) ждёт в `pending/`: после шага чат снимка —
-# пользователя, а сторож кнопок судит их по роли файла эталона (гость), и кнопки главной пользователя у него
-# «не разобраны». Слова и главную повышения проверяет `tests5/bot/test_code.py`.
 # без агента: нет кода — нечего предъявлять
 _SILENT = {"cl.code.no_arg", "cl.code.client_no_arg", "gst.code.no_arg"}
 

@@ -59,6 +59,6 @@ async def test_a_refused_edit_of_a_photo_menu_leaves_exactly_one_menu(chat, db):
     bot, tg = chat
     old = (await bot.send_photo(CH, "DUMMY", caption="✅ a\n\ncard", reply_markup=menu("a"))).message_id
     await db.run(nav.touch, Place(CH), old)
-    await show.edit(tg.press(CH, old), db, "next", menu("b"), note="✅ b")
+    await show.edit(tg.press(CH, old), db, "next", menu("b"))
     new = nav.live(db, Place(CH))
-    assert new != old and tg.alive(CH) == [new] and not tg.has(CH, old) and tg.chats[CH][new]["text"] == "✅ b\n\nnext"
+    assert new != old and tg.alive(CH) == [new] and not tg.has(CH, old) and tg.chats[CH][new]["text"] == "next"

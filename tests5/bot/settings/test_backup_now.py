@@ -1,16 +1,20 @@
 """«💾 Сделать сейчас»: копия файлом в чат с подписью копии, доставка отмечена, ход убран; чат отверг файл — отметка
 «отвергнута» и причина; Telegram недоступен — отметки нет; письмом — ящик назван, файла в чате нет; письмо не ушло —
-причина и файл в чат; нет фразы, занятость (имя шлюза — только тогда), отказ и молчание службы хоста, исход неизвестен —
-словами в сообщении хода; второе нажатие, пока снимается первая, второй копии не снимает.
+причина и файл в чат; подпись при пятнадцати шлюзах не на связи — в пределе Telegram; нет фразы, занятость (имя
+шлюза — только тогда), отказ и молчание службы хоста, исход неизвестен — словами в сообщении хода; второе нажатие, пока
+снимается первая, второй копии не снимает.
 
 Цена ошибки: администратор думает, что копия у него, а файла нет; копия, ушедшая в чат, не закрывает отметку «нужна
 копия» — и снимается снова; отвергнутая чатом висит долгом навсегда; путь файла хоста или чужое имя шлюза ломает
-сообщение; двойное касание снимает две копии.
+сообщение; подпись длиннее предела Telegram подменяется запасной строкой без шлюзов; двойное касание снимает две
+копии.
 """
 from __future__ import annotations
 
 import asyncio
+import html
 import os
+import re
 import tempfile
 import threading
 from typing import Any
@@ -22,8 +26,10 @@ from awgbot.agent.slots.model import Slot
 from awgbot.bot import errors
 from awgbot.bot.agent import VIA
 from awgbot.bot.callbacks import SetCB
+from awgbot.proto import events as ev
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import IfName, Moment
+from awgbot.render import events as templates
 from awgbot.render import remarks
 from awgbot.render.settings import backup as section_words
 from awgbot.render.settings import backup_now as words
@@ -102,6 +108,19 @@ async def test_the_copy_goes_as_a_file_with_its_caption_and_the_progress_leaves(
         assert any(m.__api_method__ == "deleteMessage" for m in h.s.tg.sent)
         assert section_words.MAKE_NOW in _menu(h)
         assert h.modules["slots"].calls == [], "имена шлюзов — из ответа копии, слоты не читаются"
+
+
+async def test_the_caption_of_fifteen_gateways_out_of_touch_stays_within_the_limit_of_telegram(sockdir, copy_file):
+    gws = [GatewayRef(slot=n, name=f"Шлюз-с-очень-длинным-именем-номер-{n:02}",  # type: ignore[arg-type]
+                      label=f"дальняя площадка {n:02}") for n in range(1, 16)]
+    async with stand(sockdir) as h:
+        _ready(h, _made(caption=Caption(gws, [Offline(g, AT, AT) for g in gws], [])), copy_file)
+        await h.press(NOW)
+        [doc] = _docs(h)
+    shown = html.unescape(re.sub(r"<[^>]+>", "", doc.caption))
+    assert len(shown.encode("utf-16-le")) // 2 <= 1024, "подпись файла длиннее предела Telegram"
+    assert doc.caption != templates.fallback(ev.evt_backup_done), "подпись подменена запасной строкой"
+    assert "?start=gw-1-" in doc.caption and "?start=gw-15-" not in doc.caption, "подпись не урезана по шлюзам"
 
 
 async def test_a_file_the_chat_refuses_is_marked_refused_and_said(sockdir, copy_file):

@@ -2,8 +2,8 @@
 
 Свойства: реестр снимает служебные имена данных обновления (бот, номер чата), названное вызывающим — поверх;
 «на месте» — цель на месте нажатого, затем всплывашка исхода; цель не собралась (нет экрана, отказ чтения, упавший
-сборщик) — главная на месте, исход сказан; не собралась и она — нажатое без кнопок (с итогом строкой — след из
-него), всплывашка всё равно; «след и новым» — всплывашка, нажатое — след без кнопок, цель новым сообщением и
+сборщик) — главная на месте, исход сказан; не собралась и она — нажатое без кнопок (со словами следа `trace` — след
+из них), всплывашка всё равно; «след и новым» — всплывашка, нажатое — след без кнопок, цель новым сообщением и
 живым меню; цель не собралась — главная новым; не собралось ничего — остаётся след, нового сообщения нет; цель
 видом реестра получает данные обновления без служебных имён.
 
@@ -97,8 +97,8 @@ async def test_here_without_the_target_is_the_main_in_place_and_the_outcome_is_s
     bot, tg = chat
     cb, mid = await _pressed(bot, tg, db)
     with caplog.at_level(logging.WARNING, logger=show.__name__):
-        await outcome.done_here(cb, db, target, {"bot": bot, "role": "admin"}, toast=TOAST, note="n")
-    assert _text(tg, mid) == "n\n\nmain" and tg.toasts == [TOAST]
+        await outcome.done_here(cb, db, target, {"bot": bot, "role": "admin"}, toast=TOAST, trace="n")
+    assert _text(tg, mid) == "main" and tg.toasts == [TOAST], "след — только когда не собралась и главная"
     assert mains == [{"role": "admin", "place": Place(CH), "db": db}]
     assert bool(caplog.records) is (target is _refused)
 
@@ -111,10 +111,10 @@ async def test_here_without_anything_leaves_the_outcome_and_no_buttons_of_the_ac
     assert len(mains) == 1
 
 
-async def test_here_without_anything_leaves_the_outcome_line_as_a_trace(chat, db, mains):
+async def test_here_without_anything_leaves_the_trace(chat, db, mains):
     bot, tg = chat
     cb, mid = await _pressed(bot, tg, db)
-    await outcome.done_here(cb, db, _none, {"no_main": True}, note="n")
+    await outcome.done_here(cb, db, _none, {"no_main": True}, trace="n")
     assert tg.alive(CH) == [] and _text(tg, mid) == "n" and tg.toasts == [None]
 
 

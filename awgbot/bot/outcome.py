@@ -9,9 +9,8 @@
 цель.
 Формы: «на месте» (`done_here`) — цель на месте нажатого; «новым» (`done_anew`, нажатие не из живого меню, кнопка
 уведомления) — цель новым меню ниже, уведомление остаётся без кнопок исполненного действия, следа-итога нет. После
-ввода — `back_to_context` (та же цепочка). У экрана прежнего вида (тело без блоков) итог ещё и первой строкой
-(`note`), а не собралась цель — следом без кнопок (`trace`); итог, понятный на цели по ней самой (имя объекта в
-шапке), на главной и в следе называет объект сам (`away`): там его не видно.
+ввода — `back_to_context` (та же цепочка). Не собрались ни цель, ни главная — у формы «на месте» нажатое остаётся
+следом без кнопок со словами исхода (`trace`): иначе человеку осталась бы одна всплывашка.
 """
 from __future__ import annotations
 
@@ -50,25 +49,22 @@ async def _main(data: Mapping[str, Any], place: Place, extra: dict[str, Any]) ->
 
 
 async def done_here(cb: CallbackQuery, db: Db, target: Target, data: Mapping[str, Any], *, toast: str = "",
-                    alert: bool = False, mark: str = "", fail: str = "", note: str = "", away: str = "", trace: str = "",
-                    **extra: Any) -> None:
+                    alert: bool = False, mark: str = "", fail: str = "", trace: str = "", **extra: Any) -> None:
     """Действие удалось, форма «на месте»: цель (или главная) на месте нажатого, затем исход — всплывашка `toast`
     (пусто — пустой ответ) или подсветка значения строки `mark` цели; `fail` — удалось не всё: отказ на той же цели
-    (`show.tell`). Прежний вид: итог на цели — `note`; цель не
-    собралась — `away` (пусто — `note`); не собралось ничего — итог строкой остаётся следом без кнопок, без итога
-    строкой — след `trace` (слова всплывашки, HTML), без него нажатое гаснет. `data` — данные обновления как есть,
-    `extra` — что вызывающий называет сам."""
+    (`show.tell`). Не собралось ничего — след `trace` (слова всплывашки, HTML) без кнопок, без него нажатое гаснет.
+    `data` — данные обновления как есть, `extra` — что вызывающий называет сам."""
     bot, place, mid = show.origin(cb)
     extra = dict(extra, db=db)
     parts = await _target(target, data, place, extra)
     if parts is None:
-        note, mark = away or note, ""
+        mark = ""
         parts = await _main(data, place, extra)
     if parts is not None:
-        await show.tell(cb, db, parts, toast=toast, alert=alert, mark=mark, fail=fail, note=note)
+        await show.tell(cb, db, parts, toast=toast, alert=alert, mark=mark, fail=fail)
         return
-    if note or trace:
-        await show.edit(cb, db, note or trace, None)
+    if trace:
+        await show.edit(cb, db, trace, None)
     else:
         await show.mute(bot, db, place.chat, mid)
     await cb.answer(toast_cap(fail) if fail else toast or None, show_alert=alert or bool(fail))

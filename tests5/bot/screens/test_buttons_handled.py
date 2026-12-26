@@ -1,6 +1,7 @@
 """Кнопка без обработчика: данные каждой кнопки эталонов под сценарием разбирает фильтр данных кнопок одного из
 маршрутов роли (кроме ответа на устаревшую кнопку), и фильтр роли этого маршрута — по цепочке маршрутизаторов —
-пропускает роль чата, который кнопку видит: чат снимка — роль файла эталонов; чужой чат «админ» — администратор;
+пропускает роль чата, который кнопку видит: чат снимка — роль файла эталонов (у снимка, где шаг сменил роль чата, —
+новая, `BECOMES`); чужой чат «админ» — администратор;
 прочий чужой — пользователь или держатель (достаточно одного). Фильтры шага диалога считаются пройденными. Кроме
 закрытого перечня `unhandled.txt` — кнопок, ведущих в ещё не написанные разделы, по группам разделов-владельцев (имя
 группы — имя маршрутизатора раздела): перечень закрыт в обе стороны, и строка, чья кнопка уже обрабатывается, — тоже провал (перечень только убывает).
@@ -33,19 +34,24 @@ from tests5.bot.screens.kit.world import ADMIN as ADMIN_TG
 WORD = {"admin": "server", "client": "server", "guest": "server"}
 FILE_ROLES = {"admin": (ADMIN,), "client": (CLIENT,), "guest": (INVITED,)}
 ADMIN_CHAT = PEERS[ADMIN_TG]                 # подпись чужого чата администратора в ленте
+# снимки, после шага которых чат снимка — другой роли, чем файл эталонов: гость предъявил код профиля и стал
+# пользователем — приветствие и главная под шагом уже пользователя
+BECOMES = {"gst.code.upgrade": "client", "gst.code.upgrade.over": "client"}
 
 
-def chat_role(name: str, to: str) -> tuple[str, tuple[str, ...]]:
-    """(подпись строки перечня, роли) чата, который видит кнопку: `to` — адресат вызова ленты, пусто — чат снимка."""
+def chat_role(name: str, to: str, sid: str = "") -> tuple[str, tuple[str, ...]]:
+    """(подпись строки перечня, роли) чата, который видит кнопку: `to` — адресат вызова ленты, пусто — чат снимка
+    `sid`."""
     if to == "":
-        return name, FILE_ROLES[name]
+        own = BECOMES.get(sid, name)
+        return own, FILE_ROLES[own]
     if to == ADMIN_CHAT:
         return "admin", (ADMIN,)
     return "client", (CLIENT, INVITED)
 
 
-async def pressable(name: str, to: str, data: str, handlers: Sequence[Chain]) -> bool:
-    return any([await taken(data, handlers, role) for role in chat_role(name, to)[1]])
+async def pressable(name: str, to: str, data: str, handlers: Sequence[Chain], sid: str = "") -> bool:
+    return any([await taken(data, handlers, role) for role in chat_role(name, to, sid)[1]])
 
 
 async def unhandled() -> set[str]:
@@ -55,17 +61,18 @@ async def unhandled() -> set[str]:
     out: set[str] = set()
     for name in catalog.FILES:
         handlers = role_handlers(WORD[name])
-        seen: set[tuple[str, str]] = set()
+        seen: set[tuple[str, str, str]] = set()
         for sid, (_, block) in catalog.load(name).items():
             if sid not in covered:
                 continue
             for to, calls in catalog.streams(block)[1].items():
                 for data in (m.group(1) or m.group(2) for call in calls for line in call for m in BUTTON.finditer(line)):
-                    if data in HIDES or data.startswith(NOT_PRESSES) or (to, data) in seen:
+                    who = chat_role(name, to, sid)[0]           # одна кнопка у разных ролей — разные проверки
+                    if data in HIDES or data.startswith(NOT_PRESSES) or (who, to, data) in seen:
                         continue
-                    seen.add((to, data))
-                    if not await pressable(name, to, data, handlers):
-                        out.add(f"{chat_role(name, to)[0]} {':'.join(data.split(':')[:2])}")
+                    seen.add((who, to, data))
+                    if not await pressable(name, to, data, handlers, sid):
+                        out.add(f"{who} {':'.join(data.split(':')[:2])}")
     return out
 
 

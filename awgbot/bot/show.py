@@ -3,7 +3,7 @@
 Живое меню — одно на чат: его номер держит хранилище (`store.nav`), при показе нового прежнее удаляется, а
 нельзя (старше 48 часов) — остаётся текстом без кнопок (`lists/msgs/retire`). Так старые кнопки нельзя нажать, и
 линейность экранов не рушится. Исход действия говорит `tell`: всплывашкой, а без живого ответа на нажатие —
-подсветкой или слоем на хозяине; итог первой строкой (`note`) остаётся только у экранов прежнего вида (`noted`).
+подсветкой или слоем на хозяине.
 
 Служебные сообщения (ссылка, файл, инструкция, приглашение к вводу, ввод человека) запоминаются
 (`store.content`) и убираются при возврате в меню (`tidy`), чтобы чат не копил секреты и вопросы.
@@ -39,9 +39,6 @@ from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import fail as fail_line, toast_cap
 
 log = logging.getLogger(__name__)
-# итог действия, которого человек не увидит: у богатого экрана строки итога нет, а всплывашки, подсветки и отказа
-# обработчик не назвал
-LOST = "outcome not told"
 # слово роли гостя: экраны и главная у него свои
 INVITED = "invited"
 
@@ -65,13 +62,6 @@ def _bot(message: Message) -> Bot:
 
 def _not_modified(e: TelegramBadRequest) -> bool:
     return NOT_MODIFIED in str(e)
-
-
-def noted(note: str, text: str) -> str:
-    """Экран с итогом первой строкой через пустую — только экран прежнего вида (тело без блоков): у богатого исход
-    говорит `tell`, а подсвечивать в прежнем нечего. Единственное место этой ветки; уходит вместе с последним экраном
-    прежнего вида."""
-    return f"{note}\n\n{text}" if note and not rich.is_page(text) else text
 
 
 async def dim(bot: Bot, chat: int, mid: int, markup: InlineKeyboardMarkup | None = None) -> None:
@@ -121,13 +111,12 @@ async def _folds(db: Db, chat: int, mid: int, html: str, data: str) -> str:
 
 
 async def edit(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarkup | None = None, *,
-               note: str = "", same: bool = False) -> None:
+               same: bool = False) -> None:
     """Правка сообщения под нажатой кнопкой; «без изменений» — молча, иная отвергнутая — новым
-    сообщением (а было живым меню — живым становится новое), прежнее уходит. note — итог первой строкой; `same` —
-    шаг того же экрана (гайд): выданное над ним остаётся."""
+    сообщением (а было живым меню — живым становится новое), прежнее уходит. `same` — шаг того же экрана (гайд):
+    выданное над ним остаётся."""
     bot, place, mid = origin(cb)
     chat = place.chat
-    text = noted(note, text)
     try:
         await body.edit(bot, chat, mid, await _folds(db, chat, mid, text, cb.data or ""), markup)
     except TelegramBadRequest as e:
@@ -151,7 +140,7 @@ async def edit(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarku
 
 
 async def edit_nav(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarkup | None, *,
-                   note: str = "", same: bool = False) -> None:
+                   same: bool = False) -> None:
     """Переход по кнопке: сообщение под ней правится и становится живым меню; прежнее живое,
     если это было другое сообщение, уходит. `same` — как у `edit`."""
     bot, place, mid = origin(cb)
@@ -159,12 +148,12 @@ async def edit_nav(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardM
     prev = await db.run(nav.touch, place, mid)
     if prev is not None and prev != mid:
         await leave(bot, db, place, prev)
-    await edit(cb, db, text, markup, note=note, same=same)
+    await edit(cb, db, text, markup, same=same)
 
 
 async def _send_menu(bot: Bot, db: Db, place: Place, text: str, markup: InlineKeyboardMarkup | None,
                      keep: int | None = None, silent: bool = False, same: bool = False) -> Message:
-    """Меню (текст уже с итогом) новым сообщением; ответ — оно. Прежнее живое уходит после отправки: сорвалась
+    """Меню новым сообщением; ответ — оно. Прежнее живое уходит после отправки: сорвалась
     она — человек остаётся с прежним меню, а не без всякого. Новое живое, история, учёт прежнего и выданного над
     ним (`shown.turn`) — одним заходом и одной транзакцией сразу после
     отправки; удаление из чата — после неё. keep — сообщение, которое вызывающий уже превратил в след: уходит
@@ -176,17 +165,17 @@ async def _send_menu(bot: Bot, db: Db, place: Place, text: str, markup: InlineKe
 
 
 async def send_menu_to(bot: Bot, db: Db, place: Place, text: str, markup: InlineKeyboardMarkup | None, *,
-                       note: str = "", keep: int | None = None, silent: bool = False, same: bool = False) -> int:
+                       keep: int | None = None, silent: bool = False, same: bool = False) -> int:
     """Меню новым сообщением без входящего сообщения — по событию (старт процесса, уведомление);
     прежнее живое уходит (keep, same — как у `_send_menu`). Номер нового сообщения."""
-    return (await _send_menu(bot, db, place, noted(note, text), markup, keep=keep, silent=silent, same=same)).message_id
+    return (await _send_menu(bot, db, place, text, markup, keep=keep, silent=silent, same=same)).message_id
 
 
 async def send_menu(message: Message, db: Db, text: str, markup: InlineKeyboardMarkup | None,
-                    keep: int | None = None, *, note: str = "") -> None:
+                    keep: int | None = None) -> None:
     """Меню новым сообщением на место входящего, прежнее живое уходит — единая точка показа, держит
     «одно живое меню в чате». keep — как у `_send_menu`."""
-    await _send_menu(_bot(message), db, Place.of(message), noted(note, text), markup, keep=keep)
+    await _send_menu(_bot(message), db, Place.of(message), text, markup, keep=keep)
 
 
 def _moment(sent: Message) -> int:
@@ -195,8 +184,8 @@ def _moment(sent: Message) -> int:
 
 
 def _over(parts: screens.Parts | None, layer: Iterable[str]) -> str:
-    """Тело со слоем: хозяин и слой под чертой, панель хозяина снята. Хозяина нет (не собрался, экран прежнего вида
-    без блоков) — один слой."""
+    """Тело со слоем: хозяин и слой под чертой, панель хозяина снята. Хозяин не собрался или его тело без блоков (черте
+    слоя не в чем стоять) — один слой."""
     if parts is None or not rich.is_page(parts[0]):
         return "".join(layer)
     return rich.layered(parts[0], *layer)
@@ -266,13 +255,14 @@ async def ask_typed(message: Message, db: Db, kind: str, ref: int, prompt: Itera
     await _asking(db, Place.of(message), None)
 
 
-async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *, note: str = "",
+async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *,
                           mark: str | tuple[str, ...] = "", fail: str = "", again: Iterable[str] = (), state: FSMContext | None = None,
                           host: screens.Parts | None = None, **ctx: Any) -> None:
     """После ввода: ввод человека убран, экран-контекст — на месте живого меню, где стояло
-    приглашение, и исход на нём (`tell`: `mark`, `fail`, `again`; у экрана прежнего вида — `note` первой строкой).
+    приглашение, и исход на нём (`tell`: `mark`, `fail`, `again`).
     Отказ без `again` закрывает ввод (`state`); с ним ввод жив, приглашение снова служебное. Экрана нет (объект
-    пропал, старый диалог) — главная роли; нет и её — приглашение убрано, один итог. Исход клеит показ, сборщику
+    пропал, старый диалог) — главная роли; нет и её — приглашение убрано, отказ — сообщением «⚠️ …»
+    (`answers.say`): сказать его больше негде. Исход клеит показ, сборщику
     экрана он не передаётся. `host` — хозяин слоя, когда он не экран-контекст, а собран вызывающим (черновик мастера):
     «Отмена» слоя ведёт в контекст. `ctx` — данные обновления как есть: служебные имена снимает реестр."""
     bot, place = _bot(message), Place.of(message)
@@ -287,7 +277,7 @@ async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *, 
         again = tuple(again) if fail else ()
         if fail and not again and state is not None:
             await state.clear()
-        if await tell(message, db, parts, mark=mark, fail=fail, again=again, back=(kind, ref), note=note) and again:
+        if await tell(message, db, parts, mark=mark, fail=fail, again=again, back=(kind, ref)) and again:
             asked = await db.run(nav.live, place)
             if asked is not None:
                 await db.run(content.add, place, asked)
@@ -295,8 +285,13 @@ async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *, 
     if live is not None and live in held:
         await drop(bot, db, place.chat, live)
         await tidy.forget_nav_if(db, place, live)
-    if note:
-        await message.answer(note, link_preview_options=NO_PREVIEW)
+    if fail:
+        await answers.say(bot, place.chat, _sentence(fail))
+
+
+def _sentence(fail: str) -> str:
+    """Отказ — предложение: причины сервисы отдают со строчной."""
+    return fail[:1].upper() + fail[1:]
 
 
 def _refusal(words: str, again: tuple[str, ...], back: CancelCB) -> tuple[str, ...]:
@@ -310,21 +305,16 @@ def _refusal(words: str, again: tuple[str, ...], back: CancelCB) -> tuple[str, .
 
 async def tell(event: CallbackQuery | Message, db: Db, parts: screens.Parts, *, toast: str = "", alert: bool = False,
                mark: str | tuple[str, ...] = "", fail: str = "", again: tuple[str, ...] = (), back: tuple[str, int] = ("main", 0),
-               note: str = "", new: bool = False) -> bool:
+               new: bool = False) -> bool:
     """Исход на перечитанном хозяине `parts` — один способ на весь бот. Ответ на нажатие ещё свободен — хозяин как
     есть, затем всплывашка `toast`, отказ `fail` — окном. Ответ взят (сторож, `tg/answers`) или нажатия нет (ввод
     текстом) — удача подсветкой значения строки с подписью `mark` (их бывает несколько), отказ — слоем на хозяине
     (`_refusal`; `back` — хозяин для его кнопки); удалось не всё — и то, и другое. Человек после этого уже нажал или написал другое — без подсветки и слоя: они легли бы на
     чужой экран. Отказ, который ни окном, ни слоем не сказан, — сообщением «⚠️ …» (`answers.late`, `answers.say`).
-    Нажатое — на его месте, с `new` — новым меню внизу; после ввода — на месте живого меню. `note` — итог первой
-    строкой у экрана прежнего вида (`noted`), и отказ он тогда говорит за `fail`. Ответ — слой положен."""
+    Нажатое — на его месте, с `new` — новым меню внизу; после ввода — на месте живого меню. Ответ — слой положен."""
     text, markup = parts[0], cast("InlineKeyboardMarkup | None", parts[1])
-    fail = fail[:1].upper() + fail[1:]                       # причины сервисы отдают со строчной, а отказ — предложение
+    fail = _sentence(fail)
     press = event if isinstance(event, CallbackQuery) else None
-    if note and not rich.is_page(text):
-        fail = ""                                            # прежний вид говорит отказ той же строкой итога
-    elif note and not (toast or mark or fail):
-        log.warning("%s: итог назван только строкой прежнего вида, а экран — новый", LOST)
     said = press is not None and answers.take(press.id)
     layer = bool(fail) and not said and rich.is_page(text) and answers.latest(event)
     if not said and answers.latest(event):
@@ -333,12 +323,12 @@ async def tell(event: CallbackQuery | Message, db: Db, parts: screens.Parts, *, 
     if layer:
         text, markup = rich.layered(text, *_refusal(fail, again, CancelCB(kind=back[0], ref=back[1]))), None
     if press is None:
-        await show_parts(cast(Message, event), db, text, markup, note=note)
+        await show_parts(cast(Message, event), db, text, markup)
     elif new:
         bot, place, _ = origin(press)
-        await _send_menu(bot, db, place, noted(note, text), markup)
+        await _send_menu(bot, db, place, text, markup)
     else:
-        await edit(press, db, text, markup, note=note)
+        await edit(press, db, text, markup)
     if said and press is not None:
         await press.answer(toast_cap(fail) if fail else toast or None, show_alert=alert or bool(fail))
     elif fail and not layer:
@@ -376,11 +366,10 @@ async def show_screen(message: Message, db: Db, kind: str, ref: int = 0, *, new:
 
 
 async def show_parts(message: Message, db: Db, text: str, markup: InlineKeyboardMarkup | None, *,
-                     new: bool = False, note: str = "") -> None:
-    """Готовый экран на месте живого меню или, с new, новым сообщением; note — итог первой строкой."""
+                     new: bool = False) -> None:
+    """Готовый экран на месте живого меню или, с new, новым сообщением."""
     bot, place = _bot(message), Place.of(message)
     chat = place.chat
-    text = noted(note, text)
     live = None if new else await db.run(nav.live, place)
     if live is not None:
         try:
@@ -440,5 +429,5 @@ async def below(bot: Bot, db: Db, place: Place, *texts: tuple[str, InlineKeyboar
 
 __all__ = ["NO_PREVIEW", "ask_over", "ask_typed", "back_to_context", "below", "content_out",
            "dim", "drop", "drop_pressed", "edit", "edit_nav", "gone", "keep_input",
-           "leave", "mute", "noted", "origin", "over", "over_new", "over_typed", "send_menu", "send_menu_to", "show_parts",
+           "leave", "mute", "origin", "over", "over_new", "over_typed", "send_menu", "send_menu_to", "show_parts",
            "show_screen", "sweep_keys", "tell"]

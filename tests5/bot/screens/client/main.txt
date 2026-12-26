@@ -328,3 +328,17 @@
 ### cl.link.list.press — упакованная кнопка списка админа — молча, экран не меняется
 > press ls:gwnets:2::0
 ~ (пустой ответ)
+
+### cl.link.list.live — ссылка на список админа с меткой при живом меню — главная, команда убрана
+> /start list-gwnets-2-n
+- delete #1
+- delete #2
++ send #3
+<h3>👋 <b>Вася</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>📊 Потребление</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>📱 Устройства</td><td align="right"><tg-button type="callback_data" style="link" data="m:devices">1 из 3</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:gen_link">🔗 Ссылка</tg-button><tg-button type="callback_data" data="m:gen_qr">🔳 QR</tg-button><tg-button type="callback_data" data="m:gen_file">📄 Файл</tg-button></tg-button-row>
+  [•🏠 | m:here] [💳 Подписка | m:info] [📱 | m:devices]

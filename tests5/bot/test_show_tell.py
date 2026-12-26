@@ -4,12 +4,12 @@
 Свойства: ответ на нажатие свободен — хозяин как есть и всплывашка, отказ — окном; ответ уже взят сторожем или
 нажатия нет (ввод) — удача подсветкой значения своей строки, отказ — слоем на хозяине: повторяемый — над подсказкой,
 ввод жив, прочий — причина и «Закрыть», ввод закрыт; человек уже нажал или написал другое — ни подсветки, ни слоя;
-экран прежнего вида — итог первой строкой, как прежде, у богатого первой строки нет; уведомление после действия
-сохраняет «Скрыть»; второй ответ на нажатие на учёте не уходит.
+хозяин без блоков слоя не несёт — отказ на нём сказан один раз, окном или сообщением; экрана нет вовсе — отказ ввода
+сообщением; уведомление после действия сохраняет «Скрыть»; второй ответ на нажатие на учёте не уходит.
 
 Цена ошибки: исход, сказанный всплывашкой после сторожа, человек не увидит; подсветка или слой на экране, который
-человек уже открыл, — неправда о нём; живой ввод после неизвестного исхода зовёт повторить вслепую; строка итога на
-богатом экране ломает его вид; уведомление без «Скрыть» не убрать.
+человек уже открыл, — неправда о нём; живой ввод после неизвестного исхода зовёт повторить вслепую; отказ, которому
+не нашлось места, не сказан вовсе; уведомление без «Скрыть» не убрать.
 """
 from __future__ import annotations
 
@@ -138,7 +138,7 @@ async def test_a_free_refusal_is_a_window_over_the_reread_host(rig):
     assert rig.text(mid) == host("7") and rig.tg.toasts == [toast_cap("нельзя")]
 
 
-async def test_a_taken_refusal_on_an_old_screen_is_one_message_and_the_screen_as_is(rig):
+async def test_a_taken_refusal_on_a_host_without_blocks_is_one_message_and_the_screen_as_is(rig):
     mid = await menu(rig)
     rig.body = "Профиль Ксюша"
     cb = rig.tg.press(CHAT, mid)
@@ -163,34 +163,13 @@ async def test_a_taken_refusal_is_a_layer_with_close_on_the_host(rig):
     assert rig.tg.toasts == [] and warned(rig) == []
 
 
-@pytest.mark.parametrize("taken", [False, True])
-async def test_an_old_screen_keeps_the_outcome_as_the_first_line(rig, taken):
-    mid = await menu(rig)
-    rig.body = "Профиль Ксюша"
-    cb = rig.tg.press(CHAT, mid)
-    with answers.track(cb):
-        if taken:
-            answers.take(cb.id)
-        await rig.run(outcome.done_here(cb, rig.db, ("main", 0), {}, note="✅ готово", mark=LIMIT))
-    assert rig.text(mid) == show.noted("✅ готово", "Профиль Ксюша") == "✅ готово\n\nПрофиль Ксюша"
-
-
-@pytest.mark.parametrize("said, lost", [({}, True), ({"toast": "готово"}, False), ({"mark": LIMIT}, False), ({"fail": "нельзя"}, False)])
-async def test_a_rich_screen_gets_no_first_line_and_an_outcome_nobody_said_is_logged(rig, caplog, said, lost):
-    mid = await menu(rig)
-    cb = rig.tg.press(CHAT, mid)
-    await rig.run(outcome.done_here(cb, rig.db, ("main", 0), {}, note="✅ готово", **said))
-    assert rig.text(mid) == host() and show.noted("✅ готово", host()) == host()
-    assert (show.LOST in caplog.text) is lost
-
-
 @pytest.mark.parametrize("pressed", [False, True])
-async def test_a_refusal_named_both_ways_is_said_once_by_the_kind_of_the_screen(rig, pressed):
+async def test_a_refusal_is_said_once_by_the_kind_of_the_host(rig, pressed):
     async def refuse() -> None:
         if pressed:
-            await rig.run(outcome.done_here(rig.tg.press(CHAT, mid), rig.db, ("main", 0), {}, fail="нельзя", note=fail("нельзя")))
+            await rig.run(outcome.done_here(rig.tg.press(CHAT, mid), rig.db, ("main", 0), {}, fail="нельзя"))
         else:
-            await rig.run(show.back_to_context(rig.tg.says(CHAT, "x"), rig.db, {}, fail="нельзя", note=fail("нельзя")))
+            await rig.run(show.back_to_context(rig.tg.says(CHAT, "x"), rig.db, {}, fail="нельзя"))
     mid = await menu(rig)
     await refuse()
     assert rig.text(mid) == (host() if pressed else rich.layered(host(), warn("нельзя"), close()))
@@ -198,8 +177,10 @@ async def test_a_refusal_named_both_ways_is_said_once_by_the_kind_of_the_screen(
     rig.tg.toasts.clear()
     rig.body = "Профиль Ксюша"
     await refuse()
-    assert rig.text(mid) == show.noted(fail("нельзя"), "Профиль Ксюша")
-    assert [t for t in rig.tg.toasts if t] == [] and warned(rig) == [f for f in warned(rig) if f == rig.text(mid)]
+    # без блоков слою не на чем лечь: нажатию — окно, вводу — сообщение «⚠️ …», экран как есть
+    assert rig.text(mid) == "Профиль Ксюша"
+    assert [t for t in rig.tg.toasts if t] == ([toast_cap("нельзя")] if pressed else [])
+    assert warned(rig) == ([] if pressed else [fail_line("нельзя")])
 
 
 async def test_a_note_keeps_hide_and_the_target_comes_below(rig):

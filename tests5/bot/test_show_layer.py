@@ -21,6 +21,7 @@ from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav
 from awgbot.render import chat as words
 from awgbot.render.textfmt import rich
+from awgbot.render.textfmt.atoms import fail
 from tests5.bot._chat import BOT_ID, service
 from tests5.bot._msgs import CHAT, MENU, Rig
 
@@ -135,13 +136,13 @@ async def test_an_input_asked_from_a_note_keeps_the_new_menu_on_the_books_not_th
     assert content.pop(rig.db, HERE) == [nav.live(rig.db, HERE)] != [note]
 
 
-async def test_with_no_screen_to_return_to_the_prompt_goes_and_the_outcome_is_said(rig, monkeypatch):
+async def test_with_no_screen_to_return_to_the_prompt_goes_and_the_refusal_is_said(rig, monkeypatch):
     st = state()
     mid = await asked(rig, st)
     monkeypatch.setattr(screens, "_BUILDERS", {})
-    await rig.run(show.back_to_context(rig.tg.says(CHAT, "5"), rig.db, {}, note="готово"))
+    await rig.run(show.back_to_context(rig.tg.says(CHAT, "5"), rig.db, {}, fail="нельзя"))
     assert not rig.tg.has(CHAT, mid) and nav.live(rig.db, HERE) is None
-    assert [m.text for n, m in rig.tg.calls if n == "sendMessage"] == ["готово"]
+    assert [m.text for n, m in rig.tg.calls if n == "sendMessage"] == [fail("Нельзя")]
 
 
 # ── раскрытый блок ───────────────────────────────────────────────────────────

@@ -33,7 +33,6 @@ from awgbot.render.clock import Clock
 from awgbot.render.rfaccess import add as words
 from awgbot.render.rfaccess.terms import SITES, UNAVAILABLE, site
 from awgbot.render.textfmt import rich
-from awgbot.render.textfmt.atoms import fail
 
 ADD: Final = "rf_add"                     # вид диалога ввода
 PROFILE: Final = "rt_profile"             # чей список пополняется — у администратора это не он сам
@@ -118,7 +117,7 @@ async def on_input(message: Message, state: FSMContext, who: Who, db: Db, link: 
             raise                                          # не исполнено ничего: ввод жив, слова говорит вход
     if done is None:
         await state.clear()
-        await show.back_to_context(message, db, {}, fail=UNAVAILABLE, note=fail(UNAVAILABLE), state=state, **ctx)
+        await show.back_to_context(message, db, {}, fail=UNAVAILABLE, state=state, **ctx)
         return
     if done.added and memo.get("ctx_kind") == common.SITES:   # новые — в конце списка
         paging.remember(place, SITES_SCREEN, profile, paging.LAST)

@@ -360,7 +360,7 @@ async def test_back_to_context_cleans_and_draws_context_or_main(chat, db):
 
     async def builder(name):
         async def b(ref, **ctx):
-            calls.append((name, ref, ctx.get("note")))
+            calls.append((name, ref, ctx.get("mark")))
             return (name, menu(name)) if name != "gone" else None
         return b
     screens.register("dev", await builder("dev"))
@@ -368,10 +368,10 @@ async def test_back_to_context_cleans_and_draws_context_or_main(chat, db):
     screens.register("main", await builder("main"))
     typed = tg.says(CH, "5")
     await db.run(content.add, Place(CH), typed.message_id)
-    await show.back_to_context(typed, db, {"ctx_kind": "dev", "ctx_ref": 4}, note="ok")
-    # итог клеит показ, сборщику экрана он не передаётся
+    await show.back_to_context(typed, db, {"ctx_kind": "dev", "ctx_ref": 4}, mark="ok")
+    # исход клеит показ, сборщику экрана он не передаётся
     assert not tg.has(CH, typed.message_id) and calls == [("dev", 4, None)]
-    assert tg.chats[CH][nav.live(db, Place(CH))]["text"] == "ok\n\ndev"
+    assert tg.chats[CH][nav.live(db, Place(CH))]["text"] == "dev"
     await show.back_to_context(tg.says(CH), db, {"ctx_kind": "gone"})
     assert calls[-2:] == [("gone", 0, None), ("main", 0, None)]
     assert tg.chats[CH][nav.live(db, Place(CH))]["text"] == "main"
