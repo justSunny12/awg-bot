@@ -115,19 +115,23 @@ async def moving_far(w: World) -> None:
     await W.seen(w, w.admin, "Admin")
 
 
-def moving_many(n: int, *, one: bool = False) -> WorldFn:
+def moving_many(n: int, *, one: bool = False, moved: bool = False) -> WorldFn:
     """Переезд длинного списка: `n` владельцев «Профиль NN» по телефону «Тел NN» — или, с `one`, у Ксюши `n`
-    телефонов; все подключались час назад — в составе, никто ещё не переехал."""
+    телефонов; все подключались час назад — в составе, никто ещё не переехал. `moved` — каждый телефон подключился
+    к своему двойнику, и администратор переезд отменил: двойники пережили отмену."""
     async def build(w: World) -> None:
         host(w)
         await A.base(w)
         devs = []
+        owners = []
         if one:
             ks = await P.owner(w, "Ксюша", 2001, limit=n)
+            owners.append(ks)
             devs = [await P.device(w, 2001, ks, f"Тел {i:02}") for i in range(n)]
         else:
             for i in range(n):
                 prof = await P.owner(w, f"Профиль {i:02}", 3000 + i)
+                owners.append(prof)
                 devs.append(await P.device(w, 3000 + i, prof, f"Тел {i:02}"))
         P.poll(w)
         W.at(w, P.NOW)
@@ -136,6 +140,12 @@ def moving_many(n: int, *, one: bool = False) -> WorldFn:
         P.poll(w)
         await w.wire(w.admin, migration_api.Api, "migration", "prepare", None, None)
         await w.wire(w.admin, migration_api.Api, "migration", "start")
+        if moved:
+            for prof in owners:
+                for name in [f"Тел {i:02}" for i in range(n)] if one else [d.name for d in devs if d.profile == prof]:
+                    await _twin_seen(w, prof, name)
+            P.poll(w)
+            await w.wire(w.admin, migration_api.Api, "migration", "cancel")
         await A.finish(w)
         await W.seen(w, w.admin, "Admin")
     return build
@@ -216,6 +226,8 @@ PAIRED: tuple[tuple[Shot, Main | Callable[[Pair], Awaitable[None]]], ...] = (
     (_shot("adm.link.traffic_dev.idle", (start(f"traffic-{A.KS}"),), ready=()), CARRIED),
     (_shot("adm.link.traffic.new", (start(""), start(f"traffic-{A.KS}-t-n")), ready=()), CARRIED),
     (_shot("adm.link.traffic_dev.missing", (start("traffic-99"),), ready=()), CARRIED),
+    (_shot("adm.link.traffic_dev.gw", (start(f"traffic-{A.ADM}"),), ready=(),
+           title="трафик профиля администратора со шлюзом: у шлюза нет РФ-ветки, имя в пути — под остаток"), CARRIED),
     (_shot("adm.migration", (press("m:migration"),)), MOVING),
     (_shot("adm.link.migration", (start("migration"),), ready=()), MOVING),
     (_shot("adm.link.migration_cl", (start(f"migration-{A.KS}"),), ready=()), MOVING),

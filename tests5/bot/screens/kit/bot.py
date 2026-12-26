@@ -1,5 +1,7 @@
 """Бот стенда экранов: настоящее соединение с агентом по сокету, вход, диспетчер роли и бот aiogram тем же
 построителем, что у процесса (HTML, без превью), — над подставным Telegram с памятью чатов (`tests5.bot._chat`).
+Учёт сообщений (`lists.msgs`) висит на сессии бота, как у процесса: без записей отправленного такт после полуночи
+и правка ссылок в действии не видят ни одного сообщения.
 
     bot = await connect(agent.path, tmp_path, clock)
     await bot.say(1001, "/start")
@@ -18,7 +20,8 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from collections.abc import Coroutine
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -34,6 +37,7 @@ from awgbot.bot.agent import SELF, Link, acting
 from awgbot.bot.events import loop as events_loop
 from awgbot.bot.api import UiPort
 from awgbot.bot.handlers import home
+from awgbot.bot.lists import msgs
 from awgbot.bot.middleware import Gate
 from awgbot.bot.store import Db, open_store
 from awgbot.bot.tg.pace import Pace
@@ -88,6 +92,7 @@ class StandBot:
     dp: Dispatcher
     role: str
     queue: events_loop.Loop
+    side: set[asyncio.Task[Any]] = field(default_factory=set)
     _upd: int = 0
     token: str = TOKEN
 
@@ -146,6 +151,9 @@ class StandBot:
         raise AssertionError(f"очередь событий не опустела за {ROUNDS} кругов")
 
     async def close(self) -> None:
+        for task in list(self.side):
+            task.cancel()
+        await asyncio.gather(*self.side, return_exceptions=True)
         try:
             await self.link.close()
         finally:
@@ -170,6 +178,16 @@ async def connect(path: str, folder: Path, clock: FakeClock, *, token: str = TOK
         await zone.pull(link.of(settings_api.Api, "settings"), db)
         gate = Gate(link, ui, db, home.show_main, now=clock.now)
         dp = routers.make_dispatcher(role, link=link, port=ui, db=db, gate=gate)
+        side: set[asyncio.Task[Any]] = set()
+
+        def aside(job: Coroutine[Any, Any, None]) -> None:
+            # фоновый повтор правки после 429 — задача стенда, снимается на закрытии, как у процесса
+            task = asyncio.ensure_future(job)
+            side.add(task)
+            task.add_done_callback(side.discard)
+
+        # учёт сообщений — до первого сообщения, как у процесса; часы записей — часы мира
+        msgs.attach(bot, db, spawn=aside, now=clock.now)
         queue = events_loop.Loop(link, bot, db, pace=Pace(sleep=_no_sleep), forget=gate.forget,
                                  rezone=lambda: zone.renew(link.of(settings_api.Api, "settings"), db, gate.forget,
                                                            strict=True),
@@ -178,7 +196,7 @@ async def connect(path: str, folder: Path, clock: FakeClock, *, token: str = TOK
         await link.close()
         db.close()
         raise
-    return StandBot(tg, bot, port, link, db, gate, dp, role, queue, token=token)
+    return StandBot(tg, bot, port, link, db, gate, dp, role, queue, side, token=token)
 
 
 __all__ = ["PAUSE", "RIDE", "ROUNDS", "StandBot", "TOKEN", "connect"]

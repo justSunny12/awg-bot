@@ -342,3 +342,8 @@
 </table>
 <tg-button-row><tg-button type="callback_data" data="m:gen_link">🔗 Ссылка</tg-button><tg-button type="callback_data" data="m:gen_qr">🔳 QR</tg-button><tg-button type="callback_data" data="m:gen_file">📄 Файл</tg-button></tg-button-row>
   [•🏠 | m:here] [💳 Подписка | m:info] [📱 | m:devices]
+
+### cl.hide — «Скрыть» на уведомлении
+> press hd
+- delete #1
+~ (пустой ответ)

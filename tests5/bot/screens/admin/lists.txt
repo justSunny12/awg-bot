@@ -1164,3 +1164,92 @@
 <p>Добавлены не ботом. На карточке — передать в профиль или удалить</p>
   [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 - delete #1
+
+### adm.link.traffic_dev.gw — трафик профиля администратора со шлюзом: у шлюза нет РФ-ветки, имя в пути — под остаток
+> /start traffic-2
+- delete #1
++ send #2
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Администрат…</b> · сентябрь</p>
+<table compact striped>
+<tr><td>👤 Профиль</td><td align="right"><tg-button type="callback_data" style="link" data="m:devices">Администратор</tg-button></td></tr>
+<tr><td>📊 Всего</td><td align="right">2,2 ГБ</td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:2">🟢 iPhone</tg-button></td><td align="right">2,2 ГБ</td></tr>
+</table>
+  [•🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
+
+### adm.paged.pending.61 — не переехали 61 — стр. 1 из 8, пояснение под списком
+> press set:mig:do:pending:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Ещё не переехали</b> · 1/8</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:62">Тел 00</tg-button></td><td align="right">Профиль 00</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:63">Тел 01</tg-button></td><td align="right">Профиль 01</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:64">Тел 02</tg-button></td><td align="right">Профиль 02</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:65">Тел 03</tg-button></td><td align="right">Профиль 03</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:66">Тел 04</tg-button></td><td align="right">Профиль 04</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:67">Тел 05</tg-button></td><td align="right">Профиль 05</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:68">Тел 06</tg-button></td><td align="right">Профиль 06</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:69">Тел 07</tg-button></td><td align="right">Профиль 07</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|mig_pending|0|7|set:mig:do:pending:p">‹ Назад</tg-button><tg-button type="callback_data" data="pg|mig_pending|0|1|set:mig:do:pending:p">Дальше ›</tg-button></tg-button-row>
+<p>Каждому нужно заново получить конфигурацию — ссылкой, QR или файлом — и импортировать её; прежняя работает до завершения переезда</p>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.paged.pending.61.p3 — последняя страница, 8 из 8 — пояснение то же
+> press pg|mig_pending|0|7|set:mig:do:pending:p
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Ещё не переехали</b> · 8/8</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:118">Тел 56</tg-button></td><td align="right">Профиль 56</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:119">Тел 57</tg-button></td><td align="right">Профиль 57</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:120">Тел 58</tg-button></td><td align="right">Профиль 58</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:121">Тел 59</tg-button></td><td align="right">Профиль 59</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:122">Тел 60</tg-button></td><td align="right">Профиль 60</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|mig_pending|0|6|set:mig:do:pending:p">‹ Назад</tg-button><tg-button type="callback_data" data="pg|mig_pending|0|0|set:mig:do:pending:p">Дальше ›</tg-button></tg-button-row>
+<p>Каждому нужно заново получить конфигурацию — ссылкой, QR или файлом — и импортировать её; прежняя работает до завершения переезда</p>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+~ (повторный ответ)
+
+### adm.paged.orphans.61 — успели переехать 61 — стр. 1 из 8
+> press set:mig:do:orphans:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Успели переехать</b> · 1/8</p>
+<table compact striped>
+<tr><td>Тел 00</td><td align="right">Профиль 00</td></tr>
+<tr><td>Тел 01</td><td align="right">Профиль 01</td></tr>
+<tr><td>Тел 02</td><td align="right">Профиль 02</td></tr>
+<tr><td>Тел 03</td><td align="right">Профиль 03</td></tr>
+<tr><td>Тел 04</td><td align="right">Профиль 04</td></tr>
+<tr><td>Тел 05</td><td align="right">Профиль 05</td></tr>
+<tr><td>Тел 06</td><td align="right">Профиль 06</td></tr>
+<tr><td>Тел 07</td><td align="right">Профиль 07</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|mig_orphans|0|7|set:mig:do:orphans:p">‹ Назад</tg-button><tg-button type="callback_data" data="pg|mig_orphans|0|1|set:mig:do:orphans:p">Дальше ›</tg-button></tg-button-row>
+<p>Они работают через новый интерфейс, а выдаются снова прежние конфигурации. Прежде чем снимать новый интерфейс, перенастрой их на старый</p>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.paged.orphans.61.p2 — листание вперёд — стр. 2 из 8
+> press pg|mig_orphans|0|1|set:mig:do:orphans:p
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Успели переехать</b> · 2/8</p>
+<table compact striped>
+<tr><td>Тел 08</td><td align="right">Профиль 08</td></tr>
+<tr><td>Тел 09</td><td align="right">Профиль 09</td></tr>
+<tr><td>Тел 10</td><td align="right">Профиль 10</td></tr>
+<tr><td>Тел 11</td><td align="right">Профиль 11</td></tr>
+<tr><td>Тел 12</td><td align="right">Профиль 12</td></tr>
+<tr><td>Тел 13</td><td align="right">Профиль 13</td></tr>
+<tr><td>Тел 14</td><td align="right">Профиль 14</td></tr>
+<tr><td>Тел 15</td><td align="right">Профиль 15</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|mig_orphans|0|0|set:mig:do:orphans:p">‹ Назад</tg-button><tg-button type="callback_data" data="pg|mig_orphans|0|2|set:mig:do:orphans:p">Дальше ›</tg-button></tg-button-row>
+<p>Они работают через новый интерфейс, а выдаются снова прежние конфигурации. Прежде чем снимать новый интерфейс, перенастрой их на старый</p>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+~ (повторный ответ)
