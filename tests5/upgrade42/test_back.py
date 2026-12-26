@@ -52,6 +52,7 @@ class Box:
         for d in (self.state / "on", self.state / "up", self.bin):
             d.mkdir(parents=True)
         fake_cmd(self.bin / "systemctl", SYSTEMCTL.format(state=self.state, armed=self.at(f"{U42}/armed")))
+        fake_cmd(self.bin / "systemd-run", f'echo "systemd-run $*" >> "{self.state}/calls"\n')
         fake_cmd(self.bin / "nft", f'echo "nft $*" >> "{self.state}/calls"\n')
         fake_cmd(self.bin / "chown", f'echo "chown $*" >> "{self.state}/calls"\n')
         self.tar()
@@ -241,7 +242,7 @@ def test_nothing_is_returned_after_success_or_without_the_mark(box, done):
         box.at(f"{U42}/armed").unlink()
     files = box.tree()
     assert box.back().returncode == 0
-    assert box.tree() == files and not box.calls
+    assert box.tree() == files and not [c for c in box.calls if not c.startswith("systemd-run ")]
 
 
 def test_a_spoilt_double_is_not_laid_over_the_host(box):
@@ -361,7 +362,24 @@ def test_the_return_is_ordered_before_everything_it_changes(box):
     before = set(" ".join(re.findall(r"^Before=(.*)$", unit, re.M)).split())
     assert {f"{n}.service" for n in (*NEW_UNITS, "awg-bot", "awg-bot-routing", "awg-link-gw", "nftables", "dnsmasq")} <= before
     assert {"network-pre.target", "ssh.socket"} <= before
-    assert f"ConditionPathExists={box.root}{U42}/armed" in unit and f"ConditionPathExists=!{box.root}{U42}/COMMIT" in unit
+    assert f"ConditionPathExists={box.root}{U42}/armed" in unit
+
+
+def test_a_reboot_after_success_schedules_the_cleaning_and_returns_nothing(box):
+    """Удача отмечена, уборку оборвала перезагрузка: дубль с ключами и токеном лежал бы бессрочно. Уборка — своей
+    службой после загрузки (она запускает бота, а юнит возврата стоит раньше сети), файлы — нынешние."""
+    _made(box)
+    box.switch()
+    box.put(f"{U42}/COMMIT", "")
+    now = box.tree()
+    unit = box.at(f"{UNITS}/awg-u42-back.service").read_text()
+    assert "/COMMIT" not in unit, "условие юнита не пустит его после удачи"
+    (box.state / "calls").write_text("")
+    _bash, script, role = re.findall(r"^ExecStart=(.*)$", unit, re.M)[0].split()
+    got = box.run(script, role)
+    assert got.returncode == 0 and box.tree() == now, got.stderr
+    call, = box.calls
+    assert call.startswith("systemd-run ") and "--on-active=" in call and call.endswith(f"awg-bot.sh __u42 after {box.role}")
 
 
 def test_a_dropped_double_leaves_no_secret_and_no_service(box):

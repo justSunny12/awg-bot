@@ -191,10 +191,14 @@ _u42_leftovers() {
     _u42_peers > "$U42_DIR/peers"
 }
 
-_u42_peers() {  # интерфейсы AWG и число пиров каждого, по строке: после переключения — те же
-    local name all
+_u42_peers() {  # интерфейсы AWG, по строке: имя, свой открытый ключ, порт, пиры — после переключения те же
+    # порт — только у сервера: у шлюза его выбирает ядро, и после перезапуска линка он другой
+    local name all port="-"
     all="$(awg show interfaces)" || return 1
-    for name in $all; do printf '%s %s\n' "$name" "$(awg show "$name" peers | grep -c .)"; done | LC_ALL=C sort
+    for name in $all; do
+        if [[ "$U42_ROLE" == "server" ]]; then port="$(awg show "$name" listen-port)" || return 1; fi
+        printf '%s %s %s %s\n' "$name" "$(awg show "$name" public-key)" "$port" "$(awg show "$name" peers | LC_ALL=C sort | tr '\n' ',')"
+    done | LC_ALL=C sort
 }
 
 _u42_code_in() {  # код — на место прежнего; сам awg-bot.sh дочитывается по открытому файлу
@@ -298,7 +302,7 @@ _u42_check() {
         systemctl is-active --quiet "$u.service" || return 1
         [[ "$(systemctl show -p NRestarts --value "$u.service")" == "0" ]] || return 1
     done
-    U42_WHY="интерфейсы AWG или число пиров не те, что до переключения"
+    U42_WHY="интерфейсы AWG, их ключи, порты или пиры не те, что до переключения"
     one="$(_u42_peers)" || return 1
     [[ "$one" == "$(cat "$U42_DIR/peers")" ]] || return 1
     U42_WHY=""

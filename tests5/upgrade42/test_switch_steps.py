@@ -62,15 +62,29 @@ def test_a_failed_copy_is_dropped_unless_it_is_the_one_to_return_from(box, armed
     assert (code, why) == (1, "no room") and ("DROP" in said) is not armed
 
 
-AWG_SHOW = '''awg() {{ case "$*" in "show interfaces") {how} ;; "show awg0 peers") printf 'a\\nb\\n' ;; "show awglink peers") : ;; *) return 1 ;; esac; }}
-_u42_peers
+AWG_SHOW = '''awg() {{ case "$*" in "show interfaces") {how} ;; "show awg0 peers") printf '{peers}' ;; "show awglink peers") : ;;
+"show "*" public-key") echo "K-$2" ;; "show awg0 listen-port") echo {port} ;; "show awglink listen-port") echo 51900 ;; *) return 1 ;; esac; }}
+U42_ROLE={role}; _u42_peers
 '''
 
 
-def test_the_peers_are_counted_by_interface(box):
-    """Пустой интерфейс — тоже строка: пропади он, числа остальных сошлись бы."""
-    assert box.run(AWG_SHOW.format(how="echo awglink awg0")) == (0, "awg0 2\nawglink 0\n")
-    assert box.run(AWG_SHOW.format(how="return 1"))[0] == 1
+def _shown(box, how="echo awglink awg0", peers="a\\nb\\n", port=443, role="server"):
+    return box.run(AWG_SHOW.format(how=how, peers=peers, port=port, role=role))
+
+
+def test_the_interfaces_are_told_with_their_keys_ports_and_peers(box):
+    """Пустой интерфейс — тоже строка. После отметки удачи возврата нет: сменившийся порт, ключ или пир при том же
+    числе пиров — отрезанные пользователи, и перенос обязан это увидеть."""
+    was = _shown(box)
+    assert was == (0, "awg0 K-awg0 443 a,b,\nawglink K-awglink 51900 \n")
+    assert _shown(box, peers="b\\na\\n") == was, "порядок пиров в ядре — не перемена"
+    assert _shown(box, port=444) != was and _shown(box, peers="a\\nc\\n") != was
+    assert _shown(box, how="return 1")[0] == 1
+
+
+def test_the_port_of_a_gateway_is_not_compared(box):
+    """Порт линка и аплинка шлюза выбирает ядро: после перезапуска он другой, и перенос возвращался бы зря."""
+    assert _shown(box, role="gateway") == _shown(box, role="gateway", port=5)
 
 
 @pytest.mark.parametrize("role, does", [("server", 2), ("gateway", 1)])

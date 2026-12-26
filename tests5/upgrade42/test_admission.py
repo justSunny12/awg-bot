@@ -238,6 +238,28 @@ def test_a_service_that_was_here_before_is_fine_without_settings_of_its_own(at_h
     assert codes(h) == ["omv"]
 
 
+@pytest.mark.parametrize("path, text", [
+    ("/etc/dnsmasq.conf", "conf-dir=/srv/dnsmasq.d,*.conf\n"),
+    ("/etc/default/dnsmasq", "CONFIG_DIR=/srv/dnsmasq.d,.dpkg-dist\n"),
+    (f"{dnsmasq.D}/lan", None),
+], ids=["conf-dir", "default-dir", "link"])
+def test_settings_read_from_elsewhere_keep_the_shared_service(at_host, path, text):
+    """Общую службу с чужими настройками перенос не выключает: на ней может держаться DHCP локальной сети."""
+    h = at_host("gateway_host")
+    if text is None:
+        (h.root / path.lstrip("/")).symlink_to("../dnsmasq.d-available/lan")
+    else:
+        h.put(path, text)
+    assert codes(h) == ["omv"]
+
+
+def test_the_own_folder_named_by_the_package_is_not_foreign(at_host):
+    h = at_host("gateway_host")
+    h.put("/etc/dnsmasq.conf", "conf-dir=/etc/dnsmasq.d/,*.conf\n")
+    h.put("/etc/default/dnsmasq", "ENABLED=1\nCONFIG_DIR=/etc/dnsmasq.d,.dpkg-dist,.dpkg-old,.dpkg-new\n")
+    assert codes(h) == []
+
+
 def test_an_empty_folder_of_copies_does_not_stop_a_gateway(at_host):
     h = at_host("gateway_host")
     copies = h.root / "var/lib/awg-bot/backups"

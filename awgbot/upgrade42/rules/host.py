@@ -59,11 +59,13 @@ def server(site: Site, base: Base) -> Iterator[tuple[str, str]]:
     yield "SUBNET", _subnet(interfaces.setting(conf, "app.network.subnet_prefix", SUBNET))
     if site.window.name:
         yield "SUBNET", _subnet(site.window.prefix)
-    shut = {c["id"] for c in base.rows("clients", ("id", "block_reason")) if c["block_reason"]}
-    for d in base.rows("devices", ("address", "client_id", "block_reason")):
+    # Закрыто то, что закрывают обе версии: причина самого устройства (причина одного профиля адреса не закрывает), а
+    # устройство слота шлюза новая версия не закрывает вовсе. Лишний адрес — ожидание таблицы, которой не будет
+    slots = {g["device_id"] for g in base.rows("gateways", ("device_id",))}
+    for d in base.rows("devices", ("id", "address", "block_reason")):
         if d["address"]:
             yield "ADDR", _address(d["address"])
-            if d["block_reason"] or d["client_id"] in shut:
+            if d["block_reason"] and d["id"] not in slots:
                 yield "BLOCKED", _address(d["address"])
 
 

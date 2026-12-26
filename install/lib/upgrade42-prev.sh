@@ -6,7 +6,8 @@
 #
 #   prev/files.tar   всё, что было, одним архивом: владельцы, режимы, расширенные права, время
 #   prev/drop        пути и образцы, по строке: что ни легло туда за время попытки — убрать до распаковки
-#   prev/stay        чего дубль не хранит и возврат не трогает (копии базы, кэш сборки ядра)
+#   prev/stay        чего дубль не хранит и возврат не трогает (копии базы, кэш сборки ядра: кэш новая версия убирает
+#                    ещё до удачи, прежняя докачает его; старшие копии может вытеснить копия, снятая до удачи)
 #   prev/units       «юнит включён работает» — как было
 #   prev/sums        sha256 всего перечисленного: испорченный дубль поверх живого не ложится
 #   back.sh          сам возврат; armed — «дубль полон, переключение началось»; COMMIT — «удача»
@@ -71,13 +72,12 @@ _u42_state() {  # _u42_state ЮНИТ… → «юнит включён рабо�
     done
 }
 
-_u42_back_unit() {  # текст юнита возврата: по отказу переключения и при загрузке — раньше сети и всего, чьи файлы он меняет
+_u42_back_unit() {  # _u42_back_unit РОЛЬ — текст юнита возврата: по отказу переключения и при загрузке — раньше сети и всего, чьи файлы он меняет
     cat <<UNIT
 [Unit]
 Description=AmneziaWG bot: return to 4.2.0 after an unfinished upgrade
 DefaultDependencies=no
 ConditionPathExists=$U42_DIR/armed
-ConditionPathExists=!$U42_DIR/COMMIT
 RequiresMountsFor=$U42_DIR /opt/awg-bot /etc/awg-bot /usr/local/bin /root
 Wants=network-pre.target
 After=local-fs.target awg-u42-switch.service
@@ -89,7 +89,7 @@ Conflicts=shutdown.target awg-u42-switch.service
 
 [Service]
 Type=oneshot
-ExecStart=/bin/bash $U42_DIR/back.sh
+ExecStart=/bin/bash $U42_DIR/back.sh $1
 TimeoutStartSec=900
 
 [Install]
@@ -122,7 +122,7 @@ u42_prev_make() {
     done < <(u42_prev_paths "$1" "$2" "$3" | sort -u)
     # код 4.2.0 здесь есть всегда, это проверил допуск; пустой перечень — значит, система не читается
     [[ "${#have[@]}" -gt 0 ]] || { U42_WHY="не нашлось ни одного файла 4.2.0"; return 1; }
-    # не в дубле: копии базы и кэш сборки (их до удачи никто не меняет) и сам перенос — новое окружение и код рядом
+    # не в дубле: копии базы и кэш сборки (U42_STAY) и сам перенос — новое окружение и код рядом
     for p in "${U42_STAY[@]}" "$4" "$U42_CODE"; do skip+=("--exclude=${p#/}"); done
     U42_WHY="дубль 4.2.0 не записан: нет места или файл не читается"
     ( umask 077
@@ -138,7 +138,7 @@ u42_prev_make() {
     ( cd "$part" && sha256sum files.tar drop stay units > sums ) || return 1
     install -m 0600 "$lib/upgrade42-back.sh" "$U42_DIR/back.sh" || return 1
     mv "$part" "$U42_PREV" || return 1
-    { _u42_back_unit > "$U42_BACK_UNIT" && chmod 0644 "$U42_BACK_UNIT" && systemctl daemon-reload; } || return 1
+    { _u42_back_unit "$1" > "$U42_BACK_UNIT" && chmod 0644 "$U42_BACK_UNIT" && systemctl daemon-reload; } || return 1
     systemctl enable awg-u42-back.service >/dev/null 2>&1 || return 1
     # дубль — на диске раньше отметки: с нею загрузка системы начнёт с возврата
     sync || return 1

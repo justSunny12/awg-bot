@@ -23,15 +23,16 @@ def test_the_server_names_its_links_subnets_and_addresses(at_host, tmp_path, ask
     h = at_host("gateways")
     h.sql("UPDATE devices SET block_reason = 0", "UPDATE clients SET block_reason = 0",
           "UPDATE devices SET block_reason = 1 WHERE id = (SELECT min(id) FROM devices)",
-          "UPDATE clients SET block_reason = 2 WHERE id = (SELECT client_id FROM devices ORDER BY id DESC LIMIT 1)")
+          "UPDATE clients SET block_reason = 2 WHERE id = (SELECT client_id FROM devices ORDER BY id DESC LIMIT 1)",
+          "UPDATE devices SET block_reason = 1 WHERE id = (SELECT min(device_id) FROM gateways)")
     got = told(h, tmp_path / "stage")
     assert got["LISTS"] == [host.LISTS] and got["CHANNEL"] == [host.CHANNEL] and got["SUBNET"] == ["10.8.1.0/24"]
     assert got["IFACE"] == ["awg0"]
     assert got["LINK"] == [r[0] for r in ask(h.db, "SELECT link_if FROM gateways")]
     assert sorted(got["ADDR"]) == sorted(r[0] for r in ask(h.db, "SELECT address FROM devices WHERE address <> ''"))
-    assert sorted(got["BLOCKED"]) == sorted(r[0] for r in ask(
-        h.db, "SELECT address FROM devices d JOIN clients c ON c.id = d.client_id WHERE d.block_reason OR c.block_reason"))
-    assert 1 < len(got["BLOCKED"]) < len(got["ADDR"]), "закрыто и устройство, и профиль"
+    # адрес закрывает причина самого устройства: одной причины профиля мало, а слот шлюза новая версия не закрывает —
+    # назови их, и перенос ждал бы таблицу или адрес, которых не будет, и возвращался бы каждый раз
+    assert got["BLOCKED"] == [r[0] for r in ask(h.db, "SELECT address FROM devices WHERE id = (SELECT min(id) FROM devices)")]
 
 
 def test_the_gateway_names_the_link_and_the_channel_of_its_unit(at_host, tmp_path):
