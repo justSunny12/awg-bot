@@ -5,7 +5,8 @@
   хозяина (строка слота и ключи несущего и удержания, называющие его, — прочь, в транзакции слотов);
 - `Policy` — `slots.Policy`: таблица и правило слота;
 - `Dependents` — `users.Dependents`: уходящий профиль — его личный список и разрешение наследнику (дубли не
-  задваиваются), а нет наследника — прочь; в транзакции снятия, удаление не отказывает;
+  задваиваются), а нет наследника — прочь; отложенное слово о его разрешении — прочь (говорить некому, наследнику
+  о переходе не говорилось и прежде); в транзакции снятия, удаление не отказывает;
 - `Lifecycle` — `devices.Lifecycle`: рождение двойника окна переезда — переключатель исходной записи (как
   в 4.2.0: двойник наследует признак доступа); уход записи — её строка прочь (финал переезда — решение
   остаётся за двойником, отмена — за исходной; с архивом и без — одно: истории у переключателя нет); смена
@@ -21,6 +22,7 @@ from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.devices.model import Moving
 from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.routing._core import Core
+from awgbot.agent.routing.access import told
 from awgbot.agent.routing.api import Api
 from awgbot.agent.routing.ops import Routing
 from awgbot.agent.routing.store import ACTIVE, HOLD
@@ -87,6 +89,7 @@ class Dependents:
             else:
                 store.domains_clear(int(profile))
             store.grant_drop(int(profile))
+            told.forget(self._core, int(profile))
 
 
 class Lifecycle:

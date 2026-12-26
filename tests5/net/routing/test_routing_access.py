@@ -17,6 +17,13 @@ from awgbot.proto.errors import ApiError
 from ._make import ON, ref, slot
 
 GRANTED, REVOKED = "evt_regionalRouting_access_granted", "evt_regionalRouting_access_revoked"
+TOLD = "routing.grants_told"
+
+
+def _told(w) -> None:
+    """Слово о разрешении — итогом, тактом к сроку минуту спустя (`test_routing_grants_told.py`)."""
+    w.clock.shift(seconds=60)
+    w.tick(TOLD)
 
 
 def _why(e: pytest.ExceptionInfo[ApiError]) -> tuple[str, object]:
@@ -40,6 +47,7 @@ def test_a_grant_is_told_to_the_owner_and_the_holders_of_lent_devices(w):
     b = w.dev(p, "B", as_=700)
     w.hand(b, 700, 800)
     w.allow(p)
+    _told(w)
     ev = w.events("routing").of(GRANTED)
     assert len(ev) == 1 and ev[0].fields["profile"] == ref(p, "Ann")
     to = {t.role for t in ev[0].to}
@@ -50,8 +58,10 @@ def test_a_repeated_grant_changes_nothing_and_says_nothing(w):
     w.admin(1)
     p = w.user(700)
     w.allow(p)
+    _told(w)
     w.events("routing").clear()
     assert w.allow(p).profiles == []
+    _told(w)
     assert w.events("routing").kinds() == [], "повторная выдача сказана снова"
 
 
@@ -62,10 +72,12 @@ def test_a_revoke_keeps_the_switches_and_a_new_grant_switches_every_device_on(w)
     p = w.user(700)
     a, b = w.dev(p, "A", as_=700), w.dev(p, "B", as_=700)
     w.allow(p)
+    _told(w)
     with w.as_(700):
         w.rt.subject_put(p, [DeviceSwitch(device=b, on=False)])
     with w.as_(1):
         got = w.rt.grants_put([p], False)
+    _told(w)
     assert got.profiles == [p] and w.events("routing").kinds()[-1] == (REVOKED, "")
     sw = w.rt.device(a)
     assert (sw.on, sw.allowed) == (True, False), "отзыв тронул переключатель"

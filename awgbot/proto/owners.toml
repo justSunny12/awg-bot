@@ -541,10 +541,11 @@ keys = [
     "routing_lists_next", "routing_lists_updated_at", "routing_lists_cache", "routing_host_boot_id",
     "rt_infra_bad", "rt_infra_announced",
     "gwlink_lan_feeds_at", "gwlink_lan_feeds_miss",
-    "routing_deploy",
+    "routing_deploy", "routing_grants_told",
 ]
-# живость линков — замер этого хоста; развёртывание обвязки — задание этого хоста
-backup = { routing_host_boot_id = "current", routing_lists_cache = "out", routing_link_ok = "current", routing_deploy = "current" }
+# живость линков — замер этого хоста; развёртывание обвязки — задание этого хоста; отложенные слова о разрешении —
+# о живом сервере: из копии они сказали бы людям о касаниях, которых после восстановления нет
+backup = { routing_host_boot_id = "current", routing_lists_cache = "out", routing_link_ok = "current", routing_deploy = "current", routing_grants_told = "out" }
 data = ["routing_active_gateway", "routing_manual_hold"]
 
 # расхождение порта SSH и незакрытый вход — увиденное на этом хосте

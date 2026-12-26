@@ -47,7 +47,8 @@
 `devices`, `slots`), `routing.host` (период `monitor`; будится коммитами и настройками `peers`, `resolver`: значения
 обвязки хоста — `route.host_put`), `routing.provision` (`OnStart` и побудка приёма развёртывания: доводит запись
 `routing_deploy` до одного события исхода); шаги старта `routing.host` (то же и самопроверка обвязки один раз) и
-`routing.cold_start`; шаг слияния восстанавливаемой копии (`_merge.py`); замечания (`remarks.RANKS`); логическое имя `routing.apply_told`;
+`routing.cold_start`; `routing.grants_told` (`OnStart` — доделать просроченное; дальше просыпается к сроку,
+который вернул ход, и будится выдачей `grants_put`: слово о разрешении — итогом серии касаний); шаг слияния восстанавливаемой копии (`_merge.py`); замечания (`remarks.RANKS`); логическое имя `routing.apply_told`;
 реакцию на правку `app.routing.enabled` руками (сверка). Таблицы — `store/schema.py` (база роли несёт
 `clients`, `devices`: внешние ключи); ключи — `st_routing`.
 
@@ -73,6 +74,7 @@ from awgbot.agent.routing import _merge, deploy, engine, feeds, lists, remarks a
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing._host import Host
 from awgbot.agent.routing._net import Net
+from awgbot.agent.routing.access import told
 from awgbot.agent.routing.api import Api
 from awgbot.agent.routing.needs import Nat, Provisioning
 from awgbot.agent.routing.events import ONCE
@@ -96,6 +98,7 @@ FEEDS_JOB: Final = "routing.feeds"
 SYNC_JOB: Final = "routing.sync"
 HOST_JOB: Final = "routing.host"
 PROVISION_JOB: Final = deploy.JOB
+GRANTS_TOLD_JOB: Final = told.JOB
 LIVENESS_JITTER_S: Final = 9             # 30 % наименьшего периода замера (30 с)
 LISTS_EVERY_S: Final = 900
 LISTS_JITTER_S: Final = 180              # 20 %
@@ -160,11 +163,14 @@ def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.
                             Job(HOST_JOB, Period("monitor"), put_host,
                                 wake=("peers", "resolver")),
                             # на старте (запись развёртывания пережила перезапуск агента) и по побудке приёма
-                            Job(PROVISION_JOB, OnStart(), lambda: deploy.tick(core), late="run", acts="host")),
+                            Job(PROVISION_JOB, OnStart(), lambda: deploy.tick(core), late="run", acts="host"),
+                            # своего расписания нет: срок записи и выдача будят его сами; на старте — записи,
+                            # чей срок вышел, пока агент стоял. Опоздавший ход не пропускается — слово потерялось бы
+                            Job(GRANTS_TOLD_JOB, OnStart(), lambda: told.tick(core), late="run")),
                       starts=(Start(HOST_JOB, host_start),
                               Start("routing.cold_start", lambda: coldstart.start(core))),
                       remarks=remarks, once=ONCE, setting_reacts={ENABLED.key: react},
                       merge={"main": lambda m: _merge.step(core.store, m)})
 
 
-__all__ = ["FEEDS_JOB", "HOST_JOB", "LISTS_JOB", "LIVENESS_JOB", "NAME", "PROVISION_JOB", "SYNC_JOB", "build"]
+__all__ = ["FEEDS_JOB", "GRANTS_TOLD_JOB", "HOST_JOB", "LISTS_JOB", "LIVENESS_JOB", "NAME", "PROVISION_JOB", "SYNC_JOB", "build"]

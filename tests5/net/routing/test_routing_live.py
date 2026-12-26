@@ -33,7 +33,7 @@ def test_the_ticks_of_the_module(make):
     w = make()
     jobs = {j.name: j for j in w.built.jobs}
     assert set(jobs) == {"routing.liveness", "routing.sync", "routing.lists", "routing.feeds", "routing.host",
-                         "routing.provision"}
+                         "routing.provision", "routing.grants_told"}
     assert set(jobs["routing.liveness"].wake) == {"slots"}
     sync = jobs["routing.sync"]
     assert (sync.when() if callable(sync.when) else sync.when) == Period("monitor")

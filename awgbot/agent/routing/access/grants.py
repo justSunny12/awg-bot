@@ -4,20 +4,16 @@
 обещано «включено для всех твоих устройств». Отзыв переключателей не трогает: он гасит действие, а не
 разрушает настройку. Профиль, у которого разрешение уже такое, не трогается вовсе — ни устройства, ни слова,
 ни сверка. Пачка — одна сверка на всех (одна сверка — один перезапуск резолвера, а не по одному на профиль).
-О смене — владельцу и каждому держателю его переданных устройств, по разу, одной записью с разрешением.
+О смене говорится не сразу, а итогом серии касаний (`told.py`): каждый профиль пачки — своей записью и своим сроком.
 """
 from __future__ import annotations
-
-from typing import Any
 
 from awgbot.agent.access.model import ProfileId
 from awgbot.agent.routing import sync
 from awgbot.agent.routing._core import Core
+from awgbot.agent.routing.access import told
 from awgbot.agent.routing.access.roster import Roster, load
 from awgbot.agent.routing.model import Changed, Grant
-from awgbot.agent.users.model import Person
-from awgbot.proto import events as ev
-from awgbot.proto.eventq import Role, To
 from awgbot.proto.errors import ApiError
 
 PAGE = 200
@@ -45,35 +41,6 @@ def grant(c: Core, profile: ProfileId) -> Grant:
     return _grant(load(c), int(profile))
 
 
-def _to(person: Person, role: Role) -> To | None:
-    if not person.reachable or person.participant is None:
-        return None
-    return To(role=role, participant=int(person.participant))
-
-
-def _say(c: Core, r: Roster, profile: int, allowed: bool) -> None:
-    owner = c.users.person(ProfileId(profile))
-    fields: dict[str, Any] = {"profile": {"id": int(profile), "name": str(owner.name)}}
-    if owner.label:
-        fields["owner"] = {"id": int(profile), "name": str(owner.label)}
-    to: list[To] = []
-    first = _to(owner, "user")
-    if first is not None:
-        to.append(first)
-    seen: set[int] = set()
-    for d in r.lent(profile):
-        holder = int(d.holder or 0)
-        if not holder or holder in seen:
-            continue
-        seen.add(holder)
-        got = _to(c.users.person(ProfileId(holder)), "holder")
-        if got is not None and got not in to:
-            to.append(got)
-    if to:
-        c.events.emit(ev.evt_regionalRouting_access_granted if allowed else ev.evt_regionalRouting_access_revoked,
-                      "", fields, to=to)
-
-
 def grants_put(c: Core, profiles: list[ProfileId], allowed: bool) -> Changed:
     r = load(c)
     changed: list[ProfileId] = []
@@ -93,8 +60,10 @@ def grants_put(c: Core, profiles: list[ProfileId], allowed: bool) -> Changed:
             else:
                 c.store.grant_drop(p)
             changed.append(ProfileId(p))
-            _say(c, r, p, allowed)
+            told.noted(c, p, p in r.granted)
     if changed:
+        # слово — по итогу серии касаний, его скажет такт к сроку; будится сразу, чтобы назначить себе срок
+        c.timer.wake(told.JOB)
         sync.reconcile(c)
     return Changed(profiles=changed)
 
