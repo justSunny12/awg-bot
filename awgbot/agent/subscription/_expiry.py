@@ -106,7 +106,7 @@ def tick(ctx: Ctx, quiet: bool, profiles: Sequence[ProfileId] | None = None) -> 
                 if st.status != "expired":
                     ctx.store.sub_set(pid, {"status": "expired"})
                     if not quiet:                        # владельцу, администратору, затем держателям
-                        to = _say.to(ctx, pid, "user")
+                        to = _say.owner(ctx, pid)
                         if to is not None:
                             ctx.events.emit(ev.evt_subscription_expired, "", {"profile": _say.ref(ctx, pid)},
                                             to=[to], actions=["open:subscription"])
@@ -130,7 +130,7 @@ def tick(ctx: Ctx, quiet: bool, profiles: Sequence[ProfileId] | None = None) -> 
             tightest = min(crossed)
             fields: dict[str, object] = {"profile": _say.ref(ctx, pid), "left": int(mins_left) * 60,
                                          "label": _label(thresholds, mins_left, tightest)}
-            to = _say.to(ctx, pid, "user")
+            to = _say.owner(ctx, pid)
             if to is not None:
                 # отсрочку предлагают владельцу годовой подписки — раз за период
                 if st.kind == "year" and not st.grace_used:

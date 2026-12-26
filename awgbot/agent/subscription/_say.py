@@ -34,8 +34,8 @@ def to(ctx: Ctx, profile: ProfileId, role: str) -> To | None:
 
 
 def owner(ctx: Ctx, profile: ProfileId) -> To | None:
-    """Владелец адресатом слова о действии администратора над его условиями: профилю администратора
-    не говорится — правку он видит на экране."""
+    """Владелец адресатом слова об условиях и сроке: профилю администратора не говорится — правку он видит на экране,
+    а о сроке ему скажет слово администратору, со своей кнопкой."""
     person = ctx.users.person(profile)
     if person.admin or person.participant is None or not person.reachable:
         return None

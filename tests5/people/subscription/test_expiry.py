@@ -76,6 +76,23 @@ def test_the_new_device_of_an_expired_profile_is_closed(w):
     assert w.reasons(w.dev(p, "New")) == ["expiry"], "устройство, рождённое в истёкшем профиле, открыто"
 
 
+def test_the_admins_own_profile_is_told_once_as_to_the_admin(make):
+    """Пользователь с подпиской стал администратором: слово владельцу легло бы вторым в тот же чат, а его кнопку у
+    администратора никто не разбирает."""
+    w = make(settings=STEPS)
+    a = w.users.admin().id
+    w.subscription.start(a, "month")
+    owner = w.participant_of(a)
+    w.clock.set(_at(w.subscription.get(a).end) - timedelta(days=3))
+    w.tick("subscription.expiry")
+    w.clock.shift(days=4)
+    w.tick("subscription.expiry")
+    for name in (SOON, EXPIRED):
+        got = w.events("subscription").of(name)
+        assert [list(e.actions) for e in got] == [["do:extend"]], name
+        assert all(t != To("user", owner) for e in got for t in e.to), name
+
+
 # ── предупреждения ───────────────────────────────────────────────────────────
 
 def test_a_threshold_warns_once(make):
